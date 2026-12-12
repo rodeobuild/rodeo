@@ -101,6 +101,7 @@ async function writeBytes(
     case "pdf":
       return exportPdf(doc, { ...(ids ? { layerIds: ids } : {}), version: version as PdfVersion | undefined, notes, title: baseOf(doc.info.fileName) });
     case "svg":
+      await withWasm(import("@rodeo.build/svg"), "svg");
       return encodeParts(exportSvgParts(doc, ids ?? designShown(doc)));
     case "dxf": {
       const fromCad = drawing.from === "dwg" || drawing.from === "dxf";

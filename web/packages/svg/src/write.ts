@@ -16,6 +16,8 @@ import { shadowOffset } from "@rodeo.build/vwx/shadow";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { joinParts } from "@rodeo.build/codecs";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { Affine, Attributes, BBox, ClassInfo, Clip, DropShadow, FillMapping, GradientStop, HatchFill, LineMarkers, LineType, ObjectInfo, Pt, Shape, StyleOverride, VwxDocument } from "@rodeo.build/vwx/types";
 
 /** The design layers not hidden, or every design layer when none is shown: what a format draws by default. */
@@ -245,8 +247,72 @@ export function exportSvg(doc: VwxDocument, layerIds: string[]): string {
   return exportSvgParts(doc, layerIds).join("");
 }
 
-/** The SVG document in pieces, which join to the text exportSvg gives; a big drawing's file is written from these. */
+/**
+ * The hatched objects from which svg.wasm writes the file (op 30) faster than svgFromGather. The module draws a hatch's
+ * lines faster (made-up rectangles and polygons hatched with a public sample's hatch: about 85 µs an object against 150)
+ * and every other object slower (about 4 µs against 2.5; all 13 public samples and made-up drawings of 300 to 100,000
+ * plain objects lose, 1.4 to 2.7 times), so a drawing is routed on its hatched objects' count and share. Timed on
+ * svgExportRoute.check.ts (2026-12-12, first calls the best of three fresh starts from a collected heap): 1,000 objects of
+ * which 5% are hatched win, 11.6 ms against 14.8 on the first call and 10.6 against 12.3 warm, and 2% lose (8.8 against
+ * 8.2); 10,000 objects alike (5%: 119 against 128 first, 107 against 125 warm). So 50 hatched objects or more, and one
+ * in 15 or more of the objects (6.7%), keep a margin. The gain is per line drawn, so a sparse hatch gains less than
+ * the one measured.
+ */
+export const MODULE_SVG_HATCHED = 50;
+/** The objects a drawing may hold for each hatched one before the module's cost on the rest outweighs its gain on the hatches. */
+export const MODULE_SVG_ENTRIES_PER_HATCHED = 15;
+
+/** The objects a gathered drawing draws, every layer's. */
+export function svgEntries(g: SvgGather): number {
+  let n = 0;
+  for (const l of g.layers) n += l.entries.length;
+  return n;
+}
+
+/**
+ * The objects lookOf draws a hatch's lines in: filled (not a wireframe solid, not a hole, opaque at all) with a fill that
+ * names a hatch the drawing has. The writer's own reading of an object's fill, counted once over the gathered objects.
+ */
+export function svgHatched(g: SvgGather): number {
+  const have = new Set(g.hatches.map((h) => h.index));
+  let n = 0;
+  for (const l of g.layers) {
+    for (const e of l.entries) {
+      const a = e.attrs;
+      if (!a || e.wireframe || e.hole || a.fillOpacity <= 0) continue;
+      const fill = e.style?.fillPattern ?? a.fillPattern;
+      if (fill < 0 && have.has(-fill)) n++;
+    }
+  }
+  return n;
+}
+
+/**
+ * The route's gate: whether svg.wasm writes this gathered drawing. The module writes a hatch's lines faster than the
+ * TypeScript and every other object slower, so it takes a drawing with MODULE_SVG_HATCHED hatched objects or more, and
+ * no more than MODULE_SVG_ENTRIES_PER_HATCHED objects in all for each.
+ */
+export function moduleWritesSvg(g: SvgGather): boolean {
+  const hatched = svgHatched(g);
+  return hatched >= MODULE_SVG_HATCHED && svgEntries(g) <= MODULE_SVG_ENTRIES_PER_HATCHED * hatched;
+}
+
+/**
+ * The SVG document in pieces, which join to the text exportSvg gives; a big drawing's file is written from these. A
+ * drawing moduleWritesSvg takes is written by svg.wasm when the program has handed the slot the module (the same text;
+ * a case the module hands back, such as a lone surrogate, is written here).
+ */
 export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
+  const g = gatherSvg(doc, layerIds);
+  if (wasm.inUse() && moduleWritesSvg(g)) {
+    const out = wasm.call(30, g);
+    if (out !== NO_WASM) return out as string[];
+  }
+  return svgFromGather(g);
+}
+
+/** exportSvgParts in the TypeScript alone, whatever the gate says (the route check compares the two). */
+export function exportSvgPartsTs(doc: VwxDocument, layerIds: string[]): string[] {
   return svgFromGather(gatherSvg(doc, layerIds));
 }
 

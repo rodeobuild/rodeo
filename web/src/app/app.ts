@@ -4028,6 +4028,8 @@ export class App {
     if (store.session !== session) return false;
     const layerIds = this.scene.drawnLayers(store.activeLayerId).map((l) => l.id);
     try {
+      // a drawing with many hatched objects is written in svg.wasm (moduleWritesSvg), fetched the first time
+      await withWasm(import("@rodeo.build/svg"), "svg");
       const parts = await withHeldImages(session.doc, () => exportSvgParts(withoutHidden(session.doc), layerIds));
       await out(`${baseOf(store.fileName)}.svg`, partsBlob(parts, "image/svg+xml"));
       return true;
