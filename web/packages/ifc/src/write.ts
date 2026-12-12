@@ -273,12 +273,14 @@ function randomPool(n: number): Uint8Array {
 }
 
 /**
- * The meshes' numbers from which ifc.wasm writes the file (op 100) faster than the TypeScript, gathering included. Since
- * the layer objects cross slim (layerObjectOf) and the crossing got faster (2026-12-12), made-up terrain over a public
- * sample's 82 objects is written in 39 ms against 72 at 250,290 numbers, and 16 against 34 at 100,116; 250,000 keeps a
- * margin below which no input was timed losing.
+ * The meshes' numbers from which ifc.wasm writes the file (op 100) faster than the TypeScript, gathering included, with
+ * MODULE_FLOATS_PER_OBJECT for each object. Re-timed 2026-12-12 with every first call from a collected heap (the best of
+ * three fresh starts; ifcExportRoute.check.ts): a public sample of 82 objects and 21,348 numbers is written in 3.7 ms
+ * against 5.5 on the first call and 2.9 against 5.5 warm, and made-up terrain over its objects wins from 10,206 numbers
+ * (2.1 against 2.5 first, 1.9 against 2.3 warm) and is level at 5,346; 20,000 keeps a margin (20,412: 3.4 against 4.6,
+ * 3.1 against 4.2). It was 250,000 while first calls were timed with the TypeScript's answer still held.
  */
-export const MODULE_MESH_FLOATS = 250_000;
+export const MODULE_MESH_FLOATS = 20_000;
 
 /**
  * The IFC file in pieces, which join to the text exportIfc gives. A drawing whose meshes on the layers hold
