@@ -197,12 +197,12 @@ export function dropDoc(id: number): void {
   wasm.strict(705, [id, [], [], new Uint8Array(0)]);
 }
 
-export function best(runs: number, f: () => unknown): number {
+export function best(runs: number, f: () => unknown, timesItself = false): number {
   let b = Infinity;
   for (let i = 0; i < runs; i++) {
     const t = performance.now();
-    f();
-    b = Math.min(b, performance.now() - t);
+    const own = f();
+    b = Math.min(b, timesItself ? (own as number) : performance.now() - t);
   }
   return b;
 }

@@ -74,6 +74,17 @@ pub struct DocMemo {
     pub vizs: std::cell::OnceCell<Result<Vec<crate::dataviz::DataViz>, String>>,
     /// each GUID's records among the layers' object walks (model_gather.rs's viewport lookup)
     pub guids: std::cell::OnceCell<HashMap<[u8; 16], Vec<usize>>>,
+    /// hasPlanGeometry's answers (planParts) and the records it is looking at now (model_index_plan.rs)
+    pub plan_parts: std::cell::RefCell<HashMap<usize, bool>>,
+    pub plan_looking: std::cell::RefCell<std::collections::HashSet<usize>>,
+    /// notInPlan's selection-group answers by plug-in (planBesides)
+    pub plan_besides: std::cell::RefCell<HashMap<usize, bool>>,
+    /// the worksheets by name index (the last record set under a name wins) and the name table as a Map, for the
+    /// object index's worksheet images (model_index.rs)
+    pub worksheets: std::cell::OnceCell<HashMap<u32, usize>>,
+    pub names_map: std::cell::OnceCell<Value>,
+    /// the object index of every layer, kept with the units its worksheet images were read in (model_index.rs)
+    pub index: std::cell::RefCell<Option<(Option<String>, std::rc::Rc<Vec<Result<Vec<Value>, String>>>)>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.
@@ -168,6 +179,18 @@ fn format_defs(tree: &Tree) -> Result<HashMap<u32, FormatDef>, String> {
 }
 
 impl Doc<'_, '_> {
+    /// `this.names` as a Map: each name index in the place it first came, with its last name.
+    pub fn name_order_map(&self) -> Vec<(Value, Value)> {
+        let mut seen = std::collections::HashSet::new();
+        let mut out = Vec::new();
+        for (k, _) in &self.name_order {
+            if seen.insert(*k) {
+                out.push((Value::Num(*k as f64), Value::Str(self.name_of.get(k).cloned().unwrap_or_default())));
+            }
+        }
+        out
+    }
+
     /// pluginName(r) for the record `i`: a plug-in object's parametric record format's name, else None.
     pub fn plugin_name(&self, i: usize) -> R<Option<String>> {
         if self.tree.ty(i) != PLUGIN {

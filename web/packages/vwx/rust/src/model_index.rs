@@ -1,17 +1,26 @@
-//! model.ts's object index, the plain part (slice 13g, step 2; operations 1090 and 1091, dispatched here from lib.rs).
+//! model.ts's object index (slices 13g and 13h; operations 1090 to 1092, dispatched here from lib.rs).
 //!
 //!   1091 info_ [heldId, rec, id, layerId, parentId|null, shape|null, m]  -> the ObjectInfo model.ts's info_ gives
 //!        (its keys in the same order); the record is the held drawing's record index.
-//!   1090 objects [heldId, layer]  -> the list Model.objects(layerId) gives for the layer at that index in the held
-//!        drawing's layer records (layerRecs), in the TypeScript's order. An object of a kind this slice leaves out
-//!        (a symbol instance (15), a worksheet image (56), a plug-in (86)) is answered as a hand-over marker
-//!        {id, type, handOver: true} in its place, and nothing under it is listed: its expansions and a plug-in's
-//!        children belong to the next slices (13g: symbol instances and worksheet images; 13h: plug-ins).
+//!   1090 objects [heldId, layer, units?]  -> the list Model.objects(layerId) gives for the layer at that index in the
+//!        held drawing's layer records (layerRecs), in the TypeScript's order, symbol instances with their expansions
+//!        (ids `<instance id>/<n>`) and worksheet images with their cells. `units` is the drawing's unit name
+//!        (DocumentInfo.units, from the header, which the module doesn't hold); without it worksheet images are handed
+//!        over. A plug-in (86) is answered as a hand-over marker {id, type, handOver: true} in its place, and nothing
+//!        under it is listed (slice 13i); so is a symbol instance or worksheet image whose expansion the module hands to
+//!        the TypeScript (a definition that holds itself, a Landmark plant's path inside it, a cell outside its grid).
+//!   1092 indexCounts [heldId, units?]  -> {layers, objects, handOver}: builds the index of every layer and keeps it,
+//!        answering only its counts (nothing crosses but three numbers). 1090 reads the kept index too.
 //!
-//! The plain visitor follows model.ts's indexSource's visit for those objects. Three of its inputs are always the same
-//! here: `upright` and `plan` are set only inside a plug-in (left out), and `unlisted` only by a plug-in's path, so
-//! notInPlan reduces to the roof's lines (ROOF and LINE), isPlanPart is never asked, and hidden is always false.
-//! Every object the list holds is shown (no unlisted object), so Model.objects(layer) is the list itself.
+//! The index of every layer is built once per held drawing and units and kept in its Doc (DocMemo.index), which the
+//! drawing keeps until its records change, so a later operation in the module can read it without crossing.
+//!
+//! The visitor follows model.ts's indexSource's visit. Outside a plug-in `upright` and `plan` are never set and
+//! `unlisted` never true, so there notInPlan reduces to a roof's lines and isPlanPart is never asked; inside a symbol's
+//! expansion (symbolDrawables, symbolMeshes) the plan predicates are asked in full (model_index_plan.rs). Every object
+//! the list holds is shown (no unlisted object), so Model.objects(layer) is the list itself. The Model's open symbol
+//! definition and open viewport annotations (editing states) are not the module's: their extra index layers aren't
+//! built, and a viewport's open annotations aren't left out of their sheet.
 
 use rodeo_format::{js, Obj, Value};
 
@@ -19,15 +28,19 @@ use crate::affine::{apply_affine, compose_affine};
 use crate::attrs::BY_CLASS;
 use crate::bounds::bbox_of_points;
 use crate::dview;
-use crate::encode::{is_identity, plan_frame, read_fill_mapping};
+use crate::encode::{is_identity, plan_frame, read_fill_mapping, read_instance_placement, read_plugin_matrix, IDENTITY};
 use crate::geometry::{cached_text_placement, on_viewport_sheet, viewport_draw_order, viewport_group_drawn, Rec as GRec};
-use crate::index_helpers::{by_class_groups, drop_shadow_from, markers_from, mirror_markers, TYPE_NAMES};
+use crate::index_helpers::{by_class_groups, drop_shadow_from, markers_from, mirror_markers, plan_lines_box, worksheet_attributes, TYPE_NAMES};
+use crate::model_index_plan::{def_of, has_plan_geometry, in_none_class, is_plan_part, not_in_plan, unlisted_path};
 use crate::model_doc::{with_doc, Doc};
 use crate::model_plan as P;
 use crate::model_sheet as S;
 use crate::model_tree as T;
 use crate::model_tree::{Tree, R};
-use crate::types::{field, items, num, Affine, Pt};
+use crate::types::{field, items, num, truthy, Affine, Pt};
+use crate::worksheet::{read_worksheet, read_worksheet_image, ws_grid_value, RecIn, WORKSHEET};
+use rodeo_format::wasm::{is_to_typescript, to_typescript};
+use std::rc::Rc;
 use crate::vwx_dimension::dimension_ticks;
 
 /// Record types (Rec.type).
@@ -51,8 +64,15 @@ const OPEN_CONTAINERS: [u32; 2] = [11, 68];
 const OWN_FRAME: [u32; 4] = [24, 34, 38, 84];
 /// the types whose objects move with their own matrix (MOVABLE_3D)
 const MOVABLE_3D: [u32; 7] = [24, 34, 38, 84, 25, 40, 9];
-/// the types this slice leaves out: a symbol instance, a worksheet image, a plug-in
-const LEFT_OUT: [u32; 3] = [SYMBOL, WORKSHEET_IMAGE, PLUGIN];
+/// the type the object index still leaves out (slice 13i): a plug-in
+const LEFT_OUT: [u32; 1] = [PLUGIN];
+const MESH_TYPE: u32 = MESH;
+const GROUP: u32 = 11;
+const LIGHT: u32 = 81;
+/// MM_PER_POINT (worksheet.ts)
+const MM_PER_POINT: f64 = 25.4 / 72.0;
+/// symbolDrawables and symbolMeshes follow nested definitions this deep
+const MAX_SYMBOL_DEPTH: usize = 8;
 
 /// ATTR_END: the record length at which an object carries its BY_CLASS flags (attrs.ts).
 const ATTR_END: usize = 0x68;
@@ -85,6 +105,18 @@ fn held_value(h: &Held) -> Value {
     o.put("fill", h.fill);
     o.put("pen", h.pen);
     o.into()
+}
+
+/// hold (model_plan.rs) for a Held as it is here: the shadow it gives, and the fill and pen opacity shares (read only
+/// when one is below 1, as they are only inside a plug-in).
+fn hold_by(info: &mut Obj, held: &Held) {
+    if held.fill < 1.0 || held.pen < 1.0 {
+        P::hold(info, &held_value(held));
+    } else if let Some(s) = &held.shadow {
+        if truthy(s) {
+            info.put("shadow", s.clone());
+        }
+    }
 }
 
 /// The record's class index (Rec.classIndex).
@@ -255,6 +287,243 @@ fn tick_parts(doc: &Doc<'_, '_>, c: usize, id: &str, info: &Obj, m: &Affine) -> 
     Ok(parts)
 }
 
+/// What a definition gives symbolDrawables: the record, its shape placed, the matrix and the classes of the nested
+/// instances it is placed through (outermost first).
+struct Drawable {
+    rec: usize,
+    shape: Value,
+    m: Affine,
+    within: Vec<f64>,
+}
+
+/// symbolDrawables: the drawables of definition `sym` under `m`, nested instances expanded.
+fn symbol_drawables(doc: &Doc<'_, '_>, sym: usize, m: Affine, depth: usize) -> R<Vec<Drawable>> {
+    let mut found = Vec::new();
+    if depth > MAX_SYMBOL_DEPTH {
+        return Ok(found);
+    }
+    let plan = has_plan_geometry(doc, sym)?;
+    collect_drawables(doc, sym, m, plan, depth, &mut found)?;
+    Ok(found)
+}
+
+fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, depth: usize, found: &mut Vec<Drawable>) -> R<()> {
+    let t = &doc.tree;
+    for c in T::object_children(t, parent) {
+        if not_in_plan(doc, parent, c)? || unlisted_path(doc, parent, c)? {
+            continue;
+        }
+        if plan && !is_plan_part(doc, c)? {
+            continue;
+        }
+        let ty = t.ty(c);
+        // a symbol's light objects are part of its 3D model
+        if ty == LIGHT {
+            continue;
+        }
+        if ty == SYMBOL {
+            if let Some(inner) = def_of(doc, c)? {
+                let own: Vec<f64> = if in_none_class(doc, c) { Vec::new() } else { vec![class_index(t.data[c]) as f64] };
+                let placed = compose_affine(&m, &read_instance_placement(t.data[c])?);
+                for s in symbol_drawables(doc, inner, placed, depth + 1)? {
+                    let mut within = own.clone();
+                    within.extend(s.within);
+                    found.push(Drawable { rec: s.rec, shape: s.shape, m: s.m, within });
+                }
+            }
+            continue;
+        }
+        if let Some(s) = P::placed_shape(t, c, &m, false)? {
+            found.push(Drawable { rec: c, shape: s, m, within: Vec::new() });
+        }
+        if ty == PLUGIN {
+            let inner = compose_affine(&m, &read_plugin_matrix(t.data[c])?);
+            let plan_here = plan || has_plan_geometry(doc, c)?;
+            collect_drawables(doc, c, inner, plan_here, depth, found)?;
+        } else if OWN_FRAME.contains(&ty) {
+            let f = plan_frame(t.data[c], ty)?.unwrap_or(IDENTITY);
+            collect_drawables(doc, c, compose_affine(&m, &f), plan, depth, found)?;
+        } else {
+            collect_drawables(doc, c, m, plan, depth, found)?;
+        }
+    }
+    Ok(())
+}
+
+/// symbolMeshes: the meshes a definition with no 2D drawing shows in Top/Plan, each with its 3D placement and `within`.
+fn symbol_meshes(doc: &Doc<'_, '_>, sym: usize, place: P::Placement3, depth: usize) -> R<Vec<(usize, P::Placement3, Vec<f64>)>> {
+    let mut found = Vec::new();
+    if depth > MAX_SYMBOL_DEPTH || has_plan_geometry(doc, sym)? {
+        return Ok(found);
+    }
+    collect_meshes(doc, sym, &place, depth, &mut found)?;
+    Ok(found)
+}
+
+fn collect_meshes(doc: &Doc<'_, '_>, parent: usize, place: &P::Placement3, depth: usize, found: &mut Vec<(usize, P::Placement3, Vec<f64>)>) -> R<()> {
+    let t = &doc.tree;
+    for c in T::object_children(t, parent) {
+        if not_in_plan(doc, parent, c)? || unlisted_path(doc, parent, c)? {
+            continue;
+        }
+        let ty = t.ty(c);
+        if ty == MESH_TYPE {
+            found.push((c, *place, Vec::new()));
+        } else if ty == GROUP {
+            collect_meshes(doc, c, place, depth, found)?;
+        } else if ty == SYMBOL {
+            let Some(inner) = def_of(doc, c)? else {
+                continue;
+            };
+            let own: Vec<f64> = if in_none_class(doc, c) { Vec::new() } else { vec![class_index(t.data[c]) as f64] };
+            let placed = P::compose_placement3(place, &P::instance_placement3(t.data[c])?);
+            for (rec, p, w) in symbol_meshes(doc, inner, placed, depth + 1)? {
+                let mut within = own.clone();
+                within.extend(w);
+                found.push((rec, p, within));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// expandSymbol: the drawables of the definition a symbol instance places, placed by the instance's matrix (after
+/// `outer`), with ids `<instance id>/<n>`; then the meshes of a definition with no 2D drawing, seen from above.
+fn expand_symbol(doc: &Doc<'_, '_>, inst: usize, inst_id: &str, layer_id: &str, outer: &Affine) -> R<Vec<Obj>> {
+    let t = &doc.tree;
+    let Some(sym) = def_of(doc, inst)? else {
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<Obj> = Vec::new();
+    let placed = compose_affine(outer, &read_instance_placement(t.data[inst])?);
+    for (n, d) in symbol_drawables(doc, sym, placed, 0)?.into_iter().enumerate() {
+        let mut info = info_of(doc, d.rec, &format!("{inst_id}/{n}"), layer_id, Some(inst_id), d.shape, &d.m)?;
+        if !d.within.is_empty() {
+            info.put("inClasses", Value::Nums(d.within));
+        }
+        out.push(info);
+    }
+    for (rec, place, within) in symbol_meshes(doc, sym, P::instance_placement3(t.data[inst])?, 0)? {
+        let Some((lines, upright)) = P::placed_mesh_plan(t, rec, &place)? else {
+            continue;
+        };
+        if lines.is_empty() {
+            continue;
+        }
+        let m = compose_affine(outer, &Affine { a: place[0], b: place[1], c: place[3], d: place[4], e: place[9], f: place[10] });
+        let mut info = info_of(doc, rec, &format!("{inst_id}/{}", out.len()), layer_id, Some(inst_id), Value::Null, &m)?;
+        // upright, the mesh's own lines with the placement to the layer; tilted, its lines seen from above, then outer
+        let place_to = if upright { m } else { *outer };
+        let mut boxed = Obj::new().set("planLines", Value::F64s(lines.clone()));
+        info.put("planLines", Value::F64s(lines));
+        if !is_identity(&place_to) {
+            info.put("planPlace", place_to.to_value());
+            boxed.put("planPlace", place_to.to_value());
+        }
+        let b = plan_lines_box(&boxed.into())?;
+        if truthy(&b) {
+            info.put("bounds", b);
+        }
+        if !within.is_empty() {
+            info.put("inClasses", Value::Nums(within));
+        }
+        out.push(info);
+    }
+    Ok(out)
+}
+
+/// The held drawing's worksheets by name index (the last record set under a name wins), every record looked at.
+fn worksheet_of_name(doc: &Doc<'_, '_>, name: u32) -> R<Option<usize>> {
+    let t = &doc.tree;
+    if doc.memo.worksheets.get().is_none() {
+        let mut by = std::collections::HashMap::new();
+        for i in 0..t.data.len() {
+            if t.ty(i) == WORKSHEET {
+                by.insert(dview::u16(t.data[i], NAME_AT)? as u32, i);
+            }
+        }
+        let _ = doc.memo.worksheets.set(by);
+    }
+    Ok(doc.memo.worksheets.get().and_then(|m| m.get(&name).copied()))
+}
+
+/// A record and everything under it, as the worksheet reader takes it.
+fn rec_in<'a>(t: &Tree<'a, '_>, i: usize) -> RecIn<'a> {
+    RecIn { ty: t.ty(i), data: t.data[i], children: t.children(i).iter().map(|&k| rec_in(t, k)).collect() }
+}
+
+/// expandWorksheet: a worksheet image as the cells it shows: a filled rectangle per filled cell and a text per cell
+/// with a value, cropped to the image's bounds, with ids `<image id>/<n>`.
+fn expand_worksheet(doc: &Doc<'_, '_>, img: usize, img_id: &str, layer_id: &str, m: &Affine, units: &str) -> R<Vec<Obj>> {
+    let t = &doc.tree;
+    let Some(placed) = read_worksheet_image(t.data[img])? else {
+        return Ok(Vec::new());
+    };
+    let Some(sheet) = worksheet_of_name(doc, num(field(&placed, "worksheet")) as u32)? else {
+        return Ok(Vec::new());
+    };
+    let names = doc.memo.names_map.get_or_init(|| Value::Map(doc.name_order_map()));
+    let Some(grid) = read_worksheet(&rec_in(t, sheet), names, units)? else {
+        return Ok(Vec::new());
+    };
+    let grid = ws_grid_value(&grid);
+    let k = MM_PER_POINT * num(field(&placed, "scale"));
+    let bx = crate::types::BBox::from_value(field(&placed, "box"));
+    let widths: Vec<f64> = field(&grid, "colWidths").nums().unwrap_or_default();
+    let heights: Vec<f64> = field(&grid, "rowHeights").nums().unwrap_or_default();
+    let mut xs = vec![bx.x0];
+    for w in &widths {
+        xs.push(xs[xs.len() - 1] + w * k);
+    }
+    let mut ys = vec![bx.y1];
+    for h in &heights {
+        ys.push(ys[ys.len() - 1] - h * k);
+    }
+    let clip = S::map_box(m, &crate::types::BBox::from_value(field(&placed, "bounds")));
+    let attrs = worksheet_attributes();
+    let mut out: Vec<Obj> = Vec::new();
+    let at = |v: &[f64], i: f64| -> R<f64> {
+        if i >= 0.0 && (i as usize) < v.len() && i.fract() == 0.0 {
+            Ok(v[i as usize])
+        } else {
+            Err(to_typescript("a worksheet cell outside its grid"))
+        }
+    };
+    for cell in items(field(&grid, "cells")) {
+        let (row, col) = (num(field(cell, "row")), num(field(cell, "col")));
+        let (rs, cs) = (num(field(cell, "rowSpan")), num(field(cell, "colSpan")));
+        let x0 = at(&xs, col)?;
+        let x1 = at(&xs, js::min(col + cs, widths.len() as f64))?;
+        let y1 = at(&ys, row)?;
+        let y0 = at(&ys, js::min(row + rs, heights.len() as f64))?;
+        let add = |shape: crate::types::Shape, a: Value, out: &mut Vec<Obj>| -> R<()> {
+            let kind = shape.kind.clone();
+            let mut info = info_of(doc, img, &format!("{img_id}/{}", out.len()), layer_id, Some(img_id), shape.to_value(), m)?;
+            info.put("kind", kind);
+            info.put("attrs", a);
+            if let Some(c) = clip {
+                info.put("clip", c.to_value());
+            }
+            out.push(info);
+            Ok(())
+        };
+        let fill = field(cell, "fill");
+        if !matches!(fill, Value::Null | Value::Undefined) {
+            let mut a = match field(&attrs, "fill") {
+                Value::Obj(kv) => Obj(kv.clone()),
+                _ => Obj::new(),
+            };
+            a.put("fillFore", fill.clone());
+            a.put("fillBack", fill.clone());
+            add(S::rect_shape(x0, y0, x1, y1, m), a.into(), &mut out)?;
+        }
+        if truthy(field(cell, "text")) {
+            add(S::worksheet_text(cell, x0, y0, x1, y1, k, m), field(&attrs, "text").clone(), &mut out)?;
+        }
+    }
+    Ok(out)
+}
+
 /// The plain visitor's visit (model.ts's indexSource): the objects directly in `parent`, each listed, then what it holds.
 /// `in_view` places them, `crop` clips them, `sheet` (a viewport's children only) takes its sheet's matrix and clip,
 /// `outer` lists the classes of the containers on the way down that hide what they hold, and `held` is what they give.
@@ -270,6 +539,7 @@ fn visit(
     sheet: Option<(Affine, Value)>,
     outer: &[f64],
     held: &Held,
+    units: Option<&str>,
 ) -> R<()> {
     let t = &doc.tree;
     let parent_ty = t.ty(parent);
@@ -330,30 +600,69 @@ fn visit(
         if !outer.is_empty() {
             info.put("inClasses", Value::Nums(outer.to_vec()));
         }
-        P::hold(&mut info, &held_value(held));
+        hold_by(&mut info, held);
         let gives = Held { shadow: info.get("shadow").cloned(), fill: held.fill, pen: held.pen };
-        let class = class_index(t.data[c]);
-        let names_none = doc.name_of.get(&class).is_some_and(|n| n == "None");
-        let follows = OPEN_CONTAINERS.contains(&ty) || (!outer.is_empty() && names_none);
-        let inner: Vec<f64> = if follows {
-            outer.to_vec()
+        // the classes what it holds is in: only an object that holds something (or lists an expansion) needs them
+        let inner: Vec<f64> = if t.children(c).is_empty() && ty != SYMBOL && ty != WORKSHEET_IMAGE {
+            Vec::new()
         } else {
+            let class = class_index(t.data[c]);
+            let names_none = doc.name_of.get(&class).is_some_and(|n| n == "None");
+            let follows = OPEN_CONTAINERS.contains(&ty) || (!outer.is_empty() && names_none);
             let mut v = outer.to_vec();
-            v.push(class as f64);
+            if !follows {
+                v.push(class as f64);
+            }
             v
         };
         let parts = if ty == DIMENSION { tick_parts(doc, c, &id, &info, &m)? } else { Vec::new() };
+        // a symbol instance's drawing and a worksheet image's cells are listed after it, read-only; one the module
+        // hands over is a marker in its place
+        let expanded = match ty {
+            SYMBOL => Some(expand_symbol(doc, c, &id, layer_id, &m)),
+            WORKSHEET_IMAGE => Some(match units {
+                Some(u) => expand_worksheet(doc, c, &id, layer_id, &m, u),
+                None => Err(to_typescript("a worksheet image without the drawing's units")),
+            }),
+            _ => None,
+        };
+        let expanded = match expanded {
+            Some(Err(e)) if is_to_typescript(&e) => {
+                out.push(Obj::new().set("id", id).set("type", ty as f64).set("handOver", true).into());
+                continue;
+            }
+            Some(r) => Some(r?),
+            None => None,
+        };
         out.push(info.into());
         out.extend(parts);
-        if ty == VIEWPORT {
+        if let Some(list) = expanded {
+            for mut s in list {
+                if let Some(cl) = &clip {
+                    if !s.get("clip").is_some_and(truthy) {
+                        s.put("clip", cl.clone());
+                    }
+                }
+                if k != 1.0 {
+                    s.put("patternScale", k);
+                }
+                // a part of a nested symbol is also in the classes of the instances it is placed through
+                let within: Vec<f64> = s.get("inClasses").and_then(|v| v.nums()).unwrap_or_default();
+                let mut classes = inner.clone();
+                classes.extend(within);
+                s.put("inClasses", Value::Nums(classes));
+                hold_by(&mut s, &gives);
+                out.push(s.into());
+            }
+        } else if ty == VIEWPORT {
             match S::viewport_placement(t.data[c])? {
                 Some(vp) => {
                     let onit = compose_affine(&m, &vp.sheet);
                     let crop_here = crop_value(S::viewport_crop(t, c, &onit, &vp.clip)?);
                     let inner_view = compose_affine(&m, &vp.m);
-                    visit(doc, out, layer_id, c, Some(&id), inner_view, Some(crop_here), Some((onit, vp.clip.to_value())), &inner, held)?;
+                    visit(doc, out, layer_id, c, Some(&id), inner_view, Some(crop_here), Some((onit, vp.clip.to_value())), &inner, held, units)?;
                 }
-                None => visit(doc, out, layer_id, c, Some(&id), m, clip, None, &inner, held)?,
+                None => visit(doc, out, layer_id, c, Some(&id), m, clip, None, &inner, held, units)?,
             }
         } else if OWN_FRAME.contains(&ty) {
             // an extrude's profile and a solid's operands are in its own frame
@@ -361,21 +670,41 @@ fn visit(
                 Some(f) => compose_affine(&m, &f),
                 None => m,
             };
-            visit(doc, out, layer_id, c, Some(&id), view, clip, None, &inner, &gives)?;
+            visit(doc, out, layer_id, c, Some(&id), view, clip, None, &inner, &gives, units)?;
         } else if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
-            visit(doc, out, layer_id, c, Some(&id), m, clip, None, &inner, &gives)?;
+            visit(doc, out, layer_id, c, Some(&id), m, clip, None, &inner, &gives, units)?;
         }
     }
     Ok(())
 }
 
-/// Model.objects(layerId) for the layer record `layer`, as the plain visitor gives it, with the markers of what is left out.
-fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize) -> R<Vec<Value>> {
+/// Model.objects(layerId) for the layer record `layer`, as the visitor gives it, with the markers of what is left out.
+fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> R<Vec<Value>> {
     let layer_id = doc.tree.guid(layer);
     let mut out = Vec::new();
-    let identity = Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: 0.0, f: 0.0 };
-    visit(doc, &mut out, &layer_id, layer, None, identity, None, None, &[], &held_none())?;
+    visit(doc, &mut out, &layer_id, layer, None, IDENTITY, None, None, &[], &held_none(), units)?;
     Ok(out)
+}
+
+/// The index of every layer for `units`, built once and kept in the Doc (until the drawing's records change, or it is
+/// asked for in other units).
+fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<Value>>>> {
+    if let Some((u, idx)) = doc.memo.index.borrow().as_ref() {
+        if u.as_deref() == units {
+            return idx.clone();
+        }
+    }
+    let built: Rc<Vec<R<Vec<Value>>>> = Rc::new(doc.layer_recs.iter().map(|&l| objects_of_layer(doc, l, units)).collect());
+    *doc.memo.index.borrow_mut() = Some((units.map(str::to_string), built.clone()));
+    built
+}
+
+/// The units argument: the drawing's unit name, or None when it isn't given.
+fn units_arg(v: &Value) -> Option<String> {
+    match v {
+        Value::Str(s) => Some(s.clone()),
+        _ => None,
+    }
 }
 
 /// The module's operations 1090 and 1091 (see the doc comment).
@@ -384,9 +713,28 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
         1090 => {
             let layer = num(input.at(1)) as usize;
-            with_doc(id, |doc| match doc.layer_recs.get(layer) {
-                Some(&l) => Ok(Value::Arr(objects_of_layer(doc, l)?)),
-                None => Ok(Value::Arr(Vec::new())),
+            let units = units_arg(input.at(2));
+            with_doc(id, |doc| {
+                if layer >= doc.layer_recs.len() {
+                    return Ok(Value::Arr(Vec::new()));
+                }
+                match &index_of(doc, units.as_deref())[layer] {
+                    Ok(list) => Ok(Value::Arr(list.clone())),
+                    Err(e) => Err(e.clone()),
+                }
+            })
+        }
+        1092 => {
+            let units = units_arg(input.at(1));
+            with_doc(id, |doc| {
+                let idx = index_of(doc, units.as_deref());
+                let (mut objects, mut handed) = (0usize, 0usize);
+                for list in idx.iter() {
+                    let list = list.as_ref().map_err(|e| e.clone())?;
+                    objects += list.len();
+                    handed += list.iter().filter(|o| matches!(field(o, "handOver"), Value::Bool(true))).count();
+                }
+                Ok(Obj::new().set("layers", idx.len() as f64).set("objects", objects as f64).set("handOver", handed as f64).into())
             })
         }
         1091 => {

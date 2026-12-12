@@ -321,20 +321,21 @@ console.log(`info_: ${sampleModels} sample drawing(s) (${openFails} refused to o
 
 // ---- part 6: the plain object list of each layer (op 1090) against Model.objects(), and seeded edits ------------------
 
-/** Objects of the kinds this slice leaves out (a symbol instance, a worksheet image, a plug-in), by type. */
+/** The kinds the module may hand over in a layer's list: a plug-in always (slice 13i), and a symbol instance or a
+ * worksheet image whose expansion it hands to the TypeScript. */
 const LEFT = new Set([15, 56, 86]);
 
 /**
- * Splits Model.objects(layer) the way the module lists it: the left-out objects (not under another left-out one) by id,
- * in order, and the rest the module lists, with what is under a left-out object dropped (by the parentId chain).
+ * Splits Model.objects(layer) the way the module lists it, given the ids it handed over: those objects in order, and
+ * the rest, with what is under a handed-over object dropped (by the parentId chain).
  */
-function splitLeftOut(list: readonly ObjectInfo[]): { kept: ObjectInfo[]; leftIds: string[]; leftTypes: Record<number, number>; under: number } {
+function splitLeftOut(list: readonly ObjectInfo[], handed: ReadonlySet<string>): { kept: ObjectInfo[]; leftIds: string[]; leftTypes: Record<number, number>; under: number } {
   const byId = new Map<string, ObjectInfo>();
   for (const o of list) if (!byId.has(o.id)) byId.set(o.id, o);
   const underLeft = (o: ObjectInfo): boolean => {
     let cur = o.parentId ? byId.get(o.parentId) : undefined;
     for (let depth = 0; cur && depth < 10_000; depth++) {
-      if (LEFT.has(cur.type)) return true;
+      if (handed.has(cur.id)) return true;
       cur = cur.parentId ? byId.get(cur.parentId) : undefined;
     }
     return false;
@@ -348,7 +349,7 @@ function splitLeftOut(list: readonly ObjectInfo[]): { kept: ObjectInfo[]; leftId
       under++;
       continue;
     }
-    if (LEFT.has(o.type)) {
+    if (handed.has(o.id)) {
       leftIds.push(o.id);
       leftTypes[o.type] = (leftTypes[o.type] ?? 0) + 1;
       continue;
@@ -363,6 +364,10 @@ let layerObjects = 0;
 const leftTotal: Record<number, number> = {};
 let underTotal = 0;
 let handed6 = 0;
+let expandedSymbols = 0;
+let expandedSymbolParts = 0;
+let expandedSheets = 0;
+let expandedSheetParts = 0;
 /** The module's list of each layer against Model.objects(): the kept objects equal, the left-out ones in their places. */
 function compareLayers(model: Model, tag: string): void {
   const mirror = model.heldMirror();
@@ -372,10 +377,9 @@ function compareLayers(model: Model, tag: string): void {
   }
   model.layerRecs.forEach((layer, k) => {
     const list = model.objects(guidOf(layer));
-    const split = splitLeftOut(list);
     let got: unknown[];
     try {
-      got = wasm.strict(1090, [mirror.id, k]) as unknown[];
+      got = wasm.strict(1090, [mirror.id, k, model.info.units]) as unknown[];
     } catch (e) {
       if (e instanceof HandedToTypeScript) {
         handed6++;
@@ -384,14 +388,28 @@ function compareLayers(model: Model, tag: string): void {
       fail(`objects ${tag} layer ${k}`, `module: ${(e as Error).message}`);
       return;
     }
-    layerLists++;
-    layerObjects += list.length;
-    underTotal += split.under;
-    for (const [t, n] of Object.entries(split.leftTypes)) leftTotal[Number(t)] = (leftTotal[Number(t)] ?? 0) + n;
     const isMarker = (x: unknown): x is { id: string; type: number; handOver: boolean } =>
       typeof x === "object" && x !== null && (x as { handOver?: boolean }).handOver === true;
     const markers = got.filter(isMarker);
     const rest = got.filter((x) => !isMarker(x));
+    const split = splitLeftOut(list, new Set(markers.map((m) => m.id)));
+    // what the module may not hand over: anything but a plug-in, a symbol instance or a worksheet image; and a plug-in
+    // it must (the TypeScript's plug-ins outside handed-over objects are all in its markers)
+    for (const m of markers) if (!LEFT.has(m.type)) fail(`objects ${tag} layer ${k}`, `handed over a ${m.type}`);
+    for (const o of split.kept) if (o.type === 86) fail(`objects ${tag} layer ${k}`, `listed plug-in ${o.id}`);
+    for (const o of split.kept) {
+      if (o.parentId && /\/\d+$/.test(o.id)) {
+        const parent = list.find((x) => x.id === o.parentId);
+        if (parent?.type === 15) expandedSymbolParts++;
+        else if (parent?.type === 56) expandedSheetParts++;
+      }
+      if (o.type === 15) expandedSymbols++;
+      if (o.type === 56 && !o.id.includes("/")) expandedSheets++;
+    }
+    layerLists++;
+    layerObjects += list.length;
+    underTotal += split.under;
+    for (const [t, n] of Object.entries(split.leftTypes)) leftTotal[Number(t)] = (leftTotal[Number(t)] ?? 0) + n;
     compared++;
     const dm = differ(markers.map((m) => m.id), split.leftIds);
     if (dm) fail(`objects ${tag} layer ${k} hand-over ids`, dm);
@@ -431,12 +449,19 @@ for (let run = 0; run < EDIT_RUNS; run++) {
     const ids = model.objects(layer).map((o) => o.id);
     const x = Math.floor(r() * 20000);
     const y = Math.floor(r() * 20000);
-    const k = Math.floor(r() * 5);
+    const k = Math.floor(r() * 8);
+    // top-level objects only (an expansion's part has no record to edit)
+    const own = ids.filter((id) => !id.includes("/"));
+    const defs = model.symbolDefs();
     try {
-      if (k <= 1 || ids.length === 0) s.addObject(layer, { kind: "rect", x0: x, y0: y, x1: x + 800 + Math.floor(r() * 3000), y1: y + 500 + Math.floor(r() * 2000) }, undefined, { penFore: Math.floor(r() * 8) });
-      else if (k === 2) s.deleteObjects([ids[Math.floor(r() * ids.length)]!]);
-      else if (k === 3) s.moveObjects([ids[Math.floor(r() * ids.length)]!], Math.floor(r() * 400) - 200, Math.floor(r() * 400) - 200);
-      else s.setAttributes([ids[Math.floor(r() * ids.length)]!], { penFore: Math.floor(r() * 8) });
+      if (k <= 1 || own.length === 0) s.addObject(layer, { kind: "rect", x0: x, y0: y, x1: x + 800 + Math.floor(r() * 3000), y1: y + 500 + Math.floor(r() * 2000) }, undefined, { penFore: Math.floor(r() * 8) });
+      else if (k === 2) s.deleteObjects([own[Math.floor(r() * own.length)]!]);
+      else if (k === 3) s.moveObjects([own[Math.floor(r() * own.length)]!], Math.floor(r() * 400) - 200, Math.floor(r() * 400) - 200);
+      else if (k === 4) s.setAttributes([own[Math.floor(r() * own.length)]!], { penFore: Math.floor(r() * 8) });
+      // a symbol made of one to three objects (an instance among them nests one definition in another)
+      else if (k === 5) s.createSymbol([...new Set([0, 1, 2].slice(0, 1 + Math.floor(r() * 3)).map(() => own[Math.floor(r() * own.length)]!))], `S${run}.${step}`);
+      else if (defs.length > 0) s.insertSymbol(layer, defs[Math.floor(r() * defs.length)]!.index, { x, y });
+      else s.addObject(layer, { kind: "line", a: { x, y }, b: { x: x + 900, y: y + 300 } });
       edits++;
     } catch {
       // a refused edit: the lists must still agree
@@ -444,8 +469,50 @@ for (let run = 0; run < EDIT_RUNS; run++) {
     compareLayers(model, `edit ${run}.${step}`);
   }
 }
+let sampleEdits = 0;
+for (const p of samplePaths) {
+  const bytes = new Uint8Array(readFileSync(p));
+  let s: ReturnType<typeof openVwx>;
+  try {
+    s = openVwx(bytes, p.split("/").pop()!);
+  } catch {
+    continue;
+  }
+  const model = s.doc as Model;
+  const layerOf = new Map<string, string>();
+  const instances: string[] = [];
+  for (const l of model.layers()) {
+    for (const o of model.objects(l.id)) {
+      if (o.type === 15 && !o.id.includes("/")) {
+        instances.push(o.id);
+        layerOf.set(o.id, l.id);
+      }
+    }
+  }
+  if (instances.length === 0) continue;
+  const r = rng(0x13c00 + sampleEdits);
+  const defs = model.symbolDefs();
+  for (let step = 0; step < 12; step++) {
+    const live = instances.filter((id) => model.object(id));
+    if (live.length === 0) break;
+    const id = live[Math.floor(r() * live.length)]!;
+    const k = Math.floor(r() * 4);
+    try {
+      if (k === 0) s.moveObjects([id], Math.floor(r() * 400) - 200, Math.floor(r() * 400) - 200);
+      else if (k === 1) s.setAttributes([id], { penFore: Math.floor(r() * 8) });
+      else if (k === 2) s.deleteObjects([id]);
+      else if (defs.length > 0) instances.push(s.insertSymbol(layerOf.get(id)!, defs[Math.floor(r() * defs.length)]!.index, { x: Math.floor(r() * 5000), y: Math.floor(r() * 5000) }));
+      sampleEdits++;
+    } catch {
+      // a refused edit: the lists must still agree
+    }
+    compareLayers(model, `${p.split("/").pop()} edit ${step}`);
+  }
+}
+console.log(`symbol edits on the samples that place symbols: ${sampleEdits}`);
 console.log(`layers: ${sampleLists} sample drawing(s) and ${EDIT_RUNS} edited run(s) (${edits} edits) compared; ${layerLists} layer lists, ${layerObjects} objects in the TypeScript's lists`);
-console.log(`left out (not listed by the module): ${JSON.stringify(leftTotal)} top-level, ${underTotal} under them (expansions and plug-in children); handed to the TypeScript: ${handed6}`);
+console.log(`listed by the module: ${expandedSymbols} symbol instances with ${expandedSymbolParts} parts, ${expandedSheets} worksheet images with ${expandedSheetParts} cells`);
+console.log(`handed over in place (by type): ${JSON.stringify(leftTotal)}, ${underTotal} objects under them; layers handed to the TypeScript whole: ${handed6}`);
 
 // timing of the object lists (op 1090 over every layer, against Model.objects over every layer, both on a newly opened Model)
 if (largest) {
@@ -460,7 +527,7 @@ if (largest) {
   const openMs = performance.now() - t0;
   if (!mirror) throw new Error("no held mirror for the timing");
   t0 = performance.now();
-  for (let k = 0; k < warm.layerRecs.length; k++) wasm.strict(1090, [mirror.id, k]);
+  for (let k = 0; k < warm.layerRecs.length; k++) wasm.strict(1090, [mirror.id, k, warm.info.units]);
   const rustObjects = performance.now() - t0;
   console.log(`timing op 1090, largest sample (${warm.layerRecs.length} layers): Model.objects ${tsObjects.toFixed(1)} ms cold; module ${rustObjects.toFixed(1)} ms (the mirror opened before it: ${openMs.toFixed(1)} ms)`);
 }

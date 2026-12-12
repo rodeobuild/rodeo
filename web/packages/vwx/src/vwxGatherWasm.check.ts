@@ -226,8 +226,9 @@ function timing(label: string, open: () => EditSession): void {
   const tsObjects = (): void => {
     for (const id of ids) m.objects(id);
   };
+  const units = (m as unknown as { info: { units: string } }).info.units;
   const modObjects = (): void => {
-    for (const k of layerIds) wasm.call(1090, [h, k]);
+    for (const k of layerIds) wasm.call(1090, [h, k, units]);
   };
   const objCold = best(5, () => {
     y.idx = null;
@@ -240,15 +241,34 @@ function timing(label: string, open: () => EditSession): void {
     modObjects();
   });
   const objModWarm = best(5, modObjects);
-  objectRows.push(`| ${label} | ${layerIds.length} | ${objCold.toFixed(2)} | ${objWarm.toFixed(3)} | ${objModCold.toFixed(2)} | ${objModWarm.toFixed(2)} |`);
+  // building the index alone (op 1092 answers its counts, nothing else crosses): the TypeScript's whole build against
+  // the module's, cold with its Doc built too, and with the Doc kept (a held drawing's tree built before, by another read)
+  const idxCold = best(5, () => {
+    y.idx = null;
+    y.objectIndex = new fresh();
+    m.objects(ids[0]!);
+  });
+  const idxModCold = best(5, () => {
+    dropDoc(h);
+    wasm.call(1092, [h, units]);
+  });
+  const idxModDocKept = best(5, () => {
+    dropDoc(h);
+    wasm.call(1104, [h]);
+    const t0 = performance.now();
+    wasm.call(1092, [h, units]);
+    return performance.now() - t0;
+  }, true);
+  const counts = wasm.call(1092, [h, units]) as { objects: number; handOver: number };
+  objectRows.push(`| ${label} | ${layerIds.length} | ${objCold.toFixed(2)} | ${objWarm.toFixed(3)} | ${objModCold.toFixed(2)} | ${objModWarm.toFixed(2)} | ${counts.objects} (${counts.handOver} handed over) | ${idxCold.toFixed(2)} | ${idxModCold.toFixed(2)} | ${idxModDocKept.toFixed(2)} |`);
 }
 const objectRows: string[] = [];
 console.log("| drawing | layers / viewports | all TS cold ms | TS warm | module cold | module warm | layers TS cold / module | classes TS / module | lineTypes TS cold / module | viewport TS / module |");
 console.log("|---|---|---|---|---|---|---|---|---|---|");
 if (largest) timing(largest.path.split("/").pop()!, () => openVwx(new Uint8Array(readFileSync(largest!.path)), "largest.vwx"));
 timing(`made-up, ${BIG} objects`, () => madeUp(7, BIG, 4, 6));
-console.log("| drawing | layers | Model.objects, all layers: TS cold ms | TS warm | op 1090 module cold | module warm |");
-console.log("|---|---|---|---|---|---|");
+console.log("| drawing | layers | Model.objects, all layers: TS cold ms | TS warm | op 1090 module cold | module warm | objects in the index | index build: TS cold | module cold (Doc built too) | module, Doc kept |");
+console.log("|---|---|---|---|---|---|---|---|---|---|");
 for (const row of objectRows) console.log(row);
 
 if (failures) {

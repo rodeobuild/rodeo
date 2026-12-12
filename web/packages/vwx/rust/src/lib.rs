@@ -96,9 +96,10 @@
 //! 1085 worksheetAttributes []                model.ts        -> {fill, text} (WORKSHEET_FILL, WORKSHEET_TEXT)
 //! 1086 typeNames []                          records.ts      -> TYPE_NAMES, in JavaScript's key order
 //! 1087 typeName [type]                       records.ts      -> TYPE_NAMES[type] (undefined when there is none)
-//! 1090 objects [held, layer]             model.ts's plain object index (slice 13g), see model_index.rs
+//! 1090 objects [held, layer, units?]     model.ts's object index (slices 13g, 13h), see model_index.rs
 //! 1091 info_ [held, rec, id, layer, parent, shape, m]  model.ts's info_ (slice 13g), see model_index.rs
-//! 1092 to 1099: free
+//! 1092 indexCounts [held, units?]        builds and keeps the object index of every layer (slice 13h), see model_index.rs
+//! 1093 to 1099: free
 
 pub mod affine;
 pub mod edit_free;
@@ -185,6 +186,7 @@ pub mod model3d_faces;
 pub mod model_layers;
 pub mod model_plan;
 pub mod model_index;
+pub mod model_index_plan;
 pub mod model_probe;
 pub mod model_sheet;
 pub mod model_tree;
@@ -449,7 +451,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         720..=779 => return model3d_textures::call(op, &input),
         780..=839 => return model_probe::call(op, &input),
         1080..=1089 => return index_helpers::call(op, &input),
-        1090..=1091 => return model_index::call(op, &input),
+        1090..=1092 => return model_index::call(op, &input),
         940..=999 => return model3d_build::call(op, &input),
         869..=874 => return edit_sweep::call(op, &input),
         875..=909 => return edit_solids::call(op, &input),
