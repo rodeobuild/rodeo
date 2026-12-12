@@ -4,8 +4,8 @@
 //!
 //! hasPlanGeometry counts a definition as 3D while it is being looked at, so a definition that holds itself (directly
 //! or through others) gets an answer that depends on which was asked first; the module hands that drawing's question
-//! to the TypeScript instead of guessing the order. A Landmark plant's path group (its Poly Display field is read from
-//! the plug-in's record, recordsOf) is handed over as well.
+//! to the TypeScript instead of guessing the order. A Landmark plant's path shows when its parametric record's Poly
+//! Display says so (recordsOf, read here from the plug-in's records and the drawing's record formats).
 
 use rodeo_format::wasm::to_typescript;
 
@@ -15,6 +15,7 @@ use crate::model3d_solids::aux_tag;
 use crate::model_doc::Doc;
 use crate::model_plan::shape_of;
 use crate::model_tree::{object_children, Tree, R, SOLIDS};
+use crate::params::{read_values, record_format, RecVal};
 
 const LINE: u32 = 2;
 const GROUP: u32 = 11;
@@ -23,6 +24,8 @@ const AUX: u32 = 76;
 const LIGHT: u32 = 81;
 const ROOF: u32 = 83;
 const PLUGIN: u32 = 86;
+/// a record attached to an object (RECORD in model.ts)
+const RECORD: u32 = 48;
 /// the aux tags of a plug-in's profile, selection and path groups (model3d.ts)
 const PROFILE_GROUP: &str = "gorp";
 const SELECTION_GROUP: &str = "gles";
@@ -134,7 +137,7 @@ pub fn not_in_plan(doc: &Doc<'_, '_>, parent: usize, c: usize) -> R<bool> {
         return Ok(true);
     }
     if group_tagged(t, c, PATH_GROUP) && doc.plugin_name(parent)?.as_deref() == Some(LANDMARK_PLANT) {
-        return Err(to_typescript("a Landmark plant's path (whether it shows is its record's Poly Display)"));
+        return poly_display_hidden(doc, parent);
     }
     if !group_tagged(t, c, SELECTION_GROUP) {
         return Ok(false);
@@ -154,6 +157,34 @@ pub fn not_in_plan(doc: &Doc<'_, '_>, parent: usize, c: usize) -> R<bool> {
     }
     doc.memo.plan_besides.borrow_mut().insert(parent, besides);
     Ok(besides)
+}
+
+/// Whether a Landmark plant's path is hidden: `recordsOf(parent).find((r) => r.parametric)?.fields.find((f) => f.name ===
+/// "poly display")?.value` is undefined or "None". Every record is read first, as recordsOf reads them all.
+fn poly_display_hidden(doc: &Doc<'_, '_>, plugin: usize) -> R<bool> {
+    let t = &doc.tree;
+    let formats = doc.formats.as_ref().map_err(|e| e.clone())?;
+    let mut first: Option<Option<RecVal>> = None;
+    for &c in t.children(plugin) {
+        if t.ty(c) != RECORD {
+            continue;
+        }
+        let format = record_format(t.data[c])? as u32;
+        let Some(fmt) = formats.get(&format) else {
+            continue;
+        };
+        let Some(fields) = read_values(t.data[c], fmt)? else {
+            continue;
+        };
+        if fmt.parametric && first.is_none() {
+            first = Some(fields.into_iter().find(|f| f.name == "poly display").map(|f| f.value));
+        }
+    }
+    Ok(match first.flatten() {
+        None => true,
+        Some(RecVal::Str(s)) => s == "None",
+        Some(_) => false,
+    })
 }
 
 /// unlistedPath: whether `c`, a child of `parent`, is a plug-in's data indexed unlisted (a path group, a Space's kept

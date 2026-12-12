@@ -321,8 +321,8 @@ console.log(`info_: ${sampleModels} sample drawing(s) (${openFails} refused to o
 
 // ---- part 6: the plain object list of each layer (op 1090) against Model.objects(), and seeded edits ------------------
 
-/** The kinds the module may hand over in a layer's list: a plug-in always (slice 13i), and a symbol instance or a
- * worksheet image whose expansion it hands to the TypeScript. */
+/** The kinds the module may hand over in a layer's list, in place: a plug-in, a symbol instance or a worksheet image
+ * whose drawing it hands to the TypeScript. */
 const LEFT = new Set([15, 56, 86]);
 
 /**
@@ -365,6 +365,9 @@ const leftTotal: Record<number, number> = {};
 let underTotal = 0;
 let handed6 = 0;
 let expandedSymbols = 0;
+let listedPlugins = 0;
+const handedPlugins = new Map<string, number>();
+const pluginNames = new Map<string, number>();
 let expandedSymbolParts = 0;
 let expandedSheets = 0;
 let expandedSheetParts = 0;
@@ -393,10 +396,21 @@ function compareLayers(model: Model, tag: string): void {
     const markers = got.filter(isMarker);
     const rest = got.filter((x) => !isMarker(x));
     const split = splitLeftOut(list, new Set(markers.map((m) => m.id)));
-    // what the module may not hand over: anything but a plug-in, a symbol instance or a worksheet image; and a plug-in
-    // it must (the TypeScript's plug-ins outside handed-over objects are all in its markers)
+    // what the module may not hand over: anything but a plug-in, a symbol instance or a worksheet image
     for (const m of markers) if (!LEFT.has(m.type)) fail(`objects ${tag} layer ${k}`, `handed over a ${m.type}`);
-    for (const o of split.kept) if (o.type === 86) fail(`objects ${tag} layer ${k}`, `listed plug-in ${o.id}`);
+    // the plug-ins it hands over, by name
+    const named = model as unknown as { rec(id: string): unknown; pluginName(r: unknown): string | null };
+    for (const m of markers) {
+      if (m.type !== 86) continue;
+      const name = named.pluginName(named.rec(m.id)) ?? "(none)";
+      handedPlugins.set(name, (handedPlugins.get(name) ?? 0) + 1);
+    }
+    for (const o of split.kept) {
+      if (o.type !== 86) continue;
+      listedPlugins++;
+      const name = named.pluginName(named.rec(o.id)) ?? "(none)";
+      pluginNames.set(name, (pluginNames.get(name) ?? 0) + 1);
+    }
     for (const o of split.kept) {
       if (o.parentId && /\/\d+$/.test(o.id)) {
         const parent = list.find((x) => x.id === o.parentId);
@@ -483,7 +497,7 @@ for (const p of samplePaths) {
   const instances: string[] = [];
   for (const l of model.layers()) {
     for (const o of model.objects(l.id)) {
-      if (o.type === 15 && !o.id.includes("/")) {
+      if ((o.type === 15 || o.type === 86) && !o.id.includes("/") && !o.parentId) {
         instances.push(o.id);
         layerOf.set(o.id, l.id);
       }
@@ -492,7 +506,7 @@ for (const p of samplePaths) {
   if (instances.length === 0) continue;
   const r = rng(0x13c00 + sampleEdits);
   const defs = model.symbolDefs();
-  for (let step = 0; step < 12; step++) {
+  for (let step = 0; step < 16; step++) {
     const live = instances.filter((id) => model.object(id));
     if (live.length === 0) break;
     const id = live[Math.floor(r() * live.length)]!;
@@ -509,10 +523,52 @@ for (const p of samplePaths) {
     compareLayers(model, `${p.split("/").pop()} edit ${step}`);
   }
 }
-console.log(`symbol edits on the samples that place symbols: ${sampleEdits}`);
+console.log(`symbol and plug-in edits on the samples that place them: ${sampleEdits}`);
+
+// Landmark plants and Spaces: no public sample holds one, so each plug-in kind a sample holds is named Plant, then
+// Space, through the session (its name table written as an edit, undone after): the module then reads its path group
+// by the plant's Poly Display (a field the others don't have, so hidden) and a Space's kept data as unlisted
+let renamed = 0;
+let renamedTook = 0;
+let renamedChanged = 0;
+for (const p of samplePaths) {
+  let s: ReturnType<typeof openVwx>;
+  try {
+    s = openVwx(new Uint8Array(readFileSync(p)), p.split("/").pop()!);
+  } catch {
+    continue;
+  }
+  const model = s.doc as Model;
+  const x = model as unknown as { names: Map<number, string>; recs: Rec[]; pluginName(r: Rec): string | null };
+  const kinds = new Set<string>();
+  for (const r of x.recs) {
+    const n = r.type === 86 ? x.pluginName(r) : null;
+    if (n) kinds.add(n);
+  }
+  const internals = s as unknown as { plan(): unknown; writeNames(p: unknown, names: Map<number, string>): void; commit(p: unknown, kind: string, ids: string[]): void };
+  for (const kind of [...kinds].slice(0, 6)) {
+    const index = [...x.names].find(([, n]) => n === kind)?.[0];
+    if (index === undefined) continue;
+    const before = model.layers().reduce((n, l) => n + model.objects(l.id).length, 0);
+    for (const as of ["Plant", "Space"]) {
+      const names = new Map(x.names);
+      names.set(index, as);
+      const plan = internals.plan();
+      internals.writeNames(plan, names);
+      internals.commit(plan, "all", []);
+      renamed++;
+      if (x.recs.some((r) => r.type === 86 && x.pluginName(r) === as)) renamedTook++;
+      const total = model.layers().reduce((n, l) => n + model.objects(l.id).length, 0);
+      if (total !== before) renamedChanged++;
+      compareLayers(model, `${p.split("/").pop()} ${kind} as ${as}`);
+      s.undo();
+    }
+  }
+}
+console.log(`plug-in kinds compared as Landmark plants and as Spaces: ${renamed} (${renamedTook} took the name, ${renamedChanged} changed what is listed)`);
 console.log(`layers: ${sampleLists} sample drawing(s) and ${EDIT_RUNS} edited run(s) (${edits} edits) compared; ${layerLists} layer lists, ${layerObjects} objects in the TypeScript's lists`);
 console.log(`listed by the module: ${expandedSymbols} symbol instances with ${expandedSymbolParts} parts, ${expandedSheets} worksheet images with ${expandedSheetParts} cells`);
-console.log(`handed over in place (by type): ${JSON.stringify(leftTotal)}, ${underTotal} objects under them; layers handed to the TypeScript whole: ${handed6}`);
+console.log(`plug-ins listed by the module: ${listedPlugins}; handed over in place (by type): ${JSON.stringify(leftTotal)}, ${underTotal} objects under them; plug-ins handed over by name: ${JSON.stringify([...handedPlugins])}; layers handed to the TypeScript whole: ${handed6}`);
 
 // timing of the object lists (op 1090 over every layer, against Model.objects over every layer, both on a newly opened Model)
 if (largest) {
@@ -560,3 +616,4 @@ if (failures > 0) {
   process.exit(1);
 }
 console.log("vwxObjectIndexWasm: ok");
+console.log(`plug-ins listed, by name (over every comparison): ${JSON.stringify([...pluginNames].sort((a, b) => b[1] - a[1]))}`);

@@ -99,9 +99,12 @@ impl<'a, 'l> Tree<'a, 'l> {
         let d = self.data[i];
         let b = |k: usize| d.get(0x38 + k).copied().unwrap_or(0);
         let order = [3usize, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+        const HEX: &[u8; 16] = b"0123456789abcdef";
         let mut s = String::with_capacity(36);
         for (i, &k) in order.iter().enumerate() {
-            s.push_str(&format!("{:02x}", b(k)));
+            let v = b(k);
+            s.push(HEX[(v >> 4) as usize] as char);
+            s.push(HEX[(v & 15) as usize] as char);
             if i == 3 || i == 5 || i == 7 || i == 9 {
                 s.push('-');
             }

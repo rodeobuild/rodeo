@@ -1,24 +1,23 @@
-//! model.ts's object index (slices 13g and 13h; operations 1090 to 1092, dispatched here from lib.rs).
+//! model.ts's object index (slices 13g, 13h and 13i; operations 1090 to 1092, dispatched here from lib.rs).
 //!
 //!   1091 info_ [heldId, rec, id, layerId, parentId|null, shape|null, m]  -> the ObjectInfo model.ts's info_ gives
 //!        (its keys in the same order); the record is the held drawing's record index.
 //!   1090 objects [heldId, layer, units?]  -> the list Model.objects(layerId) gives for the layer at that index in the
-//!        held drawing's layer records (layerRecs), in the TypeScript's order, symbol instances with their expansions
-//!        (ids `<instance id>/<n>`) and worksheet images with their cells. `units` is the drawing's unit name
-//!        (DocumentInfo.units, from the header, which the module doesn't hold); without it worksheet images are handed
-//!        over. A plug-in (86) is answered as a hand-over marker {id, type, handOver: true} in its place, and nothing
-//!        under it is listed (slice 13i); so is a symbol instance or worksheet image whose expansion the module hands to
-//!        the TypeScript (a definition that holds itself, a Landmark plant's path inside it, a cell outside its grid).
+//!        held drawing's layer records (layerRecs), in the TypeScript's order: plug-ins with what they hold, symbol
+//!        instances with their expansions (ids `<instance id>/<n>`) and worksheet images with their cells. `units` is
+//!        the drawing's unit name (DocumentInfo.units, from the header, which the module doesn't hold); without it
+//!        worksheet images are handed over. A plug-in, symbol instance or worksheet image whose walk the module hands to
+//!        the TypeScript (a definition that holds itself, a cell outside its grid) is answered as a hand-over marker
+//!        {id, type, handOver: true} in its place, and nothing under it is listed.
 //!   1092 indexCounts [heldId, units?]  -> {layers, objects, handOver}: builds the index of every layer and keeps it,
 //!        answering only its counts (nothing crosses but three numbers). 1090 reads the kept index too.
 //!
 //! The index of every layer is built once per held drawing and units and kept in its Doc (DocMemo.index), which the
 //! drawing keeps until its records change, so a later operation in the module can read it without crossing.
 //!
-//! The visitor follows model.ts's indexSource's visit. Outside a plug-in `upright` and `plan` are never set and
-//! `unlisted` never true, so there notInPlan reduces to a roof's lines and isPlanPart is never asked; inside a symbol's
-//! expansion (symbolDrawables, symbolMeshes) the plan predicates are asked in full (model_index_plan.rs). Every object
-//! the list holds is shown (no unlisted object), so Model.objects(layer) is the list itself. The Model's open symbol
+//! The visitor follows model.ts's indexSource's visit, with its plan predicates (model_index_plan.rs). An object a
+//! plug-in keeps unlisted (its path, a Space's kept data, and all they hold) is walked but not listed, as
+//! Model.objects() leaves it out of the layer's shown list. The Model's open symbol
 //! definition and open viewport annotations (editing states) are not the module's: their extra index layers aren't
 //! built, and a viewport's open annotations aren't left out of their sheet.
 
@@ -53,7 +52,6 @@ const MESH: u32 = 40;
 const MESH_FACE: u32 = 41;
 const DIMENSION: u32 = 63;
 const WORKSHEET_IMAGE: u32 = 56;
-const ROOF: u32 = 83;
 const VIEWPORT: u32 = 122;
 const PLUGIN: u32 = T::PLUGIN;
 const DLVP_LAYER: u32 = 29;
@@ -64,8 +62,6 @@ const OPEN_CONTAINERS: [u32; 2] = [11, 68];
 const OWN_FRAME: [u32; 4] = [24, 34, 38, 84];
 /// the types whose objects move with their own matrix (MOVABLE_3D)
 const MOVABLE_3D: [u32; 7] = [24, 34, 38, 84, 25, 40, 9];
-/// the type the object index still leaves out (slice 13i): a plug-in
-const LEFT_OUT: [u32; 1] = [PLUGIN];
 const MESH_TYPE: u32 = MESH;
 const GROUP: u32 = 11;
 const LIGHT: u32 = 81;
@@ -524,23 +520,32 @@ fn expand_worksheet(doc: &Doc<'_, '_>, img: usize, img_id: &str, layer_id: &str,
     Ok(out)
 }
 
-/// The plain visitor's visit (model.ts's indexSource): the objects directly in `parent`, each listed, then what it holds.
-/// `in_view` places them, `crop` clips them, `sheet` (a viewport's children only) takes its sheet's matrix and clip,
-/// `outer` lists the classes of the containers on the way down that hide what they hold, and `held` is what they give.
-#[allow(clippy::too_many_arguments)]
-fn visit(
-    doc: &Doc<'_, '_>,
-    out: &mut Vec<Value>,
-    layer_id: &str,
-    parent: usize,
-    parent_id: Option<&str>,
+/// Where a visit is: what places its objects (`in_view`), crops them (`crop`), a viewport's sheet matrix and clip
+/// (`sheet`, its children only), the classes of the containers on the way down that hide what they hold (`outer`),
+/// `upright` (inside a plug-in: its text reads the right way up), `plan` (inside a plug-in that has a 2D part, which
+/// leaves out its 3D parts), `held` (what the containers give) and `unlisted` (a plug-in's path and all it holds: found
+/// by id, not listed).
+#[derive(Clone)]
+struct Frame {
     in_view: Affine,
     crop: Option<Value>,
     sheet: Option<(Affine, Value)>,
-    outer: &[f64],
-    held: &Held,
-    units: Option<&str>,
-) -> R<()> {
+    outer: Vec<f64>,
+    upright: bool,
+    plan: bool,
+    held: Held,
+    unlisted: bool,
+}
+
+/// A hand-over marker: the object the module leaves to the TypeScript, in its place.
+fn marker(id: String, ty: u32) -> Value {
+    Obj::new().set("id", id).set("type", ty as f64).set("handOver", true).into()
+}
+
+/// The visitor's visit (model.ts's indexSource): the objects directly in `parent`, each listed (unless unlisted),
+/// then what it holds. A plug-in the module can't follow (anything in it handed to the TypeScript) is a marker in its
+/// place, with nothing under it listed.
+fn visit(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: usize, parent_id: Option<&str>, f: &Frame, units: Option<&str>) -> R<()> {
     let t = &doc.tree;
     let parent_ty = t.ty(parent);
     for c in kids_of(t, parent) {
@@ -549,131 +554,183 @@ fn visit(
         if ty == DLVP_LAYER || (ty == MESH_FACE && parent_ty == MESH) {
             continue;
         }
-        // a roof's own lines (notInPlan: the edges the roof was made from)
-        if parent_ty == ROOF && ty == LINE {
+        if not_in_plan(doc, parent, c)? {
             continue;
         }
-        let id = t.guid(c);
-        if LEFT_OUT.contains(&ty) {
-            out.push(Obj::new().set("id", id).set("type", ty as f64).set("handOver", true).into());
+        if f.plan && !is_plan_part(doc, c)? {
             continue;
         }
-        let on_sheet = match &sheet {
-            Some(_) => on_viewport_sheet(&t.geo(c, 1, 0)),
-            None => false,
-        };
-        // a text's placement comes from its cached box (cachedTextPlacement reads nothing else of a record)
-        let cached = if ty == TEXT { cached_text_placement(&t.geo(c, 1, 2))? } else { None };
-        let (m, clip) = match (&sheet, on_sheet) {
-            (Some((sm, sclip)), true) => (*sm, Some(sclip.clone())),
-            _ => (
-                match cached {
-                    Some(cm) => compose_affine(&in_view, &cm),
-                    None => in_view,
-                },
-                crop.clone(),
-            ),
-        };
-        let k = js::hypot(&[m.a, m.b]);
-        let shape = if is_identity(&m) {
-            match P::shape_of(t, c)? {
-                Some(s) => s.to_value(),
-                None => Value::Null,
-            }
-        } else {
-            P::placed_shape(t, c, &m, false)?.unwrap_or(Value::Null)
-        };
-        let mut info = info_of(doc, c, &id, layer_id, parent_id, shape, &m)?;
-        if ty == MESH && is_identity(&m) && P::mesh_shows_in_plan(t, c)? {
-            if let Some(lines) = P::mesh_plan(t, c)? {
-                if !lines.is_empty() {
-                    info.put("planLines", Value::F64s(lines));
-                }
-            }
-        }
-        if let Some(cl) = &clip {
-            info.put("clip", cl.clone());
-        }
-        if k != 1.0 {
-            info.put("patternScale", k);
-        }
-        if !outer.is_empty() {
-            info.put("inClasses", Value::Nums(outer.to_vec()));
-        }
-        hold_by(&mut info, held);
-        let gives = Held { shadow: info.get("shadow").cloned(), fill: held.fill, pen: held.pen };
-        // the classes what it holds is in: only an object that holds something (or lists an expansion) needs them
-        let inner: Vec<f64> = if t.children(c).is_empty() && ty != SYMBOL && ty != WORKSHEET_IMAGE {
-            Vec::new()
-        } else {
-            let class = class_index(t.data[c]);
-            let names_none = doc.name_of.get(&class).is_some_and(|n| n == "None");
-            let follows = OPEN_CONTAINERS.contains(&ty) || (!outer.is_empty() && names_none);
-            let mut v = outer.to_vec();
-            if !follows {
-                v.push(class as f64);
-            }
-            v
-        };
-        let parts = if ty == DIMENSION { tick_parts(doc, c, &id, &info, &m)? } else { Vec::new() };
-        // a symbol instance's drawing and a worksheet image's cells are listed after it, read-only; one the module
-        // hands over is a marker in its place
-        let expanded = match ty {
-            SYMBOL => Some(expand_symbol(doc, c, &id, layer_id, &m)),
-            WORKSHEET_IMAGE => Some(match units {
-                Some(u) => expand_worksheet(doc, c, &id, layer_id, &m, u),
-                None => Err(to_typescript("a worksheet image without the drawing's units")),
-            }),
-            _ => None,
-        };
-        let expanded = match expanded {
-            Some(Err(e)) if is_to_typescript(&e) => {
-                out.push(Obj::new().set("id", id).set("type", ty as f64).set("handOver", true).into());
-                continue;
-            }
-            Some(r) => Some(r?),
-            None => None,
-        };
-        out.push(info.into());
-        out.extend(parts);
-        if let Some(list) = expanded {
-            for mut s in list {
-                if let Some(cl) = &clip {
-                    if !s.get("clip").is_some_and(truthy) {
-                        s.put("clip", cl.clone());
+        let hidden = f.unlisted || unlisted_path(doc, parent, c)?;
+        if ty == PLUGIN {
+            let mut own = Vec::new();
+            match visit_one(doc, &mut own, layer_id, parent, parent_id, c, f, hidden, units) {
+                Ok(()) => out.extend(own),
+                Err(e) if is_to_typescript(&e) => {
+                    if !hidden {
+                        out.push(marker(t.guid(c), ty));
                     }
                 }
-                if k != 1.0 {
-                    s.put("patternScale", k);
+                Err(e) => return Err(e),
+            }
+        } else {
+            visit_one(doc, out, layer_id, parent, parent_id, c, f, hidden, units)?;
+        }
+    }
+    Ok(())
+}
+
+/// One object of a visit, `c` in `parent`: listed (unless `hidden`), then its expansion or what it holds.
+#[allow(clippy::too_many_arguments)]
+fn visit_one(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: usize, parent_id: Option<&str>, c: usize, f: &Frame, hidden: bool, units: Option<&str>) -> R<()> {
+    let t = &doc.tree;
+    let parent_ty = t.ty(parent);
+    let ty = t.ty(c);
+    let id = t.guid(c);
+    let on_sheet = match &f.sheet {
+        Some(_) => on_viewport_sheet(&t.geo(c, 1, 0)),
+        None => false,
+    };
+    // a text's placement comes from its cached box (cachedTextPlacement reads nothing else of a record)
+    let cached = if ty == TEXT { cached_text_placement(&t.geo(c, 1, 2))? } else { None };
+    let (m, clip) = match (&f.sheet, on_sheet) {
+        (Some((sm, sclip)), true) => (*sm, Some(sclip.clone())),
+        _ => (
+            match cached {
+                Some(cm) => compose_affine(&f.in_view, &cm),
+                None => f.in_view,
+            },
+            f.crop.clone(),
+        ),
+    };
+    let k = js::hypot(&[m.a, m.b]);
+    // a plug-in's light objects are its 3D part (a Heliodon's sun): only its own drawing shows in plan
+    let shape = if f.upright && ty == LIGHT {
+        Value::Null
+    } else if is_identity(&m) {
+        match P::shape_of(t, c)? {
+            Some(s) => s.to_value(),
+            None => Value::Null,
+        }
+    } else {
+        P::placed_shape(t, c, &m, f.upright)?.unwrap_or(Value::Null)
+    };
+    let mut info = info_of(doc, c, &id, layer_id, parent_id, shape, &m)?;
+    if ty == MESH && is_identity(&m) && P::mesh_shows_in_plan(t, c)? {
+        if let Some(lines) = P::mesh_plan(t, c)? {
+            if !lines.is_empty() {
+                info.put("planLines", Value::F64s(lines));
+            }
+        }
+    }
+    if let Some(cl) = &clip {
+        info.put("clip", cl.clone());
+    }
+    if k != 1.0 {
+        info.put("patternScale", k);
+    }
+    if !f.outer.is_empty() {
+        info.put("inClasses", Value::Nums(f.outer.clone()));
+    }
+    hold_by(&mut info, &f.held);
+    // a plug-in's opacity fades its whole drawing, which casts its shadow; a group's shadow is cast by its parts
+    let (fill, pen) = match info.get("attrs") {
+        Some(a) if ty == PLUGIN && truthy(a) => (num(field(a, "fillOpacity")) / 100.0, num(field(a, "penOpacity")) / 100.0),
+        _ => (f.held.fill, f.held.pen),
+    };
+    let gives = Held { shadow: info.get("shadow").cloned(), fill, pen };
+    // the classes what it holds is in: only an object that holds something (or lists an expansion) needs them
+    let inner: Vec<f64> = if t.children(c).is_empty() && ty != SYMBOL && ty != WORKSHEET_IMAGE {
+        Vec::new()
+    } else {
+        let class = class_index(t.data[c]);
+        let names_none = doc.name_of.get(&class).is_some_and(|n| n == "None");
+        let follows = OPEN_CONTAINERS.contains(&ty) || (!f.outer.is_empty() && names_none);
+        let mut v = f.outer.clone();
+        if !follows {
+            v.push(class as f64);
+        }
+        v
+    };
+    let parts = if ty == DIMENSION { tick_parts(doc, c, &id, &info, &m)? } else { Vec::new() };
+    // a symbol instance's drawing and a worksheet image's cells are listed after it, read-only; one the module hands
+    // over is a marker in its place
+    let expanded = match ty {
+        SYMBOL => Some(expand_symbol(doc, c, &id, layer_id, &m)),
+        WORKSHEET_IMAGE => Some(match units {
+            Some(u) => expand_worksheet(doc, c, &id, layer_id, &m, u),
+            None => Err(to_typescript("a worksheet image without the drawing's units")),
+        }),
+        _ => None,
+    };
+    let expanded = match expanded {
+        Some(Err(e)) if is_to_typescript(&e) => {
+            if !hidden {
+                out.push(marker(id, ty));
+            }
+            return Ok(());
+        }
+        Some(r) => Some(r?),
+        None => None,
+    };
+    if !hidden {
+        out.push(info.into());
+        out.extend(parts);
+    }
+    let here = |in_view: Affine, crop: Option<Value>, sheet: Option<(Affine, Value)>, upright: bool, plan: bool, held: &Held| Frame {
+        in_view,
+        crop,
+        sheet,
+        outer: inner.clone(),
+        upright,
+        plan,
+        held: held.clone(),
+        unlisted: hidden,
+    };
+    if let Some(list) = expanded {
+        for mut s in list {
+            if let Some(cl) = &clip {
+                if !s.get("clip").is_some_and(truthy) {
+                    s.put("clip", cl.clone());
                 }
-                // a part of a nested symbol is also in the classes of the instances it is placed through
-                let within: Vec<f64> = s.get("inClasses").and_then(|v| v.nums()).unwrap_or_default();
-                let mut classes = inner.clone();
-                classes.extend(within);
-                s.put("inClasses", Value::Nums(classes));
-                hold_by(&mut s, &gives);
+            }
+            if k != 1.0 {
+                s.put("patternScale", k);
+            }
+            // a part of a nested symbol is also in the classes of the instances it is placed through
+            let within: Vec<f64> = s.get("inClasses").and_then(|v| v.nums()).unwrap_or_default();
+            let mut classes = inner.clone();
+            classes.extend(within);
+            s.put("inClasses", Value::Nums(classes));
+            hold_by(&mut s, &gives);
+            if !hidden {
                 out.push(s.into());
             }
-        } else if ty == VIEWPORT {
-            match S::viewport_placement(t.data[c])? {
-                Some(vp) => {
-                    let onit = compose_affine(&m, &vp.sheet);
-                    let crop_here = crop_value(S::viewport_crop(t, c, &onit, &vp.clip)?);
-                    let inner_view = compose_affine(&m, &vp.m);
-                    visit(doc, out, layer_id, c, Some(&id), inner_view, Some(crop_here), Some((onit, vp.clip.to_value())), &inner, held, units)?;
-                }
-                None => visit(doc, out, layer_id, c, Some(&id), m, clip, None, &inner, held, units)?,
-            }
-        } else if OWN_FRAME.contains(&ty) {
-            // an extrude's profile and a solid's operands are in its own frame
-            let view = match plan_frame(t.data[c], ty)? {
-                Some(f) => compose_affine(&m, &f),
-                None => m,
-            };
-            visit(doc, out, layer_id, c, Some(&id), view, clip, None, &inner, &gives, units)?;
-        } else if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
-            visit(doc, out, layer_id, c, Some(&id), m, clip, None, &inner, &gives, units)?;
         }
+    } else if ty == VIEWPORT {
+        match S::viewport_placement(t.data[c])? {
+            Some(vp) => {
+                let onit = compose_affine(&m, &vp.sheet);
+                let crop_here = crop_value(S::viewport_crop(t, c, &onit, &vp.clip)?);
+                let inner_view = compose_affine(&m, &vp.m);
+                let fr = here(inner_view, Some(crop_here), Some((onit, vp.clip.to_value())), f.upright, f.plan, &f.held);
+                visit(doc, out, layer_id, c, Some(&id), &fr, units)?;
+            }
+            None => visit(doc, out, layer_id, c, Some(&id), &here(m, clip, None, f.upright, f.plan, &f.held), units)?,
+        }
+    } else if ty == PLUGIN {
+        // a plug-in object's drawing is in its own coordinates, placed by its matrix
+        let view = compose_affine(&m, &read_plugin_matrix(t.data[c])?);
+        let plan = f.plan || has_plan_geometry(doc, c)?;
+        visit(doc, out, layer_id, c, Some(&id), &here(view, clip, None, true, plan, &gives), units)?;
+    } else if OWN_FRAME.contains(&ty) {
+        // an extrude's profile and a solid's operands are in its own frame
+        let view = match plan_frame(t.data[c], ty)? {
+            Some(fr) => compose_affine(&m, &fr),
+            None => m,
+        };
+        visit(doc, out, layer_id, c, Some(&id), &here(view, clip, None, f.upright, f.plan, &gives), units)?;
+    } else if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
+        visit(doc, out, layer_id, c, Some(&id), &here(m, clip, None, f.upright, f.plan, &gives), units)?;
     }
     Ok(())
 }
@@ -682,7 +739,8 @@ fn visit(
 fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> R<Vec<Value>> {
     let layer_id = doc.tree.guid(layer);
     let mut out = Vec::new();
-    visit(doc, &mut out, &layer_id, layer, None, IDENTITY, None, None, &[], &held_none(), units)?;
+    let top = Frame { in_view: IDENTITY, crop: None, sheet: None, outer: Vec::new(), upright: false, plan: false, held: held_none(), unlisted: false };
+    visit(doc, &mut out, &layer_id, layer, None, &top, units)?;
     Ok(out)
 }
 

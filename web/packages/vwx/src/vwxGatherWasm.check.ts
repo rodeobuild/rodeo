@@ -220,7 +220,8 @@ function timing(label: string, open: () => EditSession): void {
   );
   // Model.objects of every layer (model_index.rs's op 1090, one call per layer): the TypeScript cold builds the object
   // index whole (its cache and its ObjectIndex dropped), warm reads it as built; the module cold builds its Doc again
-  const y = m as unknown as { idx: unknown; objectIndex: object };
+  // an edit's rebuild drops the index and the plan predicates' caches (planParts, planBesides) together
+  const y = m as unknown as { idx: unknown; objectIndex: object; planParts: WeakMap<object, boolean>; planBesides: WeakMap<object, boolean> };
   const fresh = y.objectIndex.constructor as new () => object;
   const layerIds = (m as unknown as { layerRecs: unknown[] }).layerRecs.map((_, k) => k);
   const tsObjects = (): void => {
@@ -233,6 +234,8 @@ function timing(label: string, open: () => EditSession): void {
   const objCold = best(5, () => {
     y.idx = null;
     y.objectIndex = new fresh();
+    y.planParts = new WeakMap();
+    y.planBesides = new WeakMap();
     tsObjects();
   });
   const objWarm = best(5, tsObjects);
@@ -246,6 +249,8 @@ function timing(label: string, open: () => EditSession): void {
   const idxCold = best(5, () => {
     y.idx = null;
     y.objectIndex = new fresh();
+    y.planParts = new WeakMap();
+    y.planBesides = new WeakMap();
     m.objects(ids[0]!);
   });
   const idxModCold = best(5, () => {
