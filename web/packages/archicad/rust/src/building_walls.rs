@@ -13,7 +13,8 @@ use crate::construction_openings::{construction_value, read_construction};
 use crate::objects::{objects_in_file, wanted_of as objects_wanted_of, Objects};
 use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
-use crate::building_frame::frame_stages;
+use crate::building_frame::{beams_columns_stage, curtain_walls_stage, frame_stages, stairs_railings_stage};
+use crate::building_doors::{objects_stages, ObjectsFlags, ObjectsInput};
 use crate::libparts_read::read_lib_parts_value;
 use crate::structure_read::read_structure;
 
@@ -279,10 +280,10 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
 
 /// The walls stage's answer: the straight walls, the openings' hosts (a Map by guid, as hosts.set keeps them), and the
 /// guids of a hotlinked module's own copies, in order. The bodies go into the objects the caller passed.
-struct Stage {
-    walls: Vec<Value>,
-    hosts: Vec<(Value, Value)>,
-    module_copies: Vec<Value>,
+pub(crate) struct Stage {
+    pub(crate) walls: Vec<Value>,
+    pub(crate) hosts: Vec<(Value, Value)>,
+    pub(crate) module_copies: Vec<Value>,
 }
 
 /// A wall's host, as building.ts's hosts entry without its `along` closure: the storey, category, centre and thickness, and
@@ -624,20 +625,35 @@ fn walls_probe(input: &Value) -> Result<Value, String> {
 }
 
 /// The file probe (operation 462): the input's `file` bytes read by the crate's own readers (objects, attributes,
-/// classifications, properties, construction), then the walls stage on those walls with the same setup as operation 461.
-/// Its input's `penColours` is the drawing's pen colours, as the TypeScript passes them.
+/// classifications, properties, construction), then the walls stage on those walls with the same setup as operation 461, the
+/// stages after the walls and the frame stages, and then archicadObjects (the doors and windows, the skylights, the placed
+/// objects and the tail) to its return. Its input's `penColours` is the drawing's pen colours, as the TypeScript passes them.
 fn walls_from_file_probe(input: &Value) -> Result<Value, String> {
-    walls_from_file_upto(input, 8)
+    walls_from_file_chain(input, 9, false)
 }
 
 /// The file probe cut short (operation 463, for the phase timing in archicadBuildingPhasesWasm.check.ts): the same calls as
 /// operation 462 in the same order, stopping after stage `stop`, each answering a count of what it built (nodes of the
 /// Values, the walls and bodies made), so the copy out is not timed with the stage. The stops: 0 the file's bytes in;
 /// 1 objectsInFile; 2 the Objects and read_attributes; 3 the classifications and properties; 4 read_construction;
-/// 5 construction_value; 6 Setup::new; 7 the walls stage; 8 the whole of operation 462's answer (Value, copied out).
+/// 5 construction_value; 6 Setup::new; 7 the walls stage; 8 the frame stages' answer (the stages after the walls and the
+/// beams, stairs and curtain walls); 17 the stages after the walls, 18 the structure and library parts read, 19 the beams and
+/// columns; 10 to 16 archicadObjects cut after its own steps (curtain walls, arch read, host read and RunOf, doors and windows,
+/// skylights, drafting, placed objects); 9 the whole of operation 462's answer (archicadObjects too, Value, copied out).
 fn walls_phase_probe(input: &Value) -> Result<Value, String> {
-    let stop = input.get("stop").as_f64().unwrap_or(8.0) as u32;
-    walls_from_file_upto(input, stop)
+    let stop = input.get("stop").as_f64().unwrap_or(9.0) as u32;
+    walls_from_file_chain(input, stop, false)
+}
+
+/// Moves the field `key` out of an object, leaving undefined in its place (undefined when there is none): the caller takes
+/// what it no longer reads, without a copy.
+fn take_field(v: &mut Value, key: &str) -> Value {
+    if let Value::Obj(fields) = v {
+        if let Some(i) = fields.iter().position(|(k, _)| k.as_str() == key) {
+            return std::mem::replace(&mut fields[i].1, Value::Undefined);
+        }
+    }
+    Value::Undefined
 }
 
 /// Counts the nodes of a Value (an object's and array's entries and the typed arrays' elements), for the phase probe.
@@ -657,7 +673,8 @@ fn nodes(v: &Value) -> f64 {
     }
 }
 
-fn walls_from_file_upto(input: &Value, stop: u32) -> Result<Value, String> {
+/// The chain of operation 462 cut after stage `stop`; `drafting` adds the drafting's loops after its objects (operation 350).
+pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) -> Result<Value, String> {
     let file = input.get("file").as_bytes().ok_or("the file is not bytes")?;
     if stop == 0 {
         return Ok(Value::Num(file.len() as f64));
@@ -701,7 +718,7 @@ fn walls_from_file_upto(input: &Value, stop: u32) -> Result<Value, String> {
     if stop == 5 {
         return Ok(Value::Num(nodes(&construction)));
     }
-    let setup_input = Value::Obj(
+    let mut setup_input = Value::Obj(
         Obj::new()
             .set("attributes", attributes)
             .set("penColours", pen_colours)
@@ -724,15 +741,50 @@ fn walls_from_file_upto(input: &Value, stop: u32) -> Result<Value, String> {
         return Err(rodeo_format::wasm::to_typescript("openings in a hotlinked module"));
     }
     let mut after = stages_after_walls(&mut setup, &construction, &[], &mut stage.walls, &stage.hosts, &mut objects_out)?;
+    if stop == 17 {
+        return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
+    }
     let structure = read_structure(&objects)?;
-    frame_stages(&mut setup, &structure, setup_input.get("attributes").get("profiles"), &own_panel_guids(&objects)?, &mut objects_out, &mut after.drawing)?;
-    Ok(walls_answer(&setup, stage, objects_out, Some(after)))
+    let lib_parts = read_lib_parts_value(&objects)?;
+    if stop == 18 {
+        return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
+    }
+    // frame_stages, its two stages apart (the beams and columns, then the stairs and railings): the same calls in the same order
+    let profiles = setup_input.get("attributes").get("profiles");
+    beams_columns_stage(&mut setup, &structure, profiles, &mut objects_out, &mut after.drawing)?;
+    if stop == 19 {
+        return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
+    }
+    let stairs_drawn = stairs_railings_stage(&mut setup, &structure, &mut after.drawing)?;
+    if stop == 8 {
+        return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
+    }
+    // archicadObjects after the frame stages: the doors and windows, the skylights, the placed objects and the tail. Stops
+    // 10 to 16 cut it after its own steps (building_doors.rs objects_stages), 9 runs it all.
+    // the attributes move into the objects' read (setup_input is not read again): no copy of the whole attributes tree
+    let attributes = take_field(&mut setup_input, "attributes");
+    objects_stages(
+        &mut setup,
+        &objects,
+        ObjectsInput { attributes, construction, structure, lib_parts, made: None },
+        &stage,
+        ObjectsFlags { skylights: true, placed: true, tail: true },
+        stairs_drawn,
+        &mut objects_out,
+        &mut after.drawing,
+        stop,
+    )?;
+    let drafted = if drafting { Some(crate::building_drafting::after_objects(&mut setup, &objects, input)?) } else { None };
+    let answer = walls_answer(&setup, stage, objects_out, Some(after));
+    Ok(match (drafted, answer) {
+        (Some(d), Value::Obj(entries)) => Value::Obj(Obj(entries).set("drafting", d).0),
+        (_, answer) => answer,
+    })
 }
 
-/// The guids of the panels that their own library parts make: the owners of kind "curtain wall panel" of the file's library parts.
-fn own_panel_guids(objects: &Objects) -> Result<Vec<Value>, String> {
-    let lp = read_lib_parts_value(objects)?;
-    Ok(arr(lp.get("objects")).iter().filter(|o| o.get("owner").get("kind").as_str() == Some("curtain wall panel")).map(|o| o.get("owner").get("guid").clone()).collect())
+/// The same from the library parts already read (read_lib_parts_value's values, before any post-processing).
+pub(crate) fn own_panel_guids_of(lp: &Value) -> Vec<Value> {
+    arr(lp.get("objects")).iter().filter(|o| o.get("owner").get("kind").as_str() == Some("curtain wall panel")).map(|o| o.get("owner").get("guid").clone()).collect()
 }
 
 /// The chain probe (operation 470): the walls stage and every stage after it (slabs, openings, roofs, meshes, morphs), on the
@@ -758,7 +810,8 @@ pub fn chain_probe(input: &Value) -> Result<Value, String> {
     let mut after = stages_after_walls(&mut setup, construction, &databases, &mut stage.walls, &stage.hosts, &mut objects)?;
     // the frame stages on the structure the input sends (the file path reads it itself), when it sends one
     if !matches!(input.get("structure"), Value::Undefined) {
-        frame_stages(&mut setup, input.get("structure"), setup_input.get("attributes").get("profiles"), arr(input.get("ownPanels")), &mut objects, &mut after.drawing)?;
+        frame_stages(&mut setup, input.get("structure"), setup_input.get("attributes").get("profiles"), &mut objects, &mut after.drawing)?;
+        curtain_walls_stage(&mut setup, input.get("structure"), arr(input.get("ownPanels")), &mut objects)?;
     }
     Ok(walls_answer(&setup, stage, objects, Some(after)))
 }
@@ -771,7 +824,7 @@ fn walls_run(input: &Value, walls: &[Value]) -> Result<Value, String> {
 
 /// The walls stage with its levels (the stories' and the modules' stories' levels by guid, a Map: the last one for a guid)
 /// and its objects, as operations 461 and 462 run it.
-fn walls_stage_of(setup: &mut Setup, attrs: &Value, walls: &[Value]) -> Result<(Stage, Vec<Value>), String> {
+pub(crate) fn walls_stage_of(setup: &mut Setup, attrs: &Value, walls: &[Value]) -> Result<(Stage, Vec<Value>), String> {
     let mut levels: Vec<(Value, Value)> = Vec::new();
     let module_stories = arr(attrs.get("modules")).iter().flat_map(|m| arr(m.get("stories")).iter());
     for s in arr(attrs.get("stories")).iter().chain(module_stories) {

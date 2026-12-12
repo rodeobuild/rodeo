@@ -4,7 +4,7 @@
 
 use crate::bodies::{area2, prism_faces, terrain_faces, P, V3};
 use crate::building_draft::{cut_prisms, rings};
-use crate::building_geom::{edge_chains, field, fnum, nums_of, pt_value, pts_value, swept_ring, truthy, M};
+use crate::building_geom::{edge_chains, field, fnum, nums_of, pt_value, pts_value, revolved_faces, revolved_of, swept_ring, truthy, M};
 use crate::building_openings::openings_stage;
 use crate::building_setup::{arr, map_set, round3, strict_eq, text_row, Setup};
 use crate::building_walls::{body_value, length_row, lowest_corner};
@@ -379,14 +379,63 @@ pub struct After {
     pub drawing: Vec<Value>,
 }
 
+/// archicadShells (building.ts) after the meshes and morphs: a revolved shell on a story is its profile turned about its axis
+/// (revolvedFaces), a body of its faces with the paint of its first surface; an extruded or ruled shell, or one on no story,
+/// is skipped. A shell whose surfaces list is empty makes the TypeScript throw, so the module hands over.
+pub fn shells_stage(setup: &mut Setup, c: &Value, objects: &mut Vec<Value>) -> Result<(), String> {
+    for sh in items(c.get("shells")) {
+        let storey = setup.story_of(sh.get("floor"), sh.get("story"));
+        let faces = if matches!(storey, Value::Null) {
+            None
+        } else {
+            let z0 = fnum(&setup.elevation(&storey)?);
+            let rv = revolved_of(sh.get("revolved"));
+            let m = nums_of(sh.get("matrix"));
+            revolved_faces(rv.as_ref(), &m, z0)
+        };
+        let faces = match faces {
+            Some(f) if !f.is_empty() => f,
+            _ => {
+                setup.skip("shells (only revolved ones are read)", 1.0);
+                continue;
+            }
+        };
+        let rv = sh.get("revolved");
+        if truthy(rv) && !truthy(rv.get("closed")) {
+            setup.approx("open shell profiles are revolved as thin surfaces");
+        }
+        let category = setup.category_of(sh.get("layer"))?;
+        let kind = setup.type_of(sh.get("structure"), sh.get("buildingMaterial"), sh.get("composite"))?;
+        let props = with_classified(
+            Obj::new().set("Archicad Shell", Value::Arr(vec![text_row("Element ID", sh.get("id").clone()), length_row("Thickness", field(sh, "thickness"))])),
+            &setup.classified(sh.get("guid"))?,
+        );
+        let material = if strict_eq(sh.get("structure"), &Value::Str("basic".to_string())) { setup.material_of_building(sh.get("buildingMaterial")) } else { Value::Undefined };
+        let paint = setup.paint_of(surface0(sh.get("surfaces"))?.get("index"))?;
+        objects.push(Value::Obj(
+            Obj::new()
+                .set("storey", storey.clone())
+                .set("category", category)
+                .set("name", sh.get("id").clone())
+                .set("type", Value::Str(kind))
+                .set("properties", props)
+                .set("material", material)
+                .set("bodies", Value::Arr(vec![body_value(faces, paint)]))
+                .0,
+        ));
+    }
+    Ok(())
+}
+
 /// archicadBuilding's stages after the walls, in its order: the slabs, the openings that cut the walls, slabs and roofs, the
-/// roofs, then the meshes and morphs. `walls` and `objects` are the walls stage's (changed in place), `hosts` its hosts.
+/// roofs, then the meshes and morphs and the shells. `walls` and `objects` are the walls stage's (changed in place), `hosts` its hosts.
 pub fn stages_after_walls(setup: &mut Setup, c: &Value, databases: &[(Value, Value)], walls: &mut Vec<Value>, hosts: &[(Value, Value)], objects: &mut Vec<Value>) -> Result<After, String> {
     let (mut slabs, places) = slabs_stage(setup, arr(c.get("slabs")))?;
     let cutters = openings_stage(setup, c, databases, walls, hosts, &mut slabs, &places, objects)?;
     let mut drawing: Vec<Value> = Vec::new();
     roofs_stage(setup, arr(c.get("roofs")), &cutters, objects, &mut drawing)?;
     meshes_morphs_stage(setup, c, objects)?;
+    shells_stage(setup, c, objects)?;
     let mut slab_at: Vec<(Value, Value)> = Vec::new();
     for place in &places {
         map_set(&mut slab_at, place.guid.clone(), Value::Obj(Obj::new().set("slab", place.slab as f64).set("origin", pt_value(place.origin)).0));

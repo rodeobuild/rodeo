@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import type { BuildingObject } from "@rodeo.build/vwx/building";
-import { archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadSlabs, archicadWalls } from "./building.ts";
+import { archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSlabs, archicadWalls } from "./building.ts";
 import { readArchicad, type ArchicadRead } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
@@ -58,6 +58,7 @@ function tsChain(arch: ArchicadRead) {
   const drawing: unknown[] = [];
   archicadRoofs(arch, setup, objects, roofCutters, (storey, category, shape) => drawing.push({ storey, category, shape, attrs: { fillPattern: 0 } }));
   archicadMeshesMorphs(arch, setup, objects);
+  archicadShells(arch, setup, objects);
   const hosts = [...stage.hosts].map(([g, h]) => {
     const { along: _along, ...rest } = h;
     return [g, rest];
@@ -214,6 +215,21 @@ if (demo) {
     polygon: null,
     ...over,
   });
+  // a revolved shell on the first storey: its profile turned about the z axis through its placement (a square-ish profile)
+  const shellOf = (over: Record<string, unknown>) => ({
+    ...floorOf,
+    guid: "5".repeat(31) + "8",
+    id: "made-up shell",
+    thickness: 0.1,
+    origin: { x: 1, y: 2, z: 0 },
+    matrix: [1, 0, 0, 1, 0, 1, 0, 2, 0, 0, 1, 0],
+    surfaces: [{ index: 2 }, { index: 3 }],
+    buildingMaterial: 1,
+    composite: 0,
+    structure: "basic",
+    revolved: { profile: [{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 0 }], closed: true, angle: 2 * Math.PI, segments: 12 },
+    ...over,
+  });
   const cases: [string, Record<string, unknown>][] = [
     ["a slab with a hole", { slabs: [slabWithHole, ...c.slabs.slice(1)] }],
     ["a roof with no planes", { roofs: [roofNoPlanes, ...c.roofs] }],
@@ -232,6 +248,17 @@ if (demo) {
     ["an opening with no host", { openings: [opening({ host: null })] }],
     ["an opening of a hotlinked module", { openings: [opening({ database: "5".repeat(31) + "8" })] }],
     ["an opening with no frame", { openings: [opening({ origin: undefined })] }],
+    // shells: a revolved one (a full turn and a part turn, closed and open), one on no story, an extruded one (no profile),
+    // a slanted and a NaN placement, one that isn't basic (no material), and one with no surface (the TypeScript throws)
+    ["a revolved shell, a full turn", { shells: [shellOf({})] }],
+    ["a closed shell turned a quarter", { shells: [shellOf({ id: "made-up part turn", guid: "5".repeat(31) + "t", revolved: { profile: [{ x: 0, y: 1 }, { x: 1, y: 1 }, { x: 1, y: 0 }], closed: true, angle: Math.PI / 2, segments: 4 } })] }],
+    ["an open shell of two points", { shells: [shellOf({ id: "made-up open shell", guid: "5".repeat(31) + "u", revolved: { profile: [{ x: 0, y: 1 }, { x: 2, y: 1 }], closed: false, angle: 2 * Math.PI, segments: 8 } })] }],
+    ["a shell of an unknown story (the ground storey)",{ shells: [shellOf({ id: "made-up shell on no story", guid: "5".repeat(31) + "n", story: 999, floor: "nowhere" })] }],
+    ["an extruded shell (no profile)", { shells: [shellOf({ id: "made-up extruded shell", guid: "5".repeat(31) + "x", revolved: undefined })] }],
+    ["a shell with a slanted placement", { shells: [shellOf({ id: "made-up slanted shell", guid: "5".repeat(31) + "y", matrix: [0.6, -0.8, 0, 1, 0.8, 0.6, 0, 2, 0, 0, 1, 0] })] }],
+    ["a shell with a NaN placement", { shells: [shellOf({ id: "made-up NaN shell", guid: "5".repeat(31) + "z", matrix: [NaN, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0] })] }],
+    ["a composite shell (no material)", { shells: [shellOf({ id: "made-up composite shell", guid: "5".repeat(31) + "c", structure: "composite" })] }],
+    ["a shell with no surface", { shells: [shellOf({ id: "made-up shell with no surface", guid: "5".repeat(31) + "s", surfaces: [] })] }],
   ];
   for (const [label, over] of cases) {
     const arch = { ...base, construction: { ...c, ...over } } as ArchicadRead;

@@ -30,12 +30,18 @@ pub mod junctions;
 pub mod gdl;
 pub mod gdl_host;
 pub mod gdl_parts;
+pub mod host_read;
+pub mod run_of;
 pub mod bodies;
 pub mod building_geom;
 pub mod building_walls;
 pub mod building_cut;
 pub mod building_setup;
 pub mod building_draft;
+pub mod building_objects;
+pub mod building_doors;
+pub mod building_placed;
+pub mod building_drafting;
 pub mod building_slabs;
 pub mod building_openings;
 pub mod building_hatch;
@@ -47,6 +53,7 @@ pub mod railing_globals;
 pub mod railing_parts;
 pub mod pard;
 pub mod jsx;
+pub mod jsx_case;
 
 use objects::Objects;
 use rodeo_format::Value;
@@ -151,13 +158,24 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// with the 2D and 3D commands of prims2d.rs, prims3d.rs, prisms.rs, sweeps.rs, binary.rs); 321 contours, 322 signedArea and
 /// 323 triangulate (polygon.rs, the polygon helpers); 324 signedVolume (prisms.rs); 325 brepFaces (primitives.rs); 326 and 327 the
 /// 3DBN reader (binary.rs). 432 archicadSetup's state (building_setup.rs, host_inputs.rs routes it); 433 its helper script.
-/// 336 the walls stage and the stages after it (slabs, openings, roofs, meshes, morphs) on the read's values (building_walls.rs,
+/// 336 the walls stage and the stages after it (slabs, openings, roofs, meshes, morphs, shells) on the read's values (building_walls.rs,
 /// chain_probe; archicadSlabs, archicadOpenings, archicadRoofs, archicadMeshesMorphs in building.ts).
 /// 461 archicadWalls on the construction read's walls (building_walls.rs); 462 the whole file's walls, the bytes read by the
 /// crate's readers (`wanted`: the class texts to gather, as readArchicad's readObjects takes them); 463 the same cut short
 /// after stage k, for the phase timing (archicadBuildingPhasesWasm.check.ts).
 /// 337 one of the frame stages (building_frame.rs: "beams" = archicadBeamsColumns, "stairs" = archicadStairsRailings, "curtain"
 /// = archicadCurtainWalls) over the structure read's values; the chains 336 and 462 run them after the roofs, meshes and morphs.
+/// 434 archicadObjects' plan marks (building_objects.rs: `mode` "grid" gridMarkerShapes, "section" sectionMarkShapes), probe-only.
+/// 435 partRuns([file, wanted]): the placed parts' runs over the file's own read, as op 480 gives them from the TypeScript's
+/// hostRead, files and recordOf (host_read.rs; the check is src/archicadPartRunsWasm.check.ts).
+/// 436 runOfParts, 437 runKeys, 438 gdlProperties, 439 bodiesOf: building.ts's runOf (with its cache and keys), partBodiesOf's
+/// 1 km filter and gdlProperty over the file's own read or made-up values (run_of.rs; src/archicadRunOfWasm.check.ts).
+/// 338 the doors and windows in walls (building_doors.rs, archicadDoorsWindows): the file's bytes and wanted classes in, the chain of operation 462 and then the stage, answering { objects, drawing, openings, boxed, state } (src/archicadDoorsWindowsWasm.check.ts).
+/// 341 the same, then the placed objects and lamps (building_placed.rs, archicadPlacedObjects; src/archicadPlacedObjectsWasm.check.ts).
+/// 340 the same, then the skylights (building_doors.rs skylight_openings) on the same setup, their openings after the doors' (archicadSkylightsStage; src/archicadDoorsWindowsWasm.check.ts).
+/// 350 operation 462's chain, then the drafting's lines, arcs, polylines and splines (building_drafting.rs, archicadDrafting's first part): the
+/// views and the plan's drawing, each item with its drawing order, and the setup's state; `drafting` sends lines, arcs, polylines and splines
+/// in place of the file's drafting (src/archicadDraftingWasm.check.ts).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -202,8 +220,16 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         242..=246 => line_types::probe(op, &input),
         247..=248 => image_colors::probe(op, &input),
         300..=312 | 320..=335 => gdl::probe(op, &input),
+        338 => building_doors::probe(&input),
+        340 => building_doors::skylights_probe(&input),
+        341 => building_doors::placed_probe(&input),
+        350 => building_drafting::probe(&input),
         336 => building_walls::chain_probe(&input),
         337 => building_frame::probe(&input),
+        339 => jsx::lower_probe(&input),
+        434 => building_objects::probe(&input),
+        435 => host_read::probe(&input),
+        436..=439 => run_of::call(op, &input),
         400..=499 => host_inputs::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }

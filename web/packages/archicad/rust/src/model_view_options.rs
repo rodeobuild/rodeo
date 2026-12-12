@@ -1,8 +1,8 @@
 //! modelViewOptions.ts (../../src/modelViewOptions.ts): the project's Model View Options combination and the blocks of
 //! library-global parameters a combination holds, step for step.
 //!
-//! A combination's name is read as Latin-1-free UTF-16 units; a name with a character past ASCII is handed to the
-//! TypeScript (its toLowerCase is JavaScript's, which the module doesn't reproduce), so the TypeScript reads that file.
+//! A combination's name is read as UTF-16 units and lower-cased by jsx::to_lower (JavaScript's toLowerCase, see
+//! src/archicadLowerWasm.check.ts); a name with a lone surrogate is handed to the TypeScript (a Rust string can't hold it).
 
 use crate::gdl_params::{read_gdl_params_at, LAYOUT_25};
 use crate::objects::{guid_at, u16, u32, Guid, Objects};
@@ -50,9 +50,11 @@ pub fn read_combination(d: &[u8]) -> R<Value> {
             p += 1;
             continue;
         }
-        if name.iter().any(|&c| c >= 0x80) {
-            return Err(rodeo_format::wasm::to_typescript("a Model View Options name past ASCII (toLowerCase is JavaScript's)"));
-        }
+        // a lone surrogate can't be a key of a Rust string: the TypeScript reads that file
+        let key_units = crate::jsx::to_lower(&name);
+        let Ok(key) = String::from_utf16(&key_units) else {
+            return Err(rodeo_format::wasm::to_typescript("a Model View Options name with a lone surrogate"));
+        };
         let params = match read_gdl_params_at(d, b, LAYOUT_25) {
             Ok(v) => v,
             Err(_) => {
@@ -60,7 +62,6 @@ pub fn read_combination(d: &[u8]) -> R<Value> {
                 continue;
             }
         };
-        let key: String = name.iter().map(|&c| (c as u8 as char).to_ascii_lowercase()).collect();
         match names.iter().position(|k| *k == key) {
             Some(i) => params_of[i] = params,
             None => {

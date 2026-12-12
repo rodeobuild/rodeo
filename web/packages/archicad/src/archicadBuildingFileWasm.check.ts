@@ -1,7 +1,9 @@
-// Checks archicad.wasm's whole-file walls path (operation 462, ../rust/src/building_walls.rs) against the TypeScript: the
-// file's bytes read by the crate's own readers (objects, attributes, classifications, properties, construction), then the
-// setup, the walls stage and the stages after it (slabs, openings, roofs, meshes and morphs), against readArchicad + the TypeScript
-// chain on the same bytes, to the bit (differ).
+// Checks archicad.wasm's whole-file path (operation 462, ../rust/src/building_walls.rs) against the TypeScript: the file's
+// bytes read by the crate's own readers (objects, attributes, classifications, properties, construction), then the setup, the
+// walls stage, the stages after it (slabs, openings, roofs, meshes and morphs), the beams, stairs and railings, and then
+// archicadObjects (the curtain walls, doors and windows, skylights, placed objects and the tail: its objects, drawing and
+// state), against readArchicad + archicadBuilding's order through archicadObjects on the same bytes, to the bit (differ). The
+// TypeScript side runs with no module in use (wasm.use(null)), so its runs are the TypeScript's own, not the module's.
 // Each public project is timed both ways, cold (the first call on that project) and warm (best of five). Run from web/:
 //   npx tsx packages/archicad/src/archicadBuildingFileWasm.check.ts </dev/null
 // The pens' colours are the check palette (SETUP_PALETTE, below), which the module also computes when none is sent.
@@ -12,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import type { BuildingObject } from "@rodeo.build/vwx/building";
-import { archicadBeamsColumns, archicadCurtainWalls, archicadMeshesMorphs, archicadOpenings, archicadRoofs, archicadSetup, archicadSlabs, archicadStairsRailings, archicadWalls, type DrawFn } from "./building.ts";
+import { archicadBeamsColumns, archicadMeshesMorphs, archicadObjects, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSlabs, archicadStairsRailings, archicadWalls, type DrawFn } from "./building.ts";
 import { ARCHICAD_CLASSES, readArchicad, type ArchicadRead } from "./read.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { wasm } from "./wasm.ts";
@@ -27,7 +29,8 @@ function check(ok: boolean, what: string): void {
 }
 
 const wasmBytes = readFileSync(new URL("../archicad.wasm", import.meta.url));
-await wasm.use(wasmBytes);
+const compiled = await WebAssembly.compile(wasmBytes);
+await wasm.use(compiled);
 check(wasm.inUse(), `archicad.wasm starts (${wasmBytes.length.toLocaleString("en")} bytes)`);
 
 const SETUP_PALETTE = (c: { r: number; g: number; b: number }): number => (Math.round(c.r) * 3 + Math.round(c.g) * 5 + Math.round(c.b) * 7) % 256;
@@ -51,8 +54,9 @@ function tsRead(bytes: Uint8Array): Promise<ArchicadRead> {
   return readArchicad(async (off: number, len: number) => bytes.subarray(off, off + len), bytes.length);
 }
 
-/** The TypeScript's walls path on a read, in archicadBuilding's order to the morphs: archicadSetup, archicadWalls (its objects as the
- * stage pushes them), then the slabs, the openings, the roofs and the meshes and morphs, which the module's answer carries too. */
+/** The TypeScript's whole walls-to-objects path on a read, in archicadBuilding's order to its archicadObjects call: archicadSetup,
+ * archicadWalls, the slabs, the openings, the roofs, the meshes and morphs, the shells, the beams and columns, the stairs and
+ * railings, then archicadObjects (what operation 462 answers too). */
 function tsWalls(arch: ArchicadRead) {
   const setup = archicadSetup(arch, SETUP_PALETTE);
   const objects: BuildingObject[] = [];
@@ -62,11 +66,13 @@ function tsWalls(arch: ArchicadRead) {
   const drawing: unknown[] = [];
   archicadRoofs(arch, setup, objects, roofCutters, (storey, category, shape) => drawing.push({ storey, category, shape, attrs: { fillPattern: 0 } }));
   archicadMeshesMorphs(arch, setup, objects);
-  // the frame stages after them (no shells: archicadBuilding draws those inline, and the module's chain has none)
+  archicadShells(arch, setup, objects);
+  // the frame stages after them
   const draw: DrawFn = (storey, category, shape, attrs) => drawing.push({ storey, category, shape, attrs });
   archicadBeamsColumns(arch, setup, objects, draw);
-  archicadStairsRailings(arch, setup, draw);
-  archicadCurtainWalls(arch, setup, objects, new Map(), () => null);
+  const { stairsDrawn } = archicadStairsRailings(arch, setup, draw);
+  // archicadObjects: the curtain walls, the doors and windows, the skylights, the placed objects and the tail
+  archicadObjects(arch, setup, objects, draw, { fillPattern: 0 }, stage.hosts, stage.moduleCopyWalls, stairsDrawn);
   return { walls: stage.walls, objects, hosts: stage.hosts, moduleCopyWalls: stage.moduleCopyWalls, slabs, slabAt, drawing, setup };
 }
 
@@ -105,13 +111,15 @@ for (const path of setupProjects) {
   const name = path.split("/").pop() ?? path;
   const bytes = new Uint8Array(readFileSync(path));
 
-  // cold: the first call on this project, each way
+  // cold: the first call on this project, each way (the TypeScript with no module in use)
+  await wasm.use(null);
   let t = performance.now();
   const arch = await tsRead(bytes);
   const readCold = performance.now() - t;
   t = performance.now();
   const ts = tsWalls(arch);
   const stagesCold = performance.now() - t;
+  await wasm.use(compiled);
   t = performance.now();
   const mod = wasm.call(462, { wanted: WANTED, file: bytes }) as any;
   const modCold = performance.now() - t;
@@ -132,17 +140,19 @@ for (const path of setupProjects) {
   const stageTimes: number[] = [];
   const modTimes: number[] = [];
   for (let i = 0; i < 5; i++) {
+    await wasm.use(null);
     const a = performance.now();
     const read = await tsRead(bytes);
     readTimes.push(performance.now() - a);
     const s0 = performance.now();
     tsWalls(read);
     stageTimes.push(performance.now() - s0);
+    await wasm.use(compiled);
     const b = performance.now();
     wasm.call(462, { wanted: WANTED, file: bytes });
     modTimes.push(performance.now() - b);
   }
-  console.log(`time ${name} (${(bytes.length / 1048576).toFixed(1)} MB): TypeScript read cold ${ms(readCold)}, warm ${ms(best(readTimes))}; setup, walls and the stages to the frames cold ${ms(stagesCold)}, warm ${ms(best(stageTimes))}; module operation 462 one call cold ${ms(modCold)}, warm ${ms(best(modTimes))}`);
+  console.log(`time ${name} (${(bytes.length / 1048576).toFixed(1)} MB): TypeScript read cold ${ms(readCold)}, warm ${ms(best(readTimes))}; setup, walls, the stages, the beams, stairs and archicadObjects cold ${ms(stagesCold)}, warm ${ms(best(stageTimes))}; module operation 462 one call cold ${ms(modCold)}, warm ${ms(best(modTimes))}`);
 }
 
 process.exit(failures ? 1 : 0);

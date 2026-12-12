@@ -189,10 +189,17 @@ pub struct HostFile<'a> {
     library: Option<Units>,
     gsm: GsmFile,
     bytes: &'a [u8],
-    /// the PARD defaults in their order: the name and the value as the variables start with it
-    params: Vec<(Units, Value)>,
+    /// the PARD defaults in their order (read_pard from the bytes on first use: a file whose part is never run is not parsed)
+    pard: OnceCell<Vec<(Units, Value)>>,
     scripts: OnceCell<PartScripts>,
     macro_src: OnceCell<MacroSrc>,
+}
+
+impl HostFile<'_> {
+    /// The PARD defaults in their order: the name and the value as the variables start with it.
+    fn params(&self) -> &[(Units, Value)] {
+        self.pard.get_or_init(|| read_pard(self.bytes).iter().map(|p| (units_of(p.get("name")), from_tree(p.get("value")))).collect())
+    }
 }
 
 /// The parsed scripts of one part (host.ts's PartScripts); the texts they came from are kept for a macro's scripts.
@@ -340,10 +347,6 @@ impl<'a> Library<'a> {
             let bytes: &'a [u8] = bytes[i];
             let Some(gsm) = read_gsm(bytes) else { continue };
             let fname = units_of(f.get("fileName"));
-            let params = read_pard(bytes)
-                .iter()
-                .map(|p| (units_of(p.get("name")), from_tree(p.get("value"))))
-                .collect();
             libs.push(HostFile {
                 file_name: fname,
                 guid: text_of(f.get("guid")).unwrap_or_default(),
@@ -353,7 +356,7 @@ impl<'a> Library<'a> {
                 },
                 gsm,
                 bytes,
-                params,
+                pard: OnceCell::new(),
                 scripts: OnceCell::new(),
                 macro_src: OnceCell::new(),
             });
@@ -561,7 +564,7 @@ impl<'a> HostFile<'a> {
         }
         let stored = lib.stored.get(&lower(&self.name_text()));
         let params: Vec<Param> = self
-            .params
+            .params()
             .iter()
             .map(|(name, default)| {
                 let kept = stored.and_then(|s| s.iter().find(|x| lower(&units_of(x.get("name"))) == lower(name)));
@@ -809,7 +812,7 @@ pub fn run_part(lib: &Library<'_>, part: &PartIn) -> Result<Option<PartRun>, Han
         bump(&mut warnings, key, 1.0);
     }
     let mut vars: VarMap = OrdMap::new();
-    for (name, value) in &file.params {
+    for (name, value) in file.params() {
         vars.set(upper_key(name)?.as_str(), copy_value(value));
     }
     for (name, value) in &part.params {
@@ -1008,16 +1011,22 @@ pub fn run_parts(input: &Tree) -> Result<Tree, String> {
     let files_t = list_of(input.get("files"));
     let bytes: Vec<&[u8]> = files_t.iter().map(|f| f.get("bytes").as_bytes().unwrap_or(&[])).collect();
     let lib = Library::new(read, files_t, &bytes);
-    let mut out = Vec::new();
-    for p in list_of(input.get("parts")) {
+    Ok(Tree::Arr(run_each(&lib, list_of(input.get("parts")))))
+}
+
+/// Each placed part's run over one library (the loop of operation 480, shared with host_read.rs's probe): the PartRun tree,
+/// null where runPart gives null, or { handedOver: true } where the part must run in TypeScript.
+pub fn run_each(lib: &Library<'_>, parts: &[Tree]) -> Vec<Tree> {
+    let mut out = Vec::with_capacity(parts.len());
+    for p in parts {
         let part = part_in(p);
-        match run_part(&lib, &part) {
+        match run_part(lib, &part) {
             Ok(Some(run)) => out.push(part_run_tree(&run)),
             Ok(None) => out.push(Tree::Null),
             Err(_) => out.push(Obj::new().set("handedOver", true).into()),
         }
     }
-    Ok(Tree::Arr(out))
+    out
 }
 
 /// A placed element from its Tree: the fields runPart reads.

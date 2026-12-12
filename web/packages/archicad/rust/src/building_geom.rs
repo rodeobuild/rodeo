@@ -533,7 +533,7 @@ fn faces_of(v: &Value) -> Vec<Vec<f64>> {
 }
 
 /// A revolved shell's record, read the way revolvedFaces reads it; None when the shell has none.
-fn revolved_of(v: &Value) -> Option<Revolved> {
+pub fn revolved_of(v: &Value) -> Option<Revolved> {
     if v.is_undefined() || matches!(v, Value::Null) {
         return None;
     }

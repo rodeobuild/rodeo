@@ -4,6 +4,7 @@
 //! the string iterator's code points (`[...text]`), indexOf. Each is checked against the TypeScript in
 //! src/archicadGdlRuntimeWasm.check.ts.
 
+use crate::jsx_case::{CASED, CASE_IGNORABLE, LOWER};
 use rodeo_format::js;
 
 /// Applies `f` to each run of well-formed text; a lone surrogate is kept as it is.
@@ -29,12 +30,84 @@ fn map_text(u: &[u16], f: impl Fn(&str) -> String) -> Vec<u16> {
     out
 }
 
-/// String.prototype.toLowerCase.
+/// String.prototype.toLowerCase: each code point's lower case from jsx_case.rs (JavaScript's Unicode data), and the
+/// Greek capital sigma as Final_Sigma says it is written: a sigma that follows a cased letter (case-ignorable characters
+/// between are skipped) and is not followed by one (likewise) is the final sigma. A lone surrogate is kept as it is.
 pub fn to_lower(u: &[u16]) -> Vec<u16> {
     if u.iter().all(|&c| c < 0x80) {
         return u.iter().map(|&c| (c as u8).to_ascii_lowercase() as u16).collect();
     }
-    map_text(u, |s| s.to_lowercase())
+    // the code points; a lone surrogate stays its unit (it is neither cased nor case-ignorable)
+    let mut cps: Vec<u32> = Vec::with_capacity(u.len());
+    let mut i = 0;
+    while i < u.len() {
+        let c = u[i] as u32;
+        if (0xD800..0xDC00).contains(&c) && i + 1 < u.len() && (0xDC00..0xE000).contains(&(u[i + 1] as u32)) {
+            cps.push(0x10000 + ((c - 0xD800) << 10) + (u[i + 1] as u32 - 0xDC00));
+            i += 2;
+        } else {
+            cps.push(c);
+            i += 1;
+        }
+    }
+    let mut out = Vec::with_capacity(u.len());
+    for k in 0..cps.len() {
+        let c = cps[k];
+        if c == 0x3A3 {
+            push_cp(&mut out, if final_sigma(&cps, k) { 0x3C2 } else { 0x3C3 });
+            continue;
+        }
+        match LOWER.binary_search_by_key(&c, |&(cp, _, _)| cp) {
+            Ok(j) => {
+                let (_, a, b) = LOWER[j];
+                push_cp(&mut out, a);
+                if b != 0 {
+                    push_cp(&mut out, b);
+                }
+            }
+            Err(_) => push_cp(&mut out, c),
+        }
+    }
+    out
+}
+
+/// A code point as UTF-16 units (a lone surrogate as its one unit).
+fn push_cp(out: &mut Vec<u16>, c: u32) {
+    if c < 0x10000 {
+        out.push(c as u16);
+    } else {
+        let v = c - 0x10000;
+        out.push(0xD800 + (v >> 10) as u16);
+        out.push(0xDC00 + (v & 0x3FF) as u16);
+    }
+}
+
+fn in_ranges(table: &[(u32, u32)], c: u32) -> bool {
+    table.binary_search_by(|&(a, b)| if b < c { std::cmp::Ordering::Less } else if a > c { std::cmp::Ordering::Greater } else { std::cmp::Ordering::Equal }).is_ok()
+}
+
+/// Final_Sigma at cps[k] (ECMA-262's rule, as toLowerCase applies it).
+fn final_sigma(cps: &[u32], k: usize) -> bool {
+    let mut before = false;
+    let mut j = k;
+    while j > 0 {
+        j -= 1;
+        if in_ranges(CASE_IGNORABLE, cps[j]) {
+            continue;
+        }
+        before = in_ranges(CASED, cps[j]);
+        break;
+    }
+    if !before {
+        return false;
+    }
+    for &c in &cps[k + 1..] {
+        if in_ranges(CASE_IGNORABLE, c) {
+            continue;
+        }
+        return !in_ranges(CASED, c);
+    }
+    true
 }
 
 /// String.prototype.toUpperCase.
@@ -158,4 +231,18 @@ pub fn to_precision_number(x: f64, p: usize) -> f64 {
     } else {
         v
     }
+}
+
+/// The probe (operation 339): each of the list's strings (a plain number list of UTF-16 units) through to_lower, as a
+/// number list of units. src/archicadLowerWasm.check.ts compares it with String.prototype.toLowerCase.
+pub fn lower_probe(input: &rodeo_format::Value) -> Result<rodeo_format::Value, String> {
+    let items = input.as_arr().ok_or("lower_probe: a list of strings")?;
+    let out = items
+        .iter()
+        .map(|v| {
+            let units: Vec<u16> = v.nums().unwrap_or_default().iter().map(|&x| x as u16).collect();
+            rodeo_format::Value::Nums(to_lower(&units).iter().map(|&c| c as f64).collect())
+        })
+        .collect();
+    Ok(rodeo_format::Value::Arr(out))
 }

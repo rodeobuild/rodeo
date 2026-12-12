@@ -352,7 +352,7 @@ fn polygon(points: Value, closed: bool) -> Value {
 
 /// A curtain wall's frames and panels, as archicadCurtainWalls makes them. A panel that its own library part makes (its guid in
 /// `own_panels`) runs GDL, which is the TypeScript's: the module hands over.
-pub fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_panels: &[Value], objects: &mut Vec<Value>) -> R<()> {
+pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_panels: &[Value], objects: &mut Vec<Value>) -> R<()> {
     let at = |p: &Value| -> V3 { [field(p, "x") * M, field(p, "y") * M, field(p, "z") * M] };
     for cw in strict_list(st.get("curtainWalls"))? {
         let storey = setup.story_of(cw.get("floor"), cw.get("story"));
@@ -471,12 +471,12 @@ fn rgb(r: f64, g: f64, b: f64) -> Value {
 }
 
 /// The stages after the roofs, meshes and morphs in archicadBuilding's order: the beams and columns, then the stairs and
-/// railings in plan, then the curtain walls, on the structure read's values (`structure`, the attributes' `profiles`, and
-/// `own_panels`: the guids of the panels their own library parts make, which hand the whole file over).
-pub fn frame_stages(setup: &mut Setup, structure: &Value, profiles: &Value, own_panels: &[Value], objects: &mut Vec<Value>, drawing: &mut Vec<Value>) -> R<()> {
+/// railings in plan, on the structure read's values (`structure` and the attributes' `profiles`). The curtain walls come
+/// after them, in archicadObjects (building_doors' objects_stages). Answers the stairs drawn (stairs_railings_stage's count,
+/// which archicadObjects' tail reads).
+pub fn frame_stages(setup: &mut Setup, structure: &Value, profiles: &Value, objects: &mut Vec<Value>, drawing: &mut Vec<Value>) -> R<f64> {
     beams_columns_stage(setup, structure, profiles, objects, drawing)?;
-    stairs_railings_stage(setup, structure, drawing)?;
-    curtain_walls_stage(setup, structure, own_panels, objects)
+    stairs_railings_stage(setup, structure, drawing)
 }
 
 /// Operation 337: one of the three stages (`stage`: "beams", "stairs" or "curtain") over the input's `structure`, with the setup
