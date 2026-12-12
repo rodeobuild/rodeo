@@ -218,6 +218,10 @@ for (const path of projects) {
   const stamp = arch.drafting.zones.find((z) => z.stamp)?.stamp;
   if (stamp) cases.push(["a stamped zone's stamp", { objects: objs.map((o, i) => (i === 0 ? { ...o, guid: stamp } : o)) }]);
   cases.push(["a drawing title", change((o) => (o.libPart ? { ...o, libPart: { ...o.libPart, subtype: "E861C53A-0000-4000-8000-000000000000" } } : o))]);
+  // a section's marker: /story marker/i (ASCII case folding, so the Kelvin sign is not a k) against toLowerCase (it is one)
+  cases.push(["a section marker named with a Kelvin sign", { objects: [...objs, { ...objs[0], owner: { kind: "section segment", guid: "SECT-KELVIN" }, position: { x: 0, y: 0, z: 0 }, libPart: { fileName: "Section Marker.gsm", name: "Story MarKer", subtype: "" } }] }]);
+  cases.push(["a section marker named in capitals", { objects: [...objs, { ...objs[0], owner: { kind: "section segment", guid: "SECT-CAPS" }, position: { x: 0, y: 0, z: 0 }, libPart: { fileName: "Section Marker.gsm", name: "STORY MARKER", subtype: "" } }] }]);
+  cases.push(["a section marker whose name has a dotless i", { objects: [...objs, { ...objs[0], owner: { kind: "section segment", guid: "SECT-DOTLESS" }, position: { x: 0, y: 0, z: 0 }, libPart: { fileName: "Section Marker.gsm", name: "Story Marıker", subtype: "" } }] }]);
   const rail = arch.structure.railings.find((rl) => Object.keys(rl.componentSegment ?? {}).length > 0);
   if (rail && objs.length) {
     const g = Object.keys(rail.componentSegment)[0];

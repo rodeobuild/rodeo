@@ -35,8 +35,8 @@ const UP: V3 = [0.0, 0.0, 1.0];
 
 /// A numeric parameter of the part, by a case-insensitive name (railingParts' num), or None.
 fn num_ci(part: &Placed, name: &str) -> Option<f64> {
-    let want = name.to_lowercase();
-    part.params.iter().find(|(n, _)| n.to_lowercase() == want).and_then(|(_, v)| *v)
+    let want = crate::jsx::lower_str(&name);
+    part.params.iter().find(|(n, _)| crate::jsx::lower_str(&n) == want).and_then(|(_, v)| *v)
 }
 
 /// The surface of the part's building material: its bmat parameter naming its kind, else its first bmat that is not a
@@ -45,10 +45,10 @@ fn surface_of(read: &Read, part: &Placed, kind: &str) -> f64 {
     let bmats: Vec<(&str, f64)> = part
         .params
         .iter()
-        .filter(|(n, _)| n.to_lowercase().starts_with("bmat"))
+        .filter(|(n, _)| crate::jsx::starts_with_ascii_ci(n, "bmat"))
         .filter_map(|(n, v)| v.map(|x| (n.as_str(), x)))
         .collect();
-    let pick = bmats.iter().find(|(n, _)| n.to_lowercase().contains(kind)).or_else(|| bmats.iter().find(|(n, _)| !n.to_lowercase().contains("fixing")));
+    let pick = bmats.iter().find(|(n, _)| crate::jsx::lower_str(&n).contains(kind)).or_else(|| bmats.iter().find(|(n, _)| !crate::jsx::contains_ascii_ci(n, "fixing")));
     let Some(&(_, v)) = pick else { return 0.0 };
     read.materials.iter().find(|(i, _)| *i == v).and_then(|(_, s)| *s).unwrap_or(0.0)
 }

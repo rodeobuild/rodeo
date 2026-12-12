@@ -160,7 +160,6 @@ struct Reader<'r, 'a> {
     cat: Vec<(Vec<u16>, Part)>,
     cat_index: HashMap<Vec<u16>, usize>,
     story_by_referee: Option<HashMap<Guid, Guid>>,
-    hand_off: bool,
 }
 
 fn by_guid<'r, 'a>(objects: &'r Objects<'a>, cls: &str) -> HashMap<Guid, &'r Object<'a>> {
@@ -189,7 +188,6 @@ impl<'r, 'a> Reader<'r, 'a> {
             cat: Vec::new(),
             cat_index: HashMap::new(),
             story_by_referee: None,
-            hand_off: false,
         }
     }
 
@@ -198,7 +196,7 @@ impl<'r, 'a> Reader<'r, 'a> {
     }
 
     fn lower(&mut self, u: &[u16]) -> Vec<u16> {
-        lower_units(u, &mut self.hand_off)
+        lower_units(u)
     }
 
     /// partFor: the catalogue's entry under `key`, made with its file name when it is new.
@@ -722,9 +720,6 @@ pub fn read_lib_parts_value(objects: &Objects) -> R<Value> {
         }
     }
     let library_parts = rd.finish_catalogue();
-    if rd.hand_off {
-        return Err(rodeo_format::wasm::to_typescript("a catalogued name lower-cases with a lone surrogate"));
-    }
     let problems = rd.problems.iter().fold(Obj::new(), |o, (k, n)| o.set(*k, *n as f64));
     Ok(Obj::new()
         .set("doors", Value::Arr(doors))

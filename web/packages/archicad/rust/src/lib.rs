@@ -228,6 +228,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         336 => building_walls::chain_probe(&input),
         337 => building_frame::probe(&input),
         339 => jsx::lower_probe(&input),
+        342 => jsx::upper_probe(&input),
         434 => building_objects::probe(&input),
         435 => host_read::probe(&input),
         436..=439 => run_of::call(op, &input),

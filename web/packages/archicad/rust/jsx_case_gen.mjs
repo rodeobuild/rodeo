@@ -1,8 +1,9 @@
 // Writes src/jsx_case.rs: the Unicode data String.prototype.toLowerCase uses, read from this Node (its ICU's Unicode
 // version is in process.versions.unicode), so the Rust lower-casing gives JavaScript's answers whatever Unicode version
 // the Rust toolchain carries. Run from this folder:  node jsx_case_gen.mjs > ../src/jsx_case.rs
-// Three tables: LOWER (each code point whose lower case is not itself, except the Greek capital sigma, which is
-// Final_Sigma's to decide; to2 is the second code point when there are two, else 0), CASED and CASE_IGNORABLE (the
+// Four tables: LOWER (each code point whose lower case is not itself, except the Greek capital sigma, which is
+// Final_Sigma's to decide; to2 is the second code point when there are two, else 0), UPPER (the same for toUpperCase,
+// up to three code points), CASED and CASE_IGNORABLE (the
 // Unicode properties the Final_Sigma rule reads), each as sorted inclusive ranges.
 
 const ranges = (test) => {
@@ -34,6 +35,17 @@ for (let cp = 0; cp <= 0x10ffff; cp++) {
   lower.push([cp, l[0], l[1] ?? 0]);
 }
 
+// toUpperCase: no context rules (the Greek sigma and the others lower-case by context, upper-case alone), up to three
+// code points (U+0390 and U+03B0 and the like, which upper-case to three)
+const upper = [];
+for (let cp = 0; cp <= 0x10ffff; cp++) {
+  if (cp >= 0xd800 && cp <= 0xdfff) continue;
+  const u = [...String.fromCodePoint(cp).toUpperCase()].map((c) => c.codePointAt(0));
+  if (u.length === 1 && u[0] === cp) continue;
+  if (u.length > 3) throw new Error(`U+${cp.toString(16)} upper-cases to ${u.length} code points`);
+  upper.push([cp, u[0], u[1] ?? 0, u[2] ?? 0]);
+}
+
 const cased = ranges((c) => /\p{Cased}/u.test(c));
 const ignorable = ranges((c) => /\p{Case_Ignorable}/u.test(c));
 
@@ -44,6 +56,11 @@ lines.push("");
 lines.push("/// (code point, lower case, second code point or 0), sorted by code point, without the capital sigma (Final_Sigma decides it).");
 lines.push("pub const LOWER: &[(u32, u32, u32)] = &[");
 for (const [cp, a, b] of lower) lines.push(`    (${hex(cp)}, ${hex(a)}, ${hex(b)}),`);
+lines.push("];");
+lines.push("");
+lines.push("/// (code point, upper case as up to three code points, 0 where there are fewer), sorted by code point.");
+lines.push("pub const UPPER: &[(u32, u32, u32, u32)] = &[");
+for (const [cp, a, b, c] of upper) lines.push(`    (${hex(cp)}, ${hex(a)}, ${hex(b)}, ${hex(c)}),`);
 lines.push("];");
 lines.push("");
 lines.push("/// The Cased property (Lu, Ll, Lt and their Other_ ones), as sorted inclusive ranges.");

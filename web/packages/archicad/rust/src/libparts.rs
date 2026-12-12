@@ -197,15 +197,9 @@ pub fn opt_hex(g: Option<Guid>) -> Value {
     }
 }
 
-/// JavaScript's toLowerCase on UTF-16 units. A lone surrogate has no Rust lowercase to match, so it sets `hand_off`.
-pub fn lower_units(u: &[u16], hand_off: &mut bool) -> Vec<u16> {
-    match String::from_utf16(u) {
-        Ok(s) => s.to_lowercase().encode_utf16().collect(),
-        Err(_) => {
-            *hand_off = true;
-            u.to_vec()
-        }
-    }
+/// JavaScript's toLowerCase on UTF-16 units (jsx::to_lower: a lone surrogate stays as it is, as in JavaScript).
+pub fn lower_units(u: &[u16]) -> Vec<u16> {
+    crate::jsx::to_lower(u)
 }
 
 /// String.prototype.trim on UTF-16 units.
@@ -673,7 +667,7 @@ pub fn mime_of(name: &[u16], b: &[u8]) -> &'static str {
         return "image/bmp";
     }
     // /\.([a-z0-9]+)$/ on the lower-cased name: the extension after its last dot, all lower-case letters and digits
-    let lower = String::from_utf16_lossy(name).to_lowercase();
+    let lower = crate::jsx::lower_str(&String::from_utf16_lossy(name));
     let ext = lower.rfind('.').map(|i| &lower[i + 1..]).filter(|e| !e.is_empty() && e.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit()));
     match ext {
         Some("jpg") | Some("jpeg") => "image/jpeg",

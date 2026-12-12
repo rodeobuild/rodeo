@@ -828,7 +828,7 @@ pub fn placed_of_value(v: &Value) -> Placed {
         _ => None,
     };
     let (lib_file, lib_subtype) = match v.get("lib") {
-        Value::Obj(_) => (v.get("lib").get("fileName").as_str().map(|s| s.to_string()), v.get("lib").get("subtype").as_str().map(|s| s.to_uppercase())),
+        Value::Obj(_) => (v.get("lib").get("fileName").as_str().map(|s| s.to_string()), v.get("lib").get("subtype").as_str().map(|s| crate::jsx::upper_str(&s))),
         _ => (None, None),
     };
     let params = v

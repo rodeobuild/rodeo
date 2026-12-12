@@ -114,7 +114,9 @@ const rnd = mulberry32(6303);
 const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
 const number = (): number => pick([0, 1, -1, 0.5, 2.5, 6, 2.5, 100, 1e6 * rnd(), (rnd() - 0.5) * 20, Number.NaN, -0, 1e-9]) ?? 0;
 const value = (): unknown => pick<unknown>([number(), number(), number(), true, false, "A1", "", "7.5", null, undefined, Number.NaN, 3]);
-const PARAM_NAMES = ["AC_Length", "ac_length", "AC_Radius", "AC_Angle", "AC_MarkerStart", "AC_MarkerEnd", "AC_MarkerSize", "AC_MarkerText_1", "ac_markertext_1", "AC_TextSize_1", "AC_LinePen", "AC_MarkerPen", "AC_TextPen_1", "AC_StoryVisibility_i", "AC_MarkerStart "];
+// the last ones lower-case differently from the Rust toolchain's own rules only in principle: U+0130 lower-cases to two
+// code points, the Kelvin sign to k, and the sigma in a name gets Final_Sigma (jsx::to_lower, as toLowerCase does)
+const PARAM_NAMES = ["AC_Length", "ac_length", "AC_Radius", "AC_Angle", "AC_MarkerStart", "AC_MarkerEnd", "AC_MarkerSize", "AC_MarkerText_1", "ac_markertext_1", "AC_TextSize_1", "AC_LinePen", "AC_MarkerPen", "AC_TextPen_1", "AC_StoryVisibility_i", "AC_MarkerStart ", "AC_İLENGTH", "AC_LENGTHİ", "AC_KLength", "AC_ΣΑΣ", "AC_ΑΣ_Σ"];
 function madeUpPart(section: boolean): any {
   const libPart = pick<any>([
     null,

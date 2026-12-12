@@ -47,11 +47,6 @@ fn finite_or(v: &Value, or: f64) -> f64 {
     }
 }
 
-/// ASCII case-insensitive containment, the TypeScript's /text/i for an ASCII text (a non-ASCII character never folds to
-/// one of these letters in a regular expression without the u flag).
-fn contains_ci(s: &str, pattern: &str) -> bool {
-    s.as_bytes().windows(pattern.len()).any(|w| w.eq_ignore_ascii_case(pattern.as_bytes()))
-}
 
 /// The text of a field the TypeScript reads with `?? ""`: nothing for undefined or null, a string otherwise; anything else hands over.
 fn text_or_empty(v: &Value) -> R<String> {
@@ -90,10 +85,10 @@ fn params_of(o: &Value) -> R<&[Value]> {
 
 /// `o.params.find(q => q.name.toLowerCase() === name.toLowerCase())?.value` (gridMarkerShapes' lookup).
 fn param_ci<'a>(o: &'a Value, name: &str) -> R<&'a Value> {
-    let want = name.to_lowercase();
+    let want = crate::jsx::lower_str(&name);
     for q in params_of(o)? {
         let n = q.get("name").as_str().ok_or_else(|| handover("a parameter name of another type"))?;
-        if n.to_lowercase() == want {
+        if crate::jsx::lower_str(&n) == want {
             return Ok(q.get("value"));
         }
     }
@@ -151,12 +146,12 @@ fn text_shape(at: P, text: &str, height: f64, h_align: f64, v_align: f64) -> Obj
 /// Whether the part is a grid line's marker: its library part's name, or its subtype (both ?.-read, the TypeScript's order).
 fn is_grid_marker(o: &Value) -> R<bool> {
     let file = text_or_empty(libpart_field(o, "fileName"))?;
-    if contains_ci(&file, "grid marker") {
+    if crate::jsx::contains_ascii_ci(&file, "grid marker") {
         return Ok(true);
     }
     Ok(match libpart_field(o, "subtype") {
         Value::Undefined | Value::Null => false,
-        Value::Str(s) => s.to_uppercase() == GRID_MARKER,
+        Value::Str(s) => crate::jsx::upper_str(&s) == GRID_MARKER,
         _ => return Err(handover("a subtype that isn't text")),
     })
 }
@@ -210,7 +205,7 @@ pub fn section_marks(group: &[Value], scale: f64, pen: &dyn Fn(f64) -> R<Value>)
     };
     let mut is_section = Vec::with_capacity(group.len());
     for o in group {
-        is_section.push(contains_ci(&text_or_empty(libpart_field(o, "name"))?, "section"));
+        is_section.push(crate::jsx::contains_ascii_ci(&text_or_empty(libpart_field(o, "name"))?, "section"));
     }
     let mut out: Vec<Value> = Vec::new();
     for (k, o) in group.iter().enumerate() {

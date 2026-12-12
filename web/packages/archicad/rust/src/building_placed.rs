@@ -83,7 +83,7 @@ fn guid_of_owner(o: &Value) -> String {
 
 /// The library part's subtype in upper case, when it has one (`o.libPart?.subtype?.toUpperCase()`).
 fn subtype_of(o: &Value) -> Option<String> {
-    o.get("libPart").get("subtype").as_str().map(|s| s.to_uppercase())
+    o.get("libPart").get("subtype").as_str().map(|s| crate::jsx::upper_str(&s))
 }
 
 /// Whether the text contains any of the words (the regular expressions' `test`, case as written).
@@ -268,7 +268,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
         let kind = kind_of(o);
         if has_owner && kind == "section segment" {
             // a section's or elevation's built-in marker on the plan (its story markers are drawn in its view)
-            let name_is_marker = lib_name(o).as_str().is_some_and(|n| n.to_lowercase().contains("story marker"));
+            let name_is_marker = lib_name(o).as_str().is_some_and(|n| crate::jsx::contains_ascii_ci(n, "story marker"));
             let story = subtype_of(o).is_some_and(|s| s.starts_with(STORY_MARKER));
             if !name_is_marker && !story {
                 let guid = guid_of_owner(o);

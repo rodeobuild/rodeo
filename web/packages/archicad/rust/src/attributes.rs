@@ -5,7 +5,7 @@
 
 use crate::objects::{byte, f64, g, guid_at, guid_text, i32, u16, u32, utf16_at, Guid, Object, Objects, Utf16, OBJECT_DATA};
 use crate::text_value;
-use rodeo_format::{js, Obj, Value};
+use rodeo_format::{js, Key, Obj, Value};
 use std::collections::{HashMap, HashSet};
 
 type R<T> = Result<T, String>;
@@ -344,9 +344,14 @@ fn layer_combination(o: &Object) -> R<Decoded> {
         let locked = r.u8()? != 0;
         let wireframe = r.u8()? != 0;
         let intersection = r.i32()?;
-        layers.push(Value::from(
-            sized(5).set("layer", layer as f64).set("hidden", hidden).set("locked", locked).set("wireframe", wireframe).set("intersectionGroup", intersection as f64),
-        ));
+        // the five keys are distinct and in order, so they go in as they are (Obj::set looks for an equal key first)
+        layers.push(Value::Obj(vec![
+            (Key::Static("layer"), Value::Num(layer as f64)),
+            (Key::Static("hidden"), Value::Bool(hidden)),
+            (Key::Static("locked"), Value::Bool(locked)),
+            (Key::Static("wireframe"), Value::Bool(wireframe)),
+            (Key::Static("intersectionGroup"), Value::Num(intersection as f64)),
+        ]));
     }
     Ok(decoded(o, h.index, sized(4).set("guid", guid_text(&o.guid)).set("index", h.index).set("name", text_value(&h.name)).set("layers", Value::Arr(layers))))
 }

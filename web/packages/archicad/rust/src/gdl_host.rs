@@ -65,7 +65,7 @@ fn upper_key(u: &[u16]) -> Result<String, Hand> {
 
 /// Map(lower key) get for a String key that is a GUID: GUIDs are kept as lower-case text.
 fn lower_s(s: &str) -> String {
-    s.to_lowercase()
+    crate::jsx::lower_str(&s)
 }
 
 /// A flag field of a Tree: true only for `true`.
@@ -758,7 +758,7 @@ fn globals_for(lib: &Library<'_>, part: &PartIn, file: &HostFile<'_>, context: u
         set("WIDO_SUBFL_THICKNESS", n(0.0));
     }
     for (k, v) in owned {
-        g.insert(ascii(&k.to_uppercase()), v.clone());
+        g.insert(ascii(&crate::jsx::upper_str(&k)), v.clone());
     }
     g
 }

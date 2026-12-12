@@ -119,8 +119,8 @@ fn surface_of(read: &Read, index: f64) -> Option<f64> {
 
 /// param(part, name): the part's first parameter with that name (case-insensitive), as a finite number (numOf's).
 fn param(part: &Placed, name: &str) -> Option<f64> {
-    let want = name.to_lowercase();
-    part.params.iter().find(|(n, _)| n.to_lowercase() == want).and_then(|(_, v)| *v)
+    let want = crate::jsx::lower_str(&name);
+    part.params.iter().find(|(n, _)| crate::jsx::lower_str(&n) == want).and_then(|(_, v)| *v)
 }
 
 /// stairPartBodies(read, part): the bodies of a tread, riser or stringer part, in its frame; none when the part is none
@@ -128,7 +128,7 @@ fn param(part: &Placed, name: &str) -> Option<f64> {
 pub fn stair_part_bodies(read: &Read, part: &Placed) -> Vec<Value> {
     let Some(g) = component_globals(read, part) else { return Vec::new() };
     // which part it is by its subtype, else by its English name
-    let name = part.lib_file.as_deref().unwrap_or("").to_lowercase();
+    let name = crate::jsx::lower_str(part.lib_file.as_deref().unwrap_or(""));
     let subtype = part.lib_subtype.as_deref();
     let is_tread = subtype == Some(STAIR_TREAD) || name.contains("tread");
     let is_riser = subtype == Some(STAIR_RISER) || name.contains("riser");

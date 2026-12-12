@@ -181,6 +181,12 @@ short of that, so starting afresh (and letting the caller reopen) beats a trap l
 way, and a renewal that would replace an instance which started to hold something in the gap before the swap is
 not made. Callers already fall back on a lost handle (`the file was closed`, handed to the TypeScript).
 
+**Allocator trap (9l2).** format's `doubling` (wasm.rs) doubles the memory at each grow while the doubled reserve fits;
+past 2 GB it cannot, so `double` now takes the memory up to the 4 GB maximum (less 16 pages) in one grow. Before that,
+dlmalloc grew in small steps and each `memory.grow` past 2 GB was a full V8 garbage collection: vwx's kept walk at
+185,000 sweeps ran 22 minutes in it. A module that holds 2 GB or more now sits at about 4 GB. When a module traps with
+`unreachable` at the 4 GB ceiling, the cause is its memory per object, not the allocator.
+
 A `Map<string, Uint8Array>` (a reader's sibling files) arrives as `Value::Map`. Read it with `.entries()`.
 
 ## The check

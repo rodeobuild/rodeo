@@ -25,6 +25,20 @@ import { cancelXt } from "./parasolid.ts";
 import type { Model } from "./model.ts";
 import { wasm } from "./wasm.ts";
 
+// VWX_MEASURE=1 (slice 9l2): one cold walk (942) per argument, no TypeScript side and no fill. It prints the walk's time,
+// the module's wasm memory (the instance is caught as it starts), the Node process's resident size and the swap used,
+// so each argument should run in a process of its own.
+const MEASURE = process.env.VWX_MEASURE === "1";
+const started: { instance: WebAssembly.Instance | null } = { instance: null };
+if (MEASURE) {
+  const real = WebAssembly.instantiate;
+  WebAssembly.instantiate = (async (source: WebAssembly.Module, imports?: WebAssembly.Imports) => {
+    const instance = await real(source, imports);
+    started.instance = instance;
+    return instance;
+  }) as typeof WebAssembly.instantiate;
+}
+
 // VWX_WASM names another build of the module (the base commit's, to compare); the default is this package's vwx.wasm
 await wasm.use(readFileSync(process.env.VWX_WASM ?? new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
@@ -102,6 +116,25 @@ let failures = 0;
 for (const arg of args) {
   const src = sourceOf(arg);
   const { bytes, label } = src;
+  if (MEASURE) {
+    const mb = (x: number): string => (x / 2 ** 20).toFixed(0).padStart(6);
+    const memory = (): number => (started.instance!.exports.memory as WebAssembly.Memory).buffer.byteLength;
+    const mDoc = openVwx(bytes, label).doc as Model;
+    const id = heldId++;
+    const opened = once(() => openMirror(mDoc.datas, id)).ms;
+    const before = memory();
+    const xt = xtAnswersOf(mDoc);
+    const r = once(() => wasm.strict(BUILD_WALK, [id, csgLimit(), currentTurnSteps(), xt]));
+    const shape = Object.entries(r.value as Record<string, unknown>)
+      .map(([k, v]) => `${k}:${Array.isArray(v) || ArrayBuffer.isView(v) ? (v as ArrayLike<unknown>).length : typeof v}`)
+      .join(" ");
+    console.log(
+      `${label.padEnd(16)} mirror open ${opened.toFixed(0).padStart(8)} ms  walk ${r.ms.toFixed(0).padStart(9)} ms  wasm memory before ${mb(before)} MB after ${mb(memory())} MB  rss ${mb(process.memoryUsage().rss)} MB  ${shape}`,
+    );
+    wasm.strict(CLOSE, [id]);
+    cancelXt(mDoc);
+    continue;
+  }
   const size = bytes.length;
   const openMs: number[] = [];
   const walkMs: number[] = [];

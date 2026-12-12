@@ -54,15 +54,27 @@ mod doubling {
         core::arch::wasm32::memory_size(0)
     }
 
+    /// wasm32's memory maximum, in pages (4 GB).
+    const MAX_PAGES: usize = 65536;
+    /// Pages left below the maximum that are not taken, so that dlmalloc's own grow still has room for its top.
+    const HEADROOM_PAGES: usize = 16;
+
     /// After dlmalloc grew the memory from `before` pages: has it take that much again, and frees it into its top.
+    /// Past 2 GB the doubling would pass wasm32's 4 GB and fail, and dlmalloc then grew in small steps, each of which
+    /// V8 answers with a full garbage collection (a walk of 180,000 sweeps spent most of its time there, at 3.6 GB):
+    /// so then the memory is taken up to the maximum in one grow instead.
     unsafe fn double(before: usize) {
         if pages() == before || RESERVING.swap(true, Ordering::Relaxed) {
             return;
         }
-        if let Ok(l) = Layout::from_size_align(pages() * 65536, 16) {
-            let p = System.alloc(l);
-            if !p.is_null() {
-                System.dealloc(p, l);
+        let now = pages();
+        let more = now.min(MAX_PAGES.saturating_sub(now + HEADROOM_PAGES));
+        if more > 0 {
+            if let Ok(l) = Layout::from_size_align(more * 65536, 16) {
+                let p = System.alloc(l);
+                if !p.is_null() {
+                    System.dealloc(p, l);
+                }
             }
         }
         RESERVING.store(false, Ordering::Relaxed);
