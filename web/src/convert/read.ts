@@ -424,7 +424,7 @@ async function readModel(id: string, name: string, base: string, bytes: Uint8Arr
     case "citygml":
       return nearOrigin((await withWasm(import("@rodeo.build/citygml"), "citygml")).parseCityGml(new TextDecoder().decode(bytes)));
     case "cityjson":
-      return nearOrigin((await import("@rodeo.build/cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
+      return nearOrigin((await withWasm(import("@rodeo.build/cityjson"), "cityjson")).parseCityJson(new TextDecoder().decode(bytes)));
     case "gbxml": {
       const { decodeGbXml, parseGbXml } = await withWasm(import("@rodeo.build/gbxml"), "gbxml");
       return nearOrigin(parseGbXml(decodeGbXml(bytes)));

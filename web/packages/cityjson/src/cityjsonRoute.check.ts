@@ -1,20 +1,25 @@
-// Times parseCityJson's route (index.ts: operation 2 in cityjson.wasm for a text of up to ROUTE_MAX_CHARS characters,
+// Times parseCityJson's route (index.ts: operation 2 in cityjson.wasm for a text of ROUTE_MIN_CHARS to ROUTE_MAX_CHARS characters,
 // read.ts past it) on the public CityJSON samples and on made-up files of 1,000 to 40,000 buildings, so the gate can be
-// fitted and held. Run from web/: npx tsx packages/cityjson/src/cityjsonRoute.check.ts
+// fitted and held. Run from web/: node --expose-gc --import tsx packages/cityjson/src/cityjsonRoute.check.ts
 //
-// For each text: read.ts (first call, then best of 5) and the module (a fresh instance's first call, then best of 5),
-// each answer compared with read.ts's before it is timed. Fails if a routed text reads slower in the module, warm or on
-// a fresh instance's first call.
+// For each text: read.ts (first call, then best of 5) and the module (a fresh instance's first call, from the module
+// compiled once as the editor's slot renews it, then best of 5), each answer compared with read.ts's before it is timed
+// and let go. Every first call starts from a collected heap (--expose-gc): a first call timed while an earlier answer
+// was still held paid for collecting it (27.6 MB: 1,206 ms, against 730 from a collected heap). Fails if a routed text
+// reads slower in the module, warm or on a fresh instance's first call.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ } from "@rodeo.build/format";
-import { cityjsonRouted, parseCityJsonWasm, ROUTE_MAX_CHARS } from "./index.ts";
+import { cityjsonRouted, parseCityJsonWasm, ROUTE_MAX_CHARS, ROUTE_MIN_CHARS } from "./index.ts";
 import { parseCityJson as parseCityJsonTs } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
-const MODULE = readFileSync(new URL("../cityjson.wasm", import.meta.url));
+const MODULE = await WebAssembly.compile(readFileSync(new URL("../cityjson.wasm", import.meta.url)));
+const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
+  throw new Error("run with node --expose-gc: a first call must start from a collected heap");
+});
 const ROOT = process.env.CITYJSON_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/citygml");
 const walk = (d: string): string[] => readdirSync(d).sort().flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.(city\.)?jsonl?$/i.test(n) ? [join(d, n)] : []));
 
@@ -57,21 +62,23 @@ try {
 } catch {
   console.log(`(no public samples in ${ROOT})`);
 }
-for (const n of [1000, 3000, 5000, 6000, 8000, 15000, 40000]) texts.push([`made-up ${n.toLocaleString("en")} buildings`, madeUp(n)]);
+for (const n of [700, 1000, 3000, 5000, 5300, 6000, 8000, 15000, 40000]) texts.push([`made-up ${n.toLocaleString("en")} buildings`, madeUp(n)]);
 
-console.log(`best of 5, ms; gate: up to ${ROUTE_MAX_CHARS.toLocaleString("en")} characters to the module`);
+console.log(`best of 5, ms; gate: ${ROUTE_MIN_CHARS.toLocaleString("en")} to ${ROUTE_MAX_CHARS.toLocaleString("en")} characters to the module`);
 console.log("| text | MB | read.ts first / warm | module first / warm | ratio warm | route |");
 console.log("|---|---|---|---|---|---|");
 let routed = 0;
 await wasm.use(MODULE);
 for (const [name, text] of texts) {
-  const want = parseCityJsonTs(text);
-  const got = parseCityJsonWasm(text);
-  const d = differ(got, want);
-  if (d) fail(`${name}: the module's model differs: ${d}`);
+  {
+    const d = differ(parseCityJsonWasm(text), parseCityJsonTs(text));
+    if (d) fail(`${name}: the module's model differs: ${d}`);
+  }
+  gc();
   const tsFirst = ms(() => parseCityJsonTs(text));
   const ts = best(() => parseCityJsonTs(text));
   await wasm.use(MODULE);
+  gc();
   const modFirst = ms(() => parseCityJsonWasm(text));
   const mod = best(() => parseCityJsonWasm(text));
   const route = cityjsonRouted(text);

@@ -152,7 +152,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 | [Esri Indexed 3D Scene Layer (.slpk)](i3s.md) | 29 | 9 | 8 | 3 | 9 | 31% | 59% | 2026-12-07 | Port the LEPCC decoder (Esri's LEPCC, `github.com/Esri/lepcc`, Apache-2.0 per its repository; save the licenc… |
 | [LandXML (.xml)](landxml.md) | 29 | 3 | 21 | 4 | 1 | 10% | 83% | 2026-12-07 | Find a public LandXML file with a grid surface (a Civil 3D, 12d or OpenRoads surface export), then prove the… |
 | [GeoJSON (.geojson, .json)](geojson.md) | 24 | 18 | 6 | 0 | 0 | 75% | 100% | 2026-12-06 | Cut lines and polygons that cross the antimeridian (RFC 7946 section 3.1.9) in the reader, so a world file im… |
-| [CityJSON (.city.json, .cityjson, .city.jsonl)](cityjson.md) | 16 | 5 | 10 | 0 | 1 | 31% | 94% | 2026-12-09 | The Rust reader can't win yet (line `Performance`): with flat faces (operation 2) the crossing is no longer t… |
+| [CityJSON (.city.json, .cityjson, .city.jsonl)](cityjson.md) | 16 | 5 | 10 | 0 | 1 | 31% | 94% | 2026-12-09 | The Rust reader is routed only from 0.5 to 3.5 MB (line `Performance`): past that the crate's JSON tree is th… |
 
 ### Parts, plug-ins and scripts
 

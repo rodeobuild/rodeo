@@ -126,10 +126,13 @@ your crate.
    natively (a scratch binary on the rlib, run under `sample` on macOS) before guessing.
 
    A route check times a fresh instance's first call as well as warm calls, and a gate sized on warm numbers alone is
-   wrong. An import or a first build is a first call, and a module whose memory must grow for the answer pays for it
-   there: cityjson's reader is level warm on a 27.6 MB file but takes 1,206 ms against the TypeScript's 735 on its first
-   call (2026-12-12, cityjsonRoute.check.ts), and wasm.ts renews an instance whose memory passed 64 MB, so the next big
-   call is a first call again. vwxModel3dRoute.check.ts and cityjsonRoute.check.ts time both.
+   wrong: an import or a first build is a first call, and wasm.ts renews an instance whose memory passed 64 MB, so the
+   next big call is a first call again. Time every first call from a collected heap (`node --expose-gc`, `gc()` just
+   before) with nothing from an earlier run still held, and instantiate from a module compiled once (as the slot
+   renews it): cityjson's first call on a 27.6 MB file measured 1,206 ms against the TypeScript's 735 while the
+   TypeScript's own answer was still held, and 767 against 753 from a collected heap (2026-12-12, cityjsonRoute.check.ts).
+   Growing a fresh instance's memory itself is cheap (1.2 GB in 35 ms). vwxModel3dRoute.check.ts and
+   cityjsonRoute.check.ts time both.
 
    What the module gives back has to become JavaScript objects on the other side, and that costs about as much as
    the TypeScript spends making them. A reader whose work is mostly making many small objects from little parsing (a

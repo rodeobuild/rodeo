@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { differ, NO_WASM, type MeshModel } from "@rodeo.build/format";
 import { parseCityJson as parseCityJsonTs, readCityJson as readCityJsonTs } from "./read.ts";
-import { cityjsonRouted, parseCityJson, parseCityJsonWasm, readCityJson, ROUTE_MAX_CHARS } from "./index.ts";
+import { cityjsonRouted, parseCityJson, parseCityJsonWasm, readCityJson, ROUTE_MAX_CHARS, ROUTE_MIN_CHARS } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -618,7 +618,10 @@ console.log(`  cityjson.wasm:        ${rustMs.toFixed(0)} ms (op 1), ${rustMs0.t
 
 check(flatCompared > 0, `operation 2 with its rows made in index.ts read the same as read.ts on ${flatCompared.toLocaleString("en")} texts`);
 const sample = bigFile(3);
-check(cityjsonRouted(sample) === (sample.length <= ROUTE_MAX_CHARS) && cityjsonRouted(bigText) === (bigText.length <= ROUTE_MAX_CHARS), "parseCityJson routes by ROUTE_MAX_CHARS");
+const takes = (s: string): boolean => s.length >= ROUTE_MIN_CHARS && s.length <= ROUTE_MAX_CHARS;
+const mid = bigFile(2000);
+check(cityjsonRouted(sample) === takes(sample) && cityjsonRouted(bigText) === takes(bigText) && cityjsonRouted(mid) && takes(mid), `parseCityJson routes by ROUTE_MIN_CHARS and ROUTE_MAX_CHARS (a ${(mid.length / 1e6).toFixed(1)} MB text to the module, ${(sample.length / 1e3).toFixed(1)} kB and ${(bigText.length / 1e6).toFixed(1)} MB to read.ts)`);
+check(differ(parseCityJson(mid), parseCityJsonTs(mid)) === "", "a routed parseCityJson gives read.ts's model (the mid-sized text)");
 check(differ(parseCityJson(sample), parseCityJsonTs(sample)) === "", "a routed parseCityJson gives read.ts's model");
 const viaRouting = parseCityJson(sample);
 const viaRoutingStats = readCityJson(sample);
