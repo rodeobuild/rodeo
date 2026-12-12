@@ -104,9 +104,34 @@ function perEntityTs(f: R.IgesFile): unknown {
   return out;
 }
 
+/**
+ * read.ts's IGES text side as operation 55 gives it, each part read as read.ts read it before the operation: levelsOfIges
+ * (its own reading, a throw anywhere giving null), wireOfBytes, and unitScaled's sizes (rawDiagonal and the unit, or none
+ * when the text doesn't read). read.ts decodes with TextDecoder("latin1"), as here.
+ */
+function textSideTs(data: Uint8Array): unknown {
+  const decode = () => R.readIgesText(new TextDecoder("latin1").decode(data));
+  let file: R.IgesFile | null;
+  try {
+    file = decode();
+  } catch {
+    file = null;
+  }
+  let levels: unknown = null;
+  try {
+    const f = decode();
+    const list = R.levelledOf(f);
+    levels = list.some((l) => l.level !== 0) ? { list, unitMm: R.unitMillimetresOf(f.global), names: R.levelNamesOf(f) } : null;
+  } catch {
+    levels = null;
+  }
+  return { readable: file !== null, levels, wire: W.wireOfBytes(data), raw: file ? (R.rawDiagonal(file) ?? null) : null, unitMm: file ? R.unitMillimetresOf(file.global) : null };
+}
+
 /** Runs one file through every probe that takes its bytes, against the TypeScript. */
 function checkFile(data: Uint8Array, what: string, perFile = true): void {
   const text = decodeLatin1(data);
+  compare(55, [data], `${what} op 55 readIges's text side`, () => textSideTs(data));
   compare(20, data, `${what} op 20 readIgesText`, () => plainFile(R.readIgesText(text)));
   let f: R.IgesFile | null = null;
   try {

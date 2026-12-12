@@ -286,3 +286,30 @@ fn misc(input: &Value) -> Result<Value, String> {
         _ => Err(format!("no probe {which}")),
     }
 }
+
+/// Operation 55, read.ts's IGES text side in one reading of the text (readIges, levelsOfIges, wireOfBytes and
+/// unitScaled each read it in the TypeScript): [bytes] -> { readable, levels, wire, raw, unitMm }. `readable` is whether the
+/// text reads (unitScaled leaves occt's result as it is when it doesn't); `levels` is levelsOfIges's value (the solids'
+/// and trimmed surfaces' levels, the unit in millimetres and the level names as a Map, or null when every level is 0 or
+/// the text doesn't read); `wire` is wireOfBytes's; `raw` is rawDiagonal's and `unitMm` unitMillimetresOf's (unitScaled's).
+pub fn text_side(input: &Value) -> Result<Value, String> {
+    let bytes = input.at(0).as_bytes().unwrap_or(&[]);
+    let Ok(f) = read(bytes) else {
+        return Ok(Value::from(Obj::new().set("readable", false).set("levels", Value::Null).set("wire", Value::Null).set("raw", Value::Null).set("unitMm", Value::Null)));
+    };
+    let names = iges::level_names_of(&f);
+    let list = iges::levelled_of(&f);
+    let levels = if list.iter().any(|l| l.level != 0.0) {
+        Value::from(
+            Obj::new()
+                .set("list", Value::Arr(list.iter().map(levelled_value).collect()))
+                .set("unitMm", iges::unit_millimetres_of(&f.global))
+                .set("names", Value::Map(names.iter().map(|(n, s)| (Value::Num(*n), Value::Str(s.clone()))).collect())),
+        )
+    } else {
+        Value::Null
+    };
+    let wire = wire_value(&igeswire::wire_of(&f, &names));
+    let raw = iges::raw_diagonal(&f).map_or(Value::Null, Value::Num);
+    Ok(Value::from(Obj::new().set("readable", true).set("levels", levels).set("wire", wire).set("raw", raw).set("unitMm", iges::unit_millimetres_of(&f.global))))
+}

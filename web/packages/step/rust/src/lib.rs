@@ -308,6 +308,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let faces: Vec<bodies::Face> = input.at(0).as_arr().unwrap_or(&[]).iter().map(|f| bodies::Face { v: f.nums().unwrap_or_default().iter().map(|&x| x as usize).collect(), color: 0 }).collect();
             Ok(Value::Bool(bodies::closes(&faces)))
         }
+        // readIges's text side in one reading: [bytes] -> { readable, levels, wire, raw } (igesprobe.rs text_side)
+        55 => igesprobe::text_side(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

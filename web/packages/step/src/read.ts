@@ -165,13 +165,16 @@ export function schemaNote(text: Uint8Array): string | null {
  */
 export async function readIges(bytes: Uint8Array, load: OcctLoader, options: ReadOptions = {}): Promise<MeshFile> {
   let corrected: UnitCorrection | null = null;
-  const levels = levelsOfIges(bytes);
+  // the text read once in step.wasm (operation 55) when the program has handed it the module, else three times here
+  const side = wasm.call(55, [bytes]) as IgesTextSide | typeof NO_WASM;
+  const levels = side === NO_WASM ? levelsOfIges(bytes) : side.levels;
   // the file's own curves, points and notes, which occt does not mesh (igesWire.ts): beside its shapes, or alone when occt reads none
-  const wire = wireOfBytes(bytes);
+  const wire = side === NO_WASM ? wireOfBytes(bytes) : side.wire;
+  const sizes: (b: Uint8Array) => IgesSizes | null = side === NO_WASM ? sizesOfIges : () => (side.readable ? { raw: side.raw, unitMm: side.unitMm as number } : null);
   const hasWire = wire !== null && wire.lines.length + wire.points.length + wire.texts.length > 0;
   let file: MeshFile;
   try {
-    file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), b, (c) => (corrected = c)), load, options.progress, levels);
+    file = await readShapes("IGES", [bytes], (occt, b, p) => unitScaled(occt.ReadIgesFile(b, p), () => sizes(b), (c) => (corrected = c)), load, options.progress, levels);
   } catch (e) {
     if (!hasWire) throw e;
     return withWire({ parts: [], skipped: {}, frame: { mm: 1, yUp: false }, tree: { symbols: [], top: { parts: [], groups: [], instances: [] } } }, wire, true);
@@ -221,6 +224,33 @@ interface IgesLevels {
   names: ReadonlyMap<number, string>;
 }
 
+/** What unitScaled reads from an IGES file's text: its extent in its own units (rawDiagonal) and its unit in millimetres. */
+interface IgesSizes {
+  raw: number | null;
+  unitMm: number;
+}
+
+/** readIges's text side as step.wasm's operation 55 gives it from one reading of the text (igesprobe.rs text_side). */
+interface IgesTextSide {
+  /** whether the text reads (unitScaled leaves occt's result as it is when it doesn't) */
+  readable: boolean;
+  levels: IgesLevels | null;
+  wire: IgesWire | null;
+  raw: number | null;
+  unitMm: number | null;
+}
+
+/** An IGES file's sizes for unitScaled (null when the bytes are not a file Rodeo can read itself). */
+function sizesOfIges(bytes: Uint8Array): IgesSizes | null {
+  let file: IgesFile;
+  try {
+    file = readIgesText(new TextDecoder("latin1").decode(bytes));
+  } catch {
+    return null;
+  }
+  return { raw: rawDiagonal(file), unitMm: unitMillimetresOf(file.global) };
+}
+
 /** The levels of an IGES file's solids and trimmed surfaces, in millimetres (null when the bytes are not a file Rodeo can read itself). */
 function levelsOfIges(bytes: Uint8Array): IgesLevels | null {
   try {
@@ -243,15 +273,11 @@ function unitWord(mm: number): string {
  * Global section (igesRead.ts): its own extent in its own units is set against occt's, and a ratio that is one
  * unit's factor (and not the file's) is taken out. A file Rodeo can't read itself is left as occt gives it.
  */
-function unitScaled(r: OcctResult, bytes: Uint8Array, said: (c: UnitCorrection) => void): OcctResult {
+function unitScaled(r: OcctResult, sizesOf: () => IgesSizes | null, said: (c: UnitCorrection) => void): OcctResult {
   if (!r.success) return r;
-  let file: IgesFile;
-  try {
-    file = readIgesText(new TextDecoder("latin1").decode(bytes));
-  } catch {
-    return r;
-  }
-  const raw = rawDiagonal(file);
+  const sizes = sizesOf();
+  if (!sizes) return r;
+  const raw = sizes.raw;
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const m of r.meshes) {
@@ -263,7 +289,7 @@ function unitScaled(r: OcctResult, bytes: Uint8Array, said: (c: UnitCorrection) 
   }
   if (raw === null || !Number.isFinite(lo[0])) return r;
   const seen = Math.hypot(...[0, 1, 2].map((k) => (hi[k] as number) - (lo[k] as number)));
-  const correction = unitCorrection(seen, raw, unitMillimetresOf(file.global));
+  const correction = unitCorrection(seen, raw, sizes.unitMm);
   const { factor } = correction;
   if (factor !== 1) said(correction);
   if (factor !== 1) for (const m of r.meshes) for (let i = 0; i < m.attributes.position.array.length; i++) m.attributes.position.array[i] = (m.attributes.position.array[i] as number) * factor;
