@@ -169,6 +169,8 @@ function parseIn(names: Map<number, string>, recs: Rec[]): { names: [string, num
 /** A drawing's worksheets by name, with the parse contexts and the object index, as the editor's recalcContext reads them. */
 interface Book {
   name: string;
+  /** the drawing's file, as the module opens it for the held path */
+  bytes: Uint8Array;
   recs: Map<string, Rec>;
   index: ObjectIndex;
   units: string;
@@ -195,6 +197,7 @@ function bookOf(path: string): Book | null {
   }
   return {
     name: path,
+    bytes: new Uint8Array(buf),
     recs,
     index: doc.databaseIndex(),
     units: doc.info.units ?? "",
@@ -259,6 +262,19 @@ function texts(_s: SheetItems, r: number, c: number, item: Uint8Array | null): s
   }
 }
 
+/** The held path: the drawing opened in the module (700) with its context kept (1060), as the editor would hold it. */
+let heldIds = 1000;
+function holdOpen(book: Book, ctxData: unknown): number {
+  const id = ++heldIds;
+  wasm.strict(700, [book.bytes, id] as never);
+  wasm.strict(1060, [id, ctxData] as never);
+  return id;
+}
+
+function holdClose(id: number): void {
+  wasm.strict(701, [id] as never);
+}
+
 // ---- made-up data ----------------------------------------------------------------------------------------------------
 
 function rng(seed: number): () => number {
@@ -287,6 +303,7 @@ async function checkSheet(book: Book, name: string, label: string, full: boolean
   if (!s) return;
   const ctx = ctxOf(book);
   const recI = recIn(rec);
+  const hid = holdOpen(book, ctx.data);
   const formulas: [number, number, string][] = [];
   for (let r = 0; r < s.rows; r++) {
     for (let c = 0; c < s.cols; c++) {
@@ -302,6 +319,11 @@ async function checkSheet(book: Book, name: string, label: string, full: boolean
   await same(`${sheetLabel} recalcSheet`, 1041, [recI, ctx.data, []], () => recalcSheet(rec, ctx.ts));
   await same(`${sheetLabel} recalcSheet kept`, 1041, [recI, ctx.data, keptIn(kept)], () => recalcSheet(rec, ctx.ts, kept));
   await same(`${sheetLabel} sheetBlocks`, 1054, [recI], () => sheetBlocks(rec));
+  // the held path: the index and the other sheets' cells read from the drawing the module holds (none copied in)
+  await same(`${sheetLabel} readLive held`, 1062, [recI, hid, []], () => readLive(rec, book.index));
+  await same(`${sheetLabel} readLive held kept`, 1062, [recI, hid, keptIn(kept)], () => readLive(rec, book.index, kept));
+  await same(`${sheetLabel} recalcSheet held`, 1061, [recI, hid, []], () => recalcSheet(rec, ctx.ts));
+  await same(`${sheetLabel} recalcSheet held kept`, 1061, [recI, hid, keptIn(kept)], () => recalcSheet(rec, ctx.ts, kept));
 
   const rows: DatabaseRow[] = readDatabaseRows(rec.data, sheetBlocks(rec));
   for (const row of rows) {
@@ -384,6 +406,7 @@ async function checkSheet(book: Book, name: string, label: string, full: boolean
   }
   await same(`${sheetLabel} emptyBlock`, 1051, [3, s.cols], () => emptyBlock(3, s.cols));
   await same(`${sheetLabel} emptyBlock fraction`, 1051, [3, 2.5], () => emptyBlock(3, 2.5));
+  holdClose(hid);
 }
 
 /** The made-up variants of one worksheet: cut and changed bytes, checked by the reads that take the record. */
@@ -442,6 +465,10 @@ async function checkMadeUp(book: Book, name: string, label: string): Promise<voi
     book.data.set(name, cur);
     const c2 = ctxOf(book);
     await same(`${label} [${name}] made-up ${what} recalcSheet`, 1041, [recIn(r2), c2.data, keptIn(kept)], () => recalcSheet(r2, c2.ts, kept));
+    const hid = holdOpen(book, c2.data);
+    await same(`${label} [${name}] made-up ${what} recalcSheet held`, 1061, [recIn(r2), hid, keptIn(kept)], () => recalcSheet(r2, c2.ts, kept));
+    await same(`${label} [${name}] made-up ${what} readLive held`, 1062, [recIn(r2), hid, keptIn(kept)], () => readLive(r2, book.index, kept));
+    holdClose(hid);
     await same(`${label} [${name}] made-up ${what} readLive`, 1040, [recIn(r2), indexIn(book.index), keptIn(kept)], () => readLive(r2, book.index, kept));
     const [pr, pc] = [entries[0]![0], entries[0]![1]];
     await same(`${label} [${name}] made-up ${what} evaluateCell`, 1043, [recIn(r2), c2.data, keptIn(kept), pr, pc, parse("=1+1", { ...book.parse, at: { row: pr, col: pc } })], () =>
@@ -517,24 +544,44 @@ async function main(): Promise<void> {
     const bareMs = timeOf(() => wasm.strict(1041, [recI, bare, []] as never));
     console.log(`  of which the index and the other sheets' cells copied in: ${(wasmMs - bareMs).toFixed(2)} ms; the bare call ${bareMs.toFixed(2)} ms`);
     console.log(`recalcSheet, largest public sheet (${largest.size} bytes, ${largest.name}): TypeScript ${tsMs.toFixed(2)} ms, module ${wasmMs.toFixed(2)} ms (warm, copy in and out included)`);
+    const hid0 = holdOpen(book, ctx.data);
+    const heldMs0 = timeOf(() => wasm.strict(1061, [recI, hid0, []] as never));
+    const tsRead0 = timeOf(() => readLive(rec, book.index));
+    const idx0 = indexIn(book.index);
+    const readMs0 = timeOf(() => wasm.strict(1040, [recI, idx0, []] as never));
+    const heldRead0 = timeOf(() => wasm.strict(1062, [recI, hid0, []] as never));
+    holdClose(hid0);
+    console.log(`  held: recalcSheet ${heldMs0.toFixed(2)} ms (module, context kept); readLive TypeScript ${tsRead0.toFixed(2)} ms, module ${readMs0.toFixed(2)} ms, held ${heldRead0.toFixed(2)} ms`);
 
-    // the made-up 2,000-row sheet: checked against the TypeScript, then timed the same way
-    const big = bigSheet(d, 2000, book.parse);
-    const bigBook: Book = { ...book, data: new Map(book.data) };
-    bigBook.data.set(largest.name, big);
-    const bigRec = { ...rec, data: big } as Rec;
-    const bigCtx = ctxOf(bigBook);
-    const before = failures;
-    await checkSheet(bigBook, largest.name, "2,000-row made-up", false);
-    console.log(`2,000-row sheet checked: ${failures === before ? "no differences" : `${failures - before} differences`}`);
-    const bigTs = timeOf(() => recalcSheet(bigRec, bigCtx.ts));
-    const bigI = recIn(bigRec);
-    const bigWasm = timeOf(() => wasm.strict(1041, [bigI, bigCtx.data, []] as never));
-    console.log(`recalcSheet, made-up 2,000-row plain sheet (${big.length} bytes): TypeScript ${bigTs.toFixed(2)} ms, module ${bigWasm.toFixed(2)} ms`);
-    // where the module's time goes: the copy of the sheet alone (op 1054 reads only the blocks), and the copy of the cells
-    const copyMs = timeOf(() => wasm.strict(1054, [bigI] as never));
-    const noSheetsMs = timeOf(() => wasm.strict(1041, [bigI, { ...(bigCtx.data as object), sheets: [] }, []] as never));
-    console.log(`module parts, 2,000-row sheet: copy of the record alone ${copyMs.toFixed(2)} ms; recalc with no other sheets' cells ${noSheetsMs.toFixed(2)} ms`);
+    // the timed sheets of the same made-up plain shape at 2,000 and 20,000 rows: each recalc and readLive, TypeScript
+    // against the module, copied in and held
+    for (const n of [2000, 20000]) {
+      const big = bigSheet(d, n, book.parse);
+      const bigBook: Book = { ...book, data: new Map(book.data) };
+      bigBook.data.set(largest.name, big);
+      const bigRec = { ...rec, data: big } as Rec;
+      const bigCtx = ctxOf(bigBook);
+      const bigI = recIn(bigRec);
+      const checked = failures;
+      await same(`${n}-row made-up recalcSheet`, 1041, [bigI, bigCtx.data, []], () => recalcSheet(bigRec, bigCtx.ts));
+      const hid = holdOpen(bigBook, bigCtx.data);
+      await same(`${n}-row made-up recalcSheet held`, 1061, [bigI, hid, []], () => recalcSheet(bigRec, bigCtx.ts));
+      await same(`${n}-row made-up readLive held`, 1062, [bigI, hid, []], () => readLive(bigRec, bigBook.index));
+      console.log(`${n}-row made-up sheet checked: ${failures === checked ? "no differences" : `${failures - checked} differences`}`);
+      const tsBig = timeOf(() => recalcSheet(bigRec, bigCtx.ts));
+      const wasmBig = timeOf(() => wasm.strict(1041, [bigI, bigCtx.data, []] as never));
+      const heldBig = timeOf(() => wasm.strict(1061, [bigI, hid, []] as never));
+      const readTs = timeOf(() => readLive(bigRec, bigBook.index));
+      const idxBig = indexIn(bigBook.index);
+      const readWasm = timeOf(() => wasm.strict(1040, [bigI, idxBig, []] as never));
+      const readHeld = timeOf(() => wasm.strict(1062, [bigI, hid, []] as never));
+      holdClose(hid);
+      console.log(
+        `recalcSheet, made-up ${n}-row plain sheet (${big.length} bytes): TypeScript ${tsBig.toFixed(2)} ms, module ${wasmBig.toFixed(2)} ms, held ${heldBig.toFixed(2)} ms`,
+      );
+      console.log(`readLive, made-up ${n}-row plain sheet: TypeScript ${readTs.toFixed(2)} ms, module ${readWasm.toFixed(2)} ms, held ${readHeld.toFixed(2)} ms`);
+    }
+
   }
   console.log(`done in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
   if (failures) process.exitCode = 1;

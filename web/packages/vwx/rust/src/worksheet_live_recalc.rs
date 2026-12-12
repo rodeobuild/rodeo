@@ -150,16 +150,16 @@ pub(crate) fn preview_pending(rec: &LiveRec, ctx: &mut Live, kept: &Kept, pendin
 
 /// One database row worked out again: its sheet, its block's three bodies and its line heights.
 pub(crate) struct RowOut {
-    pub sheet: SheetItems,
     pub body: Vec<u8>,
     pub order: Vec<u8>,
     pub objects: Vec<u8>,
     pub heights: Vec<f64>,
 }
 
-/// recalcRow: a database row's lines worked out again from the engine, the header row's cached totals set in the sheet.
-/// None where the row's criteria can't be followed (the row keeps the lines the file holds).
-pub(crate) fn recalc_row(s: &SheetItems, row: &Row, ctx: &Live) -> R<Option<RowOut>> {
+/// recalcRow: a database row's lines worked out again from the engine, the header row's cached totals set in the sheet
+/// (`s` is changed in place: the caller keeps no older copy of it). None where the row's criteria can't be followed (the
+/// row keeps the lines the file holds), and then `s` is not changed.
+pub(crate) fn recalc_row(s: &mut SheetItems, row: &Row, ctx: &Live) -> R<Option<RowOut>> {
     let Some(criteria) = decoded(Some(&row.criteria))? else { return Ok(None) };
     let (defs, _) = engine_columns(s, row)?;
     let index = &ctx.index.index;
@@ -287,16 +287,15 @@ pub(crate) fn recalc_row(s: &SheetItems, row: &Row, ctx: &Live) -> R<Option<RowO
     let heights: Vec<f64> = (0..subs.len()).map(|i| row.subrows.get(i).map(|s| s.height).unwrap_or(height)).collect();
     let (body, order_rec, objects) = wi::build_block(Some(row), &next)?;
     // the header row: how many lines, and each column's total (or, for text, how many lines have some)
-    let mut sheet = s.clone();
-    let hi = js::index_of(row.row, sheet.row_heads.len()).ok_or_else(|| wasm::to_typescript("a database row without a head entry"))?;
-    if let Some(head) = sheet.row_heads[hi].item.clone() {
+    let hi = js::index_of(row.row, s.row_heads.len()).ok_or_else(|| wasm::to_typescript("a database row without a head entry"))?;
+    if let Some(head) = s.row_heads[hi].item.clone() {
         if u16_at(&head, 12) as usize != subs.len() {
             let mut item = head;
             let n = subs.len() as u32;
             item[12] = n as u8;
             item[13] = (n >> 8) as u8;
-            let flags = sheet.row_heads[hi].flags;
-            sheet.row_heads[hi] = wi::Entry { flags, item: Some(item) };
+            let flags = s.row_heads[hi].flags;
+            s.row_heads[hi] = wi::Entry { flags, item: Some(item) };
         }
     }
     for (c, d) in defs.iter().enumerate() {
@@ -310,7 +309,7 @@ pub(crate) fn recalc_row(s: &SheetItems, row: &Row, ctx: &Live) -> R<Option<RowO
             Some(Val::Num(h)) => *h,
             _ => continue,
         };
-        if tokens_of(must_cell_item(&sheet, row.row, c as f64)?).is_none() {
+        if tokens_of(must_cell_item(s, row.row, c as f64)?).is_none() {
             continue;
         }
         if subs.iter().any(|sr| match sr.values.get(c) {
@@ -325,9 +324,9 @@ pub(crate) fn recalc_row(s: &SheetItems, row: &Row, ctx: &Live) -> R<Option<RowO
                 continue;
             }
         }
-        sheet = wi::set_cached_result(&sheet, row.row, c as f64, &Cached::Num(h))?;
+        wi::set_cached_result_in(s, row.row, c as f64, &Cached::Num(h))?;
     }
-    Ok(Some(RowOut { sheet, body, order: order_rec, objects, heights }))
+    Ok(Some(RowOut { body, order: order_rec, objects, heights }))
 }
 
 /// recalcSheet: the worksheet with its cached values worked out again. Returns the record (None when nothing changed),
@@ -343,8 +342,7 @@ pub(crate) fn recalc_sheet_value(rec: &LiveRec, ctx: &mut Live, kept: &Kept) -> 
     let mut blocks: Vec<(f64, (Vec<u8>, Vec<u8>, Vec<u8>))> = Vec::new();
     for row in &rows {
         map_set(&mut heights, row.row, row.subrows.iter().map(|x| x.height).collect());
-        let Some(next) = recalc_row(&s, row, &*ctx)? else { continue };
-        s = next.sheet;
+        let Some(next) = recalc_row(&mut s, row, &*ctx)? else { continue };
         map_set(&mut heights, row.row, next.heights.clone());
         let old = had.get(&js::map_key(row.block));
         let same = match old {
@@ -408,9 +406,9 @@ pub(crate) fn recalc_sheet_value(rec: &LiveRec, ctx: &mut Live, kept: &Kept) -> 
                 }
             }
             if from_file.contains(&key_of(r, c)) {
-                s = wi::set_cached_result(&s, r, c, &cached_of_val(&v))?;
+                wi::set_cached_result_in(&mut s, r, c, &cached_of_val(&v))?;
             } else {
-                s = wi::plain_value(&s, r, c, &wval_of(&v))?;
+                wi::plain_value_in(&mut s, r, c, &wval_of(&v))?;
             }
         }
     }

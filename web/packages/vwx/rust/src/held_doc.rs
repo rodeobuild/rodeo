@@ -43,6 +43,8 @@ struct Held {
     ends: Vec<usize>,
     parents: Vec<i32>,
     drawable: Vec<u32>,
+    /// a value the caller keeps with this drawing (worksheet_live's context), dropped with it
+    live: Option<Box<dyn std::any::Any>>,
 }
 
 thread_local! {
@@ -107,7 +109,7 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         .set("build", c.get("build").clone())
         .set("units", c.get("units").clone())
         .set("count", n as f64);
-    let held = Held { id, used: tick(), raw, starts, ends, parents, drawable };
+    let held = Held { id, used: tick(), raw, starts, ends, parents, drawable, live: None };
     HELD.with(|h| {
         let mut files = h.borrow_mut();
         let before = files.len();
@@ -204,5 +206,36 @@ pub fn with_records<T>(id: f64, f: impl FnOnce(&[&[u8]], &[i32]) -> Result<T, St
         e.used = tick();
         let recs: Vec<&[u8]> = (0..e.starts.len()).map(|i| &e.raw[e.starts[i]..e.ends[i]]).collect();
         f(&recs, &e.parents)
+    })
+}
+
+/// Keeps `value` with the drawing held under `id` (the one a caller set before), replacing what was kept there. The
+/// drawing's records are not touched; the value goes with the drawing when it is closed or dropped by a newer open.
+/// Hands the call to the TypeScript when the drawing is not held.
+pub fn set_live<T: 'static>(id: f64, value: T) -> Result<(), String> {
+    HELD.with(|h| {
+        let mut files = h.borrow_mut();
+        let Some(e) = files.iter_mut().find(|e| e.id == id) else {
+            return Err(to_typescript("the file was closed"));
+        };
+        e.used = tick();
+        e.live = Some(Box::new(value));
+        Ok(())
+    })
+}
+
+/// Runs `f` on the value of type T kept with the drawing held under `id` (marking it used). Hands the call to the
+/// TypeScript when the drawing is not held, or when nothing of type T is kept with it.
+pub fn with_live<T: 'static, U>(id: f64, f: impl FnOnce(&mut T) -> Result<U, String>) -> Result<U, String> {
+    HELD.with(|h| {
+        let mut files = h.borrow_mut();
+        let Some(e) = files.iter_mut().find(|e| e.id == id) else {
+            return Err(to_typescript("the file was closed"));
+        };
+        e.used = tick();
+        match e.live.as_mut().and_then(|b| b.downcast_mut::<T>()) {
+            Some(v) => f(v),
+            None => Err(to_typescript("no live context is kept with the file")),
+        }
     })
 }

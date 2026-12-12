@@ -21,6 +21,7 @@ use crate::formula_engine::{self as eng, key_of, Key, Sheets, Universe, Val};
 use crate::formula_ops::items;
 use crate::formula_text::{parse, to_text};
 use crate::formula_tokens::decode;
+use crate::held_doc;
 use crate::shape::{arr_of, prop_of, shape_guard};
 use crate::types::num;
 use crate::worksheet::{WVal, DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, FORMAT_SIZE, KIND_FORMULA, KIND_NUMBER, KIND_TEXT, RESULT_INT, RESULT_REAL, RESULT_SIZE, ROW_DATABASE};
@@ -194,6 +195,23 @@ fn call_inner(op: u32, input: &Value) -> R<Value> {
             Obj::new().set("defs", Value::Arr(defs_v)).set("constant", Value::Arr(constant.iter().map(|b| Value::Bool(*b)).collect())).into()
         }
         1058 => Value::Bool(reads_sheet(&Node::from_value(arg(input, 0))?)),
+        1060 => {
+            // setLive [id, ctx]: keeps the drawing's index, units, parse context and the other sheets' cells with the held drawing
+            held_doc::set_live(num(arg(input, 0)), live_of(arg(input, 1))?)?;
+            Value::Null
+        }
+        1061 => {
+            // recalcHeld [record, id, kept]: recalcSheet with the context kept with the held drawing (none copied in)
+            let rec = LiveRec::from_value(arg(input, 0));
+            let kept = kept_of(arg(input, 2));
+            held_doc::with_live(num(arg(input, 1)), |ctx: &mut Live| recalc_sheet_value(&rec, ctx, &kept))?
+        }
+        1062 => {
+            // readLiveHeld [record, id, kept]: readLive with the index kept with the held drawing (none copied in)
+            let rec = LiveRec::from_value(arg(input, 0));
+            let kept = kept_of(arg(input, 2));
+            held_doc::with_live(num(arg(input, 1)), |ctx: &mut Live| read_live(&rec, Some(&ctx.index), &kept))?.unwrap_or(Value::Null)
+        }
         _ => return Err(format!("no worksheet live operation {op}")),
     })
 }

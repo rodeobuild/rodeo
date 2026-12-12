@@ -460,6 +460,14 @@ fn format_source(s: &SheetItems, row: usize, col: usize) -> Result<(Vec<u8>, f64
 /// of its column (unmerged). A formula cell on a plain row is entry flags 4 when new; a database header cell's flags are
 /// passed in `like`. An existing formula cell keeps its spare byte and the result bytes the new result doesn't set.
 pub fn set_formula_cell(s: &SheetItems, row: f64, col: f64, tokens: &[u8], cached: &Cached, like: &Like) -> Result<SheetItems, String> {
+    let mut next = s.clone();
+    set_formula_cell_in(&mut next, row, col, tokens, cached, like)?;
+    Ok(next)
+}
+
+/// setFormulaCell on `s` itself (the TypeScript's copy of the grid is made where the caller keeps the old one): nothing
+/// changes when it fails.
+pub fn set_formula_cell_in(s: &mut SheetItems, row: f64, col: f64, tokens: &[u8], cached: &Cached, like: &Like) -> Result<(), String> {
     let (r, c) = check_cell(s, row, col)?;
     let n = tokens.len();
     if n < 2 || tokens[n - 2] != 0x90 || tokens[n - 1] != 0x06 {
@@ -502,11 +510,19 @@ pub fn set_formula_cell(s: &SheetItems, row: f64, col: f64, tokens: &[u8], cache
     set_bytes(&mut value, 6, &result_bytes(cached, &old)?)?;
     set_bytes(&mut value, 6 + RESULT_SIZE, tokens)?;
     let item = concat(&[format.as_slice(), value.as_slice()]);
-    Ok(with_cell(s, r, c, Entry { flags, item: Some(item) }))
+    s.cells[r][c] = Entry { flags, item: Some(item) };
+    Ok(())
 }
 
 /// setCachedResult: only the cached result of an existing formula cell changes.
 pub fn set_cached_result(s: &SheetItems, row: f64, col: f64, cached: &Cached) -> Result<SheetItems, String> {
+    let mut next = s.clone();
+    set_cached_result_in(&mut next, row, col, cached)?;
+    Ok(next)
+}
+
+/// setCachedResult on `s` itself: nothing changes when it fails.
+pub fn set_cached_result_in(s: &mut SheetItems, row: f64, col: f64, cached: &Cached) -> Result<(), String> {
     let (r, c) = check_cell(s, row, col)?;
     let cur = s.cells[r][c].clone();
     let mut item = match &cur.item {
@@ -516,7 +532,8 @@ pub fn set_cached_result(s: &SheetItems, row: f64, col: f64, cached: &Cached) ->
     let at = FORMAT_SIZE as usize + 6;
     let result = result_bytes(cached, &slice_clamped(&item, at, at + RESULT_SIZE))?;
     set_bytes(&mut item, at, &result)?;
-    Ok(with_cell(s, r, c, Entry { flags: cur.flags, item: Some(item) }))
+    s.cells[r][c] = Entry { flags: cur.flags, item: Some(item) };
+    Ok(())
 }
 
 /// setDatabaseRow: makes worksheet row `row` a database row: a plain row with no cells (or a database row already), its
@@ -811,6 +828,13 @@ fn plain_value_bytes(value: &WVal, old: Option<&[u8]>) -> Result<Vec<u8>, String
 
 /// plainValue: a plain cell set to a text or a number, as writeWorksheetCell does, on the model. Formula cells are refused.
 pub fn plain_value(s: &SheetItems, row: f64, col: f64, value: &WVal) -> Result<SheetItems, String> {
+    let mut next = s.clone();
+    plain_value_in(&mut next, row, col, value)?;
+    Ok(next)
+}
+
+/// plainValue on `s` itself: nothing changes when it fails.
+pub fn plain_value_in(s: &mut SheetItems, row: f64, col: f64, value: &WVal) -> Result<(), String> {
     let (r, c) = check_cell(s, row, col)?;
     if is_database_head(&s.row_heads[r])? {
         return Err("database rows can't be edited here".into());
@@ -829,7 +853,8 @@ pub fn plain_value(s: &SheetItems, row: f64, col: f64, value: &WVal) -> Result<S
         }
     };
     let bytes = plain_value_bytes(value, old.as_deref())?;
-    Ok(with_cell(s, r, c, Entry { flags, item: Some(concat(&[format.as_slice(), bytes.as_slice()])) }))
+    s.cells[r][c] = Entry { flags, item: Some(concat(&[format.as_slice(), bytes.as_slice()])) };
+    Ok(())
 }
 
 /// subrowFormat: the one format every subrow cell of the public demo files has, byte 1 aside (uninitialised there, 0 here).

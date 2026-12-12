@@ -67,18 +67,18 @@ pub(crate) fn with_plain(data: &[u8], row: f64, col: f64, value: WVal) -> R<Vec<
             }
         }
     }
-    let s = wi::plain_value(&s, row, col, &value)?;
+    wi::plain_value_in(&mut s, row, col, &value)?;
     wi::lay_sheet(&s)
 }
 
 /// withFormula: the worksheet record with a plain row's cell made a formula cell holding `tokens` and its value now.
 pub(crate) fn with_formula(data: &[u8], row: f64, col: f64, tokens: &[u8], value: &Value) -> R<Vec<u8>> {
-    let s = sheet_or_err(data)?;
+    let mut s = sheet_or_err(data)?;
     if is_database_row(&s, row) {
         return Err("a database row's cells are set with the row".to_string());
     }
     let like = Like { number_format: Value::Undefined, accuracy: Value::Undefined, flags: Value::Undefined };
-    let s = wi::set_formula_cell(&s, row, col, tokens, &cached_of(value), &like)?;
+    wi::set_formula_cell_in(&mut s, row, col, tokens, &cached_of(value), &like)?;
     wi::lay_sheet(&s)
 }
 
