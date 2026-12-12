@@ -140,6 +140,11 @@ impl<T> OMap<T> {
         self.idx.get(k).map(|&i| &self.vals[i])
     }
 
+    /// The position of a key's item in `vals`.
+    fn pos(&self, k: &Guid) -> Option<usize> {
+        self.idx.get(k).copied()
+    }
+
 }
 
 // ---- reading helpers ---------------------------------------------------------------------------------------------
@@ -153,6 +158,11 @@ struct Reader<'a> {
 impl<'a> Reader<'a> {
     fn new(d: &'a [u8], p: i64) -> Reader<'a> {
         Reader { d, p }
+    }
+
+    /// The bytes from the position to the end.
+    fn left(&self) -> usize {
+        (self.d.len() as i64 - self.p).max(0) as usize
     }
 
     fn at(&mut self, n: i64) -> R<i64> {
@@ -307,7 +317,7 @@ fn layer(o: &Object) -> R<Decoded> {
     let mut r = Reader::new(o.data, if h.archicad21 { h.section_end - 4 } else { h.own });
     let intersection = r.i32()?;
     let f = h.flags;
-    let value = Obj::new()
+    let value = sized(8)
         .set("guid", guid_text(&o.guid))
         .set("index", h.index)
         .set("name", text_value(&h.name))
@@ -326,7 +336,8 @@ fn layer_combination(o: &Object) -> R<Decoded> {
     if n > 100000 {
         return Err("too many layers".to_string());
     }
-    let mut layers = Vec::new();
+    // each layer is at least 8 bytes long, so the bytes left bound the reservation (not the count read from the file)
+    let mut layers = Vec::with_capacity((n as usize).min(r.left() / 8));
     for _ in 0..n {
         let layer = r.reference()?;
         let hidden = r.u8()? != 0;
@@ -334,10 +345,15 @@ fn layer_combination(o: &Object) -> R<Decoded> {
         let wireframe = r.u8()? != 0;
         let intersection = r.i32()?;
         layers.push(Value::from(
-            Obj::new().set("layer", layer as f64).set("hidden", hidden).set("locked", locked).set("wireframe", wireframe).set("intersectionGroup", intersection as f64),
+            sized(5).set("layer", layer as f64).set("hidden", hidden).set("locked", locked).set("wireframe", wireframe).set("intersectionGroup", intersection as f64),
         ));
     }
-    Ok(decoded(o, h.index, Obj::new().set("guid", guid_text(&o.guid)).set("index", h.index).set("name", text_value(&h.name)).set("layers", Value::Arr(layers))))
+    Ok(decoded(o, h.index, sized(4).set("guid", guid_text(&o.guid)).set("index", h.index).set("name", text_value(&h.name)).set("layers", Value::Arr(layers))))
+}
+
+/// An object with room for its `n` keys, so setting them doesn't grow its list (`Obj::new()` grows it from nothing).
+fn sized(n: usize) -> Obj {
+    Obj(Vec::with_capacity(n))
 }
 
 fn decoded(o: &Object, index: f64, value: Obj) -> Decoded {
@@ -1233,50 +1249,98 @@ fn floors_of(ctx: &Ctx, database: Option<Guid>) -> Vec<Guid> {
     found.map(|(_, f)| f.clone()).unwrap_or_default()
 }
 
-/// Items of one kind in a database: the members of its containers (or every object, for a file with none), by index.
-fn pick<'c>(ctx: &'c Ctx, mine: &[&Container], kind: usize, set: Option<Guid>) -> Vec<&'c Decoded> {
+/// Positions (in `ctx.decoded[kind].vals`) of the items of one kind in a database: the members of its containers (or every
+/// object, for a file with none), in the order of their index (attributes.ts's pick).
+fn pick(ctx: &Ctx, mine: &[&Container], kind: usize, set: Option<Guid>) -> Vec<usize> {
     let k = &KINDS[kind];
     let all = &ctx.decoded[kind];
     let tagged: Vec<&Container> = mine.iter().copied().filter(|c| c.tag == *k.tag.as_bytes()).collect::<Vec<_>>();
-    let mut list: Vec<&Decoded> = if set.is_none() && tagged.is_empty() {
-        all.vals.iter().collect()
+    let mut list: Vec<usize> = if set.is_none() && tagged.is_empty() {
+        (0..all.vals.len()).collect()
     } else {
-        tagged.iter().flat_map(|c| c.members.iter().filter_map(|m| all.get(m))).collect()
+        tagged.iter().flat_map(|c| c.members.iter().filter_map(|m| all.pos(m))).collect()
     };
-    js::sort_by(&mut list, |a, b| a.index - b.index);
+    js::sort_by(&mut list, |a, b| all.vals[*a].index - all.vals[*b].index);
     list
 }
 
-/// attributes.ts's databaseOf: one database's stories and attributes, as an object.
-fn database_of(ctx: &Ctx, set: Option<Guid>, database: Value, floor_list: &[Guid]) -> Obj {
+/// One database before it is built: its items' positions by kind, its model pens' table (a position among the pens) and
+/// its stories (made from the floors, which the decoded items don't hold).
+struct Db {
+    picks: Vec<Vec<usize>>,
+    model: Option<usize>,
+    database: Value,
+    stories: Vec<Value>,
+}
+
+/// The plan of one database: which set it is (None: the file's own objects, with no containers).
+fn plan_of(ctx: &Ctx, set: Option<Guid>, database: Value, floor_list: &[Guid]) -> Db {
     let mine: Vec<&Container> = ctx.containers.vals.iter().filter(|c| set.is_none() || Some(c.set) == set).collect();
-    let arr = |kind: usize| -> Value { Value::Arr(pick(ctx, &mine, kind, set).iter().map(|d| d.value.clone()).collect()) };
-    let tables = pick(ctx, &mine, K_PENS, set);
+    let picks: Vec<Vec<usize>> = (0..KINDS.len()).map(|kind| pick(ctx, &mine, kind, set)).collect();
     let current = mine.iter().find(|c| c.tag == *KINDS[K_PENS].tag.as_bytes()).and_then(|c| c.current);
-    let model = current.and_then(|cur| tables.iter().find(|t| t.guid == cur).copied());
+    let model = current.and_then(|cur| picks[K_PENS].iter().copied().find(|&i| ctx.decoded[K_PENS].vals[i].guid == cur));
+    Db { picks, model, database, stories: stories_of(ctx, floor_list) }
+}
+
+/// The decoded items' values, each moved to its database at its last use and copied at the others: an item that one
+/// database holds (every item, in a normal file) is never copied.
+struct Values<'c> {
+    ctx: &'c mut Ctx,
+    /// how many databases still take each item, by kind and position
+    uses: Vec<Vec<usize>>,
+}
+
+impl Values<'_> {
+    fn take(&mut self, kind: usize, i: usize) -> Value {
+        self.uses[kind][i] -= 1;
+        let v = &mut self.ctx.decoded[kind].vals[i].value;
+        if self.uses[kind][i] == 0 {
+            std::mem::replace(v, Value::Undefined)
+        } else {
+            v.clone()
+        }
+    }
+}
+
+/// attributes.ts's databaseOf: one database's stories and attributes, as an object.
+fn database_of(values: &mut Values, db: Db) -> Obj {
+    // the model pens are read from their table before the table moves into `tables`
+    let model_pens = match db.model {
+        Some(m) => values.ctx.decoded[K_PENS].vals[m].value.get("pens").clone(),
+        None => Value::Arr(Vec::new()),
+    };
+    let model_index = db.model.map(|m| values.ctx.decoded[K_PENS].vals[m].index);
+    let tables: Vec<Value> = db.picks[K_PENS].iter().map(|&i| values.take(K_PENS, i)).collect();
     let pens = Obj::new()
-        .set("tables", Value::Arr(tables.iter().map(|t| t.value.clone()).collect()))
-        .set("model", match model {
-            Some(m) => Value::Num(m.index),
+        .set("tables", Value::Arr(tables))
+        .set("model", match model_index {
+            Some(index) => Value::Num(index),
             None => Value::Null,
         })
-        .set("modelPens", match model {
-            Some(m) => m.value.get("pens").clone(),
-            None => Value::Arr(Vec::new()),
-        });
+        .set("modelPens", model_pens);
+    let mut arr = |kind: usize| -> Value { Value::Arr(db.picks[kind].iter().map(|&i| values.take(kind, i)).collect()) };
+    let layers = arr(K_LAYERS);
+    let layer_combinations = arr(K_LAYER_COMBS);
+    let surfaces = arr(K_SURFACES);
+    let building_materials = arr(K_BUILDING_MATERIALS);
+    let composites = arr(K_COMPOSITES);
+    let profiles = arr(K_PROFILES);
+    let fills = arr(K_FILLS);
+    let line_types = arr(K_LINE_TYPES);
+    let zone_categories = arr(K_ZONE_CATEGORIES);
     Obj::new()
-        .set("database", database)
-        .set("stories", Value::Arr(stories_of(ctx, floor_list)))
-        .set("layers", arr(K_LAYERS))
-        .set("layerCombinations", arr(K_LAYER_COMBS))
+        .set("database", db.database)
+        .set("stories", Value::Arr(db.stories))
+        .set("layers", layers)
+        .set("layerCombinations", layer_combinations)
         .set("pens", Value::from(pens))
-        .set("surfaces", arr(K_SURFACES))
-        .set("buildingMaterials", arr(K_BUILDING_MATERIALS))
-        .set("composites", arr(K_COMPOSITES))
-        .set("profiles", arr(K_PROFILES))
-        .set("fills", arr(K_FILLS))
-        .set("lineTypes", arr(K_LINE_TYPES))
-        .set("zoneCategories", arr(K_ZONE_CATEGORIES))
+        .set("surfaces", surfaces)
+        .set("buildingMaterials", building_materials)
+        .set("composites", composites)
+        .set("profiles", profiles)
+        .set("fills", fills)
+        .set("lineTypes", line_types)
+        .set("zoneCategories", zone_categories)
 }
 
 /// readAttributes(objects): the project's stories and attributes and those of each hotlinked module source, as a Value.
@@ -1303,22 +1367,37 @@ pub fn read_attributes(objects: &Objects) -> R<Value> {
     let structures_map = each(objects, FLOOR_STRUCTURE, &mut problems, |o| Ok((last_guid(o.data), structure_floors(o.data, &floor_set)?)));
     let structures: Vec<(Guid, Vec<Guid>)> = structures_map.vals.clone();
 
-    let ctx = Ctx { decoded, containers, floors, levels, structures };
+    let mut ctx = Ctx { decoded, containers, floors, levels, structures };
 
     let set_list: Vec<AttributeSet> = sets.vals.into_iter().collect();
     let main_idx = set_list.iter().position(|s| s.main).or(if set_list.len() == 1 { Some(0) } else { None });
-    let main = match main_idx {
+    let main_db = match main_idx {
         Some(i) => {
             let s = &set_list[i];
-            database_of(&ctx, Some(s.guid), Value::Str(guid_text(&s.database)), &floors_of(&ctx, Some(s.database)))
+            plan_of(&ctx, Some(s.guid), Value::Str(guid_text(&s.database)), &floors_of(&ctx, Some(s.database)))
         }
-        None => database_of(&ctx, None, Value::Str(String::new()), &floors_of(&ctx, None)),
+        None => plan_of(&ctx, None, Value::Str(String::new()), &floors_of(&ctx, None)),
     };
-    let mut modules = Vec::new();
+    let mut module_dbs = Vec::new();
     for (i, s) in set_list.iter().enumerate() {
         if Some(i) != main_idx {
-            modules.push(Value::from(database_of(&ctx, Some(s.guid), Value::Str(guid_text(&s.database)), &floors_of(&ctx, Some(s.database)))));
+            module_dbs.push(plan_of(&ctx, Some(s.guid), Value::Str(guid_text(&s.database)), &floors_of(&ctx, Some(s.database))));
         }
+    }
+    // each item's uses, over every database that holds it: its value moves at the last one
+    let mut uses: Vec<Vec<usize>> = ctx.decoded.iter().map(|m| vec![0; m.vals.len()]).collect();
+    for db in std::iter::once(&main_db).chain(module_dbs.iter()) {
+        for (kind, list) in db.picks.iter().enumerate() {
+            for &i in list {
+                uses[kind][i] += 1;
+            }
+        }
+    }
+    let mut values = Values { ctx: &mut ctx, uses };
+    let main = database_of(&mut values, main_db);
+    let mut modules = Vec::new();
+    for db in module_dbs {
+        modules.push(Value::from(database_of(&mut values, db)));
     }
 
     let mut location: Option<Value> = None;

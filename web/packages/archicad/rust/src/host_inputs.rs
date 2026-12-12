@@ -15,7 +15,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
         400 => Ok(Value::Arr(pard::read_pard(input.as_bytes().unwrap_or(&[])))),
         431 => Ok(crate::building_cut::cut_bodies_value(input)),
-        432 => crate::building_setup::call(op, input),
+        432..=433 => crate::building_setup::call(op, input),
         401..=416 => bodies::call(op, input),
         420..=422 => component_globals::call(op, input),
         423..=424 => stair_parts::call(op, input),

@@ -264,6 +264,12 @@ impl<'a> Objects<'a> {
         Ok(Objects { classes })
     }
 
+    /// The objects of a gathered file, borrowed from it: the same classes and objects `from_value` reads from its Map.
+    pub fn from_gathered(g: &'a Gathered) -> Objects<'a> {
+        let classes = g.classes.iter().map(|(cls, list)| (hex_of(cls), list.iter().map(|(guid, data)| Object { guid: *guid, data: &data[..] }).collect())).collect();
+        Objects { classes }
+    }
+
     /// The objects of a class, in the file's order (none when the class is absent).
     pub fn get(&self, cls: &str) -> &[Object<'a>] {
         for (c, list) in &self.classes {

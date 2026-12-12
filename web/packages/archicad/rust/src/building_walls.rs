@@ -2,9 +2,17 @@
 //! openingCentre, lowestCorner, footprint, placer, memberBody, sectionName, sectionOutline and unitAlong, step for step.
 //! Probe operations 450 to 469 (building_geom.rs routes them here); each takes the plain data the TypeScript reads.
 
-use crate::bodies::{clean_ring, member_box, member_cylinder, P, V3};
-use crate::building_geom::{field, fnum, nat, nums_of, or_num, pt_of, pt_value, pts_value, truthy, v3_of, M};
+use crate::bodies::{clean_ring, contour_with_arcs, flat_prism, member_box, member_cylinder, member_section, P, V3};
+use crate::building_draft;
+use crate::building_geom::{arc_points, field, fnum, nat, nums_of, or_num, pt_of, pt_value, pts_value, truthy, v3_of, M};
+use crate::building_setup::{arr, entries_get, key_eq, map_set, nullish, round3, strict_eq, text_row, Setup};
 use rodeo_format::{js, Obj, Value};
+use crate::attributes::read_attributes;
+use crate::classifications::read_classifications_value;
+use crate::construction_openings::{construction_value, read_construction};
+use crate::objects::{objects_in_file, wanted_of as objects_wanted_of, Objects};
+use crate::properties::read_properties_value;
+use crate::building_slabs::{stages_after_walls, After};
 
 /// The wall's reference line in millimetres: its begin and its end.
 fn line_of(w: &Value) -> (P, P) {
@@ -257,6 +265,519 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
             None => Value::Null,
         },
         460 => pt_value(unit_along(pt_of(at(0).get("start")), pt_of(at(0).get("end")))),
+        461 => walls_probe(input)?,
+        462 => walls_from_file_probe(input)?,
+        463 => walls_phase_probe(input)?,
         _ => return Err(format!("no operation {op}")),
     })
+}
+
+// ---- the walls stage of archicadBuilding (building.ts's walls, moved into archicadWalls; operation 461) ----
+
+/// The walls stage's answer: the straight walls, the openings' hosts (a Map by guid, as hosts.set keeps them), and the
+/// guids of a hotlinked module's own copies, in order. The bodies go into the objects the caller passed.
+struct Stage {
+    walls: Vec<Value>,
+    hosts: Vec<(Value, Value)>,
+    module_copies: Vec<Value>,
+}
+
+/// A wall's host, as building.ts's hosts entry without its `along` closure: the storey, category, centre and thickness, and
+/// `wall` (its index in walls) or `body` (bodyOf's reference line, or undefined).
+fn host_entry(storey: &Value, category: &Value, centre: f64, thickness: f64, extra: (String, Value)) -> Value {
+    Value::Obj(Obj::new().set("storey", storey.clone()).set("category", category.clone()).set("centre", centre).set("thickness", thickness).set(extra.0, extra.1).0)
+}
+
+/// `{ ...element, extra }`: the element's keys in their order, with each of `extra` set after them.
+fn with_keys(element: &Value, extra: Vec<(String, Value)>) -> Value {
+    let mut o = match element {
+        Value::Obj(e) => Obj(e.clone()),
+        _ => Obj::new(),
+    };
+    for (k, v) in extra {
+        o.put(k, v);
+    }
+    Value::Obj(o.0)
+}
+
+/// A property row of length (building.ts's length): the metres as millimetres, rounded.
+pub(crate) fn length_row(name: &str, metres: f64) -> Value {
+    Value::Obj(Obj::new().set("name", name).set("kind", "length").set("value", round3(metres * M)).0)
+}
+
+/// `{ faces, ...paint }` as a body: its faces, then the paint's colour and material.
+pub(crate) fn body_value(faces: Vec<Vec<f64>>, paint: Value) -> Value {
+    let mut o = Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect()));
+    if let Value::Obj(entries) = paint {
+        for (k, v) in entries {
+            o.put(k, v);
+        }
+    }
+    Value::Obj(o.0)
+}
+
+/// levelOf(floor) of the stories' levels (undefined when the floor is not a story, or its level is undefined).
+fn level_of(levels: &[(Value, Value)], floor: &Value) -> Option<Value> {
+    entries_get(levels, floor).filter(|v| !matches!(v, Value::Undefined)).cloned()
+}
+
+/// wallTop(w, levelOf): the top floor's level plus the top offset, less the wall's own floor's level, when both floors are
+/// stories; otherwise the bottom offset plus the height.
+fn wall_top(w: &Value, levels: &[(Value, Value)]) -> f64 {
+    let (top_floor, floor) = (w.get("topFloor"), w.get("floor"));
+    if !matches!(top_floor, Value::Null) && !matches!(floor, Value::Null) {
+        if let (Some(top), Some(home)) = (level_of(levels, top_floor), level_of(levels, floor)) {
+            return (fnum(&top) + field(w, "topOffset")) - fnum(&home);
+        }
+    }
+    field(w, "bottomOffset") + field(w, "height")
+}
+
+/// w.surfaces[0]: a wall with no surface hands over (the TypeScript throws on it).
+fn first_surface(w: &Value) -> Result<&Value, String> {
+    w.get("surfaces").as_arr().and_then(|s| s.first()).ok_or_else(|| rodeo_format::wasm::to_typescript("a wall with no surface"))
+}
+
+/// `value === n` for a number n (-0 is 0).
+fn is_num(v: &Value, n: f64) -> bool {
+    matches!(v, Value::Num(x) if *x == n)
+}
+
+/// `Math.abs(t - Math.PI / 2) < 1e-6`: an angle that stands upright.
+fn upright(t: f64) -> bool {
+    (t - std::f64::consts::FRAC_PI_2).abs() < 1e-6
+}
+
+/// bodyOf(w, bottom, vertical): the wall's body, its reference line from its begin (mm, a unit direction) and its object
+/// (`object`, the index of its body in the objects); undefined for a curved, polygonal or zero-length wall.
+fn body_of(w: &Value, bottom: f64, vertical: bool, object: usize) -> Value {
+    let (b, e) = (w.get("begin"), w.get("end"));
+    let (bx, by) = (field(b, "x"), field(b, "y"));
+    let (ex, ey) = (field(e, "x"), field(e, "y"));
+    let len = js::hypot2(ex - bx, ey - by);
+    if truthy(w.get("arcAngle")) || truthy(w.get("polygon")) || len == 0.0 || len.is_nan() {
+        return Value::Undefined;
+    }
+    Value::Obj(
+        Obj::new()
+            .set("object", object as f64)
+            .set("start", pt_value(P { x: bx * M, y: by * M }))
+            .set("u", pt_value(P { x: (ex - bx) / len, y: (ey - by) / len }))
+            .set("bottom", bottom)
+            .set("vertical", vertical)
+            .0,
+    )
+}
+
+/// slantedWallSection(w, height): a slanted wall's section across its line (mm: x along its left normal, y up from its
+/// foot), each face leaning by its angle; none for a wall of two thicknesses, or with no height.
+fn slanted_wall_section(w: &Value, height: f64) -> Option<Vec<P>> {
+    let faces = w.get("faces");
+    let o = field(faces, "outside") * M;
+    let i = field(faces, "insideBegin") * M;
+    if !(height > 0.0) || (field(faces, "insideEnd") - field(faces, "insideBegin")).abs() > 1e-6 || (i - o).abs() < 1e-6 {
+        return None;
+    }
+    let inward = js::sign(i - o);
+    let lean = |t: f64| (-height / js::tan(t)) * inward;
+    let di = lean(if is_num(w.get("profileType"), 2.0) { field(w, "slantBeta") } else { field(w, "slantAlpha") });
+    let dout = lean(field(w, "slantAlpha"));
+    Some(vec![P { x: o, y: 0.0 }, P { x: i, y: 0.0 }, P { x: i + di, y: height }, P { x: o + dout, y: height }])
+}
+
+/// profileWallBodies(w, bottom): a profile wall's bodies, its profile parts swept along its reference line (round its arc
+/// when curved), each in its building material's colour; none when it has no profile or the profile has no area.
+fn profile_wall_bodies(setup: &Setup, w: &Value, surf0: &Value, bottom: f64) -> Result<Option<Vec<Value>>, String> {
+    let parts = arr(w.get("profileParts"));
+    if !parts.iter().any(|p| !arr(p.get("contours")).is_empty()) {
+        return Ok(None);
+    }
+    // x from the outside face (the flipped walls the other way), y up from the wall's foot
+    let sign = if truthy(w.get("flipped")) { -1.0 } else { 1.0 };
+    let outside = field(w.get("faces"), "outside") * M;
+    let from: V3 = [field(w.get("begin"), "x") * M, field(w.get("begin"), "y") * M, bottom];
+    let to: V3 = [field(w.get("end"), "x") * M, field(w.get("end"), "y") * M, bottom];
+    if js::hypot2(to[0] - from[0], to[1] - from[1]) < 1e-6 {
+        return Ok(None);
+    }
+    let line: Vec<V3> = if truthy(w.get("arcAngle")) { arc_points(from, to, fnum(w.get("arcAngle"))) } else { vec![from, to] };
+    let mut bodies = Vec::new();
+    for part in parts {
+        let rings: Vec<Vec<P>> = arr(part.get("contours"))
+            .iter()
+            .map(|c| {
+                let points: Vec<P> = arr(c.get("points")).iter().map(|q| P { x: field(q, "x") * M, y: field(q, "y") * M }).collect();
+                let arcs: Vec<(f64, f64)> = arr(c.get("arcs")).iter().map(|a| (fnum(a.get("from")), fnum(a.get("angle")))).collect();
+                let moved: Vec<P> = contour_with_arcs(&points, &arcs).into_iter().map(|q| P { x: outside + sign * q.x, y: q.y }).collect();
+                clean_ring(&moved)
+            })
+            .collect();
+        let Some(first) = rings.first().filter(|r| r.len() >= 3) else { continue };
+        let no_holes: Vec<Vec<P>> = rings[1..].to_vec();
+        let mut faces: Vec<Vec<f64>> = Vec::new();
+        for k in 1..line.len() {
+            faces.extend(member_section(line[k - 1], line[k], first, &no_holes, 0.0));
+        }
+        let surface = entries_get(&setup.building_materials, part.get("buildingMaterial")).map_or(Value::Undefined, |b| b.get("surface").clone());
+        if !faces.is_empty() {
+            let paint = if !matches!(setup.material_of_surface(&surface), Value::Undefined) { setup.paint_of(&surface)? } else { setup.paint_of(surf0.get("index"))? };
+            bodies.push(body_value(faces, paint));
+        }
+    }
+    Ok(if bodies.is_empty() { None } else { Some(bodies) })
+}
+
+/// The composite's first skin's building material (composites.get(c)?.skins[0]?.buildingMaterial); a composite whose skins
+/// are not a list hands over.
+fn skin_material(setup: &Setup, composite: &Value) -> Result<Value, String> {
+    let Some(c) = entries_get(&setup.composites, composite) else { return Ok(Value::Undefined) };
+    let skins = c.get("skins").as_arr().ok_or_else(|| rodeo_format::wasm::to_typescript("a composite with no skin list"))?;
+    Ok(skins.first().map_or(Value::Undefined, |s| s.get("buildingMaterial").clone()))
+}
+
+/// The walls stage (archicadWalls in ../src/building.ts), step for step: each wall of the construction read is a straight
+/// wall (its centreline, thickness and height), or the bodies of its outline, profile or slanted section, added to `objects`.
+fn walls_stage(setup: &mut Setup, walls_in: &[Value], levels: &[(Value, Value)], objects: &mut Vec<Value>) -> Result<Stage, String> {
+    let mut walls: Vec<Value> = Vec::new();
+    let mut hosts: Vec<(Value, Value)> = Vec::new();
+    let mut module_copies: Vec<Value> = Vec::new();
+    for w in walls_in {
+        let guid = w.get("guid").clone();
+        let floor = w.get("floor");
+        let storey = setup.story_of(floor, w.get("story"));
+        if matches!(storey, Value::Null) {
+            // a hotlinked module's own copy: not drawn (its placed copies are)
+            if truthy(floor) && setup.module_floors.iter().any(|g| key_eq(g, floor)) && !module_copies.iter().any(|g| key_eq(g, &guid)) {
+                module_copies.push(guid.clone());
+            }
+            continue;
+        }
+        let category = setup.category_of(w.get("layer"))?;
+        let bottom_offset = field(w, "bottomOffset");
+        let bottom = fnum(&setup.elevation(&storey)?) + bottom_offset * M;
+        let height = (wall_top(w, levels) - bottom_offset) * M;
+        let structure = w.get("structure");
+        let composite = w.get("composite");
+        let building_material = w.get("buildingMaterial");
+        let surf0 = first_surface(w)?;
+        let thickness_m = field(w, "thickness");
+        let type_name = setup.type_of(structure, building_material, composite)?;
+        let mut props = Obj::new().set(
+            "Archicad Wall",
+            Value::Arr(vec![
+                text_row("Element ID", w.get("id").clone()),
+                length_row("Thickness", thickness_m),
+                length_row("Height", height / M),
+                length_row("Bottom Offset", bottom_offset),
+                text_row("Structure", if nullish(structure) { Value::Str(String::new()) } else { structure.clone() }),
+            ]),
+        );
+        if let Value::Obj(entries) = setup.classified(&guid)? {
+            for (k, v) in entries {
+                props.put(k, v);
+            }
+        }
+        let material = if truthy(surf0.get("overridden")) {
+            setup.material_of_surface(surf0.get("index"))
+        } else if strict_eq(structure, &Value::Str("basic".to_string())) {
+            setup.material_of_building(building_material)
+        } else {
+            Value::Undefined
+        };
+        let element = Value::Obj(
+            Obj::new()
+                .set("storey", storey.clone())
+                .set("category", category.clone())
+                .set("name", w.get("id").clone())
+                .set("type", type_name)
+                .set("properties", Value::Obj(props.0))
+                .set("material", material)
+                .0,
+        );
+
+        let faces = w.get("faces");
+        let (outside, inside_begin, inside_end) = (field(faces, "outside"), field(faces, "insideBegin"), field(faces, "insideEnd"));
+        let centre = ((outside + (inside_begin + inside_end) / 2.0) / 2.0) * M;
+        // Math.abs(insideBegin - outside) * M || thickness * M
+        let cut = (inside_begin - outside).abs() * M;
+        let thickness = if cut != 0.0 && !cut.is_nan() { cut } else { thickness_m * M };
+        let host = |extra: (String, Value)| host_entry(&storey, &category, centre, thickness, extra);
+
+        let polygon = w.get("polygon");
+        let arc = w.get("arcAngle");
+        // a slanted wall whose angles are upright (Vacation Home keeps type 1 at 90° on its SIPS walls) stands as any other
+        let slanted = !is_num(w.get("profileType"), 0.0) && (!upright(field(w, "slantAlpha")) || (is_num(w.get("profileType"), 2.0) && !upright(field(w, "slantBeta"))));
+        let plain = !truthy(polygon) && !truthy(arc) && !slanted && (inside_begin - inside_end).abs() < 1e-6 && !strict_eq(structure, &Value::Str("profile".to_string()));
+        if plain && height > 0.0 && thickness > 0.0 {
+            let (bx, by) = (field(w.get("begin"), "x") * M, field(w.get("begin"), "y") * M);
+            let (ex, ey) = (field(w.get("end"), "x") * M, field(w.get("end"), "y") * M);
+            let len = js::hypot2(ex - bx, ey - by);
+            if len > 0.0 {
+                let (nx, ny) = (-(ey - by) / len, (ex - bx) / len);
+                let start = pt_value(P { x: bx + nx * centre, y: by + ny * centre });
+                let end = pt_value(P { x: ex + nx * centre, y: ey + ny * centre });
+                let components = setup.components_of(structure, composite)?;
+                walls.push(with_keys(
+                    &element,
+                    vec![
+                        ("start".to_string(), start),
+                        ("end".to_string(), end),
+                        ("thickness".to_string(), Value::Num(round3(thickness))),
+                        ("bottom".to_string(), Value::Num(round3(bottom))),
+                        ("height".to_string(), Value::Num(round3(height))),
+                        ("components".to_string(), components),
+                    ],
+                ));
+                map_set(&mut hosts, guid.clone(), host(("wall".to_string(), Value::Num((walls.len() - 1) as f64))));
+                continue;
+            }
+        }
+        // a complex-profile wall: its own profile swept along its reference line
+        let swept = if strict_eq(structure, &Value::Str("profile".to_string())) && !truthy(polygon) { profile_wall_bodies(&*setup, w, surf0, bottom)? } else { None };
+        if let Some(bodies) = swept {
+            objects.push(with_keys(&element, vec![("bodies".to_string(), Value::Arr(bodies))]));
+            let body = body_of(w, bottom, !slanted, objects.len() - 1);
+            map_set(&mut hosts, guid.clone(), host(("body".to_string(), body)));
+            continue;
+        }
+        // a wall of no thickness that keeps no outline either has nothing to stand: counted, not made
+        if is_num(w.get("thickness"), 0.0) && is_num(w.get("endThickness"), 0.0) && !truthy(polygon) && !truthy(w.get("footprint")) {
+            setup.skip("walls of no thickness", 1.0);
+            continue;
+        }
+        // any other wall: its outline standing from its foot to its top; a cached outline that has drifted off the wall is rebuilt
+        let footprint = w.get("footprint");
+        let outline: Option<Vec<Vec<P>>> = if truthy(polygon) {
+            Some(building_draft::rings(polygon))
+        } else if truthy(footprint) && footprint_on_wall(w, footprint) {
+            Some(building_draft::rings(footprint))
+        } else {
+            wall_outline(w)?
+        };
+        let outline = match outline {
+            Some(o) if !o.is_empty() && !(height <= 0.0) => o,
+            _ => {
+                setup.skip("walls with no outline", 1.0);
+                continue;
+            }
+        };
+        // a slanted wall: its section (foot from its outside face to its inside one, each face leaning) along its line
+        let leaning: Option<Vec<P>> = if slanted && !truthy(polygon) { slanted_wall_section(w, height) } else { None };
+        let note = if truthy(polygon) {
+            "polygonal walls are bodies, not walls"
+        } else if truthy(arc) && leaning.is_none() {
+            "curved walls are bodies, not walls"
+        } else if slanted && leaning.is_none() {
+            "slanted walls stand upright"
+        } else if slanted {
+            "slanted walls are bodies, not walls"
+        } else if strict_eq(structure, &Value::Str("profile".to_string())) {
+            "profiled walls are their outline's height"
+        } else {
+            "walls of two thicknesses are bodies, not walls"
+        };
+        setup.approx(note);
+        // a side's own surface where it overrides; else its building material's (a composite's first skin's)
+        let side_material = if strict_eq(structure, &Value::Str("composite".to_string())) { skin_material(&*setup, composite)? } else { building_material.clone() };
+        let side_key = if nullish(&side_material) { Value::Num(-1.0) } else { side_material.clone() };
+        let bm_surface = entries_get(&setup.building_materials, &side_key).map_or(Value::Undefined, |b| b.get("surface").clone());
+        let side_surface = if truthy(surf0.get("overridden")) {
+            surf0.get("index").clone()
+        } else if !matches!(setup.material_of_surface(&bm_surface), Value::Undefined) {
+            bm_surface
+        } else {
+            surf0.get("index").clone()
+        };
+        let line: Vec<V3> = vec![[field(w.get("begin"), "x") * M, field(w.get("begin"), "y") * M, bottom], [field(w.get("end"), "x") * M, field(w.get("end"), "y") * M, bottom]];
+        let along: Vec<V3> = match &leaning {
+            Some(_) if truthy(arc) => arc_points(line[0], line[1], fnum(arc)),
+            Some(_) => line.clone(),
+            None => Vec::new(),
+        };
+        let faces_out: Vec<Vec<f64>> = match &leaning {
+            Some(section) => {
+                let no_holes: Vec<Vec<P>> = Vec::new();
+                let mut out = Vec::new();
+                for k in 1..along.len() {
+                    out.extend(member_section(along[k - 1], along[k], section, &no_holes, 0.0));
+                }
+                out
+            }
+            None => flat_prism(&outline[0], &outline[1..], bottom, bottom + height),
+        };
+        let paint = setup.paint_of(&side_surface)?;
+        objects.push(with_keys(&element, vec![("bodies".to_string(), Value::Arr(vec![body_value(faces_out, paint)]))]));
+        let body = body_of(w, bottom, !slanted, objects.len() - 1);
+        map_set(&mut hosts, guid.clone(), host(("body".to_string(), body)));
+    }
+    Ok(Stage { walls, hosts, module_copies })
+}
+
+/// The walls stage's probe (operation 461): the setup's input (attributes, penColours, penIndexes, classifications,
+/// properties) and the construction read's `walls`; returns walls, objects, hosts (a Map by guid), moduleCopyWalls and the
+/// setup state the stage leaves (categories, skipped, approximated, lineCounts, symbolBudget).
+fn walls_probe(input: &Value) -> Result<Value, String> {
+    walls_run(input, arr(input.get("walls")))
+}
+
+/// The file probe (operation 462): the input's `file` bytes read by the crate's own readers (objects, attributes,
+/// classifications, properties, construction), then the walls stage on those walls with the same setup as operation 461.
+/// Its input's `penColours` is the drawing's pen colours, as the TypeScript passes them.
+fn walls_from_file_probe(input: &Value) -> Result<Value, String> {
+    walls_from_file_upto(input, 8)
+}
+
+/// The file probe cut short (operation 463, for the phase timing in archicadBuildingPhasesWasm.check.ts): the same calls as
+/// operation 462 in the same order, stopping after stage `stop`, each answering a count of what it built (nodes of the
+/// Values, the walls and bodies made), so the copy out is not timed with the stage. The stops: 0 the file's bytes in;
+/// 1 objectsInFile; 2 the Objects and read_attributes; 3 the classifications and properties; 4 read_construction;
+/// 5 construction_value; 6 Setup::new; 7 the walls stage; 8 the whole of operation 462's answer (Value, copied out).
+fn walls_phase_probe(input: &Value) -> Result<Value, String> {
+    let stop = input.get("stop").as_f64().unwrap_or(8.0) as u32;
+    walls_from_file_upto(input, stop)
+}
+
+/// Counts the nodes of a Value (an object's and array's entries and the typed arrays' elements), for the phase probe.
+fn nodes(v: &Value) -> f64 {
+    match v {
+        Value::Arr(a) => 1.0 + a.iter().map(nodes).sum::<f64>(),
+        Value::Obj(o) => 1.0 + o.iter().map(|(_, x)| nodes(x)).sum::<f64>(),
+        Value::Map(m) => 1.0 + m.iter().map(|(k, x)| nodes(k) + nodes(x)).sum::<f64>(),
+        Value::Nums(n) => n.len() as f64,
+        Value::F64s(n) => n.len() as f64,
+        Value::F32s(n) => n.len() as f64,
+        Value::U16s(n) => n.len() as f64,
+        Value::U32s(n) => n.len() as f64,
+        Value::I32s(n) => n.len() as f64,
+        Value::Bytes(n) => n.len() as f64,
+        _ => 1.0,
+    }
+}
+
+fn walls_from_file_upto(input: &Value, stop: u32) -> Result<Value, String> {
+    let file = input.get("file").as_bytes().ok_or("the file is not bytes")?;
+    if stop == 0 {
+        return Ok(Value::Num(file.len() as f64));
+    }
+    // the classes to gather: the TypeScript's readArchicad set, as its readObjects takes it (every class when none is sent)
+    let wanted = objects_wanted_of(input.get("wanted"));
+    let gathered = objects_in_file(file, wanted.as_ref())?;
+    if stop == 1 {
+        return Ok(Value::Num(gathered.classes.iter().map(|(_, list)| list.len() as f64).sum()));
+    }
+    let objects = Objects::from_gathered(&gathered);
+    let attributes = read_attributes(&objects)?;
+    if stop == 2 {
+        return Ok(Value::Num(nodes(&attributes)));
+    }
+    // the pens' colours: the caller's palette when it sends them, else the check palette (the TypeScript's SETUP_PALETTE)
+    let pen_colours = match input.get("penColours") {
+        Value::Undefined => Value::Nums(
+            arr(attributes.get("pens").get("modelPens"))
+                .iter()
+                .map(|p| {
+                    let c = p.get("color");
+                    (js::round(fnum(c.get("r"))) * 3.0 + js::round(fnum(c.get("g"))) * 5.0 + js::round(fnum(c.get("b"))) * 7.0) % 256.0
+                })
+                .collect(),
+        ),
+        given => given.clone(),
+    };
+    let classifications = read_classifications_value(&objects)?;
+    let properties = read_properties_value(&objects)?;
+    if stop == 3 {
+        return Ok(Value::Num(nodes(&classifications) + nodes(&properties)));
+    }
+    let construction = read_construction(&objects);
+    if stop == 4 {
+        let c = &construction;
+        let n = c.walls.len() + c.slabs.len() + c.roofs.len() + c.meshes.len() + c.morphs.len() + c.shells.len() + c.openings.len();
+        return Ok(Value::Num(n as f64));
+    }
+    let construction = construction_value(&construction);
+    if stop == 5 {
+        return Ok(Value::Num(nodes(&construction)));
+    }
+    let setup_input = Value::Obj(
+        Obj::new()
+            .set("attributes", attributes)
+            .set("penColours", pen_colours)
+            .set("penIndexes", Value::Arr(Vec::new()))
+            .set("classifications", classifications)
+            .set("properties", properties)
+            .0,
+    );
+    let mut setup = Setup::new(&setup_input)?;
+    if stop == 6 {
+        return Ok(Value::Num(nodes(&setup.state())));
+    }
+    let walls = arr(construction.get("walls"));
+    let (mut stage, mut objects_out) = walls_stage_of(&mut setup, setup_input.get("attributes"), walls)?;
+    if stop == 7 {
+        return Ok(Value::Num((stage.walls.len() + objects_out.len() + stage.hosts.len()) as f64));
+    }
+    // a hotlinked module's openings (their database) read the module's drafting: the TypeScript reads such a file
+    if arr(construction.get("openings")).iter().any(|op| truthy(op.get("database"))) {
+        return Err(rodeo_format::wasm::to_typescript("openings in a hotlinked module"));
+    }
+    let after = stages_after_walls(&mut setup, &construction, &[], &mut stage.walls, &stage.hosts, &mut objects_out)?;
+    Ok(walls_answer(&setup, stage, objects_out, Some(after)))
+}
+
+/// The chain probe (operation 470): the walls stage and every stage after it (slabs, openings, roofs, meshes, morphs), on the
+/// setup's input (attributes, penColours, classifications, properties) and the construction read's values (`construction`:
+/// walls, slabs, roofs, meshes, morphs, openings), with the drafting's databases (a Map) for the openings' hotlinked modules.
+pub fn chain_probe(input: &Value) -> Result<Value, String> {
+    let construction = input.get("construction");
+    let setup_input = Value::Obj(
+        Obj::new()
+            .set("attributes", input.get("attributes").clone())
+            .set("penColours", input.get("penColours").clone())
+            .set("penIndexes", Value::Arr(Vec::new()))
+            .set("classifications", input.get("classifications").clone())
+            .set("properties", input.get("properties").clone())
+            .0,
+    );
+    let mut setup = Setup::new(&setup_input)?;
+    let (mut stage, mut objects) = walls_stage_of(&mut setup, setup_input.get("attributes"), arr(construction.get("walls")))?;
+    let databases: Vec<(Value, Value)> = match input.get("databases") {
+        Value::Map(entries) => entries.clone(),
+        _ => Vec::new(),
+    };
+    let after = stages_after_walls(&mut setup, construction, &databases, &mut stage.walls, &stage.hosts, &mut objects)?;
+    Ok(walls_answer(&setup, stage, objects, Some(after)))
+}
+
+fn walls_run(input: &Value, walls: &[Value]) -> Result<Value, String> {
+    let mut setup = Setup::new(input)?;
+    let (stage, objects) = walls_stage_of(&mut setup, input.get("attributes"), walls)?;
+    Ok(walls_answer(&setup, stage, objects, None))
+}
+
+/// The walls stage with its levels (the stories' and the modules' stories' levels by guid, a Map: the last one for a guid)
+/// and its objects, as operations 461 and 462 run it.
+fn walls_stage_of(setup: &mut Setup, attrs: &Value, walls: &[Value]) -> Result<(Stage, Vec<Value>), String> {
+    let mut levels: Vec<(Value, Value)> = Vec::new();
+    let module_stories = arr(attrs.get("modules")).iter().flat_map(|m| arr(m.get("stories")).iter());
+    for s in arr(attrs.get("stories")).iter().chain(module_stories) {
+        map_set(&mut levels, s.get("guid").clone(), s.get("level").clone());
+    }
+    let mut objects: Vec<Value> = Vec::new();
+    let stage = walls_stage(setup, walls, &levels, &mut objects)?;
+    Ok((stage, objects))
+}
+
+/// The walls stage's answer: walls, objects, hosts (a Map by guid), moduleCopyWalls and the setup state it leaves; with the
+/// stages after the walls (`after`), their slabs, slabAt and drawing too.
+fn walls_answer(setup: &Setup, stage: Stage, objects: Vec<Value>, after: Option<After>) -> Value {
+    let mut o = Obj::new()
+        .set("walls", Value::Arr(stage.walls))
+        .set("objects", Value::Arr(objects))
+        .set("hosts", Value::Map(stage.hosts))
+        .set("moduleCopyWalls", Value::Arr(stage.module_copies))
+        .set("state", setup.state());
+    if let Some(after) = after {
+        o = o.set("slabs", Value::Arr(after.slabs)).set("slabAt", Value::Map(after.slab_at)).set("drawing", Value::Arr(after.drawing));
+    }
+    Value::Obj(o.0)
 }

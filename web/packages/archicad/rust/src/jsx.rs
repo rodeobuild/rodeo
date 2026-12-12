@@ -117,3 +117,45 @@ pub fn ascii(s: &str) -> Vec<u16> {
 pub fn is_ascii(u: &[u16], s: &str) -> bool {
     u.len() == s.len() && u.iter().zip(s.bytes()).all(|(&a, b)| a == b as u16)
 }
+
+/// `Number(x.toPrecision(p))` (p from 1 to 100): x rounded to p significant digits, ties going up in size (the spec picks
+/// the larger n), from the binary value's exact decimal expansion. NaN and the infinities stay as they are; 0 and -0 give 0.
+pub fn to_precision_number(x: f64, p: usize) -> f64 {
+    if !x.is_finite() {
+        return x;
+    }
+    if x == 0.0 {
+        return 0.0;
+    }
+    let neg = x < 0.0;
+    // every digit of the binary value (767 significant digits at most), in scientific form
+    let text = format!("{:.800e}", x.abs());
+    let (mantissa, exp) = text.split_once('e').unwrap_or((&text, "0"));
+    let exp: i64 = exp.parse().unwrap_or(0);
+    let mut digits: Vec<u8> = mantissa.bytes().filter(|b| b.is_ascii_digit()).collect();
+    let round_up = digits.get(p).is_some_and(|&d| d >= b'5');
+    digits.truncate(p);
+    if round_up {
+        let mut i = digits.len();
+        loop {
+            if i == 0 {
+                digits.insert(0, b'1');
+                break;
+            }
+            i -= 1;
+            if digits[i] == b'9' {
+                digits[i] = b'0';
+            } else {
+                digits[i] += 1;
+                break;
+            }
+        }
+    }
+    let literal = format!("{}e{}", String::from_utf8_lossy(&digits), exp - p as i64 + 1);
+    let v: f64 = literal.parse().unwrap_or(f64::NAN);
+    if neg {
+        -v
+    } else {
+        v
+    }
+}

@@ -379,7 +379,9 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
     lineOf,
     putLined,
     colorOfPen,
+    hexOfPen,
     gradientOf,
+    symbolBudget,
   };
 }
 
@@ -387,56 +389,14 @@ export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
 export type ArchicadSetup = ReturnType<typeof archicadSetup>;
 
 /**
- * The building model of an Archicad file. `imageColors` holds the average colour of the images its
- * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
- * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
- * in it is its colour alone.
+ * The walls stage of archicadBuilding, after archicadSetup: a straight, upright wall of one thickness is a wall (`walls`),
+ * and the host its openings are cut in (`hosts`); any other wall is its bodies, added to `objects`; a hotlinked module's own
+ * copies are left out (`moduleCopyWalls`). `setup` is archicadSetup's state.
  */
-export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
-  const {
-    skipped,
-    skip,
-    approximated,
-    approx,
-    classified,
-    storeys,
-    byFloor,
-    moduleFloors,
-    storeyOf,
-    elevation,
-    categories,
-    categoryOf,
-    materials,
-    buildingMaterials,
-    composites,
-    materialOfSurface,
-    materialOfBuilding,
-    paintOf,
-    componentsOf,
-    typeOf,
-    penOf,
-    lineCounts,
-    lineOf,
-    putLined,
-    colorOfPen,
-    gradientOf,
-  } = archicadSetup(r, palette);
+export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]) {
+  const { skip, approx, classified, storeyOf, elevation, categoryOf, typeOf, materialOfSurface, materialOfBuilding, paintOf, componentsOf, moduleFloors, buildingMaterials, composites } = setup;
   const a = r.attributes;
   const walls: Wall[] = [];
-  const slabs: Slab[] = [];
-  const openings: Opening[] = [];
-  const objects: BuildingObject[] = [];
-  const drawing: ArchicadDrawingItem[] = [];
-  // each drafting item gets its element's drawing order (level and sequence) while its loop runs
-  let pendingOrder: DrawOrder | null = null;
-  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void => {
-    const item: ArchicadDrawingItem = { storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
-    drawing.push(item);
-    if (pendingOrder) setDrawOrder(item, pendingOrder);
-  };
-  const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
-
-  // ---- walls -------------------------------------------------------------------------------------
   const c = r.construction;
   // a wall whose top is linked to a story reaches that story's level (its stored height is stale)
   const levels = new Map([...a.stories, ...a.modules.flatMap((m) => m.stories)].map((s) => [s.guid, s.level]));
@@ -580,7 +540,23 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     return bodies.length ? bodies : null;
   }
 
-  // ---- slabs, roofs, meshes, morphs ----------------------------------------------------------------
+  return { walls, hosts, moduleCopyWalls };
+}
+
+/** What archicadSlabs makes: the slabs, and where each slab's openings are measured from (its lowest vertex, mm). */
+export interface SlabStage {
+  slabs: Slab[];
+  slabAt: Map<string, { slab: number; origin: Pt }>;
+}
+
+/**
+ * The slabs stage of archicadBuilding, after archicadWalls: each slab on a story as a slab (its outline, holes, bottom,
+ * thickness and material); `slabAt` gives each one's place and the corner its openings are measured from.
+ */
+export function archicadSlabs(r: ArchicadRead, setup: ArchicadSetup): SlabStage {
+  const { skip, classified, storeyOf, elevation, categoryOf, typeOf, materialOfSurface, materialOfBuilding, componentsOf } = setup;
+  const c = r.construction;
+  const slabs: Slab[] = [];
   /** each slab's place in `slabs`, and the corner its openings are measured from (its lowest vertex id), mm */
   const slabAt = new Map<string, { slab: number; origin: Pt }>();
   for (const s of c.slabs) {
@@ -609,8 +585,25 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     const first = s.outline.contours[0][ids.length ? ids.indexOf(Math.min(...ids)) : 0];
     if (first) slabAt.set(s.guid, { slab: slabs.length - 1, origin: { x: first.x * M, y: first.y * M } });
   }
+  return { slabs, slabAt };
+}
 
-  // ---- openings: holes of their own (Archicad 26 on) cut through their walls and slabs ---------------
+/**
+ * The openings stage of archicadBuilding, after archicadWalls and archicadSlabs: an opening's outline is cut into the wall
+ * (`cutOuts`), slab or body it stands in, and the slabs are cut in place. The roofs' openings are returned by the roof's guid,
+ * to be cut once the roofs are made (archicadRoofs).
+ */
+export function archicadOpenings(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  walls: ReturnType<typeof archicadWalls>["walls"],
+  hosts: ReturnType<typeof archicadWalls>["hosts"],
+  slabs: Slab[],
+  slabAt: SlabStage["slabAt"],
+  objects: BuildingObject[],
+): Map<string, Vec[][]> {
+  const { skip } = setup;
+  const c = r.construction;
   const wallCuts = new Map<number, ClipPolygon[]>();
   const slabCuts = new Map<number, ClipPolygon[]>();
   /** An opening's outline (along the wall from its start, up from its foot) cut into wall k where they meet; false when they don't. */
@@ -720,7 +713,22 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       else slabs.push(piece);
     });
   }
+  return roofCutters;
+}
 
+/**
+ * The roofs stage of archicadBuilding, after archicadOpenings: each roof is a body (its underside rising from its pivot
+ * line, cut by its openings), added to `objects`, and its outline is drawn through `drawOutline`.
+ */
+export function archicadRoofs(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  objects: BuildingObject[],
+  roofCutters: Map<string, Vec[][]>,
+  drawOutline: (storey: number, category: number, shape: NewShape) => void,
+): void {
+  const { skip, approx, storeyOf, elevation, categoryOf, typeOf, classified, paintOf, materialOfBuilding } = setup;
+  const c = r.construction;
   for (const roof of c.roofs) {
     const storey = storeyOf(roof.floor, roof.story);
     if (storey === null) continue;
@@ -762,9 +770,17 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       material: roof.structure === "basic" ? materialOfBuilding(roof.buildingMaterial) : undefined,
       bodies,
     });
-    draw(storey, category, { kind: "polygon", points: outline[0], closed: true }, outlineAttrs);
+    drawOutline(storey, category, { kind: "polygon", points: outline[0], closed: true });
   }
+}
 
+/**
+ * The meshes and morphs of archicadBuilding, after archicadRoofs: a mesh is its terrain's faces, and a morph a body per
+ * surface (or its edges as lines), each added to `objects`.
+ */
+export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, objects: BuildingObject[]): void {
+  const { skip, approx, storeyOf, elevation, categoryOf, classified, paintOf } = setup;
+  const c = r.construction;
   for (const m of c.meshes) {
     const storey = storeyOf(m.floor, m.story);
     if (storey === null) continue;
@@ -827,6 +843,63 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
       bodies: [...bySurfaceFaces].map(([s, faces]) => ({ faces, ...paintOf(s >= 0 ? s : undefined) })),
     });
   }
+}
+
+/**
+ * The building model of an Archicad file. `imageColors` holds the average colour of the images its
+ * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
+ * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
+ * in it is its colour alone.
+ */
+export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
+  const setup = archicadSetup(r, palette);
+  const {
+    skipped,
+    skip,
+    approximated,
+    approx,
+    classified,
+    storeys,
+    byFloor,
+    storeyOf,
+    elevation,
+    categories,
+    categoryOf,
+    materials,
+    buildingMaterials,
+    materialOfSurface,
+    materialOfBuilding,
+    paintOf,
+    typeOf,
+    penOf,
+    lineCounts,
+    lineOf,
+    putLined,
+    colorOfPen,
+    gradientOf,
+  } = setup;
+  const a = r.attributes;
+  const openings: Opening[] = [];
+  const objects: BuildingObject[] = [];
+  const drawing: ArchicadDrawingItem[] = [];
+  // each drafting item gets its element's drawing order (level and sequence) while its loop runs
+  let pendingOrder: DrawOrder | null = null;
+  const draw = (storey: number, category: number, shape: NewShape, attrs?: Partial<Attributes>, gradient?: DrawnGradient, line?: DashedLine, symbol?: true): void => {
+    const item: ArchicadDrawingItem = { storey, category, shape, attrs, ...(gradient ? { gradient } : {}), ...(line ? { lineType: line } : {}), ...(symbol ? { symbol } : {}) };
+    drawing.push(item);
+    if (pendingOrder) setDrawOrder(item, pendingOrder);
+  };
+  const outlineAttrs: Partial<Attributes> = { fillPattern: 0 };
+
+  // ---- walls: archicadWalls, above (its walls, the openings' hosts and the module copies' walls) ----
+  const c = r.construction;
+  const { walls, hosts, moduleCopyWalls } = archicadWalls(r, setup, objects);
+
+  // ---- slabs, roofs, meshes, morphs, and the openings that cut them (after the walls) ---------------
+  const { slabs, slabAt } = archicadSlabs(r, setup);
+  const roofCutters = archicadOpenings(r, setup, walls, hosts, slabs, slabAt, objects);
+  archicadRoofs(r, setup, objects, roofCutters, (storey, category, shape) => draw(storey, category, shape, outlineAttrs));
+  archicadMeshesMorphs(r, setup, objects);
   for (const sh of c.shells) {
     const storey = storeyOf(sh.floor, sh.story);
     const faces = storey === null ? null : revolvedFaces(sh, elevation(storey));

@@ -36,6 +36,8 @@ pub mod building_walls;
 pub mod building_cut;
 pub mod building_setup;
 pub mod building_draft;
+pub mod building_slabs;
+pub mod building_openings;
 pub mod building_hatch;
 pub mod component_globals;
 pub mod host_inputs;
@@ -147,7 +149,12 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// 301 parse(text), not routed yet (the interpreter will take the Program directly). 320 the interpreter's run (interp.rs,
 /// with the 2D and 3D commands of prims2d.rs, prims3d.rs, prisms.rs, sweeps.rs, binary.rs); 321 contours, 322 signedArea and
 /// 323 triangulate (polygon.rs, the polygon helpers); 324 signedVolume (prisms.rs); 325 brepFaces (primitives.rs); 326 and 327 the
-/// 3DBN reader (binary.rs). 432 archicadSetup's state (building_setup.rs, host_inputs.rs routes it).
+/// 3DBN reader (binary.rs). 432 archicadSetup's state (building_setup.rs, host_inputs.rs routes it); 433 its helper script.
+/// 336 the walls stage and the stages after it (slabs, openings, roofs, meshes, morphs) on the read's values (building_walls.rs,
+/// chain_probe; archicadSlabs, archicadOpenings, archicadRoofs, archicadMeshesMorphs in building.ts).
+/// 461 archicadWalls on the construction read's walls (building_walls.rs); 462 the whole file's walls, the bytes read by the
+/// crate's readers (`wanted`: the class texts to gather, as readArchicad's readObjects takes them); 463 the same cut short
+/// after stage k, for the phase timing (archicadBuildingPhasesWasm.check.ts).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
@@ -192,6 +199,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         242..=246 => line_types::probe(op, &input),
         247..=248 => image_colors::probe(op, &input),
         300..=312 | 320..=335 => gdl::probe(op, &input),
+        336 => building_walls::chain_probe(&input),
         400..=499 => host_inputs::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }

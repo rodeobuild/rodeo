@@ -216,7 +216,7 @@ pub fn symbol_unit(style: &Value, paper_scale: f64) -> f64 {
     }
 }
 
-fn style_of(v: &Value) -> Style {
+pub fn style_of(v: &Value) -> Style {
     let pieces = v.get("pieces").as_arr().unwrap_or(&[]).iter().filter_map(piece_of).collect();
     Style { period: num(v.get("period")), scaled: v.get("scaled").as_bool() == Some(true), pieces }
 }
