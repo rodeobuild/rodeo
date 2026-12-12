@@ -9,6 +9,9 @@ order, and the same error messages. A program that never hands over a module see
 `@rodeo.build/off` is the reference port: [off/rust](off/rust), [off/src/wasm.ts](off/src/wasm.ts),
 [off/src/index.ts](off/src/index.ts) and [off/src/offWasm.check.ts](off/src/offWasm.check.ts). Copy its shape.
 
+[RUST-COVERAGE.md](RUST-COVERAGE.md) lists, export by export, which public functions outside vwx and archicad are routed
+to their module, which have Rust that stays unrouted (and the timing that kept it so), and which run only in TypeScript.
+
 ## Layout
 
 ```

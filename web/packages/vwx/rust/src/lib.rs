@@ -103,6 +103,11 @@
 //! 1093 recalcWorksheets [held, units, kept, only|null]  the session's recalculateWorksheets on the held drawing, its
 //!      context built in the module (slice 14), see model_recalc.rs
 //! 1094 to 1099: free
+//! 1140 to 1149: yearExport.ts (Save for an older Vectorworks), see year_export.rs (1140 exportForYear whole, 1141 to 1144
+//!   recordsForYear, fileYear, madeHeader and headerForYear as probes)
+//! 1150 to 1159: mcd.ts (the MiniCAD 7 reader), see mcd.rs; 1160 to 1169 free
+//! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
+//!   see rodeo_file.rs
 
 pub mod affine;
 pub mod edit_free;
@@ -197,6 +202,9 @@ pub mod model_sheet;
 pub mod model_tree;
 pub mod model_gather;
 pub mod model_viewports;
+pub mod year_export;
+pub mod rodeo_file;
+pub mod mcd;
 pub mod worksheet;
 pub mod worksheet_db;
 pub mod worksheet_items;
@@ -468,6 +476,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         851..=861 => return edit_records::call(op, &input),
         840..=850 => return edit_geom::call(op, &input),
         1040..=1079 => return worksheet_live::call(op, &input),
+        1140..=1149 => return year_export::call(op, &input),
+        1170..=1179 => return rodeo_file::call(op, &input),
+        1150..=1159 => return mcd::call(op, &input),
         1102..=1109 => return model_gather::call(op, &input),
         1110..=1112 => return model_resources_list::call(op, &input),
         1100..=1139 => return model_viewports::call(op, &input),

@@ -7,6 +7,7 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { Affine, Attributes, ClassInfo, LayerInfo, Light3D, ObjectInfo, Pt, Shape, ShapeKind, SymbolInfo } from "@rodeo.build/vwx/types";
+import type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/vwx/scene3d";
 import { type DxfGather, type DxfOptions, gatherDxf } from "./dxfGather.ts";
 
 /** A seeded generator (mulberry32): the same seed gives the same numbers on every run. */
@@ -159,7 +160,37 @@ export function makeGather(seed: number, opts: DxfOptions, size: number, plain =
     symbols,
     placements,
     lights,
+    ...(plain ? {} : { model: modelOf3d(r, design, classes) }),
   };
+}
+
+/**
+ * A made-up 3D model over the design layers: plain pieces, and symbols placed straight, mirrored, skewed (not an INSERT:
+ * written flat, and noted) and squashed to nothing, on the layers and inside another symbol.
+ */
+function modelOf3d(r: () => number, design: LayerInfo[], classes: ClassInfo[]): Model3D {
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
+  const tri = (): Float32Array => Float32Array.from({ length: 9 * (1 + Math.floor(r() * 3)) }, () => (r() - 0.5) * 1000);
+  const piece = (): ModelPiece => ({ color: pick(["#ff0000", "#00ff00", "#123456", "#ffffff"]), opacity: 1, triangles: tri() });
+  let next = 0;
+  const solid = (): ModelObject => ({ id: `m${next++}`, name: "Extrude", className: pick(classes).name, pieces: [piece(), piece()] });
+  const straight = [1, 0, 0, 0, 1, 0, 0, 0, 1, 10, 20, 30];
+  const turned = [0, 1, 0, -1, 0, 0, 0, 0, 1, -5, 5, 0];
+  const mirrored = [-1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+  const skewed = [1, 0, 0, 0.5, 1, 0, 0, 0, 1, 0, 0, 0];
+  const squashed = [0, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0];
+  const placing = (symbol: number, matrix: number[]): ModelObject => ({ id: `m${next++}`, name: "Symbol", className: pick(classes).name, pieces: [], instance: { symbol, matrix } });
+  const symbols: ModelSymbol[] = [
+    { name: "Made 3D a", objects: [solid(), solid()] },
+    { name: "Made 3D b", objects: [solid(), placing(0, straight), placing(0, skewed), placing(0, pick([turned, mirrored]))] },
+  ];
+  const layers: ModelLayer[] = design.map((l) => ({
+    id: l.id,
+    name: l.name,
+    elevation: 0,
+    objects: [solid(), placing(1, pick([straight, turned, mirrored])), placing(pick([0, 1]), pick([skewed, squashed])), solid()],
+  }));
+  return { layers, symbols };
 }
 
 /** Named fills for the made-up objects: hatches (one kept on the page) and gradients of 2, 4 and no stops. */
