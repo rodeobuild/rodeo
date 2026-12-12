@@ -354,7 +354,7 @@ fn geo_in(v: &Value) -> R<Geo> {
 /// The module's probe operations 947 to 955 (lib.rs dispatches 940 to 999 here).
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let a = |i: usize| input.at(i);
-    if (940..=941).contains(&op) || (962..=966).contains(&op) {
+    if (940..=942).contains(&op) || (962..=966).contains(&op) {
         return model3d_walk::call(op, input);
     }
     if (956..=969).contains(&op) {

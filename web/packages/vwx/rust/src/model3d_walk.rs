@@ -11,8 +11,10 @@
 //!
 //! Operations (lib.rs sends 940 to 999 to model3d_build, which sends them here):
 //!   940  buildModel3d(id, csgMax, steps)      -> Mesh3D[] (keys in the TypeScript's order; typed arrays for the numbers)
-//!   941  buildKept(id, csgMax, steps, answers) -> {objects: [{index, outside, meshes, placed}], placements, queued}: the
-//!        build as walkLayer walks it, child by child (the children it skips are left out); placed is [def, count][] or null
+//!   941  buildKept(id, csgMax, steps, answers) -> {index: u32[], outside: u8[], meshCount: u32[], placedCount: u32[]
+//!        (0xffffffff: none), placed: f64[] (def, count pairs of the children in order), meshes: Mesh3D[] (all, in build
+//!        order), placements, queued}: the build as walkLayer walks it, child by child (the children it skips are left out)
+//!   942  the walk of 941 alone, its answer left out: [objects, meshes, queued] (numbers; the timings split 941 with it)
 //!   962  fillColour(id)                       -> string[]: fillColour(attrsOf(r)) for every record, in record order
 //!   963  mappingBox(id, r)                    -> {min, max} | null
 //!   964  objectTriangles(id, r)               -> {owner, triangles}[]
@@ -48,6 +50,8 @@ const SITE_MODEL: &str = "DTM6";
 const MAX_SYMBOL_DEPTH: f64 = 12.0;
 /// how deep the walk nests before the TypeScript takes the drawing (its own recursion is far deeper)
 const NEST_LIMIT: usize = 256;
+/// The placedCount of a child that places nothing (op 941's answer: null in the TypeScript's object)
+const NO_PLACED: u32 = u32::MAX;
 
 // record types (model3d.ts)
 const BODY: f64 = 114.0;
@@ -1279,7 +1283,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             crate::held_doc::put_memo(id, memo);
             built
         }
-        941 => {
+        941 | 942 => {
             let max = num_arg(input, 1, "the triangle limit")?;
             let steps = num_arg(input, 2, "the turn steps")?;
             let answers = xt_answers(input.at(3))?;
@@ -1304,22 +1308,43 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                     }
                 };
                 let (objects, queued) = build_all_objects(&doc, Some(map), Resources::of(walk_resources(&doc)?), max, steps, &mut memo, xt)?;
-                let objs = objects
-                    .into_iter()
-                    .map(|o| {
-                        Obj::new()
-                            .set("index", o.index as f64)
-                            .set("outside", Value::Bool(o.outside))
-                            .set("meshes", mesh_list(o.meshes))
-                            .set("placed", match o.placed {
-                                Some(p) => Value::Arr(p.into_iter().map(|(d, n)| Value::Nums(vec![d as f64, n])).collect()),
-                                None => Value::Null,
-                            })
-                            .into()
-                    })
-                    .collect();
+                if op == 942 {
+                    // the walk alone (vwxModel3dBuildWasm.check.ts's timings split op 941): its counts out in place of the answer
+                    let meshes: usize = objects.iter().map(|o| o.meshes.len()).sum();
+                    return Ok(Value::Nums(vec![objects.len() as f64, meshes as f64, queued.len() as f64]));
+                }
+                // the children flat (a child with nothing in it costs a few numbers, not an object): index, outside,
+                // meshCount, and placedCount (NO_PLACED for null) with their pairs in `placed`; every mesh in build order
+                let n = objects.len();
+                let mut index = Vec::with_capacity(n);
+                let mut outside = Vec::with_capacity(n);
+                let mut mesh_count = Vec::with_capacity(n);
+                let mut placed_count = Vec::with_capacity(n);
+                let mut placed: Vec<f64> = Vec::new();
+                let mut meshes: Vec<Value> = Vec::new();
+                for o in objects {
+                    index.push(o.index as u32);
+                    outside.push(o.outside as u8);
+                    mesh_count.push(o.meshes.len() as u32);
+                    match o.placed {
+                        Some(p) => {
+                            placed_count.push(p.len() as u32);
+                            for (d, c) in p {
+                                placed.push(d as f64);
+                                placed.push(c);
+                            }
+                        }
+                        None => placed_count.push(NO_PLACED),
+                    }
+                    meshes.extend(o.meshes.into_iter().map(Mesh::into_value));
+                }
                 Ok(Obj::new()
-                    .set("objects", Value::Arr(objs))
+                    .set("index", Value::U32s(index))
+                    .set("outside", Value::Bytes(outside))
+                    .set("meshCount", Value::U32s(mesh_count))
+                    .set("placedCount", Value::U32s(placed_count))
+                    .set("placed", Value::F64s(placed))
+                    .set("meshes", Value::Arr(meshes))
                     .set("placements", Value::Arr(placements.into_iter().map(|(d, n)| Value::Nums(vec![d as f64, n])).collect()))
                     .set("queued", Value::Arr(queued.into_iter().map(queued_value).collect()))
                     .into())

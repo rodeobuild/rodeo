@@ -48,7 +48,7 @@ import type { Model } from "./model.ts";
 import { Rec, splitRecords } from "./records.ts";
 import { wasm } from "./wasm.ts";
 import { parasolidGeneration } from "./parasolid.ts";
-import type { WalkObject } from "./model3d.ts";
+import type { WalkAnswer } from "./model3d.ts";
 
 const OPEN = 700;
 const CLOSE = 701;
@@ -616,8 +616,8 @@ function compareKeptBuild(what: string, doc: Model, id: number): void {
   } else if ("error" in got || "error" in ts) {
     compare(what, got, ts);
   } else {
-    const m = got.value as { objects: WalkObject[]; placements: [number, number][] };
-    const filled = keptFromWalk(doc, m.objects, m.placements);
+    const m = got.value as WalkAnswer;
+    const filled = keptFromWalk(doc, m);
     compare(`${what} kept meshes`, { value: filled.meshes }, { value: (ts as { value: unknown }).value });
     compare(`${what} kept model`, { value: keptView(filled.kept) }, { value: keptView(want) });
     keptCompared++;
@@ -662,8 +662,8 @@ function compareKeptBuild(what: string, doc: Model, id: number): void {
       if ("handed" in first) handedSamples++;
       continue;
     }
-    const m = first.value as { objects: WalkObject[]; placements: [number, number][] };
-    const filled = keptFromWalk(dA, m.objects, m.placements);
+    const m = first.value as WalkAnswer;
+    const filled = keptFromWalk(dA, m);
     // the module's build is the drawing's meshes now, with the KeptModel it left (Model.model3d keeps them for the next build)
     const held = dA as unknown as { meshes: unknown; meshParts: unknown; withOpen: unknown; meshesAt: number; meshesXt: number };
     held.meshes = filled.meshes;

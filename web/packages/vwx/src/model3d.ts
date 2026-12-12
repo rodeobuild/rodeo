@@ -3139,32 +3139,47 @@ export function buildModel3d(doc: Model, kept?: KeptModel): Mesh3D[] {
   return out;
 }
 
-/** One child of a design layer as the module's build gives it (op 941, model3d_walk.rs's KeptObj). */
-export interface WalkObject {
-  /** the child's record index */
-  index: number;
-  /** it shows other layers, so walkLayer walks it every time and keeps nothing for it */
-  outside: boolean;
+/**
+ * What the module's build of the children of the design layers gives (op 941, model3d_walk.rs), flat: child i is the record
+ * `index[i]`, `outside[i]` is 1 when it shows other layers, its meshes are the next `meshCount[i]` of `meshes` (all of them
+ * in the order the build makes them), and `placedCount[i]` is the count of its [definition record index, how often the
+ * drawing places it] pairs in `placed` (0xffffffff: null, none).
+ */
+export interface WalkAnswer {
+  index: Uint32Array;
+  outside: Uint8Array;
+  meshCount: Uint32Array;
+  placedCount: Uint32Array;
+  placed: Float64Array;
   meshes: Mesh3D[];
-  /** the definitions it places, as [definition record index, how often the drawing places it]; null for none */
-  placed: [number, number][] | null;
+  placements: [number, number][];
 }
+
+/** placedCount of a child that places nothing (model3d_walk.rs's NO_PLACED) */
+const NO_PLACED = 0xffffffff;
 
 /**
  * What buildModel3d(doc, kept) gives when the module walked the drawing (op 941): the meshes, in the order the build makes
  * them, and the KeptModel the build would leave (the children walkLayer keeps, by record, and the placements). Records
  * are doc.recs by index.
  */
-export function keptFromWalk(doc: Model, objects: readonly WalkObject[], placements: readonly [number, number][]): { meshes: Mesh3D[]; kept: KeptModel } {
-  const meshes: Mesh3D[] = [];
+export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; kept: KeptModel } {
   const now = new Map<Rec, KeptObject>();
-  for (const o of objects) {
-    for (const m of o.meshes) meshes.push(m);
-    if (o.outside) continue;
-    const c = doc.recs[o.index];
-    now.set(c, o.meshes.length === 0 && !o.placed ? NOTHING_KEPT : { meshes: o.meshes, placed: o.placed ? new Map(o.placed.map(([d, n]) => [doc.recs[d], n] as const)) : null });
+  let at = 0;
+  let pair = 0;
+  for (let i = 0; i < walk.index.length; i++) {
+    const count = walk.meshCount[i];
+    const placedCount = walk.placedCount[i];
+    const meshes = walk.meshes.slice(at, at + count);
+    at += count;
+    const placed = placedCount === NO_PLACED ? null : new Map<Rec, number>();
+    if (placed) {
+      for (let k = 0; k < placedCount; k++, pair += 2) placed.set(doc.recs[walk.placed[pair]], walk.placed[pair + 1]);
+    }
+    if (walk.outside[i]) continue;
+    now.set(doc.recs[walk.index[i]], count === 0 && !placed ? NOTHING_KEPT : { meshes, placed });
   }
-  return { meshes, kept: { objects: now, placements: new Map(placements.map(([d, n]) => [doc.recs[d], n] as const)) } };
+  return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recs[d], n] as const)) } };
 }
 
 /**
