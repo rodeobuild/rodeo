@@ -678,7 +678,7 @@ export function worksheetOf(r: Rec): { worksheet?: number } {
 }
 
 /** How a worksheet image's cell fills draw: solid, with no pen. */
-const WORKSHEET_FILL: Attributes = {
+export const WORKSHEET_FILL: Attributes = {
   lineStyle: 2,
   lineWeight: 0,
   fillPattern: 1,
@@ -691,7 +691,7 @@ const WORKSHEET_FILL: Attributes = {
 };
 /** Palette index of black, which cell texts are drawn in (their own colour isn't decoded). */
 const BLACK = 255;
-const WORKSHEET_TEXT: Attributes = { ...WORKSHEET_FILL, fillPattern: 0, penFore: BLACK, penOpacity: 100 };
+export const WORKSHEET_TEXT: Attributes = { ...WORKSHEET_FILL, fillPattern: 0, penFore: BLACK, penOpacity: 100 };
 /** Space between a cell's edge and its text, points. */
 const CELL_PAD = 3;
 /** Average character width of the worksheet font in ems, for wrapping text to a cell. */

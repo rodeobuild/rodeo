@@ -3,7 +3,8 @@
 // (Model.heldMirror), so a drawing holds nothing extra when nothing routed has asked. Each change of the records goes to
 // the module in one call (Model.rebuild → HeldMirror.sync): the splices the caller gave, or, when it gave none, the one
 // run the records' common prefix and suffix leave changed. Before anything is sent, the change is made on the mirror's own
-// list from datas and compared with datas record by record; a mismatch, a mirror the module no longer holds (its table
+// list and compared with datas: the records outside the runs by identity (one walk, no copy), the runs' records by the
+// splices they came from. Only the runs' records are sent. A mismatch, a mirror the module no longer holds (its table
 // dropped it, or the module was renewed), or a drawing past MIRROR_MAX_BYTES makes sync answer false, and the Model drops
 // the mirror. The next routed call opens it again from the records.
 
@@ -79,43 +80,55 @@ export class HeldMirror {
     const sent = this.sent;
     if (sent === datas) return true;
     const use = runs ?? diffRuns(sent, datas);
-    if (use.length === 0) {
-      if (!sameRecords(sent, datas)) return false;
-      this.sent = datas.slice();
-      return true;
+    if (use.length === 0) return sameRecords(sent, datas);
+    // The runs must fit the mirror's list and datas must be that list with them applied. Nothing changes until the
+    // module has taken the change: the records outside the runs are compared with datas in one walk (no copy), and
+    // only the runs' records are sent.
+    const n = sent.length;
+    let end = 0;
+    let net = 0;
+    for (const r of use) {
+      if (r.start < end || r.del < 0 || r.add < 0 || r.start + r.del > n) return false;
+      end = r.start + r.del;
+      net += r.add - r.del;
     }
-    // the change is worked out on the mirror's own list and compared with datas before anything is sent
-    const next = applyRuns(sent, datas, use);
-    if (next === null || !sameRecords(next, datas)) return false;
+    if (n + net !== datas.length) return false;
+    let i = 0;
+    let j = 0;
+    for (const r of use) {
+      for (; i < r.start; i++, j++) if (sent[i] !== datas[j]) return false;
+      i = r.start + r.del;
+      j += r.add;
+    }
+    for (; i < n; i++, j++) if (sent[i] !== datas[j]) return false;
     let removed = 0;
     let added = 0;
     const flat: number[] = [];
     const lengths: number[] = [];
+    const addedRecs: Uint8Array[][] = [];
+    net = 0;
     for (const r of use) {
       flat.push(r.start, r.del, r.add);
       for (let k = 0; k < r.del; k++) removed += sent[r.start + k].length;
-    }
-    let net = 0;
-    for (const r of use) {
+      const group: Uint8Array[] = [];
       for (let k = 0; k < r.add; k++) {
         const d = datas[r.start + net + k];
         lengths.push(d.length);
         added += d.length;
+        group.push(d);
       }
+      addedRecs.push(group);
       net += r.add - r.del;
     }
     const size = this.size - removed + added;
     if (size > MIRROR_MAX_BYTES) return false;
     const bytes = new Uint8Array(added);
     let at = 0;
-    net = 0;
-    for (const r of use) {
-      for (let k = 0; k < r.add; k++) {
-        const d = datas[r.start + net + k];
+    for (const group of addedRecs) {
+      for (const d of group) {
         bytes.set(d, at);
         at += d.length;
       }
-      net += r.add - r.del;
     }
     let count: unknown;
     try {
@@ -125,7 +138,8 @@ export class HeldMirror {
       return false;
     }
     if (count === NO_WASM || count !== datas.length) return false;
-    this.sent = next;
+    // the mirror's own list follows, run by run from the last back, so each start is where it was before any applies
+    for (let k = use.length - 1; k >= 0; k--) spliceIn(sent, use[k].start, use[k].del, addedRecs[k]);
     this.size = size;
     return true;
   }
@@ -170,30 +184,17 @@ function diffRuns(a: readonly Uint8Array[], b: readonly Uint8Array[]): Run[] {
 }
 
 /**
- * `recs` with `runs` applied, the added records taken from `datas` (run by run, each start where it is before any run
- * applies); null when the runs don't fit `recs` or `datas` doesn't have the records they add.
+ * Replaces `del` records of `list` from `start` by `add`, in place. A long run is inserted in pieces (a spread of too many
+ * arguments would fail), and the list is moved along only once per piece.
  */
-function applyRuns(recs: readonly Uint8Array[], datas: readonly Uint8Array[], runs: readonly Run[]): Uint8Array[] | null {
-  const n = recs.length;
-  let end = 0;
-  let net = 0;
-  const starts: number[] = [];
-  for (const r of runs) {
-    if (r.start < end || r.del < 0 || r.add < 0 || r.start + r.del > n) return null;
-    end = r.start + r.del;
-    starts.push(net);
-    net += r.add - r.del;
+function spliceIn(list: Uint8Array[], start: number, del: number, add: readonly Uint8Array[]): void {
+  if (add.length <= SPLICE_PIECE) {
+    list.splice(start, del, ...add);
+    return;
   }
-  if (n + net !== datas.length) return null;
-  // from the last run back, so each start is where it is before any run applies (a spread of a long run would be too
-  // many arguments for a call, so the records are pushed one by one)
-  const out = recs.slice();
-  for (let i = runs.length - 1; i >= 0; i--) {
-    const r = runs[i];
-    const tail = out.slice(r.start + r.del);
-    out.length = r.start;
-    for (let k = 0; k < r.add; k++) out.push(datas[r.start + starts[i] + k]);
-    for (const d of tail) out.push(d);
-  }
-  return out;
+  list.splice(start, del);
+  for (let k = 0; k < add.length; k += SPLICE_PIECE) list.splice(start + k, 0, ...add.slice(k, k + SPLICE_PIECE));
 }
+
+/** How many records one splice call inserts (a call takes its arguments on the stack). */
+const SPLICE_PIECE = 4096;
