@@ -35,16 +35,45 @@ function kmlColour(css: string, opacity: number): string {
   return m ? `${alpha}${m[3]}${m[2]}${m[1]}`.toLowerCase() : `${alpha}c8c8c8`;
 }
 
-/** The meshes as a KML document. */
+/**
+ * The module writes a drawing with at least this many triangles (moduleWritesKml, the route's gate). It is judged on the
+ * first export on a fresh module instance as well as warm, since that is what a user sees. A fresh instance's first call
+ * costs about 0.05 to 0.1 ms more than a warm one whatever the size, so below about 30 triangles the TypeScript is as fast
+ * (1 triangle: first call 0.05 ms against 0.02; 30: 0.10 against 0.10, warm 0.030 against 0.059). From 100 triangles the
+ * module wins both ways by about 2 times (first call 0.12 to 0.14 ms against 0.30, warm 0.09 against 0.22), and the margin
+ * holds up to a public sample of 447,728 triangles (first call 428 to 440 ms against 920, warm 380 to 385 against 896),
+ * so the gate is 100 with that margin. kmlExportRoute.check.ts measures both sides either side of it.
+ */
+export const MODULE_MIN_TRIANGLES = 100;
+
+/** Triangles in a mesh list, as write.ts counts them: each whole nine numbers. */
+export function triangleCount(meshes: readonly Mesh3D[]): number {
+  let n = 0;
+  for (const m of meshes) n += Math.floor(m.triangles.length / 9);
+  return n;
+}
+
+/** The route's gate: whether kml.wasm writes these meshes (kmlExportRoute.check.ts times both writers either side of it). */
+export function moduleWritesKml(meshes: readonly Mesh3D[]): boolean {
+  return triangleCount(meshes) >= MODULE_MIN_TRIANGLES;
+}
+
+/**
+ * The meshes as a KML document: kml.wasm's text when the program has handed it the module and the drawing passes the
+ * gate (moduleWritesKml), else the TypeScript's. Both give the same text to the bit (kmlWriteWasm.check.ts).
+ */
 export function kmlDocument(meshes: readonly Mesh3D[], o: KmlOptions): string {
+  if (wasm.inUse() && moduleWritesKml(meshes)) {
+    const out = kmlDocumentWasm(meshes, o);
+    if (out !== NO_WASM) return out;
+  }
   return kmlDocumentTs(meshes, o);
 }
 
 /**
- * The same document with its text made in kml.wasm (write.rs), or NO_WASM when no module is in use. Probe-only: the
- * module is slower than the TypeScript here (1.9 s against 1.3 s for 300,000 triangles), since each corner's
- * formatting costs about what it saves, and the place callback is the TypeScript's either way; so kmlDocument stays
- * TypeScript and this is what kmlWriteWasm.check.ts compares.
+ * The same document with its text made in kml.wasm (write.rs), or NO_WASM when no module is in use. The module's
+ * formatting writes each corner's digits as toFixed, Number and String would, without the round trip through a
+ * number's text; the gather (the places, the colours, the counts) is the same on either side.
  */
 export function kmlDocumentWasm(meshes: readonly Mesh3D[], o: KmlOptions): string | typeof NO_WASM {
   if (!wasm.inUse()) return NO_WASM;
@@ -68,7 +97,9 @@ function gatherKml(meshes: readonly Mesh3D[], o: KmlOptions) {
   const objLayer: number[] = [];
   const objStyle: number[] = [];
   const objTris: number[] = [];
-  const corners: number[] = [];
+  // nine numbers a triangle, each mesh's whole triangles: every mesh is on one layer and one object, so this is all of them
+  const corners = new Float64Array(triangleCount(meshes) * 9);
+  let at = 0;
   for (const [layerId, list] of layers) {
     const layer = layerNames.length;
     layerNames.push(o.layerName(layerId));
@@ -87,16 +118,18 @@ function gatherKml(meshes: readonly Mesh3D[], o: KmlOptions) {
         const t = m.triangles;
         for (let i = 0; i + 8 < t.length; i += 9) {
           triangles++;
-          for (const k of [0, 3, 6]) {
+          for (let k = 0; k < 9; k += 3) {
             const p = o.place({ x: t[i + k], y: t[i + k + 1] });
-            corners.push(p.lon, p.lat, (t[i + k + 2] + o.zOffset) / 1000);
+            corners[at++] = p.lon;
+            corners[at++] = p.lat;
+            corners[at++] = (t[i + k + 2] + o.zOffset) / 1000;
           }
         }
       }
       objTris.push(triangles);
     }
   }
-  return { styles: [...styles.keys()], layerNames, objectNames, objLayer, objStyle, objTris, corners: new Float64Array(corners) };
+  return { styles: [...styles.keys()], layerNames, objectNames, objLayer, objStyle, objTris, corners };
 }
 
 function kmlDocumentTs(meshes: readonly Mesh3D[], o: KmlOptions): string {

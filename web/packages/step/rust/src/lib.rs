@@ -19,6 +19,7 @@ pub mod tess;
 pub mod views;
 pub mod bodies;
 pub mod faces;
+pub mod fx;
 pub mod write;
 pub mod write_iges;
 

@@ -4,8 +4,8 @@
 // On made-up scenes (seeded: layers and meshes, colours that read and ones that don't, opacities out of range, NaN,
 // degenerate and infinite corners, names with every kind of character, empty layers and empty scenes; a scene whose
 // corners or normals are NaN is handed to the TypeScript, as the module cannot give a NaN's sign to the bit), on a
-// drawing made with the vwx package, and timed on a 1,000,000-triangle scene. The module is a probe only: it is slower
-// there than the TypeScript, so exportGlb keeps glbBytes. GLTF_WRITE_ROUNDS sets the number of made-up scenes (default 60).
+// drawing made with the vwx package, and timed on a 1,000,000-triangle scene. exportGlb routes a scene to the module only
+// past the gate (gltfExportRoute.check.ts times that). GLTF_WRITE_ROUNDS sets the number of made-up scenes (default 60).
 // The public glTF samples are not used here: they are read into the reader's model, not a GlbScene.
 
 import { readFileSync } from "node:fs";
@@ -127,7 +127,7 @@ try {
   nonAsciiHanded = err instanceof HandedToTypeScript;
 }
 check(nonAsciiHanded,"a colour that is not ASCII is handed to the TypeScript (strict throws HandedToTypeScript)");
-check(wasm.call(5, nonAscii) === NO_WASM, "a colour that is not ASCII gives NO_WASM through wasm.call (operation 5 is probe only; exportGlb keeps glbBytes)");
+check(wasm.call(5, nonAscii) === NO_WASM, "a colour that is not ASCII gives NO_WASM through wasm.call (exportGlb then writes the TypeScript's bytes)");
 const loneSurrogate: GlbScene = { groups: [{ name: "x\ud800y", meshes: [] }] };
 check(wasm.call(5, loneSurrogate) === NO_WASM, "a name with a lone surrogate gives NO_WASM through wasm.call");
 

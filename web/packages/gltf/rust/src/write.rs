@@ -2,6 +2,9 @@
 //! that gatherGlb makes. Operation 5 of lib.rs writes [scene]. Each number of the JSON is written as JSON.stringify
 //! writes it (rodeo_format::json), and every float is stored as a 32-bit float, as the TypeScript's Float32Arrays store it.
 //! A colour that is not ASCII is handed back to the TypeScript (its trim and its regular expression are read as ASCII here).
+//!
+//! The binary chunk is built in one buffer as the meshes are read: each mesh's corners and normals are computed into two
+//! buffers reused from mesh to mesh, and their bytes appended to the chunk, so no float is copied more than once.
 
 use std::collections::HashMap;
 
@@ -81,78 +84,77 @@ fn linear_rgb(hex: &str) -> [f64; 3] {
     [linear(((n >> 16) & 255) as f64 / 255.0), linear(((n >> 8) & 255) as f64 / 255.0), linear((n & 255) as f64 / 255.0)]
 }
 
-/// The corners in glTF's axes and metres, each stored as a 32-bit float (positionsOf).
-fn positions_of(t: &[f32]) -> Vec<f32> {
-    let mut p = vec![0f32; t.len()];
-    let mut i = 0;
-    while i < t.len() {
-        p[i] = (t[i] as f64 * M_PER_MM) as f32;
-        p[i + 1] = (t[i + 2] as f64 * M_PER_MM) as f32;
-        p[i + 2] = ((-(t[i + 1] as f64)) * M_PER_MM) as f32;
-        i += 3;
+/// The corners in glTF's axes and metres, each stored as a 32-bit float, into `out` (positionsOf). Returns whether any is NaN.
+fn positions_into(t: &[f32], out: &mut Vec<f32>) -> bool {
+    out.clear();
+    out.resize(t.len(), 0.0);
+    let mut nan = false;
+    for (d, s) in out.chunks_exact_mut(3).zip(t.chunks_exact(3)) {
+        d[0] = (s[0] as f64 * M_PER_MM) as f32;
+        d[1] = (s[2] as f64 * M_PER_MM) as f32;
+        d[2] = ((-(s[1] as f64)) * M_PER_MM) as f32;
+        nan |= d[0].is_nan() | d[1].is_nan() | d[2].is_nan();
     }
-    p
+    nan
 }
 
-/// Each corner's face normal, unit length, as the TypeScript's normalsOf computes it, every value a 32-bit float.
-fn normals_of(p: &[f32]) -> Vec<f32> {
-    let mut n = vec![0f32; p.len()];
-    let mut i = 0;
-    while i + 8 < p.len() {
-        let (ax, ay, az) = (p[i] as f64, p[i + 1] as f64, p[i + 2] as f64);
-        let (bx, by, bz) = (p[i + 3] as f64, p[i + 4] as f64, p[i + 5] as f64);
-        let (cx, cy, cz) = (p[i + 6] as f64, p[i + 7] as f64, p[i + 8] as f64);
+/// Normalises one vector of a normal in place, as the TypeScript's unit does: length || 1, the product stored as a 32-bit float.
+#[inline]
+fn unit3(c: &mut [f32], zero: &mut bool) {
+    let (x, y, z) = (c[0] as f64, c[1] as f64, c[2] as f64);
+    let length = (x * x + y * y + z * z).sqrt();
+    if length == 0.0 {
+        *zero = true;
+    }
+    // length || 1: zero and NaN both read as 1
+    let d = if length == 0.0 || length.is_nan() { 1.0 } else { length };
+    let s = 1.0 / d;
+    c[0] = (x * s) as f32;
+    c[1] = (y * s) as f32;
+    c[2] = (z * s) as f32;
+}
+
+/// Each corner's face normal, unit length, as the TypeScript's normalsOf computes it, every value a 32-bit float, into `n`.
+/// `p` holds whole triangles (nine numbers each), checked by the caller.
+fn normals_into(p: &[f32], n: &mut Vec<f32>) {
+    n.clear();
+    n.resize(p.len(), 0.0);
+    for (dst, c) in n.chunks_exact_mut(9).zip(p.chunks_exact(9)) {
+        let (ax, ay, az) = (c[0] as f64, c[1] as f64, c[2] as f64);
+        let (bx, by, bz) = (c[3] as f64, c[4] as f64, c[5] as f64);
+        let (cx, cy, cz) = (c[6] as f64, c[7] as f64, c[8] as f64);
         let (ux, uy, uz) = (cx - bx, cy - by, cz - bz);
         let (vx, vy, vz) = (ax - bx, ay - by, az - bz);
-        let c = [uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx];
-        for k in [0usize, 3, 6] {
-            n[i + k] = c[0] as f32;
-            n[i + k + 1] = c[1] as f32;
-            n[i + k + 2] = c[2] as f32;
+        let k = [(uy * vz - uz * vy) as f32, (uz * vx - ux * vz) as f32, (ux * vy - uy * vx) as f32];
+        for corner in dst.chunks_exact_mut(3) {
+            corner.copy_from_slice(&k);
         }
-        i += 9;
     }
     let mut zero = false;
-    let unit = |n: &mut [f32], i: usize, zero: &mut bool| {
-        let (x, y, z) = (n[i] as f64, n[i + 1] as f64, n[i + 2] as f64);
-        let length = (x * x + y * y + z * z).sqrt();
-        if length == 0.0 {
-            *zero = true;
-        }
-        // length || 1: zero and NaN both read as 1
-        let d = if length == 0.0 || length.is_nan() { 1.0 } else { length };
-        let s = 1.0 / d;
-        n[i] = (x * s) as f32;
-        n[i + 1] = (y * s) as f32;
-        n[i + 2] = (z * s) as f32;
-    };
-    let mut i = 0;
-    while i < n.len() {
-        unit(&mut n[..], i, &mut zero);
-        i += 3;
+    for corner in n.chunks_exact_mut(3) {
+        unit3(corner, &mut zero);
     }
+    // a triangle with no area keeps (0, 0, 0) until the end; then, if any has, every normal is made unit length once more
+    // and those become (1, 0, 0), as glTF needs unit normals
     if zero {
-        let mut i = 0;
-        while i < n.len() {
-            if n[i] == 0.0 && n[i + 1] == 0.0 && n[i + 2] == 0.0 {
-                n[i] = 1.0;
+        for corner in n.chunks_exact_mut(3) {
+            if corner[0] == 0.0 && corner[1] == 0.0 && corner[2] == 0.0 {
+                corner[0] = 1.0;
             } else {
-                unit(&mut n, i, &mut zero);
+                unit3(corner, &mut zero);
             }
-            i += 3;
         }
     }
-    n
 }
 
-/// The smallest and largest value of each of x, y and z (bounds).
+/// The smallest and largest value of each of x, y and z (bounds). Read as 32-bit floats: a float's order and its
+/// conversion to 64 bits are the same either way (no corner is NaN here), so the bounds are the TypeScript's.
 fn bounds_of(v: &[f32]) -> ([f64; 3], [f64; 3]) {
-    let mut min = [f64::INFINITY; 3];
-    let mut max = [f64::NEG_INFINITY; 3];
-    let mut i = 0;
-    while i < v.len() {
+    let mut min = [f32::INFINITY; 3];
+    let mut max = [f32::NEG_INFINITY; 3];
+    for corner in v.chunks_exact(3) {
         for k in 0..3 {
-            let x = v[i + k] as f64;
+            let x = corner[k];
             if x < min[k] {
                 min[k] = x;
             }
@@ -160,9 +162,8 @@ fn bounds_of(v: &[f32]) -> ([f64; 3], [f64; 3]) {
                 max[k] = x;
             }
         }
-        i += 3;
     }
-    (min, max)
+    ([min[0] as f64, min[1] as f64, min[2] as f64], [max[0] as f64, max[1] as f64, max[2] as f64])
 }
 
 fn key(s: &str) -> Vec<u16> {
@@ -189,7 +190,8 @@ fn units(v: &Value) -> Vec<u16> {
     }
 }
 
-/// The groups of the scene as the TypeScript's gatherGlb gives them.
+/// The groups of the scene as the TypeScript's gatherGlb gives them. A mesh whose numbers are not whole triangles is
+/// handed back, as the TypeScript reads a short triangle with undefined corners.
 fn groups_of(input: &Value) -> Result<Vec<Group<'_>>, String> {
     let mut out = Vec::new();
     for g in input.get("groups").as_arr().unwrap_or(&[]) {
@@ -203,6 +205,9 @@ fn groups_of(input: &Value) -> Result<Vec<Group<'_>>, String> {
                 Value::F32s(t) => t,
                 _ => return Err(to_typescript("the triangles are not a Float32Array")),
             };
+            if tris.len() % 9 != 0 {
+                return Err(to_typescript("the triangles are not whole triangles"));
+            }
             meshes.push(Mesh {
                 name: units(m.get("name")),
                 color,
@@ -213,6 +218,24 @@ fn groups_of(input: &Value) -> Result<Vec<Group<'_>>, String> {
         out.push(Group { name: units(g.get("name")), meshes });
     }
     Ok(out)
+}
+
+/// Appends a float array's bytes, as little-endian 32-bit floats, to the binary chunk.
+fn push_floats(bin: &mut Vec<u8>, v: &[f32]) {
+    let start = bin.len();
+    bin.resize(start + v.len() * 4, 0);
+    for (d, x) in bin[start..].chunks_exact_mut(4).zip(v) {
+        d.copy_from_slice(&x.to_le_bytes());
+    }
+}
+
+/// Appends a VEC3 float accessor over its own buffer view to the binary chunk: the view, the accessor, and the bytes.
+fn push_accessor(v: &[f32], bin: &mut Vec<u8>, views: &mut Vec<(usize, usize)>, accessors: &mut Vec<Accessor>) -> usize {
+    views.push((bin.len(), v.len() * 4));
+    let (min, max) = bounds_of(v);
+    accessors.push(Accessor { view: views.len() - 1, count: v.len() / 3, min, max });
+    push_floats(bin, v);
+    accessors.len() - 1
 }
 
 /// The binary glTF of a scene (the TypeScript's glbBytes).
@@ -227,16 +250,13 @@ pub fn write_glb(input: &Value) -> Result<Value, String> {
     let mut accessors: Vec<Accessor> = Vec::new();
     // each buffer view: its byte offset and length
     let mut views: Vec<(usize, usize)> = Vec::new();
-    let mut chunks: Vec<Vec<f32>> = Vec::new();
-    let mut offset = 0usize;
-    let mut accessor = |v: &[f32], views: &mut Vec<(usize, usize)>, accessors: &mut Vec<Accessor>, chunks: &mut Vec<Vec<f32>>| -> usize {
-        views.push((offset, v.len() * 4));
-        chunks.push(v.to_vec());
-        offset += v.len() * 4;
-        let (min, max) = bounds_of(v);
-        accessors.push(Accessor { view: views.len() - 1, count: v.len() / 3, min, max });
-        accessors.len() - 1
-    };
+    // the binary chunk, and the two buffers each mesh's corners and normals are computed in
+    // sized up front: a corner and a normal a float each, so the chunk is eight bytes a number of the meshes
+    let numbers: usize = groups.iter().flat_map(|g| g.meshes.iter()).map(|m| m.tris.len()).sum();
+    let largest = groups.iter().flat_map(|g| g.meshes.iter()).map(|m| m.tris.len()).max().unwrap_or(0);
+    let mut bin: Vec<u8> = Vec::with_capacity(numbers * 8);
+    let mut pos: Vec<f32> = Vec::with_capacity(largest);
+    let mut nrm: Vec<f32> = Vec::with_capacity(largest);
     for g in &groups {
         let index = nodes.len();
         nodes.push(NodeRec::Layer { name: g.name.clone(), children: Vec::new() });
@@ -255,15 +275,15 @@ pub fn write_glb(input: &Value) -> Result<Value, String> {
                     at
                 }
             };
-            let positions = positions_of(m.tris);
-            let normals = normals_of(&positions);
+            let positions_nan = positions_into(m.tris, &mut pos);
+            normals_into(&pos, &mut nrm);
             // a NaN's sign comes from its arithmetic, which the engine decides (the TypeScript's negation keeps it, the
             // module's does not), so a scene with a NaN corner or normal is written by the TypeScript
-            if positions.iter().chain(normals.iter()).any(|v| v.is_nan()) {
+            if positions_nan || nrm.iter().any(|v| v.is_nan()) {
                 return Err(to_typescript("a NaN corner: the sign of a NaN is the engine's, so the TypeScript writes it"));
             }
-            let position = accessor(&positions, &mut views, &mut accessors, &mut chunks);
-            let normal = accessor(&normals, &mut views, &mut accessors, &mut chunks);
+            let position = push_accessor(&pos, &mut bin, &mut views, &mut accessors);
+            let normal = push_accessor(&nrm, &mut bin, &mut views, &mut accessors);
             meshes.push((material, position, normal));
             let mesh_index = meshes.len() - 1;
             let child = nodes.len();
@@ -313,7 +333,7 @@ pub fn write_glb(input: &Value) -> Result<Value, String> {
                     .collect(),
             ),
         ));
-        top.push(("buffers", J::Arr(vec![obj(vec![("byteLength", num(offset as f64))])])));
+        top.push(("buffers", J::Arr(vec![obj(vec![("byteLength", num(bin.len() as f64))])])));
         top.push((
             "accessors",
             J::Arr(
@@ -375,35 +395,27 @@ pub fn write_glb(input: &Value) -> Result<Value, String> {
     let mut json_text: Vec<u16> = Vec::new();
     json::stringify(&json_top, &mut json_text);
     let text_bytes = String::from_utf16_lossy(&json_text).into_bytes();
-    Ok(Value::Bytes(glb_bytes(&text_bytes, &chunks, offset)))
+    Ok(Value::Bytes(glb_bytes(&text_bytes, &bin)))
 }
 
 /// The GLB container: its header, the JSON chunk padded with spaces and the binary chunk padded with zeros, to 4 bytes.
-fn glb_bytes(text: &[u8], chunks: &[Vec<f32>], bin_length: usize) -> Vec<u8> {
+fn glb_bytes(text: &[u8], bin: &[u8]) -> Vec<u8> {
     let json_length = (text.len() + 3) & !3;
-    let bin_padded = (bin_length + 3) & !3;
-    let total = 12 + 8 + json_length + if bin_length != 0 { 8 + bin_padded } else { 0 };
-    let mut out = vec![0u8; total];
-    out[0..4].copy_from_slice(&0x46546c67u32.to_le_bytes());
-    out[4..8].copy_from_slice(&2u32.to_le_bytes());
-    out[8..12].copy_from_slice(&(total as u32).to_le_bytes());
-    out[12..16].copy_from_slice(&(json_length as u32).to_le_bytes());
-    out[16..20].copy_from_slice(&0x4e4f534au32.to_le_bytes());
-    out[20..20 + text.len()].copy_from_slice(text);
-    for b in &mut out[20 + text.len()..20 + json_length] {
-        *b = 0x20;
-    }
-    if bin_length != 0 {
-        let mut at = 20 + json_length;
-        out[at..at + 4].copy_from_slice(&(bin_padded as u32).to_le_bytes());
-        out[at + 4..at + 8].copy_from_slice(&0x004e4942u32.to_le_bytes());
-        at += 8;
-        for c in chunks {
-            for x in c {
-                out[at..at + 4].copy_from_slice(&x.to_le_bytes());
-                at += 4;
-            }
-        }
+    let bin_padded = (bin.len() + 3) & !3;
+    let total = 12 + 8 + json_length + if !bin.is_empty() { 8 + bin_padded } else { 0 };
+    let mut out: Vec<u8> = Vec::with_capacity(total);
+    out.extend_from_slice(&0x46546c67u32.to_le_bytes());
+    out.extend_from_slice(&2u32.to_le_bytes());
+    out.extend_from_slice(&(total as u32).to_le_bytes());
+    out.extend_from_slice(&(json_length as u32).to_le_bytes());
+    out.extend_from_slice(&0x4e4f534au32.to_le_bytes());
+    out.extend_from_slice(text);
+    out.resize(20 + json_length, 0x20);
+    if !bin.is_empty() {
+        out.extend_from_slice(&(bin_padded as u32).to_le_bytes());
+        out.extend_from_slice(&0x004e4942u32.to_le_bytes());
+        out.extend_from_slice(bin);
+        out.resize(total, 0);
     }
     out
 }

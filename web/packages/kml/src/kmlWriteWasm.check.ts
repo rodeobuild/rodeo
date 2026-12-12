@@ -109,12 +109,51 @@ const timeIt = async (f: () => unknown): Promise<number> => {
   f();
   return performance.now() - t0;
 };
+// kmlDocument routes to the module now, so the TypeScript side is timed with the module set aside
+await wasm.use(null);
 const tsMs = await timeIt(() => kmlDocument(bigMeshes, bigOpts));
 const tsText = kmlDocument(bigMeshes, bigOpts);
+await wasm.use(bytes);
 const rsMs = await timeIt(() => kmlDocumentWasm(bigMeshes, bigOpts));
 const rsText = withStrict(() => kmlDocumentWasm(bigMeshes, bigOpts));
 console.log(`     big ${(bigTriangles.length / 9).toLocaleString("en")} triangles: ${tsMs.toFixed(0)} ms TypeScript, ${rsMs.toFixed(0)} ms module`);
 check(rsText === tsText, "the big drawing agrees");
+
+// the numbers the fixed-point text is made from, awkward ones: ties at the ninth place, values near 1e-6, 15 and 16
+// significant digits, huge and tiny, signs and zeros, NaN and infinities (the module's digits must read as the TypeScript's)
+const awkward: number[] = [0, -0, 1e-6, -1e-6, 1e-6 + 1e-21, 9.9999e-7, 5e-7, 5e-10, 4.9999e-10, 1e15, 999999999999999, 1e15 + 0.5, 1e21, -1e21, 123456789.123456789, 0.1, 0.2 + 0.1, 1 / 3, NaN, Infinity, -Infinity, 0.0009765625, -0.0009765625, 1.5e-9, 2.5e-9, 90.0000000005];
+let awkwardSeed = 12345;
+const awkwardRand = (): number => {
+  awkwardSeed = (Math.imul(awkwardSeed, 1664525) + 1013904223) >>> 0;
+  return awkwardSeed / 4294967296;
+};
+for (let i = 0; i < 60_000; i++) {
+  const kind = i % 6;
+  awkward.push(
+    kind === 0
+      ? (awkwardRand() - 0.5) * 360
+      : kind === 1
+        ? Math.floor(awkwardRand() * 2 ** 20) / 2 ** Math.floor(awkwardRand() * 12)
+        : kind === 2
+          ? (awkwardRand() - 0.5) * 10 ** Math.floor(awkwardRand() * 26 - 10)
+          : kind === 3
+            ? Math.round((awkwardRand() - 0.5) * 1e6) / 10 ** Math.floor(awkwardRand() * 12)
+            : kind === 4
+              ? (awkwardRand() - 0.5) * 10 ** Math.floor(awkwardRand() * 8) * (1 + awkwardRand() * 1e-12)
+              : Math.round(awkwardRand() * 1e15) * 10 ** -Math.floor(awkwardRand() * 12),
+  );
+}
+const awkwardMeshes: Mesh3D[] = [];
+for (let base = 0; base + 9000 <= awkward.length; base += 9000) {
+  // Float64 corners on purpose: the module's digits are of the place's numbers, whatever they are
+  awkwardMeshes.push({ objectId: `o${base}`, layerId: "L", classIndex: 1, triangles: Float64Array.from(awkward.slice(base, base + 9000)), edges: new Float32Array(), color: "#808080", opacity: 1, texture: -1 } as unknown as Mesh3D);
+}
+const awkwardOpts = { name: "awkward", layerName: (id: string) => id, objectName: (id: string) => id, place: (p: { x: number; y: number }) => ({ lon: p.x, lat: p.y }), zOffset: 0 };
+await wasm.use(null);
+const awkwardTs = kmlDocument(awkwardMeshes, awkwardOpts);
+await wasm.use(bytes);
+const awkwardRs = withStrict(() => kmlDocumentWasm(awkwardMeshes, awkwardOpts));
+check(!differ(awkwardRs, awkwardTs), `${awkward.length.toLocaleString("en")} awkward numbers (ties, 1e-6, 15 to 16 digits, huge, signs, NaN) print the same`);
 
 check(wasm.inUse(), "the module is still in use");
 console.log(failures === 0 ? "all KML document comparisons agree" : `${failures} failure(s)`);

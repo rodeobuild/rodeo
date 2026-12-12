@@ -4,7 +4,7 @@
 //! order the TypeScript walks it.
 
 use rodeo_format::js;
-use std::collections::{HashMap, HashSet};
+use crate::fx::{FxMap, FxSet};
 
 /// points this close (mm) are one point
 pub const WELD: f64 = 1e-4;
@@ -27,7 +27,7 @@ pub fn weld_key(x: f64) -> u64 {
 /// The faces of `tris` (nine numbers a triangle), each its corners as x, y, z triples in order round it.
 pub fn faces_of(tris: &[f64]) -> Vec<Vec<f64>> {
     let mut pts: Vec<f64> = Vec::new();
-    let mut by_key: HashMap<(u64, u64, u64), usize> = HashMap::new();
+    let mut by_key: FxMap<(u64, u64, u64), usize> = FxMap::default();
     let mut point = |i: usize, pts: &mut Vec<f64>| -> usize {
         let key = (weld_key(tris[i]), weld_key(tris[i + 1]), weld_key(tris[i + 2]));
         match by_key.get(&key) {
@@ -61,7 +61,7 @@ pub fn faces_of(tris: &[f64]) -> Vec<Vec<f64>> {
     // triangles of one plane sharing an edge are one face
     let mut root: Vec<usize> = (0..corners.len()).collect();
     let count = (pts.len() / 3) as u64;
-    let mut by_edge: HashMap<u64, Vec<usize>> = HashMap::new();
+    let mut by_edge: FxMap<u64, Vec<usize>> = FxMap::default();
     for (i, t) in corners.iter().enumerate() {
         for k in 0..3 {
             let (u, v) = (t[k] as u64, t[(k + 1) % 3] as u64);
@@ -82,7 +82,7 @@ pub fn faces_of(tris: &[f64]) -> Vec<Vec<f64>> {
         }
     }
     // the groups in the order their first triangle is
-    let mut group_of: HashMap<usize, usize> = HashMap::new();
+    let mut group_of: FxMap<usize, usize> = FxMap::default();
     let mut groups: Vec<Vec<usize>> = Vec::new();
     for i in 0..corners.len() {
         let g = find(&mut root, i);
@@ -148,7 +148,7 @@ fn normal(pts: &[f64], a: usize, b: usize, c: usize) -> Option<[f64; 3]> {
 
 /// The one outline of triangles that share edges, in their winding; None for a hole, or an outline touching itself.
 fn outline(tris: &[[usize; 3]], count: u64) -> Option<Vec<usize>> {
-    let mut edges: HashSet<u64> = HashSet::new();
+    let mut edges: FxSet<u64> = FxSet::default();
     for t in tris {
         for k in 0..3 {
             edges.insert(t[k] as u64 * count + t[(k + 1) % 3] as u64);
@@ -156,7 +156,7 @@ fn outline(tris: &[[usize; 3]], count: u64) -> Option<Vec<usize>> {
     }
     // next: a Map in insertion order
     let mut keys: Vec<usize> = Vec::new();
-    let mut next: HashMap<usize, usize> = HashMap::new();
+    let mut next: FxMap<usize, usize> = FxMap::default();
     for t in tris {
         for k in 0..3 {
             let (u, v) = (t[k], t[(k + 1) % 3]);

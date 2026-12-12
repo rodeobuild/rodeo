@@ -111,7 +111,7 @@ for (const path of walk(ROOT)) {
   }
 }
 
-const SIZES = [100_000, 250_000, 400_000, MODULE_MESH_FLOATS, 600_000, 1_000_000, 2_000_000];
+const SIZES = [...new Set([100_000, 200_000, MODULE_MESH_FLOATS, 400_000, 500_000, 600_000, 1_000_000, 2_000_000])].sort((a, b) => a - b);
 // a public sample's first meshes up to each size
 if (biggest) {
   for (const size of SIZES) {

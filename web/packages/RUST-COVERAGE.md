@@ -24,7 +24,7 @@ container as uncovered, misses an engine passed in as a loader, and can't see a 
 
 ## What it found
 
-383 exports in 67 packages: 247 routed, 68 with Rust that isn't routed, 68 TypeScript only (as first audited). Since then (2026-12-12): the IFC writer is routed behind a size gate, and twelve of the TypeScript-only functions have Rust twins checked to the bit, all probe-only on measurement (allplan, citygml, rvt, shapefile, worksheet; their rows give the numbers).
+383 exports in 67 packages: 247 routed, 68 with Rust that isn't routed, 68 TypeScript only (as first audited). Since then (2026-12-12): the IFC, glTF, KML, STEP and IGES writers are routed behind size gates (the crossing itself made faster with the same bytes: RUST.md rule 6), and twelve of the TypeScript-only functions have Rust twins checked to the bit, all probe-only on measurement (allplan, citygml, rvt, shapefile, worksheet; their rows give the numbers).
 
 **Nothing pure and TypeScript-only is left whose port would speed up the editor.** The TypeScript-only exports are of
 four kinds:
@@ -50,11 +50,7 @@ four kinds:
 |---|---|---|
 | pdf `exportPdf` | 202, 210 | the writer 4.1 ms against 0.43 on a 100,000-object page; the drawing no faster than the TypeScript after 61.5 MB of copy-in. Profiled 2026-12-12 (200,000 made-up objects): op 210 takes 1,003 ms against the TypeScript drawing's 620, of which 270 encode its 38 MB input and about 130 decode it; the Rust drawing itself is about 486 against drawItems' 544. Halving it still leaves the module path about 800 ms against 718, so the fix is a gather in Rust from the held drawing, not this crate. Op 202 should run in the same call as 210, never alone (97 ms against 4) |
 | svg `exportSvg`, `exportSvgParts` | 30 | 21.9 ms against 3.1 on the largest public sample; faster only on 100,000 made-up hatched objects (6.1 s against 8.3) |
-| gltf `exportGlb` | 5 | slower on a large drawing |
-| step `exportStep` | 50 | 897 ms against 818 on the largest public sample |
-| step `exportIges` | 51 | 1.9 s against 1.5 on 96,000 triangles |
 | cityjson `parseCityJson`, `readCityJson` | 0, 1 | 1.7 s against 0.9 on a made-up 27.6 MB file when first measured. Profiled 2026-12-12 and made faster in its own crate (a fast hasher, the kind's text once per kind, the text widened without UTF-8): op 0 about 950 ms against 710 to 760. The crate's read is about 645 of it (JSON parse 135, the same as V8's JSON.parse; emit 222 of which earcut 78; the parts 64; freeing the trees 80); the crossing is about 270 more (the text in, and 61 MB of number[][] faces and 120,000 parts out). The reader's answer is many small objects, so the crossing alone is more than any margin the crate could reach |
-| kml `kmlDocument` | 4 | 1.9 s against 1.3 on 300,000 triangles |
 | rvt `readRevit` | 41 | 5.3 ms against 1.1 on a 30 MB sample (the bytes' copy) |
 | dxf `parseDxf` with xrefs, `dxfSource` | 0, 60 | the module's second reading and the copy of every entity the xrefs draw |
 | ply ASCII `exportPly` | 1 | no faster |
@@ -269,12 +265,12 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | geojson | `geojson (const)` | routed | 0 | Yes |  |
 | geojson | `parseGeoJson` | routed | 1 | Yes |  |
 | geojson | `readGeoJson` | routed | 0 | Yes |  |
-| gltf | `exportGlb` | rust, not routed | op 5 (writeGlb) | yes | TS writes the file; the module's own comment says it is slower. |
+| gltf | `exportGlb` | routed (gated) | op 5 (writeGlb) | yes | The module when the scene's meshes average 8,192 numbers or more and it holds 262,144 (moduleWritesGlb): 1M triangles in 10 meshes 31.9 ms against 66.9, 1,000 meshes of 16,384 numbers 68 against 214. No public drawing reaches the gate (the largest, 3,710 numbers a mesh, is level on a fresh instance's first call). gltfExportRoute.check.ts holds the gate to its measurements. |
 | gltf | `decodeExponential` | routed | op 2 | yes | Index wrapper. |
 | gltf | `decodeMeshopt` | routed | op 1 | yes | Index wrapper. read.ts calls meshopt.ts directly. |
 | gltf | `decodeOctahedral` | routed | op 3 | yes | Index wrapper. |
 | gltf | `decodeQuaternion` | routed | op 4 | yes | Index wrapper. |
-| gltf | `gltf` | routed (read); TS write | op 0 | yes | Write is exportGlb (not routed). |
+| gltf | `gltf` | routed (read); write gated | op 0 | yes | Write is exportGlb (routed behind moduleWritesGlb). |
 | gltf | `parseGltf` | routed | op 0 (always) | yes | Whole reader in Rust. |
 | grasshopper | `gh (const)` | routed | 0 | Yes |  |
 | grasshopper | `readGrasshopper` | routed | 0 | Yes | Errors come back as [kind, message]. |
@@ -290,7 +286,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | ifc | `parseIfc` | TypeScript only | - | No | web-ifc (passed in as reader) does the geometry; TS builds the parts. Plain function, not async. |
 | ifc | `releaseIfc` | TypeScript only | - | No | web-ifc teardown. |
 | ifc | `exportIfc` | routed (gated) | 100 | Yes | Through exportIfcParts and its gate (moduleWritesIfc). |
-| ifc | `exportIfcParts` | routed (gated) | 100 | Yes | The module from 500,000 mesh numbers on the chosen layers and 80 for each object on them (moduleWritesIfc); 509 ms against 1,074 on bedlam v2. Below the gate the gathered objects' copy in is more than the module gains. ifcExportRoute.check.ts holds the gate to its measurements. |
+| ifc | `exportIfcParts` | routed (gated) | 100 | Yes | The module from 250,000 mesh numbers on the chosen layers and 60 for each object on them (moduleWritesIfc; 500,000 and 80 before the layer objects crossed slim, layerObjectOf, and the crossing got faster, 2026-12-12); bedlam v2 602 ms against 1,325 on the first call. Below the gate the gathered objects' copy in is more than the module gains. ifcExportRoute.check.ts holds the gate to its measurements. |
 | ifc | `ifcGuid` | rust, not routed | 47 | Yes | TS builds the GUID from random bytes; op 47 unrouted. |
 | ifc | `asIfcSpf` | routed (gated) | 30, 31 | Yes (async) | IFC-XML/JSON to SPF via ifcText.ts when ifc.wasm is in use; the sniff is in TS. |
 | ifc | `ifc (const)` | routed (partial) | 30, 31 | No | Read via parseAnyIfc; write in TS. |
@@ -301,8 +297,8 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | jt | `readTriStripJt8` | TypeScript only | none (tri-strip decoding is inside read.rs) | yes | Per-shape tri-strip decode for JT 8. |
 | jt | `jt` | routed | op 0 | yes | FormatLib read. |
 | jt | `parseJt` | routed | op 0 (always) | yes | Whole reader in Rust. Ops 2 and 3 (xz, lzma) exist; nothing in TS calls them. |
-| kml | `kmlDocument` | rust, not routed | 4 (via kmlDocumentWasm) | Yes | Stays TS; op 4 measured slower. |
-| kml | `kmlDocumentWasm` | rust, not routed | 4 | Yes | Probe; no TS caller outside the module check. |
+| kml | `kmlDocument` | routed (gated) | 4 (via kmlDocumentWasm) | Yes | The module from 100 triangles (moduleWritesKml): it writes toFixed's digits straight when they have 15 significant digits or fewer, so 447,728 triangles take 380 ms against 896 (first call 428 against 920). kmlExportRoute.check.ts holds the gate. |
+| kml | `kmlDocumentWasm` | routed (gated) | 4 | Yes | What kmlDocument calls past its gate. |
 | kml | `kml (const)` | routed (read) | 0, 2 | Yes |  |
 | kml | `parseKml` | routed | 1 | Yes |  |
 | kml | `parseKmzPlacemarks` | routed | 3 | Yes |  |
@@ -408,8 +404,8 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | step | `readBrep` | TypeScript only (text side) | none. No op; header check in TS; OCC meshes | no: OCC via `load` | async. |
 | step | `schemaNote` | TypeScript only | none (the same note is made inside op 0's body.rs) | yes | Header scan of the first 64 KB. |
 | step | `stepTextBytes` | TypeScript only | none (step_text_bytes inside op 0's body.rs) | yes | Gunzip or unzip of the whole file, only when it is zipped or gzipped. |
-| step | `exportIges` | rust, not routed | op 51 | yes | igesWrite.ts keeps the TS: the module was slower (1.9 s against 1.5 s, 96k triangles). |
-| step | `exportStep` | rust, not routed | op 50 | yes | write.ts keeps the TS: the module was slower on the largest sample (897 ms against 818). |
+| step | `exportIges` | routed (gated) | op 51 | yes | The module from 256 mesh numbers (moduleWritesIges): each entity's parameters and lines written as it is added, no String per number; 96,000 triangles 508 ms against 1,596. igesExportRoute.check.ts holds the gate (62 inputs, 56 routed). |
+| step | `exportStep` | routed (gated) | op 50 | yes | The module from 512 mesh numbers (moduleWritesStep): entities written straight into the text with js::push_num; 96,000 triangles 215 ms against 766, nist_ftc_09 236 against 802. stepExportRoute.check.ts holds the gate (59 inputs, 52 routed). |
 | step | `iges` | routed (read); write not routed | read: ops 55 (and OCC). write: op 51, not routed | read: no (OCC). write: yes |  |
 | step | `readIges` | routed (text side); meshing in OCC | op 55 (one reading of the text) | no: OCC via `load` | async. readShapes calls batchTextOf only for STEP, so op 1 is not used here. |
 | step | `readStep` | routed (text side); meshing in OCC | op 0 (body split); op 1 per STEP batch (batchTextOf) | no: OCC meshes via the `load` option | async. The mesh is most of the work and stays in OCC. |

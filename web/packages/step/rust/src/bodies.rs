@@ -5,7 +5,7 @@
 
 use crate::faces::{faces_of, weld_key};
 use rodeo_format::js;
-use std::collections::HashMap;
+use crate::fx::FxMap;
 
 pub type V3 = [f64; 3];
 
@@ -55,7 +55,7 @@ fn bodies(faces: &[Face]) -> Vec<Vec<Face>> {
         }
         i
     };
-    let mut by_edge: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut by_edge: FxMap<(usize, usize), usize> = FxMap::default();
     for (i, f) in faces.iter().enumerate() {
         for k in 0..f.v.len() {
             let key = edge_key(f.v[k], f.v[(k + 1) % f.v.len()]);
@@ -71,7 +71,7 @@ fn bodies(faces: &[Face]) -> Vec<Vec<Face>> {
             }
         }
     }
-    let mut group_of: HashMap<usize, usize> = HashMap::new();
+    let mut group_of: FxMap<usize, usize> = FxMap::default();
     let mut groups: Vec<Vec<Face>> = Vec::new();
     for (i, f) in faces.iter().enumerate() {
         let root = find(&mut up, i);
@@ -89,7 +89,7 @@ fn bodies(faces: &[Face]) -> Vec<Vec<Face>> {
 /// A body's faces turned to agree, then all turned to face out (closed: the volume positive) or, open, the way most
 /// of them came. As they came when an edge has more than two faces or they can't agree.
 fn orient(faces: &[Face], pts: &[V3]) -> Vec<Face> {
-    let mut on_edge: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    let mut on_edge: FxMap<(usize, usize), Vec<usize>> = FxMap::default();
     for (i, f) in faces.iter().enumerate() {
         for k in 0..f.v.len() {
             let key = edge_key(f.v[k], f.v[(k + 1) % f.v.len()]);
@@ -160,7 +160,7 @@ fn orient(faces: &[Face], pts: &[V3]) -> Vec<Face> {
 
 /// True when every edge of `faces` is run once each way: they close round a solid.
 pub fn closes(faces: &[Face]) -> bool {
-    let mut runs: HashMap<(usize, usize), u32> = HashMap::new();
+    let mut runs: FxMap<(usize, usize), u32> = FxMap::default();
     for f in faces {
         for k in 0..f.v.len() {
             *runs.entry((f.v[k], f.v[(k + 1) % f.v.len()])).or_insert(0) += 1;
@@ -172,9 +172,9 @@ pub fn closes(faces: &[Face]) -> bool {
 /// An object's pieces as its vertices and its bodies, each body's faces turned to agree and face out.
 pub fn object_bodies(pieces: &[Piece]) -> ObjectBodies {
     let mut pts: Vec<V3> = Vec::new();
-    let mut by_key: HashMap<(u64, u64, u64), usize> = HashMap::new();
+    let mut by_key: FxMap<(u64, u64, u64), usize> = FxMap::default();
     let mut colours: Vec<String> = Vec::new();
-    let mut colour_of: HashMap<&str, usize> = HashMap::new();
+    let mut colour_of: FxMap<&str, usize> = FxMap::default();
     let mut faces: Vec<Face> = Vec::new();
     for piece in pieces {
         let colour = match colour_of.get(piece.color.as_str()) {

@@ -7,9 +7,12 @@
 // out. Each object is named (a Name property, 406 form 15), coloured (a colour definition, 314) and on
 // the level numbered as its layer. Millimetres, z up; curved surfaces flat-faceted as the 3D view draws them.
 
-import { closes, facePlane, objectBodies, sub, type Face, type V3 } from "./bodies.ts";
+import { closes, facePlane, gatherModel, objectBodies, sub, type Face, type V3 } from "./bodies.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { PartsWriter } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { stepModelSize } from "./write.ts";
 
 export interface IgesExport {
   /** The file in pieces, which join to `text`; a big model's file is written from these. */
@@ -76,11 +79,39 @@ function wrap(tokens: readonly string[], width: number): string[] {
 const seq = (letter: string, n: number): string => letter + String(n).padStart(7);
 
 /**
+ * The mesh numbers from which step.wasm writes the IGES file (op 51) faster than the TypeScript, the module's copy in included.
+ * On igesExportRoute.check.ts's inputs the module wins warm at every size (108 numbers: 0.07 ms against 0.17; 1,080,000: 640
+ * against 1,771) and on a fresh instance's first call from 108 numbers up (0.16 to 0.21 against 0.22 to 0.38); 18 numbers
+ * tie or lose there. 256 keeps a margin above the smallest input that wins.
+ */
+export const MODULE_IGES_FLOATS = 256;
+
+/**
+ * The route's gate: whether step.wasm writes an IGES file of a model with `floats` mesh numbers (igesExportRoute.check.ts times
+ * both writers either side of it).
+ */
+export function moduleWritesIges(floats: number): boolean {
+  return floats >= MODULE_IGES_FLOATS;
+}
+
+/**
  * The model as an IGES file whose title is `title` (the file's base name, "drawing" if none); `trimmed` makes each face a
- * trimmed surface of its own. step.wasm's op 51 writes the same text to the bit (stepWriteWasm.check), but it is slower
- * than this on a big model (1.9 s against 1.5 s for 96,000 triangles), so the TypeScript writes it.
+ * trimmed surface of its own. Routed: a model the gate sends to step.wasm (op 51, the same text to the bit, stepWriteWasm.check)
+ * is written there, the rest by exportIgesTs.
  */
 export function exportIges(model: Model3D, trimmed: boolean, base: string, now = new Date()): IgesExport {
+  if (wasm.inUse() && moduleWritesIges(stepModelSize(model).floats)) {
+    const out = wasm.call(51, [gatherModel(model), trimmed, base, now.getTime()]);
+    if (out !== NO_WASM) {
+      const o = out as { parts: string[]; solids: number; surfaces: number; faces: number };
+      return { parts: o.parts, get text() { return o.parts.join(""); }, solids: o.solids, surfaces: o.surfaces, faces: o.faces };
+    }
+  }
+  return exportIgesTs(model, trimmed, base, now);
+}
+
+/** exportIges in the TypeScript alone (the writer the route falls back to; igesExportRoute.check.ts compares the two). */
+export function exportIgesTs(model: Model3D, trimmed: boolean, base: string, now = new Date()): IgesExport {
   const ents: Entity[] = [];
   /** Adds an entity, returning its directory entry's number (its pointer); `props` are property entities it carries. */
   const add = (type: number, params: readonly (string | number)[], o: { form?: number; status?: string; level?: number; color?: number } = {}, props: readonly number[] = []): number => {

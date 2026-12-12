@@ -12,10 +12,12 @@
 // and each layer is a presentation layer holding its bodies. Millimetres, z up, as the drawing holds
 // them; all of it one part. Curved surfaces go as the 3D view draws them, flat-faceted.
 
-import { closes, facePlane, objectBodies, sub, len, type Face } from "./bodies.ts";
+import { closes, facePlane, gatherModel, objectBodies, sub, len, type Face } from "./bodies.ts";
 import { stepString } from "@rodeo.build/codecs";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { PartsWriter } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 
 export interface StepExport {
@@ -82,12 +84,60 @@ const PROTOCOL: Record<StepVersion, { context: string; name: string; year: numbe
   ap242: { context: "Managed model based 3d engineering", name: "ap242_managed_model_based_3d_engineering", year: 2011 },
 };
 
+/** The writer's answer as StepExport (the same shape whichever side wrote it). */
+function stepOut(parts: string[], solids: number, surfaces: number, faces: number): StepExport {
+  return { parts, get text() { return parts.join(""); }, solids, surfaces, faces };
+}
+
+/** The mesh numbers (nine a triangle) and the objects with pieces in a model: what moduleWritesStep judges. */
+export function stepModelSize(model: Model3D): { floats: number; objects: number } {
+  let floats = 0;
+  let objects = 0;
+  for (const layer of model.layers)
+    for (const obj of layer.objects) {
+      objects++;
+      for (const p of obj.pieces) floats += p.triangles.length;
+    }
+  return { floats, objects };
+}
+
+/**
+ * The mesh numbers from which step.wasm writes a model (op 50) faster than the TypeScript, the module's copy in included. On
+ * stepExportRoute.check.ts's made-up models the module wins warm at every size (108 numbers: 0.04 ms against 0.09; 1,080,000:
+ * 282 against 902), and on every public STEP sample; on a fresh instance's first call it ties at 108 numbers (0.18 ms each)
+ * and wins from 324 (0.11 against 0.20), so 512 keeps a margin.
+ */
+export const MODULE_STEP_FLOATS = 512;
+
+/**
+ * The route's gate: whether step.wasm writes a model of `floats` mesh numbers (stepExportRoute.check.ts times both writers
+ * either side of it).
+ */
+export function moduleWritesStep(floats: number): boolean {
+  return floats >= MODULE_STEP_FLOATS;
+}
+
 /**
  * The model as a STEP file whose product is named `title` (the file's base name, "drawing" if none); `trimmed` makes each
- * face a body of its own; `version` picks the AP. step.wasm's op 50 writes the same text to the bit (stepWriteWasm.check),
- * but it is not faster on the largest public sample (897 ms against 818), so the TypeScript writes it.
+ * face a body of its own; `version` picks the AP. Routed: a model the gate sends to step.wasm (op 50, the same text to the
+ * bit, stepWriteWasm.check) is written there, the rest by exportStepTs.
  */
 export function exportStep(model: Model3D, trimmed: boolean, title: string, now = new Date(), version: StepVersion = STEP_DEFAULT): StepExport {
+  if (!STEP_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write STEP ${version} (it writes ${STEP_VERSIONS.join(", ")})`);
+  if (wasm.inUse()) {
+    if (moduleWritesStep(stepModelSize(model).floats)) {
+      const out = wasm.call(50, [gatherModel(model), trimmed, title, now.getTime(), version]);
+      if (out !== NO_WASM) {
+        const o = out as { parts: string[]; solids: number; surfaces: number; faces: number };
+        return stepOut(o.parts, o.solids, o.surfaces, o.faces);
+      }
+    }
+  }
+  return exportStepTs(model, trimmed, title, now, version);
+}
+
+/** exportStep in the TypeScript alone (the writer the route falls back to; stepExportRoute.check.ts compares the two). */
+export function exportStepTs(model: Model3D, trimmed: boolean, title: string, now = new Date(), version: StepVersion = STEP_DEFAULT): StepExport {
   if (!STEP_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write STEP ${version} (it writes ${STEP_VERSIONS.join(", ")})`);
   const base = title || "drawing";
   // written as it goes, into pieces (a building's file can be gigabytes)
@@ -239,5 +289,5 @@ export function exportStep(model: Model3D, trimmed: boolean, title: string, now 
   out.line("ENDSEC;");
   out.line("END-ISO-10303-21;");
   const parts = out.done();
-  return { parts, get text() { return parts.join(""); }, solids: solids.length, surfaces: surfaces.length, faces: faceCount };
+  return stepOut(parts, solids.length, surfaces.length, faceCount);
 }

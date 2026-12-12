@@ -227,12 +227,26 @@ function room(n: number): void {
   dv = new DataView(next.buffer);
 }
 
+const encoder = new TextEncoder();
+/** Whether the engine has String.prototype.isWellFormed (2023: Chrome 111, Safari 16.4, Firefox 119, Node 20). */
+const HAS_WELL_FORMED = typeof (String.prototype as { isWellFormed?: unknown }).isWellFormed === "function";
+/** From this many units a string is written by TextEncoder.encodeInto, which is faster than the loop below past it. */
+const LONG_STRING = 64;
+
 /** A string's length, then its UTF-8; an unpaired surrogate is three bytes, U+FFFD, as TextEncoder writes it. */
 function putStr(s: string): void {
   const n = s.length;
   room(4 + 3 * n);
   const b = buf;
   const at = pos + 4;
+  if (n >= LONG_STRING && HAS_WELL_FORMED) {
+    // the same bytes as the loop: encodeInto writes an unpaired surrogate as U+FFFD too
+    const written = encoder.encodeInto(s, b.subarray(at)).written;
+    if (!(s as unknown as { isWellFormed(): boolean }).isWellFormed()) lone = true;
+    dv.setUint32(pos, written, true);
+    pos = at + written;
+    return;
+  }
   let p = at;
   for (let i = 0; i < n; i++) {
     let c = s.charCodeAt(i);
@@ -348,40 +362,121 @@ function newShapeNode(): ShapeNode {
 let shapeRoot = newShapeNode();
 let shapes = 0;
 
-// The keys and key numbers of the objects being written: an object's own, and the nested objects' above them while they
-// are written (each object takes its keys off the top when it is done).
-const keyStack: string[] = [];
+// The key numbers of the object whose header is being written (putHeader's scratch).
 const idStack: number[] = [];
+
+/** A shape written in this encode: its keys, its number, and how its objects' values are written. */
+interface Written {
+  readonly keys: readonly string[];
+  readonly shape: number;
+  /** how many of its objects this encode has written key by key */
+  uses: number;
+  /** its compiled writer; null until it is made, undefined when it can't be (a __proto__ key, or no eval) */
+  write: ((v: Record<string, unknown>) => void) | null | undefined;
+}
+
+/** By its first key, the last shape written that starts with it (putObject's fast path). */
+let recentShape = new Map<string, Written>();
+
+/**
+ * The compiled writers of the shapes encodes have met often, by their key lists (JSON): each reads the shape's keys by
+ * name in order and writes each value, which V8 does several times as fast as reading them by a key it is handed (one
+ * place reading many shapes' keys). They read the same properties in the same order, so the bytes are the same. Kept
+ * for later encodes, up to MAX_WRITERS of them.
+ */
+const WRITERS = new Map<string, ((v: Record<string, unknown>) => void) | undefined>();
+const MAX_WRITERS = 4096;
+/** False once a page's content policy has refused `new Function`: every object is then written key by key. */
+let canCompileWriters = true;
+
+function writerOf(keys: readonly string[]): ((v: Record<string, unknown>) => void) | undefined {
+  const sig = JSON.stringify(keys);
+  if (WRITERS.has(sig)) return WRITERS.get(sig);
+  let w: ((v: Record<string, unknown>) => void) | undefined;
+  // v["__proto__"] in a literal reads an own __proto__ as v[k] would, but such objects are rare: written key by key
+  if (canCompileWriters && !keys.includes("__proto__")) {
+    try {
+      w = new Function("put", `return function (v) { ${keys.map((k) => `put(v[${JSON.stringify(k)}]);`).join(" ")} };`)(put) as (v: Record<string, unknown>) => void;
+    } catch {
+      canCompileWriters = false;
+    }
+  }
+  if (WRITERS.size < MAX_WRITERS) WRITERS.set(sig, w);
+  return w;
+}
+
+/**
+ * How deep objects are nested at the one being written (putObject). Past WRITER_DEPTH, values are written key by key
+ * in putObject itself: a compiled writer adds two frames a level, and a deep input (a formula's tree 1,500 levels down)
+ * must reach as deep as it did before the writers.
+ */
+let depth = 0;
+const WRITER_DEPTH = 64;
+
+/** An object's values in its shape's key order: by the shape's compiled writer once the shape is common. */
+function putValues(v: Record<string, unknown>, s: Written): void {
+  if (s.write) return s.write(v);
+  if (s.write === null && ++s.uses >= COMPILE_AFTER) {
+    s.write = writerOf(s.keys);
+    if (s.write) return s.write(v);
+  }
+  const keys = s.keys;
+  for (let i = 0; i < keys.length; i++) put(v[keys[i]!]);
+}
 
 /**
  * An object: a shape (tag 18) the first time its key list is written, or its number (tag 19) after that; each key its
  * text the first time, else its number. Keys are the own enumerable keys, in Object.keys' order (what Object.entries gave).
  */
 function putObject(v: Record<string, unknown>): void {
-  const base = keyStack.length;
-  for (const k in v) {
-    if (!Object.prototype.hasOwnProperty.call(v, k)) continue;
-    keyStack.push(k);
-    const id = keyIds.get(k);
-    idStack.push(id === undefined ? -1 : id);
-  }
-  const n = keyStack.length - base;
+  // kept small (its header in putHeader, which doesn't recurse): this frame is on the stack once a nesting level
+  const keys = Object.keys(v);
+  const s = putHeader(keys);
+  if (s === null) return;
+  if (depth < WRITER_DEPTH) putShallow(v, s);
+  else for (let i = 0; i < keys.length; i++) put(v[keys[i]!]);
+}
+
+/** An object's header for these keys (tag 7 when there are none, else 18 or 19) and its shape, or null for none. */
+function putHeader(keys: string[]): Written | null {
+  const n = keys.length;
   room(5);
   if (n === 0) {
     buf[pos] = 7;
     dv.setUint32(pos + 1, 0, true);
     pos += 5;
-    return;
+    return null;
+  }
+  // the last shape written whose first key is this one: when its keys are these, in this order, it is this object's
+  // shape (a key list has one shape number), and no key need be looked up
+  const recent = recentShape.get(keys[0]!);
+  if (recent !== undefined && recent.keys.length === n) {
+    let i = 1;
+    while (i < n && recent.keys[i] === keys[i]) i++;
+    if (i === n) {
+      buf[pos] = 19;
+      dv.setUint32(pos + 1, recent.shape, true);
+      pos += 5;
+      return recent;
+    }
+  }
+  // the keys' numbers
+  idStack.length = 0;
+  for (let i = 0; i < n; i++) {
+    const id = keyIds.get(keys[i]!);
+    idStack.push(id === undefined ? -1 : id);
   }
   // the shape, if this key list was written before (a key not yet written makes it a new one)
   let known: ShapeNode | undefined = shapeRoot;
   for (let i = 0; i < n && known; i++) {
-    const id = idStack[base + i]!;
+    const id = idStack[i]!;
     known = id < 0 ? undefined : known.next.get(id);
   }
+  let shape: number;
   if (known && known.shape >= 0) {
+    shape = known.shape;
     buf[pos] = 19;
-    dv.setUint32(pos + 1, known.shape, true);
+    dv.setUint32(pos + 1, shape, true);
     pos += 5;
   } else {
     buf[pos] = 18;
@@ -389,9 +484,9 @@ function putObject(v: Record<string, unknown>): void {
     pos += 5;
     let node = shapeRoot;
     for (let i = 0; i < n; i++) {
-      let id = idStack[base + i]!;
+      let id = idStack[i]!;
       if (id < 0) {
-        const k = keyStack[base + i]!;
+        const k = keys[i]!;
         id = keyIds.size;
         keyIds.set(k, id);
         putStr(k);
@@ -407,11 +502,18 @@ function putObject(v: Record<string, unknown>): void {
       }
       node = next;
     }
-    node.shape = shapes++;
+    shape = node.shape = shapes++;
   }
-  for (let i = 0; i < n; i++) put(v[keyStack[base + i]!]);
-  keyStack.length = base;
-  idStack.length = base;
+  const s: Written = { keys, shape, uses: 0, write: null };
+  recentShape.set(keys[0]!, s);
+  return s;
+}
+
+/** An object's values near the top (depth below WRITER_DEPTH): by putValues, counting the level. */
+function putShallow(v: Record<string, unknown>, s: Written): void {
+  depth++;
+  putValues(v, s);
+  depth--;
 }
 
 /** Writes a value at the end of the scratch. */
@@ -461,7 +563,8 @@ function encodeScratch(v: unknown): number {
   keyIds = new Map();
   shapeRoot = newShapeNode();
   shapes = 0;
-  keyStack.length = 0;
+  recentShape = new Map();
+  depth = 0;
   idStack.length = 0;
   put(v);
   return pos;

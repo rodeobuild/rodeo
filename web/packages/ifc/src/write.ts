@@ -40,6 +40,7 @@ import type {
   RecordField,
   RecordValue,
   ResourceInfo,
+  Shape,
   SlabInfo,
   StoryInfo,
   VwxDocument,
@@ -271,15 +272,20 @@ function randomPool(n: number): Uint8Array {
   return out;
 }
 
-/** The meshes' numbers from which ifc.wasm writes the file (op 100) faster than the TypeScript, gathering included. */
-export const MODULE_MESH_FLOATS = 500_000;
+/**
+ * The meshes' numbers from which ifc.wasm writes the file (op 100) faster than the TypeScript, gathering included. Since
+ * the layer objects cross slim (layerObjectOf) and the crossing got faster (2026-12-12), made-up terrain over a public
+ * sample's 82 objects is written in 39 ms against 72 at 250,290 numbers, and 16 against 34 at 100,116; 250,000 keeps a
+ * margin below which no input was timed losing.
+ */
+export const MODULE_MESH_FLOATS = 250_000;
 
 /**
  * The IFC file in pieces, which join to the text exportIfc gives. A drawing whose meshes on the layers hold
  * MODULE_MESH_FLOATS numbers or more, and MODULE_FLOATS_PER_OBJECT for each object on them, is written by ifc.wasm
  * (op 100, the same text; moduleWritesIfc). Below that the module's fixed cost, the gathered objects' copy in, is more
- * than it gains on the meshes (on bedlam v2's first 250,488 mesh numbers: 62 ms against 52; all 4,029,552: 509 against
- * 1,074). The module hands back a case it doesn't write (a lone surrogate, a GUID pool that runs short), and the
+ * than it gains on the meshes (on bedlam v2's first 100,152 mesh numbers, 16 an object: 34 ms against 30; all 4,029,552:
+ * 602 against 1,325 on the first call). The module hands back a case it doesn't write (a lone surrogate, a GUID pool that runs short), and the
  * TypeScript writes it.
  */
 export function exportIfcParts(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now = new Date(), version: IfcVersion = IFC_DEFAULT): string[] {
@@ -308,11 +314,14 @@ export function ifcLayerObjects(doc: VwxDocument, layerIds: ReadonlySet<string>)
 
 /**
  * The mesh numbers a drawing needs for each object on the layers before ifc.wasm writes it. The module gains about
- * 0.15 µs a mesh number over the TypeScript (bedlam v2, made-up terrain), and its copy in costs about 2 to 4.5 µs an
- * object (the objects and the entries the writer reads by id: 97 ms against 44 on a public sample of 15,946 objects and
- * 6,192 mesh numbers), so it wins from about 30 numbers an object; 80 keeps a margin.
+ * 0.15 µs a mesh number over the TypeScript (bedlam v2, made-up terrain), and its copy in costs about 2 to 3 µs an
+ * object (the objects and the entries the writer reads by id: 89 ms against 52 on a public sample of 15,946 objects and
+ * 6,192 mesh numbers, 2026-12-12 with the slim layer objects; 97 against 44 before). Measured either side: made-up
+ * terrain over that sample wins at 63 numbers an object (1,000,350 numbers: 286 ms against 332 on the first call, 240
+ * against 335 warm) and is level at 38 (600,210: 218 against 225); bedlam v2's first meshes win at 65 (400,824: 81
+ * against 111). So 60.
  */
-export const MODULE_FLOATS_PER_OBJECT = 80;
+export const MODULE_FLOATS_PER_OBJECT = 60;
 
 /**
  * The route's gate: whether ifc.wasm writes a drawing whose meshes on the layers hold `floats` numbers, with `objects`
@@ -375,13 +384,41 @@ export interface IfcInput {
   resources: ResourceInfo[];
   /** the model's meshes on the chosen layers, in model order */
   meshes: Mesh3D[];
-  /** each chosen layer's objects, as objects(layerId) lists them */
-  layerObjects: { layerId: string; objects: ObjectInfo[] }[];
+  /** each chosen layer's objects, as objects(layerId) lists them, with only what the writers read of them (layerObjectOf) */
+  layerObjects: { layerId: string; objects: LayerObject[] }[];
   /** each chosen layer's Space objects, in drawing order (spacesOnLayer) */
   spacesOn: { layerId: string; spaces: IfcSpaceInput[] }[];
   /** the objects the writer reads by id: the top-level objects on the chosen layers, and the meshes' objects, parts and insertions */
   entries: IfcEntryInput[];
   guidPool: Uint8Array | null;
+}
+
+/** What the writers read of a layer's object's shape: a grid's lines, circles and labels (gridElementOf). */
+export type LayerShape = Pick<Shape, "kind" | "points" | "center" | "rx" | "ry" | "sweepAngle">;
+
+/**
+ * What the writers read of an object on a chosen layer: whether it is a top-level Space or grid plug-in (its id, for its
+ * records), where such a plug-in sits and its name, and a grid's descendants (their kinds, parents and shapes).
+ */
+export type LayerObject = Pick<ObjectInfo, "id" | "parentId" | "kind" | "name" | "insertion" | "turned"> & { shape: LayerShape | null };
+
+/**
+ * An object as layerObjects carries it: the fields LayerObject names, and a shape's points only for a line (the one shape
+ * whose points a writer reads). The rest of an object (its other shape fields, attributes, bounds) is left out, since it
+ * crosses to ifc.wasm as bytes: about a quarter of the module's time on an object-heavy drawing (Ladybug's 15,946 objects,
+ * 103 ms against 78 slim), and the TypeScript reads the same fields of the same copy.
+ */
+export function layerObjectOf(o: ObjectInfo): LayerObject {
+  const sh = o.shape;
+  return {
+    id: o.id,
+    parentId: o.parentId,
+    kind: o.kind,
+    name: o.name,
+    insertion: o.insertion,
+    turned: o.turned,
+    shape: sh ? { kind: sh.kind, points: sh.kind === "line" ? sh.points : [], center: sh.center, rx: sh.rx, ry: sh.ry, sweepAngle: sh.sweepAngle } : null,
+  };
 }
 
 /**
@@ -393,7 +430,7 @@ export function gatherIfc(doc: VwxDocument, layerIds: ReadonlySet<string>, fileN
     throw new Error(`Rodeo doesn't write IFC ${version} (it writes ${IFC_VERSIONS.join(", ")})`);
   }
   const ids = [...layerIds];
-  const layerObjects = ids.map((layerId) => ({ layerId, objects: doc.objects(layerId) }));
+  const layerObjects = ids.map((layerId) => ({ layerId, objects: doc.objects(layerId).map(layerObjectOf) }));
   const meshes = doc.model3d().filter((m) => layerIds.has(m.layerId));
   const spacesOn = ids.map((layerId) => ({
     layerId,
@@ -526,7 +563,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
   const wallInfoOf = (id: string): WallInfo | null => entryOf(id).wall;
   const slabInfoOf = (id: string): SlabInfo | null => entryOf(id).slab;
   const objectsByLayer = new Map(input.layerObjects.map((e) => [e.layerId, e.objects] as const));
-  const objectsOn = (layerId: string): ObjectInfo[] => objectsByLayer.get(layerId) ?? [];
+  const objectsOn = (layerId: string): LayerObject[] => objectsByLayer.get(layerId) ?? [];
   /** a Space as spaceOf builds one from its record's fields */
   const spaceFrom = (s: IfcSpaceInput): Space => {
     const byName = new Map(s.fields.map((f): [string, RecordValue] => [f.name, f.value]));
@@ -610,8 +647,8 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
   // Plug-in objects whose identity record names them an IfcSpace or an IfcGrid (the Parking Spaces and grid plug-ins). They
   // have no 3D mesh of their own, so they are found on their layers, not through the model's meshes: a space is written
   // with no body, and a grid from its straight plan lines (its axes), which are its children on the same layer.
-  const identifiedOn = new Map<string, ObjectInfo[]>();
-  const layerObjects = new Map<string, ObjectInfo[]>();
+  const identifiedOn = new Map<string, LayerObject[]>();
+  const layerObjects = new Map<string, LayerObject[]>();
   for (const layerId of layerIds) {
     const list = objectsOn(layerId);
     const named = list.filter((o) => o.parentId === null && ["IFCSPACE", "IFCGRID"].includes(vwEntityOf(o.id) ?? ""));
@@ -1297,7 +1334,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
    * for it, and its own records go with it as property sets. Its place is its insertion point, turned as it is. Its
    * interior-or-exterior and predefined type are left out, which the object doesn't say.
    */
-  const identifiedSpace = (o: ObjectInfo, storeyPlace: string): string => {
+  const identifiedSpace = (o: LayerObject, storeyPlace: string): string => {
     const plugin = recordsOf(o.id).find((r) => r.parametric)?.name ?? "";
     const at = o.insertion;
     const turn = ((o.turned ?? 0) * Math.PI) / 180;
@@ -1357,9 +1394,9 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
    * not written.
    */
   const isFinitePt = (p: Pt): boolean => Number.isFinite(p.x) && Number.isFinite(p.y);
-  const gridElementOf = (o: ObjectInfo, list: readonly ObjectInfo[], storeyPlace: string): string | null => {
+  const gridElementOf = (o: LayerObject, list: readonly LayerObject[], storeyPlace: string): string | null => {
     // its descendants on the layer (lines in a group are in the grid's group, which is its child)
-    const children = new Map<string, ObjectInfo[]>();
+    const children = new Map<string, LayerObject[]>();
     for (const c of list) if (c.parentId) children.set(c.parentId, [...(children.get(c.parentId) ?? []), c]);
     const lines: [Pt, Pt][] = [];
     const circles: { center: Pt; r: number }[] = [];
