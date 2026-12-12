@@ -84,6 +84,9 @@
 //!   922  meshRecords(shell, cls, like, faces, map)     edit.ts  -> {mesh, faces, term, bodies} (the aux bodies, unwrapped)
 //!   923  readClipboard(data, drawing)                  edit.ts  -> PasteItem[]
 //!   924  readTexture(data)                             edit.ts  -> {recs, formatOf, formats}
+//! 1100 to 1139: Model.viewports and Model.viewportStyles on a held drawing (for the writers' gather), see model_viewports.rs (1100
+//!   viewports, 1101 viewportStyles), and 1102 to 1109 the gather's other Model reads, see model_gather.rs (layers,
+//!   classes, lineTypes, colors, viewportIds, viewport); 1110 to 1139 free
 //! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 //! 1080 readMarkers [rec]                     markers.ts      -> LineMarkers | null
 //! 1081 mirrorMarkers [markers]               markers.ts      -> LineMarkers
@@ -185,6 +188,8 @@ pub mod model_index;
 pub mod model_probe;
 pub mod model_sheet;
 pub mod model_tree;
+pub mod model_gather;
+pub mod model_viewports;
 pub mod worksheet;
 pub mod worksheet_db;
 pub mod worksheet_items;
@@ -455,6 +460,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         851..=861 => return edit_records::call(op, &input),
         840..=850 => return edit_geom::call(op, &input),
         1040..=1079 => return worksheet_live::call(op, &input),
+        1102..=1109 => return model_gather::call(op, &input),
+        1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
