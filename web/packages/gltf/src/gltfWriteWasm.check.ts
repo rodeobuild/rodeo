@@ -127,9 +127,9 @@ try {
   nonAsciiHanded = err instanceof HandedToTypeScript;
 }
 check(nonAsciiHanded,"a colour that is not ASCII is handed to the TypeScript (strict throws HandedToTypeScript)");
-check(wasm.call(5, nonAscii) === NO_WASM, "a colour that is not ASCII gives NO_WASM through the routed call");
+check(wasm.call(5, nonAscii) === NO_WASM, "a colour that is not ASCII gives NO_WASM through wasm.call (operation 5 is probe only; exportGlb keeps glbBytes)");
 const loneSurrogate: GlbScene = { groups: [{ name: "x\ud800y", meshes: [] }] };
-check(wasm.call(5, loneSurrogate) === NO_WASM, "a name with a lone surrogate gives NO_WASM through the routed call");
+check(wasm.call(5, loneSurrogate) === NO_WASM, "a name with a lone surrogate gives NO_WASM through wasm.call");
 
 // a drawing with one extruded rectangle: exportGlb (the TypeScript writer, which is what ships) against the module on the
 // same scene

@@ -1,9 +1,10 @@
 //! @rodeo.build/svg in Rust: the SVG reader (../src/read.ts) step for step, so it gives the TypeScript's drawing exactly,
 //! faster. Built to WebAssembly as ../svg.wasm (`npx tsx scripts/rust.ts build svg`).
 //!
-//! Ported so far: the units and the matrices (geom.rs, units.rs) and the path data (path.rs). The operations below
-//! are the parts' own functions, for the checks (src/svgWasm.check.ts) to compare with read.ts's one by one; parseSvg
-//! and parseSvgReport are not ported yet, so the TypeScript still reads every file.
+//! parseSvg and parseSvgReport (operations 0 and 1) read the whole file here, and index.ts routes both; the other
+//! operations are the parts' own functions (units, matrices, path data, colours, CSS), for the checks
+//! (src/svgWasm.check.ts) to compare with read.ts's one by one, and the writer (30, probe only: slower than the
+//! TypeScript).
 
 pub mod colour;
 pub mod colour_names;

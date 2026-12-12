@@ -1,8 +1,8 @@
 //! @rodeo.build/dgn in Rust: the MicroStation V7 DGN reader (../src/read.ts and its dgn* modules) step for step, so it
 //! gives the TypeScript's values exactly, faster. Built to WebAssembly as ../dgn.wasm (`npx tsx scripts/rust.ts build
-//! dgn`). Work in progress: the element walk, level symbology and B-spline curves are ported (operations 10 to 16, which
-//! the check compares with their TypeScript); parseDgn (0) and inspectDgn (1) are not yet, so they hand their input to the
-//! TypeScript.
+//! dgn`). parseDgn (operation 0) and inspectDgn (1) read the whole file here, and index.ts routes both; the element
+//! walk, level symbology and B-spline curves (10 to 16) and the V8 helpers (50 to 54) are probes the checks compare
+//! with their TypeScript.
 
 pub mod bspline;
 pub mod cells;

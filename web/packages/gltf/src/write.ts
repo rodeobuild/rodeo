@@ -119,7 +119,7 @@ export function gatherGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): GlbS
   return { groups };
 }
 
-/** The binary glTF of a gathered scene: the TypeScript's writer, which glb.wasm does to the same bytes. */
+/** The binary glTF of a gathered scene: the TypeScript's writer, which gltf.wasm's operation 5 does to the same bytes (probe only, see above). */
 export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
   const nodes: { name: string; children?: number[]; mesh?: number }[] = [];
   const sceneNodes: number[] = [];

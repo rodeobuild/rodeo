@@ -1,8 +1,8 @@
 //! rvtOpenings.ts in Rust: the IFC STEP text rvt-rs writes is read entity by entity (parseStep), its openings found with
 //! their hosts and fillings (ifcOpenings), and the hole tests of a wall drawn as a body (wallFrameOf, openingBoxIn,
 //! outlineIn, triangulate, signedVolume, isClosed, boxTriangles, holeRays). Lines and arguments are read in UTF-16 units,
-//! as the TypeScript's regular expressions and string indexes read them. The csg cut (cutBodyWall, subtractFrom) stays in
-//! TypeScript, with these helpers.
+//! as the TypeScript's regular expressions and string indexes read them. The csg cut (cutBodyWall, subtractFrom) is
+//! ported in building.rs (cut_body_wall), on rodeo-csg's subtract.
 
 use crate::ids::Ids;
 use rodeo_format::{js, Obj, Value};
