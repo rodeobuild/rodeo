@@ -3182,6 +3182,35 @@ export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; 
   return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recs[d], n] as const)) } };
 }
 
+/** The record kinds whose own geometry the walk turns into meshes (walkChildren's extrudes, sweeps, locus, polyface and mesh objects, and solid additions). */
+const MESH_MAKING = new Set([9, EXTRUDE, 25, SWEEP, MULTI_EXTRUDE, MESH, SOLID_ADDITION]);
+
+/**
+ * How many records make meshes in the design layers, counted before a build (model.ts's meshRecordCount keeps it until the
+ * records change): walkChildren's kinds (MESH_MAKING, and any record holding a body: a body is the owner's whole result),
+ * over each design layer's objects as the walk reaches them, a symbol's definition once for each placement (to the walk's
+ * depth). Layers that are not design layers, and a viewport's layers, are left out as the walk leaves them out.
+ */
+export function countMeshRecords(doc: Model): number {
+  let n = 0;
+  const count = (parent: Rec, depth: number): void => {
+    for (const c of parent.children) {
+      if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY))) n++;
+      if (c.type === SYMBOL_INSTANCE && depth < MAX_SYMBOL_DEPTH) {
+        const def = doc.symbols.get(u16(c.data, 0x8e));
+        if (def) count(def, depth + 1);
+      }
+      // the walk goes on into groups, walls and solid additions (their operands and parts), not into an object's own body or profile
+      if (c.type === GROUP || c.type === WALL || c.type === SOLID_ADDITION) count(c, depth);
+    }
+  };
+  for (const layer of doc.layerRecs) {
+    if (layer.data[layerKindAt(layer.data)] !== 1) continue;
+    count(layer, 0);
+  }
+  return n;
+}
+
 /**
  * The design layers' model as buildModel3d walks it, with its symbols kept as placements (see
  * ModelTree). Each symbol is defined once, so its faces stay whole however often it is placed.

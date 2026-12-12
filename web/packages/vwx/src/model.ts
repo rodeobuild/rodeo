@@ -72,7 +72,7 @@ import { mirrorMarkers, readMarkers } from "./markers.ts";
 import { readLayerView } from "./layerView.ts";
 import { readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
-import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
+import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
@@ -1028,6 +1028,8 @@ export class Model implements VwxDocument {
   private meshes: Mesh3D[] | null = null;
   /** each object's meshes as model3d() last built them, kept for the objects an edit didn't reach (model3d.ts KeptModel) */
   private meshParts: KeptModel | null = null;
+  /** how many records make meshes (meshRecordCount), counted when first asked and kept until the records change */
+  private meshRecords: number | null = null;
   /** model3d(): the layers' meshes (`meshes`) with the open definition's after them, while one is open */
   private withOpen: Mesh3D[] | null = null;
   /** the 3D conversion resolution the meshes were built at (turnStepsGeneration) */
@@ -1208,6 +1210,7 @@ export class Model implements VwxDocument {
     this.wallStyles = null;
     this.slabStyles = null;
     this.meshes = null;
+    this.meshRecords = null;
     this.meshParts = keptAfter(this.meshParts, change);
     this.withOpen = null;
     this.lights = null;
@@ -2738,6 +2741,11 @@ export class Model implements VwxDocument {
       for (const r of this.recs) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
     }
     return this.formatDefs.get(index) ?? null;
+  }
+
+  /** The number of records that make meshes (model3d.ts countMeshRecords). Measured as a gate for the module's first 3D build (slice 9l6): it doesn't split the module's wins from its losses, so nothing is gated on it yet. */
+  meshRecordCount(): number {
+    return (this.meshRecords ??= countMeshRecords(this));
   }
 
   model3d(): Mesh3D[] {
