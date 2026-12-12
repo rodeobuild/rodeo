@@ -34,6 +34,7 @@ pub mod bodies;
 pub mod building_geom;
 pub mod building_walls;
 pub mod building_cut;
+pub mod building_setup;
 pub mod building_draft;
 pub mod building_hatch;
 pub mod component_globals;
@@ -146,7 +147,7 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// 301 parse(text), not routed yet (the interpreter will take the Program directly). 320 the interpreter's run (interp.rs,
 /// with the 2D and 3D commands of prims2d.rs, prims3d.rs, prisms.rs, sweeps.rs, binary.rs); 321 contours, 322 signedArea and
 /// 323 triangulate (polygon.rs, the polygon helpers); 324 signedVolume (prisms.rs); 325 brepFaces (primitives.rs); 326 and 327 the
-/// 3DBN reader (binary.rs).
+/// 3DBN reader (binary.rs). 432 archicadSetup's state (building_setup.rs, host_inputs.rs routes it).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),

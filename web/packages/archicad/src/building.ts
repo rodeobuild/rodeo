@@ -159,12 +159,11 @@ function ranClean(run: PartRun): boolean {
 }
 
 /**
- * The building model of an Archicad file. `imageColors` holds the average colour of the images its
- * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
- * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
- * in it is its colour alone.
+ * The setup stage of archicadBuilding: the project's storeys, layers (categories), surfaces (materials), pens,
+ * line types and symbol lines, and the gradient fills, as the stages after it read them. Its state is returned as
+ * one object (ArchicadSetup); archicadBuilding destructures it and goes on as before.
  */
-export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
+export function archicadSetup(r: ArchicadRead, palette: PaletteOf) {
   const a = r.attributes;
   const skipped: Record<string, number> = {};
   const skip = (kind: string, n = 1): void => {
@@ -354,6 +353,75 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
     };
   };
 
+  return {
+    skipped,
+    skip,
+    approximated,
+    approx,
+    classified,
+    storeys,
+    byFloor,
+    moduleFloors,
+    storeyOf,
+    elevation,
+    categories,
+    categoryOf,
+    materials,
+    buildingMaterials,
+    composites,
+    materialOfSurface,
+    materialOfBuilding,
+    paintOf,
+    componentsOf,
+    typeOf,
+    penOf,
+    lineCounts,
+    lineOf,
+    putLined,
+    colorOfPen,
+    gradientOf,
+  };
+}
+
+/** The state archicadSetup returns. */
+export type ArchicadSetup = ReturnType<typeof archicadSetup>;
+
+/**
+ * The building model of an Archicad file. `imageColors` holds the average colour of the images its
+ * image fills show (imageFillColors, by imageFileKey); an image fill not in it is drawn as its background.
+ * `textureImages` holds its surfaces' pictures (surfaceTextureImages); a surface whose picture isn't
+ * in it is its colour alone.
+ */
+export function archicadBuilding(r: ArchicadRead, fileName: string, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>, textureImages?: ReadonlyMap<string, TextureImage>): ArchicadModel {
+  const {
+    skipped,
+    skip,
+    approximated,
+    approx,
+    classified,
+    storeys,
+    byFloor,
+    moduleFloors,
+    storeyOf,
+    elevation,
+    categories,
+    categoryOf,
+    materials,
+    buildingMaterials,
+    composites,
+    materialOfSurface,
+    materialOfBuilding,
+    paintOf,
+    componentsOf,
+    typeOf,
+    penOf,
+    lineCounts,
+    lineOf,
+    putLined,
+    colorOfPen,
+    gradientOf,
+  } = archicadSetup(r, palette);
+  const a = r.attributes;
   const walls: Wall[] = [];
   const slabs: Slab[] = [];
   const openings: Opening[] = [];

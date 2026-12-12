@@ -1,15 +1,20 @@
 // Checks archicad.wasm's building.ts stage helpers (slice G6a of the archicad port: cutBodies, operation 431, in
-// ../rust/src/building_cut.rs) against the TypeScript in building.ts, to the bit (differ). Run from web/:
+// ../rust/src/building_cut.rs; the setup stage, operation 432, in ../rust/src/building_setup.rs, against archicadSetup) against the TypeScript in building.ts, to the bit (differ). Run from web/:
 //   npx tsx packages/archicad/src/archicadBuildingWasm.check.ts </dev/null
 // The made-up inputs come from a seeded generator: upright and slanted boxes and lone triangles, bodies with extra keys
 // (kept in their order), empty bodies, cuts that hit, miss, overlap, run past the wall, have reversed or NaN bounds, and
 // frames with zero or NaN directions. A trap, a difference, or a hand-off to the TypeScript (counted and printed) is
 // reported. Without the module (a missing archicad.wasm) the check fails.
 
-import { readFileSync } from "node:fs";
-import { differ, HandedToTypeScript } from "@rodeo.build/format";
+import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import type { Body } from "@rodeo.build/vwx/building";
-import { cutBodies } from "./building.ts";
+import { archicadSetup, cutBodies } from "./building.ts";
+import { dashesOfLineType } from "./lineTypes.ts";
+import { readArchicad, type ArchicadRead } from "./read.ts";
+import { symbolStyleOf } from "./symbolLines.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -147,4 +152,148 @@ check(compared > 0 && handedOver < compared / 4, `the module takes most cuts (${
 check(cut_faces_changed > 20, `cuts that change the faces agree too (${cut_faces_changed} of ${compared})`);
 
 console.log(failures ? `${failures} FAILED` : "all checks passed");
+// ---- archicadSetup (the setup stage of archicadBuilding, operation 432, ../rust/src/building_setup.rs) ----
+// The module's state against archicadSetup's (the seam in building.ts), part by part: the storeys, categories, materials,
+// the maps the later stages read (in insertion order), penOf for every pen and a made-up index, and each line type's dashes
+// and symbol style. Made-up attributes: the six public projects' with their values changed (no stories, names empty, NaN
+// levels, pens past 255 and duplicated, transparency 0 and NaN, layers hidden, modules with repeated stories), and minimal
+// attributes with nothing in them. A trap or a difference is a failure; a hand-off to the TypeScript is counted.
+
+const SETUP_CASES = Number(process.env.SETUP_CASES ?? 200);
+const SETUP_PALETTE = (c: { r: number; g: number; b: number }): number => (Math.round(c.r) * 3 + Math.round(c.g) * 5 + Math.round(c.b) * 7) % 256;
+
+/** The maps the setup builds, computed the way the TypeScript builds them (the seam does not return them). */
+function setupMaps(a: ArchicadRead["attributes"]): Record<string, unknown> {
+  const stories = a.stories.length ? a.stories : [{ guid: "", index: 0 }];
+  return {
+    byFloor: [...new Map(stories.map((s, i) => [s.guid, i] as const))],
+    byIndex: [...new Map(stories.map((s, i) => [s.index, i] as const))],
+    moduleFloors: [...new Set(a.modules.flatMap((m) => m.stories.map((s) => s.guid)))],
+    byLayer: [...new Map(a.layers.map((l, i) => [l.index, i] as const))],
+    bySurface: [...new Map(a.surfaces.map((s, i) => [s.index, i] as const))],
+    buildingMaterials: [...new Map(a.buildingMaterials.map((b) => [b.index, b] as const))],
+    composites: [...new Map(a.composites.map((c) => [c.index, c] as const))],
+  };
+}
+
+const setupStats = { compared: 0, handed: 0, bothThrow: 0 };
+/** Compares one read's setup with the module's; returns the first difference ("" when none). */
+function setupSame(label: string, arch: ArchicadRead): string {
+  const a = arch.attributes;
+  const pens = a.pens.modelPens;
+  const penIndexes = [...pens.map((p) => p.index), 9999, NaN];
+  let ts: ReturnType<typeof archicadSetup> | null = null;
+  try {
+    ts = archicadSetup(arch, SETUP_PALETTE);
+  } catch {
+    ts = null;
+  }
+  const rs = wasm.call(432, { attributes: a, penColours: pens.map((p) => SETUP_PALETTE(p.color)), penIndexes }) as Record<string, any> | typeof NO_WASM;
+  if (rs === NO_WASM) {
+    setupStats.handed++;
+    if (!ts) setupStats.bothThrow++;
+    return "";
+  }
+  if (!ts) return `${label}: the TypeScript throws and the module did not hand over`;
+  setupStats.compared++;
+  const m = setupMaps(a);
+  const parts: [string, unknown, unknown][] = [
+    ["storeys", rs.storeys, ts.storeys],
+    ["categories", rs.categories, ts.categories],
+    ["materials", rs.materials, ts.materials],
+    ["byFloor", [...rs.byFloor], m.byFloor],
+    ["byIndex", [...rs.byIndex], m.byIndex],
+    ["moduleFloors", rs.moduleFloors, m.moduleFloors],
+    ["byLayer", [...rs.byLayer], m.byLayer],
+    ["bySurface", [...rs.bySurface], m.bySurface],
+    ["buildingMaterials", [...rs.buildingMaterials], m.buildingMaterials],
+    ["composites", [...rs.composites], m.composites],
+    ["approximated", [...rs.approximated], [...ts.approximated]],
+    ["skipped", rs.skipped, ts.skipped],
+    ["penAttrs", rs.penAttrs, penIndexes.map((i) => ts.penOf(i as number))],
+    ["lineStyles", rs.lineStyles.map((x: { dashes: unknown; symbols: unknown }) => ({ dashes: x.dashes, symbols: x.symbols })), a.lineTypes.map((t) => ({ dashes: dashesOfLineType(t), symbols: symbolStyleOf(t) }))],
+  ];
+  for (const [name, got, want] of parts) {
+    const d = differ(got, want);
+    if (d) return `${label}: ${name}: ${d}`;
+  }
+  return "";
+}
+
+/** A made-up attribute set: a project's (or a minimal one) with the values changed. */
+function madeUpAttributes(base: ArchicadRead["attributes"]): ArchicadRead["attributes"] {
+  const b = structuredClone(base) as any;
+  const weird = [NaN, 0, -0, 1e6, 300, -5, Infinity];
+  if (rnd() < 0.2) b.stories = [];
+  for (const s of b.stories) {
+    if (rnd() < 0.2) s.name = rnd() < 0.5 ? "   " : "";
+    if (rnd() < 0.2) s.level = pick(weird);
+    if (rnd() < 0.1) s.index = pick([0, 1, 1, 2]);
+    if (rnd() < 0.1) s.guid = pick(["", "g1", "g1"]);
+  }
+  for (const l of b.layers) {
+    if (rnd() < 0.2) l.name = "";
+    if (rnd() < 0.3) l.hidden = pick([true, false, 0, 1]);
+  }
+  if (rnd() < 0.2 && b.layers.length) b.layers.push({ ...b.layers[0], index: b.layers[0].index });
+  for (const s of b.surfaces) {
+    if (rnd() < 0.2) s.name = "";
+    if (rnd() < 0.3) s.transparency = pick(weird);
+  }
+  for (const p of b.pens.modelPens) {
+    if (rnd() < 0.2) p.weight = pick(weird);
+    if (rnd() < 0.1) p.index = pick([300, 1, 1]);
+  }
+  if (rnd() < 0.3) b.modules = [{ stories: [...b.stories, ...b.stories] }];
+  return b;
+}
+
+const setupProjects = (() => {
+  const root = `${homedir()}/Desktop/openvwx-scratch/version-samples`;
+  const found: string[] = [];
+  const walk = (dir: string): void => {
+    for (const name of readdirSync(dir)) {
+      const p = join(dir, name);
+      if (statSync(p).isDirectory()) walk(p);
+      else if (/\.(pla|pln)$/i.test(name)) found.push(p);
+    }
+  };
+  for (const d of [join(root, "pln"), join(root, "plan")]) if (existsSync(d)) walk(d);
+  return found.sort();
+})();
+
+async function readWhole(path: string): Promise<ArchicadRead> {
+  const size = statSync(path).size;
+  const fd = openSync(path, "r");
+  try {
+    return await readArchicad(async (off: number, len: number) => {
+      const b = Buffer.alloc(len);
+      readSync(fd, b, 0, len, off);
+      return new Uint8Array(b.buffer, b.byteOffset, len);
+    }, size);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+{
+  const reads: { name: string; arch: ArchicadRead }[] = [];
+  for (const path of setupProjects) reads.push({ name: path.split("/").pop() ?? path, arch: await readWhole(path) });
+  let firstDiff = "";
+  for (const { name, arch } of reads) {
+    const d = setupSame(`project ${name}`, arch);
+    if (d && !firstDiff) firstDiff = d;
+  }
+  check(firstDiff === "", `archicadSetup: ${reads.length} public projects agree (${firstDiff || "no difference"})`);
+  const minimal = { stories: [], layers: [], surfaces: [], buildingMaterials: [], composites: [], modules: [], lineTypes: [], pens: { modelPens: [] } } as unknown as ArchicadRead["attributes"];
+  const bases = [...reads.map((r) => r.arch.attributes), minimal];
+  let madeDiff = "";
+  for (let c = 0; c < SETUP_CASES; c++) {
+    const d = setupSame(`made-up ${c}`, { attributes: madeUpAttributes(pick(bases)) } as ArchicadRead);
+    if (d && !madeDiff) madeDiff = d;
+  }
+  check(madeDiff === "", `archicadSetup: ${SETUP_CASES} made-up and corrupted attribute sets agree (${madeDiff || "no difference"})`);
+  check(setupStats.compared > 0 && setupStats.handed < setupStats.compared / 4, `archicadSetup: the module takes most setups (${setupStats.handed} handed to the TypeScript, ${setupStats.compared} compared, ${setupStats.bothThrow} where the TypeScript throws too)`);
+}
+
 process.exit(failures ? 1 : 0);
