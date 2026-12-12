@@ -6,7 +6,7 @@
 
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import type { Affine, Attributes, ClassInfo, LayerInfo, ObjectInfo, Pt, Shape, ShapeKind, SymbolInfo } from "@rodeo.build/vwx/types";
+import type { Affine, Attributes, ClassInfo, LayerInfo, Light3D, ObjectInfo, Pt, Shape, ShapeKind, SymbolInfo } from "@rodeo.build/vwx/types";
 import { type DxfGather, type DxfOptions, gatherDxf } from "./dxfGather.ts";
 
 /** A seeded generator (mulberry32): the same seed gives the same numbers on every run. */
@@ -35,7 +35,11 @@ export function makeGather(seed: number, opts: DxfOptions, size: number, plain =
   const ok = (xs: string[]): string[] => (plain ? xs.filter((x) => /^[\x20-\x7e]{1,30}$/.test(x) && x.trim() === x) : xs);
   const layerNames = ok(LAYER_NAMES);
   const symbolNames = ok(SYMBOL_NAMES);
-  const base = gatherDxf(openVwx(blankDrawing("mm"), "made.vwx").doc, opts);
+  const session = openVwx(blankDrawing("mm"), "made.vwx");
+  if (!plain) addFills(session, seed);
+  const base = gatherDxf(session.doc, opts);
+  // the named fills an object's fill pattern can name (as -index), and one no resource has
+  const named = plain ? [] : [...base.resources.filter((x) => x.hatch || x.gradient).map((x) => -x.index), -9999];
   const r = rng(seed);
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)];
   const int = (lo: number, hi: number): number => lo + Math.floor(r() * (hi - lo + 1));
@@ -45,10 +49,12 @@ export function makeGather(seed: number, opts: DxfOptions, size: number, plain =
     ({
       lineStyle: pick([0, 2, -1, -2]),
       lineWeight: pick([0, 0.25, 1, 2.5, 13]),
-      fillPattern: pick([0, 0, 1, 5]),
+      fillPattern: pick([0, 0, 1, 5, ...named]),
       fillFore: pick([0, 7, 255, 256, 257]),
       fillBack: pick([256, 257, 1, 12]),
       penFore: pick([0, 7, 1, 2, 250, 256, 257]),
+      // filled now and then (not in the plain drawings, which are timed as before)
+      ...(plain ? {} : { fillOpacity: pick([0, 1, 1]) }),
     }) as unknown as Attributes;
 
   const layers: LayerInfo[] = [];
@@ -113,6 +119,7 @@ export function makeGather(seed: number, opts: DxfOptions, size: number, plain =
 
   // the layers' objects, a fraction of them symbol instances
   const perLayer = new Map<string, ObjectInfo[]>(layers.map((l) => [l.id, []]));
+  const lights: Light3D[] = [...base.lights];
   const placements: DxfGather["placements"][number][] = [];
   const design = layers.filter((l) => l.kind === "design");
   for (let k = 0; k < size; k++) {
@@ -130,6 +137,8 @@ export function makeGather(seed: number, opts: DxfOptions, size: number, plain =
       placements.push({ symbol: null, id: o.id, at });
     }
     perLayer.get(layer)!.push(o);
+    // a light the drawing places, with a colour or brightness its LIGHT can't keep now and then
+    if (!plain && o.shape?.kind === "light") lights.push(lightOf(o, pick(["#ffcc00", "#FFCC00", "red", ""]), pick([1, 0, 0.5, 50, -1, NaN])));
   }
   for (const s of symbols) {
     for (const o of s.objects) {
@@ -149,7 +158,55 @@ export function makeGather(seed: number, opts: DxfOptions, size: number, plain =
     objects: layers.map((l) => ({ layer: l.id, list: perLayer.get(l.id)! })),
     symbols,
     placements,
+    lights,
   };
+}
+
+/** Named fills for the made-up objects: hatches (one kept on the page) and gradients of 2, 4 and no stops. */
+function addFills(s: ReturnType<typeof openVwx>, seed: number): void {
+  const r = rng(seed ^ 0x5eed);
+  const none = new Map<number, Uint8Array>();
+  for (const page of [false, true]) {
+    const lines = Array.from({ length: 1 + Math.floor(r() * 3) }, () => ({
+      base: { x: r() * 10, y: r() * 10 },
+      period: { x: r() * 5, y: 1 + r() * 5 },
+      offset: { x: r() * 3, y: 1 + r() * 3 },
+      dash: r(),
+      color: Math.floor(r() * 256),
+      weight: Math.floor(r() * 20),
+    }));
+    s.createHatch(`Made hatch ${page ? "page" : "world"}`, { lines, page, background: page ? 0 : 255 } as never, none);
+  }
+  for (const n of [2, 4, 0]) {
+    const stops = Array.from({ length: n }, (_, i) => ({ at: i / Math.max(1, n - 1), color: `#${Math.floor(r() * 0xffffff).toString(16).padStart(6, "0")}`, opacity: 1, midpoint: 0.5 }));
+    try {
+      s.createGradient(`Made gradient ${n}`, stops, none);
+    } catch {
+      // a gradient the editor won't make (no stops) is left out
+    }
+  }
+}
+
+/** A Light3D the drawing places, for a made-up light object. */
+function lightOf(o: ObjectInfo, color: string, brightness: number): Light3D {
+  const at = [1, 2, 3];
+  const down = [0, 0, -1];
+  return {
+    id: o.id,
+    objectId: o.id,
+    layerId: o.layerId,
+    classIndex: o.classIndex,
+    kind: "point",
+    on: true,
+    position: at,
+    direction: down,
+    own: { position: at, direction: down },
+    color,
+    brightness,
+    spread: 1,
+    beam: 0.5,
+    placedBy: "drawing",
+  } as unknown as Light3D;
 }
 
 /** A shape of a kind, with the fields its writer reads, odd numbers now and then. */

@@ -741,21 +741,17 @@ impl Line {
         self.len += 1;
     }
 
+    #[inline]
+    fn bytes(&mut self, b: &[u8]) {
+        self.buf[self.len..self.len + b.len()].copy_from_slice(b);
+        self.len += b.len();
+    }
+
     /// v in decimal, no leading zeros (v = 0 gives "0")
-    fn decimal(&mut self, mut v: u64) {
-        let mut tmp = [0u8; 20];
-        let mut i = tmp.len();
-        loop {
-            i -= 1;
-            tmp[i] = b'0' + (v % 10) as u8;
-            v /= 10;
-            if v == 0 {
-                break;
-            }
-        }
-        for &b in &tmp[i..] {
-            self.byte(b);
-        }
+    fn decimal(&mut self, v: u64) {
+        let mut tmp = [0u8; 40];
+        let i = digits_u64(v, &mut tmp);
+        self.bytes(&tmp[i..]);
     }
 
     fn flush(&self, out: &mut String) {
@@ -947,9 +943,10 @@ fn odd_parts(x: f64) -> (u64, i64) {
     let exp_bits = ((bits >> 52) & 0x7ff) as i64;
     let frac = bits & ((1u64 << 52) - 1);
     let (mut m, mut e) = if exp_bits == 0 { (frac, -1074i64) } else { (frac | (1u64 << 52), exp_bits - 1075) };
-    while m != 0 && m & 1 == 0 {
-        m >>= 1;
-        e += 1;
+    if m != 0 {
+        let z = m.trailing_zeros();
+        m >>= z;
+        e += z as i64;
     }
     (m, e)
 }
@@ -1004,6 +1001,19 @@ fn scaled_round(a: f64, digits: u32) -> u128 {
         }
         return ((num + (1u64 << (sh - 1))) >> sh) as u128;
     }
+    if digits <= 9 {
+        // 10^digits is below 2^32 here: the product in two 64-bit halves, no 128-bit multiply (a call in WebAssembly)
+        let p = POW10[digits as usize];
+        if e >= 0 {
+            // a is a whole number below 1e15 (m << e < 2^50)
+            return mul_small(m << e, p);
+        }
+        let sh = -e;
+        if sh >= 128 {
+            return 0;
+        }
+        return (mul_small(m, p) + (1u128 << (sh - 1))) >> sh;
+    }
     let p = 10u128.pow(digits);
     if e >= 0 {
         // a is a whole number below 1e15: its digits shifted, no rounding
@@ -1016,6 +1026,44 @@ fn scaled_round(a: f64, digits: u32) -> u128 {
     }
     let num = m as u128 * p; // m < 2^53 and p ≤ 10^22, so below 2^127
     (num + (1u128 << (sh - 1))) >> sh
+}
+
+/// x × p exactly, for p below 2^32: each 32-bit half of x times p fits in 64 bits.
+#[inline]
+fn mul_small(x: u64, p: u64) -> u128 {
+    let hi = (x >> 32) * p;
+    let lo = (x & 0xffff_ffff) * p;
+    ((hi as u128) << 32) + lo as u128
+}
+
+/// "00" to "99", two digits a step
+const PAIRS: &[u8; 200] = b"0001020304050607080910111213141516171819\
+2021222324252627282930313233343536373839\
+4041424344454647484950515253545556575859\
+6061626364656667686970717273747576777879\
+8081828384858687888990919293949596979899";
+
+/// v's decimal digits at the end of `tmp`, two a step: where they start.
+#[inline]
+fn digits_u64(mut v: u64, tmp: &mut [u8; 40]) -> usize {
+    let mut i = tmp.len();
+    while v >= 100 {
+        let k = (v % 100) as usize * 2;
+        v /= 100;
+        i -= 2;
+        tmp[i] = PAIRS[k];
+        tmp[i + 1] = PAIRS[k + 1];
+    }
+    if v >= 10 {
+        let k = v as usize * 2;
+        i -= 2;
+        tmp[i] = PAIRS[k];
+        tmp[i + 1] = PAIRS[k + 1];
+    } else {
+        i -= 1;
+        tmp[i] = b'0' + v as u8;
+    }
+    i
 }
 
 /// 10^0 to 10^19, as u64
@@ -1063,15 +1111,7 @@ pub fn push_fixed(out: &mut String, x: f64, digits: u32) {
         let mut tmp = [0u8; 40];
         let mut i = tmp.len();
         if n <= u64::MAX as u128 {
-            let mut v = n as u64;
-            loop {
-                i -= 1;
-                tmp[i] = b'0' + (v % 10) as u8;
-                v /= 10;
-                if v == 0 {
-                    break;
-                }
-            }
+            i = digits_u64(n as u64, &mut tmp);
         } else {
             let mut v = n;
             loop {
@@ -1083,16 +1123,22 @@ pub fn push_fixed(out: &mut String, x: f64, digits: u32) {
                 }
             }
         }
+        // the whole part (0 when the digits are all after the point), then the point and the fraction, padded on
+        // its left with zeros to `digits`
         let dig = &tmp[i..];
         let d = digits as usize;
-        let width = dig.len().max(d + 1);
-        let pad = width - dig.len();
         let mut line = Line { buf: [0; 96], len: 0 };
-        for j in 0..width {
-            if d > 0 && j == width - d {
-                line.byte(b'.');
+        if dig.len() > d {
+            line.bytes(&dig[..dig.len() - d]);
+        } else {
+            line.byte(b'0');
+        }
+        if d > 0 {
+            line.byte(b'.');
+            for _ in dig.len()..d {
+                line.byte(b'0');
             }
-            line.byte(if j < pad { b'0' } else { dig[j - pad] });
+            line.bytes(&dig[dig.len().saturating_sub(d)..]);
         }
         line.flush(out);
         return;

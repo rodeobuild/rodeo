@@ -188,6 +188,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         123..=147 => write_entity_probe::call(op, &input),
         // the whole DXF file from a DxfGather (write_file.rs): the file's parts
         148 => write_file::file_op(input.at(0)),
+        149 => write_file::file_report_op(input.at(0)),
         _ => Err(format!("no operation {op}")),
     }
 }

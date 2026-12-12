@@ -446,6 +446,14 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
     const newFixed = best(() => run(46, [mixed, 3]));
     check(oldFixed.value === lengthFixed && newFixed.value === lengthFixed, `toFixed(3) of a million mixed numbers: the same lengths (${lengthFixed.toLocaleString("en")} characters)`);
     console.log(`     a million mixed numbers, toFixed(3): TypeScript ${msTsFixed.toFixed(0)} ms, module to_fixed (old) ${oldFixed.ms.toFixed(0)} ms, push_fixed ${newFixed.ms.toFixed(0)} ms`);
+    // six digits, as the DXF writer writes its numbers
+    const lengthFixed6 = mixed.reduce((n, x) => n + x.toFixed(6).length, 0);
+    t = performance.now();
+    mixed.reduce((n, x) => n + x.toFixed(6).length, 0);
+    const msTsFixed6 = performance.now() - t;
+    const newFixed6 = best(() => run(46, [mixed, 6]));
+    check(newFixed6.value === lengthFixed6, `toFixed(6) of a million mixed numbers: the same lengths (${lengthFixed6.toLocaleString("en")} characters)`);
+    console.log(`     a million mixed numbers, toFixed(6): TypeScript ${msTsFixed6.toFixed(0)} ms, push_fixed ${newFixed6.ms.toFixed(0)} ms`);
   }
   const lists = Array.from({ length: 2000 * rounds }, () => Array.from({ length: int(6) }, () => (rand() < 0.1 ? pick([NaN, Infinity, -Infinity, -0, 0]) : double())));
   same("Math.hypot", run(12, lists), lists.map((l) => Math.hypot(...l)), lists);

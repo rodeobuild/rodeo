@@ -37,7 +37,9 @@ import { type DxfGradient, type Loop, type PatternLineDxf, dxfGradientOf, fillLo
 import { hatchFamilies } from "@rodeo.build/vwx/hatchLines";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
-import { type Model3D, modelOf } from "@rodeo.build/vwx/scene3d";
+import { type Model3D, type ModelObject, modelOf } from "@rodeo.build/vwx/scene3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { type DxfGather, type DxfOptions, type DxfSource, type DxfVersion, DXF_DEFAULT, DXF_VERSIONS, dxfSourceOf, dxfSourceOfDocument, gatherDxf, pickLayers } from "./dxfGather.ts";
 export { DXF_DEFAULT, DXF_VERSIONS, type DxfOptions, type DxfVersion } from "./dxfGather.ts";
 import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
@@ -86,7 +88,48 @@ export function exportDxf(doc: VwxDocument, opts: DxfOptions = {}): string {
  * layer. `version` picks the DXF version written, R12 by default.
  */
 export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[] {
-  return exportDxfPartsTs(doc, opts);
+  const g = gatherDxf(doc, opts);
+  if (moduleWrites(g)) {
+    // dxf.wasm writes the same parts and counts the same report (operation 149); without it, the TypeScript
+    const got = wasm.call(149, [g]);
+    if (got !== NO_WASM) {
+      const [parts, notes] = got as [string[], [string, number][]];
+      if (opts.report) for (const [why, n] of notes) opts.report[why] = (opts.report[why] ?? 0) + n;
+      return parts;
+    }
+  }
+  return dxfFromGather(g, opts.report);
+}
+
+/**
+ * The gate's measure: a drawing whose 3D mesh has at least this many floats per object (on its layers and in its symbols)
+ * is written in dxf.wasm. Below it the gather crossing into the module costs more than the module saves: a drawing of
+ * many plain objects is written in the TypeScript, unchanged. Fitted 2026-12-12 on dxfExportRoute.check.ts's timings of
+ * the public samples: the module wins from 260 floats per object (Entertainment_CatProps, 2.6 ms against 5.5; bedlam-v2
+ * at 469, 311 against 916) and loses at 21 (bedlam's floor-plan, 22 against 18) and on drawings with no mesh (the made-up
+ * 200,000 objects, 1,052 against 598). 100 sits between the two with room either side; refit it there when the writer
+ * or the crossing changes.
+ */
+export const MODULE_MESH_PER_OBJECT = 100;
+
+/** What the route's gate reads of a gather: its objects (on its layers and in its symbols) and its 3D mesh's floats. */
+export function gateMeasures(g: DxfGather): { objects: number; mesh: number } {
+  let objects = 0;
+  for (const l of g.objects) objects += l.list.length;
+  for (const s of g.symbols) objects += s.objects.length;
+  let mesh = 0;
+  const add = (list: readonly ModelObject[]): void => {
+    for (const o of list) for (const p of o.pieces) mesh += p.triangles.length;
+  };
+  for (const l of g.model.layers) add(l.objects);
+  for (const s of g.model.symbols ?? []) add(s.objects);
+  return { objects, mesh };
+}
+
+/** Whether exportDxfParts writes this gather in dxf.wasm (see MODULE_MESH_PER_OBJECT). */
+export function moduleWrites(g: DxfGather): boolean {
+  const m = gateMeasures(g);
+  return m.mesh >= MODULE_MESH_PER_OBJECT * Math.max(1, m.objects);
 }
 
 /** exportDxfParts by way of the gather: what the document gives (gatherDxf), then the file written from that alone (dxfFromGather). */

@@ -1,5 +1,5 @@
 //! The whole DXF file (write.ts's writeDxfParts, modernFile, openTable, tables, blocks and layouts), step for step, from the
-//! gathered DxfGather (write_gather.rs) alone: operation 148 gives the file's parts, which join to dxfFromGather's text and
+//! gathered DxfGather (write_gather.rs) alone: operation 148 gives the file's parts (149 the parts and the report's counts), which join to dxfFromGather's text and
 //! are cut as its parts are cut. The entity writers are in write_entities.rs and write_dims.rs, the placements in
 //! write_model.rs. A document is never asked anything here: every answer is in the gather, and a question it did not
 //! gather is handed to the TypeScript (to_typescript), never guessed.
@@ -206,6 +206,8 @@ struct File<'g> {
     entities: Writer,
     ltypes: LineTypes,
     boxes: Vec<BBox>,
+    /// the report's counts (write.ts's note), by reason in the order first noted
+    notes: Vec<(&'static str, f64)>,
     drawn_on: HashSet<String>,
     /// the 3D layers beside each plan layer, "<layer>-3D"
     layers3d: Vec<(String, DxfLayer)>,
@@ -273,6 +275,7 @@ impl<'g> File<'g> {
             entities: Writer::new(ctx.clone(), false),
             ltypes: LineTypes::new(g, ctx.clone()),
             boxes: Vec::new(),
+            notes: Vec::new(),
             drawn_on: HashSet::new(),
             layers3d: Vec::new(),
             layers3d_index: HashMap::new(),
@@ -409,17 +412,29 @@ impl<'g> File<'g> {
         Ok(i)
     }
 
+    /// note: one more of a reason in the report.
+    fn note(&mut self, reason: &'static str) {
+        match self.notes.iter_mut().find(|(r, _)| *r == reason) {
+            Some((_, n)) => *n += 1.0,
+            None => self.notes.push((reason, 1.0)),
+        }
+    }
+
     /// dxfGather's colour of a fill, and the hatch and gradient resource a fill names (write.ts's namedFill).
     fn named_fill(&mut self, w: &mut Writer, obj: &Obj<'g>, shape: &Shape, layer: &str, scale: f64) -> R<()> {
         let g = self.g;
         let Some(a) = obj.attrs else { return Ok(()) };
-        let Some(&ri) = self.fills.get(&num_key(-an(a, "fillPattern"))) else { return Ok(()) };
+        let Some(&ri) = self.fills.get(&num_key(-an(a, "fillPattern"))) else {
+            self.note("named hatch or gradient fill with no resource (outline only)");
+            return Ok(());
+        };
         let res = &g.resources[ri].1;
         let Some(loops) = fill_loops(shape)? else { return Ok(()) };
         let b = shape_bounds(shape);
         let fill_map = obj.fill_map.map(FillMapping::from_value);
         if let Some(hatch_v) = res.hatch {
             if self.ctx.is_none() {
+                self.note("named hatch (outline only: R12 has no HATCH)");
                 return Ok(());
             }
             let ground = self.color(num_of(field(hatch_v, "background")))?;
@@ -441,10 +456,16 @@ impl<'g> File<'g> {
         if let Some(stops) = res.gradient {
             let version = self.version.as_deref().unwrap_or("");
             if self.ctx.is_none() || js::to_number(version) < 2004.0 {
+                self.note("gradient fill before 2004 (outline only)");
                 return Ok(());
             }
-            let Some(b) = b else { return Ok(()) };
-            let Some(gr) = dxf_gradient_of(items(stops), fill_map.as_ref(), &b) else { return Ok(()) };
+            let Some(gr) = b.and_then(|b| dxf_gradient_of(items(stops), fill_map.as_ref(), &b)) else {
+                self.note("gradient fill with no stops (outline only)");
+                return Ok(());
+            };
+            if num_of(field(&gr, "dropped")) > 0.0 {
+                self.note("gradient middle stops left out (DXF gradients have two colours)");
+            }
             let c1 = text(field(field(&gr, "colour1"), "color"))?;
             let c2 = text(field(field(&gr, "colour2"), "color"))?;
             w.pen = Some(Ink { rgb: rgb_of(&c1), mils: None });
@@ -461,11 +482,19 @@ impl<'g> File<'g> {
             Some(c) => js::to_number(&c.version) < 2007.0,
         };
         if too_old {
+            self.note("light (no light entity before AutoCAD 2007)");
             return Ok(false);
         }
         let g = self.g;
-        let Some(&li) = self.lights_by_object.get(&obj.id) else { return Ok(false) };
+        let Some(&li) = self.lights_by_object.get(&obj.id) else {
+            self.note("light in a symbol or a group (left out)");
+            return Ok(false);
+        };
         let f = dxf_light_of(g.lights[li]);
+        for n in items(field(&f, "notes")) {
+            let reason = light_note(&text(n)?)?;
+            self.note(reason);
+        }
         w.pen = None;
         start(w, "LIGHT", layer, None, Some("AcDbLight"));
         let index = aci_of(num_of(field(&f, "rgb")));
@@ -518,9 +547,11 @@ impl<'g> File<'g> {
                 };
                 if let (Some((css, pattern)), Some(loops)) = (&fill, &loops) {
                     if self.ctx.is_none() {
-                        // solid fill in R12: outline only
+                        self.note("solid fill in R12 (outline only: R12 has no HATCH)");
                     } else {
-                        let _ = pattern;
+                        if *pattern {
+                            self.note("hatch pattern fill (written solid in its mix colour)");
+                        }
                         w.pen = Some(Ink { rgb: rgb_of(css), mils: None });
                         hatch(w, loops, layer);
                     }
@@ -561,8 +592,17 @@ impl<'g> File<'g> {
     /// addViewports: a sheet's plan viewports as VIEWPORT entities on its paper, after the objects.
     fn add_viewports(&mut self, target: &mut Writer, layer: &Layer) -> R<()> {
         let g = self.g;
-        let (plans, _not_plans) = paper_viewports_of(g, &layer.id)?;
+        let (plans, not_plans) = paper_viewports_of(g, &layer.id)?;
+        if not_plans != 0 {
+            self.note("viewport that is not a plan (left out)");
+        }
         for (i, v) in plans.iter().enumerate() {
+            if v.outline {
+                self.note("viewport cropped to a shape (drawn as its box)");
+            }
+            if v.turned {
+                self.note("viewport turned on its sheet (drawn square-on)");
+            }
             let width = v.box_.x1 - v.box_.x0;
             let height = v.box_.y1 - v.box_.y0;
             let frozen = self.frozen_layers(v)?;
@@ -781,6 +821,7 @@ impl<'g> File<'g> {
                     pieces += 1;
                     continue;
                 }
+                self.note("3D symbol placed flat inside a 3D block (skewed)");
             }
             for leaf in leaves_of(&g.model, &[obj], &IDENTITY) {
                 let layer = if self.by_class {
@@ -956,7 +997,8 @@ impl<'g> File<'g> {
                 }
                 let Some(shape) = obj.shape.as_ref() else { continue };
                 if shape.kind == "image" {
-                    continue; // a picture is left out, as the note says
+                    self.note("picture left out (IMAGE needs its picture file beside the DXF)");
+                    continue;
                 }
                 let layer_name = if self.by_class { self.class_layer(&obj.class_name)? } else { dxf_layer.clone() };
                 if !self.draw_object(&mut target, obj, shape, &layer_name, scale)? {
@@ -1000,6 +1042,7 @@ impl<'g> File<'g> {
                         insert3(&mut entities, &bname, &lname, &at);
                         continue;
                     }
+                    self.note("3D symbol placed flat (skewed)");
                 }
                 // the pieces written flat: each on its own class's or the object's 3D layer
                 for leaf in leaves_of(&g.model, &[obj], &IDENTITY) {
@@ -1378,7 +1421,27 @@ pub fn file_op(input: &Value) -> R<Value> {
     let g = crate::write_gather::gather_of(input)?;
     let mut f = File::new(&g)?;
     let parts = f.write_file()?;
-    Ok(Value::Arr(parts.iter().map(|p| js::string_from_utf16(p)).collect()))
+    Ok(Value::Arr(parts.iter().map(|p| part_value(p)).collect()))
+}
+
+/// The file's parts and its report (op 149, what exportDxfParts gives with `report`): [parts, [[reason, count], ...]],
+/// the reasons in the order write.ts first notes them, so adding them to a report in turn keeps its keys' order.
+pub fn file_report_op(input: &Value) -> R<Value> {
+    let g = crate::write_gather::gather_of(input)?;
+    let mut f = File::new(&g)?;
+    let parts = f.write_file()?;
+    let notes = f.notes.iter().map(|(r, n)| Value::Arr(vec![Value::Str((*r).to_string()), Value::Num(*n)])).collect();
+    Ok(Value::Arr(vec![Value::Arr(parts.iter().map(|p| part_value(p)).collect()), Value::Arr(notes)]))
+}
+
+/// A light's note (dxfLightOf's notes) as the reason it is.
+fn light_note(n: &str) -> R<&'static str> {
+    const LIGHT_NOTES: [&str; 3] = [
+        "light colour not #rrggbb (written as black)",
+        "light at 0 % brightness (written as a tiny intensity: the reader would read 0 as 100 %)",
+        "light brightness over 1000 % (written as 1000 %: a LIGHT reads only up to that)",
+    ];
+    LIGHT_NOTES.iter().copied().find(|r| *r == n).ok_or_else(|| to_typescript("a light note the writer does not know"))
 }
 
 impl LineTypes {
@@ -1400,3 +1463,16 @@ impl LineTypes {
     }
 }
 
+
+/// A part's text as string_from_utf16 gives it, an ASCII part (most of a DXF file) copied unit for byte without the
+/// general decoder.
+fn part_value(units: &[u16]) -> Value {
+    if units.iter().all(|&u| u < 0x80) {
+        // every unit is below 0x80, so the bytes are the text's UTF-8
+        let bytes: Vec<u8> = units.iter().map(|&u| u as u8).collect();
+        if let Ok(s) = String::from_utf8(bytes) {
+            return Value::Str(s);
+        }
+    }
+    js::string_from_utf16(units)
+}

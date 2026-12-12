@@ -75,6 +75,8 @@ let combos = 0;
 let parts = 0;
 let bytes = 0;
 let handed = 0;
+/** the report's reasons noted over every combination, with their counts (op 149 is compared on each) */
+const noted = new Map<string, number>();
 const started = Date.now();
 
 function compare(doc: VwxDocument, opts: DxfOptions, what: string): void {
@@ -96,6 +98,15 @@ function compareGather(gather: DxfGather, opts: DxfOptions, what: string): void 
     return;
   }
   const d = Array.isArray(got) ? diffParts(got as string[], expected) : "not an array of parts";
+  // op 149: the same parts and the report's counts, its reasons in the order the TypeScript first notes them
+  const reportTs: Record<string, number> = {};
+  dxfFromGather(gather, reportTs);
+  const [parts149, notes149] = wasm.strict(149, [gather]) as [string[], [string, number][]];
+  const reportMod: Record<string, number> = {};
+  for (const [why, n] of notes149) reportMod[why] = (reportMod[why] ?? 0) + n;
+  const dReport = diffParts(parts149, expected) || (JSON.stringify(Object.entries(reportMod)) === JSON.stringify(Object.entries(reportTs)) ? "" : `report ${JSON.stringify(reportMod)} is not ${JSON.stringify(reportTs)}`);
+  for (const [why, n] of Object.entries(reportTs)) noted.set(why, (noted.get(why) ?? 0) + n);
+  check(dReport === "", `${what} op 149 parts and report${dReport ? `: ${dReport}` : ""}`);
   combos++;
   parts += expected.length;
   bytes += expected.reduce((n, p) => n + p.length, 0);
@@ -168,6 +179,7 @@ for (const [what, g] of timings) {
   console.log(`time ${what}: TypeScript ${ts.toFixed(0)} ms, module ${mod.toFixed(0)} ms (module ${(mod / ts).toFixed(2)}x of TypeScript; of which copying the gather in ${copy.toFixed(0)} ms)`);
 }
 
+console.log(`     the report's reasons seen: ${[...noted].map(([why, n]) => `${why} × ${n}`).join("; ") || "none"}`);
 check(combos > 0, `${combos} combinations compared over ${files} sample files, the blank drawing and ${MADE} made-up drawings (${unreadable} not Vectorworks files, left out; ${handed} handed to the TypeScript), ${parts} parts, ${(bytes / 1e6).toFixed(1)} MB of text`);
 console.log(`${((Date.now() - started) / 1000).toFixed(1)} s`);
 if (failures) {

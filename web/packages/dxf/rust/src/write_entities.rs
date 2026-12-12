@@ -77,10 +77,19 @@ impl Writer {
 
     /// `pair(code, value)`: the code and the value, each on a line.
     pub fn pair(&mut self, code: &str, value: &str) {
-        self.buf.extend(code.encode_utf16());
+        self.push_text(code);
         self.end_line();
-        self.buf.extend(value.encode_utf16());
+        self.push_text(value);
         self.end_line();
+    }
+
+    /// A text's UTF-16 units onto the pairs: an ASCII text byte for byte (the same units, without decoding UTF-8).
+    fn push_text(&mut self, text: &str) {
+        if text.is_ascii() {
+            self.buf.extend(text.bytes().map(u16::from));
+        } else {
+            self.buf.extend(text.encode_utf16());
+        }
     }
 
     /// `pair(code, num(v))`, with the number's text written straight into the pairs.
@@ -106,7 +115,7 @@ impl Writer {
 
     /// the code, and the number text in `scratch` (ASCII), each on a line
     fn pair_scratch(&mut self, code: &str) {
-        self.buf.extend(code.encode_utf16());
+        self.push_text(code);
         self.end_line();
         self.buf.extend(self.scratch.bytes().map(u16::from));
         self.end_line();
@@ -114,7 +123,7 @@ impl Writer {
 
     /// `pair(code, value)` for a value in UTF-16 units (a text that may hold a half surrogate pair).
     pub fn pair_units(&mut self, code: &str, value: &[u16]) {
-        self.buf.extend(code.encode_utf16());
+        self.push_text(code);
         self.end_line();
         self.buf.extend_from_slice(value);
         self.end_line();

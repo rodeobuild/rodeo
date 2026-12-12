@@ -34,12 +34,27 @@ const TWO_PI: f64 = 2.0 * std::f64::consts::PI;
 const QUARTER_TURN_ANGLE: f64 = std::f64::consts::PI / 8.0;
 const ELLIPSE_STEPS: usize = 64;
 
+thread_local! {
+    /// aciOf's answers by colour (write.ts's aciCache): the search below runs once a colour, as the TypeScript's does.
+    static ACI_CACHE: std::cell::RefCell<HashMap<i32, f64>> = std::cell::RefCell::new(HashMap::new());
+}
+
 /// The AutoCAD index colour nearest a colour (aciOf): 7 for black and white, else the first of 1..255 (not 7) at the
-/// least distance in the colour's red, green and blue.
+/// least distance in the colour's red, green and blue. Kept by colour: the answer depends on its int32 alone.
 pub fn aci_of(rgb: f64) -> f64 {
     if rgb == 0.0 || rgb == 16777215.0 {
         return 7.0;
     }
+    let key = js::to_int32(rgb);
+    if let Some(hit) = ACI_CACHE.with(|c| c.borrow().get(&key).copied()) {
+        return hit;
+    }
+    let best = aci_search(rgb);
+    ACI_CACHE.with(|c| c.borrow_mut().insert(key, best));
+    best
+}
+
+fn aci_search(rgb: f64) -> f64 {
     let r = (js::to_int32(rgb) >> 16) & 0xff;
     let g = (js::to_int32(rgb) >> 8) & 0xff;
     let b = js::to_int32(rgb) & 0xff;
