@@ -15,6 +15,8 @@ use rodeo_format::Value;
 /// The text argument as UTF-16 code units: a Rust string's units, or the units a string with a lone surrogate holds.
 fn units_of(v: &Value) -> Vec<u16> {
     match v {
+        // ASCII (most files) widens byte by byte, which the compiler vectorises
+        Value::Str(s) if s.is_ascii() => s.bytes().map(u16::from).collect(),
         Value::Str(s) => s.encode_utf16().collect(),
         Value::Str16(u) => u.clone(),
         _ => Vec::new(),

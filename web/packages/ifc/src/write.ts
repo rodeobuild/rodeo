@@ -276,25 +276,58 @@ export const MODULE_MESH_FLOATS = 500_000;
 
 /**
  * The IFC file in pieces, which join to the text exportIfc gives. A drawing whose meshes on the layers hold
- * MODULE_MESH_FLOATS numbers or more is written by ifc.wasm (op 100, the same text): below that the module's fixed cost,
- * the gathered objects' copy in (17 to 29 ms on the public samples), is more than the TypeScript's whole run (on bedlam
- * v2's meshes, 246,708 numbers: 52 ms against 56; all 4,029,552: 1,074 ms against 499). The module hands a case it
- * doesn't write back (a lone surrogate, a GUID pool that runs short), and it is written by the TypeScript.
+ * MODULE_MESH_FLOATS numbers or more, and MODULE_FLOATS_PER_OBJECT for each object on them, is written by ifc.wasm
+ * (op 100, the same text; moduleWritesIfc). Below that the module's fixed cost, the gathered objects' copy in, is more
+ * than it gains on the meshes (on bedlam v2's first 250,488 mesh numbers: 62 ms against 52; all 4,029,552: 509 against
+ * 1,074). The module hands back a case it doesn't write (a lone surrogate, a GUID pool that runs short), and the
+ * TypeScript writes it.
  */
 export function exportIfcParts(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now = new Date(), version: IfcVersion = IFC_DEFAULT): string[] {
-  if (wasm.inUse()) {
-    let floats = 0;
-    for (const m of doc.model3d()) if (layerIds.has(m.layerId)) floats += m.triangles.length;
-    if (floats >= MODULE_MESH_FLOATS) {
-      const input = gatherIfc(doc, layerIds, fileName, now, version, null);
-      // the module takes its GUIDs from a pool of random bytes: enough for a dozen a mesh and object (a pool that runs
-      // short is handed back, and the TypeScript writes the file)
-      input.guidPool = randomPool(16 * (12 * (input.meshes.length + input.entries.length) + 4096));
-      const out = wasm.call(100, input);
-      if (out !== NO_WASM) return out as string[];
-    }
+  if (wasm.inUse() && moduleWritesIfc(ifcMeshFloats(doc, layerIds), ifcLayerObjects(doc, layerIds))) {
+    const input = gatherIfc(doc, layerIds, fileName, now, version, null);
+    input.guidPool = guidPoolFor(input);
+    const out = wasm.call(100, input);
+    if (out !== NO_WASM) return out as string[];
   }
   return exportIfcPartsTs(doc, layerIds, fileName, now, version);
+}
+
+/** What the route's gate reads: the numbers in the meshes on the layers (nine a triangle). */
+export function ifcMeshFloats(doc: VwxDocument, layerIds: ReadonlySet<string>): number {
+  let floats = 0;
+  for (const m of doc.model3d()) if (layerIds.has(m.layerId)) floats += m.triangles.length;
+  return floats;
+}
+
+/** What the route's gate reads too: the objects on the layers (objects(layerId), as the gather lists them). */
+export function ifcLayerObjects(doc: VwxDocument, layerIds: ReadonlySet<string>): number {
+  let n = 0;
+  for (const id of layerIds) n += doc.objects(id).length;
+  return n;
+}
+
+/**
+ * The mesh numbers a drawing needs for each object on the layers before ifc.wasm writes it. The module gains about
+ * 0.15 µs a mesh number over the TypeScript (bedlam v2, made-up terrain), and its copy in costs about 2 to 4.5 µs an
+ * object (the objects and the entries the writer reads by id: 97 ms against 44 on a public sample of 15,946 objects and
+ * 6,192 mesh numbers), so it wins from about 30 numbers an object; 80 keeps a margin.
+ */
+export const MODULE_FLOATS_PER_OBJECT = 80;
+
+/**
+ * The route's gate: whether ifc.wasm writes a drawing whose meshes on the layers hold `floats` numbers, with `objects`
+ * objects on those layers (ifcExportRoute.check.ts times both writers either side of it).
+ */
+export function moduleWritesIfc(floats: number, objects: number): boolean {
+  return floats >= MODULE_MESH_FLOATS && floats >= MODULE_FLOATS_PER_OBJECT * objects;
+}
+
+/**
+ * The random bytes the module draws its GUIDs from: enough for a dozen a mesh and object (a pool that runs short is
+ * handed back, and the TypeScript writes the file).
+ */
+export function guidPoolFor(input: IfcInput): Uint8Array {
+  return randomPool(16 * (12 * (input.meshes.length + input.entries.length) + 4096));
 }
 
 /**

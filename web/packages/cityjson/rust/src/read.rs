@@ -9,8 +9,63 @@ use rodeo_citygml::read::{class_by_normal, clean_ring, colour_named, is_building
 use rodeo_citygml::tree::{part_value, tree_top, Part, Rgb};
 use rodeo_format::{js, Obj, Value};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 const EARTH_RADIUS: f64 = 6378137.0;
+
+/// A fast hasher (FxHash's step) for the reader's maps: their keys come from one file, and no output depends on a map's
+/// order (each keeps its insertion order beside it), so SipHash's resistance to chosen keys buys nothing here.
+#[derive(Default, Clone, Copy)]
+struct Fx(u64);
+
+impl Fx {
+    #[inline]
+    fn add(&mut self, w: u64) {
+        self.0 = (self.0.rotate_left(5) ^ w).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+impl Hasher for Fx {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        let mut chunks = bytes.chunks_exact(8);
+        for c in &mut chunks {
+            self.add(u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]));
+        }
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            let mut b = [0u8; 8];
+            b[..rest.len()].copy_from_slice(rest);
+            self.add(u64::from_le_bytes(b) ^ ((rest.len() as u64) << 59));
+        }
+    }
+    #[inline]
+    fn write_u8(&mut self, i: u8) {
+        self.add(i as u64);
+    }
+    #[inline]
+    fn write_u16(&mut self, i: u16) {
+        self.add(i as u64);
+    }
+    #[inline]
+    fn write_u32(&mut self, i: u32) {
+        self.add(i as u64);
+    }
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.add(i);
+    }
+    #[inline]
+    fn write_usize(&mut self, i: usize) {
+        self.add(i as u64);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+type FxMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
 
 // ---- JavaScript's reads of a JSON value ----
 
@@ -140,7 +195,7 @@ fn city_objects_of(d: &J) -> Vec<(&[u16], &J)> {
 struct Rec {
     keys: Vec<String>,
     vals: Vec<f64>,
-    at: HashMap<String, usize>,
+    at: FxMap<String, usize>,
 }
 
 impl Rec {
@@ -204,9 +259,11 @@ struct Stats {
 
 struct Out {
     buckets: Vec<Bucket>,
-    index: HashMap<Text, usize>,
+    index: FxMap<Text, usize>,
     /// a colour's text in a bucket key, by its channels' bits
-    colour_keys: HashMap<[u64; 3], Text>,
+    colour_keys: FxMap<[u64; 3], Text>,
+    /// a surface kind's text and its colour by name (colour_named), by the kind
+    kinds: FxMap<Text, (String, Option<Rgb>)>,
     points: Vec<(V3, Text)>,
     lines: Vec<(Vec<f64>, Text)>,
     skipped: Rec,
@@ -331,7 +388,7 @@ fn prop(name: &[u16], kind: &str, value: Value) -> Value {
 }
 
 /// rootOf: the root of an object's parents chain (its own id when it has no parent in the file).
-fn root_of<'a>(id: &'a [u16], objects: &HashMap<&'a [u16], &'a J>) -> &'a [u16] {
+fn root_of<'a>(id: &'a [u16], objects: &FxMap<&'a [u16], &'a J>) -> &'a [u16] {
     let mut cur: &'a [u16] = id;
     for _ in 0..32 {
         let parent: Option<&'a [u16]> = match member(objects.get(cur).copied(), "parents") {
@@ -547,7 +604,7 @@ fn read_model(text: &[u16]) -> Result<(Value, Value), String> {
     }
 
     // The objects of every document, by id, for the parents chains (a later document's object replaces an earlier one's).
-    let mut objects: HashMap<&[u16], &J> = HashMap::new();
+    let mut objects: FxMap<&[u16], &J> = FxMap::default();
     for d in &docs {
         for (id, o) in city_objects_of(d) {
             objects.insert(id, o);
@@ -556,8 +613,9 @@ fn read_model(text: &[u16]) -> Result<(Value, Value), String> {
 
     let mut out = Out {
         buckets: Vec::new(),
-        index: HashMap::new(),
-        colour_keys: HashMap::new(),
+        index: FxMap::default(),
+        colour_keys: FxMap::default(),
+        kinds: FxMap::default(),
         points: Vec::new(),
         lines: Vec::new(),
         skipped: Rec::default(),
@@ -872,6 +930,8 @@ fn emit(out: &mut Out, g: &J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem:
     leaves_of(boundaries, mat_theme, depth, &mut mat_leaves);
 
     let ring_pts = |r: Option<&J>| -> Vec<V3> { arr(r).iter().filter_map(|i| if let J::Num(n) = i { at(*n) } else { None }).collect() };
+    let mut key: Text = Vec::new();
+    let mut normal_kind: Text;
     for (n, &(rings_j, value)) in leaves.iter().enumerate() {
         let rings = arr(Some(rings_j));
         let outer = match clean_ring(&ring_pts(rings.first())) {
@@ -894,57 +954,66 @@ fn emit(out: &mut Out, g: &J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem:
             continue;
         }
         let outer = &ring.outer;
-        let sem_type: Option<Text> = match value {
+        let sem_type: Option<&Text> = match value {
             Some(J::Num(f)) => at_idx(surfaces, *f).and_then(|s| match member(Some(s), "type") {
-                Some(J::Str(t)) => Some(t.clone()),
+                Some(J::Str(t)) => Some(t),
                 _ => None,
             }),
             _ => None,
         };
-        let kind: Text = match &sem_type {
-            Some(t) => t.clone(),
+        let kind: &[u16] = match sem_type {
+            Some(t) => t,
             None => {
                 if info.building {
-                    a(class_by_normal(unit(&newell(outer))[2]))
+                    normal_kind = a(class_by_normal(unit(&newell(outer))[2]));
+                    &normal_kind
                 } else {
-                    info.cls.clone()
+                    &info.cls
                 }
             }
         };
-        let kind_s = lossy(&kind);
+        // the kind's text and named colour, made once per kind
+        if !out.kinds.contains_key(kind) {
+            let s = lossy(kind);
+            let c = colour_named(&s);
+            out.kinds.insert(kind.to_vec(), (s, c));
+        }
+        let (kind_s, named) = &out.kinds[kind];
         let mat_idx = match mat_leaves.get(n) {
             Some((_, Some(J::Num(f)))) => Some(*f),
             _ => None,
         };
         let color: Option<Rgb> = match mat_idx.and_then(|f| at_idx(materials, f)) {
             Some(c) => Some(*c),
-            None => colour_named(&kind_s),
+            None => *named,
         };
-        out.stats.surfaces_by_kind.add(&kind_s, 1.0);
-        if let Some(t) = &sem_type {
-            out.stats.semantic_kinds.add(&lossy(t), 1.0);
+        out.stats.surfaces_by_kind.add(kind_s, 1.0);
+        if sem_type.is_some() {
+            // the semantic kind is the kind itself
+            out.stats.semantic_kinds.add(kind_s, 1.0);
         }
         out.stats.triangles += faces.len() as f64;
         // the bucket's key, as the TypeScript builds it: top, own, kind and the colour's text, which is cached per colour
-        let mut key: Text = info.top.clone();
+        key.clear();
+        key.extend_from_slice(&info.top);
         key.push(1);
         key.extend_from_slice(&info.own);
         key.push(1);
-        key.extend_from_slice(&kind);
+        key.extend_from_slice(kind);
         key.push(1);
         if let Some(c) = color {
             let bits = [(c.r + 0.0).to_bits(), (c.g + 0.0).to_bits(), (c.b + 0.0).to_bits()];
             let text = out.colour_keys.entry(bits).or_insert_with(|| txt(&format!("{},{},{}", js::num_to_string(c.r), js::num_to_string(c.g), js::num_to_string(c.b))));
             key.extend_from_slice(text);
         }
-        match out.index.get(&key).copied() {
+        match out.index.get(key.as_slice()).copied() {
             Some(i) => out.buckets[i].faces.extend(faces),
             None => {
                 let mut name = info.own.clone();
                 name.push(32);
-                name.extend_from_slice(&kind);
-                out.index.insert(key, out.buckets.len());
-                out.buckets.push(Bucket { name, group: info.top.clone(), tag: kind, color, extras: info.extras.clone(), faces });
+                name.extend_from_slice(kind);
+                out.index.insert(key.clone(), out.buckets.len());
+                out.buckets.push(Bucket { name, group: info.top.clone(), tag: kind.to_vec(), color, extras: info.extras.clone(), faces });
             }
         }
     }

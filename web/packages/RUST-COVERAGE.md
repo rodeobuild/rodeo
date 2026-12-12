@@ -48,12 +48,12 @@ four kinds:
 
 | Export | Op | Measured |
 |---|---|---|
-| pdf `exportPdf` | 202, 210 | the writer 4.1 ms against 0.43 on a 100,000-object page; the drawing no faster than the TypeScript after 61.5 MB of copy-in |
+| pdf `exportPdf` | 202, 210 | the writer 4.1 ms against 0.43 on a 100,000-object page; the drawing no faster than the TypeScript after 61.5 MB of copy-in. Profiled 2026-12-12 (200,000 made-up objects): op 210 takes 1,003 ms against the TypeScript drawing's 620, of which 270 encode its 38 MB input and about 130 decode it; the Rust drawing itself is about 486 against drawItems' 544. Halving it still leaves the module path about 800 ms against 718, so the fix is a gather in Rust from the held drawing, not this crate. Op 202 should run in the same call as 210, never alone (97 ms against 4) |
 | svg `exportSvg`, `exportSvgParts` | 30 | 21.9 ms against 3.1 on the largest public sample; faster only on 100,000 made-up hatched objects (6.1 s against 8.3) |
 | gltf `exportGlb` | 5 | slower on a large drawing |
 | step `exportStep` | 50 | 897 ms against 818 on the largest public sample |
 | step `exportIges` | 51 | 1.9 s against 1.5 on 96,000 triangles |
-| cityjson `parseCityJson`, `readCityJson` | 0, 1 | 1.7 s against 0.9 on a made-up 27.6 MB file (the module's JSON reader against V8's `JSON.parse`) |
+| cityjson `parseCityJson`, `readCityJson` | 0, 1 | 1.7 s against 0.9 on a made-up 27.6 MB file when first measured. Profiled 2026-12-12 and made faster in its own crate (a fast hasher, the kind's text once per kind, the text widened without UTF-8): op 0 about 950 ms against 710 to 760. The crate's read is about 645 of it (JSON parse 135, the same as V8's JSON.parse; emit 222 of which earcut 78; the parts 64; freeing the trees 80); the crossing is about 270 more (the text in, and 61 MB of number[][] faces and 120,000 parts out). The reader's answer is many small objects, so the crossing alone is more than any margin the crate could reach |
 | kml `kmlDocument` | 4 | 1.9 s against 1.3 on 300,000 triangles |
 | rvt `readRevit` | 41 | 5.3 ms against 1.1 on a 30 MB sample (the bytes' copy) |
 | dxf `parseDxf` with xrefs, `dxfSource` | 0, 60 | the module's second reading and the copy of every entity the xrefs draw |
@@ -289,8 +289,8 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | ifc | `isIfcJsonHead` | TypeScript only | - | Yes | Tiny header sniff. |
 | ifc | `parseIfc` | TypeScript only | - | No | web-ifc (passed in as reader) does the geometry; TS builds the parts. Plain function, not async. |
 | ifc | `releaseIfc` | TypeScript only | - | No | web-ifc teardown. |
-| ifc | `exportIfc` | routed (gated) | 100 | Yes | Through exportIfcParts: the module from 500,000 mesh numbers (MODULE_MESH_FLOATS). |
-| ifc | `exportIfcParts` | routed (gated) | 100 | Yes | The module from 500,000 mesh numbers on the chosen layers; 499 ms against 1,074 on bedlam v2. Below the gate the gathered objects' copy in (17 to 29 ms) is more than the TypeScript's run. |
+| ifc | `exportIfc` | routed (gated) | 100 | Yes | Through exportIfcParts and its gate (moduleWritesIfc). |
+| ifc | `exportIfcParts` | routed (gated) | 100 | Yes | The module from 500,000 mesh numbers on the chosen layers and 80 for each object on them (moduleWritesIfc); 509 ms against 1,074 on bedlam v2. Below the gate the gathered objects' copy in is more than the module gains. ifcExportRoute.check.ts holds the gate to its measurements. |
 | ifc | `ifcGuid` | rust, not routed | 47 | Yes | TS builds the GUID from random bytes; op 47 unrouted. |
 | ifc | `asIfcSpf` | routed (gated) | 30, 31 | Yes (async) | IFC-XML/JSON to SPF via ifcText.ts when ifc.wasm is in use; the sniff is in TS. |
 | ifc | `ifc (const)` | routed (partial) | 30, 31 | No | Read via parseAnyIfc; write in TS. |
@@ -505,6 +505,17 @@ next candidates are the per-object reads the editor makes most often, by call si
 
 Each of these is only a lookup once the Model is built, so routing it pays only if the Model stops building what it
 looks up. That is a design change to the Model, not a port.
+
+**Decided (2026-12-12):** the Model's lookups (object, objects, records, resources, color and the rest above) stay in
+TypeScript, answered from the structures built at open. Routed one by one, each call would carry a small object
+across, the shape that lost in 17g and 17h, while a JavaScript map lookup is already well under a microsecond. The held
+drawing (HeldMirror) is for bulk work that hands back flat answers: the 3D build, exports, recalculation, gathers, the
+object index and viewports.
+
+**Open item: structures built at open for nobody.** Some of the structures the Model builds at open may be read only
+by functions that now run in the module. Such a structure could be built lazily, the first time a TypeScript path
+reads it, so an open with the module in use never pays for it. Not yet surveyed: the next step is to list each
+structure open() builds, its readers, and which of those readers are routed.
 
 **TypeScript-only exports with no Rust:** Marionette's network reads (marionetteNetworks, marionetteWires,
 marionetteNodes, marionetteNodeAt: about 1,700 lines reached, run when a Marionette object is opened in its editor),
