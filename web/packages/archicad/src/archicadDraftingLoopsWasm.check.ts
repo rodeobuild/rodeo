@@ -10,6 +10,7 @@
 // section, elevation and layout, a polyline with arcs, an open and a closed spline, NaN coordinates, a zero-length line, items on
 // no story or with no pen; fills of each kind the file defines (solid, empty, vectorial, symbol, gradients, image) and one it
 // does not, with holes, with no area, with a picture missing; texts with several lines, none, or a run of no size; dimensions
+// (and a symbol fill over a 1,000 m square with 160 edges: its cells under MAX_SYMBOL_CELLS, its work past MAX_SYMBOL_WORK, drawn by neither)
 // with points on the line, shared points, no direction and a witness; level dimensions with and without a level; hotspots.
 // The TypeScript side runs with no module in use (wasm.use(null)). Run from web/:
 //   npx tsx packages/archicad/src/archicadDraftingLoopsWasm.check.ts </dev/null
@@ -359,6 +360,47 @@ for (const path of madeUpOn) {
 }
 console.log(`handed to the TypeScript, by the module's reason: ${JSON.stringify([...reasons])}`);
 check(handed === 0 && traps === 0, `made-up cases handed to the TypeScript: ${handed}; traps: ${traps}; both throw: ${bothThrew}; drawn items compared: ${madeUpItems}`);
+
+// ---- a symbol fill over a huge outline: 1,000 m square with 40 points a side, so its cells are few enough (MAX_SYMBOL_CELLS)
+// but each cell runs the motif and every edge of the outline (MAX_SYMBOL_WORK): both sides draw nothing for it, quickly
+for (const path of madeUpOn) {
+  const name = path.split("/").pop() ?? path;
+  const bytes = new Uint8Array(readFileSync(path));
+  const arch = await tsRead(bytes);
+  const symbolFill = arch.attributes.fills.find((f) => f.kind === "symbol" && f.symbol);
+  if (!symbolFill) {
+    check(false, `${name}: the file defines a symbol fill for the huge outline`);
+    continue;
+  }
+  const K = 40;
+  const pts: number[] = [];
+  for (const [ax, ay, bx, by] of [[0, 0, 1000, 0], [1000, 0, 1000, 1000], [1000, 1000, 0, 1000], [0, 1000, 0, 0]]) {
+    for (let k = 0; k < K; k++) pts.push(ax + ((bx - ax) * k) / K, ay + ((by - ay) * k) / K);
+  }
+  const huge = {
+    guid: GUIDS[0], story: 0, layer: 0, order: null, sequence: null, owner: null, ownerKind: "floorPlan", floor: null, group: null,
+    id: GUIDS[1],
+    shape: { points: Float64Array.from(pts), ends: Uint32Array.from([pts.length / 2]), arcs: Float64Array.from([]) },
+    fill: symbolFill.index, pen: 1, backgroundPen: -1, contourPen: 1, contourLineType: 0, contourShown: false, orientation: 0,
+    origin: { x: 0, y: 0 }, matrix: [12, 0, 0, 12] as [number, number, number, number], areaText: null,
+  };
+  const d = { lines: [], arcs: [], polylines: [], splines: [], fills: [huge], texts: [], dimensions: [], levelDimensions: [], hotspots: [] };
+  await wasm.use(null);
+  const tsStart = performance.now();
+  const tsOut = tsDrafting(tsChain(arch), d, arch.attributes.fills, new Map());
+  const tsMs = performance.now() - tsStart;
+  await wasm.use(compiled);
+  const modStart = performance.now();
+  const mod = wasm.call(350, { wanted: WANTED, file: bytes, drafting: d, imageFills: [] }) as any;
+  const modMs = performance.now() - modStart;
+  if (mod === NO_WASM) {
+    check(false, `${name}: the module hands the huge symbol fill to the TypeScript`);
+    continue;
+  }
+  const drawn = tsOut.drawing.length + tsOut.views.reduce((n, v) => n + v.items.length, 0);
+  const diff = firstDifference(mod, tsOut);
+  check(drawn === 0 && diff === "", `${name}: a symbol fill over a 1,000 m square with 160 edges is drawn by neither (${drawn} TypeScript items${diff ? `; first difference ${diff}` : ""}; TypeScript ${ms(tsMs)}, module ${ms(modMs)})`);
+}
 
 // ---- timing on the largest public project (the chain and the loops, both ways, best of five) --------------------
 const largest = projects.find((p) => /Pavilion_Final\.pla$/.test(p));

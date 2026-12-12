@@ -2228,6 +2228,8 @@ export function hatchStrokes(rings: readonly Pt[][], def: ArchicadFill, placed: 
 const MAX_ARC_STEPS = 65536;
 /** The most cells a symbol fill may take over an outline (see symbolStrokes). */
 const MAX_SYMBOL_CELLS = 1e6;
+/** The most work a symbol fill may take: its cells times the motif's strokes and the outline's edges, which each cell runs (see symbolStrokes). */
+const MAX_SYMBOL_WORK = 1e8;
 /** The furthest a symbol fill's cell index may lie from zero (see symbolStrokes). */
 const MAX_CELL_INDEX = 1e9;
 
@@ -2317,7 +2319,11 @@ export function symbolStrokes(rings: readonly Pt[][], def: ArchicadFill, placed:
   // not drawn when the cells are past where `i++` still moves (a loop that never ends), or more than MAX_SYMBOL_CELLS
   // (the motif's cells over the outline): a corrupt coordinate would make either
   if (!(Math.abs(i0) <= MAX_CELL_INDEX && Math.abs(i1) <= MAX_CELL_INDEX && Math.abs(j0) <= MAX_CELL_INDEX && Math.abs(j1) <= MAX_CELL_INDEX)) return null;
-  if (!((Math.ceil(i1) - Math.floor(i0) + 1) * (Math.ceil(j1) - Math.floor(j0) + 1) <= MAX_SYMBOL_CELLS)) return null;
+  const cells = (Math.ceil(i1) - Math.floor(i0) + 1) * (Math.ceil(j1) - Math.floor(j0) + 1);
+  if (!(cells <= MAX_SYMBOL_CELLS)) return null;
+  // and no more work than MAX_SYMBOL_WORK: each cell runs the motif's strokes and the inside test over every edge of the
+  // outline (a huge outline with a motif is not drawn, though its cells are few enough)
+  if (!(cells * (motif.length + edges.length) <= MAX_SYMBOL_WORK)) return null;
   const inside = (p: Pt): boolean => {
     let odd = false;
     for (const [e0, e1] of edges) if (e0.y > p.y !== e1.y > p.y && p.x < e0.x + ((p.y - e0.y) * (e1.x - e0.x)) / (e1.y - e0.y)) odd = !odd;

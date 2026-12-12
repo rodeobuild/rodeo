@@ -226,7 +226,12 @@ pub fn symbol_strokes(rings: &[Vec<P>], def: &Value, placed: &Value, unit: f64, 
     if !(i0.abs() <= MAX_CELL_INDEX && i1.abs() <= MAX_CELL_INDEX && j0.abs() <= MAX_CELL_INDEX && j1.abs() <= MAX_CELL_INDEX) {
         return None;
     }
-    if !((i1.ceil() - i0.floor() + 1.0) * (j1.ceil() - j0.floor() + 1.0) <= MAX_SYMBOL_CELLS) {
+    let cells = (i1.ceil() - i0.floor() + 1.0) * (j1.ceil() - j0.floor() + 1.0);
+    if !(cells <= MAX_SYMBOL_CELLS) {
+        return None;
+    }
+    // and no more work than MAX_SYMBOL_WORK (see building.ts)
+    if !(cells * (motif.len() as f64 + edges.len() as f64) <= MAX_SYMBOL_WORK) {
         return None;
     }
     let inside = |p: P| -> bool {
@@ -423,6 +428,9 @@ const MAX_ARC_STEPS: f64 = 65536.0;
 
 /// The most cells a symbol fill may take over an outline (building.ts's MAX_SYMBOL_CELLS).
 const MAX_SYMBOL_CELLS: f64 = 1e6;
+
+/// The most work a symbol fill may take: its cells times the motif's strokes and the outline's edges (building.ts's MAX_SYMBOL_WORK).
+const MAX_SYMBOL_WORK: f64 = 1e8;
 
 /// The furthest a symbol fill cell index may lie from zero (building.ts's MAX_CELL_INDEX).
 const MAX_CELL_INDEX: f64 = 1e9;
