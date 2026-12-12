@@ -1815,31 +1815,14 @@ export function draftingLines(d: Drafting, setup: ArchicadSetup, sinkOf: Draftin
 }
 
 /**
- * The drafting of archicadBuilding (after archicadObjects): every drafting item on its story's plan, or in its view, with its
- * pens and line types, its fills, texts, dimensions, level dimensions, hotspots and zones, the objects in views, the cameras,
- * and the textures of the materials drawn (`order` holds the drawing order each item gets while its loop runs).
+ * archicadDrafting's fills, texts, dimensions, level dimensions and hotspots (after its lines, arcs, polylines and splines):
+ * each element on the sink its element is drawn on (sinkOf), in its drawing order (`order.pending`), with the approximations
+ * the loops make. `attributeFills` are the file's fill definitions, `palette` gives an image fill's colour index from its
+ * picture's average colour (`imageColors`, by imageFileKey).
  */
-export function archicadDrafting(
-  r: ArchicadRead,
-  setup: ArchicadSetup,
-  parts: { walls: ReturnType<typeof archicadWalls>["walls"]; slabs: ReturnType<typeof archicadSlabs>["slabs"]; objects: BuildingObject[] },
-  stage: ReturnType<typeof archicadObjects>,
-  draw: DraftDraw,
-  order: { pending: DrawOrder | null },
-  outlineAttrs: Partial<Attributes>,
-  palette: PaletteOf,
-  imageColors?: ReadonlyMap<string, Rgb255>,
-  textureImages?: ReadonlyMap<string, TextureImage>,
-): { views: ArchicadView[]; cameras: ArchicadCamera[]; textures: TextureImage[]; textured: boolean } {
-  const { approx, categoryOf, materials, penOf, colorOfPen, gradientOf, lineOf } = setup;
-  const a = r.attributes;
-  const { walls, slabs, objects } = parts;
-  const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = stage;
-  // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
-  const d = r.drafting;
-  const { views, sinkOf } = draftingSinks(setup, draw, order);
-  draftingLines(d, setup, sinkOf, order);
-  const fills = new Map(a.fills.map((f) => [f.index, f]));
+export function draftingMarks(d: Drafting, setup: ArchicadSetup, attributeFills: readonly ArchicadFill[], sinkOf: DraftingSinks["sinkOf"], order: { pending: DrawOrder | null }, palette: PaletteOf, imageColors?: ReadonlyMap<string, Rgb255>): void {
+  const { approx, categoryOf, penOf, colorOfPen, gradientOf, lineOf } = setup;
+  const fills = new Map(attributeFills.map((f) => [f.index, f]));
   let hatched = 0;
   let averaged = 0;
   for (const f of d.fills) {
@@ -1937,6 +1920,34 @@ export function archicadDrafting(
     order.pending = draftOrder(h);
     if (out) out.put(categoryOf(h.layer), { kind: "locus", at: draftPoint(h.point.x, h.point.y) });
   }
+}
+
+/**
+ * The drafting of archicadBuilding (after archicadObjects): every drafting item on its story's plan, or in its view, with its
+ * pens and line types, its fills, texts, dimensions, level dimensions, hotspots and zones, the objects in views, the cameras,
+ * and the textures of the materials drawn (`order` holds the drawing order each item gets while its loop runs).
+ */
+export function archicadDrafting(
+  r: ArchicadRead,
+  setup: ArchicadSetup,
+  parts: { walls: ReturnType<typeof archicadWalls>["walls"]; slabs: ReturnType<typeof archicadSlabs>["slabs"]; objects: BuildingObject[] },
+  stage: ReturnType<typeof archicadObjects>,
+  draw: DraftDraw,
+  order: { pending: DrawOrder | null },
+  outlineAttrs: Partial<Attributes>,
+  palette: PaletteOf,
+  imageColors?: ReadonlyMap<string, Rgb255>,
+  textureImages?: ReadonlyMap<string, TextureImage>,
+): { views: ArchicadView[]; cameras: ArchicadCamera[]; textures: TextureImage[]; textured: boolean } {
+  const { approx, categoryOf, materials } = setup;
+  const a = r.attributes;
+  const { walls, slabs, objects } = parts;
+  const { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker } = stage;
+  // ---- drafting: on its story's plan, or in its view (a layer of its own) ---------------------------
+  const d = r.drafting;
+  const { views, sinkOf } = draftingSinks(setup, draw, order);
+  draftingLines(d, setup, sinkOf, order);
+  draftingMarks(d, setup, a.fills, sinkOf, order, palette, imageColors);
   for (const z of d.zones) {
     const out = sinkOf(z);
     order.pending = draftOrder(z);

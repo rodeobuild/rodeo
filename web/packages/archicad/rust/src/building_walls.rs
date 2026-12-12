@@ -763,6 +763,9 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) ->
     // 10 to 16 cut it after its own steps (building_doors.rs objects_stages), 9 runs it all.
     // the attributes move into the objects' read (setup_input is not read again): no copy of the whole attributes tree
     let attributes = take_field(&mut setup_input, "attributes");
+    // the drafting (probe 350) reads the attributes after the objects have taken them: a copy, only when it runs (wiring
+    // the drafting into op 462 should hand them back from objects_stages instead)
+    let drafting_attributes = if drafting { Some(attributes.clone()) } else { None };
     objects_stages(
         &mut setup,
         &objects,
@@ -774,7 +777,7 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) ->
         &mut after.drawing,
         stop,
     )?;
-    let drafted = if drafting { Some(crate::building_drafting::after_objects(&mut setup, &objects, input)?) } else { None };
+    let drafted = if drafting { Some(crate::building_drafting::after_objects(&mut setup, &objects, input, drafting_attributes.as_ref().unwrap_or(&Value::Undefined))?) } else { None };
     let answer = walls_answer(&setup, stage, objects_out, Some(after));
     Ok(match (drafted, answer) {
         (Some(d), Value::Obj(entries)) => Value::Obj(Obj(entries).set("drafting", d).0),

@@ -1,22 +1,28 @@
 // Checks archicad.wasm's drafting loops (operation 350, ../rust/src/building_drafting.rs): operation 462's chain on the file's
 // bytes, then the lines, arcs, polylines and splines of archicadDrafting's first part (draftingSinks and draftingLines in
-// building.ts) on the file's drafting, or on a drafting the check sends. Compared to the bit (differ) with the TypeScript run
-// the same way: archicadSetup and the chain through archicadObjects, then draftingSinks and draftingLines on the same drafting.
-// Its answer is the plan's drawing and the views (each item with its drawing order), and the setup's state after the loops.
-// The six public projects run on the file's own drafting; made-up drafting (on DEMO and CH03) covers the items the public
-// projects may not: an item in a hotlinked module's own copy, in a worksheet, detail, section, elevation and layout, a polyline
-// with arcs, an open and a closed spline, NaN coordinates, a zero-length line, and items on no story or with no pen. The
-// TypeScript side runs with no module in use (wasm.use(null)). Run from web/:
+// building.ts), then its fills, texts, dimensions, level dimensions and hotspots (draftingMarks), on the file's drafting, or on a
+// drafting the check sends. Compared to the bit (differ) with the TypeScript run the same way: archicadSetup and the chain through
+// archicadObjects, then draftingSinks, draftingLines and draftingMarks on the same drafting. Its answer is the plan's drawing and
+// the views (each item with its drawing order), and the setup's state after the loops. The image pictures' palette colours go in
+// as `imageFills` ({ key, fill }, fill = the palette's colour of the picture's average colour).
+// The six public projects run on the file's own drafting (and every picture of the file's image fills); made-up drafting (on
+// DEMO and CH03) covers the items the public projects may not: an item in a hotlinked module's own copy, in a worksheet, detail,
+// section, elevation and layout, a polyline with arcs, an open and a closed spline, NaN coordinates, a zero-length line, items on
+// no story or with no pen; fills of each kind the file defines (solid, empty, vectorial, symbol, gradients, image) and one it
+// does not, with holes, with no area, with a picture missing; texts with several lines, none, or a run of no size; dimensions
+// with points on the line, shared points, no direction and a witness; level dimensions with and without a level; hotspots.
+// The TypeScript side runs with no module in use (wasm.use(null)). Run from web/:
 //   npx tsx packages/archicad/src/archicadDraftingLoopsWasm.check.ts </dev/null
 // A difference, a hand-off to the TypeScript, or a mismatch in throwing is reported and fails the check.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import type { BuildingObject } from "@rodeo.build/vwx/building";
 import { drawOrderOf, setDrawOrder, type DrawOrder } from "@rodeo.build/vwx/drawOrder";
-import { archicadBeamsColumns, archicadMeshesMorphs, archicadObjects, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSlabs, archicadStairsRailings, archicadWalls, draftingLines, draftingSinks, type DraftDraw, type DrawFn } from "./building.ts";
+import { archicadBeamsColumns, archicadMeshesMorphs, archicadObjects, archicadOpenings, archicadRoofs, archicadSetup, archicadShells, archicadSlabs, archicadStairsRailings, archicadWalls, draftingLines, draftingMarks, draftingSinks, type DraftDraw, type DrawFn } from "./building.ts";
+import { imageFileKey } from "./imageColors.ts";
 import { ARCHICAD_CLASSES, readArchicad, type ArchicadRead } from "./read.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { wasm } from "./wasm.ts";
@@ -76,7 +82,7 @@ function tsChain(arch: ArchicadRead) {
 }
 
 /** The TypeScript's drafting loops on the setup, with archicadBuilding's draw (each item takes the drawing order it is given). */
-function tsDrafting(setup: ReturnType<typeof archicadSetup>, d: unknown) {
+function tsDrafting(setup: ReturnType<typeof archicadSetup>, d: unknown, attributeFills: ReadonlyArray<unknown>, imageColors: ReadonlyMap<string, { r: number; g: number; b: number }>) {
   const order: { pending: DrawOrder | null } = { pending: null };
   const drawing: Record<string, unknown>[] = [];
   const draw: DraftDraw = (storey, category, shape, attrs, gradient, line, symbol) => {
@@ -86,6 +92,7 @@ function tsDrafting(setup: ReturnType<typeof archicadSetup>, d: unknown) {
   };
   const sinks = draftingSinks(setup, draw, order);
   draftingLines(d as Parameters<typeof draftingLines>[0], setup, sinks.sinkOf, order);
+  draftingMarks(d as Parameters<typeof draftingMarks>[0], setup, attributeFills as Parameters<typeof draftingMarks>[2], sinks.sinkOf, order, SETUP_PALETTE, imageColors);
   const withOrder = (it: object) => ({ ...it, order: drawOrderOf(it) ?? null });
   return {
     drawing: drawing.map(withOrder),
@@ -134,7 +141,13 @@ function generator(seed: number): () => number {
 const GUIDS = ["0A1B2C3D4E5F60718293A4B5C6D7E8F9", "1B2C3D4E5F60718293A4B5C6D7E8F90A", "2C3D4E5F60718293A4B5C6D7E8F90A1B", "3D4E5F60718293A4B5C6D7E8F90A1B2C", "4E5F60718293A4B5C6D7E8F90A1B2C3D"];
 const OWNER_KINDS: (string | null)[] = ["floorPlan", "section", "elevation", "interiorElevation", "iesCommon", "detail", "worksheet", "layout", "masterLayout", "document3d", "hotlinkModule", "floorPlan", null, "unknown"];
 
-function madeUp(rnd: () => number) {
+/** The file's fill indexes and image pictures (by imageFileKey): the made-up fills point at them. */
+interface Pools {
+  readonly fills: readonly number[];
+  readonly images: readonly string[];
+}
+
+function madeUp(rnd: () => number, pools: Pools) {
   const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)];
   const int = (n: number): number => Math.floor(rnd() * n);
   const coord = (): number => {
@@ -189,7 +202,58 @@ function madeUp(rnd: () => number) {
     const handles = Float64Array.from({ length: 3 * k }, () => (rnd() < 0.05 ? NaN : rnd() * 4));
     return { ...place(), pen: pen(), lineType: lineType(), points, handles };
   });
-  return { lines, arcs, polylines, splines };
+  const pt2 = () => ({ x: coord(), y: coord() });
+  const fills = Array.from({ length: int(6) }, () => {
+    const n = 2 + int(7);
+    const points = Float64Array.from({ length: 2 * n }, () => coord());
+    if (rnd() < 0.08) points.fill(0);
+    const ends = rnd() < 0.3 && n >= 6 ? [3, n] : [n];
+    const arcTriples: number[] = [];
+    if (rnd() < 0.2) arcTriples.push(int(n), int(n), rnd() * 3 - 1.5);
+    return {
+      ...place(),
+      id: pick(GUIDS),
+      shape: { points, ends: Uint32Array.from(ends), arcs: Float64Array.from(arcTriples) },
+      // a fill the file does not define is one in 16
+      fill: rnd() < 0.06 ? 999 : pick(pools.fills),
+      pen: pen(),
+      backgroundPen: pick([-1, pen(), pen()]),
+      contourPen: pen(),
+      contourLineType: lineType(),
+      contourShown: rnd() < 0.6,
+      orientation: pick([0, 1, 2, 3]),
+      origin: pt2(),
+      matrix: pick([[1, 0, 0, 1], [0, 0, 0, 0], [rnd() * 2 - 1, rnd(), rnd(), rnd() * 2 - 1]] as [number, number, number, number][]),
+      areaText: null,
+    };
+  });
+  const texts = Array.from({ length: int(4) }, () => {
+    const content = pick(["", "   ", "One line", "Two\rlines here", "A\rB\rC", "tail \r"]);
+    const runs = rnd() < 0.2 ? [] : [{ from: 0, count: content.length, font: "Arial", size: pick([2.5, 0, 4, NaN, undefined]), pen: pen(), style: 0 }];
+    const paragraphs = rnd() < 0.1 ? [] : [{ from: 0, count: content.length, justify: pick(["left", "center", "right", "full"]), spacing: -1 }];
+    return { ...place(), content, paragraphs, runs, point: pt2(), angle: pick([0, 0.5, 1.6, 3.2, -2, 7, NaN]), width: 1, height: 1 };
+  });
+  const shared = pt2();
+  const dimensions = Array.from({ length: int(3) }, () => {
+    const k = int(5);
+    const dimPoints = Array.from({ length: k }, () => ({
+      guid: pick(GUIDS),
+      point: rnd() < 0.5 ? { x: 0, y: 0 } : pt2(),
+      onLine: rnd() < 0.2 ? null : rnd() < 0.3 ? shared : pt2(),
+      element: rnd() < 0.3 ? pick(GUIDS) : null,
+    }));
+    return { ...place(), linePoint: pt2(), direction: pick([{ x: 1, y: 0 }, { x: 0, y: 0 }, { x: 0.6, y: 0.8 }, { x: NaN, y: 1 }, pt2()]), points: dimPoints };
+  });
+  const levelDimensions = Array.from({ length: int(3) }, () => ({ ...place(), point: pt2(), level: pick([null, 0, -0, 1.5, -2.345, 12.5, NaN]), levelFloor: pick([null, GUIDS[0]]), element: null }));
+  const hotspots = Array.from({ length: int(3) }, () => ({ ...place(), point: { x: coord(), y: coord(), z: rnd() * 3 }, pen: pen() }));
+  return { lines, arcs, polylines, splines, fills, texts, dimensions, levelDimensions, hotspots };
+}
+
+/** The image pictures a file's fills show (by imageFileKey), each with a made-up average colour, as the picture reader would give. */
+function pictures(fills: ReadonlyArray<{ kind: string; image: string | null }>, rnd: () => number): Map<string, { r: number; g: number; b: number }> {
+  const out = new Map<string, { r: number; g: number; b: number }>();
+  for (const f of fills) if (f.kind === "image" && f.image) out.set(imageFileKey(f.image), { r: Math.floor(rnd() * 256), g: Math.floor(rnd() * 256), b: Math.floor(rnd() * 256) });
+  return out;
 }
 
 // ---- the public projects, then the made-up drafting --------------------------------------------------------------
@@ -197,15 +261,19 @@ function madeUp(rnd: () => number) {
 const best = (times: number[]): number => Math.min(...times);
 const ms = (t: number): string => `${t.toFixed(1)} ms`;
 
+/** The `imageFills` the module takes: each picture's key and its palette colour. */
+const imageFillsOf = (pics: ReadonlyMap<string, { r: number; g: number; b: number }>) => [...pics].map(([key, c]) => ({ key, fill: SETUP_PALETTE(c) }));
+
 for (const path of projects) {
   const name = path.split("/").pop() ?? path;
   const bytes = new Uint8Array(readFileSync(path));
   await wasm.use(null);
   const arch = await tsRead(bytes);
+  const pics = pictures(arch.attributes.fills, generator(name.length * 104729 + 3));
   const setup = tsChain(arch);
-  const ts = tsDrafting(setup, arch.drafting);
+  const ts = tsDrafting(setup, arch.drafting, arch.attributes.fills, pics);
   await wasm.use(compiled);
-  const mod = wasm.call(350, { wanted: WANTED, file: bytes }) as any;
+  const mod = wasm.call(350, { wanted: WANTED, file: bytes, imageFills: imageFillsOf(pics) }) as any;
   if (mod === NO_WASM) {
     check(false, `${name}: the module hands the file to the TypeScript (operation 350)`);
     continue;
@@ -217,6 +285,8 @@ for (const path of projects) {
 
 const CASES = Number(process.env.DRAFTING_CASES ?? 120);
 let handed = 0;
+let traps = 0;
+const reasons = new Map<string, number>();
 let bothThrew = 0;
 let madeUpItems = 0;
 let mismatched = 0;
@@ -225,29 +295,49 @@ for (const path of madeUpOn) {
   const bytes = new Uint8Array(readFileSync(path));
   const arch = await tsRead(bytes);
   const rnd = generator(name.length * 7919 + 17);
+  const allPics = pictures(arch.attributes.fills, rnd);
+  const pools: Pools = { fills: arch.attributes.fills.map((f) => f.index), images: [...allPics.keys()] };
   let firstBad = "";
   let cases = 0;
   for (let i = 0; i < CASES; i++) {
-    const d = madeUp(rnd);
+    const d = madeUp(rnd, pools);
+    // each picture is in the list for about three cases in five, so a fill whose picture is missing runs too
+    const pics = new Map([...allPics].filter(() => rnd() < 0.6));
     let tsOut: ReturnType<typeof tsDrafting> | null = null;
     let tsThrew = false;
     await wasm.use(null);
     try {
-      tsOut = tsDrafting(tsChain(arch), d);
+      tsOut = tsDrafting(tsChain(arch), d, arch.attributes.fills, pics);
     } catch {
       tsThrew = true;
     }
     await wasm.use(compiled);
     let mod: any;
     let modThrew = false;
+    let trap = "";
+    let handedNow = false;
+    let handReason = "";
     try {
-      mod = wasm.call(350, { wanted: WANTED, file: bytes, drafting: d });
-    } catch {
-      modThrew = true;
+      // strict: a trap (the module's instance is spent, and the next case starts a new one) and a hand-off are told apart
+      mod = wasm.strict(350, { wanted: WANTED, file: bytes, drafting: d, imageFills: imageFillsOf(pics) });
+    } catch (err) {
+      if (err instanceof HandedToTypeScript) {
+        handedNow = true;
+        handReason = err.message;
+      }
+      else if (err instanceof WebAssembly.RuntimeError || err instanceof RangeError) trap = String(err);
+      else modThrew = true;
     }
     cases++;
-    if (mod === NO_WASM) {
+    if (handedNow) {
       handed++;
+      reasons.set(handReason, (reasons.get(handReason) ?? 0) + 1);
+      continue;
+    }
+    if (trap) {
+      traps++;
+      mismatched++;
+      if (!firstBad) firstBad = `case ${i}: the module traps (${trap})`;
       continue;
     }
     if (tsThrew || modThrew) {
@@ -267,7 +357,8 @@ for (const path of madeUpOn) {
   }
   check(mismatched === 0, `${name}: ${cases} made-up drafting cases agree with the TypeScript${firstBad ? ` first difference ${firstBad}` : ""}`);
 }
-check(handed === 0, `made-up cases handed to the TypeScript: ${handed}; both throw: ${bothThrew}; drawn items compared: ${madeUpItems}`);
+console.log(`handed to the TypeScript, by the module's reason: ${JSON.stringify([...reasons])}`);
+check(handed === 0 && traps === 0, `made-up cases handed to the TypeScript: ${handed}; traps: ${traps}; both throw: ${bothThrew}; drawn items compared: ${madeUpItems}`);
 
 // ---- timing on the largest public project (the chain and the loops, both ways, best of five) --------------------
 const largest = projects.find((p) => /Pavilion_Final\.pla$/.test(p));
@@ -278,12 +369,13 @@ if (largest) {
   for (let i = 0; i < 5; i++) {
     await wasm.use(null);
     const arch = await tsRead(bytes);
+    const pics = pictures(arch.attributes.fills, generator(7));
     const a = performance.now();
-    tsDrafting(tsChain(arch), arch.drafting);
+    tsDrafting(tsChain(arch), arch.drafting, arch.attributes.fills, pics);
     tsTimes.push(performance.now() - a);
     await wasm.use(compiled);
     const b = performance.now();
-    wasm.call(350, { wanted: WANTED, file: bytes });
+    wasm.call(350, { wanted: WANTED, file: bytes, imageFills: imageFillsOf(pics) });
     modTimes.push(performance.now() - b);
   }
   console.log(`time Pavilion_Final.pla (${(bytes.length / 1048576).toFixed(1)} MB): TypeScript chain and drafting loops warm ${ms(best(tsTimes))}; module operation 350 warm ${ms(best(modTimes))}`);

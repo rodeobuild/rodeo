@@ -173,9 +173,10 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// 338 the doors and windows in walls (building_doors.rs, archicadDoorsWindows): the file's bytes and wanted classes in, the chain of operation 462 and then the stage, answering { objects, drawing, openings, boxed, state } (src/archicadDoorsWindowsWasm.check.ts).
 /// 341 the same, then the placed objects and lamps (building_placed.rs, archicadPlacedObjects; src/archicadPlacedObjectsWasm.check.ts).
 /// 340 the same, then the skylights (building_doors.rs skylight_openings) on the same setup, their openings after the doors' (archicadSkylightsStage; src/archicadDoorsWindowsWasm.check.ts).
-/// 350 operation 462's chain, then the drafting's lines, arcs, polylines and splines (building_drafting.rs, archicadDrafting's first part): the
-/// views and the plan's drawing, each item with its drawing order, and the setup's state; `drafting` sends lines, arcs, polylines and splines
-/// in place of the file's drafting (src/archicadDraftingWasm.check.ts).
+/// 350 operation 462's chain, then the drafting's lines, arcs, polylines and splines and then its fills, texts, dimensions, level dimensions
+/// and hotspots (building_drafting.rs, archicadDrafting's first parts: draftingLines, draftingMarks): the views and the plan's drawing, each
+/// item with its drawing order, and the setup's state; `drafting` sends the drafting in place of the file's, and `imageFills` the palette
+/// colour of each image picture's average colour as `[{ key, fill }]` (src/archicadDraftingLoopsWasm.check.ts).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
