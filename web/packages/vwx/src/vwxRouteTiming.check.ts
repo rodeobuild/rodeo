@@ -21,7 +21,8 @@ import { HeldMirror } from "./heldModel.ts";
 import type { Model } from "./model.ts";
 import { wasm } from "./wasm.ts";
 
-// VWX_WASM names another build of the module; the default is this package's vwx.wasm
+// VWX_WASM names another build of the module; the default is this package's vwx.wasm. VWX_ONE_BUFFER=1 decodes op 941's answer
+// with format's oneBuffer option (decodeValue's DecodeOptions).
 await wasm.use(readFileSync(process.env.VWX_WASM ?? new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
 
@@ -120,7 +121,8 @@ for (const arg of process.argv.slice(2)) {
       const mirror = held.value as HeldMirror;
       const xt = once(() => xtAnswersOf(doc));
       const walk = once(() => wasm.strict(BUILD_KEPT, [mirror.id, csgLimit(), currentTurnSteps(), xt.value]));
-      const dec = once(() => decodeValue(walk.value as Uint8Array));
+      // VWX_ONE_BUFFER=1 decodes with format's oneBuffer (every typed array a view into one buffer)
+      const dec = once(() => decodeValue(walk.value as Uint8Array, { oneBuffer: process.env.VWX_ONE_BUFFER === "1" }));
       const fill = once(() => keptFromWalk(doc, dec.value as never));
       meshesMod = (fill.value as { meshes: unknown[] }).meshes.length;
       modMs.push(held.ms + xt.ms + walk.ms + dec.ms + fill.ms);

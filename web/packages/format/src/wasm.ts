@@ -173,7 +173,7 @@ export function wasmSlot(): WasmSlot {
     const out = new Uint8Array(e.memory.buffer, e.rodeo_out_ptr() >>> 0, e.rodeo_out_len() >>> 0);
     const result =
       status === 0
-        ? read(out)
+        ? read(out, false)
         : status === 1
           ? new Error(textOf(out, 0, out.length))
           : status === 2
@@ -491,8 +491,14 @@ export function encodeValueAndLone(v: unknown): { bytes: Uint8Array; lone: boole
 // ignoreBOM: a string that starts with U+FEFF keeps it
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
+/**
+ * Text from its UTF-8. A short ASCII string is made in one piece by String.fromCharCode: adding its characters one at a
+ * time made a cons string a character from 13 on, whose nodes the decoded string kept (on op 941's answer, 300,000 ids
+ * held about 130 MB of them, and the collections they caused were most of the decode: 621 ms, now 270).
+ */
 function textOf(b: Uint8Array, at: number, n: number): string {
-  if (n < 48) {
+  if (n < 13) {
+    // shorter than V8's shortest cons string: added a character at a time, flat, and faster than apply
     let s = "";
     for (let i = at; i < at + n; i++) {
       const c = b[i]!;
@@ -500,6 +506,10 @@ function textOf(b: Uint8Array, at: number, n: number): string {
       s += String.fromCharCode(c);
     }
     return s;
+  }
+  if (n < 48) {
+    for (let i = at; i < at + n; i++) if (b[i]! >= 0x80) return decoder.decode(b.subarray(at, at + n));
+    return String.fromCharCode.apply(null, b.subarray(at, at + n) as unknown as number[]);
   }
   return decoder.decode(b.subarray(at, at + n));
 }
@@ -539,7 +549,7 @@ function factoryOf(keys: readonly string[]): ((v: () => unknown) => Record<strin
   }
 }
 
-function read(b: Uint8Array): unknown {
+function read(b: Uint8Array, oneBuffer: boolean): unknown {
   const d = new DataView(b.buffer, b.byteOffset, b.byteLength);
   let at = 0;
   // the object keys read so far, by number: a key's later uses are its number with the top bit set (value.rs's header)
@@ -560,6 +570,27 @@ function read(b: Uint8Array): unknown {
   const copy = (bytes: number): ArrayBuffer => {
     const out = b.buffer.slice(b.byteOffset + at, b.byteOffset + at + bytes) as ArrayBuffer;
     at += bytes;
+    return out;
+  };
+  // with oneBuffer, the typed arrays' buffer: made at the first typed array, as big as the bytes left (so it is the only one),
+  // each array 8-aligned in it
+  let shared: ArrayBuffer | null = null;
+  let sharedAt = 0;
+  /** A typed array of `n` items of `w` bytes: its own buffer, a copy of its bytes; or with oneBuffer a view into `shared`. */
+  const typed = <T>(n: number, w: number, make: (buffer: ArrayBuffer, offset: number, length: number) => T): T => {
+    const bytes = n * w;
+    if (!oneBuffer) return make(copy(bytes), 0, n);
+    sharedAt = (sharedAt + 7) & ~7;
+    if (shared === null || sharedAt + bytes > shared.byteLength) {
+      // (only when a buffer is too small for what is left, which can't happen: every array is in the bytes left)
+      shared = new ArrayBuffer(b.length - at + 8);
+      sharedAt = 0;
+    }
+    if (at + bytes > b.length) throw new Error("a typed array past the end of the bytes");
+    new Uint8Array(shared, sharedAt, bytes).set(b.subarray(at, at + bytes));
+    at += bytes;
+    const out = make(shared, sharedAt, n);
+    sharedAt += bytes;
     return out;
   };
   const key = (): string => {
@@ -639,7 +670,7 @@ function read(b: Uint8Array): unknown {
         return shaped(shape);
       }
       case 8:
-        return new Uint8Array(copy(u32()));
+        return typed(u32(), 1, (x, o, n) => new Uint8Array(x, o, n));
       case 9: {
         const n = u32();
         const a = new Array<number>(n);
@@ -648,15 +679,15 @@ function read(b: Uint8Array): unknown {
         return a;
       }
       case 10:
-        return new Float32Array(copy(4 * u32()));
+        return typed(u32(), 4, (x, o, n) => new Float32Array(x, o, n));
       case 11:
-        return new Float64Array(copy(8 * u32()));
+        return typed(u32(), 8, (x, o, n) => new Float64Array(x, o, n));
       case 12:
-        return new Uint16Array(copy(2 * u32()));
+        return typed(u32(), 2, (x, o, n) => new Uint16Array(x, o, n));
       case 13:
-        return new Uint32Array(copy(4 * u32()));
+        return typed(u32(), 4, (x, o, n) => new Uint32Array(x, o, n));
       case 14:
-        return new Int32Array(copy(4 * u32()));
+        return typed(u32(), 4, (x, o, n) => new Int32Array(x, o, n));
       case 15: {
         const n = u32();
         const m = new Map<unknown, unknown>();
@@ -689,9 +720,22 @@ function read(b: Uint8Array): unknown {
   return value();
 }
 
+/** How decodeValue makes what it reads. */
+export interface DecodeOptions {
+  /**
+   * Every typed array a view into one ArrayBuffer made for them all, rather than each its own copy. The same values, and
+   * one allocation for all their bytes instead of one each: V8 runs a full collection for about every 64 MB of buffers
+   * made, over the whole heap, so a big answer of many typed arrays decodes far faster (op 941's 634 MB of meshes, in a
+   * process holding a drawing: 317 ms, not 1,799). Only for a caller whose arrays never have their `buffer` transferred
+   * (postMessage) or read whole: the buffer is shared, an array's byteOffset need not be 0, and the buffer lives while
+   * any of its arrays does.
+   */
+  readonly oneBuffer?: boolean;
+}
+
 /** The value bytes hold, as the crates write them. */
-export function decodeValue(bytes: Uint8Array): unknown {
-  return read(bytes);
+export function decodeValue(bytes: Uint8Array, options?: DecodeOptions): unknown {
+  return read(bytes, options?.oneBuffer === true);
 }
 
 /**

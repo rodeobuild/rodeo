@@ -146,6 +146,14 @@ your crate.
 9. **Big outputs.** Everything the module gives is copied into JavaScript. Where a reader's output is huge and
    regular (every face two triangles of a rectangle), give the compact form and let index.ts expand it, as
    vox/src/index.ts does; the model must still be read.ts's to the bit.
+
+   Decoding a big answer is mostly the garbage collector's time, not the decoder's (measured 2026-12-12 on vwx op
+   941's 647 MB answer of 100,000 meshes): V8 runs a full collection for about every 64 MB of ArrayBuffers made, and in
+   a process holding a drawing each one walks the whole heap. wasm.ts makes short ASCII strings flat (adding them a
+   character at a time left cons-string nodes the strings kept: 621 ms to 270 in a fresh process), and a caller whose
+   typed arrays never have their `buffer` transferred or read whole can pass `decodeValue(bytes, { oneBuffer: true })`:
+   every typed array a view into one buffer made once (the same answer in a process holding the drawing: 2,475 ms to
+   442). `format/src/wireBytes.check.ts` decodes every value both ways and writes each back to the same bytes.
 10. **What stays TypeScript.** Writers that take the editor's live drawing (an `EditSession`, the vwx `doc`) and
    anything that needs the DOM or a canvas. Port the readers and the pure functions: bytes in, plain values out.
 
