@@ -20,6 +20,10 @@ import { openVwx } from "./index.ts";
 import { readContainer, writeContainer } from "./container.ts";
 import {
   buildModel3d,
+  keptFromWalk,
+  newKeptModel,
+  turnStepsGeneration,
+  type KeptModel,
   creases,
   crossOf,
   currentTurnSteps,
@@ -43,6 +47,8 @@ import { cancelXt, drainXt, waitingFor, type Box, type XtJob, type XtMesher } fr
 import type { Model } from "./model.ts";
 import { Rec, splitRecords } from "./records.ts";
 import { wasm } from "./wasm.ts";
+import { parasolidGeneration } from "./parasolid.ts";
+import type { WalkObject } from "./model3d.ts";
 
 const OPEN = 700;
 const CLOSE = 701;
@@ -248,7 +254,7 @@ function compareModelReads(path: string, doc: Model, id: number): void {
     const texturesMap = new Map<number, unknown[]>();
     const shadesMap = new Map<number, unknown[]>();
     for (const r of doc.resources()) {
-      if (r.hatch || r.gradient) fillsMap.set(r.index, [r.index, r.hatch?.background ?? null, r.gradient ? r.gradient.map((g) => g.color) : null]);
+      if (r.hatch || r.tile || r.gradient) fillsMap.set(r.index, [r.index, r.hatch?.background ?? null, r.gradient ? r.gradient.map((g) => g.color) : null]);
       if (r.kind !== "texture") continue;
       if (r.image) texturesMap.set(r.index, [r.index, r.imageSize, r.imagePixels ? [r.imagePixels.width, r.imagePixels.height] : null, r.mask !== undefined]);
       const s = r.shaders;
@@ -293,6 +299,10 @@ function tsPlacements(doc: Model): number[][] {
   return [...placementsOf(doc)].map(([def, n]) => [index.get(def)!, n]);
 }
 
+let handedSamples = 0;
+let walksWithQueue = 0;
+let queuedCompared = 0;
+let keptCompared = 0;
 const dir = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
 const files = walk(dir).map((p) => ({ path: p, bytes: readFileSync(p), size: statSync(p).size }));
 files.sort((a, b) => a.size - b.size);
@@ -399,6 +409,7 @@ const MAPPING_BOX = 963;
 const OBJECT_TRIANGLES = 964;
 const WALK_OBJECT = 965;
 const EMIT_ONE = 966;
+const BUILD_KEPT = 941;
 const MATRICES = [
   [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0],
   [-1, 0, 0, 0, 1, 0, 0, 0, 1, 5, 2, 0],
@@ -507,6 +518,7 @@ const MATRICES = [
       const got = meshesOf(outcome(BUILD, [id, limit, steps]));
       if ("handed" in got) madeUpHanded++;
       compare(`buildModel3d made-up ${k} of ${f.path}`, got, tsOutcome(() => buildModel3d(doc)));
+      compareKeptBuild(`buildModel3d kept made-up ${k} of ${f.path}`, doc, id);
       outcome(CLOSE, [id]);
     }
   }
@@ -564,9 +576,6 @@ function queuedOf(doc: Model, jobs: XtJob[]): unknown[] {
   });
 }
 
-let handedSamples = 0;
-let walksWithQueue = 0;
-let queuedCompared = 0;
 
 /** One build on both sides: the TypeScript's (queueing its bodies) and the module's (op 940 with the answers). */
 function compareWalkBuild(what: string, doc: Model, id: number): void {
@@ -589,6 +598,33 @@ function compareWalkBuild(what: string, doc: Model, id: number): void {
   cancelXt(doc);
 }
 
+/** The kept model as plain values: each kept object (record, meshes, placed definitions) in the Map's order, and the placements. */
+function keptView(k: KeptModel): unknown {
+  return {
+    objects: [...k.objects].map(([r, o]) => ({ index: r.index, meshes: o.meshes, placed: o.placed ? [...o.placed].map(([d, n]) => [d.index, n]) : null })),
+    placements: [...(k.placements ?? [])].map(([d, n]) => [d.index, n]),
+  };
+}
+
+/** One build on both sides with the kept model: the TypeScript's buildModel3d(doc, kept) and the module's op 941 filled into a KeptModel. */
+function compareKeptBuild(what: string, doc: Model, id: number): void {
+  const want = newKeptModel();
+  const ts = tsOutcome(() => buildModel3d(doc, want));
+  const got = outcome(BUILD_KEPT, [id, csgLimit(), currentTurnSteps(), xtAnswersOf(doc)]);
+  if ("handed" in got) {
+    handedSamples++;
+  } else if ("error" in got || "error" in ts) {
+    compare(what, got, ts);
+  } else {
+    const m = got.value as { objects: WalkObject[]; placements: [number, number][] };
+    const filled = keptFromWalk(doc, m.objects, m.placements);
+    compare(`${what} kept meshes`, { value: filled.meshes }, { value: (ts as { value: unknown }).value });
+    compare(`${what} kept model`, { value: keptView(filled.kept) }, { value: keptView(want) });
+    keptCompared++;
+  }
+  cancelXt(doc);
+}
+
 {
   for (const f of files) {
     let doc: Model;
@@ -601,7 +637,100 @@ function compareWalkBuild(what: string, doc: Model, id: number): void {
     if (!("value" in outcome(OPEN, [f.bytes, id]))) continue;
     compareWalkBuild(`buildModel3d answers ${f.path}`, doc, id);
     outcome(CLOSE, [id]);
+    const kid = heldId++;
+    if ("value" in outcome(OPEN, [f.bytes, kid])) {
+      compareKeptBuild(`buildModel3d kept ${f.path}`, openVwx(f.bytes, f.path).doc as Model, kid);
+      outcome(CLOSE, [kid]);
+    }
   }
+  console.log(`kept (step 1): ${keptCompared} first builds filled into a KeptModel and compared`);
+  // step 2: seeded edits after the module's first build. The TypeScript's kept build (keptAfter, walkLayer) gives the meshes
+  // the TypeScript gives from scratch after each edit, edit for edit (both drawings are edited alike, by their own ids)
+  let keptEdits = 0;
+  let keptRefused = 0;
+  for (const f of files.filter((x) => x.size < 2_000_000).slice(0, 6)) {
+    const seed = 41 + keptEdits;
+    const sA = openVwx(f.bytes, f.path);
+    const sB = openVwx(f.bytes, f.path);
+    const dA = sA.doc as Model;
+    const dB = sB.doc as Model;
+    const id = heldId++;
+    if (!("value" in outcome(OPEN, [f.bytes, id]))) continue;
+    const first = outcome(BUILD_KEPT, [id, csgLimit(), currentTurnSteps(), xtAnswersOf(dA)]);
+    outcome(CLOSE, [id]);
+    if (!("value" in first)) {
+      if ("handed" in first) handedSamples++;
+      continue;
+    }
+    const m = first.value as { objects: WalkObject[]; placements: [number, number][] };
+    const filled = keptFromWalk(dA, m.objects, m.placements);
+    // the module's build is the drawing's meshes now, with the KeptModel it left (Model.model3d keeps them for the next build)
+    const held = dA as unknown as { meshes: unknown; meshParts: unknown; withOpen: unknown; meshesAt: number; meshesXt: number };
+    held.meshes = filled.meshes;
+    held.meshParts = filled.kept;
+    held.withOpen = null;
+    held.meshesAt = turnStepsGeneration();
+    held.meshesXt = parasolidGeneration();
+    const rng = mulberry32(seed);
+    const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rng() * xs.length)];
+    const layers = dA.layers().filter((l) => l.kind === "design").map((l) => l.id);
+    const tops = (layer: string): string[] => dA.objects(layer).filter((o) => o.parentId === null).map((o) => o.id);
+    const classes = dA.classes().map((c) => c.index);
+    compare(`kept step 2 first ${f.path}`, { value: dA.model3d() }, { value: buildModel3d(dB) });
+    for (let i = 0; i < 8; i++) {
+      const layer = pick(layers);
+      const ids = tops(layer);
+      if (!ids.length) continue;
+      const pickedIds = [pick(ids), pick(ids)];
+      let what: string;
+      let edit: (s: typeof sA) => void;
+      switch (Math.floor(rng() * 4)) {
+        case 0: {
+          const dx = Math.floor(rng() * 101) - 50;
+          const dy = Math.floor(rng() * 101) - 50;
+          what = `move ${dx},${dy}`;
+          edit = (s) => s.moveObjects(pickedIds, dx, dy);
+          break;
+        }
+        case 1: {
+          if (!classes.length) continue;
+          const cls = pick(classes);
+          what = `class ${cls}`;
+          edit = (s) => s.setObjectClass(pickedIds, cls);
+          break;
+        }
+        case 2: {
+          const fillPattern = pick([0, 1]);
+          what = `fill pattern ${fillPattern}`;
+          edit = (s) => s.setAttributes(pickedIds, { fillPattern });
+          break;
+        }
+        default:
+          what = "delete";
+          edit = (s) => s.deleteObjects([pickedIds[0]]);
+      }
+      let thrownA = false;
+      let thrownB = false;
+      try {
+        edit(sA);
+      } catch {
+        thrownA = true;
+      }
+      try {
+        edit(sB);
+      } catch {
+        thrownB = true;
+      }
+      if (thrownA !== thrownB) fail(`kept step 2 edit ${i} ${what} of ${f.path}`, `refused by one drawing only (${thrownA} / ${thrownB})`);
+      if (thrownA) {
+        keptRefused++;
+        continue;
+      }
+      compare(`kept step 2 edit ${i} ${what} of ${f.path}`, { value: dA.model3d() }, { value: buildModel3d(dB) });
+      keptEdits++;
+    }
+  }
+  console.log(`kept edits (step 2): ${keptEdits} edits compared with a fresh TypeScript build, ${keptRefused} refused by both drawings`);
   console.log(`parasolid (undecoded): ${walksWithQueue} sample builds queued bodies, ${queuedCompared} queue calls compared, ${handedSamples} handed to the TypeScript`);
 }
 

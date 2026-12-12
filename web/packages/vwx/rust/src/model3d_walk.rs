@@ -11,6 +11,8 @@
 //!
 //! Operations (lib.rs sends 940 to 999 to model3d_build, which sends them here):
 //!   940  buildModel3d(id, csgMax, steps)      -> Mesh3D[] (keys in the TypeScript's order; typed arrays for the numbers)
+//!   941  buildKept(id, csgMax, steps, answers) -> {objects: [{index, outside, meshes, placed}], placements, queued}: the
+//!        build as walkLayer walks it, child by child (the children it skips are left out); placed is [def, count][] or null
 //!   962  fillColour(id)                       -> string[]: fillColour(attrsOf(r)) for every record, in record order
 //!   963  mappingBox(id, r)                    -> {min, max} | null
 //!   964  objectTriangles(id, r)               -> {owner, triangles}[]
@@ -243,6 +245,11 @@ struct St {
     repeat: f64,
     look_idx: Option<usize>,
     layer_id: String,
+    /// while an object of a layer is walked to keep its meshes (op 941, walkLayer's `ctx.placed`): the definitions it
+    /// places so far, in the order a Map keeps them, each with how often the drawing places it; None when not tracked
+    placed: Option<Vec<(usize, f64)>>,
+    /// set when the object shows other layers (a design-layer viewport): it is walked every time, not kept (`ctx.outside`)
+    outside: bool,
 }
 
 fn fresh_st(raw: bool) -> St {
@@ -258,7 +265,18 @@ fn fresh_st(raw: bool) -> St {
         repeat: 1.0,
         look_idx: None,
         layer_id: String::new(),
+        placed: None,
+        outside: false,
     }
+}
+
+/// One child of a design layer as walkLayer walks it (op 941): its record, whether walkLayer keeps it (`outside` ones are
+/// walked every time), the meshes it makes and the definitions it places (None when it places none).
+pub struct KeptObj {
+    pub index: usize,
+    pub outside: bool,
+    pub meshes: Vec<Mesh>,
+    pub placed: Option<Vec<(usize, f64)>>,
 }
 
 /// A context set aside while a sub-walk runs (objectTriangles and mappingBox, which start from a context of their own).
@@ -797,6 +815,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             // a design-layer viewport shows layers, placed by its matrix as a plug-in's parts are
             if ty == PLUGIN {
                 if let Some((layers, _classes)) = self.doc.dlvp_shows(cidx)? {
+                    self.st.outside = true;
                     if self.st.depth < MAX_SYMBOL_DEPTH {
                         self.st.depth += 1.0;
                         for (l, _visibility) in layers {
@@ -1010,6 +1029,11 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                     if self.st.depth < MAX_SYMBOL_DEPTH {
                         let repeat = self.st.repeat;
                         let times = self.placements.as_ref().and_then(|p| p.get(&def)).copied().unwrap_or(1.0);
+                        if let Some(p) = self.st.placed.as_mut() {
+                            if !p.iter().any(|(d, _)| *d == def) {
+                                p.push((def, times));
+                            }
+                        }
                         self.st.repeat = js::max(repeat, times);
                         let placed = compose(m, &inst);
                         let outer_instance = self.st.instance.clone();
@@ -1042,6 +1066,42 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
     fn class_data_of(&self, data: &[u8]) -> R<Option<&'a [u8]>> {
         let k = dview::u32(data, CLASS_INDEX_AT)?;
         Ok(self.doc.class_of.get(&k).map(|&c| self.doc.tree.data[c]))
+    }
+
+    /// The build's layers one child at a time, as walkLayer walks them (op 941): each child walkLayer does not skip, with
+    /// the meshes it makes, the definitions it places and whether it shows other layers. Their meshes, in order, are the
+    /// whole build's (build_layers).
+    fn build_objects(&mut self) -> R<Vec<KeptObj>> {
+        let doc = self.doc;
+        let mut objects = Vec::new();
+        for &layer in &doc.layer_recs {
+            let ld = doc.tree.data[layer];
+            if ld.get(layer_kind_at(ld)) != Some(&1) {
+                continue;
+            }
+            self.st = fresh_st(false);
+            self.st.layer_id = self.guid(layer);
+            self.tc.set_texture(-1.0);
+            let lr = self.rec(layer)?;
+            let t = tex::walk_texture_of(self.tc.doc_ref(), lr, -1.0)?;
+            self.tc.set_texture(t);
+            let kids = doc.tree.children(layer);
+            for (k, &c) in kids.iter().enumerate() {
+                let ty = lr.children[k].ty;
+                if NOT_GEOMETRY.contains(&ty) || PLAN_ONLY.contains(&ty) {
+                    continue;
+                }
+                let first = self.st.out.len();
+                self.st.placed = Some(Vec::new());
+                self.st.outside = false;
+                self.walk_children(lr, Some(layer), &IDENTITY, None, Some(c))?;
+                let meshes = self.st.out.split_off(first);
+                let placed = self.st.placed.take().filter(|p| !p.is_empty());
+                objects.push(KeptObj { index: c, outside: self.st.outside, meshes, placed });
+            }
+            self.tc.set_texture(-1.0);
+        }
+        Ok(objects)
     }
 
     /// The build's layers: each design layer walked from a context of its own, sharing the output (buildModel3d).
@@ -1117,6 +1177,28 @@ fn build_all(
     Ok((std::mem::take(&mut w.st.out), std::mem::take(&mut w.queued)))
 }
 
+/// build_all for op 941: the same build, its layers' children kept apart (build_objects) in place of the meshes.
+fn build_all_objects(
+    doc: &Doc,
+    placements: Option<HashMap<usize, f64>>,
+    (res, textures): (Resources, Vec<Res>),
+    max: f64,
+    steps: f64,
+    memo: &mut WalkMemo,
+    xt: Option<HashMap<solids::Ptr, XtRef>>,
+) -> R<(Vec<KeptObj>, Vec<Queued>)> {
+    memo.solids.for_settings(steps, max);
+    let (roots, roots_idx) = forest_of(&doc.tree);
+    let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+    let mut w = Walk::new(doc, by_idx, res, textures, placements, max, steps);
+    w.memo = std::mem::take(memo);
+    w.xt = xt;
+    let done = w.build_objects();
+    *memo = std::mem::take(&mut w.memo);
+    let objects = done?;
+    Ok((objects, std::mem::take(&mut w.queued)))
+}
+
 /// The caller's Parasolid answers (op 940's fourth input): [{i: record index, f: faces | null | undefined}], or None
 /// (undefined input) for a call that hands uncovered bodies over.
 fn xt_answers(v: &Value) -> R<Option<Vec<(usize, XtAns)>>> {
@@ -1163,7 +1245,7 @@ fn index_arg(input: &Value, i: usize, what: &str) -> R<usize> {
     Ok(x as usize)
 }
 
-/// The module's operations 940 and 962 to 966 (see the list above).
+/// The module's operations 940, 941 and 962 to 966 (see the list above).
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = num_arg(input, 0, "the held id")?;
     match op {
@@ -1193,6 +1275,54 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 };
                 let (meshes, queued) = build_all(&doc, Some(placements), Resources::of(walk_resources(&doc)?), max, steps, &mut memo, xt)?;
                 Ok(Obj::new().set("meshes", mesh_list(meshes)).set("queued", Value::Arr(queued.into_iter().map(queued_value).collect())).into())
+            });
+            crate::held_doc::put_memo(id, memo);
+            built
+        }
+        941 => {
+            let max = num_arg(input, 1, "the triangle limit")?;
+            let steps = num_arg(input, 2, "the turn steps")?;
+            let answers = xt_answers(input.at(3))?;
+            let mut memo = crate::held_doc::take_memo(id)?;
+            let built = with_records(id, |recs, parents| {
+                let placements = placements_of(recs, parents)?;
+                let map: HashMap<usize, f64> = placements.iter().copied().collect();
+                let links = Links::new(parents)?;
+                let tree = Tree::new(recs.to_vec(), &links)?;
+                let doc = Doc::new(tree)?;
+                let xt = match &answers {
+                    None => None,
+                    Some(list) => {
+                        let mut by_ptr = HashMap::with_capacity(list.len());
+                        for (index, ans) in list {
+                            let Some(r) = recs.get(*index) else {
+                                return Err(to_typescript("an answer for a record the drawing does not have"));
+                            };
+                            by_ptr.insert(solids::ptr_of(r), XtRef { index: *index, ans: ans.clone() });
+                        }
+                        Some(by_ptr)
+                    }
+                };
+                let (objects, queued) = build_all_objects(&doc, Some(map), Resources::of(walk_resources(&doc)?), max, steps, &mut memo, xt)?;
+                let objs = objects
+                    .into_iter()
+                    .map(|o| {
+                        Obj::new()
+                            .set("index", o.index as f64)
+                            .set("outside", Value::Bool(o.outside))
+                            .set("meshes", mesh_list(o.meshes))
+                            .set("placed", match o.placed {
+                                Some(p) => Value::Arr(p.into_iter().map(|(d, n)| Value::Nums(vec![d as f64, n])).collect()),
+                                None => Value::Null,
+                            })
+                            .into()
+                    })
+                    .collect();
+                Ok(Obj::new()
+                    .set("objects", Value::Arr(objs))
+                    .set("placements", Value::Arr(placements.into_iter().map(|(d, n)| Value::Nums(vec![d as f64, n])).collect()))
+                    .set("queued", Value::Arr(queued.into_iter().map(queued_value).collect()))
+                    .into())
             });
             crate::held_doc::put_memo(id, memo);
             built

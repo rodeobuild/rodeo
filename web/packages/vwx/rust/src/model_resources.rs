@@ -21,6 +21,8 @@ use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
+use crate::attrs::read_attrs;
+use crate::geometry::decode_shape;
 use crate::model_doc::{with_doc, Doc};
 use crate::model_tree::Tree;
 use crate::params::{read_values, record_format, FormatDef, Kind, RecordField, RecVal};
@@ -57,6 +59,8 @@ const PLAIN_TRANSPARENCY_LAYOUT: [u32; 4] = [1, 1, 1, 3];
 pub enum Fill {
     Hatch(u16),
     Gradient(Vec<String>),
+    /// a tile: it draws over the fill background, which is all the walk reads of it
+    Tile,
 }
 
 /// A texture with an image: its size (0 when none), its pixels (None unless both sides are above 0) and whether it has a
@@ -187,13 +191,117 @@ fn images_of<'a>(tree: &Tree<'a, '_>, i: usize, names: &HashMap<u32, String>) ->
     Ok((image, mask))
 }
 
-/// walkResources (model3d.ts): the maps the walk reads, from the held drawing's records in record order.
+/// The kind ranks of the resources' sort (resources.ts's localeCompare on kind: gradient, hatch, tile).
+const RANK_GRADIENT: u8 = 0;
+const RANK_HATCH: u8 = 1;
+const RANK_TILE: u8 = 2;
+/// tileFill's shape group (type 11), and the tile's repeat vectors (TILE_U, TILE_V in resources.ts).
+const TILE_GROUP: u32 = 11;
+const TILE_U: usize = 0x5a;
+const TILE_V: usize = 0x6a;
+/// A folder record (type 92): a resource's folder is the names of the folders above it.
+const FOLDER: u32 = 92;
+
+/// A candidate for one of walkResources' maps: its name index, its kind's rank, its folder (the second key of
+/// readResources' sort) and its value.
+struct Cand<T> {
+    index: u32,
+    rank: u8,
+    folder: String,
+    value: T,
+}
+
+/// folderOf(r, names): the names of the folder records above a resource, from the top down, the empty ones left out,
+/// joined by "/".
+fn folder_of(tree: &Tree, i: usize, names: &HashMap<u32, String>) -> String {
+    let mut parts: Vec<&str> = Vec::new();
+    let mut p = tree.parent_of(i);
+    while let Some(q) = p {
+        if tree.ty(q) == FOLDER {
+            let d = tree.data[q];
+            let idx = u16::from_le_bytes([d[0x1a], d[0x1b]]) as u32;
+            parts.insert(0, names.get(&idx).map(String::as_str).unwrap_or(""));
+        }
+        p = tree.parent_of(q);
+    }
+    parts.retain(|s| !s.is_empty());
+    parts.join("/")
+}
+
+/// tileFill(r) is not null: the tile's repeat (its two vectors) is finite and not flat, and its groups hold at least one
+/// shape the walk can read (a shape with a weightless pen, a preview, a text or an image are left out). Every shape is
+/// read as readResources reads it, so a reader that would throw throws here too.
+fn tile_present(tree: &Tree, i: usize) -> R<bool> {
+    let d = tree.data[i];
+    if d.len() < TILE_V + 16 {
+        return Ok(false);
+    }
+    let f = |at: usize| -> f64 { f64::from_le_bytes([d[at], d[at + 1], d[at + 2], d[at + 3], d[at + 4], d[at + 5], d[at + 6], d[at + 7]]) };
+    let (ux, uy) = (f(TILE_U + 8), f(TILE_U));
+    let (vx, vy) = (f(TILE_V + 8), f(TILE_V));
+    if ![ux, uy, vx, vy].iter().all(|v| v.is_finite()) || (ux * vy - uy * vx).abs() < 1e-6 {
+        return Ok(false);
+    }
+    // the TypeScript's stack: the tile's group children, popped last first; a group pushes its children in order
+    let mut stack: Vec<usize> = tree.children(i).iter().copied().filter(|&c| tree.ty(c) == TILE_GROUP).collect();
+    let mut shapes = 0usize;
+    while let Some(c) = stack.pop() {
+        if tree.ty(c) == TILE_GROUP {
+            stack.extend(tree.children(c).iter().copied());
+        } else if tree.ty(c) != PREVIEW && read_attrs(tree.data[c])?.map_or(true, |a| a.line_weight != 0.0) {
+            // decodeShape reads the record, its children, and its holders (the parent and the parent's parent)
+            let rec = tree.geo(c, 1, 2);
+            if let Some(s) = decode_shape(&rec)? {
+                if s.kind != "text" && s.kind != "image" {
+                    shapes += 1;
+                }
+            }
+        }
+    }
+    Ok(shapes > 0)
+}
+
+/// Each map's value for a name index: the candidate the resources' sort puts last (kind, then folder, then record order,
+/// as a stable sort keeps it). Two of one kind under one index in different folders need the folders' localeCompare,
+/// which is not ported: the TypeScript reads such a drawing.
+fn winners<T>(cands: Vec<Cand<T>>) -> R<Vec<(u32, T)>> {
+    let mut slot_of: HashMap<u32, usize> = HashMap::new();
+    let mut groups: Vec<Vec<usize>> = Vec::new();
+    for (n, c) in cands.iter().enumerate() {
+        let g = match slot_of.get(&c.index) {
+            Some(&g) => g,
+            None => {
+                groups.push(Vec::new());
+                slot_of.insert(c.index, groups.len() - 1);
+                groups.len() - 1
+            }
+        };
+        groups[g].push(n);
+    }
+    let mut picked: Vec<usize> = Vec::with_capacity(groups.len());
+    for g in &groups {
+        let top = g.iter().map(|&n| cands[n].rank).max().unwrap_or(0);
+        let tops: Vec<usize> = g.iter().copied().filter(|&n| cands[n].rank == top).collect();
+        let Some(&first) = tops.first() else { continue };
+        if tops.iter().any(|&n| cands[n].folder != cands[first].folder) {
+            return Err(to_typescript("two resources of one kind under one name index in different folders"));
+        }
+        if let Some(&last) = tops.last() {
+            picked.push(last);
+        }
+    }
+    let mut slots: Vec<Option<Cand<T>>> = cands.into_iter().map(Some).collect();
+    Ok(picked.into_iter().filter_map(|n| slots[n].take().map(|c| (c.index, c.value))).collect())
+}
+
+/// walkResources (model3d.ts): the maps the walk reads, from the held drawing's records in record order. Each map has one
+/// value per name index (the one the TypeScript's Map.set leaves, see winners).
 pub fn walk_resources(doc: &Doc) -> R<WalkRes> {
     let tree = &doc.tree;
     let formats = doc.formats.as_ref().map_err(|e| e.clone())?;
-    let mut out = WalkRes { fills: Vec::new(), textures: Vec::new(), shades: Vec::new() };
-    let mut fill_keys: Vec<u32> = Vec::new();
-    let mut texture_keys: Vec<u32> = Vec::new();
+    let mut fills: Vec<Cand<Fill>> = Vec::new();
+    let mut textures: Vec<Cand<Texture>> = Vec::new();
+    let mut shades: Vec<Cand<Shade>> = Vec::new();
     for i in 0..tree.data.len() {
         let kind = tree.ty(i);
         if !RESOURCE_TYPES.contains(&kind) {
@@ -217,22 +325,23 @@ pub fn walk_resources(doc: &Doc) -> R<WalkRes> {
         match kind {
             HATCH => {
                 if let Some(h) = read_hatch(d)? {
-                    fill_keys.push(index);
-                    out.fills.push((index, Fill::Hatch(h.background)));
+                    let folder = folder_of(tree, i, &doc.name_of);
+                    fills.push(Cand { index, rank: RANK_HATCH, folder, value: Fill::Hatch(h.background) });
                 }
             }
             GRADIENT => {
                 if let Some(stops) = read_gradient(d)? {
-                    fill_keys.push(index);
-                    out.fills.push((index, Fill::Gradient(stops.into_iter().map(|s| s.color).collect())));
+                    let folder = folder_of(tree, i, &doc.name_of);
+                    let colours = stops.into_iter().map(|s| s.color).collect();
+                    fills.push(Cand { index, rank: RANK_GRADIENT, folder, value: Fill::Gradient(colours) });
                 }
             }
             TEXTURE => {
-                texture_keys.push(index);
                 let (image, mask) = images_of(tree, i, &doc.name_of)?;
                 let (color, opacity) = shades_of(tree, i, formats, image.is_some())?;
+                let folder = folder_of(tree, i, &doc.name_of);
                 if color.is_some() || opacity.is_some() {
-                    out.shades.push((index, Shade { color, opacity }));
+                    shades.push(Cand { index, rank: 0, folder: folder.clone(), value: Shade { color, opacity } });
                 }
                 if let Some((mime, bytes)) = image {
                     let pixels = image_pixels(bytes, mime).filter(|&(w, h)| w > 0 && h > 0);
@@ -246,26 +355,23 @@ pub fn walk_resources(doc: &Doc) -> R<WalkRes> {
                     } else {
                         0.0
                     };
-                    out.textures.push((index, Texture { image_size: size, pixels, mask: mask.is_some() }));
+                    textures.push(Cand { index, rank: 0, folder, value: Texture { image_size: size, pixels, mask: mask.is_some() } });
                 }
             }
             TEXT_STYLE => {
                 // readTextStyle can throw where the TypeScript's does; the style itself is not in these maps
                 read_text_style(d)?;
             }
-            // a tile's reader is not ported: the TypeScript reads the drawing
-            TILE => return Err(to_typescript("a tile resource")),
+            TILE => {
+                if tile_present(tree, i)? {
+                    let folder = folder_of(tree, i, &doc.name_of);
+                    fills.push(Cand { index, rank: RANK_TILE, folder, value: Fill::Tile });
+                }
+            }
             _ => {}
         }
     }
-    // a name index repeated in one map is decided by readResources' sort: the TypeScript reads such a drawing
-    for keys in [&fill_keys, &texture_keys] {
-        let mut seen = std::collections::HashSet::new();
-        if keys.iter().any(|k| !seen.insert(*k)) {
-            return Err(to_typescript("two resources of one kind under one name index"));
-        }
-    }
-    Ok(out)
+    Ok(WalkRes { fills: winners(fills)?, textures: winners(textures)?, shades: winners(shades)? })
 }
 
 /// The probe 961 (walkResources of the held drawing `id`).
@@ -282,6 +388,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             .map(|(k, f)| match f {
                 Fill::Hatch(b) => Value::Arr(vec![Value::Num(*k as f64), Value::Num(*b as f64), Value::Null]),
                 Fill::Gradient(cs) => Value::Arr(vec![Value::Num(*k as f64), Value::Null, Value::Arr(cs.iter().map(|c| Value::Str(c.clone())).collect())]),
+                Fill::Tile => Value::Arr(vec![Value::Num(*k as f64), Value::Null, Value::Null]),
             })
             .collect();
         let textures = w

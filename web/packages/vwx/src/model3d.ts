@@ -3139,6 +3139,34 @@ export function buildModel3d(doc: Model, kept?: KeptModel): Mesh3D[] {
   return out;
 }
 
+/** One child of a design layer as the module's build gives it (op 941, model3d_walk.rs's KeptObj). */
+export interface WalkObject {
+  /** the child's record index */
+  index: number;
+  /** it shows other layers, so walkLayer walks it every time and keeps nothing for it */
+  outside: boolean;
+  meshes: Mesh3D[];
+  /** the definitions it places, as [definition record index, how often the drawing places it]; null for none */
+  placed: [number, number][] | null;
+}
+
+/**
+ * What buildModel3d(doc, kept) gives when the module walked the drawing (op 941): the meshes, in the order the build makes
+ * them, and the KeptModel the build would leave (the children walkLayer keeps, by record, and the placements). Records
+ * are doc.recs by index.
+ */
+export function keptFromWalk(doc: Model, objects: readonly WalkObject[], placements: readonly [number, number][]): { meshes: Mesh3D[]; kept: KeptModel } {
+  const meshes: Mesh3D[] = [];
+  const now = new Map<Rec, KeptObject>();
+  for (const o of objects) {
+    for (const m of o.meshes) meshes.push(m);
+    if (o.outside) continue;
+    const c = doc.recs[o.index];
+    now.set(c, o.meshes.length === 0 && !o.placed ? NOTHING_KEPT : { meshes: o.meshes, placed: o.placed ? new Map(o.placed.map(([d, n]) => [doc.recs[d], n] as const)) : null });
+  }
+  return { meshes, kept: { objects: now, placements: new Map(placements.map(([d, n]) => [doc.recs[d], n] as const)) } };
+}
+
 /**
  * The design layers' model as buildModel3d walks it, with its symbols kept as placements (see
  * ModelTree). Each symbol is defined once, so its faces stay whole however often it is placed.
