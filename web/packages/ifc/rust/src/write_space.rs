@@ -67,7 +67,7 @@ pub(crate) fn parametric_name(records: &Value) -> Option<String> {
 }
 
 /// The fields of the first parametric record (`recordsOf(id).find(r => r.parametric)?.fields ?? []`).
-pub(crate) fn parametric_fields(records: &Value) -> Vec<FieldIn> {
+pub(crate) fn parametric_fields(records: &Value) -> Vec<FieldIn<'_>> {
     match arr(records).iter().find(|r| truthy(r.get("parametric"))) {
         Some(r) => arr(r.get("fields")).iter().map(field_in).collect(),
         None => Vec::new(),
@@ -196,7 +196,7 @@ impl<'a> Writer<'a> {
     /// else a prism of its boundary from its floor up by its height), its place, its Pset_SpaceCommon, its
     /// Qto_SpaceBaseQuantities (the finite quantities only) and its Pset_SpaceCoveringRequirements, then its own property sets.
     pub fn space_element(&mut self, sp: &'a SpaceIn, pieces: &[&'a MeshIn], storey_place: &str, elevation: f64) -> Result<String, String> {
-        if sp.fields.iter().any(|f| matches!(f.value, Value::Str16(_))) {
+        if sp.fields.iter().any(|f| matches!(f.get("value"), Value::Str16(_))) {
             return Err(to_typescript("a Space with a lone surrogate in a field"));
         }
         let mut items: Vec<String> = Vec::new();
@@ -208,7 +208,8 @@ impl<'a> Writer<'a> {
             }
         }
         let fields: Vec<Field> = space_fields(sp);
-        let api = SpaceApi { fields: sp.fields.as_slice() };
+        let list = sp.field_list();
+        let api = SpaceApi { fields: list.as_slice() };
         if items.is_empty() {
             if let Some(ring) = sp.ring.as_ref() {
                 if let Some((bottom, top)) = vwx_space::volume_span(elevation + api.num(F_FLOOR_ELEVATION), api.num(F_HEIGHT)) {
@@ -610,7 +611,7 @@ impl<'a> Writer<'a> {
     /// dimsOf (write.ts): a door's or window's height and width (mm), from the first of `heights` and of `widths` its
     /// parameters have; None without both.
     pub fn dims_of(&self, id: &str, heights: &[&str], widths: &[&str]) -> Result<Option<(f64, f64)>, String> {
-        let fields = parametric_fields(self.records_of(id)?);
+        let fields = self.params_of(id)?;
         Ok(match (pick_size(&fields, heights), pick_size(&fields, widths)) {
             (Some(h), Some(w)) => Some((h, w)),
             _ => None,

@@ -129,7 +129,10 @@ export function classByNormal(nz: number): string {
   return "WallSurface";
 }
 
-/** Newell's normal of a ring, not normalised. */
+/**
+ * Newell's normal of a ring, not normalised. Probe-only: citygml.wasm's op 2 gives the same values, but per call it is
+ * slower (2.2 µs against 0.06 µs for a 12-point ring: the crossing costs more than the sum), so it is not routed.
+ */
 export function newell(ring: Vertex[]): [number, number, number] {
   let x = 0;
   let y = 0;
@@ -154,6 +157,8 @@ export const unit = (a: number[]): number[] => {
 /**
  * A polygon's outer ring and holes as triangles, each face flat x, y, z corners. The triangles are wound as
  * the outer ring's normal says (flipped when `flip`), and triangulated in the ring's own plane by earcut.
+ * Probe-only: citygml.wasm's op 1 gives the same triangles, but is slower per ring (5.6 µs against 3.9 µs for a 12-point
+ * ring with a hole) and on 5,000 made-up rings (59 ms against 45 ms), so it is not routed.
  */
 export function triangulate(ring: Ring, flip: boolean): number[][] {
   const n = unit(newell(ring.outer));

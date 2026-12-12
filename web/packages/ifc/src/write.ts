@@ -27,6 +27,8 @@
 // schema's EXPRESS definitions with ifcopenshell's schema API.
 
 import { stepString } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import earcut from "earcut";
 import type {
   BuildLayer,
@@ -262,11 +264,36 @@ export function exportIfc(
   return exportIfcParts(doc, layerIds, fileName, now, version).join("");
 }
 
+/** `n` random bytes (getRandomValues fills at most 65,536 at a time). */
+function randomPool(n: number): Uint8Array {
+  const out = new Uint8Array(n);
+  for (let at = 0; at < n; at += 65536) crypto.getRandomValues(out.subarray(at, Math.min(n, at + 65536)));
+  return out;
+}
+
+/** The meshes' numbers from which ifc.wasm writes the file (op 100) faster than the TypeScript, gathering included. */
+export const MODULE_MESH_FLOATS = 500_000;
+
 /**
- * The IFC file in pieces, which join to the text exportIfc gives. The TypeScript writes it: the Rust writer (op 100,
- * probeIfc) gives the same text but copying the gathered input in costs more than the whole TypeScript run.
+ * The IFC file in pieces, which join to the text exportIfc gives. A drawing whose meshes on the layers hold
+ * MODULE_MESH_FLOATS numbers or more is written by ifc.wasm (op 100, the same text): below that the module's fixed cost,
+ * the gathered objects' copy in (17 to 29 ms on the public samples), is more than the TypeScript's whole run (on bedlam
+ * v2's meshes, 246,708 numbers: 52 ms against 56; all 4,029,552: 1,074 ms against 499). The module hands a case it
+ * doesn't write back (a lone surrogate, a GUID pool that runs short), and it is written by the TypeScript.
  */
 export function exportIfcParts(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now = new Date(), version: IfcVersion = IFC_DEFAULT): string[] {
+  if (wasm.inUse()) {
+    let floats = 0;
+    for (const m of doc.model3d()) if (layerIds.has(m.layerId)) floats += m.triangles.length;
+    if (floats >= MODULE_MESH_FLOATS) {
+      const input = gatherIfc(doc, layerIds, fileName, now, version, null);
+      // the module takes its GUIDs from a pool of random bytes: enough for a dozen a mesh and object (a pool that runs
+      // short is handed back, and the TypeScript writes the file)
+      input.guidPool = randomPool(16 * (12 * (input.meshes.length + input.entries.length) + 4096));
+      const out = wasm.call(100, input);
+      if (out !== NO_WASM) return out as string[];
+    }
+  }
   return exportIfcPartsTs(doc, layerIds, fileName, now, version);
 }
 

@@ -25,11 +25,22 @@ fn dot(a: &V3, b: &V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
+/// A plane key's number as bits, with -0 as 0 and every NaN as one (as String(n) writes them alike).
+fn plane_bits(v: f64) -> u64 {
+    if v == 0.0 {
+        0
+    } else if v.is_nan() {
+        f64::NAN.to_bits()
+    } else {
+        v.to_bits()
+    }
+}
+
 /// The faces of a set of triangles (corner indices, 0-based, counter-clockwise seen from outside).
 pub fn polygon_faces(points: &[V3], triangles: &[[usize; 3]]) -> Vec<PolygonFace> {
     // the triangles of each plane, keyed by its normal and offset, in the order each plane is first met
     let mut plane_list: Vec<(V3, Vec<[usize; 3]>)> = Vec::new();
-    let mut plane_index: HashMap<String, usize> = HashMap::new();
+    let mut plane_index: HashMap<[u64; 4], usize> = HashMap::new();
     let mut loose: Vec<Vec<usize>> = Vec::new();
     for t in triangles {
         let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]]);
@@ -43,13 +54,14 @@ pub fn polygon_faces(points: &[V3], triangles: &[[usize; 3]]) -> Vec<PolygonFace
         }
         let normal: V3 = [n[0] / len, n[1] / len, n[2] / len];
         let offset = dot(&normal, &a);
-        let key = format!(
-            "{},{},{}|{}",
-            js::num_to_string(js::round(normal[0] * 1e4)),
-            js::num_to_string(js::round(normal[1] * 1e4)),
-            js::num_to_string(js::round(normal[2] * 1e4)),
-            js::num_to_string(js::round(offset * 100.0))
-        );
+        // the TypeScript's key is the four rounded numbers' text; String(n) tells every two numbers apart except 0 and
+        // -0 (both "0") and NaN's payloads (all "NaN"), so the bits with those made one are the same key
+        let key = [
+            plane_bits(js::round(normal[0] * 1e4)),
+            plane_bits(js::round(normal[1] * 1e4)),
+            plane_bits(js::round(normal[2] * 1e4)),
+            plane_bits(js::round(offset * 100.0)),
+        ];
         match plane_index.get(&key) {
             Some(&k) => plane_list[k].1.push(*t),
             None => {

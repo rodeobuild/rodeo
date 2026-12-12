@@ -39,6 +39,7 @@ const PLAIN_NUMBER = /^[-+]?(0|[1-9]\d*)?(\.\d+)?(e[-+]?\d+)?$/i;
  * number with more than 15 significant digits stays text: a spreadsheet keeps 15, so a long code
  * (a 20-digit account number) would come back with its tail changed.
  */
+// probe-only: worksheet.wasm's op 13 gives the same answers (worksheetFormatWasm.check.ts) but is slower: 238 ms against 20 for 100,000 strings
 export function isPlainNumber(v: string): boolean {
   const t = v.trim();
   if (!/\d/.test(t) || !PLAIN_NUMBER.test(t) || !Number.isFinite(Number(t))) return false;

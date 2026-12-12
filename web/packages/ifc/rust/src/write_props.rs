@@ -153,12 +153,12 @@ pub(crate) fn json_of(v: &Value) -> Option<J> {
 /// The Space object API (write.ts's spaceFrom): has, value, num, text and flag over a Space's fields, where a name a
 /// field repeats takes the last of its fields (the Map of spaceFrom).
 pub struct SpaceApi<'a> {
-    pub fields: &'a [FieldIn],
+    pub fields: &'a [FieldIn<'a>],
 }
 
 impl<'a> SpaceApi<'a> {
     /// The last field named `name`, if any.
-    fn last(&self, name: &str) -> Option<&'a FieldIn> {
+    fn last(&self, name: &str) -> Option<&'a FieldIn<'a>> {
         self.fields.iter().rev().find(|f| f.name == name)
     }
 
@@ -168,7 +168,7 @@ impl<'a> SpaceApi<'a> {
 
     /// value(field): the value, or none when the Space has no such field.
     pub fn value(&self, name: &str) -> Option<&'a Value> {
-        self.last(name).map(|f| &f.value)
+        self.last(name).map(|f| f.value)
     }
 
     /// num(field) = Number(value(field)) || 0: NaN and zero both give zero.
@@ -667,9 +667,9 @@ pub fn probe_props(op: u32, input: &Value, w: &mut Writer<'_>) -> Result<Value, 
 /// The Space API probe (op 78): each call (has, value, num, text, flag) on the fields given, in order.
 pub fn probe_space(input: &Value) -> Value {
     let fields: Vec<FieldIn> = arr(input.get("fields")).iter().map(|f| FieldIn {
-        name: str_or_empty(f.get("name")),
+        name: f.get("name").as_str().unwrap_or(""),
         kind: None,
-        value: f.get("value").clone(),
+        value: f.get("value"),
     }).collect();
     let api = SpaceApi { fields: &fields };
     Value::Arr(

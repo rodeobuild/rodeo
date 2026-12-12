@@ -52,7 +52,7 @@ fn opt_real(v: Option<f64>) -> String {
 pub fn parameter_of(fields: &[FieldIn], names: &[&str]) -> Option<f64> {
     for n in names {
         if let Some(f) = fields.iter().find(|f| f.name == *n) {
-            if let Value::Num(v) = f.value {
+            if let &Value::Num(v) = f.value {
                 if v.is_finite() && v > 0.0 {
                     return Some(v);
                 }
@@ -77,12 +77,8 @@ pub fn text_of(fields: &[FieldIn], name: &str) -> Result<Option<String>, String>
 
 impl<'a> Writer<'a> {
     /// fieldsOf (write.ts): the fields of the object's parametric record (its plug-in's parameters), or none.
-    pub fn fields_of(&self, id: &str) -> Result<Vec<FieldIn>, String> {
-        let records = arr(self.records_of(id)?);
-        Ok(match records.iter().find(|r| truthy(r.get("parametric"))) {
-            Some(r) => arr(r.get("fields")).iter().map(field_in).collect(),
-            None => Vec::new(),
-        })
+    pub fn fields_of(&self, id: &str) -> Result<std::rc::Rc<Vec<FieldIn<'a>>>, String> {
+        self.params_of(id)
     }
 
     /// tagOf (write.ts): a door's or window's tag (its ID prefix, label and suffix), or none when it has none.
@@ -207,7 +203,7 @@ impl<'a> Writer<'a> {
             }
         }
         if let Some(f) = fields.iter().find(|f| f.name == "IsExternal" && matches!(f.value, Value::Bool(_))) {
-            if let Value::Bool(b) = f.value {
+            if let &Value::Bool(b) = f.value {
                 props.push(self.add(&format!("IFCPROPERTYSINGLEVALUE('IsExternal',$,IFCBOOLEAN(.{}.),$)", if b { "T" } else { "F" })));
             }
         }
@@ -390,7 +386,7 @@ pub fn probe_sets(op: u32, input: &Value, w: &mut Writer<'_>) -> Result<Value, S
         84 => {
             for id in ids_in(input, "ids") {
                 let fields = w.fields_of(&id)?;
-                out.push(Value::Arr(fields.into_iter().map(|f| pair("name", Value::Str(f.name), "value", f.value)).collect()));
+                out.push(Value::Arr(fields.iter().map(|f| pair("name", Value::Str(f.name.to_string()), "value", f.value.clone())).collect()));
             }
         }
         85 => {

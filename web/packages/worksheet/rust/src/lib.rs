@@ -3,7 +3,8 @@
 //! operations are: 0 readWorksheetFile([fileName, bytes]), 1 readXlsx([bytes]), 2 parseDelimited([text, sep]),
 //! 3 csvSeparator([text]), 4 decodeText([bytes]), 5 parseDif([text]), 6 readSylk([text]), 7 cellOf([text]); the writers
 //! (write.rs): 8 delimitedText([rows, format]), 9 difText([rows, title]), 10 sylkText([rows]), 11 windows1252([text]),
-//! 12 xlsxWorkbook([name, rows, merges, time, date]).
+//! 12 xlsxWorkbook([name, rows, merges, time, date]); 13 isPlainNumber([text]); 14 formattedRows([rows, grid]),
+//! 15 formattedWorkbook([name, rows, grid, time, date]).
 //! As an rlib, the same functions are public for Rust programs.
 
 pub mod jsx;
@@ -27,7 +28,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => read::parse_dif_value(s(0)),
         6 => read::read_sylk_value(s(0)),
         7 => Ok(read::cell_of(s(0)).unwrap_or(Value::Null)),
-        8..=12 => write::call(op, &input),
+        8..=12 | 14 | 15 => write::call(op, &input),
+        13 => match input.at(0).as_str() {
+            Some(text) => Ok(Value::Bool(read::is_plain_number(text))),
+            None => Err(rodeo_format::wasm::to_typescript("a text the module does not carry")),
+        },
         _ => Err(format!("no operation {op}")),
     }
 }

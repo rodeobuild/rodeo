@@ -71,8 +71,13 @@ const ELEMENT_TYPES: [(u16, &str, &str); 22] = [
 
 /// The label and category of an element type (§8.3); None for codes not in the table.
 pub fn element_type(group: u8, subtype: u8) -> Option<(&'static str, &'static str)> {
-    let key = ((group as u16) << 8) | subtype as u16;
-    ELEMENT_TYPES.iter().find(|e| e.0 == key).map(|e| (e.1, e.2))
+    element_type_key(((group as i32) << 8) | subtype as i32)
+}
+
+/// elementType for any numbers: read.ts keys its Map by `(group << 8) | subtype` (ToInt32 of each), so `key` is that
+/// int32 as the TypeScript computes it, and a group or subtype past a byte finds the entry its bits make.
+pub fn element_type_key(key: i32) -> Option<(&'static str, &'static str)> {
+    ELEMENT_TYPES.iter().find(|e| e.0 as i32 == key).map(|e| (e.1, e.2))
 }
 
 /// The class of a visible body: the category of its element type, Other without one (§8.5).
@@ -125,9 +130,8 @@ fn line_shape(line: &Line) -> Value {
     if n == 2 {
         return Obj::new().set("kind", "line").set("a", xy(line.points[0])).set("b", xy(line.points[1])).into();
     }
-    let first = line.points[0];
-    let last = line.points[n - 1];
-    let closed = n >= 4 && first[0] == last[0] && first[1] == last[1];
+    // read.ts reads the ends only past four points, so a line of none or one is an open polyline as it is
+    let closed = n >= 4 && line.points[0][0] == line.points[n - 1][0] && line.points[0][1] == line.points[n - 1][1];
     let kept = if closed { &line.points[..n - 1] } else { &line.points[..] };
     Obj::new()
         .set("kind", "polyline")

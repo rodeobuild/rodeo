@@ -4,7 +4,9 @@
 //!
 //! Operations (read.ts's names, the TypeScript sorting the sets by name with localeCompare, which the module does not
 //! do): 0 readShapefiles([files]) (a Map of name to bytes), 1 parseShp([bytes]), 2 parseDbf([bytes, cpg, memo]),
-//! 3 parsePrj([wkt]), 4 checkIndex([shx, records]).
+//! 3 parsePrj([wkt]), 4 checkIndex([shx, records]), 5 shapefileSet, 6 dbfTable (write.rs; probes), 7 fieldsOf([records]),
+//! 8 recordsOf(props, parts), 9 polygonOf([rings]) (its tally comes back as pairs), 10 shapefileSets(name, records, crs),
+//! 11 projectionFile(epsg).
 
 pub mod geo;
 pub mod jsx;
@@ -55,6 +57,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         5 => write::set_op(input.at(0)),
         6 => write::dbf_op(input.at(0)),
+        7 => geo::fields_op(&input),
+        8 => geo::records_op(&input),
+        9 => geo::polygon_op(&input),
+        10 => geo::sets_op(&input),
+        11 => write::projection_op(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

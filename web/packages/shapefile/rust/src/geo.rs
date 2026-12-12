@@ -6,7 +6,8 @@
 use crate::jsx;
 use rodeo_format::json::{self, J};
 use rodeo_format::js;
-use rodeo_format::{Obj, Value};
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::{Key, Obj, Value};
 use std::collections::HashSet;
 
 /// A vertex: x and y, and a z when the shape is a Z type and the file gives one for it (`p.z` set only then).
@@ -586,4 +587,185 @@ pub fn shapefile_value(s: &Shapefile) -> Value {
         o.put("notes", Value::Arr(notes.clone()));
     }
     o.into()
+}
+
+// ---- the helpers as the module's operations (fieldsOf 7, recordsOf 8, polygonOf 9, shapefileSets 10) ----------------
+// The input is what the TypeScript passes, read strictly: a vertex is `{x, y}` or `{x, y, z}` with its keys in that
+// order, a geometry `{kind, points|parts|polygons}`, a polygon `{outer, holes}`, and a record's props a plain object of
+// JSON values. Anything else (a key in another order, an undefined value, a typed array) is handed to the TypeScript,
+// so the object the module gives is the TypeScript's to the bit.
+
+/// The entries of an object value, in the order its keys were given; None for anything else.
+fn entries_of(v: &Value) -> Option<&[(Key, Value)]> {
+    match v {
+        Value::Obj(kv) => Some(kv),
+        _ => None,
+    }
+}
+
+/// The items of a list value (an empty plain number[] crosses packed, as Nums).
+fn items_of(v: &Value) -> Result<&[Value], String> {
+    match v {
+        Value::Arr(a) => Ok(a),
+        Value::Nums(n) if n.is_empty() => Ok(&[]),
+        _ => Err(to_typescript("a list")),
+    }
+}
+
+/// Whether an object's keys are exactly `want`, in that order.
+fn keys_are(kv: &[(Key, Value)], want: &[&str]) -> bool {
+    kv.len() == want.len() && kv.iter().zip(want).all(|((k, _), w)| k.as_str() == *w)
+}
+
+/// A vertex, `{x, y}` or `{x, y, z}`, numbers only.
+fn pt_of(v: &Value) -> Result<Pt, String> {
+    let kv = entries_of(v).ok_or_else(|| to_typescript("a vertex"))?;
+    let num = |i: usize| match &kv[i].1 {
+        Value::Num(n) => Ok(*n),
+        _ => Err(to_typescript("a vertex's number")),
+    };
+    if keys_are(kv, &["x", "y"]) {
+        Ok(Pt { x: num(0)?, y: num(1)?, z: None })
+    } else if keys_are(kv, &["x", "y", "z"]) {
+        Ok(Pt { x: num(0)?, y: num(1)?, z: Some(num(2)?) })
+    } else {
+        Err(to_typescript("a vertex with other keys"))
+    }
+}
+
+/// A ring: a list of vertices.
+fn ring_of(v: &Value) -> Result<Vec<Pt>, String> {
+    items_of(v)?.iter().map(pt_of).collect()
+}
+
+/// A polygon `{outer, holes}`.
+fn polygon_in(v: &Value) -> Result<Polygon, String> {
+    let kv = entries_of(v).ok_or_else(|| to_typescript("a polygon"))?;
+    if !keys_are(kv, &["outer", "holes"]) {
+        return Err(to_typescript("a polygon with other keys"));
+    }
+    let holes = items_of(&kv[1].1)?.iter().map(ring_of).collect::<Result<Vec<_>, String>>()?;
+    Ok(Polygon { outer: ring_of(&kv[0].1)?, holes })
+}
+
+/// A geometry `{kind, points}`, `{kind, parts}` or `{kind, polygons}`, as read.ts makes them.
+pub fn geom_of(v: &Value) -> Result<Geom, String> {
+    let kv = entries_of(v).ok_or_else(|| to_typescript("a geometry"))?;
+    if kv.len() != 2 || kv[0].0.as_str() != "kind" {
+        return Err(to_typescript("a geometry with other keys"));
+    }
+    let body = &kv[1].1;
+    match (kv[0].1.as_str(), kv[1].0.as_str()) {
+        (Some("point"), "points") => Ok(Geom::Point(ring_of(body)?)),
+        (Some("line"), "parts") => Ok(Geom::Line(items_of(body)?.iter().map(ring_of).collect::<Result<Vec<_>, String>>()?)),
+        (Some("polygon"), "polygons") => Ok(Geom::Polygon(items_of(body)?.iter().map(polygon_in).collect::<Result<Vec<_>, String>>()?)),
+        _ => Err(to_typescript("a geometry the module does not carry")),
+    }
+}
+
+/// A value as JSON: what a text or number field of the table reads. Undefined, typed arrays and Maps are handed over.
+fn json_of(v: &Value) -> Result<J, String> {
+    Ok(match v {
+        Value::Null => J::Null,
+        Value::Bool(b) => J::Bool(*b),
+        Value::Num(n) => J::Num(*n),
+        Value::Str(s) => J::Str(s.encode_utf16().collect()),
+        Value::Str16(u) => J::Str(u.clone()),
+        Value::Arr(a) => J::Arr(a.iter().map(json_of).collect::<Result<Vec<_>, String>>()?),
+        Value::Nums(n) => J::Arr(n.iter().map(|x| J::Num(*x)).collect()),
+        Value::Obj(kv) => J::Obj(kv.iter().map(json_entry).collect::<Result<Vec<_>, String>>()?),
+        _ => return Err(to_typescript("a value JSON does not carry")),
+    })
+}
+
+fn json_entry(e: &(Key, Value)) -> Result<(Vec<u16>, J), String> {
+    Ok((e.0.as_str().encode_utf16().collect(), json_of(&e.1)?))
+}
+
+/// A record's props: a plain object of JSON values, its keys in the order they were given.
+fn props_of(v: &Value) -> Result<Props, String> {
+    let kv = entries_of(v).ok_or_else(|| to_typescript("props"))?;
+    Ok(Props { entries: kv.iter().map(json_entry).collect::<Result<Vec<_>, String>>()? })
+}
+
+/// A polygon `{ outer, holes }` as the TypeScript's object.
+fn polygon_value(p: &Polygon) -> Value {
+    Obj::new().set("outer", ring_value(&p.outer)).set("holes", Value::Arr(p.holes.iter().map(|h| ring_value(h)).collect())).into()
+}
+
+/// The tally's counts as `[what, n]` pairs, in the order each was first met.
+fn tally_pairs(t: &Tally) -> Vec<Value> {
+    t.counts.iter().map(|(what, n)| Value::Arr(vec![what.clone(), Value::Num(*n as f64)])).collect()
+}
+
+/// fieldsOf(records) as operation 7: `{ fields, rows }`, the attribute table of the records' props.
+pub fn fields_op(input: &Value) -> Result<Value, String> {
+    let props = items_of(input)?.iter().map(|r| props_of(r.get("props"))).collect::<Result<Vec<Props>, String>>()?;
+    let refs: Vec<&Props> = props.iter().collect();
+    let (fields, rows) = fields_of(&refs);
+    Ok(Obj::new()
+        .set("fields", Value::Arr(fields.iter().map(field_value).collect()))
+        .set("rows", Value::Arr(rows.into_iter().map(Value::Arr).collect()))
+        .into())
+}
+
+/// recordsOf(props, parts) as operation 8: each record `{ props, geom }`, with the props the caller gave as they came.
+pub fn records_op(input: &Value) -> Result<Value, String> {
+    let props = input.at(0);
+    let parts = items_of(input.at(1))?.iter().map(geom_of).collect::<Result<Vec<Geom>, String>>()?;
+    let records = records_of(&Props::new(), &parts);
+    Ok(Value::Arr(records.iter().map(|r| Obj::new().set("props", props.clone()).set("geom", geom_value(&r.geom)).into()).collect()))
+}
+
+/// polygonOf(rings) as operation 9: `{ polygon, tally }`. The TypeScript adds the tally's counts to the Tally it was given.
+pub fn polygon_op(input: &Value) -> Result<Value, String> {
+    let rings = items_of(input.at(0))?.iter().map(ring_of).collect::<Result<Vec<Vec<Pt>>, String>>()?;
+    let mut tally = Tally::new();
+    let polygon = polygon_of(&rings, &mut tally);
+    Ok(Obj::new()
+        .set("polygon", polygon.as_ref().map_or(Value::Null, polygon_value))
+        .set("tally", Value::Arr(tally_pairs(&tally)))
+        .into())
+}
+
+/// shapefileSets(name, records, crs) as operation 10: the sets, each with its crs as it came.
+pub fn sets_op(input: &Value) -> Result<Value, String> {
+    let name = input.at(0);
+    if !matches!(name, Value::Str(_) | Value::Str16(_)) {
+        return Err(to_typescript("a name that is not text"));
+    }
+    let crs = input.at(2);
+    if crs.is_undefined() {
+        return Err(to_typescript("a crs that is undefined"));
+    }
+    let records = items_of(input.at(1))?
+        .iter()
+        .map(|r| -> Result<GeoRecord, String> { Ok(GeoRecord { props: props_of(r.get("props"))?, geom: geom_of(r.get("geom"))? }) })
+        .collect::<Result<Vec<GeoRecord>, String>>()?;
+    let mut out = Vec::new();
+    for (kind, word) in [("point", "points"), ("line", "lines"), ("polygon", "polygons")] {
+        let mine: Vec<&GeoRecord> = records.iter().filter(|r| r.geom.kind() == kind).collect();
+        if mine.is_empty() {
+            continue;
+        }
+        let props: Vec<&Props> = mine.iter().map(|r| &r.props).collect();
+        let (fields, rows) = fields_of(&props);
+        let features: Vec<Option<Geom>> = mine.iter().map(|r| Some(r.geom.clone())).collect();
+        let bbox = match bounds_of(&features) {
+            Some(b) => Obj::new().set("x0", b[0]).set("y0", b[1]).set("x1", b[2]).set("y1", b[3]).into(),
+            None => Value::Null,
+        };
+        out.push(
+            Obj::new()
+                .set("name", concat(name, &format!(" {word}")))
+                .set("features", Value::Arr(mine.iter().map(|r| geom_value(&r.geom)).collect()))
+                .set("fields", Value::Arr(fields.iter().map(field_value).collect()))
+                .set("rows", Value::Arr(rows.into_iter().map(Value::Arr).collect()))
+                .set("crs", crs.clone())
+                .set("skipped", 0.0)
+                .set("bbox", bbox)
+                .into(),
+        );
+    }
+    Ok(Value::Arr(out))
 }

@@ -8,6 +8,7 @@ pub mod building_probes;
 pub mod building_stand;
 pub mod building_voids;
 pub mod bytes;
+pub mod detect;
 pub mod family_solids;
 pub mod file;
 pub mod form_elem;
@@ -30,7 +31,7 @@ fn part_of(input: &Value, i: usize) -> &[u8] {
 /// The family and file readers: 40 extrusionBoxesOf, 41 readRevit (not routed), 42 familyFile (routed), 43 rvtFamilyExtrusions'
 /// JSON (not routed), 44 familyExtrusionBoxes (not routed), 45 ifcOpenings (routed); probes 50 to 63 for their helpers
 /// (the family partition, vecMm, boundsOf, parseStep, the wall and opening boxes and outlines, triangulate, signedVolume,
-/// isClosed, boxTriangles, holeRays, isRevitName, isRevitModelName).
+/// isClosed, boxTriangles, holeRays, isRevitName, isRevitModelName); 64 isRevitBytes (info.ts).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         2 => {
@@ -152,6 +153,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         61 => Ok(openings::probe_hole_rays(input.at(0), input.at(1), input.at(2))),
         62 => Ok(Value::Bool(file::is_revit_name(input.at(0).as_str().unwrap_or("")))),
         63 => Ok(Value::Bool(file::is_revit_model_name(input.at(0).as_str().unwrap_or("")))),
+        // info.ts's isRevitBytes (the OLE signature and the BasicFileInfo name): the bytes in, yes or no
+        64 => Ok(Value::Bool(detect::is_revit_bytes(part_of(&input, 0)))),
         _ => Err(format!("no operation {op}")),
     }
 }

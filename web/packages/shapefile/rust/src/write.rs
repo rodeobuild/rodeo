@@ -584,3 +584,39 @@ pub fn dbf_op(input: &Value) -> R<Value> {
     let ymd = ymd_of(input.get("ymd"))?;
     Ok(Value::Bytes(dbf_table(&cols, &rows_in, ymd)))
 }
+
+/// projectionFile(epsg) as operation 11: the .prj text, or null.
+pub fn projection_op(input: &Value) -> R<Value> {
+    let epsg = input.at(0).as_f64().ok_or_else(|| to_typescript("an EPSG code that is not a number"))?;
+    Ok(match projection_file(epsg) {
+        Some(text) => Value::Str(text),
+        None => Value::Null,
+    })
+}
+
+/// write.ts's projectionFile: WGS 84 / UTM zones (32601 to 32660 north, 32701 to 32760 south) and Pseudo-Mercator (3857),
+/// each with its authority code; None for any other code.
+pub fn projection_file(epsg: f64) -> Option<String> {
+    let geographic = r#"GEOGCS["WGS 84",DATUM["WGS_1984",SPHEROID["WGS 84",6378137,298.257223563,AUTHORITY["EPSG","7030"]],AUTHORITY["EPSG","6326"]],PRIMEM["Greenwich",0,AUTHORITY["EPSG","8901"]],UNIT["degree",0.0174532925199433,AUTHORITY["EPSG","9122"]],AUTHORITY["EPSG","4326"]]"#;
+    let metre = r#"UNIT["metre",1,AUTHORITY["EPSG","9001"]],AXIS["Easting",EAST],AXIS["Northing",NORTH]"#;
+    if epsg == 3857.0 {
+        return Some(format!(
+            r#"PROJCS["WGS 84 / Pseudo-Mercator",{geographic},PROJECTION["Mercator_1SP"],PARAMETER["central_meridian",0],PARAMETER["scale_factor",1],PARAMETER["false_easting",0],PARAMETER["false_northing",0],{metre},EXTENSION["PROJ4","+proj=merc +a=6378137 +b=6378137 +lat_ts=0 +lon_0=0 +x_0=0 +y_0=0 +k=1 +units=m +nadgrids=@null +wktext +no_defs"],AUTHORITY["EPSG","3857"]]"#
+        ));
+    }
+    let south = epsg >= 32701.0 && epsg <= 32760.0;
+    if !((epsg >= 32601.0 && epsg <= 32660.0) || south) {
+        return None;
+    }
+    let zone = if south { epsg - 32700.0 } else { epsg - 32600.0 };
+    // a zone's central meridian: 6 degrees a zone, zone 1 centred on -177
+    let meridian = zone * 6.0 - 183.0;
+    let hemisphere = if south { "S" } else { "N" };
+    let false_northing = if south { "10000000" } else { "0" };
+    Some(format!(
+        r#"PROJCS["WGS 84 / UTM zone {zone}{hemisphere}",{geographic},PROJECTION["Transverse_Mercator"],PARAMETER["latitude_of_origin",0],PARAMETER["central_meridian",{meridian}],PARAMETER["scale_factor",0.9996],PARAMETER["false_easting",500000],PARAMETER["false_northing",{false_northing}],{metre},AUTHORITY["EPSG","{code}"]]"#,
+        zone = js::num_to_string(zone),
+        meridian = js::num_to_string(meridian),
+        code = js::num_to_string(epsg),
+    ))
+}

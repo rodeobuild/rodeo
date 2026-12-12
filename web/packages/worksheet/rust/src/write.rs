@@ -4,7 +4,8 @@
 //! (formattedRows), and the zip's clock (the time and date zipFiles would write, from the current moment).
 //!
 //! Operations: 8 delimitedText(rows, format) → text; 9 difText(rows, title) → text; 10 sylkText(rows) → text;
-//! 11 windows1252(text) → { bytes, lost }; 12 xlsxWorkbook(name, rows, merges, time, date) → bytes.
+//! 11 windows1252(text) → { bytes, lost }; 12 xlsxWorkbook(name, rows, merges, time, date) → bytes;
+//! 14 formattedRows(rows, grid) → { rows, merges }; 15 formattedWorkbook(name, rows, grid, time, date) → bytes (14, then 12).
 
 use crate::read::is_plain_number;
 use rodeo_codecs::zip::zip_files;
@@ -44,6 +45,13 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let time = js::to_uint32(num(input.at(3))?) as u16;
             let date = js::to_uint32(num(input.at(4))?) as u16;
             Ok(Value::Bytes(xlsx_workbook(name, &rows, &merges, time, date)))
+        }
+        14 => formatted_rows(input.at(0), input.at(1)),
+        15 => {
+            let name = input.at(0).as_str().ok_or_else(|| to_typescript("a sheet name the module does not carry"))?;
+            let time = js::to_uint32(num(input.at(3))?) as u16;
+            let date = js::to_uint32(num(input.at(4))?) as u16;
+            formatted_workbook(name, input.at(1), input.at(2), time, date)
         }
         _ => Err(format!("no operation {op}")),
     }
@@ -481,4 +489,177 @@ fn xlsx_workbook(name: &str, rows: &[Vec<Cell>], merges: &[Merge], time: u16, da
     ];
     let parts: Vec<(&str, &[u8])> = files.iter().map(|(path, text)| (*path, text.as_bytes())).collect();
     zip_files(&parts, false, time, date)
+}
+
+/// A cell of formattedRows: its text as the rows gave it, or the ExportCell the TypeScript builds for it.
+enum Entry {
+    Plain(String),
+    Fancy { text: String, bold: bool, align: Option<Align> },
+}
+
+/// The `align` a formatted cell carries: undefined (the TypeScript sets the key with no value), or a string.
+enum Align {
+    Undef,
+    Str(String),
+}
+
+/// JavaScript's truthiness for a bold flag (`c.bold ? ... : ...`), for the values a grid gives it.
+fn truthy(v: &Value) -> R<bool> {
+    match v {
+        Value::Bool(b) => Ok(*b),
+        Value::Undefined | Value::Null => Ok(false),
+        Value::Num(n) => Ok(!(*n == 0.0 || n.is_nan())),
+        Value::Str(s) => Ok(!s.is_empty()),
+        _ => Err(to_typescript("a cell's bold the module does not carry")),
+    }
+}
+
+/// A span as a number: undefined is NaN in the arithmetic, and false in every comparison, as JavaScript has it.
+fn span(v: &Value) -> R<f64> {
+    match v {
+        Value::Num(n) => Ok(*n),
+        Value::Undefined => Ok(f64::NAN),
+        _ => Err(to_typescript("a span the module does not carry")),
+    }
+}
+
+/// The index an array holds at `v`: an integer from 0 to len (-0 is 0), else None (`arr[v]` is no element).
+fn index_of(v: f64, len: usize) -> Option<usize> {
+    if v.is_finite() && v.fract() == 0.0 && v >= 0.0 && v < len as f64 {
+        Some(v as usize)
+    } else {
+        None
+    }
+}
+
+/// formattedRows(rows, grid) (write.ts): the rows copied, each cell of the grid that is in them given its bold and its
+/// alignment where that differs from the general one (numbers right, text left), and each merged range (raw numbers, as
+/// the TypeScript has them: from, then to).
+fn formatted(rows: &Value, grid: &Value) -> R<(Vec<Vec<Entry>>, Vec<[f64; 4]>)> {
+    let row_list = items(rows).ok_or_else(|| to_typescript("rows the module does not carry as a list"))?;
+    let mut out: Vec<Vec<Entry>> = Vec::with_capacity(row_list.len().min(1 << 20));
+    for row in row_list {
+        let cells = items(row).ok_or_else(|| to_typescript("a row the module does not carry as a list"))?;
+        let mut copy = Vec::with_capacity(cells.len().min(1 << 20));
+        for c in cells {
+            let text = c.as_str().ok_or_else(|| to_typescript("a cell the module does not carry as text"))?;
+            copy.push(Entry::Plain(text.to_string()));
+        }
+        out.push(copy);
+    }
+    let cells = items(grid.get("cells")).ok_or_else(|| to_typescript("cells the module does not carry as a list"))?;
+    let mut merges: Vec<[f64; 4]> = Vec::new();
+    for c in cells {
+        let row = match c.get("row") {
+            Value::Num(n) => *n,
+            _ => return Err(to_typescript("a cell's row the module does not carry")),
+        };
+        let col = match c.get("col") {
+            Value::Num(n) => *n,
+            _ => return Err(to_typescript("a cell's column the module does not carry")),
+        };
+        // out[c.row] is missing for a row that is not an index: the cell is left out, its merge too
+        let Some(r) = index_of(row, out.len()) else {
+            continue;
+        };
+        let len = out[r].len();
+        // c.col >= out[c.row].length leaves it out
+        if col >= len as f64 {
+            continue;
+        }
+        // a column that is no index would set a property on the row, not a cell: the TypeScript's own result is read
+        let Some(k) = index_of(col, len) else {
+            return Err(to_typescript("a cell's column the module does not carry as an index"));
+        };
+        let text = c.get("text").as_str().ok_or_else(|| to_typescript("a cell's text the module does not carry"))?;
+        // isPlainNumber(c.text) ? "right" : "left", and c.align !== that
+        let general = if is_plain_number(text) { "right" } else { "left" };
+        let bold = truthy(c.get("bold"))?;
+        let align = match c.get("align") {
+            Value::Undefined => Some(Align::Undef),
+            Value::Str(s) if s == general => None,
+            Value::Str(s) => Some(Align::Str(s.clone())),
+            _ => return Err(to_typescript("a cell's alignment the module does not carry")),
+        };
+        if bold || align.is_some() {
+            out[r][k] = Entry::Fancy { text: text.to_string(), bold, align };
+        }
+        let row_span = span(c.get("rowSpan"))?;
+        let col_span = span(c.get("colSpan"))?;
+        if row_span > 1.0 || col_span > 1.0 {
+            merges.push([row, col, row + row_span - 1.0, col + col_span - 1.0]);
+        }
+    }
+    Ok((out, merges))
+}
+
+/// An entry as the TypeScript returns it: its text, or {text, bold?, align?} in that key order.
+fn entry_value(e: Entry) -> Value {
+    match e {
+        Entry::Plain(s) => Value::Str(s),
+        Entry::Fancy { text, bold, align } => {
+            let mut o = Obj::new().set("text", text);
+            if bold {
+                o = o.set("bold", true);
+            }
+            match align {
+                None => {}
+                Some(Align::Undef) => o = o.set("align", Value::Undefined),
+                Some(Align::Str(s)) => o = o.set("align", s),
+            }
+            o.into()
+        }
+    }
+}
+
+/// operation 14: formattedRows(rows, grid) → { rows, merges }.
+fn formatted_rows(rows: &Value, grid: &Value) -> R<Value> {
+    let (entries, merges) = formatted(rows, grid)?;
+    let rows_out: Vec<Value> = entries.into_iter().map(|row| Value::Arr(row.into_iter().map(entry_value).collect())).collect();
+    let merges_out: Vec<Value> = merges
+        .iter()
+        .map(|m| {
+            let from = Obj::new().set("row", m[0]).set("col", m[1]);
+            let to = Obj::new().set("row", m[2]).set("col", m[3]);
+            Obj::new().set("from", from).set("to", to).into()
+        })
+        .collect();
+    Ok(Obj::new().set("rows", Value::Arr(rows_out)).set("merges", Value::Arr(merges_out)).into())
+}
+
+/// The merged ranges as the workbook writer reads them: whole numbers from 0; anything else is the TypeScript's to write.
+fn merges_from(list: &[[f64; 4]]) -> R<Vec<Merge>> {
+    let index = |n: f64| -> R<usize> {
+        if n >= 0.0 && n.fract() == 0.0 && n < 1e9 {
+            Ok(n as usize)
+        } else {
+            Err(to_typescript("a merge's position the module does not carry"))
+        }
+    };
+    list.iter()
+        .map(|m| Ok(Merge { from: (index(m[0])?, index(m[1])?), to: (index(m[2])?, index(m[3])?) }))
+        .collect()
+}
+
+/// An entry as the workbook writer's cell: an empty alignment is no alignment (`!cell.align` in xlsx.ts).
+fn entry_cell(e: Entry) -> Cell {
+    match e {
+        Entry::Plain(text) => Cell { text, bold: false, align: None },
+        Entry::Fancy { text, bold, align } => Cell {
+            text,
+            bold,
+            align: match align {
+                Some(Align::Str(s)) if !s.is_empty() => Some(s),
+                _ => None,
+            },
+        },
+    }
+}
+
+/// operation 15: formattedRows then the workbook in one call: formattedWorkbook(name, rows, grid, time, date) → bytes.
+fn formatted_workbook(name: &str, rows: &Value, grid: &Value, time: u16, date: u16) -> R<Value> {
+    let (entries, merges) = formatted(rows, grid)?;
+    let cells: Vec<Vec<Cell>> = entries.into_iter().map(|row| row.into_iter().map(entry_cell).collect()).collect();
+    let merges = merges_from(&merges)?;
+    Ok(Value::Bytes(xlsx_workbook(name, &cells, &merges, time, date)))
 }

@@ -10,7 +10,12 @@ const COMPOUND_SIGNATURE = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1];
 /** "BasicFileInfo" in UTF-16LE, the name of the stream every Revit file has in its directory. */
 const BASIC_FILE_INFO = [..."BasicFileInfo"].flatMap((c) => [c.charCodeAt(0), 0]);
 
-/** Whether `bytes` is a Revit file: an OLE compound file that has the BasicFileInfo stream (its name is in the directory). */
+/**
+ * Whether `bytes` is a Revit file: an OLE compound file that has the BasicFileInfo stream (its name is in the directory).
+ * Probe-only: rvt.wasm's op 64 (rust/src/detect.rs) gives the same answers, but is slower near the start and on non-OLE
+ * bytes (the module copies the whole buffer in: 200 MB, 16 ms vs 0 ms, and 13 ms vs 0 ms on zeros), and faster only on a
+ * name near the end or absent (128 ms vs 294 ms at 200 MB), so no size gate wins every case; see rvtIsRevitBytesWasm.check.ts.
+ */
 export function isRevitBytes(bytes: Uint8Array): boolean {
   if (bytes.length < 512 || !COMPOUND_SIGNATURE.every((b, i) => bytes[i] === b)) return false;
   const first = BASIC_FILE_INFO[0]!;

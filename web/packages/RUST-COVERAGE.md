@@ -24,7 +24,7 @@ container as uncovered, misses an engine passed in as a loader, and can't see a 
 
 ## What it found
 
-383 exports in 67 packages: 247 routed, 68 with Rust that isn't routed, 68 TypeScript only.
+383 exports in 67 packages: 247 routed, 68 with Rust that isn't routed, 68 TypeScript only (as first audited). Since then (2026-12-12): the IFC writer is routed behind a size gate, and twelve of the TypeScript-only functions have Rust twins checked to the bit, all probe-only on measurement (allplan, citygml, rvt, shapefile, worksheet; their rows give the numbers).
 
 **Nothing pure and TypeScript-only is left whose port would speed up the editor.** The TypeScript-only exports are of
 four kinds:
@@ -50,7 +50,6 @@ four kinds:
 |---|---|---|
 | pdf `exportPdf` | 202, 210 | the writer 4.1 ms against 0.43 on a 100,000-object page; the drawing no faster than the TypeScript after 61.5 MB of copy-in |
 | svg `exportSvg`, `exportSvgParts` | 30 | 21.9 ms against 3.1 on the largest public sample; faster only on 100,000 made-up hatched objects (6.1 s against 8.3) |
-| ifc `exportIfc`, `exportIfcParts` | 100 | 402 ms against 48 on the largest public Vectorworks sample (358 of them the copy-in) |
 | gltf `exportGlb` | 5 | slower on a large drawing |
 | step `exportStep` | 50 | 897 ms against 818 on the largest public sample |
 | step `exportIges` | 51 | 1.9 s against 1.5 on 96,000 triangles |
@@ -69,10 +68,10 @@ four kinds:
   check calls.
 - format's `triangulate`, `decodeLatin1` and `treeTop` have Rust in format's crate, but format builds no module of its own;
   each package that uses them links them into its own crate.
-- citygml's `triangulate` (earcut per ring) has Rust in read.rs but no op. Its one caller outside citygml is cityjson's
+- citygml's `triangulate` and `newell` now have ops 1 and 2, probe-only. Their one caller outside citygml is cityjson's
   TypeScript reader, which stays TypeScript (above).
-- The shapefile geometry helpers `fieldsOf`, `recordsOf`, `polygonOf` and `shapefileSets` have Rust functions in
-  geo.rs with no op. They are used by the GeoJSON and KML imports.
+- The shapefile geometry helpers `fieldsOf`, `recordsOf`, `polygonOf`, `shapefileSets` and `projectionFile` now have
+  ops 7 to 11, probe-only. They are used by the GeoJSON and KML imports.
 - dwg's `dwgAcisObjects`, `dwgAttdefs` and `dwgMlineStyles` have probes 27–29 but no route. They are check-only
   readers, so the editor never calls them.
 
@@ -102,9 +101,9 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | alembic | `alembic` | routed | 0 | yes | FormatLib, read only. |
 | alembic | `readAbc` | routed | 0 | yes | Ogawa parts at first frame, whole read. |
 | alembic | `readAbcInfo` | routed | 1 | yes | Parts plus file facts, whole read. |
-| allplan | `allplanModel` | TypeScript only | - | Yes | Drawing to MeshFile; fallback only. |
-| allplan | `categoryOf` | TypeScript only | - | Yes | Per-body lookup; model.rs has a twin with no op. |
-| allplan | `elementType` | TypeScript only | - | Yes | Table lookup; model.rs has element_type with no op. |
+| allplan | `allplanModel` | rust, not routed | 3 | Yes | Drawing to MeshFile; fallback only. Op 3 (2026-12-12) is checked to the bit; 132 ms against 5 on 30,000 bodies (the drawing object's copy in). |
+| allplan | `categoryOf` | rust, not routed | 4 | Yes | Per-body lookup. Op 4 checked to the bit; a crossing per call loses to a lookup. |
+| allplan | `elementType` | rust, not routed | 5 | Yes | Table lookup. Op 5 checked to the bit; 2.7 µs a call against 0.014. |
 | allplan | `allplan (const)` | routed | 0 | Yes |  |
 | allplan | `parseAllplan` | routed | 0 | Yes | earcut (JS). |
 | allplan | `readAllplan` | routed | 2 | Yes |  |
@@ -130,8 +129,8 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | c4d | `c4dHeader` | routed | 1 | yes | Header only. |
 | c4d | `readC4d` | routed | 0 | yes | Whole reader. |
 | citygml | `COLOUR` | TypeScript only | none | yes | Lookup table; no work. |
-| citygml | `newell` | TypeScript only | none (read.rs newell has no op) | yes | Newell normal of one ring. Tiny. |
-| citygml | `triangulate` | TypeScript only | none (read.rs triangulate has no op) | yes (earcut) | Earcut per polygon ring. Used per surface by @rodeo.build/cityjson, which has no Rust path. See Worth porting. |
+| citygml | `newell` | rust, not routed | 2 | yes | Newell normal of one ring. Op 2 checked to the bit; 2.2 µs a call against 0.06. |
+| citygml | `triangulate` | rust, not routed | 1 | yes (earcut) | Earcut per polygon ring, used per surface by cityjson's TypeScript reader. Op 1 checked to the bit; 5.6 µs a call against 3.9, 59 ms against 45 on 5,000 rings. |
 | citygml | `citygml` | routed | op 0 | yes | FormatLib read; the bytes are decoded to text in TS first. |
 | citygml | `parseCityGml` | routed | op 0 (always) | yes | Whole reader in Rust (read.rs, tree.rs). |
 | cityjson | `cityjson` | rust, not routed | 0/1 via the two above | yes | FormatLib read uses parseCityJson. |
@@ -290,8 +289,8 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | ifc | `isIfcJsonHead` | TypeScript only | - | Yes | Tiny header sniff. |
 | ifc | `parseIfc` | TypeScript only | - | No | web-ifc (passed in as reader) does the geometry; TS builds the parts. Plain function, not async. |
 | ifc | `releaseIfc` | TypeScript only | - | No | web-ifc teardown. |
-| ifc | `exportIfc` | rust, not routed | 100 (write_ifc) | Yes | Whole writer in TS. |
-| ifc | `exportIfcParts` | rust, not routed | 100 | Yes | Same writer, in pieces. |
+| ifc | `exportIfc` | routed (gated) | 100 | Yes | Through exportIfcParts: the module from 500,000 mesh numbers (MODULE_MESH_FLOATS). |
+| ifc | `exportIfcParts` | routed (gated) | 100 | Yes | The module from 500,000 mesh numbers on the chosen layers; 499 ms against 1,074 on bedlam v2. Below the gate the gathered objects' copy in (17 to 29 ms) is more than the TypeScript's run. |
 | ifc | `ifcGuid` | rust, not routed | 47 | Yes | TS builds the GUID from random bytes; op 47 unrouted. |
 | ifc | `asIfcSpf` | routed (gated) | 30, 31 | Yes (async) | IFC-XML/JSON to SPF via ifcText.ts when ifc.wasm is in use; the sniff is in TS. |
 | ifc | `ifc (const)` | routed (partial) | 30, 31 | No | Read via parseAnyIfc; write in TS. |
@@ -369,7 +368,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | rvm | `parseRvmAtt` | routed | 1, always | yes |  |
 | rvm | `readRvm` | routed | 0, always | yes (earcut) |  |
 | rvm | `rvm` | routed | 0 (read) | yes |  |
-| rvt | `isRevitBytes` | TypeScript only | - | Yes | Format detect. Returns false at once unless the bytes start with the OLE signature; then scans from byte 512 for "BasicFileInfo" (per-byte JS loop). |
+| rvt | `isRevitBytes` | rust, not routed | 64 | Yes | Format detect. Op 64 checked to the bit; faster only when the name is late or absent (200 MB: 128 ms against 294), slower when it is early or the bytes aren't OLE (the copy in), so no gate wins every case. |
 | rvt | `readDetailWith` | TypeScript only | - | No | Drives rvt-rs, second build. |
 | rvt | `readerTrapped` | TypeScript only | - | Yes | Tests the error type only. |
 | rvt | `readPlainWith` | TypeScript only | - | No | Drives rvt-rs. |
@@ -384,15 +383,15 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | sh3d | `sh3dCuts` | routed (gated) | 1 | Yes | Gated on sh3d.wasm. |
 | shapefile | `expandSets` | TypeScript only | none (decodes routed output of op 0) | yes | Per-feature and per-vertex expansion of the flat form. Its cost is part of the routed path. |
 | shapefile | `expandShpRead` | TypeScript only | none (decodes routed output of op 1) | yes | Same, for the .shp read. |
-| shapefile | `projectionFile` | TypeScript only | none | yes | EPSG to .prj text lookup. Tiny. |
+| shapefile | `projectionFile` | rust, not routed | 11 | yes | EPSG to .prj text lookup. Op 11 checked on every code to 40,000; 3.6 µs a call against 0.1. |
 | shapefile | `dbfTable` | rust, not routed | 6 (probe, dbf_op) | yes | TS is used on purpose (the check times both, TS is faster on long tables). |
 | shapefile | `dbfTableWasm` | rust, not routed | 6 (probe) | yes | Probe wrapper. Not called by the product. |
-| shapefile | `fieldsOf` | rust, not routed | none (fields_of in rust/src/geo.rs, no op) | yes | Per-record scan of all records for GeoJSON and KML import. |
-| shapefile | `polygonOf` | rust, not routed | none (polygon_of in rust/src/geo.rs, no op) | yes | Per-ring work for GeoJSON and KML import. |
-| shapefile | `recordsOf` | rust, not routed | none (records_of in rust/src/geo.rs, no op) | yes | Per-feature. |
+| shapefile | `fieldsOf` | rust, not routed | 7 | yes | Per-record scan for GeoJSON and KML. Op 7 checked to the bit; 416 ms against 109 at 100,000 records. |
+| shapefile | `polygonOf` | rust, not routed | 9 | yes | Per-ring work for GeoJSON and KML. Op 9 checked to the bit (its tally comes back as pairs to replay); 190 ms against 28 at 300,000 corners. |
+| shapefile | `recordsOf` | rust, not routed | 8 | yes | Per-feature. Op 8 checked to the bit; 366 ms against 7 at 100,000. |
 | shapefile | `shapefileFiles` | rust, not routed | 5 (via shapefileSet, TS) | yes | Builds the zip's files. The set build runs in TS. |
 | shapefile | `shapefileSet` | rust, not routed | 5 (probe, set_op) | yes | TS is faster on a long set (check times both). |
-| shapefile | `shapefileSets` | rust, not routed | none (shapefile_sets in rust/src/geo.rs, no op) | yes | Per-feature bounds and grouping for GeoJSON and KML import. |
+| shapefile | `shapefileSets` | rust, not routed | 10 | yes | Per-feature bounds and grouping. Op 10 checked to the bit; 620 ms against 155 at 100,000. |
 | shapefile | `shapefileSetWasm` | rust, not routed | 5 (probe) | yes | Probe wrapper. Not called by the product. |
 | shapefile | `Tally` | rust, not routed | none (Tally in rust/src/geo.rs, no op) | yes | Counter class, small. |
 | shapefile | `checkIndex` | routed | 4 | yes | .shx against records. |
@@ -448,13 +447,13 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | vrml | `vrml` | routed | 0 (read) | yes |  |
 | vwplugin | `readVwPlugin` | routed | op 0 (always) | yes | Whole reader in Rust. |
 | vwplugin | `vwplugin` | routed | op 0 | yes | FormatLib read. |
-| worksheet | `formattedRows` | TypeScript only | none | yes | Per-cell pass over the whole grid to build cells and merges for the xlsx writer. |
+| worksheet | `formattedRows` | rust, not routed | 14 (15 fused with the workbook) | yes | Per-cell pass before op 12. Op 14 checked to the bit; 123 ms against 21 at 100,000 cells. Op 15 (formatting and the workbook in one call) 204 ms against the editor's 132. |
 | worksheet | `cellOf` | rust, not routed | 7 | yes | Single cell parse. Text stays in TS by design. |
 | worksheet | `csvSeparator` | rust, not routed | 3 | yes | Text stays in TS by design. |
 | worksheet | `decodeText` | rust, not routed | 4 | yes | Text stays in TS by design. |
 | worksheet | `delimitedText` | rust, not routed | 8 (write.rs) | yes | Writer. TS is used. |
 | worksheet | `difText` | rust, not routed | 9 (write.rs) | yes | Writer. TS is used. |
-| worksheet | `isPlainNumber` | rust, not routed | none (is_plain_number in rust/src/read.rs, no op) | yes | Small predicate. |
+| worksheet | `isPlainNumber` | rust, not routed | 13 | yes | Small predicate. Op 13 checked on 4,035 strings; 238 ms against 20 per 100,000. |
 | worksheet | `parseDelimited` | rust, not routed | 2 | yes | Text stays in TS by design. |
 | worksheet | `parseDif` | rust, not routed | 5 | yes | Text stays in TS by design. |
 | worksheet | `parseSylk` | rust, not routed | 6 (read_sylk_value returns rows and widths, no rows-only op) | yes | Text stays in TS by design. |
@@ -466,3 +465,170 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | worksheet | `xlsxWorkbook` | routed (gated) | 12 (via xlsxWorkbookWasm) | yes | Module when handed over, else xlsxWorkbookTs. |
 | worksheet | `xlsxWorkbookTs` | routed (as fallback) | none (its work is op 12 via xlsxWorkbookWasm) | yes | The reference and fallback for xlsxWorkbook. |
 | worksheet | `xlsxWorkbookWasm` | routed | 12 | yes | Op 12, returns undefined when no module. |
+
+## vwx
+
+Added 2026-12-12, by the same method: index.ts's exports, plus the Model's public methods in model.ts. Left out are
+model3d() and symbolModel3d(), and the kept walk, which are tracked in their own slices (9l).
+
+"Ops naming it" lists the op numbers whose op-list comment in rust/src names the function. vwx's crate lists its ops
+that way (lib.rs, model_probe.rs, model_index.rs, model_viewports.rs and the others). A Model method marked
+"TypeScript only" here is usually a short method over structures the Model built at open. Its work is in helpers with
+Rust probes of their own: layerName is ops 780–784, placedShape and shapeOf are 804–805, the object index is 1090–1092,
+viewports and viewportStyles on a held drawing are 1100–1139, and decodeShape is 234–235.
+
+**Where the TypeScript time goes on open.** Measured with a CPU profile of opening the three largest public drawings
+(the bedlam floor plan, bedlam v2, and a public sample of 8,048 objects) and then reading every layer's objects,
+viewports, classes, resources, symbols, stories and record formats.
+
+- 34–80 ms per open and 59–67 ms for the reads, about 300 ms of vwx TypeScript in all.
+- About 50 ms of that was in vwx.wasm already.
+- The rest is spread thin. The largest items are `splitRecords` (24 ms: a `Rec` and a byte slice for every record),
+  `resolveAttrs` (13 ms: an attributes object per object), codecs' `f64` (13 ms), `guidOf` and `uuidString`
+  (13 ms), `info_` and the object index (16 ms), and the garbage collector (53 ms).
+
+Every one of these builds small JavaScript objects. The module can't make them cheaper, because a module result has to
+be decoded back into objects, which is the cost measured to lose in 17g (rodeoListing) and 17h (mcd). The win that
+remains is the held drawing's: answering from the module's own copy of the records (HeldMirror, op 704) so that
+JavaScript never builds the objects. viewportIds (1090s) and recalcWorksheetsHeld (1093) already work that way. The
+next candidates are the per-object reads the editor makes most often, by call sites in web/src:
+
+- `object` (456)
+- `objects` (210)
+- `records` (147)
+- `resources` (99), already from the module's index since 9l step 1
+- `color` (63)
+- `recordFormats` (51)
+- `symbolDefs` (40)
+- `wall` (32)
+- `viewport` (23)
+
+Each of these is only a lookup once the Model is built, so routing it pays only if the Model stops building what it
+looks up. That is a design change to the Model, not a port.
+
+**TypeScript-only exports with no Rust:** Marionette's network reads (marionetteNetworks, marionetteWires,
+marionetteNodes, marionetteNodeAt: about 1,700 lines reached, run when a Marionette object is opened in its editor),
+`documentScripts` (the document's scripts for Run Script), the clipboard (`expandClipboard`, `clipboardHolds`), the
+held images (`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`, `FileStream`, which are async or streamed),
+`companionUnits` and `plainWallSize`. None of them runs on open, on a redraw or on an edit.
+
+### vwx: index.ts exports
+
+| Export | Status | Ops naming it | Pure? | Lines reached | Notes |
+|---|---|---|---|---|---|
+| `arcBounds` | rust, not routed | 219 | yes | 51 |  |
+| `clipboardHolds` | TypeScript only |  | yes | 93 |  |
+| `companionUnits` | TypeScript only |  | yes | 58 |  |
+| `deflateChunks` | routed |  | yes | 127 |  |
+| `documentScripts` | TypeScript only |  | yes | 238 |  |
+| `drawsPen` | rust, not routed |  | yes | 17 |  |
+| `expandClipboard` | TypeScript only |  | yes | 229 | async |
+| `fieldKind` | rust, not routed | 167 | yes | 44 |  |
+| `FileStream` | TypeScript only |  | yes | 133 |  |
+| `filletArcs` | rust, not routed | 233 | yes | 48 |  |
+| `HeldEntry` | TypeScript only |  | yes | 73 |  |
+| `heldTables` | TypeScript only |  | yes | 97 |  |
+| `imageBytes` | TypeScript only |  | yes | 140 | async |
+| `LENGTH_UNITS` | rust, not routed |  | yes | 54 |  |
+| `marionetteNetworks` | TypeScript only |  | yes | 569 |  |
+| `marionetteNodeAt` | TypeScript only |  | yes | 349 |  |
+| `marionetteNodes` | TypeScript only |  | yes | 363 |  |
+| `marionetteWires` | TypeScript only |  | yes | 465 |  |
+| `markerPaths` | rust, not routed |  | yes | 91 |  |
+| `newFieldsProblem` | rust, not routed | 165 | yes | 50 |  |
+| `openVwx` | routed |  | no | 37035 | builds a Session; DOM; JS lib: earcut, polygon-clipping; async |
+| `openVwxStream` | routed |  | no | 37469 | builds a Session; DOM; JS lib: earcut, polygon-clipping; async |
+| `placedPlanLines` | rust, not routed |  | yes | 14 |  |
+| `plainWallSize` | TypeScript only |  | yes | 32 |  |
+| `planLinesBox` | rust, not routed | 1084 | yes | 17 |  |
+| `polylineOutline` | rust, not routed | 230 | yes | 199 |  |
+| `roundedRectPoints` | rust, not routed | 222 | yes | 36 |  |
+| `setTurnSteps` | rust, not routed |  | yes | 48 |  |
+| `textTop` | rust, not routed | 227 | yes | 21 |  |
+| `vwx` | routed |  | no | 37035 | builds a Session; DOM; JS lib: earcut, polygon-clipping; async |
+| `withContainers` | rust, not routed | 808 | yes | 18 |  |
+| `withHeldImages` | TypeScript only |  | yes | 119 | async |
+
+### vwx: the Model's public methods
+
+Call sites: in the editor (web/src), in vwx's own src, in the other packages (checks left out).
+
+| Method | Lines | Status | Ops naming it | Call sites (editor / vwx / packages) |
+|---|---|---|---|---|
+| `rebuild` | 122 | routed |  | 2 / 8 / 1 |
+| `heldMirror` | 9 | routed |  | 0 / 0 / 0 |
+| `dropMirror` | 91 | routed |  | 0 / 0 / 0 |
+| `info` | 4 | TypeScript only |  | 6 / 0 / 1 |
+| `layers` | 40 | rust, not routed | 1102 | 483 / 22 / 28 |
+| `classes` | 13 | rust, not routed | 1103 | 153 / 4 / 11 |
+| `objects` | 4 | rust, not routed | 1090 | 210 / 9 / 15 |
+| `object` | 4 | TypeScript only |  | 456 / 102 / 32 |
+| `color` | 4 | TypeScript only |  | 63 / 7 / 11 |
+| `colors` | 4 | rust, not routed | 1105 | 25 / 2 / 1 |
+| `fonts` | 5 | TypeScript only |  | 11 / 4 / 2 |
+| `lineTypes` | 6 | rust, not routed | 1104 | 36 / 3 / 5 |
+| `toBytes` | 5 | TypeScript only |  | 36 / 1 / 1 |
+| `holdsParts` | 4 | rust, not routed | 174 | 3 / 0 / 0 |
+| `write` | 5 | TypeScript only |  | 54 / 6 / 3 |
+| `patchHeader` | 13 | TypeScript only |  | 1 / 5 / 0 |
+| `rec` | 4 | TypeScript only |  | 1 / 9 / 0 |
+| `layerRec` | 4 | TypeScript only |  | 0 / 7 / 0 |
+| `openSymbol` | 13 | TypeScript only |  | 7 / 0 / 0 |
+| `openSymbolRec` | 5 | TypeScript only |  | 0 / 1 / 0 |
+| `openAnnotations` | 11 | TypeScript only |  | 13 / 0 / 0 |
+| `openAnnotationsRec` | 11 | TypeScript only |  | 0 / 1 / 0 |
+| `className` | 4 | TypeScript only |  | 0 / 2 / 0 |
+| `classIndexByName` | 5 | TypeScript only |  | 0 / 5 / 0 |
+| `layerName` | 36 | TypeScript only |  | 2 / 12 / 6 |
+| `symbolObjects` | 5 | TypeScript only |  | 0 / 0 / 3 |
+| `instancePlacement` | 109 | TypeScript only |  | 0 / 0 / 4 |
+| `dimensionOf` | 6 | TypeScript only |  | 0 / 0 / 3 |
+| `attrsOf` | 234 | rust, not routed | 957 | 0 / 6 / 0 |
+| `symbolDefs` | 18 | TypeScript only |  | 40 / 1 / 3 |
+| `symbolShapes` | 9 | TypeScript only |  | 1 / 3 / 2 |
+| `symbolPlan` | 32 | TypeScript only |  | 1 / 0 / 0 |
+| `viewports` | 125 | rust, not routed | 1100 | 12 / 0 / 5 |
+| `dlvpShows` | 26 | rust, not routed | 960 | 0 / 1 / 0 |
+| `viewportStyles` | 29 | rust, not routed | 1101 | 2 / 0 / 2 |
+| `worksheetContents` | 6 | TypeScript only |  | 5 / 0 / 0 |
+| `databaseIndex` | 6 | TypeScript only |  | 0 / 1 / 0 |
+| `formulaContext` | 23 | TypeScript only |  | 0 / 2 / 0 |
+| `recalcWorksheetsHeld` | 14 | routed |  | 0 / 1 / 0 |
+| `checkWorksheetFormula` | 4 | TypeScript only |  | 1 / 0 / 0 |
+| `databaseRowProblem` | 5 | TypeScript only |  | 1 / 0 / 0 |
+| `formulaRecords` | 11 | TypeScript only |  | 2 / 0 / 0 |
+| `hasLiveWorksheets` | 8 | TypeScript only |  | 3 / 0 / 0 |
+| `worksheetLive` | 5 | TypeScript only |  | 2 / 0 / 0 |
+| `worksheetRows` | 9 | TypeScript only |  | 2 / 0 / 0 |
+| `worksheetGrid` | 5 | TypeScript only |  | 1 / 0 / 0 |
+| `resources` | 5 | rust, not routed | 1110 | 99 / 5 / 14 |
+| `textureShaders` | 6 | TypeScript only |  | 1 / 0 / 0 |
+| `textureUses` | 28 | TypeScript only |  | 1 / 1 / 0 |
+| `layerVizStyles` | 143 | TypeScript only |  | 1 / 0 / 0 |
+| `hasPluginFormat` | 6 | TypeScript only |  | 28 / 2 / 0 |
+| `pluginName` | 38 | rust, not routed | 959 | 0 / 13 / 0 |
+| `viewportIds` | 18 | routed | 1106 | 8 / 0 / 3 |
+| `wall` | 10 | TypeScript only |  | 32 / 1 / 1 |
+| `slab` | 31 | TypeScript only |  | 2 / 0 / 1 |
+| `heliodon` | 27 | TypeScript only |  | 2 / 1 / 0 |
+| `viewport` | 23 | rust, not routed | 1107 | 23 / 3 / 3 |
+| `objectTextures` | 8 | TypeScript only |  | 10 / 0 / 0 |
+| `texturePartChoices` | 9 | TypeScript only |  | 2 / 0 / 0 |
+| `texturePartOfFace` | 5 | TypeScript only |  | 4 / 0 / 0 |
+| `records` | 5 | TypeScript only |  | 147 / 6 / 3 |
+| `pluginNameOf` | 5 | TypeScript only |  | 1 / 1 / 0 |
+| `dataVizs` | 4 | TypeScript only |  | 1 / 0 / 0 |
+| `pluginPath` | 7 | TypeScript only |  | 3 / 2 / 0 |
+| `pluginParts` | 5 | TypeScript only |  | 0 / 2 / 0 |
+| `heightsOf` | 15 | TypeScript only |  | 6 / 0 / 0 |
+| `profileOf` | 10 | TypeScript only |  | 2 / 0 / 0 |
+| `symbolRecords` | 6 | TypeScript only |  | 2 / 0 / 0 |
+| `recordsOf` | 12 | TypeScript only |  | 0 / 2 / 0 |
+| `cameras` | 39 | TypeScript only |  | 17 / 5 / 0 |
+| `stories` | 23 | TypeScript only |  | 16 / 0 / 1 |
+| `storyRec` | 4 | TypeScript only |  | 0 / 3 / 0 |
+| `recordFormats` | 12 | TypeScript only |  | 51 / 0 / 0 |
+| `recordFormatFields` | 8 | TypeScript only |  | 24 / 0 / 0 |
+| `formatDef` | 8 | TypeScript only |  | 0 / 15 / 0 |
+| `model3dTree` | 4 | TypeScript only |  | 0 / 0 / 1 |
+| `lights3d` | 18 | TypeScript only |  | 9 / 2 / 3 |

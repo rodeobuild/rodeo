@@ -4,6 +4,7 @@
 //! the Space map), the styles, the textured pieces, the face sets and tessellate. Each step gives the TypeScript's
 //! lines and values to the bit; the probes (ops 48 to 65) run them against writeIfcInner's seam (probeIfc).
 
+
 use std::collections::HashMap;
 
 use rodeo_codecs::step21::step_string;
@@ -33,22 +34,32 @@ pub struct MeshIn {
     pub insert_id: Option<String>,
 }
 
-/// A record field as the writer reads it: name, kind (FieldKind, or none) and value (boolean, text or number).
-#[derive(Clone, Debug)]
-pub struct FieldIn {
-    pub name: String,
-    pub kind: Option<String>,
-    pub value: Value,
+/// A record field as the writer reads it: name, kind (FieldKind, or none) and value (boolean, text or number), borrowed
+/// from the field's Value. An object's parametric fields are read again for every wall it is set in (dimsOf, cutOf):
+/// copying them each time was most of op 100's time on a drawing with doors and windows.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldIn<'v> {
+    pub name: &'v str,
+    pub kind: Option<&'v str>,
+    pub value: &'v Value,
 }
 
-/// A Space as the writer reads it: id, layer, plug-in format, its fields, and its boundary ring (null when none).
+/// A Space as the writer reads it: id, layer, plug-in format, its fields (each as the input's field object), and its
+/// boundary ring (null when none).
 #[derive(Clone, Debug)]
 pub struct SpaceIn {
     pub id: String,
     pub layer_id: String,
     pub format: f64,
-    pub fields: Vec<FieldIn>,
+    pub fields: Vec<Value>,
     pub ring: Option<Vec<(f64, f64)>>,
+}
+
+impl SpaceIn {
+    /// The Space's fields as the writer reads them.
+    pub fn field_list(&self) -> Vec<FieldIn<'_>> {
+        self.fields.iter().map(field_in).collect()
+    }
 }
 
 /// What the writer reads of one object by its id: the object, its records, its wall and its slab (Values as the
@@ -177,7 +188,7 @@ fn space_in(v: &Value) -> SpaceIn {
         id: str_or_empty(v.get("id")),
         layer_id: str_or_empty(v.get("layerId")),
         format: num(v.get("format")),
-        fields: arr(v.get("fields")).iter().map(field_in).collect(),
+        fields: arr(v.get("fields")).to_vec(),
         ring: match v.get("ring") {
             Value::Arr(pts) => Some(pts.iter().map(|p| (num(p.get("x")), num(p.get("y")))).collect()),
             _ => None,
@@ -185,8 +196,9 @@ fn space_in(v: &Value) -> SpaceIn {
     }
 }
 
-pub(crate) fn field_in(v: &Value) -> FieldIn {
-    FieldIn { name: str_or_empty(v.get("name")), kind: opt_str(v.get("kind")), value: v.get("value").clone() }
+/// A field as the input gives it, borrowed.
+pub(crate) fn field_in(v: &Value) -> FieldIn<'_> {
+    FieldIn { name: v.get("name").as_str().unwrap_or(""), kind: v.get("kind").as_str(), value: v.get("value") }
 }
 
 /// JavaScript's String(v) for a plain value (what a template literal gives it), for the layer keys' parts.
@@ -285,6 +297,24 @@ pub fn real(v: f64) -> String {
     s
 }
 
+/// A written point's key: its three numbers' bits (each already real_num's, so -0 is 0, and finite).
+fn point_key(xyz: &[f64; 3]) -> [u64; 3] {
+    [xyz[0].to_bits(), xyz[1].to_bits(), xyz[2].to_bits()]
+}
+
+/// A written point's text, `(x,y,z)` with each number as real writes it.
+fn point_text(xyz: &[f64; 3]) -> String {
+    let mut p = String::with_capacity(40);
+    p.push('(');
+    push_real_text(&mut p, xyz[0]);
+    p.push(',');
+    push_real_text(&mut p, xyz[1]);
+    p.push(',');
+    push_real_text(&mut p, xyz[2]);
+    p.push(')');
+    p
+}
+
 /// real(v, true) (write.ts): the value to a ten-thousandth, with negative zero made zero.
 pub fn real_num(v: f64) -> f64 {
     // a finite value too large to scale by 1e4 is itself (rule 8: the TypeScript writes it, not Infinity)
@@ -343,7 +373,7 @@ pub fn prism_triangles(ring: &[(f64, f64)], z0: f64, z1: f64) -> Vec<f64> {
 
 /// The writer's fields of a Space, as vwx's space helpers read them (the first of a name is what measured reads).
 pub fn space_fields(s: &SpaceIn) -> Vec<Field<'_>> {
-    s.fields.iter().map(|f| Field { name: &f.name, value: &f.value, kind: f.kind.as_deref() }).collect()
+    s.fields.iter().map(field_in).map(|f| Field { name: f.name, value: f.value, kind: f.kind }).collect()
 }
 
 /// The colour of a `#rrggbb` text as the TypeScript reads it: parseInt of its first six digits, or 0 when none.
@@ -401,6 +431,8 @@ pub struct Writer<'a> {
     /// the building and its local placement (write.ts's building and buildingPlace), set by the frame
     pub(crate) building: String,
     pub(crate) building_place: String,
+    /// each object's parametric fields, by id, read once (fieldsOf and dimsOf read them for every wall an opening is in)
+    params: std::cell::RefCell<HashMap<String, std::rc::Rc<Vec<FieldIn<'a>>>>>,
 }
 
 impl<'a> Writer<'a> {
@@ -425,6 +457,7 @@ impl<'a> Writer<'a> {
             spaces: HashMap::new(),
             used_guids: std::collections::HashSet::new(),
             first_of: HashMap::new(),
+            params: std::cell::RefCell::new(HashMap::new()),
             wall_of: HashMap::new(),
             wall_order: Vec::new(),
             by_layer: Vec::new(),
@@ -486,6 +519,17 @@ impl<'a> Writer<'a> {
             Some(e) => Ok(*e),
             None => Err(format!("IFC writer: {id} was not gathered")),
         }
+    }
+
+    /// The fields of the object's parametric record (`recordsOf(id).find(r => r.parametric)?.fields ?? []`), read once
+    /// per object and shared after.
+    pub fn params_of(&self, id: &str) -> Result<std::rc::Rc<Vec<FieldIn<'a>>>, String> {
+        if let Some(f) = self.params.borrow().get(id) {
+            return Ok(f.clone());
+        }
+        let f = std::rc::Rc::new(crate::write_space::parametric_fields(self.records_of(id)?));
+        self.params.borrow_mut().insert(id.to_string(), f.clone());
+        Ok(f)
     }
 
     /// recordsOf, objectOf, wallInfoOf and slabInfoOf (write.ts): one part of an entry.
@@ -658,7 +702,7 @@ impl<'a> Writer<'a> {
         let sin = js::sin(turn);
         let tri = |i: usize| m.triangles.get(i).copied().unwrap_or(f64::NAN);
         let uv = |i: usize| uvs.get(i).copied().unwrap_or(f64::NAN);
-        let mut at: HashMap<String, usize> = HashMap::new();
+        let mut at: HashMap<[u64; 3], usize> = HashMap::new();
         let mut coords: Vec<String> = Vec::new();
         let mut rows: Vec<String> = Vec::new();
         let mut pairs: Vec<String> = Vec::new();
@@ -680,17 +724,13 @@ impl<'a> Writer<'a> {
                 i += 9;
                 continue;
             }
-            let mut corner: Vec<usize> = Vec::new();
+            let mut corner: Vec<usize> = Vec::with_capacity(3);
             for xyz in &xyzs {
-                let p = format!("({},{},{})", real(xyz[0]), real(xyz[1]), real(xyz[2]));
-                let n = match at.get(&p) {
-                    Some(n) => *n,
-                    None => {
-                        coords.push(p.clone());
-                        at.insert(p, coords.len());
-                        coords.len()
-                    }
-                };
+                // keyed by the numbers' bits, as tessellate's points
+                let n = *at.entry(point_key(xyz)).or_insert_with(|| {
+                    coords.push(point_text(xyz));
+                    coords.len()
+                });
                 corner.push(n);
             }
             if corner[0] != corner[1] && corner[1] != corner[2] && corner[0] != corner[2] {
@@ -752,7 +792,7 @@ impl<'a> Writer<'a> {
         let cos = js::cos(turn);
         let sin = js::sin(turn);
         let get = |i: usize| t.get(i).copied().unwrap_or(f64::NAN);
-        let mut at: HashMap<String, usize> = HashMap::new();
+        let mut at: HashMap<[u64; 3], usize> = HashMap::new();
         let mut coords: Vec<String> = Vec::new();
         let mut pts: Vec<[f64; 3]> = Vec::new();
         let mut corners: Vec<Vec<usize>> = Vec::new();
@@ -770,18 +810,15 @@ impl<'a> Writer<'a> {
                 i += 9;
                 continue;
             }
-            let mut corner: Vec<usize> = Vec::new();
+            let mut corner: Vec<usize> = Vec::with_capacity(3);
             for xyz in xyzs {
-                let p = format!("({},{},{})", real(xyz[0]), real(xyz[1]), real(xyz[2]));
-                let n = match at.get(&p) {
-                    Some(n) => *n,
-                    None => {
-                        coords.push(p.clone());
-                        pts.push(xyz);
-                        at.insert(p, coords.len());
-                        coords.len()
-                    }
-                };
+                // the point's text is a function of its three numbers, and no two numbers print alike (real_num made -0
+                // zero; NaN and the infinities were left out above): so its numbers' bits are its text's key
+                let n = *at.entry(point_key(&xyz)).or_insert_with(|| {
+                    coords.push(point_text(&xyz));
+                    pts.push(xyz);
+                    coords.len()
+                });
                 corner.push(n);
             }
             if corner[0] != corner[1] && corner[1] != corner[2] && corner[0] != corner[2] {
