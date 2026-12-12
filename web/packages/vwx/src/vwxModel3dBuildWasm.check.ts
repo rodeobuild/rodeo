@@ -35,9 +35,11 @@ import {
   placementsOf,
   upperCornerOf,
   walkObject3d,
+  xtAnswersOf,
   walkResources,
 } from "./model3d.ts";
 import { csgLimit } from "./csg.ts";
+import { cancelXt, drainXt, waitingFor, type Box, type XtJob, type XtMesher } from "./parasolid.ts";
 import type { Model } from "./model.ts";
 import { Rec, splitRecords } from "./records.ts";
 import { wasm } from "./wasm.ts";
@@ -59,6 +61,8 @@ const t0 = performance.now();
 let failures = 0;
 let compared = 0;
 let handed = 0;
+/** Why the module handed calls to the TypeScript, by the reason it gave, with how many times. */
+const handReasons = new Map<string, number>();
 const shown: string[] = [];
 const fail = (what: string, detail: string) => {
   failures++;
@@ -73,10 +77,16 @@ function outcome(op: number, input: unknown[]): Outcome {
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
       handed++;
+      handReasons.set(e.message, (handReasons.get(e.message) ?? 0) + 1);
       return { handed: true };
     }
     return { error: (e as Error).message };
   }
+}
+
+/** A build outcome as the walk's result without the queue: the meshes (the queued bodies are compared on their own). */
+function meshesOf(o: Outcome): Outcome {
+  return "value" in o ? { value: (o.value as { meshes: unknown }).meshes } : o;
 }
 
 /** The TypeScript's outcome of a call: its value or its error's message. */
@@ -437,7 +447,7 @@ const MATRICES = [
       }
     }
     // buildModel3d whole: the module against the TypeScript, the module's copy out included
-    const got = outcome(BUILD, [id, limit, steps]);
+    const got = meshesOf(outcome(BUILD, [id, limit, steps]));
     if ("handed" in got) builtRefused++;
     compare(`buildModel3d ${f.path}`, got, tsOutcome(() => buildModel3d(doc)));
     if ("value" in got) built++;
@@ -494,7 +504,7 @@ const MATRICES = [
       madeUp++;
       const limit = csgLimit();
       const steps = currentTurnSteps();
-      const got = outcome(BUILD, [id, limit, steps]);
+      const got = meshesOf(outcome(BUILD, [id, limit, steps]));
       if ("handed" in got) madeUpHanded++;
       compare(`buildModel3d made-up ${k} of ${f.path}`, got, tsOutcome(() => buildModel3d(doc)));
       outcome(CLOSE, [id]);
@@ -503,20 +513,84 @@ const MATRICES = [
   console.log(`made-up drawings: ${madeUp} built and compared, ${madeUpHanded} handed to the TypeScript`);
 }
 
-// timings: buildModel3d on every sample, the TypeScript against op 940 (warm, the drawing held, copy out included, best of 5)
-{
-  const best = (f: () => unknown): number => {
-    f();
-    let b = Infinity;
-    for (let i = 0; i < 5; i++) {
-      const t = performance.now();
-      f();
-      b = Math.min(b, performance.now() - t);
+/**
+ * A made-up drawing of 20,000 extrudes and sweeps for the timings: the records of the sample with the most of them (of the
+ * samples under 20 MB), repeated whole until there are that many. Its ids repeat, which the walk reads the same way in both.
+ */
+function madeUpExtrudes(): { path: string; bytes: Uint8Array; size: number } | null {
+  const TARGET = 20000;
+  const isSolid = (d: Uint8Array): boolean => d[0x19] === 24 || d[0x19] === 34;
+  let pick: { path: string; header: Uint8Array; recs: Uint8Array[]; n: number } | null = null;
+  for (const f of files) {
+    if (f.size >= 20_000_000) continue;
+    const c = readContainer(f.bytes);
+    if (!("raw" in c)) continue;
+    const recs = splitRecords(c.raw).map((r) => r.data);
+    const n = recs.filter(isSolid).length;
+    if (n > 0 && (!pick || n > pick.n)) pick = { path: f.path, header: c.header, recs, n };
+  }
+  if (!pick) return null;
+  const parts: Uint8Array[] = [];
+  let made = 0;
+  for (let k = 0; k < 64 && made < TARGET; k++) {
+    for (const d of pick.recs) {
+      parts.push(d);
+      if (isSolid(d)) made++;
     }
-    return b;
-  };
-  const rows: string[] = [];
-  for (const f of [...files].sort((a, b) => a.size - b.size)) {
+  }
+  const raw = new Uint8Array(parts.reduce((n, p) => n + p.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    raw.set(p, at);
+    at += p.length;
+  }
+  const bytes = writeContainer(pick.header, raw);
+  return { path: `made-up 20,000 extrudes and sweeps (of ${pick.path})`, bytes, size: bytes.length };
+}
+
+
+// ---- (5) Parasolid bodies without the hand-off (op 940 takes the answers, returns the queued bodies) -------------------------
+// The TypeScript's walk asks xtFaces for each body with a Parasolid section and queues the undecoded ones (queueXt); the
+// module takes the same answers and returns the queue calls it would make, which are compared with the jobs the TypeScript
+// queued. Then (5b) a stand-in mesher decodes each queued body of a small sample (a cube of its own box, or nothing), the
+// answers are faces or null, and the module's build on a fresh held drawing is compared with the TypeScript's second build.
+
+/** The bodies a call queued, as the module reports them: record index, the bytes of the section, box and area. */
+function queuedOf(doc: Model, jobs: XtJob[]): unknown[] {
+  const index = new Map<Uint8Array, number>(doc.recs.map((r, i) => [r.data, i]));
+  return jobs.map((j) => {
+    const start = j.xt.byteOffset - j.data.byteOffset;
+    return { index: index.get(j.data)!, start, end: start + j.xt.length, box: { min: [...j.box.min], max: [...j.box.max] }, area: j.area };
+  });
+}
+
+let handedSamples = 0;
+let walksWithQueue = 0;
+let queuedCompared = 0;
+
+/** One build on both sides: the TypeScript's (queueing its bodies) and the module's (op 940 with the answers). */
+function compareWalkBuild(what: string, doc: Model, id: number): void {
+  const before = waitingFor(doc).length;
+  const ts = tsOutcome(() => buildModel3d(doc));
+  const jobs = waitingFor(doc).slice(before);
+  const got = outcome(BUILD, [id, csgLimit(), currentTurnSteps(), xtAnswersOf(doc)]);
+  if ("handed" in got) {
+    handedSamples++;
+  } else if ("error" in got || "error" in ts) {
+    compare(what, got, ts);
+  } else {
+    const m = got.value as { meshes: unknown; queued: unknown[] };
+    compare(`${what} meshes`, { value: m.meshes }, { value: (ts as { value: unknown }).value });
+    const want = queuedOf(doc, jobs);
+    if (want.length) walksWithQueue++;
+    queuedCompared += want.length;
+    compare(`${what} queued`, { value: m.queued }, { value: want });
+  }
+  cancelXt(doc);
+}
+
+{
+  for (const f of files) {
     let doc: Model;
     try {
       doc = openVwx(f.bytes, f.path).doc as Model;
@@ -525,24 +599,147 @@ const MATRICES = [
     }
     const id = heldId++;
     if (!("value" in outcome(OPEN, [f.bytes, id]))) continue;
-    const limit = csgLimit();
-    const steps = currentTurnSteps();
-    let ts: number;
-    try {
-      ts = best(() => buildModel3d(doc));
-    } catch {
-      outcome(CLOSE, [id]);
-      continue;
-    }
-    let handedNow = false;
-    const mod = best(() => {
-      const r = outcome(BUILD, [id, limit, steps]);
-      if ("handed" in r) handedNow = true;
-    });
-    rows.push(`${(f.size / 1e3).toFixed(0).padStart(8)} KB  TypeScript ${ts.toFixed(1).padStart(8)} ms  module ${mod.toFixed(1).padStart(8)} ms${handedNow ? " (handed to the TypeScript)" : ""}  ${f.path.split("/").slice(-2).join("/")}`);
+    compareWalkBuild(`buildModel3d answers ${f.path}`, doc, id);
     outcome(CLOSE, [id]);
   }
-  console.log("buildModel3d timings (best of 5, warm, drawing held):");
+  console.log(`parasolid (undecoded): ${walksWithQueue} sample builds queued bodies, ${queuedCompared} queue calls compared, ${handedSamples} handed to the TypeScript`);
+}
+
+{
+  // (5b): a stand-in mesher decodes the queued bodies of each small sample: a cube of the body's box, or nothing (every third)
+  let decoded = 0;
+  let decodedHanded = 0;
+  const cube = (b: Box): Float64Array => {
+    const [x0, y0, z0] = b.min;
+    const [x1, y1, z1] = b.max;
+    const c = [
+      [x0, y0, z0], [x1, y0, z0], [x1, y1, z0], [x0, y1, z0],
+      [x0, y0, z1], [x1, y0, z1], [x1, y1, z1], [x0, y1, z1],
+    ];
+    const quads = [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]];
+    const out: number[] = [];
+    for (const [a, b2, c2, d] of quads) {
+      for (const k of [a, b2, c2, a, c2, d]) out.push(...c[k]);
+    }
+    return Float64Array.from(out);
+  };
+  for (const f of files.filter((x) => x.size < 2_000_000)) {
+    let doc: Model;
+    try {
+      doc = openVwx(f.bytes, f.path).doc as Model;
+    } catch {
+      continue;
+    }
+    const first = heldId++;
+    if (!("value" in outcome(OPEN, [f.bytes, first]))) continue;
+    cancelXt();
+    try {
+      tsOutcome(() => buildModel3d(doc));
+    } catch {
+      outcome(CLOSE, [first]);
+      continue;
+    }
+    const jobs = waitingFor(doc);
+    if (!jobs.length) {
+      outcome(CLOSE, [first]);
+      continue;
+    }
+    const boxes = new Map<Uint8Array, Box>(jobs.map((j) => [j.xt, j.box]));
+    let k = 0;
+    const standIn: XtMesher = {
+      mesh: (xt) => (k++ % 3 === 2 ? new Float64Array(0) : cube(boxes.get(xt)!)),
+      report: () => "{}",
+    };
+    drainXt(standIn);
+    const id = heldId++;
+    if ("value" in outcome(OPEN, [f.bytes, id])) {
+      decoded++;
+      const before = handedSamples;
+      compareWalkBuild(`buildModel3d after decoding ${f.path}`, doc, id);
+      decodedHanded += handedSamples - before;
+      outcome(CLOSE, [id]);
+    }
+    outcome(CLOSE, [first]);
+  }
+  console.log(`parasolid (decoded by a stand-in mesher): ${decoded} samples built after their answers arrived, ${decodedHanded} handed to the TypeScript`);
+}
+
+// timings: buildModel3d on every sample and on a made-up drawing of 20,000 extrudes and sweeps, the TypeScript against op
+// 940, best of five each, cold and warm. Cold: the TypeScript on a Model newly opened from the bytes (so its caches are
+// empty) and the module on a drawing newly held, each run after an untimed open. Warm: the second build of the same
+// drawing (the first is untimed), each side with its own caches. Copy out included on both sides.
+{
+  const once = (f: () => unknown): number => {
+    const t = performance.now();
+    f();
+    return performance.now() - t;
+  };
+  const rows: string[] = [];
+  const cases: { path: string; bytes: Uint8Array; size: number }[] = [...files].sort((a, b) => a.size - b.size);
+  const made = madeUpExtrudes();
+  if (made) cases.push(made);
+  for (const f of cases) {
+    const coldTs: number[] = [];
+    const coldMod: number[] = [];
+    const warmTs: number[] = [];
+    const warmMod: number[] = [];
+    let handedNow = false;
+    let skipped = false;
+    try {
+      for (let i = 0; i < 5 && !skipped; i++) {
+        // cold, the TypeScript: a Model opened from the bytes just now
+        const doc = openVwx(f.bytes, f.path).doc as Model;
+        coldTs.push(once(() => buildModel3d(doc)));
+        cancelXt(doc);
+        // cold, the module: the drawing held just now
+        const id = heldId++;
+        if (!("value" in outcome(OPEN, [f.bytes, id]))) {
+          skipped = true;
+          break;
+        }
+        const limit = csgLimit();
+        const steps = currentTurnSteps();
+        coldMod.push(
+          once(() => {
+            if ("handed" in outcome(BUILD, [id, limit, steps, xtAnswersOf(doc)])) handedNow = true;
+          }),
+        );
+        outcome(CLOSE, [id]);
+      }
+      // warm: the first build untimed, then the timed second ones on the same drawing
+      if (!skipped) {
+        const doc = openVwx(f.bytes, f.path).doc as Model;
+        buildModel3d(doc);
+        for (let i = 0; i < 5; i++) warmTs.push(once(() => buildModel3d(doc)));
+        cancelXt(doc);
+        const id = heldId++;
+        if ("value" in outcome(OPEN, [f.bytes, id])) {
+          const limit = csgLimit();
+          const steps = currentTurnSteps();
+          outcome(BUILD, [id, limit, steps, xtAnswersOf(doc)]);
+          for (let i = 0; i < 5; i++) {
+            warmMod.push(
+              once(() => {
+                if ("handed" in outcome(BUILD, [id, limit, steps, xtAnswersOf(doc)])) handedNow = true;
+              }),
+            );
+          }
+          outcome(CLOSE, [id]);
+        }
+      }
+    } catch (e) {
+      rows.push(`${f.path}: not timed (${(e as Error).message})`);
+      continue;
+    }
+    if (skipped || coldTs.length < 5 || coldMod.length < 5 || warmTs.length < 5 || warmMod.length < 5) continue;
+    const bestOf = (xs: number[]): number => Math.min(...xs);
+    rows.push(
+      `${(f.size / 1e3).toFixed(0).padStart(8)} KB  cold TypeScript ${bestOf(coldTs).toFixed(1).padStart(8)} ms  module ${bestOf(coldMod).toFixed(1).padStart(8)} ms  ` +
+        `warm TypeScript ${bestOf(warmTs).toFixed(1).padStart(8)} ms  module ${bestOf(warmMod).toFixed(1).padStart(8)} ms` +
+        `${handedNow ? " (handed to the TypeScript)" : ""}  ${f.path.split("/").slice(-2).join("/")}`,
+    );
+  }
+  console.log("buildModel3d timings (best of 5; cold: newly opened or newly held; warm: the second build):");
   for (const r of rows) console.log(r);
 }
 
@@ -588,6 +785,7 @@ if (largest) {
 }
 
 console.log(`${compared} comparisons, ${handed} handed to the TypeScript, ${variants} made-up files, ${(performance.now() - t0) / 1000 | 0} s`);
+for (const [why, n] of handReasons) console.log(`handed ${n}x: ${why}`);
 for (const s of shown) console.log("FAIL", s);
 console.log(failures === 0 ? "ok" : `FAIL: ${failures} differences`);
 if (failures) process.exit(1);

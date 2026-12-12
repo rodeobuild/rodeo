@@ -273,6 +273,83 @@ struct Saved<'a> {
     box_rec: Option<usize>,
 }
 
+/// What the walk keeps for one held drawing across its operations: the TypeScript's caches by record (bodyCache, the
+/// solids' caches, simplerCache and shows3d). Each is a pure memo keyed by the record's bytes (solids::Ptr), kept with the
+/// drawing in held_doc.rs and so dropped with it. Parasolid faces are not here: they come in from the TypeScript (step 2).
+#[derive(Default)]
+pub struct WalkMemo {
+    pub solids: solids::Memo,
+    bodies: HashMap<solids::Ptr, BodyMemo>,
+    repeats: HashMap<solids::Ptr, HashMap<RepeatKey, Vec<(Geo, Geo)>>>,
+    shows: HashMap<solids::Ptr, bool>,
+}
+
+/// A body's cached geometry, and whether it waited for its Parasolid faces when it was made.
+struct BodyMemo {
+    g: Option<Geo>,
+    pending: bool,
+}
+
+/// A body's Parasolid answer as the TypeScript's xtFaces gives it: not decoded (undefined), refused (null), or its faces.
+#[derive(Clone)]
+pub enum XtAns {
+    Undefined,
+    Null,
+    Faces(Vec<f64>),
+}
+
+/// The answer for the body at a record: the record's index (for the queue) and its answer.
+pub struct XtRef {
+    pub index: usize,
+    pub ans: XtAns,
+}
+
+/// A body the TypeScript must queue for decoding (queueXt): its record, the bytes of its Parasolid section, its box, area.
+pub struct Queued {
+    index: usize,
+    start: usize,
+    end: usize,
+    min: [f64; 3],
+    max: [f64; 3],
+    area: f64,
+}
+
+/// facesArea (parasolid.ts): the area of triangles given as 9 numbers each.
+fn faces_area(t: &[f64]) -> f64 {
+    let mut a = 0.0;
+    let mut i = 0usize;
+    while i + 8 < t.len() {
+        let ux = t[i + 3] - t[i];
+        let uy = t[i + 4] - t[i + 1];
+        let uz = t[i + 5] - t[i + 2];
+        let vx = t[i + 6] - t[i];
+        let vy = t[i + 7] - t[i + 1];
+        let vz = t[i + 8] - t[i + 2];
+        a += js::hypot3(uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx) / 2.0;
+        i += 9;
+    }
+    a
+}
+
+/// A forRepeat entry's key: the corner count, the first corner, the budget's keep, the texture and its part (as bits).
+type RepeatKey = (usize, u64, u64, u64, u64, Option<u64>, Option<u64>);
+
+/// sameSource (model3d.ts): the same corners, uvs, texture, texture part, edge count and clamp.
+fn same_source(a: &Geo, b: &Geo) -> bool {
+    let uvs_same = match (&a.uvs, &b.uvs) {
+        (None, None) => true,
+        (Some(x), Some(y)) => x.len() == y.len() && x.iter().zip(y).all(|(p, q)| p.to_bits() == q.to_bits()),
+        _ => false,
+    };
+    a.triangles.len() == b.triangles.len()
+        && a.triangles.iter().zip(&b.triangles).all(|(p, q)| p.to_bits() == q.to_bits())
+        && a.texture.map(f64::to_bits) == b.texture.map(f64::to_bits)
+        && a.texture_part.map(f64::to_bits) == b.texture_part.map(f64::to_bits)
+        && a.edges.len() == b.edges.len()
+        && uvs_same
+        && a.texture_clamp == b.texture_clamp
+}
+
 /// The walk over one held drawing.
 pub struct Walk<'w, 'a, 'l> {
     doc: &'w Doc<'a, 'l>,
@@ -282,8 +359,11 @@ pub struct Walk<'w, 'a, 'l> {
     tc: TCtx<'a>,
     placements: Option<HashMap<usize, f64>>,
     st: St,
-    subs: HashMap<usize, Option<solids::Geo>>,
-    shows3d: HashMap<usize, bool>,
+    memo: WalkMemo,
+    /// the caller's Parasolid answers by body (None for a probe, which hands an uncovered body over)
+    xt: Option<HashMap<solids::Ptr, XtRef>>,
+    /// the bodies to queue for decoding, in the order the walk met them
+    queued: Vec<Queued>,
     /// the record whose mapping box is being measured (mappingBox), when there is one
     box_rec: Option<usize>,
     max: f64,
@@ -345,8 +425,9 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             tc: TCtx::new_walk(tex::walk_doc(class_pairs), textures),
             placements,
             st: fresh_st(false),
-            subs: HashMap::new(),
-            shows3d: HashMap::new(),
+            memo: WalkMemo::default(),
+            xt: None,
+            queued: Vec::new(),
             box_rec: None,
             max,
             cos: crease_cos(),
@@ -406,32 +487,104 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
 
     /// bodyGeometry(r, owner): the body's faces and edges; a body whose Parasolid section its edges do not cover goes to
     /// the TypeScript (its faces wait on a background decode), and one that cannot be read gives nothing.
-    fn body_geometry(&self, b: &SRec<'a>, owner: bool) -> R<Option<Geo>> {
-        let Some(body) = body::body_geometry(b.data, owner) else { return Ok(None) };
+    /// bodyGeometry(r, owner), cached by the body's bytes (bodyCache). A body whose edges do not make all its faces takes
+    /// them from its Parasolid answer (xtFaces), or is queued for decoding; an answer that arrives since (Faces) makes the
+    /// body's cache, and the subtractions and simpler parts, go, as onXtFaces does. Probes (no answers) hand that body over.
+    fn body_geometry(&mut self, b: &SRec<'a>, owner: bool) -> R<Option<Geo>> {
+        let key = solids::ptr_of(b.data);
+        if let Some(e) = self.memo.bodies.get(&key) {
+            let arrived = e.pending && matches!(self.answer_of(key), Some(XtAns::Faces(_)));
+            if !arrived {
+                return Ok(e.g.clone());
+            }
+            self.memo.bodies.remove(&key);
+            self.memo.solids.subs.clear();
+            self.memo.repeats.clear();
+        }
+        let (g, pending) = self.body_geometry_uncached(b, owner, key)?;
+        self.memo.bodies.insert(key, BodyMemo { g: g.clone(), pending });
+        Ok(g)
+    }
+
+    /// The Parasolid answer the caller gave for the body at `key`, when it gave any.
+    fn answer_of(&self, key: solids::Ptr) -> Option<XtAns> {
+        self.xt.as_ref().map(|m| m.get(&key).map(|r| r.ans.clone()).unwrap_or(XtAns::Undefined))
+    }
+
+    /// bodyGeometry without its cache: (the body's geometry, whether it waits for its Parasolid faces).
+    fn body_geometry_uncached(&mut self, b: &SRec<'a>, owner: bool, key: solids::Ptr) -> R<(Option<Geo>, bool)> {
+        let Some(body) = body::body_geometry(b.data, owner) else { return Ok((None, false)) };
+        let mut triangles = body.triangles;
+        let mut pending = false;
         if owner && !body.round {
             match body::section_of(b.data, body::SEC_XT) {
-                Err(_) => return Ok(None),
+                Err(_) => return Ok((None, false)),
+                Ok(None) => {}
                 Ok(Some(_)) if body.covered == Some(false) => {
-                    return Err(to_typescript("a body with a Parasolid section its edges do not cover"));
+                    let Some(answers) = self.xt.as_ref() else {
+                        return Err(to_typescript("a body with a Parasolid section its edges do not cover"));
+                    };
+                    // the caller gives an answer for every body with a Parasolid section; one it does not is handed over
+                    let Some(r) = answers.get(&key) else {
+                        return Err(to_typescript("a Parasolid body without its answer"));
+                    };
+                    let (index, ans) = (r.index, r.ans.clone());
+                    match ans {
+                        XtAns::Faces(f) => triangles = f,
+                        XtAns::Null => {}
+                        XtAns::Undefined => {
+                            // queueXt(data, xt, box, facesArea(tris), owner) when pointsBox gives a box
+                            if let Some((min, max)) = body::points_box(b.data)? {
+                                if let Some((start, end)) = body::section_range(b.data, body::SEC_XT)? {
+                                    let area = faces_area(&body.raw);
+                                    self.queued.push(Queued { index, start, end, min, max, area });
+                                }
+                            }
+                            pending = true;
+                        }
+                    }
                 }
-                Ok(_) => {}
+                Ok(Some(_)) => {}
             }
         }
-        Ok(Some(Geo { triangles: body.triangles, edges: body.edges, texture: None, texture_part: None, texture_clamp: None, uvs: None }))
+        Ok((Some(Geo { triangles, edges: body.edges, texture: None, texture_part: None, texture_clamp: None, uvs: None }), pending))
     }
 
     /// selectionHidden3d(plugin): whether the plug-in shows 3D outside its source and selection groups.
-    fn selection_hidden(&mut self, parent: &SRec<'a>, pidx: Option<usize>) -> R<bool> {
-        if let Some(p) = pidx {
-            if let Some(&v) = self.shows3d.get(&p) {
-                return Ok(v);
-            }
+    fn selection_hidden(&mut self, parent: &SRec<'a>) -> R<bool> {
+        let key = solids::ptr_of(parent.data);
+        if let Some(&v) = self.memo.shows.get(&key) {
+            return Ok(v);
         }
         let has = any_shown(parent, 0)?;
-        if let Some(p) = pidx {
-            self.shows3d.insert(p, has);
-        }
+        self.memo.shows.insert(key, has);
         Ok(has)
+    }
+
+    /// forRepeat(ctx, g, owner) for a part drawn where it is placed more than the budget allows (not raw): the simpler part
+    /// is kept by the record it belongs to and the geometry it was made from (simplerCache, sameSource).
+    fn repeat_of(&mut self, g: Geo, owner: &SRec<'a>) -> R<Geo> {
+        if g.triangles.len() % 9 != 0 || g.triangles.len() < 9 {
+            return for_repeat(&g, self.st.repeat, false);
+        }
+        let n = g.triangles.len() / 9;
+        let keep = js::max(REPEAT_FLOOR, (REPEAT_BUDGET / self.st.repeat).floor());
+        let key: RepeatKey = (
+            n,
+            g.triangles[0].to_bits(),
+            g.triangles[1].to_bits(),
+            g.triangles[2].to_bits(),
+            keep.to_bits(),
+            g.texture.map(f64::to_bits),
+            g.texture_part.map(f64::to_bits),
+        );
+        let owner_key = solids::ptr_of(owner.data);
+        if let Some(hit) = self.memo.repeats.get(&owner_key).and_then(|m| m.get(&key)).and_then(|v| v.iter().find(|(from, _)| same_source(from, &g))) {
+            return Ok(hit.1.clone());
+        }
+        let simpler = for_repeat(&g, self.st.repeat, false)?;
+        self.memo.repeats.entry(owner_key).or_default().entry(key).or_default().push((g, simpler.clone()));
+        Ok(simpler)
     }
 
     /// emit(ctx, given, m, owner, topId): the geometry as Mesh3D objects (or raw triangles, or the forRepeat simplified one).
@@ -443,7 +596,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         let g = {
             let n = (given.triangles.len() / 9) as f64;
             let simpler = !(raw || self.st.repeat <= 1.0 || n <= REPEAT_FLOOR || n * self.st.repeat <= REPEAT_BUDGET);
-            if simpler { for_repeat(&given, self.st.repeat, raw)? } else { given }
+            if simpler { self.repeat_of(given, owner)? } else { given }
         };
         // a mirroring placement (a flipped symbol) turns faces inside out unless their corners run the other way
         let mirrored = body::det3(m) < 0.0;
@@ -514,8 +667,14 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
 
     /// subtractionGeometry(doc, r): a subtraction saved without its body, its first operand with the others taken away.
     fn subtraction(&mut self, cidx: usize) -> R<Option<solids::Geo>> {
-        if let Some(v) = self.subs.get(&cidx) {
-            return Ok(v.clone());
+        // subtractionCache: by the record's bytes, with the bytes of everything it holds
+        let r = self.rec(cidx)?;
+        let key = solids::ptr_of(r.data);
+        let parts: Vec<solids::Ptr> = solids::held_data(r).into_iter().map(solids::ptr_of).collect();
+        if let Some(h) = self.memo.solids.subs.get(&key) {
+            if h.parts == parts {
+                return Ok(h.g.clone());
+            }
         }
         let ops = object_children(&self.doc.tree, cidx);
         let mut operands: Vec<Vec<f64>> = Vec::with_capacity(ops.len());
@@ -526,7 +685,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             operands.push(solids::operand_of(opr, &runs, self.cos, self.max));
         }
         let g = solids::subtraction_of(&operands, self.cos, self.max);
-        self.subs.insert(cidx, g.clone());
+        self.memo.solids.subs.insert(key, solids::SubHit { parts, g: g.clone() });
         Ok(g)
     }
 
@@ -626,7 +785,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             if solids::is_wall_hole_group(c) {
                 continue;
             }
-            if parent.ty == PLUGIN && (solids::is_source_group(c) || (solids::is_selection_group(c) && self.selection_hidden(parent, parent_idx)?)) {
+            if parent.ty == PLUGIN && (solids::is_source_group(c) || (solids::is_selection_group(c) && self.selection_hidden(parent)?)) {
                 continue;
             }
             if components && ty == GROUP {
@@ -658,7 +817,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             // a sweep is turned from its profile, bodied or not: its body's curved faces don't rebuild
             if ty == SWEEP {
                 let anc = self.anc(cidx)?;
-                if let Some(lathe) = solids::sweep_geometry(c, &anc, self.steps)? {
+                if let Some(lathe) = solids::sweep_geometry(c, &anc, self.steps, &mut self.memo.solids)? {
                     let own = body::read_xf(c.data, OWNER_MATRIX, OWNER_OFFSET)?;
                     let g = geo_of_solid(lathe);
                     let pieces = self.textured_pieces(cidx, c, &g)?;
@@ -743,7 +902,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             }
             if ty == EXTRUDE || ty == MULTI_EXTRUDE {
                 let anc = self.anc(cidx)?;
-                let g = if ty == EXTRUDE { solids::extrude_geometry(c, &anc, self.steps)? } else { solids::multi_extrude_geometry(c, &anc, self.steps)? };
+                let g = if ty == EXTRUDE { solids::extrude_geometry(c, &anc, self.steps, &mut self.memo.solids)? } else { solids::multi_extrude_geometry(c, &anc, self.steps, &mut self.memo.solids)? };
                 let own = body::read_xf(c.data, OWNER_MATRIX, OWNER_OFFSET)?;
                 if let Some(g) = g {
                     let g = geo_of_solid(g);
@@ -937,12 +1096,55 @@ fn compose(a: &Xf, b: &Xf) -> Xf {
 }
 
 /// buildModel3d over one walk: the layers of `doc`, with the placements and resources given.
-fn build_all(doc: &Doc, placements: Option<HashMap<usize, f64>>, (res, textures): (Resources, Vec<Res>), max: f64, steps: f64) -> R<Vec<Mesh>> {
+fn build_all(
+    doc: &Doc,
+    placements: Option<HashMap<usize, f64>>,
+    (res, textures): (Resources, Vec<Res>),
+    max: f64,
+    steps: f64,
+    memo: &mut WalkMemo,
+    xt: Option<HashMap<solids::Ptr, XtRef>>,
+) -> R<(Vec<Mesh>, Vec<Queued>)> {
+    memo.solids.for_settings(steps, max);
     let (roots, roots_idx) = forest_of(&doc.tree);
     let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
     let mut w = Walk::new(doc, by_idx, res, textures, placements, max, steps);
-    w.build_layers()?;
-    Ok(std::mem::take(&mut w.st.out))
+    w.memo = std::mem::take(memo);
+    w.xt = xt;
+    let done = w.build_layers();
+    *memo = std::mem::take(&mut w.memo);
+    done?;
+    Ok((std::mem::take(&mut w.st.out), std::mem::take(&mut w.queued)))
+}
+
+/// The caller's Parasolid answers (op 940's fourth input): [{i: record index, f: faces | null | undefined}], or None
+/// (undefined input) for a call that hands uncovered bodies over.
+fn xt_answers(v: &Value) -> R<Option<Vec<(usize, XtAns)>>> {
+    let Some(items) = v.as_arr() else { return Ok(None) };
+    let mut out = Vec::with_capacity(items.len());
+    for it in items {
+        let index = match it.get("i").as_f64() {
+            Some(x) if x.fract() == 0.0 && x >= 0.0 => x as usize,
+            _ => return Err("an answer's record is not a record index".into()),
+        };
+        let ans = match it.get("f") {
+            Value::Undefined => XtAns::Undefined,
+            Value::Null => XtAns::Null,
+            f => XtAns::Faces(f.nums().ok_or_else(|| "a Parasolid answer that is not numbers".to_string())?),
+        };
+        out.push((index, ans));
+    }
+    Ok(Some(out))
+}
+
+fn queued_value(q: Queued) -> Value {
+    Obj::new()
+        .set("index", q.index as f64)
+        .set("start", q.start as f64)
+        .set("end", q.end as f64)
+        .set("box", Obj::new().set("min", Value::Nums(q.min.to_vec())).set("max", Value::Nums(q.max.to_vec())))
+        .set("area", q.area)
+        .into()
 }
 
 fn mesh_list(v: Vec<Mesh>) -> Value {
@@ -968,7 +1170,32 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         940 => {
             let max = num_arg(input, 1, "the triangle limit")?;
             let steps = num_arg(input, 2, "the turn steps")?;
-            with_all(id, |doc, placements| Ok(mesh_list(build_all(doc, Some(placements), Resources::of(walk_resources(doc)?), max, steps)?)))
+            // input[3]: the Parasolid answers (see xt_answers); the held drawing's caches come in and go back out
+            let answers = xt_answers(input.at(3))?;
+            let mut memo = crate::held_doc::take_memo(id)?;
+            let built = with_records(id, |recs, parents| {
+                let placements: HashMap<usize, f64> = placements_of(recs, parents)?.into_iter().collect();
+                let links = Links::new(parents)?;
+                let tree = Tree::new(recs.to_vec(), &links)?;
+                let doc = Doc::new(tree)?;
+                let xt = match &answers {
+                    None => None,
+                    Some(list) => {
+                        let mut by_ptr = HashMap::with_capacity(list.len());
+                        for (index, ans) in list {
+                            let Some(r) = recs.get(*index) else {
+                                return Err(to_typescript("an answer for a record the drawing does not have"));
+                            };
+                            by_ptr.insert(solids::ptr_of(r), XtRef { index: *index, ans: ans.clone() });
+                        }
+                        Some(by_ptr)
+                    }
+                };
+                let (meshes, queued) = build_all(&doc, Some(placements), Resources::of(walk_resources(&doc)?), max, steps, &mut memo, xt)?;
+                Ok(Obj::new().set("meshes", mesh_list(meshes)).set("queued", Value::Arr(queued.into_iter().map(queued_value).collect())).into())
+            });
+            crate::held_doc::put_memo(id, memo);
+            built
         }
         962 => with_all(id, |doc, _| {
             let fills: HashMap<u32, Fill> = walk_resources(doc)?.fills.into_iter().collect();

@@ -47,7 +47,7 @@ use rodeo_format::earcut::earcut;
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 // ---- constants (model3d.ts) ----------------------------------------------------------------------------------------
 
@@ -557,14 +557,94 @@ fn side_faces(ring: &[f64], z0: f64, z1: f64, tris: &mut Vec<f64>, edges: &mut V
     }
 }
 
+/// A record's bytes as the TypeScript's WeakMaps key them: where the record sits in the bytes of the drawing held (those
+/// bytes do not move while it is held), and how many there are.
+pub type Ptr = (usize, usize);
+
+pub fn ptr_of(d: &[u8]) -> Ptr {
+    (d.as_ptr() as usize, d.len())
+}
+
+/// The caches model3d.ts keeps by record for solids (extrudeCache, sweepCache, loftCache, subtractionCache), each made from
+/// the inputs its hit is checked against. They are pure memos: a hit is what the walk would make again. Turn steps change
+/// empties them all (setTurnSteps), and so does a new triangle limit for the subtractions.
+#[derive(Default)]
+pub struct Memo {
+    steps: Option<u64>,
+    max: Option<u64>,
+    pub extrudes: HashMap<Ptr, ExtrudeHit>,
+    pub sweeps: HashMap<Ptr, SweepHit>,
+    pub lofts: HashMap<Ptr, LoftHit>,
+    pub subs: HashMap<Ptr, SubHit>,
+}
+
+pub struct ExtrudeHit {
+    z0: f64,
+    z1: f64,
+    holes: Vec<Ptr>,
+    g: Option<Geo>,
+}
+
+pub struct SweepHit {
+    arc: f64,
+    segment: f64,
+    axis: f64,
+    start: f64,
+    pitch: f64,
+    holes: Vec<Ptr>,
+    g: Option<Geo>,
+}
+
+pub struct LoftHit {
+    profiles: Vec<Ptr>,
+    g: Option<Geo>,
+}
+
+pub struct SubHit {
+    pub parts: Vec<Ptr>,
+    pub g: Option<Geo>,
+}
+
+impl Memo {
+    /// Empties the caches made at other turn steps (and the subtractions made with another triangle limit).
+    pub fn for_settings(&mut self, steps: f64, max: f64) {
+        if self.steps != Some(steps.to_bits()) {
+            self.extrudes.clear();
+            self.sweeps.clear();
+            self.lofts.clear();
+            self.subs.clear();
+            self.steps = Some(steps.to_bits());
+        }
+        if self.max != Some(max.to_bits()) {
+            self.subs.clear();
+            self.max = Some(max.to_bits());
+        }
+    }
+}
+
 /// extrudeGeometry: an extrude saved without its body, its profile swept from the low to the high z of its own box.
-pub fn extrude_geometry(r: &SRec, anc: &[&SRec], steps: f64) -> Result<Option<Geo>, String> {
+/// Cached by the profile's bytes, with the z range and the holes it was made from (extrudeCache).
+pub fn extrude_geometry(r: &SRec, anc: &[&SRec], steps: f64, memo: &mut Memo) -> Result<Option<Geo>, String> {
     let profile = match r.children.iter().find(|c| !NOT_GEOMETRY.contains(&c.ty)) {
         Some(p) if r.data.len() >= OWN_BOX + 48 => p,
         _ => return Ok(None),
     };
     let z1 = f64_at(r.data, OWN_BOX + 16);
     let z0 = f64_at(r.data, OWN_BOX + 40);
+    let key = ptr_of(profile.data);
+    let holes: Vec<Ptr> = profile.children.iter().filter(|c| c.ty == POLYLINE || c.ty == POLYGON).map(|c| ptr_of(c.data)).collect();
+    if let Some(h) = memo.extrudes.get(&key) {
+        if h.z0 == z0 && h.z1 == z1 && h.holes == holes {
+            return Ok(h.g.clone());
+        }
+    }
+    let g = extrude_mesh(r, anc, profile, steps, z0, z1)?;
+    memo.extrudes.insert(key, ExtrudeHit { z0, z1, holes, g: g.clone() });
+    Ok(g)
+}
+
+/// An extrude's mesh, from its profile and the z range of its box (extrudeGeometry after its cache).
+fn extrude_mesh(r: &SRec, anc: &[&SRec], profile: &SRec, steps: f64, z0: f64, z1: f64) -> Result<Option<Geo>, String> {
     let up = above(r, anc);
     let outer = profile_ring(profile, &up, steps)?;
     let inner: Vec<&SRec> = profile.children.iter().filter(|c| c.ty == POLYLINE || c.ty == POLYGON).collect();
@@ -604,7 +684,7 @@ pub fn extrude_geometry(r: &SRec, anc: &[&SRec], steps: f64) -> Result<Option<Ge
 
 /// sweepGeometry: a sweep from its profile, turned about the line parallel to its y axis through the 2D locus it holds
 /// (or without one, through the profile's left edge); a pitch makes it a helix that may run past one turn.
-pub fn sweep_geometry(r: &SRec, anc: &[&SRec], steps: f64) -> Result<Option<Geo>, String> {
+pub fn sweep_geometry(r: &SRec, anc: &[&SRec], steps: f64, memo: &mut Memo) -> Result<Option<Geo>, String> {
     let parts = object_children(r);
     let locus = parts.iter().copied().find(|c| c.ty == LOCUS && c.data.len() >= LOCUS_X + 8);
     let profile = match parts.iter().copied().find(|c| !NOT_GEOMETRY.contains(&c.ty) && c.ty != LOCUS) {
@@ -642,6 +722,21 @@ pub fn sweep_geometry(r: &SRec, anc: &[&SRec], steps: f64) -> Result<Option<Geo>
     if !x0.is_finite() {
         return Ok(None);
     }
+    let key = ptr_of(profile.data);
+    let holes: Vec<Ptr> = profile.children.iter().filter(|c| c.ty == POLYLINE || c.ty == POLYGON).map(|c| ptr_of(c.data)).collect();
+    if let Some(h) = memo.sweeps.get(&key) {
+        if h.arc == arc && h.segment == segment && h.axis == x0 && h.start == start && h.pitch == pitch && h.holes == holes {
+            return Ok(h.g.clone());
+        }
+    }
+    let g = sweep_mesh(profile, &up, steps, arc, segment, start, pitch, x0)?;
+    memo.sweeps.insert(key, SweepHit { arc, segment, axis: x0, start, pitch, holes, g: g.clone() });
+    Ok(g)
+}
+
+/// A sweep's mesh, its turn and axis known (sweepGeometry after its cache).
+#[allow(clippy::too_many_arguments)]
+fn sweep_mesh(profile: &SRec, up: &[&SRec], steps: f64, arc: f64, segment: f64, start: f64, pitch: f64, x0: f64) -> Result<Option<Geo>, String> {
     let full = arc >= 360.0 && pitch == 0.0;
     let turns = js::max(1.0, (arc / 360.0).ceil());
     let nsteps = js::min(MAX_SWEEP_STEPS * turns, js::max(1.0, (arc / segment - 1e-9).ceil()));
@@ -717,16 +812,31 @@ pub fn sweep_geometry(r: &SRec, anc: &[&SRec], steps: f64) -> Result<Option<Geo>
 
 /// multiExtrudeGeometry: a loft through its profiles, the first at the low z of its own box and the last at the high z,
 /// each profile's points paired with the next one's, turned to the same winding and the least twist.
-pub fn multi_extrude_geometry(r: &SRec, anc: &[&SRec], steps: f64) -> Result<Option<Geo>, String> {
+pub fn multi_extrude_geometry(r: &SRec, anc: &[&SRec], steps: f64, memo: &mut Memo) -> Result<Option<Geo>, String> {
     if r.data.len() < OWN_BOX + 48 {
         return Ok(None);
     }
     let kids: Vec<&SRec> = r.children.iter().filter(|c| !NOT_GEOMETRY.contains(&c.ty) && c.ty != MULTI_PLACEHOLDER).collect();
+    // loftCache: by the record's bytes, with the profiles it was made from
+    let key = ptr_of(r.data);
+    let profiles: Vec<Ptr> = kids.iter().map(|c| ptr_of(c.data)).collect();
+    if let Some(h) = memo.lofts.get(&key) {
+        if h.profiles == profiles {
+            return Ok(h.g.clone());
+        }
+    }
+    let g = multi_mesh(r, anc, &kids, steps)?;
+    memo.lofts.insert(key, LoftHit { profiles, g: g.clone() });
+    Ok(g)
+}
+
+/// A loft's mesh through its profiles (multiExtrudeGeometry after its cache).
+fn multi_mesh(r: &SRec, anc: &[&SRec], kids: &[&SRec], steps: f64) -> Result<Option<Geo>, String> {
     let up = above(r, anc);
     let z1 = f64_at(r.data, OWN_BOX + 16);
     let z0 = f64_at(r.data, OWN_BOX + 40);
     let mut found: Vec<Option<Vec<f64>>> = Vec::with_capacity(kids.len());
-    for c in &kids {
+    for c in kids {
         found.push(profile_ring(c, &up, steps)?);
     }
     if !(found.len() >= 2 && found.iter().all(|x| x.is_some()) && z0.is_finite() && z1.is_finite() && z1 > z0) {
@@ -941,17 +1051,17 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         654 => {
             let rec = rec_arg(input, 0)?;
             let anc = ancestors_of(&rec);
-            geo_value(extrude_geometry(&rec, &anc, num(input.at(1)))?)
+            geo_value(extrude_geometry(&rec, &anc, num(input.at(1)), &mut Memo::default())?)
         }
         655 => {
             let rec = rec_arg(input, 0)?;
             let anc = ancestors_of(&rec);
-            geo_value(sweep_geometry(&rec, &anc, num(input.at(1)))?)
+            geo_value(sweep_geometry(&rec, &anc, num(input.at(1)), &mut Memo::default())?)
         }
         656 => {
             let rec = rec_arg(input, 0)?;
             let anc = ancestors_of(&rec);
-            geo_value(multi_extrude_geometry(&rec, &anc, num(input.at(1)))?)
+            geo_value(multi_extrude_geometry(&rec, &anc, num(input.at(1)), &mut Memo::default())?)
         }
         657 => Value::Num(signed_area(&nums_arg(input, 0, "the ring")?)),
         658 => Value::Nums(split_to(&nums_arg(input, 0, "the ring")?, num(input.at(1)).max(0.0) as usize)),
@@ -996,9 +1106,9 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
                 let rec = SRec::from_value(v)?;
                 let anc = ancestors_of(&rec);
                 out.push(match rec.ty {
-                    t if t == EXTRUDE => geo_value(extrude_geometry(&rec, &anc, steps)?),
-                    t if t == SWEEP => geo_value(sweep_geometry(&rec, &anc, steps)?),
-                    t if t == MULTI_EXTRUDE => geo_value(multi_extrude_geometry(&rec, &anc, steps)?),
+                    t if t == EXTRUDE => geo_value(extrude_geometry(&rec, &anc, steps, &mut Memo::default())?),
+                    t if t == SWEEP => geo_value(sweep_geometry(&rec, &anc, steps, &mut Memo::default())?),
+                    t if t == MULTI_EXTRUDE => geo_value(multi_extrude_geometry(&rec, &anc, steps, &mut Memo::default())?),
                     _ => Value::Null,
                 });
             }

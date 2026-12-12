@@ -45,6 +45,8 @@ struct Held {
     drawable: Vec<u32>,
     /// a value the caller keeps with this drawing (worksheet_live's context), dropped with it
     live: Option<Box<dyn std::any::Any>>,
+    /// the walk's caches for this drawing (model3d_walk.rs), dropped with it
+    memo: crate::model3d_build::model3d_walk::WalkMemo,
 }
 
 thread_local! {
@@ -109,7 +111,7 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         .set("build", c.get("build").clone())
         .set("units", c.get("units").clone())
         .set("count", n as f64);
-    let held = Held { id, used: tick(), raw, starts, ends, parents, drawable, live: None };
+    let held = Held { id, used: tick(), raw, starts, ends, parents, drawable, live: None, memo: Default::default() };
     HELD.with(|h| {
         let mut files = h.borrow_mut();
         let before = files.len();
@@ -236,6 +238,28 @@ pub fn with_live<T: 'static, U>(id: f64, f: impl FnOnce(&mut T) -> Result<U, Str
         match e.live.as_mut().and_then(|b| b.downcast_mut::<T>()) {
             Some(v) => f(v),
             None => Err(to_typescript("no live context is kept with the file")),
+        }
+    })
+}
+
+/// Takes the walk's caches of the drawing held under `id` (model3d_walk.rs keeps them with the drawing; put them back with
+/// put_memo). The drawing is marked used; a drawing not held hands the call to the TypeScript.
+pub fn take_memo(id: f64) -> Result<crate::model3d_build::model3d_walk::WalkMemo, String> {
+    HELD.with(|h| {
+        let mut files = h.borrow_mut();
+        let Some(e) = files.iter_mut().find(|e| e.id == id) else {
+            return Err(to_typescript("the file was closed"));
+        };
+        e.used = tick();
+        Ok(std::mem::take(&mut e.memo))
+    })
+}
+
+/// Puts back the walk's caches taken with take_memo (nothing when the drawing has closed meanwhile).
+pub fn put_memo(id: f64, memo: crate::model3d_build::model3d_walk::WalkMemo) {
+    HELD.with(|h| {
+        if let Some(e) = h.borrow_mut().iter_mut().find(|e| e.id == id) {
+            e.memo = memo;
         }
     })
 }

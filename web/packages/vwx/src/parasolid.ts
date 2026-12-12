@@ -153,6 +153,11 @@ export function cancelXt(owner?: object): void {
   }
 }
 
+/** The bodies `owner` has waiting for the mesher, in the order they were queued (read only). */
+export function waitingFor(owner: object): XtJob[] {
+  return waiting.filter((j) => j.owner === owner);
+}
+
 /** Moves whenever faces arrive, so a model built at an older generation is built again. */
 export function parasolidGeneration(): number {
   return generation;

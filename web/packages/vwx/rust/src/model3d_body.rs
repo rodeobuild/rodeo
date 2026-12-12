@@ -327,6 +327,21 @@ pub fn section_of(d: &[u8], id: u16) -> R<Option<Vec<u8>>> {
     }
 }
 
+/// The byte range of a body's section `id` within its record: where section_of's subarray sits (None when it has none).
+pub fn section_range(d: &[u8], id: u16) -> R<Option<(usize, usize)>> {
+    let Some(secs) = body_sections(d)? else {
+        return Ok(None);
+    };
+    match section(&secs, id) {
+        Some((s, e)) if e > s => {
+            let sub = js::subarray(d, s as f64, e as f64);
+            let start = sub.as_ptr() as usize - d.as_ptr() as usize;
+            Ok(Some((start, start + sub.len())))
+        }
+        _ => Ok(None),
+    }
+}
+
 /// pointsBox: the box of a body's section-0 points in its own frame, or None without any.
 pub fn points_box(d: &[u8]) -> R<Option<([f64; 3], [f64; 3])>> {
     let Some(secs) = body_sections(d)? else {

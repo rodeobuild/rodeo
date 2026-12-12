@@ -416,6 +416,18 @@ export function bodyGeometry(r: Rec, owner: Model | null): BodyGeometry | null {
   return g;
 }
 
+/**
+ * The Parasolid answers the walk takes for a drawing (op 940's fourth input): each body record with a Parasolid section,
+ * with xtFaces' answer for it (its faces, null when refused, undefined when not decoded yet).
+ */
+export function xtAnswersOf(doc: Model): { i: number; f: Float64Array | null | undefined }[] {
+  const out: { i: number; f: Float64Array | null | undefined }[] = [];
+  doc.recs.forEach((r, i) => {
+    if (r.type === BODY && sectionOf(r.data, SEC_XT)) out.push({ i, f: xtFaces(r.data) });
+  });
+  return out;
+}
+
 /** The bytes of a body's section `id`, or null when it has none. */
 export function sectionOf(d: Uint8Array, id: number): Uint8Array | null {
   const at = bodySections(d)?.get(id);
