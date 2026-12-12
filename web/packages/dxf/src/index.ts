@@ -5,7 +5,7 @@
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { dxfSpec } from "./info.ts";
-import { dxfCodePage, dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfTextDecoder, type DxfDrawing, type DxfHeaderValue, isBinaryDxf, type MlineStyle, parseDxf as parseDxfTs, type XrefSource } from "./read.ts";
+import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefSource } from "./read.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
@@ -29,10 +29,17 @@ export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array
 /**
  * Reads a DXF drawing as read.ts's parseDxf does (see there): in dxf.wasm once `wasm` has the module, when no xref files
  * are given and the file is text or bytes, else in read.ts. The same drawing either way.
+ *
+ * dxf.wasm's operation 0 also takes xref files (as xrefFilesOf gives them, reading each again; xrefWasm.check.ts compares
+ * it with read.ts to the bit), but a read with xrefs is not routed: read.ts is given the sources already read, so the
+ * module's second reading and the copy of every entity the xrefs draw make it slower. A 0.1 MB drawing with a 0.9 MB
+ * xref takes 61 ms against 27, and a 4 MB one with that xref inserted 6 times 419 against 336; only a main file several
+ * times its xrefs' size comes out ahead, and not reliably (2.9x: 215 against 225 ms; 4x: 293 against 253).
  */
 export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
-  if (xrefs.size === 0 && (typeof text === "string" || text instanceof Uint8Array)) {
-    const d = wasm.call(0, [text, images]);
+  const files = xrefs.size === 0 && (typeof text === "string" || text instanceof Uint8Array) ? [] : null;
+  if (files) {
+    const d = wasm.call(0, [text, images, files]);
     if (d !== NO_WASM) return withSets(d as WasmDrawing);
   }
   return parseDxfTs(text, xrefs, images);
@@ -59,28 +66,20 @@ export function dxfMlineStyles(input: string | Iterable<string> | Uint8Array): M
   return dxfMlineStylesTs(input);
 }
 
-/**
- * The text of a DXF that is not binary: UTF-8 when its bytes are valid UTF-8, else the code page its header names
- * ($DWGCODEPAGE, Windows-1252 when it names none).
- */
-function dxfText(bytes: Uint8Array): string {
-  let utf8 = true;
-  try {
-    new TextDecoder("utf-8", { fatal: true }).decode(bytes);
-  } catch {
-    utf8 = false;
-  }
-  const encoding = utf8 ? "utf-8" : (dxfCodePage(bytes) ?? "windows-1252");
-  return dxfTextDecoder(encoding).decode(bytes);
-}
-
 /** AutoCAD DXF: read into a DxfDrawing, and a drawing written as DXF text in `options.version`. */
 export const dxf: FormatLib<DxfDrawing, VwxDocument> = {
   ...dxfSpec,
-  /** the pictures the drawing names come from `options.files`, keyed by their lower-case base names; the reader looks them up in upper case */
+  /**
+   * the pictures the drawing names come from `options.files`, keyed by their lower-case base names; the reader looks them
+   * up in upper case. The bytes go to the reader as they are, binary or text: dxf.wasm decodes UTF-8 itself (and hands a
+   * file in another code page to read.ts, which picks it from $DWGCODEPAGE as it does for bytes), so the text is not
+   * decoded here and copied in again. The same drawing as decoding first, on the 110 public text DXF files and their
+   * cut and changed copies, with the module and without (dxfBytes.check.ts); 258 ms for the public files against 293
+   * decoding first, a made-up 10 MB file 540 against 552.
+   */
   read: (bytes, options) => {
     const images = new Map([...(options?.files ?? [])].map(([name, data]) => [name.toUpperCase(), data] as const));
-    return parseDxf(isBinaryDxf(bytes) ? bytes : dxfText(bytes), new Map(), images);
+    return parseDxf(bytes, new Map(), images);
   },
   write: (doc, options) => new TextEncoder().encode(exportDxf(doc, { version: options?.version as DxfVersion | undefined })),
 };

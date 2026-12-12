@@ -11,6 +11,7 @@ import { proxyGraphic, proxyStyle } from "@rodeo.build/dxf/dwgProxy";
 import { wasm } from "./wasm.ts";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { clipOf } from "@rodeo.build/dxf/xclip";
+import { rememberXrefFile, xrefFilesOf } from "@rodeo.build/dxf/xrefFiles";
 import { OLD_RELEASES, parseDwgOld, readOldDwg } from "./dwgOld.ts";
 import { headerItemsFor } from "./dwgHeader.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
@@ -177,8 +178,10 @@ export function isDwg(bytes: Uint8Array): boolean {
 }
 
 /**
- * Reads a .dwg drawing: its model space, or its paper space when model space holds nothing (parseDwgTs). Without xref
- * files and without strictCrc, the whole read runs in dwg.wasm (operation 1) once `wasm` has the module, else in parseDwgTs.
+ * Reads a .dwg drawing: its model space, or its paper space when model space holds nothing (parseDwgTs). The whole read,
+ * strictCrc too, runs in dwg.wasm (operation 1) once `wasm` has the module, else in parseDwgTs. With xref files, it runs
+ * there when every source given was read by dwgSource or by dxfSource from text or bytes (the module reads each file
+ * again, see xrefFiles.ts) and their files come to at most XREF_SHARE of the drawing's size.
  * Throws when the bytes are not a DWG file, or one of a release it cannot read. `xrefs` gives the
  * files of its external references by upper-case name (see dwgSource); one not given is left out.
  */
@@ -188,12 +191,22 @@ export function parseDwg(
   images: ReadonlyMap<string, Uint8Array> = new Map(),
   options: { readonly strictCrc?: boolean } = {},
 ): DwgDrawing {
-  if (xrefs.size === 0 && !options.strictCrc) {
-    const drawing = wasm.call(1, [bytes, images]);
+  const files = xrefFilesOf(xrefs, ["dwg", "dxf"]);
+  if (files && files.reduce((n, f) => n + f[2].length, 0) <= bytes.length * XREF_SHARE) {
+    const drawing = wasm.call(1, [bytes, images, files, !!options.strictCrc]);
     if (drawing !== NO_WASM) return withSets(drawing as WasmDrawing);
   }
   return parseDwgTs(bytes, xrefs, images, options);
 }
+
+/**
+ * The most the xref files (a DXF's text length, a DWG's bytes) may come to, against the drawing's bytes, for parseDwg
+ * to read in dwg.wasm. parseDwgTs is given the sources already read, so the module's second reading of them, and the copy
+ * of what they draw, set against its faster read of the drawing: on a 0.58 MB public drawing with two DXF xrefs, files of
+ * 0.3 times its size read in 68 ms against 85, 0.6 times in 72 against 81, 0.9 times in 81 against 82, 1.35 times in 97
+ * against 87 and 1.8 times in 114 against 96. With two of the public DWG files as its xrefs it reads in 49 against 80.
+ */
+const XREF_SHARE = 0.5;
 
 /** A drawing as the module gives it: its hidden layers (and its sheets') as arrays, since a Set does not cross. */
 type WasmDrawing = Omit<DwgDrawing, "hiddenLayers" | "layouts"> & {
@@ -323,11 +336,15 @@ export function dwgSource(bytes: Uint8Array): XrefSource {
   const old = oldCodeOf(bytes);
   if (old) {
     const parts = readOldDwg(bytes, old);
-    return { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: 0, xrefs: [] };
+    const source: XrefSource = { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: 0, xrefs: [] };
+    rememberXrefFile(source, ["dwg", bytes]);
+    return source;
   }
   const { db, header } = readDwg(bytes);
   const parts = partsOf(db, header);
-  return { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: header.insunits, xrefs: parts.xrefs };
+  const source: XrefSource = { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: header.insunits, xrefs: parts.xrefs };
+  rememberXrefFile(source, ["dwg", bytes]);
+  return source;
 }
 
 /** The version code of a pre-R13 file that dwgOld.ts reads (AC2.10, AC1002, AC1003, AC1004, AC1006, AC1009), else null. */

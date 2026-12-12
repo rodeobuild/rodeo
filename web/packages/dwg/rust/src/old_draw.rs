@@ -53,6 +53,24 @@ fn walk_blocks(parts: &mut OldParts) -> Ordered<DBlock> {
     blocks
 }
 
+/// dwgSource of a pre-R13 file: its model space, blocks (keyed as parseDwgOld keys them) and tables, insunits 0 and no
+/// xrefs, as an xref's file is read.
+pub fn old_source(bytes: &[u8], code: &str) -> R<Source> {
+    let mut parts = read_old_dwg(bytes, code)?;
+    let blocks = walk_blocks(&mut parts);
+    Ok(Source {
+        entities: std::mem::take(&mut parts.model),
+        blocks,
+        tables: parts.tables,
+        insunits: 0.0,
+        xrefs: Vec::new(),
+        groups: Vec::new(),
+        sun: Vec::new(),
+        paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
+        materials: Ordered::default(),
+    })
+}
+
 /// parseDwgOld: a pre-R13 drawing of `code`, as a DwgDrawing's object. Err where the TypeScript throws or hands over.
 pub fn parse_dwg_old(bytes: &[u8], code: &str) -> R<Value> {
     let mut parts = read_old_dwg(bytes, code)?;

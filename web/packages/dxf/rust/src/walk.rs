@@ -26,6 +26,7 @@ use crate::tables::{aci_color, xdata_value, LineType, Tables};
 use crate::text::{self, box_text_of, ids_of, own_of, Attribute, Colour, Ids, Placed, TextWalk, UnderlayFrame};
 use crate::xclip::{clip_entities, DxfShape};
 use rodeo_format::js;
+use std::borrow::Cow;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Key, Obj, Value};
 
@@ -148,13 +149,17 @@ struct Solid {
     data: Vec<u8>,
 }
 
-/// read.ts's Walk, for one drawing with no xref files given.
+/// read.ts's Walk: the scope it reads blocks, tables, units, xrefs and materials by (an xref's own while inside it, see
+/// enter_xref), the xref files given by upper-case name, the xrefs it is inside, and the hidden layers xrefs add.
 pub struct Walk<'a> {
     blocks: &'a Ordered<Block>,
-    tables: &'a Tables,
+    tables: Cow<'a, Tables>,
     insunits: f64,
     xrefs: Ordered<&'a Xref>,
     materials: &'a Ordered<Material>,
+    sources: &'a Ordered<Source>,
+    open: Vec<String>,
+    hidden: Ordered<()>,
     images: &'a Ordered<Vec<u8>>,
     missing: Ordered<()>,
     underlays: Ordered<()>,
@@ -173,19 +178,92 @@ pub struct Walk<'a> {
 
 static NO_MATERIALS: std::sync::OnceLock<Ordered<Material>> = std::sync::OnceLock::new();
 
+/// What the walk reads blocks, tables, units, xrefs and materials by, kept while it is inside an xref (read.ts's Scope).
+struct Scope<'a> {
+    blocks: &'a Ordered<Block>,
+    tables: Cow<'a, Tables>,
+    insunits: f64,
+    xrefs: Ordered<&'a Xref>,
+    materials: &'a Ordered<Material>,
+}
+
+/// read.ts's xrefsByName.
+fn xrefs_by_name(defs: &[Xref]) -> Ordered<&Xref> {
+    let mut by_name: Ordered<&Xref> = Ordered::default();
+    for x in defs {
+        by_name.set(x.name.to_uppercase(), x);
+    }
+    by_name
+}
+
+/// read.ts's unitScale: how much bigger an xref's file's units are than the drawing's; 1 when either is unitless.
+fn unit_scale(xref_units: f64, drawing_units: f64) -> f64 {
+    if xref_units == 0.0 || drawing_units == 0.0 {
+        return 1.0;
+    }
+    unit_mm(xref_units) / unit_mm(drawing_units)
+}
+
+/// read.ts's xrefTables: the scope's tables with the xref's layers added under `prefix` (the hidden ones into `hidden`),
+/// and its line types, styles, line type scale and views. The records are not kept, as the TypeScript's are not.
+fn xref_tables(outer: &Tables, own: &Tables, prefix: &str, hidden: &mut Ordered<()>) -> Tables {
+    let mut layers = outer.layers.clone();
+    for (name, layer) in own.layers.iter() {
+        let key = format!("{prefix}{name}").to_uppercase();
+        layers.set(key.clone(), layer.clone());
+        if !layer.shown {
+            hidden.set(key, ());
+        }
+    }
+    let mut line_types = outer.line_types.clone();
+    for (k, v) in own.line_types.iter() {
+        line_types.set(k.clone(), v.clone());
+    }
+    let mut styles = outer.styles.clone();
+    for (k, v) in own.styles.iter() {
+        styles.set(k.clone(), v.clone());
+    }
+    Tables { layers, line_types, styles, ltscale: own.ltscale, views: own.views.clone(), records: Vec::new() }
+}
+
+/// read.ts's enterXref: the walk switched into an xref's file (its blocks, its own xrefs, its units, its materials and
+/// its tables with its layers under `prefix`), with the scope it leaves.
+fn enter_xref<'a>(w: &mut Walk<'a>, name: &str, prefix: &str, file: &'a Source) -> Scope<'a> {
+    w.open.push(name.to_string());
+    let tables = Cow::Owned(xref_tables(&w.tables, &file.tables, prefix, &mut w.hidden));
+    Scope {
+        blocks: std::mem::replace(&mut w.blocks, &file.blocks),
+        tables: std::mem::replace(&mut w.tables, tables),
+        insunits: std::mem::replace(&mut w.insunits, file.insunits),
+        xrefs: std::mem::replace(&mut w.xrefs, xrefs_by_name(&file.xrefs)),
+        materials: std::mem::replace(&mut w.materials, &file.materials),
+    }
+}
+
+/// read.ts's leaveXref.
+fn leave_xref<'a>(w: &mut Walk<'a>, outer: Scope<'a>) {
+    w.open.pop();
+    w.blocks = outer.blocks;
+    w.tables = outer.tables;
+    w.insunits = outer.insunits;
+    w.xrefs = outer.xrefs;
+    w.materials = outer.materials;
+}
+
+static NO_SOURCES: std::sync::OnceLock<Ordered<Source>> = std::sync::OnceLock::new();
+
 impl<'a> Walk<'a> {
     /// read.ts's walkOf (the xrefs by upper-case name, as xrefsByName gives them).
-    fn new(blocks: &'a Ordered<Block>, tables: &'a Tables, insunits: f64, xrefs: &'a [Xref], images: &'a Ordered<Vec<u8>>, materials: Option<&'a Ordered<Material>>) -> Walk<'a> {
-        let mut by_name: Ordered<&'a Xref> = Ordered::default();
-        for x in xrefs {
-            by_name.set(x.name.to_uppercase(), x);
-        }
+    fn new(blocks: &'a Ordered<Block>, tables: &'a Tables, insunits: f64, xrefs: &'a [Xref], sources: &'a Ordered<Source>, images: &'a Ordered<Vec<u8>>, materials: Option<&'a Ordered<Material>>) -> Walk<'a> {
         Walk {
             blocks,
-            tables,
+            tables: Cow::Borrowed(tables),
             insunits,
-            xrefs: by_name,
+            xrefs: xrefs_by_name(xrefs),
             materials: materials.unwrap_or_else(|| NO_MATERIALS.get_or_init(Ordered::default)),
+            sources,
+            open: Vec::new(),
+            hidden: Ordered::default(),
             images,
             missing: Ordered::default(),
             underlays: Ordered::default(),
@@ -1032,23 +1110,43 @@ fn ole_frame(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, style: &Value
     }
 }
 
-/// read.ts's insert, for a drawing whose xrefs have no files: an INSERT or MINSERT expanded in place, its attributes as
-/// text, a clipped one cut to its boundary.
+/// read.ts's insert: an INSERT or MINSERT expanded in place, its attributes as text, a clipped one cut to its boundary.
+/// An insert of an xref draws the xref's file (when one is given, and it may be drawn here) the same way, in its own
+/// scope (enter_xref), scaled from its units; one with no file to draw is counted as "XREF".
 fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, layer: &str, attribs: &'e [Entry], style: &Value) -> Result<(), String> {
     let raw_name_text = text_at(e, 2.0);
     let raw_name = js::trim(&raw_name_text);
     let name = raw_name.to_uppercase();
-    let block = w.blocks.get(&name);
-    let def = if block.is_none() { w.xrefs.get(&name).copied() } else { None };
-    let Some(block) = block.filter(|_| place.depth < MAX_DEPTH) else {
+    let block: Option<&'a Block> = w.blocks.get(&name);
+    let def: Option<&'a Xref> = if block.is_none() { w.xrefs.get(&name).copied() } else { None };
+    // an overlay inside another xref, and an xref inside itself, are not drawn
+    let sources: &'a Ordered<Source> = w.sources;
+    let file: Option<&'a Source> = match def {
+        Some(d) if !(d.overlay && !w.open.is_empty()) && !w.open.iter().any(|o| *o == name) => sources.get(&name),
+        _ => None,
+    };
+    if (block.is_none() && file.is_none()) || place.depth >= MAX_DEPTH {
         w.skip(if def.is_some() { "XREF" } else { &e.kind });
         return Ok(());
+    }
+    let entries: &'a [Entry] = match (block, file) {
+        (Some(b), _) => &b.entries,
+        (None, Some(f)) => &f.entities,
+        _ => &[],
     };
-    let entries: &'a [Entry] = &block.entries;
-    let base = Pt { x: block.base.0, y: block.base.1 };
+    let base = match (block, def) {
+        (Some(b), _) => Pt { x: b.base.0, y: b.base.1 },
+        (None, Some(d)) => Pt { x: d.base.0, y: d.base.1 },
+        _ => Pt { x: 0.0, y: 0.0 },
+    };
+    // an xref's file is in its own units: this takes them to the drawing's
+    let k = match file {
+        Some(f) => unit_scale(f.insunits, w.insunits),
+        None => 1.0,
+    };
     let at = pt_of(e, 10.0).unwrap_or(Pt { x: 0.0, y: 0.0 });
-    let sx = num_of(e, 41.0, 1.0);
-    let sy = num_of(e, 42.0, 1.0);
+    let sx = num_of(e, 41.0, 1.0) * k;
+    let sy = num_of(e, 42.0, 1.0) * k;
     let dir = if e.kind == "ACAD_TABLE" && !has_code(e, 50.0) { pt_of(e, 11.0) } else { None };
     let rot = match dir {
         Some(d) => js::atan2(d.y, d.x),
@@ -1069,8 +1167,17 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
     let b = sn * sx;
     let c = -sn * sy;
     let d = cs * sy;
-    let sz = num_of(e, 43.0, 1.0);
-    let base_z = block.base_z;
+    // an xref's entities are on its layers, under its name, which is what they are read in (see enter_xref)
+    let prefix = match (file, def) {
+        (Some(_), Some(d)) => format!("{}{}|", place.prefix, d.name),
+        _ => place.prefix.clone(),
+    };
+    let outer = match (file, def) {
+        (Some(f), Some(_)) => Some(enter_xref(w, &name, &prefix, f)),
+        _ => None,
+    };
+    let sz = num_of(e, 43.0, 1.0) * k;
+    let base_z = block.map_or(0.0, |b| b.base_z);
     let outer3 = compose3(&place.m3, &ocs3_of(e).unwrap_or(IDENTITY3));
     let clip_from = match &e.extra.clip {
         Some(_) if rows * cols == 1.0 => Some(w.entities.len()),
@@ -1091,14 +1198,17 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
             }
             let to = compose(m, &local);
             clip_to = Some(to);
-            let inner = Place { m: to, m3: compose3(&outer3, &local3), layer: Some(layer.to_string()), prefix: place.prefix.clone(), depth: place.depth + 1.0, by_block: style.clone(), paper: false };
+            let inner = Place { m: to, m3: compose3(&outer3, &local3), layer: Some(layer.to_string()), prefix: prefix.clone(), depth: place.depth + 1.0, by_block: style.clone(), paper: false };
             read_entries(entries, w, &inner)?;
             i += 1.0;
         }
         j += 1.0;
     }
+    if let Some(outer) = outer {
+        leave_xref(w, outer);
+    }
     // read.ts's `block?.name ?? (rawOf(e, 2) ?? "").trim()`: the block's own name where it has one
-    let label: &str = block.name.as_deref().unwrap_or(raw_name);
+    let label: &str = block.and_then(|b| b.name.as_deref()).unwrap_or(raw_name);
     for att in attribs {
         if int(num_of(att, 70.0, 0.0)) & 1 != 0 {
             continue;
@@ -1208,6 +1318,8 @@ fn groups_in(entities: &[Placed<Value>], defs: &[GroupDef]) -> Value {
 
 /// read.ts's finishOf: the drawing the walk made. `sun` and `groups` are the drawing's objects (none for a sheet).
 fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], groups: &[GroupDef], sun: &[Light], solids: bool) -> Value {
+    let sources = w.sources;
+    let xref_hidden = std::mem::take(&mut w.hidden);
     draw_rays(&mut w);
     let tables = w.tables;
     let entities = std::mem::take(&mut w.entities);
@@ -1217,6 +1329,9 @@ fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], gro
         if !l.shown {
             hidden.set(name.clone(), ());
         }
+    }
+    for (name, _) in xref_hidden.iter() {
+        hidden.set(name.clone(), ());
     }
     let hidden_layers = Value::Arr(hidden.iter().map(|(k, _)| Value::from(k.as_str())).collect());
     let mut lights = std::mem::take(&mut w.lights);
@@ -1241,7 +1356,7 @@ fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], gro
         .set("hiddenLayers", hidden_layers)
         .set(
             "xrefs",
-            Value::Arr(xrefs.iter().map(|x| Obj::new().set("name", x.name.as_str()).set("path", x.path.as_str()).set("overlay", x.overlay).set("found", false).into()).collect()),
+            Value::Arr(xrefs.iter().map(|x| Obj::new().set("name", x.name.as_str()).set("path", x.path.as_str()).set("overlay", x.overlay).set("found", sources.get(&x.name.to_uppercase()).is_some()).into()).collect()),
         )
         .set("missingImages", Value::Arr(w.missing.iter().map(|(k, _)| Value::from(k.as_str())).collect()))
         .set("underlays", Value::Arr(w.underlays.iter().map(|(k, _)| Value::from(k.as_str())).collect()));
@@ -1315,8 +1430,8 @@ fn viewport_of(e: &Entry, ls: &LayoutSource, half: Pt, mm_model: f64, paper_mm: 
 }
 
 /// read.ts's sheetOf.
-fn sheet_of(ls: &LayoutSource, s: &Source, images: &Ordered<Vec<u8>>, mm_model: f64) -> Result<Value, String> {
-    let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &[], images, None);
+fn sheet_of(ls: &LayoutSource, s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>, mm_model: f64) -> Result<Value, String> {
+    let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &[], sources, images, None);
     let half = sheet_centre(ls);
     let place = Place { m: Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: -half.x, f: -half.y }, m3: translate3(-half.x, -half.y, 0.0), layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: true };
     read_entries(&ls.entries, &mut w, &place)?;
@@ -1332,7 +1447,12 @@ fn sheet_of(ls: &LayoutSource, s: &Source, images: &Ordered<Vec<u8>>, mm_model: 
 /// read.ts's parseDxf of a source with no xref files given: drawingOf on its entities, blocks, tables, units, xrefs and
 /// objects, with the pictures `images` gives (by imageKey).
 pub fn drawing_of(s: &Source, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
-    let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, images, Some(&s.materials));
+    drawing_with(s, NO_SOURCES.get_or_init(Ordered::default), images)
+}
+
+/// read.ts's drawingOf with the xref files `sources` gives, by upper-case name (dxfSource's or dwgSource's of each).
+pub fn drawing_with(s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+    let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, sources, images, Some(&s.materials));
     let place = Place { m: IDENTITY, m3: IDENTITY3, layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: false };
     read_entries(&s.entities, &mut w, &place)?;
     let mm_per_unit = unit_mm(s.insunits);
@@ -1347,7 +1467,7 @@ pub fn drawing_of(s: &Source, images: &Ordered<Vec<u8>>) -> Result<Value, String
     if paper.sheets.is_empty() {
         return Ok(drawing);
     }
-    let layouts: Result<Vec<Value>, String> = paper.sheets.iter().map(|ls| sheet_of(ls, s, images, mm_per_unit)).collect();
+    let layouts: Result<Vec<Value>, String> = paper.sheets.iter().map(|ls| sheet_of(ls, s, sources, images, mm_per_unit)).collect();
     let mut d = drawing;
     geom::put(&mut d, "layouts", Value::Arr(layouts?));
     Ok(d)

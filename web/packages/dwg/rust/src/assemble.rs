@@ -10,7 +10,7 @@ use rodeo_dxf::ordered::Ordered;
 use rodeo_dxf::read::{Entry as DEntry, Extra};
 use rodeo_dxf::source::{GroupDef, LayoutSource, Light, Material as DMaterial, PaperSource, Source};
 use rodeo_dxf::tables::{LineType as DLineType, Layer, TableRecord, TextStyle, Tables, View as DView};
-use rodeo_dxf::walk::drawing_of;
+use rodeo_dxf::walk::drawing_with;
 use rodeo_format::{Key, Obj, Value};
 
 use crate::objects::hex_upper;
@@ -118,10 +118,39 @@ fn obj_items(v: &Value) -> Vec<(Key, Value)> {
     }
 }
 
+/// The parts' blocks (keyed by handle, each keeping its own name, as read.ts keys them), xrefs and tables as dxf's walk
+/// reads them.
+fn dx_scope(parts_blocks: crate::parts::Keyed<crate::parts::Blk>, parts_xrefs: Vec<crate::parts::XrefDef>, parts_tables: TablesOut) -> (Ordered<DBlock>, Vec<DXref>, Tables) {
+    let mut blocks: Ordered<DBlock> = Ordered::default();
+    for (k, b) in parts_blocks.items {
+        blocks.set(k, DBlock { base: b.base, base_z: b.base_z, entries: b.entries.into_iter().map(dx_entry).collect(), name: Some(b.name) });
+    }
+    let xrefs: Vec<DXref> = parts_xrefs.into_iter().map(|x| DXref { name: x.name, path: x.path, overlay: x.overlay, base: x.base }).collect();
+    (blocks, xrefs, dx_tables(parts_tables))
+}
+
+/// read.ts's dwgSource of a file R13 on: its model space, blocks, tables, units and xrefs, as an xref's file is read
+/// (no groups, suns, paper or materials: an xref's walk takes `file.materials ?? new Map()`, an empty one).
+pub fn source_of(parts: Parts, insunits: f64) -> Source {
+    let Parts { model, blocks, tables, xrefs, .. } = parts;
+    let (blocks, xrefs, tables) = dx_scope(blocks, xrefs, tables);
+    Source {
+        entities: model.into_iter().map(dx_entry).collect(),
+        blocks,
+        tables,
+        insunits,
+        xrefs,
+        groups: Vec::new(),
+        sun: Vec::new(),
+        paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
+        materials: Ordered::default(),
+    }
+}
+
 /// read.ts's assemble: the drawing of model space (or of paper space when model space is empty and no layout reads), with
 /// its skipped counts, release, space, unreadable objects, viewports, dimensions, UCS and VPORT records and section
-/// objects. `images` is the pictures by upper-case name; xref files are not given (see parse_dwg in parse.rs).
-pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+/// objects. `images` is the pictures by upper-case name, `sources` the xref files given, by upper-case name.
+pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>, sources: &Ordered<Source>) -> Result<Value, String> {
     let Parts { model, paper, blocks: parts_blocks, tables: parts_tables, xrefs: parts_xrefs, layouts, kids } = parts;
     let walk = Walk { db, kids: &kids };
     let mut materials: Ordered<DMaterial> = Ordered::default();
@@ -131,12 +160,7 @@ pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Or
     let groups: Vec<GroupDef> = group_defs_of(db).into_iter().map(|(name, handles)| GroupDef { name, handles }).collect();
     let sun: Vec<Light> = db.suns.iter().map(|s| Light { on: s.on, intensity: s.intensity, color: s.color, index: s.index, julian_day: s.julian_day, millis_of_day: s.millis_of_day }).collect();
     // read.ts keys each block by its handle (`*DWG`) and keeps its own name for an attribute's label
-    let mut blocks: Ordered<DBlock> = Ordered::default();
-    for (k, b) in parts_blocks.items {
-        blocks.set(k, DBlock { base: b.base, base_z: b.base_z, entries: b.entries.into_iter().map(dx_entry).collect(), name: Some(b.name) });
-    }
-    let xrefs: Vec<DXref> = parts_xrefs.into_iter().map(|x| DXref { name: x.name, path: x.path, overlay: x.overlay, base: x.base }).collect();
-    let tables = dx_tables(parts_tables);
+    let (blocks, xrefs, tables) = dx_scope(parts_blocks, parts_xrefs, parts_tables);
     let sheets = !layouts.sheets.is_empty();
     let source = Source {
         entities: model.into_iter().map(dx_entry).collect(),
@@ -149,7 +173,7 @@ pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Or
         paper: dx_paper(layouts),
         materials,
     };
-    let mut drawing = drawing_of(&source, images)?;
+    let mut drawing = drawing_with(&source, sources, images)?;
     // the paper-space reading below needs the same blocks, tables, xrefs and materials: they come back out of the source
     let Source { blocks, tables, xrefs, materials, .. } = source;
     let mut space = "model";
@@ -168,7 +192,7 @@ pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Or
             paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
             materials,
         };
-        drawing = drawing_of(&paper_source, images)?;
+        drawing = drawing_with(&paper_source, sources, images)?;
         space = "paper";
     } else if !sheets && sheet > 0 {
         let mut skipped = obj_items(drawing.get("skipped"));

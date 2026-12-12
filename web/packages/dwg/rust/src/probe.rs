@@ -406,7 +406,7 @@ fn dwg_drawing(input: &Value) -> Result<Value, String> {
     }
     let (db, header, _, _) = crate::parts::read_dwg(bytes)?;
     let parts = crate::parts::parts_of(&db, header.ltscale);
-    crate::assemble::assemble(&db, parts, header.insunits, &crate::parts::release_of(bytes), &rodeo_dxf::ordered::Ordered::default())
+    crate::assemble::assemble(&db, parts, header.insunits, &crate::parts::release_of(bytes), &rodeo_dxf::ordered::Ordered::default(), &rodeo_dxf::ordered::Ordered::default())
 }
 
 fn objects(input: &Value) -> Result<Value, String> {

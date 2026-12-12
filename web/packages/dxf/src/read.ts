@@ -6,6 +6,7 @@
 // packages/dwg/src/read.ts decodes a .dwg file into the same entries, and drawingOf walks them for both.
 
 import type { Affine, GradientStop, NewShape, Pt } from "@rodeo.build/vwx/types";
+import { rememberXrefFile } from "./xrefFiles.ts";
 import type { DrawnGradient } from "@rodeo.build/vwx/building";
 import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
@@ -716,7 +717,7 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
   const { blocks, xrefs } = blocksOf(withMlineStyles(withClips(withAcis(entriesOf(sections.get("BLOCKS") ?? []), acds), objects), objects));
   const tables = entriesOf(sections.get("TABLES") ?? []);
   const entityList = entriesOf(sections.get("ENTITIES") ?? []);
-  return {
+  const source: XrefSource = {
     entities: leadersNamed(withMlineStyles(withClips(withAcis(withImages(withUnderlays(withProxyGraphics(inDrawOrder(entityList, objects)), objects), objects), acds), objects), objects), tables),
     blocks,
     tables: tablesOf(tables, headerNum(header, "$LTSCALE", 40, 1)),
@@ -727,6 +728,9 @@ export function dxfSource(text: string | Iterable<string> | Uint8Array): XrefSou
     paper: paperSourceOf(objects, tables, entityList, blocks, header),
     materials: materialsOf(objects),
   };
+  // the file, for a read with xref files in dxf.wasm or dwg.wasm (xrefFiles.ts); pieces of text are not kept
+  if (typeof text === "string" || text instanceof Uint8Array) rememberXrefFile(source, ["dxf", text]);
+  return source;
 }
 
 /** How much of a file's start is searched for its header's $DWGCODEPAGE. */

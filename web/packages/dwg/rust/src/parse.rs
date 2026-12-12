@@ -3,9 +3,11 @@
 //! Input: the bytes, then the pictures as a Map by upper-case name. Only the drawing crosses back, not the parts.
 
 use rodeo_dxf::ordered::Ordered;
+use rodeo_dxf::source::Source;
 use rodeo_format::Value;
 
-use crate::assemble::{assemble, put};
+use crate::assemble::{assemble, put, source_of};
+use crate::classes::crc_failures_of;
 use crate::info::info_entries;
 use crate::parts::{parts_of, read_dwg, release_of};
 
@@ -15,22 +17,39 @@ fn old_code_of(bytes: &[u8]) -> Option<String> {
     crate::old::release_name(&code).map(|_| code)
 }
 
-/// parseDwg of a file with no xref files given: the drawing and its info. A release before R13 is read whole by parseDwgOld
-/// (no images are given to it, as the TypeScript does not pass them either).
-pub fn parse_dwg(bytes: &[u8], images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+/// parseDwgTs: the drawing and its info, with the xref files `sources` gives by upper-case name. A release before R13 is
+/// read whole by parseDwgOld (no images or xrefs are given to it, as the TypeScript does not pass them either, and
+/// strictCrc does not apply). With `strict`, a file whose checksums do not match is refused, as the TypeScript refuses it.
+pub fn parse_dwg(bytes: &[u8], images: &Ordered<Vec<u8>>, sources: &Ordered<Source>, strict: bool) -> Result<Value, String> {
     if let Some(code) = old_code_of(bytes) {
         return crate::old_draw::parse_dwg_old(bytes, &code);
     }
+    if strict {
+        let bad = crc_failures_of(bytes)?;
+        if let Some(first) = bad.first() {
+            return Err(format!("the DWG's checksums do not match ({}; first: {})", bad.len(), first));
+        }
+    }
     let (db, header, info, version) = read_dwg(bytes)?;
     let parts = parts_of(&db, header.ltscale);
-    let mut drawing = assemble(&db, parts, header.insunits, &release_of(bytes), images)?;
+    let mut drawing = assemble(&db, parts, header.insunits, &release_of(bytes), images, sources)?;
     for (k, v) in info_entries(&info, version, &header.variables) {
         put(&mut drawing, k.as_str(), v);
     }
     Ok(drawing)
 }
 
-/// Operation 1: parseDwg(bytes, no xrefs, images).
+/// read.ts's dwgSource: a DWG file read as an xref's file (old_source before R13, source_of after).
+pub fn dwg_source(bytes: &[u8]) -> Result<Source, String> {
+    if let Some(code) = old_code_of(bytes) {
+        return crate::old_draw::old_source(bytes, &code);
+    }
+    let (db, header, _, _) = read_dwg(bytes)?;
+    Ok(source_of(parts_of(&db, header.ltscale), header.insunits))
+}
+
+/// Operation 1: parseDwg(bytes, images, xref files, strictCrc). The xref files are [upper-case name, kind, data]: a
+/// "dwg" one read by dwg_source, a "dxf" one by dxf's dxfSource (rodeo_dxf::xref_sources).
 pub fn call(input: &Value) -> Result<Value, String> {
     let bytes = input.at(0).as_bytes().unwrap_or(&[]);
     let mut images: Ordered<Vec<u8>> = Ordered::default();
@@ -39,5 +58,9 @@ pub fn call(input: &Value) -> Result<Value, String> {
             images.set(name.to_string(), data.to_vec());
         }
     }
-    parse_dwg(bytes, &images)
+    let sources = rodeo_dxf::xref_sources(input.at(2), |kind, data| match (kind, data.as_bytes()) {
+        ("dwg", Some(b)) => dwg_source(b),
+        _ => Err(rodeo_format::wasm::to_typescript("an xref file of a kind dwg.wasm does not read")),
+    })?;
+    parse_dwg(bytes, &images, &sources, matches!(input.at(3), Value::Bool(true)))
 }

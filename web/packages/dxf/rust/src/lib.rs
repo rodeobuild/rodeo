@@ -90,10 +90,41 @@ pub(crate) fn header_pairs<'a>(pairs: &'a [Pair], sections: &[(String, Range<usi
     sections.iter().find(|(n, _)| n == "HEADER").map(|(_, r)| &pairs[r.clone()])
 }
 
+/// The xref files parseDxf and parseDwg are given, read into sources by upper-case name: each is [name, kind, data],
+/// a "dxf" one read as dxfSource reads its text or bytes, any other kind by `other` (dwg.wasm reads a "dwg" one as
+/// dwgSource does). The TypeScript was given these files already read, by the same readers: one that does not read here
+/// (or anything not in this shape) hands the whole read to the TypeScript, which has them.
+pub fn xref_sources(list: &Value, other: impl Fn(&str, &Value) -> Result<source::Source, String>) -> Result<ordered::Ordered<source::Source>, String> {
+    let mut out: ordered::Ordered<source::Source> = ordered::Ordered::default();
+    let items = match list {
+        Value::Undefined | Value::Null => return Ok(out),
+        Value::Arr(items) => items,
+        _ => return Err(rodeo_format::wasm::to_typescript("xref files that are not a list")),
+    };
+    for item in items {
+        let (Some(name), Some(kind)) = (item.at(0).as_str(), item.at(1).as_str()) else {
+            return Err(rodeo_format::wasm::to_typescript("an xref file without its name and kind"));
+        };
+        let read = if kind == "dxf" {
+            input_of(item.at(2)).and_then(|i| file_parts(i)).and_then(|(pairs, sections)| source::dxf_source(&pairs, &sections))
+        } else {
+            other(kind, item.at(2))
+        };
+        match read {
+            Ok(src) => out.set(name.to_string(), src),
+            Err(e) if rodeo_format::wasm::is_to_typescript(&e) => return Err(e),
+            Err(_) => return Err(rodeo_format::wasm::to_typescript("an xref file that does not read here")),
+        }
+    }
+    Ok(out)
+}
+
 /// The module's operations, for @rodeo.build/format's wasm.ts (see the list at the top of this file).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
-        // parseDxf of [text or bytes, images by imageKey] with no xref files given
+        // parseDxf of [text or bytes, images by imageKey, xref files]: the xref files are [upper-case name, "dxf", text or
+        // bytes] (each read here as dxfSource reads it); a DWG one ("dwg") is handed to the TypeScript, as this module has
+        // no DWG reader (dwg.wasm's operation 1 takes them)
         0 => {
             let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
             let s = source::dxf_source(&pairs, &sections)?;
@@ -103,7 +134,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                     images.set(k.to_string(), v.to_vec());
                 }
             }
-            walk::drawing_of(&s, &images)
+            let sources = xref_sources(input.at(2), |kind, _| Err(rodeo_format::wasm::to_typescript(&format!("an xref file read as {kind}, which dxf.wasm does not read"))))?;
+            walk::drawing_with(&s, &sources, &images)
         }
         1 => header_variables(input_of(input.at(0))?),
         2 => {
