@@ -265,7 +265,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | geojson | `geojson (const)` | routed | 0 | Yes |  |
 | geojson | `parseGeoJson` | routed | 1 | Yes |  |
 | geojson | `readGeoJson` | routed | 0 | Yes |  |
-| gltf | `exportGlb` | routed (gated) | op 5 (writeGlb) | yes | The module when the scene's meshes average 8,192 numbers or more and it holds 262,144 (moduleWritesGlb): 1M triangles in 10 meshes 31.9 ms against 66.9, 1,000 meshes of 16,384 numbers 68 against 214. No public drawing reaches the gate (the largest, 3,710 numbers a mesh, is level on a fresh instance's first call). gltfExportRoute.check.ts holds the gate to its measurements. |
+| gltf | `exportGlb` | routed (gated) | op 5 (writeGlb) | yes | The module when the scene's meshes average 8,192 numbers or more and it holds 6,000,000 (moduleWritesGlb; 262,144 until first calls were re-timed from a collected heap, 2026-12-12, when 1,638,000 numbers in 100 meshes took 12.3 to 14.2 ms against 11.1 to 11.5 on the first call: the module's first call is slower to 3 million numbers, level at 4 and faster from 6, 8 million 44 to 51 ms against 56 to 58): 1M triangles in 10 meshes 31.9 ms against 66.9, 1,000 meshes of 16,384 numbers 68 against 214. No public drawing reaches the gate (the largest, 3,710 numbers a mesh, is level on a fresh instance's first call). gltfExportRoute.check.ts holds the gate to its measurements. |
 | gltf | `decodeExponential` | routed | op 2 | yes | Index wrapper. |
 | gltf | `decodeMeshopt` | routed | op 1 | yes | Index wrapper. read.ts calls meshopt.ts directly. |
 | gltf | `decodeOctahedral` | routed | op 3 | yes | Index wrapper. |

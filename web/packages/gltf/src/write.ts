@@ -22,14 +22,15 @@ import { wasm } from "./wasm.ts";
  * and the scene holds at least MODULE_GLB_MIN_FLOATS. Measured with the module and glbBytes on the same scenes
  * (gltfExportRoute.check.ts), warm and on a fresh instance's first call: per float the module takes about 3.3 ns against
  * the TypeScript's 7.3 ns, but per mesh about 8.4 µs against 3.3 µs (its encoding of each mesh's object and its JSON), so
- * the two meet near 1,300 numbers a mesh. The first call on a fresh instance adds about 0.1 ms and, on a public drawing
- * of 3,710 numbers a mesh (about 4 million numbers), makes the module no faster than the TypeScript (38 ms against 35; warm
- * it is 25 against 35), so the gate sits well above the meeting point: 8,192 numbers a mesh (910 triangles) and 262,144
- * numbers in all (a first call of 10 meshes of 16,384 numbers was level with the TypeScript's; warm it was 0.7 ms
- * against 1.5). No public drawing reaches the gate; made-up scenes do.
+ * the two meet near 1,300 numbers a mesh. A fresh instance's first call costs more than that (gltfExportRoute.check.ts,
+ * 2026-12-12, each first call the best of three fresh starts from a collected heap): at 16,384 numbers a mesh the module's
+ * first call is slower up to 3 million numbers (1,638,000: 12.3 to 14.2 ms against 11.1 to 11.5, though warm it is twice
+ * as fast), level at 4 million (27 to 28 against 27) and faster from 6 million (37 to 40 against 43 to 47; 8 million: 47
+ * to 50 against 57). So the gate is 8,192 numbers a mesh (910 triangles) and 6,000,000 numbers in all; it was 262,144
+ * while first calls were timed with the TypeScript's answer still held. No public drawing reaches it; made-up scenes do.
  */
 export const MODULE_GLB_FLOATS_PER_MESH = 8192;
-export const MODULE_GLB_MIN_FLOATS = 262144;
+export const MODULE_GLB_MIN_FLOATS = 6_000_000;
 
 /** The numbers and meshes a gathered scene holds, for the route's gate. */
 export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number } {
