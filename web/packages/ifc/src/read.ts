@@ -1174,17 +1174,28 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
             const z = v[6 * k + 2];
             out.push(m[0] * x + m[4] * y + m[8] * z + m[12], m[1] * x + m[5] * y + m[9] * z + m[13], m[2] * x + m[6] * y + m[10] * z + m[14]);
           };
+          // each triangle's colour (the piece's, or its colour map's row) and whether it has the texture, by a code
+          // (row * 2 + textured; row 0 the piece's colour): the colour and its key made once a code, not once a triangle
+          // (the key's string was most of the TypeScript's own time in an import: 2026-12-12)
+          const looks = new Map<number, { rgba: number[]; key: string }>();
           for (let t = 0; t + 2 < index.length; t += 3) {
             // the face set's triangles come in the order of its CoordIndex, so triangle k is face k
-            let rgba = [c.x, c.y, c.z, c.w];
+            let row = 0;
             if (map) {
               const idx = map.index[t / 3];
-              const rgb = idx !== undefined && Number.isInteger(idx) && idx >= 1 ? map.colours[idx - 1] : undefined;
-              if (rgb) rgba = [rgb[0], rgb[1], rgb[2], map.opacity ?? c.w];
+              if (idx !== undefined && Number.isInteger(idx) && idx >= 1 && map.colours[idx - 1]) row = idx;
             }
             const uv = picture !== null && tmapFits ? tmap.uvs[t / 3] : null;
             const tex = uv ? picture : null;
-            const key = `${rgba.map((n) => Math.round(n * 255)).join(",")}|${tex ?? -1}`;
+            const code = row * 2 + (tex !== null ? 1 : 0);
+            let look = looks.get(code);
+            if (!look) {
+              const rgb = row ? map!.colours[row - 1]! : null;
+              const rgba = rgb ? [rgb[0], rgb[1], rgb[2], map!.opacity ?? c.w] : [c.x, c.y, c.z, c.w];
+              look = { rgba, key: `${rgba.map((n) => Math.round(n * 255)).join(",")}|${tex ?? -1}` };
+              looks.set(code, look);
+            }
+            const { rgba, key } = look;
             let part = byColour.get(key);
             if (!part) {
               part = {
