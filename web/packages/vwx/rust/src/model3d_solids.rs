@@ -572,10 +572,44 @@ pub fn ptr_of(d: &[u8]) -> Ptr {
 pub struct Memo {
     steps: Option<u64>,
     max: Option<u64>,
+    /// the bytes the kept hits hold (see room)
+    held: usize,
     pub extrudes: HashMap<Ptr, ExtrudeHit>,
     pub sweeps: HashMap<Ptr, SweepHit>,
     pub lofts: HashMap<Ptr, LoftHit>,
     pub subs: HashMap<Ptr, SubHit>,
+}
+
+/// Slice 9l5: the most the four caches may hold, in bytes (each hit's Geo lists and its key lists). A result past it is
+/// not kept: the walk makes it again when it is next wanted, which gives the same answer (the caches are pure memos), and
+/// the held drawing's memory stays under this. 20,000 sweeps hold 244 MB and keep them all; 200,000 would hold 2.4 GB.
+pub const CACHE_BYTES: usize = 256 << 20;
+
+/// The bytes a cache hit holds: its Geo's lists (f64) and the list of keys it keeps (`keys` entries of a Ptr).
+pub fn hit_bytes(g: &Option<Geo>, keys: usize) -> usize {
+    geo_bytes(g) + keys * std::mem::size_of::<Ptr>()
+}
+
+/// Slice 9l5's probe: the heap bytes of a map (its allocation, as capacity times the entry, plus what `inner` says each
+/// value holds). An estimate: hashbrown's control bytes are left out.
+pub fn map_bytes<K, V>(m: &HashMap<K, V>, inner: impl Fn(&V) -> usize) -> usize {
+    m.capacity() * (std::mem::size_of::<K>() + std::mem::size_of::<V>()) + m.values().map(inner).sum::<usize>()
+}
+
+/// The heap bytes a cached Geo holds: its two f64 lists by length. A hit keeps a clone of the Geo it returns, and a clone
+/// has exactly its length as capacity, so this is what the cache holds (the walk's own Geo may have more room).
+pub fn geo_bytes(g: &Option<Geo>) -> usize {
+    g.as_ref().map_or(0, |g| g.triangles.len() * 8 + g.edges.len() * 8)
+}
+
+impl Memo {
+    /// Slice 9l5's probe: the bytes the four caches hold now (see map_bytes).
+    pub fn live_bytes(&self) -> usize {
+        map_bytes(&self.extrudes, |h| h.holes.capacity() * 16 + geo_bytes(&h.g))
+            + map_bytes(&self.sweeps, |h| h.holes.capacity() * 16 + geo_bytes(&h.g))
+            + map_bytes(&self.lofts, |h| h.profiles.capacity() * 16 + geo_bytes(&h.g))
+            + map_bytes(&self.subs, |h| h.parts.capacity() * 16 + geo_bytes(&h.g))
+    }
 }
 
 pub struct ExtrudeHit {
@@ -613,12 +647,42 @@ impl Memo {
             self.sweeps.clear();
             self.lofts.clear();
             self.subs.clear();
+            self.held = 0;
             self.steps = Some(steps.to_bits());
         }
         if self.max != Some(max.to_bits()) {
-            self.subs.clear();
+            self.clear_subs();
             self.max = Some(max.to_bits());
         }
+    }
+
+    /// Slice 9l5's probe: the bytes the kept hits count (room's total, see CACHE_BYTES).
+    pub fn held_bytes(&self) -> usize {
+        self.held
+    }
+
+    /// A kept hit replaced by another under its key gives its bytes back.
+    pub fn unhold(&mut self, n: usize) {
+        self.held = self.held.saturating_sub(n);
+    }
+
+    /// Whether a hit of `n` bytes may be kept (and counts it kept if so): see CACHE_BYTES.
+    pub fn room(&mut self, n: usize) -> bool {
+        if self.held.saturating_add(n) > CACHE_BYTES {
+            return false;
+        }
+        self.held += n;
+        true
+    }
+
+    /// Empties the subtractions' cache (the walk does so when a body's faces arrive), counting its bytes back out.
+    pub fn clear_subs(&mut self) {
+        let mut n = 0;
+        for h in self.subs.values() {
+            n += hit_bytes(&h.g, h.parts.len());
+        }
+        self.subs.clear();
+        self.held = self.held.saturating_sub(n);
     }
 }
 
@@ -639,7 +703,11 @@ pub fn extrude_geometry(r: &SRec, anc: &[&SRec], steps: f64, memo: &mut Memo) ->
         }
     }
     let g = extrude_mesh(r, anc, profile, steps, z0, z1)?;
-    memo.extrudes.insert(key, ExtrudeHit { z0, z1, holes, g: g.clone() });
+    if memo.room(hit_bytes(&g, holes.len())) {
+        if let Some(old) = memo.extrudes.insert(key, ExtrudeHit { z0, z1, holes, g: g.clone() }) {
+            memo.unhold(hit_bytes(&old.g, old.holes.len()));
+        }
+    }
     Ok(g)
 }
 
@@ -730,7 +798,11 @@ pub fn sweep_geometry(r: &SRec, anc: &[&SRec], steps: f64, memo: &mut Memo) -> R
         }
     }
     let g = sweep_mesh(profile, &up, steps, arc, segment, start, pitch, x0)?;
-    memo.sweeps.insert(key, SweepHit { arc, segment, axis: x0, start, pitch, holes, g: g.clone() });
+    if memo.room(hit_bytes(&g, holes.len())) {
+        if let Some(old) = memo.sweeps.insert(key, SweepHit { arc, segment, axis: x0, start, pitch, holes, g: g.clone() }) {
+            memo.unhold(hit_bytes(&old.g, old.holes.len()));
+        }
+    }
     Ok(g)
 }
 
@@ -826,7 +898,11 @@ pub fn multi_extrude_geometry(r: &SRec, anc: &[&SRec], steps: f64, memo: &mut Me
         }
     }
     let g = multi_mesh(r, anc, &kids, steps)?;
-    memo.lofts.insert(key, LoftHit { profiles, g: g.clone() });
+    if memo.room(hit_bytes(&g, profiles.len())) {
+        if let Some(old) = memo.lofts.insert(key, LoftHit { profiles, g: g.clone() }) {
+            memo.unhold(hit_bytes(&old.g, old.profiles.len()));
+        }
+    }
     Ok(g)
 }
 

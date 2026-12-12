@@ -15,6 +15,9 @@
 //!        (0xffffffff: none), placed: f64[] (def, count pairs of the children in order), meshes: Mesh3D[] (all, in build
 //!        order), placements, queued}: the build as walkLayer walks it, child by child (the children it skips are left out)
 //!   942  the walk of 941 alone, its answer left out: [objects, meshes, queued] (numbers; the timings split 941 with it)
+//!   943  the held Doc and placements alone (no walk): the record count (slice 9l4's memory probe)
+//!   944  the walk as 942, and the bytes it holds (slice 9l5's live-bytes probe; live_probe)
+//!   945  the walk as 941, the answer encoded, and the bytes it holds (slice 9l5's probe)
 //!   962  fillColour(id)                       -> string[]: fillColour(attrsOf(r)) for every record, in record order
 //!   963  mappingBox(id, r)                    -> {min, max} | null
 //!   964  objectTriangles(id, r)               -> {owner, triangles}[]
@@ -145,6 +148,57 @@ impl Mesh {
             o = o.set("recessed", true);
         }
         o.into()
+    }
+}
+
+impl Mesh {
+    /// Slice 9l5's probe: the heap bytes the mesh holds (its f32 lists and strings, by capacity).
+    fn live_bytes(&self) -> usize {
+        self.triangles.capacity() * 4
+            + self.edges.capacity() * 4
+            + self.uvs.as_ref().map_or(0, |u| u.capacity() * 4)
+            + self.object_id.capacity()
+            + self.layer_id.capacity()
+            + self.color.capacity()
+            + self.part_id.as_ref().map_or(0, |s| s.capacity())
+            + self.insert_id.as_ref().map_or(0, |s| s.capacity())
+    }
+
+    /// Slice 9l5's probe: the f32 payload the answer carries for the mesh (its triangles, edges and uvs, by length).
+    fn payload_bytes(&self) -> usize {
+        (self.triangles.len() + self.edges.len() + self.uvs.as_ref().map_or(0, |u| u.len())) * 4
+    }
+}
+
+/// Slice 9l5's probe: the heap bytes the walk's kept objects hold (their meshes, placed lists and the list itself).
+fn objects_live_bytes(objects: &[KeptObj]) -> usize {
+    objects.len() * std::mem::size_of::<KeptObj>()
+        + objects
+            .iter()
+            .map(|o| {
+                o.meshes.capacity() * std::mem::size_of::<Mesh>()
+                    + o.meshes.iter().map(Mesh::live_bytes).sum::<usize>()
+                    + o.placed.as_ref().map_or(0, |p| p.capacity() * std::mem::size_of::<(usize, f64)>())
+            })
+            .sum::<usize>()
+}
+
+/// Slice 9l5's probe: the heap bytes of a walk Geo (its f64 lists and uvs, by capacity).
+fn build_geo_bytes(g: &Geo) -> usize {
+    g.triangles.capacity() * 8 + g.edges.capacity() * 8 + g.uvs.as_ref().map_or(0, |u| u.capacity() * 8)
+}
+
+impl WalkMemo {
+    /// Slice 9l5's probe: the bytes the walk's memos hold after a build (the solids' four caches, bodies, repeats, shows).
+    pub fn live_bytes(&self) -> usize {
+        self.solids.live_bytes()
+            + crate::model3d_solids::map_bytes(&self.bodies, |b| b.g.as_ref().map_or(0, build_geo_bytes))
+            + crate::model3d_solids::map_bytes(&self.repeats, |inner| {
+                crate::model3d_solids::map_bytes(inner, |v| {
+                    v.capacity() * std::mem::size_of::<(Geo, Geo)>() + v.iter().map(|(a, b)| build_geo_bytes(a) + build_geo_bytes(b)).sum::<usize>()
+                })
+            })
+            + crate::model3d_solids::map_bytes(&self.shows, |_| 0)
     }
 }
 
@@ -562,7 +616,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                 return Ok(e.g.clone());
             }
             self.memo.bodies.remove(&key);
-            self.memo.solids.subs.clear();
+            self.memo.solids.clear_subs();
             self.memo.repeats.clear();
         }
         let (g, pending) = self.body_geometry_uncached(b, owner, key)?;
@@ -749,7 +803,11 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             operands.push(solids::operand_of(opr, &runs, self.cos, self.max));
         }
         let g = solids::subtraction_of(&operands, self.cos, self.max);
-        self.memo.solids.subs.insert(key, solids::SubHit { parts, g: g.clone() });
+        if self.memo.solids.room(solids::hit_bytes(&g, parts.len())) {
+            if let Some(old) = self.memo.solids.subs.insert(key, solids::SubHit { parts, g: g.clone() }) {
+                self.memo.solids.unhold(solids::hit_bytes(&old.g, old.parts.len()));
+            }
+        }
         Ok(g)
     }
 
@@ -1275,6 +1333,319 @@ fn queued_value(q: Queued) -> Value {
         .into()
 }
 
+/// op 941's answer: the children flat (a child with nothing in it costs a few numbers, not an object): index, outside,
+/// meshCount, and placedCount (NO_PLACED for null) with their pairs in `placed`; every mesh in build order.
+fn kept_answer(objects: Vec<KeptObj>, placements: Vec<(usize, f64)>, queued: Vec<Queued>) -> Value {
+    let n = objects.len();
+    let mut index = Vec::with_capacity(n);
+    let mut outside = Vec::with_capacity(n);
+    let mut mesh_count = Vec::with_capacity(n);
+    let mut placed_count = Vec::with_capacity(n);
+    let mut placed: Vec<f64> = Vec::new();
+    let mut meshes: Vec<Value> = Vec::new();
+    for o in objects {
+        index.push(o.index as u32);
+        outside.push(o.outside as u8);
+        mesh_count.push(o.meshes.len() as u32);
+        match o.placed {
+            Some(p) => {
+                placed_count.push(p.len() as u32);
+                for (d, c) in p {
+                    placed.push(d as f64);
+                    placed.push(c);
+                }
+            }
+            None => placed_count.push(NO_PLACED),
+        }
+        meshes.extend(o.meshes.into_iter().map(Mesh::into_value));
+    }
+    Obj::new()
+        .set("index", Value::U32s(index))
+        .set("outside", Value::Bytes(outside))
+        .set("meshCount", Value::U32s(mesh_count))
+        .set("placedCount", Value::U32s(placed_count))
+        .set("placed", Value::F64s(placed))
+        .set("meshes", Value::Arr(meshes))
+        .set("placements", Value::Arr(placements.into_iter().map(|(d, n)| Value::Nums(vec![d as f64, n])).collect()))
+        .set("queued", Value::Arr(queued.into_iter().map(queued_value).collect()))
+        .into()
+}
+
+/// Slice 9l5's probe: what the walk holds, as numbers. 944 (the walk as 942): [the kept objects' bytes at the walk's end,
+/// the caches the walk leaves held, meshes, the answer's f32 payload in bytes, queued]. 945 (the walk as 941, then the
+/// whole answer encoded by format's to_bytes): the same four, then the encoded length and the allocation the encoder
+/// took. Bytes are capacities times element sizes (estimates for the maps), not the wasm memory's doublings.
+fn live_probe(op: u32, objects: Vec<KeptObj>, placements: &[(usize, f64)], queued: &[Queued], memo: &WalkMemo) -> R<Value> {
+    let meshes: usize = objects.iter().map(|o| o.meshes.len()).sum();
+    let payload: usize = objects.iter().flat_map(|o| o.meshes.iter()).map(Mesh::payload_bytes).sum();
+    let objects_bytes = objects_live_bytes(&objects);
+    let caches = memo.live_bytes();
+    if op == 944 {
+        return Ok(Value::Nums(vec![objects_bytes as f64, caches as f64, meshes as f64, payload as f64, queued.len() as f64, memo.solids.held_bytes() as f64, (memo.solids.sweeps.len() + memo.solids.extrudes.len()) as f64]));
+    }
+    let mut objects = objects;
+    let out = kept_bytes(std::mem::take(&mut objects), placements, queued)?;
+    Ok(Value::Nums(vec![objects_bytes as f64, caches as f64, meshes as f64, payload as f64, out.len() as f64, out.capacity() as f64]))
+}
+
+/// Where the answer's bytes go (slice 9l5): a count pass gives their exact size, then the write pass writes them into a
+/// Vec of that size.
+trait Sink {
+    fn put(&mut self, b: &[u8]);
+}
+
+struct Count(usize);
+
+impl Sink for Count {
+    fn put(&mut self, b: &[u8]) {
+        self.0 += b.len();
+    }
+}
+
+impl Sink for Vec<u8> {
+    fn put(&mut self, b: &[u8]) {
+        self.extend_from_slice(b);
+    }
+}
+
+/// format's byte writer (value.rs's write_in), for the answer Value kept_answer builds: the same tags, the same keys
+/// and shapes numbered as write_in numbers them (a key's text the first time, its number after; an object's key list
+/// as 18 and its keys the first time, then its shape's number as 19), so the same bytes as to_bytes gives. The mesh's
+/// Value is never built.
+struct AnswerWriter<'s, S: Sink> {
+    out: &'s mut S,
+    keys: HashMap<&'static str, u32>,
+    shapes: HashMap<Vec<&'static str>, u32>,
+}
+
+impl<'s, S: Sink> AnswerWriter<'s, S> {
+    fn new(out: &'s mut S) -> Self {
+        AnswerWriter { out, keys: HashMap::new(), shapes: HashMap::new() }
+    }
+
+    fn tag(&mut self, t: u8) {
+        self.out.put(&[t]);
+    }
+
+    fn u32(&mut self, n: usize) {
+        self.out.put(&(n as u32).to_le_bytes());
+    }
+
+    fn text(&mut self, s: &str) {
+        self.u32(s.len());
+        self.out.put(s.as_bytes());
+    }
+
+    /// An object's header: its key list, as text the first time and as its shape's number after.
+    fn header(&mut self, list: &[&'static str]) {
+        if let Some(&shape) = self.shapes.get(list) {
+            self.tag(19);
+            self.u32(shape as usize);
+            return;
+        }
+        self.tag(18);
+        self.u32(list.len());
+        for &k in list {
+            match self.keys.get(k) {
+                Some(&id) => self.out.put(&(0x8000_0000 | id).to_le_bytes()),
+                None => {
+                    let id = self.keys.len() as u32;
+                    self.keys.insert(k, id);
+                    self.text(k);
+                }
+            }
+        }
+        let shape = self.shapes.len() as u32;
+        self.shapes.insert(list.to_vec(), shape);
+    }
+
+    fn num(&mut self, n: f64) {
+        if n.fract() == 0.0 && (-2147483648.0..=2147483647.0).contains(&n) && !(n == 0.0 && n.is_sign_negative()) {
+            self.tag(17);
+            self.out.put(&(n as i32).to_le_bytes());
+        } else {
+            self.tag(4);
+            self.out.put(&n.to_le_bytes());
+        }
+    }
+
+    fn bool(&mut self, b: bool) {
+        self.tag(if b { 3 } else { 2 });
+    }
+
+    fn str(&mut self, s: &str) {
+        self.tag(5);
+        self.text(s);
+    }
+
+    fn nums(&mut self, n: &[f64]) {
+        self.tag(9);
+        self.u32(n.len());
+        for x in n {
+            self.out.put(&x.to_le_bytes());
+        }
+    }
+
+    fn f32s(&mut self, n: &[f32]) {
+        self.tag(10);
+        self.u32(n.len());
+        for x in n {
+            self.out.put(&x.to_le_bytes());
+        }
+    }
+
+    /// A texture clamp: clamp_value's object, { u, v } of two flags (any other Value is handed to the TypeScript).
+    fn clamp(&mut self, v: &Value) -> R<()> {
+        match v {
+            Value::Obj(kv) if kv.len() == 2 && kv[0].0 == "u" && kv[1].0 == "v" => match (&kv[0].1, &kv[1].1) {
+                (Value::Bool(u), Value::Bool(w)) => {
+                    self.header(&["u", "v"]);
+                    self.bool(*u);
+                    self.bool(*w);
+                    Ok(())
+                }
+                _ => Err(to_typescript("a texture clamp that is not two flags")),
+            },
+            _ => Err(to_typescript("a texture clamp that is not u and v")),
+        }
+    }
+
+    /// One mesh as into_value gives it: its keys in that order, the optional ones when they are set.
+    fn mesh(&mut self, m: &Mesh) -> R<()> {
+        let mut list = ["objectId", "layerId", "classIndex", "triangles", "edges", "color", "opacity", "texture", "", "", "", "", "", "", ""];
+        let mut n = 8;
+        for (on, key) in [
+            (m.texture_part.is_some(), "texturePart"),
+            (m.part_id.is_some(), "partId"),
+            (m.insert_id.is_some(), "insertId"),
+            (m.instance.is_some(), "instance"),
+            (m.uvs.is_some(), "uvs"),
+            (m.clamp.is_some(), "textureClamp"),
+            (m.recessed, "recessed"),
+        ] {
+            if on {
+                list[n] = key;
+                n += 1;
+            }
+        }
+        self.header(&list[..n]);
+        self.str(&m.object_id);
+        self.str(&m.layer_id);
+        self.num(m.class_index);
+        self.f32s(&m.triangles);
+        self.f32s(&m.edges);
+        self.str(&m.color);
+        self.num(m.opacity);
+        self.num(m.texture);
+        if let Some(t) = m.texture_part {
+            self.num(t);
+        }
+        if let Some(s) = &m.part_id {
+            self.str(s);
+        }
+        if let Some(s) = &m.insert_id {
+            self.str(s);
+        }
+        if let Some(i) = &m.instance {
+            self.header(&["id", "symbol", "matrix"]);
+            self.str(&i.id);
+            self.num(i.symbol);
+            self.nums(&i.matrix);
+        }
+        if let Some(u) = &m.uvs {
+            self.f32s(u);
+        }
+        if let Some(c) = &m.clamp {
+            self.clamp(c)?;
+        }
+        if m.recessed {
+            self.bool(true);
+        }
+        Ok(())
+    }
+}
+
+/// The answer kept_answer builds, written by AnswerWriter: the same bytes as to_bytes of it. The write pass takes each
+/// object's meshes off it and frees each as it is written, so the walk's arrays leave as the answer fills.
+fn answer_body<S: Sink>(w: &mut AnswerWriter<S>, objects: &mut [KeptObj], placements: &[(usize, f64)], queued: &[Queued], drain: bool) -> R<()> {
+    w.header(&["index", "outside", "meshCount", "placedCount", "placed", "meshes", "placements", "queued"]);
+    let n = objects.len();
+    w.tag(13);
+    w.u32(n);
+    for o in objects.iter() {
+        w.out.put(&(o.index as u32).to_le_bytes());
+    }
+    w.tag(8);
+    w.u32(n);
+    for o in objects.iter() {
+        w.out.put(&[o.outside as u8]);
+    }
+    w.tag(13);
+    w.u32(n);
+    for o in objects.iter() {
+        w.u32(o.meshes.len());
+    }
+    w.tag(13);
+    w.u32(n);
+    for o in objects.iter() {
+        w.u32(match &o.placed {
+            Some(p) => p.len(),
+            None => NO_PLACED as usize,
+        });
+    }
+    let pairs: usize = objects.iter().map(|o| o.placed.as_ref().map_or(0, |p| 2 * p.len())).sum();
+    w.tag(11);
+    w.u32(pairs);
+    for o in objects.iter() {
+        for (d, c) in o.placed.iter().flatten() {
+            w.out.put(&(*d as f64).to_le_bytes());
+            w.out.put(&c.to_le_bytes());
+        }
+    }
+    let total: usize = objects.iter().map(|o| o.meshes.len()).sum();
+    w.tag(6);
+    w.u32(total);
+    for o in objects.iter_mut() {
+        if drain {
+            for m in std::mem::take(&mut o.meshes) {
+                w.mesh(&m)?;
+            }
+        } else {
+            for m in &o.meshes {
+                w.mesh(m)?;
+            }
+        }
+    }
+    w.tag(6);
+    w.u32(placements.len());
+    for &(d, c) in placements {
+        w.nums(&[d as f64, c]);
+    }
+    w.tag(6);
+    w.u32(queued.len());
+    for q in queued {
+        w.header(&["index", "start", "end", "box", "area"]);
+        w.num(q.index as f64);
+        w.num(q.start as f64);
+        w.num(q.end as f64);
+        w.header(&["min", "max"]);
+        w.nums(&q.min);
+        w.nums(&q.max);
+        w.num(q.area);
+    }
+    Ok(())
+}
+
+/// The answer's bytes (slice 9l5): exactly to_bytes of kept_answer, in an exact-sized Vec, the meshes freed as written.
+fn kept_bytes(mut objects: Vec<KeptObj>, placements: &[(usize, f64)], queued: &[Queued]) -> R<Vec<u8>> {
+    let mut count = Count(0);
+    answer_body(&mut AnswerWriter::new(&mut count), &mut objects, placements, queued, false)?;
+    let mut out: Vec<u8> = Vec::with_capacity(count.0);
+    answer_body(&mut AnswerWriter::new(&mut out), &mut objects, placements, queued, true)?;
+    debug_assert_eq!(out.len(), count.0);
+    Ok(out)
+}
+
 fn mesh_list(v: Vec<Mesh>) -> Value {
     Value::Arr(v.into_iter().map(Mesh::into_value).collect())
 }
@@ -1310,6 +1681,10 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             crate::held_doc::put_memo(id, memo);
             built
         }
+        943 => {
+            // the held Doc alone (slice 9l4's memory probe: the mirror and Doc's peak, no walk): the record count out
+            with_walk_doc(id, |doc, _| Ok(Value::Num(doc.tree.data.len() as f64)))
+        }
         941 | 942 => {
             let max = num_arg(input, 1, "the triangle limit")?;
             let steps = num_arg(input, 2, "the turn steps")?;
@@ -1324,41 +1699,26 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                     let meshes: usize = objects.iter().map(|o| o.meshes.len()).sum();
                     return Ok(Value::Nums(vec![objects.len() as f64, meshes as f64, queued.len() as f64]));
                 }
-                // the children flat (a child with nothing in it costs a few numbers, not an object): index, outside,
-                // meshCount, and placedCount (NO_PLACED for null) with their pairs in `placed`; every mesh in build order
-                let n = objects.len();
-                let mut index = Vec::with_capacity(n);
-                let mut outside = Vec::with_capacity(n);
-                let mut mesh_count = Vec::with_capacity(n);
-                let mut placed_count = Vec::with_capacity(n);
-                let mut placed: Vec<f64> = Vec::new();
-                let mut meshes: Vec<Value> = Vec::new();
-                for o in objects {
-                    index.push(o.index as u32);
-                    outside.push(o.outside as u8);
-                    mesh_count.push(o.meshes.len() as u32);
-                    match o.placed {
-                        Some(p) => {
-                            placed_count.push(p.len() as u32);
-                            for (d, c) in p {
-                                placed.push(d as f64);
-                                placed.push(c);
-                            }
-                        }
-                        None => placed_count.push(NO_PLACED),
-                    }
-                    meshes.extend(o.meshes.into_iter().map(Mesh::into_value));
+                Ok(Value::Bytes(kept_bytes(objects, &placements, &queued)?))
+            });
+            crate::held_doc::put_memo(id, memo);
+            built
+        }
+        944..=946 => {
+            // slice 9l5's probes, not routes: the walk's (944) and the whole answer's (945) live bytes, and the answer's
+            // bytes by the old encoder (946: format's to_bytes of kept_answer, the comparison's side); see live_probe
+            let max = num_arg(input, 1, "the triangle limit")?;
+            let steps = num_arg(input, 2, "the turn steps")?;
+            let answers = xt_answers(input.at(3))?;
+            let mut memo = crate::held_doc::take_memo(id)?;
+            let built = with_walk_doc(id, |doc, placements| {
+                let map: HashMap<usize, f64> = placements.iter().copied().collect();
+                let xt = xt_map(&doc.tree.data, &answers)?;
+                let (objects, queued) = build_all_objects(doc, Some(map), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)?;
+                if op == 946 {
+                    return Ok(Value::Bytes(rodeo_format::value::to_bytes(&kept_answer(objects, placements, queued))));
                 }
-                Ok(Obj::new()
-                    .set("index", Value::U32s(index))
-                    .set("outside", Value::Bytes(outside))
-                    .set("meshCount", Value::U32s(mesh_count))
-                    .set("placedCount", Value::U32s(placed_count))
-                    .set("placed", Value::F64s(placed))
-                    .set("meshes", Value::Arr(meshes))
-                    .set("placements", Value::Arr(placements.into_iter().map(|(d, n)| Value::Nums(vec![d as f64, n])).collect()))
-                    .set("queued", Value::Arr(queued.into_iter().map(queued_value).collect()))
-                    .into())
+                live_probe(op, objects, &placements, &queued, &memo)
             });
             crate::held_doc::put_memo(id, memo);
             built

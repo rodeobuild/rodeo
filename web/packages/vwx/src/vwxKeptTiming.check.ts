@@ -15,8 +15,8 @@
 //   TypeScript    buildModel3d(doc, newKeptModel()) on a newly opened drawing
 // Every made-up drawing is checked first: the TypeScript and the module must each give N meshes, or the run fails.
 
-import { readFileSync } from "node:fs";
-import { decodeValue, encodeValue } from "@rodeo.build/format";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { decodeValue } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import { buildModel3d, currentTurnSteps, keptFromWalk, newKeptModel, xtAnswersOf, type WalkAnswer } from "./model3d.ts";
@@ -25,10 +25,14 @@ import { cancelXt } from "./parasolid.ts";
 import type { Model } from "./model.ts";
 import { wasm } from "./wasm.ts";
 
-// VWX_MEASURE=1 (slice 9l2): one cold walk (942) per argument, no TypeScript side and no fill. It prints the walk's time,
-// the module's wasm memory (the instance is caught as it starts), the Node process's resident size and the swap used,
-// so each argument should run in a process of its own.
-const MEASURE = process.env.VWX_MEASURE === "1";
+// VWX_MEASURE=<phase> (slices 9l2 and 9l4): one cold measurement per argument, run in a process of its own so each peak
+// is the process's own. Phases: mirror (op 704 alone: the module's copy of the records), doc (op 943: the mirror and the
+// held Doc built, no walk), walk (op 942: the mirror, Doc and walk; VWX_MEASURE=1 is the same), whole (op 941: the whole
+// answer, encoded in the module), ts (the TypeScript's kept build on a drawing opened for it). Each prints the module's
+// wasm memory (the instance is caught as it starts; it never shrinks, so after is the peak) and the JavaScript side's
+// heapUsed and arrayBuffers before and after, plus the process's resident size.
+const PHASE = process.env.VWX_MEASURE ?? "";
+const MEASURE = PHASE !== "";
 const started: { instance: WebAssembly.Instance | null } = { instance: null };
 if (MEASURE) {
   const real = WebAssembly.instantiate;
@@ -47,6 +51,18 @@ const OPEN_RECORDS = 704;
 const CLOSE = 701;
 const BUILD_KEPT = 941;
 const BUILD_WALK = 942;
+const BUILD_DOC = 943;
+/** slice 9l5's probes (model3d_walk.rs live_probe): the walk's and the whole answer's live bytes */
+const LIVE_WALK = 944;
+const LIVE_WHOLE = 945;
+/** the answer by the old encoder (946), the comparison's side of 941's bytes */
+const OLD_ANSWER = 946;
+/** where made-up drawings are cached: VWX_SCRATCH names an existing folder outside the repository (see sourceOf) */
+const scratchFolder = (): string => {
+  const dir = process.env.VWX_SCRATCH;
+  if (!dir) throw new Error("VWX_SCRATCH names a scratch folder for the made-up drawings");
+  return dir;
+};
 const RUNS = 5;
 
 let heldId = 1_000_000;
@@ -102,8 +118,12 @@ function sourceOf(arg: string): Source {
   const made = /^made-(extrude|sweep)-(\d+)$/.exec(arg);
   if (made) {
     const n = Number(made[2]);
+    // written once into the scratch folder (9l4/, never overwritten), then read by every run: a made-up drawing takes minutes
+    const cache = `${scratchFolder()}/${arg}.vwx`;
+    if (existsSync(cache)) return { label: arg, bytes: readFileSync(cache), expect: n };
     const t = performance.now();
     const bytes = madeUp(made[1] as "extrude" | "sweep", n);
+    writeFileSync(cache, bytes);
     console.log(`made ${made[1]} x${n}: ${(bytes.length / 1e6).toFixed(1)} MB written in ${((performance.now() - t) / 1000).toFixed(1)} s`);
     return { label: arg, bytes, expect: n };
   }
@@ -117,19 +137,54 @@ for (const arg of args) {
   const src = sourceOf(arg);
   const { bytes, label } = src;
   if (MEASURE) {
-    const mb = (x: number): string => (x / 2 ** 20).toFixed(0).padStart(6);
+    const phase = PHASE === "1" ? "walk" : PHASE;
+    const mb = (x: number): string => (x / 2 ** 20).toFixed(1).padStart(9);
     const memory = (): number => (started.instance!.exports.memory as WebAssembly.Memory).buffer.byteLength;
+    const js = (): { heap: number; buffers: number } => {
+      const m = process.memoryUsage();
+      return { heap: m.heapUsed, buffers: m.arrayBuffers };
+    };
+    const jsBefore = js();
     const mDoc = openVwx(bytes, label).doc as Model;
+    const jsOpened = js();
     const id = heldId++;
-    const opened = once(() => openMirror(mDoc.datas, id)).ms;
-    const before = memory();
+    const wasmBefore = memory();
     const xt = xtAnswersOf(mDoc);
-    const r = once(() => wasm.strict(BUILD_WALK, [id, csgLimit(), currentTurnSteps(), xt]));
-    const shape = Object.entries(r.value as Record<string, unknown>)
-      .map(([k, v]) => `${k}:${Array.isArray(v) || ArrayBuffer.isView(v) ? (v as ArrayLike<unknown>).length : typeof v}`)
-      .join(" ");
+    const head = `${label.padEnd(16)} ${phase.padEnd(6)} wasm before ${mb(wasmBefore)} MB`;
+    if (phase === "ts") {
+      // the TypeScript's kept build on the drawing as opened (no module call at all)
+      const before = js();
+      const r = once(() => buildModel3d(mDoc, newKeptModel()));
+      const after = js();
+      console.log(`${label.padEnd(16)} ts     ${r.ms.toFixed(0).padStart(9)} ms  JS heap before ${mb(before.heap)} MB after ${mb(after.heap)} MB  arrayBuffers before ${mb(before.buffers)} MB after ${mb(after.buffers)} MB  meshes ${(r.value as unknown[]).length}  rss ${mb(process.memoryUsage().rss)} MB`);
+      cancelXt(mDoc);
+      continue;
+    }
+    const opened = once(() => openMirror(mDoc.datas, id));
+    const jsMirror = js();
+    const op =
+      phase === "mirror" ? null : phase === "doc" ? BUILD_DOC : phase === "walk" ? BUILD_WALK : phase === "live-walk" ? LIVE_WALK : phase === "live-whole" ? LIVE_WHOLE : BUILD_KEPT;
+    let r: { ms: number; value?: unknown } = { ms: 0 };
+    if (op !== null) r = once(() => wasm.strict(op, [id, csgLimit(), currentTurnSteps(), xt]));
+    const after = memory();
+    const jsAfter = js();
+    // the answer's size: the bytes the module writes out (941 gives them, exactly sized)
+    const sized = op === BUILD_KEPT ? ` answer bytes ${mb((r.value as Uint8Array).length)} MB` : "";
+    const liveNames = op === LIVE_WALK ? ["objects", "caches", "meshes", "payload", "queued", "held", "entries"] : ["objects", "caches", "meshes", "payload", "encoded", "allocated"];
+    const shape =
+      op === LIVE_WALK || op === LIVE_WHOLE
+        ? (r.value as number[]).map((x, i) => `${liveNames[i]} ${["meshes", "queued", "entries"].includes(liveNames[i]) ? x : mb(x)}`).join(" | ")
+        : op === BUILD_KEPT
+          ? ""
+        : r.value === undefined
+        ? ""
+        : typeof r.value === "object" && r.value !== null
+          ? Object.entries(r.value as Record<string, unknown>)
+              .map(([k, v]) => `${k}:${Array.isArray(v) || ArrayBuffer.isView(v) ? (v as ArrayLike<unknown>).length : typeof v}`)
+              .join(" ")
+          : String(r.value);
     console.log(
-      `${label.padEnd(16)} mirror open ${opened.toFixed(0).padStart(8)} ms  walk ${r.ms.toFixed(0).padStart(9)} ms  wasm memory before ${mb(before)} MB after ${mb(memory())} MB  rss ${mb(process.memoryUsage().rss)} MB  ${shape}`,
+      `${head}  after ${mb(after)} MB  mirror ${opened.ms.toFixed(0).padStart(6)} ms  call ${r.ms.toFixed(0).padStart(7)} ms  JS before ${mb(jsBefore.heap)} heap ${mb(jsBefore.buffers)} buffers; after open ${mb(jsMirror.heap)} / ${mb(jsMirror.buffers)}; after call ${mb(jsAfter.heap)} / ${mb(jsAfter.buffers)}  doc ${mb(jsOpened.heap)} heap  rss ${mb(process.memoryUsage().rss)} MB${sized}  ${shape}`,
     );
     wasm.strict(CLOSE, [id]);
     cancelXt(mDoc);
@@ -165,9 +220,27 @@ for (const arg of args) {
       if (op === BUILD_WALK) walkMs.push(r.ms);
       else {
         wholeMs.push(r.ms);
-        const got = r.value as WalkAnswer;
-        const encoded = encodeValue(got);
-        decodeMs.push(once(() => decodeValue(encoded)).ms);
+        // 941 gives the answer's bytes (the module's encoder, sized once); decoding them is the JavaScript half
+        const bytes = r.value as Uint8Array;
+        const dec = once(() => decodeValue(bytes));
+        decodeMs.push(dec.ms);
+        const got = dec.value as WalkAnswer;
+        if (i === 0) {
+          // slice 9l5's comparison: the old encoder (946: format's to_bytes of the answer Value) gives the same bytes. It
+          // runs on a drawing of its own, cold like 941's: a warm walk queues no Parasolid bodies again (the memos keep them)
+          const cmpDoc = openVwx(src.bytes, label).doc as Model;
+          const cmpId = heldId++;
+          openMirror(cmpDoc.datas, cmpId);
+          const old = wasm.strict(OLD_ANSWER, [cmpId, limit, steps, xtAnswersOf(cmpDoc)]) as Uint8Array;
+          wasm.strict(CLOSE, [cmpId]);
+          cancelXt(cmpDoc);
+          if (Buffer.compare(Buffer.from(old), Buffer.from(bytes)) !== 0) {
+            failures++;
+            let at = 0;
+            while (at < Math.min(old.length, bytes.length) && old[at] === bytes[at]) at++;
+            console.log(`FAIL ${label}: the answer's ${bytes.length} bytes are not the old encoder's ${old.length}; first difference at ${at}: new ${Array.from(bytes.slice(Math.max(0, at - 12), at + 12))} old ${Array.from(old.slice(Math.max(0, at - 12), at + 12))}`);
+          } else console.log(`${label}: the answer's ${bytes.length} bytes are the old encoder's bytes`);
+        }
         fillMs.push(once(() => keptFromWalk(mDoc, got)).ms);
         // the same build again on the same held drawing (unchanged records: its Doc and memos are kept)
         const again = once(() => wasm.strict(BUILD_KEPT, [id, limit, steps, xt])).ms;
