@@ -324,6 +324,28 @@ interface HeldPdf {
 /** A document whose module can make the PDF itself (the vwx package's Model). */
 interface HoldsPdf {
   exportPdfHeld(opts: object): HeldPdf | null;
+  warmHeldExport(): void;
+}
+
+/** Whether `doc` has HELD_MIN_OBJECTS objects, counted over its layers until it has. */
+function bigEnoughToHold(doc: VwxDocument): boolean {
+  let n = 0;
+  for (const l of doc.layers()) if ((n += doc.objects(l.id).length) >= HELD_MIN_OBJECTS) return true;
+  return false;
+}
+
+/**
+ * Readies the module for exportPdf on `doc` while the user chooses its options (the Export PDF and Print dialogs): its
+ * copy of the drawing and object index made now, which exportPdfHeld's gate then finds built. A first export after
+ * this goes to the module: 163 to 184 ms against the TypeScript's 186 to 274 on 100,000 made-up objects, where the
+ * index built in the export's own call took 430 to 570. Nothing for a drawing exportPdfHeld leaves to the TypeScript
+ * anyway (not a Model, under HELD_MIN_OBJECTS). The index is kept for the drawing's later exports, about 170 MB of the
+ * module's memory for those 100,000 objects.
+ */
+export function warmExportPdf(doc: VwxDocument): void {
+  const holds = doc as unknown as Partial<HoldsPdf>;
+  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
+  holds.warmHeldExport();
 }
 
 /**
@@ -347,11 +369,7 @@ export function exportPdfHeld(doc: VwxDocument, opts: PdfOptions, always = false
   if (!PDF_VERSIONS.includes(version)) return null;
   const holds = doc as unknown as Partial<HoldsPdf>;
   if (typeof holds.exportPdfHeld !== "function") return null;
-  if (!always) {
-    let n = 0;
-    for (const l of doc.layers()) if ((n += doc.objects(l.id).length) >= HELD_MIN_OBJECTS) break;
-    if (n < HELD_MIN_OBJECTS) return null;
-  }
+  if (!always && !bigEnoughToHold(doc)) return null;
   const held = holds.exportPdfHeld({
     ...(always ? {} : { warmOnly: true }),
     version,

@@ -19,7 +19,7 @@ import { openVwx } from "@rodeo.build/vwx";
 import { wasm } from "@rodeo.build/vwx/wasm";
 import type { Model } from "@rodeo.build/vwx/model";
 import type { EditSession } from "@rodeo.build/vwx/types";
-import { drawPdf, exportPdf, exportPdfHeld, PDF_VERSIONS, writePdfTs, type PdfOptions, type PdfView } from "./write.ts";
+import { drawPdf, exportPdf, exportPdfHeld, PDF_VERSIONS, warmExportPdf, writePdfTs, type PdfOptions, type PdfView } from "./write.ts";
 
 await wasm.use(readFileSync(new URL("../../vwx/vwx.wasm", import.meta.url)));
 
@@ -210,6 +210,23 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   exportPdfHeld(small, {}, true);
   if (exportPdfHeld(small, {}) !== null) fail("the route: a drawing under HELD_MIN_OBJECTS went to the module");
   console.log(`${failures === before ? "ok  " : "FAIL"} the route: cold, warm, edited and small drawings`);
+}
+
+// warmExportPdf (the Export PDF and Print dialogs): a drawing it readies goes to the module from its first export, the
+// TypeScript's bytes; one it leaves alone (under HELD_MIN_OBJECTS) stays in TypeScript
+{
+  before = failures;
+  const doc = madeUp(13, 400).doc as Model;
+  warmExportPdf(doc);
+  const notes: string[] = [];
+  const first = exportPdfHeld(doc, { notes });
+  const want = viaTs(doc, {});
+  if (first === null) fail("warmExportPdf: the first export after it stayed in TypeScript");
+  else if ("error" in want || differ(want.bytes, first) || JSON.stringify(notes) !== JSON.stringify(want.notes)) fail("warmExportPdf: the first export after it differs from the TypeScript's");
+  const small = madeUp(14, 20).doc as Model;
+  warmExportPdf(small);
+  if (exportPdfHeld(small, {}) !== null) fail("warmExportPdf: a drawing under HELD_MIN_OBJECTS went to the module");
+  console.log(`${failures === before ? "ok  " : "FAIL"} warmExportPdf: readied and small drawings`);
 }
 
 // ---- the Vectorworks samples --------------------------------------------------------------------------------------

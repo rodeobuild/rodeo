@@ -797,6 +797,8 @@ const BUILD_KEPT_OP = 941;
 const RECALC_WORKSHEETS_OP = 1093;
 /** pdf_write/gather.rs's exportPdf operation (the pdf package's exportPdf on a held drawing). */
 const EXPORT_PDF_OP = 1113;
+/** model_index.rs's operation 1092: the held drawing's object index built (and kept), its counts given back. */
+const BUILD_INDEX_OP = 1092;
 /**
  * The worksheet bytes per record of the drawing below which recalculateWorksheets stays in the TypeScript: the module's
  * fixed cost after an edit is reading the drawing's records again (its Doc, about 50 ns a record), the TypeScript's
@@ -2214,6 +2216,22 @@ export class Model implements VwxDocument {
     if (!held) return null;
     const out = wasm.call(EXPORT_PDF_OP, [held.id, units, opts] as never);
     return out === NO_WASM ? null : (out as { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] });
+  }
+
+  /**
+   * Readies exportPdfHeld before it is asked: the module's copy of the drawing opened and its object index built and
+   * kept (model_index.rs, op 1092), so an export soon after goes to the module whole (its warmOnly gate) and the
+   * module's memory has grown already. Meant for a moment the user is choosing, such as an export dialog: built
+   * during the export, the index and V8's collection of the grown memory cost more than the TypeScript's whole export.
+   * Nothing when there is no module or copy, or what exportPdfHeld turns away (an open symbol definition or viewport
+   * annotations, no units). Edits after it patch the index (model_index.rs) or let it go.
+   */
+  warmHeldExport(): void {
+    if (this.openDef !== null || this.openAnno !== null) return;
+    const units = this.info.units;
+    if (typeof units !== "string" || !wasm.inUse()) return;
+    const held = this.heldMirror();
+    if (held) wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
   }
 
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {
