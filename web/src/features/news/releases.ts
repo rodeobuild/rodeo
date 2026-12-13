@@ -29,7 +29,8 @@ export const RELEASES: readonly Release[] = [
 - The Door and Window tools set a door or window in a curved wall: click the wall and it stands there, turned to the wall, with its opening cut and its number and schedule entry. Drag it along the wall and the opening follows.
 - Curved walls join the walls they meet, as you draw: a corner or a tee with a straight wall, a straight wall ending on a curved one, and two curved walls end to end.
 - Roofs: Pitches gives a side its own pitch, and Dormers adds gable or shed dormers, each with a window, on any slope.
-- Stairs: on L and U stairs and stairs with a landing, the handrails end at newels, the landing is guarded all round, and a U stair's two flights run side by side from the landing's edge.`,
+- Stairs: on L and U stairs and stairs with a landing, the handrails end at newels, the landing is guarded all round, and a U stair's two flights run side by side from the landing's edge.
+- Desktop app 0.3.3 has all of this.`,
     "building",
   ),
   release(
