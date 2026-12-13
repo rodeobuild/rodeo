@@ -133,6 +133,17 @@ function unzipTs(bytes: Uint8Array): unknown[] {
     }
   });
 }
+/** index.ts's unzip (each entry inflated by the routed inflateRaw) as the same array */
+function unzipRouted(bytes: Uint8Array): unknown[] {
+  const files = routed.unzip(bytes);
+  return [...files].map(([name, thunk]) => {
+    try {
+      return [name, thunk()];
+    } catch (e) {
+      return [name, null, e instanceof Error ? e.message : String(e)];
+    }
+  });
+}
 /** cfb.ts's Map as the array codecs.wasm gives */
 function cfbTs(bytes: Uint8Array): unknown[] {
   const streams = readCompoundFile(bytes);
@@ -529,13 +540,16 @@ const describe = (b: Uint8Array): string => `${b.length} bytes, starts ${[...b.s
     for (const [label, bytes] of variants) {
       plain.push(bytes);
       cmp(section, () => call1(300, bytes), () => unzipTs(bytes), () => `${label}, base ${i}, ${describe(bytes)}`);
+      cmp("unzip routed (index.ts)", () => unzipRouted(bytes), () => unzipTs(bytes), () => `${label}, base ${i}, ${describe(bytes)}`);
       for (let v = 0; v < 12; v++) {
         const dam = damaged(bytes, v % 2);
         cmp(`${section}, cut or changed`, () => call1(300, dam), () => unzipTs(dam), () => `${label}, base ${i}, damaged to ${describe(dam)}`);
+        cmp("unzip routed (index.ts)", () => unzipRouted(dam), () => unzipTs(dam), () => `${label}, base ${i}, damaged to ${describe(dam)}`);
       }
     }
   });
   report(section, "zips made in code (descriptors, ZIP64, comments, odd flags, bad CRCs, unknown methods, repeated names)");
+  report("unzip routed (index.ts)", "index.ts's unzip, entries inflated through the routed inflateRaw, on the same zips whole, cut and changed");
   report(`${section}, cut or changed`, "the same zips cut short and with bytes changed");
   // a zip with no end record at all
   cmp(section, () => call1(300, u8(1, 2, 3)), () => unzipTs(u8(1, 2, 3)), () => "3 bytes");
@@ -564,6 +578,7 @@ function samples(dir: string, exts: string[]): string[] {
   return out.sort();
 }
 
+const unzipTimes: [string, number, number, number][] = [];
 {
   const section = "unzip (samples)";
   const files = samples(SAMPLES, [".zip", ".3mf", ".usdz", ".gdtf", ".bcf", ".sh3d", ".kmz", ".xlsx"]);
@@ -572,6 +587,26 @@ function samples(dir: string, exts: string[]): string[] {
     const bytes = new Uint8Array(readFileSync(p));
     const name = p.slice(SAMPLES.length + 1);
     cmp(section, () => call1(300, bytes), () => unzipTs(bytes), () => name);
+    cmp(`${section}, routed`, () => unzipRouted(bytes), () => unzipTs(bytes), () => name);
+    {
+      // every entry read, the TypeScript's inflate against index.ts's (best of 3 each)
+      const time = (f: () => unknown): number => {
+        let b = Infinity;
+        for (let k = 0; k < 3; k++) {
+          const t0 = performance.now();
+          f();
+          b = Math.min(b, performance.now() - t0);
+        }
+        return b;
+      };
+      // (a sample that isn't a zip throws from the directory, the same in both, compared above)
+      try {
+        unzip(bytes);
+        unzipTimes.push([name, bytes.length, time(() => unzipTs(bytes)), time(() => unzipRouted(bytes))]);
+      } catch {
+        // not timed
+      }
+    }
     // a cut and a changed copy of the bigger ones, each a second parse
     if (bytes.length < 16 * 1024 * 1024) {
       cmp(`${section}, cut or changed`, () => call1(300, bytes.slice(0, bytes.length >> 1)), () => unzipTs(bytes.slice(0, bytes.length >> 1)), () => `${name}, cut in half`);
@@ -580,6 +615,21 @@ function samples(dir: string, exts: string[]): string[] {
     }
   }
   report(section, "archive samples");
+  report(`${section}, routed`, "index.ts's unzip on the archive samples");
+  let tsAll = 0;
+  let rAll = 0;
+  let slower = 0;
+  for (const [name, size, ts, r] of unzipTimes) {
+    tsAll += ts;
+    rAll += r;
+    if (r > ts * 1.05 && ts > 0.5) {
+      slower++;
+      console.log(`     slower routed: ${name} (${size} bytes) ${ts.toFixed(2)} ms TypeScript, ${r.toFixed(2)} ms routed`);
+    }
+  }
+  if (process.env.UNZIP_TABLE) for (const [name, size, ts, r] of [...unzipTimes].sort((a, b) => b[2] - a[2]).slice(0, 25)) console.log(`     ${(ts / r).toFixed(2)}  ${ts.toFixed(2)} / ${r.toFixed(2)} ms  ${size}  ${name.split("/").pop()!.slice(-30)}`);
+  console.log(`     every entry of ${unzipTimes.length} archives read: TypeScript ${tsAll.toFixed(0)} ms, index.ts (inflate in codecs.wasm) ${rAll.toFixed(0)} ms`);
+  check(slower === 0, `no archive over 0.5 ms reads more than 5% slower routed (${slower})`);
   report(`${section}, cut or changed`, "archive samples cut short and changed");
 }
 

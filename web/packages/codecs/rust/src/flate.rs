@@ -104,43 +104,62 @@ fn fixed_tables() -> (Table, Table) {
     (table(&l), table(&[5usize; 30]))
 }
 
-/// The bit reader of the deflate blocks: `buf` holds `have` bits not yet used, least significant first.
+/// The bit reader of the deflate blocks: `buf` holds `have` bits not yet used, least significant first. Bits of `buf`
+/// above `have` are either 0 or the stream's own next bits (refill's whole-word load reads a byte or so past what it
+/// counts): never anything else, so masking at most `have` bits, or OR-ing the same bytes in again, reads the stream.
 struct Bits<'a> {
     z: &'a [u8],
     pos: usize,
-    buf: u32,
+    buf: u64,
     have: usize,
 }
 
 impl Bits<'_> {
+    /// As many whole bytes into `buf` as fit (at least 56 bits held, or every byte left).
+    #[inline]
+    fn refill(&mut self) {
+        if self.pos + 8 <= self.z.len() {
+            let mut w = [0u8; 8];
+            w.copy_from_slice(&self.z[self.pos..self.pos + 8]);
+            self.buf |= u64::from_le_bytes(w) << self.have;
+            self.pos += (63 - self.have) >> 3;
+            self.have |= 56;
+        } else {
+            while self.have <= 56 && self.pos < self.z.len() {
+                self.buf |= (self.z[self.pos] as u64) << self.have;
+                self.pos += 1;
+                self.have += 8;
+            }
+        }
+    }
+
+    #[inline]
     fn need(&mut self, n: usize) -> Result<(), String> {
-        while self.have < n {
-            if self.pos >= self.z.len() {
+        if self.have < n {
+            self.refill();
+            if self.have < n {
                 return Err("the zlib stream ends early".into());
             }
-            self.buf |= (self.z[self.pos] as u32) << self.have;
-            self.pos += 1;
-            self.have += 8;
         }
         Ok(())
     }
 
+    #[inline]
     fn bits(&mut self, n: usize) -> Result<u32, String> {
         self.need(n)?;
-        let v = self.buf & ((1u32 << n) - 1);
+        let v = (self.buf & ((1u64 << n) - 1)) as u32;
         self.buf >>= n;
         self.have -= n;
         Ok(v)
     }
 
+    #[inline]
     fn decode(&mut self, t: &Table) -> Result<u32, String> {
-        // the table is indexed by `t.bits` bits, which may run past the stream's end on its last code
-        while self.have < t.bits && self.pos < self.z.len() {
-            self.buf |= (self.z[self.pos] as u32) << self.have;
-            self.pos += 1;
-            self.have += 8;
+        // the table is indexed by `t.bits` bits, which may run past the stream's end on its last code (read as 0s)
+        if self.have < t.bits {
+            self.refill();
         }
-        let e = t.entries[(self.buf & ((1u32 << t.bits) - 1)) as usize];
+        let e = t.entries[(self.buf & ((1u64 << t.bits) - 1)) as usize];
         let len = (e & 15) as usize;
         if len == 0 || len > self.have {
             return Err(BAD_CODE.into());
@@ -276,9 +295,14 @@ fn inflate_blocks(z: &[u8], start: usize, dictionary: &[u8]) -> Result<Vec<u8>, 
                 if d > out.len() {
                     return Err("the zlib stream reaches back too far".into());
                 }
-                for _ in 0..len {
-                    let b = out[out.len() - d];
-                    out.push(b);
+                // the `len` bytes from `d` back, in runs: what is copied repeats every d bytes, so each run may be
+                // as long as everything from the source on (d, 2d, 4d...)
+                let src = out.len() - d;
+                let mut left = len;
+                while left > 0 {
+                    let n = left.min(out.len() - src);
+                    out.extend_from_within(src..src + n);
+                    left -= n;
                 }
             }
         }

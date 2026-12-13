@@ -155,7 +155,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | codecs | `maskAlpha` | rust, not routed | 1102 (two fixed predicates only) | yes | Exported form takes a JS callback, which cannot cross; TS only for that form. Per-pixel pass. |
 | codecs | `parseXml` | rust, not routed | 600 | yes | TS is O(1) for the slice; module copies the input (check comment). |
 | codecs | `readCompoundFile` | rust, not routed | 501 | yes | TS returns lazy thunks; module reads eagerly (comment). |
-| codecs | `unzip` | rust, not routed | 300 | yes | Lazy thunks in TS; module reads every entry (comment). |
+| codecs | `unzip` | routed (entries) | 101 | yes | 2026-12-13: index.ts's unzip reads the directory in TypeScript (only it, lazily) and inflates each deflated entry through the routed inflateRaw (op 101 from 96 bytes); unzip.ts had inflated in TypeScript (it imported flate.ts's inflate, and copied each entry behind a zlib header). Every entry of the 110 public archive samples read: 3,034 ms to 1,911, each archive 1.5 to 2.3 times faster, none slower (archiveWasm.check.ts, which also compares the routed unzip on 3,068 made-up, cut and changed zips and the samples). Op 300 (every entry at once) stays unused: it copies the whole archive in. |
 | codecs | `adam7Rows` | routed | 904 | yes | Gate: raw of 128 bytes or more; TS below. |
 | codecs | `crc32` | routed | 0 | yes | Gate: 1,024 bytes or more. |
 | codecs | `crc32Update` | routed | 1 | yes | Gate on the piece b: 1,024 bytes or more. |
@@ -167,7 +167,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | codecs | `encodePng` | routed | 901 | yes | Always. |
 | codecs | `encodeTiff` | routed | 1201 | yes | Gate: 65,536 bytes or more. |
 | codecs | `gunzip` | routed | 200 | yes | Gate: 96 bytes or more. |
-| codecs | `inflate` | routed | 100 | yes | Gate: 96 bytes or more. |
+| codecs | `inflate` | routed | 100 | yes | Gate: 96 bytes or more. 2026-12-13: flate.rs's bit reader refills a 64-bit buffer eight bytes at a time (bits above those counted are 0 or the stream's own next bits) and a back-reference copies in runs (extend_from_within, d, 2d, 4d... for an overlap): about 1.3 times faster than before, the same bytes and errors (flateWasm.check.ts). |
 | codecs | `inflateRaw` | routed | 101 | yes | Gate: 96 bytes or more; dictionary passed through. |
 | codecs | `inflateZlib` | routed | 902 | yes | Always (PNG image data). |
 | codecs | `pictureOf` | routed (only names ending .tga) | 801 | yes | Other pictures return in TS. |

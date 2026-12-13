@@ -8,6 +8,7 @@ import { deflate as deflateTs, inflate as inflateTs, inflateRaw as inflateRawTs 
 import { gunzip as gunzipTs } from "./gzip.ts";
 import { stepString as stepStringTs } from "./step21.ts";
 import { zipFiles as zipFilesTs } from "./zip.ts";
+import { unzip as unzipWith } from "./unzip.ts";
 import { pictureOf as pictureOfTs, type ImageMime } from "./picture.ts";
 import { decodePng as decodePngTs, encodePng as encodePngTs, inflateZlib as inflateZlibTs, type PngImage } from "./png.ts";
 import { pngOf as pngOfTs, readTga as readTgaTs, tgaPng as tgaPngTs, type TgaImage } from "./tga.ts";
@@ -142,7 +143,14 @@ export function stepString(s: string): string {
 //   against 0.04 us at 16 MB. maskAlpha takes a predicate callback, which the module cannot receive.
 // - paeth is one function call per byte of a row, and has no module operation.
 // - zstd has no TypeScript here: blend reads it with fzstd (a devDependency), so the module's op 1500 is unrouted.
-export { unzip } from "./unzip.ts";
+/**
+ * The files of a zip archive, by path, read as asked for (unzip.ts): the directory in TypeScript, which reads only it,
+ * and each deflated entry inflated by inflateRaw above, so in codecs.wasm from MODULE_FROM bytes (an entry read is
+ * then 1.5 to 3 times faster: unzipRoute in archiveWasm.check.ts).
+ */
+export function unzip(bytes: Uint8Array): Map<string, () => Uint8Array> {
+  return unzipWith(bytes, (raw) => inflateRaw(raw));
+}
 export { attr, child, childrenNamed, decodeEntities, find, findAll, parseXml, type XmlNode } from "./xml.ts";
 export type { ImageMime, PngImage, TgaImage };
 export { imageMime } from "./picture.ts";

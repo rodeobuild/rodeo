@@ -1,10 +1,14 @@
 // Zip archives read (Excel workbooks, zipped shapefile sets): the central directory's files,
 // stored or deflated, each inflated when asked for.
 
-import { inflate } from "./flate.ts";
+import { inflateRaw as inflateRawTs } from "./flate.ts";
 
-/** The files of a zip archive, by path, read as asked for (stored or deflated entries). */
-export function unzip(bytes: Uint8Array): Map<string, () => Uint8Array> {
+/**
+ * The files of a zip archive, by path, read as asked for (stored or deflated entries). A deflated entry is inflated
+ * by `inflateRaw` (flate.ts's here; index.ts's unzip passes its own, which hands an entry of 96 bytes or more to
+ * codecs.wasm).
+ */
+export function unzip(bytes: Uint8Array, inflateRaw: (raw: Uint8Array) => Uint8Array = inflateRawTs): Map<string, () => Uint8Array> {
   const v = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   let end = -1;
   for (let p = bytes.length - 22; p >= Math.max(0, bytes.length - 22 - 0xffff); p--) {
@@ -61,11 +65,8 @@ export function unzip(bytes: Uint8Array): Map<string, () => Uint8Array> {
       const data = bytes.subarray(start, start + size);
       if (method === 0) return data;
       if (method !== 8) throw new Error(`the archive holds ${name} compressed in a way that can't be read`);
-      // a zlib header before the raw deflate (inflate doesn't check the trailing checksum)
-      const z = new Uint8Array(data.length + 2);
-      z.set([0x78, 0x9c]);
-      z.set(data, 2);
-      return inflate(z);
+      // the raw deflate as it stands (inflate of it behind a zlib header gave the same bytes, after a copy)
+      return inflateRaw(data);
     });
   }
   return files;
