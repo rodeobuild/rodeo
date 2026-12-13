@@ -234,7 +234,7 @@ fn size_value(w: u32, h: u32) -> Value {
     Obj::new().set("width", w as f64).set("height", h as f64).into()
 }
 
-fn hatch_value(h: &Hatch) -> Value {
+pub(crate) fn hatch_value(h: &Hatch) -> Value {
     let lines = h
         .lines
         .iter()
@@ -252,7 +252,7 @@ fn hatch_value(h: &Hatch) -> Value {
     Obj::new().set("lines", Value::Arr(lines)).set("page", h.page).set("background", h.background as f64).into()
 }
 
-fn stops_value(stops: &[Stop]) -> Value {
+pub(crate) fn stops_value(stops: &[Stop]) -> Value {
     Value::Arr(stops.iter().map(|s| Obj::new().set("at", s.at).set("color", s.color.as_str()).set("opacity", s.opacity).set("midpoint", s.midpoint).into()).collect())
 }
 
@@ -413,6 +413,45 @@ pub fn resources<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
     let cmp = |a: &str, b: &str| if a == b { Ordering::Equal } else { collate(a, b) };
     items.sort_by(|a, b| cmp(a.kind, b.kind).then_with(|| cmp(&a.folder, &b.folder)).then_with(|| cmp(&a.name, &b.name)));
     Ok(items)
+}
+
+/// The hatches and gradients among readResources' resources, by name index, as Export PDF's gatherDrawData takes them
+/// (a gradient only with stops), in record order. They are looked up by index, so the sort matters only to two of a
+/// kind under one index (the later wins): that hands over, and nothing else is read (no previews, folders or other
+/// kinds' readings).
+pub(crate) fn hatches_and_gradients(doc: &Doc) -> R<(Vec<(u32, Hatch)>, Vec<(u32, Vec<Stop>)>)> {
+    let t = &doc.tree;
+    let mut hatches: Vec<(u32, Hatch)> = Vec::new();
+    let mut gradients: Vec<(u32, Vec<Stop>)> = Vec::new();
+    for i in 0..t.data.len() {
+        let ty = t.ty(i);
+        let Some(&(_, kind)) = KINDS.iter().find(|(k, _)| *k == ty) else { continue };
+        if kind != "hatch" && kind != "gradient" {
+            continue;
+        }
+        let d = t.data[i];
+        let index = dview::u16(d, NAME_INDEX_AT)? as u32;
+        if index == 0 || !matches!(doc.name_of.get(&index), Some(n) if !n.is_empty()) {
+            continue;
+        }
+        if kind == "hatch" {
+            if let Some(h) = read_hatch(d)? {
+                hatches.push((index, h));
+            }
+        } else if let Some(s) = read_gradient(d)? {
+            if !s.is_empty() {
+                gradients.push((index, s));
+            }
+        }
+    }
+    let twice = |ks: &mut Vec<u32>| {
+        ks.sort_unstable();
+        ks.windows(2).any(|w| w[0] == w[1])
+    };
+    if twice(&mut hatches.iter().map(|h| h.0).collect()) || twice(&mut gradients.iter().map(|g| g.0).collect()) {
+        return Err(to_typescript("two hatches or two gradients under one name index (the sort picks the one drawn)"));
+    }
+    Ok((hatches, gradients))
 }
 
 /// The module's operations 1110 to 1112.

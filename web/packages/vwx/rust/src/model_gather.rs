@@ -62,7 +62,7 @@ fn counts_of<'v>(v: &'v Value, what: &str) -> R<Vec<(&'v Value, f64)>> {
 }
 
 /// layers(): LayerInfo of every layer, in the drawing's order.
-fn layers(doc: &Doc, counts: &Value) -> R<Value> {
+pub(crate) fn layers(doc: &Doc, counts: &Value) -> R<Value> {
     let counts = counts_of(counts, "layers")?;
     let t = &doc.tree;
     let mut out = Vec::with_capacity(doc.layer_recs.len());
@@ -101,7 +101,7 @@ fn layers(doc: &Doc, counts: &Value) -> R<Value> {
 }
 
 /// classes(): ClassInfo of every class record, in the class map's order.
-fn classes(doc: &Doc, counts: &Value) -> R<Value> {
+pub(crate) fn classes(doc: &Doc, counts: &Value) -> R<Value> {
     let counts = counts_of(counts, "classes")?;
     let t = &doc.tree;
     let mut out = Vec::with_capacity(doc.class_order.len());
@@ -132,7 +132,7 @@ fn classes(doc: &Doc, counts: &Value) -> R<Value> {
 }
 
 /// lineTypes(): readLineTypes over every record (type 96, at least 0x62 bytes), in record order.
-fn line_types(doc: &Doc) -> R<Value> {
+pub(crate) fn line_types(doc: &Doc) -> R<Value> {
     let t = &doc.tree;
     let mut out = Vec::new();
     for i in 0..t.data.len() {

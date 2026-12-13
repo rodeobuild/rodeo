@@ -87,7 +87,7 @@
 //! 1100 to 1139: Model.viewports and Model.viewportStyles on a held drawing (for the writers' gather), see model_viewports.rs (1100
 //!   viewports, 1101 viewportStyles), and 1102 to 1109 the gather's other Model reads, see model_gather.rs (layers,
 //!   classes, lineTypes, colors, viewportIds, viewport); 1110 resources, 1111 its collation probe and 1112 its count
-//!   (timing), see model_resources_list.rs; 1113 to 1139 free
+//!   (timing), see model_resources_list.rs; 1114 to 1139 free
 //! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 //! 1080 readMarkers [rec]                     markers.ts      -> LineMarkers | null
 //! 1081 mirrorMarkers [markers]               markers.ts      -> LineMarkers
@@ -97,6 +97,7 @@
 //! 1085 worksheetAttributes []                model.ts        -> {fill, text} (WORKSHEET_FILL, WORKSHEET_TEXT)
 //! 1086 typeNames []                          records.ts      -> TYPE_NAMES, in JavaScript's key order
 //! 1087 typeName [type]                       records.ts      -> TYPE_NAMES[type] (undefined when there is none)
+//! 1113 exportPdf [held, units, opts]   write.ts's exportPdf from the held drawing, see pdf_write/gather.rs
 //! 1090 objects [held, layer, units?]     model.ts's object index (slices 13g, 13h), see model_index.rs
 //! 1091 info_ [held, rec, id, layer, parent, shape, m]  model.ts's info_ (slice 13g), see model_index.rs
 //! 1092 indexCounts [held, units?]        builds and keeps the object index of every layer (slice 13h), see model_index.rs
@@ -202,6 +203,7 @@ pub mod model_sheet;
 pub mod model_tree;
 pub mod model_gather;
 pub mod model_viewports;
+pub mod pdf_write;
 pub mod year_export;
 pub mod rodeo_file;
 pub mod mcd;
@@ -481,6 +483,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1150..=1159 => return mcd::call(op, &input),
         1102..=1109 => return model_gather::call(op, &input),
         1110..=1112 => return model_resources_list::call(op, &input),
+        1113 => return pdf_write::gather::export_op(&input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),
         _ => return Err(format!("no operation {op}")),

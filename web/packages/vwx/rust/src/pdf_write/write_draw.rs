@@ -13,16 +13,16 @@
 //! write.ts throws. Anything the module would give differently from the TypeScript (a group the file lacks, a read the
 //! TypeScript does by accident) is handed to the TypeScript with to_typescript.
 
-use crate::pdf_text::{FontObject, PdfText, Piece, TextFonts};
-use crate::write_image::{picture_kind_of, pdf_image, Image};
-use crate::util;
+use super::pdf_text::{FontObject, PdfText, Piece, TextFonts};
+use super::write_image::{picture_kind_of, pdf_image, Image};
+use super::util;
 use rodeo_format::{js, Obj, Value};
-use rodeo_vwx::attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
-use rodeo_vwx::bounds::arc_point;
-use rodeo_vwx::fonts::is_narrow_font;
-use rodeo_vwx::hatch_lines::{hatch_strokes, MAX_HATCH_SEGMENTS};
-use rodeo_vwx::shadow::shadow_offset;
-use rodeo_vwx::types::{truthy, Attributes, BBox, DropShadow, FillMapping, HatchFill, Pt};
+use crate::attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
+use crate::bounds::arc_point;
+use crate::fonts::is_narrow_font;
+use crate::hatch_lines::{hatch_strokes, MAX_HATCH_SEGMENTS};
+use crate::shadow::shadow_offset;
+use crate::types::{truthy, Attributes, BBox, DropShadow, FillMapping, HatchFill, Pt};
 use std::collections::HashMap;
 
 type Res<T> = Result<T, String>;
@@ -170,7 +170,7 @@ pub struct Input {
 // ---- the drawing's state (write.ts's Ctx) --------------------------------------------------------------------
 
 /// A Map keyed by a number, with JavaScript's key rules (map_key), in insertion order where it matters.
-fn key(x: f64) -> u64 {
+pub(crate) fn key(x: f64) -> u64 {
     js::map_key(x)
 }
 
@@ -463,7 +463,7 @@ fn layout(b: &BBox, scale: f64, paper: Option<(f64, f64)>) -> (f64, f64, Frame) 
     )
 }
 
-fn blank_page(paper: Option<(f64, f64)>) -> Page {
+pub(crate) fn blank_page(paper: Option<(f64, f64)>) -> Page {
     let (w, h) = match paper {
         Some((pw, ph)) => (js::min(pw, ph), js::max(pw, ph)),
         None => (210.0, 297.0),
@@ -1539,7 +1539,7 @@ pub fn page_value(p: &Page) -> Value {
 
 /// The result of drawPagesTs as the operation gives it.
 pub fn drawn_value(d: &Drawn) -> Value {
-    let images = Value::Arr(d.images.iter().map(|im| Value::Obj(crate::write_image::image_obj(im.clone()).0)).collect());
+    let images = Value::Arr(d.images.iter().map(|im| Value::Obj(super::write_image::image_obj(im.clone()).0)).collect());
     let objects = Value::Arr(
         d.text_fonts
             .objects
@@ -1578,7 +1578,7 @@ fn opt_n(v: &Value) -> Option<f64> {
 }
 
 /// An optional string field: None when undefined or null.
-fn opt_s(v: &Value) -> Option<String> {
+pub(crate) fn opt_s(v: &Value) -> Option<String> {
     match v {
         Value::Undefined | Value::Null => None,
         Value::Str(s) => Some(s.clone()),
@@ -1586,15 +1586,15 @@ fn opt_s(v: &Value) -> Option<String> {
     }
 }
 
-fn pt(v: &Value) -> Pt {
+pub(crate) fn pt(v: &Value) -> Pt {
     Pt { x: n(v.get("x")), y: n(v.get("y")) }
 }
 
-fn bbox(v: &Value) -> BBox {
+pub(crate) fn bbox(v: &Value) -> BBox {
     BBox { x0: n(v.get("x0")), y0: n(v.get("y0")), x1: n(v.get("x1")), y1: n(v.get("y1")) }
 }
 
-fn pts(v: &Value) -> Res<Vec<Pt>> {
+pub(crate) fn pts(v: &Value) -> Res<Vec<Pt>> {
     match v {
         Value::Arr(a) => Ok(a.iter().map(pt).collect()),
         _ => Err(util::handed()),
@@ -1642,7 +1642,7 @@ fn geom(v: &Value) -> Res<Geom> {
     }
 }
 
-fn attrs(v: &Value) -> Option<Attrs> {
+pub(crate) fn attrs(v: &Value) -> Option<Attrs> {
     match v {
         Value::Undefined | Value::Null => None,
         _ => Some(Attrs {

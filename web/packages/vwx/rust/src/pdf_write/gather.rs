@@ -1,0 +1,986 @@
+//! Export PDF from a drawing the module holds (held_doc.rs), in one call: write.ts's drawPdf and exportPdf step for
+//! step — gatherPages, collect, planItems, gatherDrawData, the drawing (write_draw.rs, the Han choice redone as drawPdf
+//! does) and the file (write.rs) — reading the drawing from the module's own copy of its records (the object index of
+//! model_index.rs, model_gather.rs's layers, classes and line types, model_viewports.rs's viewports and styles, the
+//! resources of model_resources_list.rs), so nothing gathered crosses in and only the file's bytes come out.
+//!
+//! Operation (vwx.wasm, see lib.rs):
+//!   1113 exportPdf [heldId, units, opts] -> { bytes, scaled, unwritten, leftOut }
+//!        opts: { version, layerIds?, views?, includeHiddenClasses?, pageSize?, title? } as exportPdf takes them (the
+//!        version already checked by the TypeScript). `scaled`, `unwritten` and `leftOut` (the kinds of the pictures left
+//!        out, one per picture) are what drawPdf's notes are made from; the TypeScript words them.
+//!
+//! What the module does not answer as the TypeScript would is handed to it whole (to_typescript): a layer whose object
+//! list the module hands over (a plug-in walk it leaves to the TypeScript), a picture the module holds unread, a font name
+//! that is not text.
+//!
+//! Identity. drawPagesTs tells two drop shadows apart by object, not by value: a container's shadow is the one object
+//! its parts carry (model.ts's hold), so its parts' shadows are drawn once, together. Here an item's shadow is numbered
+//! by the outermost of its holders (by parentId, within its layer's list) that has a shadow, else by the object itself,
+//! which is the object hold leaves it with. Each picture is numbered by the object that draws it.
+
+use std::cell::OnceCell;
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::{js, Obj, Value};
+
+use super::write::{self, write_parts};
+use super::write_draw::{self, attrs as attrs_of, blank_page, bbox, pts, Attrs, Clip, Data, DropShadowRef, Geom, Group, Input, Item, Marker, Page, PageSpec, Stop, Style};
+use crate::affine::{apply_affine, compose_affine};
+use crate::bounds::{shown_bounds, union_bounds};
+use crate::dview;
+use crate::markers::{marker_paths, MarkerPath};
+use crate::model_doc::{with_doc, Doc};
+use crate::model_gather;
+use crate::model_index::{index_is_built, index_of};
+use crate::model_plan::{map_shape, with_containers};
+use crate::model_resources_list::{hatch_value, hatches_and_gradients};
+use crate::model_viewports::{view_value, Boxes, Views};
+use crate::plan_lines::placed_plan_lines;
+use crate::text_fill::{text_fill_corners, text_is_filled};
+use crate::text_lines::text_baselines;
+use crate::types::{truthy, Affine, BBox, DropShadow, FillMapping, LineMarkers, Pt, Shape};
+
+type R<T> = Result<T, String>;
+
+const MM_PER_INCH: f64 = 25.4;
+const MAX_PAGE_PT: f64 = 14400.0;
+const TEXT_SIZE: f64 = 0.8;
+/// fonts.ts: FONT_LIST (the root record of the font list) and its layout
+const FONT_LIST: u32 = 74;
+const FONT_COUNT: usize = 0x50;
+const FONT_FIRST: usize = 0x52;
+const FONT_ENTRY: usize = 518;
+const FONT_NAME: usize = 4;
+const FONT_NAME_BYTES: usize = 510;
+
+fn handed(why: &str) -> String {
+    to_typescript(why)
+}
+
+fn num(v: &Value) -> f64 {
+    v.as_f64().unwrap_or(f64::NAN)
+}
+
+fn is_nullish(v: &Value) -> bool {
+    matches!(v, Value::Undefined | Value::Null)
+}
+
+fn str_of(v: &Value) -> Option<&str> {
+    match v {
+        Value::Str(s) => Some(s.as_str()),
+        _ => None,
+    }
+}
+
+fn is_finite_box(b: &BBox) -> bool {
+    b.x0.is_finite() && b.y0.is_finite() && b.x1.is_finite() && b.y1.is_finite()
+}
+
+/// A Map value's entries (a Map, or an array of [key, value] pairs).
+fn entries(v: &Value) -> Vec<(Value, Value)> {
+    match v {
+        Value::Map(kv) => kv.clone(),
+        Value::Arr(a) => a
+            .iter()
+            .filter_map(|p| match p {
+                Value::Arr(kv) if kv.len() == 2 => Some((kv[0].clone(), kv[1].clone())),
+                Value::Nums(kv) if kv.len() == 2 => Some((Value::Num(kv[0]), Value::Num(kv[1]))),
+                _ => None,
+            })
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A Map of class index to visibility (a viewport's classes), looked up as Map.get: None when it has no such key.
+struct ClassVis(Vec<(f64, String)>);
+
+impl ClassVis {
+    fn of(v: &Value) -> ClassVis {
+        ClassVis(entries(v).into_iter().filter_map(|(k, x)| Some((k.as_f64()?, str_of(&x)?.to_string()))).collect())
+    }
+    fn get(&self, k: f64) -> Option<&str> {
+        // a Map keeps a key once; the last set value is the one it gives
+        self.0.iter().rev().find(|(i, _)| *i == k || (i.is_nan() && k.is_nan())).map(|(_, v)| v.as_str())
+    }
+}
+
+// ---- the drawing's objects ---------------------------------------------------------------------------------------
+
+/// One layer's object list (the module's index), with each object's place by id and its children by parent id, both
+/// made the first time an object asks (most objects sit on their layer with no parent, and never ask).
+struct Listed<'v> {
+    objects: &'v [Value],
+    by_id: OnceCell<HashMap<&'v str, usize>>,
+    /// children by parent id, in list order (holes.ts childrenByParent)
+    kids: OnceCell<HashMap<&'v str, Vec<usize>>>,
+}
+
+impl<'v> Listed<'v> {
+    fn of(objects: &'v [Value]) -> R<Listed<'v>> {
+        // a hand-over marker is { id, type, handOver }: an object has more fields than that
+        if objects.iter().any(|o| matches!(o, Value::Obj(kv) if kv.len() <= 3) && truthy(o.get("handOver"))) {
+            return Err(handed("a layer holds an object the module hands to the TypeScript"));
+        }
+        Ok(Listed { objects, by_id: OnceCell::new(), kids: OnceCell::new() })
+    }
+
+    fn by_id(&self) -> &HashMap<&'v str, usize> {
+        self.by_id.get_or_init(|| {
+            let mut out = HashMap::with_capacity(self.objects.len());
+            for (k, o) in self.objects.iter().enumerate() {
+                if let Some(id) = str_of(o.get("id")) {
+                    // Model.object keeps the last object listed under an id
+                    out.insert(id, k);
+                }
+            }
+            out
+        })
+    }
+
+    fn kids(&self, id: &str) -> Option<&Vec<usize>> {
+        self.kids
+            .get_or_init(|| {
+                let mut out: HashMap<&str, Vec<usize>> = HashMap::new();
+                for (k, o) in self.objects.iter().enumerate() {
+                    if let Some(p) = str_of(o.get("parentId")) {
+                        out.entry(p).or_default().push(k);
+                    }
+                }
+                out
+            })
+            .get(id)
+    }
+
+    fn parent(&self, o: &Value) -> Option<&'v Value> {
+        let p = str_of(o.get("parentId"))?;
+        self.by_id().get(p).map(|&k| &self.objects[k])
+    }
+}
+
+/// The objects of every layer, by layer id, from the module's index; the Model's own object(id) looks across them all.
+struct Drawing<'v> {
+    layers: Vec<(String, Listed<'v>)>,
+    /// object(id) across the layers: the last object listed under an id, in layer order (made on first use)
+    by_id: OnceCell<HashMap<&'v str, &'v Value>>,
+}
+
+impl<'v> Drawing<'v> {
+    fn listed(&self, layer_id: &str) -> Option<&Listed<'v>> {
+        self.layers.iter().find(|(id, _)| id == layer_id).map(|(_, l)| l)
+    }
+    fn object(&self, id: &str) -> Option<&'v Value> {
+        self.by_id
+            .get_or_init(|| {
+                let mut out: HashMap<&str, &Value> = HashMap::new();
+                for (_, l) in &self.layers {
+                    for o in l.objects {
+                        if let Some(id) = str_of(o.get("id")) {
+                            out.insert(id, o);
+                        }
+                    }
+                }
+                out
+            })
+            .get(id)
+            .copied()
+    }
+}
+
+// ---- write.ts's helpers -------------------------------------------------------------------------------------------
+
+/// geometryOf(s): a decoded shape reduced to what the drawing draws, or None. A path takes the shape's points (the
+/// shape is not read again).
+fn geometry_of(s: &mut Shape) -> R<Option<Geom>> {
+    match s.kind.as_str() {
+        "line" | "rect" | "polygon" | "polyline" => {
+            if s.points.as_ref().map_or(0, |p| p.len()) < 2 {
+                return Ok(None);
+            }
+            let points = s.points.take().unwrap_or_default();
+            let rect = s.kind == "rect";
+            let fills = rect || s.closed || (s.kind != "line" && points.len() > 2);
+            Ok(Some(Geom::Path { pts: points, closed: rect || s.closed, fills }))
+        }
+        "arc" => {
+            let sweep = js::max(-360.0, js::min(360.0, s.sweep_angle.unwrap_or(0.0)));
+            let (Some(c), Some(rx), Some(ry)) = (s.center, s.rx, s.ry) else { return Ok(None) };
+            if !(rx.abs() > 0.0 && ry.abs() > 0.0 && sweep.abs() > 0.0) {
+                return Ok(None);
+            }
+            Ok(Some(Geom::Arc { c, rx: rx.abs(), ry: ry.abs(), a0: s.start_angle.unwrap_or(0.0), sweep, closed: sweep.abs() >= 360.0 }))
+        }
+        "image" => {
+            let Some(b) = s.bbox else { return Ok(None) };
+            match &s.image {
+                Some(bytes) => {
+                    if is_finite_box(&b) && b.x1 > b.x0 && b.y1 > b.y0 {
+                        // the picture's number is set by the caller (one for each object that draws it)
+                        Ok(Some(Geom::Image { b, bytes: bytes.clone(), r: 0 }))
+                    } else {
+                        Ok(None)
+                    }
+                }
+                None if s.held_image.is_some() => Err(handed("a picture the module holds unread")),
+                None => Ok(None),
+            }
+        }
+        "text" => {
+            if let Some(laid) = text_baselines(&*s) {
+                let lines: Vec<(f64, f64, String)> = laid.lines.iter().filter(|l| !l.text.is_empty()).map(|l| (l.at.x, l.at.y, l.text.clone())).collect();
+                if lines.is_empty() {
+                    return Ok(None);
+                }
+                return Ok(Some(Geom::Text {
+                    lines,
+                    size: laid.size,
+                    angle: laid.angle,
+                    h_align: laid.h_align,
+                    font_index: s.font_index,
+                    bold: s.bold.unwrap_or(false),
+                    italic: s.italic.unwrap_or(false),
+                    underline: s.underline.unwrap_or(false),
+                }));
+            }
+            let (Some(b), Some(text)) = (s.bbox, s.text.as_ref()) else { return Ok(None) };
+            if text.is_empty() {
+                return Ok(None);
+            }
+            // text.split(/\r\n|\r|\n/)
+            let mut lines: Vec<String> = Vec::new();
+            let mut cur = String::new();
+            let mut it = text.chars().peekable();
+            while let Some(ch) = it.next() {
+                match ch {
+                    '\r' => {
+                        if it.peek() == Some(&'\n') {
+                            it.next();
+                        }
+                        lines.push(std::mem::take(&mut cur));
+                    }
+                    '\n' => lines.push(std::mem::take(&mut cur)),
+                    c => cur.push(c),
+                }
+            }
+            lines.push(cur);
+            let h = b.y1 - b.y0;
+            // ((b.y1 - b.y0) || 1): 0 and NaN read as 1
+            let h = if h == 0.0 || h.is_nan() { 1.0 } else { h };
+            let size = (h / js::max(1.0, lines.len() as f64)) * TEXT_SIZE;
+            let out: Vec<(f64, f64, String)> = lines.into_iter().enumerate().filter(|(_, t)| !t.is_empty()).map(|(i, t)| (b.x0, b.y1 - size * (i as f64 + 1.0), t)).collect();
+            if out.is_empty() {
+                return Ok(None);
+            }
+            Ok(Some(Geom::Text { lines: out, size, angle: 0.0, h_align: 1.0, font_index: None, bold: false, italic: false, underline: false }))
+        }
+        _ => Ok(None),
+    }
+}
+
+/// paperScale(layer): its own scale for a design layer, 1 for sheets and bad values.
+fn paper_scale(layer: &Value) -> f64 {
+    let s = num(layer.get("scale"));
+    if str_of(layer.get("kind")) == Some("design") && s > 0.0 && s.is_finite() {
+        s
+    } else {
+        1.0
+    }
+}
+
+/// drawnAttrs(obj, style): a data visualisation's fill and pen, and no fill for part of a 3D solid.
+fn drawn_attrs(obj: &Value, style: Option<&Value>) -> Option<Attrs> {
+    let mut a = attrs_of(obj.get("attrs"))?;
+    let wireframe = truthy(obj.get("wireframe"));
+    if style.is_none() && !wireframe {
+        return Some(a);
+    }
+    let pick = |k: &str| -> Option<f64> { style.and_then(|s| if is_nullish(s.get(k)) { None } else { s.get(k).as_f64() }) };
+    a.fill_pattern = if wireframe { 0.0 } else { pick("fillPattern").unwrap_or(a.fill_pattern) };
+    a.line_style = pick("lineStyle").unwrap_or(a.line_style);
+    Some(a)
+}
+
+/// A style override as the drawing reads it (its three colours).
+fn style_of(v: &Value) -> Style {
+    Style { pen: write_draw::opt_s(v.get("pen")), fill_fore: write_draw::opt_s(v.get("fillFore")), fill_back: write_draw::opt_s(v.get("fillBack")) }
+}
+
+fn clip_of(v: &Value) -> R<Option<Clip>> {
+    if is_nullish(v) {
+        return Ok(None);
+    }
+    let outline = match v.get("outline") {
+        Value::Undefined | Value::Null => None,
+        o => Some(pts(o)?),
+    };
+    Ok(Some(Clip { b: bbox(v), outline }))
+}
+
+fn marker_of(m: MarkerPath) -> Marker {
+    match m {
+        MarkerPath::Polygon { points } => Marker::Polygon(points),
+        MarkerPath::Circle { center, r } => Marker::Circle { center, r },
+        MarkerPath::Segment { a, b } => Marker::Segment { a, b },
+    }
+}
+
+/// markersOf(obj, shape, perInch)
+fn markers_of(obj: &Value, shape: &Shape, per_inch: f64) -> Option<Vec<Marker>> {
+    let m = obj.get("markers");
+    if !truthy(m) {
+        return None;
+    }
+    let paths = marker_paths(shape, &LineMarkers::from_value(m), per_inch);
+    if paths.is_empty() {
+        None
+    } else {
+        Some(paths.into_iter().map(marker_of).collect())
+    }
+}
+
+/// textFillOf(obj, shape, attrs)
+fn text_fill_of(obj: &Value, shape: &Shape, attrs: Option<&Attrs>) -> Option<Vec<Pt>> {
+    let a = attrs?;
+    let opacity = a.fill_opacity.unwrap_or(f64::NAN);
+    if shape.kind != "text" || !(opacity > 0.0) || !text_is_filled(a.fill_pattern, !matches!(obj.get("parentId"), Value::Null)) {
+        return None;
+    }
+    text_fill_corners(shape).map(|c| c.to_vec())
+}
+
+fn is_hole_shape(shape: &Value) -> bool {
+    truthy(shape) && matches!(shape.get("kind"), Value::Str(k) if k == "polyline" || k == "polygon") && shape.get("points").as_arr().map_or(0, |a| a.len()) >= 3
+}
+
+/// mapFill(f, m): a fill mapping's origin and axis points carried by a viewport's placement.
+fn map_fill(f: &FillMapping, m: &Affine) -> FillMapping {
+    let mut out = f.clone();
+    out.origin = apply_affine(m, f.origin);
+    out.u = apply_affine(m, f.u);
+    out.v = apply_affine(m, f.v);
+    out
+}
+
+/// The shadow an item is drawn with and its number: the outermost of its holders with a shadow (hold gives them the
+/// container's), else its own.
+fn shadow_of(obj: &Value, listed: &Listed, numbers: &mut Numbers) -> Option<DropShadowRef> {
+    let own = obj.get("shadow");
+    if is_nullish(own) {
+        return None;
+    }
+    let mut source: &Value = obj;
+    let mut at = obj;
+    let mut steps = 0;
+    while let Some(p) = listed.parent(at) {
+        if !is_nullish(p.get("shadow")) {
+            source = p;
+        }
+        at = p;
+        steps += 1;
+        if steps > 4096 {
+            break;
+        }
+    }
+    let r = numbers.of(source);
+    Some(DropShadowRef { r, s: DropShadow::from_value(own) })
+}
+
+/// Numbers standing for objects (by their address in the index's lists, which live for the whole call).
+#[derive(Default)]
+struct Numbers(HashMap<usize, u64>);
+
+impl Numbers {
+    fn of(&mut self, v: &Value) -> u64 {
+        let k = v as *const Value as usize;
+        let n = self.0.len() as u64 + 1;
+        *self.0.entry(k).or_insert(n)
+    }
+}
+
+/// holeParts(doc, obj, kids, shapeOf): whether obj is a hole of its parent, and its own holes as drawn.
+fn hole_parts(drawing: &Drawing, obj: &Value, listed: &Listed, m: Option<&Affine>) -> R<(bool, Option<Vec<Geom>>)> {
+    let mut hole = false;
+    if let Some(p) = str_of(obj.get("parentId")) {
+        if let Some(parent) = drawing.object(p) {
+            if matches!(parent.get("kind"), Value::Str(k) if k == "polyline") && is_hole_shape(obj.get("shape")) {
+                hole = true;
+            }
+        }
+    }
+    let mut holes = Vec::new();
+    if matches!(obj.get("kind"), Value::Str(k) if k == "polyline") {
+        if let Some(id) = str_of(obj.get("id")) {
+            if let Some(list) = listed.kids(id) {
+                for &k in list {
+                    let h = &listed.objects[k];
+                    let shape = h.get("shape");
+                    if !is_hole_shape(shape) {
+                        continue;
+                    }
+                    let placed = match m {
+                        Some(m) => map_shape(shape, m)?,
+                        None => shape.clone(),
+                    };
+                    if let Some(g @ Geom::Path { .. }) = geometry_of(&mut Shape::from_value(&placed))? {
+                        holes.push(g);
+                    }
+                }
+            }
+        }
+    }
+    Ok((hole, if holes.is_empty() { None } else { Some(holes) }))
+}
+
+/// fillPartsOf(obj, m, page)
+fn fill_parts_of(obj: &Value, m: Option<&Affine>, page: f64) -> (Option<FillMapping>, (f64, f64)) {
+    let fm = obj.get("fillMap");
+    let map = if truthy(fm) {
+        let f = FillMapping::from_value(fm);
+        Some(match m {
+            Some(m) => map_fill(&f, m),
+            None => f,
+        })
+    } else {
+        None
+    };
+    let pattern = match obj.get("patternScale") {
+        Value::Undefined | Value::Null => 1.0,
+        v => num(v),
+    };
+    (map, (page, pattern))
+}
+
+/// planItems(obj, m, crop, grayed, layer, items, boxes): a mesh's plan lines as open, unfilled paths.
+fn plan_items(obj: &Value, m: Option<&Affine>, crop: &Option<Clip>, grayed: bool, layer: &str, items: &mut Vec<Item>, boxes: &mut Vec<BBox>) {
+    let lines = obj.get("planLines").nums();
+    let place = match obj.get("planPlace") {
+        Value::Undefined | Value::Null => None,
+        p => Some(Affine::from_value(p)),
+    };
+    let Some(lines) = placed_plan_lines(lines.as_deref(), place.as_ref()) else { return };
+    let at = |x: f64, y: f64| -> Pt {
+        match m {
+            Some(m) => apply_affine(m, Pt { x, y }),
+            None => Pt { x, y },
+        }
+    };
+    let attrs = drawn_attrs(obj, None);
+    let flush = |pts: &mut Vec<Pt>, items: &mut Vec<Item>, boxes: &mut Vec<BBox>| {
+        if pts.len() < 2 {
+            return;
+        }
+        let mut b = BBox { x0: f64::INFINITY, y0: f64::INFINITY, x1: f64::NEG_INFINITY, y1: f64::NEG_INFINITY };
+        for p in pts.iter() {
+            b.x0 = js::min(b.x0, p.x);
+            b.y0 = js::min(b.y0, p.y);
+            b.x1 = js::max(b.x1, p.x);
+            b.y1 = js::max(b.y1, p.y);
+        }
+        let bx = match crop {
+            Some(c) => BBox { x0: js::max(b.x0, c.b.x0), y0: js::max(b.y0, c.b.y0), x1: js::min(b.x1, c.b.x1), y1: js::min(b.y1, c.b.y1) },
+            None => b,
+        };
+        if !is_finite_box(&bx) || bx.x0 > bx.x1 || bx.y0 > bx.y1 {
+            return;
+        }
+        items.push(Item {
+            geom: Geom::Path { pts: std::mem::take(pts), closed: false, fills: false },
+            attrs,
+            grayed,
+            layer: layer.to_string(),
+            clip: crop.clone(),
+            style: None,
+            markers: None,
+            shadow: None,
+            hole: false,
+            holes: None,
+            text_fill: None,
+            fill_map: None,
+            scales: None,
+        });
+        boxes.push(bx);
+    };
+    let mut pts: Vec<Pt> = Vec::new();
+    let mut i = 0;
+    while i + 3 < lines.len() {
+        let a = at(lines[i], lines[i + 1]);
+        let b = at(lines[i + 2], lines[i + 3]);
+        match pts.last() {
+            Some(last) if last.x == a.x && last.y == a.y => pts.push(b),
+            _ => {
+                flush(&mut pts, items, boxes);
+                pts = vec![a, b];
+            }
+        }
+        i += 4;
+    }
+    flush(&mut pts, items, boxes);
+}
+
+/// The visibility of a class index in the drawing's classes (ClassInfo.visibility), None when there is no such class.
+fn class_vis<'c>(classes: &'c HashMap<u64, String>, k: f64) -> Option<&'c str> {
+    classes.get(&js::map_key(k)).map(|s| s.as_str())
+}
+
+fn in_classes(obj: &Value) -> Option<Vec<f64>> {
+    match obj.get("inClasses") {
+        Value::Undefined | Value::Null => None,
+        v => Some(v.nums().unwrap_or_else(|| v.as_arr().unwrap_or(&[]).iter().map(num).collect())),
+    }
+}
+
+/// One object as an item (collect's push), or None when it draws nothing.
+#[allow(clippy::too_many_arguments)]
+fn item_of(
+    drawing: &Drawing,
+    listed: &Listed,
+    obj: &Value,
+    m: Option<&Affine>,
+    crop: &Option<Clip>,
+    grayed: bool,
+    layer: &str,
+    style: Option<&Value>,
+    per_inch: f64,
+    page: f64,
+    numbers: &mut Numbers,
+) -> R<Option<(Item, BBox)>> {
+    let raw = obj.get("shape");
+    let placed;
+    let shape_value = match m {
+        Some(m) => {
+            placed = map_shape(raw, m)?;
+            &placed
+        }
+        None => raw,
+    };
+    let mut shape = Shape::from_value(shape_value);
+    // write.ts skips an object with no geometry or no bounds: the bounds first, while the shape is whole
+    let clip_box = crop.as_ref().map(|c| c.b);
+    let Some(bx) = shown_bounds(&shape, clip_box) else { return Ok(None) };
+    if !is_finite_box(&bx) {
+        return Ok(None);
+    }
+    let attrs = drawn_attrs(obj, style);
+    let markers = markers_of(obj, &shape, per_inch);
+    let text_fill = text_fill_of(obj, &shape, attrs.as_ref());
+    let Some(mut geom) = geometry_of(&mut shape)? else { return Ok(None) };
+    if let Geom::Image { r, .. } = &mut geom {
+        *r = numbers.of(obj) + (1 << 40);
+    }
+    let (hole, holes) = hole_parts(drawing, obj, listed, m)?;
+    let (fill_map, scales) = fill_parts_of(obj, m, page);
+    let item = Item {
+        geom,
+        attrs,
+        grayed,
+        layer: layer.to_string(),
+        clip: crop.clone(),
+        style: style.map(style_of),
+        shadow: shadow_of(obj, listed, numbers),
+        markers,
+        hole,
+        holes,
+        text_fill,
+        fill_map,
+        scales: Some(scales),
+    };
+    Ok(Some((item, bx)))
+}
+
+/// collect(doc, layer, classes, includeHidden): a layer's items, design-layer viewports' drawings first, and the
+/// union of their bounds.
+fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, classes: &HashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<(Vec<Item>, Option<BBox>)> {
+    let mut items: Vec<Item> = Vec::new();
+    let mut boxes: Vec<BBox> = Vec::new();
+    let per_inch = MM_PER_INCH * paper_scale(layer);
+    let layer_id = str_of(layer.get("id")).unwrap_or("").to_string();
+    let vis_of = |k: f64| class_vis(classes, k).map(|s| s.to_string());
+
+    for vp in views.viewports(&layer_id, &Boxes::Index(units.to_string()))?.iter().map(view_value) {
+        let uncropped = truthy(vp.get("uncropped"));
+        let host = if uncropped { str_of(vp.get("id")).and_then(|id| drawing.object(id)) } else { None };
+        let host_vis = match host {
+            Some(h) => {
+                let own = class_vis(classes, num(h.get("classIndex"))).unwrap_or("visible");
+                with_containers(Some(own), str_of(h.get("className")).unwrap_or(""), in_classes(h).as_deref(), vis_of).unwrap_or_else(|| "visible".to_string())
+            }
+            None => "visible".to_string(),
+        };
+        if host_vis == "hidden" && !include_hidden {
+            continue;
+        }
+        let crop = if uncropped { None } else { clip_of(vp.get("clip"))? };
+        let vp_classes = ClassVis::of(vp.get("classes"));
+        let vp_m = Affine::from_value(vp.get("m"));
+        let styles = entries(vp.get("styles"));
+        for shown in vp.get("layers").as_arr().unwrap_or(&[]) {
+            let shown_vis = str_of(shown.get("visibility")).unwrap_or("");
+            if shown_vis == "hidden" {
+                continue;
+            }
+            let via = shown.get("via");
+            let via_classes = if is_nullish(via) { None } else { Some(ClassVis::of(via.get("classes"))) };
+            let cv = via_classes.as_ref().unwrap_or(&vp_classes);
+            let m = if is_nullish(via) { vp_m } else { compose_affine(&vp_m, &Affine::from_value(via.get("m"))) };
+            let shown_id = str_of(shown.get("id")).unwrap_or("");
+            let Some(listed) = drawing.listed(shown_id) else { continue };
+            for obj in listed.objects {
+                let has_shape = truthy(obj.get("shape"));
+                if !has_shape && !truthy(obj.get("planLines")) {
+                    continue;
+                }
+                let ci = num(obj.get("classIndex"));
+                let own = cv.get(ci).or_else(|| class_vis(classes, ci)).unwrap_or("visible");
+                let visibility = with_containers(Some(own), str_of(obj.get("className")).unwrap_or(""), in_classes(obj).as_deref(), |i| cv.get(i).or_else(|| class_vis(classes, i)).map(|s| s.to_string()))
+                    .unwrap_or_else(|| own.to_string());
+                if visibility == "hidden" && !include_hidden {
+                    continue;
+                }
+                let grayed = visibility == "grayed" || shown_vis == "grayed" || host_vis == "grayed";
+                if !has_shape {
+                    plan_items(obj, Some(&m), &crop, grayed, shown_id, &mut items, &mut boxes);
+                    continue;
+                }
+                let style = if styles.is_empty() { None } else { str_of(obj.get("id")).and_then(|id| styles.iter().rev().find(|(k, _)| str_of(k) == Some(id)).map(|(_, s)| s)) };
+                let page = if uncropped { paper_scale(layer) } else { 1.0 };
+                if let Some((item, bx)) = item_of(drawing, listed, obj, Some(&m), &crop, grayed, shown_id, style, per_inch, page, numbers)? {
+                    items.push(item);
+                    boxes.push(bx);
+                }
+            }
+        }
+    }
+
+    // sections and details draw from their caches, which their data visualisations can restyle
+    let styles = if str_of(layer.get("kind")) == Some("sheet") { entries(&views.viewport_styles(&layer_id)?) } else { Vec::new() };
+    if let Some(listed) = drawing.listed(&layer_id) {
+        for obj in listed.objects {
+            let has_shape = truthy(obj.get("shape"));
+            if !has_shape && !truthy(obj.get("planLines")) {
+                continue;
+            }
+            let own = class_vis(classes, num(obj.get("classIndex"))).unwrap_or("visible");
+            // withContainers gives `own` back for an object in no container's class
+            let joined;
+            let visibility: &str = match in_classes(obj) {
+                None => own,
+                Some(ic) => {
+                    joined = with_containers(Some(own), str_of(obj.get("className")).unwrap_or(""), Some(&ic), vis_of).unwrap_or_else(|| own.to_string());
+                    &joined
+                }
+            };
+            if visibility == "hidden" && !include_hidden {
+                continue;
+            }
+            let clip = clip_of(obj.get("clip"))?;
+            if !has_shape {
+                plan_items(obj, None, &clip, visibility == "grayed", &layer_id, &mut items, &mut boxes);
+                continue;
+            }
+            let style = if styles.is_empty() { None } else { str_of(obj.get("id")).and_then(|id| styles.iter().rev().find(|(k, _)| str_of(k) == Some(id)).map(|(_, s)| s)) };
+            if let Some((item, bx)) = item_of(drawing, listed, obj, None, &clip, visibility == "grayed", &layer_id, style, per_inch, paper_scale(layer), numbers)? {
+                items.push(item);
+                boxes.push(bx);
+            }
+        }
+    }
+    let b = union_bounds(&boxes);
+    Ok((items, b))
+}
+
+/// pickLayers(layers, ids): the asked layers in order, a repeat dropped (its first place kept, its last value), or every
+/// layer that is not hidden.
+fn pick_layers<'l>(layers: &'l [Value], ids: Option<&[String]>) -> R<Vec<&'l Value>> {
+    let Some(ids) = ids else {
+        return Ok(layers.iter().filter(|l| str_of(l.get("visibility")) != Some("hidden")).collect());
+    };
+    let mut out: Vec<(&str, &Value)> = Vec::new();
+    for id in ids {
+        let Some(l) = layers.iter().find(|l| str_of(l.get("id")) == Some(id.as_str())) else {
+            // findLayer throws: the TypeScript says so in its own words
+            return Err(handed("an unknown layer id"));
+        };
+        match out.iter_mut().find(|(k, _)| *k == id.as_str()) {
+            Some(e) => e.1 = l,
+            None => out.push((id.as_str(), l)),
+        }
+    }
+    Ok(out.into_iter().map(|(_, l)| l).collect())
+}
+
+/// readFontList (fonts.ts): the font list's names.
+fn font_list(doc: &Doc) -> R<Vec<String>> {
+    let t = &doc.tree;
+    let Some(&r) = doc.roots.iter().find(|&&i| t.ty(i) == FONT_LIST) else { return Ok(Vec::new()) };
+    let d = t.data[r];
+    let n = if d.len() >= FONT_FIRST { dview::u16(d, FONT_COUNT)? as usize } else { 0 };
+    if FONT_FIRST + FONT_ENTRY * n > d.len() {
+        return Ok(Vec::new());
+    }
+    let mut names = Vec::with_capacity(n);
+    for i in 0..n {
+        let at = FONT_FIRST + FONT_ENTRY * i + FONT_NAME;
+        let mut units: Vec<u16> = Vec::new();
+        let mut k = 0;
+        while k < FONT_NAME_BYTES {
+            let c = dview::u16(d, at + k)?;
+            if c == 0 {
+                break;
+            }
+            units.push(c);
+            k += 2;
+        }
+        names.push(String::from_utf16(&units).map_err(|_| handed("a font name that is not text"))?);
+    }
+    Ok(names)
+}
+
+/// What exportPdf takes, as plain data.
+struct Opts {
+    version: String,
+    layer_ids: Option<Vec<String>>,
+    views: Vec<Value>,
+    include_hidden: bool,
+    paper: Option<(f64, f64)>,
+    title: String,
+}
+
+fn opts_of(v: &Value) -> R<Opts> {
+    let layer_ids = match v.get("layerIds") {
+        Value::Undefined => None,
+        Value::Arr(a) => Some(a.iter().map(|x| str_of(x).map(|s| s.to_string()).ok_or_else(|| handed("a layer id that is not a string"))).collect::<R<Vec<_>>>()?),
+        _ => return Err(handed("layerIds that are not a list")),
+    };
+    let views = match v.get("views") {
+        Value::Undefined | Value::Null => Vec::new(),
+        Value::Arr(a) => a.clone(),
+        _ => return Err(handed("views that are not a list")),
+    };
+    let paper = match v.get("pageSize") {
+        Value::Undefined | Value::Null => None,
+        p => Some((num(p.get("width")), num(p.get("height")))),
+    };
+    let title = match v.get("title") {
+        Value::Undefined | Value::Null => String::new(),
+        Value::Str(s) => s.clone(),
+        _ => return Err(handed("a title that is not a string")),
+    };
+    Ok(Opts {
+        version: str_of(v.get("version")).unwrap_or("1.7").to_string(),
+        layer_ids,
+        views,
+        include_hidden: matches!(v.get("includeHiddenClasses"), Value::Bool(true)),
+        paper,
+        title,
+    })
+}
+
+/// viewSpec(doc, view, classes, includeHidden): a saved view's layers as its classes show them, a ghosted layer grayed.
+fn view_spec(drawing: &Drawing, views: &mut Views, units: &str, layers: &[Value], view: &Value, classes: &HashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<PageSpec> {
+    let b = bbox(view.get("box"));
+    let scale = num(view.get("scale"));
+    if !is_finite_box(&b) || !(b.x1 > b.x0 && b.y1 > b.y0) {
+        return Ok(PageSpec::View { box_: b, scale, items: Vec::new() });
+    }
+    let mut shown = classes.clone();
+    for (k, v) in entries(view.get("classes")) {
+        let key = js::map_key(num(&k));
+        if let (Some(_), Some(vis)) = (shown.get(&key), str_of(&v)) {
+            shown.insert(key, vis.to_string());
+        }
+    }
+    let mut items = Vec::new();
+    for l in view.get("layers").as_arr().unwrap_or(&[]) {
+        let id = str_of(l.get("id")).unwrap_or("");
+        let Some(layer) = layers.iter().find(|x| str_of(x.get("id")) == Some(id)) else { continue };
+        let ghosted = truthy(l.get("ghosted"));
+        for mut item in collect(drawing, views, units, layer, &shown, include_hidden, numbers)?.0 {
+            if ghosted {
+                item.grayed = true;
+            }
+            items.push(item);
+        }
+    }
+    Ok(PageSpec::View { box_: b, scale, items })
+}
+
+/// The drawing's pages of the opts (gatherPages) and what they draw with (gatherDrawData).
+fn gather(doc: &Doc, units: &str, opts: &Opts) -> R<Input> {
+    let index = index_of(doc, Some(units));
+    let layers = match model_gather::layers(doc, &Value::Map(Vec::new()))? {
+        Value::Arr(a) => a,
+        _ => return Err(handed("the layers are not a list")),
+    };
+    let class_list = match model_gather::classes(doc, &Value::Map(Vec::new()))? {
+        Value::Arr(a) => a,
+        _ => return Err(handed("the classes are not a list")),
+    };
+    let mut classes: HashMap<u64, String> = HashMap::new();
+    for c in &class_list {
+        if let Some(v) = str_of(c.get("visibility")) {
+            classes.insert(js::map_key(num(c.get("index"))), v.to_string());
+        }
+    }
+    gather_with(doc, &index, &layers, &classes, units, opts)
+}
+
+fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], classes: &HashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
+    // every layer's list, by its layer's id (the index is in layer record order, as layers() lists them)
+    let t = &doc.tree;
+    let mut lists: Vec<(String, Listed)> = Vec::with_capacity(index.len());
+    for (k, list) in index.iter().enumerate() {
+        let id = t.guid(doc.layer_recs[k]);
+        match list {
+            Ok(objects) => lists.push((id, Listed::of(objects)?)),
+            Err(e) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
+        }
+    }
+    let drawing = Drawing { layers: lists, by_id: OnceCell::new() };
+    let mut views = Views::new(doc)?;
+    let mut numbers = Numbers::default();
+
+    let explicit = opts.layer_ids.is_some();
+    let mut specs: Vec<PageSpec> = Vec::new();
+    for layer in pick_layers(layers, opts.layer_ids.as_deref())? {
+        let (items, box_) = collect(&drawing, &mut views, units, layer, classes, opts.include_hidden, &mut numbers)?;
+        if items.is_empty() && !explicit {
+            continue;
+        }
+        let page = match layer.get("page") {
+            Value::Undefined | Value::Null => None,
+            p => Some((num(p.get("width")), num(p.get("height")))),
+        };
+        specs.push(PageSpec::Layer {
+            kind_design: str_of(layer.get("kind")) == Some("design"),
+            kind_sheet: str_of(layer.get("kind")) == Some("sheet"),
+            scale: num(layer.get("scale")),
+            page,
+            items,
+            box_,
+        });
+    }
+    for view in &opts.views {
+        specs.push(view_spec(&drawing, &mut views, units, layers, view, classes, opts.include_hidden, &mut numbers)?);
+    }
+
+    // gatherDrawData
+    let (hatch_list, gradient_list) = hatches_and_gradients(doc)?;
+    let hatches: Vec<(f64, Value)> = hatch_list.iter().map(|(i, h)| (*i as f64, hatch_value(h))).collect();
+    let gradients: Vec<(f64, Vec<Stop>)> = gradient_list
+        .into_iter()
+        .map(|(i, stops)| (i as f64, stops.into_iter().map(|s| Stop { at: s.at, color: s.color, midpoint: s.midpoint }).collect()))
+        .collect();
+    let mut colors: Vec<(f64, String)> = Vec::new();
+    let mut seen: HashMap<u64, ()> = HashMap::new();
+    let mut used = |i: f64, colors: &mut Vec<(f64, String)>| {
+        if seen.insert(js::map_key(i), ()).is_none() {
+            colors.push((i, doc.color(i)));
+        }
+    };
+    for (_, h) in &hatches {
+        used(num(h.get("background")), &mut colors);
+        for l in h.get("lines").as_arr().unwrap_or(&[]) {
+            used(num(l.get("color")), &mut colors);
+        }
+    }
+    for spec in &specs {
+        let items = match spec {
+            PageSpec::Layer { items, .. } | PageSpec::View { items, .. } => items,
+        };
+        for item in items {
+            if let Some(a) = &item.attrs {
+                used(a.pen_fore, &mut colors);
+                used(a.fill_fore, &mut colors);
+                used(a.fill_back, &mut colors);
+            }
+            if let Some(s) = &item.shadow {
+                used(s.s.color, &mut colors);
+            }
+        }
+    }
+    let line_types = match model_gather::line_types(doc)? {
+        Value::Arr(a) => a.iter().map(|lt| (num(lt.get("style")), lt.get("dashes").nums().unwrap_or_default())).collect(),
+        _ => Vec::new(),
+    };
+    let groups = layers
+        .iter()
+        .enumerate()
+        .map(|(order, l)| {
+            let name = [l.get("name"), l.get("title")].iter().find_map(|v| str_of(v).filter(|s| !s.is_empty())).unwrap_or("Layer").to_string();
+            Group { id: str_of(l.get("id")).unwrap_or("").to_string(), key: format!("L{}", order + 1), name, order: order as f64 }
+        })
+        .collect();
+    let data = Data {
+        colors,
+        fonts: font_list(doc)?,
+        line_types,
+        hatch_grounds: hatches.iter().map(|(i, h)| (*i, num(h.get("background")))).collect(),
+        hatches,
+        gradients,
+        groups,
+    };
+    Ok(Input { data, specs, paper: opts.paper, shadows: true, shadings_ok: true, optional_content: opts.version != "1.4", han_cn: false })
+}
+
+/// exportPdf from a held drawing: the file and what its notes are made of.
+fn export(doc: &Doc, units: &str, opts: &Opts) -> R<Value> {
+    let mut input = gather(doc, units, opts)?;
+    let mut drawn = write_draw::draw_pages(&input)?;
+    if drawn.wants_cn {
+        input.han_cn = true;
+        drawn = write_draw::draw_pages(&input)?;
+    }
+    let mut pages: Vec<Page> = std::mem::take(&mut drawn.pages);
+    if pages.is_empty() {
+        pages.push(blank_page(opts.paper));
+    }
+    let has_user_unit = opts.version == "1.6" || opts.version == "1.7";
+    let scaled = if has_user_unit { 0 } else { pages.iter().filter(|p| js::max(p.width, p.height) > MAX_PAGE_PT).count() };
+    // the layers the pages draw, in the drawing's layer order (a sort by order, stable as Array.prototype.sort is)
+    let mut used: Vec<&Group> = drawn.used_groups.iter().filter_map(|id| input.data.groups.iter().find(|g| &g.id == id)).collect();
+    used.sort_by(|a, b| a.order.partial_cmp(&b.order).unwrap_or(std::cmp::Ordering::Equal));
+    let groups: Vec<write::Group> = if opts.version != "1.4" {
+        used.iter().map(|g| write::Group { id: g.id.clone(), key: g.key.clone(), name: g.name.clone() }).collect()
+    } else {
+        Vec::new()
+    };
+    let wpages: Vec<write::Page> = pages
+        .into_iter()
+        .map(|p| write::Page { width: p.width, height: p.height, content: p.content, states: p.states, shadings: p.shadings, images: p.images, fonts: p.fonts, groups: p.groups })
+        .collect();
+    let images: Vec<write::Image> = std::mem::take(&mut drawn.images).into_iter().map(|im| write::Image { dict: im.dict, data: im.data, smask: im.smask }).collect();
+    let fonts = &drawn.text_fonts;
+    let roots: Vec<(String, f64)> = fonts.roots.iter().map(|(k, i)| (k.clone(), *i as f64)).collect();
+    let objects: Vec<write::Obj> = fonts
+        .objects
+        .iter()
+        .map(|o| match o {
+            super::pdf_text::FontObject::Text(s) => write::Obj::Text(s.clone()),
+            super::pdf_text::FontObject::Data(s) => write::Obj::Data(s.clone().into_bytes()),
+        })
+        .collect();
+    let bytes = write_parts(wpages, images, &opts.title, &opts.version, &roots, objects, &groups)?;
+    Ok(Obj::new()
+        .set("bytes", Value::Bytes(bytes))
+        .set("scaled", scaled as f64)
+        .set("unwritten", drawn.unwritten as f64)
+        .set("leftOut", Value::Arr(drawn.left_out.iter().map(|k| Value::Str(k.clone())).collect()))
+        .into())
+}
+
+/// Operation 1113.
+pub fn export_op(input: &Value) -> R<Value> {
+    let id = input.at(0).as_f64().ok_or_else(|| handed("the held id is not a number"))?;
+    let Some(units) = str_of(input.at(1)).map(|s| s.to_string()) else { return Err(handed("the drawing's units were not given")) };
+    let opts = opts_of(input.at(2))?;
+    let warm_only = matches!(input.at(2).get("warmOnly"), Value::Bool(true));
+    with_doc(id, |doc| {
+        if warm_only && !index_is_built(doc, &units) {
+            return Err(handed("the module's object index of the drawing is not built"));
+        }
+        export(doc, &units, &opts)
+    })
+}

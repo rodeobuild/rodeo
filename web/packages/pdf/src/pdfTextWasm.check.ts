@@ -1,4 +1,4 @@
-// Checks PdfText (pdfText.ts) against its Rust port (rust/src/pdf_text.rs, operations 203 to 206) to the bit: a list of
+// Checks PdfText (pdfText.ts) against its Rust port (vwx/rust/src/pdf_write/pdf_text.rs, operations 203 to 206) to the bit: a list of
 // PdfText calls answered by the module and by the TypeScript (begin, pieces, spec, used, wantsCn, unwritten, finish),
 // glyphWidth, winAnsiExtraNames and cyrillicName. Run from web/:
 //   npx tsx packages/pdf/src/pdfTextWasm.check.ts

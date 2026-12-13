@@ -9,7 +9,7 @@
 //! TypeScript gives the answer. Where the TypeScript returns null, this returns null; where it throws (a stream or a row
 //! that will not decode), pdfImage.ts's catch gives null, and this returns null too.
 
-use crate::util;
+use super::util;
 use rodeo_codecs::{flate, png_interlace};
 use rodeo_format::{js, wasm::to_typescript, Obj, Value};
 

@@ -1,4 +1,4 @@
-// Checks pdfImage and pictureKindOf (pdfImage.ts) against the module's operations 207 and 208 (rust/src/write_image.rs),
+// Checks pdfImage and pictureKindOf (pdfImage.ts) against the module's operations 207 and 208 (vwx/rust/src/pdf_write/write_image.rs),
 // to the bit. Run from web/:
 //   npx tsx packages/pdf/src/pdfImageWasm.check.ts
 // Made-up pictures (seeded): PNGs of every colour type and bit depth, interlaced or not, with palettes, transparency

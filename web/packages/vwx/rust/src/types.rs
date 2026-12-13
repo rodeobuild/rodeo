@@ -280,22 +280,51 @@ fn opt_nums(v: &Value) -> Option<Vec<f64>> {
     }
 }
 
+/// The keys Shape::from_value reads, in the order of shape_fields' slots.
+const SHAPE_KEYS: [&str; 28] = ["kind", "points", "bbox", "vertices", "heldImage", "light", "roundRect", "image", "closed", "hidden", "center", "rx", "ry", "startAngle", "sweepAngle", "text", "lines", "anchor", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle", "bold", "italic", "underline", "imageMime"];
+
+/// A shape object's fields that Shape::from_value reads, each as `field` finds it (its first key of that name, undefined
+/// without one), read in one pass over the object's keys rather than a search a key. A Map, or a value that is not an
+/// object (where `field` panics), is read key by key.
+fn shape_fields(v: &Value) -> [&Value; 28] {
+    let mut out: [&Value; 28] = [&Value::Undefined; 28];
+    match v {
+        Value::Obj(kv) => {
+            let mut seen = 0u32;
+            for (k, x) in kv {
+                let Some(i) = SHAPE_KEYS.iter().position(|s| *s == &**k) else { continue };
+                if seen & (1 << i) == 0 {
+                    seen |= 1 << i;
+                    out[i] = x;
+                }
+            }
+        }
+        _ => {
+            for (i, k) in SHAPE_KEYS.iter().enumerate() {
+                out[i] = field(v, k);
+            }
+        }
+    }
+    out
+}
+
 impl Shape {
     /// The TypeScript Shape object's fields. An absent key, undefined or null where the type allows null, reads as None.
     pub fn from_value(v: &Value) -> Shape {
-        let kind = match field(v, "kind") {
+        let f = shape_fields(v);
+        let kind = match f[0] {
             Value::Str(s) => s.clone(),
             _ => panic!("a shape without a kind"),
         };
-        let points = match field(v, "points") {
+        let points = match f[1] {
             Value::Undefined => None,
             p => Some(items(p).iter().map(Pt::from_value).collect()),
         };
-        let bbox = match field(v, "bbox") {
+        let bbox = match f[2] {
             Value::Undefined | Value::Null => None,
             b => Some(BBox::from_value(b)),
         };
-        let vertices = match field(v, "vertices") {
+        let vertices = match f[3] {
             Value::Undefined | Value::Null => None,
             vs => Some(
                 items(vs)
@@ -308,7 +337,7 @@ impl Shape {
                     .collect(),
             ),
         };
-        let held_image = match field(v, "heldImage") {
+        let held_image = match f[4] {
             Value::Undefined | Value::Null => None,
             h => Some(HeldImage {
                 table: num(field(h, "table")),
@@ -318,11 +347,11 @@ impl Shape {
                 clear: truthy(field(h, "clear")),
             }),
         };
-        let light = match field(v, "light") {
+        let light = match f[5] {
             Value::Undefined | Value::Null => None,
             l => Some(Light { kind: opt_str(field(l, "kind")).unwrap_or_default(), on: truthy(field(l, "on")), aim: Pt::from_value(field(l, "aim")) }),
         };
-        let round_rect = match field(v, "roundRect") {
+        let round_rect = match f[6] {
             Value::Undefined | Value::Null => None,
             r => Some(RoundRect {
                 corners: items(field(r, "corners")).iter().map(Pt::from_value).collect(),
@@ -330,40 +359,40 @@ impl Shape {
                 ry: num(field(r, "ry")),
             }),
         };
-        let image = match field(v, "image") {
+        let image = match f[7] {
             Value::Undefined | Value::Null => None,
             b => Some(b.as_bytes().expect("image bytes").to_vec()),
         };
         Shape {
             kind,
             points,
-            closed: truthy(field(v, "closed")),
+            closed: truthy(f[8]),
             bbox,
-            hidden: opt_nums(field(v, "hidden")),
+            hidden: opt_nums(f[9]),
             vertices,
-            center: opt_pt(field(v, "center")),
-            rx: opt_num(field(v, "rx")),
-            ry: opt_num(field(v, "ry")),
-            start_angle: opt_num(field(v, "startAngle")),
-            sweep_angle: opt_num(field(v, "sweepAngle")),
-            text: opt_str(field(v, "text")),
-            lines: match field(v, "lines") {
+            center: opt_pt(f[10]),
+            rx: opt_num(f[11]),
+            ry: opt_num(f[12]),
+            start_angle: opt_num(f[13]),
+            sweep_angle: opt_num(f[14]),
+            text: opt_str(f[15]),
+            lines: match f[16] {
                 Value::Undefined | Value::Null => None,
                 ls => Some(items(ls).iter().map(|x| opt_str(x).unwrap_or_default()).collect()),
             },
             lines_undefined: false,
-            anchor: opt_pt(field(v, "anchor")),
-            text_size: opt_num(field(v, "textSize")),
-            text_angle: opt_num(field(v, "textAngle")),
-            h_align: opt_num(field(v, "hAlign")),
-            v_align: opt_num(field(v, "vAlign")),
-            font_index: opt_num(field(v, "fontIndex")),
-            text_style: opt_num(field(v, "textStyle")),
-            bold: opt_bool(field(v, "bold")),
-            italic: opt_bool(field(v, "italic")),
-            underline: opt_bool(field(v, "underline")),
+            anchor: opt_pt(f[17]),
+            text_size: opt_num(f[18]),
+            text_angle: opt_num(f[19]),
+            h_align: opt_num(f[20]),
+            v_align: opt_num(f[21]),
+            font_index: opt_num(f[22]),
+            text_style: opt_num(f[23]),
+            bold: opt_bool(f[24]),
+            italic: opt_bool(f[25]),
+            underline: opt_bool(f[26]),
             image,
-            image_mime: opt_str(field(v, "imageMime")),
+            image_mime: opt_str(f[27]),
             held_image,
             light,
             round_rect,

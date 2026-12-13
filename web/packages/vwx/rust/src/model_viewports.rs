@@ -40,7 +40,7 @@ use crate::model_tree::{object_walk, Tree, R};
 use crate::types::{Affine, BBox, Pt};
 
 /// Where drawnBox takes each layer's box: the caller's Map, or the module's object index (with the drawing's units).
-enum Boxes<'v> {
+pub(crate) enum Boxes<'v> {
     Given(&'v Value),
     Index(String),
     None,
@@ -98,7 +98,7 @@ struct Shown {
 }
 
 /// A ViewportView.
-struct View {
+pub(crate) struct View {
     id: String,
     m: Affine,
     clip: ClipOut,
@@ -114,14 +114,14 @@ enum ClipOut {
 }
 
 /// The Model's reads these share: the Doc, design-layer viewports by the layer that holds them, the visualisations.
-struct Views<'d, 'a, 'l> {
+pub(crate) struct Views<'d, 'a, 'l> {
     doc: &'d Doc<'a, 'l>,
     /// Map(layerRecs.map((r, i) => [r.nameIndex, i])): the last layer under a name index wins
     order: HashMap<u32, usize>,
 }
 
 impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
-    fn new(doc: &'d Doc<'a, 'l>) -> R<Self> {
+    pub(crate) fn new(doc: &'d Doc<'a, 'l>) -> R<Self> {
         let mut order = HashMap::new();
         for (k, &l) in doc.layer_recs.iter().enumerate() {
             order.insert(dview::u16(doc.tree.data[l], NAME_INDEX_AT)? as u32, k);
@@ -286,7 +286,7 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
     }
 
     /// viewports(layerId)
-    fn viewports(&mut self, id: &str, boxes: &Boxes) -> R<Vec<View>> {
+    pub(crate) fn viewports(&mut self, id: &str, boxes: &Boxes) -> R<Vec<View>> {
         let Some(layer) = self.layer_rec(id) else { return Ok(Vec::new()) };
         let d = self.t().data[layer];
         if d.get(layer_kind_at(d)).copied() == Some(SHEET_KIND) {
@@ -298,7 +298,7 @@ impl<'d, 'a, 'l> Views<'d, 'a, 'l> {
 
     /// viewportStyles(layerId): null when no section or detail on the sheet has a visualisation the drawing holds;
     /// handed to the TypeScript otherwise (the styles read the object index).
-    fn viewport_styles(&mut self, id: &str) -> R<Value> {
+    pub(crate) fn viewport_styles(&mut self, id: &str) -> R<Value> {
         self.read_vizs()?;
         let Some(sheet) = self.layer_rec(id) else { return Ok(Value::Null) };
         for r in object_walk(self.t(), sheet) {
@@ -352,7 +352,7 @@ fn classes_value(c: &Classes) -> Value {
     Value::Map(c.iter().map(|&(k, v)| (Value::Num(k as f64), Value::Str(v.to_string()))).collect())
 }
 
-fn view_value(v: &View) -> Value {
+pub(crate) fn view_value(v: &View) -> Value {
     let clip = match &v.clip {
         ClipOut::Box(b) | ClipOut::Crop(Crop::Box(b)) => b.to_value(),
         ClipOut::Crop(Crop::Outline { x0, y0, x1, y1, outline }) => Value::from(

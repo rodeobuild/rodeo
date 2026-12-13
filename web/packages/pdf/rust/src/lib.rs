@@ -73,12 +73,8 @@ pub mod slice_probes;
 pub mod standard;
 pub mod tables;
 pub mod util;
-pub mod write;
-pub mod write_image;
-pub mod write_draw;
-pub mod pdf_text;
-pub mod pdf_text_data;
-pub mod pdf_text_gb;
+// the writer lives in the vwx crate (its pdf_write module), so vwx.wasm can export a drawing it holds
+pub use rodeo_vwx::pdf_write::{pdf_text, pdf_text_data, pdf_text_gb, write, write_draw, write_image};
 
 use rodeo_format::{Value};
 

@@ -1,4 +1,4 @@
-// Checks the PDF writer's file layout in Rust (rust/src/write.rs, operation 202, writePdf) against write.ts's writePdfTs,
+// Checks the PDF writer's file layout in Rust (vwx/rust/src/pdf_write/write.rs, operation 202, writePdf) against write.ts's writePdfTs,
 // to the bit, and exportPdf with the module against exportPdf without it. Run from web/:
 //   npx tsx packages/pdf/src/pdfWriteWasm.check.ts
 // Made-up pages, images, text fonts and layers (seeded): every version, empty and many pages, names of every kind,

@@ -795,6 +795,8 @@ interface WalkQueued {
 const BUILD_KEPT_OP = 941;
 /** model_recalc.rs's recalcWorksheets operation (the session's recalculateWorksheets on a held drawing). */
 const RECALC_WORKSHEETS_OP = 1093;
+/** pdf_write/gather.rs's exportPdf operation (the pdf package's exportPdf on a held drawing). */
+const EXPORT_PDF_OP = 1113;
 /**
  * The worksheet bytes per record of the drawing below which recalculateWorksheets stays in the TypeScript: the module's
  * fixed cost after an edit is reading the drawing's records again (its Doc, about 50 ns a record), the TypeScript's
@@ -2189,6 +2191,29 @@ export class Model implements VwxDocument {
     const keptIn = [...kept].map(([index, cells]) => [index, [...cells].map(([key, text]) => [...key.split(",").map(Number), text])]);
     const out = wasm.call(RECALC_WORKSHEETS_OP, [held.id, units, keptIn, only ? [...only] : null] as never);
     return out === NO_WASM ? null : (out as { sets: [number, Uint8Array][]; changed: number[] });
+  }
+
+  /**
+   * The pdf package's exportPdf made from the module's copy of the drawing (pdf_write/gather.rs): the file, and what its
+   * notes are made of (pages scaled, characters written as ?, the kind of each picture left out). Null when the
+   * TypeScript makes it: no module or copy, an open symbol definition or viewport annotations (indexed as layers of
+   * their own), no units, or anything the module hands over. `opts` are exportPdf's, the version settled.
+   */
+  exportPdfHeld(opts: {
+    version: string;
+    layerIds?: readonly string[];
+    views?: readonly unknown[];
+    includeHiddenClasses?: boolean;
+    pageSize?: { width: number; height: number };
+    title?: string;
+  }): { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] } | null {
+    if (this.openDef !== null || this.openAnno !== null) return null;
+    const units = this.info.units;
+    if (typeof units !== "string") return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const out = wasm.call(EXPORT_PDF_OP, [held.id, units, opts] as never);
+    return out === NO_WASM ? null : (out as { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] });
   }
 
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {

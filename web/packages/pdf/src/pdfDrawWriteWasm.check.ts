@@ -1,4 +1,4 @@
-// Checks the PDF drawing's pure step in Rust (rust/src/write_draw.rs, operation 210, drawPagesTs) against write.ts's
+// Checks the PDF drawing's pure step in Rust (vwx/rust/src/pdf_write/write_draw.rs, operation 210, drawPagesTs) against write.ts's
 // drawPagesTs, to the bit, and the whole file (writePdf, operation 202) on the module's pages against writePdfTs on the
 // TypeScript's. Run from web/:
 //   npx tsx packages/pdf/src/pdfDrawWriteWasm.check.ts

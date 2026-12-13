@@ -8,9 +8,9 @@
 //! 206 (see write.rs) are probes: 203 runs a list of PdfText calls in order (see `script`), 204 glyphWidth, 205
 //! winAnsiExtraNames, 206 cyrillicName. Nothing is routed: the drawing's port calls PdfText here directly.
 
-use crate::pdf_text_data::{CJK_SYMBOLS, GLYPH_NAMES, HELVETICA_BOLD_WIDTH_PAIRS, HELVETICA_WIDTH_PAIRS, SYMBOL_GLYPHS, WIN_ANSI_EXTRA};
-use crate::pdf_text_gb::{GB1_NOT_JAPAN1, GB1_UNMAPPED};
-use crate::util;
+use super::pdf_text_data::{CJK_SYMBOLS, GLYPH_NAMES, HELVETICA_BOLD_WIDTH_PAIRS, HELVETICA_WIDTH_PAIRS, SYMBOL_GLYPHS, WIN_ANSI_EXTRA};
+use super::pdf_text_gb::{GB1_NOT_JAPAN1, GB1_UNMAPPED};
+use super::util;
 use rodeo_format::{js, Obj, Value};
 use std::collections::{BTreeSet, HashMap};
 use std::sync::OnceLock;

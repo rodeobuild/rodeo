@@ -307,8 +307,82 @@ interface Ctx {
  * one: A4, or the paper size when one is given.
  */
 export function exportPdf(doc: VwxDocument, opts: PdfOptions = {}): Uint8Array {
+  const held = exportPdfHeld(doc, opts);
+  if (held) return held;
   const [pages, images, title, version, textFonts, groups] = drawPdf(doc, opts);
   return writePdfTs(pages, images, title, version, textFonts, groups);
+}
+
+/** What vwx.wasm gives back for exportPdf made from its copy of the drawing (Model.exportPdfHeld). */
+interface HeldPdf {
+  bytes: Uint8Array;
+  scaled: number;
+  unwritten: number;
+  leftOut: string[];
+}
+
+/** A document whose module can make the PDF itself (the vwx package's Model). */
+interface HoldsPdf {
+  exportPdfHeld(opts: object): HeldPdf | null;
+}
+
+/**
+ * The fewest objects a drawing has for exportPdf to go to the module: below it the TypeScript is as fast or faster
+ * (measured in pdfHeldExport.check.ts: 1.03 to 2.4 times faster in the module from 300 objects, up to 0.01 ms slower
+ * under 50).
+ */
+const HELD_MIN_OBJECTS = 300;
+
+/**
+ * exportPdf made in one call by vwx.wasm from its own copy of the drawing (rust/src/pdf_write/gather.rs): the same
+ * bytes and notes, with nothing gathered crossing over. It goes there only when that is faster: the module has the
+ * drawing's object index built already (an edit drops it, and building it costs more than the TypeScript's whole
+ * export, whose index the editor keeps up to date), and the drawing has HELD_MIN_OBJECTS objects. `always` sends it
+ * whatever the drawing (the checks). Null when the TypeScript makes it: a document that isn't a Model, a version it
+ * doesn't write (drawPdf says so), or anything the module hands over.
+ */
+export function exportPdfHeld(doc: VwxDocument, opts: PdfOptions, always = false): Uint8Array | null {
+  const version = opts.version ?? PDF_DEFAULT;
+  if (!PDF_VERSIONS.includes(version)) return null;
+  const holds = doc as unknown as Partial<HoldsPdf>;
+  if (typeof holds.exportPdfHeld !== "function") return null;
+  if (!always) {
+    let n = 0;
+    for (const l of doc.layers()) if ((n += doc.objects(l.id).length) >= HELD_MIN_OBJECTS) break;
+    if (n < HELD_MIN_OBJECTS) return null;
+  }
+  const held = holds.exportPdfHeld({
+    ...(always ? {} : { warmOnly: true }),
+    version,
+    ...(opts.layerIds !== undefined ? { layerIds: opts.layerIds } : {}),
+    ...(opts.views ? { views: opts.views } : {}),
+    ...(opts.includeHiddenClasses === true ? { includeHiddenClasses: true } : {}),
+    ...(opts.pageSize ? { pageSize: opts.pageSize } : {}),
+    ...(opts.title !== undefined ? { title: opts.title } : {}),
+  });
+  if (!held) return null;
+  pushNotes(opts, version, held.scaled, held.unwritten, held.leftOut);
+  return held.bytes;
+}
+
+/** drawPdf's notes: pages scaled to fit, characters written as ?, and the pictures left out (the kind of each). */
+function pushNotes(opts: PdfOptions, version: PdfVersion, scaled: number, unwritten: number, leftOut: readonly string[]): void {
+  if (scaled > 0) {
+    opts.notes?.push(
+      `${scaled === 1 ? "1 page is" : `${scaled} pages are`} larger than 200 inches, which PDF ${version} can't hold: ${scaled === 1 ? "it is" : "they are"} scaled to fit, so ${scaled === 1 ? "it prints" : "they print"} smaller`,
+    );
+  }
+  if (unwritten > 0) {
+    const n = unwritten;
+    opts.notes?.push(
+      `${n === 1 ? "1 character is" : `${n} characters are`} in no font Rodeo writes (such as Arabic, Hebrew or emoji), so ${n === 1 ? "it is" : "they are"} written as ?`,
+    );
+  }
+  if (leftOut.length > 0) {
+    const n = leftOut.length;
+    const kinds = [...new Set(leftOut)].join(", ");
+    opts.notes?.push(`${n === 1 ? "1 picture is" : `${n} pictures are`} left out of the PDF (${kinds})`);
+  }
 }
 
 /** What exportPdf has drawn, as writePdfTs takes it: the pages, the images, the title, the version, the text fonts, the layers. */
@@ -330,24 +404,7 @@ export function drawPdf(doc: VwxDocument, opts: PdfOptions = {}): PdfParts {
   if (ctx.text.wantsCn) ({ ctx, pages } = drawPagesTs(data, specs, opts.pageSize, options, "CN"));
   if (pages.length === 0) pages.push(blankPage(opts.pageSize));
   const scaled = hasUserUnit(version) ? 0 : pages.filter((p) => Math.max(p.width, p.height) > MAX_PAGE_PT).length;
-  if (scaled > 0) {
-    opts.notes?.push(
-      `${scaled === 1 ? "1 page is" : `${scaled} pages are`} larger than 200 inches, which PDF ${version} can't hold: ${scaled === 1 ? "it is" : "they are"} scaled to fit, so ${scaled === 1 ? "it prints" : "they print"} smaller`,
-    );
-  }
-  if (ctx.text.unwritten > 0) {
-    const n = ctx.text.unwritten;
-    opts.notes?.push(
-      `${n === 1 ? "1 character is" : `${n} characters are`} in no font Rodeo writes (such as Arabic, Hebrew or emoji), so ${n === 1 ? "it is" : "they are"} written as ?`,
-    );
-  }
-  if (ctx.picturesLeftOut.size > 0) {
-    const n = ctx.picturesLeftOut.size;
-    const kinds = [...new Set(ctx.picturesLeftOut.values())].join(", ");
-    opts.notes?.push(
-      `${n === 1 ? "1 picture is" : `${n} pictures are`} left out of the PDF (${kinds})`,
-    );
-  }
+  pushNotes(opts, version, scaled, ctx.text.unwritten, [...ctx.picturesLeftOut.values()]);
   // the layers the pages draw, as PDF layers in the drawing's layer order
   // (PDF 1.4 has no layers: its file has none, as before layers were written, and says nothing of it)
   const groups = [...ctx.usedGroups].map((id) => ctx.groups.get(id)!).sort((a, b) => a.order - b.order);

@@ -8,7 +8,7 @@
 //!     groups: [{ id, key, name }] }
 //! Operation 201 is infoString(text).
 
-use crate::util;
+use super::util;
 use rodeo_format::{js, Value};
 
 /// largest page side most viewers accept, in user units (200 in)
@@ -19,9 +19,9 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
     match op {
         202 => Ok(Value::Bytes(write_pdf(input)?)),
         201 => Ok(Value::Str(info_string(&text(input.at(0))?))),
-        203..=206 => crate::pdf_text::probe(op, input),
-        207 | 208 => crate::write_image::call(op, input),
-        210..=229 => crate::write_draw::call(op, input),
+        203..=206 => super::pdf_text::probe(op, input),
+        207 | 208 => super::write_image::call(op, input),
+        210..=229 => super::write_draw::call(op, input),
         _ => Err(format!("no operation {op}")),
     }
 }
@@ -131,7 +131,7 @@ fn escape_byte(b: u32, out: &mut String) {
 
 /// write.ts's num: up to 3 decimals, trailing zeros stripped; NaN and infinities give "0".
 fn num(v: f64) -> String {
-    crate::write_draw::num(v)
+    super::write_draw::num(v)
 }
 
 /// `${n}` for a JavaScript number.
@@ -145,7 +145,7 @@ fn has_user_unit(version: &str) -> bool {
 }
 
 /// One object of the file.
-enum Obj {
+pub(crate) enum Obj {
     /// the object's text, written as it is
     Text(String),
     /// a content stream: `<< /Length n >>`
@@ -154,27 +154,27 @@ enum Obj {
     Dict(String, Vec<u8>),
 }
 
-struct Page {
-    width: f64,
-    height: f64,
-    content: String,
-    states: Vec<(String, String)>,
-    shadings: Vec<(String, String)>,
-    images: Vec<String>,
-    fonts: Vec<String>,
-    groups: Vec<String>,
+pub(crate) struct Page {
+    pub(crate) width: f64,
+    pub(crate) height: f64,
+    pub(crate) content: String,
+    pub(crate) states: Vec<(String, String)>,
+    pub(crate) shadings: Vec<(String, String)>,
+    pub(crate) images: Vec<String>,
+    pub(crate) fonts: Vec<String>,
+    pub(crate) groups: Vec<String>,
 }
 
-struct Image {
-    dict: String,
-    data: Vec<u8>,
-    smask: Option<(String, Vec<u8>)>,
+pub(crate) struct Image {
+    pub(crate) dict: String,
+    pub(crate) data: Vec<u8>,
+    pub(crate) smask: Option<(String, Vec<u8>)>,
 }
 
-struct Group {
-    id: String,
-    key: String,
-    name: String,
+pub(crate) struct Group {
+    pub(crate) id: String,
+    pub(crate) key: String,
+    pub(crate) name: String,
 }
 
 /// Replaces each `%%k%%` (k digits) with `base + k`, as write.ts's refs does.
@@ -247,6 +247,11 @@ pub fn write_pdf(input: &Value) -> Result<Vec<u8>, String> {
         .map(|g| Ok(Group { id: text(g.get("id"))?, key: text(g.get("key"))?, name: text(g.get("name"))? }))
         .collect::<Result<_, String>>()?;
 
+    write_parts(pages, images, &title, &version, &roots, font_list, &groups)
+}
+
+/// writePdf on its parts already read: the file's objects, cross-reference table and trailer.
+pub(crate) fn write_parts(pages: Vec<Page>, images: Vec<Image>, title: &str, version: &str, roots: &[(String, f64)], font_list: Vec<Obj>, groups: &[Group]) -> Result<Vec<u8>, String> {
     // Object numbers: 1 catalog, 2 page tree, 3 font, then page and content for each page, then each image and its
     // soft mask, then the bold, oblique and bold oblique fonts, then the extra text fonts, then one optional content
     // group (layer) each, then info.
@@ -365,7 +370,7 @@ pub fn write_pdf(input: &Value) -> Result<Vec<u8>, String> {
             other => other,
         });
     }
-    for g in &groups {
+    for g in groups {
         objects.push(Obj::Text(format!("<< /Type /OCG /Name {} >>", info_string(&g.name))));
     }
     let title_entry = if title.is_empty() { String::new() } else { format!(" /Title {}", info_string(&title)) };

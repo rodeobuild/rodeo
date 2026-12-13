@@ -591,7 +591,10 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: us
         None => false,
     };
     // a text's placement comes from its cached box (cachedTextPlacement reads nothing else of a record)
-    let cached = if ty == TEXT { cached_text_placement(&t.geo(c, 1, 2))? } else { None };
+    // cachedTextPlacement answers nothing unless the text's holder is a text box (type 5): looked at first, so a text on a
+    // layer doesn't copy the layer's every child into its Rec (t.geo's holders carry their children), which made the
+    // index quadratic in a layer's texts
+    let cached = if ty == TEXT && t.parent_of(c).map(|p| t.ty(p)) == Some(5) { cached_text_placement(&t.geo(c, 1, 2))? } else { None };
     let (m, clip) = match (&f.sheet, on_sheet) {
         (Some((sm, sclip)), true) => (*sm, Some(sclip.clone())),
         _ => (
@@ -845,7 +848,12 @@ fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> R<V
 
 /// The index of every layer for `units`, built once and kept in the Doc (until the drawing's records change, or it is
 /// asked for in other units).
-fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<Value>>>> {
+/// Whether the drawing's object index for `units` is built and kept (index_of answers without building it).
+pub(crate) fn index_is_built(doc: &Doc<'_, '_>, units: &str) -> bool {
+    matches!(doc.memo.index.borrow().as_ref(), Some((u, _)) if u.as_deref() == Some(units))
+}
+
+pub(crate) fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<Value>>>> {
     if let Some((u, idx)) = doc.memo.index.borrow().as_ref() {
         if u.as_deref() == units {
             return idx.clone();
