@@ -2,9 +2,14 @@
 // eave line, two cheeks rise from the roof's top surface to its eaves, and its roof runs back into the
 // main slope. A Gable dormer has a ridge running back up the slope with a valley either side, each
 // valley where its side plane meets the main slope; a Shed dormer has one plane, shallower than the
-// slope, that meets the main slope along a horizontal line higher up. The dormer is one solid whose
-// floor lies on the roof's top surface, so the roof is not opened under it: the roof is not opened
-// under a dormer yet.
+// slope, that meets the main slope along a horizontal line higher up.
+//
+// The dormer's walls are closed solids of their own: a front wall of its Wall thickness with the window
+// cut through it (a bottom piece, two piers and a head piece), and a cheek each side. Its roof is a plate
+// of 60 mm (measured straight down) with its top and underside, and an overhang past the front wall and the
+// cheeks. Under it the main roof is cut open: the opening is the inside of the walls, from the front wall's
+// inner face back to where the dormer's underside meets the main roof's underside, cut through the top and
+// the underside of the slope with its walls closed. If the cut could not be closed, the roof stays whole.
 //
 // Levels: the roof's top at the eave is top0 and a slope at pitch p stands at top0 + d tan p at plan
 // distance d in from its eave line. The dormer's Height is measured from the roof surface at its front
@@ -12,7 +17,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "../../app/geom.ts";
-import { planLine, type Face, type PlanItem } from "./kit.ts";
+import earcut from "earcut";
+import { planLine, volume, type Face, type PlanItem } from "./kit.ts";
 
 export type DormerForm = "Gable" | "Shed";
 
@@ -30,6 +36,10 @@ export interface DormerRow {
   /** degrees, or null for the slope's pitch (Gable) or 10 (Shed) */
   pitch: number | null;
   window: boolean;
+  /** mm, how far the dormer's roof runs out past its front wall and its cheeks */
+  overhang: number;
+  /** mm, the thickness of the front wall and the cheeks */
+  wall: number;
 }
 
 /** The roof a dormer stands on, from roof.ts. */
@@ -46,6 +56,8 @@ export interface DormerRoof {
   readonly tanOf: (e: number) => number;
   /** the roof's solid, without its gable walls */
   readonly solid: readonly Face[];
+  /** mm, the roof's underside is this far straight down under its top (its plumb thickness) */
+  readonly plumb: number;
   /** the highest point of the roof, mm */
   readonly ridge: number;
 }
@@ -62,9 +74,20 @@ export interface DormerBuild {
   readonly plan: PlanItem[];
   /** the faces by role: "Dormer Roof", "Dormer Wall", "Dormer Window", "Dormer Glass" */
   readonly parts: Record<string, Face[]>;
+  /** the top faces of the dormer roofs, for the covering area */
+  readonly roofTop: Face[];
+  /** the main roof with each dormer's opening cut through it, or null when none is cut (a dormer with no opening, or a cut that can't be closed) */
+  readonly roofSolid: Face[] | null;
+  /** mm2, the area of the main roof's top the openings take */
+  readonly removedArea: number;
 }
 
 const DEFAULT_SETBACK = 600;
+const DEFAULT_OVERHANG = 150;
+/** the dormer's walls' thickness, mm */
+const DEFAULT_WALL = 150;
+/** the dormer roof's thickness, measured straight down */
+const ROOF_THICK = 60;
 const SHED_PITCH = 10;
 /** the window's width as a share of the dormer's width, centred */
 const WINDOW_SHARE = 0.6;
@@ -73,11 +96,10 @@ const SILL = 0.3;
 const HEAD = 0.8;
 /** the window's frame, mm across its sash, and how far it sits back in the wall */
 const FRAME = 50;
-const POCKET = 100;
 const GLASS = 6;
 
 const HINT =
-  'Dormers takes rows such as "2 | 2000 | 1800 | 900 | Gable": the edge, its centre along the edge, the width, the height (mm), and the form, Gable or Shed; then optionally the setback, the pitch in degrees and the window (yes or no), one row per dormer, rows separated by ";".';
+  'Dormers takes rows such as "2 | 2000 | 1800 | 900 | Gable": the edge, its centre along the edge, the width, the height (mm), and the form, Gable or Shed; then optionally the setback, the pitch in degrees, the window (yes or no), the overhang (mm, default 150) and the wall thickness (mm, default 150), one row per dormer, rows separated by ";".';
 
 /** The dormers the text names, in order; a string with the reason when it can't be read. */
 export function parseDormers(typed: string, count: number): DormerRow[] | string {
@@ -85,7 +107,7 @@ export function parseDormers(typed: string, count: number): DormerRow[] | string
   for (const line of typed.split(/[;\n]+/)) {
     if (line.trim() === "") continue;
     const c = line.split("|").map((x) => x.trim());
-    if (c.length < 5 || c.length > 8) return HINT;
+    if (c.length < 5 || c.length > 10) return HINT;
     const num = (x: string | undefined): number | null => (x !== undefined && /^\d+(\.\d+)?$/.test(x) ? Number(x) : null);
     const edge = num(c[0]);
     const at = num(c[1]);
@@ -99,7 +121,11 @@ export function parseDormers(typed: string, count: number): DormerRow[] | string
     if (at === null || !width || !height || !form || setback === null) return HINT;
     if (pitch !== null && (pitch < 5 || pitch > 75)) return "A dormer's pitch is from 5 to 75 degrees.";
     if (win !== "yes" && win !== "no") return HINT;
-    rows.push({ edge, at, width, height, form, setback, pitch, window: win === "yes" });
+    const overhang = c[8] === undefined || c[8] === "" ? DEFAULT_OVERHANG : num(c[8]);
+    if (overhang === null) return HINT;
+    const wall = c[9] === undefined || c[9] === "" ? DEFAULT_WALL : num(c[9]);
+    if (wall === null || wall < 50) return HINT;
+    rows.push({ edge, at, width, height, form, setback, pitch, window: win === "yes", overhang, wall });
   }
   return rows;
 }
@@ -137,6 +163,16 @@ function faceFrom(points: readonly V[], ref: V, sign: 1 | -1): number[] {
   const c = [0, 1, 2].map((k) => points.reduce((s, p) => s + p[k], 0) / points.length);
   const side = sign * (nx * (c[0] - ref[0]) + ny * (c[1] - ref[1]) + nz * (c[2] - ref[2]));
   return (side < 0 ? [...points].reverse() : points).flatMap((p) => [p[0], p[1], p[2]]);
+}
+
+/** A face whose normal points up (up) or down, from the order of its corners seen from above. */
+function facing(points: readonly V[], up: boolean): number[] {
+  let nz = 0;
+  points.forEach((p, i) => {
+    const q = points[(i + 1) % points.length];
+    nz += p[0] * q[1] - q[0] * p[1];
+  });
+  return ((nz > 0) === up ? points : [...points].reverse()).flatMap((p) => [p[0], p[1], p[2]]);
 }
 
 /** A box of the given corners' ranges, its faces out. */
@@ -195,6 +231,9 @@ function worldOf(f: { o: Pt; along: Pt; inward: Pt }): (u: number, d: number, z:
 
 interface Dormer {
   readonly parts: Record<string, number[][]>;
+  readonly roofTop: number[][];
+  /** the plan outline of the opening cut through the main roof under the dormer, or empty */
+  readonly opening: Pt[];
   readonly plan: PlanItem[];
   readonly footprint: Pt[];
   readonly top: number;
@@ -204,27 +243,45 @@ interface Dormer {
   readonly problem: string | null;
 }
 
+/** A closed prism of a convex outline: the caps at each depth, and a side quad for each edge. */
+function prismOf(front: readonly V[], back: readonly V[]): number[][] {
+  const all = [...front, ...back];
+  const ref = centroidOf(all);
+  const faces: number[][] = [faceFrom(front, ref, 1), faceFrom(back, ref, 1)];
+  front.forEach((p, i) => {
+    const j = (i + 1) % front.length;
+    faces.push(faceFrom([p, front[j], back[j], back[i]], ref, 1));
+  });
+  return faces;
+}
+
+function centroidOf(points: readonly V[]): V {
+  return [0, 1, 2].map((k) => points.reduce((s, p) => s + p[k], 0) / points.length) as V;
+}
+
+type WallZ = "bottom" | "sill" | "head" | "top";
+
 function dormerOf(row: DormerRow, index: number, site: DormerSite, roof: DormerRoof): Dormer {
   const n = `Dormer ${index + 1}`;
-  const fail = (why: string): Dormer => ({ parts: {}, plan: [], footprint: [], top: -Infinity, u0: 0, u1: 0, e: site.e, problem: `${n}: ${why}` });
+  const fail = (why: string): Dormer => ({ parts: {}, roofTop: [], opening: [], plan: [], footprint: [], top: -Infinity, u0: 0, u1: 0, e: site.e, problem: `${n}: ${why}` });
   if (roof.gables.has(site.e)) return fail(`edge ${row.edge} is a gable, so it has no slope to stand on.`);
   const tE = roof.tanOf(site.e);
   const h = row.width / 2;
   const F = row.setback;
+  const W = row.wall;
   const f = frameAt(roof, site);
   const at = worldOf(f);
   const TF = roof.top0 + tE * F;
   const zF = TF + row.height;
+  if (h <= W) return fail(`it is ${row.width} mm wide, too narrow for walls ${W} mm thick.`);
   let tD: number;
-  let dc = 0;
-  let dr = 0;
   let zA = zF;
   let dh = 0;
   let zH = zF;
+  let dr = 0;
   if (row.form === "Gable") {
     tD = Math.tan(((row.pitch ?? Math.atan(tE) * 180 / Math.PI) * Math.PI) / 180);
     zA = zF + tD * h;
-    dc = (zF - roof.top0) / tE;
     dr = (zA - roof.top0) / tE;
   } else {
     tD = Math.tan(((row.pitch ?? SHED_PITCH) * Math.PI) / 180);
@@ -235,11 +292,23 @@ function dormerOf(row: DormerRow, index: number, site: DormerSite, roof: DormerR
   const top = row.form === "Gable" ? zA : zH;
   if (top > roof.ridge + 1e-6) return fail("it rises above the roof's ridge.");
 
-  // the footprint in plan, which must lie on this slope: no hip, ridge or valley of the roof crossed
+  // the roof's underside, the top less ROOF_THICK: the walls stand up to it. bz is the main slope's top.
+  const topAt = (u: number, d: number): number => (row.form === "Gable" ? zA - tD * Math.abs(u) : zF + tD * (d - F)) - ROOF_THICK;
+  const bz = (d: number): number => roof.top0 + tE * d;
+  // where the underside at u meets the main slope: the cheek's back
+  const backAt = (u: number): number => (row.form === "Gable" ? (topAt(u, F) - roof.top0) / tE : (zF - ROOF_THICK - roof.top0 - tD * F) / (tE - tD));
+
+  // the roof reaches out past the front wall and the cheeks by the overhang, so its outline is that far out
+  const ov = row.overhang;
+  const ho = h + ov;
+  const Fo = F - ov;
+  const zRoof = (u: number): number => zA - tD * Math.abs(u);
+  const dcO = (zRoof(ho) - roof.top0) / tE;
   const footprint: Pt[] =
     row.form === "Gable"
-      ? [at(-h, F, 0), at(h, F, 0), at(h, dc, 0), at(0, dr, 0), at(-h, dc, 0)].map((v) => ({ x: v[0], y: v[1] }))
-      : [at(-h, F, 0), at(h, F, 0), at(h, dh, 0), at(-h, dh, 0)].map((v) => ({ x: v[0], y: v[1] }));
+      ? [at(-ho, Fo, 0), at(ho, Fo, 0), at(ho, dcO, 0), at(0, dr, 0), at(-ho, dcO, 0)].map((v) => ({ x: v[0], y: v[1] }))
+      : [at(-ho, Fo, 0), at(ho, Fo, 0), at(ho, dh, 0), at(-ho, dh, 0)].map((v) => ({ x: v[0], y: v[1] }));
+  // the footprint in plan, which must lie on this slope: no hip, ridge or valley of the roof crossed
   const plans = slopePlans(roof, site.e);
   const samples: Pt[] = [];
   footprint.forEach((p, i) => {
@@ -247,102 +316,121 @@ function dormerOf(row: DormerRow, index: number, site: DormerSite, roof: DormerR
     samples.push(p, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
   });
   if (!samples.every((p) => plans.some((poly) => inPlan(p, poly)))) return fail("it runs past this slope's edges or over a hip, ridge or valley of the roof.");
+  if (backAt(h) <= F + W || backAt(h - W) <= F + W) return fail("it is too low for its walls to stand on the slope: make it taller.");
 
-  const sh = row.window ? WINDOW_SHARE / 2 * row.width : 0;
+  // the opening cut through the main roof under the dormer: the inner width, from the front wall's inner face back
+  // to where the dormer's ceiling (its roof's underside) meets the main roof's underside
+  const hi = h - W;
+  const dIn = (u: number): number => (row.form === "Gable" ? (topAt(u, F) - roof.top0 + roof.plumb) / tE : (zF - ROOF_THICK - roof.top0 - tD * F + roof.plumb) / (tE - tD));
+  const ringAt = (u: number, d: number): Pt => ({ x: at(u, d, 0)[0], y: at(u, d, 0)[1] });
+  const opening: Pt[] =
+    dIn(hi) > F + W
+      ? row.form === "Gable"
+        ? [ringAt(-hi, F + W), ringAt(hi, F + W), ringAt(hi, dIn(hi)), ringAt(0, dIn(0)), ringAt(-hi, dIn(hi))]
+        : [ringAt(-hi, F + W), ringAt(hi, F + W), ringAt(hi, dIn(hi)), ringAt(-hi, dIn(hi))]
+      : [];
+
+  const sh = row.window ? (WINDOW_SHARE / 2) * row.width : 0;
   const sill = TF + SILL * row.height;
   const head = TF + HEAD * row.height;
   if (row.window && head - sill < 2 * FRAME + 50) return fail("it is too low for its window: make it taller, or set the window to no.");
+  if (row.window && (sill <= bz(F + W) + 50 || head + 50 > topAt(sh, F))) return fail("it is too low for its window: make it taller, or set the window to no.");
 
-  const floor: V[] = row.form === "Gable" ? [at(-h, F, TF), at(h, F, TF), at(h, dc, zF), at(0, dr, zA), at(-h, dc, zF)] : [at(-h, F, TF), at(h, F, TF), at(h, dh, zH), at(-h, dh, zH)];
-  const frontTopW: V[] = row.form === "Gable" ? [at(-h, F, zF), at(h, F, zF), at(0, F, zA)] : [at(-h, F, zF), at(h, F, zF)];
-  const bodyPts: V[] = [...floor, ...frontTopW];
-  const inside: V = [0, 1, 2].map((k) => bodyPts.reduce((s, p) => s + p[k], 0) / bodyPts.length) as V;
-
-  const roofFaces: number[][] = [];
+  // the front wall: a closed solid for each piece, each a prism from the wall's outer face (depth F) to its
+  // inner face (F + W). Its bottom is the main slope, its top the roof's underside. A window is a gap through it.
+  const zAt = (k: WallZ, u: number, d: number): number => (k === "bottom" ? bz(d) : k === "sill" ? sill : k === "head" ? head : topAt(u, d));
+  const slab = (list: readonly [number, WallZ][]): number[][] => {
+    const front = list.map(([u, k]) => at(u, F, zAt(k, u, F)));
+    const back = list.map(([u, k]) => at(u, F + W, zAt(k, u, F + W)));
+    return prismOf(front, back);
+  };
+  const apex: [number, WallZ][] = row.form === "Gable" ? [[0, "top"]] : [];
   const wallFaces: number[][] = [];
   const windowFaces: number[][] = [];
   const glassFaces: number[][] = [];
-
-  // the front wall: a rectangle with a gable above it for a Gable, and a window cut through it
-  const zt = (u: number): number => (row.form === "Gable" ? zF + tD * (h - Math.abs(u)) : zF);
-  const frontTop: V[] = row.form === "Gable" ? [at(h, F, zF), at(0, F, zA), at(-h, F, zF)] : [at(h, F, zF), at(-h, F, zF)];
-  // a window puts corners on the front top edge, which the roof planes and the cheeks share
   if (!row.window) {
-    wallFaces.push(faceFrom([at(-h, F, TF), at(h, F, TF), ...frontTop], inside, 1));
+    wallFaces.push(...slab([[-h, "bottom"], [h, "bottom"], [h, "top"], ...apex, [-h, "top"]]));
   } else {
-    // the bottom under the sill, two sides beside the opening, and the top above its head
-    wallFaces.push(faceFrom([at(-h, F, TF), at(h, F, TF), at(h, F, sill), at(sh, F, sill), at(-sh, F, sill), at(-h, F, sill)], inside, 1));
-    for (const s of [-1, 1]) {
-      const edgeU = s * h;
-      const innerU = s * sh;
-      wallFaces.push(faceFrom([at(innerU, F, sill), at(edgeU, F, sill), at(edgeU, F, zt(edgeU)), at(innerU, F, zt(innerU)), at(innerU, F, head)], inside, 1));
-    }
-    const topPts: V[] = [at(-sh, F, head), at(sh, F, head), at(sh, F, zt(sh)), ...(row.form === "Gable" ? [at(0, F, zA)] : []), at(-sh, F, zt(sh))];
-    wallFaces.push(faceFrom(topPts, inside, 1));
-    // the opening: its reveals and the back of the pocket the glass sits in
-    const void0: V = at(0, F + POCKET / 2, (sill + head) / 2);
-    const reveal = (a: V, b: V, c: V, d: V): void => {
-      wallFaces.push(faceFrom([a, b, c, d], void0, -1));
-    };
-    reveal(at(-sh, F, sill), at(sh, F, sill), at(sh, F + POCKET, sill), at(-sh, F + POCKET, sill));
-    reveal(at(-sh, F, head), at(-sh, F + POCKET, head), at(sh, F + POCKET, head), at(sh, F, head));
-    reveal(at(-sh, F, sill), at(-sh, F + POCKET, sill), at(-sh, F + POCKET, head), at(-sh, F, head));
-    reveal(at(sh, F, sill), at(sh, F, head), at(sh, F + POCKET, head), at(sh, F + POCKET, sill));
-    wallFaces.push(faceFrom([at(-sh, F + POCKET, sill), at(sh, F + POCKET, sill), at(sh, F + POCKET, head), at(-sh, F + POCKET, head)], void0, -1));
-    // the frame, flush with the wall, and the glass behind it
+    wallFaces.push(...slab([[-h, "bottom"], [h, "bottom"], [h, "sill"], [-h, "sill"]]));
+    wallFaces.push(...slab([[-h, "sill"], [-sh, "sill"], [-sh, "top"], [-h, "top"]]));
+    wallFaces.push(...slab([[sh, "sill"], [h, "sill"], [h, "top"], [sh, "top"]]));
+    wallFaces.push(...slab([[-sh, "head"], [sh, "head"], [sh, "top"], ...apex, [-sh, "top"]]));
+    // the window's frame, flush with both faces of the wall, and the glass pane in its middle
     const inner = sh - FRAME;
     const innerSill = sill + FRAME;
     const innerHead = head - FRAME;
-    windowFaces.push(...boxFaces(-sh, -inner, F, F + POCKET, sill, head, at));
-    windowFaces.push(...boxFaces(inner, sh, F, F + POCKET, sill, head, at));
-    windowFaces.push(...boxFaces(-inner, inner, F, F + POCKET, sill, innerSill, at));
-    windowFaces.push(...boxFaces(-inner, inner, F, F + POCKET, innerHead, head, at));
-    glassFaces.push(...boxFaces(-inner, inner, F + POCKET - GLASS, F + POCKET, innerSill, innerHead, at));
+    windowFaces.push(...boxFaces(-sh, -inner, F, F + W, sill, head, at));
+    windowFaces.push(...boxFaces(inner, sh, F, F + W, sill, head, at));
+    windowFaces.push(...boxFaces(-inner, inner, F, F + W, sill, innerSill, at));
+    windowFaces.push(...boxFaces(-inner, inner, F, F + W, innerHead, head, at));
+    glassFaces.push(...boxFaces(-inner, inner, F + W / 2 - GLASS / 2, F + W / 2 + GLASS / 2, innerSill, innerHead, at));
   }
 
-  // the cheeks, one each side, from the roof surface up to the eaves
+  // the cheeks, one each side: a wedge of the wall's thickness, from the front wall's inner face back to the
+  // main slope, its top the roof's underside and its bottom the slope
   for (const s of [-1, 1]) {
-    // the sill corner, where the window meets the cheek's front edge, is a corner of the cheek too
-    const sillCorner: V[] = row.window ? [at(s * h, F, sill)] : [];
-    const back: V = row.form === "Gable" ? at(s * h, dc, zF) : at(s * h, dh, zH);
-    const tri: V[] = [at(s * h, F, TF), ...sillCorner, at(s * h, F, zF), back];
-    wallFaces.push(faceFrom(tri, inside, 1));
+    const uo = s * h;
+    const ui = s * (h - W);
+    const dO = backAt(uo);
+    const dI = backAt(ui);
+    const A = at(uo, F + W, bz(F + W));
+    const B = at(uo, F + W, topAt(uo, F + W));
+    const C = at(uo, dO, bz(dO));
+    const A2 = at(ui, F + W, bz(F + W));
+    const B2 = at(ui, F + W, topAt(ui, F + W));
+    const C2 = at(ui, dI, bz(dI));
+    const ref = centroidOf([A, B, C, A2, B2, C2]);
+    wallFaces.push(faceFrom([A, B, B2, A2], ref, 1));
+    wallFaces.push(faceFrom([A, B, C], ref, 1));
+    wallFaces.push(faceFrom([A2, B2, C2], ref, 1));
+    wallFaces.push(faceFrom([B, C, C2, B2], ref, 1));
+    wallFaces.push(faceFrom([A, A2, C2, C], ref, 1));
   }
-  // the roof: the two side planes of a Gable, or the one plane of a Shed, out of the main slope's top
-  if (row.form === "Gable") {
-    for (const s of [-1, 1]) {
-      // the front edge takes the corner the window puts on it, where its top meets the gable
-      const frontEdge: V[] = s < 0 ? [at(-h, F, zF), ...(row.window ? [at(-sh, F, zt(-sh))] : []), at(0, F, zA)] : [at(0, F, zA), ...(row.window ? [at(sh, F, zt(sh))] : []), at(h, F, zF)];
-      const backEdge: V[] = s < 0 ? [at(0, dr, zA), at(-h, dc, zF)] : [at(h, dc, zF), at(0, dr, zA)];
-      roofFaces.push(faceFrom([...frontEdge, ...backEdge], inside, 1));
-    }
-  } else {
-    const frontEdge: V[] = row.window ? [at(-h, F, zF), at(-sh, F, zF), at(sh, F, zF), at(h, F, zF)] : [at(-h, F, zF), at(h, F, zF)];
-    roofFaces.push(faceFrom([...frontEdge, at(h, dh, zH), at(-h, dh, zH)], inside, 1));
-  }
-  // the floor, on the roof's top surface, closing the dormer's underside
-  wallFaces.push(faceFrom(floor, inside, 1));
 
-  const P = (v: V): Pt => ({ x: v[0], y: v[1] });
-  const plan: PlanItem[] = [];
-  const line = (a: V, b: V): void => {
-    plan.push(planLine(P(a), P(b), { weight: 0.18 }));
-  };
-  line(at(-h, F, 0), at(h, F, 0));
+  // the roof: a plate of ROOF_THICK on the side planes of a Gable or the one plane of a Shed, out past the
+  // front wall and the cheeks by the overhang. Its top meets the main slope along the valleys.
+  const under = (v: V): V => [v[0], v[1], v[2] - ROOF_THICK];
+  const tops: V[][] = [];
+  const rimEdges: number[][] = [];
   if (row.form === "Gable") {
-    line(at(-h, F, 0), at(-h, dc, 0));
-    line(at(h, F, 0), at(h, dc, 0));
-    line(at(-h, dc, 0), at(0, dr, 0));
-    line(at(h, dc, 0), at(0, dr, 0));
-    line(at(0, F, 0), at(0, dr, 0));
+    const zO = zRoof(ho);
+    tops.push([at(-ho, Fo, zO), at(0, Fo, zA), at(0, dr, zA), at(-ho, dcO, zO)]);
+    rimEdges.push([0, 2, 3]);
+    tops.push([at(0, Fo, zA), at(ho, Fo, zO), at(ho, dcO, zO), at(0, dr, zA)]);
+    rimEdges.push([0, 1, 2]);
   } else {
-    line(at(-h, F, 0), at(-h, dh, 0));
-    line(at(h, F, 0), at(h, dh, 0));
-    line(at(-h, dh, 0), at(h, dh, 0));
+    tops.push([at(-ho, Fo, zF + tD * (Fo - F)), at(ho, Fo, zF + tD * (Fo - F)), at(ho, dh, zH), at(-ho, dh, zH)]);
+    rimEdges.push([0, 1, 2, 3]);
   }
+  const roofRef = centroidOf(tops.flatMap((t) => t.flatMap((p) => [p, under(p)])));
+  const roofFaces: number[][] = [];
+  const roofTop: number[][] = [];
+  for (const t of tops) {
+    roofTop.push(facing(t, true));
+    roofFaces.push(facing(t, true));
+    roofFaces.push(facing(t.map(under), false));
+  }
+  tops.forEach((t, i) => {
+    for (const e of rimEdges[i]) {
+      const a = t[e];
+      const b = t[(e + 1) % t.length];
+      const quad = [a, b, under(b), under(a)];
+      // a rim is steep: away from the plate's middle, judged across the plan only
+      roofFaces.push(faceFrom(quad, [roofRef[0], roofRef[1], quad.reduce((z, q) => z + q[2], 0) / 4], 1));
+    }
+  });
+
+  const plan: PlanItem[] = [];
+  footprint.forEach((p, i) => {
+    const q = footprint[(i + 1) % footprint.length];
+    plan.push(planLine(p, q, { weight: 0.18 }));
+  });
+  if (row.form === "Gable") plan.push(planLine({ x: at(0, Fo, 0)[0], y: at(0, Fo, 0)[1] }, { x: at(0, dr, 0)[0], y: at(0, dr, 0)[1] }, { weight: 0.18 }));
 
   return {
     parts: { "Dormer Roof": roofFaces, "Dormer Wall": wallFaces, "Dormer Window": windowFaces, "Dormer Glass": glassFaces },
+    roofTop,
+    opening,
     plan,
     footprint,
     top,
@@ -353,27 +441,164 @@ function dormerOf(row: DormerRow, index: number, site: DormerSite, roof: DormerR
   };
 }
 
+/** A plane through a face's first corner, its unit normal (n) and the corner (a). */
+interface Plane {
+  readonly n: readonly number[];
+  readonly a: readonly number[];
+}
+
+/** The plane of a planar face, from Newell's normal. */
+function planeOf(f: Face): Plane {
+  const count = f.length / 3;
+  const n = [0, 0, 0];
+  for (let i = 0; i < count; i++) {
+    const p = [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+    const j = (i + 1) % count;
+    const q = [f[3 * j], f[3 * j + 1], f[3 * j + 2]];
+    n[0] += (p[1] - q[1]) * (p[2] + q[2]);
+    n[1] += (p[2] - q[2]) * (p[0] + q[0]);
+    n[2] += (p[0] - q[0]) * (p[1] + q[1]);
+  }
+  const l = Math.hypot(n[0], n[1], n[2]);
+  return { n: n.map((v) => v / l), a: [f[0], f[1], f[2]] };
+}
+
+const zOn = (pl: Plane, p: Pt): number => pl.a[2] - (pl.n[0] * (p.x - pl.a[0]) + pl.n[1] * (p.y - pl.a[1])) / pl.n[2];
+
+/** A face's corners in plan. */
+const outlineOf = (f: Face): Pt[] => Array.from({ length: f.length / 3 }, (_, i) => ({ x: f[3 * i], y: f[3 * i + 1] }));
+
+/** The area of a planar face, mm2. */
+function areaOf(f: Face): number {
+  const count = f.length / 3;
+  const n = [0, 0, 0];
+  for (let i = 0; i < count; i++) {
+    const p = [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+    const j = (i + 1) % count;
+    const q = [f[3 * j], f[3 * j + 1], f[3 * j + 2]];
+    n[0] += (p[1] - q[1]) * (p[2] + q[2]);
+    n[1] += (p[2] - q[2]) * (p[0] + q[0]);
+    n[2] += (p[0] - q[0]) * (p[1] + q[1]);
+  }
+  return Math.hypot(n[0], n[1], n[2]) / 2;
+}
+
+/** Every directed edge of the solid is matched by its reverse, once each: the solid is closed. */
+function closedAll(fs: readonly Face[]): boolean {
+  const key = (f: Face, i: number): string => [f[3 * i], f[3 * i + 1], f[3 * i + 2]].map((v) => v.toFixed(3)).join(",");
+  const seen = new Map<string, number>();
+  for (const f of fs) {
+    const n = f.length / 3;
+    for (let i = 0; i < n; i++) {
+      const k = `${key(f, i)}>${key(f, (i + 1) % n)}`;
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
+  }
+  return [...seen.keys()].every((k) => {
+    const [a, b] = k.split(">");
+    return seen.get(k) === 1 && seen.get(`${b}>${a}`) === 1;
+  });
+}
+
+/** The plan area of a ring, mm2. */
+function planArea(ring: readonly Pt[]): number {
+  let s = 0;
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length];
+    s += p.x * q.y - q.x * p.y;
+  });
+  return Math.abs(s) / 2;
+}
+
+/**
+ * The main roof with each dormer's opening cut through it. The opening lies inside one top face and its
+ * underside, which take it as a hole; the opening's walls close it through the full thickness. The roof
+ * is returned with the area the opening takes from its top, or null when the cut can't be made closed,
+ * in which case the roof stays whole.
+ */
+export function openRoof(solid: readonly Face[], openings: readonly Pt[][], roof: DormerRoof): { faces: Face[]; removedArea: number } | null {
+  let faces: Face[] = [...solid];
+  let removedArea = 0;
+  const before = volume(faces);
+  let removedVolume = 0;
+  for (const ring of openings) {
+    if (ring.length < 3) continue;
+    const holds = (f: Face): boolean => planeOf(f).n[2] > 0.5 && ring.every((p) => inPlan(p, outlineOf(f)));
+    const tops = faces.flatMap((f, i) => (holds(f) ? [i] : []));
+    if (tops.length !== 1) return null;
+    const ti = tops[0];
+    const top = faces[ti];
+    const plT = planeOf(top);
+    const outline = outlineOf(top);
+    const key = (p: Pt): string => `${p.x.toFixed(3)},${p.y.toFixed(3)}`;
+    const outlineKey = outline.map(key).sort().join("|");
+    const unders = faces.flatMap((g, i) => (planeOf(g).n[2] < -0.5 && outlineOf(g).map(key).sort().join("|") === outlineKey ? [i] : []));
+    if (unders.length !== 1) return null;
+    const ui = unders[0];
+    const plU = planeOf(faces[ui]);
+    // the plumb the roof was built with, from its own underside
+    if (Math.abs(zOn(plT, outline[0]) - zOn(plU, outline[0]) - roof.plumb) > 1e-3) return null;
+
+    const all = [...outline, ...ring];
+    const tri = earcut(all.flatMap((p) => [p.x, p.y]), [outline.length]);
+    const T = (p: Pt): V => [p.x, p.y, zOn(plT, p)];
+    const Ub = (p: Pt): V => [p.x, p.y, zOn(plU, p)];
+    const newTop: number[][] = [];
+    const newUnder: number[][] = [];
+    let topArea = 0;
+    for (let k = 0; k < tri.length; k += 3) {
+      const pts = [all[tri[k]], all[tri[k + 1]], all[tri[k + 2]]];
+      const turn = (pts[1].x - pts[0].x) * (pts[2].y - pts[0].y) - (pts[1].y - pts[0].y) * (pts[2].x - pts[0].x);
+      if (Math.abs(turn) < 1e-9) continue;
+      const t3 = pts.map(T);
+      newTop.push(facing(t3, true));
+      newUnder.push(facing(pts.map(Ub), false));
+      topArea += areaOf(facing(t3, true));
+    }
+    const walls: number[][] = [];
+    const cx = ring.reduce((s, p) => s + p.x, 0) / ring.length;
+    const cy = ring.reduce((s, p) => s + p.y, 0) / ring.length;
+    ring.forEach((a, i) => {
+      const b = ring[(i + 1) % ring.length];
+      const quad: V[] = [T(a), T(b), Ub(b), Ub(a)];
+      const ref: V = [cx, cy, quad.reduce((s, q) => s + q[2], 0) / 4];
+      walls.push(faceFrom(quad, ref, -1));
+    });
+    removedArea += areaOf(top) - topArea;
+    removedVolume += planArea(ring) * roof.plumb;
+    faces = [...faces.filter((_, k) => k !== ti && k !== ui), ...newTop, ...newUnder, ...walls];
+  }
+  if (!closedAll(faces)) return null;
+  if (Math.abs(before - volume(faces) - removedVolume) > 1e-3 * Math.max(1, removedVolume)) return null;
+  return { faces, removedArea };
+}
+
 /**
  * The dormers' solids and plan lines, or the first reason one of them can't be made. Each row says its
  * Path edge and centre; `sites` is the same list, each dormer's place on the roof.
  */
 export function buildDormers(rows: readonly DormerRow[], sites: readonly DormerSite[], roof: DormerRoof): DormerBuild {
   const built = rows.map((row, i) => dormerOf(row, i, sites[i], roof));
-  for (const d of built) if (d.problem) return { problem: d.problem, plan: [], parts: {} };
+  for (const d of built) if (d.problem) return { problem: d.problem, plan: [], parts: {}, roofTop: [], roofSolid: null, removedArea: 0 };
   for (let i = 0; i < built.length; i++) {
     for (let j = i + 1; j < built.length; j++) {
       const a = built[i];
       const b = built[j];
-      if (a.e === b.e && a.u0 < b.u1 && b.u0 < a.u1) return { problem: `Dormers ${i + 1} and ${j + 1} overlap on edge ${rows[i].edge}.`, plan: [], parts: {} };
+      if (a.e === b.e && a.u0 < b.u1 && b.u0 < a.u1) return { problem: `Dormers ${i + 1} and ${j + 1} overlap on edge ${rows[i].edge}.`, plan: [], parts: {}, roofTop: [], roofSolid: null, removedArea: 0 };
     }
   }
   const parts: Record<string, Face[]> = {};
   const plan: PlanItem[] = [];
+  const roofTop: Face[] = [];
   for (const d of built) {
     for (const [role, faces] of Object.entries(d.parts)) parts[role] = [...(parts[role] ?? []), ...faces];
     plan.push(...d.plan);
+    roofTop.push(...d.roofTop);
   }
-  return { problem: null, plan, parts };
+  // the openings through the main roof: all or none, so a cut that fails leaves the whole roof
+  const openings = built.map((d) => d.opening).filter((o) => o.length >= 3);
+  const cut = openings.length ? openRoof(roof.solid, openings, roof) : null;
+  return { problem: null, plan, parts, roofTop, roofSolid: cut ? cut.faces : null, removedArea: cut ? cut.removedArea : 0 };
 }
 
 /** The dormer's centre on the roof: its Path edge's ring edge, and how far along it. */

@@ -9,11 +9,23 @@ import { valuesOf } from "./kind.ts";
 import { curvedWall, formatCut, pointAt, readyOf, tangentAt, type Cut, type Ready } from "./kinds/curvedWall.ts";
 import { frameOf, toLocal, toWorld } from "./curvedDoors.ts";
 
-/**
- * How near (mm) a curved end must be to a straight wall to join it: the Wall tool's join distance (6 px) at the usual
- * view of 0.15 px per mm. The follower has no view, so it uses this fixed distance.
- */
+/** The reach used until a view says otherwise: the Wall tool's 6 px at the usual 0.15 px per mm, 40 mm. */
 export const JOIN_REACH = 6 / 0.15;
+let reachMm = JOIN_REACH;
+
+/**
+ * Tells the joins the 2D view's millimetres per pixel (the app calls this when the zoom changes), so an end just outside a
+ * wall joins within the Wall tool's 6 px at that zoom: 20 to 300 mm. Ends between a wall's faces join at any zoom.
+ */
+export function setJoinViewScale(mmPerPx: number): void {
+  if (!Number.isFinite(mmPerPx) || mmPerPx <= 0) return;
+  reachMm = Math.min(300, Math.max(20, 6 * mmPerPx));
+}
+
+/** How near (mm) an end must lie to a wall, outside its faces, to join it. */
+export function joinReach(): number {
+  return reachMm;
+}
 
 const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
 const dot = (a: Pt, b: Pt): number => a.x * b.x + a.y * b.y;
@@ -106,10 +118,12 @@ export function keepCurvedJoins(s: EditSession): string[] {
         const key = end === "start" ? "StartCut" : "EndCut";
         const current = v.text(key);
         const world = toWorld(f, pointAt(ready, ready.arc.r, end === "end" ? ready.len : 0));
-        const join = s.wallJoinAt(o.layerId, world, JOIN_REACH);
+        const join = s.wallJoinAt(o.layerId, world, joinReach());
         if (!join) {
           // a curved wall's end within reach of another curved end is a mitre (keepCurvedMitres), not cleared here
-          if (partnerOf(curvedEnds(s), { id, end, at: world } as CurvedEnd)) continue;
+          if (partnerOf(curvedEnds(s), { id, at: world }, ready.thickness)) continue;
+          // an end on another curved wall's side is kept by keepCurvedSides
+          if (sideKeys.get(s)?.has(`${id}:${end}`)) continue;
           // not within reach of a straight wall any more: the end is radial again
           if (current !== "") editBuilding(s, id, { [key]: "" });
           cornerKeys.get(s)?.delete(`${id}:${end}`);
@@ -190,10 +204,22 @@ export function sideJoin(curved: Ready, s: StraightLocal, end: "a" | "b"): SideJ
   const ro = Math.max(...faces);
   const ri = Math.min(...faces);
   const qr = Math.hypot(q0.x - c.x, q0.y - c.y);
-  const convex = qr >= ro - JOIN_REACH && qr <= ro + JOIN_REACH;
-  const concave = !convex && qr <= ri + JOIN_REACH && qr >= ri - JOIN_REACH;
-  if (!convex && !concave) return null;
-  const rf = convex ? ro : ri;
+  const R = joinReach();
+  // between the faces: on the nearer face (at any zoom); outside or inside the arc: within reach of its face
+  let convex: boolean;
+  let rf: number;
+  if (qr >= ri && qr <= ro) {
+    convex = qr >= (ro + ri) / 2;
+    rf = convex ? ro : ri;
+  } else if (qr > ro && qr <= ro + R) {
+    convex = true;
+    rf = ro;
+  } else if (qr < ri && qr >= ri - R) {
+    convex = false;
+    rf = ri;
+  } else {
+    return null;
+  }
   const t = s.thickness;
   if (rf <= t / 2) return null;
   // the end face's line is at distance d from the centre: tangent to the outer face, or through the inner face's corners
@@ -210,17 +236,45 @@ export function sideJoin(curved: Ready, s: StraightLocal, end: "a" | "b"): SideJ
   return { end, to, sagitta: (t * t) / (8 * rf), convex, face: rf };
 }
 
-/** The side joins made in the last pass, per drawing: a join is made once, when its end first comes within reach. */
-const sideJoined = new WeakMap<EditSession, Set<string>>();
+
+/** Each straight wall's ends as the last pass left them, per drawing. */
+const straightEnds = new WeakMap<EditSession, Map<string, [Pt, Pt]>>();
+
+const samePt = (p: Pt, q: Pt): boolean => Math.abs(p.x - q.x) < 1e-6 && Math.abs(p.y - q.y) < 1e-6;
+
+function straightWalls(s: EditSession): { id: string; start: Pt; end: Pt; thickness: number }[] {
+  const out: { id: string; start: Pt; end: Pt; thickness: number }[] = [];
+  for (const l of s.doc.layers()) {
+    for (const o of s.doc.objects(l.id)) {
+      if (o.parentId !== null) continue;
+      const w = s.doc.wall(o.id);
+      if (w) out.push({ id: o.id, ...w });
+    }
+  }
+  return out;
+}
+
+/** Records the straight walls' ends as they stand, joining nothing: the drawing as it opens. */
+export function baselineSideJoins(s: EditSession): void {
+  straightEnds.set(s, new Map(straightWalls(s).map((w) => [w.id, [w.start, w.end] as [Pt, Pt]])));
+  knownCurved.set(s, new Set(buildingsIn(s).filter((b) => b.kind.name === curvedWall.name).map((b) => b.id)));
+  recordCurved(s);
+}
+
+/** The curved walls the last pass saw, per drawing: one that is new was just drawn, and the straight ends resting where it runs join it. */
+const knownCurved = new WeakMap<EditSession, Set<string>>();
 
 /**
- * Straight wall ends on the side of a curved wall: each one that has just come within reach moves once, so its end face
- * touches the curved face. Ends already joined stay where they are, however the curved wall is edited later.
+ * Straight wall ends on the side of a curved wall (B4). An end joins when the straight wall's own end was just drawn or
+ * moved, or when the curved wall itself was just drawn past an end already there (walls drawn in either order join),
+ * and it lies between the curved faces or within reach outside them. It is never joined because a curved wall that
+ * was already there moved over a resting end, so the two cannot chase each other, and the join moves the end only once.
  */
 export function keepSideJoins(s: EditSession): string[] {
-  const before = sideJoined.get(s) ?? new Set<string>();
-  const now = new Set<string>();
+  const last = straightEnds.get(s);
+  const known = knownCurved.get(s);
   const notes: string[] = [];
+  const curved: { id: string; f: ReturnType<typeof frameOf>; ready: Ready; ends: Pt[] }[] = [];
   for (const { id, kind } of buildingsIn(s)) {
     if (kind.name !== curvedWall.name) continue;
     const o = s.doc.object(id);
@@ -229,34 +283,40 @@ export function keepSideJoins(s: EditSession): string[] {
     const ready = readyOf(valuesOf(curvedWall, found.values));
     if (typeof ready === "string") continue;
     const f = frameOf(o);
-    for (const w of s.doc.objects(o.layerId)) {
-      if (w.parentId !== null) continue;
-      const wall = s.doc.wall(w.id);
-      if (!wall) continue;
-      const local: StraightLocal = { a: toLocal(f, wall.start), b: toLocal(f, wall.end), thickness: wall.thickness };
-      for (const end of ["a", "b"] as const) {
-        const j = sideJoin(ready, local, end);
+    curved.push({ id, f, ready, ends: [pointAt(ready, ready.arc.r, 0), pointAt(ready, ready.arc.r, ready.len)].map((p) => toWorld(f, p)) });
+  }
+  for (const w0 of straightWalls(s)) {
+    const prev = last?.get(w0.id);
+    // no baseline yet (no drawing opened through the app): record only
+    if (!last) continue;
+    const changed = { a: !prev || !samePt(prev[0], w0.start), b: !prev || !samePt(prev[1], w0.end) };
+    for (const end of ["a", "b"] as const) {
+      const moved = end === "a" ? changed.a : changed.b;
+      for (const c of curved) {
+        // the end was just drawn or moved, or this curved wall was just drawn
+        if (!moved && !(known && !known.has(c.id))) continue;
+        const w = s.doc.wall(w0.id);
+        if (!w) break;
+        const local: StraightLocal = { a: toLocal(c.f, w.start), b: toLocal(c.f, w.end), thickness: w.thickness };
+        const j = sideJoin(c.ready, local, end);
         if (!j) continue;
         // an end within reach of the curved wall's own end is a corner, which the end join (keepCurvedJoins) makes
-        const endsAt = [pointAt(ready, ready.arc.r, 0), pointAt(ready, ready.arc.r, ready.len)].map((p) => toWorld(f, p));
-        const endPoint = end === "a" ? wall.start : wall.end;
-        if (endsAt.some((p) => Math.hypot(p.x - endPoint.x, p.y - endPoint.y) <= JOIN_REACH)) continue;
-        const key = `${w.id}:${end}:${id}`;
+        const endPoint = end === "a" ? w.start : w.end;
+        if (c.ends.some((p) => Math.hypot(p.x - endPoint.x, p.y - endPoint.y) <= joinReach())) continue;
         // a corner the curved end's own join made is not a side join
-        if ([...(cornerKeys.get(s)?.values() ?? [])].includes(key)) continue;
-        now.add(key);
-        if (before.has(key)) continue;
-        const to = toWorld(f, j.to);
-        const [start, stop] = end === "a" ? [to, wall.end] : [wall.start, to];
+        if ([...(cornerKeys.get(s)?.values() ?? [])].includes(`${w0.id}:${end}:${c.id}`)) continue;
+        const to = toWorld(c.f, j.to);
+        const [start, stop] = end === "a" ? [to, w.end] : [w.start, to];
         try {
-          s.setWallLine(w.id, start, stop);
+          s.setWallLine(w0.id, start, stop);
         } catch (e) {
           notes.push(`A straight wall's end could not move to the curved wall: ${(e as Error).message}`);
         }
+        break;
       }
     }
   }
-  sideJoined.set(s, now);
+  baselineSideJoins(s);
   return notes;
 }
 
@@ -325,8 +385,13 @@ function curvedEnds(s: EditSession): CurvedEnd[] {
 }
 
 /** The curved wall end's partner: another curved wall's end within reach of it, or null. */
-function partnerOf(all: readonly CurvedEnd[], e: CurvedEnd): CurvedEnd | null {
-  return all.find((p) => p.id !== e.id && Math.hypot(p.at.x - e.at.x, p.at.y - e.at.y) <= JOIN_REACH) ?? null;
+function partnerOf(all: readonly CurvedEnd[], e: { id: string; at: Pt }, thickness: number): CurvedEnd | null {
+  // two curved ends meet when they lie within half the thicker wall's thickness of each other, or within reach
+  return all.find((p) => {
+    if (p.id === e.id) return false;
+    const limit = Math.max(joinReach(), Math.max(thickness, p.ready.thickness) / 2);
+    return Math.hypot(p.at.x - e.at.x, p.at.y - e.at.y) <= limit;
+  }) ?? null;
 }
 
 /** Where two circles cross (none when they don't meet). */
@@ -396,11 +461,11 @@ export function keepCurvedMitres(s: EditSession): string[] {
   try {
     const all = curvedEnds(s);
     for (const a of all) {
-      const b = partnerOf(all, a);
+      const b = partnerOf(all, a, a.ready.thickness);
       if (!b) continue;
       // an end that also meets a straight wall is a corner of that join (keepCurvedJoins), not a mitre
       const layer = s.doc.object(a.id)?.layerId ?? "";
-      if (s.wallJoinAt(layer, a.at, JOIN_REACH) || s.wallJoinAt(layer, b.at, JOIN_REACH)) continue;
+      if (s.wallJoinAt(layer, a.at, joinReach()) || s.wallJoinAt(layer, b.at, joinReach())) continue;
       const cut = mitre(a, b);
       if (cut === null) continue;
       const wantA = cut === "none" ? "" : formatCut(localCut(a.f, cut.a));
@@ -419,5 +484,115 @@ export function keepCurvedMitres(s: EditSession): string[] {
   } finally {
     mitreWriting = false;
   }
+  return notes;
+}
+
+// ---- B3: a curved wall's end on the side of another curved wall. The arriving end is cut along the tangent to that wall's
+// face at the foot point, on the side where its own body is; the other wall is not cut. The leftover between the flat
+// cut and the face is the sagitta t^2/(8R) of the arriving thickness on the face's radius.
+
+/** Each curved end's side cut, per drawing, by key "wall:end" (the wall it stands on). */
+const sideKeys = new WeakMap<EditSession, Map<string, string>>();
+/** Each curved wall's ends as the last pass left them, per drawing: a cut is made when an end changed. */
+const curvedSeen = new WeakMap<EditSession, Map<string, [Pt, Pt]>>();
+let sideWriting = false;
+
+function recordCurved(s: EditSession): void {
+  const m = new Map<string, [Pt, Pt]>();
+  for (const e of curvedEnds(s)) {
+    const arr: [Pt, Pt] = m.get(e.id) ?? [e.at, e.at];
+    arr[e.end === "start" ? 0 : 1] = e.at;
+    m.set(e.id, arr);
+  }
+  curvedSeen.set(s, m);
+}
+
+/**
+ * The other curved wall whose side this end lies on (between its faces, or within reach outside them, within its run),
+ * and the cut: the tangent to that face at the foot point, kept on the end's own side. Null when there is none.
+ */
+function sideTarget(all: readonly CurvedEnd[], e: CurvedEnd): { id: string; cut: Cut } | null {
+  const R = joinReach();
+  for (const t of all) {
+    if (t.end !== "start" || t.id === e.id) continue;
+    const qr = Math.hypot(e.at.x - t.c.x, e.at.y - t.c.y);
+    if (qr === 0) continue;
+    // at the outer face or within reach outside it (convex), or at the inner face or within reach in its hole (concave):
+    // an end between the faces is not cut, its edges running out inside the cut's span leave a notch of about 10 mm
+    let rf: number;
+    if (qr >= t.ro - 1 && qr <= t.ro + R) rf = t.ro;
+    else if (qr <= t.ri + 1 && qr >= t.ri - R) rf = t.ri;
+    else continue;
+    if (rf <= 0) continue;
+    const u = { x: (e.at.x - t.c.x) / qr, y: (e.at.y - t.c.y) / qr };
+    const foot = { x: t.c.x + u.x * rf, y: t.c.y + u.y * rf };
+    const ang = sweepAngle(t.ready, toLocal(t.f, foot));
+    const sweep = Math.abs(t.ready.arc.sweep);
+    if (ang > sweep + 1e-9 && ang < 2 * Math.PI - 1e-9) continue;
+    const d = { x: -u.y, y: u.x };
+    let cut: Cut = { p: foot, d };
+    const side = sideOf(cut, e.mid);
+    if (Math.abs(side) < 1e-6) continue;
+    if (side < 0) cut = { p: foot, d: { x: -d.x, y: -d.y } };
+    return { id: t.id, cut };
+  }
+  return null;
+}
+
+/**
+ * Curved ends on another curved wall's side (B3). An end is cut when it has just been drawn or moved onto that side, or when
+ * it is already cut there (it then follows the wall). A resting end is not cut because the other wall moved over it, and
+ * an end that leaves the side loses its cut. Corners and mitres are left to the other passes.
+ */
+export function keepCurvedSides(s: EditSession): string[] {
+  if (sideWriting) return [];
+  sideWriting = true;
+  const notes: string[] = [];
+  try {
+    const seen = curvedSeen.get(s);
+    if (!seen) {
+      // no baseline yet (the drawing did not open through the app): record only
+      recordCurved(s);
+      return notes;
+    }
+    const keys = sideKeys.get(s) ?? new Map<string, string>();
+    sideKeys.set(s, keys);
+    const all = curvedEnds(s);
+    for (const e of all) {
+      const k = `${e.id}:${e.end}`;
+      const found = buildingOf(s, e.id);
+      if (!found) continue;
+      const current = String(found.values[e.key] ?? "");
+      const layer = s.doc.object(e.id)?.layerId ?? "";
+      if (s.wallJoinAt(layer, e.at, joinReach()) || partnerOf(all, { id: e.id, at: e.at }, e.ready.thickness)) {
+        keys.delete(k);
+        continue;
+      }
+      const target = sideTarget(all, e);
+      if (!target) {
+        if (keys.has(k)) {
+          if (current !== "") editBuilding(s, e.id, { [e.key]: "" });
+          keys.delete(k);
+        }
+        continue;
+      }
+      const prev = seen.get(e.id);
+      const moved = !prev || !samePt(prev[e.end === "start" ? 0 : 1], e.at);
+      if (!keys.has(k) && !moved) continue;
+      const text = formatCut(localCut(e.f, target.cut));
+      if (text !== current) {
+        const refused = readyOf(valuesOf(curvedWall, { ...found.values, [e.key]: text }));
+        if (typeof refused === "string") {
+          notes.push(refused);
+          continue;
+        }
+        editBuilding(s, e.id, { [e.key]: text });
+      }
+      keys.set(k, target.id);
+    }
+  } finally {
+    sideWriting = false;
+  }
+  recordCurved(s);
   return notes;
 }

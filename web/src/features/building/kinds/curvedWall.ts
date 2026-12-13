@@ -227,6 +227,19 @@ function crossing(arc: Arc, len: number, c: Cut, r: number, dir: 1 | -1, cap: nu
 }
 
 /**
+ * Where a cut meets a radius of the arc, as crossing() gives it; and when the edge at that radius runs out on the kept side
+ * (the end lies inside the cut's span), the edge's end stands in for the crossing: the clip of the ring trims the rest.
+ * Null when the edge starts on the far side of the cut.
+ */
+function meetOrEnd(arc: Arc, len: number, c: Cut, r: number, dir: 1 | -1, cap: number): number | null {
+  const x = crossing(arc, len, c, r, dir, cap);
+  if (x !== null) return x;
+  const from = dir > 0 ? 0 : len;
+  if (sideOf(c, arcPoint(arc, len, r, from)) < 0) return null;
+  return dir > 0 ? len : 0;
+}
+
+/**
  * The cuts across the ends, worked out. A cut that does not reach the wall at all (or leaves none of it) is ignored
  * (null), and the end is then radial, as it was before the join.
  */
@@ -236,7 +249,7 @@ function cutsOf(arc: Arc, len: number, thickness: number, side: number, startSrc
   let out: WallCuts = { start: null, end: null, startS: 0, endS: len, extStart: 0, extEnd: 0 };
   const endCut = parseCut(endSrc);
   if (endCut) {
-    const at = radii.map((r) => crossing(arc, len, endCut, r, 1, cap));
+    const at = radii.map((r) => meetOrEnd(arc, len, endCut, r, 1, cap));
     if (at.every((c) => c !== null)) {
       const [c0, c1, c2] = at as number[];
       out = { ...out, end: endCut, endS: c0, extEnd: Math.max(0, c1 - len, c2 - len) };
@@ -244,7 +257,7 @@ function cutsOf(arc: Arc, len: number, thickness: number, side: number, startSrc
   }
   const startCut = parseCut(startSrc);
   if (startCut) {
-    const at = radii.map((r) => crossing(arc, len, startCut, r, -1, cap));
+    const at = radii.map((r) => meetOrEnd(arc, len, startCut, r, -1, cap));
     if (at.every((c) => c !== null)) {
       const [c0, c1, c2] = at as number[];
       out = { ...out, start: startCut, startS: c0, extStart: Math.max(0, -c1, -c2) };

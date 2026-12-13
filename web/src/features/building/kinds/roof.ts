@@ -220,6 +220,7 @@ function dormersFor(v: Values, s: Setup, bare: Roof): DormerBuild | string {
     top0: eaveTopFor(s.spec),
     tanOf: (e) => Math.tan(s.spec.slopes?.get(e) ?? s.spec.pitch),
     solid: bare.solid,
+    plumb: s.spec.thickness / Math.cos(s.spec.pitch),
     ridge: highest(bare.solid),
   };
   return buildDormers(rows, sites, under);
@@ -318,17 +319,19 @@ export const roof: BuildingKind = {
 
     // the roof, and the walls under its gables (the same faces again, after the roof's own)
     const wallFaces = s.spec.gableWall > 0 ? (buildRoof(s.spec)?.solid ?? []).slice(bare.solid.length) : [];
-    const solids: SolidPart[] = [{ role: "Roof", material: covering, faces: bare.solid }];
+    // the dormers come first: the roof under them is cut open where their openings are
+    const dormers = dormersFor(v, s, bare);
+    const roofFaces = typeof dormers === "string" ? bare.solid : (dormers.roofSolid ?? bare.solid);
+    const solids: SolidPart[] = [{ role: "Roof", material: covering, faces: roofFaces }];
     if (wallFaces.length) solids.push({ role: "Gable Wall", material: v.text("GableWallMat"), faces: wallFaces });
 
     // the dormers stand on the roof: their roofs in its covering, their walls and cheeks in the wall
     // material, and the window's frame and glass as a curtain wall's
-    const dormers = dormersFor(v, s, bare);
     const dormerMaterial: Record<string, string> = { "Dormer Roof": covering, "Dormer Wall": v.text("DormerWallMat"), "Dormer Window": "Aluminium Black", "Dormer Glass": "Glass" };
     if (typeof dormers === "string") return { plan: [], solids: [] };
     for (const [role, faces] of Object.entries(dormers.parts)) if (faces.length) solids.push({ role, material: dormerMaterial[role], faces });
     let dormerRoofArea = 0;
-    for (const f of dormers.parts["Dormer Roof"] ?? []) dormerRoofArea += faceArea(f);
+    for (const f of dormers.roofTop) dormerRoofArea += faceArea(f);
 
     // the fascia and gutter hang outside the eave edges, which are the edges that aren't gables
     const top = eaveTop(bare.solid, eaves);
@@ -376,7 +379,7 @@ export const roof: BuildingKind = {
       plan,
       solids,
       data: {
-        RoofArea: ctx.area(bare.area + dormerRoofArea),
+        RoofArea: ctx.area(bare.area + dormerRoofArea - (typeof dormers === "string" ? 0 : dormers.removedArea)),
         PlanArea: ctx.area(planArea),
         RidgeHeight: ctx.len(highest(bare.solid)),
         EaveHeight: ctx.len(eaveHeightFor(s.spec, pitch, s.spec.bearingHeight, s.spec.overhang)),

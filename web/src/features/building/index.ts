@@ -23,19 +23,28 @@ import "./grips3d.ts";
 import "./paint/index.ts";
 import { BuildingTool, chooseBuilding, editSettings } from "./tool.ts";
 import { keepCurvedDoors, watchCurvedDoors } from "./curvedDoors.ts";
-import { keepCurvedJoins, keepCurvedMitres, keepSideJoins } from "./curvedJoins.ts";
+import { baselineSideJoins, keepCurvedJoins, keepCurvedMitres, keepCurvedSides, keepSideJoins, setJoinViewScale } from "./curvedJoins.ts";
 
 /** Vectorworks' wall object type */
 const WALL = 68;
 
 // A door or window in a curved wall is kept in step with it after each edit, in the same undo step (curvedDoors.ts)
 onDocument((session) => {
-  if (session) watchCurvedDoors(session);
+  if (session) {
+    watchCurvedDoors(session);
+    baselineSideJoins(session);
+  }
+});
+// the joins' reach is the Wall tool's 6 px at the zoom the 2D view shows (curvedJoins.ts joinReach)
+onReady((ctx) => {
+  const sync = () => setJoinViewScale(1 / ctx.view.scale);
+  sync();
+  store.on("view", sync);
 });
 followEdits((s) => {
   let notes: string[] = [];
   s.followOn(() => {
-    notes = [...keepCurvedDoors(s), ...keepCurvedJoins(s), ...keepCurvedMitres(s), ...keepSideJoins(s)];
+    notes = [...keepCurvedDoors(s), ...keepCurvedJoins(s), ...keepCurvedMitres(s), ...keepCurvedSides(s), ...keepSideJoins(s)];
   });
   for (const note of notes) toast(note);
 });

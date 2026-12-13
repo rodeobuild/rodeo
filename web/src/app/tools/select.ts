@@ -36,6 +36,7 @@ import { ACCENT, HANDLE_PX } from "../renderer.ts";
 import { toast } from "../toast.ts";
 import { escapeLeavesGroup } from "../exitGroup.ts";
 import { dataBar, FIELD_DX, FIELD_DY, FIELD_X, FIELD_Y, type BarHandlers, type BarStage } from "../databar.ts";
+import { isPluginPartText } from "./textPart.ts";
 import {
   ALT_KEY,
   BaseTool,
@@ -189,6 +190,8 @@ export class SelectTool extends BaseTool {
   private alt = false;
   /** the press's click count (a release reports none) */
   private clicks = 1;
+  /** a double-click's settings to open on the release, when the press did not drag: the object and its driver's open */
+  private openOnRelease: { readonly id: string; readonly open: (id: string) => void } | null = null;
   private scaling: Scaling = "scale-off";
   /** a scaling drag: the handle, the point it scales about, and the scale it would apply */
   private scaleFrom: ScaleHandle | null = null;
@@ -307,6 +310,7 @@ export class SelectTool extends BaseTool {
     this.cursorRaw = p.raw;
     this.dragged = false;
     this.clicks = p.detail;
+    this.openOnRelease = null;
 
     // Shift held from the press keeps the proportions, so it does not stop a scaling drag
     const handle = p.detail < 2 ? this.scaleHandleAt(p.screen) : null;
@@ -515,6 +519,9 @@ export class SelectTool extends BaseTool {
       if (p.shift) setSelection([...store.selection].filter((id) => id !== top));
       else setSelection([top]);
     }
+    const settings = this.openOnRelease;
+    this.openOnRelease = null;
+    if (mode === "press" && settings !== null && !this.dragged) settings.open(settings.id);
   }
 
   cancel(): void {
@@ -524,6 +531,7 @@ export class SelectTool extends BaseTool {
     this.delta = { x: 0, y: 0 };
     this.grip = null;
     this.reshaped = null;
+    this.openOnRelease = null;
     this.path = [];
     this.scaleFrom = null;
     this.scaleBox = null;
@@ -821,9 +829,15 @@ export class SelectTool extends BaseTool {
       exitEditGroup();
       return true;
     }
-    if (this.openPlugin(doc, hit)) return true;
-    // read-only symbol geometry is not edited in place; the press falls through to its instance
-    if (hit.shape?.kind === "text" && !isDerivedId(hit.id)) {
+    // a plug-in object's settings open on the release, so a press dragged after a click moves the object instead
+    const settings = this.settingsOf(hit);
+    if (settings !== null) {
+      this.openOnRelease = settings;
+      return false;
+    }
+    // read-only symbol geometry is not edited in place; the press falls through to its instance. A text that is part of
+    // a plug-in object's drawing (a door's tag) belongs to that object: a press on it selects and drags the object.
+    if (hit.shape?.kind === "text" && !isDerivedId(hit.id) && !this.isPluginPart(doc, hit)) {
       this.editText(hit);
       return true;
     }
@@ -852,14 +866,20 @@ export class SelectTool extends BaseTool {
     return false;
   }
 
-  /** A double-click on an object with its own settings, whichever of its parts was hit. */
-  private openPlugin(doc: VwxDocument, hit: ObjectInfo): boolean {
-    const unit = hit.layerId === store.activeLayerId ? this.env.scene.unitOf(hit, store.editGroupId) : null;
-    const plugin = unit ? doc.records(unit).find((r) => r.parametric)?.name : undefined;
+  /** Whether `hit` (a text) is drawn by a plug-in object that a press on it picks (textPart.ts). */
+  private isPluginPart(doc: VwxDocument, hit: ObjectInfo): boolean {
+    const unit = this.env.scene.pickedUnitOf(hit, store.editGroupId);
+    const unitIsPlugin = unit !== null && doc.records(unit).some((r) => r.parametric);
+    return isPluginPartText(hit.id, unit, unitIsPlugin);
+  }
+
+  /** The object with its own settings that a double-click on `hit` opens, whichever of its parts was hit; null for none. */
+  private settingsOf(hit: ObjectInfo): { readonly id: string; readonly open: (id: string) => void } | null {
+    const doc = this.env.scene.document;
+    const unit = doc && hit.layerId === store.activeLayerId ? this.env.scene.unitOf(hit, store.editGroupId) : null;
+    const plugin = unit && doc ? doc.records(unit).find((r) => r.parametric)?.name : undefined;
     const open = plugin ? pluginDriver(plugin)?.open : undefined;
-    if (!unit || !open) return false;
-    open(unit);
-    return true;
+    return unit && open ? { id: unit, open } : null;
   }
 
   /** The grip of the single selected shape under `screen`, if any. */

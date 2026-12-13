@@ -12,7 +12,7 @@ import { buildingOf, contextOf, placeBuilding, renderBuilding } from "./engine.t
 import { valuesOf } from "./kind.ts";
 import { volume, type Face } from "./kit.ts";
 import { curvedWall, openingsOf } from "./kinds/curvedWall.ts";
-import { doorHooks, keepCurvedDoors, placeInCurvedWall, watchCurvedDoors } from "./curvedDoors.ts";
+import { doorHooks, keepCurvedDoors, placeInCurvedWall, previewInCurvedWall, watchCurvedDoors } from "./curvedDoors.ts";
 
 // the editor draws a door or window (doorWindow.ts); this check only needs its place in the wall
 doorHooks.redraw = () => {};
@@ -277,6 +277,32 @@ const SOLID_HALF = solidVolume(HALF);
 {
   const rows = openingsOf("3141.6 | 1000 | 2100 | 0 | abc-123; 500 | 800 | 2000");
   check(Array.isArray(rows) && rows.length === 2 && rows[0].door === "abc-123" && rows[1].door === undefined, "a row with an id reads back its id; a row without one is plain");
+}
+
+// ---- the hover preview: a click puts the door where the preview is drawn (within 1 mm, turned alike); nothing where refused ----
+for (const [label, r, theta] of [["outside", 2100, 60], ["inside", 1900, 120]] as const) {
+  const { s, wall } = fresh();
+  const P = onArc({ x: 2000, y: 0 }, r, theta);
+  const pv = previewInCurvedWall(s, "Door", wall, P, {});
+  check(pv !== null, `the preview of a door ${label} is drawn`);
+  if (!pv) continue;
+  const d = s.batch(() => placeInCurvedWall(s, "Door", wall, P, {}));
+  const o = s.doc.object(d)!;
+  const dist = Math.hypot(o.insertion!.x - pv.origin.x, o.insertion!.y - pv.origin.y);
+  let dt = ((o.turned ?? 0) * Math.PI) / 180 - pv.turn;
+  dt = Math.abs(Math.atan2(Math.sin(dt), Math.cos(dt)));
+  check(dist < 1 && dt < 1e-6, `a click ${label} places the door within 1 mm of its preview (${dist.toFixed(4)} mm, ${dt.toFixed(6)} rad)`);
+  check(previewInCurvedWall(s, "Door", wall, P, {}) === null, `the preview ${label} is drawn nowhere where the door is already (the openings refuse the overlap)`);
+}
+
+// a click past an end of the arc: no preview, and the placement is refused as well
+{
+  const { s, wall } = fresh();
+  const P = onArc({ x: 2000, y: 0 }, 2100, 200);
+  check(previewInCurvedWall(s, "Door", wall, P, {}) === null, "a door clicked past the arc's end has no preview");
+  let refused = false;
+  try { s.batch(() => placeInCurvedWall(s, "Door", wall, P, {})); } catch { refused = true; }
+  check(refused, "and a click past the arc's end is refused when placed");
 }
 
 console.log(failures === 0 ? "all passed" : `${failures} failed`);

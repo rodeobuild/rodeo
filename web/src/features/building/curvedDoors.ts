@@ -124,27 +124,62 @@ export function placeInCurvedWall(s: EditSession, kind: Kind, wallId: string, at
     const c = curvedOf(s, wallId);
     if (!c) throw new Error("That isn't a curved wall.");
     if (c.v.num("Bottom") !== 0) throw new Error("A door or window in a curved wall needs the wall's Bottom at 0.");
-    const wall = frameOf(c.o);
-    const local = toLocal(wall, at);
-    const s0 = along(c.r, local);
-    // the side clicked is the side it opens to: the right of the wall's way of travel is the flipped side
-    const tl = tangentAt(c.r, s0);
-    const q = pointAt(c.r, c.r.arc.r, s0);
-    const flipped = tl.x * (local.y - q.y) - tl.y * (local.x - q.x) < 0;
     const withAMark = withMark(s.doc, kind, values);
     const merged: Record<string, RecordValue> = { ...(defaultsOf(kind) as Record<string, RecordValue>), ...withAMark };
     const op = openingOf(kind, getterOf(kind, merged), c.r.thickness);
-    // the opening's middle is at the click: the door's origin lies half-way back along the arc from it, by the opening's own offset
-    const pose = poseAt(wall, c.r, s0, flipped, op.mid);
+    const { s0, pose } = spotOf(c, at, op);
     const id = s.addPluginObject(c.o.layerId, kind, fieldsOf(kind), withAMark, pose.origin, (pose.turn * 180) / Math.PI, c.o.classIndex);
     if (!doorHooks.redraw) throw new Error("The doors and windows aren't loaded.");
     doorHooks.redraw(s, id);
     for (const hook of doorHooks.placed) hook(s, id, kind);
     const row: Opening = { at: s0, width: op.x1 - op.x0, height: op.z1 - op.z0, sill: op.z0, door: id };
-    const text = [formatOpenings(c.r.openings), formatOpenings([row])].filter((t) => t !== "").join("; ");
+    const text = openingsText(c.r.openings, row);
     editBuilding(s, wallId, { Openings: text, Synced: syncKeyOf(c.o, String(c.values.Path)) });
     return id;
   });
+}
+
+/**
+ * Where a door or window clicked at `at` would go on the Curved Wall `wallId`, for the hover preview: its pose and its
+ * drawing, as placeInCurvedWall places it. Null where that would be refused (not a curved wall, Bottom not 0, or the
+ * wall's openings refuse the new row), so the preview shows nothing there.
+ */
+export function previewInCurvedWall(
+  s: EditSession,
+  kind: Kind,
+  wallId: string,
+  at: Pt,
+  values: Readonly<Record<string, RecordValue>>,
+): { origin: Pt; turn: number; thickness: number; drawn: ReturnType<typeof buildFrom>["drawn"] } | null {
+  const c = curvedOf(s, wallId);
+  if (!c || c.v.num("Bottom") !== 0) return null;
+  const merged: Record<string, RecordValue> = { ...(defaultsOf(kind) as Record<string, RecordValue>), ...values };
+  const built = buildFrom(kind, getterOf(kind, merged), c.r.thickness);
+  const op = { ...built.drawn.opening, mid: (built.drawn.opening.x0 + built.drawn.opening.x1) / 2 };
+  const { s0, pose } = spotOf(c, at, op);
+  const row: Opening = { at: s0, width: op.x1 - op.x0, height: op.z1 - op.z0, sill: op.z0 };
+  // the wall refuses the row (an end passed, another opening overlapped) as placeInCurvedWall would
+  const ready = readyOf(valuesOf(curvedWall, { ...c.values, Openings: openingsText(c.r.openings, row) }));
+  if (typeof ready === "string") return null;
+  return { origin: pose.origin, turn: pose.turn, thickness: c.r.thickness, drawn: built.drawn };
+}
+
+/** The openings text of a wall with `row` added, as the wall stores it. */
+function openingsText(existing: readonly Opening[], row: Opening): string {
+  return [formatOpenings(existing), formatOpenings([row])].filter((t) => t !== "").join("; ");
+}
+
+/** Where a click at `at` lies on the curved wall: its position along the arc, and the pose for a door whose middle is there. */
+function spotOf(c: NonNullable<ReturnType<typeof curvedOf>>, at: Pt, op: { mid: number }): { s0: number; pose: { origin: Pt; turn: number } } {
+  const wall = frameOf(c.o);
+  const local = toLocal(wall, at);
+  const s0 = along(c.r, local);
+  // the side clicked is the side it opens to: the right of the wall's way of travel is the flipped side
+  const tl = tangentAt(c.r, s0);
+  const q = pointAt(c.r, c.r.arc.r, s0);
+  const flipped = tl.x * (local.y - q.y) - tl.y * (local.x - q.x) < 0;
+  // the opening's middle is at the click: the door's origin lies half-way back along the arc from it, by the opening's own offset
+  return { s0, pose: poseAt(wall, c.r, s0, flipped, op.mid) };
 }
 
 /**

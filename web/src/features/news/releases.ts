@@ -22,6 +22,17 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-13T12:03:00Z",
+    "dormers-open-joins-forgiving",
+    "Dormers open the roof, walls join wherever they land, drag by the label",
+    `Finishing the house tools.
+- A dormer is built of walls, with its window an opening through the front one and its roof overhanging, and the main roof is cut open beneath it.
+- A curved wall joins another wall when its end lands anywhere on it, not only at a snap, and a curved wall can end against the side of another curved wall.
+- The Door and Window tools show where the door will stand on a curved wall before you click.
+- Drag a door, window, stair, column, slab or roof by its label and it moves. A quick click and drag on a label used to open its text or its settings.`,
+    "building",
+  ),
+  release(
     "2026-12-13T12:02:00Z",
     "curved-walls-join-dormers",
     "Curved walls take doors and join, roofs get dormers and a pitch per side",

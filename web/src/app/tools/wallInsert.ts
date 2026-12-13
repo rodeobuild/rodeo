@@ -6,7 +6,7 @@ import type { ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx";
 import { DOOR_CONFIGS, WINDOW_CONFIGS, type Pt as PlanPt } from "../doorWindowShapes.ts";
 import { buildFrom, DOOR, getterOf, type Kind } from "../doorWindowDraw.ts";
 import { placeInWall } from "../doorWindow.ts";
-import { placeInCurvedWall } from "../../features/building/curvedDoors.ts";
+import { placeInCurvedWall, previewInCurvedWall, toWorld } from "../../features/building/curvedDoors.ts";
 import { buildingOf } from "../../features/building/engine.ts";
 import { curvedWall } from "../../features/building/kinds/curvedWall.ts";
 import { attempt, setSelection } from "../commands.ts";
@@ -54,6 +54,8 @@ export class WallInsertTool extends BaseTool {
   private settings: Settings;
   /** the wall under the pointer, the pointer on the plan, and which side of the wall it is on */
   private hover: { readonly wall: string; readonly at: Pt; readonly flipped: boolean } | null = null;
+  /** the curved wall under the pointer and the pointer on the plan: the door or window is previewed on its arc */
+  private curvedHover: { readonly wall: string; readonly at: Pt } | null = null;
 
   constructor(
     env: ToolEnv,
@@ -66,6 +68,7 @@ export class WallInsertTool extends BaseTool {
     // tools get no pointer-leave event, so the preview goes when the pointer leaves the canvas
     document.getElementById("canvas")?.addEventListener("pointerleave", () => {
       this.hover = null;
+      this.curvedHover = null;
       this.env.requestDraw();
     });
   }
@@ -117,6 +120,8 @@ export class WallInsertTool extends BaseTool {
     const wall = this.wallAt(p.screen);
     const line = wall ? this.lineOf(wall) : null;
     this.hover = wall && line ? { wall, at: p.pos, flipped: this.rightOf(line, p.pos) } : null;
+    const curved = wall ? null : this.curvedAt(p.screen);
+    this.curvedHover = curved ? { wall: curved, at: p.pos } : null;
   }
 
   down(p: PointerInfo): void {
@@ -144,18 +149,23 @@ export class WallInsertTool extends BaseTool {
 
   cancel(): void {
     this.hover = null;
+    this.curvedHover = null;
   }
 
   /** Esc clears the preview on the wall until the pointer moves again. */
   key(e: KeyboardEvent): boolean {
-    if (e.key !== "Escape" || !this.hover) return false;
+    if (e.key !== "Escape" || (!this.hover && !this.curvedHover)) return false;
     this.hover = null;
+    this.curvedHover = null;
     return true;
   }
 
   overlay(g: Painter): void {
     const hover = this.hover;
-    if (!hover) return;
+    if (!hover) {
+      this.overlayCurved(g);
+      return;
+    }
     const line = this.lineOf(hover.wall);
     this.outline(g, hover.wall, line ? 0.5 : 0.2);
     if (!line) return;
@@ -170,10 +180,30 @@ export class WallInsertTool extends BaseTool {
       y: line.start.y + line.u.y * (t + q.x) + n.y * sign * q.y,
     });
     const { x0, x1 } = built.drawn.opening;
-    const half = line.thickness / 2;
+    this.drawDoor(g, built.drawn, map, x0, x1, line.thickness / 2);
+  }
+
+  /**
+   * The door or window as a curved wall would take it under the pointer, on its arc and turned to the tangent; nothing
+   * where the wall would refuse it. A click places it where this is drawn.
+   */
+  private overlayCurved(g: Painter): void {
+    const h = this.curvedHover;
+    const s = store.session;
+    if (!h || !s) return;
+    this.outline(g, h.wall, 0.5);
+    const p = previewInCurvedWall(s, this.plugin, h.wall, h.at, this.values());
+    if (!p) return;
+    const f = { x: p.origin.x, y: p.origin.y, t: p.turn };
+    const { x0, x1 } = p.drawn.opening;
+    this.drawDoor(g, p.drawn, (q) => toWorld(f, q), x0, x1, p.thickness / 2);
+  }
+
+  /** Strokes a door's opening and its plan, each point mapped from the door's own drawing by `map`. */
+  private drawDoor(g: Painter, drawn: ReturnType<typeof buildFrom>["drawn"], map: (q: PlanPt) => Pt, x0: number, x1: number, half: number): void {
     withPreview(g, () => {
       strokeScreen(g, [map({ x: x0, y: -half }), map({ x: x1, y: -half }), map({ x: x1, y: half }), map({ x: x0, y: half })], true);
-      for (const p of built.drawn.plan) {
+      for (const p of drawn.plan) {
         if (p.arc) {
           const a = p.arc;
           const pts: PlanPt[] = [];
