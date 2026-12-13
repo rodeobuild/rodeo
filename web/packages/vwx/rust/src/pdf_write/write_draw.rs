@@ -255,6 +255,20 @@ pub fn push_num(out: &mut String, v: f64) {
         out.push('0');
         return;
     }
+    // toFixed(3) picks the integer n nearest v * 1000 exactly (the larger on a tie). Below 2^40 the product as a double
+    // is within 2^-14 of the exact one, so where its fraction is more than 2^-12 from a half, rounding the double picks
+    // the same n; near a half (and past 2^40) js::push_fixed decides from the exact value. (The svg crate's
+    // push_num_text does the same.)
+    let m = v * 1000.0;
+    if m.abs() < 1_099_511_627_776.0 {
+        let floor = m.floor();
+        let frac = m - floor;
+        if (frac - 0.5).abs() > 1.0 / 4096.0 {
+            let n = (if frac > 0.5 { floor + 1.0 } else { floor }) as i64;
+            push_thousandths(out, n);
+            return;
+        }
+    }
     let start = out.len();
     js::push_fixed(out, v, 3);
     if out[start..].contains('.') {
@@ -268,6 +282,44 @@ pub fn push_num(out: &mut String, v: f64) {
     if &out[start..] == "-0" {
         out.truncate(start);
         out.push('0');
+    }
+}
+
+/// n thousandths as push_num writes them: the digits with the fraction's trailing zeros (and a bare point) taken off,
+/// and 0 for any n that is 0 (toFixed's "-0.000" is written 0).
+fn push_thousandths(out: &mut String, n: i64) {
+    if n == 0 {
+        out.push('0');
+        return;
+    }
+    if n < 0 {
+        out.push('-');
+    }
+    let a = n.unsigned_abs();
+    let (whole, mut frac) = (a / 1000, a % 1000);
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    let mut w = whole;
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (w % 10) as u8;
+        w /= 10;
+        if w == 0 {
+            break;
+        }
+    }
+    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or("0"));
+    if frac != 0 {
+        out.push('.');
+        let mut digits = 3;
+        while frac % 10 == 0 {
+            frac /= 10;
+            digits -= 1;
+        }
+        let d = [(frac / 100 % 10) as u8, (frac / 10 % 10) as u8, (frac % 10) as u8];
+        for &x in &d[3 - digits..] {
+            out.push((b'0' + x) as char);
+        }
     }
 }
 
