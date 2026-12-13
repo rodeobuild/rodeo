@@ -620,7 +620,7 @@ check(flatCompared > 0, `operation 2 with its rows made in index.ts read the sam
 const sample = bigFile(3);
 const takes = (s: string): boolean => s.length >= ROUTE_MIN_CHARS && s.length <= ROUTE_MAX_CHARS;
 const mid = bigFile(2000);
-check(cityjsonRouted(sample) === takes(sample) && cityjsonRouted(bigText) === takes(bigText) && cityjsonRouted(mid) && takes(mid), `parseCityJson routes by ROUTE_MIN_CHARS and ROUTE_MAX_CHARS (a ${(mid.length / 1e6).toFixed(1)} MB text to the module, ${(sample.length / 1e3).toFixed(1)} kB and ${(bigText.length / 1e6).toFixed(1)} MB to read.ts)`);
+check(cityjsonRouted(sample) === takes(sample) && cityjsonRouted(bigText) === takes(bigText) && cityjsonRouted(mid) && takes(mid), `parseCityJson routes by ROUTE_MIN_CHARS and ROUTE_MAX_CHARS (${[sample, mid, bigText].map((s) => `${s.length.toLocaleString("en")} characters to ${takes(s) ? "the module" : "read.ts"}`).join(", ")})`);
 check(differ(parseCityJson(mid), parseCityJsonTs(mid)) === "", "a routed parseCityJson gives read.ts's model (the mid-sized text)");
 check(differ(parseCityJson(sample), parseCityJsonTs(sample)) === "", "a routed parseCityJson gives read.ts's model");
 const viaRouting = parseCityJson(sample);

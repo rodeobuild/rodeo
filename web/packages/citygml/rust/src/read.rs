@@ -182,9 +182,11 @@ pub fn triangulate(ring: &Ring, flip: bool) -> Vec<[f64; 9]> {
     let helper: V3 = if n[0].abs() < 0.9 { [1.0, 0.0, 0.0] } else { [0.0, 1.0, 0.0] };
     let u = unit(&cross(&n, &helper));
     let v = cross(&n, &u);
-    let mut all: Vec<V3> = Vec::new();
-    let mut flat: Vec<f64> = Vec::new();
-    let mut hole_at: Vec<usize> = Vec::new();
+    // sized up front: a city model triangulates hundreds of thousands of small rings, and growing these was a third of the time
+    let count = ring.outer.len() + ring.holes.iter().map(|h| h.len()).sum::<usize>();
+    let mut all: Vec<V3> = Vec::with_capacity(count);
+    let mut flat: Vec<f64> = Vec::with_capacity(count * 2);
+    let mut hole_at: Vec<usize> = Vec::with_capacity(ring.holes.len());
     let rings = std::iter::once(&ring.outer).chain(ring.holes.iter());
     for (i, r) in rings.enumerate() {
         if i > 0 {
@@ -197,7 +199,7 @@ pub fn triangulate(ring: &Ring, flip: bool) -> Vec<[f64; 9]> {
         }
     }
     let tris = earcut(&flat, &hole_at, 2);
-    let mut out: Vec<[f64; 9]> = Vec::new();
+    let mut out: Vec<[f64; 9]> = Vec::with_capacity(tris.len() / 3);
     let mut t = 0;
     while t + 2 < tris.len() {
         let a = all[tris[t]];

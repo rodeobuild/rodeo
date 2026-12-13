@@ -35,7 +35,11 @@ pub fn part_value(p: &Part) -> Value {
 /// typed array crosses, not a list per face.
 pub fn part_value_as(p: Part, flat: bool) -> Value {
     let faces = if flat {
-        Value::F64s(p.faces.iter().flat_map(|f| f.iter().copied()).collect())
+        let mut all: Vec<f64> = Vec::with_capacity(p.faces.len() * 9);
+        for f in &p.faces {
+            all.extend_from_slice(f);
+        }
+        Value::F64s(all)
     } else {
         Value::Arr(p.faces.iter().map(|f| Value::Nums(f.to_vec())).collect())
     };

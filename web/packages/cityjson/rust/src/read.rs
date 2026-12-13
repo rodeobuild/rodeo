@@ -1,15 +1,17 @@
 //! @rodeo.build/cityjson in Rust: the CityJSON reader (../src/read.ts) step for step, so it gives the TypeScript's
 //! MeshModel and counts to the bit: the same parts in the same order, the same warnings, the same numbers. JSON is read
-//! as JavaScript reads it (json.rs); the text is UTF-16 where the TypeScript's is, so an unpaired surrogate in a name or a
+//! as JavaScript reads it (jtree.rs, json.rs's reading in flat lists); the text is UTF-16 where the TypeScript's is, so an unpaired surrogate in a name or a
 //! CRS comes out the same way. Where the TypeScript takes a value of the wrong type as absent, this does the same.
 
-use rodeo_format::json::{self, js_order, J, EMPTY_OBJ};
+use crate::jtree::{empty_obj, Doc, Items, Root, J, V};
+use rodeo_format::json::{self, js_order};
 use rodeo_citygml::jsx::{to_locale_en, to_value, txt, Text};
 use rodeo_citygml::read::{class_by_normal, clean_ring, colour_named, is_building_like, newell, triangulate, unit, Ring, V3};
 use rodeo_citygml::tree::{part_value_as, tree_top_as, Part, Rgb};
 use rodeo_format::{js, Obj, Value};
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
+use std::rc::Rc;
 
 const EARTH_RADIUS: f64 = 6378137.0;
 
@@ -88,37 +90,38 @@ fn tcat(parts: Vec<Text>) -> Text {
 
 /// `obj[key]` for a JSON object; undefined (None) for anything that is not an object or has no such key. A null value is
 /// returned as Some(Null): `??` below takes it for undefined.
-fn member<'a>(j: Option<&'a J>, key: &str) -> Option<&'a J> {
-    match j {
-        Some(J::Obj(e)) => e.iter().find(|(k, _)| is(k, key)).map(|(_, v)| v),
-        _ => None,
-    }
+fn member<'a>(j: Option<J<'a>>, key: &str) -> Option<J<'a>> {
+    j.and_then(J::ents).and_then(|e| e.member(key))
 }
 
 /// `x ?? undefined`: a null value is undefined.
-fn nn(j: Option<&J>) -> Option<&J> {
-    match j {
-        None | Some(J::Null) => None,
-        x => x,
-    }
+fn nn(j: Option<J>) -> Option<J> {
+    j.filter(|x| !x.is_null())
 }
 
 /// `Array.isArray(x) ? x : []`.
-fn arr(j: Option<&J>) -> &[J] {
-    match j {
-        Some(J::Arr(items)) => items,
-        _ => &[],
-    }
+fn arr(j: Option<J>) -> Items {
+    j.and_then(J::items).unwrap_or_else(Items::none)
+}
+
+/// The string a value is, if it is one.
+fn text_of(j: Option<J<'_>>) -> Option<&[u16]> {
+    j.and_then(J::str)
 }
 
 /// JavaScript truthiness of a value (undefined, null, false, 0, NaN and the empty string are false).
-fn truthy(j: Option<&J>) -> bool {
-    match j {
-        None | Some(J::Null) | Some(J::Bool(false)) => false,
-        Some(J::Num(n)) => *n != 0.0 && !n.is_nan(),
-        Some(J::Str(s)) => !s.is_empty(),
+fn truthy(j: Option<J>) -> bool {
+    match j.map(J::v) {
+        None | Some(V::Null) | Some(V::Bool(false)) => false,
+        Some(V::Num(n)) => n != 0.0 && !n.is_nan(),
+        Some(V::Str(s)) => !s.is_empty(),
         _ => true,
     }
+}
+
+/// `items[i]` for a number index: undefined when the index is a fraction, negative or past the end.
+fn item_at(items: Items, n: f64) -> Option<J> {
+    js::index_of(n, items.len()).and_then(|i| items.get(i))
 }
 
 /// `arr[i]` for a number index: undefined when the index is a fraction, negative or past the end.
@@ -127,22 +130,16 @@ fn at_idx<T>(items: &[T], n: f64) -> Option<&T> {
 }
 
 /// A number at index i of a list, or NaN when it is not a number (`Number(a[i])` for the coordinates read here).
-fn num_at(j: Option<&J>, i: usize) -> f64 {
-    match j {
-        Some(J::Arr(items)) => match items.get(i) {
-            Some(J::Num(n)) => *n,
-            _ => f64::NAN,
-        },
-        _ => f64::NAN,
-    }
+fn num_at(j: Option<J>, i: usize) -> f64 {
+    j.and_then(J::items).and_then(|a| a.get(i)).and_then(J::num).unwrap_or(f64::NAN)
 }
 
 /// The value as a JavaScript `String(x)` gives it, for the plain values of a list.
-fn string_of(j: &J) -> Text {
-    match j {
-        J::Num(n) => txt(&js::num_to_string(*n)),
-        J::Str(s) => s.clone(),
-        J::Bool(b) => txt(if *b { "true" } else { "false" }),
+fn string_of(j: J) -> Text {
+    match j.v() {
+        V::Num(n) => txt(&js::num_to_string(n)),
+        V::Str(s) => s.to_vec(),
+        V::Bool(b) => txt(if b { "true" } else { "false" }),
         _ => Vec::new(),
     }
 }
@@ -176,16 +173,10 @@ fn trim_text(t: &[u16]) -> &[u16] {
 
 /// The lowest-order fields of a city object or geometry, looked up as the TypeScript looks them up: a key that is not
 /// there is undefined, a value that is not an object has no fields.
-fn city_objects_of(d: &J) -> Vec<(&[u16], &J)> {
-    match member(Some(d), "CityObjects") {
-        Some(J::Obj(entries)) => entries
-            .iter()
-            .map(|(k, v)| {
-                let o: &J = if let J::Obj(_) = v { v } else { &EMPTY_OBJ };
-                (k.as_slice(), o)
-            })
-            .collect(),
-        _ => Vec::new(),
+fn city_objects_of(d: J<'_>) -> Vec<(&[u16], J<'_>)> {
+    match member(Some(d), "CityObjects").and_then(J::ents) {
+        Some(entries) => entries.iter().map(|(k, v)| (k, if v.is_obj() { v } else { empty_obj() })).collect(),
+        None => Vec::new(),
     }
 }
 
@@ -211,6 +202,19 @@ impl Rec {
         }
     }
 
+    /// The key's slot (made with 0 where it is new), so a count added per face skips the key's hash: `vals[slot] += n`.
+    fn slot(&mut self, key: &str) -> usize {
+        match self.at.get(key) {
+            Some(&i) => i,
+            None => {
+                self.at.insert(key.to_string(), self.keys.len());
+                self.keys.push(key.to_string());
+                self.vals.push(0.0);
+                self.keys.len() - 1
+            }
+        }
+    }
+
     /// Object.entries of the record: the array-index keys ascending, then the rest in insertion order.
     fn entries(&self) -> Vec<(String, f64)> {
         let items: Vec<(Vec<u16>, f64)> = self.keys.iter().zip(&self.vals).map(|(k, v)| (k.encode_utf16().collect(), *v)).collect();
@@ -230,7 +234,8 @@ struct Info {
     top: Text,
     /// the class is one whose geometry with no surface kind is classed by its normal (is_building_like, once per object)
     building: bool,
-    extras: Option<Value>,
+    /// shared by the object's buckets; each part takes its own copy as it is made, the last without a copy
+    extras: Option<Rc<Value>>,
 }
 
 struct Bucket {
@@ -239,7 +244,7 @@ struct Bucket {
     tag: Text,
     color: Option<Rgb>,
     faces: Vec<[f64; 9]>,
-    extras: Option<Value>,
+    extras: Option<Rc<Value>>,
 }
 
 struct Stats {
@@ -262,12 +267,19 @@ struct Out {
     index: FxMap<Text, usize>,
     /// a colour's text in a bucket key, by its channels' bits
     colour_keys: FxMap<[u64; 3], Text>,
-    /// a surface kind's text and its colour by name (colour_named), by the kind
-    kinds: FxMap<Text, (String, Option<Rgb>)>,
+    /// a surface kind's text, its colour by name (colour_named), its slot in surfaces_by_kind and (once it is one) in
+    /// semantic_kinds, by the kind
+    kinds: FxMap<Text, Kind>,
     points: Vec<(V3, Text)>,
     lines: Vec<(Vec<f64>, Text)>,
     skipped: Rec,
     stats: Stats,
+}
+
+struct Kind {
+    named: Option<Rgb>,
+    surfaces: usize,
+    semantic: Option<usize>,
 }
 
 fn skip(out: &mut Out, kind: &str) {
@@ -275,10 +287,10 @@ fn skip(out: &mut Out, kind: &str) {
 }
 
 /// `m.lod` read as a LoD: a number, or a string parsed as parseFloat does it; a geometry with none is -1.
-fn lod_of(g: &J) -> f64 {
-    let n = match member(Some(g), "lod") {
-        Some(J::Num(n)) => *n,
-        Some(J::Str(s)) => js::parse_float(&lossy(s)),
+fn lod_of(g: J) -> f64 {
+    let n = match member(Some(g), "lod").map(J::v) {
+        Some(V::Num(n)) => n,
+        Some(V::Str(s)) => js::parse_float(&lossy(s)),
         _ => f64::NAN,
     };
     if n.is_finite() {
@@ -300,37 +312,34 @@ fn surface_depth(ty: &str) -> Option<usize> {
 
 /// leavesOf: the leaves of a nested list at a depth, each with its value (a value that is a list is read by position,
 /// one that is not holds for every leaf under it).
-fn leaves_of<'a>(b: Option<&'a J>, v: Option<&'a J>, depth: usize, out: &mut Vec<(&'a J, Option<&'a J>)>) {
+fn leaves_of<'a>(b: Option<J<'a>>, v: Option<J<'a>>, depth: usize, out: &mut Vec<(J<'a>, Option<J<'a>>)>) {
     let j = match b {
-        Some(j @ J::Arr(_)) => j,
+        Some(j) if j.is_arr() => j,
         _ => return,
     };
     if depth == 0 {
         out.push((j, v));
         return;
     }
-    let items = arr(Some(j));
-    for (i, child) in items.iter().enumerate() {
-        let cv = match v {
-            Some(J::Arr(va)) => va.get(i),
-            other => other,
+    let va = v.and_then(J::items);
+    for (i, child) in arr(Some(j)).iter().enumerate() {
+        let cv = match va {
+            Some(va) => va.get(i),
+            None => v,
         };
         leaves_of(Some(child), cv, depth - 1, out);
     }
 }
 
 /// themeOf: the appearance's theme to use: the default when the file names one that exists, else the first theme.
-fn theme_of<'a>(map: Option<&'a J>, preferred: Option<&J>) -> Option<&'a J> {
-    let entries = match map {
-        Some(J::Obj(e)) => e,
-        _ => return None,
-    };
-    let idx = match preferred {
-        Some(J::Str(p)) => entries.iter().position(|(k, _)| k == p).unwrap_or(0),
-        _ => 0,
+fn theme_of<'a>(map: Option<J<'a>>, preferred: Option<J>) -> Option<J<'a>> {
+    let entries = map.and_then(J::ents)?;
+    let idx = match text_of(preferred) {
+        Some(p) => entries.iter().position(|(k, _)| k == p).unwrap_or(0),
+        None => 0,
     };
     let (_, t) = entries.get(idx)?;
-    if !matches!(t, J::Obj(_)) {
+    if !t.is_obj() {
         return None;
     }
     match nn(member(Some(t), "values")) {
@@ -341,28 +350,28 @@ fn theme_of<'a>(map: Option<&'a J>, preferred: Option<&J>) -> Option<&'a J> {
 
 /// jsonProps: a JSON value as Object Info properties ({name, kind, value}): a number, boolean or string is one property,
 /// an object's keys are dotted names, a list of plain values is their text joined with ", ", and any other list is JSON.
-fn json_props(v: Option<&J>, path: &[u16], out: &mut Vec<Value>) {
-    let name: Text = if path.is_empty() { a("value") } else { path.to_vec() };
+fn json_props(v: Option<J>, path: &[u16], out: &mut Vec<Value>) {
     let v = match v {
-        None | Some(J::Null) => return,
-        Some(x) => x,
+        Some(x) if !x.is_null() => x,
+        _ => return,
     };
-    match v {
-        J::Arr(items) => {
-            let plain = items.iter().all(|x| matches!(x, J::Num(_) | J::Str(_) | J::Bool(_)));
+    let name = || -> Text { if path.is_empty() { a("value") } else { path.to_vec() } };
+    match v.v() {
+        V::Arr(items) => {
+            let plain = items.iter().all(|x| matches!(x.v(), V::Num(_) | V::Str(_) | V::Bool(_)));
             let text: Text = if plain {
                 join_text(items.iter().map(string_of).collect(), ", ")
             } else {
                 let mut s: Vec<u16> = Vec::new();
-                json::stringify(v, &mut s);
+                json::stringify(&v.to_json(), &mut s);
                 s
             };
-            out.push(prop(&name, "text", to_value(&text)));
+            out.push(prop(&name(), "text", to_value(&text)));
         }
-        J::Obj(entries) => {
-            for (k, x) in entries {
+        V::Obj(entries) => {
+            for (k, x) in entries.iter() {
                 let child: Vec<u16> = if path.is_empty() {
-                    k.clone()
+                    k.to_vec()
                 } else {
                     let mut c = path.to_vec();
                     c.push(46);
@@ -372,14 +381,14 @@ fn json_props(v: Option<&J>, path: &[u16], out: &mut Vec<Value>) {
                 json_props(Some(x), &child, out);
             }
         }
-        J::Num(n) => {
+        V::Num(n) => {
             if n.is_finite() {
-                out.push(prop(&name, "number", Value::Num(*n)));
+                out.push(prop(&name(), "number", Value::Num(n)));
             }
         }
-        J::Bool(b) => out.push(prop(&name, "boolean", Value::Bool(*b))),
-        J::Str(s) => out.push(prop(&name, "text", to_value(s))),
-        J::Null => {}
+        V::Bool(b) => out.push(prop(&name(), "boolean", Value::Bool(b))),
+        V::Str(s) => out.push(prop(&name(), "text", to_value(s))),
+        V::Null => {}
     }
 }
 
@@ -388,16 +397,10 @@ fn prop(name: &[u16], kind: &str, value: Value) -> Value {
 }
 
 /// rootOf: the root of an object's parents chain (its own id when it has no parent in the file).
-fn root_of<'a>(id: &'a [u16], objects: &FxMap<&'a [u16], &'a J>) -> &'a [u16] {
+fn root_of<'a>(id: &'a [u16], objects: &FxMap<&'a [u16], J<'a>>) -> &'a [u16] {
     let mut cur: &'a [u16] = id;
     for _ in 0..32 {
-        let parent: Option<&'a [u16]> = match member(objects.get(cur).copied(), "parents") {
-            Some(J::Arr(items)) => match items.first() {
-                Some(J::Str(s)) => Some(s.as_slice()),
-                _ => None,
-            },
-            _ => None,
-        };
+        let parent: Option<&'a [u16]> = text_of(member(objects.get(cur).copied(), "parents").and_then(J::items).and_then(|a| a.first()));
         match parent {
             Some(p) if objects.contains_key(p) => cur = p,
             _ => return cur,
@@ -407,8 +410,8 @@ fn root_of<'a>(id: &'a [u16], objects: &FxMap<&'a [u16], &'a J>) -> &'a [u16] {
 }
 
 /// nameOf: the name a city object gives itself (its attributes' name, trimmed), else its id.
-fn name_of(id: &[u16], obj: &J) -> Text {
-    if let Some(J::Str(n)) = member(member(Some(obj), "attributes"), "name") {
+fn name_of(id: &[u16], obj: J) -> Text {
+    if let Some(n) = text_of(member(member(Some(obj), "attributes"), "name")) {
         let t = trim_text(n);
         if !t.is_empty() {
             return t.to_vec();
@@ -467,22 +470,22 @@ fn digits_at(b: &[u8], at: usize) -> Option<u32> {
 }
 
 /// triple: a transform's scale or translate, exactly three numbers, else the default.
-fn triple(v: Option<&J>, d: [f64; 3]) -> [f64; 3] {
-    match v {
-        Some(J::Arr(items)) if items.len() == 3 && items.iter().all(|x| matches!(x, J::Num(_))) => {
-            let n = |x: &J| if let J::Num(n) = x { *n } else { f64::NAN };
-            [n(&items[0]), n(&items[1]), n(&items[2])]
+fn triple(v: Option<J>, d: [f64; 3]) -> [f64; 3] {
+    match v.and_then(J::items) {
+        Some(items) if items.len() == 3 && items.iter().all(|x| x.num().is_some()) => {
+            let n = |i: usize| items.get(i).and_then(J::num).unwrap_or(f64::NAN);
+            [n(0), n(1), n(2)]
         }
         _ => d,
     }
 }
 
 /// A value that is an object, else the empty object (what the TypeScript's `{}` stands for).
-fn as_obj(g: &J) -> &J {
-    if let J::Obj(_) = g {
+fn as_obj(g: J) -> J {
+    if g.is_obj() {
         g
     } else {
-        &EMPTY_OBJ
+        empty_obj()
     }
 }
 
@@ -490,62 +493,69 @@ fn join_nums(v: &[f64]) -> String {
     v.iter().map(|x| js::num_to_string(*x)).collect::<Vec<_>>().join(", ")
 }
 
-/// The file's documents: one CityJSON document, or a CityJSONSeq's header and its features (seq true).
-fn documents(text: &[u16]) -> Result<(Vec<J>, bool), String> {
-    let raw: Vec<&[u16]> = text.split(|&c| c == 10).collect();
+/// The file's documents: one CityJSON document, or a CityJSONSeq's header and its features (seq true), each a value of
+/// the one doc that holds them.
+fn documents(text: &[u16]) -> Result<(Doc<'_>, Vec<Root>, bool), String> {
+    // the lines, as text.split("\n") with a line's closing "\r" taken off (not the last line's), the blank ones left out
+    let mut raw: Vec<(usize, usize)> = Vec::new();
+    let mut start = 0;
+    for (i, &c) in text.iter().enumerate() {
+        if c == 10 {
+            raw.push((start, i));
+            start = i + 1;
+        }
+    }
+    raw.push((start, text.len()));
     let n = raw.len();
-    let lines: Vec<&[u16]> = raw
+    let lines: Vec<(usize, usize)> = raw
         .iter()
         .enumerate()
-        .map(|(i, l)| -> &[u16] {
-            if i + 1 < n && l.last() == Some(&13) {
-                &l[..l.len() - 1]
-            } else {
-                *l
-            }
-        })
-        .filter(|l| !trim_text(l).is_empty())
+        .map(|(i, &(s, e))| if i + 1 < n && e > s && text[e - 1] == 13 { (s, e - 1) } else { (s, e) })
+        .filter(|&(s, e)| !trim_text(&text[s..e]).is_empty())
         .collect();
+    let type_is = |d: &Doc, r: Root, ty: &str| matches!(text_of(member(Some(d.at(r)), "type")), Some(t) if is(t, ty));
     if lines.len() >= 2 {
-        if let (Some(h), Some(s)) = (json::parse(lines[0]), json::parse(lines[1])) {
-            if matches!(member(Some(&h), "type"), Some(J::Str(t)) if is(t, "CityJSON")) && matches!(member(Some(&s), "type"), Some(J::Str(t)) if is(t, "CityJSONFeature")) {
-                let mut docs: Vec<J> = vec![h];
-                for l in &lines[1..] {
-                    let f = json::parse(l).ok_or_else(|| "it isn't CityJSON: a CityJSONSeq line isn't JSON".to_string())?;
-                    let ok = matches!(member(Some(&f), "type"), Some(J::Str(t)) if is(t, "CityJSONFeature"));
-                    if !ok {
-                        let ty = match member(Some(&f), "type") {
-                            Some(J::Str(t)) => format!("\"{}\"", lossy(t)),
-                            _ => "missing".to_string(),
+        let mut d = Doc::new(text);
+        let h = d.parse(lines[0].0, lines[0].1);
+        let s = h.and_then(|_| d.parse(lines[1].0, lines[1].1));
+        if let (Some(h), Some(s)) = (h, s) {
+            if type_is(&d, h, "CityJSON") && type_is(&d, s, "CityJSONFeature") {
+                let mut docs: Vec<Root> = vec![h, s];
+                for &(a, b) in &lines[2..] {
+                    let f = d.parse(a, b).ok_or_else(|| "it isn't CityJSON: a CityJSONSeq line isn't JSON".to_string())?;
+                    if !type_is(&d, f, "CityJSONFeature") {
+                        let ty = match text_of(member(Some(d.at(f)), "type")) {
+                            Some(t) => format!("\"{}\"", lossy(t)),
+                            None => "missing".to_string(),
                         };
                         return Err(format!("a CityJSONSeq line has type {ty}, not CityJSONFeature"));
                     }
                     docs.push(f);
                 }
-                return Ok((docs, true));
+                return Ok((d, docs, true));
             }
         }
     }
-    let doc = json::parse(text).ok_or_else(|| "it isn't CityJSON: its text isn't JSON".to_string())?;
-    if !matches!(doc, J::Obj(_)) {
+    let mut d = Doc::new(text);
+    let doc = d.parse(0, text.len()).ok_or_else(|| "it isn't CityJSON: its text isn't JSON".to_string())?;
+    if !d.at(doc).is_obj() {
         return Err("it isn't CityJSON: the file is not a JSON object".to_string());
     }
-    match member(Some(&doc), "type") {
-        Some(J::Str(t)) if is(t, "CityJSON") => Ok((vec![doc], false)),
-        Some(J::Str(t)) => Err(format!("it isn't CityJSON: its type is \"{}\"", lossy(t))),
-        _ => Err("it isn't CityJSON: its type is missing".to_string()),
+    let ty = text_of(member(Some(d.at(doc)), "type")).map(|t| (is(t, "CityJSON"), lossy(t)));
+    match ty {
+        Some((true, _)) => Ok((d, vec![doc], false)),
+        Some((false, t)) => Err(format!("it isn't CityJSON: its type is \"{t}\"")),
+        None => Err("it isn't CityJSON: its type is missing".to_string()),
     }
 }
 
 /// Reads a CityJSON file: the mesh and the stats (see read.ts's readCityJson).
 /// The model and stats; with `flat`, each part's faces as one list of numbers (part_value_as).
 fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
-    let (docs, seq) = documents(text)?;
-    let header = &docs[0];
-    let version: Text = match member(Some(header), "version") {
-        Some(J::Str(s)) => s.clone(),
-        _ => a("unknown"),
-    };
+    let (doc, roots, seq) = documents(text)?;
+    let docs: Vec<J> = roots.iter().map(|&r| doc.at(r)).collect();
+    let header = docs[0];
+    let version: Text = text_of(member(Some(header), "version")).map(<[u16]>::to_vec).unwrap_or_else(|| a("unknown"));
     let mut warnings: Vec<Text> = Vec::new();
     warnings.push(if seq {
         tcat(vec![a("CityJSON "), version.clone(), a(&format!(" (CityJSONSeq, {} feature(s))", docs.len() - 1))])
@@ -556,20 +566,17 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
     });
 
     // The CRS: a geographic one (EPSG 4000 to 4999, 6697 or 4979) is in degrees and converted to metres about the first vertex.
-    let crs: Text = match member(member(Some(header), "metadata"), "referenceSystem") {
-        Some(J::Str(s)) => s.clone(),
-        _ => Vec::new(),
-    };
+    let crs: Text = text_of(member(member(Some(header), "metadata"), "referenceSystem")).map(<[u16]>::to_vec).unwrap_or_default();
     let epsg = epsg_code(&lossy(&crs));
     let geographic = matches!(epsg, Some(c) if (4000..5000).contains(&c) || c == 6697 || c == 4979);
-    let tr = member(Some(header), "transform").filter(|t| matches!(t, J::Obj(_)));
+    let tr = member(Some(header), "transform").filter(|t| t.is_obj());
     let scale = triple(member(tr, "scale"), [1.0, 1.0, 1.0]);
     let translate = triple(member(tr, "translate"), [0.0, 0.0, 0.0]);
 
     // Every vertex after the transform (the raw coordinates as CRS units), the first of them the origin of a geographic CRS.
     let mut all_raw: Vec<V3> = Vec::new();
     let mut feature_verts: Vec<Vec<V3>> = Vec::new();
-    for d in &docs {
+    for &d in &docs {
         let raw: Vec<V3> = arr(member(Some(d), "vertices"))
             .iter()
             .map(|v| {
@@ -605,8 +612,8 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
     }
 
     // The objects of every document, by id, for the parents chains (a later document's object replaces an earlier one's).
-    let mut objects: FxMap<&[u16], &J> = FxMap::default();
-    for d in &docs {
+    let mut objects: FxMap<&[u16], J> = FxMap::default();
+    for &d in &docs {
         for (id, o) in city_objects_of(d) {
             objects.insert(id, o);
         }
@@ -635,6 +642,10 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
             triangles: 0.0,
         },
     };
+    // a bucket per object and surface kind, often three: sized so the map is not regrown (a tenth of the time on 40,000
+    // buildings)
+    out.index.reserve(objects.len() * 3);
+    out.buckets.reserve(objects.len() * 3);
     if !all_raw.is_empty() {
         let mut bb = [f64::INFINITY, f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY];
         for v in &all_raw {
@@ -647,7 +658,7 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
     }
 
     // Every object of every document: its highest LoD's geometries, read into its group (its root's name).
-    for (di, d) in docs.iter().enumerate() {
+    for (di, &d) in docs.iter().enumerate() {
         let dv: &[V3] = &feature_verts[di];
         let gt = member(Some(d), "geometry-templates");
         let hgt = member(Some(header), "geometry-templates");
@@ -657,20 +668,14 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
             .iter()
             .map(|m| {
                 let c = arr(member(Some(m), "diffuseColor"));
-                let part = |i: usize| match c.get(i) {
-                    Some(J::Num(n)) => *n,
-                    _ => 0.8,
-                };
+                let part = |i: usize| c.get(i).and_then(J::num).unwrap_or(0.8);
                 Rgb { r: part(0), g: part(1), b: part(2) }
             })
             .collect();
         let default_theme = member(member(Some(header), "appearance"), "default-theme-material");
 
         for (id, obj) in city_objects_of(d) {
-            let cls: Text = match member(Some(obj), "type") {
-                Some(J::Str(s)) => s.clone(),
-                _ => Vec::new(),
-            };
+            let cls: Text = text_of(member(Some(obj), "type")).map(<[u16]>::to_vec).unwrap_or_default();
             out.stats.objects_by_type.add(&lossy(&cls), 1.0);
             if cls.first() == Some(&(b'+' as u16)) && !out.stats.extensions.contains(&cls) {
                 out.stats.extensions.push(cls.clone());
@@ -680,20 +685,19 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
             let top = name_of(root, objects.get(root).copied().unwrap_or(obj));
             let mut props: Vec<Value> = Vec::new();
             json_props(nn(member(Some(obj), "attributes")), &[], &mut props);
-            let extras: Option<Value> = if props.is_empty() {
+            let extras: Option<Rc<Value>> = if props.is_empty() {
                 None
             } else {
-                Some(Obj::new().set("ifc", Obj::new().set("psets", Obj::new().set("CityJSON attributes", Value::Arr(props)))).into())
+                Some(Rc::new(Obj::new().set("ifc", Obj::new().set("psets", Obj::new().set("CityJSON attributes", Value::Arr(props)))).into()))
             };
-            let geoms: Vec<&J> = arr(member(Some(obj), "geometry")).iter().map(as_obj).collect();
+            let geoms: Vec<J> = arr(member(Some(obj), "geometry")).iter().map(as_obj).collect();
             let mut top1 = if geoms.is_empty() { -1.0 } else { lod_of(geoms[0]) };
-            for g in &geoms {
+            for &g in &geoms {
                 top1 = js::max(top1, lod_of(g));
             }
             let building = is_building_like(&lossy(&cls));
             let info = Info { cls, own, top, building, extras };
-            for g in &geoms {
-                let g: &J = g;
+            for &g in &geoms {
                 if lod_of(g) != top1 {
                     out.stats.lower_lod += 1.0;
                     continue;
@@ -701,27 +705,24 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
                 if truthy(member(Some(g), "texture")) {
                     out.stats.textures += 1.0;
                 }
-                if matches!(member(Some(g), "type"), Some(J::Str(t)) if is(t, "GeometryInstance")) {
-                    let tmpl_index = match member(Some(g), "template") {
-                        Some(J::Num(n)) => *n,
-                        _ => -1.0,
-                    };
-                    let tmpl_raw = at_idx(templates, tmpl_index);
-                    let ref_pt: Option<V3> = match arr(member(Some(g), "boundaries")).first() {
-                        Some(J::Num(n)) => at_idx(dv, *n).copied(),
-                        _ => None,
+                if matches!(text_of(member(Some(g), "type")), Some(t) if is(t, "GeometryInstance")) {
+                    let tmpl_index = member(Some(g), "template").and_then(J::num).unwrap_or(-1.0);
+                    let tmpl_raw = item_at(templates, tmpl_index);
+                    let ref_pt: Option<V3> = match arr(member(Some(g), "boundaries")).first().and_then(J::num) {
+                        Some(n) => at_idx(dv, n).copied(),
+                        None => None,
                     };
                     if !truthy(tmpl_raw) || ref_pt.is_none() {
                         skip(&mut out, "geometry instance with no template or reference point");
                         continue;
                     }
-                    let tmpl: &J = match tmpl_raw {
-                        Some(j @ J::Obj(_)) => j,
-                        _ => &EMPTY_OBJ,
+                    let tmpl: J = match tmpl_raw {
+                        Some(j) if j.is_obj() => j,
+                        _ => empty_obj(),
                     };
-                    let m: Vec<f64> = match member(Some(g), "transformationMatrix") {
-                        Some(J::Arr(items)) => items.iter().map(|x| if let J::Num(n) = x { *n } else { f64::NAN }).collect(),
-                        _ => Vec::new(),
+                    let m: Vec<f64> = match member(Some(g), "transformationMatrix").and_then(J::items) {
+                        Some(items) => items.iter().map(|x| x.num().unwrap_or(f64::NAN)).collect(),
+                        None => Vec::new(),
                     };
                     let mm: [f64; 16] = if m.len() == 16 {
                         let mut f = [0.0; 16];
@@ -732,7 +733,7 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
                     };
                     let rp = ref_pt.unwrap_or([0.0; 3]);
                     let placed = |i: f64| -> Option<V3> {
-                        let t = at_idx(template_verts, i)?;
+                        let t = item_at(template_verts, i)?;
                         if !truthy(Some(t)) {
                             return None;
                         }
@@ -755,7 +756,13 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
     out.stats.extensions.sort();
 
     let Out { buckets, points, lines, skipped, stats, .. } = out;
-    let parts: Vec<Part> = buckets.into_iter().map(|b| Part { name: b.name, faces: b.faces, tag: b.tag, group: b.group, color: b.color, extras: b.extras }).collect();
+    let parts: Vec<Part> = buckets
+        .into_iter()
+        .map(|b| {
+            let extras = b.extras.map(|e| Rc::try_unwrap(e).unwrap_or_else(|e| (*e).clone()));
+            Part { name: b.name, faces: b.faces, tag: b.tag, group: b.group, color: b.color, extras }
+        })
+        .collect();
 
     // reduce((n, c) => n + c, 0): a sum from +0 (Rust's own sum of nothing is -0)
     let object_count: f64 = stats.objects_by_type.vals.iter().fold(0.0, |n, c| n + c);
@@ -882,30 +889,27 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
 /// `tsem` is the template's semantics (absent for a geometry that is not an instance), `material_src` the geometry
 /// whose material is read.
 #[allow(clippy::too_many_arguments)]
-fn emit(out: &mut Out, g: &J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem: Option<&J>, material_src: &J, materials: &[Rgb], default_theme: Option<&J>) {
-    let ty: Text = match member(Some(g), "type") {
-        Some(J::Str(s)) => s.clone(),
-        _ => Vec::new(),
-    };
+fn emit(out: &mut Out, g: J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem: Option<J>, material_src: J, materials: &[Rgb], default_theme: Option<J>) {
+    let ty: &[u16] = text_of(member(Some(g), "type")).unwrap_or(&[]);
     let sem = nn(tsem).or(member(Some(g), "semantics"));
     let surfaces = arr(member(sem, "surfaces"));
     let boundaries = member(Some(g), "boundaries");
-    if is(&ty, "MultiPoint") {
-        for i in arr(boundaries) {
-            if let J::Num(n) = i {
-                if let Some(p) = at(*n) {
+    if is(ty, "MultiPoint") {
+        for i in arr(boundaries).iter() {
+            if let Some(n) = i.num() {
+                if let Some(p) = at(n) {
                     out.points.push((p, info.cls.clone()));
                 }
             }
         }
         return;
     }
-    if is(&ty, "MultiLineString") {
-        for l in arr(boundaries) {
+    if is(ty, "MultiLineString") {
+        for l in arr(boundaries).iter() {
             let mut flat: Vec<f64> = Vec::new();
-            for i in arr(Some(l)) {
-                if let J::Num(n) = i {
-                    if let Some(p) = at(*n) {
+            for i in arr(Some(l)).iter() {
+                if let Some(n) = i.num() {
+                    if let Some(p) = at(n) {
                         flat.extend_from_slice(&p);
                     }
                 }
@@ -916,21 +920,21 @@ fn emit(out: &mut Out, g: &J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem:
         }
         return;
     }
-    let depth = match surface_depth(&lossy(&ty)) {
+    let depth = match surface_depth(&lossy(ty)) {
         Some(d) => d,
         None => {
-            let name = if ty.is_empty() { "missing".to_string() } else { lossy(&ty) };
+            let name = if ty.is_empty() { "missing".to_string() } else { lossy(ty) };
             skip(out, &format!("geometry of type {name} not read"));
             return;
         }
     };
-    let mut leaves: Vec<(&J, Option<&J>)> = Vec::new();
+    let mut leaves: Vec<(J, Option<J>)> = Vec::new();
     leaves_of(boundaries, member(sem, "values"), depth, &mut leaves);
     let mat_theme = theme_of(member(Some(material_src), "material"), default_theme);
-    let mut mat_leaves: Vec<(&J, Option<&J>)> = Vec::new();
+    let mut mat_leaves: Vec<(J, Option<J>)> = Vec::new();
     leaves_of(boundaries, mat_theme, depth, &mut mat_leaves);
 
-    let ring_pts = |r: Option<&J>| -> Vec<V3> { arr(r).iter().filter_map(|i| if let J::Num(n) = i { at(*n) } else { None }).collect() };
+    let ring_pts = |r: Option<J>| -> Vec<V3> { arr(r).iter().filter_map(|i| i.num().and_then(at)).collect() };
     let mut key: Text = Vec::new();
     let mut normal_kind: Text;
     for (n, &(rings_j, value)) in leaves.iter().enumerate() {
@@ -955,12 +959,9 @@ fn emit(out: &mut Out, g: &J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem:
             continue;
         }
         let outer = &ring.outer;
-        let sem_type: Option<&Text> = match value {
-            Some(J::Num(f)) => at_idx(surfaces, *f).and_then(|s| match member(Some(s), "type") {
-                Some(J::Str(t)) => Some(t),
-                _ => None,
-            }),
-            _ => None,
+        let sem_type: Option<&[u16]> = match value.and_then(J::num) {
+            Some(f) => text_of(item_at(surfaces, f).and_then(|s| member(Some(s), "type"))),
+            None => None,
         };
         let kind: &[u16] = match sem_type {
             Some(t) => t,
@@ -973,25 +974,35 @@ fn emit(out: &mut Out, g: &J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem:
                 }
             }
         };
-        // the kind's text and named colour, made once per kind
+        // the kind's named colour and its count's slot, made once per kind
         if !out.kinds.contains_key(kind) {
             let s = lossy(kind);
-            let c = colour_named(&s);
-            out.kinds.insert(kind.to_vec(), (s, c));
+            let named = colour_named(&s);
+            let surfaces = out.stats.surfaces_by_kind.slot(&s);
+            out.kinds.insert(kind.to_vec(), Kind { named, surfaces, semantic: None });
         }
-        let (kind_s, named) = &out.kinds[kind];
+        let k = out.kinds.get_mut(kind).expect("made above");
+        let named = &k.named;
         let mat_idx = match mat_leaves.get(n) {
-            Some((_, Some(J::Num(f)))) => Some(*f),
+            Some((_, Some(x))) => x.num(),
             _ => None,
         };
         let color: Option<Rgb> = match mat_idx.and_then(|f| at_idx(materials, f)) {
             Some(c) => Some(*c),
             None => *named,
         };
-        out.stats.surfaces_by_kind.add(kind_s, 1.0);
+        out.stats.surfaces_by_kind.vals[k.surfaces] += 1.0;
         if sem_type.is_some() {
             // the semantic kind is the kind itself
-            out.stats.semantic_kinds.add(kind_s, 1.0);
+            let at = match k.semantic {
+                Some(at) => at,
+                None => {
+                    let at = out.stats.semantic_kinds.slot(&lossy(kind));
+                    k.semantic = Some(at);
+                    at
+                }
+            };
+            out.stats.semantic_kinds.vals[at] += 1.0;
         }
         out.stats.triangles += faces.len() as f64;
         // the bucket's key, as the TypeScript builds it: top, own, kind and the colour's text, which is cached per colour

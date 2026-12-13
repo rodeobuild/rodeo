@@ -11,21 +11,20 @@ export { cityjsonSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
 export { isCityJson, type CityJsonRead, type CityJsonStats } from "./read.ts";
 
-// parseCityJson (the editor's import) reads a text of ROUTE_MIN_CHARS to ROUTE_MAX_CHARS characters in cityjson.wasm
-// once the slot has it: operation 2 gives each part's faces as one list of numbers and they are made rows here, the
-// model the same to the bit as read.ts's (cityjsonWasm.check.ts compares them). Outside that, and with no module,
-// read.ts reads it. Fitted on cityjsonRoute.check.ts (2026-12-12; every first call from a collected heap, the module
-// instantiated from the module compiled once, as the slot renews it): from 0.6 to 3.3 MB the module wins on the first
-// call and warm (delft 44.7 against 68.1 ms first, 39.5 against 56.9 warm; made-up files 1.09 to 1.11 warm, 1.15 to
-// 1.28 first); from 4 MB it is level and at 27.6 MB slower (717.6 against 675.0 warm), its JSON tree's allocations
-// growing with the text where V8's parse does not; under 0.5 MB the texts read in about a millisecond either way, and
-// some smallest ones a hair slower in the module. readCityJson (the counts too) stays in read.ts.
+// parseCityJson (the editor's import) reads a text of ROUTE_MIN_CHARS characters or more in cityjson.wasm once the slot
+// has it: operation 2 gives each part's faces as one list of numbers and they are made rows here, the model the same to
+// the bit as read.ts's (cityjsonWasm.check.ts compares them). A shorter text, and any with no module, read.ts reads.
+// Refitted on cityjsonRoute.check.ts (2026-12-13; every first call from a collected heap, the module instantiated from
+// the module compiled once, as the slot renews it) after the module's JSON tree went into flat lists (jtree.rs): the
+// module wins on the first call and warm on every public sample from 0.9 kB (1.2 to 3.2 times warm; delft 37.3 against
+// 64.7 ms first, 33.7 against 54.5 warm) and on the made-up files up to 27.6 MB; only the two 341-byte minimal files,
+// which hold no object, read a few microseconds faster in read.ts. readCityJson (the counts too) stays in read.ts.
 
 /** The shortest text parseCityJson sends to the module. */
-export const ROUTE_MIN_CHARS = 500_000;
+export const ROUTE_MIN_CHARS = 1_000;
 
-/** The longest text parseCityJson sends to the module. */
-export const ROUTE_MAX_CHARS = 3_500_000;
+/** The longest text parseCityJson sends to the module: no limit since the module wins at every size measured. */
+export const ROUTE_MAX_CHARS = Infinity;
 
 /** Whether parseCityJson reads this text in the module. */
 export function cityjsonRouted(text: string): boolean {

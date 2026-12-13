@@ -13,6 +13,10 @@ pub fn txt(s: &str) -> Text {
 
 /// A JavaScript string as a Value: a string, or Str16 when it holds an unpaired surrogate.
 pub fn to_value(t: &[u16]) -> Value {
+    // ASCII (nearly every name and kind) is its units narrowed, with no decoding to do
+    if t.iter().all(|&c| c < 0x80) {
+        return Value::Str(t.iter().map(|&c| c as u8 as char).collect());
+    }
     match String::from_utf16(t) {
         Ok(s) => Value::Str(s),
         Err(_) => Value::Str16(t.to_vec()),
