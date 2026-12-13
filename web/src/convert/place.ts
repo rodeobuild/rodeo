@@ -503,13 +503,17 @@ function pdfLineStyles(s: EditSession, paperInchesPerPoint: number): (pattern: r
   };
 }
 
-/** Places a mesh model on `layerId` as meshImport.ts does, in one model; returns the counts and what was left out. */
+/**
+ * Places a mesh model on `layerId` as meshImport.ts places one opened as a drawing of its own: its top level's
+ * objects on the layer, not in one group. In a group with the model's own 2D curves and text, every mesh would be
+ * left to that "plan drawing" and none would show in plan, so a PDF, SVG or DXF of a 3D model came out with its
+ * curves alone. Returns the counts and what was left out.
+ */
 export function placeMesh(
   s: EditSession,
   layerId: string,
   model: MeshFile,
   settings: { mm: number; yUp: boolean },
-  base: string,
   named: boolean,
 ): { count: number; meshes: number; faces: number; symbols: number; instances: number; flat: number; skipped: Record<string, number> } {
   const skipped: Record<string, number> = { ...model.skipped };
@@ -519,8 +523,7 @@ export function placeMesh(
   return s.batch(() => {
     const built = model.tree ? treeModel(s, model, model.tree, named, none, scale) : flatModel(s, model, settings, named, none, scale);
     if (!built) return { count: 0, meshes: 0, faces: 0, symbols: 0, instances: 0, flat: 0, skipped };
-    const made = s.addMeshModel(layerId, built.model, none);
-    nameGroup(s, made.id, base);
+    const made = s.addMeshModel(layerId, built.model, none, { loose: true });
     // 2D objects the drawing has no template for are left out, as the editor counts them
     if (built.twoD > made.flat) skipped["2D object"] = (skipped["2D object"] ?? 0) + built.twoD - made.flat;
     return {
@@ -735,14 +738,3 @@ function tagClasses(s: EditSession, none: number): ((tag: string | undefined) =>
   return Object.assign(of, { made: (tag: string) => made.get(tag) });
 }
 
-/** Names the group `base`, else `base 2`, `base 3`… when another object, layer or class has the name. */
-function nameGroup(s: EditSession, id: string, base: string): void {
-  for (let n = 1; n < 1000; n++) {
-    try {
-      s.setObjectName(id, n === 1 ? base : `${base} ${n}`);
-      return;
-    } catch {
-      // taken: the next number
-    }
-  }
-}

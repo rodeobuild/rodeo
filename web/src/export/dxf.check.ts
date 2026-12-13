@@ -480,7 +480,7 @@ function featureDrawing(): VwxDocument {
   const s = openVwx(blankDrawing("mm"), "dxf-mesh-only.vwx");
   const level = s.doc.layers()[0].id;
   const obj = "v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 1\nf 1 2 3\nf 1 3 4\n";
-  placeMesh(s, level, parseObj(obj), { mm: 1000, yUp: false }, "mesh", false);
+  placeMesh(s, level, parseObj(obj), { mm: 1000, yUp: false }, false);
   for (const version of DXF_VERSIONS) {
     const d = parseDxf(exportDxf(s.doc, { version }));
     const layers = [...new Set(d.meshes.map((m) => m.layer))];

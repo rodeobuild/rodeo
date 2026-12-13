@@ -156,7 +156,8 @@ try {
 } catch {
   objText = "";
 }
-check(cityRun.code === 0 && objText.includes("o building_") && !cityRun.err.includes("IFC"), `convert: a CityJSON .json still reads as CityJSON (exit ${cityRun.code}${cityRun.err ? `, ${cityRun.err.trim()}` : ""})`);
+// each object goes by its own name (the city object b1 and its surface), not the file's: a converted model is not in one group
+check(cityRun.code === 0 && objText.includes("o b1_") && !cityRun.err.includes("IFC"), `convert: a CityJSON .json still reads as CityJSON (exit ${cityRun.code}${cityRun.err ? `, ${cityRun.err.trim()}` : ""})`);
 
 // the public files: every IFC-JSON .json and .ifcjson in IFC_SAMPLES says yes
 const samples = process.env.IFC_SAMPLES;

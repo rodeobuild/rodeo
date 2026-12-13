@@ -6,6 +6,7 @@ import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { markerPaths } from "@rodeo.build/vwx/markers";
+import { placedPlanLines } from "@rodeo.build/vwx/planLines";
 import { applyAffine, composeAffine } from "@rodeo.build/vwx/encode";
 import { mapShape, withContainers } from "@rodeo.build/vwx/model";
 import { shadowOffset } from "@rodeo.build/vwx/shadow";
@@ -139,11 +140,25 @@ function renderLayer(
   const ownKids = childrenByParent(ownObjects);
   for (const obj of ownObjects) {
     const shape = obj.shape;
-    if (!shape) continue;
+    if (!shape && !obj.planLines) continue;
     const style = styles?.get(obj.id);
     const lineStyle = style?.lineStyle ?? obj.attrs?.lineStyle;
     const cls = classes.get(obj.classIndex);
     if (withContainers(cls?.visibility ?? "visible", obj, (i) => classes.get(i)?.visibility) === "hidden") continue;
+    if (!shape) {
+      // a mesh, as Top/Plan shows it: its plan lines in its pen
+      const pen = lookOf(doc, obj, style, layer.scale, hatches, false, [], (s) => s, (f) => f, null).pen;
+      const plan = pen ? planLinesSvg(obj, pen, null) : null;
+      if (!plan) continue;
+      let group = byClass.get(obj.classIndex);
+      if (!group) {
+        group = { name: cls?.name ?? obj.className, grayed: cls?.visibility === "grayed", frags: [] };
+        byClass.set(obj.classIndex, group);
+      }
+      boxes.push(plan.box);
+      group.frags.push({ svg: obj.clip ? cropped(plan.svg, obj.clip, clips, usedIds) : plan.svg, shadow: undefined, perInch: PAPER_INCH_MM * layer.scale, box: plan.box });
+      continue;
+    }
     const look = lookOf(doc, obj, style, layer.scale, hatches, obj.parentId !== null && isHoleOf(obj, doc.object(obj.parentId)), holesOf(obj, ownKids.get(obj.id)), (s) => s, (f) => f, paints);
     if (!look.pen && !look.fill && shape.kind !== "text" && shape.kind !== "image") continue;
     const dash = dashPattern(lineStyle, lineTypes, layer.scale);
@@ -483,6 +498,37 @@ function precise(v: number): string {
 }
 
 /** The attributes of a line drawn with `pen`. */
+/**
+ * A mesh as Top/Plan draws it: its plan lines (ObjectInfo.planLines, four numbers a line) as one unfilled
+ * path in `pen`, a line that starts where the last one ended carrying it on; mapped by `m` (a viewport's
+ * placing) when given. Null when it has none. The PDF writer draws the same lines (planItems).
+ */
+function planLinesSvg(obj: ObjectInfo, pen: Pen, m: Affine | null): { svg: string; box: BBox } | null {
+  const lines = placedPlanLines(obj);
+  if (!lines || lines.length < 4) return null;
+  const at = (x: number, y: number): Pt => (m ? applyAffine(m, { x, y }) : { x, y });
+  const box = { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity };
+  const grow = (p: Pt): void => {
+    box.x0 = Math.min(box.x0, p.x);
+    box.y0 = Math.min(box.y0, p.y);
+    box.x1 = Math.max(box.x1, p.x);
+    box.y1 = Math.max(box.y1, p.y);
+  };
+  const parts: string[] = [];
+  let last: Pt | null = null;
+  for (let i = 0; i + 3 < lines.length; i += 4) {
+    const a = at(lines[i], lines[i + 1]);
+    const b = at(lines[i + 2], lines[i + 3]);
+    if (!last || last.x !== a.x || last.y !== a.y) parts.push(`M${num(a.x)} ${num(-a.y)}`);
+    parts.push(`L${num(b.x)} ${num(-b.y)}`);
+    grow(a);
+    grow(b);
+    last = b;
+  }
+  if (![box.x0, box.y0, box.x1, box.y1].every(Number.isFinite)) return null;
+  return { svg: `<path d="${parts.join("")}" fill="none" ${strokeOf(pen)}/>`, box };
+}
+
 function strokeOf(pen: Pen): string {
   return `stroke="${pen.color}" stroke-width="${num(pen.width)}"${pen.opacity < 1 ? ` stroke-opacity="${num(pen.opacity)}"` : ""}`;
 }
