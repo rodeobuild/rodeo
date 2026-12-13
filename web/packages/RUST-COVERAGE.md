@@ -384,10 +384,10 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | shapefile | `fieldsOf` | rust, not routed | 7 | yes | Per-record scan for GeoJSON and KML. Op 7 checked to the bit; 416 ms against 109 at 100,000 records. |
 | shapefile | `polygonOf` | rust, not routed | 9 | yes | Per-ring work for GeoJSON and KML. Op 9 checked to the bit (its tally comes back as pairs to replay); 190 ms against 28 at 300,000 corners. |
 | shapefile | `recordsOf` | rust, not routed | 8 | yes | Per-feature. Op 8 checked to the bit; 366 ms against 7 at 100,000. |
-| shapefile | `shapefileFiles` | rust, not routed | 5 (via shapefileSet, TS) | yes | Builds the zip's files. The set build runs in TS. |
-| shapefile | `shapefileSet` | rust, not routed | 5 (probe, set_op) | yes | TS is faster on a long set (check times both). |
+| shapefile | `shapefileFiles` | routed (gated) | 5 (via shapefileSet) | yes | Builds the zip's files; the set goes to the module as shapefileSet routes it. |
+| shapefile | `shapefileSet` | routed (gated) | 5 (set_op) | yes | Re-timed 2026-12-13 (best of several and first calls, points, lines and polygons with heights and four columns): the module 1.5 to 1.9 times faster from 300 features (200,000 polygons 570 ms against 876, points 335 against 539), even at 10 warm and its first call slower, so sets of 300 features or more (MODULE_MIN_FEATURES) go to the module; Export Shapefile starts the module for one. The earlier measurement (959 against 650) predates the crate's later speed-ups. |
 | shapefile | `shapefileSets` | rust, not routed | 10 | yes | Per-feature bounds and grouping. Op 10 checked to the bit; 620 ms against 155 at 100,000. |
-| shapefile | `shapefileSetWasm` | rust, not routed | 5 (probe) | yes | Probe wrapper. Not called by the product. |
+| shapefile | `shapefileSetWasm` | routed | 5 | yes | What shapefileSet runs for 300 features or more. |
 | shapefile | `Tally` | rust, not routed | none (Tally in rust/src/geo.rs, no op) | yes | Counter class, small. |
 | shapefile | `checkIndex` | routed | 4 | yes | .shx against records. |
 | shapefile | `parseDbf` | routed | 2 | yes | Attribute table, whole read. |

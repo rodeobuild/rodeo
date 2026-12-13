@@ -9,11 +9,12 @@
 // system's eastings and northings with a .prj naming it. Text, images, symbols, plug-in objects, walls and 3D objects are left out, and counted.
 
 import type { FieldKind, ObjectInfo, Pt, RecordValue, Shape } from "@rodeo.build/vwx";
-import { projectionFile, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
+import { MODULE_MIN_FEATURES, projectionFile, shapefileSet, type DbfColumn } from "@rodeo.build/shapefile";
 import { arcPoint } from "@rodeo.build/vwx/bounds";
 import { zipFiles } from "@rodeo.build/codecs";
 import type { DbfValue, ShapeGeometry } from "@rodeo.build/shapefile";
 import { h } from "./dom.ts";
+import { withWasm } from "./formatWasm.ts";
 import { downloadBlob } from "./fileio.ts";
 import { documentGeoref } from "./georef.ts";
 import { eastNorth, systemName, utmZone, type Georef } from "./geoShapes.ts";
@@ -293,6 +294,8 @@ export async function exportShapefileDialog(): Promise<void> {
   const base = (store.fileName || "Drawing").replace(/\.[^.]+$/, "").replace(/[\\/:*?"<>|]+/g, "-") || "Drawing";
   const files: [string, Uint8Array][] = [];
   const plural = { polygon: "polygons", line: "lines", point: "points" };
+  // a set that big is written in shapefile.wasm (shapefileSet's gate), started here the first time
+  if ([...groups.values()].some((s) => s.geometry.length >= MODULE_MIN_FEATURES)) await withWasm(import("@rodeo.build/shapefile"), "shapefile");
   for (const [kind, set] of groups) {
     const stem = groups.size > 1 ? `${base}_${plural[kind]}` : base;
     const out = shapefileSet(kind, set.geometry, columns, set.rows);

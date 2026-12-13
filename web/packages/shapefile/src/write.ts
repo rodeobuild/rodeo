@@ -203,8 +203,8 @@ function shapeType(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometr
 const NO_M = -1e39;
 
 /**
- * The set as shapefile.wasm writes it, or undefined when no module is in use or it hands the set back. A probe, not what
- * shapefileSet runs: the TypeScript is faster on a long set once its features are gathered (the check times both).
+ * The set as shapefile.wasm writes it, or undefined when no module is in use or it hands the set back. shapefileSet runs
+ * it for a set of MODULE_MIN_FEATURES features or more (shapefileWriteWasm.check.ts times both).
  */
 export function shapefileSetWasm(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet | undefined {
   if (!wasm.inUse()) return undefined;
@@ -217,8 +217,19 @@ export function shapefileSetWasm(kind: ShapeGeometry["kind"], features: readonly
  * .dbf of their rows. A vertex without a height, in a set that has some, is written at height 0.
  */
 export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet {
+  if (features.length >= MODULE_MIN_FEATURES) {
+    const out = shapefileSetWasm(kind, features, columns, rows);
+    if (out) return out;
+  }
   return shapefileSetTs(kind, features, columns, rows);
 }
+
+/**
+ * From this many features a set is written in shapefile.wasm, when the program has handed it over: 1.5 to 1.9 times
+ * faster from 300 features (2026-12-13, best of several and first calls, points, lines and polygons, with heights and
+ * four columns), 1.5 at 200,000; at 10 even warm, and its first call slower.
+ */
+export const MODULE_MIN_FEATURES = 300;
 
 /** A feature as shapefile.wasm takes it: its parts as [x, y, z] points, z null where the point has no height. */
 function featurePlan(f: ShapeGeometry | null): unknown {
@@ -230,7 +241,7 @@ function featurePlan(f: ShapeGeometry | null): unknown {
 }
 
 /** shapefileSet's TypeScript: the reference shapefile.wasm is checked against, and what shapefileSet runs. */
-function shapefileSetTs(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet {
+export function shapefileSetTs(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet {
   const type = shapeType(kind, features);
   const z = type === 11 || type === 13 || type === 15 || type === 18;
   const heightOf = (p: Pt3): number => (typeof p.z === "number" && Number.isFinite(p.z) ? p.z : 0);

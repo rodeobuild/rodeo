@@ -6,7 +6,7 @@
 // ASCII, values of every kind: long and multibyte text, numbers with and without decimals, NaN, infinity, booleans,
 // numeric text, nothing) go out through the module's probes (shapefileSetWasm, dbfTableWasm) and the TypeScript
 // (shapefileSet, dbfTable), and must give the same bytes. The public samples (version-samples/shp, folder by folder)
-// are written the same way, and a long set is timed both ways: the module's probe is slower, so it is not routed.
+// are written the same way, a long set is timed both ways, and shapefileSet's route (MODULE_MIN_FEATURES) is checked.
 // The clock is pinned, so the .dbf headers match.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import { readShapefiles, type DbfColumn, type Pt3, type ShapeGeometry, type Shapefile } from "./index.ts";
-import { dbfTable, dbfTableWasm, shapefileSet, shapefileSetWasm } from "./write.ts";
+import { dbfTable, dbfTableWasm, MODULE_MIN_FEATURES, shapefileSet, shapefileSetTs, shapefileSetWasm } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -140,7 +140,7 @@ function compare(where: string, a: unknown, b: unknown): void {
 const rounds = Number(process.env.SHAPEFILE_WRITE_ROUNDS ?? 400);
 for (let seed = 1; seed <= rounds; seed++) {
   const s = set(seed);
-  compare(`shapefileSet ${seed}`, { value: shapefileSet(s.kind, s.features, s.columns, s.rows as never) }, { value: shapefileSetWasm(s.kind, s.features, s.columns, s.rows as never) });
+  compare(`shapefileSet ${seed}`, { value: shapefileSetTs(s.kind, s.features, s.columns, s.rows as never) }, { value: shapefileSetWasm(s.kind, s.features, s.columns, s.rows as never) });
   compare(`dbfTable ${seed}`, { value: dbfTable(s.columns, s.rows as never) }, { value: dbfTableWasm(s.columns, s.rows as never) });
 }
 check(compared > 0 && firstDiff === "", `${rounds} made-up sets written as .shp, .shx, .dbf: the module's bytes are the TypeScript's`);
@@ -173,7 +173,7 @@ for (const root of SAMPLES) {
       const kind = (kinds.values().next().value ?? "point") as ShapeGeometry["kind"];
       const columns: DbfColumn[] = s.fields.map((f) => ({ name: f.name, kind: f.type === "N" ? (f.decimals === 0 ? "integer" : "number") : f.type === "L" ? "boolean" : "text" }));
       sets++;
-      compare(`${dir} ${s.name}`, { value: shapefileSet(kind, s.features, columns, s.rows) }, { value: shapefileSetWasm(kind, s.features, columns, s.rows) });
+      compare(`${dir} ${s.name}`, { value: shapefileSetTs(kind, s.features, columns, s.rows) }, { value: shapefileSetWasm(kind, s.features, columns, s.rows) });
     }
   }
 }
@@ -190,17 +190,43 @@ check(sets > 0 && !firstDiff.includes("version-samples"), `${sets} public sets w
   }
   const columns: DbfColumn[] = [{ name: "id", kind: "integer" }, { name: "label", kind: "text" }];
   const rows = features.map((_, i) => [i, `polygon ${i}`]);
+  // the best of three, after a first call each
   const time = (f: () => unknown): number => {
     f();
-    const t0 = performance.now();
-    f();
-    return performance.now() - t0;
+    let best = Infinity;
+    for (let i = 0; i < 3; i++) {
+      const t0 = performance.now();
+      f();
+      best = Math.min(best, performance.now() - t0);
+    }
+    return best;
   };
   const wasmMs = time(() => shapefileSetWasm("polygon", features, columns, rows as never));
-  const tsMs = time(() => shapefileSet("polygon", features, columns, rows as never));
+  const tsMs = time(() => shapefileSetTs("polygon", features, columns, rows as never));
   console.log(`     200,000 polygons with heights, warm, gathered and copied both ways: the module ${wasmMs.toFixed(0)} ms, TypeScript ${tsMs.toFixed(0)} ms`);
-  // a probe: the TypeScript writes it faster here, so shapefileSet keeps the TypeScript (the numbers are the reason)
-  check(wasmMs > 0 && tsMs > 0, "the probe and the TypeScript both write the 200,000-polygon set");
+  check(wasmMs > 0 && tsMs > 0, "the module and the TypeScript both write the 200,000-polygon set");
+}
+
+// the route: shapefileSet writes a set of MODULE_MIN_FEATURES or more in the module, a smaller one in the TypeScript,
+// the same bytes either way
+{
+  const pts = (n: number): ShapeGeometry[] => Array.from({ length: n }, (_, i) => ({ kind: "point", points: [{ x: i, y: -i }] }));
+  const columns: DbfColumn[] = [{ name: "id", kind: "integer" }];
+  let routed = 0;
+  const count = wasm.call;
+  wasm.call = (op: number, input: unknown) => {
+    if (op === 5) routed++;
+    return count(op, input as never);
+  };
+  for (const n of [MODULE_MIN_FEATURES - 1, MODULE_MIN_FEATURES]) {
+    const f = pts(n);
+    const rows = f.map((_, i) => [i]);
+    const before = routed;
+    const got = shapefileSet("point", f, columns, rows as never);
+    check(differ(got, shapefileSetTs("point", f, columns, rows as never)) === "", `shapefileSet of ${n} points gives the TypeScript's bytes`);
+    check((routed > before) === n >= MODULE_MIN_FEATURES, `shapefileSet of ${n} points is written ${n >= MODULE_MIN_FEATURES ? "in the module" : "in the TypeScript"}`);
+  }
+  wasm.call = count;
 }
 
 check(calls > 100, `the module ran for ${calls} calls`);
