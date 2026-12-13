@@ -222,7 +222,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | dxf | `dxf` | routed | op 0 (read, when no xref files); op 149 (write, gated) | yes (polygon-clipping) | Read is routed only when no xrefs are passed. Write is routed only through exportDxfParts. |
 | dxf | `dxfHeaderVariables` | routed | op 1, for text or bytes | yes | Pieces of text (an Iterable) stay in TS. |
 | dxf | `dxfMlineStyles` | routed | op 6, for text or bytes | yes | Pieces of text (an Iterable) stay in TS. |
-| dxf | `exportDxf` | routed (gated) | op 149 when the 3D mesh has at least 100 floats per object; otherwise TS | yes | gatherDxf always runs in TS; op 149 writes from its result. |
+| dxf | `exportDxf` | routed (gated) | op 149 when the 3D mesh has at least 100 floats per object; otherwise TS | yes | gatherDxf always runs in TS; op 149 writes from its result. Held-drawing port not routed (2026-12-13): the module's writing alone is 8 to 9 ms on ordinary drawings (Ladybug sample 15,946 objects, onoken 8,048), level with the TS writer's 9 to 9.4 ms, so a gather held in the module would not beat TS; mesh-heavy bedlam writes in 276 ms against 1,086. The 3D model (modelOf) is not built in the module either (walkChildren, emit, buildModel3d). Writer speed first. |
 | dxf | `exportDxfParts` | routed (gated) | op 149, same gate | yes | Same as exportDxf. |
 | dxf | `parseDxf` | routed (partly) | op 0 only when no xref files and the input is text or bytes | yes | With xrefs it stays in TS, since the module is measured slower there. |
 | e57 | `e57` | routed | op 0 | yes | FormatLib read. |
