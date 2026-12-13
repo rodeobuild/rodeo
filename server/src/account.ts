@@ -8,6 +8,7 @@ import { config } from "./config.ts";
 import { all, get, run, tx } from "./db.ts";
 import { fileBlobs } from "./files.ts";
 import { readJson } from "./http.ts";
+import { removeSendsOf } from "./send.ts";
 import { getHub } from "./hub.ts";
 import { cleanLine, fail } from "./util.ts";
 
@@ -47,6 +48,8 @@ export async function deleteAccount(user: UserRow): Promise<void> {
     user.id,
   ).map((r) => r.file_id);
   const blobs = owned.flatMap((f) => fileBlobs(f));
+  // the sends an account made go with it, files and all (send.ts)
+  await removeSendsOf(user.id);
   blobs.push(...all<{ blob: string }>("SELECT blob FROM audio WHERE author_id = ?", user.id).map((r) => r.blob));
 
   tx(() => {

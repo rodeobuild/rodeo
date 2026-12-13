@@ -2,6 +2,7 @@
 // Lines are SVG so they stretch with the drawing; names, labels and pointers are HTML at fixed pixel
 // sizes so they stay crisp at every width. One frame function drives every piece from one timeline.
 import { animate, clamp, easeInOut, easeOut, h, ramp, s } from "../lib.ts";
+import { say } from "../i18n/say.ts";
 
 const LOOP = 16; // seconds for one loop
 const STILL = 12.8; // Reduce Motion: the finished scene
@@ -196,7 +197,7 @@ export function mount(el: HTMLElement): void {
   const kenjiEl = cursor("tg-kenji", "Kenji");
   const noorEl = cursor("tg-noor", "Noor");
   const agentEl = cursor("tg-agent", "Agent");
-  const bubble = h("span", { class: "tg-bubble", text: "Wider door?" });
+  const bubble = h("span", { class: "tg-bubble", text: say("Wider door?") });
   const pin = h("div", { class: "tg-pin", "aria-hidden": "true" }, bubble);
   const dimLabel = h("div", { class: "tg-dimlabel", text: "8 400" });
   const tempLabel = h("div", { class: "tg-dimlabel tg-temp", text: "9 600" });
@@ -206,7 +207,8 @@ export function mount(el: HTMLElement): void {
   const draw = h("div", { class: "tg-draw" }, svg, over);
 
   // ---- the agent's chat: the person's line, the steps, the reply; the input is decorative
-  const say = h("p", { class: "tg-say" });
+  const personText = say(PERSON);
+  const sayLine = h("p", { class: "tg-say" });
   const rows = STEPS.map((st) => {
     const spin = h("span", { class: "tg-spin" });
     const tick = s(
@@ -218,13 +220,13 @@ export function mount(el: HTMLElement): void {
       "div",
       { class: "tg-step" },
       h("span", { class: "tg-mark" }, spin, tick),
-      h("span", { class: "tg-name", text: st.name }),
-      h("span", { class: "tg-val", text: st.value ?? "" }),
+      h("span", { class: "tg-name", text: say(st.name) }),
+      h("span", { class: "tg-val", text: say(st.value ?? "") }),
     );
     return { row, spin, start: st.start, end: st.end };
   });
-  const reply = h("p", { class: "tg-reply", text: "Done. Deck and two steps added." });
-  const thread = h("div", { class: "tg-thread" }, say, ...rows.map((r) => r.row), reply);
+  const reply = h("p", { class: "tg-reply", text: say("Done. Deck and two steps added.") });
+  const thread = h("div", { class: "tg-thread" }, sayLine, ...rows.map((r) => r.row), reply);
   const sparkIcon = s(
     "svg",
     { viewBox: "0 0 16 16", "aria-hidden": "true" },
@@ -235,15 +237,15 @@ export function mount(el: HTMLElement): void {
     { class: "tg-panel" },
     h("div", { class: "tg-head" }, sparkIcon, h("span", { text: "Agent" })),
     h("div", { class: "tg-chat" }, thread),
-    h("div", { class: "tg-input", "aria-hidden": "true", text: "Ask for a change" }),
+    h("div", { class: "tg-input", "aria-hidden": "true", text: say("Ask for a change") }),
   );
 
   // ---- under the card: who it works with, and the command that starts it
   const card = h("div", { class: "card tg-card" }, draw, panel);
-  const tags = h("div", { class: "tg-tags" }, ...TAGS.map((t) => h("span", { class: "tg-tag", text: t })));
+  const tags = h("div", { class: "tg-tags" }, ...TAGS.map((t) => h("span", { class: "tg-tag", text: say(t) })));
   const copyBtn = h(
     "button",
-    { type: "button", class: "tg-copy", "aria-label": "Copy the command" },
+    { type: "button", class: "tg-copy", "aria-label": say("Copy the command") },
     s(
       "svg",
       { class: "tg-copy-icon", viewBox: "0 0 16 16", "aria-hidden": "true" },
@@ -340,9 +342,9 @@ export function mount(el: HTMLElement): void {
     setOp(step2, ramp(u, 11.1, 11.4));
 
     // the chat: the person types, the steps run in turn, the reply lands
-    const typed = PERSON.slice(0, Math.floor(ramp(u, 2.0, 3.8) * PERSON.length));
-    if (say.textContent !== typed) say.textContent = typed;
-    setOp(say, ramp(u, 1.9, 2.1));
+    const typed = personText.slice(0, Math.floor(ramp(u, 2.0, 3.8) * personText.length));
+    if (sayLine.textContent !== typed) sayLine.textContent = typed;
+    setOp(sayLine, ramp(u, 1.9, 2.1));
     for (const r of rows) {
       setOp(r.row, ramp(u, r.start, r.start + 0.25));
       r.row.classList.toggle("is-done", u >= r.end);

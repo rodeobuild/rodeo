@@ -12,7 +12,7 @@
 // so a link added here is added everywhere. No imports: the build's config loads this file as it is.
 // The styles are site.css; the theme switch and the phone menu are site.ts.
 
-export type SiteSection = "guide" | "learn" | "gallery" | "convert" | "forum";
+export type SiteSection = "guide" | "learn" | "gallery" | "convert" | "forum" | "send";
 
 /** The site's sections, in the order the header and the footer list them. */
 export const SITE_LINKS: readonly { readonly id: SiteSection; readonly href: string; readonly label: string }[] = [
@@ -21,6 +21,7 @@ export const SITE_LINKS: readonly { readonly id: SiteSection; readonly href: str
   { id: "gallery", href: "/gallery", label: "Gallery" },
   { id: "convert", href: "/convert", label: "Convert" },
   { id: "forum", href: "/forum", label: "Forum" },
+  { id: "send", href: "/send", label: "Send" },
 ];
 
 /** The editor's address as written in the pages; the server swaps in its own (server/src/template.ts). */
@@ -76,7 +77,7 @@ export function siteHeaderHtml(current: SiteSection | null, slot = ""): string {
 
 /** The footer's row of links: the front page, the sections and the source. A page puts its own lines under it. */
 export function siteFooterLinksHtml(): string {
-  return `<nav class="site-foot-links" aria-label="Rodeo"><a href="/">Rodeo</a>${links(null)}<a href="${GITHUB}">GitHub</a></nav>`;
+  return `<nav class="site-foot-links" aria-label="Rodeo"><a href="/">Rodeo</a>${links(null)}<a href="/blog">Blog</a><a href="${GITHUB}">GitHub</a></nav>`;
 }
 
 /** A page's HTML with the site's markers filled in. Text with no markers comes back as it is. */

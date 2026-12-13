@@ -9,7 +9,7 @@ import type { RevitDrawing, RevitReply, RevitRequest } from "./revitImport.ts";
 import { h } from "./dom.ts";
 import { placePng } from "./images.ts";
 import { showDialog } from "./menubar.ts";
-import { readerError, readerMessage } from "./readerFailure.ts";
+import { climbReads, extensionOf, openedWithLessNote, readerError, readerMessage, ReaderTrap, reportSize } from "./readerFailure.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import type { View } from "./view.ts";
@@ -33,43 +33,68 @@ export function revitModelDrawing(
       worker?.terminate();
       reject(new Error("stopped"));
     });
-    // what a failure's report says of it: the file's size, the step it reached, and whether the plain read was tried
-    const mb = Math.round((bytes.length / 1048576) * 10) / 10;
+    // what a failure's report says of it: the file's size and extension (taken now, not once a read has
+    // worked), the Revit year, the step it reached, and which read it was (the plain one after a trap)
+    const mb = reportSize(bytes.length);
+    const kind = extensionOf(name);
+    let year: number | null = null;
+    try {
+      year = readRevit(bytes, name).release;
+    } catch {
+      // a file whose header can't be read goes in the report without its year
+    }
     let step = "";
+    let plainRead = false;
     let firstMemoryMb: number | undefined;
-    const start = (plain: boolean): void => {
-      const w = new Worker(new URL("./revitImport.worker.ts", import.meta.url), { type: "module" });
-      worker = w;
-      const failed = (message: string, memoryMb?: number): Error =>
-        readerError("Revit", message, { mb, step, plain, ...(memoryMb !== undefined ? { memoryMb } : {}), ...(firstMemoryMb !== undefined ? { firstMemoryMb } : {}) });
-      w.onmessage = (e: MessageEvent<RevitReply>) => {
-        const m = e.data;
-        if (m.type === "progress") {
-          step = m.step;
-          return progress?.(m.step);
-        }
-        if (m.type === "done") {
-          resolve(m.drawing);
-          if (detail) return;
-        } else if (m.type === "detail") {
-          if (m.drawing) detail?.(m.drawing, m.count);
-        } else if (m.trapped && !signal?.aborted) {
-          // the reader ran out of memory: a new worker, whose memory is its own, reads the model plain
-          firstMemoryMb = m.memoryMb;
+    const failed = (message: string, memoryMb?: number): Error =>
+      readerError("Revit", message, {
+        mb,
+        kind,
+        step,
+        plain: plainRead,
+        ...(year !== null ? { year } : {}),
+        ...(memoryMb !== undefined ? { memoryMb } : {}),
+        ...(firstMemoryMb !== undefined ? { firstMemoryMb } : {}),
+      });
+    // one read in a new worker, whose memory is its own; a trap comes back as a ReaderTrap so the ladder can retry
+    const attempt = (plain: boolean): Promise<RevitDrawing> =>
+      new Promise((done, fail) => {
+        plainRead = plain;
+        const w = new Worker(new URL("./revitImport.worker.ts", import.meta.url), { type: "module" });
+        worker = w;
+        w.onmessage = (e: MessageEvent<RevitReply>) => {
+          const m = e.data;
+          if (m.type === "progress") {
+            step = m.step;
+            return progress?.(m.step);
+          }
+          if (m.type === "done") {
+            done(m.drawing);
+            if (detail) return;
+          } else if (m.type === "detail") {
+            if (m.drawing) detail?.(m.drawing, m.count);
+          } else if (m.trapped && !signal?.aborted) {
+            if (!plain) firstMemoryMb = m.memoryMb;
+            w.terminate();
+            fail(new ReaderTrap(m.message, m.memoryMb));
+            return;
+          } else fail(failed(m.message, m.memoryMb));
           w.terminate();
-          start(true);
-          return;
-        } else reject(failed(m.message, m.memoryMb));
-        w.terminate();
-      };
-      w.onerror = (e) => {
-        w.terminate();
-        reject(failed(e.message));
-      };
-      // a copy goes, so the caller keeps its bytes
-      w.postMessage({ bytes, name, plain } satisfies RevitRequest);
-    };
-    start(false);
+        };
+        w.onerror = (e) => {
+          w.terminate();
+          fail(failed(e.message));
+        };
+        // a copy goes, so the caller keeps its bytes (the retry needs them)
+        w.postMessage({ bytes, name, plain } satisfies RevitRequest);
+      });
+    climbReads((plain) => attempt(plain), (trap) => failed(trap.message, trap.memoryMb)).then(
+      ({ value, plain, firstMemoryMb: first }) => {
+        // a drawing from the plain read says so on screen, in the notes the summary shows
+        resolve(plain ? { ...value, notes: [...value.notes, openedWithLessNote(first)] } : value);
+      },
+      reject,
+    );
   });
 }
 

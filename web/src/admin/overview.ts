@@ -1,12 +1,13 @@
 // The admin page's Overview: who is in the editor now (with a small globe of where), the period's
 // visitors, sign-ups and use against the period before, what leads to sign-ups (where in the editor
 // each sign-in was started, and how the prompts fare), the money (credit bought, given and used,
-// what it cost, and what is still owed), charts a day, and where visitors came from. It refreshes
+// what it cost, and what is still owed), the converter page's counts and the files that failed to open
+// (by kind and reason), charts a day, and where visitors came from. It refreshes
 // each minute while shown.
 
 import { h } from "../app/dom.ts";
 import { adminApi } from "../platform/api.ts";
-import type { AdminOverview, AdminPeriod, PromptTally, SignInTally, Tally } from "../platform/protocol.ts";
+import { type AdminOverview, type AdminPeriod, FAIL_REASONS, type FailReason, type PromptTally, type SignInTally, type Tally } from "../platform/protocol.ts";
 import { barList, columnChart, lineChart, type Point } from "./charts.ts";
 import { type AdminContext, updatedNow } from "./context.ts";
 import { bytes, count, country, minutes, money, share, usd } from "./format.ts";
@@ -35,6 +36,20 @@ const CHECK_LABEL: Record<string, string> = {
   report: "Opened a report",
   closed: "Closed the question",
   failed: "Didn't come in",
+};
+
+/** why a file didn't open (failures.ts), in the words the table's columns use */
+const REASON_LABEL: Record<FailReason, string> = {
+  stopped: "Reader stopped",
+  memory: "Ran out of memory",
+  toobig: "Too big",
+  oldversion: "Older version",
+  newversion: "Newer version",
+  notsupported: "Not supported yet",
+  damaged: "Damaged",
+  network: "Download cut short",
+  locked: "Locked",
+  other: "Other",
 };
 
 /** the layouts of View › Work Like, as the prompts name them */
@@ -138,6 +153,53 @@ function sponsorSection(o: AdminOverview): HTMLElement {
       tile({ label: "Seen on the landing page", value: count(site.shown), note: clicks(site) }, name),
       tile({ label: "Enquiries from the open slot", value: count(slot.taken + siteSlot.taken), note: `open slot views: ${count(slot.shown)} on the start screen, ${count(siteSlot.shown)} on the landing page` }, name),
     ),
+  );
+}
+
+/** The converter page (rodeo.build/convert): what visitors read and converted there, and the pairs most used. */
+function converterSection(o: AdminOverview): HTMLElement {
+  const c = o.converter;
+  const name = periodName(o.days);
+  return section(
+    "Converter",
+    "What people read and converted on rodeo.build/convert. Nothing is uploaded; the page only counts a file read, a conversion made, and the formats.",
+    tiles(
+      tile({ label: "Converter visits", value: count(c.visits), note: "began on the converter" }, name),
+      tile({ label: "Files read", value: count(c.read), note: `${count(c.readFailed)} could not be read` }, name),
+      tile({ label: "Conversions", value: count(c.done), note: `${count(c.failed)} failed` }, name),
+      tile({ label: "Opened in Rodeo", value: count(c.opened), note: "converted files taken into the editor" }, name),
+    ),
+    h("div", { cls: "adm-lists" }, barList("Most used conversions", c.pairs, undefined, "No conversion has finished in this period")),
+  );
+}
+
+/** Files that didn't open in the period: a row a kind, a column each reason that happened. */
+function failuresSection(o: AdminOverview): HTMLElement {
+  const f = o.failures;
+  const name = periodName(o.days);
+  const reasons = FAIL_REASONS.filter((r) => f.rows.some((row) => row.byReason[r] > 0));
+  const num = (n: number): HTMLElement => h("td", { cls: "num", text: count(n) });
+  const table = f.rows.length
+    ? h(
+        "div",
+        { cls: "adm-table-wrap" },
+        h(
+          "table",
+          { cls: "adm-table compact" },
+          h("thead", {}, h("tr", {}, h("th", { text: "Kind" }), ...reasons.map((r) => h("th", { cls: "num", text: REASON_LABEL[r] })), h("th", { cls: "num", text: "All" }))),
+          h(
+            "tbody",
+            {},
+            ...f.rows.map((row) => h("tr", {}, h("td", { text: `.${row.kind}` }), ...reasons.map((r) => num(row.byReason[r])), h("td", { cls: "num" }, h("strong", { text: count(row.count) })))),
+          ),
+        ),
+      )
+    : h("p", { cls: "adm-empty", text: "No file failed to open in this period." });
+  return section(
+    "Files that failed",
+    "Why a file didn't open, counted from the card that asks about it (the reason the reader or the opener gave, grouped). One row for each kind of file.",
+    tiles(tile({ label: "Didn't open", value: count(f.total), note: "files, in the period" }, name)),
+    card("By kind and reason", table),
   );
 }
 
@@ -256,6 +318,8 @@ export function overviewView(o: AdminOverview): HTMLElement {
     ),
     signInSection(o),
     sponsorSection(o),
+    converterSection(o),
+    failuresSection(o),
     h(
       "div",
       { cls: "adm-section" },

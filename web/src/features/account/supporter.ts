@@ -86,11 +86,31 @@ export async function managePlan(): Promise<void> {
   }
 }
 
+/**
+ * An amount of money for Rodeo Plus's credit: whole units as "£5", with pence as "£2.50". (format.ts
+ * rounds to whole units, which would turn a half-pound month into £3.)
+ */
+export function plusMoney(n: number, currency: string): string {
+  try {
+    return new Intl.NumberFormat(undefined, { style: "currency", currency: currency.toUpperCase(), minimumFractionDigits: 0, maximumFractionDigits: 2 }).format(n);
+  } catch {
+    return `${currency.toUpperCase()} ${n}`;
+  }
+}
+
+/** What a Rodeo Plus member is given each month, as money in `currency`; null when the server gives none. */
+export function plusCreditText(cfg: ServerConfig, currency: string): string | null {
+  return cfg.plusCredit && cfg.plusCredit > 0 ? plusMoney(cfg.plusCredit, currency) : null;
+}
+
 /** What Rodeo Plus gives, against the free plan where it is set. */
 export function perksOf(cfg: ServerConfig): string[] {
   const sup = cfg.plans.supporter;
   const free = cfg.plans.free;
+  const currency = cfg.credit?.currency ?? cfg.ai?.credit?.currency ?? null;
+  const monthly = currency ? plusCreditText(cfg, currency) : null;
   const perks = [
+    ...(monthly ? [`${monthly} of AI and render credit every month`] : []),
     free.bytes > 0 ? `${formatBytes(sup.bytes)} of cloud storage, against ${formatBytes(free.bytes)} free` : `${formatBytes(sup.bytes)} of cloud storage`,
     sup.versions === 0 ? "Every version of each drawing kept" : `${sup.versions} versions of each drawing kept`,
     sup.files === 0 ? "No limit on the number of drawings" : `Up to ${sup.files} drawings`,
@@ -98,4 +118,17 @@ export function perksOf(cfg: ServerConfig): string[] {
   if (sup.shareLinks && !free.shareLinks) perks.push("Public share links and embeds");
   perks.push("No ads on the start screen", "A Rodeo Plus badge");
   return perks;
+}
+
+/**
+ * A button that opens Rodeo Plus, for someone who is not on it yet, where Plus gives credit. null when
+ * it does not, or when they are on it already (the Agents panel puts it beside the top-up buttons).
+ */
+export function plusOfferButton(): HTMLButtonElement | null {
+  const cfg = config();
+  const currency = cfg?.credit?.currency ?? cfg?.ai?.credit?.currency ?? null;
+  if (!cfg || !cfg.billing || !currency || !plusCreditText(cfg, currency) || currentUser()?.plan === "supporter") return null;
+  const btn = h("button", { cls: "btn", text: "Get Rodeo Plus…", attrs: { type: "button" } });
+  btn.addEventListener("click", openSupporterDialog);
+  return btn;
 }

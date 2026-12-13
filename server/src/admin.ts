@@ -6,16 +6,20 @@
 
 import type { Context, Hono } from "hono";
 import {
+  FAIL_REASONS,
   PROMPTS,
+  type AdminConverter,
   type AdminDay,
   type AdminLedgerRow,
   type AdminOverview,
   type AdminPeriod,
   type AdminSettings,
   type AdminUser,
+  type AdminWelcomeLimit,
   type AdminUserDetail,
   type AdminUserFilter,
   type AdminUserSort,
+  type FailReason,
   type Prompt,
   type PromptTally,
   type SignInTally,
@@ -28,7 +32,8 @@ import { config } from "./config.ts";
 import { addCredit, MICRO } from "./credit.ts";
 import { all, get, run } from "./db.ts";
 import { readJson } from "./http.ts";
-import { saveSetting, setting } from "./settings.ts";
+import { saveSetting } from "./settings.ts";
+import { WELCOME_LIMIT_KEY, welcomeCreditNow, welcomeSettings } from "./welcome.ts";
 import { DAY, fail, inMs, MINUTE, nowIso } from "./util.ts";
 
 /** visits from these accounts are the admins' own, and left out of the numbers */
@@ -57,9 +62,6 @@ export function nextDay(day: string): string {
   return new Date(Date.parse(`${day}T00:00:00Z`) + DAY).toISOString().slice(0, 10);
 }
 
-function welcomeCredit(): number {
-  return setting<AdminSettings>("admin")?.welcomeCredit ?? 0;
-}
 
 // ---- the overview ----
 
@@ -266,7 +268,59 @@ function overview(days: number): AdminOverview {
       feedback: get<{ n: number }>("SELECT COUNT(*) AS n FROM feedback WHERE status = 'new'")?.n ?? 0,
       errors: get<{ n: number }>("SELECT COUNT(*) AS n FROM error_groups WHERE last_seen >= ?", inMs(-DAY))?.n ?? 0,
     },
+    converter: converter(from, end),
+    failures: failures(from, end),
   };
+}
+
+/**
+ * The converter page over a period: visits that began there (the visits table's entry), and the
+ * steps the page counted (convert:<step>:..., visits.ts). The most used pairs come from the
+ * conversions that finished: convert:done:<from>to<to>.
+ */
+function converter(from: string, end: string): AdminConverter {
+  const steps = all<{ name: string; n: number }>(
+    "SELECT name, SUM(count) AS n FROM visit_counts WHERE day >= ? AND day < ? AND name LIKE 'convert:%' GROUP BY name",
+    from,
+    end,
+  );
+  const sum = (kind: string): number => steps.filter((r) => r.name.startsWith(`convert:${kind}:`)).reduce((n, r) => n + r.n, 0);
+  const pairs = new Map<string, number>();
+  for (const r of steps) {
+    // "convert:done:dwgtopdf": the pair's label, "dwg to pdf"
+    const pair = /^convert:done:([a-z0-9]+)to([a-z0-9]+)$/.exec(r.name);
+    if (pair) pairs.set(`${pair[1]} to ${pair[2]}`, (pairs.get(`${pair[1]} to ${pair[2]}`) ?? 0) + r.n);
+  }
+  return {
+    visits: get<{ n: number }>(`SELECT COUNT(*) AS n FROM visits WHERE day >= ? AND day < ? AND entry = 'convert' AND ${NOT_ADMIN}`, from, end, admins())?.n ?? 0,
+    read: sum("read"),
+    readFailed: sum("readfail"),
+    done: sum("done"),
+    failed: sum("fail"),
+    opened: sum("edit"),
+    pairs: [...pairs].map(([label, count]) => ({ label, count })).sort((x, y) => y.count - x.count || x.label.localeCompare(y.label)).slice(0, 10),
+  };
+}
+
+/**
+ * Files that didn't open over a period, by kind (its extension) and reason: the counts the editor
+ * makes from a failed check (visits.ts, fail:<kind>:<reason>), a row a kind, most failures first.
+ */
+function failures(from: string, end: string): AdminOverview["failures"] {
+  const rows = new Map<string, { kind: string; count: number; byReason: Record<FailReason, number> }>();
+  for (const r of all<{ name: string; n: number }>("SELECT name, SUM(count) AS n FROM visit_counts WHERE day >= ? AND day < ? AND name LIKE 'fail:%' GROUP BY name", from, end)) {
+    const [, kind, reason] = r.name.split(":");
+    if (!kind || !(FAIL_REASONS as readonly string[]).includes(reason)) continue;
+    let row = rows.get(kind);
+    if (!row) {
+      row = { kind, count: 0, byReason: Object.fromEntries(FAIL_REASONS.map((x) => [x, 0])) as Record<FailReason, number> };
+      rows.set(kind, row);
+    }
+    row.byReason[reason as FailReason] += r.n;
+    row.count += r.n;
+  }
+  const list = [...rows.values()].sort((x, y) => y.count - x.count || x.kind.localeCompare(y.kind));
+  return { total: list.reduce((n, r) => n + r.count, 0), rows: list };
 }
 
 // ---- accounts ----
@@ -404,8 +458,9 @@ function addMonths(from: Date, months: number): Date {
 
 export function registerAdmin(app: Hono): void {
   onNewUser((user) => {
-    const amount = welcomeCredit();
-    if (!config.credit || amount <= 0) return;
+    // the cap is read as the account is made: today's grants so far, not counting this one
+    const amount = welcomeCreditNow();
+    if (amount <= 0) return;
     addCredit(user.id, "grant", Math.round(amount * MICRO), { ref: "welcome", note: "Welcome credit" });
   });
 
@@ -526,7 +581,7 @@ export function registerAdmin(app: Hono): void {
 
   app.get("/api/admin/settings", (c) => {
     requireAdmin(c);
-    const out: AdminSettings = { welcomeCredit: welcomeCredit() };
+    const out: AdminSettings = { welcomeCredit: welcomeSettings().credit };
     return c.json(out);
   });
 
@@ -538,6 +593,23 @@ export function registerAdmin(app: Hono): void {
     const out: AdminSettings = { welcomeCredit: Math.round(amount * 100) / 100 };
     saveSetting("admin", out);
     logAdmin(admin, "settings.welcome", null, `${out.welcomeCredit}${config.credit ? ` ${config.credit.currency.toUpperCase()}` : ""}`);
+    return c.json(out);
+  });
+
+  // how many accounts a day (UTC) get the welcome credit: the rest start with none (welcome.ts)
+  app.get("/api/admin/welcome-limit", (c) => {
+    requireAdmin(c);
+    const out: AdminWelcomeLimit = { welcomeDailyLimit: welcomeSettings().dailyLimit };
+    return c.json(out);
+  });
+
+  app.put("/api/admin/welcome-limit", async (c) => {
+    const admin = requireAdmin(c);
+    const limit = (await readJson(c)).welcomeDailyLimit;
+    if (typeof limit !== "number" || !Number.isInteger(limit) || limit < 0 || limit > 100000) fail(400, "The daily limit must be a whole number from 0 to 100,000");
+    const out: AdminWelcomeLimit = { welcomeDailyLimit: limit };
+    saveSetting(WELCOME_LIMIT_KEY, out);
+    logAdmin(admin, "settings.welcome-limit", null, `${out.welcomeDailyLimit} a day`);
     return c.json(out);
   });
 }

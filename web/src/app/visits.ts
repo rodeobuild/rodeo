@@ -6,12 +6,13 @@
 // or ?ref=) and the kind of device. The check after a file comes in has its answers counted too
 // (countCheck), and so have the editor's prompts (countPrompt: shown, taken up, closed) and the
 // sign-in dialog (countSignIn: opened and a way in chosen, with where in the editor that was), so
-// the admin page can say what leads to accounts. Never the drawing or its name. Nothing is kept on the device
+// the admin page can say what leads to accounts. A failed check also says why the file didn't open
+// (failures.ts, countCheck's reason). Never the drawing or its name. Nothing is kept on the device
 // and no cookie is set: the server tells visitors apart for one day only (server/src/visits.ts).
 // Test browsers (navigator.webdriver) send nothing, unless localStorage "openvwx.visits" is "on".
 
 import { serverConfig } from "../platform/api.ts";
-import type { Prompt, PromptStep, SignInSource, VisitEntry } from "../platform/protocol.ts";
+import type { ConvertStep, FailReason, Prompt, PromptStep, SignInSource, VisitEntry } from "../platform/protocol.ts";
 import type { EditSession } from "@rodeo.build/vwx";
 import { onDocument } from "./ext.ts";
 import { store } from "./state.ts";
@@ -51,7 +52,7 @@ function referrerHost(): string | null {
   }
 }
 
-function send(event: "visit" | "ping" | "open" | "check" | "prompt" | "signin", extra: Record<string, string | null> = {}): void {
+function send(event: "visit" | "ping" | "open" | "check" | "prompt" | "signin" | "convert", extra: Record<string, string | null> = {}): void {
   lastSent = Date.now();
   void serverConfig()
     .then((cfg) => {
@@ -78,10 +79,20 @@ function formatOf(name: string): string {
 /**
  * Counts an answer to the check after a file comes in (features/feedback/check.ts): "asked" when
  * it shows, "failed" when it shows for a file that could not be read, then "ok", "report" or
- * "closed". With the file's kind, never its name.
+ * "closed". With the file's kind, never its name. A "failed" also says why the file didn't open
+ * (failures.ts), so the admin page can count the reasons.
  */
-export function countCheck(answer: "asked" | "failed" | "ok" | "report" | "closed", fileName: string): void {
-  if (!testing()) send("check", { answer, format: formatOf(fileName) });
+export function countCheck(answer: "asked" | "failed" | "ok" | "report" | "closed", fileName: string, reason?: FailReason): void {
+  if (!testing()) send("check", { answer, format: formatOf(fileName), reason: answer === "failed" ? (reason ?? "other") : null });
+}
+
+/**
+ * Counts a step of the converter page (rodeo.build/convert, convert/page/main.ts): a dropped file
+ * read ("read") or not ("readfail"), one conversion done or failed ("done", "fail"), and the "open
+ * in the editor" hand-off ("edit"). `from` and `to` are format codes ("dwg", "pdf"), never names.
+ */
+export function countConvert(step: ConvertStep, from: string, to: string | null = null): void {
+  if (!testing()) send("convert", { step, from, to });
 }
 
 /**

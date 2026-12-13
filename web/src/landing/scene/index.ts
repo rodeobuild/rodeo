@@ -32,6 +32,7 @@ import {
 import { RoomEnvironment } from "three/examples/jsm/environments/RoomEnvironment.js";
 import { clamp, damp, easeInOut, easeOut, easeSpring, lerp, ramp, reducedMotion } from "../lib.ts";
 import { buildHouse } from "./house.ts";
+import { say } from "../i18n/say.ts";
 
 type Mode = "plan" | "model" | "render" | "site";
 
@@ -382,7 +383,7 @@ export function start(canvas: HTMLCanvasElement): void {
     const at = snapped ?? hit;
     if (hudX) hudX.textContent = thousands(at.x * 1000);
     if (hudY) hudY.textContent = thousands(-at.z * 1000);
-    if (hudSnap) hudSnap.textContent = snapped ? "Endpoint" : "";
+    if (hudSnap) hudSnap.textContent = snapped ? say("Endpoint") : "";
     snapMark.classList.toggle("on", snapped !== null);
   };
 

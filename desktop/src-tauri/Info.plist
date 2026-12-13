@@ -1,0 +1,88 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged by Tauri into the app's Info.plist (bundle.macOS.infoPlist finds this file beside tauri.conf.json).
+	     The Quick Look extensions in Contents/PlugIns route these files by the types below. Only the
+	     types the Quick Look extensions read: the vendors' own types are not invented here. -->
+	<key>UTImportedTypeDeclarations</key>
+	<array>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>build.rodeo.type.revit</string>
+			<key>UTTypeDescription</key>
+			<string>Revit project or family</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+				<string>rvt</string>
+				<string>rfa</string>
+				<string>rte</string>
+				<string>rft</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>build.rodeo.type.vectorworks</string>
+			<key>UTTypeDescription</key>
+			<string>Vectorworks drawing or template</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+				<string>vwx</string>
+				<string>sta</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>build.rodeo.type.fcstd</string>
+			<key>UTTypeDescription</key>
+			<string>FreeCAD document</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+				<string>fcstd</string>
+				</array>
+			</dict>
+		</dict>
+		<dict>
+			<key>UTTypeIdentifier</key>
+			<string>build.rodeo.type.sketchup</string>
+			<key>UTTypeDescription</key>
+			<string>SketchUp model</string>
+			<key>UTTypeConformsTo</key>
+			<array>
+				<string>public.data</string>
+				<string>public.content</string>
+			</array>
+			<key>UTTypeTagSpecification</key>
+			<dict>
+				<key>public.filename-extension</key>
+				<array>
+				<string>skp</string>
+				</array>
+			</dict>
+		</dict>
+	</array>
+</dict>
+</plist>

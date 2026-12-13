@@ -2,6 +2,7 @@
 // who drew it, the scale, the sheet, the date and the revision. Its cells are the page's own lines.
 import { h, s } from "../lib.ts";
 import { DESKTOP_VERSION } from "../links.ts";
+import { localeNow, say } from "../i18n/say.ts";
 
 /** The Rodeo mark, the same paths as the logo in the header. */
 function mark(): SVGSVGElement {
@@ -34,14 +35,14 @@ function cell(label: string, value: string, span = 1): HTMLElement {
   return h(
     "div",
     { class: span === 3 ? "ft-cell ft-wide" : span === 2 ? "ft-cell ft-span-2" : "ft-cell" },
-    h("span", { class: "ft-lab", text: label }),
+    h("span", { class: "ft-lab", text: say(label) }),
     h("span", { class: "ft-val", text: value }),
   );
 }
 
 /** Today's date as the visitor's clock has it, like 29 Nov 2026. */
 function today(): string {
-  return new Date().toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+  return new Date().toLocaleDateString(localeNow(), { day: "numeric", month: "short", year: "numeric" });
 }
 
 export function mount(el: HTMLElement): void {
@@ -50,7 +51,7 @@ export function mount(el: HTMLElement): void {
     block.append(
       h("div", { class: "ft-top" }, mark(), word()),
       cell("Project", "Rodeo", 3),
-      cell("Drawn by", "You"),
+      cell("Drawn by", say("You")),
       cell("Scale", "1:1"),
       cell("Sheet", "A-001"),
       cell("Date", today(), 2),

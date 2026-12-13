@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta name="robots" content="noindex" />
+    <title>Rodeo viewer</title>
+  </head>
+  <body>
+    <main class="rv">
+      <section class="rv-drop" id="drop">
+        <p class="rv-drop-title">Drop a CAD file</p>
+        <button class="rv-btn" id="pick" type="button">Choose a file</button>
+        <input id="file" type="file" hidden />
+      </section>
+      <section class="rv-view" id="view" hidden>
+        <header class="rv-head">
+          <div class="rv-title">
+            <span class="rv-name" id="name"></span>
+            <span class="rv-kind" id="kind"></span>
+          </div>
+          <button class="rv-btn rv-quiet" id="full" type="button">Full screen</button>
+        </header>
+        <div class="rv-stage">
+          <div class="rv-3d" id="picture3d"></div>
+          <div class="rv-plan" id="plan" hidden></div>
+        </div>
+        <div class="rv-tabs" role="tablist">
+          <button class="rv-tab" id="tab-3d" type="button" role="tab">3D</button>
+          <button class="rv-tab" id="tab-plan" type="button" role="tab">Plan</button>
+        </div>
+        <footer class="rv-save">
+          <label class="rv-label" for="format">Format</label>
+          <select class="rv-select" id="format"></select>
+          <button class="rv-btn rv-primary" id="save" type="button">Save as</button>
+          <a class="rv-link" id="download" hidden></a>
+        </footer>
+      </section>
+      <p class="rv-note" id="note" hidden></p>
+      <button class="rv-btn" id="open" type="button" hidden>Open in Rodeo</button>
+    </main>
+    <script type="module" src="/src/mcpviewer/main.ts"></script>
+  </body>
+</html>

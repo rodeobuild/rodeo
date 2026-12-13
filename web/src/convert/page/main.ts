@@ -507,6 +507,7 @@ export class Row {
       this.mesh = reply.mesh;
       this.tab = reply.mesh ? "3d" : "plan";
       this.state = "ready";
+      countConvert("read", codeOf(this.name));
       void this.makeBefore();
       this.render();
       if (selected === this) renderPreview();
@@ -520,6 +521,7 @@ export class Row {
 
   /** Marks the file as failed, with the reason; `outOfMemory` makes the page offer the command line. */
   fail(message: string, outOfMemory = false): void {
+    countConvert("readfail", codeOf(this.name));
     this.dropDrawing();
     this.clearConversions();
     this.clearBefore();
@@ -620,9 +622,13 @@ export class Row {
         return;
       }
       this.results.set(format, made);
+      countConvert("done", codeOf(this.name), codeOfFormat(format));
       void this.checkResult(format);
     } catch (err) {
-      if (this.stillFor(format, gen, fresh) && !(err instanceof Lost)) this.errors.set(format, messageOf(err));
+      if (this.stillFor(format, gen, fresh) && !(err instanceof Lost)) {
+        this.errors.set(format, messageOf(err));
+        countConvert("fail", codeOf(this.name), codeOfFormat(format));
+      }
     } finally {
       if (this.stillFor(format, gen, fresh)) this.pending.delete(format);
       this.render();
@@ -842,6 +848,7 @@ export class Row {
       const id = await handOff(vwx.name, this.name, vwx.bytes);
       if (!tab) throw new Error("your browser blocked the new tab: allow pop-ups for this site, then try again");
       tab.location.href = `/?convert=${id}`;
+      countConvert("edit", codeOf(this.name));
     } catch (err) {
       tab?.close();
       this.openError = `Could not open ${this.name} in Rodeo: ${messageOf(err)}`;
@@ -1442,6 +1449,32 @@ function pingVisit(): void {
       campaign: params.get("utm_source") ?? params.get("ref"),
     }),
   }).catch(() => {});
+}
+
+/**
+ * Counts a step of the converter: a dropped file read ("read") or not ("readfail"), one conversion
+ * done or failed ("done", "fail") and the "open in Rodeo" hand-off ("edit"). The codes are the
+ * formats' ids; the server refuses anything else (server/src/visits.ts). Test browsers send nothing.
+ */
+function countConvert(step: "read" | "readfail" | "done" | "fail" | "edit", from: string, to: string | null = null): void {
+  if (navigator.webdriver) return;
+  void fetch("/api/visits", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Requested-With": "openvwx" },
+    body: JSON.stringify({ event: "convert", entry: "convert", device: deviceOf(), step, from, to }),
+  }).catch(() => {});
+}
+
+/** The code a format the page converts to is counted under: its own code, or "other" for anything not a short code. */
+function codeOfFormat(format: string): string {
+  return /^[a-z0-9]{1,8}$/.test(format) ? format : "other";
+}
+
+/** A format code the converter counts for a file: its format's id, its extension when no format reads it, else "other". */
+function codeOf(name: string): string {
+  const dot = name.lastIndexOf(".");
+  const code = formatOfName(name) ?? (dot < 0 ? "" : name.slice(dot + 1).toLowerCase());
+  return /^[a-z0-9]{1,8}$/.test(code) ? code : "other";
 }
 
 /** The kind of device this is: a phone or a tablet when the pointer is a finger, else a desktop. */

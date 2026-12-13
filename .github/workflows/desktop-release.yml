@@ -195,6 +195,36 @@ jobs:
           npx tsx src/app/recoveryShell.check.ts
           npx tsx src/features/desktop/update.check.ts
 
+      # Finder thumbnails and previews (desktop/quicklook). A failure here must never stop a release:
+      # the step may fail, and the app is then built without the extensions (QUICKLOOK_CONF stays unset).
+      - name: Quick Look extensions (macOS only)
+        if: runner.os == 'macOS'
+        continue-on-error: true
+        working-directory: desktop
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          # the extensions inside a signed app must carry the same identity, or notarising refuses the app
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+        run: |
+          set -eu
+          # The extensions are signed before tauri build runs, and tauri build imports the certificate
+          # only later, so import it into a build keychain here first (untested in CI as of this change).
+          if [ -n "$APPLE_CERTIFICATE" ]; then
+            keychain="$RUNNER_TEMP/quicklook.keychain-db"
+            pw=$(openssl rand -hex 16)
+            printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$RUNNER_TEMP/quicklook.p12"
+            security create-keychain -p "$pw" "$keychain"
+            security set-keychain-settings -lut 21600 "$keychain"
+            security unlock-keychain -p "$pw" "$keychain"
+            security import "$RUNNER_TEMP/quicklook.p12" -k "$keychain" -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+            security set-key-partition-list -S apple-tool:,apple: -s -k "$pw" "$keychain" >/dev/null
+            security list-keychains -d user -s "$keychain" "$HOME/Library/Keychains/login.keychain-db"
+          fi
+          sh scripts/quicklook.sh
+          # only now: the build copies the two .appex into the app (tauri.quicklook.conf.json)
+          echo "QUICKLOOK_CONF=--config src-tauri/tauri.quicklook.conf.json" >> "$GITHUB_ENV"
+
       - name: Build the installers (tauri build)
         working-directory: desktop
         env:
@@ -215,7 +245,7 @@ jobs:
           # word splitting is wanted here: TAURI_ARGS holds several flags
           # (the Windows installer carries the WebView2 installer: tauri.conf.json, webviewInstallMode)
           # shellcheck disable=SC2086
-          npx tauri build $TAURI_ARGS $updater
+          npx tauri build $TAURI_ARGS $updater ${QUICKLOOK_CONF:-}
 
       - name: Collect the installers under stable names
         env:

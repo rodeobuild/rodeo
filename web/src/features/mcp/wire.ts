@@ -45,6 +45,8 @@ export interface McpServer {
   readonly title: string;
   readonly version: string;
   instructions(): string;
+  /** true when the server also answers resources/list and resources/read (the remote one's chat viewer): said in its capabilities */
+  readonly resources?: boolean;
   listTools(): Promise<readonly McpTool[]>;
   callTool(name: string, args: Record<string, unknown>, ctx: CallContext): Promise<McpCallResult>;
 }

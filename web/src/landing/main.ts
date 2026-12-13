@@ -4,6 +4,7 @@
 
 import { appUrl, DOWNLOADS, platform } from "./links.ts";
 import { onceVisible, reducedMotion } from "./lib.ts";
+import { say, wordsReady } from "./i18n/say.ts";
 
 type Theme = "dark" | "light";
 
@@ -55,7 +56,8 @@ if (mine) {
   for (const a of document.querySelectorAll<HTMLAnchorElement>("a[data-download]")) {
     a.href = mine.url;
     const label = a.querySelector("[data-download-label]");
-    if (label) label.textContent = `Download for ${mine.name}`;
+    // the words are in before the label is set (on the German page they load with the file)
+    if (label) void wordsReady.then(() => (label.textContent = say("Download for {0}", mine.name)));
   }
 }
 // an installed copy of the old site opens here: its window belongs to the editor
@@ -130,7 +132,7 @@ for (const el of document.querySelectorAll<HTMLElement>("[data-fx]")) {
     el,
     () => {
       load()
-        .then((section) => section.mount(el))
+        .then((section) => wordsReady.then(() => section.mount(el)))
         .then(() => el.classList.add("fx-ready"))
         .catch((e: unknown) => console.error(`[landing] the "${el.dataset.fx}" picture did not load:`, e));
     },
@@ -143,7 +145,8 @@ for (const el of document.querySelectorAll<HTMLElement>("[data-fx]")) {
 const stage = document.getElementById("stage") as HTMLCanvasElement | null;
 if (stage) {
   const start = (): void => {
-    import("./scene/index.ts")
+    wordsReady
+      .then(() => import("./scene/index.ts"))
       .then((scene) => scene.start(stage))
       .catch((e: unknown) => {
         console.error("[landing] the 3D drawing did not start:", e);

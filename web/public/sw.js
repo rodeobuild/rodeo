@@ -24,7 +24,9 @@ const CONVERT = new URL("./convert", self.registration.scope).pathname;
 const VIEWER = new URL("./viewer", self.registration.scope).pathname;
 const GUIDE = new URL("./guide", self.registration.scope).pathname;
 const LEARN = new URL("./learn", self.registration.scope).pathname;
+const BLOG = new URL("./blog", self.registration.scope).pathname;
 const FORUM = new URL("./forum", self.registration.scope).pathname;
+const SEND = new URL("./send", self.registration.scope).pathname;
 const SIGNED_IN = new URL("./signed-in.html", self.registration.scope).pathname;
 const OAUTH = new URL("./oauth/", self.registration.scope).pathname;
 const WELL_KNOWN = new URL("./.well-known/", self.registration.scope).pathname;
@@ -65,8 +67,12 @@ self.addEventListener("fetch", (event) => {
   if (url.pathname === GUIDE || url.pathname === `${GUIDE}.html` || url.pathname.startsWith(`${GUIDE}/`)) return;
   // nor the tutorials' pages and pictures, also written by the server
   if (url.pathname === LEARN || url.pathname === `${LEARN}.html` || url.pathname.startsWith(`${LEARN}/`)) return;
+  // nor the blog's pages, feed and figures, also written by the server
+  if (url.pathname === BLOG || url.pathname === `${BLOG}.html` || url.pathname.startsWith(`${BLOG}/`)) return;
   // nor the forum's pages and pictures, also written by the server
   if (url.pathname === FORUM || url.pathname === `${FORUM}.html` || url.pathname.startsWith(`${FORUM}/`)) return;
+  // nor the send pages (a link page is written per send, and the drop page is the server's too)
+  if (url.pathname === SEND || url.pathname.startsWith(`${SEND}/`)) return;
   // nor the page a provider's sign-in window ends on (src/features/account/signin.ts): kept as the shell, it would open offline in place of the editor
   if (url.pathname === SIGNED_IN) return;
   // nor the OAuth sign-in pages and metadata: server-written, never the editor's shell

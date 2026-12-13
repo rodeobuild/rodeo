@@ -256,6 +256,8 @@ export function registerSharing(app: Hono): void {
       c.req.param("token"),
     );
     if (!row) fail(404, "Share link not found", "not_found");
+    // whoever holds the link may read it from any page: the viewer in a chat is a frame with no origin of its own
+    c.header("Access-Control-Allow-Origin", "*");
     return serveVersion(c, row);
   });
 }

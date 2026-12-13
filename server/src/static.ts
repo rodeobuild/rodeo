@@ -15,6 +15,7 @@ import type { Hono } from "hono";
 import { config } from "./config.ts";
 import { hostOf } from "./http.ts";
 import { landingHead } from "./seo.ts";
+import { isLandingPath, LANDING_LANGUAGES, landingPageFor } from "./landingPages.ts";
 import { injectPage, pageExtrasFor } from "./page.ts";
 import { DAY, fileStream } from "./util.ts";
 
@@ -112,7 +113,10 @@ export function registerStatic(app: Hono): void {
     // With APP_URL, the site's root is the landing page; the editor is on the app's host (hostSplit answers its links)
     const appUrl = config.appUrl;
     let landingPage = false;
-    if (appUrl !== null && hostOf(c.req.header("host")) !== config.appHost && (pathname === "/" || pathname === "/index.html")) {
+    // the landing page in another language (/de, landingPages.ts): /de/ goes to it
+    const landingLang = appUrl !== null && isLandingPath(pathname) ? LANDING_LANGUAGES.find((l) => l.prefix === pathname) ?? null : null;
+    if (appUrl !== null && pathname.endsWith("/") && isLandingPath(pathname)) return c.redirect(pathname.slice(0, -1), 301);
+    if (appUrl !== null && hostOf(c.req.header("host")) !== config.appHost && (pathname === "/" || pathname === "/index.html" || landingLang)) {
       const landing = join(root, "landing.html");
       const landingSize = await fileSize(landing);
       if (landingSize !== null) {
@@ -145,7 +149,8 @@ export function registerStatic(app: Hono): void {
       c.header("Referrer-Policy", "strict-origin-when-cross-origin");
       // the service worker keeps only the editor's own page as its offline copy (public/sw.js)
       c.header("X-Openvwx-Page", "landing");
-      const html = injectPage(await readFile(target, "utf8"), landingHead(config.publicUrl, appUrl));
+      const source = await readFile(target, "utf8");
+      const html = landingLang ? landingPageFor(source, landingLang, config.publicUrl, appUrl) : injectPage(source, landingHead(config.publicUrl, appUrl));
       c.header("Content-Length", String(Buffer.byteLength(html)));
       return c.body(html);
     }

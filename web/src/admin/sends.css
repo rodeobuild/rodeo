@@ -1,0 +1,29 @@
+/* The Sends tab: the name with its Hidden badge, the row's buttons, and the page's "Show more". The
+   tables, tiles, chips and buttons are admin.css's. */
+
+.adm-sends-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  max-width: 320px;
+}
+
+.adm-sends-name a {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.adm-sends-actions {
+  display: flex;
+  gap: 6px;
+}
+
+/* the filter sits between the tiles and the table, with air above it */
+.adm-sends > .adm-chips {
+  margin: 20px 0 12px;
+}
+
+.adm-sends-more {
+  margin-top: 12px;
+}

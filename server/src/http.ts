@@ -9,6 +9,7 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { widenSessionCookie } from "./auth.ts";
 import { config } from "./config.ts";
 import { pageLanguages } from "./pageLanguages.ts";
+import { isLandingPath } from "./landingPages.ts";
 import { fail, HttpError } from "./util.ts";
 
 const ALLOW_HEADERS = "Content-Type, X-Requested-With, X-File-Name, X-Base-Version, X-Version-Label, X-Collab-Seq, X-Upload-Id, X-Upload-Size, X-Autosave";
@@ -98,7 +99,9 @@ function under(path: string, base: string): boolean {
 
 /** The site's own pages, which the app host sends to the site (the landing page is listed apart). */
 function isSitePage(path: string, prefixes: readonly string[]): boolean {
-  if (under(path, "/gallery") || under(path, "/guide") || under(path, "/learn") || under(path, "/forum")) return true;
+  // the landing page in another language (/de) is the site's, not the editor's
+  if (isLandingPath(path)) return true;
+  if (under(path, "/gallery") || under(path, "/guide") || under(path, "/learn") || under(path, "/forum") || under(path, "/send") || under(path, "/blog")) return true;
   if (prefixes.some((p) => under(path, `${p}/convert`) || under(path, `${p}/viewer`))) return true;
   return path === "/sitemap.xml" || /^\/sitemap-[^/]*\.xml$/.test(path) || path === "/llms.txt";
 }

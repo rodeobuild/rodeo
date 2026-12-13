@@ -449,6 +449,8 @@ export function registerGallery(app: Hono): void {
     const version = row.version_id ? get<VersionRow>(`${VERSION_SQL} WHERE v.id = ?`, row.version_id) : undefined;
     if (!version) fail(404, NOT_THERE, "not_found");
     c.header("Content-Disposition", attachmentFor(row.title));
+    // a published drawing may be read from any page (the viewer in a chat is a frame with no origin of its own)
+    c.header("Access-Control-Allow-Origin", "*");
     return serveVersion(c, version);
   });
 

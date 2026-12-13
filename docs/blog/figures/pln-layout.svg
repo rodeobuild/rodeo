@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t d">
+  <title id="t">Layout of an Archicad project file</title>
+  <desc id="d">From the top: the eight-byte signature, the 32-byte header, the allocations, the compressed groups that hold more allocations, and an object's payload.</desc>
+  <rect x="0" y="0" width="640" height="360" rx="6" fill="#f4f4f2"/>
+  <text x="24" y="34" font-family="sans-serif" font-size="16" font-weight="bold" fill="#222">Layout of an Archicad 17 and later project file</text>
+  <rect x="24" y="50" width="592" height="40" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="75" font-family="sans-serif" font-size="14" fill="#222">Signature: ROF FDB  (8 bytes)</text>
+  <rect x="24" y="98" width="592" height="40" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="123" font-family="sans-serif" font-size="14" fill="#222">File header, 32 bytes (0x00 to 0x1f). The first allocation starts at 0x20.</text>
+  <rect x="24" y="146" width="592" height="68" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="170" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">Allocations: blocks sized in 16-byte units</text>
+  <text x="40" y="192" font-family="monospace" font-size="13" fill="#333">size u32 at +2   class tag u16 at +6   stored mode byte at +10</text>
+  <rect x="24" y="226" width="592" height="54" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="250" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">Compressed groups: 16-byte magic at the start</text>
+  <text x="40" y="270" font-family="sans-serif" font-size="13" fill="#333">QuickLZ level 1. Expanded, they hold more allocations back to back.</text>
+  <rect x="24" y="292" width="592" height="52" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="314" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">One object: class GUID (16), object header (23), class data</text>
+  <text x="40" y="333" font-family="sans-serif" font-size="13" fill="#333">The class data starts with the versions of the class and its base classes.</text>
+</svg>

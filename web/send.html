@@ -1,0 +1,34 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <!-- the send pages sit at /send and /send/<token>, so the build's relative asset paths must resolve from the site's root -->
+    <base href="/" />
+    <!-- the server fills this block for each page (server/src/sendPages.ts) -->
+    <!-- send:head -->
+    <title>Send a file | Rodeo</title>
+    <!-- /send:head -->
+    <meta name="theme-color" content="#0b0c0e" />
+    <link rel="icon" href="/icon.svg" type="image/svg+xml" />
+    <link rel="icon" href="/icon-192.png" sizes="192x192" type="image/png" />
+    <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
+    <!-- site:theme -->
+    <link rel="stylesheet" href="./src/send/send.css" />
+  </head>
+  <body>
+    <!-- site:nav send -->
+    <!-- /site:nav -->
+
+    <main class="s-main" id="main">
+      <!-- the server fills this block with the page (server/src/sendPages.ts) -->
+      <!-- send:main -->
+      <!-- /send:main -->
+    </main>
+
+    <footer class="site-foot">
+      <!-- site:foot -->
+    </footer>
+    <script type="module" src="./src/send/main.ts"></script>
+  </body>
+</html>

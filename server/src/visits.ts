@@ -16,15 +16,21 @@
 // CF-IPCountry), roughly where (the city, region and a position rounded to 0.1°, when Cloudflare's
 // "Add visitor location headers" transform is on), and their kind of device, browser and system.
 // A signed-in visitor's row names the account, and the account's last_seen_at moves on.
+//
+// The converter page (rodeo.build/convert, web/src/convert/page) sends its own event, "convert",
+// with a step (read, readfail, done, fail, edit) and the formats: the file's kind, and for a
+// conversion the kind it went to. Those are day counts only (convert:<step>:...), and a read
+// counts as a file opened on the visit's row. A failed check ("check" with answer "failed") also
+// says why the file didn't open (fail:<kind>:<reason>), so the admin page can group them.
 
 import type { Context, Hono } from "hono";
-import { PROMPT_STEPS, PROMPTS, SIGN_IN_SOURCES, SITE_PROMPTS, type VisitEntry } from "../../web/src/platform/protocol.ts";
+import { CONVERT_STEPS, type ConvertStep, FAIL_REASONS, PROMPT_STEPS, PROMPTS, SIGN_IN_SOURCES, SITE_PROMPTS, type VisitEntry } from "../../web/src/platform/protocol.ts";
 import { allowed, clientIp, currentUser, isAdmin } from "./auth.ts";
 import { bump } from "./counts.ts";
 import { run } from "./db.ts";
 import { readJson } from "./http.ts";
 import { saveSetting, setting } from "./settings.ts";
-import { cleanLine, DAY, HOUR, inMs, MINUTE, newToken, nowIso, sha256Hex } from "./util.ts";
+import { cleanLine, DAY, fail, HOUR, inMs, MINUTE, newToken, nowIso, sha256Hex } from "./util.ts";
 
 const ENTRIES: readonly VisitEntry[] = ["editor", "share", "invite", "embed", "app", "convert"];
 const DEVICES = ["phone", "tablet", "desktop"] as const;
@@ -120,6 +126,18 @@ function oneOf(allowed: readonly string[], v: unknown): string | null {
 /** the steps of a sign-in the editor counts: its dialog opened, a way in chosen */
 const SIGN_IN_STEPS: readonly string[] = ["opened", "started"];
 
+/**
+ * A format code the converter counts: lower-case letters and digits, one to eight. No format id
+ * contains "to", the word that joins a conversion's two codes in its name (convert:done:dwgtopdf).
+ */
+const CODE = /^[a-z0-9]{1,8}$/;
+
+/** The day-count name of a converter step (see the header): the codes are checked by the caller. */
+function convertName(step: ConvertStep, from: string, to: string | null): string {
+  if (step === "done" || step === "fail") return `convert:${step}:${from}to${to}`;
+  return `convert:${step}:${from}`;
+}
+
 /** Drops visits older than KEEP_DAYS (housekeeping). */
 export function pruneVisits(): void {
   const cutoff = inMs(-KEEP_DAYS * DAY).slice(0, 10);
@@ -143,14 +161,20 @@ export function registerVisits(app: Hono): void {
       if (prompt && step && (!asker || !isAdmin(asker))) bump(nowIso().slice(0, 10), `prompt:${prompt}:${step}:`);
       return c.body(null, 204);
     }
-    if (event !== "visit" && event !== "ping" && event !== "open" && event !== "check" && event !== "prompt" && event !== "signin") return c.body(null, 204);
+    if (event !== "visit" && event !== "ping" && event !== "open" && event !== "check" && event !== "prompt" && event !== "signin" && event !== "convert") return c.body(null, 204);
+
+    // a converter step is refused, not ignored, when its codes or its step are not as the page sends them
+    const step = (event === "convert" ? oneOf(CONVERT_STEPS, body.step) : null) as ConvertStep | null;
+    const codeFrom = typeof body.from === "string" && CODE.test(body.from) ? body.from : null;
+    const codeTo = typeof body.to === "string" && CODE.test(body.to) ? body.to : null;
+    if (event === "convert" && (!step || !codeFrom || ((step === "done" || step === "fail") && !codeTo))) fail(400, "A converter step needs its step and format codes", "invalid");
 
     const now = nowIso();
     const day = now.slice(0, 10);
     const visitor = sha256Hex(`${saltOf(day)}\n${ip}\n${ua}`).slice(0, 24);
     const user = currentUser(c);
     const device = DEVICES.includes(body.device as (typeof DEVICES)[number]) ? (body.device as string) : "desktop";
-    const entry = ENTRIES.includes(body.entry as VisitEntry) ? (body.entry as VisitEntry) : "editor";
+    const entry: VisitEntry = event === "convert" ? "convert" : ENTRIES.includes(body.entry as VisitEntry) ? (body.entry as VisitEntry) : "editor";
     const host = (c.req.header("host") ?? "").toLowerCase().replace(/:\d+$/, "");
     const campaign = cleanLine(body.campaign, 60).toLowerCase() || null;
 
@@ -175,7 +199,7 @@ export function registerVisits(app: Hono): void {
       now,
       now,
       event === "ping" ? 1 : 0,
-      event === "open" ? 1 : 0,
+      event === "open" || step === "read" ? 1 : 0,
       entry,
       event === "visit" ? referrerOf(body.referrer, host) : null,
       event === "visit" ? campaign : null,
@@ -194,6 +218,11 @@ export function registerVisits(app: Hono): void {
     const format = cleanLine(body.format, 12).toLowerCase().replace(/[^a-z0-9]/g, "") || "other";
     if (counted && event === "open") bump(day, `open:${format}`);
     if (counted && event === "check" && CHECK_ANSWERS.includes(body.answer as string)) bump(day, `check:${body.answer as string}:${format}`);
+    if (counted && event === "check" && body.answer === "failed") {
+      const reason = oneOf(FAIL_REASONS, body.reason);
+      if (reason) bump(day, `fail:${format}:${reason}`);
+    }
+    if (counted && event === "convert" && step && codeFrom) bump(day, convertName(step, codeFrom, codeTo));
     if (counted && event === "prompt") {
       // prompt:<which>:<step>:<detail>, the detail a layout's name where the prompt is about one
       const prompt = oneOf(PROMPTS, body.prompt);

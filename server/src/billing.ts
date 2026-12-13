@@ -9,7 +9,8 @@ import { config } from "./config.ts";
 import { addCredit, MICRO } from "./credit.ts";
 import { get, run } from "./db.ts";
 import { readJson } from "./http.ts";
-import { fail } from "./util.ts";
+import { grantDuePlusCredit } from "./plusCredit.ts";
+import { fail, nowIso } from "./util.ts";
 
 const STRIPE_API = "https://api.stripe.com/v1";
 const ACTIVE = new Set(["active", "trialing", "past_due"]);
@@ -19,8 +20,12 @@ interface StripeSubscription {
   id: string;
   status: string;
   customer?: unknown;
+  /** when the subscription began: the day of the month Rodeo Plus credit is due (plusCredit.ts) */
+  start_date?: number;
   current_period_end?: number;
-  items?: { data?: { current_period_end?: number }[] };
+  /** set when the subscription ends at its period end: no renewal is coming, so no further month is due */
+  cancel_at_period_end?: boolean;
+  items?: { data?: { current_period_end?: number; price?: { id?: string } }[] };
 }
 
 function stripeKey(): string {
@@ -55,21 +60,44 @@ function periodEnd(sub: StripeSubscription): string | null {
   return typeof seconds === "number" ? new Date(seconds * 1000).toISOString() : null;
 }
 
-/** Records a subscription's state on its user: supporter until the period ends while it is active. */
+function priceOf(sub: StripeSubscription): string | null {
+  return sub.items?.data?.[0]?.price?.id ?? null;
+}
+
+/** When the subscription began, as an ISO time (now when Stripe did not say). */
+function startOf(sub: StripeSubscription): string {
+  return typeof sub.start_date === "number" ? new Date(sub.start_date * 1000).toISOString() : nowIso();
+}
+
+/**
+ * Records a subscription's state on its user: supporter until the period ends while it is active. It
+ * also keeps the price it is on and the month Plus started (the day Plus credit is due, plusCredit.ts):
+ * a renewal of the same subscription keeps the month, a new subscription sets it, and ending clears both
+ * so a later comped plan can never be taken for a paid one. Whether it renews is kept too: a subscription
+ * set to end at its period end still has the months it paid for, but no month on the day it ends.
+ */
 function storeSubscription(user: UserRow, sub: StripeSubscription, ended: boolean, customerId: string | null): void {
   const active = !ended && ACTIVE.has(sub.status);
   // An older subscription ending must not cancel the one the user has now.
   if (!active && user.stripe_subscription_id && user.stripe_subscription_id !== sub.id) return;
   const customer = typeof sub.customer === "string" ? sub.customer : customerId;
   const until = active ? (periodEnd(sub) ?? user.supporter_until) : null;
+  const keptSince = active && user.stripe_subscription_id === sub.id ? get<{ since: string | null }>("SELECT supporter_since AS since FROM users WHERE id = ?", user.id)?.since : null;
+  const since = active ? keptSince || startOf(sub) : null;
+  const renews = active && sub.cancel_at_period_end !== true;
   run(
-    "UPDATE users SET stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = ?, supporter_until = ?, plan = ? WHERE id = ?",
+    "UPDATE users SET stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = ?, supporter_until = ?, plan = ?, supporter_price = ?, supporter_since = ?, supporter_renews = ? WHERE id = ?",
     customer,
     sub.id,
     until,
     active ? "supporter" : "free",
+    active ? priceOf(sub) : null,
+    since,
+    active ? (renews ? 1 : 0) : null,
     user.id,
   );
+  // Plus starting or renewing: this month's credit is given now (the tick and the credit page give any that are late)
+  if (active) grantDuePlusCredit({ id: user.id });
 }
 
 function findByCustomer(customer: string | null): UserRow | undefined {

@@ -712,6 +712,58 @@ CREATE TABLE forum_post_files (
 CREATE INDEX forum_post_files_file ON forum_post_files(file_id);
 `;
 
+// Rodeo Plus credit (plusCredit.ts): the price a subscription is on and the month Plus started, set by
+// the webhook from the subscription; and one row per month granted, so a month is never granted twice.
+/** Send a file (send.ts): a file sent for a link, its picture and the sender's logo, and the opens and downloads of it */
+const SCHEMA_V17 = `
+CREATE TABLE sends (
+  id TEXT PRIMARY KEY,
+  token TEXT NOT NULL UNIQUE,
+  manage_hash TEXT NOT NULL,
+  name TEXT NOT NULL,
+  size INTEGER NOT NULL,
+  kind TEXT NOT NULL,
+  blob TEXT NOT NULL,
+  poster_blob TEXT,
+  created_at TEXT NOT NULL,
+  expires_at TEXT NOT NULL,
+  user_id TEXT REFERENCES users(id) ON DELETE CASCADE,
+  sender_hash TEXT,
+  password_hash TEXT,
+  brand_name TEXT,
+  logo_blob TEXT,
+  logo_mime TEXT,
+  opens INTEGER NOT NULL DEFAULT 0,
+  downloads INTEGER NOT NULL DEFAULT 0,
+  reports INTEGER NOT NULL DEFAULT 0,
+  hidden INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX sends_user ON sends(user_id);
+CREATE INDEX sends_expires ON sends(expires_at);
+CREATE INDEX sends_sender ON sends(sender_hash);
+
+CREATE TABLE send_opens (
+  send_id TEXT NOT NULL REFERENCES sends(id) ON DELETE CASCADE,
+  at TEXT NOT NULL,
+  kind TEXT NOT NULL,
+  country TEXT
+);
+CREATE INDEX send_opens_send ON send_opens(send_id);
+`;
+
+const SCHEMA_V18 = `
+ALTER TABLE users ADD COLUMN supporter_price TEXT;
+ALTER TABLE users ADD COLUMN supporter_since TEXT;
+ALTER TABLE users ADD COLUMN supporter_renews INTEGER;
+CREATE TABLE plus_credit_grants (
+  user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+  period TEXT NOT NULL,
+  amount INTEGER NOT NULL,
+  created_at TEXT NOT NULL,
+  PRIMARY KEY (user_id, period)
+);
+`;
+
 const MIGRATIONS: readonly string[] = [
   SCHEMA_V1,
   SCHEMA_V2,
@@ -729,6 +781,8 @@ const MIGRATIONS: readonly string[] = [
   SCHEMA_V14,
   SCHEMA_V15,
   SCHEMA_V16,
+  SCHEMA_V17,
+  SCHEMA_V18,
 ];
 
 let conn: DatabaseSync | null = null;

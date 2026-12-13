@@ -14,6 +14,7 @@ export type Tab =
   | "feedback"
   | "errors"
   | "gallery"
+  | "sends"
   | "announcements"
   | "funding"
   | "mail"

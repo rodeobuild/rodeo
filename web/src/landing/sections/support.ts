@@ -11,6 +11,7 @@
 
 import { appUrl } from "../links.ts";
 import { h, reducedMotion, s } from "../lib.ts";
+import { localeNow, say } from "../i18n/say.ts";
 
 interface FundingLink {
   readonly label: string;
@@ -247,7 +248,7 @@ function building(): { svg: SVGSVGElement; stages: SVGGElement[] } {
 /** "£15" for 15, in the server's currency. */
 function money(amount: number, currency: string): string {
   try {
-    return new Intl.NumberFormat("en-GB", { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
+    return new Intl.NumberFormat(localeNow(), { style: "currency", currency, maximumFractionDigits: 0 }).format(amount);
   } catch {
     return `${amount} ${currency}`;
   }
@@ -314,15 +315,22 @@ export async function mount(el: HTMLElement): Promise<void> {
   const art = h("div", { class: "sp-art", "aria-hidden": "true" }, svg, caption);
 
   // ---- the choices ----
-  const tiles = h("div", { class: "sp-tiles", role: "group", "aria-label": "How much to give" });
+  const tiles = h("div", { class: "sp-tiles", role: "group", "aria-label": say("How much to give") });
   const give = h("a", { class: "btn primary big sp-give" });
   const giveText = h("span");
   give.append(
     giveText,
     s("svg", { viewBox: "0 0 16 16", "aria-hidden": "true" }, s("path", { d: "M3 8h9.5M8.5 3.5 13 8l-4.5 4.5", fill: "none", stroke: "currentColor", "stroke-width": 1.8, "stroke-linecap": "round", "stroke-linejoin": "round" })),
   );
-  const other = h("a", { class: "sp-other", href: once.url, text: "Another amount" });
+  const other = h("a", { class: "sp-other", href: once.url, text: say("Another amount") });
   const fine = h("p", { class: "sp-fine" });
+
+  /** A choice's name for a screen reader: "£15: a room", with "a month" for a monthly gift, in the page's language. */
+  const tileLabel = (g: Gift): string => {
+    const amount = money(g.amount, currency);
+    const draw = say(DRAWS[g.stage] ?? "");
+    return mode === "monthly" ? say("{0} a month: {1}", amount, draw) : say("{0}: {1}", amount, draw);
+  };
 
   const show = (): void => {
     const gifts = sets[mode];
@@ -334,9 +342,9 @@ export async function mount(el: HTMLElement): Promise<void> {
       ...gifts.map((g, i) => {
         const tile = h(
           "button",
-          { type: "button", class: "sp-tile", "aria-pressed": String(g === gift), "aria-label": `${money(g.amount, currency)}${mode === "monthly" ? " a month" : ""}: ${DRAWS[g.stage]}` },
+          { type: "button", class: "sp-tile", "aria-pressed": String(g === gift), "aria-label": tileLabel(g) },
           h("b", { text: money(g.amount, currency) }),
-          h("span", { text: DRAWS[g.stage] }),
+          h("span", { text: say(DRAWS[g.stage] ?? "") }),
         );
         tile.addEventListener("click", () => {
           picked = i;
@@ -345,13 +353,14 @@ export async function mount(el: HTMLElement): Promise<void> {
         return tile;
       }),
     );
-    giveText.textContent = `Give ${money(gift.amount, currency)}${mode === "monthly" ? " a month" : ""}`;
+    giveText.textContent = mode === "monthly" ? say("Give {0} a month", money(gift.amount, currency)) : say("Give {0}", money(gift.amount, currency));
     // a monthly gift runs until it is stopped: say so, and where to stop it
-    if (mode === "monthly") fine.replaceChildren("Paid through Stripe. Stop whenever you like", ...(manage ? [": ", h("a", { href: manage.url, text: "manage a monthly gift" }), "."] : ["."]));
-    else fine.replaceChildren("Paid through Stripe. No account needed.");
+    if (mode === "monthly") fine.replaceChildren(say("Paid through Stripe. Stop whenever you like"), ...(manage ? [": ", h("a", { href: manage.url, text: say("manage a monthly gift") }), "."] : ["."]));
+    else fine.replaceChildren(say("Paid through Stripe. No account needed."));
     other.hidden = mode === "monthly";
     give.href = gift.href;
-    caption.replaceChildren(h("b", { text: money(gift.amount, currency) }), `${mode === "monthly" ? " a month" : ""} draws ${DRAWS[gift.stage]}`);
+    const draws = say(DRAWS[gift.stage] ?? "");
+    caption.replaceChildren(h("b", { text: money(gift.amount, currency) }), ` ${mode === "monthly" ? say("a month draws {0}", draws) : say("draws {0}", draws)}`);
     stages.forEach((g, i) => {
       g.classList.toggle("on", i < gift.stage);
       g.classList.toggle("now", i === gift.stage - 1);
@@ -360,7 +369,7 @@ export async function mount(el: HTMLElement): Promise<void> {
 
   const side = h("div", { class: "sp-side" });
   if (sets.monthly.length > 0) {
-    const tabs = h("div", { class: "sp-tabs", role: "group", "aria-label": "How often" });
+    const tabs = h("div", { class: "sp-tabs", role: "group", "aria-label": say("How often") });
     const tab = (which: "once" | "monthly", text: string): HTMLButtonElement => {
       const b = h("button", { type: "button", class: "sp-tab", "aria-pressed": String(which === mode), text });
       b.addEventListener("click", () => {
@@ -371,7 +380,7 @@ export async function mount(el: HTMLElement): Promise<void> {
       });
       return b;
     };
-    tabs.append(tab("monthly", "Monthly"), tab("once", "Once"));
+    tabs.append(tab("monthly", say("Monthly")), tab("once", say("Once")));
     // a living is made month by month: where monthly amounts exist they come first
     mode = "monthly";
     picked = Math.min(START, sets.monthly.length - 1);
@@ -379,12 +388,13 @@ export async function mount(el: HTMLElement): Promise<void> {
     tabs.lastElementChild?.setAttribute("aria-pressed", "false");
     side.append(tabs);
   }
-  else side.append(h("span", { class: "tag sp-kind", text: "Give once" }));
+  else side.append(h("span", { class: "tag sp-kind", text: say("Give once") }));
   side.append(tiles, h("div", { class: "sp-go" }, give, other), fine);
   const plus = cfg?.billing ? cfg.plans?.supporter?.monthly : undefined;
   if (plus) {
+    // the server's price is "£2/month": the amount goes into the sentence, and the sentence says "a month" in the page's language
     side.append(
-      h("p", { class: "sp-fine sp-plus" }, "Rather get something back? ", h("a", { href: appUrl(), text: "Rodeo Plus" }), ` is ${plus.replace("/", " a ")} in the app, with room for every drawing.`),
+      h("p", { class: "sp-fine sp-plus" }, `${say("Rather get something back?")} `, h("a", { href: appUrl(), text: "Rodeo Plus" }), ` ${say("is {0} a month in the app, with room for every drawing.", plus.split("/")[0] ?? plus)}`),
     );
   }
 

@@ -31,6 +31,12 @@ cd desktop && npm ci && npm run build
 
 The installers land in `desktop/src-tauri/target/release/bundle/`. Rust (stable) and, on Linux, the WebKitGTK 4.1 development packages are needed; the release workflow (`.github/workflows/desktop-release.yml`) lists them. A release is a `desktop-v<version>` tag: the workflow builds all three systems and attaches the installers, their checksums and the plain web build (a folder any static file server can serve to any browser) to a GitHub Release. Builds are unsigned until the certificates in [SIGNING.md](SIGNING.md) exist.
 
+## Quick Look (macOS)
+
+Two app extensions in `quicklook/` show, in Finder, the picture a CAD file saved inside itself: a thumbnail, and the picture at its own size for Space-bar. The picture is found without opening the file in a program: Revit's `RevitPreview4.0` stream, Vectorworks' drawing JPEG (the first JPEG of at least 512 pixels near the start of the decompressed record stream, a rule tested on 402 private files, not on a documented record), FreeCAD's `thumbnails/Thumbnail.png`, and the VFF thumbnail of a SketchUp 2021-or-later file. `quicklook/EmbeddedPreview.swift` does the finding, in pure Foundation, and `quicklook/probe.swift` is a command-line tool built from it (`quicklook/build/probe file…`).
+
+`sh desktop/scripts/quicklook.sh` builds both `.appex` bundles and the probe into `quicklook/build/`, universal, signed with `APPLE_SIGNING_IDENTITY` or ad-hoc. `npm run build:mac` runs the script and then builds the app with `src-tauri/tauri.quicklook.conf.json`, which copies the two bundles into `Rodeo.app/Contents/PlugIns`; `src-tauri/Info.plist` declares the file types they route on. A plain `npm run build` leaves the extensions out, so it still works on a Mac that never ran the script. Releases build them in the macOS job, and carry on without them if that step fails. The Space-bar preview is built but has not been seen working yet: only the thumbnail was checked, through `QLThumbnailGenerator` with a stand-in app. Not built: Windows (no Explorer previews), and the formats without a picture finder yet (DWG, 3DM, Archicad, Blender, SketchUp before 2021): they keep the generic icon.
+
 ## Updating itself
 
 An installed copy can replace itself with a newer release (`src-tauri/src/update.rs`, on Tauri's updater plug-in):

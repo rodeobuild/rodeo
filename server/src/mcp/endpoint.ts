@@ -26,6 +26,7 @@ import { touchToken, tokenOwner, type TokenOwner } from "./store.ts";
 import { bearerOf, resourceOf, wwwAuthenticate } from "../oauth/shared.ts";
 import { oauthOwner, touchGrant } from "../oauth/tokens.ts";
 import { HOUR, MB, MINUTE } from "../util.ts";
+import { SHOW_VIEWER, resourceListReply, resourceRead, showViewer } from "./apps.ts";
 
 /** A request body may be this long at most. */
 const MAX_BODY = 8 * MB;
@@ -138,6 +139,9 @@ async function answer(c: Context, opts: EndpointOptions): Promise<Response> {
   if (refused) return answerWith(c, refused);
   if (owner.kind === "pat") touchToken(owner.tokenId, clientName(req));
   else touchGrant(owner.tokenId, clientName(req));
+  // the chat viewer's page is a resource, read by its ui:// address (apps.ts); no tab is needed for it
+  if (req.method === "resources/list") return answerWith(c, resourceListReply(req));
+  if (req.method === "resources/read") return answerWith(c, await resourceRead(req));
 
   const server = liveServer(owner, relay, opts);
   const key = keyOf(owner.tokenId, req.id);
@@ -213,10 +217,12 @@ function liveServer(owner: TokenOwner, relay: Relay, opts: EndpointOptions): Mcp
     name: "rodeo",
     title: "Rodeo",
     version: opts.version,
+    // the chat viewer's page is a resource (apps.ts): hosts ask for resources only when told there are some
+    resources: true,
     instructions: () => relay.tools(owner.userId)?.instructions ?? unconnectedInstructions(opts.siteUrl),
     async listTools(): Promise<readonly McpTool[]> {
       const offered = (relay.tools(owner.userId)?.tools ?? []).filter((t) => t.name !== "list_drawings" && t.name !== "use_drawing");
-      return [...offered, LIST_DRAWINGS, USE_DRAWING];
+      return [...offered, LIST_DRAWINGS, USE_DRAWING, SHOW_VIEWER];
     },
     callTool: (name, args, ctx) => callTool(owner, relay, opts, name, args, ctx),
   };
@@ -233,6 +239,7 @@ async function callTool(
 ): Promise<McpCallResult> {
   if (name === "list_drawings") return listDrawings(owner, relay, opts.siteUrl);
   if (name === "use_drawing") return useDrawing(owner, relay, args);
+  if (name === "show_viewer") return showViewer(args);
   return relay.call({
     userId: owner.userId,
     tokenId: owner.tokenId,
@@ -310,7 +317,7 @@ const LIST_DRAWINGS: McpTool = {
   description:
     "Lists the user's open Rodeo tabs, each with the drawing in front (cloud or from disk, view only or not), whether it is on screen, when the user last used it, and which one your calls go to. use_drawing picks another.",
   inputSchema: { type: "object", properties: {}, additionalProperties: false },
-  annotations: { readOnlyHint: true, openWorldHint: false },
+  annotations: { readOnlyHint: true, destructiveHint: false, openWorldHint: false },
 };
 
 const USE_DRAWING: McpTool = {

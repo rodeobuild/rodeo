@@ -1,0 +1,14 @@
+schema_version = "1.0.0"
+
+id = "rodeo_import"
+version = "0.1.0"
+name = "Rodeo CAD Import"
+tagline = "Import Revit, Archicad, Vectorworks and other CAD files through Rodeo"
+maintainer = "Rodeo"
+type = "add-on"
+website = "https://rodeo.build"
+tags = ["Import-Export"]
+blender_version_min = "4.2.0"
+license = [
+  "SPDX:GPL-3.0-or-later",
+]

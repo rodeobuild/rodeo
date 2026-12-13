@@ -10,6 +10,7 @@
 // were seen. Test browsers send nothing.
 
 import { h, onceVisible } from "../lib.ts";
+import { say } from "../i18n/say.ts";
 
 interface Sponsor {
   readonly name: string;
@@ -37,7 +38,7 @@ function isWebUrl(text: string | null | undefined): text is string {
 function enquiryHref(contact: string | null | undefined): string | null {
   if (!contact) return null;
   if (isWebUrl(contact)) return contact;
-  return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(contact) ? `mailto:${contact}?subject=${encodeURIComponent("Sponsoring Rodeo")}` : null;
+  return /^[^\s@<>"]+@[^\s@<>"]+\.[^\s@<>"]+$/.test(contact) ? `mailto:${contact}?subject=${encodeURIComponent(say("Sponsoring Rodeo"))}` : null;
 }
 
 async function config(): Promise<Config | null> {
@@ -99,9 +100,9 @@ export async function mount(el: HTMLElement): Promise<void> {
       h("span", { class: "spn-who" }, h("strong", { text: sponsor.name }), sponsor.text ? h("span", { text: sponsor.text }) : null),
     );
   } else {
-    const button = h("span", { class: "btn quiet" }, "Enquire");
+    const button = h("span", { class: "btn quiet" }, say("Enquire"));
     button.insertAdjacentHTML("beforeend", ARROW);
-    slot = h("a", { class: "spn-slot spn-open", href: enquire ?? "", target: "_blank", rel: "noopener" }, h("span", { class: "spn-logo spn-blank", text: "Your logo" }), button);
+    slot = h("a", { class: "spn-slot spn-open", href: enquire ?? "", target: "_blank", rel: "noopener" }, h("span", { class: "spn-logo spn-blank", text: say("Your logo") }), button);
   }
   slot.addEventListener("click", () => count(kind, "taken"));
 
@@ -109,7 +110,7 @@ export async function mount(el: HTMLElement): Promise<void> {
     h(
       "div",
       { class: "card spn-card" },
-      h("div", { class: "spn-words" }, h("span", { class: "tag", text: sponsor ? "Sponsor" : "Sponsors" }), h("p", { text: "Rodeo is free and open source. Sponsors keep it that way." })),
+      h("div", { class: "spn-words" }, h("span", { class: "tag", text: say(sponsor ? "Sponsor" : "Sponsors") }), h("p", { text: say("Rodeo is free and open source. Sponsors keep it that way.") })),
       slot,
     ),
   );

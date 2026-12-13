@@ -10,6 +10,7 @@ import { config } from "./config.ts";
 import { footButton, openModal, type Modal } from "./dialog.ts";
 import { formatDate } from "./format.ts";
 import { requireSignIn } from "./signin.ts";
+import { openSupporterDialog, plusCreditText, plusMoney } from "./supporter.ts";
 
 /** The credit terms, when the server sells the agents or cloud renders by credit. */
 export function creditTerms(): AiCreditTerms | null {
@@ -91,6 +92,31 @@ export function topUpButtons(t: AiCreditTerms, onError: (message: string) => voi
   return h("div", { cls: "acct-buttons" }, ...buttons);
 }
 
+/**
+ * Rodeo Plus's credit, on one line under the balance: a member's next month ("Next £5 on <date>"), or
+ * for someone without Plus a quiet line that opens the Plus dialog. null when Plus gives no credit.
+ */
+function plusLine(t: AiCreditTerms): HTMLElement | null {
+  const cfg = config();
+  const monthly = cfg ? plusCreditText(cfg, t.currency) : null;
+  if (!monthly) return null;
+  if (currentUser()?.plan === "supporter") {
+    // shown once the server says when the next month is due (see openCreditDialog)
+    const next = h("p", { cls: "acct-note" });
+    next.hidden = true;
+    return next;
+  }
+  const line = h("p", { cls: "acct-note", text: `Rodeo Plus includes ${monthly} a month`, attrs: { role: "button", tabindex: "0" } });
+  line.addEventListener("click", openSupporterDialog);
+  line.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" || e.key === " ") {
+      e.preventDefault();
+      openSupporterDialog();
+    }
+  });
+  return line;
+}
+
 /** AI credit: the balance, the top-ups, the pricing and the recent use. */
 export function openCreditDialog(): void {
   const t = creditTerms();
@@ -98,9 +124,11 @@ export function openCreditDialog(): void {
   let modal: Modal | null = null;
   const balance = h("p", { cls: "acct-credit", text: formatCredit(currentUser()?.aiCredit ?? 0, t.currency) });
   const history = h("div", { cls: "acct-history" });
+  const plus = plusLine(t);
   const body: Node[] = [
     h("p", { cls: "acct-headline", text: "Balance" }),
     balance,
+    ...(plus ? [plus] : []),
     h("p", { cls: "acct-lead", text: pricing(t) }),
     topUpButtons(t, (message) => modal?.error(message)),
     h("p", { cls: "acct-note", text: t.sold ? "Payment is handled by Stripe." : "AI credit can't be bought on this server yet." }),
@@ -114,6 +142,10 @@ export function openCreditDialog(): void {
     .then((info) => {
       balance.textContent = formatCredit(info.balance, info.currency);
       history.replaceChildren(...historyRows(info));
+      if (plus && currentUser()?.plan === "supporter" && info.plusNext) {
+        plus.textContent = `Next ${plusMoney(info.plusNext.amount, t.currency)} on ${formatDate(info.plusNext.at)}`;
+        plus.hidden = false;
+      }
     })
     .catch(() => {
       // the balance from the account is shown; the history is left out

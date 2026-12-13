@@ -70,6 +70,7 @@ import { exportAdvice, importMesh, importMeshFile, jsonModelFormat, meshFormat, 
 import { revitModelDrawing, revitSummary, showRevitFile } from "./revitFile.ts";
 import type { RevitDrawing } from "./revitImport.ts";
 import { isRevitModelName, isRevitName } from "@rodeo.build/rvt/rvt";
+import { extensionOf, reportSize } from "./readerFailure.ts";
 import { chiefPlanRefusal } from "@rodeo.build/plan";
 import type { ArchicadDrawing } from "./archicadImport.ts";
 import { savedViews } from "./panels/views.ts";
@@ -1975,7 +1976,7 @@ export class App {
       });
       made = drawing;
       return { data: drawing.bytes, name: fileName, handle: null };
-    });
+    }, false, null, bytes.length);
     tellFileIn(bytes, fileName, opened);
     if (store.session === before || !made) return;
     this.untitled = true;
@@ -2363,6 +2364,8 @@ export class App {
     } | null>,
     inPlace = false,
     source: DocumentSource | null = null,
+    // the file's size when the read can't give it up front (a Revit model's bytes are at hand): a failed read reports it
+    knownSize = 0,
   ): Promise<Opened> {
     // the front drawing stays open behind the new one: it must be one that can be left now
     const why = inPlace ? null : leaveRefusal();
@@ -2390,7 +2393,7 @@ export class App {
     const done = showLoading(`Opening ${label}…`, cancel);
     this.cancelOpening = cancel;
     let name = label;
-    let size = 0;
+    let size = knownSize;
     try {
       const file = await read((text) => done.label(text), reading.signal);
       if (!file || cancelled) return "cancelled";
@@ -2454,7 +2457,7 @@ export class App {
       if (cancelled) return "cancelled";
       // the file the user chose: a template or a Revit model is read under another name
       toast(`Could not open ${label}: ${errorMessage(err)}`);
-      reportFailure("open", err, { mb: Math.round((size / 1048576) * 10) / 10, source: source?.kind ?? "file" });
+      reportFailure("open", err, { mb: reportSize(size), kind: extensionOf(label), source: source?.kind ?? "file" });
       return { error: errorMessage(err) };
     } finally {
       done();

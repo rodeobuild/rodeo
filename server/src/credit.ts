@@ -12,6 +12,7 @@ import { isAdmin, planOf, requireUser, type UserRow } from "./auth.ts";
 import { config, type AiCredit } from "./config.ts";
 import { all, get, run, tx } from "./db.ts";
 import { readJson } from "./http.ts";
+import { grantDuePlusCredit, nextPlusCredit } from "./plusCredit.ts";
 import { sendMail } from "./mail.ts";
 import { cleanLine, fail, nowIso } from "./util.ts";
 
@@ -134,6 +135,9 @@ export function registerCredit(app: Hono): void {
     const user = requireUser(c);
     const credit = config.credit;
     if (!credit) fail(404, "The agents are free on this server: there is no credit to show", "not_found");
+    // a Rodeo Plus member's month is given here too, so it shows without waiting for the tick
+    grantDuePlusCredit(user);
+    const plusNext = nextPlusCredit(user.id);
     // top-ups and grants one by one; what the agents used, a day at a time
     const moves = all<{ kind: "topup" | "grant"; amount: number; note: string | null; at: string }>(
       "SELECT kind, amount, note, created_at AS at FROM ai_ledger WHERE user_id = ? AND kind != 'usage' ORDER BY id DESC LIMIT 10",
@@ -152,6 +156,7 @@ export function registerCredit(app: Hono): void {
       moves: moves.map((m) => ({ kind: m.kind, amount: m.amount / MICRO, at: m.at, ...(m.note ? { note: m.note } : {}) })),
       days: days.map((d) => ({ amount: -d.amount / MICRO, steps: d.n, at: d.at })),
       renders: renders.map((d) => ({ amount: -d.amount / MICRO, count: d.n, at: d.at })),
+      plusNext,
     };
     return c.json(body);
   });

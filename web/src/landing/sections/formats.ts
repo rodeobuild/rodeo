@@ -3,6 +3,7 @@
 
 import { animate, clamp, damp, h, reducedMotion, s } from "../lib.ts";
 import { PAGE_FORMATS, PAIRS, pageFormat, pairSlug } from "../../convert/pages.ts";
+import { inLanguage, say } from "../i18n/say.ts";
 
 /** The pairs the drums turn through, in order: each one is in PAIRS, so each has a page. */
 const CURATED: readonly (readonly [string, string])[] = [
@@ -153,10 +154,10 @@ class Drum {
     for (let k = 0; k < count; k++) {
       const id = ids[k % n] ?? "";
       const ext = h("span", { class: "fm-ext", text: extOf(id) });
-      const name = h("span", { class: "fm-name", text: longOf(id) });
+      const name = h("span", { class: "fm-name", text: say(longOf(id)) });
       const face = h(
         "button",
-        { type: "button", class: "fm-face", tabindex: -1, "aria-label": `${extOf(id)} ${longOf(id)}` },
+        { type: "button", class: "fm-face", tabindex: -1, "aria-label": `${extOf(id)} ${say(longOf(id))}` },
         ext,
         name,
       );
@@ -286,8 +287,8 @@ export function mount(el: HTMLElement): void {
       toDrum.goTo(targets.indexOf(b));
     }
     dst = b;
-    ctaText.textContent = `Convert ${shortOf(a)} to ${shortOf(b)}`;
-    cta.setAttribute("href", `/convert/${pairSlug(a, b)}`);
+    ctaText.textContent = say("Convert {0} to {1}", shortOf(a), shortOf(b));
+    cta.setAttribute("href", inLanguage(`/convert/${pairSlug(a, b)}`));
     if (reducedMotion) {
       fromDrum.snap();
       toDrum.snap();
@@ -319,16 +320,16 @@ export function mount(el: HTMLElement): void {
 
   // grid: FROM drum | its chevrons | the middle | TO drum | its chevrons, with the labels in the row above
   stage.append(
-    h("span", { class: "fm-label fm-label-from", "aria-hidden": "true", text: "from" }),
-    h("span", { class: "fm-label fm-label-to", "aria-hidden": "true", text: "to" }),
+    h("span", { class: "fm-label fm-label-from", "aria-hidden": "true", text: say("from") }),
+    h("span", { class: "fm-label fm-label-to", "aria-hidden": "true", text: say("to") }),
     fromDrum.el,
-    h("div", { class: "fm-chevs fm-chevs-from" }, nudge("Previous format to convert from", true, () => fromStep(-1)), nudge("Next format to convert from", false, () => fromStep(1))),
+    h("div", { class: "fm-chevs fm-chevs-from" }, nudge(say("Previous format to convert from"), true, () => fromStep(-1)), nudge(say("Next format to convert from"), false, () => fromStep(1))),
     mid,
     toDrum.el,
-    h("div", { class: "fm-chevs fm-chevs-to" }, nudge("Previous format to convert to", true, () => toStep(-1)), nudge("Next format to convert to", false, () => toStep(1))),
+    h("div", { class: "fm-chevs fm-chevs-to" }, nudge(say("Previous format to convert to"), true, () => toStep(-1)), nudge(say("Next format to convert to"), false, () => toStep(1))),
   );
 
-  const action = h("div", { class: "fm-action" }, cta, h("a", { class: "fm-all", href: "/convert" }, "All conversions"));
+  const action = h("div", { class: "fm-action" }, cta, h("a", { class: "fm-all", href: inLanguage("/convert") }, say("All conversions")));
   card.append(stage, action);
 
   // any press in the picture leaves the drums where the visitor put them for a while

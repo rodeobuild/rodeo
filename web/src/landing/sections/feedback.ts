@@ -6,6 +6,7 @@
 
 import { GITHUB } from "../links.ts";
 import { h, reducedMotion, s } from "../lib.ts";
+import { say } from "../i18n/say.ts";
 
 type Kind = "idea" | "bug" | "other";
 
@@ -66,18 +67,18 @@ export function mount(el: HTMLElement): void {
   let sent = false;
 
   // ---- the form ----
-  const chips = h("div", { class: "fb-kinds", role: "group", "aria-label": "What it is" });
-  const message = h("textarea", { class: "fb-message", id: "fb-message", name: "message", rows: 6, maxlength: MAX, required: true, placeholder: KINDS[0]?.ask });
-  const email = h("input", { class: "fb-email", id: "fb-email", name: "email", type: "email", autocomplete: "email", placeholder: "Email, if you'd like a reply" });
+  const chips = h("div", { class: "fb-kinds", role: "group", "aria-label": say("What it is") });
+  const message = h("textarea", { class: "fb-message", id: "fb-message", name: "message", rows: 6, maxlength: MAX, required: true, placeholder: say(KINDS[0]?.ask ?? "") });
+  const email = h("input", { class: "fb-email", id: "fb-email", name: "email", type: "email", autocomplete: "email", placeholder: say("Email, if you'd like a reply") });
   // a field people never see and form-filling bots do: the server drops what comes with it filled in
   const trap = h("input", { class: "fb-trap", name: "website", type: "text", tabindex: -1, autocomplete: "off", "aria-hidden": "true" });
-  const send = h("button", { class: "btn primary big", type: "submit" }, h("span", { text: "Send it" }));
+  const send = h("button", { class: "btn primary big", type: "submit" }, h("span", { text: say("Send it") }));
   const status = h("p", { class: "fb-status", role: "status", "aria-live": "polite" });
   for (const k of KINDS) {
-    const chip = h("button", { type: "button", class: "chip", "aria-pressed": String(k.kind === kind), text: k.label });
+    const chip = h("button", { type: "button", class: "chip", "aria-pressed": String(k.kind === kind), text: say(k.label) });
     chip.addEventListener("click", () => {
       kind = k.kind;
-      message.placeholder = k.ask;
+      message.placeholder = say(k.ask);
       for (const c of chips.children) c.setAttribute("aria-pressed", String(c === chip));
       message.focus();
     });
@@ -87,51 +88,51 @@ export function mount(el: HTMLElement): void {
     "form",
     { class: "fb-form", novalidate: true },
     chips,
-    h("label", { class: "fb-label", for: "fb-message", text: "Your message" }),
+    h("label", { class: "fb-label", for: "fb-message", text: say("Your message") }),
     message,
-    h("label", { class: "fb-label", for: "fb-email", text: "Your email (optional)" }),
+    h("label", { class: "fb-label", for: "fb-email", text: say("Your email (optional)") }),
     email,
     trap,
-    h("div", { class: "fb-go" }, send, h("p", { class: "fb-fine", text: "It comes straight to me. No account needed." })),
+    h("div", { class: "fb-go" }, send, h("p", { class: "fb-fine", text: say("It comes straight to me. No account needed.") })),
     status,
   );
   const thanks = h(
     "div",
     { class: "fb-thanks", hidden: true },
-    h("h3", { text: "Got it. Thank you." }),
-    h("p", { text: "It's on the list. If you left an email, I'll write back." }),
+    h("h3", { text: say("Got it. Thank you.") }),
+    h("p", { text: say("It's on the list. If you left an email, I'll write back.") }),
   );
-  const again = h("button", { type: "button", class: "btn quiet", text: "Send another" });
+  const again = h("button", { type: "button", class: "btn quiet", text: say("Send another") });
   thanks.append(again);
   const side = h("div", { class: "fb-side" }, form, thanks);
 
   // ---- the revision list ----
-  const nextAsked = h("span", { class: "fb-asked fb-yours", text: "Yours?" });
-  const nextShipped = h("span", { class: "fb-shipped", text: "The next one" });
-  const nextDate = h("span", { class: "fb-date", text: "next" });
+  const nextAsked = h("span", { class: "fb-asked fb-yours", text: say("Yours?") });
+  const nextShipped = h("span", { class: "fb-shipped", text: say("The next one") });
+  const nextDate = h("span", { class: "fb-date", text: say("next") });
   // the letter after the newest revision's
   const nextRev = String.fromCharCode(REVISIONS[0].rev.charCodeAt(0) + 1);
   const next = h("li", { class: "fb-row fb-next" }, mark(nextRev), nextDate, h("div", { class: "fb-words" }, nextAsked, nextShipped));
   const outline = s("svg", { class: "fb-cloud", "aria-hidden": "true", preserveAspectRatio: "none" }, s("path", { pathLength: 1 }));
   next.append(outline);
-  const list = h("ol", { class: "fb-list", reversed: true, "aria-label": "Lately: what people asked for, and what shipped" }, next);
+  const list = h("ol", { class: "fb-list", reversed: true, "aria-label": say("Lately: what people asked for, and what shipped") }, next);
   for (const r of REVISIONS) {
     list.append(
       h(
         "li",
         { class: "fb-row" },
         mark(r.rev),
-        h("span", { class: "fb-date", text: r.date }),
-        h("div", { class: "fb-words" }, h("span", { class: "fb-asked", text: r.asked }), h("span", { class: "fb-shipped", text: r.shipped })),
+        h("span", { class: "fb-date", text: say(r.date) }),
+        h("div", { class: "fb-words" }, h("span", { class: "fb-asked", text: say(r.asked) }), h("span", { class: "fb-shipped", text: say(r.shipped) })),
       ),
     );
   }
   const sheet = h(
     "div",
     { class: "fb-sheet" },
-    h("div", { class: "fb-head", "aria-hidden": "true" }, h("span", { text: "Rev" }), h("span", { text: "Shipped" }), h("span", { text: "Asked for, and what was drawn" })),
+    h("div", { class: "fb-head", "aria-hidden": "true" }, h("span", { text: say("Rev") }), h("span", { text: say("Shipped") }), h("span", { text: say("Asked for, and what was drawn") })),
     list,
-    h("a", { class: "fb-all", href: `${GITHUB}/commits/main`, text: "Every change, in the open on GitHub" }),
+    h("a", { class: "fb-all", href: `${GITHUB}/commits/main`, text: say("Every change, in the open on GitHub") }),
   );
 
   el.append(h("div", { class: "card fb-card" }, side, sheet));
@@ -151,9 +152,9 @@ export function mount(el: HTMLElement): void {
   // what is being typed is the next revision
   const mirror = (): void => {
     const text = message.value.trim().split("\n")[0] ?? "";
-    nextAsked.textContent = text ? (text.length > 64 ? `${text.slice(0, 62)}…` : text) : "Yours?";
+    nextAsked.textContent = text ? (text.length > 64 ? `${text.slice(0, 62)}…` : text) : say("Yours?");
     nextAsked.classList.toggle("fb-yours", !text);
-    nextShipped.textContent = text ? "Not sent yet" : "The next one";
+    nextShipped.textContent = text ? say("Not sent yet") : say("The next one");
   };
   message.addEventListener("input", mirror);
 
@@ -168,18 +169,18 @@ export function mount(el: HTMLElement): void {
     if (sent) return;
     const text = message.value.trim();
     if (text.length < 3) {
-      status.textContent = "Write a few words about it first.";
+      status.textContent = say("Write a few words about it first.");
       message.focus();
       return;
     }
     if (email.value.trim() && !email.checkValidity()) {
-      status.textContent = "That email doesn't look right. Fix it, or leave it empty.";
+      status.textContent = say("That email doesn't look right. Fix it, or leave it empty.");
       email.focus();
       return;
     }
     sent = true;
     send.setAttribute("disabled", "");
-    status.textContent = "Sending…";
+    status.textContent = say("Sending…");
     fetch("/api/feedback", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Requested-With": "openvwx" },
@@ -187,16 +188,17 @@ export function mount(el: HTMLElement): void {
     })
       .then(async (r) => {
         if (r.ok) return;
+        // the server's own words are English; the German page shows them as far as the words file has them
         const said = ((await r.json().catch(() => null)) as { error?: string } | null)?.error;
-        throw new Error(said || "That didn't send.");
+        throw new Error(said ? say(said) : say("That didn't send."));
       })
       .then(() => {
         status.textContent = "";
         form.hidden = true;
         thanks.hidden = false;
         next.classList.add("received");
-        nextDate.textContent = "now";
-        nextShipped.textContent = "Received";
+        nextDate.textContent = say("now");
+        nextShipped.textContent = say("Received");
         thanks.querySelector("h3")?.setAttribute("tabindex", "-1");
         thanks.querySelector<HTMLElement>("h3")?.focus();
       })
@@ -204,7 +206,7 @@ export function mount(el: HTMLElement): void {
         sent = false;
         send.removeAttribute("disabled");
         // the server's own words when it gave any (too short, too many in an hour); a plain line when the request never arrived
-        status.textContent = err instanceof TypeError ? "That didn't send. Check your connection and try again." : err instanceof Error ? err.message : "That didn't send.";
+        status.textContent = err instanceof TypeError ? say("That didn't send. Check your connection and try again.") : err instanceof Error ? err.message : say("That didn't send.");
       });
   });
 
@@ -214,7 +216,7 @@ export function mount(el: HTMLElement): void {
     message.value = "";
     mirror();
     next.classList.remove("received");
-    nextDate.textContent = "next";
+    nextDate.textContent = say("next");
     thanks.hidden = true;
     form.hidden = false;
     message.focus();

@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 640 360" role="img" aria-labelledby="t d">
+  <title id="t">Outer layout of a .vwx file</title>
+  <desc id="d">From the top: the header, the settings block, the Snappy chunks of the body, and the record stream they decompress to.</desc>
+  <rect x="0" y="0" width="640" height="360" rx="6" fill="#f4f4f2"/>
+  <text x="24" y="34" font-family="sans-serif" font-size="16" font-weight="bold" fill="#222">Outer layout of a .vwx file</text>
+  <rect x="24" y="52" width="592" height="92" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="76" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">Header, 0x00 to 0x93: big-endian numbers and ASCII text</text>
+  <text x="40" y="98" font-family="monospace" font-size="13" fill="#333">0x00 settings length   0x08 settings offset   0x0c version text</text>
+  <text x="40" y="118" font-family="monospace" font-size="13" fill="#333">0x3a VectorWorks   0x50 build   0x54 file size   0x62 BUILD: n</text>
+  <text x="40" y="136" font-family="sans-serif" font-size="13" fill="#555">0x58 and 0x5c are kept as they are; they are not understood.</text>
+  <rect x="24" y="160" width="592" height="56" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="184" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">Settings block, from 0x94: little-endian</text>
+  <text x="40" y="204" font-family="sans-serif" font-size="13" fill="#333">Its first u32 is its own length. The length unit is an f64 at 0x1ac, in inches.</text>
+  <rect x="24" y="228" width="592" height="60" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="252" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">Body, from 2021: Snappy chunks</text>
+  <text x="40" y="272" font-family="monospace" font-size="13" fill="#333">[u32 little-endian size][raw Snappy block], repeated to the end</text>
+  <rect x="24" y="300" width="592" height="44" rx="4" fill="#ffffff" stroke="#888"/>
+  <text x="40" y="327" font-family="sans-serif" font-size="14" font-weight="bold" fill="#222">Record stream: records end to end, each with a 0x50-byte header</text>
+</svg>

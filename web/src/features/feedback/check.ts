@@ -17,7 +17,7 @@ import { store } from "../../app/state.ts";
 import { errorMessage } from "../../app/toast.ts";
 import { countCheck } from "../../app/visits.ts";
 import { currentUser, feedback } from "../../platform/api.ts";
-import { withoutName } from "../../platform/failures.ts";
+import { failureReason, withoutName } from "../../platform/failures.ts";
 import { config } from "../account/config.ts";
 import { onBrought, type Brought } from "./brought.ts";
 import { feedbackContext, feedbackDiagnostics, openFeedback } from "./report.ts";
@@ -90,7 +90,7 @@ function show(b: Brought): void {
   if (!stage || sending) return;
   hide();
   remember(b);
-  countCheck(b.error ? "failed" : "asked", b.name);
+  countCheck(b.error ? "failed" : "asked", b.name, b.error ? failureReason(b.error) : undefined);
   if (b.error) {
     showFailed(stage, b, b.error);
     return;

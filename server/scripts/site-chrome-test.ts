@@ -17,7 +17,7 @@ import { APP_HREF, fillSiteChrome, SITE_LINKS, siteFooterLinksHtml, siteHeaderHt
 const SERVER = join(import.meta.dirname, "..");
 const WEB = join(import.meta.dirname, "../../web");
 const GITHUB = "https://github.com/rodeobuild/rodeo";
-const SECTIONS: Record<string, SiteSection> = { "guide.html": "guide", "learn.html": "learn", "gallery.html": "gallery", "convert.html": "convert", "forum.html": "forum" };
+const SECTIONS: Record<string, SiteSection> = { "guide.html": "guide", "learn.html": "learn", "gallery.html": "gallery", "convert.html": "convert", "forum.html": "forum", "send.html": "send" };
 
 let failures = 0;
 /** Runs one check, printing its result; a failure is counted and the run goes on. */
@@ -52,7 +52,7 @@ function count(text: string, pattern: RegExp): number {
   return (text.match(pattern) ?? []).length;
 }
 
-const EXPECTED_FOOTER = ["/", "/guide", "/learn", "/gallery", "/convert", "/forum", GITHUB];
+const EXPECTED_FOOTER = ["/", "/guide", "/learn", "/gallery", "/convert", "/forum", "/send", "/blog", GITHUB];
 
 // ---- unit -----------------------------------------------------------------------
 
@@ -91,13 +91,13 @@ await check("a page's own slot lands in the header's end, before the theme switc
   assert.ok(probe < theme, "and before the theme switch");
 });
 
-await check("the header has exactly the five links of SITE_LINKS, in order, with their labels", () => {
+await check("the header has exactly the six links of SITE_LINKS, in order, with their labels", () => {
   const links = headerLinks(siteHeaderHtml(null));
   assert.deepEqual(
     links.map((l) => [l.href, l.label]),
     SITE_LINKS.map((l) => [l.href, l.label]),
   );
-  assert.equal(links.length, 5);
+  assert.equal(links.length, 6);
 });
 
 await check("the header's logo goes to the front page, and it has the theme switch, the skip link and Open Rodeo", () => {
@@ -108,7 +108,7 @@ await check("the header's logo goes to the front page, and it has the theme swit
   assert.ok(header.includes(`<a class="site-btn" data-app href="${APP_HREF}">Open Rodeo</a>`), "Open Rodeo, with the editor's address");
 });
 
-await check("the footer row has the front page, the five sections and GitHub, in order", () => {
+await check("the footer row has the front page, the six sections and GitHub, in order", () => {
   assert.deepEqual(footerHrefs(siteFooterLinksHtml()), EXPECTED_FOOTER);
 });
 
@@ -158,7 +158,7 @@ for (const [file, section] of Object.entries(SECTIONS)) {
   });
 }
 
-await check("web/landing.html's header links are the five of SITE_LINKS, in the same order", () => {
+await check("web/landing.html's header links are the six of SITE_LINKS, in the same order", () => {
   const landing = readFileSync(join(WEB, "landing.html"), "utf8");
   const nav = /<nav class="nav-links"[^>]*>([\s\S]*?)<\/nav>/.exec(landing)?.[1] ?? "";
   assert.ok(nav.length > 0, "the nav.nav-links element");

@@ -1,6 +1,7 @@
 // The gallery picture (the "Publish to the gallery" tile): two columns of small drawing cards drifting
 // slowly upward in a seamless loop. Every so often one card lifts and offers to open a copy.
 import { animate, easeInOut, easeOut, h, ramp, s } from "../../lib.ts";
+import { say } from "../../i18n/say.ts";
 
 const LOOP = 14; // seconds for a column to move one set of cards, so the wall joins up
 // the cards that lift: which card (its index in DRAWINGS) and when in the loop
@@ -110,7 +111,7 @@ export function mount(el: HTMLElement): void {
       for (const index of indices) {
         const hl = h("span", { class: "tl-ga-hl" });
         const bar = h("span", { class: "tl-ga-bar", style: `width: ${Math.round((TITLES[index] ?? 0.5) * 100)}%` });
-        const pill = h("span", { class: "tl-ga-pill", text: "Open a copy" });
+        const pill = h("span", { class: "tl-ga-pill", text: say("Open a copy") });
         const card = h("div", { class: "tl-ga-card" }, hl, drawing(index), bar, pill);
         refs.push({ index, card, hl, bar, pill });
         set.append(card);

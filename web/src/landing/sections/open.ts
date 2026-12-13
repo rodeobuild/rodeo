@@ -2,6 +2,7 @@
 // with its one line of output, and the links to the code and its documents beside it on GitHub.
 import { animate, clamp, easeInOut, easeOut, h, ramp, s } from "../lib.ts";
 import { GITHUB } from "../links.ts";
+import { say } from "../i18n/say.ts";
 
 const LOOP = 13; // seconds for one loop
 const STILL = 9.6; // Reduce Motion: every line typed, the caret at rest
@@ -75,13 +76,13 @@ export function mount(el: HTMLElement): void {
   const actions = h(
     "div",
     { class: "op-actions" },
-    h("a", { class: "btn quiet big", href: GITHUB }, star(), h("span", { text: "Star on GitHub" })),
-    h("a", { class: "op-licence", href: file("LICENSE"), text: "AGPL-3.0 licence" }),
+    h("a", { class: "btn quiet big", href: GITHUB }, star(), h("span", { text: say("Star on GitHub") })),
+    h("a", { class: "op-licence", href: file("LICENSE"), text: say("AGPL-3.0 licence") }),
   );
   const list = h(
     "ul",
     { class: "op-list" },
-    ...LINKS.map((l) => h("li", {}, h("a", { class: "op-link", href: l.href }, h("span", { class: "op-words" }, h("span", { class: "op-title", text: l.title }), h("span", { class: "op-text", text: l.text })), arrow()))),
+    ...LINKS.map((l) => h("li", {}, h("a", { class: "op-link", href: l.href }, h("span", { class: "op-words" }, h("span", { class: "op-title", text: say(l.title) }), h("span", { class: "op-text", text: say(l.text) })), arrow()))),
   );
   const side = h("div", { class: "op-side" }, actions, list);
 

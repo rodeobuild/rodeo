@@ -21,6 +21,7 @@ import { mailView } from "./mail.ts";
 import { overviewTab } from "./overview.ts";
 import { peopleView } from "./people.ts";
 import { revenueView } from "./revenue.ts";
+import { sendsView } from "./sends.ts";
 import { settingsView } from "./settings.ts";
 import { systemView } from "./system.ts";
 import { usageView } from "./usage.ts";
@@ -54,6 +55,7 @@ const GROUPS: readonly { readonly label: string; readonly tabs: readonly TabSpec
       { id: "feedback", label: "Feedback", view: feedbackView },
       { id: "errors", label: "Errors", view: errorsView },
       { id: "gallery", label: "Gallery", view: galleryView },
+      { id: "sends", label: "Sends", view: sendsView },
       { id: "announcements", label: "Announcements", view: announcementsView },
       { id: "funding", label: "Funding and sponsor", view: fundingView },
     ],

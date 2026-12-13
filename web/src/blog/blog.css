@@ -1,0 +1,296 @@
+/* The blog (/blog) on the site's look (site.css, the same as the guide): an index of articles, and an article
+   at a 68-character measure. Code and byte tables use the mono face; a wide line or table scrolls sideways
+   inside its own box, so a phone never scrolls the page sideways. Solid surfaces, no glass or blur. */
+
+@import "../site/site.css";
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+/* the hidden attribute wins over the display of the classes below */
+[hidden] {
+  display: none !important;
+}
+
+/* the page's column is the header's width, so the footer lines up with the text above it */
+.b-main {
+  width: 100%;
+  max-width: var(--site-wide);
+  margin: 0 auto;
+  padding: 40px var(--site-gutter) 56px;
+  min-width: 0;
+  font-family: var(--font);
+  font-size: var(--site-text);
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.b-article,
+.b-index {
+  max-width: 68ch;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.b-head {
+  margin-bottom: 8px;
+}
+
+.b-date {
+  margin: 0 0 12px;
+  font-family: var(--lp-mono);
+  font-size: var(--site-small);
+  color: var(--text-2);
+}
+
+.b-draft {
+  margin-left: 8px;
+  padding: 1px 6px;
+  border: 1px solid var(--lp-line);
+  border-radius: 6px;
+  color: var(--text-2);
+}
+
+.b-article h1,
+.b-index h1 {
+  margin: 0 0 16px;
+  font-family: var(--lp-display);
+  font-size: var(--site-h1);
+  font-weight: 640;
+  line-height: 1.05;
+  letter-spacing: -0.035em;
+  color: var(--lp-ink);
+  text-wrap: balance;
+}
+
+.b-article h2 {
+  margin: 48px 0 14px;
+  padding-top: 24px;
+  border-top: 1px solid var(--lp-line);
+  font-family: var(--lp-display);
+  font-size: var(--site-h2);
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+  color: var(--lp-ink);
+  text-wrap: balance;
+}
+
+.b-article h3 {
+  margin: 28px 0 10px;
+  font-family: var(--font);
+  font-size: var(--site-h3);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: -0.01em;
+  color: var(--text);
+}
+
+.b-article p,
+.b-article ul,
+.b-article ol,
+.b-article blockquote,
+.b-article pre,
+.b-article .table-wrap,
+.b-article figure {
+  margin: 0 0 18px;
+  font-family: var(--font);
+  font-size: var(--site-text);
+  line-height: 1.65;
+  color: var(--text);
+}
+
+.b-article ul,
+.b-article ol {
+  padding-left: 1.4em;
+}
+
+.b-article li + li {
+  margin-top: 6px;
+}
+
+.b-article strong {
+  font-weight: 620;
+  color: var(--lp-ink);
+}
+
+.b-article a,
+.b-index a {
+  color: var(--accent);
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+
+.b-article a:hover,
+.b-index a:hover {
+  text-decoration-thickness: 2px;
+}
+
+/* inline code and the code block: the mono face on the card's inset */
+.b-article code {
+  padding: 0.1em 0.35em;
+  border-radius: 5px;
+  background: var(--lp-card-2);
+  font-family: var(--lp-mono);
+  font-size: 0.9em;
+  overflow-wrap: normal;
+}
+
+.b-article pre {
+  padding: 14px 16px;
+  overflow-x: auto;
+  background: var(--lp-card-2);
+  border: 1px solid var(--lp-line);
+  border-radius: 10px;
+  white-space: pre;
+  -webkit-overflow-scrolling: touch;
+}
+
+.b-article pre code {
+  padding: 0;
+  background: none;
+  font-size: 14px;
+  line-height: 1.55;
+  color: var(--text);
+}
+
+.b-article blockquote {
+  margin-left: 0;
+  padding-left: 16px;
+  border-left: 3px solid var(--lp-line);
+  color: var(--text-2);
+}
+
+.b-article blockquote > :last-child {
+  margin-bottom: 0;
+}
+
+.b-article hr {
+  margin: 40px 0;
+  border: 0;
+  border-top: 1px solid var(--lp-line);
+}
+
+/* tables: a card of their own; a wide one scrolls sideways inside its box, the cells keep their size */
+.b-article .table-wrap {
+  overflow-x: auto;
+  background: var(--lp-card);
+  border: 1px solid var(--lp-line);
+  border-radius: 12px;
+  -webkit-overflow-scrolling: touch;
+}
+
+.b-article table {
+  width: max-content;
+  min-width: 100%;
+  border-collapse: collapse;
+  font-size: 15px;
+  line-height: 1.5;
+}
+
+.b-article th,
+.b-article td {
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--lp-line);
+  text-align: left;
+  vertical-align: top;
+}
+
+.b-article tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.b-article th {
+  background: var(--lp-card-2);
+  color: var(--text-2);
+  font-weight: 600;
+}
+
+.b-article td code,
+.b-article th code {
+  white-space: nowrap;
+}
+
+/* a figure: an SVG the article's own folder holds, centred, with its caption under it */
+.b-article img {
+  display: block;
+  max-width: 100%;
+  height: auto;
+  margin: 0 auto;
+}
+
+.b-article figure.md-figure {
+  text-align: center;
+}
+
+.b-article figure.md-figure figcaption {
+  margin-top: 8px;
+  color: var(--text-2);
+  font-size: var(--site-small);
+  line-height: 1.5;
+}
+
+/* the edit link at the foot of an article or the index */
+.b-foot {
+  margin: 40px 0 0;
+  font-family: var(--font);
+  font-size: var(--site-small);
+  line-height: 1.6;
+  color: var(--text-2);
+}
+
+/* the index: each article a row with its date, its title and its description */
+.b-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.b-item {
+  padding: 18px 0;
+  border-top: 1px solid var(--lp-line);
+}
+
+.b-item:last-child {
+  border-bottom: 1px solid var(--lp-line);
+}
+
+.b-item h2 {
+  margin: 0 0 6px;
+  font-family: var(--lp-display);
+  font-size: var(--site-h2);
+  font-weight: 620;
+  line-height: 1.2;
+  letter-spacing: -0.02em;
+}
+
+.b-item h2 a {
+  color: var(--lp-ink);
+  text-decoration: none;
+}
+
+.b-item h2 a:hover {
+  text-decoration: underline;
+}
+
+.b-item > p:last-child {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--site-small);
+  line-height: 1.55;
+}
+
+.b-index > p {
+  color: var(--text-2);
+}
+
+@media (max-width: 520px) {
+  .b-article h1,
+  .b-index h1 {
+    font-size: 30px;
+  }
+}

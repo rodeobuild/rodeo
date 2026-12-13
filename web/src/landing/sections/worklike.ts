@@ -4,6 +4,7 @@
 // Sizes are written for a 1080 px window and scaled with the window in container units (cqw).
 
 import { animate, h, reducedMotion, s } from "../lib.ts";
+import { say } from "../i18n/say.ts";
 
 /** The parts of the window. Every look uses the same ids, so a part slides from its place to the next look's. */
 type PartId = "menu" | "bar" | "left" | "left2" | "right" | "right2" | "bottom" | "canvas";
@@ -376,7 +377,7 @@ function row(r: Row): HTMLElement {
     case "title":
       return h("span", { class: `wl-title${r.tint ? " is-tint" : ""}` }, bar(r.w, "is-title"), h("span", { class: "wl-ic is-end" }));
     case "prompt":
-      return h("span", { class: "wl-prompt" }, "Command: ", h("span", { class: "wl-caret" }));
+      return h("span", { class: "wl-prompt" }, `${say("Command")}: `, h("span", { class: "wl-caret" }));
     case "sep":
       return h("span", { class: "wl-sep" });
     case "field":
@@ -485,7 +486,7 @@ export function mount(el: HTMLElement): void {
     const look = LOOKS[i];
     chips.forEach((chip, j) => chip.setAttribute("aria-pressed", String(j === i)));
     win.style.setProperty("--wl-tint", look.tint);
-    setTitle(`View › Work Like › ${look.name}`);
+    setTitle(say("View › Work Like › {0}", look.name));
     place(els.canvas, look.canvas, HOME.canvas);
     for (const id of SLOTS) {
       const placed = look.parts[id];
@@ -502,7 +503,7 @@ export function mount(el: HTMLElement): void {
       next = now + PAUSE_FOR;
     }),
   );
-  el.append(h("div", { class: "wl-chips", role: "group", "aria-label": "Work Like look" }, ...chips), win);
+  el.append(h("div", { class: "wl-chips", role: "group", "aria-label": say("Work Like look") }, ...chips), win);
 
   show(0);
   // the cycle runs only while the picture is on screen; under Reduce Motion this is called once and Rodeo stays

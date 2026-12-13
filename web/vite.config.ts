@@ -117,6 +117,22 @@ function devLearn(): Plugin {
   };
 }
 
+// Dev-only: the blog (blog.html) at /blog and /blog/<article>, as the server serves it in production
+// (server/src/blog.ts, which fills in each article; the dev server has no articles to fill).
+function devBlog(): Plugin {
+  return {
+    name: "openvwx-dev-blog",
+    apply: "serve",
+    configureServer(server) {
+      server.middlewares.use((req, _res, next) => {
+        const m = /^\/blog(?:\/[a-z0-9-]+)?\/?(\?.*)?$/i.exec(req.url ?? "");
+        if (m) req.url = `/blog.html${m[1] ?? ""}`;
+        next();
+      });
+    },
+  };
+}
+
 // The Rodeo server that /api goes to in development. With RODEO_SERVER set, the site's pages (the
 // forum, the guide, the tutorials, the gallery, the converter and the viewers) are passed on to it
 // too: it is started with WEB_DEV_URL set to this dev server's address, fetches each page's template
@@ -125,7 +141,7 @@ function devLearn(): Plugin {
 // templates, and the forum (which is nothing without the server) still goes to the default address.
 const serverPages = process.env.RODEO_SERVER !== undefined;
 const serverUrl = process.env.RODEO_SERVER ?? "http://localhost:8080";
-const SERVER_PAGES = serverPages ? "^/(?:forum|guide|learn|gallery|convert|viewer)(?:/|\\?|$)" : "^/forum(?:/|\\?|$)";
+const SERVER_PAGES = serverPages ? "^/(?:forum|guide|learn|blog|gallery|convert|viewer|send)(?:/|\\?|$)" : "^/(?:forum|send)(?:/|\\?|$)";
 
 // The site's shared header, footer links and theme script (src/site/chrome.ts) are put into each
 // page's HTML where it has their markers, in development and in the build alike.
@@ -168,7 +184,7 @@ const buildName = readBuild();
 export default defineConfig({
   base: "./",
   define: { __RODEO_DESKTOP_VERSION__: JSON.stringify(desktopVersion), __RODEO_BUILD__: JSON.stringify(buildName) },
-  plugins: [siteChrome(), devSample(), devAdmin(), ...(serverPages ? [] : [devGallery(), devConvert(), devGuide(), devLearn()])],
+  plugins: [siteChrome(), devSample(), devAdmin(), ...(serverPages ? [] : [devGallery(), devConvert(), devGuide(), devLearn(), devBlog()])],
   // the format packages (packages/<name>) by their npm names, from their sources, as tsconfig.json's paths map them
   resolve: {
     alias: [
@@ -196,8 +212,12 @@ export default defineConfig({
         convert: resolve(import.meta.dirname, "convert.html"),
         guide: resolve(import.meta.dirname, "guide.html"),
         learn: resolve(import.meta.dirname, "learn.html"),
+        blog: resolve(import.meta.dirname, "blog.html"),
         landing: resolve(import.meta.dirname, "landing.html"),
         forum: resolve(import.meta.dirname, "forum.html"),
+        send: resolve(import.meta.dirname, "send.html"),
+        // the chat viewer's page, served to chat hosts as a ui:// resource (server/src/mcp/apps.ts)
+        mcpViewer: resolve(import.meta.dirname, "mcp-viewer.html"),
       },
     },
   },

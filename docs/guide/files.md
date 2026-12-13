@@ -142,6 +142,12 @@ Double-click a file to open it in Rodeo, or choose **Open With › Rodeo**. Rode
 
 Drop a file on the Rodeo window to open it. Every export and download asks where to save the file.
 
+### Previews in Finder
+
+On a Mac with the desktop app installed, Finder shows the picture that a Revit, Vectorworks, FreeCAD or SketchUp file saved inside itself as the file's thumbnail. Neither the program that made the file nor Rodeo has to be open.
+
+**Limits:** only that saved picture is shown, not the model. A file saved without one shows the generic icon, and so do SketchUp files from before 2021.
+
 ### Autosave in the app
 
 The app keeps its autosave copies in a folder on the computer. They are streamed from the drawing, so a drawing of any size is copied, and the 150 MB limit of the browser does not apply. A drawing of 256 MB or more is copied at most every 15 minutes.
@@ -187,6 +193,16 @@ Under a link, **Embed and preview** sets how an embed starts: in 2D or 3D, on a 
 `https://rodeo.build/?url=` followed by a file's address opens a public drawing in any format Rodeo reads, such as `https://rodeo.build/?url=https://github.com/you/house/blob/main/house.vwx`. `https://rodeo.build/?embed&url=…` shows it in an embed. Your browser fetches the file, not Rodeo's server, so the site must allow it, as raw files on GitHub do.
 
 **Limits:** previews don't update by themselves when the drawing changes. An embed loads the whole editor, so its picture shows first and the drawing a few seconds later. In 2D an embed pans and zooms but doesn't select. WordPress needs a plug-in that allows Rodeo's embeds, and Notion and Medium show a link card until they list Rodeo as a provider. Files opened from an address must be under 300 MB, and nothing an embed changes is saved.
+
+### Send a file
+
+Go to `rodeo.build/send`, drop a file on the box, and you get a link. Whoever opens the link gets the file in their browser, and nobody needs an account. The link page shows the drawing's picture, its name and size, and when it is gone.
+
+**Open** opens the drawing in Rodeo. **Open as** opens it with a Work Like look, such as Rhino or AutoCAD, so it comes up in the menus the person knows. **Download** saves the file as it was sent.
+
+The sender keeps a manage key in the browser that made the send, so **Delete** on `/send` works from that browser. A signed-in sender also sees their sends in a list on `/send`.
+
+**Limits:** only the kinds Rodeo opens can be sent. A guest's file is up to 100 MB and kept for 7 days; a free account's is up to 250 MB and kept for 30 days. Rodeo Plus sends up to the server's upload limit, kept for a year, and can add a password, a logo and a name to the link page, and see who opened the send. A link is hidden after three reports until the team looks at it.
 
 ## Tabs
 

@@ -111,6 +111,8 @@ const TITLES: Record<string, string> = {
   run_script: "Run a script",
   plugins: "Plug-ins",
   copy_objects: "Copy between drawings",
+  help: "Rodeo's tutorials",
+  study: "Study diagrams",
 };
 
 /** Tools that only look: a view-only drawing still lets them run. */
@@ -438,7 +440,7 @@ async function loadTools(): Promise<Toolset> {
 function mcpTool(tool: Tool): McpTool {
   const name = tool.spec.function.name;
   const annotations = READ_ONLY.has(name)
-    ? { readOnlyHint: true, openWorldHint: false }
+    ? { readOnlyHint: true, destructiveHint: false, openWorldHint: false }
     : { readOnlyHint: false, destructiveHint: DESTRUCTIVE.has(name), openWorldHint: false };
   return {
     name,

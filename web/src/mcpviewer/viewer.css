@@ -1,0 +1,194 @@
+/* The chat viewer's look: the design tokens only, solid panels, the arrow cursor on controls (docs/DESIGN.md). */
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  background: var(--surface);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--fs-md);
+}
+
+.rv {
+  box-sizing: border-box;
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  min-height: 100vh;
+  padding: var(--sp-3);
+}
+
+/* the drop box: the whole page takes a drop; the box lights up while a file is over it */
+.rv-drop {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-3);
+  min-height: 220px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+
+.rv-drop.is-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.rv-drop-title {
+  margin: 0;
+  font-size: var(--fs-lg);
+  font-weight: var(--fw-semi);
+}
+
+.rv-view {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: var(--sp-2);
+  min-height: 0;
+}
+
+.rv-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-2);
+}
+
+.rv-title {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+}
+
+.rv-name {
+  overflow: hidden;
+  font-weight: var(--fw-semi);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rv-kind {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.rv-stage {
+  position: relative;
+  flex: 1;
+  min-height: 260px;
+  overflow: hidden;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+}
+
+.rv-3d,
+.rv-plan {
+  position: absolute;
+  inset: 0;
+}
+
+.rv-3d canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rv-plan svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.rv-tabs {
+  display: flex;
+  gap: var(--sp-1);
+}
+
+.rv-tab {
+  min-height: var(--ctl-h-sm);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: transparent;
+  color: var(--text-2);
+  font: inherit;
+  cursor: default;
+}
+
+.rv-tab[aria-selected="true"] {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.rv-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--sp-2);
+}
+
+.rv-label {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.rv-select {
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-2);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+}
+
+.rv-btn {
+  min-height: var(--ctl-h);
+  padding: 0 var(--sp-3);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--r-md);
+  background: var(--surface-3);
+  color: var(--text);
+  font: inherit;
+  cursor: default;
+}
+
+.rv-btn:disabled {
+  opacity: 0.5;
+}
+
+.rv-primary {
+  border-color: var(--accent);
+  background: var(--accent);
+  color: var(--accent-text);
+}
+
+.rv-quiet {
+  background: transparent;
+}
+
+.rv-link {
+  color: var(--accent);
+  cursor: default;
+}
+
+.rv-note {
+  margin: 0;
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+#open {
+  align-self: flex-start;
+}

@@ -136,10 +136,10 @@ export async function runRequest(req: RpcRequest, server: McpServer, opts: RunOp
       case "initialize": {
         const requested = req.params.protocolVersion;
         const version = typeof requested === "string" && LEGACY_VERSIONS.includes(requested) ? requested : LEGACY_VERSIONS[0];
-        return raw({ protocolVersion: version, capabilities: { tools: { listChanged: false } }, serverInfo: info, instructions: server.instructions() });
+        return raw({ protocolVersion: version, capabilities: { tools: { listChanged: false }, ...(server.resources ? { resources: {} } : {}) }, serverInfo: info, instructions: server.instructions() });
       }
       case "server/discover":
-        return complete({ supportedVersions: SUPPORTED_VERSIONS, capabilities: { tools: {} }, instructions: server.instructions() });
+        return complete({ supportedVersions: SUPPORTED_VERSIONS, capabilities: { tools: {}, ...(server.resources ? { resources: {} } : {}) }, instructions: server.instructions() });
       case "ping":
         return ok({});
       case "tools/list":

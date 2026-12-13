@@ -3,7 +3,8 @@
 
 import { h } from "../app/dom.ts";
 import { errorMessage } from "../app/toast.ts";
-import { adminApi } from "../platform/api.ts";
+import { adminApi, json } from "../platform/api.ts";
+import type { AdminWelcomeLimit } from "../platform/protocol.ts";
 import type { AdminContext } from "./context.ts";
 import { money } from "./format.ts";
 
@@ -11,34 +12,41 @@ function card(title: string, ...children: (Node | null)[]): HTMLElement {
   return h("section", { cls: "adm-card adm-settings-card" }, h("h3", { cls: "adm-card-title", text: title }), ...children);
 }
 
+/** The daily cap on the welcome credit (GET and PUT /api/admin/welcome-limit, admin.ts). */
+const welcomeLimit = {
+  get: (): Promise<AdminWelcomeLimit> => json<AdminWelcomeLimit>("GET", "/admin/welcome-limit"),
+  save: (n: number): Promise<AdminWelcomeLimit> => json<AdminWelcomeLimit>("PUT", "/admin/welcome-limit", { welcomeDailyLimit: n }),
+};
+
 function welcomeCard(currency: string): HTMLElement {
   const input = h("input", { cls: "adm-input adm-amount", attrs: { type: "number", min: "0", max: "50", step: "0.5", inputmode: "decimal", "aria-label": "Welcome credit" }, disabled: true });
+  const limit = h("input", { cls: "adm-input adm-amount", attrs: { type: "number", min: "0", max: "100000", step: "1", inputmode: "numeric", "aria-label": "Accounts a day" }, disabled: true });
   const save = h("button", { cls: "adm-btn primary", text: "Save", attrs: { type: "button" }, disabled: true });
   const status = h("p", { cls: "adm-muted", attrs: { role: "status" } });
-  const shown = (n: number): void => {
-    input.value = String(n);
-    status.textContent = n > 0 ? `New accounts start with ${money(n, currency)}.` : "New accounts start with no credit.";
+  const shown = (credit: number, dailyLimit: number): void => {
+    input.value = String(credit);
+    limit.value = String(dailyLimit);
+    status.textContent = credit > 0 ? `New accounts start with ${money(credit, currency)}, for the first ${dailyLimit} accounts a day.` : "New accounts start with no credit.";
   };
-  adminApi
-    .settings()
-    .then((s) => {
-      shown(s.welcomeCredit);
+  Promise.all([adminApi.settings(), welcomeLimit.get()])
+    .then(([s, l]) => {
+      shown(s.welcomeCredit, l.welcomeDailyLimit);
       input.disabled = false;
+      limit.disabled = false;
       save.disabled = false;
     })
     .catch((err: unknown) => (status.textContent = errorMessage(err)));
   save.addEventListener("click", () => {
     save.disabled = true;
-    adminApi
-      .saveSettings({ welcomeCredit: Number(input.value) || 0 })
-      .then((s) => shown(s.welcomeCredit))
+    Promise.all([adminApi.saveSettings({ welcomeCredit: Number(input.value) || 0 }), welcomeLimit.save(Number(limit.value) || 0)])
+      .then(([s, l]) => shown(s.welcomeCredit, l.welcomeDailyLimit))
       .catch((err: unknown) => (status.textContent = errorMessage(err)))
       .finally(() => (save.disabled = false));
   });
   return card(
     "Welcome credit",
-    h("p", { cls: "adm-card-note", text: "AI credit each new account starts with, so people can try the agents before they buy any. It shows in their history as Welcome credit. Anyone can make an account with a new email address, so keep it small." }),
-    h("div", { cls: "adm-actions" }, input, save),
+    h("p", { cls: "adm-card-note", text: "AI credit each new account starts with, so people can try the agents before they buy any. It shows in their history as Welcome credit. Anyone can make an account with a new email address, so keep it small and keep the daily limit low." }),
+    h("div", { cls: "adm-actions" }, input, h("span", { cls: "adm-muted", text: "for the first" }), limit, h("span", { cls: "adm-muted", text: "accounts a day (UTC)" }), save),
     status,
   );
 }

@@ -6,7 +6,9 @@
   "scripts": {
     "stage": "node scripts/stage.mjs",
     "build:test": "npm run stage && tauri build --debug --bundles app --features testhook --config src-tauri/tauri.test.conf.json",
-    "build": "npm run stage && tauri build"
+    "build": "npm run stage && tauri build",
+    "quicklook": "sh scripts/quicklook.sh",
+    "build:mac": "npm run stage && npm run quicklook && tauri build --config src-tauri/tauri.quicklook.conf.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.6"

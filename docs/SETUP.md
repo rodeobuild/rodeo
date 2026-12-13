@@ -100,6 +100,18 @@ Each provider needs a redirect URI of the form
 4. Settings → Billing → Customer portal: turn on cancel and switch plans.
 5. If the prices aren't £2/£15, set `SUPPORTER_MONTHLY_LABEL` and
    `SUPPORTER_YEARLY_LABEL` so the editor shows the right amounts.
+6. To include AI credit in Plus, set `PLUS_CREDIT_MONTHLY` (for example `5`, in
+   `AI_CURRENCY`). It is off until it is set and until Stripe and AI credit are both on.
+
+Changing the Plus prices (for example to £8/month and £80/year):
+
+- In Stripe, add two new recurring prices to the Rodeo Plus product and put their ids into
+  `STRIPE_PRICE_MONTHLY` and `STRIPE_PRICE_YEARLY` in place of the old ones. Set the labels to match.
+- Members who joined at the old prices keep paying them, and get no Plus credit: credit goes only to a
+  subscription on a price the server has set now. Leave the old prices in Stripe for them.
+- The webhook events are the same as above, and the server reads the price from each subscription, so
+  nothing else changes. Existing members get their price stored the next time Stripe sends an event for them.
+- VAT is still not handled: the prices are sent to Stripe as they are entered, with no tax added.
 
 Test the flow first with test-mode keys and card `4242 4242 4242 4242`.
 

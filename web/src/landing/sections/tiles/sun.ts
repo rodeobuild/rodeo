@@ -1,6 +1,7 @@
 // The sun picture (the "Follow the sun" tile): a small site seen from above at an angle, two buildings
 // casting shadows that grow and turn as the sun crosses the sky from 06:00 to 20:00, with a time scrubber.
 import { animate, clamp, easeInOut, easeOut, ramp, s, shifted } from "../../lib.ts";
+import { say } from "../../i18n/say.ts";
 
 const LOOP = 10;
 const SUN_START = 0.6; // loop seconds at 06:00
@@ -117,7 +118,7 @@ export function mount(el: HTMLElement): void {
     const track = s("line", { class: "tl-su-track", x1: trackX0, y1: trackY, x2: trackX1, y2: trackY });
     thumb = s("circle", { class: "tl-su-thumb", r: 4, cx: trackX0, cy: trackY });
     timeText = s("text", { class: "tl-su-time", x: trackX0, y: H - 12, text: "06:00" });
-    const dateText = s("text", { class: "tl-su-date", x: trackX1, y: H - 12, "text-anchor": "end", text: "21 Jun" });
+    const dateText = s("text", { class: "tl-su-date", x: trackX1, y: H - 12, "text-anchor": "end", text: say("21 Jun") });
 
     content = s(
       "g",

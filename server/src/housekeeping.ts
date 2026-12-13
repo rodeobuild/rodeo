@@ -9,7 +9,9 @@ import { releaseBlobs } from "./blobs.ts";
 import { all, run } from "./db.ts";
 import { sweepFeedback } from "./feedback.ts";
 import { sweepForumFiles } from "./forum.ts";
+import { grantAllDuePlusCredit } from "./plusCredit.ts";
 import { sweepRenders } from "./render.ts";
+import { sweepSends, sweepSendUploads } from "./send.ts";
 import { pruneReports } from "./reports.ts";
 import { pruneOAuth } from "./oauth/index.ts";
 import { pruneAssets } from "./static.ts";
@@ -32,11 +34,15 @@ async function sweep(): Promise<void> {
   await sweepUploads();
   await sweepFeedback();
   await sweepForumFiles();
+  await sweepSends();
+  await sweepSendUploads();
   pruneReports();
   pruneVisits();
   pruneOAuth();
   await pruneAssets();
   pruneRateLimits();
+  // Rodeo Plus members' months of credit that are due (plusCredit.ts)
+  grantAllDuePlusCredit();
 }
 
 export function startHousekeeping(): void {

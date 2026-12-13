@@ -2,7 +2,7 @@
 // (readerFailure.ts) and the older Archicad version named in a header (archicadImport.ts), under Node.
 // Run from web/: npx tsx src/app/fileKinds.check.ts
 import { pictureKindOf, looksLikeVectorworks, notOpenable, undecodablePicture, tooSmallRefusal, HEAD_BYTES } from "./fileKinds.ts";
-import { isReaderStop, readerError, readerMessage, type FailureDetails } from "./readerFailure.ts";
+import { isReaderStop, readerError, readerMessage, readerOutOfMemoryMessage, type FailureDetails } from "./readerFailure.ts";
 import { olderArchicadVersion } from "./archicadImport.ts";
 
 let failures = 0;
@@ -61,7 +61,8 @@ check(readerMessage("Revit", "not a Revit file") === "not a Revit file", "a Revi
 // a stop's error carries what its plain sentence doesn't, for the report
 const detailsOf = (e: Error): FailureDetails | undefined => (e as { details?: FailureDetails }).details;
 const stop = readerError("Revit", "RuntimeError: unreachable", { mb: 412.3, step: "Reading elements", plain: true, memoryMb: 4096 });
-check(stop.message === readerMessage("Revit", "unreachable"), "a stop's error reads as the plain sentence");
+check(stop.message === readerOutOfMemoryMessage("Revit"), "a stop at 4,096 MB of memory says it ran out of memory");
+check(readerError("Revit", "unreachable", { memoryMb: 1200 }).message === readerMessage("Revit", "unreachable"), "a stop at 1,200 MB reads as the plain sentence");
 check(JSON.stringify(detailsOf(stop)) === JSON.stringify({ reader: "Revit", said: "RuntimeError: unreachable", mb: 412.3, step: "Reading elements", plain: true, memoryMb: 4096 }), `and carries what stopped: ${JSON.stringify(detailsOf(stop))}`);
 check(detailsOf(readerError("Revit", ""))?.said === "(nothing)", "a worker that died without a word says so");
 const own = readerError("Revit", "not a Revit file", { mb: 1 });

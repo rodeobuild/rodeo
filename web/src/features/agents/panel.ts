@@ -21,7 +21,10 @@ import { currentUser, onUser, refreshUser, serverConfig } from "../../platform/a
 import type { ServerConfig } from "../../platform/protocol.ts";
 import { inShell } from "../../platform/shell.ts";
 import { formatCredit, openCreditDialog, pricing, topUpButtons } from "../account/credit.ts";
+import { config } from "../account/config.ts";
 import { requireSignIn } from "../account/signin.ts";
+import { plusOfferButton } from "../account/supporter.ts";
+import { welcomeLine } from "../account/welcome.ts";
 import type { AgentEvent, RunTarget } from "./agent.ts";
 import type { ContentPart, Usage } from "./llm.ts";
 import type { Picture } from "./look.ts";
@@ -389,11 +392,19 @@ function chatView(start: DrawingRef | null): Chat {
       if (inShell()) return box("They run on rodeo.build: open it in a browser to use them.");
       return box(shared.hasServer ? "The agents aren't set up on this server yet." : "The agents run through the Rodeo server, and this copy of the editor has none.");
     }
-    if (!currentUser()) return box("Sign in to use the agents.", button("Sign In…", "primary", () => void requireSignIn("Sign in to use the agents", "agents")));
+    if (!currentUser()) {
+      // what a new account gets, when the server gives any (welcome.ts); nothing is said when it gives none
+      const welcome = welcomeLine(config());
+      return box("Sign in to use the agents.", ...(welcome ? [h("p", { text: welcome })] : []), button("Sign In…", "primary", () => void requireSignIn("Sign in to use the agents", "agents")));
+    }
     const t = shared.serverAi.credit;
     if (t && (shared.balance ?? 0) < t.hold) {
       const lead = (shared.balance ?? 0) > 0 ? `You have ${formatCredit(shared.balance ?? 0, t.currency)} of AI credit: add some to start.` : "Add AI credit to start.";
-      return box(`${lead} ${pricing(t)}`, topUpButtons(t, (message) => toast(message)));
+      // Rodeo Plus, where it gives credit, sits beside the top-up buttons
+      const top = topUpButtons(t, (message) => toast(message));
+      const plus = plusOfferButton();
+      if (plus) top.append(plus);
+      return box(`${lead} ${pricing(t)}`, top);
     }
     return null;
   }
@@ -843,7 +854,12 @@ function chatView(start: DrawingRef | null): Chat {
   function errorNote(message: string, code: string | null): HTMLElement {
     const el = h("div", { cls: "ag-error" }, h("span", { text: message }));
     const t = shared.serverAi?.credit;
-    if (code === "credit" && t) el.append(topUpButtons(t, (m) => toast(m)));
+    if (code === "credit" && t) {
+      const top = topUpButtons(t, (m) => toast(m));
+      const plus = plusOfferButton();
+      if (plus) top.append(plus);
+      el.append(top);
+    }
     else if (code === "unauthorized") el.append(button("Sign In…", "", () => void requireSignIn("Sign in to use the agents", "agents")));
     return el;
   }

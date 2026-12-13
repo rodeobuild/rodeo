@@ -9,6 +9,8 @@ import type {
   AdminLogEntry,
   AdminOverview,
   AdminRevenue,
+  AdminSendFilter,
+  AdminSends,
   AdminSettings,
   AdminSystem,
   AdminUsage,
@@ -603,6 +605,12 @@ export const adminApi = {
   mailTest: (): Promise<MailTest> => json<MailTest>("POST", "/admin/system/mail-test"),
   /** the steps admins took, newest first, 50 at a time */
   log: (offset: number): Promise<{ entries: AdminLogEntry[]; total: number }> => json("GET", `/admin/log?offset=${offset}`),
+  /** the Sends tab: the sends with the filter, newest first, a page at a time, with the totals */
+  sends: (filter: AdminSendFilter, limit: number, offset: number): Promise<AdminSends> =>
+    json<AdminSends>("GET", `/admin/sends?${new URLSearchParams({ filter, limit: String(limit), offset: String(offset) }).toString()}`),
+  hideSend: async (token: string): Promise<void> => void (await request("POST", `/admin/sends/${encodeURIComponent(token)}/hide`)),
+  unhideSend: async (token: string): Promise<void> => void (await request("POST", `/admin/sends/${encodeURIComponent(token)}/unhide`)),
+  deleteSend: async (token: string): Promise<void> => void (await request("DELETE", `/admin/sends/${encodeURIComponent(token)}`)),
 };
 
 /** The live-collaboration socket's address for a drawing. */

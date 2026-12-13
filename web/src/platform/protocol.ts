@@ -259,6 +259,13 @@ export interface ServerConfig {
   readonly image?: ImageTerms | null;
   /** the largest drawing or render job the server takes, in bytes */
   readonly maxUploadBytes?: number;
+  /**
+   * the AI credit a new account gets today, in the credit's currency (0 or missing: none, because
+   * credit is off, the admin set none, or today's welcome grants are used up)
+   */
+  readonly welcomeCredit?: number;
+  /** what Rodeo Plus members are given each month, in the credit's currency (0 or missing: none) */
+  readonly plusCredit?: number;
 }
 
 /** How cloud renders run: on what GPU, at what price, for how long at most. */
@@ -400,6 +407,8 @@ export interface AiCreditInfo {
   readonly days: readonly { readonly amount: number; readonly steps: number; readonly at: string }[];
   /** the same for cloud renders: what they cost that day, and how many */
   readonly renders?: readonly { readonly amount: number; readonly count: number; readonly at: string }[];
+  /** the next month of Rodeo Plus credit, when the member is due one: its amount and the day it is given (null: none) */
+  readonly plusNext?: { readonly amount: number; readonly at: string } | null;
 }
 
 export interface CloudFile {
@@ -671,6 +680,21 @@ export type Prompt = (typeof PROMPTS)[number];
 export const PROMPT_STEPS = ["shown", "taken", "refused"] as const;
 export type PromptStep = (typeof PROMPT_STEPS)[number];
 
+/**
+ * The converter page's steps, counted with the converter's visit event (POST /api/visits, "convert"):
+ * a dropped file read, one that could not be read, one conversion done or failed, and the
+ * "open in the editor" hand-off used.
+ */
+export const CONVERT_STEPS = ["read", "readfail", "done", "fail", "edit"] as const;
+export type ConvertStep = (typeof CONVERT_STEPS)[number];
+
+/**
+ * Why a file didn't open, in the groups the admin page counts (web/src/platform/failures.ts works
+ * out which one a failure message is). "stopped": a reader's WebAssembly trapped on the file.
+ */
+export const FAIL_REASONS = ["stopped", "memory", "toobig", "oldversion", "newversion", "notsupported", "damaged", "network", "locked", "other"] as const;
+export type FailReason = (typeof FAIL_REASONS)[number];
+
 /** A label and how many: a row of a breakdown (referrers, countries...). */
 export interface Tally {
   readonly label: string;
@@ -749,6 +773,39 @@ export interface AdminOverview {
   };
   /** what waits on the admin page's Feedback and Errors tabs */
   readonly inbox: { readonly feedback: number; readonly errors: number };
+  /** the converter page (rodeo.build/convert) over the period */
+  readonly converter: AdminConverter;
+  /** files that didn't open over the period, by kind and reason */
+  readonly failures: AdminFailures;
+}
+
+/** The converter page over a period: visits that began there, and the steps the page counted. */
+export interface AdminConverter {
+  readonly visits: number;
+  /** dropped files read */
+  readonly read: number;
+  /** dropped files that could not be read */
+  readonly readFailed: number;
+  /** conversions finished */
+  readonly done: number;
+  /** conversions that failed */
+  readonly failed: number;
+  /** "Open in Rodeo" hand-offs */
+  readonly opened: number;
+  /** the most used conversions, most first; the label is "dwg to pdf" */
+  readonly pairs: readonly Tally[];
+}
+
+/** Files that didn't open over a period: a row per kind (its extension, "rvt"), with each reason's count. */
+export interface AdminFailures {
+  readonly total: number;
+  readonly rows: readonly AdminFailureRow[];
+}
+
+export interface AdminFailureRow {
+  readonly kind: string;
+  readonly count: number;
+  readonly byReason: Readonly<Record<FailReason, number>>;
 }
 
 /** One place sign-ins start from, over the period. */
@@ -846,6 +903,11 @@ export interface AdminLedgerRow {
 export interface AdminSettings {
   /** credit each new account starts with (0: none) */
   readonly welcomeCredit: number;
+}
+
+/** GET and PUT /api/admin/welcome-limit: how many accounts a day (UTC) get the welcome credit; the rest start with none (default 25). */
+export interface AdminWelcomeLimit {
+  readonly welcomeDailyLimit: number;
 }
 
 /** Someone in the editor now (heard from in the last 3 minutes): one visitor-day row of the visits table. */
@@ -1193,4 +1255,47 @@ export interface MailSend {
 export interface MailSent {
   readonly id: string;
   readonly threadId: string;
+}
+
+// ---- the admin page's Sends tab (server/src/sendAdmin.ts, web/src/admin/sends.ts) ----
+
+/** "all", "reported" (any report, hidden or not) or "hidden". */
+export type AdminSendFilter = "all" | "reported" | "hidden";
+
+/** A send as the Sends tab lists it: its facts and counts, never its bytes or its keys. */
+export interface AdminSendRow {
+  readonly token: string;
+  readonly name: string;
+  readonly size: number;
+  readonly kind: string;
+  readonly createdAt: string;
+  readonly expiresAt: string;
+  /** a guest's send, or one an account made */
+  readonly from: "guest" | "account";
+  /** the account's email; null for a guest */
+  readonly email: string | null;
+  readonly opens: number;
+  readonly downloads: number;
+  readonly reports: number;
+  readonly hidden: boolean;
+  /** whether the send has a password */
+  readonly password: boolean;
+}
+
+/** GET /api/admin/sends: the filtered list (newest first) and the totals over every send. */
+export interface AdminSends {
+  readonly sends: AdminSendRow[];
+  /** how many sends the filter matches, before the limit and offset */
+  readonly count: number;
+  readonly totals: {
+    /** sends kept on the server */
+    readonly kept: number;
+    /** bytes those sends take */
+    readonly bytes: number;
+    /** what all kept sends may take (SEND_FILES_MAX) */
+    readonly cap: number;
+    /** sends with any report */
+    readonly reported: number;
+    readonly hidden: number;
+  };
 }

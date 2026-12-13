@@ -2,6 +2,7 @@
 // a viewport, a schedule of its doors, and a title block. Each door appears in turn; as it does, its row
 // writes itself into the schedule and the door takes an accent outline for a moment.
 import { animate, easeInOut, easeOut, easeSpring, ramp, s, shifted } from "../../lib.ts";
+import { say } from "../../i18n/say.ts";
 
 const LOOP = 10;
 const INSET = 12; // the sheet's gap from the picture's edges
@@ -132,9 +133,9 @@ export function mount(el: HTMLElement): void {
     const schedule = s(
       "g",
       {},
-      s("text", { class: "tl-sh-title", x: tx + 4, y: top + 11, text: "Doors" }),
-      s("text", { class: "tl-sh-head", x: tx + 6, y: top + 33, text: "No" }),
-      s("text", { class: "tl-sh-head", x: tx + 30, y: top + 33, text: "Size" }),
+      s("text", { class: "tl-sh-title", x: tx + 4, y: top + 11, text: say("Doors") }),
+      s("text", { class: "tl-sh-head", x: tx + 6, y: top + 33, text: say("No") }),
+      s("text", { class: "tl-sh-head", x: tx + 30, y: top + 33, text: say("Size") }),
       s("line", { class: "tl-sh-rule", x1: tx, y1: top + 39.5, x2: tx + tw, y2: top + 39.5 }),
       ...rowParts,
     );

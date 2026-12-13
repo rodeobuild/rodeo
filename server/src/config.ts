@@ -314,6 +314,12 @@ function creditFromEnv(): AiCredit | null {
 
 const credit = creditFromEnv();
 
+/**
+ * Rodeo Plus's monthly AI and render credit, in the credit's currency (plusCredit.ts). It is 0, off,
+ * unless PLUS_CREDIT_MONTHLY is set, and also when billing or the credit is not set up.
+ */
+const plusCredit = stripe && credit ? Math.max(0, envNumber("PLUS_CREDIT_MONTHLY") ?? 0) : 0;
+
 /** Speech to text for voice commands: on with an OpenRouter-style key unless VOICE_TRANSCRIBE=off. */
 function voiceFromEnv(): VoiceConfig | null {
   if (!openAiKey || !envBool("VOICE_TRANSCRIBE", true)) return null;
@@ -386,6 +392,29 @@ function mailDomainsFromEnv(): string[] {
   return [new URL(publicUrl).hostname.toLowerCase()];
 }
 
+/** What one kind of sender may send (send.ts): the largest file, how long it is kept, and sends a day. */
+export interface SendTier {
+  readonly bytes: number;
+  readonly days: number;
+  readonly perDay: number;
+}
+
+/**
+ * Send a file (send.ts). SEND=off turns it off; SEND_GUESTS=off asks for a sign-in. A signed-in
+ * sender on Rodeo Plus is kept to the server's own upload limit (MAX_UPLOAD_BYTES). SEND_FILES_MAX
+ * caps what all sends may take on disk.
+ */
+function sendFromEnv(): { on: boolean; guests: boolean; filesMax: number; guest: SendTier; free: SendTier; supporter: SendTier } {
+  return {
+    on: envBool("SEND", true),
+    guests: envBool("SEND_GUESTS", true),
+    filesMax: envBytes("SEND_FILES_MAX", 20 * GB),
+    guest: { bytes: envBytes("SEND_GUEST_BYTES", 100 * MB), days: envInt("SEND_GUEST_DAYS", 7), perDay: envInt("SEND_GUEST_PER_DAY", 5) },
+    free: { bytes: envBytes("SEND_FREE_BYTES", 250 * MB), days: envInt("SEND_FREE_DAYS", 30), perDay: envInt("SEND_FREE_PER_DAY", 20) },
+    supporter: { bytes: envBytes("SEND_SUPPORTER_BYTES", envBytes("MAX_UPLOAD_BYTES", GB)), days: envInt("SEND_SUPPORTER_DAYS", 365), perDay: envInt("SEND_SUPPORTER_PER_DAY", 100) },
+  };
+}
+
 const version = (JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8")) as { version: string }).version;
 
 export const config = {
@@ -440,6 +469,8 @@ export const config = {
     yearly: env("SUPPORTER_YEARLY_LABEL") ?? "£15/year",
   },
   maxUploadBytes: envBytes("MAX_UPLOAD_BYTES", GB),
+  /** Send a file (send.ts): what each kind of sender may send, and the limits */
+  send: sendFromEnv(),
   /** what the files and screenshots sent with feedback may take on disk in all; past it, reports go without them */
   feedbackFilesMax: envBytes("FEEDBACK_FILES_MAX", 10 * GB),
   /** what the files attached to forum posts may take on disk in all; past it, no more are taken */
@@ -454,5 +485,7 @@ export const config = {
   image,
   /** the credit the agents and cloud renders take from (null: they are free, or neither is set up) */
   credit,
+  /** what Rodeo Plus members are given each month, in the credit's currency (0: off) */
+  plusCredit,
   render,
 };

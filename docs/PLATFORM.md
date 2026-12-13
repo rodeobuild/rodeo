@@ -69,6 +69,7 @@ is tried again on the next start. It is never called from development or tests.
 | `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` | Rodeo Plus; webhook at `PUBLIC_URL/api/billing/webhook` (events `checkout.session.completed`, `customer.subscription.updated`, `customer.subscription.deleted`) |
 | `STRIPE_PRICE_MONTHLY`, `STRIPE_PRICE_YEARLY` | the plan's Stripe price ids |
 | `SUPPORTER_MONTHLY_LABEL`, `SUPPORTER_YEARLY_LABEL` | prices as shown, default `£2/month`, `£15/year` |
+| `PLUS_CREDIT_MONTHLY` | what a Rodeo Plus member is given each month as AI and render credit, in `AI_CURRENCY` (default `0`: off). Needs Stripe and AI credit on. See "Rodeo Plus credit" below |
 | `DRIVE_GOOGLE_CLIENT_ID`, `DRIVE_GOOGLE_API_KEY`, `DRIVE_GOOGLE_APP_ID` | opening and saving in Google Drive from the browser (Picker; scope `drive.file`) |
 | `DRIVE_MICROSOFT_CLIENT_ID` | opening and saving in OneDrive from the browser (SPA app registration, redirect `PUBLIC_URL/`, scope `Files.ReadWrite`) |
 | `FREE_FILES`, `FREE_BYTES`, `FREE_VERSIONS`, `FREE_SHARE_LINKS` | free plan limits (defaults 5, 250 MB, 10, true) |
@@ -263,6 +264,19 @@ Nothing a host sends can change the drawing, sign in, or navigate.
 | `POST /billing/checkout` `{ interval: "month" \| "year" }` | `{ url }` of Stripe Checkout |
 | `POST /billing/portal` | `{ url }` of the Stripe customer portal |
 | `POST /billing/webhook` | Stripe events (signature checked) |
+
+**Rodeo Plus credit** (`PLUS_CREDIT_MONTHLY`, `plusCredit.ts`). A member gets the amount as AI and render credit, in
+the credit's currency, when Plus starts and then on the same day of each following month while Plus runs. It is for
+members whose Plus comes from a Stripe subscription on `STRIPE_PRICE_MONTHLY` or `STRIPE_PRICE_YEARLY` as they are set
+now: a comped Plus (an admin's grant) gets none, and neither does a subscription on any other price, so members who
+joined at an old price keep that price and get no credit. A yearly member gets it monthly, not all at once. A month
+is given once, whatever calls for it: the webhook when Plus starts or renews, the housekeeping tick for every paying
+member, and `GET /ai/credit` when the member reads their credit. A subscription set to end at its period end gets no
+further month, and nothing is given after `supporter_until`; the credit already given stays after a cancel.
+Schema V18 keeps the price and the month Plus started on each user (`users.supporter_price`, `users.supporter_since`,
+set from the subscription by the webhook) and one `plus_credit_grants` row per month given. `GET /config` says
+`plusCredit` (0 when it is off, or when billing or credit is off); `GET /ai/credit` says `plusNext`, the next month
+and its day, when one is due.
 | `PUT /admin/funding` `Funding` | admins |
 | `PUT /admin/sponsor` `Sponsor \| null` | admins |
 | `PUT /admin/sponsor-contact` `{ contact }` | admins; an email or web address for sponsor enquiries, `""` for none; answers `{ sponsorContact }` |
@@ -374,6 +388,23 @@ OAuth cookie), and counts a sign-in by someone who already had an account as `si
 in `visit_counts`. An account made some other way (the gallery, an agent's sign-in page) or
 before this was kept has none.
 
+The converter pages send their own event, `convert`, with a `step` (`read`, `readfail`, `done`,
+`fail`, `edit`) and format codes (`from`, and `to` for a conversion: lower-case letters and digits,
+one to eight; anything else is a 400). They are day counts only: `convert:read:<from>`,
+`convert:readfail:<from>`, `convert:done:<from>to<to>`, `convert:fail:<from>to<to>` and
+`convert:edit:<from>`, and a read counts as a file opened on the visit's row. A file that fails to
+open in the editor is counted with its reason, `fail:<kind>:<reason>` (protocol.ts `FAIL_REASONS`:
+the reader stopped, out of memory, too big, an older or newer version, not supported, damaged, a
+cut download, locked, other; web/src/platform/failures.ts decides which). The admin Overview shows
+both, as "Converter" and "Files that failed".
+
+Welcome credit: `GET /api/config` gives `welcomeCredit`, what the next new account starts with (0
+when credit is off, when the admin's amount is 0, or when today's cap is used up), so the editor
+can say it on the start screen and in the Agents panel. The cap is how many accounts a day (UTC)
+get it: `GET` and `PUT /api/admin/welcome-limit` (`{ welcomeDailyLimit }`, a whole number from 0
+to 100,000, 25 until set), beside the amount on the admin Settings tab. Grants are counted from
+the ledger (`ai_ledger`, kind `grant`, ref `welcome`).
+
 | | |
 | --- | --- |
 | `POST /visits` `{ event: "visit" \| "ping" \| "open" \| "check" \| "prompt" \| "signin" \| "site", device, entry?, referrer?, campaign?, format?, answer?, prompt?, step?, detail?, from? }` | anyone; 204, whatever happens |
@@ -428,6 +459,25 @@ dev server passes `/guide`, `/learn`, `/gallery`, `/convert`, `/viewer` and `/fo
 Rodeo server, so the pages opened at the Vite address are the real ones. Without `RODEO_SERVER` the
 dev server shows the bare templates, as before. `node scripts/site-chrome-test.ts` (in `server/`)
 checks the header and footer on every page.
+
+## Blog
+
+The blog is at `/blog`. Each article is a markdown file in `docs/blog` (`BLOG_DIR` moves the folder),
+with a front matter block: `title`, `date` (YYYY-MM-DD), `description`, and `draft: true` for an
+article not yet published. A file whose front matter is wrong is left out, and the server logs why.
+`server/src/blog.ts` renders the articles into `web/blog.html`.
+
+- `GET /blog` lists the articles newest first; `GET /blog/<slug>` is an article; `GET /blog/feed.xml`
+  is the Atom feed; `GET /sitemap-blog.xml` is listed in the sitemap index. `/blog/figures/<name>.svg`
+  serves the SVG files in `docs/blog/figures`, which an article shows as `![text](figures/<name>.svg)`.
+- Drafts are served only when `NODE_ENV` is not `production`. In production a draft is a 404 and is
+  left out of the index, the feed and the sitemap.
+- An article's markdown comments (`<!-- ... -->`) are removed before it is rendered, so sources can be
+  written beside each paragraph.
+- Links to other `.md` files are not blog links: `renderMarkdown` maps them to the guide or tutorials.
+  Link to `/blog/<slug>` or to a web address instead.
+- `node scripts/blog-test.ts` (in `server/`) checks the index, an article, drafts, the feed, the sitemap
+  and the 404; `--server` runs it against real servers in development and production.
 
 ## Forum
 
@@ -545,6 +595,45 @@ post's date). The site's own sitemap index includes it.
   three accounts (a member, a supporter, and a team member) and topics in each state the pages
   show, and refuses to run in production or on a database that already has topics. Sign in as one
   of them by setting the `ovx_session` cookie to `dev-alice`, `dev-bob` or `dev-admin`.
+
+## Send a file
+
+Send a file (`/send`) turns a dropped file into a link. Whoever opens the link gets the file in the editor (`/?send=<token>`, with `&look=<id>` for a Work Like look) or downloads the original bytes. Neither side needs an account. The send pages are written by `server/src/sendPages.ts` into `web/send.html`, as the forum's are; the page's script and the rules shared with the server are in `web/src/send/` (`rules.ts` has the extensions a send takes and the look chips). The editor's side is `web/src/app/sendOpen.ts`.
+
+**Files**
+
+- `server/src/send.ts`: the tables (`sends`, `send_opens`, SCHEMA_V17 in `db.ts`) and the routes under `/api/send`.
+- `server/src/sendPages.ts`: `/send` and `/send/<token>`, noindex on a link page; a gone link answers 404 with a plain line.
+- `server/scripts/send-test.ts`: a real server, run three times on one data folder (limits, the start-up sweep, `SEND=off`).
+- `server/src/sendAdmin.ts`: the admin page's Sends tab (`web/src/admin/sends.ts`) and its routes; `server/scripts/send-admin-test.ts` runs them against a real server.
+
+**Routes**
+
+- `POST /api/send/uploads` `{name, size, purpose}`, then `PUT /api/send/uploads/:id?offset=n` for each part, `GET` for how much arrived, `DELETE` to drop one. `purpose` is `file`, `poster` or `logo`.
+- `POST /api/send/uploads/:id/finish` `{poster?, logo?, password?, brandName?}` makes the send and answers `{send, manageKey}`. The manage key is shown once; only its hash is kept.
+- `GET /api/send/mine` (signed in); `GET /api/send/:token` (the facts); `GET /api/send/:token/content` (the bytes, with `?kind=download` for a download; a password goes in the `X-Send-Password` header, never in the address); `GET /api/send/:token/poster` and `/logo`; `GET /api/send/:token/opens` (counts, and the receipts for the owner on Rodeo Plus); `POST /api/send/:token/report`; `DELETE /api/send/:token` with `X-Send-Key` or as the owner.
+- Admin routes (admins only; a signed-out visitor gets 401, another signed-in person 403): `GET /api/admin/sends?filter=all|reported|hidden&limit=&offset=` answers the sends newest first (token, name, size, kind, created and expiry times, `from` guest or account with the account's `email`, opens, downloads, reports, hidden, password) with `count` for the filter and `totals` (kept, bytes, the `SEND_FILES_MAX` cap, reported, hidden). A reported send is any send with a report, hidden or not. `POST /api/admin/sends/:token/hide`, `POST /api/admin/sends/:token/unhide` (its reports go to 0) and `DELETE /api/admin/sends/:token` (the row and its files) each write a line to the admin log as `send.hide`, `send.unhide` or `send.delete`. None of these routes sends file bytes: a moderator opens the public link.
+- The download answers `application/octet-stream` with `Content-Disposition: attachment`, `X-Content-Type-Options: nosniff` and a sandboxed CSP. The bytes are never changed.
+
+**Limits and settings** (`server/src/config.ts`, `sendFromEnv`)
+
+| Variable | Meaning (default) |
+| --- | --- |
+| `SEND` | `off` turns sending off: the routes answer 404 and the page says it is closed (on) |
+| `SEND_GUESTS` | `off` asks a guest to sign in (on) |
+| `SEND_FILES_MAX` | what all kept sends may take on disk, past which new sends get a 507 (20 GB) |
+| `SEND_GUEST_BYTES`, `SEND_GUEST_DAYS`, `SEND_GUEST_PER_DAY` | a guest's largest file, days kept, sends a day (100 MB, 7, 5) |
+| `SEND_FREE_BYTES`, `SEND_FREE_DAYS`, `SEND_FREE_PER_DAY` | a free account's (250 MB, 30, 20) |
+| `SEND_SUPPORTER_BYTES`, `SEND_SUPPORTER_DAYS`, `SEND_SUPPORTER_PER_DAY` | Rodeo Plus's (`MAX_UPLOAD_BYTES`, 365, 100) |
+
+A guest is counted by a hash of its address and browser with a salt that changes each day (the same way `visits.ts` counts visitors), so one guest counts once a day and the salt is then forgotten.
+
+- Tokens are 43 random characters, looked up as they are (there is no guessable part to time). Manage keys are compared in constant time, as hashes. A password is hashed with scrypt; five wrong tries lock a send for ten minutes (429 until then). Passwords are 6 to 200 characters, and are Rodeo Plus only.
+- A logo is PNG, JPEG or WebP, 200 KB at most, and never SVG. A picture of a send is PNG, JPEG or WebP, 2 MB at most. Both are checked by their first bytes.
+- The kinds a send takes are the converter's read list, held in `web/src/send/rules.ts` and checked against `web/src/convert/formats.ts` by `web/src/send/rules.check.ts`. A file is checked by its name's extension only; its bytes are not sniffed, and the editor's own reader decides whether it opens.
+- Three reports hide a send and mail `ADMIN_EMAILS` (`server/src/mail.ts`). Nothing in the admin page unhides a send yet: an admin sets `hidden = 0` on the row.
+- Housekeeping (`housekeeping.ts`) deletes sends past their days, with their files, and uploads not used for an hour. Deleting an account deletes its sends (`account.ts`).
+- Counts for the admin page: `send:made`, `send:opened`, `send:downloaded`, `send:reported` (`counts.ts`).
 
 ## Live collaboration
 

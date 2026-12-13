@@ -17,6 +17,7 @@ import { VIEWER_PAGES, PAIRS } from "../../web/src/convert/pages.ts";
 import { pageLanguages } from "./pageLanguages.ts";
 import { loadGuide } from "./guide.ts";
 import { loadLearn } from "./learn.ts";
+import { hreflangTags, landingSitemapUrls } from "./landingPages.ts";
 
 /** The title and description the editor's home page gets from the server. */
 const TITLE = "Rodeo: free browser CAD that opens Vectorworks (VWX) files";
@@ -134,7 +135,8 @@ export function editorHead(publicUrl: string, appUrl: string | null = null): Pag
 export function landingHead(publicUrl: string, appUrl: string): PageExtras {
   const script = `<script type="application/ld+json">${jsonForScript(structuredData(publicUrl, appUrl))}</script>`;
   const app = `<meta name="rodeo-app" content="${escapeHtml(appUrl)}">`;
-  return { title: LANDING_TITLE, head: [...metaTags(`${publicUrl}/`, LANDING_TITLE), script, app].join("\n") };
+  // the links to the landing page in each language (/de), the same on every landing page (landingPages.ts)
+  return { title: LANDING_TITLE, head: [...metaTags(`${publicUrl}/`, LANDING_TITLE), script, app, ...hreflangTags(publicUrl)].join("\n") };
 }
 
 /** The page hook: the editor's home head for the editor's own pages (not a share, embed, file, sign-in or the other sites' pages). */
@@ -152,15 +154,16 @@ const HOUR_CACHE = "public, max-age=3600";
 
 /** The sitemap index: the sitemaps the site lists. The guide's sitemap is served by the guide's own routes. */
 export function sitemapIndexXml(publicUrl: string): string {
-  const maps = ["/sitemap-pages.xml", "/sitemap-convert.xml", "/sitemap-guide.xml", "/sitemap-learn.xml", "/sitemap-gallery.xml", "/sitemap-forum.xml"];
+  const maps = ["/sitemap-pages.xml", "/sitemap-convert.xml", "/sitemap-guide.xml", "/sitemap-learn.xml", "/sitemap-blog.xml","/sitemap-gallery.xml", "/sitemap-forum.xml"];
   const items = maps.map((path) => `  <sitemap><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></sitemap>`);
   return [`<?xml version="1.0" encoding="UTF-8"?>`, `<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`, ...items, `</sitemapindex>`, ""].join("\n");
 }
 
 /** The sitemap of the site's own static pages. */
 export function pagesSitemapXml(publicUrl: string): string {
-  const urls = ["/", "/gallery", "/forum"].map((path) => `  <url><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></url>`);
-  return [`<?xml version="1.0" encoding="UTF-8"?>`, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">`, ...urls, `</urlset>`, ""].join("\n");
+  // the front page and its German address come first, with the links between them (landingPages.ts)
+  const urls = [...landingSitemapUrls(publicUrl), ...["/gallery", "/forum", "/send"].map((path) => `  <url><loc>${escapeHtml(`${publicUrl}${path}`)}</loc></url>`)];
+  return [`<?xml version="1.0" encoding="UTF-8"?>`, `<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9" xmlns:xhtml="http://www.w3.org/1999/xhtml">`, ...urls, `</urlset>`, ""].join("\n");
 }
 
 /** A page llms.txt links to: its address on the site, its name and what it holds. */
@@ -198,6 +201,7 @@ export function llmsTxt(
     "## Docs",
     "",
     `- [User guide](${publicUrl}/guide): how to draw, model, import, export, share and embed drawings in Rodeo.`,
+    `- [Blog](${publicUrl}/blog): articles on how CAD and BIM files are laid out and how Rodeo's readers are checked.`,
     ...guide.map(line),
     "",
     ...(tutorials.length

@@ -25,6 +25,8 @@ For notarising (so Gatekeeper accepts the app without the right-click step):
 | `APPLE_PASSWORD` | An app-specific password, made at account.apple.com (not your Apple ID password) |
 | `APPLE_TEAM_ID` | The 10-character Team ID from the membership page. Check where Apple shows it now |
 
+The Quick Look extensions (`desktop/quicklook/`, built by `desktop/scripts/quicklook.sh`) are nested in the app, so they are signed first, with the same identity and `quicklook/Extension.entitlements` (sandbox, read-only file access), with the hardened runtime and a timestamp. The release job imports the certificate into a build keychain before that step, because `tauri build` imports it only later. Without a certificate the extensions are ad-hoc signed, which runs on the Mac that built them only. A signed release that has not been checked on a Mac with the certificate: Apple's notary service must accept the nested extensions, which has not been tried.
+
 If `APPLE_CERTIFICATE` is set but `APPLE_SIGNING_IDENTITY` is not, the macOS job fails on purpose. If the notarising secrets are missing, the app is signed but not notarised, and users still get a Gatekeeper prompt. The release notes say "unsigned" only when no certificate secret is set.
 
 ## Windows

@@ -3,6 +3,7 @@
 // the network off. The download rows come from links.ts; no address is written here.
 import { animate, clamp, damp, h, reducedMotion, s } from "../lib.ts";
 import { DESKTOP_VERSION, DOWNLOADS, LINUX_DEB, RELEASES, platform, type Download } from "../links.ts";
+import { say } from "../i18n/say.ts";
 
 const REST_Y = -14; // degrees the window turns at rest
 const REST_X = 6; // degrees it tilts at rest
@@ -41,7 +42,7 @@ function row(d: Download, primary: boolean): HTMLAnchorElement {
     "a",
     { class: primary ? "dk-row dk-row-primary" : "dk-row", href: d.url, download: true },
     h("span", { class: "dk-glyph" }, glyph(d.platform)),
-    h("span", { class: "dk-words" }, h("span", { class: "dk-name", text: primary ? `Download for ${d.name}` : d.name }), h("span", { class: "dk-kind", text: d.kind })),
+    h("span", { class: "dk-words" }, h("span", { class: "dk-name", text: primary ? say("Download for {0}", d.name) : d.name }), h("span", { class: "dk-kind", text: say(d.kind) })),
     arrow(),
   );
 }
@@ -77,7 +78,7 @@ function app(): HTMLElement {
     h("span", { class: "dk-sq" }, ico("M8 2.5v11M2.5 8h11")),
     h("span", { class: "dk-sq" }, ico("M4.5 2.5h7l2 2v9h-9z")),
     h("span", { class: "dk-spacer" }),
-    h("span", { class: "dk-save", text: "Save" }),
+    h("span", { class: "dk-save", text: say("Save") }),
   );
   const rail = h(
     "div",
@@ -124,13 +125,13 @@ export function mount(el: HTMLElement): void {
   const meta = h(
     "p",
     { class: "dk-meta" },
-    h("span", {}, "Version ", h("span", { class: "dk-ver", text: DESKTOP_VERSION })),
+    h("span", {}, say("Version"), " ", h("span", { class: "dk-ver", text: DESKTOP_VERSION })),
     sep(),
-    h("a", { href: LINUX_DEB, download: true, text: ".deb package" }),
+    h("a", { href: LINUX_DEB, download: true, text: say(".deb package") }),
     sep(),
-    h("a", { href: RELEASES, text: "All releases" }),
+    h("a", { href: RELEASES, text: say("All releases") }),
   );
-  const note = h("p", { class: "dk-note", text: "Early builds, not yet signed: your system will ask before it opens them." });
+  const note = h("p", { class: "dk-note", text: say("Early builds, not yet signed: your system will ask before it opens them.") });
   const side = h("div", { class: "dk-side" }, ...rows, meta, note);
 
   // ---- the picture: the window in a scene that is turned, the tiles set in its depth
@@ -141,7 +142,7 @@ export function mount(el: HTMLElement): void {
     h("span", { class: "win-dot" }),
     h("span", { class: "win-dot" }),
     h("span", { class: "win-title", text: "house.vwx" }),
-    h("span", { class: "dk-status" }, offlineIcon(), h("span", { text: "Offline" })),
+    h("span", { class: "dk-status" }, offlineIcon(), h("span", { text: say("Offline") })),
   );
   const win = h("div", { class: "win dk-win", "aria-hidden": "true" }, bar, app());
   const tiles = TILES.map((t) => ({ ...t, node: h("div", { class: `dk-tile ${t.cls}`, text: t.ext }) }));

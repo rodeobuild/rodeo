@@ -181,6 +181,14 @@ The dialog lists the apps you connected and your tokens, with when each was last
 
 **Limits:** an agent's calls need a Rodeo tab open and signed in, and Rodeo draws only while its tab is on screen, so keep it visible. If you sign in with an emailed link while connecting, open the link in the same browser; on a phone, signing in with Google, Microsoft or GitHub is simplest. Agents can't open files on your computer from Rodeo: they give it files of up to 4 MB.
 
+### Show a CAD file in the chat
+
+**Ask for the viewer.** With Rodeo connected, ask Claude or ChatGPT to show a CAD file. A box opens in the chat: drop a file on it, or choose one. The file is read in your browser and nothing is uploaded.
+
+The file shows as a picture you can turn in 3D, or as its plan. **Save as** writes it in another format and downloads it. The assistant can then answer questions about its layers, objects and size. A Rodeo send, share or gallery link can be given to the viewer instead of a file.
+
+**Limits:** only chats that show the viewer have it. Files over 100 MB are read in Rodeo's editor instead. A chat may block downloads: for a linked file, **Open in Rodeo** opens it in the editor.
+
 ## Voice commands
 
 ### Talking to Rodeo

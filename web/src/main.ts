@@ -3,6 +3,8 @@ import "./app/reports.ts";
 // the settings kept at the editor's old address, fetched once
 import "./app/moved.ts";
 import "./app/visits.ts";
+// ?send=<token>: a file sent through a link (send a file), opened here (app/sendOpen.ts)
+import "./app/sendOpen.ts";
 import "./features/index.ts";
 import { App } from "./app/app.ts";
 import { appContext } from "./app/ext.ts";

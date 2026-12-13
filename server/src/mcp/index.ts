@@ -9,6 +9,7 @@ import { config } from "../config.ts";
 import { allowedOrigin, registerEndpoint } from "./endpoint.ts";
 import { attachRelay, type Relay } from "./relay.ts";
 import { loadTools, registerTokenRoutes, saveTools } from "./store.ts";
+import { registerViewerAssets } from "./apps.ts";
 
 export { allowedOrigin } from "./endpoint.ts";
 
@@ -24,6 +25,7 @@ let relay: Relay | null = null;
 export function registerMcp(app: Hono): void {
   registerTokenRoutes(app);
   registerEndpoint(app, { relay: () => relay, siteUrl: config.publicUrl, version: config.version });
+  registerViewerAssets(app);
 }
 
 /** Attaches the live relay to the HTTP server, so Rodeo tabs can connect to /api/mcp/live. */

@@ -1,0 +1,10 @@
+{
+  "bundle": {
+    "macOS": {
+      "files": {
+        "PlugIns/RodeoQuickLookThumbnail.appex": "../quicklook/build/RodeoQuickLookThumbnail.appex",
+        "PlugIns/RodeoQuickLookPreview.appex": "../quicklook/build/RodeoQuickLookPreview.appex"
+      }
+    }
+  }
+}

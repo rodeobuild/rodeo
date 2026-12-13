@@ -22,6 +22,26 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-13T12:11:00Z",
+    "front-page-german",
+    "The front page in German",
+    `rodeo.build/de is the front page in German.
+- Every section is in German, and each page's footer links to the other language.`,
+    "language",
+  ),
+  release(
+    "2026-12-13T12:10:00Z",
+    "send-a-file",
+    "Send a file: a link anyone can open",
+    `Send a drawing or a model to someone who doesn't have the program it was made in.
+- Drop the file at rodeo.build/send and you get a link. Nobody needs an account.
+- Whoever opens the link sees the file's picture, name and size, and can open it in Rodeo or download the original.
+- "Open as" opens it laid out like the program they know: Archicad, AutoCAD, Revit, Rhino, SketchUp, Vectorworks and the rest.
+- A guest's link lasts 7 days and takes files up to 100 MB. With a free account it's 30 days and 250 MB. Rodeo Plus keeps links a year, takes bigger files, and adds a password, a list of when the link was opened, and your own logo on the page.
+- PDFs and SVGs aren't sent this way.`,
+    "cloud",
+  ),
+  release(
     "2026-12-13T12:03:00Z",
     "dormers-open-joins-forgiving",
     "Dormers open the roof, walls join wherever they land, drag by the label",

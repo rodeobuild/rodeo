@@ -1,0 +1,464 @@
+/* The send pages (send.html, filled in by server/src/sendPages.ts, and the script in main.ts). The
+   header, the footer and the two faces come from the shared stylesheet (web/src/site/site.css), imported
+   first; this file adds the send pages' own parts. Colours are tokens (docs/DESIGN.md): solid surfaces,
+   no glass, an arrow on controls and a hand only on links. */
+
+@import "../site/site.css";
+
+:root {
+  --s-col: 600px;
+}
+
+/* the hidden attribute wins over the display of the rules below (a panel or button not there yet) */
+[hidden] {
+  display: none !important;
+}
+
+html {
+  background: var(--lp-bg);
+  -webkit-text-size-adjust: 100%;
+}
+
+body {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+  margin: 0;
+  background: var(--lp-bg);
+  color: var(--text);
+  font: var(--fw-regular) 16px/1.5 var(--font);
+  font-feature-settings: "ss01", "cv11", "calt";
+  font-variant-numeric: tabular-nums;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  overflow-x: clip;
+}
+
+a {
+  color: inherit;
+  text-decoration: none;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  border: 0;
+  background: none;
+  padding: 0;
+  cursor: default;
+}
+
+:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+  border-radius: 6px;
+}
+
+/* ---- buttons: quiet by default, one brand button a screen ---- */
+
+.btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-2);
+  height: 36px;
+  padding: 0 var(--sp-4);
+  border-radius: 10px;
+  background: var(--btn);
+  color: var(--text);
+  font-size: var(--fs-md);
+  font-weight: 560;
+  white-space: nowrap;
+  cursor: default;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.btn:hover {
+  background: var(--fill-hover);
+}
+
+.btn:active {
+  background: var(--fill-press);
+}
+
+.btn:disabled {
+  opacity: 0.5;
+}
+
+.btn.primary {
+  background: var(--brand);
+  color: var(--brand-text);
+}
+
+.btn.primary:hover {
+  background: var(--brand-hover);
+}
+
+.btn.primary:active {
+  background: var(--brand-press);
+}
+
+.btn.quiet {
+  background: transparent;
+  color: var(--text-2);
+}
+
+.btn.quiet:hover {
+  background: var(--fill-hover);
+  color: var(--text);
+}
+
+h1,
+h2,
+p {
+  margin: 0;
+}
+
+.s-main {
+  width: min(100% - 32px, var(--s-col));
+  margin: 0 auto;
+  padding: 48px 0 64px;
+  box-sizing: border-box;
+}
+
+/* the page's heading is for search engines and screen readers: nothing shows above the box */
+.s-sr {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+.s-page {
+  display: grid;
+  gap: var(--sp-4);
+}
+
+/* ---- the drop box ---- */
+
+.s-drop {
+  position: relative;
+  display: grid;
+  place-items: center;
+  min-height: 220px;
+  padding: var(--sp-5);
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  color: var(--text-2);
+  font-size: var(--fs-lg);
+  text-align: center;
+  cursor: default;
+  transition: border-color var(--dur-1) ease, background var(--dur-1) ease;
+}
+
+.s-drop:hover,
+.s-drop.is-over {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.s-drop:focus-within {
+  outline: 2px solid var(--focus);
+  outline-offset: 3px;
+}
+
+.s-pick {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: default;
+}
+
+.s-line {
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  text-align: center;
+}
+
+/* ---- the send, its states ---- */
+
+.s-now {
+  display: grid;
+  gap: var(--sp-3);
+  justify-items: center;
+  padding: var(--sp-5);
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  text-align: center;
+}
+
+.s-picture {
+  width: 100%;
+  max-width: 480px;
+  aspect-ratio: 3 / 2;
+  border-radius: var(--r-lg);
+  background: var(--surface-2);
+  overflow: hidden;
+  display: grid;
+  place-items: center;
+  color: var(--text-3);
+  font-size: var(--fs-md);
+}
+
+.s-poster {
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  display: block;
+}
+
+.s-name {
+  font-size: var(--fs-xl);
+  font-weight: var(--fw-semi);
+  color: var(--text);
+  overflow-wrap: anywhere;
+}
+
+.s-facts {
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+.s-error {
+  color: var(--danger);
+  font-size: var(--fs-md);
+}
+
+.s-options {
+  display: grid;
+  gap: var(--sp-2);
+  width: 100%;
+  text-align: left;
+}
+
+.s-field {
+  display: grid;
+  gap: var(--sp-1);
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+}
+
+.s-field-label {
+  color: var(--text-2);
+}
+
+.s-input {
+  height: var(--ctl-h-lg);
+  padding: 0 var(--sp-3);
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--fill);
+  color: var(--text);
+  font: inherit;
+  font-size: var(--fs-md);
+  width: 100%;
+  box-sizing: border-box;
+}
+
+.s-input:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.s-file {
+  font-size: var(--fs-sm);
+  color: var(--text-2);
+}
+
+.s-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+  justify-content: center;
+}
+
+.s-link-row {
+  display: flex;
+  gap: var(--sp-2);
+  width: 100%;
+}
+
+.s-link-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.s-bar {
+  width: 100%;
+  height: 6px;
+  accent-color: var(--accent);
+}
+
+/* ---- sent ---- */
+
+.s-sent {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.s-sent-title {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
+}
+
+.s-sent-list {
+  display: grid;
+  gap: var(--sp-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.s-sent-item {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: var(--sp-1) var(--sp-3);
+  align-items: center;
+  padding: var(--sp-3);
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-lg);
+  background: var(--surface);
+}
+
+.s-sent-name {
+  overflow-wrap: anywhere;
+  font-weight: var(--fw-medium);
+}
+
+.s-sent-link {
+  grid-column: 1 / -1;
+  color: var(--accent);
+  font-size: var(--fs-sm);
+  overflow-wrap: anywhere;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: pointer;
+}
+
+/* ---- a link page ---- */
+
+.s-link {
+  display: grid;
+  gap: var(--sp-4);
+  padding: var(--sp-5);
+  border: 1px solid var(--chrome-border);
+  border-radius: var(--r-xl);
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.s-link-text {
+  display: grid;
+  gap: var(--sp-3);
+  justify-items: start;
+}
+
+.s-brand {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  color: var(--text-2);
+  font-size: var(--fs-md);
+}
+
+.s-brand-logo {
+  max-height: 40px;
+  max-width: 160px;
+  object-fit: contain;
+}
+
+.s-password {
+  display: grid;
+  gap: var(--sp-1);
+  width: 100%;
+}
+
+.s-looks {
+  display: grid;
+  gap: var(--sp-2);
+}
+
+.s-looks-title {
+  font-size: var(--fs-md);
+  font-weight: var(--fw-semi);
+  color: var(--text-2);
+}
+
+.s-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-2);
+}
+
+.s-chip {
+  display: inline-flex;
+  text-decoration: none;
+  align-items: center;
+  height: var(--ctl-h);
+  padding: 0 var(--sp-3);
+  border-radius: var(--r-full);
+  background: var(--fill);
+  color: var(--text);
+  font-size: var(--fs-md);
+  cursor: pointer;
+  transition: background var(--dur-1) ease, color var(--dur-1) ease;
+}
+
+.s-chip:hover {
+  background: var(--fill-hover);
+}
+
+.s-chip:focus-visible {
+  outline: 2px solid var(--focus);
+  outline-offset: 2px;
+}
+
+.s-note {
+  color: var(--text-2);
+  font-size: var(--fs-md);
+  min-height: 1lh;
+}
+
+.s-report-line {
+  text-align: center;
+}
+
+.s-report {
+  color: var(--text-2);
+  font-size: var(--fs-sm);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+  cursor: default;
+}
+
+.s-report:disabled {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.s-message {
+  display: grid;
+  gap: var(--sp-3);
+  justify-items: center;
+  text-align: center;
+  padding: var(--sp-6) 0;
+}
+
+@media (pointer: coarse) {
+  .s-input {
+    height: 40px;
+  }
+
+  .s-chip {
+    height: 40px;
+  }
+}
