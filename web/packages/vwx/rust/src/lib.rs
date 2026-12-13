@@ -194,6 +194,7 @@ pub mod model3d_body;
 pub mod model3d_faces;
 pub mod model_layers;
 pub mod model_plan;
+mod obj_build;
 pub mod model_index;
 pub mod model_index_plan;
 pub mod model_recalc;

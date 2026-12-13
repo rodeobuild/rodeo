@@ -8,6 +8,7 @@
 //! no null there. A field whose object or array the TypeScript reads (a point, the points, a hatch's lines) must be
 //! there: where it is not, the crate panics, the module traps, and the TypeScript throws its own TypeError.
 
+use crate::obj_build::Add as _;
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 
@@ -81,7 +82,7 @@ impl Pt {
         Pt { x: num(field(v, "x")), y: num(field(v, "y")) }
     }
     pub fn to_value(self) -> Value {
-        Obj::new().set("x", self.x).set("y", self.y).into()
+        crate::obj_build::obj(2).add("x", self.x).add("y", self.y).into()
     }
 }
 
@@ -104,7 +105,7 @@ impl BBox {
         }
     }
     pub fn to_value(self) -> Value {
-        Obj::new().set("x0", self.x0).set("y0", self.y0).set("x1", self.x1).set("y1", self.y1).into()
+        crate::obj_build::obj(4).add("x0", self.x0).add("y0", self.y0).add("x1", self.x1).add("y1", self.y1).into()
     }
 }
 
@@ -131,7 +132,7 @@ impl Affine {
         }
     }
     pub fn to_value(self) -> Value {
-        Obj::new().set("a", self.a).set("b", self.b).set("c", self.c).set("d", self.d).set("e", self.e).set("f", self.f).into()
+        crate::obj_build::obj(6).add("a", self.a).add("b", self.b).add("c", self.c).add("d", self.d).add("e", self.e).add("f", self.f).into()
     }
 }
 
@@ -410,29 +411,29 @@ impl Shape {
             Some(b) => b.to_value(),
             None => Value::Null,
         };
-        let mut o = Obj::new()
-            .set("kind", self.kind.as_str())
-            .set("points", points)
-            .set("closed", self.closed)
-            .set("bbox", bbox)
-            .set_opt("hidden", self.hidden.clone().map(Value::Nums))
-            .set_opt(
+        let mut o = crate::obj_build::obj(8)
+            .add("kind", self.kind.as_str())
+            .add("points", points)
+            .add("closed", self.closed)
+            .add("bbox", bbox)
+            .add_opt("hidden", self.hidden.clone().map(Value::Nums))
+            .add_opt(
                 "vertices",
                 self.vertices.as_ref().map(|vs| {
                     Value::Arr(
                         vs.iter()
-                            .map(|v| Obj::new().set("p", v.p.to_value()).set("kind", v.kind.as_str()).set("radius", v.radius).into())
+                            .map(|v| crate::obj_build::obj(3).add("p", v.p.to_value()).add("kind", v.kind.as_str()).add("radius", v.radius).into())
                             .collect(),
                     )
                 }),
             )
-            .set_opt("center", self.center.map(|p| p.to_value()))
-            .set_opt("rx", self.rx)
-            .set_opt("ry", self.ry)
-            .set_opt("startAngle", self.start_angle)
-            .set_opt("sweepAngle", self.sweep_angle)
-            .set_opt("text", self.text.as_deref())
-            .set_opt(
+            .add_opt("center", self.center.map(|p| p.to_value()))
+            .add_opt("rx", self.rx)
+            .add_opt("ry", self.ry)
+            .add_opt("startAngle", self.start_angle)
+            .add_opt("sweepAngle", self.sweep_angle)
+            .add_opt("text", self.text.as_deref())
+            .add_opt(
                 "lines",
                 match (&self.lines, self.lines_undefined) {
                     (Some(ls), _) => Some(Value::Arr(ls.iter().map(|l| Value::Str(l.clone())).collect())),
@@ -440,18 +441,18 @@ impl Shape {
                     (None, false) => None,
                 },
             )
-            .set_opt("anchor", self.anchor.map(|p| p.to_value()))
-            .set_opt("textSize", self.text_size)
-            .set_opt("textAngle", self.text_angle)
-            .set_opt("hAlign", self.h_align)
-            .set_opt("vAlign", self.v_align)
-            .set_opt("fontIndex", self.font_index)
-            .set_opt("textStyle", self.text_style)
-            .set_opt("bold", self.bold)
-            .set_opt("italic", self.italic)
-            .set_opt("underline", self.underline)
-            .set_opt("image", self.image.clone())
-            .set_opt("imageMime", self.image_mime.as_deref());
+            .add_opt("anchor", self.anchor.map(|p| p.to_value()))
+            .add_opt("textSize", self.text_size)
+            .add_opt("textAngle", self.text_angle)
+            .add_opt("hAlign", self.h_align)
+            .add_opt("vAlign", self.v_align)
+            .add_opt("fontIndex", self.font_index)
+            .add_opt("textStyle", self.text_style)
+            .add_opt("bold", self.bold)
+            .add_opt("italic", self.italic)
+            .add_opt("underline", self.underline)
+            .add_opt("image", self.image.clone())
+            .add_opt("imageMime", self.image_mime.as_deref());
         if let Some(h) = &self.held_image {
             o = o.set(
                 "heldImage",

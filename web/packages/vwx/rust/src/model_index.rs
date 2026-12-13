@@ -21,6 +21,7 @@
 //! definition and open viewport annotations (editing states) are not the module's: their extra index layers aren't
 //! built, and a viewport's open annotations aren't left out of their sheet.
 
+use crate::obj_build::Add as _;
 use rodeo_format::{js, Obj, Value};
 
 use crate::affine::{apply_affine, compose_affine};
@@ -164,15 +165,15 @@ pub fn info_of(doc: &Doc<'_, '_>, c: usize, id: &str, layer_id: &str, parent_id:
     let ty = t.ty(c);
     let class = class_index(d);
     let name_idx = u16::from_le_bytes([d[NAME_AT], d[NAME_AT + 1]]) as u32;
-    let mut o = Obj::new()
-        .set("id", id.to_string())
-        .set("type", ty as f64)
-        .set("typeName", type_name_of(ty))
-        .set("kind", T::kind_of(ty, kind_of_shape(&shape)))
-        .set("layerId", layer_id.to_string())
-        .set("parentId", parent_id.map(|s| Value::Str(s.to_string())).unwrap_or(Value::Null))
-        .set("classIndex", class as f64)
-        .set("className", doc.name_of.get(&class).cloned().unwrap_or_default());
+    let mut o = crate::obj_build::obj(16)
+        .add("id", id.to_string())
+        .add("type", ty as f64)
+        .add("typeName", type_name_of(ty))
+        .add("kind", T::kind_of(ty, kind_of_shape(&shape)))
+        .add("layerId", layer_id.to_string())
+        .add("parentId", parent_id.map(|s| Value::Str(s.to_string())).unwrap_or(Value::Null))
+        .add("classIndex", class as f64)
+        .add("className", doc.name_of.get(&class).cloned().unwrap_or_default());
     if name_idx != 0 {
         if let Some(n) = doc.name_of.get(&name_idx) {
             if !n.is_empty() {

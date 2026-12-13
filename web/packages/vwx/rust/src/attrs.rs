@@ -1,5 +1,6 @@
 //! attrs.ts's `drawsPen`, `fillPatternBits` and `mixByBits`.
 
+use crate::obj_build::Add as _;
 use crate::types::Attributes;
 use rodeo_format::js;
 
@@ -110,16 +111,16 @@ pub struct Pen {
 impl Pen {
     /// The Attributes object, keys in the TypeScript's order.
     pub fn to_value(&self) -> rodeo_format::Value {
-        rodeo_format::Obj::new()
-            .set("lineStyle", self.line_style)
-            .set("lineWeight", self.line_weight)
-            .set("fillPattern", self.fill_pattern)
-            .set("fillFore", self.fill_fore)
-            .set("fillBack", self.fill_back)
-            .set("penFore", self.pen_fore)
-            .set("penBack", self.pen_back)
-            .set("fillOpacity", self.fill_opacity)
-            .set("penOpacity", self.pen_opacity)
+        crate::obj_build::obj(9)
+            .add("lineStyle", self.line_style)
+            .add("lineWeight", self.line_weight)
+            .add("fillPattern", self.fill_pattern)
+            .add("fillFore", self.fill_fore)
+            .add("fillBack", self.fill_back)
+            .add("penFore", self.pen_fore)
+            .add("penBack", self.pen_back)
+            .add("fillOpacity", self.fill_opacity)
+            .add("penOpacity", self.pen_opacity)
             .into()
     }
 }
