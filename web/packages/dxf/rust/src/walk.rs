@@ -27,6 +27,7 @@ use crate::text::{self, box_text_of, ids_of, own_of, Attribute, Colour, Ids, Pla
 use crate::xclip::{clip_entities, DxfShape};
 use rodeo_format::js;
 use std::borrow::Cow;
+use std::rc::Rc;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Key, Obj, Value};
 
@@ -157,7 +158,7 @@ pub struct Walk<'a> {
     insunits: f64,
     xrefs: Ordered<&'a Xref>,
     materials: &'a Ordered<Material>,
-    sources: &'a Ordered<Source>,
+    sources: &'a Sources,
     open: Vec<String>,
     hidden: Ordered<()>,
     images: &'a Ordered<Vec<u8>>,
@@ -250,11 +251,9 @@ fn leave_xref<'a>(w: &mut Walk<'a>, outer: Scope<'a>) {
     w.materials = outer.materials;
 }
 
-static NO_SOURCES: std::sync::OnceLock<Ordered<Source>> = std::sync::OnceLock::new();
-
 impl<'a> Walk<'a> {
     /// read.ts's walkOf (the xrefs by upper-case name, as xrefsByName gives them).
-    fn new(blocks: &'a Ordered<Block>, tables: &'a Tables, insunits: f64, xrefs: &'a [Xref], sources: &'a Ordered<Source>, images: &'a Ordered<Vec<u8>>, materials: Option<&'a Ordered<Material>>) -> Walk<'a> {
+    fn new(blocks: &'a Ordered<Block>, tables: &'a Tables, insunits: f64, xrefs: &'a [Xref], sources: &'a Sources, images: &'a Ordered<Vec<u8>>, materials: Option<&'a Ordered<Material>>) -> Walk<'a> {
         Walk {
             blocks,
             tables: Cow::Borrowed(tables),
@@ -1121,9 +1120,9 @@ fn insert<'a, 'e>(w: &mut Walk<'a>, place: &Place, m: &Affine, e: &'e Entry, lay
     let block: Option<&'a Block> = w.blocks.get(&name);
     let def: Option<&'a Xref> = if block.is_none() { w.xrefs.get(&name).copied() } else { None };
     // an overlay inside another xref, and an xref inside itself, are not drawn
-    let sources: &'a Ordered<Source> = w.sources;
+    let sources: &'a Sources = w.sources;
     let file: Option<&'a Source> = match def {
-        Some(d) if !(d.overlay && !w.open.is_empty()) && !w.open.iter().any(|o| *o == name) => sources.get(&name),
+        Some(d) if !(d.overlay && !w.open.is_empty()) && !w.open.iter().any(|o| *o == name) => sources.get(&name).map(|f| &**f),
         _ => None,
     };
     if (block.is_none() && file.is_none()) || place.depth >= MAX_DEPTH {
@@ -1431,7 +1430,7 @@ fn viewport_of(e: &Entry, ls: &LayoutSource, half: Pt, mm_model: f64, paper_mm: 
 }
 
 /// read.ts's sheetOf.
-fn sheet_of(ls: &LayoutSource, s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>, mm_model: f64, flat: bool) -> Result<Value, String> {
+fn sheet_of(ls: &LayoutSource, s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, mm_model: f64, flat: bool) -> Result<Value, String> {
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &[], sources, images, None);
     let half = sheet_centre(ls);
     let place = Place { m: Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: -half.x, f: -half.y }, m3: translate3(-half.x, -half.y, 0.0), layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: true };
@@ -1445,24 +1444,27 @@ fn sheet_of(ls: &LayoutSource, s: &Source, sources: &Ordered<Source>, images: &O
     Ok(Obj::new().set("name", ls.name.as_str()).set("width", ls.width).set("height", ls.height).set("paper", paper).set("viewports", Value::Arr(viewports)).into())
 }
 
+/// The xref files of a drawing, by upper-case name: each read once (dxfSource), shared by the walk.
+pub type Sources = Ordered<Rc<Source>>;
+
 /// read.ts's parseDxf of a source with no xref files given: drawingOf on its entities, blocks, tables, units, xrefs and
 /// objects, with the pictures `images` gives (by imageKey).
 pub fn drawing_of(s: &Source, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
-    drawing_with(s, NO_SOURCES.get_or_init(Ordered::default), images)
+    drawing_with(s, &Sources::default(), images)
 }
 
 /// read.ts's drawingOf with the xref files `sources` gives, by upper-case name (dxfSource's or dwgSource's of each).
-pub fn drawing_with(s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+pub fn drawing_with(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
     drawing_in(s, sources, images, false)
 }
 
 /// drawing_with, with the entities (of the drawing and of each sheet) as flat arrays (flat.rs), which the TypeScript makes
 /// back into the same DxfEntity objects (src/dxfFlat.ts).
-pub fn drawing_flat(s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+pub fn drawing_flat(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
     drawing_in(s, sources, images, true)
 }
 
-fn drawing_in(s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>, flat: bool) -> Result<Value, String> {
+fn drawing_in(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, flat: bool) -> Result<Value, String> {
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, sources, images, Some(&s.materials));
     let place = Place { m: IDENTITY, m3: IDENTITY3, layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: false };
     read_entries(&s.entities, &mut w, &place)?;

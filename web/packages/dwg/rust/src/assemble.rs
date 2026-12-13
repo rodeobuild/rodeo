@@ -150,7 +150,7 @@ pub fn source_of(parts: Parts, insunits: f64) -> Source {
 /// read.ts's assemble: the drawing of model space (or of paper space when model space is empty and no layout reads), with
 /// its skipped counts, release, space, unreadable objects, viewports, dimensions, UCS and VPORT records and section
 /// objects. `images` is the pictures by upper-case name, `sources` the xref files given, by upper-case name.
-pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>, sources: &Ordered<Source>) -> Result<Value, String> {
+pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>, sources: &rodeo_dxf::walk::Sources) -> Result<Value, String> {
     let Parts { model, paper, blocks: parts_blocks, tables: parts_tables, xrefs: parts_xrefs, layouts, kids } = parts;
     let walk = Walk { db, kids: &kids };
     let mut materials: Ordered<DMaterial> = Ordered::default();

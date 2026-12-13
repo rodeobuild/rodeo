@@ -31,8 +31,63 @@ pub struct Pair {
 /// formatted to text and parsed back; `text()` gives String(n) (js::num_to_string) wherever the text is what counts.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PairValue {
-    Text(Arc<str>),
+    Text(Text),
     Num(f64),
+}
+
+/// A pair's text. A text of up to INLINE_TEXT bytes (a code, a layer or handle name, a number: most of a DXF file) is kept
+/// inside the pair, so reading it allocates nothing; a longer one is on the heap. Derefs to str.
+#[derive(Clone, Debug, PartialEq, Eq, Hash)]
+pub enum Text {
+    Inline(u8, [u8; INLINE_TEXT]),
+    Heap(Arc<String>),
+}
+
+const INLINE_TEXT: usize = 14;
+
+impl Text {
+    pub fn as_str(&self) -> &str {
+        match self {
+            // SAFETY: the bytes are copied from a str in From, and only that copy is kept, so they are valid UTF-8.
+            Text::Inline(n, bytes) => unsafe { std::str::from_utf8_unchecked(&bytes[..*n as usize]) },
+            Text::Heap(s) => s.as_str(),
+        }
+    }
+}
+
+impl std::ops::Deref for Text {
+    type Target = str;
+    fn deref(&self) -> &str {
+        self.as_str()
+    }
+}
+
+impl From<&str> for Text {
+    fn from(s: &str) -> Text {
+        if s.len() <= INLINE_TEXT {
+            let mut bytes = [0u8; INLINE_TEXT];
+            bytes[..s.len()].copy_from_slice(s.as_bytes());
+            Text::Inline(s.len() as u8, bytes)
+        } else {
+            Text::Heap(Arc::new(s.to_string()))
+        }
+    }
+}
+
+impl From<String> for Text {
+    fn from(s: String) -> Text {
+        if s.len() <= INLINE_TEXT {
+            Text::from(s.as_str())
+        } else {
+            Text::Heap(Arc::new(s))
+        }
+    }
+}
+
+impl From<Arc<str>> for Text {
+    fn from(s: Arc<str>) -> Text {
+        Text::from(&*s)
+    }
 }
 
 impl PairValue {

@@ -90,6 +90,51 @@ fn shape_code(s: &DxfShape) -> Option<u8> {
     }
 }
 
+/// A hasher for the short type and layer names (FxHash's mix): SipHash costs more than the lookups it serves.
+#[derive(Default)]
+struct NameHasher(u64);
+
+impl std::hash::Hasher for NameHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+    fn finish(&self) -> u64 {
+        self.0
+    }
+}
+
+/// The distinct names of one field, each given the position it was first seen at (its index in `list`). `last` is the
+/// position of the name most recently asked for: entities of one type or layer come in runs, so most asks are a compare.
+#[derive(Default)]
+struct Names {
+    list: Vec<String>,
+    at: HashMap<String, u32, std::hash::BuildHasherDefault<NameHasher>>,
+    last: usize,
+}
+
+impl Names {
+    fn index(&mut self, name: &str) -> u32 {
+        if let Some(s) = self.list.get(self.last) {
+            if s == name {
+                return self.last as u32;
+            }
+        }
+        let i = match self.at.get(name) {
+            Some(&i) => i,
+            None => {
+                let i = self.list.len() as u32;
+                self.list.push(name.to_string());
+                self.at.insert(name.to_string(), i);
+                i
+            }
+        };
+        self.last = i as usize;
+        i
+    }
+}
+
 /// The entities as flat arrays (see the module note), with every entity the flat form does not give sent whole:
 /// - count: the number of entities;
 /// - types: each distinct DxfEntity type in the order first seen; typeIdx: an index into it per entity (u32);
@@ -106,10 +151,8 @@ fn shape_code(s: &DxfShape) -> Option<u8> {
 /// - extras: each entity sent whole (entity_value), in order.
 pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
     let n = ents.len();
-    let mut types: Vec<String> = Vec::new();
-    let mut type_pos: HashMap<String, u32> = HashMap::new();
-    let mut layers: Vec<String> = Vec::new();
-    let mut layer_pos: HashMap<String, u32> = HashMap::new();
+    let mut types = Names::default();
+    let mut layers = Names::default();
     let mut type_idx: Vec<u32> = Vec::with_capacity(n);
     let mut shape_codes: Vec<u8> = Vec::with_capacity(n);
     let mut layer_idx: Vec<u32> = Vec::with_capacity(n);
@@ -150,26 +193,8 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
         let style = style.expect("plain style");
         let code = code.expect("flat shape");
 
-        let t = match type_pos.get(&p.kind) {
-            Some(&t) => t,
-            None => {
-                let t = types.len() as u32;
-                types.push(p.kind.clone());
-                type_pos.insert(p.kind.clone(), t);
-                t
-            }
-        };
-        type_idx.push(t);
-        let l = match layer_pos.get(&p.layer) {
-            Some(&l) => l,
-            None => {
-                let l = layers.len() as u32;
-                layers.push(p.layer.clone());
-                layer_pos.insert(p.layer.clone(), l);
-                l
-            }
-        };
-        layer_idx.push(l);
+        type_idx.push(types.index(&p.kind));
+        layer_idx.push(layers.index(&p.layer));
 
         let mut f = 0u8;
         if style.index.is_some() {
@@ -236,10 +261,10 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
 
     Obj::new()
         .set("count", n)
-        .set("types", Value::Arr(types.into_iter().map(Value::Str).collect()))
+        .set("types", Value::Arr(types.list.into_iter().map(Value::Str).collect()))
         .set("typeIdx", Value::U32s(type_idx))
         .set("shapes", Value::Bytes(shape_codes))
-        .set("layers", Value::Arr(layers.into_iter().map(Value::Str).collect()))
+        .set("layers", Value::Arr(layers.list.into_iter().map(Value::Str).collect()))
         .set("layerIdx", Value::U32s(layer_idx))
         .set("flags", Value::Bytes(flags))
         .set("color", Value::F64s(color))

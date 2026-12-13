@@ -79,7 +79,7 @@ pub fn dimension_entity(c: &mut Ctx, typ: i64) -> R<Body> {
     pairs.extend(at3(12.0, [clone.0, clone.1, elevation]));
     pairs.extend(group70);
     if !typed.is_empty() {
-        pairs.push(Pair { code: 1.0, value: PairValue::Text(std::sync::Arc::from(typed)) });
+        pairs.push(Pair { code: 1.0, value: PairValue::Text(rodeo_dxf::read::Text::from(typed)) });
     }
     pairs.extend(points);
     pairs.extend(extrusion([n.x, n.y, n.z]));

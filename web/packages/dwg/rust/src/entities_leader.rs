@@ -9,7 +9,7 @@ use crate::records::Pair;
 use crate::tables::cmc_color;
 
 fn pair(code: f64, value: &str) -> Pair {
-    Pair { code, value: PairValue::Text(std::sync::Arc::from(value.to_string())) }
+    Pair { code, value: PairValue::Text(rodeo_dxf::read::Text::from(value.to_string())) }
 }
 
 fn flag(b: bool) -> f64 {

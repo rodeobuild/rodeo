@@ -409,7 +409,7 @@ fn group_num(code: f64, x: f64) -> Pair {
 }
 
 fn group_text(code: f64, s: String) -> Pair {
-    Pair { code, value: PairValue::Text(std::sync::Arc::from(s)) }
+    Pair { code, value: PairValue::Text(rodeo_dxf::read::Text::from(s)) }
 }
 
 /// A colour as a multiline style gives it: a true colour (420) or an index (62, 256 by layer, 0 by block).

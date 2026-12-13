@@ -50,7 +50,9 @@ pub mod xclip;
 
 use read::{entries_of, header_variables, read_pairs, sections_of, Input, Pair};
 use rodeo_format::Value;
+use std::cell::RefCell;
 use std::ops::Range;
+use std::rc::Rc;
 
 pub use read::{header_variables as dxf_header_variables, read_pairs as dxf_read_pairs, Input as DxfInput};
 
@@ -85,12 +87,57 @@ pub(crate) fn header_pairs<'a>(pairs: &'a [Pair], sections: &[(String, Range<usi
     sections.iter().find(|(n, _)| n == "HEADER").map(|(_, r)| &pairs[r.clone()])
 }
 
+/// An xref file read by an earlier call (the module keeps it while it lives): its parsed Source, keyed by its text or bytes.
+struct CachedXref {
+    text: bool,
+    key: Vec<u8>,
+    source: Rc<source::Source>,
+}
+
+thread_local! {
+    static XREF_CACHE: RefCell<Vec<CachedXref>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How many xref files, and how many bytes of them, the module keeps between calls (the oldest goes first).
+const XREF_CACHE_FILES: usize = 2;
+const XREF_CACHE_BYTES: usize = 32 << 20;
+
+/// A "dxf" xref file as dxfSource reads it, read once: a file this module read before is the same Source (its text or
+/// bytes are compared), so a call with the same xref does not read it again.
+fn dxf_xref(data: &Value) -> Result<Rc<source::Source>, String> {
+    let (text, key): (bool, &[u8]) = match data {
+        Value::Str(s) => (true, s.as_bytes()),
+        other => match other.as_bytes() {
+            Some(b) => (false, b),
+            None => return Err(rodeo_format::wasm::to_typescript("an input that is neither text nor bytes")),
+        },
+    };
+    let hit = XREF_CACHE.with(|c| c.borrow().iter().find(|x| x.text == text && x.key.as_slice() == key).map(|x| x.source.clone()));
+    if let Some(s) = hit {
+        return Ok(s);
+    }
+    let (pairs, sections) = file_parts(input_of(data)?)?;
+    let s = Rc::new(source::dxf_source(&pairs, &sections)?);
+    if key.len() <= XREF_CACHE_BYTES {
+        XREF_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            let mut total: usize = c.iter().map(|x| x.key.len()).sum();
+            while !c.is_empty() && (c.len() >= XREF_CACHE_FILES || total + key.len() > XREF_CACHE_BYTES) {
+                total -= c[0].key.len();
+                c.remove(0);
+            }
+            c.push(CachedXref { text, key: key.to_vec(), source: s.clone() });
+        });
+    }
+    Ok(s)
+}
+
 /// The xref files parseDxf and parseDwg are given, read into sources by upper-case name: each is [name, kind, data],
 /// a "dxf" one read as dxfSource reads its text or bytes, any other kind by `other` (dwg.wasm reads a "dwg" one as
 /// dwgSource does). The TypeScript was given these files already read, by the same readers: one that does not read here
 /// (or anything not in this shape) hands the whole read to the TypeScript, which has them.
-pub fn xref_sources(list: &Value, other: impl Fn(&str, &Value) -> Result<source::Source, String>) -> Result<ordered::Ordered<source::Source>, String> {
-    let mut out: ordered::Ordered<source::Source> = ordered::Ordered::default();
+pub fn xref_sources(list: &Value, other: impl Fn(&str, &Value) -> Result<source::Source, String>) -> Result<walk::Sources, String> {
+    let mut out: walk::Sources = walk::Sources::default();
     let items = match list {
         Value::Undefined | Value::Null => return Ok(out),
         Value::Arr(items) => items,
@@ -100,11 +147,7 @@ pub fn xref_sources(list: &Value, other: impl Fn(&str, &Value) -> Result<source:
         let (Some(name), Some(kind)) = (item.at(0).as_str(), item.at(1).as_str()) else {
             return Err(rodeo_format::wasm::to_typescript("an xref file without its name and kind"));
         };
-        let read = if kind == "dxf" {
-            input_of(item.at(2)).and_then(|i| file_parts(i)).and_then(|(pairs, sections)| source::dxf_source(&pairs, &sections))
-        } else {
-            other(kind, item.at(2))
-        };
+        let read = if kind == "dxf" { dxf_xref(item.at(2)) } else { other(kind, item.at(2)).map(Rc::new) };
         match read {
             Ok(src) => out.set(name.to_string(), src),
             Err(e) if rodeo_format::wasm::is_to_typescript(&e) => return Err(e),

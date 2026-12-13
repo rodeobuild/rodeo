@@ -20,7 +20,7 @@ fn old_code_of(bytes: &[u8]) -> Option<String> {
 /// parseDwgTs: the drawing and its info, with the xref files `sources` gives by upper-case name. A release before R13 is
 /// read whole by parseDwgOld (no images or xrefs are given to it, as the TypeScript does not pass them either, and
 /// strictCrc does not apply). With `strict`, a file whose checksums do not match is refused, as the TypeScript refuses it.
-pub fn parse_dwg(bytes: &[u8], images: &Ordered<Vec<u8>>, sources: &Ordered<Source>, strict: bool) -> Result<Value, String> {
+pub fn parse_dwg(bytes: &[u8], images: &Ordered<Vec<u8>>, sources: &rodeo_dxf::walk::Sources, strict: bool) -> Result<Value, String> {
     if let Some(code) = old_code_of(bytes) {
         return crate::old_draw::parse_dwg_old(bytes, &code);
     }
