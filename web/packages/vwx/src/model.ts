@@ -1018,7 +1018,17 @@ export class Model implements VwxDocument {
   header: Uint8Array;
   readonly fileName: string;
   private meta: Omit<DocumentInfo, "records" | "fileName">;
-  datas: Uint8Array[];
+  private recordBytes: Uint8Array[] = [];
+  /** the record bytes in stream order; setting them is a change of the records (beforeChange's functions run first) */
+  get datas(): Uint8Array[] {
+    return this.recordBytes;
+  }
+  set datas(v: Uint8Array[]) {
+    this.changing();
+    this.recordBytes = v;
+  }
+  /** functions to run before the records next change (beforeChange) */
+  private beforeChanges: (() => void)[] = [];
   recs: Rec[] = [];
   roots: Rec[] = [];
   /**
@@ -1125,10 +1135,27 @@ export class Model implements VwxDocument {
   }
 
   /**
+   * Calls `fn` before the records next change, once: the first set of `datas` or the first rebuild, whichever comes
+   * first. The records read as they were until then, so a Session can make what an open drawing starts with (the
+   * names and addresses it allots, the templates it copies) from them, and leave it undone for a drawing never changed.
+   */
+  beforeChange(fn: () => void): void {
+    this.beforeChanges.push(fn);
+  }
+
+  private changing(): void {
+    if (this.beforeChanges.length === 0) return;
+    const fns = this.beforeChanges;
+    this.beforeChanges = [];
+    for (const fn of fns) fn();
+  }
+
+  /**
    * Re-derive the tree and indices after `datas` changed. `splices` say where, when the caller
    * knows: in order, each start where it is in the records before any applies.
    */
   rebuild(splices?: readonly Splice[]): void {
+    this.changing();
     const before = this.recs;
     const roots = this.roots;
     const classKids = this.classList?.children;

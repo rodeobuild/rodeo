@@ -507,10 +507,57 @@ across, the shape that lost in 17g and 17h, while a JavaScript map lookup is alr
 drawing (HeldMirror) is for bulk work that hands back flat answers: the 3D build, exports, recalculation, gathers, the
 object index and viewports.
 
-**Open item: structures built at open for nobody.** Some of the structures the Model builds at open may be read only
-by functions that now run in the module. Such a structure could be built lazily, the first time a TypeScript path
-reads it, so an open with the module in use never pays for it. Not yet surveyed: the next step is to list each
-structure open() builds, its readers, and which of those readers are routed.
+**Survey: what open() builds, and who reads it (2026-12-13).** open() is `openVwx` = `new Session(new Model(bytes))`.
+Its routed readers in this branch are two: `recalcWorksheetsHeld` (op 1093, which reads `worksheets` for its size gate
+and the held mirror) and `viewportIds` (op 1106, which reads only the mirror). The other module ops that read a held
+drawing (object index 1090–1092, viewports 1100s, resources 1110) are checked against the TypeScript but not routed, so
+no TypeScript structure is read only by a routed function. Each structure's readers are listed below; "lazy" marks the
+two made lazy by this slice.
+
+| Structure | Built at open by | Read by (TypeScript) | Routed readers | Verdict |
+|---|---|---|---|---|
+| Rec per record (`recs`, `recByData`) | splitRecords / `new Rec` in rebuild | everything: objectWalk, rec, the object index, edits | none | eager: the tree is the TypeScript model |
+| `roots`, `layerRecs` | buildTree (or rehang) in rebuild | layers(), layerRec, the index, edits | none | eager |
+| `names` (name table) | readNameTable in rebuild | layerName, the index's info_, resources(), classes(), newNames | none | eager: the first redraw's index reads it |
+| `classRecs` | rebuild | classes(), className, classIndexByName, info_ (class attributes), textureUses | none | eager: the index reads it |
+| `symbols` (type 16) | rebuild | symbolDefs(), openSymbol, the index's expandSymbol, the 3D build | none | eager: the index reads it |
+| `worksheets` (type 18) | rebuild | the index's worksheet images, worksheetContents, worksheetLive, recalcWorksheetsHeld's gate | the recalc gate only | eager: the index needs it on first redraw of a drawing with worksheet images, and it is one pass over the records |
+| `palette`, `colorTable`, `colorNames` | readPalette, readColorTable, readColorNames in rebuild | color(), colors(), attribute colours in the index | none | eager: the index reads colours |
+| `Session.templates` (harvestTemplates) | the Session constructor | template(), canAdd(), templateAttributes(): all edit or creation paths | none | **lazy** (settleOpen): read only by edits |
+| `Session.nextName`, `nextAddr` (reseat) | the Session constructor | freshName, freshAddr, newNames, the remote-change paths: all edits | none | **lazy** (settleOpen): read only by edits |
+| `HeldMirror` | not at open (heldMirror(), on the first routed call) | recalc, viewportIds | the routed ones | already not built at open |
+| object index `idx` | first layers / objects / object call, not open | the editor's every list | 1090–1092 exist, not routed | not open: first redraw; kept, since it returns per-object ObjectInfo |
+
+Settling is one-shot and runs before the first change of the records (Model.beforeChange: the `datas` setter and
+rebuild call it first), so names and addresses are the ones of the drawing as opened, and an edit's answers do not
+move. The accessors (`nextName`, `nextAddr`, `templates`) settle too, for the first read. vwxLazyOpen.check.ts opens
+every public sample both ways (lazy and settled straight after the open, as the constructor did before), compares
+their reads, edits and states, and drops the name table and the top address before the next name is read: with the
+hook removed, that last step fails on 4 drawings.
+
+Moving open work to the module: nothing moved. The candidates that remain are the reseat maxima (a scan of every
+record's name and owner, which the module could do only from its held copy; opening that copy at open costs more than
+the scan it saves), splitRecords and buildTree (they must return Rec objects), and the object index (it returns
+ObjectInfo, which the rule keeps in TypeScript). The earlier note that the object index, viewports and the 3D build
+read the held copy describes the ops, not this branch's routing: only the two routed readers above read it.
+
+**Timing, lazy session against the base (b01f98b3).** Median of five fresh-process runs each, alternated, module in use,
+ms, base / lazy. "open + first edit" is the first addObject on the first layer; it is valid only where that edit
+succeeds (CatProps, bedlam-v2, floor-plan). On the other three it throws at once ("no None class"), so the column is
+the open alone and is not shown.
+
+| Drawing (size) | open | open + first redraw | open + first edit |
+|---|---|---|---|
+| Entertainment_CatProps (0.25 MB) | 8.8 / 7.6 | 15.6 / 14.2 | 10.3 / 9.9 |
+| ladybug install, Windows 2018 (0.5 MB) | 9.0 / 8.9 | 22.2 / 24.6 (noise: 2 ms on 9) | not valid |
+| onoken sample.vwx (6.7 MB) | 65.7 / 55.0 | 157.8 / 149.7 | not valid |
+| bedlam-v2 (7.7 MB) | 76.9 / 67.8 | 172.0 / 162.0 | 83.6 / 82.8 |
+| bedlam floor plan (15.6 MB) | 110.5 / 93.6 | 179.8 / 164.9 | 120.2 / 116.7 |
+| Ladybug sample 2018 (50 MB) | 329.6 / 278.7 | 483.2 / 430.8 | not valid |
+
+The session's name and template work moves to the first edit (about 8 ms on bedlam-v2 and 13 ms on the floor plan), so
+an open that is read and never edited is 9 to 51 ms faster on the drawings of 6 MB and more (1 ms on the small one), and
+an open followed by an edit costs about the same as before. No first-redraw read got slower beyond the noise above.
 
 **TypeScript-only exports with no Rust:** Marionette's network reads (marionetteNetworks, marionetteWires,
 marionetteNodes, marionetteNodeAt: about 1,700 lines reached, run when a Marionette object is opened in its editor),

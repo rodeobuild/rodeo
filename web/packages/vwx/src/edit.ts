@@ -982,11 +982,15 @@ export class Session implements EditSession {
   /** true while the drawing as it stands has never been saved (a recovered copy): it counts as changed whatever its steps */
   private neverSaved = false;
   private listeners = new Set<(e: ChangeEvent) => void>();
-  private templates = new Map<number, Template>();
+  /** the templates by type; read through `templates`, which settles them first */
+  private templateSet = new Map<number, Template>();
   /** an aux record's header per type, as the file has one (null: it has none) */
   private auxHeaders = new Map<number, Uint8Array | null>();
-  private nextAddr = 0n;
-  private nextName = 0;
+  /** the next address and name index a new object takes, settled before first read or written (settleOpen) */
+  private nextAddrValue = 0n;
+  private nextNameValue = 0;
+  /** true until settleOpen has made the derivations an open drawing starts with */
+  private opening = true;
   /** this open drawing as clipboard data names it (ClipboardData.drawing) */
   private readonly drawing = newGuid();
   /** textures and record formats by name, for the record list they were read from (textureLookup) */
@@ -1009,8 +1013,46 @@ export class Session implements EditSession {
 
   constructor(doc: Model) {
     this.doc = doc;
-    this.reseat();
+    // what an open drawing starts with (reseat, harvestTemplates) reads the records as they were opened: it is made
+    // when first needed, or before the records first change, so a drawing that is only read never pays for it
+    doc.beforeChange(() => this.settleOpen());
+  }
+
+  /**
+   * Makes what an open drawing starts with: the fresh names and addresses past the records' own, and the templates
+   * copied from the drawing. Runs once; the accessors that read those (`nextName`, `nextAddr`, `templates`) and every
+   * change of the records make it first, so the answers are those of the drawing as opened. Exposed for checks.
+   */
+  settleOpen(): void {
+    if (!this.opening) return;
+    this.opening = false;
+    this.reseatNow();
     this.harvestTemplates();
+  }
+
+  private get nextAddr(): bigint {
+    this.settleOpen();
+    return this.nextAddrValue;
+  }
+
+  private set nextAddr(v: bigint) {
+    this.settleOpen();
+    this.nextAddrValue = v;
+  }
+
+  private get nextName(): number {
+    this.settleOpen();
+    return this.nextNameValue;
+  }
+
+  private set nextName(v: number) {
+    this.settleOpen();
+    this.nextNameValue = v;
+  }
+
+  private get templates(): Map<number, Template> {
+    this.settleOpen();
+    return this.templateSet;
   }
 
   /**
@@ -1018,6 +1060,11 @@ export class Session implements EditSession {
    * block above them, so collaborators adding containers at the same moment don't pick the same one.
    */
   private reseat(): void {
+    this.settleOpen();
+    this.reseatNow();
+  }
+
+  private reseatNow(): void {
     let maxName = 0;
     let maxAddr = 0n;
     for (const r of this.doc.recs) {
