@@ -799,6 +799,8 @@ const RECALC_WORKSHEETS_OP = 1093;
 const EXPORT_PDF_OP = 1113;
 /** svg_held.rs's exportSvgParts operation (the svg package's exportSvgParts on a held drawing). */
 const EXPORT_SVG_OP = 1114;
+/** pdf_write/gather.rs's layersPage operation (the pdf package's layersPage, the Export EPSF and metafile page, on a held drawing). */
+const LAYERS_PAGE_OP = 1116;
 /** model_index.rs's operation 1092: the held drawing's object index built (and kept), its counts given back. */
 const BUILD_INDEX_OP = 1092;
 /**
@@ -1012,6 +1014,18 @@ export function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
 
 /** Model.rebuild's stamp, two a rebuild (Rec.mark: placed by it, or one more for children found again) */
 let rebuildStamp = 0;
+
+/** A layersPage's page as the module gives it: the pdf package's DrawnPage (its fields and their types), which this package doesn't import. */
+export interface LayersPageHeld {
+  width: number;
+  height: number;
+  content: string;
+  states: ReadonlyMap<string, string>;
+  images: number;
+  fonts: ReadonlyMap<string, unknown>;
+  unwritten: number;
+  pictures: ReadonlyMap<string, Uint8Array>;
+}
 
 export class Model implements VwxDocument {
   /** the file header (settings block included): replaced, never changed in place, by patchHeader */
@@ -2264,25 +2278,45 @@ export class Model implements VwxDocument {
   }
 
   /**
-   * Readies exportPdfHeld or exportSvgHeld before it is asked: the module's copy of the drawing opened and its object
-   * index built and kept (model_index.rs), so an export soon after goes to the module whole (its warmOnly gate). Meant
+   * The pdf package's layersPage made from the module's copy of the drawing (pdf_write/gather.rs, operation 1116): the
+   * page of the layers' drawings at 1:`scale`, its pictures and extra fonts as the TypeScript gives them. `warmOnly`
+   * leaves a drawing whose object index the module hasn't built (or can't patch) to the TypeScript. Undefined when the
+   * TypeScript makes it (no module or copy, an open symbol definition or viewport annotations, no units, or anything the
+   * module hands over); null when nothing is drawn, as layersPage gives.
+   */
+  layersPageHeld(layerIds: readonly string[], scale: number, warmOnly: boolean): LayersPageHeld | null | undefined {
+    if (this.openDef !== null || this.openAnno !== null) return undefined;
+    const units = this.info.units;
+    if (typeof units !== "string") return undefined;
+    const held = this.heldMirror();
+    if (!held) return undefined;
+    const out = wasm.call(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly] as never);
+    return out === NO_WASM ? undefined : (out as LayersPageHeld | null);
+  }
+
+  /**
+   * Readies exportPdfHeld, exportSvgHeld or layersPageHeld before it is asked: the module's copy of the drawing opened and
+   * its object index built and kept (model_index.rs), so an export soon after goes to the module whole (its warmOnly gate). Meant
    * for a moment the user is choosing, such as an export dialog: built during the export, the index and V8's collection
    * of the memory it grows cost more than the TypeScript's whole export. For SVG an export of every layer is made there
    * and dropped, which also builds and keeps what a first export would (the line types, hatches and fonts,
    * model_gather.rs's tables; the lookups by id, pdf_write/gather.rs) and grows the module's memory to what the export
    * takes: a first SVG export of a public sample came to 19 ms with it, 49 without (a PDF export made and dropped took 200
-   * to 700 ms of the dialog's time on 100,000 objects for a few ms of the export's, so PDF builds the index alone).
+   * to 700 ms of the dialog's time on 100,000 objects for a few ms of the export's, so PDF builds the index alone). For the
+   * page of Export EPSF (`page`) every layer is drawn there and dropped, which keeps the same tables and lookups for the
+   * page's first call (a first call came 0.5 to 1.6 ms slower than a warm one on public samples without them).
    * Nothing when there is no module or copy, or what exportPdfHeld turns away (an open symbol definition or viewport
    * annotations, no units); what the module hands over is dropped too. Edits after it patch the index or let it go.
    */
-  warmHeldExport(kind: "pdf" | "svg"): void {
+  warmHeldExport(kind: "pdf" | "svg" | "page"): void {
     if (this.openDef !== null || this.openAnno !== null) return;
     const units = this.info.units;
     if (typeof units !== "string" || !wasm.inUse()) return;
     const held = this.heldMirror();
     if (!held) return;
     if (kind === "pdf") wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
-    else wasm.call(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
+    else if (kind === "svg") wasm.call(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
+    else wasm.call(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
   }
 
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {

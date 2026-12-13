@@ -34,6 +34,10 @@
     "@rodeo.build/vwx": "0.2.0",
     "polygon-clipping": "0.15.7"
   },
+  "devDependencies": {
+    "@rodeo.build/eps": "0.1.1",
+    "@rodeo.build/emf": "0.1.1"
+  },
   "homepage": "https://rodeo.build",
   "repository": {
     "type": "git",

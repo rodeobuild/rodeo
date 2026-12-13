@@ -324,7 +324,7 @@ interface HeldPdf {
 /** A document whose module can make the PDF itself (the vwx package's Model). */
 interface HoldsPdf {
   exportPdfHeld(opts: object): HeldPdf | null;
-  warmHeldExport(kind: "pdf" | "svg"): void;
+  warmHeldExport(kind: "pdf" | "svg" | "page"): void;
 }
 
 /** Whether `doc` has HELD_MIN_OBJECTS objects, counted over its layers until it has. */
@@ -346,6 +346,17 @@ export function warmExportPdf(doc: VwxDocument): void {
   const holds = doc as unknown as Partial<HoldsPdf>;
   if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
   holds.warmHeldExport("pdf");
+}
+
+/**
+ * Readies the module for layersPage on `doc` while the Export EPSF dialog asks its version: its copy of the drawing, index,
+ * line types, hatches and fonts made now (warmHeldExport's page, which draws every layer and drops the page), so the page
+ * that follows goes to the module from its first call. Nothing for a drawing layersPageHeld leaves to the TypeScript.
+ */
+export function warmLayersPage(doc: VwxDocument): void {
+  const holds = doc as unknown as Partial<HoldsPdf>;
+  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
+  holds.warmHeldExport("page");
 }
 
 /**
@@ -562,6 +573,8 @@ export interface DrawnPage {
  * faded; objects of hidden classes are left out, as are drop shadows. Null when nothing is drawn.
  */
 export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale: number): DrawnPage | null {
+  const held = layersPageHeld(doc, layerIds, scale);
+  if (held !== undefined) return held;
   const classes = new Map(doc.classes().map((c): [number, ClassInfo] => [c.index, c]));
   const layers = doc.layers();
   const boxes: BBox[] = [];
@@ -591,6 +604,25 @@ export function layersPage(doc: VwxDocument, layerIds: readonly string[], scale:
     unwritten: ctx.text.unwritten,
     pictures: picturesOf(ctx, page.images),
   };
+}
+
+/** A document whose module can draw layersPage's page itself (the vwx package's Model). */
+interface HoldsLayersPage {
+  layersPageHeld(layerIds: readonly string[], scale: number, warmOnly: boolean): DrawnPage | null | undefined;
+}
+
+/**
+ * layersPage made in one call by vwx.wasm from its own copy of the drawing (pdf_write/gather.rs, operation 1116): the
+ * same page, its pictures and fonts too. It goes there only when that is faster: the module has the drawing's object
+ * index built (or kept and patched), and the drawing has HELD_MIN_OBJECTS objects. `always` sends it whatever the
+ * drawing (the checks). Undefined when the TypeScript makes the page: a document that isn't a Model, or anything the
+ * module hands over; null when nothing is drawn, as layersPage gives.
+ */
+export function layersPageHeld(doc: VwxDocument, layerIds: readonly string[], scale: number, always = false): DrawnPage | null | undefined {
+  const holds = doc as unknown as Partial<HoldsLayersPage>;
+  if (typeof holds.layersPageHeld !== "function") return undefined;
+  if (!always && !bigEnoughToHold(doc)) return undefined;
+  return holds.layersPageHeld(layerIds, scale, !always);
 }
 
 /** The specs of the extra fonts a page uses, by resource name (what a writer of another format needs to set them). */

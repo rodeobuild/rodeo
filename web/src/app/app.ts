@@ -16,7 +16,7 @@ import { askVersion, askVwxYear, fileVersion, keepFileVersion, lastVersion } fro
 import { withWasm } from "./formatWasm.ts";
 import { pageEmf } from "@rodeo.build/emf/write";
 import { pageEps } from "@rodeo.build/eps/write";
-import { layersPage, paperScale, exportPdf as toPdf, warmExportPdf, type DrawnPage } from "@rodeo.build/pdf/write";
+import { layersPage, paperScale, exportPdf as toPdf, warmExportPdf, warmLayersPage, type DrawnPage } from "@rodeo.build/pdf/write";
 import { exportSvgParts, warmExportSvg } from "@rodeo.build/svg/write";
 import { exportIfcParts, type IfcVersion } from "@rodeo.build/ifc/write";
 import { isIfcJsonHead } from "@rodeo.build/ifc/read";
@@ -4066,6 +4066,8 @@ export class App {
    */
   async exportEps(out: FileOut = download, ask = true): Promise<boolean> {
     try {
+      const session = store.session;
+      if (ask && session) warmWhileAsking(session, warmLayersPage);
       if (ask && (await askVersion("eps", "Export EPSF")) === null) return false;
       const page = this.exportPage();
       if (!page) return false;

@@ -13,7 +13,7 @@
 //! write.ts throws. Anything the module would give differently from the TypeScript (a group the file lacks, a read the
 //! TypeScript does by accident) is handed to the TypeScript with to_typescript.
 
-use super::pdf_text::{FontObject, PdfText, Piece, TextFonts};
+use super::pdf_text::{spec_value, FontObject, PdfText, Piece, TextFonts};
 use super::write_image::{picture_kind_of, pdf_image, Image};
 use super::util;
 use rodeo_format::{js, Obj, Value};
@@ -209,6 +209,8 @@ pub struct Ctx {
     image_names: HashMap<u64, Option<String>>,
     image_contents: HashMap<String, Vec<(Vec<u8>, Option<String>)>>,
     pub images: Vec<Image>,
+    /// every picture made so far, by XObject name, in the order made, with its bytes (the layers page's pictures)
+    picture_list: Vec<(String, Vec<u8>)>,
     page_images: Vec<String>,
     /// picturesLeftOut: by picture reference, with what each is
     left_out: Vec<(u64, String)>,
@@ -912,7 +914,9 @@ fn image_name(bytes: &[u8], r: u64, ctx: &mut Ctx) -> Res<Option<String>> {
             let name = match pdf_image(bytes)? {
                 Some(image) => {
                     ctx.images.push(image);
-                    Some(format!("Im{}", ctx.images.len()))
+                    let name = format!("Im{}", ctx.images.len());
+                    ctx.picture_list.push((name.clone(), bytes.to_vec()));
+                    Some(name)
                 }
                 None => None,
             };
@@ -1520,6 +1524,7 @@ fn new_ctx(data: &Data, shadows: bool, shadings_ok: bool, optional_content: bool
         image_names: HashMap::new(),
         image_contents: HashMap::new(),
         images: Vec::new(),
+        picture_list: Vec::new(),
         page_images: Vec::new(),
         left_out: Vec::new(),
         shadows,
@@ -1535,6 +1540,10 @@ fn new_ctx(data: &Data, shadows: bool, shadings_ok: bool, optional_content: bool
 pub struct Drawn {
     pub pages: Vec<Page>,
     pub images: Vec<Image>,
+    /// the pictures made, by name, in the order made (moved out of the drawing: nothing is copied)
+    pub pictures: Vec<(String, Vec<u8>)>,
+    /// the last page's extra fonts (its specs as the TypeScript's specsOf gives them), in the page's order
+    pub last_fonts: Vec<(String, Value)>,
     pub left_out: Vec<String>,
     pub used_groups: Vec<String>,
     pub unwritten: u64,
@@ -1554,9 +1563,15 @@ pub fn draw_pages(input: &Input) -> Res<Drawn> {
         pages.push(page);
     }
     let text_fonts = ctx.text.finish();
+    let last_fonts: Vec<(String, Value)> = match pages.last() {
+        Some(p) => p.fonts.iter().filter(|n| ctx.text.spec(n).is_some()).map(|n| (n.clone(), spec_value(&ctx.text, n))).collect(),
+        None => Vec::new(),
+    };
     Ok(Drawn {
         pages,
         images: std::mem::take(&mut ctx.images),
+        pictures: std::mem::take(&mut ctx.picture_list),
+        last_fonts,
         left_out: ctx.left_out.iter().map(|(_, k)| k.clone()).collect(),
         used_groups: ctx.used_groups.clone(),
         unwritten: ctx.text.unwritten,

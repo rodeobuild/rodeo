@@ -70,7 +70,7 @@ export function drawObjects(doc: VwxDocument, layerId: string, ids: readonly str
       if (prop === "viewports") return (l: string) => target.viewports(l).filter((vp) => picked.has(vp.id));
       // the module's exports read its own copy of the whole drawing: the TypeScript's, which reads the picked objects
       // above, makes the picture instead
-      if (prop === "exportSvgHeld" || prop === "exportPdfHeld" || prop === "warmHeldExport") return undefined;
+      if (prop === "exportSvgHeld" || prop === "exportPdfHeld" || prop === "layersPageHeld" || prop === "warmHeldExport") return undefined;
       const v: unknown = Reflect.get(target, prop, target);
       return typeof v === "function" ? v.bind(target) : v;
     },

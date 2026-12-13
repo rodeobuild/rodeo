@@ -65,7 +65,7 @@ export function withoutHidden(doc: VwxDocument): VwxDocument {
       if (prop === "model3d") return () => target.model3d().filter((m) => !hidden.has(m.objectId));
       // the module's export reads its own copy of the drawing, hidden objects and all: the TypeScript's, which reads
       // objects() above, makes it instead
-      if (prop === "exportPdfHeld" || prop === "exportSvgHeld" || prop === "warmHeldExport") return undefined;
+      if (prop === "exportPdfHeld" || prop === "exportSvgHeld" || prop === "layersPageHeld" || prop === "warmHeldExport") return undefined;
       const v: unknown = Reflect.get(target, prop, target);
       return typeof v === "function" ? v.bind(target) : v;
     },

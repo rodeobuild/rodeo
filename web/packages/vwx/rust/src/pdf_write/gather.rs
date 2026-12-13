@@ -871,6 +871,12 @@ fn gather(doc: &Doc, units: &str, opts: &Opts) -> R<Input> {
         Value::Arr(a) => a,
         _ => return Err(handed("the layers are not a list")),
     };
+    let classes = visibility_classes(doc)?;
+    gather_with(doc, &index, &layers, &classes, units, opts)
+}
+
+/// The visibility of each class, by index (a class without one is not listed, as the drawing's looks read it).
+fn visibility_classes(doc: &Doc) -> R<HashMap<u64, String>> {
     let class_list = match model_gather::classes(doc, &Value::Map(Vec::new()))? {
         Value::Arr(a) => a,
         _ => return Err(handed("the classes are not a list")),
@@ -881,11 +887,11 @@ fn gather(doc: &Doc, units: &str, opts: &Opts) -> R<Input> {
             classes.insert(js::map_key(num(c.get("index"))), v.to_string());
         }
     }
-    gather_with(doc, &index, &layers, &classes, units, opts)
+    Ok(classes)
 }
 
-fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], classes: &HashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
-    // every layer's list, by its layer's id (the index is in layer record order, as layers() lists them)
+/// The held drawing's object lists by layer id (the index is in layer record order, as layers() lists them).
+fn drawing_of<'v>(doc: &'v Doc, index: &'v Rc<Vec<R<Vec<Value>>>>) -> R<Drawing<'v>> {
     let t = &doc.tree;
     let mut lists: Vec<(String, Listed)> = Vec::with_capacity(index.len());
     for (k, list) in index.iter().enumerate() {
@@ -895,7 +901,68 @@ fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], clas
             Err(e) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
         }
     }
-    let drawing = Drawing::new(lists, index, doc);
+    Ok(Drawing::new(lists, index, doc))
+}
+
+/// gatherDrawData(doc, specs): the colours, fonts, line types, hatches, gradients and layer groups the specs draw with.
+fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
+    let tables = model_gather::tables(doc)?;
+    let hatches: Vec<(f64, Value)> = tables.hatches.iter().map(|(i, h)| (*i as f64, hatch_value(h))).collect();
+    let gradients: Vec<(f64, Vec<Stop>)> = tables
+        .gradients
+        .iter()
+        .map(|(i, stops)| (*i as f64, stops.iter().map(|s| Stop { at: s.at, color: s.color.clone(), midpoint: s.midpoint }).collect()))
+        .collect();
+    let mut colors: Vec<(f64, String)> = Vec::new();
+    let mut seen: HashMap<u64, ()> = HashMap::new();
+    let mut used = |i: f64, colors: &mut Vec<(f64, String)>| {
+        if seen.insert(js::map_key(i), ()).is_none() {
+            colors.push((i, doc.color(i)));
+        }
+    };
+    for (_, h) in &hatches {
+        used(num(h.get("background")), &mut colors);
+        for l in h.get("lines").as_arr().unwrap_or(&[]) {
+            used(num(l.get("color")), &mut colors);
+        }
+    }
+    for spec in specs {
+        let items = match spec {
+            PageSpec::Layer { items, .. } | PageSpec::View { items, .. } => items,
+        };
+        for item in items {
+            if let Some(a) = &item.attrs {
+                used(a.pen_fore, &mut colors);
+                used(a.fill_fore, &mut colors);
+                used(a.fill_back, &mut colors);
+            }
+            if let Some(s) = &item.shadow {
+                used(s.s.color, &mut colors);
+            }
+        }
+    }
+    let line_types = tables.line_types.clone();
+    let groups = layers
+        .iter()
+        .enumerate()
+        .map(|(order, l)| {
+            let name = [l.get("name"), l.get("title")].iter().find_map(|v| str_of(v).filter(|s| !s.is_empty())).unwrap_or("Layer").to_string();
+            Group { id: str_of(l.get("id")).unwrap_or("").to_string(), key: format!("L{}", order + 1), name, order: order as f64 }
+        })
+        .collect();
+    Ok(Data {
+        colors,
+        fonts: tables.fonts.clone(),
+        line_types,
+        hatch_grounds: hatches.iter().map(|(i, h)| (*i, num(h.get("background")))).collect(),
+        hatches,
+        gradients,
+        groups,
+    })
+}
+
+fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], classes: &HashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
+    let drawing = drawing_of(doc, index)?;
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 
@@ -923,60 +990,7 @@ fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], clas
         specs.push(view_spec(&drawing, &mut views, units, layers, view, classes, opts.include_hidden, &mut numbers)?);
     }
 
-    // gatherDrawData
-    let tables = model_gather::tables(doc)?;
-    let hatches: Vec<(f64, Value)> = tables.hatches.iter().map(|(i, h)| (*i as f64, hatch_value(h))).collect();
-    let gradients: Vec<(f64, Vec<Stop>)> = tables
-        .gradients
-        .iter()
-        .map(|(i, stops)| (*i as f64, stops.iter().map(|s| Stop { at: s.at, color: s.color.clone(), midpoint: s.midpoint }).collect()))
-        .collect();
-    let mut colors: Vec<(f64, String)> = Vec::new();
-    let mut seen: HashMap<u64, ()> = HashMap::new();
-    let mut used = |i: f64, colors: &mut Vec<(f64, String)>| {
-        if seen.insert(js::map_key(i), ()).is_none() {
-            colors.push((i, doc.color(i)));
-        }
-    };
-    for (_, h) in &hatches {
-        used(num(h.get("background")), &mut colors);
-        for l in h.get("lines").as_arr().unwrap_or(&[]) {
-            used(num(l.get("color")), &mut colors);
-        }
-    }
-    for spec in &specs {
-        let items = match spec {
-            PageSpec::Layer { items, .. } | PageSpec::View { items, .. } => items,
-        };
-        for item in items {
-            if let Some(a) = &item.attrs {
-                used(a.pen_fore, &mut colors);
-                used(a.fill_fore, &mut colors);
-                used(a.fill_back, &mut colors);
-            }
-            if let Some(s) = &item.shadow {
-                used(s.s.color, &mut colors);
-            }
-        }
-    }
-    let line_types = tables.line_types.clone();
-    let groups = layers
-        .iter()
-        .enumerate()
-        .map(|(order, l)| {
-            let name = [l.get("name"), l.get("title")].iter().find_map(|v| str_of(v).filter(|s| !s.is_empty())).unwrap_or("Layer").to_string();
-            Group { id: str_of(l.get("id")).unwrap_or("").to_string(), key: format!("L{}", order + 1), name, order: order as f64 }
-        })
-        .collect();
-    let data = Data {
-        colors,
-        fonts: tables.fonts.clone(),
-        line_types,
-        hatch_grounds: hatches.iter().map(|(i, h)| (*i, num(h.get("background")))).collect(),
-        hatches,
-        gradients,
-        groups,
-    };
+    let data = draw_data(doc, &specs, layers)?;
     Ok(Input { data, specs, paper: opts.paper, shadows: true, shadings_ok: true, optional_content: opts.version != "1.4", han_cn: false })
 }
 
@@ -1024,6 +1038,92 @@ fn export(doc: &Doc, units: &str, opts: &Opts) -> R<Value> {
         .set("unwritten", drawn.unwritten as f64)
         .set("leftOut", Value::Arr(drawn.left_out.iter().map(|k| Value::Str(k.clone())).collect()))
         .into())
+}
+
+/// layersPage(doc, layerIds, scale) from the held drawing (write.ts's layersPage): the given layers drawn together on one
+/// page at 1:`scale`, the area their drawings cover plus the margin. Each layer is gathered once: its items are the ones
+/// viewSpec gathers for the page (no class overrides, a ghosted layer's grayed), and the box is the union of the boxes
+/// of the layers that draw. Drawn with no shadows, no shading and no optional content, in Han JP unless the text wants
+/// CN. Null when nothing is drawn; the page's pictures and extra fonts come back as the TypeScript's do.
+fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64) -> R<Value> {
+    let index = index_of(doc, Some(units));
+    let layers = match model_gather::layers(doc, &Value::Map(Vec::new()))? {
+        Value::Arr(a) => a,
+        _ => return Err(handed("the layers are not a list")),
+    };
+    let classes = visibility_classes(doc)?;
+    let drawing = drawing_of(doc, &index)?;
+    let mut views = Views::new(doc)?;
+    let mut numbers = Numbers::default();
+
+    let mut boxes: Vec<BBox> = Vec::new();
+    let mut items: Vec<Item> = Vec::new();
+    for id in layer_ids {
+        // layers.find: the first layer under the id; one that isn't there is left out
+        let Some(layer) = layers.iter().find(|l| str_of(l.get("id")) == Some(id.as_str())) else { continue };
+        let (mut own, box_) = collect(&drawing, &mut views, units, layer, &classes, false, &mut numbers)?;
+        if let Some(b) = box_ {
+            if !own.is_empty() {
+                boxes.push(b);
+            }
+        }
+        if str_of(layer.get("visibility")) == Some("grayed") {
+            for item in own.iter_mut() {
+                item.grayed = true;
+            }
+        }
+        items.extend(own);
+    }
+    let Some(box_) = union_bounds(&boxes) else { return Ok(Value::Null) };
+    // a view with no area gathers no items (viewSpec), so its page is blank
+    let items = if is_finite_box(&box_) && box_.x1 > box_.x0 && box_.y1 > box_.y0 { items } else { Vec::new() };
+    let specs = vec![PageSpec::View { box_, scale, items }];
+    let data = draw_data(doc, &specs, &layers)?;
+    let mut input = Input { data, specs, paper: None, shadows: false, shadings_ok: false, optional_content: false, han_cn: false };
+    let mut drawn = write_draw::draw_pages(&input)?;
+    if drawn.wants_cn {
+        input.han_cn = true;
+        drawn = write_draw::draw_pages(&input)?;
+    }
+    let unwritten = drawn.unwritten;
+    let pictures = drawn.pictures;
+    let fonts = drawn.last_fonts;
+    let page = drawn.pages.into_iter().next().ok_or_else(|| handed("the drawing made no page"))?;
+    // picturesOf: the pictures the page draws, in the order they were made
+    let drawn_names: std::collections::HashSet<&str> = page.images.iter().map(|n| n.as_str()).collect();
+    let pictures: Vec<(Value, Value)> = pictures.into_iter().filter(|(n, _)| drawn_names.contains(n.as_str())).map(|(n, b)| (Value::Str(n), Value::Bytes(b))).collect();
+    Ok(Obj::new()
+        .set("width", page.width)
+        .set("height", page.height)
+        .set("content", page.content)
+        .set("states", Value::Map(page.states.into_iter().map(|(k, v)| (Value::Str(k), Value::Str(v))).collect()))
+        .set("images", page.images.len() as f64)
+        .set("fonts", Value::Map(fonts.into_iter().map(|(n, v)| (Value::Str(n), v)).collect()))
+        .set("unwritten", unwritten as f64)
+        .set("pictures", Value::Map(pictures))
+        .into())
+}
+
+/// Operation 1116: layersPage [heldId, units, layerIds, scale, warmOnly] -> the DrawnPage, or null when nothing is drawn.
+/// With warmOnly, a drawing whose object index is neither built nor patchable is handed to the TypeScript.
+pub fn layers_page_op(input: &Value) -> R<Value> {
+    let id = input.at(0).as_f64().ok_or_else(|| handed("the held id is not a number"))?;
+    let Some(units) = str_of(input.at(1)).map(|s| s.to_string()) else { return Err(handed("the drawing's units were not given")) };
+    let mut layer_ids: Vec<String> = Vec::new();
+    for v in input.at(2).as_arr().ok_or_else(|| handed("the layer ids are not a list"))? {
+        match v {
+            Value::Str(s) => layer_ids.push(s.clone()),
+            _ => return Err(handed("a layer id that is not a string")),
+        }
+    }
+    let scale = input.at(3).as_f64().ok_or_else(|| handed("the scale is not a number"))?;
+    let warm_only = matches!(input.at(4), Value::Bool(true));
+    with_doc(id, |doc| {
+        if warm_only && !index_is_cheap(doc, &units) {
+            return Err(handed("the module's object index of the drawing is neither built nor patchable"));
+        }
+        layers_page(doc, &units, &layer_ids, scale)
+    })
 }
 
 /// Operation 1113.

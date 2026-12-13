@@ -722,7 +722,7 @@ fn piece_value(p: &Piece) -> Value {
     Value::from(Obj::new().set("font", Value::Str(p.font.clone())).set("bytes", Value::Str(p.bytes.clone())).set("em", Value::Num(p.em)))
 }
 
-fn spec_value(pt: &PdfText, name: &str) -> Value {
+pub(crate) fn spec_value(pt: &PdfText, name: &str) -> Value {
     match pt.spec(name) {
         None => Value::Undefined,
         Some(Spec::Simple(face)) => {
