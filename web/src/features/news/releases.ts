@@ -31,7 +31,7 @@ export const RELEASES: readonly Release[] = [
 - Picture fills (plaster, timber, stone) draw their picture, repeated at its size and turned or mirrored as Vectorworks has it, where they were one flat colour.
 - Vectorworks 2010 drawings open as their page: layers at different scales sit where Vectorworks lays them out, so a plan and its title block are side by side. Dashed line styles and each text's font come in. Click a layer to work on it.
 - Files from Vectorworks 2009, 2011 and 2012 open when they are laid out as 2010's are, and otherwise say what differs.
-- Desktop app 0.3.1 is out, with layers reordering by dragging on Windows. It updates from inside the app.`,
+- Desktop app 0.3.2 is out with all of this, and with layers reordering by dragging on Windows. It updates from inside the app.`,
     "sheet",
   ),
   release(
