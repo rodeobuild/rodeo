@@ -17,7 +17,7 @@ import { parseDgn } from "@rodeo.build/dgn/read";
 import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { parseSvgFile } from "@rodeo.build/svg";
 import { parseHpgl } from "@rodeo.build/hpgl";
-import { parseDwf } from "@rodeo.build/dwf/read";
+import { parseDwf } from "@rodeo.build/dwf";
 import { dwgSource, parseDwg, type DwgDrawing } from "@rodeo.build/dwg/read";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { meshSolids } from "@rodeo.build/acis/solids";
@@ -241,6 +241,8 @@ async function readDwg(bytes: Uint8Array, name: string, images?: ReadonlyMap<str
     if (isDgnName(name)) await readDgnAhead(bytes, name);
     // HP-GL reads in hpgl.wasm once it has started (parseHpgl, below, then runs there)
     if (isHpglName(name)) await withWasm(import("@rodeo.build/hpgl"), "hpgl");
+    // a DWF or DWFx reads in dwf.wasm once it has started (parseDwf, below, then runs there)
+    if (isDwfName(name)) await withWasm(import("@rodeo.build/dwf"), "dwf");
     // an SVG big enough for svg.wasm to be worth fetching reads there (a 1.5 MB file in 250 ms against 533)
     if (isSvgName(name) && bytes.length >= SVG_MODULE_BYTES) await withWasm(import("@rodeo.build/svg"), "svg");
     // a DWG reads whole in dwg.wasm (about three times faster from AutoCAD 2004 on), fetched the first time, or by the

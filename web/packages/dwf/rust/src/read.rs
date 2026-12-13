@@ -2,6 +2,7 @@
 //! manifest lists its sections; each ePlot section's W2D drawn through its descriptor) or a DWFx (an OPC ZIP of XPS pages),
 //! step for step. readDwf's result, parseDwf's drawing and dwfDrawing's layouts give the TypeScript's values exactly.
 
+use crate::flat::entities_flat;
 use crate::jsx::{contains_ci, ends_ci, is_package_file, numbers_str};
 use crate::model::{count, skipped_value, Affine, Ent, Shape, Skipped, P};
 use crate::w2d::read_w2d;
@@ -82,7 +83,7 @@ fn page_value(p: &Page) -> Value {
         .set("source", p.source.as_str())
         .set("width", p.width)
         .set("height", p.height)
-        .set("entities", Value::Arr(p.entities.iter().map(Ent::value).collect()))
+        .set("entities", entities_flat(&p.entities))
         .set("skipped", skipped_value(&p.skipped))
         .set("layerNames", Value::Arr(p.layer_names.iter().map(|n| n.as_ref().map_or(Value::Undefined, |s| Value::Str(s.clone()))).collect()))
         .set("revision", p.revision.as_str());
@@ -637,7 +638,7 @@ fn bounds_of(entities: &[Ent]) -> Option<(f64, f64, f64, f64)> {
 pub fn dwf_drawing(r: &DwfRead, model: bool) -> Value {
     let empty = || Value::Arr(Vec::new());
     if model {
-        let entities = r.pages.first().map_or_else(empty, |p| Value::Arr(p.entities.iter().map(Ent::value).collect()));
+        let entities = r.pages.first().map_or_else(|| entities_flat(&[]), |p| entities_flat(&p.entities));
         return Obj::new()
             .set("entities", entities)
             .set("meshes", empty())
@@ -652,7 +653,7 @@ pub fn dwf_drawing(r: &DwfRead, model: bool) -> Value {
         .iter()
         .map(|p| {
             let paper = Obj::new()
-                .set("entities", Value::Arr(p.entities.iter().map(Ent::value).collect()))
+                .set("entities", entities_flat(&p.entities))
                 .set("meshes", empty())
                 .set("solids", empty())
                 .set("skipped", skipped_value(&p.skipped))

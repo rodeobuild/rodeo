@@ -4,6 +4,7 @@
 //! the modules give the same values to Rust programs.
 
 pub mod aci;
+pub mod flat;
 pub mod jsx;
 pub mod model;
 pub mod read;

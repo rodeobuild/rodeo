@@ -16,7 +16,7 @@ import { parseDgn } from "@rodeo.build/dgn/read";
 import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { gunzip } from "@rodeo.build/codecs";
 import { parseSvg } from "@rodeo.build/svg/read";
-import { dwfDrawing, readDwf } from "@rodeo.build/dwf/read";
+import { dwfDrawing } from "@rodeo.build/dwf/read";
 import { readEmf } from "@rodeo.build/emf/read";
 import { readWmf } from "@rodeo.build/emf/wmfRead";
 import { isIfcJsonHead, parseAnyIfc } from "@rodeo.build/ifc/read";
@@ -241,7 +241,7 @@ async function cad(id: "dwg" | "dgn" | "dxf" | "svg" | "hpgl" | "dwf", bytes: Ui
     notes.push("an HP-GL plot file");
   } else if (id === "dwf") {
     // the converter has no sheet layers to place, so the first sheet comes in as the model
-    const dwf = readDwf(bytes);
+    const dwf = (await withWasm(import("@rodeo.build/dwf"), "dwf")).readDwf(bytes);
     drawing = dwfDrawing(dwf, "model");
     notes.push(`a ${dwf.format === "dwfx" ? "DWFx" : "DWF"}${dwf.version ? ` ${dwf.version}` : ""} file`);
     if (dwf.pages.length > 1) notes.push(`its first sheet of ${dwf.pages.length}, "${dwf.pages[0].title}"`);

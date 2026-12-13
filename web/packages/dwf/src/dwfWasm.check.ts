@@ -15,7 +15,9 @@ import { differ, NO_WASM } from "@rodeo.build/format";
 import type { DxfDrawing } from "@rodeo.build/dxf/read";
 import { parseDwf as parseDwfTs, readDwf as readDwfTs } from "./read.ts";
 import { parsePathData } from "./dwfXps.ts";
-import { parseDwf, parseDwfWasm, readDwf, readDwfWasm } from "./index.ts";
+import { parseDwf, parseDwfWasm, readDwf, readDwfWasm, withHidden, withPages, type Raw } from "./index.ts";
+
+type Wire = Parameters<typeof withPages>[0];
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -58,9 +60,9 @@ function record(label: string, rust: Outcome, ts: Outcome): void {
 
 /** readDwf and parseDwf (both modes) of one file, read.ts's against dwf.wasm's. */
 function compareFile(file: Uint8Array, label: string): void {
-  record(label, run(() => wasm.strict(1, [file])), run(() => readDwfTs(file)));
+  record(label, run(() => withPages(wasm.strict(1, [file]) as Wire)), run(() => readDwfTs(file)));
   for (const mode of ["sheets", "model"] as const) {
-    record(`${label} (${mode})`, run(() => wasm.strict(0, [file, mode])), run(() => stripHidden(parseDwfTs(file, mode))));
+    record(`${label} (${mode})`, run(() => stripHidden(withHidden(wasm.strict(0, [file, mode]) as Raw))), run(() => stripHidden(parseDwfTs(file, mode))));
   }
 }
 
@@ -325,7 +327,7 @@ if (existsSync(folder)) {
     return [out, best];
   };
   const [ts, tsMs] = timed(() => run(() => readDwfTs(big)));
-  const [rust, rustMs] = timed(() => run(() => wasm.strict(1, [big])));
+  const [rust, rustMs] = timed(() => run(() => withPages(wasm.strict(1, [big]) as Wire)));
   record("big sheet", rust, ts);
   check(differ(rust, ts) === "" && "model" in ts, `a ${big.length.toLocaleString("en")} byte sheet of ${n.toLocaleString("en")} polylines reads the same (${entitiesOf(ts)} entities): TypeScript ${tsMs.toFixed(0)} ms, dwf.wasm ${rustMs.toFixed(0)} ms${"model" in ts ? "" : ` (both refused it: ${JSON.stringify(ts)})`}`);
 }
