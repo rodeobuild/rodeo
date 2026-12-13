@@ -83,6 +83,9 @@ struct Held {
     /// the drawing's tree and Doc, or the error building them gave, built on first use (with_doc) and dropped whenever
     /// the records change; it points into `store`, so it goes before the store is touched
     doc: Option<Box<Result<DocCache, String>>>,
+    /// the object index from before the drawing's last edits, with the records they changed, kept across them for the
+    /// next Doc to patch (model_index.rs's Prior)
+    prior: Option<crate::model_index::Prior>,
 }
 
 /// A held drawing's Links, Tree and Doc (model_doc.rs), kept between calls.
@@ -225,7 +228,7 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         .set("build", c.get("build").clone())
         .set("units", c.get("units").clone())
         .set("count", n as f64);
-    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, drawable, live: None, memo: Default::default(), doc: None });
+    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, drawable, live: None, memo: Default::default(), doc: None, prior: None });
     Ok(summary.into())
 }
 
@@ -283,7 +286,7 @@ pub fn open_records_op(input: &Value) -> Result<Value, String> {
     let bytes = input.at(2).as_bytes().ok_or_else(|| to_typescript("the records' bytes are not bytes"))?;
     let recs = records_of(&lengths, bytes)?;
     let n = recs.len();
-    keep(Held { id, used: tick(), store: Store::Records(recs), parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None });
+    keep(Held { id, used: tick(), store: Store::Records(recs), parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None });
     Ok(Value::Num(n as f64))
 }
 
@@ -311,8 +314,12 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
         let Some(e) = files.iter_mut().find(|e| e.id == id) else {
             return Err(to_typescript("the file was closed"));
         };
-        // the cached Doc points into the records: it goes before they are touched (see DocCache)
-        e.doc = None;
+        // the cached Doc points into the records: it goes before they are touched (see DocCache); its object index is
+        // kept across the edit, for the next Doc to patch where the records changed
+        let kept = match e.doc.take().map(|c| *c) {
+            Some(Ok(cache)) => crate::model_index::take_index(&cache.doc),
+            _ => None,
+        };
         let Store::Records(recs) = &mut e.store else {
             return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
         };
@@ -325,6 +332,13 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
             };
             end = stop;
         }
+        // a symbol definition or worksheet taken out: the index reads those from outside the layer, so it is built whole
+        let dirty = runs.iter().any(|&(start, del, _)| recs[start..start + del].iter().any(|r| matches!(r.get(crate::model_tree::TYPE_AT), Some(&16) | Some(&18))));
+        e.prior = match kept {
+            Some(Ok(built)) => Some(crate::model_index::Prior::of(built, &runs, dirty)),
+            Some(Err(prior)) => Some(prior.after(&runs, dirty)),
+            None => e.prior.take().map(|p| p.after(&runs, dirty)),
+        };
         // the added records in order, one group per splice; applied from the last splice back, so each start is as the
         // Model has it (the splices are where the records are before any applies)
         let mut groups: Vec<Vec<Vec<u8>>> = Vec::with_capacity(runs.len());
@@ -460,6 +474,10 @@ pub fn with_cached_doc<T>(id: f64, f: impl FnOnce(&crate::model_doc::Doc) -> Res
         e.used = tick();
         if e.doc.is_none() {
             let built = DocCache::build(e);
+            // the index kept from before the last edits goes to the new Doc, which patches it when first asked
+            if let Ok(c) = &built {
+                *c.doc.memo.prior.borrow_mut() = e.prior.take();
+            }
             e.doc = Some(Box::new(built));
         }
         match e.doc.as_deref() {

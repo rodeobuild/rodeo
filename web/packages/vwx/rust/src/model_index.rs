@@ -9,7 +9,7 @@
 //!        worksheet images are handed over. A plug-in, symbol instance or worksheet image whose walk the module hands to
 //!        the TypeScript (a definition that holds itself, a cell outside its grid) is answered as a hand-over marker
 //!        {id, type, handOver: true} in its place, and nothing under it is listed.
-//!   1092 indexCounts [heldId, units?]  -> {layers, objects, handOver}: builds the index of every layer and keeps it,
+//!   1092 indexCounts [heldId, units?]  -> {layers, objects, handOver, patched}: builds the index of every layer and keeps it,
 //!        answering only its counts (nothing crosses but three numbers). 1090 reads the kept index too.
 //!
 //! The index of every layer is built once per held drawing and units and kept in its Doc (DocMemo.index), which the
@@ -52,6 +52,8 @@ const MESH: u32 = 40;
 const MESH_FACE: u32 = 41;
 const DIMENSION: u32 = 63;
 const WORKSHEET_IMAGE: u32 = 56;
+/// a symbol definition record (model.ts SYMBOL_DEF)
+const SYMBOL_DEF: u32 = 16;
 const VIEWPORT: u32 = 122;
 const PLUGIN: u32 = T::PLUGIN;
 const DLVP_LAYER: u32 = 29;
@@ -546,37 +548,43 @@ fn marker(id: String, ty: u32) -> Value {
 /// then what it holds. A plug-in the module can't follow (anything in it handed to the TypeScript) is a marker in its
 /// place, with nothing under it listed.
 fn visit(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: usize, parent_id: Option<&str>, f: &Frame, units: Option<&str>) -> R<()> {
-    let t = &doc.tree;
-    let parent_ty = t.ty(parent);
-    for c in kids_of(t, parent) {
-        let ty = t.ty(c);
-        // a design-layer viewport's layer entries are data, and a mesh's faces are its data too
-        if ty == DLVP_LAYER || (ty == MESH_FACE && parent_ty == MESH) {
-            continue;
-        }
-        if not_in_plan(doc, parent, c)? {
-            continue;
-        }
-        if f.plan && !is_plan_part(doc, c)? {
-            continue;
-        }
-        let hidden = f.unlisted || unlisted_path(doc, parent, c)?;
-        if ty == PLUGIN {
-            let mut own = Vec::new();
-            match visit_one(doc, &mut own, layer_id, parent, parent_id, c, f, hidden, units) {
-                Ok(()) => out.extend(own),
-                Err(e) if is_to_typescript(&e) => {
-                    if !hidden {
-                        out.push(marker(t.guid(c), ty));
-                    }
-                }
-                Err(e) => return Err(e),
-            }
-        } else {
-            visit_one(doc, out, layer_id, parent, parent_id, c, f, hidden, units)?;
-        }
+    for c in kids_of(&doc.tree, parent) {
+        visit_kid(doc, out, layer_id, parent, parent_id, c, f, units)?;
     }
     Ok(())
+}
+
+/// visit's step for one object `c` directly in `parent`.
+#[allow(clippy::too_many_arguments)]
+fn visit_kid(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: usize, parent_id: Option<&str>, c: usize, f: &Frame, units: Option<&str>) -> R<()> {
+    let t = &doc.tree;
+    let ty = t.ty(c);
+    // a design-layer viewport's layer entries are data, and a mesh's faces are its data too
+    if ty == DLVP_LAYER || (ty == MESH_FACE && t.ty(parent) == MESH) {
+        return Ok(());
+    }
+    if not_in_plan(doc, parent, c)? {
+        return Ok(());
+    }
+    if f.plan && !is_plan_part(doc, c)? {
+        return Ok(());
+    }
+    let hidden = f.unlisted || unlisted_path(doc, parent, c)?;
+    if ty == PLUGIN {
+        let mut own = Vec::new();
+        match visit_one(doc, &mut own, layer_id, parent, parent_id, c, f, hidden, units) {
+            Ok(()) => out.extend(own),
+            Err(e) if is_to_typescript(&e) => {
+                if !hidden {
+                    out.push(marker(t.guid(c), ty));
+                }
+            }
+            Err(e) => return Err(e),
+        }
+        Ok(())
+    } else {
+        visit_one(doc, out, layer_id, parent, parent_id, c, f, hidden, units)
+    }
 }
 
 /// One object of a visit, `c` in `parent`: listed (unless `hidden`), then its expansion or what it holds.
@@ -837,31 +845,287 @@ pub(crate) fn layer_box(doc: &Doc<'_, '_>, layer_id: &str, units: Option<&str>) 
     Ok(b)
 }
 
-/// Model.objects(layerId) for the layer record `layer`, as the visitor gives it, with the markers of what is left out.
-fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> R<Vec<Value>> {
-    let layer_id = doc.tree.guid(layer);
+/// The last record under `i` (itself when it holds none): the records are in tree order, so `i` to it are its subtree.
+fn last_of(t: &Tree, i: usize) -> usize {
+    let mut i = i;
+    while let Some(&l) = t.children(i).last() {
+        i = l;
+    }
+    i
+}
+
+fn top_frame() -> Frame {
+    Frame { in_view: IDENTITY, crop: None, sheet: None, outer: Vec::new(), upright: false, plan: false, held: held_none(), unlisted: false }
+}
+
+/// What the index keeps of one layer to patch it after an edit (objectIndex.ts's Layer): its id, its records (the layer
+/// record and the last under it), and for each object directly in it, in visit order, its records (from the layer's)
+/// and where its objects start in the list. No runs when the list is an error.
+pub struct LayerRuns {
+    id: String,
+    start: usize,
+    end: usize,
+    runs: Vec<(usize, usize, usize)>,
+}
+
+/// The object index of every layer for some units, with what patching it needs.
+pub struct Built {
+    units: Option<String>,
+    lists: Rc<Vec<R<Vec<Value>>>>,
+    layers: Vec<LayerRuns>,
+    /// whether it was patched from the index before an edit rather than built whole (operation 1092 says)
+    patched: bool,
+}
+
+/// An index whose drawing has changed since it was built (held_doc.rs keeps it across the edit): the records that
+/// changed, [s, eb) as they were and [s, ea) as they are, and whether a record taken out was one the index reads from
+/// outside its layer (a symbol definition or a worksheet), which means building it whole.
+pub struct Prior {
+    built: Built,
+    s: usize,
+    eb: usize,
+    ea: usize,
+    dirty: bool,
+}
+
+impl Prior {
+    /// The index kept across an edit: `splices` as apply_splices takes them ([start, del, add], each start where the
+    /// records were before any applied), and whether one took out a symbol definition or a worksheet.
+    pub fn of(built: Built, splices: &[(usize, usize, usize)], dirty: bool) -> Prior {
+        let (s, eb, ea) = splice_range(splices);
+        Prior { built, s, eb, ea, dirty }
+    }
+
+    /// This one after a further edit.
+    pub fn after(self, splices: &[(usize, usize, usize)], dirty: bool) -> Prior {
+        let (s2, eb2, ea2) = splice_range(splices);
+        let unchanged = |s: usize, eb: usize, ea: usize| eb == s && ea == s;
+        let (s, eb, ea) = if unchanged(s2, eb2, ea2) {
+            (self.s, self.eb, self.ea)
+        } else if unchanged(self.s, self.eb, self.ea) {
+            (s2, eb2, ea2)
+        } else {
+            // the union of both edits' records as they were after the first, carried back before it and on after the second
+            let u = self.ea.max(eb2);
+            let s = self.s.min(s2);
+            let eb = (u + self.eb).checked_sub(self.ea);
+            let ea = (u + ea2).checked_sub(eb2);
+            match (eb, ea) {
+                (Some(eb), Some(ea)) if eb >= s && ea >= s => (s, eb, ea),
+                _ => return Prior { dirty: true, ..self },
+            }
+        };
+        Prior { built: self.built, s, eb, ea, dirty: self.dirty || dirty }
+    }
+}
+
+/// The records one apply_splices changes: [s, eb) before, [s, ea) after (empty when it changes none).
+fn splice_range(splices: &[(usize, usize, usize)]) -> (usize, usize, usize) {
+    let (Some(first), Some(last)) = (splices.first(), splices.last()) else { return (0, 0, 0) };
+    let del: usize = splices.iter().map(|r| r.1).sum();
+    let add: usize = splices.iter().map(|r| r.2).sum();
+    let s = first.0;
+    let eb = last.0 + last.1;
+    let ea = eb + add - del;
+    if eb == s && ea == s {
+        return (0, 0, 0);
+    }
+    (s, eb, ea)
+}
+
+/// Model.objects(layerId) for the layer record `layer`, as the visitor gives it, with the markers of what is left out,
+/// and the runs of its objects (LayerRuns).
+fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> (R<Vec<Value>>, LayerRuns) {
+    let t = &doc.tree;
+    let layer_id = t.guid(layer);
     let mut out = Vec::new();
-    let top = Frame { in_view: IDENTITY, crop: None, sheet: None, outer: Vec::new(), upright: false, plan: false, held: held_none(), unlisted: false };
-    visit(doc, &mut out, &layer_id, layer, None, &top, units)?;
-    Ok(out)
-}
-
-/// The index of every layer for `units`, built once and kept in the Doc (until the drawing's records change, or it is
-/// asked for in other units).
-/// Whether the drawing's object index for `units` is built and kept (index_of answers without building it).
-pub(crate) fn index_is_built(doc: &Doc<'_, '_>, units: &str) -> bool {
-    matches!(doc.memo.index.borrow().as_ref(), Some((u, _)) if u.as_deref() == Some(units))
-}
-
-pub(crate) fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<Value>>>> {
-    if let Some((u, idx)) = doc.memo.index.borrow().as_ref() {
-        if u.as_deref() == units {
-            return idx.clone();
+    let mut runs = Vec::new();
+    let top = top_frame();
+    let mut res = Ok(());
+    for c in kids_of(t, layer) {
+        runs.push((c - layer, last_of(t, c) - layer, out.len()));
+        res = visit_kid(doc, &mut out, &layer_id, layer, None, c, &top, units);
+        if res.is_err() {
+            break;
         }
     }
-    let built: Rc<Vec<R<Vec<Value>>>> = Rc::new(doc.layer_recs.iter().map(|&l| objects_of_layer(doc, l, units)).collect());
-    *doc.memo.index.borrow_mut() = Some((units.map(str::to_string), built.clone()));
-    built
+    let info = LayerRuns { id: layer_id, start: layer, end: last_of(t, layer), runs: if res.is_ok() { runs } else { Vec::new() } };
+    (res.map(|()| out), info)
+}
+
+/// objectIndex.ts's patch: the kept index after an edit, the one layer that held and holds every changed record
+/// revisited where it changed, each other layer kept (moved along when after the change). None when it must be built
+/// whole: the layers changed, the edit reaches outside one layer's objects or into a symbol definition or worksheet.
+fn patch(doc: &Doc<'_, '_>, prior: Prior, units: Option<&str>) -> Option<Built> {
+    let Prior { built, s, eb, ea, dirty } = prior;
+    if dirty || built.units.as_deref() != units || built.layers.len() != doc.layer_recs.len() {
+        return None;
+    }
+    let t = &doc.tree;
+    let delta = ea as isize - eb as isize;
+    let changed = eb > s || ea > s;
+    let mut at: Option<usize> = None;
+    if changed {
+        let last_before = (eb.max(1) - 1).max(s);
+        at = built.layers.iter().position(|p| p.start < s && last_before <= p.end);
+        let k = at?;
+        if built.layers.iter().enumerate().any(|(j, p)| j != k && p.start <= last_before && p.end >= s) {
+            return None;
+        }
+        for i in s..ea.min(t.data.len()) {
+            let mut r = Some(i);
+            while let Some(x) = r {
+                if matches!(t.ty(x), SYMBOL_DEF | WORKSHEET) {
+                    return None;
+                }
+                r = t.parent_of(x);
+            }
+        }
+    }
+    let mut lists: Vec<R<Vec<Value>>> = match Rc::try_unwrap(built.lists) {
+        Ok(v) => v,
+        Err(rc) => (*rc).clone(),
+    };
+    let mut layers = Vec::with_capacity(built.layers.len());
+    for (k, (p, &l)) in built.layers.into_iter().zip(doc.layer_recs.iter()).enumerate() {
+        if t.guid(l) != p.id {
+            return None;
+        }
+        let start = l;
+        let end = last_of(t, l);
+        if Some(k) == at {
+            if start != p.start || end as isize != p.end as isize + delta || (ea.max(1) - 1).max(s) > end {
+                return None;
+            }
+            let list = std::mem::replace(&mut lists[k], Ok(Vec::new()));
+            let (list, runs) = patch_layer(doc, p, l, list, s, ea, delta, units)?;
+            lists[k] = list;
+            layers.push(runs);
+        } else {
+            let shift = if p.start >= eb && changed { delta } else { 0 };
+            if start as isize != p.start as isize + shift || end as isize != p.end as isize + shift {
+                return None;
+            }
+            layers.push(LayerRuns { start, end, ..p });
+        }
+    }
+    Some(Built { units: built.units, lists: Rc::new(lists), layers, patched: true })
+}
+
+/// objectIndex.ts's patchLayer: layer `p` (record `l`) after an edit to the records [s, ea) inside it, which moved what
+/// follows by `delta`: the objects directly in it on either side keep their objects, those between are visited again.
+#[allow(clippy::too_many_arguments)]
+fn patch_layer(doc: &Doc<'_, '_>, p: LayerRuns, l: usize, list: R<Vec<Value>>, s: usize, ea: usize, delta: isize, units: Option<&str>) -> Option<(R<Vec<Value>>, LayerRuns)> {
+    let t = &doc.tree;
+    // a layer whose list was an error is built whole
+    let Ok(mut list) = list else { return Some(objects_of_layer(doc, l, units)) };
+    let start = p.start;
+    let kids = kids_of(t, l);
+    let runs = &p.runs;
+    let m = runs.len();
+    let rel = |i: usize| i - start;
+    let shifted = |x: usize| x as isize + delta;
+    // the objects before the change, as they were
+    let mut a = 0;
+    while a < kids.len() && a < m {
+        let c = kids[a];
+        let e = last_of(t, c);
+        if e >= s || runs[a].0 != rel(c) || runs[a].1 != rel(e) {
+            break;
+        }
+        a += 1;
+    }
+    // and after it, moved along
+    let mut b = 0;
+    while b < kids.len() - a && b < m - a {
+        let c = kids[kids.len() - 1 - b];
+        let r = runs[m - 1 - b];
+        if c < ea || shifted(r.0) != rel(c) as isize || shifted(r.1) != rel(last_of(t, c)) as isize {
+            break;
+        }
+        b += 1;
+    }
+    // every changed record is, and was, in the objects between: not the layer's own (its aux data)
+    let eb = (ea as isize - delta) as usize;
+    if ea > s && (a >= kids.len() - b || s < kids[a] || ea - 1 > last_of(t, kids[kids.len() - b - 1])) {
+        return None;
+    }
+    if eb > s && (a >= m - b || s < runs[a].0 + start || eb - 1 > runs[m - b - 1].1 + start) {
+        return None;
+    }
+    let from = if a < m { runs[a].2 } else { list.len() };
+    let to = if b > 0 { runs[m - b].2 } else { list.len() };
+    let layer_id = p.id.clone();
+    let top = top_frame();
+    let mut mid: Vec<Value> = Vec::new();
+    let mut out_runs: Vec<(usize, usize, usize)> = Vec::with_capacity(kids.len());
+    out_runs.extend_from_slice(&runs[..a]);
+    for &c in &kids[a..kids.len() - b] {
+        out_runs.push((rel(c), rel(last_of(t, c)), from + mid.len()));
+        if let Err(e) = visit_kid(doc, &mut mid, &layer_id, l, None, c, &top, units) {
+            // as building it whole would: the layer's list is the error
+            return Some((Err(e), LayerRuns { runs: Vec::new(), end: last_of(t, l), ..p }));
+        }
+    }
+    let moved = (from + mid.len()) as isize - to as isize;
+    for r in &runs[m - b..] {
+        out_runs.push(((r.0 as isize + delta) as usize, (r.1 as isize + delta) as usize, (r.2 as isize + moved) as usize));
+    }
+    list.splice(from..to, mid);
+    let end = last_of(t, l);
+    Some((Ok(list), LayerRuns { runs: out_runs, end, ..p }))
+}
+
+/// The index kept in the Doc, taken out of it (held_doc.rs keeps it across an edit): the built one, else the one kept
+/// from before that was never patched.
+pub fn take_index(doc: &Doc<'_, '_>) -> Option<Result<Built, Prior>> {
+    if let Some(b) = doc.memo.index.borrow_mut().take() {
+        return Some(Ok(b));
+    }
+    doc.memo.prior.borrow_mut().take().map(Err)
+}
+
+/// Whether the drawing's object index for `units` is built and kept (index_of answers without building it).
+pub(crate) fn index_is_built(doc: &Doc<'_, '_>, units: &str) -> bool {
+    matches!(doc.memo.index.borrow().as_ref(), Some(b) if b.units.as_deref() == Some(units))
+}
+
+/// Whether the index for `units` can be had without building it whole: built and kept, or kept from before an edit
+/// and patched now (then kept). A patch the edit doesn't allow leaves it unbuilt.
+pub(crate) fn index_is_cheap(doc: &Doc<'_, '_>, units: &str) -> bool {
+    if index_is_built(doc, units) {
+        return true;
+    }
+    let Some(prior) = doc.memo.prior.borrow_mut().take() else { return false };
+    match patch(doc, prior, Some(units)) {
+        Some(b) => {
+            *doc.memo.index.borrow_mut() = Some(b);
+            true
+        }
+        None => false,
+    }
+}
+
+/// The index of every layer for `units`, built once and kept in the Doc until the drawing's records change or it is
+/// asked for in other units; after an edit, the one kept from before it patched where possible (patch).
+pub(crate) fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<Value>>>> {
+    if let Some(b) = doc.memo.index.borrow().as_ref() {
+        if b.units.as_deref() == units {
+            return b.lists.clone();
+        }
+    }
+    // the index kept from before an edit, patched where the edit was; else built whole
+    let patched = doc.memo.prior.borrow_mut().take().and_then(|p| patch(doc, p, units));
+    let built = match patched {
+        Some(b) => b,
+        None => {
+            let (lists, layers): (Vec<_>, Vec<_>) = doc.layer_recs.iter().map(|&l| objects_of_layer(doc, l, units)).unzip();
+            Built { units: units.map(str::to_string), lists: Rc::new(lists), layers, patched: false }
+        }
+    };
+    let lists = built.lists.clone();
+    *doc.memo.index.borrow_mut() = Some(built);
+    lists
 }
 
 /// The units argument: the drawing's unit name, or None when it isn't given.
@@ -899,7 +1163,8 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                     objects += list.len();
                     handed += list.iter().filter(|o| matches!(field(o, "handOver"), Value::Bool(true))).count();
                 }
-                Ok(Obj::new().set("layers", idx.len() as f64).set("objects", objects as f64).set("handOver", handed as f64).into())
+                let patched = doc.memo.index.borrow().as_ref().is_some_and(|b| b.patched);
+                Ok(Obj::new().set("layers", idx.len() as f64).set("objects", objects as f64).set("handOver", handed as f64).set("patched", patched).into())
             })
         }
         1091 => {

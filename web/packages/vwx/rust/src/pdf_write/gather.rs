@@ -34,7 +34,7 @@ use crate::dview;
 use crate::markers::{marker_paths, MarkerPath};
 use crate::model_doc::{with_doc, Doc};
 use crate::model_gather;
-use crate::model_index::{index_is_built, index_of};
+use crate::model_index::{index_is_cheap, index_of};
 use crate::model_plan::{map_shape, with_containers};
 use crate::model_resources_list::{hatch_value, hatches_and_gradients};
 use crate::model_viewports::{view_value, Boxes, Views};
@@ -978,8 +978,8 @@ pub fn export_op(input: &Value) -> R<Value> {
     let opts = opts_of(input.at(2))?;
     let warm_only = matches!(input.at(2).get("warmOnly"), Value::Bool(true));
     with_doc(id, |doc| {
-        if warm_only && !index_is_built(doc, &units) {
-            return Err(handed("the module's object index of the drawing is not built"));
+        if warm_only && !index_is_cheap(doc, &units) {
+            return Err(handed("the module's object index of the drawing is neither built nor patchable"));
         }
         export(doc, &units, &opts)
     })

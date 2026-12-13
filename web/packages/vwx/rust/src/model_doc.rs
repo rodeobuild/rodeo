@@ -84,7 +84,9 @@ pub struct DocMemo {
     pub worksheets: std::cell::OnceCell<HashMap<u32, usize>>,
     pub names_map: std::cell::OnceCell<Value>,
     /// the object index of every layer, kept with the units its worksheet images were read in (model_index.rs)
-    pub index: std::cell::RefCell<Option<(Option<String>, std::rc::Rc<Vec<Result<Vec<Value>, String>>>)>>,
+    pub index: std::cell::RefCell<Option<crate::model_index::Built>>,
+    /// the index from before the drawing's last edits (held_doc.rs keeps it across them), patched by the next index_of
+    pub prior: std::cell::RefCell<Option<crate::model_index::Prior>>,
     /// every layer's walk without its listing (model_index.rs's walks_of), for the formula engine's index
     #[allow(clippy::type_complexity)]
     pub walks: std::cell::RefCell<Option<Result<std::rc::Rc<Vec<Vec<(bool, u32)>>>, String>>>,

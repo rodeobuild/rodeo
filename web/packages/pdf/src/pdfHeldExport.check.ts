@@ -193,8 +193,19 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   const viaExport: string[] = [];
   const got = exportPdf(doc, { notes: viaExport });
   if ("error" in want || differ(want.bytes, got) || JSON.stringify(viaExport) !== JSON.stringify(want.notes)) fail("the route: exportPdf differs from the TypeScript's");
+  // an edit to objects: the module's index is patched, and the export goes there
   s.moveObjects([doc.objects(doc.layers()[0]!.id)[0]!.id], 1, 1);
-  if (exportPdfHeld(doc, {}) !== null) fail("the route: an edited drawing went to the module before its index was built again");
+  const edited: string[] = [];
+  const afterEdit = exportPdfHeld(doc, { notes: edited });
+  const wantEdited = viaTs(doc, {});
+  if (afterEdit === null) fail("the route: a drawing edited after its index was built stayed in TypeScript");
+  else if ("error" in wantEdited || differ(wantEdited.bytes, afterEdit) || JSON.stringify(edited) !== JSON.stringify(wantEdited.notes)) fail("the route: the export after an edit differs");
+  // an edit the patch refuses (a class's visibility): the index isn't patchable, and the export stays in TypeScript
+  const cls = doc.classes()[0];
+  if (cls) {
+    s.setClassVisibility(cls.index, "grayed");
+    if (exportPdfHeld(doc, {}) !== null) fail("the route: a drawing whose index the patch can't follow went to the module");
+  }
   const small = madeUp(12, 20).doc as Model;
   exportPdfHeld(small, {}, true);
   if (exportPdfHeld(small, {}) !== null) fail("the route: a drawing under HELD_MIN_OBJECTS went to the module");
@@ -251,7 +262,7 @@ function best(n: number, f: () => void): number {
   }
   return b;
 }
-function timing(name: string, bytes: Uint8Array): void {
+function timing(name: string, bytes: Uint8Array, edits = false): void {
   // the TypeScript with its object index built (the editor has drawn the drawing), each export its own
   const a = openVwx(bytes, "a.vwx").doc as Model;
   for (const l of a.layers()) a.objects(l.id);
@@ -268,10 +279,35 @@ function timing(name: string, bytes: Uint8Array): void {
   const c = openVwx(bytes, "c.vwx").doc as Model;
   exportPdfHeld(c, {}, true);
   const warm = best(3, () => exportPdfHeld(c, {}, true));
-  console.log(`| ${name} | ${ts.toFixed(1)} | ${cold.toFixed(1)} | ${warm.toFixed(1)} |`);
+  // right after an edit (two objects moved): the TypeScript with its index patched, the module with its own patched
+  let tsEdit = NaN;
+  let rsEdit = NaN;
+  if (edits) {
+    const sa = openVwx(bytes, "a.vwx");
+    const da = sa.doc as Model;
+    const sc = openVwx(bytes, "c.vwx");
+    const dc = sc.doc as Model;
+    exportPdfHeld(dc, {}, true);
+    tsEdit = rsEdit = Infinity;
+    for (let k = 0; k < 3; k++) {
+      for (const [s, d, f] of [[sa, da, (x: Model) => writePdfTs(...drawPdf(x, {}))], [sc, dc, (x: Model) => exportPdfHeld(x, {})]] as const) {
+        const l = d.layers()[0]!.id;
+        s.moveObjects(d.objects(l).slice(500 + k, 502 + k).map((o) => o.id), 1, 1);
+        d.objects(l);
+        gc?.();
+        const t = performance.now();
+        const out = f(d);
+        const ms = performance.now() - t;
+        if (d === dc && out === null) fail(`${name}: the export after an edit stayed in TypeScript`);
+        if (d === da) tsEdit = Math.min(tsEdit, ms);
+        else rsEdit = Math.min(rsEdit, ms);
+      }
+    }
+  }
+  console.log(`| ${name} | ${ts.toFixed(1)} | ${cold.toFixed(1)} | ${warm.toFixed(1)} | ${tsEdit.toFixed(1)} | ${rsEdit.toFixed(1)} |`);
 }
-console.log("| drawing | exportPdf in TypeScript, index built, ms | module, copy and index made on the call | module, warm |");
-console.log("|---|---|---|---|");
+console.log("| drawing | exportPdf in TypeScript, index built, ms | module, copy and index made on the call | module, warm | after an edit: TypeScript | after an edit: module |");
+console.log("|---|---|---|---|---|---|");
 if (largest) timing("the largest sample", new Uint8Array(readFileSync(largest.path)));
 {
   const s = openVwx(blankDrawing("mm"), "big.vwx");
@@ -280,7 +316,7 @@ if (largest) timing("the largest sample", new Uint8Array(readFileSync(largest.pa
     if (k % 10 === 0) s.addObject(plan, { kind: "text", text: "Room " + k, at: { x: k, y: 0 }, height: 4 });
     else s.addObject(plan, { kind: "line", a: { x: k, y: 0 }, b: { x: k + 1, y: 1 } });
   }
-  timing("made-up, 100,000 objects", s.doc.toBytes());
+  timing("made-up, 100,000 objects", s.doc.toBytes(), true);
 }
 
 console.log(`${failures === 0 ? "ok" : "FAIL"}: ${compared} exports compared, ${handed} handed to the TypeScript, ${failures} failures`);

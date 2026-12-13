@@ -336,8 +336,9 @@ const HELD_MIN_OBJECTS = 300;
 /**
  * exportPdf made in one call by vwx.wasm from its own copy of the drawing (rust/src/pdf_write/gather.rs): the same
  * bytes and notes, with nothing gathered crossing over. It goes there only when that is faster: the module has the
- * drawing's object index built already (an edit drops it, and building it costs more than the TypeScript's whole
- * export, whose index the editor keeps up to date), and the drawing has HELD_MIN_OBJECTS objects. `always` sends it
+ * drawing's object index built, or kept from before an edit and patched where the edit was (model_index.rs), and the
+ * drawing has HELD_MIN_OBJECTS objects. Building the index whole costs more than the TypeScript's whole export, whose
+ * index the editor keeps, so a drawing whose index the module never built (just opened) stays in TypeScript. `always` sends it
  * whatever the drawing (the checks). Null when the TypeScript makes it: a document that isn't a Model, a version it
  * doesn't write (drawPdf says so), or anything the module hands over.
  */
