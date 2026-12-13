@@ -61,25 +61,34 @@ fn str_lit(s: &str) -> String {
 /// the point six places from the end and no trailing zeros, which is written here straight from k; otherwise
 /// JavaScript's own number text.
 fn num(v: f64) -> String {
+    let mut s = String::with_capacity(24);
+    push_num(&mut s, v);
+    s
+}
+
+/// `num` pushed onto `s`, with no string made for it (the scene's per-corner text is made this way).
+fn push_num(s: &mut String, v: f64) {
     if v.abs() < 5e-10 {
-        return "0".into();
+        s.push('0');
+        return;
     }
     let k = js::round(v * 1e6);
     // NaN and the infinities, and whole parts past 15 digits, take JavaScript's own text
     if !(k.abs() < 1e15) {
-        return js::num_to_string(k / 1e6);
+        js::push_num(s, k / 1e6);
+        return;
     }
     let n = k as i64;
     if n == 0 {
-        return "0".into();
+        s.push('0');
+        return;
     }
     let m = n.unsigned_abs();
     let (int, frac) = (m / 1_000_000, m % 1_000_000);
-    let mut s = String::with_capacity(24);
     if n < 0 {
         s.push('-');
     }
-    push_digits(&mut s, int, 1);
+    push_digits(s, int, 1);
     if frac != 0 {
         let mut f = frac;
         let mut width = 6;
@@ -88,9 +97,15 @@ fn num(v: f64) -> String {
             width -= 1;
         }
         s.push('.');
-        push_digits(&mut s, f, width);
+        push_digits(s, f, width);
     }
-    s
+}
+
+/// Pushes `sep` (", ") before an item of a comma list that is not its first (an item is never empty).
+fn sep(list: &mut String) {
+    if !list.is_empty() {
+        list.push_str(", ");
+    }
 }
 
 /// Pushes `n` as decimal digits, zero-padded to `width`.
@@ -226,32 +241,47 @@ struct Mat {
 }
 
 /// One mesh's corners, normals and texture coordinates, y up in metres (`Geometry` in write.ts).
+/// Each list is its items as text joined with ", ", built as they are added (no item string made apart from its join).
 struct Geo {
-    points: Vec<String>,
+    points: String,
+    /// how many points there are (the index of the next one)
+    npoints: usize,
     indices: Vec<usize>,
-    normals: Vec<String>,
-    st: Vec<String>,
+    normals: String,
+    st: String,
     lo: [f64; 3],
     hi: [f64; 3],
 }
 
 impl Geo {
     fn new() -> Geo {
-        Geo { points: Vec::new(), indices: Vec::new(), normals: Vec::new(), st: Vec::new(), lo: [f64::INFINITY; 3], hi: [f64::NEG_INFINITY; 3] }
+        Geo { points: String::new(), npoints: 0, indices: Vec::new(), normals: String::new(), st: String::new(), lo: [f64::INFINITY; 3], hi: [f64::NEG_INFINITY; 3] }
     }
 }
 
-/// Adds `m`'s triangles to `g`, corners shared within it (`addTriangles` in write.ts).
+/// Adds `m`'s triangles to `g`, corners shared within it (`addTriangles` in write.ts). Each corner's text is made into a
+/// buffer kept across the triangles, so a point, normal or texture coordinate costs no allocation of its own.
 fn add_triangles(g: &mut Geo, m: &Input, mat: &Mat, index: &mut FxMap<String, usize>) {
     let t = m.tri;
     let tris = t.len() / 9;
     let own = m.uvs.filter(|u| u.len() == tris * 6);
+    let mut corners: [String; 3] = [String::new(), String::new(), String::new()];
+    let mut normal = String::new();
     for i in 0..tris {
         let o = i * 9;
         let tv = |k: usize| t[o + k] as f64;
         // (x, z, -y) of each corner: z up becomes y up, in metres
         let p: [[f64; 3]; 3] = [0usize, 3, 6].map(|k| [tv(k) * M_PER_MM, tv(k + 2) * M_PER_MM, -tv(k + 1) * M_PER_MM]);
-        let corners: [String; 3] = [0, 1, 2].map(|k| format!("({}, {}, {})", num(p[k][0]), num(p[k][1]), num(p[k][2])));
+        for k in 0..3 {
+            corners[k].clear();
+            corners[k].push('(');
+            push_num(&mut corners[k], p[k][0]);
+            corners[k].push_str(", ");
+            push_num(&mut corners[k], p[k][1]);
+            corners[k].push_str(", ");
+            push_num(&mut corners[k], p[k][2]);
+            corners[k].push(')');
+        }
         // a triangle squashed to a line or point by the rounding draws nothing
         if corners[0] == corners[1] || corners[1] == corners[2] || corners[0] == corners[2] {
             continue;
@@ -262,7 +292,14 @@ fn add_triangles(g: &mut Geo, m: &Input, mat: &Mat, index: &mut FxMap<String, us
         let len = js::hypot3(n[0], n[1], n[2]);
         let len = if len == 0.0 || len.is_nan() { 1.0 } else { len };
         // the normal turned y up as the corners are
-        let normal = format!("({}, {}, {})", num(n[0] / len), num(n[2] / len), num(-n[1] / len));
+        normal.clear();
+        normal.push('(');
+        push_num(&mut normal, n[0] / len);
+        normal.push_str(", ");
+        push_num(&mut normal, n[2] / len);
+        normal.push_str(", ");
+        push_num(&mut normal, -n[1] / len);
+        normal.push(')');
         // the axis the face looks along most: the 3D view projects an image along it
         let an = [n[0].abs(), n[1].abs(), n[2].abs()];
         let (iu, iv) = if an[0] >= an[1] && an[0] >= an[2] {
@@ -273,12 +310,14 @@ fn add_triangles(g: &mut Geo, m: &Input, mat: &Mat, index: &mut FxMap<String, us
             (0, 1)
         };
         for k in 0..3 {
-            let at = match index.get(&corners[k]) {
+            let at = match index.get(corners[k].as_str()) {
                 Some(&a) => a,
                 None => {
-                    let a = g.points.len();
+                    let a = g.npoints;
+                    g.npoints += 1;
                     index.insert(corners[k].clone(), a);
-                    g.points.push(corners[k].clone());
+                    sep(&mut g.points);
+                    g.points.push_str(&corners[k]);
                     for ax in 0..3 {
                         g.lo[ax] = js::min(g.lo[ax], p[k][ax]);
                         g.hi[ax] = js::max(g.hi[ax], p[k][ax]);
@@ -287,16 +326,24 @@ fn add_triangles(g: &mut Geo, m: &Input, mat: &Mat, index: &mut FxMap<String, us
                 }
             };
             g.indices.push(at);
-            g.normals.push(normal.clone());
+            sep(&mut g.normals);
+            g.normals.push_str(&normal);
             if mat.file.is_none() {
                 continue;
             }
             // st is v up from the image's foot; the 3D view's box projection runs its v down from the top
+            sep(&mut g.st);
+            g.st.push('(');
             if let Some(own) = own {
-                g.st.push(format!("({}, {})", num(own[i * 6 + 2 * k] as f64), num(own[i * 6 + 2 * k + 1] as f64)));
+                push_num(&mut g.st, own[i * 6 + 2 * k] as f64);
+                g.st.push_str(", ");
+                push_num(&mut g.st, own[i * 6 + 2 * k + 1] as f64);
             } else {
-                g.st.push(format!("({}, {})", num(tv(3 * k + iu) / mat.size), num(-tv(3 * k + iv) / mat.size)));
+                push_num(&mut g.st, tv(3 * k + iu) / mat.size);
+                g.st.push_str(", ");
+                push_num(&mut g.st, -tv(3 * k + iv) / mat.size);
             }
+            g.st.push(')');
         }
     }
 }
@@ -318,14 +365,24 @@ fn mesh_prim(name: &str, g: &Geo, mat: &Mat, attrs: &[String], depth: usize) -> 
     let mut out = vec![format!("{pad}def Mesh {} (", str_lit(name)), format!("{pad}    prepend apiSchemas = [\"MaterialBindingAPI\"]"), format!("{pad})"), format!("{pad}{{")];
     out.push(p("uniform bool doubleSided = 1"));
     out.push(p(&format!("float3[] extent = [({}), ({})]", g.lo.map(num).join(", "), g.hi.map(num).join(", "))));
-    out.push(p(&format!("int[] faceVertexCounts = [{}]", vec!["3"; g.indices.len() / 3].join(", "))));
-    out.push(p(&format!("int[] faceVertexIndices = [{}]", g.indices.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(", "))));
-    out.push(p(&format!("normal3f[] normals = [{}] (", g.normals.join(", "))));
+    let mut counts = String::with_capacity(3 * (g.indices.len() / 3) + 2);
+    for _ in 0..g.indices.len() / 3 {
+        sep(&mut counts);
+        counts.push('3');
+    }
+    out.push(p(&format!("int[] faceVertexCounts = [{counts}]")));
+    let mut indices = String::with_capacity(8 * g.indices.len() + 2);
+    for &i in &g.indices {
+        sep(&mut indices);
+        push_digits(&mut indices, i as u64, 1);
+    }
+    out.push(p(&format!("int[] faceVertexIndices = [{indices}]")));
+    out.push(p(&format!("normal3f[] normals = [{}] (", g.normals)));
     out.push(p("    interpolation = \"faceVarying\""));
     out.push(p(")"));
-    out.push(p(&format!("point3f[] points = [{}]", g.points.join(", "))));
+    out.push(p(&format!("point3f[] points = [{}]", g.points)));
     if mat.file.is_some() {
-        out.push(p(&format!("texCoord2f[] primvars:st = [{}] (", g.st.join(", "))));
+        out.push(p(&format!("texCoord2f[] primvars:st = [{}] (", g.st)));
         out.push(p("    interpolation = \"faceVarying\""));
         out.push(p(")"));
     }
