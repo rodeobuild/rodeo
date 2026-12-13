@@ -77,7 +77,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 
 | Package | Export | Status | Ops | Pure? | Notes |
 |---|---|---|---|---|---|
-| 3ds | `export3ds` | routed | 2 (export3dsWasm) | no (takes VwxDocument) | Writer chunks in Rust. The TS builds the per-mesh keys, colours and triangle lists first. |
+| 3ds | `export3ds` | routed | 2 (export3dsWasm) | no (takes VwxDocument) | Writer chunks in Rust. The TS builds the per-mesh keys, colours and triangle lists first: about 2% of the module time at 100,000 boxes, so it stays in TS. Vertex keys written into one buffer (2026-12-13): 100,000 boxes 726 ms warm against 2,101 TS (921 before), bedlam-v2 190 against 616 (269 before). |
 | 3ds | `parse3ds` | routed | 0 | yes | Whole reader in Rust. |
 | 3ds | `parse3dsZip` | routed | 1 | yes | Zip of a 3DS with its pictures, whole read. |
 | 3ds | `threeds` | routed | 0, 1 (read); 2 (write) | no (write takes VwxDocument) | FormatLib. Reader is pure; writer goes through export3ds. |
@@ -180,7 +180,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | codecs | `tgaPng` | routed | 702 | yes | Always. |
 | codecs | `unfilterRows` | routed | 903 | yes | Gate: raw of 1,024 bytes or more. |
 | codecs | `zipFiles` | routed (deflated archives only) | 400 | yes | Stored archives stay TS (copy cost). |
-| collada | `colladaModelOf` | TypeScript only | none | yes | Builds the model (textures, pieces) from the document; op 4 only writes the XML. |
+| collada | `colladaModelOf` | TypeScript only | none | yes | Builds the model (textures, pieces) from the document; op 4 only writes the XML. Measured 2026-12-13: 21 ms of 1,352 at 100,000 boxes (1.5%), about 0 on bedlam-v2, so it stays in TS; the module call (crossing the model's objects) is the cost, not the gather. |
 | collada | `collada` | routed | 0 to 3 (read), 4 (write) | yes | FormatLib read and write both go to Rust. |
 | collada | `decodeCollada` | routed | 0, always | yes |  |
 | collada | `exportCollada` | routed | 4, always | yes | Model built in TS, XML text in Rust. |
@@ -238,7 +238,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | eps | `pageEps` | routed | op 4 (always) | yes | Whole page writer; pageEpsTs is the fallback. |
 | eps | `readEps` | routed | op 0 (always) | yes | Header and DSC comment scan. |
 | fbx | `fbxRecords` | TypeScript only | - | Yes | Whole-file FBX record tree; only the TS fallback (meshesOf) calls it. Public export. |
-| fbx | `exportFbx` | routed | 1 | Yes | Scene gathered in TS; op 1 writes the bytes. |
+| fbx | `exportFbx` | routed | 1 | Yes | Scene gathered in TS; op 1 writes the bytes. Measured 2026-12-13 and left in TS: the gather is 55 ms of about 670 ms at 100,000 boxes (8%; 4% on bedlam-v2, 35 ms of 350 ms in the module) and the rest is the crossing of the scene's objects and the writer, so moving the gather into Rust would save at most that share and cost a bit-exact port of its transforms. |
 | fbx | `fbx (const)` | routed | 0, 1 | Yes |  |
 | fbx | `parseFbx` | routed | 0 | Yes | TS fallback when no module. |
 | fcstd | `fcstd` | routed (document part only) | 0 (via documentOf) | no (async; OCCT loader passed in as load) | Document XML and views routed. Meshing through OCCT stays in TS. |
@@ -339,7 +339,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | obj | `exportObjFile` | routed | op 3 (via objFiles) | yes | Zip is made in TS by zipFiles. |
 | obj | `exportObjParts` | routed | op 3 (via objFiles) | yes |  |
 | obj | `obj` | routed | ops 0, 2 (read); op 3 (write) | yes | FormatLib. |
-| obj | `objFiles` | routed | op 3 when the module is in use | yes | Names, colours and pictures resolved in TS; lines in Rust. |
+| obj | `objFiles` | routed | op 3 when the module is in use | yes | Names, colours and pictures resolved in TS (1 to 14% of the module time); lines in Rust, face indices pushed as digits (2026-12-13): bedlam-v2 162 ms warm against 416 to 454 TS, 100,000 boxes 607 against 1,147. |
 | obj | `parseObj` | routed | op 0 (always) | yes (earcut, polygon-clipping in TS fallback) | Whole reader in Rust. |
 | obj | `parseObjZip` | routed | op 2 | yes | Zip with its .mtl and pictures. |
 | obj | `readObj` | routed | op 1 | yes | Same input; gives { file, materials }. |
@@ -433,7 +433,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | usd | `parseUsd` | routed | op 0 (always) | yes | Whole reader in Rust. |
 | usd | `parseUsda` | routed | op 1; TS when an asset callback is given | yes | Asset-backed layers stay in TS. |
 | usd | `usd` | routed | ops 0, 1 (read); 2, 3 (write) | yes | FormatLib. |
-| usd | `usdScene` | routed | op 2 when the module is in use | yes | usdPlan and textures are built in TS; the text comes from op 2. |
+| usd | `usdScene` | routed | op 2 when the module is in use | yes | usdPlan and textures are built in TS (1 to 6% of the module time). The writer pushes its text into buffers, not a format! per corner (2026-12-13; it was slower than TS on bedlam-v2, 815 ms against 667): bedlam-v2 373 ms warm against 698 TS, 100,000 boxes 1,638 against 4,643. Ladybug-sample (688 triangles, records) is 6 ms slower in the module; kept routed. |
 | usd | `usdzPackage` | routed | op 3 when the module is in use | yes | Zip of files in Rust. |
 | vox | `modelOf` | routed (adapter) | none; post-step on op 0 or 1 | yes | Per-rectangle loop in TS that makes two triangles per rectangle. |
 | vox | `readVox` | routed | op 0 (merge default); op 1 (merge false) | yes |  |
