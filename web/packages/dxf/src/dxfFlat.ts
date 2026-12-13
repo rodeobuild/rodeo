@@ -27,6 +27,7 @@ export interface FlatEntities {
   xy: Float64Array;
   nums: Float64Array;
   texts: string[];
+  fonts: string[];
   handles: string[];
   extras: DxfEntity[];
 }
@@ -37,6 +38,9 @@ const F_OPACITY = 2;
 const F_HANDLE = 4;
 const F_CLOSED = 8;
 const F_WEIGHT = 16;
+const F_FONT = 32;
+const F_WIDTH = 64;
+const F_OBLIQUE = 128;
 
 /** The style of one entity, with the keys walk.rs gives in its order: color, weight, lineType, index, opacity. */
 function styleOf(fl: number, color: number, index: number, weight: number, opacity: number): DxfStyle {
@@ -45,6 +49,11 @@ function styleOf(fl: number, color: number, index: number, weight: number, opaci
     return fl & F_OPACITY ? { color, weight: w, lineType: null, index, opacity } : { color, weight: w, lineType: null, index };
   }
   return fl & F_OPACITY ? { color, weight: w, lineType: null, opacity } : { color, weight: w, lineType: null };
+}
+
+/** The point at index `at` of xy (its x at 2 * at). */
+function pointOf(xy: Float64Array, at: number): Pt {
+  return { x: xy[2 * at]!, y: xy[2 * at + 1]! };
 }
 
 /** n points from xy, from the point at `from` (its x at 2 * from). */
@@ -61,6 +70,7 @@ export function entitiesOf(f: FlatEntities): DxfEntity[] {
   let ring = 0;
   let num = 0;
   let text = 0;
+  let font = 0;
   let handle = 0;
   let extra = 0;
   for (let i = 0; i < f.count; i++) {
@@ -98,8 +108,9 @@ export function entitiesOf(f: FlatEntities): DxfEntity[] {
         };
         num += 5;
         break;
-      case 4:
-        shape = {
+      case 4: {
+        // the keys in walk.rs's order: the six, then font, widthFactor and oblique when they are set
+        const t: { kind: "text"; at: Pt; text: string; height: number; rotation: number; hAlign: number; vAlign: number; font?: string; widthFactor?: number; oblique?: number } = {
           kind: "text",
           at: { x: f.nums[num]!, y: f.nums[num + 1]! },
           text: f.texts[text++]!,
@@ -109,7 +120,21 @@ export function entitiesOf(f: FlatEntities): DxfEntity[] {
           vAlign: f.nums[num + 5]!,
         };
         num += 6;
+        if (fl & F_FONT) t.font = f.fonts[font++]!;
+        if (fl & F_WIDTH) t.widthFactor = f.nums[num++]!;
+        if (fl & F_OBLIQUE) t.oblique = f.nums[num++]!;
+        shape = t;
         break;
+      }
+      case 6: {
+        const segments: [Pt, Pt][] = [];
+        for (let k = 0; k < n; k++) {
+          segments.push([pointOf(f.xy, pt), pointOf(f.xy, pt + 1)]);
+          pt += 2;
+        }
+        shape = { kind: "strokes", segments };
+        break;
+      }
       default: {
         const rings: Pt[][] = [];
         for (let r = 0; r < n; r++) {

@@ -608,7 +608,7 @@ fine = 0;
 timing = true;
 const big = makeFile(4000);
 const largest = sampleFiles.map((f) => ({ f, n: statSync(f).size })).sort((x, y) => y.n - x.n)[0];
-// the routed parseDxf (over WASM_MIN_BYTES, so the module) gives read.ts's drawing on the big file too
+// the routed parseDxf (over WASM_MIN_ENTITY_BYTES, so the module) gives read.ts's drawing on the big file too
 {
   const routedBig = norm(parseDxfRouted(big, new Map(), new Map()));
   const tsBig = norm(parseDxf(big, new Map(), new Map()));

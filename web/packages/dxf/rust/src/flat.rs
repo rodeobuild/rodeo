@@ -24,6 +24,10 @@ const F_OPACITY: u8 = 2;
 const F_HANDLE: u8 = 4;
 const F_CLOSED: u8 = 8;
 const F_WEIGHT: u8 = 16;
+/// A text with a font (in `fonts`), a width factor (a number after its six in `nums`), an oblique (likewise).
+const F_FONT: u8 = 32;
+const F_WIDTH: u8 = 64;
+const F_OBLIQUE: u8 = 128;
 
 /// A style the flat form takes: color, weight (or null), lineType null, then index and opacity when they are set, in
 /// walk.rs's order and no other key.
@@ -84,15 +88,16 @@ fn shape_code(s: &DxfShape) -> Option<u8> {
         DxfShape::Line { z: None, .. } => Some(1),
         DxfShape::Polyline { z: None, .. } => Some(2),
         DxfShape::Arc { radius_y: None, .. } => Some(3),
-        DxfShape::Text { font: None, width_factor: None, oblique: None, .. } => Some(4),
+        DxfShape::Text { .. } => Some(4),
         DxfShape::Fill { .. } => Some(5),
+        DxfShape::Strokes { .. } => Some(6),
         _ => None,
     }
 }
 
 /// A hasher for the short type and layer names (FxHash's mix): SipHash costs more than the lookups it serves.
 #[derive(Default)]
-struct NameHasher(u64);
+pub(crate) struct NameHasher(u64);
 
 impl std::hash::Hasher for NameHasher {
     fn write(&mut self, bytes: &[u8]) {
@@ -166,6 +171,7 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
     let mut xy: Vec<f64> = Vec::new();
     let mut nums: Vec<f64> = Vec::new();
     let mut texts: Vec<Value> = Vec::new();
+    let mut fonts: Vec<Value> = Vec::new();
     let mut handles: Vec<Value> = Vec::new();
     let mut extras: Vec<Value> = Vec::new();
 
@@ -245,9 +251,27 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
                 counts.push(0);
                 nums.extend_from_slice(&[center.x, center.y, *radius, *start_angle, *sweep_angle]);
             }
-            DxfShape::Text { at, height, rotation, h_align, v_align, .. } => {
+            DxfShape::Text { at, height, rotation, h_align, v_align, font, width_factor, oblique, .. } => {
                 counts.push(0);
                 nums.extend_from_slice(&[at.x, at.y, *height, *rotation, *h_align, *v_align]);
+                if let Some(font) = font {
+                    f |= F_FONT;
+                    fonts.push(Value::Str(font.clone()));
+                }
+                if let Some(w) = width_factor {
+                    f |= F_WIDTH;
+                    nums.push(*w);
+                }
+                if let Some(o) = oblique {
+                    f |= F_OBLIQUE;
+                    nums.push(*o);
+                }
+            }
+            DxfShape::Strokes { segments } => {
+                counts.push(segments.len() as u32);
+                for s in segments {
+                    xy.extend_from_slice(&[s[0].x, s[0].y, s[1].x, s[1].y]);
+                }
             }
             DxfShape::Fill { rings } => {
                 counts.push(rings.len() as u32);
@@ -281,6 +305,7 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
         .set("xy", Value::F64s(xy))
         .set("nums", Value::F64s(nums))
         .set("texts", Value::Arr(texts))
+        .set("fonts", Value::Arr(fonts))
         .set("handles", Value::Arr(handles))
         .set("extras", Value::Arr(extras))
         .into()

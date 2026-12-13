@@ -29,33 +29,61 @@ export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array
 }
 
 /**
- * The smallest input (the file, and its xref files, in characters or bytes) that dxf.wasm reads: the module wins warm at
- * every size, and on a first call from about 800 entities (about 60 KB of text); below it the module's first call still
- * costs more (its code is compiled as it runs: RUST-COVERAGE.md has the measurements).
+ * The smallest ENTITIES section (the file's and its xref files', see entitySectionSize) that dxf.wasm reads: the module wins
+ * warm at every size, and on a first call once the section is about 88 KB (the largest public file below it loses by about
+ * 1 ms, the smallest above it wins by 2 ms; RUST-COVERAGE.md has the measurements). Below it the module's first call costs
+ * more: its code is compiled as it runs.
  */
-export const WASM_MIN_BYTES = 64 * 1024;
+export const WASM_MIN_ENTITY_BYTES = 88 * 1024;
 
 /**
  * Reads a DXF drawing as read.ts's parseDxf does (see there): in dxf.wasm (operation 7, the flat answer, parseDxfWasm) when
  * the module is in use, the text or bytes and their xref files (if any) are known to the xref files, and the input is at
- * least WASM_MIN_BYTES; else in read.ts. The same drawing either way (dxfWalkWasm.check.ts compares them to the bit).
+ * least WASM_MIN_ENTITY_BYTES in its ENTITIES sections; else in read.ts. The same drawing either way (dxfWalkWasm.check.ts compares them to the bit).
  */
 export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
   if (typeof text === "string" || text instanceof Uint8Array) {
     const files = xrefFilesOf(xrefs, ["dxf"]);
-    if (files && inputSize(text, files) >= WASM_MIN_BYTES) {
-      const d = parseDxfWasm(text, xrefs, images);
-      if (d !== NO_WASM) return d;
+    if (files) {
+      let size = entitySectionSize(text);
+      for (const [, , data] of files) size += entitySectionSize(data);
+      if (size >= WASM_MIN_ENTITY_BYTES) {
+        const d = parseDxfWasm(text, xrefs, images);
+        if (d !== NO_WASM) return d;
+      }
     }
   }
   return parseDxfTs(text, xrefs, images);
 }
 
-/** The size of a file and its xref files (characters of text, bytes of bytes). */
-function inputSize(text: string | Uint8Array, files: [string, string, string | Uint8Array][]): number {
-  let n = text.length;
-  for (const [, , data] of files) n += data.length;
-  return n;
+/**
+ * The size of a file's ENTITIES section (characters, or bytes), from its name to its ENDSEC: the part the module speeds up.
+ * A file of mostly objects (dictionaries, layouts) is large but has little to draw, and is read faster in read.ts on a
+ * first call. Only the choice of route depends on it; both routes give the same drawing.
+ */
+function entitySectionSize(data: string | Uint8Array): number {
+  if (typeof data === "string") {
+    const i = data.indexOf("ENTITIES");
+    if (i < 0) return 0;
+    const j = data.indexOf("ENDSEC", i);
+    return (j < 0 ? data.length : j) - i;
+  }
+  const i = indexOfAscii(data, "ENTITIES", 0);
+  if (i < 0) return 0;
+  const j = indexOfAscii(data, "ENDSEC", i);
+  return (j < 0 ? data.length : j) - i;
+}
+
+/** The first place `s` (ASCII) occurs in the bytes at or after `from`, or -1. */
+function indexOfAscii(bytes: Uint8Array, s: string, from: number): number {
+  const first = s.charCodeAt(0);
+  for (let i = from; i <= bytes.length - s.length; i++) {
+    if (bytes[i] !== first) continue;
+    let k = 1;
+    while (k < s.length && bytes[i + k] === s.charCodeAt(k)) k++;
+    if (k === s.length) return i;
+  }
+  return -1;
 }
 
 /**

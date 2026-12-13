@@ -372,8 +372,8 @@ pub fn dxf_placements<S: Placeable>(entities: &[Placed<S>], scale: f64) -> Vec<P
         .iter()
         .map(|en| {
             let base = |shape: PlacedShape| Placement {
-                kind: en.kind.clone(),
-                layer: en.layer.clone(),
+                kind: en.kind.to_string(),
+                layer: en.layer.to_string(),
                 style: en.style.in_mm(scale),
                 shape,
                 filled: false,
@@ -513,8 +513,8 @@ impl Drawing for ProbeWalk {
         match shape {
             None => self.skip(kind),
             Some(shape) => self.entities.push(Placed {
-                kind: kind.to_string(),
-                layer: layer.to_string(),
+                kind: kind.to_string().into(),
+                layer: layer.to_string().into(),
                 shape,
                 style: style.clone(),
                 ids: Ids::default(),
@@ -617,8 +617,8 @@ fn style_value(s: &ProbeEntityStyle) -> Value {
 fn placed_value(p: &Placed<ProbeEntityStyle>) -> Value {
     Value::from(
         Value::obj()
-            .set("type", p.kind.as_str())
-            .set("layer", p.layer.as_str())
+            .set("type", p.kind.to_string())
+            .set("layer", p.layer.to_string())
             .set("shape", shape_value(&p.shape))
             .set("style", style_value(&p.style)),
     )
@@ -697,8 +697,8 @@ fn placement_value(p: &Placement<ProbeEntityStyle>) -> Value {
         PlacedShape::Text { at, text, height } => Value::obj().set("kind", "text").set("at", pt(*at)).set("text", text.as_str()).set("height", *height),
     };
     let mut o = Value::obj()
-        .set("type", p.kind.as_str())
-        .set("layer", p.layer.as_str())
+        .set("type", p.kind.to_string())
+        .set("layer", p.layer.to_string())
         .set("style", style_value(&p.style));
     // read.ts gives a fill {...base, filled: true, shape, ...}: filled comes before the shape
     if p.filled {
@@ -825,8 +825,8 @@ pub fn call(op: u32, args: &Value) -> Result<Value, String> {
             let mut entities: Vec<Placed<ProbeEntityStyle>> = Vec::new();
             for en in arr(input.get("entities"), "entities")? {
                 entities.push(Placed {
-                    kind: text(en.get("type"), "a type")?.to_string(),
-                    layer: text(en.get("layer"), "a layer")?.to_string(),
+                    kind: text(en.get("type"), "a type")?.to_string().into(),
+                    layer: text(en.get("layer"), "a layer")?.to_string().into(),
                     shape: shape_of(en.get("shape"))?,
                     style: style_of(en.get("style"))?,
                     ids: Ids::default(),

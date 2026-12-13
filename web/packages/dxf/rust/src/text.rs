@@ -17,6 +17,7 @@ use crate::read::{Entry, Pair};
 use crate::tables::{aci_color, xdata_value, TextStyle};
 use crate::johab::{johab_char, JohabDecoder};
 use crate::xclip::{DxfShape, Pt};
+use std::rc::Rc;
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::value::Obj;
@@ -106,8 +107,9 @@ pub struct Attribute {
 /// One drawn entity (read.ts's DxfEntity before its layer and style are checked): what push adds to w.entities.
 #[derive(Clone, Debug)]
 pub struct Placed<S> {
-    pub kind: String,
-    pub layer: String,
+    /// the entity's type and layer names, interned by the walk (one allocation per distinct name, not per entity)
+    pub kind: Rc<str>,
+    pub layer: Rc<str>,
     pub shape: DxfShape,
     pub style: S,
     pub ids: Ids,
@@ -156,7 +158,7 @@ fn push<S: Clone>(w: &mut TextWalk<'_, S>, kind: &str, layer: &str, shape: Optio
         None => skip(w, kind),
         Some(shape) => {
             let ids = ids.cloned().unwrap_or_else(|| w.current_ids.clone());
-            w.entities.push(Placed { kind: kind.to_string(), layer: layer.to_string(), shape, style: style.clone(), ids, attribute: attribute.cloned() });
+            w.entities.push(Placed { kind: kind.to_string().into(), layer: layer.to_string().into(), shape, style: style.clone(), ids, attribute: attribute.cloned() });
         }
     }
 }
@@ -567,7 +569,7 @@ pub fn underlay<S: Colour>(w: &mut TextWalk<'_, S>, m: &Affine, e: &Entry, layer
         outline = polyline_shape(m, &world, true);
         if let Some(shape) = &outline {
             let ids = w.current_ids.clone();
-            w.entities.push(Placed { kind: e.kind.clone(), layer: layer.to_string(), shape: shape.clone(), style: style.clone(), ids, attribute: None });
+            w.entities.push(Placed { kind: e.kind.clone().into(), layer: layer.to_string().into(), shape: shape.clone(), style: style.clone(), ids, attribute: None });
         }
     }
     w.underlay_frames.push(UnderlayFrame {
@@ -1049,7 +1051,7 @@ fn style_value(s: &ProbeStyle) -> Value {
 }
 
 fn placed_value(p: &Placed<ProbeStyle>) -> Value {
-    let o = Value::obj().set("type", p.kind.as_str()).set("layer", p.layer.as_str()).set("shape", text_shape_value(&p.shape)).set("style", style_value(&p.style));
+    let o = Value::obj().set("type", p.kind.to_string()).set("layer", p.layer.to_string()).set("shape", text_shape_value(&p.shape)).set("style", style_value(&p.style));
     let mut o = ids_value(&p.ids, o);
     if let Some(a) = &p.attribute {
         let attr = Value::obj()

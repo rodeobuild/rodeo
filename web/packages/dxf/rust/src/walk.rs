@@ -26,7 +26,10 @@ use crate::tables::{aci_color, xdata_value, LineType, Tables};
 use crate::text::{self, box_text_of, ids_of, own_of, Attribute, Colour, Ids, Placed, TextWalk, UnderlayFrame};
 use crate::xclip::{clip_entities, DxfShape};
 use rodeo_format::js;
+use crate::flat::NameHasher;
 use std::borrow::Cow;
+use std::collections::HashMap;
+use std::hash::BuildHasherDefault;
 use std::rc::Rc;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Key, Obj, Value};
@@ -175,6 +178,8 @@ pub struct Walk<'a> {
     lights: Vec<Value>,
     /// the picture and solid bytes given back so far (see MAX_SHARED_BYTES)
     shared: usize,
+    /// the entity type and layer names the walk has made, each once (see intern)
+    names: HashMap<String, Rc<str>, BuildHasherDefault<NameHasher>>,
 }
 
 static NO_MATERIALS: std::sync::OnceLock<Ordered<Material>> = std::sync::OnceLock::new();
@@ -274,9 +279,20 @@ impl<'a> Walk<'a> {
             solids: Vec::new(),
             rays: Vec::new(),
             current: None,
+            names: HashMap::default(),
             lights: Vec::new(),
             shared: 0,
         }
+    }
+
+    /// A name as the entities hold it: one allocation the first time a walk sees it, then a shared Rc.
+    fn intern(&mut self, name: &str) -> Rc<str> {
+        if let Some(r) = self.names.get(name) {
+            return r.clone();
+        }
+        let r: Rc<str> = Rc::from(name);
+        self.names.insert(name.to_string(), r.clone());
+        r
     }
 
     fn skip(&mut self, kind: &str) {
@@ -285,7 +301,7 @@ impl<'a> Walk<'a> {
     }
 
     /// read.ts's push: a drawn entity, or a skip when there is no shape; its ids are `ids` or the current entry's.
-    fn push_with(&mut self, kind: &str, layer: &str, shape: Option<DxfShape>, style: &Value, attribute: Option<&Attribute>, ids: Option<Ids>) -> Result<(), String> {
+    fn push_with(&mut self, kind: &str, layer: &str, shape: Option<DxfShape>, style: Value, attribute: Option<&Attribute>, ids: Option<Ids>) -> Result<(), String> {
         match shape {
             None => self.skip(kind),
             Some(shape) => {
@@ -293,13 +309,14 @@ impl<'a> Walk<'a> {
                     self.share(bytes.len())?;
                 }
                 let ids = ids.unwrap_or_else(|| ids_of(self.current));
-                self.entities.push(Placed { kind: kind.to_string(), layer: layer.to_string(), shape, style: style.clone(), ids, attribute: attribute.cloned() });
+                let (kind, layer) = (self.intern(kind), self.intern(layer));
+                self.entities.push(Placed { kind, layer, shape, style: style.clone(), ids, attribute: attribute.cloned() });
             }
         }
         Ok(())
     }
 
-    fn push(&mut self, kind: &str, layer: &str, shape: Option<DxfShape>, style: &Value) -> Result<(), String> {
+    fn push(&mut self, kind: &str, layer: &str, shape: Option<DxfShape>, style: Value) -> Result<(), String> {
         self.push_with(kind, layer, shape, style, None, None)
     }
 
@@ -386,7 +403,7 @@ impl<'a> Drawing for Walk<'a> {
     }
     fn push(&mut self, kind: &str, layer: &str, shape: Option<DxfShape>, style: &Value) {
         // a multiline's or leader's shapes carry no pictures, so this cannot fail
-        let _ = Walk::push(self, kind, layer, shape, style);
+        let _ = Walk::push(self, kind, layer, shape, style.clone());
     }
     fn has_block(&self, name: &str) -> bool {
         self.blocks.get(name).is_some()
@@ -738,7 +755,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
         "POINT" => {
             let at = pt_of(e, 10.0);
             let shape = with_z(at.map(|at| DxfShape::Point { at: apply_pt(&place.m, at), z: None }), &[z_in(&place.m3, point3_of(e, 10.0))]);
-            w.push(kind, &layer, shape, &style)
+            w.push(kind, &layer, shape, style)
         }
         "LINE" | "3DLINE" => {
             let a = pt_of(e, 10.0);
@@ -747,7 +764,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 (Some(a), Some(b)) => line_shape(&m, a, b),
                 _ => None,
             };
-            w.push(kind, &layer, with_z(shape, &[z_in(&place.m3, point3_of(e, 10.0)), z_in(&place.m3, point3_of(e, 11.0))]), &style)?;
+            w.push(kind, &layer, with_z(shape, &[z_in(&place.m3, point3_of(e, 10.0)), z_in(&place.m3, point3_of(e, 11.0))]), style.clone())?;
             if kind == "LINE" && a.is_some() && b.is_some() {
                 thicken(w, place, e, &layer, &style, &[point3_of(e, 10.0), point3_of(e, 11.0)], false, None, ocs3_of(e).as_ref())?;
             }
@@ -780,7 +797,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             }
             let closed = flags & 1 == 1;
             if let Some(fitted) = fitted_curve(&m, e, kids, closed) {
-                return w.push(kind, &layer, Some(fitted), &style);
+                return w.push(kind, &layer, Some(fitted), style);
             }
             let mut verts: Vec<Vertex> = Vec::new();
             let mut heights: Vec<f64> = Vec::new();
@@ -796,7 +813,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             }
             if flags & 8 != 0 {
                 let shape = polyline_shape_of(&m, &trace_points(&verts, closed), closed);
-                return w.push(kind, &layer, with_z(shape, &heights), &style);
+                return w.push(kind, &layer, with_z(shape, &heights), style);
             }
             let parts = polyline_parts(&m, &verts, closed, unit_mm(w.insunits), num_of(e, 370.0, -1.0) < 0.0);
             push_polyline(w, e, &layer, parts, &style)?;
@@ -815,7 +832,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 outline.pop();
             }
             let shape = if outline.len() >= 3 { Some(DxfShape::Fill { rings: vec![outline.iter().map(|p| apply_pt(&m, *p)).collect()] }) } else { None };
-            w.push(kind, &layer, shape, &style)?;
+            w.push(kind, &layer, shape, style.clone())?;
             if outline.len() >= 3 && num_of(e, 39.0, 0.0) != 0.0 {
                 let o = ocs3_of(e);
                 let base: Vec<Pt3> = outline.iter().map(|p| ocs_pt3(o.as_ref(), *p, ocs_elevation(e))).collect();
@@ -843,8 +860,8 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             }
             Ok(())
         }
-        "SPLINE" => w.push(kind, &layer, shape_from(&spline_shape(&m, e, None)), &style),
-        "HELIX" => w.push(kind, &layer, shape_from(&spline_shape(&m, &helix_spline(e), Some(&place.m3))), &style),
+        "SPLINE" => w.push(kind, &layer, shape_from(&spline_shape(&m, e, None)), style),
+        "HELIX" => w.push(kind, &layer, shape_from(&spline_shape(&m, &helix_spline(e), Some(&place.m3))), style),
         "RAY" | "XLINE" => {
             let at = pt_of(e, 10.0);
             let dir = pt_of(e, 11.0);
@@ -864,7 +881,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             }
             for part in parts {
                 let ps = mline_part_style(w, e, place, &style, sty.as_ref(), part.element);
-                w.push(kind, &layer, Some(part.shape), &ps)?;
+                w.push(kind, &layer, Some(part.shape), ps)?;
             }
             Ok(())
         }
@@ -874,14 +891,14 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 w.skip(kind);
             }
             for s in shapes {
-                w.push(kind, &layer, Some(s), &style)?;
+                w.push(kind, &layer, Some(s), style.clone())?;
             }
             Ok(())
         }
         "LEADER" => {
             let pts = e.pairs.iter().filter(|p| p.code == 10.0).count();
             let shape = if pts >= 2 { polyline_shape_of(&m, &trace_points(&lw_vertices(e, false), false), false) } else { None };
-            w.push(kind, &layer, shape, &style)
+            w.push(kind, &layer, shape, style)
         }
         "MULTILEADER" => crate::leader::multileader(w, place, &m, e, &layer, &style),
         "DIMENSION" | "ARC_DIMENSION" | "LARGE_RADIAL_DIMENSION" => dimension(w, place, &m, e, &layer, &style),
@@ -892,7 +909,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 Some(c) if r > 0.0 => curve_on(&m, c, Pt { x: r, y: 0.0 }, Pt { x: 0.0, y: r }, 0.0, TWO_PI),
                 _ => None,
             };
-            w.push(kind, &layer, shape, &style)?;
+            w.push(kind, &layer, shape, style.clone())?;
             if let Some(c) = c {
                 if r > 0.0 && num_of(e, 39.0, 0.0) != 0.0 {
                     let plan = arc_samples(c, r, 0.0, TWO_PI);
@@ -912,7 +929,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 Some(c) if r > 0.0 => curve_on(&m, c, Pt { x: r, y: 0.0 }, Pt { x: 0.0, y: r }, start * DEG, span),
                 _ => None,
             };
-            w.push(kind, &layer, shape, &style)?;
+            w.push(kind, &layer, shape, style.clone())?;
             if let Some(c) = c {
                 if r > 0.0 && span > 0.0 && num_of(e, 39.0, 0.0) != 0.0 {
                     let plan = arc_samples(c, r, start * DEG, span);
@@ -937,7 +954,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 (Some(c), Some(major)) => curve_on(&m, c, major, Pt { x: -major.y * ratio, y: major.x * ratio }, t0, span),
                 _ => None,
             };
-            w.push(kind, &layer, shape, &style)
+            w.push(kind, &layer, shape, style)
         }
         "TEXT" | "MTEXT" => w.add_text(&m, e, &layer, &style, None),
         "ATTRIB" => {
@@ -970,11 +987,11 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 if let Some(g) = gradient {
                     s = with(&s, "gradient", crate::shapes_probe::gradient_value(&g));
                 }
-                w.push(kind, &layer, Some(DxfShape::Fill { rings }), &s)
+                w.push(kind, &layer, Some(DxfShape::Fill { rings }), s)
             }
             HatchOut::Pattern { shape } => {
                 let s = with(&style, "lineType", Value::Null);
-                w.push(kind, &layer, shape, &s)
+                w.push(kind, &layer, shape, s)
             }
         },
         "WIPEOUT" => {
@@ -1030,11 +1047,11 @@ fn push_polyline(w: &mut Walk<'_>, e: &Entry, layer: &str, parts: PolylineParts,
         _ => given.clone(),
     };
     if parts.parts.is_empty() {
-        return w.push(&e.kind, layer, None, &style);
+        return w.push(&e.kind, layer, None, style);
     }
     for shape in parts.parts {
         let s = if matches!(shape, DxfShape::Fill { .. }) { with(&style, "lineType", Value::Null) } else { style.clone() };
-        w.push(&e.kind, layer, Some(shape), &s)?;
+        w.push(&e.kind, layer, Some(shape), s)?;
     }
     Ok(())
 }
@@ -1105,7 +1122,7 @@ fn ole_frame(w: &mut Walk<'_>, m: &Affine, e: &Entry, layer: &str, style: &Value
                 contrast: None,
                 transparent: None,
             };
-            w.push(&e.kind, layer, Some(shape), style)
+            w.push(&e.kind, layer, Some(shape), style.clone())
         }
     }
 }
@@ -1263,7 +1280,7 @@ fn draw_rays(w: &mut Walk<'_>) {
     for (r, seg) in kept.into_iter().zip(lines) {
         match seg {
             None => w.skip(&r.kind),
-            Some([a, b]) => w.entities.push(Placed { kind: r.kind, layer: r.layer, shape: DxfShape::Line { a, b, z: None }, style: r.style, ids: Ids::default(), attribute: None }),
+            Some([a, b]) => w.entities.push(Placed { kind: r.kind.into(), layer: r.layer.into(), shape: DxfShape::Line { a, b, z: None }, style: r.style, ids: Ids::default(), attribute: None }),
         }
     }
 }
@@ -1281,7 +1298,7 @@ fn attribute_value(a: &Attribute) -> Value {
 }
 
 pub(crate) fn entity_value(p: Placed<Value>) -> Value {
-    let mut o = Obj::new().set("type", p.kind).set("layer", p.layer).set("shape", crate::leaf::shape_value(&p.shape)).set("style", p.style);
+    let mut o = Obj::new().set("type", p.kind.to_string()).set("layer", p.layer.to_string()).set("shape", crate::leaf::shape_value(&p.shape)).set("style", p.style);
     o = o.set_opt("handle", p.ids.handle);
     if let Some(x) = &p.ids.xdata {
         o = o.set("xdata", xdata_value(x));
