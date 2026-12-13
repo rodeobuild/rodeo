@@ -102,25 +102,25 @@ fn key_of(t: f64) -> Option<u32> {
 /// A symbol instance as Mesh3D.instance gives it.
 #[derive(Clone)]
 pub struct Inst {
-    id: String,
-    symbol: f64,
-    matrix: Xf,
+    pub(crate) id: String,
+    pub(crate) symbol: f64,
+    pub(crate) matrix: Xf,
 }
 
 /// A Mesh3D as buildModel3d gives it.
 pub struct Mesh {
-    object_id: String,
-    layer_id: String,
+    pub(crate) object_id: String,
+    pub(crate) layer_id: String,
     class_index: f64,
-    triangles: Vec<f32>,
+    pub(crate) triangles: Vec<f32>,
     edges: Vec<f32>,
-    color: String,
+    pub(crate) color: String,
     opacity: f64,
     texture: f64,
     texture_part: Option<f64>,
-    part_id: Option<String>,
+    pub(crate) part_id: Option<String>,
     insert_id: Option<String>,
-    instance: Option<Inst>,
+    pub(crate) instance: Option<Inst>,
     uvs: Option<Vec<f32>>,
     clamp: Option<Value>,
     recessed: bool,
@@ -1709,6 +1709,21 @@ fn index_arg(input: &Value, i: usize, what: &str) -> R<usize> {
 }
 
 /// The module's operations 940, 941 and 962 to 966 (see the list above).
+/// The layers' meshes of the held drawing `id`, as the editor's doc.model3d() gives them (operation 940's build, with the
+/// caller's turn steps `steps`, triangle limit `max` and Parasolid answers `answers`), and the bodies it queued: those the
+/// caller must answer first (empty when it has every body's answer). dxf_held.rs's 3D model reads them.
+pub(crate) fn held_meshes(id: f64, max: f64, steps: f64, answers: &Value) -> R<(Vec<Mesh>, Vec<Queued>)> {
+    let answers = xt_answers(answers)?;
+    let mut memo = crate::held_doc::take_memo(id)?;
+    let built = with_walk_doc(id, |doc, placements| {
+        let placements: HashMap<usize, f64> = placements.into_iter().collect();
+        let xt = xt_map(&doc.tree.data, &answers)?;
+        build_all(doc, Some(placements), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)
+    });
+    crate::held_doc::put_memo(id, memo);
+    built
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = num_arg(input, 0, "the held id")?;
     match op {

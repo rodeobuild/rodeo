@@ -2308,7 +2308,8 @@ export class Model implements VwxDocument {
     const held = this.heldMirror();
     if (!held) return null;
     // lightPlugins: the plug-ins whose parameters make a light here (registered by the editor), which the module gates on
-    const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols, lightPlugins: pluginLightNames() };
+    // the 3D model's inputs, as the editor's model3d() reads them: the turn steps, the triangle limit and the Parasolid answers
+    const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols, lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this) };
     const out = wasm.call(EXPORT_DXF_OP, [held.id, units, options, warmOnly] as never);
     if (out === NO_WASM) return null;
     const [parts, notes] = out as [string[], [string, number][]];
@@ -2340,7 +2341,7 @@ export class Model implements VwxDocument {
     if (kind === "pdf") wasm.call(EXPORT_PDF_OP, [held.id, units, { version: "1.6" }] as never);
     // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
     // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
-    else if (kind === "dxf") wasm.call(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames() }, false] as never);
+    else if (kind === "dxf") wasm.call(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this) }, false] as never);
     else if (kind === "svg") wasm.call(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
     else wasm.call(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
   }

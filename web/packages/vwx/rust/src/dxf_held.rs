@@ -27,6 +27,7 @@ use std::collections::{HashMap, HashSet};
 use crate::dxf_write::write_file::report_of;
 use crate::dxf_write::write_gather::{gather_of, num_key, objs_of_list};
 use crate::encode::read_instance_placement;
+use crate::model3d_build::model3d_walk::Mesh;
 use crate::model_doc::{with_doc, Doc};
 use crate::model_tree::Tree;
 use crate::model_gather;
@@ -46,17 +47,18 @@ type R<T> = Result<T, String>;
 const DIMENSION: u32 = 63;
 /// The object type of a symbol instance (SYMBOL): its object's kind is "symbol" and it places a definition by its index.
 const SYMBOL: u32 = 15;
+/// The record's class index (Rec.classIndex, u32 at 0x20; model_index.rs's CLASS_AT).
+const CLASS_AT: usize = 0x20;
 /// The colour indices every file can ask for (COLOUR_RANGE in dxfGather.ts).
 const COLOUR_RANGE: u32 = 258;
 /// The versions the writer writes (DXF_VERSIONS in dxfGather.ts).
 const VERSIONS: [&str; 7] = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"];
-/// Record types that can build 3D or a light: a drawing with any of them, in its layers or in a symbol definition, is handed
-/// to the TypeScript (see the module comment). Every type model3d_walk.rs builds a mesh from, or shows in 3D (its SHOWS_3D and
-/// the locus and poly-3D records it draws): the locus 9, the poly-3D 25, the extrusion 24, sweep 34, multi-extrusion 38, mesh
-/// 40 and its faces 41, wall 68, slab 71, light 81, roof 83, solid addition 84, body 114. A symbol instance (15) is not gated:
-/// its definition is walked in the drawing's own records, so one that builds 3D is gated there. A plug-in (86) is gated only
-/// when it can build one of these or a light (see plugin_gated), not by its type alone.
-const GATED_TYPES: [u32; 13] = [9, 24, 25, 34, 38, 40, 41, 68, 71, 81, 83, 84, 114];
+/// Record types the module doesn't answer for yet: a light (81) is the light readers' (lights3d), so a drawing with one, in its
+/// layers or in a symbol definition, is handed to the TypeScript. The 3D records (the locus 9, the poly-3D 25, the extrusion 24,
+/// sweep 34, multi-extrusion 38, mesh 40 and its faces 41, wall 68, slab 71, roof 83, solid addition 84, body 114) are the
+/// walk's own (model3d_walk.rs, held_meshes): a drawing with them is answered. A plug-in (86) is gated only when it is a site
+/// model or a light, or holds a light (see plugin_gated).
+const GATED_TYPES: [u32; 1] = [81];
 /// PLUGIN (86): a plug-in object. A site model (DTM6) builds its terrain, and a light the TypeScript registers (its name comes
 /// in the options as lightPlugins) builds a light; any other plug-in builds 3D only through a gated record under it.
 const PLUGIN_TYPE: u32 = 86;
@@ -214,7 +216,8 @@ fn placement_of(doc: &Doc, rec: Option<usize>) -> R<Option<Affine>> {
 /// The objects of each picked layer and of each symbol definition reached are read in place from the module's object index
 /// and its definitions' indexes (no copy of the lists): the gather Value holds the other parts, and its parse gives the
 /// objects' references (write_gather's objs_of_list).
-fn report(doc: &Doc, units: &str, options: &Value) -> R<Value> {
+/// The gate: what the module leaves to the TypeScript whatever the layers (a version it doesn't write, and any light).
+fn gate(doc: &Doc, options: &Value) -> R<()> {
     let version = options.get("version").as_str().ok_or_else(|| handed("the version is not a string"))?;
     if !VERSIONS.contains(&version) {
         return Err(handed("a DXF version the writer doesn't write"));
@@ -230,9 +233,89 @@ fn report(doc: &Doc, units: &str, options: &Value) -> R<Value> {
                 return Err(handed(&plugin_reason(doc, i, &light_plugins)?));
             }
         } else if GATED_TYPES.contains(&t.ty(i)) {
-            return Err(handed(&format!("record type {} builds 3D or a light", t.ty(i))));
+            return Err(handed(&format!("record type {} builds a light", t.ty(i))));
         }
     }
+    Ok(())
+}
+
+/// The layers' objects of the model the writer reads (scene3d.ts's modelOf, its layer objects): each mesh with at least nine
+/// floats goes to the object its part or object id names (made by its first mesh on a picked layer, with that object's class
+/// name, or "None"), its colour and triangles as one piece, in the order the walk met them. Layers come in the drawing's order.
+/// A symbol placed as a block (block mode) is not ported: a mesh that places one is handed over.
+fn model_of(doc: &Doc, layers: &[Value], picked: &[Value], block_mode: bool, meshes: Vec<Mesh>) -> R<Value> {
+    let layer_ids: HashSet<String> = picked.iter().map(|l| l.get("id").as_str().unwrap_or("").to_string()).collect();
+    let mut recs: Option<HashMap<String, usize>> = None;
+    let mut layer_pos: HashMap<String, usize> = HashMap::new();
+    let mut layer_objs: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut objs: Vec<(String, Vec<(String, Vec<f32>)>)> = Vec::new();
+    let mut obj_of: HashMap<String, usize> = HashMap::new();
+    for m in meshes {
+        if m.triangles.len() < 9 {
+            continue;
+        }
+        let id = m.part_id.clone().unwrap_or_else(|| m.object_id.clone());
+        let k = match obj_of.get(&id) {
+            Some(&k) => k,
+            None => {
+                if !layer_ids.contains(&m.layer_id) {
+                    continue;
+                }
+                if recs.is_none() {
+                    let mut r = HashMap::new();
+                    for w in walks_of(doc)?.iter() {
+                        recs_by_id(doc, w, &mut r);
+                    }
+                    recs = Some(r);
+                }
+                let class = match recs.as_ref().and_then(|r| r.get(&id)) {
+                    Some(&c) => doc.name_of.get(&class_index_of(doc, c)).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| "None".to_string()),
+                    None => "None".to_string(),
+                };
+                let li = match layer_pos.get(&m.layer_id) {
+                    Some(&li) => li,
+                    None => {
+                        layer_objs.push((m.layer_id.clone(), Vec::new()));
+                        layer_pos.insert(m.layer_id.clone(), layer_objs.len() - 1);
+                        layer_objs.len() - 1
+                    }
+                };
+                objs.push((class, Vec::new()));
+                let k = objs.len() - 1;
+                layer_objs[li].1.push(k);
+                obj_of.insert(id, k);
+                k
+            }
+        };
+        if block_mode && m.instance.is_some() && layer_ids.contains(&m.layer_id) {
+            return Err(handed("a 3D symbol placed as a block (not in Rust yet)"));
+        }
+        objs[k].1.push((m.color, m.triangles));
+    }
+    let order: HashMap<&str, usize> = layers.iter().enumerate().map(|(i, l)| (l.get("id").as_str().unwrap_or(""), i)).collect();
+    layer_objs.sort_by_key(|(id, _)| order.get(id.as_str()).map_or(-1, |&i| i as i64));
+    let mut out = Vec::with_capacity(layer_objs.len());
+    for (id, list) in layer_objs {
+        let mut objects = Vec::with_capacity(list.len());
+        for k in list {
+            let (class, pieces) = std::mem::take(&mut objs[k]);
+            let pieces: Vec<Value> = pieces.into_iter().map(|(color, tris)| Obj::new().set("color", color.as_str()).set("triangles", Value::F32s(tris)).into()).collect();
+            objects.push(Obj::new().set("className", class.as_str()).set("pieces", Value::Arr(pieces)).into());
+        }
+        out.push(Obj::new().set("id", id.as_str()).set("objects", Value::Arr(objects)).into());
+    }
+    Ok(Obj::new().set("layers", Value::Arr(out)).into())
+}
+
+/// The class index of record `i` (its class in the drawing's name table: the u32 at 0x20).
+fn class_index_of(doc: &Doc, i: usize) -> u32 {
+    let d = doc.tree.data[i];
+    u32::from_le_bytes([d[CLASS_AT], d[CLASS_AT + 1], d[CLASS_AT + 2], d[CLASS_AT + 3]])
+}
+
+fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>) -> R<Value> {
+    let version = options.get("version").as_str().ok_or_else(|| handed("the version is not a string"))?;
+    let t = &doc.tree;
 
     let layers = match model_gather::layers(doc, &Value::Map(Vec::new()))? {
         Value::Arr(a) => a,
@@ -394,6 +477,8 @@ fn report(doc: &Doc, units: &str, options: &Value) -> R<Value> {
     options_out = options_out.set("layersFrom", options.get("layersFrom").as_str().unwrap_or("layers"));
     options_out = options_out.set("symbols", options.get("symbols").as_str().unwrap_or("blocks"));
 
+    let block_mode = options.get("symbols").as_str().unwrap_or("blocks") == "blocks";
+    let model = model_of(doc, &layers, &picked, block_mode, meshes)?;
     // the objects stay out of the Value: they are parsed from the index's lists below, with no copy
     let g: Value = Obj::new()
         .set("options", options_out)
@@ -411,7 +496,7 @@ fn report(doc: &Doc, units: &str, options: &Value) -> R<Value> {
         .set("lights", Value::Arr(Vec::new()))
         .set("viewports", Value::Arr(viewports))
         .set("viewportInfo", Value::Arr(viewport_info))
-        .set("model", Obj::new().set("layers", Value::Arr(Vec::new())))
+        .set("model", model)
         .into();
     let mut parsed = gather_of(&g)?;
     for (id, list) in lists {
@@ -439,6 +524,15 @@ pub fn export_op(input: &Value) -> R<Value> {
         if warm_only && !index_is_cheap(doc, &units) {
             return Err(handed("the module's object index of the drawing is neither built nor patchable"));
         }
-        report(doc, &units, &options)
-    })
+        gate(doc, &options)
+    })?;
+    // the 3D model (doc.model3d()): built with the editor's turn steps, triangle limit and Parasolid answers, outside the
+    // drawing's cache (the walk takes it). A body still queued for its answer is the editor's to decode, so it is handed over.
+    let steps = options.get("turnSteps").as_f64().ok_or_else(|| handed("the turn steps were not given"))?;
+    let max = options.get("csgLimit").as_f64().ok_or_else(|| handed("the triangle limit was not given"))?;
+    let (meshes, queued) = crate::model3d_build::model3d_walk::held_meshes(id, max, steps, options.get("xt"))?;
+    if !queued.is_empty() {
+        return Err(handed("a Parasolid body the editor has not answered yet"));
+    }
+    with_doc(id, |doc| report(doc, &units, &options, meshes))
 }

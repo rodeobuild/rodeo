@@ -17,6 +17,8 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { wasm } from "@rodeo.build/vwx/wasm";
 import { pluginLightNames } from "@rodeo.build/vwx/lightingDevice";
+import { currentTurnSteps, xtAnswersOf } from "@rodeo.build/vwx/model3d";
+import { csgLimit } from "@rodeo.build/vwx/csg";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import type { Model } from "@rodeo.build/vwx/model";
 import type { EditSession } from "@rodeo.build/vwx/types";
@@ -39,7 +41,7 @@ function routeReason(doc: Model, opts: DxfOptions): string | null {
   const held = (doc as unknown as { heldMirror(): { id: number } | null }).heldMirror();
   const units = doc.info.units;
   if (!held || typeof units !== "string") return "no held copy or units";
-  const options = { version: opts.version ?? "r12", layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom ?? "layers", symbols: opts.symbols ?? "blocks", lightPlugins: pluginLightNames() };
+  const options = { version: opts.version ?? "r12", layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom ?? "layers", symbols: opts.symbols ?? "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(doc) };
   try {
     wasm.strict(1115 as never, [held.id, units, options, false] as never);
     return null;
