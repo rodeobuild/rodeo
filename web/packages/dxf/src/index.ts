@@ -29,12 +29,33 @@ export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array
 }
 
 /**
- * Reads a DXF drawing as read.ts's parseDxf does (see there), in read.ts. Not routed to dxf.wasm: the module is slower on
- * a first call (its code is compiled as it runs) at 100 to 500 entities, which is never accepted (see RUST-COVERAGE.md).
- * parseDxfWasm is the module's drawing, the same one to the bit, for the checks and for timing.
+ * The smallest input (the file, and its xref files, in characters or bytes) that dxf.wasm reads: the module wins warm at
+ * every size, and on a first call from about 800 entities (about 60 KB of text); below it the module's first call still
+ * costs more (its code is compiled as it runs: RUST-COVERAGE.md has the measurements).
+ */
+export const WASM_MIN_BYTES = 64 * 1024;
+
+/**
+ * Reads a DXF drawing as read.ts's parseDxf does (see there): in dxf.wasm (operation 7, the flat answer, parseDxfWasm) when
+ * the module is in use, the text or bytes and their xref files (if any) are known to the xref files, and the input is at
+ * least WASM_MIN_BYTES; else in read.ts. The same drawing either way (dxfWalkWasm.check.ts compares them to the bit).
  */
 export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
+  if (typeof text === "string" || text instanceof Uint8Array) {
+    const files = xrefFilesOf(xrefs, ["dxf"]);
+    if (files && inputSize(text, files) >= WASM_MIN_BYTES) {
+      const d = parseDxfWasm(text, xrefs, images);
+      if (d !== NO_WASM) return d;
+    }
+  }
   return parseDxfTs(text, xrefs, images);
+}
+
+/** The size of a file and its xref files (characters of text, bytes of bytes). */
+function inputSize(text: string | Uint8Array, files: [string, string, string | Uint8Array][]): number {
+  let n = text.length;
+  for (const [, , data] of files) n += data.length;
+  return n;
 }
 
 /**

@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
-import { drawingFromWasm, parseDxfWasm } from "./index.ts";
+import { drawingFromWasm, parseDxf as parseDxfRouted, parseDxfWasm } from "./index.ts";
 import { type DxfDrawing, dxfSource, imageKey, parseDxf } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
@@ -608,6 +608,13 @@ fine = 0;
 timing = true;
 const big = makeFile(4000);
 const largest = sampleFiles.map((f) => ({ f, n: statSync(f).size })).sort((x, y) => y.n - x.n)[0];
+// the routed parseDxf (over WASM_MIN_BYTES, so the module) gives read.ts's drawing on the big file too
+{
+  const routedBig = norm(parseDxfRouted(big, new Map(), new Map()));
+  const tsBig = norm(parseDxf(big, new Map(), new Map()));
+  check(!differ(routedBig, tsBig), `the routed parseDxf on a ${(big.length / 1e6).toFixed(1)} MB file gives read.ts's drawing`);
+}
+
 const timed: [string, string | Uint8Array][] = [[`a made-up file of ${(big.length / 1e6).toFixed(1)} MB`, big]];
 if (largest) timed.push([`the largest sample (${(largest.n / 1e6).toFixed(1)} MB)`, new Uint8Array(readFileSync(largest.f))]);
 for (const [what, text] of timed) {

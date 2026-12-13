@@ -196,6 +196,8 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
         type_idx.push(types.index(&p.kind));
         layer_idx.push(layers.index(&p.layer));
 
+        // the plain entity's own handle and shape are moved out, not cloned
+        let Placed { shape, mut ids, .. } = p;
         let mut f = 0u8;
         if style.index.is_some() {
             f |= F_INDEX;
@@ -210,13 +212,17 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
         index.push(style.index.unwrap_or(0.0));
         weight.push(style.weight.unwrap_or(0.0));
         opacity.push(style.opacity.unwrap_or(0.0));
-        if let Some(h) = &p.ids.handle {
+        if let Some(h) = ids.handle.take() {
             f |= F_HANDLE;
-            handles.push(Value::Str(h.clone()));
+            handles.push(Value::Str(h));
         }
 
+        let mut shape = shape;
+        if let DxfShape::Text { text, .. } = &mut shape {
+            texts.push(Value::Str(std::mem::take(text)));
+        }
         shape_codes.push(code);
-        match &p.shape {
+        match &shape {
             DxfShape::Point { at, .. } => {
                 counts.push(0);
                 nums.extend_from_slice(&[at.x, at.y]);
@@ -239,10 +245,9 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
                 counts.push(0);
                 nums.extend_from_slice(&[center.x, center.y, *radius, *start_angle, *sweep_angle]);
             }
-            DxfShape::Text { at, text, height, rotation, h_align, v_align, .. } => {
+            DxfShape::Text { at, height, rotation, h_align, v_align, .. } => {
                 counts.push(0);
                 nums.extend_from_slice(&[at.x, at.y, *height, *rotation, *h_align, *v_align]);
-                texts.push(Value::Str(text.clone()));
             }
             DxfShape::Fill { rings } => {
                 counts.push(rings.len() as u32);
