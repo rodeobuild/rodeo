@@ -1,0 +1,257 @@
+// Checks exportDxfParts made by vwx.wasm from its own copy of the drawing (vwx/rust/src/dxf_held.rs, operation 1115,
+// Model.exportDxfHeld) against exportDxfPartsTs (gatherDxf then dxfFromGather), part for part and count for count.
+// Run from web/:
+//   node --expose-gc --import tsx packages/dxf/src/dxfHeldExport.check.ts
+// Made-up drawings (lines, rectangles, polygons, arcs, text in many scripts, pictures, every colour and fill), each
+// written with the versions, layer lists (every layer, reversed with a repeat, none, an unknown one), layersFrom
+// "classes" and symbols "flat" (and "blocks"), then edited and written again. Then the Vectorworks samples under
+// ~/Desktop/openvwx-scratch/version-samples (vwx and vwx-rosetta, every DXF_HELD_STRIDE-th file, default 1). A difference
+// is a failure; a hand-over (the TypeScript writes it: symbol definitions, 3D, lights, or an index the module doesn't
+// hold ready) is counted. Timed: each public sample and made-up drawings of 300 to 100,000 objects: the TypeScript (its
+// object index built, as the editor's is) and its first call on a fresh document, the module's first call right after
+// warmExportDxf (the dialog open), and the module warm.
+
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { join } from "node:path";
+import { blankDrawing } from "@rodeo.build/vwx/blank";
+import { openVwx } from "@rodeo.build/vwx";
+import { wasm } from "@rodeo.build/vwx/wasm";
+import type { Model } from "@rodeo.build/vwx/model";
+import type { EditSession } from "@rodeo.build/vwx/types";
+import { DXF_VERSIONS, type DxfOptions } from "./dxfGather.ts";
+import { exportDxfHeld, exportDxfPartsTs, warmExportDxf } from "./write.ts";
+
+await wasm.use(readFileSync(new URL("../../vwx/vwx.wasm", import.meta.url)));
+
+let failures = 0;
+let compared = 0;
+let handed = 0;
+const fail = (what: string): void => {
+  failures++;
+  if (failures <= 40) console.log(`FAIL ${what}`);
+};
+
+/** exportDxfPartsTs with its report, or the error it throws. */
+function viaTs(doc: Model, opts: DxfOptions): { parts: string[]; report: Record<string, number> } | { error: string } {
+  const report: Record<string, number> = {};
+  try {
+    return { parts: exportDxfPartsTs(doc, { ...opts, report }), report };
+  } catch (e) {
+    return { error: (e as Error).message };
+  }
+}
+
+/** The first place two texts differ, shown with a little of each. */
+function firstDiff(a: string, b: string): string {
+  let i = 0;
+  while (i < a.length && i < b.length && a[i] === b[i]) i++;
+  return `at ${i} of ${a.length}/${b.length}: ${JSON.stringify(a.slice(Math.max(0, i - 60), i + 60))} against ${JSON.stringify(b.slice(Math.max(0, i - 60), i + 60))}`;
+}
+
+/** Both ways on one drawing and option set. `always` sends the held route whatever the index's state (the check's job). */
+function same(what: string, doc: Model, opts: DxfOptions): void {
+  const want = viaTs(doc, opts);
+  let got: ReturnType<typeof exportDxfHeld>;
+  try {
+    got = exportDxfHeld(doc, opts, true);
+  } catch (e) {
+    fail(`${what}: the module threw ${(e as Error).message}${"error" in want ? ` (the TypeScript: ${want.error})` : ""}`);
+    return;
+  }
+  if (got === null) {
+    handed++;
+    return;
+  }
+  if ("error" in want) {
+    fail(`${what}: the TypeScript threw ${want.error}, the module answered`);
+    return;
+  }
+  compared++;
+  const a = want.parts.join("");
+  const b = got.parts.join("");
+  if (a !== b) fail(`${what}: the text differs ${firstDiff(b, a)}`);
+  else if (want.parts.length !== got.parts.length) fail(`${what}: ${got.parts.length} parts against ${want.parts.length}`);
+  const notesHeld = JSON.stringify(Object.entries(Object.fromEntries(got.notes)).sort());
+  const notesTs = JSON.stringify(Object.entries(want.report).sort());
+  if (notesHeld !== notesTs) fail(`${what}: the report differs ${notesHeld} against ${notesTs}`);
+}
+
+/** The option sets an export is asked with (the version settled as the route settles it). */
+function variants(doc: Model, versions: readonly string[]): [string, DxfOptions][] {
+  const ids = doc.layers().map((l) => l.id);
+  const out: [string, DxfOptions][] = [];
+  for (const v of versions) {
+    out.push([`${v} the layers`, { version: v as DxfOptions["version"] }]);
+    out.push([`${v} every layer`, { version: v as DxfOptions["version"], layerIds: ids }]);
+    out.push([`${v} every layer reversed, one twice`, { version: v as DxfOptions["version"], layerIds: [...ids].reverse().concat(ids.slice(0, 1)) }]);
+    out.push([`${v} no layers`, { version: v as DxfOptions["version"], layerIds: [] }]);
+    out.push([`${v} an unknown layer`, { version: v as DxfOptions["version"], layerIds: [ids[0] ?? "x", "no such layer"] }]);
+  }
+  out.push(["classes", { layersFrom: "classes" }]);
+  out.push(["flat symbols", { symbols: "flat" }]);
+  out.push(["default", {}]);
+  return out;
+}
+
+function sameAll(what: string, doc: Model, versions: readonly string[] = ["r12", "2018"]): void {
+  for (const [name, opts] of variants(doc, versions)) same(`${what} ${name}`, doc, opts);
+}
+
+// ---- made-up drawings ---------------------------------------------------------------------------------------------
+
+/** mulberry32: a seeded generator, so a failing case can be run again. */
+function rng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
+const TEXTS = ["Room 1", "Café façade & <b>", "Ωμέγα", "Лестница", "トイレ", "厕所 洗手间", "مطبخ", "👍 ok", "two\nlines\r\nthree", "", "  "];
+
+function madeUp(seed: number, n: number): EditSession {
+  const r = rng(seed);
+  const s = openVwx(blankDrawing(seed % 2 ? "mm" : "ftin"), `made-up-${seed}.vwx`);
+  const layer = s.doc.layers()[0]!.id;
+  const pick = <T>(xs: readonly T[]): T => xs[Math.floor(r() * xs.length)]!;
+  const p = () => ({ x: (r() - 0.5) * 2000, y: (r() - 0.5) * 2000 });
+  for (let k = 0; k < n; k++) {
+    const at = p();
+    const kind = Math.floor(r() * 9);
+    const attrs = {
+      penFore: Math.floor(r() * 256),
+      fillFore: Math.floor(r() * 256),
+      fillBack: Math.floor(r() * 256),
+      fillPattern: pick([0, 1, 2, 5, 9]),
+      lineWeight: pick([0, 1, 7, 50, 200]),
+      penOpacity: pick([100, 100, 50, 0]),
+      fillOpacity: pick([100, 100, 30, 0]),
+    };
+    try {
+      if (kind === 0) s.addObject(layer, { kind: "line", a: at, b: p() }, undefined, attrs);
+      else if (kind === 1) s.addObject(layer, { kind: "rect", x0: at.x, y0: at.y, x1: at.x + r() * 300, y1: at.y + r() * 200 }, undefined, attrs);
+      else if (kind === 2) s.addObject(layer, { kind: "polygon", points: [at, p(), p(), p()], closed: r() < 0.5 }, undefined, attrs);
+      else if (kind === 3) s.addObject(layer, { kind: "polyline", points: [at, p(), p(), p(), p()], closed: r() < 0.5, smooth: r() < 0.3 }, undefined, attrs);
+      else if (kind === 4) s.addObject(layer, { kind: "arc", center: at, radius: 1 + r() * 200, ...(r() < 0.3 ? { radiusY: 50 } : {}), startAngle: r() * 360, sweepAngle: pick([360, 90, -45, 270]) }, undefined, attrs);
+      else if (kind === 5) s.addObject(layer, { kind: "text", at, text: pick(TEXTS), height: 1 + r() * 20, hAlign: pick([1, 2, 3]), angle: pick([0, 0, 30, 90]) }, undefined, attrs);
+      else if (kind === 6) s.addObject(layer, { kind: "image", x0: at.x, y0: at.y, x1: at.x + 40, y1: at.y + 30, bytes: PNG, mime: "image/png", width: 1, height: 1 });
+      else if (kind === 7) s.addObject(layer, { kind: "image", x0: at.x, y0: at.y, x1: at.x + 40, y1: at.y + 30, bytes: Uint8Array.of(0xff, 0xd8, 1, 2, 3), mime: "image/jpeg", width: 2, height: 2 });
+      else s.addObject(layer, { kind: "locus", at });
+    } catch {
+      // a shape addObject refuses (an image it can't read): left out of the drawing
+    }
+  }
+  return s;
+}
+
+const SEEDS = Number(process.env.DXF_HELD_SEEDS ?? 30);
+let before = failures;
+for (let seed = 1; seed <= SEEDS; seed++) {
+  const s = madeUp(seed, 60 + seed * 7);
+  const doc = s.doc as Model;
+  for (const l of doc.layers()) doc.objects(l.id);
+  sameAll(`made-up ${seed}`, doc, DXF_VERSIONS);
+  // edited after the module holds its copy: the copy is kept in step, so the export still agrees
+  s.addObject(doc.layers()[0]!.id, { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 5 });
+  sameAll(`made-up ${seed} after an edit`, doc);
+}
+console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings, ${variants(madeUp(1, 1).doc as Model, ["r12"]).length} option sets each`);
+
+// ---- Vectorworks samples ---------------------------------------------------------------------------------------
+
+const ROOT = join(process.env.HOME ?? "/Users/cal", "Desktop/openvwx-scratch/version-samples");
+const stride = Math.max(1, Number(process.env.DXF_HELD_STRIDE ?? 1));
+function vwxFiles(dir: string, out: string[]): string[] {
+  let names: string[] = [];
+  try {
+    names = readdirSync(dir).sort();
+  } catch {
+    return out;
+  }
+  for (const name of names) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) vwxFiles(p, out);
+    else if (name.endsWith(".vwx")) out.push(p);
+  }
+  return out;
+}
+const publicFiles = vwxFiles(join(ROOT, "vwx"), []);
+const files = [...publicFiles, ...vwxFiles(join(ROOT, "vwx-rosetta/files"), [])];
+before = failures;
+let samples = 0;
+for (let i = 0; i < files.length; i += stride) {
+  const path = files[i]!;
+  let doc: Model;
+  try {
+    doc = openVwx(new Uint8Array(readFileSync(path)), path.split("/").pop() ?? "sample.vwx").doc as Model;
+  } catch {
+    continue;
+  }
+  samples++;
+  for (const l of doc.layers()) doc.objects(l.id);
+  sameAll(path.split("/").slice(-2).join("/"), doc, ["r12", "2018"]);
+}
+console.log(`${failures === before ? "ok  " : "FAIL"} ${samples} Vectorworks samples, r12 and 2018, every option set`);
+
+// ---- timing -------------------------------------------------------------------------------------------------------
+
+const gc = (globalThis as { gc?: () => void }).gc;
+function best(n: number, f: () => void): number {
+  let b = Infinity;
+  for (let k = 0; k < n; k++) {
+    gc?.();
+    const t = performance.now();
+    f();
+    b = Math.min(b, performance.now() - t);
+  }
+  return b;
+}
+const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms));
+
+/** One drawing's row: the TypeScript warm and first call, the module's first call after warmExportDxf, and warm. */
+async function timing(name: string, bytes: Uint8Array): Promise<void> {
+  // the TypeScript's first call on a fresh document (no index built)
+  const cold = openVwx(bytes, "cold.vwx").doc as Model;
+  gc?.();
+  const tsFirst = performance.now();
+  exportDxfPartsTs(cold, {});
+  const tsFirstMs = performance.now() - tsFirst;
+  // the TypeScript with its object index built (the editor has drawn the drawing), each export its own
+  const a = openVwx(bytes, "a.vwx").doc as Model;
+  for (const l of a.layers()) a.objects(l.id);
+  const ts = best(5, () => exportDxfPartsTs(a, {}));
+  // the module: its first export right after warmExportDxf (the dialog open), then warm
+  const b = openVwx(bytes, "b.vwx").doc as Model;
+  for (const l of b.layers()) b.objects(l.id);
+  gc?.();
+  warmExportDxf(b);
+  await sleep(300);
+  let t = performance.now();
+  const first = exportDxfHeld(b, {});
+  const firstMs = performance.now() - t;
+  const warm = best(5, () => exportDxfHeld(b, {}));
+  const objects = a.layers().reduce((n, l) => n + a.objects(l.id).length, 0);
+  const route = first === null ? "TypeScript (handed)" : "module";
+  console.log(`| ${name} | ${objects.toLocaleString("en")} | ${tsFirstMs.toFixed(2)} | ${ts.toFixed(2)} | ${first === null ? "handed" : firstMs.toFixed(2)} | ${first === null ? "handed" : warm.toFixed(2)} | ${first === null ? "-" : (ts / warm).toFixed(2)} | ${route} |`);
+}
+console.log("| drawing | objects | TypeScript first call, ms | TypeScript warm, ms | module first call after warmExportDxf, ms | module warm, ms | TypeScript warm / module warm | route |");
+console.log("|---|---|---|---|---|---|---|---|");
+for (const path of publicFiles) await timing(path.split("/").slice(-1)[0]!, new Uint8Array(readFileSync(path)));
+for (const n of [300, 1000, 10000, 100000]) {
+  const s = openVwx(blankDrawing("mm"), "big.vwx");
+  const plan = s.doc.layers()[0]!.id;
+  for (let k = 0; k < n; k++) {
+    if (k % 10 === 0) s.addObject(plan, { kind: "text", text: "Room " + k, at: { x: k, y: 0 }, height: 4 });
+    else if (k % 10 === 1) s.addObject(plan, { kind: "rect", x0: k, y0: 0, x1: k + 0.5, y1: 2 });
+    else s.addObject(plan, { kind: "line", a: { x: k, y: 0 }, b: { x: k + 1, y: 1 } });
+  }
+  await timing(`made-up, ${n.toLocaleString("en")} objects`, s.doc.toBytes());
+}
+
+console.log(`${failures === 0 ? "ok" : "FAIL"}: ${compared} exports compared, ${handed} handed to the TypeScript, ${failures} failures`);
+process.exitCode = failures === 0 ? 0 : 1;

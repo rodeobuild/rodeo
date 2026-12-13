@@ -4,7 +4,7 @@
 import { PLAN_VIEW, blobSource, bytesSource, type ByteSource, openVwxStream, savedYear, setTurnSteps, withHeldImages, type ChangeEvent, type EditSession, type LayerView, type Mesh3D, type VwxDocument } from "@rodeo.build/vwx";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { inShell } from "../platform/shell.ts";
-import { exportDxfParts, type DxfVersion } from "@rodeo.build/dxf/write";
+import { exportDxfParts, type DxfVersion, warmExportDxf } from "@rodeo.build/dxf/write";
 import { LIGHT_NOT_PLACED, LIGHT_TOO_OLD } from "@rodeo.build/dxf/dxfLights";
 import type { ColladaVersion } from "@rodeo.build/collada";
 import type { FbxVersion } from "@rodeo.build/fbx/write";
@@ -3970,6 +3970,8 @@ export class App {
   async exportDxf(ask = true, out: FileOut = download, given?: string): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
+    // the module's copy and object index readied while the version is asked (exportDxfParts' held route, warmExportDxf)
+    if (ask) warmWhileAsking(session, warmExportDxf);
     const version = ask ? await askVersion("dxf", "Export DXF") : (given ?? lastVersion("dxf"));
     if (version === null || store.session !== session) return false;
     try {

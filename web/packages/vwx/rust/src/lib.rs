@@ -99,6 +99,7 @@
 //! 1087 typeName [type]                       records.ts      -> TYPE_NAMES[type] (undefined when there is none)
 //! 1113 exportPdf [held, units, opts]   write.ts's exportPdf from the held drawing, see pdf_write/gather.rs
 //! 1114 exportSvgParts [held, units, layerIds, warmOnly]   the svg package's exportSvgParts from the held drawing, see svg_held.rs
+//! 1115 exportDxfParts [held, units, options, warmOnly]   the dxf package's exportDxfParts from the held drawing (phase 1), see dxf_held.rs
 //! 1116 layersPage [held, units, layerIds, scale, warmOnly]   the pdf package's layersPage (the Export EPSF and metafile page) from the held drawing, see pdf_write/gather.rs
 //! 1090 objects [held, layer, units?]     model.ts's object index (slices 13g, 13h), see model_index.rs
 //! 1091 info_ [held, rec, id, layer, parent, shape, m]  model.ts's info_ (slice 13g), see model_index.rs
@@ -208,6 +209,7 @@ pub mod model_gather;
 pub mod model_viewports;
 pub mod pdf_write;
 pub mod dxf_write;
+pub mod dxf_held;
 pub mod svg_held;
 pub mod svg_write;
 pub mod year_export;
@@ -491,6 +493,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1110..=1112 => return model_resources_list::call(op, &input),
         1113 => return pdf_write::gather::export_op(&input),
         1114 => return svg_held::export_op(&input),
+        1115 => return dxf_held::export_op(&input),
         1116 => return pdf_write::gather::layers_page_op(&input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),

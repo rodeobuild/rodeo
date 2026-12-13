@@ -799,6 +799,8 @@ const RECALC_WORKSHEETS_OP = 1093;
 const EXPORT_PDF_OP = 1113;
 /** svg_held.rs's exportSvgParts operation (the svg package's exportSvgParts on a held drawing). */
 const EXPORT_SVG_OP = 1114;
+/** dxf_held.rs's exportDxfParts operation (the dxf package's exportDxfParts on a held drawing, phase 1). */
+const EXPORT_DXF_OP = 1115;
 /** pdf_write/gather.rs's layersPage operation (the pdf package's layersPage, the Export EPSF and metafile page, on a held drawing). */
 const LAYERS_PAGE_OP = 1116;
 /** model_index.rs's operation 1092: the held drawing's object index built (and kept), its counts given back. */
@@ -2294,8 +2296,27 @@ export class Model implements VwxDocument {
     return out === NO_WASM ? undefined : (out as LayersPageHeld | null);
   }
 
+   * The dxf package's exportDxfParts made from the module's copy of the drawing (dxf_held.rs, with the writer dxf_write
+   * holds, the one dxf.wasm runs): the parts of the file, and the report's counts. `opts` are DxfOptions with the version
+   * settled (the default R12 written out). `warmOnly` leaves a drawing whose object index the module hasn't built (or
+   * can't patch) to the TypeScript. Null when the TypeScript writes it: no module or copy, an open symbol definition or
+   * viewport annotations, no units, or anything the module hands over (symbol definitions, 3D, lights: see dxf_held.rs).
+   */
+  exportDxfHeld(opts: { version: string; layerIds?: readonly string[]; layersFrom: string; symbols: string }, warmOnly: boolean): { parts: string[]; notes: [string, number][] } | null {
+    if (this.openDef !== null || this.openAnno !== null) return null;
+    const units = this.info.units;
+    if (typeof units !== "string") return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols };
+    const out = wasm.call(EXPORT_DXF_OP, [held.id, units, options, warmOnly] as never);
+    if (out === NO_WASM) return null;
+    const [parts, notes] = out as [string[], [string, number][]];
+    return { parts, notes };
+  }
+
   /**
-   * Readies exportPdfHeld, exportSvgHeld or layersPageHeld before it is asked: the module's copy of the drawing opened and
+   * Readies exportPdfHeld, exportSvgHeld, layersPageHeld or exportDxfHeld before it is asked: the module's copy of the drawing opened and
    * its object index built and kept (model_index.rs), so an export soon after goes to the module whole (its warmOnly gate). Meant
    * for a moment the user is choosing, such as an export dialog: built during the export, the index and V8's collection
    * of the memory it grows cost more than the TypeScript's whole export. For SVG an export of every layer is made there
@@ -2308,13 +2329,13 @@ export class Model implements VwxDocument {
    * Nothing when there is no module or copy, or what exportPdfHeld turns away (an open symbol definition or viewport
    * annotations, no units); what the module hands over is dropped too. Edits after it patch the index or let it go.
    */
-  warmHeldExport(kind: "pdf" | "svg" | "page"): void {
+  warmHeldExport(kind: "pdf" | "svg" | "page" | "dxf"): void {
     if (this.openDef !== null || this.openAnno !== null) return;
     const units = this.info.units;
     if (typeof units !== "string" || !wasm.inUse()) return;
     const held = this.heldMirror();
     if (!held) return;
-    if (kind === "pdf") wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
+    if (kind === "pdf" || kind === "dxf") wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
     else if (kind === "svg") wasm.call(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
     else wasm.call(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
   }

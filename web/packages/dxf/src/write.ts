@@ -88,6 +88,13 @@ export function exportDxf(doc: VwxDocument, opts: DxfOptions = {}): string {
  * layer. `version` picks the DXF version written, R12 by default.
  */
 export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[] {
+  // the module's own copy of the drawing first (vwx's dxf_held.rs): no size gate, only a drawing whose object index the
+  // module holds ready (warmExportDxf) or can patch goes there, and what it hands over is written here
+  const held = exportDxfHeld(doc, opts);
+  if (held) {
+    if (opts.report) for (const [why, n] of held.notes) opts.report[why] = (opts.report[why] ?? 0) + n;
+    return held.parts;
+  }
   const g = gatherDxf(doc, opts);
   if (moduleWrites(g)) {
     // dxf.wasm writes the same parts and counts the same report (operation 149); without it, the TypeScript
@@ -135,6 +142,36 @@ export function moduleWrites(g: DxfGather): boolean {
 /** exportDxfParts by way of the gather: what the document gives (gatherDxf), then the file written from that alone (dxfFromGather). */
 export function exportDxfPartsTs(doc: VwxDocument, opts: DxfOptions = {}): string[] {
   return dxfFromGather(gatherDxf(doc, opts), opts.report);
+}
+
+/** A document whose module can write the DXF itself (the vwx package's Model). */
+interface HoldsDxf {
+  exportDxfHeld(opts: { version: string; layerIds?: readonly string[]; layersFrom: string; symbols: string }, warmOnly: boolean): { parts: string[]; notes: [string, number][] } | null;
+  warmHeldExport(kind: "pdf" | "svg" | "dxf"): void;
+}
+
+/**
+ * exportDxfParts made in one call by vwx.wasm from its own copy of the drawing (vwx's dxf_held.rs, then the writer
+ * dxf_write, the one dxf.wasm runs): the same parts and report. `always` sends it whatever the object index's state
+ * (the checks); by default only a drawing whose index is built or patchable goes there. Null when the TypeScript writes
+ * it: a document that isn't a Model, a version the writer doesn't write (gatherDxf throws), or anything the module hands
+ * over (symbol definitions, 3D, lights).
+ */
+export function exportDxfHeld(doc: VwxDocument, opts: DxfOptions = {}, always = false): { parts: string[]; notes: [string, number][] } | null {
+  const holds = doc as unknown as Partial<HoldsDxf>;
+  if (typeof holds.exportDxfHeld !== "function") return null;
+  const version = opts.version ?? DXF_DEFAULT;
+  if (!DXF_VERSIONS.includes(version)) return null;
+  return holds.exportDxfHeld({ version, layerIds: opts.layerIds, layersFrom: opts.layersFrom === "classes" ? "classes" : "layers", symbols: opts.symbols === "flat" ? "flat" : "blocks" }, !always);
+}
+
+/**
+ * Readies the module for exportDxfParts on `doc` while the user chooses (the Export DXF and Export DWG dialogs): the
+ * drawing's copy and object index made now, which exportDxfHeld's warm gate then finds built. Nothing when `doc` isn't a Model.
+ */
+export function warmExportDxf(doc: VwxDocument): void {
+  const holds = doc as unknown as Partial<HoldsDxf>;
+  if (typeof holds.warmHeldExport === "function") holds.warmHeldExport("dxf");
 }
 
 /** The file written from a gather (dxfGather.ts): the writer's answers come from the gathered data alone. */
