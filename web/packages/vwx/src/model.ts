@@ -2296,6 +2296,7 @@ export class Model implements VwxDocument {
     return out === NO_WASM ? undefined : (out as LayersPageHeld | null);
   }
 
+  /**
    * The dxf package's exportDxfParts made from the module's copy of the drawing (dxf_held.rs, with the writer dxf_write
    * holds, the one dxf.wasm runs): the parts of the file, and the report's counts. `opts` are DxfOptions with the version
    * settled (the default R12 written out). `warmOnly` leaves a drawing whose object index the module hasn't built (or
