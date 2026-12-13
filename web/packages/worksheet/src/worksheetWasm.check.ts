@@ -17,6 +17,7 @@ import * as R from "./index.ts";
 import { expandRows, expandSheets } from "./compact.ts";
 import type { ImportedSheet } from "./read.ts";
 import { wasm } from "./wasm.ts";
+import { difText, sylkText } from "./delimited.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -414,6 +415,34 @@ function timed<X>(f: () => X): { value: X; ms: number } {
   check(differ(b.value, a.value) === "", `a CSV of 200,000 rows (${(big.length / 1e6).toFixed(1)} MB) reads the same: TypeScript ${a.ms.toFixed(0)} ms, worksheet.wasm ${b.ms.toFixed(0)} ms`);
 }
 
+{
+  // index.ts reads every text format in the module: each timed at two sizes, the best of five, read.ts against the
+  // module's answer expanded (what readWorksheetFile gives), the sheets the same
+  const best = (f: () => unknown): number => {
+    let b = Infinity;
+    for (let i = 0; i < 5; i++) b = Math.min(b, timed(f).ms);
+    return b;
+  };
+  for (const rows of [2000, 50000]) {
+    const grid = Array.from({ length: rows }, (_, r) => Array.from({ length: 10 }, (_, k) => (k % 3 === 0 ? String(r * 7 + k) : k % 3 === 1 ? `name ${r} ${k}` : (r / 3 + k).toFixed(2))));
+    const files: [string, string][] = [
+      ["t.csv", grid.map((r) => r.join(",")).join("\r\n")],
+      ["t.tsv", grid.map((r) => r.join("\t")).join("\r\n")],
+      ["t.dif", difText(grid, "t")],
+      ["t.slk", sylkText(grid)],
+    ];
+    const line: string[] = [];
+    for (const [name, text] of files) {
+      const file = enc(text);
+      const ts = () => T.readWorksheetFile(name, file);
+      const rs = () => expandSheets(wasm.strict(OP.readWorksheetFile, [name, file]) as ImportedSheet[]);
+      check(differ(rs(), ts()) === "", `${name} of ${rows.toLocaleString("en")} rows reads the same`);
+      line.push(`${name.slice(2)} ${best(ts).toFixed(1)} / ${best(rs).toFixed(1)}`);
+    }
+    console.log(`     text files of ${rows.toLocaleString("en")} rows, ms, TypeScript / module: ${line.join(", ")}`);
+  }
+}
+
 // ---- routing ---------------------------------------------------------------------------------------------------
 
 {
@@ -425,6 +454,20 @@ function timed<X>(f: () => X): { value: X; ms: number } {
   check(R.cellOf("007") !== null && differ(R.cellOf("007"), T.cellOf("007")) === "", "with no module, cellOf is read.ts's");
   await wasm.use(bytes);
   check(wasm.inUse() && differ(R.readWorksheetFile("data.tsv", sample), T.readWorksheetFile("data.tsv", sample)) === "", "with the module, readWorksheetFile gives read.ts's sheets");
+  // text of every kind goes to the module, an old Excel workbook keeps read.ts's message
+  for (const [name, text] of [["d.csv", "a;b\r\n1;2,5\r\n"], ["d.dif", difText([["1", "x"]], "d")], ["d.slk", sylkText([["1", "x"]])], ["notes.txt", "a\tb\n"]] as const) {
+    check(differ(R.readWorksheetFile(name, enc(text)), T.readWorksheetFile(name, enc(text))) === "", `with the module, ${name} reads as read.ts reads it`);
+  }
+  const old = new Uint8Array([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
+  const err = (f: () => unknown): string => {
+    try {
+      f();
+      return "";
+    } catch (e) {
+      return (e as Error).message;
+    }
+  };
+  check(err(() => R.readWorksheetFile("old.xls", old)) !== "" && err(() => R.readWorksheetFile("old.xls", old)) === err(() => T.readWorksheetFile("old.xls", old)), "an .xls is refused with read.ts's message");
 }
 
 console.log(`\n${compared.toLocaleString("en")} comparisons; ${fallbacks} fell back to read.ts (a lone surrogate or past U+10FFFF in a reference)`);

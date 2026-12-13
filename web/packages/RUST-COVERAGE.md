@@ -53,7 +53,7 @@ four kinds:
 | rvt `readRevit` | 41 | 5.3 ms against 1.1 on a 30 MB sample (the bytes' copy). Re-timed 2026-12-12 (first calls the best of three fresh starts from a collected heap): 30 MB 6.1 against 1.1 first, 1.7 against 0.3 warm; 57.6 MB 10.4 against 1.5 and 3.2 against 0.4. The module copies the whole file in, while the TypeScript reads only the streams it needs |
 | dxf `parseDxf` with xrefs, `dxfSource` | 0, 60 | the module's second reading and the copy of every entity the xrefs draw |
 | ply ASCII `exportPly` | 1 | no faster |
-| worksheet CSV, TSV, DIF and SYLK | 2–11 | the text stays in TypeScript by design; only workbooks go to op 0 and 1 |
+| worksheet CSV, TSV, DIF and SYLK | 2–11 | each alone crosses its text for little work. The whole file now reads in the module (op 0, 2026-12-13): its number test (is_plain_number, most of the time) trimmed and parsed each cell twice with the general Number(); plain_number checks the shape, counts the digits and parses once (240,000 fuzzed strings the same as isPlainNumber and cellOf, to the bit). 50,000 rows: CSV 60 ms against 105, TSV 58 against 106, DIF 89 against 177, SYLK 195 against 282; 2,000 rows 1.5 to 1.9 times faster; a 20-row file even |
 
 **Smaller loose ends found on the way:**
 
@@ -455,7 +455,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | worksheet | `readSylk` | rust, not routed | 6 | yes | Text stays in TS by design. |
 | worksheet | `sylkText` | rust, not routed | 10 (write.rs) | yes | Writer. TS is used. |
 | worksheet | `windows1252` | rust, not routed | 11 (write.rs) | yes | Writer helper. TS is used. |
-| worksheet | `readWorksheetFile` | routed (workbooks only) | 0 | yes | Only xlsx, xlsm and zip-signature bytes go to the module. CSV, TSV, DIF and SYLK stay in TS. |
+| worksheet | `readWorksheetFile` | routed | 0 | yes | Workbooks and text (CSV, TSV, DIF, SYLK) go to the module since 2026-12-13 (text 1.4 to 1.9 times faster, worksheetWasm.check.ts times each); an .xls keeps read.ts's refusal. |
 | worksheet | `readXlsx` | routed | 1 | yes | Whole workbook read. |
 | worksheet | `xlsxWorkbook` | routed (gated) | 12 (via xlsxWorkbookWasm) | yes | Module when handed over, else xlsxWorkbookTs. |
 | worksheet | `xlsxWorkbookTs` | routed (as fallback) | none (its work is op 12 via xlsxWorkbookWasm) | yes | The reference and fallback for xlsxWorkbook. |

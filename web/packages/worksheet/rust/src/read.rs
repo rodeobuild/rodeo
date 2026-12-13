@@ -79,15 +79,48 @@ fn plain_number_shape(t: &str) -> bool {
 
 /// isPlainNumber(v): a plain number (see PLAIN_NUMBER) that is finite and keeps at most 15 significant digits.
 pub fn is_plain_number(v: &str) -> bool {
-    let t = js::trim(v);
-    if !has_digit(t) || !plain_number_shape(t) || !js::to_number(t).is_finite() {
-        return false;
+    plain_number(v).is_some()
+}
+
+/// String.prototype.trim, without looking at the text when its first and last bytes are ASCII and not white space
+/// (most cells): a JavaScript white space is ASCII (tab to carriage return, space) or not ASCII at all.
+fn trim_quick(v: &str) -> &str {
+    let b = v.as_bytes();
+    match (b.first(), b.last()) {
+        (Some(&f), Some(&l)) if f < 0x80 && l < 0x80 && !matches!(f, 9..=13 | b' ') && !matches!(l, 9..=13 | b' ') => v,
+        _ => js::trim(v),
     }
-    let unsigned = t.strip_prefix(['-', '+']).unwrap_or(t);
-    let mantissa = unsigned.split(['e', 'E']).next().unwrap_or("");
-    let no_point = mantissa.replacen('.', "", 1);
-    let digits = no_point.trim_start_matches('0');
-    digits.len() <= 15
+}
+
+/// The number a cell's text stands for when isPlainNumber(text) holds (Number(text.trim()), which cellOf gives),
+/// in one pass over it: PLAIN_NUMBER's shape (plain_number_shape), a digit in it, at most 15 significant digits (the
+/// mantissa's, its point and leading zeros left out), then the parse, finite. A text of that shape is a decimal
+/// JavaScript's Number and Rust's parse both round correctly, to the same double.
+pub fn plain_number(v: &str) -> Option<f64> {
+    let t = trim_quick(v);
+    let b = t.as_bytes();
+    if !plain_number_shape(t) {
+        return None;
+    }
+    // the mantissa: up to an exponent's e
+    let end = b.iter().position(|&c| c == b'e' || c == b'E').unwrap_or(b.len());
+    let mut significant = 0usize;
+    let mut leading = true;
+    for &c in &b[..end] {
+        if c.is_ascii_digit() {
+            if leading && c == b'0' {
+                continue;
+            }
+            leading = false;
+            significant += 1;
+        }
+    }
+    if significant > 15 || !has_digit(t) {
+        return None;
+    }
+    // ".5" and "+.5" are Number's; the shape has a digit before the point or after it
+    let x: f64 = t.parse().ok()?;
+    x.is_finite().then_some(x)
 }
 
 /// A cell with no format, in the compact form the sheets carry (index.ts makes it {value}): a plain number, a text, or
@@ -97,8 +130,8 @@ pub fn cell_compact(text: &str) -> Value {
     if text.is_empty() {
         return Value::Null;
     }
-    if is_plain_number(text) {
-        return Value::Num(js::to_number(js::trim(text)));
+    if let Some(x) = plain_number(text) {
+        return Value::Num(x);
     }
     Value::Str(text.to_string())
 }
@@ -108,8 +141,8 @@ pub fn cell_compact_owned(text: String) -> Value {
     if text.is_empty() {
         return Value::Null;
     }
-    if is_plain_number(&text) {
-        return Value::Num(js::to_number(js::trim(&text)));
+    if let Some(x) = plain_number(&text) {
+        return Value::Num(x);
     }
     Value::Str(text)
 }
@@ -125,8 +158,8 @@ pub fn cell_of(text: &str) -> Option<Value> {
 impl Val {
     /// The value of a text cell's text: a plain number, else the text.
     pub fn from_text(text: &str) -> Val {
-        if is_plain_number(text) {
-            Val::Num(js::to_number(js::trim(text)))
+        if let Some(x) = plain_number(text) {
+            Val::Num(x)
         } else {
             Val::Str(text.to_string())
         }
