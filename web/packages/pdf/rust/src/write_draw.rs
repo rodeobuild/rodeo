@@ -287,6 +287,139 @@ fn py(f: &Frame, y: f64) -> String {
     num(y * f.k + f.oy)
 }
 
+/// Operators joined by "\n" as they are written: the characters `Vec<String>::join("\n")` gives for the same items
+/// (an empty item still takes its separator), with one buffer in place of a string for each operator.
+pub(crate) struct Lines {
+    pub s: String,
+    n: usize,
+}
+
+impl Lines {
+    pub fn new() -> Lines {
+        Lines { s: String::new(), n: 0 }
+    }
+    /// Starts the next item: its separator, when it is not the first. What follows is written into `s`.
+    #[inline]
+    pub fn start(&mut self) -> &mut String {
+        if self.n > 0 {
+            self.s.push('\n');
+        }
+        self.n += 1;
+        &mut self.s
+    }
+    /// One item.
+    #[inline]
+    pub fn push(&mut self, item: &str) {
+        self.start().push_str(item);
+    }
+    /// Each of `items` in turn (`Vec::extend` of items).
+    pub fn extend<S: AsRef<str>>(&mut self, items: &[S]) {
+        for i in items {
+            self.push(i.as_ref());
+        }
+    }
+    /// Every item of `other`, in turn.
+    pub fn append(&mut self, other: &Lines) {
+        if other.n == 0 {
+            return;
+        }
+        if self.n > 0 {
+            self.s.push('\n');
+        }
+        self.s.push_str(&other.s);
+        self.n += other.n;
+    }
+}
+
+/// px(f, x) and py(f, y), a space between, written into `s`.
+#[inline]
+fn push_xy(s: &mut String, f: &Frame, x: f64, y: f64) {
+    push_num(s, x * f.k + f.ox);
+    s.push(' ');
+    push_num(s, y * f.k + f.oy);
+}
+
+/// arc_ops, written into `l`.
+fn arc_into(l: &mut Lines, c: Pt, rx: f64, ry: f64, a0: f64, sweep: f64, closed: bool, f: &Frame) {
+    let n = js::max(1.0, (sweep.abs() / ARC_MAX_DEG).ceil());
+    let step = sweep / n;
+    let k = (4.0 / 3.0) * js::tan((step * PI) / 720.0);
+    let start = arc_point(c, rx, ry, a0);
+    let s = l.start();
+    push_xy(s, f, start.x, start.y);
+    s.push_str(" m");
+    let mut i = 0.0;
+    while i < n {
+        let a = ((a0 + step * i) * PI) / 180.0;
+        let b = ((a0 + step * (i + 1.0)) * PI) / 180.0;
+        let ca = js::cos(a);
+        let sa = js::sin(a);
+        let cb = js::cos(b);
+        let sb = js::sin(b);
+        let x1 = c.x + rx * ca - k * rx * sa;
+        let y1 = c.y + ry * sa + k * ry * ca;
+        let x2 = c.x + rx * cb + k * rx * sb;
+        let y2 = c.y + ry * sb - k * ry * cb;
+        let x3 = c.x + rx * cb;
+        let y3 = c.y + ry * sb;
+        let s = l.start();
+        push_xy(s, f, x1, y1);
+        s.push(' ');
+        push_xy(s, f, x2, y2);
+        s.push(' ');
+        push_xy(s, f, x3, y3);
+        s.push_str(" c");
+        i += 1.0;
+    }
+    if closed {
+        l.push("h");
+    }
+}
+
+/// path_ops, written into `l`.
+fn path_into(l: &mut Lines, g: &Geom, f: &Frame) {
+    match g {
+        Geom::Arc { c, rx, ry, a0, sweep, closed } => arc_into(l, *c, *rx, *ry, *a0, *sweep, *closed, f),
+        Geom::Path { pts, closed, .. } => {
+            for (i, p) in pts.iter().enumerate() {
+                let s = l.start();
+                push_xy(s, f, p.x, p.y);
+                s.push_str(if i == 0 { " m" } else { " l" });
+            }
+            if *closed {
+                l.push("h");
+            }
+        }
+        _ => {}
+    }
+}
+
+/// clip_ops, written into `l`.
+fn clip_into(l: &mut Lines, clip: &Option<Clip>, f: &Frame) {
+    let Some(c) = clip else {
+        return;
+    };
+    let s = l.start();
+    push_xy(s, f, c.b.x0, c.b.y0);
+    s.push(' ');
+    push_num(s, (c.b.x1 - c.b.x0) * f.k);
+    s.push(' ');
+    push_num(s, (c.b.y1 - c.b.y0) * f.k);
+    s.push_str(" re");
+    l.push("W n");
+    if let Some(pts) = &c.outline {
+        if pts.len() >= 3 {
+            for (i, p) in pts.iter().enumerate() {
+                let s = l.start();
+                push_xy(s, f, p.x, p.y);
+                s.push_str(if i == 0 { " m" } else { " l" });
+            }
+            l.push("h");
+            l.push("W n");
+        }
+    }
+}
+
 fn mm(v: f64) -> f64 {
     v * PT_PER_MM
 }
@@ -911,7 +1044,8 @@ fn gradient_ops(item: &Item, g: &Geom, ctx: &mut Ctx, f: &Frame, alpha: f64, ind
 // ---- items ------------------------------------------------------------------------------------------------
 
 /// drawItem(item, f, ctx): the operators for one object, wrapped in q/Q so its colour, width, dash and alpha stay in it.
-fn draw_item(item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<String> {
+/// draw_item's operators, written into `l` (the items `out` joins).
+fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<()> {
     let g = &item.geom;
     let a = item.attrs;
     let shade = if item.grayed { GRAYED_ALPHA } else { 1.0 };
@@ -925,44 +1059,66 @@ fn draw_item(item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<String> {
                 Some(e) => e.1 = kind,
                 None => ctx.left_out.push((*r, kind)),
             }
-            return Ok(String::new());
+            // the TypeScript's "" is one empty item
+            l.start();
+            return Ok(());
         };
         push_unique(&mut ctx.page_images, &name);
-        let mut ops = vec!["q".to_string()];
-        ops.extend(clip_ops(&item.clip, f));
+        l.push("q");
+        clip_into(l, &item.clip, f);
         if shade < 1.0 {
             let s = state_name(ctx, shade, shade);
-            ops.push(format!("/{s} gs"));
+            let o = l.start();
+            o.push('/');
+            o.push_str(&s);
+            o.push_str(" gs");
         }
-        ops.push(format!("{} 0 0 {} {} {} cm", num((b.x1 - b.x0) * f.k), num((b.y1 - b.y0) * f.k), px(f, b.x0), py(f, b.y0)));
-        ops.push(format!("/{name} Do"));
-        ops.push("Q".to_string());
-        return Ok(ops.join("\n"));
+        let o = l.start();
+        push_num(o, (b.x1 - b.x0) * f.k);
+        o.push_str(" 0 0 ");
+        push_num(o, (b.y1 - b.y0) * f.k);
+        o.push(' ');
+        push_xy(o, f, b.x0, b.y0);
+        o.push_str(" cm");
+        let o = l.start();
+        o.push('/');
+        o.push_str(&name);
+        o.push_str(" Do");
+        l.push("Q");
+        return Ok(());
     }
 
     if let Geom::Text { .. } = g {
-        let mut ops = vec!["q".to_string()];
-        ops.extend(clip_ops(&item.clip, f));
+        l.push("q");
+        clip_into(l, &item.clip, f);
         if let (Some(fill), Some(a)) = (&item.text_fill, a) {
             let fill_alpha = opacity(a.fill_opacity) * shade;
             let colour = match item.style.as_ref().and_then(|s| s.fill_back.clone()) {
                 Some(c) if !c.is_empty() => rgb_operands(&c),
                 _ => rgb(ctx, a.fill_back)?,
             };
-            ops.push("q".to_string());
+            l.push("q");
             if fill_alpha < 1.0 {
                 let s = state_name(ctx, 1.0, fill_alpha);
-                ops.push(format!("/{s} gs"));
+                let o = l.start();
+                o.push('/');
+                o.push_str(&s);
+                o.push_str(" gs");
             }
-            ops.push(format!("{colour} rg"));
+            let o = l.start();
+            o.push_str(&colour);
+            o.push_str(" rg");
             let frame_geom = Geom::Path { pts: fill.clone(), closed: true, fills: true };
-            ops.extend(path_ops(&frame_geom, f));
-            ops.push("f".to_string());
-            ops.push("Q".to_string());
+            path_into(l, &frame_geom, f);
+            l.push("f");
+            l.push("Q");
         }
         if pen_alpha < 1.0 {
             let s = state_name(ctx, pen_alpha, pen_alpha);
-            ops.push(format!("/{s} gs"));
+            let o = l.start();
+            o.push('/');
+            o.push_str(&s);
+            o.push_str(" gs");
         }
         let pen = match item.style.as_ref().and_then(|s| s.pen.clone()) {
             Some(c) if !c.is_empty() => rgb_operands(&c),
@@ -971,17 +1127,20 @@ fn draw_item(item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<String> {
                 None => BLACK.to_string(),
             },
         };
-        ops.push(format!("{pen} rg"));
-        ops.extend(text_ops(g, f, ctx, true)?);
-        ops.push("Q".to_string());
-        return Ok(ops.join("\n"));
+        let o = l.start();
+        o.push_str(&pen);
+        o.push_str(" rg");
+        let text = text_ops(g, f, ctx, true)?;
+        l.extend(&text);
+        l.push("Q");
+        return Ok(());
     }
 
     let pen = match a {
         Some(x) => draws_pen(Some(&attributes_of(&x))),
         None => true,
     };
-    let mut paint = if pen { "S" } else { "n" }.to_string();
+    let mut paint = if pen { "S" } else { "n" };
     let mut fill_alpha = 1.0;
     let mut fill_colour: Option<String> = None;
     let mut under: Vec<String> = Vec::new();
@@ -997,10 +1156,10 @@ fn draw_item(item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<String> {
             match gradient {
                 Some(gr) => {
                     under = gr;
-                    paint = if pen { "S" } else { "n" }.to_string();
+                    paint = if pen { "S" } else { "n" };
                 }
                 None => {
-                    paint = if pen { "B" } else { "f" }.to_string();
+                    paint = if pen { "B" } else { "f" };
                     let ground = ctx.hatch_grounds.get(&key(-a.fill_pattern)).copied();
                     let back: Option<String> = item.style.as_ref().and_then(|s| s.fill_back.clone());
                     let bits = if a.fill_pattern > 1.0 { fill_pattern_bits(a.fill_pattern) } else { None };
@@ -1021,7 +1180,7 @@ fn draw_item(item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<String> {
                     } else {
                         rgb(ctx, a.fill_back)?
                     };
-                    fill_colour = Some(format!("{colour} rg"));
+                    fill_colour = Some(colour);
                     if a.fill_pattern < 0.0 {
                         over = hatch_ops(item, g, ctx, f, fill_alpha)?;
                     }
@@ -1044,78 +1203,83 @@ fn draw_item(item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<String> {
             None => BLACK.to_string(),
         },
     };
-    let dash_op = dash.as_ref().map(|d| format!("[{}] 0 d", d.iter().map(|x| num(*x)).collect::<Vec<_>>().join(" ")));
+    let dash_op = dash.as_ref().map(|d| {
+        let mut s = String::from("[");
+        for (i, x) in d.iter().enumerate() {
+            if i > 0 {
+                s.push(' ');
+            }
+            push_num(&mut s, *x);
+        }
+        s.push_str("] 0 d");
+        s
+    });
+    let stroke_later = pen && !over.is_empty();
+    // the state both the fill and a later stroke start with: its name taken once for each, as the TypeScript does
+    let state = |l: &mut Lines, ctx: &mut Ctx| {
+        if pen_alpha < 1.0 || fill_alpha < 1.0 {
+            let s = state_name(ctx, pen_alpha, fill_alpha);
+            let o = l.start();
+            o.push('/');
+            o.push_str(&s);
+            o.push_str(" gs");
+        }
+    };
+    let pen_ops = |l: &mut Lines| {
+        let o = l.start();
+        push_num(o, width);
+        o.push_str(" w");
+        let o = l.start();
+        o.push_str(&pen_colour);
+        o.push_str(" RG");
+    };
 
-    let mut ops = vec!["q".to_string()];
-    ops.extend(clip_ops(&item.clip, f));
-    if pen_alpha < 1.0 || fill_alpha < 1.0 {
-        let s = state_name(ctx, pen_alpha, fill_alpha);
-        ops.push(format!("/{s} gs"));
-    }
-    ops.push(format!("{} w", num(width)));
-    ops.push(format!("{pen_colour} RG"));
+    l.extend(&under);
+    l.push("q");
+    clip_into(l, &item.clip, f);
+    state(l, ctx);
+    pen_ops(l);
     if let Some(fc) = &fill_colour {
-        ops.push(fc.clone());
+        let o = l.start();
+        o.push_str(fc);
+        o.push_str(" rg");
     }
     if let Some(d) = &dash_op {
-        ops.push(d.clone());
+        l.push(d);
     }
-    let outline = path_ops(g, f);
-    let stroke_later = pen && !over.is_empty();
+    let mut outline = Lines::new();
+    path_into(&mut outline, g, f);
     if fill_colour.is_some() && item.holes.is_some() {
-        ops.extend(outline.iter().cloned());
+        l.append(&outline);
         for h in item.holes.iter().flatten() {
-            ops.extend(path_ops(h, f));
+            path_into(l, h, f);
         }
-        ops.push("f*".to_string());
+        l.push("f*");
         if pen && !stroke_later {
-            ops.extend(outline.iter().cloned());
-            ops.push("S".to_string());
+            l.append(&outline);
+            l.push("S");
         }
     } else {
-        ops.extend(outline.iter().cloned());
-        ops.push(if stroke_later { "f".to_string() } else { paint });
+        l.append(&outline);
+        l.push(if stroke_later { "f" } else { paint });
     }
-    ops.push("Q".to_string());
-    let stroke = if stroke_later {
-        let mut s = vec!["q".to_string()];
-        s.extend(clip_ops(&item.clip, f));
-        if pen_alpha < 1.0 || fill_alpha < 1.0 {
-            let st = state_name(ctx, pen_alpha, fill_alpha);
-            s.push(format!("/{st} gs"));
-        }
-        s.push(format!("{} w", num(width)));
-        s.push(format!("{pen_colour} RG"));
+    l.push("Q");
+    l.extend(&over);
+    if stroke_later {
+        l.push("q");
+        clip_into(l, &item.clip, f);
+        state(l, ctx);
+        pen_ops(l);
         if let Some(d) = &dash_op {
-            s.push(d.clone());
+            l.push(d);
         }
-        s.extend(outline.iter().cloned());
-        s.push("S".to_string());
-        s.push("Q".to_string());
-        Some(s.join("\n"))
-    } else {
-        None
-    };
-    let marks = match (&item.markers, pen) {
-        (Some(m), true) => marker_ops(m, &item.clip, f, ctx, &pen_colour, width, pen_alpha)?,
-        _ => Vec::new(),
-    };
-    let mut out: Vec<String> = Vec::new();
-    out.extend(under);
-    out.push(ops.join("\n"));
-    out.extend(over);
-    if let Some(s) = stroke {
-        out.push(s);
+        l.append(&outline);
+        l.push("S");
+        l.push("Q");
     }
-    out.extend(marks);
-    Ok(out.join("\n"))
-}
-
-/// The open run of items on one layer, written as that layer's marked content (close in drawItems).
-fn close_run(run: &mut Option<(String, Vec<String>)>, out: &mut Vec<String>, ctx: &Ctx) -> Res<()> {
-    if let Some((layer, ops)) = run.take() {
-        let g = ctx.groups.get(&layer).ok_or_else(|| util::handed())?;
-        out.push(format!("/OC /{} BDC\n{}\nEMC", g.key, ops.join("\n")));
+    if let (Some(m), true) = (&item.markers, pen) {
+        let marks = marker_ops(m, &item.clip, f, ctx, &pen_colour, width, pen_alpha)?;
+        l.extend(&marks);
     }
     Ok(())
 }
@@ -1123,9 +1287,14 @@ fn close_run(run: &mut Option<(String, Vec<String>)>, out: &mut Vec<String>, ctx
 /// drawItems(items, perInch, frame, ctx): the content operators for items. Each run of items on one layer is marked as
 /// that layer's optional content, when the file has layers.
 fn draw_items(items: &[Item], per_inch: f64, f: &Frame, ctx: &mut Ctx) -> Res<String> {
-    let mut parts: Vec<(String, String)> = Vec::with_capacity(items.len());
+    // every item's operators in one buffer, each item's range kept: the TypeScript's list of strings without a string
+    // for each item
+    let mut buf = Lines::new();
+    let mut parts: Vec<(usize, usize)> = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
-        let mut ops = String::new();
+        let at = buf.s.len();
+        // an item is written as one string, its operators joined inside it: a fresh Lines over the shared buffer
+        let mut l = Lines { s: std::mem::take(&mut buf.s), n: 0 };
         if ctx.shadows && item.shadow.is_some() {
             let prev = if i == 0 { None } else { Some(&items[i - 1]) };
             let shadow_new = match prev {
@@ -1133,36 +1302,58 @@ fn draw_items(items: &[Item], per_inch: f64, f: &Frame, ctx: &mut Ctx) -> Res<St
                 Some(p) => p.shadow.map(|x| x.r) != item.shadow.map(|x| x.r) || p.layer != item.layer,
             };
             if shadow_new {
-                ops.push_str(&shadow_ops(items, i, per_inch, f, ctx)?);
-                ops.push('\n');
+                l.s.push_str(&shadow_ops(items, i, per_inch, f, ctx)?);
+                l.s.push('\n');
             }
         }
-        ops.push_str(&draw_item(item, f, ctx)?);
-        parts.push((item.layer.clone(), ops));
+        draw_item_into(&mut l, item, f, ctx)?;
+        buf.s = l.s;
+        parts.push((at, buf.s.len()));
     }
-    let live: Vec<&(String, String)> = parts.iter().filter(|p| !js::trim(&p.1).is_empty()).collect();
-    for p in &live {
-        push_unique(&mut ctx.page_groups, &p.0);
-        push_unique(&mut ctx.used_groups, &p.0);
+    let s = &buf.s;
+    let live: Vec<usize> = (0..parts.len()).filter(|&k| !js::trim(&s[parts[k].0..parts[k].1]).is_empty()).collect();
+    for &k in &live {
+        push_unique(&mut ctx.page_groups, &items[k].layer);
+        push_unique(&mut ctx.used_groups, &items[k].layer);
     }
+    let mut out = String::with_capacity(s.len() + parts.len() + 64);
     if !ctx.optional_content {
-        return Ok(parts.iter().map(|p| p.1.as_str()).collect::<Vec<_>>().join("\n"));
-    }
-    let mut out: Vec<String> = Vec::new();
-    let mut run: Option<(String, Vec<String>)> = None;
-    for p in live {
-        if let Some((layer, _)) = &run {
-            if *layer != p.0 {
-                close_run(&mut run, &mut out, ctx)?;
+        for (k, &(a, b)) in parts.iter().enumerate() {
+            if k > 0 {
+                out.push('\n');
             }
+            out.push_str(&s[a..b]);
         }
-        match run.as_mut() {
-            Some((_, ops)) => ops.push(p.1.clone()),
-            None => run = Some((p.0.clone(), vec![p.1.clone()])),
-        }
+        return Ok(out);
     }
-    close_run(&mut run, &mut out, ctx)?;
-    Ok(out.join("\n"))
+    // runs of live items on one layer, each marked as that layer's optional content
+    let mut first = true;
+    let mut k = 0;
+    while k < live.len() {
+        let layer = &items[live[k]].layer;
+        let mut e = k;
+        while e < live.len() && items[live[e]].layer == *layer {
+            e += 1;
+        }
+        let g = ctx.groups.get(layer).ok_or_else(|| util::handed())?;
+        if !first {
+            out.push('\n');
+        }
+        first = false;
+        out.push_str("/OC /");
+        out.push_str(&g.key);
+        out.push_str(" BDC\n");
+        for (j, &idx) in live[k..e].iter().enumerate() {
+            if j > 0 {
+                out.push('\n');
+            }
+            let (a, b) = parts[idx];
+            out.push_str(&s[a..b]);
+        }
+        out.push_str("\nEMC");
+        k = e;
+    }
+    Ok(out)
 }
 
 // ---- pages ---------------------------------------------------------------------------------------------------
