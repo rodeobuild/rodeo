@@ -299,16 +299,62 @@ export function moduleWritesSvg(g: SvgGather): boolean {
 
 /**
  * The SVG document in pieces, which join to the text exportSvg gives; a big drawing's file is written from these. A
- * drawing moduleWritesSvg takes is written by svg.wasm when the program has handed the slot the module (the same text;
- * a case the module hands back, such as a lone surrogate, is written here).
+ * drawing whose module holds it ready is written there whole (exportSvgHeld). Else a drawing moduleWritesSvg takes is
+ * written by svg.wasm when the program has handed the slot the module (the same text; a case the module hands back,
+ * such as a lone surrogate, is written here).
  */
 export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
+  const held = exportSvgHeld(doc, layerIds);
+  if (held) return held;
   const g = gatherSvg(doc, layerIds);
   if (wasm.inUse() && moduleWritesSvg(g)) {
     const out = wasm.call(30, g);
     if (out !== NO_WASM) return out as string[];
   }
   return svgFromGather(g);
+}
+
+/** A document whose module can write the SVG itself (the vwx package's Model). */
+interface HoldsSvg {
+  exportSvgHeld(layerIds: readonly string[], warmOnly: boolean): string[] | null;
+  warmHeldExport(kind: "pdf" | "svg"): void;
+}
+
+/** The fewest objects a drawing has for exportSvgParts to go to its module (svgHeldExport.check.ts measures it). */
+export const SVG_HELD_MIN_OBJECTS = 300;
+
+/** Whether `doc` has SVG_HELD_MIN_OBJECTS objects, counted over its layers until it has. */
+function bigEnoughToHold(doc: VwxDocument): boolean {
+  let n = 0;
+  for (const l of doc.layers()) if ((n += doc.objects(l.id).length) >= SVG_HELD_MIN_OBJECTS) return true;
+  return false;
+}
+
+/**
+ * exportSvgParts made in one call by vwx.wasm from its own copy of the drawing (vwx's rust/src/svg_held.rs, then the
+ * writer svg.wasm runs too, svg_write.rs): the same parts, with nothing gathered crossing over. It goes there only when
+ * the module has the drawing's object index built, or kept from before an edit and patched (warmExportSvg builds it
+ * while the Export SVG dialog is open), and the drawing has SVG_HELD_MIN_OBJECTS objects. `always` sends it whatever
+ * the drawing (the checks). Null when the TypeScript writes it: a document that isn't a Model, or anything the module
+ * hands over.
+ */
+export function exportSvgHeld(doc: VwxDocument, layerIds: readonly string[], always = false): string[] | null {
+  const holds = doc as unknown as Partial<HoldsSvg>;
+  if (typeof holds.exportSvgHeld !== "function") return null;
+  if (!always && !bigEnoughToHold(doc)) return null;
+  return holds.exportSvgHeld(layerIds, !always);
+}
+
+/**
+ * Readies the module for exportSvgParts on `doc` while the user chooses (the Export SVG dialog): its copy of the
+ * drawing and object index made now, which exportSvgHeld's gate then finds built. Nothing for a drawing exportSvgHeld
+ * leaves to the TypeScript anyway (not a Model, under SVG_HELD_MIN_OBJECTS). The index is the one Export PDF uses, kept
+ * for the drawing's later exports.
+ */
+export function warmExportSvg(doc: VwxDocument): void {
+  const holds = doc as unknown as Partial<HoldsSvg>;
+  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
+  holds.warmHeldExport("svg");
 }
 
 /** exportSvgParts in the TypeScript alone, whatever the gate says (the route check compares the two). */

@@ -324,7 +324,7 @@ interface HeldPdf {
 /** A document whose module can make the PDF itself (the vwx package's Model). */
 interface HoldsPdf {
   exportPdfHeld(opts: object): HeldPdf | null;
-  warmHeldExport(): void;
+  warmHeldExport(kind: "pdf" | "svg"): void;
 }
 
 /** Whether `doc` has HELD_MIN_OBJECTS objects, counted over its layers until it has. */
@@ -345,7 +345,7 @@ function bigEnoughToHold(doc: VwxDocument): boolean {
 export function warmExportPdf(doc: VwxDocument): void {
   const holds = doc as unknown as Partial<HoldsPdf>;
   if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
-  holds.warmHeldExport();
+  holds.warmHeldExport("pdf");
 }
 
 /**

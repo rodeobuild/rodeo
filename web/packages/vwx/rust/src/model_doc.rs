@@ -92,6 +92,10 @@ pub struct DocMemo {
     pub walks: std::cell::RefCell<Option<Result<std::rc::Rc<Vec<Vec<(bool, u32)>>>, String>>>,
     /// placementsOf over the drawing's records, as model3d_walk.rs's walks read them (kept until the records change)
     pub placements: std::cell::OnceCell<Result<Vec<(usize, f64)>, String>>,
+    /// the line types, hatches, gradients and fonts the writers' gathers read (model_gather.rs's tables)
+    pub tables: std::cell::OnceCell<Result<std::rc::Rc<crate::model_gather::Tables>, String>>,
+    /// every object's place in the object index by id, with the index it was made from (pdf_write/gather.rs's ObjectIds)
+    pub object_ids: std::cell::RefCell<Option<std::rc::Rc<crate::pdf_write::gather::ObjectIds>>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.

@@ -1,19 +1,43 @@
-//! The SVG writer's pure step (../../src/write.ts svgFromGather) in Rust: from the gathered document (gatherSvg's plain
+//! The SVG writer's pure step (the svg package's src/write.ts svgFromGather) in Rust, kept in this crate so vwx.wasm can write a drawing it holds (svg_held.rs) and svg.wasm (operation 30, its lib.rs re-exports this module) alike: from the gathered document (gatherSvg's plain
 //! data) to the parts of the SVG text, step for step, so the text is the TypeScript's to the bit. Strings are UTF-8 here:
 //! a gathered string with a lone surrogate never reaches this code (format's wasm.call hands it to the TypeScript).
 
 use std::collections::{HashMap, HashSet};
+use std::hash::{BuildHasherDefault, Hasher};
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{js, Value};
-use rodeo_vwx::attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
-use rodeo_vwx::bounds::{arc_point, shown_bounds, union_bounds};
-use rodeo_vwx::hatch_lines::{hatch_strokes, MAX_HATCH_SEGMENTS};
-use rodeo_vwx::markers::{marker_paths, MarkerPath};
-use rodeo_vwx::shadow::shadow_offset;
-use rodeo_vwx::text_fill::{text_fill_corners, text_is_filled};
-use rodeo_vwx::text_lines::text_baselines;
-use rodeo_vwx::types::{field, items, num, opt_num, truthy, Attributes, BBox, DropShadow, FillMapping, HatchFill, LineMarkers, Pt, Shape};
+use crate::attrs::{draws_pen, fill_pattern_bits, mix_by_bits};
+use crate::bounds::{arc_point, shown_bounds, union_bounds};
+use crate::hatch_lines::{hatch_strokes, MAX_HATCH_SEGMENTS};
+use crate::markers::{marker_paths, MarkerPath};
+use crate::shadow::shadow_offset;
+use crate::text_fill::{text_fill_corners, text_is_filled};
+use crate::text_lines::text_baselines;
+use crate::types::{field, items, num, opt_num, truthy, Attributes, BBox, DropShadow, FillMapping, HatchFill, LineMarkers, Pt, Shape};
+
+/// A hasher for the writer's number keys (js::map_key's bits, a class or palette index): a rotate and a multiply, where
+/// the standard SipHash cost more than the lookups it serves. Only looked up, never iterated, so nothing written
+/// depends on its order.
+#[derive(Default)]
+pub(crate) struct NumHasher(u64);
+
+impl Hasher for NumHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x517c_c1b7_2722_0a95);
+    }
+}
+
+/// A map by number key (js::map_key) with NumHasher.
+pub(crate) type NumMap<V> = HashMap<u64, V, BuildHasherDefault<NumHasher>>;
 
 const DEFAULT_STROKE: &str = "#1d1d1f";
 const GRAYED_OPACITY: &str = "0.3";
@@ -253,32 +277,32 @@ pub fn join_parts(lines: &[String]) -> Vec<String> {
 
 // ---- gathered data ----------------------------------------------------------------------------------------------
 
-fn opt_str(v: &Value) -> Option<String> {
+pub(crate) fn opt_str(v: &Value) -> Option<String> {
     match v {
         Value::Str(s) => Some(s.clone()),
         _ => None,
     }
 }
 
-fn pts_of(v: &Value) -> Vec<Pt> {
+pub(crate) fn pts_of(v: &Value) -> Vec<Pt> {
     items(v).iter().map(Pt::from_value).collect()
 }
 
 /// The fields of an Attributes object the writer reads (the rest belongs to the reader).
 #[derive(Clone, Copy)]
-struct Attrs {
+pub(crate) struct Attrs {
     line_style: f64,
     line_weight: f64,
-    pen_fore: f64,
-    fill_back: f64,
-    fill_fore: f64,
+    pub(crate) pen_fore: f64,
+    pub(crate) fill_back: f64,
+    pub(crate) fill_fore: f64,
     fill_pattern: f64,
     fill_opacity: f64,
     pen_opacity: f64,
 }
 
 impl Attrs {
-    fn from_value(v: &Value) -> Attrs {
+    pub(crate) fn from_value(v: &Value) -> Attrs {
         const KEYS: [&str; 8] = ["lineStyle", "lineWeight", "penFore", "fillBack", "fillFore", "fillPattern", "fillOpacity", "penOpacity"];
         let f = fields_of(v, &KEYS);
         Attrs {
@@ -297,7 +321,7 @@ impl Attrs {
 /// `field(v, key)` for each of `keys` (N at most 24), in one pass over an object's entries: each entry's key is looked up
 /// among `keys` once, where `field` scans the entries for each key. The first entry with a key wins, as `get` finds it; a
 /// key that is not there is Undefined. A value that is not a plain object is read by `field`.
-fn fields_of<'a, const N: usize>(v: &'a Value, keys: &[&str; N]) -> [&'a Value; N] {
+pub(crate) fn fields_of<'a, const N: usize>(v: &'a Value, keys: &[&str; N]) -> [&'a Value; N] {
     let mut out: [&'a Value; N] = [&Value::Undefined; N];
     match v {
         Value::Obj(kv) => {
@@ -323,46 +347,68 @@ fn fields_of<'a, const N: usize>(v: &'a Value, keys: &[&str; N]) -> [&'a Value; 
 
 /// An object's style override (the viewport's or cache's); every field optional.
 #[derive(Clone, Default)]
-struct Style {
-    fill_pattern: Option<f64>,
-    fill_fore: Option<String>,
-    fill_back: Option<String>,
-    line_style: Option<f64>,
-    pen: Option<String>,
+pub(crate) struct Style {
+    pub(crate) fill_pattern: Option<f64>,
+    pub(crate) fill_fore: Option<String>,
+    pub(crate) fill_back: Option<String>,
+    pub(crate) line_style: Option<f64>,
+    pub(crate) pen: Option<String>,
 }
 
 #[derive(Clone, Copy)]
-struct Clip {
-    bx: BBox,
+pub(crate) struct Clip {
+    pub(crate) bx: BBox,
+}
+
+impl Style {
+    /// A style override as gatherSvg hands it over (StyleOverride), none when undefined or null.
+    pub(crate) fn of(v: Option<&Value>) -> Style {
+        match v {
+            None => Style::default(),
+            Some(s) => Style {
+                fill_pattern: opt_num(field(s, "fillPattern")),
+                fill_fore: opt_str(field(s, "fillFore")),
+                fill_back: opt_str(field(s, "fillBack")),
+                line_style: opt_num(field(s, "lineStyle")),
+                pen: opt_str(field(s, "pen")),
+            },
+        }
+    }
+}
+
+/// A crop as gatherSvg hands it over (Clip: its box, and its outline when it has one).
+pub(crate) fn clip_of(c: &Value) -> (Clip, Option<Vec<Pt>>) {
+    let outline = opt_field(c, "outline").map(pts_of);
+    (Clip { bx: BBox::from_value(c) }, outline)
 }
 
 /// One object as gatherSvg hands it over (SvgEntry), with the clip's outline kept whole.
-struct Entry {
-    class_index: f64,
-    class_name: String,
-    class_grayed: bool,
-    shape: Shape,
-    scale: f64,
-    line_style: Option<f64>,
-    attrs: Option<Attrs>,
-    wireframe: bool,
-    style: Style,
-    hole: bool,
-    nested: bool,
-    holes: Vec<Vec<Pt>>,
-    fill_map: Option<FillMapping>,
-    hatch_map: Option<FillMapping>,
-    pattern_scale: Option<f64>,
-    markers: Option<LineMarkers>,
-    clip: Option<(Clip, Option<Vec<Pt>>)>,
+pub(crate) struct Entry {
+    pub(crate) class_index: f64,
+    pub(crate) class_name: String,
+    pub(crate) class_grayed: bool,
+    pub(crate) shape: Shape,
+    pub(crate) scale: f64,
+    pub(crate) line_style: Option<f64>,
+    pub(crate) attrs: Option<Attrs>,
+    pub(crate) wireframe: bool,
+    pub(crate) style: Style,
+    pub(crate) hole: bool,
+    pub(crate) nested: bool,
+    pub(crate) holes: Vec<Vec<Pt>>,
+    pub(crate) fill_map: Option<FillMapping>,
+    pub(crate) hatch_map: Option<FillMapping>,
+    pub(crate) pattern_scale: Option<f64>,
+    pub(crate) markers: Option<LineMarkers>,
+    pub(crate) clip: Option<(Clip, Option<Vec<Pt>>)>,
     /// the entry's shadow index as the gather wrote it (undefined when it casts none)
-    shadow: Option<f64>,
-    fade: bool,
-    own: bool,
+    pub(crate) shadow: Option<f64>,
+    pub(crate) fade: bool,
+    pub(crate) own: bool,
 }
 
 /// A field's value unless it is undefined or null (opt_field of a value already looked up).
-fn present(x: &Value) -> Option<&Value> {
+pub(crate) fn present(x: &Value) -> Option<&Value> {
     match x {
         Value::Undefined | Value::Null => None,
         x => Some(x),
@@ -377,26 +423,14 @@ fn opt_field<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
 }
 
 impl Entry {
-    fn from_value(e: &Value) -> Entry {
+    pub(crate) fn from_value(e: &Value) -> Entry {
         const KEYS: [&str; 20] = [
             "style", "clip", "classIndex", "className", "classGrayed", "shape", "scale", "lineStyle", "attrs", "wireframe", "hole", "nested", "holes", "fillMap", "hatchMap", "patternScale",
             "markers", "shadow", "fade", "own",
         ];
         let f = fields_of(e, &KEYS);
-        let style = match present(f[0]) {
-            None => Style::default(),
-            Some(s) => Style {
-                fill_pattern: opt_num(field(s, "fillPattern")),
-                fill_fore: opt_str(field(s, "fillFore")),
-                fill_back: opt_str(field(s, "fillBack")),
-                line_style: opt_num(field(s, "lineStyle")),
-                pen: opt_str(field(s, "pen")),
-            },
-        };
-        let clip = present(f[1]).map(|c| {
-            let outline = opt_field(c, "outline").map(pts_of);
-            (Clip { bx: BBox::from_value(c) }, outline)
-        });
+        let style = Style::of(present(f[0]));
+        let clip = present(f[1]).map(clip_of);
         Entry {
             class_index: num(f[2]),
             class_name: opt_str(f[3]).unwrap_or_default(),
@@ -424,17 +458,24 @@ impl Entry {
 
 /// The document's palette, dash styles, hatches, gradients and shadows, looked up by number as a Map looks them up.
 struct Ctx {
-    colours: HashMap<u64, String>,
-    dashes: HashMap<u64, Vec<f64>>,
+    colours: NumMap<String>,
+    dashes: NumMap<Vec<f64>>,
     fonts: Vec<String>,
-    hatches: HashMap<u64, Hatch>,
+    hatches: NumMap<Hatch>,
     shadows: Vec<DropShadow>,
 }
 
-struct Hatch {
-    fill: HatchFill,
-    background: Option<f64>,
-    page: bool,
+pub(crate) struct Hatch {
+    pub(crate) fill: HatchFill,
+    pub(crate) background: Option<f64>,
+    pub(crate) page: bool,
+}
+
+impl Hatch {
+    /// A hatch as gatherSvg hands it over (HatchFill).
+    pub(crate) fn from_value(hv: &Value) -> Hatch {
+        Hatch { fill: HatchFill::from_value(hv), background: opt_num(field(hv, "background")), page: truthy(field(hv, "page")) }
+    }
 }
 
 impl Ctx {
@@ -444,11 +485,11 @@ impl Ctx {
 }
 
 #[derive(Clone)]
-struct Stop {
-    at: f64,
-    color: String,
-    opacity: f64,
-    midpoint: f64,
+pub(crate) struct Stop {
+    pub(crate) at: f64,
+    pub(crate) color: String,
+    pub(crate) opacity: f64,
+    pub(crate) midpoint: f64,
 }
 
 /// The gradients and pictures the drawing's sheet objects use, written once in the defs.
@@ -456,7 +497,7 @@ struct Paints {
     ids: HashMap<String, String>,
     defs: Vec<String>,
     used: Used,
-    stops: HashMap<u64, Vec<Stop>>,
+    stops: NumMap<Vec<Stop>>,
 }
 
 // ---- one object's look ---------------------------------------------------------------------------------------------
@@ -559,7 +600,7 @@ fn visible_path_data(points: &[Pt], hidden: &[f64], closed: bool) -> Option<Stri
 }
 
 /// dashPattern: the dash lengths of the object's line type in document units (null for a solid line).
-fn dash_pattern(line_style: Option<f64>, dashes: &HashMap<u64, Vec<f64>>, scale: f64) -> Option<Vec<f64>> {
+fn dash_pattern(line_style: Option<f64>, dashes: &NumMap<Vec<f64>>, scale: f64) -> Option<Vec<f64>> {
     let ls = line_style?;
     if ls >= 0.0 {
         return None;
@@ -1075,16 +1116,17 @@ struct ClipDef {
 #[derive(Default)]
 struct Clips {
     defs: Vec<ClipDef>,
-    by_key: HashMap<String, usize>,
+    /// by the crop's numbers (js::map_key's bits): the TypeScript's key joins their text, which tells two numbers apart
+    /// exactly when their bits (0 and -0 as one, every NaN as one) do
+    by_key: HashMap<Vec<u64>, usize>,
 }
 
 fn cropped(frag: &str, clip: &Clip, outline: Option<&[Pt]>, clips: &mut Clips, used: &mut Used) -> String {
-    let mut key_parts = vec![clip.bx.x0, clip.bx.y0, clip.bx.x1, clip.bx.y1];
+    let mut key = vec![js::map_key(clip.bx.x0), js::map_key(clip.bx.y0), js::map_key(clip.bx.x1), js::map_key(clip.bx.y1)];
     for p in outline.unwrap_or(&[]) {
-        key_parts.push(p.x);
-        key_parts.push(p.y);
+        key.push(js::map_key(p.x));
+        key.push(js::map_key(p.y));
     }
-    let key: String = key_parts.iter().map(|&v| js::num_to_string(v)).collect::<Vec<_>>().join(" ");
     let idx = match clips.by_key.get(&key) {
         Some(&i) => i,
         None => {
@@ -1205,7 +1247,7 @@ struct Group {
 /// renderLayer: one layer's objects in their class groups (one <g data-class> per class, in the order classes first appear).
 fn render_layer(entries: &[Entry], cx: &Ctx, boxes: &mut Vec<BBox>, clips: &mut Clips, filters: &mut Vec<String>, used: &mut Used, paints: &mut Paints) -> Vec<String> {
     let mut groups: Vec<Group> = Vec::new();
-    let mut index: HashMap<u64, usize> = HashMap::new();
+    let mut index: NumMap<usize> = NumMap::default();
     for e in entries {
         let shape = &e.shape;
         let look = look_of(e, cx, if e.own { Some(&mut *paints) } else { None });
@@ -1272,25 +1314,40 @@ fn check_gather(g: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// gatherSvg's data, read: each layer's name, title and objects, and what their looks are looked up in.
+pub(crate) struct Gathered {
+    pub(crate) layers: Vec<GatheredLayer>,
+    pub(crate) colours: NumMap<String>,
+    pub(crate) dashes: NumMap<Vec<f64>>,
+    pub(crate) fonts: Vec<String>,
+    pub(crate) hatches: NumMap<Hatch>,
+    pub(crate) stops: NumMap<Vec<Stop>>,
+    pub(crate) shadows: Vec<DropShadow>,
+}
+
+pub(crate) struct GatheredLayer {
+    pub(crate) name: String,
+    pub(crate) title: String,
+    pub(crate) entries: Vec<Entry>,
+}
+
 /// svgFromGather: the SVG document in parts (joined, they are the text the TypeScript writes) from the gathered data.
 pub fn svg_from_gather(g: &Value) -> Result<Vec<String>, String> {
     check_gather(g)?;
-    let mut colours = HashMap::new();
+    let mut colours = NumMap::default();
     for c in items(field(g, "colors")) {
         colours.insert(js::map_key(num(field(c, "index"))), opt_str(field(c, "css")).unwrap_or_default());
     }
-    let mut dashes = HashMap::new();
+    let mut dashes = NumMap::default();
     for t in items(field(g, "lineTypes")) {
         dashes.insert(js::map_key(num(field(t, "style"))), field(t, "dashes").nums().unwrap_or_default());
     }
     let fonts: Vec<String> = items(field(g, "fonts")).iter().map(|f| opt_str(f).unwrap_or_default()).collect();
-    let mut hatches = HashMap::new();
+    let mut hatches = NumMap::default();
     for h in items(field(g, "hatches")) {
-        let hv = field(h, "hatch");
-        let hatch = Hatch { fill: HatchFill::from_value(hv), background: opt_num(field(hv, "background")), page: truthy(field(hv, "page")) };
-        hatches.insert(js::map_key(num(field(h, "index"))), hatch);
+        hatches.insert(js::map_key(num(field(h, "index"))), Hatch::from_value(field(h, "hatch")));
     }
-    let mut stops = HashMap::new();
+    let mut stops = NumMap::default();
     for s in items(field(g, "stops")) {
         let list = items(field(s, "stops"))
             .iter()
@@ -1304,6 +1361,20 @@ pub fn svg_from_gather(g: &Value) -> Result<Vec<String>, String> {
         stops.insert(js::map_key(num(field(s, "index"))), list);
     }
     let shadows: Vec<DropShadow> = items(field(g, "shadows")).iter().map(DropShadow::from_value).collect();
+    let layers = items(field(g, "layers"))
+        .iter()
+        .map(|layer| GatheredLayer {
+            name: opt_str(field(layer, "name")).unwrap_or_default(),
+            title: opt_str(field(layer, "title")).unwrap_or_default(),
+            entries: items(field(layer, "entries")).iter().map(Entry::from_value).collect(),
+        })
+        .collect();
+    Ok(write_gathered(Gathered { layers, colours, dashes, fonts, hatches, stops, shadows }))
+}
+
+/// svgFromGather's writing, from gatherSvg's data already read (svg_from_gather's, or the held drawing's, svg_held.rs).
+pub(crate) fn write_gathered(g: Gathered) -> Vec<String> {
+    let Gathered { layers, colours, dashes, fonts, hatches, stops, shadows } = g;
     let cx = Ctx { colours, dashes, fonts, hatches, shadows };
     let mut paints = Paints { ids: HashMap::new(), defs: Vec::new(), used: Used::default(), stops };
     let mut used = Used::default();
@@ -1312,12 +1383,9 @@ pub fn svg_from_gather(g: &Value) -> Result<Vec<String>, String> {
     let mut filters: Vec<String> = Vec::new();
     let mut groups: Vec<Vec<String>> = Vec::new();
 
-    for layer in items(field(g, "layers")) {
-        let name = opt_str(field(layer, "name")).unwrap_or_default();
-        let title = opt_str(field(layer, "title")).unwrap_or_default();
+    for GatheredLayer { name, title, entries } in layers {
         let id = unique_id(&sanitize_id(&name), &mut used);
         let label = if title.is_empty() { name } else { format!("{name} ({title})") };
-        let entries: Vec<Entry> = items(field(layer, "entries")).iter().map(Entry::from_value).collect();
         let body = render_layer(&entries, &cx, &mut boxes, &mut clips, &mut filters, &mut used, &mut paints);
         let mut group = vec![format!("<g id=\"{id}\" inkscape:groupmode=\"layer\" inkscape:label=\"{}\">", xml_escape(&label))];
         group.extend(body);
@@ -1356,7 +1424,7 @@ pub fn svg_from_gather(g: &Value) -> Result<Vec<String>, String> {
         out.extend(group);
     }
     out.push("</svg>\n".into());
-    Ok(join_parts(&out))
+    join_parts(&out)
 }
 
 // ---- probes: the writer's small pieces on their own, for the check (svgWriteWasm.check.ts) ----------------------------
@@ -1379,7 +1447,7 @@ pub fn probe_unique_ids(input: &Value) -> Value {
 
 /// dashPattern: the pattern of a line type given its lineStyle, the lineTypes and the scale (null when solid).
 pub fn probe_dash(input: &Value) -> Value {
-    let mut dashes = HashMap::new();
+    let mut dashes = NumMap::default();
     for t in items(field(input, "dashes")) {
         dashes.insert(js::map_key(num(field(t, "style"))), field(t, "dashes").nums().unwrap_or_default());
     }

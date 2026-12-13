@@ -17,7 +17,8 @@ pub mod render;
 pub mod shapes;
 pub mod svg_image;
 pub mod units;
-pub mod write;
+/// the writer (svgFromGather) lives in the vwx crate, so vwx.wasm can write a drawing it holds (svg_held.rs) with it
+pub use rodeo_vwx::svg_write as write;
 
 use colour::Colour;
 use geom::{ViewBox, M, P};

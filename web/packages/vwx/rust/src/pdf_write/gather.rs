@@ -19,7 +19,7 @@
 //! by the outermost of its holders (by parentId, within its layer's list) that has a shadow, else by the object itself,
 //! which is the object hold leaves it with. Each picture is numbered by the object that draws it.
 
-use std::cell::OnceCell;
+use std::cell::{OnceCell, RefCell};
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -36,7 +36,7 @@ use crate::model_doc::{with_doc, Doc};
 use crate::model_gather;
 use crate::model_index::{index_is_cheap, index_of};
 use crate::model_plan::{map_shape, with_containers};
-use crate::model_resources_list::{hatch_value, hatches_and_gradients};
+use crate::model_resources_list::hatch_value;
 use crate::model_viewports::{view_value, Boxes, Views};
 use crate::plan_lines::placed_plan_lines;
 use crate::text_fill::{text_fill_corners, text_is_filled};
@@ -56,19 +56,19 @@ const FONT_ENTRY: usize = 518;
 const FONT_NAME: usize = 4;
 const FONT_NAME_BYTES: usize = 510;
 
-fn handed(why: &str) -> String {
+pub(crate) fn handed(why: &str) -> String {
     to_typescript(why)
 }
 
-fn num(v: &Value) -> f64 {
+pub(crate) fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
 
-fn is_nullish(v: &Value) -> bool {
+pub(crate) fn is_nullish(v: &Value) -> bool {
     matches!(v, Value::Undefined | Value::Null)
 }
 
-fn str_of(v: &Value) -> Option<&str> {
+pub(crate) fn str_of(v: &Value) -> Option<&str> {
     match v {
         Value::Str(s) => Some(s.as_str()),
         _ => None,
@@ -80,7 +80,7 @@ fn is_finite_box(b: &BBox) -> bool {
 }
 
 /// A Map value's entries (a Map, or an array of [key, value] pairs).
-fn entries(v: &Value) -> Vec<(Value, Value)> {
+pub(crate) fn entries(v: &Value) -> Vec<(Value, Value)> {
     match v {
         Value::Map(kv) => kv.clone(),
         Value::Arr(a) => a
@@ -96,13 +96,13 @@ fn entries(v: &Value) -> Vec<(Value, Value)> {
 }
 
 /// A Map of class index to visibility (a viewport's classes), looked up as Map.get: None when it has no such key.
-struct ClassVis(Vec<(f64, String)>);
+pub(crate) struct ClassVis(Vec<(f64, String)>);
 
 impl ClassVis {
-    fn of(v: &Value) -> ClassVis {
+    pub(crate) fn of(v: &Value) -> ClassVis {
         ClassVis(entries(v).into_iter().filter_map(|(k, x)| Some((k.as_f64()?, str_of(&x)?.to_string()))).collect())
     }
-    fn get(&self, k: f64) -> Option<&str> {
+    pub(crate) fn get(&self, k: f64) -> Option<&str> {
         // a Map keeps a key once; the last set value is the one it gives
         self.0.iter().rev().find(|(i, _)| *i == k || (i.is_nan() && k.is_nan())).map(|(_, v)| v.as_str())
     }
@@ -112,20 +112,22 @@ impl ClassVis {
 
 /// One layer's object list (the module's index), with each object's place by id and its children by parent id, both
 /// made the first time an object asks (most objects sit on their layer with no parent, and never ask).
-struct Listed<'v> {
-    objects: &'v [Value],
+pub(crate) struct Listed<'v> {
+    pub(crate) objects: &'v [Value],
+    /// the list's place in the index (its layer's)
+    k: usize,
     by_id: OnceCell<HashMap<&'v str, usize>>,
     /// children by parent id, in list order (holes.ts childrenByParent)
     kids: OnceCell<HashMap<&'v str, Vec<usize>>>,
 }
 
 impl<'v> Listed<'v> {
-    fn of(objects: &'v [Value]) -> R<Listed<'v>> {
+    pub(crate) fn of(k: usize, objects: &'v [Value]) -> R<Listed<'v>> {
         // a hand-over marker is { id, type, handOver }: an object has more fields than that
         if objects.iter().any(|o| matches!(o, Value::Obj(kv) if kv.len() <= 3) && truthy(o.get("handOver"))) {
             return Err(handed("a layer holds an object the module hands to the TypeScript"));
         }
-        Ok(Listed { objects, by_id: OnceCell::new(), kids: OnceCell::new() })
+        Ok(Listed { objects, k, by_id: OnceCell::new(), kids: OnceCell::new() })
     }
 
     fn by_id(&self) -> &HashMap<&'v str, usize> {
@@ -141,7 +143,7 @@ impl<'v> Listed<'v> {
         })
     }
 
-    fn kids(&self, id: &str) -> Option<&Vec<usize>> {
+    pub(crate) fn kids(&self, id: &str) -> Option<&Vec<usize>> {
         self.kids
             .get_or_init(|| {
                 let mut out: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -155,38 +157,89 @@ impl<'v> Listed<'v> {
             .get(id)
     }
 
-    fn parent(&self, o: &Value) -> Option<&'v Value> {
+    pub(crate) fn parent(&self, o: &Value) -> Option<&'v Value> {
         let p = str_of(o.get("parentId"))?;
         self.by_id().get(p).map(|&k| &self.objects[k])
     }
 }
 
-/// The objects of every layer, by layer id, from the module's index; the Model's own object(id) looks across them all.
-struct Drawing<'v> {
-    layers: Vec<(String, Listed<'v>)>,
-    /// object(id) across the layers: the last object listed under an id, in layer order (made on first use)
-    by_id: OnceCell<HashMap<&'v str, &'v Value>>,
+/// Every object's place in the module's object index by id (its layer's place, then its own in the layer's list): the
+/// last object listed under an id, in layer order, as Model.object finds it. Kept in the Doc with the index it was made
+/// from (DocMemo.object_ids), so each export of a drawing whose index is kept doesn't hash every object's id again.
+pub struct ObjectIds {
+    index: Rc<Vec<R<Vec<Value>>>>,
+    at: HashMap<String, (u32, u32)>,
+    /// each layer's children by parent id, in list order (holes.ts childrenByParent), made the first time one is asked
+    kids: Vec<OnceCell<HashMap<String, Vec<u32>>>>,
+}
+
+impl ObjectIds {
+    fn of(index: &Rc<Vec<R<Vec<Value>>>>) -> ObjectIds {
+        let mut at = HashMap::new();
+        for (k, list) in index.iter().enumerate() {
+            let Ok(objects) = list else { continue };
+            for (j, o) in objects.iter().enumerate() {
+                if let Some(id) = str_of(o.get("id")) {
+                    at.insert(id.to_string(), (k as u32, j as u32));
+                }
+            }
+        }
+        ObjectIds { index: index.clone(), at, kids: (0..index.len()).map(|_| OnceCell::new()).collect() }
+    }
+}
+
+/// The objects of every layer, by layer id, from the module's index (each of its lists, in its order); the Model's own
+/// object(id) looks across them all.
+pub(crate) struct Drawing<'v> {
+    pub(crate) layers: Vec<(String, Listed<'v>)>,
+    index: &'v Rc<Vec<R<Vec<Value>>>>,
+    kept: &'v RefCell<Option<Rc<ObjectIds>>>,
+    /// object(id)'s lookup: the one kept with this index, else made on first use and kept
+    by_id: OnceCell<Rc<ObjectIds>>,
 }
 
 impl<'v> Drawing<'v> {
-    fn listed(&self, layer_id: &str) -> Option<&Listed<'v>> {
+    /// `layers` are the index's lists in its order, every one of them (a list that failed is handed over before).
+    pub(crate) fn new(layers: Vec<(String, Listed<'v>)>, index: &'v Rc<Vec<R<Vec<Value>>>>, doc: &'v Doc) -> Drawing<'v> {
+        Drawing { layers, index, kept: &doc.memo.object_ids, by_id: OnceCell::new() }
+    }
+    pub(crate) fn listed(&self, layer_id: &str) -> Option<&Listed<'v>> {
         self.layers.iter().find(|(id, _)| id == layer_id).map(|(_, l)| l)
     }
-    fn object(&self, id: &str) -> Option<&'v Value> {
-        self.by_id
-            .get_or_init(|| {
-                let mut out: HashMap<&str, &Value> = HashMap::new();
-                for (_, l) in &self.layers {
-                    for o in l.objects {
-                        if let Some(id) = str_of(o.get("id")) {
-                            out.insert(id, o);
-                        }
-                    }
+    pub(crate) fn object(&self, id: &str) -> Option<&'v Value> {
+        let ids = self.ids();
+        let &(k, j) = ids.at.get(id)?;
+        let objects: &'v [Value] = self.layers.get(k as usize)?.1.objects;
+        objects.get(j as usize)
+    }
+
+    /// The children of `id` in `listed`, by their places in its list (Listed::kids's answer, kept with the index).
+    pub(crate) fn kids(&self, listed: &Listed, id: &str) -> Option<Vec<usize>> {
+        let ids = self.ids();
+        let map = ids.kids.get(listed.k)?.get_or_init(|| {
+            let mut out: HashMap<String, Vec<u32>> = HashMap::new();
+            for (k, o) in listed.objects.iter().enumerate() {
+                if let Some(p) = str_of(o.get("parentId")) {
+                    out.entry(p.to_string()).or_default().push(k as u32);
                 }
-                out
-            })
-            .get(id)
-            .copied()
+            }
+            out
+        });
+        map.get(id).map(|v| v.iter().map(|&k| k as usize).collect())
+    }
+
+    fn ids(&self) -> &Rc<ObjectIds> {
+        self.by_id.get_or_init(|| {
+            let mut kept = self.kept.borrow_mut();
+            if let Some(k) = kept.as_ref() {
+                if Rc::ptr_eq(&k.index, self.index) {
+                    return k.clone();
+                }
+            }
+            let made = Rc::new(ObjectIds::of(self.index));
+            *kept = Some(made.clone());
+            made
+        })
     }
 }
 
@@ -351,12 +404,12 @@ fn text_fill_of(obj: &Value, shape: &Shape, attrs: Option<&Attrs>) -> Option<Vec
     text_fill_corners(shape).map(|c| c.to_vec())
 }
 
-fn is_hole_shape(shape: &Value) -> bool {
+pub(crate) fn is_hole_shape(shape: &Value) -> bool {
     truthy(shape) && matches!(shape.get("kind"), Value::Str(k) if k == "polyline" || k == "polygon") && shape.get("points").as_arr().map_or(0, |a| a.len()) >= 3
 }
 
 /// mapFill(f, m): a fill mapping's origin and axis points carried by a viewport's placement.
-fn map_fill(f: &FillMapping, m: &Affine) -> FillMapping {
+pub(crate) fn map_fill(f: &FillMapping, m: &Affine) -> FillMapping {
     let mut out = f.clone();
     out.origin = apply_affine(m, f.origin);
     out.u = apply_affine(m, f.u);
@@ -366,7 +419,7 @@ fn map_fill(f: &FillMapping, m: &Affine) -> FillMapping {
 
 /// The shadow an item is drawn with and its number: the outermost of its holders with a shadow (hold gives them the
 /// container's), else its own.
-fn shadow_of(obj: &Value, listed: &Listed, numbers: &mut Numbers) -> Option<DropShadowRef> {
+pub(crate) fn shadow_of(obj: &Value, listed: &Listed, numbers: &mut Numbers) -> Option<DropShadowRef> {
     let own = obj.get("shadow");
     if is_nullish(own) {
         return None;
@@ -390,10 +443,10 @@ fn shadow_of(obj: &Value, listed: &Listed, numbers: &mut Numbers) -> Option<Drop
 
 /// Numbers standing for objects (by their address in the index's lists, which live for the whole call).
 #[derive(Default)]
-struct Numbers(HashMap<usize, u64>);
+pub(crate) struct Numbers(HashMap<usize, u64>);
 
 impl Numbers {
-    fn of(&mut self, v: &Value) -> u64 {
+    pub(crate) fn of(&mut self, v: &Value) -> u64 {
         let k = v as *const Value as usize;
         let n = self.0.len() as u64 + 1;
         *self.0.entry(k).or_insert(n)
@@ -403,11 +456,10 @@ impl Numbers {
 /// holeParts(doc, obj, kids, shapeOf): whether obj is a hole of its parent, and its own holes as drawn.
 fn hole_parts(drawing: &Drawing, obj: &Value, listed: &Listed, m: Option<&Affine>) -> R<(bool, Option<Vec<Geom>>)> {
     let mut hole = false;
-    if let Some(p) = str_of(obj.get("parentId")) {
-        if let Some(parent) = drawing.object(p) {
-            if matches!(parent.get("kind"), Value::Str(k) if k == "polyline") && is_hole_shape(obj.get("shape")) {
-                hole = true;
-            }
+    // the parent is looked up only for a shape that could be its hole (isHoleOf's two tests are pure, so their order is free)
+    if is_hole_shape(obj.get("shape")) {
+        if let Some(parent) = str_of(obj.get("parentId")).and_then(|p| drawing.object(p)) {
+            hole = matches!(parent.get("kind"), Value::Str(k) if k == "polyline");
         }
     }
     let mut holes = Vec::new();
@@ -521,12 +573,17 @@ fn plan_items(obj: &Value, m: Option<&Affine>, crop: &Option<Clip>, grayed: bool
 }
 
 /// The visibility of a class index in the drawing's classes (ClassInfo.visibility), None when there is no such class.
-fn class_vis<'c>(classes: &'c HashMap<u64, String>, k: f64) -> Option<&'c str> {
+pub(crate) fn class_vis<'c>(classes: &'c HashMap<u64, String>, k: f64) -> Option<&'c str> {
     classes.get(&js::map_key(k)).map(|s| s.as_str())
 }
 
-fn in_classes(obj: &Value) -> Option<Vec<f64>> {
-    match obj.get("inClasses") {
+pub(crate) fn in_classes(obj: &Value) -> Option<Vec<f64>> {
+    class_list(obj.get("inClasses"))
+}
+
+/// An object's inClasses as in_classes reads it, from the field's value.
+pub(crate) fn class_list(v: &Value) -> Option<Vec<f64>> {
+    match v {
         Value::Undefined | Value::Null => None,
         v => Some(v.nums().unwrap_or_else(|| v.as_arr().unwrap_or(&[]).iter().map(num).collect())),
     }
@@ -712,7 +769,7 @@ fn pick_layers<'l>(layers: &'l [Value], ids: Option<&[String]>) -> R<Vec<&'l Val
 }
 
 /// readFontList (fonts.ts): the font list's names.
-fn font_list(doc: &Doc) -> R<Vec<String>> {
+pub(crate) fn font_list(doc: &Doc) -> R<Vec<String>> {
     let t = &doc.tree;
     let Some(&r) = doc.roots.iter().find(|&&i| t.ty(i) == FONT_LIST) else { return Ok(Vec::new()) };
     let d = t.data[r];
@@ -834,11 +891,11 @@ fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], clas
     for (k, list) in index.iter().enumerate() {
         let id = t.guid(doc.layer_recs[k]);
         match list {
-            Ok(objects) => lists.push((id, Listed::of(objects)?)),
+            Ok(objects) => lists.push((id, Listed::of(k, objects)?)),
             Err(e) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
         }
     }
-    let drawing = Drawing { layers: lists, by_id: OnceCell::new() };
+    let drawing = Drawing::new(lists, index, doc);
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 
@@ -867,11 +924,12 @@ fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], clas
     }
 
     // gatherDrawData
-    let (hatch_list, gradient_list) = hatches_and_gradients(doc)?;
-    let hatches: Vec<(f64, Value)> = hatch_list.iter().map(|(i, h)| (*i as f64, hatch_value(h))).collect();
-    let gradients: Vec<(f64, Vec<Stop>)> = gradient_list
-        .into_iter()
-        .map(|(i, stops)| (i as f64, stops.into_iter().map(|s| Stop { at: s.at, color: s.color, midpoint: s.midpoint }).collect()))
+    let tables = model_gather::tables(doc)?;
+    let hatches: Vec<(f64, Value)> = tables.hatches.iter().map(|(i, h)| (*i as f64, hatch_value(h))).collect();
+    let gradients: Vec<(f64, Vec<Stop>)> = tables
+        .gradients
+        .iter()
+        .map(|(i, stops)| (*i as f64, stops.iter().map(|s| Stop { at: s.at, color: s.color.clone(), midpoint: s.midpoint }).collect()))
         .collect();
     let mut colors: Vec<(f64, String)> = Vec::new();
     let mut seen: HashMap<u64, ()> = HashMap::new();
@@ -901,10 +959,7 @@ fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], clas
             }
         }
     }
-    let line_types = match model_gather::line_types(doc)? {
-        Value::Arr(a) => a.iter().map(|lt| (num(lt.get("style")), lt.get("dashes").nums().unwrap_or_default())).collect(),
-        _ => Vec::new(),
-    };
+    let line_types = tables.line_types.clone();
     let groups = layers
         .iter()
         .enumerate()
@@ -915,7 +970,7 @@ fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], clas
         .collect();
     let data = Data {
         colors,
-        fonts: font_list(doc)?,
+        fonts: tables.fonts.clone(),
         line_types,
         hatch_grounds: hatches.iter().map(|(i, h)| (*i, num(h.get("background")))).collect(),
         hatches,

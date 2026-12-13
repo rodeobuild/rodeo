@@ -797,6 +797,8 @@ const BUILD_KEPT_OP = 941;
 const RECALC_WORKSHEETS_OP = 1093;
 /** pdf_write/gather.rs's exportPdf operation (the pdf package's exportPdf on a held drawing). */
 const EXPORT_PDF_OP = 1113;
+/** svg_held.rs's exportSvgParts operation (the svg package's exportSvgParts on a held drawing). */
+const EXPORT_SVG_OP = 1114;
 /** model_index.rs's operation 1092: the held drawing's object index built (and kept), its counts given back. */
 const BUILD_INDEX_OP = 1092;
 /**
@@ -2219,19 +2221,41 @@ export class Model implements VwxDocument {
   }
 
   /**
-   * Readies exportPdfHeld before it is asked: the module's copy of the drawing opened and its object index built and
-   * kept (model_index.rs, op 1092), so an export soon after goes to the module whole (its warmOnly gate) and the
-   * module's memory has grown already. Meant for a moment the user is choosing, such as an export dialog: built
-   * during the export, the index and V8's collection of the grown memory cost more than the TypeScript's whole export.
-   * Nothing when there is no module or copy, or what exportPdfHeld turns away (an open symbol definition or viewport
-   * annotations, no units). Edits after it patch the index (model_index.rs) or let it go.
+   * The svg package's exportSvgParts made from the module's copy of the drawing (svg_held.rs, with svg_write.rs, the
+   * writer svg.wasm runs): the parts of the file's text for those layers. `warmOnly` leaves a drawing whose object index
+   * the module hasn't built (or can't patch) to the TypeScript. Null when the TypeScript makes it: no module or copy, an
+   * open symbol definition or viewport annotations, no units, or anything the module hands over.
    */
-  warmHeldExport(): void {
+  exportSvgHeld(layerIds: readonly string[], warmOnly: boolean): string[] | null {
+    if (this.openDef !== null || this.openAnno !== null) return null;
+    const units = this.info.units;
+    if (typeof units !== "string") return null;
+    const held = this.heldMirror();
+    if (!held) return null;
+    const out = wasm.call(EXPORT_SVG_OP, [held.id, units, [...layerIds], warmOnly] as never);
+    return out === NO_WASM ? null : (out as string[]);
+  }
+
+  /**
+   * Readies exportPdfHeld or exportSvgHeld before it is asked: the module's copy of the drawing opened and its object
+   * index built and kept (model_index.rs), so an export soon after goes to the module whole (its warmOnly gate). Meant
+   * for a moment the user is choosing, such as an export dialog: built during the export, the index and V8's collection
+   * of the memory it grows cost more than the TypeScript's whole export. For SVG an export of every layer is made there
+   * and dropped, which also builds and keeps what a first export would (the line types, hatches and fonts,
+   * model_gather.rs's tables; the lookups by id, pdf_write/gather.rs) and grows the module's memory to what the export
+   * takes: a first SVG export of a public sample came to 19 ms with it, 49 without (a PDF export made and dropped took 200
+   * to 700 ms of the dialog's time on 100,000 objects for a few ms of the export's, so PDF builds the index alone).
+   * Nothing when there is no module or copy, or what exportPdfHeld turns away (an open symbol definition or viewport
+   * annotations, no units); what the module hands over is dropped too. Edits after it patch the index or let it go.
+   */
+  warmHeldExport(kind: "pdf" | "svg"): void {
     if (this.openDef !== null || this.openAnno !== null) return;
     const units = this.info.units;
     if (typeof units !== "string" || !wasm.inUse()) return;
     const held = this.heldMirror();
-    if (held) wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
+    if (!held) return;
+    if (kind === "pdf") wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
+    else wasm.call(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
   }
 
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {

@@ -17,7 +17,7 @@ import { withWasm } from "./formatWasm.ts";
 import { pageEmf } from "@rodeo.build/emf/write";
 import { pageEps } from "@rodeo.build/eps/write";
 import { layersPage, paperScale, exportPdf as toPdf, warmExportPdf, type DrawnPage } from "@rodeo.build/pdf/write";
-import { exportSvgParts } from "@rodeo.build/svg/write";
+import { exportSvgParts, warmExportSvg } from "@rodeo.build/svg/write";
 import { exportIfcParts, type IfcVersion } from "@rodeo.build/ifc/write";
 import { isIfcJsonHead } from "@rodeo.build/ifc/read";
 import { exportObjFile, exportObjParts } from "@rodeo.build/obj";
@@ -4024,6 +4024,7 @@ export class App {
   async exportSvg(out: FileOut = download, ask = true): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
+    if (ask) warmWhileAsking(session, warmExportSvg);
     if (ask && (await askVersion("svg", "Export SVG")) === null) return false;
     if (store.session !== session) return false;
     const layerIds = this.scene.drawnLayers(store.activeLayerId).map((l) => l.id);
@@ -4186,7 +4187,7 @@ export class App {
   async exportPdf(out: FileOut = download): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
-    warmPdfWhileAsking(session);
+    warmWhileAsking(session, warmExportPdf);
     const options = await askPdfOptions(session.doc, {
       title: "Export PDF",
       okLabel: "Export",
@@ -4211,7 +4212,7 @@ export class App {
   async print(): Promise<void> {
     const session = store.session;
     if (!session) return;
-    warmPdfWhileAsking(session);
+    warmWhileAsking(session, warmExportPdf);
     const options = await askPdfOptions(session.doc, {
       title: "Print",
       okLabel: "Print",
@@ -4249,15 +4250,16 @@ function applyTurnSteps(): boolean {
 }
 
 /**
- * Readies vwx.wasm for the PDF of `session`'s drawing once the dialog asking its options has painted (warmExportPdf):
- * its object index built while the user chooses, so the export that follows is made in the module from the first.
- * The drawing as the export sees it (withoutHidden), so one with hidden objects, which the TypeScript makes, isn't warmed.
+ * Readies vwx.wasm for an export of `session`'s drawing once the dialog asking its options has painted (warmExportPdf,
+ * warmExportSvg): its object index built while the user chooses, so the export that follows is made in the module from
+ * the first. The drawing as the export sees it (withoutHidden), so one with hidden objects, which the TypeScript makes,
+ * isn't warmed.
  */
-function warmPdfWhileAsking(session: EditSession): void {
+function warmWhileAsking(session: EditSession, warm: (doc: VwxDocument) => void): void {
   void nextPaint().then(() => {
     if (store.session !== session) return;
     try {
-      warmExportPdf(withoutHidden(session.doc));
+      warm(withoutHidden(session.doc));
     } catch {
       // the export is made in the TypeScript, as without this
     }

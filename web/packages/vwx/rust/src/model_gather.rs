@@ -160,6 +160,32 @@ pub(crate) fn line_types(doc: &Doc) -> R<Value> {
     Ok(Value::Arr(out))
 }
 
+/// What the writers' gathers (pdf_write/gather.rs, svg_held.rs) read of the drawing's tables and resources: each line
+/// type's style and dashes (line_types, as lineTypes lists them), the hatches and gradients (model_resources_list.rs)
+/// and the font list. Read once per Doc (DocMemo.tables), as the Model keeps them until its records change: each is a
+/// walk over every record, which an export of a big drawing would otherwise pay each time.
+pub struct Tables {
+    pub line_types: Vec<(f64, Vec<f64>)>,
+    pub hatches: Vec<(u32, crate::resources::Hatch)>,
+    pub gradients: Vec<(u32, Vec<crate::resources::Stop>)>,
+    pub fonts: Vec<String>,
+}
+
+pub(crate) fn tables(doc: &Doc) -> R<std::rc::Rc<Tables>> {
+    doc.memo
+        .tables
+        .get_or_init(|| {
+            let line_types = match line_types(doc)? {
+                Value::Arr(a) => a.iter().map(|lt| (lt.get("style").as_f64().unwrap_or(f64::NAN), lt.get("dashes").nums().unwrap_or_default())).collect(),
+                _ => Vec::new(),
+            };
+            let (hatches, gradients) = crate::model_resources_list::hatches_and_gradients(doc)?;
+            let fonts = crate::pdf_write::gather::font_list(doc)?;
+            Ok(std::rc::Rc::new(Tables { line_types, hatches, gradients, fonts }))
+        })
+        .clone()
+}
+
 /// layerRec(id): the first layer record whose GUID is `id`.
 fn layer_rec(doc: &Doc, id: &str) -> Option<usize> {
     doc.layer_recs.iter().copied().find(|&l| doc.tree.guid(l) == id)
