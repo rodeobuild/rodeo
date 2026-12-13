@@ -1,0 +1,257 @@
+//! A drawing's entities as flat arrays, the wire form of operation 7 (parseDxf's flat answer): not an object per entity,
+//! style and point, but one typed array per field, with every point in one Float64Array (x, y, x, y, ...). The TypeScript
+//! side (src/dxfFlat.ts) makes the same DxfEntity objects from them, in the same key order, as walk.rs's entity_value
+//! and shape_value do, so the entities are read.ts's to the bit.
+//!
+//! An entity the flat form cannot give exactly (a shape with z, a picture, a stroke set, an ellipse, a text with a font,
+//! a style with a line type, a gradient or a material, XDATA, an attribute) is sent whole, as entity_value makes it, in
+//! `extras`, and the TypeScript takes it there by position (its shape is EXTRA). That keeps every kind of entity exact;
+//! the common ones (points, lines, polylines, arcs, texts, fills in plain colours) are the flat ones.
+
+use crate::text::Placed;
+use crate::walk::entity_value;
+use crate::xclip::DxfShape;
+use rodeo_format::{Obj, Value};
+use std::collections::HashMap;
+
+/// The `shapes` code of an entity sent whole in `extras`.
+pub const EXTRA: u8 = 255;
+
+/// Per entity `flags` (u8): bit 0 style.index present, bit 1 style.opacity present, bit 2 a handle present (in `handles`),
+/// bit 3 a polyline closed, bit 4 style.weight a number (else null).
+const F_INDEX: u8 = 1;
+const F_OPACITY: u8 = 2;
+const F_HANDLE: u8 = 4;
+const F_CLOSED: u8 = 8;
+const F_WEIGHT: u8 = 16;
+
+/// A style the flat form takes: color, weight (or null), lineType null, then index and opacity when they are set, in
+/// walk.rs's order and no other key.
+struct PlainStyle {
+    color: f64,
+    weight: Option<f64>,
+    index: Option<f64>,
+    opacity: Option<f64>,
+}
+
+fn plain_style(style: &Value) -> Option<PlainStyle> {
+    let Value::Obj(kv) = style else { return None };
+    let mut it = kv.iter();
+    let (k, color) = it.next()?;
+    if k.as_str() != "color" {
+        return None;
+    }
+    let Value::Num(color) = color else { return None };
+    let (k, weight) = it.next()?;
+    if k.as_str() != "weight" {
+        return None;
+    }
+    let weight = match weight {
+        Value::Num(w) => Some(*w),
+        Value::Null => None,
+        _ => return None,
+    };
+    let (k, line_type) = it.next()?;
+    if k.as_str() != "lineType" || !matches!(line_type, Value::Null) {
+        return None;
+    }
+    let mut index = None;
+    let mut opacity = None;
+    let mut rest = it.next();
+    if let Some((k, Value::Num(n))) = rest {
+        if k.as_str() == "index" {
+            index = Some(*n);
+            rest = it.next();
+        }
+    }
+    if let Some((k, Value::Num(n))) = rest {
+        if k.as_str() == "opacity" {
+            opacity = Some(*n);
+            rest = it.next();
+        }
+    }
+    if rest.is_some() {
+        return None;
+    }
+    Some(PlainStyle { color: *color, weight, index, opacity })
+}
+
+/// The flat code of a shape (0 point, 1 line, 2 polyline, 3 arc, 4 text, 5 fill), or None for a shape the flat form
+/// does not give (z, radiusY, a picture or strokes, a font or width or oblique).
+fn shape_code(s: &DxfShape) -> Option<u8> {
+    match s {
+        DxfShape::Point { z: None, .. } => Some(0),
+        DxfShape::Line { z: None, .. } => Some(1),
+        DxfShape::Polyline { z: None, .. } => Some(2),
+        DxfShape::Arc { radius_y: None, .. } => Some(3),
+        DxfShape::Text { font: None, width_factor: None, oblique: None, .. } => Some(4),
+        DxfShape::Fill { .. } => Some(5),
+        _ => None,
+    }
+}
+
+/// The entities as flat arrays (see the module note), with every entity the flat form does not give sent whole:
+/// - count: the number of entities;
+/// - types: each distinct DxfEntity type in the order first seen; typeIdx: an index into it per entity (u32);
+/// - shapes: per entity its shape's code (u8, see shape_code; EXTRA for one sent whole in extras);
+/// - layers: each distinct layer name in the order first seen; layerIdx: an index into it per entity (u32);
+/// - flags: per entity the F_* bits above (u8);
+/// - color, index, weight, opacity: per entity (f64; 0 where absent, see flags);
+/// - counts: per entity, a polyline's point count or a fill's ring count (u32; 0 for the other shapes);
+/// - ringSizes: each fill ring's point count, in order (u32);
+/// - xy: every polyline and fill point's x, y, in order (f64);
+/// - nums: a point's at x, y; a line's a x, a y, b x, b y; an arc's centre x, y, radius, startAngle, sweepAngle; a text's
+///   at x, y, height, rotation, hAlign, vAlign; in order (f64);
+/// - texts: each text's string, in order; handles: each entity's handle that has one (F_HANDLE), in order;
+/// - extras: each entity sent whole (entity_value), in order.
+pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
+    let n = ents.len();
+    let mut types: Vec<String> = Vec::new();
+    let mut type_pos: HashMap<String, u32> = HashMap::new();
+    let mut layers: Vec<String> = Vec::new();
+    let mut layer_pos: HashMap<String, u32> = HashMap::new();
+    let mut type_idx: Vec<u32> = Vec::with_capacity(n);
+    let mut shape_codes: Vec<u8> = Vec::with_capacity(n);
+    let mut layer_idx: Vec<u32> = Vec::with_capacity(n);
+    let mut flags: Vec<u8> = Vec::with_capacity(n);
+    let mut color: Vec<f64> = Vec::with_capacity(n);
+    let mut index: Vec<f64> = Vec::with_capacity(n);
+    let mut weight: Vec<f64> = Vec::with_capacity(n);
+    let mut opacity: Vec<f64> = Vec::with_capacity(n);
+    let mut counts: Vec<u32> = Vec::with_capacity(n);
+    let mut ring_sizes: Vec<u32> = Vec::new();
+    let mut xy: Vec<f64> = Vec::new();
+    let mut nums: Vec<f64> = Vec::new();
+    let mut texts: Vec<Value> = Vec::new();
+    let mut handles: Vec<Value> = Vec::new();
+    let mut extras: Vec<Value> = Vec::new();
+
+    for p in ents {
+        let style = plain_style(&p.style);
+        let code = shape_code(&p.shape);
+        let plain = match (&style, code) {
+            (Some(_), Some(_)) => p.attribute.is_none() && p.ids.xdata.is_none(),
+            _ => false,
+        };
+        if !plain {
+            // sent whole: zero in every per-entity array, so each stays as long as the entities
+            shape_codes.push(EXTRA);
+            type_idx.push(0);
+            layer_idx.push(0);
+            flags.push(0);
+            color.push(0.0);
+            index.push(0.0);
+            weight.push(0.0);
+            opacity.push(0.0);
+            counts.push(0);
+            extras.push(entity_value(p));
+            continue;
+        }
+        let style = style.expect("plain style");
+        let code = code.expect("flat shape");
+
+        let t = match type_pos.get(&p.kind) {
+            Some(&t) => t,
+            None => {
+                let t = types.len() as u32;
+                types.push(p.kind.clone());
+                type_pos.insert(p.kind.clone(), t);
+                t
+            }
+        };
+        type_idx.push(t);
+        let l = match layer_pos.get(&p.layer) {
+            Some(&l) => l,
+            None => {
+                let l = layers.len() as u32;
+                layers.push(p.layer.clone());
+                layer_pos.insert(p.layer.clone(), l);
+                l
+            }
+        };
+        layer_idx.push(l);
+
+        let mut f = 0u8;
+        if style.index.is_some() {
+            f |= F_INDEX;
+        }
+        if style.opacity.is_some() {
+            f |= F_OPACITY;
+        }
+        if style.weight.is_some() {
+            f |= F_WEIGHT;
+        }
+        color.push(style.color);
+        index.push(style.index.unwrap_or(0.0));
+        weight.push(style.weight.unwrap_or(0.0));
+        opacity.push(style.opacity.unwrap_or(0.0));
+        if let Some(h) = &p.ids.handle {
+            f |= F_HANDLE;
+            handles.push(Value::Str(h.clone()));
+        }
+
+        shape_codes.push(code);
+        match &p.shape {
+            DxfShape::Point { at, .. } => {
+                counts.push(0);
+                nums.extend_from_slice(&[at.x, at.y]);
+            }
+            DxfShape::Line { a, b, .. } => {
+                counts.push(0);
+                nums.extend_from_slice(&[a.x, a.y, b.x, b.y]);
+            }
+            DxfShape::Polyline { points, closed, .. } => {
+                if *closed {
+                    f |= F_CLOSED;
+                }
+                counts.push(points.len() as u32);
+                for q in points {
+                    xy.push(q.x);
+                    xy.push(q.y);
+                }
+            }
+            DxfShape::Arc { center, radius, start_angle, sweep_angle, .. } => {
+                counts.push(0);
+                nums.extend_from_slice(&[center.x, center.y, *radius, *start_angle, *sweep_angle]);
+            }
+            DxfShape::Text { at, text, height, rotation, h_align, v_align, .. } => {
+                counts.push(0);
+                nums.extend_from_slice(&[at.x, at.y, *height, *rotation, *h_align, *v_align]);
+                texts.push(Value::Str(text.clone()));
+            }
+            DxfShape::Fill { rings } => {
+                counts.push(rings.len() as u32);
+                for r in rings {
+                    ring_sizes.push(r.len() as u32);
+                    for q in r {
+                        xy.push(q.x);
+                        xy.push(q.y);
+                    }
+                }
+            }
+            _ => unreachable!("shape_code gives a code only for the flat shapes"),
+        }
+        flags.push(f);
+    }
+
+    Obj::new()
+        .set("count", n)
+        .set("types", Value::Arr(types.into_iter().map(Value::Str).collect()))
+        .set("typeIdx", Value::U32s(type_idx))
+        .set("shapes", Value::Bytes(shape_codes))
+        .set("layers", Value::Arr(layers.into_iter().map(Value::Str).collect()))
+        .set("layerIdx", Value::U32s(layer_idx))
+        .set("flags", Value::Bytes(flags))
+        .set("color", Value::F64s(color))
+        .set("index", Value::F64s(index))
+        .set("weight", Value::F64s(weight))
+        .set("opacity", Value::F64s(opacity))
+        .set("counts", Value::U32s(counts))
+        .set("ringSizes", Value::U32s(ring_sizes))
+        .set("xy", Value::F64s(xy))
+        .set("nums", Value::F64s(nums))
+        .set("texts", Value::Arr(texts))
+        .set("handles", Value::Arr(handles))
+        .set("extras", Value::Arr(extras))
+        .into()
+}

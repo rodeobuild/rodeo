@@ -2,7 +2,8 @@
 
 use crate::ordered::Ordered;
 use crate::read::Entry;
-use rodeo_format::js::{self, trim};
+use crate::fast::trim;
+use rodeo_format::js;
 use std::borrow::Cow;
 
 /// read.ts's rawOf: the text of the first pair with this group code (a number's String(n), without a copy for text).

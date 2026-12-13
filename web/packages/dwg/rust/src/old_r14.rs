@@ -29,7 +29,7 @@ struct State {
 
 /// The layer every object is drawn on: the layer names are not in the records.
 fn layer0() -> Pair {
-    Pair { code: 8.0, value: PairValue::Text("0".to_string()) }
+    Pair { code: 8.0, value: PairValue::Text(std::sync::Arc::from("0".to_string())) }
 }
 
 fn nm(code: f64, v: f64) -> Pair {
@@ -119,7 +119,7 @@ impl State {
                 pairs.extend(pt(ins, 10.0));
                 pairs.push(nm(40.0, height));
                 pairs.push(nm(50.0, rotation * deg()));
-                pairs.push(Pair { code: 1.0, value: PairValue::Text(text) });
+                pairs.push(Pair { code: 1.0, value: PairValue::Text(std::sync::Arc::from(text)) });
                 self.push(entry("TEXT", pairs));
             }
             8 => {
@@ -168,7 +168,7 @@ impl State {
                 match self.block_names.iter().position(|n| *n == name) {
                     None => bump(&mut self.skipped, "INSERT"),
                     Some(index) => {
-                        let mut pairs = vec![layer0(), Pair { code: 2.0, value: PairValue::Text(old_block_key(index)) }];
+                        let mut pairs = vec![layer0(), Pair { code: 2.0, value: PairValue::Text(std::sync::Arc::from(old_block_key(index))) }];
                         pairs.extend(pt(ins, 10.0));
                         pairs.push(nm(41.0, sx));
                         pairs.push(nm(42.0, sy));

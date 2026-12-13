@@ -180,7 +180,7 @@ pub fn embedded_mtext_of(e: &Entry, attribute: Option<&Attribute>) -> Option<Ent
     let after: Vec<&Pair> = e.pairs[at + 1..].iter().filter(|p| !is_xdata(p)).collect();
     let boxed = after.iter().copied().filter(|p| p.code != 1.0);
     let text: Vec<Pair> = match attribute {
-        Some(a) if a.kind == "ATTDEF" => vec![Pair { code: 1.0, value: PairValue::Text(a.tag.clone()) }],
+        Some(a) if a.kind == "ATTDEF" => vec![Pair { code: 1.0, value: PairValue::Text(a.tag.clone().into()) }],
         _ => after.iter().filter(|p| p.code == 1.0).map(|p| (*p).clone()).collect(),
     };
     let xdata = e.pairs.iter().filter(|p| is_xdata(p));

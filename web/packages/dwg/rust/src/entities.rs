@@ -18,7 +18,7 @@ const DEG: f64 = std::f64::consts::PI / 180.0;
 
 /// A DXF group: its code, and its value as text (`String(value)`).
 pub fn pair(code: f64, value: String) -> Pair {
-    Pair { code, value: PairValue::Text(value) }
+    Pair { code, value: PairValue::Text(std::sync::Arc::from(value)) }
 }
 
 pub fn num(code: f64, x: f64) -> Pair {

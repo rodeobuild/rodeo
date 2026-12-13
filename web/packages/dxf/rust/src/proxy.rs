@@ -109,7 +109,7 @@ fn pair(code: f64, value: f64) -> Pair {
 }
 
 fn pair_s(code: f64, value: String) -> Pair {
-    Pair { code, value: PairValue::Text(value) }
+    Pair { code, value: PairValue::Text((value).into()) }
 }
 
 fn u32_at(b: &[u8], at: usize) -> R<u32> {

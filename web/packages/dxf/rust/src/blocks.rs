@@ -4,7 +4,8 @@ use crate::entry::text_at;
 use crate::entry::{num_of, point_of};
 use crate::ordered::Ordered;
 use crate::read::{Entry, Pair};
-use rodeo_format::js::{self, trim};
+use crate::fast::trim;
+use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 
 /// read.ts's XrefDef: an xref block, kept by name (its objects are in its own file).

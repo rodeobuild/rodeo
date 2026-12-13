@@ -11,9 +11,9 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { parseDxf as parseDxfRouted } from "./index.ts";
-import { type DxfDrawing, imageKey, parseDxf } from "./read.ts";
+import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
+import { drawingFromWasm, parseDxfWasm } from "./index.ts";
+import { type DxfDrawing, dxfSource, imageKey, parseDxf } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -39,7 +39,13 @@ function norm(d: DxfDrawing): unknown {
   return out;
 }
 
+/** The same file through operation 0 (the drawing as Values) and operation 7 (its entities flat, made into objects). */
 function same(group: string, text: string | Uint8Array, images: ReadonlyMap<string, Uint8Array>): void {
+  sameOp(group, text, images, 0);
+  sameOp(`${group} (flat)`, text, images, 7);
+}
+
+function sameOp(group: string, text: string | Uint8Array, images: ReadonlyMap<string, Uint8Array>, op: 0 | 7): void {
   const c = (counts[group] ??= { compared: 0, handed: 0, diffs: 0, errors: 0 });
   let tsOut: { ok?: unknown; error?: string };
   try {
@@ -49,7 +55,7 @@ function same(group: string, text: string | Uint8Array, images: ReadonlyMap<stri
   }
   let rust: { ok?: unknown; error?: string; handed?: boolean };
   try {
-    rust = { ok: wasm.strict(0, [text, images]) };
+    rust = { ok: op === 0 ? wasm.strict(0, [text, images]) : norm(drawingFromWasm(wasm.strict(7, [text, images, []]))) };
   } catch (e) {
     if (e instanceof HandedToTypeScript || /unpaired surrogate/.test((e as Error).message)) rust = { handed: true };
     else if (e instanceof WebAssembly.RuntimeError) rust = { error: `TRAP ${e.message}` };
@@ -534,17 +540,25 @@ for (const [group, example] of Object.entries(firstHanded)) console.log(`     fi
 if (firstDiff) console.log(`     first difference: ${firstDiff}`);
 check(failures === 0, "parseDxf in the module agrees with read.ts's on every input");
 
-// ---- index.ts's parseDxf routes through the module ---------------------------------------------------------------------
+// ---- index.ts's parseDxfWasm (operation 7, the flat path) gives read.ts's drawing -----------------------------------
 
 let routed = 0;
 let routedDiffs = 0;
+let routedHanded = 0;
 for (const text of [...made.slice(0, 200), ...sampleFiles.slice(0, 40).map((f) => new Uint8Array(readFileSync(f)))]) {
   let a: unknown;
   let b: unknown;
   try {
-    const d = parseDxfRouted(text, new Map(), IMAGES);
-    if (!(d.hiddenLayers instanceof Set) || (d.layouts ?? []).some((l) => !(l.paper.hiddenLayers instanceof Set))) routedDiffs++;
-    a = norm(d);
+    const d = parseDxfWasm(text, new Map(), IMAGES);
+    if (d === NO_WASM) {
+      // a file the module hands to the TypeScript (a code page only the engine decodes): counted, not compared
+      routed++;
+      routedHanded++;
+      continue;
+    } else {
+      if (!(d.hiddenLayers instanceof Set) || (d.layouts ?? []).some((l) => !(l.paper.hiddenLayers instanceof Set))) routedDiffs++;
+      a = norm(d);
+    }
   } catch (e) {
     a = `error ${(e as Error).message}`;
   }
@@ -556,7 +570,28 @@ for (const text of [...made.slice(0, 200), ...sampleFiles.slice(0, 40).map((f) =
   routed++;
   if (differ(a, b)) routedDiffs++;
 }
-check(routedDiffs === 0, `index.ts's parseDxf with the module gives read.ts's drawing, with hidden layers as Sets (${routed} files)`);
+check(routedDiffs === 0, `parseDxfWasm (flat) gives read.ts's drawing, with hidden layers as Sets (${routed - routedHanded} files compared, ${routedHanded} handed to the TypeScript)`);
+
+// ---- a drawing with an xref (the module reads the xref file again, as dxfSource reads it) ---------------------------------
+
+{
+  const site = "  0\nSECTION\n  2\nHEADER\n  9\n$INSUNITS\n 70\n4\n  0\nENDSEC\n  0\nSECTION\n  2\nENTITIES\n  0\nLINE\n  8\n0\n 10\n0\n 20\n0\n 11\n5\n 21\n5\n  0\nPOINT\n  8\nA\n 10\n1\n 20\n2\n  0\nCIRCLE\n  8\n0\n 10\n3\n 20\n3\n 40\n2\n  0\nENDSEC\n  0\nEOF\n";
+  const main = [
+    "  0", "SECTION", "  2", "HEADER", "  9", "$INSUNITS", " 70", "4", "  0", "ENDSEC",
+    "  0", "SECTION", "  2", "BLOCKS", "  0", "BLOCK", "  8", "0", "  2", "SITE", " 70", "4", " 10", "5", " 20", "5", " 30", "0", "  1", "site.dxf", "  0", "ENDBLK", "  0", "ENDSEC",
+    "  0", "SECTION", "  2", "ENTITIES",
+    "  0", "INSERT", "  8", "0", "  2", "SITE", " 10", "0", " 20", "0", " 30", "0", " 41", "2", " 42", "1", " 50", "30",
+    "  0", "INSERT", "  8", "A", "  2", "SITE", " 10", "40", " 20", "0", " 30", "0", " 41", "1", " 42", "1", " 50", "0",
+    "  0", "LINE", "  8", "A", " 10", "0", " 20", "0", " 30", "0", " 11", "9", " 21", "9", " 31", "0",
+    "  0", "ENDSEC", "  0", "EOF",
+  ].join("\n") + "\n";
+  const xrefs = new Map([["SITE", dxfSource(site)]]);
+  let xrefDiffs = 0;
+  const d = parseDxfWasm(main, xrefs, new Map());
+  if (d === NO_WASM) xrefDiffs++;
+  else if (differ(norm(d), norm(parseDxf(main, xrefs, new Map())))) xrefDiffs++;
+  check(xrefDiffs === 0 && d !== NO_WASM, "parseDxfWasm (flat) with an xref file gives read.ts's drawing");
+}
 
 // ---- timings ------------------------------------------------------------------------------------------------------------
 
@@ -577,8 +612,12 @@ const timed: [string, string | Uint8Array][] = [[`a made-up file of ${(big.lengt
 if (largest) timed.push([`the largest sample (${(largest.n / 1e6).toFixed(1)} MB)`, new Uint8Array(readFileSync(largest.f))]);
 for (const [what, text] of timed) {
   const ts = best(() => parseDxf(text, new Map(), new Map()));
-  const rust = best(() => parseDxfRouted(text, new Map(), new Map()));
-  console.log(`     ${what}: read.ts ${ts.toFixed(0)} ms, the module ${rust.toFixed(0)} ms`);
+  if (parseDxfWasm(text, new Map(), new Map()) === NO_WASM) {
+    console.log(`     ${what}: read.ts ${ts.toFixed(0)} ms, handed to the TypeScript by the module`);
+    continue;
+  }
+  const rust = best(() => parseDxfWasm(text, new Map(), new Map()));
+  console.log(`     ${what}: read.ts ${ts.toFixed(0)} ms, the module (flat) ${rust.toFixed(0)} ms`);
 }
 
 if (failures > 0) process.exitCode = 1;

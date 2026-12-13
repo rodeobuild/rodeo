@@ -5,7 +5,8 @@ use crate::entry::text_at;
 use crate::entry::{has_code, num_of, opacity_of_xdata, raw_of, xdata_of, XData};
 use crate::ordered::Ordered;
 use crate::read::{Entry};
-use rodeo_format::js::{self, trim};
+use crate::fast::trim;
+use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 use std::sync::OnceLock;
 

@@ -6,6 +6,8 @@ import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { dxfSpec } from "./info.ts";
 import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefSource } from "./read.ts";
+import { type FlatEntities, entitiesOf } from "./dxfFlat.ts";
+import { xrefFilesOf } from "./xrefFiles.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
@@ -27,29 +29,37 @@ export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array
 }
 
 /**
- * Reads a DXF drawing as read.ts's parseDxf does (see there): in dxf.wasm once `wasm` has the module, when no xref files
- * are given and the file is text or bytes, else in read.ts. The same drawing either way.
- *
- * dxf.wasm's operation 0 also takes xref files (as xrefFilesOf gives them, reading each again; xrefWasm.check.ts compares
- * it with read.ts to the bit), but a read with xrefs is not routed: read.ts is given the sources already read, so the
- * module's second reading and the copy of every entity the xrefs draw make it slower. A 0.1 MB drawing with a 0.9 MB
- * xref takes 61 ms against 27, and a 4 MB one with that xref inserted 6 times 419 against 336; only a main file several
- * times its xrefs' size comes out ahead, and not reliably (2.9x: 215 against 225 ms; 4x: 293 against 253).
+ * Reads a DXF drawing as read.ts's parseDxf does (see there), in read.ts. Not routed to dxf.wasm: the module is slower on
+ * a first call (its code is compiled as it runs) at 100 to 500 entities, which is never accepted (see RUST-COVERAGE.md).
+ * parseDxfWasm is the module's drawing, the same one to the bit, for the checks and for timing.
  */
 export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
-  const files = xrefs.size === 0 && (typeof text === "string" || text instanceof Uint8Array) ? [] : null;
-  if (files) {
-    const d = wasm.call(0, [text, images, files]);
-    if (d !== NO_WASM) return withSets(d as WasmDrawing);
-  }
   return parseDxfTs(text, xrefs, images);
 }
 
-/** A drawing as the module gives it: its hidden layers (and its sheets') as arrays, since a Set does not cross. */
-type WasmDrawing = Omit<DxfDrawing, "hiddenLayers" | "layouts"> & { hiddenLayers: string[]; layouts?: (Omit<NonNullable<DxfDrawing["layouts"]>[number], "paper"> & { paper: WasmDrawing })[] };
+/**
+ * parseDxf's drawing from dxf.wasm's flat operation (7; xref files as xrefFilesOf gives them, else NO_WASM), when the module
+ * is in use: the module reads the file and each xref file again, and sends the entities flat (flat.rs), which dxfFlat.ts
+ * makes into the DxfEntity objects. The same drawing as read.ts's, to the bit (dxfWalkWasm.check.ts).
+ */
+export function parseDxfWasm(text: string | Iterable<string> | Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing | typeof NO_WASM {
+  const files = typeof text === "string" || text instanceof Uint8Array ? xrefFilesOf(xrefs, ["dxf"]) : null;
+  if (!files) return NO_WASM;
+  const d = wasm.call(7, [text, images, files]);
+  return d === NO_WASM ? NO_WASM : drawingFromWasm(d);
+}
+
+/** A drawing as the module gives it (operation 0 or 7): its hidden layers (and its sheets') as arrays, and its entities flat or whole. */
+type WasmDrawing = Omit<DxfDrawing, "entities" | "hiddenLayers" | "layouts"> & { entities: FlatEntities | DxfDrawing["entities"]; hiddenLayers: string[]; layouts?: (Omit<NonNullable<DxfDrawing["layouts"]>[number], "paper"> & { paper: WasmDrawing })[] };
+
+/** read.ts's DxfDrawing from the module's answer: its Sets, and its flat entities made into objects (dxfFlat.ts). */
+export function drawingFromWasm(d: unknown): DxfDrawing {
+  return withSets(d as WasmDrawing);
+}
 
 function withSets(d: WasmDrawing): DxfDrawing {
-  const out = { ...d, hiddenLayers: new Set(d.hiddenLayers) } as DxfDrawing & { layouts?: unknown };
+  const entities = Array.isArray(d.entities) ? d.entities : entitiesOf(d.entities as FlatEntities);
+  const out = { ...d, entities, hiddenLayers: new Set(d.hiddenLayers) } as DxfDrawing & { layouts?: unknown };
   if (d.layouts) out.layouts = d.layouts.map((l) => ({ ...l, paper: withSets(l.paper) }));
   return out;
 }

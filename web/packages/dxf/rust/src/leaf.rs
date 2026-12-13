@@ -33,7 +33,7 @@ pub(crate) fn text<'a>(v: &'a Value, what: &str) -> Result<&'a str, String> {
 pub(crate) fn pairs_of(v: &Value) -> Result<Vec<Pair>, String> {
     arr(v, "a list of pairs")?
         .iter()
-        .map(|p| Ok(Pair { code: num(p.get("code"), "a pair code")?, value: PairValue::Text(text(p.get("value"), "a pair value")?.to_string()) }))
+        .map(|p| Ok(Pair { code: num(p.get("code"), "a pair code")?, value: PairValue::Text(text(p.get("value"), "a pair value")?.to_string().into()) }))
         .collect()
 }
 

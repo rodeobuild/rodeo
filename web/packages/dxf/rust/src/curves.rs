@@ -5,7 +5,8 @@
 use crate::entry::{num_of, point_of};
 use crate::geom::{point3_of, polyline_shape, put, same, truthy, values_of, Affine, Affine3, Pt, Pt3, pt3_value};
 use crate::read::{Entry};
-use rodeo_format::js::{self, trim};
+use crate::fast::trim;
+use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 use std::collections::HashSet;

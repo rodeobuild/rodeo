@@ -180,7 +180,7 @@ fn entry(kind: &str, pairs: Vec<Pair>) -> Entry {
 }
 
 fn pr(code: f64, value: &str) -> Pair {
-    Pair { code, value: PairValue::Text(value.to_string()) }
+    Pair { code, value: PairValue::Text(std::sync::Arc::from(value.to_string())) }
 }
 
 /// `{ code, value: String(v) }`

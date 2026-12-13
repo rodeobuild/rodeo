@@ -434,7 +434,8 @@ fn layer_of(e: &Entry, inherited: Option<&str>, prefix: &str) -> String {
 
 /// read.ts's styleOf.
 fn style_of(e: &Entry, layer: &str, place: &Place, w: &Walk<'_>) -> Value {
-    let own = w.tables.layers.get(&layer.to_uppercase());
+    let layer_key = crate::fast::upper(layer);
+    let own = w.tables.layers.get(&*layer_key);
     let by = &place.by_block;
     let aci = js::round(num_of(e, 62.0, 256.0));
     let true_colour = has_code(e, 420.0);
@@ -459,8 +460,8 @@ fn style_of(e: &Entry, layer: &str, place: &Place, w: &Walk<'_>) -> Value {
         }
     };
     let name_text = text_or(e, 6.0, "BYLAYER");
-    let name = js::trim(&name_text);
-    let key = name.to_uppercase();
+    let name = crate::fast::trim(&name_text);
+    let key = crate::fast::upper(name);
     let line_type = if key == "BYBLOCK" {
         by.get("lineType").clone()
     } else {
@@ -954,7 +955,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             }
             let mut shown = e.clone();
             shown.pairs.retain(|p| p.code != 1.0);
-            shown.pairs.push(crate::read::Pair { code: 1.0, value: PairValue::Text(text_at(e, 2.0).to_string()) });
+            shown.pairs.push(crate::read::Pair { code: 1.0, value: PairValue::Text((text_at(e, 2.0).to_string()).into()) });
             let a = attribute_of(e, "");
             w.add_text(&m, &shown, &layer, &style, Some(&a))
         }
@@ -1280,7 +1281,7 @@ fn attribute_value(a: &Attribute) -> Value {
         .into()
 }
 
-fn entity_value(p: Placed<Value>) -> Value {
+pub(crate) fn entity_value(p: Placed<Value>) -> Value {
     let mut o = Obj::new().set("type", p.kind).set("layer", p.layer).set("shape", crate::leaf::shape_value(&p.shape)).set("style", p.style);
     o = o.set_opt("handle", p.ids.handle);
     if let Some(x) = &p.ids.xdata {
@@ -1317,7 +1318,7 @@ fn groups_in(entities: &[Placed<Value>], defs: &[GroupDef]) -> Value {
 }
 
 /// read.ts's finishOf: the drawing the walk made. `sun` and `groups` are the drawing's objects (none for a sheet).
-fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], groups: &[GroupDef], sun: &[Light], solids: bool) -> Value {
+fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], groups: &[GroupDef], sun: &[Light], solids: bool, flat: bool) -> Value {
     let sources = w.sources;
     let xref_hidden = std::mem::take(&mut w.hidden);
     draw_rays(&mut w);
@@ -1347,7 +1348,7 @@ fn finish_of(mut w: Walk<'_>, mm_per_unit: f64, views: bool, xrefs: &[Xref], gro
         Value::Arr(Vec::new())
     };
     let mut o = Obj::new()
-        .set("entities", Value::Arr(entities.into_iter().map(entity_value).collect()))
+        .set("entities", if flat { crate::flat::entities_flat(entities) } else { Value::Arr(entities.into_iter().map(entity_value).collect()) })
         .set("meshes", Value::Arr(w.mesh.meshes.iter().map(geom::mesh_value).collect()))
         .set("solids", solids_v)
         .set("skipped", counts_value(&w.skipped))
@@ -1430,7 +1431,7 @@ fn viewport_of(e: &Entry, ls: &LayoutSource, half: Pt, mm_model: f64, paper_mm: 
 }
 
 /// read.ts's sheetOf.
-fn sheet_of(ls: &LayoutSource, s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>, mm_model: f64) -> Result<Value, String> {
+fn sheet_of(ls: &LayoutSource, s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>, mm_model: f64, flat: bool) -> Result<Value, String> {
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &[], sources, images, None);
     let half = sheet_centre(ls);
     let place = Place { m: Affine { a: 1.0, b: 0.0, c: 0.0, d: 1.0, e: -half.x, f: -half.y }, m3: translate3(-half.x, -half.y, 0.0), layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: true };
@@ -1439,7 +1440,7 @@ fn sheet_of(ls: &LayoutSource, s: &Source, sources: &Ordered<Source>, images: &O
     for k in kinds {
         w.skip(&k);
     }
-    let paper = finish_of(w, ls.paper_mm, false, &[], &[], &[], false);
+    let paper = finish_of(w, ls.paper_mm, false, &[], &[], &[], false, flat);
     let viewports: Vec<Value> = ls.viewports.iter().filter_map(|e| viewport_of(e, ls, half, mm_model, ls.paper_mm)).collect();
     Ok(Obj::new().set("name", ls.name.as_str()).set("width", ls.width).set("height", ls.height).set("paper", paper).set("viewports", Value::Arr(viewports)).into())
 }
@@ -1452,6 +1453,16 @@ pub fn drawing_of(s: &Source, images: &Ordered<Vec<u8>>) -> Result<Value, String
 
 /// read.ts's drawingOf with the xref files `sources` gives, by upper-case name (dxfSource's or dwgSource's of each).
 pub fn drawing_with(s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+    drawing_in(s, sources, images, false)
+}
+
+/// drawing_with, with the entities (of the drawing and of each sheet) as flat arrays (flat.rs), which the TypeScript makes
+/// back into the same DxfEntity objects (src/dxfFlat.ts).
+pub fn drawing_flat(s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>) -> Result<Value, String> {
+    drawing_in(s, sources, images, true)
+}
+
+fn drawing_in(s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<u8>>, flat: bool) -> Result<Value, String> {
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, sources, images, Some(&s.materials));
     let place = Place { m: IDENTITY, m3: IDENTITY3, layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: false };
     read_entries(&s.entities, &mut w, &place)?;
@@ -1463,11 +1474,11 @@ pub fn drawing_with(s: &Source, sources: &Ordered<Source>, images: &Ordered<Vec<
     if paper.orphans != 0 {
         w.skipped.set("PAPER SPACE".into(), paper.orphans as f64);
     }
-    let drawing = finish_of(w, mm_per_unit, true, &s.xrefs, &s.groups, &s.sun, true);
+    let drawing = finish_of(w, mm_per_unit, true, &s.xrefs, &s.groups, &s.sun, true, flat);
     if paper.sheets.is_empty() {
         return Ok(drawing);
     }
-    let layouts: Result<Vec<Value>, String> = paper.sheets.iter().map(|ls| sheet_of(ls, s, sources, images, mm_per_unit)).collect();
+    let layouts: Result<Vec<Value>, String> = paper.sheets.iter().map(|ls| sheet_of(ls, s, sources, images, mm_per_unit, flat)).collect();
     let mut d = drawing;
     geom::put(&mut d, "layouts", Value::Arr(layouts?));
     Ok(d)

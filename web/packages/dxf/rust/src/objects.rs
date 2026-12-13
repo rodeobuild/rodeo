@@ -5,7 +5,8 @@ use crate::entry::text_at;
 use crate::entry::num_of;
 use crate::ordered::Ordered;
 use crate::read::{Entry};
-use rodeo_format::js::{self, trim};
+use crate::fast::trim;
+use rodeo_format::js;
 use rodeo_format::Value;
 
 /// read.ts's objectsByHandle: the entries that have a handle (group 5, trimmed, upper case), by it, in the order the

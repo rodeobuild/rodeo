@@ -22,6 +22,8 @@
 pub mod blocks;
 pub mod curves;
 pub mod entry;
+pub mod fast;
+pub mod flat;
 pub mod geom;
 pub mod hatch;
 pub mod jsx;
@@ -118,18 +120,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // parseDxf of [text or bytes, images by imageKey, xref files]: the xref files are [upper-case name, "dxf", text or
         // bytes] (each read here as dxfSource reads it); a DWG one ("dwg") is handed to the TypeScript, as this module has
         // no DWG reader (dwg.wasm's operation 1 takes them)
-        0 => {
-            let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
-            let s = source::dxf_source(&pairs, &sections)?;
-            let mut images: ordered::Ordered<Vec<u8>> = ordered::Ordered::default();
-            for (k, v) in input.at(1).entries() {
-                if let (Some(k), Some(v)) = (k.as_str(), v.as_bytes()) {
-                    images.set(k.to_string(), v.to_vec());
-                }
-            }
-            let sources = xref_sources(input.at(2), |kind, _| Err(rodeo_format::wasm::to_typescript(&format!("an xref file read as {kind}, which dxf.wasm does not read"))))?;
-            walk::drawing_with(&s, &sources, &images)
-        }
+        0 => parse_dxf(&input, false),
+        // the same drawing with its entities as flat arrays (flat.rs), which src/dxfFlat.ts makes into the DxfEntity objects
+        7 => parse_dxf(&input, true),
         1 => header_variables(input_of(input.at(0))?),
         2 => {
             let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
@@ -183,6 +176,24 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         148 => rodeo_vwx::dxf_write::write_file::file_op(input.at(0)),
         149 => rodeo_vwx::dxf_write::write_file::file_report_op(input.at(0)),
         _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// parseDxf of [text or bytes, images, xref files] (operation 0 as Values, operation 7 with the entities flat).
+fn parse_dxf(input: &Value, flat: bool) -> Result<Value, String> {
+    let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
+    let s = source::dxf_source(&pairs, &sections)?;
+    let mut images: ordered::Ordered<Vec<u8>> = ordered::Ordered::default();
+    for (k, v) in input.at(1).entries() {
+        if let (Some(k), Some(v)) = (k.as_str(), v.as_bytes()) {
+            images.set(k.to_string(), v.to_vec());
+        }
+    }
+    let sources = xref_sources(input.at(2), |kind, _| Err(rodeo_format::wasm::to_typescript(&format!("an xref file read as {kind}, which dxf.wasm does not read"))))?;
+    if flat {
+        walk::drawing_flat(&s, &sources, &images)
+    } else {
+        walk::drawing_with(&s, &sources, &images)
     }
 }
 

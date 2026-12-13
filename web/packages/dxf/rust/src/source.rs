@@ -15,7 +15,8 @@ use crate::proxy::{from_hex, with_proxy_graphics};
 use crate::read::{entries_of, Entry, Extra, Pair};
 use crate::tables::{self, aci_color, Tables, View};
 use crate::xclip::clip_of;
-use rodeo_format::js::{self, trim};
+use crate::fast::trim;
+use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 use std::cmp::Ordering;
 use std::collections::HashSet;
@@ -646,10 +647,10 @@ pub fn with_underlays(list: Vec<Entry>, objects: &Ordered<Entry>) -> Vec<Entry> 
                 _ => return e,
             };
             if !path.is_empty() {
-                e.pairs.push(Pair { code: 1.0, value: PairValue::Text(path) });
+                e.pairs.push(Pair { code: 1.0, value: PairValue::Text((path).into()) });
             }
             if !page.is_empty() {
-                e.pairs.push(Pair { code: 2.0, value: PairValue::Text(page) });
+                e.pairs.push(Pair { code: 2.0, value: PairValue::Text((page).into()) });
             }
             e
         })
@@ -668,7 +669,7 @@ pub fn with_images(list: Vec<Entry>, objects: &Ordered<Entry>) -> Vec<Entry> {
                 _ => String::new(),
             };
             if !path.is_empty() {
-                e.pairs.push(Pair { code: 1.0, value: PairValue::Text(path) });
+                e.pairs.push(Pair { code: 1.0, value: PairValue::Text((path).into()) });
             }
             e
         })

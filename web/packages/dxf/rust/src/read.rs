@@ -4,13 +4,15 @@
 //! TypeScript, which reads such a file itself.
 
 use crate::leader::numeric_code;
-use rodeo_format::js::{self, num_to_string, to_number, trim};
+use crate::fast::{lines, to_number, trim};
+use rodeo_format::js::{self, num_to_string};
 use rodeo_format::text::decode_latin1;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
 use std::borrow::Cow;
 use std::collections::HashSet;
 use std::ops::Range;
+use std::sync::Arc;
 
 /// Where the pairs come from: the text of an ASCII file (or a binary one given as text), or the bytes.
 pub enum Input<'a> {
@@ -29,7 +31,7 @@ pub struct Pair {
 /// formatted to text and parsed back; `text()` gives String(n) (js::num_to_string) wherever the text is what counts.
 #[derive(Clone, Debug, PartialEq)]
 pub enum PairValue {
-    Text(String),
+    Text(Arc<str>),
     Num(f64),
 }
 
@@ -42,7 +44,7 @@ impl PairValue {
 
     pub fn text(&self) -> Cow<'_, str> {
         match self {
-            PairValue::Text(s) => Cow::Borrowed(s.as_str()),
+            PairValue::Text(s) => Cow::Borrowed(&**s),
             PairValue::Num(n) => Cow::Owned(num_to_string(*n)),
         }
     }
@@ -175,7 +177,7 @@ fn is_int_word(w: &str) -> bool {
 pub fn text_pairs(text: &str) -> Result<Vec<Pair>, String> {
     let mut pairs = Vec::new();
     let mut code = "";
-    for (index, line) in js::split_lines(text).into_iter().enumerate() {
+    for (index, line) in lines(text).enumerate() {
         if index % 2 == 0 {
             code = line;
             continue;
@@ -187,8 +189,9 @@ pub fn text_pairs(text: &str) -> Result<Vec<Pair>, String> {
         let n = to_number(word);
         // a name written before AutoCAD 2007 holds past-ASCII characters as \U+XXXX
         let value = if is_name_code(n) && has_escape(line) { unicode_escapes(line)? } else { line.to_string() };
-        let eof = n == 0.0 && trim(line).to_uppercase() == "EOF";
-        pairs.push(Pair { code: n, value: PairValue::Text(value) });
+        // trim(line).toUpperCase() === "EOF": no non-ASCII character upper-cases to E, O or F, so ASCII case-folding is the same
+        let eof = n == 0.0 && upper_is(trim(line), "EOF");
+        pairs.push(Pair { code: n, value: PairValue::Text((value).into()) });
         if eof {
             break;
         }
@@ -380,8 +383,8 @@ fn binary_pairs(bytes: &[u8]) -> Result<Vec<Pair>, String> {
             }
         };
         // the file ends at its EOF, as the ASCII lexer stops there
-        let eof = code == 0.0 && trim(&value).to_uppercase() == "EOF";
-        pairs.push(Pair { code, value: PairValue::Text(value) });
+        let eof = code == 0.0 && upper_is(trim(&value), "EOF");
+        pairs.push(Pair { code, value: PairValue::Text((value).into()) });
         if eof {
             break;
         }
@@ -422,7 +425,17 @@ pub fn sections_of(pairs: &[Pair]) -> Vec<(String, Range<usize>)> {
 
 /// read.ts's isMarker: a pair with group code 0 and this name.
 fn is_marker(p: &Pair, name: &str) -> bool {
-    p.code == 0.0 && trim(&p.value.text()).to_uppercase() == name
+    p.code == 0.0 && upper_is(&trim(&p.value.text()), name)
+}
+
+/// `s.toUpperCase() === name` for an upper-case ASCII name: ASCII text is compared without a copy; other text (a
+/// character that upper-cases to ASCII) is upper-cased as JavaScript does.
+fn upper_is(s: &str, name: &str) -> bool {
+    if s.is_ascii() {
+        s.eq_ignore_ascii_case(name)
+    } else {
+        s.to_uppercase() == name
+    }
 }
 
 /// read.ts's entriesOf: the entries of a section, each starting at a group code 0.
@@ -430,7 +443,7 @@ pub fn entries_of(pairs: &[Pair]) -> Vec<Entry> {
     let mut out: Vec<Entry> = Vec::new();
     for p in pairs {
         if p.code == 0.0 {
-            out.push(Entry { kind: trim(&p.value.text()).to_uppercase(), pairs: Vec::new(), extra: Extra::default() });
+            out.push(Entry { kind: crate::fast::upper(&trim(&p.value.text())).into_owned(), pairs: Vec::new(), extra: Extra::default() });
         } else if let Some(last) = out.last_mut() {
             last.pairs.push(p.clone());
         }
