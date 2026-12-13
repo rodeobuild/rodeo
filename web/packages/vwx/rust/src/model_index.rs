@@ -954,6 +954,17 @@ fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> (R<
     (res.map(|()| out), info)
 }
 
+/// symbolObjects(index) (model.ts's definitionIndex): the objects of symbol definition `sym` (its record), indexed as a
+/// layer on its own, in the visitor's order. `units` as the layers' index is read with.
+pub(crate) fn symbol_objects_of(doc: &Doc<'_, '_>, sym: usize, units: Option<&str>) -> R<Vec<Value>> {
+    objects_of_layer(doc, sym, units).0
+}
+
+/// symbolShapes(index).length: the drawables of symbol definition `sym` (its record), nested instances expanded.
+pub(crate) fn symbol_shape_count(doc: &Doc<'_, '_>, sym: usize) -> R<usize> {
+    Ok(symbol_drawables(doc, sym, IDENTITY, 0)?.len())
+}
+
 /// objectIndex.ts's patch: the kept index after an edit, the one layer that held and holds every changed record
 /// revisited where it changed, each other layer kept (moved along when after the change). None when it must be built
 /// whole: the layers changed, the edit reaches outside one layer's objects or into a symbol definition or worksheet.

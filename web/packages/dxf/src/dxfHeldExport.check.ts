@@ -149,10 +149,47 @@ function madeUp(seed: number, n: number): EditSession {
   return s;
 }
 
+/** Symbol definitions made of the drawing's objects (some with an instance of an earlier one inside, nested), each placed a few times. */
+function addSymbols(s: EditSession, seed: number): void {
+  const r = rng(seed * 7 + 3);
+  const layer = s.doc.layers()[0]!.id;
+  const made: number[] = [];
+  const count = 1 + Math.floor(r() * 3);
+  for (let k = 0; k < count; k++) {
+    const ids: string[] = [];
+    const n = 2 + Math.floor(r() * 3);
+    for (let j = 0; j < n; j++) {
+      const x = (r() - 0.5) * 500;
+      const y = (r() - 0.5) * 500;
+      const attrs = { penFore: Math.floor(r() * 256), fillFore: Math.floor(r() * 256), fillBack: Math.floor(r() * 256), fillPattern: pickOf(r, [0, 1, 2, 5]) };
+      if (j % 2) ids.push(s.addObject(layer, { kind: "rect", x0: x, y0: y, x1: x + 50 + r() * 100, y1: y + 20 + r() * 60 }, undefined, attrs));
+      else ids.push(s.addObject(layer, { kind: "text", at: { x, y }, text: pickOf(r, TEXTS), height: 2 + r() * 10, hAlign: 1, angle: 0 }, undefined, attrs));
+    }
+    // nested: an instance of an earlier definition inside this one (when there is one)
+    if (made.length && r() < 0.7) ids.push(s.insertSymbol(layer, pickOf(r, made), { x: 10, y: 20 }));
+    try {
+      s.createSymbol(ids, `Symbol ${seed}-${k}`);
+      const index = s.doc.symbolDefs().find((d) => d.name === `Symbol ${seed}-${k}`)?.index;
+      if (index !== undefined) made.push(index);
+    } catch {
+      // a set of objects createSymbol refuses: left as they are
+    }
+  }
+  for (let q = 0; q < 1 + Math.floor(r() * 4); q++) {
+    if (made.length) s.insertSymbol(layer, pickOf(r, made), { x: (r() - 0.5) * 3000, y: (r() - 0.5) * 3000 });
+  }
+}
+
+function pickOf<T>(r: () => number, xs: readonly T[]): T {
+  return xs[Math.floor(r() * xs.length)]!;
+}
+
 const SEEDS = Number(process.env.DXF_HELD_SEEDS ?? 30);
 let before = failures;
 for (let seed = 1; seed <= SEEDS; seed++) {
   const s = madeUp(seed, 60 + seed * 7);
+  // two seeds in three also carry symbols: definitions with text and rectangles, nested ones, and their instances
+  if (seed % 3 !== 0) addSymbols(s, seed);
   const doc = s.doc as Model;
   for (const l of doc.layers()) doc.objects(l.id);
   sameAll(`made-up ${seed}`, doc, DXF_VERSIONS);
