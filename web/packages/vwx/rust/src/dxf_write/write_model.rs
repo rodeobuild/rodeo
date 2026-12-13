@@ -2,12 +2,12 @@
 //! a 2D placement as an INSERT (insert_of), a 3D placement as a 3D INSERT (insert_of_3d), the 3D pieces of a definition or a
 //! placement (leaves_of, with scene3d.ts's compose and placed), and a sheet's plan viewports (paper_viewports_of).
 
-use crate::write_entities::{Insert3D, InsertAt, Pt3};
-use crate::write_gather::{Gather, Model, ModelObj, R};
+use crate::dxf_write::write_entities::{Insert3D, InsertAt, Pt3};
+use crate::dxf_write::write_gather::{Gather, Model, ModelObj, R};
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
-use rodeo_vwx::types::{number_list, Affine, BBox, Pt};
+use crate::types::{number_list, Affine, BBox, Pt};
 use std::borrow::Cow;
 
 /// A 3D piece as the writer takes it: its object's class, its colour and its triangles (9 floats each).
@@ -23,7 +23,7 @@ pub struct PaperViewport<'g> {
     pub box_: BBox,
     pub scale: f64,
     pub at: Pt,
-    pub layers: &'g [crate::write_gather::ViewLayer],
+    pub layers: &'g [crate::dxf_write::write_gather::ViewLayer],
     pub classes: &'g [(f64, String)],
     pub outline: bool,
     pub turned: bool,

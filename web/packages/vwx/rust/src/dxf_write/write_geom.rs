@@ -3,13 +3,13 @@
 //! smoothSpline (with cubicControls' solver), patternLineOf and dxfGradientOf. Each takes what the TypeScript reads
 //! from the document as plain values (a colour as its CSS text), so none of them asks the document anything.
 
-use crate::tables::aci_color;
+use crate::dxf_write::tables::aci_color;
 use rodeo_format::js;
 use rodeo_format::Value;
-use rodeo_vwx::attrs::{fill_pattern_bits, mix_by_bits};
-use rodeo_vwx::bounds::arc_point;
-use rodeo_vwx::hatch_lines::{mapping_fits, HatchFamily};
-use rodeo_vwx::types::{field, num, BBox, FillMapping, Pt, Shape};
+use crate::attrs::{fill_pattern_bits, mix_by_bits};
+use crate::bounds::arc_point;
+use crate::hatch_lines::{mapping_fits, HatchFamily};
+use crate::types::{field, num, BBox, FillMapping, Pt, Shape};
 use std::collections::{HashMap, HashSet};
 
 /// A DXF loop (dxfHatch.ts's Loop): its vertices, the bulge of each edge, and whether it is the outermost.

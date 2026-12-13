@@ -3,7 +3,7 @@
 //! encodeChar, escapesText, fitText and the handle counter (Handles). Strings with an unpaired surrogate can't be held
 //! in a Rust string: the TypeScript writes them, so they are handed back (wasm.call gives NO_WASM).
 
-use crate::jsx::to_precision;
+use crate::dxf_write::jsx::to_precision;
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use std::collections::HashSet;

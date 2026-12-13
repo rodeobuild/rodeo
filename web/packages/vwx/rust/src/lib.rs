@@ -207,6 +207,7 @@ pub mod model_tree;
 pub mod model_gather;
 pub mod model_viewports;
 pub mod pdf_write;
+pub mod dxf_write;
 pub mod svg_held;
 pub mod svg_write;
 pub mod year_export;

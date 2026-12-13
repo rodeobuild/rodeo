@@ -6,7 +6,7 @@
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{js, Value};
-use rodeo_vwx::types::{field, items, num as vnum, truthy, Affine, Pt, Shape};
+use crate::types::{field, items, num as vnum, truthy, Affine, Pt, Shape};
 use std::collections::HashMap;
 
 pub type R<T> = Result<T, String>;
@@ -257,7 +257,7 @@ fn model_obj_of(v: &Value) -> R<ModelObj<'_>> {
         pieces.push(Piece { color: text(field(p, "color"))?, triangles });
     }
     let instance = match field(v, "instance") {
-        Value::Obj(_) => Some((vnum(field(field(v, "instance"), "symbol")), crate::write_model::matrix_of(field(field(v, "instance"), "matrix"))?)),
+        Value::Obj(_) => Some((vnum(field(field(v, "instance"), "symbol")), crate::dxf_write::write_model::matrix_of(field(field(v, "instance"), "matrix"))?)),
         _ => None,
     };
     Ok(ModelObj { class_name: text(field(v, "className"))?, pieces, instance })
@@ -312,7 +312,7 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         .collect::<R<Vec<Class>>>()?;
     let line_types = items(field(g, "lineTypes"))
         .iter()
-        .map(|t| Ok(LineType { style: vnum(field(t, "style")), name: text(field(t, "name"))?, dashes: rodeo_vwx::types::number_list(field(t, "dashes")) }))
+        .map(|t| Ok(LineType { style: vnum(field(t, "style")), name: text(field(t, "name"))?, dashes: crate::types::number_list(field(t, "dashes")) }))
         .collect::<R<Vec<LineType>>>()?;
     let mut resources = Vec::new();
     for r in items(field(g, "resources")) {

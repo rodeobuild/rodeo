@@ -4,22 +4,22 @@
 //! write_model.rs. A document is never asked anything here: every answer is in the gather, and a question it did not
 //! gather is handed to the TypeScript (to_typescript), never guessed.
 
-use crate::write_dims::{any_dimension_layout, dimension_entity, dxf_light_of, light_pairs};
-use crate::write_entities::{
+use crate::dxf_write::write_dims::{any_dimension_layout, dimension_entity, dxf_light_of, light_pairs};
+use crate::dxf_write::write_entities::{
     emit, gradient_hatch, hatch, insert, insert3, layer_ink, mesh3d, pattern_hatch, start, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D,
     PatternLine, ViewportSpec, Writer, R,
 };
-use crate::write_gather::{num_key, opt_text, text, Gather, Layer, Obj, View};
-use crate::write_geom::{aci_of, dxf_gradient_of, fill_loops, pattern_line_of, rgb_of, solid_fill, xy_bounds_of, Loop};
-use crate::write_model::{insert_of, insert_of_3d, leaves_of, paper_viewports_of, PaperViewport};
-use crate::write_text::{dxf_string_units, modern_name, num, pattern_name, precise_num, symbol_name, unique_name, Handles, Taken};
+use crate::dxf_write::write_gather::{num_key, opt_text, text, Gather, Layer, Obj, View};
+use crate::dxf_write::write_geom::{aci_of, dxf_gradient_of, fill_loops, pattern_line_of, rgb_of, solid_fill, xy_bounds_of, Loop};
+use crate::dxf_write::write_model::{insert_of, insert_of_3d, leaves_of, paper_viewports_of, PaperViewport};
+use crate::dxf_write::write_text::{dxf_string_units, modern_name, num, pattern_name, precise_num, symbol_name, unique_name, Handles, Taken};
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
-use rodeo_vwx::bounds::{shape_bounds, union_bounds};
-use rodeo_vwx::hatch_lines::hatch_families;
-use rodeo_vwx::text_fill::{text_fill_corners, text_is_filled};
-use rodeo_vwx::types::{field, items, truthy, Affine, BBox, FillMapping, HatchFill, Pt, Shape};
+use crate::bounds::{shape_bounds, union_bounds};
+use crate::hatch_lines::hatch_families;
+use crate::text_fill::{text_fill_corners, text_is_filled};
+use crate::types::{field, items, truthy, Affine, BBox, FillMapping, HatchFill, Pt, Shape};
 use std::collections::{HashMap, HashSet};
 
 /// R12's symbol-table name limit is in write_text.rs; this file's own limits (write.ts's constants).
@@ -134,7 +134,7 @@ fn an(a: &Value, key: &str) -> f64 {
 }
 
 fn num_of(v: &Value) -> f64 {
-    rodeo_vwx::types::num(v)
+    crate::types::num(v)
 }
 
 /// A pen's colour: `^#[0-9a-fA-F]{6}$` read as a number (write.ts's inkOf), else 0.
@@ -184,7 +184,7 @@ fn pattern_line_from(v: &Value) -> PatternLine {
         angle: an(v, "angle"),
         base: Pt::from_value(field(v, "base")),
         offset: Pt::from_value(field(v, "offset")),
-        dashes: rodeo_vwx::types::number_list(field(v, "dashes")),
+        dashes: crate::types::number_list(field(v, "dashes")),
     }
 }
 
@@ -1418,7 +1418,7 @@ fn layout_object(w: &mut Writer, l: &LayoutDef, owner: &str, block: &str) {
 
 /// The file's parts: its parts (a file of one piece joins to one).
 pub fn file_op(input: &Value) -> R<Value> {
-    let g = crate::write_gather::gather_of(input)?;
+    let g = crate::dxf_write::write_gather::gather_of(input)?;
     let mut f = File::new(&g)?;
     let parts = f.write_file()?;
     Ok(Value::Arr(parts.iter().map(|p| part_value(p)).collect()))
@@ -1427,7 +1427,7 @@ pub fn file_op(input: &Value) -> R<Value> {
 /// The file's parts and its report (op 149, what exportDxfParts gives with `report`): [parts, [[reason, count], ...]],
 /// the reasons in the order write.ts first notes them, so adding them to a report in turn keeps its keys' order.
 pub fn file_report_op(input: &Value) -> R<Value> {
-    let g = crate::write_gather::gather_of(input)?;
+    let g = crate::dxf_write::write_gather::gather_of(input)?;
     let mut f = File::new(&g)?;
     let parts = f.write_file()?;
     let notes = f.notes.iter().map(|(r, n)| Value::Arr(vec![Value::Str((*r).to_string()), Value::Num(*n)])).collect();

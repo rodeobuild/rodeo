@@ -7,14 +7,14 @@
 //! An unpaired surrogate in an input string can't be held in a Rust string: such an input is handed back to the TypeScript
 //! (`to_typescript`), as are the shapes whose TypeScript would throw (a missing points list).
 
-use crate::write_geom::{aci_of, ellipse_frame_of, poly_mesh, round_rect_loop, smooth_spline, weight_of, Loop, PolyMesh};
-use crate::write_text::{dxf_string_units, fit_text, mtext_text, norm_deg, Handles};
+use crate::dxf_write::write_geom::{aci_of, ellipse_frame_of, poly_mesh, round_rect_loop, smooth_spline, weight_of, Loop, PolyMesh};
+use crate::dxf_write::write_text::{dxf_string_units, fit_text, mtext_text, norm_deg, Handles};
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
-use rodeo_vwx::bounds::arc_point;
-use rodeo_vwx::text_lines::{text_baselines, TextBaselines};
-use rodeo_vwx::types::{BBox, Pt, Shape};
+use crate::bounds::arc_point;
+use crate::text_lines::{text_baselines, TextBaselines};
+use crate::types::{BBox, Pt, Shape};
 
 /// The writer's result or the TypeScript's hand-off.
 pub type R<T> = Result<T, String>;
@@ -95,7 +95,7 @@ impl Writer {
     /// `pair(code, num(v))`, with the number's text written straight into the pairs.
     pub fn pair_num(&mut self, code: &str, v: f64) {
         self.scratch.clear();
-        crate::write_text::push_num(&mut self.scratch, v);
+        crate::dxf_write::write_text::push_num(&mut self.scratch, v);
         self.pair_scratch(code);
     }
 
@@ -109,7 +109,7 @@ impl Writer {
     /// `pair(code, precise_num(v))`, with the text written straight into the pairs.
     pub fn pair_precise(&mut self, code: &str, v: f64) {
         self.scratch.clear();
-        crate::write_text::push_precise(&mut self.scratch, v);
+        crate::dxf_write::write_text::push_precise(&mut self.scratch, v);
         self.pair_scratch(code);
     }
 

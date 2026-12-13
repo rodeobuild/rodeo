@@ -192,7 +192,7 @@ fn layer_rec(doc: &Doc, id: &str) -> Option<usize> {
 }
 
 /// viewportIds(layerId): the GUIDs of the viewports objectWalk reaches from the layer.
-fn viewport_ids(doc: &Doc, layer: &str) -> Value {
+pub(crate) fn viewport_ids(doc: &Doc, layer: &str) -> Value {
     let Some(sheet) = layer_rec(doc, layer) else { return Value::Arr(Vec::new()) };
     let t = &doc.tree;
     Value::Arr(object_walk(t, sheet).into_iter().filter(|&r| t.ty(r) == VIEWPORT).map(|r| Value::Str(t.guid(r))).collect())
@@ -228,7 +228,7 @@ pub(crate) fn guid_at(d: &[u8]) -> [u8; 16] {
 
 /// The records the index can look an id up among: the layers, and what objectWalk reaches from each, by GUID bytes
 /// (kept with the Doc).
-fn lookup<'d>(doc: &'d Doc) -> &'d HashMap<[u8; 16], Vec<usize>> {
+pub(crate) fn lookup<'d>(doc: &'d Doc) -> &'d HashMap<[u8; 16], Vec<usize>> {
     doc.memo.guids.get_or_init(|| guid_map(doc))
 }
 
@@ -245,7 +245,7 @@ fn guid_map(doc: &Doc) -> HashMap<[u8; 16], Vec<usize>> {
 }
 
 /// viewport(id): a viewport's settings, or null when `id` is not a viewport (or one whose scale or box can't be read).
-fn viewport(doc: &Doc, found: &HashMap<[u8; 16], Vec<usize>>, id: &str) -> R<Value> {
+pub(crate) fn viewport(doc: &Doc, found: &HashMap<[u8; 16], Vec<usize>>, id: &str) -> R<Value> {
     let Some(key) = guid_bytes(id) else { return Ok(Value::Null) };
     let r = match found.get(&key).map(|v| v.as_slice()) {
         Some([r]) => *r,

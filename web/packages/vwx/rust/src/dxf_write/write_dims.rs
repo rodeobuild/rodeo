@@ -2,11 +2,11 @@
 //! angular, radial and ordinate), dimensionPairs, dimensionEntity, and the LIGHT's fields (dxfLightOf) and pairs (lightPairs).
 //! Each takes the TypeScript's object as a Value and returns the TypeScript's object or pairs.
 
-use crate::write_entities::{start, Writer};
-use crate::write_text::precise_num;
+use crate::dxf_write::write_entities::{start, Writer};
+use crate::dxf_write::write_text::precise_num;
 use rodeo_format::js;
 use rodeo_format::Value;
-use rodeo_vwx::types::{field, number_list, Pt};
+use crate::types::{field, number_list, Pt};
 
 /// The R12 DIMENSION groups' bit that makes the block the dimension's own (write.ts's OWN_BLOCK: 32).
 const OWN_BLOCK: u32 = 32;
@@ -73,7 +73,7 @@ pub fn dimension_layout(f: &Value, text: &Value) -> Value {
 
 /// JavaScript's `Number(x)` for a field the facts give (a number; anything else is NaN).
 fn num_of(v: &Value) -> f64 {
-    rodeo_vwx::types::num(v)
+    crate::types::num(v)
 }
 
 /// angularLayout: a three-point angular dimension's layout.
@@ -224,7 +224,7 @@ pub fn dimension_pairs(l: &Value, block: &str, modern: bool) -> Vec<(u32, String
 
 /// JavaScript's truthiness of a value (a boolean, or a number: not 0 and not NaN).
 pub fn truthy_num_value(v: &Value) -> bool {
-    rodeo_vwx::types::truthy(v)
+    crate::types::truthy(v)
 }
 
 /// dimensionEntity: a DIMENSION on a layer, its common groups (layer, handle, owner) then dimensionPairs.

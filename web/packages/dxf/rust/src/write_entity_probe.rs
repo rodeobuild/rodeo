@@ -20,13 +20,13 @@
 //!   146 entities([{shape, layer, ltype}], state) → text (the timing probe: many entities in one call)
 //!   147 start(type, layer, ltype|null, subclass|null, state) → text
 
-use crate::write_dims::{any_dimension_layout, dimension_entity, dimension_pairs, dxf_light_of, light_pairs};
-use crate::write_entities::{
+use rodeo_vwx::dxf_write::write_dims::{any_dimension_layout, dimension_entity, dimension_pairs, dxf_light_of, light_pairs};
+use rodeo_vwx::dxf_write::write_entities::{
     arc, boundary, emit, entities, gradient_hatch, hatch, insert, insert3, layer_ink, mesh3d, mesh_entity, mtext, pattern_hatch, polyline, spline, start,
     text, text_entity, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D, PatternLine, Pt3, ViewportSpec, Writer, R,
 };
-use crate::write_geom::{poly_mesh, rgb_of, Loop};
-use crate::write_text::Handles;
+use rodeo_vwx::dxf_write::write_geom::{poly_mesh, rgb_of, Loop};
+use rodeo_vwx::dxf_write::write_text::Handles;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
 use rodeo_vwx::text_lines::text_baselines;
@@ -328,7 +328,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             };
             let rgb = vnum(field(ink, "rgb"));
             let mut w = state_of(input.at(1))?;
-            crate::write_entities::ink_pairs(&mut w, Ink { rgb, mils });
+            rodeo_vwx::dxf_write::write_entities::ink_pairs(&mut w, Ink { rgb, mils });
             Ok(text_only(&w))
         }
         145 => {

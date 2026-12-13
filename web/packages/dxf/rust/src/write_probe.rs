@@ -13,11 +13,11 @@
 //!   119 fillLoops(shape)             120 smoothSpline(shape)       121 patternLineOf(family)
 //!   122 dxfGradientOf(stops, map|undefined, bbox)
 
-use crate::write_geom::{
+use rodeo_vwx::dxf_write::write_geom::{
     aci_of, dxf_gradient_of, ellipse_frame, fill_loops, pattern_line_of, poly_mesh_of, rgb_of, round_rect_loop, smooth_spline, solid_fill, weight_of, xy_bounds_of,
     Loop,
 };
-use crate::write_text::{dxf_string_units, encode_char, escapes_text, fit_text, mtext_text, norm_deg, num, pattern_name, precise_num, symbol_name, text_of, Handles, Taken};
+use rodeo_vwx::dxf_write::write_text::{dxf_string_units, encode_char, escapes_text, fit_text, mtext_text, norm_deg, num, pattern_name, precise_num, symbol_name, text_of, Handles, Taken};
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
 use rodeo_vwx::hatch_lines::HatchFamily;

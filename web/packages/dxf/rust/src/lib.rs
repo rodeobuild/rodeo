@@ -42,15 +42,8 @@ pub mod tables;
 pub mod text;
 pub mod thick;
 pub mod walk;
-pub mod write_dims;
-pub mod write_entities;
 pub mod write_entity_probe;
-pub mod write_file;
-pub mod write_gather;
-pub mod write_geom;
-pub mod write_model;
 pub mod write_probe;
-pub mod write_text;
 pub mod xclip;
 
 use read::{entries_of, header_variables, read_pairs, sections_of, Input, Pair};
@@ -187,8 +180,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // the DXF writer's entities and dimensions and lights (write_entities.rs, write_dims.rs, probed by write_entity_probe.rs)
         123..=147 => write_entity_probe::call(op, &input),
         // the whole DXF file from a DxfGather (write_file.rs): the file's parts
-        148 => write_file::file_op(input.at(0)),
-        149 => write_file::file_report_op(input.at(0)),
+        148 => rodeo_vwx::dxf_write::write_file::file_op(input.at(0)),
+        149 => rodeo_vwx::dxf_write::write_file::file_report_op(input.at(0)),
         _ => Err(format!("no operation {op}")),
     }
 }
