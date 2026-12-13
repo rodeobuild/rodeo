@@ -62,6 +62,11 @@ export function pluginLightReader(pluginName: string | null | undefined): Plugin
   return pluginName ? pluginLights.get(pluginName) : undefined;
 }
 
+/** The names of the plug-ins with a registered light reader (the DXF held export's gate reads them: dxf_held.rs). */
+export function pluginLightNames(): string[] {
+  return [...pluginLights.keys()];
+}
+
 /** Call when what a reader reads besides the parameters changed (the lighting levels shown), so drawings read their lights again. */
 export function pluginLightsChanged(): void {
   pluginLightSerial++;

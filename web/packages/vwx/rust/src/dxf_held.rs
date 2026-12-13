@@ -21,8 +21,10 @@
 
 use rodeo_format::{Obj, Value};
 
-use crate::dxf_write::write_file;
+use crate::dxf_write::write_file::report_of;
+use crate::dxf_write::write_gather::{gather_of, num_key, objs_of_list};
 use crate::model_doc::{with_doc, Doc};
+use crate::model_tree::Tree;
 use crate::model_gather;
 use crate::model_index::{index_is_cheap, index_of};
 use crate::model_gather::{lookup, viewport, viewport_ids};
@@ -41,9 +43,32 @@ const COLOUR_RANGE: u32 = 258;
 /// The versions the writer writes (DXF_VERSIONS in dxfGather.ts).
 const VERSIONS: [&str; 7] = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"];
 /// Record types that can build 3D or a light (or hold a symbol instance, whose definition is needed): a drawing with any of
-/// them is handed to the TypeScript (see the module comment). SYMBOL_INSTANCE 15, the extrusion 24, sweep 34, mesh 40 and
-/// its faces 41, wall 68, slab 71, light 81, solid addition 84, plug-in 86, body 114.
-const GATED_TYPES: [u32; 11] = [15, 24, 34, 40, 41, 68, 71, 81, 84, 86, 114];
+/// them is handed to the TypeScript (see the module comment). Every type model3d_walk.rs builds a mesh from, or shows in 3D
+/// (its SHOWS_3D and the locus and poly-3D records it draws): SYMBOL_INSTANCE 15, the locus 9, the poly-3D 25, the extrusion
+/// 24, sweep 34, multi-extrusion 38, mesh 40 and its faces 41, wall 68, slab 71, light 81, roof 83, solid addition 84, body
+/// 114. A plug-in (86) is gated only when it can build one of these or a light (see plugin_gated), not by its type alone.
+/// (Phase 1 left out 9, 25, 38 and 83: spatial.poly3d.asym's 3D layer came out short.)
+const GATED_TYPES: [u32; 14] = [9, 15, 24, 25, 34, 38, 40, 41, 68, 71, 81, 83, 84, 114];
+/// PLUGIN (86): a plug-in object. A site model (DTM6) builds its terrain, and a light the TypeScript registers (its name comes
+/// in the options as lightPlugins) builds a light; any other plug-in builds 3D only through a gated record under it.
+const PLUGIN_TYPE: u32 = 86;
+const SITE_MODEL: &str = "DTM6";
+
+/// Whether a record under `i` is one of GATED_TYPES, at any depth (a plug-in's 3D parts are under it).
+fn has_gated_under(t: &Tree, i: usize) -> bool {
+    t.children(i).iter().any(|&c| GATED_TYPES.contains(&t.ty(c)) || has_gated_under(t, c))
+}
+
+/// Whether the plug-in object `i` can build 3D or a light (see PLUGIN_TYPE).
+fn plugin_gated(doc: &Doc, i: usize, light_plugins: &[String]) -> R<bool> {
+    let name = doc.plugin_name(i)?;
+    if let Some(name) = name.as_deref() {
+        if name == SITE_MODEL || light_plugins.iter().any(|p| p == name) {
+            return Ok(true);
+        }
+    }
+    Ok(has_gated_under(&doc.tree, i))
+}
 
 /// The sheet layer kind (LayerInfo.kind), for which the gather lists the viewports.
 const SHEET: &str = "sheet";
@@ -84,8 +109,10 @@ fn picked_layers(all: &[Value], layer_ids: &Value) -> R<Vec<Value>> {
     Ok(once)
 }
 
-/// The gather (dxfGather.ts's DxfGather) of the held drawing, as the writer reads it.
-fn gather(doc: &Doc, units: &str, options: &Value) -> R<Value> {
+/// The gather (dxfGather.ts's DxfGather) of the held drawing, as the writer reads it, and the file's parts and report from it.
+/// The objects of each picked layer are read in place from the module's object index (no copy of the lists): the gather
+/// Value holds the other parts, and its parse gives the objects' references (write_gather's objs_of_list).
+fn report(doc: &Doc, units: &str, options: &Value) -> R<Value> {
     let version = options.get("version").as_str().ok_or_else(|| handed("the version is not a string"))?;
     if !VERSIONS.contains(&version) {
         return Err(handed("a DXF version the writer doesn't write"));
@@ -95,8 +122,15 @@ fn gather(doc: &Doc, units: &str, options: &Value) -> R<Value> {
     if !doc.symbol_order.is_empty() {
         return Err(handed("the drawing has symbol definitions (their object index is not in Rust yet)"));
     }
-    if (0..t.data.len()).any(|i| GATED_TYPES.contains(&t.ty(i))) {
-        return Err(handed("the drawing has records that build 3D, a light or a symbol instance (not in Rust yet)"));
+    let light_plugins: Vec<String> = match options.get("lightPlugins") {
+        Value::Arr(names) => names.iter().map(|n| n.as_str().unwrap_or("").to_string()).collect(),
+        _ => Vec::new(),
+    };
+    for i in 0..t.data.len() {
+        let gated = if t.ty(i) == PLUGIN_TYPE { plugin_gated(doc, i, &light_plugins)? } else { GATED_TYPES.contains(&t.ty(i)) };
+        if gated {
+            return Err(handed("the drawing has records that build 3D, a light or a symbol instance (not in Rust yet)"));
+        }
     }
 
     let layers = match model_gather::layers(doc, &Value::Map(Vec::new()))? {
@@ -112,17 +146,17 @@ fn gather(doc: &Doc, units: &str, options: &Value) -> R<Value> {
 
     // the object index of every layer, by the layer's record order (index_of), and each picked layer's list from it
     let index = index_of(doc, Some(units));
-    let mut objects: Vec<Value> = Vec::with_capacity(picked.len());
+    let mut lists: Vec<(String, &Vec<Value>)> = Vec::with_capacity(picked.len());
     let mut colours: Vec<f64> = (0..COLOUR_RANGE).map(f64::from).collect();
     let mut dimension_ids: Vec<String> = Vec::new();
     for layer in &picked {
         let id = layer.get("id").as_str().unwrap_or("").to_string();
         let k = (0..doc.layer_recs.len()).find(|&k| t.guid(doc.layer_recs[k]) == id).ok_or_else(|| handed("a picked layer the index doesn't have"))?;
-        let list = match &index[k] {
-            Ok(objs) => objs.clone(),
+        let list: &Vec<Value> = match &index[k] {
+            Ok(objs) => objs,
             Err(e) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
         };
-        for o in &list {
+        for o in list.iter() {
             colours_of(o.get("attrs"), &mut colours);
             if o.get("type").as_f64() == Some(f64::from(DIMENSION)) {
                 let oid = o.get("id").as_str().unwrap_or("");
@@ -131,7 +165,7 @@ fn gather(doc: &Doc, units: &str, options: &Value) -> R<Value> {
                 }
             }
         }
-        objects.push(Obj::new().set("layer", id.as_str()).set("list", Value::Arr(list)).into());
+        lists.push((id, list));
     }
     // the classes' and the hatches' colours, as dxfGather.ts collects them
     for c in &classes {
@@ -150,7 +184,8 @@ fn gather(doc: &Doc, units: &str, options: &Value) -> R<Value> {
     }
     colours.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     colours.dedup_by(|a, b| a == b);
-    let colour_list: Vec<Value> = colours.iter().map(|&i| Obj::new().set("index", i).set("css", doc.color(i)).into()).collect();
+    // the colour table goes straight into the parsed gather (no Value per colour): the same keys and text gather_of reads
+    let colour_css: Vec<(f64, String)> = colours.iter().map(|&i| (i, doc.color(i))).collect();
 
     // the dimensions' facts (dimensionOf): a dimension's record and its children, or null when there is none
     let mut dim_records: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
@@ -201,15 +236,16 @@ fn gather(doc: &Doc, units: &str, options: &Value) -> R<Value> {
     options_out = options_out.set("layersFrom", options.get("layersFrom").as_str().unwrap_or("layers"));
     options_out = options_out.set("symbols", options.get("symbols").as_str().unwrap_or("blocks"));
 
-    Ok(Obj::new()
+    // the objects stay out of the Value: they are parsed from the index's lists below, with no copy
+    let g: Value = Obj::new()
         .set("options", options_out)
         .set("layers", Value::Arr(layers))
         .set("classes", Value::Arr(classes))
         .set("lineTypes", model_gather::line_types(doc)?)
         .set("resources", Value::Arr(resource_list))
         .set("symbolDefs", Value::Arr(Vec::new()))
-        .set("colors", Value::Arr(colour_list))
-        .set("objects", Value::Arr(objects))
+        .set("colors", Value::Arr(Vec::new()))
+        .set("objects", Value::Arr(Vec::new()))
         .set("symbols", Value::Arr(Vec::new()))
         .set("placements", Value::Arr(Vec::new()))
         .set("dimensionsKnown", true)
@@ -218,7 +254,15 @@ fn gather(doc: &Doc, units: &str, options: &Value) -> R<Value> {
         .set("viewports", Value::Arr(viewports))
         .set("viewportInfo", Value::Arr(viewport_info))
         .set("model", Obj::new().set("layers", Value::Arr(Vec::new())))
-        .into())
+        .into();
+    let mut parsed = gather_of(&g)?;
+    for (id, list) in lists {
+        parsed.objects.insert(id, objs_of_list(list)?);
+    }
+    for (index, css) in colour_css {
+        parsed.colors.insert(num_key(index), css);
+    }
+    report_of(&parsed)
 }
 
 /// The parts (and the report) of exportDxfParts for the held drawing (see the module comment).
@@ -231,7 +275,6 @@ pub fn export_op(input: &Value) -> R<Value> {
         if warm_only && !index_is_cheap(doc, &units) {
             return Err(handed("the module's object index of the drawing is neither built nor patchable"));
         }
-        let g = gather(doc, &units, &options)?;
-        write_file::file_report_op(&g)
+        report(doc, &units, &options)
     })
 }

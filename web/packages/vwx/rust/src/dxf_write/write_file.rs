@@ -1428,7 +1428,12 @@ pub fn file_op(input: &Value) -> R<Value> {
 /// the reasons in the order write.ts first notes them, so adding them to a report in turn keeps its keys' order.
 pub fn file_report_op(input: &Value) -> R<Value> {
     let g = crate::dxf_write::write_gather::gather_of(input)?;
-    let mut f = File::new(&g)?;
+    report_of(&g)
+}
+
+/// The file's parts and report (file_report_op's answer) for a gather already parsed: dxf_held.rs parses its objects in place.
+pub fn report_of(g: &crate::dxf_write::write_gather::Gather) -> R<Value> {
+    let mut f = File::new(g)?;
     let parts = f.write_file()?;
     let notes = f.notes.iter().map(|(r, n)| Value::Arr(vec![Value::Str((*r).to_string()), Value::Num(*n)])).collect();
     Ok(Value::Arr(vec![Value::Arr(parts.iter().map(|p| part_value(p)).collect()), Value::Arr(notes)]))

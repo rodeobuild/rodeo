@@ -78,7 +78,7 @@ import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAux
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
-import { pluginLightGeneration } from "./lightingDevice.ts";
+import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import type { Splice } from "./splice.ts";
@@ -2309,7 +2309,8 @@ export class Model implements VwxDocument {
     if (typeof units !== "string") return null;
     const held = this.heldMirror();
     if (!held) return null;
-    const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols };
+    // lightPlugins: the plug-ins whose parameters make a light here (registered by the editor), which the module gates on
+    const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols, lightPlugins: pluginLightNames() };
     const out = wasm.call(EXPORT_DXF_OP, [held.id, units, options, warmOnly] as never);
     if (out === NO_WASM) return null;
     const [parts, notes] = out as [string[], [string, number][]];
@@ -2336,7 +2337,10 @@ export class Model implements VwxDocument {
     if (typeof units !== "string" || !wasm.inUse()) return;
     const held = this.heldMirror();
     if (!held) return;
-    if (kind === "pdf" || kind === "dxf") wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
+    if (kind === "pdf") wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
+    // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
+    // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
+    else if (kind === "dxf") wasm.call(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames() }, false] as never);
     else if (kind === "svg") wasm.call(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
     else wasm.call(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
   }

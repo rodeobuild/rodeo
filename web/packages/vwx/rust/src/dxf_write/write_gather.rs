@@ -243,6 +243,11 @@ pub fn fields_of<'a, const N: usize>(v: &'a Value, keys: &[&str; N]) -> [&'a Val
     out
 }
 
+/// An object list (the gathered objects of one layer, or the index's list of them) read in place, with no copy.
+pub fn objs_of_list(list: &[Value]) -> R<Vec<Obj<'_>>> {
+    list.iter().map(obj_of).collect()
+}
+
 fn objs_of(v: &Value) -> R<Vec<Obj<'_>>> {
     items(v).iter().map(obj_of).collect()
 }
