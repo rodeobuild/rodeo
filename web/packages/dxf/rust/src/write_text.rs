@@ -31,6 +31,26 @@ pub fn push_num(out: &mut String, v: f64) {
         out.push('0');
         return;
     }
+    // toFixed(6) picks the integer n nearest |v| * 10^6 exactly (the larger on a tie, and it works on |v|). Below 2^40
+    // the product as a double is within 2^-14 of the exact one, so where its fraction is more than 2^-12 from a half,
+    // rounding the double picks the same n; near a half (and past 2^40) js::push_fixed decides from the exact value.
+    let m = v.abs() * 1_000_000.0;
+    if m < 1_099_511_627_776.0 {
+        let floor = m.floor();
+        let frac = m - floor;
+        if (frac - 0.5).abs() > 1.0 / 4096.0 {
+            let n = (if frac > 0.5 { floor + 1.0 } else { floor }) as u64;
+            if n == 0 {
+                out.push('0');
+            } else {
+                if v < 0.0 {
+                    out.push('-');
+                }
+                push_micro(out, n);
+            }
+            return;
+        }
+    }
     let start = out.len();
     js::push_fixed(out, v, 6);
     if out[start..].contains('.') {
@@ -44,6 +64,40 @@ pub fn push_num(out: &mut String, v: f64) {
     if &out[start..] == "-0" {
         out.truncate(start);
         out.push('0');
+    }
+}
+
+/// n millionths (n > 0) as push_num writes them: the whole part, then the six fraction digits with the trailing zeros
+/// (and a bare point) taken off.
+fn push_micro(out: &mut String, n: u64) {
+    let (whole, mut frac) = (n / 1_000_000, n % 1_000_000);
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    let mut w = whole;
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (w % 10) as u8;
+        w /= 10;
+        if w == 0 {
+            break;
+        }
+    }
+    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or("0"));
+    if frac != 0 {
+        out.push('.');
+        let mut digits = 6;
+        while frac % 10 == 0 {
+            frac /= 10;
+            digits -= 1;
+        }
+        let mut d = [0u8; 6];
+        for k in (0..digits).rev() {
+            d[k] = (frac % 10) as u8;
+            frac /= 10;
+        }
+        for &x in &d[..digits] {
+            out.push((b'0' + x) as char);
+        }
     }
 }
 

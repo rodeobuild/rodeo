@@ -30,6 +30,14 @@ pub fn text(v: &Value) -> R<String> {
     }
 }
 
+/// A string argument borrowed from the gather (see `text`): the same check, no copy.
+pub fn text_ref(v: &Value) -> R<&str> {
+    match v {
+        Value::Str(s) => Ok(s.as_str()),
+        _ => Err(to_typescript("a string that is not a Rust string")),
+    }
+}
+
 /// An optional string: null or undefined is None.
 pub fn opt_text(v: &Value) -> R<Option<String>> {
     match v {
@@ -73,11 +81,11 @@ pub struct Resource<'g> {
 
 /// An object (ObjectInfo) as the writer reads it. `attrs` and `fill_map` are kept as the gathered values (read where used).
 pub struct Obj<'g> {
-    pub id: String,
+    pub id: &'g str,
     pub typ: f64,
-    pub kind: String,
-    pub parent_id: Option<String>,
-    pub class_name: String,
+    pub kind: &'g str,
+    pub parent_id: Option<&'g str>,
+    pub class_name: &'g str,
     pub shape: Option<Shape>,
     pub attrs: Option<&'g Value>,
     pub symbol: Option<f64>,
@@ -176,32 +184,63 @@ fn str_or_none(v: &Value) -> R<Option<String>> {
 
 /// An object as the gather gives it.
 fn obj_of(v: &Value) -> R<Obj<'_>> {
-    let shape = match field(v, "shape") {
+    const KEYS: [&str; 12] = ["shape", "attrs", "fillMap", "id", "type", "kind", "parentId", "className", "symbol", "insertion", "patternScale", "wireframe"];
+    let f = fields_of(v, &KEYS);
+    let shape = match f[0] {
         Value::Null | Value::Undefined => None,
         s => Some(Shape::from_value(s)),
     };
-    let attrs = match field(v, "attrs") {
+    let attrs = match f[1] {
         Value::Null | Value::Undefined => None,
         a => Some(a),
     };
-    let fill_map = match field(v, "fillMap") {
+    let fill_map = match f[2] {
         Value::Null | Value::Undefined => None,
         f => Some(f),
     };
     Ok(Obj {
-        id: text(field(v, "id"))?,
-        typ: vnum(field(v, "type")),
-        kind: text(field(v, "kind"))?,
-        parent_id: str_or_none(field(v, "parentId"))?,
-        class_name: text(field(v, "className"))?,
+        id: text_ref(f[3])?,
+        typ: vnum(f[4]),
+        kind: text_ref(f[5])?,
+        parent_id: match f[6] {
+            Value::Null | Value::Undefined => None,
+            other => Some(text_ref(other)?),
+        },
+        class_name: text_ref(f[7])?,
         shape,
         attrs,
-        symbol: opt_num(field(v, "symbol")),
-        insertion: opt_pt(field(v, "insertion")),
-        pattern_scale: opt_num(field(v, "patternScale")),
+        symbol: opt_num(f[8]),
+        insertion: opt_pt(f[9]),
+        pattern_scale: opt_num(f[10]),
         fill_map,
-        wireframe: truthy(field(v, "wireframe")),
+        wireframe: truthy(f[11]),
     })
+}
+
+/// `field(v, key)` for each of `keys`, in one pass over an object's entries (the first entry with a key wins, as `get`
+/// finds it; a missing key is Undefined). Where the value is not an object, each key is read by `field` as before.
+pub fn fields_of<'a, const N: usize>(v: &'a Value, keys: &[&str; N]) -> [&'a Value; N] {
+    let mut out: [&'a Value; N] = [&Value::Undefined; N];
+    match v {
+        Value::Obj(kv) => {
+            let mut set = [false; N];
+            for (k, x) in kv {
+                let k = k.as_str();
+                if let Some(i) = keys.iter().position(|&w| w == k) {
+                    if !set[i] {
+                        set[i] = true;
+                        out[i] = x;
+                    }
+                }
+            }
+        }
+        _ => {
+            for (i, k) in keys.iter().enumerate() {
+                out[i] = field(v, k);
+            }
+        }
+    }
+    out
 }
 
 fn objs_of(v: &Value) -> R<Vec<Obj<'_>>> {

@@ -486,7 +486,7 @@ impl<'g> File<'g> {
             return Ok(false);
         }
         let g = self.g;
-        let Some(&li) = self.lights_by_object.get(&obj.id) else {
+        let Some(&li) = self.lights_by_object.get(obj.id) else {
             self.note("light in a symbol or a group (left out)");
             return Ok(false);
         };
@@ -639,7 +639,7 @@ impl<'g> File<'g> {
         self.block_cache.insert(key.clone(), None);
         let (objs, shape_count) = self.symbol_of(symbol)?;
         // read without opening the definition: each instance's placement, and its insertion
-        let mut rows: Vec<(String, f64, Option<InsertAt>)> = Vec::new();
+        let mut rows: Vec<(&str, f64, Option<InsertAt>)> = Vec::new();
         for o in objs {
             if o.kind != "symbol" || o.shape.is_some() {
                 continue;
@@ -650,14 +650,14 @@ impl<'g> File<'g> {
                 Some(m) => insert_of(&m, o.insertion),
                 None => None,
             };
-            rows.push((o.id.clone(), sym, at));
+            rows.push((o.id, sym, at));
         }
         // a nested instance that is a block of its own is an INSERT inside this block; any other is written flat
-        let mut nested: HashMap<String, (InsertAt, usize)> = HashMap::new();
+        let mut nested: HashMap<&str, (InsertAt, usize)> = HashMap::new();
         for (row_id, row_symbol, row_at) in &rows {
             let Some(at) = row_at else { continue };
             if let Some(bi) = self.block_of(*row_symbol, scale, depth + 1)? {
-                nested.insert(row_id.clone(), (*at, bi));
+                nested.insert(*row_id, (*at, bi));
             }
         }
         let plain = if raw.is_empty() { format!("Symbol {}", js::num_to_string(symbol)) } else { raw };
@@ -674,10 +674,10 @@ impl<'g> File<'g> {
         let mut pieces = 0usize;
         // a dimension in the definition goes out as a DIMENSION naming its own anonymous block, when the document gives its facts
         let mut dim_blocks: Vec<BlockDef> = Vec::new();
-        let mut dim_of: HashMap<String, (String, Value, String)> = HashMap::new();
-        let mut in_dim: HashSet<String> = HashSet::new();
+        let mut dim_of: HashMap<&str, (String, Value, String)> = HashMap::new();
+        let mut in_dim: HashSet<&str> = HashSet::new();
         if self.g.dimensions_known {
-            let by_id: HashMap<&str, &Obj> = objs.iter().map(|o| (o.id.as_str(), o)).collect();
+            let by_id: HashMap<&str, &Obj> = objs.iter().map(|o| (o.id, o)).collect();
             let mut facts: Vec<(&Obj, &'g Value)> = Vec::new();
             for o in objs {
                 if o.typ != DIMENSION_TYPE || o.parent_id.as_ref().map(|p| nested.contains_key(p)).unwrap_or(false) {
@@ -687,8 +687,8 @@ impl<'g> File<'g> {
                     facts.push((o, f));
                 }
             }
-            let fact_ids: HashSet<&str> = facts.iter().map(|(o, _)| o.id.as_str()).collect();
-            let mut kids_of: HashMap<String, Vec<&Obj>> = HashMap::new();
+            let fact_ids: HashSet<&str> = facts.iter().map(|(o, _)| o.id).collect();
+            let mut kids_of: HashMap<&str, Vec<&Obj>> = HashMap::new();
             for o in objs {
                 let mut up = o.parent_id.clone();
                 let mut depth2 = 0usize;
@@ -696,16 +696,16 @@ impl<'g> File<'g> {
                     if depth2 >= MAX_ANCESTORS {
                         break;
                     }
-                    if fact_ids.contains(u.as_str()) {
-                        kids_of.entry(u.clone()).or_default().push(o);
+                    if fact_ids.contains(u) {
+                        kids_of.entry(u).or_default().push(o);
                         break;
                     }
-                    up = by_id.get(u.as_str()).and_then(|p| p.parent_id.clone());
+                    up = by_id.get(u).and_then(|p| p.parent_id.clone());
                     depth2 += 1;
                 }
             }
             for (dim, f) in &facts {
-                let kids: Vec<&Obj> = kids_of.get(&dim.id).cloned().unwrap_or_default();
+                let kids: Vec<&Obj> = kids_of.get(dim.id).cloned().unwrap_or_default();
                 let text_box = kids.iter().find(|o| o.shape.as_ref().map(|s| s.kind == "text").unwrap_or(false)).and_then(|o| o.shape.as_ref().and_then(shape_bounds));
                 let layout = any_dimension_layout(f, &text_value(text_box));
                 let dim_record = match self.ctx.as_mut() {
@@ -734,9 +734,9 @@ impl<'g> File<'g> {
                 let dim_name = format!("*D{}", self.dim_count);
                 dim_blocks.push(BlockDef { name: dim_name.clone(), record: dim_record, body: dim_body, pieces: drawn, layers: Vec::new(), anonymous: true, layout: None });
                 let lname = if self.by_class { self.class_layer(&dim.class_name)? } else { "0".to_string() };
-                dim_of.insert(dim.id.clone(), (dim_name, layout, lname));
+                dim_of.insert(dim.id, (dim_name, layout, lname));
                 for kid in &kids {
-                    in_dim.insert(kid.id.clone());
+                    in_dim.insert(kid.id);
                 }
             }
         }
@@ -744,7 +744,7 @@ impl<'g> File<'g> {
             if o.parent_id.as_ref().map(|p| nested.contains_key(p)).unwrap_or(false) {
                 continue; // drawn by its nested block
             }
-            if let Some((ni_at, bi)) = nested.get(&o.id) {
+            if let Some((ni_at, bi)) = nested.get(o.id) {
                 body.pen = None;
                 let (nname, npieces, nlayers) = (self.blocks[*bi].name.clone(), self.blocks[*bi].pieces, self.blocks[*bi].layers.clone());
                 insert(&mut body, &nname, "0", ni_at);
@@ -757,7 +757,7 @@ impl<'g> File<'g> {
                 continue;
             }
             let shape = o.shape.as_ref();
-            if let Some((dname, layout, lname)) = dim_of.get(&o.id) {
+            if let Some((dname, layout, lname)) = dim_of.get(o.id) {
                 if shape.is_some() {
                     pieces += 1;
                 }
@@ -768,7 +768,7 @@ impl<'g> File<'g> {
                 }
                 continue;
             }
-            if in_dim.contains(&o.id) {
+            if in_dim.contains(o.id) {
                 if shape.is_some() {
                     pieces += 1;
                 }
@@ -871,7 +871,7 @@ impl<'g> File<'g> {
             };
             let in_model = sheet.is_none();
             // the symbol instances that go out as INSERTs: on a design layer, and on a sheet in a file after R12
-            let mut inserts: HashMap<String, (usize, InsertAt)> = HashMap::new();
+            let mut inserts: HashMap<&str, (usize, InsertAt)> = HashMap::new();
             if self.block_mode && (layer.design || sheet.is_some()) {
                 for obj in objs {
                     if obj.kind != "symbol" || obj.shape.is_some() {
@@ -888,15 +888,15 @@ impl<'g> File<'g> {
                         None => None,
                     };
                     if let (Some(at), Some(b)) = (at, block) {
-                        inserts.insert(obj.id.clone(), (b, at));
+                        inserts.insert(obj.id, (b, at));
                     }
                 }
             }
             // the dimensions of a design layer that go out as DIMENSIONs, with the objects each is drawn with
-            let mut dims: HashMap<String, (String, Value, String)> = HashMap::new();
-            let mut within: HashSet<String> = HashSet::new();
+            let mut dims: HashMap<&str, (String, Value, String)> = HashMap::new();
+            let mut within: HashSet<&str> = HashSet::new();
             if g.dimensions_known && layer.design {
-                let by_id: HashMap<&str, &Obj> = objs.iter().map(|o| (o.id.as_str(), o)).collect();
+                let by_id: HashMap<&str, &Obj> = objs.iter().map(|o| (o.id, o)).collect();
                 let mut facts: Vec<(&Obj, &'g Value)> = Vec::new();
                 for o in objs {
                     if o.typ != DIMENSION_TYPE || o.parent_id.as_ref().map(|p| inserts.contains_key(p)).unwrap_or(false) {
@@ -906,8 +906,8 @@ impl<'g> File<'g> {
                         facts.push((o, f));
                     }
                 }
-                let fact_ids: HashSet<&str> = facts.iter().map(|(o, _)| o.id.as_str()).collect();
-                let mut kids_of: HashMap<String, Vec<&Obj>> = HashMap::new();
+                let fact_ids: HashSet<&str> = facts.iter().map(|(o, _)| o.id).collect();
+                let mut kids_of: HashMap<&str, Vec<&Obj>> = HashMap::new();
                 for o in objs {
                     let mut up = o.parent_id.clone();
                     let mut depth = 0usize;
@@ -915,17 +915,17 @@ impl<'g> File<'g> {
                         if depth >= MAX_ANCESTORS {
                             break;
                         }
-                        if fact_ids.contains(u.as_str()) {
-                            within.insert(o.id.clone());
-                            kids_of.entry(u.clone()).or_default().push(o);
+                        if fact_ids.contains(u) {
+                            within.insert(o.id);
+                            kids_of.entry(u).or_default().push(o);
                             break;
                         }
-                        up = by_id.get(u.as_str()).and_then(|p| p.parent_id.clone());
+                        up = by_id.get(u).and_then(|p| p.parent_id.clone());
                         depth += 1;
                     }
                 }
                 for (dim, f) in &facts {
-                    let kids: Vec<&Obj> = kids_of.get(&dim.id).cloned().unwrap_or_default();
+                    let kids: Vec<&Obj> = kids_of.get(dim.id).cloned().unwrap_or_default();
                     let text_box = kids.iter().find(|o| o.shape.as_ref().map(|s| s.kind == "text").unwrap_or(false)).and_then(|o| o.shape.as_ref().and_then(shape_bounds));
                     let layout = any_dimension_layout(f, &text_value(text_box));
                     let record = match self.ctx.as_mut() {
@@ -953,11 +953,11 @@ impl<'g> File<'g> {
                     let name = format!("*D{}", self.dim_count);
                     self.blocks.push(BlockDef { name: name.clone(), record, body, pieces, layers: Vec::new(), anonymous: true, layout: None });
                     let lname = if self.by_class { self.class_layer(&dim.class_name)? } else { dxf_layer.clone() };
-                    dims.insert(dim.id.clone(), (name, layout, lname));
+                    dims.insert(dim.id, (name, layout, lname));
                 }
             }
             for obj in objs {
-                if let Some((bi, at)) = inserts.get(&obj.id) {
+                if let Some((bi, at)) = inserts.get(obj.id) {
                     let bname = self.blocks[*bi].name.clone();
                     let bl = self.blocks[*bi].layers.clone();
                     target.pen = None;
@@ -972,13 +972,13 @@ impl<'g> File<'g> {
                     }
                     continue;
                 }
-                if let Some((dname, layout, lname)) = dims.get(&obj.id) {
+                if let Some((dname, layout, lname)) = dims.get(obj.id) {
                     target.pen = None;
                     dimension_entity(&mut target, lname, dname, layout);
                     self.drawn_on.insert(lname.clone());
                     continue;
                 }
-                if within.contains(&obj.id) {
+                if within.contains(obj.id) {
                     // drawn by its DIMENSION's block: only its bounds count towards the drawing's extent
                     if let Some(b) = obj.shape.as_ref().and_then(shape_bounds) {
                         if in_model {
