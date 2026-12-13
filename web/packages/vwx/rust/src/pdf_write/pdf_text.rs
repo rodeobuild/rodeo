@@ -133,6 +133,21 @@ fn escape_byte(b: u32) -> String {
     }
 }
 
+/// escape_byte(b) appended to `out`, for b up to 0xFF.
+fn push_escaped(out: &mut String, b: u32) {
+    if b == 0x28 || b == 0x29 || b == 0x5c {
+        out.push('\\');
+        out.push(b as u8 as char);
+    } else if (0x20..0x7f).contains(&b) {
+        out.push(b as u8 as char);
+    } else {
+        out.push('\\');
+        for shift in [6, 3, 0] {
+            out.push((b'0' + ((b >> shift) & 7) as u8) as char);
+        }
+    }
+}
+
 /// A UTF-16 string's code points, as `for (const ch of s)` gives them: a pair is one, a lone surrogate is its own.
 fn code_points(line: &[u16]) -> Vec<u32> {
     let mut out = Vec::with_capacity(line.len());
@@ -419,6 +434,9 @@ impl PdfText {
     /// pieces(line, face, counted): a line set in `face` as pieces. Tabs become spaces; other control characters go.
     /// A character no font has is written as "?", and counted in `unwritten` when `counted`.
     pub fn pieces(&mut self, line: &[u16], face: &str, counted: bool) -> Vec<Piece> {
+        if let Some(p) = self.latin_pieces(line, face) {
+            return p;
+        }
         let mut units: Vec<Unit> = Vec::new();
         for u in code_points(line) {
             if u == 0x09 {
@@ -448,6 +466,41 @@ impl PdfText {
         self.resolve_symbols(&mut units);
         self.resolve_han(&mut units);
         self.merge(units)
+    }
+
+    /// pieces for a line whose every character is a tab, a control character (left out) or one of WinAnsi's own
+    /// 0x20 to 0x7E and 0xA0 to 0xFF: each is a base unit of `face`, nothing is a symbol or CJK, so merge makes one
+    /// piece of them all (none for a line left empty). The same piece, with no unit made per character. None for any
+    /// other line, which pieces sets character by character.
+    fn latin_pieces(&mut self, line: &[u16], face: &str) -> Option<Vec<Piece>> {
+        let bold = is_bold(face);
+        let mut bytes = String::with_capacity(line.len() + 2);
+        bytes.push('(');
+        let mut em: Option<f64> = None;
+        for &c in line {
+            let u = c as u32;
+            let (code, wide) = if u == 0x09 {
+                (0x20, 0x20)
+            } else if u < 0x20 || (0x7f..=0x9f).contains(&u) {
+                continue;
+            } else if (0x20..=0x7e).contains(&u) || (0xa0..=0xff).contains(&u) {
+                (u, u)
+            } else {
+                return None;
+            };
+            push_escaped(&mut bytes, code);
+            let w = glyph_width(wide as f64, bold) / 1000.0;
+            em = Some(match em {
+                Some(s) => s + w,
+                None => w,
+            });
+        }
+        let Some(em) = em else { return Some(Vec::new()) };
+        if !is_base_font(face) && !self.page.iter().any(|f| f == face) {
+            self.page.push(face.to_string());
+        }
+        bytes.push(')');
+        Some(vec![Piece { font: face.to_string(), bytes, em }])
     }
 
     fn unwrit(&mut self, units: &mut Vec<Unit>, face: &str, counted: bool) {
