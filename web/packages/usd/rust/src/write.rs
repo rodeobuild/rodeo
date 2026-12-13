@@ -439,12 +439,30 @@ fn material_prim(m: &Mat) -> Vec<String> {
     out
 }
 
+/// An object's `vw:` attribute lines, and for each line the literal (an index into the plan's `litLengths`) that ends it
+/// when its value was left in the TypeScript (a long record text, which would cost more to cross both ways than to write).
+#[derive(Default)]
+struct Attrs {
+    lines: Vec<String>,
+    lits: Vec<Option<u32>>,
+}
+
+/// Notes the literals of `a`, whose first line is line `first` of the body.
+fn note_lits(refs: &mut Vec<(usize, u32)>, first: usize, a: &Attrs) {
+    for (i, l) in a.lits.iter().enumerate() {
+        if let Some(k) = l {
+            refs.push((first + i, *k));
+        }
+    }
+}
+
 /// An object's data as `vw:` attributes (`objectAttrs` in write.ts).
-fn object_attrs(o: &ObjIn) -> R<Vec<String>> {
+fn object_attrs(o: &ObjIn) -> R<Attrs> {
     if !o.exists {
-        return Ok(Vec::new());
+        return Ok(Attrs::default());
     }
     let mut out = Vec::new();
+    let mut lits: Vec<Option<u32>> = Vec::new();
     if let Some(name) = o.name {
         out.push(format!("custom string vw:name = {}", str_lit(name)));
     }
@@ -463,12 +481,25 @@ fn object_attrs(o: &ObjIn) -> R<Vec<String>> {
                 Value::Num(n) => ("double", if n.is_finite() { js::num_to_string(*n) } else { "0".to_string() }),
                 Value::Bool(b) => ("bool", if *b { "1" } else { "0" }.to_string()),
                 Value::Str(s) => ("string", str_lit(s)),
+                // a text the TypeScript keeps: its literal is put in after the line (usdScene in write.ts)
+                Value::Obj(_) => match v.get("lit").as_f64() {
+                    Some(k) if k >= 0.0 && k.fract() == 0.0 && k < u32::MAX as f64 => {
+                        while lits.len() < out.len() {
+                            lits.push(None);
+                        }
+                        lits.push(Some(k as u32));
+                        out.push(format!("custom string {name} = "));
+                        continue;
+                    }
+                    _ => return Err(to_typescript("a record value the plan does not carry")),
+                },
                 _ => return Err(to_typescript("a record value the plan does not carry")),
             };
             out.push(format!("custom {ty} {name} = {value}"));
         }
     }
-    Ok(out)
+    lits.resize(out.len(), None);
+    Ok(Attrs { lines: out, lits })
 }
 
 /// The scene's materials and images as they are made (materialOf in write.ts, with its namers).
@@ -543,6 +574,8 @@ pub fn scene(plan: &Value) -> R<Value> {
     // the materials' scope keeps its name
     top.name("Materials");
     let mut body: Vec<String> = Vec::new();
+    // the body's lines that end in a literal the TypeScript keeps: (line, literal)
+    let mut lit_refs: Vec<(usize, u32)> = Vec::new();
 
     if by_layer {
         for (layer, list) in group(meshes.iter().enumerate().map(|(i, m)| (m.layer, i))) {
@@ -571,13 +604,17 @@ pub fn scene(plan: &Value) -> R<Value> {
                 let name = child.name(o.base);
                 if geoms.len() == 1 {
                     let (mat, g) = &geoms[0];
-                    body.extend(mesh_prim(&name, g, &mats.mats[*mat], &attrs, 2));
+                    let prim = mesh_prim(&name, g, &mats.mats[*mat], &attrs.lines, 2);
+                    // the attributes are the prim's last lines before its closing brace
+                    note_lits(&mut lit_refs, body.len() + prim.len() - 1 - attrs.lines.len(), &attrs);
+                    body.extend(prim);
                     continue;
                 }
                 // parts in different materials: an Xform holding the object's data, a Mesh per material
                 body.push(format!("        def Xform {}", str_lit(&name)));
                 body.push("        {".to_string());
-                body.extend(attrs.iter().map(|a| format!("            {a}")));
+                note_lits(&mut lit_refs, body.len(), &attrs);
+                body.extend(attrs.lines.iter().map(|a| format!("            {a}")));
                 let mut part = Namer::default();
                 for (mat, g) in &geoms {
                     let pname = part.name(&mats.mats[*mat].name);
@@ -608,7 +645,9 @@ pub fn scene(plan: &Value) -> R<Value> {
                 if !g.indices.is_empty() {
                     let name = child.name(objs[object].base);
                     let attrs = object_attrs(&objs[object])?;
-                    body.extend(mesh_prim(&name, &g, &mats.mats[mat], &attrs, 2));
+                    let prim = mesh_prim(&name, &g, &mats.mats[mat], &attrs.lines, 2);
+                    note_lits(&mut lit_refs, body.len() + prim.len() - 1 - attrs.lines.len(), &attrs);
+                    body.extend(prim);
                 }
             }
             body.push("    }".to_string());
@@ -619,6 +658,10 @@ pub fn scene(plan: &Value) -> R<Value> {
     lines.extend(["#usda 1.0", "(", "    defaultPrim = \"Model\""].iter().map(|s| s.to_string()));
     lines.push(format!("    doc = {}", str_lit(&format!("{title}, exported by Rodeo"))));
     lines.extend(["    metersPerUnit = 1", "    upAxis = \"Y\"", ")", "", "def Xform \"Model\" (", "    kind = \"assembly\"", ")", "{"].iter().map(|s| s.to_string()));
+    let at = lines.len();
+    for r in lit_refs.iter_mut() {
+        r.0 += at;
+    }
     lines.extend(body);
     lines.push("    def Scope \"Materials\"".to_string());
     lines.push("    {".to_string());
@@ -630,12 +673,20 @@ pub fn scene(plan: &Value) -> R<Value> {
     }
     lines.extend(["    }", "}", ""].iter().map(|s| s.to_string()));
 
-    let parts = join_parts(&lines);
+    // a number[] crosses as Nums, a list holding anything else as Arr
+    let lit_lengths: Vec<usize> = match plan.get("litLengths") {
+        Value::Nums(ns) => ns.iter().map(|&n| index(&Value::Num(n))).collect::<R<_>>()?,
+        v => v.as_arr().unwrap_or(&[]).iter().map(index).collect::<R<_>>()?,
+    };
+    if lit_refs.iter().any(|&(_, k)| k as usize >= lit_lengths.len()) {
+        return Err(to_typescript("a literal past the plan's list"));
+    }
+    let parts = join_parts(&lines, &lit_refs, &lit_lengths);
     let left_out = textures.iter().filter(|t| t.has_image && t.ext.is_none()).count();
     let files: Vec<Value> = mats.files.iter().map(|(path, t)| Value::Arr(vec![Value::Str(path.clone()), Value::Num(*t as f64)])).collect();
     let _ = combine;
     Ok(Value::Obj(vec![
-        (Key::Static("parts"), Value::Arr(parts.into_iter().map(Value::Str).collect())),
+        (Key::Static("parts"), Value::Arr(parts)),
         (Key::Static("files"), Value::Arr(files)),
         (Key::Static("leftOut"), Value::Num(left_out as f64)),
     ]))
@@ -646,23 +697,50 @@ fn parts_with<K: Copy + Eq + Hash>(meshes: &[Input<'_>], list: &[usize], key: im
     list.iter().map(|&i| (key(&meshes[i]), i)).collect()
 }
 
-/// joinParts (codecs' parts.ts): the lines as pieces of about 16 million UTF-16 units, each ended by a newline.
-fn join_parts(lines: &[String]) -> Vec<String> {
+/// joinParts (codecs' parts.ts): the lines as pieces of about 16 million UTF-16 units, each ended by a newline. A line in
+/// `refs` (sorted by line) ends in a literal the TypeScript keeps, `lit_lengths` long: its piece is then a list of texts
+/// and literal numbers, which usdScene joins with the literals put in.
+fn join_parts(lines: &[String], refs: &[(usize, u32)], lit_lengths: &[usize]) -> Vec<Value> {
     let mut parts = Vec::new();
-    let mut from = 0;
+    let mut from = 0usize;
     let mut chars = 0usize;
+    let mut next = 0usize;
     for i in 0..lines.len() {
         chars += js::utf16_len(&lines[i]) + 1;
-        if chars >= PART_CHARS || i == lines.len() - 1 {
-            let last = i == lines.len() - 1;
-            let mut piece = lines[from..=i].join("\n");
-            if !last {
+        let mut k = next;
+        while k < refs.len() && refs[k].0 == i {
+            chars += lit_lengths[refs[k].1 as usize];
+            k += 1;
+        }
+        let last = i == lines.len() - 1;
+        if chars < PART_CHARS && !last {
+            continue;
+        }
+        // the piece's lines from..=i, sized once (as join does), cut after each line that ends in a literal
+        let bytes: usize = lines[from..=i].iter().map(|l| l.len() + 1).sum();
+        let mut piece = String::with_capacity(bytes);
+        let mut pieces: Vec<Value> = Vec::new();
+        for (j, line) in lines.iter().enumerate().take(i + 1).skip(from) {
+            piece.push_str(line);
+            if next < refs.len() && refs[next].0 == j {
+                pieces.push(Value::Str(std::mem::take(&mut piece)));
+                pieces.push(Value::Num(refs[next].1 as f64));
+                next += 1;
+            }
+            if !(last && j == i) {
                 piece.push('\n');
             }
-            parts.push(piece);
-            from = i + 1;
-            chars = 0;
         }
+        if pieces.is_empty() {
+            parts.push(Value::Str(piece));
+        } else {
+            if !piece.is_empty() {
+                pieces.push(Value::Str(piece));
+            }
+            parts.push(Value::Arr(pieces));
+        }
+        from = i + 1;
+        chars = 0;
     }
     parts
 }

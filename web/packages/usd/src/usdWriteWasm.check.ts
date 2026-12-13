@@ -85,7 +85,7 @@ const OPACITIES = [1, 0.5, 0, -1, 2, Number.NaN, 0.333, 0.999, 0.004, Number.POS
 const COORDS = [0, 1000, -1000, 0.0000001, -0, 1234.5678, Number.NaN, Number.POSITIVE_INFINITY, Number.NEGATIVE_INFINITY, 3.4e38, 1e-12, 500.25, 999.9999996];
 const MIMES: (string | undefined)[] = ["image/png", "image/JPEG", "image/jpg", "image/gif", "", undefined, "constructor", "__proto__", "image/webp"];
 const IMAGE_SIZES: (number | undefined)[] = [undefined, 0, 500, -5, Number.NaN, 2000.5, 1000];
-const VALUES: unknown[] = [0, 1, -0, 1e21, 1e-7, 0.1 + 0.2, Number.NaN, Number.POSITIVE_INFINITY, true, false, 'q"uote', "multi\nline", "", 42.5];
+const VALUES: unknown[] = [0, 1, -0, 1e21, 1e-7, 0.1 + 0.2, Number.NaN, Number.POSITIVE_INFINITY, true, false, 'q"uote', "multi\nline", "", 42.5, "long " + "é".repeat(40), 'q"'.repeat(20), "line\r\n".repeat(9), "金属・樹脂".repeat(3000), "x".repeat(23), "y".repeat(24)];
 
 function coord(r: R): number {
   return r() < 0.7 ? pick(r, COORDS) : (r() - 0.5) * 4000;

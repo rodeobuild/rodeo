@@ -240,7 +240,16 @@ const attrValue = (v: RecordValue): string => (typeof v === "number" ? (Number.i
 interface UsdPlan {
   readonly data: Record<string, unknown>;
   readonly images: readonly (Uint8Array | undefined)[];
+  /** the record texts kept here as their literals (str), which the module's parts name by number (litLengths in data) */
+  readonly lits: readonly string[];
 }
+
+/**
+ * A record text this long or longer stays here: the module writes its line without it and usdScene puts its literal in.
+ * Crossing it in (as UTF-8) and its line back out cost more than the TypeScript's joining of the same string, so a drawing
+ * whose records hold long texts (a public sample's 18,133-character names) was 2.6 times slower in the module.
+ */
+const LIT_MIN = 24;
 
 /**
  * What usdScene reads from the document, gathered as plain data: the layers' and objects' names as identifiers
@@ -249,6 +258,17 @@ interface UsdPlan {
  */
 function usdPlan(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOptions, title: string): UsdPlan {
   const shaded = meshes.filter((m) => m.triangles.length >= 9);
+  const lits: string[] = [];
+  const litAt = new Map<string, number>();
+  const lit = (s: string): number => {
+    let k = litAt.get(s);
+    if (k === undefined) {
+      k = lits.length;
+      litAt.set(s, k);
+      lits.push(str(s));
+    }
+    return k;
+  };
   const resources = new Map<number, ResourceInfo>();
   for (const r of doc.resources()) if (r.kind === "texture") resources.set(r.index, r);
   const layers: LayerInfo[] = doc.layers();
@@ -271,7 +291,7 @@ function usdPlan(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOption
     if (object === undefined) {
       object = objects.length;
       objectAt.set(m.objectId, object);
-      objects.push(usdObjectPlan(doc, layers, m.objectId, options.records));
+      objects.push(usdObjectPlan(doc, layers, m.objectId, options.records, lit));
     }
     let texture = -1;
     const res = options.textures && m.texture >= 0 ? resources.get(m.texture) : undefined;
@@ -307,16 +327,18 @@ function usdPlan(doc: VwxDocument, meshes: readonly Mesh3D[], options: UsdOption
     });
   }
   return {
-    data: { title, layer: options.organization === "layer", combine: options.combine, layers: layerNames, objects, textures, meshes: meshData },
+    data: { title, layer: options.organization === "layer", combine: options.combine, layers: layerNames, objects, textures, meshes: meshData, litLengths: lits.map((l) => l.length) },
     images,
+    lits,
   };
 }
 
 /** An object's gathered data for usdPlan: exists false where the document has none (its attributes are then left out). */
-function usdObjectPlan(doc: VwxDocument, layers: readonly LayerInfo[], id: string, records: boolean): Record<string, unknown> {
+function usdObjectPlan(doc: VwxDocument, layers: readonly LayerInfo[], id: string, records: boolean, lit: (s: string) => number): Record<string, unknown> {
   const o = doc.object(id);
   if (!o) return { exists: false, base: "Object", name: null, type: "", uuid: "", class: "", layer: "", records: [] };
-  const recordData = (r: ObjectRecord) => ({ base: usdIdent(r.name), fields: r.fields.map((f) => ({ base: usdIdent(f.name), v: f.value })) });
+  const value = (v: RecordValue): unknown => (typeof v === "string" && v.length >= LIT_MIN ? { lit: lit(v) } : v);
+  const recordData = (r: ObjectRecord) => ({ base: usdIdent(r.name), fields: r.fields.map((f) => ({ base: usdIdent(f.name), v: value(f.value) })) });
   return {
     exists: true,
     base: usdIdent(`${o.name || o.typeName || "Object"}`),
@@ -338,11 +360,13 @@ export function usdScene(doc: VwxDocument, meshes: readonly Mesh3D[], options: U
     const plan = usdPlan(doc, meshes, options, title);
     const out = wasm.call(2, [plan.data]);
     if (out !== NO_WASM) {
-      const r = out as { parts: string[]; files: [string, number][]; leftOut: number };
+      const r = out as { parts: (string | (string | number)[])[]; files: [string, number][]; leftOut: number };
+      // a piece that is a list puts in the literals it names by number (the long record texts kept here)
+      const parts = r.parts.map((p) => (typeof p === "string" ? p : p.map((x) => (typeof x === "number" ? plan.lits[x]! : x)).join("")));
       return {
-        parts: r.parts,
+        parts,
         get text() {
-          return r.parts.join("");
+          return parts.join("");
         },
         files: r.files.map(([path, t]): readonly [string, Uint8Array] => [path, plan.images[t]!]),
         texturesLeftOut: r.leftOut,
