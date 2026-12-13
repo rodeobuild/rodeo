@@ -10,7 +10,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { dwgAcisObjects, dwgAttdefs, dwgMlineStyles, dwgSource, fileOf, parseDwg, parseDwgTs, sectionsOf } from "./read.ts";
+import { dwgAcisObjects, dwgAcisObjectsTs, dwgAttdefsTs, dwgMlineStylesTs, dwgAttdefs, dwgMlineStyles, dwgSource, fileOf, parseDwg, parseDwgTs, sectionsOf } from "./read.ts";
 import { OLD_RELEASES } from "./dwgOld.ts";
 import { dwgFromDxf } from "./write.ts";
 import { wasm } from "./wasm.ts";
@@ -85,10 +85,26 @@ function checkBytes(label: string, bytes: Uint8Array): void {
 /** dwgAcisObjects, dwgAttdefs and dwgMlineStyles (ops 27 to 29) against the TypeScript's, to the bit. */
 function checkHelpers(label: string, bytes: Uint8Array): void {
   const cases: [number, string, () => unknown][] = [
-    [27, "dwgAcisObjects", () => dwgAcisObjects(bytes)],
-    [28, "dwgAttdefs", () => dwgAttdefs(bytes)],
-    [29, "dwgMlineStyles", () => [...dwgMlineStyles(bytes)]],
+    [27, "dwgAcisObjects", () => dwgAcisObjectsTs(bytes)],
+    [28, "dwgAttdefs", () => dwgAttdefsTs(bytes)],
+    [29, "dwgMlineStyles", () => [...dwgMlineStylesTs(bytes)]],
   ];
+  // and the routed ones give the TypeScript's answers
+  for (const [name, routed, ts] of [
+    ["dwgAcisObjects", () => dwgAcisObjects(bytes), () => dwgAcisObjectsTs(bytes)],
+    ["dwgAttdefs", () => dwgAttdefs(bytes), () => dwgAttdefsTs(bytes)],
+    ["dwgMlineStyles", () => [...dwgMlineStyles(bytes)], () => [...dwgMlineStylesTs(bytes)]],
+  ] as const) {
+    const run = (f: () => unknown): unknown => {
+      try {
+        return { value: f() };
+      } catch (e) {
+        return { error: (e as Error).message };
+      }
+    };
+    const d = differ(run(routed), run(ts));
+    if (d) fail(`${label} routed ${name}: ${d}`);
+  }
   for (const [op, name, run] of cases) {
     let expected: { value: unknown } | { error: string };
     try {

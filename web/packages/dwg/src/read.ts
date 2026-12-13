@@ -4617,6 +4617,14 @@ function blobOf(b: Uint8Array, at: number, segment: (i: number) => number): Uint
 export function dwgAcisObjects(bytes: Uint8Array): AcisObject[] {
   // the releases before R13 keep no ACIS data
   if (oldCodeOf(bytes)) return [];
+  const r = wasm.call(27, bytes);
+  return r === NO_WASM ? dwgAcisObjectsTs(bytes) : (r as AcisObject[]);
+}
+
+/** dwgAcisObjects in TypeScript: what the module (op 27) is checked against, and its fallback. */
+export function dwgAcisObjectsTs(bytes: Uint8Array): AcisObject[] {
+  // the releases before R13 keep no ACIS data
+  if (oldCodeOf(bytes)) return [];
   const f = fileOf(bytes, String.fromCharCode(...bytes.subarray(0, 6)));
   const sections = sectionsOf(f);
   const classes = sections.classes ? classesOf(f, sections.classes) : new Map<number, DwgClass>();
@@ -4629,6 +4637,13 @@ export function dwgAcisObjects(bytes: Uint8Array): AcisObject[] {
  * types named). For the checks: each is compared with its DXF twin's.
  */
 export function dwgMlineStyles(bytes: Uint8Array): Map<string, MlineStyle> {
+  if (oldCodeOf(bytes)) return new Map();
+  const r = wasm.call(29, bytes);
+  return r === NO_WASM ? dwgMlineStylesTs(bytes) : new Map(r as [string, MlineStyle][]);
+}
+
+/** dwgMlineStyles in TypeScript: what the module (op 29) is checked against, and its fallback. */
+export function dwgMlineStylesTs(bytes: Uint8Array): Map<string, MlineStyle> {
   const out = new Map<string, MlineStyle>();
   if (oldCodeOf(bytes)) return out;
   const { db } = readDwg(bytes);
@@ -4645,6 +4660,13 @@ export function dwgMlineStyles(bytes: Uint8Array): Map<string, MlineStyle> {
  * drawing takes them from parseDwg.
  */
 export function dwgAttdefs(bytes: Uint8Array): { block: string; pairs: readonly Pair[] }[] {
+  if (oldCodeOf(bytes)) return [];
+  const r = wasm.call(28, bytes);
+  return r === NO_WASM ? dwgAttdefsTs(bytes) : (r as { block: string; pairs: readonly Pair[] }[]);
+}
+
+/** dwgAttdefs in TypeScript: what the module (op 28) is checked against, and its fallback. */
+export function dwgAttdefsTs(bytes: Uint8Array): { block: string; pairs: readonly Pair[] }[] {
   if (oldCodeOf(bytes)) return [];
   const { db } = readDwg(bytes);
   return db.recs.filter((r) => r.type === "ATTDEF").map((r) => ({ block: r.mode === 0 ? (db.blocks.get(r.owner)?.name ?? "").toUpperCase() : "", pairs: r.pairs }));

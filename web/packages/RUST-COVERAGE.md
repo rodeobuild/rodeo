@@ -203,10 +203,10 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | dwg | `isDwg` | TypeScript only | none | yes | Two-byte signature check. Tiny. |
 | dwg | `Bits` | rust, not routed | 19 (probe, bits.rs) | yes | Bit-stream class used per object. Rust has the same bit reader. |
 | dwg | `crcFailuresOf` | rust, not routed | 15 (probe) | yes | Whole-file CRC scan. Only strictCrc inside op 1 uses the Rust CRC. |
-| dwg | `dwgAcisObjects` | rust, not routed | 27 (probe) | yes | Full object read of the file (readDwg) in TS, just to collect ACIS records. |
-| dwg | `dwgAttdefs` | rust, not routed | 28 (probe) | yes | Full object read in TS, for ATTDEF records only. |
+| dwg | `dwgAcisObjects` | routed | 27 | yes | Routed 2026-12-13: the module's full object read is about 3.8 times faster on the 90 public samples (124 ms against 469 in all) and faster on every one; dwgAcisObjectsTs is the reference and fallback. |
+| dwg | `dwgAttdefs` | routed | 28 | yes | Routed 2026-12-13, as dwgAcisObjects (123 ms against 470 on the 90 samples, faster on each); dwgAttdefsTs the reference. |
 | dwg | `dwgHeaderOf` | rust, not routed | 11 (probe, header) | yes | Header variables and end bit. Small input. |
-| dwg | `dwgMlineStyles` | rust, not routed | 29 (probe) | yes | Full object read in TS, for MLINESTYLE records. |
+| dwg | `dwgMlineStyles` | routed | 29 | yes | Routed 2026-12-13, as dwgAcisObjects (125 ms against 472 on the 90 samples, faster on each); dwgMlineStylesTs the reference. |
 | dwg | `dwgSource` | rust, not routed | 25 (probe) | yes | Xref source of a file, a full read in TS. |
 | dwg | `fileInfoOf` | rust, not routed | none (private file_info_of in rust/src/info.rs, used inside op 1) | yes | Summary, preview and app info. Small input. |
 | dwg | `headerVariablesOf` | rust, not routed | 12 (probe) | yes | Header variables from a section. |
