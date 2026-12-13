@@ -109,6 +109,8 @@ Code: `web/packages/obj/src/read.ts` (`readMtl`, `readMap`)
 
 Code: `web/packages/obj/src/write.ts` (`exportObjParts`, `exportObjFile`, `objFiles`, `meshName`, `layerName`)
 
+Timing of the writer (2026-12-13, the 3D export pass; `obj.wasm` op 3 through `objFiles`, against `objFiles`' TypeScript, warm best of 3): the face lines' vertex and texture indices are now written as digits with `js::push_num` rather than a `to_string` each. bedlam-v2 (1,801 meshes, 448,000 triangles) 162 ms in the module against 416 to 454 in TypeScript (167 before this change); 100,000 boxes (1.2 M triangles) 607 against 1,147 (630 before). What is left is the TypeScript step: the names, colours and pictures (`objNames`, which look each object up in the drawing) are 1 to 14% of the module's time; the rest is the crossing of its per-mesh strings and arrays and the module's own lines (not split further). objWriteWasm.check.ts: 397 comparisons agree.
+
 - [ ] 🟡 **Header comments: "# Rodeo 3D model", "# units: metres, y up"** — writes — the only statement of units; the reader does not read it, so the import still asks
 - [ ] 🟡 **g name per layer, o name per object (names with spaces joined by underscores, an id tail)** — writes — object names are kept so `o` lines are unique
 - [ ] 🟡 **v x y z r g b (vertices shared within an object, each with its object's colour)** — writes — positions in metres, y up; colours as 0..1 floats; a vertex is written once per object

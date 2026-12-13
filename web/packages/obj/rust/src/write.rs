@@ -202,10 +202,10 @@ pub fn obj_files(meshes: &[Mesh], textured: bool, lib: &str) -> Files {
                 let mut f = String::from("f");
                 for (v, tt) in corner {
                     f.push(' ');
-                    f.push_str(&v.to_string());
+                    js::push_num(&mut f, v as f64);
                     if textured_mesh {
                         f.push('/');
-                        f.push_str(&tt.to_string());
+                        js::push_num(&mut f, tt as f64);
                     }
                 }
                 faces.push(f);
