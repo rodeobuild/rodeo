@@ -227,6 +227,7 @@ async function checkOn(): Promise<{ data: string }> {
     await signIn(on, "cy@example.com");
     const oz = await signIn(on, "oz@example.com");
     const eve = await signIn(on, "eve@example.com");
+    const pat = await signIn(on, "pat@example.com");
     const free = await signIn(on, "free@example.com");
     const ids = await idsOf(on, admin);
     assert.deepEqual(await creditOf(on, free), { balance: 0, moves: [], plusNext: null }, "a free account gets nothing");
@@ -273,6 +274,21 @@ async function checkOn(): Promise<{ data: string }> {
     setStub(on, ozSub);
     assert.equal((await webhook(on, checkoutEvent(ids["oz@example.com"], ozSub))).status, 200);
     assert.deepEqual(await creditOf(on, oz), { balance: 0, moves: [], plusNext: null }, "an old-price member gets no credit");
+
+    // a member of a hundred days on an old price moves to today's: one month from now, none for the months before
+    const hundredDaysAgo = Math.floor(Date.now() / 1000) - 100 * 86400;
+    const patOld = { ...subscription("sub_pat", "cus_pat", PRICE_OLD), start_date: hundredDaysAgo };
+    setStub(on, patOld);
+    assert.equal((await webhook(on, checkoutEvent(ids["pat@example.com"], patOld))).status, 200);
+    assert.equal((await creditOf(on, pat)).balance, 0, "nothing while on the old price");
+    const patNew = { ...subscription("sub_pat", "cus_pat", PRICE_MONTHLY), start_date: hundredDaysAgo };
+    setStub(on, patNew);
+    assert.equal((await webhook(on, changeEvent("customer.subscription.updated", patNew))).status, 200);
+    c = await creditOf(on, pat);
+    assert.equal(c.balance, 5, "moving to today's price gives one month, not the months on the old price");
+    assert.ok(c.plusNext, "and the next month is shown");
+    assert.equal((await webhook(on, changeEvent("customer.subscription.updated", patNew))).status, 200);
+    assert.equal((await creditOf(on, pat)).balance, 5, "the same change told again gives nothing more");
 
     // set to end at the period end: this month stays, no next month is shown, and renewal back on shows it again
     const eveSub = subscription("sub_eve", "cus_eve", PRICE_MONTHLY);

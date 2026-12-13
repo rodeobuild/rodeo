@@ -59,9 +59,13 @@ function plusTerms(userId: string, now: number): { amount: number; since: number
   return { amount, since, until, renews: row.supporter_renews !== 0 };
 }
 
-/** Whether a month's day is one the plan's own payment covers: any before the end, and the end's own only when the plan renews. */
+/**
+ * Whether a month's day is one the plan covers. A plan that renews covers every month to come (a month
+ * is only ever given while supporter_until is still ahead, so a renewal that fails stops them); one set
+ * to end covers the months before its end, and not the day it ends.
+ */
 function paidFor(due: number, terms: { until: number; renews: boolean }): boolean {
-  return terms.renews ? due <= terms.until : due <= terms.until - END_SLACK;
+  return terms.renews || due <= terms.until - END_SLACK;
 }
 
 /**

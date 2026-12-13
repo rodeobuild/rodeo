@@ -22,6 +22,16 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-13T12:12:00Z",
+    "plus-with-credit",
+    "Rodeo Plus now comes with AI credit",
+    `Rodeo Plus is now £8 a month or £80 a year, and £5 of AI and render credit comes with it every month.
+- The credit is added on the day you join and on that day each month. It doesn't expire.
+- Everything Plus already had stays: more room in the cloud, every version kept, no ad on the start screen.
+- If you joined before today, your price stays as it was. To get the credit, switch plans from your account menu.`,
+    "agent",
+  ),
+  release(
     "2026-12-13T12:11:00Z",
     "front-page-german",
     "The front page in German",

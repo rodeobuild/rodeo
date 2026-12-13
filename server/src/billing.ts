@@ -82,8 +82,11 @@ function storeSubscription(user: UserRow, sub: StripeSubscription, ended: boolea
   if (!active && user.stripe_subscription_id && user.stripe_subscription_id !== sub.id) return;
   const customer = typeof sub.customer === "string" ? sub.customer : customerId;
   const until = active ? (periodEnd(sub) ?? user.supporter_until) : null;
-  const keptSince = active && user.stripe_subscription_id === sub.id ? get<{ since: string | null }>("SELECT supporter_since AS since FROM users WHERE id = ?", user.id)?.since : null;
-  const since = active ? keptSince || startOf(sub) : null;
+  // The month Plus started is kept while the same subscription stays on the same price. A change of price
+  // (an older plan moved to today's, or monthly to yearly) starts the months again from now: credit is for
+  // months on the plan that carries it, never for the months that went before.
+  const kept = active && user.stripe_subscription_id === sub.id ? get<{ since: string | null; price: string | null }>("SELECT supporter_since AS since, supporter_price AS price FROM users WHERE id = ?", user.id) : undefined;
+  const since = !active ? null : kept ? (kept.since && kept.price === priceOf(sub) ? kept.since : nowIso()) : startOf(sub);
   const renews = active && sub.cancel_at_period_end !== true;
   run(
     "UPDATE users SET stripe_customer_id = COALESCE(?, stripe_customer_id), stripe_subscription_id = ?, supporter_until = ?, plan = ?, supporter_price = ?, supporter_since = ?, supporter_renews = ? WHERE id = ?",
