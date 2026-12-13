@@ -23,7 +23,9 @@ import type {
 } from "@rodeo.build/vwx";
 import { imageBytes, planLinesBox, withContainers } from "@rodeo.build/vwx";
 import { unionBBox } from "./geom.ts";
+import { composesByPage, pageFactor, scaledBox } from "./pageCompose.ts";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
+import { viewedLayers } from "./viewportDesign.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
 import { lockedObjects } from "./lockedObjects.ts";
 import { buildGeom, type Geom } from "./shapes.ts";
@@ -81,6 +83,9 @@ export interface Selected {
   /** the top-level id it belongs to */
   readonly top: string;
 }
+
+/** The longest side a picture fill's bitmap is decoded to: a tile on screen is seldom more pixels than this. */
+const PICTURE_MAX_PX = 2048;
 
 interface ImageEntry {
   readonly source: Shape;
@@ -140,6 +145,8 @@ export class Scene {
   /** world-unit dash arrays keyed by "style@layerScale"; null = draw solid */
   private readonly dashes = new Map<string, readonly number[] | null>();
   private readonly images = new Map<string, ImageEntry>();
+  /** picture fills' decoded images, by name index (picture), released with the images */
+  private readonly pictures = new Map<number, { bitmap: ImageBitmap | null }>();
   /** a design layer's Colour Spaces styles, kept while the document and the colouring are the ones they were made from */
   private readonly designStyles = new Map<string, { readonly active: unknown; readonly styles: ReadonlyMap<string, StyleOverride> | null }>();
   /** fill resources (hatches, tiles, gradients) by name index, read when first drawn */
@@ -205,7 +212,9 @@ export class Scene {
   layers(): readonly LayerInfo[] {
     if (!this.doc) return [];
     this.layerList ??= this.doc.layers();
-    return this.layerList;
+    // while a viewport's design layer is edited, the layers show as the viewport shows them (viewportDesign.ts)
+    const over = store.viewportDesign?.layers;
+    return over ? viewedLayers(this.layerList, over) : this.layerList;
   }
 
   layer(id: string): LayerInfo | undefined {
@@ -225,6 +234,9 @@ export class Scene {
 
   /** A class's own visibility as stored in the document. */
   ownClassVisibility(index: number): Visibility {
+    // a class a viewport sets is drawn as that viewport shows it, while its design layer is edited
+    const viewed = store.viewportDesign?.classes.get(index);
+    if (viewed !== undefined) return viewed;
     this.classes();
     return this.classVis.get(index) ?? "visible";
   }
@@ -387,16 +399,28 @@ export class Scene {
   pickableLayers(activeId: string | null): string[] {
     if (!activeId) return [];
     if (store.layerMode !== "modify-others") return [activeId];
+    // a layer laid out at another scale by page is for reference only: it is not picked
     const others = this.drawnLayers(activeId)
-      .filter((l) => l.id !== activeId && l.visibility === "visible")
+      .filter((l) => l.id !== activeId && l.visibility === "visible" && this.pageFactor(l, activeId) === 1)
       .map((l) => l.id)
       .reverse();
     return [activeId, ...others];
   }
 
+  /**
+   * How a design layer is drawn while `activeId` is the reference: its page factor (see pageCompose.ts),
+   * 1 unless the drawing is laid out by page and the layer is at another scale than the active one.
+   */
+  pageFactor(layer: LayerInfo, activeId: string | null): number {
+    if (layer.kind !== "design" || !composesByPage(this.doc)) return 1;
+    const active = activeId ? this.layer(activeId) : undefined;
+    if (!active || active.kind !== "design") return 1;
+    return pageFactor(active.scale, layer.scale);
+  }
+
   /** Layers whose objects the cursor snaps to: the drawn ones under the layer options with Snap in them, else the active one. */
   snappableLayers(activeId: string | null): LayerInfo[] {
-    if (snapsToOthers(store.layerMode)) return this.drawnLayers(activeId);
+    if (snapsToOthers(store.layerMode)) return this.drawnLayers(activeId).filter((l) => this.pageFactor(l, activeId) === 1);
     const active = activeId ? this.layer(activeId) : undefined;
     return active ? [active] : [];
   }
@@ -426,13 +450,42 @@ export class Scene {
   /** Union of the bounds of everything drawn, or null when nothing is drawn. */
   drawnBounds(activeId: string | null): BBox | null {
     let box: BBox | null = null;
-    for (const layer of this.drawnLayers(activeId)) box = unionBBox(box, this.layerBounds(layer.id));
+    for (const layer of this.drawnLayers(activeId)) {
+      const b = this.layerBounds(layer.id);
+      // a layer laid out by page is drawn at its page factor, so its bounds are scaled by it too
+      const k = this.pageFactor(layer, activeId);
+      box = unionBBox(box, b && k !== 1 ? scaledBox(b, k) : b);
+    }
     // a viewport's annotations being edited are drawn over its box, at its scale
     const open = store.symbolEdit;
     const vp = open?.viewport && open.layer.id === activeId ? this.doc?.viewport(open.viewport) : null;
     if (vp && open) {
       const k = open.layer.scale;
       box = unionBBox(box, { x0: vp.box.x0 * k, y0: vp.box.y0 * k, x1: vp.box.x1 * k, y1: vp.box.y1 * k });
+    }
+    return box;
+  }
+
+  /**
+   * The bounds of the drawn layers that lie near the active layer's own bounds, as a drawing laid out by
+   * page shows them: a layer whose centre is further than `reach` from the active layer's box (stray
+   * geometry, far off) is left out. Null when the active layer draws nothing.
+   */
+  nearBounds(activeId: string, reach: number): BBox | null {
+    const own = this.layerBounds(activeId);
+    if (!own) return null;
+    const cx = (own.x0 + own.x1) / 2;
+    const cy = (own.y0 + own.y1) / 2;
+    let box: BBox | null = null;
+    for (const layer of this.drawnLayers(activeId)) {
+      const b0 = this.layerBounds(layer.id);
+      if (!b0) continue;
+      const k = this.pageFactor(layer, activeId);
+      const b = k !== 1 ? scaledBox(b0, k) : b0;
+      const lx = (b.x0 + b.x1) / 2;
+      const ly = (b.y0 + b.y1) / 2;
+      if (Math.abs(lx - cx) > reach || Math.abs(ly - cy) > reach) continue;
+      box = unionBBox(box, b);
     }
     return box;
   }
@@ -668,6 +721,38 @@ export class Scene {
   }
 
   /**
+   * The bitmap of the picture a picture fill names (a negative fill pattern), decoded once and no larger than
+   * PICTURE_MAX_PX on a side. Null while it decodes or when it cannot be read (the flat colour is drawn then);
+   * `onReady` is called once it is there, so the caller can redraw.
+   */
+  picture(fillPattern: number, onReady: () => void): ImageBitmap | null {
+    const index = -fillPattern;
+    const entry = this.pictures.get(index);
+    if (entry) return entry.bitmap;
+    const next = { bitmap: null as ImageBitmap | null };
+    this.pictures.set(index, next);
+    const image = this.doc?.pictureImage(index) ?? null;
+    if (!image) return null;
+    const scale = Math.min(1, PICTURE_MAX_PX / Math.max(image.width, image.height));
+    const options: ImageBitmapOptions | undefined = scale < 1 ? { resizeWidth: Math.round(image.width * scale), resizeHeight: Math.round(image.height * scale), resizeQuality: "high" } : undefined;
+    createImageBitmap(new Blob([image.bytes as BlobPart], { type: image.mime }), options).then(
+      (bmp) => {
+        if (this.pictures.get(index) === next) {
+          next.bitmap = bmp;
+          this.rev++;
+          onReady();
+        } else {
+          bmp.close();
+        }
+      },
+      () => {
+        // undecodable picture: the flat colour stays
+      },
+    );
+    return null;
+  }
+
+  /**
    * Decoded bitmap of an image object. Returns null while decoding; `onReady`
    * is called once it is available so the caller can redraw.
    */
@@ -710,5 +795,7 @@ export class Scene {
   private releaseImages(): void {
     for (const e of this.images.values()) e.bitmap?.close();
     this.images.clear();
+    for (const e of this.pictures.values()) e.bitmap?.close();
+    this.pictures.clear();
   }
 }

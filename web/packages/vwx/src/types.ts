@@ -558,6 +558,19 @@ export interface FillMapping {
 }
 
 /**
+ * A picture fill's image: the full-resolution PNG or JPEG of its top-level picture record, with its
+ * pixel size. Its object's fill mapping sets one repeat: the origin is the picture's bottom-left
+ * corner, u runs to its bottom-right corner (the picture's width in drawing units) and v to its
+ * top-left corner (its height), so the image's top row lies along origin + v.
+ */
+export interface PictureImage {
+  bytes: Uint8Array;
+  mime: string;
+  width: number;
+  height: number;
+}
+
+/**
  * How a polyline vertex bends the outline, as the Polyline tool's modes place them: a corner, a
  * bezier control point, an arc rounding the corner (as large as fits) or a point an arc passes
  * through on its way from the previous vertex to the next.
@@ -1441,6 +1454,8 @@ export interface ViewportInfo {
   layers: { id: string; name: string; visibility: Visibility }[];
   /** the classes whose visibility it sets */
   classes: { index: number; visibility: Visibility }[];
+  /** its crop on the sheet: the outline of the crop object (sheet points), null when it has none */
+  crop: readonly Pt[] | null;
 }
 
 export interface VwxDocument {
@@ -1467,6 +1482,13 @@ export interface VwxDocument {
    * viewport's scale: a plan viewport's design point p is at its view of p plus its shift there.
    */
   openAnnotations(viewportId: string | null): string | null;
+  /**
+   * Opens the crop of sheet viewport `viewportId` for editing, or closes it (null), as
+   * openAnnotations does for its annotations: its crop object is then the layer objects() and the
+   * edit methods work in, at the viewport's scale. Returns the crop object's id, or null when there
+   * is no such viewport.
+   */
+  openCrop(viewportId: string | null): string | null;
   /** CSS colour for a palette index ("#000000" if unknown). */
   color(index: number): string;
   /** Dash styles defined in the document; Attributes.lineStyle < 0 selects one. */
@@ -1497,6 +1519,11 @@ export interface VwxDocument {
    * top-level picture record), or null when the file has no such picture. Vectorworks tiles the picture.
    */
   pictureFill(index: number): string | null;
+  /**
+   * A picture fill's full-resolution image and its pixel size, or null when the file has no such picture
+   * or its image cannot be read. Each object tiles it at its own fill mapping (ObjectInfo.fillMap).
+   */
+  pictureImage(index: number): PictureImage | null;
   /**
    * A texture's shaders in file order, families 1 to 4 only (its colour, reflectivity, transparency
    * and bump shaders; the preview and shadow options are left out). [] for a texture with none that
@@ -1640,6 +1667,10 @@ export interface EditSession {
    * batch runs, or when one of them changed the document's settings.
    */
   joinSince(depth: number): void;
+  /** The redo steps as they stand now, for revertTo. */
+  redoSteps(): readonly unknown[];
+  /** Takes back every step made since undo depth `depth`, then sets the redo steps to `redo` (from redoSteps at that depth). */
+  revertTo(depth: number, redo: readonly unknown[]): void;
   /** How many steps have been recorded so far: a mark for nameSteps. */
   readonly recordedSteps: number;
   /** Names the steps recorded since `since` (recordedSteps then) after the command that made them, where they have no name yet. */
@@ -2170,6 +2201,13 @@ export interface EditSession {
   setViewportScale(id: string, scale: number): void;
   /** Crop a viewport to a new box on the sheet; the drawing stays where it is. */
   setViewportBox(id: string, box: BBox): void;
+  /**
+   * Sets a viewport's crop to a closed outline (sheet points): a rectangle when the outline is one,
+   * else a polygon, in its crop object, replacing what was there. null takes the crop away. One undo step.
+   */
+  setViewportCrop(id: string, outline: readonly Pt[] | null): void;
+  /** Gives a sheet viewport a crop object when it has none, so openCrop can open it; one undo step. Nothing when it has one. */
+  ensureViewportCrop(id: string): void;
   /** What keeps moveDrawing from moving the drawing: sheet viewports looking from the side or in 3D, design-layer viewports, and objects that can't be moved yet (counts by kind). */
   drawingMoveBlockers(): { views: number; designLayerViewports: number; unmovable: Map<string, number> };
   /** Moves every object on the design layers, hidden ones too, by (dx, dy), the sheets' plan viewports following; one undo step. */

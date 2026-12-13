@@ -16,8 +16,9 @@
 //
 // Vectorworks 2010 (VW15) saved the narrow layout too, with its attribute block 8 bytes shorter:
 // legacyRecords takes it when the file's saved-with version says 2010, and legacyOld.ts gives each
-// body (FORMAT.md §1.1a). No 2014 or 2015 file has been seen; one opens when its body reads as one
-// of these end to end.
+// body (FORMAT.md §1.1a). Files saved as 2009, 2011 or 2012 take that reader only when their layer
+// and class records have 2010's sizes (unmeasuredNarrow); other sizes are refused with the sizes
+// found. No 2014 or 2015 file has been seen; one opens when its body reads as one of these end to end.
 //
 //   2013          2016          2017          2018+         field
 //   +0x00 u32     +0x00 u64     +0x00 u64     +0x00 u64     size
@@ -51,7 +52,7 @@ import { docBody, nameEntries } from "./legacyDoc.ts";
 import { earlyBody, earlyDashes, earlyNames } from "./legacyEarly.ts";
 import { lateBody, lineTypeBodies } from "./legacyLate.ts";
 import { midBody, midDirect } from "./legacyMid.ts";
-import { oldBody, type Tally } from "./legacyOld.ts";
+import { CLASS_2010, LAYER_2010, lineStyles2010, oldBody, type Tally } from "./legacyOld.ts";
 import { shapeBody, shapeType } from "./legacyShapes.ts";
 import { setU32, setU64, u32, u64 } from "./bytes.ts";
 import { LENGTH_UNITS, unitsBySize, unitsName, unitsPatch } from "./settings.ts";
@@ -127,11 +128,46 @@ export function legacyRecords(
   year: number | null = null,
 ): { records: Uint8Array[]; kind: LegacyKind; tally?: Map<number, Tally> } | null {
   if (layout === "narrow" && year === 2010) return legacy2010(body);
+  if (layout === "narrow" && year !== null && UNMEASURED_NARROW.has(year)) return unmeasuredNarrow(year, body);
   if (layout === "narrow") {
     const recs = cutRecords("narrow", body);
     return recs ? { records: convert(NARROW, recs), kind: "2013" } : null;
   }
   return longRecords(body);
+}
+
+/**
+ * The years whose narrow files are not measured: 2009 (VW14), 2011 (VW16) and 2012 (VW17). Their
+ * layer and class records are read by the 2010 layout when both have exactly its sizes (692 and 108
+ * bytes), which makes them the same layout; any other sizes are refused with the sizes found, so a
+ * report says which layout the file has.
+ */
+const UNMEASURED_NARROW: ReadonlySet<number> = new Set([2009, 2011, 2012]);
+const LAYER_RECORD = 31;
+const CLASS_RECORD = 94;
+
+/** The sizes the narrow records of `body` give its layer and class records (distinct, in order of first sight), or null when the body doesn't walk. */
+export function narrowSizes(body: Uint8Array): { layers: number[]; classes: number[] } | null {
+  const recs = cutRecords("narrow", body);
+  if (!recs) return null;
+  const layers = new Set<number>();
+  const classes = new Set<number>();
+  for (const r of recs) {
+    if (r[0x0d] === LAYER_RECORD) layers.add(r.length);
+    if (r[0x0d] === CLASS_RECORD) classes.add(r.length);
+  }
+  return { layers: [...layers], classes: [...classes] };
+}
+
+/** A narrow body of a year UNMEASURED_NARROW names: the 2010 reader when its layers and classes are 2010's sizes, else a refusal that gives the sizes. */
+function unmeasuredNarrow(year: number, body: Uint8Array): { records: Uint8Array[]; kind: "2010"; tally: Map<number, Tally> } | null {
+  const sizes = narrowSizes(body);
+  if (!sizes) return null;
+  const same = (xs: number[], want: number) => xs.length === 0 || (xs.length === 1 && xs[0] === want);
+  if (same(sizes.layers, LAYER_2010) && same(sizes.classes, CLASS_2010)) return legacy2010(body);
+  const layers = sizes.layers.length ? `${sizes.layers.join(" and ")}-byte records` : "none";
+  const classes = sizes.classes.length ? `${sizes.classes.join(" and ")}-byte records` : "none";
+  throw new Error(`its layers are ${layers} and its classes are ${classes}, not the ${LAYER_2010} and ${CLASS_2010} Vectorworks 2010 uses (${year} files are read only in that layout)`);
 }
 
 /**
@@ -148,6 +184,8 @@ function legacy2010(body: Uint8Array): { records: Uint8Array[]; kind: "2010"; ta
     if (!t) tally.set(type, (t = { converted: 0, dropped: 0, threw: 0 }));
     return t;
   };
+  // the dash table's line types go in after it, as records of their own (legacyOld.ts lineStyles2010)
+  const lines = lineStyles2010(recs);
   const layout: OldLayout = {
     head: NARROW_HEAD,
     type: (rec) => rec[0x0d],
@@ -156,7 +194,7 @@ function legacy2010(body: Uint8Array): { records: Uint8Array[]; kind: "2010"; ta
     reader: () => (type, rec) => {
       let made: BodyConversion | undefined;
       try {
-        made = oldBody(type, rec);
+        made = oldBody(type, rec, lines.styles);
       } catch {
         count(type).threw++;
         return null;
@@ -169,7 +207,7 @@ function legacy2010(body: Uint8Array): { records: Uint8Array[]; kind: "2010"; ta
     leftOut: LEFT_OUT,
     widen,
   };
-  return { records: convert(layout, recs), kind: "2010", tally };
+  return { records: convert(layout, lines.recs), kind: "2010", tally };
 }
 
 /** The smallest a record of `layout` can be: its header (a long record's is 0x38 bytes at the least). */

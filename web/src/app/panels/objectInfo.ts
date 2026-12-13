@@ -301,7 +301,7 @@ function layerField(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement 
   const current = shared(objs.map((o) => o.layerId));
   // a viewport's annotations are in the sheet's coordinates times its scale: they stay in it
   const open = store.symbolEdit;
-  if (open?.viewport && current === open.layer.id) return field("Layer", h("span", { cls: "value", text: `Annotations of ${open.layer.name}` }));
+  if (open?.viewport && current === open.layer.id) return field("Layer", h("span", { cls: "value", text: `${open.part === "crop" ? "Crop of" : "Annotations of"} ${open.layer.name}` }));
   const options = doc.layers().map((l) => ({ value: l.id, label: layerLabel(l) }));
   if (current === null) options.unshift({ value: "", label: MIXED });
   const control = selectInput(options, current ?? "", (v) =>
@@ -330,7 +330,7 @@ function moveRow(ids: string[]): HTMLElement {
 function emptyPanel(doc: VwxDocument): HTMLElement {
   const layer = layerInfo(store.activeLayerId);
   const open = store.symbolEdit;
-  const layerText = layer ? (layer === open?.layer ? `${open.viewport ? "Annotations of" : "Symbol"} ${layer.name}` : layerLabel(layer)) : "None";
+  const layerText = layer ? (layer === open?.layer ? `${open.viewport ? (open.part === "crop" ? "Crop of" : "Annotations of") : "Symbol"} ${layer.name}` : layerLabel(layer)) : "None";
   return h(
     "div",
     { cls: "info" },

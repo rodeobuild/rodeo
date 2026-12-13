@@ -319,6 +319,16 @@ function taggedGroup(tags: readonly string[]): Template {
 }
 
 /**
+ * An empty crop object for a viewport that has none (Vectorworks writes one only once a crop is set):
+ * the group viewportShell gives a new viewport, tagged `porc`.
+ */
+export function viewportCropShell(): Template {
+  const crop = taggedGroup(["porc"]);
+  setU64(crop.recs[0], 0x08, NEXT_MARKER);
+  return crop;
+}
+
+/**
  * A plan viewport: an unturned plan with an empty list of layers and classes, its annotations and
  * crop empty. For a drawing with no plan viewport to copy; createViewport writes the rest. It reads
  * as FORMAT.md §7 sets it out, but Vectorworks has not opened one yet.

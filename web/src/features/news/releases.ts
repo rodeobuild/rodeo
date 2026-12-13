@@ -22,6 +22,19 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-13T12:01:00Z",
+    "viewport-crop-design-layer",
+    "Edit a viewport's crop and design layer, picture fills, Vectorworks 2010 pages",
+    `More from your reports.
+- Right-click a sheet viewport for Edit Crop and Edit Design Layer, beside Edit Annotations. Edit Crop opens the crop over what the viewport shows: draw or reshape one closed shape and leave, and the viewport is cropped to it. Edit Design Layer takes you to the layer the viewport shows, with the viewport's layers and classes showing, and Return to Viewport brings you back.
+- The Clip tool crops a viewport: with Inclusion, a rectangle keeps the part of the viewport inside it.
+- Picture fills (plaster, timber, stone) draw their picture, repeated at its size and turned or mirrored as Vectorworks has it, where they were one flat colour.
+- Vectorworks 2010 drawings open as their page: layers at different scales sit where Vectorworks lays them out, so a plan and its title block are side by side. Dashed line styles and each text's font come in. Click a layer to work on it.
+- Files from Vectorworks 2009, 2011 and 2012 open when they are laid out as 2010's are, and otherwise say what differs.
+- Desktop app 0.3.1 is out, with layers reordering by dragging on Windows. It updates from inside the app.`,
+    "sheet",
+  ),
+  release(
     "2026-12-13T12:00:00Z",
     "feedback-open-arcs-2010",
     "Open works again in Chrome, arcs at their size, Vectorworks 2010",

@@ -18,7 +18,7 @@ The `--as` column is what picks a version when exporting: the Version menu in th
 | Format | Versions listed | Import | Export |
 |---|:-:|---|---|
 | [Rodeo file (.rodeo)](#rodeo-file-rodeo-rodeo) | 1 | 1 ✅ | 1 ✅ |
-| [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 7 🟡❔ | 4 🟡❔ |
+| [Vectorworks](#vectorworks-vwx-mcd) | 26 | 9 ✅ 8 🟡❔ | 4 🟡❔ |
 | [AutoCAD DWG](#autocad-dwg-dwg) | 18 | 8 ✅ 7 🟡❔ | ⬜ |
 | [Revit](#revit-rvt-rfa) | 18 | 13 ✅ 4 🟡❔ | ⬜ |
 | [Archicad](#archicad-pln-pla-tpl) | 23 | 5 ✅ 9 🟡❔ | ⬜ |
@@ -122,7 +122,7 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 | VectorWorks 12 and 12.5 (.mcd) |  | 2005 | ⬜ | ⬜ |  |  |
 | Vectorworks 2008 | VW13 | 2007 | ⬜ | ⬜ |  | the first .vwx |
 | Vectorworks 2009 | VW14 | 2008 | ⬜ | ⬜ |  |  |
-| Vectorworks 2010 | VW15 | 2009 | 🟡 | ⬜ |  | 2D only; one file measured (its layers, lines, shapes and texts checked against its preview) |
+| Vectorworks 2010 | VW15 | 2009 | 🟡 | ⬜ |  | 2D only; one file measured |
 | Vectorworks 2011 | VW16 | 2010 | ⬜ | ⬜ |  |  |
 | Vectorworks 2012 | VW17 | 2011 | ⬜ | ⬜ |  |  |
 | Vectorworks 2013 | VW18, format 175 | 2012 | 🟡 | ⬜ |  | 2D only; one file measured |

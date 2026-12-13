@@ -77,7 +77,7 @@ import { pluginLightGeneration } from "./lightingDevice.ts";
 import { parasolidGeneration } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import type { Splice } from "./splice.ts";
-import { pictureColour, PREVIEW_TYPE, RESOURCE_TYPES, readResources } from "./resources.ts";
+import { pictureColour, pictureImage, PREVIEW_TYPE, RESOURCE_TYPES, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
@@ -122,6 +122,7 @@ import type {
   Light3D,
   LineType,
   ObjectInfo,
+  PictureImage,
   Pt,
   Shape,
   StyleOverride,
@@ -998,10 +999,14 @@ export class Model implements VwxDocument {
   private resourceList: ResourceInfo[] | null = null;
   /** picture fills: the colour each name index paints as (pictureFill), kept until a picture record changes */
   private pictureFills = new Map<number, string | null>();
+  /** picture fills: the full-resolution image each name index tiles (pictureImage), cleared with pictureFills */
+  private pictureImages = new Map<number, PictureImage | null>();
   /** the symbol definition open for editing (openSymbol), indexed as a layer */
   private openDef: number | null = null;
-  /** the viewport whose annotations are open for editing (openAnnotations); its annotation group is indexed as a layer */
+  /** the viewport whose annotations (or crop, see openCropPart) are open for editing; that group is indexed as a layer */
   private openAnno: string | null = null;
+  /** true when the open viewport group is its crop object (openCrop), not its annotations */
+  private openCropPart = false;
   /** data visualisations by GUID, read when a viewport first needs them */
   private vizs: Map<string, DataViz> | null = null;
   /** name indexes of the material resources (type 19), read when a visualisation first needs them */
@@ -1172,7 +1177,10 @@ export class Model implements VwxDocument {
     const formats = change.changes((r) => r.type === RECORD_FORMAT);
     if (names || change.changes((r) => r.type === LINE_TYPE)) this.lineTypeList = null;
     if (names || change.reaches((r) => RESOURCE_TYPES.has(r.type) || r.type === FOLDER)) this.resourceList = null;
-    if (names || change.reaches((r) => r.type === PREVIEW_TYPE)) this.pictureFills.clear();
+    if (names || change.reaches((r) => r.type === PREVIEW_TYPE)) {
+      this.pictureFills.clear();
+      this.pictureImages.clear();
+    }
     // a symbol's plan reads its plug-ins' records (a Landmark plant's Poly Display) through their formats
     if (names || formats || change.reaches((r) => r.type === 16 || r.type === FOLDER)) this.symbolList = null;
     if (names || change.changes((r) => r.type === LAYER || isStory(r))) this.storyList = null;
@@ -1426,25 +1434,36 @@ export class Model implements VwxDocument {
   }
 
   openAnnotations(viewportId: string | null): string | null {
-    const group = viewportId === null ? null : this.annotationsOf(viewportId);
+    return this.openPart(viewportId, false);
+  }
+
+  openCrop(viewportId: string | null): string | null {
+    return this.openPart(viewportId, true);
+  }
+
+  private openPart(viewportId: string | null, crop: boolean): string | null {
+    const group = viewportId === null ? null : this.partOf(viewportId, crop);
     const next = group ? viewportId : null;
-    if (next !== this.openAnno) {
+    if (next !== this.openAnno || crop !== this.openCropPart) {
       this.openAnno = next;
+      this.openCropPart = crop;
       this.idx = null;
     }
     return group ? guidOf(group) : null;
   }
 
-  /** The open viewport annotations (openAnnotations) when `id` is their group's id. */
+  /** The open viewport group (openAnnotations or openCrop) when `id` is its group's id. */
   openAnnotationsRec(id: string): Rec | null {
-    const group = this.openAnno === null ? null : this.annotationsOf(this.openAnno);
+    const group = this.openAnno === null ? null : this.partOf(this.openAnno, this.openCropPart);
     return group && guidOf(group) === id ? group : null;
   }
 
-  /** The annotation group of sheet viewport `viewportId`, found among the records (the index may hold it as a layer). */
-  private annotationsOf(viewportId: string): Rec | null {
+  /** The annotation group (or, with `crop`, the crop object) of sheet viewport `viewportId`; null when there is none. */
+  private partOf(viewportId: string, crop: boolean): Rec | null {
     const vp = this.recs.find((r) => r.type === VIEWPORT && guidOf(r) === viewportId);
-    return (vp && viewportScale(vp.data) !== null && vp.children.find((g) => g.type === 11 && isViewportAnnotations(g))) || null;
+    if (!vp || viewportScale(vp.data) === null) return null;
+    const part = crop ? isViewportCrop : isViewportAnnotations;
+    return vp.children.find((g) => g.type === 11 && part(g)) ?? null;
   }
 
   className(index: number): string {
@@ -1470,7 +1489,7 @@ export class Model implements VwxDocument {
     const layers = this.layerRecs.map((rec) => ({ rec, id: guidOf(rec), counted: true }));
     if (open) layers.push({ rec: open, id: guidOf(open), counted: false });
     // so are a viewport's open annotations, in their own coordinates (sheet × scale), and left out of their sheet
-    const notes = this.openAnno === null ? null : this.annotationsOf(this.openAnno);
+    const notes = this.openAnno === null ? null : this.partOf(this.openAnno, this.openCropPart);
     if (notes) layers.push({ rec: notes, id: guidOf(notes), counted: true });
     this.idx = this.objectIndex.update(this.indexSource(layers, notes));
     return this.idx;
@@ -2175,6 +2194,16 @@ export class Model implements VwxDocument {
     return colour;
   }
 
+  pictureImage(index: number): PictureImage | null {
+    let image = this.pictureImages.get(index);
+    if (image === undefined) {
+      const rec = this.recs.find((r) => r.type === PREVIEW_TYPE && r.nameIndex === index);
+      image = rec ? pictureImage(rec) : null;
+      this.pictureImages.set(index, image);
+    }
+    return image;
+  }
+
   textureShaders(index: number): TextureShader[] {
     const tex = this.recs.find((r) => r.type === TEXTURE && r.nameIndex === index);
     if (!tex) throw new Error(`no texture #${index}`);
@@ -2478,12 +2507,14 @@ export class Model implements VwxDocument {
     const lists = viewportLists(r.data);
     const listed = new Map(lists?.layers.map((e) => [e.name, visibility(e.visibility)] as const));
     const layers = this.layers();
+    const crop = viewportCrop(r, { a: 1 / scale, b: 0, c: 0, d: 1 / scale, e: 0, f: 0 }, box);
     return {
       id,
       name: this.names.get(r.nameIndex) ?? "",
       plan: viewportIsPlan(r.data),
       scale,
       box,
+      crop: crop.outline ?? null,
       layers: layers
         .map((l, i) => ({ l, name: this.layerRecs[i].nameIndex }))
         .filter(({ l }) => l.kind === "design")

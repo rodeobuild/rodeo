@@ -156,6 +156,13 @@ for (const [year, format] of [[2025, 223], [2024, 220], [2023, 217]] as const) {
 console.log("ok  a blank drawing saved for 2025, 2024 and 2023 has the year's header and layer, and opens");
 
 {
+  const header22 = headerForYear(readContainer(blank).header, 2022);
+  assert.equal(new TextDecoder().decode(header22.subarray(0x0e, 0x0e + 15)), "VectorWorks 214", "a 2022 file says format 214");
+  assert.equal((header22[0x36] << 8) | header22[0x37], 214);
+  assert.equal(fileYear(header22), 2022);
+  assert.equal(header22[0xa58], 0, "no 2026 settings byte in a 2022 file");
+}
+{
   const header = headerForYear(readContainer(blank).header, 2026);
   assert.equal(new TextDecoder().decode(header.subarray(0x0e, 0x0e + 15)), "VectorWorks 228");
   const kept = readContainer(blank).header.slice();
@@ -218,6 +225,49 @@ console.log("ok  view settings: the u32 goes for 2025, the 18 bytes for 2024");
   assert.equal(report.unfit.get(69), 1);
 }
 console.log("ok  components: 296-byte blocks become 294-byte ones for 2025");
+
+{
+  // 2023 (294-byte blocks) to 2022 (284): 10 bytes out of each block, from +0x82. Block 2 has a 3 there
+  // that 2022 drops, as the 2022 saves show; the nine bytes after it must be zero or the block is left.
+  const block = (seed: number, first: number): Uint8Array => {
+    const b = new Uint8Array(294);
+    b.set(filler(0x82, seed), 0);
+    b[0x82] = first;
+    return b;
+  };
+  const count = new Uint8Array([2, 0]);
+  const body = concat([count, block(1, 0), block(90, 3)]);
+  const y2022 = down(69, body, 2023, 2022);
+  const cut = (b: Uint8Array): Uint8Array => concat([b.subarray(0, 0x82), b.subarray(0x8c)]);
+  assert.deepEqual(y2022, concat([count, cut(block(1, 0)), cut(block(90, 3))]), "2022: each 294-byte block loses 10 bytes from +0x82");
+  assert.equal(y2022.length, 2 + 284 * 2);
+  assert.deepEqual(down(69, concat([count, block(1, 0), block(90, 3)]), 2025, 2022), y2022, "2025 keeps the 2023 blocks, so 2022 is the same from there");
+  const report = newReport();
+  const left = concat([count, block(1, 0)]);
+  left[2 + 0x86] = 7; // a non-zero byte in the nine after the cut
+  assert.deepEqual(down(69, left, 2023, 2022, report), left, "a block with a byte set where the cut's zeros should be is left as it is");
+  assert.equal(report.unfit.get(69), 1);
+}
+{
+  // the 2022 saves' style records (102, 107, 127) have no rule: they pass through and are counted
+  const style = record(102, filler(683, 12));
+  const wall = record(68, filler(900, 3));
+  const report = newReport();
+  const out = recordsForYear([style, wall], 2023, 2022, report);
+  assert.equal(out[0], style, "a style is passed through");
+  assert.deepEqual([...report.undetermined], [[102, 1], [68, 1]], "and counted, with the wall");
+  const from27 = newReport();
+  recordsForYear([wall], 2027, 2022, from27);
+  assert.deepEqual([...from27.undetermined], [[68, 1]], "a wall is counted once on the way to 2022");
+  // 2022 changes no other type it has a rule for: a layer, view settings and a viewport pass through as 2023 has them
+  const layer = record(31, filler(618, 4));
+  const view = record(43, filler(253, 8));
+  const vp = record(122, filler(758, 2));
+  const kept = newReport();
+  assert.deepEqual(recordsForYear([layer, view, vp], 2023, 2022, kept), [layer, view, vp]);
+  assert.equal(kept.unfit.size, 0);
+}
+console.log("ok  2022: components lose 10 bytes from +0x82 (the nine after must be zero); styles, walls and the other unmeasured types are passed through and counted");
 
 // ---- viewports (122) -----------------------------------------------------------------------------------------
 
@@ -396,4 +446,44 @@ if (rosettaDir) {
   assert.equal(got.length, 1, "one material in the export");
   assert.deepEqual(got[0], want[0], "the 2027 material, exported to 2023, is the 2023 save's material");
   console.log("ok  rosetta resource.material.simple: 2027 source exported to 2023 has the save's material body");
+}
+
+// The four rosetta cases saved by Vectorworks for 2022 (and for 2023): components (69) from the 2027
+// source, through the 2023 and 2022 steps, match Vectorworks' 2022 save byte for byte outside each
+// block's 128-byte name (every export holds that name as zeros, the source has it: see FORMAT.md §1.5);
+// viewports (122) from the 2023 save match the 2022 save exactly; the three style records are
+// passed through and counted, and nothing else differs in layout.
+if (rosettaDir) {
+  const cases = ["planar.rect.asym", "spatial.extrude.asym", "resource.hatch.two_layer", "annotation.viewport.sheet"];
+  const recordsOf = (file: string): Uint8Array[] => cutRecords(readContainer(new Uint8Array(readFileSync(file))).raw);
+  for (const c of cases) {
+    const save22 = recordsOf(`${rosettaDir}/files/${c}/${c}.v2022.vwx`);
+    const save23 = recordsOf(`${rosettaDir}/files/${c}/${c}.v2023.vwx`);
+    const src = recordsOf(`${rosettaDir}/sources/${c}.vwx`);
+    const bodies = (rs: Uint8Array[], type: number): Uint8Array[] => rs.filter((r) => r[0x19] === type).map((r) => r.subarray(HEAD));
+    // a component body is a u16 count, then blocks of the same size; each block's 128-byte name is left out
+    const maskName = (b: Uint8Array): Uint8Array => {
+      const out = b.slice();
+      const count = out[0] | (out[1] << 8);
+      const size = (out.length - 2) / count;
+      for (let k = 0; k < count; k++) out.fill(0, 2 + size * k, 2 + size * k + 128);
+      return out;
+    };
+    // components from the 2023 save, and from the 2027 source
+    const fromSave23 = recordsForYear(save23, 2023, 2022);
+    const fromSource = recordsForYear(src, 2027, 2022);
+    const want = bodies(save22, 69);
+    assert.equal(bodies(fromSave23, 69).length, want.length, `${c}: as many components`);
+    bodies(fromSave23, 69).forEach((b, i) => assert.deepEqual(maskName(b), maskName(want[i]), `${c}: component ${i} from the 2023 save is the 2022 save's, outside its name`));
+    bodies(fromSource, 69).forEach((b, i) => assert.deepEqual(maskName(b), maskName(want[i]), `${c}: component ${i} from the 2027 source is the 2022 save's, outside its name`));
+    // viewports: the same body in 2023 and 2022, so the step is not one to make
+    const vp22 = bodies(save22, 122), vpFrom23 = bodies(recordsForYear(save23, 2023, 2022), 122);
+    assert.equal(vpFrom23.length, vp22.length);
+    vpFrom23.forEach((b, i) => assert.deepEqual(b, vp22[i], `${c}: viewport ${i} is the 2022 save's`));
+    // styles: no rule yet, so each is passed through (its 2022 save is shorter)
+    const styleCounts = newReport();
+    recordsForYear(src, 2027, 2022, styleCounts);
+    for (const t of [102, 107, 127]) assert.ok(styleCounts.undetermined.has(t), `${c}: style ${t} is counted, not converted`);
+  }
+  console.log("ok  rosetta 2022: components from the 2027 source and the 2023 save match the 2022 saves outside their names; viewports match; styles are counted");
 }

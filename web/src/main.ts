@@ -8,6 +8,7 @@ import { App } from "./app/app.ts";
 import { appContext } from "./app/ext.ts";
 import { startLanguage } from "./app/i18n.ts";
 import { runMenuCommand } from "./app/menubar.ts";
+import { designableViewport, editDesignLayer, returnToViewport } from "./app/symbolEdit.ts";
 import { store } from "./app/state.ts";
 import { prefs, setPrefs } from "./app/prefs.ts";
 import { installShellLinks } from "./app/shellLinks.ts";
@@ -34,6 +35,8 @@ void startLanguage().then(() => {
       render: { status: renderStatus, settings: renderSettings, patch: patchRender },
       prefs,
       setPrefs,
+      /** Edit Design Layer and Return to Viewport, as the viewport menu runs them (the test drives them directly). */
+      designLayer: { designable: designableViewport, enter: editDesignLayer, back: returnToViewport },
       /** Runs the command at a menu path ("Help › Check for Updates…"); false when it isn't there. */
       menu: runMenuCommand,
       /** Runs a Python script as Run Script does, and gives back what it printed. */

@@ -10,11 +10,23 @@
 import { blankDrawing } from "./blank.ts";
 import { readContainer } from "./container.ts";
 import { legacyRecords, legacyStart } from "./legacy.ts";
-import { attributes2010, oldBody, shiftedBody, textBody2010 } from "./legacyOld.ts";
+import { attributes2010, lineStyles2010, oldBody, shiftedBody, textBody2010 } from "./legacyOld.ts";
+import { readFontList } from "./fonts.ts";
+import { readLineTypes } from "./attrs.ts";
 import { readAttrs } from "./attrs.ts";
 import { decodeShape } from "./geometry.ts";
 import { Rec, splitRecords } from "./records.ts";
 import { concat, setF64, setU32, setU32be, setU16 } from "./bytes.ts";
+
+/** The message a file that fails to read gives, or "" when it reads. */
+function readError(file: Uint8Array): string {
+  try {
+    readContainer(file);
+    return "";
+  } catch (e) {
+    return (e as Error).message;
+  }
+}
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -221,6 +233,116 @@ const bodyOf = (recs: Uint8Array[]): Uint8Array => concat(recs);
   check(oldBody(80, palette) === null, "the palette (80) is left out, not guessed");
   check(oldBody(16, record(0x40, 16, 0x1000)) === null, "a symbol definition (16) is left out, not guessed");
   check(oldBody(999, record(0x40, 99, 0x1000)) === undefined, "a type nobody measured is undefined (legacy.ts keeps or drops it as 2013 does)");
+}
+
+// 8. dashes: a dash table's entries are line types; a drawable's style -n names "Dash Style-n", and the
+// line type reads back with its dashes and the style its drawable names
+{
+  const TABLE = 0x3000;
+  const dashEntry = (name: string, dashes: number[]): Uint8Array => {
+    const e = new Uint8Array(324);
+    e[0] = 1;
+    e[1] = dashes.length;
+    const dv = new DataView(e.buffer);
+    dashes.forEach((v, i) => dv.setFloat64(2 + 8 * i, v, true));
+    e[260] = name.length;
+    for (let i = 0; i < name.length; i++) e[261 + i] = name.charCodeAt(i);
+    return e;
+  };
+  const e1 = dashEntry("Dash Style-1", [1 / 12, 1 / 24]);
+  const e5 = dashEntry("Dash Style-5", [0.25, 0.125, 0.0625, 0.125]);
+  const table = concat([new Uint8Array([2, 0]), e1, e5]);
+  const tableRec = record(0x28 + table.length, 30, TABLE);
+  tableRec.set(table, 0x28);
+  const names = record(0x28 + 0x20, 55, TABLE); // an empty name table: a count of 0 at +8
+  const dashed = line(LIST, 1, 2, 3, 4);
+  dashed[0x28] = 0xff; // style -1
+  const dashed5 = line(LIST, 1, 2, 3, 4);
+  dashed5[0x28] = 0xfb; // style -5
+  const solid = line(LIST, 1, 2, 3, 4);
+  solid[0x28] = 2;
+  const rows = [names, tableRec, dashed, dashed5, solid, terminator(LIST)];
+  const lines = lineStyles2010(rows);
+  const lineRecs = lines.recs.filter((r) => r[0x0d] === 96);
+  check(lineRecs.length === 2 && lines.styles.styles.has(-1) && lines.styles.styles.has(-5) && lines.styles.styles.size === 2, `the dash table's two numbered entries are two line types, keyed by -1 and -5 (${lineRecs.length})`);
+  const body1 = lines.styles.bodies.get(lineRecs[0])!;
+  check(body1.length === 274 && near(new DataView(body1.buffer).getFloat64(16 + 2 + 0, true), 1 / 12) && body1[16] === 1 && body1[17] === 2, "a line type's body is 274 bytes with its entry's 90 dash bytes at +16");
+  const converted = legacyRecords("narrow", bodyOf(rows), 2010);
+  const out = converted!.records.map((r) => new Rec(r));
+  const lt = out.filter((r) => r.type === 96);
+  const nameTable = converted!.records.find((r) => r[0x19] === 55);
+  check(!!nameTable && Buffer.from(nameTable).includes(Buffer.from("Dash Style-1", "utf16le")), "the line types' names go into the converted name table");
+  const readLines = readLineTypes(out, new Map());
+  check(lt.length === 2 && readLines.length === 2 && readLines.every((t) => t.dashes.length >= 2), `the line types read back with dashes (${readLines.map((t) => t.dashes.join("/")).join(" | ")})`);
+  const d1 = readLines.find((t) => near(t.dashes[0], 1 / 12));
+  check(!!d1 && d1.dashes.length === 2 && near(d1.dashes[1], 1 / 24), "Dash Style-1 reads its 1/12 dash and 1/24 gap");
+  const lineOut = out.filter((r) => r.type === 2);
+  const styles = lineOut.map((r) => readAttrs(r.data)?.lineStyle ?? null);
+  const ltStyle = d1 ? d1.style : NaN;
+  const d5 = readLines.find((t) => near(t.dashes[0], 0.25));
+  check(styles.length === 3 && styles[0] === ltStyle && styles[1] === d5?.style && styles[2] === 2, `each drawable's style is its line type's: ${styles.join(", ")}`);
+  check(converted!.tally!.get(30)?.dropped === 1, "the dash table itself is left out and counted");
+  check(oldBody(96, lineRecs[0]) === null && oldBody(96, record(0x28 + 18, 96, LIST)) === null, "a line type record that is not one of the dash table's is left out");
+}
+
+// 9. the font list: its 262-byte entries (2013's) read back as 2018+'s names, in order
+{
+  const font = (id: number, name: string): Uint8Array => {
+    const e = new Uint8Array(262);
+    setU16(e, 2, id);
+    e[4] = name.length;
+    for (let i = 0; i < name.length; i++) e[5 + i] = name.charCodeAt(i);
+    return e;
+  };
+  const list = concat([new Uint8Array([2, 0]), font(74, "Arial Narrow"), font(12, "Broadway")]);
+  const rec = record(0x28 + list.length, 74, 0x1000);
+  rec.set(list, 0x28);
+  const body = oldBody(74, rec);
+  const named = body ? readFontList(concat([new Uint8Array(0x50), body])) : [];
+  check(named.join("|") === "Arial Narrow|Broadway", `the font list reads as its names: ${named.join("|")}`);
+}
+
+// 10. a text of more than one line is left out and counted, not read with the 2013 offsets
+{
+  const txt = record(0x28 + 0x100, 10, 0x1000);
+  setU16(txt, 0xc2 - 0x0, 0);
+  txt[0xc2] = 2;
+  txt[0xcc] = 2;
+  const dv = new DataView(txt.buffer);
+  dv.setFloat64(0xda, 12, true);
+  check(oldBody(10, txt) === null, "a two-line 2010 text is left out (not read with the 2013 text's offsets)");
+  const one = record(0x28 + 0x100, 10, 0x1000);
+  one[0xcc] = 1;
+  one[0xc2] = 2;
+  new DataView(one.buffer).setFloat64(0xda, 12, true);
+  check(oldBody(10, one) !== null, "a one-line 2010 text is converted");
+}
+
+// 11. a VW16 (2011) or VW14 (2009) file whose layers and classes have 2010's sizes reads as 2010; other sizes are refused with them
+{
+  const blank = blankDrawing("mm");
+  const headFor = (version: string): Uint8Array => {
+    const h = blank.slice(0, 0x94 + 0x880);
+    h.fill(0, 0x0e, 0x2e);
+    h.set(new TextEncoder().encode(version), 0x0e);
+    setU32be(h, 0, 0x880);
+    setU32(h, 0x94, 0x880);
+    return h;
+  };
+  const same = (records: Uint8Array[], version: string) => {
+    const file = concat([headFor(version), bodyOf(records)]);
+    setU32be(file, 0x54, file.length);
+    return file;
+  };
+  const ok = readContainer(same([...classes, ...drawing], "VW12.0.1 VW16.0.2"));
+  check(ok.converted === "2010", `a 2011 (VW16) file with 2010's layer and class sizes reads in the 2010 layout (${ok.converted})`);
+  const wideLayer = record(700, 31, 0x1000);
+  wideLayer[0x22e] = 1;
+  const wide = readError(same([...classes, wideLayer, ...drawing.slice(1)], "VW12.0.1 VW16.0.2"));
+  check(wide.includes("its layers are 700-byte records") && wide.includes("2011"), `a 2011 file with 700-byte layers is refused with their size: ${wide}`);
+  const wideClass = record(110, 94, 0x1000, 9);
+  const cls = readError(same([wideClass, ...drawing], "VW12.0.1 VW14.0.2"));
+  check(cls.includes("its classes are 110-byte records") && cls.includes("2009"), `a 2009 (VW14) file with 110-byte classes is refused with their size: ${cls}`);
 }
 
 console.log(failures ? `\n${failures} failed` : "\nall checks passed");

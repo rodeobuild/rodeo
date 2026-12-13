@@ -13,7 +13,7 @@ import { ATTR_END, BLACK, BY_CLASS, BY_CLASS_BITS, BY_CLASS_KEYS, CLASS_TEXT_STY
 import { concat, encodeUtf16, f64, i16, i32, setF64, setI16, setI32, setU16, setU32, setU64, u16, u32, u64 } from "./bytes.ts";
 import { cameraDrawing, cameraFields, DEFAULT_SUN, heliodonDrawing, heliodonParams } from "./viewObjects.ts";
 import { WallInserts, type HoleSize, type PlanLike, type WallInsertPlace } from "./wallInserts.ts";
-import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, fillMappingTemplate, layeredWall, type Template } from "./builtins.ts";
+import { worksheetImageTemplate, symbolDefinitionTemplate, symbolLibraryTemplate, builtinTemplates, imageTexture, shaderFormatList, extrudeShell as builtinExtrudeShell, meshShell as builtinMeshShell, pluginTemplate, poly3dHead as builtinPoly3dHead, WALL_SHELL_LENGTH, plainWall, wallShell, viewportShell as builtinViewportShell, viewportCropShell, recordFormatTemplate, colorTexture, hatchTemplate, lineTypeTemplate, fillMappingTemplate, layeredWall, type Template } from "./builtins.ts";
 import { paler, PLAIN_WALL, plainWallSize, type PlainWallLayer } from "./wallLayers.ts";
 import {
   FILL_MAPPING,
@@ -83,6 +83,7 @@ import {
   bboxOfPoints,
   decodeShape,
   isOnSheetTagData,
+  isViewportCrop,
   onViewportSheet,
   staleRectBounds,
   textFaceAt,
@@ -952,6 +953,18 @@ function defaultRadialMapping(doc: Model, r: Rec, current: TexturePart | undefin
   return { ...change, axes: [1, 0, 0, 0, 1, 0, 0, 0, 1], origin: [-cx, -cy, -cz], ...(extent > 0 ? { radius: extent / 2 } : {}) };
 }
 
+
+/** True for four points that make an axis-aligned rectangle, in either winding. */
+function isAxisRectangle(pts: readonly Pt[]): boolean {
+  if (pts.length !== 4 && !(pts.length === 5 && pts[0].x === pts[4].x && pts[0].y === pts[4].y)) return false;
+  const ring = pts.length === 5 ? pts.slice(0, 4) : pts;
+  const xs = new Set(ring.map((p) => p.x));
+  const ys = new Set(ring.map((p) => p.y));
+  if (xs.size !== 2 || ys.size !== 2) return false;
+  // each corner of the bounding box is one of the four points
+  return [...xs].every((x) => [...ys].every((y) => ring.some((p) => p.x === x && p.y === y)));
+}
+
 export class Session implements EditSession {
   readonly doc: Model;
   private undoStack: Step[] = [];
@@ -1316,6 +1329,20 @@ export class Session implements EditSession {
 
   get undoDepth(): number {
     return this.undoStack.length;
+  }
+
+  /** The redo steps as they stand now, for revertTo. */
+  redoSteps(): readonly unknown[] {
+    return [...this.redoStack];
+  }
+
+  /**
+   * Takes back every step made since undo depth `depth`, then sets the redo steps to `redo` (from redoSteps taken at
+   * that depth). The drawing's bytes, undo, redo and unsaved state are then as they were at `depth`.
+   */
+  revertTo(depth: number, redo: readonly unknown[]): void {
+    while (this.undoStack.length > depth) this.undo();
+    this.redoStack = [...(redo as Step[])];
   }
 
   joinSince(depth: number): void {
@@ -6577,6 +6604,42 @@ export class Session implements EditSession {
     setF64(d, VIEWPORT_BOX + 24, box.x1);
     this.refitGroups(p, [r]);
     this.commit(p, "objects", [id]);
+  }
+
+  ensureViewportCrop(id: string): void {
+    const r = this.viewport(id);
+    if (r.children.some((g) => g.type === 11 && isViewportCrop(g))) return;
+    const p = this.plan();
+    const { owner, at } = this.slot(r);
+    const group = this.instantiate(viewportCropShell(), owner);
+    p.insert(at, group);
+    this.commit(p, "objects", [id]);
+  }
+
+  setViewportCrop(id: string, outline: readonly Pt[] | null): void {
+    if (outline && (outline.length < 3 || !outline.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y)))) {
+      throw new Error("a crop needs a closed outline of at least three points");
+    }
+    const r = this.viewport(id);
+    const scale = f64(r.data, viewportScaleAt(r.data)!);
+    // the crop object's records hold sheet coordinates times the scale, as its annotations do
+    const shape: NewShape | null = !outline
+      ? null
+      : isAxisRectangle(outline)
+        ? { kind: "rect", x0: Math.min(...outline.map((p) => p.x)) * scale, y0: Math.min(...outline.map((p) => p.y)) * scale, x1: Math.max(...outline.map((p) => p.x)) * scale, y1: Math.max(...outline.map((p) => p.y)) * scale }
+        : { kind: "polygon", points: outline.map((p) => ({ x: p.x * scale, y: p.y * scale })), closed: true };
+    this.batch(() => {
+      this.ensureViewportCrop(id);
+      const crop = this.doc.openCrop(id);
+      if (!crop) throw new Error("this viewport has no crop object");
+      try {
+        const old = this.doc.objects(crop).map((o) => o.id);
+        if (old.length) this.deleteObjects(old);
+        if (shape) this.addObject(crop, shape);
+      } finally {
+        this.doc.openCrop(null);
+      }
+    });
   }
 
   /**

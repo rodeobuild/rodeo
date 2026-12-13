@@ -165,8 +165,8 @@ function wholeEntries(body: Uint8Array, count: number): { index: number; name: s
 }
 
 /** A 2013 name table's body as the 2018+ one: the same first 8 bytes, the count, then each entry as a u32 index, a u32 byte length and UTF-16. */
-export function nameTableBody(body: Uint8Array): Uint8Array {
-  const entries = nameEntries(body);
+export function nameTableBody(body: Uint8Array, extra: readonly { index: number; name: string }[] = []): Uint8Array {
+  const entries = [...nameEntries(body), ...extra];
   let size = 0x0c;
   for (const e of entries) size += 8 + 2 * e.name.length;
   const out = new Uint8Array(size);

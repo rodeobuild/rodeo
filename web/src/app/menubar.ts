@@ -242,7 +242,7 @@ import { textureRows } from "./textureMapping.ts";
 import { canPreviousSelection, previousSelection } from "./selectionHistory.ts";
 import { canDeleteAllGuides, canMakeGuide, canSelectGuides, deleteAllGuides, guidesShown, hasGuidesClass, makeGuide, selectGuides, showGuides } from "./guides.ts";
 import { docTabsShown, setDocTabsShown } from "./docTabs.ts";
-import { annotatableViewport, editAnnotations, editSymbol, exitSymbol, selectedSymbol } from "./symbolEdit.ts";
+import { annotatableViewport, designableViewport, editAnnotations, editCrop, editDesignLayer, editSymbol, exitSymbol, returnToViewport, selectedSymbol } from "./symbolEdit.ts";
 import { smartPointSettingsDialog, snapSettingsDialog } from "./panels/snapping.ts";
 import { canRotatePlan, planRotated, startRotatePlan, toggleRotatedPlan } from "./planRotation.ts";
 import { viewControlRows } from "./viewControl.ts";
@@ -1930,6 +1930,7 @@ function drawingRows(
   const exit: Row[] = [
     ...(store.editGroupId !== null ? [row("Modify", "Exit Group")] : []),
     ...(store.symbolEdit?.viewport ? [{ label: "Exit Viewport Annotation", run: exitSymbol }] : store.symbolEdit !== null ? [row("Modify", "Exit Symbol")] : []),
+    ...(store.viewportDesign ? [{ label: "Return to Viewport", run: returnToViewport }] : []),
     ...(nested() ? [row("Modify", "Top Level")] : []),
   ];
   if (under === null) {
@@ -2024,9 +2025,13 @@ function drawingRows(
     ...(annotatableViewport(under)
       ? [
           { label: "Edit Annotations", run: () => editAnnotations(under) },
+          { label: "Edit Crop", run: () => editCrop(under) },
+          // the three edit modes together, then Update
+          ...(designableViewport(under) ? [{ label: "Edit Design Layer", run: () => editDesignLayer(under) }] : []),
           { label: "Update", run: () => void import("./viewportUpdate.ts").then((m) => m.updateViewports(false, under)) },
         ]
       : []),
+    ...(!annotatableViewport(under) && designableViewport(under) ? [{ label: "Edit Design Layer", run: () => editDesignLayer(under) }] : []),
     ...(canAddDimensions(under) ? [{ label: "Add Dimension(s)", run: () => startAddDimensions(under) }] : []),
     ...chain,
     ...(canConvertArc(under) ? [{ label: "Convert Arc to Radius Polyline", run: () => convertArcToRadiusPolyline(under) }] : []),

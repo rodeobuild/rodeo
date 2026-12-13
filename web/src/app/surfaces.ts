@@ -4,79 +4,20 @@
 // boolean. Our polygons have no holes, so a result with holes comes back as one outline with the
 // holes joined in (see joinHoles). Selected objects that are not closed shapes are left alone.
 
-import polygonClipping, { type MultiPolygon, type Pair, type Polygon } from "polygon-clipping";
+import polygonClipping, { type MultiPolygon } from "polygon-clipping";
 import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setEditGroup, setSelection } from "./commands.ts";
-import { ellipsePoints } from "./geom.ts";
 import { arcRadii, isClosedShape } from "./shapes.ts";
 import { joinHoles } from "./joinHoles.ts";
+import { closedOutline, dropRepeats, intersectionOf, region, unionOf } from "./outlines.ts";
+export { closedOutline, intersectionOf, unionOf };
+
+const NO_OVERLAP = "The objects don't overlap";
 
 export { joinHoles };
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 
-/** Points per full turn when a circle or ellipse becomes an outline. */
-const TURN_STEPS = 96;
-/** Coordinates and cross products closer to zero than this are zero. */
-const EPS = 1e-7;
-const NO_OVERLAP = "The objects don't overlap";
-
-// ---- outlines -------------------------------------------------------------------
-
-/**
- * The outline of a closed shape as polygon points, without a repeated closing point. A full
- * circle or ellipse is sampled at TURN_STEPS points. Null for open shapes and for outlines
- * with fewer than three distinct points.
- */
-export function closedOutline(shape: Shape): Pt[] | null {
-  if (!isClosedShape(shape)) return null;
-  let pts: Pt[];
-  if (shape.kind === "arc") {
-    const radii = arcRadii(shape);
-    if (!radii || !shape.center) return null;
-    // the sample at the end of the turn repeats the first one
-    pts = ellipsePoints(shape.center, radii.rx, radii.ry, shape.startAngle ?? 0, 360, TURN_STEPS).slice(0, -1);
-  } else {
-    pts = shape.points;
-  }
-  const ring = dropRepeats(pts);
-  return ring.length >= 3 ? ring : null;
-}
-
-function samePoint(a: Pt, b: Pt): boolean {
-  return Math.abs(a.x - b.x) < EPS && Math.abs(a.y - b.y) < EPS;
-}
-
-/** Copies of the points without repeats in a row, and without a last point that repeats the first. */
-function dropRepeats(pts: readonly Pt[]): Pt[] {
-  const out: Pt[] = [];
-  for (const p of pts) {
-    const last = out[out.length - 1];
-    if (!last || !samePoint(last, p)) out.push({ x: p.x, y: p.y });
-  }
-  while (out.length > 1 && samePoint(out[0], out[out.length - 1])) out.pop();
-  return out;
-}
-
-// ---- booleans -------------------------------------------------------------------
-
-function region(outline: readonly Pt[]): Polygon {
-  return [outline.map((p): Pair => [p.x, p.y])];
-}
-
-/** The area covered by any of the outlines. */
-export function unionOf(outlines: readonly Pt[][]): MultiPolygon {
-  if (outlines.length === 0) return [];
-  const [first, ...rest] = outlines.map(region);
-  return polygonClipping.union(first, ...rest);
-}
-
-/** The area covered by all of the outlines. */
-export function intersectionOf(outlines: readonly Pt[][]): MultiPolygon {
-  if (outlines.length === 0) return [];
-  const [first, ...rest] = outlines.map(region);
-  return polygonClipping.intersection(first, ...rest);
-}
 
 /** The area of `subject` that `cutter` does not cover. */
 export function differenceOf(subject: readonly Pt[], cutter: readonly Pt[]): MultiPolygon {

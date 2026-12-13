@@ -127,8 +127,10 @@ all 8 bytes or fewer:
   line count at +0xcc, font (its place in the font list) at +0xd4 with style bits at +0xd6, and
   the size as an f64 in world units at +0xda (the box height over 1.17 on all 530 texts). The
   characters are at the end as in 2018+: n advances, then n UTF-16 characters. `textBody2010`
-  converts these; a text of more than one line takes the 2013 converter (none in the sample, so
-  its wrap width is not measured).
+  converts these. A text of more than one line (none in the sample, so its wrap width and fields
+  are not measured) is left out and counted, not read with the 2013 text converter's offsets.
+  Font (+0xd4): the index into the font list, 0 to 4 in the sample (texts: 232 index 1, 25 index 2,
+  21 index 0, 17 index 3, 1 index 4; the names in §font list below). **Measured 2026-12-13.**
 * **Layers (31), 692 bytes** (2013: 764). Name: length u8 at +0x94, Mac Roman from +0x95 (2013
   +0x9c). Visibility i16 at +0xd4 (2013 +0xdc). Scale f64 at +0xf4 (2013 +0xfc). Kind u8 at
   +0x22e (2013 +0x236): 1 design on all 8. No sheet layer is in the sample, so the fields after
@@ -139,21 +141,55 @@ all 8 bytes or fewer:
   (2013 +0x6e): -1 on four of 128 classes, 0 on the rest; what is on the hidden ones is not in the
   preview.
 * **Name table (55)** reads with the 2013 layout (306 entries, as 2013's 68-byte entries).
-* **Not measured, left out with what they hold:** the font list (74, one 1,352-byte record naming
-  two fonts: texts take Rodeo's default font, so they run a little wider than the preview's), the
-  palette (80, 1,576 bytes), record formats (47), symbol definitions (16: 122, none placed, no
-  instance record 15 in the file), line markers (125, 359), dimensions (63, 2), 3D bodies (112
-  and the rest), images, hatches and their children. The 2013 path converts markers and
-  dimensions; the 2010 path does not route them yet.
-* **Dashes.** A negative style names a line type; the pre-2018 dash table (type 30) is not read on
-  this path, so a dashed line comes in solid, in its colour.
+* **Font list (74), 1,352 bytes: the 2013 layout** (measured 2026-12-13). A u16 count (5), then
+  262-byte entries: u16 0, u16 font id (74, 0x4a, Arial Narrow; then 0 to 2 and others), a u8
+  length and the 8-bit name (Arial Narrow, Arial, Arial Rounded MT Bold, Arial Black, Broadway).
+  The 2013 converter (legacyDoc.ts fontBody) makes it 2018+'s list. Text fonts are its places.
+  The record is exactly 2 + 5 x 262 bytes: nothing follows the entries.
+* **Dash table (30), 5,874 bytes: the 2016/2017 layout, 18 entries** (measured 2026-12-13). A u16
+  count (18), then 324-byte entries at +2: byte 0 kind (1 on 11 entries, 0 on 7: not known what
+  0 means, the dashes are read the same), byte 1 the count of values, then 11 f64 values (90 bytes,
+  paper inches as in 2013: a dash, a gap, ...), zeros, a u8 name length at entry +260 and the
+  8-bit name at +261. The 18 names: "Dash Style-1" to "Dash Style-14", "Dash Style-16",
+  "Dash Style-20", "HIDDEN" and "Dash Style-23". The number in a name is the line type's number:
+  a drawable's style -n names "Dash Style-n" (the sample's drawables use -1, -2, -5 and -6, and its
+  classes -6, -8, -13 and -14, all of entries that exist). The line types get name indices past
+  the name table's (which holds names at the small indices, so the number cannot be the index),
+  and the name table gets their names. Each line type's 2018+ body is 274 bytes: its 90 dash bytes
+  at +16, the 16 bytes before them and the 2 after them are zeros here, the 2010 file not giving
+  them (what they hold is not known). The line types are read as the 2016 path reads them.
+  `legacyOld.ts` lineStyles2010. The outer roads of the sample draw dashed, as the preview does.
+  Not settled: what the "HIDDEN" entry (no number, no drawable uses it) is for, and the 2010 records
+  are not checked against a 2010 line type record (none in the file).
+* **Colour table and palette (80).** Colour indices (u16 at +0x2a to +0x30) resolve through the
+  file's own colour table: the NDCD aux record (76, 15,652 bytes; 608 entries, the sample's
+  largest index in use is 547). The palette (80, 1,576 bytes: 256 RGB16 triples from +0x28) is not
+  read: it differs from that table on 156 of its 256 entries (index 1 is #000011 there and #101011
+  in the table; 7 is red in both), so it would colour wrongly if it were used. A TDMD aux record of
+  57,600 bytes in the same file has "vrpd" where NDCD is: its layout is not read. Indices 256 and
+  257 are white and black in the table too. Measured 2026-12-13.
+* **Not measured, left out with what they hold:** record formats (47; 7 records), symbol definitions
+  (16: 122, none placed, no instance record 15 in the file), line markers (125, 374 records of 60
+  bytes: a 20-byte body, two 10-byte markers, the 2018+ body; see below), 3D bodies (112 and the
+  rest), images, hatches and their children. The 2013 path converts markers and dimensions; the
+  2010 path converts dimensions (63, 2 records: the 2013 converter from the shifted body, 476
+  bytes; not checked against the preview, as both sit in the far-off cluster) and not markers.
+* **Line markers (125), not converted.** Each 60-byte record's two 10-byte markers read as
+  arrows: style 0 (a filled closed arrow in 2018+), size 0x0800 (1/8 inch) at +2, angle 15 at +4,
+  and the bytes at +5, +6 are 2, 2. Byte +7 is 0x3f (361 markers), 0x40 (332), 0xbf (29) or 0 (18),
+  not the 2018+ "drawn" 1. The converter that read them as 2018+ (byte +7 non-zero is drawn) put
+  filled arrows on the north arrow and on the boundary, where the preview has open chevrons
+  (checked against the preview 2026-12-13), so the markers are left out until their +4 to +7
+  bytes are known.
 * **Units.** The settings block names the length unit (display only), but the stored coordinates
   are millimetres (the polyline whose area a text states confirms it).
 * **Measured against the preview:** two layers, one at 1:1000 and one in paper coordinates, match
   the preview's positions, proportions, text sizes and text places. One layer lies about 1.3e7 to
   2.3e7 mm from the rest and nowhere in the preview; it is read as the file says and is not
-  verified. The 2010 path is taken for savedYear 2010 only: no 2009, 2011 or 2012 file has been
-  seen.
+  verified. The 2010 path is taken for savedYear 2010, and for 2009, 2011 and 2012 files whose layer
+  and class records have 2010's sizes (692 and 108 bytes, `unmeasuredNarrow`); no such file has
+  been seen, and any other sizes are refused with the sizes found. Dimensions (63) are converted
+  but not checked: both of the sample's are in the far-off cluster.
 
 ### 1.2 Vectorworks 2016 files (packages/vwx/src/legacy.ts, packages/vwx/src/legacyMid.ts)
 
@@ -421,6 +457,7 @@ down.
 | view settings (43) | → 2025 | the u32 at +0xfa (7) goes: 2026 added it after `u32 11, u32 2` | 4 of 4 | 140 of 140 but for the same 9 saved views | 1 of 1 but for a byte at +0x1c that differs in every year's save |
 | | → 2024 | 18 zero bytes go at +0xe0 | 4 of 4 | | 1 of 1 |
 | components (69) | → 2025 | the record is `u16 count`, then a block per component: 296 bytes from 2026, 294 before. Each block loses the u16 at +0x80 (the component's number, from 0, after its 128-byte name), and the count written again after the last block goes | 12 of 12 | 432 of 432 (two of them two-component wall styles) | 2 of 2 |
+| | → 2022 | each 294-byte block loses 10 bytes from +0x82 (nine zeros, and a first byte that is 3 in the third component of each case and 0 in the other eight): 284 bytes | 12 of 12 blocks in the four 2022 saves (the name area left out) | | |
 | viewport (122) | → 2025 | 6 bytes go at +0xe0 (`07 00 00 00 00 00`) | 1 of 1 | 2 of 5 whole; 2 more up to the list, where Vectorworks drops hidden layers' entries (below); 1 but for a flag at +0x9d | none in the drawing |
 | | → 2024 | 18 zero bytes go at +0x27c, before the scale | 1 of 1 | | |
 | | → 2023 | 4 zero bytes go at +0x2e8, before the layer and class list (§7) | 1 of 1 | | |
@@ -448,11 +485,29 @@ What that leaves open:
   comes before it. Both are left in the layout they have, and the notes say
   how many: a wall or material in an exported file is not what the year
   expects, and what Vectorworks does with it is not known.
-- **2022** is not written. Its style settings are 233 bytes shorter than
-  2023's (237 in a wall style) and its component blocks 10 (284 bytes), and
-  the four cases show that only on default content, where the bytes that go
-  are zero and can't be placed. **2021 and before** have no export of a 2027
-  drawing to measure.
+- **2022** is not written, because of its three style records. Against its
+  own 2023 save (the four cases, 2026-12-13): the layers, view settings and
+  viewports agree after the session bytes; the components lose 10 bytes from
+  +0x82 in each block (the rule in the table, 12 of 12 blocks); and the style
+  records (102, 107, 127) are 233 bytes shorter (237 for 127). That is not a
+  cut of zeros. The 2023 wall-style body's middle is 242 bytes with 11 non-zero
+  bytes (`01`, `02`, `ff ff`), and the 2022 one keeps 9 of them, two non-zero;
+  the one window of the 2023 middle that matches those 9 removes non-zero
+  bytes too, and the roof style's 93 bytes match no window at all. Four
+  default samples can't place them, and every drawing has the three records, so
+  2022 stays unwritten. **2021 and before**: no 2027 drawing has been measured
+  against them; the list is in docs/formats/vwx.md under Next.
+- **The 2022 saves' other differences are data**: the name table (55) gains
+  `NNA_IfcSlab` (+30 bytes) and one record format (47) with two records (48),
+  as the 2023 saves gain their own; the pointer table (33), the tagged
+  dictionaries (76) and the terminators (0, whose 8-byte body is a pointer in
+  the source and zero in every export) differ as the session bytes do.
+- **Component names are not cleared in these exports** (found 2026-12-13, not
+  changed). In the 139 rosetta cases the 2027 source has a name in 419 of 432
+  components' 128-byte name, and none of the 432 in the 2023 saves holds one
+  (nor the 12 in the 2022 saves). The 432-of-432 line above passes because the
+  check leaves each name out. What Vectorworks does with the name, and whether
+  it is kept elsewhere in its file, is not known.
 - A drawing saved by 2026, 2025 or 2024 takes only the steps below its own
   year. The rosetta sources are all 2027; the steps from the other years
   rest on the four cases' exports paired with each other (the 2026 export

@@ -2,7 +2,7 @@
 // directly and call emit() after mutating it. Session data itself lives in
 // store.session (the core's EditSession) and is never copied here.
 
-import type { Attributes, DropShadow, EditSession, LayerInfo, LineMarker, Pt } from "@rodeo.build/vwx";
+import type { Attributes, DropShadow, EditSession, LayerInfo, LineMarker, Pt, Visibility } from "@rodeo.build/vwx";
 import { DEFAULT_VIZ, type ShadedOptions, type ShadowQuality, type Viz3D } from "./heliodon.ts";
 
 export type ToolId =
@@ -626,15 +626,40 @@ export function setViz(patch: Partial<Viz3D>): void {
  * A symbol definition, or a sheet viewport's annotations, open for editing: its contents are drawn
  * and edited as the layer `layer`.
  */
+/** Edit Design Layer: a sheet viewport's design layer is the active layer, shown with the viewport's visibilities. */
+export interface ViewportDesign {
+  /** the viewport whose design layer is edited */
+  readonly viewport: string;
+  /** the layer, view and selection to go back to (Return to Viewport) */
+  readonly from: { readonly layerId: string | null; readonly cx: number; readonly cy: number; readonly scale: number; readonly selection: readonly string[] };
+  /** the visibility the viewport gives each design layer and class while it is edited (the editor's view only) */
+  readonly layers: ReadonlyMap<string, Visibility>;
+  readonly classes: ReadonlyMap<number, Visibility>;
+}
+
+/** What Edit Crop began with, so leaving it with nothing drawn can put the drawing back as it was. */
+export interface CropBegin {
+  /** the undo depth before the edit */
+  readonly depth: number;
+  /** the redo steps before the edit */
+  readonly redo: readonly unknown[];
+  /** whether the edit made the viewport's crop object (an empty one, when it had none) */
+  readonly made: boolean;
+}
+
 export interface SymbolEdit {
   /** the definition's name index; -1 for viewport annotations */
   readonly index: number;
   /** the viewport whose annotations are open (Edit Annotations), drawn under them */
   readonly viewport?: string;
+  /** with `viewport`: its crop is open (Edit Crop) rather than its annotations */
+  readonly part?: "crop";
   /** the stand-in layer, whose id is the definition's */
   readonly layer: LayerInfo;
   /** the layer, view and group to go back to */
   readonly from: { readonly layerId: string | null; readonly cx: number; readonly cy: number; readonly scale: number };
+  /** with `part` "crop": the state before the edit began */
+  readonly begin?: CropBegin;
 }
 
 class Store {
@@ -654,6 +679,8 @@ class Store {
   editGroupId: string | null = null;
   /** the symbol definition being edited (Modify > Edit Symbol), which stands in for the active layer */
   symbolEdit: SymbolEdit | null = null;
+  /** the viewport whose design layer is being edited (Edit Design Layer), null when none is */
+  viewportDesign: ViewportDesign | null = null;
   /** the vertex Object Info is showing for the selected polygon or polyline, marked on its grips */
   editVertex: { readonly id: string; readonly index: number } | null = null;
   /** what a click of the Selection tool would select, outlined faintly (Preferences > Interactive, pre-selection) */

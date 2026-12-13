@@ -20,6 +20,8 @@
 // has depth 8, table 0 and a 0x808-byte colour table after the description,
 // whose size is then 0x85e. The image follows the description, then a byte
 // when that leaves the record's length odd (its value can be anything).
+// A top-level picture (119) named by a picture fill has the same layout with its
+// full-size image at the same place (pictureImage); the object's fill mapping sizes it.
 //
 // Tiles (108): the motif is a type-11 child group of ordinary objects in mm;
 // it repeats along two vectors stored (y, x) at +0x5a and +0x6a.
@@ -248,6 +250,23 @@ export function pictureColour(r: Rec): string | null {
   }
   if (weight === 0) return null;
   return `#${sum.map((s) => Math.round(s / weight).toString(16).padStart(2, "0")).join("")}`;
+}
+
+/**
+ * A picture fill's own image: the full-resolution PNG or JPEG the top-level picture record holds, at
+ * its image description (0xea in the files seen), with its pixel size; null when the record has none.
+ * Vectorworks tiles this image at each object's fill mapping (its origin and two axis points, which
+ * give one repeat's width and height and the picture's rotation and mirror), so the record needs no size.
+ */
+export function pictureImage(r: Rec): { bytes: Uint8Array; mime: string; width: number; height: number } | null {
+  const img = embeddedImage(r);
+  if (!img) return null;
+  // the stream's own length (u32 at +0xc0) leaves out the record's pad byte
+  const length = r.data.length >= PREVIEW_LENGTH + 4 ? u32(r.data, PREVIEW_LENGTH) : 0;
+  const bytes = length > 0 && length <= img.bytes.length ? img.bytes.subarray(0, length) : img.bytes;
+  const size = imagePixels(bytes, img.mime);
+  if (!size || size.width < 1 || size.height < 1) return null;
+  return { bytes, mime: img.mime, width: size.width, height: size.height };
 }
 
 type Embedded = { bytes: Uint8Array; mime: string };

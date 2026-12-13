@@ -247,7 +247,8 @@ export function reconcile(): void {
   // a symbol being edited stands in for the active layer until its definition is gone (an undone Create
   // Symbol), and a viewport's annotations until the viewport is
   const open = store.symbolEdit;
-  if (open && (open.viewport ? s.doc.openAnnotations(open.viewport) : s.doc.openSymbol(open.index)) === null) {
+  const reopened = open?.viewport ? (open.part === "crop" ? s.doc.openCrop(open.viewport) : s.doc.openAnnotations(open.viewport)) : open ? s.doc.openSymbol(open.index) : undefined;
+  if (open && reopened === null) {
     exitSymbol();
     return;
   }

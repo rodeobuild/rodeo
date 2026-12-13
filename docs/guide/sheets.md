@@ -84,6 +84,12 @@ Object Info edits a viewport's:
 
 **Edit Annotations** (right-click a viewport, or double-click it) opens its annotations as the active layer at the viewport's scale, over what it shows. Every tool draws and snaps there, the viewport's drawing included. **Exit Viewport Annotation** goes back to the sheet.
 
+**Edit Crop** (right-click a viewport) opens its crop at the viewport's scale. Draw one closed shape, a rectangle, polygon or closed polyline, and **Exit Crop** makes it the crop. If you draw more than one, the last one stays and the bar says so. Leave with nothing drawn and the viewport is left as it was.
+
+**Edit Design Layer** (right-click a viewport) opens the design layer the viewport shows, with the viewport's own layer and class visibility, zoomed to the part it shows. **Return to Viewport** goes back to the sheet, the view and the selection as they were. Going in and out changes nothing.
+
+**Clip** on a viewport: with the Clip tool and Inclusion, the rectangle you drag keeps what is inside it, and the viewport's crop becomes that part of it. A crop is one shape, so Exclusion and Split can't apply to a viewport, and the tool says so.
+
 ### Data visualisation
 
 A plan viewport applies the data visualisations it lists. It redraws the objects that match their criteria (plug-in type, layer, class, story, object type for slabs) with the fill and pen of their value: for every object, by class or by object style or by material. For example:

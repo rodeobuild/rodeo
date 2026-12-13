@@ -130,6 +130,8 @@ const MAX_HATCH_SEGMENTS = 20000;
 const MIN_TILE_PX = 3;
 /** most tile repeats drawn for one object in one frame */
 const MAX_TILE_CELLS = 4000;
+/** a picture fill whose repeat is under this many CSS px on screen is its average colour, as pattern noise is slower and uglier */
+const MIN_PICTURE_PX = 2;
 /** bounds this far (CSS px) outside the canvas still count as visible, so a thick stroke at the edge does not pop in */
 const CULL_MARGIN_PX = 24;
 /** room around a shadow group's drawing for its line widths and antialiasing, device px */
@@ -348,6 +350,8 @@ export class Renderer {
   private drawMs = 0;
   /** CSS px per unit of what is being drawn: the zoom, times the viewport's scale inside one */
   private px = 1;
+  /** each picture's pattern, made once per decoded bitmap (picturePattern) */
+  private readonly picturePatterns = new WeakMap<ImageBitmap, CanvasPattern>();
   /** the offscreen canvas shadows are drawn from */
   private shade: CanvasRenderingContext2D | null = null;
   /** the visible rectangle grown by the cull margin, in the coordinates of what is being drawn */
@@ -731,10 +735,14 @@ export class Renderer {
     const group = store.editGroupId;
     const othersHidden = group !== null && !prefs().showOthersEditing;
     const groupIds: ReadonlySet<string> = new Set(group ? [group] : []);
-    const cull = this.cull;
+    const sheetCull = this.cull;
     // a moved object can sit this far from its stored bounds, so the first, cheap test allows for it
     const reach = move ? Math.max(Math.abs(move.dx), Math.abs(move.dy)) : 0;
-    const grown: BBox = { x0: cull.x0 - reach, y0: cull.y0 - reach, x1: cull.x1 + reach, y1: cull.y1 + reach };
+    const growBy = (c: BBox, r: number): BBox => ({ x0: c.x0 - r, y0: c.y0 - r, x1: c.x1 + r, y1: c.y1 + r });
+    // the culling box and the pixels per unit a layer is drawn with: the view's, or a layer laid out by page's own (below)
+    let cull = sheetCull;
+    let grown = growBy(cull, reach);
+    let vs = s;
     // viewport contents are cropped to the viewport's crop; consecutive objects share one clip
     let clip: Clip | undefined;
     const setClip = (next: Clip | undefined): void => {
@@ -761,17 +769,34 @@ export class Renderer {
     if (sheet?.kind === "sheet" && sheet.page) this.drawPage(sheet.page);
     // a viewport's annotations being edited: what the viewport shows, under them
     const annotating = store.symbolEdit;
-    if (annotating?.viewport) this.drawAnnotated(annotating.viewport, annotating.from.layerId, annotating.layer.scale);
+    if (annotating?.viewport) this.drawAnnotated(annotating.viewport, annotating.from.layerId, annotating.layer.scale, annotating.part === "crop");
     for (const layer of layers) {
       const layerAlpha = scene.layerOpacity(layer, active);
       const layerScale = layer.kind === "design" ? layer.scale : 1;
+      // a layer laid out by page at another scale (see pageCompose.ts) is drawn at its factor f about the
+      // origin: the view's pixels per unit and culling box are then the layer's own, in its units, and
+      // nothing of it is moved, so the move is left to the layers at the active scale
+      const f = scene.pageFactor(layer, active);
+      const laid = f !== 1;
+      const lmove = laid ? null : move;
+      // a clip is set inside the layer before it, so it is undone before the layer's own save
+      setClip(undefined);
+      if (laid) {
+        this.ctx.save();
+        this.ctx.scale(f, f);
+        this.px = s * f;
+        this.cull = { x0: sheetCull.x0 / f, y0: sheetCull.y0 / f, x1: sheetCull.x1 / f, y1: sheetCull.y1 / f };
+        cull = this.cull;
+        grown = growBy(cull, reach / f);
+        vs = s * f;
+      }
       // a sheet's plan viewports and a design layer's design-layer viewports draw the layers they
       // show under the layer's own objects
       setClip(undefined);
       for (const vp of othersHidden ? [] : scene.viewports(layer.id)) {
-        const obj = split && move && scene.document?.object(vp.id);
-        if (obj && scene.within(obj, move.ids)) moves({ vp, alpha: layerAlpha });
-        else this.drawViewport(vp, layerAlpha, move);
+        const obj = split && lmove && scene.document?.object(vp.id);
+        if (obj && scene.within(obj, lmove.ids)) moves({ vp, alpha: layerAlpha });
+        else this.drawViewport(vp, layerAlpha, lmove);
       }
       // what the other viewports draw from their caches is restyled by their data visualisations
       // a design layer's objects take the Colour Spaces view setting, if it is on
@@ -787,7 +812,7 @@ export class Renderer {
           if (obj.planLines) {
             const cls = scene.objectVisibility(obj);
             const outside = group !== null && !scene.within(obj, groupIds);
-            const off = move && scene.within(obj, move.ids) ? move : null;
+            const off = lmove && scene.within(obj, lmove.ids) ? lmove : null;
             if (cls !== "hidden" && !(outside && othersHidden) && !(split && off) && boxTouches(boxes, k, off?.dx ?? 0, off?.dy ?? 0, cull)) {
               setClip(obj.clip);
               this.ctx.globalAlpha = layerAlpha * (cls === "grayed" ? GHOST_ALPHA : 1) * (outside ? GHOST_ALPHA : 1);
@@ -797,12 +822,12 @@ export class Renderer {
           continue;
         }
         // too small to see at this zoom; judged on the stored bounds, which a move does not change
-        if (tooSmall(shape, (boxes[k + 2] - boxes[k]) * s, (boxes[k + 3] - boxes[k + 1]) * s, s)) continue;
+        if (tooSmall(shape, (boxes[k + 2] - boxes[k]) * vs, (boxes[k + 3] - boxes[k + 1]) * vs, vs)) continue;
         const cls = scene.objectVisibility(obj);
         if (cls === "hidden") continue;
         const outside = group !== null && !scene.within(obj, groupIds);
         if (outside && othersHidden) continue;
-        const off = move && scene.within(obj, move.ids) ? move : null;
+        const off = lmove && scene.within(obj, lmove.ids) ? lmove : null;
         if (split && off) {
           const alpha = layerAlpha * (cls === "grayed" ? GHOST_ALPHA : 1) * (outside ? GHOST_ALPHA : 1);
           moves({ obj, shape, objects, boxes, i, alpha, layerScale, styles });
@@ -816,6 +841,15 @@ export class Renderer {
           this.drawShadow(objects, i, off, layerScale, styles);
         }
         this.drawObject(obj, shape, off, layerScale, styles?.get(obj.id));
+      }
+      if (laid) {
+        setClip(undefined);
+        this.ctx.restore();
+        this.px = s;
+        this.cull = sheetCull;
+        cull = sheetCull;
+        grown = growBy(cull, reach);
+        vs = s;
       }
     }
     setClip(undefined);
@@ -904,15 +938,20 @@ export class Renderer {
         const bits = attrs.fillPattern > 1 ? fillPatternBits(attrs.fillPattern) : null;
         // a picture fill paints its picture's average colour, as the SVG path does
         const picture = this.scene.pictureColour(attrs.fillPattern);
+        // a picture fill tiles its picture at its mapping; the average colour is drawn until it is decoded
+        const gradient = this.gradientFill(geom, attrs.fillPattern, fillMap);
+        const tiled = gradient === null && !hatch ? this.picturePattern(attrs.fillPattern, fillMap, geom.bbox) : null;
         ctx.fillStyle =
-          this.gradientFill(geom, attrs.fillPattern, fillMap) ??
+          gradient ??
           (hatch
             ? this.scene.color(hatch.background)
-            : picture
-              ? picture
-              : bits
-                ? this.bitmapFill(bits, style?.fillFore ?? this.scene.color(attrs.fillFore), back)
-                : back);
+            : tiled
+              ? tiled
+              : picture
+                ? picture
+                : bits
+                  ? this.bitmapFill(bits, style?.fillFore ?? this.scene.color(attrs.fillFore), back)
+                  : back);
         // a bitmap's pixels stay crisp
         ctx.imageSmoothingEnabled = !bits;
         // a polyline with holes fills its outline less them (even-odd), so they stay open
@@ -1070,7 +1109,7 @@ export class Renderer {
    * the sheet; and the rest of the sheet grayed when other objects show in editing modes. None of
    * it is picked or edited.
    */
-  private drawAnnotated(viewportId: string, sheetId: string | null, k: number): void {
+  private drawAnnotated(viewportId: string, sheetId: string | null, k: number, cropping = false): void {
     const { ctx, scene } = this;
     if (!sheetId || !(k > 0)) return;
     const scaled = (b: Clip): Clip => ({
@@ -1083,7 +1122,10 @@ export class Renderer {
     const live = scene.viewports(sheetId).find((v) => v.id === viewportId);
     if (live) {
       const { a, b, c, d, e, f } = live.m;
-      this.drawViewport({ ...live, m: { a: a * k, b: b * k, c: c * k, d: d * k, e: e * k, f: f * k }, clip: scaled(live.clip) }, 1, null);
+      // while its crop is edited, the viewport shows all of what its box holds, so the part to keep can be drawn
+      const box = cropping ? scene.document?.viewport(viewportId)?.box : undefined;
+      const clip = box ? { x0: box.x0, y0: box.y0, x1: box.x1, y1: box.y1 } : live.clip;
+      this.drawViewport({ ...live, m: { a: a * k, b: b * k, c: c * k, d: d * k, e: e * k, f: f * k }, clip: scaled(clip) }, 1, null);
     }
     // the sheet's objects, placed by k: the viewport's cached drawing, and the rest when it shows
     const others = prefs().showOthersEditing;
@@ -1331,6 +1373,36 @@ export class Renderer {
    * run left to right across the shape's bounds at mid height. Null when the pattern is not a
    * gradient with stops, so the ground colour shows.
    */
+  /**
+   * A picture fill's pattern: the picture tiled at the object's fill mapping, where one repeat is the picture's width
+   * and height from the mapping's origin (its bottom-left corner), so the tiles stay fixed to the drawing as it is
+   * panned and zoomed. Null, so the average colour is drawn, while the picture decodes (its redraw follows), when
+   * the mapping does not belong to the shape or a repeat is under MIN_PICTURE_PX on screen.
+   */
+  private picturePattern(fillPattern: number, map: FillMapping | undefined, b: BBox | null): CanvasPattern | null {
+    if (fillPattern >= 0 || !map || !b || !mappingFits(map, b)) return null;
+    const ux = map.u.x - map.origin.x;
+    const uy = map.u.y - map.origin.y;
+    const vx = map.v.x - map.origin.x;
+    const vy = map.v.y - map.origin.y;
+    if (Math.min(Math.hypot(ux, uy), Math.hypot(vx, vy)) * this.px < MIN_PICTURE_PX) return null;
+    const bitmap = this.scene.picture(fillPattern, () => this.requestDraw());
+    if (!bitmap) return null;
+    let pattern = this.picturePatterns.get(bitmap);
+    if (!pattern) {
+      pattern = this.ctx.createPattern(bitmap, "repeat") ?? undefined;
+      if (!pattern) return null;
+      this.picturePatterns.set(bitmap, pattern);
+    }
+    // the bitmap's pixels to the object's coordinates: x along u, and the top row a v away from the origin, as
+    // drawImage puts an image's top row at the top (y up). A canvas pattern's transform is applied on top of the
+    // transform the drawing has when it fills, which is the one the object's own coordinates are drawn with.
+    const W = bitmap.width;
+    const H = bitmap.height;
+    pattern.setTransform({ a: ux / W, b: uy / W, c: -vx / H, d: -vy / H, e: map.origin.x + vx, f: map.origin.y + vy });
+    return pattern;
+  }
+
   private gradientFill(geom: Geom, fillPattern: number, map: FillMapping | undefined): CanvasGradient | null {
     const stops = this.scene.gradient(fillPattern);
     const b = geom.bbox;

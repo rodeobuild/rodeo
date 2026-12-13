@@ -370,8 +370,10 @@ function lookOf(
     const picture = a.fillPattern < 0 && !lines ? doc.pictureFill(-a.fillPattern) : null;
     const color = ground !== undefined ? doc.color(ground) : picture ?? (bits ? mixByBits(style?.fillFore ?? doc.color(a.fillFore), back, bits) : back);
     const open = holes.flatMap((h) => (h.shape && "points" in h.shape ? [place(h.shape).points] : []));
-    // a gradient fill with its layout is the gradient element; a flat colour is the fallback
-    const paint = paints && a.fillPattern < 0 && obj.fillMap ? gradientPaint(paints, -a.fillPattern, obj.fillMap) : null;
+    // a picture fill tiles its picture at the object's fill mapping, and a gradient fill with its layout is the
+    // gradient element; a flat colour is the fallback
+    const tile = paints && a.fillPattern < 0 && !lines && obj.fillMap ? picturePaint(paints, doc, -a.fillPattern, placeFill(obj.fillMap)) : null;
+    const paint = tile ?? (paints && a.fillPattern < 0 && obj.fillMap ? gradientPaint(paints, -a.fillPattern, obj.fillMap) : null);
     fill = { color: xmlEscape(color), opacity: Math.min(1, a.fillOpacity / 100), holes: open, ...(paint ? { paint } : {}) };
     const rings = obj.shape ? fillRings(place(obj.shape), open) : null;
     if (lines && rings) {
@@ -433,6 +435,51 @@ export function gradientPaint(paints: Paints, index: number, map: FillMapping): 
     paints.defs.push(`<${tag} id="${id}" gradientUnits="userSpaceOnUse" ${geometry}>${list}</${tag}>`);
   }
   return `url(#${id})`;
+}
+
+/**
+ * The pattern a picture fill paints: the picture's image, written once in the defs, and a pattern that tiles it at
+ * one fill mapping (the same mapping, the same pattern). The mapping's origin is the picture's bottom-left corner,
+ * its u end the bottom-right and its v end the top-left, in drawing units with y up, so the pattern's transform
+ * takes the image's pixels to the drawing (SVG's y is negated, as the drawing's is). Null when the file holds no
+ * picture or the mapping has no size: the flat colour is the fallback.
+ */
+export function picturePaint(paints: Paints, doc: VwxDocument, index: number, map: FillMapping): string | null {
+  const image = doc.pictureImage(index);
+  const o = map.origin;
+  const ux = map.u.x - o.x;
+  const uy = map.u.y - o.y;
+  const vx = map.v.x - o.x;
+  const vy = map.v.y - o.y;
+  const finite = [o.x, o.y, ux, uy, vx, vy].every(Number.isFinite);
+  if (!image || !finite || !(Math.hypot(ux, uy) > 0) || !(Math.hypot(vx, vy) > 0)) return null;
+  const imageKey = `picture-fill|${index}`;
+  let imageId = paints.ids.get(imageKey);
+  if (imageId === undefined) {
+    const mime = xmlEscape(image.mime);
+    const data = `data:${mime};base64,${toBase64(image.bytes)}`;
+    imageId = uniqueId("picture-fill", paints.used);
+    paints.ids.set(imageKey, imageId);
+    paints.defs.push(`<image id="${imageId}" x="0" y="0" width="${image.width}" height="${image.height}" preserveAspectRatio="none" xlink:href="${data}"/>`);
+  }
+  // pixel (px, py) to the drawing: origin + (px / width) u + (1 - py / height) v, then y negated for SVG
+  const transform = [ux / image.width, -uy / image.width, -vx / image.height, vy / image.height, o.x + vx, -(o.y + vy)].map(precise).join(" ");
+  const key = `pattern|${index}|${transform}`;
+  let id = paints.ids.get(key);
+  if (id === undefined) {
+    id = uniqueId("pattern", paints.used);
+    paints.ids.set(key, id);
+    paints.defs.push(
+      `<pattern id="${id}" patternUnits="userSpaceOnUse" x="0" y="0" width="${image.width}" height="${image.height}" patternTransform="matrix(${transform})">` +
+        `<use x="0" y="0" href="#${imageId}" xlink:href="#${imageId}"/></pattern>`,
+    );
+  }
+  return `url(#${id})`;
+}
+
+/** A number for a transform: enough digits that a repeat many tiles away stays on its grid. */
+function precise(v: number): string {
+  return Number.isFinite(v) ? String(+v.toPrecision(12)) : "0";
 }
 
 /** The attributes of a line drawn with `pen`. */

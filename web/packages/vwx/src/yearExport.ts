@@ -293,6 +293,35 @@ const MATERIAL_2027 = 225;
 const materialFor2025: YearRule = (body) =>
   body.length === MATERIAL_2027 && u16At(body, MATERIAL_EXTRA) === 2 ? without(body, MATERIAL_EXTRA, 2) : null;
 
+// ---- components again, for 2022 (69) --------------------------------------------------------------
+//
+// 2023 keeps each component block at 294 bytes, as 2025 does; 2022 keeps 284. In each of the twelve
+// blocks of the four 2022 saves (default components) the 2022 block is the 2023 block with the 10
+// bytes from +0x82 taken out: nine zeros, and a first byte that is 3 in the third component of each
+// case and 0 in the other eight.
+// +0x82 is the one cut position that gives the 2022 block in all twelve (the others fit some of them).
+// A block whose nine bytes after the first aren't zero is left as it is and counted in the notes.
+
+const COMPONENT_BLOCK_2023 = 294;
+const COMPONENT_CUT_AT = 0x82;
+const COMPONENT_CUT = 10;
+
+const componentsFor2022: YearRule = (body) => {
+  if (body.length < 2) return null;
+  const count = u16At(body, 0);
+  if (body.length !== 2 + COMPONENT_BLOCK_2023 * count) return null;
+  const blocks: Uint8Array[] = [];
+  for (let k = 0; k < count; k++) {
+    const block = body.subarray(2 + COMPONENT_BLOCK_2023 * k, 2 + COMPONENT_BLOCK_2023 * (k + 1));
+    if (!zeros(block, COMPONENT_CUT_AT + 1, COMPONENT_CUT - 1)) return null;
+    blocks.push(without(block, COMPONENT_CUT_AT, COMPONENT_CUT));
+  }
+  const out = new Uint8Array(2 + (COMPONENT_BLOCK_2023 - COMPONENT_CUT) * count);
+  out.set(body.subarray(0, 2), 0);
+  blocks.forEach((block, k) => out.set(block, 2 + block.length * k));
+  return out;
+};
+
 const symbolFor2026: YearRule = (body) => (body.length === 292 ? fieldsFor2026(body, SYMBOL_FIELDS) : null);
 const symbolFor2025: YearRule = (body) => (body.length === 292 ? fieldsFor2025(body, SYMBOL_FIELDS) : null);
 const symbolFor2023: YearRule = (body) => (body.length === 294 ? fieldsFor2023(body, SYMBOL_FIELDS) : null);
@@ -342,15 +371,29 @@ const STEPS: Readonly<Record<number, ReadonlyMap<number, YearRule>>> = {
     [122, viewportFor2024],
   ]),
   2023: new Map<number, YearRule>([[16, symbolFor2023], [86, pluginFor2023], [122, viewportFor2023], ...forTypes(STYLES, styleFor2023)]),
+  // 2022 has its own components (69). Its style types (102, 107, 127) have no rule (see UNDETERMINED),
+  // so a drawing for 2022 would carry them in the 2023 layout: that is why 2022 isn't in VWX_EXPORT_YEARS.
+  // Layers, view settings and viewports are the same in 2022 as in 2023 on the four rosetta cases.
+  2022: new Map<number, YearRule>([[69, componentsFor2022]]),
 };
 
 /**
  * Types whose layout changes on the way down but whose rule isn't worked out, with the steps (by
- * the year they lead to) in which they change: walls (68) hold a style's settings, which change in
- * 2026, 2025 and 2023, and blocks of their own. (Materials, 19, are in STEPS.)
+ * the year they lead to) in which they change. Walls (68) hold a style's settings, which change in
+ * 2026, 2025 and 2023, and blocks of their own. The style types (102, 107, 127) change in 2022 by 233
+ * or 237 bytes of a block that holds non-zero bytes, and the four 2022 saves show no cut of the 2023
+ * bytes that gives the 2022 ones (the 2022 wall style's 9 bytes match one window of the 2023 block,
+ * the roof style's 93 match none). A symbol definition, a plug-in object and a material have no 2022
+ * save in the corpus at all. Materials (19) and the 2023 rules are in STEPS.
  */
 const UNDETERMINED: ReadonlyMap<number, { steps: readonly number[]; name: string }> = new Map([
-  [68, { steps: [2026, 2025, 2023], name: "wall" }],
+  [68, { steps: [2026, 2025, 2023, 2022], name: "wall" }],
+  [102, { steps: [2022], name: "wall style" }],
+  [107, { steps: [2022], name: "slab style" }],
+  [127, { steps: [2022], name: "roof style" }],
+  [16, { steps: [2022], name: "symbol definition" }],
+  [86, { steps: [2022], name: "plug-in object" }],
+  [19, { steps: [2022], name: "material" }],
 ]);
 
 /** What a conversion left as it found it, to say in the notes. */
@@ -459,8 +502,12 @@ export function exportForYear(bytes: Uint8Array, year: number): { bytes: Uint8Ar
   }
   const notes: string[] = [];
   for (const [type, n] of report.undetermined) {
-    const name = UNDETERMINED.get(type)?.name ?? `type ${type} record`;
-    notes.push(`${counted(n, name)} ${n === 1 ? "keeps its" : "keep their"} Vectorworks ${from} layout, which Vectorworks ${year} may not read`);
+    const open = UNDETERMINED.get(type);
+    // the records stay in the layout of the year their first unknown step leads from: the drawing's own, or the year after
+    const first = Math.max(...(open?.steps ?? []).filter((s) => s < from && s >= year));
+    const left = Number.isFinite(first) ? first + 1 : from;
+    const name = open?.name ?? `type ${type} record`;
+    notes.push(`${counted(n, name)} ${n === 1 ? "keeps its" : "keep their"} Vectorworks ${left} layout, which Vectorworks ${year} may not read`);
   }
   const unfit = [...report.unfit.values()].reduce((a, b) => a + b, 0);
   if (unfit > 0) {

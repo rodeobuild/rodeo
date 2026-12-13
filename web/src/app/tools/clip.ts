@@ -2,6 +2,8 @@
 // it, as the Vectorworks Clip tool does. Exclusion cuts away what is inside the
 // rectangle, Inclusion keeps only what is inside, Split keeps both, as separate
 // objects. Open shapes and shapes the rectangle misses are left as they are.
+// A selected sheet viewport is cropped to what is inside the rectangle (Inclusion only: a
+// viewport's crop is one shape, so Exclusion and Split can't make one).
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
@@ -9,6 +11,7 @@ import { dist, normalizeRect } from "../geom.ts";
 import { store } from "../state.ts";
 import { closedOutline, differenceOf, intersectionOf, resultShapes } from "../surfaces.ts";
 import { toast } from "../toast.ts";
+import { clipViewportCrop } from "../viewportCrop.ts";
 import { BaseTool, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 
 type ClipMode = "exclusion" | "inclusion" | "split";
@@ -83,15 +86,26 @@ export class ClipTool extends BaseTool {
         return outline ? { id, outline } : null;
       })
       .filter((t): t is { id: string; outline: Pt[] } => t !== null);
-    if (targets.length === 0) {
+    const viewports = [...store.selection].filter((id) => doc.viewport(id) !== null);
+    if (targets.length === 0 && viewports.length === 0) {
       toast("Clip works on closed shapes: polygons, rectangles, circles and closed polylines.", "info");
       return;
     }
     const mode = this.mode;
+    // a viewport is cropped to what is inside the rectangle; the other two modes need more than one crop shape
+    const viewportOnly = viewports.length > 0 && mode !== "inclusion";
     const r = attempt(`Clip (${MODE_NAME[mode]})`, (s) =>
       s.batch(() => {
         const kept: string[] = [];
         let cut = false;
+        let note: string | null = viewportOnly ? "A viewport can only be cropped to a shape: use Inclusion to keep what is inside." : null;
+        for (const vp of viewports) {
+          kept.push(vp);
+          if (mode !== "inclusion") continue;
+          const done = clipViewportCrop(s, vp, rect);
+          if (done.changed) cut = true;
+          if (done.note) note = done.note;
+        }
         for (const t of targets) {
           if (intersectionOf([t.outline, rect]).length === 0) {
             kept.push(t.id);
@@ -104,11 +118,12 @@ export class ClipTool extends BaseTool {
           if (shapes.length === 0) s.deleteObjects([t.id]);
           else kept.push(...s.replaceObjects([t.id], shapes));
         }
-        return { kept, cut };
+        return { kept, cut, note };
       }),
     );
     if (!r) return;
-    if (!r.value.cut) toast("The rectangle doesn't cross the selected shapes.", "info");
+    if (r.value.note) toast(r.value.note, "info");
+    else if (!r.value.cut) toast(targets.length ? "The rectangle doesn't cross the selected shapes." : "The rectangle doesn't cross the selected viewport's crop.", "info");
     setSelection(r.value.kept);
   }
 

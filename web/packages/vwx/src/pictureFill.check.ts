@@ -1,6 +1,7 @@
-// Checks the colour a picture fill paints as: the average of its smaller preview, each pixel weighted by its
-// alpha, so a fill whose picture is light or dark is not painted black. A picture fill is a top-level picture
-// record a negative fill pattern names. Run from web/:
+// Checks what a picture fill paints with: the average colour of its smaller preview, each pixel weighted by its
+// alpha, so a fill whose picture is light or dark is not painted black; and the picture itself, the full-size
+// image its top-level record holds (pictureImage), which the SVG, PDF and canvas tile at the object's fill
+// mapping. A picture fill is a top-level picture record a negative fill pattern names. Run from web/:
 //   npx tsx packages/vwx/src/pictureFill.check.ts
 // Synthetic pictures only, built in the check (a PNG of known pixels inside a picture record). Prints ok or
 // FAIL per check and exits non-zero on failure.
@@ -8,7 +9,7 @@
 import { deflateSync } from "node:zlib";
 import { concat, crc32, setU32be } from "./bytes.ts";
 import { Rec } from "./records.ts";
-import { newPreview, pictureColour } from "./resources.ts";
+import { newPreview, pictureColour, pictureImage } from "./resources.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -56,6 +57,16 @@ check(pictureColour(picture({ width: 3, height: 1, pixels: [RED, RED, CLEAR_WHIT
 check(pictureColour(picture({ width: 4, height: 4, pixels: Array.from({ length: 16 }, () => GREEN) }, { width: 1, height: 1, pixels: [BLUE] })) === "#0000ff", "the smaller preview is the one averaged");
 check(pictureColour(picture({ width: 2, height: 1, pixels: [CLEAR_WHITE, CLEAR_WHITE] })) === null, "a picture with no visible pixel has no colour");
 check(pictureColour(new Rec(newPreview(pngRgba(1, 1, [RED]), 1, 1, "image/png"))) === null, "a picture record with no preview has no colour");
+
+// the picture's own image: the top-level record's PNG at its image description, with the pixel size the stream holds
+const FULL = pngRgba(3, 2, [RED, RED, RED, BLUE, BLUE, BLUE]);
+const full = new Rec(newPreview(FULL, 3, 2, "image/png"));
+const fullImage = pictureImage(full);
+check(fullImage !== null && fullImage.width === 3 && fullImage.height === 2, "a picture record's image is read at its pixel size, 3 by 2");
+check(fullImage !== null && fullImage.mime === "image/png" && fullImage.bytes.length === FULL.length && fullImage.bytes.every((b, i) => b === FULL[i]), "the image is the PNG the record holds, unchanged");
+check(pictureImage(new Rec(new Uint8Array(0x100))) === null, "a record with no image has no picture");
+// the preview is still the average's source: the full picture does not change the colour
+check(pictureColour(picture({ width: 2, height: 1, pixels: [RED, BLUE] })) === "#800080", "the average still comes from the smaller preview");
 
 console.log(failures ? `${failures} check(s) failed` : "all checks passed");
 process.exit(failures ? 1 : 0);

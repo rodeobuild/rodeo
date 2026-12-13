@@ -118,13 +118,16 @@ import { workingPlanesPalette } from "./workingPlanes.ts";
 import { visualizationPalette } from "./panels/visualization.ts";
 import { Renderer } from "./renderer.ts";
 import { Scene } from "./scene.ts";
+import { composesByPage, pageFactor } from "./pageCompose.ts";
 import { readByShell } from "./shellFiles.ts";
 import { contourCurves } from "./siteModel.ts";
 import { installShortcuts } from "./shortcuts.ts";
 import { installSmartOptions, openSmartOptions } from "./smartOptions.ts";
 import { Snapper } from "./snap.ts";
 import { setViz, store, type ToolId } from "./state.ts";
-import { mountSymbolBar, registerSymbolEditor } from "./symbolEdit.ts";
+import { mountDesignBar, mountSymbolBar, registerSymbolEditor } from "./symbolEdit.ts";
+import { beginCropEdit, finishCrop } from "./viewportCrop.ts";
+import { firstShownLayer, viewedVisibility, designRegion } from "./viewportDesign.ts";
 import { mountGroupBar } from "./exitGroup.ts";
 import { mountStatusBar } from "./statusbar.ts";
 import { mountViewControl } from "./viewControl.ts";
@@ -1387,6 +1390,26 @@ export class App {
       store.emit("view");
       this.requestDraw();
     });
+    // a drawing laid out by page (pageCompose.ts) keeps the page in view when another design layer becomes
+    // the reference: every layer is drawn at activeScale / layerScale, so the page point at the centre moves
+    // by the ratio of the new scale to the old and the view's pixels per unit by its inverse, which keeps the
+    // paper zoom
+    let pageRef: { doc: unknown; layer: string | null; scale: number | null } | null = null;
+    store.on("layer", () => {
+      const doc = store.session?.doc ?? null;
+      const id = store.activeLayerId;
+      const active = id ? this.scene.layer(id) : undefined;
+      const scale = active?.kind === "design" ? active.scale : null;
+      const prev = pageRef;
+      pageRef = { doc, layer: id, scale };
+      if (!prev || prev.doc !== doc || prev.layer === id || prev.scale === null || scale === null || !composesByPage(doc)) return;
+      const r = pageFactor(scale, prev.scale);
+      if (r === 1) return;
+      stopGlide();
+      this.view.setCenterAndScale(this.view.cx * r, this.view.cy * r, this.view.scale / r);
+      store.emit("view");
+      this.requestDraw();
+    });
     new ResizeObserver(() => this.renderer.resize()).observe(byId("canvas-wrap"));
     // View > Multiple View Panes: the plan and 3D views in two, three or four panes
     mountPanes(byId("canvas-wrap"), {
@@ -1426,8 +1449,9 @@ export class App {
       };
     this.canvas.addEventListener("pointerdown", activate(false), true);
     byId("view3d-host").addEventListener("pointerdown", activate(true), true);
-    registerSymbolEditor({ enter: (index) => this.enterSymbol(index), annotate: (id) => this.enterAnnotations(id), exit: () => this.exitSymbol() });
+    registerSymbolEditor({ enter: (index) => this.enterSymbol(index), annotate: (id) => this.enterAnnotations(id), crop: (id) => this.enterCrop(id), design: (id) => this.enterDesign(id), returnToViewport: () => this.returnFromDesign(), exit: () => this.exitSymbol() });
     mountSymbolBar(byId("canvas-wrap"));
+    mountDesignBar(byId("canvas-wrap"));
     mountGroupBar(byId("canvas-wrap"));
     mountSolidEditBar(byId("canvas-wrap"));
     mountLoftBar(byId("canvas-wrap"));
@@ -1558,12 +1582,92 @@ export class App {
     store.emit("view");
   }
 
-  /** Exit Symbol (or Exit Viewport Annotation): back to the layer and view the symbol was opened from. */
+  /**
+   * Edit Crop: a sheet viewport's crop as the active layer, at the viewport's scale, over the drawing the viewport
+   * shows, uncropped, so the part to keep can be drawn; the picture staying where it was on screen.
+   */
+  private enterCrop(viewportId: string): void {
+    const s = store.session;
+    const vp = s?.doc.viewport(viewportId);
+    const sheet = s && vp ? s.doc.object(viewportId)?.layerId : undefined;
+    if (!s || !vp || !sheet || store.symbolEdit) return;
+    // a viewport with no crop object gets an empty one, so there is a layer to draw the crop in (see beginCropEdit)
+    const begin = beginCropEdit(s, viewportId);
+    const id = s.doc.openCrop(viewportId);
+    if (!id) {
+      toast("That viewport has no crop object to open.", "info");
+      return;
+    }
+    const k = vp.scale;
+    const from = { layerId: sheet, cx: this.view.cx, cy: this.view.cy, scale: this.view.scale };
+    const name = vp.name.trim() || "Viewport";
+    store.symbolEdit = {
+      index: -1,
+      viewport: viewportId,
+      part: "crop",
+      from,
+      begin,
+      layer: { id, name, title: "", kind: "design", scale: k, visibility: "visible", objectCount: 0 },
+    };
+    this.switchedSymbol(id);
+    this.view.cx = from.cx * k;
+    this.view.cy = from.cy * k;
+    this.view.scale = from.scale / k;
+    store.emit("view");
+  }
+
+  /**
+   * Edit Design Layer: the design layer a sheet viewport shows becomes the active layer, with the viewport's layer and
+   * class visibilities while it is edited, zoomed to the part the viewport shows. Changes nothing in the drawing.
+   */
+  private enterDesign(viewportId: string): void {
+    const s = store.session;
+    const info = s?.doc.viewport(viewportId);
+    const sheet = s && info ? s.doc.object(viewportId)?.layerId : undefined;
+    if (!s || !info || !sheet || store.symbolEdit || store.viewportDesign) return;
+    const first = firstShownLayer(info);
+    if (!first) {
+      toast("This viewport shows no design layer.", "info");
+      return;
+    }
+    const from = { layerId: sheet, cx: this.view.cx, cy: this.view.cy, scale: this.view.scale, selection: [...store.selection] };
+    store.viewportDesign = { viewport: viewportId, from, ...viewedVisibility(info) };
+    setActiveLayer(first.id);
+    setSelection([]);
+    const m = this.scene.viewports(sheet).find((v) => v.id === viewportId)?.m;
+    if (m) this.view.fit(designRegion(m, info.box));
+    store.emit("view");
+    store.emit("layer");
+    this.requestDraw();
+  }
+
+  /** Return to Viewport: back to the sheet, the view and the selection the viewport's design layer was opened from. */
+  private returnFromDesign(): void {
+    const d = store.viewportDesign;
+    if (!d) return;
+    store.viewportDesign = null;
+    if (d.from.layerId) setActiveLayer(d.from.layerId);
+    this.view.cx = d.from.cx;
+    this.view.cy = d.from.cy;
+    this.view.scale = d.from.scale;
+    const doc = store.session?.doc;
+    setSelection(d.from.selection.filter((id) => doc?.object(id) !== null));
+    store.emit("view");
+    store.emit("layer");
+    this.requestDraw();
+  }
+
+  /** Exit Symbol (or Exit Viewport Annotation, or Exit Crop): back to the layer and view the symbol was opened from. */
   private exitSymbol(): void {
     const e = store.symbolEdit;
     if (!e) return;
     const cam = this.camBeforeSymbol;
     this.camBeforeSymbol = null;
+    // a crop being left becomes the viewport's crop while its crop object is still the layer
+    if (e.part === "crop" && e.viewport && store.session) {
+      const note = finishCrop(store.session, e.viewport, e.begin);
+      if (note) toast(note, "info");
+    }
     store.session?.doc.openSymbol(null);
     store.session?.doc.openAnnotations(null);
     store.symbolEdit = null;
@@ -1639,7 +1743,9 @@ export class App {
     const side = (b: { x0: number; y0: number; x1: number; y1: number }): number => Math.max(b.x1 - b.x0, b.y1 - b.y0);
     if (all && own && side(own) > 0 && side(all) > OPENING_FAR * side(own)) {
       stopGlide();
-      this.view.fit(own);
+      // a drawing laid out by page opens on its page: the layers near the active one, not the stray geometry far off
+      const page = composesByPage(store.session?.doc) && store.activeLayerId ? this.scene.nearBounds(store.activeLayerId, OPENING_FAR * side(own)) : null;
+      this.view.fit(page ?? own);
       store.emit("view");
       this.requestDraw();
     } else this.fit();
@@ -2335,7 +2441,7 @@ export class App {
       }
       if (file.handle) void rememberRecent(file.handle);
       if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing (1997): its layers at their scale, lines, arcs, polylines, rectangles, rounded corners, ovals, polygons, texts and symbols came in; its text sizes and fonts aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
-      else if (converted === "2010") toast(`${baseName(file.name)} is from Vectorworks ${year ?? 2010}: its 2D came in (lines, shapes and text with their colours); dashed lines come in solid, and arrowheads, dimensions, symbols and 3D objects aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      else if (converted === "2010") toast(`${baseName(file.name)} is from Vectorworks ${year ?? 2010}: its 2D came in (lines, shapes and text with their colours, fonts and dashes); arrowheads, symbols, sheet layers and 3D objects aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in, its 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D, extrudes and sweeps came in, its other 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       // the 2017 format, also when a newer Vectorworks exported for it (its header then names no year)
