@@ -11,17 +11,16 @@ export { cityjsonSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
 export { isCityJson, type CityJsonRead, type CityJsonStats } from "./read.ts";
 
-// parseCityJson (the editor's import) reads a text of ROUTE_MIN_CHARS characters or more in cityjson.wasm once the slot
-// has it: operation 2 gives each part's faces as one list of numbers and they are made rows here, the model the same to
-// the bit as read.ts's (cityjsonWasm.check.ts compares them). A shorter text, and any with no module, read.ts reads.
-// Refitted on cityjsonRoute.check.ts (2026-12-13; every first call from a collected heap, the module instantiated from
-// the module compiled once, as the slot renews it) after the module's JSON tree went into flat lists (jtree.rs): the
-// module wins on the first call and warm on every public sample from 0.9 kB (1.2 to 3.2 times warm; delft 37.3 against
-// 64.7 ms first, 33.7 against 54.5 warm) and on the made-up files up to 27.6 MB; only the two 341-byte minimal files,
-// which hold no object, read a few microseconds faster in read.ts. readCityJson (the counts too) stays in read.ts.
+// parseCityJson (the editor's import) reads every text in cityjson.wasm once the slot has it: operation 2 gives each
+// part's faces as one list of numbers and they are made rows here, the model the same to the bit as read.ts's
+// (cityjsonWasm.check.ts compares them). With no module, read.ts reads. Measured on cityjsonRoute.check.ts (2026-12-13):
+// the first parse in a fresh process (the module's from a collected heap, read.ts's likewise) is faster in the module on
+// every public sample, the smallest included (the 341-byte minimal files, no object: 4.8 ms against read.ts's 13.9), and
+// warm on every text (1.1 to 3.1 times); made-up files of 1 to 40,000 buildings the same, the largest (27.6 MB) only 4%
+// ahead on its first call (902 against 934 ms) and 16% warm. readCityJson (the counts too) stays in read.ts.
 
-/** The shortest text parseCityJson sends to the module. */
-export const ROUTE_MIN_CHARS = 1_000;
+/** The shortest text parseCityJson sends to the module: none, the module wins from the smallest text measured (341 bytes). */
+export const ROUTE_MIN_CHARS = 0;
 
 /** The longest text parseCityJson sends to the module: no limit since the module wins at every size measured. */
 export const ROUTE_MAX_CHARS = Infinity;
