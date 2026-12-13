@@ -15,7 +15,7 @@ import { differ, NO_WASM } from "@rodeo.build/format";
 import type { DxfDrawing } from "@rodeo.build/dxf/read";
 import { parseDwf as parseDwfTs, readDwf as readDwfTs } from "./read.ts";
 import { parsePathData } from "./dwfXps.ts";
-import { parseDwf, readDwf } from "./index.ts";
+import { parseDwf, parseDwfWasm, readDwf, readDwfWasm } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -337,12 +337,12 @@ if (existsSync(folder)) {
   const file = zipFiles([["Pages/1.fpage", enc(deep)]]);
   const rust = run(() => wasm.strict(1, [file]));
   check("trap" in rust, "an XPS page nested 1,100 deep traps in dwf.wasm, as it should");
-  const viaIndex = run(() => readDwf(file));
+  const viaIndex = run(() => readDwfWasm(file));
   const ts = run(() => readDwfTs(file));
   check(differ(viaIndex, ts) === "", "the same page, read through the module's fallback, reads as read.ts reads it");
 }
 
-// ---- routing: with the module, index.ts uses it; without it, read.ts does the work -------------------------------------
+// ---- the module's readers (readDwfWasm, parseDwfWasm) against read.ts; index.ts's readers are read.ts's, module or not ----
 
 {
   const probes = Array.from({ length: 60 }, (_, i) => (i % 2 ? dwfFile() : dwfxFile()));
@@ -350,7 +350,7 @@ if (existsSync(folder)) {
   let hiddenOk = true;
   let valuesOk = true;
   for (const f of probes) {
-    const ra = run(() => parseDwf(f));
+    const ra = run(() => parseDwfWasm(f));
     const rb = run(() => parseDwfTs(f));
     if (!("model" in ra) || !("model" in rb)) {
       if (differ(ra, rb)) valuesOk = false;
@@ -363,7 +363,7 @@ if (existsSync(folder)) {
     if (!(a.hiddenLayers instanceof Set)) hiddenOk = false;
     if (differ(run(() => stripHidden(a)), run(() => stripHidden(b)))) valuesOk = false;
   }
-  check(orderOk && hiddenOk && valuesOk, "parseDwf through dwf.wasm gives read.ts's drawing: its keys in the same order, a hiddenLayers Set in each drawing, and the same values");
+  check(orderOk && hiddenOk && valuesOk, "parseDwfWasm through dwf.wasm gives read.ts's drawing: its keys in the same order, a hiddenLayers Set in each drawing, and the same values");
 }
 {
   const sample = dwfFile();
