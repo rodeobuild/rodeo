@@ -181,6 +181,190 @@ check(starting.solids.every((p) => volume(p.faces) > 0), "every part of the star
   check(!!valuesProblem(roof, { Pitch: 80 }) && !!valuesProblem(roof, { Pitch: 4 }), "a pitch outside 5 to 75 degrees is a problem");
   check(!!valuesProblem(roof, { Overhang: -5 }), "a negative overhang is a problem");
 }
+// Pitches: a pitch for each side. Rows name an edge and its pitch; the Eave Height stays common, every
+// slope meets its neighbours at one height at one time, and the solid stays closed.
+{
+  const closed = (fs: readonly Face[]): boolean => {
+    const key = (x: number, y: number, z: number): string => [x, y, z].map((v) => v.toFixed(3)).join(",");
+    const seen = new Map<string, number>();
+    for (const f of fs) {
+      const n = f.length / 3;
+      for (let i = 0; i < n; i++) {
+        const a = key(f[3 * i], f[3 * i + 1], f[3 * i + 2]);
+        const j = (i + 1) % n;
+        const b = key(f[3 * j], f[3 * j + 1], f[3 * j + 2]);
+        seen.set(`${a}>${b}`, (seen.get(`${a}>${b}`) ?? 0) + 1);
+      }
+    }
+    for (const k of seen.keys()) {
+      const [a, b] = k.split(">");
+      if (seen.get(k) !== 1 || !seen.has(`${b}>${a}`)) return false;
+    }
+    return true;
+  };
+  const planar = (fs: readonly Face[]): boolean =>
+    fs.every((f) => {
+      const p = (i: number) => [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+      const [a, b, c] = [p(0), p(1), p(2)];
+      const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+      const w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+      const n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]];
+      const len = Math.hypot(n[0], n[1], n[2]);
+      for (let i = 3; i < f.length / 3; i++) {
+        const q = p(i);
+        if (Math.abs((n[0] * (q[0] - a[0]) + n[1] * (q[1] - a[1]) + n[2] * (q[2] - a[2])) / len) > 1e-3) return false;
+      }
+      return true;
+    });
+  const unfit = (given: Record<string, RecordValue>, outline: Pt[] = RECT): string | null => problemOf(given, outline);
+
+  // the same pitch named for each side is the roof with no Pitches at all
+  const same = build({ Pitches: "1: 35, 2: 35, 3: 35, 4: 35" });
+  check(JSON.stringify(faces(same, "Roof")) === JSON.stringify(faces(starting, "Roof")), "Pitches naming every side at the main pitch builds the same roof");
+
+  // two sides steeper: the eave stays at the Eave Height, the ridge is higher, and the solid is closed
+  const mixed = build({ Pitches: "1: 50, 3: 50", Overhang: 0 });
+  const mixedRoof = faces(mixed, "Roof");
+  const lv0 = levels(35, 2700, 0);
+  check(problemOf({ Pitches: "1: 50, 3: 50", Overhang: 0 }) === null, "two steeper sides are no problem");
+  check(near(minZ(mixedRoof), lv0.eaveLow, 1), `the eave's lowest point is the Eave Height on every side (${minZ(mixedRoof).toFixed(1)} vs ${lv0.eaveLow.toFixed(1)} mm)`);
+  check(maxZ(mixedRoof) > maxZ(faces(build({ Overhang: 0 }), "Roof")), `a steeper pair of sides raises the ridge (${maxZ(mixedRoof).toFixed(0)} mm)`);
+  check(closed(mixedRoof) && planar(mixedRoof), "the roof with two pitches is planar and closed");
+  check(volume(mixedRoof) > 0, "the roof with two pitches has volume");
+  // the L with one steep side: every face planar, the surface closed, the solid's faces facing out
+  const steepL = build({ Pitches: "5: 60", Pitch: 30 }, L);
+  check(planar(faces(steepL, "Roof")) && closed(faces(steepL, "Roof")), "an L with one steep side: its faces are planar and its surface is closed");
+  check(volume(faces(steepL, "Roof")) > 0, "an L with one steep side has volume (its faces face out)");
+  check(steepL.data?.RoofArea !== undefined, "the L's Roof Area is worked out with its mixed pitches");
+
+  // problems, each with its one-line reason
+  check(!!unfit({ Pitches: "9: 30" }), "a Pitches edge past the outline is a problem");
+  check(!!unfit({ Pitches: "2: 80" }) && !!unfit({ Pitches: "2: 4" }), "a Pitches angle outside 5 to 75 degrees is a problem");
+  check(!!unfit({ Pitches: "2" }), "a Pitches row with no pitch is a problem");
+  check(!!unfit({ Pitches: "2: 30, 2: 40" }), "the same edge twice in Pitches is a problem");
+  check(!!unfit({ Form: "Gable", Gables: "2, 4", Pitches: "2: 40" }), "a Pitches edge that is a gable is a problem");
+  check(unfit({ Pitches: "1: 40, 3: 50" }) === null, "Pitches rows separated by commas are read");
+}
+
+// Dormers: a Gable and a Shed on a 10 x 7 m hip roof at 40 degrees, the main slope's eaves at y = -450
+// (edge 1) and y = 7450 (edge 3). Every face is planar, the valley points lie on the dormer's plane and
+// on the main slope, each cheek's bottom corners are on the main slope, each solid is closed, nothing
+// is above the ridge or under the roof's underside, and the refusals say why.
+{
+  const RECT10x7 = [{ x: 0, y: 0 }, { x: 10000, y: 0 }, { x: 10000, y: 7000 }, { x: 0, y: 7000 }];
+  const hip = { Path: JSON.stringify(RECT10x7), Pitch: 40, Overhang: 450 };
+  const both = build({ ...hip, Dormers: "1 | 5000 | 2000 | 1000 | Gable; 3 | 5000 | 1800 | 900 | Shed" }, RECT10x7);
+  const lv = levels(40, 2700, 450);
+  const tan40 = Math.tan((40 * Math.PI) / 180);
+  const plumb = 250 / Math.cos((40 * Math.PI) / 180);
+  // the main slope in plan: from its eave line at eaveY, falling inward by dir
+  const mainZ = (y: number, eaveY: number, dir: number): number => lv.top0 + tan40 * dir * (y - eaveY);
+  const onMain = (p: number[], eaveY: number, dir: number): boolean => Math.abs(p[2] - mainZ(p[1], eaveY, dir)) < 1e-6;
+  const side = (y: number): [number, number] => (y < 3500 ? [-450, 1] : [7450, -1]);
+  // the plane of a face from its whole outline (Newell's normal), through its first corner
+  const planeOf = (f: Face): { n: number[]; a: number[] } => {
+    let n = [0, 0, 0];
+    const count = f.length / 3;
+    for (let i = 0; i < count; i++) {
+      const p = [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+      const q = [f[3 * ((i + 1) % count)], f[3 * ((i + 1) % count) + 1], f[3 * ((i + 1) % count) + 2]];
+      n = [n[0] + (p[1] - q[1]) * (p[2] + q[2]), n[1] + (p[2] - q[2]) * (p[0] + q[0]), n[2] + (p[0] - q[0]) * (p[1] + q[1])];
+    }
+    const len = Math.hypot(n[0], n[1], n[2]);
+    return { n: n.map((x) => x / len), a: [f[0], f[1], f[2]] };
+  };
+  const planar = (fs: readonly Face[]): boolean =>
+    fs.every((f) => {
+      const { n, a } = planeOf(f);
+      for (let i = 3; i < f.length; i += 3) {
+        if (Math.abs(n[0] * (f[i] - a[0]) + n[1] * (f[i + 1] - a[1]) + n[2] * (f[i + 2] - a[2])) > 1e-6) return false;
+      }
+      return true;
+    });
+  check(planar([...faces(both, "Dormer Roof"), ...faces(both, "Dormer Wall"), ...faces(both, "Dormer Window"), ...faces(both, "Dormer Glass")]), "every dormer face is planar");
+
+  // the gable's roof planes: their back corners are the valley ends and the ridge end, all on the main
+  // slope; each lies on the dormer's plane to 1e-6 mm
+  const gableRoof = faces(both, "Dormer Roof").filter((f) => f[1] < 3500 && f[1] > 0);
+  check(gableRoof.length === 2, `the gable has its two roof planes (${gableRoof.length})`);
+  for (const f of gableRoof) {
+    const { n, a } = planeOf(f);
+    for (let i = 0; i < f.length / 3; i++) {
+      const q = [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+      if (q[1] > 1000) {
+        check(onMain(q, -450, 1), `a valley or ridge end (${q[0].toFixed(0)}, ${q[1].toFixed(0)}) lies on the main slope to 1e-6 mm`);
+        check(Math.abs(n[0] * (q[0] - a[0]) + n[1] * (q[1] - a[1]) + n[2] * (q[2] - a[2])) < 1e-6, "and on the dormer's plane to 1e-6 mm");
+      }
+    }
+  }
+  // the cheeks: wall faces in a plane of constant x (the two sides), running back up the slope; a window's
+  // reveals are in such planes too, but only 100 mm deep, so the span along y tells them apart
+  const cheeks = faces(both, "Dormer Wall").filter((f) => {
+    const xs = f.filter((_, i) => i % 3 === 0);
+    const ys = f.filter((_, i) => i % 3 === 1);
+    return xs.every((x) => Math.abs(x - xs[0]) < 1e-6) && Math.max(...ys) - Math.min(...ys) > 300;
+  });
+  check(cheeks.length === 4, `the two dormers have four cheeks (${cheeks.length})`);
+  for (const f of cheeks) {
+    const on = Array.from({ length: f.length / 3 }, (_, i) => i).filter((i) => {
+      const p = [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+      const [eaveY, dir] = side(p[1]);
+      return onMain(p, eaveY, dir);
+    }).length;
+    check(on >= 2, "a cheek's bottom corners are on the main slope");
+  }
+  // each solid closed: every directed edge matched by its reverse, once
+  const closed = (fs: readonly Face[]): boolean => {
+    const key = (f: Face, i: number): string => [f[3 * i], f[3 * i + 1], f[3 * i + 2]].map((v) => v.toFixed(3)).join(",");
+    const seen = new Map<string, number>();
+    for (const f of fs) {
+      const n = f.length / 3;
+      for (let i = 0; i < n; i++) {
+        const k = `${key(f, i)}>${key(f, (i + 1) % n)}`;
+        seen.set(k, (seen.get(k) ?? 0) + 1);
+      }
+    }
+    return [...seen.keys()].every((k) => {
+      const [a, b] = k.split(">");
+      return seen.get(k) === 1 && seen.get(`${b}>${a}`) === 1;
+    });
+  };
+  const gableOnly = build({ ...hip, Dormers: "1 | 5000 | 2000 | 1000 | Gable" }, RECT10x7);
+  const shedOnly = build({ ...hip, Dormers: "3 | 5000 | 1800 | 900 | Shed" }, RECT10x7);
+  check(closed([...faces(gableOnly, "Dormer Roof"), ...faces(gableOnly, "Dormer Wall")]), "the gable dormer's roof and wall form a closed solid");
+  check(closed([...faces(shedOnly, "Dormer Roof"), ...faces(shedOnly, "Dormer Wall")]), "the shed dormer's roof and wall form a closed solid");
+  check(volume([...faces(gableOnly, "Dormer Roof"), ...faces(gableOnly, "Dormer Wall")]) > 0 && volume([...faces(shedOnly, "Dormer Roof"), ...faces(shedOnly, "Dormer Wall")]) > 0, "both dormers have volume");
+  // the window's frame bars and pane are each closed boxes
+  check(closed(faces(both, "Dormer Glass")) && closed(faces(gableOnly, "Dormer Window").slice(0, 6)), "the pane and each frame bar are closed boxes");
+
+  // nothing above the ridge; no corner under the roof's underside
+  const ridge = maxZ(faces(both, "Roof"));
+  check(maxZ([...faces(both, "Dormer Roof"), ...faces(both, "Dormer Wall"), ...faces(both, "Dormer Window")]) <= ridge + 1e-6, `the dormers stand below the ridge (${ridge.toFixed(0)} mm)`);
+  const underside = (y: number): [number, number] => [mainZ(y, ...side(y)) - plumb, 0];
+  const low = [...faces(both, "Dormer Wall"), ...faces(both, "Dormer Roof")].flatMap((f) => [0, 1, 2, 3].slice(0, f.length / 3).map((i) => [f[3 * i], f[3 * i + 1], f[3 * i + 2]]));
+  check(low.every((p) => p[2] >= underside(p[1])[0] - 1e-6), "no dormer corner is under the roof's underside");
+
+  // the window: four frame bars and a pane per dormer
+  check(faces(both, "Dormer Window").length === 48 && faces(both, "Dormer Glass").length === 12, "each dormer's window: four frame bars and a pane of glass");
+  const noWindow = build({ ...hip, Dormers: "1 | 5000 | 2000 | 1000 | Gable | 600 | | no" }, RECT10x7);
+  check(!part(noWindow, "Dormer Window") && !part(noWindow, "Dormer Glass") && closed([...faces(noWindow, "Dormer Roof"), ...faces(noWindow, "Dormer Wall")]), "window no: the wall is solid and closed, with no frame or glass");
+
+  // problems, each with its reason
+  const refuses = (given: Record<string, RecordValue>, why: RegExp): boolean => {
+    const msg = roof.problem?.(valuesOf(roof, { ...hip, ...given })) ?? null;
+    return !!msg && why.test(msg);
+  };
+  check(roof.problem?.(valuesOf(roof, { ...hip, Dormers: "1 | 5000 | 2000 | 1000 | Gable; 3 | 5000 | 1800 | 900 | Shed" })) === null, "a Gable and a Shed on two slopes are no problem");
+  check(refuses({ Dormers: "3 | 2000 | 1800 | 900 | Shed" }, /runs past this slope/), "a dormer too close to a hip is refused");
+  check(refuses({ Dormers: "1 | 5000 | 9000 | 900 | Shed" }, /runs past this slope/), "a dormer wider than its slope is refused");
+  check(refuses({ Dormers: "1 | 5000 | 9000 | 1000 | Gable" }, /rises above the roof's ridge/), "a gable dormer too wide for its pitch is refused for rising past the ridge");
+  check(refuses({ Dormers: "1 | 5000 | 2000 | 1000 | Gable; 1 | 5400 | 2000 | 1000 | Gable" }, /overlap/), "two dormers on one slope that overlap are refused");
+  check(refuses({ Dormers: "1 | 5000 | 2000 | 9000 | Gable" }, /above the roof's ridge/), "a dormer rising above the ridge is refused");
+  check(refuses({ Dormers: "1 | 5000 | 2000 | 1000 | Shed", Pitch: 8 }, /shallower/), "a shed dormer on a slope not steeper than its own pitch is refused");
+  check(refuses({ Dormers: "1 | 5000 | 2000 | 100 | Gable" }, /too low for its window/), "a dormer too low for its window is refused");
+  check(refuses({ Dormers: "2 | 5000 | 2000 | 1000 | Gable", Gables: "2, 4" }, /is a gable/), "a dormer on a gable edge is refused");
+  check(refuses({ Dormers: "x | 5000 | 2000 | 1000 | Gable" }, /Dormers names edge x/), "a dormer row that can't be read says so");
+}
 
 console.log(failures ? `${failures} failed` : "all passed");
 if (failures) process.exit(1);

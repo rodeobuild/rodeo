@@ -5,7 +5,8 @@
 // as the Path's corners are: edge n runs from corner n to the next corner.
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
-import { buildRoof, eaveHeightFor, roofProblem, type EaveProfile, type RoofSpec } from "../../../app/roofShapes.ts";
+import { buildRoof, eaveHeightFor, eaveTopFor, roofProblem, type EaveProfile, type Roof, type RoofSpec } from "../../../app/roofShapes.ts";
+import { buildDormers, parseDormers, siteOf, type DormerBuild, type DormerRoof, type DormerSite } from "../dormers.ts";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, material, number, text, type BuildingKind, type Values } from "../kind.ts";
 import { centroid, dist, lerp, offsetRing, planDashes, planLine, planPoly, planText, prism, ringArea, unit, type Face, type PlanItem, type SolidPart } from "../kit.ts";
@@ -86,6 +87,24 @@ function gableNumbers(typed: string, count: number): number[] | null {
 }
 
 /**
+ * The Path's edges (1 from the first corner) with a pitch of their own, from Pitches' rows such as
+ * "2: 50, 4: 20", each pitch in degrees from 5 to 75; null when the text isn't such rows.
+ */
+function pitchRows(typed: string, count: number): Map<number, number> | null {
+  const out = new Map<number, number>();
+  for (const part of typed.split(/[,;\n]+/)) {
+    if (part.trim() === "") continue;
+    const m = /^\s*(\d+)\s*[:=]\s*(\d+(?:\.\d+)?)\s*°?\s*$/.exec(part);
+    if (!m) return null;
+    const k = Number(m[1]);
+    const degrees = Number(m[2]);
+    if (k < 1 || k > count || degrees < 5 || degrees > 75 || out.has(k)) return null;
+    out.set(k, degrees);
+  }
+  return out;
+}
+
+/**
  * The two shortest edges that face each other across the outline (antiparallel, with the other one
  * on the inside of the first and along it), as 1-based Path edge numbers; none when no two face.
  */
@@ -123,6 +142,8 @@ function facingEdges(raw: readonly Pt[]): number[] {
 interface Setup {
   readonly raw: Pt[];
   readonly ring: Pt[];
+  /** the ring edge each Path edge is part of, -1 for none */
+  readonly ringEdge: number[];
   readonly spec: RoofSpec;
 }
 
@@ -133,6 +154,18 @@ function setupOf(v: Values): Setup | string {
   const edges = gableNumbers(v.text("Gables"), raw.length);
   if (!edges) return `Gables takes edge numbers from 1 to ${raw.length}, separated by commas, such as "1, 3".`;
   const gables = new Set(edges.map((k) => ringEdge[k - 1]).filter((e) => e >= 0));
+  const rows = pitchRows(v.text("Pitches"), raw.length);
+  if (!rows) return `Pitches takes rows such as "2: 50, 4: 20": an edge number from 1 to ${raw.length}, a colon and a pitch from 5 to 75 degrees, each edge once.`;
+  // edges that run on from one another are one side of the roof, so they can't take two pitches
+  const slopes = new Map<number, number>();
+  for (const [k, degrees] of rows) {
+    const e = ringEdge[k - 1];
+    if (e < 0) continue;
+    if (gables.has(e)) return `Edge ${k} is a gable, so it has no pitch.`;
+    const radians = (degrees * Math.PI) / 180;
+    if (slopes.has(e) && slopes.get(e) !== radians) return `Edge ${k} runs on from an edge with another pitch: give them the same pitch.`;
+    slopes.set(e, radians);
+  }
   const spec: RoofSpec = {
     eave: EAVE[v.text("Eave")] ?? "square",
     vertical: v.num("FasciaDepth"),
@@ -141,11 +174,12 @@ function setupOf(v: Values): Setup | string {
     outline: ring,
     gables,
     pitch: (v.num("Pitch") * Math.PI) / 180,
+    ...(slopes.size ? { slopes } : {}),
     bearingHeight: v.num("BearingHeight"),
     overhang: v.num("Overhang"),
     gableWall: v.num("GableWall"),
   };
-  return { raw, ring, spec };
+  return { raw, ring, ringEdge, spec };
 }
 
 /** The highest corner of `faces` at a corner of the roof's edge: the top of the eave. */
@@ -168,6 +202,42 @@ function sameList(a: readonly number[], b: readonly number[]): boolean {
   return a.length === b.length && a.every((x, i) => x === b[i]);
 }
 
+/** The dormers Dormers names on this roof, or the reason they can't stand on it. */
+function dormersFor(v: Values, s: Setup, bare: Roof): DormerBuild | string {
+  const rows = parseDormers(v.text("Dormers"), s.raw.length);
+  if (typeof rows === "string") return rows;
+  const sites: DormerSite[] = [];
+  for (const row of rows) {
+    const site = siteOf(row, s.ringEdge[row.edge - 1], s.raw, s.ring);
+    if (typeof site === "string") return site;
+    sites.push(site);
+  }
+  const under: DormerRoof = {
+    ring: s.ring,
+    eaves: bare.eaves,
+    overhang: s.spec.overhang,
+    gables: s.spec.gables,
+    top0: eaveTopFor(s.spec),
+    tanOf: (e) => Math.tan(s.spec.slopes?.get(e) ?? s.spec.pitch),
+    solid: bare.solid,
+    ridge: highest(bare.solid),
+  };
+  return buildDormers(rows, sites, under);
+}
+
+/** The area of a planar face, in mm2. */
+function faceArea(f: Face): number {
+  const p = (i: number): number[] => [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+  let n = [0, 0, 0];
+  const count = f.length / 3;
+  for (let i = 0; i < count; i++) {
+    const a = p(i);
+    const b = p((i + 1) % count);
+    n = [n[0] + (a[1] - b[1]) * (a[2] + b[2]), n[1] + (a[2] - b[2]) * (a[0] + b[0]), n[2] + (a[0] - b[0]) * (a[1] + b[1])];
+  }
+  return Math.hypot(n[0], n[1], n[2]) / 2;
+}
+
 export const roof: BuildingKind = {
   name: "Rodeo Roof",
   label: "Roof",
@@ -181,6 +251,9 @@ export const roof: BuildingKind = {
     choice("Form", "Form", "Hip", ["Hip", "Gable", "Custom"]),
     text("Gables", "Gables", ""),
     number("Pitch", "Pitch", 35, { min: 5, max: 75 }),
+    text("Pitches", "Pitches", ""),
+    text("Dormers", "Dormers", ""),
+    material("DormerWallMat", "Dormer Wall Material", "Render White", { when: (v) => v.text("Dormers").trim() !== "" }),
     length("Overhang", "Overhang", 450),
     length("Thickness", "Thickness", 250),
     length("BearingHeight", "Bearing Height", 2700),
@@ -230,7 +303,10 @@ export const roof: BuildingKind = {
     if (typeof s === "string") return s;
     const why = roofProblem(s.spec);
     if (why) return why;
-    return buildRoof(s.spec) ? null : "This roof can't be worked out: its overhang may be too long for a short edge of the outline, or the outline may cross itself.";
+    const bare = buildRoof(s.spec);
+    if (!bare) return "This roof can't be worked out: its overhang may be too long for a short edge of the outline, or the outline may cross itself.";
+    const dormers = dormersFor(v, s, bare);
+    return typeof dormers === "string" ? dormers : dormers.problem;
   },
   build(v, ctx) {
     const s = setupOf(v);
@@ -244,6 +320,15 @@ export const roof: BuildingKind = {
     const wallFaces = s.spec.gableWall > 0 ? (buildRoof(s.spec)?.solid ?? []).slice(bare.solid.length) : [];
     const solids: SolidPart[] = [{ role: "Roof", material: covering, faces: bare.solid }];
     if (wallFaces.length) solids.push({ role: "Gable Wall", material: v.text("GableWallMat"), faces: wallFaces });
+
+    // the dormers stand on the roof: their roofs in its covering, their walls and cheeks in the wall
+    // material, and the window's frame and glass as a curtain wall's
+    const dormers = dormersFor(v, s, bare);
+    const dormerMaterial: Record<string, string> = { "Dormer Roof": covering, "Dormer Wall": v.text("DormerWallMat"), "Dormer Window": "Aluminium Black", "Dormer Glass": "Glass" };
+    if (typeof dormers === "string") return { plan: [], solids: [] };
+    for (const [role, faces] of Object.entries(dormers.parts)) if (faces.length) solids.push({ role, material: dormerMaterial[role], faces });
+    let dormerRoofArea = 0;
+    for (const f of dormers.parts["Dormer Roof"] ?? []) dormerRoofArea += faceArea(f);
 
     // the fascia and gutter hang outside the eave edges, which are the edges that aren't gables
     const top = eaveTop(bare.solid, eaves);
@@ -275,6 +360,7 @@ export const roof: BuildingKind = {
     const plan: PlanItem[] = [planPoly(eaves, true, { weight: 0.25, fill: materialOf(covering).color, opacity: 0.1 })];
     for (const [a, b] of bare.lines) plan.push(planLine(a, b, { weight: 0.18 }));
     plan.push(planDashes([...s.ring, s.ring[0]], 3 * ctx.scale, 2 * ctx.scale, { weight: 0.13 }));
+    plan.push(...dormers.plan);
     if (v.bool("ShowEdgeNumbers")) {
       s.raw.forEach((p, i) => {
         const q = s.raw[(i + 1) % s.raw.length];
@@ -290,7 +376,7 @@ export const roof: BuildingKind = {
       plan,
       solids,
       data: {
-        RoofArea: ctx.area(planArea / Math.cos(pitch)),
+        RoofArea: ctx.area(bare.area + dormerRoofArea),
         PlanArea: ctx.area(planArea),
         RidgeHeight: ctx.len(highest(bare.solid)),
         EaveHeight: ctx.len(eaveHeightFor(s.spec, pitch, s.spec.bearingHeight, s.spec.overhang)),

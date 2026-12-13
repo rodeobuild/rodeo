@@ -30,6 +30,12 @@ export interface RoofSpec extends RoofSection {
   gables: ReadonlySet<number>;
   /** radians */
   pitch: number;
+  /**
+   * The pitch, radians, of an edge that isn't `pitch`, by the ring's edge number. A slope at pitch p
+   * moves inward at tan(pitch) / tan(p) of the main slope's speed, so every slope stands at the same
+   * height at the same moment of the sweep. Absent: every slope is at `pitch`.
+   */
+  slopes?: ReadonlyMap<number, number>;
   bearingHeight: number;
   overhang: number;
   /** 0 for no wall under a gable */
@@ -42,6 +48,8 @@ export interface Roof {
   /** hips, valleys and ridges in plan */
   lines: [Pt, Pt][];
   solid: Solid;
+  /** the top of the roof, each slope's plan area over the cosine of its pitch */
+  area: number;
 }
 
 /** A band of the slope an edge sweeps between two times. */
@@ -299,6 +307,11 @@ export function bearingHeightFor(s: RoofSection, pitch: number, eave: number, ov
   return eave + eaveRise(s, pitch) + undersideDrop(s, pitch, overhang + s.bearingInset);
 }
 
+/** The roof's top at its eave line, for its main pitch: the Eave Height and the eave's rise above it. */
+export function eaveTopFor(s: RoofSpec): number {
+  return eaveHeightFor(s, s.pitch, s.bearingHeight, s.overhang) + eaveRise(s, s.pitch);
+}
+
 /** Null where no overhang makes those levels, or one less than none. */
 export function overhangFor(s: RoofSection, pitch: number, eave: number, bearing: number): number | null {
   const o = (bearing - eave - eaveRise(s, pitch) + s.thickness / Math.cos(pitch)) / Math.tan(pitch) - s.bearingInset;
@@ -326,6 +339,10 @@ export function roofProblem(s: RoofSpec): string | null {
   if (s.eave === "double" && s.vertical < 0) return "A double cut's vertical can't be less than 0.";
   if (s.outline.length < 3) return "A roof needs an outline of three sides or more.";
   if (s.gables.size >= s.outline.length) return "A roof needs at least one edge that isn't a gable.";
+  for (const [e, p] of s.slopes ?? []) {
+    if (s.gables.has(e)) return "A gable edge has no pitch.";
+    if (!(p > 0) || p >= Math.PI / 2) return "A pitch must be more than 0° and less than 90°.";
+  }
   return null;
 }
 
@@ -353,7 +370,11 @@ export function buildRoof(s: RoofSpec): Roof | null {
   const start = s.eave === "square" ? s.thickness * Math.sin(s.pitch) : s.eave === "horizontal" ? s.thickness / Math.sin(s.pitch) : s.eave === "double" ? (plumb - rise) / tan : 0;
   const fascia = s.eave === "square" ? 0 : s.eave === "horizontal" ? 0 : s.eave === "vertical" ? plumb : rise;
   const cutSlope = s.eave === "square" ? -Math.cos(s.pitch) / Math.sin(s.pitch) : 0;
-  const speed = eaves.map((_, i) => (s.gables.has(i) ? 0 : 1));
+  // time is the height of the roof above the top of the eave, over the main pitch's tangent: a slope at
+  // another pitch covers plan distance d in the time d tan(its pitch) / tan, so all slopes stand at
+  // one height at one time, the underside a plumb thickness under the top everywhere
+  const tanOf = (e: number): number => (s.slopes?.has(e) ? Math.tan(s.slopes.get(e)!) : tan);
+  const speed = eaves.map((_, i) => (s.gables.has(i) ? 0 : tan / tanOf(i)));
   const swept = sweepEdges(eaves, speed, start > 0 ? [start] : []);
   if (!swept) return null;
   const top = (t: number): number => top0 + t * tan;
@@ -388,18 +409,20 @@ export function buildRoof(s: RoofSpec): Roof | null {
     if (s.gables.has(b.before)) side(b.a1, b.a0, b.t1, b.t0);
     if (s.gables.has(b.after)) side(b.b0, b.b1, b.t0, b.t1);
   }
-  if (s.gableWall > 0) for (const i of s.gables) solid.push(...gableWall(s, swept.sweeps, eaves, i, under));
+  if (s.gableWall > 0) for (const i of s.gables) solid.push(...gableWall(s, swept.sweeps, eaves, i, under, (e) => tanOf(e) / tan));
   const raw: [Pt, Pt][] = [...swept.ridges];
   for (const b of swept.sweeps) {
     if (!s.gables.has(b.before)) raw.push([b.a0, b.a1]);
     if (!s.gables.has(b.after)) raw.push([b.b0, b.b1]);
   }
+  let area = 0;
+  for (const b of swept.sweeps) area += Math.abs(signedArea([b.a0, b.b0, b.b1, b.a1])) / Math.cos(s.slopes?.get(b.edge) ?? s.pitch);
   const xs = eaves.map((p) => p.x);
-  return { eaves, lines: joinedLines(raw, (Math.max(...xs) - Math.min(...xs)) * 1e-5 + 1e-6), solid };
+  return { eaves, lines: joinedLines(raw, (Math.max(...xs) - Math.min(...xs)) * 1e-5 + 1e-6), solid, area };
 }
 
 /** The wall under a gable, from the underside's lowest point along the wall up to the underside, its outer face on the outline. */
-function gableWall(s: RoofSpec, sweeps: readonly Sweep[], eaves: readonly Pt[], i: number, under: (t: number) => number): Solid {
+function gableWall(s: RoofSpec, sweeps: readonly Sweep[], eaves: readonly Pt[], i: number, under: (t: number) => number, tanRatio: (edge: number) => number): Solid {
   const n = s.outline.length;
   const a = s.outline[i];
   const b = s.outline[(i + 1) % n];
@@ -430,7 +453,8 @@ function gableWall(s: RoofSpec, sweeps: readonly Sweep[], eaves: readonly Pt[], 
     const mid = along(at((t0 + t1) / 2), { x: -u.y, y: u.x }, 0.5);
     const over = sweeps.find((w) => pointInPolygon(mid, [w.a0, w.b0, w.b1, w.a1]));
     if (!over) continue;
-    const height = (t: number): number => under(Math.max(0, dot(sub(at(t), eaves[over.edge]), inward[over.edge])));
+    // the plan distance in from the eave, turned into the sweep's time for the edge it is under
+    const height = (t: number): number => under(Math.max(0, dot(sub(at(t), eaves[over.edge]), inward[over.edge])) * tanRatio(over.edge));
     profile.push({ x: t0, y: height(t0) }, { x: t1, y: height(t1) });
   }
   if (profile.length < 2) return [];

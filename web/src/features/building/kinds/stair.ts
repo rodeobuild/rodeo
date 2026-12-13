@@ -1,6 +1,6 @@
 // Stair: a real 3D stair in one of six layouts (straight, straight with a landing, L or U turning
 // left or right), with treads, risers, strings (closed or cut, a central spine, or a solid waist),
-// handrails running continuously up each flight, across the landing and round each turn at newels,
+// handrails up each flight to a newel at the landing's back edge, level along the landing and round each turn at newels,
 // glass, bars or spindles, and a plan drawn the way an architect draws one (cut at a height, the part
 // above dashed, a break line, an arrow up). Its origin is the middle of the foot of the first riser;
 // the first flight runs along +x and y is across it, left of travel being +y. A "Right" turn is the
@@ -35,22 +35,30 @@ interface Seg {
   readonly b: P3;
   readonly flight?: { readonly f: Flight; readonly sa: number; readonly sb: number; readonly u: number };
 }
-/** A newel at vertex `v` of a rail side (vertex i is the start of segment i, vertex segs.length the end). */
+/** A newel standing at a plan point, from `base` up to its rails' tops. */
 interface Newel {
-  readonly v: number;
+  readonly p: Pt;
   readonly base: number;
   readonly tag: string;
 }
+/** One rail side: its runs (each a continuous rail, cut where it stops or steps to another height) and its newels. */
 interface Side {
-  readonly segs: readonly Seg[];
+  readonly runs: readonly (readonly Seg[])[];
   readonly newels: readonly Newel[];
   readonly label: "left" | "right";
   readonly on: boolean;
 }
+/** How close (mm, plan) a rail's end must be to a newel's centre to meet it. */
+const AT_NEWEL = 15;
 
 /** What a built stair holds, for its checks: rails and newels (unmirrored), the landing, bays and string ends. */
 export interface StairLayout {
-  readonly rails: readonly { readonly side: "left" | "right"; readonly pts: readonly P3[] }[];
+  /** Each rail run: its points, and for each point the flight it lies on (an index into flights), or -1 on the landing. */
+  readonly rails: readonly { readonly side: "left" | "right"; readonly pts: readonly P3[]; readonly flight: readonly number[] }[];
+  readonly flights: readonly { readonly o: Pt; readonly d: Pt; readonly first: number; readonly back0: number }[];
+  readonly riser: number;
+  readonly going: number;
+  readonly nosing: number;
   readonly newels: readonly { readonly tag: string; readonly p: P3 }[];
   readonly landingZ: number | null;
   readonly landing: { readonly x0: number; readonly x1: number; readonly y0: number; readonly y1: number } | null;
@@ -171,9 +179,12 @@ function layoutOf(v: Values, ctx: Ctx): { built: Built; layout: StairLayout } {
   const concrete = structure === "Concrete";
   const strung = closed || cut;
   const open = v.bool("OpenRisers") || cut;
-  const yMax = isU && landing ? (3 * W) / 2 + FG : W / 2;
+  // an L's landing runs out to the upper flight's first riser: the flight starts on that line, clear of the corner newel
+  const yMax = isU && landing ? (3 * W) / 2 + FG : isL && landing ? W / 2 - RS / 2 + NS / 2 : W / 2;
   /** The rails sit this far in from the side of the stair, on the flights and the landing. */
   const uR = W / 2 - EDGE;
+  /** A turning stair's rails run half a rail in from the side, so the landing's guard sits on its edge line and the flight's rail meets it without a step. */
+  const uT = landing ? W / 2 - RS / 2 : uR;
   /** Closed strings house the treads and risers between them; the rest run the full width. */
   const treadHalf = closed ? W / 2 - S : W / 2;
   const riserHalf = closed ? W / 2 - S : W / 2;
@@ -187,14 +198,16 @@ function layoutOf(v: Values, ctx: Ctx): { built: Built; layout: StairLayout } {
     let frame: Frame;
     let back: number[];
     if (isL) {
-      frame = { o: { x: tL + D - W / 2, y: W / 2 - N - RT }, d: { x: 0, y: 1 }, n: { x: -1, y: 0 } };
+      // the upper flight starts just past the landing's far edge line, clear of the corner newel (its centre EDGE in from the edge, half NewelSize wide)
+      frame = { o: { x: tL + D - W / 2, y: yMax }, d: { x: 0, y: 1 }, n: { x: -1, y: 0 } };
       back = Array.from({ length: count }, (_, i) => i * G);
     } else if (isU) {
-      frame = { o: { x: tL + D, y: W + FG }, d: { x: -1, y: 0 }, n: { x: 0, y: -1 } };
+      frame = { o: { x: tL + N, y: W + FG }, d: { x: -1, y: 0 }, n: { x: 0, y: -1 } };
       back = Array.from({ length: count }, (_, i) => N + i * G);
     } else {
       frame = FRAME0;
-      back = Array.from({ length: count }, (_, i) => (m + i) * G + (D - G));
+      // the upper flight's first riser stands on the landing's far edge, so its first tread starts there too
+      back = Array.from({ length: count }, (_, i) => (m + i) * G + (D - G) + N);
     }
     flights.push({ frame, first: m + 1, last: n, back, base: m * r });
   }
@@ -211,74 +224,86 @@ function layoutOf(v: Values, ctx: Ctx): { built: Built; layout: StairLayout } {
   const fseg = (f: Flight, sa: number, sb: number, u: number): Seg => ({ a: pt(f, sa, u, pitchOf(f, sa) + RH), b: pt(f, sb, u, pitchOf(f, sb) + RH), flight: { f, sa, sb, u } });
   const lseg = (a: P3, b: P3): Seg => ({ a, b });
 
-  /** The rail of one side (u = uS, inner for turns): its runs, joints and newels, in the unmirrored frame. */
-  const railOf = (uS: number, inner: boolean): { segs: Seg[]; newels: Newel[] } => {
+  /**
+   * The rail of one side (u = uS; the left side, uS > 0, is the inner side of a turn), in the unmirrored frame.
+   * A flight's rail ends at a newel on the landing's back edge at its own height: a flight rail is measured above
+   * its pitch line, so it cannot also be at the landing's height there. The landing's rail is level at landing +
+   * RailHeight and starts at that newel, so no rail runs over the landing below guard height and none doubles back.
+   */
+  const railOf = (uS: number): { runs: Seg[][]; newels: Newel[] } => {
+    const inner = uS > 0;
+    const flat = landing ? m * r - TT : 0;
+    const bottom: Newel = { p: { x: 0, y: uS }, base: 0, tag: "end" };
     if (!landing) {
-      return { segs: [fseg(F1, F1.back[0], topS(F1), uS)], newels: [{ v: 0, base: 0, tag: "end" }, { v: 1, base: H - 250, tag: "end" }] };
+      const run = [fseg(F1, F1.back[0], topS(F1), uS)];
+      return { runs: [run], newels: [bottom, { p: planOf(run[0].b), base: H - 250, tag: "end" }] };
     }
-    const s1 = sAtZ(F1, m * r);
     const s2 = sAtZ(F2, m * r);
-    const flat = m * r - TT;
+    const J2 = pt(F2, s2, uS, zl);
+    const up = fseg(F2, s2, topS(F2), uS);
+    const top: Newel = { p: planOf(up.b), base: H - 250, tag: "end" };
+    const at = (p: P3, tag: string): Newel => ({ p: planOf(p), base: flat, tag });
     if (config === "Straight with Landing") {
-      const J1 = pt(F1, s1, uS, zl), J2 = pt(F2, s2, uS, zl);
-      return {
-        segs: [fseg(F1, F1.back[0], s1, uS), lseg(J1, J2), fseg(F2, s2, topS(F2), uS)],
-        newels: [
-          { v: 0, base: 0, tag: "end" },
-          { v: 1, base: flat, tag: "landing" },
-          { v: 2, base: flat, tag: "landing" },
-          { v: 3, base: H - 250, tag: "end" },
-        ],
-      };
+      // the back newel sits a rail's depth in from the landing's back edge, the far one where the upper flight starts
+      const sJ = tL + EDGE;
+      const run1 = [fseg(F1, F1.back[0], sJ, uS)];
+      // the far newel stands on the landing, half its width in from the edge, so it clears the upper flight's first riser
+      const P: P3 = pt(F1, tL + D + N - NS / 2, uS, zl);
+      const run2 = [lseg(pt(F1, sJ, uS, zl), P), lseg(P, J2), up];
+      return { runs: [run1, run2], newels: [bottom, at(run1[0].b, "landing"), at(P, "landing"), top] };
     }
     if (isL) {
-      // one corner newel on each side: the inner corner, and the outer corner round the landing's far edge
-      const J1 = pt(F1, s1, uS, zl), J2 = pt(F2, s2, uS, zl);
-      const C: P3 = [J2[0], J1[1], zl];
-      return {
-        segs: [fseg(F1, F1.back[0], s1, uS), lseg(J1, C), lseg(C, J2), fseg(F2, s2, topS(F2), uS)],
-        newels: [
-          { v: 0, base: 0, tag: "end" },
-          { v: 2, base: flat, tag: inner ? "inner corner" : "outer corner" },
-          { v: 4, base: H - 250, tag: "end" },
-        ],
-      };
+      // both rails of an L turn at the back of the landing: the inner one at the inner corner, where the upper flight's inner rail starts
+      /** The inner corner: where the upper flight's inner rail line (u = uT, from its frame origin) crosses the lower flight's rail. */
+      const xC = tL + D - W / 2 - uT;
+      if (inner) {
+        // the corner newel stands on the flight's rail end; the upper flight's rail runs level from it to where that flight rises
+        const run1 = [fseg(F1, F1.back[0], xC, uS)];
+        const P: P3 = [xC, pt(F1, xC, uS, zl)[1], zl];
+        return { runs: [run1, [lseg(P, J2), up]], newels: [bottom, at(P, "inner corner"), top] };
+      }
+      // the outer rail runs along the landing's far edge line (half a rail in), turns back onto the upper flight's outer rail, with a newel at each corner
+      const xE = tL + D + N - RS / 2;
+      const A = pt(F1, xC, uS, zl), O1: P3 = [xE, A[1], zl], O2: P3 = [xE, yMax - NS / 2, zl], C: P3 = [J2[0], yMax - NS / 2, zl];
+      const run1 = [fseg(F1, F1.back[0], xC, uS)];
+      return { runs: [run1, [lseg(A, O1), lseg(O1, O2), lseg(O2, C), lseg(C, J2), up]], newels: [bottom, at(run1[0].b, "outer back"), at(O1, "outer corner"), at(O2, "outer corner"), top] };
     }
     if (inner) {
-      // one shared newel between the two flights at the landing, the inner rails of both meet it
-      const J1 = pt(F1, s1, uS, zl), J2 = pt(F2, s2, uS, zl);
-      const NI: P3 = [(J1[0] + J2[0]) / 2, (W + FG) / 2, zl];
-      return {
-        segs: [fseg(F1, F1.back[0], s1, uS), lseg(J1, NI), lseg(NI, J2), fseg(F2, s2, topS(F2), uS)],
-        newels: [
-          { v: 0, base: 0, tag: "end" },
-          { v: 2, base: flat, tag: "shared inner" },
-          { v: 4, base: H - 250, tag: "end" },
-        ],
-      };
+      // the well of a U: each flight's inner rail ends at its own newel, and nothing crosses the landing's walking area
+      const sJ = tL + NS / 2;
+      const run1 = [fseg(F1, F1.back[0], sJ, uS)];
+      const P = pt(F2, N - NS / 2, uS, zl);
+      return { runs: [run1, [lseg(P, J2), up]], newels: [bottom, at(run1[0].b, "inner back"), at(P, "inner far"), top] };
     }
-    // the outer rail goes round the landing's far edge with a newel at each corner
-    const J1 = pt(F1, s1, uS, zl), J2 = pt(F2, s2, uS, zl);
-    const xE = tL + D + N - EDGE;
-    const O1: P3 = [xE, J1[1], zl], O2: P3 = [xE, J2[1], zl];
-    return {
-      segs: [fseg(F1, F1.back[0], s1, uS), lseg(J1, O1), lseg(O1, O2), lseg(O2, J2), fseg(F2, s2, topS(F2), uS)],
-      newels: [
-        { v: 0, base: 0, tag: "end" },
-        { v: 2, base: flat, tag: "outer corner" },
-        { v: 3, base: flat, tag: "outer corner" },
-        { v: 5, base: H - 250, tag: "end" },
-      ],
-    };
+    // the outer rail goes round the landing's far edge with a newel at each corner, and back to its own newel at the back
+    const sJ = tL + EDGE;
+    const run1 = [fseg(F1, F1.back[0], sJ, uS)];
+    // the guard runs on the landing's far edge line (half a rail in) and the side edges' rail lines, with a newel at each corner
+    const xE = tL + D + N - RS / 2;
+    const A = pt(F1, sJ, uS, zl), O1: P3 = [xE, A[1], zl], O2: P3 = [xE, J2[1], zl];
+    return { runs: [run1, [lseg(A, O1), lseg(O1, O2), lseg(O2, J2), up]], newels: [bottom, at(run1[0].b, "outer back"), at(O1, "outer corner"), at(O2, "outer corner"), top] };
   };
 
   const sides: Side[] = [];
   {
-    const l = railOf(uR, true);
-    sides.push({ segs: l.segs, newels: l.newels, label: "left", on: v.bool("RailLeft") });
-    const rr = railOf(-uR, false);
-    sides.push({ segs: rr.segs, newels: rr.newels, label: "right", on: v.bool("RailRight") });
+    const l = railOf(uT);
+    sides.push({ runs: l.runs, newels: l.newels, label: "left", on: v.bool("RailLeft") });
+    const rr = railOf(-uT);
+    sides.push({ runs: rr.runs, newels: rr.newels, label: "right", on: v.bool("RailRight") });
   }
+  /** The plan point of a 3D point. */
+  function planOf(p: P3): Pt {
+    return { x: p[0], y: p[1] };
+  }
+  /** Whether a plan point stands at a newel. */
+  const newelAt = (nw: readonly Newel[], p: Pt): Newel | undefined => nw.find((q) => Math.hypot(q.p.x - p.x, q.p.y - p.y) <= AT_NEWEL);
+  /** A newel's top: the highest rail end that meets it, plus half the rail, so the newel stands above its rails. */
+  const newelTop = (sd: Side, nw: Newel): number => {
+    let top = -Infinity;
+    for (const run of sd.runs) for (const g of run) for (const q of [g.a, g.b]) if (Math.hypot(q[0] - nw.p.x, q[1] - nw.p.y) <= AT_NEWEL) top = Math.max(top, q[2]);
+    if (!Number.isFinite(top)) throw new Error("a newel stands where no rail meets it");
+    return top;
+  };
 
   const solids = new Map<string, SolidPart>();
   const put = (role: string, material: string, faces: readonly Face[]): void => {
@@ -402,32 +427,42 @@ function layoutOf(v: Values, ctx: Ctx): { built: Built; layout: StairLayout } {
 
   // handrails, newels, infill, and their plan
   const newelsOut: { tag: string; p: P3 }[] = [];
-  const rails: { side: "left" | "right"; pts: P3[] }[] = [];
+  const rails: { side: "left" | "right"; pts: P3[]; flight: number[] }[] = [];
+  /** The flight a rail point lies on: the one of the segment that leads to it (-1 on the landing). */
+  const flightOf = (segs: readonly Seg[], k: number): number => {
+    const g = k > 0 ? segs[k - 1] : segs[0];
+    return g.flight ? flights.indexOf(g.flight.f) : -1;
+  };
   let bays = 0;
   let glassPanels = 0;
   let spindleSpacing = 0;
   for (const sd of sides) {
     if (!sd.on) continue;
-    const verts: P3[] = [sd.segs[0].a, ...sd.segs.map((g) => g.b)];
-    rails.push({ side: sd.label, pts: verts });
-    put("Handrail", v.text("RailMat"), bar(verts, RS, RS));
-    plan.push(planPoly(verts.map((p) => ({ x: p[0], y: SG * p[1] })), false, { weight: 0.13 }));
-    const newelV = new Set(sd.newels.map((nw) => nw.v));
-    // a bay runs between two newels; its glass is one panel however many runs it crosses
-    const bayOf = (i: number): number => [...newelV].filter((x) => x <= i).length;
-    const glassBays = new Set<number>();
-    for (const nw of sd.newels) {
-      const p = verts[nw.v];
-      put("Newel", v.text("RailMat"), prism(rectRing(p[0] - NS / 2, p[1] - NS / 2, p[0] + NS / 2, p[1] + NS / 2), nw.base, p[2] + RS / 2));
-      newelsOut.push({ tag: nw.tag, p });
+    const runs = sd.runs.map((run) => ({ segs: run, verts: [run[0].a, ...run.map((g) => g.b)] }));
+    for (const rn of runs) {
+      rails.push({ side: sd.label, pts: rn.verts, flight: rn.verts.map((_, k) => flightOf(rn.segs, k)) });
+      put("Handrail", v.text("RailMat"), bar(rn.verts, RS, RS));
+      plan.push(planPoly(rn.verts.map((p) => ({ x: p[0], y: SG * p[1] })), false, { weight: 0.13 }));
     }
-    bays += Math.max(0, newelV.size - 1);
-    const uSide = sd.label === "left" ? uR : -uR;
+    const glassBays = new Set<string>();
+    for (const nw of sd.newels) {
+      const top = newelTop(sd, nw);
+      put("Newel", v.text("RailMat"), prism(rectRing(nw.p.x - NS / 2, nw.p.y - NS / 2, nw.p.x + NS / 2, nw.p.y + NS / 2), nw.base, top + RS / 2));
+      newelsOut.push({ tag: nw.tag, p: [nw.p.x, nw.p.y, top] });
+    }
+    const uSide = sd.label === "left" ? uT : -uT;
     const sg = Math.sign(uSide);
-
-    sd.segs.forEach((seg, i) => {
-      const tA = newelV.has(i) ? NS / 2 : 0;
-      const tB = newelV.has(i + 1) ? NS / 2 : 0;
+    runs.forEach((rn, ri) => {
+      // the vertices of a run that stand at a newel; a bay runs between two of them
+      const atV = rn.verts.map((p) => newelAt(sd.newels, planOf(p)) !== undefined);
+      bays += Math.max(0, atV.filter(Boolean).length - 1);
+      // a bay's glass is one panel however many runs cross it
+      const bayOf = (j: number): string => `${ri}:${atV.slice(0, j + 1).filter(Boolean).length}`;
+      rn.segs.forEach((seg, j) => {
+      // a bay stops half a newel short of each newel it meets; on a turning stair, half a spindle more, so a spindle at its end clears the newel's face
+      const cl = landing ? SPINDLE / 2 : 0;
+      const tA = atV[j] ? NS / 2 + cl : 0;
+      const tB = atV[j + 1] ? NS / 2 + cl : 0;
       if (seg.flight) {
         const { f, sa, sb, u } = seg.flight;
         const a = sa + tA, b = sb - tB;
@@ -436,7 +471,7 @@ function layoutOf(v: Values, ctx: Ctx): { built: Built; layout: StairLayout } {
           const bottom = (p: Pt): number => pitchOf(f, p.x) + GLASS_GAP;
           const top = (p: Pt): number => pitchOf(f, p.x) + RH - RS / 2 - GLASS_GAP;
           put("Glass", "Glass", toWorld(slopedPrism(rectRing(a, u - GLASS / 2, b, u + GLASS / 2), bottom, top), f.frame));
-          glassBays.add(bayOf(i));
+          glassBays.add(bayOf(j));
         } else if (infill === "Horizontal Bars") {
           for (const fr of [0.3, 0.6]) put("Infill Bar", v.text("InfillMat"), bar([pt(f, a, u, pitchOf(f, a) + RH * fr), pt(f, b, u, pitchOf(f, b) + RH * fr)], SPINDLE, SPINDLE));
         } else if (infill === "Spindles" && closed) {
@@ -491,7 +526,7 @@ function layoutOf(v: Values, ctx: Ctx): { built: Built; layout: StairLayout } {
           { x: a0[0] - nrm[0], y: a0[1] - nrm[1] },
         ];
         put("Glass", "Glass", prism(ccw(ring), m * r + GLASS_GAP, zl - RS / 2 - GLASS_GAP));
-        glassBays.add(bayOf(i));
+        glassBays.add(bayOf(j));
       } else if (infill === "Horizontal Bars") {
         for (const fr of [0.3, 0.6]) put("Infill Bar", v.text("InfillMat"), bar([[a0[0], a0[1], m * r + RH * fr], [b0[0], b0[1], m * r + RH * fr]], SPINDLE, SPINDLE));
       } else if (infill === "Spindles") {
@@ -499,9 +534,12 @@ function layoutOf(v: Values, ctx: Ctx): { built: Built; layout: StairLayout } {
         spindleSpacing = Math.max(spindleSpacing, lenT / (count - 1));
         for (let k = 0; k < count; k++) {
           const x = a0[0] + ((b0[0] - a0[0]) * k) / (count - 1), y = a0[1] + ((b0[1] - a0[1]) * k) / (count - 1);
+          // a spindle stands on the landing's top only: past its edge the link runs over a flight's treads, which are higher, so it has no spindle there
+          if (landing && (x < Lx0 + SPINDLE / 2 || x > Lx1 - SPINDLE / 2 || y < Ly0 + SPINDLE / 2 || y > Ly1 - SPINDLE / 2)) continue;
           put("Spindle", v.text("InfillMat"), prism(rectRing(x - SPINDLE / 2, y - SPINDLE / 2, x + SPINDLE / 2, y + SPINDLE / 2), m * r, zl - RS / 2));
         }
       }
+      });
     });
     glassPanels += glassBays.size;
   }
@@ -563,6 +601,10 @@ function layoutOf(v: Values, ctx: Ctx): { built: Built; layout: StairLayout } {
     },
     layout: {
       rails,
+      flights: flights.map((fl) => ({ o: fl.frame.o, d: fl.frame.d, first: fl.first, back0: fl.back[0] })),
+      riser: r,
+      going: G,
+      nosing: N,
       newels: newelsOut,
       landingZ: landing ? m * r : null,
       landing: landing ? { x0: Lx0, x1: Lx1, y0: Ly0, y1: Ly1 } : null,

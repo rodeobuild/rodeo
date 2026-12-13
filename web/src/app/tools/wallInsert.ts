@@ -6,6 +6,9 @@ import type { ObjectInfo, Pt, RecordValue } from "@rodeo.build/vwx";
 import { DOOR_CONFIGS, WINDOW_CONFIGS, type Pt as PlanPt } from "../doorWindowShapes.ts";
 import { buildFrom, DOOR, getterOf, type Kind } from "../doorWindowDraw.ts";
 import { placeInWall } from "../doorWindow.ts";
+import { placeInCurvedWall } from "../../features/building/curvedDoors.ts";
+import { buildingOf } from "../../features/building/engine.ts";
+import { curvedWall } from "../../features/building/kinds/curvedWall.ts";
 import { attempt, setSelection } from "../commands.ts";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
@@ -117,6 +120,13 @@ export class WallInsertTool extends BaseTool {
   }
 
   down(p: PointerInfo): void {
+    const curved = this.curvedAt(p.screen);
+    if (curved) {
+      // a curved wall takes the door or window on its arc, facing the side clicked
+      const r = attempt(`Insert ${this.plugin}`, (s) => placeInCurvedWall(s, this.plugin, curved, p.pos, this.values()));
+      if (r) setSelection([r.value]);
+      return;
+    }
     const wall = this.wallAt(p.screen);
     if (!wall) {
       if (this.pickWith(p.screen, (o) => this.isPlugin(o))) toast(this.id === "door" ? "The Door tool sets a door in a wall: click a wall." : "The Window tool sets a window in a wall: click a wall.", "info");
@@ -224,6 +234,16 @@ export class WallInsertTool extends BaseTool {
     const hit = this.pickWith(screen, (o) => {
       const unit = this.unit(o);
       return unit !== null && store.session?.doc.object(unit)?.type === WALL;
+    });
+    return hit ? this.unit(hit) : null;
+  }
+
+  /** The curved wall of the active layer (or of the group being edited) whose drawing is under `screen`, else null. */
+  private curvedAt(screen: Pt): string | null {
+    const hit = this.pickWith(screen, (o) => {
+      const unit = this.unit(o);
+      const s = store.session;
+      return unit !== null && !!s && buildingOf(s, unit)?.kind.name === curvedWall.name;
     });
     return hit ? this.unit(hit) : null;
   }

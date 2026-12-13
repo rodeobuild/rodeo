@@ -27,6 +27,7 @@ import {
   type Kind,
   type PartShape,
 } from "./doorWindowDraw.ts";
+import { doorHooks } from "../features/building/curvedDoors.ts";
 import { store } from "./state.ts";
 import { errorMessage } from "./toast.ts";
 import { nearColour } from "./siteModel.ts";
@@ -113,7 +114,18 @@ export function redraw(s: EditSession, id: string): void {
 }
 
 /** what runs on each door or window placed, inside its placing's undo step (the numbering of a new one, say) */
-export const onPlaced: ((s: EditSession, id: string, kind: Kind) => void)[] = [];
+export const onPlaced = doorHooks.placed;
+
+/** Flips of a door or window that isn't set in a straight wall (features/building/curvedDoors.ts turns one in a curved wall); each returns true when it did it. */
+export const onFlipFree = doorHooks.flips;
+// the drawing a door or window placed in a curved wall gets (curvedDoors.ts places them)
+doorHooks.redraw = redraw;
+
+/** Turns a door or window round in its wall, or as its own hooks turn it when it is set in none. */
+function flipIn(s: EditSession, id: string, way: "along" | "across"): void {
+  for (const hook of onFlipFree) if (hook(s, id, way)) return;
+  s.flipWallInsert(id, way);
+}
 
 /**
  * Sets a door or window in the straight wall `wallId`, its origin where `at` lies along the wall: its hole is cut and the
@@ -205,8 +217,8 @@ function driverFor(kind: Kind): PluginDriver {
       apply(new Map());
     },
     press(id, widget) {
-      if (widget === FLIP_SIDE) attempt("Flip Side", (s) => s.flipWallInsert(id, "across"));
-      else if (widget === FLIP_HINGE) attempt("Flip Hinge", (s) => s.flipWallInsert(id, "along"));
+      if (widget === FLIP_SIDE) attempt("Flip Side", (s) => flipIn(s, id, "across"));
+      else if (widget === FLIP_HINGE) attempt("Flip Hinge", (s) => flipIn(s, id, "along"));
     },
   };
 }

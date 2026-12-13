@@ -55,7 +55,11 @@ With the **Curved Wall** tool, click the wall's start, a point it passes through
 
 Object Info sets its build-up or its own layers, its height and bottom, **Flip Sides**, and **Openings**: holes through every layer, typed as rows of "at | width | height | sill" separated by semicolons, where "at" is the distance along the wall's centre line to the opening's middle. An opening with no sill is a doorway, drawn as a gap in plan; one with a sill is a window, drawn with its glass line. Length, radius, angle, thickness, area and volume are shown. The **Reshape** tool and the 3D handles move its three points.
 
-**Limits:** a curved wall isn't joined to the walls it meets, and the Door and Window tools don't set doors in it: type an opening and place a door or window beside it. Vectorworks sees it as a plug-in object with its plan and solids as drawn.
+With the **Door** or **Window** tool, a click on the curved wall sets the door or window there: it stands on the arc where you click, turned to the wall's direction, and faces the side you clicked. Its opening is cut through every layer, and it is an object of its own, with its Mark and schedule entry as in a straight wall. The wall's row for it names it (a fifth column, its id), so they stay together: resizing the door moves the opening, dragging it along the arc (by its leaf or swing: its mark's label opens for typing) moves the row, deleting the door closes the wall up there, moving or reshaping the wall moves its doors with it, and deleting the wall deletes its doors. Undo turns each of these back as one step. The opening has radial sides and the door is drawn straight, so at a 2 m radius a 900 mm door's middle sits about 50 mm inside the centre line, within the wall's thickness.
+
+A curved wall joins the walls it meets, as you draw or move them. Where its end meets a straight wall, at a corner or along its side, the curved end is cut along the straight wall's near face, and at a corner the straight wall's end moves out to the curved wall's corner. A straight wall whose end comes to a curved wall's side is moved so its end touches that face (the curved wall is not cut; the gap left is under 10 mm for a 200 mm wall on a radius of 2 m or more). Two curved walls that meet end to end are cut along one line, so the corner closes. Moving a wall away takes its join back, and Undo turns a join back with the edit that made it.
+
+**Limits:** walls join when an end is within 40 mm of the other wall, so snap to it. A curved end that meets another curved wall's side is left as a plain square end. A door or window in a curved wall needs the wall's Bottom at 0, and can't be flipped by its hinge (Flip Side turns it round). Vectorworks sees it as a plug-in object with its plan and solids as drawn.
 
 ### Changing walls and objects in the 3D view
 
@@ -301,14 +305,16 @@ The roof stays editable. Selected, its Object Info sets:
 
 - **Form**: Hip, Gable (gables on the two short ends that face each other), or Custom, with **Gables** listing the gable edges by number ("1, 3"). **Show Edge Numbers** writes each edge's number on the plan.
 - **Pitch**, **Overhang**, **Thickness**, **Bearing Height** and **Bearing Inset**.
+- **Pitches**: a pitch for a side that isn't the Pitch, as rows such as "2: 50, 4: 20" (edge numbers as Show Edge Numbers shows them, 5 to 75 degrees). Every eave stays at the Eave Height; the Bearing Height and overhang are worked out from the main Pitch, so a steeper side's bearing sits differently, and its roof is thinner across the slope, as the thickness is measured down.
+- **Dormers**: one row per dormer, as "1 | 5000 | 2000 | 1000 | Gable": the Path edge, its centre in mm along that edge from its first corner, the width, the height of the front wall from the roof at its foot, and the form, Gable or Shed. Optional, in order: the setback (600 mm: how far the front wall stands back from the eave line), the pitch (a Gable takes its slope's, a Shed 10 degrees) and the window (yes, the default, or no). A Gable dormer's ridge runs back up the slope; a Shed dormer's plane meets the slope along a level line higher up. A dormer sits on one slope, clear of its hips and valleys and under the ridge, and dormers on one slope can't overlap. Its window is 60% of the width, framed and glazed; the walls and cheeks take the **Dormer Wall Material**.
 - **Eave**: Square, Vertical, Horizontal or Double.
 - A gable wall and its material, the roof's covering, and a fascia and gutter along the eaves.
 
-It shows the roof's sloping area, its area in plan, and the heights of its ridge and eave. The **Reshape** tool and the 3D handles move the corners of the outline it stands on, and the hips, valleys and ridge follow.
+It shows the roof's sloping area (dormer roofs included), its area in plan, and the heights of its ridge and eave. Edge numbers in Pitches and Dormers follow the outline's corners: change the number of corners and they name other edges, as Gables does. The **Reshape** tool and the 3D handles move the corners of the outline it stands on, and the hips, valleys and ridge follow.
 
 The **Roof** tool draws one straight off: drag a rectangle or click the corners of the outline. **AEC › Roof from Selection** makes one over the selected walls or closed shapes with the tool's settings.
 
-**Limits:** every slope has the one pitch. Dormers and skylights aren't made. Vectorworks sees the roof as a plug-in object with its plan and solid as drawn.
+**Limits:** the roof is not opened under a dormer yet, and a dormer's roof has no overhang yet. Skylights aren't made. Vectorworks sees the roof as a plug-in object with its plan and solid as drawn.
 
 ### Roof Face
 

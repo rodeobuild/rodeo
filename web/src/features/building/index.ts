@@ -6,7 +6,7 @@
 // building objects in it can edit them.
 
 import { attempt, setSelection } from "../../app/commands.ts";
-import { appContext, onReady, registerContextRows, registerMenu, registerShapeObject } from "../../app/ext.ts";
+import { appContext, followEdits, onDocument, onReady, registerContextRows, registerMenu, registerShapeObject } from "../../app/ext.ts";
 import type { Row } from "../../app/menu.ts";
 import { whyIn } from "../../app/menuReasons.ts";
 import { store, type ToolId } from "../../app/state.ts";
@@ -22,9 +22,23 @@ import "./wallTypesUi.ts";
 import "./grips3d.ts";
 import "./paint/index.ts";
 import { BuildingTool, chooseBuilding, editSettings } from "./tool.ts";
+import { keepCurvedDoors, watchCurvedDoors } from "./curvedDoors.ts";
+import { keepCurvedJoins, keepCurvedMitres, keepSideJoins } from "./curvedJoins.ts";
 
 /** Vectorworks' wall object type */
 const WALL = 68;
+
+// A door or window in a curved wall is kept in step with it after each edit, in the same undo step (curvedDoors.ts)
+onDocument((session) => {
+  if (session) watchCurvedDoors(session);
+});
+followEdits((s) => {
+  let notes: string[] = [];
+  s.followOn(() => {
+    notes = [...keepCurvedDoors(s), ...keepCurvedJoins(s), ...keepCurvedMitres(s), ...keepSideJoins(s)];
+  });
+  for (const note of notes) toast(note);
+});
 
 /** The Building Shell tools that place a kind each; the rest go through the general tool ("building"). */
 const TOOLS: readonly (readonly [ToolId, string])[] = [

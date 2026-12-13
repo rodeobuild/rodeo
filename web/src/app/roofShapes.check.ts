@@ -190,4 +190,65 @@ for (const eave of ["square", "vertical", "horizontal", "double"] as EaveProfile
   assert.ok(buildRoof(spec(o)));
 }
 
+// Slopes at two pitches. Edges 0 and 2 (the 8000 mm sides) are at 45 degrees, edges 1 and 3 (the 6000
+// mm sides) at 30, the main pitch 35. Each slope stands at one height H above the eave top, so a slope
+// at pitch p reaches plan distance H / tan p from its eave. Over the 8000 x 6000 rectangle the top is
+// min(dist_y, tan 30 * dist_x) with dist_y = min(y, 6000 - y) and dist_x = min(x, 8000 - x): the 30
+// degree slopes meet first, at x = 4000, where H = 4000 tan 30 = 2309.4 mm, and along that ridge the 45
+// degree slopes stand at dist_y >= 2309.4, so the ridge runs from y = 2309.4 to y = 3690.6 at x = 4000.
+{
+  const deg = (d: number): number => (d * Math.PI) / 180;
+  const RIDGE = 4000 / Math.sqrt(3);
+  const slopes = new Map([[0, deg(45)], [2, deg(45)], [1, deg(30)], [3, deg(30)]]);
+  const s = spec(rect(8000, 6000), { slopes, pitch: deg(35), bearingHeight: 3000, overhang: 0, eave: "vertical", thickness: 200 });
+  const r = buildRoof(s);
+  assert.ok(r, "the mixed roof builds");
+  const top0 = eaveHeightFor(s, deg(35), 3000, 0) + 200 / Math.cos(deg(35));
+  near(heights(r.solid).high, top0 + RIDGE, 1e-3);
+  // the ridge: at x = 4000, from y = 2309.4 to 3690.6
+  const ridge = r.lines.find(([a, b]) => Math.abs(a.x - 4000) < 1e-3 && Math.abs(b.x - 4000) < 1e-3);
+  assert.ok(ridge, "the ridge runs across the middle of the 8 m length");
+  const ys = [ridge![0].y, ridge![1].y].sort((p, q) => p - q);
+  near(ys[0], RIDGE, 1e-3);
+  near(ys[1], 6000 - RIDGE, 1e-3);
+  // every face is planar, and each slope's tilt, from its face normal, is its pitch within 0.01 degrees
+  const tilts = new Set<string>();
+  for (const f of r.solid) {
+    const p = (i: number): number[] => [f[3 * i], f[3 * i + 1], f[3 * i + 2]];
+    const n = f.length / 3;
+    const a = p(0), b = p(1), c = p(2);
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], w = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    let nx = u[1] * w[2] - u[2] * w[1], ny = u[2] * w[0] - u[0] * w[2], nz = u[0] * w[1] - u[1] * w[0];
+    const len = Math.hypot(nx, ny, nz);
+    nx /= len; ny /= len; nz /= len;
+    for (let i = 3; i < n; i++) {
+      const q = p(i);
+      assert.ok(Math.abs(nx * (q[0] - a[0]) + ny * (q[1] - a[1]) + nz * (q[2] - a[2])) < 1e-3, "every face is planar");
+    }
+    if (Math.abs(nz) > 1e-6 && Math.abs(nz) < 0.999) tilts.add((Math.acos(Math.abs(nz)) * 180 / Math.PI).toFixed(2));
+  }
+  assert.deepEqual([...tilts].sort(), ["30.00", "45.00"], `slopes are at 45 and 30 degrees (${[...tilts]})`);
+  // closed: every directed edge of a face is matched by the reverse edge of another face
+  const key = (p: number[]): string => p.map((v) => v.toFixed(3)).join(",");
+  const seen = new Map<string, number>();
+  for (const f of r.solid) {
+    const n = f.length / 3;
+    for (let i = 0; i < n; i++) {
+      const k = `${key([f[3 * i], f[3 * i + 1], f[3 * i + 2]])}>${key([f[3 * ((i + 1) % n)], f[3 * ((i + 1) % n) + 1], f[3 * ((i + 1) % n) + 2]])}`;
+      seen.set(k, (seen.get(k) ?? 0) + 1);
+    }
+  }
+  for (const k of seen.keys()) {
+    const [a, b] = k.split(">");
+    assert.equal(seen.get(k), 1, `edge ${k} is used once`);
+    assert.ok(seen.has(`${b}>${a}`), `edge ${k} has its reverse`);
+  }
+  // the roof area, each slope over the cosine of its pitch. The hips run from the corners (0, 0) to
+  // (4000, 2309.4) and so on, so the 45 degree slopes are the triangles on the 8 m sides, 16e6 / sqrt 3
+  // each in plan, and the 30 degree slopes the rest: 24e6 - 16e6 / sqrt 3 each, the two of them.
+  const plan45 = 16e6 / Math.sqrt(3);
+  const area = 2 * plan45 / Math.cos(deg(45)) + 2 * (24e6 - plan45) / Math.cos(deg(30));
+  near(r.area, area, 1e-6 * area);
+}
+
 console.log("all checks passed");
