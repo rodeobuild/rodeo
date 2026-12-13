@@ -78,6 +78,28 @@ fn plugin_gated(doc: &Doc, i: usize, light_plugins: &[String]) -> R<bool> {
     Ok(has_gated_under(&doc.tree, i))
 }
 
+/// Why plugin_gated holds for plug-in `i`, as the hand-over's reason: a site model, a light, or the first gated record under it.
+fn plugin_reason(doc: &Doc, i: usize, light_plugins: &[String]) -> R<String> {
+    let name = doc.plugin_name(i)?;
+    if let Some(name) = name.as_deref() {
+        if name == SITE_MODEL {
+            return Ok(format!("plug-in {SITE_MODEL} (a site model)"));
+        }
+        if light_plugins.iter().any(|p| p == name) {
+            return Ok("plug-in light".to_string());
+        }
+    }
+    let t = &doc.tree;
+    let mut stack: Vec<usize> = t.children(i).to_vec();
+    while let Some(c) = stack.pop() {
+        if GATED_TYPES.contains(&t.ty(c)) {
+            return Ok(format!("plug-in holding record type {}", t.ty(c)));
+        }
+        stack.extend_from_slice(t.children(c));
+    }
+    Ok("plug-in".to_string())
+}
+
 /// The sheet layer kind (LayerInfo.kind), for which the gather lists the viewports.
 const SHEET: &str = "sheet";
 
@@ -126,19 +148,19 @@ impl Visit {
 }
 
 /// A list the index hands over (a marker in place of an object the module leaves to the TypeScript) is the TypeScript's.
-fn no_markers(list: &[Value]) -> R<()> {
-    if list.iter().any(|o| matches!(o.get("handOver"), Value::Bool(true))) {
-        return Err(handed("an object list the module hands over"));
+fn no_markers(list: &[Value], what: &str) -> R<()> {
+    match list.iter().find(|o| matches!(o.get("handOver"), Value::Bool(true))) {
+        Some(o) => Err(handed(&format!("{what} hands over an object of type {}", o.get("type").as_f64().unwrap_or(-1.0)))),
+        None => Ok(()),
     }
-    Ok(())
 }
 
-/// The error of a list the index couldn't give: a hand-over keeps its message, anything else is the TypeScript's to say.
-fn list_error(e: &str) -> String {
+/// The error of a list the index couldn't give: a hand-over keeps its reason, anything else is the TypeScript's to say.
+fn list_error(e: &str, what: &str) -> String {
     if e.contains("to_typescript") {
         e.to_string()
     } else {
-        handed("a list failed in the module")
+        handed(&format!("{what} failed in the module: {e}"))
     }
 }
 
@@ -203,9 +225,12 @@ fn report(doc: &Doc, units: &str, options: &Value) -> R<Value> {
         _ => Vec::new(),
     };
     for i in 0..t.data.len() {
-        let gated = if t.ty(i) == PLUGIN_TYPE { plugin_gated(doc, i, &light_plugins)? } else { GATED_TYPES.contains(&t.ty(i)) };
-        if gated {
-            return Err(handed("the drawing has records that build 3D or a light (not in Rust yet)"));
+        if t.ty(i) == PLUGIN_TYPE {
+            if plugin_gated(doc, i, &light_plugins)? {
+                return Err(handed(&plugin_reason(doc, i, &light_plugins)?));
+            }
+        } else if GATED_TYPES.contains(&t.ty(i)) {
+            return Err(handed(&format!("record type {} builds 3D or a light", t.ty(i))));
         }
     }
 
@@ -229,9 +254,9 @@ fn report(doc: &Doc, units: &str, options: &Value) -> R<Value> {
         let k = (0..doc.layer_recs.len()).find(|&k| t.guid(doc.layer_recs[k]) == id).ok_or_else(|| handed("a picked layer the index doesn't have"))?;
         let list: &Vec<Value> = match &index[k] {
             Ok(objs) => objs,
-            Err(e) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
+            Err(e) => return Err(list_error(e, "a layer's object list")),
         };
-        no_markers(list)?;
+        no_markers(list, "a layer's object list")?;
         visit.list(list, None);
         lists.push((id, list));
     }
@@ -245,8 +270,8 @@ fn report(doc: &Doc, units: &str, options: &Value) -> R<Value> {
         head += 1;
         let key = index_no as u32;
         let Some(&rec) = (if f64::from(key) == index_no { doc.symbol_of.get(&key) } else { None }) else { continue };
-        let list = symbol_objects_of(doc, rec, Some(units)).map_err(|e| list_error(&e))?;
-        no_markers(&list)?;
+        let list = symbol_objects_of(doc, rec, Some(units)).map_err(|e| list_error(&e, "a symbol's object list"))?;
+        no_markers(&list, "a symbol's object list")?;
         let shapes = symbol_shape_count(doc, rec)?;
         visit.list(&list, Some(index_no));
         symbol_lists.push((index_no, shapes, list));

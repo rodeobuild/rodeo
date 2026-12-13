@@ -16,6 +16,8 @@ import { join } from "node:path";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { wasm } from "@rodeo.build/vwx/wasm";
+import { pluginLightNames } from "@rodeo.build/vwx/lightingDevice";
+import { HandedToTypeScript } from "@rodeo.build/format";
 import type { Model } from "@rodeo.build/vwx/model";
 import type { EditSession } from "@rodeo.build/vwx/types";
 import { DXF_VERSIONS, type DxfOptions } from "./dxfGather.ts";
@@ -26,6 +28,26 @@ await wasm.use(readFileSync(new URL("../../vwx/vwx.wasm", import.meta.url)));
 let failures = 0;
 let compared = 0;
 let handed = 0;
+let routedPublic = 0;
+const reasons = new Map<string, number>();
+
+/**
+ * Why the module hands `doc` over with `opts` (the hand-over's text, without its marker), or null when it routes. The module's
+ * reason is read through wasm.strict, which throws the hand-over with its message (the same input exportDxfHeld sends).
+ */
+function routeReason(doc: Model, opts: DxfOptions): string | null {
+  const held = (doc as unknown as { heldMirror(): { id: number } | null }).heldMirror();
+  const units = doc.info.units;
+  if (!held || typeof units !== "string") return "no held copy or units";
+  const options = { version: opts.version ?? "r12", layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom ?? "layers", symbols: opts.symbols ?? "blocks", lightPlugins: pluginLightNames() };
+  try {
+    wasm.strict(1115 as never, [held.id, units, options, false] as never);
+    return null;
+  } catch (e) {
+    if (e instanceof HandedToTypeScript) return e.message.replace(/^\u0000typescript\u0000/, "");
+    return `error: ${(e as Error).message}`;
+  }
+}
 const fail = (what: string): void => {
   failures++;
   if (failures <= 40) console.log(`FAIL ${what}`);
@@ -232,8 +254,15 @@ for (let i = 0; i < files.length; i += stride) {
   samples++;
   for (const l of doc.layers()) doc.objects(l.id);
   sameAll(path.split("/").slice(-2).join("/"), doc, ["r12", "2018"]);
+  if (publicFiles.includes(path)) {
+    const reason = routeReason(doc, {});
+    if (reason === null) routedPublic++;
+    else reasons.set(reason, (reasons.get(reason) ?? 0) + 1);
+  }
 }
 console.log(`${failures === before ? "ok  " : "FAIL"} ${samples} Vectorworks samples, r12 and 2018, every option set`);
+console.log(`routed ${routedPublic} of ${publicFiles.length} public samples; handed, by reason (counts only):`);
+for (const [r, n] of [...reasons].sort((a, b) => b[1] - a[1])) console.log(`  ${n} x ${r}`);
 
 // ---- timing -------------------------------------------------------------------------------------------------------
 
