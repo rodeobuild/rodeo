@@ -85,6 +85,8 @@ fn parts_of(t: &[f32]) -> Vec<Part> {
     let mut out: Vec<Part> = Vec::new();
     let mut cur = Part { verts: Vec::new(), faces: Vec::new() };
     let mut index: HashMap<String, usize> = HashMap::new();
+    // one key's text, made in place for each corner (its text is cloned only when the corner is new)
+    let mut key = String::with_capacity(40);
     let mut i = 0;
     while i < t.len() {
         if index.len() + 3 > MAX_VERTS || cur.faces.len() / 3 + 1 > MAX_VERTS {
@@ -95,17 +97,17 @@ fn parts_of(t: &[f32]) -> Vec<Part> {
         for (c, slot) in corner.iter_mut().enumerate() {
             let k = 3 * c;
             let (x, y, z) = (at(t, i + k) * M_PER_MM, at(t, i + k + 1) * M_PER_MM, at(t, i + k + 2) * M_PER_MM);
-            let mut key = String::with_capacity(40);
-            key.push_str(&js::to_fixed(x, 6));
+            key.clear();
+            js::push_fixed(&mut key, x, 6);
             key.push(',');
-            key.push_str(&js::to_fixed(y, 6));
+            js::push_fixed(&mut key, y, 6);
             key.push(',');
-            key.push_str(&js::to_fixed(z, 6));
-            let n = match index.get(&key) {
+            js::push_fixed(&mut key, z, 6);
+            let n = match index.get(key.as_str()) {
                 Some(n) => *n,
                 None => {
                     let n = index.len();
-                    index.insert(key, n);
+                    index.insert(key.clone(), n);
                     cur.verts.extend_from_slice(&[x, y, z]);
                     n
                 }
