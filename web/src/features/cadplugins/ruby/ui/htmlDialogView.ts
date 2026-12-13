@@ -7,6 +7,7 @@
 import { h } from "../../../../app/dom.ts";
 import type { HtmlDialogHost, HtmlDialogSpec, HtmlPlace } from "../calls/htmldialog.ts";
 import "./htmlDialog.css";
+import { capturePointer } from "../../../../app/pointerCapture.ts";
 
 /** Runs a kept proc with arguments and gives its answer as JSON text (the page's dispatch, see the page code). */
 export type DialogDispatch = (handler: number, args: readonly unknown[]) => Promise<string>;
@@ -229,7 +230,7 @@ function startDrag(entry: Entry, event: PointerEvent, bar: HTMLElement): void {
   const startY = event.clientY;
   const startLeft = entry.panel.offsetLeft;
   const startTop = entry.panel.offsetTop;
-  bar.setPointerCapture(event.pointerId);
+  capturePointer(bar, event.pointerId);
   const move = (e: PointerEvent) => place(entry, { left: startLeft + e.clientX - startX, top: startTop + e.clientY - startY });
   const up = () => {
     bar.removeEventListener("pointermove", move);

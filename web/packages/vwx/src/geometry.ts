@@ -955,6 +955,34 @@ const GENERIC_SOLID = 113;
 /** Points an oval whose axes are turned is drawn with (its arc shape has no turn). */
 const OVAL_STEPS = 96;
 
+/**
+ * The radius of an arc record (type 6) that is part of a turn, from its two end points (+0x90 and
+ * +0xa0, each (y, x)): both lie on the circle about `center`, at the angles the record gives, in
+ * either order (Vectorworks keeps the far end of the sweep first, Rodeo the near one). Null when
+ * the record is a whole turn, whose box `box` is the circle's, when its ends don't say a circle
+ * (never filled in, or at two distances), or when it is an ellipse's arc as Rodeo writes one: a
+ * box centred on the centre with unequal sides, which no part of a circle has. Those keep the
+ * box's half-sizes as their radii.
+ */
+function partArcRadius(d: Uint8Array, box: BBox, center: Pt, startAngle: number, sweepAngle: number): number | null {
+  if (!(Math.abs(sweepAngle) > 0) || Math.abs(sweepAngle) >= 360 - 1e-9) return null;
+  const a = pointAt(d, 0x90);
+  const b = pointAt(d, 0xa0);
+  const r = Math.hypot(a.x - center.x, a.y - center.y);
+  const rb = Math.hypot(b.x - center.x, b.y - center.y);
+  if (!(r > 0) || !Number.isFinite(r) || !(Math.abs(r - rb) <= 1e-4 * r)) return null;
+  const hx = (box.x1 - box.x0) / 2;
+  const hy = (box.y1 - box.y0) / 2;
+  const centred = Math.abs((box.x0 + box.x1) / 2 - center.x) <= 1e-6 * r && Math.abs((box.y0 + box.y1) / 2 - center.y) <= 1e-6 * r;
+  if (centred && Math.abs(hx - hy) > 1e-6 * r) return null;
+  const at = (deg: number): Pt => ({ x: center.x + r * Math.cos((deg * Math.PI) / 180), y: center.y + r * Math.sin((deg * Math.PI) / 180) });
+  const off = (p: Pt, q: Pt): number => Math.hypot(p.x - q.x, p.y - q.y);
+  const near = at(startAngle);
+  const far = at(startAngle + sweepAngle);
+  const fits = Math.min(Math.max(off(near, a), off(far, b)), Math.max(off(near, b), off(far, a))) <= 1e-3 * r;
+  return fits ? r : null;
+}
+
 /** Decode a drawable record into a Shape, or null for anything else. */
 export function decodeShape(rec: Rec): Shape | null {
   const d = rec.data;
@@ -1099,16 +1127,25 @@ export function decodeShape(rec: Rec): Shape | null {
       if (!b) return null;
       const qdStart = f64(d, 0xc0);
       const qdSweep = f64(d, 0xc8);
+      const center = pointAt(d, 0xb0);
+      const startAngle = 90 - qdStart;
+      const sweepAngle = -qdSweep;
+      // A part of a turn: Vectorworks keeps the box of the part drawn (with the centre, for a filled
+      // wedge), not the whole circle's, so the box gives no radius. Its ends do.
+      const r = partArcRadius(d, b, center, startAngle, sweepAngle);
+      if (r !== null) {
+        return { kind: "arc", points: [], closed: false, bbox: { x0: center.x - r, y0: center.y - r, x1: center.x + r, y1: center.y + r }, center, rx: r, ry: r, startAngle, sweepAngle };
+      }
       return {
         kind: "arc",
         points: [],
         closed: false,
         bbox: b,
-        center: pointAt(d, 0xb0),
+        center,
         rx: (b.x1 - b.x0) / 2,
         ry: (b.y1 - b.y0) / 2,
-        startAngle: 90 - qdStart,
-        sweepAngle: -qdSweep,
+        startAngle,
+        sweepAngle,
       };
     }
     case 10: {

@@ -38,6 +38,7 @@ import { h } from "./dom.ts";
 import { menuButton, openContextMenu, type Row } from "./menu.ts";
 import { roving, uid } from "./a11y.ts";
 import "./dock.css";
+import { capturePointer } from "./pointerCapture.ts";
 
 export type DockSide = "left" | "right";
 
@@ -2410,7 +2411,7 @@ export class Palettes {
   ): void {
     const x0 = e.clientX;
     const y0 = e.clientY;
-    handle.setPointerCapture(e.pointerId);
+    capturePointer(handle, e.pointerId);
     // on the window: lifting a palette out of its dock moves it in the page, which ends the capture
     const onMove = (ev: PointerEvent): void => {
       if (ev.pointerId === e.pointerId) move(ev.clientX - x0, ev.clientY - y0, ev);

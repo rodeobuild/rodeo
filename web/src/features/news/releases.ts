@@ -22,6 +22,24 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-13T12:00:00Z",
+    "feedback-open-arcs-2010",
+    "Open works again in Chrome, arcs at their size, Vectorworks 2010",
+    `Fixes from your reports.
+- File › Open works again in Chrome and Edge: for a few days it failed with "Could not open the file".
+- Arcs from Vectorworks files come in at their true radius. A quarter arc came in at half its size and a half circle as half an oval, so arches and door swings sat in the wrong place.
+- Vectorworks 2010 files open: their 2D with its colours and line weights. Dashed lines come in solid, and arrowheads and dimensions aren't read yet.
+- Shapes filled with a picture (plaster, timber, stone) are drawn in the picture's colour, where some came in solid black.
+- With several objects selected, Object Info shows their total area, perimeter and length.
+- A SketchUp model painted on the inside of its faces comes in with its outside colour, not the inside one.
+- Vectorworks to DXF: a drawing whose design layers are hidden and shown through sheets no longer comes out empty, and the converter's previews show its plans.
+- SketchUp export no longer fails on a very large swept or extruded object.
+- Save As with a name that has no extension asks which format to save in.
+- Layers, palette colours and rack columns reorder by dragging in the Windows desktop app too (from its next version).
+- Taps from assistive and automation tools on iPhone no longer raise an error.`,
+    "filecheck",
+  ),
+  release(
     "2026-12-08T13:00:00Z",
     "solids-any-size",
     "Solid cuts of any size, faster",

@@ -8,6 +8,7 @@ import { background, foreground, setBackground, setForeground } from "../../../a
 import { hexOf, rgbOf, type Rgb } from "../../../app/raster/types.ts";
 import { live, sensed } from "./shared.ts";
 import "./palettes.css";
+import { capturePointer } from "../../../app/pointerCapture.ts";
 
 /** A colour as hue (0–360), saturation and brightness (0–1). */
 interface Hsv {
@@ -124,7 +125,7 @@ export function colorPalette(): HTMLElement {
   /** Pointer drags over a square or bar: `onAt` gets the pointer's place in it (0–1 each way) and whether Alt was held. */
   const dragOver = (el: HTMLCanvasElement, onAt: (x: number, y: number, alt: boolean) => void): void => {
     el.addEventListener("pointerdown", (down) => {
-      el.setPointerCapture(down.pointerId);
+      capturePointer(el, down.pointerId);
       const alt = down.altKey;
       const at = (ev: PointerEvent): void => {
         const r = el.getBoundingClientRect();

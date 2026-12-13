@@ -101,6 +101,60 @@ textures (97), preview images (119), wall styles (127), the document header
 (33), and records of other types neither converts that hold nothing. Other
 containers of unknown types keep their 2013 bodies.
 
+### 1.1a Vectorworks 2010 files (packages/vwx/src/legacyOld.ts, legacy.ts's 2010 path)
+
+Measured on one private sample (2026-12-12): saved by VW15 (Vectorworks 2010), format 153 (u16
+big-endian at 0x36 = 0x0099; 2013 is 175). Its settings block is 0x858 bytes at 0x94, the body
+starts at 0x8ec. The body is the 2013 record stream: walking u32 sizes lands exactly on the end of
+the file (11,947 records, marks 0x05792ca4 or 0 as in 2013, a 0x28-byte header with type at +0x0d,
+name index at +0x0e, flags +0x13, class +0x14, owner +0x1a). The differences are in the bodies,
+all 8 bytes or fewer:
+
+* **Attribute block, 16 bytes** (+0x28 to +0x37; 2013's is 24). Style: a signed byte at +0x28 (2
+  solid, 0 none, -n the line type n). Weight: a byte at +0x29, in mils (0 on most lines, drawn as
+  the thinnest line). Colours: u16 indices into the colour table at +0x2a (fill fore), +0x2c (fill
+  back), +0x2e (pen fore) and +0x30 (pen back); 256 is white, 257 black. Opacities: bytes at +0x32
+  (fill) and +0x33 (pen). Fill pattern: a byte at +0x34. `attributes2010` lays them out as 2013's
+  block. Most objects take their pen and weight from their class (by-class bits on 6,619 of 10,780
+  drawables), so the class block below matters as much.
+* **Plan box and what follows, 8 bytes early.** The plan box sits at +0x38 (2013: +0x40), and
+  everything after it moves the same 8 bytes: a polygon's count is at +0x5a (2013 +0x62), its
+  closed byte +0x59, vertices (y, x) from +0x5c; a line's tail (2013 +0x60) is gone, so a line is
+  0x5c bytes. The shift holds for the sample's lines, polygons, polylines, arcs, rectangles,
+  rounded rectangles, texts and groups (one closed polyline has the area a text beside it states).
+* **Texts (10).** A one-line text: origin (y, x) at +0x74, baseline direction (sin, cos) at +0x84
+  and +0x8c, vertical and horizontal alignment bytes at +0xb4 and +0xb5, character count at +0xc2,
+  line count at +0xcc, font (its place in the font list) at +0xd4 with style bits at +0xd6, and
+  the size as an f64 in world units at +0xda (the box height over 1.17 on all 530 texts). The
+  characters are at the end as in 2018+: n advances, then n UTF-16 characters. `textBody2010`
+  converts these; a text of more than one line takes the 2013 converter (none in the sample, so
+  its wrap width is not measured).
+* **Layers (31), 692 bytes** (2013: 764). Name: length u8 at +0x94, Mac Roman from +0x95 (2013
+  +0x9c). Visibility i16 at +0xd4 (2013 +0xdc). Scale f64 at +0xf4 (2013 +0xfc). Kind u8 at
+  +0x22e (2013 +0x236): 1 design on all 8. No sheet layer is in the sample, so the fields after
+  the kind (page, sheet title) are not measured; a sheet layer is left out with what it holds.
+* **Classes (94), 108 bytes** (2013: 112). Name index at the header's +0x0e. Its attribute block
+  is laid out as a drawable's, two bytes on: colours at +0x2a, +0x2c, +0x2e and +0x30, style byte
+  +0x32, weight byte +0x33, pattern byte +0x34, opacities +0x39 and +0x3a. Visibility i16 at +0x6a
+  (2013 +0x6e): -1 on four of 128 classes, 0 on the rest; what is on the hidden ones is not in the
+  preview.
+* **Name table (55)** reads with the 2013 layout (306 entries, as 2013's 68-byte entries).
+* **Not measured, left out with what they hold:** the font list (74, one 1,352-byte record naming
+  two fonts: texts take Rodeo's default font, so they run a little wider than the preview's), the
+  palette (80, 1,576 bytes), record formats (47), symbol definitions (16: 122, none placed, no
+  instance record 15 in the file), line markers (125, 359), dimensions (63, 2), 3D bodies (112
+  and the rest), images, hatches and their children. The 2013 path converts markers and
+  dimensions; the 2010 path does not route them yet.
+* **Dashes.** A negative style names a line type; the pre-2018 dash table (type 30) is not read on
+  this path, so a dashed line comes in solid, in its colour.
+* **Units.** The settings block names the length unit (display only), but the stored coordinates
+  are millimetres (the polyline whose area a text states confirms it).
+* **Measured against the preview:** two layers, one at 1:1000 and one in paper coordinates, match
+  the preview's positions, proportions, text sizes and text places. One layer lies about 1.3e7 to
+  2.3e7 mm from the rest and nowhere in the preview; it is read as the file says and is not
+  verified. The 2010 path is taken for savedYear 2010 only: no 2009, 2011 or 2012 file has been
+  seen.
+
 ### 1.2 Vectorworks 2016 files (packages/vwx/src/legacy.ts, packages/vwx/src/legacyMid.ts)
 
 Measured on three public files saved by Vectorworks 2016 (VW 21.0.1, 21.0.2
@@ -627,7 +681,7 @@ and drops an entry nothing else uses. Names are unique across the table.
 | 2 | line | +0x68 `y1 x1 y2 x2` (f64) | confirmed |
 | 3 | rectangle | +0x68 bbox `top left bottom right` (axis-aligned bounds of the turned rectangle); +0x88 u32 material (below); +0x8c origin `(y, x)`, the rectangle's own bottom-left corner; +0x9c / +0xa4 its x axis stored (sin, cos), (0, 1) unrotated; +0xac width; +0xb4 height. Corners are origin + s·(cos, sin) + t·(−sin, cos) for s in [0, w], t in [0, h]. A mirrored frame keeps a negative width or height (ix.planar.7108ea3f547f's oval: height −15), the same rectangle from its other corner, read with both sides positive. Door and window plug-ins leave some frames stale (sized ×90); the bbox is right, so a frame that does not span it is ignored, except in an extrude's profile, where the extrude's own 3D box settles it: in the 2023 demo it fits the bbox for 24 of the 27 profiles whose frame doesn't span theirs, and the frame for 3 (bodied: the body agrees) | confirmed (88 sample rects turned by 2e-6 rad match the bbox exactly; the opposite sign misses by 2e-3) |
 | 5 | polygon | +0x68 bbox, not always the vertices' (below); +0x8d u8 closed; +0x8e u16 n; +0x90 n × `(y, x)` f64; record ends after the vertices | confirmed |
-| 6 | arc/circle | +0x68 bbox; +0x90 start pt; +0xa0 end pt; +0xb0 center `(y,x)`; +0xc0 start°, +0xc8 sweep° (QuickDraw angles; math start = 90 − qd start, math sweep = −qd sweep; start pt is at the math start angle). Ellipses and elliptical arcs use the same record: the bbox is the whole ellipse's, so its half-sizes are the x and y radii, and the angles are relative to that box (45° points at its corner), i.e. parametric. Ellipses written this way decode and round-trip here; not yet checked in Vectorworks | confirmed (circles), likely (ellipses) |
+| 6 | arc/circle | +0x68 bbox; +0x90 and +0xa0 the two end points; +0xb0 center `(y,x)`; +0xc0 start°, +0xc8 sweep° (QuickDraw angles; math start = 90 − qd start, math sweep = −qd sweep). **The bbox of a part turn is the box of the part drawn, not the whole circle's**, and it takes in the centre too when the arc is a filled wedge: 2,089 of 2,560 part-turn arcs in 387 public files and four private samples (formats 191 to 232) have the drawn part's box, 459 the drawn part's with the centre, and only the 12 Rodeo wrote the whole circle's. So a part turn's radius is its ends' distance from the centre (both ends at the same distance in all 2,560, and at the record's angles); only a whole turn's box gives the radius. Vectorworks keeps the end at math start + sweep at +0x90 and the one at math start at +0xa0 (2,547 of 2,560); Rodeo writes them the other way round, and the whole circle's box (`encode.ts`; untested in Vectorworks). Reading: `partArcRadius` in `geometry.ts`, `arcRadius.check.ts`. Vectorworks' own arcs are always circular (no type-6 record in any file seen has its ends at two distances). Ellipses and elliptical arcs as Rodeo writes them use the same record: the bbox is the whole ellipse's, centred on the centre, so its half-sizes are the x and y radii, and the angles are relative to that box (45° points at its corner), i.e. parametric. Ellipses written this way decode and round-trip here; not yet checked in Vectorworks | confirmed (circles and their arcs, read), likely (ellipses) |
 | 10 | text | §4.1 | confirmed; a text on a layer with a fill pattern is a WIPEOUT over its frame in the DWG (`vwxTextFill.ts`, 2026-12-07) |
 | 13 | rounded rectangle | laid out as a rectangle (+0x68 bbox, +0x8c origin `(y, x)`, +0xac width, +0xb4 height), then f64 corner diameters at +0xbc / +0xc4 (taken as y, x; equal in every sample). Viewport crops and the 2026 tags (diameter a third of the height, as published). Every sample's is upright: a turned one is written with a turned rectangle's frame (+0x9c / +0xa4) and each diameter scaled with the side it lies along (+0xc4 with the width, +0xbc with the height), unconfirmed against one Vectorworks turned | likely |
 | 11 | group | +0x68 plan bbox (top, left, bottom, right), ±DBL_MAX when it has no plan drawing; +0x9c 3D bbox stored `x1 y1 z1 x0 y0 z0`, ±DBL_MAX when it has no 3D content (groups of plan drawing; see **Top/Plan** below); aux records, children, terminator | confirmed (2026 door plug-ins: a hinge-marker group's 3D box is the leaf's face, 711 × 0 × 2032, its plan box the line that face makes) |

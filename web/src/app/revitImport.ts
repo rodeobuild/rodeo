@@ -35,8 +35,8 @@ export type RevitReply =
   | { type: "done"; drawing: RevitDrawing }
   /** after "done": the drawing again with `count` more elements drawn in full, or null when none were */
   | { type: "detail"; drawing: RevitDrawing | null; count: number }
-  /** `trapped`: the reader stopped on a fault (out of memory), so a plain read in a new worker may still work */
-  | { type: "error"; message: string; trapped?: boolean };
+  /** `trapped`: the reader stopped on a fault (out of memory), so a plain read in a new worker may still work; `memoryMb`: the reader's memory then, for the report */
+  | { type: "error"; message: string; trapped?: boolean; memoryMb?: number };
 
 /**
  * The drawing of the Revit model `read` from the file `fileName`; `progress` hears each step. `grids` and `levels`

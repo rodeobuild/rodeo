@@ -41,6 +41,7 @@
 // Each shader's family and prototype (colour, reflectivity, transparency, bump) are
 // read from its 48's first three fields by textureShaders.ts into ResourceInfo.shaders.
 
+import { decodeJpeg, decodePng } from "@rodeo.build/codecs";
 import { readAttrs } from "./attrs.ts";
 import { concat, f64, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { decodeShape } from "./geometry.ts";
@@ -67,7 +68,8 @@ export const RESOURCE_TYPES: ReadonlyMap<number, ResourceKind> = new Map<number,
   [127, "wall-style"],
 ]);
 
-const PREVIEW_TYPE = 119;
+/** a preview picture record (119): a resource's thumbnail, or a top-level picture a picture fill names */
+export const PREVIEW_TYPE = 119;
 const SHADER_IMAGE_TYPE = 93;
 /** a shader's settings: a data record (48) and where it names its format */
 const RECORD_TYPE = 48;
@@ -209,6 +211,43 @@ function preview(r: Rec): { bytes: Uint8Array; mime: string } | null {
     if (img) return img;
   }
   return null;
+}
+
+/**
+ * The average colour of a picture record's smallest preview, as #rrggbb, each pixel weighted by its
+ * alpha so a transparent edge does not pull it grey; null when every pixel is transparent or the
+ * record has no preview. A picture fill (a top-level picture record, named by a negative fill pattern)
+ * is a texture Vectorworks tiles; Rodeo paints this one colour in its place.
+ */
+export function pictureColour(r: Rec): string | null {
+  let best: { bytes: Uint8Array; mime: string; pixels: number } | null = null;
+  for (const c of r.children) {
+    if (c.type !== PREVIEW_TYPE) continue;
+    const img = embeddedImage(c);
+    if (!img) continue;
+    const size = imagePixels(img.bytes, img.mime);
+    const pixels = size ? size.width * size.height : Number.POSITIVE_INFINITY;
+    if (!best || pixels < best.pixels) best = { ...img, pixels };
+  }
+  if (!best) return null;
+  const sum = [0, 0, 0];
+  let weight = 0;
+  if (best.mime === "image/png") {
+    const { rgba } = decodePng(best.bytes);
+    for (let i = 0; i + 3 < rgba.length; i += 4) {
+      const a = rgba[i + 3];
+      for (let k = 0; k < 3; k++) sum[k] += rgba[i + k] * a;
+      weight += a;
+    }
+  } else {
+    const { rgb } = decodeJpeg(best.bytes);
+    for (let i = 0; i + 2 < rgb.length; i += 3) {
+      for (let k = 0; k < 3; k++) sum[k] += rgb[i + k] * 255;
+      weight += 255;
+    }
+  }
+  if (weight === 0) return null;
+  return `#${sum.map((s) => Math.round(s / weight).toString(16).padStart(2, "0")).join("")}`;
 }
 
 type Embedded = { bytes: Uint8Array; mime: string };

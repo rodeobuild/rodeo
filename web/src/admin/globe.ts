@@ -6,6 +6,7 @@
 import "./globe.css";
 import { h } from "../app/dom.ts";
 import { COUNTRY_CENTRES, LAND_BITS, LAND_H, LAND_W } from "./geoData.ts";
+import { capturePointer } from "../app/pointerCapture.ts";
 
 const DEG = Math.PI / 180;
 const TAU = Math.PI * 2;
@@ -390,7 +391,7 @@ export function globe(opts: GlobeOptions): Globe {
 
   function onDown(e: PointerEvent): void {
     if (e.button !== 0 || size === 0) return;
-    canvas.setPointerCapture(e.pointerId);
+    capturePointer(canvas, e.pointerId);
     turn = null;
     vLat = 0;
     vLon = 0;

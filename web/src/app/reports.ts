@@ -55,7 +55,10 @@ export function note(text: string): void {
  */
 export function reportFailure(area: string, err: unknown, details: ReportDetails = {}): void {
   const e = err instanceof Error ? err : null;
-  send("failure", area, e ? e.message || e.name : describeRejection(err), e?.stack, details);
+  // an error can say more of itself than its caller knows (a reader's stop: readerFailure.ts), and its word stands
+  const own = (e as { details?: unknown } | null)?.details;
+  const said = own && typeof own === "object" ? (own as ReportDetails) : {};
+  send("failure", area, e ? e.message || e.name : describeRejection(err), e?.stack, { ...details, ...said });
 }
 
 /** Where the editor runs and what happened just before, for a bug report the user sends (features/feedback). */

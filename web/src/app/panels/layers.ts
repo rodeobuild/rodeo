@@ -15,9 +15,7 @@ import { toast } from "../toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { NEXT_VISIBILITY, freeName, visibilityButton, visibilityRows } from "./common.ts";
 import { storyRows } from "./stories.ts";
-
-/** layer id being dragged, shared by all rows */
-let dragId: string | null = null;
+import { reorderDrag } from "../reorderDrag.ts";
 
 /**
  * "Layer options" / "Class options" row: a select bound to store.layerMode or
@@ -156,7 +154,7 @@ function layerRow(layer: LayerInfo, active: boolean, list: HTMLElement, render: 
   const grip = h("span", { cls: "grip", text: "⋮⋮", title: "Drag to reorder" });
   const row = h(
     "div",
-    { cls: active ? "row layer-row active" : "row layer-row", draggable: true, attrs: { "data-id": layer.id } },
+    { cls: active ? "row layer-row active" : "row layer-row", attrs: { "data-id": layer.id } },
     grip,
     vis,
     names,
@@ -172,32 +170,15 @@ function layerRow(layer: LayerInfo, active: boolean, list: HTMLElement, render: 
     openContextMenu(layerMenu(layer, names, list, render), e.clientX, e.clientY);
   });
 
-  row.addEventListener("dragstart", (e) => {
-    dragId = layer.id;
-    e.dataTransfer?.setData("text/plain", layer.id);
-    if (e.dataTransfer) e.dataTransfer.effectAllowed = "move";
-    row.classList.add("dragging");
-  });
-  row.addEventListener("dragend", () => {
-    dragId = null;
-    row.classList.remove("dragging");
-    clearDropMarks(row);
-  });
-  row.addEventListener("dragover", (e) => {
-    if (dragId === null || dragId === layer.id) return;
-    e.preventDefault();
-    const after = isLowerHalf(e, row);
-    row.classList.toggle("drop-after", after);
-    row.classList.toggle("drop-before", !after);
-  });
-  row.addEventListener("dragleave", () => row.classList.remove("drop-before", "drop-after"));
-  row.addEventListener("drop", (e) => {
-    e.preventDefault();
-    const from = dragId;
-    dragId = null;
-    clearDropMarks(row);
-    if (from === null || from === layer.id) return;
-    reorder(from, layer.id, isLowerHalf(e, row));
+  // pointer drag, not HTML5 drag and drop, which does not work in the Windows desktop app
+  reorderDrag(row, {
+    list,
+    rowSelector: ".layer-row",
+    handle: grip,
+    onDrop: (target, before) => {
+      const to = target.dataset.id;
+      if (to) reorder(layer.id, to, !before);
+    },
   });
   return row;
 }
@@ -237,17 +218,6 @@ function editLayer(host: HTMLElement, layer: LayerInfo, render: () => void): voi
       }
     }
     render();
-  });
-}
-
-function isLowerHalf(e: DragEvent, row: HTMLElement): boolean {
-  const r = row.getBoundingClientRect();
-  return e.clientY > r.top + r.height / 2;
-}
-
-function clearDropMarks(row: HTMLElement): void {
-  row.parentElement?.querySelectorAll(".drop-before, .drop-after").forEach((n) => {
-    n.classList.remove("drop-before", "drop-after");
   });
 }
 

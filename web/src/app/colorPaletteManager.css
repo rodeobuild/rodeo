@@ -56,6 +56,19 @@
 }
 
 .cpm-row[aria-selected="true"],
+/* a colour row dragged to reorder: the source fades, the drop side shows a line */
+.cpe-row.dragging {
+  opacity: 0.45;
+}
+
+.cpe-row.drop-before {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.cpe-row.drop-after {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 .cpe-row[aria-selected="true"] {
   background: var(--select);
   color: var(--text);

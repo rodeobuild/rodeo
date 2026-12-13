@@ -1395,7 +1395,7 @@ export function exportIfcParts(
     }
     // the openings are in the storey too, with what they hold; IFC4X3's rule forbids an opening a spatial structure
     // contains (ifcopenshell's EXPRESS rules, 2026-12-07), so there they are only voided and filled
-    if (!is4x3) elements.push(...inserts);
+    if (!is4x3) for (const insert of inserts) elements.push(insert);
     if (elements.length) add(`IFCRELCONTAINEDINSPATIALSTRUCTURE(${root(ifcGuid())},$,$,(${elements.join(",")}),${storey})`);
     if (rooms.length) add(`IFCRELAGGREGATES(${root(ifcGuid())},$,$,${storey},(${rooms.join(",")}))`);
   }

@@ -21,6 +21,7 @@ import type { StillLayers } from "./layerFile.ts";
 import { formatSeconds } from "./still.ts";
 import { button } from "./studio/ui.ts";
 import "./studio/viewer.css";
+import { capturePointer } from "../../app/pointerCapture.ts";
 
 /** A finished picture, as the render job hands it over. */
 export interface RenderResult {
@@ -476,7 +477,7 @@ export function showRenderResult(results: readonly RenderResult[], start = 0): v
   stage.addEventListener("pointerdown", (e) => {
     if (e.button !== 0 || onChrome(e.target)) return;
     pan = { id: e.pointerId, x: e.clientX, y: e.clientY, ox: x, oy: y };
-    stage.setPointerCapture(e.pointerId);
+    capturePointer(stage, e.pointerId);
     stage.classList.add("is-dragging");
   });
   stage.addEventListener("pointermove", (e) => {
@@ -499,7 +500,7 @@ export function showRenderResult(results: readonly RenderResult[], start = 0): v
     e.stopPropagation();
     e.preventDefault();
     wipeId = e.pointerId;
-    handle.setPointerCapture(e.pointerId);
+    capturePointer(handle, e.pointerId);
     handle.focus();
   });
   handle.addEventListener("pointermove", (e) => {

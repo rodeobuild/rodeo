@@ -5,7 +5,8 @@
 // instance gives its unpainted faces, its instances placed painted, tagged, mirrored, scaled and
 // nested under a turned one; a group's own name, a face with a hole cut into triangles that face
 // its way, a see-through material, loose faces on the model, a face painted only on its back
-// taking its back's paint; edges no face uses joined into lines (a loop open, back to its start, as
+// taking its back's paint, a closed box's back-only paint by which side of it is out (its back out takes the paint, its
+// back inside the instance's paint or the front colour), the instance's paint for a box inside a painted instance; edges no face uses joined into lines (a loop open, back to its start, as
 // it is no face), guide lines and points tagged
 // Guides or on their own tag (hidden ones left out, those in a group placed with it), an image a group of its textured face, an instance on a hidden tag read and the tag
 // named hidden; hidden instances, endless guide lines, dimensions and section planes left
@@ -804,6 +805,45 @@ if (dir) {
   }
   console.log(`     ${read} of ${files.length} read`);
 }
+
+// A closed box painted only on its back, by which side of it is out: wound fronts out, the back is the inside and the
+// faces take the file's front colour, or the paint of the instance placing them; wound backs out, the back is seen and
+// takes its paint. A box placed in a painted instance takes that paint when its back is inside.
+const shell = create();
+const paintRed = shell.addMaterial("Red", [255, 0, 0]);
+const paintBlue = shell.addMaterial("Blue", [0, 0, 255]);
+const boxFaces = (inward: boolean): [number, number, number][][] => {
+  const c = (x: number, y: number, z: number): [number, number, number] => [10 * x, 10 * y, 10 * z];
+  const faces: [number, number, number][][] = [
+    [c(0, 0, 0), c(0, 1, 0), c(1, 1, 0), c(1, 0, 0)],
+    [c(0, 0, 1), c(1, 0, 1), c(1, 1, 1), c(0, 1, 1)],
+    [c(0, 0, 0), c(1, 0, 0), c(1, 0, 1), c(0, 0, 1)],
+    [c(1, 0, 0), c(1, 1, 0), c(1, 1, 1), c(1, 0, 1)],
+    [c(1, 1, 0), c(0, 1, 0), c(0, 1, 1), c(1, 1, 1)],
+    [c(0, 1, 0), c(0, 0, 0), c(0, 0, 1), c(0, 1, 1)],
+  ];
+  return inward ? faces.map((f) => [...f].reverse()) : faces;
+};
+const outBox = shell.addComponentDefinition("Out Box", (d) => {
+  for (const f of boxFaces(false)) d.addFace(f, { backMaterial: paintRed });
+});
+const inBox = shell.addComponentDefinition("In Box", (d) => {
+  for (const f of boxFaces(true)) d.addFace(f, { backMaterial: paintRed });
+});
+const paintedBox = shell.addComponentDefinition("Painted Box", (d) => {
+  for (const f of boxFaces(false)) d.addFace(f, { backMaterial: paintRed });
+});
+shell.addInstance(outBox, { name: "Out", translation: [0, 0, 0] });
+shell.addInstance(inBox, { name: "In", translation: [100, 0, 0] });
+shell.addInstance(paintedBox, { name: "Painted", translation: [200, 0, 0], material: paintBlue });
+const shellPlaced = unfold(parseSkp(shell.toBytes()).tree!);
+const shellOf = (label: string): Placed[] => shellPlaced.filter((p) => p.label === label);
+const outParts = shellOf("Out");
+check(outParts.reduce((n, p) => n + p.faces.length, 0) === 6 && outParts.every((p) => !p.color || p.color.g > 0.5), `a closed box fronts out, back-only paint: its back is inside, so it shows the front colour (${outParts.map((p) => JSON.stringify(p.color))})`);
+const inParts = shellOf("In");
+check(inParts.reduce((n, p) => n + p.faces.length, 0) === 6 && inParts.length > 0 && inParts.every((p) => !!p.color && near(p.color.r, 1) && near(p.color.g, 0)), `a closed box backs out, back-only paint: its back is seen, so it takes the back paint (${inParts.map((p) => JSON.stringify(p.color))})`);
+const paintedParts = shellOf("Painted");
+check(paintedParts.reduce((n, p) => n + p.faces.length, 0) === 6 && paintedParts.length > 0 && paintedParts.every((p) => !!p.color && near(p.color.b, 1) && near(p.color.r, 0)), `a closed box fronts out inside a painted instance, back-only paint: it takes the instance's paint (${paintedParts.map((p) => JSON.stringify(p.color))})`);
 
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

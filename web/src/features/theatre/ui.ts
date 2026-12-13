@@ -5,6 +5,7 @@ import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";
 import "./theatre.css";
+import { capturePointer } from "../../app/pointerCapture.ts";
 
 export interface PanelAction {
   readonly label: string;
@@ -79,7 +80,7 @@ export function openPanel(o: PanelOptions): OpenPanel {
     if (e.target === closeButton) return;
     const startX = e.clientX - el.offsetLeft;
     const startY = e.clientY - el.offsetTop;
-    head.setPointerCapture(e.pointerId);
+    capturePointer(head, e.pointerId);
     const move = (m: PointerEvent): void => {
       el.style.left = `${Math.min(window.innerWidth - 80, Math.max(0, m.clientX - startX))}px`;
       el.style.top = `${Math.min(window.innerHeight - 40, Math.max(0, m.clientY - startY))}px`;

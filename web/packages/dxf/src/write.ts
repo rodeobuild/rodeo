@@ -98,6 +98,14 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   const allLayers = doc.layers();
   const picked = opts.layerIds ? opts.layerIds.map((id) => findLayer(allLayers, id)) : allLayers;
   const layers = [...new Map(picked.map((l): [string, LayerInfo] => [l.id, l])).values()];
+  // A design layer hidden in the drawing is still drawn through each sheet viewport that shows it (the viewport's own
+  // setting decides), so it is not frozen: a frozen layer draws in no viewport, so its sheet would show nothing of it.
+  const shownInViewport = new Set<string>();
+  for (const sheet of allLayers) {
+    if (sheet.kind !== "sheet") continue;
+    for (const v of doc.viewports(sheet.id)) for (const shown of v.layers) if (shown.visibility !== "hidden") shownInViewport.add(shown.id);
+  }
+  const frozenIn = (layer: LayerInfo): boolean => layer.visibility === "hidden" && !shownInViewport.has(layer.id);
   const byClass = opts.layersFrom === "classes";
   const blockMode = opts.symbols !== "flat";
   // a pen's colour as 0xRRGGBB, looked up once per palette index
@@ -137,6 +145,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   const note = (reason: string): void => {
     if (opts.report) opts.report[reason] = (opts.report[reason] ?? 0) + 1;
   };
+  for (const layer of layers) if (layer.visibility === "hidden" && shownInViewport.has(layer.id)) note("hidden design layer written on (a sheet viewport shows it)");
   // the 3D pieces go on a layer of their own beside each plan layer, "<layer>-3D", made as it is first used. It is
   // frozen when its plan layer has 2D drawn on it (so the plan reads as it did, and the 3D is there to thaw) or is
   // itself frozen; a layer of 3D alone stays on, so a model with no plan drawing does not open blank
@@ -465,6 +474,8 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
     const objs = doc.objects(layer.id);
     // a sheet layer of a file after R12 is a layout: its objects go in its paper space block, and model space holds the rest
     const sheet = ctx && layer.kind === "sheet" ? newSheet(layer, ctx) : null;
+    // R12 has no layouts, so a sheet's viewports (through which its design shows) are not written; say so
+    if (!ctx && layer.kind === "sheet") for (let i = doc.viewports(layer.id).length; i > 0; i--) note("sheet viewport left out (R12 has no layouts; AutoCAD 2000 or later keeps it)");
     const target = sheet ? sheet.body : entities;
     const inModel = sheet === null;
     // the symbol instances on this layer that go out as INSERTs: on a design layer, and on a sheet in a file after R12
@@ -614,7 +625,8 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   for (const ml of model.layers) {
     for (const obj of ml.objects) {
       const plan = byClass ? classLayer(obj.className) : dxfNames.get(ml.id) ?? "0";
-      const planHidden = byClass ? classLayers.get(obj.className)?.hidden : layers.find((l) => l.id === ml.id)?.visibility === "hidden";
+      const planRecord = layers.find((l) => l.id === ml.id);
+      const planHidden = byClass ? classLayers.get(obj.className)?.hidden : planRecord !== undefined && frozenIn(planRecord);
       if (obj.instance) {
         const at = insertOf3d(obj.instance.matrix);
         if (at) {
@@ -642,7 +654,7 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   const ext = unionBounds(boxes) ?? { x0: 0, y0: 0, x1: 1, y1: 1 };
 
   const tableLayers: { name: string; hidden: boolean; ink?: Ink }[] = [
-    ...(byClass ? [...classLayers.values()] : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: layer.visibility === "hidden" }))),
+    ...(byClass ? [...classLayers.values()] : layers.map((layer) => ({ name: dxfNames.get(layer.id) ?? "0", hidden: frozenIn(layer) }))),
     ...layers3d.values(),
   ];
   if (ctx) return modernFile(ctx, entities, ltypes, tableLayers, ext, blocks, paperBlocks, layerHandleOf);
@@ -1103,7 +1115,8 @@ class Writer {
 
   /** Adds another writer's pairs after these, as they are (its handles and owners are already its own). */
   append(other: Writer): this {
-    this.lines.push(...other.lines);
+    // one by one: a spread of a big drawing's lines (past about 120,000) overflows the call stack
+    for (const line of other.lines) this.lines.push(line);
     return this;
   }
 

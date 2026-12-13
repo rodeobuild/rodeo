@@ -29,6 +29,7 @@ import { joinReports, writeSiteContext, type WriteReport } from "./writer.ts";
 import { requireSignIn } from "../account/signin.ts";
 import { currentUser, onUser, refreshUser } from "../../platform/api.ts";
 import type { EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
+import { capturePointer, releasePointer } from "../../app/pointerCapture.ts";
 
 /** The kinds of context, in the order the checklist lists them. */
 const KINDS: readonly { cat: SiteCategory; label: string }[] = [
@@ -356,7 +357,7 @@ class SiteContextDialog {
       if (!this.drawing || e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
-      container.setPointerCapture(e.pointerId);
+      capturePointer(container, e.pointerId);
       this.anchor = this.snap(map.mouseEventToLatLng(e));
       this.previewArea(this.anchor, this.anchor);
     });
@@ -369,7 +370,7 @@ class SiteContextDialog {
       const end = this.snap(map.mouseEventToLatLng(e));
       const start = this.anchor;
       this.anchor = null;
-      if (container.hasPointerCapture(e.pointerId)) container.releasePointerCapture(e.pointerId);
+      releasePointer(container, e.pointerId);
       const box = boxFromCorners({ lat: start.lat, lon: start.lng }, { lat: end.lat, lon: end.lng });
       const { width, height } = boxSizeM(box);
       // a click without a drag keeps the area chosen before

@@ -17,6 +17,7 @@ import type { AppContext } from "../../app/ext.ts";
 import type { ToolController } from "../../app/tools.ts";
 import { store } from "../../app/state.ts";
 import { fingerPans, notePen } from "./pencil.ts";
+import { capturePointer } from "../../app/pointerCapture.ts";
 
 /** a finger moving this far (CSS px) is a drag: no hold, no tap */
 const MOVE_PX = 10;
@@ -258,7 +259,7 @@ class Gestures {
 
   private capture(e: PointerEvent): void {
     try {
-      this.ctx.canvas.setPointerCapture(e.pointerId);
+      capturePointer(this.ctx.canvas, e.pointerId);
     } catch {
       // the pointer has already ended: nothing to capture
     }

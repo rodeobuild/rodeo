@@ -121,6 +121,18 @@
   cursor: grab;
 }
 
+.ccad-table tr.ccad-drag.dragging {
+  opacity: 0.45;
+}
+
+.ccad-table tr.ccad-drag.drop-before > td {
+  box-shadow: inset 0 2px 0 var(--accent);
+}
+
+.ccad-table tr.ccad-drag.drop-after > td {
+  box-shadow: inset 0 -2px 0 var(--accent);
+}
+
 /* Create Labels' preview of one label, white as on paper */
 .ccad-label-preview {
   margin: 10px 0 4px;

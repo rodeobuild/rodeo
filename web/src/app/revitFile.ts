@@ -9,7 +9,7 @@ import type { RevitDrawing, RevitReply, RevitRequest } from "./revitImport.ts";
 import { h } from "./dom.ts";
 import { placePng } from "./images.ts";
 import { showDialog } from "./menubar.ts";
-import { readerMessage } from "./readerFailure.ts";
+import { readerError, readerMessage } from "./readerFailure.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import type { View } from "./view.ts";
@@ -33,12 +33,21 @@ export function revitModelDrawing(
       worker?.terminate();
       reject(new Error("stopped"));
     });
+    // what a failure's report says of it: the file's size, the step it reached, and whether the plain read was tried
+    const mb = Math.round((bytes.length / 1048576) * 10) / 10;
+    let step = "";
+    let firstMemoryMb: number | undefined;
     const start = (plain: boolean): void => {
       const w = new Worker(new URL("./revitImport.worker.ts", import.meta.url), { type: "module" });
       worker = w;
+      const failed = (message: string, memoryMb?: number): Error =>
+        readerError("Revit", message, { mb, step, plain, ...(memoryMb !== undefined ? { memoryMb } : {}), ...(firstMemoryMb !== undefined ? { firstMemoryMb } : {}) });
       w.onmessage = (e: MessageEvent<RevitReply>) => {
         const m = e.data;
-        if (m.type === "progress") return progress?.(m.step);
+        if (m.type === "progress") {
+          step = m.step;
+          return progress?.(m.step);
+        }
         if (m.type === "done") {
           resolve(m.drawing);
           if (detail) return;
@@ -46,15 +55,16 @@ export function revitModelDrawing(
           if (m.drawing) detail?.(m.drawing, m.count);
         } else if (m.trapped && !signal?.aborted) {
           // the reader ran out of memory: a new worker, whose memory is its own, reads the model plain
+          firstMemoryMb = m.memoryMb;
           w.terminate();
           start(true);
           return;
-        } else reject(new Error(readerMessage("Revit", m.message)));
+        } else reject(failed(m.message, m.memoryMb));
         w.terminate();
       };
       w.onerror = (e) => {
         w.terminate();
-        reject(new Error(readerMessage("Revit", e.message)));
+        reject(failed(e.message));
       };
       // a copy goes, so the caller keeps its bytes
       w.postMessage({ bytes, name, plain } satisfies RevitRequest);

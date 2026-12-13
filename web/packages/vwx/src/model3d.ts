@@ -707,10 +707,11 @@ function facesInPlane(w: Wire, p: Plane, list: number[], out: number[]): void {
     const flat = [...face.xy];
     const verts = [...face.verts];
     const holeIdx: number[] = [];
+    // a hole's vertices pushed one by one: a spread of a large hole's count overflows the call stack
     for (const h of holes) {
       holeIdx.push(verts.length);
-      flat.push(...h.xy);
-      verts.push(...h.verts);
+      for (const v of h.xy) flat.push(v);
+      for (const v of h.verts) verts.push(v);
     }
     const tri = earcut(flat, holeIdx.length ? holeIdx : null, 2);
     for (const k of tri) {

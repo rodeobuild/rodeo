@@ -20,6 +20,7 @@ import { whyNot } from "./menuReasons.ts";
 import { store } from "./state.ts";
 import type { View3D, ViewPreset } from "./view3d.ts";
 import { activePaneRect, onActivePane } from "./viewPanes.ts";
+import { capturePointer } from "./pointerCapture.ts";
 
 export interface ViewControlDeps {
   /** the 3D view, once it has been built */
@@ -323,7 +324,7 @@ export function mountViewControl(host: HTMLElement, deps: ViewControlDeps): void
   svg.addEventListener("pointerdown", (e) => {
     if (e.button !== 0) return;
     e.preventDefault();
-    svg.setPointerCapture(e.pointerId);
+    capturePointer(svg, e.pointerId);
     const start = { x: e.clientX, y: e.clientY };
     let last = start;
     let turning = false;

@@ -6,10 +6,15 @@
 // it is placed, and each instance places it through its transform (turned, mirrored or scaled). A
 // component whose unpainted faces take an instance's paint is a symbol for each paint it is placed
 // with ("Chair (Red)"), as a symbol has one look. Groups become groups of their own contents,
-// placed. A part is the faces that share a tag and a colour. A face takes its front's material,
-// else its back's (a face turned the wrong way is often painted on its back), else the nearest
-// painted instance's above it, and is drawn with it on both sides; a group's tag goes down to what
-// it holds and an instance's tag is its class (a face's own tag isn't read). A face with holes is
+// placed. A part is the faces that share a tag and a colour. A face takes its front's material, else
+// the nearest painted instance's above it, unless it has only a back material and the side painted is
+// the one out: a container (a group's or a component's own faces) that is closed with its backs out,
+// or open (one face, a sheet), where the back is what is seen (a face drawn flat on the ground is
+// painted on its back, which faces down); a closed container with its fronts out has the back on the
+// inside (a hull painted black within), so such a face keeps the paint or the file's front colour.
+// Which way a container's shell faces is its signed volume about its own centroid against its area
+// (shellSide, SHELL_K), so a single sheet away from the origin is open, not closed. Drawn on both sides;
+// a group's tag goes down to what it holds and an instance's tag is its class (a face's own tag isn't read). A face with holes is
 // cut into triangles, others stay whole. Components nested deeper than a symbol can be drawn are
 // placed as groups instead. Shown edges no face uses are lines, joined end to end; guide lines are
 // lines and guide points points, on their own tag, else tagged Guides; a hidden guide is left out
@@ -176,6 +181,50 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
     return g;
   };
 
+  // Which side of a container's faces people see from outside. The signed volume of its faces (each triangle
+  // fanned from its outer loop, turned to its face's front normal) against its area: a closed shell's fronts
+  // point out when the volume is clearly positive, its backs out when clearly negative; anything else is open
+  // (one face, a sheet). The volume is taken about the faces' own centroid, not the origin: an open sheet's volume
+  // about the origin is its distance times its area, so a flat face away from the origin would look closed.
+  // SHELL_K is about 0.002: a cube gives 0.068 and a 10 x 1 x 0.1 box 0.0096; a flat face gives 0.
+  const SHELL_K = 0.002;
+  const shellOf = new Map<Definition, "fronts" | "backs" | "open">();
+  const sub = (a: number[], b: number[]): number[] => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
+  const dot = (a: number[], b: number[]): number => a[0] * b[0] + a[1] * b[1] + a[2] * b[2];
+  const shellSide = (d: Definition): "fronts" | "backs" | "open" => {
+    let side = shellOf.get(d);
+    if (side) return side;
+    const loops = geometryOf(d).loops;
+    const tris: number[][][] = [];
+    let cx = 0, cy = 0, cz = 0, ca = 0;
+    for (const f of d.faces) {
+      const outer = loops.get(f)?.[0];
+      if (!outer || outer.length < 9) continue;
+      const v = (k: number) => [outer[3 * k], outer[3 * k + 1], outer[3 * k + 2]];
+      const n = outer.length / 3;
+      for (let i = 1; i + 1 < n; i++) {
+        const a = v(0), b = v(i), c = v(i + 1);
+        const cr = cross(sub(b, a), sub(c, a));
+        const area = Math.hypot(cr[0], cr[1], cr[2]) / 2;
+        if (!(area > 0)) continue;
+        const turned = dot(cr, f.normal) < 0 ? [a, c, b] : [a, b, c];
+        tris.push(turned);
+        const m = [0, 1, 2].map((j) => (turned[0][j] + turned[1][j] + turned[2][j]) / 3);
+        cx += m[0] * area; cy += m[1] * area; cz += m[2] * area; ca += area;
+      }
+    }
+    side = "open";
+    if (ca > 0) {
+      const o = [cx / ca, cy / ca, cz / ca];
+      let vol = 0;
+      for (const [a, b, c] of tris) vol += dot(sub(a, o), cross(sub(b, o), sub(c, o))) / 6;
+      const k = SHELL_K * Math.pow(ca, 1.5);
+      side = vol > k ? "fronts" : vol < -k ? "backs" : "open";
+    }
+    shellOf.set(d, side);
+    return side;
+  };
+
   // each textured material's image, once; -1 for one that isn't a PNG or JPEG
   const textures: MeshTexture[] = [];
   const imageOf = new Map<Material, number>();
@@ -329,15 +378,21 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
         skip("bad face");
         continue;
       }
+      // the front's paint is what SketchUp shows from outside; a back material shows only from behind, so it
+      // must not replace the front's paint (it did, and turned white fuselages black)
+      // the front's paint is what SketchUp shows from outside. A face with only a back material is shown in it
+      // when the side it is painted on is the one out (its container is closed with backs out, or open: a loose
+      // face's painted side is the one meant to be seen); on a closed container with fronts out, the back is the
+      // inside, as on a hull painted black inside, so the face takes the instance's paint instead
       const front = f.materialId !== null ? model.materialsById.get(f.materialId) : undefined;
       const back = !front && f.backMaterialId !== null ? model.materialsById.get(f.backMaterialId) : undefined;
-      const own = front ?? back;
-      const material = own ?? painted;
+      const fromBack = !!back && shellSide(d) !== "fronts";
+      const material = front ?? (fromBack ? back : painted);
       // a face on a tag of its own keeps it; one on the default tag takes its object's
       const ftag = f.layer && f.layer !== UNTAGGED ? f.layer : tag;
       const p = partFor(n, ftag, material);
       // a texture's place on the face, worked out where the face is drawn in its definition
-      const uvsOf = p.uvs && material?.texture ? faceUvs(f, front ? f.uvTransform : back ? f.uvTransformBack : null, material.texture) : null;
+      const uvsOf = p.uvs && material?.texture ? faceUvs(f, front ? f.uvTransform : fromBack ? f.uvTransformBack : null, material.texture) : null;
       for (const corners of loops.length === 1 ? loops : cut(loops, f.normal)) {
         if (uvsOf) p.uvs!.push(placedUvs(uvsOf(corners), flip));
         addFace(p, placed(lift ? corners.map((v, i) => v + lift * f.normal[i % 3]) : corners, m, flip));

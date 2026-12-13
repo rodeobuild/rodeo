@@ -7,6 +7,7 @@ import { shell, type Shell, type ShellFile, type ShellFilter } from "../platform
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
 import { toast } from "./toast.ts";
 import { type FileOut, type SaveFormat } from "./saveFormats.ts";
+import { pickerSafe, type FilePickerType } from "./pickerTypes.ts";
 
 export interface PickedFile {
   readonly name: string;
@@ -16,11 +17,6 @@ export interface PickedFile {
 }
 
 export type SaveTarget = { readonly kind: "handle"; readonly handle: FileSystemFileHandle } | { readonly kind: "download" };
-
-interface FilePickerType {
-  description?: string;
-  accept: Record<string, string[]>;
-}
 
 interface FileSystemPickers {
   showOpenFilePicker?: (options?: { types?: FilePickerType[]; multiple?: boolean }) => Promise<FileSystemFileHandle[]>;
@@ -98,8 +94,8 @@ const IMPORT_TYPES: FilePickerType[] = [
   { description: "Windows metafile", accept: { "image/emf": [".emf"] } },
   { description: "Spreadsheet", accept: { "text/csv": [".csv", ".tsv", ".dif", ".slk", ".sylk", ".xlsx", ".xlsm"] } },
 ];
-/** Everything File > Open (and the start screen's Open) takes. */
-const OPEN_TYPES: FilePickerType[] = [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...DGN_TYPES, ...SVG_TYPES, ...HPGL_TYPES, ...DWF_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
+/** Everything File > Open (and the start screen's Open) takes. Exported for pickerTypes.check.ts. */
+export const OPEN_TYPES: FilePickerType[] = [...RODEO_TYPES, ...VWX_TYPES, ...DWG_TYPES, ...DGN_TYPES, ...SVG_TYPES, ...HPGL_TYPES, ...DWF_TYPES, ...REVIT_TYPES, ...MODEL_TYPES, ...IMPORT_TYPES, ...PICTURE_TYPES];
 /** New from Template takes any file File > Open takes: templates first (app.ts openTemplate). */
 const TEMPLATE_OPEN_TYPES: FilePickerType[] = [...TEMPLATE_TYPES, ...OPEN_TYPES.filter((t) => !VWX_TYPES.includes(t))];
 
@@ -118,6 +114,26 @@ function withAllFirst(types: FilePickerType[]): FilePickerType[] {
 
 function pickers(): FileSystemPickers {
   return window as unknown as FileSystemPickers;
+}
+
+/**
+ * The browser's open picker, or undefined where there is none. It is given only the extensions a
+ * picker takes (pickerTypes.ts): one it refuses fails the whole call, for every format.
+ */
+function openPicker(): FileSystemPickers["showOpenFilePicker"] {
+  const open = pickers().showOpenFilePicker?.bind(window);
+  return open && ((options) => open({ ...options, types: options?.types && pickerSafe(options.types) }));
+}
+
+/** The browser's save picker, likewise. */
+function savePicker(): FileSystemPickers["showSaveFilePicker"] {
+  const save = pickers().showSaveFilePicker?.bind(window);
+  return save && ((options) => save({ ...options, types: options?.types && pickerSafe(options.types) }));
+}
+
+/** Whether a picker refused what it was asked to list (not the user cancelling): the caller falls back to a plain file input. */
+function isRefusal(err: unknown): boolean {
+  return err instanceof TypeError;
 }
 
 function isAbort(err: unknown): boolean {
@@ -160,7 +176,7 @@ export async function pickFile(template = false, all = false): Promise<PickedFil
     const [ref] = await sh.call("file_pick_open", { filters: shellFilters(types), multiple: false });
     return ref ? await picked(ref) : null;
   }
-  const open = pickers().showOpenFilePicker?.bind(window);
+  const open = openPicker();
   if (!open) return pickWithInput(extensionsOf(types).join(","));
   try {
     // templates stay first for New from Template; File > Open starts on every file it takes
@@ -170,6 +186,7 @@ export async function pickFile(template = false, all = false): Promise<PickedFil
     return { name: file.name, file, handle };
   } catch (err) {
     if (isAbort(err)) return null;
+    if (isRefusal(err)) return pickWithInput(extensionsOf(types).join(","));
     throw err;
   }
 }
@@ -207,7 +224,7 @@ async function pickBinaryDrawing(types: FilePickerType[], accept: string): Promi
     if (!ref) return null;
     return { name: ref.name, file: await fileFor(ref), handle: null };
   }
-  const open = pickers().showOpenFilePicker?.bind(window);
+  const open = openPicker();
   if (!open) return pickWithInput(accept);
   try {
     const [handle] = await open({ types, multiple: false });
@@ -216,6 +233,7 @@ async function pickBinaryDrawing(types: FilePickerType[], accept: string): Promi
     return { name: file.name, file, handle: null };
   } catch (err) {
     if (isAbort(err)) return null;
+    if (isRefusal(err)) return pickWithInput(accept);
     throw err;
   }
 }
@@ -291,7 +309,7 @@ export async function pickDxf(): Promise<PickedDxf | null> {
     const file = await fileFor(ref);
     return { name: file.name, text: await readDxfText(file), file };
   }
-  const open = pickers().showOpenFilePicker?.bind(window);
+  const open = openPicker();
   if (!open) return pickDxfWithInput();
   try {
     const [handle] = await open({ types: DXF_TYPES, multiple: false });
@@ -330,7 +348,7 @@ export async function pickDrawingFiles(): Promise<PickedFile[] | null> {
     if (refs.length === 0) return null;
     return await Promise.all(refs.map(async (ref) => ({ name: ref.name, file: await fileFor(ref), handle: null })));
   }
-  const open = pickers().showOpenFilePicker?.bind(window);
+  const open = openPicker();
   if (!open) return pickFilesWithInput(".dwg,.dxf");
   try {
     const handles = await open({ types: [...DWG_TYPES, ...DXF_TYPES], multiple: true });
@@ -364,13 +382,14 @@ export async function chooseSaveTarget(suggestedName: string, formats: readonly 
     const ref = await sh.call("file_pick_save", { suggestedName, filters: shellFilters(types) });
     return ref ? { kind: "handle", handle: asHandle(new ShellHandle(ref)) } : null;
   }
-  const save = pickers().showSaveFilePicker?.bind(window);
+  const save = savePicker();
   if (!save) return { kind: "download" };
   try {
     const handle = await save({ suggestedName, types });
     return { kind: "handle", handle };
   } catch (err) {
     if (isAbort(err)) return null;
+    if (isRefusal(err)) return { kind: "download" };
     throw err;
   }
 }

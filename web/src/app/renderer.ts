@@ -902,13 +902,17 @@ export class Renderer {
         const fillMap = this.fillDrag?.id === obj.id ? this.fillDrag.map : obj.fillMap;
         const back = style?.fillBack ?? this.scene.color(attrs.fillBack);
         const bits = attrs.fillPattern > 1 ? fillPatternBits(attrs.fillPattern) : null;
+        // a picture fill paints its picture's average colour, as the SVG path does
+        const picture = this.scene.pictureColour(attrs.fillPattern);
         ctx.fillStyle =
           this.gradientFill(geom, attrs.fillPattern, fillMap) ??
           (hatch
             ? this.scene.color(hatch.background)
-            : bits
-              ? this.bitmapFill(bits, style?.fillFore ?? this.scene.color(attrs.fillFore), back)
-              : back);
+            : picture
+              ? picture
+              : bits
+                ? this.bitmapFill(bits, style?.fillFore ?? this.scene.color(attrs.fillFore), back)
+                : back);
         // a bitmap's pixels stay crisp
         ctx.imageSmoothingEnabled = !bits;
         // a polyline with holes fills its outline less them (even-odd), so they stay open

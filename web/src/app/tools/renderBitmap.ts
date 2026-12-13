@@ -9,6 +9,7 @@ import { ACCENT } from "../renderer.ts";
 import { renderBitmapOptions, renderPlanArea, renderViewArea } from "../renderBitmap.ts";
 import { store } from "../state.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv } from "../tools.ts";
+import { capturePointer } from "../pointerCapture.ts";
 
 /** a press moved less than this, CSS pixels, is a click */
 const CLICK_PX = 4;
@@ -109,7 +110,7 @@ export class RenderBitmapTool extends BaseTool {
       if (e.button !== 0) return;
       e.preventDefault();
       e.stopPropagation();
-      pane.setPointerCapture(e.pointerId);
+      capturePointer(pane, e.pointerId);
       from = at(e);
       show(from, from);
     });

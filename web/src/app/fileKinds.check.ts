@@ -2,7 +2,7 @@
 // (readerFailure.ts) and the older Archicad version named in a header (archicadImport.ts), under Node.
 // Run from web/: npx tsx src/app/fileKinds.check.ts
 import { pictureKindOf, looksLikeVectorworks, notOpenable, undecodablePicture, tooSmallRefusal, HEAD_BYTES } from "./fileKinds.ts";
-import { isReaderStop, readerMessage } from "./readerFailure.ts";
+import { isReaderStop, readerError, readerMessage, type FailureDetails } from "./readerFailure.ts";
 import { olderArchicadVersion } from "./archicadImport.ts";
 
 let failures = 0;
@@ -57,6 +57,15 @@ check(isReaderStop(""), "an empty worker error is a stop");
 check(!isReaderStop("it isn't an Archicad 17 or later file"), "a reader's own message is kept");
 check(readerMessage("Revit", "unreachable") === "Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug… so we can fix it.", "Revit trap reads plainly");
 check(readerMessage("Revit", "not a Revit file") === "not a Revit file", "a Revit message that is not a trap passes");
+
+// a stop's error carries what its plain sentence doesn't, for the report
+const detailsOf = (e: Error): FailureDetails | undefined => (e as { details?: FailureDetails }).details;
+const stop = readerError("Revit", "RuntimeError: unreachable", { mb: 412.3, step: "Reading elements", plain: true, memoryMb: 4096 });
+check(stop.message === readerMessage("Revit", "unreachable"), "a stop's error reads as the plain sentence");
+check(JSON.stringify(detailsOf(stop)) === JSON.stringify({ reader: "Revit", said: "RuntimeError: unreachable", mb: 412.3, step: "Reading elements", plain: true, memoryMb: 4096 }), `and carries what stopped: ${JSON.stringify(detailsOf(stop))}`);
+check(detailsOf(readerError("Revit", ""))?.said === "(nothing)", "a worker that died without a word says so");
+const own = readerError("Revit", "not a Revit file", { mb: 1 });
+check(own.message === "not a Revit file" && detailsOf(own)?.said === undefined && detailsOf(own)?.mb === 1, "a reader's own message is its error's, with the details and no second copy of it");
 
 const older = (s: string): number | null => olderArchicadVersion(new TextEncoder().encode(s));
 check(older("MM\0\0 ArchiCAD 15 project") === 15, "an older file's version is read from its header text");

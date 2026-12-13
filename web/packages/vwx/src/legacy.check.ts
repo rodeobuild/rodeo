@@ -448,8 +448,9 @@ check(
   `the same file saved by 2017 names its year too: ${oddLateNamed}`,
 );
 
-// 25. a file from before 2013 that walks as records but doesn't convert names its year alone: what
-// the attempt met says nothing to anyone (Rodeo reads no layout that old)
+// 25. a file from before 2013 that walks as records but doesn't convert names its year and says
+// what the attempt met (a 2010 file is read by legacyOld.ts; this one is read as 2013 records, so
+// it fails at its name table)
 const badTable = new Uint8Array(0x28 + 0x60);
 setU32(badTable, 0, badTable.length);
 setU32(badTable, 4, 0x05792ca4);
@@ -458,7 +459,7 @@ setU32(badTable, 0x1a, 0x1000);
 setU32(badTable, 0x28 + 8, 3);
 const older = oldHeader.slice();
 const olderError = failure(legacyFile(older, [badTable, ...narrowRecs]));
-check(olderError === "This file was saved by Vectorworks 2007, which Rodeo can't read yet: save it from Vectorworks 2013 or newer.", `a 2007 file that fails to convert names its year alone: ${olderError}`);
+check(olderError === "This file was saved by Vectorworks 2007, which Rodeo can't read yet: save it from Vectorworks 2013 or newer. (the name table has 3 entries, but only 0 entry starts)", `a 2007 file that fails to convert names its year and the reason: ${olderError}`);
 const sameIn2013 = failure(legacyFile(blank, [badTable, ...narrowRecs]));
 check(sameIn2013.startsWith("Rodeo could not read this file's records (the name table"), `the same records under a current version say what failed: ${sameIn2013}`);
 

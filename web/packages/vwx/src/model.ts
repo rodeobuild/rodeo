@@ -77,7 +77,7 @@ import { pluginLightGeneration } from "./lightingDevice.ts";
 import { parasolidGeneration } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import type { Splice } from "./splice.ts";
-import { RESOURCE_TYPES, readResources } from "./resources.ts";
+import { pictureColour, PREVIEW_TYPE, RESOURCE_TYPES, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
@@ -996,6 +996,8 @@ export class Model implements VwxDocument {
   names = new Map<number, string>();
   private lineTypeList: LineType[] | null = null;
   private resourceList: ResourceInfo[] | null = null;
+  /** picture fills: the colour each name index paints as (pictureFill), kept until a picture record changes */
+  private pictureFills = new Map<number, string | null>();
   /** the symbol definition open for editing (openSymbol), indexed as a layer */
   private openDef: number | null = null;
   /** the viewport whose annotations are open for editing (openAnnotations); its annotation group is indexed as a layer */
@@ -1170,6 +1172,7 @@ export class Model implements VwxDocument {
     const formats = change.changes((r) => r.type === RECORD_FORMAT);
     if (names || change.changes((r) => r.type === LINE_TYPE)) this.lineTypeList = null;
     if (names || change.reaches((r) => RESOURCE_TYPES.has(r.type) || r.type === FOLDER)) this.resourceList = null;
+    if (names || change.reaches((r) => r.type === PREVIEW_TYPE)) this.pictureFills.clear();
     // a symbol's plan reads its plug-ins' records (a Landmark plant's Poly Display) through their formats
     if (names || formats || change.reaches((r) => r.type === 16 || r.type === FOLDER)) this.symbolList = null;
     if (names || change.changes((r) => r.type === LAYER || isStory(r))) this.storyList = null;
@@ -2159,6 +2162,17 @@ export class Model implements VwxDocument {
   resources(): ResourceInfo[] {
     this.resourceList ??= readResources(this.recs, this.names, (index) => this.formatDef(index));
     return this.resourceList;
+  }
+
+  pictureFill(index: number): string | null {
+    let colour = this.pictureFills.get(index);
+    if (colour === undefined) {
+      // a picture fill is a top-level picture record that the fill pattern names; no such record leaves the fill unknown
+      const rec = this.recs.find((r) => r.type === PREVIEW_TYPE && r.nameIndex === index);
+      colour = rec ? pictureColour(rec) : null;
+      this.pictureFills.set(index, colour);
+    }
+    return colour;
   }
 
   textureShaders(index: number): TextureShader[] {

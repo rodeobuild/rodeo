@@ -16,6 +16,7 @@ import { prefs } from "./prefs.ts";
 import { SnapLoupe } from "./loupe.ts";
 import { dataBar } from "./databar.ts";
 import { t } from "./i18n.ts";
+import { capturePointer } from "./pointerCapture.ts";
 
 export interface Painter {
   readonly ctx: CanvasRenderingContext2D;
@@ -880,7 +881,7 @@ export class ToolController implements ToolOverlay {
     const panning = e.button === 1 || (e.button === 0 && (this.spaceHeld || this.active.id === "pan"));
     if (panning) {
       this.closeLoupe();
-      this.canvas.setPointerCapture(e.pointerId);
+      capturePointer(this.canvas, e.pointerId);
       this.middlePress = e.button === 1 ? { x: e.clientX, y: e.clientY, time: e.timeStamp } : null;
       this.panAnchor = screen;
       // panning by hand takes over from an animated view change
@@ -902,7 +903,7 @@ export class ToolController implements ToolOverlay {
       this.refreshHint();
       return;
     }
-    this.canvas.setPointerCapture(e.pointerId);
+    capturePointer(this.canvas, e.pointerId);
     const info = this.infoFor(e, screen, this.clickCount(e, screen));
     this.lastInfo = info;
     this.active.down(info);

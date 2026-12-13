@@ -14,6 +14,7 @@ import { showAlert } from "../../plugins/ui.ts";
 import { runScript, type RunEvents } from "../runner.ts";
 import { colourOverride, driverCode, inputsOf, reportOf, valueOfChoice, type GhInput } from "./grasshopperInputs.ts";
 import "./grasshopper.css";
+import { capturePointer } from "../../../app/pointerCapture.ts";
 
 /** What bake.py returns (the fields the panel reads). */
 interface RunReport {
@@ -319,7 +320,7 @@ function startDrag(root: HTMLElement, event: PointerEvent, bar: HTMLElement): vo
   const startY = event.clientY;
   const startLeft = root.offsetLeft;
   const startTop = root.offsetTop;
-  bar.setPointerCapture(event.pointerId);
+  capturePointer(bar, event.pointerId);
   const move = (e: PointerEvent) => {
     const left = startLeft + e.clientX - startX;
     const top = startTop + e.clientY - startY;

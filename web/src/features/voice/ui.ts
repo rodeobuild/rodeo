@@ -5,6 +5,7 @@
 
 import { h } from "../../app/dom.ts";
 import { shortcutText } from "../../app/menu.ts";
+import { capturePointer } from "../../app/pointerCapture.ts";
 
 /** One word of the transcript, with what it means to the command. */
 export interface UiWord {
@@ -561,7 +562,7 @@ export class MicButton {
     this.el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || this.state === "unsupported") return;
       // keeps the release on the button when the pointer strays off it
-      this.el.setPointerCapture(e.pointerId);
+      capturePointer(this.el, e.pointerId);
       this.onPress?.(true);
     });
     this.el.addEventListener("pointerup", (e) => {

@@ -14,7 +14,10 @@
 //   wide    u64 sizes and the whole 0x50-byte 2018+ header, uncompressed. Never seen in a file:
 //           kept so such a body passes through as it is.
 //
-// No 2014 or 2015 file has been seen; one opens when its body reads as one of these end to end.
+// Vectorworks 2010 (VW15) saved the narrow layout too, with its attribute block 8 bytes shorter:
+// legacyRecords takes it when the file's saved-with version says 2010, and legacyOld.ts gives each
+// body (FORMAT.md §1.1a). No 2014 or 2015 file has been seen; one opens when its body reads as one
+// of these end to end.
 //
 //   2013          2016          2017          2018+         field
 //   +0x00 u32     +0x00 u64     +0x00 u64     +0x00 u64     size
@@ -48,6 +51,7 @@ import { docBody, nameEntries } from "./legacyDoc.ts";
 import { earlyBody, earlyDashes, earlyNames } from "./legacyEarly.ts";
 import { lateBody, lineTypeBodies } from "./legacyLate.ts";
 import { midBody, midDirect } from "./legacyMid.ts";
+import { oldBody, type Tally } from "./legacyOld.ts";
 import { shapeBody, shapeType } from "./legacyShapes.ts";
 import { setU32, setU64, u32, u64 } from "./bytes.ts";
 import { LENGTH_UNITS, unitsBySize, unitsName, unitsPatch } from "./settings.ts";
@@ -106,9 +110,10 @@ export function legacyStart(first: Uint8Array): LegacyLayout | null {
  * Which records a converted body held, by the year they were measured in: "2013" its narrow ones
  * (2D only comes in), "2016" 0x38-byte headers (2D, extrudes and sweeps), "2017" 0x48-byte headers
  * (2D and 3D), "2019" 0x48-byte headers over UTF-16 text, as Vectorworks 2018 and 2019 save (2D
- * and 3D), "2018" whole 2018+ records without compression (everything, as they are).
+ * and 3D), "2018" whole 2018+ records without compression (everything, as they are), "2010" the
+ * 2013-style records of a file saved as Vectorworks 2010 (legacyOld.ts; see legacy2010).
  */
-export type LegacyKind = "2013" | "2016" | "2017" | "2019" | "2018";
+export type LegacyKind = "2010" | "2013" | "2016" | "2017" | "2019" | "2018";
 
 /**
  * The whole body as 2018+ records, when it is the layout `layout` from its first record to its
@@ -116,12 +121,55 @@ export type LegacyKind = "2013" | "2016" | "2017" | "2019" | "2018";
  * Throws when the body is such records but one of them can't be converted (a name table that
  * doesn't parse, a layer or class of a size never measured).
  */
-export function legacyRecords(layout: LegacyLayout, body: Uint8Array): { records: Uint8Array[]; kind: LegacyKind } | null {
+export function legacyRecords(
+  layout: LegacyLayout,
+  body: Uint8Array,
+  year: number | null = null,
+): { records: Uint8Array[]; kind: LegacyKind; tally?: Map<number, Tally> } | null {
+  if (layout === "narrow" && year === 2010) return legacy2010(body);
   if (layout === "narrow") {
     const recs = cutRecords("narrow", body);
     return recs ? { records: convert(NARROW, recs), kind: "2013" } : null;
   }
   return longRecords(body);
+}
+
+/**
+ * A body of 2013-style records as Vectorworks 2010 saved them, each body given by legacyOld.ts. It
+ * reads with the same walk as 2013, so only when the sizes land on the end. The tally says what
+ * became of each type's records: converted, left out, or a converter that threw (left out too).
+ */
+function legacy2010(body: Uint8Array): { records: Uint8Array[]; kind: "2010"; tally: Map<number, Tally> } | null {
+  const recs = cutRecords("narrow", body);
+  if (!recs) return null;
+  const tally = new Map<number, Tally>();
+  const count = (type: number): Tally => {
+    let t = tally.get(type);
+    if (!t) tally.set(type, (t = { converted: 0, dropped: 0, threw: 0 }));
+    return t;
+  };
+  const layout: OldLayout = {
+    head: NARROW_HEAD,
+    type: (rec) => rec[0x0d],
+    owner: (rec) => u32(rec, 0x1a),
+    last: (rec) => u32(rec, 0x04) === 0,
+    reader: () => (type, rec) => {
+      let made: BodyConversion | undefined;
+      try {
+        made = oldBody(type, rec);
+      } catch {
+        count(type).threw++;
+        return null;
+      }
+      if (made === null) count(type).dropped++;
+      else if (made !== undefined) count(type).converted++;
+      return made;
+    },
+    same: SAME_BODY,
+    leftOut: LEFT_OUT,
+    widen,
+  };
+  return { records: convert(layout, recs), kind: "2010", tally };
 }
 
 /** The smallest a record of `layout` can be: its header (a long record's is 0x38 bytes at the least). */

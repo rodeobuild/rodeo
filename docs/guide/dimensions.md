@@ -140,7 +140,7 @@ Preferences hold:
 
 The **Tape Measure** tool (<kbd>N</kbd>) gives the length, angle and ΔX/ΔY between two points. In Multiple Segment mode it gives the length of a clicked path, segment by segment with its running total; double-click or <kbd>Enter</kbd> ends it.
 
-Object Info shows the length, area and perimeter of the selected object.
+Object Info shows the length, area and perimeter of the selected object. With several objects selected it shows their totals: the area and perimeter of the closed shapes together, and the length of the lines, open shapes and arcs together. When some of the selection can't be measured (text, symbols, pictures), **Measured** says how many were, such as 3 of 5.
 
 ### Dimension Tape
 

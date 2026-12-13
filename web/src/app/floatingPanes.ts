@@ -25,6 +25,7 @@ import { View } from "./view.ts";
 import type { Viz3D } from "./heliodon.ts";
 import type { CameraState, PaneLook, View3D, ViewPreset } from "./view3d.ts";
 import { STANDARD_VIEWS } from "./viewbar.ts";
+import { capturePointer } from "./pointerCapture.ts";
 
 /** Where a plan is seen from: the world point at its middle and its pixels per document unit. */
 export interface PlanAt {
@@ -408,7 +409,7 @@ class Pane {
       if (e.button !== 0 && e.button !== 1) return;
       // no autoscroll for the middle button
       if (e.button === 1) e.preventDefault();
-      c.setPointerCapture(e.pointerId);
+      capturePointer(c, e.pointerId);
       last = { x: e.clientX, y: e.clientY, pan: this.kind === "plan" || e.button === 1 || e.shiftKey };
       c.classList.add("dragging");
     });
@@ -463,7 +464,7 @@ class Pane {
     el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0 || (e.target as Element).closest("button")) return;
       e.preventDefault();
-      el.setPointerCapture(e.pointerId);
+      capturePointer(el, e.pointerId);
       const from = { ...this.box };
       const x0 = e.clientX;
       const y0 = e.clientY;

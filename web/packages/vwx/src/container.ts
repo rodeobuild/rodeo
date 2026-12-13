@@ -200,9 +200,6 @@ function unreadable(err: unknown, savedWith: string, stop: string | null = null)
 function unconverted(err: unknown, savedWith: string): unknown {
   if (!(err instanceof Error)) return err;
   const message = unreadableMessage(savedWith);
-  // before 2013 Rodeo reads no layout at all: the year says it, and what the attempt met adds nothing
-  const year = savedYear(savedWith);
-  if (message !== null && year !== null && year < 2013) return new Error(message);
   return new Error(`${message ?? "Rodeo could not read this file's records"} (${err.message})`);
 }
 
@@ -223,7 +220,7 @@ function olderStop(layout: LegacyLayout | null, body: Uint8Array): string | null
 function olderRecords(layout: LegacyLayout | null, body: Uint8Array, savedWith: string): { records: Uint8Array[]; kind: LegacyKind } | null {
   if (!layout) return null;
   try {
-    return legacyRecords(layout, body);
+    return legacyRecords(layout, body, savedYear(savedWith));
   } catch (err) {
     throw unconverted(err, savedWith);
   }

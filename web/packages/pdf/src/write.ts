@@ -838,10 +838,14 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
       const colour = item.style?.fillBack ? rgbOperands(item.style.fillBack) : rgb(ctx, a.fillBack);
       ops.push("q");
       if (fillAlpha < 1) ops.push(`/${stateName(ctx, 1, fillAlpha)} gs`);
-      ops.push(`${colour} rg`, ...pathOps({ kind: "path", pts: item.textFill, closed: true, fills: true }, f), "f", "Q");
+      ops.push(`${colour} rg`);
+      pushAll(ops, pathOps({ kind: "path", pts: item.textFill, closed: true, fills: true }, f));
+      ops.push("f", "Q");
     }
     if (penAlpha < 1) ops.push(`/${stateName(ctx, penAlpha, penAlpha)} gs`);
-    ops.push(`${item.style?.pen ? rgbOperands(item.style.pen) : a ? rgb(ctx, a.penFore) : BLACK} rg`, ...textOps(g, f, ctx), "Q");
+    ops.push(`${item.style?.pen ? rgbOperands(item.style.pen) : a ? rgb(ctx, a.penFore) : BLACK} rg`);
+    pushAll(ops, textOps(g, f, ctx));
+    ops.push("Q");
     return ops.join("\n");
   }
 
@@ -865,10 +869,14 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
       const ground = ctx.hatchGrounds.get(-a.fillPattern);
       const back = item.style?.fillBack;
       const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
+      // a picture fill paints its picture's average colour, as the editor and the SVG path do
+      const picture = a.fillPattern < 0 && ground === undefined ? ctx.doc.pictureFill(-a.fillPattern) : null;
       const colour =
         ground !== undefined
           ? rgb(ctx, ground)
-          : bits
+          : picture
+            ? rgbOperands(picture)
+            : bits
             ? rgbOperands(mixByBits(item.style?.fillFore ?? ctx.doc.color(a.fillFore), back ?? ctx.doc.color(a.fillBack), bits))
             : back
               ? rgbOperands(back)
@@ -891,9 +899,17 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
   const strokeLater = pen && over.length > 0;
   if (fillColour && item.holes) {
     // the fill is the outline less its holes (even-odd), so they stay open; the outline is stroked on its own
-    ops.push(...outline, ...item.holes.flatMap((h) => pathOps(h, f)), "f*");
-    if (pen && !strokeLater) ops.push(...outline, "S");
-  } else ops.push(...outline, strokeLater ? "f" : paint);
+    pushAll(ops, outline);
+    pushAll(ops, item.holes.flatMap((h) => pathOps(h, f)));
+    ops.push("f*");
+    if (pen && !strokeLater) {
+      pushAll(ops, outline);
+      ops.push("S");
+    }
+  } else {
+    pushAll(ops, outline);
+    ops.push(strokeLater ? "f" : paint);
+  }
   ops.push("Q");
   const stroke = strokeLater
     ? ["q", ...clipOps(item.clip, f), ...(penAlpha < 1 || fillAlpha < 1 ? [`/${stateName(ctx, penAlpha, fillAlpha)} gs`] : []), `${num(width)} w`, `${penColour} RG`, ...(dash ? [`[${dash.map((d) => num(d)).join(" ")}] 0 d`] : []), ...outline, "S", "Q"].join("\n")
@@ -959,24 +975,37 @@ function shadowOps(items: readonly Item[], i: number, perInch: number, f: Frame,
   const v = shadowOffset(s, perInch);
   const reach = s.blur * perInch * f.k;
   const colour = rgbOperands(ctx.doc.color(s.color));
-  const pen = Math.max(MIN_LINE_PT, ...run.map((item) => (item.attrs && drawsPen(item.attrs) ? item.attrs.lineWeight * PT_PER_MIL : 0)));
+  // by a loop: a run of very many items would overflow the arguments of Math.max(...)
+  let pen = MIN_LINE_PT;
+  for (const item of run) if (item.attrs && drawsPen(item.attrs)) pen = Math.max(pen, item.attrs.lineWeight * PT_PER_MIL);
   const filled: string[] = [];
   const outlined: string[] = [];
   const texts: string[] = [];
   for (const item of run) {
     const g = item.geom;
-    if (g.kind === "text") texts.push(...textOps(g, f, ctx, false));
-    else if (g.kind === "image") filled.push(...pathOps(boxOutline(g.box), f));
-    else if (item.attrs && item.attrs.fillPattern !== 0 && !item.hole && (g.kind === "path" ? g.fills : g.closed)) filled.push(...pathOps(counterClockwise(g), f));
-    else if (drawsPen(item.attrs)) outlined.push(...pathOps(g, f));
+    if (g.kind === "text") pushAll(texts, textOps(g, f, ctx, false));
+    else if (g.kind === "image") pushAll(filled, pathOps(boxOutline(g.box), f));
+    else if (item.attrs && item.attrs.fillPattern !== 0 && !item.hole && (g.kind === "path" ? g.fills : g.closed)) pushAll(filled, pathOps(counterClockwise(g), f));
+    else if (drawsPen(item.attrs)) pushAll(outlined, pathOps(g, f));
   }
   const ops = ["q", ...clipOps(items[i].clip, f)];
   ops.push(`1 0 0 1 ${num(v.x * f.k)} ${num(v.y * f.k)} cm`, `/${stateName(ctx, alpha, alpha)} gs`, `${colour} rg`, `${colour} RG`, "1 j", "1 J", "2 Tr");
   for (let k = 1; k <= SHADOW_LAYERS; k++) {
     const spread = (2 * reach * k) / SHADOW_LAYERS;
-    if (filled.length) ops.push(`${num(spread)} w`, ...filled, "B");
-    if (outlined.length) ops.push(`${num(spread + pen)} w`, ...outlined, "S");
-    if (texts.length) ops.push(`${num(spread)} w`, ...texts);
+    if (filled.length) {
+      ops.push(`${num(spread)} w`);
+      pushAll(ops, filled);
+      ops.push("B");
+    }
+    if (outlined.length) {
+      ops.push(`${num(spread + pen)} w`);
+      pushAll(ops, outlined);
+      ops.push("S");
+    }
+    if (texts.length) {
+      ops.push(`${num(spread)} w`);
+      pushAll(ops, texts);
+    }
   }
   ops.push("Q");
   return ops.join("\n");
@@ -1004,7 +1033,8 @@ function markerOps(markers: MarkerPath[], clip: Clip | undefined, f: Frame, ctx:
   ops.push(`${num(width)} w`, `${colour} RG`, `${colour} rg`);
   for (const m of markers) {
     if (m.kind === "polygon") {
-      ops.push(...m.points.map((p, i) => `${px(f, p.x)} ${py(f, p.y)} ${i === 0 ? "m" : "l"}`), "h", "f");
+      pushAll(ops, m.points.map((p, i) => `${px(f, p.x)} ${py(f, p.y)} ${i === 0 ? "m" : "l"}`));
+      ops.push("h", "f");
     } else if (m.kind === "circle") {
       ops.push(...arcOps({ kind: "arc", c: m.center, rx: m.r, ry: m.r, a0: 0, sweep: 360, closed: true }, f), "f");
     } else {
@@ -1026,7 +1056,10 @@ function clipOps(clip: Clip | undefined, f: Frame): string[] {
   const h = num((clip.y1 - clip.y0) * f.k);
   const ops = [`${px(f, clip.x0)} ${py(f, clip.y0)} ${w} ${h} re`, "W n"];
   const pts = clip.outline;
-  if (pts && pts.length >= 3) ops.push(...pts.map((p, i) => `${px(f, p.x)} ${py(f, p.y)} ${i === 0 ? "m" : "l"}`), "h", "W n");
+  if (pts && pts.length >= 3) {
+    pushAll(ops, pts.map((p, i) => `${px(f, p.x)} ${py(f, p.y)} ${i === 0 ? "m" : "l"}`));
+    ops.push("h", "W n");
+  }
   return ops;
 }
 
@@ -1124,7 +1157,9 @@ function gradientOps(item: Item, g: Outline, ctx: Ctx, f: Frame, alpha: number, 
   ctx.shadings.set(name, dict);
   const ops = ["q", ...clipOps(item.clip, f)];
   if (alpha < 1) ops.push(`/${stateName(ctx, alpha, alpha)} gs`);
-  ops.push(...pathOps(g, f), ...(item.holes ?? []).flatMap((h) => pathOps(h, f)), item.holes?.length ? "W* n" : "W n", `/${name} sh`, "Q");
+  pushAll(ops, pathOps(g, f));
+  pushAll(ops, (item.holes ?? []).flatMap((h) => pathOps(h, f)));
+  ops.push(item.holes?.length ? "W* n" : "W n", `/${name} sh`, "Q");
   return ops;
 }
 
@@ -1168,6 +1203,11 @@ function blendCss(a: string, b: string): string {
   const y = parseInt(b.slice(1), 16);
   const ch = (k: number): number => Math.round((((x >> k) & 255) + ((y >> k) & 255)) / 2);
   return `#${((ch(16) << 16) | (ch(8) << 8) | ch(0)).toString(16).padStart(6, "0")}`;
+}
+
+/** ops.push(...items) with no limit on how many: a path has one operator a point, and a call's arguments overflow the stack past about 120,000. */
+function pushAll(list: string[], items: readonly string[]): void {
+  for (const item of items) list.push(item);
 }
 
 function pathOps(g: Outline, f: Frame): string[] {

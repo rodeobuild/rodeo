@@ -8,6 +8,7 @@ import { clamp, histogramOf } from "./color.ts";
 import { CURVE_IDENTITY, channelIndex, curveLut, type ChannelId, type CurvePoint, type CurvesState } from "./tone.ts";
 import { sliderRow } from "./ui.ts";
 import type { Raster } from "../types.ts";
+import { capturePointer } from "../../pointerCapture.ts";
 
 const CHANNELS: readonly { readonly id: ChannelId; readonly label: string }[] = [
   { id: "rgb", label: "RGB" },
@@ -152,7 +153,7 @@ export function curvesParam(): Param {
         selected = i;
         drag = i;
         off = false;
-        canvas.setPointerCapture(e.pointerId);
+        capturePointer(canvas, e.pointerId);
         syncBoxes();
         change();
       });

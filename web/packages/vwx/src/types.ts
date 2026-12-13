@@ -652,11 +652,11 @@ export interface DocumentInfo {
   units: string;
   /**
    * the records a file from before Vectorworks 2018 held, when it came in converted to the current
-   * format (legacy.ts): "2013" (its 2D came in), "2016" (its 2D, extrudes and sweeps), "2017" (its
+   * format (legacy.ts): "2010" (Vectorworks 2010's 2013-style records, legacyOld.ts), "2013" (its 2D came in), "2016" (its 2D, extrudes and sweeps), "2017" (its
    * 2D and 3D), "2019" (Vectorworks 2018 and 2019's own format: its 2D and 3D) or "2018" (current
    * records without compression: everything); null for a file read as it is
    */
-  converted: "2013" | "2016" | "2017" | "2019" | "2018" | null;
+  converted: "2010" | "2013" | "2016" | "2017" | "2019" | "2018" | null;
 }
 
 export type ChangeKind = "objects" | "layers" | "classes" | "all";
@@ -1492,6 +1492,11 @@ export interface VwxDocument {
   instancePlacement(id: string, symbol?: number): Affine | null;
   /** Every resource in the library (symbols, textures, hatches, styles, ...). */
   resources(): ResourceInfo[];
+  /**
+   * A picture fill's colour, #rrggbb: the average of the picture a negative fill pattern names (a
+   * top-level picture record), or null when the file has no such picture. Vectorworks tiles the picture.
+   */
+  pictureFill(index: number): string | null;
   /**
    * A texture's shaders in file order, families 1 to 4 only (its colour, reflectivity, transparency
    * and bump shaders; the preview and shadow options are left out). [] for a texture with none that

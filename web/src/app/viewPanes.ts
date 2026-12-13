@@ -26,6 +26,7 @@ import { UI_ICON } from "./icons.ts";
 import { menuButton, type Row } from "./menu.ts";
 import { store } from "./state.ts";
 import type { ViewPreset } from "./view3d.ts";
+import { capturePointer } from "./pointerCapture.ts";
 
 export type PaneLayout =
   | "single"
@@ -819,7 +820,7 @@ export function mountPanes(wrap: HTMLElement, hooks: PaneHooks): void {
     el.addEventListener("pointerdown", (e) => {
       if (e.button !== 0) return;
       e.preventDefault();
-      el.setPointerCapture(e.pointerId);
+      capturePointer(el, e.pointerId);
       el.classList.add("dragging");
       const move = (ev: PointerEvent): void => {
         const r = wrap.getBoundingClientRect();

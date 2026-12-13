@@ -41,8 +41,11 @@ export type FromWorker =
 
 /** The most triangles the 3D preview draws; a bigger model is cut short and the page says so. */
 const PREVIEW_TRIANGLES = 1_500_000;
-/** The largest plan kept as text; a bigger one shows no plan. */
-const PLAN_BYTES = 15 * 1024 * 1024;
+/**
+ * The largest plan kept as text; a bigger one shows no plan. A drawing of many design layers runs to 25 MB of plan
+ * (a sheet's viewports, drawn in full, run to over 200 MB, so a sheet is not drawn as the plan).
+ */
+const PLAN_BYTES = 64 * 1024 * 1024;
 
 /** Loads once and hands back the same thing after; a failed load is tried again next time. */
 function once<T>(load: () => Promise<T>): () => Promise<T> {
@@ -160,7 +163,10 @@ async function write(m: Extract<ToWorker, { type: "write" }>): Promise<void> {
   }
 }
 
-/** The plan as SVG text, or null when there is no plan or it is too large to keep. */
+/**
+ * The plan as SVG text, or null when there is no plan or it is too large to keep. The plan is the design layers the
+ * SVG writer draws by default: the shown ones, or every design layer when none is shown.
+ */
 async function planSvg(drawing: HeadlessDrawing, summary: DrawingSummary): Promise<string | null> {
   if (!summary.bounds2d) return null;
   try {
@@ -173,15 +179,16 @@ async function planSvg(drawing: HeadlessDrawing, summary: DrawingSummary): Promi
 }
 
 /**
- * The model's triangles on the visible design layers, in millimetres with a colour per vertex, as the
- * 3D writers take them by default; null when there is nothing to draw. Capped at PREVIEW_TRIANGLES.
+ * The model's triangles on the visible design layers, in millimetres with a colour per vertex, as the 3D writers take
+ * them; null when there is nothing to draw. A hidden layer's model is not drawn, so a drawing with every design layer
+ * hidden shows its plan and no 3D. Capped at PREVIEW_TRIANGLES.
  */
 function previewMesh(drawing: HeadlessDrawing): PreviewMesh | null {
   const doc = drawing.session.doc;
-  const design = doc.layers().filter((l) => l.kind === "design");
-  const visible = design.filter((l) => l.visibility !== "hidden");
-  const shown = new Set((visible.length ? visible : design).map((l) => l.id));
-  const meshes = doc.model3d().filter((m) => shown.has(m.layerId) && m.triangles.length >= 9);
+  const shown = new Set(doc.layers().filter((l) => l.kind === "design" && l.visibility !== "hidden").map((l) => l.id));
+  // a class that is hidden hides its pieces, as in the plan; a frozen DXF layer is such a class once read back
+  const hiddenClasses = new Set(doc.classes().filter((c) => c.visibility === "hidden").map((c) => c.index));
+  const meshes = doc.model3d().filter((m) => shown.has(m.layerId) && !hiddenClasses.has(m.classIndex) && m.triangles.length >= 9);
   const total = meshes.reduce((n, m) => n + Math.floor(m.triangles.length / 9), 0);
   if (total === 0) return null;
 

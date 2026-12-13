@@ -122,7 +122,7 @@ Checked without the program by: pair a file with Vectorworks' own save of it for
 | VectorWorks 12 and 12.5 (.mcd) |  | 2005 | ⬜ | ⬜ |  |  |
 | Vectorworks 2008 | VW13 | 2007 | ⬜ | ⬜ |  | the first .vwx |
 | Vectorworks 2009 | VW14 | 2008 | ⬜ | ⬜ |  |  |
-| Vectorworks 2010 | VW15 | 2009 | ⬜ | ⬜ |  |  |
+| Vectorworks 2010 | VW15 | 2009 | 🟡 | ⬜ |  | 2D only; one file measured (its layers, lines, shapes and texts checked against its preview) |
 | Vectorworks 2011 | VW16 | 2010 | ⬜ | ⬜ |  |  |
 | Vectorworks 2012 | VW17 | 2011 | ⬜ | ⬜ |  |  |
 | Vectorworks 2013 | VW18, format 175 | 2012 | 🟡 | ⬜ |  | 2D only; one file measured |

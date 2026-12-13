@@ -30,7 +30,7 @@ import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
 import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, writeHandle } from "./fileio.ts";
-import { askSaveFormat } from "./saveFormatDialog.ts";
+import { askFormatFor, askSaveFormat } from "./saveFormatDialog.ts";
 import { inflater } from "./inflate.ts";
 import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
 import { keepSource, restoreSources, sourcesOf, unchangedSource, watchEdits, type DrawingSource } from "./drawingSources.ts";
@@ -44,7 +44,7 @@ import { createSymbolDialog, duplicateArrayDialog } from "./arrayDialog.ts";
 import { installAutosave, recoverDrawings } from "./autosave.ts";
 import { installShellWindow, quitShell } from "./shellWindow.ts";
 import { type RecentEntry, loadRecent, openRecentEntry, recentRows, rememberRecent } from "./recent.ts";
-import { baseOf, defaultSaveFormat, extensionOf, type FileOut, nameIn, saveFormatOf, saveFormatsFrom, type SaveFormat, TEMPLATE_FORMAT } from "./saveFormats.ts";
+import { baseOf, defaultSaveFormat, type FileOut, nameIn, saveFormatOf, saveFormatsFrom, type SaveFormat, TEMPLATE_FORMAT } from "./saveFormats.ts";
 import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from "./fileNaming.ts";
 import { note, reportFailure } from "./reports.ts";
 import { isOutOfMemoryError } from "./rejection.ts";
@@ -364,6 +364,8 @@ function drawingYear(doc: VwxDocument): number | null {
 const REBUILD_3D_DELAY_MS = 400;
 /** how long the panes' pictures wait for a pause in changes before they are drawn again */
 const PICTURE_DELAY_MS = 120;
+/** How many times larger than the active layer everything drawn must be for a drawing to open on the active layer alone (fitOpening). */
+const OPENING_FAR = 50;
 /** what a plan pane's picture draws besides the drawing: no tool's marks */
 const PICTURE_OVERLAY: ToolOverlay = { moveDelta: () => null, fillPreview: () => null, drawOverlay: () => {} };
 
@@ -1625,6 +1627,24 @@ export class App {
     this.fitPlan(animate);
   }
 
+  /**
+   * The view a drawing first shows: everything drawn, as Fit gives, unless that is far larger than
+   * what the active layer draws. Something then lies far off on another layer (stray geometry, as
+   * drawings that came from other programs often keep, or a layer at another scale), and fitting it
+   * all would show the drawing as a dot: the active layer alone is fitted. Fit still fits it all.
+   */
+  private fitOpening(): void {
+    const all = store.view3d && this.view3d ? null : this.scene.drawnBounds(store.activeLayerId);
+    const own = all && store.activeLayerId ? this.scene.layerBounds(store.activeLayerId) : null;
+    const side = (b: { x0: number; y0: number; x1: number; y1: number }): number => Math.max(b.x1 - b.x0, b.y1 - b.y0);
+    if (all && own && side(own) > 0 && side(all) > OPENING_FAR * side(own)) {
+      stopGlide();
+      this.view.fit(own);
+      store.emit("view");
+      this.requestDraw();
+    } else this.fit();
+  }
+
   /** The plan fitted to what the active layer draws; also run behind the 3D view, so 2D shows the same thing when switched to. */
   private fitPlan(animate = false): void {
     const b = this.scene.drawnBounds(store.activeLayerId);
@@ -2315,6 +2335,7 @@ export class App {
       }
       if (file.handle) void rememberRecent(file.handle);
       if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing (1997): its layers at their scale, lines, arcs, polylines, rectangles, rounded corners, ovals, polygons, texts and symbols came in; its text sizes and fonts aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      else if (converted === "2010") toast(`${baseName(file.name)} is from Vectorworks ${year ?? 2010}: its 2D came in (lines, shapes and text with their colours); dashed lines come in solid, and arrowheads, dimensions, symbols and 3D objects aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in, its 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D, extrudes and sweeps came in, its other 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
       // the 2017 format, also when a newer Vectorworks exported for it (its header then names no year)
@@ -3392,7 +3413,7 @@ export class App {
       store.emit("view");
       this.requestDraw();
     } else {
-      this.fit();
+      this.fitOpening();
     }
     // a look with only a 3D view (SketchUp's) shows a drawing there the first time it comes to the front
     if (!d.view && lookCanvas()?.start3d) void this.openIn3d();
@@ -3729,11 +3750,9 @@ export class App {
       const target = await chooseSaveTarget(suggested, formats);
       if (!target) return;
       if (target.kind === "handle") {
-        const format = saveFormatOf(target.handle.name);
-        if (!format) {
-          toast(`Rodeo doesn't save .${extensionOf(target.handle.name)} files: pick a format from the list.`);
-          return;
-        }
+        // a name with no extension, or one Rodeo doesn't write, tells no format: ask, and write the file the picker made
+        const format = saveFormatOf(target.handle.name) ?? (await askFormatFor(target.handle.name, formats));
+        if (!format) return;
         this.storeLayerView();
         const markSaved = (): void => {
           if (store.session === session) session.markSaved();
@@ -3807,11 +3826,9 @@ export class App {
       if (!target) return;
       let copy: string;
       if (target.kind === "handle") {
-        const format = saveFormatOf(target.handle.name);
-        if (!format) {
-          toast(`Rodeo doesn't save .${extensionOf(target.handle.name)} files: pick a format from the list.`);
-          return;
-        }
+        // a name with no extension, or one Rodeo doesn't write, tells no format: ask, and write the file the picker made
+        const format = saveFormatOf(target.handle.name) ?? (await askFormatFor(target.handle.name, formats));
+        if (!format) return;
         this.storeLayerView();
         const version = await this.saveToHandle(session, format, target.handle, false, () => undefined, "Save a Copy As");
         if (version === null) return;

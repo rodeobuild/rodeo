@@ -219,8 +219,9 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
     }
     if (z) {
       const zs = pts.map(heightOf);
-      v.setFloat64(at, Math.min(...zs), true);
-      v.setFloat64(at + 8, Math.max(...zs), true);
+      const [zLo, zHi] = rangeOf(zs);
+      v.setFloat64(at, zLo, true);
+      v.setFloat64(at + 8, zHi, true);
       zs.forEach((h, i) => v.setFloat64(at + 16 + 8 * i, h, true));
       at += 16 + 8 * pts.length;
       v.setFloat64(at, NO_M, true);
@@ -232,7 +233,7 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
   const all = features.flatMap((f) => (f ? partsOf(f).flat() : []));
   const box = all.length ? boxOf(all) : { x0: 0, y0: 0, x1: 0, y1: 0 };
   const zs = all.map(heightOf);
-  const zRange = all.length ? [Math.min(...zs), Math.max(...zs)] : [0, 0];
+  const zRange = all.length ? rangeOf(zs) : [0, 0];
   const header = (length: number): Uint8Array => {
     const h = new Uint8Array(100);
     const v = new DataView(h.buffer);
@@ -265,6 +266,17 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
     at += 8 + c.length;
   });
   return { shp, shx, dbf: dbfTable(columns, rows), cpg: utf8.encode("UTF-8") };
+}
+
+/** The least and greatest of `values` (Infinity and -Infinity for none), by a loop: Math.min(...) takes one argument per value and overflows the call stack. */
+function rangeOf(values: readonly number[]): [number, number] {
+  let lo = Infinity;
+  let hi = -Infinity;
+  for (const v of values) {
+    if (v < lo) lo = v;
+    if (v > hi) hi = v;
+  }
+  return [lo, hi];
 }
 
 function boxOf(pts: readonly Pt3[]): { x0: number; y0: number; x1: number; y1: number } {

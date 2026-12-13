@@ -28,6 +28,7 @@ import { pickFile } from "./fileio.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
+import { reorderDrag } from "./reorderDrag.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 import "./colorPaletteManager.css";
 
@@ -184,13 +185,12 @@ async function editPalette(title: string, start: ColorPalette, taken: readonly s
     sel.clear();
     draw();
   };
-  let dragged = -1;
   const row = (c: PaletteColor, i: number): HTMLElement => {
     const swatch = h("span", { cls: "cp-chip" });
     swatch.style.background = c.css;
     const r = h(
       "div",
-      { cls: "cpe-row", attrs: { role: "option", "aria-selected": String(sel.has(i)), draggable: "true", "data-i": String(i) } },
+      { cls: "cpe-row", attrs: { role: "option", "aria-selected": String(sel.has(i)), "data-i": String(i) } },
       h("span", { cls: "cpe-num", text: String(i + 1) }),
       swatch,
       h("span", { cls: "cpe-name", text: c.name }),
@@ -198,21 +198,24 @@ async function editPalette(title: string, start: ColorPalette, taken: readonly s
     );
     r.addEventListener("click", (e) => choose(i, e));
     r.addEventListener("dblclick", () => void edit());
-    r.addEventListener("dragstart", (e) => {
-      dragged = i;
-      e.dataTransfer?.setData("text/plain", String(i));
-    });
-    r.addEventListener("dragover", (e) => e.preventDefault());
-    r.addEventListener("drop", (e) => {
-      e.preventDefault();
-      if (dragged < 0 || dragged === i) return;
-      const [moved] = colors.splice(dragged, 1);
-      colors.splice(i, 0, moved);
-      sel.clear();
-      sel.add(i);
-      anchor = i;
-      dragged = -1;
-      draw();
+    // pointer drag, not HTML5 drag and drop, which does not work in the Windows desktop app
+    reorderDrag(r, {
+      list,
+      rowSelector: ".cpe-row:not(.cpe-head)",
+      handle: r.firstElementChild as HTMLElement,
+      onDrop: (target, before) => {
+        const to = Number(target.dataset.i);
+        // the row moves to the slot the drop indicator showed: before or after the target
+        const at = before ? to : to + 1;
+        const from = i;
+        const [moved] = colors.splice(from, 1);
+        colors.splice(from < at ? at - 1 : at, 0, moved);
+        const dest = from < at ? at - 1 : at;
+        sel.clear();
+        sel.add(dest);
+        anchor = dest;
+        draw();
+      },
     });
     return r;
   };

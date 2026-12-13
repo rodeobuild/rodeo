@@ -410,7 +410,7 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
     tagOf(cls);
     const byClass = linework.get(f.layerId) ?? linework.set(f.layerId, new Map()).get(f.layerId)!;
     const list = byClass.get(cls);
-    if (list) list.push(...chains);
+    if (list) pushAll(list, chains);
     else byClass.set(cls, chains);
   }
 
@@ -507,6 +507,11 @@ function writeSkp<D extends Into<D>>(skp: Builder<D>, flags: Flagger<D>, doc: Vw
   return { bytes: skp.toBytes(), components: defs.filter(Boolean).length, groups, faces, texturesLeftOut: texturesOut.size, lines, textsLeftOut };
 }
 
+/** list.push(...items) with no limit on how many: a call takes its arguments on the stack, which overflows past about 120,000. */
+function pushAll<T>(list: T[], items: readonly T[]): void {
+  for (const item of items) list.push(item);
+}
+
 /** An instance's placement and what it is on, as openskp's addInstance takes them. */
 function instanceOptions(i: ModelTreeInstance, layer: number | undefined) {
   const m = i.matrix;
@@ -535,8 +540,10 @@ function writeNode<D extends Into<D>>(
     if (p.triangles.length < 9) continue;
     const look = lookOf(p);
     const base = { look, lookKey: String(look.material), tag: p.classIndex === own ? undefined : tagOf(p.classIndex) };
-    if (p.faces) for (const f of p.faces) list.push(...meshFace(c, f, base, !!look.texture));
-    else list.push(...joined(c, p, base, !!look.texture));
+    // a piece of hundreds of thousands of triangles joins into as many faces: pushed one by one, as a spread
+    // of that many arguments overflows the call stack
+    if (p.faces) for (const f of p.faces) pushAll(list, meshFace(c, f, base, !!look.texture));
+    else pushAll(list, joined(c, p, base, !!look.texture));
   }
   simplify(c, list);
 

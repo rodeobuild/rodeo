@@ -8,6 +8,7 @@ import { clamp, histogramOf } from "./color.ts";
 import { autoLevelSet, channelIndex, LEVELS_IDENTITY, type ChannelId, type LevelSet, type LevelsState } from "./tone.ts";
 import { sliderRow } from "./ui.ts";
 import type { Raster } from "../types.ts";
+import { capturePointer } from "../../pointerCapture.ts";
 
 const CHANNELS: readonly { readonly id: ChannelId; readonly label: string }[] = [
   { id: "rgb", label: "RGB" },
@@ -138,7 +139,7 @@ export function levelsParam(): Param {
       canvas.addEventListener("pointerdown", (e) => {
         drag = nearest(canvasX(canvas, e));
         if (drag) {
-          canvas.setPointerCapture(e.pointerId);
+          capturePointer(canvas, e.pointerId);
           moveTo(canvasX(canvas, e));
         }
       });
@@ -215,7 +216,7 @@ export function thresholdParam(): Param {
       };
       canvas.addEventListener("pointerdown", (e) => {
         drag = true;
-        canvas.setPointerCapture(e.pointerId);
+        capturePointer(canvas, e.pointerId);
         moveTo(canvasX(canvas, e));
       });
       canvas.addEventListener("pointermove", (e) => {

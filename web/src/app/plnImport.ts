@@ -8,7 +8,7 @@ import type { ArchicadCamera } from "@rodeo.build/archicad/building";
 import type { ArchicadDrawing, ArchicadReply, ArchicadRequest } from "./archicadImport.ts";
 import type { SavedViews } from "./panels/views.ts";
 import { rangeSource } from "./rangePort.ts";
-import { readerMessage } from "./readerFailure.ts";
+import { readerError } from "./readerFailure.ts";
 import { readByShell } from "./shellFiles.ts";
 
 /** True for a file named as an Archicad project, archive or template. */
@@ -34,11 +34,11 @@ export function archicadModelDrawing(file: Blob, name: string, progress?: (step:
       if (m.type === "progress") return progress?.(m.step);
       end();
       if (m.type === "done") resolve(m.drawing);
-      else reject(new Error(readerMessage("Archicad", m.message)));
+      else reject(readerError("Archicad", m.message));
     };
     worker.onerror = (e) => {
       end();
-      reject(new Error(readerMessage("Archicad", e.message)));
+      reject(readerError("Archicad", e.message));
     };
     worker.postMessage({ source, name } satisfies ArchicadRequest, transfer);
   });

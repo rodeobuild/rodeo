@@ -280,6 +280,11 @@ export class Scene {
     return index === undefined ? undefined : this.doc?.fonts()[index];
   }
 
+  /** The colour a picture fill paints as (a negative fill pattern names the picture), or null when the file has no such picture. */
+  pictureColour(fillPattern: number): string | null {
+    return fillPattern < 0 && this.doc ? this.doc.pictureFill(-fillPattern) : null;
+  }
+
   /** The fill resource a fill pattern selects (negative: -name index), or null for other patterns. */
   private fill(fillPattern: number): FillResource | null {
     if (fillPattern >= 0 || !this.doc) return null;
@@ -405,18 +410,23 @@ export class Scene {
     return store.classMode === "modify-others" || index === store.activeClassIndex;
   }
 
+  /** The bounds of what one layer draws (its shown objects and its viewports), or null when it draws nothing. */
+  layerBounds(layerId: string): BBox | null {
+    let box: BBox | null = null;
+    for (const obj of this.index(layerId).objects) {
+      // a mesh draws in plan as its plan lines
+      if ((!obj.shape && !obj.planLines) || !this.isObjectVisible(obj)) continue;
+      box = unionBBox(box, this.shownBox(obj));
+    }
+    // what viewports draw: a plan viewport its crop on the sheet (a sheet may hold nothing else), a design-layer one the box round its drawing
+    for (const vp of this.viewports(layerId)) box = unionBBox(box, vp.clip);
+    return box;
+  }
+
   /** Union of the bounds of everything drawn, or null when nothing is drawn. */
   drawnBounds(activeId: string | null): BBox | null {
     let box: BBox | null = null;
-    for (const layer of this.drawnLayers(activeId)) {
-      for (const obj of this.index(layer.id).objects) {
-        // a mesh draws in plan as its plan lines
-        if ((!obj.shape && !obj.planLines) || !this.isObjectVisible(obj)) continue;
-        box = unionBBox(box, this.shownBox(obj));
-      }
-      // what viewports draw: a plan viewport its crop on the sheet (a sheet may hold nothing else), a design-layer one the box round its drawing
-      for (const vp of this.viewports(layer.id)) box = unionBBox(box, vp.clip);
-    }
+    for (const layer of this.drawnLayers(activeId)) box = unionBBox(box, this.layerBounds(layer.id));
     // a viewport's annotations being edited are drawn over its box, at its scale
     const open = store.symbolEdit;
     const vp = open?.viewport && open.layer.id === activeId ? this.doc?.viewport(open.viewport) : null;

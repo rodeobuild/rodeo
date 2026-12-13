@@ -65,6 +65,7 @@ import { textureRows } from "../textureMapping.ts";
 import { formatArea, formatLength, parseLength } from "@rodeo.build/vwx/units";
 import { markerList, markerText, mils, sameMarker, thicknessList } from "../optionLists.ts";
 import { closeColorPicker, colorSwatch } from "./colorPicker.ts";
+import { measureTotals } from "./measureTotals.ts";
 import { groupByFolder, symbolDefsOf } from "./resources.ts";
 import { foldAll, foldingSection } from "./sections.ts";
 import { keepFocus, noteTabKey } from "./keepFocus.ts";
@@ -775,6 +776,7 @@ function multiPanel(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement 
     { cls: "info" },
     h("div", { cls: "info-head" }, h("strong", { text: `${objs.length} objects` }), h("span", { cls: "muted", text: summary })),
     section("Selection", classField(doc, objs), layerField(doc, objs)),
+    ...[measurementTotals(doc, objs)].filter((el): el is HTMLElement => el !== null),
     moveRow(objs.map((o) => o.id)),
     ...[sharedLight(doc, objs), sharedParameters(doc, objs)].filter((el): el is HTMLElement => el !== null),
   );
@@ -1385,6 +1387,23 @@ function measurementSection(doc: VwxDocument, o: ObjectInfo): HTMLElement | null
       if (m.radius !== null) rows.push(row("Radius", formatLength(m.radius, units)));
       break;
   }
+  return section("Measurements", grid(...rows));
+}
+
+/**
+ * Totals over several selected objects: the area and perimeter of the closed ones, the length of
+ * the open ones and arcs. A "Measured" row says how many counted when only some did; null when
+ * none can be measured.
+ */
+function measurementTotals(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement | null {
+  const t = measureTotals(objs.map((o) => o.shape));
+  if (t.measured === 0) return null;
+  const units = doc.info.units;
+  const row = (label: string, text: string): HTMLElement => field(label, h("span", { cls: "value", text }));
+  const rows: HTMLElement[] = [];
+  if (t.area !== null && t.perimeter !== null) rows.push(row("Area", formatArea(t.area, units)), row("Perimeter", formatLength(t.perimeter, units)));
+  if (t.length !== null) rows.push(row("Length", formatLength(t.length, units)));
+  if (t.measured < t.total) rows.push(row("Measured", `${t.measured} of ${t.total}`));
   return section("Measurements", grid(...rows));
 }
 

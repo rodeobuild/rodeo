@@ -6,6 +6,7 @@
 import "./connectcad.css";
 import type { Pt } from "@rodeo.build/vwx";
 import { h } from "../../../app/dom.ts";
+import { reorderDrag } from "../../../app/reorderDrag.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
@@ -23,7 +24,6 @@ function chooseColumns(racks: readonly { readonly id: string; readonly label: st
   select.value = first;
   const order = columns.map((c) => ({ ...c }));
   const tbody = h("tbody", {});
-  let dragged = -1;
   const draw = (): void => {
     let n = 0;
     tbody.replaceChildren(
@@ -34,20 +34,20 @@ function chooseColumns(racks: readonly { readonly id: string; readonly label: st
           c.use = use.checked;
           draw();
         });
-        const row = h("tr", { cls: "ccad-drag", attrs: { draggable: "true", "data-column": c.name } }, h("td", { cls: "ccad-centre", text: c.use ? String(++n) : "" }), h("td", { cls: "ccad-centre" }, use), h("td", { text: c.name }));
-        // drag a row by its # to move the column
-        row.addEventListener("dragstart", (e) => {
-          dragged = k;
-          e.dataTransfer?.setData("text/plain", c.name);
-        });
-        row.addEventListener("dragover", (e) => e.preventDefault());
-        row.addEventListener("drop", (e) => {
-          e.preventDefault();
-          if (dragged < 0 || dragged === k) return;
-          const [moved] = order.splice(dragged, 1);
-          order.splice(k, 0, moved);
-          dragged = -1;
-          draw();
+        const row = h("tr", { cls: "ccad-drag", attrs: { "data-column": c.name } }, h("td", { cls: "ccad-centre", text: c.use ? String(++n) : "" }), h("td", { cls: "ccad-centre" }, use), h("td", { text: c.name }));
+        // pointer drag, not HTML5 drag and drop, which does not work in the Windows desktop app;
+        // a touch drags a column by its # to move it
+        reorderDrag(row, {
+          list: tbody,
+          handle: row.firstElementChild as HTMLElement,
+          onDrop: (target, before) => {
+            const to = Array.from(tbody.children).indexOf(target);
+            // the column moves to the slot the drop indicator showed: before or after the target
+            const at = before ? to : to + 1;
+            const [moved] = order.splice(k, 1);
+            order.splice(k < at ? at - 1 : at, 0, moved);
+            draw();
+          },
         });
         return row;
       }),

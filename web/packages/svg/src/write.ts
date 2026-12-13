@@ -366,7 +366,9 @@ function lookOf(
     const ground = lines?.background;
     const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
     const back = style?.fillBack ?? doc.color(a.fillBack);
-    const color = ground !== undefined ? doc.color(ground) : bits ? mixByBits(style?.fillFore ?? doc.color(a.fillFore), back, bits) : back;
+    // a picture fill paints its picture's average colour, not the object's own background (which these files leave black)
+    const picture = a.fillPattern < 0 && !lines ? doc.pictureFill(-a.fillPattern) : null;
+    const color = ground !== undefined ? doc.color(ground) : picture ?? (bits ? mixByBits(style?.fillFore ?? doc.color(a.fillFore), back, bits) : back);
     const open = holes.flatMap((h) => (h.shape && "points" in h.shape ? [place(h.shape).points] : []));
     // a gradient fill with its layout is the gradient element; a flat colour is the fallback
     const paint = paints && a.fillPattern < 0 && obj.fillMap ? gradientPaint(paints, -a.fillPattern, obj.fillMap) : null;

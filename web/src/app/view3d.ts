@@ -22,6 +22,7 @@ import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
 import { ACCENT } from "./renderer.ts";
+import { capturePointer } from "./pointerCapture.ts";
 
 /**
  * Hidden Line: white faces hide the edges behind them; Dashed Hidden Line also dashes those edges.
@@ -643,7 +644,7 @@ export class View3D {
         // a handle's drag is not the view's: the view holds still until it ends
         if (this.drawer.hit) this.controls.enabled = false;
         this.drawPress = e.pointerId;
-        this.canvas.setPointerCapture(e.pointerId);
+        capturePointer(this.canvas, e.pointerId);
         this.canvas.focus({ preventScroll: true });
         this.drawer.down(e);
         return;
@@ -658,7 +659,7 @@ export class View3D {
       this.steer = e.button === 0 && this.down.size === 1 && STEERED.has(this.nav) ? { id: e.pointerId, x: e.clientX, y: e.clientY } : null;
       this.fingerDown = e.pointerType === "touch";
       // every finger reports its lift here, even one that slides off the canvas before it lifts
-      this.canvas.setPointerCapture(e.pointerId);
+      capturePointer(this.canvas, e.pointerId);
       this.canvas.focus({ preventScroll: true });
     });
     // Flyover: a double-click makes the point under it the centre the view orbits about (a finger's double tap does too, see release)

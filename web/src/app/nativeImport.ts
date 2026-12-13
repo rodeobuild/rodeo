@@ -4,7 +4,7 @@
 
 import type { XtReply, XtRequest } from "@rodeo.build/vwx/parasolid";
 import type { CadConvert, Converted, NativeReply, NativeRequest, XtMeshStreams } from "@rodeo.build/mcad/read";
-import { readerMessage, readerStoppedMessage } from "./readerFailure.ts";
+import { readerError, readerMessage, readerStoppedMessage } from "./readerFailure.ts";
 
 let worker: Worker | null = null;
 let queue: Promise<unknown> = Promise.resolve();
@@ -32,7 +32,7 @@ function convertOnce(req: NativeRequest): Promise<Converted> {
     };
     w.onerror = (e) => {
       end();
-      reject(new Error(readerMessage("CAD", e.message)));
+      reject(readerError("CAD", e.message));
     };
     w.postMessage({ format: req.format, bytes: req.bytes, name: req.name } satisfies NativeRequest);
   });
@@ -48,13 +48,13 @@ export const meshXtInWorker: XtMeshStreams = (streams) =>
     w.onmessage = (e: MessageEvent<XtReply>) => {
       w.terminate();
       const m = e.data;
-      if (m.type === "error") return reject(new Error(readerMessage("Parasolid", m.message)));
+      if (m.type === "error") return reject(readerError("Parasolid", m.message));
       const byId = new Map(m.results.map((r) => [r.id, r.triangles]));
       resolve(streams.map((_, id) => byId.get(id) ?? null));
     };
     w.onerror = (e) => {
       w.terminate();
-      reject(new Error(readerMessage("Parasolid", e.message)));
+      reject(readerError("Parasolid", e.message));
     };
     w.postMessage({ jobs: streams.map((xt, id) => ({ id, xt: xt.slice() })) } satisfies XtRequest);
   });

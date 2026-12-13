@@ -21,3 +21,17 @@ export function readerStoppedMessage(reader: string): string {
 export function readerMessage(reader: string, message: string): string {
   return isReaderStop(message) ? readerStoppedMessage(reader) : message;
 }
+
+/** What a failed read knows of itself, for its error report: reportFailure (reports.ts) reads it off the error. */
+export type FailureDetails = Readonly<Record<string, string | number | boolean>>;
+
+/**
+ * The error for a failure `message` of `reader`, worded as readerMessage words it. A stop's plain
+ * sentence says nothing of what stopped, so the error carries that for the report: the reader, what
+ * it said itself (`said`, a trap's bare words) and `details` (the file's size, the step reached).
+ */
+export function readerError(reader: string, message: string, details: FailureDetails = {}): Error {
+  const err: Error & { details?: FailureDetails } = new Error(readerMessage(reader, message));
+  err.details = { reader, ...(isReaderStop(message) ? { said: message.trim().slice(0, 300) || "(nothing)" } : {}), ...details };
+  return err;
+}

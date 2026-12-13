@@ -14,6 +14,7 @@ import { editFixtures, fixtures } from "../instrument.ts";
 import { counted, describeFixture, isPatched, spanOf, UNIVERSE_SIZE } from "./patch.ts";
 import { freeStart, nextChannel, nextConflict, PATCH_ISSUES, patchIssues, patchOrder, patchRun, universeCells, unpatched, type CellState, type PatchFields, type PatchRow } from "./dmxPatch.ts";
 import "./patch.css";
+import { capturePointer } from "../../../app/pointerCapture.ts";
 
 const ALL = "all";
 const UNPATCHED = "unpatched";
@@ -490,7 +491,7 @@ export async function dmxPatch(): Promise<void> {
       const id = on[on.length - 1];
       choose(id, e);
       drag = { id, grab: a - rows.get(id)!.address, over: null };
-      canvas.setPointerCapture(e.pointerId);
+      capturePointer(canvas, e.pointerId);
       e.preventDefault();
     });
     canvas.addEventListener("pointermove", (e) => {

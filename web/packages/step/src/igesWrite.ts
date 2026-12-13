@@ -115,8 +115,14 @@ export function exportIges(model: Model3D, trimmed: boolean, base: string, now =
       const d = sub(pts[i], o);
       return [dot(d, x), dot(d, y)];
     });
-    const [u0, u1] = [Math.min(...uv.map((p) => p[0])), Math.max(...uv.map((p) => p[0]))];
-    const [v0, v1] = [Math.min(...uv.map((p) => p[1])), Math.max(...uv.map((p) => p[1]))];
+    // by loops: a face of very many corners would overflow Math.min(...) and Math.max(...)
+    let [u0, u1, v0, v1] = [Infinity, -Infinity, Infinity, -Infinity];
+    for (const [pu, pv] of uv) {
+      if (pu < u0) u0 = pu;
+      if (pu > u1) u1 = pu;
+      if (pv < v0) v0 = pv;
+      if (pv > v1) v1 = pv;
+    }
     return u1 - u0 > 1e-6 && v1 - v0 > 1e-6 ? { o, x, y, n, u0, u1, v0, v1, uv } : null;
   };
   /** The flat NURBS patch over a face's box, its normal (u × v) the face's front; with the face's corners in its parameters. */

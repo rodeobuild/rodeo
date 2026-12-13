@@ -372,7 +372,7 @@ if (!program || !gl.getProgramParameter(program, gl.LINK_STATUS)) {
   const zoom = (factor) => { view.fov = limit(view.fov * factor, 20, 110); draw(); };
   const pointers = new Map();
   let pinch = 0;
-  canvas.addEventListener("pointerdown", (e) => { canvas.setPointerCapture(e.pointerId); pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.classList.add("dragging"); });
+  canvas.addEventListener("pointerdown", (e) => { try { canvas.setPointerCapture(e.pointerId); } catch {} pointers.set(e.pointerId, { x: e.clientX, y: e.clientY }); canvas.classList.add("dragging"); });
   canvas.addEventListener("pointermove", (e) => {
     const was = pointers.get(e.pointerId);
     if (!was) return;

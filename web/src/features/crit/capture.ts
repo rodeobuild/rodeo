@@ -15,6 +15,7 @@ import { popoverKind } from "./popover.ts";
 import { pinAt3d } from "./view3d.ts";
 import { crit, STROKE_WIDTH_PX } from "./state.ts";
 import { openThread } from "./thread.ts";
+import { capturePointer, releasePointer } from "../../app/pointerCapture.ts";
 
 /** a redline takes a point every this many screen px, so near points are thinned out */
 const MIN_STEP_PX = 2;
@@ -118,7 +119,7 @@ function onDown(e: PointerEvent): void {
       toast("Choose a layer to draw on.", "info");
       return;
     }
-    layer.setPointerCapture(e.pointerId);
+    capturePointer(layer, e.pointerId);
     const w = ctx.view.toWorld(screen.x, screen.y);
     crit.stroke = { layerId, colour: crit.colour, points: [[w.x, w.y]] };
     lastScreen = screen;
@@ -144,7 +145,7 @@ function onMove(e: PointerEvent): void {
 function onUp(e: PointerEvent): void {
   const drawing = crit.stroke;
   if (!drawing) return;
-  if (layer?.hasPointerCapture(e.pointerId)) layer.releasePointerCapture(e.pointerId);
+  if (layer) releasePointer(layer, e.pointerId);
   crit.stroke = null;
   lastScreen = null;
   // a click with no drag is a dot

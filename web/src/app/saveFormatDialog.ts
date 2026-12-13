@@ -23,3 +23,16 @@ export async function askSaveFormat(title: string, suggestedName: string, format
   const format = formats[Number(picked.choice("format"))] ?? formats[0];
   return { name: nameIn(picked.choice("name") || suggestedName, format), format };
 }
+
+/**
+ * Asks which format to write a file already picked as `name`, when the name tells none: it has no
+ * extension (a save dialog lets it be typed away) or one Rodeo doesn't write. The picker has made
+ * the file by then, so it gets the drawing under the name it has. Resolves null when cancelled.
+ */
+export async function askFormatFor(name: string, formats: readonly SaveFormat[]): Promise<SaveFormat | null> {
+  const picked = await toolPrefs(`Save ${name} as`, [
+    { kind: "choice", key: "format", label: "Format", wide: true, value: "0", options: formats.map((f, i) => ({ value: String(i), label: f.label })) },
+  ]);
+  if (!picked) return null;
+  return formats[Number(picked.choice("format"))] ?? formats[0];
+}

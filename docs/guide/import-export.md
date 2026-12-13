@@ -42,6 +42,8 @@ Solid fills come out as hatches (2000 and newer; Release 12 keeps the outline), 
 
 The file's coordinates are always millimetres, whatever units the drawing shows, and the file declares them so.
 
+A hidden design layer comes out frozen, unless a sheet viewport shows it: then it is written on, so the drawing is there in model space and in the viewports (a file whose design layers are all hidden, seen only through its sheets, would otherwise open empty).
+
 Lights come out as AutoCAD lights (2007 and newer): point lights, spot lights with their cone and distant lights, with their name, colour, brightness and whether they are on.
 
 **Limits:** a Release 12 file keeps layer names to 31 plain characters and draws an ellipse as a polyline, and its text beyond plain Latin letters may show wrongly in older programs. Images are left out. AutoCAD 2004 and older have no lights, and lights inside symbols or groups aren't written yet; the export says how many it left out.
@@ -508,7 +510,7 @@ A beam lattice comes in as six-sided struts (each as thick as its beam) with sph
 - Each tag becomes a class, and a tag hidden in SketchUp comes in as a hidden class.
 - Textures become Rodeo textures, laid on each face as SketchUp lays them, and colorized ones keep their colour. Colours and see-through materials come in too.
 - Edges that aren't part of a face come in as 3D polygons, and an arc lying flat on the ground as a true arc. Images come in as faces showing their picture. Guides come in on their own tag's class, else a Guides class; guides hidden in SketchUp are left out and counted.
-- A face on a tag of its own goes on that tag's class, and faces with no material take the model's own face colour.
+- A face on a tag of its own goes on that tag's class, and faces with no material take the model's own face colour. A face painted only on its back shows that paint where the back is the side seen: a loose face, such as one drawn flat on the ground, or a shape whose faces are turned inside out. In a closed shape with its fronts outwards the back paint is on the inside, so the face takes its front's colour, as SketchUp shows it.
 - Texts come in as 2D text where they point, with their leader, in 12 point (SketchUp's own size isn't read). A text inside a component comes in at each place the component is placed, beside it.
 - Dimensions drawn in plan come in as 2D dimension drawings: the dimension line, its extension lines, a tick at each end and the length, in the model's own units (SketchUp 2021 and newer; millimetres for older files) or the dimension's own text. The ticks and the text keep their size on paper on a layer of any scale. A section plane standing upright comes in as a line across the model with its name and an arrow showing which way it faces.
 - Scenes and the view the model was saved in become saved views.

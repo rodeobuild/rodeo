@@ -11,6 +11,7 @@ import { setViz, store } from "../../app/state.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { bearing, clampHour, daylight, hourRange, SEASONS } from "./sun.ts";
 import "./sunstudy.css";
+import { capturePointer } from "../../app/pointerCapture.ts";
 
 const LOCATION_KEY = "openvwx.sunStudy.location";
 const NOMINATIM = "https://nominatim.openstreetmap.org/search?format=jsonv2&limit=5&q=";
@@ -236,7 +237,7 @@ function build(): Ui {
   const needle = dial.querySelector(".sunstudy-needle") as SVGGElement;
   const northOut = h("span", { cls: "sunstudy-out" });
   dial.addEventListener("pointerdown", (e) => {
-    dial.setPointerCapture(e.pointerId);
+    capturePointer(dial, e.pointerId);
     turnDial(dial, e);
   });
   dial.addEventListener("pointermove", (e) => {

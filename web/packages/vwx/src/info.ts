@@ -26,7 +26,7 @@ const VWX: readonly VersionRow[] = [
   row("12", "VectorWorks 12 and 12.5 (.mcd)", 2005, undefined, "no", "no"),
   row("2008", "Vectorworks 2008", 2007, "VW13", "no", "no", "the first .vwx"),
   row("2009", "Vectorworks 2009", 2008, "VW14", "no", "no"),
-  row("2010", "Vectorworks 2010", 2009, "VW15", "no", "no"),
+  row("2010", "Vectorworks 2010", 2009, "VW15", "part", "no", "2D only; one file measured"),
   row("2011", "Vectorworks 2011", 2010, "VW16", "no", "no"),
   row("2012", "Vectorworks 2012", 2011, "VW17", "no", "no"),
   row("2013", "Vectorworks 2013", 2012, "VW18, format 175", "part", "no", "2D only; one file measured"),

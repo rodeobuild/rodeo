@@ -17,9 +17,11 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
   let read;
   let grids;
   let levels;
+  // the reader's instance, for how much memory it held when it stopped (4,096 MB is all a 32-bit one can)
+  let wasm: { memory?: WebAssembly.Memory } | undefined;
   try {
     say("Loading the Revit reader");
-    await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
+    wasm = await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
     // openings are cut from wall bodies with the booleans' WebAssembly
     await loadCsgWasm();
     read = e.data.plain ? readPlainWith(rvt, e.data.bytes, say) : readWith(rvt, e.data.bytes, say);
@@ -33,7 +35,8 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
     post({ type: "done", drawing }, [drawing.bytes.buffer]);
   } catch (err) {
     // a trapped reader is spent, and its memory stays taken while this worker lives: the caller starts another for the plain read
-    post({ type: "error", message: err instanceof Error ? err.message : String(err), trapped: readerTrapped(err) && !e.data.plain });
+    const memoryMb = wasm?.memory ? Math.round(wasm.memory.buffer.byteLength / 1048576) : undefined;
+    post({ type: "error", message: err instanceof Error ? err.message : String(err), trapped: readerTrapped(err) && !e.data.plain, ...(memoryMb !== undefined ? { memoryMb } : {}) });
     return;
   }
   // a model read plain was too big for the full read, so the slower one would fail the same way

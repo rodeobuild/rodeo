@@ -33,6 +33,7 @@ import { planOnScreen, threeDOnScreen } from "./viewTargets.ts";
 import { quickPrefRows } from "./quickPrefs.ts";
 import { workingPlaneRows } from "./workingPlanes.ts";
 import { renderStyleRows } from "../features/render/styles.ts";
+import { capturePointer } from "./pointerCapture.ts";
 
 /** The standard views, in the order View > Standard Views lists them. */
 export const STANDARD_VIEWS: readonly (readonly [ViewPreset, string])[] = [
@@ -676,7 +677,7 @@ export function mountModeBar(controller: ToolController): void {
         const v0 = cur.value;
         const span = cur.max - cur.min;
         const per = span > 200 ? 1 : span > 20 ? 0.25 : span / 100;
-        label.setPointerCapture(e.pointerId);
+        capturePointer(label, e.pointerId);
         const move = (m: PointerEvent): void => commit(v0 + Math.round((m.clientX - x0) * (m.shiftKey ? 10 : 1) * per * 10 ** (cur.kind === "number" ? (cur.decimals ?? 0) : 0)) / 10 ** (cur.kind === "number" ? (cur.decimals ?? 0) : 0));
         const up = (): void => {
           label.removeEventListener("pointermove", move);
