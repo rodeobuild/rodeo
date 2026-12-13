@@ -18,8 +18,24 @@ function refused(r: unknown): r is { fail: string } {
   return typeof r === "object" && r !== null && !Array.isArray(r) && "fail" in r;
 }
 
-/** Reads a GeoJSON file's text in geojson.wasm when the program has handed it over, else in read.ts; the same result. */
+// The readers are read.ts's, not routed to geojson.wasm. The module gives the same answer, but it is no faster at any size
+// measured (2026-12-13, made-up FeatureCollections, warm: 1,000 features 2.8 ms against 2.8 in read.ts, 10,000 26.9
+// against 23.1, 100,000 (19 MB) 319 against 311). JSON.parse alone takes 106 ms of that, V8's own parser, which the
+// module's JSON reader (json.rs) matches but cannot beat, so the module has no margin to spend on the features. The module
+// is reached through readGeoJsonWasm and parseGeoJsonWasm (for the checks); the ledger (RUST-COVERAGE.md) says why.
+
+/** Reads a GeoJSON file's text (a document, text sequences or newline-delimited records); read.ts's reader. */
 export function readGeoJson(text: string, name: string): GeoJsonRead {
+  return readGeoJsonTs(text, name);
+}
+
+/** The Shapefile sets of a GeoJSON file; read.ts's reader. */
+export function parseGeoJson(text: string, name: string): Shapefile[] {
+  return parseGeoJsonTs(text, name);
+}
+
+/** readGeoJson in geojson.wasm (operation 0), or read.ts when no module is in use: the same answer, for the checks and timings. */
+export function readGeoJsonWasm(text: string, name: string): GeoJsonRead {
   const r = wasm.call(0, [text, name]);
   if (r === NO_WASM) return readGeoJsonTs(text, name);
   if (refused(r)) throw new Error(r.fail);
@@ -28,8 +44,8 @@ export function readGeoJson(text: string, name: string): GeoJsonRead {
   return read;
 }
 
-/** The Shapefile sets of a GeoJSON file, in geojson.wasm when the program has handed it over. */
-export function parseGeoJson(text: string, name: string): Shapefile[] {
+/** parseGeoJson in geojson.wasm (operation 1), or read.ts when no module is in use: the same sets, for the checks and timings. */
+export function parseGeoJsonWasm(text: string, name: string): Shapefile[] {
   const r = wasm.call(1, [text, name]);
   if (r === NO_WASM) return parseGeoJsonTs(text, name);
   if (refused(r)) throw new Error(r.fail);

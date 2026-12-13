@@ -3,7 +3,7 @@
 // Made-up files: whole documents of every shape, refused files and their messages, text sequences, a BOM, CRS names
 // of every kind, properties named "__proto__" and "constructor", and random damage. Then the public samples (the
 // folder GEOJSON_SAMPLES, default ~/Desktop/openvwx-scratch/version-samples/geojson), one timed big file, and very
-// deep files: the module traps on those and the routed reader gives the TypeScript's answer. Finally the routing
+// deep files: the module traps on those and the reader gives the TypeScript's answer. Finally the routing
 // after wasm.use(null). A comparison is "the same" when the sets, counts and notes are equal, or both refuse with
 // the same message.
 
@@ -13,7 +13,7 @@ import { basename, join } from "node:path";
 import { decodeText, differ, NO_WASM } from "@rodeo.build/format";
 import { expandSets } from "@rodeo.build/shapefile";
 import { parseGeoJson as parseGeoJsonTs, readGeoJson as readGeoJsonTs, type GeoJsonRead } from "./read.ts";
-import { parseGeoJson, readGeoJson } from "./index.ts";
+import { parseGeoJsonWasm as parseGeoJson, readGeoJsonWasm as readGeoJson } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -314,8 +314,8 @@ for (const depth of [10_000, 100_000]) {
 await wasm.use(null);
 {
   const { text, name } = document();
-  check(wasm.call(0, [text, name]) === NO_WASM && !differ(readGeoJson(text, name), readGeoJsonTs(text, name)), "with no module, the routed readGeoJson is read.ts's");
-  check(wasm.call(1, [text, name]) === NO_WASM && !differ(parseGeoJson(text, name), parseGeoJsonTs(text, name)), "with no module, the routed parseGeoJson is read.ts's");
+  check(wasm.call(0, [text, name]) === NO_WASM && !differ(readGeoJson(text, name), readGeoJsonTs(text, name)), "with no module, readGeoJsonWasm is read.ts's");
+  check(wasm.call(1, [text, name]) === NO_WASM && !differ(parseGeoJson(text, name), parseGeoJsonTs(text, name)), "with no module, parseGeoJsonWasm is read.ts's");
 }
 
 console.log(`\n${compared.toLocaleString("en")} comparisons`);

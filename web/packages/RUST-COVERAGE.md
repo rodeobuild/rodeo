@@ -262,9 +262,9 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | gdtf | `gdtfXml` | routed (gated) | 2 | Yes | Plan built in TS; gated on inUse. |
 | gdtf | `parseGdtf` | routed | 0 | Yes |  |
 | gdtf | `parseXml` | routed | 1 | Yes |  |
-| geojson | `geojson (const)` | routed | 0 | Yes |  |
-| geojson | `parseGeoJson` | routed | 1 | Yes |  |
-| geojson | `readGeoJson` | routed | 0 | Yes |  |
+| geojson | `geojson (const)` | TypeScript (read.ts) | 0 (readGeoJsonWasm) | Yes | The FormatLib reads through read.ts. |
+| geojson | `parseGeoJson` | TypeScript (read.ts); rust, not routed: parseGeoJsonWasm (op 1) | 1 | Yes | 2026-12-13: the module is no faster at any size (made-up FeatureCollections, warm: 1,000 features 2.8 ms against 2.8 in read.ts, 10,000 26.9 against 23.1, 100,000 (19 MB) 319 against 311). V8 JSON.parse alone is 106 ms of the 19 MB file; json.rs matches it but cannot beat it, and the features are built after it in both. The editor reads GeoJSON in read.ts. |
+| geojson | `readGeoJson` | TypeScript (read.ts); rust, not routed: readGeoJsonWasm (op 0) | 0 | Yes | Same measurements as parseGeoJson, which it shares. Off: the module loses at every size but the largest (a tie). |
 | gltf | `exportGlb` | routed (gated) | op 5 (writeGlb) | yes | The module when the scene's meshes average 8,192 numbers or more and it holds 6,000,000 (moduleWritesGlb; 262,144 until first calls were re-timed from a collected heap, 2026-12-12, when 1,638,000 numbers in 100 meshes took 12.3 to 14.2 ms against 11.1 to 11.5 on the first call: the module's first call is slower to 3 million numbers, level at 4 and faster from 6, 8 million 44 to 51 ms against 56 to 58): 1M triangles in 10 meshes 31.9 ms against 66.9, 1,000 meshes of 16,384 numbers 68 against 214. No public drawing reaches the gate (the largest, 3,710 numbers a mesh, is level on a fresh instance's first call). gltfExportRoute.check.ts holds the gate to its measurements. |
 | gltf | `decodeExponential` | routed | op 2 | yes | Index wrapper. |
 | gltf | `decodeMeshopt` | routed | op 1 | yes | Index wrapper. read.ts calls meshopt.ts directly. |
