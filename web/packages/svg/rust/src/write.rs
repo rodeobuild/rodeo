@@ -47,6 +47,19 @@ pub fn push_num_text(out: &mut String, v: f64) {
         out.push('0');
         return;
     }
+    // toFixed(3) picks the integer n nearest v * 1000 exactly (the larger on a tie). Below 2^40 the product as a double
+    // is within 2^-14 of the exact one, so where its fraction is more than 2^-12 from a half, rounding the double picks
+    // the same n; near a half (and past 2^40) js::push_fixed decides from the exact value.
+    let m = v * 1000.0;
+    if m.abs() < 1_099_511_627_776.0 {
+        let floor = m.floor();
+        let frac = m - floor;
+        if (frac - 0.5).abs() > 1.0 / 4096.0 {
+            let n = (if frac > 0.5 { floor + 1.0 } else { floor }) as i64;
+            push_thousandths(out, n);
+            return;
+        }
+    }
     let start = out.len();
     js::push_fixed(out, v, 3);
     if out[start..].contains('.') {
@@ -60,6 +73,44 @@ pub fn push_num_text(out: &mut String, v: f64) {
     if &out[start..] == "-0" {
         out.truncate(start);
         out.push('0');
+    }
+}
+
+/// n thousandths as push_num_text writes them: the digits with the fraction's trailing zeros (and a bare point) taken off,
+/// and 0 for any n that is 0 (toFixed's "-0.000" is written 0).
+fn push_thousandths(out: &mut String, n: i64) {
+    if n == 0 {
+        out.push('0');
+        return;
+    }
+    if n < 0 {
+        out.push('-');
+    }
+    let a = n.unsigned_abs();
+    let (whole, mut frac) = (a / 1000, a % 1000);
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    let mut w = whole;
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (w % 10) as u8;
+        w /= 10;
+        if w == 0 {
+            break;
+        }
+    }
+    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or("0"));
+    if frac != 0 {
+        out.push('.');
+        let mut digits = 3;
+        while frac % 10 == 0 {
+            frac /= 10;
+            digits -= 1;
+        }
+        let d = [(frac / 100 % 10) as u8, (frac / 10 % 10) as u8, (frac % 10) as u8];
+        for &x in &d[3 - digits..] {
+            out.push((b'0' + x) as char);
+        }
     }
 }
 
@@ -228,17 +279,46 @@ struct Attrs {
 
 impl Attrs {
     fn from_value(v: &Value) -> Attrs {
+        const KEYS: [&str; 8] = ["lineStyle", "lineWeight", "penFore", "fillBack", "fillFore", "fillPattern", "fillOpacity", "penOpacity"];
+        let f = fields_of(v, &KEYS);
         Attrs {
-            line_style: num(field(v, "lineStyle")),
-            line_weight: num(field(v, "lineWeight")),
-            pen_fore: num(field(v, "penFore")),
-            fill_back: num(field(v, "fillBack")),
-            fill_fore: num(field(v, "fillFore")),
-            fill_pattern: num(field(v, "fillPattern")),
-            fill_opacity: num(field(v, "fillOpacity")),
-            pen_opacity: num(field(v, "penOpacity")),
+            line_style: num(f[0]),
+            line_weight: num(f[1]),
+            pen_fore: num(f[2]),
+            fill_back: num(f[3]),
+            fill_fore: num(f[4]),
+            fill_pattern: num(f[5]),
+            fill_opacity: num(f[6]),
+            pen_opacity: num(f[7]),
         }
     }
+}
+
+/// `field(v, key)` for each of `keys` (N at most 24), in one pass over an object's entries: each entry's key is looked up
+/// among `keys` once, where `field` scans the entries for each key. The first entry with a key wins, as `get` finds it; a
+/// key that is not there is Undefined. A value that is not a plain object is read by `field`.
+fn fields_of<'a, const N: usize>(v: &'a Value, keys: &[&str; N]) -> [&'a Value; N] {
+    let mut out: [&'a Value; N] = [&Value::Undefined; N];
+    match v {
+        Value::Obj(kv) => {
+            let mut set = [false; N];
+            for (k, x) in kv {
+                let k = k.as_str();
+                if let Some(i) = keys.iter().position(|&w| w.len() == k.len() && w == k) {
+                    if !set[i] {
+                        set[i] = true;
+                        out[i] = x;
+                    }
+                }
+            }
+        }
+        _ => {
+            for (i, k) in keys.iter().enumerate() {
+                out[i] = field(v, k);
+            }
+        }
+    }
+    out
 }
 
 /// An object's style override (the viewport's or cache's); every field optional.
@@ -281,6 +361,14 @@ struct Entry {
     own: bool,
 }
 
+/// A field's value unless it is undefined or null (opt_field of a value already looked up).
+fn present(x: &Value) -> Option<&Value> {
+    match x {
+        Value::Undefined | Value::Null => None,
+        x => Some(x),
+    }
+}
+
 fn opt_field<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
     match field(v, key) {
         Value::Undefined | Value::Null => None,
@@ -290,7 +378,12 @@ fn opt_field<'a>(v: &'a Value, key: &str) -> Option<&'a Value> {
 
 impl Entry {
     fn from_value(e: &Value) -> Entry {
-        let style = match opt_field(e, "style") {
+        const KEYS: [&str; 20] = [
+            "style", "clip", "classIndex", "className", "classGrayed", "shape", "scale", "lineStyle", "attrs", "wireframe", "hole", "nested", "holes", "fillMap", "hatchMap", "patternScale",
+            "markers", "shadow", "fade", "own",
+        ];
+        let f = fields_of(e, &KEYS);
+        let style = match present(f[0]) {
             None => Style::default(),
             Some(s) => Style {
                 fill_pattern: opt_num(field(s, "fillPattern")),
@@ -300,31 +393,31 @@ impl Entry {
                 pen: opt_str(field(s, "pen")),
             },
         };
-        let clip = opt_field(e, "clip").map(|c| {
+        let clip = present(f[1]).map(|c| {
             let outline = opt_field(c, "outline").map(pts_of);
             (Clip { bx: BBox::from_value(c) }, outline)
         });
         Entry {
-            class_index: num(field(e, "classIndex")),
-            class_name: opt_str(field(e, "className")).unwrap_or_default(),
-            class_grayed: truthy(field(e, "classGrayed")),
-            shape: Shape::from_value(field(e, "shape")),
-            scale: num(field(e, "scale")),
-            line_style: opt_num(field(e, "lineStyle")),
-            attrs: opt_field(e, "attrs").map(Attrs::from_value),
-            wireframe: truthy(field(e, "wireframe")),
+            class_index: num(f[2]),
+            class_name: opt_str(f[3]).unwrap_or_default(),
+            class_grayed: truthy(f[4]),
+            shape: Shape::from_value(f[5]),
+            scale: num(f[6]),
+            line_style: opt_num(f[7]),
+            attrs: present(f[8]).map(Attrs::from_value),
+            wireframe: truthy(f[9]),
             style,
-            hole: truthy(field(e, "hole")),
-            nested: truthy(field(e, "nested")),
-            holes: items(field(e, "holes")).iter().map(pts_of).collect(),
-            fill_map: opt_field(e, "fillMap").map(FillMapping::from_value),
-            hatch_map: opt_field(e, "hatchMap").map(FillMapping::from_value),
-            pattern_scale: opt_num(field(e, "patternScale")),
-            markers: opt_field(e, "markers").map(LineMarkers::from_value),
+            hole: truthy(f[10]),
+            nested: truthy(f[11]),
+            holes: items(f[12]).iter().map(pts_of).collect(),
+            fill_map: present(f[13]).map(FillMapping::from_value),
+            hatch_map: present(f[14]).map(FillMapping::from_value),
+            pattern_scale: opt_num(f[15]),
+            markers: present(f[16]).map(LineMarkers::from_value),
             clip,
-            shadow: opt_field(e, "shadow").map(num),
-            fade: truthy(field(e, "fade")),
-            own: truthy(field(e, "own")),
+            shadow: present(f[17]).map(num),
+            fade: truthy(f[18]),
+            own: truthy(f[19]),
         }
     }
 }
@@ -418,9 +511,18 @@ fn path_data(points: &[Pt], closed: bool) -> Option<String> {
     if points.len() < 2 {
         return None;
     }
-    let body: Vec<String> = points.iter().map(|p| format!("{} {}", num_text(p.x), num_text(-p.y))).collect();
-    let d = format!("M{}", body.join(" L"));
-    Some(if closed { format!("{d} Z") } else { d })
+    // "M" x " " -y, then " L" x " " -y for each further point, and " Z" when closed, written into one string
+    let mut d = String::with_capacity(points.len() * 16 + 4);
+    for (i, p) in points.iter().enumerate() {
+        d.push_str(if i == 0 { "M" } else { " L" });
+        push_num_text(&mut d, p.x);
+        d.push(' ');
+        push_num_text(&mut d, -p.y);
+    }
+    if closed {
+        d.push_str(" Z");
+    }
+    Some(d)
 }
 
 /// The edges of a polyline that are not hidden, one subpath per run.
@@ -438,9 +540,15 @@ fn visible_path_data(points: &[Pt], hidden: &[f64], closed: bool) -> Option<Stri
         let a = points[i as usize];
         let b = points[((i + 1) % n) as usize];
         if !open {
-            d.push_str(&format!("M{} {}", num_text(a.x), num_text(-a.y)));
+            d.push('M');
+            push_num_text(&mut d, a.x);
+            d.push(' ');
+            push_num_text(&mut d, -a.y);
         }
-        d.push_str(&format!(" L{} {}", num_text(b.x), num_text(-b.y)));
+        d.push_str(" L");
+        push_num_text(&mut d, b.x);
+        d.push(' ');
+        push_num_text(&mut d, -b.y);
         open = true;
     }
     if d.is_empty() {
