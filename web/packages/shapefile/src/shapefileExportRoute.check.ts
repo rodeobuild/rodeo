@@ -1,9 +1,16 @@
 // Times shapefileSet's TypeScript (shapefileSetTs) against shapefile.wasm (shapefileSetWasm, what shapefileSet runs for a
 // set of MODULE_MIN_FEATURES features or more) on made-up sets of points, lines and polygons from 10 features to 100,000
 // (and 200,000 polygon corners), and checks that the routed output (shapefileSet) and the module's output are the
-// TypeScript's bytes. It FAILs when the gate routes a set the module writes slower (RUST.md rule 6: warm, and the
-// module's first call against the TypeScript's, within 5% where the module's warm win is 20% or more), or when the bytes
-// differ. Run from web/: node --expose-gc --import tsx packages/shapefile/src/shapefileExportRoute.check.ts </dev/null
+// TypeScript's bytes. The module is timed three ways:
+// - unwarmed: a fresh process's first call with the module handed over and never warmed, where the gate is
+//   MODULE_MIN_FEATURES; a set it routes must win (RUST.md rule 6: warm, and the first call against the TypeScript's,
+//   within 5% where the module's warm win is 20% or more);
+// - warmed: a fresh process's first shapefileSet after the module's warm-up (wasm.warmHere, as the editor's Export
+//   Shapefile dialog runs it while asking, web/src/app/formatWarm.ts), where every set is routed (wasm.warm(5)); each
+//   must win against the TypeScript's fresh first call, or be level to LEVEL_MS, and warm;
+// - reused: this process's first call on a fresh instance of a module compiled and run before (as the slot renews one),
+//   from a collected heap, the best of FIRSTS; printed.
+// It also FAILs when the bytes differ. Run from web/: node --expose-gc --import tsx packages/shapefile/src/shapefileExportRoute.check.ts </dev/null
 //
 // The first call of each side is timed in its own fresh process (a child of this file: node --expose-gc, the module
 // instantiated from its bytes before the timing, gc() just before the call), the median of FIRSTS processes. A first call
@@ -28,6 +35,8 @@ const MODULE = await WebAssembly.compile(readFileSync(MODULE_PATH));
 const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
   throw new Error("run with node --expose-gc: a first call must start from a collected heap");
 });
+/** A warmed first call (and a warm call) may be this much slower than the TypeScript's, and count as level. */
+const LEVEL_MS = 0.05;
 /** First calls: this many fresh processes a side, the median kept. */
 const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
 
@@ -100,16 +109,19 @@ function warm(f: () => unknown): number {
   return best;
 }
 
-// a child process: one first call, timed. "ts": shapefileSetTs; "module": shapefileSetWasm with the module in use.
+// a child process: one first call, timed. "ts": shapefileSetTs; "module": shapefileSetWasm with the module in use;
+// "warmed": shapefileSet after the module's warm-up.
 // Prints the time as JSON on its last line.
 if (process.argv[2] === "--first") {
   const [side, spec] = process.argv.slice(3);
   const input = JSON.parse(spec) as Input;
   const { features, rows } = madeUp(input);
   if (side !== "ts") await wasm.use(readFileSync(MODULE_PATH));
+  if (side === "warmed") wasm.warmHere();
+  if (side === "warmed" && !wasm.warm(5)) throw new Error("the warm-up left the module cold");
   gc();
   const s = performance.now();
-  const out = side === "ts" ? shapefileSetTs(input.kind, features, COLUMNS, rows) : shapefileSetWasm(input.kind, features, COLUMNS, rows);
+  const out = side === "ts" ? shapefileSetTs(input.kind, features, COLUMNS, rows) : side === "warmed" ? shapefileSet(input.kind, features, COLUMNS, rows) : shapefileSetWasm(input.kind, features, COLUMNS, rows);
   const ms = performance.now() - s;
   if (out === undefined) throw new Error("the module handed the set back (no module, a trap or a fallback)");
   console.log(JSON.stringify({ ms }));
@@ -117,7 +129,7 @@ if (process.argv[2] === "--first") {
 }
 
 /** The median of FIRSTS first calls, each in a fresh process (the child mode above). */
-function freshFirst(side: "ts" | "module", input: Input): number {
+function freshFirst(side: "ts" | "module" | "warmed", input: Input): number {
   const times: number[] = [];
   for (let k = 0; k < FIRSTS; k++) {
     const out = execFileSync(process.execPath, ["--expose-gc", "--import", "tsx", fileURLToPath(import.meta.url), "--first", side, JSON.stringify(input)], {
@@ -141,6 +153,8 @@ interface Row {
   tsFirst: number;
   ts: number;
   modFirst: number;
+  warmedFirst: number;
+  reusedFirst: number;
   mod: number;
   routed: boolean;
 }
@@ -163,35 +177,50 @@ async function time(input: Input): Promise<void> {
   // the times
   const tsFirst = freshFirst("ts", input);
   const modFirst = freshFirst("module", input);
+  const warmedFirst = freshFirst("warmed", input);
+  let reusedFirst = Infinity;
+  for (let k = 0; k < FIRSTS; k++) {
+    await wasm.use(MODULE);
+    gc();
+    const s = performance.now();
+    shapefileSetWasm(input.kind, features, COLUMNS, dbfRows);
+    reusedFirst = Math.min(reusedFirst, performance.now() - s);
+  }
   await wasm.use(null);
   const ts = warm(() => shapefileSetTs(input.kind, features, COLUMNS, dbfRows));
   await wasm.use(MODULE);
   const mod = warm(() => shapefileSetWasm(input.kind, features, COLUMNS, dbfRows));
-  rows.push({ input, tsFirst, ts, modFirst, mod, routed: input.features >= MODULE_MIN_FEATURES });
+  rows.push({ input, tsFirst, ts, modFirst, warmedFirst, reusedFirst, mod, routed: input.features >= MODULE_MIN_FEATURES });
 }
 
 // sizes either side of the gate, and the large inputs
 const CASES: Input[] = [];
 for (const kind of ["point", "line", "polygon"] as Kind[]) {
   const verts = kind === "point" ? 1 : 6;
-  for (const features of [10, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 100_000]) CASES.push({ kind, features, verts, z: false });
+  for (const features of [1, 3, 10, 100, 200, 300, 500, 750, 1000, 1500, 2000, 3000, 100_000]) CASES.push({ kind, features, verts, z: false });
 }
 CASES.push({ kind: "point", features: 300, verts: 1, z: true });
 CASES.push({ kind: "point", features: 1500, verts: 1, z: true });
+CASES.push({ kind: "point", features: 2000, verts: 1, z: true });
 CASES.push({ kind: "polygon", features: 300, verts: 6, z: true });
 CASES.push({ kind: "polygon", features: 1500, verts: 6, z: true });
 CASES.push({ kind: "polygon", features: 2000, verts: 100, z: false }); // 200,000 corners
 for (const c of CASES) await time(c);
 
 const f = (x: number): string => x.toFixed(3);
-console.log("| kind | features | per part | Z | TS first / warm (ms) | module first / warm (ms) | warm ratio | route |");
-console.log("|---|---|---|---|---|---|---|---|");
+console.log("| kind | features | per part | Z | TS first / warm (ms) | module first: unwarmed / warmed / reused (ms) | module warm | warm ratio | unwarmed route |");
+console.log("|---|---|---|---|---|---|---|---|---|");
 for (const r of rows) {
   console.log(
-    `| ${r.input.kind} | ${r.input.features.toLocaleString("en")} | ${r.input.verts} | ${r.input.z ? "yes" : "no"} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.mod)} | ${(r.ts / r.mod).toFixed(2)} | ${r.routed ? "module" : "TypeScript"} |`,
+    `| ${r.input.kind} | ${r.input.features.toLocaleString("en")} | ${r.input.verts} | ${r.input.z ? "yes" : "no"} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.warmedFirst)} / ${f(r.reusedFirst)} | ${f(r.mod)} | ${(r.ts / r.mod).toFixed(2)} | ${r.routed ? "module" : "TypeScript"} |`,
   );
 }
 for (const r of rows) {
+  // warmed: every set goes to the module
+  if (r.mod > r.ts + LEVEL_MS) fail(`${name(r.input)}: the module takes ${f(r.mod)} ms warm against the TypeScript's ${f(r.ts)}`);
+  if (r.warmedFirst > r.tsFirst + LEVEL_MS) fail(`${name(r.input)}: warmed, the module's first call takes ${f(r.warmedFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
+  else if (r.warmedFirst > r.tsFirst || r.mod > r.ts) console.log(`     ${name(r.input)}: level within ${LEVEL_MS} ms (warmed first ${f(r.warmedFirst)} against ${f(r.tsFirst)}, warm ${f(r.mod)} against ${f(r.ts)})`);
+  // unwarmed: what the size gate routes
   if (!r.routed) continue;
   if (r.mod > r.ts) fail(`${name(r.input)}: routed, but the module takes ${f(r.mod)} ms warm against the TypeScript's ${f(r.ts)}`);
   // the first call: level is enough where the warm win is 20% or more (a single first call is noisy), else it must win
@@ -200,5 +229,5 @@ for (const r of rows) {
 }
 if (!rows.some((r) => r.routed)) fail("no set reached the gate: the route went untested");
 if (!rows.some((r) => !r.routed)) fail("no set was kept below the gate: the gate went untested");
-console.log(failures ? `${failures} failures` : `all shapefileExportRoute checks pass (${rows.length} sets timed, ${rows.filter((r) => r.routed).length} routed; the gate is ${MODULE_MIN_FEATURES} features)`);
+console.log(failures ? `${failures} failures` : `all shapefileExportRoute checks pass (${rows.length} sets timed, all routed warmed, ${rows.filter((r) => r.routed).length} unwarmed; the unwarmed gate is ${MODULE_MIN_FEATURES} features)`);
 if (failures) process.exit(1);

@@ -36,6 +36,7 @@ import { attempt, fitToPage, setActiveLayer, setEditGroup, zoomToSelection } fro
 import { h, nextPaint } from "./dom.ts";
 import { fileIn } from "./ext.ts";
 import { withWasm } from "./formatWasm.ts";
+import { formatWarmed, noteFormatOpened, warmFormat } from "./formatWarm.ts";
 import { pictureOf, type Picture } from "./images.ts";
 import { setLayerProps } from "./raster/layerProps.ts";
 import { needsCanvas, pictureCanvas, pictureFit, pictureOpacity, pictureShow, type PictureFit } from "@rodeo.build/vwx/pictureFit";
@@ -71,6 +72,8 @@ type XrefRef = Pick<DxfXref, "name" | "path">;
 export async function importDxfFile(scene: Scene, view: View, imported?: (file: File) => void): Promise<void> {
   if (!readyToImport("DXF")) return;
   let picked: PickedDxf | null;
+  // dxf.wasm warmed while the user chooses (formatWarm.ts), so even a small file is read in it from the first
+  void warmFormat("dxf");
   try {
     picked = await pickDxf();
   } catch (err) {
@@ -318,12 +321,13 @@ const MAX_JOINED = 256 * 1024 * 1024;
 
 /**
  * What reads a DXF file's text pieces without xref files: dxf.wasm on the text joined into one string, for a file big
- * enough to be worth fetching the module (SLOW_BYTES) that is not binary (a binary file's pieces are its bytes as
+ * enough to be worth fetching the module (SLOW_BYTES), or any size once the module is warmed (formatWarm.ts: a picker
+ * or a drag warmed it, and its gate then reads from 4 KB of ENTITIES), that is not binary (a binary file's pieces are its bytes as
  * Windows-1252) and fits one string; read.ts's parseDxf on the pieces otherwise. The same drawing either way.
  */
 async function dxfReaderFor(bytes: number, text: string[]): Promise<(text: string[], images: ReadonlyMap<string, Uint8Array>) => DxfDrawing> {
   const chars = text.reduce((n, piece) => n + piece.length, 0);
-  if (bytes < SLOW_BYTES || chars > MAX_JOINED || text[0]?.startsWith("AutoCAD Binary DXF")) return (t, images) => parseDxf(t, new Map(), images);
+  if ((bytes < SLOW_BYTES && !formatWarmed("dxf")) || chars > MAX_JOINED || text[0]?.startsWith("AutoCAD Binary DXF")) return (t, images) => parseDxf(t, new Map(), images);
   const dxf = await withWasm(import("@rodeo.build/dxf"), "dxf");
   return (t, images) => dxf.parseDxf(t.join(""), new Map(), images);
 }
@@ -332,6 +336,7 @@ async function dxfReaderFor(bytes: number, text: string[]): Promise<(text: strin
 async function importDxfText(file: Blob, text: string[], name: string, scene: Scene, view: View, options: ImportOptions): Promise<void> {
   // the pictures its IMAGEs show, picked or dropped with it, by upper-case file name
   const images = await siblingImages(options.siblings);
+  noteFormatOpened(name);
   const reader = await dxfReaderFor(file.size, text);
   let drawing: DxfDrawing;
   try {

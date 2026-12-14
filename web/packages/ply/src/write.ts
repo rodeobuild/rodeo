@@ -30,14 +30,26 @@ export const PLY_DEFAULT: PlyVersion = "binary";
  * is measured (the module's memory grows with the text, and wasm.ts renews an instance past 64 MB), so the gate stops there.
  */
 export const MODULE_ASCII_MIN_NUMBERS = 100_000;
+/**
+ * The floor once operation 1 has run on the module (`wasm.warm(1)`: the editor warms ply.wasm while Export PLY asks,
+ * web/src/app/formatWarm.ts), its code compiled. In Chromium 156 (2026-12-14, a fresh browser a sample, the median of 5
+ * to 7, pieces of 32 triangles) a warmed module's first text of 20,000 numbers takes 4.9 ms against the TypeScript's 5.2,
+ * 30,000 6.5 against 7.0, 50,000 8.7 against 9.8; below it the first call is not won throughout (1,000 to 5,000 numbers
+ * win, 0.37 against 0.63 to 1.55 against 1.96, but 10,000 loses, 3.3 against 3.0, and 15,000 is 2% over: a fresh
+ * instance's memory grows there), so the floor is 20,000. plyExportRoute.check.ts times the warmed route too.
+ */
+export const MODULE_ASCII_WARM_MIN_NUMBERS = 20_000;
 export const MODULE_ASCII_MAX_NUMBERS = 3_100_000;
 export const MODULE_ASCII_NUMBERS_PER_PIECE = 72;
 
-/** Whether ply.wasm writes a model's text (operation 1, "ascii"): its numbers and pieces are inside the gate above. */
-export function moduleWritesAscii(pieces: readonly { triangles: Float32Array }[]): boolean {
+/**
+ * Whether ply.wasm writes a model's text (operation 1, "ascii"): its numbers and pieces are inside the gate above, the
+ * floor MODULE_ASCII_WARM_MIN_NUMBERS when the module is warm (`warm`, by default whether operation 1 has run on it).
+ */
+export function moduleWritesAscii(pieces: readonly { triangles: Float32Array }[], warm = wasm.warm(1)): boolean {
   let numbers = 0;
   for (const p of pieces) numbers += p.triangles.length;
-  return numbers >= MODULE_ASCII_MIN_NUMBERS && numbers <= MODULE_ASCII_MAX_NUMBERS && numbers >= MODULE_ASCII_NUMBERS_PER_PIECE * pieces.length;
+  return numbers >= (warm ? MODULE_ASCII_WARM_MIN_NUMBERS : MODULE_ASCII_MIN_NUMBERS) && numbers <= MODULE_ASCII_MAX_NUMBERS && numbers >= MODULE_ASCII_NUMBERS_PER_PIECE * pieces.length;
 }
 
 /**
@@ -54,6 +66,26 @@ export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Ui
   }
   return exportPlyTs(model, version);
 }
+
+// the module's warm-up (format's WasmSlot.warmWith): two made-up pieces of 8 triangles in two colours, one with a
+// squashed triangle and a shared corner, written as text and as binary (operation 1), and a made-up text file read
+// (operation 0, parsePly), so each one's usual code runs once
+wasm.warmWith(() => {
+  const piece = (dx: number): Float32Array => {
+    const t: number[] = [];
+    for (let i = 0; i < 8; i++) t.push(dx + i, 0, 0, dx + i + 1, 0, 0.25, dx + i, 1.5, i === 3 ? 0 : 0.75);
+    t.splice(27, 9, dx + 3, 0, 0, dx + 3, 0, 0, dx + 3, 0, 0);
+    return Float32Array.from(t);
+  };
+  const triangles = [piece(0), piece(10)];
+  const colours = [192, 128, 64, 64, 128, 192];
+  const text = "ply\nformat ascii 1.0\nelement vertex 3\nproperty float x\nproperty float y\nproperty float z\nproperty uchar red\nproperty uchar green\nproperty uchar blue\nelement face 1\nproperty list uchar int vertex_indices\nend_header\n0 0 0 255 0 0\n1 0 0 0 255 0\n0 1 0.5 0 0 255\n3 0 1 2\n";
+  return [
+    [1, [triangles, colours, "ascii"]],
+    [1, [triangles, colours, "binary"]],
+    [0, [new TextEncoder().encode(text), "warm.ply", undefined]],
+  ];
+});
 
 /** A float32 at `at`, little-endian; a NaN is written as the canonical quiet NaN, whatever the engine would give. */
 function setF32(dv: DataView, at: number, v: number): void {

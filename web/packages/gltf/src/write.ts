@@ -29,10 +29,31 @@ import { wasm } from "./wasm.ts";
  * about 20,000 numbers. Above about a million numbers a fresh instance's first call is mixed (1,000 meshes of 2,048 numbers:
  * 1.06 times the TypeScript's; of 4,096: about 2 times), as its memory grows and the module holds more copies of the scene.
  * So the gate is 1,024 numbers a mesh, 20,000 to 1,000,000 numbers in all.
+ *
+ * The 20,000 floor is the first call's compile, so it goes once operation 5 has run on the module (`wasm.warm(5)`: the
+ * editor warms gltf.wasm while Export glTF asks, or a .glb was opened, web/src/app/formatWarm.ts). In Chromium 156
+ * (2026-12-14, a fresh browser a sample, the median of 5) a warmed module's first write of one mesh of 1,026 numbers takes
+ * 0.07 ms against the TypeScript's 0.52, 10 of 1,026 0.25 against 1.32, 2 of 8,190 0.25 against 1.69; warm the two are
+ * level below 20,000 numbers (within 0.05 ms). The per-mesh floor (a warm loss on small meshes) and the ceiling (a fresh
+ * instance's memory growth) stay. gltfExportRoute.check.ts times the warmed route too.
  */
 export const MODULE_GLB_FLOATS_PER_MESH = 1024;
 export const MODULE_GLB_MIN_FLOATS = 20_000;
 export const MODULE_GLB_MAX_FLOATS = 1_000_000;
+
+// the module's warm-up (format's WasmSlot.warmWith): a made-up scene of two layers, a box's two faces in an opaque colour
+// and a see-through one with a sliver of no area, so operation 5's usual code runs once, then read back (operation 0)
+wasm.warmWith(() => {
+  const face = (z: number): Float32Array => Float32Array.from([0, 0, z, 1000, 0, z, 1000, 1000, z, 0, 0, z, 1000, 1000, z, 0, 1000, z]);
+  const scene: GlbScene = {
+    groups: [
+      { name: "Walls", meshes: [{ name: "Wall", color: "#c08040", opacity: 1, triangles: face(0) }] },
+      { name: "Glass", meshes: [{ name: "Pane", color: "#8cf", opacity: 0.4, triangles: Float32Array.from([...face(2500), 0, 0, 0, 1, 1, 1, 2, 2, 2]) }, { name: "White", color: "#ffffff", opacity: 1, triangles: face(10) }] },
+    ],
+  };
+  // and the reader (parseGltf, operation 0) on the scene as the TypeScript writes it
+  return [[5, scene], [0, [glbBytes(scene), null, false]]];
+});
 
 /** The numbers and meshes a gathered scene holds, for the route's gate. */
 export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number } {
@@ -47,9 +68,13 @@ export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number 
   return { floats, meshes };
 }
 
-/** Whether gltf.wasm writes a scene (operation 5): its meshes average MODULE_GLB_FLOATS_PER_MESH numbers or more, and it holds between MODULE_GLB_MIN_FLOATS and MODULE_GLB_MAX_FLOATS. */
-export function moduleWritesGlb(floats: number, meshes: number): boolean {
-  return meshes > 0 && floats >= MODULE_GLB_MIN_FLOATS && floats <= MODULE_GLB_MAX_FLOATS && floats >= MODULE_GLB_FLOATS_PER_MESH * meshes;
+/**
+ * Whether gltf.wasm writes a scene (operation 5): its meshes average MODULE_GLB_FLOATS_PER_MESH numbers or more, and it
+ * holds at most MODULE_GLB_MAX_FLOATS, and at least MODULE_GLB_MIN_FLOATS unless the module is warm (`warm`, by default
+ * whether operation 5 has run on it).
+ */
+export function moduleWritesGlb(floats: number, meshes: number, warm = wasm.warm(5)): boolean {
+  return meshes > 0 && (warm || floats >= MODULE_GLB_MIN_FLOATS) && floats <= MODULE_GLB_MAX_FLOATS && floats >= MODULE_GLB_FLOATS_PER_MESH * meshes;
 }
 
 const M_PER_MM = 0.001;

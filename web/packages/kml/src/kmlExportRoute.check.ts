@@ -1,8 +1,16 @@
 // Times Export KML with the writer in the TypeScript (kmlDocument with the module set aside) and routed to kml.wasm
 // (kmlDocument with the module in use, which the gate moduleWritesKml decides), on every public Vectorworks sample
-// (its 3D meshes) and on made-up mesh lists either side of the gate (MODULE_MIN_TRIANGLES). It FAILs when the gate
-// routes an input the module writes slower (RUST.md rule 6: warm, and the module's first call against the TypeScript's,
-// within 5% where the module's warm win is 20% or more), or when the routed text differs from the TypeScript's.
+// (its 3D meshes) and on made-up mesh lists either side of the gate (MODULE_MIN_TRIANGLES). The routed call is timed
+// three ways:
+// - unwarmed: a fresh process's first call with the module handed over and never warmed, where the gate is
+//   MODULE_MIN_TRIANGLES; an input it routes must win (RUST.md rule 6: warm, and the first call against the
+//   TypeScript's, within 5% where the module's warm win is 20% or more);
+// - warmed: a fresh process's first call after the module's warm-up (wasm.warmHere, as the editor's Export KML dialog
+//   runs it while asking, web/src/app/formatWarm.ts), where every input is routed (wasm.warm(4)); each must win against
+//   the TypeScript's fresh first call, or be level to LEVEL_MS, and warm;
+// - reused: this process's first call on a fresh instance of a module compiled and run before (as the slot renews one),
+//   from a collected heap, the best of FIRSTS; printed.
+// It also FAILs when the routed text differs from the TypeScript's.
 // Run from web/: node --expose-gc --import tsx packages/kml/src/kmlExportRoute.check.ts </dev/null
 //
 // The first call of each side is timed in its own fresh process (a child of this file: node --expose-gc, the module
@@ -31,6 +39,8 @@ const MODULE = await WebAssembly.compile(readFileSync(MODULE_PATH));
 const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
   throw new Error("run with node --expose-gc: a first call must start from a collected heap");
 });
+/** A warmed first call (and a warm call) may be this much slower than the TypeScript's, and count as level. */
+const LEVEL_MS = 0.05;
 /** First calls: this many fresh processes a side, the median kept. */
 const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
 const walk = (d: string): string[] => readdirSync(d).sort().flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.vwx$/i.test(n) ? [join(d, n)] : []));
@@ -79,12 +89,14 @@ function meshesOf(path: string): Mesh3D[] {
 }
 
 // a child process: one first call, timed. "ts": the TypeScript; "routed": kmlDocument with the module in use (the gate
-// decides); "forced": the module's writer on its own. Prints the time as JSON on its last line.
+// decides); "warmed": the same after the module's warm-up; "forced": the module's writer on its own. Prints the time as
+// JSON on its last line.
 if (process.argv[2] === "--first") {
   const [side, spec] = process.argv.slice(3);
   const input = JSON.parse(spec) as { made?: number; file?: string };
   const meshes = input.file !== undefined ? meshesOf(input.file) : madeUp(input.made!);
   if (side !== "ts") await wasm.use(readFileSync(MODULE_PATH));
+  if (side === "warmed") wasm.warmHere();
   gc();
   const o = opts("Route");
   const s = performance.now();
@@ -95,7 +107,7 @@ if (process.argv[2] === "--first") {
 }
 
 /** The median of FIRSTS first calls, each in a fresh process (the child mode above), for "ts", "routed" or "forced". */
-function freshFirst(side: "ts" | "routed" | "forced", input: { made?: number; file?: string }): number {
+function freshFirst(side: "ts" | "routed" | "warmed" | "forced", input: { made?: number; file?: string }): number {
   const times: number[] = [];
   for (let k = 0; k < FIRSTS; k++) {
     const out = execFileSync(process.execPath, ["--expose-gc", "--import", "tsx", fileURLToPath(import.meta.url), "--first", side, JSON.stringify(input)], {
@@ -114,6 +126,8 @@ interface Row {
   tsFirst: number;
   ts: number;
   modFirst: number;
+  warmedFirst: number;
+  reusedFirst: number;
   mod: number;
   forcedFirst: number;
   forced: number;
@@ -127,6 +141,15 @@ async function time(drawing: string, meshes: readonly Mesh3D[], input: { made?: 
   const tsFirst = freshFirst("ts", input);
   const modFirst = freshFirst("routed", input);
   const forcedFirst = freshFirst("forced", input);
+  const warmedFirst = freshFirst("warmed", input);
+  let reusedFirst = Infinity;
+  for (let k = 0; k < FIRSTS; k++) {
+    await wasm.use(MODULE);
+    gc();
+    const s = performance.now();
+    kmlDocument(meshes, o);
+    reusedFirst = Math.min(reusedFirst, performance.now() - s);
+  }
   {
     await wasm.use(null);
     const expected = kmlDocument(meshes, o);
@@ -140,9 +163,14 @@ async function time(drawing: string, meshes: readonly Mesh3D[], input: { made?: 
   await wasm.use(null);
   const ts = warm(() => kmlDocument(meshes, o));
   await wasm.use(MODULE);
-  const mod = warm(() => kmlDocument(meshes, o));
   const forced = warm(() => kmlDocumentWasm(meshes, o));
-  rows.push({ drawing, triangles: triangleCount(meshes), tsFirst, ts, modFirst, mod, forcedFirst, forced, routed: moduleWritesKml(meshes) });
+  // the gate's choice on a module nothing has warmed (a fresh instance of a module compiled now, never called)
+  await wasm.use(await WebAssembly.compile(readFileSync(MODULE_PATH)));
+  const routed = moduleWritesKml(meshes);
+  await wasm.use(MODULE);
+  if (!moduleWritesKml(meshes)) fail(`${drawing}: a warm module does not write it`);
+  const mod = warm(() => kmlDocument(meshes, o));
+  rows.push({ drawing, triangles: triangleCount(meshes), tsFirst, ts, modFirst, warmedFirst, reusedFirst, mod, forcedFirst, forced, routed });
 }
 
 // the public samples: each one's meshes as Export KML gathers them
@@ -162,10 +190,15 @@ const SIZES = [0, 1, 3, 10, 30, 100, 300, 500, 600, 650, 700, 750, 800, 1000, 20
 for (const n of SIZES) await time(`made-up ${n} triangles`, madeUp(n), { made: n });
 
 const f = (x: number): string => x.toFixed(3);
-console.log("| drawing | triangles | TS first / warm (ms) | routed first / warm (ms) | module writer first / warm (ms) | route |");
-console.log("|---|---|---|---|---|---|");
-for (const r of rows) console.log(`| ${r.drawing} | ${r.triangles.toLocaleString("en")} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.mod)} | ${f(r.forcedFirst)} / ${f(r.forced)} | ${r.routed ? "module" : "TypeScript"} |`);
+console.log("| drawing | triangles | TS first / warm (ms) | routed first: unwarmed / warmed / reused (ms) | routed warm | module writer first / warm (ms) | unwarmed route |");
+console.log("|---|---|---|---|---|---|---|");
+for (const r of rows) console.log(`| ${r.drawing} | ${r.triangles.toLocaleString("en")} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.warmedFirst)} / ${f(r.reusedFirst)} | ${f(r.mod)} | ${f(r.forcedFirst)} / ${f(r.forced)} | ${r.routed ? "module" : "TypeScript"} |`);
 for (const r of rows) {
+  // warmed: every input goes to the module
+  if (r.mod > r.ts + LEVEL_MS) fail(`${r.drawing} (${r.triangles} triangles): the module takes ${f(r.mod)} ms warm against the TypeScript's ${f(r.ts)}`);
+  if (r.warmedFirst > r.tsFirst + LEVEL_MS) fail(`${r.drawing} (${r.triangles} triangles): warmed, the module's first call takes ${f(r.warmedFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
+  else if (r.warmedFirst > r.tsFirst || r.mod > r.ts) console.log(`     ${r.drawing}: level within ${LEVEL_MS} ms (warmed first ${f(r.warmedFirst)} against ${f(r.tsFirst)}, warm ${f(r.mod)} against ${f(r.ts)})`);
+  // unwarmed: what the size gate routes
   if (!r.routed) continue;
   if (r.mod > r.ts) fail(`${r.drawing} (${r.triangles} triangles): routed, but the module takes ${f(r.mod)} ms warm against the TypeScript's ${f(r.ts)}`);
   // the first call: level is enough where the warm win is 20% or more (a single first call is noisy), else it must win
@@ -174,5 +207,5 @@ for (const r of rows) {
 }
 if (!rows.some((r) => r.routed)) fail("no input reached the gate: the route went untested");
 if (!rows.some((r) => !r.routed)) fail("no input was kept below the gate: the gate went untested");
-console.log(failures ? `${failures} failures` : `all kmlExportRoute checks pass (${rows.length} inputs timed, ${rows.filter((r) => r.routed).length} routed; the gate is ${MODULE_MIN_TRIANGLES} triangles)`);
+console.log(failures ? `${failures} failures` : `all kmlExportRoute checks pass (${rows.length} inputs timed, all routed warmed, ${rows.filter((r) => r.routed).length} unwarmed; the unwarmed gate is ${MODULE_MIN_TRIANGLES} triangles)`);
 if (failures) process.exit(1);

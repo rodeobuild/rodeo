@@ -1,0 +1,145 @@
+// Checks the slots' warming (wasm.ts, "First calls"): each package's warm-up calls (warmWith) run in its module as a
+// worker runs them, with no error, trap or hand-over; warm(op) says what has run on the module in use (markWarm,
+// warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
+// parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesAscii) send a small
+// input to the module once warm (one above each warm floor) and to the TypeScript before, with the same answer. Run
+// from web/:
+//   node --import tsx src/app/formatWarm.check.ts
+
+import { readFileSync } from "node:fs";
+import { parseDxf } from "@rodeo.build/dxf";
+import { parseDxf as parseDxfTs } from "@rodeo.build/dxf/read";
+import { wasm as dxfWasm } from "@rodeo.build/dxf/wasm";
+import { moduleWritesGlb, wasm as gltfWasm } from "@rodeo.build/gltf";
+import { exportPly, MODULE_ASCII_WARM_MIN_NUMBERS, wasm as plyWasm } from "@rodeo.build/ply";
+import { kmlDocument, wasm as kmlWasm, type KmlOptions } from "@rodeo.build/kml";
+import { shapefileSet, shapefileSetTs, wasm as shpWasm, type DbfColumn, type ShapeGeometry } from "@rodeo.build/shapefile";
+import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
+
+let failures = 0;
+function check(ok: boolean, what: string): void {
+  console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
+  if (!ok) failures++;
+}
+
+const compiled = (name: string): Promise<WebAssembly.Module> => WebAssembly.compile(readFileSync(new URL(`../../packages/${name}/${name}.wasm`, import.meta.url)));
+
+/** Runs encoded calls on a new instance of `module`, as the editor's warming worker does: each call's status (0 is an answer). */
+async function asWorker(module: WebAssembly.Module, calls: [number, Uint8Array][]): Promise<number[]> {
+  const { exports } = await WebAssembly.instantiate(module, wasmImports());
+  const x = exports as unknown as { memory: WebAssembly.Memory; rodeo_alloc(n: number): number; rodeo_call(op: number, p: number, n: number): number; rodeo_out_ptr(): number; rodeo_out_len(): number };
+  return calls.map(([op, bytes]) => {
+    const p = x.rodeo_alloc(bytes.length) >>> 0;
+    new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
+    return x.rodeo_call(op, p, bytes.length);
+  });
+}
+
+/** Counts the module's calls of `op` while `f` runs. */
+function callsOf<T>(slot: WasmSlot, op: number, f: () => T): [T, number] {
+  const call = slot.call;
+  let n = 0;
+  slot.call = (o, input, options) => {
+    if (o === op) n++;
+    return call(o, input, options);
+  };
+  try {
+    return [f(), n];
+  } finally {
+    slot.call = call;
+  }
+}
+
+const slots: [string, WasmSlot, number[]][] = [
+  ["dxf", dxfWasm, [7]],
+  ["kml", kmlWasm, [4, 0]],
+  ["shapefile", shpWasm, [5, 0]],
+  ["gltf", gltfWasm, [5, 0]],
+  ["ply", plyWasm, [1, 0]],
+];
+const modules = new Map<string, WebAssembly.Module>();
+for (const [name, slot, ops] of slots) {
+  const module = await compiled(name);
+  modules.set(name, module);
+  check(slot.warmCalls().length === 0 || slot.module() === null, `${name}: no module in use, nothing to warm`);
+  await slot.use(module);
+  const calls = slot.warmCalls();
+  check(calls.length > 0 && ops.every((op) => calls.some(([o]) => o === op)), `${name}: warm-up calls for operations ${ops.join(", ")} (${calls.length} calls, ${calls.reduce((n, [, b]) => n + b.length, 0)} bytes)`);
+  const statuses = await asWorker(module, calls);
+  check(statuses.every((s) => s === 0), `${name}: each warm-up call answers on a worker's instance (statuses ${statuses.join(", ")})`);
+  check(ops.every((op) => !slot.warm(op)), `${name}: not warm before`);
+  slot.markWarm(await compiled(name));
+  check(ops.every((op) => !slot.warm(op)), `${name}: markWarm of another compiled module warms nothing`);
+  slot.markWarm(module);
+  check(ops.every((op) => slot.warm(op)), `${name}: warm after markWarm`);
+  await slot.use(null);
+  check(!slot.warm(ops[0]!) && slot.module() === null, `${name}: not warm with no module in use`);
+  await slot.use(module);
+  check(slot.warm(ops[0]!), `${name}: warm again with the same compiled module (its code is kept)`);
+  await slot.use(await compiled(name));
+  check(!slot.warm(ops[0]!), `${name}: not warm on a module compiled anew`);
+  slot.warmHere();
+  check(ops.every((op) => slot.warm(op)), `${name}: warm after warmHere`);
+  check(slot.inUse(), `${name}: still in use after warmHere (no trap)`);
+}
+
+// the gates: a small input to the TypeScript while cold, to the module once warm, the same answer
+{
+  // 200 lines, about 12 KB of ENTITIES: above the warm gate (WASM_WARM_MIN_ENTITY_BYTES), below the cold one
+  const lines = Array.from({ length: 200 }, (_, i) => ["0", "LINE", "8", "0", "10", String(i), "20", "2", "30", "0", "11", "3", "21", "4", "31", "0"]).flat();
+  const text = ["0", "SECTION", "2", "ENTITIES", ...lines, "0", "ENDSEC", "0", "EOF", ""].join("\n");
+  await dxfWasm.use(modules.get("dxf")!);
+  const [cold, n0] = callsOf(dxfWasm, 7, () => parseDxf(text));
+  check(n0 === 0, "dxf: a 200-line file is read in the TypeScript while the module is cold");
+  dxfWasm.markWarm(modules.get("dxf")!);
+  const [warm, n1] = callsOf(dxfWasm, 7, () => parseDxf(text));
+  check(n1 === 1, "dxf: and in the module once warm");
+  check(differ(warm, parseDxfTs(text)) === "" && differ(cold, warm) === "", "dxf: the same drawing either way");
+}
+{
+  const meshes = [{ objectId: "o", layerId: "l", classIndex: 1, triangles: Float32Array.from([0, 0, 0, 1000, 0, 0, 0, 1000, 500]), edges: new Float32Array(), color: "#80c0ff", opacity: 1, texture: -1 }] as never[];
+  const o: KmlOptions = { name: "One", layerName: (id) => id, objectName: (id) => id, place: (p) => ({ lat: 51 + p.y * 1e-8, lon: p.x * 1e-8 }), zOffset: 0 };
+  const module = await compiled("kml");
+  await kmlWasm.use(module);
+  const [cold, n0] = callsOf(kmlWasm, 4, () => kmlDocument(meshes, o));
+  check(n0 === 0, "kml: one triangle is written in the TypeScript while the module is cold");
+  kmlWasm.markWarm(module);
+  const [warm, n1] = callsOf(kmlWasm, 4, () => kmlDocument(meshes, o));
+  check(n1 === 1 && cold === warm, "kml: and in the module once warm, the same text");
+}
+{
+  const f: ShapeGeometry[] = [{ kind: "point", points: [{ x: 1, y: 2 }] }];
+  const columns: DbfColumn[] = [{ name: "id", kind: "integer" }];
+  const module = await compiled("shapefile");
+  await shpWasm.use(module);
+  const [cold, n0] = callsOf(shpWasm, 5, () => shapefileSet("point", f, columns, [[1]]));
+  check(n0 === 0, "shapefile: one point is written in the TypeScript while the module is cold");
+  shpWasm.markWarm(module);
+  const [warm, n1] = callsOf(shpWasm, 5, () => shapefileSet("point", f, columns, [[1]]));
+  check(n1 === 1 && differ(cold, warm) === "" && differ(warm, shapefileSetTs("point", f, columns, [[1]])) === "", "shapefile: and in the module once warm, the same files");
+}
+
+{
+  // one mesh of 1,026 numbers: under the 20,000-number floor, above the per-mesh one (the bytes: gltfWriteWasm.check.ts)
+  const module = await compiled("gltf");
+  await gltfWasm.use(module);
+  check(!moduleWritesGlb(1026, 1), "gltf: one mesh of 1,026 numbers is left to the TypeScript while the module is cold");
+  gltfWasm.markWarm(module);
+  check(moduleWritesGlb(1026, 1) && !moduleWritesGlb(9, 1), "gltf: and goes to the module once warm (a mesh of 9 numbers still does not)");
+}
+{
+  // pieces of 32 triangles, just over the warm floor
+  const tris = Math.ceil(MODULE_ASCII_WARM_MIN_NUMBERS / 9 / 32) * 32;
+  const pieces = Array.from({ length: tris / 32 }, (_, k) => ({ triangles: Float32Array.from({ length: 288 }, (_, i) => ((i * 7 + k * 13) % 997) / 3), color: k % 2 ? "#ff0000" : "#00ff7f" }));
+  const model = { layers: [{ name: "L", objects: [{ name: "O", pieces }] }] } as never;
+  const module = await compiled("ply");
+  await plyWasm.use(module);
+  const [cold, n0] = callsOf(plyWasm, 1, () => exportPly(model, "ascii"));
+  check(n0 === 0, `ply: ${tris * 9} numbers of text are written in the TypeScript while the module is cold`);
+  plyWasm.markWarm(module);
+  const [warm, n1] = callsOf(plyWasm, 1, () => exportPly(model, "ascii"));
+  check(n1 === 1 && differ(cold, warm) === "", "ply: and in the module once warm, the same text");
+}
+
+console.log(failures ? `${failures} failures` : "all formatWarm checks pass");
+if (failures) process.exit(1);

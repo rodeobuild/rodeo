@@ -15,6 +15,7 @@ import { zipFiles } from "@rodeo.build/codecs";
 import type { DbfValue, ShapeGeometry } from "@rodeo.build/shapefile";
 import { h } from "./dom.ts";
 import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { downloadBlob } from "./fileio.ts";
 import { documentGeoref } from "./georef.ts";
 import { eastNorth, systemName, utmZone, type Georef } from "./geoShapes.ts";
@@ -204,6 +205,8 @@ function pick(scope: Scope): Picked {
 export async function exportShapefileDialog(): Promise<void> {
   const doc = store.session?.doc;
   if (!doc) return;
+  // shapefile.wasm started and warmed while the dialog asks (formatWarm.ts): shapefileSet then writes every set in it
+  void warmFormat("shapefile");
   const select = (label: string): HTMLSelectElement => h("select", { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": label } });
   const scope = select("Export");
   for (const s of SCOPES) scope.append(h("option", { value: s.value, text: s.label }));

@@ -204,7 +204,7 @@ const NO_M = -1e39;
 
 /**
  * The set as shapefile.wasm writes it, or undefined when no module is in use or it hands the set back. shapefileSet runs
- * it for a set of MODULE_MIN_FEATURES features or more (shapefileWriteWasm.check.ts times both).
+ * it once operation 5 has run on the module, or for a set of MODULE_MIN_FEATURES features or more (shapefileExportRoute.check.ts times both).
  */
 export function shapefileSetWasm(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet | undefined {
   if (!wasm.inUse()) return undefined;
@@ -218,7 +218,7 @@ export function shapefileSetWasm(kind: ShapeGeometry["kind"], features: readonly
  * .dbf of their rows. A vertex without a height, in a set that has some, is written at height 0.
  */
 export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet {
-  if (features.length >= MODULE_MIN_FEATURES) {
+  if (wasm.warm(5) || features.length >= MODULE_MIN_FEATURES) {
     const out = shapefileSetWasm(kind, features, columns, rows);
     if (out) return out;
   }
@@ -226,13 +226,66 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
 }
 
 /**
- * From this many features a set is written in shapefile.wasm, when the program has handed it over. The module is about
- * twice as fast warm from 300 features (2026-12-14, the flat input: shapefileExportRoute.check.ts), but its first call in
- * a fresh process pays about 2 ms more than the TypeScript's (the module's first-call floor, as dbfTableWasm pays it
- * too), so a set is routed only from the size its first call wins or ties (within 5%): points at 1,500 (the first calls
- * 8.2 ms against the TypeScript's 8.1), lines and polygons from 750 and 500. One gate for the three kinds: 1,500.
+ * shapefileSet's gate. Once operation 5 has run on the module (`wasm.warm(5)`: its warm-up, below, which the editor runs
+ * while the Export Shapefile dialog asks, or an earlier export), every set goes to it: its code is compiled, and its first
+ * set wins from one feature. In Chromium 156 (2026-12-14, the flat input, a fresh browser a sample, the median of 5, lines
+ * with heights and four columns) a warmed module's first set of one feature takes 0.07 ms against the TypeScript's 0.54,
+ * 100 0.30 against 1.18, 1,000 2.8 against 5.6; shapefileExportRoute.check.ts holds it in fresh Node processes.
+ *
+ * Until then (a program that hands over the module and never warms it), sets of this many features or more go to the
+ * module: its first call compiles the code it reaches (about 2 ms), which only a set this big makes up for. The module is
+ * about twice as fast warm from 300 features. In fresh Node processes the first call wins or ties (within 5%) for points
+ * at 1,500 (8.2 ms against 8.1), lines and polygons from 750 and 500 (shapefileExportRoute.check.ts), but a later run
+ * had 1,500 points with heights 6% over (7.9 against 7.4) and 2,000 points win (9.0 against 9.4); in Chromium 156 it
+ * loses at 500 lines (4.0 against 3.5) and wins from 1,000 (5.5 against 5.6, 1,500 6.8 against 7.3). One gate for the
+ * three kinds: 2,000 (1,500 from the first fresh-process timings, 3,000 while the set crossed as objects).
  */
-export const MODULE_MIN_FEATURES = 1500;
+export const MODULE_MIN_FEATURES = 2000;
+
+/** The warm-up's made-up sets: a column of each kind, and points with heights, lines, and polygons with a hole. */
+function warmSets(): { columns: DbfColumn[]; rows: DbfValue[][]; sets: [ShapeGeometry["kind"], (ShapeGeometry | null)[]][] } {
+  const columns: DbfColumn[] = [
+    { name: "Layer", kind: "text" },
+    { name: "Count", kind: "integer" },
+    { name: "Area", kind: "number" },
+    { name: "Shown", kind: "boolean" },
+  ];
+  const rows = [
+    ["Walls", 3, 12.25, true],
+    ["Doors", null, 0.5, false],
+  ];
+  const ring = (x: number): Pt3[] => [{ x, y: 0 }, { x: x + 10, y: 0 }, { x: x + 10, y: 10 }, { x, y: 0 }];
+  const sets: [ShapeGeometry["kind"], (ShapeGeometry | null)[]][] = [
+    ["point", [{ kind: "point", points: [{ x: 1.5, y: 2.25, z: 3 }] }, null]],
+    ["line", [{ kind: "line", parts: [[{ x: 0, y: 0 }, { x: 5.5, y: 1 }], [{ x: 2, y: 2 }, { x: 3, y: 4 }]] }, { kind: "line", parts: [[{ x: 1, y: 1 }, { x: 9, y: 9 }]] }]],
+    ["polygon", [{ kind: "polygon", polygons: [{ outer: ring(0), holes: [[{ x: 2, y: 2 }, { x: 4, y: 2 }, { x: 4, y: 4 }, { x: 2, y: 2 }]] }] }, null]],
+  ];
+  return { columns, rows, sets };
+}
+
+/** A set's files as readShapefiles takes them (operation 0). */
+const warmFiles = (set: ShapefileSet): Map<string, Uint8Array> => new Map([["warm.shp", set.shp], ["warm.shx", set.shx], ["warm.dbf", set.dbf], ["warm.cpg", set.cpg]]);
+
+// the module's warm-up (format's WasmSlot.warmWith): a made-up set of each kind, points with heights, lines and
+// polygons with a hole, a null feature, and a column of each kind, as shapefileSetWasm passes them, so operation 5's
+// usual code runs once; then the polygons read back (operation 0). Here (warmHere) the sets go through shapefileSetWasm,
+// so the plans it makes are compiled too
+wasm.warmWith(
+  () => {
+    const { columns, rows, sets } = warmSets();
+    const plan = columnsPlan(columns);
+    const writes = sets.map(([kind, features]) => [5, [{ kind, ...flatPlan(features), columns: plan, rows, ymd: clockYmd() }]] as const);
+    // and the reader (readShapefiles, operation 0) on the polygon set as the TypeScript writes it
+    const [kind, features] = sets[2]!;
+    return [...writes, [0, [warmFiles(shapefileSetTs(kind, features, columns, rows))]] as const];
+  },
+  () => {
+    const { columns, rows, sets } = warmSets();
+    let polygons: ShapefileSet | undefined;
+    for (const [kind, features] of sets) polygons = shapefileSetWasm(kind, features, columns, rows);
+    if (polygons) wasm.call(0, [warmFiles(polygons)]);
+  },
+);
 
 /**
  * A set as shapefile.wasm takes it, flat (an object for each vertex crossed about 1 µs apiece, which was most of the

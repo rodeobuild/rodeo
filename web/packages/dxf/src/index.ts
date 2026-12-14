@@ -8,6 +8,7 @@ import { dxfSpec } from "./info.ts";
 import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefSource } from "./read.ts";
 import { type FlatEntities, entitiesOf } from "./dxfFlat.ts";
 import { xrefFilesOf } from "./xrefFiles.ts";
+import { WARM_DXF } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
@@ -37,9 +38,28 @@ export function dxfHeaderVariables(input: string | Iterable<string> | Uint8Array
 export const WASM_MIN_ENTITY_BYTES = 88 * 1024;
 
 /**
+ * The same once operation 7 has run on the module (`wasm.warm(7)`: the editor warms it while its picker is open, see
+ * formatWarm.ts): its code is compiled, and a first read wins from here (dxfReadRoute.check.ts, which times every public
+ * text sample and made-up files: 15 KB of lines 0.55 ms against 0.62, 100 KB 2.8 against 4.0). Below it a call's fixed
+ * cost (about 0.05 ms) is level with read.ts at best; in Chromium, where read.ts's own first call is compiled as it runs,
+ * the warmed module wins from one line (0.21 ms against 1.16), but a second read there is level, so the gate holds.
+ */
+export const WASM_WARM_MIN_ENTITY_BYTES = 4 * 1024;
+
+// the module's warm-up (WARM_DXF, read as parseDxfWasm reads a file; here, by parseDxfWasm itself, so the TypeScript that
+// makes its entities is compiled too): once it has run, or any read has, operation 7's code is compiled and the module
+// reads from WASM_WARM_MIN_ENTITY_BYTES
+wasm.warmWith(
+  () => [[7, [WARM_DXF, new Map(), []]]],
+  () => void parseDxfWasm(WARM_DXF),
+);
+
+/**
  * Reads a DXF drawing as read.ts's parseDxf does (see there): in dxf.wasm (operation 7, the flat answer, parseDxfWasm) when
- * the module is in use, the text or bytes and their xref files (if any) are known to the xref files, and the input is at
- * least WASM_MIN_ENTITY_BYTES in its ENTITIES sections; else in read.ts. The same drawing either way (dxfWalkWasm.check.ts compares them to the bit).
+ * the module is in use, the text or bytes and their xref files (if any) are known to the xref files, and its ENTITIES sections
+ * are at least WASM_WARM_MIN_ENTITY_BYTES once operation 7 has run on the module (`wasm.warm(7)`: its code is compiled),
+ * or WASM_MIN_ENTITY_BYTES before; else in read.ts. The same drawing
+ * either way (dxfWalkWasm.check.ts compares them to the bit).
  */
 export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
   if (typeof text === "string" || text instanceof Uint8Array) {
@@ -47,7 +67,7 @@ export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: Re
     if (files) {
       let size = entitySectionSize(text);
       for (const [, , data] of files) size += entitySectionSize(data);
-      if (size >= WASM_MIN_ENTITY_BYTES) {
+      if (size >= (wasm.warm(7) ? WASM_WARM_MIN_ENTITY_BYTES : WASM_MIN_ENTITY_BYTES)) {
         const d = parseDxfWasm(text, xrefs, images);
         if (d !== NO_WASM) return d;
       }

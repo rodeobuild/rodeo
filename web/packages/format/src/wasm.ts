@@ -49,6 +49,43 @@ export interface WasmSlot {
   call(op: number, input: unknown, options?: DecodeOptions): unknown;
   /** As call, but where call gives NO_WASM it throws: for checks, so a crate that fails is not hidden by its TypeScript. */
   strict(op: number, input: unknown, options?: DecodeOptions): unknown;
+  // ---- warming (see "First calls" below) ----
+  /**
+   * The package's warm-up calls: tiny inputs that run the code its real calls run (set once, where the package builds
+   * them), and what warmHere runs instead of them, when given: the package's own functions on such inputs, routed to the
+   * module, so the TypeScript they run around the call (making the answer's objects) is compiled too.
+   */
+  warmWith(calls: WarmCalls, here?: () => void): void;
+  /** Whether operation `op` has run on the compiled module in use (here, or elsewhere as markWarm says): its code is compiled. */
+  warm(op: number): boolean;
+  /** The compiled module in use, or null: for warming it on another thread (with warmCalls, then markWarm). */
+  module(): WebAssembly.Module | null;
+  /** The warm-up calls as rodeo_call takes them, [op, input's bytes] (empty when the package has none, or one won't encode). */
+  warmCalls(): [number, Uint8Array][];
+  /** Says the warm-up calls ran on `module` elsewhere (a worker's instance of it), so their code is compiled; nothing when another module is in use now. */
+  markWarm(module: WebAssembly.Module): void;
+  /** Runs the warm-up (warmWith's `here`, else its calls) here, answers dropped: what a first call costs on this side once the module's code is compiled. */
+  warmHere(): void;
+}
+
+/** A package's warm-up calls: [op, input] pairs, each input as small as runs the op's usual paths. */
+export type WarmCalls = () => readonly (readonly [op: number, input: unknown])[];
+
+// ---- first calls ----
+//
+// V8 compiles a module's functions lazily, each the first time it runs (Liftoff), on the thread that calls it: a module's
+// first call pays for the code it reaches, 1 to 5 ms for the format modules on a tiny input in Chromium (2026-12-14:
+// dxf.wasm 4.9 ms on 10 lines, kml.wasm 1.6 on one triangle), which made their packages keep small inputs in TypeScript.
+// The compiled code belongs to the compiled module, not the instance: every instance of it, on any thread it is sent to,
+// runs it once one has compiled it (a worker's instance included). So a program can warm a module while the user is
+// choosing (the editor's formatWarm.ts): it sends module() and warmCalls() to a worker, which runs them on its own
+// instance, then markWarm; then warmHere, in an idle moment, runs them on this side (0.7 to 1.1 ms: the engine's wrappers
+// and this side's coders). A package's gate may then send small inputs to the module when warm(op) says so. Neither
+// Chrome's compile hints (a custom section, behind a flag in Chrome 156) nor its code cache (TurboFan code only) helps.
+
+/** The functions a crate's module imports (IMPORTS), for an instance made elsewhere, such as a worker warming a module. */
+export function wasmImports(): typeof IMPORTS {
+  return IMPORTS;
 }
 
 /**
@@ -103,6 +140,20 @@ function heldBy(r: Running): number {
 /** A new slot, empty until `use`. */
 export function wasmSlot(): WasmSlot {
   let running: Running | null = null;
+  let warmUp: WarmCalls | null = null;
+  let warmUpHere: (() => void) | null = null;
+  // the ops of the warm-up calls, once warmCalls has made them
+  let warmOps: number[] | null = null;
+  // the ops that have run on `ran`, the compiled module (its instances share its code, so a renewal keeps them)
+  let ran: WebAssembly.Module | null = null;
+  const ranOps = new Set<number>();
+  const noteRan = (module: WebAssembly.Module, op: number): void => {
+    if (ran !== module) {
+      ran = module;
+      ranOps.clear();
+    }
+    ranOps.add(op);
+  };
 
   async function start(module: WebAssembly.Module): Promise<Running> {
     const instance = await WebAssembly.instantiate(module, IMPORTS);
@@ -161,6 +212,7 @@ export function wasmSlot(): WasmSlot {
       new Uint8Array(e.memory.buffer, p, size).set(buf.subarray(0, size));
       releaseScratch();
       status = e.rodeo_call(op, p, size);
+      noteRan(r.module, op);
     } catch (err) {
       // a trap, or the module's recursion running out of stack (V8 throws a RangeError from inside the call, and the
       // module's own stack pointer is left where it was): either way this instance is spent and the TypeScript reads
@@ -197,6 +249,48 @@ export function wasmSlot(): WasmSlot {
     inUse: () => !!running && !running.broken,
     call: (op, input, options) => run(op, input, false, options?.oneBuffer === true),
     strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true),
+    warmWith(calls, here) {
+      warmUp = calls;
+      warmUpHere = here ?? null;
+      warmOps = null;
+    },
+    warm: (op) => !!running && !running.broken && ran === running.module && ranOps.has(op),
+    module: () => (running && !running.broken ? running.module : null),
+    warmCalls() {
+      const out: [number, Uint8Array][] = [];
+      const calls = warmUp?.() ?? [];
+      warmOps = calls.map(([op]) => op);
+      for (const [op, input] of calls) {
+        try {
+          const { bytes, lone: hasLone } = encodeValueAndLone(input);
+          if (!hasLone) out.push([op, bytes]);
+        } catch {
+          // an input that won't encode is left out
+        }
+      }
+      return out;
+    },
+    markWarm(module) {
+      if (!running || running.module !== module) return;
+      for (const op of warmOps ?? (warmUp?.() ?? []).map(([o]) => o)) noteRan(module, op);
+    },
+    warmHere() {
+      if (warmUpHere) {
+        try {
+          warmUpHere();
+        } catch {
+          // a warm-up's error is no matter: its code ran
+        }
+        return;
+      }
+      for (const [op, input] of warmUp?.() ?? []) {
+        try {
+          run(op, input, false, false);
+        } catch {
+          // a warm-up's error (a refusal the reader raises) is no matter: its code ran
+        }
+      }
+    },
   };
 }
 

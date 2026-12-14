@@ -2,7 +2,10 @@
 // with the module in use, which the gate moduleWritesAscii decides), on made-up models either side of the gate
 // (MODULE_ASCII_MIN_NUMBERS, MODULE_ASCII_MAX_NUMBERS, MODULE_ASCII_NUMBERS_PER_PIECE). It FAILs when the gate routes an
 // input the module writes slower (RUST.md rule 6: warm, and the module's first call against the TypeScript's, within 5%
-// where the module's warm win is 20% or more), or when the routed text differs from the TypeScript's.
+// where the module's warm win is 20% or more), or when the routed text differs from the TypeScript's. That is the gate on a
+// module nothing has warmed; once warmed (wasm.warmHere first, as the editor runs it while Export PLY asks,
+// web/src/app/formatWarm.ts) the floor is MODULE_ASCII_WARM_MIN_NUMBERS, and an input it routes is held the same way
+// against the warmed module's first call (level to LEVEL_MS counts too).
 // Run from web/: node --expose-gc --import tsx packages/ply/src/plyExportRoute.check.ts </dev/null
 //
 // The first call of each side is timed in its own fresh process (a child of this file: node --expose-gc, the module
@@ -28,6 +31,8 @@ const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
 });
 /** First calls: this many fresh processes a side, the median kept. */
 const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
+/** A warmed first call (and a warm call) may be this much slower than the TypeScript's, and count as level. */
+const LEVEL_MS = 0.05;
 
 /** Triangles a size has (nine numbers each). */
 const SIZES: Record<string, number> = { tiny: 10, medium: 1112, k30: 3334, k100: 11_112, large: 111_112, huge: 333_334 };
@@ -113,11 +118,13 @@ const warm = (f: () => unknown): number => {
 };
 
 // a child process: one first call, timed. "ts": the TypeScript; "routed": exportPly with the module in use (the gate
-// decides); "forced": the module's writer on its own. Prints the time as JSON on its last line.
+// decides); "warmed": the same after the module's warm-up; "forced": the module's writer on its own. Prints the time as
+// JSON on its last line.
 if (process.argv[2] === "--first") {
   const [side, id] = process.argv.slice(3);
   const m = model(id!);
   if (side !== "ts") await wasm.use(readFileSync(MODULE_PATH));
+  if (side === "warmed") wasm.warmHere();
   const pieces = m.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
   const tri = pieces.map((p) => p.triangles);
   const cols = pieces.flatMap((p) => {
@@ -133,7 +140,7 @@ if (process.argv[2] === "--first") {
 }
 
 /** The median of FIRSTS first calls, each in a fresh process (the child mode above), for "ts", "routed" or "forced". */
-function freshFirst(side: "ts" | "routed" | "forced", id: string): number {
+function freshFirst(side: "ts" | "routed" | "warmed" | "forced", id: string): number {
   const times: number[] = [];
   for (let k = 0; k < FIRSTS; k++) {
     const out = execFileSync(process.execPath, ["--expose-gc", "--import", "tsx", fileURLToPath(import.meta.url), "--first", side, id], {
@@ -152,10 +159,12 @@ interface Row {
   tsFirst: number;
   ts: number;
   modFirst: number;
+  warmedFirst: number;
   mod: number;
   forcedFirst: number;
   forced: number;
   routed: boolean;
+  warmRouted: boolean;
 }
 const rows: Row[] = [];
 
@@ -167,6 +176,8 @@ async function time(id: string): Promise<void> {
   const tsFirst = freshFirst("ts", id);
   const modFirst = freshFirst("routed", id);
   const forcedFirst = freshFirst("forced", id);
+  const warmRouted = moduleWritesAscii(pieces, true);
+  const warmedFirst = warmRouted ? freshFirst("warmed", id) : NaN;
   {
     await wasm.use(null);
     const expected = exportPly(m, "ascii");
@@ -191,16 +202,24 @@ async function time(id: string): Promise<void> {
     return hex ? [parseInt(hex[1]!, 16), parseInt(hex[2]!, 16), parseInt(hex[3]!, 16)] : [0, 0, 0];
   });
   const forced = warm(() => wasm.strict(1, [tri, cols, "ascii"]));
-  rows.push({ id, numbers, tsFirst, ts, modFirst, mod, forcedFirst, forced, routed: moduleWritesAscii(pieces) });
+  rows.push({ id, numbers, tsFirst, ts, modFirst, warmedFirst, mod, forcedFirst, forced, routed: moduleWritesAscii(pieces, false), warmRouted });
 }
 
 for (const id of CASES) await time(id);
 
 const f = (x: number): string => x.toFixed(3);
 console.log(`gate: ${MODULE_ASCII_MIN_NUMBERS} to ${MODULE_ASCII_MAX_NUMBERS} numbers, pieces of ${MODULE_ASCII_NUMBERS_PER_PIECE} numbers or more on average`);
-console.log("| case | numbers | TS first / warm (ms) | routed first / warm (ms) | module writer first / warm (ms) | route |");
-console.log("|---|---|---|---|---|---|");
-for (const r of rows) console.log(`| ${r.id} | ${r.numbers.toLocaleString("en")} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.mod)} | ${f(r.forcedFirst)} / ${f(r.forced)} | ${r.routed ? "module" : "TypeScript"} |`);
+console.log("| case | numbers | TS first / warm (ms) | routed first: unwarmed / warmed | routed warm | module writer first / warm (ms) | route: unwarmed / warm |");
+console.log("|---|---|---|---|---|---|---|");
+for (const r of rows) console.log(`| ${r.id} | ${r.numbers.toLocaleString("en")} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${r.warmRouted ? f(r.warmedFirst) : "-"} | ${f(r.mod)} | ${f(r.forcedFirst)} / ${f(r.forced)} | ${r.routed ? "module" : "TypeScript"} / ${r.warmRouted ? "module" : "TypeScript"} |`);
+for (const r of rows) {
+  if (r.routed && !r.warmRouted) fail(`${r.id}: routed unwarmed but not warm`);
+  if (!r.warmRouted) continue;
+  // warmed: the warm gate's inputs (r.mod is the routed call on a warm module)
+  if (r.mod > r.ts + LEVEL_MS) fail(`${r.id} (${r.numbers} numbers): routed warm, but the module takes ${f(r.mod)} ms warm against the TypeScript's ${f(r.ts)}`);
+  const slack = r.mod <= 0.8 * r.ts ? 1.05 : 1;
+  if (r.warmedFirst > Math.max(r.tsFirst * slack, r.tsFirst + LEVEL_MS)) fail(`${r.id} (${r.numbers} numbers): warmed, the module's first call takes ${f(r.warmedFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
+}
 for (const r of rows) {
   if (!r.routed) continue;
   if (r.mod > r.ts) fail(`${r.id} (${r.numbers} numbers): routed, but the module takes ${f(r.mod)} ms warm against the TypeScript's ${f(r.ts)}`);
@@ -210,5 +229,5 @@ for (const r of rows) {
 }
 if (!rows.some((r) => r.routed)) fail("no input reached the gate: the route went untested");
 if (!rows.some((r) => !r.routed)) fail("no input was kept below the gate: the gate went untested");
-console.log(failures ? `${failures} failures` : `all plyExportRoute checks pass (${rows.length} inputs timed, ${rows.filter((r) => r.routed).length} routed)`);
+console.log(failures ? `${failures} failures` : `all plyExportRoute checks pass (${rows.length} inputs timed, ${rows.filter((r) => r.warmRouted).length} routed warmed, ${rows.filter((r) => r.routed).length} unwarmed)`);
 if (failures) process.exit(1);

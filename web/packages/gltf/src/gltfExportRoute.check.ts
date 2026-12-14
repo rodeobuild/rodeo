@@ -1,6 +1,9 @@
 // Times the glTF writer's two paths, glbBytes (TypeScript) and gltf.wasm's operation 5, on every public Vectorworks sample
 // (all layers) and on made-up scenes either side of the gate (MODULE_GLB_FLOATS_PER_MESH), and checks that the gate
-// (moduleWritesGlb) never sends a scene to the module that the module writes slower. Run from web/:
+// (moduleWritesGlb) never sends a scene to the module that the module writes slower: on a module nothing has warmed
+// (its first call compiles its code; RUST.md rule 6), and once warmed (wasm.warmHere first, as the editor runs it while
+// Export glTF asks, web/src/app/formatWarm.ts; the warm gate has no 20,000-number floor, and a scene it routes must win
+// or be level to LEVEL_MS, first call and warm). Run from web/:
 //   node --expose-gc --import tsx packages/gltf/src/gltfExportRoute.check.ts
 //
 // Both writers take the same gathered scene, so their bytes are compared to the bit before they are timed. The routed
@@ -27,6 +30,8 @@ const ROOT = process.env.GLTF_ROUTE_SAMPLES ?? join(homedir(), "Desktop/openvwx-
 const MODULE_PATH = fileURLToPath(new URL("../gltf.wasm", import.meta.url));
 // compiled once, for the warm timings and the comparisons
 const MODULE = await WebAssembly.compile(readFileSync(MODULE_PATH));
+/** A warmed first call (and a warm call) may be this much slower than the TypeScript's, and count as level. */
+const LEVEL_MS = 0.05;
 const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
   throw new Error("run with node --expose-gc: a first call must start from a collected heap");
 });
@@ -89,17 +94,19 @@ function sampleScene(path: string): { doc: VwxDocument; scene: GlbScene } {
   return { doc, scene: gatherGlb(doc, new Set(doc.layers().map((l) => l.id))) };
 }
 
-// a child process: one first call, timed. "ts": glbBytes; "module": gltf.wasm's operation 5 on a fresh instance. The input is
+// a child process: one first call, timed. "ts": glbBytes; "module": gltf.wasm's operation 5 on a fresh instance; "warmed":
+// the same after the module's warm-up. The input is
 // a made-up size ({ meshes, perMesh }) or a sample's path ({ file }). Prints { ms } or { handed } as JSON on its last line.
 if (process.argv[2] === "--first") {
   const [side, spec] = process.argv.slice(3);
   const input = JSON.parse(spec!) as { meshes?: number; perMesh?: number; file?: string };
   const scene = input.file !== undefined ? sampleScene(input.file).scene : madeUp(input.meshes!, input.perMesh!);
-  if (side === "module") await wasm.use(readFileSync(MODULE_PATH));
+  if (side !== "ts") await wasm.use(readFileSync(MODULE_PATH));
+  if (side === "warmed") wasm.warmHere();
   gc();
   const s = performance.now();
   try {
-    if (side === "module") wasm.strict(5, scene);
+    if (side !== "ts") wasm.strict(5, scene);
     else glbBytes(scene);
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
@@ -116,7 +123,7 @@ if (process.argv[2] === "--first") {
  * The median of FIRSTS first calls, each in a fresh process (the child mode above), or null when the module hands the
  * scene back to the TypeScript (the route then never sends it there, so there is no first call to judge).
  */
-function freshFirst(side: "ts" | "module", input: { meshes?: number; perMesh?: number; file?: string }): number | null {
+function freshFirst(side: "ts" | "module" | "warmed", input: { meshes?: number; perMesh?: number; file?: string }): number | null {
   const times: number[] = [];
   for (let k = 0; k < FIRSTS; k++) {
     const out = execFileSync(process.execPath, ["--expose-gc", "--import", "tsx", fileURLToPath(import.meta.url), "--first", side, JSON.stringify(input)], {
@@ -138,8 +145,10 @@ interface Row {
   tsFirst: number;
   ts: number;
   modFirst: number;
+  warmedFirst: number;
   mod: number;
   routed: boolean;
+  warmRouted: boolean;
 }
 const rows: Row[] = [];
 
@@ -159,7 +168,9 @@ async function time(drawing: string, scene: GlbScene, input: { meshes?: number; 
   const ts = best(() => glbBytes(scene));
   await wasm.use(MODULE);
   const mod = best(() => wasm.strict(5, scene));
-  rows.push({ drawing, floats, meshes, tsFirst: tsFirst!, ts, modFirst, mod, routed: moduleWritesGlb(floats, meshes) });
+  const warmRouted = moduleWritesGlb(floats, meshes, true);
+  const warmedFirst = warmRouted ? (freshFirst("warmed", input) ?? modFirst) : NaN;
+  rows.push({ drawing, floats, meshes, tsFirst: tsFirst!, ts, modFirst, warmedFirst, mod, routed: moduleWritesGlb(floats, meshes, false), warmRouted });
 }
 
 // public samples: every layer of each drawing that reads
@@ -191,10 +202,18 @@ for (const meshes of [1, 3, 10, 30, 100, 300, 1000]) {
 }
 
 const f = (x: number): string => x.toFixed(2);
-console.log("| drawing | meshes | numbers | numbers a mesh | TS writer first / warm | module first / warm | route |");
-console.log("|---|---|---|---|---|---|---|");
+console.log("| drawing | meshes | numbers | numbers a mesh | TS writer first / warm | module first: unwarmed / warmed | module warm | route: unwarmed / warm |");
+console.log("|---|---|---|---|---|---|---|---|");
 for (const r of rows) {
-  console.log(`| ${r.drawing} | ${r.meshes.toLocaleString("en")} | ${r.floats.toLocaleString("en")} | ${Math.round(r.floats / Math.max(1, r.meshes)).toLocaleString("en")} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.mod)} | ${r.routed ? "module" : "TypeScript"} |`);
+  console.log(`| ${r.drawing} | ${r.meshes.toLocaleString("en")} | ${r.floats.toLocaleString("en")} | ${Math.round(r.floats / Math.max(1, r.meshes)).toLocaleString("en")} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${r.warmRouted ? f(r.warmedFirst) : "-"} | ${f(r.mod)} | ${r.routed ? "module" : "TypeScript"} / ${r.warmRouted ? "module" : "TypeScript"} |`);
+}
+// the warm gate: what it routes must win, or be level to LEVEL_MS, on a warmed module's first call and warm
+for (const r of rows) {
+  if (r.routed && !r.warmRouted) fail(`${r.drawing}: routed unwarmed but not warm`);
+  if (!r.warmRouted) continue;
+  if (r.mod > r.ts + LEVEL_MS) fail(`${r.drawing}: routed warm, but the module takes ${f(r.mod)} ms warm against the TypeScript's ${f(r.ts)}`);
+  if (r.warmedFirst > r.tsFirst + LEVEL_MS) fail(`${r.drawing}: warmed, the module's first call takes ${f(r.warmedFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
+  else if (r.warmedFirst > r.tsFirst || r.mod > r.ts) console.log(`     ${r.drawing}: level within ${LEVEL_MS} ms (warmed first ${f(r.warmedFirst)} against ${f(r.tsFirst)}, warm ${f(r.mod)} against ${f(r.ts)})`);
 }
 // the gate must never route a scene the module writes slower: warm must win, and the first call on a fresh instance must
 // win, or be at most 5% slower where the warm win is 20% or more (RUST.md, rule 6)
@@ -205,5 +224,5 @@ for (const r of rows) {
   if (r.modFirst > r.tsFirst * tolerance) fail(`${r.drawing}: routed, but the module's first call takes ${f(r.modFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
 }
 if (!rows.some((r) => r.routed)) fail("no scene reached the gate: the route went untested");
-console.log(failures ? `${failures} failures` : `all gltfExportRoute checks pass (${rows.length} scenes timed, ${rows.filter((r) => r.routed).length} routed)`);
+console.log(failures ? `${failures} failures` : `all gltfExportRoute checks pass (${rows.length} scenes timed, ${rows.filter((r) => r.warmRouted).length} routed warmed, ${rows.filter((r) => r.routed).length} unwarmed)`);
 if (failures) process.exit(1);

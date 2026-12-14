@@ -36,18 +36,21 @@ function kmlColour(css: string, opacity: number): string {
 }
 
 /**
- * The module writes a drawing with at least this many triangles (moduleWritesKml, the route's gate). It is judged on the
- * first export on a fresh module instance as well as warm, since that is what a user sees. The module wins warm at every
- * size measured (0.4 to 0.5 times the TypeScript's from 30 triangles up, 0.27 at 450,000), but a fresh instance's first
- * call costs about 1.5 to 2 ms before any work: V8 compiles the ~25 functions the call reaches on their first call (with
- * --no-liftoff the same call takes 23 ms). So the first call loses below about 700 triangles (30: 2.1 ms against 0.45 on a
- * fresh process; 300: 2.6 against 1.6; 500: 2.9 against 2.2; 650: 3.2 against 2.6 to 2.8), and is level or slower from
- * 700 to 800 (three runs: 700 at 3.2 to 3.3 against 3.0 to 3.1; 750 at 3.1 to 3.4 against 3.2; 800 at 3.35 to 3.46 against
- * 3.10 to 3.46, one run 8% over). It wins at 1,000 (3.7 to 3.8 against 3.8 to 3.9) and above (20,000: 26 against 63; a
- * public sample of 447,728 triangles: 360 to 415 against 890 to 900). The warm win is about 60 to 65% from 100 triangles
- * up. The gate is 1,000, where the first call wins in each run. kmlExportRoute.check.ts measures both sides either side.
+ * The route's gate (moduleWritesKml). Once operation 4 has run on the module (`wasm.warm(4)`: its warm-up, below, which
+ * the editor runs while the Export KML dialog asks, or an earlier export), every drawing goes to it: its code is compiled,
+ * and its first export wins from one triangle. In Chromium 156 (2026-12-14, a fresh browser a sample, the median of 5) a
+ * warmed module's first export of one triangle takes 0.07 ms against the TypeScript's 0.20, 100 0.25 against 0.52, 1,000
+ * 2.0 against 2.3; kmlExportRoute.check.ts holds it in fresh Node processes (warmed first call against the TypeScript's).
+ *
+ * Until then (a program that hands over the module and never warms it), the module writes a drawing with at least this
+ * many triangles: its first call compiles the code it reaches (V8 compiles each function on its first call, about 1.5 ms
+ * here), which only a drawing this big makes up for. In fresh Node processes the first call wins from 1,000 triangles
+ * (3.7 to 3.8 ms against 3.8 to 3.9; 2026-12-14, kmlExportRoute.check.ts), but in Chromium 156, where users run it, it
+ * loses to 3,000 (a fresh browser a sample, the median of 5: 1,000 triangles 3.6 ms against 2.3, 2,000 4.8 against 3.5,
+ * 3,000 5.8 against 4.9) and wins at 5,000 (7.7 against 7.9). So the gate is 5,000. The module wins warm at every size
+ * from 30 triangles (0.27 to 0.45 times the TypeScript's; a public sample of 447,728 triangles 360 to 415 ms against 890).
  */
-export const MODULE_MIN_TRIANGLES = 1000;
+export const MODULE_MIN_TRIANGLES = 5000;
 
 /** Triangles in a mesh list, as write.ts counts them: each whole nine numbers. */
 export function triangleCount(meshes: readonly Mesh3D[]): number {
@@ -56,9 +59,9 @@ export function triangleCount(meshes: readonly Mesh3D[]): number {
   return n;
 }
 
-/** The route's gate: whether kml.wasm writes these meshes (kmlExportRoute.check.ts times both writers either side of it). */
+/** The route's gate: whether kml.wasm writes these meshes, warm or big enough (kmlExportRoute.check.ts times both writers either side of it). */
 export function moduleWritesKml(meshes: readonly Mesh3D[]): boolean {
-  return triangleCount(meshes) >= MODULE_MIN_TRIANGLES;
+  return wasm.warm(4) || triangleCount(meshes) >= MODULE_MIN_TRIANGLES;
 }
 
 /**
@@ -83,6 +86,37 @@ export function kmlDocumentWasm(meshes: readonly Mesh3D[], o: KmlOptions): strin
   const g = gatherKml(meshes, o);
   return wasm.call(4, [o.name, g.styles, g.layerNames, g.objectNames, g.objLayer, g.objStyle, g.objTris, g.corners]) as string | typeof NO_WASM;
 }
+
+/** The warm-up's made-up meshes and options, and a made-up file of a point, a path and a polygon with a style. */
+function warmInputs(): { meshes: Mesh3D[]; o: KmlOptions; kml: string } {
+  const tri = (dx: number): Float32Array => Float32Array.from([0, 0, 0, 1000 + dx, 0, 0, 0, 1000, 2500, 500, 500, 0, 1500 + dx, 500, 0, 500, 1500, 3000]);
+  const meshes = [
+    { objectId: "a", layerId: "1", triangles: tri(0), color: "#c08040", opacity: 1 },
+    { objectId: "b", layerId: "2", triangles: tri(250), color: "#4080c0", opacity: 0.5 },
+  ] as unknown as Mesh3D[];
+  const o: KmlOptions = { name: "Warm", layerName: (id) => `Layer ${id}`, objectName: (id) => `Object ${id}`, place: (p) => ({ lat: 51.5 + p.y * 9e-9, lon: -0.12 + p.x * 1.4e-8 }), zOffset: 0 };
+  const kml = '<?xml version="1.0" encoding="UTF-8"?><kml xmlns="http://www.opengis.net/kml/2.2"><Document><name>Warm</name><Style id="s"><LineStyle><color>ff0000ff</color><width>2</width></LineStyle><PolyStyle><color>7f00ff00</color></PolyStyle></Style><Folder><name>Site</name><Placemark><name>Gate</name><Point><coordinates>-0.12,51.5,0</coordinates></Point></Placemark><Placemark><name>Path</name><styleUrl>#s</styleUrl><LineString><coordinates>-0.12,51.5 -0.121,51.501 -0.122,51.5</coordinates></LineString></Placemark><Placemark><name>Yard</name><styleUrl>#s</styleUrl><ExtendedData><Data name="use"><value>garden</value></Data></ExtendedData><Polygon><outerBoundaryIs><LinearRing><coordinates>-0.12,51.5 -0.119,51.5 -0.119,51.501 -0.12,51.5</coordinates></LinearRing></outerBoundaryIs></Polygon></Placemark></Folder></Document></kml>';
+  return { meshes, o, kml };
+}
+
+// the module's warm-up (format's WasmSlot.warmWith): two made-up meshes on two layers, one see-through, placed near a
+// made-up georeference, gathered as kmlDocumentWasm gathers them, so operation 4's usual code runs once; and a made-up
+// file read (operation 0). Here (warmHere) the meshes go through kmlDocumentWasm, so its gather is compiled too
+wasm.warmWith(
+  () => {
+    const { meshes, o, kml } = warmInputs();
+    const g = gatherKml(meshes, o);
+    return [
+      [4, [o.name, g.styles, g.layerNames, g.objectNames, g.objLayer, g.objStyle, g.objTris, g.corners]],
+      [0, [kml, "warm"]],
+    ];
+  },
+  () => {
+    const { meshes, o, kml } = warmInputs();
+    kmlDocumentWasm(meshes, o);
+    wasm.call(0, [kml, "warm"]);
+  },
+);
 
 /** The document's plain data, in the order the file places it (write.rs's inputs). */
 function gatherKml(meshes: readonly Mesh3D[], o: KmlOptions) {

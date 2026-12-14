@@ -142,6 +142,27 @@ your crate.
    vwx's made-up 20,000 extrusions only, first call 216 to 220 ms against 217 to 220, warm 1.35 to 1.40 times
    faster), and no gate is widened on it.
 
+   **First calls and warming (2026-12-14).** A "first call on a fresh instance" above is a renewed instance of a module
+   whose code an earlier call compiled: V8 keeps compiled code with the compiled module, and even with modules compiled
+   from the same bytes, so that instance's first call skips compiling. A program's real first call does not: V8 compiles
+   each function lazily, the first time it runs, on the calling thread, 1.6 to 5 ms on a tiny input in Chromium
+   (dxf.wasm 4.9 ms on one line, against read.ts's 1.2). Neither compile hints (a custom section, flag-only in Chrome
+   156) nor Chrome's code cache (TurboFan code only, never the lazily compiled Liftoff code) helps. What does is warming:
+   a package gives its slot warm-up calls (`wasm.warmWith(calls, here)`, tiny inputs that run the op's usual code), the
+   editor runs them on a worker's instance of the same compiled module while the user is choosing (a picker, an export
+   dialog, files dragged over the window; web/src/app/formatWarm.ts), whose compiled code the page's instance shares,
+   then `markWarm`, then `warmHere` in an idle moment (the engine's wrappers and the coders, 0.7 to 1.1 ms). A gate may
+   send small inputs to the module once `wasm.warm(op)`; until then its size gate is set from fresh starts on both sides,
+   in Chromium and in fresh Node processes (the larger of the two). A route check with a warm gate times the routed call
+   unwarmed (a fresh process's first call, the module never warmed: the size gate, held to the rule above), warmed (a
+   fresh process's first call after `warmHere`: every input the warm gate routes must win against the TypeScript's
+   fresh first call, or be level to `LEVEL_MS`, 0.05 ms, and warm likewise) and, where it helps, reused (a fresh
+   instance of a module compiled and run before, in the same process). kmlExportRoute, shapefileExportRoute,
+   gltfExportRoute and plyExportRoute do so; dxfReadRoute times in one process, a module of the bytes with a custom
+   section of its own added (`coldModule`) standing for the unwarmed one, since V8 shares compiled code between modules
+   of the same bytes. formatWarm.check.ts (web/src/app) checks the warm-ups and `warm(op)`. Warmed gates on 2026-12-14:
+   kml and shapefile every size, dxf 4 KB of entities, glTF without its 20,000-number floor, PLY ASCII 20,000 numbers.
+
    What the module gives back has to become JavaScript objects on the other side, and that costs about as much as
    the TypeScript spends making them. A reader whose work is mostly making many small objects from little parsing (a
    DWF sheet of simple polylines) can't win, however fast its Rust: keep its TypeScript in the editor and say so on

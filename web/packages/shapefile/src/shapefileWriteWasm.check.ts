@@ -6,7 +6,7 @@
 // ASCII, values of every kind: long and multibyte text, numbers with and without decimals, NaN, infinity, booleans,
 // numeric text, nothing) go out through the module's probes (shapefileSetWasm, dbfTableWasm) and the TypeScript
 // (shapefileSet, dbfTable), and must give the same bytes. The public samples (version-samples/shp, folder by folder)
-// are written the same way, a long set is timed both ways, and shapefileSet's route (MODULE_MIN_FEATURES) is checked.
+// are written the same way, a long set is timed both ways, and shapefileSet's route (warm, or MODULE_MIN_FEATURES) is checked.
 // The clock is pinned, so the .dbf headers match.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
@@ -207,8 +207,9 @@ check(sets > 0 && !firstDiff.includes("version-samples"), `${sets} public sets w
   check(wasmMs > 0 && tsMs > 0, "the module and the TypeScript both write the 200,000-polygon set");
 }
 
-// the route: shapefileSet writes a set of MODULE_MIN_FEATURES or more in the module, a smaller one in the TypeScript,
-// the same bytes either way
+// the route: shapefileSet writes every set in the module once operation 5 has run on it (warm), and on a module whose
+// code nothing has compiled (cold: its bytes with a custom section of their own, so V8 shares no code with the module
+// above) a set of MODULE_MIN_FEATURES or more, a smaller one in the TypeScript; the same bytes either way
 {
   const pts = (n: number): ShapeGeometry[] => Array.from({ length: n }, (_, i) => ({ kind: "point", points: [{ x: i, y: -i }] }));
   const columns: DbfColumn[] = [{ name: "id", kind: "integer" }];
@@ -218,14 +219,23 @@ check(sets > 0 && !firstDiff.includes("version-samples"), `${sets} public sets w
     if (op === 5) routed++;
     return count(op, input as never);
   };
-  for (const n of [MODULE_MIN_FEATURES - 1, MODULE_MIN_FEATURES]) {
+  const bytes = readFileSync(new URL("../shapefile.wasm", import.meta.url));
+  const tag = new TextEncoder().encode("rodeo-cold-route");
+  const cold = new Uint8Array(bytes.length + 3 + tag.length);
+  cold.set(bytes);
+  cold.set([0, 1 + tag.length, tag.length, ...tag], bytes.length);
+  for (const [n, warm] of [[1, true], [MODULE_MIN_FEATURES - 1, true], [MODULE_MIN_FEATURES - 1, false], [MODULE_MIN_FEATURES, false]] as const) {
+    await wasm.use(warm ? mod : await WebAssembly.compile(cold));
+    check(wasm.warm(5) === warm, `the module is ${warm ? "warm" : "cold"}`);
     const f = pts(n);
     const rows = f.map((_, i) => [i]);
     const before = routed;
     const got = shapefileSet("point", f, columns, rows as never);
+    const inModule = warm || n >= MODULE_MIN_FEATURES;
     check(differ(got, shapefileSetTs("point", f, columns, rows as never)) === "", `shapefileSet of ${n} points gives the TypeScript's bytes`);
-    check((routed > before) === n >= MODULE_MIN_FEATURES, `shapefileSet of ${n} points is written ${n >= MODULE_MIN_FEATURES ? "in the module" : "in the TypeScript"}`);
+    check((routed > before) === inModule, `shapefileSet of ${n} points on a ${warm ? "warm" : "cold"} module is written ${inModule ? "in the module" : "in the TypeScript"}`);
   }
+  await wasm.use(mod);
   wasm.call = count;
 }
 

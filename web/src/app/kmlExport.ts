@@ -10,6 +10,7 @@ import { keepVersion, versionField } from "./exportVersion.ts";
 import { stlMeshes } from "@rodeo.build/stl";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { drawingToGeo, formatDegrees, georefThrough, parseDegrees, systemName, type Georef } from "./geoShapes.ts";
 import { documentGeoref } from "./georef.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
@@ -27,6 +28,8 @@ const last = { lat: "0", lon: "0", north: "0", x: 0, y: 0, z: 0, all: true };
 export async function exportKmlDialog(layers3d: ReadonlySet<string>): Promise<void> {
   const session = store.session;
   if (!session) return;
+  // kml.wasm started and warmed while the dialog asks (formatWarm.ts): kmlDocument then writes every drawing in it
+  void warmFormat("kml");
   const units = session.doc.info.units;
   const suffix = lengthSuffix(units);
   const located = documentGeoref();

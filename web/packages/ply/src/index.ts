@@ -10,7 +10,7 @@ import { exportPly, PLY_DEFAULT, PLY_VERSIONS, type PlyVersion } from "./write.t
 
 export { plySpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
-export { exportPly, PLY_DEFAULT, PLY_VERSIONS, type PlyVersion } from "./write.ts";
+export { exportPly, MODULE_ASCII_WARM_MIN_NUMBERS, moduleWritesAscii, PLY_DEFAULT, PLY_VERSIONS, type PlyVersion } from "./write.ts";
 
 /** A PLY file's parts: read in ply.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<string, Uint8Array>): MeshModel {

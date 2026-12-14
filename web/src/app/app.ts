@@ -50,6 +50,7 @@ import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from
 import { note, reportFailure } from "./reports.ts";
 import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
+import { noteFormatOpened, warmFormat, warmRecentFormats } from "./formatWarm.ts";
 import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
 import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
@@ -1648,6 +1649,8 @@ export class App {
 
   private async openPicker(): Promise<void> {
     let picked: PickedFile | null = null;
+    // the readers of the formats the user opens warmed while the picker is open (formatWarm.ts)
+    warmRecentFormats();
     try {
       picked = await pickFile(false, true);
       if (picked) await this.openPicked(picked);
@@ -1686,6 +1689,7 @@ export class App {
   private async openNamed(file: Blob, name: string, handle: FileSystemFileHandle | null, source: DocumentSource | null, siblings: readonly File[], inPlace = false): Promise<boolean> {
     const f = file instanceof File ? file : new File([file], name, { type: file.type });
     if (refuseTooSmall(f, name)) return false;
+    noteFormatOpened(name);
     const head = await headOf(f);
     if (looksLikeVectorworks(head) || looksLikeMcd(head) || (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head))) {
       const opened = await this.openDocument(f, name, handle, inPlace, source);
@@ -2067,6 +2071,7 @@ export class App {
    */
   private async openDropped(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]): Promise<void> {
     const keep = this.keepImported();
+    noteFormatOpened(file.name);
     await this.openFile(file, handle, all);
     if (/\.(dwg|dgn|svgz?|plt|hpgl|hpg|hgl|dwfx?)$/i.test(file.name) || (importsIntoDrawing(file.name) && !isWorksheetFile(file.name))) keep(file);
   }
@@ -4123,7 +4128,9 @@ export class App {
       toast(format === "3dm" || format === "skp" ? "No 3D objects or 2D linework on the visible design layers." : "No 3D objects on the visible design layers.", "info");
       return false;
     }
-    // the formats written in more than one version ask which; the others answer at once
+    // the formats written in more than one version ask which; the others answer at once. The writers with a module
+    // warm it while that asks (formatWarm.ts)
+    if (ask && (format === "ply" || format === "glb")) void warmFormat(format === "ply" ? "ply" : "gltf");
     const version = ask ? await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`) : (given ?? lastVersion(format));
     if (version === null || store.session !== session) return false;
     const done = format === "3dm" ? showLoading("Writing the Rhino file…") : format === "skp" ? showLoading("Writing the SketchUp file…") : () => {};
