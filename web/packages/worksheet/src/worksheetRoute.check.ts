@@ -2,7 +2,7 @@
 // each size in fresh processes: the first call (the median of FIRSTS processes a side, each from a collected heap, with
 // the module handed over and never called before) and warm (the best of five calls after it, in that process). A gate
 // is a first-call gate (RUST.md rule 6: the editor's first call is the one a user waits for), so a size past a gate must
-// not lose on its first call: it FAILs when the module's first call is more than 5% (and 0.05 ms) slower than the
+// not lose on its first call: it FAILs when the module's first call is slower than the
 // TypeScript's. Sizes are rows; the gate is in characters or rows as index.ts says, and the text is printed with its size.
 // Run from web/ (it takes a few minutes):
 //   node --expose-gc --import tsx packages/worksheet/src/worksheetRoute.check.ts </dev/null
@@ -18,7 +18,6 @@ import { wasm } from "./wasm.ts";
 
 const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
 const LEVEL_MS = 0.05;
-const TOLERANCE = 1.05;
 const SELF = fileURLToPath(import.meta.url);
 const MODULE = fileURLToPath(new URL("../worksheet.wasm", import.meta.url));
 
@@ -85,17 +84,17 @@ if (process.argv[2] === "child") {
   console.log(JSON.stringify({ firstMs, warm, chars, routed }));
 } else {
   const cases: [string, number[]][] = [
-    ["parseDif", [200, 1000, 2600, 5000, 20000]],
-    ["readSylk", [200, 1000, 2600, 5000, 20000]],
-    ["windows1252", [200, 1000, 2600, 5000, 20000]],
-    ["difText", [200, 1000, 2600, 5000, 20000]],
-    ["sylkText", [200, 1000, 2600, 5000, 20000]],
+    ["parseDif", [200, 1000, 2600, 4000, 4500, 5000, 10000, 20000, 50000]],
+    ["readSylk", [200, 700, 800, 1000, 1200, 2600, 5000, 20000, 50000]],
+    ["windows1252", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
+    ["difText", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
+    ["sylkText", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
   ];
   // a function's gate: the first size it routes to the module, per index.ts (characters for the readers, rows for the writers)
   const gate: Record<string, string> = {
-    parseDif: "200,000 characters",
-    readSylk: "100,000 characters",
-    windows1252: "16,000 characters",
+    parseDif: "640,000 characters",
+    readSylk: "170,000 characters",
+    windows1252: "24,000 characters",
     difText: "2,500 rows",
     sylkText: "4,000 rows",
   };
@@ -109,7 +108,12 @@ if (process.argv[2] === "child") {
     return JSON.parse(out.trim().split("\n").pop() ?? "{}") as { firstMs: number; warm: number; chars: number; routed: boolean };
   };
   let failures = 0;
-  for (const [fn, sizes] of cases) {
+  // ROUTE_FN and ROUTE_ROWS (comma lists) narrow the run, for measuring a gate
+  const only = process.env.ROUTE_FN?.split(",");
+  const rowsOnly = process.env.ROUTE_ROWS?.split(",").map(Number);
+  for (const [fn, sizes0] of cases) {
+    if (only && !only.includes(fn)) continue;
+    const sizes = rowsOnly ?? sizes0;
     console.log(`${fn} (routed from ${gate[fn]}):`);
     for (const rows of sizes) {
       const ts = Array.from({ length: FIRSTS }, () => child(fn, rows, "ts"));
@@ -125,7 +129,7 @@ if (process.argv[2] === "child") {
         `  ${String(rows).padStart(6)} rows ${size}: first TypeScript ${tsFirst.toFixed(2)} ms, module ${modFirst.toFixed(2)} ms; ` +
         `warm TypeScript ${tsWarm.toFixed(3)}, module ${modWarm.toFixed(3)}${routed ? "" : " (not routed here)"}`;
       console.log(line);
-      if (routed && modFirst > tsFirst * TOLERANCE + LEVEL_MS) {
+      if (routed && modFirst > tsFirst + LEVEL_MS) {
         failures++;
         console.log(`    FAIL: routed here, but its first call loses`);
       }

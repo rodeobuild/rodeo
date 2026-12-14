@@ -28,10 +28,17 @@ export * from "./delimited.ts";
 export * from "./xlsx.ts";
 export { wasm } from "./wasm.ts";
 
-/** DIF text of this many characters or more is read in the module (parseDif). */
-const DIF_READ_MIN_CHARS = 200_000;
-/** SYLK text of this many characters or more is read in the module (readSylk, parseSylk). */
-const SYLK_READ_MIN_CHARS = 100_000;
+/**
+ * DIF text of this many characters or more is read in the module (parseDif). A fresh first call wins from about 575,000
+ * characters (14.6 ms against 14.9, a 2% margin; at 510,000 characters the module is 13.8 against 13.6 and loses): 640,000 wins by 8% (5,000 rows
+ * 16.1 against 17.5), so the gate is 640,000 (worksheetRoute.check.ts, five fresh processes a side).
+ */
+const DIF_READ_MIN_CHARS = 640_000;
+/**
+ * SYLK text of this many characters or more is read in the module (readSylk, parseSylk). A fresh first call loses at
+ * 107,000 to 138,000 characters (7.2 against 6.8 at 123,000) and wins from 172,000 (8.4 against 8.9, 5%): the gate is 170,000.
+ */
+const SYLK_READ_MIN_CHARS = 170_000;
 /** Text of this many characters or more is converted in the module (windows1252): 24,918 characters win on a first call (worksheetRoute.check.ts). */
 const WINDOWS_MIN_CHARS = 24_000;
 /** Rows from which difText gives the module its cells, as one text (delimited.ts's flatRows). */

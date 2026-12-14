@@ -173,7 +173,8 @@ function randomText(r: () => number, maxPieces: number, extraChars: string[] = [
     routedOps.set(op, (routedOps.get(op) ?? 0) + 1);
     return realCall(op, input);
   };
-  const sizes = [3, 40, 2600, 4100];
+  // 9,000 rows is past parseDif's gate (640,000 characters) for these cells
+  const sizes = [3, 40, 2600, 9000];
   for (const rowsN of sizes) {
     const rows: string[][] = [];
     for (let i = 0; i < rowsN; i++) {
