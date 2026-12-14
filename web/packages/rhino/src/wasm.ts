@@ -1,6 +1,6 @@
-// The hand readers' Rust (../rust, built to ../rhino.wasm): readRhinoPages, readProperties, readLinetypes and readMappings
-// run there once a program hands this slot the module, and in TypeScript until then or if the module ever traps; the
-// same values to the bit either way.
+// The Rust (../rust, built to ../rhino.wasm): readRhinoPages, readProperties, readLinetypes and readMappings, and the
+// writer's prismOf and flatOf (prism.ts, flat.ts), run there once a program hands this slot the module, and in
+// TypeScript until then or if the module ever traps; the same values to the bit either way.
 
 import { wasmSlot, type WasmSlot } from "@rodeo.build/format";
 

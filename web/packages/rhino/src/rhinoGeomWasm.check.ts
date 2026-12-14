@@ -1,5 +1,5 @@
 // Checks rhino.wasm's geometry helpers and hatch readers (the Rust in ../rust: subd, prism, flat, hatch fill, the hatch
-// reader and its strokes, the annotations and the fields; ops 40 to 58) against the TypeScript, to the bit or the same
+// reader and its strokes, the annotations and the fields; ops 40 to 61) against the TypeScript, to the bit or the same
 // error message. Run from web/:
 //   RHINO_SAMPLES=~/Desktop/openvwx-scratch/version-samples/3dm npx tsx packages/rhino/src/rhinoGeomWasm.check.ts </dev/null
 // Made-up inputs come from a seeded generator: SubD nets with creases, corners, triangles and n-gons; triangle soups that
@@ -14,8 +14,8 @@ import { join } from "node:path";
 import rhino3dm from "rhino3dm";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { subdLevels, subdivide, subdivideOnce, subdivideTs, type SubDNet } from "./subd.ts";
-import { prismOf, ringArea, straightened } from "./prism.ts";
-import { flatOfTs, type Flat } from "./flat.ts";
+import { prismFromNums, prismOfTs, ringArea, straightened } from "./prism.ts";
+import { flatFromNums, flatOfTs, type Flat } from "./flat.ts";
 import { hatchRings } from "./rhinoHatchFill.ts";
 import { hatchStrokesTs, readHatchPatternsTs, readHatchRecordsTs, readHatchRecords, type HatchPatternLine } from "./rhinoHatch.ts";
 type HatchLoop = Parameters<typeof hatchRings>[0][number];
@@ -56,7 +56,7 @@ let firstMismatch = "";
 /** Per operation: how many inputs were compared, and how many gave a value (not null or undefined). */
 const answers = new Map<number, { n: number; some: number }>();
 /** The module's answer (`op` through wasm.strict) and the TypeScript's, to the bit, or the same error message. */
-function compare(label: string, op: number, input: unknown[], ts: () => unknown): void {
+function compare(label: string, op: number, input: unknown[], ts: () => unknown, decode: ((v: unknown) => unknown) | null = null): void {
   const mod = run(() => wasm.strict(op, input));
   if ("handed" in mod) {
     handed++;
@@ -70,7 +70,7 @@ function compare(label: string, op: number, input: unknown[], ts: () => unknown)
   else if ("error" in expect) d = `TypeScript throws ${expect.error}, module gives a value`;
   else if ("trap" in expect) d = `TypeScript trapped`;
   else if (!("value" in expect)) d = "TypeScript handed its input over";
-  else d = differ(mod.value, expect.value);
+  else d = differ(decode ? decode(mod.value) : mod.value, expect.value);
   const tally = answers.get(op) ?? { n: 0, some: 0 };
   tally.n++;
   if ("value" in expect && expect.value !== null && expect.value !== undefined) tally.some++;
@@ -466,7 +466,8 @@ for (let i = 0; i < COUNT; i++) {
 
   // prisms: the soup's prism, and a ring's area and straightening
   const soup = genPrismSoup(r);
-  compare(`prismOf ${i}`, 43, [soup], () => prismOf(soup));
+  compare(`prismOf ${i}`, 43, [soup], () => prismOfTs(soup));
+  compare(`prismOf routed ${i}`, 60, [soup], () => prismOfTs(soup), (v) => (v === null ? null : prismFromNums(v as number[])));
   const ring = genRing(r).map(([x, y]) => ({ x, y }));
   compare(`ringArea ${i}`, 44, [ring], () => ringArea(ring));
   const tol = pick(r, [0.01, 0.5, 1e-4, 3]);
@@ -476,6 +477,7 @@ for (let i = 0; i < COUNT; i++) {
   const flat = genFlatSoup(r);
   const most = pick(r, [16, 16, 1, 2, 4]);
   compare(`flatOf ${i}`, 46, [flat, most], () => flatNorm(flatOfTs(flat, most)));
+  compare(`flatOf routed ${i}`, 61, [flat, most], () => flatNorm(flatOfTs(flat, most)), (v) => flatNorm(v === null ? null : flatFromNums(v as number[])));
 
   // hatch rings
   const loops = genLoops(r);

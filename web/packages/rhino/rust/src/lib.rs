@@ -93,6 +93,13 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Some(f) => flat::flat_value(&f),
             None => Value::Null,
         }),
+        // prismOf and flatOf as flat numbers (prism.rs's prism_nums, flat.rs's flat_nums), which the TypeScript makes
+        // into the objects the writer reads (prism.ts, flat.ts); the same values as 43 and 46
+        60 => Ok(prism::prism_nums(prism::prism_of(f32s_of(input.at(0))))),
+        61 => Ok(match flat::flat_of(f32s_of(input.at(0)), input.at(1).as_f64().map(|m| m as usize).unwrap_or(flat::MOST_REGIONS)) {
+            Some(f) => flat::flat_nums(&f),
+            None => Value::Null,
+        }),
         47 => Ok(hatch_fill::rings_value(&hatch_fill::hatch_rings(&hatch_fill::loops_of(input.at(0))))),
         48 => Ok(Value::Arr(hatch::read_hatch_records(bytes()).iter().map(hatch::record_value).collect())),
         49 => Ok(Value::Arr(hatch::read_hatch_patterns(bytes()).iter().map(hatch::pattern_value).collect())),

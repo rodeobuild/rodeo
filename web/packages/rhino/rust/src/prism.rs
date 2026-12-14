@@ -12,15 +12,40 @@ pub struct P {
     pub y: f64,
 }
 
+/// A hasher for the maps below, which are only ever looked up (never iterated, so their order is never read): std's
+/// SipHash costs more than the rest of a small prism, and these keys are numbers the multiply mixes well enough.
+#[derive(Default)]
+pub struct Mix(u64);
+
+impl std::hash::Hasher for Mix {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(b as u64);
+        }
+    }
+    fn write_u64(&mut self, x: u64) {
+        self.0 = (self.0.rotate_left(5) ^ x).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, x: usize) {
+        self.write_u64(x as u64);
+    }
+}
+
+pub type FastMap<K, V> = HashMap<K, V, std::hash::BuildHasherDefault<Mix>>;
+pub type FastSet<K> = HashSet<K, std::hash::BuildHasherDefault<Mix>>;
+
 /// A Map in insertion order: keys are small numbers (corner ids).
 pub struct OMap<V> {
     pub items: Vec<(usize, V)>,
-    at: HashMap<usize, usize>,
+    at: FastMap<usize, usize>,
 }
 
 impl<V> OMap<V> {
     pub fn new() -> Self {
-        OMap { items: Vec::new(), at: HashMap::new() }
+        OMap { items: Vec::new(), at: FastMap::default() }
     }
     pub fn get(&self, k: usize) -> Option<&V> {
         self.at.get(&k).map(|&i| &self.items[i].1)
@@ -83,7 +108,7 @@ fn pt_key(x: f64, y: f64) -> (u64, u64) {
 }
 
 /// A corner's id: the first time its coordinates are seen, the next number; the point is kept as first seen.
-fn id_of(ids: &mut HashMap<(u64, u64), usize>, pts: &mut Vec<P>, x: f64, y: f64) -> usize {
+fn id_of(ids: &mut FastMap<(u64, u64), usize>, pts: &mut Vec<P>, x: f64, y: f64) -> usize {
     let k = pt_key(x, y);
     match ids.get(&k) {
         Some(&id) => id,
@@ -142,7 +167,7 @@ pub fn prism_of(t: &[f32]) -> Option<Prism> {
     };
 
     // each corner's plan point, by its exact x and y
-    let mut ids: HashMap<(u64, u64), usize> = HashMap::new();
+    let mut ids: FastMap<(u64, u64), usize> = FastMap::default();
     let mut pts: Vec<P> = Vec::new();
 
     // the ends: their signed plan areas and unsigned ones, and the edges of each (directed as its triangles run)
@@ -231,7 +256,7 @@ pub fn prism_of(t: &[f32]) -> Option<Prism> {
 
     // the outline's loops, walked from each corner not yet taken
     let mut loops: Vec<Vec<P>> = Vec::new();
-    let mut taken: HashSet<usize> = HashSet::new();
+    let mut taken: FastSet<usize> = FastSet::default();
     let mut perimeter = 0.0f64;
     for (start, _) in &top.items {
         let start = *start;
@@ -274,7 +299,7 @@ pub fn prism_of(t: &[f32]) -> Option<Prism> {
             len > 0.0 && ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)).abs() <= tol * len && along >= 0.0 && along <= len * len
         })
     };
-    let mut checked: HashSet<usize> = HashSet::new();
+    let mut checked: FastSet<usize> = FastSet::default();
     for &id in &walls {
         if taken.contains(&id) || checked.contains(&id) {
             continue;
@@ -355,6 +380,32 @@ pub fn prism_value(p: Option<Prism>) -> Value {
             .set("outer", ring_value(&p.outer))
             .set("holes", Value::Arr(p.holes.iter().map(|h| ring_value(h)).collect()))
             .into(),
+    }
+}
+
+/// prismOf's result as flat numbers, for the TypeScript to make its objects: z0, z1, the outline's point count and its
+/// points (x, y), then the holes' count and each hole the same (or null for none). The objects are made in TypeScript,
+/// which is cheaper than handing them over one by one.
+pub fn prism_nums(p: Option<Prism>) -> Value {
+    match p {
+        None => Value::Null,
+        Some(p) => {
+            let mut out = vec![p.z0, p.z1];
+            push_ring_nums(&mut out, &p.outer);
+            out.push(p.holes.len() as f64);
+            for h in &p.holes {
+                push_ring_nums(&mut out, h);
+            }
+            Value::Nums(out)
+        }
+    }
+}
+
+fn push_ring_nums(out: &mut Vec<f64>, r: &[P]) {
+    out.push(r.len() as f64);
+    for p in r {
+        out.push(p.x);
+        out.push(p.y);
     }
 }
 

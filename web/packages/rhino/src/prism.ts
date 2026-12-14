@@ -6,6 +6,8 @@
 // Pure geometry, no rhino3dm.
 
 import type { Pt } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export interface Prism {
   /** the bottom's height, mm */
@@ -22,11 +24,42 @@ export interface Prism {
 const AGREE = 1e-4;
 
 /**
- * The prism a piece's triangles (9 floats each, mm, z up) make, or null when they make something else. Corners
- * are matched by their exact coordinates, as the 3D view's triangles share them; each end's triangles all face
- * one way, up or down.
+ * The prism a piece's triangles (9 floats each, mm, z up) make, or null when they make something else: prismOfTs,
+ * or rhino.wasm's prism_nums (operation 60) once a program hands it the module, which makes the same Prism to the bit.
  */
 export function prismOf(t: Float32Array): Prism | null {
+  const r = wasm.call(60, [t]);
+  if (r === NO_WASM) return prismOfTs(t);
+  return r === null ? null : prismFromNums(r as number[]);
+}
+
+/** A Prism from rhino.wasm's flat numbers (prism_nums): z0, z1, the outline, then the holes, each ring its count and x, y pairs. */
+export function prismFromNums(a: number[]): Prism {
+  let i = 0;
+  const z0 = a[i++];
+  const z1 = a[i++];
+  const ring = (): Pt[] => {
+    const n = a[i++];
+    const out: Pt[] = [];
+    for (let k = 0; k < n; k++) {
+      out.push({ x: a[i], y: a[i + 1] });
+      i += 2;
+    }
+    return out;
+  };
+  const outer = ring();
+  const holes: Pt[][] = [];
+  const count = a[i++];
+  for (let k = 0; k < count; k++) holes.push(ring());
+  return { z0, z1, outer, holes };
+}
+
+/**
+ * The prism a piece's triangles (9 floats each, mm, z up) make, or null when they make something else. Corners
+ * are matched by their exact coordinates, as the 3D view's triangles share them; each end's triangles all face
+ * one way, up or down. In TypeScript (what the module is checked against).
+ */
+export function prismOfTs(t: Float32Array): Prism | null {
   const n = Math.floor(t.length / 9);
   // a triangle's prism has 8 triangles: 2 ends and 3 sides of 2
   if (n < 8) return null;

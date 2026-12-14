@@ -3,10 +3,10 @@
 //! TypeScript's `own` Map, keyed by the point's identity): a point of the outline keeps its corner's exact position in
 //! the model, a point of a union does not.
 
-use crate::prism::{ring_area, straightened_ix, P};
+use crate::prism::{ring_area, straightened_ix, FastMap, FastSet, P};
 use rodeo_format::{js, Obj, Value};
 use rodeo_format::polyclip::{self, MultiPoly, Pair};
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 /// A piece in more separate parts than this stays one mesh rather than becoming that many surfaces.
 pub const MOST_REGIONS: usize = 16;
@@ -84,7 +84,7 @@ pub fn flat_of(t: &[f32], most: usize) -> Option<Flat> {
     let tol = js::max(0.01, 4e-7 * big);
 
     // the corners, by exact position, and the triangles that have three different ones
-    let mut ids: HashMap<(u64, u64, u64), usize> = HashMap::new();
+    let mut ids: FastMap<(u64, u64, u64), usize> = FastMap::default();
     let mut xyz: Vec<f64> = Vec::new();
     let mut id_of = |i: usize, xyz: &mut Vec<f64>| -> usize {
         let k = (js::map_key(t[i] as f64), js::map_key(t[i + 1] as f64), js::map_key(t[i + 2] as f64));
@@ -196,7 +196,7 @@ pub fn flat_of(t: &[f32], most: usize) -> Option<Flat> {
 /// a corner is left by two of them, or the rings cross or touch.
 fn outline(tris: &[usize], pts: &[P], tol: f64) -> Option<Vec<Vec<RP>>> {
     let corners = pts.len();
-    let mut runs_set: HashSet<usize> = HashSet::new();
+    let mut runs_set: FastSet<usize> = FastSet::default();
     let mut runs: Vec<usize> = Vec::new();
     let mut k = 0;
     while k < tris.len() {
@@ -212,7 +212,7 @@ fn outline(tris: &[usize], pts: &[P], tol: f64) -> Option<Vec<Vec<RP>>> {
     }
     // each corner's next corner, in the order the sides were run
     let mut next: Vec<(usize, usize)> = Vec::new();
-    let mut next_at: HashMap<usize, usize> = HashMap::new();
+    let mut next_at: FastMap<usize, usize> = FastMap::default();
     for &key in &runs {
         let a = key / corners;
         let b = key - a * corners;
@@ -230,7 +230,7 @@ fn outline(tris: &[usize], pts: &[P], tol: f64) -> Option<Vec<Vec<RP>>> {
     }
     let to_of = |a: usize| next_at.get(&a).map(|&i| next[i].1);
     let mut loops: Vec<Vec<RP>> = Vec::new();
-    let mut taken: HashSet<usize> = HashSet::new();
+    let mut taken: FastSet<usize> = FastSet::default();
     for &(start, _) in &next {
         if taken.contains(&start) {
             continue;
@@ -435,6 +435,33 @@ fn inside(p: P, r: &[P]) -> bool {
 }
 
 /// The surface as the TypeScript's Flat (without its `at`, which the wrapper rebuilds from `outerAt` and `holesAt`).
+/// flatOf's result as flat numbers, for the TypeScript to make its objects (flatOf in flat.ts): the origin, u, v and n
+/// (three each), the part count, then each part's outline and its hole count and holes. A ring is its point count, then
+/// each point as its plan x and y and then its model position (the TypeScript's `at`), five numbers in all. Or null.
+pub fn flat_nums(f: &Flat) -> Value {
+    let mut out: Vec<f64> = Vec::new();
+    for v in [f.origin, f.u, f.v, f.n] {
+        out.extend_from_slice(&v);
+    }
+    out.push(f.regions.len() as f64);
+    for r in &f.regions {
+        push_ring_at(&mut out, f, &r.outer);
+        out.push(r.holes.len() as f64);
+        for h in &r.holes {
+            push_ring_at(&mut out, f, h);
+        }
+    }
+    Value::Nums(out)
+}
+
+fn push_ring_at(out: &mut Vec<f64>, f: &Flat, r: &[RP]) {
+    out.push(r.len() as f64);
+    for p in r {
+        let w = f.at(p);
+        out.extend_from_slice(&[p.p.x, p.p.y, w[0], w[1], w[2]]);
+    }
+}
+
 pub fn flat_value(f: &Flat) -> Value {
     let xyz_of = |r: &RP| Value::Nums(f.at(r).to_vec());
     let pt = |r: &RP| -> Value { Obj::new().set("x", r.p.x).set("y", r.p.y).into() };
