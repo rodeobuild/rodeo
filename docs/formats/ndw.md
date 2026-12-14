@@ -116,6 +116,8 @@ Code: `web/packages/allplan/src/read.ts` (`decodeLine`, `lineShape`)
 
 ## Open questions
 
+- Model in Rust (2026-12-14, `allplanModel`, op 3): it stays TypeScript. The model's faces are `number[][]` (MeshPart), so a module answer builds 240,000 JavaScript arrays for 30,000 bodies, and TypeScript hands the same arrays back by reference (2 ms warm against the module's 75). Details and the floor in web/packages/RUST-COVERAGE.md.
+
 - The Auxiliary flag (record byte 1, bit 0) decides which bodies come in hidden, while the element type table gives door, window, niche and recess codes the category Other. Whether the two always agree is not checked on the 448 files.
 - Kind 1 bodies are read as prisms whatever their form. The code's prism faces add side faces only for a negative count, so a kind 1 prism with a positive count has no sides. Whether such bodies exist is not known.
 - Kind 0 bodies need form `0x0301` with a negative count. The other forms are unknown and counted as unreadable.
