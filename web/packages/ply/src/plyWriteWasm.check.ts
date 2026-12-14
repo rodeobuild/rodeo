@@ -1,5 +1,6 @@
-// Checks the PLY writer in Rust (ply.wasm, ../rust/src/write.rs) against write.ts: the same bytes to the bit, in both
-// versions, and the same error for a version it doesn't write. Run from web/:
+// Checks the PLY writer in Rust (ply.wasm, ../rust/src/write.rs, operations 1 and 2, the second as exportPly sends it)
+// against write.ts: the same bytes to the bit, in both versions, and the same error for a version it doesn't write, and
+// operation 2's flat models that do not add up handed back. Run from web/:
 //   npx tsx packages/ply/src/plyWriteWasm.check.ts </dev/null
 // On seeded made-up models (layers, objects and pieces of every count, shared and repeated corners, -0, NaN and
 // infinite corners, squashed triangles, odd lengths, colours as "#rrggbb", short, upper case and not CSS at all),
@@ -8,9 +9,9 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, type Model3D } from "@rodeo.build/format";
+import { differ, HandedToTypeScript, type Model3D } from "@rodeo.build/format";
 import { parsePly as parsePlyTs } from "./read.ts";
-import { exportPly } from "./index.ts";
+import { exportPly, plyFlat } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -98,6 +99,9 @@ function rustOutput(model: Model3D, version: string): unknown {
     return m ? [parseInt(m[1], 16), parseInt(m[2], 16), parseInt(m[3], 16)] : [0, 0, 0];
   });
   const direct = wasm.strict(1, [pieces.map((p) => p.triangles), colours, version]);
+  // operation 2, the model flat (plyFlat), as exportPly sends it
+  const flat = wasm.strict(2, [...plyFlat(pieces), version]);
+  if (differ(flat, direct)) return { flatDiffers: differ(flat, direct), direct };
   const routed = exportPly(model, version as never);
   return differ(routed, direct) ? { routedDiffers: differ(routed, direct), direct } : direct;
 }
@@ -136,6 +140,24 @@ check(!firstDiff, `${ROUNDS} made-up models agree in both versions (first differ
 await compare({ layers: [] } as unknown as Model3D, "no layers");
 await compare({ layers: [{ id: "a", name: "", elevation: 0, objects: [{ id: "o", name: "", className: "None", pieces: [{ color: "#010203", opacity: 1, triangles: new Float32Array(18) }] }] }] } as unknown as Model3D, "squashed only");
 check(!firstDiff, "the empty and squashed models agree");
+
+// operation 2's flat model: counts that do not add up are handed to the TypeScript
+for (const [what, input] of [
+  ["a piece longer than the floats", [new Float32Array(9), Float64Array.from([18, 1, 2, 3]), "ascii"]],
+  ["floats left over", [new Float32Array(18), Float64Array.from([9, 1, 2, 3]), "binary"]],
+  ["a fractional count", [new Float32Array(9), Float64Array.from([4.5, 1, 2, 3, 4.5, 1, 2, 3]), "ascii"]],
+  ["counts not four a piece", [new Float32Array(9), Float64Array.from([9, 1, 2]), "ascii"]],
+  ["a list one short", [[new Float32Array(9)], Float64Array.from([9, 1, 2, 3, 9, 1, 2, 3]), "binary"]],
+  ["a list piece of another length", [[new Float32Array(6)], Float64Array.from([9, 1, 2, 3]), "binary"]],
+] as const) {
+  let handed = false;
+  try {
+    wasm.strict(2, input);
+  } catch (e) {
+    handed = e instanceof HandedToTypeScript;
+  }
+  check(handed, `operation 2: ${what} is handed to the TypeScript`);
+}
 
 // the samples, read with the reader and given back as pieces
 const SAMPLES = process.env.PLY_SAMPLES ?? join(process.env.HOME ?? "", "Desktop/openvwx-scratch/version-samples/ply");

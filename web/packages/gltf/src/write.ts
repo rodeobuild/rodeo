@@ -9,8 +9,8 @@
 //
 // Writing is two steps. gatherGlb reads the drawing (its layers and the meshes shaded in them, with their names) into
 // plain data, a GlbScene. glbBytes makes the file from that data: the TypeScript reference, which gltf.wasm (rust/src/
-// write.rs, operation 5) does to the same bytes. exportGlb routes a scene with big meshes to it (moduleWritesGlb); small
-// meshes stay in glbBytes, where the module's per-mesh cost is the larger.
+// write.rs) does to the same bytes, operation 6 taking the scene flat (glbFlat) and operation 5 as objects. writeGlb, and
+// so exportGlb, sends a scene to operation 6 where the gate (moduleWritesGlb) says the module wins.
 
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { layerName, meshName, shadedMeshes } from "@rodeo.build/vwx/meshExport";
@@ -18,42 +18,46 @@ import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /**
- * The module writes a scene when its meshes average at least MODULE_GLB_FLOATS_PER_MESH numbers (three floats a corner,
- * nine a triangle), and the scene holds between MODULE_GLB_MIN_FLOATS and MODULE_GLB_MAX_FLOATS numbers. Measured with the
- * module and glbBytes on the same made-up scenes (gltfExportRoute.check.ts, 2026-12-14): the warm time is the best of
- * batches after 400 ms of warm-up (so V8 has tiered both up), the first call the best of three fresh processes from a
- * collected heap. Warm, the module wins from 10 meshes of 2,048 numbers (0.47) and 30 of 1,024 (0.53), and loses on one mesh
- * of 9 numbers (1.4 times as slow) and on 100 of 9 (1.1). A fresh instance's first call costs about 1.5 to 2 ms more than
- * its warm call (V8 compiles the module's functions as they are first called: 0.64 ms with --no-wasm-lazy-compilation
- * against 2.1 ms), which the TypeScript's whole first call on a small scene is less than; so the first call loses below
- * about 20,000 numbers. Above about a million numbers a fresh instance's first call is mixed (1,000 meshes of 2,048 numbers:
- * 1.06 times the TypeScript's; of 4,096: about 2 times), as its memory grows and the module holds more copies of the scene.
- * So the gate is 1,024 numbers a mesh, 20,000 to 1,000,000 numbers in all.
+ * The gate on a module nothing has warmed: a scene of MODULE_GLB_MIN_FLOATS numbers or more (three floats a corner, nine
+ * a triangle), or of MODULE_GLB_MIN_MESHES meshes or more. A fresh instance's first call pays for compiling the code it
+ * reaches (about 1.5 to 2 ms: V8 compiles a module's functions as they are first called), which the TypeScript's whole
+ * first call on a small scene is less than; it makes up for it from these sizes. Measured in fresh Node processes
+ * (gltfExportRoute.check.ts, 2026-12-14).
  *
- * The 20,000 floor is the first call's compile, so it goes once operation 5 has run on the module (`wasm.warm(5)`: the
- * editor warms gltf.wasm while Export glTF asks, or a .glb was opened, web/src/app/formatWarm.ts). In Chromium 156
- * (2026-12-14, a fresh browser a sample, the median of 5) a warmed module's first write of one mesh of 1,026 numbers takes
- * 0.07 ms against the TypeScript's 0.52, 10 of 1,026 0.25 against 1.32, 2 of 8,190 0.25 against 1.69; warm the two are
- * level below 20,000 numbers (within 0.05 ms). The per-mesh floor (a warm loss on small meshes) and the ceiling (a fresh
- * instance's memory growth) stay. gltfExportRoute.check.ts times the warmed route too.
+ * Once operation 6 has run on the module (`wasm.warm(6)`: the editor warms gltf.wasm when the File menu's Export submenu
+ * opens or an export starts, or after a .glb was opened, web/src/app/formatWarm.ts) its code is compiled, and every scene
+ * with a mesh goes to it; so too once its warm-up has run long enough for the engine to optimise it (`wasm.hot(6)`: the
+ * editor's warming does). A scene of no meshes stays in TypeScript: its few bytes are written faster than they cross.
+ * gltfExportRoute.check.ts times all three states.
  */
-export const MODULE_GLB_FLOATS_PER_MESH = 1024;
 export const MODULE_GLB_MIN_FLOATS = 20_000;
-export const MODULE_GLB_MAX_FLOATS = 1_000_000;
+export const MODULE_GLB_MIN_MESHES = 1000;
 
 // the module's warm-up (format's WasmSlot.warmWith): a made-up scene of two layers, a box's two faces in an opaque colour
-// and a see-through one with a sliver of no area, so operation 5's usual code runs once, then read back (operation 0)
-wasm.warmWith(() => {
+// and a see-through one with a sliver of no area, so operation 6's usual code runs (here: glbFlat too), then read back
+// (operation 0)
+const warmScene = (): GlbScene => {
   const face = (z: number): Float32Array => Float32Array.from([0, 0, z, 1000, 0, z, 1000, 1000, z, 0, 0, z, 1000, 1000, z, 0, 1000, z]);
-  const scene: GlbScene = {
+  return {
     groups: [
       { name: "Walls", meshes: [{ name: "Wall", color: "#c08040", opacity: 1, triangles: face(0) }] },
       { name: "Glass", meshes: [{ name: "Pane", color: "#8cf", opacity: 0.4, triangles: Float32Array.from([...face(2500), 0, 0, 0, 1, 1, 1, 2, 2, 2]) }, { name: "White", color: "#ffffff", opacity: 1, triangles: face(10) }] },
     ],
   };
-  // and the reader (parseGltf, operation 0) on the scene as the TypeScript writes it
-  return [[5, scene], [0, [glbBytes(scene), null, false]]];
-});
+};
+wasm.warmWith(
+  () => {
+    const scene = warmScene();
+    // and the reader (parseGltf, operation 0) on the scene as the TypeScript writes it
+    return [[6, glbFlat(scene)], [0, [glbBytes(scene), null, false]]];
+  },
+  () => {
+    const scene = warmScene();
+    const flat = glbFlat(scene);
+    if (flat) wasm.call(6, flat);
+    wasm.call(0, [glbBytes(scene), null, false]);
+  },
+);
 
 /** The numbers and meshes a gathered scene holds, for the route's gate. */
 export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number } {
@@ -69,12 +73,13 @@ export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number 
 }
 
 /**
- * Whether gltf.wasm writes a scene (operation 5): its meshes average MODULE_GLB_FLOATS_PER_MESH numbers or more, and it
- * holds at most MODULE_GLB_MAX_FLOATS, and at least MODULE_GLB_MIN_FLOATS unless the module is warm (`warm`, by default
- * whether operation 5 has run on it).
+ * Whether gltf.wasm writes a scene (operation 6): none of no meshes; every other once the module is warm (`warm`, by
+ * default whether operation 6 has run on it) or hot (`hot`, whether the editor's warming has run long enough for its code
+ * to be optimised); on a module neither, those with MODULE_GLB_MIN_FLOATS numbers or MODULE_GLB_MIN_MESHES meshes.
  */
-export function moduleWritesGlb(floats: number, meshes: number, warm = wasm.warm(5)): boolean {
-  return meshes > 0 && (warm || floats >= MODULE_GLB_MIN_FLOATS) && floats <= MODULE_GLB_MAX_FLOATS && floats >= MODULE_GLB_FLOATS_PER_MESH * meshes;
+export function moduleWritesGlb(floats: number, meshes: number, warm = wasm.warm(6), hot = wasm.hot(6)): boolean {
+  if (meshes === 0) return false;
+  return hot || warm || floats >= MODULE_GLB_MIN_FLOATS || meshes >= MODULE_GLB_MIN_MESHES;
 }
 
 const M_PER_MM = 0.001;
@@ -182,6 +187,57 @@ export function gatherGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): GlbS
   return { groups };
 }
 
+/**
+ * The scene as gltf.wasm's operation 6 takes it, flat (a mesh crossing as an object of two strings, a number and a
+ * Float32Array cost about as much as the module's whole work on a small one): `text`, each layer's name followed by each
+ * of its meshes' name and colour; `counts`, the layer count, then for each layer its name's length and its mesh count,
+ * then for each of its meshes its name's length, its colour's length, its number of floats and its opacity (lengths in
+ * UTF-16 units); `triangles`, every mesh's floats one after another, or, where the meshes average FLAT_COPY_MAX_PER_MESH
+ * numbers or more, the list of each mesh's own (a copy of them all costs more than their crossing one by one). Null when
+ * a name or colour is not a string or a mesh's triangles are not a Float32Array (glbBytes then writes it, as the
+ * TypeScript reads such a scene its own way).
+ */
+export function glbFlat(scene: GlbScene): [string, Float64Array, Float32Array | Float32Array[]] | null {
+  let meshes = 0;
+  let floats = 0;
+  for (const g of scene.groups) {
+    for (const m of g.meshes) {
+      if (!(m.triangles instanceof Float32Array)) return null;
+      floats += m.triangles.length;
+      meshes++;
+    }
+  }
+  const counts = new Float64Array(1 + 2 * scene.groups.length + 4 * meshes);
+  const each = floats >= FLAT_COPY_MAX_PER_MESH * meshes;
+  const triangles = each ? ([] as Float32Array[]) : new Float32Array(floats);
+  let text = "";
+  let c = 0;
+  let at = 0;
+  counts[c++] = scene.groups.length;
+  for (const g of scene.groups) {
+    if (typeof g.name !== "string") return null;
+    text += g.name;
+    counts[c++] = g.name.length;
+    counts[c++] = g.meshes.length;
+    for (const m of g.meshes) {
+      if (typeof m.name !== "string" || typeof m.color !== "string") return null;
+      text += m.name;
+      text += m.color;
+      counts[c++] = m.name.length;
+      counts[c++] = m.color.length;
+      counts[c++] = m.triangles.length;
+      counts[c++] = m.opacity;
+      if (Array.isArray(triangles)) triangles.push(m.triangles);
+      else triangles.set(m.triangles, at);
+      at += m.triangles.length;
+    }
+  }
+  return [text, counts, triangles];
+}
+
+/** glbFlat sends each mesh's triangles as they are, not copied into one array, where the meshes average this many numbers. */
+const FLAT_COPY_MAX_PER_MESH = 4096;
+
 /** The binary glTF of a gathered scene: the TypeScript's writer, which gltf.wasm's operation 5 does to the same bytes (see above). */
 export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
   const nodes: { name: string; children?: number[]; mesh?: number }[] = [];
@@ -248,19 +304,24 @@ export function glbBytes(scene: GlbScene): Uint8Array<ArrayBuffer> {
 }
 
 /**
- * The binary glTF of a drawing's layers: gltf.wasm (operation 5) when it has the module and the scene's meshes are big
- * enough for it to win (moduleWritesGlb), else the TypeScript. The same bytes either way (gltfWriteWasm.check.ts).
+ * The binary glTF of a gathered scene: gltf.wasm (operation 6, the scene flat) when it has the module and the gate says
+ * it wins (moduleWritesGlb), else the TypeScript (glbBytes). The same bytes either way (gltfWriteWasm.check.ts).
  */
-export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint8Array<ArrayBuffer> {
-  const scene = gatherGlb(doc, layerIds);
+export function writeGlb(scene: GlbScene): Uint8Array<ArrayBuffer> {
   if (wasm.inUse()) {
     const { floats, meshes } = glbSceneSize(scene);
     if (moduleWritesGlb(floats, meshes)) {
-      const out = wasm.call(5, scene);
+      const flat = glbFlat(scene);
+      const out = flat ? wasm.call(6, flat) : NO_WASM;
       if (out !== NO_WASM) return out as Uint8Array<ArrayBuffer>;
     }
   }
   return glbBytes(scene);
+}
+
+/** The binary glTF of a drawing's layers (writeGlb of gatherGlb's scene). */
+export function exportGlb(doc: VwxDocument, layerIds: ReadonlySet<string>): Uint8Array<ArrayBuffer> {
+  return writeGlb(gatherGlb(doc, layerIds));
 }
 
 /** The GLB container: its header, the JSON chunk padded with spaces and the binary chunk padded with zeros, to 4 bytes. */

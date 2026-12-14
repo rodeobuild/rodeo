@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-84 pages, 4563 parts: 691 ✅, 2810 🟡, 409 🟠, 653 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+84 pages, 4564 parts: 691 ✅, 2811 🟡, 409 🟠, 653 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -107,7 +107,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
 | [Autodesk FBX (.fbx)](fbx.md) | 92 | 32 | 40 | 4 | 16 | 35% | 78% | 2026-12-07 | Read LayerElementNormal (Normals with their mapping modes) into the mesh so shading comes in. Needs a normal… |
 | [USD (.usd, .usda, .usdc, .usdz)](usdz.md) | 92 | 13 | 67 | 1 | 11 | 14% | 87% | 2026-12-07 | Read `primvars:normals` (and `normals`) into the part, with their interpolation, so shading comes in; moves t… |
-| [glTF (.glb, .gltf)](glb.md) | 84 | 6 | 66 | 4 | 8 | 7% | 86% | 2026-12-08 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
+| [glTF (.glb, .gltf)](glb.md) | 85 | 6 | 67 | 4 | 8 | 7% | 86% | 2026-12-08 | Carry a shared mesh's Object Info to its symbol placements (the "glTF material" and extras sets, now only on… |
 | [Alembic (.abc)](abc.md) | 62 | 33 | 10 | 6 | 13 | 53% | 69% | 2026-12-07 | Read the first `uv` and `N` samples of a PolyMesh (`unity/cubes_normals.abc`, `unity/deformingSubdTest.abc`)… |
 | [Houdini geometry (.geo, .bgeo)](houdini.md) | 60 | 44 | 8 | 7 | 1 | 73% | 87% | 2026-12-07 | Find a public binary `.bgeo` from Houdini 17 to 22 (the 22.0 `hapi.geo` has only a text form in the samples),… |
 | [Collada (.dae)](dae.md) | 58 | 1 | 46 | 2 | 9 | 2% | 81% | 2026-12-08 | Settle the Illusoft transparency case: it needs a rendered reference (Blender's alpha is the other reading; t… |

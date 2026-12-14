@@ -1,9 +1,9 @@
 // Checks the slots' warming (wasm.ts, "First calls"): each package's warm-up calls (warmWith) run in its module as a
 // worker runs them, with no error, trap or hand-over; warm(op) says what has run on the module in use (markWarm,
 // warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
-// parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesAscii, GeoJSON's
-// readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc) send a small input to the module once warm (one above each warm
-// floor) and to the TypeScript before, with the same answer. Run from web/:
+// parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesPly, GeoJSON's
+// readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc) send a small input to the module once warm
+// (one above each warm floor) and to the TypeScript before, with the same answer. Run from web/:
 //   node --import tsx src/app/formatWarm.check.ts
 
 import { readFileSync } from "node:fs";
@@ -11,7 +11,7 @@ import { parseDxf } from "@rodeo.build/dxf";
 import { parseDxf as parseDxfTs } from "@rodeo.build/dxf/read";
 import { wasm as dxfWasm } from "@rodeo.build/dxf/wasm";
 import { moduleWritesGlb, wasm as gltfWasm } from "@rodeo.build/gltf";
-import { exportPly, MODULE_ASCII_WARM_MIN_NUMBERS, wasm as plyWasm } from "@rodeo.build/ply";
+import { exportPly, MODULE_ASCII_WARM_MIN_NUMBERS, MODULE_BINARY_WARM_MIN_NUMBERS, moduleWritesPly, wasm as plyWasm } from "@rodeo.build/ply";
 import { kmlDocument, wasm as kmlWasm, type KmlOptions } from "@rodeo.build/kml";
 import { shapefileSet, shapefileSetTs, wasm as shpWasm, type DbfColumn, type ShapeGeometry } from "@rodeo.build/shapefile";
 import { geojsonRouted, MODULE_WARM_MIN_CHARS as GEOJSON_WARM_MIN_CHARS, readGeoJson, wasm as geojsonWasm } from "@rodeo.build/geojson";
@@ -62,8 +62,8 @@ const slots: [string, WasmSlot, number[]][] = [
   ["dxf", dxfWasm, [7]],
   ["kml", kmlWasm, [4, 0]],
   ["shapefile", shpWasm, [5, 0]],
-  ["gltf", gltfWasm, [5, 0]],
-  ["ply", plyWasm, [1, 0]],
+  ["gltf", gltfWasm, [6, 0]],
+  ["ply", plyWasm, [2, 0]],
   ["geojson", geojsonWasm, [2]],
   ["cityjson", cityjsonWasm, [3]],
   ["step", stepWasm, [50, 51]],
@@ -132,12 +132,21 @@ for (const [name, slot, ops] of slots) {
 }
 
 {
-  // one mesh of 1,026 numbers: under the 20,000-number floor, above the per-mesh one (the bytes: gltfWriteWasm.check.ts)
+  // one mesh of 9 numbers: under the 20,000-number and 1,000-mesh floors (the bytes: gltfWriteWasm.check.ts)
   const module = await compiled("gltf");
   await gltfWasm.use(module);
-  check(!moduleWritesGlb(1026, 1), "gltf: one mesh of 1,026 numbers is left to the TypeScript while the module is cold");
+  check(!moduleWritesGlb(9, 1) && !gltfWasm.hot(6), "gltf: one mesh of 9 numbers is left to the TypeScript while the module is cold");
   gltfWasm.markWarm(module);
-  check(moduleWritesGlb(1026, 1) && !moduleWritesGlb(9, 1), "gltf: and goes to the module once warm (a mesh of 9 numbers still does not)");
+  check(moduleWritesGlb(9, 1) && !moduleWritesGlb(0, 0) && !gltfWasm.hot(6), "gltf: and goes to the module once warm (a scene of no meshes still does not)");
+  await gltfWasm.use(module);
+  check(gltfWasm.warm(6) && !gltfWasm.hot(6), "gltf: a fresh instance of the same module is still warm, not hot");
+  gltfWasm.markWarm(module, true);
+  check(gltfWasm.hot(6) && moduleWritesGlb(9, 1, false), "gltf: hot after markWarm(module, true), which routes every scene with a mesh");
+  await gltfWasm.use(null);
+  await gltfWasm.use(module);
+  check(gltfWasm.hot(6), "gltf: still hot after use(null) and back");
+  gltfWasm.markWarm(await compiled("gltf"), true);
+  check(gltfWasm.warm(6) && gltfWasm.hot(6), "gltf: markWarm of another compiled module leaves the one in use as it was");
 }
 {
   // pieces of 32 triangles, just over the warm floor
@@ -146,11 +155,16 @@ for (const [name, slot, ops] of slots) {
   const model = { layers: [{ name: "L", objects: [{ name: "O", pieces }] }] } as never;
   const module = await compiled("ply");
   await plyWasm.use(module);
-  const [cold, n0] = callsOf(plyWasm, 1, () => exportPly(model, "ascii"));
-  check(n0 === 0, `ply: ${tris * 9} numbers of text are written in the TypeScript while the module is cold`);
+  const [cold, n0] = callsOf(plyWasm, 2, () => exportPly(model, "ascii"));
+  const [coldBinary, b0] = callsOf(plyWasm, 2, () => exportPly(model, "binary"));
+  check(n0 === 0 && b0 === 0, `ply: ${tris * 9} numbers, text and binary, are written in the TypeScript while the module is cold`);
   plyWasm.markWarm(module);
-  const [warm, n1] = callsOf(plyWasm, 1, () => exportPly(model, "ascii"));
-  check(n1 === 1 && differ(cold, warm) === "", "ply: and in the module once warm, the same text");
+  const [warm, n1] = callsOf(plyWasm, 2, () => exportPly(model, "ascii"));
+  const [warmBinary, b1] = callsOf(plyWasm, 2, () => exportPly(model, "binary"));
+  check(n1 === 1 && b1 === 1 && differ(cold, warm) === "" && differ(coldBinary, warmBinary) === "" && !plyWasm.hot(2), "ply: and in the module once warm, the same bytes");
+  await plyWasm.use(module);
+  plyWasm.markWarm(module, true);
+  check(plyWasm.hot(2) && moduleWritesPly(MODULE_BINARY_WARM_MIN_NUMBERS, 1, false, false), "ply: hot after markWarm(module, true), which routes from the warm floors");
 }
 
 {

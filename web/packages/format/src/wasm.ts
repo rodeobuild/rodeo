@@ -62,8 +62,17 @@ export interface WasmSlot {
   module(): WebAssembly.Module | null;
   /** The warm-up calls as rodeo_call takes them, [op, input's bytes] (empty when the package has none, or one won't encode). */
   warmCalls(): [number, Uint8Array][];
-  /** Says the warm-up calls ran on `module` elsewhere (a worker's instance of it), so their code is compiled; nothing when another module is in use now. */
-  markWarm(module: WebAssembly.Module): void;
+  /**
+   * Whether operation `op`'s code has also run long enough on the module in use for the engine to optimise it: its
+   * warm-up calls ran over and over for WARM_HOT_MS (warmModule), and markWarm was told so. A big input's first call then
+   * runs the optimised code, about two to three times as fast as the code a merely compiled module first runs.
+   */
+  hot(op: number): boolean;
+  /**
+   * Says the warm-up calls ran on `module` elsewhere (a worker's instance of it), so their code is compiled, and, with
+   * `hot`, that they ran there for WARM_HOT_MS (warmModule), so it is optimised too; nothing when another module is in use now.
+   */
+  markWarm(module: WebAssembly.Module, hot?: boolean): void;
   /** Runs the warm-up (warmWith's `here`, else its calls) here, answers dropped: what a first call costs on this side once the module's code is compiled. */
   warmHere(): void;
 }
@@ -82,10 +91,43 @@ export type WarmCalls = () => readonly (readonly [op: number, input: unknown])[]
 // instance, then markWarm; then warmHere, in an idle moment, runs them on this side (0.7 to 1.1 ms: the engine's wrappers
 // and this side's coders). A package's gate may then send small inputs to the module when warm(op) says so. Neither
 // Chrome's compile hints (a custom section, behind a flag in Chrome 156) nor its code cache (TurboFan code only) helps.
+//
+// Compiled is not optimised: that first code (Liftoff) runs a big input two to three times as slowly as the code V8
+// makes once a function has run a while (TurboFan, compiled in the background and used from the function's next call).
+// That code belongs to the compiled module too, so the worker runs the warm-up calls over and over for WARM_HOT_MS
+// (warmModule) and the page's first big call runs optimised (2026-12-14, Node 22, gltf.wasm's operation 6 after 20 ms
+// on a worker: 300 meshes of 2,048 numbers 4.4 ms on the page's first call, against 8.3 merely compiled and the
+// TypeScript's 8.8). markWarm(module, true) says so, and hot(op) tells a gate.
 
 /** The functions a crate's module imports (IMPORTS), for an instance made elsewhere, such as a worker warming a module. */
 export function wasmImports(): typeof IMPORTS {
   return IMPORTS;
+}
+
+/** How long warmModule runs a module's warm-up calls over and over, so the engine optimises the code they run. */
+export const WARM_HOT_MS = 20;
+
+/**
+ * Runs warm-up calls (WasmSlot.warmCalls) on a new instance of `module`, answers dropped, over and over until `ms` have
+ * passed (once at least): their code is compiled, and, run that long, optimised, for every instance of the module (a
+ * worker's run serves the page's). Resolves whether every call ran (an error answer counts: its code ran; a trap does not).
+ */
+export async function warmModule(module: WebAssembly.Module, calls: readonly (readonly [number, Uint8Array])[], ms = WARM_HOT_MS): Promise<boolean> {
+  try {
+    const { exports } = await WebAssembly.instantiate(module, IMPORTS);
+    const x = exports as unknown as Exports;
+    const end = performance.now() + ms;
+    do {
+      for (const [op, bytes] of calls) {
+        const p = x.rodeo_alloc(bytes.length) >>> 0;
+        new Uint8Array(x.memory.buffer, p, bytes.length).set(bytes);
+        x.rodeo_call(op, p, bytes.length);
+      }
+    } while (performance.now() < end && calls.length > 0);
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -147,12 +189,16 @@ export function wasmSlot(): WasmSlot {
   // the ops that have run on `ran`, the compiled module (its instances share its code, so a renewal keeps them)
   let ran: WebAssembly.Module | null = null;
   const ranOps = new Set<number>();
-  const noteRan = (module: WebAssembly.Module, op: number): void => {
+  // the ops whose code has also run long enough on `ran` for the engine to optimise it (markWarm's `hot`)
+  const hotOps = new Set<number>();
+  const noteRan = (module: WebAssembly.Module, op: number, hot = false): void => {
     if (ran !== module) {
       ran = module;
       ranOps.clear();
+      hotOps.clear();
     }
     ranOps.add(op);
+    if (hot) hotOps.add(op);
   };
 
   async function start(module: WebAssembly.Module): Promise<Running> {
@@ -270,9 +316,10 @@ export function wasmSlot(): WasmSlot {
       }
       return out;
     },
-    markWarm(module) {
+    hot: (op) => !!running && !running.broken && ran === running.module && hotOps.has(op),
+    markWarm(module, hot = false) {
       if (!running || running.module !== module) return;
-      for (const op of warmOps ?? (warmUp?.() ?? []).map(([o]) => o)) noteRan(module, op);
+      for (const op of warmOps ?? (warmUp?.() ?? []).map(([o]) => o)) noteRan(module, op, hot);
     },
     warmHere() {
       if (warmUpHere) {

@@ -86,6 +86,7 @@ import { canExportWorksheet, exportWorksheetDialog } from "./worksheetExport.ts"
 import { sourcesOf } from "./drawingSources.ts";
 import { importWorksheetFile } from "./worksheetImport.ts";
 import { exportShapefileDialog } from "./shapefileExport.ts";
+import { warmExports } from "./formatWarm.ts";
 import { set3dViewDialog } from "./set3dView.ts";
 import { rotate3dViewDialog } from "./rotate3dView.ts";
 import { planOnScreen, threeDOnScreen } from "./viewTargets.ts";
@@ -676,6 +677,9 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         {
           label: "Export",
           enabled: hasDoc,
+          // the model writers with a WebAssembly module start warming as the submenu opens (formatWarm.ts): Export
+          // glTF asks nothing before it writes
+          onOpen: warmExports,
           items: [
             { label: "Export PDF…", enabled: hasDoc, run: () => actions.exportPdf() },
             { label: "Export Image File…", enabled: hasDoc, run: () => actions.exportImage() },

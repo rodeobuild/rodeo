@@ -12,7 +12,7 @@ import { wasm } from "./wasm.ts";
 import { exportGlb } from "./write.ts";
 
 export { gltfSpec } from "./info.ts";
-export { exportGlb, moduleWritesGlb } from "./write.ts";
+export { exportGlb, glbFlat, moduleWritesGlb, writeGlb } from "./write.ts";
 export { wasm } from "./wasm.ts";
 
 /**

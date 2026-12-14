@@ -22,6 +22,8 @@ export interface Item {
   readonly icon?: string;
   /** rows of a submenu, opened on hover instead of running; a function is read each time it opens */
   readonly items?: readonly Row[] | (() => readonly Row[]);
+  /** for a submenu: run as it opens (hovered, tapped or opened by key), to ready what its rows will need */
+  readonly onOpen?: () => void;
   /** the key its label is translated by where the label alone could mean something else (i18n.ts): "Menu › Window" */
   readonly i18n?: string;
   /**
@@ -284,6 +286,8 @@ export function buildPanel(rows: readonly Row[], done: () => void, parent?: Pare
       updates.push(update);
       if (row.items) {
         btn.setAttribute("aria-haspopup", "menu");
+        const { onOpen } = row;
+        if (onOpen) for (const type of ["pointerenter", "click"]) btn.addEventListener(type, () => isOff(btn) || onOpen());
         submenu(row.label, row.items, btn);
       } else {
         btn.addEventListener("pointerenter", closeSub);

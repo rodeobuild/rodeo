@@ -1,18 +1,20 @@
-// Checks the glTF writer's pure step in gltf.wasm (rust/src/write.rs, operation 5) against write.ts's glbBytes: the same
-// bytes, to the bit. Run from web/:
+// Checks the glTF writer's pure step in gltf.wasm (rust/src/write.rs, operations 5 and 6) against write.ts's glbBytes:
+// the same bytes, to the bit. Run from web/:
 //   npx tsx packages/gltf/src/gltfWriteWasm.check.ts </dev/null
-// On made-up scenes (seeded: layers and meshes, colours that read and ones that don't, opacities out of range, NaN,
-// degenerate and infinite corners, names with every kind of character, empty layers and empty scenes; a scene whose
-// corners or normals are NaN is handed to the TypeScript, as the module cannot give a NaN's sign to the bit), on a
-// drawing made with the vwx package, and timed on a 1,000,000-triangle scene. exportGlb routes a scene to the module only
-// past the gate (gltfExportRoute.check.ts times that). GLTF_WRITE_ROUNDS sets the number of made-up scenes (default 60).
+// Operation 5 takes the scene as gatherGlb gives it, operation 6 the scene flat (glbFlat), which writeGlb routes. On
+// made-up scenes (seeded: layers and meshes, colours that read and ones that don't, opacities out of range, NaN,
+// degenerate and infinite corners, names with every kind of character, empty layers and empty scenes, and meshes of up to
+// 480 triangles over several of write.rs's blocks; a scene whose corners or normals are NaN is handed to the TypeScript,
+// as the module cannot give a NaN's sign to the bit), on flat scenes that do not add up, on a drawing made with the vwx
+// package, and timed on a 1,000,000-triangle scene. writeGlb routes a scene to the module past the gate
+// (gltfExportRoute.check.ts times that). GLTF_WRITE_ROUNDS sets the number of made-up scenes (default 60, and 20 big).
 // The public glTF samples are not used here: they are read into the reader's model, not a GlbScene.
 
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
-import { exportGlb, gatherGlb, glbBytes, type GlbScene } from "./write.ts";
+import { exportGlb, gatherGlb, glbBytes, glbFlat, writeGlb, type GlbScene } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -60,7 +62,7 @@ function triangles(r: () => number, n: number, finite = false): Float32Array {
 }
 
 /** A made-up scene: `seed` picks its shape; `scale` its size (meshes per layer and triangles per mesh). */
-function randomScene(seed: number, scale = 1): GlbScene {
+function randomScene(seed: number, scale = 1, finite = false): GlbScene {
   const r = rng(seed);
   const pick = <T,>(a: readonly T[]): T => a[Math.floor(r() * a.length)]!;
   const groups: GlbScene["groups"] = [];
@@ -73,7 +75,7 @@ function randomScene(seed: number, scale = 1): GlbScene {
         name: pick(NAMES),
         color: pick(COLOURS),
         opacity: pick(OPACITIES),
-        triangles: triangles(r, 1 + Math.floor(r() * 6 * scale)),
+        triangles: triangles(r, 1 + Math.floor(r() * 6 * scale), finite),
       });
     }
     groups.push({ name: pick(NAMES), meshes });
@@ -81,55 +83,92 @@ function randomScene(seed: number, scale = 1): GlbScene {
   return { groups };
 }
 
-// made-up scenes: the module's bytes are the TypeScript's, to the bit
+/** A scene as each operation takes it: operation 5 the scene's objects, operation 6 the scene flat (glbFlat). */
+const inputOf = (op: 5 | 6, scene: GlbScene): unknown => (op === 5 ? scene : glbFlat(scene));
+
+// made-up scenes: the module's bytes are the TypeScript's, to the bit, by both operations; past the first rounds, scenes
+// of finite corners with meshes of up to 480 triangles (several of write.rs's blocks, a triangle of no area every seventh)
 const rounds = Number(process.env.GLTF_WRITE_ROUNDS ?? 60);
-let same = 0;
-let handed = 0;
-let firstFail = "";
-for (let seed = 1; seed <= rounds; seed++) {
-  const scene = randomScene(seed, seed % 4 === 0 ? 3 : 1);
-  const ts = glbBytes(scene);
-  let rs: Uint8Array;
-  try {
-    rs = wasm.strict(5, scene) as Uint8Array;
-  } catch (err) {
-    // a NaN corner or normal: the module hands the scene to the TypeScript, which writes it
-    if (!(err instanceof HandedToTypeScript)) throw err;
-    handed++;
-    continue;
+for (const op of [5, 6] as const) {
+  let same = 0;
+  let handed = 0;
+  let firstFail = "";
+  for (let seed = 1; seed <= rounds + 20; seed++) {
+    const scene = seed > rounds ? randomScene(seed, 20 + (seed % 5) * 15, true) : randomScene(seed, seed % 4 === 0 ? 3 : 1);
+    const ts = glbBytes(scene);
+    let rs: Uint8Array;
+    try {
+      rs = wasm.strict(op, inputOf(op, scene)) as Uint8Array;
+    } catch (err) {
+      // a NaN corner or normal: the module hands the scene to the TypeScript, which writes it
+      if (!(err instanceof HandedToTypeScript)) throw err;
+      handed++;
+      continue;
+    }
+    const d = firstDiff(ts, rs);
+    if (d) {
+      if (!firstFail) firstFail = `seed ${seed}: ${d}`;
+    } else same++;
   }
-  const d = firstDiff(ts, rs);
-  if (d) {
-    if (!firstFail) firstFail = `seed ${seed}: ${d}`;
-  } else same++;
-}
-check(!firstFail, firstFail || `${rounds} made-up scenes: ${same} written the same by the module and the TypeScript, ${handed} handed to the TypeScript (a NaN corner)`);
-check(same > 0, `some made-up scenes are written by the module (${same})`);
+  check(!firstFail, firstFail || `operation ${op}: ${rounds + 20} made-up scenes: ${same} written the same by the module and the TypeScript, ${handed} handed to the TypeScript (a NaN corner)`);
+  check(same > 20, `operation ${op}: some made-up scenes are written by the module (${same})`);
 
-// the edges: an empty scene, a layer with no meshes, a scene of one empty mesh, a mesh with no triangles
-const edges: GlbScene[] = [
-  { groups: [] },
-  { groups: [{ name: "Empty", meshes: [] }] },
-  { groups: [{ name: "One", meshes: [{ name: "m", color: "#ff0000", opacity: 1, triangles: new Float32Array(0) }] }] },
-];
-for (const [i, scene] of edges.entries()) {
-  const d = firstDiff(glbBytes(scene), wasm.strict(5, scene) as Uint8Array);
-  check(!d, `edge scene ${i} written the same${d ? `: ${d}` : ""}`);
+  // the edges: an empty scene, a layer with no meshes, a scene of one empty mesh, a mesh with no triangles
+  const edges: GlbScene[] = [
+    { groups: [] },
+    { groups: [{ name: "Empty", meshes: [] }] },
+    { groups: [{ name: "One", meshes: [{ name: "m", color: "#ff0000", opacity: 1, triangles: new Float32Array(0) }] }] },
+  ];
+  for (const [i, scene] of edges.entries()) {
+    const d = firstDiff(glbBytes(scene), wasm.strict(op, inputOf(op, scene)) as Uint8Array);
+    check(!d, `operation ${op}: edge scene ${i} written the same${d ? `: ${d}` : ""}`);
+  }
+
+  // the hand-off: a colour that is not ASCII, and a name with a lone surrogate, cannot cross into the module; the routed
+  // call then gives NO_WASM and the TypeScript writes the file
+  const nonAscii: GlbScene = { groups: [{ name: "x", meshes: [{ name: "m", color: "#é00000", opacity: 1, triangles: new Float32Array(9) }] }] };
+  let nonAsciiHanded = false;
+  try {
+    wasm.strict(op, inputOf(op, nonAscii));
+  } catch (err) {
+    nonAsciiHanded = err instanceof HandedToTypeScript;
+  }
+  check(nonAsciiHanded, `operation ${op}: a colour that is not ASCII is handed to the TypeScript (strict throws HandedToTypeScript)`);
+  check(wasm.call(op, inputOf(op, nonAscii)) === NO_WASM, `operation ${op}: a colour that is not ASCII gives NO_WASM through wasm.call (exportGlb then writes the TypeScript's bytes)`);
+  const loneSurrogate: GlbScene = { groups: [{ name: "x\ud800y", meshes: [] }] };
+  check(wasm.call(op, inputOf(op, loneSurrogate)) === NO_WASM, `operation ${op}: a name with a lone surrogate gives NO_WASM through wasm.call`);
 }
 
-// the hand-off: a colour that is not ASCII, and a name with a lone surrogate, cannot cross into the module; the routed
-// call then gives NO_WASM and the TypeScript writes the file
-const nonAscii: GlbScene = { groups: [{ name: "x", meshes: [{ name: "m", color: "#é00000", opacity: 1, triangles: new Float32Array(9) }] }] };
-let nonAsciiHanded = false;
-try {
-  wasm.strict(5, nonAscii);
-} catch (err) {
-  nonAsciiHanded = err instanceof HandedToTypeScript;
+// operation 6's flat scene: a mesh whose triangles are not a Float32Array, or a name that is not a string, is not made
+// flat (writeGlb then writes it in TypeScript); a flat scene that does not add up is handed back
+check(glbFlat({ groups: [{ name: "x", meshes: [{ name: "m", color: "#fff", opacity: 1, triangles: [0, 0, 0, 1, 0, 0, 0, 1, 0] as unknown as Float32Array }] }] }) === null, "glbFlat: a mesh of a plain array is left to the TypeScript");
+check(glbFlat({ groups: [{ name: 7 as unknown as string, meshes: [] }] }) === null, "glbFlat: a name that is not a string is left to the TypeScript");
+for (const [what, input] of [
+  ["a length past the text", ["ab", Float64Array.from([1, 5, 0]), new Float32Array(0)]],
+  ["counts left over", ["ab", Float64Array.from([1, 2, 0, 9]), new Float32Array(0)]],
+  ["text left over", ["abc", Float64Array.from([1, 2, 0]), new Float32Array(0)]],
+  ["floats left over", ["ab", Float64Array.from([1, 2, 0]), new Float32Array(9)]],
+  ["a fractional count", ["ab", Float64Array.from([1.5, 2, 0]), new Float32Array(0)]],
+  ["a length that splits a character", ["𝔘", Float64Array.from([1, 1, 0]), new Float32Array(0)]],
+  ["a list of meshes' floats one short", ["ab", Float64Array.from([1, 2, 1, 0, 0, 9, 1]), []]],
+  ["a list of meshes' floats one over", ["ab", Float64Array.from([1, 2, 1, 0, 0, 9, 1]), [new Float32Array(9), new Float32Array(9)]]],
+  ["a mesh's floats in the list of another length", ["ab", Float64Array.from([1, 2, 1, 0, 0, 9, 1]), [new Float32Array(6)]]],
+] as const) {
+  let handedBack = false;
+  try {
+    wasm.strict(6, input);
+  } catch (err) {
+    handedBack = err instanceof HandedToTypeScript;
+  }
+  check(handedBack, `operation 6: ${what} is handed to the TypeScript`);
 }
-check(nonAsciiHanded,"a colour that is not ASCII is handed to the TypeScript (strict throws HandedToTypeScript)");
-check(wasm.call(5, nonAscii) === NO_WASM, "a colour that is not ASCII gives NO_WASM through wasm.call (exportGlb then writes the TypeScript's bytes)");
-const loneSurrogate: GlbScene = { groups: [{ name: "x\ud800y", meshes: [] }] };
-check(wasm.call(5, loneSurrogate) === NO_WASM, "a name with a lone surrogate gives NO_WASM through wasm.call");
+{
+  // writeGlb, the routed export, on a made-up scene with the module warm (every scene goes to it)
+  wasm.warmHere();
+  const scene = randomScene(3, 3, true);
+  const d = firstDiff(writeGlb(scene), glbBytes(scene));
+  check(!d && wasm.warm(6), `writeGlb on a warm module gives the TypeScript's bytes${d ? `: ${d}` : ""}`);
+}
 
 // a drawing with one extruded rectangle: exportGlb (the TypeScript writer, which is what ships) against the module on the
 // same scene
@@ -140,9 +179,11 @@ check(wasm.call(5, loneSurrogate) === NO_WASM, "a name with a lone surrogate giv
   const id = s.addObject(layer.id, { kind: "rect", x0: 0, y0: 0, x1: 4000, y1: 3000 }, undefined, { fillPattern: 1, fillFore: c, fillBack: c });
   s.extrudeObjects([id], 3000);
   const ours = exportGlb(s.doc, new Set([layer.id]));
-  const rs = wasm.strict(5, gatherGlb(s.doc, new Set([layer.id]))) as Uint8Array;
-  const d = firstDiff(ours, rs);
-  check(!d, `a drawing's glTF is the same from the module as from exportGlb${d ? `: ${d}` : ""}`);
+  for (const op of [5, 6] as const) {
+    const rs = wasm.strict(op, inputOf(op, gatherGlb(s.doc, new Set([layer.id])))) as Uint8Array;
+    const d = firstDiff(ours, rs);
+    check(!d, `operation ${op}: a drawing's glTF is the same from the module as from exportGlb${d ? `: ${d}` : ""}`);
+  }
 }
 
 // the largest case: 1,000,000 triangles in ten meshes
@@ -159,7 +200,7 @@ check(wasm.call(5, loneSurrogate) === NO_WASM, "a name with a lone surrogate giv
   const ts = glbBytes(big);
   const tsMs = performance.now() - t0;
   const t1 = performance.now();
-  const rs = wasm.strict(5, big) as Uint8Array;
+  const rs = wasm.strict(6, glbFlat(big)) as Uint8Array;
   const rsMs = performance.now() - t1;
   const d = firstDiff(ts, rs);
   check(!d, `1,000,000 triangles written the same: module ${rsMs.toFixed(0)} ms, TypeScript ${tsMs.toFixed(0)} ms${d ? `: ${d}` : ""}`);

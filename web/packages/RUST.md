@@ -151,7 +151,14 @@ your crate.
    a package gives its slot warm-up calls (`wasm.warmWith(calls, here)`, tiny inputs that run the op's usual code), the
    editor runs them on a worker's instance of the same compiled module while the user is choosing (a picker, an export
    dialog, files dragged over the window; web/src/app/formatWarm.ts), whose compiled code the page's instance shares,
-   then `markWarm`, then `warmHere` in an idle moment (the engine's wrappers and the coders, 0.7 to 1.1 ms). A gate may
+   then `markWarm`, then `warmHere` in an idle moment (the engine's wrappers and the coders, 0.7 to 1.1 ms). The worker
+   runs the calls over and over for `WARM_HOT_MS` (20 ms, format's `warmModule`), long enough for V8 to optimise their
+   hot functions in the background; optimised code is kept with the compiled module too, so the editor marks the module
+   hot (`markWarm(module, true)`, read by `wasm.hot(op)`) and a gate may then route big inputs whose compiled-only first
+   call would lose. V8 swaps in optimised code only at a function's next call (no on-stack replacement for wasm), so a
+   hot loop over a big input does best split into an `#[inline(never)]` function a block (gltf write.rs `block`): an
+   unwarmed first call then reaches optimised code partway. The File › Export submenu warms glTF and PLY as it opens
+   (`warmExports`), since Export glTF asks nothing before it writes. A gate may
    send small inputs to the module once `wasm.warm(op)`; until then its size gate is set from fresh starts on both sides,
    in Chromium and in fresh Node processes (the larger of the two). A route check with a warm gate times the routed call
    unwarmed (a fresh process's first call, the module never warmed: the size gate, held to the rule above), warmed (a
@@ -161,7 +168,9 @@ your crate.
    gltfExportRoute and plyExportRoute do so; dxfReadRoute times in one process, a module of the bytes with a custom
    section of its own added (`coldModule`) standing for the unwarmed one, since V8 shares compiled code between modules
    of the same bytes. formatWarm.check.ts (web/src/app) checks the warm-ups and `warm(op)`. Warmed gates on 2026-12-14:
-   kml and shapefile every size, dxf 4 KB of entities, glTF without its 20,000-number floor, PLY ASCII 20,000 numbers.
+   kml and shapefile every size, dxf 4 KB of entities, glTF every scene with a mesh, PLY binary 90 numbers and text 180.
+   gltfExportRoute and plyExportRoute also time a compiled state (warmHere alone) and a warmed one (warmModule,
+   markWarm(module, true), warmHere) and allow no tolerance.
 
    What the module gives back has to become JavaScript objects on the other side, and that costs about as much as
    the TypeScript spends making them. A reader whose work is mostly making many small objects from little parsing (a
