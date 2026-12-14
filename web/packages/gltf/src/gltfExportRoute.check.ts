@@ -4,13 +4,19 @@
 //   node --expose-gc --import tsx packages/gltf/src/gltfExportRoute.check.ts
 //
 // Both writers take the same gathered scene, so their bytes are compared to the bit before they are timed. The routed
-// export (exportGlb) is compared to the TypeScript's on the drawings. Timed: the TypeScript warm (best of 3), the module
-// warm (best of 3), and the first call of each on a fresh module instance (the module's first call on a fresh instance is
-// judged too, as the route sends a fresh program's first export to it).
+// export (exportGlb) is compared to the TypeScript's on the drawings.
+//
+// The first call of each side is timed in its own fresh process (a child of this file: node --expose-gc, the module
+// instantiated from its bytes before the timing, gc() just before the call), the median of FIRSTS processes. A first call
+// in one process is not a fresh program's first call otherwise: V8 keeps a module's lazily compiled code for the same
+// bytes, so only the process's first instance pays the compile (about 1.5 to 2 ms). Warm: 400 ms of calls first, then the
+// best of 8 batches. Each child rebuilds its scene from its input (a made-up size, or a sample's path), so it is cheap.
 
+import { execFileSync } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { openVwx } from "@rodeo.build/vwx";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
@@ -18,25 +24,14 @@ import { wasm } from "./wasm.ts";
 import { exportGlb, gatherGlb, glbBytes, glbSceneSize, moduleWritesGlb, type GlbScene } from "./write.ts";
 
 const ROOT = process.env.GLTF_ROUTE_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
-// compiled once, each first call on an instance made from it, as the slot renews it
-const MODULE = await WebAssembly.compile(readFileSync(new URL("../gltf.wasm", import.meta.url)));
+const MODULE_PATH = fileURLToPath(new URL("../gltf.wasm", import.meta.url));
+// compiled once, for the warm timings and the comparisons
+const MODULE = await WebAssembly.compile(readFileSync(MODULE_PATH));
 const gc = (globalThis as { gc?: () => void }).gc ?? (() => {
   throw new Error("run with node --expose-gc: a first call must start from a collected heap");
 });
-/** First calls timed a side; the best is kept (one first call is a single sample). */
+/** First calls: this many fresh processes a side, the median kept. */
 const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
-/** The best of FIRSTS first calls of `f`, each after `fresh` (a new instance, for the module) from a collected heap. */
-async function firstCall(fresh: () => unknown, f: () => unknown): Promise<number> {
-  let best = Infinity;
-  for (let k = 0; k < FIRSTS; k++) {
-    await fresh();
-    gc();
-    const s = performance.now();
-    f();
-    best = Math.min(best, performance.now() - s);
-  }
-  return best;
-}
 const walk = (d: string): string[] => readdirSync(d).sort().flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.vwx$/i.test(n) ? [join(d, n)] : []));
 
 let failures = 0;
@@ -65,39 +60,6 @@ const best = (f: () => unknown): number => {
 };
 const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
-interface Row {
-  drawing: string;
-  floats: number;
-  meshes: number;
-  tsFirst: number;
-  ts: number;
-  modFirst: number;
-  mod: number;
-  routed: boolean;
-}
-const rows: Row[] = [];
-
-/** The two writers on one scene: compared, then timed (a fresh instance's first call, then best of 3). */
-async function time(drawing: string, scene: GlbScene): Promise<void> {
-  const { floats, meshes } = glbSceneSize(scene);
-  // each first call from a collected heap, neither side's answer held (RUST.md, rule 6)
-  const tsFirst = await firstCall(() => undefined, () => glbBytes(scene));
-  let modFirst: number;
-  try {
-    modFirst = await firstCall(() => wasm.use(MODULE), () => wasm.strict(5, scene));
-  } catch (e) {
-    if (e instanceof HandedToTypeScript) {
-      console.log(`     ${drawing}: handed to the TypeScript (${e.message.slice(0, 60)})`);
-      return;
-    }
-    throw e;
-  }
-  if (!same(wasm.strict(5, scene) as Uint8Array, glbBytes(scene))) fail(`${drawing}: the module's bytes differ from the TypeScript's`);
-  const ts = best(() => glbBytes(scene));
-  const mod = best(() => wasm.strict(5, scene));
-  rows.push({ drawing, floats, meshes, tsFirst, ts, modFirst, mod, routed: moduleWritesGlb(floats, meshes) });
-}
-
 /** A made-up scene of `meshes` meshes of about `perMesh` numbers each (whole triangles, finite, shared corners). */
 function madeUp(meshes: number, perMesh: number): GlbScene {
   let seed = 7;
@@ -121,34 +83,110 @@ function madeUp(meshes: number, perMesh: number): GlbScene {
   };
 }
 
-// public samples: every layer of each drawing that reads
-const samples: { name: string; doc: VwxDocument }[] = [];
-for (const path of walk(ROOT)) {
+/** A sample's scene as the export gathers it: every layer of the drawing. */
+function sampleScene(path: string): { doc: VwxDocument; scene: GlbScene } {
+  const doc = openVwx(new Uint8Array(readFileSync(path)), path.split("/").pop()!).doc;
+  return { doc, scene: gatherGlb(doc, new Set(doc.layers().map((l) => l.id))) };
+}
+
+// a child process: one first call, timed. "ts": glbBytes; "module": gltf.wasm's operation 5 on a fresh instance. The input is
+// a made-up size ({ meshes, perMesh }) or a sample's path ({ file }). Prints { ms } or { handed } as JSON on its last line.
+if (process.argv[2] === "--first") {
+  const [side, spec] = process.argv.slice(3);
+  const input = JSON.parse(spec!) as { meshes?: number; perMesh?: number; file?: string };
+  const scene = input.file !== undefined ? sampleScene(input.file).scene : madeUp(input.meshes!, input.perMesh!);
+  if (side === "module") await wasm.use(readFileSync(MODULE_PATH));
+  gc();
+  const s = performance.now();
   try {
-    const doc = openVwx(new Uint8Array(readFileSync(path)), path.split("/").pop()!).doc;
-    doc.layers();
-    samples.push({ name: path.slice(ROOT.length + 1), doc });
+    if (side === "module") wasm.strict(5, scene);
+    else glbBytes(scene);
+  } catch (e) {
+    if (e instanceof HandedToTypeScript) {
+      console.log(JSON.stringify({ handed: e.message.slice(0, 60) }));
+      process.exit(0);
+    }
+    throw e;
+  }
+  console.log(JSON.stringify({ ms: performance.now() - s }));
+  process.exit(0);
+}
+
+/**
+ * The median of FIRSTS first calls, each in a fresh process (the child mode above), or null when the module hands the
+ * scene back to the TypeScript (the route then never sends it there, so there is no first call to judge).
+ */
+function freshFirst(side: "ts" | "module", input: { meshes?: number; perMesh?: number; file?: string }): number | null {
+  const times: number[] = [];
+  for (let k = 0; k < FIRSTS; k++) {
+    const out = execFileSync(process.execPath, ["--expose-gc", "--import", "tsx", fileURLToPath(import.meta.url), "--first", side, JSON.stringify(input)], {
+      encoding: "utf8",
+      maxBuffer: 1 << 20,
+    });
+    const r = JSON.parse(out.trim().split("\n").pop()!) as { ms?: number; handed?: string };
+    if (r.handed !== undefined) return null;
+    times.push(r.ms!);
+  }
+  times.sort((a, b) => a - b);
+  return times[Math.floor(times.length / 2)]!;
+}
+
+interface Row {
+  drawing: string;
+  floats: number;
+  meshes: number;
+  tsFirst: number;
+  ts: number;
+  modFirst: number;
+  mod: number;
+  routed: boolean;
+}
+const rows: Row[] = [];
+
+/** The two writers on one scene: compared, then timed (each first call in a fresh process, then warm). */
+async function time(drawing: string, scene: GlbScene, input: { meshes?: number; perMesh?: number; file?: string }): Promise<void> {
+  const { floats, meshes } = glbSceneSize(scene);
+  const tsFirst = freshFirst("ts", input);
+  const modFirst = freshFirst("module", input);
+  if (tsFirst === null) fail(`${drawing}: the TypeScript writer handed the scene back`);
+  if (modFirst === null) {
+    console.log(`     ${drawing}: handed to the TypeScript by the module`);
+    return;
+  }
+  await wasm.use(MODULE);
+  if (!same(wasm.strict(5, scene) as Uint8Array, glbBytes(scene))) fail(`${drawing}: the module's bytes differ from the TypeScript's`);
+  await wasm.use(null);
+  const ts = best(() => glbBytes(scene));
+  await wasm.use(MODULE);
+  const mod = best(() => wasm.strict(5, scene));
+  rows.push({ drawing, floats, meshes, tsFirst: tsFirst!, ts, modFirst, mod, routed: moduleWritesGlb(floats, meshes) });
+}
+
+// public samples: every layer of each drawing that reads
+for (const path of walk(ROOT)) {
+  let name: string;
+  let doc: VwxDocument;
+  try {
+    ({ doc } = sampleScene(path));
+    name = path.slice(ROOT.length + 1);
   } catch {
     // not a drawing this package reads
+    continue;
   }
-}
-let routedSame = 0;
-for (const { name, doc } of samples) {
   const layers = new Set(doc.layers().map((l) => l.id));
   const scene = gatherGlb(doc, layers);
-  await time(name, scene);
+  await time(name, scene, { file: path });
   // the routed export against the TypeScript's
   await wasm.use(MODULE);
   const routed = exportGlb(doc, layers);
   if (!same(routed, glbBytes(scene))) fail(`${name}: exportGlb routed differs from the TypeScript`);
-  else routedSame++;
 }
 
 // made-up scenes over the gate's window: 512 to 8,192 numbers a mesh, over 1 to 1,000 meshes (the gate decides which
 // of them the module writes; every one is timed, so the gate's edges are the measurements' edges)
 for (const meshes of [1, 3, 10, 30, 100, 300, 1000]) {
   for (const perMesh of [512, 1024, 2048, 4096, 8192]) {
-    await time(`made-up ${meshes} meshes of ${perMesh} numbers`, madeUp(meshes, perMesh));
+    await time(`made-up ${meshes} meshes of ${perMesh} numbers`, madeUp(meshes, perMesh), { meshes, perMesh });
   }
 }
 
@@ -167,5 +205,5 @@ for (const r of rows) {
   if (r.modFirst > r.tsFirst * tolerance) fail(`${r.drawing}: routed, but the module's first call takes ${f(r.modFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
 }
 if (!rows.some((r) => r.routed)) fail("no scene reached the gate: the route went untested");
-console.log(failures ? `${failures} failures` : `all gltfExportRoute checks pass (${rows.length} scenes timed, ${rows.filter((r) => r.routed).length} routed; ${routedSame} routed drawings the same as the TypeScript)`);
+console.log(failures ? `${failures} failures` : `all gltfExportRoute checks pass (${rows.length} scenes timed, ${rows.filter((r) => r.routed).length} routed)`);
 if (failures) process.exit(1);

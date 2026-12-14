@@ -28,11 +28,11 @@ import { wasm } from "./wasm.ts";
  * against 2.1 ms), which the TypeScript's whole first call on a small scene is less than; so the first call loses below
  * about 20,000 numbers. Above about a million numbers a fresh instance's first call is mixed (1,000 meshes of 2,048 numbers:
  * 1.06 times the TypeScript's; of 4,096: about 2 times), as its memory grows and the module holds more copies of the scene.
- * So the gate is 1,024 numbers a mesh, 20,000 to 1,048,576 numbers in all.
+ * So the gate is 1,024 numbers a mesh, 20,000 to 1,000,000 numbers in all.
  */
 export const MODULE_GLB_FLOATS_PER_MESH = 1024;
 export const MODULE_GLB_MIN_FLOATS = 20_000;
-export const MODULE_GLB_MAX_FLOATS = 1_048_576;
+export const MODULE_GLB_MAX_FLOATS = 1_000_000;
 
 /** The numbers and meshes a gathered scene holds, for the route's gate. */
 export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number } {
