@@ -2,11 +2,14 @@
 // to 706), changed by the same splices as the Model's datas. Nothing is held until a routed call asks for the Model
 // (Model.heldMirror), so a drawing holds nothing extra when nothing routed has asked. Each change of the records goes to
 // the module in one call (Model.rebuild → HeldMirror.sync): the splices the caller gave, or, when it gave none, the one
-// run the records' common prefix and suffix leave changed. Before anything is sent, the change is made on the mirror's own
-// list and compared with datas: the records outside the runs by identity (one walk, no copy), the runs' records by the
-// splices they came from. Only the runs' records are sent. A mismatch, a mirror the module no longer holds (its table
-// dropped it, or the module was renewed), or a drawing past MIRROR_MAX_BYTES makes sync answer false, and the Model drops
-// the mirror. The next routed call opens it again from the records.
+// run the records' common prefix and suffix leave changed. Before anything is sent, the runs are checked against the
+// mirror's own list and datas. A list made by Plan.build or spliced (edit.ts, noted by noteSpliced) from the very list the
+// mirror last followed, by these very runs, has the records outside them by how it was made, so only the runs are looked
+// at: an edit's sync costs what it changed, not the drawing's size (0.01 ms against 1 ms on a 147,000-record drawing).
+// Any other list (no runs, other runs, made some other way, or from another list) has its records outside the runs
+// compared with the mirror's by identity, one walk. Only the runs' records are sent. A mismatch, a mirror the module no
+// longer holds (its table dropped it, or the module was renewed), or a drawing past MIRROR_MAX_BYTES makes sync answer
+// false, and the Model drops the mirror. The next routed call opens it again from the records.
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { Splice } from "./splice.ts";
@@ -35,14 +38,62 @@ let pieceBuffer = new Uint8Array(0);
 /** `del` records from `start` (where they are before any run applies) replaced by `add` new ones, in order. */
 export type Run = Splice;
 
+/**
+ * Each list of records noteSpliced was told of: the list it was made from (by its number in `listNumbers`, so a list
+ * never holds the one before it, and that one the one before it, back through every edit) and the runs that made it.
+ * Weak, so a list goes when nothing else holds it.
+ */
+const madeFrom = new WeakMap<readonly unknown[], { from: number; runs: readonly Run[] }>();
+/** A number for each list a list was noted as made from, or a mirror followed; numbered when first asked for. */
+const listNumbers = new WeakMap<readonly unknown[], number>();
+let nextListNumber = 1;
+
+function numberOf(list: readonly unknown[]): number {
+  let n = listNumbers.get(list);
+  if (n === undefined) listNumbers.set(list, (n = nextListNumber++));
+  return n;
+}
+
+/**
+ * Notes that `made` is a new list, `from` with `runs` applied (in order, each start where it is before any applies), the
+ * records outside the runs `from`'s own in the same order: called by whatever makes it (edit.ts's Plan.build and
+ * spliced), as it is made. Neither list may be changed in place afterwards: an edit sets a new list. (The timelapse's
+ * replay changes the Model's list in place and then rebuilds with no splices, which sync always checks in full, so the
+ * mirror is found in step again before any list is made from that one.)
+ */
+export function noteSpliced<T>(made: readonly T[], from: readonly T[], runs: readonly Run[]): void {
+  madeFrom.set(made, { from: numberOf(from), runs });
+}
+
+/** Whether `made` was noted as `from` with exactly `runs` applied. */
+function madeBy(made: readonly unknown[], from: readonly unknown[] | null, runs: readonly Run[]): boolean {
+  const m = madeFrom.get(made);
+  if (!m || !from || m.from !== listNumbers.get(from)) return false;
+  if (m.runs === runs) return true;
+  if (m.runs.length !== runs.length) return false;
+  for (let k = 0; k < runs.length; k++) {
+    const a = m.runs[k];
+    const b = runs[k];
+    if (a.start !== b.start || a.del !== b.del || a.add !== b.add) return false;
+  }
+  return true;
+}
+
 export class HeldMirror {
   readonly id: number;
   /** the records as the module holds them: datas as last sent */
   private sent: Uint8Array[];
   /** the bytes the module holds */
   private size: number;
+  /**
+   * The Model's list the module's records were last found to be (sent's records, in order): a list noted as made from it
+   * (noteSpliced) is followed by its runs alone. Null when there is none.
+   */
+  private synced: readonly Uint8Array[] | null;
   /** the last plain error the module gave, for a check to print; null when there was none */
   lastError: string | null = null;
+  /** how many syncs compared every record with the mirror's (the rest looked at the runs alone), for a check to print */
+  walks = 0;
   /**
    * Whether the module has built this drawing's tree and Doc (held_doc.rs's DocCache, about 0.1 ms for a small drawing and
    * 2 to 7 ms for the largest public ones) since its records last changed: a read through `read` (any op that reads the
@@ -50,10 +101,11 @@ export class HeldMirror {
    */
   built = false;
 
-  private constructor(id: number, sent: Uint8Array[], size: number) {
+  private constructor(id: number, sent: Uint8Array[], size: number, synced: readonly Uint8Array[]) {
     this.id = id;
     this.sent = sent;
     this.size = size;
+    this.synced = synced;
   }
 
   /** Holds `datas` in the module under a new id; null when the module isn't in use, or the records pass MIRROR_MAX_BYTES. */
@@ -78,7 +130,7 @@ export class HeldMirror {
       return null;
     }
     if (out === NO_WASM) return null;
-    return new HeldMirror(id, datas.slice(), size);
+    return new HeldMirror(id, datas.slice(), size, datas);
   }
 
   /**
@@ -138,7 +190,7 @@ export class HeldMirror {
       }
       if (end < list.length) return undefined;
       done = true;
-      return new HeldMirror(id, list, size);
+      return new HeldMirror(id, list, size, datas);
     };
     return { step, cancel };
   }
@@ -152,10 +204,14 @@ export class HeldMirror {
     const sent = this.sent;
     if (sent === datas) return true;
     const use = runs ?? diffRuns(sent, datas);
-    if (use.length === 0) return sameRecords(sent, datas);
+    if (use.length === 0) {
+      if (!sameRecords(sent, datas)) return false;
+      this.synced = datas;
+      return true;
+    }
     // The runs must fit the mirror's list and datas must be that list with them applied. Nothing changes until the
-    // module has taken the change: the records outside the runs are compared with datas in one walk (no copy), and
-    // only the runs' records are sent.
+    // module has taken the change: the records outside the runs are datas's by how datas was made (madeBy), or are
+    // compared with it in one walk (no copy), and only the runs' records are sent.
     const n = sent.length;
     let end = 0;
     let net = 0;
@@ -165,14 +221,17 @@ export class HeldMirror {
       net += r.add - r.del;
     }
     if (n + net !== datas.length) return false;
-    let i = 0;
-    let j = 0;
-    for (const r of use) {
-      for (; i < r.start; i++, j++) if (sent[i] !== datas[j]) return false;
-      i = r.start + r.del;
-      j += r.add;
+    if (!(runs && madeBy(datas, this.synced, runs))) {
+      this.walks++;
+      let i = 0;
+      let j = 0;
+      for (const r of use) {
+        for (; i < r.start; i++, j++) if (sent[i] !== datas[j]) return false;
+        i = r.start + r.del;
+        j += r.add;
+      }
+      for (; i < n; i++, j++) if (sent[i] !== datas[j]) return false;
     }
-    for (; i < n; i++, j++) if (sent[i] !== datas[j]) return false;
     let removed = 0;
     let added = 0;
     const flat: number[] = [];
@@ -215,6 +274,7 @@ export class HeldMirror {
     // the mirror's own list follows, run by run from the last back, so each start is where it was before any applies
     for (let k = use.length - 1; k >= 0; k--) spliceIn(sent, use[k].start, use[k].del, addedRecs[k]);
     this.size = size;
+    this.synced = datas;
     return true;
   }
 

@@ -6,7 +6,9 @@
 // Parts: (1) every public sample (VWX_SAMPLES, default ~/Desktop/openvwx-scratch/version-samples/vwx; .vwx and .sta files),
 // and blank drawings in mm and feet and inches: seeded edits, the digest after each; (2) a made-up drawing of about 200,000 records,
 // the same; (3) timings: the mirror's cost per edit (median and worst) against the edit itself, on the largest public sample
-// and the made-up drawing; the sizes of the records and the MIRROR_MAX_BYTES limit.
+// and the made-up drawing; the sizes of the records and the MIRROR_MAX_BYTES limit. Edits through the session make their
+// lists by Plan.build or spliced (noteSpliced), so every sync after one follows its runs alone, never walking the records
+// (HeldMirror.walks); a walk there is a failure. (4) the detector: lists the mirror wasn't made for are refused.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -14,7 +16,8 @@ import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { crc32 } from "./bytes.ts";
 import { openVwx } from "./index.ts";
-import { HeldMirror, MIRROR_MAX_BYTES } from "./heldModel.ts";
+import { HeldMirror, MIRROR_MAX_BYTES, noteSpliced } from "./heldModel.ts";
+import { spliced } from "./edit.ts";
 import type { Model } from "./model.ts";
 import type { EditSession } from "./types.ts";
 import { wasm } from "./wasm.ts";
@@ -169,11 +172,14 @@ function editsCheck(label: string, s: EditSession, other: EditSession, seed: num
   }
   const r = rng(seed);
   const made: string[] = [];
+  let walks = 0;
+  let syncs = 0;
   const first = digestDiffs(held, model.datas);
   compared++;
   if (first !== 0) fail(label, `before any edit: ${first} differences`);
   for (let i = 0; i < count; i++) {
     syncMs.length = 0;
+    const walked = held.walks;
     const t = performance.now();
     let what: string;
     const before = model.datas;
@@ -194,6 +200,10 @@ function editsCheck(label: string, s: EditSession, other: EditSession, seed: num
       held = now;
     }
     if (!held) break;
+    if (now === held) {
+      walks += held.walks - walked;
+      syncs += syncMs.length;
+    }
     const diffs = digestDiffs(held, model.datas);
     compared++;
     if (diffs !== 0) fail(label, `edit ${i} (${what}): ${diffs} differences; ${held.lastError ?? ""}`);
@@ -204,7 +214,8 @@ function editsCheck(label: string, s: EditSession, other: EditSession, seed: num
     }
   }
   const mb = model.datas.reduce((t, d) => t + d.length, 0) / 1048576;
-  console.log(`ok   ${label}: ${count} seeded edits, digest after each; the records are ${mb.toFixed(1)} MB`);
+  if (walks) fail(label, `${walks} of ${syncs} syncs walked every record (an edit's list should be noted by how it was made)`);
+  console.log(`${walks ? "FAIL" : "ok  "} ${label}: ${count} seeded edits, digest after each, ${syncs - walks} of ${syncs} syncs by their runs alone; the records are ${mb.toFixed(1)} MB`);
   return { edit, mirror };
 }
 
@@ -298,9 +309,25 @@ console.log(`${opened} samples opened, ${skipped} skipped; ${edits} edits (${cha
   const refusedNoRuns = !probe.sync(wrong, []);
   const extra = datas.slice(0, -1);
   const refusedShort = !probe.sync(extra, [{ start: 0, del: 1, add: 0 }]) && probe.digest() !== null;
+  // a list noted as made from the mirror's list by other runs than the ones given, or from another list, is walked: refused
+  const changed = datas[1].slice();
+  const made = spliced(datas, 1, 1, [changed]);
+  const refusedOtherRuns = !probe.sync(made, [{ start: 2, del: 1, add: 1 }]);
+  const elsewhere = datas.slice();
+  const madeElsewhere = elsewhere.slice();
+  madeElsewhere[0] = wrong[0];
+  noteSpliced(madeElsewhere, elsewhere, [{ start: 1, del: 1, add: 1 }]);
+  const refusedOtherList = !probe.sync(madeElsewhere, [{ start: 1, del: 1, add: 1 }]);
   const probeDiffs = digestDiffs(probe, datas);
-  console.log(`${refusedWrong && refusedNoRuns && refusedShort && probeDiffs === 0 ? "ok  " : "FAIL"} the detector refuses changes the records don't make (${refusedWrong}, ${refusedNoRuns}, ${refusedShort}); the probe still agrees (${probeDiffs} differences)`);
-  if (!(refusedWrong && refusedNoRuns && refusedShort && probeDiffs === 0)) fail("probe", "the mirror accepted a change the records don't make");
+  // a list noted as made from the mirror's list by the runs given is followed by them alone (no walk), and agrees after
+  const walked = probe.walks;
+  const followed = probe.sync(made, [{ start: 1, del: 1, add: 1 }]) && probe.walks === walked && digestDiffs(probe, made) === 0;
+  const refused = refusedWrong && refusedNoRuns && refusedShort && refusedOtherRuns && refusedOtherList;
+  console.log(
+    `${refused && probeDiffs === 0 && followed ? "ok  " : "FAIL"} the detector refuses changes the records don't make (${refusedWrong}, ${refusedNoRuns}, ${refusedShort}, ${refusedOtherRuns}, ${refusedOtherList}); the probe still agrees (${probeDiffs} differences); a noted list is followed by its runs alone (${followed})`,
+  );
+  if (!(refused && probeDiffs === 0)) fail("probe", "the mirror accepted a change the records don't make");
+  if (!followed) fail("probe", "a list noted as made from the mirror's list was not followed by its runs alone");
   probe.close();
 }
 for (const line of shown) console.log(`FAIL ${line}`);

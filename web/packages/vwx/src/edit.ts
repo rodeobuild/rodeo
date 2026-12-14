@@ -196,6 +196,7 @@ import { RESOURCE_TYPES, TEXT_STYLE_TYPE, newGradient, newTextStyle, previewSize
 import { DROP_SHADOW, NEW_SHADOW, SHADOW_BYTES, readDropShadow, writeDropShadow } from "./shadow.ts";
 import { isStory, isStoryList, newStory, readStory, writeStory } from "./stories.ts";
 import { applyRuns, transformRuns, type Splice } from "./splice.ts";
+import { noteSpliced } from "./heldModel.ts";
 import { defaultSheetPage, unitsPatch } from "./settings.ts";
 import { HELIODON, HELIODON_INPUTS, heliodonFields, heliodonLight, readHeliodonSun } from "./sun.ts";
 import type {
@@ -384,13 +385,18 @@ class Plan {
       net += r.add - r.del;
       return !same;
     });
+    // a mirror in the module follows `out` by its runs alone (heldModel.ts)
+    noteSpliced(out, datas, this.runs);
     return out;
   }
 }
 
 /** `list` with the `count` items from `start` replaced by `items`; no spread, as a step can span most of a drawing. */
 export function spliced<T>(list: readonly T[], start: number, count: number, items: readonly T[]): T[] {
-  return list.slice(0, start).concat(items, list.slice(start + count));
+  const out = list.slice(0, start).concat(items, list.slice(start + count));
+  // a mirror in the module follows `out` (an undo's or a redo's records) by this one run (heldModel.ts)
+  noteSpliced(out, list, [{ start, del: count, add: items.length }]);
+  return out;
 }
 
 export function packStr(s: string): Uint8Array {

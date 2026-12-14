@@ -748,7 +748,36 @@ built again 110 times in each page with the rebuild on; op 705 0.025 to 0.040 ms
 the gates say for a tree not built and once it is built again to the module, with marionette.ts's answers both times;
 formatWarm.check.ts checks the gates the same way and that the copy follows seven edits, undos and redos with the tree
 built between some (digests and reads). The mirror's own check in sync (an identity walk of every record, about 1 ms an
-edit on the Ladybug sample in Node) is the next lever on edits to a held drawing; it was left as it is.
+edit on the Ladybug sample in Node) is the next lever on edits to a held drawing; it was left as it is (and taken next,
+below).
+
+**The mirror follows an edit by its runs alone (2026-12-14, heldModel.ts, edit.ts).** HeldMirror.sync proved that the
+Model's new list was its own copy with the edit's runs applied by comparing every record outside the runs (one identity
+walk of the whole drawing per edit, undo and redo). Now the code that makes an edit's list says how it made it: Plan.build
+(every commit) and spliced (undo, redo) call noteSpliced(made, from, runs), a WeakMap entry naming the list it came from
+by a number (holding the list itself chained every list to the one before it, back through every edit: Chromium edits
+0.15 ms slower until changed) and the runs. sync looks at the runs alone when the list it is given was noted as made from
+the list the mirror last followed (kept as `synced`) by exactly the runs it is given; anything else (no runs, other runs,
+a list made some other way or from another list: a remote change, a failed batch put back, the timelapse's replay, which
+changes the list in place and rebuilds with no runs) is walked as before. The mirror keeps its own copy of the list for
+those walks. What an edit's sync costs now is op 705 and the copy's splice (0.01 to 0.04 ms). No Rust changed.
+vwxHeldModelWasm.check.ts counts the walks (HeldMirror.walks): none in 460 seeded edits that changed the records across
+the public samples, the blank drawings and a made-up drawing of 199,112 records, the digest agreeing after each; its
+detector probe adds a list noted with other runs and one noted from another list, both refused, and a noted list followed
+without a walk. The heap after 300 edits on the Ladybug sample is the same (74 MB) before and after.
+
+Median edit ms over 100 edits (move, set attributes, undo, redo in turn, the drawing held and its mirror open), and the
+sync's part of it, before → after. Node 22: esbuild bundles, a fresh process each, median of nine. Chromium (Playwright,
+headless, cross-origin isolated timers): a fresh page each, median of seven.
+
+| Drawing | records | Node edit | Node sync | Chromium edit | Chromium sync |
+|---|---|---|---|---|---|
+| ladybug install, Windows 2022 (14 nodes) | 718 | 0.138 → 0.125 | 0.021 → 0.010 | 0.050 → 0.045 | 0.010 → 0.005 |
+| floor plan | 35,142 | 0.965 → 0.911 | 0.110 → 0.020 | 0.565 → 0.505 | 0.055 → 0.010 |
+| Ladybug sample 2018 | 147,423 | 7.554 → 6.495 | 1.132 → 0.042 | 3.720 → 3.420 | 0.415 → 0.025 |
+
+The rest of an edit to a big drawing is the Session's and the Model's own walks of the list (Plan.build's copy, record's
+and guardChange's common prefix and suffix, the Model's rebuild), each O(records) in TypeScript.
 
 **documentScripts (2026-12-14, doc_scripts.rs, op 1164).** In Rust on the held drawing, checked to the bit by
 vwxDocScriptsWasm.check.ts on 369 public drawings (two keep a script) and 120 mutations of those two (texts that are
