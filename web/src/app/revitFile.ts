@@ -9,6 +9,7 @@ import type { RevitDrawing, RevitReply, RevitRequest } from "./revitImport.ts";
 import { h } from "./dom.ts";
 import { placePng } from "./images.ts";
 import { showDialog } from "./menubar.ts";
+import { preparedModules } from "./formatWasm.ts";
 import { readerMessage } from "./readerFailure.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
@@ -57,7 +58,7 @@ export function revitModelDrawing(
         reject(new Error(readerMessage("Revit", e.message)));
       };
       // a copy goes, so the caller keeps its bytes
-      w.postMessage({ bytes, name, plain } satisfies RevitRequest);
+      w.postMessage({ bytes, name, plain, modules: preparedModules(["rvt", "gltf", "codecs"]) } satisfies RevitRequest);
     };
     start(false);
   });

@@ -38,8 +38,8 @@ export interface ArchicadDrawing {
   lines: ArchicadLineCounts;
 }
 
-/** What the worker is sent (the file, or a port to read it through: rangePort.ts) and answers. */
-export type ArchicadRequest = { source: RangeSource; name: string };
+/** What the worker is sent (the file, or a port to read it through: rangePort.ts, and the modules the page has compiled: formatWasm.ts) and answers. */
+export type ArchicadRequest = { source: RangeSource; name: string; modules?: Record<string, WebAssembly.Module> };
 export type ArchicadReply = { type: "progress"; step: string } | { type: "done"; drawing: ArchicadDrawing } | { type: "error"; message: string };
 
 /**

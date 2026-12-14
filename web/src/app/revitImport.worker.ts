@@ -7,7 +7,7 @@
 import init, * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { withRetries } from "./rvtBrowser.ts";
 import { loadCsgWasm } from "./csgWasm.ts";
-import { withWasm } from "./formatWasm.ts";
+import { usePrepared, withWasm } from "./formatWasm.ts";
 import { readDetailWith, readerTrapped, readPlainWith, readWith } from "@rodeo.build/rvt/rvtModel";
 import { revitDrawing, revitGrids, revitLevels, type RevitReply, type RevitRequest } from "./revitImport.ts";
 
@@ -19,6 +19,8 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
   let grids;
   let levels;
   try {
+    // the format modules the page has compiled already (formatWarm.ts, main.ts), so they are not fetched and compiled again
+    usePrepared(e.data.modules);
     say("Loading the Revit reader");
     await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
     // openings are cut from wall bodies with the booleans' WebAssembly, the records inflated with codecs' and the saved

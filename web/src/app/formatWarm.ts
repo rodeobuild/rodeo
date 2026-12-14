@@ -22,6 +22,15 @@
 // module at every size once warm (the number test from 800 cells), from 800 to 10,000 rows cold: in Node 22
 // (worksheetRoute.check.ts) 10 rows of CSV parse in 0.10 ms warmed against 0.14 cold and read.ts's 0.15, and a 10-row
 // CSV file reads in 0.26 against read.ts's 0.43.
+// The other readers' modules (PREPARED: DWG, PDF, Archicad, Revit, SVG, the mesh formats…) have no warm-up calls; they are
+// only fetched and compiled ahead (formatWasm.ts's prepareModule), at the same moments and by the same rules: the formats
+// opened lately while File > Open's picker is open or files are dragged in, the one a File > Import picker asks for, and
+// the ones a dragged file's type names. withWasm then starts the package with that compiled module, and the Archicad and
+// Revit import workers are handed it. In Chromium (2026-12-14, a fresh browser context a run, 1.5 s with the picker open,
+// medians of 5), from the file chosen to the reader's answer, unwarmed against warmed: a 1 MB public DWG 357 ms against 38
+// on a 50 Mbit/s line (47 against 37 served locally), a public PDF 387 against 25 (32 against 28), an 8 MB public Archicad
+// project made into a drawing in its worker 885 against 426 (148 against 133). The warm-up takes 3.6 to 5.2 ms of the
+// page's main thread in all (Chromium's TaskDuration), and no task over 50 ms: the fetch and compile run off it.
 // vwx.wasm is warmed once a drawing is shown instead (warmDrawingReads, below): its reads of a held drawing need the
 // drawing copied in too. The largest public Marionette sample's networks then take 8.0 ms on their first call in
 // Chromium against the TypeScript's 85 and the unwarmed module's 20.
@@ -29,7 +38,7 @@
 import type { WasmSlot } from "@rodeo.build/format";
 import type { Model } from "@rodeo.build/vwx/model";
 import type { WarmDrawing } from "@rodeo.build/vwx/warm";
-import { withWasm } from "./formatWasm.ts";
+import { prepareModule, withWasm } from "./formatWasm.ts";
 import type { WarmReply, WarmRequest } from "./formatWarm.worker.ts";
 
 /** The packages whose modules can be warmed, by the name formatWasmUrls.ts gives each, and how each is loaded. */
@@ -48,8 +57,86 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   worksheet: () => import("@rodeo.build/worksheet"),
 };
 
-/** The package each file extension is read by, for the formats PACKAGES warms. */
-const BY_EXTENSION: Record<string, string> = { dxf: "dxf", kml: "kml", kmz: "kml", shp: "shapefile", glb: "gltf", gltf: "gltf", ply: "ply", geojson: "geojson", geojsonl: "geojson", geojsons: "geojson", cityjson: "cityjson", csv: "worksheet", tsv: "worksheet", dif: "worksheet", slk: "worksheet", sylk: "worksheet", xlsx: "worksheet", xlsm: "worksheet" };
+/**
+ * The readers whose modules are only fetched and compiled ahead (formatWasm.ts's prepareModule: no warm-up calls, the
+ * package's code not loaded into the page), by format, with the modules each one's import starts (formatWasmUrls.ts's
+ * names). A reader that runs in a worker (Archicad, Revit) is handed the page's compiled modules. Their first open
+ * otherwise fetches and compiles them after the file is chosen: archicad.wasm is 2.7 MB, pdf.wasm 1.9, dwg.wasm 1.7.
+ */
+export const PREPARED: Readonly<Record<string, readonly string[]>> = {
+  dwg: ["dwg"],
+  pdf: ["pdf"],
+  archicad: ["archicad"],
+  revit: ["rvt", "gltf"],
+  svg: ["svg"],
+  dwf: ["dwf"],
+  hpgl: ["hpgl"],
+  sh3d: ["sh3d"],
+  obj: ["obj"],
+  fbx: ["fbx"],
+  stl: ["stl"],
+  "3ds": ["3ds"],
+  collada: ["collada"],
+  "3mf": ["3mf"],
+  blend: ["blend"],
+  usd: ["usd"],
+  rhino: ["rhino"],
+  e57: ["e57"],
+};
+
+/** The package (or PREPARED format) each file extension is read by, for the formats warmed. */
+const BY_EXTENSION: Record<string, string> = {
+  dxf: "dxf",
+  kml: "kml",
+  kmz: "kml",
+  shp: "shapefile",
+  glb: "gltf",
+  gltf: "gltf",
+  ply: "ply",
+  geojson: "geojson",
+  geojsonl: "geojson",
+  geojsons: "geojson",
+  cityjson: "cityjson",
+  csv: "worksheet",
+  tsv: "worksheet",
+  dif: "worksheet",
+  slk: "worksheet",
+  sylk: "worksheet",
+  xlsx: "worksheet",
+  xlsm: "worksheet",
+  dwg: "dwg",
+  pdf: "pdf",
+  pln: "archicad",
+  pla: "archicad",
+  tpl: "archicad",
+  rvt: "revit",
+  rfa: "revit",
+  svg: "svg",
+  svgz: "svg",
+  dwf: "dwf",
+  dwfx: "dwf",
+  plt: "hpgl",
+  hpgl: "hpgl",
+  hpg: "hpgl",
+  hgl: "hpgl",
+  sh3d: "sh3d",
+  obj: "obj",
+  fbx: "fbx",
+  stl: "stl",
+  "3ds": "3ds",
+  dae: "collada",
+  "3mf": "3mf",
+  blend: "blend",
+  usd: "usd",
+  usda: "usd",
+  usdc: "usd",
+  usdz: "usd",
+  "3dm": "rhino",
+  e57: "e57",
+};
+
+/** The format a dragged file's type says it is, for the types that say (a drag shows the types, not the names). */
+const BY_TYPE: Record<string, string> = { "application/pdf": "pdf", "image/svg+xml": "svg", "image/vnd.dwg": "dwg", "application/acad": "dwg", "application/x-dwg": "dwg", "model/stl": "stl", "model/obj": "obj", "model/vnd.collada+xml": "collada", "model/3mf": "3mf", "model/vnd.usdz+zip": "usd" };
 
 const warming = new Map<string, Promise<boolean>>();
 /** The packages warmFormat has finished warming. */
@@ -96,7 +183,7 @@ function inWorker(module: WebAssembly.Module, calls: [number, Uint8Array][]): Pr
  */
 export function warmFormat(name: string): Promise<boolean> {
   const load = PACKAGES[name];
-  if (!load) return Promise.resolve(false);
+  if (!load) return PREPARED[name] ? prepareFormat(name) : Promise.resolve(false);
   let w = warming.get(name);
   if (!w) {
     w = (async () => {
@@ -115,6 +202,46 @@ export function warmFormat(name: string): Promise<boolean> {
     warming.set(name, w);
   }
   return w;
+}
+
+/**
+ * Fetches and compiles the modules a PREPARED format's reader starts with, once, in an idle moment: resolves true when they
+ * are compiled. The fetch and WebAssembly.compile are asynchronous, so the page is never held up more than a moment.
+ */
+function prepareFormat(name: string): Promise<boolean> {
+  let w = warming.get(name);
+  if (!w) {
+    w = (async () => {
+      await idle();
+      const modules = await Promise.all((PREPARED[name] ?? []).map((m) => prepareModule(m)));
+      if (!modules.every((m) => m instanceof WebAssembly.Module)) return false;
+      warmed.add(name);
+      return true;
+    })().catch(() => {
+      warming.delete(name);
+      return false;
+    });
+    warming.set(name, w);
+  }
+  return w;
+}
+
+/** The format a file of this name is warmed as (its PACKAGES or PREPARED name), if any. */
+export function formatOfFile(fileName: string): string | undefined {
+  return packageOf(fileName);
+}
+
+/** The modules (formatWasmUrls.ts's names) warming the format `name` fetches and compiles, or warms with its calls. */
+export function modulesOfFormat(name: string): readonly string[] {
+  return PACKAGES[name] ? [name] : (PREPARED[name] ?? []);
+}
+
+/** Warms the readers of the formats dragged files' types name (BY_TYPE), as files come in over the window. */
+export function warmFormatsOfTypes(types: readonly string[]): void {
+  for (const t of types) {
+    const name = BY_TYPE[t.toLowerCase()];
+    if (name) void warmFormat(name);
+  }
 }
 
 /** Whether the package `name`'s module has been warmed (warmFormat has finished). */
@@ -163,7 +290,7 @@ export function noteFormatOpened(fileName: string): void {
 function recentFormats(): string[] {
   try {
     const v: unknown = JSON.parse(localStorage.getItem(RECENT_KEY) ?? "[]");
-    return Array.isArray(v) ? v.filter((n): n is string => typeof n === "string" && n in PACKAGES) : [];
+    return Array.isArray(v) ? v.filter((n): n is string => typeof n === "string" && (n in PACKAGES || n in PREPARED)) : [];
   } catch {
     return [];
   }

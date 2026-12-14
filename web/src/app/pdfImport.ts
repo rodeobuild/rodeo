@@ -23,6 +23,7 @@ import type { Scene } from "./scene.ts";
 import { layerInfo, store } from "./state.ts";
 import { setLayerProps } from "./raster/layerProps.ts";
 import { joinHoles } from "./surfaces.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { errorMessage, toast } from "./toast.ts";
 import "./pdfCMapFiles.ts";
 import type { View } from "./view.ts";
@@ -61,6 +62,8 @@ export function importPdfFile(scene: Scene, view: View, imported?: (file: File) 
     if (file) void importPdf(file, scene, view).then(() => imported?.(file));
   });
   input.addEventListener("cancel", () => input.remove());
+  // pdf.wasm fetched and compiled while the user chooses (formatWarm.ts)
+  void warmFormat("pdf");
   input.click();
 }
 

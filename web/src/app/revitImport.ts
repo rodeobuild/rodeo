@@ -29,7 +29,7 @@ export interface RevitDrawing {
  * What the worker is sent and answers. `plain` asks for the read without drawing every boxed element
  * from its saved mesh (readPlainWith), after a full read trapped.
  */
-export type RevitRequest = { bytes: Uint8Array; name: string; plain?: boolean };
+export type RevitRequest = { bytes: Uint8Array; name: string; plain?: boolean; modules?: Record<string, WebAssembly.Module> };
 export type RevitReply =
   | { type: "progress"; step: string }
   | { type: "done"; drawing: RevitDrawing }

@@ -3,7 +3,7 @@
 
 import { dxfCodePage, dxfTextDecoder, isBinaryDxf } from "@rodeo.build/dxf/read";
 import { h } from "./dom.ts";
-import { warmRecentFormats } from "./formatWarm.ts";
+import { warmFormatsOfTypes, warmRecentFormats } from "./formatWarm.ts";
 import { shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
 import { toast } from "./toast.ts";
@@ -464,8 +464,12 @@ export function installFileDrop(onFile: (file: File, handle: Promise<FileSystemF
   };
   window.addEventListener("dragenter", (e) => {
     if (!carriesFiles(e)) return;
-    // files coming in: the readers of the formats the user opens are warmed while they drag (formatWarm.ts)
-    if (depth++ === 0) warmRecentFormats();
+    // files coming in: the readers of the formats the user opens, and of the types the files say they are, are warmed while
+    // they drag (formatWarm.ts)
+    if (depth++ === 0) {
+      warmRecentFormats();
+      warmFormatsOfTypes(Array.from(e.dataTransfer?.items ?? [], (item) => item.type));
+    }
     setOverlay(true);
   });
   window.addEventListener("dragleave", (e) => {

@@ -104,6 +104,8 @@ export async function importDwgFile(scene: Scene, view: View, imported?: (file: 
   let picked: PickedFile | null;
   let bytes: Uint8Array;
   try {
+    // dwg.wasm fetched and compiled while the user chooses (formatWarm.ts)
+    void warmFormat("dwg");
     picked = await pickDwg();
     if (!picked) return;
     bytes = new Uint8Array(await picked.file.arrayBuffer());
@@ -121,6 +123,8 @@ export async function importDgnFile(scene: Scene, view: View, imported?: (file: 
   let picked: PickedFile | null;
   let bytes: Uint8Array;
   try {
+    // the reader's module fetched and compiled while the user chooses (formatWarm.ts; DGN has none to fetch)
+    if (kind !== "DGN") void warmFormat(kind.toLowerCase());
     picked = await (kind === "SVG" ? pickSvg() : kind === "HPGL" ? pickHpgl() : kind === "DWF" ? pickDwf() : pickDgn());
     if (!picked) return;
     bytes = new Uint8Array(await picked.file.arrayBuffer());

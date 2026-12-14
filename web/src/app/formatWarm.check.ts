@@ -9,7 +9,9 @@
 // nodes and 4,000 rectangles to the TypeScript while the module is cold, to it once warm with the drawing's tree built,
 // to the TypeScript again once an edit drops the tree, and to the module again once the tree is built again (the idle
 // rebuild warmDrawingReads makes after edits), with the same answers; the module keeps its copy in step through edits
-// and undo, its tree let go and built again each time. Run from web/:
+// and undo, its tree let go and built again each time. The readers only fetched and compiled ahead (PREPARED: DWG, PDF,
+// Archicad, Revit, SVG, the mesh formats) have each module built, compiled once (a module handed over, as a worker is, taken
+// as it is), and started by withWasm; a dragged file's type and each extension a picker brings name their format. Run from web/:
 //   node --import tsx src/app/formatWarm.check.ts
 
 import { readFileSync } from "node:fs";
@@ -46,6 +48,9 @@ import { Session } from "../../packages/vwx/src/edit.ts";
 import { marionetteNetworks, marionetteNodes, marionetteWires, networksHere, nodesHere, wiresHere } from "../../packages/vwx/src/marionette.ts";
 import { withMadeUpNodes } from "../../packages/vwx/src/vwxMarionette.fixtures.ts";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
+import { formatOfFile, formatWarmed, modulesOfFormat, PREPARED, warmFormat, warmFormatsOfTypes } from "./formatWarm.ts";
+import { prepareModule, preparedModules, usePrepared, withWasm } from "./formatWasm.ts";
+import { FORMAT_WASM } from "./formatWasmUrls.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -337,6 +342,46 @@ for (const [name, slot, ops] of slots) {
     agree();
     check(same && m.heldMirrorIfOpen() === held, `vwx: the module's copy follows ${steps} edits, undos and redos with its tree built between some, the reads the TypeScript's`);
   }
+}
+
+// the readers whose modules are only fetched and compiled ahead (formatWarm.ts's PREPARED, formatWasm.ts's prepareModule)
+{
+  // a module handed over (as a worker is, usePrepared) is the one prepareModule gives, with nothing fetched
+  const handed = await compiled("sh3d");
+  usePrepared({ sh3d: handed, nonsense: {} as WebAssembly.Module });
+  check((await prepareModule("sh3d")) === handed && preparedModules(["sh3d", "nonsense"]).sh3d === handed && !("nonsense" in preparedModules(["sh3d", "nonsense"])), "prepared: a module handed over is the one prepareModule gives, and something not a module is not taken");
+  check((await prepareModule("no-such-package")) === null, "prepared: a package with no module prepares to null");
+  // a dragged file's type warms its reader: an SVG
+  check(!formatWarmed("svg"), "prepared: svg not warmed before a drag");
+  warmFormatsOfTypes(["text/plain", "IMAGE/SVG+XML"]);
+  check((await warmFormat("svg")) && formatWarmed("svg") && preparedModules(["svg"]).svg instanceof WebAssembly.Module, "prepared: a dragged image/svg+xml file fetches and compiles svg.wasm");
+  check(!(await warmFormat("no-such-format")), "prepared: an unknown format warms nothing");
+  // every PREPARED format: its modules are built, compile, and are the ones withWasm then starts with
+  for (const [name, mods] of Object.entries(PREPARED)) {
+    check(mods.length > 0 && mods.every((m) => m in FORMAT_WASM) && differ([...modulesOfFormat(name)], [...mods]) === "", `prepared: ${name}'s modules (${mods.join(", ")}) are each in formatWasmUrls.ts`);
+    const t = performance.now();
+    const ok = await warmFormat(name);
+    const ms = performance.now() - t;
+    const got = preparedModules(mods);
+    check(ok && formatWarmed(name) && mods.every((m) => got[m] instanceof WebAssembly.Module), `prepared: ${name} fetched and compiled (${ms.toFixed(0)} ms)`);
+    check(mods.every((m) => got[m] === preparedModules([m])[m]) && (await prepareModule(mods[0]!)) === got[mods[0]!], `prepared: ${name} compiled once (prepareModule gives the same module again)`);
+  }
+  // withWasm starts a reader with the module prepared, not one fetched again
+  for (const [name, load] of [
+    ["dwg", () => import("@rodeo.build/dwg")],
+    ["pdf", () => import("@rodeo.build/pdf/wasm")],
+    ["archicad", () => import("@rodeo.build/archicad")],
+    ["svg", () => import("@rodeo.build/svg")],
+  ] as [string, () => Promise<{ wasm: WasmSlot }>][]) {
+    const m = await withWasm(load(), name);
+    check(m.wasm.inUse() && m.wasm.module() === preparedModules([name])[name], `prepared: withWasm starts ${name} with the module prepared ahead`);
+  }
+  // each extension a picker or drop can bring is read by a format warmed one way or the other; the rest warm nothing
+  const extensions = ["dwg", "pdf", "pln", "pla", "tpl", "rvt", "rfa", "svg", "svgz", "dwf", "dwfx", "plt", "hpgl", "sh3d", "obj", "fbx", "stl", "3ds", "dae", "3mf", "blend", "usdz", "3dm", "e57", "dxf", "kmz", "xlsx"];
+  const unknown = extensions.filter((e) => modulesOfFormat(formatOfFile(`a.${e.toUpperCase()}`) ?? "").length === 0);
+  check(unknown.length === 0, `prepared: ${extensions.length} extensions each map to a format with modules${unknown.length ? ` (not: ${unknown.join(", ")})` : ""}`);
+  check(formatOfFile("a.pln") === "archicad" && formatOfFile("m.rfa") === "revit" && formatOfFile("b.3dm") === "rhino" && formatOfFile("x.city.json") === "cityjson", "prepared: .pln is Archicad, .rfa Revit, .3dm Rhino, .city.json CityJSON");
+  check(formatOfFile("a.vwx") === undefined && formatOfFile("a.json") === undefined && formatOfFile("noextension") === undefined, "prepared: .vwx, a bare .json and a name with no extension warm nothing");
 }
 
 console.log(failures ? `${failures} failures` : "all formatWarm checks pass");
