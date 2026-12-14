@@ -1724,6 +1724,45 @@ pub(crate) fn held_meshes(id: f64, max: f64, steps: f64, answers: &Value) -> R<(
     built
 }
 
+/// buildSymbolModel3d for one definition (the record `def`): the walk of its children with no layer and no placements, as
+/// build_layers walks a layer's children, in the definition's own frame.
+fn build_symbol(
+    doc: &Doc,
+    def: usize,
+    (res, textures): (Resources, Vec<Res>),
+    max: f64,
+    steps: f64,
+    memo: &mut WalkMemo,
+    xt: Option<HashMap<solids::Ptr, XtRef>>,
+) -> R<(Vec<Mesh>, Vec<Queued>)> {
+    memo.solids.for_settings(steps, max);
+    let (roots, roots_idx) = forest_of(&doc.tree);
+    let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+    let mut w = Walk::new(doc, by_idx, res, textures, None, max, steps);
+    w.memo = std::mem::take(memo);
+    w.xt = xt;
+    w.tc.set_texture(-1.0);
+    w.st = fresh_st(false);
+    let done = w.rec(def).and_then(|r| w.walk(def, r, &IDENTITY, None));
+    *memo = std::mem::take(&mut w.memo);
+    done?;
+    Ok((std::mem::take(&mut w.st.out), std::mem::take(&mut w.queued)))
+}
+
+/// The meshes of the symbol definition `index` of the held drawing `id` (buildSymbolModel3d, with the editor's turn steps,
+/// triangle limit and Parasolid answers as held_meshes takes them), or None when the drawing has no such definition.
+pub(crate) fn held_symbol_meshes(id: f64, index: u32, max: f64, steps: f64, answers: &Value) -> R<Option<(Vec<Mesh>, Vec<Queued>)>> {
+    let answers = xt_answers(answers)?;
+    let mut memo = crate::held_doc::take_memo(id)?;
+    let built = with_walk_doc(id, |doc, _| {
+        let Some(&def) = doc.symbol_of.get(&index) else { return Ok(None) };
+        let xt = xt_map(&doc.tree.data, &answers)?;
+        build_symbol(doc, def, Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt).map(Some)
+    });
+    crate::held_doc::put_memo(id, memo);
+    built
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = num_arg(input, 0, "the held id")?;
     match op {

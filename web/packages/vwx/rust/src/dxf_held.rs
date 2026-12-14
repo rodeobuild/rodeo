@@ -22,7 +22,7 @@
 //! (findLayer throws), a version the writer doesn't write, a layer or symbol whose object list the index hands over.
 
 use rodeo_format::{Obj, Value};
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::dxf_write::write_file::report_of;
 use crate::dxf_write::write_gather::{gather_of, num_key, objs_of_list};
@@ -239,72 +239,163 @@ fn gate(doc: &Doc, options: &Value) -> R<()> {
     Ok(())
 }
 
-/// The layers' objects of the model the writer reads (scene3d.ts's modelOf, its layer objects): each mesh with at least nine
-/// floats goes to the object its part or object id names (made by its first mesh on a picked layer, with that object's class
-/// name, or "None"), its colour and triangles as one piece, in the order the walk met them. Layers come in the drawing's order.
-/// A symbol placed as a block (block mode) is not ported: a mesh that places one is handed over.
-fn model_of(doc: &Doc, layers: &[Value], picked: &[Value], block_mode: bool, meshes: Vec<Mesh>) -> R<Value> {
-    let layer_ids: HashSet<String> = picked.iter().map(|l| l.get("id").as_str().unwrap_or("").to_string()).collect();
-    let mut recs: Option<HashMap<String, usize>> = None;
-    let mut layer_pos: HashMap<String, usize> = HashMap::new();
-    let mut layer_objs: Vec<(String, Vec<usize>)> = Vec::new();
-    let mut objs: Vec<(String, Vec<(String, Vec<f32>)>)> = Vec::new();
-    let mut obj_of: HashMap<String, usize> = HashMap::new();
+/// An object the model holds (scene3d.ts's ModelObject): its class and pieces, or the placement of a symbol definition.
+struct ObjOut {
+    class: String,
+    /// colour and triangles (9 floats each), in walk order
+    pieces: Vec<(String, Vec<f32>)>,
+    /// the made index of the placed definition, and its placement (12 numbers)
+    instance: Option<(usize, [f64; 12])>,
+}
+
+/// The model being built: the objects, the definitions made (symbolOf's cache: a definition is made the first time it is
+/// placed, its own placements first), and the meshes of each definition not yet made.
+struct ModelBuild {
+    block_mode: bool,
+    symbols: BTreeMap<u32, Vec<Mesh>>,
+    objs: Vec<ObjOut>,
+    /// each made definition's objects, by its index in the model's symbols
+    made: Vec<(String, Vec<usize>)>,
+    /// symbolOf's cache by definition index: its place in `made`, or None (no 3D, or not yet made)
+    at: HashMap<u32, Option<usize>>,
+}
+
+/// The record type of a group (an object that holds objects).
+const GROUP_TYPE: u32 = 11;
+
+/// gather (scene3d.ts's modelOf): each mesh with at least nine floats goes to the object its part or object id names, made
+/// by its first mesh that is in scope (`in_scope` takes the mesh's layer). In block mode, a mesh that places a symbol makes
+/// that object a placement of the definition (symbol_of), and an object that places one has no pieces of its own. Returns
+/// the objects made, each with its mesh's layer, in the order they were made.
+fn gather(model: &mut ModelBuild, doc: &Doc, meshes: Vec<Mesh>, in_scope: &dyn Fn(&str) -> bool, class_of: &dyn Fn(&str) -> String) -> R<Vec<(String, usize)>> {
+    let mut by_id: HashMap<String, usize> = HashMap::new();
+    let mut made = Vec::new();
     for m in meshes {
         if m.triangles.len() < 9 {
             continue;
         }
         let id = m.part_id.clone().unwrap_or_else(|| m.object_id.clone());
-        let k = match obj_of.get(&id) {
+        let k = match by_id.get(&id) {
             Some(&k) => k,
             None => {
-                if !layer_ids.contains(&m.layer_id) {
+                if !in_scope(&m.layer_id) {
                     continue;
                 }
-                if recs.is_none() {
-                    let mut r = HashMap::new();
-                    for w in walks_of(doc)?.iter() {
-                        recs_by_id(doc, w, &mut r);
-                    }
-                    recs = Some(r);
-                }
-                let class = match recs.as_ref().and_then(|r| r.get(&id)) {
-                    Some(&c) => doc.name_of.get(&class_index_of(doc, c)).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| "None".to_string()),
-                    None => "None".to_string(),
+                let symbol = match &m.instance {
+                    Some(inst) if model.block_mode => symbol_of(model, doc, inst.symbol as u32)?,
+                    _ => None,
                 };
-                let li = match layer_pos.get(&m.layer_id) {
-                    Some(&li) => li,
-                    None => {
-                        layer_objs.push((m.layer_id.clone(), Vec::new()));
-                        layer_pos.insert(m.layer_id.clone(), layer_objs.len() - 1);
-                        layer_objs.len() - 1
-                    }
-                };
-                objs.push((class, Vec::new()));
-                let k = objs.len() - 1;
-                layer_objs[li].1.push(k);
-                obj_of.insert(id, k);
+                let instance = symbol.zip(m.instance.as_ref().map(|i| i.matrix));
+                model.objs.push(ObjOut { class: class_of(&id), pieces: Vec::new(), instance });
+                let k = model.objs.len() - 1;
+                by_id.insert(id, k);
+                made.push((m.layer_id.clone(), k));
                 k
             }
         };
-        if block_mode && m.instance.is_some() && layer_ids.contains(&m.layer_id) {
-            return Err(handed("a 3D symbol placed as a block (not in Rust yet)"));
+        if model.objs[k].instance.is_none() {
+            model.objs[k].pieces.push((m.color.clone(), m.triangles));
         }
-        objs[k].1.push((m.color, m.triangles));
+    }
+    Ok(made)
+}
+
+/// symbolOf (scene3d.ts): the made index of the definition `index`, made the first time it is placed, or None for one with
+/// no 3D (or none in the drawing).
+fn symbol_of(model: &mut ModelBuild, doc: &Doc, index: u32) -> R<Option<usize>> {
+    if let Some(&at) = model.at.get(&index) {
+        return Ok(at);
+    }
+    model.at.insert(index, None);
+    let Some(&def) = doc.symbol_of.get(&index) else { return Ok(None) };
+    let meshes = model.symbols.remove(&index).unwrap_or_default();
+    let mut members: HashMap<String, usize> = HashMap::new();
+    def_members(&doc.tree, def, &mut members);
+    let class_of = |id: &str| members.get(id).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c));
+    let objs = gather(model, doc, meshes, &|_| true, &class_of)?;
+    if objs.is_empty() {
+        return Ok(None);
+    }
+    let name = match doc.name_of.get(&index) {
+        Some(n) if !n.is_empty() => n.clone(),
+        _ => format!("Symbol {index}"),
+    };
+    model.made.push((name, objs.into_iter().map(|(_, k)| k).collect()));
+    let at = model.made.len() - 1;
+    model.at.insert(index, Some(at));
+    Ok(Some(at))
+}
+
+/// The object records under a definition (its object children, and those of its groups), by id (symbolModel3d's members).
+fn def_members(t: &Tree, parent: usize, into: &mut HashMap<String, usize>) {
+    for c in object_children(t, parent) {
+        into.insert(t.guid(c), c);
+        if t.ty(c) == GROUP_TYPE {
+            def_members(t, c, into);
+        }
+    }
+}
+
+/// The class name of record `i` ("None" when the drawing's name table has none).
+fn class_name_of(doc: &Doc, i: usize) -> String {
+    doc.name_of.get(&class_index_of(doc, i)).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| "None".to_string())
+}
+
+/// An object's value for the writer: its class and pieces, or its instance (the made index of its definition and the
+/// placement), with no pieces.
+fn obj_value(o: &mut ObjOut) -> Value {
+    let pieces: Vec<Value> = std::mem::take(&mut o.pieces).into_iter().map(|(color, tris)| Obj::new().set("color", color.as_str()).set("triangles", Value::F32s(tris)).into()).collect();
+    let mut obj = Obj::new().set("className", o.class.as_str()).set("pieces", Value::Arr(pieces));
+    if let Some((symbol, matrix)) = &o.instance {
+        obj = obj.set("instance", Obj::new().set("symbol", *symbol as f64).set("matrix", Value::Nums(matrix.to_vec())));
+    }
+    obj.into()
+}
+
+/// The model the writer reads (scene3d.ts's modelOf): the layers' objects in the drawing's order and, in block mode, the
+/// symbol definitions the objects place (made in the order modelOf makes them). `symbols` holds the meshes of each definition
+/// the layers' meshes place, and of those the definitions place (held_symbol_meshes), so nothing is walked here.
+fn model_of(doc: &Doc, layers: &[Value], picked: &[Value], block_mode: bool, meshes: Vec<Mesh>, symbols: BTreeMap<u32, Vec<Mesh>>) -> R<Value> {
+    let layer_ids: HashSet<String> = picked.iter().map(|l| l.get("id").as_str().unwrap_or("").to_string()).collect();
+    let mut model = ModelBuild { block_mode, symbols, objs: Vec::new(), made: Vec::new(), at: HashMap::new() };
+    // the classes of the layers' objects: the object records of the drawing's walks, by id
+    let mut recs: HashMap<String, usize> = HashMap::new();
+    for w in walks_of(doc)?.iter() {
+        recs_by_id(doc, w, &mut recs);
+    }
+    let class_of = |id: &str| recs.get(id).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c));
+    let made = gather(&mut model, doc, meshes, &|l| layer_ids.contains(l), &class_of)?;
+
+    let mut layer_objs: Vec<(String, Vec<usize>)> = Vec::new();
+    let mut layer_pos: HashMap<String, usize> = HashMap::new();
+    for (lid, k) in made {
+        let li = match layer_pos.get(&lid) {
+            Some(&li) => li,
+            None => {
+                layer_objs.push((lid.clone(), Vec::new()));
+                layer_pos.insert(lid, layer_objs.len() - 1);
+                layer_objs.len() - 1
+            }
+        };
+        layer_objs[li].1.push(k);
     }
     let order: HashMap<&str, usize> = layers.iter().enumerate().map(|(i, l)| (l.get("id").as_str().unwrap_or(""), i)).collect();
     layer_objs.sort_by_key(|(id, _)| order.get(id.as_str()).map_or(-1, |&i| i as i64));
     let mut out = Vec::with_capacity(layer_objs.len());
     for (id, list) in layer_objs {
-        let mut objects = Vec::with_capacity(list.len());
-        for k in list {
-            let (class, pieces) = std::mem::take(&mut objs[k]);
-            let pieces: Vec<Value> = pieces.into_iter().map(|(color, tris)| Obj::new().set("color", color.as_str()).set("triangles", Value::F32s(tris)).into()).collect();
-            objects.push(Obj::new().set("className", class.as_str()).set("pieces", Value::Arr(pieces)).into());
-        }
+        let objects: Vec<Value> = list.into_iter().map(|k| obj_value(&mut model.objs[k])).collect();
         out.push(Obj::new().set("id", id.as_str()).set("objects", Value::Arr(objects)).into());
     }
-    Ok(Obj::new().set("layers", Value::Arr(out)).into())
+    let mut result = Obj::new().set("layers", Value::Arr(out));
+    if !model.made.is_empty() {
+        let mut syms = Vec::with_capacity(model.made.len());
+        for (name, list) in std::mem::take(&mut model.made) {
+            let objects: Vec<Value> = list.into_iter().map(|k| obj_value(&mut model.objs[k])).collect();
+            syms.push(Obj::new().set("name", name.as_str()).set("objects", Value::Arr(objects)).into());
+        }
+        result = result.set("symbols", Value::Arr(syms));
+    }
+    Ok(result.into())
 }
 
 /// The class index of record `i` (its class in the drawing's name table: the u32 at 0x20).
@@ -313,7 +404,7 @@ fn class_index_of(doc: &Doc, i: usize) -> u32 {
     u32::from_le_bytes([d[CLASS_AT], d[CLASS_AT + 1], d[CLASS_AT + 2], d[CLASS_AT + 3]])
 }
 
-fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>) -> R<Value> {
+fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: BTreeMap<u32, Vec<Mesh>>) -> R<Value> {
     let version = options.get("version").as_str().ok_or_else(|| handed("the version is not a string"))?;
     let t = &doc.tree;
 
@@ -478,7 +569,7 @@ fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>) -> R<Value
     options_out = options_out.set("symbols", options.get("symbols").as_str().unwrap_or("blocks"));
 
     let block_mode = options.get("symbols").as_str().unwrap_or("blocks") == "blocks";
-    let model = model_of(doc, &layers, &picked, block_mode, meshes)?;
+    let model = model_of(doc, &layers, &picked, block_mode, meshes, symbols)?;
     // the objects stay out of the Value: they are parsed from the index's lists below, with no copy
     let g: Value = Obj::new()
         .set("options", options_out)
@@ -535,6 +626,23 @@ pub fn export_op(input: &Value) -> R<Value> {
         if !queued.is_empty() {
             return Err(handed("a Parasolid body the editor has not answered yet"));
         }
-        with_doc(id, |doc| report(doc, &units, &options, meshes))
+        // block mode: the definitions the layers' meshes place, and those they place in turn (symbolOf's order is made in
+        // model_of, from these meshes), each walked once as buildSymbolModel3d walks it. Outside the drawing's cache.
+        let mut symbols: BTreeMap<u32, Vec<Mesh>> = BTreeMap::new();
+        if options.get("symbols").as_str().unwrap_or("blocks") == "blocks" {
+            let mut todo: Vec<u32> = meshes.iter().filter_map(|m| m.instance.as_ref().map(|i| i.symbol as u32)).collect();
+            while let Some(k) = todo.pop() {
+                if symbols.contains_key(&k) {
+                    continue;
+                }
+                let (ms, queued) = crate::model3d_build::model3d_walk::held_symbol_meshes(id, k, max, steps, options.get("xt"))?.unwrap_or_default();
+                if !queued.is_empty() {
+                    return Err(handed("a Parasolid body in a 3D symbol the editor has not answered yet"));
+                }
+                todo.extend(ms.iter().filter_map(|m| m.instance.as_ref().map(|i| i.symbol as u32)));
+                symbols.insert(k, ms);
+            }
+        }
+        with_doc(id, |doc| report(doc, &units, &options, meshes, symbols))
     })
 }
