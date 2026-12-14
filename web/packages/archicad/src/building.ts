@@ -1134,7 +1134,7 @@ export function archicadCurtainWalls(
 }
 
 /** A placed part's run (archicadObjects' cache of each part's run by key; null when the part has none). */
-export type RunOf = ((part: Placeable, key: string | null) => PartRun | null) & {
+export type RunOf = ((part: Placeable, key: string | null | (() => string | null)) => PartRun | null) & {
   /** Whether the TypeScript library has been built yet (by an earlier run): the stair and railing parts ask it. */
   libraryMade(): boolean;
 };
@@ -1252,8 +1252,11 @@ export function runOfMaker(r: ArchicadRead, routed: Map<Placeable, PartRun | nul
   const tsLibrary = (): Library | null => (lib === undefined ? (lib = r.library ? makeLibrary(r, r.library) : null) : lib);
   const runs = new Map<string, PartRun | null>();
   const randomKeys = new Set<string>();
-  const fn = (part: Placeable, key: string | null): PartRun | null => {
+  // the key is made only where a library exists: a file without one gives null for every part, so its keys (JSON.stringify of
+  // each part's parameters) are never made
+  const fn = (part: Placeable, keyOf: string | null | (() => string | null)): PartRun | null => {
     if (!r.library) return null;
+    let key = typeof keyOf === "function" ? keyOf() : keyOf;
     if (key !== null && randomKeys.has(key)) key = null;
     if (key !== null && runs.has(key)) return runs.get(key)!;
     let run: PartRun | null = null;
@@ -1524,7 +1527,7 @@ export function archicadPlacedObjects(
     const u: Vec = [dir.x * a2 * sx, dir.y * a2 * sx, 0];
     const v: Vec = [n.x * b2, n.y * b2, 0];
     const category = categoryOf(o.layer);
-    const run = runOf(o, objectRunKey(o));
+    const run = runOf(o, () => objectRunKey(o));
     // a grid line's marker whose script is in Archicad's own library: its line and bubbles drawn from its parameters
     const grid = !run ? gridMarker(o, PLAN_SCALE) : null;
     if (grid) {
@@ -1621,7 +1624,7 @@ export function archicadObjects(
   // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
   const panelPart = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => [o.owner!.guid, o]));
   const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, panelPart, (own, corners, seg, storey) => {
-    const ownRun = corners ? runOf(own, objectRunKey(own)) : null;
+    const ownRun = corners ? runOf(own, () => objectRunKey(own)) : null;
     const ownBodies = ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
     if (!ownBodies.length) return null;
     return { storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies };
@@ -1958,7 +1961,7 @@ export function archicadDrafting(
     for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, outlineAttrs);
     // its stamp's plan symbol where the stamp draws one, else the zone's name, number and area
     const stamp = z.stamp ? stamps.get(z.stamp) : undefined;
-    const run = stamp ? runOf(stamp, objectRunKey(stamp)) : null;
+    const run = stamp ? runOf(stamp, () => objectRunKey(stamp)) : null;
     const symbol = stamp && run ? partPlan(run, objectFrame(stamp, [stamp.position.x * M, stamp.position.y * M, 0], run), planLook) : [];
     for (const it of symbol) out.put(categoryOf(stamp!.layer), it.shape, it.attrs);
     if (symbol.some((it) => it.shape.kind === "text")) continue;
@@ -1974,7 +1977,7 @@ export function archicadDrafting(
     if (!out) continue;
     const category = categoryOf(o.layer);
     const corner: Vec = [o.position.x * M, o.position.y * M, 0];
-    const run = runOf(o, objectRunKey(o));
+    const run = runOf(o, () => objectRunKey(o));
     const symbol = run ? partPlan(run, objectFrame(o, corner, run), planLook) : [];
     const grid = !run ? gridMarker(o, out.scale) : null;
     if (symbol.length) for (const it of symbol) out.put(category, it.shape, it.attrs);

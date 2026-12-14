@@ -88,11 +88,21 @@ fn param_ci<'a>(o: &'a Value, name: &str) -> R<&'a Value> {
     let want = crate::jsx::lower_str(&name);
     for q in params_of(o)? {
         let n = q.get("name").as_str().ok_or_else(|| handover("a parameter name of another type"))?;
-        if crate::jsx::lower_str(&n) == want {
+        if lower_eq(n, &want) {
             return Ok(q.get("value"));
         }
     }
     Ok(&UNDEFINED)
+}
+
+/// `s.toLowerCase() === want` for a `want` already lowered: an ASCII name is folded in place (its lower case is its ASCII
+/// lower case), so the parameters of a part are not each copied for a lookup; any other name goes through jsx's toLowerCase.
+fn lower_eq(s: &str, want: &str) -> bool {
+    if s.is_ascii() {
+        s.eq_ignore_ascii_case(want)
+    } else {
+        crate::jsx::lower_str(s) == want
+    }
 }
 
 /// `o.params.find(q => q.name === name)?.value` (sectionMarkShapes' lookup, which is exact).
