@@ -41,13 +41,29 @@ impl Lines {
         }
     }
 
-    /// One entity line, `#n=` then what `f` writes, then `;` and the newline; its text is counted as it is written.
+    /// One entity line, `#n=` then what `f` writes, then `;` and the newline; its text is counted as it is written. The
+    /// line's start and end are calls (`open`, `close`), not inlined into each entity's code: the writer adds some sixty
+    /// kinds of entity, and V8 compiles a function whole on its first call, so a first export compiles less.
+    #[inline(always)]
     fn entity(&mut self, n: usize, f: impl FnOnce(&mut String)) {
+        let start = self.open(n);
+        f(&mut self.cur);
+        self.close(start);
+    }
+
+    /// Starts entity n's line, `#n=`: where it starts.
+    #[inline(never)]
+    fn open(&mut self, n: usize) -> usize {
         let start = self.cur.len();
         self.cur.push('#');
         put_int(&mut self.cur, n);
         self.cur.push('=');
-        f(&mut self.cur);
+        start
+    }
+
+    /// Ends the line begun at `start`: `;` and the newline, counted.
+    #[inline(never)]
+    fn close(&mut self, start: usize) {
         self.cur.push_str(";\n");
         self.chars += utf16_len(&self.cur[start..self.cur.len() - 1]) + 1;
         self.pending = true;
@@ -276,6 +292,8 @@ struct Config<'a> {
     w: &'a mut Writer,
 }
 
+/// Its own function (AP203 only), so an AP214 or AP242 export doesn't compile it.
+#[inline(never)]
 fn configuration(c: Config) {
     let w = c.w;
     let p = w.add_str("PERSON('Rodeo',$,'Rodeo',$,$,$)");

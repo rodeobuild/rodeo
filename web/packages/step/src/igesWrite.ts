@@ -101,13 +101,22 @@ export function moduleWritesIges(floats: number): boolean {
  */
 export function exportIges(model: Model3D, trimmed: boolean, base: string, now = new Date()): IgesExport {
   if (wasm.inUse() && moduleWritesIges(stepModelSize(model).floats)) {
-    const out = wasm.call(51, [gatherModel(model), trimmed, base, now.getTime()]);
-    if (out !== NO_WASM) {
-      const o = out as { parts: string[]; solids: number; surfaces: number; faces: number };
-      return { parts: o.parts, get text() { return o.parts.join(""); }, solids: o.solids, surfaces: o.surfaces, faces: o.faces };
-    }
+    const out = exportIgesWasm(model, trimmed, base, now);
+    if (out !== NO_WASM) return out;
   }
   return exportIgesTs(model, trimmed, base, now);
+}
+
+/**
+ * exportIges written by step.wasm whatever the model's size (op 51, the model gathered as plain data by gatherModel), or
+ * NO_WASM when no module is in use or it handed the model back.
+ */
+export function exportIgesWasm(model: Model3D, trimmed: boolean, base: string, now: Date): IgesExport | typeof NO_WASM {
+  if (!wasm.inUse()) return NO_WASM;
+  const out = wasm.call(51, [gatherModel(model), trimmed, base, now.getTime()]);
+  if (out === NO_WASM) return NO_WASM;
+  const o = out as { parts: string[]; solids: number; surfaces: number; faces: number };
+  return { parts: o.parts, get text() { return o.parts.join(""); }, solids: o.solids, surfaces: o.surfaces, faces: o.faces };
 }
 
 /** exportIges in the TypeScript alone (the writer the route falls back to; igesExportRoute.check.ts compares the two). */

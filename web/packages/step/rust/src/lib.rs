@@ -50,7 +50,34 @@ fn bounds_value(b: Option<Bounds>) -> Value {
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 is the body of [bytes, batch]; 10 to 19 are probes of
 /// stepLayers.ts and stepTessellated.ts, each taking the STEP text (or the numbers) and giving what the TypeScript gives.
+/// The writers (50, 51) are called from here and the rest from `call_rest`, each its own function: V8 compiles a function
+/// whole the first time it runs, so a first export compiles only the dispatch and its writer, not every other op's code
+/// inlined into one function (25 KB of it; a fresh export of one box 0.4 ms sooner).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        50 => write_step_op(&input),
+        51 => write_iges_op(&input),
+        _ => call_rest(op, input),
+    }
+}
+
+/// exportStep: [model (write.ts's gatherModel), trimmed, title, now (ms), version] (write.rs)
+#[inline(never)]
+fn write_step_op(input: &Value) -> Result<Value, String> {
+    let model = write::model_of(input.at(0))?;
+    write::export_step(&model, matches!(input.at(1), Value::Bool(true)), str_of(input.at(2))?, num_of(input.at(3))?, str_of(input.at(4))?)
+}
+
+/// exportIges: [model, trimmed, base, now (ms)] (write_iges.rs)
+#[inline(never)]
+fn write_iges_op(input: &Value) -> Result<Value, String> {
+    let model = write::model_of(input.at(0))?;
+    write_iges::export_iges(&model, matches!(input.at(1), Value::Bool(true)), str_of(input.at(2))?, num_of(input.at(3))?)
+}
+
+/// Every operation but the writers.
+#[inline(never)]
+fn call_rest(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => body::step_body_value(input.at(0).as_bytes().unwrap_or(&[]), input.at(1).as_f64().unwrap_or(f64::NAN)),
         // readShapes' text side for one STEP batch: [bytes, shapes] (batch.rs)
@@ -269,16 +296,6 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         40..=46 => pmi::probe(op, &input),
         // savedViewsOf, shownInOf and pmiClassesOf (views.rs)
         47..=49 => views::probe(op, &input),
-        // exportStep: [model (write.ts's gatherModel), trimmed, title, now (ms), version] (write.rs)
-        50 => {
-            let model = write::model_of(input.at(0))?;
-            write::export_step(&model, matches!(input.at(1), Value::Bool(true)), str_of(input.at(2))?, num_of(input.at(3))?, str_of(input.at(4))?)
-        }
-        // exportIges: [model, trimmed, base, now (ms)] (write_iges.rs)
-        51 => {
-            let model = write::model_of(input.at(0))?;
-            write_iges::export_iges(&model, matches!(input.at(1), Value::Bool(true)), str_of(input.at(2))?, num_of(input.at(3))?)
-        }
         // probes of bodies.ts: objectBodies of [pieces] (pieces as { color, triangles }): { pts, bodies, colours } as the TypeScript gives them
         52 => {
             let mut pieces = Vec::new();

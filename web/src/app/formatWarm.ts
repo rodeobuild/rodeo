@@ -10,7 +10,9 @@
 // sample): a one-line DXF 0.09 ms warmed against 4.96 cold and the TypeScript's 1.16; one KML triangle 0.07 against 1.57
 // and 0.20. GeoJSON in Node 22 (fresh processes, geojsonRoute.check.ts): 10 features 0.25 ms warmed against 0.89 cold
 // and read.ts's 0.92. CityJSON goes to its module at every size, warm or not; warming takes its first call on a small
-// file from 4.5 ms to 0.24 (read.ts 9.7).
+// file from 4.5 ms to 0.24 (read.ts 9.7). STEP and IGES share step.wasm and one warm-up (write.ts), run while
+// either export asks its options: one box 0.1 ms warmed against the TypeScript's 1.4 (STEP) and 0.2 against 2.0 (IGES);
+// unwarmed, the module only wins from 20,000 and 12,000 mesh numbers.
 
 import type { WasmSlot } from "@rodeo.build/format";
 import { withWasm } from "./formatWasm.ts";
@@ -25,6 +27,8 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   ply: () => import("@rodeo.build/ply"),
   geojson: () => import("@rodeo.build/geojson"),
   cityjson: () => import("@rodeo.build/cityjson"),
+  // the STEP and IGES writers (one module, one warm-up: write.ts)
+  step: () => import("@rodeo.build/step"),
 };
 
 /** The package each file extension is read by, for the formats PACKAGES warms. */

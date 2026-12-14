@@ -259,13 +259,13 @@ async function model3dBytes(
       return skp.bytes;
     }
     case "step": {
-      const { exportStep } = await import("@rodeo.build/step/write");
+      const [{ exportStep }] = await Promise.all([import("@rodeo.build/step/write"), withWasm(import("@rodeo.build/step"), "step")]);
       const stepVersion = version as import("@rodeo.build/step/write").StepVersion | undefined;
       if (stepVersion === "ap203") notes.push("AP203 has no colours or layers: the solids are written without them");
       return encodeParts(exportStep(scene3d.modelOf(doc, set), false, baseOf(name), undefined, stepVersion).parts);
     }
     case "iges": {
-      const { exportIges } = await import("@rodeo.build/step/igesWrite");
+      const [{ exportIges }] = await Promise.all([import("@rodeo.build/step/igesWrite"), withWasm(import("@rodeo.build/step"), "step")]);
       return encodeParts(exportIges(scene3d.modelOf(doc, set), false, baseOf(name)).parts);
     }
     case "usdz": {
