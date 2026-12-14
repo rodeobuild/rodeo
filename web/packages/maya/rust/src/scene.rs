@@ -4,6 +4,30 @@
 
 use rodeo_format::js;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// FNV-1a, for the scene's indexes of short texts (names, paths, attribute keys): far cheaper than SipHash on them.
+#[derive(Default)]
+pub struct Fnv(u64);
+
+impl Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
+        for &b in bytes {
+            h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+        }
+        self.0 = h;
+    }
+}
+
+/// A HashMap keyed by FNV-1a. It only ever looks things up: nothing is built by iterating one.
+pub type FnvMap<K, V> = HashMap<K, V, BuildHasherDefault<Fnv>>;
+
+/// Up to this many attributes a node's are found by comparing keys; past it, by an index built then.
+const ATTRS_SCANNED: usize = 12;
 
 /// One value of an attribute: a number, or a word or string.
 #[derive(Clone, Debug, PartialEq)]
@@ -30,14 +54,24 @@ pub struct MayaNode {
     pub parents: Vec<String>,
     /// attributes by name, in the order they were first added
     pub attrs: Vec<(String, Vec<MayaAttr>)>,
-    attr_index: HashMap<String, usize>,
+    /// the attributes' places by key, once there are more than ATTRS_SCANNED (empty until then)
+    attr_index: FnvMap<String, usize>,
 }
 
 impl MayaNode {
+    /// Where the attribute with this key is in `attrs`.
+    fn attr_at(&self, key: &str) -> Option<usize> {
+        if self.attrs.len() <= ATTRS_SCANNED {
+            self.attrs.iter().position(|(k, _)| k == key)
+        } else {
+            self.attr_index.get(key).copied()
+        }
+    }
+
     /// The attribute pieces with this key (empty when the file does not set it).
     pub fn pieces(&self, key: &str) -> &[MayaAttr] {
-        match self.attr_index.get(key) {
-            Some(&i) => &self.attrs[i].1,
+        match self.attr_at(key) {
+            Some(i) => &self.attrs[i].1,
             None => &[],
         }
     }
@@ -52,6 +86,8 @@ pub struct Units {
 
 #[derive(Clone, Debug, Default)]
 pub struct Scene {
+    /// "binary" for a Maya binary file, "ascii" for the rest (the TypeScript's `format`)
+    pub binary: bool,
     /// the Maya version the header names
     pub version: Option<String>,
     /// the file's own fileInfo key and value pairs, in order
@@ -59,12 +95,16 @@ pub struct Scene {
     pub units: Units,
     /// the nodes, in the order the file made them
     pub nodes: Vec<MayaNode>,
-    path_index: HashMap<String, usize>,
-    by_name: HashMap<String, Vec<usize>>,
+    path_index: FnvMap<String, usize>,
+    /// the first node made with each short name (findNode reads only the first of byName's list)
+    by_name: FnvMap<String, usize>,
     /// plug connections: (source plug, destination plug)
     pub connections: Vec<(String, String)>,
     pub references: Vec<String>,
     pub requires: Vec<String>,
+    /// commands and chunks the reader does not read, by name, with how many, in the order first counted
+    pub unread: Vec<(String, f64)>,
+    unread_index: FnvMap<String, usize>,
     pub warnings: Vec<String>,
 }
 
@@ -156,7 +196,7 @@ impl Scene {
                 return Some(i);
             }
         }
-        self.by_name.get(short_name(name)).and_then(|v| v.first().copied())
+        self.by_name.get(short_name(name)).copied()
     }
 
     /// `createNodeAt`: makes a node under a parent (or at the top), at the path its parent and name give; a node
@@ -189,10 +229,12 @@ impl Scene {
             path: path.clone(),
             parents,
             attrs: Vec::new(),
-            attr_index: HashMap::new(),
+            attr_index: FnvMap::default(),
         });
         self.path_index.insert(path, idx);
-        self.by_name.entry(short.to_string()).or_default().push(idx);
+        if !self.by_name.contains_key(short) {
+            self.by_name.insert(short.to_string(), idx);
+        }
         idx
     }
 
@@ -207,16 +249,51 @@ impl Scene {
         self.create_node_at(name, type_, None)
     }
 
+    /// `countUnread`: counts one thing the reader did not read.
+    pub fn count_unread(&mut self, what: &str) {
+        match self.unread_index.get(what) {
+            Some(&i) => self.unread[i].1 += 1.0,
+            None => {
+                self.unread_index.insert(what.to_string(), self.unread.len());
+                self.unread.push((what.to_string(), 1.0));
+            }
+        }
+    }
+
     /// `addAttr`: adds values to an attribute of a node (a later range is added after the earlier ones).
     pub fn add_attr(&mut self, node: usize, path: &str, values: Vec<MayaValue>) {
         let (key, start) = attr_key(path);
+        self.insert_attr(node, key, start, values);
+    }
+
+    /// Adds a node as a scene the TypeScript made holds it (flat.rs's scene_from_flat): at its path, the first of its
+    /// name unless one came before, nothing looked up or merged.
+    pub fn push_node(&mut self, type_: String, name: String, path: String, parents: Vec<String>) -> usize {
+        let idx = self.nodes.len();
+        if !self.by_name.contains_key(name.as_str()) {
+            self.by_name.insert(name.clone(), idx);
+        }
+        self.path_index.insert(path.clone(), idx);
+        self.nodes.push(MayaNode { type_, name, path, parents, attrs: Vec::new(), attr_index: FnvMap::default() });
+        idx
+    }
+
+    /// Adds one piece to a node's attribute `key` (after the attribute's earlier pieces).
+    pub fn insert_attr(&mut self, node: usize, key: &str, start: Option<f64>, values: Vec<MayaValue>) {
         let n = &mut self.nodes[node];
-        let i = match n.attr_index.get(key) {
-            Some(&i) => i,
+        let i = match n.attr_at(key) {
+            Some(i) => i,
             None => {
                 n.attrs.push((key.to_string(), Vec::new()));
                 let i = n.attrs.len() - 1;
-                n.attr_index.insert(key.to_string(), i);
+                if i == ATTRS_SCANNED {
+                    // past the scanned few: index them all from now on
+                    for (j, (k, _)) in n.attrs.iter().enumerate() {
+                        n.attr_index.insert(k.clone(), j);
+                    }
+                } else if i > ATTRS_SCANNED {
+                    n.attr_index.insert(key.to_string(), i);
+                }
                 i
             }
         };

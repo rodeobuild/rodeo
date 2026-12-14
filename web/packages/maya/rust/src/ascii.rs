@@ -2,8 +2,8 @@
 //! UTF-16 units, but every delimiter is ASCII, so the bytes give the same statements and the same text). A
 //! statement ends at a `;` outside a string; a `//` line outside a statement is a comment, and the comment lines
 //! before a file's first statement are its header. The commands are createNode, setAttr, connectAttr, parent,
-//! select -ne, currentUnit, requires, fileInfo and file; any other command is not read (and not counted: the
-//! TypeScript's `unread` is never part of its model).
+//! select -ne, currentUnit, requires, fileInfo and file; any other command is not read, and counted in the scene's
+//! `unread` as the TypeScript counts it (mayaSceneOf gives it; the model never reads it).
 
 use crate::scene::{short_name, MayaValue, Scene};
 use rodeo_format::js;
@@ -49,9 +49,18 @@ fn quoted<'a>(text: &'a str, i: &mut usize) -> Cow<'a, str> {
                 }
             }
         } else {
-            let ch = text[k..].chars().next().unwrap_or('\u{fffd}');
-            s.push(ch);
-            k += ch.len_utf8();
+            // the run up to the next quote or backslash, whole (both are ASCII, so the run ends on a character)
+            let run = k;
+            while k < n && b[k] != b'"' && b[k] != b'\\' {
+                k += 1;
+            }
+            if k == run {
+                // a backslash that ends the text: kept as itself
+                s.push('\\');
+                k += 1;
+            } else {
+                s.push_str(&text[run..k]);
+            }
         }
     }
     *i = k + 1;
@@ -276,6 +285,8 @@ fn statement(scene: &mut Scene, current: &mut Option<usize>, args: &mut Args, wo
                     None => short_name(parent_name).to_string(),
                 };
                 scene.nodes[child].parents = vec![parent];
+            } else {
+                scene.count_unread("parent (not an instance or a move)");
             }
         }
         "select" => {
@@ -290,7 +301,7 @@ fn statement(scene: &mut Scene, current: &mut Option<usize>, args: &mut Args, wo
                 scene.references.push(rest[last].text.to_string());
             }
         }
-        _ => {}
+        _ => scene.count_unread(cmd),
     }
 }
 

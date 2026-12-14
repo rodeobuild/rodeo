@@ -1,18 +1,25 @@
-// Checks maya.wasm (the Rust in ../rust) against read.ts: the same model, or the same error, to the bit. Run from web/:
-//   npx tsx packages/maya/src/mayaWasm.check.ts </dev/null
+// Checks maya.wasm (the Rust in ../rust) against read.ts: the same model, or the same error, to the bit, from each file
+// three ways: parseMaya (operation 0); mayaSceneOf's scene (operation 1, sent flat and made into the scene by
+// mayaFlat.ts, its byName holding the very nodes of its nodes); and buildMayaModel of read.ts's scene (operation 2, the
+// scene sent flat by mayaFlat.ts's flatOfScene, probe-only). Run from web/:
+//   node --expose-gc --import tsx packages/maya/src/mayaWasm.check.ts </dev/null
 // On the files maya.check.ts builds (its ASCII scenes and its FOR4 and FOR8 binary scenes), on made-up .ma texts
 // (createNode, setAttr with every value kind, connectAttr, parent, select, primitives with random attributes, meshes
 // with face lists and tweaks), on every .ma and .mb under MAYA_SAMPLES (default: ~/Desktop/openvwx-scratch/
 // version-samples/maya; files over 100 MB are skipped and counted), on each of those and of the built binary files
-// cut short and with bytes changed, and on a 500,000-triangle plane, timed. MAYA_WASM_ROUNDS scales the made-up
-// texts and the variants (default 1). Then routing: with no module handed over, index.ts's parseMaya is read.ts's.
+// cut short and with bytes changed, on made-up binary scenes (every chunk kind the reader counts as unread too) whole,
+// cut and changed, and on a 500,000-triangle plane, timed. MAYA_WASM_ROUNDS scales the made-up texts and the variants
+// (default 1). Then scenes changed so flatOfScene must refuse them (or may send them), and routing: mayaSceneOf's gate,
+// and with no module handed over, index.ts's parseMaya and mayaSceneOf are read.ts's.
 // `npx tsx scripts/rust.ts check` makes sure maya.wasm was built from the Rust as it is.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { parseMaya as parseMayaTs } from "./read.ts";
-import { parseMaya } from "./index.ts";
+import { buildMayaModel as buildMayaModelTs, mayaSceneOf as mayaSceneOfTs, parseMaya as parseMayaTs } from "./read.ts";
+import { mayaSceneOf, mayaSceneRouted, MODULE_MIN_BYTES, parseMaya } from "./index.ts";
+import { flatOfScene, sceneOfFlat, type FlatScene } from "./mayaFlat.ts";
+import type { MayaScene } from "./mayaScene.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -46,7 +53,22 @@ function compare(file: Uint8Array, name: string): void {
   compared++;
   if ("model" in (ts as object)) models++;
   else errors++;
-  const d = differ(rust, ts);
+  // and the scene (operation 1, flat, made into the scene by mayaFlat.ts), whose byName holds the nodes of its nodes
+  const tsScene = run(() => mayaSceneOfTs(file, name));
+  const rustScene = run(() => sceneOfFlat(wasm.strict(1, [file, name]) as FlatScene));
+  const shared = (r: unknown): boolean => {
+    const s = (r as { model?: MayaScene }).model;
+    return !s || [...s.byName.values()].every((list) => list.every((n) => s.nodes.get(n.path) === n));
+  };
+  // and the model of read.ts's scene built in the module (operation 2, the scene sent flat by mayaFlat.ts)
+  const scene = (tsScene as { model?: MayaScene }).model;
+  let built = "";
+  if (scene) {
+    const flat = flatOfScene(scene);
+    if (!flat) built = "built: mayaSceneOf's scene was not sent flat";
+    else built = differ(run(() => wasm.strict(2, [flat, name])), run(() => buildMayaModelTs(scene, name)), "built");
+  }
+  const d = differ(rust, ts) || differ(rustScene, tsScene, "scene") || (shared(rustScene) ? "" : "scene: byName does not hold the nodes of nodes") || built;
   if (d) {
     variantsFailed++;
     if (!firstDiff) firstDiff = `${d}\n     in ${name} (${file.length} bytes)`;
@@ -425,6 +447,63 @@ for (const s of sampleFiles) {
   variants(bytes, s.name, 8 * rounds, /\.ma$/i.test(s.name));
 }
 for (const wide of [false, true]) variants(binaryScene(wide), wide ? "FOR8.mb" : "FOR4.mb", 300 * rounds, false);
+
+// made-up binary scenes: node groups of known and unknown type ids, every attribute chunk type and unknown ones, chunks
+// before a node's name, groups inside nodes, header chunks known and not, connections with an empty plug, SLCT and FREF
+// groups, top-level chunks that are not groups; whole, cut and changed
+function madeUpMb(): Uint8Array {
+  const wide = rand() < 0.5;
+  const { chunk, group } = writer(wide);
+  const FOR = "FOR" + (wide ? "8" : "4");
+  const LIS = "LIS" + (wide ? "8" : "4");
+  const kids: number[][] = [];
+  if (rand() < 0.9) {
+    const head: number[][] = [];
+    for (let k = int(6); k > 0; k--) {
+      const tag = pick(["VERS", "LUNI", "TUNI", "AUNI", "FINF", "PLUG", "UVER", "MADE", "CHNG", "ICON", "INFO", "OBJN", "INCL", "SYSI", "ZZZZ"]);
+      head.push(chunk(tag, tag === "FINF" || tag === "PLUG" ? str(pick(NAMES)).concat(str(pick(UNIT_POOL))) : str(pick(["2016", "cm", "deg", "film", "", "日本"]))));
+    }
+    kids.push(group(FOR, "HEAD", head));
+  }
+  const made: string[] = [];
+  for (let n = 1 + int(12); n > 0; n--) {
+    const r = rand();
+    if (r < 0.65) {
+      const form = pick(["XFRM", "DMSH", "PCUB", "RBLN", "SHAD", "PPLN", "LMBT", "ZQQQ", "Maya", "SLCT", "CONS"]);
+      const body: number[][] = [];
+      if (rand() < 0.15) body.push(chunk(pick(["DBLE", "FLT3"]), [...str("t"), 0, ...f64(1)]));
+      if (rand() < 0.9) {
+        const name = pick(NAMES);
+        made.push(name);
+        body.push(chunk("CREA", [0, ...str(rand() < 0.05 ? "" : name), ...(rand() < 0.4 && made.length ? str(pick(made)) : [])]));
+      }
+      for (let a = int(6); a > 0; a--) {
+        const tag = pick(["DBLE", "DBL2", "DBL3", "CMPD", "FLT2", "FLT3", "STR ", "FLGS", "ATTR", "SLCT", "MESH", "INT3"]);
+        const name = pick(ATTRS);
+        const vals = tag === "STR " ? str(pick(NAMES)) : tag.startsWith("FLT") ? Array.from({ length: int(4) }, () => f32(rand() * 9 - 3)).flat() : Array.from({ length: int(4) }, () => f64(rand() < 0.1 ? NaN : rand() * 9 - 3)).flat();
+        body.push(chunk(tag, [...str(rand() < 0.05 ? "" : name), 0x20, ...vals, ...(rand() < 0.2 ? [1, 2, 3] : [])]));
+      }
+      if (rand() < 0.1) body.push(group(FOR, "XFRM", [chunk("CREA", [0, ...str("inner")])]));
+      kids.push(group(FOR, form, body));
+    } else if (r < 0.8) {
+      const conns: number[][] = [];
+      for (let c = 1 + int(4); c > 0; c--) conns.push(chunk(pick(["CWFL", "CONN"]), [0, ...str(rand() < 0.1 ? "" : `${pick(NAMES)}.out`), ...str(rand() < 0.1 ? "" : `${pick(NAMES)}.i`)]));
+      kids.push(rand() < 0.5 ? group(LIS, "CONS", [group(FOR, "CONN", conns)]) : group(FOR, "CONN", conns));
+    } else if (r < 0.9) {
+      kids.push(group(FOR, "SLCT", [chunk("SLCT", [...new TextEncoder().encode(pick(NAMES)), 0, 0]), chunk("DBL3", [...str("t"), 0x20, ...f64(1), ...f64(2), ...f64(3)]), chunk("FLGS", [0])]));
+    } else if (r < 0.95) {
+      kids.push(group(FOR, "FREF", [chunk(pick(["FREF", "FRDI", "XXXX"]), str(`ref/${pick(NAMES)}.mb`))]));
+    } else {
+      kids.push(chunk(pick(["PLUG", "ZZZZ"]), str("x")));
+    }
+  }
+  return new Uint8Array(group(FOR, "Maya", kids));
+}
+for (let k = 0; k < 600 * rounds; k++) {
+  const file = madeUpMb();
+  compare(file, `made-up ${k}.mb`);
+  variants(file, `made-up ${k}.mb`, 2, false);
+}
 check(variantsFailed === 0, `the samples and the built binary files, cut and changed, read the same (${compared.toLocaleString("en")} read so far)${firstDiff ? `: ${firstDiff}` : ""}`);
 firstDiff = "";
 variantsFailed = 0;
@@ -462,9 +541,51 @@ if (biggest) {
   console.log(`     the biggest sample (${biggest.name}, ${biggest.size.toLocaleString("en")} bytes): TypeScript ${tsMs.toFixed(1)} ms, maya.wasm ${rustMs.toFixed(1)} ms`);
 }
 
+// ---- scenes not as mayaSceneOf makes them --------------------------------------------------------------------------
+
+// flatOfScene refuses what the module could not be handed as it is (operation 2 would read it otherwise than read.ts),
+// and sends a scene changed in ways the module reads alike
+{
+  const fresh = (): MayaScene => mayaSceneOfTs(enc(fixedAscii[0]!), "x.ma");
+  const first = (s: MayaScene) => [...s.nodes.values()][0]!;
+  const changes: [string, (s: MayaScene) => void, boolean][] = [
+    ["a node keyed other than by its path", (s) => { const n = first(s); s.nodes.delete(n.path); s.nodes.set("|elsewhere", n); }, false],
+    ["byName naming a node that is not the first of its name", (s) => { const n = first(s); s.byName.set(n.name, [{ ...n }]); }, false],
+    ["byName missing a name", (s) => { s.byName.delete(first(s).name); }, false],
+    ["a value that is neither a number nor a text", (s) => { [...first(s).attrs.values()][0]![0]!.values.push(true as unknown as number); }, false],
+    ["a NaN start", (s) => { [...first(s).attrs.values()][0]![0]!.start = NaN; }, false],
+    ["an undefined linear unit", (s) => { (s.units as { linear: unknown }).linear = undefined; }, false],
+    ["a byName entry with no nodes", (s) => { s.byName.set("nobody", []); }, true],
+    ["an undefined angle unit", (s) => { (s.units as { angle: unknown }).angle = undefined; }, true],
+    ["a warning and a reference added", (s) => { s.warnings.push("w"); s.references.push("r.ma"); }, true],
+  ];
+  for (const [what, change, sent] of changes) {
+    const s = fresh();
+    change(s);
+    const flat = flatOfScene(s);
+    const ok = sent ? flat !== null && differ(run(() => wasm.strict(2, [flat, "x.ma"])), run(() => buildMayaModelTs(s, "x.ma"))) === "" : flat === null;
+    check(ok, `${what}: ${sent ? "sent, and built as read.ts builds it" : "not sent"}`);
+  }
+}
+
 // ---- routing ---------------------------------------------------------------------------------------------------------
 
+{
+  const small = enc(fixedAscii[0]!);
+  check(!mayaSceneRouted(small) && differ(mayaSceneOf(small, "x.ma"), mayaSceneOfTs(small, "x.ma")) === "", "mayaSceneOf reads a file under the gate in read.ts");
+  const big = enc(`//Maya ASCII 2024 scene\n${"createNode transform -n \"t\";\n\tsetAttr \".t\" -type \"double3\" 1 2 3 ;\n".repeat(5000)}`);
+  check(mayaSceneRouted(big) && differ(mayaSceneOf(big, "x.ma"), mayaSceneOfTs(big, "x.ma")) === "", `mayaSceneOf reads ASCII of ${MODULE_MIN_BYTES.toLocaleString("en")} bytes and more in the module, to read.ts's scene`);
+  const bin = binaryScene(true);
+  const bigBin = new Uint8Array(MODULE_MIN_BYTES + bin.length);
+  bigBin.set(bin);
+  check(!mayaSceneRouted(bigBin), "mayaSceneOf reads a binary file in read.ts whatever its size");
+}
+
 await wasm.use(null);
+{
+  const big = enc(`//Maya ASCII 2024 scene\n${"createNode transform -n \"t\";\n".repeat(10000)}`);
+  check(differ(mayaSceneOf(big, "x.ma"), mayaSceneOfTs(big, "x.ma")) === "", "with no module, index.ts's mayaSceneOf is read.ts's");
+}
 {
   const text = enc(fixedAscii[0]!);
   check(wasm.call(0, [text, "x.ma"]) === NO_WASM && !wasm.inUse(), "with no module handed over, the slot gives NO_WASM");

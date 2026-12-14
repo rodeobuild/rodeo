@@ -35,7 +35,7 @@ four kinds:
   steps around those engines are already routed where it pays: rhino 0–3, 42, 48; ifc 30, 31; step 0, 1, 55; rvt 2–4,
   45; mcad 0, 3.
 - **Fallback-only readers.** These run only when no module is in use, because the routed parser does the same work:
-  fbx `fbxRecords`, maya `mayaSceneOf` and `buildMayaModel`, allplan `allplanModel`, jt `readJtFile` and
+  fbx `fbxRecords`, maya `buildMayaModel` (op 2 since 2026-12-14, probe-only), allplan `allplanModel`, jt `readJtFile` and
   `readTriStripJt8`, and sh3d `yUpModel`.
 - **Light loops that would lose to the copy in.** These do less work than the copy into the module would cost:
   worksheet `formattedRows` (one pass over the cells before op 12), collada `colladaModelOf` (the model op 4 writes
@@ -328,8 +328,8 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | max | `maxRelease` | routed | op 2 | yes | Release from the summary stream. |
 | max | `readMax` | routed | op 0 | yes (earcut in TS fallback) | Whole reader in Rust. |
 | max | `scanMax` | routed | op 1 | yes | Scan of the streams. |
-| maya | `buildMayaModel` | TypeScript only | - | Yes | Scene to MeshFile; fallback only. |
-| maya | `mayaSceneOf` | TypeScript only | - | Yes | Whole .ma or .mb parse to a scene; fallback only. |
+| maya | `buildMayaModel` | rust, not routed | 2 (probe) | Yes | Scene to MeshFile. Op 2 builds the model of a scene sent in flat (mayaFlat.ts `flatOfScene`, null for a scene not as mayaSceneOf makes one), checked to the bit in mayaWasm.check.ts. Kept in TS on measurement (2026-12-14, fresh processes, warm best / first median of 3, TS against module): sending the scene in costs about what read.ts takes to build (300 × 300 stored mesh: flatOfScene 23 ms, read.ts's whole build 46); 73 KB grid 0.68 / 3.1 against 1.35 / 6.3; 892 KB grid 5.8 / 15 against 9.2 / 25; 8.8 MB grid 46 / 72 against 105 / 152; 1,000 primitive nodes 11.0 / 22.0 against 9.9 / 21.6; 10,000 primitive nodes 105 / 130 against 84 / 134 (warm wins only where the work is generating primitives, and no first call wins). parseMaya's op 0 does the whole read and build in Rust. |
+| maya | `mayaSceneOf` | routed (ASCII from 200,000 bytes) | 1 | Yes | The scene sent flat (flat.rs: texts once, nodes, attributes and connections as u32 and f64 arrays), made into read.ts's MayaScene by mayaFlat.ts `sceneOfFlat` (byName shares the node objects). Gate `MODULE_MIN_BYTES` from mayaRoute.check.ts (2026-12-14, fresh processes): routed inputs win first and warm (209 KB grid 9.2 / 3.1 ms against 11.5 / 6.6; 2.7 MB of scripts 23 / 8.8 against 50 / 34; 8.8 MB grid 177 / 103 against 293 / 258; 4.6 MB of 10,000 nodes 80 / 44 against 111 / 93). Below it script-heavy text loses the first call (100 KB 3.8 against 2.8). Binary .mb stays TS at every size (20,000 nodes 37 against 33 warm, 61 against 35 first: building the scene's strings and indexes in Rust costs about read.ts's whole read). No editor caller, so no warm-up. |
 | maya | `maya (const)` | routed | 0 | Yes |  |
 | maya | `parseMaya` | routed | 0 | Yes | TS fallback. |
 | mcad | `answerNative` | TypeScript only | none | no: loads cadmpeg through the passed loader | async. Dispatcher for the worker's request. |

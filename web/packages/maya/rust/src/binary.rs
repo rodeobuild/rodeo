@@ -32,7 +32,9 @@ pub struct Reader<'a> {
 
 impl<'a> Reader<'a> {
     fn new(b: &'a [u8], wide: bool) -> Reader<'a> {
-        Reader { b, wide, scene: Scene::new() }
+        let mut scene = Scene::new();
+        scene.binary = true;
+        Reader { b, wide, scene }
     }
 
     fn len(&self) -> u64 {
@@ -136,6 +138,8 @@ impl<'a> Reader<'a> {
                 } else {
                     self.top_children(c.d0 + 4, c.d0 + c.size)?;
                 }
+            } else {
+                self.scene.count_unread(&format!("top-level {} chunk", js::latin1(&c.tag)));
             }
             pos = c.next;
         }
@@ -201,7 +205,8 @@ impl<'a> Reader<'a> {
                     let (v, _) = self.cstring(next, d0 + sz);
                     self.scene.requires.push(format!("{p} {v}"));
                 }
-                _ => {}
+                b"UVER" | b"MADE" | b"CHNG" | b"ICON" | b"INFO" | b"OBJN" | b"INCL" => {}
+                _ => self.scene.count_unread(&format!("header {} chunk", js::latin1(&c.tag))),
             }
             pos = c.next;
         }
@@ -217,6 +222,8 @@ impl<'a> Reader<'a> {
             let (dst, _) = self.cstring(next, e);
             if !src.is_empty() && !dst.is_empty() {
                 self.scene.connections.push((src, dst));
+            } else {
+                self.scene.count_unread(&format!("connection {} chunk", js::latin1(&c.tag)));
             }
             pos = c.next;
         }
@@ -260,6 +267,7 @@ impl<'a> Reader<'a> {
         while let Some(c) = self.child(pos, end)? {
             pos = c.next;
             if c.group {
+                self.scene.count_unread(&format!("group inside a {type_} node"));
                 continue;
             }
             if &c.tag == b"CREA" {
@@ -277,6 +285,8 @@ impl<'a> Reader<'a> {
             }
             if let Some(node) = cur {
                 self.attribute(node, &c.tag, c.d0, c.size)?;
+            } else {
+                self.scene.count_unread(&format!("{} chunk before a {type_} node's name", js::latin1(&c.tag)));
             }
         }
         Ok(())
@@ -311,7 +321,10 @@ impl<'a> Reader<'a> {
                 let (text, _) = self.cstring(values_at, end);
                 values.push(MayaValue::Str(text));
             }
-            _ => return Ok(()),
+            _ => {
+                self.scene.count_unread(&format!("attribute chunk {}", js::latin1(tag)));
+                return Ok(());
+            }
         }
         self.scene.add_attr(node, &name, values);
         Ok(())
