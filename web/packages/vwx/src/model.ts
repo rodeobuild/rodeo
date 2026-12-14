@@ -2342,7 +2342,8 @@ export class Model implements VwxDocument {
     if (kind === "pdf") wasm.call(EXPORT_PDF_OP, [held.id, units, { version: "1.6" }] as never);
     // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
     // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
-    else if (kind === "dxf") wasm.call(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this) }, false] as never);
+    // the resource list (this.resources(), which the collation ranks read) is built here too, so the first export does not build it
+    else if (kind === "dxf") wasm.call(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false] as never);
     else if (kind === "svg") wasm.call(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
     else wasm.call(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
   }
