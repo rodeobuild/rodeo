@@ -879,6 +879,28 @@ value at 90 to 126 MB of records and 14 to 54 MB under it below. The module's ow
 was reused); it is under wasm.ts's 1 GB at every size the limit lets in. Node's process settles within 4 MB of
 the one value or lower at every size (1,373 against 1,500 MB at 126 MB of records).
 
+The same in WebKit (JavaScriptCore, as in Safari and the desktop app's Tauri shell): Playwright's WebKit 26.0
+(webkit-2227, driven by playwright-core 1.57), the same drawings and pages, the timer there 1 ms. Open, ms first / warm,
+median of 5 fresh browsers; then the web content process's RSS in MB after the copy / after the held exports (median of
+3 fresh browsers, 7 at 110 MB; WebKit has no forced collection, so its runs spread by up to 250 MB), and the module's
+memory after the exports (as in Chromium):
+
+| Drawing (records, MB of records) | open: one value | open: 4 MB pieces | open: now | RSS: one value | RSS: 4 MB pieces | RSS: now |
+|---|---|---|---|---|---|---|
+| Ladybug install (718, 0.5) | 1 / 0 | 1 / 0 | 1 / 0 | | | |
+| bedlam floor plan (35,142, 23.8) | 14 / 9 | 9 / 4 | 10 / 4 | 506 / 573 | 441 / 525 | 443 / 527 |
+| made-up (71,274, 40.5) | 23 / 15 | 15 / 12 | 16 / 8 | 757 / 887 | 624 / 784 | 648 / 817 |
+| Ladybug sample (147,423, 49.1) | 25 / 24 | 22 / 22 | 24 / 21 | 1,031 / 1,068 | 933 / 1,003 | 903 / 971 |
+| made-up (121,258, 64.8) | 34 / 29 | 22 / 21 | 24 / 22 | 1,170 / 1,375 | 979 / 1,237 | 994 / 1,256 |
+| made-up (178,637, 90.9) | 46 / 40 | 31 / 32 | 30 / 33 | 1,310 / 1,552 | 1,189 / 1,502 | 1,154 / 1,510 |
+| made-up (219,322, 110.4) | | | | 1,571 / 1,858 | 1,445 / 1,877 | 1,447 / 1,835 |
+| made-up (255,751, 126.4) | 61 / 56 | 37 / 44 | 45 / 47 | 1,669 / 2,066 | 1,543 / 2,072 | 1,541 / 2,064 |
+
+No size opens slower or settles bigger than the one value in WebKit, so both engines take the same rule. WebKit holds
+the same module memory as Chromium (the allocator's), and its page settles higher in all three ways (it collects
+later); the scratch the copy lets go of mattered less there (4 MB pieces were already under the one value but at
+110 and 126 MB, by 6 to 19 MB). Every export matched the one value's (CRC).
+
 The lever left for the biggest drawings is a smaller need in the module (the object index's Obj trees, about 1.8 KB an
 object) or a copy made for one export and let go after it where the TypeScript is slow (the private 170 MB sample: a
 41 ms copy and 7.6 s against 11.4).
