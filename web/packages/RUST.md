@@ -184,6 +184,11 @@ your crate.
    times every Marionette read warmed, warmed then edited (the tree dropped) and unwarmed in fresh processes, and
    RUST-COVERAGE.md's vwx section has the numbers. Warmed gates on 2026-12-14: marionetteNodes from 4,000 records,
    marionetteNodeAt from 25,000, marionetteWires and marionetteNetworks from 10 nodes (100 unwarmed or after an edit).
+   An edit sends the module only the records it changed (op 705) and drops its tree; the editor follows the drawing's
+   edits and, once none has come for 500 ms, builds the tree again in an idle moment with room for it (warmDrawingReads,
+   for any drawing the module holds, so the held exports and recalculateWorksheets find it built too). held_doc.rs keeps
+   the tree an edit lets go of, with the records the edit took out, until the next build frees it, so the edit never
+   pays for freeing it.
 
    What the module gives back has to become JavaScript objects on the other side, and that costs about as much as
    the TypeScript spends making them. A reader whose work is mostly making many small objects from little parsing (a

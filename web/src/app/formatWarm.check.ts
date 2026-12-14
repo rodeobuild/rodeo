@@ -7,7 +7,9 @@
 // floor) and to the TypeScript before, with the same answer. vwx's warm-up (warm.ts: its made-up drawing held and read)
 // answers on a worker's instance, and marionette.ts's gates (moduleReadsNodes, moduleReadsWires) send a drawing of 12
 // nodes and 4,000 rectangles to the TypeScript while the module is cold, to it once warm with the drawing's tree built,
-// and to the TypeScript again once an edit drops the tree, with the same answers. Run from web/:
+// to the TypeScript again once an edit drops the tree, and to the module again once the tree is built again (the idle
+// rebuild warmDrawingReads makes after edits), with the same answers; the module keeps its copy in step through edits
+// and undo, its tree let go and built again each time. Run from web/:
 //   node --import tsx src/app/formatWarm.check.ts
 
 import { readFileSync } from "node:fs";
@@ -39,6 +41,7 @@ import { formattedRows as formattedRowsTs } from "../../packages/worksheet/src/x
 import { wasm as vwxWasm } from "@rodeo.build/vwx/warm";
 import { Model } from "../../packages/vwx/src/model.ts";
 import { blankTemplate } from "../../packages/vwx/src/blank.ts";
+import { crc32 } from "../../packages/vwx/src/bytes.ts";
 import { Session } from "../../packages/vwx/src/edit.ts";
 import { marionetteNetworks, marionetteNodes, marionetteWires, networksHere, nodesHere, wiresHere } from "../../packages/vwx/src/marionette.ts";
 import { withMadeUpNodes } from "../../packages/vwx/src/vwxMarionette.fixtures.ts";
@@ -271,11 +274,15 @@ for (const [name, slot, ops] of slots) {
   const statuses = await asWorker(module, calls);
   check(statuses.every((st) => st === 0), `vwx: each warm-up call answers on a worker's instance (statuses ${statuses.join(", ")})`);
   const bytes = withMadeUpNodes(new Model(blankTemplate("mm"), "t.vwx"), 12, 4000).toBytes();
-  /** The Marionette reads of a fresh copy of the drawing (its mirror open, its tree built), `edit` made first: the answers, the module's calls. */
-  const reads = (edit: boolean): [unknown, unknown, number] => {
+  /**
+   * The Marionette reads of a fresh copy of the drawing (its mirror open, its tree built), `edit` made first, and with
+   * `rebuild` the tree built again after it: the answers, the module's calls.
+   */
+  const reads = (edit: boolean, rebuild = false): [unknown, unknown, number] => {
     const m = new Model(bytes, "t.vwx");
     m.heldMirror()?.build();
     if (edit) new Session(m).addObject(m.layers().find((l) => l.kind === "design")!.id, { kind: "rect", x0: 0, y0: 0, x1: 1, y1: 1 });
+    if (rebuild) m.heldMirrorIfOpen()?.build();
     const call = vwxWasm.call;
     let n = 0;
     vwxWasm.call = (o, input, options) => {
@@ -298,6 +305,38 @@ for (const [name, slot, ops] of slots) {
   check(n1 === 3 && differ(warm, warmTs) === "" && differ(warm, cold) === "", `vwx: their nodes, wires and networks in the module once warm, the same answers (${n1} calls)`);
   const [edited, editedTs, n2] = reads(true);
   check(n2 === 0 && differ(edited, editedTs) === "", "vwx: and in the TypeScript again after an edit drops the module's tree");
+  const [rebuilt, rebuiltTs, n3] = reads(true, true);
+  check(n3 === 3 && differ(rebuilt, rebuiltTs) === "", `vwx: and in the module again once the tree is built again (the idle rebuild), the same answers (${n3} calls)`);
+  {
+    // edits, an undo and a redo, the tree built between some of them and not others (held_doc.rs keeps the tree an edit
+    // lets go of until the next build frees it): the module's copy stays the records, and each build reads them
+    const m = new Model(bytes, "t.vwx");
+    const s = new Session(m);
+    const held = m.heldMirror()!;
+    held.build();
+    const layer = m.layers().find((l) => l.kind === "design")!.id;
+    const node = nodesHere(m).at(-1)!.id;
+    let same = true;
+    let steps = 0;
+    const agree = (): void => {
+      const d = held.digest();
+      same &&= !!d && d.length === 2 * m.datas.length && m.datas.every((r, k) => d[2 * k] === r.length && d[2 * k + 1] === crc32(r) >>> 0);
+      const nodes = marionetteNodes(m);
+      same &&= differ(JSON.parse(JSON.stringify({ nodes, wires: marionetteWires(m, nodes), networks: marionetteNetworks(m, nodes) })), JSON.parse(JSON.stringify({ nodes: nodesHere(m), wires: wiresHere(m, nodesHere(m)), networks: networksHere(m, nodesHere(m)) }))) === "";
+      steps++;
+    };
+    for (let k = 0; k < 6; k++) {
+      if (k % 3 === 0) s.moveObjects([node], 5, 0);
+      else if (k % 3 === 1) s.addObject(layer, { kind: "rect", x0: k, y0: 0, x1: k + 1, y1: 1 });
+      else s.undo();
+      if (k % 2) held.build();
+      agree();
+    }
+    s.redo();
+    held.build();
+    agree();
+    check(same && m.heldMirrorIfOpen() === held, `vwx: the module's copy follows ${steps} edits, undos and redos with its tree built between some, the reads the TypeScript's`);
+  }
 }
 
 console.log(failures ? `${failures} failures` : "all formatWarm checks pass");

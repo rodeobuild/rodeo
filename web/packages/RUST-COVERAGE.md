@@ -693,6 +693,63 @@ its collator, 6 to 15 ms) but lose warm on bedlam v2 and the floor plan (0.95 ag
 small drawings (11 µs against 1.6). The object index (1090 to 1092) stays as decided on 2026-12-12: the editor needs the
 TypeScript index for object() anyway. The held exports were not changed: their dialogs already warm them.
 
+**The held tree built again after edits (2026-12-14, formatWarm.ts, held_doc.rs).** The module already takes edits as
+deltas: each edit sends it only the records it changed (Model.rebuild → HeldMirror.sync, op 705; 0.01 to 0.03 ms in the
+module), so nothing is copied again. What an edit loses is the module's tree and Doc of the drawing (with the object
+index kept aside, to be patched), and until a read builds them again the Marionette gates send their reads to the
+TypeScript (or to the module, building the tree inside the call), and the first held export (1113 to 1116) or
+recalculateWorksheets (1093) after the edit builds them in its own call. Now warmDrawingReads follows the drawing's
+session: once no edit has come for 500 ms, it builds the tree again (HeldMirror.build, op 1106) in an idle moment with
+room for it (12 ms, or half as much again as its last build took; never forced: an edit first puts it off to the next
+quiet spell), for any drawing the module holds a copy of (the Marionette warm-up's, or an export's or recalculation's),
+and copies a Marionette drawing again (in pieces, the same quiet-moment rule past 16 MB) when its copy was let go. An
+edit costs a counter and a timer. The held exports and recalculateWorksheets now call through HeldMirror.read, so a tree
+they built counts as built. Freeing the old tree had been part of the next edit's op 705 (0.16 ms on a 35,000-record
+drawing, 0.57 ms on the Ladybug sample's 147,423 records, when the tree was built); held_doc.rs now keeps it (Retired),
+with every record buffer the edits take out, until the next build frees it first, so op 705 takes 0.017 and 0.034 ms
+whatever the tree's state (Node 22, 100 edits). Since the copy is already a delta, the idle step re-sends nothing.
+
+Edit, then read: before (the tree not built again, what the editor did until now) and after (built again in idle), first
+call ms. Node 22 (vwxWarmRoute.check.ts, fresh processes, median of three; the edit moves a node):
+
+| Drawing | read | before | after | tree built again (idle) |
+|---|---|---|---|---|
+| Ladybug sample 2018 (147,423 records, 1,366 nodes) | nodeAt | TypeScript 7.00 | module 1.48 | 6.48 |
+| Ladybug sample 2018 | nodes | TypeScript 23.13 | module 12.76 | |
+| Ladybug sample 2018 | wires | module, tree built in the call 12.76 | module 6.92 | |
+| Ladybug sample 2018 | networks | module, tree built in the call 16.22 | module 9.45 | |
+| ladybug install, Windows 2022 × 101 (51,918 records, 1,414 nodes) | nodeAt | TypeScript 4.01 | module 0.63 | 2.02 |
+| ladybug install, Windows 2022 × 101 | nodes | TypeScript 15.89 | module 7.33 | |
+| ladybug install, Windows 2022 × 101 | networks | module, tree built in the call 4.97 | module 2.98 | |
+| floor plan + 10 made-up nodes (35,174 records) | nodeAt | TypeScript 1.46 | module 0.37 | 2.00 |
+| floor plan + 10 made-up nodes | nodes | TypeScript 2.08 | module 0.74 | |
+| floor plan + 10 made-up nodes | wires | TypeScript 0.57 | module 0.15 | |
+| floor plan + 10 made-up nodes | networks | TypeScript 0.67 | module 0.19 | |
+| ladybug install, Windows 2022 (718 records, 14 nodes) | wires | TypeScript 0.87 | module 0.21 | 0.19 |
+| ladybug install, Windows 2022 | networks | TypeScript 0.87 | module 0.28 | |
+
+Chromium 156 (Playwright, headless, fresh pages, cross-origin isolated timers, median of five), formatWarm.ts's own
+warmDrawingReads driving it (its warm-up on a worker, the copy in idle moments, the session's edit followed): the tree was
+built again 526 to 544 ms after the edit. Before → after: the Ladybug sample's nodeAt 4.31 → 1.24, nodes 17.41 → 10.06,
+wires 10.29 → 4.92, networks 13.19 → 7.59; the floor plan with 10 nodes nodeAt 0.83 → 0.33, nodes 1.23 → 0.66, wires
+0.34 → 0.08, networks 0.38 → 0.10; the 14-node drawing's wires 0.49 → 0.11 and networks 0.56 → 0.14 (its nodeAt and
+nodes stay in the TypeScript either way, as the gates say). Every answer was marionette.ts's. The first held export after
+an edit gains the build too (Node, the same object moved each time, median of seven): the floor plan's SVG 6.18 → 4.67 ms,
+PDF 5.30 → 4.07, EPSF page 5.53 → 4.29; bedlam v2's SVG 15.22 → 13.31, PDF 6.88 → 5.96 (patching the object index in idle
+as well was tried, through op 1116 with no layers, and gained nothing more, so it isn't done). Both of those drawings'
+DXF exports are handed to the TypeScript by dxf_held.rs (bedlam v2's takes 957 ms there): not this change's, and the
+largest lever left on them.
+
+Edits are no slower (Chromium, 100 edits of a node moved, median edit ms, the rebuild off / on): back to back, where the
+quiet spell never ends, 0.065 / 0.065 (14 nodes), 0.430 / 0.445 (floor plan), 2.045 / 1.935 (Ladybug sample); 600 ms
+apart, the tree built again between every two, 0.230 / 0.235, 0.905 / 0.890, 3.300 / 3.270 (median of three pages, the tree
+built again 110 times in each page with the rebuild on; op 705 0.025 to 0.040 ms either way). vwxWarmRoute.check.ts now times the edited reads as above
+(a real edit, not op 705 called empty) and the rebuilt ones, and checks in process that after an edit the reads go where
+the gates say for a tree not built and once it is built again to the module, with marionette.ts's answers both times;
+formatWarm.check.ts checks the gates the same way and that the copy follows seven edits, undos and redos with the tree
+built between some (digests and reads). The mirror's own check in sync (an identity walk of every record, about 1 ms an
+edit on the Ladybug sample in Node) is the next lever on edits to a held drawing; it was left as it is.
+
 **documentScripts (2026-12-14, doc_scripts.rs, op 1164).** In Rust on the held drawing, checked to the bit by
 vwxDocScriptsWasm.check.ts on 369 public drawings (two keep a script) and 120 mutations of those two (texts that are
 not UTF-8, hold a NUL or start with a byte-order mark, length fields off by one, records cut short, scripts and

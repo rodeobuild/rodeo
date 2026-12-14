@@ -2273,7 +2273,7 @@ export class Model implements VwxDocument {
     const held = this.heldMirror();
     if (!held) return null;
     const keptIn = [...kept].map(([index, cells]) => [index, [...cells].map(([key, text]) => [...key.split(",").map(Number), text])]);
-    const out = wasm.call(RECALC_WORKSHEETS_OP, [held.id, units, keptIn, only ? [...only] : null] as never);
+    const out = held.read(RECALC_WORKSHEETS_OP, [held.id, units, keptIn, only ? [...only] : null] as never);
     return out === NO_WASM ? null : (out as { sets: [number, Uint8Array][]; changed: number[] });
   }
 
@@ -2296,7 +2296,7 @@ export class Model implements VwxDocument {
     if (typeof units !== "string") return null;
     const held = this.heldMirror();
     if (!held) return null;
-    const out = wasm.call(EXPORT_PDF_OP, [held.id, units, opts] as never);
+    const out = held.read(EXPORT_PDF_OP, [held.id, units, opts] as never);
     return out === NO_WASM ? null : (out as { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] });
   }
 
@@ -2312,7 +2312,7 @@ export class Model implements VwxDocument {
     if (typeof units !== "string") return null;
     const held = this.heldMirror();
     if (!held) return null;
-    const out = wasm.call(EXPORT_SVG_OP, [held.id, units, [...layerIds], warmOnly] as never);
+    const out = held.read(EXPORT_SVG_OP, [held.id, units, [...layerIds], warmOnly] as never);
     return out === NO_WASM ? null : (out as string[]);
   }
 
@@ -2329,7 +2329,7 @@ export class Model implements VwxDocument {
     if (typeof units !== "string") return undefined;
     const held = this.heldMirror();
     if (!held) return undefined;
-    const out = wasm.call(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly] as never);
+    const out = held.read(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly] as never);
     return out === NO_WASM ? undefined : (out as LayersPageHeld | null);
   }
 
@@ -2350,7 +2350,7 @@ export class Model implements VwxDocument {
     // the 3D model's inputs, as the editor's model3d() reads them: the turn steps, the triangle limit and the Parasolid answers
     // collation: localeCompare's order of the resource names, for the module's resource sort when a name is not ASCII (null when all are)
     const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols, lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) };
-    const out = wasm.call(EXPORT_DXF_OP, [held.id, units, options, warmOnly] as never);
+    const out = held.read(EXPORT_DXF_OP, [held.id, units, options, warmOnly] as never);
     if (out === NO_WASM) return null;
     const [parts, notes] = out as [string[], [string, number][]];
     return { parts, notes };
@@ -2378,13 +2378,13 @@ export class Model implements VwxDocument {
     if (!held) return;
     // PDF: one export made and dropped, which builds the index and compiles the writer's code (a first export of 1 to 137
     // objects took 3 to 8 ms after the index alone, against 0.01 to 0.9 warm)
-    if (kind === "pdf") wasm.call(EXPORT_PDF_OP, [held.id, units, { version: "1.6" }] as never);
+    if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6" }] as never);
     // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
     // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
     // the resource list (this.resources(), which the collation ranks read) is built here too, so the first export does not build it
-    else if (kind === "dxf") wasm.call(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false] as never);
-    else if (kind === "svg") wasm.call(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
-    else wasm.call(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
+    else if (kind === "dxf") held.read(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false] as never);
+    else if (kind === "svg") held.read(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
+    else held.read(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
   }
 
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {

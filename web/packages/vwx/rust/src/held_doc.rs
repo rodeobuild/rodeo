@@ -73,6 +73,9 @@ impl Store {
 struct Held {
     id: f64,
     used: u64,
+    /// the Doc the last edits let go of, kept to be dropped by the next build (declared before the store, so a Held
+    /// dropped whole drops it while the records it points into are there)
+    retired: Option<Retired>,
     store: Store,
     parents: OnceCell<Vec<i32>>,
     drawable: OnceCell<Vec<u32>>,
@@ -88,14 +91,32 @@ struct Held {
     prior: Option<crate::model_index::Prior>,
 }
 
+/// A Doc an edit let go of (apply_splices_op), with every record taken out of the store since (the Doc points into
+/// them), dropped by the next Doc's build (with_cached_doc) rather than in the edit: dropping a Doc frees its tree and
+/// memos, 0.15 ms on a 35,000-record drawing and 0.55 on 147,000, which an edit after the editor's idle rebuild (or any
+/// read) paid in its splice. Fields drop in order: the Doc, then the records. A Retired whose records pass
+/// RETIRED_MAX_BYTES is dropped in the edit, as before.
+struct Retired {
+    /// never read: kept only to be dropped
+    #[allow(dead_code)]
+    doc: Box<Result<DocCache, String>>,
+    records: Vec<Vec<u8>>,
+    bytes: usize,
+}
+
+/// The most record bytes a Retired keeps (a long run of edits with no build between drops it then).
+const RETIRED_MAX_BYTES: usize = 16 * 1024 * 1024;
+
 /// A held drawing's Links, Tree and Doc (model_doc.rs), kept between calls.
 ///
 /// The Doc borrows the record bytes in the Held's Store and the Links this owns, so it is kept with 'static lifetimes
 /// that stand for "as long as this cache lives". That is sound because of one invariant: while a DocCache lives, the
 /// Store's record buffers neither move nor change, and the Links are not freed. The buffers are heap allocations (each
 /// Vec<u8> of Store::Records, or Store::Stream's raw) that moving the Held does not move; the only code that changes
-/// them is apply_splices_op, which drops the cache first, and a Held's whole Store goes only with the Held (close, a
-/// newer open dropping it, an open under its id), taking the cache with it. The Links are a raw allocation freed in
+/// them is apply_splices_op, which takes the cache out of use first (into a Retired, which keeps every record buffer
+/// the splices take out until the cache is dropped, so no buffer it points to is freed while it lives; it is never read
+/// again, only dropped), and a Held's whole Store goes only with the Held (close, a newer open dropping it, an open
+/// under its id), taking the cache with it. The Links are a raw allocation freed in
 /// Drop after the Doc. Callers see the Doc only through with_doc's closure, whose lifetimes are its own, so nothing
 /// borrowed from it outlives the call.
 pub struct DocCache {
@@ -228,7 +249,7 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         .set("build", c.get("build").clone())
         .set("units", c.get("units").clone())
         .set("count", n as f64);
-    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, drawable, live: None, memo: Default::default(), doc: None, prior: None });
+    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, drawable, live: None, memo: Default::default(), doc: None, prior: None, retired: None });
     Ok(summary.into())
 }
 
@@ -286,7 +307,7 @@ pub fn open_records_op(input: &Value) -> Result<Value, String> {
     let bytes = input.at(2).as_bytes().ok_or_else(|| to_typescript("the records' bytes are not bytes"))?;
     let recs = records_of(&lengths, bytes)?;
     let n = recs.len();
-    keep(Held { id, used: tick(), store: Store::Records(recs), parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None });
+    keep(Held { id, used: tick(), store: Store::Records(recs), parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
     Ok(Value::Num(n as f64))
 }
 
@@ -314,9 +335,11 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
         let Some(e) = files.iter_mut().find(|e| e.id == id) else {
             return Err(to_typescript("the file was closed"));
         };
-        // the cached Doc points into the records: it goes before they are touched (see DocCache); its object index is
-        // kept across the edit, for the next Doc to patch where the records changed
-        let kept = match e.doc.take().map(|c| *c) {
+        // the cached Doc points into the records: it is taken out of use before they are touched, and kept (Retired)
+        // with the records they lose until the next build drops it (see DocCache); its object index is kept across the
+        // edit, for the next Doc to patch where the records changed
+        let old = e.doc.take();
+        let kept = match old.as_deref() {
             Some(Ok(cache)) => crate::model_index::take_index(&cache.doc),
             _ => None,
         };
@@ -346,8 +369,19 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
         for &(_, _, add) in &runs {
             groups.push(next.by_ref().take(add).collect());
         }
+        let mut removed: Vec<Vec<u8>> = Vec::new();
         for (&(start, del, _), group) in runs.iter().zip(groups).rev() {
-            recs.splice(start..start + del, group);
+            removed.extend(recs.splice(start..start + del, group));
+        }
+        let bytes: usize = removed.iter().map(|r| r.len()).sum();
+        match (old, e.retired.as_mut()) {
+            (Some(doc), _) => e.retired = Some(Retired { doc, records: removed, bytes }),
+            (None, Some(r)) if r.bytes + bytes <= RETIRED_MAX_BYTES => {
+                r.records.extend(removed);
+                r.bytes += bytes;
+            }
+            (None, Some(_)) => e.retired = None,
+            (None, None) => {}
         }
         e.parents = OnceCell::new();
         e.drawable = OnceCell::new();
@@ -473,6 +507,8 @@ pub fn with_cached_doc<T>(id: f64, f: impl FnOnce(&crate::model_doc::Doc) -> Res
         };
         e.used = tick();
         if e.doc.is_none() {
+            // the Doc the last edits let go of goes first (its memory is then free for the new one)
+            e.retired = None;
             let built = DocCache::build(e);
             // the index kept from before the last edits goes to the new Doc, which patches it when first asked
             if let Ok(c) = &built {

@@ -209,7 +209,7 @@ export class HeldMirror {
       this.lastError = (e as Error).message;
       return false;
     }
-    // the module dropped the Doc with the change (held_doc.rs's apply_splices)
+    // the module let go of the Doc with the change (held_doc.rs's apply_splices: kept aside, freed by the next build)
     this.built = false;
     if (count === NO_WASM || count !== datas.length) return false;
     // the mirror's own list follows, run by run from the last back, so each start is where it was before any applies

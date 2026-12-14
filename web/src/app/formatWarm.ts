@@ -192,6 +192,17 @@ export function warmRecentFormats(): void {
 // that start with QUIET_MS free (the page doing nothing): the module's memory grows as it takes the copy, and V8 counts
 // that growth, so about every 64 MB of it brings a full collection of the page's heap within a piece (31 ms with an
 // 84 MB heap for the largest public sample, 51 MB of records, twice; 4.5 ms once for one of 25 MB; none at 15 MB).
+//
+// After edits. An edit sends the module only the records it changed (Model.rebuild → HeldMirror.sync, op 705: 0.01 to
+// 0.03 ms in the module), and the module lets go of its tree and Doc of the drawing then (held_doc.rs keeps the old one
+// aside, to be freed by the next build, so the edit doesn't pay for freeing it). Until the tree is built again the
+// Marionette reads go to the TypeScript, and the first held export (PDF, SVG, DXF, the EPSF and metafile page) or
+// recalculateWorksheets in the module builds it in its own call. So the drawing's edits are followed (warmDrawingReads
+// listens to its session): once none has come for REBUILD_QUIET_MS, the tree is built again in an idle moment with room
+// for it (BUILD_ROOM_MS, or half as much again as its last build took), for any drawing the module holds a copy of (the
+// Marionette warm-up's, or an export's), and a Marionette drawing whose copy was let go (a change it couldn't follow, or
+// the drawing put behind while being copied) is copied again as at first. An edit that comes first puts it off to the
+// next quiet spell; nothing runs for a drawing behind another, and an edit costs only a counter and a timer.
 
 /** About how much of a drawing's records one idle step sends to the module (HeldMirror.opening). */
 const HELD_STEP_BYTES = 2 * 1024 * 1024;
@@ -200,9 +211,14 @@ const IDLE_SPARE_MS = 4;
 /** Records past which a drawing is copied only in idle moments with QUIET_MS free at their start. */
 const QUIET_COPY_BYTES = 16 * 1024 * 1024;
 const QUIET_MS = 40;
-/** The tree is built in the first of BUILD_TRIES idle moments with this much room (ms), or the last. */
+/** The tree is built in an idle moment with at least this much room (ms), or half as much again as its last build took. */
 const BUILD_ROOM_MS = 12;
-const BUILD_TRIES = 10;
+/** An idle moment has at most 50 ms: a build never asks for more room than this. */
+const BUILD_ROOM_MAX_MS = 45;
+/** Before a drawing's first build here, its build is reckoned at this much a record (ms; 40 µs a thousand measured). */
+const BUILD_MS_PER_RECORD = 0.00006;
+/** How long after the last edit the tree is built again (ms). */
+export const REBUILD_QUIET_MS = 500;
 
 type VwxWarm = typeof import("@rodeo.build/vwx/warm");
 
@@ -251,48 +267,149 @@ function warmVwx(): Promise<VwxWarm | null> {
   return vwxWarming;
 }
 
-/** The drawings warmDrawingReads has readied, or is readying. */
-const readied = new WeakSet<object>();
-
-/**
- * Readies vwx.wasm for a drawing just shown (`doc`, its session's Model), in idle moments after its first frame: the
- * module warmed (once a page), and, for a drawing with Marionette formats, given a copy of the drawing with its tree built.
- * `shown` says whether the drawing is still the one in front: copying stops (and lets go) when it isn't.
- */
-export function warmDrawingReads(doc: object, shown: () => boolean): void {
-  void (async () => {
-    if (typeof requestAnimationFrame === "function") await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
-    const m = await warmVwx();
-    const model = doc as Model;
-    if (!m || readied.has(doc) || !shown() || typeof model.heldMirrorInSteps !== "function" || !m.hasMarionetteFormats(model)) return;
-    readied.add(doc);
-    const opening = model.heldMirrorInSteps(HELD_STEP_BYTES);
-    if (!opening) return;
-    let bytes = 0;
-    for (const d of model.datas) bytes += d.length;
-    const startRoom = bytes > QUIET_COPY_BYTES ? QUIET_MS : 0;
-    for (;;) {
-      let deadline = await idleSlice(true);
-      while (startRoom && deadline && deadline.timeRemaining() < startRoom && shown()) deadline = await idleSlice(true);
-      if (!shown()) {
-        opening.cancel();
-        readied.delete(doc);
-        return;
-      }
-      let open: boolean | undefined;
-      do open = opening.step();
-      while (open === undefined && roomLeft(deadline));
-      if (open === false) return;
-      if (open) break;
-    }
-    // the tree is one call (0.1 to 7.5 ms on the public samples): made in an idle moment with room for it, or the last tried
-    let deadline = await idleSlice(true);
-    for (let tries = 1; tries < BUILD_TRIES && deadline && deadline.timeRemaining() < BUILD_ROOM_MS; tries++) deadline = await idleSlice(true);
-    if (shown()) model.heldMirrorIfOpen()?.build();
-  })().catch(() => undefined);
+/** What warmDrawingReads takes of a drawing's session: its Model, and its edits. */
+export interface DrawingSession {
+  readonly doc: object;
+  onChange(listener: () => void): () => void;
 }
 
-/** Lets vwx.wasm drop its copy of a drawing being closed (Model.dropMirror), if it has one. */
+/** A drawing warmDrawingReads follows. */
+interface Follow {
+  readonly model: Model;
+  /** whether the drawing is the one in front (as the last warmDrawingReads for it was told) */
+  shown: () => boolean;
+  /** the edits made to it so far, and when the last came (performance.now) */
+  edits: number;
+  last: number;
+  /** the quiet spell's timer, while one runs */
+  timer: ReturnType<typeof setTimeout> | null;
+  /** whether ready() is running, and whether to run it again when it ends (the drawing shown again meanwhile) */
+  running: boolean;
+  again: boolean;
+  /** the module turned its copy down (too big, or a piece refused): not asked again */
+  refused: boolean;
+  /** how long its tree's last build here took (ms), 0 before the first */
+  buildMs: number;
+  unlisten: () => void;
+}
+
+const follows = new WeakMap<object, Follow>();
+
+/**
+ * Readies vwx.wasm for a drawing just shown (`session`'s Model), in idle moments after its first frame: the module warmed
+ * (once a page), and, for a drawing with Marionette formats, given a copy of the drawing with its tree built. From then
+ * on its edits are followed: the tree of a drawing the module holds is built again once they stop (REBUILD_QUIET_MS).
+ * `shown` says whether the drawing is still the one in front: copying stops (and lets go) when it isn't, and nothing is
+ * built for it until it is shown again (this called again).
+ */
+export function warmDrawingReads(session: DrawingSession, shown: () => boolean): void {
+  const doc = session.doc;
+  let f = follows.get(doc);
+  if (f) f.shown = shown;
+  else {
+    const made: Follow = { model: doc as Model, shown, edits: 0, last: 0, timer: null, running: false, again: false, refused: false, buildMs: 0, unlisten: () => undefined };
+    made.unlisten = session.onChange(() => edited(made));
+    follows.set(doc, made);
+    f = made;
+  }
+  start(f);
+}
+
+/** An edit: counted and timed. The quiet spell's timer is set by the first edit and moved on only when it fires. */
+function edited(f: Follow): void {
+  f.edits++;
+  f.last = performance.now();
+  if (f.timer === null && !f.running) f.timer = setTimeout(() => quiet(f), REBUILD_QUIET_MS);
+}
+
+function quiet(f: Follow): void {
+  f.timer = null;
+  const left = f.last + REBUILD_QUIET_MS - performance.now();
+  if (left > 1) f.timer = setTimeout(() => quiet(f), left);
+  else start(f);
+}
+
+function start(f: Follow): void {
+  if (follows.get(f.model) !== f) return;
+  if (f.running) {
+    f.again = true;
+    return;
+  }
+  f.running = true;
+  const since = f.edits;
+  void ready(f, since)
+    .catch(() => undefined)
+    .then(() => {
+      f.running = false;
+      if (f.again) {
+        f.again = false;
+        start(f);
+      } else if (f.edits !== since && f.timer === null) f.timer = setTimeout(() => quiet(f), Math.max(1, f.last + REBUILD_QUIET_MS - performance.now()));
+    });
+}
+
+/**
+ * The module warmed; the drawing copied into it when it has Marionette formats and isn't held; and the tree of a held
+ * drawing built. Each in idle moments; stops when the drawing is put behind, or (before the build) once an edit comes
+ * after the first `since`.
+ */
+async function ready(f: Follow, since: number): Promise<void> {
+  if (typeof requestAnimationFrame === "function") await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+  const m = await warmVwx();
+  const model = f.model;
+  if (!m || !f.shown() || typeof model.heldMirrorInSteps !== "function") return;
+  if (!model.heldMirrorIfOpen() && (f.refused || !m.hasMarionetteFormats(model) || !(await copy(f)))) return;
+  // the tree is one call (0.1 to 7.5 ms on the public samples, the old one freed first): made in an idle moment with room for it
+  for (;;) {
+    const held = model.heldMirrorIfOpen();
+    if (!held || held.built) return;
+    const room = Math.min(BUILD_ROOM_MAX_MS, Math.max(BUILD_ROOM_MS, 1.5 * (f.buildMs || model.recs.length * BUILD_MS_PER_RECORD)));
+    const deadline = await idleSlice(true);
+    if (f.edits !== since || !f.shown()) return;
+    if (!deadline || deadline.timeRemaining() >= room) {
+      const t = performance.now();
+      model.heldMirrorIfOpen()?.build();
+      f.buildMs = performance.now() - t;
+      return;
+    }
+  }
+}
+
+/** Copies the drawing into the module a piece at a time in idle moments: whether the module holds it now. */
+async function copy(f: Follow): Promise<boolean> {
+  const model = f.model;
+  const opening = model.heldMirrorInSteps(HELD_STEP_BYTES);
+  if (!opening) {
+    f.refused = true;
+    return false;
+  }
+  let bytes = 0;
+  for (const d of model.datas) bytes += d.length;
+  const startRoom = bytes > QUIET_COPY_BYTES ? QUIET_MS : 0;
+  for (;;) {
+    let deadline = await idleSlice(true);
+    while (startRoom && deadline && deadline.timeRemaining() < startRoom && f.shown()) deadline = await idleSlice(true);
+    if (!f.shown()) {
+      opening.cancel();
+      return false;
+    }
+    let open: boolean | undefined;
+    do open = opening.step();
+    while (open === undefined && roomLeft(deadline));
+    if (open === false) f.refused = true;
+    if (open !== undefined) return open;
+  }
+}
+
+/** Stops following a drawing being closed, and lets vwx.wasm drop its copy of it (Model.dropMirror), if it has one. */
 export function dropDrawingReads(doc: object): void {
+  const f = follows.get(doc);
+  if (f) {
+    follows.delete(doc);
+    f.unlisten();
+    if (f.timer !== null) clearTimeout(f.timer);
+    f.timer = null;
+    f.shown = () => false;
+  }
   (doc as Partial<Pick<Model, "dropMirror">>).dropMirror?.();
 }

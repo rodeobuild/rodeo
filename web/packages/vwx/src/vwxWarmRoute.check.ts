@@ -8,12 +8,17 @@
 //   - warmed: the editor's warm-up (the made-up drawing's calls run for WARM_HOT_MS on a worker's instance of the
 //     module, markWarm(module, true), warmHere), then the drawing copied into the module a piece at a time
 //     (Model.heldMirrorInSteps) and its tree built (HeldMirror.build), as warmDrawingReads does;
-//   - warmed, edited: the same, then the tree dropped as an edit drops it (the copy kept in step, HeldMirror.built false);
+//   - warmed, edited: the same, then an edit (a node moved, Session.moveObjects: the last one an edit can reach, the one
+//     read where it is), which sends the module the
+//     records it changed and drops its tree (HeldMirror.built false), as the editor has it until it is built again;
+//   - warmed, edited, rebuilt: the same edit, then the tree built again (HeldMirror.build, the call formatWarm.ts's
+//     warmDrawingReads makes in an idle moment once edits stop);
 //   - unwarmed: the module never warmed, the copy open (as an export leaves it), its tree not built.
 // - warm, in this process: the best of three batches, each repeating the call for 20 ms (the module's reads called
 //   whatever the gates say, the TypeScript's uncached).
 // Every read a gate sends to the module must win its first call (or be level to LEVEL_MS) and warm; the routed answers
-// must be marionette.ts's. Also prints what the warm-up costs: the made-up drawing, and the copy of each public sample
+// must be marionette.ts's, before an edit, after it (until the tree is built again: the TypeScript, or the module
+// unbuilt where the gates say so) and once the tree is built again, when the gates send them to the module. Also prints what the warm-up costs: the made-up drawing, and the copy of each public sample
 // sent a piece at a time (its slowest piece) and its tree built.
 // Run from web/: node --expose-gc --import tsx packages/vwx/src/vwxWarmRoute.check.ts </dev/null
 // (VWX_SAMPLES as vwxMarionetteWasm.check.ts; ROUTE_FIRSTS first calls a side, default 3; ROUTE_ONLY, a comma-separated
@@ -27,6 +32,7 @@ import { fileURLToPath } from "node:url";
 import { differ } from "@rodeo.build/format";
 import { marionetteInModule, marionetteNetworks, marionetteNodeAt, marionetteNodes, marionetteWires, moduleReadsNodes, moduleReadsWires, networksHere, nodeAtHere, nodesHere, wiresHere, marionetteFlat, type MarionetteNode } from "./marionette.ts";
 import { Model } from "./model.ts";
+import { Session } from "./edit.ts";
 import { drawingOf, grown, modelOf, withMadeUpNodes } from "./vwxMarionette.fixtures.ts";
 import { warmDrawing, warmHere } from "./warm.ts";
 import { wasm } from "./wasm.ts";
@@ -98,7 +104,8 @@ import { marionetteNetworks, marionetteNodeAt, marionetteNodes, marionetteWires 
 import { drawingOf, grown, modelOf, withMadeUpNodes } from ${at("vwxMarionette.fixtures.ts")};
 import { recordFormat } from ${at("params.ts")};
 import { makeWarmDrawing, warmHere } from ${at("warm.ts")};
-const [side, file, copies, nodes, fill, read, id, modulePath, workerPath, stepBytes] = process.argv.slice(2);
+import { Session } from ${at("edit.ts")};
+const [side, file, copies, nodes, fill, read, id, moved, modulePath, workerPath, stepBytes] = process.argv.slice(2);
 const bytes = new Uint8Array(readFileSync(file));
 const d = drawingOf(bytes);
 let model = Number(copies) ? modelOf(d, grown(d, Number(copies), Number(copies))) : new Model(bytes, "made-up.vwx");
@@ -159,11 +166,18 @@ if (side !== "ts") {
     t = performance.now();
     if (!model.heldMirrorIfOpen().build()) throw new Error("the tree was not built");
     extra.build = performance.now() - t;
-    if (side === "warmedEdited") {
-      // as an edit leaves it: the copy in step, the module's tree dropped
-      const held = model.heldMirrorIfOpen();
-      wasm.call(705, [held.id, new Uint32Array(0), new Uint32Array(0), new Uint8Array(0)]);
-      held.built = false;
+    if (side === "warmedEdited" || side === "warmedRebuilt") {
+      // an edit: the copy kept in step (op 705), the module's tree dropped
+      t = performance.now();
+      new Session(model).moveObjects([moved], 10, 5);
+      extra.edit = performance.now() - t;
+      if (model.heldMirrorIfOpen().built) throw new Error("the edit left the tree built");
+      if (side === "warmedRebuilt") {
+        // the idle rebuild once edits stop (formatWarm.ts), the old tree freed first
+        t = performance.now();
+        if (!model.heldMirrorIfOpen().build()) throw new Error("the tree was not built again");
+        extra.rebuild = performance.now() - t;
+      }
     }
   } else model.heldMirror();
 }
@@ -213,12 +227,14 @@ interface First {
   steps?: number;
   slowest?: number;
   build?: number;
+  edit?: number;
+  rebuild?: number;
 }
 
-function firsts(side: string, i: Input, read: Read, id: string): First[] {
+function firsts(side: string, i: Input, read: Read, id: string, moved: string): First[] {
   const out: First[] = [];
   for (let k = 0; k < FIRSTS; k++) {
-    const args = ["--expose-gc", ...bundled.child, side, i.file, String(i.copies), String(i.nodes), String(i.fill), read, id, MODULE_PATH, bundled.worker, String(STEP_BYTES)];
+    const args = ["--expose-gc", ...bundled.child, side, i.file, String(i.copies), String(i.nodes), String(i.fill), read, id, moved, MODULE_PATH, bundled.worker, String(STEP_BYTES)];
     const text = execFileSync(process.execPath, args, { encoding: "utf8", maxBuffer: 1 << 20 });
     out.push(JSON.parse(text.trim().split("\n").pop()!) as First);
   }
@@ -259,7 +275,7 @@ await wasm.use(MODULE);
   wasm.markWarm(MODULE, true);
   warmHere(made);
 }
-const SIDES = ["ts", "warmed", "warmedEdited", "unwarmed"] as const;
+const SIDES = ["ts", "warmed", "warmedEdited", "warmedRebuilt", "unwarmed"] as const;
 interface Row {
   input: string;
   read: Read;
@@ -274,6 +290,8 @@ const rows: Row[] = [];
 const costs: string[] = [];
 const only = process.env.ROUTE_ONLY?.split(",");
 let made = 0;
+let editChecks = 0;
+const rebuilds: string[] = [];
 for (const input of only ? inputs.filter((x) => only.some((o) => x.label.includes(o))) : inputs) {
   // a made-up drawing is made once and saved, then opened from those bytes by every side (making it again would give
   // its new objects other GUIDs)
@@ -287,6 +305,9 @@ for (const input of only ? inputs.filter((x) => only.some((o) => x.label.include
   const model = modelOfInput(i);
   const nodes = nodesHere(tsModel) as MarionetteNode[];
   const id = nodes.at(-1)!.id;
+  // the node the edits move: the last one an edit can reach (one inside a symbol definition can't be moved by itself)
+  const moved = [...nodes].reverse().find((n) => !n.id.includes("/") && model.rec(n.id))?.id;
+  if (!moved) throw new Error(`${i.label}: no node an edit can move`);
   const opening = model.heldMirrorInSteps(STEP_BYTES)!;
   while (opening.step() === undefined);
   const held = model.heldMirrorIfOpen()!;
@@ -314,18 +335,55 @@ for (const input of only ? inputs.filter((x) => only.some((o) => x.label.include
     wires: warmTime(() => wiresHere(tsModel, nodes)),
     networks: warmTime(() => networksHere(tsModel, nodes)),
   };
+  // an edit (a node moved, as the timed sides move it): until the tree is built again the reads go where the gates
+  // say for a tree not built (the TypeScript, or the module unbuilt), and after another edit and the idle rebuild's
+  // build where they say for a built one; each time with marionette.ts's answers for the drawing as it is then (the
+  // routed reads first: nodesHere keeps its list for marionetteNodes)
+  for (const rebuilt of [false, true]) {
+    new Session(model).moveObjects([moved], 10, 5);
+    if (held !== model.heldMirrorIfOpen() || held.built) fail(`${i.label}: the edit dropped the copy, or left its tree built`);
+    if (rebuilt && !held.build()) fail(`${i.label}: the tree was not built again after the edit`);
+    const calls: Record<Read, number> = { nodeAt: 0, nodes: 0, wires: 0, networks: 0 };
+    const real = wasm.call;
+    wasm.call = (op, input, o) => {
+      for (const k of READS) if (op === OPS[k]) calls[k]++;
+      return real.call(wasm, op, input, o);
+    };
+    let after: Record<string, unknown>;
+    try {
+      after = { nodes: marionetteNodes(model), nodeAt: marionetteNodeAt(model, id) };
+      after.wires = marionetteWires(model, after.nodes as MarionetteNode[]);
+      after.networks = marionetteNetworks(model, after.nodes as MarionetteNode[]);
+    } finally {
+      wasm.call = real;
+    }
+    const here = nodesHere(model);
+    const want = { nodes: here, nodeAt: nodeAtHere(model, id), wires: wiresHere(model, here), networks: networksHere(model, here) } as Record<string, unknown>;
+    const n = here.length;
+    for (const k of READS) {
+      const dd = differ(JSON.parse(JSON.stringify(after[k])), JSON.parse(JSON.stringify(want[k])));
+      if (dd) fail(`${i.label}: ${k} after an edit${rebuilt ? " and the rebuild" : ""} differ from marionette.ts's (${dd})`);
+      const gate = k === "nodes" || k === "nodeAt" ? moduleReadsNodes(model.recs.length, rebuilt, true, k === "nodeAt") : n > 0 && moduleReadsWires(n, rebuilt, true);
+      if (calls[k] > 0 !== gate) fail(`${i.label}: ${k} after an edit${rebuilt ? " and the rebuild" : ", before the rebuild,"} went to the ${calls[k] ? "module" : "TypeScript"} where the gate says ${gate ? "module" : "TypeScript"}`);
+    }
+    editChecks++;
+  }
   model.dropMirror();
   for (const read of READS) {
     const first = {} as Row["first"];
     const routed = {} as Row["routed"];
     for (const side of SIDES) {
-      const fs = firsts(side, i, read, id);
+      const fs = firsts(side, i, read, id, moved);
       first[side] = median(fs.map((f) => f.ms));
       routed[side] = fs[0].routed;
       if (fs.some((f) => f.routed !== routed[side])) fail(`${i.label} ${read} ${side}: routed in some processes, not others`);
       if (side === "warmed" && read === "nodeAt") {
         const c = (k: keyof First): string => median(fs.map((f) => f[k] as number)).toFixed(2);
         costs.push(`| ${i.label} | ${model.recs.length} | ${c("made")} (${c("madeStep")}) | ${c("here")} | ${c("copy")} (${fs[0].steps}) | ${c("slowest")} | ${c("build")} |`);
+      }
+      if (side === "warmedRebuilt" && read === "nodeAt") {
+        const c = (k: keyof First): string => median(fs.map((f) => f[k] as number)).toFixed(2);
+        rebuilds.push(`| ${i.label} | ${model.recs.length} | ${c("edit")} | ${c("rebuild")} |`);
       }
     }
     rows.push({ input: i.label, read, records: model.recs.length, nodes: nodes.length, first, routed, ts: tsWarm[read], mod: modWarm[read] });
@@ -336,13 +394,13 @@ for (const input of only ? inputs.filter((x) => only.some((o) => x.label.include
 
 const f = (x: number): string => (x < 0.1 ? x.toFixed(4) : x.toFixed(2));
 console.log(`first calls the median of ${FIRSTS} fresh processes (esbuild bundle, plain node); warm the best of three 20 ms batches`);
-console.log("| input | read | records | nodes | TypeScript first / warm | warmed first | warmed, edited first | unwarmed first | module warm | routed (warmed / edited / unwarmed) |");
-console.log("|---|---|---|---|---|---|---|---|---|---|");
+console.log("| input | read | records | nodes | TypeScript first / warm | warmed first | warmed, edited first | warmed, edited, rebuilt first | unwarmed first | module warm | routed (warmed / edited / rebuilt / unwarmed) |");
+console.log("|---|---|---|---|---|---|---|---|---|---|---|");
 for (const r of rows) {
   const route = SIDES.slice(1)
     .map((s) => (r.routed[s] ? "module" : "TS"))
     .join(" / ");
-  console.log(`| ${r.input} | ${r.read} | ${r.records} | ${r.nodes} | ${f(r.first.ts)} / ${f(r.ts)} | ${f(r.first.warmed)} | ${f(r.first.warmedEdited)} | ${f(r.first.unwarmed)} | ${f(r.mod)} | ${route} |`);
+  console.log(`| ${r.input} | ${r.read} | ${r.records} | ${r.nodes} | ${f(r.first.ts)} / ${f(r.ts)} | ${f(r.first.warmed)} | ${f(r.first.warmedEdited)} | ${f(r.first.warmedRebuilt)} | ${f(r.first.unwarmed)} | ${f(r.mod)} | ${route} |`);
 }
 for (const r of rows) {
   const what = `${r.input} ${r.read}`;
@@ -352,9 +410,10 @@ for (const r of rows) {
   const expect = {
     warmed: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, true, true, r.read === "nodeAt") : moduleReadsWires(r.nodes, true, true),
     warmedEdited: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, false, true, r.read === "nodeAt") : moduleReadsWires(r.nodes, false, true),
+    warmedRebuilt: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, true, true, r.read === "nodeAt") : moduleReadsWires(r.nodes, true, true),
     unwarmed: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, false, false, r.read === "nodeAt") : moduleReadsWires(r.nodes, false, false),
   };
-  for (const side of ["warmed", "warmedEdited", "unwarmed"] as const) {
+  for (const side of ["warmed", "warmedEdited", "warmedRebuilt", "unwarmed"] as const) {
     // nodes cached from the dialog's first read, or none: nothing to send
     const nothing = r.nodes === 0 && r.read !== "nodeAt";
     if (!nothing && r.routed[side] !== expect[side]) fail(`${what} ${side}: ${r.routed[side] ? "routed" : "not routed"} where the gate says ${expect[side] ? "module" : "TypeScript"} (op ${op})`);
@@ -376,6 +435,10 @@ console.log("\nthe warm-up, ms (medians): the made-up drawing made a step at a t
 console.log("| input | records | made-up drawing (slowest step) | warmHere | copy (pieces) | slowest piece | tree |");
 console.log("|---|---|---|---|---|---|---|");
 for (const c of costs) console.log(c);
+console.log("\nafter the drawing is warmed: the edit (the node moved, the copy kept in step) and the idle rebuild's build of the tree, ms (medians)");
+console.log("| input | records | edit | tree built again |");
+console.log("|---|---|---|---|");
+for (const c of rebuilds) console.log(c);
 // every public sample, Marionette or not: the copy and the tree, in this process (the module warm)
 if (!only || only.includes("costs")) {
 console.log("\nevery public sample, in this process, ms: the copy in pieces (pieces, slowest), the tree, the records' bytes");
@@ -411,5 +474,5 @@ for (const file of files) {
 }
 
 rmSync(SCRATCH, { recursive: true, force: true });
-console.log(failures ? `${failures} failures` : `all vwxWarmRoute checks pass (${rows.length} reads timed)`);
+console.log(failures ? `${failures} failures` : `all vwxWarmRoute checks pass (${rows.length} reads timed, ${editChecks} edits checked)`);
 if (failures) process.exit(1);

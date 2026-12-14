@@ -3408,8 +3408,8 @@ export class App {
     if (multiPane() && !this.view3d?.visible) void this.applyPanes();
     store.emit("session", "file", "layer", "class", "selection");
     documentChanged(d.session, d.source);
-    // vwx.wasm readied for this drawing's reads, in idle moments once it is drawn
-    warmDrawingReads(d.session.doc, () => this.shown === d);
+    // vwx.wasm readied for this drawing's reads in idle moments once it is drawn, and again once its edits stop
+    warmDrawingReads(d.session, () => this.shown === d);
   }
 
   /** Copies what the window shows of the front drawing (its name, file, layer, class, selection and view) into its tab. */
