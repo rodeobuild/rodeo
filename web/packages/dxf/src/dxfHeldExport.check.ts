@@ -4,8 +4,10 @@
 //   node --expose-gc --import tsx packages/dxf/src/dxfHeldExport.check.ts
 // Made-up drawings (lines, rectangles, polygons, arcs, text in many scripts, pictures, every colour and fill), each
 // written with the versions, layer lists (every layer, reversed with a repeat, none, an unknown one), layersFrom
-// "classes" and symbols "flat" (and "blocks"), then edited and written again. Then the Vectorworks samples under
-// ~/Desktop/openvwx-scratch/version-samples (vwx and vwx-rosetta, every DXF_HELD_STRIDE-th file, default 1). A difference
+// "classes" and symbols "flat" (and "blocks"), then edited and written again; one in four holds an empty site model. Then
+// site models with terrain: the public sample that has one (a DTM6 plug-in), as it is and edited (a copy pasted and turned,
+// another made a symbol and placed). Then the Vectorworks samples under ~/Desktop/openvwx-scratch/version-samples (vwx
+// and vwx-rosetta, every DXF_HELD_STRIDE-th file, default 1); one with a site model must route. A difference
 // is a failure; a hand-over (the TypeScript writes it: symbol definitions, 3D, lights, or an index the module doesn't
 // hold ready) is counted. Timed: each public sample and made-up drawings of 300 to 100,000 objects: the TypeScript (its
 // object index built, as the editor's is) and its first call on a fresh document, the module's first call right after
@@ -26,11 +28,19 @@ import type { EditSession, PluginFieldSpec } from "@rodeo.build/vwx/types";
 import { DXF_VERSIONS, type DxfOptions } from "./dxfGather.ts";
 import { exportDxfHeld, exportDxfPartsTs, warmExportDxf } from "./write.ts";
 
+/** A site model's plug-in name. */
+const SITE_MODEL = "DTM6";
+const ROOT = join(process.env.HOME ?? "/Users/cal", "Desktop/openvwx-scratch/version-samples");
+
 await wasm.use(readFileSync(new URL("../../vwx/vwx.wasm", import.meta.url)));
 
 let failures = 0;
 let compared = 0;
 let handed = 0;
+/** Exports compared while `siteNow` is set (the drawing holds a site model), and those handed over then. */
+let siteCompared = 0;
+let siteHanded = 0;
+let siteNow = false;
 let routedPublic = 0;
 const reasons = new Map<string, number>();
 
@@ -85,6 +95,7 @@ function same(what: string, doc: Model, opts: DxfOptions): void {
   }
   if (got === null) {
     handed++;
+    if (siteNow) siteHanded++;
     return;
   }
   if ("error" in want) {
@@ -92,6 +103,7 @@ function same(what: string, doc: Model, opts: DxfOptions): void {
     return;
   }
   compared++;
+  if (siteNow) siteCompared++;
   const a = want.parts.join("");
   const b = got.parts.join("");
   if (a !== b) fail(`${what}: the text differs ${firstDiff(b, a)}`);
@@ -260,6 +272,20 @@ function addLights(s: EditSession, seed: number): void {
   }
 }
 
+/** An empty site model (a DTM6 plug-in with no terrain records): the 3D walk finds no TIN and goes on to its bodies, of which it has none. */
+function addEmptySiteModel(s: EditSession, seed: number): void {
+  try {
+    s.addPluginObject(s.doc.layers()[0]!.id, SITE_MODEL, [], {}, { x: seed * 10, y: -seed * 20 }, 15);
+  } catch {
+    // a plug-in addPluginObject refuses: left out
+  }
+}
+
+/** The DTM6 plug-ins of `doc` (site models: model3d.ts's SITE_MODEL). */
+function siteModels(doc: Model): string[] {
+  return doc.recs.filter((r) => doc.pluginName(r) === SITE_MODEL).map((r) => r.guid);
+}
+
 function pickOf<T>(r: () => number, xs: readonly T[]): T {
   return xs[Math.floor(r() * xs.length)]!;
 }
@@ -272,18 +298,67 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   if (seed % 3 !== 0) addSymbols(s, seed);
   // every drawing places lights (addLights): the module writes its plain ones, and a lighting device sends it to the TypeScript
   addLights(s, seed);
+  // one drawing in four holds an empty site model (the module writes it as the TypeScript does: no terrain)
+  if (seed % 4 === 3) addEmptySiteModel(s, seed);
   const doc = s.doc as Model;
+  siteNow = siteModels(doc).length > 0;
   for (const l of doc.layers()) doc.objects(l.id);
   sameAll(`made-up ${seed}`, doc, DXF_VERSIONS);
   // edited after the module holds its copy: the copy is kept in step, so the export still agrees
   s.addObject(doc.layers()[0]!.id, { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 5 });
   sameAll(`made-up ${seed} after an edit`, doc);
+  siteNow = false;
 }
 console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings, ${variants(madeUp(1, 1).doc as Model, ["r12"]).length} option sets each`);
 
+// ---- site models -------------------------------------------------------------------------------------------------
+
+// The public sample with a site model (its terrain in aux records, built by model3d.ts's SITE_MODEL branch and
+// model3d_walk.rs's), as it is, then edited in place (a site model can't be pasted into another drawing yet): a copy
+// pasted, moved and turned, another made a symbol and placed twice more. Every export must route and agree.
+const SITE_SAMPLE = join(ROOT, "vwx-rosetta/files/building.site_model.points/building.site_model.points.v2023.vwx");
+before = failures;
+const siteBefore = [siteCompared, siteHanded];
+let siteDrawings = 0;
+try {
+  const s = openVwx(new Uint8Array(readFileSync(SITE_SAMPLE)), "site.vwx");
+  const doc = s.doc as Model;
+  const sites = siteModels(doc);
+  const layer = doc.layers().find((l) => doc.objects(l.id).some((o) => sites.includes(o.id)))?.id;
+  if (!sites.length || !layer) fail("the site-model sample has no site model on a layer");
+  else {
+    siteNow = true;
+    for (const l of doc.layers()) doc.objects(l.id);
+    sameAll("site model", doc, DXF_VERSIONS);
+    siteDrawings++;
+    const clip = s.copyObjects(sites);
+    const turned = s.pasteObjects(layer, clip, 1000, 500);
+    const t = Math.PI / 6;
+    s.transformObjects(turned, { a: Math.cos(t), b: Math.sin(t), c: -Math.sin(t), d: Math.cos(t), e: 200, f: -300 });
+    sameAll("site model, a copy pasted and turned", doc, DXF_VERSIONS);
+    siteDrawings++;
+    const inside = s.pasteObjects(layer, clip, -3000, 200);
+    s.createSymbol(inside, "Site model symbol");
+    const index = doc.symbolDefs().find((d) => d.name === "Site model symbol")?.index;
+    if (index === undefined) fail("the site model's symbol was not made");
+    else {
+      s.insertSymbol(layer, index, { x: 5000, y: 0 });
+      s.insertSymbol(layer, index, { x: -5000, y: 700 });
+    }
+    sameAll("site model, in a symbol placed three times", doc, DXF_VERSIONS);
+    siteDrawings++;
+    const reason = routeReason(doc, {});
+    if (reason !== null) fail(`the site-model sample is handed over: ${reason}`);
+  }
+} catch (e) {
+  if ((e as NodeJS.ErrnoException).code === "ENOENT") console.log(`skip the site-model sample (not found under ${ROOT})`);
+  else fail(`site model: ${(e as Error).message}`);
+}
+siteNow = false;
+console.log(`${failures === before ? "ok  " : "FAIL"} ${siteDrawings} drawings with a site model with terrain, ${siteCompared - siteBefore[0]!} exports compared, ${siteHanded - siteBefore[1]!} handed`);
+
 // ---- Vectorworks samples ---------------------------------------------------------------------------------------
 
-const ROOT = join(process.env.HOME ?? "/Users/cal", "Desktop/openvwx-scratch/version-samples");
 const stride = Math.max(1, Number(process.env.DXF_HELD_STRIDE ?? 1));
 function vwxFiles(dir: string, out: string[]): string[] {
   let names: string[] = [];
@@ -313,7 +388,14 @@ for (let i = 0; i < files.length; i += stride) {
   }
   samples++;
   for (const l of doc.layers()) doc.objects(l.id);
+  // a drawing with a site model routes unless something else in it is gated (a lighting device, a plug-in light)
+  siteNow = siteModels(doc).length > 0;
   sameAll(path.split("/").slice(-2).join("/"), doc, ["r12", "2018"]);
+  if (siteNow) {
+    const reason = routeReason(doc, {});
+    if (reason !== null && !/lighting device|plug-in light/.test(reason)) fail(`${path.split("/").pop()}: a site model's drawing is handed over: ${reason}`);
+  }
+  siteNow = false;
   if (publicFiles.includes(path)) {
     const reason = routeReason(doc, {});
     if (reason === null) routedPublic++;
@@ -379,5 +461,5 @@ for (const n of [300, 1000, 10000, 100000]) {
   await timing(`made-up, ${n.toLocaleString("en")} objects`, s.doc.toBytes());
 }
 
-console.log(`${failures === 0 ? "ok" : "FAIL"}: ${compared} exports compared, ${handed} handed to the TypeScript, ${failures} failures`);
+console.log(`${failures === 0 ? "ok" : "FAIL"}: ${compared} exports compared, ${handed} handed to the TypeScript, ${failures} failures; with a site model ${siteCompared} compared, ${siteHanded} handed`);
 process.exitCode = failures === 0 ? 0 : 1;

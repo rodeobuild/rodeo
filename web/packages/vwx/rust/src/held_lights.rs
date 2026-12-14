@@ -3,8 +3,9 @@
 //!
 //! What is ported: a plain LIGHT (81) object, wherever the walk reaches it: on a design layer, in a group, in a symbol
 //! definition (placed through its instances) or under a plug-in that is not a lighting device or a light the editor
-//! registers. A Heliodon's sun is skipped, as the TypeScript skips it. A lighting device, a plug-in light and a site model
-//! are not here: dxf_held.rs's gate hands those drawings to the TypeScript, which reads them through lightingDevice.ts.
+//! registers (a site model included). A Heliodon's sun is skipped, as the TypeScript skips it. A lighting device and a
+//! plug-in light are not here: dxf_held.rs's gate hands those drawings to the TypeScript, which reads them through
+//! lightingDevice.ts.
 
 use crate::dview;
 use crate::fast_map::FxHashMap as HashMap;

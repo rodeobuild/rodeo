@@ -54,12 +54,11 @@ const CLASS_AT: usize = 0x20;
 const COLOUR_RANGE: u32 = 258;
 /// The versions the writer writes (DXF_VERSIONS in dxfGather.ts).
 const VERSIONS: [&str; 7] = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"];
-/// PLUGIN (86): a plug-in object. A site model (DTM6) builds its terrain, a lighting device (lightingDevice.ts) builds its
-/// light from its parameters, and a light the TypeScript registers (its name comes in the options as lightPlugins) builds a
-/// light; these are gated. Any other plug-in holds its lights as the walk finds them (held_lights.rs), and a LIGHT (81)
-/// record is held_lights.rs's own.
+/// PLUGIN (86): a plug-in object. A lighting device (lightingDevice.ts) builds its light from its parameters, and a light the
+/// TypeScript registers (its name comes in the options as lightPlugins) builds a light; these are gated. A site model (DTM6)
+/// builds its terrain in the 3D walk (model3d_walk.rs's SITE_MODEL branch), so it routes. Any other plug-in holds its lights
+/// as the walk finds them (held_lights.rs), and a LIGHT (81) record is held_lights.rs's own.
 const PLUGIN_TYPE: u32 = 86;
-const SITE_MODEL: &str = "DTM6";
 /// The lighting devices' plug-in names, lower case (lightingDevice.ts's DEVICE_PLUGINS).
 const DEVICE_PLUGINS: [&str; 3] = ["lighting device", "light instrument", "lighting instrument"];
 
@@ -67,9 +66,6 @@ const DEVICE_PLUGINS: [&str; 3] = ["lighting device", "light instrument", "light
 fn plugin_reason_of(doc: &Doc, i: usize, light_plugins: &[String]) -> R<Option<String>> {
     let name = doc.plugin_name(i)?;
     let Some(name) = name.as_deref() else { return Ok(None) };
-    if name == SITE_MODEL {
-        return Ok(Some(format!("plug-in {SITE_MODEL} (a site model)")));
-    }
     if light_plugins.iter().any(|p| p == name) {
         return Ok(Some("plug-in light".to_string()));
     }
