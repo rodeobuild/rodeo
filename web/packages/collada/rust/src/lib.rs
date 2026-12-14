@@ -3,10 +3,10 @@
 //! 0 to 3 read: 0 decodeCollada([bytes]), 1 parseCollada([text, files]) with files a Map of the picked files keyed by
 //! baseKey (a texture's path is looked up by its baseKey), 2 parseKmz([bytes]), 3 parseZae([bytes]). As an rlib,
 //! `read::parse_collada`, `read::parse_kmz` and `read::parse_zae` give the same model to Rust programs.
-//! Operation 4 writes [model, now, version] (the writer's exportColladaParts, joined) with write.rs. Operation 5 is
-//! colladaModelOf([model, images]) (model_of.rs; `images` is the drawing's textures with a picture, {index, name, image}),
-//! and operation 6 both in one call, {model, images, now, version}: the document of the drawing's model, the remapped
-//! model never crossing.
+//! Operation 4 is the writer (write.rs): exportColladaParts on a model sent flat, {names, nameLens, colours, textures,
+//! tris, uvs, pieces, objects, chains, groups, layers, symbols, now, version} as write.ts's colladaFlat lays it out; the
+//! document comes back as one string. Operation 5 is colladaModelOf([model, images]) (model_of.rs; `images` is the
+//! drawing's textures with a picture, {index, name, image}), not routed.
 
 pub mod jsx;
 pub mod model_of;
@@ -43,7 +43,6 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             };
             Ok(model_of::collada_model_of(model, input.at(1)))
         }
-        6 => model_of::write_drawing(input),
         _ => Err(format!("no operation {op}")),
     }
 }

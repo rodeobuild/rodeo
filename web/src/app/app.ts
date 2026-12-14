@@ -4134,7 +4134,7 @@ export class App {
     }
     // the formats written in more than one version ask which; the others answer at once. The writers with a module
     // warm it while that asks (formatWarm.ts)
-    if (ask && (format === "ply" || format === "glb" || format === "ifc")) void warmFormat(format === "ply" ? "ply" : format === "ifc" ? "ifc" : "gltf");
+    if (ask && (format === "ply" || format === "glb" || format === "ifc" || format === "dae")) void warmFormat(format === "ply" ? "ply" : format === "ifc" ? "ifc" : format === "dae" ? "collada" : "gltf");
     const version = ask ? await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`) : (given ?? lastVersion(format));
     if (version === null || store.session !== session) return false;
     const done = format === "3dm" ? showLoading("Writing the Rhino file…") : format === "skp" ? showLoading("Writing the SketchUp file…") : () => {};

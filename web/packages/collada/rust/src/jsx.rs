@@ -109,56 +109,34 @@ fn scaled9(v: f64) -> Option<i64> {
     Some(if v < 0.0 { -n } else { n })
 }
 
-/// `Number(v.toFixed(9))` as a double; NaN for a value that is not finite (the caller reads that as 0, as String does).
-pub fn rounded9(v: f64) -> f64 {
+/// `Number(v.toFixed(9))` for the writer, as a pair: the double (0 for a value that is not finite, which the writer
+/// prints as "0") and, where the rounding is exact, the integer n with the double = n / 10^9 (None from 9,000,000 up).
+/// The fast path rounds |v| × 10^9 in one multiply and keeps its integer only when the fraction is clear of one half
+/// by more than the multiply's error (2^-50 of it); otherwise scaled9's exact arithmetic picks the integer, as toFixed does.
+pub fn round9(v: f64) -> (f64, Option<i64>) {
     if !v.is_finite() {
-        return f64::NAN;
+        return (0.0, Some(0));
     }
-    match scaled9(v) {
-        // the scaled value is exact, and IEEE division rounds n / 10^9 to the nearest double, as the decimal parse does
-        Some(n) => n as f64 / 1e9,
-        None => rodeo_format::js::to_number(&rodeo_format::js::to_fixed(v, 9)),
-    }
-}
-
-/// The key a number is told apart by in the Collada text: two numbers give the same `fmt9` exactly when they give the
-/// same key.
-pub fn key9(v: f64) -> u64 {
-    if !v.is_finite() {
-        return 0;
-    }
-    let d = rounded9(v);
-    if d == 0.0 {
-        0
+    let a = v.abs();
+    let n = if a < 1.0e6 {
+        let p = a * 1e9;
+        let f = p.floor();
+        let frac = p - f;
+        let margin = p * (1.0 / 1_125_899_906_842_624.0);
+        let m = if frac > 0.5 + margin {
+            Some(f as i64 + 1)
+        } else if frac < 0.5 - margin {
+            Some(f as i64)
+        } else {
+            scaled9(a)
+        };
+        m.map(|m| if v < 0.0 { -m } else { m })
     } else {
-        d.to_bits()
-    }
-}
-
-/// `String(Number(v.toFixed(9)))` for a finite v, "0" otherwise: the writer's `fmt`, with no string made where the
-/// digits are exact.
-pub fn fmt9(v: f64) -> String {
-    if !v.is_finite() {
-        return "0".to_string();
-    }
-    match scaled9(v) {
-        Some(0) => "0".to_string(),
-        Some(n) if (1000..1_000_000_000_000_000).contains(&n.abs()) => {
-            // at most 15 significant digits: the decimal is the shortest one the double reads back as
-            let digits = n.abs().to_string();
-            let (int, frac) = if digits.len() <= 9 {
-                ("0".to_string(), format!("{:0>9}", digits))
-            } else {
-                (digits[..digits.len() - 9].to_string(), digits[digits.len() - 9..].to_string())
-            };
-            let frac = frac.trim_end_matches('0');
-            let sign = if n < 0 { "-" } else { "" };
-            if frac.is_empty() {
-                format!("{sign}{int}")
-            } else {
-                format!("{sign}{int}.{frac}")
-            }
-        }
-        _ => rodeo_format::js::num_to_string(rounded9(v)),
+        scaled9(v)
+    };
+    match n {
+        // the scaled value is exact, and IEEE division rounds n / 10^9 to the nearest double, as the decimal parse does
+        Some(n) => (n as f64 / 1e9, Some(n)),
+        None => (rodeo_format::js::to_number(&rodeo_format::js::to_fixed(v, 9)), None),
     }
 }

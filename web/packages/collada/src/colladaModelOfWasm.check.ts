@@ -14,7 +14,7 @@ import { join } from "node:path";
 import { differ } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { parseCollada, parseKmz, parseZae, wasm } from "./index.ts";
-import { colladaModelOf, colladaPartsTs, COLLADA_VERSIONS, type ColladaVersion } from "./write.ts";
+import { colladaFlat, colladaModelOf, colladaPartsTs, COLLADA_VERSIONS, type ColladaVersion } from "./write.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -160,8 +160,17 @@ function compare(what: string, model: Model, resources: Resource[], version: Col
     const now = new Date("2026-12-14T08:00:00.000Z");
     const text = colladaPartsTs(ts, now, version).join("");
     try {
-      const rust = wasm.strict(6, { model, images: imagesOf(resources), now: now.getTime(), version }) as string;
-      if (rust !== text) d = `operation 6's document differs (${rust.length} characters against ${text.length})`;
+      // the placed model, flat (colladaFlat), through operation 4: the document the export writes
+      const flat = colladaFlat(ts, now, version);
+      if (!flat) handed++;
+      else {
+        const rust = wasm.strict(4, flat) as string;
+        if (rust !== text) {
+          let at = 0;
+          while (at < rust.length && at < text.length && rust[at] === text[at]) at++;
+          d = `the flat document differs at character ${at} (${rust.length} characters against ${text.length}): ${JSON.stringify(rust.slice(at - 60, at + 60))} against ${JSON.stringify(text.slice(at - 60, at + 60))}`;
+        }
+      }
     } catch (e) {
       // a name with a lone surrogate, or a colour that isn't ASCII, is handed to the TypeScript as operation 4 hands it
       if (!/unpaired surrogate|handed/i.test(`${(e as Error).message} ${(e as Error).constructor.name}`)) d = `operation 6 threw ${(e as Error).message}`;

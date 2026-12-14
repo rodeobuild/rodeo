@@ -155,23 +155,3 @@ pub fn collada_model_of(model: Value, images: &Value) -> Value {
     out.into()
 }
 
-/// Operation 6: colladaModelOf and the writer in one call, from {model, images, now, version}: the document
-/// exportColladaParts(colladaModelOf(model, doc), now, version) joins to, with the remapped model never crossing.
-pub fn write_drawing(input: Value) -> Result<Value, String> {
-    let Value::Obj(kv) = input else { return Err("no input".to_string()) };
-    let mut input = Obj(kv);
-    let model = input.get_mut("model").map(Value::take).unwrap_or(Value::Undefined);
-    let images = input.get_mut("images").map(Value::take).unwrap_or(Value::Undefined);
-    let model = collada_model_of(model, &images);
-    let Value::Obj(kv) = model else { unreachable!() };
-    let mut model = Obj(kv);
-    let mut take = |k: &str| model.get_mut(k).map(Value::take).unwrap_or(Value::Undefined);
-    let or_null = |v: Value| if matches!(v, Value::Undefined | Value::Null) { Value::Null } else { v };
-    let write = Obj::new()
-        .set("layers", take("layers"))
-        .set("symbols", or_null(take("symbols")))
-        .set("textures", or_null(take("textures")))
-        .set("now", input.get("now").cloned().unwrap_or(Value::Undefined))
-        .set("version", input.get("version").cloned().unwrap_or(Value::Undefined));
-    crate::write::write_collada(&write.into())
-}

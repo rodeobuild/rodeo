@@ -48,6 +48,8 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   shapefile: () => import("@rodeo.build/shapefile"),
   gltf: () => import("@rodeo.build/gltf"),
   ply: () => import("@rodeo.build/ply"),
+  // the Collada reader's module and its writer's warm-up (op 4: write.ts), as PLY and glTF are (once in PREPARED)
+  collada: () => import("@rodeo.build/collada"),
   geojson: () => import("@rodeo.build/geojson"),
   cityjson: () => import("@rodeo.build/cityjson"),
   // the STEP and IGES writers (one module, one warm-up: write.ts)
@@ -79,7 +81,6 @@ export const PREPARED: Readonly<Record<string, readonly string[]>> = {
   fbx: ["fbx"],
   stl: ["stl"],
   "3ds": ["3ds"],
-  collada: ["collada"],
   "3mf": ["3mf"],
   blend: ["blend"],
   usd: ["usd"],
@@ -257,11 +258,12 @@ export function formatWarmed(name: string): boolean {
 
 /**
  * Warms the model writers that have a module, for File › Export's submenu opening: glTF, whose export asks nothing
- * before it writes (so has no dialog to warm during), and PLY.
+ * before it writes (so has no dialog to warm during), PLY and Collada.
  */
 export function warmExports(): void {
   void warmFormat("gltf");
   void warmFormat("ply");
+  void warmFormat("collada");
 }
 
 /** Warms the package that reads a file of this name, if it is one PACKAGES warms. */

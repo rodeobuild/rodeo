@@ -12,7 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import type { ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/vwx/scene3d";
-import { colladaPartsTs, COLLADA_VERSIONS, type ColladaModel, type ColladaTexture, type ColladaVersion, exportColladaParts } from "./write.ts";
+import { colladaFlat, colladaPartsTs, COLLADA_VERSIONS, type ColladaModel, type ColladaTexture, type ColladaVersion, exportColladaParts } from "./write.ts";
 import { parseCollada, parseKmz, parseZae, wasm } from "./index.ts";
 
 let failures = 0;
@@ -170,7 +170,9 @@ function compareModel(what: string, model: ColladaModel, now: Date, version: Col
 /** The module's write as a count of handed-over documents, for the report (the strict call throws on those). */
 function handedCount(model: ColladaModel, now: Date, version: ColladaVersion): boolean {
   try {
-    wasm.strict(4, { layers: model.layers, symbols: model.symbols ?? null, textures: model.textures ?? null, now: now.getTime(), version });
+    const flat = colladaFlat(model, now, version);
+    if (!flat) return true;
+    wasm.strict(4, flat);
     return false;
   } catch (e) {
     // a string with a lone surrogate can't cross into WebAssembly: that is handed to the TypeScript too

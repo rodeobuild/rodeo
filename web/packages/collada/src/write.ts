@@ -166,8 +166,206 @@ export function exportCollada(model: ColladaModel, now = new Date(), version: Co
  */
 export function exportColladaParts(model: ColladaModel, now = new Date(), version: ColladaVersion = COLLADA_DEFAULT): string[] {
   if (!COLLADA_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write COLLADA ${version} (it writes ${COLLADA_VERSIONS.join(", ")})`);
-  const text = wasm.call(4, { layers: model.layers, symbols: model.symbols ?? null, textures: model.textures ?? null, now: now.getTime(), version });
+  let flat = wasm.inUse() ? colladaFlat(model, now, version) : null;
+  // a module nothing has warmed loses its first call on a small drawing (about 1.2 k numbers: 3.5 ms against 2.2) and wins
+  // from about 11 k (100 boxes: 4.5 against 5.4); warmed (formatWarm.ts, the export dialog), it wins at every size
+  if (flat && !wasm.warm(4) && (flat.tris as Float32Array).length + (flat.uvs as Float32Array).length < COLLADA_MODULE_MIN_NUMBERS) flat = null;
+  const text = flat ? wasm.call(4, flat) : NO_WASM;
   return text === NO_WASM ? colladaPartsTs(model, now, version) : [text as string];
+}
+
+/** Numbers per piece row, per object row and per layer or symbol row of colladaFlat's lists (write.rs reads them so). */
+const FLAT_PIECE = 7;
+const FLAT_OBJECT = 19;
+/** Below this many triangle and texture-coordinate numbers an unwarmed module loses its first call to the TypeScript (see exportColladaParts). */
+const COLLADA_MODULE_MIN_NUMBERS = 8192;
+const ASCII = /^[\u0000-\u007f]*$/;
+
+// the module's warm-up (format's WasmSlot.warmWith): a made-up drawing of two layers, a symbol with an instance of it, a
+// group, a see-through colour, a textured piece and a picture, written in both versions, so operation 4's usual code runs
+const warmModel = (): ColladaModel => {
+  const face = (z: number): Float32Array => Float32Array.from([0, 0, z, 1000, 0, z, 1000, 1000, z, 0, 0, z, 1000, 1000, z, 0, 1000, z]);
+  const plain = (name: string, id: string, triangles: Float32Array, color: string, opacity: number): ModelObject => ({ id, name, className: "None", pieces: [{ color, opacity, triangles }] });
+  const textured: ModelObject = {
+    id: "t",
+    name: "Textured",
+    className: "None",
+    groups: [{ id: "g", name: "Group" }],
+    pieces: [{ color: "#808080", opacity: 1, triangles: face(20), texture: 0, uvs: Float32Array.from({ length: 12 }, (_, i) => (i % 3) / 2) }],
+  };
+  const placed: ModelObject = { id: "i", name: "Placed", className: "None", pieces: [], instance: { symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 500, 0, 0] } };
+  return {
+    layers: [
+      { id: "a", name: "Walls", elevation: 0, objects: [plain("Wall", "w", face(0), "#c08040", 1), textured] },
+      { id: "b", name: "Glass", elevation: 3000, objects: [plain("Pane", "p", face(2500), "#8cf", 0.4), placed] },
+    ],
+    symbols: [{ name: "Chair", objects: [plain("Seat", "s", face(0), "#ffffff", 1)] }],
+    textures: [{ name: "Brick", image: Uint8Array.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 1, 2, 3, 4]), mime: "image/png" }],
+  };
+};
+const warmFlat = (version: ColladaVersion): Record<string, unknown> => {
+  const flat = colladaFlat(warmModel(), new Date(0), version);
+  if (!flat) throw new Error("the warm-up model is not flat");
+  return flat;
+};
+wasm.warmWith(
+  () => [
+    [4, warmFlat("1.4.1")],
+    [4, warmFlat("1.5.0")],
+  ],
+  () => {
+    wasm.call(4, warmFlat("1.4.1"));
+    wasm.call(4, warmFlat("1.5.0"));
+  },
+);
+
+/** The floats of `parts` joined into one Float32Array of `total` numbers. */
+function joinFloats(parts: readonly Float32Array[], total: number): Float32Array {
+  const out = new Float32Array(total);
+  let at = 0;
+  for (const p of parts) {
+    out.set(p, at);
+    at += p.length;
+  }
+  return out;
+}
+
+/**
+ * The model laid out flat for collada.wasm's operation 4 (rust/src/write.rs), so it crosses as typed arrays, not as
+ * objects: the triangles and uvs as one Float32Array each; a row of numbers per piece (its triangles, colour, opacity,
+ * texture and uvs) and per object (whether it places a symbol, its name, its pieces, its group entries and its matrix);
+ * the names as one string with each one's length in UTF-16 units; the layers and symbols as rows of their own. Groups
+ * are kept per layer or symbol, as nodesOf keeps them. Null where the TypeScript writes the model instead: a piece
+ * whose triangles or uvs are not Float32Arrays, a colour that is not ASCII, a value that is not a number where the
+ * writer reads one.
+ */
+export function colladaFlat(model: ColladaModel, now: Date, version: ColladaVersion): Record<string, unknown> | null {
+  const names: string[] = [];
+  const nameOf = (s: string): number => names.push(s) - 1;
+  const colours: string[] = [];
+  const colourAt = new Map<string, number>();
+  const pieces: number[] = [];
+  const objects: number[] = [];
+  const chains: number[] = [];
+  const groups: number[] = [];
+  const trisParts: Float32Array[] = [];
+  const uvsParts: Float32Array[] = [];
+  let trisAt = 0;
+  let uvsAt = 0;
+  let ok = true;
+
+  /** An object's group entries into `chains`, outermost first; `entries` is its layer's or symbol's own (a group id, one entry). False where a group isn't flat. */
+  const chainOf = (obj: ModelObject, entries: Map<string, number>): boolean => {
+    for (const g of obj.groups ?? []) {
+      if (typeof g.id !== "string" || typeof g.name !== "string") return false;
+      let entry = entries.get(g.id);
+      if (entry === undefined) {
+        groups.push(nameOf(g.name));
+        entry = groups.length - 1;
+        entries.set(g.id, entry);
+      }
+      chains.push(entry);
+    }
+    return true;
+  };
+
+  /** A layer's or symbol's objects as rows: its call row [name, first object, count], or null when it can't be flat. */
+  const callOf = (name: string, list: readonly ModelObject[]): number[] => {
+    const first = objects.length / FLAT_OBJECT;
+    // group entries are numbered within one layer or symbol: a group id is one entry there, named by its first object
+    const entries = new Map<string, number>();
+    for (const obj of list) {
+      if (typeof obj.name !== "string") ok = false;
+      const nameIdx = nameOf(obj.name);
+      if (obj.instance) {
+        const m = obj.instance.matrix;
+        const symbol = obj.instance.symbol;
+        if (!m || typeof symbol !== "number") {
+          ok = false;
+          return [];
+        }
+        // an instance always has a node, so its groups always apply
+        const chainFirst = chains.length;
+        if (!chainOf(obj, entries)) {
+          ok = false;
+          return [];
+        }
+        const row = [1, symbol, nameIdx, pieces.length / FLAT_PIECE, 0, chainFirst, chains.length - chainFirst];
+        for (let k = 0; k < 12; k++) {
+          if (typeof m[k] !== "number") ok = false;
+          row.push(m[k]);
+        }
+        objects.push(...row);
+        continue;
+      }
+      const firstPiece = pieces.length / FLAT_PIECE;
+      let count = 0;
+      for (const p of obj.pieces) {
+        if (p.triangles.length < 9) continue;
+        if (!(p.triangles instanceof Float32Array) || typeof p.color !== "string" || !ASCII.test(p.color) || typeof p.opacity !== "number") {
+          ok = false;
+          return [];
+        }
+        let colour = colourAt.get(p.color);
+        if (colour === undefined) {
+          colour = colours.push(p.color) - 1;
+          colourAt.set(p.color, colour);
+        }
+        // a texture as the writer reads it: none (-1), not a number (-2), or the drawing's index
+        const texture = p.texture === undefined || p.texture === null ? -1 : typeof p.texture === "number" ? p.texture : -2;
+        let uvsFirst = -1;
+        let uvsLen = 0;
+        if (p.uvs !== undefined) {
+          if (!(p.uvs instanceof Float32Array)) {
+            ok = false;
+            return [];
+          }
+          uvsFirst = uvsAt;
+          uvsLen = p.uvs.length;
+          uvsParts.push(p.uvs);
+          uvsAt += uvsLen;
+        }
+        pieces.push(trisAt, p.triangles.length, colour, p.opacity, texture, uvsFirst, uvsLen);
+        trisParts.push(p.triangles);
+        trisAt += p.triangles.length;
+        count++;
+      }
+      // the object's group entries, outermost first, only where it has faces (the writer makes groups for those alone)
+      const chainFirst = chains.length;
+      if (count > 0 && !chainOf(obj, entries)) {
+        ok = false;
+        return [];
+      }
+      objects.push(0, 0, nameIdx, firstPiece, count, chainFirst, chains.length - chainFirst, ...new Array<number>(12).fill(0));
+    }
+    return [nameOf(name), first, objects.length / FLAT_OBJECT - first];
+  };
+
+  const layers = model.layers.flatMap((l) => callOf(l.name, l.objects));
+  const symbols = model.symbols ? model.symbols.flatMap((s) => callOf(s.name, s.objects)) : null;
+  if (!ok) return null;
+  const textures: { name: number; image: Uint8Array; mime: string }[] = [];
+  for (const t of model.textures ?? []) {
+    if (!(t.image instanceof Uint8Array) || typeof t.name !== "string" || typeof t.mime !== "string") return null;
+    textures.push({ name: nameOf(t.name), image: t.image, mime: t.mime });
+  }
+  if (!ok) return null;
+  return {
+    names: names.join(""),
+    nameLens: Float64Array.from(names, (s) => s.length),
+    colours,
+    textures,
+    tris: joinFloats(trisParts, trisAt),
+    uvs: joinFloats(uvsParts, uvsAt),
+    pieces: Float64Array.from(pieces),
+    objects: Float64Array.from(objects),
+    chains: Float64Array.from(chains),
+    groups: Float64Array.from(groups),
+    layers: Float64Array.from(layers),
+    symbols: symbols ? Float64Array.from(symbols) : null,
+    now: now.getTime(),
+    version,
+  };
 }
 
 /** The Collada document in pieces, written in TypeScript: the reference that collada.wasm gives the same text as. */
