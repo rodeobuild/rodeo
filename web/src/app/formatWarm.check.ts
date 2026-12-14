@@ -2,7 +2,7 @@
 // worker runs them, with no error, trap or hand-over; warm(op) says what has run on the module in use (markWarm,
 // warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
 // parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesAscii, GeoJSON's
-// readGeoJson, STEP's exportStep, IGES's exportIges) send a small input to the module once warm (one above each warm
+// readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc) send a small input to the module once warm (one above each warm
 // floor) and to the TypeScript before, with the same answer. Run from web/:
 //   node --import tsx src/app/formatWarm.check.ts
 
@@ -20,6 +20,8 @@ import { wasm as cityjsonWasm } from "@rodeo.build/cityjson";
 import { exportIges, exportStep, wasm as stepWasm } from "@rodeo.build/step";
 import { exportStepTs } from "../../packages/step/src/write.ts";
 import { exportIgesTs } from "../../packages/step/src/igesWrite.ts";
+import { wasm as ifcWasm } from "@rodeo.build/ifc";
+import { MODULE_MESH_FLOATS as IFC_COLD_FLOATS, MODULE_WARM_FLOATS as IFC_WARM_FLOATS, MODULE_WARM_FLOATS_PER_OBJECT as IFC_WARM_PER_OBJECT, moduleWritesIfc } from "@rodeo.build/ifc/write";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
 
 let failures = 0;
@@ -65,6 +67,7 @@ const slots: [string, WasmSlot, number[]][] = [
   ["geojson", geojsonWasm, [2]],
   ["cityjson", cityjsonWasm, [3]],
   ["step", stepWasm, [50, 51]],
+  ["ifc", ifcWasm, [100]],
 ];
 const modules = new Map<string, WebAssembly.Module>();
 for (const [name, slot, ops] of slots) {
@@ -179,6 +182,18 @@ for (const [name, slot, ops] of slots) {
   const empty = { layers: [{ id: "L", name: "L", elevation: 0, objects: [] }] } as never;
   const [, n2] = callsOf(stepWasm, 50, () => exportStep(empty, false, "w", when));
   check(n2 === 0, "step: an empty model stays in the TypeScript, warm or not");
+}
+
+{
+  // IFC's gate: a drawing at the warm floor (MODULE_WARM_FLOATS, one object) goes to the module once warm, not cold;
+  // too many objects for its numbers stays in the TypeScript, warm or not (exportIfcParts reads moduleWritesIfc)
+  const module = await compiled("ifc");
+  await ifcWasm.use(module);
+  check(!moduleWritesIfc(IFC_WARM_FLOATS, 1) && moduleWritesIfc(IFC_COLD_FLOATS, 1), "ifc: a small drawing stays in the TypeScript while the module is cold, a big one goes to it");
+  ifcWasm.markWarm(module);
+  check(moduleWritesIfc(IFC_WARM_FLOATS, 1) && !moduleWritesIfc(IFC_WARM_FLOATS - 1, 1), "ifc: once warm, the module from its warm floor");
+  check(!moduleWritesIfc(IFC_WARM_FLOATS * 4, Math.floor((IFC_WARM_FLOATS * 4) / IFC_WARM_PER_OBJECT) + 1), "ifc: warm, too many objects for the numbers stays in the TypeScript");
+  await ifcWasm.use(null);
 }
 
 console.log(failures ? `${failures} failures` : "all formatWarm checks pass");

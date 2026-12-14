@@ -200,7 +200,7 @@ async function model3dBytes(
 
   switch (id) {
     case "ifc": {
-      const { exportIfcParts } = await import("@rodeo.build/ifc/write");
+      const [{ exportIfcParts }] = await Promise.all([import("@rodeo.build/ifc/write"), withWasm(import("@rodeo.build/ifc/wasm"), "ifc")]);
       return encodeParts(exportIfcParts(doc, set, name, undefined, version as import("@rodeo.build/ifc/write").IfcVersion | undefined));
     }
     case "glb": {

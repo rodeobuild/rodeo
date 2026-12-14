@@ -5,7 +5,7 @@
 //! lines and values to the bit; the probes (ops 48 to 65) run them against writeIfcInner's seam (probeIfc).
 
 
-use std::collections::HashMap;
+use crate::fx::HashMap;
 
 use rodeo_codecs::step21::step_string;
 use rodeo_format::earcut;
@@ -144,38 +144,92 @@ impl MeshIn {
             insert_id: opt_str(v.get("insertId")),
         }
     }
+
+    /// from_value with the Value given up: its strings moved out, not copied.
+    pub fn from_owned(mut v: Value) -> MeshIn {
+        let uvs = match v.get("uvs") {
+            Value::Undefined | Value::Null => None,
+            u => Some(crate::nums(u)),
+        };
+        let clamp = v.get("textureClamp");
+        let (clamp_u, clamp_v) = (truthy(clamp.get("u")), truthy(clamp.get("v")));
+        MeshIn {
+            object_id: take_str(&mut v, "objectId"),
+            layer_id: take_str(&mut v, "layerId"),
+            triangles: crate::nums(v.get("triangles")),
+            uvs,
+            color: take_str(&mut v, "color"),
+            opacity: num(v.get("opacity")),
+            texture: num(v.get("texture")),
+            clamp_u,
+            clamp_v,
+            part_id: opt_str(v.get("partId")),
+            insert_id: opt_str(v.get("insertId")),
+        }
+    }
+}
+
+/// The value at `key` of an object, moved out (Undefined left in its place), or a copy of what `get` gives for anything
+/// else (a Map).
+fn take_key(v: &mut Value, key: &str) -> Value {
+    if let Value::Obj(kv) = v {
+        return kv.iter_mut().find(|(k, _)| &**k == key).map(|(_, x)| x.take()).unwrap_or(Value::Undefined);
+    }
+    v.get(key).clone()
+}
+
+/// str_or_empty of the value at `key`, moved out.
+fn take_str(v: &mut Value, key: &str) -> String {
+    match take_key(v, key) {
+        Value::Str(s) => s,
+        _ => String::new(),
+    }
+}
+
+/// The items of the array at `key`, moved out (none for anything else).
+fn take_arr(v: &mut Value, key: &str) -> Vec<Value> {
+    match take_key(v, key) {
+        Value::Arr(a) => a,
+        _ => Vec::new(),
+    }
 }
 
 impl IfcInput {
     /// The gathered input from the Value gatherIfc gives (IfcInput's keys).
     pub fn from_value(v: &Value) -> IfcInput {
-        let guid_pool = match v.get("guidPool") {
-            Value::Bytes(b) => Some(b.clone()),
+        IfcInput::from_owned(v.clone())
+    }
+
+    /// from_value with the Value given up: the layers, objects and entries are moved out of it, not copied (on a drawing
+    /// of 8,048 objects the copies and their freeing were a fifth of op 100's time).
+    pub fn from_owned(mut v: Value) -> IfcInput {
+        let guid_pool = match take_key(&mut v, "guidPool") {
+            Value::Bytes(b) => Some(b),
             _ => None,
         };
         IfcInput {
-            version: str_or_empty(v.get("version")),
-            file_name: str_or_empty(v.get("fileName")),
+            version: take_str(&mut v, "version"),
+            file_name: take_str(&mut v, "fileName"),
             now_ms: num(v.get("nowMs")),
             layer_ids: arr(v.get("layerIds")).iter().map(str_or_empty).collect(),
             units: opt_str(v.get("units")),
-            layers: v.get("layers").clone(),
-            stories: v.get("stories").clone(),
-            resources: v.get("resources").clone(),
-            meshes: arr(v.get("meshes")).iter().map(MeshIn::from_value).collect(),
-            layer_objects: arr(v.get("layerObjects")).iter().map(|e| (str_or_empty(e.get("layerId")), e.get("objects").clone())).collect(),
+            layers: take_key(&mut v, "layers"),
+            stories: take_key(&mut v, "stories"),
+            resources: take_key(&mut v, "resources"),
+            meshes: take_arr(&mut v, "meshes").into_iter().map(MeshIn::from_owned).collect(),
+            layer_objects: take_arr(&mut v, "layerObjects").into_iter().map(|mut e| (take_str(&mut e, "layerId"), take_key(&mut e, "objects"))).collect(),
             spaces_on: arr(v.get("spacesOn"))
                 .iter()
                 .map(|e| (str_or_empty(e.get("layerId")), arr(e.get("spaces")).iter().map(space_in).collect()))
                 .collect(),
-            entries: arr(v.get("entries"))
-                .iter()
-                .map(|e| EntryIn {
-                    id: str_or_empty(e.get("id")),
-                    object: e.get("object").clone(),
-                    records: e.get("records").clone(),
-                    wall: e.get("wall").clone(),
-                    slab: e.get("slab").clone(),
+            entries: take_arr(&mut v, "entries")
+                .into_iter()
+                .map(|mut e| EntryIn {
+                    id: take_str(&mut e, "id"),
+                    object: take_key(&mut e, "object"),
+                    records: take_key(&mut e, "records"),
+                    wall: take_key(&mut e, "wall"),
+                    slab: take_key(&mut e, "slab"),
                 })
                 .collect(),
             guid_pool,
@@ -303,6 +357,33 @@ fn point_key(xyz: &[f64; 3]) -> [u64; 3] {
 }
 
 /// A written point's text, `(x,y,z)` with each number as real writes it.
+/// Appends `n` in decimal, as String(n) writes a whole number (no format! machinery: the writer's ids and indexes).
+pub(crate) fn push_usize(s: &mut String, mut n: usize) {
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    for &d in &digits[at..] {
+        s.push(d as char);
+    }
+}
+
+/// Appends the indexes, one-based as given, with commas between (`[1, 2, 3].join(",")`).
+fn push_indexes(s: &mut String, ix: &[usize]) {
+    for (k, &i) in ix.iter().enumerate() {
+        if k > 0 {
+            s.push(',');
+        }
+        push_usize(s, i);
+    }
+}
+
 fn point_text(xyz: &[f64; 3]) -> String {
     let mut p = String::with_capacity(40);
     p.push('(');
@@ -412,7 +493,7 @@ pub struct Writer<'a> {
     entries: HashMap<&'a str, &'a EntryIn>,
     rings: HashMap<String, Option<Vec<(f64, f64)>>>,
     pub(crate) spaces: HashMap<String, &'a SpaceIn>,
-    pub(crate) used_guids: std::collections::HashSet<String>,
+    pub(crate) used_guids: crate::fx::HashSet<String>,
     pub(crate) first_of: HashMap<String, String>,
     pub(crate) wall_of: HashMap<String, String>,
     /// wall_of's keys in the order they were first set (a JavaScript Map's order, which the cut-outs sum in)
@@ -433,12 +514,14 @@ pub struct Writer<'a> {
     pub(crate) building_place: String,
     /// each object's parametric fields, by id, read once (fieldsOf and dimsOf read them for every wall an opening is in)
     params: std::cell::RefCell<HashMap<String, std::rc::Rc<Vec<FieldIn<'a>>>>>,
+    /// cutsIn by wall, made on its first use (the pieces have set every wall by then, as write.ts makes it once)
+    pub(crate) cuts: std::cell::RefCell<Option<HashMap<String, Vec<f64>>>>,
 }
 
 impl<'a> Writer<'a> {
     /// A writer for `input`, with no lines yet (its frame is written by `frame`).
     pub fn new(input: &'a IfcInput) -> Writer<'a> {
-        let mut entries = HashMap::new();
+        let mut entries = HashMap::default();
         for e in &input.entries {
             entries.insert(e.id.as_str(), e);
         }
@@ -453,22 +536,23 @@ impl<'a> Writer<'a> {
             placement: String::new(),
             body: String::new(),
             entries,
-            rings: HashMap::new(),
-            spaces: HashMap::new(),
-            used_guids: std::collections::HashSet::new(),
-            first_of: HashMap::new(),
-            params: std::cell::RefCell::new(HashMap::new()),
-            wall_of: HashMap::new(),
+            rings: HashMap::default(),
+            spaces: HashMap::default(),
+            used_guids: crate::fx::HashSet::default(),
+            first_of: HashMap::default(),
+            params: std::cell::RefCell::new(HashMap::default()),
+            cuts: std::cell::RefCell::new(None),
+            wall_of: HashMap::default(),
             wall_order: Vec::new(),
             by_layer: Vec::new(),
             spaces_on: Vec::new(),
-            styles: HashMap::new(),
-            pictures: HashMap::new(),
-            blobs: HashMap::new(),
-            textured_styles: HashMap::new(),
-            layer_sets: HashMap::new(),
+            styles: HashMap::default(),
+            pictures: HashMap::default(),
+            blobs: HashMap::default(),
+            textured_styles: HashMap::default(),
+            layer_sets: HashMap::default(),
             typed: Vec::new(),
-            typed_at: HashMap::new(),
+            typed_at: HashMap::default(),
             building: String::new(),
             building_place: String::new(),
         }
@@ -476,9 +560,16 @@ impl<'a> Writer<'a> {
 
     /// add (write.ts): writes `entity` as the next line and returns its id (`#n`).
     pub fn add(&mut self, entity: &str) -> String {
-        let id = format!("#{}", self.next);
+        let mut id = String::with_capacity(8);
+        id.push('#');
+        push_usize(&mut id, self.next);
         self.next += 1;
-        self.lines.push(format!("{id}={entity};"));
+        let mut line = String::with_capacity(id.len() + entity.len() + 2);
+        line.push_str(&id);
+        line.push('=');
+        line.push_str(entity);
+        line.push(';');
+        self.lines.push(line);
         id
     }
 
@@ -702,7 +793,7 @@ impl<'a> Writer<'a> {
         let sin = js::sin(turn);
         let tri = |i: usize| m.triangles.get(i).copied().unwrap_or(f64::NAN);
         let uv = |i: usize| uvs.get(i).copied().unwrap_or(f64::NAN);
-        let mut at: HashMap<[u64; 3], usize> = HashMap::new();
+        let mut at: HashMap<[u64; 3], usize> = HashMap::default();
         let mut coords: Vec<String> = Vec::new();
         let mut rows: Vec<String> = Vec::new();
         let mut pairs: Vec<String> = Vec::new();
@@ -756,7 +847,7 @@ impl<'a> Writer<'a> {
 
     /// faceSet (write.ts): the triangles as one representation item: a face-based surface model of poly loops in
     /// IFC2X3, else a polygonal face set (faces with holes as IfcIndexedPolygonalFaceWithVoids).
-    pub fn face_set(&mut self, coords: &[String], corners: &[Vec<usize>], pts: &[[f64; 3]]) -> String {
+    pub fn face_set(&mut self, coords: &[String], corners: &[[usize; 3]], pts: &[[f64; 3]]) -> String {
         if self.is2x3 {
             let points: Vec<String> = coords.iter().map(|p| self.add(&format!("IFCCARTESIANPOINT({p})"))).collect();
             let mut faces: Vec<String> = Vec::new();
@@ -770,20 +861,47 @@ impl<'a> Writer<'a> {
             return self.add(&format!("IFCFACEBASEDSURFACEMODEL(({shell}))"));
         }
         let trailer = if self.is4x3 { ",$" } else { "" };
-        let points = self.add(&format!("IFCCARTESIANPOINTLIST3D(({}){trailer})", coords.join(",")));
-        let tris: Vec<[usize; 3]> = corners.iter().map(|c| [c[0] - 1, c[1] - 1, c[2] - 1]).collect();
-        let mut faces: Vec<String> = Vec::new();
-        for f in polygons::polygon_faces(pts, &tris) {
-            let outer = f.outer.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(",");
-            let text = if f.holes.is_empty() {
-                format!("IFCINDEXEDPOLYGONALFACE(({outer}))")
-            } else {
-                let holes: Vec<String> = f.holes.iter().map(|h| format!("({})", h.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","))).collect();
-                format!("IFCINDEXEDPOLYGONALFACEWITHVOIDS(({outer}),({}))", holes.join(","))
-            };
-            faces.push(self.add(&text));
+        let mut list = String::with_capacity(coords.iter().map(|c| c.len() + 1).sum::<usize>() + 32);
+        list.push_str("IFCCARTESIANPOINTLIST3D((");
+        for (k, c) in coords.iter().enumerate() {
+            if k > 0 {
+                list.push(',');
+            }
+            list.push_str(c);
         }
-        self.add(&format!("IFCPOLYGONALFACESET({points},$,({}),$)", faces.join(",")))
+        list.push(')');
+        list.push_str(trailer);
+        list.push(')');
+        let points = self.add(&list);
+        let tris: Vec<[usize; 3]> = corners.iter().map(|c| [c[0] - 1, c[1] - 1, c[2] - 1]).collect();
+        let mut faces = String::new();
+        let mut text = String::new();
+        for (n, f) in polygons::polygon_faces(pts, &tris).into_iter().enumerate() {
+            text.clear();
+            if f.holes.is_empty() {
+                text.push_str("IFCINDEXEDPOLYGONALFACE((");
+                push_indexes(&mut text, &f.outer);
+                text.push_str("))");
+            } else {
+                text.push_str("IFCINDEXEDPOLYGONALFACEWITHVOIDS((");
+                push_indexes(&mut text, &f.outer);
+                text.push_str("),(");
+                for (k, h) in f.holes.iter().enumerate() {
+                    if k > 0 {
+                        text.push(',');
+                    }
+                    text.push('(');
+                    push_indexes(&mut text, h);
+                    text.push(')');
+                }
+                text.push_str("))");
+            }
+            if n > 0 {
+                faces.push(',');
+            }
+            faces.push_str(&self.add(&text));
+        }
+        self.add(&format!("IFCPOLYGONALFACESET({points},$,({faces}),$)"))
     }
 
     /// tessellate (write.ts): an object's triangles (9 numbers each, absolute z) as one face set, about the placement's
@@ -792,26 +910,26 @@ impl<'a> Writer<'a> {
         let cos = js::cos(turn);
         let sin = js::sin(turn);
         let get = |i: usize| t.get(i).copied().unwrap_or(f64::NAN);
-        let mut at: HashMap<[u64; 3], usize> = HashMap::new();
+        let mut at: HashMap<[u64; 3], usize> = HashMap::default();
         let mut coords: Vec<String> = Vec::new();
         let mut pts: Vec<[f64; 3]> = Vec::new();
-        let mut corners: Vec<Vec<usize>> = Vec::new();
+        let mut corners: Vec<[usize; 3]> = Vec::new();
         let mut i = 0usize;
         // whole triangles only, as write.ts: a short tail past the last nine numbers is no triangle
         while i + 9 <= t.len() {
             // a triangle with a coordinate that is NaN or infinite is left out whole: the file would write NaN. or Infinity. for it
-            let mut xyzs: Vec<[f64; 3]> = Vec::with_capacity(3);
-            for k in [0usize, 3, 6] {
+            let mut xyzs = [[0.0f64; 3]; 3];
+            for (c, k) in [0usize, 3, 6].into_iter().enumerate() {
                 let x = get(i + k) - dx;
                 let y = get(i + k + 1) - dy;
-                xyzs.push([real_num(x * cos + y * sin), real_num(y * cos - x * sin), real_num(get(i + k + 2) - elevation)]);
+                xyzs[c] = [real_num(x * cos + y * sin), real_num(y * cos - x * sin), real_num(get(i + k + 2) - elevation)];
             }
             if !xyzs.iter().all(|xyz| xyz.iter().all(|v| v.is_finite())) {
                 i += 9;
                 continue;
             }
-            let mut corner: Vec<usize> = Vec::with_capacity(3);
-            for xyz in xyzs {
+            let mut corner = [0usize; 3];
+            for (c, xyz) in xyzs.into_iter().enumerate() {
                 // the point's text is a function of its three numbers, and no two numbers print alike (real_num made -0
                 // zero; NaN and the infinities were left out above): so its numbers' bits are its text's key
                 let n = *at.entry(point_key(&xyz)).or_insert_with(|| {
@@ -819,7 +937,7 @@ impl<'a> Writer<'a> {
                     pts.push(xyz);
                     coords.len()
                 });
-                corner.push(n);
+                corner[c] = n;
             }
             if corner[0] != corner[1] && corner[1] != corner[2] && corner[0] != corner[2] {
                 corners.push(corner);
@@ -942,7 +1060,10 @@ pub fn probe(op: u32, input: &Value) -> Result<Value, String> {
         }
         60 => {
             let coords: Vec<String> = arr(input.get("coords")).iter().map(str_or_empty).collect();
-            let corners: Vec<Vec<usize>> = arr(input.get("corners")).iter().map(|c| crate::nums(c).iter().map(|x| *x as usize).collect()).collect();
+            let corners: Vec<[usize; 3]> = arr(input.get("corners")).iter().map(|c| {
+                let n = crate::nums(c);
+                [n[0] as usize, n[1] as usize, n[2] as usize]
+            }).collect();
             let pts: Vec<[f64; 3]> = arr(input.get("pts")).iter().map(|p| {
                 let n = crate::nums(p);
                 [n[0], n[1], n[2]]

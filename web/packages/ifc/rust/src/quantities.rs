@@ -1,7 +1,7 @@
 //! ifcQuantities.ts in Rust: measureTriangles, the size of an element from its triangles (9 numbers each, mm, z up).
 
 use rodeo_format::js;
-use std::collections::HashMap;
+use crate::fx::HashMap;
 
 /// An element's measured size (ifcQuantities.ts's Measure).
 #[derive(Clone, Copy, Debug, Default)]
@@ -86,7 +86,7 @@ pub fn measure_triangles(meshes: &[Vec<f64>]) -> Measure {
     let mut top = 0.0;
     // each edge of the top faces: its length and how many top triangles use it, in the order first met
     let mut edges: Vec<(f64, u32)> = Vec::new();
-    let mut index: HashMap<String, usize> = HashMap::new();
+    let mut index: HashMap<String, usize> = HashMap::default();
     for (z, corners) in &flat {
         let Some(c) = corners else { continue };
         if (z - z_top).abs() > 1e-3 {

@@ -2,7 +2,7 @@
 //! came from, step for step. Indices are 0-based in the input and 1-based in the faces, as IFC counts them.
 
 use rodeo_format::js;
-use std::collections::{HashMap, HashSet};
+use crate::fx::{HashMap, HashSet};
 
 type V3 = [f64; 3];
 
@@ -40,7 +40,7 @@ fn plane_bits(v: f64) -> u64 {
 pub fn polygon_faces(points: &[V3], triangles: &[[usize; 3]]) -> Vec<PolygonFace> {
     // the triangles of each plane, keyed by its normal and offset, in the order each plane is first met
     let mut plane_list: Vec<(V3, Vec<[usize; 3]>)> = Vec::new();
-    let mut plane_index: HashMap<[u64; 4], usize> = HashMap::new();
+    let mut plane_index: HashMap<[u64; 4], usize> = HashMap::default();
     let mut loose: Vec<Vec<usize>> = Vec::new();
     for t in triangles {
         let (a, b, c) = (points[t[0]], points[t[1]], points[t[2]]);
@@ -132,13 +132,13 @@ pub fn polygon_faces(points: &[V3], triangles: &[[usize; 3]]) -> Vec<PolygonFace
 /// don't make one closed loop per outline.
 fn outlines_of(tris: &[[usize; 3]]) -> Option<Vec<Vec<usize>>> {
     // the edges with a triangle on one side only, as each triangle runs them
-    let mut directed: HashSet<(usize, usize)> = HashSet::new();
+    let mut directed: HashSet<(usize, usize)> = HashSet::default();
     for t in tris {
         for (x, y) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
             directed.insert((x, y));
         }
     }
-    let mut next: HashMap<usize, usize> = HashMap::new();
+    let mut next: HashMap<usize, usize> = HashMap::default();
     let mut next_order: Vec<usize> = Vec::new();
     for t in tris {
         for (x, y) in [(t[0], t[1]), (t[1], t[2]), (t[2], t[0])] {
@@ -153,7 +153,7 @@ fn outlines_of(tris: &[[usize; 3]]) -> Option<Vec<Vec<usize>>> {
         }
     }
     let mut loops: Vec<Vec<usize>> = Vec::new();
-    let mut done: HashSet<usize> = HashSet::new();
+    let mut done: HashSet<usize> = HashSet::default();
     for &start in &next_order {
         if done.contains(&start) {
             continue;

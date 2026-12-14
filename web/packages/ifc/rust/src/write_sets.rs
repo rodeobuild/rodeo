@@ -3,7 +3,7 @@
 //! windowPartsOf, each step for step as the TypeScript writes them (the lines in the same order, the GUIDs drawn in the
 //! same order). tagOf, which commonSetOf reads, is here too.
 
-use std::collections::HashSet;
+use crate::fx::HashSet;
 
 use rodeo_codecs::step21::step_string;
 use rodeo_format::js;
@@ -236,16 +236,23 @@ impl<'a> Writer<'a> {
                 continue;
             }
             let mut props: Vec<String> = Vec::new();
-            let mut named: HashSet<String> = HashSet::new();
+            let mut named: HashSet<String> = HashSet::default();
             for f in fields {
                 let fname = name_text(f.get("name"))?;
                 if fname.is_empty() || named.contains(&fname) {
                     continue;
                 }
-                named.insert(fname.clone());
                 let field = field_in(f);
                 let value = if_value(field.kind.as_deref(), &field.value)?;
-                props.push(self.add(&format!("IFCPROPERTYSINGLEVALUE({},$,{},$)", step_string(&fname), value)));
+                let quoted = step_string(&fname);
+                let mut line = String::with_capacity(quoted.len() + value.len() + 32);
+                line.push_str("IFCPROPERTYSINGLEVALUE(");
+                line.push_str(&quoted);
+                line.push_str(",$,");
+                line.push_str(&value);
+                line.push_str(",$)");
+                props.push(self.add(&line));
+                named.insert(fname);
             }
             if props.is_empty() {
                 continue;

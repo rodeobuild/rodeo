@@ -12,7 +12,8 @@
 // and read.ts's 0.92. CityJSON goes to its module at every size, warm or not; warming takes its first call on a small
 // file from 4.5 ms to 0.24 (read.ts 9.7). STEP and IGES share step.wasm and one warm-up (write.ts), run while
 // either export asks its options: one box 0.1 ms warmed against the TypeScript's 1.4 (STEP) and 0.2 against 2.0 (IGES);
-// unwarmed, the module only wins from 20,000 and 12,000 mesh numbers.
+// unwarmed, the module only wins from 20,000 and 12,000 mesh numbers. IFC's writer warms while Export IFC asks its version:
+// a public sample of 1,548 mesh numbers 0.83 ms warmed against 5.8 cold and the TypeScript's 4.6 (Node 22).
 
 import type { WasmSlot } from "@rodeo.build/format";
 import { withWasm } from "./formatWasm.ts";
@@ -29,6 +30,8 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   cityjson: () => import("@rodeo.build/cityjson"),
   // the STEP and IGES writers (one module, one warm-up: write.ts)
   step: () => import("@rodeo.build/step"),
+  // the IFC writer (its warm-up: write.ts)
+  ifc: () => import("@rodeo.build/ifc/write"),
 };
 
 /** The package each file extension is read by, for the formats PACKAGES warms. */

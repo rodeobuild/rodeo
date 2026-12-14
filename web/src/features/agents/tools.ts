@@ -457,7 +457,7 @@ async function exportFile(d: DrawingRef, format: Format, layerIds: string[], nam
       return { name: file, blob: partsBlob(exportDxfParts(doc, layerIds.length ? { layerIds } : {}), "application/dxf") };
     }
     case "ifc": {
-      const { exportIfcParts } = await import("@rodeo.build/ifc/write");
+      const [{ exportIfcParts }] = await Promise.all([import("@rodeo.build/ifc/write"), withWasm(import("@rodeo.build/ifc/wasm"), "ifc")]);
       const { partsBlob } = await import("@rodeo.build/codecs");
       return { name: file, blob: partsBlob(exportIfcParts(doc, new Set(exportLayers(d, layerIds, ["design"])), file), "application/x-step") };
     }

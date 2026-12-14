@@ -7,7 +7,7 @@
 //! the end.
 
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use crate::fx::HashMap;
 use std::f64::consts::PI;
 
 use rodeo_codecs::step21::step_string;
@@ -457,7 +457,7 @@ impl<'a> Writer<'a> {
     /// gridElementOf on the object the caller gives (writeIfcInner passes the layer's copy, as identifiedOn holds it).
     pub fn grid_element_of_obj(&mut self, object: &'a Value, id: &str, layer_id: &str, storey_place: &str) -> Result<Option<String>, String> {
         // its descendants on the layer (lines in a group are in the grid's group, which is its child)
-        let mut children: HashMap<String, Vec<&'a Value>> = HashMap::new();
+        let mut children: HashMap<String, Vec<&'a Value>> = HashMap::default();
         for c in self.objects_on(layer_id) {
             let parent = text_at(c.get("parentId"))?;
             if !parent.is_empty() {

@@ -4130,7 +4130,7 @@ export class App {
     }
     // the formats written in more than one version ask which; the others answer at once. The writers with a module
     // warm it while that asks (formatWarm.ts)
-    if (ask && (format === "ply" || format === "glb")) void warmFormat(format === "ply" ? "ply" : "gltf");
+    if (ask && (format === "ply" || format === "glb" || format === "ifc")) void warmFormat(format === "ply" ? "ply" : format === "ifc" ? "ifc" : "gltf");
     const version = ask ? await askVersion(format, `Export ${MODEL_FORMAT_NAMES[format]}`) : (given ?? lastVersion(format));
     if (version === null || store.session !== session) return false;
     const done = format === "3dm" ? showLoading("Writing the Rhino file…") : format === "skp" ? showLoading("Writing the SketchUp file…") : () => {};
@@ -4143,7 +4143,10 @@ export class App {
         const o = out === download ? exportObjFile(doc, layers, name) : { name: `${name}.obj`, parts: exportObjParts(doc, layers) };
         await out(o.name, "zip" in o ? new Blob([o.zip as BlobPart], { type: "application/zip" }) : partsBlob(o.parts, "model/obj"));
       }
-      else if (format === "ifc") await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
+      else if (format === "ifc") {
+        await withWasm(import("@rodeo.build/ifc/wasm"), "ifc");
+        await out(`${name}.ifc`, partsBlob(exportIfcParts(doc, layers, store.fileName, undefined, version as IfcVersion | undefined), "application/x-step"));
+      }
       else if (format === "3ds") {
         await withWasm(import("@rodeo.build/3ds"), "3ds");
         await out(`${name}.3ds`, new Blob([export3ds(doc, layers) as BlobPart], { type: "application/x-3ds" }));

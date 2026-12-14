@@ -5,7 +5,7 @@
 //! files each mesh under its object (write.ts, about lines 500 to 530). The plug-in name tests (each class's `test`
 //! regular expression) come with the steps that use them.
 
-use std::collections::HashMap;
+use crate::fx::HashMap;
 
 use rodeo_codecs::step21::step_string;
 use rodeo_format::js;
@@ -263,7 +263,7 @@ impl<'a> Writer<'a> {
         if !fields.iter().any(|f| f.get("name").as_str() == Some("GlobalId")) {
             return Ok(None);
         }
-        let mut out = HashMap::new();
+        let mut out = HashMap::default();
         for f in fields {
             let name = str_or_empty(f.get("name"));
             match f.get("value") {

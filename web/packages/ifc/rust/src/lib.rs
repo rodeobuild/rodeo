@@ -18,6 +18,7 @@ pub mod write_main;
 pub mod write_props;
 pub mod write_sets;
 pub mod write_space;
+pub mod fx;
 
 use rodeo_format::value::Obj;
 use rodeo_format::Value;
@@ -77,7 +78,20 @@ pub fn points(v: &Value) -> Vec<Vec<f64>> {
 /// 4 vectorArea(pieces) -> number[]
 /// 5 loopArea(points) -> number
 /// 6 runLength(points, closed) -> number
+///
+/// The writer (100) is called from here and the rest from `call_rest`, each its own function: V8 compiles a function
+/// whole the first time it runs, so a first export compiles only the dispatch and the writer, not every probe's code
+/// inlined into one function.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    match op {
+        100 => write_main::write_ifc(input),
+        _ => call_rest(op, input),
+    }
+}
+
+/// Every operation but the writer.
+#[inline(never)]
+fn call_rest(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => {
             let meshes: Vec<Vec<f64>> = input.as_arr().unwrap_or(&[]).iter().map(nums).collect();
@@ -254,7 +268,6 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Ok(Value::Str(vwx_space::name_of(&fields)))
         }
         48..=99 => write::probe(op, &input),
-        100 => write_main::write_ifc(&input),
         47 => {
             let bytes = input.get("bytes").as_bytes().unwrap_or(&[]).to_vec();
             Ok(Value::Str(guid::ifc_guid(input.get("uuid").as_str(), &bytes)))

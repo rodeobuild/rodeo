@@ -8,7 +8,7 @@
 //! The order of every `add` and every GUID draw follows the TypeScript's evaluation order: a template literal's arguments
 //! are evaluated left to right, so the nested adds and GUIDs come before the add that holds them.
 
-use std::collections::{HashMap, HashSet};
+use crate::fx::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use rodeo_codecs::parts::join_parts;
@@ -188,11 +188,17 @@ impl<'a> Writer<'a> {
     /// engine writes them.
     fn parameters_json(&self, id: &str) -> Result<String, String> {
         let records = self.records_of(id)?;
-        let fields: Value = match arr(records).iter().find(|r| truthy(r.get("parametric"))) {
-            Some(r) if !matches!(r.get("fields"), Value::Undefined | Value::Null) => r.get("fields").clone(),
-            _ => Value::Arr(Vec::new()),
+        let empty = Value::Arr(Vec::new());
+        let fields: &Value = match arr(records).iter().find(|r| truthy(r.get("parametric"))) {
+            Some(r) if !matches!(r.get("fields"), Value::Undefined | Value::Null) => r.get("fields"),
+            _ => &empty,
         };
-        let tree = json_of(&fields).unwrap_or(J::Null);
+        // straight into the text, when nothing in it needs the code-unit path (see push_json)
+        let mut text = String::new();
+        if push_json(fields, &mut text) {
+            return Ok(text);
+        }
+        let tree = json_of(fields).unwrap_or(J::Null);
         let mut units = Vec::new();
         json::stringify(&tree, &mut units);
         String::from_utf16(&units).map_err(|_| to_typescript("a parameter with a lone surrogate"))
@@ -233,7 +239,7 @@ impl<'a> Writer<'a> {
         // the storey layers: byLayer's, then the Spaces', then the identified objects' (each once, a Set's order)
         let mut store_layers: Vec<String> = Vec::new();
         {
-            let mut seen: HashSet<String> = HashSet::new();
+            let mut seen: HashSet<String> = HashSet::default();
             let all = self
                 .by_layer
                 .iter()
@@ -248,7 +254,7 @@ impl<'a> Writer<'a> {
         }
 
         // storeys per story: how many of the storey layers each story number has (layersOnStory)
-        let mut layers_on_story: HashMap<u64, usize> = HashMap::new();
+        let mut layers_on_story: HashMap<u64, usize> = HashMap::default();
         for layer in &store_layers {
             if let Some(story) = self.story_of(layer) {
                 *layers_on_story.entry(js::map_key(story)).or_insert(0) += 1;
@@ -296,7 +302,7 @@ impl<'a> Writer<'a> {
             let root = self.root(&g);
             let storey = self.add(&format!("IFCBUILDINGSTOREY({root},{},$,$,{storey_place},$,$,.ELEMENT.,{})", step_string(&storey_name), real(elevation)));
             storeys.push(storey.clone());
-            let mut st = Storey { id: storey, place: storey_place, elevation, walls: HashMap::new(), rooms: Vec::new(), elements: Vec::new(), inserts: Vec::new() };
+            let mut st = Storey { id: storey, place: storey_place, elevation, walls: HashMap::default(), rooms: Vec::new(), elements: Vec::new(), inserts: Vec::new() };
 
             // a Space is a spatial element: aggregated under its storey, not contained in it
             let spaces_here: Vec<&'a SpaceIn> = self.spaces_on.iter().find(|(l, _)| *l == layer_id.as_str()).map(|(_, s)| s.clone()).unwrap_or_default();
@@ -335,9 +341,9 @@ impl<'a> Writer<'a> {
 
             // the objects of one imported element (the same key on this layer) are one element: the first is written,
             // with the pieces of all of them
-            let mut first_of_element: HashMap<Vec<u16>, String> = HashMap::new();
-            let mut copies_of: HashMap<String, Vec<String>> = HashMap::new();
-            let mut copies: HashSet<String> = HashSet::new();
+            let mut first_of_element: HashMap<Vec<u16>, String> = HashMap::default();
+            let mut copies_of: HashMap<String, Vec<String>> = HashMap::default();
+            let mut copies: HashSet<String> = HashSet::default();
             for oid in &order {
                 let Some(key) = self.once_key_of(oid)? else { continue };
                 match first_of_element.get(&key).cloned() {
@@ -969,14 +975,116 @@ impl<'a> Writer<'a> {
 
     /// The cut-outs (mm²) of the doors and windows set in a wall, in the order they were set (cutsIn's list for it).
     fn cuts_for(&self, wall_id: &str) -> Result<Vec<f64>, String> {
-        Ok(self.cuts_in()?.into_iter().find(|(w, _)| w == wall_id).map(|(_, a)| a).unwrap_or_default())
+        if self.cuts.borrow().is_none() {
+            // every wall's at once, the first time (each wall read them all again: a wall-heavy drawing's walls times
+            // its doors and windows)
+            let all: HashMap<String, Vec<f64>> = self.cuts_in()?.into_iter().collect();
+            *self.cuts.borrow_mut() = Some(all);
+        }
+        Ok(self.cuts.borrow().as_ref().and_then(|m| m.get(wall_id).cloned()).unwrap_or_default())
     }
+}
+
+/// JSON.stringify of a gathered value (json_of, then json::stringify, then the text) written straight into `out`, for the
+/// type keys of doors, windows, columns and beams (their parametric fields: a twentieth of op 100 on a drawing of 3,170
+/// objects through the tree and its code units). false, with `out` part written, where it would differ from that path: a
+/// string with a lone surrogate (Str16) or an object with an array-index key (whose keys JavaScript reorders); the caller
+/// takes the tree path then. undefined is null, as at the top and in an array, except in an object, where it is left out.
+fn push_json(v: &Value, out: &mut String) -> bool {
+    match v {
+        Value::Undefined | Value::Null => out.push_str("null"),
+        Value::Bool(true) => out.push_str("true"),
+        Value::Bool(false) => out.push_str("false"),
+        Value::Num(x) => push_json_num(*x, out),
+        Value::Str(s) => push_json_str(s, out),
+        Value::Str16(_) => return false,
+        Value::Arr(items) => {
+            out.push('[');
+            for (i, x) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                if !push_json(x, out) {
+                    return false;
+                }
+            }
+            out.push(']');
+        }
+        Value::Obj(entries) => {
+            if entries.iter().any(|(k, _)| k.as_bytes().first().is_some_and(|c| c.is_ascii_digit())) {
+                // a key that may be an array index: JavaScript's order (js_order) on the tree path
+                return false;
+            }
+            out.push('{');
+            let mut first = true;
+            for (k, x) in entries.iter() {
+                if x.is_undefined() {
+                    continue;
+                }
+                if !first {
+                    out.push(',');
+                }
+                first = false;
+                push_json_str(k, out);
+                out.push(':');
+                if !push_json(x, out) {
+                    return false;
+                }
+            }
+            out.push('}');
+        }
+        Value::Nums(a) | Value::F64s(a) => {
+            out.push('[');
+            for (i, x) in a.iter().enumerate() {
+                if i > 0 {
+                    out.push(',');
+                }
+                push_json_num(*x, out);
+            }
+            out.push(']');
+        }
+        _ => out.push_str("null"),
+    }
+    true
+}
+
+/// A number as JSON.stringify writes it: String(x), or null when it is NaN or infinite.
+fn push_json_num(x: f64, out: &mut String) {
+    if x.is_finite() {
+        out.push_str(&js::num_to_string(x));
+    } else {
+        out.push_str("null");
+    }
+}
+
+/// A string as JSON.stringify writes it (json.rs's quote, on a string that has no lone surrogate).
+fn push_json_str(s: &str, out: &mut String) {
+    out.push('"');
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\u{8}' => out.push_str("\\b"),
+            '\u{c}' => out.push_str("\\f"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if (c as u32) < 0x20 => {
+                const HEX: &[u8; 16] = b"0123456789abcdef";
+                out.push_str("\\u00");
+                out.push(HEX[(c as usize) >> 4] as char);
+                out.push(HEX[(c as usize) & 15] as char);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
 }
 
 /// op 100: writeIfc from an IfcInput to the file's parts (a Value::Arr of strings). Whatever the module can't give to the
 /// bit is handed to the TypeScript (to_typescript), which writes the file itself.
-pub fn write_ifc(input: &Value) -> Result<Value, String> {
-    let ifc = IfcInput::from_value(input);
+pub fn write_ifc(input: Value) -> Result<Value, String> {
+    let ifc = IfcInput::from_owned(input);
     let mut w = Writer::new(&ifc);
     let parts = (|| -> Result<Vec<String>, String> {
         w.frame()?;

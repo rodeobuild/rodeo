@@ -273,22 +273,32 @@ function randomPool(n: number): Uint8Array {
 }
 
 /**
- * The meshes' numbers from which ifc.wasm writes the file (op 100) faster than the TypeScript, gathering included, with
- * MODULE_FLOATS_PER_OBJECT for each object. Re-timed 2026-12-12 with every first call from a collected heap (the best of
- * three fresh starts; ifcExportRoute.check.ts): a public sample of 82 objects and 21,348 numbers is written in 3.7 ms
- * against 5.5 on the first call and 2.9 against 5.5 warm, and made-up terrain over its objects wins from 10,206 numbers
- * (2.1 against 2.5 first, 1.9 against 2.3 warm) and is level at 5,346; 20,000 keeps a margin (20,412: 3.4 against 4.6,
- * 3.1 against 4.2). It was 250,000 while first calls were timed with the TypeScript's answer still held.
+ * The meshes' numbers from which a never-warmed ifc.wasm writes the file (op 100) faster than the TypeScript, gathering
+ * included, with MODULE_FLOATS_PER_OBJECT for each object. Its first call compiles the writer's code it reaches (V8
+ * compiles each function the first time it runs: about 200 KB of it, 4 ms), which only a drawing this big makes up for.
+ * In fresh Node 22 processes (2026-12-14, ifcExportRoute.check.ts, the median of three): a public sample of one solid
+ * and 1,548 numbers is written in 5.8 ms against 4.6 on that first call; made-up terrain over it wins from 5,004 numbers
+ * (6.5 against 8.4) but over a public sample of 76 objects with long records loses there (8.4 against 8.0); 20,000 keeps
+ * the margin (a public sample of 82 objects and 21,348 numbers: 10.2 against 16.8).
  */
 export const MODULE_MESH_FLOATS = 20_000;
 
 /**
- * The IFC file in pieces, which join to the text exportIfc gives. A drawing whose meshes on the layers hold
- * MODULE_MESH_FLOATS numbers or more, and MODULE_FLOATS_PER_OBJECT for each object on them, is written by ifc.wasm
- * (op 100, the same text; moduleWritesIfc). Below that the module's fixed cost, the gathered objects' copy in, is more
- * than it gains on the meshes (on bedlam v2's first 100,152 mesh numbers, 16 an object: 34 ms against 30; all 4,029,552:
- * 602 against 1,325 on the first call). The module hands back a case it doesn't write (a lone surrogate, a GUID pool that runs short), and the
- * TypeScript writes it.
+ * The gate once the module is warm (`wasm.warm(100)`: the warm-up below, which the editor runs while Export IFC's options
+ * are asked, or an earlier export): a drawing of this many mesh numbers, and MODULE_WARM_FLOATS_PER_OBJECT for each
+ * object, goes to the module. Its first export is no longer a compile then (a public sample of 1,548 numbers: 0.83 ms
+ * against the TypeScript's 4.6), so warm against warm decides: one object wins from 216 numbers (0.069 against 0.097;
+ * 108 are level), so 1,000 keeps a margin.
+ */
+export const MODULE_WARM_FLOATS = 1000;
+
+/**
+ * The IFC file in pieces, which join to the text exportIfc gives. A drawing whose meshes on the layers hold enough
+ * numbers, in all and for each object on them (moduleWritesIfc), is written by ifc.wasm (op 100, the same text). Below
+ * that the module's fixed costs (its first call's compile, unwarmed; the gathered objects' copy in) are more than it
+ * gains on the meshes. bedlam v2 (4,029,552 numbers): 345 ms against 1,107 on the first call (543 before the writer's
+ * input was moved rather than copied, its maps hashed with Fx and its lines built without format!, 2026-12-14). The
+ * module hands back a case it doesn't write (a lone surrogate, a GUID pool that runs short), and the TypeScript writes it.
  */
 export function exportIfcParts(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now = new Date(), version: IfcVersion = IFC_DEFAULT): string[] {
   if (wasm.inUse() && moduleWritesIfc(ifcMeshFloats(doc, layerIds), ifcLayerObjects(doc, layerIds))) {
@@ -315,22 +325,31 @@ export function ifcLayerObjects(doc: VwxDocument, layerIds: ReadonlySet<string>)
 }
 
 /**
- * The mesh numbers a drawing needs for each object on the layers before ifc.wasm writes it. The module gains about
- * 0.15 µs a mesh number over the TypeScript (bedlam v2, made-up terrain), and its copy in costs about 2 to 3 µs an
- * object (the objects and the entries the writer reads by id: 89 ms against 52 on a public sample of 15,946 objects and
- * 6,192 mesh numbers, 2026-12-12 with the slim layer objects; 97 against 44 before). Measured either side: made-up
- * terrain over that sample wins at 63 numbers an object (1,000,350 numbers: 286 ms against 332 on the first call, 240
- * against 335 warm) and is level at 38 (600,210: 218 against 225); bedlam v2's first meshes win at 65 (400,824: 81
- * against 111). So 60.
+ * The mesh numbers a drawing needs for each object on the layers before a never-warmed ifc.wasm writes it. The module
+ * gains about 0.15 µs a mesh number over the TypeScript, and its copy in costs 1.5 to 5 µs an object (the objects and the
+ * entries the writer reads by id, with their records: a public sample of 8,048 objects and no meshes 15.6 ms against 2.9
+ * warm). Made-up terrain over the public sample with the most objects (15,946) is level at 10 numbers an object (160,740:
+ * 76.2 ms against 76.1 warm, 123 against 110 first) and wins from 20 (321,480: 88.5 against 112.6, 138 against 155); 60
+ * keeps the margin a first call's compile needs on a smaller drawing.
  */
 export const MODULE_FLOATS_PER_OBJECT = 60;
 
 /**
+ * MODULE_FLOATS_PER_OBJECT once the module is warm. Objects with long records cost the most: made-up terrain over a public
+ * sample of 76 such objects loses warm at 2,016 numbers (26 an object: 0.617 ms against 0.602) and wins at 3,006 (40:
+ * 0.680 against 0.873); over one of 105, 2,016 loses (19 an object) and 3,006 wins (29). So 40.
+ */
+export const MODULE_WARM_FLOATS_PER_OBJECT = 40;
+
+/**
  * The route's gate: whether ifc.wasm writes a drawing whose meshes on the layers hold `floats` numbers, with `objects`
- * objects on those layers (ifcExportRoute.check.ts times both writers either side of it).
+ * objects on those layers, warm (`wasm.warm(100)`) or not (ifcExportRoute.check.ts times both writers either side of
+ * both gates, each first call in a fresh process).
  */
 export function moduleWritesIfc(floats: number, objects: number): boolean {
-  return floats >= MODULE_MESH_FLOATS && floats >= MODULE_FLOATS_PER_OBJECT * objects;
+  return wasm.warm(100)
+    ? floats >= MODULE_WARM_FLOATS && floats >= MODULE_WARM_FLOATS_PER_OBJECT * objects
+    : floats >= MODULE_MESH_FLOATS && floats >= MODULE_FLOATS_PER_OBJECT * objects;
 }
 
 /**
@@ -340,6 +359,51 @@ export function moduleWritesIfc(floats: number, objects: number): boolean {
 export function guidPoolFor(input: IfcInput): Uint8Array {
   return randomPool(16 * (12 * (input.meshes.length + input.entries.length) + 4096));
 }
+
+/**
+ * The warm-up's input: what gatherIfc gives for a drawing of one design layer holding one solid, a box of 1000 by 800 by
+ * 600 with its twelve edges, as IFC4 (the writer's usual path: the project, site, building and storey, the layer's
+ * presentation layer, the element and its faceted shape and style).
+ */
+function warmInput(): IfcInput {
+  const layerId = "warm-layer";
+  const id = "warm-solid";
+  const c = (i: number): number[] => [i & 1 ? 1000 : 0, i & 2 ? 800 : 0, i & 4 ? 600 : 0];
+  const quads = [[0, 2, 3, 1], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5], [4, 5, 7, 6]];
+  const triangles = Float32Array.from(quads.flatMap(([a, b, d, e]) => [...c(a!), ...c(b!), ...c(d!), ...c(a!), ...c(d!), ...c(e!)]));
+  const pairs = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
+  const edges = Float32Array.from(pairs.flatMap(([a, b]) => [...c(a!), ...c(b!)]));
+  const object = {
+    id, type: 84, typeName: "solid", kind: "other", layerId, parentId: null, classIndex: 2, className: "None", shape: null,
+    attrs: { lineStyle: 2, lineWeight: 2, fillPattern: 1, fillFore: 257, fillBack: 256, penFore: 257, penBack: 256, fillOpacity: 100, penOpacity: 100 },
+    byClass: [], bounds: { x0: 0, y0: 0, x1: 1000, y1: 800 },
+  } as unknown as ObjectInfo;
+  const layer = { id: layerId, name: "Warm", title: "", kind: "design", scale: 1, visibility: "visible", objectCount: 1, elevation: 0, story: 0 } as unknown as LayerInfo;
+  return {
+    version: "4",
+    fileName: "warm.vwx",
+    nowMs: 0,
+    layerIds: [layerId],
+    units: "Millimeters",
+    layers: [layer],
+    stories: [],
+    resources: [],
+    meshes: [{ objectId: id, layerId, classIndex: 2, triangles, edges, color: "#4080c0", opacity: 1, texture: -1 }],
+    layerObjects: [{ layerId, objects: [layerObjectOf(object)] }],
+    spacesOn: [{ layerId, spaces: [] }],
+    entries: [{ id, object, records: [], wall: null, slab: null }],
+    guidPool: null,
+  };
+}
+
+// ifc.wasm's writer's warm-up (format's WasmSlot.warmWith; the editor runs it while Export IFC's options are asked,
+// web/src/app/formatWarm.ts): warmInput written by operation 100 with its GUID pool, so the writer's usual code runs
+// once and its first export of a drawing is no longer a compile (ifcExportRoute.check.ts times both).
+wasm.warmWith(() => {
+  const input = warmInput();
+  input.guidPool = guidPoolFor(input);
+  return [[100, input]];
+});
 
 /**
  * The TypeScript writer: what the document gives for the layers (gatherIfc), then every line written from that alone
