@@ -18,19 +18,21 @@ import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /**
- * The module writes a scene when its meshes average at least this many numbers (three floats a corner, nine a triangle),
- * and the scene holds at least MODULE_GLB_MIN_FLOATS. Measured with the module and glbBytes on the same scenes
- * (gltfExportRoute.check.ts), warm and on a fresh instance's first call: per float the module takes about 3.3 ns against
- * the TypeScript's 7.3 ns, but per mesh about 8.4 µs against 3.3 µs (its encoding of each mesh's object and its JSON), so
- * the two meet near 1,300 numbers a mesh. A fresh instance's first call costs more than that (gltfExportRoute.check.ts,
- * 2026-12-12, each first call the best of three fresh starts from a collected heap): at 16,384 numbers a mesh the module's
- * first call is slower up to 3 million numbers (1,638,000: 12.3 to 14.2 ms against 11.1 to 11.5, though warm it is twice
- * as fast), level at 4 million (27 to 28 against 27) and faster from 6 million (37 to 40 against 43 to 47; 8 million: 47
- * to 50 against 57). So the gate is 8,192 numbers a mesh (910 triangles) and 6,000,000 numbers in all; it was 262,144
- * while first calls were timed with the TypeScript's answer still held. No public drawing reaches it; made-up scenes do.
+ * The module writes a scene when its meshes average at least MODULE_GLB_FLOATS_PER_MESH numbers (three floats a corner,
+ * nine a triangle), and the scene holds between MODULE_GLB_MIN_FLOATS and MODULE_GLB_MAX_FLOATS numbers. Measured with the
+ * module and glbBytes on the same made-up scenes (gltfExportRoute.check.ts, 2026-12-14): the warm time is the best of
+ * batches after 400 ms of warm-up (so V8 has tiered both up), the first call the best of three fresh processes from a
+ * collected heap. Warm, the module wins from 10 meshes of 2,048 numbers (0.47) and 30 of 1,024 (0.53), and loses on one mesh
+ * of 9 numbers (1.4 times as slow) and on 100 of 9 (1.1). A fresh instance's first call costs about 1.5 to 2 ms more than
+ * its warm call (V8 compiles the module's functions as they are first called: 0.64 ms with --no-wasm-lazy-compilation
+ * against 2.1 ms), which the TypeScript's whole first call on a small scene is less than; so the first call loses below
+ * about 20,000 numbers. Above about a million numbers a fresh instance's first call is mixed (1,000 meshes of 2,048 numbers:
+ * 1.06 times the TypeScript's; of 4,096: about 2 times), as its memory grows and the module holds more copies of the scene.
+ * So the gate is 1,024 numbers a mesh, 20,000 to 1,048,576 numbers in all.
  */
-export const MODULE_GLB_FLOATS_PER_MESH = 8192;
-export const MODULE_GLB_MIN_FLOATS = 6_000_000;
+export const MODULE_GLB_FLOATS_PER_MESH = 1024;
+export const MODULE_GLB_MIN_FLOATS = 20_000;
+export const MODULE_GLB_MAX_FLOATS = 1_048_576;
 
 /** The numbers and meshes a gathered scene holds, for the route's gate. */
 export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number } {
@@ -45,9 +47,9 @@ export function glbSceneSize(scene: GlbScene): { floats: number; meshes: number 
   return { floats, meshes };
 }
 
-/** Whether gltf.wasm writes a scene (operation 5): its meshes average MODULE_GLB_FLOATS_PER_MESH numbers or more, and it holds MODULE_GLB_MIN_FLOATS. */
+/** Whether gltf.wasm writes a scene (operation 5): its meshes average MODULE_GLB_FLOATS_PER_MESH numbers or more, and it holds between MODULE_GLB_MIN_FLOATS and MODULE_GLB_MAX_FLOATS. */
 export function moduleWritesGlb(floats: number, meshes: number): boolean {
-  return meshes > 0 && floats >= MODULE_GLB_MIN_FLOATS && floats >= MODULE_GLB_FLOATS_PER_MESH * meshes;
+  return meshes > 0 && floats >= MODULE_GLB_MIN_FLOATS && floats <= MODULE_GLB_MAX_FLOATS && floats >= MODULE_GLB_FLOATS_PER_MESH * meshes;
 }
 
 const M_PER_MM = 0.001;

@@ -15,7 +15,7 @@ import { HandedToTypeScript } from "@rodeo.build/format";
 import { openVwx } from "@rodeo.build/vwx";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { wasm } from "./wasm.ts";
-import { exportGlb, gatherGlb, glbBytes, glbSceneSize, MODULE_GLB_FLOATS_PER_MESH, moduleWritesGlb, type GlbScene } from "./write.ts";
+import { exportGlb, gatherGlb, glbBytes, glbSceneSize, moduleWritesGlb, type GlbScene } from "./write.ts";
 
 const ROOT = process.env.GLTF_ROUTE_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
 // compiled once, each first call on an instance made from it, as the slot renews it
@@ -49,7 +49,20 @@ const ms = (f: () => unknown): number => {
   f();
   return performance.now() - s;
 };
-const best = (f: () => unknown): number => Math.min(ms(f), ms(f), ms(f));
+/** Warm: 400 ms of calls first (so V8 has tiered the module up from Liftoff), then the best of 8 batches, per call. */
+const best = (f: () => unknown): number => {
+  const end = performance.now() + 400;
+  let calls = 0;
+  while (performance.now() < end || calls < 50) {
+    f();
+    calls++;
+  }
+  let k = 1;
+  while (ms(() => { for (let i = 0; i < k; i++) f(); }) < 2) k *= 2;
+  let low = Infinity;
+  for (let i = 0; i < 8; i++) low = Math.min(low, ms(() => { for (let j = 0; j < k; j++) f(); }) / k);
+  return low;
+};
 const same = (a: Uint8Array, b: Uint8Array): boolean => a.length === b.length && a.every((x, i) => x === b[i]);
 
 interface Row {
@@ -131,20 +144,10 @@ for (const { name, doc } of samples) {
   else routedSame++;
 }
 
-// made-up scenes either side of the gate: 0.25, 0.5, 1 and 2 times MODULE_GLB_FLOATS_PER_MESH numbers a mesh, over 1, 10,
-// 100 and 1,000 meshes
-for (const meshes of [1, 10, 100, 1000]) {
-  for (const k of [0.25, 0.5, 1, 2]) {
-    const perMesh = Math.round(MODULE_GLB_FLOATS_PER_MESH * k);
-    const scene = madeUp(meshes, perMesh);
-    await time(`made-up ${meshes} meshes of ${perMesh} numbers`, scene);
-  }
-}
-// made-up scenes either side of MODULE_GLB_MIN_FLOATS, where the module's first call meets the TypeScript's: 2 to 8
-// million numbers, at the per-mesh gate and at twice it
-for (const perMesh of [MODULE_GLB_FLOATS_PER_MESH, 2 * MODULE_GLB_FLOATS_PER_MESH]) {
-  for (const total of [2e6, 3e6, 4e6, 6e6, 8e6]) {
-    const meshes = Math.round(total / perMesh);
+// made-up scenes over the gate's window: 512 to 8,192 numbers a mesh, over 1 to 1,000 meshes (the gate decides which
+// of them the module writes; every one is timed, so the gate's edges are the measurements' edges)
+for (const meshes of [1, 3, 10, 30, 100, 300, 1000]) {
+  for (const perMesh of [512, 1024, 2048, 4096, 8192]) {
     await time(`made-up ${meshes} meshes of ${perMesh} numbers`, madeUp(meshes, perMesh));
   }
 }
@@ -155,10 +158,13 @@ console.log("|---|---|---|---|---|---|---|");
 for (const r of rows) {
   console.log(`| ${r.drawing} | ${r.meshes.toLocaleString("en")} | ${r.floats.toLocaleString("en")} | ${Math.round(r.floats / Math.max(1, r.meshes)).toLocaleString("en")} | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.modFirst)} / ${f(r.mod)} | ${r.routed ? "module" : "TypeScript"} |`);
 }
-// the gate must never route a scene the module writes slower (warm, and the first call on a fresh instance)
+// the gate must never route a scene the module writes slower: warm must win, and the first call on a fresh instance must
+// win, or be at most 5% slower where the warm win is 20% or more (RUST.md, rule 6)
 for (const r of rows) {
-  if (r.routed && r.mod > r.ts) fail(`${r.drawing}: routed, but the module takes ${f(r.mod)} ms against the TypeScript's ${f(r.ts)}`);
-  if (r.routed && r.modFirst > r.tsFirst) fail(`${r.drawing}: routed, but the module's first call takes ${f(r.modFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
+  if (!r.routed) continue;
+  if (!(r.mod < r.ts)) fail(`${r.drawing}: routed, but the module takes ${f(r.mod)} ms warm against the TypeScript's ${f(r.ts)}`);
+  const tolerance = r.mod <= 0.8 * r.ts ? 1.05 : 1;
+  if (r.modFirst > r.tsFirst * tolerance) fail(`${r.drawing}: routed, but the module's first call takes ${f(r.modFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
 }
 if (!rows.some((r) => r.routed)) fail("no scene reached the gate: the route went untested");
 console.log(failures ? `${failures} failures` : `all gltfExportRoute checks pass (${rows.length} scenes timed, ${rows.filter((r) => r.routed).length} routed; ${routedSame} routed drawings the same as the TypeScript)`);
