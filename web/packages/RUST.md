@@ -172,6 +172,19 @@ your crate.
    gltfExportRoute and plyExportRoute also time a compiled state (warmHere alone) and a warmed one (warmModule,
    markWarm(module, true), warmHere) and allow no tolerance.
 
+   vwx warms the same way, once a drawing is shown rather than while the user chooses (formatWarm.ts's
+   `warmDrawingReads`, called from app.ts's present): its warm-up calls (vwx/src/warm.ts, `warmWith(calls, here, ops)`,
+   the ops named since making the calls costs something) read a made-up drawing held under its own id, never the
+   user's, and that drawing is made a few edits at a time in idle moments. A read of the held drawing also needs the
+   module's copy of it (HeldMirror, op 704) and its tree (built by the first read that walks it): for a drawing whose
+   reads then win, the editor sends the copy 2 MB at a time (Model.heldMirrorInSteps) and builds the tree
+   (HeldMirror.build) in later idle moments, and a gate reads `HeldMirror.built` beside `wasm.warm(op)`, since a first
+   call that builds the tree loses where one on a built tree wins. Copying a big drawing grows the module's memory, which
+   V8 counts towards collecting the page's heap: such copies wait for idle moments with room. vwxWarmRoute.check.ts
+   times every Marionette read warmed, warmed then edited (the tree dropped) and unwarmed in fresh processes, and
+   RUST-COVERAGE.md's vwx section has the numbers. Warmed gates on 2026-12-14: marionetteNodes from 4,000 records,
+   marionetteNodeAt from 25,000, marionetteWires and marionetteNetworks from 10 nodes (100 unwarmed or after an edit).
+
    What the module gives back has to become JavaScript objects on the other side, and that costs about as much as
    the TypeScript spends making them. A reader whose work is mostly making many small objects from little parsing (a
    DWF sheet of simple polylines) can't win, however fast its Rust: keep its TypeScript in the editor and say so on

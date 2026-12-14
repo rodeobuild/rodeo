@@ -4,7 +4,10 @@
 // parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesPly, GeoJSON's
 // readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc, the worksheet's parseDelimited,
 // delimitedText, readWorksheetFile and formattedRows) send a small input to the module once warm (one above each warm
-// floor) and to the TypeScript before, with the same answer. Run from web/:
+// floor) and to the TypeScript before, with the same answer. vwx's warm-up (warm.ts: its made-up drawing held and read)
+// answers on a worker's instance, and marionette.ts's gates (moduleReadsNodes, moduleReadsWires) send a drawing of 12
+// nodes and 4,000 rectangles to the TypeScript while the module is cold, to it once warm with the drawing's tree built,
+// and to the TypeScript again once an edit drops the tree, with the same answers. Run from web/:
 //   node --import tsx src/app/formatWarm.check.ts
 
 import { readFileSync } from "node:fs";
@@ -33,6 +36,12 @@ import { delimitedText, formattedRows, parseDelimited, readWorksheetFile, wasm a
 import { delimitedText as delimitedTextTs } from "../../packages/worksheet/src/delimited.ts";
 import { parseDelimited as parseDelimitedTs, readWorksheetFile as readWorksheetFileTs } from "../../packages/worksheet/src/read.ts";
 import { formattedRows as formattedRowsTs } from "../../packages/worksheet/src/xlsx.ts";
+import { wasm as vwxWasm } from "@rodeo.build/vwx/warm";
+import { Model } from "../../packages/vwx/src/model.ts";
+import { blankTemplate } from "../../packages/vwx/src/blank.ts";
+import { Session } from "../../packages/vwx/src/edit.ts";
+import { marionetteNetworks, marionetteNodes, marionetteWires, networksHere, nodesHere, wiresHere } from "../../packages/vwx/src/marionette.ts";
+import { withMadeUpNodes } from "../../packages/vwx/src/vwxMarionette.fixtures.ts";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
 
 let failures = 0;
@@ -249,6 +258,46 @@ for (const [name, slot, ops] of slots) {
     const [warm, n1] = callsOf(worksheetWasm, op, f);
     check(n1 === 1 && differ(warm, ts) === "", `worksheet: ${name} in the module once warm, the same answer`);
   }
+}
+
+// vwx: the warm-up's calls on a worker's instance, then the Marionette gates on the held drawing
+{
+  const module = await compiled("vwx");
+  check(vwxWasm.warmCalls().length === 0 || vwxWasm.module() === null, "vwx: no module in use, nothing to warm");
+  await vwxWasm.use(module);
+  const calls = vwxWasm.warmCalls();
+  const ops = [1106, 1160, 1161, 1162, 1163, 1090, 1092, 1100, 1101, 1110];
+  check(ops.every((op) => calls.some(([o]) => o === op)), `vwx: warm-up calls for operations ${ops.join(", ")} (${calls.length} calls, ${calls.reduce((n, [, b]) => n + b.length, 0)} bytes)`);
+  const statuses = await asWorker(module, calls);
+  check(statuses.every((st) => st === 0), `vwx: each warm-up call answers on a worker's instance (statuses ${statuses.join(", ")})`);
+  const bytes = withMadeUpNodes(new Model(blankTemplate("mm"), "t.vwx"), 12, 4000).toBytes();
+  /** The Marionette reads of a fresh copy of the drawing (its mirror open, its tree built), `edit` made first: the answers, the module's calls. */
+  const reads = (edit: boolean): [unknown, unknown, number] => {
+    const m = new Model(bytes, "t.vwx");
+    m.heldMirror()?.build();
+    if (edit) new Session(m).addObject(m.layers().find((l) => l.kind === "design")!.id, { kind: "rect", x0: 0, y0: 0, x1: 1, y1: 1 });
+    const call = vwxWasm.call;
+    let n = 0;
+    vwxWasm.call = (o, input, options) => {
+      if (o >= 1160 && o <= 1163) n++;
+      return call(o, input, options);
+    };
+    try {
+      const nodes = marionetteNodes(m);
+      const got = { nodes, wires: marionetteWires(m, nodes), networks: marionetteNetworks(m, nodes) };
+      const ts = nodesHere(m);
+      return [JSON.parse(JSON.stringify(got)), JSON.parse(JSON.stringify({ nodes: ts, wires: wiresHere(m, ts), networks: networksHere(m, ts) })), n];
+    } finally {
+      vwxWasm.call = call;
+    }
+  };
+  const [cold, coldTs, n0] = reads(false);
+  check(n0 === 0 && differ(cold, coldTs) === "", "vwx: 12 nodes in 4,000 records read in the TypeScript while the module is cold");
+  vwxWasm.markWarm(module, true);
+  const [warm, warmTs, n1] = reads(false);
+  check(n1 === 3 && differ(warm, warmTs) === "" && differ(warm, cold) === "", `vwx: their nodes, wires and networks in the module once warm, the same answers (${n1} calls)`);
+  const [edited, editedTs, n2] = reads(true);
+  check(n2 === 0 && differ(edited, editedTs) === "", "vwx: and in the TypeScript again after an edit drops the module's tree");
 }
 
 console.log(failures ? `${failures} failures` : "all formatWarm checks pass");

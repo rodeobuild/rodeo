@@ -50,7 +50,7 @@ import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from
 import { note, reportFailure } from "./reports.ts";
 import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
-import { noteFormatOpened, warmFormat, warmRecentFormats } from "./formatWarm.ts";
+import { dropDrawingReads, noteFormatOpened, warmDrawingReads, warmFormat, warmRecentFormats } from "./formatWarm.ts";
 import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
 import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
@@ -3408,6 +3408,8 @@ export class App {
     if (multiPane() && !this.view3d?.visible) void this.applyPanes();
     store.emit("session", "file", "layer", "class", "selection");
     documentChanged(d.session, d.source);
+    // vwx.wasm readied for this drawing's reads, in idle moments once it is drawn
+    warmDrawingReads(d.session.doc, () => this.shown === d);
   }
 
   /** Copies what the window shows of the front drawing (its name, file, layer, class, selection and view) into its tab. */
@@ -3472,6 +3474,8 @@ export class App {
     drawingClosed(d.ref, null);
     // its bodies still waiting for Parasolid faces are not wanted
     stopDecodingXt(d.session.doc);
+    // the module's copy of it (an export's, or warmDrawingReads') is let go
+    dropDrawingReads(d.session.doc);
     this.autosave?.forget(d.session);
     if (d !== this.shown) {
       this.redrawTabs();

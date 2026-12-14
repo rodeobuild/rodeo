@@ -5,8 +5,8 @@
 // formats, records cut short or taken out). The wires and networks are asked of the whole node list, of it reversed,
 // of a sample with repeats, and of none. Where the TypeScript throws, the module must hand the read back; it may hand
 // back otherwise only a control value with a key that UTF-8 can't hold. Then the routed functions: with the mirror
-// open, wires and networks of MODULE_MIN_NODES nodes or more go to the module and answer as the TypeScript does, the
-// rest read here (marionetteNodes and marionetteNodeAt always), as they do with no mirror.
+// open, each read goes where its gate says (moduleReadsNodes, moduleReadsWires: the module is warm by then) and answers
+// as the TypeScript does, and with no mirror every read is made here.
 // Run from web/: node --expose-gc --import tsx packages/vwx/src/vwxMarionetteWasm.check.ts </dev/null
 // (VWX_SAMPLES, default ~/Desktop/openvwx-scratch/version-samples/vwx, recursively; VWX_ROUNDS mutations a sample, default 400.)
 
@@ -14,7 +14,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { marionetteFlat, marionetteNetworks, marionetteNodeAt, marionetteNodes, marionetteWires, networksHere, nodeAtHere, nodesHere, wiresHere, type MarionetteNode, MODULE_MIN_NODES } from "./marionette.ts";
+import { marionetteFlat, marionetteNetworks, marionetteNodeAt, marionetteNodes, marionetteWires, moduleReadsNodes, moduleReadsWires, networksHere, nodeAtHere, nodesHere, wiresHere, type MarionetteNode } from "./marionette.ts";
 import type { Model } from "./model.ts";
 import { drawingOf, grown, modelOf, mutated, PLUGIN, rng } from "./vwxMarionette.fixtures.ts";
 import { guidOf } from "./model.ts";
@@ -215,16 +215,21 @@ for (const [f, copies] of withNetworks.slice(0, 2).flatMap((x) => [[x, 0], [x, 1
   // no mirror: read here
   const unheld = marionetteNodes(plainModel);
   if (calls !== 0 || unheld !== marionetteNodes(plainModel)) fail(`${f}: with no mirror the nodes went to the module or were not kept`);
-  opened.heldMirror();
+  const held = opened.heldMirror()!;
+  // what the gates say just before each read (moduleReadsNodes, moduleReadsWires: the module is warm here, its ops having
+  // run above, and its copy's tree is built by the first read that goes to it)
+  let expected = +moduleReadsNodes(opened.recs.length, held.built, wasm.warm(1160));
   const nodes = marionetteNodes(opened);
   const routedNodes = calls;
+  if (routedNodes !== expected) fail(`${f} × ${copies + 1}: the nodes ${routedNodes ? "went" : "did not go"} to the module`);
+  expected += +moduleReadsWires(nodes.length, held.built, wasm.warm(1162));
   const wires = marionetteWires(opened, nodes);
+  expected += +moduleReadsWires(nodes.length, held.built, wasm.warm(1163));
   const nets = marionetteNetworks(opened, nodes);
+  expected += +moduleReadsNodes(opened.recs.length, held.built, wasm.warm(1161), true);
   const at = marionetteNodeAt(opened, want.nodes[0].id);
   slot.call = real;
-  // the nodes and nodeAt read here; the wires and networks of MODULE_MIN_NODES nodes or more in the module
-  const expected = nodes.length >= MODULE_MIN_NODES ? 2 : 0;
-  if (routedNodes !== 0 || calls !== expected) fail(`${f} × ${copies + 1}: ${calls} routed calls (${expected} expected)`);
+  if (calls !== expected) fail(`${f} × ${copies + 1}: ${calls} routed calls (${expected} expected)`);
   routedChecked += expected;
   for (const [what, a, b] of [["nodes", nodes, want.nodes], ["wires", wires, tsWires], ["networks", nets, tsNets], ["nodeAt", at, want.nodes[0]]] as const) {
     const dd = differ(plain(a), plain(b));

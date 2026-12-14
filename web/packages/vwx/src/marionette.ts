@@ -18,6 +18,7 @@
 import { NO_WASM } from "@rodeo.build/format";
 import { f64, u16 } from "./bytes.ts";
 import { readPluginMatrix } from "./encode.ts";
+import type { HeldMirror } from "./heldModel.ts";
 import type { Model } from "./model.ts";
 import { guidOf, layerTexts } from "./model.ts";
 import { readValues, RECORD, recordFormat } from "./params.ts";
@@ -25,13 +26,45 @@ import type { Rec } from "./records.ts";
 import { wasm } from "./wasm.ts";
 
 /**
- * The fewest nodes whose wires and networks go to the module: below it the module's first call, which compiles its code,
- * loses to the TypeScript's (14 to 18 nodes: 1.1 to 2.3 ms against 0.8 to 1.1), though it wins warm (vwxMarionetteRoute.check.ts).
+ * The fewest nodes whose wires and networks go to the module before it is warm, or warm with its copy's tree not built
+ * (after an edit): below it the module's first call, which compiles its code or builds the tree, loses to the
+ * TypeScript's (14 to 18 nodes unwarmed: 1.0 to 1.3 ms against 0.8 to 1.1; 10 nodes in 18,000 records, tree dropped:
+ * 1.1 against 0.6), though it wins warm (vwxMarionetteRoute.check.ts, vwxWarmRoute.check.ts).
  */
 export const MODULE_MIN_NODES = 100;
-/** marionette.rs's operations on a held drawing routed here: wires and networks (nodes is 1160, nodeAt 1161) */
+/**
+ * The fewest nodes whose wires and networks go to the warm module holding a built tree (the editor's warm-up: warm.ts):
+ * with one node in 18,000 to 35,000 records its warm call costs 0.009 to 0.033 ms against the TypeScript's 0.003 to
+ * 0.004; from 10 nodes it wins both ways (vwxWarmRoute.check.ts).
+ */
+export const WIRES_WARM_MIN_NODES = 10;
+/** The fewest records a drawing has for marionetteNodes to go to the warm module (below it the TypeScript's first call wins). */
+export const NODES_WARM_MIN_RECORDS = 4000;
+/** The fewest records a drawing has for marionetteNodeAt to go to the warm module (it scans every record, as the TypeScript does). */
+export const NODE_AT_WARM_MIN_RECORDS = 25000;
+/** marionette.rs's operations on a held drawing */
+const NODES_OP = 1160;
+const NODE_AT_OP = 1161;
 const WIRES_OP = 1162;
 const NETWORKS_OP = 1163;
+
+/**
+ * Whether marionetteNodes (and, with `at`, marionetteNodeAt) goes to the module: only once it is warm (`warm`, its code
+ * compiled by the warm-up) and holds the drawing with its Doc built (`built`, HeldMirror.built: building it in the call
+ * loses), and from NODES_WARM_MIN_RECORDS records (NODE_AT_WARM_MIN_RECORDS for nodeAt). Never before it is warm: its
+ * first call then compiles the code and loses on every public sample but the largest (vwxWarmRoute.check.ts).
+ */
+export function moduleReadsNodes(records: number, built: boolean, warm: boolean, at = false): boolean {
+  return warm && built && records >= (at ? NODE_AT_WARM_MIN_RECORDS : NODES_WARM_MIN_RECORDS);
+}
+
+/**
+ * Whether marionetteWires and marionetteNetworks go to the module once it holds the drawing: from WIRES_WARM_MIN_NODES
+ * nodes once it is warm (`warm`) and its copy's tree is built (`built`, HeldMirror.built), else from MODULE_MIN_NODES.
+ */
+export function moduleReadsWires(nodes: number, built: boolean, warm: boolean): boolean {
+  return nodes >= (warm && built ? WIRES_WARM_MIN_NODES : MODULE_MIN_NODES);
+}
 
 const PLUGIN = 86;
 const ARC = 6;
@@ -119,6 +152,11 @@ function formatKinds(model: Model): Map<number, Kind> {
     else if (name === WRAPPER_FORMAT) out.set(index, "wrapper");
   }
   return out;
+}
+
+/** Whether the drawing has either Marionette format, so may hold nodes (the editor's warm-up readies the module for such a drawing). */
+export function hasMarionetteFormats(model: Model): boolean {
+  return formatKinds(model).size > 0;
 }
 
 /** The parameter record of a plug-in object when it is a Marionette node's, with its kind. */
@@ -304,7 +342,27 @@ const listCache = new WeakMap<Rec[], readonly MarionetteNode[]>();
 export function marionetteNodes(model: Model): readonly MarionetteNode[] {
   const cached = listCache.get(model.recs);
   if (cached) return cached;
+  const held = model.heldMirrorIfOpen();
+  if (held && moduleReadsNodes(model.recs.length, held.built, wasm.warm(NODES_OP)) && formatKinds(model).size) {
+    const out = nodesInModule(model, held);
+    if (out) {
+      listCache.set(model.recs, out);
+      return out;
+    }
+  }
   return nodesHere(model);
+}
+
+/** marionetteNodes read by the module (op 1160) from its copy of the drawing; null when it hands the read back. */
+function nodesInModule(model: Model, held: HeldMirror): MarionetteNode[] | null {
+  const flat = held.read(NODES_OP, [held.id]);
+  return flat === NO_WASM ? null : nodesOfFlat(flat as FlatNodes, model.recs);
+}
+
+/** marionetteNodeAt read by the module (op 1161); undefined when it hands the read back. */
+function nodeAtInModule(model: Model, held: HeldMirror, id: string): MarionetteNode | null | undefined {
+  const flat = held.read(NODE_AT_OP, [held.id, id]);
+  return flat === NO_WASM ? undefined : (nodesOfFlat(flat as FlatNodes, model.recs)[0] ?? null);
 }
 
 /** marionetteNodes read here, kept as marionetteNodes keeps its list (what the module's op 1160 is checked against). */
@@ -324,6 +382,11 @@ export function nodesHere(model: Model): readonly MarionetteNode[] {
 
 /** The Marionette node or wrapper with this GUID, or null when that object is not one. */
 export function marionetteNodeAt(model: Model, id: string): MarionetteNode | null {
+  const held = model.heldMirrorIfOpen();
+  if (held && moduleReadsNodes(model.recs.length, held.built, wasm.warm(NODE_AT_OP), true)) {
+    const node = nodeAtInModule(model, held, id);
+    if (node !== undefined) return node;
+  }
   return nodeAtHere(model, id);
 }
 
@@ -397,12 +460,18 @@ function portsOf(model: Model, node: MarionetteNode): NodePorts {
  */
 export function marionetteWires(model: Model, nodes: readonly MarionetteNode[] = marionetteNodes(model)): MarionetteWire[] {
   const held = model.heldMirrorIfOpen();
-  const indexes = held && nodes.length >= MODULE_MIN_NODES && recIndexes(model, nodes);
+  const indexes = held && moduleReadsWires(nodes.length, held.built, wasm.warm(WIRES_OP)) && recIndexes(model, nodes);
   if (held && indexes) {
-    const w = wasm.call(WIRES_OP, [held.id, indexes]);
-    if (w !== NO_WASM) return wiresOfFlat(w as Uint32Array, nodes);
+    const w = wiresInModule(held, indexes, nodes);
+    if (w) return w;
   }
   return wiresHere(model, nodes);
+}
+
+/** marionetteWires read by the module (op 1162) for the nodes at record `indexes`; null when it hands the read back. */
+function wiresInModule(held: HeldMirror, indexes: Uint32Array, nodes: readonly MarionetteNode[]): MarionetteWire[] | null {
+  const w = held.read(WIRES_OP, [held.id, indexes]);
+  return w === NO_WASM ? null : wiresOfFlat(w as Uint32Array, nodes);
 }
 
 /** marionetteWires read here (what the module's op 1162 is checked against). */
@@ -444,12 +513,18 @@ export function wiresHere(model: Model, nodes: readonly MarionetteNode[]): Mario
 /** The networks the nodes sit in, one per container, each with the wires whose source node is in it. */
 export function marionetteNetworks(model: Model, nodes: readonly MarionetteNode[] = marionetteNodes(model)): MarionetteNetwork[] {
   const held = model.heldMirrorIfOpen();
-  const indexes = held && nodes.length >= MODULE_MIN_NODES && recIndexes(model, nodes);
+  const indexes = held && moduleReadsWires(nodes.length, held.built, wasm.warm(NETWORKS_OP)) && recIndexes(model, nodes);
   if (held && indexes) {
-    const flat = wasm.call(NETWORKS_OP, [held.id, indexes]);
-    if (flat !== NO_WASM) return networksOfFlat(flat as FlatNetworks, nodes);
+    const out = networksInModule(held, indexes, nodes);
+    if (out) return out;
   }
   return networksHere(model, nodes);
+}
+
+/** marionetteNetworks read by the module (op 1163) for the nodes at record `indexes`; null when it hands the read back. */
+function networksInModule(held: HeldMirror, indexes: Uint32Array, nodes: readonly MarionetteNode[]): MarionetteNetwork[] | null {
+  const flat = held.read(NETWORKS_OP, [held.id, indexes]);
+  return flat === NO_WASM ? null : networksOfFlat(flat as FlatNetworks, nodes);
 }
 
 /** The module's answer of op 1163 (see marionette.rs), made into networks of `nodes`. */
@@ -517,3 +592,6 @@ export function networksHere(model: Model, nodes: readonly MarionetteNode[]): Ma
 
 /** The module's answers made into objects, and the nodes' record indexes, for the checks (vwxMarionetteWasm.check.ts). */
 export const marionetteFlat = { nodesOfFlat, wiresOfFlat, networksOfFlat, recIndexes };
+
+/** The module's reads whatever the gates say, for the warm-up (warm.ts: the TypeScript around each call run once) and the checks. */
+export const marionetteInModule = { nodes: nodesInModule, nodeAt: nodeAtInModule, wires: wiresInModule, networks: networksInModule };

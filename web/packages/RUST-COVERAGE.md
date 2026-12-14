@@ -634,7 +634,64 @@ The module ties or wins every read warm (up to 40 times), but a first call compi
 the editor warms vwx.wasm's Marionette ops) and, when no held read came first, builds the module's index of the drawing
 (about 5 ms on the big sample). The wires and networks win that back from 100 nodes; the nodes and nodeAt do not (a
 first nodeAt is 1.9 ms at best against 0.4 to 7 in TypeScript, a cold first nodes loses on the big sample), so they stay
-in TypeScript until vwx warms its module (RUST.md rule 6) or the editor can tell that the index is built.
+in TypeScript until vwx warms its module (RUST.md rule 6) or the editor can tell that the index is built (both done since: below).
+
+**vwx.wasm warmed after a drawing opens (2026-12-14, warm.ts, web/src/app/formatWarm.ts).** vwx declares its warm-up
+like the format packages (warmWith): a made-up drawing (blank, in mm, two Marionette nodes and a wire, a rectangle, a
+sheet with a viewport), never the user's, held under its own id and read by ops 1106, 1160 to 1163, 1092, 1090, 1100,
+1101 and 1110. Once a drawing is shown the editor makes that drawing a few edits at a time in idle moments (about 15 ms in
+all, steps of at most 4 to 5 ms), runs the calls on a worker's instance for 20 ms (the page's instance shares its
+compiled code) and once on the page, and marks the module warm and hot. Then, for a drawing with Marionette formats
+only, the module is given its copy of the drawing 2 MB at a time (HeldMirror.opening, ops 704 and 705: a piece 0.1 to
+4 ms) and its tree is built (HeldMirror.build, 0.1 to 7.5 ms) in later idle moments; a drawing over 16 MB of records is
+copied only in moments that start with 40 ms free, since V8 counts the module's growing memory and about every 64 MB of
+it collects the page's heap within a piece (31 ms twice in Node with an 84 MB heap for the largest public sample; none
+seen in Chromium). Nothing runs during the open or a redraw, and a drawing put behind another stops being copied.
+
+The gates take that state (wasm.warm, HeldMirror.built): marionetteNodes goes to the module from 4,000 records and
+marionetteNodeAt from 25,000, only once warm with the tree built; marionetteWires and marionetteNetworks from 10 nodes
+once warm with the tree built, and from 100 otherwise (an edit drops the tree; one node in 18,000 records loses warm by
+0.01 to 0.03 ms). vwxWarmRoute.check.ts times each read in fresh processes on its own (first calls the median of three,
+warm the best of three 20 ms batches) warmed, warmed then edited, and unwarmed, and fails on any routed loss, gate left
+untested or answer unlike marionette.ts's; formatWarm.check.ts checks the warm-up and the gates on a small drawing.
+Before (what the editor ran) and after warming, first call / warm, ms, Node 22:
+
+| Drawing | read | before | after (warmed) |
+|---|---|---|---|
+| Ladybug sample 2018 (147,423 records, 1,366 nodes) | nodeAt | TypeScript 6.39 / 1.05 | module 1.42 / 0.37 |
+| Ladybug sample 2018 | nodes | TypeScript 22.77 / 13.78 | module 11.55 / 7.89 |
+| Ladybug sample 2018 | wires | module, cold 17.53 / 2.94 | module 6.59 / 2.94 |
+| Ladybug sample 2018 | networks | module, cold 27.50 / 5.58 | module 9.38 / 5.58 |
+| ladybug install, Windows 2022 × 101 (51,918 records, 1,414 nodes) | nodeAt | TypeScript 3.95 / 0.27 | module 0.56 / 0.10 |
+| ladybug install, Windows 2022 × 101 | nodes | TypeScript 15.96 / 9.19 | module 6.94 / 4.69 |
+| ladybug install, Windows 2022 × 101 | wires | module, cold 6.31 / 0.82 | module 1.97 / 0.82 |
+| ladybug install, Windows 2022 × 101 | networks | module, cold 7.54 / 1.11 | module 2.94 / 1.11 |
+| ladybug install, Windows 2022 × 31 (16,078 records, 434 nodes) | nodes | TypeScript 6.73 / 2.57 | module 2.73 / 1.38 |
+| ladybug install, Windows 2022 × 11 (5,838 records, 154 nodes) | nodes | TypeScript 2.98 / 0.86 | module 1.48 / 0.48 |
+| ladybug install, Windows 2022 × 4 (2,254 records, 56 nodes) | wires | TypeScript 1.69 / 0.34 | module 0.27 / 0.035 |
+| ladybug install, Windows 2022 (718 records, 14 nodes) | wires | TypeScript 0.75 / 0.087 | module 0.14 / 0.010 |
+| ladybug install, Windows 2022 | networks | TypeScript 0.82 / 0.088 | module 0.25 / 0.017 |
+| floor plan + 10 made-up nodes (35,174 records) | nodeAt | TypeScript 1.45 / 0.11 | module 0.43 / 0.040 |
+| floor plan + 10 made-up nodes | nodes | TypeScript 2.04 / 0.26 | module 0.84 / 0.095 |
+| floor plan + 10 made-up nodes | wires | TypeScript 0.55 / 0.028 | module 0.17 / 0.011 |
+| floor plan + 10 made-up nodes | networks | TypeScript 0.67 / 0.029 | module 0.23 / 0.022 |
+| CatProps + 10,000 made-up rectangles + 1 node | nodes | TypeScript 1.43 / 0.058 | module 0.41 / 0.023 |
+
+Under the gates the TypeScript stays: nodes and nodeAt of the 14-node drawings (0.70 / 0.080 against the module's 0.66 /
+0.054 warmed: a tie first) and nodeAt under 25,000 records (bedlam v2 with 10 nodes, 18,272 records: 0.71 / 0.035
+against 0.97 / 0.028). Chromium (Playwright, headless, fresh pages, cross-origin isolated timers, median of five) agrees:
+the Ladybug sample's nodeAt 5.16 → 1.29, nodes 17.70 → 10.06, wires 83.06 (TypeScript; 15.17 cold module) → 5.41,
+networks 85.07 (19.92 cold) → 7.99; the 14-node drawing's wires 0.74 → 0.17 and networks 0.81 → 0.22; the floor plan
+with 10 nodes nodeAt 1.27 → 0.35, nodes 1.72 → 0.72, wires 0.48 → 0.16, networks 0.55 → 0.19; there the copy took
+17 ms in pieces of at most 1.4 ms and the tree 6.5 ms on the largest sample.
+
+Warmed and measured the same way, the other held reads still lose and stay in TypeScript: documentScripts (1164) 0.26
+to 0.37 ms first and 0.4 to 1.1 µs warm against the TypeScript's 0.11 to 0.18 ms and 0.1 to 0.3 µs; viewports (1100s)
+win the first call everywhere (2.84 against 4.63 ms on the largest sample) but lose warm (1 µs against 0.1 on a small
+drawing, 0.060 against 0.038 ms on bedlam v2); resources (1110) win the first call (the TypeScript's first sort builds
+its collator, 6 to 15 ms) but lose warm on bedlam v2 and the floor plan (0.95 against 0.43, 0.94 against 0.49 ms) and on
+small drawings (11 µs against 1.6). The object index (1090 to 1092) stays as decided on 2026-12-12: the editor needs the
+TypeScript index for object() anyway. The held exports were not changed: their dialogs already warm them.
 
 **documentScripts (2026-12-14, doc_scripts.rs, op 1164).** In Rust on the held drawing, checked to the bit by
 vwxDocScriptsWasm.check.ts on 369 public drawings (two keep a script) and 120 mutations of those two (texts that are
@@ -658,7 +715,7 @@ plainWallSize of a three-layer id 0.12 ms and 1.17 µs against 1.9 ms and 3.9 µ
 | `clipboardHolds` | rust, not routed | 904 | yes | 93 | sending the text costs more than the scan |
 | `companionUnits` | rust, not routed | 1165 | yes | 58 | TypeScript wins every call |
 | `deflateChunks` | routed |  | yes | 127 |  |
-| `documentScripts` | rust, not routed | 1164 | yes | 238 | TypeScript wins every call |
+| `documentScripts` | rust, not routed | 1164 | yes | 238 | TypeScript wins every call, warmed too |
 | `drawsPen` | rust, not routed |  | yes | 17 |  |
 | `expandClipboard` | routed | 1167, 1168 | yes | 229 | async; the put-back (1168) routed, 1167 not |
 | `fieldKind` | rust, not routed | 167 | yes | 44 |  |
@@ -668,10 +725,10 @@ plainWallSize of a three-layer id 0.12 ms and 1.17 µs against 1.9 ms and 3.9 µ
 | `heldTables` | TypeScript only |  | yes | 97 |  |
 | `imageBytes` | TypeScript only |  | yes | 140 | async |
 | `LENGTH_UNITS` | rust, not routed |  | yes | 54 |  |
-| `marionetteNetworks` | routed | 1163 | yes | 569 | with the mirror open, 100 nodes or more |
-| `marionetteNodeAt` | rust, not routed | 1161 | yes | 349 | loses first calls (compile) |
-| `marionetteNodes` | rust, not routed | 1160 | yes | 363 | loses first calls (compile, index) |
-| `marionetteWires` | routed | 1162 | yes | 465 | with the mirror open, 100 nodes or more |
+| `marionetteNetworks` | routed | 1163 | yes | 569 | with the mirror open: 10 nodes or more once warm with the tree built, else 100 |
+| `marionetteNodeAt` | routed | 1161 | yes | 349 | once warm with the mirror's tree built, 25,000 records or more |
+| `marionetteNodes` | routed | 1160 | yes | 363 | once warm with the mirror's tree built, 4,000 records or more |
+| `marionetteWires` | routed | 1162 | yes | 465 | with the mirror open: 10 nodes or more once warm with the tree built, else 100 |
 | `markerPaths` | rust, not routed |  | yes | 91 |  |
 | `newFieldsProblem` | rust, not routed | 165 | yes | 50 |  |
 | `openVwx` | routed |  | no | 37035 | builds a Session; DOM; JS lib: earcut, polygon-clipping; async |
@@ -695,6 +752,7 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 |---|---|---|---|---|
 | `rebuild` | 122 | routed |  | 2 / 8 / 1 |
 | `heldMirror` | 9 | routed |  | 0 / 0 / 0 |
+| `heldMirrorInSteps` | 34 | routed | 704, 705 | 1 / 0 / 0 |
 | `dropMirror` | 91 | routed |  | 0 / 0 / 0 |
 | `info` | 4 | TypeScript only |  | 6 / 0 / 1 |
 | `layers` | 40 | rust, not routed | 1102 | 483 / 22 / 28 |

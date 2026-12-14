@@ -8,7 +8,7 @@
 
 import { ATTR_END, BY_CLASS, CLASS_TEXT_STYLE, CLASS_TEXTURE, byClassGroups, colorOf, readAttrs, readClassAttrs, readColorNames, readColorTable, readLineTypes, readPalette, resolveAttrs } from "./attrs.ts";
 import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
-import { findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
+import { type Container, findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
 import { HeldMirror } from "./heldModel.ts";
 import { NO_WASM } from "@rodeo.build/format";
@@ -1131,8 +1131,8 @@ export class Model implements VwxDocument {
   /** the `datas` list the module handed model3d()'s first build back for: built here while the records are that list */
   private model3dRefused: readonly Uint8Array[] | null = null;
 
-  /** A drawing from its file's bytes, or from its container already read (readContainerStream). */
-  constructor(file: Uint8Array | OpenedContainer, fileName: string) {
+  /** A drawing from its file's bytes, or from its container already read (readContainer, or readContainerStream's records). */
+  constructor(file: Uint8Array | OpenedContainer | Container, fileName: string) {
     const c = file instanceof Uint8Array ? readContainer(file) : file;
     // a drawing Rodeo started before 2026-12-05 gets the Vectorworks 2026 header it should have had (format 0 named no layout)
     this.header = madeHeader(c.header) ?? c.header;
@@ -1298,6 +1298,40 @@ export class Model implements VwxDocument {
     this.mirror = HeldMirror.open(this.datas);
     if (!this.mirror && wasm.inUse()) this.mirrorRefused = this.datas;
     return this.mirror;
+  }
+
+  /**
+   * Opens the module's copy of this drawing a piece at a time (HeldMirror.opening, pieces of about `stepBytes`), for idle
+   * moments: the editor's warm-up after a drawing is shown, when the drawing has reads that win in the module once it holds
+   * it (marionette.ts). Each `step()` sends one piece: undefined while there is more, then true when
+   * the copy is open (as heldMirror would have opened it, and kept in step from then on), false when it can't be (the
+   * module refused it, or the drawing is past MIRROR_MAX_BYTES). Records changed in between are caught up when the last
+   * piece is in. `cancel()` lets go of the pieces sent. Null when there is nothing to do: no module, or the copy was
+   * refused for these records before.
+   */
+  heldMirrorInSteps(stepBytes: number): { step(): boolean | undefined; cancel(): void } | null {
+    if (this.mirror) return { step: () => true, cancel: () => undefined };
+    if (this.mirrorRefused === this.datas) return null;
+    const datas = this.datas;
+    const opening = HeldMirror.opening(datas, stepBytes);
+    if (!opening) return null;
+    const step = (): boolean | undefined => {
+      if (this.mirror) {
+        opening.cancel();
+        return true;
+      }
+      const m = opening.step();
+      if (m === undefined) return undefined;
+      // the records may have changed while the pieces went over: sync sends the difference (nothing when there is none)
+      if (!m?.sync(this.datas)) {
+        m?.close();
+        if (wasm.inUse()) this.mirrorRefused = datas;
+        return false;
+      }
+      this.mirror = m;
+      return true;
+    };
+    return { step, cancel: opening.cancel };
   }
 
   /** The module's copy when it is already open, else null: for reads routed to the module only when it holds the drawing (never opened for them alone). */
@@ -2632,7 +2666,7 @@ export class Model implements VwxDocument {
     // drawing closed there) leaves it to the walk below, which gives the same answer.
     const held = this.mirror;
     if (held) {
-      const out = wasm.call(VIEWPORT_IDS_OP, [held.id, [layerId]]);
+      const out = held.read(VIEWPORT_IDS_OP, [held.id, [layerId]]);
       if (out !== NO_WASM) return (out as string[][])[0];
     }
     return this.walkViewportIds(layerId);

@@ -17,6 +17,8 @@ export const CLOSE = 701;
 const OPEN_RECORDS = 704;
 const APPLY_SPLICES = 705;
 const DIGEST = 706;
+/** model_gather.rs's viewportIds, which builds the Doc first (build) */
+const VIEWPORT_IDS = 1106;
 
 /**
  * The most record bytes a mirror holds. The module keeps its own copy of the records and its memory never shrinks, so a
@@ -27,6 +29,8 @@ export const MIRROR_MAX_BYTES = 128 * 1024 * 1024;
 
 /** The ids the table tells mirrors apart by (one module per page, so a counter does). */
 let nextId = 1;
+/** What opening's pieces are gathered in (grown to the largest piece, and kept). */
+let pieceBuffer = new Uint8Array(0);
 
 /** `del` records from `start` (where they are before any run applies) replaced by `add` new ones, in order. */
 export type Run = Splice;
@@ -39,6 +43,12 @@ export class HeldMirror {
   private size: number;
   /** the last plain error the module gave, for a check to print; null when there was none */
   lastError: string | null = null;
+  /**
+   * Whether the module has built this drawing's tree and Doc (held_doc.rs's DocCache, about 0.1 ms for a small drawing and
+   * 2 to 7 ms for the largest public ones) since its records last changed: a read through `read` (any op that reads the
+   * Doc) or `build` built it, and no change since has dropped it. False is no harm: a read then builds it.
+   */
+  built = false;
 
   private constructor(id: number, sent: Uint8Array[], size: number) {
     this.id = id;
@@ -69,6 +79,68 @@ export class HeldMirror {
     }
     if (out === NO_WASM) return null;
     return new HeldMirror(id, datas.slice(), size);
+  }
+
+  /**
+   * Opens a mirror of `datas` a piece at a time, for idle moments (the editor's warm-up after a drawing is shown, so no one
+   * call holds the page long): each `step()` sends records of about `stepBytes` (the first piece by openRecords, 704, each
+   * later one appended by applySplices, 705), and gives undefined while there is more to send, then the mirror, or null
+   * when the module refused a piece or the drawing is past MIRROR_MAX_BYTES (what it held of it is let go). `cancel()`
+   * lets go of what was sent. Null when the module isn't in use.
+   */
+  static opening(datas: readonly Uint8Array[], stepBytes: number): { step(): HeldMirror | null | undefined; cancel(): void } | null {
+    if (!wasm.inUse()) return null;
+    let size = 0;
+    for (const d of datas) size += d.length;
+    if (size > MIRROR_MAX_BYTES) return null;
+    const id = nextId++;
+    const list = datas.slice();
+    let at = 0;
+    let done = false;
+    const cancel = (): void => {
+      if (done) return;
+      done = true;
+      if (at > 0) {
+        try {
+          wasm.call(CLOSE, [id]);
+        } catch {
+          // best effort, as close
+        }
+      }
+    };
+    const step = (): HeldMirror | null | undefined => {
+      if (done) return null;
+      let end = at;
+      let bytes = 0;
+      while (end < list.length && (end === at || bytes + list[end].length <= stepBytes)) bytes += list[end++].length;
+      const lengths = new Uint32Array(end - at);
+      // one buffer for every piece, kept: a new one each piece (49 MB of them for the largest public sample) brought on a
+      // full collection of the page's heap partway (V8 collects for about every 64 MB of buffers made), 40 ms in one step
+      if (pieceBuffer.length < bytes) pieceBuffer = new Uint8Array(Math.max(bytes, stepBytes));
+      const piece = pieceBuffer.subarray(0, bytes);
+      let p = 0;
+      for (let i = at; i < end; i++) {
+        lengths[i - at] = list[i].length;
+        piece.set(list[i], p);
+        p += list[i].length;
+      }
+      let out: unknown;
+      try {
+        out = at === 0 ? wasm.call(OPEN_RECORDS, [id, lengths, piece]) : wasm.call(APPLY_SPLICES, [id, Uint32Array.of(at, 0, end - at), lengths, piece]);
+      } catch {
+        out = NO_WASM;
+      }
+      at = end;
+      // both answer the count of records now held
+      if (out !== end) {
+        cancel();
+        return null;
+      }
+      if (end < list.length) return undefined;
+      done = true;
+      return new HeldMirror(id, list, size);
+    };
+    return { step, cancel };
   }
 
   /**
@@ -137,11 +209,34 @@ export class HeldMirror {
       this.lastError = (e as Error).message;
       return false;
     }
+    // the module dropped the Doc with the change (held_doc.rs's apply_splices)
+    this.built = false;
     if (count === NO_WASM || count !== datas.length) return false;
     // the mirror's own list follows, run by run from the last back, so each start is where it was before any applies
     for (let k = use.length - 1; k >= 0; k--) spliceIn(sent, use[k].start, use[k].del, addedRecs[k]);
     this.size = size;
     return true;
+  }
+
+  /**
+   * Runs `op`, one that reads the held drawing's Doc (its first argument this mirror's id), as wasm.call does; an answer
+   * means the Doc is built (`built`).
+   */
+  read(op: number, input: unknown[], options?: { oneBuffer?: boolean }): unknown {
+    const out = wasm.call(op, input, options);
+    if (out !== NO_WASM) this.built = true;
+    return out;
+  }
+
+  /** Builds the module's tree and Doc of the drawing now (an index-building read of no layers, op 1106); whether it is built. */
+  build(): boolean {
+    if (this.built) return true;
+    try {
+      this.read(VIEWPORT_IDS, [this.id, []]);
+    } catch (e) {
+      this.lastError = (e as Error).message;
+    }
+    return this.built;
   }
 
   /** Lets the module drop the mirror (best effort: nothing is said when the module no longer holds it). */

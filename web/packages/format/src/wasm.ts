@@ -53,9 +53,10 @@ export interface WasmSlot {
   /**
    * The package's warm-up calls: tiny inputs that run the code its real calls run (set once, where the package builds
    * them), and what warmHere runs instead of them, when given: the package's own functions on such inputs, routed to the
-   * module, so the TypeScript they run around the call (making the answer's objects) is compiled too.
+   * module, so the TypeScript they run around the call (making the answer's objects) is compiled too. `ops`, when given,
+   * are the ops the calls run, for markWarm to read when making the calls costs something (vwx's made-up drawing).
    */
-  warmWith(calls: WarmCalls, here?: () => void): void;
+  warmWith(calls: WarmCalls, here?: () => void, ops?: readonly number[]): void;
   /** Whether operation `op` has run on the compiled module in use (here, or elsewhere as markWarm says): its code is compiled. */
   warm(op: number): boolean;
   /** The compiled module in use, or null: for warming it on another thread (with warmCalls, then markWarm). */
@@ -295,10 +296,10 @@ export function wasmSlot(): WasmSlot {
     inUse: () => !!running && !running.broken,
     call: (op, input, options) => run(op, input, false, options?.oneBuffer === true),
     strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true),
-    warmWith(calls, here) {
+    warmWith(calls, here, ops) {
       warmUp = calls;
       warmUpHere = here ?? null;
-      warmOps = null;
+      warmOps = ops ? [...ops] : null;
     },
     warm: (op) => !!running && !running.broken && ran === running.module && ranOps.has(op),
     module: () => (running && !running.broken ? running.module : null),

@@ -1,9 +1,11 @@
 // The drawings the Marionette checks share (vwxMarionetteWasm.check.ts, vwxMarionetteRoute.check.ts): the public samples
 // that hold Marionette networks, made-up drawings of N copies of a sample's networks (each copy moved aside and given
 // fresh GUIDs), and seeded mutations of a drawing's nodes: their port and control JSON, names, widths, port arcs, wires,
-// placements, GUIDs, formats and records cut short or taken out.
+// placements, GUIDs, formats and records cut short or taken out; and drawings with a few made-up nodes added to many
+// other objects (withMadeUpNodes, vwxWarmRoute.check.ts).
 
 import { readContainer } from "./container.ts";
+import { Session } from "./edit.ts";
 import { encodeUtf16, setF64, setU16, setU64, u16 } from "./bytes.ts";
 import { PLUGIN_MATRIX } from "./encode.ts";
 import { guidOf, Model } from "./model.ts";
@@ -393,3 +395,25 @@ export async function mutated(m: Model, rnd: () => number): Promise<{ what: stri
 
 /** A node's GUID, as the lists give it. */
 export const idOf = (r: Rec): string => guidOf(r);
+
+/**
+ * `m` with `fill` made-up rectangles and then `nodes` made-up Marionette nodes (two ports and a control each, no wires)
+ * added to its first design layer through a session: a drawing of many records and few nodes. The same Model, changed.
+ */
+export function withMadeUpNodes(m: Model, nodes: number, fill = 0): Model {
+  const s = new Session(m);
+  const layer = s.doc.layers().find((l) => l.kind === "design")?.id;
+  if (!layer) return m;
+  for (let k = 0; k < fill; k++) s.addObject(layer, { kind: "rect", x0: k, y0: 0, x1: k + 1, y1: 1 });
+  for (let k = 0; k < nodes; k++) {
+    const specs = [
+      { name: "NodeName", type: 4, value: `N${k}` },
+      { name: "NodeType", type: 4, value: "add" },
+      { name: "NodeWidth", type: 3, value: 60 },
+      { name: "NodeDef_DataPorts", type: 4, value: JSON.stringify({ data: [{ name: "x", input: true }, { name: "out", input: false }] }) },
+      { name: "NodeDef_OIPControls", type: 4, value: JSON.stringify({ data: [{ varName: "v", text: "V", type: 1, value: k }] }) },
+    ];
+    s.addPluginObject(layer, "MarionetteNode", specs, Object.fromEntries(specs.map((f) => [f.name, f.value])), { x: 100 * k, y: 0 }, 0);
+  }
+  return m;
+}

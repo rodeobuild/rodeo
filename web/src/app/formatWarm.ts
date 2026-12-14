@@ -22,8 +22,13 @@
 // module at every size once warm (the number test from 800 cells), from 800 to 10,000 rows cold: in Node 22
 // (worksheetRoute.check.ts) 10 rows of CSV parse in 0.10 ms warmed against 0.14 cold and read.ts's 0.15, and a 10-row
 // CSV file reads in 0.26 against read.ts's 0.43.
+// vwx.wasm is warmed once a drawing is shown instead (warmDrawingReads, below): its reads of a held drawing need the
+// drawing copied in too. The largest public Marionette sample's networks then take 8.0 ms on their first call in
+// Chromium against the TypeScript's 85 and the unwarmed module's 20.
 
 import type { WasmSlot } from "@rodeo.build/format";
+import type { Model } from "@rodeo.build/vwx/model";
+import type { WarmDrawing } from "@rodeo.build/vwx/warm";
 import { withWasm } from "./formatWasm.ts";
 import type { WarmReply, WarmRequest } from "./formatWarm.worker.ts";
 
@@ -170,4 +175,124 @@ function recentFormats(): string[] {
  */
 export function warmRecentFormats(): void {
   for (const name of recentFormats()) void warmFormat(name);
+}
+
+// ---- a drawing's reads in vwx.wasm ----------------------------------------------------------------------------------
+//
+// vwx.wasm reads a drawing it holds (the Model's mirror, HeldMirror) faster than the TypeScript warm, but its first call
+// compiles the code it reaches (1.5 to 5 ms), which kept those reads in TypeScript. Once a drawing is shown, in idle
+// moments: vwx's made-up drawing is made a few edits at a time (warm.ts's makeWarmDrawing, about 20 ms in all, 0.5 to 4
+// a step), its warm-up calls run on a worker's instance of the module (WARM_HOT_MS) and once here (warmHere), and the
+// module is marked warm and hot; once a page. Then, for a drawing with Marionette formats, the module is given a copy
+// of it a piece at a time (Model.heldMirrorInSteps, HELD_STEP_BYTES a piece) and builds its tree (HeldMirror.build), so
+// marionette.ts's gates send it the Marionette reads (vwxWarmRoute.check.ts has the numbers). Nothing runs while the
+// drawing is being opened or drawn, a step never starts with less than IDLE_SPARE_MS of an idle moment left (but the
+// first of each moment), and a drawing put behind another stops being copied (what was sent is let go). The copy waits
+// for true idle moments (no timeout), and a drawing of more than QUIET_COPY_BYTES of records is copied only in moments
+// that start with QUIET_MS free (the page doing nothing): the module's memory grows as it takes the copy, and V8 counts
+// that growth, so about every 64 MB of it brings a full collection of the page's heap within a piece (31 ms with an
+// 84 MB heap for the largest public sample, 51 MB of records, twice; 4.5 ms once for one of 25 MB; none at 15 MB).
+
+/** About how much of a drawing's records one idle step sends to the module (HeldMirror.opening). */
+const HELD_STEP_BYTES = 2 * 1024 * 1024;
+/** A step starts only with at least this much of an idle moment left (ms), but for the first of each moment. */
+const IDLE_SPARE_MS = 4;
+/** Records past which a drawing is copied only in idle moments with QUIET_MS free at their start. */
+const QUIET_COPY_BYTES = 16 * 1024 * 1024;
+const QUIET_MS = 40;
+/** The tree is built in the first of BUILD_TRIES idle moments with this much room (ms), or the last. */
+const BUILD_ROOM_MS = 12;
+const BUILD_TRIES = 10;
+
+type VwxWarm = typeof import("@rodeo.build/vwx/warm");
+
+/**
+ * Resolves in an idle moment with its deadline (within half a second, or with `patient` whenever there is one), or null
+ * where the browser has no idle callbacks.
+ */
+function idleSlice(patient = false): Promise<IdleDeadline | null> {
+  return new Promise((resolve) => {
+    if (typeof requestIdleCallback === "function") requestIdleCallback((d) => resolve(d), patient ? undefined : { timeout: 500 });
+    else setTimeout(() => resolve(null), 0);
+  });
+}
+
+/** Whether the idle moment has room for another step. */
+function roomLeft(deadline: IdleDeadline | null): boolean {
+  return !!deadline && deadline.timeRemaining() > IDLE_SPARE_MS;
+}
+
+let vwxWarming: Promise<VwxWarm | null> | null = null;
+
+/** Warms vwx.wasm's held-drawing reads (once a page): vwx's warm.ts once warmed, else null. */
+function warmVwx(): Promise<VwxWarm | null> {
+  vwxWarming ??= (async () => {
+    const m = await withWasm(import("@rodeo.build/vwx/warm"), "vwx");
+    const module = m.wasm.module();
+    if (!module) return null;
+    const steps = m.makeWarmDrawing();
+    let drawing: WarmDrawing | undefined;
+    while (!drawing) {
+      const deadline = await idleSlice();
+      do {
+        const r = steps.next();
+        if (r.done) drawing = r.value;
+      } while (!drawing && roomLeft(deadline));
+    }
+    await idleSlice();
+    const calls = m.wasm.warmCalls();
+    if (calls.length === 0 || !(await inWorker(module, calls))) return null;
+    m.wasm.markWarm(module, true);
+    await idleSlice();
+    m.warmHere(drawing);
+    warmed.add("vwx");
+    return m;
+  })().catch(() => null);
+  return vwxWarming;
+}
+
+/** The drawings warmDrawingReads has readied, or is readying. */
+const readied = new WeakSet<object>();
+
+/**
+ * Readies vwx.wasm for a drawing just shown (`doc`, its session's Model), in idle moments after its first frame: the
+ * module warmed (once a page), and, for a drawing with Marionette formats, given a copy of the drawing with its tree built.
+ * `shown` says whether the drawing is still the one in front: copying stops (and lets go) when it isn't.
+ */
+export function warmDrawingReads(doc: object, shown: () => boolean): void {
+  void (async () => {
+    if (typeof requestAnimationFrame === "function") await new Promise<void>((resolve) => requestAnimationFrame(() => resolve()));
+    const m = await warmVwx();
+    const model = doc as Model;
+    if (!m || readied.has(doc) || !shown() || typeof model.heldMirrorInSteps !== "function" || !m.hasMarionetteFormats(model)) return;
+    readied.add(doc);
+    const opening = model.heldMirrorInSteps(HELD_STEP_BYTES);
+    if (!opening) return;
+    let bytes = 0;
+    for (const d of model.datas) bytes += d.length;
+    const startRoom = bytes > QUIET_COPY_BYTES ? QUIET_MS : 0;
+    for (;;) {
+      let deadline = await idleSlice(true);
+      while (startRoom && deadline && deadline.timeRemaining() < startRoom && shown()) deadline = await idleSlice(true);
+      if (!shown()) {
+        opening.cancel();
+        readied.delete(doc);
+        return;
+      }
+      let open: boolean | undefined;
+      do open = opening.step();
+      while (open === undefined && roomLeft(deadline));
+      if (open === false) return;
+      if (open) break;
+    }
+    // the tree is one call (0.1 to 7.5 ms on the public samples): made in an idle moment with room for it, or the last tried
+    let deadline = await idleSlice(true);
+    for (let tries = 1; tries < BUILD_TRIES && deadline && deadline.timeRemaining() < BUILD_ROOM_MS; tries++) deadline = await idleSlice(true);
+    if (shown()) model.heldMirrorIfOpen()?.build();
+  })().catch(() => undefined);
+}
+
+/** Lets vwx.wasm drop its copy of a drawing being closed (Model.dropMirror), if it has one. */
+export function dropDrawingReads(doc: object): void {
+  (doc as Partial<Pick<Model, "dropMirror">>).dropMirror?.();
 }

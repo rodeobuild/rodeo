@@ -18,7 +18,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { differ } from "@rodeo.build/format";
-import { marionetteFlat, marionetteNodeAt, marionetteNodes, marionetteNetworks, marionetteWires, networksHere, nodeAtHere, nodesHere, wiresHere, type MarionetteNode, MODULE_MIN_NODES } from "./marionette.ts";
+import { marionetteFlat, marionetteNodeAt, marionetteNodes, marionetteNetworks, marionetteWires, moduleReadsNodes, moduleReadsWires, networksHere, nodeAtHere, nodesHere, wiresHere, type MarionetteNode, MODULE_MIN_NODES } from "./marionette.ts";
 import { drawingOf, grown, modelOf } from "./vwxMarionette.fixtures.ts";
 import { wasm } from "./wasm.ts";
 
@@ -158,9 +158,16 @@ for (const { label, file, copies } of inputs) {
     if (op >= 1160 && op <= 1163) calls++;
     return real.call(wasm, op, input);
   };
-  const got = { nodes: routed.nodes, wires: marionetteWires(model, routed.nodes), networks: marionetteNetworks(model, routed.nodes), nodeAt: marionetteNodeAt(model, id) };
+  // what the gates say just before each read (the module is warm once an op has run on it here: moduleReadsWires and
+  // moduleReadsNodes, which vwxWarmRoute.check.ts times); before the first input's warm loops, the unwarmed gate
+  let expected = 0;
+  expected += +moduleReadsWires(routed.nodes.length, held.built, wasm.warm(1162));
+  const wires = marionetteWires(model, routed.nodes);
+  expected += +moduleReadsWires(routed.nodes.length, held.built, wasm.warm(1163));
+  const networks = marionetteNetworks(model, routed.nodes);
+  expected += +moduleReadsNodes(model.recs.length, held.built, wasm.warm(1161), true);
+  const got = { nodes: routed.nodes, wires, networks, nodeAt: marionetteNodeAt(model, id) };
   slot.call = real;
-  const expected = nodes.length >= MODULE_MIN_NODES ? ROUTED.size : 0;
   if (calls !== expected) fail(`${label}: ${calls} reads went to the module (${expected} expected)`);
   for (const k of ["nodes", "wires", "networks", "nodeAt"] as const) {
     const dd = differ(JSON.parse(JSON.stringify(got[k])), JSON.parse(JSON.stringify(want[k])));

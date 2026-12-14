@@ -1,0 +1,166 @@
+// vwx.wasm's warm-up (format's WasmSlot.warmWith, see "First calls" in format/src/wasm.ts): a made-up drawing (a blank one
+// in mm with two Marionette nodes, a wire between them, a rectangle, and a sheet holding a viewport of the design layer),
+// held in the module and read by the ops that read a held drawing: its tree (viewportIds, 1106), the Marionette reads
+// (1160 to 1163), the object index (1092, 1090), viewports and their styles (1100, 1101) and resources (1110). Answers
+// are dropped. A program that warms the module (the editor, once a drawing is shown: web/src/app/formatWarm.ts's
+// warmDrawingReads) finds that code compiled, and optimised where it ran long enough (WasmSlot.hot). Made up here, from
+// no file; never the user's drawing.
+//
+// The drawing is made through the session (blankTemplate, addPluginObject, setPluginDrawing, createLayer, createViewport):
+// about 20 ms the first time on a page, so makeWarmDrawing makes it a step at a time (each step one or two edits, 0.5 to
+// 4 ms), for a caller to run in idle moments; warmDrawing makes it at once.
+
+import { Session } from "./edit.ts";
+import { blankTemplate } from "./blank.ts";
+import { CLOSE } from "./heldModel.ts";
+import { marionetteFlat, marionetteInModule } from "./marionette.ts";
+import { Model } from "./model.ts";
+import { wasm } from "./wasm.ts";
+
+export { wasm } from "./wasm.ts";
+export { hasMarionetteFormats } from "./marionette.ts";
+
+/** The id the warm-up calls hold their drawing under (any number: a warming worker's instance holds nothing else). */
+const WARM_ID = 0x7fff_0001;
+/** held_doc.rs's openRecords (704); close is CLOSE (701) */
+const OPEN_RECORDS = 704;
+const VIEWPORT_IDS = 1106;
+const NODES = 1160;
+const NODE_AT = 1161;
+const WIRES = 1162;
+const NETWORKS = 1163;
+const OBJECTS = 1090;
+const INDEX_COUNTS = 1092;
+const VIEWPORTS = 1100;
+const VIEWPORT_STYLES = 1101;
+const RESOURCES = 1110;
+
+/** The ops the warm-up calls run, in order (held_doc's open and close around the reads). */
+export const WARM_OPS: readonly number[] = [OPEN_RECORDS, VIEWPORT_IDS, NODES, NODE_AT, WIRES, NETWORKS, INDEX_COUNTS, OBJECTS, VIEWPORTS, VIEWPORT_STYLES, RESOURCES, CLOSE];
+
+/** The made-up drawing: its Model, its design layer's and sheet's ids, and a node's id. */
+export interface WarmDrawing {
+  readonly model: Model;
+  readonly layer: string;
+  readonly sheet: string;
+  readonly node: string;
+}
+
+/** A node's port arcs sit on its edges, at x 0 (inputs) and NODE_WIDTH (outputs), 10 units apart. */
+const NODE_WIDTH = 60;
+
+let made: WarmDrawing | null = null;
+
+/** Makes the made-up drawing a step at a time: each `next()` makes one or two edits; the last gives the drawing (made once a page). */
+export function* makeWarmDrawing(): Generator<void, WarmDrawing> {
+  if (made) return made;
+  // the template read (about 2.5 ms the first time), then the drawing opened from it (about 1 ms)
+  const template = blankTemplate("mm");
+  yield;
+  const s = new Session(new Model(template, "warm.vwx"));
+  yield;
+  const layer = s.doc.layers().find((l) => l.kind === "design")!.id;
+  function* node(name: string, type: string, x: number, inputs: string[], outputs: string[]): Generator<void, string> {
+    const ports = JSON.stringify({ data: [...inputs.map((n) => ({ name: n, input: true })), ...outputs.map((n) => ({ name: n, input: false }))] });
+    const controls = JSON.stringify({ data: [{ varName: "v", text: "Value", type: 1, value: 2.5 }, { varName: "t", text: "", type: 3, value: "x" }] });
+    const specs = [
+      { name: "NodeName", type: 4, value: name },
+      { name: "NodeType", type: 4, value: type },
+      { name: "NodeWidth", type: 3, value: NODE_WIDTH },
+      { name: "NodeDef_DataPorts", type: 4, value: ports },
+      { name: "NodeDef_OIPControls", type: 4, value: controls },
+    ];
+    const id = s.addPluginObject(layer, "MarionetteNode", specs, Object.fromEntries(specs.map((f) => [f.name, f.value])), { x, y: 0 }, 0);
+    yield;
+    const arcs: string[] = [];
+    const arc = (x: number, k: number) => arcs.push(s.addObject(layer, { kind: "arc", center: { x, y: -10 * k }, radius: 1, startAngle: 0, sweepAngle: 360 }));
+    for (let k = 0; k < inputs.length; k++) {
+      arc(0, k);
+      yield;
+    }
+    for (let k = 0; k < outputs.length; k++) {
+      arc(NODE_WIDTH, k);
+      yield;
+    }
+    s.setPluginDrawing(id, arcs);
+    yield;
+    return id;
+  }
+  const a = yield* node("A", "add", 0, ["x"], ["out"]);
+  yield* node("B", "", 200, ["in", "y"], ["r"]);
+  // a wire drawn inside A, in A's frame: from its output to B's input
+  const wire = s.addObject(layer, { kind: "polyline", points: [{ x: NODE_WIDTH, y: 0 }, { x: 200, y: 0 }], closed: false });
+  yield;
+  s.setPluginDrawing(a, [wire], 2);
+  yield;
+  s.addObject(layer, { kind: "rect", x0: 0, y0: -40, x1: 300, y1: 20 });
+  yield;
+  const sheet = s.createLayer("Sheet", "sheet");
+  yield;
+  s.createViewport(sheet, { scale: 50, box: { x0: 10, y0: 10, x1: 200, y1: 150 }, at: { x: 100, y: 0 }, layers: [{ id: layer, visibility: "visible" }], classes: [] });
+  made = { model: s.doc as Model, layer, sheet, node: a };
+  return made;
+}
+
+/** The made-up drawing, made at once (makeWarmDrawing run to its end). */
+export function warmDrawing(): WarmDrawing {
+  const steps = makeWarmDrawing();
+  for (;;) {
+    const r = steps.next();
+    if (r.done) return r.value;
+  }
+}
+
+/** The warm-up calls, [op, input] as rodeo_call takes them, on the made-up drawing held under WARM_ID. */
+export function warmCalls(d: WarmDrawing = warmDrawing()): [number, unknown][] {
+  const records = d.model.datas;
+  const lengths = Uint32Array.from(records, (r) => r.length);
+  const bytes = new Uint8Array(lengths.reduce((n, l) => n + l, 0));
+  let at = 0;
+  for (const r of records) {
+    bytes.set(r, at);
+    at += r.length;
+  }
+  const indexes = Uint32Array.from(d.model.recs.filter((r) => r.type === 86), (r) => r.index);
+  const layers = [d.layer, d.sheet];
+  return [
+    [OPEN_RECORDS, [WARM_ID, lengths, bytes]],
+    [VIEWPORT_IDS, [WARM_ID, layers]],
+    [NODES, [WARM_ID]],
+    [NODE_AT, [WARM_ID, d.node]],
+    [WIRES, [WARM_ID, indexes]],
+    [NETWORKS, [WARM_ID, indexes]],
+    [INDEX_COUNTS, [WARM_ID, "mm"]],
+    [OBJECTS, [WARM_ID, d.layer, "mm"]],
+    [VIEWPORTS, [WARM_ID, layers, null, "mm"]],
+    [VIEWPORT_STYLES, [WARM_ID, [d.sheet]]],
+    [RESOURCES, [WARM_ID]],
+    [CLOSE, [WARM_ID]],
+  ];
+}
+
+/**
+ * This side of the warm-up: the made-up drawing held in the module and read by the module's Marionette reads and
+ * viewportIds whatever their gates say, so the TypeScript around each call (the coders, the answers made into objects)
+ * has run too; then its copy let go. About a ms.
+ */
+export function warmHere(d: WarmDrawing = warmDrawing()): void {
+  const model = d.model;
+  const held = model.heldMirror();
+  if (!held) return;
+  try {
+    held.build();
+    model.viewportIds(d.sheet);
+    const nodes = marionetteInModule.nodes(model, held);
+    if (!nodes?.length) return;
+    marionetteInModule.nodeAt(model, held, d.node);
+    const indexes = marionetteFlat.recIndexes(model, nodes);
+    if (!indexes) return;
+    marionetteInModule.wires(held, indexes, nodes);
+    marionetteInModule.networks(held, indexes, nodes);
+  } finally {
+    model.dropMirror();
+  }
+}
+
+wasm.warmWith(warmCalls, () => warmHere(), WARM_OPS);
