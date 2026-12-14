@@ -7,12 +7,13 @@ import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { modelOf } from "@rodeo.build/vwx/scene3d";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { fbxSpec } from "./info.ts";
-import { parseFbx as parseFbxTs } from "./read.ts";
+import { recordsOfFlat, type FlatRecords } from "./fbxFlat.ts";
+import { fbxRecords as fbxRecordsTs, parseFbx as parseFbxTs, type Node } from "./read.ts";
+import { moduleReadsRecords } from "./recordsRoute.ts";
 import { wasm } from "./wasm.ts";
 import { exportFbx, type FbxVersion } from "./write.ts";
 
 export { fbxSpec } from "./info.ts";
-export { fbxRecords } from "./read.ts";
 export { wasm } from "./wasm.ts";
 export { exportFbx, FBX_DEFAULT, FBX_VERSIONS, type FbxVersion } from "./write.ts";
 
@@ -20,6 +21,25 @@ export { exportFbx, FBX_DEFAULT, FBX_VERSIONS, type FbxVersion } from "./write.t
 export function parseFbx(bytes: Uint8Array): MeshFile {
   const file = wasm.call(0, [bytes]);
   return file === NO_WASM ? parseFbxTs(bytes) : (file as MeshFile);
+}
+
+/** Whether fbxRecords sends these bytes to fbx.wasm (recordsRoute.ts's gate). */
+export function recordsRouted(bytes: Uint8Array): boolean {
+  return wasm.inUse() && moduleReadsRecords(bytes);
+}
+
+/**
+ * The records of an FBX file, binary or ASCII, as the tree the file holds (for checks and censuses of what a file
+ * has): read in fbx.wasm (operation 2, sent flat and made into the tree by fbxFlat.ts) when `wasm` has the module and
+ * the file is one the module reads faster (recordsRoute.ts), else in TypeScript; the same tree, or the same error,
+ * either way.
+ */
+export function fbxRecords(bytes: Uint8Array): Node[] {
+  if (recordsRouted(bytes)) {
+    const flat = wasm.call(2, [bytes]);
+    if (flat !== NO_WASM) return recordsOfFlat(flat as FlatRecords, bytes);
+  }
+  return fbxRecordsTs(bytes);
 }
 
 /** The format with its reader (a MeshFile of the file's meshes, in millimetres) and writer (a binary FBX of the drawing's 3D, every layer, in `version`). */

@@ -35,12 +35,13 @@ four kinds:
   steps around those engines are already routed where it pays: rhino 0–3, 42, 48; ifc 30, 31; step 0, 1, 55; rvt 2–4,
   45; mcad 0, 3.
 - **Fallback-only readers.** These run only when no module is in use, because the routed parser does the same work:
-  fbx `fbxRecords`, maya `buildMayaModel` (op 2 since 2026-12-14, probe-only), allplan `allplanModel`, jt
-  `readTriStripJt8`, and sh3d `yUpModel`. (jt's `readJtFile` was one; since 2026-12-14 it is routed, op 4, and its census
-  and unit lookup have Rust that loses: their rows.)
+  maya `buildMayaModel` (op 2 since 2026-12-14, probe-only), allplan `allplanModel`, jt `readTriStripJt8`, and sh3d
+  `yUpModel` (op 2 since 2026-12-14, probe-only). (fbx's `fbxRecords`, maya's `mayaSceneOf` and jt's `readJtFile` were
+  ones; since 2026-12-14 they are routed behind gates, fbx op 2, maya op 1 and jt op 4, and jt's census and unit lookup
+  have Rust that loses: their rows.)
 - **Light loops that would lose to the copy in.** These do less work than the copy into the module would cost:
   worksheet `formattedRows` (one pass over the cells before op 12), collada `colladaModelOf` (the model op 4 writes
-  from), and the adapters over a routed result, vox `modelOf` and ply `plyFromWasm`.
+  from; op 5 since 2026-12-14, probe-only), and the adapters over a routed result, vox `modelOf` and ply `plyFromWasm`.
 - **Tiny helpers and sniffs.** These are the header checks, lookups and constants. One of them, rvt's `isRevitBytes`,
   scans an OLE file byte by byte for "BasicFileInfo", but only in the headless converter's sniff of a file whose name
   names no format (`src/convert/read.ts`), so it never runs on the editor's open.
@@ -251,7 +252,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | eps | `epsiGrey` | routed | op 1 (always) | yes | Grey samples of the EPSI preview. |
 | eps | `pageEps` | routed | op 4 (always) | yes | Whole page writer; pageEpsTs is the fallback. |
 | eps | `readEps` | routed | op 0 (always) | yes | Header and DSC comment scan. |
-| fbx | `fbxRecords` | TypeScript only | - | Yes | Whole-file FBX record tree; only the TS fallback (meshesOf) calls it. Public export. |
+| fbx | `fbxRecords` | routed (gated) | 2 | Yes | Whole-file FBX record tree; the TS parseFbx fallback calls read.ts's own, and nothing in the editor calls it (checks and censuses do). Op 2 (flat.rs, 2026-12-14) sends the tree flat: names and texts once in one string, the nesting and properties as u32s and f64s, a binary file's raw arrays and R bytes as where they lie in the file the TypeScript holds (fbxFlat.ts copies them with a typed array's own conversion, never a loop), zlib arrays inflated in the module; the same Node[] to the bit, bigints and BigInt64Arrays included (fbxRecordsWasm.check.ts: 13,615 files). Gate (recordsRoute.ts, from a glance at the headers or 64 sampled windows): binary from 128 KB of work (bytes outside Video records, raw arrays counted a quarter, and at least an eighth of the Video bytes), ASCII from 32 KB outside long words and quoted texts. Measured 2026-12-14 (fbxRecordsRoute.check.ts: esbuild bundle, plain node; first calls the median of 3 fresh processes, unwarmed / reused; read.ts first / warm; module warm), ms: 1 MB Maya slime (ASCII) 25.7 / 14.4 against 8.0 / 3.5, warm 2.6; 7.7 MB ASCII grid 399 / 290 against 67 / 43, warm 37; 5,000 models zlib 89 / 75 against 52 / 48, warm 39; 5,000 models raw arrays 43 / 32 against 30 / 28, warm 16; 300 × 300 raw grid 6.5 / 2.8 against 5.4 / 3.1, warm 1.06; 191 KB animation sample 14.2 / 2.6 against 5.5 / 2.2, warm 1.5; 42 of 149 inputs routed, every one faster first and warm. Left in TypeScript: below the gate (the module's first call costs about 1.5 ms more before any work: a 27 KB binary sample 2.2 against 1.8), a file mostly embedded picture (8 MB: read.ts 0.6 first, the module 4.5, as read.ts only copies the bytes the module must copy in and out) or base64 text (the 588 KB ASCII box: 1.6 against 3.1, warm 0.27 against 0.39), and a file mostly raw arrays under about 400 KB (a 335 KB grid 1.6 against 1.7). The ASCII tokenizer of both ops was made faster on the way (token spans, not values; quotes and line ends found eight bytes at a time; numbers by Rust's float parse, which rounds as Number does): op 2 on the 7.7 MB ASCII grid went from 99 ms warm to 38, and op 0 (parseFbx) reads ASCII through the same tokenizer. |
 | fbx | `exportFbx` | routed | 1 | Yes | Scene gathered in TS; op 1 writes the bytes. Measured 2026-12-13 and left in TS: the gather is 55 ms of about 670 ms at 100,000 boxes (8%; 4% on bedlam-v2, 35 ms of 350 ms in the module) and the rest is the crossing of the scene's objects and the writer, so moving the gather into Rust would save at most that share and cost a bit-exact port of its transforms. |
 | fbx | `fbx (const)` | routed | 0, 1 | Yes |  |
 | fbx | `parseFbx` | routed | 0 | Yes | TS fallback when no module. |
