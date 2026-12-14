@@ -260,6 +260,7 @@ import type {
   WallTemplate,
 } from "./types.ts";
 import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
+import { plainMeshRecords } from "./meshPlace.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
@@ -1479,7 +1480,8 @@ export class Session implements EditSession {
 
   /** Copies of a template with new GUIDs, addresses and aux pointers.
    *  The root gets `owner` and next != 0. */
-  private instantiate(t: Template, owner: bigint): Uint8Array[] {
+  private instantiate(t: Template, owner: bigint, own = false): Uint8Array[] {
+    if (quickPlacing) return this.instantiateQuickly(t, owner, own);
     const addr = new Map<number, bigint>();
     return t.recs.map((src, i) => {
       const d = src.slice();
@@ -1497,6 +1499,36 @@ export class Session implements EditSession {
       }
       if (u64(d, 0x10) !== 0n) setU64(d, 0x10, this.freshAddr());
       if (hasGuid(d)) recOfData(d).guid = newGuid();
+      return d;
+    });
+  }
+
+  /**
+   * instantiate, to the byte, without a GUID's text made and read back for each record: each GUID's random bytes
+   * come from guidPool (the bytes newGuid's calls would draw, in the same order) and are written as the record keeps
+   * them; owners and addresses are written from their bytes. `own`: the template's
+   * records are its own, made for this call (plainMeshRecords's), so they are changed in place, not copied.
+   */
+  private instantiateQuickly(t: Template, owner: bigint, own: boolean): Uint8Array[] {
+    const recs = t.recs;
+    const ownerBytes = u64Bytes(owner);
+    const addr = new Map<number, Uint8Array>();
+    return recs.map((src, i) => {
+      const d = own ? src : src.slice();
+      const p = t.parent[i];
+      if (p < 0) {
+        putU64(d, 0x26, ownerBytes, owner);
+        setNext(d, true);
+      } else {
+        let a = addr.get(p);
+        if (a === undefined) {
+          a = u64Bytes(this.freshAddr());
+          addr.set(p, a);
+        }
+        putU64(d, 0x26, a);
+      }
+      if (d.length >= 0x18 ? d[0x10] | d[0x11] | d[0x12] | d[0x13] | d[0x14] | d[0x15] | d[0x16] | d[0x17] : u64(d, 0x10) !== 0n) setU64(d, 0x10, this.freshAddr());
+      if (hasGuid(d)) setNewGuid(d);
       return d;
     });
   }
@@ -1969,7 +2001,7 @@ export class Session implements EditSession {
     const index = this.freshName();
     setU16(d, 0x1a, index);
     setU64(d, 0x10, 0n);
-    recOfData(d).guid = newGuid();
+    setNewGuid(d);
     const p = this.plan();
     if (first) {
       // before the first, so the list's end stays where it is
@@ -6920,7 +6952,7 @@ export class Session implements EditSession {
     setU64(d, 0x10, 0n);
     d.fill(0, 0x48, 0x50);
     d.set(body, 0x50);
-    recOfData(d).guid = newGuid();
+    setNewGuid(d);
     return d;
   }
 
@@ -8590,6 +8622,18 @@ export class Session implements EditSession {
       if (a) writeAttrs(like, a);
       const texture = maps?.textures?.[i];
       const uvs = texture !== undefined && texture > 0 ? maps?.uvs?.[i] : undefined;
+      const partCls = typeof cls === "number" ? cls : cls[i];
+      if (quickPlacing && !uvs && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS) {
+        // a part without a texture: its records made in one pass (meshPlace.ts), the same bytes
+        // raised to the layer's elevation as it is made (liftRecord's)
+        const t = plainMeshRecords(shell, partCls, like, faces, meshPieces, elevation);
+        if (!t) continue;
+        const made = this.instantiate(t, owner, true);
+        if (nameOf) setU16(made[0], 0x1a, nameOf(i));
+        for (const rec of made) block.push(rec);
+        roots.push(made[0]);
+        continue;
+      }
       const pieces: { like: Uint8Array; corners: number[]; uvs?: number[] }[] = [];
       faces.forEach((f, k) => {
         if (f.length % 3 !== 0 || !f.every(Number.isFinite)) return;
@@ -8602,7 +8646,7 @@ export class Session implements EditSession {
       const made = this.instantiate(
         meshRecords(
           shell,
-          typeof cls === "number" ? cls : cls[i],
+          partCls,
           like,
           pieces,
           uvs ? { texture: texture!, aux: (body) => this.newAux(AUX_RECORD, body) } : undefined,
@@ -10419,6 +10463,78 @@ export function cameraPointsThrough(get: (name: string) => number | null, m: Aff
 
 function recOfData(d: Uint8Array): Rec {
   return new Rec(d);
+}
+
+/**
+ * Whether new objects' records are made the quick way (instantiateQuickly, plainMeshRecords) or as they were;
+ * both give the same bytes, which importPlace.check.ts (here and in web/src/convert) holds them to; only those checks turn it off.
+ */
+let quickPlacing = true;
+export function setQuickPlacing(on: boolean): void {
+  quickPlacing = on;
+  guidTaken = guidPool.length;
+}
+
+/** Where each of a GUID's 16 bytes (newGuid's order) goes in a record: its first three groups turned (swapGuidGroups). */
+const GUID_ORDER = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+
+/**
+ * Random bytes for new GUIDs, drawn 65,536 at a time (the most getRandomValues fills a call) rather than 16 a GUID: a
+ * call each was 0.6 s of placing 600,000 faces. Taken 16 at a time in order, they are the bytes newGuid's calls
+ * would have drawn from the same source, which importPlace.check.ts's seeded source relies on (setQuickPlacing
+ * empties the pool).
+ */
+const guidPool = new Uint8Array(65536);
+let guidTaken = guidPool.length;
+
+/**
+ * `recOfData(d).guid = newGuid()`: a new random GUID written into the record. Quickly, from guidPool: newGuid's
+ * version 4 bits, then the first three groups turned as the record keeps them (Rec's guid setter), with no text made
+ * and read back.
+ */
+function setNewGuid(d: Uint8Array): void {
+  if (!quickPlacing) {
+    recOfData(d).guid = newGuid();
+    return;
+  }
+  const b = guidPool;
+  const o = guidBytesAt();
+  b[o + 6] = (b[o + 6] & 0x0f) | 0x40;
+  b[o + 8] = (b[o + 8] & 0x3f) | 0x80;
+  // a record too short for one throws as the setter does
+  if (d.length < 0x48) d.set(b.subarray(o, o + 16), 0x38);
+  for (let k = 0; k < 16; k++) d[0x38 + k] = b[o + GUID_ORDER[k]];
+}
+
+/** Where the next GUID's 16 random bytes are in guidPool. */
+function guidBytesAt(): number {
+  if (guidTaken + 16 > guidPool.length) {
+    crypto.getRandomValues(guidPool);
+    guidTaken = 0;
+  }
+  const at = guidTaken;
+  guidTaken += 16;
+  return at;
+}
+
+/** A u64's eight bytes, little-endian, as setU64 writes it. */
+function u64Bytes(v: bigint): Uint8Array {
+  const b = new Uint8Array(8);
+  setU64(b, 0, v);
+  return b;
+}
+
+/** setU64(d, off, v) from v's bytes; past the record's end, setU64 itself (which throws as before). */
+function putU64(d: Uint8Array, off: number, bytes: Uint8Array, v?: bigint): void {
+  if (off + 8 > d.length) return setU64(d, off, v ?? new DataView(bytes.buffer).getBigUint64(0, true));
+  d[off] = bytes[0];
+  d[off + 1] = bytes[1];
+  d[off + 2] = bytes[2];
+  d[off + 3] = bytes[3];
+  d[off + 4] = bytes[4];
+  d[off + 5] = bytes[5];
+  d[off + 6] = bytes[6];
+  d[off + 7] = bytes[7];
 }
 
 export function typeLabel(type: number): string {

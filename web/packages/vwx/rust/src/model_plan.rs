@@ -226,6 +226,46 @@ pub fn mesh_shows_in_plan(t: &Tree, i: usize) -> R<bool> {
     Ok(true)
 }
 
+/// mesh_shows_in_plan with draws_plan's answers kept in `drawn`, one byte a record (0 not asked, 1 no, 2 yes), for one
+/// walk of the object index over records that stay as they are (model.ts's meshShowsInPlan with its `drawn` memo).
+/// Without it each of a group's meshes read all its members again: a group of 30,000 meshes took 900 million reads.
+/// A `drawn` not sized to the tree is not used.
+pub fn mesh_shows_in_plan_drawn(t: &Tree, i: usize, drawn: &mut [u8]) -> R<bool> {
+    if drawn.len() != t.data.len() {
+        return mesh_shows_in_plan(t, i);
+    }
+    let mut p = t.parent_of(i);
+    while let Some(k) = p {
+        let ty = t.ty(k);
+        if SHOWS_ITS_OWN_PLAN.contains(&ty) {
+            return Ok(false);
+        }
+        if ty == GROUP && draws_plan_drawn(t, k, drawn)? {
+            return Ok(false);
+        }
+        p = t.parent_of(k);
+    }
+    Ok(true)
+}
+
+/// draws_plan, its answer for each group kept in `drawn` (mesh_shows_in_plan_drawn).
+fn draws_plan_drawn(t: &Tree, g: usize, drawn: &mut [u8]) -> R<bool> {
+    match drawn[g] {
+        1 => return Ok(false),
+        2 => return Ok(true),
+        _ => {}
+    }
+    let mut hit = false;
+    for &c in t.children(g) {
+        hit = if t.ty(c) == GROUP { draws_plan_drawn(t, c, drawn)? } else { !SOLIDS.contains(&t.ty(c)) && shape_of(t, c)?.is_some() };
+        if hit {
+            break;
+        }
+    }
+    drawn[g] = if hit { 2 } else { 1 };
+    Ok(hit)
+}
+
 /// drawsPlan: whether a group draws anything in plan (its own groups recursively, or a child that is not a solid and has a shape).
 pub fn draws_plan(t: &Tree, g: usize) -> R<bool> {
     for &c in t.children(g) {

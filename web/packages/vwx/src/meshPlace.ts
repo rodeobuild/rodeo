@@ -1,0 +1,324 @@
+// An imported mesh part's records, made quickly: what meshBlock gives for a part without a texture (meshPieces
+// for each face, then meshRecords), to the byte, without a string, an array or a copy for each corner. Placing a
+// model of 600,000 faces spent most of its time there: a key `x,y,z` for each corner to number the vertices by,
+// slices and spreads of each face, and a copy of every record made (instantiate's), 2.6 s of the 3.7 meshBlock
+// took. importPlace.check.ts holds it to meshPieces and meshRecords on made-up faces of every kind.
+//
+// A face is as meshPieces cuts it, with the same arithmetic in the same order: a convex face (the usual triangle
+// or quad) is itself, or fans of MAX_FACE_CORNERS corners, and is read in place; any other (no area, not convex,
+// or holding something that isn't a finite number) goes to meshPieces itself. Vertices are numbered as
+// meshRecords numbers them, by the text of their numbers: two corners are one vertex when their numbers are equal
+// (`===`, so 0 and -0 are one, as String gives "0" for both) or both NaN, and the vertex keeps the first corner's
+// numbers.
+
+import { ATTR_END, BY_CLASS } from "./attrs.ts";
+import { setF64, setU16, setU32, u16 } from "./bytes.ts";
+import { writeBBox } from "./encode.ts";
+import { NEXT_MARK } from "./records.ts";
+import type { Template } from "./builtins.ts";
+
+const MESH_COUNT = 0xd0;
+const MESH_VERTS = 0xd4;
+const MESH_VERT_SIZE = 28;
+const FACE_COUNT = 0xcc;
+const FACE_CORNERS = 0xce;
+const FACE_UNBOXED = 0x8d;
+const MAX_FACE_CORNERS = 10;
+/** liftRecord leaves a 3D box this far out as it is (encode.ts's NO_BOUNDS) */
+const NO_BOUNDS = 1e300;
+
+/** A mesh of the drawing's to make new ones like: its record up to the vertices, a face's up to its corners, and its terminator. */
+export interface MeshShellBytes {
+  readonly head: Uint8Array;
+  readonly face: Uint8Array;
+  readonly term: Uint8Array;
+}
+
+// numbers written as their eight bytes, little-endian as setF64 writes them
+const F64 = new Float64Array(1);
+const F64_BYTES = new Uint8Array(F64.buffer);
+const U32_OF_F64 = new Uint32Array(F64.buffer);
+const LITTLE = new Uint8Array(new Uint32Array([1]).buffer)[0] === 1;
+
+function putF64(d: Uint8Array, off: number, v: number): void {
+  if (!LITTLE) return setF64(d, off, v);
+  F64[0] = v;
+  d[off] = F64_BYTES[0];
+  d[off + 1] = F64_BYTES[1];
+  d[off + 2] = F64_BYTES[2];
+  d[off + 3] = F64_BYTES[3];
+  d[off + 4] = F64_BYTES[4];
+  d[off + 5] = F64_BYTES[5];
+  d[off + 6] = F64_BYTES[6];
+  d[off + 7] = F64_BYTES[7];
+}
+
+function putU32(d: Uint8Array, off: number, v: number): void {
+  d[off] = v & 0xff;
+  d[off + 1] = (v >>> 8) & 0xff;
+  d[off + 2] = (v >>> 16) & 0xff;
+  d[off + 3] = (v >>> 24) & 0xff;
+}
+
+/** A record's length, its first u64, as meshRecords's look writes it (a length below 2^32). */
+function putLength(d: Uint8Array): void {
+  putU32(d, 0, d.length);
+  d[4] = d[5] = d[6] = d[7] = 0;
+}
+
+/** meshRecords's look: the record's length, no aux list, no name, class `cls` and `from`'s attributes. */
+function look(d: Uint8Array, from: Uint8Array, cls: number): void {
+  putLength(d);
+  for (let i = 0x10; i < 0x18; i++) d[i] = 0;
+  setU16(d, 0x1a, 0);
+  setU32(d, 0x20, cls);
+  if (from.length >= ATTR_END) {
+    setU16(d, BY_CLASS, u16(from, BY_CLASS));
+    d.set(from.subarray(0x50, ATTR_END), 0x50);
+  }
+}
+
+/** Two numbers whose text is the same (meshRecords's key): equal, or both NaN. */
+function same(a: number, b: number): boolean {
+  return a === b || (a !== a && b !== b);
+}
+
+/** The vertices of one mesh, numbered from 1 in the order first met; numbers whose text is the same are one vertex. */
+class Vertices {
+  pts: Float64Array;
+  count = 0;
+  private table: Int32Array;
+  private mask: number;
+
+  constructor(corners: number) {
+    this.pts = new Float64Array(3 * Math.max(16, Math.min(corners, 1 << 20)));
+    let size = 64;
+    while (size < 2 * Math.min(corners, 1 << 22)) size *= 2;
+    this.table = new Int32Array(size);
+    this.mask = size - 1;
+  }
+
+  /** The number (from 1) of the vertex at (x, y, z), made when it is new. */
+  number(x: number, y: number, z: number): number {
+    // -0 + 0 is 0: 0 and -0, one vertex, hash alike, as every NaN does
+    F64[0] = x === x ? x + 0 : NaN;
+    let h = Math.imul(U32_OF_F64[0] ^ Math.imul(U32_OF_F64[1], 0x27d4eb2d), 0x9e3779b1);
+    F64[0] = y === y ? y + 0 : NaN;
+    h = Math.imul(h ^ U32_OF_F64[0] ^ Math.imul(U32_OF_F64[1], 0x165667b1), 0x85ebca77);
+    F64[0] = z === z ? z + 0 : NaN;
+    h = Math.imul(h ^ U32_OF_F64[0] ^ Math.imul(U32_OF_F64[1], 0xc2b2ae3d), 0x27d4eb2f);
+    h ^= h >>> 15;
+    const pts = this.pts;
+    for (let i = h & this.mask; ; i = (i + 1) & this.mask) {
+      const v = this.table[i];
+      if (v === 0) {
+        const n = ++this.count;
+        this.table[i] = n;
+        if (3 * n > pts.length) this.grow();
+        const at = 3 * (n - 1);
+        this.pts[at] = x;
+        this.pts[at + 1] = y;
+        this.pts[at + 2] = z;
+        if (2 * n > this.mask) this.rehash();
+        return n;
+      }
+      const at = 3 * (v - 1);
+      if (same(pts[at], x) && same(pts[at + 1], y) && same(pts[at + 2], z)) return v;
+    }
+  }
+
+  private grow(): void {
+    const more = new Float64Array(this.pts.length * 2);
+    more.set(this.pts);
+    this.pts = more;
+  }
+
+  private rehash(): void {
+    const size = (this.mask + 1) * 2;
+    const table = new Int32Array(size);
+    const mask = size - 1;
+    const pts = this.pts;
+    for (let v = 1; v <= this.count; v++) {
+      const at = 3 * (v - 1);
+      F64[0] = pts[at] === pts[at] ? pts[at] + 0 : NaN;
+      let h = Math.imul(U32_OF_F64[0] ^ Math.imul(U32_OF_F64[1], 0x27d4eb2d), 0x9e3779b1);
+      F64[0] = pts[at + 1] === pts[at + 1] ? pts[at + 1] + 0 : NaN;
+      h = Math.imul(h ^ U32_OF_F64[0] ^ Math.imul(U32_OF_F64[1], 0x165667b1), 0x85ebca77);
+      F64[0] = pts[at + 2] === pts[at + 2] ? pts[at + 2] + 0 : NaN;
+      h = Math.imul(h ^ U32_OF_F64[0] ^ Math.imul(U32_OF_F64[1], 0xc2b2ae3d), 0x27d4eb2f);
+      h ^= h >>> 15;
+      let i = h & mask;
+      while (table[i] !== 0) i = (i + 1) & mask;
+      table[i] = v;
+    }
+    this.table = table;
+    this.mask = mask;
+  }
+}
+
+/**
+ * The records meshRecords(shell, cls, like, pieces) gives, where pieces are meshPieces's of each face of `faces`
+ * that is whole (its length a multiple of 3, every number finite), in order; null when no face gives a piece.
+ * `pieces` is meshPieces, for the faces read here no other way. The mesh is raised by `dz` as liftRecord(mesh, MESH,
+ * dz) raises it. The template's records are its own (its terminator a copy of the shell's), so instantiate need not
+ * copy them.
+ */
+export function plainMeshRecords(
+  shell: MeshShellBytes,
+  cls: number,
+  like: Uint8Array,
+  faces: readonly (readonly number[])[],
+  pieces: (face: number[]) => number[][],
+  dz: number,
+): Template | null {
+  // every face's record up to its corners, as meshRecords starts each (its length aside)
+  const head = new Uint8Array(FACE_CORNERS);
+  head.set(shell.face);
+  look(head, like, cls);
+  // setNext(d, true)
+  setU64Mark(head);
+  head[FACE_UNBOXED] = 1;
+  putF64(head, 0x68, -Number.MAX_VALUE);
+  putF64(head, 0x70, Number.MAX_VALUE);
+  putF64(head, 0x78, Number.MAX_VALUE);
+  putF64(head, 0x80, -Number.MAX_VALUE);
+  putF64(head, 0x9c, -1 * Number.MAX_VALUE);
+  putF64(head, 0xa4, -1 * Number.MAX_VALUE);
+  putF64(head, 0xac, -1 * Number.MAX_VALUE);
+  putF64(head, 0xb4, 1 * Number.MAX_VALUE);
+  putF64(head, 0xbc, 1 * Number.MAX_VALUE);
+  putF64(head, 0xc4, 1 * Number.MAX_VALUE);
+
+  let corners = 0;
+  for (const f of faces) corners += (f.length / 3) | 0;
+  const verts = new Vertices(corners);
+  const recs: Uint8Array[] = [new Uint8Array(0)];
+
+  /** A face's record of `n` corners: `src`'s corners `first`, then `from` to `from + n - 2` (a piece: 0, then 1 on). */
+  const face = (src: readonly number[], n: number, first: number, from: number): void => {
+    const d = new Uint8Array(FACE_CORNERS + 4 * n);
+    d.set(head);
+    putLength(d);
+    setU16(d, FACE_COUNT, n);
+    let o = 3 * first;
+    putU32(d, FACE_CORNERS, verts.number(src[o], src[o + 1], src[o + 2]));
+    for (let i = 1; i < n; i++) {
+      o = 3 * (from + i - 1);
+      putU32(d, FACE_CORNERS + 4 * i, verts.number(src[o], src[o + 1], src[o + 2]));
+    }
+    recs.push(d);
+  };
+
+  for (const f of faces) {
+    const len = f.length;
+    if (len % 3 !== 0) continue;
+    let whole = true;
+    for (let i = 0; i < len; i++) {
+      if (!Number.isFinite(f[i])) {
+        whole = false;
+        break;
+      }
+    }
+    if (!whole) {
+      // a hole in the array counts as finite to `every`, as meshBlock reads it: meshPieces has it
+      if (!f.every(Number.isFinite)) continue;
+      for (const piece of pieces([...f])) face(piece, piece.length / 3, 0, 1);
+      continue;
+    }
+    const n = len / 3;
+    if (n < 3) continue;
+    // the face's normal (Newell's method), as meshPieces finds it
+    let n0 = 0;
+    let n1 = 0;
+    let n2 = 0;
+    for (let i = 0; i < n; i++) {
+      const a = 3 * i;
+      const b = 3 * ((i + 1) % n);
+      n0 += (f[a + 1] - f[b + 1]) * (f[a + 2] + f[b + 2]);
+      n1 += (f[a + 2] - f[b + 2]) * (f[a] + f[b]);
+      n2 += (f[a] - f[b]) * (f[a + 1] + f[b + 1]);
+    }
+    const size = Math.hypot(n0, n1, n2);
+    let convex = size > 0;
+    for (let i = 0; i < n && convex; i++) {
+      const a = 3 * (i % n);
+      const b = 3 * ((i + 1) % n);
+      const c = 3 * ((i + 2) % n);
+      const u0 = f[b] - f[a];
+      const u1 = f[b + 1] - f[a + 1];
+      const u2 = f[b + 2] - f[a + 2];
+      const v0 = f[c] - f[b];
+      const v1 = f[c + 1] - f[b + 1];
+      const v2 = f[c + 2] - f[b + 2];
+      const t = (u1 * v2 - u2 * v1) * n0 + (u2 * v0 - u0 * v2) * n1 + (u0 * v1 - u1 * v0) * n2;
+      convex = t / (Math.hypot(n0, n1, n2) * Math.max(Math.hypot(u0, u1, u2) * Math.hypot(v0, v1, v2), 1e-300)) >= -1e-9;
+    }
+    if (!convex) {
+      // no area, or not convex: meshPieces's own cutting
+      for (const piece of pieces([...f])) face(piece, piece.length / 3, 0, 1);
+      continue;
+    }
+    // itself, or fans from its first corner
+    for (let s = 1; s < n - 1; ) {
+      const e = Math.min(s + MAX_FACE_CORNERS - 2, n - 1);
+      face(f, e - s + 2, 0, s);
+      s = e;
+    }
+  }
+  if (recs.length === 1) return null;
+
+  const nv = verts.count;
+  const pts = verts.pts;
+  const m = new Uint8Array(MESH_VERTS + MESH_VERT_SIZE * nv);
+  m.set(shell.head);
+  look(m, like, cls);
+  setU32(m, MESH_COUNT, nv);
+  let lo0 = Infinity;
+  let lo1 = Infinity;
+  let lo2 = Infinity;
+  let hi0 = -Infinity;
+  let hi1 = -Infinity;
+  let hi2 = -Infinity;
+  for (let i = 0; i < nv; i++) {
+    const o = MESH_VERTS + MESH_VERT_SIZE * i;
+    const x = pts[3 * i];
+    const y = pts[3 * i + 1];
+    const z = pts[3 * i + 2];
+    putF64(m, o, x);
+    lo0 = Math.min(lo0, x);
+    hi0 = Math.max(hi0, x);
+    putF64(m, o + 8, y);
+    lo1 = Math.min(lo1, y);
+    hi1 = Math.max(hi1, y);
+    // liftRecord(m, MESH, dz): each point raised
+    putF64(m, o + 16, z + dz);
+    lo2 = Math.min(lo2, z);
+    hi2 = Math.max(hi2, z);
+    // MESH_VERT_FLAGS
+    m[o + 24] = 0;
+    m[o + 25] = 1;
+    m[o + 26] = 0;
+    m[o + 27] = 0;
+  }
+  writeBBox(m, { x0: lo0, y0: lo1, x1: hi0, y1: hi1 });
+  putF64(m, 0x9c, hi0);
+  putF64(m, 0xa4, hi1);
+  // liftRecord's 3D box, raised unless it is no box
+  const lift = !(Math.abs(hi2) >= NO_BOUNDS);
+  putF64(m, 0xac, lift ? hi2 + dz : hi2);
+  putF64(m, 0xb4, lo0);
+  putF64(m, 0xbc, lo1);
+  putF64(m, 0xc4, lift ? lo2 + dz : lo2);
+  recs[0] = m;
+  recs.push(shell.term.slice());
+  const parent = new Array<number>(recs.length).fill(0);
+  parent[0] = -1;
+  return { recs, parent };
+}
+
+/** setNext(d, true): NEXT_MARK at 0x08. */
+function setU64Mark(d: Uint8Array): void {
+  const v = Number(NEXT_MARK);
+  putU32(d, 0x08, v >>> 0);
+  putU32(d, 0x0c, Math.floor(v / 2 ** 32));
+}

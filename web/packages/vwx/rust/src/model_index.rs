@@ -23,6 +23,34 @@
 
 use crate::obj_build::Add as _;
 use rodeo_format::{js, Obj, Value};
+use std::cell::RefCell;
+
+thread_local! {
+    /// draws_plan's answers for the walk under way, one byte a record (model_plan.rs's mesh_shows_in_plan_drawn), made
+    /// at the walk's first mesh: Some while `walking` walks a layer, None otherwise (nothing kept)
+    static DRAWN: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+}
+
+/// `f`, a walk of a layer's objects, with draws_plan's answers kept for it (and the walk it is inside of kept apart).
+fn walking<T>(f: impl FnOnce() -> T) -> T {
+    let outer = DRAWN.with(|d| d.borrow_mut().replace(Vec::new()));
+    let out = f();
+    DRAWN.with(|d| *d.borrow_mut() = outer);
+    out
+}
+
+/// mesh_shows_in_plan for mesh `c`, with draws_plan's answers kept for the walk under way, if any.
+fn mesh_shows_in_plan(t: &Tree, c: usize) -> R<bool> {
+    DRAWN.with(|d| match &mut *d.borrow_mut() {
+        Some(drawn) => {
+            if drawn.is_empty() {
+                drawn.resize(t.data.len(), 0);
+            }
+            P::mesh_shows_in_plan_drawn(t, c, drawn)
+        }
+        None => P::mesh_shows_in_plan(t, c),
+    })
+}
 
 use crate::affine::{apply_affine, compose_affine};
 use crate::attrs::BY_CLASS;
@@ -627,7 +655,7 @@ fn visit_one(doc: &Doc<'_, '_>, out: &mut Vec<Value>, layer_id: &str, parent: us
         P::placed_shape(t, c, &m, f.upright)?.unwrap_or(Value::Null)
     };
     let mut info = info_of(doc, c, &id, layer_id, parent_id, shape, &m)?;
-    if ty == MESH && is_identity(&m) && P::mesh_shows_in_plan(t, c)? {
+    if ty == MESH && is_identity(&m) && mesh_shows_in_plan(t, c)? {
         if let Some(lines) = P::mesh_plan(t, c)? {
             if !lines.is_empty() {
                 info.put("planLines", Value::F64s(lines));
@@ -943,13 +971,15 @@ fn objects_of_layer(doc: &Doc<'_, '_>, layer: usize, units: Option<&str>) -> (R<
     let mut runs = Vec::new();
     let top = top_frame();
     let mut res = Ok(());
-    for c in kids_of(t, layer) {
-        runs.push((c - layer, last_of(t, c) - layer, out.len()));
-        res = visit_kid(doc, &mut out, &layer_id, layer, None, c, &top, units);
-        if res.is_err() {
-            break;
+    walking(|| {
+        for c in kids_of(t, layer) {
+            runs.push((c - layer, last_of(t, c) - layer, out.len()));
+            res = visit_kid(doc, &mut out, &layer_id, layer, None, c, &top, units);
+            if res.is_err() {
+                break;
+            }
         }
-    }
+    });
     let info = LayerRuns { id: layer_id, start: layer, end: last_of(t, layer), runs: if res.is_ok() { runs } else { Vec::new() } };
     (res.map(|()| out), info)
 }
@@ -1072,12 +1102,18 @@ fn patch_layer(doc: &Doc<'_, '_>, p: LayerRuns, l: usize, list: R<Vec<Value>>, s
     let mut mid: Vec<Value> = Vec::new();
     let mut out_runs: Vec<(usize, usize, usize)> = Vec::with_capacity(kids.len());
     out_runs.extend_from_slice(&runs[..a]);
-    for &c in &kids[a..kids.len() - b] {
-        out_runs.push((rel(c), rel(last_of(t, c)), from + mid.len()));
-        if let Err(e) = visit_kid(doc, &mut mid, &layer_id, l, None, c, &top, units) {
-            // as building it whole would: the layer's list is the error
-            return Some((Err(e), LayerRuns { runs: Vec::new(), end: last_of(t, l), ..p }));
+    let failed = walking(|| {
+        for &c in &kids[a..kids.len() - b] {
+            out_runs.push((rel(c), rel(last_of(t, c)), from + mid.len()));
+            if let Err(e) = visit_kid(doc, &mut mid, &layer_id, l, None, c, &top, units) {
+                return Some(e);
+            }
         }
+        None
+    });
+    if let Some(e) = failed {
+        // as building it whole would: the layer's list is the error
+        return Some((Err(e), LayerRuns { runs: Vec::new(), end: last_of(t, l), ..p }));
     }
     let moved = (from + mid.len()) as isize - to as isize;
     for r in &runs[m - b..] {

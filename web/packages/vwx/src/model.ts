@@ -72,6 +72,7 @@ import { mirrorMarkers, readMarkers } from "./markers.ts";
 import { readLayerView } from "./layerView.ts";
 import { readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
+import { meshPlanLines } from "./meshPlanLines.ts";
 import { csgLimit } from "./csg.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
@@ -441,80 +442,30 @@ export function placedMeshPlan(r: Rec, p: Placement3): { lines: Float64Array; up
 
 /** meshPlan's lines with the mesh's points placed by `place` first (none: as stored). */
 export function meshPlanThrough(r: Rec, place: Placement3 | null): Float64Array | null {
-  const d = r.data;
-  const n = d.length >= 0xd4 ? u32(d, 0xd0) : 0;
-  let lines: Float64Array | null = null;
-  if (n > 0 && 0xd4 + 28 * n <= d.length) {
-    const at = (i: number): [number, number, number] => {
-      const o = 0xd4 + 28 * i;
-      const [x, y, z] = [f64(d, o), f64(d, o + 8), f64(d, o + 16)];
-      if (!place) return [x, y, z];
-      const m = place;
-      return [x * m[0] + y * m[3] + z * m[6] + m[9], x * m[1] + y * m[4] + z * m[7] + m[10], x * m[2] + y * m[5] + z * m[8] + m[11]];
-    };
-    // points at one place are one point, or a seam in a smooth mesh would read as its rim
-    const places = new Map<string, number>();
-    const placeOf = (i: number): number => {
-      const [x, y, z] = at(i);
-      const key = `${Math.round(x * 1000)},${Math.round(y * 1000)},${Math.round(z * 1000)}`;
-      const known = places.get(key);
-      if (known !== undefined) return known;
-      places.set(key, i);
-      return i;
-    };
-    const sides = new Map<string, { p: number; q: number; normals: [number, number, number][] }>();
-    for (const f of r.children) {
-      if (f.type !== MESH_FACE || f.data.length < 0xce) continue;
-      const k = u16(f.data, 0xcc);
-      if (k < 3 || 0xce + 4 * k > f.data.length) continue;
-      const stored: number[] = [];
-      for (let i = 0; i < k; i++) stored.push(u32(f.data, 0xce + 4 * i) - 1);
-      if (stored.some((c) => c < 0 || c >= n)) continue;
-      const corners = stored.map(placeOf);
-      // its normal, by Newell's method
-      let [nx, ny, nz] = [0, 0, 0];
-      for (let i = 0; i < k; i++) {
-        const [a, b] = [at(corners[i]), at(corners[(i + 1) % k])];
-        nx += (a[1] - b[1]) * (a[2] + b[2]);
-        ny += (a[2] - b[2]) * (a[0] + b[0]);
-        nz += (a[0] - b[0]) * (a[1] + b[1]);
-      }
-      const size = Math.hypot(nx, ny, nz) || 1;
-      const normal: [number, number, number] = [nx / size, ny / size, nz / size];
-      for (let i = 0; i < k; i++) {
-        const [p, q] = [corners[i], corners[(i + 1) % k]];
-        if (p === q) continue;
-        const key = p < q ? `${p},${q}` : `${q},${p}`;
-        const side = sides.get(key);
-        if (side) side.normals.push(normal);
-        else sides.set(key, { p, q, normals: [normal] });
-      }
-    }
-    const ends: number[] = [];
-    for (const { p, q, normals } of sides.values()) {
-      if (normals.length === 2) {
-        const [a, b] = normals;
-        const sharp = Math.abs(a[0] * b[0] + a[1] * b[1] + a[2] * b[2]) < MESH_PLAN_CREASE;
-        if (!sharp && a[2] * b[2] > 0) continue;
-      }
-      const [from, to] = [at(p), at(q)];
-      ends.push(from[0], from[1], to[0], to[1]);
-    }
-    lines = Float64Array.from(ends);
-  }
-  return lines;
+  return meshPlanLines(r.data, r.children, place, MESH_PLAN_CREASE);
 }
 
-/** Whether what holds a mesh leaves Top/Plan to show it: not a symbol or plug-in, or a group with a plan drawing of its own. */
-export function meshShowsInPlan(r: Rec): boolean {
+/**
+ * Whether what holds a mesh leaves Top/Plan to show it: not a symbol or plug-in, or a group with a plan drawing of its own.
+ * `drawn` keeps drawsPlan's answer for each group asked about while the records stay as they are (one walk of the object
+ * index): without it, each of a group's meshes read all its members again, so a group of 30,000 meshes took 900 million reads.
+ */
+export function meshShowsInPlan(r: Rec, drawn?: Map<Rec, boolean>): boolean {
   for (let p = r.parent; p; p = p.parent) {
     if (SHOWS_ITS_OWN_PLAN.has(p.type)) return false;
-    if (p.type === 11 && drawsPlan(p)) return false;
+    if (p.type === 11 && drawsPlan(p, drawn)) return false;
   }
   return true;
 }
 
-export const drawsPlan = (group: Rec): boolean => group.children.some((c) => (c.type === 11 ? drawsPlan(c) : !SOLIDS.has(c.type) && shapeOf(c) !== null));
+export const drawsPlan = (group: Rec, drawn?: Map<Rec, boolean>): boolean => {
+  let known = drawn?.get(group);
+  if (known === undefined) {
+    known = group.children.some((c) => (c.type === 11 ? drawsPlan(c, drawn) : !SOLIDS.has(c.type) && shapeOf(c) !== null));
+    drawn?.set(group, known);
+  }
+  return known;
+};
 
 export function shapeOf(r: Rec): Shape | null {
   let s = shapeCache.get(r.data);
@@ -1707,6 +1658,8 @@ export class Model implements VwxDocument {
   /** What the object index is built from: the drawing's records, with `layers` walked as its layers; `notes` (open viewport annotations) are left off their sheet. */
   private indexSource(layers: IndexSource["layers"], notes: Rec | null): IndexSource {
     const visitor = (layer: Rec, layerId: string, add: AddObject) => {
+      // drawsPlan's answers for this walk (meshShowsInPlan)
+      const drawn = new Map<Rec, boolean>();
       // m places the objects (viewport contents are drawn at the viewport's scale), clip crops them;
       // a viewport's annotations and crop take `sheet` instead, as they sit on the sheet without its
       // shift, and are cropped to its box only, where its drawing is cropped to its crop object
@@ -1746,7 +1699,7 @@ export class Model implements VwxDocument {
           // a plug-in's light objects are its 3D part (a Heliodon's sun): only its own drawing shows in plan
           const shape = upright && c.type === LIGHT ? null : isIdentity(m) ? shapeOf(c) : placedShape(c, m, upright);
           const info = this.info_(c, id, layerId, parentId, shape, m);
-          if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c)) {
+          if (c.type === MESH && isIdentity(m) && meshShowsInPlan(c, drawn)) {
             const planLines = meshPlan(c);
             if (planLines?.length) info.planLines = planLines;
           }

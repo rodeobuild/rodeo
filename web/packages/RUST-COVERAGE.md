@@ -920,6 +920,24 @@ misses, and on 20,017 wall ids (made by plainWallTemplate, hand-written at the e
 short parse. companionUnits 0.018 ms first and 0.03 µs warm in TypeScript against the module's 1.5 ms and 1.5 µs;
 plainWallSize of a three-layer id 0.12 ms and 1.17 µs against 1.9 ms and 3.9 µs.
 
+**Placing an import (2026-12-14): kept in TypeScript, made quicker there.** A CPU profile of placing 600,000 faces
+(600 parts of 1,000) in plain Node: 5.5 s, of which meshBlock 3.7 (instantiate 1.8, 0.84 of it a GUID's text made and
+read back for each record; meshRecords' `x,y,z` text keys 1.4; meshPieces 0.4), the object index 1.4 (meshPlan's text
+keys 1.2) and the commit 0.2. Placing is already one batch with one commit, so batching saved nothing but for DXF's
+layers (1,000 layers: 1,000 createClass commits, 0.5 s, mostly the rebuild's colour table, left to the rebuild work).
+What changed, the same bytes and undo (importPlace.check.ts in vwx and web/src/convert): meshPlace.ts makes an
+untextured part's records in one pass; instantiateQuickly writes GUIDs from 64 KB of random bytes drawn at once and
+owners from their bytes; meshPlanLines.ts finds plan lines without text keys; meshShowsInPlan keeps drawsPlan's
+answers for the walk (a group of 33,000 meshes asked every member 33,000 times: 100,000 objects took 640 s to place).
+The Rust index (model_index.rs) had the same quadratic and keeps the same answers now (mesh_shows_in_plan_drawn):
+op 1092 on one group of 30,000 meshes 91 ms against 1,807, 10,000 27 against 212, 1,000 6 against 8.
+Not ported: each record still has to be its own Uint8Array in JavaScript, and allocation and collection are most of
+what is left (collection about a quarter); a module would save perhaps 0.2 s of 1.7 for a copy across.
+Node, fresh processes, median of 5 (ms, before → after): 1k faces 34 → 23, 10k 168 → 83, 100k 1,094 → 327, 600k
+6,966 → 1,863; 1k objects 150 → 83, 10k 2,031 → 327, 100k (one run before) 690,527 → 2,838; DXF 100k entities
+737 → 411 (on 1,000 layers 1,533 → 1,074); PDF 10k 84 → 48. Chromium (Playwright, median of 3): 600k faces 5,406 →
+1,240, 10k objects 1,684 → 237, 100k objects 2,233 after, DXF 100k 475 → 264, PDF 10k 53 → 32.
+
 ### vwx: index.ts exports
 
 | Export | Status | Ops naming it | Pure? | Lines reached | Notes |
