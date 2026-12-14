@@ -33,7 +33,7 @@ use crate::model_tree::Tree;
 use crate::model_gather;
 use crate::model_index::{index_is_cheap, index_of, symbol_objects_of, symbol_shape_count, walk_of_layer, walks_of};
 use crate::model_gather::{lookup, viewport, viewport_ids};
-use crate::model_resources_list::resources;
+use crate::model_resources_list::{resources_for_dxf, with_collation_ranks};
 use crate::model_tree::object_children;
 use crate::model_viewports::{view_value, Boxes, Views};
 use crate::pdf_write::gather::handed;
@@ -325,7 +325,7 @@ fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>) -> R<Value
         Value::Arr(a) => a,
         _ => return Err(handed("the classes are not a list")),
     };
-    let resource_list: Vec<Value> = resources(doc)?.iter().map(|r| r.to_value()).collect();
+    let resource_list: Vec<Value> = resources_for_dxf(doc)?.iter().map(|r| r.to_value()).collect();
     let picked = picked_layers(&layers, options.get("layerIds"))?;
 
     // the object index of every layer, by the layer's record order (index_of), and each picked layer's list from it
@@ -520,19 +520,21 @@ pub fn export_op(input: &Value) -> R<Value> {
     let Some(units) = input.at(1).as_str().map(str::to_string) else { return Err(handed("the drawing's units were not given")) };
     let options = input.at(2).clone();
     let warm_only = matches!(input.at(3), Value::Bool(true));
-    with_doc(id, |doc| {
-        if warm_only && !index_is_cheap(doc, &units) {
-            return Err(handed("the module's object index of the drawing is neither built nor patchable"));
+    with_collation_ranks(&options, || {
+        with_doc(id, |doc| {
+            if warm_only && !index_is_cheap(doc, &units) {
+                return Err(handed("the module's object index of the drawing is neither built nor patchable"));
+            }
+            gate(doc, &options)
+        })?;
+        // the 3D model (doc.model3d()): built with the editor's turn steps, triangle limit and Parasolid answers, outside the
+        // drawing's cache (the walk takes it). A body still queued for its answer is the editor's to decode, so it is handed over.
+        let steps = options.get("turnSteps").as_f64().ok_or_else(|| handed("the turn steps were not given"))?;
+        let max = options.get("csgLimit").as_f64().ok_or_else(|| handed("the triangle limit was not given"))?;
+        let (meshes, queued) = crate::model3d_build::model3d_walk::held_meshes(id, max, steps, options.get("xt"))?;
+        if !queued.is_empty() {
+            return Err(handed("a Parasolid body the editor has not answered yet"));
         }
-        gate(doc, &options)
-    })?;
-    // the 3D model (doc.model3d()): built with the editor's turn steps, triangle limit and Parasolid answers, outside the
-    // drawing's cache (the walk takes it). A body still queued for its answer is the editor's to decode, so it is handed over.
-    let steps = options.get("turnSteps").as_f64().ok_or_else(|| handed("the turn steps were not given"))?;
-    let max = options.get("csgLimit").as_f64().ok_or_else(|| handed("the triangle limit was not given"))?;
-    let (meshes, queued) = crate::model3d_build::model3d_walk::held_meshes(id, max, steps, options.get("xt"))?;
-    if !queued.is_empty() {
-        return Err(handed("a Parasolid body the editor has not answered yet"));
-    }
-    with_doc(id, |doc| report(doc, &units, &options, meshes))
+        with_doc(id, |doc| report(doc, &units, &options, meshes))
+    })
 }

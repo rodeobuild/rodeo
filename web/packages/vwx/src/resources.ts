@@ -557,3 +557,30 @@ export function readResources(recs: Iterable<Rec>, names: ReadonlyMap<number, st
   out.sort((a, b) => a.kind.localeCompare(b.kind) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
   return out;
 }
+
+/**
+ * The order localeCompare gives a drawing's resource kinds, folders and names, for the module's resource list (its own
+ * table covers printable ASCII only): each distinct string with a rank, equal ranks for strings that collate equal.
+ * Null when every string is printable ASCII, where the module's table already agrees, so nothing is sent.
+ */
+export function collationRanksOf(items: readonly { kind: string; folder: string; name: string }[]): { strings: string[]; ranks: number[] } | null {
+  const all = new Set<string>();
+  let ascii = true;
+  for (const r of items) {
+    for (const s of [r.kind, r.folder, r.name]) {
+      if (!all.has(s)) {
+        all.add(s);
+        if (ascii && !/^[\x20-\x7e]*$/.test(s)) ascii = false;
+      }
+    }
+  }
+  if (ascii) return null;
+  const strings = [...all].sort((a, b) => a.localeCompare(b));
+  const ranks: number[] = [];
+  let rank = 0;
+  for (let i = 0; i < strings.length; i++) {
+    if (i > 0 && strings[i - 1].localeCompare(strings[i]) !== 0) rank++;
+    ranks.push(rank);
+  }
+  return { strings, ranks };
+}

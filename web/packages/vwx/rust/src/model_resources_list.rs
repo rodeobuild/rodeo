@@ -19,8 +19,10 @@
 //!  1111 collate(pairs)         -> number[]: Math.sign(a.localeCompare(b)) for each [a, b], or handed over when a string
 //!                                 is not printable ASCII (the check's probe of the table)
 
+use std::cell::RefCell;
 use std::cmp::Ordering;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{js, Obj, Value};
@@ -328,8 +330,49 @@ impl Resource<'_> {
     }
 }
 
+thread_local! {
+    /// The ranks the editor sent for one call (collation_ranks_of): localeCompare's order of every kind, folder and name
+    /// of the drawing, equal ranks for strings that collate equal. None when the call sent none.
+    static RANKS: RefCell<Option<Rc<HashMap<String, u32>>>> = const { RefCell::new(None) };
+}
+
+/// Runs `f` with the ranks from the call's options (`{ strings, ranks }`, or nothing), then clears them.
+pub fn with_collation_ranks<T>(options: &Value, f: impl FnOnce() -> R<T>) -> R<T> {
+    let ranks = collation_ranks_of(options)?.map(Rc::new);
+    RANKS.with(|r| *r.borrow_mut() = ranks);
+    let out = f();
+    RANKS.with(|r| *r.borrow_mut() = None);
+    out
+}
+
+fn collation_ranks_of(options: &Value) -> R<Option<HashMap<String, u32>>> {
+    let coll = options.get("collation");
+    let (Some(strings), Some(ranks)) = (coll.get("strings").as_arr(), coll.get("ranks").nums()) else { return Ok(None) };
+    if strings.len() != ranks.len() {
+        return Err(to_typescript("the collation ranks do not match their strings"));
+    }
+    let mut map = HashMap::with_capacity(strings.len());
+    for (s, r) in strings.iter().zip(ranks) {
+        let Some(s) = s.as_str() else {
+            return Err(to_typescript("the collation strings are not text"));
+        };
+        map.insert(s.to_string(), r as u32);
+    }
+    Ok(Some(map))
+}
+
 /// readResources: every named resource record, in record order, then sorted (Model.resources()).
 pub fn resources<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
+    resources_of(doc, true)
+}
+
+/// The resources for the DXF writer, which reads a resource's hatch and gradient only: a tile is listed without its
+/// shapes (readResources keeps handing a tile over, since its output carries the shapes).
+pub fn resources_for_dxf<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
+    resources_of(doc, false)
+}
+
+fn resources_of<'a>(doc: &Doc<'a, '_>, read_tiles: bool) -> R<Vec<Resource<'a>>> {
     let t = &doc.tree;
     let mut items: Vec<Resource<'a>> = Vec::new();
     for i in 0..t.data.len() {
@@ -368,7 +411,7 @@ pub fn resources<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
             "record-format" if is_shader_format(doc, i, &name) => Reading::ShaderFormat,
             "hatch" => read_hatch(d)?.map_or(Reading::None, Reading::Hatch),
             "tile" => {
-                if tile_present(t, i)? {
+                if read_tiles && tile_present(t, i)? {
                     return Err(to_typescript("a tile whose motif reads (tileFill is not ported)"));
                 }
                 Reading::None
@@ -390,7 +433,14 @@ pub fn resources<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
     }
     // Equal strings compare equal whatever the collation, so a folder or name the table doesn't cover needs it only when
     // the sort meets it beside a different one: a kind with two folders, or a folder of a kind with two names.
-    {
+    let ranks = RANKS.with(|r| r.borrow().clone());
+    if let Some(m) = &ranks {
+        for it in &items {
+            if ![it.kind, it.folder.as_str(), it.name.as_str()].iter().all(|s| m.contains_key(*s)) {
+                return Err(to_typescript("a resource's kind, folder or name is missing from the editor's collation ranks"));
+            }
+        }
+    } else {
         let mut folders: HashMap<&str, Vec<&str>> = HashMap::new();
         let mut names: HashMap<(&str, &str), Vec<&str>> = HashMap::new();
         for it in &items {
@@ -410,7 +460,11 @@ pub fn resources<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
             return Err(to_typescript("resource names in one folder of one kind, one of them not printable ASCII (localeCompare's collation is not ported past it)"));
         }
     }
-    let cmp = |a: &str, b: &str| if a == b { Ordering::Equal } else { collate(a, b) };
+    let cmp = |a: &str, b: &str| match &ranks {
+        _ if a == b => Ordering::Equal,
+        Some(m) => m[a].cmp(&m[b]),
+        None => collate(a, b),
+    };
     items.sort_by(|a, b| cmp(a.kind, b.kind).then_with(|| cmp(&a.folder, &b.folder)).then_with(|| cmp(&a.name, &b.name)));
     Ok(items)
 }

@@ -82,7 +82,7 @@ import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import type { Splice } from "./splice.ts";
-import { RESOURCE_TYPES, readResources } from "./resources.ts";
+import { RESOURCE_TYPES, collationRanksOf, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
@@ -2309,7 +2309,8 @@ export class Model implements VwxDocument {
     if (!held) return null;
     // lightPlugins: the plug-ins whose parameters make a light here (registered by the editor), which the module gates on
     // the 3D model's inputs, as the editor's model3d() reads them: the turn steps, the triangle limit and the Parasolid answers
-    const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols, lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this) };
+    // collation: localeCompare's order of the resource names, for the module's resource sort when a name is not ASCII (null when all are)
+    const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols, lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) };
     const out = wasm.call(EXPORT_DXF_OP, [held.id, units, options, warmOnly] as never);
     if (out === NO_WASM) return null;
     const [parts, notes] = out as [string[], [string, number][]];
