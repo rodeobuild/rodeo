@@ -92,6 +92,7 @@ Code: `web/packages/dwf/src/read.ts` (detected and counted only)
 - Gouraud polygons are drawn in the mean of their corners' colours. The logo on `1-IRD-Addition.dwf`'s title sheet is the one sample with them; a true gradient needs a per-corner colour Rodeo's shapes do not have.
 - The W2D colour map in indexed-colour files was not located in the samples.
 - The DWF Toolkit's C++ source, which would settle the remaining opcode details, is not checked for licence (the mirror has none).
+- 2026-12-14, the routing decision for the TypeScript helpers (no format fact): `dwfDrawing` (read.ts) is the TypeScript form of what op 0 already does in Rust, and it runs only when no module is in use, so nothing is routed through it. Op 2 (`parsePathData`, XPS path data) loses to the TypeScript at every size (1,000 commands 5.19 ms in the module against 1.84 in TypeScript; 100,000 546 against 207), because its answer is objects, and readDwf takes op 1 (which parses XPS in Rust) whenever the module is in use, so op 2 has no caller there. Both stay as they are; the numbers are in web/packages/RUST-COVERAGE.md.
 
 ## Next
 
