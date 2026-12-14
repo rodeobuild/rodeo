@@ -107,9 +107,9 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | allplan | `readColourTable` | routed | 1 | Yes | Small. |
 | amf | `amf` | routed | 0 | yes | FormatLib, read only. |
 | amf | `parseAmf` | routed | 0 | yes | Whole reader. |
-| bcf | `bcfRows` | TypeScript only | none | yes | Builds the issues worksheet, per topic and per comment. Small. |
-| bcf | `bcfView` | TypeScript only | none | yes | One camera to one named view; constant work. |
-| bcf | `bcfViews` | TypeScript only | none | yes | Per topic, camera to view naming. Small. |
+| bcf | `bcfRows` | TypeScript only | none | yes | Builds the issues worksheet, per topic and per comment. Not ported (2026-12-14): the input is the parsed file's objects and the output is one object per cell, so a module pays to take in and hand back about what the TypeScript spends making them. Timed in TypeScript on synthetic files of 1,000 topics (3 comments each, 8,001 rows): 1.9 ms; 10,000 topics: 11 to 15 ms. |
+| bcf | `bcfView` | TypeScript only | none | yes | One camera to one named view; constant work for one camera. Not ported (2026-12-14): one camera is too little work to repay a call. |
+| bcf | `bcfViews` | TypeScript only | none | yes | Per topic, camera to view naming. Not ported (2026-12-14): the same object crossing as bcfRows. Timed in TypeScript: 1,000 topics 0.6 to 0.8 ms; 10,000 topics 9.5 to 19 ms. |
 | bcf | `bcf` | routed | op 0 | yes | FormatLib read. |
 | bcf | `readBcf` | routed | op 0 (always) | yes | Rust returns attachments as a path only. withZipReaders inflates them in TS when asked. |
 | bcf | `withZipReaders` | routed (adapter) | none; post-step on op 0's result | yes | Wraps each attachment with an inflating reader. |
@@ -312,7 +312,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | las | `readLasFile` | routed for the LAS part only | 0 | no (laz-perf, a third-party WebAssembly engine) | Async. LAZ is decoded by laz-perf in TS, then the LAS bytes go to op 0. JSON said third=[]. |
 | lwo | `lwo` | routed | 0 (read) | yes |  |
 | lwo | `readLwo` | routed | 0, always | yes (earcut) |  |
-| max | `readClassTable` | TypeScript only | none (read_class_table in read.rs has no op) | yes | Walks the class directory. Small. |
+| max | `readClassTable` | TypeScript only | none (read_class_table in read.rs is what readMax runs, so the class table is in Rust already) | yes | Walks the class directory. Not ported as an op (2026-12-14): TypeScript takes 0.13 microseconds a class (500 classes 67 microseconds, 5,000 0.68 ms), which a call's own overhead and the object of each class exceed. |
 | max | `max` | routed | op 0 | yes | FormatLib read. |
 | max | `maxRelease` | routed | op 2 | yes | Release from the summary stream. |
 | max | `readMax` | routed | op 0 | yes (earcut in TS fallback) | Whole reader in Rust. |
@@ -378,8 +378,8 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | sh3d | `readSh3d` | routed (gated) | 0 | Yes | Gated on sh3d.wasm. |
 | sh3d | `sh3d (const)` | routed (gated) | 0 | Yes | Read as readSh3d. |
 | sh3d | `sh3dCuts` | routed (gated) | 1 | Yes | Gated on sh3d.wasm. |
-| shapefile | `expandSets` | TypeScript only | none (decodes routed output of op 0) | yes | Per-feature and per-vertex expansion of the flat form. Its cost is part of the routed path. |
-| shapefile | `expandShpRead` | TypeScript only | none (decodes routed output of op 1) | yes | Same, for the .shp read. |
+| shapefile | `expandSets` | TypeScript only | none (decodes routed output of op 0) | yes | Per-feature and per-vertex expansion of the flat form. Not ported (2026-12-14): TypeScript takes 6 to 28 nanoseconds a vertex (1,000 features of 100 corners 0.59 ms; 100,000 features of 3 corners 19 ms; 300,000 vertices 2.3 ms), and a module would have to return one object per vertex, which costs at least as much to decode. compact.ts's head records the same finding for the module building objects. |
+| shapefile | `expandShpRead` | TypeScript only | none (decodes routed output of op 1) | yes | Same, for the .shp read (its expansion is expandSets' loop, the same numbers). Not ported (2026-12-14), for the same reason. |
 | shapefile | `projectionFile` | rust, not routed | 11 | yes | EPSG to .prj text lookup. Op 11 checked on every code to 40,000; 3.6 µs a call against 0.1. |
 | shapefile | `dbfTable` | rust, not routed | 6 (probe, dbf_op) | yes | TS is used on purpose (the check times both, TS is faster on long tables). |
 | shapefile | `dbfTableWasm` | rust, not routed | 6 (probe) | yes | Probe wrapper. Not called by the product. |
