@@ -79,19 +79,33 @@ function wrap(tokens: readonly string[], width: number): string[] {
 const seq = (letter: string, n: number): string => letter + String(n).padStart(7);
 
 /**
- * The mesh numbers from which step.wasm writes the IGES file (op 51) faster than the TypeScript, the module's copy in included.
- * On igesExportRoute.check.ts's inputs the module wins warm at every size (108 numbers: 0.07 ms against 0.17; 1,080,000: 640
- * against 1,771) and on a fresh instance's first call from 108 numbers up (0.16 to 0.21 against 0.22 to 0.38); 18 numbers
- * tie or lose there. 256 keeps a margin above the smallest input that wins.
+ * The route's gate (moduleWritesIges). Once operation 51 has run on the module (`wasm.warm(51)`: the warm-up in write.ts,
+ * which the editor runs while Export IGES's options are asked, or an earlier export), every model with a triangle goes to
+ * it (MODULE_IGES_WARM_FLOATS): its code is compiled, and its first export wins from one triangle. In fresh Node 22
+ * processes (2026-12-14, igesExportRoute.check.ts, the median of three) a warmed module's first export of one triangle
+ * takes 0.24 ms against the TypeScript's 1.87, one box 0.33 against 3.10, 30 boxes 3.3 against 14.0; in Chromium 156 (a
+ * fresh browser a sample, the median of five) one box 0.2 against 2.0, three 0.5 against 3.3.
+ *
+ * Until then (a program that hands over the module and never warms it), the module writes a model of at least this many
+ * mesh numbers: its first call compiles the code it reaches (V8 compiles each function the first time it runs: about
+ * 125 KB of it, 3 ms of the module's 3.5 on one box), which only a model this big makes up for. What the TypeScript takes
+ * depends on the faces the triangles merge into, not on the numbers alone: boxes win from 9 in Chromium 156 (972 numbers:
+ * 4.5 ms against 5.1; Node from 10), but a public Rhino sample of 1,116 numbers loses in Node (3.6 against 2.9), and a
+ * flat grid, whose triangles all merge into one face, is level at 20 by 20 squares in Chromium (7,200 numbers: 4.0
+ * against 4.1) and wins from 24 by 24 (10,368: 4.2 against 4.6). So the gate is 12,000, above the worst. Warm, the module
+ * wins at every size from one triangle (2.1 to 2.9 times the TypeScript's speed on a box or more).
  */
-export const MODULE_IGES_FLOATS = 256;
+export const MODULE_IGES_FLOATS = 12_000;
+
+/** The gate once the module is warm (`wasm.warm(51)`): every model with a triangle (an empty one is 3 µs quicker in the TypeScript). */
+export const MODULE_IGES_WARM_FLOATS = 9;
 
 /**
- * The route's gate: whether step.wasm writes an IGES file of a model with `floats` mesh numbers (igesExportRoute.check.ts times
- * both writers either side of it).
+ * The route's gate: whether step.wasm writes an IGES file of a model with `floats` mesh numbers, warm or big enough
+ * (igesExportRoute.check.ts times both writers either side of it, unwarmed and warmed, each first call in a fresh process).
  */
 export function moduleWritesIges(floats: number): boolean {
-  return floats >= MODULE_IGES_FLOATS;
+  return floats >= (wasm.warm(51) ? MODULE_IGES_WARM_FLOATS : MODULE_IGES_FLOATS);
 }
 
 /**

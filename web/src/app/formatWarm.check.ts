@@ -2,8 +2,8 @@
 // worker runs them, with no error, trap or hand-over; warm(op) says what has run on the module in use (markWarm,
 // warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
 // parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesAscii, GeoJSON's
-// readGeoJson, STEP's exportStep) send a small input to the module once warm (one above each warm floor) and to the
-// TypeScript before, with the same answer. Run from web/:
+// readGeoJson, STEP's exportStep, IGES's exportIges) send a small input to the module once warm (one above each warm
+// floor) and to the TypeScript before, with the same answer. Run from web/:
 //   node --import tsx src/app/formatWarm.check.ts
 
 import { readFileSync } from "node:fs";
@@ -17,8 +17,9 @@ import { shapefileSet, shapefileSetTs, wasm as shpWasm, type DbfColumn, type Sha
 import { geojsonRouted, MODULE_WARM_MIN_CHARS as GEOJSON_WARM_MIN_CHARS, readGeoJson, wasm as geojsonWasm } from "@rodeo.build/geojson";
 import { readGeoJson as readGeoJsonTs } from "../../packages/geojson/src/read.ts";
 import { wasm as cityjsonWasm } from "@rodeo.build/cityjson";
-import { exportStep, wasm as stepWasm } from "@rodeo.build/step";
+import { exportIges, exportStep, wasm as stepWasm } from "@rodeo.build/step";
 import { exportStepTs } from "../../packages/step/src/write.ts";
+import { exportIgesTs } from "../../packages/step/src/igesWrite.ts";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
 
 let failures = 0;
@@ -162,17 +163,19 @@ for (const [name, slot, ops] of slots) {
 }
 
 {
-  // one triangle: at the warm floor (MODULE_STEP_WARM_FLOATS), far below the cold one
+  // one triangle: at the warm floor (MODULE_STEP_WARM_FLOATS, MODULE_IGES_WARM_FLOATS), far below the cold ones
   const model = { layers: [{ id: "L", name: "L", elevation: 0, objects: [{ id: "o", name: "O", className: "None", pieces: [{ color: "#ff0000", opacity: 1, triangles: Float32Array.from([0, 0, 0, 1000, 0, 0, 0, 1000, 500]) }] }] }] } as never;
   const when = new Date(0);
   const text = (e: { parts: string[] }): string => e.parts.join("");
   const module = await compiled("step");
   await stepWasm.use(module);
   const [coldStep, n0] = callsOf(stepWasm, 50, () => text(exportStep(model, false, "w", when)));
-  check(n0 === 0, "step: one triangle is written as STEP in the TypeScript while the module is cold");
+  const [coldIges, m0] = callsOf(stepWasm, 51, () => text(exportIges(model, false, "w", when)));
+  check(n0 === 0 && m0 === 0, "step: one triangle is written as STEP and IGES in the TypeScript while the module is cold");
   stepWasm.markWarm(module);
   const [warmStep, n1] = callsOf(stepWasm, 50, () => text(exportStep(model, false, "w", when)));
-  check(n1 === 1 && coldStep === warmStep && warmStep === text(exportStepTs(model, false, "w", when)), "step: and in the module once warm, the same file");
+  const [warmIges, m1] = callsOf(stepWasm, 51, () => text(exportIges(model, false, "w", when)));
+  check(n1 === 1 && m1 === 1 && coldStep === warmStep && warmStep === text(exportStepTs(model, false, "w", when)) && coldIges === warmIges && warmIges === text(exportIgesTs(model, false, "w", when)), "step: and in the module once warm, the same files");
   const empty = { layers: [{ id: "L", name: "L", elevation: 0, objects: [] }] } as never;
   const [, n2] = callsOf(stepWasm, 50, () => exportStep(empty, false, "w", when));
   check(n2 === 0, "step: an empty model stays in the TypeScript, warm or not");
