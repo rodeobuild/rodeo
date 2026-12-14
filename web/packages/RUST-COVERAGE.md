@@ -577,9 +577,9 @@ The session's name and template work moves to the first edit (about 8 ms on bedl
 an open that is read and never edited is 9 to 51 ms faster on the drawings of 6 MB and more (1 ms on the small one), and
 an open followed by an edit costs about the same as before. No first-redraw read got slower beyond the noise above.
 
-**TypeScript-only exports with no Rust:** the clipboard (`expandClipboard`, `clipboardHolds`), the held images (`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`,
-`FileStream`, which are async or streamed), `companionUnits` and `plainWallSize`. None of them runs on open, on a redraw
-or on an edit.
+**TypeScript-only exports with no Rust:** the clipboard (`expandClipboard`, `clipboardHolds`) and the held images
+(`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`, `FileStream`, which are async or streamed). None of them
+runs on open, on a redraw or on an edit.
 
 **Marionette (2026-12-14, marionette.rs, ops 1160 to 1163).** The four network reads are in Rust, read from the held
 drawing, their answers flat (string table, typed arrays) and made into the same objects in marionette.ts; checked to the
@@ -619,13 +619,20 @@ palettes copied, names and types changed). Not routed: the TypeScript reads only
 children, 0.24 ms on a fresh first call and 0.9 µs warm on the 2018 Node_List drawing, against the module's 0.6 ms
 (index built) or 10.4 ms (index cold) first and 3.2 µs warm: the call costs more than the work.
 
+**companionUnits and plainWallSize (2026-12-14, wall_size.rs, ops 1165 and 1166).** In Rust with JavaScript's
+Number(), decodeURIComponent and JSON.parse, checked to the bit by vwxWallSizeWasm.check.ts on every unit name and near
+misses, and on 20,017 wall ids (made by plainWallTemplate, hand-written at the edges, seeded mixes with broken escapes;
+934 of them hold a lone surrogate and do not cross, so the TypeScript reads them). Not routed: they are a lookup and a
+short parse. companionUnits 0.018 ms first and 0.03 µs warm in TypeScript against the module's 1.5 ms and 1.5 µs;
+plainWallSize of a three-layer id 0.12 ms and 1.17 µs against 1.9 ms and 3.9 µs.
+
 ### vwx: index.ts exports
 
 | Export | Status | Ops naming it | Pure? | Lines reached | Notes |
 |---|---|---|---|---|---|
 | `arcBounds` | rust, not routed | 219 | yes | 51 |  |
 | `clipboardHolds` | TypeScript only |  | yes | 93 |  |
-| `companionUnits` | TypeScript only |  | yes | 58 |  |
+| `companionUnits` | rust, not routed | 1165 | yes | 58 | TypeScript wins every call |
 | `deflateChunks` | routed |  | yes | 127 |  |
 | `documentScripts` | rust, not routed | 1164 | yes | 238 | TypeScript wins every call |
 | `drawsPen` | rust, not routed |  | yes | 17 |  |
@@ -646,7 +653,7 @@ children, 0.24 ms on a fresh first call and 0.9 µs warm on the 2018 Node_List d
 | `openVwx` | routed |  | no | 37035 | builds a Session; DOM; JS lib: earcut, polygon-clipping; async |
 | `openVwxStream` | routed |  | no | 37469 | builds a Session; DOM; JS lib: earcut, polygon-clipping; async |
 | `placedPlanLines` | rust, not routed |  | yes | 14 |  |
-| `plainWallSize` | TypeScript only |  | yes | 32 |  |
+| `plainWallSize` | rust, not routed | 1166 | yes | 32 | TypeScript wins every call |
 | `planLinesBox` | rust, not routed | 1084 | yes | 17 |  |
 | `polylineOutline` | rust, not routed | 230 | yes | 199 |  |
 | `roundedRectPoints` | rust, not routed | 222 | yes | 36 |  |
