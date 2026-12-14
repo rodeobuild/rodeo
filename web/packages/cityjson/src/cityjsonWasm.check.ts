@@ -6,7 +6,10 @@
 // geometry kind, templates, textures, a geographic CRS, a CityJSONSeq with features), made-up documents (CITYJSON_WASM_FILES,
 // default 6000: well-formed ones and random ones, each whole, cut and scrambled), every public sample under CITYJSON_SAMPLES
 // (default ~/Desktop/openvwx-scratch/version-samples/citygml: the 32 CityJSON files in cityjson-1.0, cityjson-1.1 and
-// cityjson-2.0), one big file (CITYJSON_BIG objects, default 40000) timed, and the routing of index.ts.
+// cityjson-2.0), one big file (CITYJSON_BIG objects, default 40000) timed, and the routing of index.ts. Every model is
+// read by operation 0, by operation 2 (its faces made rows in index.ts) and by operation 3, the flat reading
+// parseCityJson routes to (its model made in cityjsonFlat.ts); names that hold U+0001, the bucket key's separator, are
+// read too, so that the buckets operation 3 finds by object come out as read.ts's joined keys find them.
 // `npx tsx scripts/rust.ts check` makes sure cityjson.wasm was built from the Rust as it is.
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
@@ -14,7 +17,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { differ, NO_WASM, type MeshModel } from "@rodeo.build/format";
 import { parseCityJson as parseCityJsonTs, readCityJson as readCityJsonTs } from "./read.ts";
-import { cityjsonRouted, parseCityJson, parseCityJsonWasm, readCityJson, ROUTE_MAX_CHARS, ROUTE_MIN_CHARS } from "./index.ts";
+import { cityjsonRouted, MODULE_MIN_CHARS, MODULE_WARM_MIN_CHARS, parseCityJson, parseCityJsonFlat, parseCityJsonWasm, readCityJson } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -90,9 +93,18 @@ function compare(text: string, op: 0 | 1, label: string): void {
       const d2 = differ(rows.value !== undefined ? rows.value : { error: rows.error }, ts.value !== undefined ? ts.value : { error: ts.error });
       if (d2) diff(`${label} (op 2 + rows): ${d2}\n     in ${JSON.stringify(text.slice(0, 300))}`);
     }
+    // the flat reading: operation 3, its model made in cityjsonFlat.ts
+    const flat = run(() => parseCityJsonFlat(text));
+    listsCompared++;
+    if (flat.value === NO_WASM) diff(`${label} (op 3): handed to the TypeScript`);
+    else {
+      const d3 = differ(flat.value !== undefined ? flat.value : { error: flat.error }, ts.value !== undefined ? ts.value : { error: ts.error });
+      if (d3) diff(`${label} (op 3): ${d3}\n     in ${JSON.stringify(text.slice(0, 300))}`);
+    }
   }
 }
 let flatCompared = 0;
+let listsCompared = 0;
 
 /** JSON.parse and JSON.stringify against the module's operation 99, on one text. */
 const json = { accepted: 0, refused: 0, loneSurrogates: 0 };
@@ -572,6 +584,44 @@ for (const p of samples) {
 }
 section(s0, `public samples in ${folder}: ${samples.length} files read the same, op 0 and op 1, and as JSON`);
 
+// ---- names with U+0001 ---------------------------------------------------------------------------------------------------
+// read.ts finds a part's bucket by top, own name, kind and colour joined with U+0001, so two objects whose names hold it
+// can share a bucket that their names alone would keep apart; operation 3 finds buckets by object unless a string has the
+// escape \u0001 (the only way U+0001 can be in JSON text), and then by the joined key, as read.ts does
+
+{
+  const box = (b: number): number[][][] => [[0, 3, 2, 1], [4, 5, 6, 7], [0, 1, 5, 4], [1, 2, 6, 5], [2, 3, 7, 6], [3, 0, 4, 7]].map((f) => [f.map((k) => b + k)]);
+  const verts: number[][] = [];
+  for (let i = 0; i < 4; i++) for (const [dx, dy, dz] of [[0, 0, 0], [10, 0, 0], [10, 8, 0], [0, 8, 0], [0, 0, 6], [10, 0, 6], [10, 8, 6], [0, 8, 6]]) verts.push([i * 20 + dx!, dy!, dz!]);
+  const sem = { surfaces: [{ type: "GroundSurface" }, { type: "RoofSurface" }, { type: "WallSurface" }, { type: "Wall\u0001Surface" }], values: [0, 1, 2, 3, 2, 2] };
+  const shapes: [string, Record<string, unknown>][] = [
+    // the root "A" with the part "B\u0001C", and the root "A\u0001B" with the part "C": the same joined key
+    ["roots and parts", { A: { name: "A", parts: [] }, "A\u0001B": { name: "A\u0001B" }, P1: { name: "B\u0001C", parent: "A" }, P2: { name: "C", parent: "A\u0001B" } }],
+    ["names and kinds", { X: { name: "a\u0001" }, Y: { name: "a" } }],
+    ["one name", { X: { name: "\u0001" }, Y: { name: "\u0001" }, Z: { name: "plain" } }],
+  ];
+  let k0 = diffs;
+  for (const [label, objs] of shapes) {
+    const co: Record<string, unknown> = {};
+    let i = 0;
+    for (const [id, o] of Object.entries(objs)) {
+      const parent = (o as { parent?: string }).parent;
+      co[id] = {
+        type: parent ? "BuildingPart" : "Building",
+        ...(parent ? { parents: [parent] } : {}),
+        attributes: { name: (o as { name: string }).name },
+        geometry: [{ type: "MultiSurface", lod: 2, boundaries: box((i++ % 4) * 8), semantics: sem }],
+      };
+    }
+    const text = JSON.stringify({ type: "CityJSON", version: "2.0", CityObjects: co, vertices: verts });
+    check(text.includes("\\u0001"), `U+0001 names, ${label}: the text has the escape`);
+    compare(text, 0, `U+0001 names, ${label}`);
+    // the same names with no escape: the buckets found by object
+    compare(text.replace(/\\u0001/g, "~"), 0, `U+0001 names, ${label}, as ~`);
+  }
+  section(k0, "names holding U+0001: the joined bucket keys read.ts makes, by operations 0, 2 and 3");
+}
+
 // ---- one big file, timed ----------------------------------------------------------------------------------------------
 
 const big = Number(process.env.CITYJSON_BIG ?? 40000);
@@ -609,18 +659,28 @@ const tsMs0 = performance.now() - t0;
 t0 = performance.now();
 const rustBig0 = wasm.strict(0, [bigText]);
 const rustMs0 = performance.now() - t0;
-check(differ(rustBig, tsBig) === "" && differ(rustBig0, tsBig0) === "", `the big file (${(bigText.length / 1e6).toFixed(1)} MB, ${big.toLocaleString("en")} buildings) reads the same, op 0 and op 1`);
+t0 = performance.now();
+const rustBig3 = parseCityJsonFlat(bigText);
+const rustMs3 = performance.now() - t0;
+check(differ(rustBig, tsBig) === "" && differ(rustBig0, tsBig0) === "" && differ(rustBig3, tsBig0) === "", `the big file (${(bigText.length / 1e6).toFixed(1)} MB, ${big.toLocaleString("en")} buildings) reads the same, op 0, op 1 and op 3`);
 console.log(`  JSON.parse (V8):      ${jsonMs.toFixed(0)} ms`);
 console.log(`  read.ts:              ${tsMs.toFixed(0)} ms (op 1), ${tsMs0.toFixed(0)} ms (op 0)`);
-console.log(`  cityjson.wasm:        ${rustMs.toFixed(0)} ms (op 1), ${rustMs0.toFixed(0)} ms (op 0)`);
+console.log(`  cityjson.wasm:        ${rustMs.toFixed(0)} ms (op 1), ${rustMs0.toFixed(0)} ms (op 0), ${rustMs3.toFixed(0)} ms (op 3 with its model made)`);
 
 // ---- routing ----------------------------------------------------------------------------------------------------------
 
-check(flatCompared > 0, `operation 2 with its rows made in index.ts read the same as read.ts on ${flatCompared.toLocaleString("en")} texts`);
+check(flatCompared > 0 && listsCompared === flatCompared, `operation 2 with its rows made in index.ts, and operation 3 with its model made in cityjsonFlat.ts, read the same as read.ts on ${flatCompared.toLocaleString("en")} texts`);
 const sample = bigFile(3);
-const takes = (s: string): boolean => s.length >= ROUTE_MIN_CHARS && s.length <= ROUTE_MAX_CHARS;
 const mid = bigFile(2000);
-check(cityjsonRouted(sample) === takes(sample) && cityjsonRouted(bigText) === takes(bigText) && cityjsonRouted(mid) && takes(mid), `parseCityJson routes by ROUTE_MIN_CHARS and ROUTE_MAX_CHARS (${[sample, mid, bigText].map((s) => `${s.length.toLocaleString("en")} characters to ${takes(s) ? "the module" : "read.ts"}`).join(", ")})`);
+{
+  // a fresh instance of the module: not warm, so the size gate holds; then warm
+  await wasm.use(await WebAssembly.compile(bytes));
+  const takes = (s: string, warm: boolean): boolean => s.length >= (warm ? MODULE_WARM_MIN_CHARS : MODULE_MIN_CHARS);
+  const routes = [sample, mid, bigText].map((s) => cityjsonRouted(s) === takes(s, false));
+  check(!wasm.warm(3) && routes.every(Boolean), `unwarmed, parseCityJson routes by MODULE_MIN_CHARS (${[sample, mid, bigText].map((s) => `${s.length.toLocaleString("en")} characters to ${takes(s, false) ? "the module" : "read.ts"}`).join(", ")})`);
+  wasm.warmHere();
+  check(wasm.warm(3) && [sample, mid].every((s) => cityjsonRouted(s) === takes(s, true)), `warmed, by MODULE_WARM_MIN_CHARS (${sample.length.toLocaleString("en")} characters to ${takes(sample, true) ? "the module" : "read.ts"})`);
+}
 check(differ(parseCityJson(mid), parseCityJsonTs(mid)) === "", "a routed parseCityJson gives read.ts's model (the mid-sized text)");
 check(differ(parseCityJson(sample), parseCityJsonTs(sample)) === "", "a routed parseCityJson gives read.ts's model");
 const viaRouting = parseCityJson(sample);

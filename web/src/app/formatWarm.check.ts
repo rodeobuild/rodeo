@@ -16,6 +16,7 @@ import { kmlDocument, wasm as kmlWasm, type KmlOptions } from "@rodeo.build/kml"
 import { shapefileSet, shapefileSetTs, wasm as shpWasm, type DbfColumn, type ShapeGeometry } from "@rodeo.build/shapefile";
 import { geojsonRouted, MODULE_WARM_MIN_CHARS as GEOJSON_WARM_MIN_CHARS, readGeoJson, wasm as geojsonWasm } from "@rodeo.build/geojson";
 import { readGeoJson as readGeoJsonTs } from "../../packages/geojson/src/read.ts";
+import { wasm as cityjsonWasm } from "@rodeo.build/cityjson";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
 
 let failures = 0;
@@ -59,6 +60,7 @@ const slots: [string, WasmSlot, number[]][] = [
   ["gltf", gltfWasm, [5, 0]],
   ["ply", plyWasm, [1, 0]],
   ["geojson", geojsonWasm, [2]],
+  ["cityjson", cityjsonWasm, [3]],
 ];
 const modules = new Map<string, WebAssembly.Module>();
 for (const [name, slot, ops] of slots) {

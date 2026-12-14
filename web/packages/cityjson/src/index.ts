@@ -5,35 +5,50 @@
 import { type FormatLib, type MeshModel, type MeshPart, NO_WASM, triangleRows } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { cityjsonSpec } from "./info.ts";
+import { type FlatModel, modelOfFlat } from "./cityjsonFlat.ts";
 import { parseCityJson as parseCityJsonTs, readCityJson as readCityJsonTs, type CityJsonRead } from "./read.ts";
+import { WARM_CITYJSON } from "./warm.ts";
 
 export { cityjsonSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
 export { isCityJson, type CityJsonRead, type CityJsonStats } from "./read.ts";
 
-// parseCityJson (the editor's import) reads every text in cityjson.wasm once the slot has it: operation 2 gives each
-// part's faces as one list of numbers and they are made rows here, the model the same to the bit as read.ts's
-// (cityjsonWasm.check.ts compares them). With no module, read.ts reads. Measured on cityjsonRoute.check.ts (2026-12-13):
-// the first parse in a fresh process (the module's from a collected heap, read.ts's likewise) is faster in the module on
-// every public sample, the smallest included (the 341-byte minimal files, no object: 4.8 ms against read.ts's 13.9), and
-// warm on every text (1.1 to 3.1 times); made-up files of 1 to 40,000 buildings the same, the largest (27.6 MB) only 4%
-// ahead on its first call (902 against 934 ms) and 16% warm. readCityJson (the counts too) stays in read.ts.
+// parseCityJson (the editor's import) reads in cityjson.wasm's flat operation (3) once the slot has the module and the
+// text is long enough (below), else in read.ts: the model the same to the bit either way (cityjsonWasm.check.ts compares
+// them). Operation 3 answers the parts as a few typed arrays and one string (rust/src/read.rs flat_model) and
+// cityjsonFlat.ts makes the objects; a model with lines or points comes as operation 2's. Operation 2 (each part an
+// object, its faces one list of numbers) was routed for every text until 2026-12-14, when timing first calls in fresh
+// processes under plain node (not tsx) showed it behind read.ts from about 1,000 buildings (15,000: 202 ms warm against
+// 182); it stays as a probe (parseCityJsonWasm). readCityJson (the counts too) stays in read.ts. Operation 3 (Node 22,
+// 2026-12-14, cityjsonRoute.check.ts): warm 1.1 to 3.8 times read.ts on every public sample and made-up file (15,000
+// buildings 126 ms against 238, 40,000 400 against 619), and faster on every first call, warmed or not.
 
-/** The shortest text parseCityJson sends to the module: none, the module wins from the smallest text measured (341 bytes). */
-export const ROUTE_MIN_CHARS = 0;
+/**
+ * The shortest text parseCityJson sends to the module before it has been warmed: none. Even unwarmed, with V8 compiling
+ * the module's code as it runs, its first call beats read.ts's (whose own first call compiles more): the 341-character
+ * minimal file 3.4 ms against 8.7, 1,000 buildings 24.8 against 40.3, 40,000 470 against 605 (fresh processes).
+ */
+export const MODULE_MIN_CHARS = 0;
 
-/** The longest text parseCityJson sends to the module: no limit since the module wins at every size measured. */
-export const ROUTE_MAX_CHARS = Infinity;
+/** The same once operation 3 has run on the module (`wasm.warm(3)`): none, the module wins warmed (minimal 0.19 ms against 8.7). */
+export const MODULE_WARM_MIN_CHARS = 0;
+
+// the module's warm-up (WARM_CITYJSON, read as parseCityJson reads a file; by parseCityJsonFlat itself, so the TypeScript
+// that makes the model is compiled too)
+wasm.warmWith(
+  () => [[3, [WARM_CITYJSON]]],
+  () => void parseCityJsonFlat(WARM_CITYJSON),
+);
 
 /** Whether parseCityJson reads this text in the module. */
 export function cityjsonRouted(text: string): boolean {
-  return text.length >= ROUTE_MIN_CHARS && text.length <= ROUTE_MAX_CHARS && wasm.inUse();
+  return wasm.inUse() && text.length >= (wasm.warm(3) ? MODULE_WARM_MIN_CHARS : MODULE_MIN_CHARS);
 }
 
-/** A CityJSON file's model: the module's (operation 2) for a text cityjsonRouted takes, else read.ts's. */
+/** A CityJSON file's model: the module's (operation 3) for a text cityjsonRouted takes, else read.ts's. */
 export function parseCityJson(text: string): MeshModel {
   if (cityjsonRouted(text)) {
-    const m = parseCityJsonWasm(text);
+    const m = parseCityJsonFlat(text);
     if (m !== NO_WASM) return m;
   }
   return parseCityJsonTs(text);
@@ -43,22 +58,31 @@ export function parseCityJson(text: string): MeshModel {
 type FlatPart = Omit<MeshPart, "faces"> & { faces: MeshPart["faces"] | Float64Array };
 
 /** Operation 2's parts with their faces made rows, where they lie: the model's parts, or its tree's top and groups. */
-function rowsOf(parts: FlatPart[]): void {
-  for (const p of parts) if (p.faces instanceof Float64Array) p.faces = triangleRows(p.faces);
-}
-
-/** The module's model (operation 2), or NO_WASM. */
-export function parseCityJsonWasm(text: string): MeshModel | typeof NO_WASM {
-  const m = wasm.call(2, [text], { oneBuffer: true });
-  if (m === NO_WASM) return m;
-  const mesh = m as MeshModel;
-  rowsOf(mesh.parts as FlatPart[]);
+function rowsOf(mesh: MeshModel): MeshModel {
+  const rows = (parts: FlatPart[]): void => {
+    for (const p of parts) if (p.faces instanceof Float64Array) p.faces = triangleRows(p.faces);
+  };
+  rows(mesh.parts as FlatPart[]);
   const top = mesh.tree?.top;
   if (top) {
-    rowsOf(top.parts as FlatPart[]);
-    for (const g of top.groups) rowsOf(g.parts as FlatPart[]);
+    rows(top.parts as FlatPart[]);
+    for (const g of top.groups) rows(g.parts as FlatPart[]);
   }
   return mesh;
+}
+
+/** The module's model by its flat operation (3), or NO_WASM. */
+export function parseCityJsonFlat(text: string): MeshModel | typeof NO_WASM {
+  const m = wasm.call(3, [text], { oneBuffer: true });
+  if (m === NO_WASM) return m;
+  const r = m as FlatModel | { model: MeshModel };
+  return "model" in r ? rowsOf(r.model) : modelOfFlat(r);
+}
+
+/** The module's model by operation 2 (each part an object), or NO_WASM: a probe, for the checks. */
+export function parseCityJsonWasm(text: string): MeshModel | typeof NO_WASM {
+  const m = wasm.call(2, [text], { oneBuffer: true });
+  return m === NO_WASM ? m : rowsOf(m as MeshModel);
 }
 
 /** A CityJSON file's model and counts (the TypeScript reader, read.ts). */

@@ -9,7 +9,8 @@
 // numbers, GeoJSON from 2,000 characters instead of 600,000). Measured in Chromium 156 (2026-12-14, a fresh browser a
 // sample): a one-line DXF 0.09 ms warmed against 4.96 cold and the TypeScript's 1.16; one KML triangle 0.07 against 1.57
 // and 0.20. GeoJSON in Node 22 (fresh processes, geojsonRoute.check.ts): 10 features 0.25 ms warmed against 0.89 cold
-// and read.ts's 0.92.
+// and read.ts's 0.92. CityJSON goes to its module at every size, warm or not; warming takes its first call on a small
+// file from 4.5 ms to 0.24 (read.ts 9.7).
 
 import type { WasmSlot } from "@rodeo.build/format";
 import { withWasm } from "./formatWasm.ts";
@@ -23,10 +24,11 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   gltf: () => import("@rodeo.build/gltf"),
   ply: () => import("@rodeo.build/ply"),
   geojson: () => import("@rodeo.build/geojson"),
+  cityjson: () => import("@rodeo.build/cityjson"),
 };
 
 /** The package each file extension is read by, for the formats PACKAGES warms. */
-const BY_EXTENSION: Record<string, string> = { dxf: "dxf", kml: "kml", kmz: "kml", shp: "shapefile", glb: "gltf", gltf: "gltf", ply: "ply", geojson: "geojson", geojsonl: "geojson", geojsons: "geojson" };
+const BY_EXTENSION: Record<string, string> = { dxf: "dxf", kml: "kml", kmz: "kml", shp: "shapefile", glb: "gltf", gltf: "gltf", ply: "ply", geojson: "geojson", geojsonl: "geojson", geojsons: "geojson", cityjson: "cityjson" };
 
 const warming = new Map<string, Promise<boolean>>();
 /** The packages warmFormat has finished warming. */
@@ -106,6 +108,8 @@ export function warmFormatOf(fileName: string): void {
 }
 
 function packageOf(fileName: string): string | undefined {
+  // CityJSON by its double extension (a bare .json may be GeoJSON, CityJSON or neither, so it warms nothing)
+  if (/\.city\.jsonl?$/i.test(fileName)) return "cityjson";
   const ext = /\.([^./\\]+)$/.exec(fileName)?.[1]?.toLowerCase();
   return ext ? BY_EXTENSION[ext] : undefined;
 }

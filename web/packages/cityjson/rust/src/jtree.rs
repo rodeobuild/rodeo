@@ -76,6 +76,12 @@ impl<'t> Doc<'t> {
         Doc { text, nodes: Vec::new(), ents: Vec::new(), pool: Vec::new() }
     }
 
+    /// Whether a string read so far holds the unit u from an escape (a control character can come no other way: JSON
+    /// takes none unescaped).
+    pub fn escaped(&self, u: u16) -> bool {
+        self.pool.contains(&u)
+    }
+
     fn units(&self, s: S) -> &[u16] {
         let (at, len) = (s.at as usize, s.len as usize);
         if s.pooled {

@@ -236,6 +236,22 @@ struct Info {
     building: bool,
     /// shared by the object's buckets; each part takes its own copy as it is made, the last without a copy
     extras: Option<Rc<Value>>,
+    /// in the flat model (Mode::Flat), the object's properties' index in Out.props instead, NONE when it has none
+    props_at: u32,
+    /// its buckets' list in Out.groups (with Out.simple)
+    group: usize,
+}
+
+/// No index (an object with no properties, a part with no colour).
+const NONE: u32 = u32::MAX;
+
+/// What read_model answers: every part as an object (operations 0 and 1), each part's faces as one list of numbers
+/// (operation 2), or the whole model as flat lists (operation 3, flat_model).
+#[derive(Clone, Copy, PartialEq)]
+enum Mode {
+    Values,
+    FlatFaces,
+    Flat,
 }
 
 struct Bucket {
@@ -245,6 +261,7 @@ struct Bucket {
     color: Option<Rgb>,
     faces: Vec<[f64; 9]>,
     extras: Option<Rc<Value>>,
+    props_at: u32,
 }
 
 struct Stats {
@@ -265,15 +282,28 @@ struct Stats {
 struct Out {
     buckets: Vec<Bucket>,
     index: FxMap<Text, usize>,
-    /// a colour's text in a bucket key, by its channels' bits
-    colour_keys: FxMap<[u64; 3], Text>,
+    /// a colour's text in a bucket key and its number (one per text), by its channels' bits
+    colour_keys: FxMap<[u64; 3], (Text, u32)>,
+    colour_ids: FxMap<Text, u32>,
+    /// whether no text of the file holds U+0001, the bucket key's separator (no string has the escape "\u0001"): then two
+    /// keys are the same exactly when their object's top and own names, kind and colour are, and a bucket is found by
+    /// its object's group (groups) and in it by kind and colour, with no key text made or hashed per surface
+    simple: bool,
+    /// the buckets of each top and own name, as (kind, colour, bucket), by Info.group
+    groups: Vec<Vec<(usize, u32, usize)>>,
+    group_index: FxMap<Text, usize>,
     /// a surface kind's text, its colour by name (colour_named), its slot in surfaces_by_kind and (once it is one) in
     /// semantic_kinds, by the kind
-    kinds: FxMap<Text, Kind>,
+    kinds: FxMap<Text, usize>,
+    kind_list: Vec<Kind>,
+    /// the last kinds found, by where their text lies (a semantic surface's type is one text for all its surfaces)
+    kind_seen: Vec<(*const u16, usize, usize)>,
     points: Vec<(V3, Text)>,
     lines: Vec<(Vec<f64>, Text)>,
     skipped: Rec,
     stats: Stats,
+    /// each object's properties, in the flat model (Info.props_at)
+    props: Vec<Vec<Prop>>,
 }
 
 struct Kind {
@@ -350,7 +380,19 @@ fn theme_of<'a>(map: Option<J<'a>>, preferred: Option<J>) -> Option<J<'a>> {
 
 /// jsonProps: a JSON value as Object Info properties ({name, kind, value}): a number, boolean or string is one property,
 /// an object's keys are dotted names, a list of plain values is their text joined with ", ", and any other list is JSON.
-fn json_props(v: Option<J>, path: &[u16], out: &mut Vec<Value>) {
+/// One Object Info property of a city object's attributes (jsonProps' { name, kind, value }).
+struct Prop {
+    name: Text,
+    value: PropValue,
+}
+
+enum PropValue {
+    Text(Text),
+    Number(f64),
+    Boolean(bool),
+}
+
+fn json_props(v: Option<J>, path: &[u16], out: &mut Vec<Prop>) {
     let v = match v {
         Some(x) if !x.is_null() => x,
         _ => return,
@@ -366,7 +408,7 @@ fn json_props(v: Option<J>, path: &[u16], out: &mut Vec<Value>) {
                 json::stringify(&v.to_json(), &mut s);
                 s
             };
-            out.push(prop(&name(), "text", to_value(&text)));
+            out.push(Prop { name: name(), value: PropValue::Text(text) });
         }
         V::Obj(entries) => {
             for (k, x) in entries.iter() {
@@ -383,17 +425,23 @@ fn json_props(v: Option<J>, path: &[u16], out: &mut Vec<Value>) {
         }
         V::Num(n) => {
             if n.is_finite() {
-                out.push(prop(&name(), "number", Value::Num(n)));
+                out.push(Prop { name: name(), value: PropValue::Number(n) });
             }
         }
-        V::Bool(b) => out.push(prop(&name(), "boolean", Value::Bool(b))),
-        V::Str(s) => out.push(prop(&name(), "text", to_value(s))),
+        V::Bool(b) => out.push(Prop { name: name(), value: PropValue::Boolean(b) }),
+        V::Str(s) => out.push(Prop { name: name(), value: PropValue::Text(s.to_vec()) }),
         V::Null => {}
     }
 }
 
-fn prop(name: &[u16], kind: &str, value: Value) -> Value {
-    Obj::new().set("name", to_value(name)).set("kind", kind).set("value", value).into()
+/// A property as its { name, kind, value } object.
+fn prop_value(p: &Prop) -> Value {
+    let (kind, value) = match &p.value {
+        PropValue::Text(t) => ("text", to_value(t)),
+        PropValue::Number(n) => ("number", Value::Num(*n)),
+        PropValue::Boolean(b) => ("boolean", Value::Bool(*b)),
+    };
+    Obj::new().set("name", to_value(&p.name)).set("kind", kind).set("value", value).into()
 }
 
 /// rootOf: the root of an object's parents chain (its own id when it has no parent in the file).
@@ -496,6 +544,15 @@ fn join_nums(v: &[f64]) -> String {
 /// The file's documents: one CityJSON document, or a CityJSONSeq's header and its features (seq true), each a value of
 /// the one doc that holds them.
 fn documents(text: &[u16]) -> Result<(Doc<'_>, Vec<Root>, bool), String> {
+    // A text that is one JSON value whole is not a CityJSONSeq: a sequence's first line is a value with another after it,
+    // which the whole text cannot parse past. So the whole text is tried first, and the lines (which the TypeScript
+    // splits first) only when it is not JSON: the same answer, without a pass over every line of a big file.
+    {
+        let mut d = Doc::new(text);
+        if let Some(doc) = d.parse(0, text.len()) {
+            return one_document(d, doc);
+        }
+    }
     // the lines, as text.split("\n") with a line's closing "\r" taken off (not the last line's), the blank ones left out
     let mut raw: Vec<(usize, usize)> = Vec::new();
     let mut start = 0;
@@ -538,6 +595,11 @@ fn documents(text: &[u16]) -> Result<(Doc<'_>, Vec<Root>, bool), String> {
     }
     let mut d = Doc::new(text);
     let doc = d.parse(0, text.len()).ok_or_else(|| "it isn't CityJSON: its text isn't JSON".to_string())?;
+    one_document(d, doc)
+}
+
+/// The document of a text that is one JSON value, or why it isn't CityJSON.
+fn one_document(d: Doc<'_>, doc: Root) -> Result<(Doc<'_>, Vec<Root>, bool), String> {
     if !d.at(doc).is_obj() {
         return Err("it isn't CityJSON: the file is not a JSON object".to_string());
     }
@@ -551,7 +613,7 @@ fn documents(text: &[u16]) -> Result<(Doc<'_>, Vec<Root>, bool), String> {
 
 /// Reads a CityJSON file: the mesh and the stats (see read.ts's readCityJson).
 /// The model and stats; with `flat`, each part's faces as one list of numbers (part_value_as).
-fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
+fn read_model(text: &[u16], mode: Mode) -> Result<(Value, Value), String> {
     let (doc, roots, seq) = documents(text)?;
     let docs: Vec<J> = roots.iter().map(|&r| doc.at(r)).collect();
     let header = docs[0];
@@ -623,10 +685,17 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
         buckets: Vec::new(),
         index: FxMap::default(),
         colour_keys: FxMap::default(),
+        colour_ids: FxMap::default(),
+        simple: !doc.escaped(1),
+        groups: Vec::new(),
+        group_index: FxMap::default(),
         kinds: FxMap::default(),
+        kind_list: Vec::new(),
+        kind_seen: Vec::new(),
         points: Vec::new(),
         lines: Vec::new(),
         skipped: Rec::default(),
+        props: Vec::new(),
         stats: Stats {
             version: version.clone(),
             seq,
@@ -683,12 +752,18 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
             let own = name_of(id, obj);
             let root = root_of(id, &objects);
             let top = name_of(root, objects.get(root).copied().unwrap_or(obj));
-            let mut props: Vec<Value> = Vec::new();
+            let mut props: Vec<Prop> = Vec::new();
             json_props(nn(member(Some(obj), "attributes")), &[], &mut props);
+            let mut props_at = NONE;
             let extras: Option<Rc<Value>> = if props.is_empty() {
                 None
+            } else if mode == Mode::Flat {
+                props_at = out.props.len() as u32;
+                out.props.push(props);
+                None
             } else {
-                Some(Rc::new(Obj::new().set("ifc", Obj::new().set("psets", Obj::new().set("CityJSON attributes", Value::Arr(props)))).into()))
+                let list = Value::Arr(props.iter().map(prop_value).collect());
+                Some(Rc::new(Obj::new().set("ifc", Obj::new().set("psets", Obj::new().set("CityJSON attributes", list))).into()))
             };
             let geoms: Vec<J> = arr(member(Some(obj), "geometry")).iter().map(as_obj).collect();
             let mut top1 = if geoms.is_empty() { -1.0 } else { lod_of(geoms[0]) };
@@ -696,7 +771,20 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
                 top1 = js::max(top1, lod_of(g));
             }
             let building = is_building_like(&lossy(&cls));
-            let info = Info { cls, own, top, building, extras };
+            let group = if out.simple {
+                let mut key = top.clone();
+                key.push(1);
+                key.extend_from_slice(&own);
+                let next = out.groups.len();
+                let g = *out.group_index.entry(key).or_insert(next);
+                if g == next {
+                    out.groups.push(Vec::new());
+                }
+                g
+            } else {
+                0
+            };
+            let info = Info { cls, own, top, building, extras, props_at, group };
             for &g in &geoms {
                 if lod_of(g) != top1 {
                     out.stats.lower_lod += 1.0;
@@ -755,7 +843,8 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
     }
     out.stats.extensions.sort();
 
-    let Out { buckets, points, lines, skipped, stats, .. } = out;
+    let Out { buckets, points, lines, skipped, stats, props, .. } = out;
+    let props_at: Vec<u32> = buckets.iter().map(|b| b.props_at).collect();
     let parts: Vec<Part> = buckets
         .into_iter()
         .map(|b| {
@@ -843,6 +932,42 @@ fn read_model(text: &[u16], flat: bool) -> Result<(Value, Value), String> {
         }
     }
 
+    let flat = mode != Mode::Values;
+    if mode == Mode::Flat {
+        if lines.is_empty() && points.is_empty() {
+            return Ok((flat_model(&parts, &props_at, &props, skipped.to_value(), &warnings), Value::Null));
+        }
+        // a model with lines or points has a tree: its parts as operation 2 gives them (with their properties, which the
+        // flat reading kept aside)
+        let parts: Vec<Part> = parts
+            .into_iter()
+            .zip(&props_at)
+            .map(|(mut p, &at)| {
+                if at != NONE {
+                    let list = Value::Arr(props[at as usize].iter().map(prop_value).collect());
+                    p.extras = Some(Obj::new().set("ifc", Obj::new().set("psets", Obj::new().set("CityJSON attributes", list))).into());
+                }
+                p
+            })
+            .collect();
+        let mut top = tree_top_as(parts, true);
+        if !lines.is_empty() {
+            let lv: Vec<Value> = lines.iter().map(|(pts, tag)| Obj::new().set("points", Value::Nums(pts.clone())).set("closed", false).set("tag", to_value(tag)).into()).collect();
+            top = top.set("lines", Value::Arr(lv));
+        }
+        if !points.is_empty() {
+            let pv: Vec<Value> = points.iter().map(|(p, tag)| Obj::new().set("at", Value::Nums(p.to_vec())).set("tag", to_value(tag)).into()).collect();
+            top = top.set("points", Value::Arr(pv));
+        }
+        let tree = Obj::new().set("symbols", Value::Arr(Vec::new())).set("top", top);
+        let mesh = Obj::new()
+            .set("parts", Value::Arr(Vec::new()))
+            .set("skipped", skipped.to_value())
+            .set("frame", Obj::new().set("mm", 1000.0).set("yUp", false))
+            .set("warnings", Value::Arr(warnings.iter().map(|w| to_value(w)).collect()))
+            .set("tree", tree);
+        return Ok((Obj::new().set("model", mesh).into(), Value::Null));
+    }
     let (parts_field, tree) = if lines.is_empty() && points.is_empty() {
         (Value::Arr(parts.into_iter().map(|p| part_value_as(p, flat)).collect()), None)
     } else {
@@ -975,13 +1100,8 @@ fn emit(out: &mut Out, g: J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem: 
             }
         };
         // the kind's named colour and its count's slot, made once per kind
-        if !out.kinds.contains_key(kind) {
-            let s = lossy(kind);
-            let named = colour_named(&s);
-            let surfaces = out.stats.surfaces_by_kind.slot(&s);
-            out.kinds.insert(kind.to_vec(), Kind { named, surfaces, semantic: None });
-        }
-        let k = out.kinds.get_mut(kind).expect("made above");
+        let kid = out.kind_id(kind, sem_type.is_some());
+        let k = &mut out.kind_list[kid];
         let named = &k.named;
         let mat_idx = match mat_leaves.get(n) {
             Some((_, Some(x))) => x.num(),
@@ -1005,44 +1125,215 @@ fn emit(out: &mut Out, g: J, at: &dyn Fn(f64) -> Option<V3>, info: &Info, tsem: 
             out.stats.semantic_kinds.vals[at] += 1.0;
         }
         out.stats.triangles += faces.len() as f64;
-        // the bucket's key, as the TypeScript builds it: top, own, kind and the colour's text, which is cached per colour
-        key.clear();
-        key.extend_from_slice(&info.top);
-        key.push(1);
-        key.extend_from_slice(&info.own);
-        key.push(1);
-        key.extend_from_slice(kind);
-        key.push(1);
-        if let Some(c) = color {
-            let bits = [(c.r + 0.0).to_bits(), (c.g + 0.0).to_bits(), (c.b + 0.0).to_bits()];
-            let text = out.colour_keys.entry(bits).or_insert_with(|| txt(&format!("{},{},{}", js::num_to_string(c.r), js::num_to_string(c.g), js::num_to_string(c.b))));
-            key.extend_from_slice(text);
-        }
-        match out.index.get(key.as_slice()).copied() {
+        // the colour's text, as the bucket key holds it, cached per colour, and its number
+        let colour: Option<(&[u16], u32)> = match color {
+            Some(c) => {
+                let bits = [(c.r + 0.0).to_bits(), (c.g + 0.0).to_bits(), (c.b + 0.0).to_bits()];
+                if !out.colour_keys.contains_key(&bits) {
+                    let text = txt(&format!("{},{},{}", js::num_to_string(c.r), js::num_to_string(c.g), js::num_to_string(c.b)));
+                    let next = out.colour_ids.len() as u32;
+                    let id = *out.colour_ids.entry(text.clone()).or_insert(next);
+                    out.colour_keys.insert(bits, (text, id));
+                }
+                out.colour_keys.get(&bits).map(|(t, id)| (t.as_slice(), *id))
+            }
+            None => None,
+        };
+        let colour_id = colour.map_or(NONE, |(_, id)| id);
+        // the bucket, as the TypeScript finds it by its key: top, own, kind and the colour's text
+        let found = if out.simple {
+            out.groups[info.group].iter().find(|&&(kd, cd, _)| kd == kid && cd == colour_id).map(|&(_, _, b)| b)
+        } else {
+            key.clear();
+            key.extend_from_slice(&info.top);
+            key.push(1);
+            key.extend_from_slice(&info.own);
+            key.push(1);
+            key.extend_from_slice(kind);
+            key.push(1);
+            if let Some((text, _)) = colour {
+                key.extend_from_slice(text);
+            }
+            out.index.get(key.as_slice()).copied()
+        };
+        match found {
             Some(i) => out.buckets[i].faces.extend(faces),
             None => {
                 let mut name = info.own.clone();
                 name.push(32);
                 name.extend_from_slice(kind);
-                out.index.insert(key.clone(), out.buckets.len());
-                out.buckets.push(Bucket { name, group: info.top.clone(), tag: kind.to_vec(), color, extras: info.extras.clone(), faces });
+                if out.simple {
+                    out.groups[info.group].push((kid, colour_id, out.buckets.len()));
+                } else {
+                    out.index.insert(key.clone(), out.buckets.len());
+                }
+                out.buckets.push(Bucket { name, group: info.top.clone(), tag: kind.to_vec(), color, extras: info.extras.clone(), props_at: info.props_at, faces });
             }
         }
     }
 }
 
+impl Out {
+    /// A surface kind's number in kind_list, made (with its named colour and its count's slot) the first time it is seen.
+    /// `parsed`: the kind's text is the file's own (a semantic surface's type), which lies where it is for the whole read,
+    /// so where it lies names it; a kind made per surface or per object may lie where another one lay, and is not cached.
+    fn kind_id(&mut self, kind: &[u16], parsed: bool) -> usize {
+        let at = (kind.as_ptr(), kind.len());
+        if parsed {
+            if let Some(&(_, _, id)) = self.kind_seen.iter().find(|&&(p, l, _)| p == at.0 && l == at.1) {
+                return id;
+            }
+        }
+        let id = match self.kinds.get(kind) {
+            Some(&id) => id,
+            None => {
+                let s = lossy(kind);
+                let named = colour_named(&s);
+                let surfaces = self.stats.surfaces_by_kind.slot(&s);
+                let id = self.kind_list.len();
+                self.kind_list.push(Kind { named, surfaces, semantic: None });
+                self.kinds.insert(kind.to_vec(), id);
+                id
+            }
+        };
+        if parsed {
+            if self.kind_seen.len() >= 16 {
+                self.kind_seen.remove(0);
+            }
+            self.kind_seen.push((at.0, at.1, id));
+        }
+        id
+    }
+}
+
+/// The texts of the flat model: one after another, with each one's [start, end).
+struct Texts {
+    t: Vec<u16>,
+    s: Vec<u32>,
+}
+
+impl Texts {
+    fn put(&mut self, x: &[u16]) -> u32 {
+        let i = (self.s.len() / 2) as u32;
+        self.s.push(self.t.len() as u32);
+        self.t.extend_from_slice(x);
+        self.s.push(self.t.len() as u32);
+        i
+    }
+
+    /// A text written once for all that name it.
+    fn intern<'a>(&mut self, seen: &mut FxMap<&'a [u16], u32>, x: &'a [u16]) -> u32 {
+        if let Some(&i) = seen.get(x) {
+            return i;
+        }
+        let i = self.put(x);
+        seen.insert(x, i);
+        i
+    }
+}
+
+/// The model as flat lists (operation 3; ../src/cityjsonFlat.ts makes the MeshModel), for a model with no lines or
+/// points: { t, s, f, u, c, p, n, skipped, warnings }.
+/// - t: every text of the model, one after another, and s its [start, end) in UTF-16 units, two numbers a text;
+/// - f: every part's triangles, 9 numbers each, part after part;
+/// - u: six numbers a part: its name, group and tag (texts), its colour (an index in c) and its properties (an index in
+///   the property lists), NONE (2^32 - 1) for none, and its triangle count;
+/// - c: three numbers a colour (r, g, b), each colour once by its bits;
+/// - p: the property lists, each its count and then three numbers a property: its name (a text), its kind (0 text,
+///   1 number, 2 boolean) and its value (a text, an index in n, or 0 and 1);
+/// - n: the properties' numbers.
+fn flat_model(parts: &[Part], props_at: &[u32], props: &[Vec<Prop>], skipped: Value, warnings: &[Text]) -> Value {
+    let mut texts = Texts { t: Vec::new(), s: Vec::new() };
+    // a group is the previous part's text when it is the same (an object's parts are one after another), and a tag one
+    // text for every part of its kind
+    let mut tags: FxMap<&[u16], u32> = FxMap::default();
+    let mut last_group: (&[u16], u32) = (&[], NONE);
+    let triangles: usize = parts.iter().map(|p| p.faces.len()).sum();
+    let mut f: Vec<f64> = Vec::with_capacity(triangles * 9);
+    let mut u: Vec<u32> = Vec::with_capacity(parts.len() * 6);
+    let mut c: Vec<f64> = Vec::new();
+    let mut colours: FxMap<[u64; 3], u32> = FxMap::default();
+    // the property lists, each written once, the first time a part names it
+    let mut p: Vec<u32> = Vec::new();
+    let mut n: Vec<f64> = Vec::new();
+    let mut list_at: Vec<u32> = vec![NONE; props.len()];
+    for (part, &at) in parts.iter().zip(props_at) {
+        let name = texts.put(&part.name);
+        let group = if last_group.1 != NONE && last_group.0 == part.group.as_slice() {
+            last_group.1
+        } else {
+            let g = texts.put(&part.group);
+            last_group = (&part.group, g);
+            g
+        };
+        let tag = texts.intern(&mut tags, &part.tag);
+        let colour = match part.color {
+            Some(rgb) => {
+                let bits = [rgb.r.to_bits(), rgb.g.to_bits(), rgb.b.to_bits()];
+                *colours.entry(bits).or_insert_with(|| {
+                    c.extend_from_slice(&[rgb.r, rgb.g, rgb.b]);
+                    (c.len() / 3 - 1) as u32
+                })
+            }
+            None => NONE,
+        };
+        let list = if at == NONE {
+            NONE
+        } else {
+            if list_at[at as usize] == NONE {
+                list_at[at as usize] = p.len() as u32;
+                let list = &props[at as usize];
+                p.push(list.len() as u32);
+                for q in list {
+                    p.push(texts.put(&q.name));
+                    match &q.value {
+                        PropValue::Text(t) => p.extend_from_slice(&[0, texts.put(t)]),
+                        PropValue::Number(x) => {
+                            p.extend_from_slice(&[1, n.len() as u32]);
+                            n.push(*x);
+                        }
+                        PropValue::Boolean(b) => p.extend_from_slice(&[2, u32::from(*b)]),
+                    }
+                }
+            }
+            list_at[at as usize]
+        };
+        u.extend_from_slice(&[name, group, tag, colour, list, part.faces.len() as u32]);
+        for face in &part.faces {
+            f.extend_from_slice(face);
+        }
+    }
+    Obj::new()
+        .set("t", to_value(&texts.t))
+        .set("s", Value::U32s(texts.s))
+        .set("f", Value::F64s(f))
+        .set("u", Value::U32s(u))
+        .set("c", Value::F64s(c))
+        .set("p", Value::U32s(p))
+        .set("n", Value::F64s(n))
+        .set("skipped", skipped)
+        .set("warnings", Value::Arr(warnings.iter().map(|w| to_value(w)).collect()))
+        .into()
+}
+
 /// readCityJson: the MeshModel of a CityJSON file (the mesh alone, as parseCityJson gives it).
 pub fn parse_city_json(text: &[u16]) -> Result<Value, String> {
-    read_model(text, false).map(|(mesh, _)| mesh)
+    read_model(text, Mode::Values).map(|(mesh, _)| mesh)
 }
 
 /// parse_city_json with each part's faces as one list of numbers, 9 a triangle (operation 2: the caller makes the rows).
 pub fn parse_city_json_flat(text: &[u16]) -> Result<Value, String> {
-    read_model(text, true).map(|(mesh, _)| mesh)
+    read_model(text, Mode::FlatFaces).map(|(mesh, _)| mesh)
+}
+
+/// parse_city_json as flat lists (operation 3, flat_model), or { model } with operation 2's model where it has lines
+/// or points.
+pub fn parse_city_json_lists(text: &[u16]) -> Result<Value, String> {
+    read_model(text, Mode::Flat).map(|(mesh, _)| mesh)
 }
 
 /// readCityJson: { mesh, stats }.
 pub fn read_city_json(text: &[u16]) -> Result<Value, String> {
-    let (mesh, stats) = read_model(text, false)?;
+    let (mesh, stats) = read_model(text, Mode::Values)?;
     Ok(Obj::new().set("mesh", mesh).set("stats", stats).into())
 }

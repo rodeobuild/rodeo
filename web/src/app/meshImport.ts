@@ -58,6 +58,7 @@ import { formatLength, parseLength } from "@rodeo.build/vwx/units";
 import type { View } from "./view.ts";
 import { lazWasm } from "./lazLoader.ts";
 import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -381,6 +382,8 @@ function ready(format: Format): boolean {
  */
 export function importMeshFile(format: Format, scene: Scene, view: View, imported?: (file: File) => void): void {
   if (!ready(format)) return;
+  // cityjson.wasm warmed while the user chooses (formatWarm.ts), so its first read pays no compiling
+  if (format === "cityjson") void warmFormat("cityjson");
   // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures; a .gltf with its .bin and pictures; a VRML or X3D file with its Inlines and pictures
   const withOthers = format === "obj" || format === "3ds" || format === "ply" || format === "gltf" || format === "wrl" || format === "ndw";
   const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(withOthers ? { multiple: "" } : {}) }, hidden: true });

@@ -1,7 +1,8 @@
 //! @rodeo.build/cityjson in Rust: the CityJSON reader (../src/read.ts) step for step, so it gives the TypeScript's
 //! MeshModel and counts to the bit. Built to WebAssembly as ../cityjson.wasm (`npx tsx scripts/rust.ts build
 //! cityjson`), where operation 0 reads [text] to a MeshModel, operation 1 to { mesh, stats } (readCityJson), operation 2
-//! to the MeshModel with each part's faces as one list of numbers, 9 a triangle (index.ts makes the rows), and
+//! to the MeshModel with each part's faces as one list of numbers, 9 a triangle (index.ts makes the rows), operation 3
+//! to the model as flat lists (read.rs flat_model; cityjsonFlat.ts makes the MeshModel, what parseCityJson reads), and
 //! operation 99 parses [text] as JSON with the reader's own parser (jtree.rs) and writes it back the way JSON.stringify
 //! does (the check compares the parser with JSON.parse). The text is taken as UTF-16 code units, as a JavaScript string is, so a lone surrogate in it reads
 //! as it does in JavaScript. As an rlib, `parse_city_json` and `read_city_json` take the same units.
@@ -34,6 +35,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => parse_city_json(&text),
         2 => parse_city_json_flat(&text),
+        3 => read::parse_city_json_lists(&text),
         1 => read_city_json(&text),
         99 => {
             let mut doc = jtree::Doc::new(&text);
