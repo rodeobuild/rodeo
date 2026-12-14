@@ -10,7 +10,7 @@ use rodeo_dxf::ordered::Ordered;
 use rodeo_dxf::read::{Entry as DEntry, Extra};
 use rodeo_dxf::source::{GroupDef, LayoutSource, Light, Material as DMaterial, PaperSource, Source};
 use rodeo_dxf::tables::{LineType as DLineType, Layer, TableRecord, TextStyle, Tables, View as DView};
-use rodeo_dxf::walk::drawing_with;
+use rodeo_dxf::walk::{drawing_flat, drawing_with};
 use rodeo_format::{Key, Obj, Value};
 
 use crate::objects::hex_upper;
@@ -101,6 +101,15 @@ fn dx_paper(p: PaperOut) -> PaperSource {
     }
 }
 
+/// Whether the drawing's entities are none: an empty list, or flat arrays of none (count 0).
+pub fn entities_empty(drawing: &Value) -> bool {
+    let e = drawing.get("entities");
+    match e.as_arr() {
+        Some(a) => a.is_empty(),
+        None => e.get("count").as_f64().map_or(true, |n| n == 0.0),
+    }
+}
+
 /// `{...o, key: val}`: the key set in place (a key already there keeps its place, a new one goes last).
 pub fn put(v: &mut Value, key: &str, val: Value) {
     if let Value::Obj(list) = v {
@@ -149,8 +158,11 @@ pub fn source_of(parts: Parts, insunits: f64) -> Source {
 
 /// read.ts's assemble: the drawing of model space (or of paper space when model space is empty and no layout reads), with
 /// its skipped counts, release, space, unreadable objects, viewports, dimensions, UCS and VPORT records and section
-/// objects. `images` is the pictures by upper-case name, `sources` the xref files given, by upper-case name.
-pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>, sources: &rodeo_dxf::walk::Sources) -> Result<Value, String> {
+/// objects. `images` is the pictures by upper-case name, `sources` the xref files given, by upper-case name. With `flat`,
+/// the entities (the drawing's and each sheet's) come as dxf's flat arrays (rodeo_dxf::flat), which src/dwgFlat.ts makes
+/// back into the same objects.
+pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Ordered<Vec<u8>>, sources: &rodeo_dxf::walk::Sources, flat: bool) -> Result<Value, String> {
+    let draw = |s: &Source| if flat { drawing_flat(s, sources, images) } else { drawing_with(s, sources, images) };
     let Parts { model, paper, blocks: parts_blocks, tables: parts_tables, xrefs: parts_xrefs, layouts, kids } = parts;
     let walk = Walk { db, kids: &kids };
     let mut materials: Ordered<DMaterial> = Ordered::default();
@@ -173,12 +185,12 @@ pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Or
         paper: dx_paper(layouts),
         materials,
     };
-    let mut drawing = drawing_with(&source, sources, images)?;
+    let mut drawing = draw(&source)?;
     // the paper-space reading below needs the same blocks, tables, xrefs and materials: they come back out of the source
     let Source { blocks, tables, xrefs, materials, .. } = source;
     let mut space = "model";
     let sheet = paper.iter().filter(|r| r.typ != "VIEWPORT" && r.typ != "VERTEX" && r.typ != "ATTRIB").count();
-    let model_empty = drawing.get("entities").as_arr().map_or(true, |a| a.is_empty());
+    let model_empty = entities_empty(&drawing);
     if !sheets && model_empty && sheet > 0 {
         let entries = walk.emit(&paper);
         let paper_source = Source {
@@ -192,7 +204,7 @@ pub fn assemble(db: &Db, parts: Parts, insunits: f64, release: &str, images: &Or
             paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
             materials,
         };
-        drawing = drawing_with(&paper_source, sources, images)?;
+        drawing = draw(&paper_source)?;
         space = "paper";
     } else if !sheets && sheet > 0 {
         let mut skipped = obj_items(drawing.get("skipped"));

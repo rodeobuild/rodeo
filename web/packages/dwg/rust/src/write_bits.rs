@@ -411,6 +411,10 @@ pub fn object_map_bytes(entries: &[(f64, f64)]) -> Vec<u8> {
         if body.len() + steps.len() > 2030 {
             map_run(&body, &mut out);
             body.clear();
+            // each run counts its steps from handle 0 at place 0, as the reader (and AutoCAD's files) count them
+            steps.clear();
+            unsigned_step(handle, &mut steps);
+            signed_step(at, &mut steps);
         }
         body.extend(steps.iter().map(|s| to_byte(*s)));
         prev_handle = handle;

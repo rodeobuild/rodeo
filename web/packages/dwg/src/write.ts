@@ -233,10 +233,12 @@ function objectMapBytes(entries: readonly [number, number][]): Uint8Array {
   let prevHandle = 0;
   let prevAt = 0;
   for (const [handle, at] of entries) {
-    const steps = [...unsignedStep(handle - prevHandle), ...signedStep(at - prevAt)];
+    let steps = [...unsignedStep(handle - prevHandle), ...signedStep(at - prevAt)];
     if (body.length + steps.length > 2030) {
       run(body);
       body = [];
+      // each run counts its steps from handle 0 at place 0, as the reader (and AutoCAD's files) count them
+      steps = [...unsignedStep(handle), ...signedStep(at)];
     }
     body.push(...steps);
     prevHandle = handle;
@@ -1051,11 +1053,13 @@ export function dwgFromDxfTs(text: string, env: WriteEnv): { bytes: Uint8Array; 
     // an anonymous block (a dimension's *D block) has group 70's bit 1, as the DXF gives it
     d.bit(num(r, 70) & 1 ? 1 : 0); // anonymous
     d.bit(0); // has attributes
-    d.bit(0); // xref
-    d.bit(0); // overlaid
+    // an external reference's block (its BLOCK's group 70 bit 4, bit 8 when overlaid) keeps its file's path (its group 1)
+    const xflags = parts ? num(parts.block, 70) : 0;
+    d.bit(xflags & 4 ? 1 : 0); // xref
+    d.bit(xflags & 8 ? 1 : 0); // overlaid
     d.bit(0); // xref loaded (sample_2000's block records have it 0)
     d.bd3({ x: 0, y: 0, z: 0 });
-    d.tv(""); // xref path
+    d.tv(parts && xflags & 4 ? (first(parts.block, 1) ?? "") : ""); // xref path
     // the R2000 tail: one non-zero RC for each INSERT that places the block, then a 0 terminator, the description (empty)
     // and the preview size (0, no preview bytes)
     for (let k = 0; k < inserts.length; k++) d.rc(1);

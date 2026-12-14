@@ -10,10 +10,11 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { dwgAcisObjects, dwgAcisObjectsTs, dwgAttdefsTs, dwgMlineStylesTs, dwgAttdefs, dwgMlineStyles, dwgSource, fileOf, parseDwg, parseDwgTs, sectionsOf } from "./read.ts";
+import { dwgAcisObjects, dwgAcisObjectsTs, dwgAttdefsTs, dwgMlineStylesTs, dwgAttdefs, dwgMlineStyles, dwgSource, fileOf, parseDwg, parseDwgTs, parseDwgWasm, sectionsOf } from "./read.ts";
 import { OLD_RELEASES } from "./dwgOld.ts";
 import { dwgFromDxf } from "./write.ts";
 import { wasm } from "./wasm.ts";
+import { drawingFromFlat } from "./dwgFlat.ts";
 
 let failures = 0;
 let compared = 0;
@@ -22,6 +23,7 @@ let skipped = 0;
 let threw = 0;
 let drawings = 0;
 let wholes = 0;
+let flats = 0;
 let helpers = 0;
 let routedN = 0;
 let plainN = 0;
@@ -153,6 +155,25 @@ function checkWhole(label: string, bytes: Uint8Array): void {
   wholes++;
   const d = differ(got, expected);
   if (d) fail(`${label} (whole): ${d}`);
+  // op 3 (the same read with its entities flat), made back into the drawing by dwgFlat.ts, and parseDwgWasm
+  let flat: { value: unknown } | { error: string };
+  try {
+    flat = { value: plainDrawing(drawingFromFlat(wasm.strict(3, [bytes, new Map(), [], false]))) };
+  } catch (e) {
+    flat = { error: (e as Error).message };
+  }
+  flats++;
+  const df = differ(flat, expected);
+  if (df) fail(`${label} (flat, op 3): ${df}`);
+  let viaWasm: { value: unknown } | { error: string };
+  try {
+    const w = parseDwgWasm(bytes);
+    viaWasm = typeof w === "symbol" ? flat : { value: plainDrawing(w) };
+  } catch (e) {
+    viaWasm = { error: (e as Error).message };
+  }
+  const dw = differ(viaWasm, expected);
+  if (dw) fail(`${label} (parseDwgWasm): ${dw}`);
   // the routed parseDwg (module in use: its result is the module's, with the hidden layers as Sets)
   let routed: { value: unknown } | { error: string };
   try {
@@ -297,6 +318,15 @@ for (const p of dwgPaths) {
   wholes++;
   const d = differ(got, expected);
   if (d) fail(`${p.replace(/^.*version-samples\//, "")} (whole, pictures given): ${d}`);
+  let flat: { value: unknown } | { error: string };
+  try {
+    flat = { value: plainDrawing(drawingFromFlat(wasm.strict(3, [bytes, pictures, [], false]))) };
+  } catch (e) {
+    flat = { error: (e as Error).message };
+  }
+  flats++;
+  const df = differ(flat, expected);
+  if (df) fail(`${p.replace(/^.*version-samples\//, "")} (flat, op 3, pictures given): ${df}`);
 }
 
 // without the module, parseDwg is parseDwgTs: the same values on every public sample, then the module is started again
@@ -325,7 +355,7 @@ if (!wasm.inUse()) {
   console.log("FAIL dwg.wasm did not start again");
 }
 
-// op 1 (parseDwg whole) against parseDwgTs, warm: the largest public file of each release folder, best of 5 after two
+// op 1 (parseDwg whole) and op 3 (flat, made back into objects) against parseDwgTs, warm: the largest public file of each release folder, best of 5 after two
 // warm-up calls, the result's objects included; then the sum of those files. A file the TypeScript cannot read is left out.
 const RELEASE_FOLDERS: readonly [string, string][] = [
   ["AC1.40", "R1.4"], ["AC1003", "R2.6"], ["AC1004", "R9"], ["AC1006", "R10"], ["AC1009", "R11/12"],
@@ -351,19 +381,20 @@ const warmBest = (f: () => unknown, reps: number): number => {
   }
   return best;
 };
-interface TimingRow { release: string; path: string; size: number; ts: number; mod: number }
+interface TimingRow { release: string; path: string; size: number; ts: number; mod: number; flat: number }
 const timingRows: TimingRow[] = [];
 for (const [folder, release] of RELEASE_FOLDERS) {
   const files = walk(join(ROOT, "dwg", folder), /\.dwg$/i, []);
   if (files.length === 0) continue;
   let big = files[0];
   for (const p of files) if (statSync(p).size > statSync(big).size) big = p;
-  timingRows.push({ release, path: big, size: statSync(big).size, ts: NaN, mod: NaN });
+  timingRows.push({ release, path: big, size: statSync(big).size, ts: NaN, mod: NaN, flat: NaN });
 }
 const found = join(ROOT, "dwg", "found-2026-12-08", "libredwg-2018-Dynblocks.dwg");
-timingRows.push({ release: "2018 (found)", path: found, size: statSync(found).size, ts: NaN, mod: NaN });
+timingRows.push({ release: "2018 (found)", path: found, size: statSync(found).size, ts: NaN, mod: NaN, flat: NaN });
 let sumTs = 0;
 let sumMod = 0;
+let sumFlat = 0;
 let sumBytes = 0;
 const timed: TimingRow[] = [];
 for (const row of timingRows) {
@@ -376,19 +407,21 @@ for (const row of timingRows) {
   }
   row.ts = warmBest(() => parseDwgTs(bytes), 5);
   row.mod = warmBest(() => wasm.strict(1, [bytes, new Map()]), 5);
+  row.flat = warmBest(() => drawingFromFlat(wasm.strict(3, [bytes, new Map(), [], false])), 5);
   sumTs += row.ts;
   sumMod += row.mod;
+  sumFlat += row.flat;
   sumBytes += row.size;
   timed.push(row);
 }
-console.log("release        file bytes  TypeScript ms  module ms  module/TS  file");
+console.log("release        file bytes  TypeScript ms  op 1 ms  op 3 flat ms  flat/TS  file");
 for (const r of timed) {
-  console.log(`${r.release.padEnd(13)} ${r.size.toLocaleString("en").padStart(11)} ${r.ts.toFixed(3).padStart(14)} ${r.mod.toFixed(3).padStart(10)} ${(r.mod / r.ts).toFixed(2).padStart(10)}  ${r.path.replace(/^.*version-samples\//, "")}`);
+  console.log(`${r.release.padEnd(13)} ${r.size.toLocaleString("en").padStart(11)} ${r.ts.toFixed(3).padStart(14)} ${r.mod.toFixed(3).padStart(8)} ${r.flat.toFixed(3).padStart(13)} ${(r.flat / r.ts).toFixed(2).padStart(8)}  ${r.path.replace(/^.*version-samples\//, "")}`);
 }
-console.log(`${"sum".padEnd(13)} ${sumBytes.toLocaleString("en").padStart(11)} ${sumTs.toFixed(1).padStart(14)} ${sumMod.toFixed(1).padStart(10)} ${(sumMod / sumTs).toFixed(2).padStart(10)}`);
+console.log(`${"sum".padEnd(13)} ${sumBytes.toLocaleString("en").padStart(11)} ${sumTs.toFixed(1).padStart(14)} ${sumMod.toFixed(1).padStart(8)} ${sumFlat.toFixed(1).padStart(13)} ${(sumFlat / sumTs).toFixed(2).padStart(8)}`);
 
 console.log(`${failures === 0 ? "ok  " : "FAIL"} ${compared} compared (${threw} threw the same way), ${handed} handed to the TypeScript, ${skipped} pre-R13 files left out, ${made} made from DXF`);
-console.log(`${drawings} drawings compared (parseDwg without its info), op 26; ${wholes} whole parseDwg compared, op 1; ${helpers} helper results compared, ops 27 to 29`);
+console.log(`${drawings} drawings compared (parseDwg without its info), op 26; ${wholes} whole parseDwg compared, op 1; ${flats} flat, op 3; ${helpers} helper results compared, ops 27 to 29`);
 console.log(`${routedN} routed parseDwg compared with the module in use; ${plainN} public samples compared without it`);
 for (const [why, n] of handedWhy) console.log(`  handed to the TypeScript ${n}x: ${why}`);
 for (const d of diffs) console.log(`  ${d}`);

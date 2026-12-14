@@ -485,6 +485,19 @@ function withDimensionParts(base: VwxDocument, ground: string, parts: readonly A
   check(big.bytes.length > 40000 && d === null, `a polyline of 4,000 points (an object over 32 KB) and the line after it read back as their DXF twin ${d ?? ""}`);
 }
 
+// ---- 5b. an object map of several runs: each run counts its steps from handle 0 at place 0 -----------------------
+
+{
+  const s = openVwx(blankDrawing("mm"), "dwg-check-many.vwx");
+  const ground = s.doc.layers()[0].id;
+  for (let i = 0; i < 3000; i++) s.addObject(ground, { kind: "line", a: { x: i, y: i * 0.5 }, b: { x: i + 10, y: i * 0.5 + 3 } });
+  const many = exportDwg(s.doc);
+  const read = parseDwg(many.bytes);
+  const twin = parseDxf(exportDxf(s.doc, { version: "2000" }));
+  const d = same(keyOf(read), keyOf(twin));
+  check(read.entities.length === 3000 && d === null, `3,000 lines (an object map of several runs) read back as their DXF twin (${read.entities.length} read) ${d ?? ""}`);
+}
+
 // ---- 6. entities of stage 2: a DXF twin with the entity inserted, written, read back with strictCrc ----------
 
 /** The AutoCAD 2000 test drawing with extra entity groups put in its model space before the ENTITIES section ends. */

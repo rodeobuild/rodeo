@@ -9,7 +9,7 @@ use rodeo_dxf::blocks::Block as DBlock;
 use rodeo_dxf::ordered::Ordered;
 use rodeo_dxf::read::Entry;
 use rodeo_dxf::source::{PaperSource, Source};
-use rodeo_dxf::walk::drawing_of;
+use rodeo_dxf::walk::{drawing_flat, drawing_of, Sources};
 use rodeo_format::{Key, Obj, Value};
 
 use crate::assemble::put;
@@ -73,6 +73,12 @@ pub fn old_source(bytes: &[u8], code: &str) -> R<Source> {
 
 /// parseDwgOld: a pre-R13 drawing of `code`, as a DwgDrawing's object. Err where the TypeScript throws or hands over.
 pub fn parse_dwg_old(bytes: &[u8], code: &str) -> R<Value> {
+    parse_dwg_old_as(bytes, code, false)
+}
+
+/// parse_dwg_old, with the entities as dxf's flat arrays when `flat` (operation 3).
+pub fn parse_dwg_old_as(bytes: &[u8], code: &str, flat: bool) -> R<Value> {
+    let draw = |s: &Source, images: &Ordered<Vec<u8>>| if flat { drawing_flat(s, &Sources::default(), images) } else { drawing_of(s, images) };
     let mut parts = read_old_dwg(bytes, code)?;
     let blocks = walk_blocks(&mut parts);
     let sheet = parts.paper.iter().filter(|e| e.kind != "VIEWPORT" && e.kind != "VERTEX" && e.kind != "ATTRIB").count();
@@ -89,13 +95,13 @@ pub fn parse_dwg_old(bytes: &[u8], code: &str) -> R<Value> {
         paper: PaperSource { sheets: Vec::new(), empty: 0, orphans: 0 },
         materials: Ordered::default(),
     };
-    let mut drawing = drawing_of(&src, &images)?;
+    let mut drawing = draw(&src, &images)?;
     let mut space = "model";
-    let model_empty = drawing.get("entities").as_arr().map_or(true, |a| a.is_empty());
+    let model_empty = crate::assemble::entities_empty(&drawing);
     if model_empty && sheet > 0 {
         let paper = std::mem::take(&mut parts.paper);
         src.entities = paper;
-        drawing = drawing_of(&src, &images)?;
+        drawing = draw(&src, &images)?;
         space = "paper";
     } else if sheet > 0 {
         let mut skipped = obj_items(drawing.get("skipped"));

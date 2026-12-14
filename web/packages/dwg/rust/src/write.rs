@@ -332,11 +332,16 @@ pub fn dwg_from_dxf(text: &str, env: &Env) -> R<Written> {
         // an anonymous block (a dimension's *D block) has group 70's bit 1
         d.bit(js::to_int32(r.num(70.0, 0.0)) & 1 != 0); // anonymous
         d.bit(false); // has attributes
-        d.bit(false); // xref
-        d.bit(false); // overlaid
+        // an external reference's block (its BLOCK's group 70 bit 4, bit 8 when overlaid) keeps its file's path (its group 1)
+        let xflags = parts.map(|p| js::to_int32(p.block.num(70.0, 0.0))).unwrap_or(0);
+        d.bit(xflags & 4 != 0); // xref
+        d.bit(xflags & 8 != 0); // overlaid
         d.bit(false); // xref loaded
         d.bd3(Vec3::new(0.0, 0.0, 0.0))?;
-        d.tv("")?; // xref path
+        d.tv(match parts {
+            Some(p) if xflags & 4 != 0 => p.block.first(1.0).unwrap_or(""),
+            _ => "",
+        })?; // xref path
         // the R2000 tail: one non-zero RC for each INSERT that places the block, then a 0 terminator, the description and the preview size
         for _ in &inserts {
             d.rc(1.0);

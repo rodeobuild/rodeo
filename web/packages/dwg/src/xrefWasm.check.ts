@@ -1,6 +1,7 @@
 // Checks the reads with xref files and strictCrc in WebAssembly against the TypeScript, to the bit: dxf.wasm's operation 0
 // (parseDxf with xref files, which it reads again from the files dxfSource remembered) and dwg.wasm's operation 1
-// (parseDwg with xref files read by dwgSource or dxfSource, and with strictCrc). On:
+// (parseDwg with xref files read by dwgSource or dxfSource, and with strictCrc), and its operation 3 (the same with the
+// entities flat, made back into objects by dwgFlat.ts). On:
 //   - every public DWG sample (~/Desktop/openvwx-scratch/version-samples/dwg, recursively) with strictCrc on and off,
 //     cut and changed copies too, and the public samples that define xrefs given other public files as their sources;
 //   - made-up sets of DXF files that reference each other: missing sources, sources keyed in their own case, cycles, an
@@ -17,7 +18,8 @@ import { differ, HandedToTypeScript, type WasmSlot } from "@rodeo.build/format";
 import { parseDxf, wasm as dxfWasm } from "@rodeo.build/dxf";
 import { dxfSource, parseDxf as parseDxfTs, type XrefSource } from "@rodeo.build/dxf/read";
 import { xrefFilesOf } from "@rodeo.build/dxf/xrefFiles";
-import { dwgSource, parseDwg, parseDwgTs } from "./read.ts";
+import { dwgSource, parseDwg, parseDwgTs, parseDwgWasm } from "./read.ts";
+import { drawingFromFlat } from "./dwgFlat.ts";
 import { wasm } from "./wasm.ts";
 
 await wasm.use(readFileSync(new URL("../dwg.wasm", import.meta.url)));
@@ -215,6 +217,28 @@ function dwgCase(label: string, bytes: Uint8Array, sources: ReadonlyMap<string, 
   const files = xrefFilesOf(sources, ["dwg", "dxf"]);
   check(files !== null, `${label}: every source made by dwgSource or dxfSource has its file`);
   compare(label, () => parseDwgTs(bytes, sources, new Map(), opts(strictCrc)), wasm, 1, [bytes, new Map(), files, strictCrc], () => parseDwg(bytes, sources, new Map(), opts(strictCrc)));
+  // op 3, the same read with its entities flat (made back into objects by dwgFlat.ts), strictly and through parseDwgWasm
+  compared++;
+  const expected = run(() => plain(parseDwgTs(bytes, sources, new Map(), opts(strictCrc))));
+  let flat: Outcome | null;
+  try {
+    flat = { value: plain(drawingFromFlat(wasm.strict(3, [bytes, new Map(), files, strictCrc]))) };
+  } catch (e) {
+    if (e instanceof HandedToTypeScript) {
+      flat = null;
+      handed.set(e.message, (handed.get(e.message) ?? 0) + 1);
+    } else flat = { error: (e as Error).message };
+  }
+  if (flat) {
+    const d = differ(flat, expected);
+    if (d) fail(`${label} (op 3, flat): ${d}`);
+  }
+  const viaWasm = run(() => {
+    const w = parseDwgWasm(bytes, sources, new Map(), opts(strictCrc));
+    return typeof w === "symbol" ? parseDwgTs(bytes, sources, new Map(), opts(strictCrc)) : w;
+  });
+  const dw = differ("value" in viaWasm ? { value: plain(viaWasm.value) } : viaWasm, expected);
+  if (dw) fail(`${label} (parseDwgWasm): ${dw}`);
 }
 
 let strictRefused = 0;

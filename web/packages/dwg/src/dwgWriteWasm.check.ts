@@ -2,8 +2,8 @@
 // time and GUIDs (the module takes them as input, so it has no clock or randomness). Run from web/:
 //   npx tsx packages/dwg/src/dwgWriteWasm.check.ts </dev/null
 // Inputs: the blank drawing and the app's own drawings (blankDrawing and openVwx, exported as AutoCAD 2000 DXF with
-// exportDxf), a seeded made-up DXF covering every entity, table, dimension, viewport and layout kind (and odd names),
-// the AC1015 DXF samples under version-samples/dxf, and the vwx samples under version-samples/vwx-rosetta (every fifth)
+// exportDxf; with xref blocks put in, dwgFixture.ts), a seeded made-up DXF covering every entity, table, dimension,
+// viewport and layout kind (and odd names), the AC1015 DXF samples under version-samples/dxf, and the vwx samples under version-samples/vwx-rosetta (every fifth)
 // and vwx (files up to 8 MB). Each output is read back with parseDwg. A module hand-off, a trap, or any difference is a
 // failure; an error must match its message. Times the largest DXF sample, module and TypeScript, warm, copies included.
 
@@ -17,6 +17,7 @@ import { exportDxf } from "@rodeo.build/dxf/write";
 import { parseDwg } from "./read.ts";
 import { dwgFromDxfTs, type WriteEnv } from "./write.ts";
 import { wasm } from "./wasm.ts";
+import { withXrefBlocks } from "./dwgFixture.ts";
 
 let failures = 0;
 let compared = 0;
@@ -204,6 +205,9 @@ function filesUnder(dir: string, keep: (name: string) => boolean): string[] {
 
 const blank = exportDxf(openVwx(blankDrawing("mm"), "dwg-check.vwx").doc, { version: "2000" });
 same("blank drawing", blank);
+// xref blocks (a BLOCK of group 70 bit 4, and bit 8 overlaid, keeping its path) as xref block records
+same("blank drawing with two xrefs", withXrefBlocks(blank, ["SITE", "NEST"]));
+same("blank drawing with an overlaid xref", withXrefBlocks(blank, ["OVER"]).replace("2\nOVER\n70\n4\n", "2\nOVER\n70\n12\n"));
 
 let dxfs = 0;
 let largest = { path: "", text: "" };

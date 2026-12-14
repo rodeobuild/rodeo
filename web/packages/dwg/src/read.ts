@@ -9,6 +9,8 @@
 import { decodeLatin1, NO_WASM } from "@rodeo.build/format";
 import { proxyGraphic, proxyStyle } from "@rodeo.build/dxf/dwgProxy";
 import { wasm } from "./wasm.ts";
+import { drawingFromFlat } from "./dwgFlat.ts";
+import { warmDwg } from "./warm.ts";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { clipOf } from "@rodeo.build/dxf/xclip";
 import { rememberXrefFile, xrefFilesOf } from "@rodeo.build/dxf/xrefFiles";
@@ -179,9 +181,10 @@ export function isDwg(bytes: Uint8Array): boolean {
 
 /**
  * Reads a .dwg drawing: its model space, or its paper space when model space holds nothing (parseDwgTs). The whole read,
- * strictCrc too, runs in dwg.wasm (operation 1) once `wasm` has the module, else in parseDwgTs. With xref files, it runs
- * there when every source given was read by dwgSource or by dxfSource from text or bytes (the module reads each file
- * again, see xrefFiles.ts) and their files come to at most XREF_SHARE of the drawing's size.
+ * strictCrc too, runs in dwg.wasm (operation 3, parseDwgWasm: the drawing with its entities flat, made back into objects
+ * by dwgFlat.ts) once `wasm` has the module and dwgRoutes says so (the drawing's and its xref files' sizes against the
+ * gates below), else in parseDwgTs; the same drawing either way. With xref files, every source given must have been read
+ * by dwgSource or by dxfSource from text or bytes (the module reads each file again, see xrefFiles.ts).
  * Throws when the bytes are not a DWG file, or one of a release it cannot read. `xrefs` gives the
  * files of its external references by upper-case name (see dwgSource); one not given is left out.
  */
@@ -192,36 +195,87 @@ export function parseDwg(
   options: { readonly strictCrc?: boolean } = {},
 ): DwgDrawing {
   const files = xrefFilesOf(xrefs, ["dwg", "dxf"]);
-  if (files && files.reduce((n, f) => n + f[2].length, 0) <= bytes.length * XREF_SHARE) {
-    const drawing = wasm.call(1, [bytes, images, files, !!options.strictCrc]);
-    if (drawing !== NO_WASM) return withSets(drawing as WasmDrawing);
+  if (files && dwgRoutes(bytes, files)) {
+    const drawing = wasm.call(3, [bytes, images, files, !!options.strictCrc]);
+    if (drawing !== NO_WASM) return drawingFromFlat(drawing);
   }
   return parseDwgTs(bytes, xrefs, images, options);
 }
 
 /**
- * The most the xref files (a DXF's text length, a DWG's bytes) may come to, against the drawing's bytes, for parseDwg
- * to read in dwg.wasm. parseDwgTs is given the sources already read, so the module's second reading of them, and the copy
- * of what they draw, set against its faster read of the drawing: on a 0.58 MB public drawing with two DXF xrefs, files of
- * 0.3 times its size read in 68 ms against 85, 0.6 times in 72 against 81, 0.9 times in 81 against 82, 1.35 times in 97
- * against 87 and 1.8 times in 114 against 96. With two of the public DWG files as its xrefs it reads in 49 against 80.
+ * parseDwg in dwg.wasm whatever its size (operation 3, the flat answer), when the module is in use and every xref source
+ * was read by dwgSource or dxfSource; else NO_WASM. The same drawing as parseDwgTs's, to the bit (dwgFlatWasm.check.ts).
  */
-const XREF_SHARE = 0.5;
-
-/** A drawing as the module gives it: its hidden layers (and its sheets') as arrays, since a Set does not cross. */
-type WasmDrawing = Omit<DwgDrawing, "hiddenLayers" | "layouts"> & {
-  hiddenLayers: string[];
-  layouts?: (Omit<NonNullable<DwgDrawing["layouts"]>[number], "paper"> & { paper: WasmDrawing })[];
-};
-
-function withSets(d: WasmDrawing): DwgDrawing {
-  const out = { ...d, hiddenLayers: new Set(d.hiddenLayers) } as unknown as DwgDrawing & { layouts?: unknown };
-  if (d.layouts) out.layouts = d.layouts.map((l) => ({ ...l, paper: withSets(l.paper) }));
-  return out;
+export function parseDwgWasm(
+  bytes: Uint8Array,
+  xrefs: ReadonlyMap<string, XrefSource> = new Map(),
+  images: ReadonlyMap<string, Uint8Array> = new Map(),
+  options: { readonly strictCrc?: boolean } = {},
+): DwgDrawing | typeof NO_WASM {
+  const files = xrefFilesOf(xrefs, ["dwg", "dxf"]);
+  if (!files) return NO_WASM;
+  const drawing = wasm.call(3, [bytes, images, files, !!options.strictCrc]);
+  return drawing === NO_WASM ? NO_WASM : drawingFromFlat(drawing);
 }
 
+/*
+ * The gates, from fresh first calls (a new Node process or Chromium context each, best of three) and warm loops on every
+ * public DWG sample, made-up AutoCAD 2000 drawings of 0 to 100,000 entities and made-up hosts with a DWG and a DXF xref
+ * (dwgReadRoute.check.ts times the same in one process and fails on any routed loss). Operation 3's flat answer is
+ * rebuilt by dwgFlat.ts; warm it reads every sample from 32 KB in 24 to 71% of parseDwgTs's time.
+ *
+ * Unwarmed (operation 3 never run on this module): 2 MiB. The first call compiles the module's code (5 to 15 ms) and
+ * pays for it only on big files: Dynblocks (2,128 KB) 120 against 235 ms in Node, 106 against 167 in Chromium; 30,000
+ * made-up entities (2,247 KB) 136 against 182 and 98 against 117. Below, 1 MB files lose or are level: sample_AC1014
+ * (1,282 KB) 28 against 36 in Node but 24.9 against 21.8 in Chromium; libredwg-2004-material (1,432 KB) 13.3 against
+ * 6.6 in one process; 3,000 made-up entities (226 KB) 25.0 against 23.5 in Chromium.
+ *
+ * Warmed (after `wasm.warmHere`, warm.ts's 3 KB drawing, or any earlier read): 32 KiB. block_acad2027 (32 KB) 3.8
+ * against 9.0 ms first and 0.72 against 2.05 warm in Chromium; below it v.dwg (26 KB) and sample_2000 (22 KB) lose warm
+ * (0.13 against 0.06 ms), and the made-up 0 and 100 entity drawings lose both ways.
+ *
+ * Xref files: once warm, up to half the drawing's size; unwarmed, none. The module reads each xref file again from its
+ * bytes, where parseDwgTs is handed the sources already read (dwgSource, dxfSource), so each xref byte costs the module
+ * about what a byte of the drawing saves it: with 30,000 made-up entities and xrefs of its size the warm call is 101
+ * against 91 ms in Chromium (a loss; 138 against 146 in Node), at twice its size 149 against 117. At half its size it
+ * wins warmed and warm: 3,000 entities 22.2 against 25.6 ms and 8.7 against 12.0 (Chromium), 30,000 entities 123
+ * against 139 and 80 against 84 (Chromium), 147 against 178 and 95 against 136 (Node). Unwarmed it wins in fresh
+ * programs (30,000 entities, half its size: 129 against 139 in Chromium, 158 against 178 in Node) but not against a
+ * parseDwgTs that has read before (dwgReadRoute.check.ts: 190 against 180 ms at 0.4 times its size), so an unwarmed
+ * read with xref files stays in the TypeScript.
+ */
+/** Operation 3 not yet run on the module: the least size of a drawing the module reads. */
+export const DWG_MIN_BYTES = 2 * 1024 * 1024;
+/** Operation 3 run on the module (its code compiled): the least size of a drawing the module reads. */
+export const DWG_WARM_MIN_BYTES = 32 * 1024;
+/** Operation 3 run on the module: the most the xref files may come to, as a share of the drawing's size (before, none). */
+export const XREF_SHARE = 0.5;
+
 /**
- * parseDwg in the TypeScript, the same values and errors: the reader dwg.wasm's operation 1 is checked against.
+ * Whether parseDwg reads a drawing of these bytes, with these xref files ([name, kind, text or bytes]), in dwg.wasm: the
+ * module is in use, and once operation 3 has run on the module (`wasm.warm(3)`) the drawing is DWG_WARM_MIN_BYTES or
+ * more and its xref files (a DXF's text length, a DWG's bytes) come to at most XREF_SHARE times its size; before, it is
+ * DWG_MIN_BYTES or more and has no xref files. Only the route depends on it; both give the same drawing.
+ */
+export function dwgRoutes(bytes: Uint8Array, files: readonly (readonly [string, string, string | Uint8Array])[]): boolean {
+  if (!wasm.inUse()) return false;
+  const warm = wasm.warm(3);
+  if (!warm && files.length > 0) return false;
+  let xref = 0;
+  for (const f of files) xref += f[2].length;
+  if (xref > bytes.length * XREF_SHARE) return false;
+  return bytes.length >= (warm ? DWG_WARM_MIN_BYTES : DWG_MIN_BYTES);
+}
+
+// the module's warm-up (warm.ts's made-up drawing, read by parseDwgWasm itself, so dwgFlat.ts's code is compiled too):
+// once it has run, or any read has, operation 3's code is compiled and the module reads from DWG_WARM_MIN_BYTES
+wasm.warmWith(
+  () => [[3, [warmDwg(), new Map(), [], false]]],
+  () => void parseDwgWasm(warmDwg()),
+);
+
+/**
+ * parseDwg in the TypeScript, the same values and errors: the reader dwg.wasm's operations 1 and 3 are checked against.
  */
 export function parseDwgTs(
   bytes: Uint8Array,

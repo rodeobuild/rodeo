@@ -8,7 +8,7 @@ import { dwgSpec } from "./info.ts";
 import { type DwgDrawing, parseDwg } from "./read.ts";
 
 export { dwgSpec } from "./info.ts";
-export { parseDwg, isDwg, dwgSource, fileInfoOf, dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgMlineStyles, headerVariablesOf, crcFailuresOf, Bits, type DwgDrawing } from "./read.ts";
+export { parseDwg, parseDwgWasm, dwgRoutes, DWG_MIN_BYTES, DWG_WARM_MIN_BYTES, XREF_SHARE, isDwg, dwgSource, fileInfoOf, dwgAcisObjects, dwgAttdefs, dwgHeaderOf, dwgMlineStyles, headerVariablesOf, crcFailuresOf, Bits, type DwgDrawing } from "./read.ts";
 export { exportDwg, dwgFromDxf, type DwgWriteReport } from "./write.ts";
 
 /** AutoCAD DWG: read into a DxfDrawing (a DwgDrawing, which adds what the file says of itself). */
