@@ -37,14 +37,17 @@ function kmlColour(css: string, opacity: number): string {
 
 /**
  * The module writes a drawing with at least this many triangles (moduleWritesKml, the route's gate). It is judged on the
- * first export on a fresh module instance as well as warm, since that is what a user sees. A fresh instance's first call
- * costs about 0.05 to 0.1 ms more than a warm one whatever the size, so below about 30 triangles the TypeScript is as fast
- * (1 triangle: first call 0.05 ms against 0.02; 30: 0.10 against 0.10, warm 0.030 against 0.059). From 100 triangles the
- * module wins both ways by about 2 times (first call 0.12 to 0.14 ms against 0.30, warm 0.09 against 0.22), and the margin
- * holds up to a public sample of 447,728 triangles (first call 428 to 440 ms against 920, warm 380 to 385 against 896),
- * so the gate is 100 with that margin. kmlExportRoute.check.ts measures both sides either side of it.
+ * first export on a fresh module instance as well as warm, since that is what a user sees. The module wins warm at every
+ * size measured (0.4 to 0.5 times the TypeScript's from 30 triangles up, 0.27 at 450,000), but a fresh instance's first
+ * call costs about 1.5 to 2 ms before any work: V8 compiles the ~25 functions the call reaches on their first call (with
+ * --no-liftoff the same call takes 23 ms). So the first call loses below about 700 triangles (30: 2.1 ms against 0.45 on a
+ * fresh process; 300: 2.6 against 1.6; 500: 2.9 against 2.2; 650: 3.2 against 2.6 to 2.8), and is level or slower from
+ * 700 to 800 (three runs: 700 at 3.2 to 3.3 against 3.0 to 3.1; 750 at 3.1 to 3.4 against 3.2; 800 at 3.35 to 3.46 against
+ * 3.10 to 3.46, one run 8% over). It wins at 1,000 (3.7 to 3.8 against 3.8 to 3.9) and above (20,000: 26 against 63; a
+ * public sample of 447,728 triangles: 360 to 415 against 890 to 900). The warm win is about 60 to 65% from 100 triangles
+ * up. The gate is 1,000, where the first call wins in each run. kmlExportRoute.check.ts measures both sides either side.
  */
-export const MODULE_MIN_TRIANGLES = 100;
+export const MODULE_MIN_TRIANGLES = 1000;
 
 /** Triangles in a mesh list, as write.ts counts them: each whole nine numbers. */
 export function triangleCount(meshes: readonly Mesh3D[]): number {
