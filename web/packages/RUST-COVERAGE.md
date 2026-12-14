@@ -828,13 +828,60 @@ So MIRROR_MAX_BYTES stays 128 MB for every device. What changed is how the copy 
 export, recalculation and 3D build that finds no copy) sent the records as one value, which was in memory five times at
 once (the buffer of them, the call's encoding, the module's copy of it, the value read from it, and the records) and
 left the module at 3.7 times the records' size before anything else; at 150 and 170 MB that room, taken at the copy,
-put the first export past 1 GB. It now sends 4 MB pieces in the same call (ops 704 then 705, as the idle copy does): the
-module holds the same records (vwxHeldModelWasm.check.ts's digests), the copy takes 1.1 times their size, no buffer of
-them all is made, and Chromium copies 110 MB in 35 ms against 68. Under the limit the module's memory after the exports
-depends on where the allocator's doublings fall: 573 MB against 481 for the made-up 110 MB (renderer 50 MB more), 151
-against 300 for the Ladybug sample (the same peak). The lever left for the biggest drawings is a smaller need in the
-module (the object index's Obj trees, about 1.8 KB an object) or a copy made for one export and let go after it where
-the TypeScript is slow (the private 170 MB sample: a 41 ms copy and 7.6 s against 11.4).
+put the first export past 1 GB. It now sends pieces in the same call (ops 704 then 705, as the idle copy does): a first
+of a quarter of the records, then about 4 MB each, and records of 4 MB or less in one call as before. The module holds
+the same records (vwxHeldModelWasm.check.ts's digests), no buffer of them all is made, and the copy takes 1.1 to 1.5
+times their size. The first piece is a quarter because format's call takes four times its input before it starts: 4 MB
+pieces alone grew the module by 16 MB every few pieces, and Node (not Chromium) answers each grow of a module's memory
+with a full collection of its heap, about 37 ms each.
+
+Then timed against the one value on everyday drawings (the 718-record Ladybug install drawing, the bedlam floor plan,
+the Ladybug sample, made-up drawings of 40 to 126 MB of records): HeldMirror.open alone, after the drawing's read, ms,
+first / warm (median of 7), median of 5 fresh processes (Node 22, an esbuild bundle) or browsers (Chromium 156):
+
+| Drawing (records, MB of records) | Node: one value | Node: 4 MB pieces | Node: now | Chromium: one value | Chromium: 4 MB pieces | Chromium: now |
+|---|---|---|---|---|---|---|
+| Ladybug install (718, 0.5) | 0.54 / 0.25 | 0.71 / 0.26 | 0.62 / 0.25 | 0.7 / 0.2 | 0.7 / 0.3 | 0.7 / 0.2 |
+| bedlam floor plan (35,142, 23.8) | 12.2 / 7.4 | 11.6 / 5.8 | 12.0 / 5.9 | 12.1 / 8.8 | 8.8 / 4.6 | 8.7 / 5.3 |
+| made-up (71,274, 40.5) | 29.8 / 13.2 | 32.1 / 22.8 | 29.2 / 10.4 | 21.0 / 15.7 | 14.3 / 11.5 | 13.9 / 8.9 |
+| Ladybug sample (147,423, 49.1) | 33.2 / 18.0 | 68.0 / 69.0 | 48.4 / 33.9 | 24.4 / 21.7 | 20.2 / 16.3 | 20.3 / 17.6 |
+| made-up (121,258, 64.8) | 42.0 / 35.1 | 28.5 / 45.2 | 27.3 / 33.6 | 33.9 / 29.1 | 22.2 / 18.7 | 22.3 / 19.3 |
+| made-up (178,637, 90.9) | 90.5 / 106.2 | 167.8 / 164.6 | 54.9 / 52.3 | 47.5 / 43.5 | 30.7 / 26.0 | 33.0 / 29.8 |
+| made-up (255,751, 126.4) | 126.5 / 145.8 | 254.8 / 261.2 | 69.4 / 65.2 | 65.7 / 62.1 | 39.9 / 36.6 | 44.9 / 42.5 |
+
+In Chromium, where the editor holds its copies, no drawing opens slower than as one value. In Node the Ladybug sample
+does (48 against 33 ms first): one full collection of the heap lands in its open, in every share of a first piece tried
+(a quarter to 0.6); no Rodeo program holds a copy in Node (the CLI and the server load no module), only the checks.
+
+Memory after a held PDF, SVG, DXF and page export (three each, the copy and tree made first), Chromium's renderer RSS
+in MB after the copy / after the exports (two or three fresh browsers, which agreed within 5 MB but for one run), and
+the module's memory after the exports:
+
+| Drawing (MB of records) | one value | 4 MB pieces | now | module: one value / 4 MB pieces / now |
+|---|---|---|---|---|
+| bedlam floor plan (23.8) | 375 / 382 | 327 / 390 | 306 / 368 | 146 / 84 / 113 |
+| made-up (40.5) | 495 / 538 | 404 / 516 | 377 / 498 | 247 / 148 / 275 |
+| Ladybug sample (49.1) | 611 / 592 | 523 / 593 | 468 / 538 | 300 / 151 / 159 |
+| made-up (64.8) | 626 / 705 | 530 / 738 | 496 / 690 | 389 / 367 / 407 |
+| made-up (90.9) | 776 / 894 | 640 / 940 | 600 / 896 | 442 / 525 / 552 |
+| made-up (110.4) | 885 / 1,033 | 718 / 1,086 | 668 / 1,035 | 481 / 573 / 676 |
+| made-up (126.4) | 976 / 1,126 | 786 / 1,190 | 724 / 1,128 | 513 / 632 / 770 |
+
+4 MB pieces settled 33 to 64 MB higher from 64 MB of records up, every run. Not the module: its memory past what is
+in use is not resident (a WebAssembly.Memory grown from 100 to 700 MB adds nothing to the renderer's RSS until written),
+and the 705 path keeps nothing (no prior index or retired records with no Doc built). It was format's encoding scratch
+(wasm.ts), kept between calls up to 64 MB: the drawing's read leaves it at 32 to 64 MB (the file passed to the module),
+and one value of every record, itself past 64 MB, let it go as a side effect; pieces never did, and the JavaScript heap
+stayed 68 MB bigger (262 against 194 MB at 110 MB of records). The copy now lets it go when done (format's
+letGoOfScratch, past 8 MB), in HeldMirror.open and the idle copy alike, and the renderer settles within 2 MB of the one
+value at 90 to 126 MB of records and 14 to 54 MB under it below. The module's own memory is bigger after the exports
+(770 MB at 126 MB of records: it starts smaller, and each export that needs more doubles it, where the one value's room
+was reused); it is under wasm.ts's 1 GB at every size the limit lets in. Node's process settles within 4 MB of
+the one value or lower at every size (1,373 against 1,500 MB at 126 MB of records).
+
+The lever left for the biggest drawings is a smaller need in the module (the object index's Obj trees, about 1.8 KB an
+object) or a copy made for one export and let go after it where the TypeScript is slow (the private 170 MB sample: a
+41 ms copy and 7.6 s against 11.4).
 
 **documentScripts (2026-12-14, doc_scripts.rs, op 1164).** In Rust on the held drawing, checked to the bit by
 vwxDocScriptsWasm.check.ts on 369 public drawings (two keep a script) and 120 mutations of those two (texts that are

@@ -718,6 +718,18 @@ function releaseScratch(): void {
   dv = new DataView(buf.buffer);
 }
 
+/**
+ * Lets go of the scratch the encoding keeps between calls (up to 64 MB, the size of the biggest value since) when it is
+ * past 8 MB, for a quiet moment after big calls with only small ones to come: a drawing's read passes its file to a
+ * module, and the scratch that left (32 to 64 MB for a 20 to 56 MB file) was otherwise held all session. A smaller one is
+ * kept (little to hold, and something to grow again); the next big value grows a new one.
+ */
+export function letGoOfScratch(): void {
+  if (buf.length <= 8 * 1024 * 1024) return;
+  buf = new Uint8Array(1 << 16);
+  dv = new DataView(buf.buffer);
+}
+
 /** A value as bytes, as the crates read them. */
 export function encodeValue(v: unknown): Uint8Array {
   return encodeValueAndLone(v).bytes;

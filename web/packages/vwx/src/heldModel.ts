@@ -11,7 +11,7 @@
 // longer holds (its table dropped it, or the module was renewed), or a drawing past MIRROR_MAX_BYTES makes sync answer
 // false, and the Model drops the mirror. The next routed call opens it again from the records.
 
-import { NO_WASM } from "@rodeo.build/format";
+import { letGoOfScratch, NO_WASM } from "@rodeo.build/format";
 import type { Splice } from "./splice.ts";
 import { wasm } from "./wasm.ts";
 
@@ -29,7 +29,7 @@ const VIEWPORT_IDS = 1106;
  * largest public vwx sample (vwxHeldModelWasm.check.ts prints its size).
  *
  * Measured against bigger drawings (2026-12-14, RUST-COVERAGE.md's "Big drawings and the held copy"), the limit stays:
- * what bounds it is the module's memory, not the device's. Holding a drawing takes about 1.1 times its records, its tree
+ * what bounds it is the module's memory, not the device's. Holding a drawing takes 1.1 to 1.5 times its records, its tree
  * 2.3 and its exports' index and tables 2.6 to 3, and the allocator doubles the memory at each grow, so the module stays
  * under wasm.ts's 1 GB (past which it is started afresh, losing the copy) only while that need stays under about 512 MB:
  * 150 MB of made-up records came to 694 MB after every held export, 170 MB of a private sample to 866 MB, and 300, 416
@@ -39,8 +39,18 @@ const VIEWPORT_IDS = 1106;
  */
 export const MIRROR_MAX_BYTES = 128 * 1024 * 1024;
 
-/** About how much of a drawing's records each piece HeldMirror.open sends holds. */
+/** About how much of a drawing's records each piece HeldMirror.open sends after the first holds. */
 const OPEN_STEP_BYTES = 4 * 1024 * 1024;
+/**
+ * The share of a drawing's records HeldMirror.open's first piece holds (at least OPEN_STEP_BYTES). The format crate has
+ * a call take four times its input before it starts (RESERVE_PER_BYTE), in one grow of the module's memory when it must:
+ * so a first piece of a quarter takes room for most of the copy at once, where 4 MB pieces alone grew the memory by
+ * 16 MB every few pieces, and V8 in Node answered each grow with a full collection of the heap (about 37 ms each with a
+ * 100 MB heap: 126 MB of records copied in 255 ms, against 69 with this and 126 in one call). Chromium doesn't collect
+ * there (40 ms with 4 MB pieces, 45 with this, 66 in one call). The room taken but not yet used is not in the page's
+ * resident memory.
+ */
+const OPEN_FIRST_SHARE = 0.25;
 
 /** The ids the table tells mirrors apart by (one module per page, so a counter does). */
 let nextId = 1;
@@ -122,17 +132,24 @@ export class HeldMirror {
 
   /**
    * Holds `datas` in the module under a new id, now; null when the module isn't in use, refused a piece, or the records
-   * pass MIRROR_MAX_BYTES. The records go over in pieces of about OPEN_STEP_BYTES (as `opening` sends them, one piece
-   * after another in this call), never as one value: one value of all of them was in memory five times at once (a buffer
-   * of them here, the call's encoding of it, the module's copy of that, the value it reads from it, and the records), and
-   * the module's memory never shrinks, so the copy alone left it at 3.7 times the records' size (481 MB for 110 MB of
-   * records, 561 MB for 150) where pieces leave 1.1 (127 MB, 168), and the copy is quicker in Chromium (34 ms against
-   * 119 for 110 MB). With that room taken at the copy, the first held DXF export of 150 MB of records (or PDF of 170 MB)
-   * took the module past wasm.ts's 1 GB, which started it afresh and lost the copy; in pieces both stayed under it. The
-   * module holds the same records either way.
+   * pass MIRROR_MAX_BYTES. Records of more than OPEN_STEP_BYTES go over in pieces (as `opening` sends them, one after
+   * another in this call: a first of OPEN_FIRST_SHARE of them, then pieces of about OPEN_STEP_BYTES), never as one value:
+   * one value of all of them was in memory five times at once (a buffer of them here, the call's encoding of it, the
+   * module's copy of that, the value it reads from it, and the records), and the module's memory never shrinks, so the
+   * copy alone left it at 3.7 times the records' size (481 MB for 110 MB of records) where pieces leave 1.1 to 1.5 (167),
+   * the page 885 MB resident against 668 in Chromium, and the copy is quicker there (38 ms against 70 for 110 MB). With
+   * that room taken at the copy, the first held DXF export of 150 MB of records (or PDF of 170 MB) took the module past
+   * wasm.ts's 1 GB, which started it afresh and lost the copy; in pieces both stayed under it. After every held export
+   * the module's memory is bigger in pieces (676 MB against 481 for 110 MB: the allocator doubles it when an export needs
+   * more, and one value had left room the exports reused), but the page's resident memory is the same or less (1035
+   * against 1033 MB for 110 MB of records, 538 against 592 for the Ladybug sample's 49 MB). Records of one piece go in
+   * one call (openInOne). The module holds the same records either way.
    */
   static open(datas: readonly Uint8Array[]): HeldMirror | null {
-    const opening = HeldMirror.opening(datas, OPEN_STEP_BYTES);
+    let size = 0;
+    for (const d of datas) size += d.length;
+    if (size <= OPEN_STEP_BYTES) return HeldMirror.openInOne(datas, size);
+    const opening = HeldMirror.opening(datas, OPEN_STEP_BYTES, Math.max(OPEN_STEP_BYTES, size * OPEN_FIRST_SHARE));
     if (!opening) return null;
     for (;;) {
       const m = opening.step();
@@ -145,13 +162,40 @@ export class HeldMirror {
   }
 
   /**
+   * open for records of one piece (`size` bytes, at most OPEN_STEP_BYTES): one openRecords call, as opening's one step
+   * would make it but without its machinery, which made such an open 0.1 to 0.2 ms slower (a 718-record drawing).
+   */
+  private static openInOne(datas: readonly Uint8Array[], size: number): HeldMirror | null {
+    if (!wasm.inUse()) return null;
+    const lengths = new Uint32Array(datas.length);
+    if (pieceBuffer.length < size) pieceBuffer = new Uint8Array(size);
+    const piece = pieceBuffer.subarray(0, size);
+    let p = 0;
+    for (let i = 0; i < datas.length; i++) {
+      lengths[i] = datas[i].length;
+      piece.set(datas[i], p);
+      p += datas[i].length;
+    }
+    const id = nextId++;
+    let out: unknown;
+    try {
+      out = wasm.call(OPEN_RECORDS, [id, lengths, piece]);
+    } catch {
+      out = NO_WASM;
+    }
+    if (out !== datas.length) return null;
+    letGoOfScratch();
+    return new HeldMirror(id, datas.slice(), size, datas);
+  }
+
+  /**
    * Opens a mirror of `datas` a piece at a time, for idle moments (the editor's warm-up after a drawing is shown, so no one
-   * call holds the page long): each `step()` sends records of about `stepBytes` (the first piece by openRecords, 704, each
-   * later one appended by applySplices, 705), and gives undefined while there is more to send, then the mirror, or null
+   * call holds the page long): each `step()` sends records of about `stepBytes` (the first piece by openRecords, 704, of
+   * about `firstBytes` instead when given, each later one appended by applySplices, 705), and gives undefined while there is more to send, then the mirror, or null
    * when the module refused a piece or the drawing is past MIRROR_MAX_BYTES (what it held of it is let go). `cancel()`
    * lets go of what was sent. Null when the module isn't in use.
    */
-  static opening(datas: readonly Uint8Array[], stepBytes: number): { step(): HeldMirror | null | undefined; cancel(): void } | null {
+  static opening(datas: readonly Uint8Array[], stepBytes: number, firstBytes = stepBytes): { step(): HeldMirror | null | undefined; cancel(): void } | null {
     if (!wasm.inUse()) return null;
     let size = 0;
     for (const d of datas) size += d.length;
@@ -175,7 +219,8 @@ export class HeldMirror {
       if (done) return null;
       let end = at;
       let bytes = 0;
-      while (end < list.length && (end === at || bytes + list[end].length <= stepBytes)) bytes += list[end++].length;
+      const most = at === 0 ? firstBytes : stepBytes;
+      while (end < list.length && (end === at || bytes + list[end].length <= most)) bytes += list[end++].length;
       const lengths = new Uint32Array(end - at);
       // one buffer for every piece, kept: a new one each piece (49 MB of them for the largest public sample) brought on a
       // full collection of the page's heap partway (V8 collects for about every 64 MB of buffers made), 40 ms in one step
@@ -201,6 +246,10 @@ export class HeldMirror {
       }
       if (end < list.length) return undefined;
       done = true;
+      // the copy is the last big call for a while (the rest are edits and exports, small to send): the encoding's scratch,
+      // which the drawing's read left at up to 64 MB, goes (one call of every record let go of it as a side effect, being
+      // past 64 MB itself, so pieces left the page 33 to 68 MB bigger after exports until this, for 64 to 126 MB of records)
+      letGoOfScratch();
       return new HeldMirror(id, list, size, datas);
     };
     return { step, cancel };
