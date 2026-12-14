@@ -108,6 +108,8 @@ Code: `web/packages/3dtiles/src/read.ts` (`readPnts`), shape from `web/packages/
 - **The sample licence.** The samples repo has no LICENSE file; Apache-2.0 is assumed, not verified.
 - **No `.cmpt` in the public samples.** The composite reader is checked on tiles built in code only.
 
+- **`enuMatrix` stays TypeScript (2026-12-14).** It is called once per tileset (read.ts line 613); readTiles3d, which calls it, is routed to op 0 and runs geo.rs's `enu_matrix` inside. A probe op would cost a crossing for one 4x4 matrix.
+
 ## Next
 
 1. Walk implicit tiling (`3DTILES_implicit_tiling`): fetch the 1.1 SparseImplicitOctree and SparseImplicitQuadtree samples, then read subtrees, availability and the content URI template (moves the ⬜ implicit tiling line).

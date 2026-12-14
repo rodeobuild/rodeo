@@ -147,6 +147,8 @@ Code: `web/packages/svg/src/read.ts` (`parseSvg`, `parseSvgReport`, `expandEntit
 - **nonzero clip rule is approximated.** The figures that turn one way are united, the ones that turn the other way are united, and the two are XOR'd (`nonzeroRegion`, `web/packages/emf/src/emfClip.ts`). That is exact for nested or disjoint figures and for two figures of opposite turn that overlap; three or more overlapping figures of mixed turn can differ from the winding count. No resvg file tests that case.
 - **Text in a clipPath needs glyph outlines.** A clipPath holding a text is drawn unclipped and noted; the reader has no glyph outlines to cut by. `clipping-with-complex-text-1`, `-2` and `-and-clip-rule` (93 % to 95 %) are in that group.
 
+- **`gradientPaint` stays TypeScript (2026-12-14).** It is called per filled gradient inside exportSvg's TypeScript writer, which the module replaces above its gate; op 30 writes the gradient elements in Rust. A per-paint call across the boundary costs more than the paint.
+
 ## Next
 
 1. The CSS `clip` property on an image or nested svg (`masking_clip/simple-case`): not applied, as resvg and rsvg-convert do. A cut per CSS 2.1 11.1.2 needs a public file whose reference render shows a non-empty clip rect cutting a picture or a viewport; the set has none.

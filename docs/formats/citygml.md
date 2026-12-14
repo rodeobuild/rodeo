@@ -147,6 +147,8 @@ Code: `web/packages/citygml/src/read.ts` (`colourOf`, the `surfaceDataMember` lo
 - CityJSON geographic files: the reader reads a geographic CRS's positions as latitude then longitude, as the CityGML reader does. CityJSON's own axis order for EPSG:4326 is not checked against a file; no public geographic CityJSON was found.
 - Opening cuts: a window or door modelled as a box gives its back face as a second copy of its hole and its sides as holes of no area; each hole is taken once and only with an area (a built check: a 0.1 m box window cuts one 2 m² hole). An opening is cut only from one wall polygon (a hole must lie in one polygon). `c4j-lod3-v2.gml` has triangulated walls, so 9 of its 23 windows and doors are not cut.
 
+- **`newell` and `triangulate` stay TypeScript (2026-12-14).** Both are called per ring or per surface, and the crossing costs more than the work (newell 2.2 µs a call against 0.06; triangulate 5.6 against 3.9). Their bigger callers, citygml's reader (op 0) and cityjson's reader, are in Rust. Ops 1 and 2 stay as checked probes.
+
 ## Next
 
 1. Cut openings that span several wall polygons: merge the coplanar polygons of one wall before cutting its holes, so the 9 unmatched windows of `c4j-lod3-v2.gml` are cut (line `Window, Door and openings`).
