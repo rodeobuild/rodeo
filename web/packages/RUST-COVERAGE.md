@@ -98,9 +98,9 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | alembic | `alembic` | routed | 0 | yes | FormatLib, read only. |
 | alembic | `readAbc` | routed | 0 | yes | Ogawa parts at first frame, whole read. |
 | alembic | `readAbcInfo` | routed | 1 | yes | Parts plus file facts, whole read. |
-| allplan | `allplanModel` | rust, not routed | 3 | Yes | Drawing to MeshFile; fallback only. Op 3 (2026-12-12) is checked to the bit; 132 ms against 5 on 30,000 bodies (the drawing object's copy in). |
-| allplan | `categoryOf` | rust, not routed | 4 | Yes | Per-body lookup. Op 4 checked to the bit; a crossing per call loses to a lookup. |
-| allplan | `elementType` | rust, not routed | 5 | Yes | Table lookup. Op 5 checked to the bit; 2.7 µs a call against 0.014. |
+| allplan | `allplanModel` | rust, not routed | 3 | Yes | Drawing to MeshFile; no caller in production (parseAllplan routes op 0 whole). Op 3 is checked to the bit and stays unrouted (2026-12-14): 75 ms against 3.5 on 30,000 bodies (best of 3). Taking the drawing in flat doesn't help: flattening only its faces into a Float64Array takes 3.7 ms, more than the whole TypeScript model (1.9 ms, best of 5), and the MeshFile still has to be built as objects. |
+| allplan | `categoryOf` | stays TypeScript | 4 | Yes | Per-body lookup, called per value: 0.02 µs in TypeScript against 46,480 µs a call in the module, which takes the whole drawing in each call. Not routed alone; its one big caller, allplanModel, stays TypeScript too. |
+| allplan | `elementType` | stays TypeScript | 5 | Yes | Table lookup, called per value: 0.010 µs in TypeScript against 0.82 µs a call in the module (2026-12-14; 2.7 against 0.014 on 2026-12-12). Not routed alone; its callers are TypeScript. |
 | allplan | `allplan (const)` | routed | 0 | Yes |  |
 | allplan | `parseAllplan` | routed | 0 | Yes | earcut (JS). |
 | allplan | `readAllplan` | routed | 2 | Yes |  |
