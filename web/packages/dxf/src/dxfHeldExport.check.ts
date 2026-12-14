@@ -507,7 +507,13 @@ async function timing(name: string, bytes: Uint8Array): Promise<void> {
   const b = openVwx(bytes, "b.vwx").doc as Model;
   for (const l of b.layers()) b.objects(l.id);
   gc?.();
-  warmExportDxf(b);
+  // the warm-up and the steps it answers (a drawing with Parasolid bodies not decoded yet: its index, then its 3D walk),
+  // each in its own moment as the editor runs them
+  let next = warmExportDxf(b);
+  while (next) {
+    await sleep(50);
+    next = next();
+  }
   await sleep(300);
   let t = performance.now();
   const first = exportDxfHeld(b, {});

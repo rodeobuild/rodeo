@@ -147,7 +147,7 @@ export function exportDxfPartsTs(doc: VwxDocument, opts: DxfOptions = {}): strin
 /** A document whose module can write the DXF itself (the vwx package's Model). */
 interface HoldsDxf {
   exportDxfHeld(opts: { version: string; layerIds?: readonly string[]; layersFrom: string; symbols: string }, warmOnly: boolean): { parts: string[]; notes: [string, number][] } | null;
-  warmHeldExport(kind: "pdf" | "svg" | "dxf"): void;
+  warmHeldExport(kind: "pdf" | "svg" | "dxf"): WarmStep | undefined;
 }
 
 /**
@@ -165,13 +165,18 @@ export function exportDxfHeld(doc: VwxDocument, opts: DxfOptions = {}, always = 
   return holds.exportDxfHeld({ version, layerIds: opts.layerIds, layersFrom: opts.layersFrom === "classes" ? "classes" : "layers", symbols: opts.symbols === "flat" ? "flat" : "blocks" }, !always);
 }
 
+/** One step of the warm-up, for an idle moment of its own, and the step after it (none when it was the last; Model's WarmStep). */
+export type WarmStep = () => WarmStep | undefined;
+
 /**
  * Readies the module for exportDxfParts on `doc` while the user chooses (the Export DXF and Export DWG dialogs): the
  * drawing's copy and object index made now, which exportDxfHeld's warm gate then finds built. Nothing when `doc` isn't a Model.
+ * For a drawing with Parasolid bodies the decoder may not have answered, the warm-up is steps: each answers the next, for
+ * the caller to run in a later idle moment (each no longer than the warm-up was when it handed such a drawing over).
  */
-export function warmExportDxf(doc: VwxDocument): void {
+export function warmExportDxf(doc: VwxDocument): WarmStep | undefined {
   const holds = doc as unknown as Partial<HoldsDxf>;
-  if (typeof holds.warmHeldExport === "function") holds.warmHeldExport("dxf");
+  return typeof holds.warmHeldExport === "function" ? (holds.warmHeldExport("dxf") ?? undefined) : undefined;
 }
 
 /** The file written from a gather (dxfGather.ts): the writer's answers come from the gathered data alone. */

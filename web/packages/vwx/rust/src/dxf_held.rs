@@ -10,10 +10,15 @@
 //!        `options` is DxfOptions as gatherDxf reads it: { version, layerIds|null, layersFrom, symbols } with the
 //!        version settled, and the editor's lightPlugins, turnSteps, csgLimit, xt and collation. With warmOnly, a drawing
 //!        whose object index is neither built nor patchable is handed over.
-//!   1117 exportDxfPartsQueued [heldId, units, options, warmOnly] -> [string[], [string, number][], queued[]]
+//!   1117 exportDxfPartsQueued [heldId, units, options, warmOnly, stop?] -> [string[], [string, number][], queued[]]
 //!        1115's answer and the bodies the 3D walk met that the editor's decoder has not answered (model3d_walk.rs's
 //!        queued_value), which the editor queues (queueXt) as gatherDxf's model3d() would. 1115 hands such a drawing over;
 //!        1117 writes it with those bodies' faces from their edges, as the TypeScript does until the decoder answers.
+//!        `stop` (the export dialog's warm-up, in steps, each no longer than the warm-up was when 1115 handed the drawing
+//!        over at its walk): 1 ends the call before the 3D walk when a body may wait for the decoder (may_queue), 2 at the
+//!        first walk that queues one (the layers' meshes kept); either answers [null, null, queued]. The warm-up then
+//!        builds the object index (op 1092) and walks (stop 2) in later idle moments, and the export makes the rest. With
+//!        either, a drawing with a lighting device is handed over at the gate, as before the gate looked under the device.
 //!
 //! Scope. The module answers the gather for any drawing but one with a lighting device or a light plug-in the editor
 //! registers (the gate below): the layers' and symbols' objects (model_index.rs's index and symbol_objects_of, a definition
@@ -425,6 +430,24 @@ fn placement_of(doc: &Doc, rec: Option<usize>) -> R<Option<Affine>> {
     Ok(if finite { Some(a) } else { None })
 }
 
+/// Whether the drawing has a lighting device, lit or not (the gate's test before it looked under the device). The warm-up
+/// (op 1117's stop) hands such a drawing over where it did then, at the gate: building its index or making its export in the
+/// warm-up would block the dialog longer than handing over did (a made-up drawing of 20,000 objects: 14 ms then, the index
+/// alone 24). Its export then goes to the TypeScript unless the index is built by then (the warm gate).
+fn has_device(doc: &Doc) -> R<bool> {
+    let t = &doc.tree;
+    for i in 0..t.data.len() {
+        if t.ty(i) == PLUGIN_TYPE {
+            if let Some(name) = doc.plugin_name(i)?.as_deref() {
+                if DEVICE_PLUGINS.contains(&name.to_lowercase().as_str()) {
+                    return Ok(true);
+                }
+            }
+        }
+    }
+    Ok(false)
+}
+
 /// The gate: what the module leaves to the TypeScript whatever the layers (a version it doesn't write, and a lighting device
 /// or a light plug-in the editor registers). The plug-ins' answer is kept for the light plug-ins it was asked with.
 fn gate(doc: &Doc, cache: &DxfCache, options: &Value) -> R<()> {
@@ -801,8 +824,11 @@ fn report(doc: &Doc, cache: &DxfCache, units: &str, options: &Value, three: &Hel
 ///
 /// With `queued` (op 1117), a body still queued is not handed over: it is pushed there for the editor to queue (queueXt, as
 /// gatherDxf's model3d() would queue it), and the export goes on with the body's faces from its edges, as the TypeScript's
-/// does until the decoder answers it.
-fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool, mut queued: Option<&mut Vec<Queued>>) -> R<Rc<Held3d>> {
+/// does until the decoder answers it. With `stop` too (the export dialog's warm-up), the walk stops at the first walk that
+/// queues a body (the layers', or a placed definition's), as op 1115 stops there to hand the drawing over: the layers'
+/// meshes are kept (without the definitions'), and None is answered, so the warm-up costs no more than it did when it
+/// handed over, and the export walks the rest.
+fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool, mut queued: Option<&mut Vec<Queued>>, stop: bool) -> R<Option<Rc<Held3d>>> {
     let steps = options.get("turnSteps").as_f64().ok_or_else(|| handed("the turn steps were not given"))?;
     let max = options.get("csgLimit").as_f64().ok_or_else(|| handed("the triangle limit was not given"))?;
     let xt = options.get("xt");
@@ -812,19 +838,25 @@ fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool, mut qu
         Some(t) if t.steps.to_bits() == steps.to_bits() && t.max.to_bits() == max.to_bits() && t.xt == *xt => {
             if !block_mode || t.symbols.is_some() {
                 *cache.three.borrow_mut() = Some(t.clone());
-                return Ok(t);
+                return Ok(Some(t));
             }
             t
         }
         _ => {
             let (meshes, waiting) = crate::model3d_build::model3d_walk::held_meshes(id, max, steps, xt)?;
-            if !waiting.is_empty() {
+            let some = !waiting.is_empty();
+            if some {
                 match queued.as_deref_mut() {
                     Some(q) => q.extend(waiting),
                     None => return Err(handed("a Parasolid body the editor has not answered yet")),
                 }
             }
-            Rc::new(Held3d { steps, max, xt: xt.clone(), meshes, symbols: None })
+            let base = Rc::new(Held3d { steps, max, xt: xt.clone(), meshes, symbols: None });
+            if some && stop {
+                *cache.three.borrow_mut() = Some(base);
+                return Ok(None);
+            }
+            base
         }
     };
     let built = if block_mode && base.symbols.is_none() {
@@ -840,6 +872,12 @@ fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool, mut qu
                     Some(q) => q.extend(waiting),
                     None => return Err(handed("a Parasolid body in a 3D symbol the editor has not answered yet")),
                 }
+                if stop {
+                    // the layers' meshes kept; the definitions are walked again by the export (their bodies' faces kept
+                    // in the walk's memo)
+                    *cache.three.borrow_mut() = Some(base);
+                    return Ok(None);
+                }
             }
             todo.extend(ms.iter().filter_map(|m| m.instance.as_ref().map(|i| i.symbol as u32)));
             symbols.insert(k, ms);
@@ -851,7 +889,7 @@ fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool, mut qu
         base
     };
     *cache.three.borrow_mut() = Some(built.clone());
-    Ok(built)
+    Ok(Some(built))
 }
 
 /// The drawing's lights (lights3d): the plain ones, through the design layers (held_lights.rs), kept with the drawing.
@@ -866,21 +904,53 @@ fn lights_of(id: f64, cache: &DxfCache) -> R<Rc<Vec<Value>>> {
 
 /// The parts (and the report) of exportDxfParts for the held drawing (see the module comment): op 1115.
 pub fn export_op(input: &Value) -> R<Value> {
-    export_with(input, None)
+    export_with(input, None, Stop::Never)
 }
+
+/// Where op 1117's warm-up modes end the call early (its fifth input): the export dialog's warm-up runs in steps, each no
+/// longer than the warm-up was when op 1115 handed such a drawing over at its 3D walk.
+#[derive(Clone, Copy, PartialEq)]
+enum Stop {
+    /// the export, whole
+    Never,
+    /// 1: before the 3D walk, when a body may wait for the editor's decoder (may_queue); nothing walked or written
+    BeforeWalk,
+    /// 2: at the first walk that queues a body (three_of's `stop`); the layers' meshes kept
+    AtQueue,
+}
+
+/// Whether the 3D walk may queue a body for the editor's decoder: a body (114) with a Parasolid section that the
+/// editor's answers (options.xt) don't name. More than the walk queues (a body whose edges cover its faces, or a round
+/// one, needs no answer), never less, and no walk: a scan of the records' types and the sections of the bodies.
+fn may_queue(doc: &Doc, options: &Value) -> bool {
+    let answered: HashSet<u64> = options.get("xt").as_arr().unwrap_or(&[]).iter().filter_map(|a| a.get("i").as_f64()).map(num_key).collect();
+    let t = &doc.tree;
+    (0..t.data.len()).any(|i| {
+        t.ty(i) == BODY_TYPE && !answered.contains(&num_key(i as f64)) && matches!(crate::model3d_body::section_range(t.data[i], crate::model3d_body::SEC_XT), Ok(Some(_)))
+    })
+}
+
+/// A 3D body record (BODY in model3d.ts).
+const BODY_TYPE: u32 = 114;
 
 /// Op 1117: op 1115's answer with a third entry, the bodies the 3D walk met undecoded (model3d_walk.rs's queued_value, in the
 /// order met: the layers', then each placed definition's), which the editor queues for its decoder as model3dInModule does,
 /// rather than the export being handed over for them.
 pub fn export_queued_op(input: &Value) -> R<Value> {
     let mut queued = Vec::new();
-    let out = export_with(input, Some(&mut queued))?;
+    let stop = match input.at(4).as_f64() {
+        Some(m) if m == 1.0 => Stop::BeforeWalk,
+        Some(m) if m == 2.0 => Stop::AtQueue,
+        _ => Stop::Never,
+    };
+    let out = export_with(input, Some(&mut queued), stop)?;
     let Value::Arr(mut pair) = out else { return Err(handed("the export's answer is not a pair")) };
     pair.push(Value::Arr(queued.into_iter().map(queued_value).collect()));
     Ok(Value::Arr(pair))
 }
 
-fn export_with(input: &Value, queued: Option<&mut Vec<Queued>>) -> R<Value> {
+/// `stop`: op 1117's warm-up modes (Stop): a drawing stopped early answers [null, null] (and the bodies queued so far).
+fn export_with(input: &Value, queued: Option<&mut Vec<Queued>>, stop: Stop) -> R<Value> {
     let id = input.at(0).as_f64().ok_or_else(|| handed("the held id is not a number"))?;
     let Some(units) = input.at(1).as_str().map(str::to_string) else { return Err(handed("the drawing's units were not given")) };
     let options = input.at(2);
@@ -891,16 +961,22 @@ fn export_with(input: &Value, queued: Option<&mut Vec<Queued>>) -> R<Value> {
                 return Err(handed("the module's object index of the drawing is neither built nor patchable"));
             }
             let cache = cache_of(doc);
+            if stop != Stop::Never && has_device(doc)? {
+                return Err(handed("the warm-up of a drawing with a lighting device"));
+            }
             gate(doc, &cache, options)?;
             // a layer id the drawing doesn't have: findLayer's error now, before the 3D model is built
             if matches!(options.get("layerIds"), Value::Arr(_)) {
                 let lists = model_gather::lists(doc).map_err(|e| list_error(&e, "the layers and classes"))?;
                 picked_layers(&lists.0, options.get("layerIds"))?;
             }
-            Ok(cache)
+            Ok(if stop == Stop::BeforeWalk && may_queue(doc, options) { None } else { Some(cache) })
         })?;
+        let Some(cache) = cache else { return Ok(Value::Arr(vec![Value::Null, Value::Null])) };
         let block_mode = options.get("symbols").as_str().unwrap_or("blocks") == "blocks";
-        let three = three_of(id, &cache, options, block_mode, queued)?;
+        let Some(three) = three_of(id, &cache, options, block_mode, queued, stop != Stop::Never)? else {
+            return Ok(Value::Arr(vec![Value::Null, Value::Null]));
+        };
         let lights = lights_of(id, &cache)?;
         with_doc(id, |doc| {
             // the same Doc the cache was read from (nothing between the calls changes the records)

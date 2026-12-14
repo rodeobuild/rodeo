@@ -4271,15 +4271,21 @@ function applyTurnSteps(): boolean {
  * Readies vwx.wasm for an export of `session`'s drawing once the dialog asking its options has painted (warmExportPdf,
  * warmExportSvg): its object index built while the user chooses, so the export that follows is made in the module from
  * the first. The drawing as the export sees it (withoutHidden), so one with hidden objects, which the TypeScript makes,
- * isn't warmed.
+ * isn't warmed. A warm-up that answers a next step (warmExportDxf, for a drawing with Parasolid bodies the decoder may not
+ * have answered) has each run after the next paint, so none blocks longer than the warm-up did before it was split.
  */
-function warmWhileAsking(session: EditSession, warm: (doc: VwxDocument) => void): void {
-  void nextPaint().then(() => {
-    if (store.session !== session) return;
-    try {
-      warm(withoutHidden(session.doc));
-    } catch {
-      // the export is made in the TypeScript, as without this
-    }
-  });
+function warmWhileAsking(session: EditSession, warm: (doc: VwxDocument) => unknown): void {
+  const step = (run: () => unknown): void => {
+    void nextPaint().then(() => {
+      if (store.session !== session) return;
+      let next: unknown;
+      try {
+        next = run();
+      } catch {
+        // the export is made in the TypeScript, as without this
+      }
+      if (typeof next === "function") step(next as () => unknown);
+    });
+  };
+  step(() => warm(withoutHidden(session.doc)));
 }

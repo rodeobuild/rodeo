@@ -100,7 +100,7 @@
 //! 1113 exportPdf [held, units, opts]   write.ts's exportPdf from the held drawing, see pdf_write/gather.rs
 //! 1114 exportSvgParts [held, units, layerIds, warmOnly]   the svg package's exportSvgParts from the held drawing, see svg_held.rs
 //! 1115 exportDxfParts [held, units, options, warmOnly]   the dxf package's exportDxfParts from the held drawing (phase 1), see dxf_held.rs
-//! 1117 exportDxfPartsQueued [held, units, options, warmOnly]   1115's answer and the bodies its 3D walk met undecoded, for the editor to queue, see dxf_held.rs
+//! 1117 exportDxfPartsQueued [held, units, options, warmOnly, stop?]   1115's answer and the bodies its 3D walk met undecoded, for the editor to queue, see dxf_held.rs
 //! 1116 layersPage [held, units, layerIds, scale, warmOnly]   the pdf package's layersPage (the Export EPSF and metafile page) from the held drawing, see pdf_write/gather.rs
 //! 1090 objects [held, layer, units?]     model.ts's object index (slices 13g, 13h), see model_index.rs
 //! 1091 info_ [held, rec, id, layer, parent, shape, m]  model.ts's info_ (slice 13g), see model_index.rs

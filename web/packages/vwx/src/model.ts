@@ -802,6 +802,10 @@ const EXPORT_SVG_OP = 1114;
 /** dxf_held.rs's exportDxfParts operation (the dxf package's exportDxfParts on a held drawing, phase 1). */
 /** dxf_held.rs's op 1117: op 1115's export, with the bodies its 3D walk met undecoded for the editor to queue */
 const EXPORT_DXF_OP = 1117;
+/** model_index.rs's op 1092: builds and keeps the object index of every layer of a held drawing, answering its counts */
+const INDEX_COUNTS_OP = 1092;
+/** One step of an export's warm-up, for an idle moment of its own, and the step after it (none when it was the last). */
+export type WarmStep = () => WarmStep | undefined;
 /** pdf_write/gather.rs's layersPage operation (the pdf package's layersPage, the Export EPSF and metafile page, on a held drawing). */
 const LAYERS_PAGE_OP = 1116;
 /**
@@ -2379,8 +2383,9 @@ export class Model implements VwxDocument {
    * page's first call (a first call came 0.5 to 1.6 ms slower than a warm one on public samples without them).
    * Nothing when there is no module or copy, or what exportPdfHeld turns away (an open symbol definition or viewport
    * annotations, no units); what the module hands over is dropped too. Edits after it patch the index or let it go.
+   * Answers a next step when there is one, for the caller to run in a later idle moment (DXF, below).
    */
-  warmHeldExport(kind: "pdf" | "svg" | "page" | "dxf"): void {
+  warmHeldExport(kind: "pdf" | "svg" | "page" | "dxf"): WarmStep | undefined {
     if (this.openDef !== null || this.openAnno !== null) return;
     const units = this.info.units;
     if (typeof units !== "string" || !wasm.inUse()) return;
@@ -2392,14 +2397,35 @@ export class Model implements VwxDocument {
     // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
     // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
     // the resource list (this.resources(), which the collation ranks read) is built here too, so the first export does not build it
-    // the bodies its 3D walk meets undecoded are queued here (op 1117), so a drawing with Parasolid bodies the decoder has not
-    // answered builds its index and 3D model now as well, rather than handing the warm-up over before either is made
+    // A drawing with a body the decoder may not have answered (a Parasolid section) is warmed in steps, each no longer than
+    // the warm-up was when it handed such a drawing over at its 3D walk: this call ends before the walk (op 1117's stop 1),
+    // the next step (a later idle moment) builds the object index (op 1092), which the export's warm gate needs, and the
+    // one after walks the layers' 3D (stop 2: ended at the first walk that queues a body, its bodies queued here); the
+    // export makes the rest. Bedlam v2: 22, 22 and 88 ms, against 113 when it was handed over (the same run), and 466 with the whole export
+    // made in one call. A drawing with a lighting device is handed over at the gate, as before the gate looked under the
+    // device (its index alone can take longer than handing over did).
     else if (kind === "dxf") {
-      const out = held.read(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false] as never);
-      if (out !== NO_WASM) this.queueWalked((out as [string[], [string, number][], WalkQueued[]])[2]);
+      const call = (stop: 1 | 2): boolean => {
+        if (this.mirror !== held || !wasm.inUse()) return false;
+        const out = held.read(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false, stop] as never);
+        if (out === NO_WASM) return false;
+        const [parts, , queued] = out as [string[] | null, [string, number][] | null, WalkQueued[]];
+        this.queueWalked(queued);
+        return parts === null;
+      };
+      if (!call(1)) return undefined;
+      return () => {
+        if (this.mirror !== held || !wasm.inUse()) return undefined;
+        held.read(INDEX_COUNTS_OP, [held.id, units] as never);
+        return () => {
+          call(2);
+          return undefined;
+        };
+      };
     }
     else if (kind === "svg") held.read(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
     else held.read(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
+    return undefined;
   }
 
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {
