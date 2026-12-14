@@ -144,6 +144,7 @@ pub mod geometry;
 pub mod geom;
 pub mod held;
 pub mod held_doc;
+pub mod held_lights;
 pub mod hatch_lines;
 pub mod holes;
 pub mod index_helpers;

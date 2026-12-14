@@ -54,53 +54,29 @@ const CLASS_AT: usize = 0x20;
 const COLOUR_RANGE: u32 = 258;
 /// The versions the writer writes (DXF_VERSIONS in dxfGather.ts).
 const VERSIONS: [&str; 7] = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"];
-/// Record types the module doesn't answer for yet: a light (81) is the light readers' (lights3d), so a drawing with one, in its
-/// layers or in a symbol definition, is handed to the TypeScript. The 3D records (the locus 9, the poly-3D 25, the extrusion 24,
-/// sweep 34, multi-extrusion 38, mesh 40 and its faces 41, wall 68, slab 71, roof 83, solid addition 84, body 114) are the
-/// walk's own (model3d_walk.rs, held_meshes): a drawing with them is answered. A plug-in (86) is gated only when it is a site
-/// model or a light, or holds a light (see plugin_gated).
-const GATED_TYPES: [u32; 1] = [81];
-/// PLUGIN (86): a plug-in object. A site model (DTM6) builds its terrain, and a light the TypeScript registers (its name comes
-/// in the options as lightPlugins) builds a light; any other plug-in builds 3D only through a gated record under it.
+/// PLUGIN (86): a plug-in object. A site model (DTM6) builds its terrain, a lighting device (lightingDevice.ts) builds its
+/// light from its parameters, and a light the TypeScript registers (its name comes in the options as lightPlugins) builds a
+/// light; these are gated. Any other plug-in holds its lights as the walk finds them (held_lights.rs), and a LIGHT (81)
+/// record is held_lights.rs's own.
 const PLUGIN_TYPE: u32 = 86;
 const SITE_MODEL: &str = "DTM6";
+/// The lighting devices' plug-in names, lower case (lightingDevice.ts's DEVICE_PLUGINS).
+const DEVICE_PLUGINS: [&str; 3] = ["lighting device", "light instrument", "lighting instrument"];
 
-/// Whether a record under `i` is one of GATED_TYPES, at any depth (a plug-in's 3D parts are under it).
-fn has_gated_under(t: &Tree, i: usize) -> bool {
-    t.children(i).iter().any(|&c| GATED_TYPES.contains(&t.ty(c)) || has_gated_under(t, c))
-}
-
-/// Whether the plug-in object `i` can build 3D or a light (see PLUGIN_TYPE).
-fn plugin_gated(doc: &Doc, i: usize, light_plugins: &[String]) -> R<bool> {
+/// Why plugin `i` is gated, as the hand-over's reason, or None when it is not.
+fn plugin_reason_of(doc: &Doc, i: usize, light_plugins: &[String]) -> R<Option<String>> {
     let name = doc.plugin_name(i)?;
-    if let Some(name) = name.as_deref() {
-        if name == SITE_MODEL || light_plugins.iter().any(|p| p == name) {
-            return Ok(true);
-        }
+    let Some(name) = name.as_deref() else { return Ok(None) };
+    if name == SITE_MODEL {
+        return Ok(Some(format!("plug-in {SITE_MODEL} (a site model)")));
     }
-    Ok(has_gated_under(&doc.tree, i))
-}
-
-/// Why plugin_gated holds for plug-in `i`, as the hand-over's reason: a site model, a light, or the first gated record under it.
-fn plugin_reason(doc: &Doc, i: usize, light_plugins: &[String]) -> R<String> {
-    let name = doc.plugin_name(i)?;
-    if let Some(name) = name.as_deref() {
-        if name == SITE_MODEL {
-            return Ok(format!("plug-in {SITE_MODEL} (a site model)"));
-        }
-        if light_plugins.iter().any(|p| p == name) {
-            return Ok("plug-in light".to_string());
-        }
+    if light_plugins.iter().any(|p| p == name) {
+        return Ok(Some("plug-in light".to_string()));
     }
-    let t = &doc.tree;
-    let mut stack: Vec<usize> = t.children(i).to_vec();
-    while let Some(c) = stack.pop() {
-        if GATED_TYPES.contains(&t.ty(c)) {
-            return Ok(format!("plug-in holding record type {}", t.ty(c)));
-        }
-        stack.extend_from_slice(t.children(c));
+    if DEVICE_PLUGINS.contains(&name.to_lowercase().as_str()) {
+        return Ok(Some("lighting device".to_string()));
     }
-    Ok("plug-in".to_string())
+    Ok(None)
 }
 
 /// The sheet layer kind (LayerInfo.kind), for which the gather lists the viewports.
@@ -238,11 +214,9 @@ fn gate(doc: &Doc, options: &Value) -> R<()> {
     };
     for i in 0..t.data.len() {
         if t.ty(i) == PLUGIN_TYPE {
-            if plugin_gated(doc, i, &light_plugins)? {
-                return Err(handed(&plugin_reason(doc, i, &light_plugins)?));
+            if let Some(reason) = plugin_reason_of(doc, i, &light_plugins)? {
+                return Err(handed(&reason));
             }
-        } else if GATED_TYPES.contains(&t.ty(i)) {
-            return Err(handed(&format!("record type {} builds a light", t.ty(i))));
         }
     }
     Ok(())
@@ -413,7 +387,7 @@ fn class_index_of(doc: &Doc, i: usize) -> u32 {
     u32::from_le_bytes([d[CLASS_AT], d[CLASS_AT + 1], d[CLASS_AT + 2], d[CLASS_AT + 3]])
 }
 
-fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: BTreeMap<u32, Vec<Mesh>>) -> R<Value> {
+fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: BTreeMap<u32, Vec<Mesh>>, lights: Vec<Value>) -> R<Value> {
     let version = options.get("version").as_str().ok_or_else(|| handed("the version is not a string"))?;
     let t = &doc.tree;
 
@@ -593,7 +567,7 @@ fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: B
         .set("placements", Value::Arr(Vec::new()))
         .set("dimensionsKnown", true)
         .set("dimensions", Value::Arr(dimensions))
-        .set("lights", Value::Arr(Vec::new()))
+        .set("lights", Value::Arr(lights))
         .set("viewports", Value::Arr(viewports))
         .set("viewportInfo", Value::Arr(viewport_info))
         .set("model", model)
@@ -635,6 +609,8 @@ pub fn export_op(input: &Value) -> R<Value> {
         if !queued.is_empty() {
             return Err(handed("a Parasolid body the editor has not answered yet"));
         }
+        // the drawing's lights (lights3d): the plain ones, through the design layers (held_lights.rs)
+        let lights = crate::model3d_build::model3d_walk::held_lights(id)?;
         // block mode: the definitions the layers' meshes place, and those they place in turn (symbolOf's order is made in
         // model_of, from these meshes), each walked once as buildSymbolModel3d walks it. Outside the drawing's cache.
         let mut symbols: BTreeMap<u32, Vec<Mesh>> = BTreeMap::new();
@@ -652,6 +628,6 @@ pub fn export_op(input: &Value) -> R<Value> {
                 symbols.insert(k, ms);
             }
         }
-        with_doc(id, |doc| report(doc, &units, &options, meshes, symbols))
+        with_doc(id, |doc| report(doc, &units, &options, meshes, symbols, lights))
     })
 }

@@ -22,7 +22,7 @@ import { csgLimit } from "@rodeo.build/vwx/csg";
 import { collationRanksOf } from "@rodeo.build/vwx/resources";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import type { Model } from "@rodeo.build/vwx/model";
-import type { EditSession } from "@rodeo.build/vwx/types";
+import type { EditSession, PluginFieldSpec } from "@rodeo.build/vwx/types";
 import { DXF_VERSIONS, type DxfOptions } from "./dxfGather.ts";
 import { exportDxfHeld, exportDxfPartsTs, warmExportDxf } from "./write.ts";
 
@@ -205,6 +205,59 @@ function addSymbols(s: EditSession, seed: number): void {
   }
 }
 
+/** Lights the drawing places: plain LIGHT objects on its layer (the module writes them), one in a symbol placed twice (the
+ * writer leaves that out and says so), and in one drawing in five, a lighting device (a plug-in, which the module hands over). */
+function addLights(s: EditSession, seed: number): void {
+  const r = rng(seed * 11 + 5);
+  const layer = s.doc.layers()[0]!.id;
+  const kinds = ["directional", "point", "spot"] as const;
+  const one = (): string => {
+    const light = kinds[Math.floor(r() * kinds.length)]!;
+    const id = s.addObject(layer, { kind: "light", at: { x: (r() - 0.5) * 2000, y: (r() - 0.5) * 2000 }, z: 500 + r() * 3000, light, direction: [r() - 0.5, r() - 0.5, -1 - r()] });
+    if (r() < 0.6) {
+      const spread = 0.2 + r() * 1.2;
+      s.setLight(id, { color: pickOf(r, ["#ff8000", "#ffffff", "#00ff40"]), brightness: r() * 3, ...(light === "spot" ? { spread, beam: spread * r() } : {}) });
+    }
+    return id;
+  };
+  const count = 1 + Math.floor(r() * 4);
+  for (let k = 0; k < count; k++) one();
+  if (seed % 3 === 1) {
+    // a light inside a symbol, placed twice
+    const inside = one();
+    try {
+      s.createSymbol([inside], `Lit ${seed}`);
+      const index = s.doc.symbolDefs().find((d) => d.name === `Lit ${seed}`)?.index;
+      if (index !== undefined) {
+        s.insertSymbol(layer, index, { x: 100, y: 200 });
+        s.insertSymbol(layer, index, { x: -300, y: 50 });
+      }
+    } catch {
+      // a light createSymbol refuses: left as it is
+    }
+  }
+  if (seed % 5 === 2) {
+    // a lighting device (lightingDevice.ts): its light is read from its parameters, so the module hands the drawing over
+    const device: readonly PluginFieldSpec[] = [
+      { name: "Light On", type: 2, value: true },
+      { name: "RGBColor", type: 4, value: "65535,32896,0" },
+      { name: "Brightness", type: 7, value: 1 },
+      { name: "Field Angle", type: 7, value: 45 },
+      { name: "Beam Angle", type: 7, value: 4 },
+      { name: "Pan", type: 7, value: 30 },
+      { name: "Tilt", type: 7, value: 20 },
+      { name: "Invert pan", type: 2, value: false },
+      { name: "Invert tilt", type: 2, value: false },
+      { name: "Lit Fog", type: 2, value: false },
+    ];
+    try {
+      s.addPluginObject(layer, "Lighting Device", device, { "Light On": true, Pan: 30, Tilt: 20 }, { x: 400, y: -600 }, 0);
+    } catch {
+      // a device addPluginObject refuses: left out
+    }
+  }
+}
+
 function pickOf<T>(r: () => number, xs: readonly T[]): T {
   return xs[Math.floor(r() * xs.length)]!;
 }
@@ -215,6 +268,8 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   const s = madeUp(seed, 60 + seed * 7);
   // two seeds in three also carry symbols: definitions with text and rectangles, nested ones, and their instances
   if (seed % 3 !== 0) addSymbols(s, seed);
+  // every drawing places lights (addLights): the module writes its plain ones, and a lighting device sends it to the TypeScript
+  addLights(s, seed);
   const doc = s.doc as Model;
   for (const l of doc.layers()) doc.objects(l.id);
   sameAll(`made-up ${seed}`, doc, DXF_VERSIONS);

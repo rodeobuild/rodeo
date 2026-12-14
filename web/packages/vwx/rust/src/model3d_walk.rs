@@ -1763,6 +1763,11 @@ pub(crate) fn held_symbol_meshes(id: f64, index: u32, max: f64, steps: f64, answ
     built
 }
 
+/// The lights of the held drawing `id` (lights3d's list, as held_lights.rs reads it), in design-layer order.
+pub(crate) fn held_lights(id: f64) -> R<Vec<Value>> {
+    with_walk_doc(id, |doc, _| crate::held_lights::lights_of(doc))
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = num_arg(input, 0, "the held id")?;
     match op {
