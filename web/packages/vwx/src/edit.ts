@@ -258,7 +258,9 @@ import type {
   ViewportEntry,
   WallTemplate,
 } from "./types.ts";
-import { anyHeld, expandRecords } from "./held.ts";
+import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
 
 interface Step {
@@ -10302,11 +10304,54 @@ export function clipboardHolds(data: ClipboardData): boolean {
 
 /** A copy with the held parts in it put back (held.ts), for a copy that leaves this window. */
 export async function expandClipboard(data: ClipboardData): Promise<ClipboardData> {
+  return expandWith(data, (x, part) => {
+    const text = wasm.call(PUT_BACK_OP, [x.before, part, x.after]);
+    return text === NO_WASM ? null : (text as string);
+  });
+}
+
+/** expandClipboard read here, all of it (what the module is checked and timed against). */
+async function expandHere(data: ClipboardData): Promise<ClipboardData> {
   const records = data.records.map((r) => fromBase64(r.data));
   if (!anyHeld(records)) return data;
   const full = await expandRecords(records);
   return { ...data, records: data.records.map((r, i) => (full[i] === records[i] ? r : { ...r, data: toBase64(full[i]) })) };
 }
+
+/** vwx.wasm's expandClipboard (clipboard.rs): the copied records' held parts (1167, checked, not used), a record put back (1168). */
+const PUT_BACK_OP = 1168;
+
+/**
+ * expandClipboard with each held record's text made by `putBack` from its bytes before the token (its size and a
+ * body's sections moved, expansion's), the part and its bytes after; made here where `putBack` gives null. The records
+ * are read and their parts found here, as expandHere does, so that a damaged copy throws as it does there.
+ */
+async function expandWith(data: ClipboardData, putBack: (x: ReturnType<typeof expansion>, part: Uint8Array) => string | null): Promise<ClipboardData> {
+  const records = data.records.map((r) => fromBase64(r.data));
+  if (!anyHeld(records)) return data;
+  const texts = await Promise.all(
+    records.map(async (d) => {
+      const part = heldPart(d);
+      if (!part) return null;
+      const x = expansion(d, part);
+      const bytes = await x.entry.read();
+      const text = putBack(x, bytes);
+      if (text !== null) return text;
+      const out = new Uint8Array(x.size);
+      out.set(x.before);
+      out.set(bytes, x.before.length);
+      out.set(x.after, x.before.length + x.entry.length);
+      return toBase64(out);
+    }),
+  );
+  return { ...data, records: data.records.map((r, i) => (texts[i] === null ? r : { ...r, data: texts[i] })) };
+}
+
+/** For the checks: expandClipboard read here, and with the module's put-back strict (a hand-off throws). */
+export const clipboardFlat = {
+  expandHere,
+  expandStrict: (data: ClipboardData): Promise<ClipboardData> => expandWith(data, (x, part) => wasm.strict(PUT_BACK_OP, [x.before, part, x.after]) as string),
+};
 
 export function toBase64(d: Uint8Array): string {
   let s = "";

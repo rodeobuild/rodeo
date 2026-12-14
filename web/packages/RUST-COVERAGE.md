@@ -577,9 +577,33 @@ The session's name and template work moves to the first edit (about 8 ms on bedl
 an open that is read and never edited is 9 to 51 ms faster on the drawings of 6 MB and more (1 ms on the small one), and
 an open followed by an edit costs about the same as before. No first-redraw read got slower beyond the noise above.
 
-**TypeScript-only exports with no Rust:** the clipboard (`expandClipboard`, `clipboardHolds`) and the held images
-(`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`, `FileStream`, which are async or streamed). None of them
-runs on open, on a redraw or on an edit.
+**TypeScript-only exports with no Rust:** the held images (`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`,
+`FileStream`, which are async or streamed and read the file). None of them runs on open, on a redraw or on an edit.
+
+**The clipboard (2026-12-14, clipboard.rs ops 1167 and 1168, edit_solids.rs op 904).** expandClipboard puts the parts
+of a big drawing left in its file back into a copy that leaves the window. Its records are still decoded and their parts
+found in TypeScript (so a damaged copy throws as before, and a copy that holds nothing costs what it did), the parts are
+read from the file in TypeScript (async), and each record that held one is put back and written as base64 by the module
+(1168). Op 1167 finds the parts from the copy's text in Rust and op 904 is clipboardHolds; both are checked but not
+used, because sending every record's text into the module costs more than the TypeScript's whole scan. All are checked
+to the bit by vwxClipboardWasm.check.ts on copies of every top-level object of 296 public drawings opened with parts held
+(from 128 bytes and from the app's 64 KB: 592 copies, 611,616 records, 2,668 holding parts) and on 480 seeded mutations
+(damaged, cut, spaced or unpadded base64; tokens naming no entry, the wrong length or table; moved section offsets;
+sizes). The same check times fresh processes (first call the median of three, warm the best) and fails if the routed
+expandClipboard loses on a copy holding parts. Times in ms:
+
+| Copy | read | TypeScript first / warm | module first / warm |
+|---|---|---|---|
+| 12,250 records, 6.4 MB of text, 3 parts held | expandClipboard (routed) | 42.2 / 33.5 | 20.1 / 15.7 |
+| 10 records, 36 KB, 1 part held | expandClipboard (routed) | 6.66 / 3.44 | 2.00 / 0.55 |
+| 1,602 records, 6.8 MB, 22 parts held | expandClipboard (routed) | 464.9 / 413.2 | 82.2 / 75.9 |
+| 146,155 records, 63 MB, none held | expandClipboard (same code both sides) | 109.2 / 110.4 | 110.4 / 112.2 |
+| 12,250 records, 3 parts held | clipboardHolds (op 904, not routed) | 6.81 / 5.44 | 21.5 / 15.3 |
+| 146,155 records, none held | clipboardHolds (op 904, not routed) | 22.1 / 19.5 | 138.6 / 59.4 |
+
+The put-back wins because the TypeScript's toBase64 (String.fromCharCode in 32 KB pieces, then btoa) is slow on a part
+of megabytes. A browser's btoa may be quicker than Node's, so the gain there may be smaller. With nothing held, the two
+sides run the same TypeScript, and the difference in the table is noise between processes.
 
 **Marionette (2026-12-14, marionette.rs, ops 1160 to 1163).** The four network reads are in Rust, read from the held
 drawing, their answers flat (string table, typed arrays) and made into the same objects in marionette.ts; checked to the
@@ -631,12 +655,12 @@ plainWallSize of a three-layer id 0.12 ms and 1.17 µs against 1.9 ms and 3.9 µ
 | Export | Status | Ops naming it | Pure? | Lines reached | Notes |
 |---|---|---|---|---|---|
 | `arcBounds` | rust, not routed | 219 | yes | 51 |  |
-| `clipboardHolds` | TypeScript only |  | yes | 93 |  |
+| `clipboardHolds` | rust, not routed | 904 | yes | 93 | sending the text costs more than the scan |
 | `companionUnits` | rust, not routed | 1165 | yes | 58 | TypeScript wins every call |
 | `deflateChunks` | routed |  | yes | 127 |  |
 | `documentScripts` | rust, not routed | 1164 | yes | 238 | TypeScript wins every call |
 | `drawsPen` | rust, not routed |  | yes | 17 |  |
-| `expandClipboard` | TypeScript only |  | yes | 229 | async |
+| `expandClipboard` | routed | 1167, 1168 | yes | 229 | async; the put-back (1168) routed, 1167 not |
 | `fieldKind` | rust, not routed | 167 | yes | 44 |  |
 | `FileStream` | TypeScript only |  | yes | 133 |  |
 | `filletArcs` | rust, not routed | 233 | yes | 48 |  |
