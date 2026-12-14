@@ -1,15 +1,16 @@
-// Checks exportDxfParts made by vwx.wasm from its own copy of the drawing (vwx/rust/src/dxf_held.rs, operation 1115,
-// Model.exportDxfHeld) against exportDxfPartsTs (gatherDxf then dxfFromGather), part for part and count for count.
+// Checks exportDxfParts made by vwx.wasm from its own copy of the drawing (vwx/rust/src/dxf_held.rs, operation 1117,
+// Model.exportDxfHeld, which queues the Parasolid bodies the module met undecoded) against exportDxfPartsTs (gatherDxf then dxfFromGather), part for part and count for count.
 // Run from web/:
 //   node --expose-gc --import tsx packages/dxf/src/dxfHeldExport.check.ts
 // Made-up drawings (lines, rectangles, polygons, arcs, text in many scripts, pictures, every colour and fill), each
 // written with the versions, layer lists (every layer, reversed with a repeat, none, an unknown one), layersFrom
 // "classes" and symbols "flat" (and "blocks"), then edited and written again; one in four holds an empty site model. Then
 // site models with terrain: the public sample that has one (a DTM6 plug-in), as it is and edited (a copy pasted and turned,
-// another made a symbol and placed). Then the Vectorworks samples under ~/Desktop/openvwx-scratch/version-samples (vwx
+// another made a symbol and placed). Then drawings whose layer, class and symbol names are in many scripts and differ only
+// in case (the taken set's lower case). Then the Vectorworks samples under ~/Desktop/openvwx-scratch/version-samples (vwx
 // and vwx-rosetta, every DXF_HELD_STRIDE-th file, default 1); one with a site model must route. A difference
 // is a failure; a hand-over (the TypeScript writes it: symbol definitions, 3D, lights, or an index the module doesn't
-// hold ready) is counted. Timed: each public sample and made-up drawings of 300 to 100,000 objects: the TypeScript (its
+// hold ready) is counted, and every hand-over is listed by its reason (with DXF_HELD_WHO set, the drawings of each). Timed: each public sample and made-up drawings of 300 to 100,000 objects: the TypeScript (its
 // object index built, as the editor's is) and its first call on a fresh document, the module's first call right after
 // warmExportDxf (the dialog open), and the module warm.
 
@@ -25,7 +26,7 @@ import { collationRanksOf } from "@rodeo.build/vwx/resources";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import type { Model } from "@rodeo.build/vwx/model";
 import type { EditSession, PluginFieldSpec } from "@rodeo.build/vwx/types";
-import { DXF_VERSIONS, type DxfOptions } from "./dxfGather.ts";
+import { DXF_DEFAULT, DXF_VERSIONS, type DxfOptions } from "./dxfGather.ts";
 import { exportDxfHeld, exportDxfPartsTs, warmExportDxf } from "./write.ts";
 
 /** A site model's plug-in name. */
@@ -43,6 +44,8 @@ let siteHanded = 0;
 let siteNow = false;
 let routedPublic = 0;
 const reasons = new Map<string, number>();
+/** Every hand-over of the compared exports by its reason: how many exports, and which drawings (by the name `same` was given, its first word or two). */
+const handedBy = new Map<string, { exports: number; drawings: Set<string> }>();
 
 /**
  * Why the module hands `doc` over with `opts` (the hand-over's text, without its marker), or null when it routes. The module's
@@ -54,7 +57,7 @@ function routeReason(doc: Model, opts: DxfOptions): string | null {
   if (!held || typeof units !== "string") return "no held copy or units";
   const options = { version: opts.version ?? "r12", layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom ?? "layers", symbols: opts.symbols ?? "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(doc), collation: collationRanksOf(doc.resources()) };
   try {
-    wasm.strict(1115 as never, [held.id, units, options, false] as never);
+    wasm.strict(1117 as never, [held.id, units, options, false] as never);
     return null;
   } catch (e) {
     if (e instanceof HandedToTypeScript) return e.message.replace(/^\u0000typescript\u0000/, "");
@@ -83,6 +86,12 @@ function firstDiff(a: string, b: string): string {
   return `at ${i} of ${a.length}/${b.length}: ${JSON.stringify(a.slice(Math.max(0, i - 60), i + 60))} against ${JSON.stringify(b.slice(Math.max(0, i - 60), i + 60))}`;
 }
 
+/** The drawing a `same` name speaks of: a sample's folder and file, or a made-up drawing's seed (the option set dropped). */
+function drawingOf(what: string): string {
+  const m = /^(made-up \d+|names \d+|site model)/.exec(what);
+  return m ? m[1]! : what.split(" ")[0]!;
+}
+
 /** Both ways on one drawing and option set. `always` sends the held route whatever the index's state (the check's job). */
 function same(what: string, doc: Model, opts: DxfOptions): void {
   const want = viaTs(doc, opts);
@@ -90,12 +99,23 @@ function same(what: string, doc: Model, opts: DxfOptions): void {
   try {
     got = exportDxfHeld(doc, opts, true);
   } catch (e) {
+    // the module's error must be the TypeScript's own (findLayer's for a layer the drawing doesn't have)
+    if ("error" in want && want.error === (e as Error).message) {
+      compared++;
+      if (siteNow) siteCompared++;
+      return;
+    }
     fail(`${what}: the module threw ${(e as Error).message}${"error" in want ? ` (the TypeScript: ${want.error})` : ""}`);
     return;
   }
   if (got === null) {
     handed++;
     if (siteNow) siteHanded++;
+    const reason = routeReason(doc, { ...opts, version: opts.version ?? DXF_DEFAULT }) ?? "routes when asked again";
+    const by = handedBy.get(reason) ?? { exports: 0, drawings: new Set<string>() };
+    by.exports++;
+    by.drawings.add(drawingOf(what));
+    handedBy.set(reason, by);
     return;
   }
   if ("error" in want) {
@@ -220,7 +240,8 @@ function addSymbols(s: EditSession, seed: number): void {
 }
 
 /** Lights the drawing places: plain LIGHT objects on its layer (the module writes them), one in a symbol placed twice (the
- * writer leaves that out and says so), and in one drawing in five, a lighting device (a plug-in, which the module hands over). */
+ * writer leaves that out and says so), and in one drawing in five, a lighting device (a plug-in with no light object under it, which gives no light either way, so the module writes it; one
+ * that holds a light the module hands over). */
 function addLights(s: EditSession, seed: number): void {
   const r = rng(seed * 11 + 5);
   const layer = s.doc.layers()[0]!.id;
@@ -251,7 +272,7 @@ function addLights(s: EditSession, seed: number): void {
     }
   }
   if (seed % 5 === 2) {
-    // a lighting device (lightingDevice.ts): its light is read from its parameters, so the module hands the drawing over
+    // a lighting device (lightingDevice.ts) with no light object in it: buildLights3d finds no light under it, nor does the module
     const device: readonly PluginFieldSpec[] = [
       { name: "Light On", type: 2, value: true },
       { name: "RGBColor", type: 4, value: "65535,32896,0" },
@@ -296,7 +317,7 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   const s = madeUp(seed, 60 + seed * 7);
   // two seeds in three also carry symbols: definitions with text and rectangles, nested ones, and their instances
   if (seed % 3 !== 0) addSymbols(s, seed);
-  // every drawing places lights (addLights): the module writes its plain ones, and a lighting device sends it to the TypeScript
+  // every drawing places lights (addLights): the module writes its plain ones and passes a lighting device with no light in it, as the TypeScript does
   addLights(s, seed);
   // one drawing in four holds an empty site model (the module writes it as the TypeScript does: no terrain)
   if (seed % 4 === 3) addEmptySiteModel(s, seed);
@@ -310,6 +331,46 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   siteNow = false;
 }
 console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings, ${variants(madeUp(1, 1).doc as Model, ["r12"]).length} option sets each`);
+
+// ---- names in many scripts ---------------------------------------------------------------------------------------
+
+// Layer, class and symbol names whose lower case the taken set compares (modernName's toLowerCase): Latin-1, Greek with a
+// final sigma (ΟΔΟΣ and οδος), Turkish dotted I, Cyrillic, Japanese, a title-case digraph, and pairs that differ only in
+// case, so the _2 suffix is found as the TypeScript finds it; the last drawing holds a letter whose case mapping is recent
+// (Latin Extended-D), which the module hands over.
+const NAME_SETS: string[][] = [
+  ["Café", "CAFÉ", "Straße", "STRASSE", "Ωμέγα", "ΩΜΈΓΑ"],
+  ["ΟΔΟΣ", "οδος", "ΟΔΟΣ Α", "οδοσ α", "Σ", "σ"],
+  ["İstanbul", "i̇stanbul", "Лестница", "ЛЕСТНИЦА", "トイレ", "厕所", "ǅemal", "ǆemal"],
+  ["Ꟊ plan", "ꟊ plan"],
+];
+before = failures;
+let nameDrawings = 0;
+for (const [k, names] of NAME_SETS.entries()) {
+  const s = openVwx(blankDrawing("mm"), `names-${k}.vwx`);
+  const first = s.doc.layers()[0]!.id;
+  s.renameLayer(first, names[0]!);
+  const layers = [first, ...names.slice(1).map((n) => s.createLayer(n))];
+  for (const [j, n] of names.entries()) {
+    // layers, classes and symbols share one name list in Vectorworks: each kind its own ending
+    const cls = s.createClass(`${n} c`);
+    const at = { x: j * 100, y: 0 };
+    s.addObject(layers[j]!, { kind: "rect", x0: at.x, y0: 0, x1: at.x + 50, y1: 20 }, cls);
+    const id = s.addObject(layers[j]!, { kind: "text", at, text: n, height: 5, hAlign: 1, angle: 0 }, cls);
+    try {
+      s.createSymbol([id], `${n} s`);
+      const index = s.doc.symbolDefs().find((d) => d.name === `${n} s`)?.index;
+      if (index !== undefined) s.insertSymbol(layers[0]!, index, { x: j * 100, y: 200 });
+    } catch {
+      // a name createSymbol refuses (one already taken): left as text
+    }
+  }
+  const doc = s.doc as Model;
+  for (const l of doc.layers()) doc.objects(l.id);
+  sameAll(`names ${k}`, doc, DXF_VERSIONS);
+  nameDrawings++;
+}
+console.log(`${failures === before ? "ok  " : "FAIL"} ${nameDrawings} drawings named in many scripts`);
 
 // ---- site models -------------------------------------------------------------------------------------------------
 
@@ -405,6 +466,10 @@ for (let i = 0; i < files.length; i += stride) {
 console.log(`${failures === before ? "ok  " : "FAIL"} ${samples} Vectorworks samples, r12 and 2018, every option set`);
 console.log(`routed ${routedPublic} of ${publicFiles.length} public samples; handed, by reason (counts only):`);
 for (const [r, n] of [...reasons].sort((a, b) => b[1] - a[1])) console.log(`  ${n} x ${r}`);
+
+console.log("every hand-over of the exports compared, by reason (exports, drawings):");
+for (const [r, by] of [...handedBy].sort((a, b) => b[1].exports - a[1].exports)) console.log(`  ${by.exports} exports, ${by.drawings.size} drawings: ${r}`);
+if (process.env.DXF_HELD_WHO) for (const [r, by] of handedBy) console.log(`  ${r}: ${[...by.drawings].join(", ")}`);
 
 // ---- timing -------------------------------------------------------------------------------------------------------
 

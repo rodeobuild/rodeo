@@ -800,7 +800,8 @@ const EXPORT_PDF_OP = 1113;
 /** svg_held.rs's exportSvgParts operation (the svg package's exportSvgParts on a held drawing). */
 const EXPORT_SVG_OP = 1114;
 /** dxf_held.rs's exportDxfParts operation (the dxf package's exportDxfParts on a held drawing, phase 1). */
-const EXPORT_DXF_OP = 1115;
+/** dxf_held.rs's op 1117: op 1115's export, with the bodies its 3D walk met undecoded for the editor to queue */
+const EXPORT_DXF_OP = 1117;
 /** pdf_write/gather.rs's layersPage operation (the pdf package's layersPage, the Export EPSF and metafile page, on a held drawing). */
 const LAYERS_PAGE_OP = 1116;
 /**
@@ -2352,8 +2353,17 @@ export class Model implements VwxDocument {
     const options = { version: opts.version, layerIds: opts.layerIds ? [...opts.layerIds] : null, layersFrom: opts.layersFrom, symbols: opts.symbols, lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) };
     const out = held.read(EXPORT_DXF_OP, [held.id, units, options, warmOnly] as never);
     if (out === NO_WASM) return null;
-    const [parts, notes] = out as [string[], [string, number][]];
+    const [parts, notes, queued] = out as [string[], [string, number][], WalkQueued[]];
+    this.queueWalked(queued);
     return { parts, notes };
+  }
+
+  /** queueXt(data, xt, box, facesArea(tris), owner) for each body a walk in the module met undecoded, in the order it met them. */
+  private queueWalked(queued: readonly WalkQueued[]): void {
+    for (const q of queued) {
+      const data = this.recs[q.index].data;
+      queueXt(data, data.subarray(q.start, q.end), { min: [q.box.min[0], q.box.min[1], q.box.min[2]], max: [q.box.max[0], q.box.max[1], q.box.max[2]] }, q.area, this);
+    }
   }
 
   /**
@@ -2382,7 +2392,12 @@ export class Model implements VwxDocument {
     // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
     // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
     // the resource list (this.resources(), which the collation ranks read) is built here too, so the first export does not build it
-    else if (kind === "dxf") held.read(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false] as never);
+    // the bodies its 3D walk meets undecoded are queued here (op 1117), so a drawing with Parasolid bodies the decoder has not
+    // answered builds its index and 3D model now as well, rather than handing the warm-up over before either is made
+    else if (kind === "dxf") {
+      const out = held.read(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false] as never);
+      if (out !== NO_WASM) this.queueWalked((out as [string[], [string, number][], WalkQueued[]])[2]);
+    }
     else if (kind === "svg") held.read(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
     else held.read(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
   }
@@ -3002,11 +3017,8 @@ export class Model implements VwxDocument {
       return null;
     }
     const walk = out as WalkAnswer & { queued: WalkQueued[] };
-    // queueXt(data, xt, box, facesArea(tris), owner) as bodyGeometry calls it, in the order the walk met the bodies
-    for (const q of walk.queued) {
-      const data = this.recs[q.index].data;
-      queueXt(data, data.subarray(q.start, q.end), { min: [q.box.min[0], q.box.min[1], q.box.min[2]], max: [q.box.max[0], q.box.max[1], q.box.max[2]] }, q.area, this);
-    }
+    // queueXt as bodyGeometry calls it, in the order the walk met the bodies
+    this.queueWalked(walk.queued);
     return keptFromWalk(this, walk);
   }
 

@@ -1339,7 +1339,8 @@ fn xt_answers(v: &Value) -> R<Option<Vec<(usize, XtAns)>>> {
     Ok(Some(out))
 }
 
-fn queued_value(q: Queued) -> Value {
+/// A body the walk met undecoded, as the editor queues it (queueXt's arguments): op 940's `queued` and dxf_held.rs's op 1117.
+pub(crate) fn queued_value(q: Queued) -> Value {
     Obj::new()
         .set("index", q.index as f64)
         .set("start", q.start as f64)

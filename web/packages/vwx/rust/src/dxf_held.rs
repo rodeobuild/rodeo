@@ -10,6 +10,10 @@
 //!        `options` is DxfOptions as gatherDxf reads it: { version, layerIds|null, layersFrom, symbols } with the
 //!        version settled, and the editor's lightPlugins, turnSteps, csgLimit, xt and collation. With warmOnly, a drawing
 //!        whose object index is neither built nor patchable is handed over.
+//!   1117 exportDxfPartsQueued [heldId, units, options, warmOnly] -> [string[], [string, number][], queued[]]
+//!        1115's answer and the bodies the 3D walk met that the editor's decoder has not answered (model3d_walk.rs's
+//!        queued_value), which the editor queues (queueXt) as gatherDxf's model3d() would. 1115 hands such a drawing over;
+//!        1117 writes it with those bodies' faces from their edges, as the TypeScript does until the decoder answers.
 //!
 //! Scope. The module answers the gather for any drawing but one with a lighting device or a light plug-in the editor
 //! registers (the gate below): the layers' and symbols' objects (model_index.rs's index and symbol_objects_of, a definition
@@ -17,9 +21,10 @@
 //! they reach (dxfGather.ts's visit, breadth first), the 3D model (model3d_walk.rs's meshes, site models included, and
 //! the 3D symbols placed as blocks) and the plain lights (held_lights.rs).
 //!
-//! What the module does not answer as the TypeScript would is handed over too: a layer id the drawing doesn't have
-//! (findLayer throws), a version the writer doesn't write, a layer or symbol whose object list the index hands over, a
-//! Parasolid body the editor has not answered yet.
+//! A layer id the drawing doesn't have is findLayer's error (`unknown layer id: <id>`, as gatherDxf throws it), looked at
+//! before the 3D model is built. What the module does not answer as the TypeScript would is handed over: a version the
+//! writer doesn't write, a layer or symbol whose object list the index hands over, and (op 1115 only) a Parasolid body the
+//! editor has not answered yet.
 //!
 //! Kept with the drawing (DxfCache, in the Doc's memo, so it goes whenever the records change): what an export reads
 //! that its options don't change. The objects of each layer's list parsed once per object index (write_gather's
@@ -37,7 +42,7 @@ use crate::fast_map::{FxHashMap as HashMap, FxHashSet as HashSet};
 use crate::dxf_write::write_file::report_of;
 use crate::dxf_write::write_gather::{gather_of_lists, num_key, CachedObj, Colours, GatherLists, Model, ModelObj, Piece};
 use crate::encode::read_instance_placement;
-use crate::model3d_build::model3d_walk::Mesh;
+use crate::model3d_build::model3d_walk::{queued_value, Mesh, Queued};
 use crate::model_doc::{with_doc, Doc};
 use crate::model_tree::Tree;
 use crate::model_gather;
@@ -63,8 +68,10 @@ const CLASS_AT: usize = 0x20;
 const COLOUR_RANGE: u32 = 258;
 /// The versions the writer writes (DXF_VERSIONS in dxfGather.ts).
 const VERSIONS: [&str; 7] = ["r12", "2000", "2004", "2007", "2010", "2013", "2018"];
-/// PLUGIN (86): a plug-in object. A lighting device (lightingDevice.ts) builds its light from its parameters, and a light the
-/// TypeScript registers (its name comes in the options as lightPlugins) builds a light; these are gated. A site model (DTM6)
+/// PLUGIN (86): a plug-in object. A lighting device (lightingDevice.ts) that holds a light object builds its light from its
+/// parameters (deviceLights), and a light the TypeScript registers (its name comes in the options as lightPlugins) builds a
+/// light; these are gated. A lighting device with no light object under it gives no light (buildLights3d passes a plug-in
+/// its `lit` finds nothing in), so it routes: held_lights.rs passes it the same way. A site model (DTM6)
 /// builds its terrain in the 3D walk (model3d_walk.rs's SITE_MODEL branch), so it routes. Any other plug-in holds its lights
 /// as the walk finds them (held_lights.rs), and a LIGHT (81) record is held_lights.rs's own.
 const PLUGIN_TYPE: u32 = 86;
@@ -78,10 +85,40 @@ fn plugin_reason_of(doc: &Doc, i: usize, light_plugins: &[String]) -> R<Option<S
     if light_plugins.iter().any(|p| p == name) {
         return Ok(Some("plug-in light".to_string()));
     }
-    if DEVICE_PLUGINS.contains(&name.to_lowercase().as_str()) {
+    if DEVICE_PLUGINS.contains(&name.to_lowercase().as_str()) && holds_light(doc, i, &mut HashSet::default())? {
         return Ok(Some("lighting device".to_string()));
     }
     Ok(None)
+}
+
+/// The LIGHT record type (81).
+const LIGHT_TYPE: u32 = 81;
+/// A symbol instance's definition index, u16 at 0x8e (model3d.ts's SYMBOL_INDEX_AT).
+const SYMBOL_INDEX_AT: usize = 0x8e;
+
+/// Whether a LIGHT record is anywhere under record `r`: in what it holds, at any depth, and in the definitions its symbol
+/// instances place (each looked in once: `seen`). More than buildLights3d's `lit` finds (that skips some kinds of holder
+/// and stops at a depth), so a device it says no for gives no light in the TypeScript either.
+fn holds_light(doc: &Doc, r: usize, seen: &mut HashSet<usize>) -> R<bool> {
+    let t = &doc.tree;
+    for &c in t.children(r) {
+        let ty = t.ty(c);
+        if ty == LIGHT_TYPE {
+            return Ok(true);
+        }
+        if ty == SYMBOL {
+            let index = u32::from(crate::dview::u16(t.data[c], SYMBOL_INDEX_AT)?);
+            if let Some(&def) = doc.symbol_of.get(&index) {
+                if seen.insert(def) && holds_light(doc, def, seen)? {
+                    return Ok(true);
+                }
+            }
+        }
+        if !t.children(c).is_empty() && holds_light(doc, c, seen)? {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The sheet layer kind (LayerInfo.kind), for which the gather lists the viewports.
@@ -349,7 +386,7 @@ fn picked_layers<'v>(all: &'v [Value], layer_ids: &Value) -> R<Vec<&'v Value>> {
             let mut out = Vec::with_capacity(ids.len());
             for id in ids {
                 let id = id.as_str().ok_or_else(|| handed("a layer id that is not a string"))?;
-                let layer = all.iter().find(|l| l.get("id").as_str() == Some(id)).ok_or_else(|| handed("a layer id the drawing doesn't have"))?;
+                let layer = all.iter().find(|l| l.get("id").as_str() == Some(id)).ok_or_else(|| format!("unknown layer id: {id}"))?;
                 out.push(layer);
             }
             out
@@ -761,7 +798,11 @@ fn report(doc: &Doc, cache: &DxfCache, units: &str, options: &Value, three: &Hel
 /// layers' meshes (doc.model3d()) and, in block mode, the definitions they place and those those place, each walked once as
 /// buildSymbolModel3d walks it. Outside the drawing's Doc (the walk takes it). A body still queued for its answer is the
 /// editor's to decode, so it is handed over (and nothing is kept).
-fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool) -> R<Rc<Held3d>> {
+///
+/// With `queued` (op 1117), a body still queued is not handed over: it is pushed there for the editor to queue (queueXt, as
+/// gatherDxf's model3d() would queue it), and the export goes on with the body's faces from its edges, as the TypeScript's
+/// does until the decoder answers it.
+fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool, mut queued: Option<&mut Vec<Queued>>) -> R<Rc<Held3d>> {
     let steps = options.get("turnSteps").as_f64().ok_or_else(|| handed("the turn steps were not given"))?;
     let max = options.get("csgLimit").as_f64().ok_or_else(|| handed("the triangle limit was not given"))?;
     let xt = options.get("xt");
@@ -776,9 +817,12 @@ fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool) -> R<R
             t
         }
         _ => {
-            let (meshes, queued) = crate::model3d_build::model3d_walk::held_meshes(id, max, steps, xt)?;
-            if !queued.is_empty() {
-                return Err(handed("a Parasolid body the editor has not answered yet"));
+            let (meshes, waiting) = crate::model3d_build::model3d_walk::held_meshes(id, max, steps, xt)?;
+            if !waiting.is_empty() {
+                match queued.as_deref_mut() {
+                    Some(q) => q.extend(waiting),
+                    None => return Err(handed("a Parasolid body the editor has not answered yet")),
+                }
             }
             Rc::new(Held3d { steps, max, xt: xt.clone(), meshes, symbols: None })
         }
@@ -790,9 +834,12 @@ fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool) -> R<R
             if symbols.contains_key(&k) {
                 continue;
             }
-            let (ms, queued) = crate::model3d_build::model3d_walk::held_symbol_meshes(id, k, max, steps, xt)?.unwrap_or_default();
-            if !queued.is_empty() {
-                return Err(handed("a Parasolid body in a 3D symbol the editor has not answered yet"));
+            let (ms, waiting) = crate::model3d_build::model3d_walk::held_symbol_meshes(id, k, max, steps, xt)?.unwrap_or_default();
+            if !waiting.is_empty() {
+                match queued.as_deref_mut() {
+                    Some(q) => q.extend(waiting),
+                    None => return Err(handed("a Parasolid body in a 3D symbol the editor has not answered yet")),
+                }
             }
             todo.extend(ms.iter().filter_map(|m| m.instance.as_ref().map(|i| i.symbol as u32)));
             symbols.insert(k, ms);
@@ -817,8 +864,23 @@ fn lights_of(id: f64, cache: &DxfCache) -> R<Rc<Vec<Value>>> {
     Ok(lights)
 }
 
-/// The parts (and the report) of exportDxfParts for the held drawing (see the module comment).
+/// The parts (and the report) of exportDxfParts for the held drawing (see the module comment): op 1115.
 pub fn export_op(input: &Value) -> R<Value> {
+    export_with(input, None)
+}
+
+/// Op 1117: op 1115's answer with a third entry, the bodies the 3D walk met undecoded (model3d_walk.rs's queued_value, in the
+/// order met: the layers', then each placed definition's), which the editor queues for its decoder as model3dInModule does,
+/// rather than the export being handed over for them.
+pub fn export_queued_op(input: &Value) -> R<Value> {
+    let mut queued = Vec::new();
+    let out = export_with(input, Some(&mut queued))?;
+    let Value::Arr(mut pair) = out else { return Err(handed("the export's answer is not a pair")) };
+    pair.push(Value::Arr(queued.into_iter().map(queued_value).collect()));
+    Ok(Value::Arr(pair))
+}
+
+fn export_with(input: &Value, queued: Option<&mut Vec<Queued>>) -> R<Value> {
     let id = input.at(0).as_f64().ok_or_else(|| handed("the held id is not a number"))?;
     let Some(units) = input.at(1).as_str().map(str::to_string) else { return Err(handed("the drawing's units were not given")) };
     let options = input.at(2);
@@ -830,10 +892,15 @@ pub fn export_op(input: &Value) -> R<Value> {
             }
             let cache = cache_of(doc);
             gate(doc, &cache, options)?;
+            // a layer id the drawing doesn't have: findLayer's error now, before the 3D model is built
+            if matches!(options.get("layerIds"), Value::Arr(_)) {
+                let lists = model_gather::lists(doc).map_err(|e| list_error(&e, "the layers and classes"))?;
+                picked_layers(&lists.0, options.get("layerIds"))?;
+            }
             Ok(cache)
         })?;
         let block_mode = options.get("symbols").as_str().unwrap_or("blocks") == "blocks";
-        let three = three_of(id, &cache, options, block_mode)?;
+        let three = three_of(id, &cache, options, block_mode, queued)?;
         let lights = lights_of(id, &cache)?;
         with_doc(id, |doc| {
             // the same Doc the cache was read from (nothing between the calls changes the records)

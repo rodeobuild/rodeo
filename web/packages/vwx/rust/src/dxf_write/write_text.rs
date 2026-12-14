@@ -192,8 +192,7 @@ fn forbidden_name(c: char) -> bool {
 }
 
 /// A symbol-table name for a file after R12 (modernName): forbidden characters become _, at most 255 units as the
-/// version stores it, unique case-insensitively. A name with a non-ASCII letter is lower-cased by the engine, so the
-/// TypeScript makes it (its toLowerCase is the engine's).
+/// version stores it, unique case-insensitively (each name taken as toLowerCase gives it: lower_key).
 pub fn modern_name(raw: &str, taken: &mut Taken, version: &str) -> Result<String, String> {
     let cleaned: String = raw.chars().map(|c| if forbidden_name(c) { '_' } else { c }).collect();
     let clean = if cleaned.is_empty() { "LAYER".to_string() } else { cleaned };
@@ -209,18 +208,39 @@ pub fn modern_name(raw: &str, taken: &mut Taken, version: &str) -> Result<String
 }
 
 fn taken_check(taken: &Taken, name: &str) -> Result<bool, String> {
-    if !name.is_ascii() {
-        return Err(to_typescript("a symbol name with a non-ASCII character"));
-    }
-    Ok(taken.has(&name.to_ascii_lowercase()))
+    Ok(taken.has(&lower_key(name)?))
 }
 
 fn taken_add(taken: &mut Taken, name: &str) -> Result<(), String> {
-    if !name.is_ascii() {
-        return Err(to_typescript("a symbol name with a non-ASCII character"));
-    }
-    taken.add(&name.to_ascii_lowercase());
+    taken.add(&lower_key(name)?);
     Ok(())
+}
+
+/// Letters whose case mapping came in Unicode 14 or later, which engines on different Unicode versions lower-case
+/// differently (Rust's tables are Unicode 17, Node 24's ICU is 16, an older Safari's 15): Glagolitic's last pair, Latin
+/// Extended-D's later letters, Cyrillic Extended-C's tall letters, Vithkuqi, Garay and Beria Erfe. Every other code point
+/// lower-cases the same in Rust's to_lowercase and in toLowerCase (Node 24, compared code point by code point, 2026-12-14).
+fn case_is_recent(c: char) -> bool {
+    matches!(c as u32, 0x2C2F | 0x2C5F | 0xA7C0..=0xA7FF | 0x1C80..=0x1C8F | 0x10570..=0x105BF | 0x10D40..=0x10D8F | 0x16EA0..=0x16EDF)
+}
+
+/// A name as `name.toLowerCase()` gives it, for the taken set. Unicode's default full mapping (İ to i and a combining dot)
+/// with its one context, a final sigma (Σ to ς at a word's end), as String.prototype.toLowerCase and Rust's to_lowercase
+/// both have it. Handed to the TypeScript: a letter whose case is recent (case_is_recent), and a capital sigma beside
+/// anything but ASCII, Latin-1 and Greek, since whether it ends a word reads Unicode's Cased and Case_Ignorable, whose
+/// later additions engines may not have.
+fn lower_key(name: &str) -> Result<String, String> {
+    if name.is_ascii() {
+        return Ok(name.to_ascii_lowercase());
+    }
+    let sigma = name.contains('\u{3A3}');
+    for c in name.chars() {
+        let old = (c as u32) < 0x100 || matches!(c as u32, 0x370..=0x3FF | 0x1F00..=0x1FFF);
+        if case_is_recent(c) || (sigma && !old) {
+            return Err(to_typescript("a symbol name whose lower case engines may give differently"));
+        }
+    }
+    Ok(name.to_lowercase())
 }
 
 /// The name a symbol-table entry takes: R12's rule, or the version's when the file is after R12 (symbolName).
