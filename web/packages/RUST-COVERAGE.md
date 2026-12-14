@@ -35,8 +35,9 @@ four kinds:
   steps around those engines are already routed where it pays: rhino 0–3, 42, 48; ifc 30, 31; step 0, 1, 55; rvt 2–4,
   45; mcad 0, 3.
 - **Fallback-only readers.** These run only when no module is in use, because the routed parser does the same work:
-  fbx `fbxRecords`, maya `buildMayaModel` (op 2 since 2026-12-14, probe-only), allplan `allplanModel`, jt `readJtFile` and
-  `readTriStripJt8`, and sh3d `yUpModel`.
+  fbx `fbxRecords`, maya `buildMayaModel` (op 2 since 2026-12-14, probe-only), allplan `allplanModel`, jt
+  `readTriStripJt8`, and sh3d `yUpModel`. (jt's `readJtFile` was one; since 2026-12-14 it is routed, op 4, and its census
+  and unit lookup have Rust that loses: their rows.)
 - **Light loops that would lose to the copy in.** These do less work than the copy into the module would cost:
   worksheet `formattedRows` (one pass over the cells before op 12), collada `colladaModelOf` (the model op 4 writes
   from), and the adapters over a routed result, vox `modelOf` and ply `plyFromWasm`.
@@ -303,9 +304,9 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | ifc | `asIfcSpf` | routed (gated) | 30, 31 | Yes (async) | IFC-XML/JSON to SPF via ifcText.ts when ifc.wasm is in use; the sniff is in TS. |
 | ifc | `ifc (const)` | routed (partial) | 30, 31 | No | Read via parseAnyIfc; write in TS. |
 | ifc | `parseAnyIfc` | routed (partial) | 30, 31 | No | Async. Conversion routed, then web-ifc does the geometry. |
-| jt | `censusJt` | TypeScript only | none | yes | Summary over the JtFile graph. No caller outside jt. |
-| jt | `jtUnitFactorMm` | TypeScript only | none | yes | Lookup. |
-| jt | `readJtFile` | TypeScript only | none (Rust walks the file inside op 0 but does not return the graph) | yes (codecs inflate, TS lzma) | Full-file element walk and inflate. Used only by parseJt's TS fallback and jt's tools. See Worth porting. |
+| jt | `censusJt` | rust, not routed | 5 | yes | Summary over a JtFile, checked to the bit (jtFileWasm.check.ts: the samples, 120 made-up files, odd made-up JtFiles; a key of `__proto__`, a lone surrogate or a segment type of NaN goes to the TypeScript). Loses on the crossing: its input is the whole JtFile, every element's bytes copied in. Measured 2026-12-14 (esbuild bundle, fresh processes, first call the median of 3, warm the best): a 591 KB public 9.5 sample 0.77 / 0.12 ms TypeScript against 12.8 / 3.4 module; made-up 9.5 files of 100, 4,000 and 120,000 elements 0.24 / 0.009 against 3.5 / 0.19, 1.3 / 0.34 against 22.6 / 5.4, 24 / 10.6 against 213 / 152. No caller outside jt's checks. |
+| jt | `jtUnitFactorMm` | rust, not routed | 6 | yes | Checked on 34 names (spaces, case, the Kelvin sign, Object's own names; a lone surrogate goes to the TypeScript). A lookup of one short string: the call costs more than the work (warm 0.0006 ms against 0.0001; first call 1.2 ms against 0.016). |
+| jt | `readJtFile` | routed (gated) | 4 (flat: file.rs; jtFileFlat.ts makes the JtFile) | yes (codecs inflate, TS lzma) | Since 2026-12-14. The module gives the segments and elements as one Float64Array with text lists and the inflated or decoded payloads; a payload that is the file's own bytes does not cross (jtFileFlat.ts takes the subarray read.ts takes), so the JtFile is read.ts's to the bit, refusals in its words (jtFileWasm.check.ts: 7 samples and 2,100 mutants, 240 made-up files of 8.0 to 10.6 and 2,880 mutants). Gate (jtFileRoute.ts, from fresh starts, nothing warms it): 10,000 bytes of zlib segments, 4,000 of XZ, or 128 KB in all, from a peek at the table of contents and each segment's header; the module's first call costs about 2.3 ms before any work, which read.ts spends only on packed data. Fresh first call (median of 3) / warm, ms, TypeScript against module: public samples 30 KB 4.6 / 0.54 against 3.3 / 0.28, 562 KB 26 / 12.2 against 10.9 / 3.2, 577 KB 16.3 / 4.7 against 6.8 / 1.7, 10 KB of XZ 5.6 / 1.0 against 3.8 / 0.49; made-up zlib 12 KB 3.8 / 0.58 against 3.2 / 0.22, 826 KB 51 / 41 against 26 / 13.5, 4.9 MB 230 / 256 against 125 / 91; XZ 6.5 KB 4.7 / 0.85 against 3.3 / 0.34, 4.9 MB 854 / 886 against 397 / 368; plain 150 KB 3.9 / 1.9 against 3.6 / 0.31, 9.5 MB 107 / 141 against 48 / 24. Left in TypeScript: plain files under 128 KB (83 KB 2.6 against 3.1 first), zlib under 10,000 bytes (6 KB 2.5 against 3.0), XZ under 4,000 (1.6 KB 2.3 against 2.8). jtFileRoute.check.ts. |
 | jt | `readTriStripJt8` | TypeScript only | none (tri-strip decoding is inside read.rs) | yes | Per-shape tri-strip decode for JT 8. |
 | jt | `jt` | routed | op 0 | yes | FormatLib read. |
 | jt | `parseJt` | routed | op 0 (always) | yes | Whole reader in Rust. Ops 2 and 3 (xz, lzma) exist; nothing in TS calls them. |

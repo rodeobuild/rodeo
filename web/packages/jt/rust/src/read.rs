@@ -82,7 +82,7 @@ const TYPE_NAMES: &[(&str, &str)] = &[
     ("d67f8ea8-f524-4879-928c-4c3a561fb93a", "JT LWPA"),
 ];
 
-fn type_name(id: &str) -> Option<&'static str> {
+pub(crate) fn type_name(id: &str) -> Option<&'static str> {
     TYPE_NAMES.iter().find(|(g, _)| *g == id).map(|(_, n)| *n)
 }
 
@@ -108,7 +108,7 @@ const UNIT_MM: &[(&str, f64)] = &[
 ];
 
 /// Millimetres in one unit named by JT_PROP_MEASUREMENT_UNITS (case and spaces ignored), or None when the name is not one of the reference's.
-fn unit_factor_mm(name: &[u16]) -> Option<f64> {
+pub(crate) fn unit_factor_mm(name: &[u16]) -> Option<f64> {
     let s = String::from_utf16_lossy(name);
     let key = trim(&s).to_lowercase();
     UNIT_MM.iter().find(|(k, _)| *k == key).map(|(_, f)| *f)
@@ -149,8 +149,8 @@ impl Skipped {
 }
 
 /// A Map whose iteration is in insertion order (a JS Map): setting an existing key keeps its place.
-struct OMap<V> {
-    items: Vec<(i64, V)>,
+pub(crate) struct OMap<V> {
+    pub(crate) items: Vec<(i64, V)>,
     at: HashMap<i64, usize>,
 }
 
@@ -274,17 +274,25 @@ impl<'a> Cur<'a> {
     }
 }
 
-fn guid_text(b: &[u8]) -> String {
-    let h = |i: usize| format!("{:02x}", b[i]);
-    let f = |idx: &[usize]| idx.iter().map(|&i| h(i)).collect::<String>();
-    format!("{}-{}-{}-{}-{}", f(&[3, 2, 1, 0]), f(&[5, 4]), f(&[7, 6]), f(&[8, 9]), f(&[10, 11, 12, 13, 14, 15]))
+/// The GUID's text: its first three fields little-endian, then the bytes in order, each byte as two lower-case hex digits.
+pub(crate) fn guid_text(b: &[u8]) -> String {
+    const HEX: &[u8; 16] = b"0123456789abcdef";
+    const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+    let mut out = String::with_capacity(36);
+    for (k, &i) in ORDER.iter().enumerate() {
+        if k == 4 || k == 6 || k == 8 || k == 10 {
+            out.push('-');
+        }
+        out.push(HEX[(b[i] >> 4) as usize] as char);
+        out.push(HEX[(b[i] & 15) as usize] as char);
+    }
+    out
 }
 
-/// JS's subarray(start, end) as index bounds: both clamped to the array, empty when the end is before the start.
+/// JS's subarray(start, end) as index bounds: a negative end counts from the array's end, both are clamped to the
+/// array, and the range is empty when the end is before the start (js::slice_range).
 fn js_range(len: usize, start: usize, end: i64) -> (usize, usize) {
-    let e = end.clamp(0, len as i64) as usize;
-    let s = start.min(e);
-    (s, e)
+    rodeo_format::js::slice_range(len, start as f64, end as f64)
 }
 
 /// JS's subarray over a byte slice.
@@ -294,43 +302,50 @@ fn js_subarray(bytes: &[u8], start: usize, end: i64) -> &[u8] {
 }
 
 /// Where an element's or segment's bytes are kept: a range of the file, or bytes made by inflating or decoding.
-enum Store {
+pub(crate) enum Store {
     File(usize, usize),
     Owned(Vec<u8>),
 }
 
 /// One element of a segment: its type, its id (-1 when the file keeps none), its base byte, and its data's range in a store.
 #[derive(Clone)]
-struct El {
-    type_id: String,
-    object_id: i64,
-    store: usize,
-    start: usize,
-    end: usize,
+pub(crate) struct El {
+    pub(crate) type_id: String,
+    pub(crate) base: u8,
+    pub(crate) object_id: i64,
+    pub(crate) store: usize,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Comp {
+pub(crate) enum Comp {
     None,
     Zlib,
     Lzma,
     Unknown,
 }
 
-struct Segment {
-    compression: Comp,
-    error: Option<String>,
-    payload: Option<usize>,
-    elements: Vec<El>,
-    prop_table: Option<OMap<OMap<i64>>>,
+pub(crate) struct Segment {
+    pub(crate) id: String,
+    pub(crate) seg_type: u32,
+    pub(crate) length: u64,
+    pub(crate) compression: Comp,
+    pub(crate) error: Option<String>,
+    pub(crate) payload: Option<usize>,
+    pub(crate) elements: Vec<El>,
+    pub(crate) prop_table: Option<OMap<OMap<i64>>>,
 }
 
-struct JtFile<'a> {
-    file: &'a [u8],
-    stores: Vec<Store>,
-    major: u32,
-    lsg_id: String,
-    segments: Vec<Segment>,
+pub(crate) struct JtFile<'a> {
+    pub(crate) file: &'a [u8],
+    pub(crate) stores: Vec<Store>,
+    /// the header's `${major}.${minor}`, its major (8 to 10) and its minor as Number reads the digits
+    pub(crate) version: String,
+    pub(crate) major: u32,
+    pub(crate) minor: f64,
+    pub(crate) lsg_id: String,
+    pub(crate) segments: Vec<Segment>,
     by_id: HashMap<String, usize>,
 }
 
@@ -349,8 +364,9 @@ impl<'a> JtFile<'a> {
 
 /// The header's version fields and table of contents position.
 struct Header {
+    version: String,
     major: u32,
-    minor: u64,
+    minor: f64,
     toc: u64,
     lsg_id: String,
     major10: bool,
@@ -366,28 +382,35 @@ fn read_header(bytes: &[u8]) -> R<Header> {
         return Err("not a JT file: it has no version line".to_string());
     }
     let mut i = 8;
-    let digits = |i: &mut usize| -> Option<u64> {
+    // each run of digits as Number reads it: leading zeros dropped, and exact as a whole number up to 15 digits. A longer
+    // run (Number rounds it, or prints it with an exponent) goes to read.ts, rather than this module carrying JavaScript's
+    // number parsing and printing for a version line no real file has.
+    let digits = |i: &mut usize| -> R<Option<u64>> {
         let start = *i;
-        let mut v: u64 = 0;
         while *i < head.len() && head[*i].is_ascii_digit() {
-            v = v.saturating_mul(10).saturating_add((head[*i] - b'0') as u64);
             *i += 1;
         }
-        if *i > start {
-            Some(v)
-        } else {
-            None
+        if *i == start {
+            return Ok(None);
         }
+        let run = &head[start..*i];
+        let first = run.iter().position(|&c| c != b'0').unwrap_or(run.len());
+        if run.len() - first > 15 {
+            return Err(rodeo_format::wasm::to_typescript("a version number of more than 15 digits"));
+        }
+        Ok(Some(run[first..].iter().fold(0u64, |v, &c| v * 10 + (c - b'0') as u64)))
     };
-    let major = digits(&mut i).ok_or_else(|| "not a JT file: it has no version line".to_string())?;
+    let major = digits(&mut i)?.ok_or_else(|| "not a JT file: it has no version line".to_string())?;
     if i >= head.len() || head[i] != b'.' {
         return Err("not a JT file: it has no version line".to_string());
     }
     i += 1;
-    let minor = digits(&mut i).ok_or_else(|| "not a JT file: it has no version line".to_string())?;
+    let minor = digits(&mut i)?.ok_or_else(|| "not a JT file: it has no version line".to_string())?;
     if !(8..=10).contains(&major) {
-        return Err("only versions 8 to 10 are known".to_string());
+        return Err(format!("a JT {major}.{minor} file: only versions 8 to 10 are known"));
     }
+    let version = format!("{major}.{minor}");
+    let minor = minor as f64;
     let major = major as u32;
     let mut cur = Cur::new(bytes, 80);
     if cur.u8()? != 0 {
@@ -397,14 +420,14 @@ fn read_header(bytes: &[u8]) -> R<Header> {
     let major10 = major >= 10;
     let toc = if major10 { cur.u64()? } else { cur.u32()? as u64 };
     let lsg_id = cur.guid()?;
-    Ok(Header { major, minor, toc, lsg_id, major10 })
+    Ok(Header { version, major, minor, toc, lsg_id, major10 })
 }
 
 /// Reads one element list from a payload. An end-of-elements marker (a 16-byte length, the null id) is the stop.
-fn walk_elements(payload: &[u8], major: u32, is_lsg: bool, minor: u64) -> R<(Vec<(String, u8, i64, usize, usize)>, usize)> {
+fn walk_elements(payload: &[u8], major: u32, is_lsg: bool, minor: f64) -> R<(Vec<(String, u8, i64, usize, usize)>, usize)> {
     let mut elements = Vec::new();
     let has_id = major > 8;
-    let mut graph_read = major >= 10 && minor >= 5;
+    let mut graph_read = major >= 10 && minor >= 5.0;
     let mut p: usize = 0;
     while p + 4 <= payload.len() {
         let len = Cur::new(payload, p).i32()? as i64;
@@ -454,7 +477,7 @@ fn read_property_table(payload: &[u8], at: usize) -> R<OMap<OMap<i64>>> {
 }
 
 /// Reads a JT file's header, TOC and segments (the zlib ones inflated, the LZMA ones decoded where they can be).
-fn read_jt_file(bytes: &[u8]) -> R<JtFile<'_>> {
+pub(crate) fn read_jt_file(bytes: &[u8]) -> R<JtFile<'_>> {
     let h = read_header(bytes)?;
     let len = bytes.len() as u64;
     if h.toc.checked_add(4).map_or(true, |e| e > len) {
@@ -469,7 +492,9 @@ fn read_jt_file(bytes: &[u8]) -> R<JtFile<'_>> {
     let mut jt = JtFile {
         file: bytes,
         stores: Vec::new(),
+        version: h.version.clone(),
         major: h.major,
+        minor: h.minor,
         lsg_id: h.lsg_id.clone(),
         segments: Vec::new(),
         by_id: HashMap::new(),
@@ -536,6 +561,9 @@ fn read_jt_file(bytes: &[u8]) -> R<JtFile<'_>> {
             payload = Some(jt.stores.len() - 1);
         }
         let mut seg = Segment {
+            id: String::new(),
+            seg_type,
+            length: length as u64,
             compression,
             error: lzma_error,
             payload,
@@ -551,10 +579,11 @@ fn read_jt_file(bytes: &[u8]) -> R<JtFile<'_>> {
             }
             seg.elements = els
                 .into_iter()
-                .map(|(type_id, _base, object_id, start, stop)| El { type_id, object_id, store, start, end: stop })
+                .map(|(type_id, base, object_id, start, stop)| El { type_id, base, object_id, store, start, end: stop })
                 .collect();
         }
-        jt.by_id.insert(id, jt.segments.len());
+        jt.by_id.insert(id.clone(), jt.segments.len());
+        seg.id = id;
         jt.segments.push(seg);
     }
     Ok(jt)

@@ -1,10 +1,12 @@
 //! @rodeo.build/jt in Rust: the JT reader (../src/read.ts, jtTopoMesh.ts, jtCodecs.ts, lzma.ts) step for step, so it gives the
 //! TypeScript's values exactly, faster. Built to WebAssembly as ../jt.wasm (`npx tsx scripts/rust.ts build jt`), where
-//! operation 0 reads [bytes] (parseJt), 2 reads [bytes] (decodeXz) and 3 reads [bytes] (decodeLzmaAlone); readJtFile stays
-//! in TypeScript (its result is a graph of Maps and byte views that does not cross). A file parseJt refuses is handed back
-//! to read.ts (rodeo_format::wasm::to_typescript), which refuses it in its own words. As an rlib, the modules give the same
-//! values to Rust programs.
+//! operation 0 reads [bytes] (parseJt), 2 reads [bytes] (decodeXz), 3 reads [bytes] (decodeLzmaAlone), 4 reads [bytes]
+//! (readJtFile, flat: file.rs; ../src/jtFileFlat.ts makes the JtFile of it), 5 counts [file] (censusJt) and 6 reads [name]
+//! (jtUnitFactorMm). A file parseJt refuses is handed back to read.ts (rodeo_format::wasm::to_typescript), which refuses it
+//! in its own words; readJtFile's refusals are read.ts's words. As an rlib, the modules give the same values to Rust
+//! programs.
 
+pub mod file;
 pub mod jtcodecs;
 pub mod lzma;
 pub mod read;
@@ -15,7 +17,8 @@ pub type R<T> = Result<T, String>;
 
 use rodeo_format::Value;
 
-/// The module's operations, for @rodeo.build/format's wasm.ts: 0 parseJt([bytes]), 2 decodeXz([bytes]), 3 decodeLzmaAlone([bytes]).
+/// The module's operations, for @rodeo.build/format's wasm.ts: 0 parseJt([bytes]), 2 decodeXz([bytes]), 3 decodeLzmaAlone([bytes]),
+/// 4 readJtFile([bytes]) flat, 5 censusJt([file]), 6 jtUnitFactorMm([name]).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let bytes = input.at(0).as_bytes().unwrap_or(&[]);
     match op {
@@ -23,6 +26,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         0 => read::parse_jt(bytes).map_err(|e| if to_typescript_already(&e) { e } else { rodeo_format::wasm::to_typescript(&e) }),
         2 => Ok(lzma::decode_xz(bytes)?.into()),
         3 => Ok(lzma::decode_lzma_alone(bytes)?.into()),
+        4 => file::jt_file_flat(bytes),
+        5 => file::census_jt(input.at(0)),
+        6 => file::unit_factor(input.at(0)),
         _ => Err(format!("no operation {op}")),
     }
 }

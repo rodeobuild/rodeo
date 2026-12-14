@@ -361,6 +361,11 @@ export interface JtCensus {
   lzmaBytes: number;
 }
 
+/** A record's own value at `key`: never one an object inherits ("constructor", "toString"), which a made-up file's type id or compression could name. */
+function own<T>(record: Record<string, T>, key: string): T | undefined {
+  return Object.prototype.hasOwnProperty.call(record, key) ? record[key] : undefined;
+}
+
 /** Counts a read file's segments and elements, by type, for the ledger and the checks. */
 export function censusJt(file: JtFile): JtCensus {
   const byType = new Map<number, { count: number; compressed: Record<string, number> }>();
@@ -371,19 +376,20 @@ export function censusJt(file: JtFile): JtCensus {
   for (const seg of file.segments) {
     const t = byType.get(seg.type) ?? { count: 0, compressed: {} };
     t.count++;
-    t.compressed[seg.compression] = (t.compressed[seg.compression] ?? 0) + 1;
+    t.compressed[seg.compression] = (own(t.compressed, seg.compression) ?? 0) + 1;
     byType.set(seg.type, t);
     if (seg.compression === "lzma") {
       lzmaSegments++;
       lzmaBytes += seg.length;
     }
     for (const el of seg.elements) {
-      const name = TYPE_NAMES[el.typeId] ?? `unnamed ${el.typeId}`;
-      const n = names[name] ?? { count: 0, bytes: 0 };
+      const known = own(TYPE_NAMES, el.typeId);
+      const name = known ?? `unnamed ${el.typeId}`;
+      const n = own(names, name) ?? { count: 0, bytes: 0 };
       n.count++;
       n.bytes += el.data.length;
       names[name] = n;
-      if (!TYPE_NAMES[el.typeId]) unknownTypes[el.typeId] = (unknownTypes[el.typeId] ?? 0) + 1;
+      if (!known) unknownTypes[el.typeId] = (own(unknownTypes, el.typeId) ?? 0) + 1;
     }
   }
   return {
