@@ -52,6 +52,9 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   cityjson: () => import("@rodeo.build/cityjson"),
   // the STEP and IGES writers (one module, one warm-up: write.ts)
   step: () => import("@rodeo.build/step"),
+  // the Revit reader's readRevit (op 41: warm.ts's made-up families and projects); a .rvt or .rfa warms it as "revit",
+  // which also prepares the modules its import worker is handed (PREPARED)
+  rvt: () => import("@rodeo.build/rvt/warm"),
   // the IFC writer (its warm-up: write.ts)
   ifc: () => import("@rodeo.build/ifc/write"),
   worksheet: () => import("@rodeo.build/worksheet"),
@@ -182,6 +185,9 @@ function inWorker(module: WebAssembly.Module, calls: [number, Uint8Array][]): Pr
  * asynchronously, its calls compiled on the worker, and the calls run here (their code compiled by then) when idle.
  */
 export function warmFormat(name: string): Promise<boolean> {
+  // Revit: its reader's module warmed (as "rvt"), and the modules its import worker is handed prepared (as "revit")
+  // (the warm-up is best effort: without a worker it gives false, and the module is still prepared)
+  if (name === "revit") return Promise.all([warmFormat("rvt"), prepareFormat(name)]).then(([, prepared]) => prepared);
   const load = PACKAGES[name];
   if (!load) return PREPARED[name] ? prepareFormat(name) : Promise.resolve(false);
   let w = warming.get(name);

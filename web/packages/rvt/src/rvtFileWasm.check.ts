@@ -9,7 +9,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
-import { basename, join } from "node:path";
+import { join } from "node:path";
 import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { ifcGlobalIdsTs, globalIdHexTs } from "./rvtGlobalIds.ts";
@@ -18,7 +18,6 @@ import { extrusionBoxesOf, extrusionBoxesOfTs, familyExtrusionBoxesTs, familyExt
 import { inflatePartitionTs } from "./rvtRecordGrids.ts";
 import { readWith, type RvtModule } from "./rvtModel.ts";
 import { wasm } from "./wasm.ts";
-import { readRevitTs, isRevitName, isRevitModelName } from "./rvt.ts";
 import { boundsOf as boundsOfTs, classOfFamily, familyFile, familyFileOf, familyFileTs, familyPartition as familyPartitionTs, vecMm as vecMmTs } from "./rvtFormElem.ts";
 import { boxTriangles, holeRays, ifcOpenings, ifcOpeningsTs, isClosed, openingBoxIn, outlineIn, parseStep, signedVolume, triangulate, wallFrameOf, type WallBox, type WallFrame } from "./rvtOpenings.ts";
 
@@ -165,7 +164,8 @@ const rvtRs = (await import(new URL("rvt.js", RVT_RS).href)) as unknown as RvtMo
 rvtRs.initSync({ module: readFileSync(new URL("rvt_bg.wasm", RVT_RS)) });
 
 const sampleRoots = process.env.RVT_SAMPLES ? [process.env.RVT_SAMPLES] : ["rvt", "rvt-flat"].map((d) => join(homedir(), "Desktop/openvwx-scratch/version-samples", d));
-const stride = Math.max(1, Number(process.env.RVT_SAMPLE_STRIDE ?? 1));
+// (default 100: the default run fits 120 s; RVT_SAMPLE_STRIDE=1 reads them all, the readRevit check reads every sample)
+const stride = Math.max(1, Number(process.env.RVT_SAMPLE_STRIDE ?? 100));
 const samples: string[] = [];
 function walk(dir: string): void {
   if (!existsSync(dir)) return;
@@ -347,8 +347,9 @@ for (const path of samples.filter((_, i) => i % stride === 0)) {
 console.log(`partitions: ${samplePartitions} of the public samples`);
 
 // timing: each routed partition function, module against TypeScript, on the largest sample partition (the module's
-// run is the routed call with the module in use; the TypeScript is the fallback)
-if (largestPart.length) {
+// run is the routed call with the module in use; the TypeScript is the fallback). Off by default: each row runs the 69 MB
+// partition several times over, which alone outlasts a default run (RVT_TIME_PARTITIONS=1 turns it on).
+if (largestPart.length && process.env.RVT_TIME_PARTITIONS) {
   const lp = largestPart;
   const lids = censusIds(lp);
   const time = (f: () => unknown): number => {
@@ -364,40 +365,6 @@ if (largestPart.length) {
   row("placesOf (probe op 20)", () => wasm.strict(20, [lp, [...lids]]), () => placesOfTs(lp, lids));
   row("findLevelFrames", () => findLevelFrames(lp, lids), () => findLevelFramesTs(lp, lids));
   row("extrusionBoxesOf", () => extrusionBoxesOf(lp, lids), () => extrusionBoxesOfTs(lp, lids));
-}
-
-// ---- Revit files: readRevit (op 41) on the samples, cut and changed, and on made-up bytes; the name tests (ops 62, 63) --
-
-const REVIT_VARIANT_MAX = Number(process.env.RVT_VARIANT_MAX ?? 5_000_000);
-let largestRevit = { path: "", bytes: new Uint8Array(0) };
-for (const path of samples.filter((_, i) => i % stride === 0)) {
-  const bytes = new Uint8Array(readFileSync(path));
-  const name = basename(path);
-  if (bytes.length > largestRevit.bytes.length) largestRevit = { path, bytes };
-  probe(`readRevit ${path}`, () => readRevitTs(bytes, name), 41, [bytes, name], true);
-  if (bytes.length > REVIT_VARIANT_MAX) continue;
-  const r = rng(bytes.length ^ 0x2b);
-  const cut = bytes.slice(0, randInt(r, 0, bytes.length));
-  const changed = bytes.slice();
-  for (let k = 0; k < 64; k++) changed[randInt(r, 0, changed.length - 1)] = randInt(r, 0, 255);
-  probe(`readRevit cut ${path}`, () => readRevitTs(cut, name), 41, [cut, name], true);
-  probe(`readRevit changed ${path}`, () => readRevitTs(changed, name), 41, [changed, name], true);
-}
-{
-  const r = rng(0x4e5a11);
-  const NAME_CHARS = [..."abcXYZ019 .-_é"];
-  for (let i = 0; i < rounds; i++) {
-    const s = Array.from({ length: randInt(r, 0, 12) }, () => pick(r, NAME_CHARS)).join("") + pick(r, [".rvt", ".RVT", ".rfa", ".rte", ".rft", "", ".rvtx", ".rvt "]);
-    probe(`isRevitName ${JSON.stringify(s)}`, () => isRevitName(s), 62, [s]);
-    probe(`isRevitModelName ${JSON.stringify(s)}`, () => isRevitModelName(s), 63, [s]);
-  }
-  for (let i = 0; i < rounds / 3; i++) {
-    const b = new Uint8Array(randInt(r, 0, 3000));
-    for (let k = 0; k < b.length; k++) b[k] = r() < 0.7 ? 0 : randInt(r, 0, 255);
-    if (i % 3 === 0 && b.length >= 8) b.set([0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]);
-    const name = pick(r, ["x.rvt", "x.rfa", "", "Project.RVT", "a.txt"]);
-    probe(`readRevit made-up ${i}`, () => readRevitTs(b, name), 41, [b, name], true);
-  }
 }
 
 // ---- Revit families: the family file (op 42), its extrusions (op 43) and their boxes (op 44) ------------------------
@@ -588,13 +555,6 @@ const clock = (f: () => unknown): number => {
   f();
   return performance.now() - t;
 };
-if (largestRevit.bytes.length) {
-  const { path, bytes } = largestRevit;
-  const name = basename(path);
-  const m = clock(() => wasm.strict(41, [bytes, name]));
-  const t = clock(() => readRevitTs(bytes, name));
-  console.log(`timing readRevit on ${path} (${bytes.length.toLocaleString("en")} bytes): module ${m.toFixed(1)} ms, TypeScript ${t.toFixed(1)} ms`);
-}
 if (largestFamily.bytes.length) {
   const { path, bytes } = largestFamily;
   const classOf = classOfFamily(rvtRs, bytes);

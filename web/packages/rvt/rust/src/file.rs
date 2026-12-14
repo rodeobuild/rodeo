@@ -1,14 +1,10 @@
-//! rvt.ts in Rust: what a Revit file says about itself (readRevit), and the name tests. The streams come from codecs'
-//! cfb (the same tree and tables as cfb.ts), the zip and deflate from codecs, the XML from atom_xml.rs (rvt.ts's own
-//! reader). Every error the TypeScript throws is handed to it (to_typescript), so its messages stay its own.
+//! rvt.ts in Rust: what a Revit file says about itself (readRevit), and the name tests. The TypeScript reads the file's
+//! compound-file streams (cfb.ts) and hands over the five it reads, so nothing else of the file crosses into the module;
+//! the zip and deflate come from codecs, the XML from atom_xml.rs (rvt.ts's own reader).
 
 use crate::atom_xml::{self, child, eq, text_at, El};
-use rodeo_codecs::{cfb, flate};
-use rodeo_format::{js, wasm, Obj, Value};
-
-fn hand_over<T>() -> Result<T, String> {
-    Err(wasm::to_typescript("the file is read by the TypeScript"))
-}
+use rodeo_codecs::flate;
+use rodeo_format::{js, Obj, Value};
 
 fn u16le(b: &[u8], at: usize) -> u16 {
     u16::from_le_bytes([b[at], b[at + 1]])
@@ -31,12 +27,6 @@ pub fn is_revit_name(name: &str) -> bool {
 /// /\.rvt$/i
 pub fn is_revit_model_name(name: &str) -> bool {
     name.to_ascii_lowercase().ends_with(".rvt")
-}
-
-/// The stream named `name`, read; None when there is none or it can't be read (rvt.ts's stream()).
-fn stream(c: &cfb::Compound, name: &str) -> Option<Vec<u8>> {
-    let i = (0..c.len()).find(|&i| eq(c.name_units(i), name))?;
-    c.read_at(i).ok()
 }
 
 /// The release year in "2024", "Autodesk Revit 2015 (Build: …)" or "Autodesk Revit Architecture 2012"; None when there's none.
@@ -215,16 +205,15 @@ fn basic_file_info(b: &[u8]) -> BasicInfo {
 }
 
 /// rvt.ts's zipEntry: the first entry of the zip ProjectInformation holds, inflated; None when it isn't one.
-fn zip_entry(b: Option<Vec<u8>>) -> Option<Vec<u8>> {
-    let b = b?;
-    if b.len() < 30 || u32le(&b, 0) != 0x04034b50 {
+fn zip_entry(b: &[u8]) -> Option<Vec<u8>> {
+    if b.len() < 30 || u32le(b, 0) != 0x04034b50 {
         return None;
     }
-    let method = u16le(&b, 8);
-    let start = 30.0 + u16le(&b, 26) as f64 + u16le(&b, 28) as f64;
-    let data = js::subarray(&b, start, b.len() as f64);
+    let method = u16le(b, 8);
+    let start = 30.0 + u16le(b, 26) as f64 + u16le(b, 28) as f64;
+    let data = js::subarray(b, start, b.len() as f64);
     if method == 0 {
-        return Some(js::subarray(data, 0.0, u32le(&b, 18) as f64).to_vec());
+        return Some(js::subarray(data, 0.0, u32le(b, 18) as f64).to_vec());
     }
     if method != 8 {
         return None;
@@ -376,30 +365,25 @@ fn preview(b: Option<Vec<u8>>) -> Value {
     Value::Null
 }
 
-/// readRevit(bytes, name): what a Revit file says about itself. A file that isn't one is handed to the TypeScript,
-/// which throws its own message.
-pub fn read_revit(bytes: &[u8], name: &str) -> Result<Value, String> {
-    if !cfb::is_compound_file(bytes) {
-        return hand_over();
-    }
-    let c = match cfb::read_compound_file(bytes) {
-        Ok(c) => c,
-        Err(_) => return hand_over(),
-    };
-    let basic = stream(&c, "BasicFileInfo");
-    let older = basic.is_none() && (0..c.len()).any(|i| eq_name_of(&c, i, "Global/ElemTable")) && (0..c.len()).any(|i| starts_with_units(c.name_units(i), "Partitions/"));
-    if basic.is_none() && !older {
-        return hand_over();
-    }
-    let info = match &basic {
+/// readRevit(name, streams): what a Revit file says about itself, from the streams rvt.ts reads (BasicFileInfo,
+/// PartAtom, ProjectInformation, TransmissionData, RevitPreview4.0; each None when the file has none or it can't be read).
+/// The TypeScript has already checked the file is a Revit one (its messages are its own). Input: [name, basic, partAtom,
+/// projectInfo, transmission, preview].
+pub fn read_revit(input: &Value) -> Result<Value, String> {
+    let name = input.at(0).as_str().unwrap_or("");
+    let basic = input.at(1).as_bytes();
+    let part_atom = input.at(2).as_bytes();
+    let project_info = input.at(3).as_bytes();
+    let transmission = input.at(4).as_bytes().map(|b| b.to_vec());
+    let preview_bytes = input.at(5).as_bytes().map(|b| b.to_vec());
+    let info = match basic {
         Some(b) => basic_file_info(b),
         None => BasicInfo { release: None, stream_version: None, build: None, lines: Vec::new() },
     };
-    let part_atom = stream(&c, "PartAtom");
     let family = part_atom.is_some() || name.to_ascii_lowercase().ends_with(".rfa");
-    let atom_bytes = match part_atom {
-        Some(p) => Some(p),
-        None => zip_entry(stream(&c, "ProjectInformation")),
+    let atom_bytes: Option<Vec<u8>> = match part_atom {
+        Some(p) => Some(p.to_vec()),
+        None => project_info.and_then(zip_entry),
     };
     let atom = atom_bytes.map(|b| atom_xml::parse(&js::decode_utf8(&b).encode_utf16().collect::<Vec<u16>>()));
     let entry = atom.as_ref().and_then(|a| child(a, "entry"));
@@ -439,15 +423,7 @@ pub fn read_revit(bytes: &[u8], name: &str) -> Result<Value, String> {
     out = out.set("info", Value::Arr(entry.map_or(Vec::new(), feature_params)));
     out = out.set("category", entry.and_then(family_category).unwrap_or(Value::Null));
     out = out.set("types", Value::Arr(entry.map_or(Vec::new(), family_types)));
-    out = out.set("links", links(stream(&c, "TransmissionData")));
-    out = out.set("preview", preview(stream(&c, "RevitPreview4.0")));
+    out = out.set("links", links(transmission));
+    out = out.set("preview", preview(preview_bytes));
     Ok(out.into())
-}
-
-fn eq_name_of(c: &cfb::Compound, i: usize, name: &str) -> bool {
-    eq(c.name_units(i), name)
-}
-
-fn starts_with_units(units: &[u16], prefix: &str) -> bool {
-    units.len() >= prefix.len() && eq(&units[..prefix.len()], prefix)
 }

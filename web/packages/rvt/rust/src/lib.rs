@@ -28,10 +28,10 @@ fn part_of(input: &Value, i: usize) -> &[u8] {
 /// The module's operations, for @rodeo.build/format's wasm.ts. Readers: 2 inflatePartition, 3 findGridLines,
 /// 4 levelsOfPartitions. Probes (numbered from 20) for the internal functions: 20 placesOf, 21 findLevelFrames,
 /// 22 findLevelsNamedBefore, 23 findLevelRecords, 24 readLevelRecord, 25 readLevelFrame; 30 ifcGlobalIds, 31 globalIdHex.
-/// The family and file readers: 40 extrusionBoxesOf, 41 readRevit (not routed), 42 familyFile (routed), 43 rvtFamilyExtrusions'
+/// The family and file readers: 40 extrusionBoxesOf, 41 readRevit (routed, the five streams in), 42 familyFile (routed), 43 rvtFamilyExtrusions'
 /// JSON (not routed), 44 familyExtrusionBoxes (not routed), 45 ifcOpenings (routed); probes 50 to 63 for their helpers
 /// (the family partition, vecMm, boundsOf, parseStep, the wall and opening boxes and outlines, triangulate, signedVolume,
-/// isClosed, boxTriangles, holeRays, isRevitName, isRevitModelName); 64 isRevitBytes (info.ts).
+/// isClosed, boxTriangles, holeRays, isRevitName, isRevitModelName); 64 isRevitBytes (info.ts: the header and the directory sectors in).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         2 => {
@@ -105,7 +105,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Ok(Value::Arr(family_solids::extrusion_boxes_of(part, &ids).iter().map(|b| b.to_value()).collect()))
         }
         // routed readers (rvt.ts, rvtFormElem.ts, rvtFamilySolids.ts, rvtOpenings.ts)
-        41 => file::read_revit(part_of(&input, 0), input.at(1).as_str().unwrap_or("")),
+        41 => file::read_revit(&input),
         42 => form_elem::family_file(part_of(&input, 0), input.at(1)),
         43 => match input.at(0).as_str() {
             Some(json) => family_solids::family_extrusions(&json.encode_utf16().collect::<Vec<u16>>()),
@@ -154,7 +154,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         62 => Ok(Value::Bool(file::is_revit_name(input.at(0).as_str().unwrap_or("")))),
         63 => Ok(Value::Bool(file::is_revit_model_name(input.at(0).as_str().unwrap_or("")))),
         // info.ts's isRevitBytes (the OLE signature and the BasicFileInfo name): the bytes in, yes or no
-        64 => Ok(Value::Bool(detect::is_revit_bytes(part_of(&input, 0)))),
+        64 => Ok(Value::Bool(detect::is_revit_bytes(part_of(&input, 0), part_of(&input, 1)))),
         _ => Err(format!("no operation {op}")),
     }
 }

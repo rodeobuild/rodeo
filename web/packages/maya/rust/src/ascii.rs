@@ -86,6 +86,36 @@ fn is_flag(t: &Tok) -> bool {
     b.len() >= 2 && b[0] == b'-' && b[1].is_ascii_alphabetic()
 }
 
+/// Number(s) for a word that is only an optional minus, digits, and optionally a dot and digits (the shape nearly
+/// every value in a Maya file has): Rust's float parse is correctly rounded like the engine's, and there is no
+/// whitespace, sign or exponent for Number to read differently, so the value is the same. Anything else is None, and
+/// the word goes through js::to_number.
+fn plain_number(s: &str) -> Option<f64> {
+    let b = s.as_bytes();
+    let mut i = usize::from(b.first() == Some(&b'-'));
+    let digits = i;
+    while i < b.len() && b[i].is_ascii_digit() {
+        i += 1;
+    }
+    if i == digits {
+        return None;
+    }
+    if i < b.len() {
+        if b[i] != b'.' {
+            return None;
+        }
+        i += 1;
+        let fraction = i;
+        while i < b.len() && b[i].is_ascii_digit() {
+            i += 1;
+        }
+        if i == fraction || i != b.len() {
+            return None;
+        }
+    }
+    s.parse::<f64>().ok()
+}
+
 /// valueOf: yes and on are 1, no and off are 0, a number is its value, and anything else is the word itself.
 fn value_of(t: &Tok) -> MayaValue {
     if t.quoted {
@@ -95,6 +125,11 @@ fn value_of(t: &Tok) -> MayaValue {
         "yes" | "on" => return MayaValue::Num(1.0),
         "no" | "off" => return MayaValue::Num(0.0),
         _ => {}
+    }
+    if let Some(v) = plain_number(&t.text) {
+        if v.is_finite() {
+            return MayaValue::Num(v);
+        }
     }
     let v = js::to_number(&t.text);
     if !t.text.is_empty() && v.is_finite() {
