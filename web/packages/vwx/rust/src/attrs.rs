@@ -202,12 +202,27 @@ pub fn resolve_attrs(a: Pen, flags: u16, cls: Option<&[u8]>) -> R<Pen> {
     Ok(out)
 }
 
-/// hex2(v): the high byte of an RGB16 channel as two hex digits.
-fn hex2(v: u16) -> String {
-    format!("{:02x}", v >> 8)
+/// "#rrggbb" for three channels of 0 to 255, each as two lowercase hex digits (what format!("{:02x}") writes for them),
+/// written straight into a string of its size: the Doc builds one for every colour of the drawing's table each time it
+/// is built (after every edit), where format! took most of the rebuild.
+fn hex_colour(rgb: [u32; 3]) -> String {
+    const DIGITS: &[u8; 16] = b"0123456789abcdef";
+    let mut s = String::with_capacity(7);
+    s.push('#');
+    for v in rgb {
+        if v > 255 {
+            // not a channel (cannot happen for the callers' values): format!'s answer, however many digits it takes
+            s.push_str(&format!("{v:02x}"));
+            continue;
+        }
+        s.push(DIGITS[(v >> 4) as usize] as char);
+        s.push(DIGITS[(v & 15) as usize] as char);
+    }
+    s
 }
 
-/// readPalette(rec): the classic palette of the type-80 record, 256 x RGB16 at +0x50; [] when absent or short.
+/// readPalette(rec): the classic palette of the type-80 record, 256 x RGB16 at +0x50; [] when absent or short. Each
+/// channel is the high byte of its RGB16 value.
 pub fn read_palette(rec: Option<&[u8]>) -> R<Vec<String>> {
     let Some(d) = rec else { return Ok(Vec::new()) };
     if d.len() < 0x50 + 256 * 6 {
@@ -216,7 +231,8 @@ pub fn read_palette(rec: Option<&[u8]>) -> R<Vec<String>> {
     let mut out = Vec::with_capacity(256);
     for i in 0..256 {
         let off = 0x50 + 6 * i;
-        out.push(format!("#{}{}{}", hex2(dview::u16(d, off)?), hex2(dview::u16(d, off + 2)?), hex2(dview::u16(d, off + 4)?)));
+        let hi = |at: usize| dview::u16(d, at).map(|v| (v >> 8) as u32);
+        out.push(hex_colour([hi(off)?, hi(off + 2)?, hi(off + 4)?]));
     }
     Ok(out)
 }
@@ -281,8 +297,8 @@ pub fn read_color_table(roots: &[(u32, &[u8])]) -> R<Vec<String>> {
             v[k] = js::min(1.0, js::max(0.0, f));
         }
         let [c, m, y, k] = v;
-        let ch = |x: f64| format!("{:02x}", js::round(255.0 * (1.0 - x) * (1.0 - k)) as u32);
-        out.push(format!("#{}{}{}", ch(c), ch(m), ch(y)));
+        let ch = |x: f64| js::round(255.0 * (1.0 - x) * (1.0 - k)) as u32;
+        out.push(hex_colour([ch(c), ch(m), ch(y)]));
     }
     Ok(out)
 }

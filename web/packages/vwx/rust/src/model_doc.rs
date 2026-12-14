@@ -99,6 +99,8 @@ pub struct DocMemo {
     pub lists: std::cell::OnceCell<Result<std::rc::Rc<(Vec<Value>, Vec<Value>)>, String>>,
     /// every object's place in the object index by id, with the index it was made from (pdf_write/gather.rs's ObjectIds)
     pub object_ids: std::cell::RefCell<Option<std::rc::Rc<crate::pdf_write::gather::ObjectIds>>>,
+    /// what the held DXF export keeps between exports (dxf_held.rs's DxfCache)
+    pub dxf: std::cell::OnceCell<std::rc::Rc<crate::dxf_held::DxfCache>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.

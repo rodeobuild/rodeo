@@ -423,6 +423,11 @@ const sleep = (ms: number): Promise<void> => new Promise((r) => setTimeout(r, ms
 
 /** One drawing's row: the TypeScript warm and first call, the module's first call after warmExportDxf, and warm. */
 async function timing(name: string, bytes: Uint8Array): Promise<void> {
+  // the module started afresh now if the sections before took it past its 1 GB cap (wasm.ts's HOLD_CAP_BYTES renews it at
+  // the next pause, which loses what it holds): otherwise that lands in the pause after warmExportDxf below and the row
+  // shows the first export handed over for a closed copy
+  gc?.();
+  await sleep(300);
   // the TypeScript's first call on a fresh document (no index built)
   const cold = openVwx(bytes, "cold.vwx").doc as Model;
   gc?.();

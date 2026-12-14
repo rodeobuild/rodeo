@@ -115,11 +115,11 @@ impl LineTypes {
     }
 }
 
-/// A file's parts as UTF-16 units (each joins to the TypeScript's part).
-type Parts = Vec<Vec<u16>>;
+/// A file's parts as the strings they cross as (each joins to the TypeScript's part), each read in place from its writer.
+type Parts = Vec<Value>;
 
 fn parts_into(out: &mut Parts, w: &Writer) {
-    out.extend(w.parts());
+    out.extend(w.part_ranges().into_iter().map(|r| part_value(&w.buf[r])));
 }
 
 fn opt_in<'a>(v: &'a Value) -> Option<&'a Value> {
@@ -706,7 +706,7 @@ impl<'g> File<'g> {
             }
             for (dim, f) in &facts {
                 let kids: Vec<&Obj> = kids_of.get(dim.id).cloned().unwrap_or_default();
-                let text_box = kids.iter().find(|o| o.shape.as_ref().map(|s| s.kind == "text").unwrap_or(false)).and_then(|o| o.shape.as_ref().and_then(shape_bounds));
+                let text_box = kids.iter().find(|o| o.shape.as_deref().map(|s| s.kind == "text").unwrap_or(false)).and_then(|o| o.shape.as_deref().and_then(shape_bounds));
                 let layout = any_dimension_layout(f, &text_value(text_box));
                 let dim_record = match self.ctx.as_mut() {
                     Some(c) => c.handles.next(),
@@ -715,7 +715,7 @@ impl<'g> File<'g> {
                 let mut dim_body = Writer::new(ctx_with_owner(&self.ctx, &dim_record), false);
                 let mut drawn = 0usize;
                 for kid in &kids {
-                    let Some(shape) = kid.shape.as_ref() else { continue };
+                    let Some(shape) = kid.shape.as_deref() else { continue };
                     if shape.kind == "image" {
                         continue;
                     }
@@ -756,7 +756,7 @@ impl<'g> File<'g> {
                 }
                 continue;
             }
-            let shape = o.shape.as_ref();
+            let shape = o.shape.as_deref();
             if let Some((dname, layout, lname)) = dim_of.get(o.id) {
                 if shape.is_some() {
                     pieces += 1;
@@ -926,7 +926,7 @@ impl<'g> File<'g> {
                 }
                 for (dim, f) in &facts {
                     let kids: Vec<&Obj> = kids_of.get(dim.id).cloned().unwrap_or_default();
-                    let text_box = kids.iter().find(|o| o.shape.as_ref().map(|s| s.kind == "text").unwrap_or(false)).and_then(|o| o.shape.as_ref().and_then(shape_bounds));
+                    let text_box = kids.iter().find(|o| o.shape.as_deref().map(|s| s.kind == "text").unwrap_or(false)).and_then(|o| o.shape.as_deref().and_then(shape_bounds));
                     let layout = any_dimension_layout(f, &text_value(text_box));
                     let record = match self.ctx.as_mut() {
                         Some(c) => c.handles.next(),
@@ -935,7 +935,7 @@ impl<'g> File<'g> {
                     let mut body = Writer::new(ctx_with_owner(&self.ctx, &record), false);
                     let mut pieces = 0usize;
                     for kid in &kids {
-                        let Some(shape) = kid.shape.as_ref() else { continue };
+                        let Some(shape) = kid.shape.as_deref() else { continue };
                         if shape.kind == "image" {
                             continue;
                         }
@@ -980,7 +980,7 @@ impl<'g> File<'g> {
                 }
                 if within.contains(obj.id) {
                     // drawn by its DIMENSION's block: only its bounds count towards the drawing's extent
-                    if let Some(b) = obj.shape.as_ref().and_then(shape_bounds) {
+                    if let Some(b) = obj.shape.as_deref().and_then(shape_bounds) {
                         if in_model {
                             self.boxes.push(b);
                         }
@@ -988,14 +988,14 @@ impl<'g> File<'g> {
                     continue;
                 }
                 if obj.parent_id.as_ref().map(|p| inserts.contains_key(p)).unwrap_or(false) {
-                    if let Some(b) = obj.shape.as_ref().and_then(shape_bounds) {
+                    if let Some(b) = obj.shape.as_deref().and_then(shape_bounds) {
                         if in_model {
                             self.boxes.push(b);
                         }
                     }
                     continue;
                 }
-                let Some(shape) = obj.shape.as_ref() else { continue };
+                let Some(shape) = obj.shape.as_deref() else { continue };
                 if shape.kind == "image" {
                     self.note("picture left out (IMAGE needs its picture file beside the DXF)");
                     continue;
@@ -1421,7 +1421,7 @@ pub fn file_op(input: &Value) -> R<Value> {
     let g = crate::dxf_write::write_gather::gather_of(input)?;
     let mut f = File::new(&g)?;
     let parts = f.write_file()?;
-    Ok(Value::Arr(parts.iter().map(|p| part_value(p)).collect()))
+    Ok(Value::Arr(parts))
 }
 
 /// The file's parts and its report (op 149, what exportDxfParts gives with `report`): [parts, [[reason, count], ...]],
@@ -1436,7 +1436,7 @@ pub fn report_of(g: &crate::dxf_write::write_gather::Gather) -> R<Value> {
     let mut f = File::new(g)?;
     let parts = f.write_file()?;
     let notes = f.notes.iter().map(|(r, n)| Value::Arr(vec![Value::Str((*r).to_string()), Value::Num(*n)])).collect();
-    Ok(Value::Arr(vec![Value::Arr(parts.iter().map(|p| part_value(p)).collect()), Value::Arr(notes)]))
+    Ok(Value::Arr(vec![Value::Arr(parts), Value::Arr(notes)]))
 }
 
 /// A light's note (dxfLightOf's notes) as the reason it is.
@@ -1472,7 +1472,8 @@ impl LineTypes {
 /// A part's text as string_from_utf16 gives it, an ASCII part (most of a DXF file) copied unit for byte without the
 /// general decoder.
 fn part_value(units: &[u16]) -> Value {
-    if units.iter().all(|&u| u < 0x80) {
+    // one pass with no early exit, which the compiler runs many units at a time
+    if units.iter().fold(0u16, |a, &u| a | u) < 0x80 {
         // every unit is below 0x80, so the bytes are the text's UTF-8
         let bytes: Vec<u8> = units.iter().map(|&u| u as u8).collect();
         if let Ok(s) = String::from_utf8(bytes) {

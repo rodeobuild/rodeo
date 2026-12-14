@@ -144,6 +144,11 @@ impl Writer {
     /// `parts()`: the lines as pieces, each about 16M UTF-16 units at most (joinParts with a newline after each line), as
     /// UTF-16 units. A piece of the TypeScript's lines is the same run of this buffer.
     pub fn parts(&self) -> Vec<Vec<u16>> {
+        self.part_ranges().into_iter().map(|r| self.buf[r].to_vec()).collect()
+    }
+
+    /// Where each of `parts()`'s pieces lies in `buf`, so a caller can read them in place.
+    pub fn part_ranges(&self) -> Vec<std::ops::Range<usize>> {
         const PART_CHARS: usize = 16 * 1024 * 1024;
         let mut out = Vec::new();
         let n = self.ends.len();
@@ -154,7 +159,7 @@ impl Writer {
             chars += self.ends[i] - start;
             if chars >= PART_CHARS || i == n - 1 {
                 let from_start = if from == 0 { 0 } else { self.ends[from - 1] };
-                out.push(self.buf[from_start..self.ends[i]].to_vec());
+                out.push(from_start..self.ends[i]);
                 from = i + 1;
                 chars = 0;
             }

@@ -8,25 +8,34 @@
 //!   1115 exportDxfParts [heldId, units, options, warmOnly] -> [string[], [string, number][]]
 //!        the parts exportDxfParts gives, and the report's counts (the same answer as dxf.wasm's operation 149).
 //!        `options` is DxfOptions as gatherDxf reads it: { version, layerIds|null, layersFrom, symbols } with the
-//!        version settled. With warmOnly, a drawing whose object index is neither built nor patchable is handed over.
+//!        version settled, and the editor's lightPlugins, turnSteps, csgLimit, xt and collation. With warmOnly, a drawing
+//!        whose object index is neither built nor patchable is handed over.
 //!
-//! Scope. The module answers the gather for a drawing with symbol definitions and symbol instances, as long as no record
-//! builds 3D or a light (the record types below, anywhere in the drawing, definitions included). Such a drawing has an
-//! empty 3D model and no lights, so the gather's answers for it are what the module reads here: the symbols' objects
-//! (model_index.rs's symbol_objects_of, indexed as the definition's own layer), their drawable counts, and each instance's
-//! matrix, with the colours, dimensions and definitions they reach (dxfGather.ts's visit, breadth first). Any other drawing
-//! is handed to the TypeScript whole (to_typescript): 3D needs the model build (model3d), and lights need the light readers,
-//! none of which is ported to Rust yet.
+//! Scope. The module answers the gather for any drawing but one with a lighting device or a light plug-in the editor
+//! registers (the gate below): the layers' and symbols' objects (model_index.rs's index and symbol_objects_of, a definition
+//! indexed as its own layer), their drawable counts, each instance's matrix, with the colours, dimensions and definitions
+//! they reach (dxfGather.ts's visit, breadth first), the 3D model (model3d_walk.rs's meshes, site models included, and
+//! the 3D symbols placed as blocks) and the plain lights (held_lights.rs).
 //!
 //! What the module does not answer as the TypeScript would is handed over too: a layer id the drawing doesn't have
-//! (findLayer throws), a version the writer doesn't write, a layer or symbol whose object list the index hands over.
+//! (findLayer throws), a version the writer doesn't write, a layer or symbol whose object list the index hands over, a
+//! Parasolid body the editor has not answered yet.
+//!
+//! Kept with the drawing (DxfCache, in the Doc's memo, so it goes whenever the records change): what an export reads
+//! that its options don't change. The objects of each layer's list parsed once per object index (write_gather's
+//! CachedObj), and of each symbol definition; the line types, resources (by the collation sent), symbol definitions,
+//! the dimensions' and instances' records by id; the 3D meshes (by turn steps, triangle limit and Parasolid answers) and
+//! the lights; the gate's answer (by the light plug-ins sent). The TypeScript keeps the same between exports (the Model's
+//! index, model3d and lights3d caches), so a warm export there reads them too.
 
-use rodeo_format::{Obj, Value};
+use rodeo_format::Value;
+use std::cell::{OnceCell, RefCell};
 use std::collections::BTreeMap;
+use std::rc::Rc;
 use crate::fast_map::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::dxf_write::write_file::report_of;
-use crate::dxf_write::write_gather::{gather_of, num_key, objs_of_list};
+use crate::dxf_write::write_gather::{gather_of_lists, num_key, CachedObj, Colours, GatherLists, Model, ModelObj, Piece};
 use crate::encode::read_instance_placement;
 use crate::model3d_build::model3d_walk::Mesh;
 use crate::model_doc::{with_doc, Doc};
@@ -40,7 +49,7 @@ use crate::model_viewports::{view_value, Boxes, Views};
 use crate::pdf_write::gather::handed;
 use crate::types::Affine;
 use crate::vwx_dimension::{dimension_facts_of, DimensionChild};
-use rodeo_format::js;
+use rodeo_format::{js, Obj};
 
 type R<T> = Result<T, String>;
 
@@ -87,46 +96,210 @@ fn colours_of(a: &Value, into: &mut Vec<f64>) {
     }
 }
 
-/// What dxfGather.ts's visit collects from an object list: the colours its objects name, its dimensions (each once, in order),
-/// each symbol instance's placement (the list's symbol, or None at the top level, and the instance's id) and each definition
-/// those instances place, reached once, in the order they were reached (`queue`).
-#[derive(Default)]
-struct Visit {
-    colours: Vec<f64>,
-    dimension_ids: Vec<String>,
-    dimension_seen: HashSet<String>,
-    placements: Vec<(Option<f64>, String)>,
-    reached: HashSet<u64>,
-    queue: Vec<f64>,
+/// A record's guid as a map key (Tree::guid_bytes): no String per record.
+type GuidKey = [u8; 36];
+
+/// The key of an id that is a guid (36 bytes); None for anything else, which no record has.
+fn guid_key(id: &str) -> Option<GuidKey> {
+    id.as_bytes().try_into().ok()
 }
 
-impl Visit {
-    fn list(&mut self, list: &[Value], symbol: Option<f64>) {
-        for o in list {
-            colours_of(o.get("attrs"), &mut self.colours);
+/// An object list (a layer's or a symbol definition's) parsed once, with what dxfGather.ts's visit reads of it: the
+/// colours its objects name (a set: the colour table is a map), its dimensions and its symbol instances, in list order.
+struct ListObjs {
+    objs: Vec<CachedObj>,
+    colours: Vec<f64>,
+    /// the objects that are dimensions (by place in `objs`)
+    dims: Vec<usize>,
+    /// the symbol instances: each one's place in `objs` and the definition index it places
+    insts: Vec<(usize, f64)>,
+}
+
+impl ListObjs {
+    /// The list's objects as the writer reads them (the index hands a list with a marker over, as no_markers did).
+    fn of(list: &[Value], what: &str) -> R<ListObjs> {
+        if let Some(o) = list.iter().find(|o| matches!(o.get("handOver"), Value::Bool(true))) {
+            return Err(handed(&format!("{what} hands over an object of type {}", o.get("type").as_f64().unwrap_or(-1.0))));
+        }
+        let mut colours = Vec::new();
+        let mut dims = Vec::new();
+        let mut insts = Vec::new();
+        for (k, o) in list.iter().enumerate() {
+            colours_of(o.get("attrs"), &mut colours);
             if o.get("type").as_f64() == Some(f64::from(DIMENSION)) {
-                let oid = o.get("id").as_str().unwrap_or("");
-                if self.dimension_seen.insert(oid.to_string()) {
-                    self.dimension_ids.push(oid.to_string());
-                }
+                dims.push(k);
             }
             if o.get("kind").as_str() == Some("symbol") {
                 if let Some(index) = o.get("symbol").as_f64() {
-                    self.placements.push((symbol, o.get("id").as_str().unwrap_or("").to_string()));
-                    if self.reached.insert(num_key(index)) {
-                        self.queue.push(index);
-                    }
+                    insts.push((k, index));
                 }
             }
         }
+        // the colour table is a map: each colour once is the same table
+        colours.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+        colours.dedup_by(|a, b| num_key(*a) == num_key(*b));
+        let objs = list.iter().map(CachedObj::of).collect::<R<Vec<_>>>()?;
+        Ok(ListObjs { objs, colours, dims, insts })
     }
 }
 
-/// A list the index hands over (a marker in place of an object the module leaves to the TypeScript) is the TypeScript's.
-fn no_markers(list: &[Value], what: &str) -> R<()> {
-    match list.iter().find(|o| matches!(o.get("handOver"), Value::Bool(true))) {
-        Some(o) => Err(handed(&format!("{what} hands over an object of type {}", o.get("type").as_f64().unwrap_or(-1.0)))),
-        None => Ok(()),
+/// The 3D model's meshes for one set of the editor's inputs (turn steps, triangle limit, Parasolid answers): the layers'
+/// meshes, and in block mode the meshes of each definition they place (None until block mode asks for them).
+struct Held3d {
+    steps: f64,
+    max: f64,
+    xt: Value,
+    meshes: Vec<Mesh>,
+    symbols: Option<BTreeMap<u32, Vec<Mesh>>>,
+}
+
+/// What exports of the held drawing keep between them (see the module comment). In the Doc's memo, so it lives as long as
+/// the records it was read from.
+#[derive(Default)]
+pub struct DxfCache {
+    /// the light plug-ins the gate was asked with, and its answer
+    gate: RefCell<Option<(Vec<String>, Option<String>)>>,
+    line_types: OnceCell<R<Vec<Value>>>,
+    symbol_defs: OnceCell<Vec<Value>>,
+    /// the collation the resources were sorted by, and the resources
+    resources: RefCell<Option<(Value, Rc<Vec<Value>>)>>,
+    /// the object index the lists were parsed from, and each layer's list, parsed when first asked
+    #[allow(clippy::type_complexity)]
+    index: RefCell<Option<(Rc<Vec<R<Vec<Value>>>>, Vec<Option<R<Rc<ListObjs>>>>)>>,
+    /// each symbol definition's list (by its record), with the units it was indexed in, and its drawable count
+    #[allow(clippy::type_complexity)]
+    symbols: RefCell<HashMap<usize, (String, R<Rc<(ListObjs, usize)>>)>>,
+    /// each dimension's record by id (the first under it)
+    dim_records: OnceCell<HashMap<GuidKey, usize>>,
+    /// the record of each walked object by id (the last under it), as the index's recs keep them
+    top_recs: OnceCell<R<Rc<HashMap<GuidKey, usize>>>>,
+    /// the same within each symbol definition (by its record)
+    def_recs: RefCell<HashMap<usize, R<Rc<HashMap<GuidKey, usize>>>>>,
+    three: RefCell<Option<Rc<Held3d>>>,
+    lights: RefCell<Option<Rc<Vec<Value>>>>,
+}
+
+/// The held drawing's DxfCache (made on first use).
+fn cache_of(doc: &Doc) -> Rc<DxfCache> {
+    doc.memo.dxf.get_or_init(|| Rc::new(DxfCache::default())).clone()
+}
+
+impl DxfCache {
+    fn line_types(&self, doc: &Doc) -> R<&[Value]> {
+        let v = self.line_types.get_or_init(|| match model_gather::line_types(doc)? {
+            Value::Arr(a) => Ok(a),
+            _ => Err(handed("the line types are not a list")),
+        });
+        match v {
+            Ok(a) => Ok(a),
+            Err(e) => Err(e.clone()),
+        }
+    }
+
+    /// symbolDefs: every definition the drawing has, with its name.
+    fn symbol_defs(&self, doc: &Doc) -> &[Value] {
+        self.symbol_defs.get_or_init(|| {
+            let mut out: Vec<Value> = Vec::with_capacity(doc.symbol_order.len());
+            for &(index, _) in &doc.symbol_order {
+                let name = match doc.name_of.get(&index) {
+                    Some(n) => n.clone(),
+                    None => format!("Symbol {index}"),
+                };
+                out.push(Obj::new().set("index", f64::from(index)).set("name", name).into());
+            }
+            out
+        })
+    }
+
+    /// The resources as the DXF gather lists them, in the order the editor's collation gives (sent in `options`).
+    fn resources(&self, doc: &Doc, options: &Value) -> R<Rc<Vec<Value>>> {
+        let collation = options.get("collation");
+        if let Some((key, list)) = self.resources.borrow().as_ref() {
+            if key == collation {
+                return Ok(list.clone());
+            }
+        }
+        let list: Rc<Vec<Value>> = Rc::new(resources_for_dxf(doc)?.iter().map(|r| r.to_value()).collect());
+        *self.resources.borrow_mut() = Some((collation.clone(), list.clone()));
+        Ok(list)
+    }
+
+    /// Layer `k`'s list of the object index `index`, parsed (kept while the index is the same one).
+    fn layer_list(&self, index: &Rc<Vec<R<Vec<Value>>>>, k: usize) -> R<Rc<ListObjs>> {
+        let mut slot = self.index.borrow_mut();
+        let fresh = !matches!(slot.as_ref(), Some((built, _)) if Rc::ptr_eq(built, index));
+        if fresh {
+            *slot = Some((index.clone(), vec![None; 0]));
+            if let Some((_, lists)) = slot.as_mut() {
+                lists.resize_with(index.len(), || None);
+            }
+        }
+        let Some((_, lists)) = slot.as_mut() else { return Err(handed("the parsed lists were not made")) };
+        if lists[k].is_none() {
+            lists[k] = Some(match &index[k] {
+                Ok(objs) => ListObjs::of(objs, "a layer's object list").map(Rc::new),
+                Err(e) => Err(list_error(e, "a layer's object list")),
+            });
+        }
+        match &lists[k] {
+            Some(Ok(l)) => Ok(l.clone()),
+            Some(Err(e)) => Err(e.clone()),
+            None => Err(handed("a layer's list was not parsed")),
+        }
+    }
+
+    /// Symbol definition `rec`'s list (indexed as a layer of its own) and its drawables' count (symbolObjects, symbolShapes).
+    fn symbol_list(&self, doc: &Doc, rec: usize, units: &str) -> R<Rc<(ListObjs, usize)>> {
+        if let Some((u, got)) = self.symbols.borrow().get(&rec) {
+            if u == units {
+                return got.clone();
+            }
+        }
+        let made = (|| {
+            let list = symbol_objects_of(doc, rec, Some(units)).map_err(|e| list_error(&e, "a symbol's object list"))?;
+            let parsed = ListObjs::of(&list, "a symbol's object list")?;
+            let shapes = symbol_shape_count(doc, rec)?;
+            Ok(Rc::new((parsed, shapes)))
+        })();
+        self.symbols.borrow_mut().insert(rec, (units.to_string(), made.clone()));
+        made
+    }
+
+    fn dim_records(&self, t: &Tree) -> &HashMap<GuidKey, usize> {
+        self.dim_records.get_or_init(|| {
+            let mut out: HashMap<GuidKey, usize> = HashMap::default();
+            for i in 0..t.data.len() {
+                if t.ty(i) == DIMENSION {
+                    out.entry(t.guid_bytes(i)).or_insert(i);
+                }
+            }
+            out
+        })
+    }
+
+    fn top_recs(&self, doc: &Doc) -> R<Rc<HashMap<GuidKey, usize>>> {
+        self.top_recs
+            .get_or_init(|| {
+                let mut m = HashMap::default();
+                for w in walks_of(doc)?.iter() {
+                    recs_by_id(doc, w, &mut m);
+                }
+                Ok(Rc::new(m))
+            })
+            .clone()
+    }
+
+    fn def_recs(&self, doc: &Doc, rec: usize) -> R<Rc<HashMap<GuidKey, usize>>> {
+        if let Some(got) = self.def_recs.borrow().get(&rec) {
+            return got.clone();
+        }
+        let made = walk_of_layer(doc, rec).map(|w| {
+            let mut m = HashMap::default();
+            recs_by_id(doc, &w, &mut m);
+            Rc::new(m)
+        });
+        self.def_recs.borrow_mut().insert(rec, made.clone());
+        made
     }
 }
 
@@ -139,42 +312,64 @@ fn list_error(e: &str, what: &str) -> String {
     }
 }
 
+/// What dxfGather.ts's visit collects from the object lists: their dimensions (each once, in order), each symbol instance's
+/// placement (the list's symbol, or None at the top level, and the instance's id) and each definition those instances place,
+/// reached once, in the order they were reached (`queue`). The colours go straight into the table.
+#[derive(Default)]
+struct Visit {
+    dimension_ids: Vec<String>,
+    dimension_seen: HashSet<String>,
+    placements: Vec<(Option<f64>, String)>,
+    reached: HashSet<u64>,
+    queue: Vec<f64>,
+}
+
+impl Visit {
+    fn list(&mut self, list: &ListObjs, symbol: Option<f64>) {
+        for &k in &list.dims {
+            let oid = list.objs[k].id.as_str();
+            if !self.dimension_seen.contains(oid) {
+                self.dimension_seen.insert(oid.to_string());
+                self.dimension_ids.push(oid.to_string());
+            }
+        }
+        for &(k, index) in &list.insts {
+            self.placements.push((symbol, list.objs[k].id.clone()));
+            if self.reached.insert(num_key(index)) {
+                self.queue.push(index);
+            }
+        }
+    }
+}
+
 /// The layers an export takes, as pickLayers does: the layers of layerIds in the order given (findLayer), each once; or all.
-fn picked_layers(all: &[Value], layer_ids: &Value) -> R<Vec<Value>> {
-    let picked: Vec<Value> = match layer_ids {
+fn picked_layers<'v>(all: &'v [Value], layer_ids: &Value) -> R<Vec<&'v Value>> {
+    let picked: Vec<&Value> = match layer_ids {
         Value::Arr(ids) => {
             let mut out = Vec::with_capacity(ids.len());
             for id in ids {
                 let id = id.as_str().ok_or_else(|| handed("a layer id that is not a string"))?;
                 let layer = all.iter().find(|l| l.get("id").as_str() == Some(id)).ok_or_else(|| handed("a layer id the drawing doesn't have"))?;
-                out.push(layer.clone());
+                out.push(layer);
             }
             out
         }
-        _ => all.to_vec(),
+        _ => all.iter().collect(),
     };
     // new Map(picked.map(l => [l.id, l])) keeps each id once, where it first came
     let mut seen: Vec<&str> = Vec::with_capacity(picked.len());
     let mut once = Vec::with_capacity(picked.len());
-    for l in &picked {
+    for l in picked {
         let id = l.get("id").as_str().unwrap_or("");
         if !seen.contains(&id) {
             seen.push(id);
-            once.push(l.clone());
+            once.push(l);
         }
     }
     Ok(once)
 }
 
 /// The record of each walked object under an id: the last one under it, as the index's recs keep them.
-/// A record's guid as a map key (Tree::guid_bytes): no String per record.
-type GuidKey = [u8; 36];
-
-/// The key of an id that is a guid (36 bytes); None for anything else, which no record has.
-fn guid_key(id: &str) -> Option<GuidKey> {
-    id.as_bytes().try_into().ok()
-}
-
 fn recs_by_id(doc: &Doc, walk: &[(bool, u32)], into: &mut HashMap<GuidKey, usize>) {
     for &(_, c) in walk {
         into.insert(doc.tree.guid_bytes(c as usize), c as usize);
@@ -193,46 +388,57 @@ fn placement_of(doc: &Doc, rec: Option<usize>) -> R<Option<Affine>> {
     Ok(if finite { Some(a) } else { None })
 }
 
-/// The gather (dxfGather.ts's DxfGather) of the held drawing, as the writer reads it, and the file's parts and report from it.
-/// The objects of each picked layer and of each symbol definition reached are read in place from the module's object index
-/// and its definitions' indexes (no copy of the lists): the gather Value holds the other parts, and its parse gives the
-/// objects' references (write_gather's objs_of_list).
-/// The gate: what the module leaves to the TypeScript whatever the layers (a version it doesn't write, and any light).
-fn gate(doc: &Doc, options: &Value) -> R<()> {
+/// The gate: what the module leaves to the TypeScript whatever the layers (a version it doesn't write, and a lighting device
+/// or a light plug-in the editor registers). The plug-ins' answer is kept for the light plug-ins it was asked with.
+fn gate(doc: &Doc, cache: &DxfCache, options: &Value) -> R<()> {
     let version = options.get("version").as_str().ok_or_else(|| handed("the version is not a string"))?;
     if !VERSIONS.contains(&version) {
         return Err(handed("a DXF version the writer doesn't write"));
     }
-    let t = &doc.tree;
     let light_plugins: Vec<String> = match options.get("lightPlugins") {
         Value::Arr(names) => names.iter().map(|n| n.as_str().unwrap_or("").to_string()).collect(),
         _ => Vec::new(),
     };
+    if let Some((asked, reason)) = cache.gate.borrow().as_ref() {
+        if *asked == light_plugins {
+            return match reason {
+                Some(r) => Err(handed(r)),
+                None => Ok(()),
+            };
+        }
+    }
+    let t = &doc.tree;
+    let mut reason = None;
     for i in 0..t.data.len() {
         if t.ty(i) == PLUGIN_TYPE {
-            if let Some(reason) = plugin_reason_of(doc, i, &light_plugins)? {
-                return Err(handed(&reason));
+            if let Some(r) = plugin_reason_of(doc, i, &light_plugins)? {
+                reason = Some(r);
+                break;
             }
         }
     }
-    Ok(())
+    *cache.gate.borrow_mut() = Some((light_plugins, reason.clone()));
+    match reason {
+        Some(r) => Err(handed(&r)),
+        None => Ok(()),
+    }
 }
 
 /// An object the model holds (scene3d.ts's ModelObject): its class and pieces, or the placement of a symbol definition.
-struct ObjOut {
+struct ObjOut<'m> {
     class: String,
     /// colour and triangles (9 floats each), in walk order
-    pieces: Vec<(String, Vec<f32>)>,
+    pieces: Vec<Piece<'m>>,
     /// the made index of the placed definition, and its placement (12 numbers)
     instance: Option<(usize, [f64; 12])>,
 }
 
 /// The model being built: the objects, the definitions made (symbolOf's cache: a definition is made the first time it is
-/// placed, its own placements first), and the meshes of each definition not yet made.
-struct ModelBuild {
+/// placed, its own placements first), and the meshes of each definition.
+struct ModelBuild<'m> {
     block_mode: bool,
-    symbols: BTreeMap<u32, Vec<Mesh>>,
-    objs: Vec<ObjOut>,
+    symbols: Option<&'m BTreeMap<u32, Vec<Mesh>>>,
+    objs: Vec<ObjOut<'m>>,
     /// each made definition's objects, by its index in the model's symbols
     made: Vec<(String, Vec<usize>)>,
     /// symbolOf's cache by definition index: its place in `made`, or None (no 3D, or not yet made)
@@ -246,15 +452,15 @@ const GROUP_TYPE: u32 = 11;
 /// by its first mesh that is in scope (`in_scope` takes the mesh's layer). In block mode, a mesh that places a symbol makes
 /// that object a placement of the definition (symbol_of), and an object that places one has no pieces of its own. Returns
 /// the objects made, each with its mesh's layer, in the order they were made.
-fn gather(model: &mut ModelBuild, doc: &Doc, meshes: Vec<Mesh>, in_scope: &dyn Fn(&str) -> bool, class_of: &dyn Fn(&str) -> String) -> R<Vec<(String, usize)>> {
-    let mut by_id: HashMap<String, usize> = HashMap::default();
+fn gather<'m>(model: &mut ModelBuild<'m>, doc: &Doc, meshes: &'m [Mesh], in_scope: &dyn Fn(&str) -> bool, class_of: &dyn Fn(&str) -> R<String>) -> R<Vec<(&'m str, usize)>> {
+    let mut by_id: HashMap<&'m str, usize> = HashMap::default();
     let mut made = Vec::new();
     for m in meshes {
         if m.triangles.len() < 9 {
             continue;
         }
-        let id = m.part_id.clone().unwrap_or_else(|| m.object_id.clone());
-        let k = match by_id.get(&id) {
+        let id: &'m str = m.part_id.as_deref().unwrap_or(&m.object_id);
+        let k = match by_id.get(id) {
             Some(&k) => k,
             None => {
                 if !in_scope(&m.layer_id) {
@@ -265,15 +471,15 @@ fn gather(model: &mut ModelBuild, doc: &Doc, meshes: Vec<Mesh>, in_scope: &dyn F
                     _ => None,
                 };
                 let instance = symbol.zip(m.instance.as_ref().map(|i| i.matrix));
-                model.objs.push(ObjOut { class: class_of(&id), pieces: Vec::new(), instance });
+                model.objs.push(ObjOut { class: class_of(id)?, pieces: Vec::new(), instance });
                 let k = model.objs.len() - 1;
                 by_id.insert(id, k);
-                made.push((m.layer_id.clone(), k));
+                made.push((m.layer_id.as_str(), k));
                 k
             }
         };
         if model.objs[k].instance.is_none() {
-            model.objs[k].pieces.push((m.color.clone(), m.triangles));
+            model.objs[k].pieces.push(Piece { color: m.color.clone(), triangles: &m.triangles });
         }
     }
     Ok(made)
@@ -281,16 +487,19 @@ fn gather(model: &mut ModelBuild, doc: &Doc, meshes: Vec<Mesh>, in_scope: &dyn F
 
 /// symbolOf (scene3d.ts): the made index of the definition `index`, made the first time it is placed, or None for one with
 /// no 3D (or none in the drawing).
-fn symbol_of(model: &mut ModelBuild, doc: &Doc, index: u32) -> R<Option<usize>> {
+fn symbol_of(model: &mut ModelBuild<'_>, doc: &Doc, index: u32) -> R<Option<usize>> {
     if let Some(&at) = model.at.get(&index) {
         return Ok(at);
     }
     model.at.insert(index, None);
     let Some(&def) = doc.symbol_of.get(&index) else { return Ok(None) };
-    let meshes = model.symbols.remove(&index).unwrap_or_default();
+    let meshes: &[Mesh] = match model.symbols.and_then(|s| s.get(&index)) {
+        Some(v) => v,
+        None => &[],
+    };
     let mut members: HashMap<String, usize> = HashMap::default();
     def_members(&doc.tree, def, &mut members);
-    let class_of = |id: &str| members.get(id).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c));
+    let class_of = |id: &str| Ok(members.get(id).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c)));
     let objs = gather(model, doc, meshes, &|_| true, &class_of)?;
     if objs.is_empty() {
         return Ok(None);
@@ -320,38 +529,37 @@ fn class_name_of(doc: &Doc, i: usize) -> String {
     doc.name_of.get(&class_index_of(doc, i)).filter(|n| !n.is_empty()).cloned().unwrap_or_else(|| "None".to_string())
 }
 
-/// An object's value for the writer: its class and pieces, or its instance (the made index of its definition and the
-/// placement), with no pieces.
-fn obj_value(o: &mut ObjOut) -> Value {
-    let pieces: Vec<Value> = std::mem::take(&mut o.pieces).into_iter().map(|(color, tris)| Obj::new().set("color", color.as_str()).set("triangles", Value::F32s(tris)).into()).collect();
-    let mut obj = Obj::new().set("className", o.class.as_str()).set("pieces", Value::Arr(pieces));
-    if let Some((symbol, matrix)) = &o.instance {
-        obj = obj.set("instance", Obj::new().set("symbol", *symbol as f64).set("matrix", Value::Nums(matrix.to_vec())));
+/// An object for the writer: its class and pieces, or its instance (the made index of its definition and the placement),
+/// with no pieces.
+fn model_obj<'m>(o: &mut ObjOut<'m>) -> ModelObj<'m> {
+    ModelObj {
+        class_name: std::mem::take(&mut o.class),
+        pieces: std::mem::take(&mut o.pieces),
+        instance: o.instance.map(|(symbol, matrix)| (symbol as f64, matrix.to_vec())),
     }
-    obj.into()
 }
 
 /// The model the writer reads (scene3d.ts's modelOf): the layers' objects in the drawing's order and, in block mode, the
-/// symbol definitions the objects place (made in the order modelOf makes them). `symbols` holds the meshes of each definition
-/// the layers' meshes place, and of those the definitions place (held_symbol_meshes), so nothing is walked here.
-fn model_of(doc: &Doc, layers: &[Value], picked: &[Value], block_mode: bool, meshes: Vec<Mesh>, symbols: BTreeMap<u32, Vec<Mesh>>) -> R<Value> {
-    let layer_ids: HashSet<String> = picked.iter().map(|l| l.get("id").as_str().unwrap_or("").to_string()).collect();
-    let mut model = ModelBuild { block_mode, symbols, objs: Vec::new(), made: Vec::new(), at: HashMap::default() };
-    // the classes of the layers' objects: the object records of the drawing's walks, by id
-    let mut recs: HashMap<GuidKey, usize> = HashMap::default();
-    for w in walks_of(doc)?.iter() {
-        recs_by_id(doc, w, &mut recs);
+/// symbol definitions the objects place (made in the order modelOf makes them). `three` holds the layers' meshes and the
+/// meshes of each definition they place, and of those the definitions place (held_symbol_meshes), so nothing is walked here.
+fn model_of<'m>(doc: &Doc, cache: &DxfCache, layers: &[Value], picked: &[&Value], block_mode: bool, three: &'m Held3d) -> R<Model<'m>> {
+    let mut model = ModelBuild { block_mode, symbols: three.symbols.as_ref(), objs: Vec::new(), made: Vec::new(), at: HashMap::default() };
+    if three.meshes.is_empty() {
+        return Ok(Model { layers: Vec::new(), symbols: Vec::new() });
     }
-    let class_of = |id: &str| guid_key(id).and_then(|k| recs.get(&k)).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c));
-    let made = gather(&mut model, doc, meshes, &|l| layer_ids.contains(l), &class_of)?;
+    let layer_ids: HashSet<&str> = picked.iter().map(|l| l.get("id").as_str().unwrap_or("")).collect();
+    // the classes of the layers' objects: the object records of the drawing's walks, by id
+    let recs = cache.top_recs(doc)?;
+    let class_of = |id: &str| Ok(guid_key(id).and_then(|k| recs.get(&k)).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c)));
+    let made = gather(&mut model, doc, &three.meshes, &|l| layer_ids.contains(l), &class_of)?;
 
-    let mut layer_objs: Vec<(String, Vec<usize>)> = Vec::new();
-    let mut layer_pos: HashMap<String, usize> = HashMap::default();
+    let mut layer_objs: Vec<(&str, Vec<usize>)> = Vec::new();
+    let mut layer_pos: HashMap<&str, usize> = HashMap::default();
     for (lid, k) in made {
-        let li = match layer_pos.get(&lid) {
+        let li = match layer_pos.get(lid) {
             Some(&li) => li,
             None => {
-                layer_objs.push((lid.clone(), Vec::new()));
+                layer_objs.push((lid, Vec::new()));
                 layer_pos.insert(lid, layer_objs.len() - 1);
                 layer_objs.len() - 1
             }
@@ -359,22 +567,18 @@ fn model_of(doc: &Doc, layers: &[Value], picked: &[Value], block_mode: bool, mes
         layer_objs[li].1.push(k);
     }
     let order: HashMap<&str, usize> = layers.iter().enumerate().map(|(i, l)| (l.get("id").as_str().unwrap_or(""), i)).collect();
-    layer_objs.sort_by_key(|(id, _)| order.get(id.as_str()).map_or(-1, |&i| i as i64));
+    layer_objs.sort_by_key(|(id, _)| order.get(id).map_or(-1, |&i| i as i64));
     let mut out = Vec::with_capacity(layer_objs.len());
     for (id, list) in layer_objs {
-        let objects: Vec<Value> = list.into_iter().map(|k| obj_value(&mut model.objs[k])).collect();
-        out.push(Obj::new().set("id", id.as_str()).set("objects", Value::Arr(objects)).into());
+        let objects: Vec<ModelObj> = list.into_iter().map(|k| model_obj(&mut model.objs[k])).collect();
+        out.push((id.to_string(), objects));
     }
-    let mut result = Obj::new().set("layers", Value::Arr(out));
-    if !model.made.is_empty() {
-        let mut syms = Vec::with_capacity(model.made.len());
-        for (name, list) in std::mem::take(&mut model.made) {
-            let objects: Vec<Value> = list.into_iter().map(|k| obj_value(&mut model.objs[k])).collect();
-            syms.push(Obj::new().set("name", name.as_str()).set("objects", Value::Arr(objects)).into());
-        }
-        result = result.set("symbols", Value::Arr(syms));
+    let mut syms = Vec::with_capacity(model.made.len());
+    for (name, list) in std::mem::take(&mut model.made) {
+        let objects: Vec<ModelObj> = list.into_iter().map(|k| model_obj(&mut model.objs[k])).collect();
+        syms.push((name, objects));
     }
-    Ok(result.into())
+    Ok(Model { layers: out, symbols: syms })
 }
 
 /// The class index of record `i` (its class in the drawing's name table: the u32 at 0x20).
@@ -383,120 +587,106 @@ fn class_index_of(doc: &Doc, i: usize) -> u32 {
     u32::from_le_bytes([d[CLASS_AT], d[CLASS_AT + 1], d[CLASS_AT + 2], d[CLASS_AT + 3]])
 }
 
-fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: BTreeMap<u32, Vec<Mesh>>, lights: Vec<Value>) -> R<Value> {
+/// The gather (dxfGather.ts's DxfGather) of the held drawing, as the writer reads it, and the file's parts and report from it.
+/// The lists the drawing keeps (layers, classes, line types, resources, definitions) are borrowed from the cache, each object
+/// list is parsed once per object index (DxfCache), and the 3D model and lights come in kept (export_op).
+fn report(doc: &Doc, cache: &DxfCache, units: &str, options: &Value, three: &Held3d, lights: &[Value]) -> R<Value> {
     let version = options.get("version").as_str().ok_or_else(|| handed("the version is not a string"))?;
     let t = &doc.tree;
 
-    let layers = match model_gather::layers(doc, &Value::Map(Vec::new()))? {
-        Value::Arr(a) => a,
-        _ => return Err(handed("the layers are not a list")),
-    };
-    let classes = match model_gather::classes(doc, &Value::Map(Vec::new()))? {
-        Value::Arr(a) => a,
-        _ => return Err(handed("the classes are not a list")),
-    };
-    let resource_list: Vec<Value> = resources_for_dxf(doc)?.iter().map(|r| r.to_value()).collect();
-    let picked = picked_layers(&layers, options.get("layerIds"))?;
+    let lists = model_gather::lists(doc).map_err(|e| list_error(&e, "the layers and classes"))?;
+    let (layers, classes) = (&lists.0, &lists.1);
+    let resource_list = cache.resources(doc, options)?;
+    let picked = picked_layers(layers, options.get("layerIds"))?;
 
     // the object index of every layer, by the layer's record order (index_of), and each picked layer's list from it
     let index = index_of(doc, Some(units));
-    let mut lists: Vec<(String, &Vec<Value>)> = Vec::with_capacity(picked.len());
+    let mut layer_lists: Vec<(&str, Rc<ListObjs>)> = Vec::with_capacity(picked.len());
     let mut visit = Visit::default();
+    let mut colours = Colours::default();
+    colours.reserve_dense(COLOUR_RANGE as usize);
+    for i in 0..COLOUR_RANGE {
+        let i = f64::from(i);
+        colours.insert(i, doc.color_ref(i));
+    }
     for layer in &picked {
-        let id = layer.get("id").as_str().unwrap_or("").to_string();
-        let k = (0..doc.layer_recs.len()).find(|&k| t.guid(doc.layer_recs[k]) == id).ok_or_else(|| handed("a picked layer the index doesn't have"))?;
-        let list: &Vec<Value> = match &index[k] {
-            Ok(objs) => objs,
-            Err(e) => return Err(list_error(e, "a layer's object list")),
-        };
-        no_markers(list, "a layer's object list")?;
-        visit.list(list, None);
-        lists.push((id, list));
+        let id = layer.get("id").as_str().unwrap_or("");
+        let key = guid_key(id);
+        let k = (0..doc.layer_recs.len()).find(|&k| key.is_some_and(|g| t.guid_bytes(doc.layer_recs[k]) == g)).ok_or_else(|| handed("a picked layer the index doesn't have"))?;
+        let list = cache.layer_list(&index, k)?;
+        visit.list(&list, None);
+        for &c in &list.colours {
+            colours.insert(c, doc.color_ref(c));
+        }
+        layer_lists.push((id, list));
     }
     // the symbol definitions the picked objects place, and those they place (dxfGather.ts's queue, breadth first): each is
     // indexed as a layer of its own, and its drawables counted (symbolObjects, symbolShapes); an index the drawing doesn't have is
     // not a definition and is skipped, as the gather skips it
-    let mut symbol_lists: Vec<(f64, usize, Vec<Value>)> = Vec::new();
+    let mut symbol_lists: Vec<(f64, Rc<(ListObjs, usize)>)> = Vec::new();
     let mut head = 0;
     while head < visit.queue.len() {
         let index_no = visit.queue[head];
         head += 1;
         let key = index_no as u32;
         let Some(&rec) = (if f64::from(key) == index_no { doc.symbol_of.get(&key) } else { None }) else { continue };
-        let list = symbol_objects_of(doc, rec, Some(units)).map_err(|e| list_error(&e, "a symbol's object list"))?;
-        no_markers(&list, "a symbol's object list")?;
-        let shapes = symbol_shape_count(doc, rec)?;
-        visit.list(&list, Some(index_no));
-        symbol_lists.push((index_no, shapes, list));
+        let got = cache.symbol_list(doc, rec, units)?;
+        visit.list(&got.0, Some(index_no));
+        for &c in &got.0.colours {
+            colours.insert(c, doc.color_ref(c));
+        }
+        symbol_lists.push((index_no, got));
     }
 
-    let mut colours: Vec<f64> = (0..COLOUR_RANGE).map(f64::from).collect();
-    colours.append(&mut visit.colours);
     // the classes' and the hatches' colours, as dxfGather.ts collects them
-    for c in &classes {
-        colours_of(c.get("attrs"), &mut colours);
+    let mut more: Vec<f64> = Vec::new();
+    for c in classes.iter() {
+        colours_of(c.get("attrs"), &mut more);
     }
-    for r in &resource_list {
+    for r in resource_list.iter() {
         let hatch = r.get("hatch");
         if let Some(bg) = hatch.get("background").as_f64() {
-            colours.push(bg);
+            more.push(bg);
         }
         for line in hatch.get("lines").as_arr().unwrap_or(&[]) {
             if let Some(c) = line.get("color").as_f64() {
-                colours.push(c);
+                more.push(c);
             }
         }
     }
-    colours.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
-    colours.dedup_by(|a, b| a == b);
-    // the colour table goes straight into the parsed gather (no Value per colour): the same keys and text gather_of reads
-    let colour_css: Vec<(f64, &str)> = colours.iter().map(|&i| (i, doc.color_ref(i))).collect();
+    for c in more {
+        colours.insert(c, doc.color_ref(c));
+    }
 
     // the dimensions' facts (dimensionOf): a dimension's record and its children, or null when there is none
-    let mut dim_records: HashMap<GuidKey, usize> = HashMap::default();
-    for i in 0..t.data.len() {
-        if t.ty(i) == DIMENSION {
-            dim_records.entry(t.guid_bytes(i)).or_insert(i);
-        }
-    }
     let mut dimensions: Vec<Value> = Vec::with_capacity(visit.dimension_ids.len());
-    for id in &visit.dimension_ids {
-        let facts = match guid_key(id).and_then(|k| dim_records.get(&k)) {
-            Some(&i) => {
-                let children: Vec<DimensionChild> = object_children(t, i).iter().map(|&c| DimensionChild { kind: f64::from(t.ty(c)), data: t.data[c] }).collect();
-                dimension_facts_of(t.data[i], &children).unwrap_or(Value::Null)
-            }
-            None => Value::Null,
-        };
-        dimensions.push(Obj::new().set("id", id.as_str()).set("facts", facts).into());
+    if !visit.dimension_ids.is_empty() {
+        let dim_records = cache.dim_records(t);
+        for id in &visit.dimension_ids {
+            let facts = match guid_key(id).and_then(|k| dim_records.get(&k)) {
+                Some(&i) => {
+                    let children: Vec<DimensionChild> = object_children(t, i).iter().map(|&c| DimensionChild { kind: f64::from(t.ty(c)), data: t.data[c] }).collect();
+                    dimension_facts_of(t.data[i], &children).unwrap_or(Value::Null)
+                }
+                None => Value::Null,
+            };
+            dimensions.push(Obj::new().set("id", id.as_str()).set("facts", facts).into());
+        }
     }
 
     // the placements (instancePlacement) of every instance the lists name: a top-level instance by its record in the
     // drawing's layers (the last one under its id), one in a definition by the record in that definition
-    let mut top_recs: Option<HashMap<GuidKey, usize>> = None;
-    let mut def_recs: HashMap<u64, HashMap<GuidKey, usize>> = HashMap::default();
     let mut placed: Vec<(String, String, Option<Affine>)> = Vec::with_capacity(visit.placements.len());
     for (symbol, id) in &visit.placements {
         let rec = match symbol {
             None => {
-                if top_recs.is_none() {
-                    let mut m = HashMap::default();
-                    for w in walks_of(doc)?.iter() {
-                        recs_by_id(doc, w, &mut m);
-                    }
-                    top_recs = Some(m);
-                }
-                guid_key(id).and_then(|k| top_recs.as_ref().and_then(|m| m.get(&k).copied()))
+                let m = cache.top_recs(doc)?;
+                guid_key(id).and_then(|k| m.get(&k).copied())
             }
             Some(s) => {
-                let key = num_key(*s);
-                if !def_recs.contains_key(&key) {
-                    let Some(&rec) = doc.symbol_of.get(&(*s as u32)) else { continue };
-                    let mut m = HashMap::default();
-                    recs_by_id(doc, &walk_of_layer(doc, rec)?, &mut m);
-                    def_recs.insert(key, m);
-                }
-                guid_key(id).and_then(|k| def_recs.get(&key).and_then(|m| m.get(&k).copied()))
+                let Some(&def) = doc.symbol_of.get(&(*s as u32)) else { continue };
+                let m = cache.def_recs(doc, def)?;
+                guid_key(id).and_then(|k| m.get(&k).copied())
             }
         };
         let at = placement_of(doc, rec)?;
@@ -505,16 +695,6 @@ fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: B
             None => String::new(),
         };
         placed.push((symbol_key, id.clone(), at));
-    }
-
-    // each reached definition's record in the parts (symbolDefs: every definition the drawing has, with its name)
-    let mut symbol_defs: Vec<Value> = Vec::with_capacity(doc.symbol_order.len());
-    for &(index, _) in &doc.symbol_order {
-        let name = match doc.name_of.get(&index) {
-            Some(n) => n.clone(),
-            None => format!("Symbol {index}"),
-        };
-        symbol_defs.push(Obj::new().set("index", f64::from(index)).set("name", name).into());
     }
 
     // the viewports of each picked sheet layer, and each one's info (viewports, viewportIds, viewport)
@@ -541,89 +721,126 @@ fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: B
         }
     }
 
-    let mut options_out = Obj::new();
-    options_out = options_out.set("version", version);
-    options_out = options_out.set("layerIds", if matches!(options.get("layerIds"), Value::Arr(_)) { options.get("layerIds").clone() } else { Value::Null });
-    options_out = options_out.set("layersFrom", options.get("layersFrom").as_str().unwrap_or("layers"));
-    options_out = options_out.set("symbols", options.get("symbols").as_str().unwrap_or("blocks"));
+    let options_out: Value = Obj::new()
+        .set("version", version)
+        .set("layerIds", if matches!(options.get("layerIds"), Value::Arr(_)) { options.get("layerIds").clone() } else { Value::Null })
+        .set("layersFrom", options.get("layersFrom").as_str().unwrap_or("layers"))
+        .set("symbols", options.get("symbols").as_str().unwrap_or("blocks"))
+        .into();
 
     let block_mode = options.get("symbols").as_str().unwrap_or("blocks") == "blocks";
-    let model = model_of(doc, &layers, &picked, block_mode, meshes, symbols)?;
-    // the objects stay out of the Value: they are parsed from the index's lists below, with no copy
-    let g: Value = Obj::new()
-        .set("options", options_out)
-        .set("layers", Value::Arr(layers))
-        .set("classes", Value::Arr(classes))
-        .set("lineTypes", model_gather::line_types(doc)?)
-        .set("resources", Value::Arr(resource_list))
-        .set("symbolDefs", Value::Arr(symbol_defs))
-        .set("colors", Value::Arr(Vec::new()))
-        .set("objects", Value::Arr(Vec::new()))
-        .set("symbols", Value::Arr(Vec::new()))
-        .set("placements", Value::Arr(Vec::new()))
-        .set("dimensionsKnown", true)
-        .set("dimensions", Value::Arr(dimensions))
-        .set("lights", Value::Arr(lights))
-        .set("viewports", Value::Arr(viewports))
-        .set("viewportInfo", Value::Arr(viewport_info))
-        .set("model", model)
-        .into();
-    let mut parsed = gather_of(&g)?;
-    for (id, list) in lists {
-        parsed.objects.insert(id, objs_of_list(list)?);
+    let model = model_of(doc, cache, layers, &picked, block_mode, three)?;
+    let mut parsed = gather_of_lists(GatherLists {
+        options: &options_out,
+        layers,
+        classes,
+        line_types: cache.line_types(doc)?,
+        resources: &resource_list,
+        symbol_defs: cache.symbol_defs(doc),
+        dimensions_known: true,
+        dimensions: &dimensions,
+        viewports: &viewports,
+        viewport_info: &viewport_info,
+    })?;
+    for (id, list) in &layer_lists {
+        parsed.objects.insert(id.to_string(), list.objs.iter().map(CachedObj::obj).collect());
     }
-    for (index_no, shapes, list) in &symbol_lists {
-        parsed.symbols.insert(num_key(*index_no), (objs_of_list(list)?, *shapes as f64));
+    for (index_no, got) in &symbol_lists {
+        parsed.symbols.insert(num_key(*index_no), (got.0.objs.iter().map(CachedObj::obj).collect(), got.1 as f64));
     }
     for (symbol, id, at) in placed {
         parsed.placements.insert((symbol, id), at);
     }
-    for (index, css) in colour_css {
-        parsed.colors.insert(index, css);
-    }
+    parsed.colors = colours;
+    parsed.lights = lights.iter().collect();
+    parsed.model = model;
     report_of(&parsed)
+}
+
+/// The 3D model's meshes for the editor's inputs in `options`, kept with the drawing for the same inputs (Held3d): the
+/// layers' meshes (doc.model3d()) and, in block mode, the definitions they place and those those place, each walked once as
+/// buildSymbolModel3d walks it. Outside the drawing's Doc (the walk takes it). A body still queued for its answer is the
+/// editor's to decode, so it is handed over (and nothing is kept).
+fn three_of(id: f64, cache: &DxfCache, options: &Value, block_mode: bool) -> R<Rc<Held3d>> {
+    let steps = options.get("turnSteps").as_f64().ok_or_else(|| handed("the turn steps were not given"))?;
+    let max = options.get("csgLimit").as_f64().ok_or_else(|| handed("the triangle limit was not given"))?;
+    let xt = options.get("xt");
+    // taken out while it is looked at, so a model kept without its symbols can take them without a copy
+    let kept = cache.three.borrow_mut().take();
+    let base = match kept {
+        Some(t) if t.steps.to_bits() == steps.to_bits() && t.max.to_bits() == max.to_bits() && t.xt == *xt => {
+            if !block_mode || t.symbols.is_some() {
+                *cache.three.borrow_mut() = Some(t.clone());
+                return Ok(t);
+            }
+            t
+        }
+        _ => {
+            let (meshes, queued) = crate::model3d_build::model3d_walk::held_meshes(id, max, steps, xt)?;
+            if !queued.is_empty() {
+                return Err(handed("a Parasolid body the editor has not answered yet"));
+            }
+            Rc::new(Held3d { steps, max, xt: xt.clone(), meshes, symbols: None })
+        }
+    };
+    let built = if block_mode && base.symbols.is_none() {
+        let mut symbols: BTreeMap<u32, Vec<Mesh>> = BTreeMap::new();
+        let mut todo: Vec<u32> = base.meshes.iter().filter_map(|m| m.instance.as_ref().map(|i| i.symbol as u32)).collect();
+        while let Some(k) = todo.pop() {
+            if symbols.contains_key(&k) {
+                continue;
+            }
+            let (ms, queued) = crate::model3d_build::model3d_walk::held_symbol_meshes(id, k, max, steps, xt)?.unwrap_or_default();
+            if !queued.is_empty() {
+                return Err(handed("a Parasolid body in a 3D symbol the editor has not answered yet"));
+            }
+            todo.extend(ms.iter().filter_map(|m| m.instance.as_ref().map(|i| i.symbol as u32)));
+            symbols.insert(k, ms);
+        }
+        // the only holder now (the cache's was taken above, an earlier export's has gone), so this moves the meshes
+        let base = Rc::try_unwrap(base).map_err(|_| handed("the kept 3D model is still held"))?;
+        Rc::new(Held3d { symbols: Some(symbols), ..base })
+    } else {
+        base
+    };
+    *cache.three.borrow_mut() = Some(built.clone());
+    Ok(built)
+}
+
+/// The drawing's lights (lights3d): the plain ones, through the design layers (held_lights.rs), kept with the drawing.
+fn lights_of(id: f64, cache: &DxfCache) -> R<Rc<Vec<Value>>> {
+    if let Some(l) = cache.lights.borrow().as_ref() {
+        return Ok(l.clone());
+    }
+    let lights = Rc::new(crate::model3d_build::model3d_walk::held_lights(id)?);
+    *cache.lights.borrow_mut() = Some(lights.clone());
+    Ok(lights)
 }
 
 /// The parts (and the report) of exportDxfParts for the held drawing (see the module comment).
 pub fn export_op(input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or_else(|| handed("the held id is not a number"))?;
     let Some(units) = input.at(1).as_str().map(str::to_string) else { return Err(handed("the drawing's units were not given")) };
-    let options = input.at(2).clone();
+    let options = input.at(2);
     let warm_only = matches!(input.at(3), Value::Bool(true));
-    with_collation_ranks(&options, || {
-        with_doc(id, |doc| {
+    with_collation_ranks(options, || {
+        let cache = with_doc(id, |doc| {
             if warm_only && !index_is_cheap(doc, &units) {
                 return Err(handed("the module's object index of the drawing is neither built nor patchable"));
             }
-            gate(doc, &options)
+            let cache = cache_of(doc);
+            gate(doc, &cache, options)?;
+            Ok(cache)
         })?;
-        // the 3D model (doc.model3d()): built with the editor's turn steps, triangle limit and Parasolid answers, outside the
-        // drawing's cache (the walk takes it). A body still queued for its answer is the editor's to decode, so it is handed over.
-        let steps = options.get("turnSteps").as_f64().ok_or_else(|| handed("the turn steps were not given"))?;
-        let max = options.get("csgLimit").as_f64().ok_or_else(|| handed("the triangle limit was not given"))?;
-        let (meshes, queued) = crate::model3d_build::model3d_walk::held_meshes(id, max, steps, options.get("xt"))?;
-        if !queued.is_empty() {
-            return Err(handed("a Parasolid body the editor has not answered yet"));
-        }
-        // the drawing's lights (lights3d): the plain ones, through the design layers (held_lights.rs)
-        let lights = crate::model3d_build::model3d_walk::held_lights(id)?;
-        // block mode: the definitions the layers' meshes place, and those they place in turn (symbolOf's order is made in
-        // model_of, from these meshes), each walked once as buildSymbolModel3d walks it. Outside the drawing's cache.
-        let mut symbols: BTreeMap<u32, Vec<Mesh>> = BTreeMap::new();
-        if options.get("symbols").as_str().unwrap_or("blocks") == "blocks" {
-            let mut todo: Vec<u32> = meshes.iter().filter_map(|m| m.instance.as_ref().map(|i| i.symbol as u32)).collect();
-            while let Some(k) = todo.pop() {
-                if symbols.contains_key(&k) {
-                    continue;
-                }
-                let (ms, queued) = crate::model3d_build::model3d_walk::held_symbol_meshes(id, k, max, steps, options.get("xt"))?.unwrap_or_default();
-                if !queued.is_empty() {
-                    return Err(handed("a Parasolid body in a 3D symbol the editor has not answered yet"));
-                }
-                todo.extend(ms.iter().filter_map(|m| m.instance.as_ref().map(|i| i.symbol as u32)));
-                symbols.insert(k, ms);
+        let block_mode = options.get("symbols").as_str().unwrap_or("blocks") == "blocks";
+        let three = three_of(id, &cache, options, block_mode)?;
+        let lights = lights_of(id, &cache)?;
+        with_doc(id, |doc| {
+            // the same Doc the cache was read from (nothing between the calls changes the records)
+            if !Rc::ptr_eq(&cache_of(doc), &cache) {
+                return Err(handed("the drawing changed during the export"));
             }
-        }
-        with_doc(id, |doc| report(doc, &units, &options, meshes, symbols, lights))
+            report(doc, &cache, &units, options, &three, &lights)
+        })
     })
 }

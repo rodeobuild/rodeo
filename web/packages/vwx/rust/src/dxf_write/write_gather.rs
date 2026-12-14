@@ -30,6 +30,13 @@ fn dense_index(x: f64) -> Option<usize> {
 }
 
 impl<'g> Colours<'g> {
+    /// Room in the dense table for the indexes below `n`, made once rather than grown index by index.
+    pub fn reserve_dense(&mut self, n: usize) {
+        if self.dense.len() < n.min(1024) {
+            self.dense.resize(n.min(1024), None);
+        }
+    }
+
     pub fn insert(&mut self, x: f64, css: &'g str) {
         match dense_index(x) {
             Some(i) => {
@@ -119,6 +126,23 @@ pub struct Resource<'g> {
     pub gradient: Option<&'g Value>,
 }
 
+/// An object's shape as the writer reads it: parsed for this gather (op 148's objects), or borrowed from a parse kept
+/// with the held drawing (dxf_held.rs's cache). Read it through `Option::as_deref`.
+pub enum ShapeRef<'g> {
+    Own(Box<Shape>),
+    Ref(&'g Shape),
+}
+
+impl std::ops::Deref for ShapeRef<'_> {
+    type Target = Shape;
+    fn deref(&self) -> &Shape {
+        match self {
+            ShapeRef::Own(s) => s,
+            ShapeRef::Ref(s) => s,
+        }
+    }
+}
+
 /// An object (ObjectInfo) as the writer reads it. `attrs` and `fill_map` are kept as the gathered values (read where used).
 pub struct Obj<'g> {
     pub id: &'g str,
@@ -126,7 +150,7 @@ pub struct Obj<'g> {
     pub kind: &'g str,
     pub parent_id: Option<&'g str>,
     pub class_name: &'g str,
-    pub shape: Option<Shape>,
+    pub shape: Option<ShapeRef<'g>>,
     pub attrs: Option<&'g Value>,
     pub symbol: Option<f64>,
     pub insertion: Option<Pt>,
@@ -228,7 +252,7 @@ fn obj_of(v: &Value) -> R<Obj<'_>> {
     let f = fields_of(v, &KEYS);
     let shape = match f[0] {
         Value::Null | Value::Undefined => None,
-        s => Some(Shape::from_value(s)),
+        s => Some(ShapeRef::Own(Box::new(Shape::from_value(s)))),
     };
     let attrs = match f[1] {
         Value::Null | Value::Undefined => None,
@@ -288,6 +312,65 @@ pub fn objs_of_list(list: &[Value]) -> R<Vec<Obj<'_>>> {
     list.iter().map(obj_of).collect()
 }
 
+/// An object as obj_of reads it, owning what it read: dxf_held.rs keeps these with the held drawing (parsed once per
+/// object index), and each export borrows them (`obj`) rather than reading the index's values again.
+pub struct CachedObj {
+    pub id: String,
+    pub typ: f64,
+    pub kind: String,
+    pub parent_id: Option<String>,
+    pub class_name: String,
+    pub shape: Option<Shape>,
+    pub attrs: Option<Value>,
+    pub symbol: Option<f64>,
+    pub insertion: Option<Pt>,
+    pub pattern_scale: Option<f64>,
+    pub fill_map: Option<Value>,
+    pub wireframe: bool,
+}
+
+impl CachedObj {
+    /// obj_of's reading of `v`, owned (the same errors).
+    pub fn of(v: &Value) -> R<CachedObj> {
+        let o = obj_of(v)?;
+        Ok(CachedObj {
+            id: o.id.to_string(),
+            typ: o.typ,
+            kind: o.kind.to_string(),
+            parent_id: o.parent_id.map(str::to_string),
+            class_name: o.class_name.to_string(),
+            shape: o.shape.map(|s| match s {
+                ShapeRef::Own(b) => *b,
+                ShapeRef::Ref(s) => s.clone(),
+            }),
+            attrs: o.attrs.cloned(),
+            symbol: o.symbol,
+            insertion: o.insertion,
+            pattern_scale: o.pattern_scale,
+            fill_map: o.fill_map.cloned(),
+            wireframe: o.wireframe,
+        })
+    }
+
+    /// The object as the writer reads it, borrowing this.
+    pub fn obj(&self) -> Obj<'_> {
+        Obj {
+            id: &self.id,
+            typ: self.typ,
+            kind: &self.kind,
+            parent_id: self.parent_id.as_deref(),
+            class_name: &self.class_name,
+            shape: self.shape.as_ref().map(ShapeRef::Ref),
+            attrs: self.attrs.as_ref(),
+            symbol: self.symbol,
+            insertion: self.insertion,
+            pattern_scale: self.pattern_scale,
+            fill_map: self.fill_map.as_ref(),
+            wireframe: self.wireframe,
+        }
+    }
+}
+
 fn objs_of(v: &Value) -> R<Vec<Obj<'_>>> {
     items(v).iter().map(obj_of).collect()
 }
@@ -312,9 +395,78 @@ fn model_objs_of(v: &Value) -> R<Vec<ModelObj<'_>>> {
     items(v).iter().map(model_obj_of).collect()
 }
 
+/// The parts of a gather that are lists of a drawing's tables (gather_of_lists parses them): the options, layers,
+/// classes, line types, resources, symbol definitions, dimensions' facts and the sheets' viewports, each as the gathered
+/// Value's list. dxf_held.rs hands its own (kept with the held drawing) without building a gather Value.
+pub struct GatherLists<'g> {
+    pub options: &'g Value,
+    pub layers: &'g [Value],
+    pub classes: &'g [Value],
+    pub line_types: &'g [Value],
+    pub resources: &'g [Value],
+    pub symbol_defs: &'g [Value],
+    pub dimensions_known: bool,
+    pub dimensions: &'g [Value],
+    pub viewports: &'g [Value],
+    pub viewport_info: &'g [Value],
+}
+
 /// Parses the gathered Value (dxfGather.ts's DxfGather).
 pub fn gather_of(g: &Value) -> R<Gather<'_>> {
-    let options = field(g, "options");
+    let mut out = gather_of_lists(GatherLists {
+        options: field(g, "options"),
+        layers: items(field(g, "layers")),
+        classes: items(field(g, "classes")),
+        line_types: items(field(g, "lineTypes")),
+        resources: items(field(g, "resources")),
+        symbol_defs: items(field(g, "symbolDefs")),
+        dimensions_known: truthy(field(g, "dimensionsKnown")),
+        dimensions: items(field(g, "dimensions")),
+        viewports: items(field(g, "viewports")),
+        viewport_info: items(field(g, "viewportInfo")),
+    })?;
+    for c in items(field(g, "colors")) {
+        out.colors.insert(vnum(field(c, "index")), text_ref(field(c, "css"))?);
+    }
+    for o in items(field(g, "objects")) {
+        out.objects.insert(text(field(o, "layer"))?, objs_of(field(o, "list"))?);
+    }
+    for s in items(field(g, "symbols")) {
+        let list = objs_of(field(s, "objects"))?;
+        out.symbols.insert(num_key(vnum(field(s, "index"))), (list, vnum(field(s, "shapes"))));
+    }
+    for p in items(field(g, "placements")) {
+        let symbol = match field(p, "symbol") {
+            Value::Num(n) => js::num_to_string(*n),
+            _ => String::new(),
+        };
+        let at = match field(p, "at") {
+            Value::Obj(_) => Some(Affine::from_value(field(p, "at"))),
+            _ => None,
+        };
+        out.placements.insert((symbol, text(field(p, "id"))?), at);
+    }
+    out.lights = items(field(g, "lights")).iter().collect();
+    out.model = {
+        let m = field(g, "model");
+        let mut layers = Vec::new();
+        for l in items(field(m, "layers")) {
+            layers.push((text(field(l, "id"))?, model_objs_of(field(l, "objects"))?));
+        }
+        let mut symbols = Vec::new();
+        // model.symbols is optional in the TypeScript (a model with no symbols has none): missing is none
+        let symbol_list: &[Value] = if matches!(field(m, "symbols"), Value::Arr(_)) { items(field(m, "symbols")) } else { &[] };
+        for s in symbol_list {
+            symbols.push((text(field(s, "name"))?, model_objs_of(field(s, "objects"))?));
+        }
+        Model { layers, symbols }
+    };
+    Ok(out)
+}
+
+/// The gather of `l`'s lists, with no colours, objects, symbols' objects, placements, lights or model (the caller adds them).
+pub fn gather_of_lists(l: GatherLists<'_>) -> R<Gather<'_>> {
+    let options = l.options;
     let version = match field(options, "version") {
         Value::Str(v) if v == "r12" => None,
         Value::Str(v) => Some(v.clone()),
@@ -324,7 +476,8 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         Value::Arr(ids) => Some(ids.iter().map(text).collect::<R<Vec<String>>>()?),
         _ => None,
     };
-    let layers = items(field(g, "layers"))
+    let layers = l
+        .layers
         .iter()
         .map(|l| {
             let page = match field(l, "page") {
@@ -341,7 +494,8 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
             })
         })
         .collect::<R<Vec<Layer>>>()?;
-    let classes = items(field(g, "classes"))
+    let classes = l
+        .classes
         .iter()
         .map(|c| {
             Ok(Class {
@@ -355,12 +509,13 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
             })
         })
         .collect::<R<Vec<Class>>>()?;
-    let line_types = items(field(g, "lineTypes"))
+    let line_types = l
+        .line_types
         .iter()
         .map(|t| Ok(LineType { style: vnum(field(t, "style")), name: text(field(t, "name"))?, dashes: crate::types::number_list(field(t, "dashes")) }))
         .collect::<R<Vec<LineType>>>()?;
     let mut resources = Vec::new();
-    for r in items(field(g, "resources")) {
+    for r in l.resources {
         let hatch = match field(r, "hatch") {
             Value::Null | Value::Undefined => None,
             h => Some(h),
@@ -372,47 +527,26 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         resources.push((vnum(field(r, "index")), Resource { name: text(field(r, "name"))?, hatch, gradient }));
     }
     let mut symbol_defs = Vec::new();
-    for d in items(field(g, "symbolDefs")) {
+    for d in l.symbol_defs {
         symbol_defs.push((vnum(field(d, "index")), text(field(d, "name"))?));
     }
-    let mut colors = Colours::default();
-    for c in items(field(g, "colors")) {
-        colors.insert(vnum(field(c, "index")), text_ref(field(c, "css"))?);
-    }
-    let mut objects: HashMap<String, Vec<Obj>> = HashMap::default();
-    for o in items(field(g, "objects")) {
-        objects.insert(text(field(o, "layer"))?, objs_of(field(o, "list"))?);
-    }
-    let mut symbols = HashMap::default();
-    for s in items(field(g, "symbols")) {
-        let list = objs_of(field(s, "objects"))?;
-        symbols.insert(num_key(vnum(field(s, "index"))), (list, vnum(field(s, "shapes"))));
-    }
-    let mut placements = HashMap::default();
-    for p in items(field(g, "placements")) {
-        let symbol = match field(p, "symbol") {
-            Value::Num(n) => js::num_to_string(*n),
-            _ => String::new(),
-        };
-        let at = match field(p, "at") {
-            Value::Obj(_) => Some(Affine::from_value(field(p, "at"))),
-            _ => None,
-        };
-        placements.insert((symbol, text(field(p, "id"))?), at);
-    }
-    let dimensions_known = truthy(field(g, "dimensionsKnown"));
+    let colors = Colours::default();
+    let objects: HashMap<String, Vec<Obj>> = HashMap::default();
+    let symbols = HashMap::default();
+    let placements = HashMap::default();
+    let dimensions_known = l.dimensions_known;
     let mut dimensions = HashMap::default();
-    for d in items(field(g, "dimensions")) {
+    for d in l.dimensions {
         let facts = match field(d, "facts") {
             Value::Null | Value::Undefined => None,
             f => Some(f),
         };
         dimensions.insert(text(field(d, "id"))?, facts);
     }
-    let lights: Vec<&Value> = items(field(g, "lights")).iter().collect();
+    let lights: Vec<&Value> = Vec::new();
     let mut viewports = HashMap::default();
     let mut viewport_ids = HashMap::default();
-    for v in items(field(g, "viewports")) {
+    for v in l.viewports {
         let layer = text(field(v, "layer"))?;
         let mut views = Vec::new();
         for view in items(field(v, "views")) {
@@ -437,7 +571,7 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         viewports.insert(layer, views);
     }
     let mut viewport_info = HashMap::default();
-    for v in items(field(g, "viewportInfo")) {
+    for v in l.viewport_info {
         let info = match field(v, "info") {
             Value::Obj(_) => {
                 let b = field(field(v, "info"), "box");
@@ -447,20 +581,7 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         };
         viewport_info.insert(text(field(v, "id"))?, info);
     }
-    let model = {
-        let m = field(g, "model");
-        let mut layers = Vec::new();
-        for l in items(field(m, "layers")) {
-            layers.push((text(field(l, "id"))?, model_objs_of(field(l, "objects"))?));
-        }
-        let mut symbols = Vec::new();
-        // model.symbols is optional in the TypeScript (a model with no symbols has none): missing is none
-        let symbol_list: &[Value] = if matches!(field(m, "symbols"), Value::Arr(_)) { items(field(m, "symbols")) } else { &[] };
-        for s in symbol_list {
-            symbols.push((text(field(s, "name"))?, model_objs_of(field(s, "objects"))?));
-        }
-        Model { layers, symbols }
-    };
+    let model = Model { layers: Vec::new(), symbols: Vec::new() };
     Ok(Gather {
         version,
         layer_ids,
