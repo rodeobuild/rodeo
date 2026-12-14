@@ -192,7 +192,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | collada | `parseKmz` | routed | 2, always | yes |  |
 | collada | `parseZae` | routed | 3, always | yes |  |
 | dgn | `loadCadkit` | TypeScript only | none | no (loads cadkit-wasm) | Loader for the V8 path. |
-| dgn | `readDgnV8` | TypeScript only | none routed | no (cadkit-wasm reads the file) | Rust has V8 header and mesh decoders (ops 40-44, 55-59, probe-only) but not cadkit's read. |
+| dgn | `readDgnV8` | routed in part | 41 (`readV8MeshSurfacesRouted`, the mesh step, from 100,000 list bytes, 48 by 48 vertices); the header (40) and sheet headers (42) stay TypeScript | no (cadkit-wasm reads the file; the rest is cadkit's output, so the function stays TypeScript) | 2026-12-14: the mesh step wins from its gate (dgnV8MeshRoute.check.ts: fresh first calls, median of three, 3.8 against 4.1 ms at 4,418 triangles, 23.9 against 34.5 at 79,202, 45.5 against 77.5 at 178,802; warm 1.3 to 3.7 times faster from 18,050 triangles on) and loses below it (its first call carries about 1.8 ms of fixed cost). The header op 40 loses (dgnV8Wasm.check.ts: 0.32 ms against 0.16 on the largest public V8 file) and so does sheet headers, op 42 (0.33 against 0.13); both stay TypeScript. |
 | dgn | `dgn` | routed (V7 only) | 0 (via parseDgn); V8 is not routed | no (async; V8 branch uses cadkit-wasm) | V7 files take the module. V8 files go to cadkit-wasm in TS. |
 | dgn | `inspectDgn` | routed | 1 | yes | Whole V7 read in Rust. |
 | dgn | `parseDgn` | routed | 0 | yes (earcut, polygon-clipping are plain JS) | Whole V7 read. Refuses V8 files. |

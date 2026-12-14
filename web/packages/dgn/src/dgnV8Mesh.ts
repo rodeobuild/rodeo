@@ -18,6 +18,9 @@
 // A mesh is drawn from its vertex coordinates (tag 2) and its face loops (tag 1). Its normals and parameters are
 // read past (Rodeo's meshes keep no normals or texture coordinates from a DGN).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** One matrix data element, as cadkit keeps it, with the tag its matrix header gives it. */
 export interface V8MatrixList {
   /** what the list holds, from its matrix header (2 vertex coordinates, 1 face loops to vertices, ...); null when it had no header */
@@ -141,4 +144,30 @@ export function readV8MeshSurfaces(meshes: readonly V8MeshElement[], uorPerMaste
     if (faces.length > 0) surfaces.push({ mesh: index, faces });
   });
   return { surfaces, skipped };
+}
+
+/**
+ * The lists' bytes a mesh read takes, the size dgn.wasm's operation 41 is routed from (MODULE_MIN_BYTES; below it the
+ * TypeScript reads the mesh, which is faster on a few small meshes, as dgnV8MeshRoute.check.ts measures).
+ */
+export function listBytesOf(meshes: readonly V8MeshElement[]): number {
+  let n = 0;
+  for (const m of meshes) for (const l of m.lists) n += l.bytes.length;
+  return n;
+}
+
+/**
+ * The smallest list size (bytes) the module reads a mesh at. dgnV8MeshRoute.check.ts (2026-12-14): the module's first call
+ * carries about 1.8 ms of fixed cost (its code compiled on first use), so it loses below 48 x 48 vertices (31,000 bytes:
+ * 1.24 ms against 2.28; 126,232 bytes: 4.13 against 3.98, the module wins from here) and wins warm from 24 x 24 on.
+ */
+export const MODULE_MIN_BYTES = 100_000;
+
+/** readV8MeshSurfaces, read by dgn.wasm's operation 41 for a mesh of MODULE_MIN_BYTES or more (the same surfaces to the bit). */
+export function readV8MeshSurfacesRouted(meshes: readonly V8MeshElement[], uorPerMaster: number): V8MeshRead {
+  if (wasm.inUse() && listBytesOf(meshes) >= MODULE_MIN_BYTES) {
+    const read = wasm.call(41, [meshes, uorPerMaster]);
+    if (read !== NO_WASM) return read as V8MeshRead;
+  }
+  return readV8MeshSurfaces(meshes, uorPerMaster);
 }

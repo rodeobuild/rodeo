@@ -13,7 +13,7 @@ import type { CadDocument, Color, Entity, WarningInfo } from "cadkit-wasm";
 import { isCompoundFile } from "@rodeo.build/codecs";
 import { parseDxf, type DxfDrawing, type DxfEntity, type DxfMesh } from "@rodeo.build/dxf/read";
 import { readDgnV8Revision } from "./dgnV8Header.ts";
-import { matrixTagOf, meshStyleOf, readV8MeshSurfaces, TAG_VERTICES, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
+import { matrixTagOf, meshStyleOf, readV8MeshSurfacesRouted, TAG_VERTICES, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
 
 /** The cadkit-wasm module, as its browser declarations give it. */
 type Cadkit = typeof import("cadkit-wasm");
@@ -301,7 +301,7 @@ export function v8MeshesOf(cad: Cadkit, bytes: Uint8Array): V8MeshesRead {
 async function meshesOf(cad: Cadkit, bytes: Uint8Array): Promise<{ drawn: DxfMesh[]; skipped: number }> {
   const v = v8MeshesOf(cad, bytes);
   if (v.originSet || !(v.uorPerMaster > 0)) return { drawn: [], skipped: v.meshes.length + v.inCell };
-  const read = readV8MeshSurfaces(v.meshes, v.uorPerMaster);
+  const read = readV8MeshSurfacesRouted(v.meshes, v.uorPerMaster);
   const drawn: DxfMesh[] = read.surfaces.map((s) => {
     const owner = v.owners[s.mesh];
     const layer = owner.layer ?? "0";
