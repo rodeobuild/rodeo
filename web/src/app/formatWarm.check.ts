@@ -2,8 +2,9 @@
 // worker runs them, with no error, trap or hand-over; warm(op) says what has run on the module in use (markWarm,
 // warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
 // parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesPly, GeoJSON's
-// readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc) send a small input to the module once warm
-// (one above each warm floor) and to the TypeScript before, with the same answer. Run from web/:
+// readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc, the worksheet's parseDelimited,
+// delimitedText, readWorksheetFile and formattedRows) send a small input to the module once warm (one above each warm
+// floor) and to the TypeScript before, with the same answer. Run from web/:
 //   node --import tsx src/app/formatWarm.check.ts
 
 import { readFileSync } from "node:fs";
@@ -22,6 +23,10 @@ import { exportStepTs } from "../../packages/step/src/write.ts";
 import { exportIgesTs } from "../../packages/step/src/igesWrite.ts";
 import { wasm as ifcWasm } from "@rodeo.build/ifc";
 import { MODULE_MESH_FLOATS as IFC_COLD_FLOATS, MODULE_WARM_FLOATS as IFC_WARM_FLOATS, MODULE_WARM_FLOATS_PER_OBJECT as IFC_WARM_PER_OBJECT, moduleWritesIfc } from "@rodeo.build/ifc/write";
+import { delimitedText, formattedRows, parseDelimited, readWorksheetFile, wasm as worksheetWasm } from "@rodeo.build/worksheet";
+import { delimitedText as delimitedTextTs } from "../../packages/worksheet/src/delimited.ts";
+import { parseDelimited as parseDelimitedTs, readWorksheetFile as readWorksheetFileTs } from "../../packages/worksheet/src/read.ts";
+import { formattedRows as formattedRowsTs } from "../../packages/worksheet/src/xlsx.ts";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
 
 let failures = 0;
@@ -68,6 +73,7 @@ const slots: [string, WasmSlot, number[]][] = [
   ["cityjson", cityjsonWasm, [3]],
   ["step", stepWasm, [50, 51]],
   ["ifc", ifcWasm, [100]],
+  ["worksheet", worksheetWasm, [20, 21, 22, 23]],
 ];
 const modules = new Map<string, WebAssembly.Module>();
 for (const [name, slot, ops] of slots) {
@@ -208,6 +214,29 @@ for (const [name, slot, ops] of slots) {
   check(moduleWritesIfc(IFC_WARM_FLOATS, 1) && !moduleWritesIfc(IFC_WARM_FLOATS - 1, 1), "ifc: once warm, the module from its warm floor");
   check(!moduleWritesIfc(IFC_WARM_FLOATS * 4, Math.floor((IFC_WARM_FLOATS * 4) / IFC_WARM_PER_OBJECT) + 1), "ifc: warm, too many objects for the numbers stays in the TypeScript");
   await ifcWasm.use(null);
+  // 200 rows of four cells: far below the cold gates (10,000 rows to parse and write, 800 to read a file, 7,500 to
+  // format), at formattedRows' warm floor (800 cells)
+  const rows = Array.from({ length: 200 }, (_, i) => [String(i), `item ${i}`, i % 3 ? "1.5" : "", `"q";${i}`]);
+  const text = delimitedTextTs(rows, "comma");
+  const bytes = new TextEncoder().encode(text);
+  const grid = { name: "g", colWidths: [], rowHeights: [], cells: rows.flatMap((row, i) => row.map((t, j) => ({ row: i, col: j, rowSpan: 1, colSpan: 1, text: t, align: "center", bold: j === 0 }))) } as never;
+  const module = await compiled("worksheet");
+  await worksheetWasm.use(module);
+  const cases: [string, number, () => unknown, unknown][] = [
+    ["parseDelimited", 20, () => parseDelimited(text, ","), parseDelimitedTs(text, ",")],
+    ["delimitedText", 21, () => delimitedText(rows, "comma"), text],
+    ["readWorksheetFile", 22, () => readWorksheetFile("t.csv", bytes), readWorksheetFileTs("t.csv", bytes)],
+    ["formattedRows", 23, () => formattedRows(rows, grid), formattedRowsTs(rows, grid)],
+  ];
+  for (const [name, op, f, ts] of cases) {
+    const [cold, n0] = callsOf(worksheetWasm, op, f);
+    check(n0 === 0 && differ(cold, ts) === "", `worksheet: ${name} of 200 rows in the TypeScript while the module is cold`);
+  }
+  worksheetWasm.markWarm(module);
+  for (const [name, op, f, ts] of cases) {
+    const [warm, n1] = callsOf(worksheetWasm, op, f);
+    check(n1 === 1 && differ(warm, ts) === "", `worksheet: ${name} in the module once warm, the same answer`);
+  }
 }
 
 console.log(failures ? `${failures} failures` : "all formatWarm checks pass");

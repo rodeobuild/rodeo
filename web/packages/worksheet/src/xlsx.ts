@@ -204,7 +204,10 @@ export function xlsxWorkbookTs(name: string, rows: readonly (readonly (string | 
  * ranges. An alignment is written only where it isn't the one a spreadsheet gives anyway (numbers right, text
  * left), so a workbook's general cells stay general.
  */
-// probe-only: worksheet.wasm's op 14 agrees (worksheetFormatWasm.check.ts) but is slower: 800 ms against 125 for 600,000 cells; the fused op 15 (formattedWorkbook) is slower than this with xlsxWorkbook too (1,246 against 1,067 ms), so it is not exported
+// the reference: index.ts's formattedRows (the package's export) is this loop with each cell's isPlainNumber answered by
+// worksheet.wasm's op 23 in one call. Op 14 (the whole function in the module) agrees (worksheetFormatWasm.check.ts) but
+// is slower: 800 ms against 125 for 600,000 cells, the grid's objects crossing; the fused op 15 (formattedWorkbook) is
+// slower than this with xlsxWorkbook too (1,246 against 1,067 ms), so it is not exported
 export function formattedRows(rows: readonly (readonly string[])[], grid: WorksheetGrid): { rows: (string | ExportCell)[][]; merges: ExportMerge[] } {
   const out: (string | ExportCell)[][] = rows.map((r) => [...r]);
   const merges: ExportMerge[] = [];

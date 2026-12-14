@@ -12,6 +12,7 @@ import { delimitedText, difText, sylkText, windows1252, type DelimitedFormat } f
 import { formattedRows, xlsxWorkbook } from "@rodeo.build/worksheet";
 import { downloadBlob } from "./fileio.ts";
 import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -58,6 +59,11 @@ function selectedWorksheet(): number | null {
 }
 
 /** Opens Export Worksheet and saves the file. */
+/** The cells in a sheet's rows. */
+function cellsIn(rows: readonly (readonly string[])[]): number {
+  return rows.reduce((n, r) => n + r.length, 0);
+}
+
 export async function exportWorksheetDialog(): Promise<void> {
   const doc = store.session?.doc;
   const sheets = worksheets();
@@ -65,6 +71,8 @@ export async function exportWorksheetDialog(): Promise<void> {
     toast("This drawing has no worksheet to export.", "info");
     return;
   }
+  // the writers' module, compiled while the user chooses (formatWarm.ts): then every size is written there
+  void warmFormat("worksheet");
   const select = (label: string): HTMLSelectElement => h("select", { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": label } });
   const sheet = select("Worksheet");
   for (const [index, name] of sheets) sheet.append(h("option", { attrs: { translate: "no" }, value: String(index), text: name }));
@@ -109,9 +117,9 @@ export async function exportWorksheetDialog(): Promise<void> {
   if (v.format === "xlsx") {
     const type = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet";
     const grid = (store.session?.doc ?? doc).worksheetGrid(v.index);
+    // worksheet.wasm formats and writes a big sheet faster; a small one isn't worth fetching it for
+    if (cellsIn(v.rows) >= 60_000) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     const { rows, merges } = grid ? formattedRows(v.rows, grid) : { rows: v.rows, merges: [] };
-    // worksheet.wasm writes a big sheet about a tenth faster; a small one isn't worth fetching it for
-    if (rows.reduce((n, r) => n + r.length, 0) > 100_000) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     downloadBlob(`${file}.xlsx`, new Blob([xlsxWorkbook(name, rows, merges) as BlobPart], { type }));
     return;
   }
@@ -126,6 +134,8 @@ export async function exportWorksheetDialog(): Promise<void> {
   }
   const ext = v.format === "tab" ? "txt" : "csv";
   const type = v.format === "tab" ? "text/plain" : "text/csv";
+  // worksheet.wasm writes a big sheet faster (index.ts routes it from 80,000 cells cold, every size warm)
+  if (cellsIn(v.rows) >= 80_000) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
   downloadBlob(`${file}.${ext}`, new Blob([BOM + delimitedText(v.rows, v.format)], { type: `${type};charset=utf-8` }));
 }
 

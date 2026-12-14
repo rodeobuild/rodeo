@@ -18,6 +18,10 @@
 // warmed against the TypeScript's 1.4 (STEP) and 0.2 against 2.0 (IGES); unwarmed, the module only wins from 20,000
 // and 12,000 mesh numbers. IFC's writer warms while Export IFC asks its version: a public sample of 1,548 mesh numbers
 // 0.83 ms warmed against 5.8 cold and the TypeScript's 4.6 (Node 22).
+// Worksheets (CSV and TSV read and written, readWorksheetFile's CSV, the workbook export's number test) go to the
+// module at every size once warm (the number test from 800 cells), from 800 to 10,000 rows cold: in Node 22
+// (worksheetRoute.check.ts) 10 rows of CSV parse in 0.10 ms warmed against 0.14 cold and read.ts's 0.15, and a 10-row
+// CSV file reads in 0.26 against read.ts's 0.43.
 
 import type { WasmSlot } from "@rodeo.build/format";
 import { withWasm } from "./formatWasm.ts";
@@ -36,10 +40,11 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   step: () => import("@rodeo.build/step"),
   // the IFC writer (its warm-up: write.ts)
   ifc: () => import("@rodeo.build/ifc/write"),
+  worksheet: () => import("@rodeo.build/worksheet"),
 };
 
 /** The package each file extension is read by, for the formats PACKAGES warms. */
-const BY_EXTENSION: Record<string, string> = { dxf: "dxf", kml: "kml", kmz: "kml", shp: "shapefile", glb: "gltf", gltf: "gltf", ply: "ply", geojson: "geojson", geojsonl: "geojson", geojsons: "geojson", cityjson: "cityjson" };
+const BY_EXTENSION: Record<string, string> = { dxf: "dxf", kml: "kml", kmz: "kml", shp: "shapefile", glb: "gltf", gltf: "gltf", ply: "ply", geojson: "geojson", geojsonl: "geojson", geojsons: "geojson", cityjson: "cityjson", csv: "worksheet", tsv: "worksheet", dif: "worksheet", slk: "worksheet", sylk: "worksheet", xlsx: "worksheet", xlsm: "worksheet" };
 
 const warming = new Map<string, Promise<boolean>>();
 /** The packages warmFormat has finished warming. */

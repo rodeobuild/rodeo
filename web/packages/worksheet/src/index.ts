@@ -6,9 +6,11 @@
 // TypeScript); so are DIF and SYLK text from a few thousand rows or characters, windows1252 of a long text, and the
 // DIF and SYLK writers of a few thousand rows (the gates below are where the first call of each wins, measured in
 // worksheetRoute.check.ts). The text crosses as one string with its cells' counts (delimited.ts's flatRows), not a string
-// a cell, which is what made the first versions slower. Below the gates, and until a module is handed over, the
-// TypeScript does the work. parseDelimited, delimitedText and formattedRows stay TypeScript: their first calls lose at
-// every size measured (see RUST-COVERAGE.md).
+// a cell, which is what made the first versions slower. CSV and TSV (parseDelimited, delimitedText, readWorksheetFile's
+// text) and formattedRows' number test go to the lean operations 20 to 23 (rust/src/cells.rs), which reach little code
+// on a first call and send a long text a part at a time; each has an unwarmed gate (where a cold first call wins) and a
+// warmed one (every size, once the editor's warm-up, warmWith below, has run). Below the gates, and until a module is
+// handed over, the TypeScript does the work.
 
 import { NO_WASM } from "@rodeo.build/format";
 import {
@@ -16,10 +18,25 @@ import {
   readXlsx as readXlsxTs,
   parseDif as parseDifTs,
   readSylk as readSylkTs,
+  parseDelimited as parseDelimitedTs,
+  cellOf,
+  csvSeparator,
+  decodeText,
   type ImportedCell,
   type ImportedSheet,
 } from "./read.ts";
-import { difText as difTextTs, sylkText as sylkTextTs, windows1252 as windows1252Ts, flatRows } from "./delimited.ts";
+import {
+  difText as difTextTs,
+  sylkText as sylkTextTs,
+  windows1252 as windows1252Ts,
+  delimitedText as delimitedTextTs,
+  flatRows,
+  type DelimitedFormat,
+} from "./delimited.ts";
+import { formattedRows as formattedRowsTs, type ExportCell, type ExportMerge } from "./xlsx.ts";
+import type { WorksheetGrid } from "@rodeo.build/vwx/worksheet";
+import { cellsOfFile, flatCells, rowsOfCells } from "./flat.ts";
+import { WARM_CSV, WARM_GRID, WARM_ROWS } from "./warm.ts";
 import { expandRows, expandSheets, type CompactRows } from "./compact.ts";
 import { wasm } from "./wasm.ts";
 
@@ -46,14 +63,111 @@ const DIF_WRITE_MIN_ROWS = 2_500;
 /** Rows from which sylkText gives the module its cells, as one text. */
 const SYLK_WRITE_MIN_ROWS = 4_000;
 
-/** The sheets a file holds: a workbook read in worksheet.wasm when `wasm` has the module, text and the rest in TypeScript. */
+/**
+ * The sheets a file holds (read.ts's readWorksheetFile): a workbook read in worksheet.wasm when `wasm` has the module;
+ * text decoded here, then read as read.ts reads it, each reader through its gate (parseDif, readSylk, and CSV and TSV
+ * through delimitedSheetRows). The whole text file went to the module (op 0) until 2026-12-14, whose first call lost
+ * from about 10,000 rows of CSV (20.5 ms against 20.0) and warm or not at 100,000 (153 against 148).
+ */
 export function readWorksheetFile(fileName: string, bytes: Uint8Array): ImportedSheet[] {
   const ext = /\.([^.]+)$/.exec(fileName)?.[1]?.toLowerCase() ?? "";
-  // an old Excel workbook is refused with read.ts's message; workbooks and text (CSV, TSV, DIF, SYLK) are read faster
-  // in the module (worksheetWasm.check.ts times both: text files 1.4 to 1.9 times, even when tiny)
+  // an old Excel workbook is refused with read.ts's message
   if (ext === "xls" || (bytes[0] === 0xd0 && bytes[1] === 0xcf)) return readWorksheetFileTs(fileName, bytes);
+  if (ext === "xlsx" || ext === "xlsm" || (bytes[0] === 0x50 && bytes[1] === 0x4b)) return readWorksheetFileWasm(fileName, bytes) ?? readWorksheetFileTs(fileName, bytes);
+  const base = fileName.replace(/\.[^.]+$/, "");
+  const text = decodeText(bytes);
+  if (ext === "dif" || /^TABLE\r?\n0,1/.test(text)) return [{ name: base, rows: parseDif(text), widths: [] }];
+  if (ext === "slk" || ext === "sylk" || /^ID;/.test(text)) {
+    const sylk = readSylk(text);
+    return [{ name: base, rows: sylk.rows, widths: sylk.widths }];
+  }
+  return [{ name: base, rows: delimitedSheetRows(text, ext === "csv" ? csvSeparator(text) : "\t"), widths: [] }];
+}
+
+/**
+ * CSV or TSV text of this many characters or more is read as a sheet in the module (delimitedSheetRows, op 22) while it
+ * is unwarmed: a fresh first call is level at about 400 rows of the made-up sheet (25,000 characters, 1.76 ms against
+ * 1.86) and wins from 600 (38,000 characters, 2.09 against 2.60); 50,000 (800 rows) keeps a margin.
+ */
+export const FILE_READ_MIN_CHARS = 50_000;
+/** The same once op 22 has run on the module (`wasm.warm(22)`, the editor's warm-up): it wins from 10 rows (0.25 ms against 0.43). */
+export const FILE_READ_WARM_MIN_CHARS = 0;
+
+/** Whether delimitedSheetRows reads this text in the module: it is in use, and the text is past the gate for how warm it is. */
+export function fileReadRouted(text: string): boolean {
+  return wasm.inUse() && text.length >= (wasm.warm(22) ? FILE_READ_WARM_MIN_CHARS : FILE_READ_MIN_CHARS);
+}
+
+/** A CSV's or TSV's cells as readWorksheetFile reads them (parseDelimited, then cellOf), in worksheet.wasm past fileReadRouted's gate. */
+export function delimitedSheetRows(text: string, sep: string): (ImportedCell | null)[][] {
+  if (fileReadRouted(text)) {
+    const r = delimitedSheetRowsWasm(text, sep);
+    if (r) return r;
+  }
+  return parseDelimitedTs(text, sep).map((r) => r.map(cellOf));
+}
+
+/** delimitedSheetRows in the module (op 22, cells.rs), whatever the size; undefined when the module is not in use or hands it back. */
+export function delimitedSheetRowsWasm(text: string, sep: string): (ImportedCell | null)[][] | undefined {
+  const out: (ImportedCell | null)[][] = [];
+  const read = textInParts(text, sep, 22, (part, r) => {
+    const [a, nums] = r as [Uint32Array, Float64Array];
+    cellsOfFile(part, a, nums, out);
+    return a[2];
+  });
+  return read ? out : undefined;
+}
+
+/**
+ * UTF-16 units of text one call of operations 20 and 22 reads at most. A longer text goes to the module a part at a
+ * time, each part to its last whole row, so the module's memory stays about ten megabytes: a call reserves four times
+ * its input, and a first call that grows the memory by tens of megabytes (100,000 rows of CSV, 6.7 million characters,
+ * took it to 41 MB) brought on two full collections in the engine, and lost (53 ms against the TypeScript's 45; 34 ms
+ * with the memory grown beforehand). 2026-12-14.
+ */
+const PART_UNITS = 1 << 20;
+/**
+ * Cells one call of operations 21 and 23 takes at about most, for the same reason: a bigger sheet goes a part of whole
+ * rows at a time, each part ending at a row with a value in it (the module drops a part's trailing empty rows, as
+ * delimitedText drops the sheet's); a bigger grid a part of its cells at a time.
+ */
+const PART_CELLS = 1 << 17;
+/** The part sizes in use, which worksheetFlatWasm.check.ts makes small to check that the parts join to the bit. */
+export const parts = { units: PART_UNITS, cells: PART_CELLS };
+
+/**
+ * Sends `text` to operation `op` (20 or 22) a part at a time, each answer to `take` with its part, which gives how many
+ * units the part's rows were; a part with no whole row (a quoted value longer than a part) is sent again twice as long.
+ * False when the module is not in use or hands a part back.
+ */
+function textInParts(text: string, sep: string, op: number, take: (part: string, r: unknown) => number): boolean {
+  const n = text.length;
+  let at = 0;
+  let size = parts.units;
+  do {
+    let end = at + size;
+    const last = end >= n;
+    if (last) end = n;
+    // a part never ends between the two units of a surrogate pair, which could not cross alone
+    else if ((text.charCodeAt(end - 1) & 0xfc00) === 0xd800) end--;
+    const part = at === 0 && last ? text : text.slice(at, end);
+    const r = wasm.call(op, [part, sep, !last]);
+    if (r === NO_WASM) return false;
+    const read = take(part, r);
+    if (last) break;
+    if (read === 0) size *= 2;
+    else {
+      at += read;
+      size = parts.units;
+    }
+  } while (at < n);
+  return true;
+}
+
+/** readWorksheetFile in the module (op 0), whatever the file; undefined when the module is not in use or hands it back. */
+export function readWorksheetFileWasm(fileName: string, bytes: Uint8Array): ImportedSheet[] | undefined {
   const r = wasm.call(0, [fileName, bytes]);
-  return r === NO_WASM ? readWorksheetFileTs(fileName, bytes) : expandSheets(r as ImportedSheet[]);
+  return r === NO_WASM ? undefined : expandSheets(r as ImportedSheet[]);
 }
 
 /** A workbook's sheets (readXlsx), in worksheet.wasm when `wasm` has the module. */
@@ -112,4 +226,181 @@ export function sylkText(rows: readonly (readonly string[])[]): string {
     if (r !== NO_WASM) return r as string;
   }
   return sylkTextTs(rows);
+}
+
+/**
+ * Text of this many characters or more is parsed in the module (parseDelimited, op 20) while it is unwarmed: a fresh
+ * first call is about level from 3,000 to 5,000 rows of the made-up sheet (2.8 ms against 2.6, 3.9 against 3.8) and
+ * wins from 7,000 (4.6 against 5.0); 640,000 characters (10,000 rows) keeps a margin.
+ */
+export const DELIMITED_READ_MIN_CHARS = 640_000;
+/** The same once op 20 has run on the module (`wasm.warm(20)`): it wins from 10 rows (0.07 ms against 0.15). */
+export const DELIMITED_READ_WARM_MIN_CHARS = 0;
+/**
+ * Sheets of this many cells or more are written in the module (delimitedText, op 21) while it is unwarmed: level from
+ * 5,000 to 7,000 rows of eight cells (4.28 ms against 4.24 at 7,000), winning from 9,000 (4.7 against 5.5); 80,000 cells.
+ */
+export const DELIMITED_WRITE_MIN_CELLS = 80_000;
+/** The same once op 21 has run on the module (`wasm.warm(21)`): it wins from 10 rows (0.07 ms against 0.11). */
+export const DELIMITED_WRITE_WARM_MIN_CELLS = 0;
+
+/** Cells in a sheet's rows. */
+function cellCount(rows: readonly (readonly string[])[]): number {
+  let n = 0;
+  for (let i = 0; i < rows.length; i++) n += rows[i].length;
+  return n;
+}
+
+/** Whether parseDelimited reads this text in the module: it is in use, and the text is past the gate for how warm it is. */
+export function delimitedReadRouted(text: string): boolean {
+  return wasm.inUse() && text.length >= (wasm.warm(20) ? DELIMITED_READ_WARM_MIN_CHARS : DELIMITED_READ_MIN_CHARS);
+}
+
+/** Whether delimitedText writes these rows in the module: it is in use, and the sheet is past the gate for how warm it is. */
+export function delimitedWriteRouted(rows: readonly (readonly string[])[]): boolean {
+  return wasm.inUse() && cellCount(rows) >= (wasm.warm(21) ? DELIMITED_WRITE_WARM_MIN_CELLS : DELIMITED_WRITE_MIN_CELLS);
+}
+
+/** Delimited text's rows (read.ts's parseDelimited), in worksheet.wasm past delimitedReadRouted's gate. */
+export function parseDelimited(text: string, sep: string): string[][] {
+  if (delimitedReadRouted(text)) {
+    const r = parseDelimitedWasm(text, sep);
+    if (r) return r;
+  }
+  return parseDelimitedTs(text, sep);
+}
+
+/** The rows as delimited text (delimited.ts's delimitedText), in worksheet.wasm past delimitedWriteRouted's gate. */
+export function delimitedText(rows: readonly (readonly string[])[], format: DelimitedFormat): string {
+  if (delimitedWriteRouted(rows)) {
+    const r = delimitedTextWasm(rows, format);
+    if (r !== undefined) return r;
+  }
+  return delimitedTextTs(rows, format);
+}
+
+/** parseDelimited in the module (op 20, cells.rs), whatever the size; undefined when the module is not in use or hands it back. */
+export function parseDelimitedWasm(text: string, sep: string): string[][] | undefined {
+  const out: string[][] = [];
+  const read = textInParts(text, sep, 20, (part, r) => {
+    rowsOfCells(part, r as Uint32Array, out);
+    return (r as Uint32Array)[2];
+  });
+  return read ? out : undefined;
+}
+
+/** delimitedText in the module (op 21, cells.rs), whatever the size; undefined when the module is not in use or hands it back. */
+export function delimitedTextWasm(rows: readonly (readonly string[])[], format: DelimitedFormat): string | undefined {
+  let text = "";
+  let start = 0;
+  while (start < rows.length || start === 0) {
+    let end = start;
+    let cells = 0;
+    while (end < rows.length && cells < parts.cells) cells += rows[end++].length;
+    while (end < rows.length && rows[end - 1].every((v) => v === "")) end++;
+    const f = start === 0 && end === rows.length ? flatCells(rows) : flatCells(rows, start, end);
+    const r = wasm.call(21, [f.text, f.cells, format]);
+    if (r === NO_WASM) return undefined;
+    text += r as string;
+    if (end === rows.length) break;
+    start = end;
+  }
+  return text;
+}
+
+// the module's warm-up (format's WasmSlot.warmWith): a made-up CSV text read and a made-up sheet written as CSV and as
+// tab-delimited text, so ops 20 and 21's usual code runs once; here (warmHere) through parseDelimitedWasm and
+// delimitedTextWasm, so their TypeScript (flatCells, rowsOfCells) runs too
+wasm.warmWith(
+  () => {
+    const f = flatCells(WARM_ROWS);
+    return [
+      [20, [WARM_CSV, ","]],
+      [20, [WARM_CSV, ",", true]],
+      [21, [f.text, f.cells, "comma"]],
+      [21, [f.text, f.cells, "tab"]],
+      [22, [WARM_CSV, ","]],
+      [23, [WARM_GRID.cells.map((c) => c.text).join("\u0000"), WARM_GRID.cells.length]],
+    ];
+  },
+  () => {
+    delimitedSheetRowsWasm(WARM_CSV, ",");
+    parseDelimitedWasm(WARM_CSV, ",");
+    delimitedTextWasm(WARM_ROWS, "comma");
+    delimitedTextWasm(WARM_ROWS, "tab");
+    formattedRowsWasm(WARM_ROWS, WARM_GRID);
+  },
+);
+
+/**
+ * Grids of this many cells or more are formatted with the module's numbers (formattedRows, op 23) while it is unwarmed:
+ * a fresh first call loses to 3,500 rows of eight cells (5.9 ms against 5.0), is level at 5,000 (6.6 against 6.7) and
+ * wins from 7,000 (8.0 against 9.0); 60,000 cells (7,500 rows).
+ */
+export const FORMAT_MIN_CELLS = 60_000;
+/**
+ * The same once op 23 has run on the module (`wasm.warm(23)`): the call's own cost loses up to 50 rows of eight cells
+ * (10 rows 0.17 ms against 0.12, 50 rows 0.24 against 0.23) and wins from 100 (0.27 against 0.30; 1,000 rows 1.40
+ * against 1.81), in fresh processes, seven a side.
+ */
+export const FORMAT_WARM_MIN_CELLS = 800;
+
+/** Whether formattedRows asks the module which cells are numbers: it is in use, and the grid is past the gate for how warm it is. */
+export function formatRouted(grid: WorksheetGrid): boolean {
+  const cells = grid.cells;
+  return wasm.inUse() && Array.isArray(cells) && cells.length >= (wasm.warm(23) ? FORMAT_WARM_MIN_CELLS : FORMAT_MIN_CELLS);
+}
+
+/**
+ * A worksheet's rows for a workbook (xlsx.ts's formattedRows), past formatRouted's gate with each grid cell's
+ * isPlainNumber (nine tenths of the TypeScript's time) answered by the module in one call.
+ */
+export function formattedRows(rows: readonly (readonly string[])[], grid: WorksheetGrid): { rows: (string | ExportCell)[][]; merges: ExportMerge[] } {
+  if (formatRouted(grid)) {
+    const r = formattedRowsWasm(rows, grid);
+    if (r) return r;
+  }
+  return formattedRowsTs(rows, grid);
+}
+
+/**
+ * formattedRows with the module's numbers (op 23), whatever the size: the grid's texts cross as one text joined by NUL,
+ * a byte a cell comes back, and the rest is xlsx.ts's loop. Undefined when the module is not in use or hands it back,
+ * or a cell is no object with a text (xlsx.ts's own then runs, and fails or not as it does).
+ */
+export function formattedRowsWasm(rows: readonly (readonly string[])[], grid: WorksheetGrid): { rows: (string | ExportCell)[][]; merges: ExportMerge[] } | undefined {
+  const cells = grid.cells;
+  if (!Array.isArray(cells) || cells.length === 0) return undefined;
+  const texts: string[] = new Array(cells.length);
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i];
+    if (c === null || typeof c !== "object" || typeof c.text !== "string") return undefined;
+    texts[i] = c.text;
+  }
+  // a part of parts.cells texts at a time (PART_CELLS)
+  let plain: Uint8Array;
+  if (cells.length <= parts.cells) {
+    const flags = wasm.call(23, [texts.join("\u0000"), cells.length]);
+    if (flags === NO_WASM) return undefined;
+    plain = flags as Uint8Array;
+  } else {
+    plain = new Uint8Array(cells.length);
+    for (let at = 0; at < cells.length; at += parts.cells) {
+      const part = texts.slice(at, at + parts.cells);
+      const flags = wasm.call(23, [part.join("\u0000"), part.length]);
+      if (flags === NO_WASM) return undefined;
+      plain.set(flags as Uint8Array, at);
+    }
+  }
+  const out: (string | ExportCell)[][] = rows.map((r) => [...r]);
+  const merges: ExportMerge[] = [];
+  for (let i = 0; i < cells.length; i++) {
+    const c = cells[i];
+    if (!out[c.row] || c.col >= out[c.row].length) continue;
+    const general = plain[i] ? "right" : "left";
+    const align = c.align !== general ? { align: c.align } : {};
+    if (c.bold || "align" in align) out[c.row][c.col] = { text: c.text, ...(c.bold ? { bold: true } : {}), ...align };
+    if (c.rowSpan > 1 || c.colSpan > 1) merges.push({ from: { row: c.row, col: c.col }, to: { row: c.row + c.rowSpan - 1, col: c.col + c.colSpan - 1 } });
+  }
+  return { rows: out, merges };
 }

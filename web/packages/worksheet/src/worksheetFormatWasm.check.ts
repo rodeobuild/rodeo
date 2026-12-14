@@ -1,6 +1,6 @@
 // Checks worksheet.wasm's formatting (rust/src/read.rs is_plain_number, op 13; rust/src/write.rs formattedRows, op 14, and
-// formattedWorkbook, op 15, which is formattedRows then the workbook in one call) against xlsx.ts and delimited.ts, to the
-// bit. Run from web/:
+// formattedWorkbook, op 15, which is formattedRows then the workbook in one call; cells.rs plainFlags, op 23, the numbers
+// index.ts's routed formattedRows asks of the module) against xlsx.ts and delimited.ts, to the bit. Run from web/:
 //   npx tsx packages/worksheet/src/worksheetFormatWasm.check.ts </dev/null
 // isPlainNumber on made-up strings (digits, signs, exponents, spaces, unicode digits and spaces, "Infinity", "0x10", "",
 // lone surrogates). formattedRows on made-up rows and grids (bold and alignment in every form, spans, rows and columns
@@ -17,6 +17,7 @@ import { isPlainNumber } from "./delimited.ts";
 import { formattedRows, sheetName, xlsxWorkbookTs, xlsxWorkbookWasm, zipClock } from "./xlsx.ts";
 import { readXlsx } from "./read.ts";
 import { wasm } from "./wasm.ts";
+import { formattedRowsWasm } from "./index.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -56,6 +57,19 @@ function viaModule(op: number, input: unknown[]): Out | "handed" {
     if (e instanceof HandedToTypeScript) return "handed";
     // a string with a lone surrogate cannot be passed at all (wasm.strict throws, where wasm.call gives NO_WASM)
     if ((e as Error).message.includes("unpaired surrogate")) return "handed";
+    return { err: (e as Error).message };
+  }
+}
+
+/** formattedRows with op 23's numbers (index.ts), whatever the size; "handed" when it gives the grid to the TypeScript */
+let flagged = 0;
+function viaFlags(rows: string[][], grid: Record<string, unknown>): Out | "handed" {
+  try {
+    const r = formattedRowsWasm(rows, grid as never);
+    if (r === undefined) return "handed";
+    flagged++;
+    return { ok: r };
+  } catch (e) {
     return { err: (e as Error).message };
   }
 }
@@ -111,6 +125,19 @@ const EDGE = [
   }
   for (const v of inputs) compare(`isPlainNumber ${JSON.stringify(v)}`, ts(() => isPlainNumber(v)), viaModule(13, [v]));
   check(compared > 0 && firstDiff === "", `${inputs.length} strings through isPlainNumber: the module's answer is the TypeScript's`);
+  // the same strings in batches through op 23 (joined by NUL, a byte each back); a batch holding a lone surrogate or a
+  // NUL is handed to the TypeScript
+  let batches = 0;
+  const crossing = inputs.filter((v) => !/[\ud800-\udfff]/.test(v));
+  for (let i = 0; i < inputs.length + crossing.length; i += 37) {
+    const batch = i < inputs.length ? inputs.slice(i, Math.min(i + 37, inputs.length)) : crossing.slice(i - inputs.length, i - inputs.length + 37);
+    const got = viaModule(23, [batch.join("\u0000"), batch.length]);
+    if (got !== "handed" && "ok" in got) got.ok = Array.from(got.ok as Uint8Array, (x) => x === 1);
+    if (got !== "handed") batches++;
+    compare(`plainFlags at ${i}`, ts(() => batch.map(isPlainNumber)), got);
+  }
+  compare("plainFlags of a text with a NUL", { err: "handed" }, viaModule(23, ["1\u00002", 1]) === "handed" ? { err: "handed" } : { err: "ran" });
+  check(batches > 0 && firstDiff === "", `${inputs.length} strings in ${batches} batches through plainFlags (op 23): isPlainNumber's answers`);
 }
 
 // --- formattedRows (op 14) ---------------------------------------------------------------------------------------------
@@ -179,6 +206,7 @@ function madeGrid(r: () => number, rows: unknown[][]): Record<string, unknown> {
     const rows = madeRows(r);
     const grid = madeGrid(r, rows);
     compare(`formattedRows ${seed}`, ts(() => formattedRows(rows as string[][], grid as never)), viaModule(14, [rows, grid]));
+    compare(`formattedRows (op 23) ${seed}`, ts(() => formattedRows(rows as string[][], grid as never)), viaFlags(rows as string[][], grid));
   }
   // a few hand-written cases with the exact forms the editor produces
   const fixed: [string, unknown[][], Record<string, unknown>][] = [
@@ -188,8 +216,13 @@ function madeGrid(r: () => number, rows: unknown[][]): Record<string, unknown> {
     ["no grid cells", [["a"]], { cells: [] }],
     ["empty rows", [], { cells: [] }],
   ];
-  for (const [name, rows, grid] of fixed) compare(`formattedRows: ${name}`, ts(() => formattedRows(rows as string[][], grid as never)), viaModule(14, [rows, grid]));
+  for (const [name, rows, grid] of fixed) {
+    compare(`formattedRows: ${name}`, ts(() => formattedRows(rows as string[][], grid as never)), viaModule(14, [rows, grid]));
+    compare(`formattedRows (op 23): ${name}`, ts(() => formattedRows(rows as string[][], grid as never)), viaFlags(rows as string[][], grid));
+  }
   check(compared > 0 && firstDiff === "", `${ROUNDS} made-up rows and grids through formattedRows, and the fixed cases: the module's rows and merges are the TypeScript's`);
+  // a grid holding a lone surrogate or a cell whose text is no string (about two in three of these) is the TypeScript's
+  check(flagged > ROUNDS / 4, `${flagged} of them through index.ts's formattedRowsWasm (op 23's numbers): the same rows and merges`);
 }
 
 // --- the public samples: their cells as a grid (each bold or aligned cell an entry, each merge a spanning entry) -----------
@@ -232,6 +265,7 @@ for (const root of SAMPLES) {
       const { rows, grid } = sampleOf(sheet as never);
       samples++;
       compare(`${path} ${sheet.name} formattedRows`, ts(() => formattedRows(rows, grid as never)), viaModule(14, [rows, grid]));
+      compare(`${path} ${sheet.name} formattedRows (op 23)`, ts(() => formattedRows(rows, grid as never)), viaFlags(rows, grid));
     }
   }
 }
@@ -325,6 +359,7 @@ for (const size of [1_000, 100_000, 600_000]) {
   const t: Record<string, number> = {};
   t.formattedRowsTs = time(() => formattedRows(rows, grid as never));
   t.formattedRowsModule = time(() => wasm.strict(14, [rows, grid]));
+  t.formattedRowsFlags = time(() => formattedRowsWasm(rows, grid as never));
   t.editorTs = time(() => {
     const f = formattedRows(rows, grid as never);
     return xlsxWorkbookTs(sheetName(name), f.rows, f.merges);
@@ -342,10 +377,11 @@ for (const size of [1_000, 100_000, 600_000]) {
   const modRows = wasm.strict(14, [rows, grid]) as { rows: unknown; merges: unknown };
   compare(`timed ${label} workbook`, { ok: tsBytes }, { ok: fused });
   compare(`timed ${label} rows`, { ok: { rows: f.rows, merges: f.merges } }, { ok: modRows });
+  compare(`timed ${label} rows (op 23)`, { ok: { rows: f.rows, merges: f.merges } }, viaFlags(rows, grid));
 }
 for (const [label, t] of Object.entries(timings)) {
   console.log(
-    `     ${label} cells, median of 5 warm runs (ms): formattedRows TypeScript ${t.formattedRowsTs.toFixed(1)}, module ${t.formattedRowsModule.toFixed(1)}; ` +
+    `     ${label} cells, median of 5 warm runs (ms): formattedRows TypeScript ${t.formattedRowsTs.toFixed(1)}, module ${t.formattedRowsModule.toFixed(1)}, with op 23's numbers ${t.formattedRowsFlags.toFixed(1)}; ` +
       `workbook: formattedRows+xlsxWorkbook TypeScript ${t.editorTs.toFixed(1)}, formattedRows TypeScript + module writer ${t.editorModuleWriter.toFixed(1)}, fused module ${t.fused.toFixed(1)}`,
   );
 }

@@ -8,6 +8,7 @@ import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { showDialog } from "./menubar.ts";
 import { placeAtNextClick } from "./placeAt.ts";
 import { layerScaleOf } from "./spaces.ts";
@@ -140,6 +141,8 @@ async function gridSetup(start: Pt): Promise<void> {
 }
 
 export function chooseFile(accept = ".txt,.csv,.tsv,.xyz,.asc,.pts,.prn,.dat,.xlsx,.xlsm,.xls", label = "Survey file"): Promise<File | null> {
+  // the table reader's module, compiled while the user chooses (formatWarm.ts)
+  void warmFormat("worksheet");
   return new Promise((resolve) => {
     const el = h("input", { attrs: { type: "file", accept, "aria-label": label }, hidden: true });
     document.body.append(el);
@@ -161,7 +164,11 @@ export async function loadTable(file: File, label: string): Promise<{ book: bool
   const bytes = new Uint8Array(await file.arrayBuffer());
   const book = (bytes[0] === 0x50 && bytes[1] === 0x4b) || /\.xlsx?m?$/i.test(file.name);
   try {
-    if (!book) return { book, sheetRows: null, text: decodeText(bytes) };
+    if (!book) {
+      // a big table's rows are parsed in the package's module (parseDelimited), fetched for it if it isn't yet
+      if (bytes.length >= 1 << 20) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
+      return { book, sheetRows: null, text: decodeText(bytes) };
+    }
     if (/\.xls$/i.test(file.name) && bytes[0] !== 0x50) throw new Error("Excel 97–2004 workbooks (.xls) can't be read yet: save it from Excel as an .xlsx workbook, or as CSV.");
     await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     return { book, sheetRows: (readXlsx(bytes)[0]?.rows ?? []).map((r) => r.map((c) => (c === null ? "" : String(c.value)))), text: "" };

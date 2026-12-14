@@ -15,6 +15,7 @@ import { showDialog } from "../../../app/menubar.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { loadTable } from "../../../app/surveyInput.ts";
+import { warmFormat } from "../../../app/formatWarm.ts";
 import { toast } from "../../../app/toast.ts";
 import { formatLengthValue, parseLength } from "@rodeo.build/vwx/units";
 import { parseDelimited } from "@rodeo.build/worksheet";
@@ -158,6 +159,8 @@ export async function exportDeviceDataDialog(): Promise<void> {
 }
 
 function chooseDataFile(): Promise<File | null> {
+  // the table reader's module, compiled while the user chooses (formatWarm.ts)
+  void warmFormat("worksheet");
   return new Promise((resolve) => {
     const el = h("input", { attrs: { type: "file", accept: ".txt,.tsv,.tab,.csv,.xlsx,.xlsm", "aria-label": "Lighting device data file" }, hidden: true });
     document.body.append(el);

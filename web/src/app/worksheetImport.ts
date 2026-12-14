@@ -10,6 +10,7 @@
 
 import { readWorksheetFile, type ImportedSheet } from "@rodeo.build/worksheet";
 import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { attempt } from "./commands.ts";
 import { fileIn } from "./ext.ts";
 import { h } from "./dom.ts";
@@ -22,6 +23,9 @@ import { editWorksheet } from "./worksheetEditor.ts";
 const ACCEPT = ".txt,.tsv,.csv,.dif,.slk,.sylk,.xlsx,.xlsm,.xls,text/plain,text/csv,text/tab-separated-values";
 
 /** A file a drop imports as a worksheet (tab-delimited .txt aside, which might be anything). */
+/** A text file this big waits for the worksheet module to be fetched, if it isn't yet. */
+const BIG_TEXT_BYTES = 1 << 20;
+
 export function isWorksheetFile(name: string): boolean {
   return /\.(csv|tsv|dif|slk|sylk|xlsx|xlsm)$/i.test(name);
 }
@@ -34,6 +38,8 @@ function ready(): boolean {
 /** File > Import > Import Worksheet…: asks for the file, then imports it. */
 export function importWorksheetFile(): void {
   if (!ready()) return;
+  // the reader's module, compiled while the user chooses (formatWarm.ts): then every size of file is read there
+  void warmFormat("worksheet");
   const input = h("input", { attrs: { type: "file", accept: ACCEPT }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
@@ -51,8 +57,9 @@ export async function importWorksheet(file: File): Promise<void> {
   let sheets: ImportedSheet[];
   try {
     const bytes = new Uint8Array(await file.arrayBuffer());
-    // a workbook is read by the package's module, fetched the first time one is read
-    if (/\.xls[xm]$/i.test(file.name) || (bytes[0] === 0x50 && bytes[1] === 0x4b)) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
+    // a workbook is read by the package's module, fetched the first time one is read; so is a big text file (100,000
+    // rows of CSV in 56 ms against 148), a small one only when the module is there already
+    if (/\.xls[xm]$/i.test(file.name) || (bytes[0] === 0x50 && bytes[1] === 0x4b) || bytes.length >= BIG_TEXT_BYTES) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     sheets = readWorksheetFile(file.name, bytes);
   } catch (err) {
     toast(`Could not read ${file.name}: ${errorMessage(err)}`);
