@@ -782,6 +782,60 @@ headless, cross-origin isolated timers): a fresh page each, median of seven.
 The rest of an edit to a big drawing is the Session's and the Model's own walks of the list (Plan.build's copy, record's
 and guardChange's common prefix and suffix, the Model's rebuild), each O(records) in TypeScript.
 
+**Big drawings and the held copy (2026-12-14, heldModel.ts).** A drawing whose records pass MIRROR_MAX_BYTES (128 MB) is
+never copied into the module, so the held exports (PDF, SVG, DXF, the EPSF and metafile page), recalculation, the
+Marionette reads and the 3D build stay in TypeScript for the biggest drawings. Measured whether they could be held:
+made-up drawings of 110, 150, 300 and 600 MB of records (the public bedlam floor plan's objects pasted again, never
+committed), the Ladybug sample, and two private samples (170 and 416 MB of records). Each exported in PDF, SVG, DXF
+and the page with the TypeScript alone and with the copy made past the limit, one call each way (the copy as one value,
+HeldMirror.open's way until now, and in 2 MB pieces, HeldMirror.opening's), then its tree built. Every answer the
+module gave matched the TypeScript's (CRC of each file). Node 22 (`process.memoryUsage`, `resourceUsage().maxRSS`)
+and Chromium 156 (Playwright, headless, the renderer's RSS by `ps` every 100 ms; esbuild bundle). Memory in MB, times
+in ms, first / warm (best of two more).
+
+| Drawing (records, objects) | copy as one value: module MB, ms | in pieces: module after copy / tree / exports, ms | renderer RSS peak / settled: TypeScript, pieces | exports, TypeScript | exports, module (pieces) |
+|---|---|---|---|---|---|
+| made-up 110 MB (219,322, 50,871), Chromium | 481, 62 to 74 | 138 / 138 / 573, 35 to 37 (4 MB pieces) | 1,025 / 678; 1,130 to 1,194 / 1,089 (one value: 1,080 to 1,142 / 1,038) | PDF 92 / 59, SVG 82 / 74, DXF 600 / 303, page 73 / 67 | PDF 150 / 50, SVG 83 / 53, DXF 179 / 173, page 55 / 54 |
+| made-up 150 MB (305,128, 73,089), Chromium | 561, 85; lost at the DXF export | 168 / 340 / 694, 46 | 1,144 / 670; 1,315 / 1,146 | PDF 131 / 82, SVG 114 / 109, DXF 810 / 435, page 103 / 97 | PDF 220 / 76, SVG 121 / 80, DXF 262 / 248, page 80 / 77 |
+| private sample, 170 MB (40,215, 18,760), Chromium | 599, 77; lost at the first PDF export | 199 / 199 / 866, 41 | 2,367 / 915; 1,374 / 877 | PDF 11,443 / 11,019, SVG 93 / 86, page 10,761 / 10,780 | PDF 7,600 / 5,707, SVG 69 / 49, page 5,633 / 5,660 |
+| made-up 300 MB (629,403, 157,177), Node | | 328 / 671 / past 1 GB at the first export, 525 (pieces up to 30) | process 2,944 peak in TypeScript | PDF 422 / 289, DXF 2,456 / 1,264 | PDF 508, then lost |
+| private sample, 416 MB (360,922, 123,945), Node | | 435 / 878 / past 1 GB at the first export, 671 (pieces up to 133) | process 4,024 peak in TypeScript | PDF 8,887 / 8,386 | PDF 4,085, then lost |
+| made-up 600 MB (1,273,510, 323,835), Node | | 831 / 831 / past 1 GB at the first export, 1,615 (pieces up to 109) | process 4,970 peak in TypeScript | PDF 836 / 620, DXF 5,921 / 2,616 | PDF 1,021, then lost |
+
+The DXF of the private samples is handed to the TypeScript by dxf_held.rs (and overflows the stack there, both ways).
+Node agrees with Chromium below 300 MB (made-up 150 MB in pieces: module 168 / 340 / 694, the process's peak 1,684
+against the TypeScript's 1,418; as one value 1,821, the copy lost at the DXF).
+
+What bounds it is the module, not the device:
+- Holding a drawing takes about 1.1 times its records in the module, its tree about 2.3, and the exports' index and
+  tables 2.6 to 3. format's allocator doubles the memory at each grow, so the memory ends between that need and twice
+  it. wasm.ts starts a module afresh past 1 GB (HOLD_CAP_BYTES) even while it holds something, and the copy is lost:
+  the module stays under it only while its need stays under about 512 MB, about 170 MB of records. At 300, 416 and
+  600 MB the first export passed it; the Model then reads "the file was closed" and every later export goes to the
+  TypeScript, and each edit after it copies the drawing again (0.5 to 1.6 s) for one more export.
+- Raising HOLD_CAP_BYTES to 2 GB would hold about 340 MB, but the allocator's next grow past 2 GB takes the module to
+  wasm32's 4 GB maximum in one step, on top of a drawing that already takes 2.9 to 5.0 GB of the process in TypeScript.
+- Chromium gives no signal that would lift it: navigator.deviceMemory stops at 8 (and Safari, Firefox and the desktop
+  app's WebKit give none), and performance.memory's jsHeapSizeLimit (Chromium only) is at most 4 GB and counts the
+  JavaScript heap, not the module. An ArrayBuffer of 4.5 GB opens and one of 9 GB fails (openvwx's huge-file notes).
+- Between 128 MB and about 160 MB the copy would hold, but the gain is small for drawings of many objects (made-up
+  150 MB in Chromium: 1.1 to 1.75 times warm, the first PDF slower, 220 against 131) and costs 0.48 GB more for the
+  whole session (the module's memory never shrinks while it holds the copy); the 3D build reads the same copy and
+  would go to the module too. The drawing that gained most (the private 170 MB sample: PDF and page 1.9 to 2 times, 11 s
+  to 5.7 s) sat closest to the line (866 MB), and is past 160 MB anyway.
+
+So MIRROR_MAX_BYTES stays 128 MB for every device. What changed is how the copy is made: HeldMirror.open (every routed
+export, recalculation and 3D build that finds no copy) sent the records as one value, which was in memory five times at
+once (the buffer of them, the call's encoding, the module's copy of it, the value read from it, and the records) and
+left the module at 3.7 times the records' size before anything else; at 150 and 170 MB that room, taken at the copy,
+put the first export past 1 GB. It now sends 4 MB pieces in the same call (ops 704 then 705, as the idle copy does): the
+module holds the same records (vwxHeldModelWasm.check.ts's digests), the copy takes 1.1 times their size, no buffer of
+them all is made, and Chromium copies 110 MB in 35 ms against 68. Under the limit the module's memory after the exports
+depends on where the allocator's doublings fall: 573 MB against 481 for the made-up 110 MB (renderer 50 MB more), 151
+against 300 for the Ladybug sample (the same peak). The lever left for the biggest drawings is a smaller need in the
+module (the object index's Obj trees, about 1.8 KB an object) or a copy made for one export and let go after it where
+the TypeScript is slow (the private 170 MB sample: a 41 ms copy and 7.6 s against 11.4).
+
 **documentScripts (2026-12-14, doc_scripts.rs, op 1164).** In Rust on the held drawing, checked to the bit by
 vwxDocScriptsWasm.check.ts on 369 public drawings (two keep a script) and 120 mutations of those two (texts that are
 not UTF-8, hold a NUL or start with a byte-order mark, length fields off by one, records cut short, scripts and
