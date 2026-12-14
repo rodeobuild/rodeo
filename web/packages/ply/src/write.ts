@@ -15,15 +15,40 @@ export type PlyVersion = (typeof PLY_VERSIONS)[number];
 export const PLY_DEFAULT: PlyVersion = "binary";
 
 /**
+ * The module writes a model's text when it holds between MODULE_ASCII_MIN_NUMBERS and MODULE_ASCII_MAX_NUMBERS numbers
+ * (the triangles' floats, nine a triangle) in pieces of MODULE_ASCII_NUMBERS_PER_PIECE numbers or more on average. Measured
+ * with the module and exportPly on the same made-up models (plyExportRoute.check.ts, 2026-12-14): the warm time is the
+ * best batch after 400 ms of warm-up, the first call the median of three fresh processes from a collected heap. The module
+ * wins warm at every size measured from 10,000 numbers up (0.35 to 0.9 times the TypeScript's time at 30,000 numbers, 0.23
+ * to 0.44 at 3,000,000), with pieces of 4 to 64 triangles (at 100,000 numbers: 0.87 at 4, 0.80 at 16, 0.78 at 32, 0.81 at
+ * 64). Pieces of 1 or 2 triangles lose warm (1.08 and 1.02 on integer mm at 100,000; a piece of one triangle wins 0.89 on
+ * random floats), so a model of tiny pieces stays here; the floor is 8 triangles, between the measured wins and losses. On
+ * the first call a fresh instance costs about 1.5 to 2 ms more
+ * than its warm call (V8 compiles the functions as they are first called), so the first call loses below 100,000 numbers
+ * (1.06 to 1.51 at 10,000, 1.14 to 1.15 at 30,000 on integer mm) and wins from there (0.45 to 0.86 at 100,000). The module
+ * wins both ways up to 3,000,006 numbers, the largest measured (0.39 warm, 0.30 first on integer mm); above 3,100,000 nothing
+ * is measured (the module's memory grows with the text, and wasm.ts renews an instance past 64 MB), so the gate stops there.
+ */
+export const MODULE_ASCII_MIN_NUMBERS = 100_000;
+export const MODULE_ASCII_MAX_NUMBERS = 3_100_000;
+export const MODULE_ASCII_NUMBERS_PER_PIECE = 72;
+
+/** Whether ply.wasm writes a model's text (operation 1, "ascii"): its numbers and pieces are inside the gate above. */
+export function moduleWritesAscii(pieces: readonly { triangles: Float32Array }[]): boolean {
+  let numbers = 0;
+  for (const p of pieces) numbers += p.triangles.length;
+  return numbers >= MODULE_ASCII_MIN_NUMBERS && numbers <= MODULE_ASCII_MAX_NUMBERS && numbers >= MODULE_ASCII_NUMBERS_PER_PIECE * pieces.length;
+}
+
+/**
  * The model as a PLY file, binary little endian or text: metres, z up, each vertex in its piece's colour. The binary
- * file is made in ply.wasm (write.rs) once a program hands this slot the module, else here; the same bytes either way.
- * The text stays here: its numbers are the engine's own shortest text (the float32s written as doubles), which the
- * module gives no faster (1.9 s against 1.4 s for a million triangles), so ply.wasm's text is only checked, not used.
+ * file is made in ply.wasm (write.rs) once a program hands this slot the module, else here; the text likewise where
+ * moduleWritesAscii says so. The same bytes either way.
  */
 export function exportPly(model: Model3D, version: PlyVersion = PLY_DEFAULT): Uint8Array {
   if (!PLY_VERSIONS.includes(version)) throw new Error(`Rodeo doesn't write PLY ${String(version)} (it writes ${PLY_VERSIONS.join(", ")})`);
-  if (version === "binary") {
-    const pieces = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
+  const pieces = model.layers.flatMap((layer) => layer.objects.flatMap((obj) => obj.pieces));
+  if (version === "binary" || moduleWritesAscii(pieces)) {
     const out = wasm.call(1, [pieces.map((p) => p.triangles), pieces.flatMap((p) => bytesOf(p.color)), version]);
     if (out !== NO_WASM) return out as Uint8Array;
   }

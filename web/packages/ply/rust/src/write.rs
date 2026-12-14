@@ -3,6 +3,29 @@
 
 use rodeo_format::js::{self, hypot3};
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// A multiplicative hash for a corner's three float bit patterns: the map only finds a vertex again, and its order is
+/// never read, so SipHash's cost (a random seed per map, a dozen rounds a key) buys nothing here.
+#[derive(Default)]
+struct Corner(u64);
+
+impl Hasher for Corner {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+    fn write_u32(&mut self, i: u32) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, i: usize) {
+        self.0 = (self.0.rotate_left(5) ^ i as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+}
 
 /// `Math.hypot` of the squashed test: a triangle whose normal has no length (write.ts's `squashed`).
 fn squashed(t: &[f32], i: usize) -> bool {
@@ -36,7 +59,7 @@ fn gather(pieces: &[&[f32]], colours: &[f64]) -> Mesh {
     for (p, t) in pieces.iter().enumerate() {
         let colour = [colours[3 * p], colours[3 * p + 1], colours[3 * p + 2]];
         // a piece's own map of its corners, as write.ts makes a new one per piece
-        let mut index: HashMap<[u32; 3], f64> = HashMap::new();
+        let mut index: HashMap<[u32; 3], f64, BuildHasherDefault<Corner>> = HashMap::default();
         let mut vertex = |m: &mut Mesh, i: usize| -> f64 {
             let key = [key_of(t[i]), key_of(t[i + 1]), key_of(t[i + 2])];
             if let Some(v) = index.get(&key) {
@@ -83,15 +106,16 @@ pub fn write(pieces: &[&[f32]], colours: &[f64], ascii: bool) -> Vec<u8> {
     );
     if ascii {
         let mut text = head.into_bytes();
-        let mut body = String::new();
+        // about 15 bytes a number's text on average; the buffer is grown once
+        let mut body = String::with_capacity(20 * (3 * nv + 3 * nf) + 16 * nv);
         for v in 0..nv {
             // Math.fround of each float, written as the number it is
             for c in 0..3 {
-                body.push_str(&js::num_to_string((m.xyz[3 * v + c] as f32) as f64));
+                js::push_num(&mut body, (m.xyz[3 * v + c] as f32) as f64);
                 body.push(' ');
             }
             for c in 0..3 {
-                body.push_str(&js::num_to_string(m.rgb[3 * v + c]));
+                js::push_num(&mut body, m.rgb[3 * v + c]);
                 if c < 2 {
                     body.push(' ');
                 }
@@ -99,7 +123,13 @@ pub fn write(pieces: &[&[f32]], colours: &[f64], ascii: bool) -> Vec<u8> {
             body.push('\n');
         }
         for f in 0..nf {
-            body.push_str(&format!("3 {} {} {}\n", js::num_to_string(m.tri[3 * f]), js::num_to_string(m.tri[3 * f + 1]), js::num_to_string(m.tri[3 * f + 2])));
+            body.push_str("3 ");
+            js::push_num(&mut body, m.tri[3 * f]);
+            body.push(' ');
+            js::push_num(&mut body, m.tri[3 * f + 1]);
+            body.push(' ');
+            js::push_num(&mut body, m.tri[3 * f + 2]);
+            body.push('\n');
         }
         text.extend_from_slice(body.as_bytes());
         return text;
