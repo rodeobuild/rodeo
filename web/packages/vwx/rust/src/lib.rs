@@ -223,6 +223,7 @@ pub mod year_export;
 pub mod rodeo_file;
 pub mod mcd;
 pub mod marionette;
+pub mod doc_scripts;
 pub mod worksheet;
 pub mod worksheet_db;
 pub mod worksheet_items;
@@ -498,6 +499,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1170..=1179 => return rodeo_file::call(op, &input),
         1150..=1159 => return mcd::call(op, &input),
         1160..=1163 => return marionette::call(op, &input),
+        1164 => return doc_scripts::call(op, &input),
         1102..=1109 => return model_gather::call(op, &input),
         1110..=1112 => return model_resources_list::call(op, &input),
         1113 => return pdf_write::gather::export_op(&input),

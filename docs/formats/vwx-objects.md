@@ -414,10 +414,10 @@ Code: `web/packages/vwx/src/marionette.ts`, `web/packages/vwx/src/marionette.che
 
 ### Scripts kept in the drawing (palette 51, script 49)
 
-Code: `web/packages/vwx/src/docScripts.ts`
+Code: `web/packages/vwx/src/docScripts.ts`; in Rust (2026-12-14) `web/packages/vwx/rust/src/doc_scripts.rs` (op 1164 on the held drawing, checked to the bit by `vwxDocScriptsWasm.check.ts`, not routed: the TypeScript reads only the palettes and wins every call). Two public drawings keep a script: the Ladybug `Node_List` files for 2018 and 2022 (one Python script each, in the first of two palettes; the second palette is empty)
 
-- [ ] 🟡 **Script palette (51, in the class list)** — 2023 on — Rodeo: reads — name index +0x1a; owner +0x26 (class list); body 0x80 bytes with no text; children are its scripts; read only in this layout (older files' palettes do not parse here)
-- [ ] 🟡 **Script (49)** — 2023 on — Rodeo: reads — name index +0x1a; owner +0x26 (the palette's child list); aux-list pointer +0x10; u64 length +0x50 (text length + 1); flag byte +0x58 (0x5f in the one sample, meaning not known); 8-bit text from +0x59, LF line ends, read as UTF-8
+- [ ] 🟡 **Script palette (51, in the class list)** — 2018 on (the public Node_List_v2018 has one, read the same way) — Rodeo: reads — name index +0x1a; owner +0x26 (class list); body 0x80 bytes with no text; children are its scripts; read only in this layout (older files' palettes do not parse here)
+- [ ] 🟡 **Script (49)** — 2018 on — Rodeo: reads — name index +0x1a; owner +0x26 (the palette's child list); aux-list pointer +0x10; u64 length +0x50 (text length + 1); flag byte +0x58 (0x5f in the one sample, meaning not known); 8-bit text from +0x59, LF line ends, read as UTF-8
 - [ ] 🟡 **Script aux records (type 59 × 5, type 76 `TDMD`)** — 2023 on — Rodeo: keeps — 162 bytes, body zero (layout confirmed, meaning unknown); TDMD 124 bytes
 - [ ] 🟡 **Language of a script** — 2023 on — Rodeo: reads — a Python script has `import vs` near its top; the flag byte's meaning is a guess; no Vectorscript sample known
 - [ ] ⬜ **Saving a script or palette into the .vwx** — 2023 on — Rodeo: — — writing scripts or palettes into the file is not done (PARITY)

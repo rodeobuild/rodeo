@@ -577,8 +577,7 @@ The session's name and template work moves to the first edit (about 8 ms on bedl
 an open that is read and never edited is 9 to 51 ms faster on the drawings of 6 MB and more (1 ms on the small one), and
 an open followed by an edit costs about the same as before. No first-redraw read got slower beyond the noise above.
 
-**TypeScript-only exports with no Rust:** `documentScripts` (the document's scripts for Run Script), the clipboard
-(`expandClipboard`, `clipboardHolds`), the held images (`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`,
+**TypeScript-only exports with no Rust:** the clipboard (`expandClipboard`, `clipboardHolds`), the held images (`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`,
 `FileStream`, which are async or streamed), `companionUnits` and `plainWallSize`. None of them runs on open, on a redraw
 or on an edit.
 
@@ -613,6 +612,13 @@ the editor warms vwx.wasm's Marionette ops) and, when no held read came first, b
 first nodeAt is 1.9 ms at best against 0.4 to 7 in TypeScript, a cold first nodes loses on the big sample), so they stay
 in TypeScript until vwx warms its module (RUST.md rule 6) or the editor can tell that the index is built.
 
+**documentScripts (2026-12-14, doc_scripts.rs, op 1164).** In Rust on the held drawing, checked to the bit by
+vwxDocScriptsWasm.check.ts on 369 public drawings (two keep a script) and 120 mutations of those two (texts that are
+not UTF-8, hold a NUL or start with a byte-order mark, length fields off by one, records cut short, scripts and
+palettes copied, names and types changed). Not routed: the TypeScript reads only the class list's palettes and their
+children, 0.24 ms on a fresh first call and 0.9 µs warm on the 2018 Node_List drawing, against the module's 0.6 ms
+(index built) or 10.4 ms (index cold) first and 3.2 µs warm: the call costs more than the work.
+
 ### vwx: index.ts exports
 
 | Export | Status | Ops naming it | Pure? | Lines reached | Notes |
@@ -621,7 +627,7 @@ in TypeScript until vwx warms its module (RUST.md rule 6) or the editor can tell
 | `clipboardHolds` | TypeScript only |  | yes | 93 |  |
 | `companionUnits` | TypeScript only |  | yes | 58 |  |
 | `deflateChunks` | routed |  | yes | 127 |  |
-| `documentScripts` | TypeScript only |  | yes | 238 |  |
+| `documentScripts` | rust, not routed | 1164 | yes | 238 | TypeScript wins every call |
 | `drawsPen` | rust, not routed |  | yes | 17 |  |
 | `expandClipboard` | TypeScript only |  | yes | 229 | async |
 | `fieldKind` | rust, not routed | 167 | yes | 44 |  |
