@@ -327,8 +327,16 @@ interface HoldsPdf {
   warmHeldExport(kind: "pdf" | "svg" | "page"): void;
 }
 
-/** Whether `doc` has HELD_MIN_OBJECTS objects, counted over its layers until it has. */
+/**
+ * Whether `doc` has HELD_MIN_OBJECTS objects, counted over its layers until it has. At one object a Model answers without
+ * building its TypeScript object index (Model.hasObjects: from the layer records, the same drawings), which the held
+ * route stays off: on a drawing just opened, reading layers() and objects() here built it, about half of the warm-up
+ * (2026-12-14, fresh processes, median of 5: the largest public sample's 151 to 165 ms now 59 to 76, 100,000 made-up
+ * objects' 516 to 566 now 212 to 250; vwx's heldGates.check.ts holds the gate to the old one).
+ */
 function bigEnoughToHold(doc: VwxDocument): boolean {
+  const has = (doc as unknown as Partial<{ hasObjects(): boolean }>).hasObjects;
+  if (HELD_MIN_OBJECTS === 1 && typeof has === "function") return has.call(doc);
   let n = 0;
   for (const l of doc.layers()) if ((n += doc.objects(l.id).length) >= HELD_MIN_OBJECTS) return true;
   return false;

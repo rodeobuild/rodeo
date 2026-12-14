@@ -1497,6 +1497,58 @@ export class Model implements VwxDocument {
     return this.index().byLayer.get(layerId) ?? [];
   }
 
+  /**
+   * Whether objects(l.id) lists anything for some layer l of layers(), without building the object index when it isn't
+   * built: what the held exports' gates ask (the pdf and svg packages' bigEnoughToHold), which on a drawing just opened
+   * built the index only to learn this (about 80 ms of the largest public sample's warm-up, 300 of 100,000 made-up
+   * objects'). A layer lists an object for each object directly on it that the index lists (indexSource's visitor: all
+   * but a design-layer viewport's layer entries and what notInPlan and unlistedPath leave out), whatever that object
+   * holds; a layer id two layers share lists the last one's objects, as the index keeps them. Read from the index when it
+   * is built, or when an open symbol definition or viewport annotations are indexed beside the layers. heldGates.check.ts
+   * holds the answers equal to the old gate's over the public samples and made-up drawings.
+   */
+  hasObjects(): boolean {
+    if (this.openDef !== null || this.openAnno !== null) {
+      for (const r of this.layerRecs) if (this.objects(guidOf(r)).length > 0) return true;
+      return false;
+    }
+    // built, the index lists exactly the layers' ids, each with the list objects() gives
+    if (this.idx) {
+      for (const list of this.idx.byLayer.values()) if (list.length > 0) return true;
+      return false;
+    }
+    return this.layerRecsHoldObjects();
+  }
+
+  /**
+   * hasObjects without the index: whether a layer record holds an object the index would list. Its own function, so a
+   * gate on a built index doesn't compile it on its first call (level with the old gate's 0.024 to 0.034 ms there).
+   */
+  private layerRecsHoldObjects(): boolean {
+    const seen = new Set<string>();
+    for (let i = this.layerRecs.length - 1; i >= 0; i--) {
+      const layer = this.layerRecs[i];
+      const id = guidOf(layer);
+      if (seen.has(id)) continue;
+      seen.add(id);
+      // objectChildren(layer), stopping at the first that is listed
+      const kids = layer.children;
+      const aux = auxCount(layer);
+      for (let k = 0; k < kids.length; k++) {
+        const c = kids[k];
+        if (c.type === 0 || (k < aux && !DRAWN.has(c.type))) continue;
+        if (c.type === DLVP_LAYER || (c.type === MESH_FACE && layer.type === MESH) || this.notInPlan(layer, c) || this.unlistedPath(layer, c)) continue;
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /** The ids of layers() in its order, read from the layer records alone (layers() builds the object index for its counts). */
+  layerIds(): string[] {
+    return this.layerRecs.map(guidOf);
+  }
+
   object(id: string): ObjectInfo | null {
     return this.index().objects.get(id) ?? null;
   }
@@ -2423,8 +2475,8 @@ export class Model implements VwxDocument {
         };
       };
     }
-    else if (kind === "svg") held.read(EXPORT_SVG_OP, [held.id, units, this.layers().map((l) => l.id), false] as never);
-    else held.read(LAYERS_PAGE_OP, [held.id, units, this.layers().map((l) => l.id), 1, false] as never);
+    else if (kind === "svg") held.read(EXPORT_SVG_OP, [held.id, units, this.layerIds(), false] as never);
+    else held.read(LAYERS_PAGE_OP, [held.id, units, this.layerIds(), 1, false] as never);
     return undefined;
   }
 
