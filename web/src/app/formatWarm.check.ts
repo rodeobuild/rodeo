@@ -214,6 +214,9 @@ for (const [name, slot, ops] of slots) {
   check(moduleWritesIfc(IFC_WARM_FLOATS, 1) && !moduleWritesIfc(IFC_WARM_FLOATS - 1, 1), "ifc: once warm, the module from its warm floor");
   check(!moduleWritesIfc(IFC_WARM_FLOATS * 4, Math.floor((IFC_WARM_FLOATS * 4) / IFC_WARM_PER_OBJECT) + 1), "ifc: warm, too many objects for the numbers stays in the TypeScript");
   await ifcWasm.use(null);
+}
+
+{
   // 200 rows of four cells: far below the cold gates (10,000 rows to parse and write, 800 to read a file, 7,500 to
   // format), at formattedRows' warm floor (800 cells)
   const rows = Array.from({ length: 200 }, (_, i) => [String(i), `item ${i}`, i % 3 ? "1.5" : "", `"q";${i}`]);
