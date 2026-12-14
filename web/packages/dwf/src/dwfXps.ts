@@ -9,6 +9,9 @@
 import type { Pt } from "@rodeo.build/vwx/types";
 import type { DxfEntity, DxfShape, DxfStyle } from "@rodeo.build/dxf/read";
 import type { XmlNode } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { pathDataOfFlat, type FlatPathData } from "./dwfFlat.ts";
+import { wasm } from "./wasm.ts";
 
 /** An affine map [a, b, c, d, e, f]: x' = a x + c y + e, y' = b x + d y + f (the SVG and XPS MatrixTransform convention). */
 export type Affine = readonly [number, number, number, number, number, number];
@@ -51,6 +54,20 @@ export interface SubPath {
 
 /** The XPS mini-language's commands turned into sub-paths. Curves and arcs are sampled. */
 export function parsePathData(data: string): { subpaths: SubPath[]; evenOdd: boolean; unknown: number } {
+  // from WASM_MIN_PATH_CHARS (about 650 commands) dwf.wasm's flat answer is faster, first call and warm (dwfPathRoute.check.ts:
+  // at 16,592 characters the module's first call lost by 4%, at 19,139 it won by 19%); the same subpaths either way
+  if (data.length >= WASM_MIN_PATH_CHARS) {
+    const r = wasm.call(3, [data]);
+    if (r !== NO_WASM) return pathDataOfFlat(r as FlatPathData);
+  }
+  return parsePathDataTs(data);
+}
+
+/** The character count from which parsePathData goes to dwf.wasm (see there). */
+export const WASM_MIN_PATH_CHARS = 18_000;
+
+/** parsePathData in TypeScript, the same answer (dwf.wasm's operation 2 gives the same objects, as its check shows). */
+export function parsePathDataTs(data: string): { subpaths: SubPath[]; evenOdd: boolean; unknown: number } {
   const out: { pts: Pt[]; closed: boolean }[] = [];
   let cur: { pts: Pt[]; closed: boolean } | null = null;
   let pos = 0;

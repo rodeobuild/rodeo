@@ -96,3 +96,26 @@ export function entitiesOf(f: FlatEntities): DxfEntity[] {
   }
   return out;
 }
+
+/** parsePathData's answer as dwf.wasm's operation 3 sends it (xps.rs path_data_flat). */
+export interface FlatPathData {
+  counts: Uint32Array;
+  closed: Uint8Array;
+  xy: Float64Array;
+  evenOdd: boolean;
+  unknown: number;
+}
+
+/** The subpaths and flags of parsePathData, made from the flat answer: the same objects, keys in the same order. */
+export function pathDataOfFlat(f: FlatPathData): { subpaths: { pts: Pt[]; closed: boolean }[]; evenOdd: boolean; unknown: number } {
+  const subpaths: { pts: Pt[]; closed: boolean }[] = new Array(f.counts.length);
+  const xy = f.xy;
+  let p = 0;
+  for (let s = 0; s < f.counts.length; s++) {
+    const n = f.counts[s]!;
+    const pts: Pt[] = new Array(n);
+    for (let i = 0; i < n; i++, p += 2) pts[i] = { x: xy[p]!, y: xy[p + 1]! };
+    subpaths[s] = { pts, closed: f.closed[s] === 1 };
+  }
+  return { subpaths, evenOdd: f.evenOdd, unknown: f.unknown };
+}

@@ -14,7 +14,8 @@ import { zipFiles } from "@rodeo.build/codecs";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import type { DxfDrawing } from "@rodeo.build/dxf/read";
 import { parseDwf as parseDwfTs, readDwf as readDwfTs } from "./read.ts";
-import { parsePathData } from "./dwfXps.ts";
+import { parsePathData, parsePathDataTs, WASM_MIN_PATH_CHARS } from "./dwfXps.ts";
+import { pathDataOfFlat, type FlatPathData } from "./dwfFlat.ts";
 import { parseDwf, parseDwfWasm, readDwf, readDwfWasm, withHidden, withPages, type Raw } from "./index.ts";
 
 type Wire = Parameters<typeof withPages>[0];
@@ -70,7 +71,16 @@ function compareFile(file: Uint8Array, label: string): void {
 const entitiesOf = (o: Outcome): string => ("model" in o ? String((o.model as { pages: { entities: unknown[] }[] }).pages.reduce((n, p) => n + p.entities.length, 0)) : "0");
 
 function comparePath(data: string): void {
-  record(`path data ${JSON.stringify(data.slice(0, 160))}`, run(() => wasm.strict(2, [data])), run(() => parsePathData(data)));
+  const label = `path data ${JSON.stringify(data.slice(0, 160))}`;
+  const ts = run(() => parsePathDataTs(data));
+  // a string with an unpaired surrogate can't be encoded for the module (wasm.strict throws, parsePathData gives NO_WASM)
+  const lone = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/.test(data);
+  if (!lone) {
+    record(`${label} (operation 2)`, run(() => wasm.strict(2, [data])), ts);
+    record(`${label} (operation 3, flat, rebuilt)`, run(() => pathDataOfFlat(wasm.strict(3, [data]) as FlatPathData)), ts);
+  }
+  // parsePathData itself: the module from WASM_MIN_PATH_CHARS characters, the TypeScript below
+  record(`${label} (parsePathData)`, run(() => parsePathData(data)), ts);
 }
 
 // ---- the bytes the check makes up ------------------------------------------------------------------------------
@@ -284,6 +294,37 @@ firstDiff = "";
 for (let k = 0; k < 3000 * rounds; k++) comparePath(pathString());
 check(!firstDiff, `${(3000 * rounds).toLocaleString("en")} made-up path data strings read the same${firstDiff ? `: ${firstDiff}` : ""}`);
 firstDiff = "";
+
+// long path data, past WASM_MIN_PATH_CHARS, so parsePathData takes the module: valid curves and arcs of every kind, and
+// tokens that end a path early; plus unpaired and paired surrogates, which the module reads as code points
+const LONG_TOKENS = ["M 1.5,2", "L 3,4", "C 1,2 3,4 5,6", "Q 1,1 2,2", "H 7", "V 8", "A 5 5 0 1 0 9 9", "Z", "F0", "F1", "l 1 1", "c 1,1 2,2 3,3", "h2", "z", "L 1e308,-1e-5", "A 0 0 0 0 0 1 1", "S 4 4 5 5", "T 9 9"];
+for (let k = 0; k < 12 * rounds; k++) {
+  const n = 900 + int(300);
+  const long = Array.from({ length: n }, () => pick(LONG_TOKENS)).join(" ");
+  comparePath(long);
+  comparePath(`M 0,0 ${"L 1,1 ".repeat(n)}\u{1F600} L 2,2 Z`);
+  comparePath(`${"L 3,4 ".repeat(n)}\uD800 L 5,5`);
+}
+check(!firstDiff, `${12 * rounds} long made-up path data strings (past ${WASM_MIN_PATH_CHARS.toLocaleString("en")} characters) read the same, with paired and lone surrogates${firstDiff ? `: ${firstDiff}` : ""}`);
+firstDiff = "";
+
+{
+  // a long path of curves, timed: parsePathData's TypeScript against the module's flat answer, each a best of 5 warm
+  const curves = Array.from({ length: 4000 }, (_, i) => `C ${i % 97},${i % 13} ${i % 31},${i % 7} ${(i * 3) % 101},${(i * 5) % 89}`).join(" ");
+  const ts = parsePathDataTs(curves);
+  const best = (f: () => unknown): number => {
+    let m = Infinity;
+    for (let k = 0; k < 5; k++) {
+      const t0 = performance.now();
+      f();
+      m = Math.min(m, performance.now() - t0);
+    }
+    return m;
+  };
+  const tsMs = best(() => parsePathDataTs(curves));
+  const rsMs = best(() => pathDataOfFlat(wasm.strict(3, [curves]) as FlatPathData));
+  check(differ(pathDataOfFlat(wasm.strict(3, [curves]) as FlatPathData), ts) === "", `a path of 4,000 curves (${curves.length.toLocaleString("en")} characters) reads the same: TypeScript ${tsMs.toFixed(2)} ms, dwf.wasm ${rsMs.toFixed(2)} ms, warm`);
+}
 
 // ---- the public samples, counted by name's absence -----------------------------------------------------------------
 

@@ -1,7 +1,7 @@
 //! dwfXps.ts in Rust: the affine helpers, the XPS mini-language (parsePathData, its arcs), colours and matrices, and the walk
 //! over one FixedPage (readXpsPage). Step for step, so the same entities, counts and numbers.
 
-use crate::jsx::{number_end, text_of};
+use crate::jsx::number_end;
 use crate::model::{count, p_value, Affine, Ent, Shape, Skipped, Style, P};
 use rodeo_codecs::xml::{attr, XmlNode};
 use rodeo_format::{js, Obj, Value};
@@ -105,6 +105,8 @@ pub fn parse_path_data(data: &str) -> PathData {
         last_cmd: '\0',
         even_odd: true,
         unknown: 0,
+        pow3: None,
+        text: String::new(),
     };
     p.run();
     if let Some(c) = p.cur.take() {
@@ -124,6 +126,10 @@ struct PathParser {
     last_cmd: char,
     even_odd: bool,
     unknown: usize,
+    /// (mt ** 3, t ** 3) for the 12 samples of a cubic curve, once per parse
+    pow3: Option<[(f64, f64); 12]>,
+    /// the text of the number being read, kept between numbers
+    text: String,
 }
 
 impl PathParser {
@@ -136,7 +142,10 @@ impl PathParser {
     fn num(&mut self) -> Option<f64> {
         self.skip_ws();
         let e = number_end(&self.d, self.pos)?;
-        let v = js::to_number(&text_of(&self.d, self.pos, e));
+        // the text of the number goes into one buffer kept for the parse, not a String per number
+        self.text.clear();
+        self.text.extend(self.d[self.pos..e].iter());
+        let v = js::to_number(&self.text);
         self.pos = e;
         Some(v)
     }
@@ -261,14 +270,18 @@ impl PathParser {
                 }
                 'C' | 'Q' | 'S' | 'T' => {
                     let arity = if up == 'C' { 6 } else { 4 };
-                    let mut v: Vec<f64> = Vec::new();
+                    let mut v = [0.0f64; 6];
+                    let mut got = 0;
                     for _ in 0..arity {
                         match self.num() {
-                            Some(x) => v.push(x),
+                            Some(x) => {
+                                v[got] = x;
+                                got += 1;
+                            }
                             None => break,
                         }
                     }
-                    if v.len() != arity {
+                    if got != arity {
                         self.unknown += 1;
                         break;
                     }
@@ -295,14 +308,28 @@ impl PathParser {
                         end = at(v[2], v[3]);
                     }
                     self.ensure();
+                    // mt ** 3 and t ** 3 depend only on k (the 12 samples are k / 12), so they are worked out once per
+                    // parse, not for each of the 48 coordinates of a curve: a call into the engine's pow is most of a curve's time
+                    if c2.is_some() && self.pow3.is_none() {
+                        let mut table = [(0.0, 0.0); 12];
+                        for (i, slot) in table.iter_mut().enumerate() {
+                            let t = (i + 1) as f64 / 12.0;
+                            let mt = 1.0 - t;
+                            *slot = (js::pow(mt, 3.0), js::pow(t, 3.0));
+                        }
+                        self.pow3 = Some(table);
+                    }
                     for k in 1..=12 {
                         let t = k as f64 / 12.0;
                         let mt = 1.0 - t;
                         let pt = match c2 {
-                            Some(c2) => P {
-                                x: js::pow(mt, 3.0) * p0.x + 3.0 * mt * mt * t * c1.x + 3.0 * mt * t * t * c2.x + js::pow(t, 3.0) * end.x,
-                                y: js::pow(mt, 3.0) * p0.y + 3.0 * mt * mt * t * c1.y + 3.0 * mt * t * t * c2.y + js::pow(t, 3.0) * end.y,
-                            },
+                            Some(c2) => {
+                                let (mt3, t3) = self.pow3.expect("set above")[k - 1];
+                                P {
+                                    x: mt3 * p0.x + 3.0 * mt * mt * t * c1.x + 3.0 * mt * t * t * c2.x + t3 * end.x,
+                                    y: mt3 * p0.y + 3.0 * mt * mt * t * c1.y + 3.0 * mt * t * t * c2.y + t3 * end.y,
+                                }
+                            }
                             None => P {
                                 x: mt * mt * p0.x + 2.0 * mt * t * c1.x + t * t * end.x,
                                 y: mt * mt * p0.y + 2.0 * mt * t * c1.y + t * t * end.y,
@@ -555,4 +582,30 @@ pub fn path_data_value(data: &str) -> Value {
         })
         .collect();
     Obj::new().set("subpaths", Value::Arr(subpaths)).set("evenOdd", r.even_odd).set("unknown", r.unknown as f64).into()
+}
+
+/// parsePathData as the operation 3 value, sent flat (dwfXps.ts's parsePathDataFlat rebuilds the subpaths):
+/// { counts: u32 per sub-path (its point count), closed: u8 per sub-path (1 closed), xy: every point's x, y (f64),
+/// evenOdd, unknown }. The same points in the same order as path_data_value, with no object per point.
+pub fn path_data_flat(data: &str) -> Value {
+    let r = parse_path_data(data);
+    let mut counts: Vec<u32> = Vec::with_capacity(r.subpaths.len());
+    let mut closed: Vec<u8> = Vec::with_capacity(r.subpaths.len());
+    let total: usize = r.subpaths.iter().map(|s| s.pts.len()).sum();
+    let mut xy: Vec<f64> = Vec::with_capacity(2 * total);
+    for s in &r.subpaths {
+        counts.push(s.pts.len() as u32);
+        closed.push(s.closed as u8);
+        for p in &s.pts {
+            xy.push(p.x);
+            xy.push(p.y);
+        }
+    }
+    Obj::new()
+        .set("counts", Value::U32s(counts))
+        .set("closed", Value::Bytes(closed))
+        .set("xy", Value::F64s(xy))
+        .set("evenOdd", r.even_odd)
+        .set("unknown", r.unknown as f64)
+        .into()
 }

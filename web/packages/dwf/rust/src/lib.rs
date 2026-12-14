@@ -14,7 +14,7 @@ pub mod xps;
 use rodeo_format::Value;
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 parseDwf([bytes, mode]), 1 readDwf([bytes]),
-/// 2 parsePathData([data]).
+/// 2 parsePathData([data]), 3 parsePathDataFlat([data]) (the same subpaths, their points sent as flat arrays).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => {
@@ -23,6 +23,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         1 => read::read_dwf_value(input.at(0).as_bytes().unwrap_or(&[])),
         2 => Ok(xps::path_data_value(input.at(0).as_str().unwrap_or(""))),
+        3 => Ok(xps::path_data_flat(input.at(0).as_str().unwrap_or(""))),
         _ => Err(format!("no operation {op}")),
     }
 }
