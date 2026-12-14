@@ -109,7 +109,12 @@
 //! 1094 to 1099: free
 //! 1140 to 1149: yearExport.ts (Save for an older Vectorworks), see year_export.rs (1140 exportForYear whole, 1141 to 1144
 //!   recordsForYear, fileYear, madeHeader and headerForYear as probes)
-//! 1150 to 1159: mcd.ts (the MiniCAD 7 reader), see mcd.rs; 1160 to 1169 free
+//! 1150 to 1159: mcd.ts (the MiniCAD 7 reader), see mcd.rs
+//! 1160 to 1169: the last exports that had no Rust: 1160 to 1163 marionette.ts on a held drawing (marionetteNodes,
+//!   marionetteNodeAt, marionetteWires, marionetteNetworks), see marionette.rs; 1164 documentScripts on a held drawing,
+//!   see doc_scripts.rs; 1165 companionUnits, see settings.rs; 1166 plainWallSize, see wall_size.rs; 1167 and 1168 the
+//!   clipboard's held parts (clipboardHolds' records found and expandClipboard's records put back), see clipboard.rs;
+//!   1169 free
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
 //!   see rodeo_file.rs
 
@@ -217,6 +222,7 @@ pub mod svg_write;
 pub mod year_export;
 pub mod rodeo_file;
 pub mod mcd;
+pub mod marionette;
 pub mod worksheet;
 pub mod worksheet_db;
 pub mod worksheet_items;
@@ -491,6 +497,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1140..=1149 => return year_export::call(op, &input),
         1170..=1179 => return rodeo_file::call(op, &input),
         1150..=1159 => return mcd::call(op, &input),
+        1160..=1163 => return marionette::call(op, &input),
         1102..=1109 => return model_gather::call(op, &input),
         1110..=1112 => return model_resources_list::call(op, &input),
         1113 => return pdf_write::gather::export_op(&input),

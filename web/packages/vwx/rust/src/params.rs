@@ -346,6 +346,61 @@ pub fn read_values(d: &[u8], fmt: &FormatDef) -> Result<Option<Vec<RecordField>>
     Ok(Some(out))
 }
 
+/// A value readValues gives, with a text's bytes left undecoded: where its UTF-16LE lies in the record.
+#[derive(Clone, Copy, Debug)]
+pub enum RawVal {
+    /// a field of no kind: readValues' ""
+    Empty,
+    /// a text: its bytes at [from, from + len)
+    Text(usize, usize),
+    Num(f64),
+    Bool(bool),
+}
+
+/// readValues with only the fields `want` picks read (by their place in the format), each as a RawVal: None where
+/// readValues gives null, the same checks made on every field. For readers that look at a few named fields of many
+/// records (marionette.rs), so that no name or text is made for the rest.
+pub fn read_values_some(d: &[u8], fmt: &FormatDef, mut want: impl FnMut(usize, &FieldDef) -> bool, out: &mut Vec<(usize, RawVal)>) -> Result<bool, String> {
+    out.clear();
+    if d.len() < RECORD_FLAGS {
+        return Ok(false);
+    }
+    let n = u16(d, RECORD_COUNT)? as usize;
+    if n != 0 && n != fmt.fields.len() {
+        return Ok(false);
+    }
+    let at = values_at(d)?;
+    for (i, f) in fmt.fields.iter().enumerate() {
+        let o = at + f.off;
+        if let Some(k) = f.kind {
+            if o + size_of(Some(k)) > d.len() {
+                out.clear();
+                return Ok(false);
+            }
+        }
+        let value = match f.kind {
+            None => RawVal::Empty,
+            Some(k) if k.is_text() => {
+                let len = u32(d, o)? as usize;
+                let from = at as u64 + u32(d, o + 4)? as u64;
+                if len % 2 != 0 || from + len as u64 > d.len() as u64 {
+                    out.clear();
+                    return Ok(false);
+                }
+                RawVal::Text(from as usize, len)
+            }
+            Some(k) if k.is_real() => RawVal::Num(rf64(d, o)?),
+            Some(Kind::Boolean) => RawVal::Bool(u16(d, o)? != 0),
+            Some(Kind::Color) => RawVal::Num(u16(d, o)? as f64),
+            Some(_) => RawVal::Num(ri32(d, o)? as f64),
+        };
+        if want(i, f) {
+            out.push((i, value));
+        }
+    }
+    Ok(true)
+}
+
 /// checkValue: `value` as the kind takes it, or the TypeScript's error. A None kind is checked as an integer.
 fn check_value(kind: Option<Kind>, name: &str, value: &RecVal) -> Result<(), String> {
     if is_text(kind) {

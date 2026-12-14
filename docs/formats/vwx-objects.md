@@ -399,7 +399,10 @@ Code: `web/src/app/space/fieldTable.ts`, `web/packages/vwx/src/model.ts`, `web/s
 
 ### Marionette networks (plug-in `MarionetteNode`, `MarionetteObject2D`)
 
-Code: `web/packages/vwx/src/marionette.ts`, `web/packages/vwx/src/marionette.check.ts`
+Code: `web/packages/vwx/src/marionette.ts`, `web/packages/vwx/src/marionette.check.ts`; in Rust (2026-12-14) `web/packages/vwx/rust/src/marionette.rs` (ops 1160 to 1163 on the held drawing, checked to the bit by `vwxMarionetteWasm.check.ts`; wires and networks of 100 nodes or more routed, `vwxMarionetteRoute.check.ts`)
+
+- The node JSON is long: the public 2018 Ladybug sample's 1,366 nodes hold 1.2 M UTF-16 units of `NodeDef_DataPorts` and 0.7 M of `NodeDef_OIPControls`, mostly `description` texts written as `\uXXXX` escapes, tab-indented, beside `name`, `locName`, `valSize` and `input`; one node's controls run to 43,309 units.
+- A `data` entry that is `null` (or another non-object) used to stop the whole read with a TypeError; since 2026-12-14 it counts as an entry with no fields (a port with no name, an output; a control with no name, type 0 and no value).
 
 - [ ] 🟡 **Node and wrapper** — 2023 on — Rodeo: reads — a plug-in object whose type-48 child has the format `MarionetteNode` (127 in the 2023 demo) or `MarionetteObject2D` (62, wrappers); 189 plug-in objects in that demo
 - [ ] 🟡 **Node parameters** — 2023 on — Rodeo: reads — `NodeType`, `NodeName`, `NodeWidth`, `NodeDef_DataPorts` and `NodeDef_OIPControls` (JSON with a `data` list), `ParametricWrapper`; port counts equal `NumPortsIn` and `NumPortsOut` in 189 of 189

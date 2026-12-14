@@ -7,13 +7,31 @@
 // inside its source node, from an output port's centre to an input port's centre of another node.
 //
 // Nothing here runs a script. Rodeo reads the networks; the Marionette runtime is not in Rodeo.
+//
+// The four reads are in vwx.wasm too (marionette.rs, ops 1160 to 1163, their answers flat and made into these objects
+// here, checked to the bit by vwxMarionetteWasm.check.ts). marionetteWires and marionetteNetworks go to the module when it
+// already holds the drawing (its mirror, Model.heldMirrorIfOpen: never opened for these alone), for nodes read from the
+// drawing's records as they are now; else they run here. marionetteNodes and marionetteNodeAt run here: the module wins
+// them warm (2 to 4 times) but not on a first call, which compiles their code and may build the module's index of the
+// drawing (vwxMarionetteRoute.check.ts; RUST-COVERAGE.md has the numbers).
 
+import { NO_WASM } from "@rodeo.build/format";
 import { f64, u16 } from "./bytes.ts";
 import { readPluginMatrix } from "./encode.ts";
 import type { Model } from "./model.ts";
 import { guidOf, layerTexts } from "./model.ts";
 import { readValues, RECORD, recordFormat } from "./params.ts";
 import type { Rec } from "./records.ts";
+import { wasm } from "./wasm.ts";
+
+/**
+ * The fewest nodes whose wires and networks go to the module: below it the module's first call, which compiles its code,
+ * loses to the TypeScript's (14 to 18 nodes: 1.1 to 2.3 ms against 0.8 to 1.1), though it wins warm (vwxMarionetteRoute.check.ts).
+ */
+export const MODULE_MIN_NODES = 100;
+/** marionette.rs's operations on a held drawing routed here: wires and networks (nodes is 1160, nodeAt 1161) */
+const WIRES_OP = 1162;
+const NETWORKS_OP = 1163;
 
 const PLUGIN = 86;
 const ARC = 6;
@@ -151,29 +169,56 @@ function nodeOf(model: Model, r: Rec, kinds: ReadonlyMap<number, Kind>): Marione
     const v = values.get(key);
     return typeof v === "string" ? v : "";
   };
-  const ports = listOf(text("NodeDef_DataPorts"), "data") as { name?: unknown; input?: unknown }[];
-  const portNames = (input: boolean): string[] => ports.filter((p) => !!p.input === input).map((p) => String(p.name ?? ""));
-  const controls = listOf(text("NodeDef_OIPControls"), "data") as { varName?: unknown; text?: unknown; type?: unknown; value?: unknown }[];
+  // an entry that is not an object reads as one with no fields (a null one threw a TypeError before 2026-12-14)
+  const ports = listOf(text("NodeDef_DataPorts"), "data") as ({ name?: unknown; input?: unknown } | null)[];
+  const portNames = (input: boolean): string[] => ports.filter((p) => !!p?.input === input).map((p) => String(p?.name ?? ""));
+  const controls = listOf(text("NodeDef_OIPControls"), "data") as ({ varName?: unknown; text?: unknown; type?: unknown; value?: unknown } | null)[];
   const type = text("NodeType");
   const label = text("NodeName");
-  const id = guidOf(r);
   const parent = r.parent;
+  return nodeObject(
+    r,
+    guidOf(r),
+    found.kind,
+    type,
+    label || type || (found.kind === "wrapper" ? "Marionette object" : "Marionette node"),
+    layerOf(r),
+    parent ? guidOf(parent) : null,
+    portNames(true),
+    portNames(false),
+    controls.map((c) => ({
+      name: String(c?.varName ?? ""),
+      label: String(c?.text ?? "") || String(c?.varName ?? ""),
+      type: typeof c?.type === "number" ? c.type : 0,
+      value: c?.value,
+    })),
+  );
+}
+
+/** A node as nodeOf and the module's answers make it, the same object either way: its script read from `r` when first asked. */
+function nodeObject(
+  r: Rec,
+  id: string,
+  kind: Kind,
+  type: string,
+  name: string,
+  layerId: string | null,
+  parentId: string | null,
+  inputs: string[],
+  outputs: string[],
+  controls: MarionetteControl[],
+): MarionetteNode {
   let script: string | null | undefined;
   const node: MarionetteNode = {
     id,
-    kind: found.kind,
+    kind,
     type,
-    name: label || type || (found.kind === "wrapper" ? "Marionette object" : "Marionette node"),
-    layerId: layerOf(r),
-    parentId: parent ? guidOf(parent) : null,
-    inputs: portNames(true),
-    outputs: portNames(false),
-    controls: controls.map((c) => ({
-      name: String(c.varName ?? ""),
-      label: String(c.text ?? "") || String(c.varName ?? ""),
-      type: typeof c.type === "number" ? c.type : 0,
-      value: c.value,
-    })),
+    name,
+    layerId,
+    parentId,
+    inputs,
+    outputs,
+    controls,
     // the script is decoded only when somebody reads it: a drawing can hold many nodes
     get script(): string | null {
       if (script === undefined) script = scriptOf(r);
@@ -182,6 +227,72 @@ function nodeOf(model: Model, r: Rec, kinds: ReadonlyMap<number, Kind>): Marione
   };
   recOfNode.set(node, r);
   return node;
+}
+
+/** The module's answer of marionette.rs's ops 1160 and 1161, flat (see there), made into nodes. */
+type FlatNodes = [string[], Uint32Array, Uint32Array, Uint32Array, Float64Array, unknown[]];
+
+function nodesOfFlat(flat: FlatNodes, recs: readonly Rec[]): MarionetteNode[] {
+  const [strs, head, ports, ctl, types, values] = flat;
+  const out: MarionetteNode[] = [];
+  let p = 0;
+  let c = 0;
+  for (let i = 0; i < head.length; i += 10) {
+    const nIn = head[i + 7];
+    const nOut = head[i + 8];
+    const nC = head[i + 9];
+    const inputs: string[] = [];
+    for (let k = 0; k < nIn; k++) inputs.push(strs[ports[p++]]);
+    const outputs: string[] = [];
+    for (let k = 0; k < nOut; k++) outputs.push(strs[ports[p++]]);
+    const controls: MarionetteControl[] = [];
+    for (let k = 0; k < nC; k++, c++) controls.push({ name: strs[ctl[2 * c]], label: strs[ctl[2 * c + 1]], type: types[c], value: values[c] });
+    const layer = head[i + 5];
+    const parent = head[i + 6];
+    out.push(
+      nodeObject(
+        recs[head[i]],
+        strs[head[i + 1]],
+        head[i + 2] === 1 ? "wrapper" : "node",
+        strs[head[i + 3]],
+        strs[head[i + 4]],
+        layer ? strs[layer - 1] : null,
+        parent ? strs[parent - 1] : null,
+        inputs,
+        outputs,
+        controls,
+      ),
+    );
+  }
+  return out;
+}
+
+/** The nodes' record indexes in the drawing as it is now, for the module; null when one wasn't read from these records. */
+function recIndexes(model: Model, nodes: readonly MarionetteNode[]): Uint32Array | null {
+  const recs = model.recs;
+  const out = new Uint32Array(nodes.length);
+  for (let i = 0; i < nodes.length; i++) {
+    const r = recOfNode.get(nodes[i]);
+    if (!r || recs[r.index] !== r) return null;
+    out[i] = r.index;
+  }
+  return out;
+}
+
+/** The module's wires, four numbers each (op 1162), made into wires of `nodes`. */
+function wiresOfFlat(w: Uint32Array, nodes: readonly MarionetteNode[]): MarionetteWire[] {
+  const out: MarionetteWire[] = [];
+  for (let i = 0; i < w.length; i += 4) {
+    const f = nodes[w[i]];
+    const fk = w[i + 1];
+    const t = nodes[w[i + 2]];
+    const tk = w[i + 3];
+    out.push({
+      from: { node: f.id, port: f.outputs[fk] ?? `#${fk}`, index: fk },
+      to: { node: t.id, port: t.inputs[tk] ?? `#${tk}`, index: tk },
+    });
+  }
+  return out;
 }
 
 const listCache = new WeakMap<Rec[], readonly MarionetteNode[]>();
@@ -193,6 +304,11 @@ const listCache = new WeakMap<Rec[], readonly MarionetteNode[]>();
 export function marionetteNodes(model: Model): readonly MarionetteNode[] {
   const cached = listCache.get(model.recs);
   if (cached) return cached;
+  return nodesHere(model);
+}
+
+/** marionetteNodes read here, kept as marionetteNodes keeps its list (what the module's op 1160 is checked against). */
+export function nodesHere(model: Model): readonly MarionetteNode[] {
   const kinds = formatKinds(model);
   const out: MarionetteNode[] = [];
   if (kinds.size) {
@@ -208,7 +324,13 @@ export function marionetteNodes(model: Model): readonly MarionetteNode[] {
 
 /** The Marionette node or wrapper with this GUID, or null when that object is not one. */
 export function marionetteNodeAt(model: Model, id: string): MarionetteNode | null {
+  return nodeAtHere(model, id);
+}
+
+/** marionetteNodeAt read here (what the module's op 1161 is checked against). */
+export function nodeAtHere(model: Model, id: string): MarionetteNode | null {
   const kinds = formatKinds(model);
+  if (!kinds.size) return null;
   for (const r of model.recs) {
     if (r.type === PLUGIN && guidOf(r) === id) return nodeOf(model, r, kinds);
   }
@@ -274,6 +396,17 @@ function portsOf(model: Model, node: MarionetteNode): NodePorts {
  * output ports to an input port of a node, once per pair of ports (each wire is drawn twice).
  */
 export function marionetteWires(model: Model, nodes: readonly MarionetteNode[] = marionetteNodes(model)): MarionetteWire[] {
+  const held = model.heldMirrorIfOpen();
+  const indexes = held && nodes.length >= MODULE_MIN_NODES && recIndexes(model, nodes);
+  if (held && indexes) {
+    const w = wasm.call(WIRES_OP, [held.id, indexes]);
+    if (w !== NO_WASM) return wiresOfFlat(w as Uint32Array, nodes);
+  }
+  return wiresHere(model, nodes);
+}
+
+/** marionetteWires read here (what the module's op 1162 is checked against). */
+export function wiresHere(model: Model, nodes: readonly MarionetteNode[]): MarionetteWire[] {
   const ports = nodes.map((n) => portsOf(model, n));
   const inputs = ports.flatMap((p) => p.inputs);
   const seen = new Set<string>();
@@ -310,7 +443,45 @@ export function marionetteWires(model: Model, nodes: readonly MarionetteNode[] =
 
 /** The networks the nodes sit in, one per container, each with the wires whose source node is in it. */
 export function marionetteNetworks(model: Model, nodes: readonly MarionetteNode[] = marionetteNodes(model)): MarionetteNetwork[] {
-  const wires = marionetteWires(model, nodes);
+  const held = model.heldMirrorIfOpen();
+  const indexes = held && nodes.length >= MODULE_MIN_NODES && recIndexes(model, nodes);
+  if (held && indexes) {
+    const flat = wasm.call(NETWORKS_OP, [held.id, indexes]);
+    if (flat !== NO_WASM) return networksOfFlat(flat as FlatNetworks, nodes);
+  }
+  return networksHere(model, nodes);
+}
+
+/** The module's answer of op 1163 (see marionette.rs), made into networks of `nodes`. */
+type FlatNetworks = [Uint32Array, Uint32Array, Uint32Array, Uint32Array, string[]];
+
+function networksOfFlat(flat: FlatNetworks, nodes: readonly MarionetteNode[]): MarionetteNetwork[] {
+  const [w, head, members, wireIndexes, strs] = flat;
+  const wires = wiresOfFlat(w, nodes);
+  const out: MarionetteNetwork[] = [];
+  let m = 0;
+  let x = 0;
+  for (let g = 0; g < head.length; g += 5) {
+    const list: MarionetteNode[] = [];
+    for (let k = head[g + 3]; k > 0; k--) list.push(nodes[members[m++]]);
+    const own: MarionetteWire[] = [];
+    for (let k = head[g + 4]; k > 0; k--) own.push(wires[wireIndexes[x++]]);
+    const wrapper = head[g + 2];
+    out.push({
+      id: list[0].parentId ?? "",
+      container: strs[head[g]],
+      name: strs[head[g + 1]],
+      wrapperId: wrapper ? nodes[wrapper - 1].id : null,
+      nodes: list,
+      wires: own,
+    });
+  }
+  return out;
+}
+
+/** marionetteNetworks read here (what the module's op 1163 is checked against). */
+export function networksHere(model: Model, nodes: readonly MarionetteNode[]): MarionetteNetwork[] {
+  const wires = wiresHere(model, nodes);
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const groups = new Map<string, MarionetteNode[]>();
   for (const n of nodes) {
@@ -343,3 +514,6 @@ export function marionetteNetworks(model: Model, nodes: readonly MarionetteNode[
   }
   return out;
 }
+
+/** The module's answers made into objects, and the nodes' record indexes, for the checks (vwxMarionetteWasm.check.ts). */
+export const marionetteFlat = { nodesOfFlat, wiresOfFlat, networksOfFlat, recIndexes };

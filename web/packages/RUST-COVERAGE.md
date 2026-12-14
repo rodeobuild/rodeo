@@ -577,11 +577,41 @@ The session's name and template work moves to the first edit (about 8 ms on bedl
 an open that is read and never edited is 9 to 51 ms faster on the drawings of 6 MB and more (1 ms on the small one), and
 an open followed by an edit costs about the same as before. No first-redraw read got slower beyond the noise above.
 
-**TypeScript-only exports with no Rust:** Marionette's network reads (marionetteNetworks, marionetteWires,
-marionetteNodes, marionetteNodeAt: about 1,700 lines reached, run when a Marionette object is opened in its editor),
-`documentScripts` (the document's scripts for Run Script), the clipboard (`expandClipboard`, `clipboardHolds`), the
-held images (`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`, `FileStream`, which are async or streamed),
-`companionUnits` and `plainWallSize`. None of them runs on open, on a redraw or on an edit.
+**TypeScript-only exports with no Rust:** `documentScripts` (the document's scripts for Run Script), the clipboard
+(`expandClipboard`, `clipboardHolds`), the held images (`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`,
+`FileStream`, which are async or streamed), `companionUnits` and `plainWallSize`. None of them runs on open, on a redraw
+or on an edit.
+
+**Marionette (2026-12-14, marionette.rs, ops 1160 to 1163).** The four network reads are in Rust, read from the held
+drawing, their answers flat (string table, typed arrays) and made into the same objects in marionette.ts; checked to the
+bit by vwxMarionetteWasm.check.ts on every public sample, made-up drawings of up to 101 copies of their networks, and
+seeded mutations (port and control JSON, names, widths, arcs, wires, matrices, GUIDs, formats, cut records). The node
+JSON (2 MB of it on the big public sample, mostly fields nothing reads) is scanned where it lies, only the fields read
+being made. marionetteWires and marionetteNetworks go to the module when its mirror of the drawing is open and the nodes
+number 100 or more; marionetteNodes and marionetteNodeAt stay in TypeScript. vwxMarionetteRoute.check.ts, first calls
+the median of three fresh processes (module cold: the module's index of the drawing built by the call; built: by an
+earlier held read), ms:
+
+| Drawing | read | TypeScript first / warm | module first cold / built | module warm |
+|---|---|---|---|---|
+| Ladybug sample 2018 (1,366 nodes) | wires | 150.5 / 142.7 | 18.4 / 9.8 | 3.6 |
+| Ladybug sample 2018 | networks | 152.4 / 144.6 | 27.8 / 20.5 | 5.8 |
+| Ladybug sample 2018 × 2 (2,732 nodes) | networks | 485.5 / 511.8 | 60.8 / 48.6 | 16.1 |
+| ladybug install, Windows 2022 × 101 (1,414 nodes) | networks | 15.9 / 10.8 | 7.4 / 4.5 | 1.1 |
+| ladybug install, Mac 2018 × 7 (126 nodes) | networks | 4.07 / 0.89 | 3.03 / 2.11 | 0.13 |
+| ladybug install, Windows 2018 × 7 (98 nodes, not routed) | networks | 2.66 / 0.58 | 2.75 / 2.85 | 0.08 |
+| ladybug install, Windows 2018 (14 nodes, not routed) | networks | 0.95 / 0.09 | 1.03 / 1.04 | 0.02 |
+| Ladybug sample 2018 | nodes | 22.9 / 15.6 | 24.3 / 15.9 | 8.0 |
+| Ladybug sample 2018 | nodeAt | 4.7 / 1.05 | 10.3 / 3.1 | 0.26 |
+| ladybug install, Windows 2022 × 101 | nodes | 17.7 / 8.8 | 13.5 / 11.0 | 4.4 |
+| ladybug install, Windows 2022 (14 nodes) | nodes | 0.80 / 0.085 | 2.87 / 1.98 | 0.06 |
+| ladybug install, Windows 2022 (14 nodes) | nodeAt | 0.42 / 0.008 | 2.71 / 1.93 | 0.008 |
+
+The module ties or wins every read warm (up to 40 times), but a first call compiles the op's code (about 1 to 2 ms; nothing in
+the editor warms vwx.wasm's Marionette ops) and, when no held read came first, builds the module's index of the drawing
+(about 5 ms on the big sample). The wires and networks win that back from 100 nodes; the nodes and nodeAt do not (a
+first nodeAt is 1.9 ms at best against 0.4 to 7 in TypeScript, a cold first nodes loses on the big sample), so they stay
+in TypeScript until vwx warms its module (RUST.md rule 6) or the editor can tell that the index is built.
 
 ### vwx: index.ts exports
 
@@ -601,10 +631,10 @@ held images (`imageBytes`, `withHeldImages`, `heldTables`, `HeldEntry`, `FileStr
 | `heldTables` | TypeScript only |  | yes | 97 |  |
 | `imageBytes` | TypeScript only |  | yes | 140 | async |
 | `LENGTH_UNITS` | rust, not routed |  | yes | 54 |  |
-| `marionetteNetworks` | TypeScript only |  | yes | 569 |  |
-| `marionetteNodeAt` | TypeScript only |  | yes | 349 |  |
-| `marionetteNodes` | TypeScript only |  | yes | 363 |  |
-| `marionetteWires` | TypeScript only |  | yes | 465 |  |
+| `marionetteNetworks` | routed | 1163 | yes | 569 | with the mirror open, 100 nodes or more |
+| `marionetteNodeAt` | rust, not routed | 1161 | yes | 349 | loses first calls (compile) |
+| `marionetteNodes` | rust, not routed | 1160 | yes | 363 | loses first calls (compile, index) |
+| `marionetteWires` | routed | 1162 | yes | 465 | with the mirror open, 100 nodes or more |
 | `markerPaths` | rust, not routed |  | yes | 91 |  |
 | `newFieldsProblem` | rust, not routed | 165 | yes | 50 |  |
 | `openVwx` | routed |  | no | 37035 | builds a Session; DOM; JS lib: earcut, polygon-clipping; async |

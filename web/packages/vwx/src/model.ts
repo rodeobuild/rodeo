@@ -1300,6 +1300,11 @@ export class Model implements VwxDocument {
     return this.mirror;
   }
 
+  /** The module's copy when it is already open, else null: for reads routed to the module only when it holds the drawing (never opened for them alone). */
+  heldMirrorIfOpen(): HeldMirror | null {
+    return this.mirror;
+  }
+
   /** Lets go of the module's copy (a routed call found it gone, or a change it couldn't follow); the next heldMirror opens it again. */
   dropMirror(): void {
     const m = this.mirror;
