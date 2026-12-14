@@ -906,6 +906,96 @@ The lever left for the biggest drawings is a smaller need in the module (the obj
 object) or a copy made for one export and let go after it where the TypeScript is slow (the private 170 MB sample: a
 41 ms copy and 7.6 s against 11.4).
 
+**An edit costs what it changes (2026-12-14, records.ts, model.ts, edit.ts, objectIndex.ts, splice.ts).** Those walks
+now look only where the edit's runs say the records changed; no Rust changed, and none was needed: what is left of an
+edit is copying arrays of references, which a module could only add a crossing to. Pass by pass, before → now:
+
+- The tree (Model.rebuild). rehang walked every record to hang it again. rehangSpliced walks from each splice (the open
+  lists there found from the record before it and its holders, stackAfter), through the records it put in, and on
+  until the walk's open lists are those the record had after it before the edit (from its holders as they were); past
+  that point every record hangs where it hung. Only the holders whose children came, went or moved have their lists
+  made again, from pieces of their old ones and over only the walks they got or lost records in (so it costs the walks
+  plus the holders, not walks times holders: a first version remade every touched holder over every walk, and moving
+  3,000 groups of a 72,124-record drawing took its rebuild from 13.5 to 164 ms); indexes are written only where a walk
+  went or the splices moved records along. Nothing is kept on the records for it: a field more on every record cost a
+  147,423-record drawing's first redraw about 8 ms of collection in Node, so the lists are found from the tree (open
+  and first redraw are as before). A walk still costs about what rehang spends on 50 records, so an edit with a splice
+  for every 128 records or fewer (rehangTuning.walkCost: hundreds or thousands of groups moved or reclassed), or past 4,096
+  splices, is hung again by rehang as before.
+- The Model's list of records (splicedRecs) checked every record kept against the new list. When Plan.build or spliced
+  noted the list as made from the one last built by these splices (noteSpliced, splicedFrom), it is put together from
+  pieces of the old list with no check. A list changed in place since it was built (the timelapse's replay does, then
+  rebuilds with no runs, which builds it again) is refused where its length, the records either side of each splice or
+  those at both ends show it, and walked as before.
+- The layer guard and the undo step (guardChange, record) compared the lists from both ends. changedSpan gives the same
+  answer looking only around the span the plan's runs say (spanOfRuns; a batch joins its commits' spans).
+- The object index's patch compared the lists from both ends, filtered every child of the edited layer
+  (objectChildren) and compared its objects from the front. The rebuild says where the records and tree changed
+  (Model.idxSpan, IndexSource.changed); patchLayer finds by binary search the old objects wholly before the change and
+  those from where the tree hangs as it hung, and reads only the children between (objectChildrenIn); a layer with no
+  unlisted objects keeps its list as its shown list. Which children are objects depends on where the layer's aux part
+  ends (auxCount); objectChildrenIn answers only when the child that ends it is before the change (the same child, so
+  the same aux part, as before), and the patch reads the whole layer otherwise.
+- Undo and redo of an edit that put back as many records as it took out (a move, attributes) copy the list once and
+  write over it (spliced), in place of three copies.
+
+What is still O(records): one copy of the list of bytes and one of the list of records an edit (each edit makes new
+lists: the caches, undo steps and the mirror's notes go by which list), and renumbering the records after a splice that
+changes the count. Median edit ms over 100 edits, before (03f48beb, whose edit path is 77508f20's) → after; Node 22 esbuild bundles, a fresh process
+each, median of seven (five for undo); Chromium (Playwright, headless, cross-origin isolated timers, 5 µs steps), a fresh
+page each, median of seven. "mix": move, set attributes, undo, redo in turn; "add/delete": add a rectangle, delete it,
+undo, redo; "undo": undo and redo of a move; "mix + redraw": mix, then every layer's objects (the index patched).
+
+| Drawing | records | mix Node | mix Chromium | add/delete Node | add/delete Chromium | undo Node | mix + redraw Node |
+|---|---|---|---|---|---|---|---|
+| ladybug install, Windows 2022 | 718 | 0.106 → 0.056 | 0.040 → 0.030 | 0.066 → 0.042 | 0.030 → 0.020 | 0.028 → 0.017 | 0.124 → 0.117 |
+| floor plan | 35,142 | 0.712 → 0.221 | 0.465 → 0.105 | 0.643 → 0.209 | 0.425 → 0.065 | 0.445 → 0.094 | 0.964 → 0.458 |
+| Ladybug sample 2018 | 147,423 | 5.048 → 0.311 | 2.715 → 0.085 | 5.376 → 0.651 | 2.805 → 0.275 | 2.589 → 0.219 | 5.544 → 0.289 |
+
+Opening and the first index are as before (median of nine fresh processes, ms): 10.5 and 5.5 → 10.5 and 5.5, 72.7
+and 36.3 → 72.1 and 35.9, 246.1 and 95.3 → 245.3 and 93.2.
+
+Many objects in one edit: groups of two rectangles added to the floor plan, to a blank drawing holding 60,000
+rectangles and to the 2018 sample, then all of them moved, or their class set, in one edit. Median ms of the edit and
+the redraw after it (rebuild's part in brackets), five fresh processes of seven edits each, before → after; a move
+makes two splices a group and a class one, and "whole" marks the edits rehangSpliced leaves to rehang (a splice for
+every 128 records or fewer), which take the same path as before. The Ladybug 1,000-group move, timed again over ten
+processes of fifteen edits, is 27.40 (4.13) → 27.37 (4.16); blank 400 groups' class, over ten of twenty-five, 3.83
+(1.04) → 3.43 (0.69).
+
+| Drawing | groups | records | move | class |
+|---|---|---|---|---|
+| floor plan | 30 | 35,292 | 1.95 (0.64) → 1.13 (0.28) | 1.00 (0.45) → 0.51 (0.16) |
+| floor plan | 100 | 35,642 | 4.27 (0.88) → 3.46 (0.64) | 1.69 (0.51) → 1.20 (0.26) |
+| floor plan | 200 | 36,142 | whole: 5.93 (1.02) → 5.80 (1.14) | 2.13 (0.56) → 1.87 (0.49) |
+| floor plan | 1,000 | 40,142 | whole: 23.09 (2.72) → 23.02 (2.76) | whole: 9.72 (1.30) → 9.76 (1.42) |
+| floor plan | 3,000 | 50,142 | whole: 69.22 (6.64) → 71.45 (7.07) | whole: 31.03 (3.25) → 30.36 (3.18) |
+| floor plan | 10,000 | 85,142 | whole: 233.63 (14.78) → 237.82 (15.41) | whole: 123.46 (12.66) → 120.77 (12.55) |
+| blank + 60,000 | 100 | 60,524 | 4.02 (1.24) → 2.82 (0.58) | 2.25 (0.93) → 1.24 (0.28) |
+| blank + 60,000 | 250 | 61,124 | whole: 7.87 (1.60) → 6.43 (1.06) | 3.12 (1.03) → 2.27 (0.58) |
+| blank + 60,000 | 400 | 61,724 | whole: 9.50 (1.76) → 8.71 (1.40) | 4.32 (1.17) → 4.95 (1.29) |
+| blank + 60,000 | 1,000 | 64,124 | whole: 31.39 (3.77) → 32.67 (3.88) | whole: 10.32 (1.87) → 10.22 (1.81) |
+| blank + 60,000 | 3,000 | 72,124 | whole: 62.07 (6.91) → 62.33 (6.84) | whole: 30.79 (3.22) → 31.48 (3.19) |
+| blank + 60,000 | 10,000 | 100,124 | whole: 203.55 (14.18) → 200.99 (15.86) | whole: 115.33 (9.92) → 112.65 (10.14) |
+| Ladybug sample 2018 | 100 | 148,123 | 9.81 (2.68) → 4.49 (1.00) | 5.94 (1.94) → 1.50 (0.34) |
+| Ladybug sample 2018 | 300 | 149,523 | 13.15 (2.78) → 9.44 (1.41) | 7.26 (2.06) → 3.22 (0.63) |
+| Ladybug sample 2018 | 600 | 151,623 | whole: 18.95 (3.12) → 18.63 (3.86) | 10.96 (2.34) → 7.04 (1.55) |
+| Ladybug sample 2018 | 1,000 | 154,423 | whole: 27.72 (4.13) → 29.41 (4.73) | 15.07 (2.66) → 12.47 (3.07) |
+| Ladybug sample 2018 | 3,000 | 168,423 | whole: 74.42 (8.47) → 76.36 (9.19) | whole: 43.54 (5.34) → 42.05 (5.07) |
+| Ladybug sample 2018 | 10,000 | 217,423 | whole: 245.35 (24.62) → 242.58 (25.03) | whole: 138.77 (13.28) → 136.05 (13.65) |
+
+The "whole" rows differ by what one run to the next does (a 60-edit profile of the Ladybug 1,000-group move spends
+7,247 samples in rebuild before and 7,264 after). The reviewer's case, 3,000 groups moved in a blank drawing of 72,124
+records, which the first version took from 17 to 155 ms of rebuild, is 18.9 → 16.0 ms (one cold edit, median of
+three processes).
+
+Checked by a seeded differential run (not committed: two copies of the package side by side) of 250 to 300 edits on a
+blank drawing and the three drawings above (moves, attributes, deletes, copies, groups, ungroups, arranges, adds, layer
+moves, batches, classes, renames, undo, redo): every edit's records and answers the same before and after, the tree the
+same as built whole, the module's copy's digest agreeing (and, with every edit walked, rehangTuning.walkCost 0, the
+tree the same as rehang's); and by rebuild.check.ts, which walks every edit, counts the rebuilds that walked only
+around their splices, and checks that moving every object of a drawing is hung by rehang and as built whole.
+
 **documentScripts (2026-12-14, doc_scripts.rs, op 1164).** In Rust on the held drawing, checked to the bit by
 vwxDocScriptsWasm.check.ts on 369 public drawings (two keep a script) and 120 mutations of those two (texts that are
 not UTF-8, hold a NUL or start with a byte-order mark, length fields off by one, records cut short, scripts and

@@ -16,6 +16,7 @@
 // records, its children, then a type-0 terminator for containers.
 
 import { concat, setU16, setU32, setU64, u16, u32, u64 } from "./bytes.ts";
+import type { Splice } from "./splice.ts";
 
 export const TYPE_NAMES: Record<number, string> = {
   0: "terminator",
@@ -97,6 +98,35 @@ function parseUuid(text: string): Uint8Array {
  * nothing (a big drawing has a million of them), and a list each is 20 bytes.
  */
 const NO_CHILDREN = Object.freeze([]) as unknown as Rec[];
+
+/**
+ * One open list in rehangSpliced's walks (buildTree's and rehang's stacks, in arrays): a record whose owner (ownerLo,
+ * ownerHi) its records have (kept as the record, not the two numbers, which would each be a boxed number in the list),
+ * the record holding it (null for the top level) and the lists open below it.
+ *
+ * The lists open after a record follow from the tree: a record is hung in the list its holder holds, below which are
+ * the lists open after the holder, and a terminator (kind 0) closes that list. So the lists open after `r` are
+ * { key: r, holder: r.parent, below: those after r.parent } (those after r.parent alone for a terminator), and none
+ * after no record (rehangSpliced, stackAfter). Nothing is kept on the records for it: a field more on each of a big
+ * drawing's records cost its first redraw after opening about 8 ms of collection (147,000 records, Node).
+ */
+interface OpenList {
+  readonly key: Rec;
+  readonly holder: Rec | null;
+  readonly below: OpenList | null;
+}
+
+/** The lists open after `r` (null: none), from its holders as they now are. */
+function stackAfter(r: Rec | null): OpenList | null {
+  const chain: Rec[] = [];
+  for (let h = r; h; h = h.parent) chain.push(h);
+  let top: OpenList | null = null;
+  for (let k = chain.length - 1; k >= 0; k--) {
+    const h = chain[k];
+    if (h.kind !== 0) top = { key: h, holder: h.parent, below: top };
+  }
+  return top;
+}
 
 export class Rec {
   data: Uint8Array;
@@ -321,6 +351,233 @@ export function rehang(recs: Rec[], gone: readonly Rec[], fresh: readonly Rec[],
     }
   }
   return roots;
+}
+
+/** Where in `list` (records in order, by their indexes) the first at or past index `at` is. */
+function firstFrom(list: readonly Rec[], at: number): number {
+  let lo = 0;
+  let hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (list[mid].index < at) lo = mid + 1;
+    else hi = mid;
+  }
+  return lo;
+}
+
+/**
+ * What a walk of rehangSpliced costs, in records rehang hangs for the same time, with room to spare (measured on 30 to
+ * 10,000 groups moved or reclassed in drawings of 35,000 to 220,000 records: 64 lost on some). A check sets it to 0 to
+ * walk around every edit.
+ */
+export const rehangTuning = { walkCost: 128 };
+
+/** rehangSpliced's answer: the top-level records, and the records [from, to) the tree can have changed in, [from, was) before. */
+export interface Rehung {
+  roots: Rec[];
+  from: number;
+  to: number;
+  was: number;
+}
+
+/**
+ * rehang for an edit whose splices are known (Model.rebuild's splicedRecs: `gone` marked `stamp`, `fresh` `stamp + 1`;
+ * `splices` each at where it starts in the records before any applies), walking only where the tree can have changed:
+ * from each splice (its open lists those after the record before it, stackAfter), through the records it put in, and
+ * on until the walk's open lists are those the record had after it before the edit (from the holders as they were).
+ * Past that point every record hangs where it hung. The holders whose children came, went or moved (those rehang
+ * finds) have their lists made again from their old ones: the old records the walks passed over, found by their old
+ * indexes, are replaced by the records the walks hung on them. Indexes change only where the
+ * walks went and where the splices moved records along. The same tree as rehang's, with the same lists made anew.
+ * `roots`: the top-level records before the edit.
+ *
+ * Also says where the tree can have changed: outside the records [from, to) after the edit ([from, was) before) every
+ * record is the same and hangs where it hung. Null, having changed nothing, with a splice for every
+ * rehangTuning.walkCost records or fewer, or past a few thousand splices: rehang it whole.
+ */
+export function rehangSpliced(recs: Rec[], roots: readonly Rec[], gone: readonly Rec[], fresh: readonly Rec[], stamp: number, splices: readonly Splice[]): Rehung | null {
+  // A walk costs about what rehang spends on 50 to 100 records (its start, the holders it remakes over it, a few
+  // lookups), so with a splice for every rehangTuning.walkCost records or fewer, rehang walks them all for no more
+  // (moving or reclassing hundreds or thousands of groups).
+  // A list is remade from a few pieces a walk, passed to concat as its arguments: past a few thousand walks, rehang.
+  if (splices.length * rehangTuning.walkCost > recs.length || splices.length > 4096) return null;
+  const dirty = stamp + 1;
+  const n = recs.length;
+  // the records gone: those that left the records, and those that moved (fresh too, so marked `stamp + 1`), which
+  // keep what they held where no walk went
+  const left = new Set<Rec>();
+  const moved = new Set<Rec>();
+  for (const r of gone) (r.mark === stamp ? left : moved).add(r);
+  // the holders whose children are found again, as rehang marks them: those of the records gone, the records new
+  // here (one could have hung somewhere else before: it holds nothing yet), and a record's old and new holder when
+  // it changed; `topDirty` for the top-level list
+  const holders: Rec[] = [];
+  let topDirty = false;
+  const touch = (h: Rec | null): void => {
+    if (!h) topDirty = true;
+    else if (h.mark !== dirty) {
+      h.mark = dirty;
+      holders.push(h);
+    }
+  };
+  for (const r of gone) touch(r.parent);
+  // the fresh records, already marked, are holders[firstFresh ...] in their order
+  const firstFresh = holders.length;
+  // the holders the records the walks hang had before the edit, where a walk changed them (asBefore)
+  const was = new Map<Rec, Rec | null>();
+  for (const r of fresh) {
+    if (moved.has(r)) was.set(r, r.parent);
+    r.parent = null;
+    holders.push(r);
+  }
+  // what the walks hang on each holder, in record order, with the walk each was hung by
+  const hung = new Map<Rec | null, { recs: Rec[]; walks: number[] }>();
+  // the walks whose old records a holder lost (a record it held hung elsewhere, or gone): with those it got (hung),
+  // the only walks its list is remade over, so the lists cost what the walks went over, not holders times walks
+  const lost = new Map<Rec | null, number[]>();
+  const lose = (h: Rec | null, w: number): void => {
+    const l = lost.get(h);
+    if (l) l.push(w);
+    else lost.set(h, [w]);
+  };
+  // five numbers a walk: where it starts and ends now, where it started and ended before, and what the splices up to its end put in less what they took out
+  const walks: number[] = [];
+  let walk = -1;
+  let top = null as OpenList | null;
+  let from = -1;
+  let i = 0;
+  const place = (rec: Rec, made: boolean): void => {
+    if (rec.keyed !== rec.data) rec.rekey();
+    const lo = rec.ownerLo;
+    const hi = rec.ownerHi;
+    if (!top || top.key.ownerLo !== lo || top.key.ownerHi !== hi) {
+      let k: OpenList | null = top ? top.below : null;
+      while (k && (k.key.ownerLo !== lo || k.key.ownerHi !== hi)) k = k.below;
+      top = k ?? { key: rec, holder: i > 0 ? recs[i - 1] : null, below: top };
+    }
+    const parent = top.holder;
+    if (made) {
+      touch(parent);
+      rec.parent = parent;
+    } else if (rec.parent !== parent) {
+      touch(rec.parent);
+      touch(parent);
+      lose(rec.parent, walk);
+      if (!was.has(rec)) was.set(rec, rec.parent);
+      rec.parent = parent;
+    }
+    let h = hung.get(parent);
+    if (!h) hung.set(parent, (h = { recs: [], walks: [] }));
+    h.recs.push(rec);
+    h.walks.push(walk);
+    if (rec.kind === 0) top = top.below;
+  };
+  // whether the walk's open lists are those `rec` had after it before the edit (stackAfter with the holders as they were)
+  const asBefore = (rec: Rec): boolean => {
+    let t = top;
+    for (let h: Rec | null = rec; h; ) {
+      const ph: Rec | null = was.has(h) ? was.get(h)! : h.parent;
+      if (h.kind !== 0) {
+        if (!t || t.holder !== ph || t.key.ownerLo !== h.ownerLo || t.key.ownerHi !== h.ownerHi) return false;
+        t = t.below;
+      }
+      h = ph;
+    }
+    return t === null;
+  };
+  let net = 0;
+  let oldFrom = 0;
+  for (let j = 0; j <= splices.length; j++) {
+    // the splice's records as they now are, [p, q)
+    const p = j < splices.length ? splices[j].start + net : n;
+    if (from >= 0) {
+      // the records kept after the walk's splices, walked until it is back in step
+      for (; i < p; i++) {
+        place(recs[i], false);
+        if (asBefore(recs[i])) {
+          i++;
+          walks.push(from, i, oldFrom, i - net, net);
+          from = -1;
+          break;
+        }
+      }
+    }
+    if (j === splices.length) break;
+    if (from < 0) {
+      i = p;
+      top = p > 0 ? stackAfter(recs[p - 1]) : null;
+      from = p;
+      oldFrom = splices[j].start;
+      walk++;
+    }
+    for (const q = p + splices[j].add; i < q; i++) place(recs[i], true);
+    net += splices[j].add - splices[j].del;
+  }
+  if (from >= 0) walks.push(from, n, oldFrom, n - net, net);
+  // a record gone was in the old records of the walk from its splice (its index is still its old one)
+  const nw = walks.length / 5;
+  for (const r of gone) {
+    let lo = 0;
+    let hi = nw;
+    while (lo < hi) {
+      const mid = (lo + hi) >>> 1;
+      if (walks[5 * mid + 2] <= r.index) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo > 0) lose(moved.has(r) ? (was.get(r) ?? null) : r.parent, lo - 1);
+  }
+  // a holder's list from its old one, whose records still have their old indexes: the old records [oldFrom, oldTo)
+  // of each walk replaced by what that walk hung on it
+  const remake = (old: readonly Rec[], got: { recs: Rec[]; walks: number[] } | undefined, gave: number[] | undefined): Rec[] => {
+    const parts: Rec[][] = [];
+    let at = 0;
+    let g = 0;
+    let x = 0;
+    if (gave) gave.sort((p, q) => p - q);
+    const ng = got ? got.recs.length : 0;
+    const nx = gave ? gave.length : 0;
+    // the walks it got records from or lost records to, in order (got's are)
+    for (let last = -1; g < ng || x < nx; ) {
+      const w = x < nx && (g >= ng || gave![x] < got!.walks[g]) ? gave![x++] : got!.walks[g];
+      if (w === last) {
+        if (g < ng && got!.walks[g] === w) g++;
+        continue;
+      }
+      last = w;
+      const a = firstFrom(old, walks[5 * w + 2]);
+      const b = firstFrom(old, walks[5 * w + 3]);
+      if (a > at) parts.push(old.slice(at, a));
+      const g0 = g;
+      while (g < ng && got!.walks[g] === w) g++;
+      if (g > g0) parts.push(got!.recs.slice(g0, g));
+      at = Math.max(at, b);
+    }
+    if (at < old.length) parts.push(old.slice(at));
+    const out = parts.length === 1 ? parts[0] : ([] as Rec[]).concat(...parts);
+    return out.length ? out : NO_CHILDREN;
+  };
+  for (let k = 0; k < holders.length; k++) {
+    const h = holders[k];
+    // one that left the records keeps its list, as rehang leaves it; one new here held nothing before
+    if (left.has(h)) continue;
+    const made = k >= firstFresh && k < firstFresh + fresh.length && !moved.has(h);
+    h.children = remake(made ? NO_CHILDREN : h.children, hung.get(h), lost.get(h));
+  }
+  const tops = topDirty ? remake(roots, hung.get(null), lost.get(null)) : roots.slice();
+  // the indexes, now the old ones have been read: the walks' records, and those the splices moved along between them
+  let end = 0;
+  let shift = 0;
+  for (let w = 0; 5 * w < walks.length; w++) {
+    const a = walks[5 * w];
+    const b = walks[5 * w + 1];
+    if (shift) for (let k = end; k < a; k++) recs[k].index = k;
+    for (let k = a; k < b; k++) recs[k].index = k;
+    end = b;
+    shift = walks[5 * w + 4];
+  }
+  if (shift) for (let k = end; k < n; k++) recs[k].index = k;
+  const w = walks.length - 5;
+  return w < 0 ? { roots: tops, from: 0, to: 0, was: 0 } : { roots: tops, from: walks[0], to: walks[w + 1], was: walks[w + 3] };
 }
 
 /** Concatenate records after writing each u64 size field to the record's length. */

@@ -101,6 +101,11 @@ function madeBy(made: readonly unknown[], from: readonly unknown[] | null, runs:
   return true;
 }
 
+/** Whether `made` was noted (noteSpliced) as `from` with exactly `runs` applied: a Model's rebuild then trusts where its records are. */
+export function splicedFrom(made: readonly unknown[], from: readonly unknown[] | null, runs: readonly Run[]): boolean {
+  return madeBy(made, from, runs);
+}
+
 export class HeldMirror {
   readonly id: number;
   /** the records as the module holds them: datas as last sent */

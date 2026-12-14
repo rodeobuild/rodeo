@@ -195,7 +195,7 @@ import {
 import { RESOURCE_TYPES, TEXT_STYLE_TYPE, newGradient, newTextStyle, previewSize, readTextStyle, writeGradient, writeHatch, writePreview, writeTextStyle } from "./resources.ts";
 import { DROP_SHADOW, NEW_SHADOW, SHADOW_BYTES, readDropShadow, writeDropShadow } from "./shadow.ts";
 import { isStory, isStoryList, newStory, readStory, writeStory } from "./stories.ts";
-import { applyRuns, transformRuns, type Splice } from "./splice.ts";
+import { applyRuns, changedSpan, joinSpans, spanOfRuns, transformRuns, type Span, type Splice } from "./splice.ts";
 import { noteSpliced } from "./heldModel.ts";
 import { defaultSheetPage, unitsPatch } from "./settings.ts";
 import { HELIODON, HELIODON_INPUTS, heliodonFields, heliodonLight, readHeliodonSun } from "./sun.ts";
@@ -293,6 +293,11 @@ class Plan {
   symbolsChanged = false;
 
   constructor(private readonly datas: Uint8Array[]) {}
+
+  /** the records the plan changes */
+  get base(): readonly Uint8Array[] {
+    return this.datas;
+  }
 
   cur(i: number): Uint8Array {
     return this.replaced.get(i) ?? this.datas[i];
@@ -394,7 +399,12 @@ class Plan {
 
 /** `list` with the `count` items from `start` replaced by `items`; no spread, as a step can span most of a drawing. */
 export function spliced<T>(list: readonly T[], start: number, count: number, items: readonly T[]): T[] {
-  const out = list.slice(0, start).concat(items, list.slice(start + count));
+  let out: T[];
+  if (count === items.length && Number.isInteger(start) && start >= 0 && start + count <= list.length) {
+    // as many put back as taken out (a move, its undo): one copy, written over in place
+    out = list.slice();
+    for (let k = 0; k < count; k++) out[start + k] = items[k];
+  } else out = list.slice(0, start).concat(items, list.slice(start + count));
   // a mirror in the module follows `out` (an undo's or a redo's records) by this one run (heldModel.ts)
   noteSpliced(out, list, [{ start, del: count, add: items.length }]);
   return out;
@@ -1005,7 +1015,7 @@ export class Session implements EditSession {
   /** textures and record formats by name, for the record list they were read from (textureLookup) */
   private named: { recs: readonly Rec[]; textures: Map<number, Rec>; formats: Map<string, Rec> } | null = null;
   /** set while batch() runs: commits apply at once and are recorded as one step at the end */
-  private batching: { kinds: Set<ChangeKind>; ids: string[] } | null = null;
+  private batching: { kinds: Set<ChangeKind>; ids: string[]; span: Span | null; at: readonly Uint8Array[] } | null = null;
   /** changes applyRemote made within remoteBatch, rebuilt and told once it ends */
   private remoteHeld: { kinds: Set<ChangeKind>; ids: string[]; unnamed: boolean } | null = null;
   private stepListeners = new Set<(op: SpliceOp) => void>();
@@ -1137,17 +1147,13 @@ export class Session implements EditSession {
     this.layerGuard = guard;
   }
 
-  /** Throws the layer guard's refusal of changing the drawing from `before` (the drawing as it is now) to `after`. */
-  private guardChange(before: readonly Uint8Array[], after: readonly Uint8Array[]): void {
+  /**
+   * Throws the layer guard's refusal of changing the drawing from `before` (the drawing as it is now) to `after`;
+   * `within`: where they can differ, when known (changedSpan).
+   */
+  private guardChange(before: readonly Uint8Array[], after: readonly Uint8Array[], within?: Span | null): void {
     if (!this.layerGuard) return;
-    let s = 0;
-    while (s < before.length && s < after.length && before[s] === after[s]) s++;
-    let eb = before.length;
-    let ea = after.length;
-    while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
-      eb--;
-      ea--;
-    }
+    const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return;
     this.guardSplice(s, eb, ea - s);
   }
@@ -1308,17 +1314,22 @@ export class Session implements EditSession {
     // up before the commit (looking would build the whole object index at every add of an import)
     if (kind === "objects" && (plan.symbolsChanged || (!made && ids.some((id) => this.insideSymbol(id))))) kind = "all";
     const after = plan.build();
-    this.guardChange(this.doc.datas, after);
+    // where the records change, when the plan is of the drawing as it is: only around there are they compared
+    const span = plan.base === this.doc.datas ? spanOfRuns(plan.runs, plan.base.length) : null;
+    this.guardChange(this.doc.datas, after, span);
     if (this.batching) {
       if (!plan.runs.length) return;
+      const acc = this.batching;
+      acc.span = acc.span && span && acc.at === this.doc.datas ? joinSpans(acc.span, span) : null;
       this.doc.datas = after;
+      acc.at = after;
       this.doc.rebuild(plan.runs);
       this.batching.kinds.add(kind);
       // one at a time: an import's ids can be too many arguments for a spread
       for (const id of ids) this.batching.ids.push(id);
       return;
     }
-    if (this.record(this.doc.datas, after, kind, ids)) {
+    if (this.record(this.doc.datas, after, kind, ids, span)) {
       this.doc.datas = after;
       this.doc.rebuild(plan.runs);
       this.announceTop();
@@ -1333,16 +1344,9 @@ export class Session implements EditSession {
     if (s) this.announce({ start: s.start, del: s.removed.length, add: s.added, removed: s.removed, kind: s.kind, ids: s.ids, header });
   }
 
-  /** Push the undo step that turns `before` into `after`; false when nothing changed. */
-  private record(before: Uint8Array[], after: Uint8Array[], kind: ChangeKind, ids: string[]): boolean {
-    let s = 0;
-    while (s < before.length && s < after.length && before[s] === after[s]) s++;
-    let eb = before.length;
-    let ea = after.length;
-    while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
-      eb--;
-      ea--;
-    }
+  /** Push the undo step that turns `before` into `after`; false when nothing changed. `within`: where they can differ, when known (changedSpan). */
+  private record(before: Uint8Array[], after: Uint8Array[], kind: ChangeKind, ids: string[], within?: Span | null): boolean {
+    const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return false;
     this.undoStack.push({ start: s, removed: before.slice(s, eb), added: after.slice(s, ea), kind, ids, serial: ++this.recorded });
     this.redoStack = [];
@@ -1352,7 +1356,8 @@ export class Session implements EditSession {
   batch<T>(fn: () => T): T {
     if (this.batching) return fn();
     const before = this.doc.datas;
-    const acc = { kinds: new Set<ChangeKind>(), ids: [] as string[] };
+    // `span`: where the batch's commits changed the records, from `before` to `at` (null once not known)
+    const acc = { kinds: new Set<ChangeKind>(), ids: [] as string[], span: { s: before.length, eb: before.length, ea: before.length } as Span | null, at: before as readonly Uint8Array[] };
     this.batching = acc;
     let out: T;
     try {
@@ -1368,7 +1373,7 @@ export class Session implements EditSession {
     }
     this.batching = null;
     const kind: ChangeKind = acc.kinds.size === 1 ? [...acc.kinds][0] : "all";
-    if (this.record(before, this.doc.datas, kind, acc.ids)) {
+    if (this.record(before, this.doc.datas, kind, acc.ids, acc.at === this.doc.datas ? acc.span : null)) {
       this.announceTop();
       this.emit(kind, acc.ids);
     }

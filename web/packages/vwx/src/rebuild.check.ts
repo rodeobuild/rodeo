@@ -1,4 +1,5 @@
-// Model.rebuild finds the tree again only where an edit changed it (rehang). After every edit of a
+// Model.rebuild finds the tree again only where an edit changed it (rehang, and rehangSpliced where the edit says
+// where it changed: the tree is walked from there until it hangs as it hung). After every edit of a
 // long seeded run (adds in batches and one at a time, deletes, moves, copies, reorders, layers,
 // classes, symbols, worksheets, undo and redo, which bring back records an edit took out), the
 // model's records, parents, children and top-level records, and the names, classes, symbols,
@@ -15,7 +16,7 @@ import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
 import { readNameTable } from "./names.ts";
-import { Rec, buildTree } from "./records.ts";
+import { Rec, buildTree, rehangTuning } from "./records.ts";
 import type { NewShape } from "./types.ts";
 
 let failures = 0;
@@ -77,6 +78,19 @@ const spliced = { fit: 0, misfit: 0 };
     const out = own.apply(this, a);
     spliced[out ? "fit" : "misfit"]++;
     return out;
+  };
+}
+
+// every edit walked around its splices however many there are (rehangSpliced's choice of rehang for many is only for speed)
+rehangTuning.walkCost = 0;
+// how often the tree was walked only around the splices (rehangSpliced), and how often whole
+const walked = { around: 0, whole: 0 };
+{
+  const m = model as unknown as { noteIndexSpan: (before: unknown, recs: unknown, rehung: unknown) => void };
+  const own = m.noteIndexSpan;
+  m.noteIndexSpan = function (this: unknown, before: unknown, recs: unknown, rehung: unknown) {
+    walked[rehung ? "around" : "whole"]++;
+    own.call(this, before, recs, rehung);
   };
 }
 
@@ -150,6 +164,16 @@ for (let step = 0; step < 600 && !first; step++) {
 check(first === null, first ?? `600 edits hang as built whole (${[...tried].map(([k, v]) => `${k} ${v}`).join(", ")})`);
 check(tried.size === ops.length, `every kind of edit was made (${ops.filter(([k]) => !tried.has(k)).map(([k]) => k).join(", ") || "all"})`);
 
+// an edit with a splice every few records (every object on the layers moved) is hung again whole, for speed, and
+// hangs as built whole
+{
+  rehangTuning.walkCost = 128;
+  const whole = walked.whole;
+  s.moveObjects(design().flatMap(objectsOn).filter((id) => !id.includes("/")), 5, 5);
+  check(walked.whole > whole && differs(model) === null, "moving every object walks the tree whole and hangs as built whole");
+  rehangTuning.walkCost = 0;
+}
+
 // a change past a quarter of the records is built whole: no list is kept
 {
   const other = model.layerRecs.find((r) => r.children.length > 1);
@@ -172,6 +196,8 @@ check(tried.size === ops.length, `every kind of edit was made (${ops.filter(([k]
 }
 
 check(spliced.misfit === 0 && spliced.fit > 500, `every edit, undo and redo gave its rebuild splices that fit (${spliced.fit} fit, ${spliced.misfit} didn't)`);
+// (a change past a quarter of this small drawing's records is built whole)
+check(walked.around > walked.whole * 3, `most rebuilds walked the tree only around their splices (${walked.around} around, ${walked.whole} whole)`);
 
 // splices that don't fit the records are found again by walking the lists
 {

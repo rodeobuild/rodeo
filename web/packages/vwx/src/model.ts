@@ -10,7 +10,7 @@ import { ATTR_END, BY_CLASS, CLASS_TEXT_STYLE, CLASS_TEXTURE, byClassGroups, col
 import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { type Container, findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
-import { HeldMirror } from "./heldModel.ts";
+import { HeldMirror, splicedFrom } from "./heldModel.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
@@ -82,12 +82,12 @@ import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFo
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
-import type { Splice } from "./splice.ts";
+import { joinSpans, type Span, type Splice } from "./splice.ts";
 import { RESOURCE_TYPES, collationRanksOf, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
-import { Rec, TYPE_NAMES, buildTree, joinRecords, rehang, splitRecords } from "./records.ts";
+import { Rec, TYPE_NAMES, buildTree, joinRecords, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
 import { NURBS_CURVE } from "./vwxNurbs.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
@@ -909,6 +909,33 @@ export function objectChildren(parent: Rec): Rec[] {
   return parent.children.filter((c, i) => c.type !== 0 && (i >= k || DRAWN.has(c.type)));
 }
 
+/**
+ * objectChildren(parent) of those at the records [from, to), found by where they are among its children. Null when the
+ * child that ends the aux part (auxCount) is not before the record `stable`: an edit from there on could have moved
+ * where the aux part ends, and so which of the children outside [from, to) are objects.
+ */
+export function objectChildrenIn(parent: Rec, from: number, to: number, stable = Infinity): Rec[] | null {
+  const ch = parent.children;
+  let e = 0;
+  while (e < ch.length && ch[e].hasNext) e++;
+  if (e >= ch.length || ch[e].index >= stable) return null;
+  let i = 0;
+  let hi = ch.length;
+  while (i < hi) {
+    const mid = (i + hi) >>> 1;
+    if (ch[mid].index < from) i = mid + 1;
+    else hi = mid;
+  }
+  const out: Rec[] = [];
+  if (i >= ch.length || ch[i].index >= to) return out;
+  const k = ch[e].type === 0 ? 0 : e + 1;
+  for (; i < ch.length && ch[i].index < to; i++) {
+    const c = ch[i];
+    if (c.type !== 0 && (i >= k || DRAWN.has(c.type))) out.push(c);
+  }
+  return out;
+}
+
 /** The record and its object descendants (skipping aux data and terminators). */
 export function* objectWalk(rec: Rec): Generator<Rec> {
   yield rec;
@@ -1086,6 +1113,13 @@ export class Model implements VwxDocument {
   private mirrorRefused: readonly Uint8Array[] | null = null;
   /** the `datas` list the module handed model3d()'s first build back for: built here while the records are that list */
   private model3dRefused: readonly Uint8Array[] | null = null;
+  /**
+   * Where the records `to` (this.recs) can differ from `from`, those the object index was last built from: the same
+   * records outside [s, eb) of `from` and [s, ea) of `to`, hung where they hung (rehangSpliced). Null when not known.
+   */
+  private idxSpan: (Span & { from: readonly Rec[]; to: readonly Rec[] }) | null = null;
+  /** the `datas` list `recs` were last built from (rebuild) */
+  private builtFrom: readonly Uint8Array[] | null = null;
 
   /** A drawing from its file's bytes, or from its container already read (readContainer, or readContainerStream's records). */
   constructor(file: Uint8Array | OpenedContainer | Container, fileName: string) {
@@ -1142,6 +1176,7 @@ export class Model implements VwxDocument {
     const fresh: Rec[] = [];
     let local = before.length > 0;
     let recs = local && splices ? this.splicedRecs(before, splices, gone, fresh, stamp) : null;
+    const bySplices = recs !== null;
     if (!recs) {
       if (local && splices) {
         // splices that don't fit the records: found again by walking the lists
@@ -1176,7 +1211,10 @@ export class Model implements VwxDocument {
     // made while the old records still hang as they did
     const change = local ? new RecChange(before, recs, { gone, fresh }) : new RecChange(before, recs);
     this.recs = recs;
-    this.roots = local ? rehang(recs, gone, fresh, stamp) : buildTree(recs);
+    // with the splices known, the tree is walked again only where it can have changed
+    const rehung = local && bySplices && splices ? rehangSpliced(recs, roots, gone, fresh, stamp, splices) : null;
+    this.roots = rehung ? rehung.roots : local ? rehang(recs, gone, fresh, stamp) : buildTree(recs);
+    this.noteIndexSpan(before, recs, rehung);
     this.layerRecs = this.roots.filter((r) => r.type === LAYER);
     // what is read from the top-level records, the class list and the symbols is read again only
     // when they changed (records are never changed in place: the same Rec is the same bytes)
@@ -1240,6 +1278,7 @@ export class Model implements VwxDocument {
     this.planParts = new WeakMap();
     this.planBesides = new WeakMap();
     this.fontNames = null;
+    this.builtFrom = datas;
     // the module's copy follows the records (heldModel.ts); a copy it can't follow is dropped, and a routed call opens it again
     if (this.mirror && !this.mirror.sync(this.datas, splices)) this.dropMirror();
   }
@@ -1341,32 +1380,55 @@ export class Model implements VwxDocument {
       }
       net += s.add - s.del;
     }
-    // as Plan.build: one list as long as it can get, filled and cut to length
-    const out = fresh.length ? before.concat(fresh) : before.slice();
+    let out: Rec[];
     let w = 0;
-    let i = 0;
-    let f = 0;
-    for (const s of splices) {
-      // the records up to the splice are kept, moved along by what went in or out before them
-      if (w === i) w = i = s.start;
+    // (a list changed in place since it was built, as the timelapse's replay does before rebuilding, is refused by its
+    // length here, or by the records either side of the splices and at both ends below)
+    if (net !== 0 && splices.length <= 4096 && this.builtFrom?.length === n && splicedFrom(datas, this.builtFrom, splices)) {
+      // the records last built with these splices applied (noteSpliced): those kept are where the splices leave them,
+      // so the list is put together from pieces of the old one, not moved along a record at a time (a few thousand
+      // pieces at most, as they are passed to concat as its arguments)
+      const parts: Rec[][] = [];
+      let i = 0;
+      let f = 0;
+      for (const s of splices) {
+        if (s.start > i) parts.push(before.slice(i, s.start));
+        if (s.add) parts.push(fresh.slice(f, f + s.add));
+        f += s.add;
+        i = s.start + s.del;
+      }
+      if (i < n) parts.push(before.slice(i));
+      out = ([] as Rec[]).concat(...parts);
+      w = out.length;
+    } else {
+      // as Plan.build: one list as long as it can get, filled and cut to length
+      out = fresh.length ? before.concat(fresh) : before.slice();
+      let i = 0;
+      let f = 0;
+      for (const s of splices) {
+        // the records up to the splice are kept, moved along by what went in or out before them
+        if (w === i) w = i = s.start;
+        else {
+          for (; i < s.start; i++, w++) {
+            if (before[i].data !== datas[w]) return null;
+            out[w] = before[i];
+          }
+        }
+        for (let k = 0; k < s.add; k++) out[w++] = fresh[f++];
+        i += s.del;
+      }
+      if (w === i) w = n;
       else {
-        for (; i < s.start; i++, w++) {
+        for (; i < n; i++, w++) {
           if (before[i].data !== datas[w]) return null;
           out[w] = before[i];
         }
       }
-      for (let k = 0; k < s.add; k++) out[w++] = fresh[f++];
-      i += s.del;
+      out.length = w;
     }
-    if (w === i) w = n;
-    else {
-      for (; i < n; i++, w++) {
-        if (before[i].data !== datas[w]) return null;
-        out[w] = before[i];
-      }
-    }
-    out.length = w;
-    // the records either side of each splice are where datas has them (those moved along are checked as they move)
+    // the records either side of each splice are where datas has them (those moved along are checked as they move),
+    // and the first and the last
+    if (w > 0 && (out[0].data !== datas[0] || out[w - 1].data !== datas[w - 1])) return null;
     net = 0;
     for (const s of splices) {
       const at = s.start + net;
@@ -1374,6 +1436,21 @@ export class Model implements VwxDocument {
       net += s.add - s.del;
     }
     return out;
+  }
+
+  /**
+   * Keeps idxSpan after a rebuild from `before` to `recs`: where rehangSpliced says the tree can have changed, added to
+   * what changed since the object index was built (when it isn't built for `before`). Not known after a whole rebuild.
+   */
+  private noteIndexSpan(before: readonly Rec[], recs: readonly Rec[], r: Rehung | null): void {
+    // what changed from the records the index was built from up to `before` (nothing, when it is built for them)
+    const n = before.length;
+    const h = this.idx ? { from: before, to: before, s: n, eb: n, ea: n } : this.idxSpan;
+    if (!r || !h || h.to !== before) {
+      this.idxSpan = null;
+      return;
+    }
+    this.idxSpan = { ...joinSpans(h, { s: r.from, eb: r.was, ea: r.to }), from: h.from, to: recs };
   }
 
   /** The camera plug-ins after an edit that left the record formats and names be: those it didn't reach, and any it did. */
@@ -1623,7 +1700,7 @@ export class Model implements VwxDocument {
     // so are a viewport's open annotations, in their own coordinates (sheet × scale), and left out of their sheet
     const notes = this.openAnno === null ? null : this.annotationsOf(this.openAnno);
     if (notes) layers.push({ rec: notes, id: guidOf(notes), counted: true });
-    this.idx = this.objectIndex.update(this.indexSource(layers, notes));
+    this.idx = this.objectIndex.update(this.indexSource(layers, notes, this.idxSpan));
     return this.idx;
   }
 
@@ -1656,7 +1733,7 @@ export class Model implements VwxDocument {
   }
 
   /** What the object index is built from: the drawing's records, with `layers` walked as its layers; `notes` (open viewport annotations) are left off their sheet. */
-  private indexSource(layers: IndexSource["layers"], notes: Rec | null): IndexSource {
+  private indexSource(layers: IndexSource["layers"], notes: Rec | null, changed: IndexSource["changed"] = null): IndexSource {
     const visitor = (layer: Rec, layerId: string, add: AddObject) => {
       // drawsPlan's answers for this walk (meshShowsInPlan)
       const drawn = new Map<Rec, boolean>();
@@ -1755,7 +1832,7 @@ export class Model implements VwxDocument {
       };
       return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top);
     };
-    return { recs: this.recs, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, visitor };
+    return { recs: this.recs, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor };
   }
 
   /** A dimension's facts for the DXF writer's DIMENSION (linear, angular, radius or diameter, by its kind), or null for any other object. */

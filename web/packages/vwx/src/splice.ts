@@ -17,6 +17,61 @@ export interface Splice {
   readonly add: number;
 }
 
+/** Where two lists differ: the same items before `s`, and after `eb` in the first and `ea` in the second (as many). */
+export interface Span {
+  readonly s: number;
+  readonly eb: number;
+  readonly ea: number;
+}
+
+/**
+ * Where `before` and `after` differ: their longest common start, then the longest common end of the rest, so the items
+ * [s, eb) of `before` became [s, ea) of `after`. `within`, when known, is a Span they can differ in (the same items
+ * outside it): only from its edges is looked, and the answer is the same.
+ */
+export function changedSpan<T>(before: readonly T[], after: readonly T[], within?: Span | null): Span {
+  const n = Math.min(before.length, after.length);
+  let s = within ? Math.min(within.s, n) : 0;
+  while (s < n && before[s] === after[s]) s++;
+  let eb = before.length;
+  let ea = after.length;
+  if (within) {
+    // the ends from `within`'s on are the same; looking from the ends stops at `s`
+    const same = before.length - within.eb;
+    if (same >= n - s) {
+      eb -= n - s;
+      ea -= n - s;
+      return { s, eb, ea };
+    }
+    eb = within.eb;
+    ea = within.ea;
+  }
+  while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
+    eb--;
+    ea--;
+  }
+  return { s, eb, ea };
+}
+
+/** The Span `runs` (in order, each where it starts before any applies) change in a list of `n` items. */
+export function spanOfRuns(runs: readonly Splice[], n: number): Span {
+  if (!runs.length) return { s: n, eb: n, ea: n };
+  let net = 0;
+  for (const r of runs) net += r.add - r.del;
+  const last = runs[runs.length - 1];
+  const eb = last.start + last.del;
+  return { s: runs[0].start, eb, ea: eb + net };
+}
+
+/** A Span for two changes one after the other: `a` from a first list to a second, `b` from the second to a third. */
+export function joinSpans(a: Span, b: Span): Span {
+  if (a.s >= a.eb && a.s >= a.ea) return b;
+  if (b.s >= b.eb && b.s >= b.ea) return a;
+  // past `end` in the second list, the first is moved along by a's difference and the third by b's
+  const end = Math.max(a.ea, b.eb);
+  return { s: Math.min(a.s, b.s), eb: end - a.ea + a.eb, ea: end - b.eb + b.ea };
+}
+
 /** `del` records from `start` replaced by the records `add`. */
 export interface Run<T> {
   readonly start: number;

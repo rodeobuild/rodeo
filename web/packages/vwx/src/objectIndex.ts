@@ -11,6 +11,7 @@
 // patched. Anything else is indexed whole, as before.
 
 import type { Rec } from "./records.ts";
+import { changedSpan, type Span } from "./splice.ts";
 import type { ObjectInfo } from "./types.ts";
 
 export interface Index {
@@ -43,6 +44,13 @@ export interface IndexSource {
   readonly layers: readonly { readonly rec: Rec; readonly id: string; readonly counted: boolean }[];
   /** the objects directly on a layer */
   kids(layer: Rec): readonly Rec[];
+  /** kids(layer) of those at the records [from, to); null unless which children are objects is settled before `stable` */
+  kidsIn?(layer: Rec, from: number, to: number, stable: number): readonly Rec[] | null;
+  /**
+   * Where `to` (these records) can differ from `from`: outside [s, eb) of `from` and [s, ea) of `to` the records are
+   * the same and hang where they hung. Null when not known.
+   */
+  readonly changed?: (Span & { readonly from: readonly Rec[]; readonly to: readonly Rec[] }) | null;
   /** what indexes an object directly on `layer`, with everything it holds, through `add` */
   visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec) => void;
 }
@@ -192,16 +200,10 @@ export class ObjectIndex {
     if (this.bail || src.header !== prev.header || src.context !== prev.context || src.layers.length !== prev.layers.length) return null;
     const before = prev.recs;
     const after = src.recs;
+    // where the records and the tree can have changed, when the source knows
+    const known = src.changed && src.changed.from === before && src.changed.to === after ? src.changed : null;
     // the records that changed: [s, eb) before, [s, ea) after
-    const n = Math.min(before.length, after.length);
-    let s = 0;
-    while (s < n && before[s] === after[s]) s++;
-    let eb = before.length;
-    let ea = after.length;
-    while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
-      eb--;
-      ea--;
-    }
+    const { s, eb, ea } = changedSpan(before, after, known);
     const delta = ea - eb;
     const changed = eb > s || ea > s;
     // the one layer whose objects held and hold every changed record (an open definition is not one)
@@ -237,7 +239,7 @@ export class ObjectIndex {
       let next: Layer | null;
       if (k === at) {
         if (start !== p.start || end !== p.end + delta || Math.max(ea - 1, s) > end) return null;
-        next = this.patchLayer(p, l, src, idx, recheck, s, ea, delta);
+        next = this.patchLayer(p, l, src, idx, recheck, s, ea, delta, known);
       } else {
         // wholly before the change, or wholly after it
         const shift = p.start >= eb && changed ? delta : 0;
@@ -253,7 +255,10 @@ export class ObjectIndex {
 
   /**
    * Layer `p` after an edit to the records [s, ea) (as they now are) inside it, which moved what
-   * follows by `delta`: the top-level objects on either side keep their objects.
+   * follows by `delta`: the top-level objects on either side keep their objects. With `known`
+   * (IndexSource.changed), only the objects around it are looked at: those wholly before `s` are
+   * the old ones (found in the old runs), and so are those from where the records hang as they
+   * hung (known.eb), moved along; the objects between are found among the layer's children.
    */
   private patchLayer(
     p: Layer,
@@ -264,53 +269,97 @@ export class ObjectIndex {
     s: number,
     ea: number,
     delta: number,
+    known: Span | null,
   ): Layer | null {
     const start = p.start;
-    const kids = src.kids(l.rec);
     const runs = p.runs;
     const m = runs.length / 3;
-    // the objects before the change, as they were
+    // the layer's objects now: the first `a` as they were, then `nk` of `kids` from `ko`, then the old ones from `tail`
+    // on, moved along
     let a = 0;
-    for (; a < kids.length && a < m; a++) {
-      const c = kids[a];
-      const e = lastOf(c);
-      if (e >= s || runs[3 * a] !== c.index - start || runs[3 * a + 1] !== e - start) break;
+    let tail = m;
+    let kids: readonly Rec[] | null = null;
+    let ko = 0;
+    if (known && src.kidsIn) {
+      // the objects wholly before s
+      let hi = m;
+      while (a < hi) {
+        const mid = (a + hi) >>> 1;
+        if (runs[3 * mid + 1] + start < s) a = mid + 1;
+        else hi = mid;
+      }
+      // and from where the records hang as they hung
+      tail = a;
+      hi = m;
+      while (tail < hi) {
+        const mid = (tail + hi) >>> 1;
+        if (runs[3 * mid] + start < known.eb) tail = mid + 1;
+        else hi = mid;
+      }
+      // the last before s ends where it ended (a record put in after it could hang in it), and those after are past the change
+      const last = a > 0 ? src.recs[runs[3 * (a - 1)] + start] : null;
+      if ((!last || lastOf(last) === runs[3 * (a - 1) + 1] + start) && (tail === m || runs[3 * tail] + start + delta >= ea)) {
+        kids = src.kidsIn(l.rec, last ? runs[3 * (a - 1) + 1] + start + 1 : start + 1, tail < m ? runs[3 * tail] + start + delta : Infinity, s);
+      }
     }
-    // and after it, moved along
-    let b = 0;
-    for (; b < kids.length - a && b < m - a; b++) {
-      const c = kids[kids.length - 1 - b];
+    if (!kids) {
+      const all = src.kids(l.rec);
+      // the objects before the change, as they were
+      a = 0;
+      for (; a < all.length && a < m; a++) {
+        const c = all[a];
+        const e = lastOf(c);
+        if (e >= s || runs[3 * a] !== c.index - start || runs[3 * a + 1] !== e - start) break;
+      }
+      tail = m;
+      kids = all;
+      ko = a;
+    }
+    const nk = kids.length - ko;
+    const count = a + nk + (m - tail);
+    // where object k (from a on) starts and ends now
+    const startOf = (k: number): number => (k < a + nk ? kids[ko + k - a].index : runs[3 * (tail + k - a - nk)] + start + delta);
+    const endOf = (k: number): number => (k < a + nk ? lastOf(kids[ko + k - a]) : runs[3 * (tail + k - a - nk) + 1] + start + delta);
+    // and after it, moved along (those from `tail` on are)
+    let b = m - tail;
+    for (; b < count - a && b < m - a; b++) {
+      const c = kids[ko + count - 1 - b - a];
       const r = 3 * (m - 1 - b);
       if (c.index < ea || runs[r] + delta !== c.index - start || runs[r + 1] + delta !== lastOf(c) - start) break;
     }
     // every changed record is, and was, in the objects between: not the layer's own (its aux data)
     const eb = ea - delta;
-    if (ea > s && (a >= kids.length - b || s < kids[a].index || ea - 1 > lastOf(kids[kids.length - b - 1]))) return null;
+    if (ea > s && (a >= count - b || s < startOf(a) || ea - 1 > endOf(count - b - 1))) return null;
     if (eb > s && (a >= m - b || s < runs[3 * a] + start || eb - 1 > runs[3 * (m - b - 1) + 1] + start)) return null;
     const from = a < m ? runs[3 * a + 2] : p.list.length;
     const to = b > 0 ? runs[3 * (m - b) + 2] : p.list.length;
     for (let i = from; i < to; i++) this.drop(p.list[i], idx, l.counted, recheck);
     const mid: ObjectInfo[] = [];
     const visit = src.visitor(l.rec, l.id, this.adder(idx, mid, l.counted, recheck));
-    const out = new Int32Array(kids.length * 3);
+    const out = new Int32Array(count * 3);
     out.set(runs.subarray(0, 3 * a));
-    for (let k = a; k < kids.length - b; k++) {
-      const c = kids[k];
+    for (let k = a; k < count - b; k++) {
+      const c = kids[ko + k - a];
       out[3 * k] = c.index - start;
       out[3 * k + 1] = lastOf(c) - start;
       out[3 * k + 2] = from + mid.length;
       visit(c);
     }
     const moved = from + mid.length - to;
-    for (let t = 0; t < b; t++) {
-      const r = 3 * (m - b + t);
-      const w = 3 * (kids.length - b + t);
-      out[w] = runs[r] + delta;
-      out[w + 1] = runs[r + 1] + delta;
-      out[w + 2] = runs[r + 2] + moved;
+    if (delta === 0 && moved === 0) out.set(runs.subarray(3 * (m - b)), 3 * (count - b));
+    else {
+      for (let t = 0; t < b; t++) {
+        const r = 3 * (m - b + t);
+        const w = 3 * (count - b + t);
+        out[w] = runs[r] + delta;
+        out[w + 1] = runs[r + 1] + delta;
+        out[w + 2] = runs[r + 2] + moved;
+      }
     }
     const list = from === 0 && to === p.list.length ? mid : p.list.slice(0, from).concat(mid, p.list.slice(to));
-    return { id: p.id, start, end: p.end + delta, list, shown: this.shownOf(list), runs: out };
+    // a layer with no unlisted objects has none now unless one is among those just indexed
+    const shown = p.shown === p.list && !mid.some((o) => this.unlisted.has(o)) ? list : this.shownOf(list);
+    return { id: p.id, start, end: p.end + delta, list, shown, runs: out };
   }
 
   /** `list` less its unlisted objects; `list` itself when it has none, as nearly every layer has. */
