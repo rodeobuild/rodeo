@@ -156,7 +156,7 @@ for (const [name, slot, ops] of slots) {
 }
 
 {
-  // one mesh of 9 numbers: under the 20,000-number and 1,000-mesh floors (the bytes: gltfWriteWasm.check.ts)
+  // one mesh of 9 numbers: under the 400,000-number and 1,000-mesh floors (the bytes: gltfWriteWasm.check.ts)
   const module = await compiled("gltf");
   await gltfWasm.use(module);
   check(!moduleWritesGlb(9, 1) && !gltfWasm.hot(6), "gltf: one mesh of 9 numbers is left to the TypeScript while the module is cold");

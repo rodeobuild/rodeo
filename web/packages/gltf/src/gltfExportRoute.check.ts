@@ -206,12 +206,14 @@ for (const file of samples) {
   await time(file.slice(ROOT.length + 1), { file });
 }
 
-// made-up scenes: 1 to 10,000 small meshes (a triangle, four), meshes of 1,024 to 8,192 numbers, and a few big scenes
+// made-up scenes: 1 to 10,000 small meshes (a triangle, four), meshes of 1,024 to 8,192 numbers (among them the shapes
+// that lose the unwarmed first call in Chromium: 10 of 2,048 and 4,096, 100 of 1,024 and 3,000), and a few big scenes
 const MADE: [number, number][] = [
   [1, 9], [10, 9], [100, 9], [300, 9], [500, 9], [1000, 9], [10_000, 9],
   [1, 36], [10, 36], [100, 36], [500, 36], [10_000, 36],
   [1, 1024], [3, 1024], [10, 1024], [100, 1024],
   [1, 2048], [10, 2048], [300, 2048], [1000, 2048],
+  [10, 4096], [100, 3000], [100, 4096], [1, 409_600],
   [3, 8192], [100, 8192], [1000, 4096],
   [2, 500_000], [10, 300_000], [4, 2_500_000],
 ];

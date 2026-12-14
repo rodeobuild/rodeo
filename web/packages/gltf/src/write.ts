@@ -20,9 +20,15 @@ import { wasm } from "./wasm.ts";
 /**
  * The gate on a module nothing has warmed: a scene of MODULE_GLB_MIN_FLOATS numbers or more (three floats a corner, nine
  * a triangle), or of MODULE_GLB_MIN_MESHES meshes or more. A fresh instance's first call pays for compiling the code it
- * reaches (about 1.5 to 2 ms: V8 compiles a module's functions as they are first called), which the TypeScript's whole
- * first call on a small scene is less than; it makes up for it from these sizes. Measured in fresh Node processes
- * (gltfExportRoute.check.ts, 2026-12-14).
+ * reaches (about 1.5 to 2 ms in Node, 2.2 in Chromium: V8 compiles a module's functions as they are first called), which
+ * the TypeScript's whole first call on a smaller scene is less than. Measured in fresh Node processes
+ * (gltfExportRoute.check.ts) and in fresh headless Chromium 156 pages (2026-12-14: each first call the median of 15
+ * pages, the two sides taken in turn, a win counted only where it is clear of the 0.1 ms timer): in Chromium the module
+ * still loses at 10 meshes of 2,048 numbers (2.2 ms against 1.5) and 10 of 4,096 (2.4 against 1.8), is level at 100 of
+ * 1,024, 100 of 2,048 and 100 of 3,000 (300,000 numbers), and wins every shape tried from 400,000 numbers (1 mesh of
+ * 409,600: 4.1 against 5.4; 100 of 4,096: 4.9 against 5.5; 800 of 512: 6.4 against 7.5) and from 1,000 meshes (1,000 of
+ * 9 numbers: 3.9 against 4.5). Node wins from far smaller scenes, so Chromium sets the floor (it was 20,000 numbers,
+ * measured in Node alone).
  *
  * Once operation 6 has run on the module (`wasm.warm(6)`: the editor warms gltf.wasm when the File menu's Export submenu
  * opens or an export starts, or after a .glb was opened, web/src/app/formatWarm.ts) its code is compiled, and every scene
@@ -30,7 +36,7 @@ import { wasm } from "./wasm.ts";
  * editor's warming does). A scene of no meshes stays in TypeScript: its few bytes are written faster than they cross.
  * gltfExportRoute.check.ts times all three states.
  */
-export const MODULE_GLB_MIN_FLOATS = 20_000;
+export const MODULE_GLB_MIN_FLOATS = 400_000;
 export const MODULE_GLB_MIN_MESHES = 1000;
 
 // the module's warm-up (format's WasmSlot.warmWith): a made-up scene of two layers, a box's two faces in an opaque colour
