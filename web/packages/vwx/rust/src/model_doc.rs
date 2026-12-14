@@ -94,6 +94,9 @@ pub struct DocMemo {
     pub placements: std::cell::OnceCell<Result<Vec<(usize, f64)>, String>>,
     /// the line types, hatches, gradients and fonts the writers' gathers read (model_gather.rs's tables)
     pub tables: std::cell::OnceCell<Result<std::rc::Rc<crate::model_gather::Tables>, String>>,
+    /// layers() and classes() as the writers' gathers read them, with no counts (model_gather.rs's lists)
+    #[allow(clippy::type_complexity)]
+    pub lists: std::cell::OnceCell<Result<std::rc::Rc<(Vec<Value>, Vec<Value>)>, String>>,
     /// every object's place in the object index by id, with the index it was made from (pdf_write/gather.rs's ObjectIds)
     pub object_ids: std::cell::RefCell<Option<std::rc::Rc<crate::pdf_write::gather::ObjectIds>>>,
 }

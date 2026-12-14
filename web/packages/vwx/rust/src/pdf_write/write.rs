@@ -377,40 +377,96 @@ pub(crate) fn write_parts(pages: Vec<Page>, images: Vec<Image>, title: &str, ver
     objects.push(Obj::Text(format!("<< /Producer (Rodeo){title_entry} >>")));
     let info_id = objects.len();
 
-    let mut out: Vec<u8> = Vec::new();
-    out.extend_from_slice(format!("%PDF-{version}\n%").as_bytes());
+    // the file sized once (each object, its frame and its xref line), and written with no text made per object
+    let size: usize = objects
+        .iter()
+        .map(|o| match o {
+            Obj::Text(t) => t.len() + 40,
+            Obj::Dict(d, b) => d.len() + b.len() + 80,
+            Obj::Data(b) => b.len() + 80,
+        })
+        .sum::<usize>()
+        + 20 * objects.len()
+        + 200;
+    let mut out: Vec<u8> = Vec::with_capacity(size);
+    out.extend_from_slice(b"%PDF-");
+    out.extend_from_slice(version.as_bytes());
+    out.extend_from_slice(b"\n%");
     out.extend_from_slice(&[0xe2, 0xe3, 0xcf, 0xd3]);
     out.extend_from_slice(b"\n");
     let mut offsets: Vec<usize> = Vec::with_capacity(objects.len().min(1 << 16));
     for (i, obj) in objects.iter().enumerate() {
         offsets.push(out.len());
+        push_int(&mut out, i + 1);
+        out.extend_from_slice(b" 0 obj\n");
         match obj {
-            Obj::Text(s) => out.extend_from_slice(format!("{} 0 obj\n{}\nendobj\n", i + 1, s).as_bytes()),
+            Obj::Text(t) => {
+                out.extend_from_slice(t.as_bytes());
+                out.extend_from_slice(b"\nendobj\n");
+            }
             Obj::Dict(dict, bytes) => {
-                out.extend_from_slice(format!("{} 0 obj\n<< {} /Length {} >>\nstream\n", i + 1, dict, bytes.len()).as_bytes());
+                out.extend_from_slice(b"<< ");
+                out.extend_from_slice(dict.as_bytes());
+                out.extend_from_slice(b" /Length ");
+                push_int(&mut out, bytes.len());
+                out.extend_from_slice(b" >>\nstream\n");
                 out.extend_from_slice(bytes);
                 out.extend_from_slice(b"\nendstream\nendobj\n");
             }
             Obj::Data(bytes) => {
-                out.extend_from_slice(format!("{} 0 obj\n<< /Length {} >>\nstream\n", i + 1, bytes.len()).as_bytes());
+                out.extend_from_slice(b"<< /Length ");
+                push_int(&mut out, bytes.len());
+                out.extend_from_slice(b" >>\nstream\n");
                 out.extend_from_slice(bytes);
                 out.extend_from_slice(b"\nendstream\nendobj\n");
             }
         }
     }
     let xref = out.len();
-    let mut table = format!("xref\n0 {}\n0000000000 65535 f \n", objects.len() + 1);
-    for off in &offsets {
-        table.push_str(&format!("{:010} 00000 n \n", off));
+    out.extend_from_slice(b"xref\n0 ");
+    push_int(&mut out, objects.len() + 1);
+    out.extend_from_slice(b"\n0000000000 65535 f \n");
+    for &off in &offsets {
+        // {:010}: the offset in ten digits, zero-padded (wider when it doesn't fit, as format! gives)
+        let mut digits = [b'0'; 20];
+        let mut n = off;
+        let mut at = digits.len();
+        loop {
+            at -= 1;
+            digits[at] = b'0' + (n % 10) as u8;
+            n /= 10;
+            if n == 0 {
+                break;
+            }
+        }
+        let from = at.min(digits.len() - 10);
+        out.extend_from_slice(&digits[from..]);
+        out.extend_from_slice(b" 00000 n \n");
     }
-    table.push_str(&format!(
-        "trailer\n<< /Size {} /Root 1 0 R /Info {} 0 R >>\nstartxref\n{}\n%%EOF\n",
-        objects.len() + 1,
-        info_id,
-        xref
-    ));
-    out.extend_from_slice(table.as_bytes());
+    out.extend_from_slice(b"trailer\n<< /Size ");
+    push_int(&mut out, objects.len() + 1);
+    out.extend_from_slice(b" /Root 1 0 R /Info ");
+    push_int(&mut out, info_id);
+    out.extend_from_slice(b" 0 R >>\nstartxref\n");
+    push_int(&mut out, xref);
+    out.extend_from_slice(b"\n%%EOF\n");
     Ok(out)
+}
+
+/// A count's decimal digits appended to `out` (as `{}` writes a usize).
+fn push_int(out: &mut Vec<u8>, n: usize) {
+    let mut digits = [0u8; 20];
+    let mut n = n;
+    let mut at = digits.len();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    out.extend_from_slice(&digits[at..]);
 }
 
 /// An optional content group's object number as the file writes it (`undefined` when there is none, as JavaScript reads it).

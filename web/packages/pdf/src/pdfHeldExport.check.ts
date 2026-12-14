@@ -206,9 +206,13 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
     s.setClassVisibility(cls.index, "grayed");
     if (exportPdfHeld(doc, {}) !== null) fail("the route: a drawing whose index the patch can't follow went to the module");
   }
+  // a small drawing goes to the module too once its index is built (no size gate), the TypeScript's bytes
   const small = madeUp(12, 20).doc as Model;
   exportPdfHeld(small, {}, true);
-  if (exportPdfHeld(small, {}) !== null) fail("the route: a drawing under HELD_MIN_OBJECTS went to the module");
+  const smallHeld = exportPdfHeld(small, {});
+  const smallWant = viaTs(small, {});
+  if (smallHeld === null) fail("the route: a drawing of 20 objects with its index built stayed in TypeScript");
+  else if ("error" in smallWant || differ(smallWant.bytes, smallHeld)) fail("the route: a small drawing's export differs");
   console.log(`${failures === before ? "ok  " : "FAIL"} the route: cold, warm, edited and small drawings`);
 }
 
@@ -225,7 +229,10 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   else if ("error" in want || differ(want.bytes, first) || JSON.stringify(notes) !== JSON.stringify(want.notes)) fail("warmExportPdf: the first export after it differs from the TypeScript's");
   const small = madeUp(14, 20).doc as Model;
   warmExportPdf(small);
-  if (exportPdfHeld(small, {}) !== null) fail("warmExportPdf: a drawing under HELD_MIN_OBJECTS went to the module");
+  const smallFirst = exportPdfHeld(small, {});
+  const smallWant = viaTs(small, {});
+  if (smallFirst === null) fail("warmExportPdf: a readied drawing of 20 objects stayed in TypeScript");
+  else if ("error" in smallWant || differ(smallWant.bytes, smallFirst)) fail("warmExportPdf: a small drawing's first export differs");
   console.log(`${failures === before ? "ok  " : "FAIL"} warmExportPdf: readied and small drawings`);
 }
 

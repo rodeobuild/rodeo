@@ -50,6 +50,7 @@ Code: `web/packages/eps/src/write.ts` (`pageEps`, the header lines); `web/packag
 - [ ] ⬜ **`%%DocumentFonts`, `%%IncludeResource`, `%%BeginFeature`** — DSC 3.0 — Rodeo: — — not written; the fonts are named only in the needed-resources line
 - [ ] 🟠 **`%%BoundingBox: (atend)`** — DSC 2.0/3.0 — Rodeo: reads — the reader takes the box written after `%%Trailer` (gnuplot's `zero_bb_trailer.eps`, box 0 0 460 352), and warns when there is none; not written by Rodeo. The wasm Ghostscript does not take that box: it renders the file at letter size (612 × 792), so the reader and Ghostscript disagree on this file
 - [ ] 🟠 **Illustrator's client comments** (`%ADOBeginClientInjection`, `%ADO_DSC_Encoding`, `%AI8_CreatorVersion`, `%%DocumentData: Clean7Bit`) — Adobe — Rodeo: reads — the reader keeps no comment except the DSC ones it names; the public Illustrator 16.0 files carry them (`illuCS6_preview.eps`)
+- **No size gate on the held export (2026-12-14).** The Export EPSF page (vwx op 1116) goes to vwx.wasm for any drawing with objects once warmed (was 300 objects or more): the first export after the warm-up is 3 to 40 times faster than the TypeScript's on the public samples of 1 to 137 objects, and warm the module is faster from 7 objects (see RUST-COVERAGE.md). On the 1-object sample it is level warm.
 
 ### Page setup
 

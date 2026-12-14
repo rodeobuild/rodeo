@@ -803,8 +803,6 @@ const EXPORT_SVG_OP = 1114;
 const EXPORT_DXF_OP = 1115;
 /** pdf_write/gather.rs's layersPage operation (the pdf package's layersPage, the Export EPSF and metafile page, on a held drawing). */
 const LAYERS_PAGE_OP = 1116;
-/** model_index.rs's operation 1092: the held drawing's object index built (and kept), its counts given back. */
-const BUILD_INDEX_OP = 1092;
 /**
  * The worksheet bytes per record of the drawing below which recalculateWorksheets stays in the TypeScript: the module's
  * fixed cost after an edit is reading the drawing's records again (its Doc, about 50 ns a record), the TypeScript's
@@ -2337,7 +2335,9 @@ export class Model implements VwxDocument {
     if (typeof units !== "string" || !wasm.inUse()) return;
     const held = this.heldMirror();
     if (!held) return;
-    if (kind === "pdf") wasm.call(BUILD_INDEX_OP, [held.id, units] as never);
+    // PDF: one export made and dropped, which builds the index and compiles the writer's code (a first export of 1 to 137
+    // objects took 3 to 8 ms after the index alone, against 0.01 to 0.9 warm)
+    if (kind === "pdf") wasm.call(EXPORT_PDF_OP, [held.id, units, { version: "1.6" }] as never);
     // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
     // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
     else if (kind === "dxf") wasm.call(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames() }, false] as never);

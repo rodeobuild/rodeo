@@ -228,9 +228,12 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
     s.setClassVisibility(cls.index, "grayed");
     if (layersPageHeld(doc, ids, 1) !== undefined) fail("the route: a drawing whose index the patch can't follow went to the module");
   }
+  // a small drawing goes to the module too once warmed (no size gate), the TypeScript's page
   const small = madeUpSession(12, 20);
-  warmExportPdf(small.doc as Model);
-  if (layersPageHeld(small.doc as Model, small.doc.layers().map((l) => l.id), 1) !== undefined) fail("the route: a drawing under 300 objects went to the module");
+  const smallIds = small.doc.layers().map((l) => l.id);
+  warmLayersPage(small.doc as Model);
+  if (layersPageHeld(small.doc as Model, smallIds, 1) === undefined) fail("the route: a warmed drawing of 20 objects stayed in TypeScript");
+  else if (pageDiff(layersPage(tsOnly(small.doc as Model), smallIds, 1), layersPage(small.doc as Model, smallIds, 1)) !== null) fail("the route: a small drawing's page differs");
   console.log(`${failures === before ? "ok  " : "FAIL"} the route: cold, warmed, edited and small drawings`);
 }
 

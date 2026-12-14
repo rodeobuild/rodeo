@@ -228,19 +228,12 @@ fn entry_of(
 /// gatherSvg(doc, layerIds) from the held drawing.
 fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
     let index = index_of(doc, Some(units));
-    let layers = match model_gather::layers(doc, &Value::Map(Vec::new()))? {
-        Value::Arr(a) => a,
-        _ => return Err(handed("the layers are not a list")),
-    };
+    let lists = model_gather::lists(doc).map_err(|e| if e.contains("to_typescript") { e } else { handed("the layers or classes are not a list") })?;
+    let (layers, all_classes) = (&lists.0, &lists.1);
     let mut classes: NumMap<Class> = NumMap::default();
-    match model_gather::classes(doc, &Value::Map(Vec::new()))? {
-        Value::Arr(list) => {
-            for c in &list {
-                // new Map(classes.map(c => [c.index, c])): the last class under an index wins
-                classes.insert(js::map_key(num(c.get("index"))), Class { visibility: opt_str(c.get("visibility")), name: opt_str(c.get("name")) });
-            }
-        }
-        _ => return Err(handed("the classes are not a list")),
+    for c in all_classes {
+        // new Map(classes.map(c => [c.index, c])): the last class under an index wins
+        classes.insert(js::map_key(num(c.get("index"))), Class { visibility: opt_str(c.get("visibility")), name: opt_str(c.get("name")) });
     }
     let class_of = |k: f64| classes.get(&js::map_key(k));
     let vis_of = |k: f64| class_of(k).and_then(|c| c.visibility.clone());

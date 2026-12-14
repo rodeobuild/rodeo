@@ -317,11 +317,15 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
 /** A document whose module can write the SVG itself (the vwx package's Model). */
 interface HoldsSvg {
   exportSvgHeld(layerIds: readonly string[], warmOnly: boolean): string[] | null;
-  warmHeldExport(kind: "pdf" | "svg"): void;
+  warmHeldExport(kind: "pdf" | "svg" | "page" | "dxf"): void;
 }
 
-/** The fewest objects a drawing has for exportSvgParts to go to its module (svgHeldExport.check.ts measures it). */
-export const SVG_HELD_MIN_OBJECTS = 300;
+/**
+ * The fewest objects a drawing has for exportSvgParts to go to its module: any drawing with something in it. Warmed,
+ * the module is faster at every size measured (svgHeldExport.check.ts; from 1 object, 0.0025 against 0.0028 ms warm and
+ * 0.07 to 0.12 against 0.96 on the first export), so there is no size gate; a drawing with no objects has nothing for it.
+ */
+export const SVG_HELD_MIN_OBJECTS = 1;
 
 /** Whether `doc` has SVG_HELD_MIN_OBJECTS objects, counted over its layers until it has. */
 function bigEnoughToHold(doc: VwxDocument): boolean {

@@ -360,11 +360,13 @@ export function warmLayersPage(doc: VwxDocument): void {
 }
 
 /**
- * The fewest objects a drawing has for exportPdf to go to the module: below it the TypeScript is as fast or faster
- * (measured in pdfHeldExport.check.ts: 1.03 to 2.4 times faster in the module from 300 objects, up to 0.01 ms slower
- * under 50).
+ * The fewest objects a drawing has for exportPdf and layersPage to go to the module: any drawing with something in it.
+ * Warmed (warmExportPdf, warmLayersPage), the module is faster from the first export at every size measured: the
+ * public samples of 1 to 137 objects 0.15 to 1.0 ms against the TypeScript's 1.2 to 13.3 on the first export, and
+ * 1.4 to 1.6 times faster warm from 54 objects; made-up drawings 1.03 to 2.4 times from 300. A drawing with no
+ * objects has nothing for the module to do.
  */
-const HELD_MIN_OBJECTS = 300;
+const HELD_MIN_OBJECTS = 1;
 
 /**
  * exportPdf made in one call by vwx.wasm from its own copy of the drawing (rust/src/pdf_write/gather.rs): the same

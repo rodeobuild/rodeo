@@ -261,6 +261,11 @@ fn sniff_mime(b: &[u8]) -> &'static str {
 
 /// codecs' joinParts(lines, ""): pieces of about PART_CHARS units, a line never split.
 pub fn join_parts(lines: &[String]) -> Vec<String> {
+    // a text of fewer bytes than a part's UTF-16 units is one part (a unit takes a byte or more), so its units aren't counted
+    let bytes: usize = lines.iter().map(|l| l.len()).sum();
+    if bytes < PART_CHARS {
+        return if lines.is_empty() { Vec::new() } else { vec![lines.concat()] };
+    }
     let mut parts = Vec::new();
     let mut from = 0;
     let mut chars = 0usize;

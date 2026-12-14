@@ -187,10 +187,12 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
     s.setClassVisibility(cls.index, "grayed");
     if (exportSvgHeld(doc, ids) !== null) fail("the route: a drawing whose index the patch can't follow went to the module");
   }
+  // a small drawing goes to the module too once warmed (no size gate); one with no objects stays in TypeScript
   const small = madeUp(12, 20).doc as Model;
   warmExportSvg(small);
-  exportSvgHeld(small, designShown(small), true);
-  if (exportSvgHeld(small, designShown(small)) !== null) fail("the route: a drawing under SVG_HELD_MIN_OBJECTS went to the module");
+  const smallHeld = exportSvgHeld(small, designShown(small));
+  if (smallHeld === null) fail("the route: a warmed drawing of 20 objects stayed in TypeScript");
+  else if (smallHeld.join("") !== exportSvgPartsTs(small, designShown(small)).join("")) fail("the route: a small drawing's export differs");
   console.log(`${failures === before ? "ok  " : "FAIL"} the route: cold, warmed, edited and small drawings`);
 }
 

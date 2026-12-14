@@ -25,24 +25,27 @@ const SLOTS: usize = 0x100 - 0x20;
 /// Entries per ToUnicode bfchar block.
 const BLOCK: usize = 100;
 
-fn pair_map(pairs: &[u32]) -> HashMap<u32, f64> {
-    let mut m = HashMap::new();
+/// A width table by code point, as dense as its highest key (8482, the trade mark sign): NaN where the AFM names no
+/// glyph. A later pair under a key wins, as Map's set does.
+fn pair_table(pairs: &[u32]) -> Vec<f64> {
+    let top = pairs.iter().step_by(2).copied().max().unwrap_or(0) as usize;
+    let mut t = vec![f64::NAN; top + 1];
     let mut i = 0;
     while i + 1 < pairs.len() {
-        m.insert(pairs[i], pairs[i + 1] as f64);
+        t[pairs[i] as usize] = pairs[i + 1] as f64;
         i += 2;
     }
-    m
+    t
 }
 
-fn regular_widths() -> &'static HashMap<u32, f64> {
-    static M: OnceLock<HashMap<u32, f64>> = OnceLock::new();
-    M.get_or_init(|| pair_map(HELVETICA_WIDTH_PAIRS))
+fn regular_widths() -> &'static [f64] {
+    static M: OnceLock<Vec<f64>> = OnceLock::new();
+    M.get_or_init(|| pair_table(HELVETICA_WIDTH_PAIRS))
 }
 
-fn bold_widths() -> &'static HashMap<u32, f64> {
-    static M: OnceLock<HashMap<u32, f64>> = OnceLock::new();
-    M.get_or_init(|| pair_map(HELVETICA_BOLD_WIDTH_PAIRS))
+fn bold_widths() -> &'static [f64] {
+    static M: OnceLock<Vec<f64>> = OnceLock::new();
+    M.get_or_init(|| pair_table(HELVETICA_BOLD_WIDTH_PAIRS))
 }
 
 fn glyph_name_map() -> &'static HashMap<u32, &'static str> {
@@ -61,10 +64,10 @@ fn table_key(u: f64) -> Option<u32> {
 
 /// glyphWidth(u, isBold): Helvetica's (or Helvetica-Bold's) advance width of a Unicode character, in 1/1000 em.
 pub fn glyph_width(u: f64, is_bold: bool) -> f64 {
-    let map = if is_bold { bold_widths() } else { regular_widths() };
-    match table_key(u).and_then(|k| map.get(&k)) {
-        Some(w) => *w,
-        None => FALLBACK_WIDTH,
+    let table = if is_bold { bold_widths() } else { regular_widths() };
+    match table_key(u).and_then(|k| table.get(k as usize)) {
+        Some(w) if !w.is_nan() => *w,
+        _ => FALLBACK_WIDTH,
     }
 }
 
@@ -120,17 +123,6 @@ fn glyph_name(u: u32) -> String {
 
 fn hex4(u: u32) -> String {
     format!("{:04X}", u)
-}
-
-/// A PDF literal string's byte: the character itself when printable ASCII, else its octal escape (escapeByte).
-fn escape_byte(b: u32) -> String {
-    if b == 0x28 || b == 0x29 || b == 0x5c {
-        format!("\\{}", b as u8 as char)
-    } else if (0x20..0x7f).contains(&b) {
-        (b as u8 as char).to_string()
-    } else {
-        format!("\\{:03o}", b)
-    }
 }
 
 /// escape_byte(b) appended to `out`, for b up to 0xFF.
@@ -275,12 +267,54 @@ fn cjk_em(u: u32) -> f64 {
 
 /// One character of a line: its font, its bytes (without parentheses), its width in ems, its CJK kind if any.
 #[derive(Clone)]
-struct Unit {
-    font: String,
-    inner: String,
+struct Unit<'a> {
+    font: std::borrow::Cow<'a, str>,
+    inner: Esc,
     em: f64,
     cjk: Option<Cjk>,
     u: u32,
+}
+
+/// A unit's bytes in a PDF string, escaped (escape_byte of one or two bytes, at most 8 characters), kept inline.
+#[derive(Clone, Copy, Default)]
+struct Esc {
+    buf: [u8; 8],
+    len: u8,
+}
+
+impl Esc {
+    fn push(&mut self, b: u32) {
+        let mut put = |c: u8| {
+            self.buf[self.len as usize] = c;
+            self.len += 1;
+        };
+        if b == 0x28 || b == 0x29 || b == 0x5c {
+            put(b'\\');
+            put(b as u8);
+        } else if (0x20..0x7f).contains(&b) {
+            put(b as u8);
+        } else {
+            put(b'\\');
+            for shift in [6, 3, 0] {
+                put(b'0' + ((b >> shift) & 7) as u8);
+            }
+        }
+    }
+    fn one(b: u32) -> Esc {
+        let mut e = Esc::default();
+        e.push(b);
+        e
+    }
+    fn two(hi: u32, lo: u32) -> Esc {
+        let mut e = Esc::default();
+        e.push(hi);
+        e.push(lo);
+        e
+    }
+    fn as_str(&self) -> &str {
+        // only ASCII is pushed
+        std::str::from_utf8(&self.buf[..self.len as usize]).unwrap_or("")
+    }
 }
 
 /// A piece of a line set in one font (pdfText.ts's Piece): the font's resource name, its PDF string and its width.
@@ -339,8 +373,8 @@ fn is_bold(face: &str) -> bool {
     face == "F2" || face == "F4"
 }
 
-fn base_unit(face: &str, code: u32, u: u32) -> Unit {
-    Unit { font: face.to_string(), inner: escape_byte(code), em: glyph_width(u as f64, is_bold(face)) / 1000.0, cjk: None, u }
+fn base_unit(face: &str, code: u32, u: u32) -> Unit<'_> {
+    Unit { font: std::borrow::Cow::Borrowed(face), inner: Esc::one(code), em: glyph_width(u as f64, is_bold(face)) / 1000.0, cjk: None, u }
 }
 
 /// A ToUnicode CMap: each (code, Unicode) entry of `bytes` bytes (1 for a simple font, 2 for a CJK one).
@@ -453,12 +487,12 @@ impl PdfText {
                 // a CJK character: two bytes, the UTF-16 code the predefined CMap maps
                 let hi = (u >> 8) & 0xff;
                 let lo = u & 0xff;
-                units.push(Unit { font: String::new(), inner: escape_byte(hi) + &escape_byte(lo), em: cjk_em(u), cjk: Some(cjk), u });
+                units.push(Unit { font: std::borrow::Cow::Borrowed(""), inner: Esc::two(hi, lo), em: cjk_em(u), cjk: Some(cjk), u });
             } else if is_cjk_symbol(u) || symbol_glyph(u).is_some() {
-                units.push(Unit { font: String::new(), inner: String::new(), em: 0.0, cjk: Some(Cjk::Symbol), u });
+                units.push(Unit { font: std::borrow::Cow::Borrowed(""), inner: Esc::default(), em: 0.0, cjk: Some(Cjk::Symbol), u });
             } else if extra_capable(u) {
                 let (name, code) = self.slot_for(face, u);
-                units.push(Unit { font: name, inner: escape_byte(code), em: glyph_width(u as f64, is_bold(face)) / 1000.0, cjk: None, u });
+                units.push(Unit { font: std::borrow::Cow::Owned(name), inner: Esc::one(code), em: glyph_width(u as f64, is_bold(face)) / 1000.0, cjk: None, u });
             } else {
                 self.unwrit(&mut units, face, counted);
             }
@@ -507,7 +541,7 @@ impl PdfText {
         if counted {
             self.unwritten += 1;
         }
-        units.push(Unit { font: face.to_string(), inner: escape_byte(0x3f), em: glyph_width(63.0, is_bold(face)) / 1000.0, cjk: None, u: 0x3f });
+        units.push(Unit { font: std::borrow::Cow::Owned(face.to_string()), inner: Esc::one(0x3f), em: glyph_width(63.0, is_bold(face)) / 1000.0, cjk: None, u: 0x3f });
     }
 
     /// A symbol is set in Symbol when Symbol has it, unless its line has CJK text and its collection has it too;
@@ -521,14 +555,16 @@ impl PdfText {
             let u = units[i].u;
             let glyph = symbol_glyph(u);
             if let (Some((code, width)), false) = (glyph, cjk_line && is_cjk_symbol(u)) {
-                units[i] = Unit { font: SYMBOL_FONT.to_string(), inner: escape_byte(code), em: width as f64 / 1000.0, cjk: None, u };
+                units[i] = Unit { font: std::borrow::Cow::Borrowed(SYMBOL_FONT), inner: Esc::one(code), em: width as f64 / 1000.0, cjk: None, u };
                 if !self.symbols.contains(&u) {
                     self.symbols.push(u);
                 }
-                self.specs.insert(SYMBOL_FONT.to_string(), Spec::Symbol);
+                if !self.specs.contains_key(SYMBOL_FONT) {
+                    self.specs.insert(SYMBOL_FONT.to_string(), Spec::Symbol);
+                }
                 continue;
             }
-            units[i].inner = escape_byte((u >> 8) & 0xff) + &escape_byte(u & 0xff);
+            units[i].inner = Esc::two((u >> 8) & 0xff, u & 0xff);
             units[i].em = 1.0;
         }
     }
@@ -585,29 +621,40 @@ impl PdfText {
             } else {
                 Coll::JP
             };
-            units[i].font = coll.name().to_string();
+            units[i].font = std::borrow::Cow::Borrowed(coll.name());
             let u = units[i].u;
             self.add_cjk(coll, u);
-            self.specs.insert(coll.name().to_string(), Spec::Cid(coll));
+            if !self.specs.contains_key(coll.name()) {
+                self.specs.insert(coll.name().to_string(), Spec::Cid(coll));
+            }
         }
     }
 
     /// Joins neighbouring units in the same font into one piece each, and notes the fonts the page uses.
     fn merge(&mut self, units: Vec<Unit>) -> Vec<Piece> {
-        let mut out: Vec<(String, String, f64)> = Vec::new();
+        // each piece's bytes made whole as it goes: "(" then the units' bytes, ")" added at the end
+        let mut out: Vec<Piece> = Vec::new();
         for u in units {
             match out.last_mut() {
-                Some(last) if last.0 == u.font => {
-                    last.1.push_str(&u.inner);
-                    last.2 += u.em;
+                Some(last) if last.font == *u.font => {
+                    last.bytes.push_str(u.inner.as_str());
+                    last.em += u.em;
                 }
-                _ => out.push((u.font.clone(), u.inner.clone(), u.em)),
+                _ => {
+                    let mut bytes = String::with_capacity(16);
+                    bytes.push('(');
+                    bytes.push_str(u.inner.as_str());
+                    out.push(Piece { font: u.font.to_string(), bytes, em: u.em });
+                }
             }
-            if !is_base_font(&u.font) && !self.page.contains(&u.font) {
-                self.page.push(u.font.clone());
+            if !is_base_font(&u.font) && !self.page.iter().any(|f| *f == *u.font) {
+                self.page.push(u.font.to_string());
             }
         }
-        out.into_iter().map(|(font, inner, em)| Piece { font, bytes: format!("({inner})"), em }).collect()
+        for p in &mut out {
+            p.bytes.push(')');
+        }
+        out
     }
 
     /// The simple font and code that set a character of `face`: the first font of the face with it, else a free code in

@@ -171,6 +171,25 @@ pub struct Tables {
     pub fonts: Vec<String>,
 }
 
+/// layers() and classes() with no counts, made once for the Doc (a small drawing's export would otherwise spend most of
+/// its time making them again), for the writers' gathers (pdf_write/gather.rs, svg_held.rs).
+pub(crate) fn lists(doc: &Doc) -> R<std::rc::Rc<(Vec<Value>, Vec<Value>)>> {
+    doc.memo
+        .lists
+        .get_or_init(|| {
+            let layers = match layers(doc, &Value::Map(Vec::new()))? {
+                Value::Arr(a) => a,
+                _ => return Err("the layers are not a list".to_string()),
+            };
+            let classes = match classes(doc, &Value::Map(Vec::new()))? {
+                Value::Arr(a) => a,
+                _ => return Err("the classes are not a list".to_string()),
+            };
+            Ok(std::rc::Rc::new((layers, classes)))
+        })
+        .clone()
+}
+
 pub(crate) fn tables(doc: &Doc) -> R<std::rc::Rc<Tables>> {
     doc.memo
         .tables

@@ -867,22 +867,21 @@ fn view_spec(drawing: &Drawing, views: &mut Views, units: &str, layers: &[Value]
 /// The drawing's pages of the opts (gatherPages) and what they draw with (gatherDrawData).
 fn gather(doc: &Doc, units: &str, opts: &Opts) -> R<Input> {
     let index = index_of(doc, Some(units));
-    let layers = match model_gather::layers(doc, &Value::Map(Vec::new()))? {
-        Value::Arr(a) => a,
-        _ => return Err(handed("the layers are not a list")),
-    };
+    let lists = layer_lists(doc)?;
     let classes = visibility_classes(doc)?;
-    gather_with(doc, &index, &layers, &classes, units, opts)
+    gather_with(doc, &index, &lists.0, &classes, units, opts)
+}
+
+/// The layers and classes as the writers' gathers read them (model_gather.rs's lists, made once for the Doc).
+fn layer_lists(doc: &Doc) -> R<Rc<(Vec<Value>, Vec<Value>)>> {
+    model_gather::lists(doc).map_err(|e| if e.contains("to_typescript") { e } else { handed("the layers or classes are not a list") })
 }
 
 /// The visibility of each class, by index (a class without one is not listed, as the drawing's looks read it).
 fn visibility_classes(doc: &Doc) -> R<HashMap<u64, String>> {
-    let class_list = match model_gather::classes(doc, &Value::Map(Vec::new()))? {
-        Value::Arr(a) => a,
-        _ => return Err(handed("the classes are not a list")),
-    };
+    let lists = layer_lists(doc)?;
     let mut classes: HashMap<u64, String> = HashMap::new();
-    for c in &class_list {
+    for c in &lists.1 {
         if let Some(v) = str_of(c.get("visibility")) {
             classes.insert(js::map_key(num(c.get("index"))), v.to_string());
         }
@@ -1047,10 +1046,8 @@ fn export(doc: &Doc, units: &str, opts: &Opts) -> R<Value> {
 /// CN. Null when nothing is drawn; the page's pictures and extra fonts come back as the TypeScript's do.
 fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64) -> R<Value> {
     let index = index_of(doc, Some(units));
-    let layers = match model_gather::layers(doc, &Value::Map(Vec::new()))? {
-        Value::Arr(a) => a,
-        _ => return Err(handed("the layers are not a list")),
-    };
+    let lists = layer_lists(doc)?;
+    let layers = &lists.0;
     let classes = visibility_classes(doc)?;
     let drawing = drawing_of(doc, &index)?;
     let mut views = Views::new(doc)?;
