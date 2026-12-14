@@ -262,7 +262,12 @@ pub fn push_num(out: &mut String, x: f64) {
         let (d, e10) = ryu::shortest(a);
         len = layout(&mut buf, d, e10);
     }
-    let negative = x < 0.0; // -0 is written "0"
+    emit(out, &mut buf, len, x < 0.0); // -0 is written "0"
+}
+
+/// The text at 1 (`len` bytes, at most 31) appended to `out`, with '-' before it when `negative`.
+#[inline(always)]
+fn emit(out: &mut String, buf: &mut Buf, len: usize, negative: bool) {
     buf[0] = b'-';
     let text: &[u8; 32] = if negative {
         buf[..32].try_into().unwrap_or(&[0; 32])
@@ -270,4 +275,23 @@ pub fn push_num(out: &mut String, x: f64) {
         buf[1..33].try_into().unwrap_or(&[0; 32])
     };
     crate::wasm::push_ascii(out, text, len + negative as usize);
+}
+
+/// n × 10^-places (places from 0 to 6, n below 10^15) appended to `out`: the whole part, then the fraction's digits with
+/// its trailing zeros (and a bare point) taken off, '-' first when `negative`. As `(n / 10^places).toFixed(places)` with
+/// those zeros stripped reads, made the way push_num makes its text.
+pub fn push_decimal(out: &mut String, negative: bool, n: u64, places: usize) {
+    let mut buf: Buf = [0; 48];
+    let places = places.min(6);
+    let p = POW10[places];
+    let (whole, frac) = (n / p, n % p);
+    let len = if frac == 0 {
+        let k = decimal_len(whole | (whole == 0) as u64);
+        put(&mut buf, 1, whole, k);
+        k
+    } else {
+        let (m, z) = strip_zeros(frac);
+        fixed(&mut buf, whole, m, places - z)
+    };
+    emit(out, &mut buf, len, negative);
 }

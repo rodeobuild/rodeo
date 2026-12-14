@@ -43,10 +43,9 @@ pub fn push_num(out: &mut String, v: f64) {
             if n == 0 {
                 out.push('0');
             } else {
-                if v < 0.0 {
-                    out.push('-');
-                }
-                push_micro(out, n);
+                // n millionths: the whole part, then the six fraction digits with the trailing zeros (and a bare
+                // point) taken off, made as rodeo-format's push_num makes its text
+                js::push_decimal(out, v < 0.0, n, 6);
             }
             return;
         }
@@ -64,40 +63,6 @@ pub fn push_num(out: &mut String, v: f64) {
     if &out[start..] == "-0" {
         out.truncate(start);
         out.push('0');
-    }
-}
-
-/// n millionths (n > 0) as push_num writes them: the whole part, then the six fraction digits with the trailing zeros
-/// (and a bare point) taken off.
-fn push_micro(out: &mut String, n: u64) {
-    let (whole, mut frac) = (n / 1_000_000, n % 1_000_000);
-    let mut buf = [0u8; 20];
-    let mut i = buf.len();
-    let mut w = whole;
-    loop {
-        i -= 1;
-        buf[i] = b'0' + (w % 10) as u8;
-        w /= 10;
-        if w == 0 {
-            break;
-        }
-    }
-    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or("0"));
-    if frac != 0 {
-        out.push('.');
-        let mut digits = 6;
-        while frac % 10 == 0 {
-            frac /= 10;
-            digits -= 1;
-        }
-        let mut d = [0u8; 6];
-        for k in (0..digits).rev() {
-            d[k] = (frac % 10) as u8;
-            frac /= 10;
-        }
-        for &x in &d[..digits] {
-            out.push((b'0' + x) as char);
-        }
     }
 }
 

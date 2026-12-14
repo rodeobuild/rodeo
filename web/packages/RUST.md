@@ -110,7 +110,8 @@ with multiplies, no table), and appended with `wasm::push_ascii`: the 32 bytes c
 then the String cut back. In V8 a copy of a varying length (`push_str`, `copy_from_slice`) is `memory.copy`, a call
 into the engine of about 5 ns, and `str::from_utf8` another 4 to 5: on a short number that was most of its time. So
 in a hot printer, write fixed-size pieces and let a later store or the final length cut off what is not wanted.
-push_fixed's text goes out the same way.
+push_fixed's text goes out the same way, and so does `js::push_decimal` (n × 10^-places with the fraction's trailing
+zeros off, for a writer that has already rounded to a whole number of millionths: the DXF writer's `num`).
 
 Measured 2026-12-14 (a million numbers of each kind, warm, best of 5, in the module against V8's own String(n)), ms:
 whole numbers 8.5 against 15.8 (27.5 before), CAD decimals with up to six places 22 against 76 (65), three places 24

@@ -10,6 +10,8 @@
 // - ten million CAD-like numbers: random whole numbers of 1 to 12 digits over 10^k, k from 0 to 6, scaled by 10^m
 //   (m from -8 to 8) a quarter of the time, each sign;
 // - a million float32 values (what PLY, glTF and STL writers print);
+// - js::push_decimal (probe op 48: n × 10^-places, the fraction's trailing zeros off, what the DXF writer prints) against
+//   the digits of n, on 0 to 6 places, each sign, the edges and 400,000 random n below 10^15 each;
 // then times a million numbers of each kind printed in the module (a loop inside it, only the length crossing back)
 // against String(n) in V8, warm. Zero differences, or it fails. FLOAT_PRINT_RANDOM sets the random counts (default
 // ten million each).
@@ -132,6 +134,29 @@ const RANDOM = Number(process.env.FLOAT_PRINT_RANDOM ?? 10_000_000);
   const xs: number[] = [];
   for (let i = 0; i < 1_000_000; i++) xs.push(Math.fround(i % 2 ? (rand() - 0.5) * 10 ** (int(12) - 4) : anyDouble()));
   compare("float32 values", xs);
+}
+
+// ---- push_decimal: n × 10^-places, the fraction's trailing zeros off (the DXF writer's numbers) -----------------------
+
+{
+  /** what push_decimal writes, from the digits (BigInt, no rounding) */
+  const want = (n: number, places: number, negative: boolean): string => {
+    const s = BigInt(n).toString().padStart(places + 1, "0");
+    const whole = s.slice(0, s.length - places);
+    const frac = s.slice(s.length - places).replace(/0+$/, "");
+    return `${negative ? "-" : ""}${whole}${frac ? `.${frac}` : ""}`;
+  };
+  for (const places of [0, 1, 2, 3, 6]) {
+    for (const negative of [false, true]) {
+      const ns: number[] = [0, 1, 9, 10, 99, 100, 999_999, 1_000_000, 1_000_001, 10 ** 15 - 1, 2 ** 40, 2 ** 40 - 1];
+      for (let k = 0; k <= 15; k++) ns.push(10 ** k, 10 ** k - 1, 10 ** k + 1, 5 * 10 ** k, 10 ** k * 123);
+      for (let i = 0; i < 400_000; i++) ns.push(Math.floor(rand() * 10 ** (1 + int(15))));
+      const xs = ns.filter((n) => n < 10 ** 15);
+      const got = (slot.strict(48, [xs, places, negative ? 1 : 0]) as string).split("|");
+      const bad = xs.filter((n, i) => got[i] !== want(n, places, negative)).slice(0, 10);
+      check(!bad.length, `push_decimal, ${places} places${negative ? ", negative" : ""} (${xs.length.toLocaleString("en")} numbers)${bad.length ? `: ${bad.map((n) => `${n} as ${got[xs.indexOf(n)]}`).join("; ")}` : ""}`);
+    }
+  }
 }
 
 // ---- timing ---------------------------------------------------------------------------------------------------------

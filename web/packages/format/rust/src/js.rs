@@ -745,6 +745,14 @@ pub fn push_num(out: &mut String, x: f64) {
     crate::num_text::push_num(out, x);
 }
 
+/// n × 10^-places (places from 0 to 6, n below 10^15) appended to `out`, '-' first when `negative`: the whole part,
+/// then the fraction's digits with its trailing zeros and a bare point taken off (a writer's toFixed(places) with its
+/// zeros stripped, given the scaled integer it already rounded).
+#[inline]
+pub fn push_decimal(out: &mut String, negative: bool, n: u64, places: usize) {
+    crate::num_text::push_decimal(out, negative, n, places);
+}
+
 /// x (finite, not 0) as m × 2^e exactly, m odd.
 fn odd_parts(x: f64) -> (u64, i64) {
     let bits = x.to_bits();

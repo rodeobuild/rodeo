@@ -312,6 +312,19 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         // timing for floatPrint.check.ts: [numbers, reps], every number pushed into one String (a space after each, as a
         // writer's line), the String cleared for each of reps rounds; the last round's length (0 reps times the crossing)
+        48 => {
+            // [ns, places, negative]: js::push_decimal of each n (a whole number below 2^53), joined by "|"
+            let places = input.at(1).as_f64().unwrap_or(0.0) as usize;
+            let negative = input.at(2).as_f64().unwrap_or(0.0) != 0.0;
+            let mut s = String::new();
+            for (i, &n) in nums(input.at(0)).iter().enumerate() {
+                if i > 0 {
+                    s.push('|');
+                }
+                js::push_decimal(&mut s, negative, n as u64, places);
+            }
+            Value::Str(s)
+        }
         47 => {
             let reps = input.at(1).as_f64().unwrap_or(1.0) as usize;
             let xs = nums(input.at(0));
