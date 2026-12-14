@@ -121,7 +121,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | brep | `brepToStep` | routed | 0 | Yes | Calls writeBrep. |
 | brep | `meshBreps` | routed (partial) | 0 | No | STEP step routed; OCCT (occt parameter) meshes the bodies. |
 | brep | `writeBrep` | routed | 0 | Yes | Packing in TS; STEP text in Rust when inUse. |
-| c4d | `c4dPolygonObjects` | rust, not routed | none (private polygon_objects in rust/src/read.rs, used inside op 0) | yes | Per-object walk over the whole tree in TS. Its work runs in Rust only inside readC4d. |
+| c4d | `c4dPolygonObjects` | stays TypeScript | none (private polygon_objects in rust/src/read.rs, used inside op 0) | yes | Per-object walk over the tree in TS. Its only caller is readC4d's TypeScript fallback, which the module replaces; a module op would return the points and polygons as JS tuples, the cost it would save. Measured 2026-12-14 on a 14.4 MB grid of 360,000 quads: 8.3 ms of readC4d's 132 ms in TypeScript (6%); c4d.wasm reads the whole scene in 139 ms against 162 (the check's own run). The Rust walk runs inside op 0. |
 | c4d | `c4d` | routed | 0 (readC4d) | yes | FormatLib, read only. |
 | c4d | `c4dHeader` | routed | 1 | yes | Header only. |
 | c4d | `readC4d` | routed | 0 | yes | Whole reader. |
