@@ -453,6 +453,8 @@ struct Enc<'a> {
     /// hashing or comparing any text. A slot holds the pairs flat in `seen_keys` (from, count) with its shape number.
     seen: Vec<SeenShape>,
     seen_keys: Vec<(usize, usize)>,
+    /// objects written so far, counted until the address cache is made (SEEN_AFTER of them)
+    objects: u32,
 }
 
 #[derive(Clone, Copy)]
@@ -465,6 +467,9 @@ struct SeenShape {
 const NO_SHAPE: u32 = u32::MAX;
 /// slots in the address cache (a power of two)
 const SEEN_SLOTS: usize = 1024;
+/// objects an encoder writes before its address cache is made: a call that writes a few objects (a one-object answer is
+/// most calls) does not pay for filling SEEN_SLOTS slots, and seen_shape finds nothing until then, as the cache is empty
+const SEEN_AFTER: u32 = 16;
 
 impl<'a> Enc<'a> {
     fn new() -> Enc<'a> {
@@ -475,6 +480,7 @@ impl<'a> Enc<'a> {
             shapes: 0,
             seen: Vec::new(),
             seen_keys: Vec::new(),
+            objects: 0,
         }
     }
 
@@ -507,6 +513,10 @@ impl<'a> Enc<'a> {
     /// Remembers a key list's shape in its address-cache slot (the slot's last list wins).
     fn see(&mut self, slot: usize, kv: &[(Key, Value)], shape: u32) {
         if self.seen.is_empty() {
+            self.objects += 1;
+            if self.objects < SEEN_AFTER {
+                return;
+            }
             self.seen = vec![SeenShape { from: 0, count: 0, shape: NO_SHAPE }; SEEN_SLOTS];
         }
         let pairs = kv.iter().map(|(k, _)| (k.as_str().as_ptr() as usize, k.as_str().len()));

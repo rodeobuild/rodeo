@@ -12,6 +12,8 @@ pub mod js;
 pub mod json;
 pub mod polyclip;
 pub mod robust;
+mod ryu;
+mod ryu_table;
 pub mod splay;
 pub mod text;
 pub mod tree;

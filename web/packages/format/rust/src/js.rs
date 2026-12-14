@@ -710,24 +710,6 @@ pub fn parse_int(s: &str, radix: u32) -> f64 {
     }
 }
 
-/// A fixed buffer for core::fmt's output, so the shortest digits come out of `{:e}` with no heap.
-struct Stack {
-    buf: [u8; 40],
-    len: usize,
-}
-
-impl core::fmt::Write for Stack {
-    fn write_str(&mut self, s: &str) -> core::fmt::Result {
-        let end = self.len + s.len();
-        if end > self.buf.len() {
-            return Err(core::fmt::Error);
-        }
-        self.buf[self.len..end].copy_from_slice(s.as_bytes());
-        self.len = end;
-        Ok(())
-    }
-}
-
 /// The text of one number, built in a stack buffer and then appended to a String.
 struct Line {
     buf: [u8; 96],
@@ -760,67 +742,17 @@ impl Line {
     }
 }
 
-/// The shortest digits that read back as a (finite, above 0), into `digits`: their count, and the position of the
-/// point (the value is 0.d1 d2 … × 10^n). Rust's `{:e}` gives the shortest digits; where two of them are equally
-/// near the number Rust takes the larger, JavaScript the even one.
-fn shortest_digits(a: f64, digits: &mut [u8; 20]) -> (usize, i32) {
-    if let Some(found) = decimal_grid_digits(a, digits) {
-        return found;
-    }
-    let mut s = Stack { buf: [0; 40], len: 0 };
-    let _ = core::fmt::Write::write_fmt(&mut s, format_args!("{:e}", a));
-    let text = &s.buf[..s.len];
-    let e_at = text.iter().position(|&c| c == b'e').unwrap_or(text.len());
-    let mut k = 0;
-    for &c in &text[..e_at] {
-        if c != b'.' && k < digits.len() {
-            digits[k] = c;
-            k += 1;
-        }
-    }
-    let (mut neg, mut exp) = (false, 0i32);
-    for &c in text.iter().skip(e_at + 1) {
-        match c {
-            b'-' => neg = true,
-            b'0'..=b'9' => exp = exp * 10 + (c - b'0') as i32,
-            _ => {}
-        }
-    }
-    let signed = if neg { -exp } else { exp };
-    let n = signed + 1;
-    let last = digits[k - 1];
-    if last % 2 == 1 && k <= 18 {
-        let mut d = digits[..k].iter().fold(0u64, |acc, &c| acc * 10 + (c - b'0') as u64);
-        let q = n - k as i32 - 1;
-        let mut changed = None;
-        if equals_decimal(a, d * 10 - 5, q) {
-            changed = Some(d - 1);
-        } else if last != b'9' && equals_decimal(a, d * 10 + 5, q) {
-            changed = Some(d + 1);
-        }
-        if let Some(v) = changed {
-            // the same number of digits as before (a 1 going to 0 cannot be the shortest digits of a number above 0)
-            if v > 0 {
-                d = v;
-                for i in (0..k).rev() {
-                    digits[i] = b'0' + (d % 10) as u8;
-                    d /= 10;
-                }
-            }
-        }
-    }
-    (k, n)
-}
+/// The shortest digits of a (finite, above 0, not whole) for the common case: a decimal N × 10^-p with at most
+/// GRID_PLACES digits after the point that reads back as a. Each p from 1 up is tried with the nearest whole N; when a's
+/// rounding interval is narrower than one unit of 10^-p, at most one whole N reads back, so that N is the one JavaScript
+/// picks (the shortest, and the nearest among shortest). Anything else (a wider interval, a trailing zero, two
+/// candidates, more places) gives None and ryu.rs takes it.
+const GRID_PLACES: u32 = 4;
 
-/// The shortest digits of a (finite, above 0, not whole) for the common case: a decimal N × 10^-p with a few digits
-/// after the point that reads back as a. Each p from 1 up is tried with the nearest whole N; when a's rounding
-/// interval is narrower than one unit of 10^-p, at most one whole N reads back, so that N is the one JavaScript
-/// picks (the shortest, and the nearest among shortest). Anything else (a wider interval, more than 15 digits, a
-/// trailing zero, two candidates) gives None and the caller takes the exact path.
 fn decimal_grid_digits(a: f64, digits: &mut [u8; 20]) -> Option<(usize, i32)> {
     let ulp = f64::from_bits(a.to_bits() + 1) - a;
     let mut s = 1.0f64; // 10^p, exact up to 10^22
-    for p in 1..=15u32 {
+    for p in 1..=GRID_PLACES {
         s *= 10.0;
         if 2.0 * ulp * s >= 1.0 {
             return None;
@@ -867,6 +799,26 @@ fn decimal_grid_digits(a: f64, digits: &mut [u8; 20]) -> Option<(usize, i32)> {
     None
 }
 
+/// The shortest digits that read back as a (finite, above 0), into `digits`: their count, and the position of the point
+/// (the value is 0.d1 d2 … × 10^n). The decimal grid takes the short decimals; ryu.rs makes the rest (the digits
+/// JavaScript's String picks).
+fn shortest_digits(a: f64, digits: &mut [u8; 20]) -> (usize, i32) {
+    if let Some(found) = decimal_grid_digits(a, digits) {
+        return found;
+    }
+    let (mut v, exp) = crate::ryu::shortest(a);
+    let mut len = 0;
+    let mut t = v;
+    while t > 0 {
+        len += 1;
+        t /= 10;
+    }
+    for i in (0..len).rev() {
+        digits[i] = b'0' + (v % 10) as u8;
+        v /= 10;
+    }
+    (len, len as i32 + exp)
+}
 /// Writes `x` as text into `out`: JavaScript's String(number), the same characters as `num_to_string`, with no heap
 /// work of its own (the digits come out of a stack buffer).
 pub fn push_num(out: &mut String, x: f64) {
@@ -949,29 +901,6 @@ fn odd_parts(x: f64) -> (u64, i64) {
         e += z as i64;
     }
     (m, e)
-}
-
-/// Whether x (finite, above 0) is exactly s × 10^q. Only s × 10^q with 5^|q| within s (q < 0) or within x's 53
-/// bits (q > 0) can be a double, so |q| ≤ 27 is enough.
-fn equals_decimal(x: f64, s: u64, q: i32) -> bool {
-    if s == 0 || q.abs() > 27 {
-        return false;
-    }
-    let (m, e) = odd_parts(x);
-    // s × 2^q × 5^q against m × 2^e: both sides as an odd number times a power of two
-    let (a, i, b, j) = if q >= 0 {
-        (s as u128 * 5u128.pow(q as u32), q as i64, m as u128, e)
-    } else {
-        (s as u128, 0, m as u128 * 5u128.pow((-q) as u32), e - q as i64)
-    };
-    let odd = |mut v: u128, mut k: i64| {
-        while v & 1 == 0 {
-            v >>= 1;
-            k += 1;
-        }
-        (v, k)
-    };
-    odd(a, i) == odd(b, j)
 }
 
 /// Whether x × 10^digits lies exactly halfway between two whole numbers: then toFixed rounds up where Rust's
