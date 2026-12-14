@@ -1,6 +1,6 @@
 //! @rodeo.build/sh3d in Rust: the Sweet Home 3D reader (../src/read.ts) step for step, so it gives the TypeScript's parts
 //! exactly, faster. Built to WebAssembly as ../sh3d.wasm (`npx tsx scripts/rust.ts build sh3d`), where operation 0 reads
-//! [bytes, name, limit] (readSh3d) and operation 1 reads the same and gives the cuts (sh3dCuts); `limit` is csgLimit(), the
+//! [bytes, name, limit] (readSh3d), operation 1 reads the same and gives the cuts (sh3dCuts), operation 2 is yUpModel([file]); `limit` is csgLimit(), the
 //! most triangles the booleans take. As an rlib, `read_sh3d` and `sh3d_cuts` give the same answers to Rust programs.
 
 pub mod cut;
@@ -8,6 +8,7 @@ pub mod home;
 pub mod jsx;
 pub mod model;
 pub mod outline;
+pub mod y_up;
 
 use cut::Csg;
 use rodeo_format::{js, Value};
@@ -41,8 +42,17 @@ pub fn sh3d_cuts(bytes: &[u8], name: &str, limit: f64) -> Result<Value, String> 
     home::read_home(bytes, name, csg).map(|r| r.cuts)
 }
 
-/// The module's operations, for @rodeo.build/format's wasm.ts: 0 readSh3d([bytes, name, limit]), 1 sh3dCuts([bytes, name, limit]).
+/// The module's operations, for @rodeo.build/format's wasm.ts: 0 readSh3d([bytes, name, limit]), 1 sh3dCuts([bytes, name, limit]),
+/// 2 yUpModel([file]) (y_up.rs, a reader's whole MeshFile; not routed, see RUST-COVERAGE.md).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    if op == 2 {
+        let mut input = input;
+        let file = match &mut input {
+            Value::Arr(a) if !a.is_empty() => a[0].take(),
+            _ => Value::Undefined,
+        };
+        return y_up::y_up_model(file);
+    }
     let (bytes, name, limit) = inputs(&input)?;
     match op {
         0 => read_sh3d(bytes, &name, limit),

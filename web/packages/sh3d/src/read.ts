@@ -696,13 +696,16 @@ export function yUpModel(file: MeshFile): MeshFile {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
   const flat = file.tree ? unfoldTree(file.tree) : file.parts;
+  // a face whose length is not a multiple of 3 (no reader gives one) ends in 0s, not holes, as model.rs's y_up has it
   const turn = (f: number[]): number[] => {
     const out = new Array<number>(f.length);
-    for (let i = 0; i + 2 < f.length; i += 3) {
+    let i = 0;
+    for (; i + 2 < f.length; i += 3) {
       out[i] = f[i];
       out[i + 1] = f[i + 2];
       out[i + 2] = -f[i + 1];
     }
+    for (; i < f.length; i++) out[i] = 0;
     return out;
   };
   const { tree: _tree, ...rest } = file;
