@@ -2052,21 +2052,42 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
   const { views, cameras, textures, textured } = archicadDrafting(r, setup, { walls, slabs, objects }, { openings, inViews, stamps, runOf, objectFrame, planLook, gridMarker }, draw, order, outlineAttrs, palette, imageColors, textureImages);
 
   // ---- notes -------------------------------------------------------------------------------------
+  const notes = archicadNotes(approximated, categories, [walls, slabs, openings, objects], [a.problems, c.problems, st.problems, d.problems, lp.problems], textured);
+
+  sortByDrawOrder(drawing);
+
+  return archicadModelOf(fileName, { storeys, categories, materials, textures, walls, slabs, openings, objects, drawing, skipped, notes, views, cameras, lineCounts });
+}
+
+/**
+ * archicadBuilding's notes, from the setup's approximations, its categories, the elements (walls, slabs, openings and objects),
+ * the reads' problems (attributes, construction, structure, drafting, library parts) and whether textures were laid. A file can
+ * keep every layer that holds model elements turned off (a sample project saved with only a layer of 2D drawing showing); its 3D
+ * would open empty, so those layers start shown (`categories` is changed). buildingRoute.ts makes them from the module's answer.
+ */
+export function archicadNotes(
+  approximated: ReadonlyMap<string, unknown>,
+  categories: readonly Category[],
+  elements: readonly (readonly { readonly category: number }[])[],
+  problemsByRead: readonly Readonly<Record<string, number>>[],
+  textured: boolean,
+): string[] {
   const notes = [...approximated.keys()];
-  // a file can keep every layer that holds model elements turned off (a sample project saved with only a
-  // layer of 2D drawing showing); its 3D would open empty, so those layers start shown
-  const used = new Set<number>([...walls, ...slabs, ...openings, ...objects].map((e) => e.category));
+  const used = new Set<number>(elements.flatMap((list) => list.map((e) => e.category)));
   const usedCategories = [...used].map((i) => categories[i]).filter(Boolean);
   if (usedCategories.length && usedCategories.every((c) => c.hidden)) {
     for (const c of usedCategories) c.hidden = undefined;
     notes.push("Every layer with model elements was hidden in the file; they're shown");
   }
-  const problems = Object.values({ ...a.problems, ...c.problems, ...st.problems, ...d.problems, ...lp.problems }).reduce((s, n) => s + n, 0);
+  const problems = Object.values(Object.assign({}, ...problemsByRead) as Record<string, number>).reduce((s, n) => s + n, 0);
   if (problems) notes.push(`${problems.toLocaleString("en")} of the file's records couldn't be read`);
   if (textured) notes.push("surface textures are laid on each face from its plan or elevation, not as Archicad's texture placement sets them");
+  return notes;
+}
 
-  sortByDrawOrder(drawing);
-
+/** archicadBuilding's answer from its parts (buildingRoute.ts makes it from the module's answer too). */
+export function archicadModelOf(fileName: string, m: Omit<ArchicadModel, "name" | "units" | "textures"> & { textures: TextureImage[] }): ArchicadModel {
+  const { storeys, categories, materials, textures, walls, slabs, openings, objects, drawing, skipped, notes, views, cameras, lineCounts } = m;
   return {
     name: fileName.replace(/\.[^.]+$/, ""),
     units: "mm",

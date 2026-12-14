@@ -7,6 +7,7 @@
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { archicadBuilding, type ArchicadModel, type PaletteOf } from "./building.ts";
+import { archicadBuildingOfFile, routesBuilding } from "./buildingRoute.ts";
 import type { TextureImage } from "@rodeo.build/vwx/building";
 import type { Rgb } from "./attributes.ts";
 import { isRof, type ReadRange } from "./pln.ts";
@@ -22,15 +23,25 @@ export interface ArchicadPictures {
   surfaceTextureImages(r: ArchicadRead): Promise<Map<string, TextureImage>>;
 }
 
-/** The drawing's palette colour nearest each colour asked for (0..255 channels). */
-export function paletteOf(s: EditSession): PaletteOf {
-  const palette = s.doc
+/** The drawing's palette colours, each as its index and its 0..255 channels. */
+function paletteColours(s: EditSession): { index: number; r: number; g: number; b: number }[] {
+  return s.doc
     .colors()
     .map((c) => {
       const m = /^#([0-9a-f]{6})/i.exec(c.css);
       return m ? { index: c.index, r: parseInt(m[1].slice(0, 2), 16), g: parseInt(m[1].slice(2, 4), 16), b: parseInt(m[1].slice(4, 6), 16) } : null;
     })
     .filter((c) => c !== null);
+}
+
+/** The drawing's palette as archicad.wasm takes it (buildingRoute.ts): [index, r, g, b] for each colour, in paletteOf's order. */
+export function paletteTable(s: EditSession): number[] {
+  return paletteColours(s).flatMap((p) => [p.index, p.r, p.g, p.b]);
+}
+
+/** The drawing's palette colour nearest each colour asked for (0..255 channels). */
+export function paletteOf(s: EditSession): PaletteOf {
+  const palette = paletteColours(s);
   const seen = new Map<number, number>();
   return (c) => {
     const key = (c.r << 16) | (c.g << 8) | c.b;
@@ -55,6 +66,12 @@ export function paletteOf(s: EditSession): PaletteOf {
  */
 export async function readArchicadModel(read: ReadRange, size: number, fileName: string, progress?: (step: string) => void, pictures?: ArchicadPictures): Promise<ArchicadModel> {
   if (!isRof(await read(0, 8))) throw new Error("it isn't an Archicad 17 or later file");
+  // a file the module's gate takes is made in one archicad.wasm call (buildingRoute.ts), the same model
+  if (routesBuilding(size)) {
+    progress?.("Reading the project");
+    const routed = archicadBuildingOfFile(await read(0, size), fileName, paletteTable(openVwx(blankDrawing("mm"))), !!pictures);
+    if (routed) return routed;
+  }
   let shown = -1;
   const r = await readArchicad(
     read,

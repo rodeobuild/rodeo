@@ -272,6 +272,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         461 => walls_probe(input)?,
         462 => walls_from_file_probe(input)?,
         463 => walls_phase_probe(input)?,
+        464 => walls_from_file_chain(input, 9, true, true)?,
         _ => return Err(format!("no operation {op}")),
     })
 }
@@ -629,7 +630,7 @@ fn walls_probe(input: &Value) -> Result<Value, String> {
 /// stages after the walls and the frame stages, and then archicadObjects (the doors and windows, the skylights, the placed
 /// objects and the tail) to its return. Its input's `penColours` is the drawing's pen colours, as the TypeScript passes them.
 fn walls_from_file_probe(input: &Value) -> Result<Value, String> {
-    walls_from_file_chain(input, 9, false)
+    walls_from_file_chain(input, 9, false, false)
 }
 
 /// The file probe cut short (operation 463, for the phase timing in archicadBuildingPhasesWasm.check.ts): the same calls as
@@ -642,7 +643,7 @@ fn walls_from_file_probe(input: &Value) -> Result<Value, String> {
 /// skylights, drafting, placed objects); 9 the whole of operation 462's answer (archicadObjects too, Value, copied out).
 fn walls_phase_probe(input: &Value) -> Result<Value, String> {
     let stop = input.get("stop").as_f64().unwrap_or(9.0) as u32;
-    walls_from_file_chain(input, stop, false)
+    walls_from_file_chain(input, stop, false, false)
 }
 
 /// Moves the field `key` out of an object, leaving undefined in its place (undefined when there is none): the caller takes
@@ -654,6 +655,34 @@ fn take_field(v: &mut Value, key: &str) -> Value {
         }
     }
     Value::Undefined
+}
+
+/// The field `key` of an object, to change in place (None when there is none).
+fn field_mut<'v>(v: &'v mut Value, key: &str) -> Option<&'v mut Value> {
+    match v {
+        Value::Obj(fields) => fields.iter_mut().find(|(k, _)| k.as_str() == key).map(|(_, x)| x),
+        _ => None,
+    }
+}
+
+/// Each item's drawing order (`order`: [level, sequence] or null) taken out of it, as three numbers an item: 1 and the order,
+/// or 0, 0, 0 for none (operation 464: the TypeScript gives each item its order beside it, setDrawOrder, with no copy of it).
+fn orders_apart(items: &mut [Value]) -> Value {
+    let mut out = Vec::with_capacity(items.len() * 3);
+    for it in items.iter_mut() {
+        let order = match it {
+            Value::Obj(fields) => match fields.iter().position(|(k, _)| k.as_str() == "order") {
+                Some(i) => fields.remove(i).1,
+                None => Value::Null,
+            },
+            _ => Value::Null,
+        };
+        match order {
+            Value::Arr(pair) if pair.len() == 2 => out.extend([1.0, fnum(&pair[0]), fnum(&pair[1])]),
+            _ => out.extend([0.0, 0.0, 0.0]),
+        }
+    }
+    Value::F64s(out)
 }
 
 /// Counts the nodes of a Value (an object's and array's entries and the typed arrays' elements), for the phase probe.
@@ -673,8 +702,10 @@ fn nodes(v: &Value) -> f64 {
     }
 }
 
-/// The chain of operation 462 cut after stage `stop`; `drafting` adds the drafting's loops after its objects (operation 350).
-pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) -> Result<Value, String> {
+/// The chain of operation 462 cut after stage `stop`; `drafting` adds the drafting's loops after its objects (operation 350);
+/// `whole` (operation 464, archicadBuilding's model: buildingRoute.ts) adds what the model takes besides: the storeys, the
+/// openings and the five reads' problems (attributes, construction, structure, drafting, library parts, in that order).
+pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, whole: bool) -> Result<Value, String> {
     let file = input.get("file").as_bytes().ok_or("the file is not bytes")?;
     if stop == 0 {
         return Ok(Value::Num(file.len() as f64));
@@ -699,9 +730,15 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) ->
     if stop == 2 {
         return Ok(Value::Num(nodes(&attributes)));
     }
-    // the pens' colours: the caller's palette when it sends them, else the check palette (the TypeScript's SETUP_PALETTE)
-    let pen_colours = match input.get("penColours") {
-        Value::Undefined => Value::Nums(
+    // a caller that decodes pictures (`pictures`, operation 464 in a browser) has the TypeScript read a file whose packed
+    // library holds a picture an image fill or a surface's texture shows (the canvas decodes it there: archicadPictures.ts)
+    if whole && truthy(input.get("pictures")) && library_has_pictures(&objects, &attributes)? {
+        return Err(rodeo_format::wasm::to_typescript("the library's pictures are decoded by the TypeScript"));
+    }
+    // the pens' colours: the caller's palette when it sends them (`penColours`, one per model pen, or `palette`, the drawing's
+    // colours as [index, r, g, b, …] for each pen's nearest: model.ts's paletteOf), else the check palette (SETUP_PALETTE)
+    let pen_colours = match (input.get("penColours"), input.get("palette")) {
+        (Value::Undefined, Value::Undefined) => Value::Nums(
             arr(attributes.get("pens").get("modelPens"))
                 .iter()
                 .map(|p| {
@@ -710,7 +747,11 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) ->
                 })
                 .collect(),
         ),
-        given => given.clone(),
+        (Value::Undefined, palette) => {
+            let table = palette.nums().unwrap_or_default();
+            Value::Nums(arr(attributes.get("pens").get("modelPens")).iter().map(|p| nearest_colour(&table, p.get("color"))).collect())
+        }
+        (given, _) => given.clone(),
     };
     let classifications = read_classifications_value(&objects)?;
     let properties = read_properties_value(&objects)?;
@@ -787,11 +828,96 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool) ->
         drafting_in,
     )?;
     let drafted = out.drafted;
+    if whole {
+        // the model's parts only: the openings' hosts, the module copies' walls and the slabs by guid stay here; the drafting's
+        // items come without their drawing order, which comes apart as numbers (orders_apart)
+        let Some(mut d) = drafted else { return Err("no drafting".to_string()) };
+        let drawing_orders = match field_mut(&mut d, "drawing") {
+            Some(Value::Arr(items)) => orders_apart(items),
+            _ => Value::F64s(Vec::new()),
+        };
+        let mut view_orders = Vec::new();
+        if let Some(Value::Arr(views)) = field_mut(&mut d, "views") {
+            for v in views.iter_mut() {
+                view_orders.push(match field_mut(v, "items") {
+                    Some(Value::Arr(items)) => orders_apart(items),
+                    _ => Value::F64s(Vec::new()),
+                });
+            }
+        }
+        return Ok(Value::Obj(
+            Obj::new()
+                .set("walls", Value::Arr(stage.walls))
+                .set("objects", Value::Arr(objects_out))
+                .set("slabs", Value::Arr(after.slabs))
+                .set("drawing", Value::Arr(after.drawing))
+                .set("state", setup.state())
+                .set("drafting", d)
+                .set("storeys", Value::Arr(setup.storeys.clone()))
+                .set("openings", Value::Arr(out.openings))
+                .set("problems", out.problems)
+                .set("drawingOrders", drawing_orders)
+                .set("viewOrders", Value::Arr(view_orders))
+                .0,
+        ));
+    }
     let answer = walls_answer(&setup, stage, objects_out, Some(after));
     Ok(match (drafted, answer) {
         (Some(d), Value::Obj(entries)) => Value::Obj(Obj(entries).set("drafting", d).0),
         (_, answer) => answer,
     })
+}
+
+/// paletteOf (model.ts): the index of the palette colour nearest `c` by the square of the distance, the first of equals (the
+/// palette as [index, r, g, b, …]; 0 when it is empty).
+fn nearest_colour(table: &[f64], c: &Value) -> f64 {
+    let (r, g, b) = (fnum(c.get("r")), fnum(c.get("g")), fnum(c.get("b")));
+    let mut d = f64::INFINITY;
+    let mut best = 0.0;
+    for p in table.chunks_exact(4) {
+        let e = (p[1] - r).powi(2) + (p[2] - g).powi(2) + (p[3] - b).powi(2);
+        if e < d {
+            d = e;
+            best = p[0];
+        }
+    }
+    best
+}
+
+/// Whether the file's packed library (readArchicad's `library`: only when library part content was gathered) holds a picture
+/// that an image fill or a surface's texture names (imageColors.ts's libraryImages, by imageFileKey, of an image/ type). A name
+/// that is not well-formed UTF-16 counts as one, so such a file goes to the TypeScript too.
+fn library_has_pictures(objects: &Objects, attributes: &Value) -> Result<bool, String> {
+    if objects.get(crate::libparts::CLS_CONTENT).is_empty() {
+        return Ok(false);
+    }
+    let mut wanted: Vec<String> = Vec::new();
+    for f in arr(attributes.get("fills")) {
+        if f.get("kind").as_str() == Some("image") {
+            if let Some(name) = f.get("image").as_str() {
+                if !name.is_empty() {
+                    wanted.push(crate::image_colors::image_file_key(name)?);
+                }
+            }
+        }
+    }
+    for s in arr(attributes.get("surfaces")) {
+        if let Some(name) = s.get("texture").get("name").as_str() {
+            if !name.is_empty() {
+                wanted.push(crate::image_colors::image_file_key(name)?);
+            }
+        }
+    }
+    if wanted.is_empty() {
+        return Ok(false);
+    }
+    for f in crate::libparts::read_library_files(objects).0 {
+        let (Ok(name), Ok(mime)) = (String::from_utf16(&f.file_name), String::from_utf16(&f.mime)) else { return Ok(true) };
+        if mime.starts_with("image/") && wanted.contains(&crate::image_colors::image_file_key(&name)?) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 /// The same from the library parts already read (read_lib_parts_value's values, before any post-processing).

@@ -15,10 +15,15 @@ const MAX_TEXTURE = 2048;
 /** the square an image is shrunk to before its pixels are averaged */
 const SAMPLE = 64;
 
+/** Whether pictures can be decoded here (a canvas: in a page or a worker, not under Node). */
+export function decodesPictures(): boolean {
+  return typeof createImageBitmap === "function" && typeof OffscreenCanvas === "function";
+}
+
 /** Each image fill's image (by imageFileKey) and its average colour, 0–255 a channel, over its opaque pixels. */
 export async function imageFillColors(r: ArchicadRead): Promise<Map<string, Rgb>> {
   const out = new Map<string, Rgb>();
-  if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return out;
+  if (!decodesPictures()) return out;
   const wanted = new Set(r.attributes.fills.filter((f) => f.kind === "image" && f.image).map((f) => imageFileKey(f.image!)));
   if (!wanted.size) return out;
   const files = libraryImages(r, wanted);
@@ -48,7 +53,7 @@ export async function imageFillColors(r: ArchicadRead): Promise<Map<string, Rgb>
  */
 export async function surfaceTextureImages(r: ArchicadRead): Promise<Map<string, TextureImage>> {
   const out = new Map<string, TextureImage>();
-  if (typeof createImageBitmap !== "function" || typeof OffscreenCanvas !== "function") return out;
+  if (!decodesPictures()) return out;
   const wanted = new Set(r.attributes.surfaces.flatMap((s) => (s.texture?.name ? [imageFileKey(s.texture.name)] : [])));
   if (!wanted.size) return out;
   for (const [key, f] of libraryImages(r, wanted)) {

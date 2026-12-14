@@ -475,12 +475,14 @@ pub(crate) struct ObjectsOut {
     pub placed: Option<PlacedOut>,
     /// the drafting's answer, when the caller asked for the drafting (`drafting` in objects_stages)
     pub drafted: Option<Value>,
+    /// the five reads' problems (attributes, construction, structure, drafting, library parts), when the drafting ran
+    pub problems: Value,
 }
 
 impl ObjectsOut {
     /// The answer of a stage the phase probe stopped (`cut`): nothing more than the objects and drawing it has built.
     fn cut() -> ObjectsOut {
-        ObjectsOut { openings: Vec::new(), doors_boxed: 0.0, placed: None, drafted: None }
+        ObjectsOut { openings: Vec::new(), doors_boxed: 0.0, placed: None, drafted: None, problems: Value::Undefined }
     }
 }
 
@@ -558,6 +560,9 @@ pub(crate) fn objects_stages(
     let mut placed_out: Option<PlacedOut> = None;
     let mut boxed = out.boxed;
     let mut drafted: Option<Value> = None;
+    let mut problems = Value::Undefined;
+    // the file's drafting as the placed stage read it, which the drafting's loops read again (after_objects)
+    let mut drafting_read: Option<Value> = None;
     if flags.placed {
         let drafting = read_drafting(file);
         if cut == 16 {
@@ -573,11 +578,15 @@ pub(crate) fn objects_stages(
             placed_tail(setup, &placed, stairs_drawn, boxed, drawing)?;
         }
         placed_out = Some(placed);
+        drafting_read = Some(drafting);
     }
     if let Some(dr) = drafting {
         let Some(placed) = placed_out.as_ref() else { return Err(to_typescript("the drafting with no placed objects stage")) };
         let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), in_views: &placed.in_views, stamps: &placed.stamps };
-        drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts)?);
+        drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts, drafting_read.as_ref())?);
+        // archicadBuilding's notes count the reads' problems (attributes, construction, structure, drafting, library parts)
+        let drafting_problems = drafting_read.as_ref().map(|d| d.get("problems").clone()).unwrap_or(Value::Undefined);
+        problems = Value::Arr(vec![attributes.get("problems").clone(), construction.get("problems").clone(), arch.structure.get("problems").clone(), drafting_problems, lp.get("problems").clone()]);
     }
-    Ok(ObjectsOut { openings, doors_boxed: out.boxed, placed: placed_out, drafted })
+    Ok(ObjectsOut { openings, doors_boxed: out.boxed, placed: placed_out, drafted, problems })
 }

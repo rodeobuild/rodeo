@@ -914,11 +914,16 @@ fn draft_textures(setup: &mut Setup, attributes: &Value, parts: &DraftParts<'_>,
 /// the views, the plan's drawing, the cameras, the textures and the materials. `attributes` are the setup's input attributes (fill
 /// definitions and surfaces); the palette colours of image fills come from the input's `imageFills`, the textures' pictures from its
 /// `textureImages` ({ key, image }), and the drafting itself from its `drafting` when the input sends one. `runs` is the objects stages'
-/// RunOf and `parts` what they hand over (DraftParts).
-pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects: &Objects, input: &Value, attributes: &Value, parts: &DraftParts<'_>) -> Result<Value, String> {
-    let d = match input.get("drafting") {
-        Value::Undefined => read_drafting(objects),
-        sent => sent.clone(),
+/// RunOf and `parts` what they hand over (DraftParts). `read` is the file's drafting when the placed stage has read it already.
+pub(crate) fn after_objects(setup: &mut Setup, runs: &mut RunOf<'_, '_>, objects: &Objects, input: &Value, attributes: &Value, parts: &DraftParts<'_>, read: Option<&Value>) -> Result<Value, String> {
+    let owned: Value;
+    let d: &Value = match (input.get("drafting"), read) {
+        (Value::Undefined, Some(r)) => r,
+        (Value::Undefined, None) => {
+            owned = read_drafting(objects);
+            &owned
+        }
+        (sent, _) => sent,
     };
     let fill_kinds: Vec<(Value, Value)> = arr(attributes.get("fills")).iter().map(|f| (f.get("index").clone(), f.get("kind").clone())).collect();
     let mut sinks = Sinks::default();
@@ -942,5 +947,5 @@ fn outline_attrs() -> Value {
 /// Operation 350: operation 462's chain on the input's `file` (with the `wanted` classes), then the drafting's lines, arcs,
 /// polylines and splines on the file's drafting, or on the `drafting` the input sends (lines, arcs, polylines and splines).
 pub fn probe(input: &Value) -> Result<Value, String> {
-    walls_from_file_chain(input, 9, true)
+    walls_from_file_chain(input, 9, true, false)
 }
