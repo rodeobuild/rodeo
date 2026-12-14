@@ -138,6 +138,7 @@ function rng(seed: number): () => number {
 
 const PNG = Uint8Array.from(Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==", "base64"));
 const TEXTS = ["Room 1", "Café façade & <b>", "Ωμέγα", "Лестница", "トイレ", "厕所 洗手间", "مطبخ", "👍 ok", "two\nlines\r\nthree", "", "  "];
+const TEXTS_SHOWN = TEXTS.filter((t) => t !== "");
 
 function madeUp(seed: number, n: number): EditSession {
   const r = rng(seed);
@@ -188,7 +189,8 @@ function addSymbols(s: EditSession, seed: number): void {
       const y = (r() - 0.5) * 500;
       const attrs = { penFore: Math.floor(r() * 256), fillFore: Math.floor(r() * 256), fillBack: Math.floor(r() * 256), fillPattern: pickOf(r, [0, 1, 2, 5]) };
       if (j % 2) ids.push(s.addObject(layer, { kind: "rect", x0: x, y0: y, x1: x + 50 + r() * 100, y1: y + 20 + r() * 60 }, undefined, attrs));
-      else ids.push(s.addObject(layer, { kind: "text", at: { x, y }, text: pickOf(r, TEXTS), height: 2 + r() * 10, hAlign: 1, angle: 0 }, undefined, attrs));
+      // a symbol's text is never empty (the writer refuses empty text; madeUp's loose objects catch that, a definition's parts can't)
+      else ids.push(s.addObject(layer, { kind: "text", at: { x, y }, text: pickOf(r, TEXTS_SHOWN), height: 2 + r() * 10, hAlign: 1, angle: 0 }, undefined, attrs));
     }
     // nested: an instance of an earlier definition inside this one (when there is one)
     if (made.length && r() < 0.7) ids.push(s.insertSymbol(layer, pickOf(r, made), { x: 10, y: 20 }));

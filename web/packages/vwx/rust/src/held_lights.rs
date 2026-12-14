@@ -241,7 +241,8 @@ fn apply_point(m: &Xf, p: [f64; 3]) -> [f64; 3] {
     [p[0] * m[0] + p[1] * m[3] + p[2] * m[6] + m[9], p[0] * m[1] + p[1] * m[4] + p[2] * m[7] + m[10], p[0] * m[2] + p[1] * m[5] + p[2] * m[8] + m[11]]
 }
 
+/// Math.hypot(...v), as model3d.ts's readLight measures (a plain square root of the sum differs in the last bit)
 fn hypot3(v: [f64; 3]) -> f64 {
-    (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+    rodeo_format::js::hypot3(v[0], v[1], v[2])
 }
 
