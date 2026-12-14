@@ -1,17 +1,19 @@
-// Times Export IFC (exportIfcParts: the gate moduleWritesIfc, the gather, and the writer in ifc.wasm's operation 100 or
-// in the TypeScript) against the TypeScript alone (exportIfcPartsTs), on every public Vectorworks sample under
-// ~/Desktop/openvwx-scratch/version-samples/vwx (all design layers, IFC4) and on made-up terrain over some of them,
-// either side of both gates. The routed call is timed three ways:
-// - unwarmed: a fresh process's first call with the module handed over and never warmed (the gate MODULE_MESH_FLOATS and
-//   MODULE_FLOATS_PER_OBJECT); an input it routes must win on that first call against the TypeScript's;
+// Times Export IFC (exportIfcParts: the gate moduleWritesIfc, the slim gather, and the writer in ifc.wasm's operation 100,
+// or the gather and the writer in the TypeScript) against the TypeScript alone (exportIfcPartsTs), on every public
+// Vectorworks sample under ~/Desktop/openvwx-scratch/version-samples/vwx (all design layers, IFC4), on made-up terrain
+// over some of them, and on made-up drawings of 10 to 10,000 plug-in objects with two records each (no meshes, a box on
+// every tenth, a box on each), either side of both gates. The routed call is timed three ways:
+// - unwarmed: a fresh process's first call with the module handed over and never warmed (the gate MODULE_MESH_FLOATS or
+//   MODULE_OBJECTS); an input it routes must win on that first call against the TypeScript's;
 // - warmed: a fresh process's first call after the module's warm-up (wasm.warmHere, as the editor runs it while Export
-//   IFC's version is asked, web/src/app/formatWarm.ts), the gate MODULE_WARM_FLOATS and MODULE_WARM_FLOATS_PER_OBJECT;
-//   each input it routes must win against the TypeScript's fresh first call, and warm;
+//   IFC's version is asked, web/src/app/formatWarm.ts), the gate MODULE_WARM_FLOATS or MODULE_WARM_OBJECTS; each input it
+//   routes must win against the TypeScript's fresh first call, and warm;
 // - reused: this process's first call on a fresh instance of a module compiled and run before (as the slot renews one),
 //   from a collected heap, the best of FIRSTS; what the gates route must win so too.
-// There is no tolerance: a routed input that loses by any margin FAILs. It also FAILs when the module's text differs
-// from the TypeScript's on the same gathered input and GUID pool, when a routed export differs from the TypeScript's
-// (GUIDs masked: each draws its own), and when an input either side of a gate is missing.
+// There is no tolerance: a routed input that loses by any margin FAILs. It also FAILs when the module's text on the slim
+// gather (gatherIfcSlim) differs from the TypeScript's on gatherIfc's with the same GUID pool, when the TypeScript's own
+// text on the slim gather differs, when a routed export differs from the TypeScript's (GUIDs masked: each draws its own),
+// and when an input either side of a gate is missing.
 // Run from web/: node --expose-gc --max-old-space-size=8000 --import tsx packages/ifc/src/ifcExportRoute.check.ts </dev/null
 //
 // Each first call is timed in its own fresh process, the median of FIRSTS processes a side: the child is this package
@@ -33,13 +35,14 @@ import {
   exportIfcParts,
   exportIfcPartsTs,
   gatherIfc,
+  gatherIfcSlim,
   guidPoolFor,
   ifcLayerObjects,
   ifcMeshFloats,
-  MODULE_FLOATS_PER_OBJECT,
   MODULE_MESH_FLOATS,
+  MODULE_OBJECTS,
   MODULE_WARM_FLOATS,
-  MODULE_WARM_FLOATS_PER_OBJECT,
+  MODULE_WARM_OBJECTS,
   moduleWritesIfc,
   writeIfc,
 } from "./write.ts";
@@ -82,8 +85,53 @@ const masked = (parts: string[]): string => parts.join("").replace(/'[0-9A-Za-z_
  * object on a design layer. The design layers are the ones written.
  */
 const DRAWING = `
-function drawing(openVwx, bytes, name, terrain) {
+function madeUp(base, count, every) {
+  const layer = base.layers().find((l) => l.kind === "design");
+  const objects = [];
+  const byId = new Map();
+  const meshes = [];
+  const quads = [[0, 2, 3, 1], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5], [4, 5, 7, 6]];
+  for (let i = 0; i < count; i++) {
+    const id = "{0DA5E1C0-7A1B-4C2D-9E3F-" + i.toString(16).padStart(12, "0") + "}";
+    const x = i * 700;
+    const o = {
+      id, type: 86, typeName: "plug-in", kind: "other", layerId: layer.id, parentId: null, classIndex: 2 + (i % 5), className: "Class " + (i % 5),
+      name: i % 3 ? "Chair " + i : undefined, shape: null,
+      attrs: { lineStyle: 2, lineWeight: 2, fillPattern: 1, fillFore: 257, fillBack: 256, penFore: 257, penBack: 256, fillOpacity: 100, penOpacity: 100 },
+      byClass: [], insertion: { x, y: 0 }, turned: (i % 4) * 90, bounds: { x0: x, y0: 0, x1: x + 600, y1: 500 },
+    };
+    const records = [
+      { format: 101, name: "Chair", parametric: true, fields: Array.from({ length: 12 }, (_, k) => ({ name: "Param" + k, kind: k % 3 ? "number" : "text", value: k % 3 ? i + k / 10 : "value " + i + " " + k })) },
+      { format: 102, name: "Asset", parametric: false, fields: [{ name: "Code", kind: "text", value: "A-" + i }, { name: "Cost", kind: "number", value: i * 3.5 }, { name: "Fixed", kind: "boolean", value: i % 2 === 0 }, { name: "Note", kind: "text", value: "" }] },
+    ];
+    objects.push(o);
+    byId.set(id, { o, records });
+    if (every > 0 && i % every === 0) {
+      const c = (k) => [x + (k & 1 ? 600 : 0), k & 2 ? 500 : 0, k & 4 ? 900 : 0];
+      const triangles = Float32Array.from(quads.flatMap(([a, b, d, e]) => [...c(a), ...c(b), ...c(d), ...c(a), ...c(d), ...c(e)]));
+      meshes.push({ objectId: id, layerId: layer.id, classIndex: o.classIndex, triangles, edges: new Float32Array(72), color: ["#808080", "#c04040", "#40c040"][i % 3], opacity: 1, texture: 0 });
+    }
+  }
+  const doc = Object.create(base);
+  doc.objects = (lid) => (lid === layer.id ? objects : []);
+  doc.model3d = () => meshes;
+  doc.object = (id) => byId.get(id)?.o ?? null;
+  doc.records = (id) => byId.get(id)?.records ?? [];
+  doc.wall = () => null;
+  doc.slab = () => null;
+  doc.pluginNameOf = (id) => (byId.has(id) ? "Chair" : null);
+  doc.hasPluginFormat = () => false;
+  return { doc, layers: new Set([layer.id]) };
+}
+function drawing(openVwx, bytes, name, terrain, made) {
   const base = openVwx(bytes, name).doc;
+  if (made) {
+    const [count, every] = made.split(":").map(Number);
+    const m = madeUp(base, count, every);
+    m.doc.model3d();
+    m.doc.objects([...m.layers][0]);
+    return m;
+  }
   const layers = new Set(base.layers().filter((l) => l.kind === "design").map((l) => l.id));
   let doc = base;
   if (terrain > 0) {
@@ -114,11 +162,12 @@ function drawing(openVwx, bytes, name, terrain) {
   return { doc, layers };
 }
 `;
-const drawing = new Function("openVwx", "bytes", "name", "terrain", `${DRAWING}; return drawing(openVwx, bytes, name, terrain);`) as (
+const drawing = new Function("openVwx", "bytes", "name", "terrain", "made", `${DRAWING}; return drawing(openVwx, bytes, name, terrain, made);`) as (
   open: typeof openVwx,
   bytes: Uint8Array,
   name: string,
   terrain: number,
+  made: string,
 ) => { doc: VwxDocument; layers: Set<string> };
 
 // ---- the child: one first call, in a fresh process ---------------------------------------------------------------
@@ -131,8 +180,8 @@ import { openVwx } from ${JSON.stringify(join(HERE, "../../vwx/src/index.ts"))};
 import { exportIfcParts, exportIfcPartsTs, ifcLayerObjects, ifcMeshFloats, moduleWritesIfc } from ${JSON.stringify(join(HERE, "write.ts"))};
 import { wasm } from ${JSON.stringify(join(HERE, "wasm.ts"))};
 ${DRAWING}
-const [side, path, terrain, modulePath] = process.argv.slice(2);
-const { doc, layers } = drawing(openVwx, readFileSync(path), path.split("/").pop(), Number(terrain));
+const [side, path, terrain, modulePath, made] = process.argv.slice(2);
+const { doc, layers } = drawing(openVwx, readFileSync(path), path.split("/").pop(), Number(terrain), made ?? "");
 const now = new Date(${NOW});
 if (side !== "ts") await wasm.use(readFileSync(modulePath));
 if (side === "warmed") wasm.warmHere();
@@ -162,11 +211,11 @@ const childArgs: string[] = await (async () => {
 })();
 
 /** The median of FIRSTS first calls, each in a fresh process, and whether the gate routed the drawing there. */
-function freshFirst(side: "ts" | "unwarmed" | "warmed", path: string, terrain: number): { ms: number; routed: boolean } {
+function freshFirst(side: "ts" | "unwarmed" | "warmed", path: string, terrain: number, made: string): { ms: number; routed: boolean } {
   const times: number[] = [];
   let routed = false;
   for (let k = 0; k < FIRSTS; k++) {
-    const out = execFileSync(process.execPath, ["--expose-gc", "--max-old-space-size=8000", ...childArgs, side, path, String(terrain), MODULE_PATH], { encoding: "utf8", maxBuffer: 1 << 24 });
+    const out = execFileSync(process.execPath, ["--expose-gc", "--max-old-space-size=8000", ...childArgs, side, path, String(terrain), MODULE_PATH, made], { encoding: "utf8", maxBuffer: 1 << 24 });
     const r = JSON.parse(out.trim().split("\n").pop()!) as { ms: number; routed: boolean };
     times.push(r.ms);
     routed = r.routed;
@@ -180,19 +229,22 @@ function freshFirst(side: "ts" | "unwarmed" | "warmed", path: string, terrain: n
 const walk = (d: string): string[] => readdirSync(d).sort().flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.vwx$/i.test(n) ? [join(d, n)] : []));
 const paths = walk(ROOT);
 const named = (end: string): string | undefined => paths.find((p) => p.endsWith(end));
-const inputs: [path: string, terrain: number][] = paths.map((p) => [p, 0]);
+const inputs: [path: string, terrain: number, made: string][] = paths.map((p) => [p, 0, ""]);
 // one solid (the meshes decide), either side of the warm floor and of the cold one
 const one = named("2018/Entertainment_Modeling.vwx");
-if (one) for (const t of [100, 300, 1000, 2000, 5000, 10_000, 20_000]) inputs.push([one, t]);
-// objects with long records and no meshes of their own (the warm gate's per-object measure)
+if (one) for (const t of [100, 300, 1000, 2000, 5000, 10_000, 20_000]) inputs.push([one, t, ""]);
+// objects with long records and no meshes of their own (either side of the warm floor once they have meshes)
 for (const few of [named("2022/Ladybug-Install_windows_vw2022.vwx"), named("vw-2018/ladybug_install_mac_2018.vwx")]) {
-  if (few) for (const t of [2000, 3000, 4000, 5000, 20_000]) inputs.push([few, t]);
+  if (few) for (const t of [2000, 3000, 4000, 5000, 20_000]) inputs.push([few, t, ""]);
 }
-// thousands of objects (both gates' per-object measure)
+// thousands of objects
 const many = named("bedlam-floor-plan/floor-plan.vwx");
-if (many) for (const t of [30_000, 130_000, 200_000]) inputs.push([many, t]);
+if (many) for (const t of [30_000, 130_000, 200_000]) inputs.push([many, t, ""]);
 const most = named("Ladybug-sample_v2018.vwx");
-if (most) for (const t of [320_000, 640_000, 1_000_000]) inputs.push([most, t]);
+if (most) for (const t of [320_000, 640_000, 1_000_000]) inputs.push([most, t, ""]);
+// made-up drawings of 10, 100, 1,000 and 10,000 plug-in objects, each with two records (16 fields), on the one solid's
+// layer: with no meshes, a box (108 numbers) on every tenth, and a box on each
+if (one) for (const count of [10, 100, 1000, 10_000]) for (const every of [0, 10, 1]) inputs.push([one, 0, `${count}:${every}`]);
 
 // ---- timing ------------------------------------------------------------------------------------------------------
 
@@ -213,35 +265,45 @@ const rows: Row[] = [];
 let samples = 0;
 let handed = 0;
 
-for (const [path, terrain] of inputs) {
+for (const [path, terrain, made] of inputs) {
   const name = path.slice(ROOT.length + 1);
-  const input = terrain ? `made-up terrain of ${terrain.toLocaleString("en")} numbers on ${name}` : name;
+  const [count, every] = made.split(":").map(Number);
+  const input = made
+    ? `${count!.toLocaleString("en")} made-up objects, ${every ? (every === 1 ? "a box each" : `a box on every ${every}th`) : "no meshes"}`
+    : terrain
+      ? `made-up terrain of ${terrain.toLocaleString("en")} numbers on ${name}`
+      : name;
   let doc: VwxDocument;
   let layers: Set<string>;
   try {
-    ({ doc, layers } = drawing(openVwx, readFileSync(path), path.split("/").pop()!, terrain));
+    ({ doc, layers } = drawing(openVwx, readFileSync(path), path.split("/").pop()!, terrain, made));
   } catch {
     continue;
   }
-  if (!terrain) samples++;
+  if (!terrain && !made) samples++;
   const floats = ifcMeshFloats(doc, layers);
   const objects = ifcLayerObjects(doc, layers);
   const now = new Date(NOW);
-  // the module's text, on the same gathered input and GUID pool as the TypeScript's
+  // the module's text, on what the routed export sends it (gatherIfcSlim), against the TypeScript's on gatherIfc's input,
+  // with one GUID pool; and the TypeScript's on the slim input too
   const gathered = gatherIfc(doc, layers, "x.vwx", now, "4", null);
   gathered.guidPool = guidPoolFor(gathered);
+  const slim = gatherIfcSlim(doc, layers, "x.vwx", now, "4");
+  slim.guidPool = gathered.guidPool;
+  const text = writeIfc(gathered).join("");
+  if (writeIfc(slim).join("") !== text) fail(`${input}: the TypeScript's text on the slim input differs from its text on gatherIfc's`);
   await wasm.use(MODULE);
   try {
-    if ((wasm.strict(100, gathered) as string[]).join("") !== writeIfc(gathered).join("")) fail(`${input}: the module's text differs from the TypeScript's`);
+    if ((wasm.strict(100, slim) as string[]).join("") !== text) fail(`${input}: the module's text differs from the TypeScript's`);
   } catch (e) {
     if (!(e instanceof HandedToTypeScript)) throw e;
     handed++;
   }
   wasm.warmHere();
   if (masked(exportIfcParts(doc, layers, "x.vwx", now, "4")) !== masked(exportIfcPartsTs(doc, layers, "x.vwx", now, "4"))) fail(`${input}: the routed export differs from the TypeScript's`);
-  const tsFirst = freshFirst("ts", path, terrain).ms;
-  const unwarmed = freshFirst("unwarmed", path, terrain);
-  const warmed = freshFirst("warmed", path, terrain);
+  const tsFirst = freshFirst("ts", path, terrain, made).ms;
+  const unwarmed = freshFirst("unwarmed", path, terrain, made);
+  const warmed = freshFirst("warmed", path, terrain, made);
   let reusedFirst = Infinity;
   for (let k = 0; k < FIRSTS; k++) {
     await wasm.use(MODULE);
@@ -262,7 +324,7 @@ rmSync(SCRATCH, { recursive: true, force: true });
 
 const f = (x: number): string => x.toFixed(3);
 console.log(
-  `gates: unwarmed ${MODULE_MESH_FLOATS.toLocaleString("en")} mesh numbers and ${MODULE_FLOATS_PER_OBJECT} an object, warmed ${MODULE_WARM_FLOATS.toLocaleString("en")} and ${MODULE_WARM_FLOATS_PER_OBJECT} an object; first calls the median of ${FIRSTS} fresh processes (${childArgs.length === 1 ? "esbuild bundle, plain node" : "tsx"})`,
+  `gates: unwarmed ${MODULE_MESH_FLOATS.toLocaleString("en")} mesh numbers or ${MODULE_OBJECTS.toLocaleString("en")} objects, warmed ${MODULE_WARM_FLOATS.toLocaleString("en")} or ${MODULE_WARM_OBJECTS}; first calls the median of ${FIRSTS} fresh processes (${childArgs.length === 1 ? "esbuild bundle, plain node" : "tsx"})`,
 );
 console.log("| input | mesh numbers | layer objects | TS first / warm (ms) | routed first: unwarmed / warmed / reused (ms) | routed warm | route: unwarmed / warmed |");
 console.log("|---|---|---|---|---|---|---|");

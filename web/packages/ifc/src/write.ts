@@ -104,7 +104,7 @@ export function layersKey(layers: readonly BuildLayer[]): string {
 
 /** A slab's top, in its placement (drawing units above the storey's elevation), when its meshes are flat: their z runs
  * over exactly its thickness. Null otherwise (a sloped roof face, say), so its layers are not placed. */
-export function flatTopOf(pieces: readonly Mesh3D[], thickness: number, elevation: number): number | null {
+export function flatTopOf(pieces: readonly Pick<Mesh3D, "triangles">[], thickness: number, elevation: number): number | null {
   let low = Infinity;
   let high = -Infinity;
   for (const m of pieces) {
@@ -273,36 +273,53 @@ function randomPool(n: number): Uint8Array {
 }
 
 /**
- * The meshes' numbers from which a never-warmed ifc.wasm writes the file (op 100) faster than the TypeScript, gathering
- * included, with MODULE_FLOATS_PER_OBJECT for each object. Its first call compiles the writer's code it reaches (V8
- * compiles each function the first time it runs: about 200 KB of it, 4 ms), which only a drawing this big makes up for.
- * In fresh Node 22 processes (2026-12-14, ifcExportRoute.check.ts, the median of three): a public sample of one solid
- * and 1,548 numbers is written in 5.8 ms against 4.6 on that first call; made-up terrain over it wins from 5,004 numbers
- * (6.5 against 8.4) but over a public sample of 76 objects with long records loses there (8.4 against 8.0); 20,000 keeps
- * the margin (a public sample of 82 objects and 21,348 numbers: 10.2 against 16.8).
+ * The gate while ifc.wasm is not warm (its first call compiles the writer's code it reaches: V8 compiles each function the
+ * first time it runs, about 200 KB of it, 4 ms): a drawing whose meshes on the layers hold this many numbers, or with
+ * MODULE_OBJECTS objects on them, goes to the module. In fresh Node processes (2026-12-14, ifcExportRoute.check.ts, the
+ * median of three), on that first call: made-up terrain of 3,006 numbers over a public sample of 76 objects is level
+ * (6.68 ms against 6.66) and from 4,014 numbers every input wins (7.30 against 7.89; 5,004 numbers 6.44 to 7.13 against
+ * 8.20 to 8.49), so 5,000 keeps a margin.
  */
-export const MODULE_MESH_FLOATS = 20_000;
+export const MODULE_MESH_FLOATS = 5000;
+
+/**
+ * The objects on the layers from which a never-warmed ifc.wasm writes a drawing with too few mesh numbers for
+ * MODULE_MESH_FLOATS. Since the routed export sends the module only what it reads (gatherIfcSlim), an object that is
+ * neither a mesh's nor a Space nor identified costs it nothing to cross, and the gather itself skips its object, wall and
+ * slab: 10,000 made-up plug-in objects with two records each are written in 6.2 to 6.7 ms against 9.2 to 10.0 on the
+ * first call, while 1,000 lose (3.8 against 3.5 to 3.6). A public sample of 8,048 objects and no meshes wins by little
+ * (11.7 to 12.0 against 12.8), so 10,000 keeps a margin.
+ */
+export const MODULE_OBJECTS = 10_000;
 
 /**
  * The gate once the module is warm (`wasm.warm(100)`: the warm-up below, which the editor runs while Export IFC's options
- * are asked, or an earlier export): a drawing of this many mesh numbers, and MODULE_WARM_FLOATS_PER_OBJECT for each
- * object, goes to the module. Its first export is no longer a compile then (a public sample of 1,548 numbers: 0.83 ms
- * against the TypeScript's 4.6), so warm against warm decides: one object wins from 216 numbers (0.069 against 0.097;
- * 108 are level), so 1,000 keeps a margin.
+ * are asked, or an earlier export): a drawing whose meshes on the layers hold this many numbers, or with
+ * MODULE_WARM_OBJECTS objects on them, goes to the module. Its first export is no longer a compile then, and since the GUID
+ * pool is sized to the drawing (guidPoolFor) the module wins warm on every input timed, the smallest included (made-up
+ * terrain of 108 numbers on one object: 0.038 ms against 0.066; 306 numbers 0.048 against 0.103). The floors keep the
+ * tiniest drawings, where either side takes a few microseconds, in the TypeScript.
  */
-export const MODULE_WARM_FLOATS = 1000;
+export const MODULE_WARM_FLOATS = 300;
 
 /**
- * The IFC file in pieces, which join to the text exportIfc gives. A drawing whose meshes on the layers hold enough
- * numbers, in all and for each object on them (moduleWritesIfc), is written by ifc.wasm (op 100, the same text). Below
- * that the module's fixed costs (its first call's compile, unwarmed; the gathered objects' copy in) are more than it
- * gains on the meshes. bedlam v2 (4,029,552 numbers): 345 ms against 1,107 on the first call (543 before the writer's
- * input was moved rather than copied, its maps hashed with Fx and its lines built without format!, 2026-12-14). The
- * module hands back a case it doesn't write (a lone surrogate, a GUID pool that runs short), and the TypeScript writes it.
+ * The objects from which a warm ifc.wasm writes a drawing with fewer mesh numbers than MODULE_WARM_FLOATS. With no meshes
+ * at all the module wins on 54 objects with long records (public samples: 0.050 ms against 0.071) and on 10 made-up ones
+ * (0.013 against 0.031); 7 lost (0.036 against 0.032) while every export drew 64 KB of random bytes for its GUIDs.
+ */
+export const MODULE_WARM_OBJECTS = 50;
+
+/**
+ * The IFC file in pieces, which join to the text exportIfc gives. A drawing with enough mesh numbers or objects on the
+ * layers (moduleWritesIfc) is written by ifc.wasm (op 100, the same text), sent only what the writers read
+ * (gatherIfcSlim). Below that the module's fixed costs (its first call's compile, unwarmed; the call itself) are more than
+ * it gains. bedlam v2 (4,029,552 numbers): 344 ms against 1,158 on the first call (543 before the writer's input was moved
+ * rather than copied, its maps hashed with Fx and its lines built without format!, 2026-12-14). The module hands back a
+ * case it doesn't write (a lone surrogate, a GUID pool that runs short), and the TypeScript writes it.
  */
 export function exportIfcParts(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now = new Date(), version: IfcVersion = IFC_DEFAULT): string[] {
   if (wasm.inUse() && moduleWritesIfc(ifcMeshFloats(doc, layerIds), ifcLayerObjects(doc, layerIds))) {
-    const input = gatherIfc(doc, layerIds, fileName, now, version, null);
+    const input = gatherIfcSlim(doc, layerIds, fileName, now, version);
     input.guidPool = guidPoolFor(input);
     const out = wasm.call(100, input);
     if (out !== NO_WASM) return out as string[];
@@ -325,45 +342,32 @@ export function ifcLayerObjects(doc: VwxDocument, layerIds: ReadonlySet<string>)
 }
 
 /**
- * The mesh numbers a drawing needs for each object on the layers before a never-warmed ifc.wasm writes it. The module
- * gains about 0.15 µs a mesh number over the TypeScript, and its copy in costs 1.5 to 5 µs an object (the objects and the
- * entries the writer reads by id, with their records: a public sample of 8,048 objects and no meshes 15.6 ms against 2.9
- * warm). Made-up terrain over the public sample with the most objects (15,946) is level at 10 numbers an object (160,740:
- * 76.2 ms against 76.1 warm, 123 against 110 first) and wins from 20 (321,480: 88.5 against 112.6, 138 against 155); 60
- * keeps the margin a first call's compile needs on a smaller drawing.
- */
-export const MODULE_FLOATS_PER_OBJECT = 60;
-
-/**
- * MODULE_FLOATS_PER_OBJECT once the module is warm. Objects with long records cost the most: made-up terrain over a public
- * sample of 76 such objects loses warm at 2,016 numbers (26 an object: 0.617 ms against 0.602) and wins at 3,006 (40:
- * 0.680 against 0.873); over one of 105, 2,016 loses (19 an object) and 3,006 wins (29). So 40.
- */
-export const MODULE_WARM_FLOATS_PER_OBJECT = 40;
-
-/**
  * The route's gate: whether ifc.wasm writes a drawing whose meshes on the layers hold `floats` numbers, with `objects`
  * objects on those layers, warm (`wasm.warm(100)`) or not (ifcExportRoute.check.ts times both writers either side of
- * both gates, each first call in a fresh process).
+ * both gates, each first call in a fresh process). Until 2026-12-14 it also wanted 40 numbers an object warm and 60
+ * unwarmed, when the module was sent every object on the layers with its records (1.5 to 5 µs an object to cross: a
+ * public sample of 8,048 objects and no meshes 15.6 ms against 2.9 warm, 1.84 against 2.62 since gatherIfcSlim).
  */
 export function moduleWritesIfc(floats: number, objects: number): boolean {
-  return wasm.warm(100)
-    ? floats >= MODULE_WARM_FLOATS && floats >= MODULE_WARM_FLOATS_PER_OBJECT * objects
-    : floats >= MODULE_MESH_FLOATS && floats >= MODULE_FLOATS_PER_OBJECT * objects;
+  return wasm.warm(100) ? floats >= MODULE_WARM_FLOATS || objects >= MODULE_WARM_OBJECTS : floats >= MODULE_MESH_FLOATS || objects >= MODULE_OBJECTS;
 }
 
 /**
- * The random bytes the module draws its GUIDs from: enough for a dozen a mesh and object (a pool that runs short is
- * handed back, and the TypeScript writes the file).
+ * The random bytes the module draws its GUIDs from: a dozen a mesh and object, two a record (its property set and its
+ * relation), four a layer (its storey's relations) and 64 for the file's frame. A pool that runs short is handed back, and
+ * the TypeScript writes the file. (It was 4,096 GUIDs more and none a record or layer until 2026-12-14: 64 KB of random
+ * bytes drawn and copied in for every export, most of the module's time on a small drawing.)
  */
 export function guidPoolFor(input: IfcInput): Uint8Array {
-  return randomPool(16 * (12 * (input.meshes.length + input.entries.length) + 4096));
+  let records = 0;
+  for (const e of input.entries) records += e.records.length;
+  return randomPool(16 * (12 * (input.meshes.length + input.entries.length) + 2 * records + 4 * input.layerIds.length + 64));
 }
 
 /**
- * The warm-up's input: what gatherIfc gives for a drawing of one design layer holding one solid, a box of 1000 by 800 by
- * 600 with its twelve edges, as IFC4 (the writer's usual path: the project, site, building and storey, the layer's
- * presentation layer, the element and its faceted shape and style).
+ * The warm-up's input: what gatherIfcSlim gives for a drawing of one design layer holding one solid, a box of 1000 by 800
+ * by 600, as IFC4 (the writer's usual path: the project, site, building and storey, the element and its faceted shape and
+ * style).
  */
 function warmInput(): IfcInput {
   const layerId = "warm-layer";
@@ -371,25 +375,18 @@ function warmInput(): IfcInput {
   const c = (i: number): number[] => [i & 1 ? 1000 : 0, i & 2 ? 800 : 0, i & 4 ? 600 : 0];
   const quads = [[0, 2, 3, 1], [0, 1, 5, 4], [2, 6, 7, 3], [0, 4, 6, 2], [1, 3, 7, 5], [4, 5, 7, 6]];
   const triangles = Float32Array.from(quads.flatMap(([a, b, d, e]) => [...c(a!), ...c(b!), ...c(d!), ...c(a!), ...c(d!), ...c(e!)]));
-  const pairs = [[0, 1], [1, 3], [3, 2], [2, 0], [4, 5], [5, 7], [7, 6], [6, 4], [0, 4], [1, 5], [2, 6], [3, 7]];
-  const edges = Float32Array.from(pairs.flatMap(([a, b]) => [...c(a!), ...c(b!)]));
-  const object = {
-    id, type: 84, typeName: "solid", kind: "other", layerId, parentId: null, classIndex: 2, className: "None", shape: null,
-    attrs: { lineStyle: 2, lineWeight: 2, fillPattern: 1, fillFore: 257, fillBack: 256, penFore: 257, penBack: 256, fillOpacity: 100, penOpacity: 100 },
-    byClass: [], bounds: { x0: 0, y0: 0, x1: 1000, y1: 800 },
-  } as unknown as ObjectInfo;
-  const layer = { id: layerId, name: "Warm", title: "", kind: "design", scale: 1, visibility: "visible", objectCount: 1, elevation: 0, story: 0 } as unknown as LayerInfo;
+  const object: IfcObject = { id, parentId: null, kind: "other", name: undefined, insertion: undefined, turned: undefined, shape: null, type: 84, typeName: "solid" };
   return {
     version: "4",
     fileName: "warm.vwx",
     nowMs: 0,
     layerIds: [layerId],
     units: "Millimeters",
-    layers: [layer],
+    layers: [{ id: layerId, name: "Warm", elevation: 0, story: 0 }],
     stories: [],
     resources: [],
-    meshes: [{ objectId: id, layerId, classIndex: 2, triangles, edges, color: "#4080c0", opacity: 1, texture: -1 }],
-    layerObjects: [{ layerId, objects: [layerObjectOf(object)] }],
+    meshes: [{ objectId: id, layerId, triangles, color: "#4080c0", opacity: 1, texture: -1, uvs: undefined, textureClamp: undefined, partId: undefined, insertId: undefined }],
+    layerObjects: [],
     spacesOn: [{ layerId, spaces: [] }],
     entries: [{ id, object, records: [], wall: null, slab: null }],
     guidPool: null,
@@ -425,7 +422,7 @@ export interface IfcSpaceInput {
 /** What the writer reads of one object by its id: the object, its records, and its wall and slab information (null when none). */
 export interface IfcEntryInput {
   id: string;
-  object: ObjectInfo | null;
+  object: IfcObject | null;
   records: ObjectRecord[];
   wall: WallInfo | null;
   slab: SlabInfo | null;
@@ -444,12 +441,12 @@ export interface IfcInput {
   layerIds: string[];
   /** the document's length units, as doc.info.units gives them */
   units: string;
-  layers: LayerInfo[];
-  stories: StoryInfo[];
+  layers: IfcLayer[];
+  stories: IfcStory[];
   /** the texture resources with an image (the writer keeps the PNG and JPEG ones) */
-  resources: ResourceInfo[];
+  resources: IfcResource[];
   /** the model's meshes on the chosen layers, in model order */
-  meshes: Mesh3D[];
+  meshes: IfcMesh[];
   /** each chosen layer's objects, as objects(layerId) lists them, with only what the writers read of them (layerObjectOf) */
   layerObjects: { layerId: string; objects: LayerObject[] }[];
   /** each chosen layer's Space objects, in drawing order (spacesOnLayer) */
@@ -484,6 +481,123 @@ export function layerObjectOf(o: ObjectInfo): LayerObject {
     insertion: o.insertion,
     turned: o.turned,
     shape: sh ? { kind: sh.kind, points: sh.kind === "line" ? sh.points : [], center: sh.center, rx: sh.rx, ry: sh.ry, sweepAngle: sh.sweepAngle } : null,
+  };
+}
+
+/** What the writers read of a mesh (Mesh3D's edges, class and the rest are never read). */
+export type IfcMesh = Pick<Mesh3D, "objectId" | "layerId" | "triangles" | "color" | "opacity" | "texture" | "uvs" | "textureClamp" | "partId" | "insertId">;
+/** What the writers read of an object by its id: a layer object's fields, its type and its type's name. */
+export type IfcObject = LayerObject & Pick<ObjectInfo, "type" | "typeName">;
+/** What the writers read of a layer, a story and a texture resource. */
+export type IfcLayer = Pick<LayerInfo, "id" | "name" | "elevation" | "story">;
+export type IfcStory = Pick<StoryInfo, "index" | "name">;
+export type IfcResource = Pick<ResourceInfo, "index" | "kind" | "image">;
+
+/** Vectorworks' IFC identity record's name (vwRecord in writeIfcInner: NNA_TIfcSpace, NNA_TIfcBeam, ...). */
+const IDENTITY_RECORD = /^NNA_TIfc[A-Za-z]+$/;
+
+/**
+ * gatherIfc as ifc.wasm is sent it (the routed export): only what the writers read, so a drawing of many objects and few
+ * meshes no longer copies each object, with its records, into the module. writeIfc gives the same text from it as from
+ * gatherIfc's (ifcWriteWasm.check.ts and ifcExportRoute.check.ts hold them to it). It leaves out:
+ * - each mesh's edges, class and texture part, each object's attributes, class and bounds, each layer's view and page,
+ *   each story's levels, each resource's preview, and the resources no textured mesh shows (pictures are only looked up
+ *   by a mesh's texture, when it has uvs);
+ * - the entries of top-level objects that are neither a mesh's object, part or insertion, nor a Space, nor carry an
+ *   identity record (NNA_TIfc...): writeIfcInner reads such an object by its id only to look for that record, on its
+ *   layer's list, and a layer whose objects carry none is not listed (its objects are read for its identified Spaces and
+ *   grids alone). On a layer that does carry one, the others are entries with no records (their records hold no identity
+ *   record, so vwRecord finds none, and nothing else of theirs is read).
+ */
+export function gatherIfcSlim(doc: VwxDocument, layerIds: ReadonlySet<string>, fileName: string, now: Date, version: IfcVersion): IfcInput {
+  if (!(IFC_VERSIONS as readonly string[]).includes(version)) {
+    throw new Error(`Rodeo doesn't write IFC ${version} (it writes ${IFC_VERSIONS.join(", ")})`);
+  }
+  const ids = [...layerIds];
+  const meshes: IfcMesh[] = [];
+  const wanted = new Set<string>();
+  const shown = new Set<number>();
+  for (const m of doc.model3d()) {
+    if (!layerIds.has(m.layerId)) continue;
+    meshes.push({
+      objectId: m.objectId,
+      layerId: m.layerId,
+      triangles: m.triangles,
+      color: m.color,
+      opacity: m.opacity,
+      texture: m.texture,
+      uvs: m.uvs,
+      textureClamp: m.textureClamp,
+      partId: m.partId,
+      insertId: m.insertId,
+    });
+    wanted.add(m.objectId);
+    if (m.partId) wanted.add(m.partId);
+    if (m.insertId) wanted.add(m.insertId);
+    if (m.texture > 0 && m.uvs) shown.add(m.texture);
+  }
+  const spacesOn = ids.map((layerId) => ({
+    layerId,
+    spaces: spacesOnLayer(doc, layerId).map((sp) => ({ id: sp.id, layerId: sp.layerId, format: sp.format, fields: [...sp.fields], ring: netBoundaryOf(doc, sp.id) })),
+  }));
+  for (const { spaces } of spacesOn) for (const sp of spaces) wanted.add(sp.id);
+  const records = new Map<string, ObjectRecord[]>();
+  const layerObjects: { layerId: string; objects: LayerObject[] }[] = [];
+  const plain: string[] = [];
+  for (const layerId of ids) {
+    const objects = doc.objects(layerId);
+    let identified = false;
+    const others: string[] = [];
+    for (const o of objects) {
+      if (o.parentId) continue;
+      const own = doc.records(o.id);
+      if (own.some((r) => IDENTITY_RECORD.test(r.name ?? ""))) {
+        identified = true;
+        wanted.add(o.id);
+      }
+      if (wanted.has(o.id)) records.set(o.id, own);
+      else others.push(o.id);
+    }
+    if (!identified) continue;
+    layerObjects.push({ layerId, objects: objects.map(layerObjectOf) });
+    plain.push(...others);
+  }
+  const entries: IfcEntryInput[] = [];
+  for (const id of wanted) {
+    const o = doc.object(id);
+    entries.push({ id, object: o ? ifcObjectOf(o) : null, records: records.get(id) ?? doc.records(id), wall: doc.wall(id), slab: doc.slab(id) });
+  }
+  for (const id of plain) entries.push({ id, object: null, records: [], wall: null, slab: null });
+  return {
+    version,
+    fileName,
+    nowMs: now.getTime(),
+    layerIds: ids,
+    units: doc.info.units,
+    layers: doc.layers().map((l) => ({ id: l.id, name: l.name, elevation: l.elevation, story: l.story })),
+    stories: doc.stories().map((st) => ({ index: st.index, name: st.name })),
+    resources: doc.resources().flatMap((r) => (r.kind === "texture" && r.image && shown.has(r.index) ? [{ index: r.index, kind: r.kind, image: r.image }] : [])),
+    meshes,
+    layerObjects,
+    spacesOn,
+    entries,
+    guidPool: null,
+  };
+}
+
+/** An object as gatherIfcSlim's entries carry it: layerObjectOf's fields, its type and its type's name. */
+export function ifcObjectOf(o: ObjectInfo): IfcObject {
+  const sh = o.shape;
+  return {
+    id: o.id,
+    parentId: o.parentId,
+    kind: o.kind,
+    name: o.name,
+    insertion: o.insertion,
+    turned: o.turned,
+    shape: sh ? { kind: sh.kind, points: sh.kind === "line" ? sh.points : [], center: sh.center, rx: sh.rx, ry: sh.ry, sweepAngle: sh.sweepAngle } : null,
+    type: o.type,
+    typeName: o.typeName,
   };
 }
 
@@ -540,9 +654,9 @@ export interface IfcProbeApi {
   add(entity: string): string;
   root(guid: string): string;
   guidFor(uuid?: string): string;
-  styleOf(m: Mesh3D): string;
-  texturedStyleOf(m: Mesh3D, picture: { bytes: Uint8Array; format: "PNG" | "JPEG" }): { style: string; blob: string };
-  texturedSet(m: Mesh3D, elevation: number, dx: number, dy: number, turn: number, blob: string): string | null;
+  styleOf(m: IfcMesh): string;
+  texturedStyleOf(m: IfcMesh, picture: { bytes: Uint8Array; format: "PNG" | "JPEG" }): { style: string; blob: string };
+  texturedSet(m: IfcMesh, elevation: number, dx: number, dy: number, turn: number, blob: string): string | null;
   faceSet(coords: string[], corners: number[][], pts: Point[]): string;
   tessellate(t: ArrayLike<number>, elevation: number, dx?: number, dy?: number, turn?: number): string | null;
   repType: string;
@@ -625,7 +739,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
     return e;
   };
   const recordsOf = (id: string): ObjectRecord[] => entryOf(id).records;
-  const objectOf = (id: string): ObjectInfo | null => entryOf(id).object;
+  const objectOf = (id: string): IfcObject | null => entryOf(id).object;
   const wallInfoOf = (id: string): WallInfo | null => entryOf(id).wall;
   const slabInfoOf = (id: string): SlabInfo | null => entryOf(id).slab;
   const objectsByLayer = new Map(input.layerObjects.map((e) => [e.layerId, e.objects] as const));
@@ -749,7 +863,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
   /** each door or window set in a wall: the wall's id, by its own */
   const wallOf = new Map<string, string>();
   // each object's pieces (one per colour), by layer in model order; a Space's volume is filed under the Space
-  const byLayer = new Map<string, Map<string, Mesh3D[]>>();
+  const byLayer = new Map<string, Map<string, IfcMesh[]>>();
   for (const m of input.meshes) {
     if (!layerIds.has(m.layerId) || m.triangles.length < 9) continue;
     let objects = byLayer.get(m.layerId);
@@ -770,7 +884,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
     else objects.set(key, [m]);
   }
   const styles = new Map<string, string>();
-  const styleOf = (m: Mesh3D): string => {
+  const styleOf = (m: IfcMesh): string => {
     const key = `${m.color}/${m.opacity}`;
     let s = styles.get(key);
     if (!s) {
@@ -802,7 +916,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
   // colour, opacity, picture and repeat setting)
   const blobs = new Map<string, string>();
   const texturedStyles = new Map<string, string>();
-  const texturedStyleOf = (m: Mesh3D, picture: { bytes: Uint8Array; format: "PNG" | "JPEG" }): { style: string; blob: string } => {
+  const texturedStyleOf = (m: IfcMesh, picture: { bytes: Uint8Array; format: "PNG" | "JPEG" }): { style: string; blob: string } => {
     // a picture that does not repeat across (u) or up (v) is clamped at its edges, as the 3D view shows it
     const repeatS = m.textureClamp?.u ? ".F." : ".T.";
     const repeatT = m.textureClamp?.v ? ".F." : ".T.";
@@ -831,7 +945,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
    * kept triangle's three corners take their (u, v) from the piece's uvs (six numbers a triangle), in the order
    * of its corners. Null when the piece's uvs don't match its triangles, or none is left.
    */
-  const texturedSet = (m: Mesh3D, elevation: number, dx: number, dy: number, turn: number, blob: string): string | null => {
+  const texturedSet = (m: IfcMesh, elevation: number, dx: number, dy: number, turn: number, blob: string): string | null => {
     const uvs = m.uvs;
     if (!uvs || uvs.length !== (m.triangles.length / 9) * 6) return null;
     const cos = Math.cos(turn);
@@ -1325,7 +1439,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
    * meshes or else a prism of its boundary from its floor up by its height (none at no height);
    * its records; and its quantities, planned area and coverings as property sets.
    */
-  const spaceElement = (sp: Space, pieces: readonly Mesh3D[], storeyPlace: string, elevation: number): string => {
+  const spaceElement = (sp: Space, pieces: readonly IfcMesh[], storeyPlace: string, elevation: number): string => {
     const items: string[] = [];
     for (const m of pieces) {
       const set = tessellate(m.triangles, elevation);
@@ -1430,7 +1544,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
    * schema has no item for is USERDEFINED in IFC4 and NOTDEFINED in IFC2X3, and the value is then the ObjectType when the
    * element has none (NOTDEFINED and USERDEFINED are never moved). CompositionType is written as ELEMENT.
    */
-  const keptSpaceElement = (objectId: string, o: ObjectInfo | null | undefined, shape: string, place: string): string => {
+  const keptSpaceElement = (objectId: string, o: IfcObject | null | undefined, shape: string, place: string): string => {
     const kept = keptFieldsOf(objectId) ?? {};
     const objectName = o?.name ?? "";
     const numbered = (base: string): boolean => objectName === base || (objectName.startsWith(`${base} `) && /^\d+$/.test(objectName.slice(base.length + 1)));
@@ -1624,7 +1738,7 @@ function writeIfcInner(input: IfcInput, probe: ((api: IfcProbeApi) => unknown) |
   const storeys: string[] = [];
   // a storey for each layer with a body or a Space, in model order
   for (const layerId of storeyLayers) {
-    const objects = byLayer.get(layerId) ?? new Map<string, Mesh3D[]>();
+    const objects = byLayer.get(layerId) ?? new Map<string, IfcMesh[]>();
     const layer = layers.find((l) => l.id === layerId);
     const elevation = layer?.elevation ?? 0;
     // the storey stands at its elevation and its elements are written from there, so tools that

@@ -13,7 +13,7 @@ import { openVwx } from "@rodeo.build/vwx";
 import { cleanRing, measured, nameOf, ownUnits, signedArea, F, type Space } from "@rodeo.build/vwx/space";
 import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
 import type { Pt, RecordField, RecordValue } from "@rodeo.build/vwx/types";
-import { flatTopOf, gatherIfc, writeIfc, ifcGuidWith, ifcValue, layersKey, pictureFormat, prismTriangles, probeIfc, real, unitReal, type IfcInput, type IfcProbeApi, type IfcVersion } from "./write.ts";
+import { flatTopOf, gatherIfc, gatherIfcSlim, guidPoolFor, writeIfc, ifcGuidWith, ifcValue, layersKey, pictureFormat, prismTriangles, probeIfc, real, unitReal, type IfcInput, type IfcProbeApi, type IfcVersion } from "./write.ts";
 import type { BuildLayer, Mesh3D } from "@rodeo.build/vwx/types";
 import type { Point } from "./ifcPolygons.ts";
 import { wasm } from "./wasm.ts";
@@ -831,6 +831,39 @@ if (existsSync(SAMPLES)) {
     }
   }
   console.log(`writeIfc on ${writeSamples} public samples (stride ${SAMPLE_STRIDE}), ${writeInputs} gathered inputs`);
+}
+
+// what Export IFC sends the module (exportIfcParts: gatherIfcSlim, only the fields and objects the writers read, with the
+// pool guidPoolFor sizes): on every public sample, design layers and none, every version, the TypeScript writes the same
+// text from it as from gatherIfc's input with the same pool, op 100 writes that text too, and the pool never runs short
+let slimInputs = 0;
+if (existsSync(SAMPLES)) {
+  for (const path of vwxFiles(SAMPLES).sort()) {
+    const name = basename(path);
+    const doc = openVwx(new Uint8Array(readFileSync(path)), name).doc;
+    const design = new Set(doc.layers().filter((l) => l.kind === "design").map((l) => l.id));
+    for (const layerIds of [design, new Set<string>()]) {
+      for (const version of VERSIONS) {
+        const what = `gatherIfcSlim ${version} ${name} ${layerIds.size ? "design" : "no layers"}`;
+        const slim = gatherIfcSlim(doc, layerIds, name, new Date(1700000000000), version);
+        slim.guidPool = guidPoolFor(slim);
+        const full = gatherIfc(doc, layerIds, name, new Date(1700000000000), version, slim.guidPool);
+        slimInputs++;
+        total++;
+        if (writeIfc(slim).join("") !== writeIfc(full).join("")) {
+          failures++;
+          if (failures <= 20) console.log(`FAIL ${what}: the TypeScript's text on the slim input differs from its text on gatherIfc's`);
+        }
+        const before = writeHanded;
+        sameWrite(slim, what);
+        if (writeHanded > before) {
+          failures++;
+          if (failures <= 20) console.log(`FAIL ${what}: the module handed the slim input back (its GUID pool ran short?)`);
+        }
+      }
+    }
+  }
+  console.log(`gatherIfcSlim on every public sample: ${slimInputs} inputs, the same text as gatherIfc's, op 100 to the bit`);
 }
 let writeMade = 0;
 for (let i = 0; i < Number(process.env.IFC_WRITE_MADE ?? 12); i++) {

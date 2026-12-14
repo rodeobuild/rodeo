@@ -499,6 +499,8 @@ pub struct Writer<'a> {
     /// wall_of's keys in the order they were first set (a JavaScript Map's order, which the cut-outs sum in)
     pub(crate) wall_order: Vec<String>,
     pub(crate) by_layer: Vec<(String, Vec<(String, Vec<&'a MeshIn>)>)>,
+    /// each key's index in its layer's by_layer list, a map a layer, in by_layer's order
+    pub(crate) piece_at: Vec<HashMap<String, usize>>,
     pub(crate) spaces_on: Vec<(&'a str, Vec<&'a SpaceIn>)>,
     styles: HashMap<String, String>,
     pub(crate) pictures: HashMap<u64, Picture>,
@@ -545,6 +547,7 @@ impl<'a> Writer<'a> {
             wall_of: HashMap::default(),
             wall_order: Vec::new(),
             by_layer: Vec::new(),
+            piece_at: Vec::new(),
             spaces_on: Vec::new(),
             styles: HashMap::default(),
             pictures: HashMap::default(),
@@ -601,7 +604,12 @@ impl<'a> Writer<'a> {
 
     /// root (write.ts): a rooted entity's GlobalId and owner history, the start of its attributes.
     pub fn root(&self, guid: &str) -> String {
-        format!("'{}',{}", guid, self.owner)
+        let mut s = String::with_capacity(guid.len() + self.owner.len() + 3);
+        s.push('\'');
+        s.push_str(guid);
+        s.push_str("',");
+        s.push_str(&self.owner);
+        s
     }
 
     /// entryOf (write.ts): the entry gathered for `id`.

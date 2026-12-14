@@ -448,13 +448,19 @@ impl<'a> Writer<'a> {
             Some(i) => i,
             None => {
                 self.by_layer.push((m.layer_id.clone(), Vec::new()));
+                self.piece_at.push(HashMap::default());
                 self.by_layer.len() - 1
             }
         };
+        // each key's place in its layer's list, so filing a piece is not a walk of the list (a drawing of 10,000 objects
+        // with a mesh each spent most of op 100's time there)
         let objects = &mut self.by_layer[layer].1;
-        match objects.iter().position(|(k, _)| *k == key) {
-            Some(i) => objects[i].1.push(m),
-            None => objects.push((key, vec![m])),
+        match self.piece_at[layer].get(&key) {
+            Some(&i) => objects[i].1.push(m),
+            None => {
+                self.piece_at[layer].insert(key.clone(), objects.len());
+                objects.push((key, vec![m]));
+            }
         }
         Ok(())
     }

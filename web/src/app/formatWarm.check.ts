@@ -22,7 +22,13 @@ import { exportIges, exportStep, wasm as stepWasm } from "@rodeo.build/step";
 import { exportStepTs } from "../../packages/step/src/write.ts";
 import { exportIgesTs } from "../../packages/step/src/igesWrite.ts";
 import { wasm as ifcWasm } from "@rodeo.build/ifc";
-import { MODULE_MESH_FLOATS as IFC_COLD_FLOATS, MODULE_WARM_FLOATS as IFC_WARM_FLOATS, MODULE_WARM_FLOATS_PER_OBJECT as IFC_WARM_PER_OBJECT, moduleWritesIfc } from "@rodeo.build/ifc/write";
+import {
+  MODULE_MESH_FLOATS as IFC_COLD_FLOATS,
+  MODULE_OBJECTS as IFC_COLD_OBJECTS,
+  MODULE_WARM_FLOATS as IFC_WARM_FLOATS,
+  MODULE_WARM_OBJECTS as IFC_WARM_OBJECTS,
+  moduleWritesIfc,
+} from "@rodeo.build/ifc/write";
 import { delimitedText, formattedRows, parseDelimited, readWorksheetFile, wasm as worksheetWasm } from "@rodeo.build/worksheet";
 import { delimitedText as delimitedTextTs } from "../../packages/worksheet/src/delimited.ts";
 import { parseDelimited as parseDelimitedTs, readWorksheetFile as readWorksheetFileTs } from "../../packages/worksheet/src/read.ts";
@@ -205,14 +211,17 @@ for (const [name, slot, ops] of slots) {
 }
 
 {
-  // IFC's gate: a drawing at the warm floor (MODULE_WARM_FLOATS, one object) goes to the module once warm, not cold;
-  // too many objects for its numbers stays in the TypeScript, warm or not (exportIfcParts reads moduleWritesIfc)
+  // IFC's gate: a drawing at the warm floors (MODULE_WARM_FLOATS mesh numbers, or MODULE_WARM_OBJECTS objects) goes to
+  // the module once warm, not cold; a drawing of many objects goes to it either way, meshes or not (exportIfcParts reads
+  // moduleWritesIfc, and sends the module only what it reads)
   const module = await compiled("ifc");
   await ifcWasm.use(module);
   check(!moduleWritesIfc(IFC_WARM_FLOATS, 1) && moduleWritesIfc(IFC_COLD_FLOATS, 1), "ifc: a small drawing stays in the TypeScript while the module is cold, a big one goes to it");
+  check(!moduleWritesIfc(0, IFC_WARM_OBJECTS) && moduleWritesIfc(0, IFC_COLD_OBJECTS), "ifc: cold, a drawing of many objects and no meshes goes to the module, a few stay in the TypeScript");
   ifcWasm.markWarm(module);
   check(moduleWritesIfc(IFC_WARM_FLOATS, 1) && !moduleWritesIfc(IFC_WARM_FLOATS - 1, 1), "ifc: once warm, the module from its warm floor");
-  check(!moduleWritesIfc(IFC_WARM_FLOATS * 4, Math.floor((IFC_WARM_FLOATS * 4) / IFC_WARM_PER_OBJECT) + 1), "ifc: warm, too many objects for the numbers stays in the TypeScript");
+  check(moduleWritesIfc(0, IFC_WARM_OBJECTS) && !moduleWritesIfc(0, IFC_WARM_OBJECTS - 1), "ifc: once warm, a drawing of no meshes from its warm floor of objects");
+  check(moduleWritesIfc(IFC_WARM_FLOATS, 100_000), "ifc: warm, many objects for the numbers go to the module too");
   await ifcWasm.use(null);
 }
 
