@@ -729,164 +729,20 @@ impl Line {
         self.len += b.len();
     }
 
-    /// v in decimal, no leading zeros (v = 0 gives "0")
-    fn decimal(&mut self, v: u64) {
-        let mut tmp = [0u8; 40];
-        let i = digits_u64(v, &mut tmp);
-        self.bytes(&tmp[i..]);
-    }
-
     fn flush(&self, out: &mut String) {
-        // only ASCII is ever written here
-        out.push_str(core::str::from_utf8(&self.buf[..self.len]).unwrap_or(""));
+        // only ASCII is ever written here: one fixed-size copy when it fits (wasm::push_ascii)
+        match <&[u8; 32]>::try_from(&self.buf[..32]) {
+            Ok(head) if self.len <= 32 => crate::wasm::push_ascii(out, head, self.len),
+            _ => out.push_str(core::str::from_utf8(&self.buf[..self.len]).unwrap_or("")),
+        }
     }
 }
 
-/// The shortest digits of a (finite, above 0, not whole) for the common case: a decimal N × 10^-p with at most
-/// GRID_PLACES digits after the point that reads back as a. Each p from 1 up is tried with the nearest whole N; when a's
-/// rounding interval is narrower than one unit of 10^-p, at most one whole N reads back, so that N is the one JavaScript
-/// picks (the shortest, and the nearest among shortest). Anything else (a wider interval, a trailing zero, two
-/// candidates, more places) gives None and ryu.rs takes it.
-const GRID_PLACES: u32 = 4;
-
-fn decimal_grid_digits(a: f64, digits: &mut [u8; 20]) -> Option<(usize, i32)> {
-    let ulp = f64::from_bits(a.to_bits() + 1) - a;
-    let mut s = 1.0f64; // 10^p, exact up to 10^22
-    for p in 1..=GRID_PLACES {
-        s *= 10.0;
-        if 2.0 * ulp * s >= 1.0 {
-            return None;
-        }
-        let t = a * s;
-        let n0 = t.round();
-        if n0 >= 1e15 {
-            return None;
-        }
-        // a decimal that reads back as a lies within half an ulp of a × 10^p (a little more with the rounding of t):
-        // a candidate further off than that is skipped without the division
-        let reach = 4.0 * ulp * s;
-        let mut found = None;
-        let mut count = 0;
-        for k in [n0 - 1.0, n0, n0 + 1.0] {
-            // k / s is the nearest double to the decimal k × 10^-p, which is what reading the decimal gives
-            if k >= 1.0 && (t - k).abs() <= reach && k / s == a {
-                count += 1;
-                found = Some(k);
-            }
-        }
-        match (count, found) {
-            (0, _) => continue,
-            (1, Some(k)) => {
-                let mut v = k as u64;
-                if v % 10 == 0 {
-                    return None;
-                }
-                let mut len = 0;
-                let mut t = v;
-                while t > 0 {
-                    len += 1;
-                    t /= 10;
-                }
-                for i in (0..len).rev() {
-                    digits[i] = b'0' + (v % 10) as u8;
-                    v /= 10;
-                }
-                return Some((len, len as i32 - p as i32));
-            }
-            _ => return None,
-        }
-    }
-    None
-}
-
-/// The shortest digits that read back as a (finite, above 0), into `digits`: their count, and the position of the point
-/// (the value is 0.d1 d2 … × 10^n). The decimal grid takes the short decimals; ryu.rs makes the rest (the digits
-/// JavaScript's String picks).
-fn shortest_digits(a: f64, digits: &mut [u8; 20]) -> (usize, i32) {
-    if let Some(found) = decimal_grid_digits(a, digits) {
-        return found;
-    }
-    let (mut v, exp) = crate::ryu::shortest(a);
-    let mut len = 0;
-    let mut t = v;
-    while t > 0 {
-        len += 1;
-        t /= 10;
-    }
-    for i in (0..len).rev() {
-        digits[i] = b'0' + (v % 10) as u8;
-        v /= 10;
-    }
-    (len, len as i32 + exp)
-}
 /// Writes `x` as text into `out`: JavaScript's String(number), the same characters as `num_to_string`, with no heap
-/// work of its own (the digits come out of a stack buffer).
+/// work of its own (num_text.rs: whole numbers and short decimals without Ryu, the text made in a stack buffer).
+#[inline]
 pub fn push_num(out: &mut String, x: f64) {
-    if x.is_nan() {
-        out.push_str("NaN");
-        return;
-    }
-    if x == 0.0 {
-        out.push('0');
-        return;
-    }
-    if x.is_infinite() {
-        out.push_str(if x > 0.0 { "Infinity" } else { "-Infinity" });
-        return;
-    }
-    let mut line = Line { buf: [0; 96], len: 0 };
-    if x < 0.0 {
-        line.byte(b'-');
-    }
-    let a = x.abs();
-    // a whole number below 2^53 is its own shortest digits, padded with no zeros: its digits as they stand
-    if a.fract() == 0.0 && a < 9007199254740992.0 {
-        line.decimal(a as u64);
-        line.flush(out);
-        return;
-    }
-    let mut digits = [0u8; 20];
-    let (k, n) = shortest_digits(a, &mut digits);
-    let digits = &digits[..k];
-    let k = k as i32;
-    if k <= n && n <= 21 {
-        for &b in digits {
-            line.byte(b);
-        }
-        for _ in 0..(n - k) {
-            line.byte(b'0');
-        }
-    } else if 0 < n && n <= 21 {
-        for &b in &digits[..n as usize] {
-            line.byte(b);
-        }
-        line.byte(b'.');
-        for &b in &digits[n as usize..] {
-            line.byte(b);
-        }
-    } else if -6 < n && n <= 0 {
-        line.byte(b'0');
-        line.byte(b'.');
-        for _ in 0..(-n) {
-            line.byte(b'0');
-        }
-        for &b in digits {
-            line.byte(b);
-        }
-    } else {
-        let e = n - 1;
-        line.byte(digits[0]);
-        if k > 1 {
-            line.byte(b'.');
-            for &b in &digits[1..] {
-                line.byte(b);
-            }
-        }
-        line.byte(b'e');
-        line.byte(if e >= 0 { b'+' } else { b'-' });
-        line.decimal(e.unsigned_abs() as u64);
-    }
-    line.flush(out);
+    crate::num_text::push_num(out, x);
 }
 
 /// x (finite, not 0) as m × 2^e exactly, m odd.

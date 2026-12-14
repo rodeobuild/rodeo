@@ -310,6 +310,21 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             }
             Value::Num(total as f64)
         }
+        // timing for floatPrint.check.ts: [numbers, reps], every number pushed into one String (a space after each, as a
+        // writer's line), the String cleared for each of reps rounds; the last round's length (0 reps times the crossing)
+        47 => {
+            let reps = input.at(1).as_f64().unwrap_or(1.0) as usize;
+            let xs = nums(input.at(0));
+            let mut s = String::with_capacity(xs.len() * 26);
+            for _ in 0..reps {
+                s.clear();
+                for &x in &xs {
+                    js::push_num(&mut s, x);
+                    s.push(' ');
+                }
+            }
+            Value::Num(s.len() as f64)
+        }
         // wasm.rs's hold count (the module's held things): 50 hold(n), 51 release(n), 52 held()
         50 => {
             rodeo_format::wasm::hold(input.as_f64().unwrap_or(0.0) as u32);

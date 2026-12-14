@@ -50,13 +50,57 @@ fn multiple_of_power_of_2(v: u64, p: i32) -> bool {
     v & ((1u64 << p) - 1) == 0
 }
 
-/// (m × mul) >> j, with mul the 125-bit value as [low, high] halves: the high 64 bits of the 192-bit product's
-/// middle, as Ryu's mulShift64.
-#[inline]
-fn mul_shift(m: u64, mul: [u64; 2], j: i32) -> u64 {
-    let b0 = m as u128 * mul[0] as u128;
-    let b2 = m as u128 * mul[1] as u128;
-    (((b0 >> 64) + b2) >> (j - 64)) as u64
+/// a × b as (low, high) 64-bit halves, from four 32-bit products: WebAssembly has no 64 × 64 → 128 multiply, and Rust's
+/// u128 one is a call to a 128 × 128 multiply (compiler-builtins' __multi3) through memory.
+#[inline(always)]
+fn umul128(a: u64, b: u64) -> (u64, u64) {
+    let (a0, a1) = (a & 0xffff_ffff, a >> 32);
+    let (b0, b1) = (b & 0xffff_ffff, b >> 32);
+    let p00 = a0 * b0;
+    let p01 = a0 * b1;
+    let p10 = a1 * b0;
+    let p11 = a1 * b1;
+    let mid = (p00 >> 32) + (p01 & 0xffff_ffff) + (p10 & 0xffff_ffff);
+    ((p00 & 0xffff_ffff) | (mid << 32), p11 + (p01 >> 32) + (p10 >> 32) + (mid >> 32))
+}
+
+/// (hi:lo) >> dist, 0 < dist < 64
+#[inline(always)]
+fn shift_right_128(lo: u64, hi: u64, dist: u32) -> u64 {
+    (hi << (64 - dist)) | (lo >> dist)
+}
+
+/// (4m × mul) >> j, ((4m + 2) × mul) >> j and ((4m − 1 − mm_shift) × mul) >> j, with mul the 125-bit value as [low,
+/// high] halves: Ryu's mulShiftAll64 for 64-bit machines without a 128-bit type, from the two products of 2m alone
+/// (the others differ from it by mul, added or taken off across the 192 bits). (vr, vp, vm)
+#[inline(always)]
+fn mul_shift_all(m: u64, mul: [u64; 2], j: i32, mm_shift: u64) -> (u64, u64, u64) {
+    let m = m << 1; // at most 55 bits
+    let (lo, tmp) = umul128(m, mul[0]);
+    let (low1, mut hi) = umul128(m, mul[1]);
+    let mid = tmp.wrapping_add(low1);
+    hi += (mid < tmp) as u64;
+
+    let lo2 = lo.wrapping_add(mul[0]);
+    let mid2 = mid.wrapping_add(mul[1]).wrapping_add((lo2 < lo) as u64);
+    let hi2 = hi.wrapping_add((mid2 < mid) as u64);
+    let vp = shift_right_128(mid2, hi2, (j - 64 - 1) as u32);
+
+    let vm = if mm_shift == 1 {
+        let lo3 = lo.wrapping_sub(mul[0]);
+        let mid3 = mid.wrapping_sub(mul[1]).wrapping_sub((lo3 > lo) as u64);
+        let hi3 = hi.wrapping_sub((mid3 > mid) as u64);
+        shift_right_128(mid3, hi3, (j - 64 - 1) as u32)
+    } else {
+        let lo3 = lo.wrapping_add(lo);
+        let mid3 = mid.wrapping_add(mid).wrapping_add((lo3 < lo) as u64);
+        let hi3 = hi.wrapping_add(hi).wrapping_add((mid3 < mid) as u64);
+        let lo4 = lo3.wrapping_sub(mul[0]);
+        let mid4 = mid3.wrapping_sub(mul[1]).wrapping_sub((lo4 > lo3) as u64);
+        let hi4 = hi3.wrapping_sub((mid4 > mid3) as u64);
+        shift_right_128(mid4, hi4, (j - 64) as u32)
+    };
+    (shift_right_128(mid, hi, (j - 64 - 1) as u32), vp, vm)
 }
 
 /// The shortest decimal that reads back as `a` (finite, above 0): output × 10^exp, with output's trailing zeros taken out.
@@ -82,9 +126,7 @@ pub fn shortest(a: f64) -> (u64, i32) {
         let k = POW5_INV_BITCOUNT + pow5bits(q) - 1;
         let i = -e2 + q + k;
         let mul = POW5_INV_SPLIT[q as usize];
-        vr = mul_shift(mv, mul, i);
-        vp = mul_shift(mv + 2, mul, i);
-        vm = mul_shift(mv - 1 - mm_shift, mul, i);
+        (vr, vp, vm) = mul_shift_all(m2, mul, i, mm_shift);
         if q <= 21 {
             let mv_mod5 = mv % 5;
             if mv_mod5 == 0 {
@@ -102,9 +144,7 @@ pub fn shortest(a: f64) -> (u64, i32) {
         let k = pow5bits(i) - POW5_BITCOUNT;
         let j = q - k;
         let mul = POW5_SPLIT[i as usize];
-        vr = mul_shift(mv, mul, j);
-        vp = mul_shift(mv + 2, mul, j);
-        vm = mul_shift(mv - 1 - mm_shift, mul, j);
+        (vr, vp, vm) = mul_shift_all(m2, mul, j, mm_shift);
         if q <= 1 {
             vr_is_trailing_zeros = true;
             if accept_bounds {

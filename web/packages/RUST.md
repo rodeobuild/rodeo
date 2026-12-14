@@ -49,7 +49,8 @@ own). [format/rust](format/rust) is `rodeo-format`, which every crate builds on:
     `f64::sin` and the rest. `sqrt`, `abs`, `floor`, `ceil` and `fround` (`x as f32 as f64`) are exact in Rust;
   - text to numbers: `to_number` (`Number(s)`, `+s`), `parse_float`, `parse_int(s, radix)`, and `numbers(line)` for
     `line.split(/\s+/).map(Number)`;
-  - numbers to text: `num_to_string` (`String(n)`, `` `${n}` ``), `to_fixed` (`n.toFixed(d)`);
+  - numbers to text: `num_to_string` (`String(n)`, `` `${n}` ``), `to_fixed` (`n.toFixed(d)`), and `push_num` /
+    `push_fixed` to append them to a String a writer is building (no String per number). See "Printing numbers" below;
   - strings: `trim`, `trim_start`, `trim_end`, `split_ws` and `split_ws_iter` (`split(/\s+/)`), `words`,
     `split_lines` (`split(/\r\n|\r|\n/)`), `is_space`, `utf16_len` (`.length`), `latin1`
     (`String.fromCharCode(...bytes)`);
@@ -87,6 +88,42 @@ codecs' functions index.ts routes to codecs.wasm, at what size, and why the rest
 When the TypeScript does something JavaScript-specific that is not in js.rs yet, add it to js.rs with a probe operation
 (format/rust/probe) and a comparison in [format/src/wasm.check.ts](format/src/wasm.check.ts). Don't write it again in
 your crate.
+
+### Printing numbers
+
+`js::push_num` (and `num_to_string`, json.rs's numbers) is String(n) byte for byte, and every writer whose text is mostly
+numbers (PLY and STL text, glTF's JSON, OBJ, STEP, IGES, IFC, DXF) spends most of its time there. It is in
+[format/rust/src/num_text.rs](format/rust/src/num_text.rs), three ways to the digits, cheapest first:
+
+- a whole number below 2^53 is its own digits;
+- a decimal with at most about 15 significant digits, from 1e-6 up to 2^47 (most CAD coordinates), comes from one
+  multiply, one rounding and one division: with P the most places for which a × 10^P stays below 2^51, n =
+  round(a × 10^P) is the only whole number that can read back, and `n / 10^P == a` (both exact doubles, rounded once, as
+  reading the text is) tells whether it does. Its trailing zeros come off by multiplying with 5^k's inverse mod 2^64,
+  no division. The proof is in `short_decimal`'s comment;
+- the rest (17 significant digits, below 1e-6, from 2^47 up when not whole) go to Ryu (ryu.rs), whose three
+  64 × 128-bit products are two 64 × 64 products made from 32-bit halves (Ryu's own mulShiftAll64): WebAssembly has no
+  wide multiply, and Rust's u128 one is a call to compiler-builtins' 128 × 128 multiply.
+
+The text is made in a 48-byte stack buffer, eight digits a store (`eight`: two lanes of four digits split into digits
+with multiplies, no table), and appended with `wasm::push_ascii`: the 32 bytes checked to be ASCII and copied whole,
+then the String cut back. In V8 a copy of a varying length (`push_str`, `copy_from_slice`) is `memory.copy`, a call
+into the engine of about 5 ns, and `str::from_utf8` another 4 to 5: on a short number that was most of its time. So
+in a hot printer, write fixed-size pieces and let a later store or the final length cut off what is not wanted.
+push_fixed's text goes out the same way.
+
+Measured 2026-12-14 (a million numbers of each kind, warm, best of 5, in the module against V8's own String(n)), ms:
+whole numbers 8.5 against 15.8 (27.5 before), CAD decimals with up to six places 22 against 76 (65), three places 24
+against 76 (42), float32 values 30 against 262 (98), random 17-digit doubles 27 against 85 (92), doubles from random bits
+37 against 101 (111). [format/src/floatPrint.check.ts](format/src/floatPrint.check.ts) holds it to String(n) on every
+edge (both sides of 1e21, 1e-6 and 1e-7, every power of 2 and of 10 and their neighbours, subnormals, the bounds between
+the three ways), ten million doubles from random bits and ten million CAD-like decimals (about 20 s), and prints that
+table.
+
+In the writers (2026-12-14, ms warm, before and after, TypeScript in brackets): PLY text of 11,112 triangles in pieces
+of one 12.3, now 5.27 (14.4); glTF 10,000 meshes of 9 numbers 13.0, now 6.09 (24.2). PLY's text gates came down from
+30,000 numbers unwarmed, 180 warm and 36 a piece to 20,000, 27 and any piece (fresh Node and fresh Chromium both);
+glTF's unwarmed gate stays, as Chromium's first call still loses below it.
 
 ## Porting rules
 

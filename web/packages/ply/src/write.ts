@@ -28,16 +28,17 @@ export const PLY_DEFAULT: PlyVersion = "binary";
  * binary file from MODULE_BINARY_WARM_MIN_NUMBERS (one triangle is written faster than it crosses), the text from
  * MODULE_ASCII_WARM_MIN_NUMBERS.
  *
- * The text, warm or not, only where the pieces average MODULE_ASCII_NUMBERS_PER_PIECE numbers or more: a piece of a
- * triangle or two has its own corners, three a triangle, and the module prints a float32's shortest text (rodeo-format's
- * push_num, Ryu with 128-bit products done in 64-bit halves) slower than V8 does, which outweighs its faster faces and
- * corner sharing (pieces of one triangle: 0.118 ms against 0.099 on 100 triangles).
+ * The text, warm or not, only where the pieces average MODULE_ASCII_NUMBERS_PER_PIECE numbers or more (pieces with
+ * triangles always do): since rodeo-format's push_num prints a float32's shortest text about nine times faster than V8
+ * (RUST.md, Printing numbers), pieces of one triangle win too (100 triangles: 0.044 ms warm against 0.11), and the text
+ * gates came down from 30,000 / 180 / 36 a piece (2026-12-14, fresh Node and fresh headless Chromium 156 both: 2,223
+ * triangles in pieces of one, unwarmed, 4.0 ms against 4.7 in Chromium; two triangles warm are level in Node and kept).
  */
 export const MODULE_BINARY_MIN_NUMBERS = 20_000;
 export const MODULE_BINARY_WARM_MIN_NUMBERS = 90;
-export const MODULE_ASCII_MIN_NUMBERS = 30_000;
-export const MODULE_ASCII_WARM_MIN_NUMBERS = 180;
-export const MODULE_ASCII_NUMBERS_PER_PIECE = 36;
+export const MODULE_ASCII_MIN_NUMBERS = 20_000;
+export const MODULE_ASCII_WARM_MIN_NUMBERS = 27;
+export const MODULE_ASCII_NUMBERS_PER_PIECE = 9;
 
 /** The numbers (floats) of the pieces' triangles. */
 function numbersOf(pieces: readonly { triangles: Float32Array }[]): number {

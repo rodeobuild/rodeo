@@ -267,6 +267,29 @@ pub fn from_le_bytes<T: Plain>(bytes: &[u8]) -> Option<Vec<T>> {
     Some(v)
 }
 
+/// Appends the first `len` bytes of `bytes` to `out` (num_text.rs's buffer of one number's text). The 32 bytes are
+/// checked to be ASCII, then copied whole and the String cut back to `len` of them: a copy of a fixed size is a few
+/// stores in WebAssembly, where `push_str` of a varying length is a `memory.copy` (a call into the engine, about 5 ns
+/// in V8) and `str::from_utf8` another 4 or 5, which on a short number was most of its time (2026-12-14). Bytes that
+/// are not all ASCII (never from num_text.rs) are appended as `from_utf8_lossy` gives them.
+pub fn push_ascii(out: &mut String, bytes: &[u8; 32], len: usize) {
+    let len = len.min(32);
+    let mut any = 0u64;
+    for word in bytes.chunks_exact(8) {
+        any |= u64::from_le_bytes([word[0], word[1], word[2], word[3], word[4], word[5], word[6], word[7]]);
+    }
+    if any & 0x8080_8080_8080_8080 != 0 {
+        out.push_str(&String::from_utf8_lossy(&bytes[..len]));
+        return;
+    }
+    let start = out.len();
+    // SAFETY: every one of the 32 bytes is ASCII (checked above), so whatever prefix of them is kept, out stays UTF-8
+    let v = unsafe { out.as_mut_vec() };
+    v.reserve(32);
+    v.extend_from_slice(bytes);
+    v.truncate(start + len);
+}
+
 #[macro_export]
 macro_rules! exports {
     ($call:ident) => {

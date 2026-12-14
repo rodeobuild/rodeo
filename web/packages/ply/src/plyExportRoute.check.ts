@@ -176,7 +176,7 @@ async function time(spec: PlySpec, version: PlyVersion): Promise<void> {
   rows.push({ name, numbers, pieces: pieces.length, tsFirst, ts, first, mod, routed: { unwarmed: moduleWritesPly(numbers, pieces.length, ascii, false, false), warm: moduleWritesPly(numbers, pieces.length, ascii, true, false), hot: moduleWritesPly(numbers, pieces.length, ascii, true, true) } });
 }
 
-// either side of each floor: one and two triangles, pieces of 1, 2 and 4 triangles, 9,000 and 30,000 numbers, and up
+// either side of each floor: one, two and three triangles, pieces of 1, 2 and 4 triangles, 10,000 and 20,000 numbers, and up
 const SPECS: PlySpec[] = [
   { tris: 1, per: 0, pos: "mm" },
   { tris: 2, per: 0, pos: "mm" },
@@ -194,6 +194,8 @@ const SPECS: PlySpec[] = [
   { tris: 1000, per: 4, pos: "float" },
   { tris: 1112, per: 0, pos: "mm" },
   { tris: 2223, per: 0, pos: "mm" },
+  { tris: 1112, per: 1, pos: "mm" },
+  { tris: 2223, per: 1, pos: "mm" },
   { tris: 3334, per: 4, pos: "mm" },
   { tris: 3334, per: 64, pos: "float" },
   { tris: 11_112, per: 1, pos: "mm" },

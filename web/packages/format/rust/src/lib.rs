@@ -10,6 +10,7 @@ pub mod earcut;
 pub mod geometry;
 pub mod js;
 pub mod json;
+mod num_text;
 pub mod polyclip;
 pub mod robust;
 mod ryu;
