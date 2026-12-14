@@ -12,7 +12,8 @@
 //!
 //! What the module does not answer as the TypeScript would is handed to it whole (to_typescript): a layer whose object
 //! list the module hands over (a plug-in walk it leaves to the TypeScript), a picture the module holds unread, a font name
-//! that is not text.
+//! that is not text. A layer id the drawing doesn't have is answered with findLayer's error ("unknown layer id: <id>"),
+//! as drawPdf throws it: pickLayers runs before any object is read, here as there.
 //!
 //! Identity. drawPagesTs tells two drop shadows apart by object, not by value: a container's shadow is the one object
 //! its parts carry (model.ts's hold), so its parts' shadows are drawn once, together. Here an item's shadow is numbered
@@ -757,8 +758,8 @@ fn pick_layers<'l>(layers: &'l [Value], ids: Option<&[String]>) -> R<Vec<&'l Val
     let mut out: Vec<(&str, &Value)> = Vec::new();
     for id in ids {
         let Some(l) = layers.iter().find(|l| str_of(l.get("id")) == Some(id.as_str())) else {
-            // findLayer throws: the TypeScript says so in its own words
-            return Err(handed("an unknown layer id"));
+            // findLayer's error (vwx bounds.ts), which drawPdf throws in these words
+            return Err(format!("unknown layer id: {id}"));
         };
         match out.iter_mut().find(|(k, _)| *k == id.as_str()) {
             Some(e) => e.1 = l,
@@ -961,13 +962,15 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
 }
 
 fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], classes: &HashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
+    // pickLayers first, as gatherPages runs it before any object is read: an unknown id throws whatever the layers hold
+    let picked = pick_layers(layers, opts.layer_ids.as_deref())?;
     let drawing = drawing_of(doc, index)?;
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 
     let explicit = opts.layer_ids.is_some();
     let mut specs: Vec<PageSpec> = Vec::new();
-    for layer in pick_layers(layers, opts.layer_ids.as_deref())? {
+    for layer in picked {
         let (items, box_) = collect(&drawing, &mut views, units, layer, classes, opts.include_hidden, &mut numbers)?;
         if items.is_empty() && !explicit {
             continue;

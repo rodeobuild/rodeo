@@ -10,9 +10,9 @@
 //!        object index is neither built nor patchable is handed to the TypeScript (building it here costs more than the
 //!        TypeScript's whole export).
 //!
-//! What the module does not answer as the TypeScript would is handed to it whole (to_typescript): a layer id the
-//! drawing doesn't have (gatherSvg's findLayer throws), a layer whose object list the module hands over, two hatches or
-//! two gradients under one index.
+//! What the module does not answer as the TypeScript would is handed to it whole (to_typescript): a layer whose
+//! object list the module hands over, two hatches or two gradients under one index. A layer id the drawing doesn't have
+//! is answered with findLayer's error ("unknown layer id: <id>"), which gatherSvg throws at that layer.
 //!
 //! Identity. gatherSvg numbers drop shadows by object: a container's shadow is the one object its parts carry
 //! (model.ts's hold). Here, as in pdf_write/gather.rs, an object's shadow is the one of the outermost of its holders that
@@ -266,18 +266,26 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
         stops.insert(js::map_key(*i as f64), list.iter().map(|s| Stop { at: s.at, color: s.color.clone(), opacity: s.opacity, midpoint: s.midpoint }).collect());
     }
 
+    // An id the drawing doesn't have ends the gather with findLayer's error once the layers before it are gathered. Their
+    // entries are then never written, so only what could fail before that error is done for them: a layer's own objects
+    // are skipped (their entries are made by steps that cannot fail), its styles and viewports still read, as gatherSvg
+    // reads them, and of a viewport's objects only the placing of each shown one and its holes. Gathering a big layer
+    // only to drop it was slower than the TypeScript's gather (4.3 ms against 0.9 warm
+    // on 10,000 objects, 2026-12-14).
+    let doomed = layer_ids.iter().any(|id| !layers.iter().any(|l| str_of(l.get("id")) == Some(id.as_str())));
     let mut out: Vec<GatheredLayer> = Vec::with_capacity(layer_ids.len());
     for layer_id in layer_ids {
-        // findLayer: the first layer under the id, else gatherSvg throws (and the TypeScript does, from the same call)
+        // findLayer: the first layer under the id, else its error (vwx bounds.ts), which gatherSvg throws at this layer,
+        // after gathering the ones before it as here
         let Some(layer) = layers.iter().find(|l| str_of(l.get("id")) == Some(layer_id.as_str())) else {
-            return Err(handed("a layer id the drawing doesn't have"));
+            return Err(format!("unknown layer id: {layer_id}"));
         };
         let layer_scale = num(layer.get("scale"));
         let mut list: Vec<Entry> = Vec::new();
 
         // sections and details draw from their caches, which their data visualisations can restyle
         let styles = if str_of(layer.get("kind")) == Some("sheet") { entries(&views.viewport_styles(layer_id)?) } else { Vec::new() };
-        if let Some(listed) = drawing.listed(layer_id) {
+        if let Some(listed) = drawing.listed(layer_id).filter(|_| !doomed) {
             for obj in listed.objects {
                 let f = fields(obj);
                 if !truthy(f.shape) {
@@ -343,6 +351,12 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
                     })
                     .unwrap_or_else(|| own.to_string());
                     if visibility == "hidden" {
+                        continue;
+                    }
+                    if doomed {
+                        // entry_of's only steps that can fail, in its order: the shape placed, then its holes
+                        map_shape(f.shape, &m)?;
+                        placed_holes(&drawing, &f, listed, Some(&m))?;
                         continue;
                     }
                     let fade = visibility == "grayed" || shown_vis == "grayed" || host_vis == "grayed";

@@ -383,6 +383,9 @@ export function exportPdfHeld(doc: VwxDocument, opts: PdfOptions, always = false
   const holds = doc as unknown as Partial<HoldsPdf>;
   if (typeof holds.exportPdfHeld !== "function") return null;
   if (!always && !bigEnoughToHold(doc)) return null;
+  // An unknown layer id goes to the module too, which throws drawPdf's error (findLayer's) before reading an object: 0.010
+  // ms warm against drawPdf's 0.003 (2026-12-14), given up so that an export the module makes pays for no check of its
+  // ids in the TypeScript
   const held = holds.exportPdfHeld({
     ...(always ? {} : { warmOnly: true }),
     version,

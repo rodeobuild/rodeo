@@ -13,6 +13,7 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { wasm } from "@rodeo.build/vwx/wasm";
@@ -21,6 +22,33 @@ import type { EditSession } from "@rodeo.build/vwx/types";
 import { designShown, exportSvgHeld, exportSvgParts, exportSvgPartsTs, SVG_HELD_MIN_OBJECTS, warmExportSvg } from "./write.ts";
 
 await wasm.use(readFileSync(new URL("../../vwx/vwx.wasm", import.meta.url)));
+
+// HELD_REASONS=1: each hand-over's reason (the module's to_typescript text), counted by reason and by drawing, printed
+// at the end. The held export's operation (1114) runs strict here so the reason is kept; call's NO_WASM otherwise.
+const REASONS = process.env.HELD_REASONS === "1";
+const reasons = new Map<string, Map<string, number>>();
+let lastReason: string | null = null;
+if (REASONS) {
+  const call = wasm.call.bind(wasm);
+  (wasm as { call: typeof wasm.call }).call = (op, input, options) => {
+    if (op !== 1114) return call(op, input, options);
+    try {
+      return wasm.strict(op, input, options);
+    } catch (e) {
+      if (!(e instanceof HandedToTypeScript)) throw e;
+      lastReason = e.message;
+      return NO_WASM;
+    }
+  };
+}
+function noteReason(what: string): void {
+  if (!REASONS) return;
+  const why = lastReason ?? "(no reason: handed before the module)";
+  const drawing = what.split(" ").slice(0, what.startsWith("made-up") ? 2 : 1).join(" ");
+  const m = reasons.get(why) ?? new Map<string, number>();
+  m.set(drawing, (m.get(drawing) ?? 0) + 1);
+  reasons.set(why, m);
+}
 
 let failures = 0;
 let compared = 0;
@@ -49,15 +77,22 @@ function firstDiff(a: string, b: string): string {
 /** Both ways on one drawing and layer list. */
 function same(what: string, doc: Model, ids: string[]): void {
   const want = viaTs(doc, ids);
+  lastReason = null;
   let got: string[] | null;
   try {
     got = exportSvgHeld(doc, ids, true);
   } catch (e) {
+    // the TypeScript's own error, in its words (an unknown layer id): answered the same
+    if ("error" in want && e instanceof Error && !(e instanceof WebAssembly.RuntimeError) && e.message === want.error) {
+      compared++;
+      return;
+    }
     fail(`${what}: the module threw ${(e as Error).message}${"error" in want ? ` (the TypeScript: ${want.error})` : ""}`);
     return;
   }
   if (got === null) {
     handed++;
+    noteReason(what);
     return;
   }
   if ("error" in want) {
@@ -193,7 +228,18 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   const smallHeld = exportSvgHeld(small, designShown(small));
   if (smallHeld === null) fail("the route: a warmed drawing of 20 objects stayed in TypeScript");
   else if (smallHeld.join("") !== exportSvgPartsTs(small, designShown(small)).join("")) fail("the route: a small drawing's export differs");
-  console.log(`${failures === before ? "ok  " : "FAIL"} the route: cold, warmed, edited and small drawings`);
+  // an unknown layer id: the module answers findLayer's error itself (exportSvgHeld throws it), as exportSvgParts does
+  const unknown = [small.layers()[0]!.id, "no such layer"];
+  for (const [name, f] of [["exportSvgHeld", () => exportSvgHeld(small, unknown)], ["exportSvgParts", () => exportSvgParts(small, unknown)]] as const) {
+    let thrown = "";
+    try {
+      f();
+    } catch (e) {
+      thrown = (e as Error).message;
+    }
+    if (thrown !== "unknown layer id: no such layer") fail(`the route: ${name} with an unknown layer id threw ${JSON.stringify(thrown)}`);
+  }
+  console.log(`${failures === before ? "ok  " : "FAIL"} the route: cold, warmed, edited and small drawings, an unknown layer id`);
 }
 
 // ---- the Vectorworks samples --------------------------------------------------------------------------------------
@@ -279,5 +325,11 @@ for (const n of [300, 1000, 10000, 100000]) {
   await timing(`made-up, ${n.toLocaleString("en")} objects`, s.doc.toBytes());
 }
 
+if (REASONS) {
+  for (const [why, m] of [...reasons].sort((a, b) => [...b[1].values()].reduce((x, y) => x + y, 0) - [...a[1].values()].reduce((x, y) => x + y, 0))) {
+    console.log(`hand-over ${[...m.values()].reduce((x, y) => x + y, 0)}: ${why}`);
+    for (const [d, n] of m) console.log(`    ${n} ${d}`);
+  }
+}
 console.log(`${failures === 0 ? "ok" : "FAIL"}: ${compared} exports compared, ${handed} handed to the TypeScript, ${failures} failures`);
 process.exitCode = failures === 0 ? 0 : 1;
