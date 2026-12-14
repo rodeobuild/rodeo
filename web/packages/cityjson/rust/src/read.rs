@@ -252,6 +252,8 @@ enum Mode {
     Values,
     FlatFaces,
     Flat,
+    /// Flat, with the stats too (operation 4): read.ts's readCityJson
+    FlatStats,
 }
 
 struct Bucket {
@@ -757,7 +759,7 @@ fn read_model(text: &[u16], mode: Mode) -> Result<(Value, Value), String> {
             let mut props_at = NONE;
             let extras: Option<Rc<Value>> = if props.is_empty() {
                 None
-            } else if mode == Mode::Flat {
+            } else if matches!(mode, Mode::Flat | Mode::FlatStats) {
                 props_at = out.props.len() as u32;
                 out.props.push(props);
                 None
@@ -933,9 +935,10 @@ fn read_model(text: &[u16], mode: Mode) -> Result<(Value, Value), String> {
     }
 
     let flat = mode != Mode::Values;
-    if mode == Mode::Flat {
+    if matches!(mode, Mode::Flat | Mode::FlatStats) {
+        let stats_out = if mode == Mode::FlatStats { Some(stats_value(&stats)) } else { None };
         if lines.is_empty() && points.is_empty() {
-            return Ok((flat_model(&parts, &props_at, &props, skipped.to_value(), &warnings), Value::Null));
+            return Ok((flat_model(&parts, &props_at, &props, skipped.to_value(), &warnings, stats_out), Value::Null));
         }
         // a model with lines or points has a tree: its parts as operation 2 gives them (with their properties, which the
         // flat reading kept aside)
@@ -966,7 +969,11 @@ fn read_model(text: &[u16], mode: Mode) -> Result<(Value, Value), String> {
             .set("frame", Obj::new().set("mm", 1000.0).set("yUp", false))
             .set("warnings", Value::Arr(warnings.iter().map(|w| to_value(w)).collect()))
             .set("tree", tree);
-        return Ok((Obj::new().set("model", mesh).into(), Value::Null));
+        let mut answer = Obj::new().set("model", mesh);
+        if let Some(s) = stats_out {
+            answer = answer.set("stats", s);
+        }
+        return Ok((answer.into(), Value::Null));
     }
     let (parts_field, tree) = if lines.is_empty() && points.is_empty() {
         (Value::Arr(parts.into_iter().map(|p| part_value_as(p, flat)).collect()), None)
@@ -991,7 +998,12 @@ fn read_model(text: &[u16], mode: Mode) -> Result<(Value, Value), String> {
         mesh = mesh.set("tree", t);
     }
 
-    let stats_value = Obj::new()
+    Ok((mesh.into(), stats_value(&stats)))
+}
+
+/// readCityJson's stats (the object read.ts's readCityJson returns as `stats`).
+fn stats_value(stats: &Stats) -> Value {
+    Obj::new()
         .set("version", to_value(&stats.version))
         .set("seq", stats.seq)
         .set("objectsByType", stats.objects_by_type.to_value())
@@ -1006,8 +1018,8 @@ fn read_model(text: &[u16], mode: Mode) -> Result<(Value, Value), String> {
         .set("extensions", Value::Arr(stats.extensions.iter().map(|e| to_value(e)).collect()))
         .set("lowerLod", stats.lower_lod)
         .set("textures", stats.textures)
-        .set("triangles", stats.triangles);
-    Ok((mesh.into(), stats_value.into()))
+        .set("triangles", stats.triangles)
+        .into()
 }
 
 /// emit: one geometry's surfaces, points or lines for an object. `at` maps a boundary index to its converted vertex;
@@ -1242,7 +1254,7 @@ impl Texts {
 /// - p: the property lists, each its count and then three numbers a property: its name (a text), its kind (0 text,
 ///   1 number, 2 boolean) and its value (a text, an index in n, or 0 and 1);
 /// - n: the properties' numbers.
-fn flat_model(parts: &[Part], props_at: &[u32], props: &[Vec<Prop>], skipped: Value, warnings: &[Text]) -> Value {
+fn flat_model(parts: &[Part], props_at: &[u32], props: &[Vec<Prop>], skipped: Value, warnings: &[Text], stats: Option<Value>) -> Value {
     let mut texts = Texts { t: Vec::new(), s: Vec::new() };
     // a group is the previous part's text when it is the same (an object's parts are one after another), and a tag one
     // text for every part of its kind
@@ -1303,7 +1315,7 @@ fn flat_model(parts: &[Part], props_at: &[u32], props: &[Vec<Prop>], skipped: Va
             f.extend_from_slice(face);
         }
     }
-    Obj::new()
+    let mut answer = Obj::new()
         .set("t", to_value(&texts.t))
         .set("s", Value::U32s(texts.s))
         .set("f", Value::F64s(f))
@@ -1312,8 +1324,11 @@ fn flat_model(parts: &[Part], props_at: &[u32], props: &[Vec<Prop>], skipped: Va
         .set("p", Value::U32s(p))
         .set("n", Value::F64s(n))
         .set("skipped", skipped)
-        .set("warnings", Value::Arr(warnings.iter().map(|w| to_value(w)).collect()))
-        .into()
+        .set("warnings", Value::Arr(warnings.iter().map(|w| to_value(w)).collect()));
+    if let Some(s) = stats {
+        answer = answer.set("stats", s);
+    }
+    answer.into()
 }
 
 /// readCityJson: the MeshModel of a CityJSON file (the mesh alone, as parseCityJson gives it).
@@ -1330,6 +1345,12 @@ pub fn parse_city_json_flat(text: &[u16]) -> Result<Value, String> {
 /// or points.
 pub fn parse_city_json_lists(text: &[u16]) -> Result<Value, String> {
     read_model(text, Mode::Flat).map(|(mesh, _)| mesh)
+}
+
+/// readCityJson as operation 3's flat lists with the stats added (operation 4): the model as parse_city_json_lists gives
+/// it, plus `stats` (or `{ model, stats }` where it has lines or points). index.ts / cityjsonFlat.ts make the mesh.
+pub fn read_city_json_lists(text: &[u16]) -> Result<Value, String> {
+    read_model(text, Mode::FlatStats).map(|(mesh, _)| mesh)
 }
 
 /// readCityJson: { mesh, stats }.

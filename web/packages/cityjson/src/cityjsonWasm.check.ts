@@ -17,7 +17,7 @@ import { homedir } from "node:os";
 import { join, relative } from "node:path";
 import { differ, NO_WASM, type MeshModel } from "@rodeo.build/format";
 import { parseCityJson as parseCityJsonTs, readCityJson as readCityJsonTs } from "./read.ts";
-import { cityjsonRouted, MODULE_MIN_CHARS, MODULE_WARM_MIN_CHARS, parseCityJson, parseCityJsonFlat, parseCityJsonWasm, readCityJson } from "./index.ts";
+import { cityjsonRouted, MODULE_MIN_CHARS, MODULE_WARM_MIN_CHARS, parseCityJson, parseCityJsonFlat, parseCityJsonWasm, readCityJson, readCityJsonFlat, readCityJsonRouted } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -84,6 +84,16 @@ function compare(text: string, op: 0 | 1, label: string): void {
   } else outcome.errors++;
   const d = differ(rust.value !== undefined ? rust.value : { error: rust.error }, ts.value !== undefined ? ts.value : { error: ts.error });
   if (d) diff(`${label} (op ${op}): ${d}\n     in ${JSON.stringify(text.slice(0, 300))}`);
+  if (op === 1) {
+    // readCityJson's reading: operation 4, the flat lists with the stats (cityjsonFlat.ts makes the mesh)
+    const flat4 = run(() => readCityJsonFlat(text));
+    flat4Compared++;
+    if (flat4.value === NO_WASM) diff(`${label} (op 4): handed to the TypeScript`);
+    else {
+      const d4 = differ(flat4.value !== undefined ? flat4.value : { error: flat4.error }, ts.value !== undefined ? ts.value : { error: ts.error });
+      if (d4) diff(`${label} (op 4): ${d4}\n     in ${JSON.stringify(text.slice(0, 300))}`);
+    }
+  }
   if (op === 0) {
     // the route's reading: operation 2, its flat faces made rows in index.ts
     const rows = run(() => parseCityJsonWasm(text));
@@ -105,6 +115,7 @@ function compare(text: string, op: 0 | 1, label: string): void {
 }
 let flatCompared = 0;
 let listsCompared = 0;
+let flat4Compared = 0;
 
 /** JSON.parse and JSON.stringify against the module's operation 99, on one text. */
 const json = { accepted: 0, refused: 0, loneSurrogates: 0 };
@@ -662,13 +673,18 @@ const rustMs0 = performance.now() - t0;
 t0 = performance.now();
 const rustBig3 = parseCityJsonFlat(bigText);
 const rustMs3 = performance.now() - t0;
+t0 = performance.now();
+const rustBig4 = readCityJsonFlat(bigText);
+const rustMs4 = performance.now() - t0;
+check(rustBig4 !== NO_WASM && differ(rustBig4, tsBig) === "", `the big file's readCityJson (operation 4) reads the same as read.ts, mesh and stats`);
 check(differ(rustBig, tsBig) === "" && differ(rustBig0, tsBig0) === "" && differ(rustBig3, tsBig0) === "", `the big file (${(bigText.length / 1e6).toFixed(1)} MB, ${big.toLocaleString("en")} buildings) reads the same, op 0, op 1 and op 3`);
 console.log(`  JSON.parse (V8):      ${jsonMs.toFixed(0)} ms`);
 console.log(`  read.ts:              ${tsMs.toFixed(0)} ms (op 1), ${tsMs0.toFixed(0)} ms (op 0)`);
-console.log(`  cityjson.wasm:        ${rustMs.toFixed(0)} ms (op 1), ${rustMs0.toFixed(0)} ms (op 0), ${rustMs3.toFixed(0)} ms (op 3 with its model made)`);
+console.log(`  cityjson.wasm:        ${rustMs.toFixed(0)} ms (op 1), ${rustMs0.toFixed(0)} ms (op 0), ${rustMs3.toFixed(0)} ms (op 3 with its model made), ${rustMs4.toFixed(0)} ms (op 4 with its mesh made)`);
 
 // ---- routing ----------------------------------------------------------------------------------------------------------
 
+check(flat4Compared > 0,`operation 4 (readCityJson) reads the same as read.ts on ${flat4Compared.toLocaleString("en")} texts`);
 check(flatCompared > 0 && listsCompared === flatCompared, `operation 2 with its rows made in index.ts, and operation 3 with its model made in cityjsonFlat.ts, read the same as read.ts on ${flatCompared.toLocaleString("en")} texts`);
 const sample = bigFile(3);
 const mid = bigFile(2000);
@@ -676,7 +692,7 @@ const mid = bigFile(2000);
   // a fresh instance of the module: not warm, so the size gate holds; then warm
   await wasm.use(await WebAssembly.compile(bytes));
   const takes = (s: string, warm: boolean): boolean => s.length >= (warm ? MODULE_WARM_MIN_CHARS : MODULE_MIN_CHARS);
-  const routes = [sample, mid, bigText].map((s) => cityjsonRouted(s) === takes(s, false));
+  const routes = [sample, mid, bigText].map((s) => cityjsonRouted(s) === takes(s, false) && readCityJsonRouted(s) === takes(s, false));
   check(!wasm.warm(3) && routes.every(Boolean), `unwarmed, parseCityJson routes by MODULE_MIN_CHARS (${[sample, mid, bigText].map((s) => `${s.length.toLocaleString("en")} characters to ${takes(s, false) ? "the module" : "read.ts"}`).join(", ")})`);
   wasm.warmHere();
   check(wasm.warm(3) && [sample, mid].every((s) => cityjsonRouted(s) === takes(s, true)), `warmed, by MODULE_WARM_MIN_CHARS (${sample.length.toLocaleString("en")} characters to ${takes(sample, true) ? "the module" : "read.ts"})`);
