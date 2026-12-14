@@ -6,17 +6,48 @@
 // in that folder and prints one row per file (kinds, features, fields, notes, and GDAL's count when
 // it differs). GDAL's count comes from `ogrinfo -so -al` when that runs, else from the JSON named by
 // GDAL_COUNTS (a { file: { layers: [{ features, kinds }] } } map written by GDAL's Python binding).
+// Every text read here is read again by geojson.wasm's flat operation (2, what readGeoJson routes to; geojsonFlat.ts
+// makes its answer), which must give read.ts's answer to the bit, or refuse with its message.
 
 import { execFileSync } from "node:child_process";
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { readGeoJson } from "./read.ts";
+import { differ } from "@rodeo.build/format";
+import { readGeoJson as readGeoJsonTs, type GeoJsonRead } from "./read.ts";
+import { type FlatRead, readOfFlat } from "./geojsonFlat.ts";
+import { wasm } from "./wasm.ts";
 import type { Shapefile } from "@rodeo.build/shapefile";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
   console.log(`${ok ? "ok  " : "FAIL"} ${what}`);
   if (!ok) failures++;
+}
+
+await wasm.use(readFileSync(new URL("../geojson.wasm", import.meta.url)));
+let flatRead = 0;
+let flatDiff = "";
+
+/** read.ts's reading of a text, read again by the module's flat operation and compared. */
+function readGeoJson(text: string, name: string): GeoJsonRead {
+  const outcome = (f: () => GeoJsonRead): { ok: true; r: GeoJsonRead } | { ok: false; m: string } => {
+    try {
+      return { ok: true, r: f() };
+    } catch (e) {
+      return { ok: false, m: e instanceof Error ? e.message : String(e) };
+    }
+  };
+  const ts = outcome(() => readGeoJsonTs(text, name));
+  const flat = outcome(() => {
+    const r = wasm.strict(2, [text], { oneBuffer: true }) as FlatRead | { fail: string };
+    if ("fail" in r) throw new Error(r.fail);
+    return readOfFlat(r, name);
+  });
+  flatRead++;
+  const d = ts.ok && flat.ok ? differ(flat.r, ts.r) : !ts.ok && !flat.ok ? (ts.m === flat.m ? "" : `messages "${ts.m}" and "${flat.m}"`) : `read.ts ${ts.ok ? "read it" : `refused it (${ts.m})`}, the module ${flat.ok ? "read it" : `refused it (${flat.m})`}`;
+  if (d && !flatDiff) flatDiff = `${name}: ${d}`;
+  if (!ts.ok) throw new Error(ts.m);
+  return ts.r;
 }
 
 /** Twice the signed area, negative when clockwise (the shapefile reader's rule). */
@@ -277,6 +308,8 @@ if (folder) {
   }
   console.log(`${files.length} files read from ${folder}`);
 }
+
+check(!flatDiff, `geojson.wasm's flat operation reads the ${flatRead} texts above as read.ts does${flatDiff ? `: ${flatDiff}` : ""}`);
 
 if (failures) {
   console.log(`${failures} check(s) failed`);

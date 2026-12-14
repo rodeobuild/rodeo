@@ -1,19 +1,24 @@
-// Checks geojson.wasm, the GeoJSON reader in Rust, against read.ts to the bit. Run from web/:
-//   npx tsx packages/geojson/src/geojsonWasm.check.ts </dev/null
+// Checks geojson.wasm, the GeoJSON reader in Rust, against read.ts to the bit: the flat operation (2, made into
+// read.ts's answer by geojsonFlat.ts) that readGeoJson routes to, and the probes (operations 0 and 1). Run from web/:
+//   node --expose-gc --import tsx packages/geojson/src/geojsonWasm.check.ts </dev/null
 // Made-up files: whole documents of every shape, refused files and their messages, text sequences, a BOM, CRS names
-// of every kind, properties named "__proto__" and "constructor", and random damage. Then the public samples (the
-// folder GEOJSON_SAMPLES, default ~/Desktop/openvwx-scratch/version-samples/geojson), one timed big file, and very
-// deep files: the module traps on those and the reader gives the TypeScript's answer. Finally the routing
-// after wasm.use(null). A comparison is "the same" when the sets, counts and notes are equal, or both refuse with
-// the same message.
+// of every kind, properties named "__proto__" and "constructor", and random damage; then texts written by hand rather
+// than by JSON.stringify (numbers of every form, escapes and lone surrogates, repeated and integer-like keys, JSON that
+// JSON.parse refuses, records trimmed of Unicode spaces) and wide tables (many keys, many distinct texts, sparse
+// fields, columns of every type). Then the public samples (the folder GEOJSON_SAMPLES, default
+// ~/Desktop/openvwx-scratch/version-samples/geojson), one timed big file, and very deep files: the probes trap on those,
+// the flat operation hands them to the TypeScript, and the reader gives the TypeScript's answer. Finally the routing,
+// warm and not, and after wasm.use(null). A comparison is "the same" when the sets, counts and notes are equal, or both
+// refuse with the same message.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { decodeText, differ, NO_WASM } from "@rodeo.build/format";
+import { decodeText, differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { expandSets } from "@rodeo.build/shapefile";
 import { parseGeoJson as parseGeoJsonTs, readGeoJson as readGeoJsonTs, type GeoJsonRead } from "./read.ts";
-import { parseGeoJsonWasm as parseGeoJson, readGeoJsonWasm as readGeoJson } from "./index.ts";
+import { geojsonRouted, MODULE_MIN_CHARS, MODULE_WARM_MIN_CHARS, parseGeoJson as parseGeoJsonRouted, parseGeoJsonWasm as parseGeoJson, readGeoJson as readGeoJsonRouted, readGeoJsonWasm as readGeoJson } from "./index.ts";
+import { type FlatRead, readOfFlat } from "./geojsonFlat.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -65,6 +70,13 @@ function rustRead(text: string, name: string): GeoJsonRead {
   if ("fail" in r) throw new Error(r.fail);
   expandSets(r.sets);
   return r;
+}
+
+/** The module's flat reading of a file (operation 2), as readGeoJson gives it: a refusal throws its message. */
+function rustFlat(text: string, name: string): GeoJsonRead {
+  const r = wasm.strict(2, [text], { oneBuffer: true }) as FlatRead | { fail: string };
+  if ("fail" in r) throw new Error(r.fail);
+  return readOfFlat(r, name);
 }
 
 /** The module's sets for a file, as parseGeoJson gives them. */
@@ -237,9 +249,145 @@ const DOCUMENTS = Number(process.env.GEOJSON_WASM_DOCUMENTS ?? 3000);
 for (let k = 0; k < DOCUMENTS; k++) {
   const { text, name } = document();
   compare(`document ${k}`, () => rustRead(text, name), () => readGeoJsonTs(text, name));
+  compare(`flat document ${k}`, () => rustFlat(text, name), () => readGeoJsonTs(text, name));
   if (k % 4 === 0) compare(`parse ${k}`, () => rustParse(text, name), () => parseGeoJsonTs(text, name));
 }
-check(true, `${DOCUMENTS.toLocaleString("en")} made-up files read the same (sets, counts, notes or refusals), and their sets parse the same`);
+check(!firstDiff, `${DOCUMENTS.toLocaleString("en")} made-up files read the same (sets, counts, notes or refusals) by the probes and the flat operation, and their sets parse the same${firstDiff ? `: ${firstDiff}` : ""}`);
+firstDiff = "";
+
+// ---- texts written by hand: numbers, strings, keys and JSON as JSON.stringify never writes them ----------------------
+
+const NUMBERS = [
+  "0", "-0", "1", "-1", "0.0", "-0.0", "1.5", "1e5", "1E5", "1e+5", "1e-5", "-1.25e-3", "0.1", "0.30000000000000004", "123456789012345678",
+  "1234567890123456789", "12345678901234567890", "9007199254740993", "9007199254740992.5", "0.1234567890123456789", "3.141592653589793238",
+  "1e21", "1e22", "1e-7", "5e-324", "1e-400", "1e400", "-1e400", "179.99999999999997", "90.000000000000001", "12.3456789", "100000000000000000000000",
+  "00", "01", "-", "1.", ".5", "+1", "1e", "1e+", "0x10", "1_0", "--1", "NaN", "Infinity",
+];
+const STRINGS = [
+  '"plain"', '""', '"a\\"b"', '"\\u00e9"', '"\\ud83d\\ude00"', '"\\ud800"', '"\\udc00"', '"x\\ud800y"', '"\\ud800\\ud800"', '"\\ud800\\u0041"',
+  '"\\ud83d"', '"\\/\\b\\f\\n\\r\\t"', '"é日本😀"', '"\u2028\u2029"', '"tab\there"', '"\\x41"', '"\\u12"', '"\\u00G0"', '"bad \\q"',
+  '"unclosed', '"control \u0001"', '"\u00a0"', '"__proto__"', '"constructor"',
+];
+const KEYS2 = ['"a"', '"id"', '"name"', '"0"', '"1"', '"10"', '"01"', '"4294967294"', '"4294967295"', '"-1"', '"1.5"', '"__proto__"', '"\\u0041"', '"\\ud800"', '"é"', '""'];
+const SPACES = ["", " ", "\t", "\r\n", "\u00a0", "\ufeff", "\u2028", "\u3000", "\u000b", "\u000c", "\u0085", "\u180e"];
+
+function rawValue(depth: number): string {
+  switch (int(depth > 2 ? 5 : 8)) {
+    case 0:
+    case 1:
+      return pick(NUMBERS);
+    case 2:
+      return pick(STRINGS);
+    case 3:
+      return pick(["true", "false", "null", "tru", "nul", "True"]);
+    case 4:
+      return pick(["[]", "{}", "[ ]", "{ }", "[1,]", "{,}", "[,1]"]);
+    case 5:
+      return `[${Array.from({ length: int(4) }, () => rawValue(depth + 1)).join(pick([",", " , ", ",\n"]))}]`;
+    default:
+      return rawObject(depth + 1);
+  }
+}
+
+function rawObject(depth: number): string {
+  const n = int(6);
+  const parts: string[] = [];
+  for (let i = 0; i < n; i++) parts.push(`${pick(KEYS2)}${pick([":", " : ", ":\n"])}${rawValue(depth)}`);
+  return `{${parts.join(",")}}`;
+}
+
+function rawPosition(): string {
+  if (chance(0.1)) return `[${pick(NUMBERS)},${pick(NUMBERS)}]`;
+  return `[${coord()},${coord()}${chance(0.1) ? `,${pick(NUMBERS)}` : ""}]`;
+}
+
+function rawGeometry(): string {
+  const ring = (): string => {
+    const pts = Array.from({ length: 3 + int(4) }, rawPosition);
+    if (chance(0.7)) pts.push(pts[0]!);
+    return `[${pts.join(",")}]`;
+  };
+  switch (int(5)) {
+    case 0:
+      return `{"type":"Point","coordinates":${rawPosition()}}`;
+    case 1:
+      return `{"type":"LineString","coordinates":[${Array.from({ length: int(5) }, rawPosition).join(",")}]}`;
+    case 2:
+      return `{"coordinates":[${Array.from({ length: 1 + int(3) }, ring).join(",")}],"type":"Polygon","type":"Polygon"}`;
+    case 3:
+      return `{"type":"MultiPolygon","coordinates":[[${ring()}],[${ring()},${ring()}]]}`;
+    default:
+      return `{"type":"GeometryCollection","geometries":[{"type":"Point","coordinates":${rawPosition()}},{"type":"Polygon","coordinates":[${ring()}]}]}`;
+  }
+}
+
+function rawFeature(): string {
+  const parts = [`"type":"Feature"`, `"properties":${chance(0.9) ? rawObject(0) : pick(["null", "[]", '"s"', "1"])}`, `"geometry":${rawGeometry()}`];
+  if (chance(0.3)) parts.push(`"id":${rawValue(1)}`);
+  if (chance(0.05)) parts.push(`"type":"Feature"`);
+  return `{${parts.join(",")}}`;
+}
+
+function rawDocument(): string {
+  const features = Array.from({ length: 1 + int(5) }, rawFeature);
+  if (chance(0.3)) {
+    // a text sequence: each record on its own line, wrapped in JavaScript's whitespace (which trim takes off)
+    return features.map((f) => `${pick(["", "\x1e"])}${pick(SPACES)}${f}${pick(SPACES)}`).join(pick(["\n", "\x1e", "\n\n"]));
+  }
+  const crsPart = chance(0.2) ? `,"crs":{"type":"name","properties":{"name":${pick(['"EPSG:3857"', '"urn:ogc:def:crs:OGC:1.3:CRS84"', '"\\u0045PSG:4326"', '"x\\ud800"'])}}}` : "";
+  return `${pick(["", " ", "\n", "\ufeff"])}{"type":"FeatureCollection"${crsPart},"features":[${features.join(pick([",", ",\n", " , "]))}]}${pick(["", " ", "\n", "\t"])}`;
+}
+
+for (let k = 0; k < DOCUMENTS; k++) {
+  const text = rawDocument();
+  compare(`hand-written ${k}`, () => rustFlat(text, "h"), () => readGeoJsonTs(text, "h"));
+  if (k % 3 === 0) compare(`hand-written probe ${k}`, () => rustRead(text, "h"), () => readGeoJsonTs(text, "h"));
+}
+check(!firstDiff, `${DOCUMENTS.toLocaleString("en")} hand-written texts (numbers, escapes, lone surrogates, repeated and integer-like keys, refused JSON, trimmed records) read the same in the flat operation${firstDiff ? `: ${firstDiff}` : ""}`);
+firstDiff = "";
+
+// wide and sparse tables: many keys (past the 16 a field is searched for one by one), many distinct texts, a key on
+// some features only, the same key a number on one feature and a text on another, nested values as JSON
+for (let k = 0; k < 200; k++) {
+  const features: unknown[] = [];
+  const keyCount = 1 + int(40);
+  const rows = 1 + int(120);
+  for (let i = 0; i < rows; i++) {
+    const props: Record<string, unknown> = {};
+    for (let j = 0; j < keyCount; j++) {
+      if (chance(0.3)) continue;
+      const key = `k${(j * 7 + k) % keyCount}`;
+      switch ((j + k) % 7) {
+        case 0:
+          props[key] = chance(0.9) ? i * 3 + j : `t${i % 40}`;
+          break;
+        case 1:
+          props[key] = chance(0.9) ? (i + 0.5) / (j + 1) : null;
+          break;
+        case 2:
+          props[key] = i % 2 === 0;
+          break;
+        case 3:
+          props[key] = `text ${int(rows)} ${pick(TEXTS)}`;
+          break;
+        case 4:
+          props[key] = chance(0.5) ? { a: [i, "b"], c: null } : [i, true];
+          break;
+        case 5:
+          props[key] = pick([1e21, -0, 1e-7, 123.456, 2 ** 53 + 2, 0.1 + 0.2]);
+          break;
+        default:
+          props[key] = null;
+      }
+    }
+    features.push({ type: "Feature", id: chance(0.2) ? i : undefined, properties: props, geometry: { type: pick(["Point", "Point", "LineString"]), coordinates: [i, k] } });
+  }
+  // a LineString of one position is dropped: those features have no geometry
+  const text = JSON.stringify({ type: "FeatureCollection", features });
+  compare(`wide table ${k}`, () => rustFlat(text, "w"), () => readGeoJsonTs(text, "w"));
+}
+check(!firstDiff, `200 wide and sparse tables read the same in the flat operation${firstDiff ? `: ${firstDiff}` : ""}`);
+firstDiff = "";
 
 // ---- the public samples -------------------------------------------------------------------------------------------
 
@@ -260,8 +408,10 @@ try {
     const name = basename(file).replace(/\.[^.]+$/, "") || "GeoJSON";
     sampleCount++;
     compare(`sample ${file}`, () => rustRead(text, name), () => readGeoJsonTs(text, name));
+    compare(`flat sample ${file}`, () => rustFlat(text, name), () => readGeoJsonTs(text, name));
   }
-  check(true, `${sampleCount.toLocaleString("en")} sample files under ${SAMPLES} read the same`);
+  check(!firstDiff, `${sampleCount.toLocaleString("en")} sample files under ${SAMPLES} read the same by the probes and the flat operation${firstDiff ? `: ${firstDiff}` : ""}`);
+  firstDiff = "";
 } catch (e) {
   if ((e as NodeJS.ErrnoException).code !== "ENOENT") throw e;
   check(true, `no sample folder at ${SAMPLES} (set GEOJSON_SAMPLES to test the public samples)`);
@@ -286,8 +436,11 @@ try {
   t = performance.now();
   const rs = rustRead(text, "big");
   const rustMs = performance.now() - t;
-  const d = differ(rs, ts) || "";
-  check(!d, `a ${(text.length / 1e6).toFixed(1)} MB file of 120,000 features reads the same: TypeScript ${tsMs.toFixed(0)} ms, geojson.wasm ${rustMs.toFixed(0)} ms${d ? `: ${d}` : ""}`);
+  t = performance.now();
+  const fl = rustFlat(text, "big");
+  const flatMs = performance.now() - t;
+  const d = differ(rs, ts) || differ(fl, ts) || "";
+  check(!d, `a ${(text.length / 1e6).toFixed(1)} MB file of 120,000 features reads the same: TypeScript ${tsMs.toFixed(0)} ms, geojson.wasm's probe ${rustMs.toFixed(0)} ms, its flat operation ${flatMs.toFixed(0)} ms (each a first call here)${d ? `: ${d}` : ""}`);
 }
 
 // ---- very deep files: the module traps, and the routed reader gives read.ts's answer ------------------------------
@@ -304,18 +457,60 @@ for (const depth of [10_000, 100_000]) {
     }
     await settle();
     check(trapped, `${label} nested ${depth.toLocaleString("en")} deep: the module throws (RuntimeError or RangeError)`);
+    let handed = false;
+    try {
+      wasm.strict(2, [text]);
+    } catch (e) {
+      handed = e instanceof HandedToTypeScript;
+    }
+    await settle();
+    check(handed, `${label} nested ${depth.toLocaleString("en")} deep: the flat operation hands it to the TypeScript`);
+    compare(`deep routed ${label} ${depth}`, () => readGeoJsonRouted(text, "deep"), () => readGeoJsonTs(text, "deep"));
     compare(`deep ${label} ${depth}`, () => readGeoJson(text, "deep"), () => readGeoJsonTs(text, "deep"));
     await settle();
   }
+}
+
+// ---- the route: readGeoJson and parseGeoJson ------------------------------------------------------------------
+
+{
+  await wasm.use(await WebAssembly.compile(bytes));
+  const calls = { n: 0 };
+  const call = wasm.call;
+  wasm.call = (op, input, options) => {
+    if (op === 2) calls.n++;
+    return call(op, input, options);
+  };
+  const small = JSON.stringify({ type: "FeatureCollection", features: Array.from({ length: 60 }, (_, i) => ({ type: "Feature", properties: { i }, geometry: { type: "Point", coordinates: [i, i] } })) });
+  const big = JSON.stringify({ type: "FeatureCollection", features: Array.from({ length: Math.ceil(MODULE_MIN_CHARS / 70) }, (_, i) => ({ type: "Feature", properties: { i }, geometry: { type: "Point", coordinates: [i, i] } })) });
+  check(small.length >= MODULE_WARM_MIN_CHARS && small.length < MODULE_MIN_CHARS && big.length >= MODULE_MIN_CHARS, "the route's texts lie either side of its gates");
+  check(!wasm.warm(2) && !geojsonRouted(small) && geojsonRouted(big), `unwarmed: a text of ${big.length.toLocaleString("en")} characters goes to the module, one of ${small.length.toLocaleString("en")} does not`);
+  compare("routed small unwarmed", () => readGeoJsonRouted(small, "s"), () => readGeoJsonTs(small, "s"));
+  compare("routed big unwarmed", () => readGeoJsonRouted(big, "b"), () => readGeoJsonTs(big, "b"));
+  check(calls.n === 1, `unwarmed, the module read the big text only (${calls.n} calls)`);
+  check(wasm.warm(2) && geojsonRouted(small), "once operation 2 has run, the small text goes to the module");
+  compare("routed small warm", () => readGeoJsonRouted(small, "s"), () => readGeoJsonTs(small, "s"));
+  compare("routed sets", () => parseGeoJsonRouted(small, "s"), () => parseGeoJsonTs(small, "s"));
+  check(calls.n === 3, `warm, the module read the small text (${calls.n} calls)`);
+  const tiny = '{"type":"Point","coordinates":[1,2]}';
+  check(tiny.length < MODULE_WARM_MIN_CHARS && !geojsonRouted(tiny), "a text below the warm gate stays in read.ts");
+  // a lone surrogate in the text: the slot hands it to read.ts
+  const lone = big.replace('"i":1}', '"i":"\uD800"}');
+  compare("routed lone surrogate", () => readGeoJsonRouted(lone, "l"), () => readGeoJsonTs(lone, "l"));
+  wasm.call = call;
+  check(!firstDiff, `the routed readers give read.ts's answers${firstDiff ? `: ${firstDiff}` : ""}`);
+  firstDiff = "";
 }
 
 // ---- without the module ------------------------------------------------------------------------------------------
 
 await wasm.use(null);
 {
-  const { text, name } = document();
+  const name = "none";
+  const text = JSON.stringify({ type: "FeatureCollection", features: [{ type: "Feature", properties: { a: 1 }, geometry: { type: "Point", coordinates: [1, 2] } }] });
   check(wasm.call(0, [text, name]) === NO_WASM && !differ(readGeoJson(text, name), readGeoJsonTs(text, name)), "with no module, readGeoJsonWasm is read.ts's");
   check(wasm.call(1, [text, name]) === NO_WASM && !differ(parseGeoJson(text, name), parseGeoJsonTs(text, name)), "with no module, parseGeoJsonWasm is read.ts's");
+  check(!geojsonRouted(text) && wasm.call(2, [text]) === NO_WASM, "with no module, readGeoJson reads in read.ts");
 }
 
 console.log(`\n${compared.toLocaleString("en")} comparisons`);

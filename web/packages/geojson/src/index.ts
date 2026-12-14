@@ -7,6 +7,8 @@ import { decodeText, NO_WASM, type FormatLib } from "@rodeo.build/format";
 import { expandSets, type Shapefile } from "@rodeo.build/shapefile";
 import { geojsonSpec } from "./info.ts";
 import { parseGeoJson as parseGeoJsonTs, readGeoJson as readGeoJsonTs, type GeoJsonRead } from "./read.ts";
+import { type FlatRead, readOfFlat } from "./geojsonFlat.ts";
+import { WARM_GEOJSON } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 
 export { geojsonSpec } from "./info.ts";
@@ -18,23 +20,63 @@ function refused(r: unknown): r is { fail: string } {
   return typeof r === "object" && r !== null && !Array.isArray(r) && "fail" in r;
 }
 
-// The readers are read.ts's, not routed to geojson.wasm. The module gives the same answer, but it is no faster at any size
-// measured (2026-12-13, made-up FeatureCollections, warm: 1,000 features 2.8 ms against 2.8 in read.ts, 10,000 26.9
-// against 23.1, 100,000 (19 MB) 319 against 311). JSON.parse alone takes 106 ms of that, V8's own parser, which the
-// module's JSON reader (json.rs) matches but cannot beat, so the module has no margin to spend on the features. The module
-// is reached through readGeoJsonWasm and parseGeoJsonWasm (for the checks); the ledger (RUST-COVERAGE.md) says why.
+// readGeoJson and parseGeoJson read in geojson.wasm's flat operation (2) once the module is in use and the text is long
+// enough (below), else in read.ts: the same answer either way (geojsonWasm.check.ts compares them to the bit). The module
+// reads the text's UTF-8 bytes into flat lists (rust/src/jb.rs), writes each kind's vertices and counts and its attribute
+// table as typed arrays and one string (flat.rs), and geojsonFlat.ts makes read.ts's objects from them. Operations 0 and 1
+// gave every set as objects and were no faster than read.ts at any size (2026-12-13: 1,000 features 2.8 ms against 2.8
+// warm, 100,000 (19 MB) 319 against 311); they stay as probes (readGeoJsonWasm, parseGeoJsonWasm). Operation 2, warm
+// (Node 22, 2026-12-14): 1,000 features 1.34 ms against read.ts's 2.89, 100,000 (44 MB) 241 against 409.
 
-/** Reads a GeoJSON file's text (a document, text sequences or newline-delimited records); read.ts's reader. */
+/**
+ * The shortest text readGeoJson sends to the module before it has been warmed: below it the module's first call, whose
+ * code V8 compiles as it runs (about 2.5 ms on a tiny file), loses to read.ts's or is level (geojsonRoute.check.ts times
+ * both in fresh processes: 1,200 mixed features, 528 KB, 8.96 ms against 8.74; 1,500, 660 KB, 10.1 against 10.4).
+ */
+export const MODULE_MIN_CHARS = 600_000;
+
+/**
+ * The same once operation 2 has run on the module (`wasm.warm(2)`: the editor warms it while its import picker is open):
+ * from here the module wins the first call (10 features, 4 KB: 0.25 ms against 0.92) and warm calls, or is level within
+ * 5 µs; below it read.ts is level or ahead (3 features: 0.012 ms warm either way).
+ */
+export const MODULE_WARM_MIN_CHARS = 2_000;
+
+// the module's warm-up (WARM_GEOJSON, read as readGeoJson reads a file; here, by readGeoJsonFlat itself, so the TypeScript
+// that makes its sets is compiled too): once it has run, or any read has, operation 2's code is compiled
+wasm.warmWith(
+  () => [[2, [WARM_GEOJSON]]],
+  () => void readGeoJsonFlat(WARM_GEOJSON, "warm"),
+);
+
+/** Whether readGeoJson reads this text in the module. */
+export function geojsonRouted(text: string): boolean {
+  return wasm.inUse() && text.length >= (wasm.warm(2) ? MODULE_WARM_MIN_CHARS : MODULE_MIN_CHARS);
+}
+
+/** Reads a GeoJSON file's text (a document, text sequences or newline-delimited records): in the module when geojsonRouted, else in read.ts. */
 export function readGeoJson(text: string, name: string): GeoJsonRead {
+  if (geojsonRouted(text)) {
+    const r = readGeoJsonFlat(text, name);
+    if (r !== NO_WASM) return r;
+  }
   return readGeoJsonTs(text, name);
 }
 
-/** The Shapefile sets of a GeoJSON file; read.ts's reader. */
+/** The Shapefile sets of a GeoJSON file (readGeoJson's). */
 export function parseGeoJson(text: string, name: string): Shapefile[] {
-  return parseGeoJsonTs(text, name);
+  return readGeoJson(text, name).sets;
 }
 
-/** readGeoJson in geojson.wasm (operation 0), or read.ts when no module is in use: the same answer, for the checks and timings. */
+/** readGeoJson in geojson.wasm's flat reading (operation 2, made into read.ts's answer by geojsonFlat.ts), or NO_WASM. */
+export function readGeoJsonFlat(text: string, name: string): GeoJsonRead | typeof NO_WASM {
+  const r = wasm.call(2, [text], { oneBuffer: true });
+  if (r === NO_WASM) return NO_WASM;
+  if (refused(r)) throw new Error(r.fail);
+  return readOfFlat(r as FlatRead, name);
+}
+
+/** readGeoJson in geojson.wasm (operation 0), or read.ts when no module is in use: the same answer, a probe for the checks. */
 export function readGeoJsonWasm(text: string, name: string): GeoJsonRead {
   const r = wasm.call(0, [text, name]);
   if (r === NO_WASM) return readGeoJsonTs(text, name);
@@ -44,7 +86,7 @@ export function readGeoJsonWasm(text: string, name: string): GeoJsonRead {
   return read;
 }
 
-/** parseGeoJson in geojson.wasm (operation 1), or read.ts when no module is in use: the same sets, for the checks and timings. */
+/** parseGeoJson in geojson.wasm (operation 1), or read.ts when no module is in use: the same sets, a probe for the checks. */
 export function parseGeoJsonWasm(text: string, name: string): Shapefile[] {
   const r = wasm.call(1, [text, name]);
   if (r === NO_WASM) return parseGeoJsonTs(text, name);

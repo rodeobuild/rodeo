@@ -13,6 +13,7 @@ import type { Attributes, NewShape, Pt, RecordFieldSpec, RecordValue } from "@ro
 import type { DbfField, DbfValue, ShapeGeometry, Shapefile } from "@rodeo.build/shapefile";
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { withWasm } from "./formatWasm.ts";
+import { warmFormat } from "./formatWarm.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
@@ -41,6 +42,8 @@ const UNITS: readonly { readonly label: string; readonly metres: number }[] = [
 /** File > Import > Import Shapefile…: asks for the files, then imports them. */
 export function importShapefileFiles(scene: Scene, view: View): void {
   if (!store.session) return;
+  // geojson.wasm warmed while the user chooses (formatWarm.ts), so a small GeoJSON file is read in it from the first
+  void warmFormat("geojson");
   const input = h("input", { attrs: { type: "file", accept: ACCEPT, multiple: "" }, hidden: true });
   document.body.append(input);
   input.addEventListener("change", () => {
@@ -88,7 +91,7 @@ async function readGeoFile(name: string, data: Uint8Array): Promise<{ sets: Shap
   const stem = name.replace(/\.[^.]+$/, "") || name;
   if (/\.kmz$/i.test(name)) return (await withWasm(import("@rodeo.build/kml"), "kml")).readKmz(data, stem);
   if (/\.kml$/i.test(name)) return (await withWasm(import("@rodeo.build/kml"), "kml")).readKml(new TextDecoder().decode(data), stem);
-  if (/\.(geojson|geojsonl|geojsons|json)$/i.test(name)) return (await import("@rodeo.build/geojson")).readGeoJson(new TextDecoder().decode(data), stem);
+  if (/\.(geojson|geojsonl|geojsons|json)$/i.test(name)) return (await withWasm(import("@rodeo.build/geojson"), "geojson")).readGeoJson(new TextDecoder().decode(data), stem);
   return null;
 }
 

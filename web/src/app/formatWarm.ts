@@ -6,8 +6,10 @@
 // then once more here in an idle moment (0.7 to 1.1 ms: the engine's wrappers, wasm.ts's coders and the package's own
 // TypeScript around the call). The package's gate then sends small inputs to the module too (WasmSlot.warm: every size
 // for KML and shapefiles, from 4 KB of entities for DXF, glTF without its 20,000-number floor, PLY text from 20,000
-// numbers). Measured in Chromium 156 (2026-12-14, a fresh browser a sample): a one-line DXF 0.09 ms warmed against 4.96
-// cold and the TypeScript's 1.16; one KML triangle 0.07 against 1.57 and 0.20.
+// numbers, GeoJSON from 2,000 characters instead of 600,000). Measured in Chromium 156 (2026-12-14, a fresh browser a
+// sample): a one-line DXF 0.09 ms warmed against 4.96 cold and the TypeScript's 1.16; one KML triangle 0.07 against 1.57
+// and 0.20. GeoJSON in Node 22 (fresh processes, geojsonRoute.check.ts): 10 features 0.25 ms warmed against 0.89 cold
+// and read.ts's 0.92.
 
 import type { WasmSlot } from "@rodeo.build/format";
 import { withWasm } from "./formatWasm.ts";
@@ -20,10 +22,11 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   shapefile: () => import("@rodeo.build/shapefile"),
   gltf: () => import("@rodeo.build/gltf"),
   ply: () => import("@rodeo.build/ply"),
+  geojson: () => import("@rodeo.build/geojson"),
 };
 
 /** The package each file extension is read by, for the formats PACKAGES warms. */
-const BY_EXTENSION: Record<string, string> = { dxf: "dxf", kml: "kml", kmz: "kml", shp: "shapefile", glb: "gltf", gltf: "gltf", ply: "ply" };
+const BY_EXTENSION: Record<string, string> = { dxf: "dxf", kml: "kml", kmz: "kml", shp: "shapefile", glb: "gltf", gltf: "gltf", ply: "ply", geojson: "geojson", geojsonl: "geojson", geojsons: "geojson" };
 
 const warming = new Map<string, Promise<boolean>>();
 /** The packages warmFormat has finished warming. */

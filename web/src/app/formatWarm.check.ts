@@ -1,9 +1,9 @@
 // Checks the slots' warming (wasm.ts, "First calls"): each package's warm-up calls (warmWith) run in its module as a
 // worker runs them, with no error, trap or hand-over; warm(op) says what has run on the module in use (markWarm,
 // warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
-// parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesAscii) send a small
-// input to the module once warm (one above each warm floor) and to the TypeScript before, with the same answer. Run
-// from web/:
+// parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesAscii, GeoJSON's
+// readGeoJson) send a small input to the module once warm (one above each warm floor) and to the TypeScript before,
+// with the same answer. Run from web/:
 //   node --import tsx src/app/formatWarm.check.ts
 
 import { readFileSync } from "node:fs";
@@ -14,6 +14,8 @@ import { moduleWritesGlb, wasm as gltfWasm } from "@rodeo.build/gltf";
 import { exportPly, MODULE_ASCII_WARM_MIN_NUMBERS, wasm as plyWasm } from "@rodeo.build/ply";
 import { kmlDocument, wasm as kmlWasm, type KmlOptions } from "@rodeo.build/kml";
 import { shapefileSet, shapefileSetTs, wasm as shpWasm, type DbfColumn, type ShapeGeometry } from "@rodeo.build/shapefile";
+import { geojsonRouted, MODULE_WARM_MIN_CHARS as GEOJSON_WARM_MIN_CHARS, readGeoJson, wasm as geojsonWasm } from "@rodeo.build/geojson";
+import { readGeoJson as readGeoJsonTs } from "../../packages/geojson/src/read.ts";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
 
 let failures = 0;
@@ -56,6 +58,7 @@ const slots: [string, WasmSlot, number[]][] = [
   ["shapefile", shpWasm, [5, 0]],
   ["gltf", gltfWasm, [5, 0]],
   ["ply", plyWasm, [1, 0]],
+  ["geojson", geojsonWasm, [2]],
 ];
 const modules = new Map<string, WebAssembly.Module>();
 for (const [name, slot, ops] of slots) {
@@ -139,6 +142,18 @@ for (const [name, slot, ops] of slots) {
   plyWasm.markWarm(module);
   const [warm, n1] = callsOf(plyWasm, 1, () => exportPly(model, "ascii"));
   check(n1 === 1 && differ(cold, warm) === "", "ply: and in the module once warm, the same text");
+}
+
+{
+  // 20 points, about 2.5 KB: above the warm gate (MODULE_WARM_MIN_CHARS), far below the cold one
+  const text = JSON.stringify({ type: "FeatureCollection", features: Array.from({ length: 20 }, (_, i) => ({ type: "Feature", properties: { i, name: `p${i}` }, geometry: { type: "Point", coordinates: [i, -i] } })) });
+  const module = await compiled("geojson");
+  await geojsonWasm.use(module);
+  const [cold, n0] = callsOf(geojsonWasm, 2, () => readGeoJson(text, "g"));
+  check(n0 === 0 && !geojsonRouted(text), "geojson: a file of 20 points is read in read.ts while the module is cold");
+  geojsonWasm.markWarm(module);
+  const [warm, n1] = callsOf(geojsonWasm, 2, () => readGeoJson(text, "g"));
+  check(text.length >= GEOJSON_WARM_MIN_CHARS && n1 === 1 && differ(cold, warm) === "" && differ(warm, readGeoJsonTs(text, "g")) === "", "geojson: and in the module once warm, the same sets");
 }
 
 console.log(failures ? `${failures} failures` : "all formatWarm checks pass");

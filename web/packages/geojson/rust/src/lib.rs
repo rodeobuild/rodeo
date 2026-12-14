@@ -5,7 +5,12 @@
 //! Operations: 0 readGeoJson([text, name]) gives {sets, features, noGeometry, notes}; 1 parseGeoJson([text, name]) gives
 //! the sets. A file that is refused gives {fail: message} instead, the message as the TypeScript throws it (a message
 //! can hold a lone surrogate, which an error string cannot, so the message travels as a value). A trap (the stack
-//! running out on a very deep file) gives no result, and the TypeScript reads the file.
+//! running out on a very deep file) gives no result, and the TypeScript reads the file. Operation 2 readGeoJson([text])
+//! gives the same reading flat (flat.rs; ../src/geojsonFlat.ts makes it read.ts's GeoJsonRead): the one index.ts routes,
+//! as it is faster than read.ts where operations 0 and 1 were not. They stay as probes.
+
+pub mod flat;
+pub mod jb;
 
 use rodeo_format::json::{self, J};
 use rodeo_format::js;
@@ -13,12 +18,19 @@ use rodeo_format::{Obj, Value};
 use rodeo_shapefile::geo::{self, Crs, GeoRecord, Geom, Pt, Polygon, Props, Shapefile, Tally, records_owned, units_of, wgs84};
 
 /// A JavaScript string's UTF-16 units.
-type Units = Vec<u16>;
+pub(crate) type Units = Vec<u16>;
 /// A failure: the message the TypeScript throws.
 type Res<T> = Result<T, Units>;
 
 /// The module's operations, for @rodeo.build/format's wasm.ts (the numbers are listed in this file's head).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    if op == 2 {
+        // the text read as its UTF-8 bytes (a string the slot sends is UTF-8; one with a lone surrogate never comes)
+        return match input.at(0) {
+            Value::Str(s) => flat::read_flat(s.as_bytes()),
+            _ => Err(rodeo_format::wasm::to_typescript("not a string")),
+        };
+    }
     // the text comes as a string (never with an unpaired surrogate: the slot keeps those for the TypeScript), or as its UTF-8 bytes
     let text: Units = match input.at(0).as_bytes() {
         Some(b) => String::from_utf8_lossy(b).encode_utf16().collect(),
@@ -38,7 +50,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     }
 }
 
-fn fail_value(m: Units) -> Value {
+pub(crate) fn fail_value(m: Units) -> Value {
     Obj::new().set("fail", js::string_from_utf16(&m)).into()
 }
 
@@ -59,7 +71,7 @@ pub struct Read {
     pub notes: Vec<Value>,
 }
 
-fn u(s: &str) -> Units {
+pub(crate) fn u(s: &str) -> Units {
     s.encode_utf16().collect()
 }
 
@@ -68,17 +80,17 @@ fn err<T>(s: &str) -> Res<T> {
 }
 
 /// `a${b}c` for units b.
-fn around(a: &str, b: &[u16], c: &str) -> Units {
+pub(crate) fn around(a: &str, b: &[u16], c: &str) -> Units {
     let mut out = u(a);
     out.extend_from_slice(b);
     out.extend(u(c));
     out
 }
 
-const POSITION: &str = "a GeoJSON position isn't two numbers, longitude and latitude";
-const COORDINATES: &str = "a GeoJSON geometry's coordinates aren't an array";
-const NOT_JSON: &str = "it isn't GeoJSON: its text isn't JSON";
-const GEOMETRY_TYPES: [&str; 7] = ["Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon", "GeometryCollection"];
+pub(crate) const POSITION: &str = "a GeoJSON position isn't two numbers, longitude and latitude";
+pub(crate) const COORDINATES: &str = "a GeoJSON geometry's coordinates aren't an array";
+pub(crate) const NOT_JSON: &str = "it isn't GeoJSON: its text isn't JSON";
+pub(crate) const GEOMETRY_TYPES: [&str; 7] = ["Point", "MultiPoint", "LineString", "MultiLineString", "Polygon", "MultiPolygon", "GeometryCollection"];
 
 /// The entries of a JSON object (a J::Obj), or None for anything else (an array, a string, null: all not objects here).
 fn as_obj(j: &J) -> Option<&[(Vec<u16>, J)]> {
@@ -100,7 +112,7 @@ fn str_is(j: Option<&J>, s: &str) -> bool {
 
 /// `String(value)` for a JSON value (a missing one is undefined): an array joins its members with commas, and
 /// null and undefined members are empty.
-fn to_str(j: Option<&J>) -> Units {
+pub(crate) fn to_str(j: Option<&J>) -> Units {
     match j {
         None => u("undefined"),
         Some(j) => to_str_j(j),
@@ -368,32 +380,37 @@ fn crs_of(c: &J, tally: &mut Tally) -> Res<Option<Crs>> {
         },
         _ => Vec::new(),
     };
+    Ok(crs_named(name, tally))
+}
+
+/// The coordinate system a 2008 crs member's name names (the rest of read.ts's crsOf), counting a name not known.
+pub(crate) fn crs_named(name: Units, tally: &mut Tally) -> Option<Crs> {
     if is_crs84(&name) {
-        return Ok(Some(wgs84()));
+        return Some(wgs84());
     }
     if let Some(code) = epsg_code(&name) {
         if let Some((_, n)) = GEOGRAPHIC_SYSTEMS.iter().find(|(c, _)| *c == code) {
-            return Ok(Some(geographic(n)));
+            return Some(geographic(n));
         }
         if let Some((_, n)) = METRE_SYSTEMS.iter().find(|(c, _)| *c == code) {
-            return Ok(Some(metre(n)));
+            return Some(metre(n));
         }
         let n: f64 = code.parse().unwrap_or(f64::NAN);
         if (32601.0..=32660.0).contains(&n) || (32701.0..=32760.0).contains(&n) {
             let hemisphere = if n < 32700.0 { "N" } else { "S" };
             let zone = (n % 100.0) as u64;
-            return Ok(Some(metre(&format!("WGS 84 / UTM zone {zone}{hemisphere}"))));
+            return Some(metre(&format!("WGS 84 / UTM zone {zone}{hemisphere}")));
         }
         if (26901.0..=26923.0).contains(&n) {
-            return Ok(Some(metre(&format!("NAD83 / UTM zone {}N", n as u64 - 26900))));
+            return Some(metre(&format!("NAD83 / UTM zone {}N", n as u64 - 26900)));
         }
         if (25828.0..=25838.0).contains(&n) {
-            return Ok(Some(metre(&format!("ETRS89 / UTM zone {}N", n as u64 - 25800))));
+            return Some(metre(&format!("ETRS89 / UTM zone {}N", n as u64 - 25800)));
         }
     }
     let shown = if name.is_empty() { u("unnamed") } else { name };
     tally.add(js::string_from_utf16(&around("coordinate systems not known (", &shown, "; units asked on import)")), 1);
-    Ok(None)
+    None
 }
 
 /// One Feature: its geometry's records with its properties, and an id kept as a field. A null or broken geometry gives none.
