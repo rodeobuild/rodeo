@@ -30,6 +30,9 @@ export interface FlatEntities {
   fonts: string[];
   handles: string[];
   extras: DxfEntity[];
+  /** the entity indexes that have a gradient (ascending), and the gradients in that order */
+  gradientAt: Uint32Array;
+  gradients: DxfStyle["gradient"][];
 }
 
 /** flat.rs's F_* bits. */
@@ -73,6 +76,7 @@ export function entitiesOf(f: FlatEntities): DxfEntity[] {
   let font = 0;
   let handle = 0;
   let extra = 0;
+  let gradient = 0;
   for (let i = 0; i < f.count; i++) {
     const fl = f.flags[i]!;
     const code = f.shapes[i]!;
@@ -81,6 +85,10 @@ export function entitiesOf(f: FlatEntities): DxfEntity[] {
       continue;
     }
     const style = styleOf(fl, f.color[i]!, f.index[i]!, f.weight[i]!, f.opacity[i]!);
+    if (gradient < f.gradientAt.length && f.gradientAt[gradient] === i) {
+      // a gradient is the last key of the style, as walk.rs puts it
+      (style as { gradient?: unknown }).gradient = f.gradients[gradient++];
+    }
     const n = f.counts[i]!;
     const type = f.types[f.typeIdx[i]!]!;
     const layer = f.layers[f.layerIdx[i]!]!;

@@ -36,6 +36,8 @@ struct PlainStyle {
     weight: Option<f64>,
     index: Option<f64>,
     opacity: Option<f64>,
+    /// A hatch's gradient (walk.rs's `gradient` key, last), sent in `gradients` at its entity's index.
+    gradient: Option<Value>,
 }
 
 fn plain_style(style: &Value) -> Option<PlainStyle> {
@@ -74,10 +76,17 @@ fn plain_style(style: &Value) -> Option<PlainStyle> {
             rest = it.next();
         }
     }
+    let mut gradient = None;
+    if let Some((k, v)) = rest {
+        if k.as_str() == "gradient" {
+            gradient = Some(v.clone());
+            rest = it.next();
+        }
+    }
     if rest.is_some() {
         return None;
     }
-    Some(PlainStyle { color: *color, weight, index, opacity })
+    Some(PlainStyle { color: *color, weight, index, opacity, gradient })
 }
 
 /// The flat code of a shape (0 point, 1 line, 2 polyline, 3 arc, 4 text, 5 fill), or None for a shape the flat form
@@ -174,8 +183,10 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
     let mut fonts: Vec<Value> = Vec::new();
     let mut handles: Vec<Value> = Vec::new();
     let mut extras: Vec<Value> = Vec::new();
+    let mut gradient_at: Vec<u32> = Vec::new();
+    let mut gradients: Vec<Value> = Vec::new();
 
-    for p in ents {
+    for (i, p) in ents.into_iter().enumerate() {
         let style = plain_style(&p.style);
         let code = shape_code(&p.shape);
         let plain = match (&style, code) {
@@ -197,6 +208,10 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
             continue;
         }
         let style = style.expect("plain style");
+        if let Some(g) = &style.gradient {
+            gradient_at.push(i as u32);
+            gradients.push(g.clone());
+        }
         let code = code.expect("flat shape");
 
         type_idx.push(types.index(&p.kind));
@@ -308,5 +323,7 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
         .set("fonts", Value::Arr(fonts))
         .set("handles", Value::Arr(handles))
         .set("extras", Value::Arr(extras))
+        .set("gradientAt", Value::U32s(gradient_at))
+        .set("gradients", Value::Arr(gradients))
         .into()
 }

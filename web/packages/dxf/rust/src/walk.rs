@@ -310,7 +310,7 @@ impl<'a> Walk<'a> {
                 }
                 let ids = ids.unwrap_or_else(|| ids_of(self.current));
                 let (kind, layer) = (self.intern(kind), self.intern(layer));
-                self.entities.push(Placed { kind, layer, shape, style: style.clone(), ids, attribute: attribute.cloned() });
+                self.entities.push(Placed { kind, layer, shape, style, ids, attribute: attribute.cloned() });
             }
         }
         Ok(())
@@ -764,10 +764,10 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 (Some(a), Some(b)) => line_shape(&m, a, b),
                 _ => None,
             };
-            w.push(kind, &layer, with_z(shape, &[z_in(&place.m3, point3_of(e, 10.0)), z_in(&place.m3, point3_of(e, 11.0))]), style.clone())?;
             if kind == "LINE" && a.is_some() && b.is_some() {
                 thicken(w, place, e, &layer, &style, &[point3_of(e, 10.0), point3_of(e, 11.0)], false, None, ocs3_of(e).as_ref())?;
             }
+            w.push(kind, &layer, with_z(shape, &[z_in(&place.m3, point3_of(e, 10.0)), z_in(&place.m3, point3_of(e, 11.0))]), style)?;
             Ok(())
         }
         "LWPOLYLINE" => {
@@ -777,15 +777,15 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
             let constant = width > 0.0 && !verts.iter().any(|v| v.start.unwrap_or(0.0) > 0.0 || v.end.unwrap_or(0.0) > 0.0);
             let widened: Vec<Vertex> = if constant { verts.iter().map(|v| Vertex { start: Some(width), end: Some(width), ..v.clone() }).collect() } else { verts.clone() };
             let n370 = num_of(e, 370.0, -1.0);
-            let kept = if n370 < 0.0 && width > 0.0 && !constant { with(&style, "weight", Value::Num(width * unit_mm(w.insunits))) } else { style.clone() };
             let parts = polyline_parts(&m, &widened, closed, unit_mm(w.insunits), n370 < 0.0);
-            push_polyline(w, e, &layer, parts, &kept)?;
             if num_of(e, 39.0, 0.0) != 0.0 {
                 let plan = trace_points(&verts, closed);
                 let o = ocs3_of(e);
                 let base: Vec<Pt3> = plan.iter().map(|p| ocs_pt3(o.as_ref(), *p, ocs_elevation(e))).collect();
                 thicken(w, place, e, &layer, &style, &base, closed, None, o.as_ref())?;
             }
+            let kept = if n370 < 0.0 && width > 0.0 && !constant { with(&style, "weight", Value::Num(width * unit_mm(w.insunits))) } else { style };
+            push_polyline(w, e, &layer, parts, &kept)?;
             Ok(())
         }
         "POLYLINE" => {
@@ -832,12 +832,12 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 outline.pop();
             }
             let shape = if outline.len() >= 3 { Some(DxfShape::Fill { rings: vec![outline.iter().map(|p| apply_pt(&m, *p)).collect()] }) } else { None };
-            w.push(kind, &layer, shape, style.clone())?;
             if outline.len() >= 3 && num_of(e, 39.0, 0.0) != 0.0 {
                 let o = ocs3_of(e);
                 let base: Vec<Pt3> = outline.iter().map(|p| ocs_pt3(o.as_ref(), *p, ocs_elevation(e))).collect();
                 thicken(w, place, e, &layer, &style, &base, true, Some(&outline), o.as_ref())?;
             }
+            w.push(kind, &layer, shape, style)?;
             Ok(())
         }
         "3DFACE" => {
@@ -909,7 +909,6 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 Some(c) if r > 0.0 => curve_on(&m, c, Pt { x: r, y: 0.0 }, Pt { x: 0.0, y: r }, 0.0, TWO_PI),
                 _ => None,
             };
-            w.push(kind, &layer, shape, style.clone())?;
             if let Some(c) = c {
                 if r > 0.0 && num_of(e, 39.0, 0.0) != 0.0 {
                     let plan = arc_samples(c, r, 0.0, TWO_PI);
@@ -918,6 +917,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                     thicken(w, place, e, &layer, &style, &base, true, Some(&plan), o.as_ref())?;
                 }
             }
+            w.push(kind, &layer, shape, style)?;
             Ok(())
         }
         "ARC" => {
@@ -929,7 +929,6 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                 Some(c) if r > 0.0 => curve_on(&m, c, Pt { x: r, y: 0.0 }, Pt { x: 0.0, y: r }, start * DEG, span),
                 _ => None,
             };
-            w.push(kind, &layer, shape, style.clone())?;
             if let Some(c) = c {
                 if r > 0.0 && span > 0.0 && num_of(e, 39.0, 0.0) != 0.0 {
                     let plan = arc_samples(c, r, start * DEG, span);
@@ -938,6 +937,7 @@ fn read_one<'a>(e: &'a Entry, kids: &'a [Entry], w: &mut Walk<'a>, place: &Place
                     thicken(w, place, e, &layer, &style, &base, false, None, o.as_ref())?;
                 }
             }
+            w.push(kind, &layer, shape, style)?;
             Ok(())
         }
         "ELLIPSE" => {
@@ -1049,10 +1049,14 @@ fn push_polyline(w: &mut Walk<'_>, e: &Entry, layer: &str, parts: PolylineParts,
     if parts.parts.is_empty() {
         return w.push(&e.kind, layer, None, style);
     }
-    for shape in parts.parts {
+    let mut shapes = parts.parts;
+    let Some(last) = shapes.pop() else { return Ok(()) };
+    for shape in shapes {
         let s = if matches!(shape, DxfShape::Fill { .. }) { with(&style, "lineType", Value::Null) } else { style.clone() };
         w.push(&e.kind, layer, Some(shape), s)?;
     }
+    let s = if matches!(last, DxfShape::Fill { .. }) { with(&style, "lineType", Value::Null) } else { style };
+    w.push(&e.kind, layer, Some(last), s)?;
     Ok(())
 }
 

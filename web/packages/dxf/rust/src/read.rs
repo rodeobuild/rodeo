@@ -154,6 +154,7 @@ pub struct Extra {
 const BINARY_SENTINEL: &[u8] = b"AutoCAD Binary DXF\r\n\x1a\0";
 /// How much of a binary file's start is searched for the header variables it needs first.
 const BINARY_HEADER_SCAN: usize = 64 * 1024;
+const ASCII_HEADER_SCAN: usize = 64 * 1024;
 
 /// The encodings the binary reader decodes its strings in. Any other code page is left to the TypeScript.
 #[derive(Clone, Copy, PartialEq)]
@@ -172,7 +173,9 @@ pub fn read_pairs(input: Input) -> Result<Vec<Pair>, String> {
             } else {
                 match std::str::from_utf8(bytes) {
                     Ok(_) => text_pairs(&js::decode_utf8(bytes)),
-                    Err(_) => Err(to_typescript("ASCII DXF bytes that are not UTF-8")),
+                    // read.ts textOf: the header names Windows-1252 (or no page): every byte is one character
+                    Err(_) if ascii_is_windows_1252(bytes) => text_pairs(&decode_latin1(bytes)),
+                    Err(_) => Err(to_typescript("ASCII DXF bytes in a code page only the TypeScript decodes")),
                 }
             }
         }
@@ -343,6 +346,56 @@ fn is_double_code(c: f64) -> bool {
 }
 
 const HEX: &[u8; 16] = b"0123456789ABCDEF";
+
+/// The first upper-cased name after $DWGCODEPAGE in an ASCII file's header (its first 64 KB), as read.ts's dxfCodePage
+/// finds it: $DWGCODEPAGE, a line end, 3, a line end, then the name. None when no such group is there.
+fn ascii_code_page_name(bytes: &[u8]) -> Option<String> {
+    let head = &bytes[..bytes.len().min(ASCII_HEADER_SCAN)];
+    let ws = |b: u8| matches!(b, b' ' | 9..=13 | 0xa0);
+    let skip_line_end = |mut i: usize| -> Option<usize> {
+        if head.get(i) == Some(&b'\r') {
+            i += 1;
+        }
+        (head.get(i) == Some(&b'\n')).then_some(i + 1)
+    };
+    let mut from = 0;
+    while let Some(p) = find_from(head, b"$DWGCODEPAGE", from) {
+        from = p + 1;
+        let Some(mut i) = skip_line_end(p + 12) else { continue };
+        while head.get(i).is_some_and(|&b| ws(b)) {
+            i += 1;
+        }
+        if head.get(i) != Some(&b'3') {
+            continue;
+        }
+        let Some(mut i) = skip_line_end(i + 1) else { continue };
+        while head.get(i).is_some_and(|&b| ws(b)) {
+            i += 1;
+        }
+        let start = i;
+        while head.get(i).is_some_and(|&b| !ws(b)) {
+            i += 1;
+        }
+        if i > start {
+            return Some(decode_latin1(&head[start..i]).to_uppercase());
+        }
+    }
+    None
+}
+
+/// Whether read.ts's textOf reads a non-UTF-8 ASCII file as Windows-1252: its header names no code page, or one
+/// that is Windows-1252 (read.ts's dxfCodePage gives null for the rest, and textOf then takes Windows-1252 too, so
+/// a page the module does not list is left to the TypeScript).
+fn ascii_is_windows_1252(bytes: &[u8]) -> bool {
+    match ascii_code_page_name(bytes) {
+        None => true,
+        Some(name) => code_page_label(&name) == Some("windows-1252"),
+    }
+}
+
+fn find_from(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
+    hay.get(from..)?.windows(needle.len()).position(|w| w == needle).map(|p| p + from)
+}
 
 /// read.ts's binaryPairs: the pairs of a binary DXF (after the sentinel, each a group code then its value; up to AC1009
 /// a one-byte code, 255 meaning the two bytes after it; from AC1012 two bytes). Numbers come out as text, as the ASCII
