@@ -208,7 +208,8 @@ const NO_M = -1e39;
  */
 export function shapefileSetWasm(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet | undefined {
   if (!wasm.inUse()) return undefined;
-  const out = wasm.call(5, [{ kind, features: features.map(featurePlan), columns: columnsPlan(columns), rows, ymd: clockYmd() }]);
+  const { structure, xy, z, zk } = flatPlan(features);
+  const out = wasm.call(5, [{ kind, structure, xy, z, zk, columns: columnsPlan(columns), rows, ymd: clockYmd() }]);
   return out === NO_WASM ? undefined : (out as ShapefileSet);
 }
 
@@ -225,19 +226,59 @@ export function shapefileSet(kind: ShapeGeometry["kind"], features: readonly (Sh
 }
 
 /**
- * From this many features a set is written in shapefile.wasm, when the program has handed it over: 1.5 to 1.9 times
- * faster from 300 features (2026-12-13, best of several and first calls, points, lines and polygons, with heights and
- * four columns), 1.5 at 200,000; at 10 even warm, and its first call slower.
+ * From this many features a set is written in shapefile.wasm, when the program has handed it over. The module is about
+ * twice as fast warm from 300 features (2026-12-14, the flat input: shapefileExportRoute.check.ts), but its first call in
+ * a fresh process pays about 2 ms more than the TypeScript's (the module's first-call floor, as dbfTableWasm pays it
+ * too), so a set is routed only from the size its first call wins or ties (within 5%): points at 1,500 (the first calls
+ * 8.2 ms against the TypeScript's 8.1), lines and polygons from 750 and 500. One gate for the three kinds: 1,500.
  */
-export const MODULE_MIN_FEATURES = 300;
+export const MODULE_MIN_FEATURES = 1500;
 
-/** A feature as shapefile.wasm takes it: its parts as [x, y, z] points, z null where the point has no height. */
-function featurePlan(f: ShapeGeometry | null): unknown {
-  if (!f) return null;
-  const pt = (p: Pt3) => [p.x, p.y, typeof p.z === "number" ? p.z : null];
-  if (f.kind === "point") return { kind: "point", points: f.points.map(pt) };
-  if (f.kind === "line") return { kind: "line", parts: f.parts.map((p) => p.map(pt)) };
-  return { kind: "polygon", polygons: f.polygons.map((p) => ({ outer: p.outer.map(pt), holes: p.holes.map((h) => h.map(pt)) })) };
+/**
+ * A set as shapefile.wasm takes it, flat (an object for each vertex crossed about 1 µs apiece, which was most of the
+ * module's time): `structure` has per feature a code, 0 for a null feature, 1 for points then their count, 2 for lines
+ * then their part count and each part's length, 3 for polygons then their count and, for each, its outer ring's length,
+ * its hole count and each hole's length. The vertices, in the order the structure reads them (outer ring, then holes),
+ * are `xy` (x and y, interleaved), `z` (the heights, 0 where there is none) and `zk` (1 where a vertex has a height).
+ */
+function flatPlan(features: readonly (ShapeGeometry | null)[]): { structure: number[]; xy: Float64Array; z: Float64Array; zk: Uint8Array } {
+  const structure: number[] = [];
+  const verts: Pt3[] = [];
+  for (const f of features) {
+    if (!f) structure.push(0);
+    else if (f.kind === "point") {
+      structure.push(1, f.points.length);
+      for (const p of f.points) verts.push(p);
+    } else if (f.kind === "line") {
+      structure.push(2, f.parts.length);
+      for (const part of f.parts) {
+        structure.push(part.length);
+        for (const p of part) verts.push(p);
+      }
+    } else {
+      structure.push(3, f.polygons.length);
+      for (const p of f.polygons) {
+        structure.push(p.outer.length, p.holes.length);
+        for (const h of p.holes) structure.push(h.length);
+        for (const q of p.outer) verts.push(q);
+        for (const h of p.holes) for (const q of h) verts.push(q);
+      }
+    }
+  }
+  const n = verts.length;
+  const xy = new Float64Array(2 * n);
+  const z = new Float64Array(n);
+  const zk = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    const p = verts[i];
+    xy[2 * i] = p.x;
+    xy[2 * i + 1] = p.y;
+    if (typeof p.z === "number") {
+      z[i] = p.z;
+      zk[i] = 1;
+    }
+  }
+  return { structure, xy, z, zk };
 }
 
 /** shapefileSet's TypeScript: the reference shapefile.wasm is checked against, and what shapefileSet runs. */

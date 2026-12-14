@@ -1,10 +1,10 @@
 //! @rodeo.build/shapefile's writer in Rust (../src/write.ts): shapefileSet's .shp, .shx and .cpg and dbfTable's .dbf, step
 //! for step, so the bytes are the TypeScript's to the bit. The TypeScript gathers what the engine does not have: the
-//! column names as Unicode NFKD gives them, the clock's year, month and day for the .dbf's header, and the features as
-//! plain points (a point's z is null where the TypeScript's is not a number). Where the TypeScript would throw (a ring
+//! column names as Unicode NFKD gives them, the clock's year, month and day for the .dbf's header, and the features flat
+//! (flatPlan: a structure of counts and the vertices as arrays of numbers, a height flag for each vertex). Where the TypeScript would throw (a ring
 //! with no points, a point feature whose points are missing), the module hands the set to the TypeScript, which throws.
 //!
-//! Operations: 5 shapefileSet({kind, features, columns, rows, ymd}) → {shp, shx, dbf, cpg}; 6 dbfTable({columns, rows,
+//! Operations: 5 shapefileSet({kind, structure, xy, z, zk, columns, rows, ymd}) → {shp, shx, dbf, cpg}; 6 dbfTable({columns, rows,
 //! ymd}) → bytes. A column is {name (NFKD), kind}; a row's cells are numbers, text, booleans or null.
 
 use rodeo_format::js;
@@ -62,44 +62,89 @@ fn list(v: &Value) -> Option<&[Value]> {
     }
 }
 
-/// A point as [x, y, z], z null where the point has none. An all-number list crosses packed (Nums), which `at` cannot read.
-fn pt(v: &Value) -> R<Pt> {
-    if let Value::Nums(n) = v {
-        let x = *n.first().ok_or_else(|| to_typescript("a point's x"))?;
-        let y = *n.get(1).ok_or_else(|| to_typescript("a point's y"))?;
-        return Ok(Pt { x, y, z: n.get(2).copied() });
+/// The set's vertices as the TypeScript flattens them (flatPlan in write.ts): x and y interleaved, the heights, and a
+/// flag for each vertex that has one. They are taken in the order the structure's codes read them.
+struct Verts<'a> {
+    xy: &'a [f64],
+    z: &'a [f64],
+    zk: &'a [u8],
+    at: usize,
+}
+
+impl Verts<'_> {
+    fn take(&mut self, k: usize) -> R<Vec<Pt>> {
+        let end = self.at.checked_add(k).filter(|&e| e <= self.zk.len()).ok_or_else(|| to_typescript("the vertices run out"))?;
+        let mut out = Vec::new();
+        for i in self.at..end {
+            let z = if self.zk[i] != 0 { Some(self.z[i]) } else { None };
+            out.push(Pt { x: self.xy[2 * i], y: self.xy[2 * i + 1], z });
+        }
+        self.at = end;
+        Ok(out)
     }
-    let x = v.at(0).as_f64().ok_or_else(|| to_typescript("a point's x"))?;
-    let y = v.at(1).as_f64().ok_or_else(|| to_typescript("a point's y"))?;
-    let z = match v.at(2) {
-        Value::Num(z) => Some(*z),
-        Value::Null | Value::Undefined => None,
-        _ => return Err(to_typescript("a point's z")),
-    };
-    Ok(Pt { x, y, z })
 }
 
-fn pts(v: &Value) -> R<Vec<Pt>> {
-    list(v).ok_or_else(|| to_typescript("points"))?.iter().map(pt).collect()
+/// The next count of the structure.
+fn count(structure: &[f64], s: &mut usize) -> R<usize> {
+    let v = *structure.get(*s).ok_or_else(|| to_typescript("the structure runs out"))?;
+    *s += 1;
+    Ok(v as usize)
 }
 
-fn feature(v: &Value) -> R<Option<Feature>> {
-    match v {
-        Value::Null | Value::Undefined => Ok(None),
-        _ => match v.get("kind").as_str() {
-            Some("point") => Ok(Some(Feature::Point(pts(v.get("points"))?))),
-            Some("line") => Ok(Some(Feature::Line(list(v.get("parts")).ok_or_else(|| to_typescript("parts"))?.iter().map(pts).collect::<R<_>>()?))),
-            Some("polygon") => {
-                let mut polys = Vec::new();
-                for p in list(v.get("polygons")).ok_or_else(|| to_typescript("polygons"))? {
-                    let holes = list(p.get("holes")).ok_or_else(|| to_typescript("holes"))?.iter().map(pts).collect::<R<_>>()?;
-                    polys.push((pts(p.get("outer"))?, holes));
-                }
-                Ok(Some(Feature::Polygon(polys)))
+/// The features of a set: per feature a code (0 null, 1 points then their count, 2 lines then their part count and each
+/// part's length, 3 polygons then their count and, for each, its outer ring's length, its hole count and each hole's
+/// length), with the vertices in order from `verts`. Each vertex is a Pt; a feature is built from them, nothing per vertex
+/// crosses.
+fn flat_features(structure: &[f64], xy: &[f64], z: &[f64], zk: &[u8]) -> R<Vec<Option<Feature>>> {
+    if xy.len() != 2 * zk.len() || z.len() != zk.len() {
+        return Err(to_typescript("the vertices do not match"));
+    }
+    let mut verts = Verts { xy, z, zk, at: 0 };
+    let mut s = 0usize;
+    let mut out = Vec::new();
+    while s < structure.len() {
+        let feature = match count(structure, &mut s)? {
+            0 => None,
+            1 => {
+                let n = count(structure, &mut s)?;
+                Some(Feature::Point(verts.take(n)?))
             }
-            _ => Err(to_typescript("a feature kind the module does not carry")),
-        },
+            2 => {
+                let parts = count(structure, &mut s)?;
+                let mut lens = Vec::new();
+                for _ in 0..parts {
+                    lens.push(count(structure, &mut s)?);
+                }
+                let mut lines = Vec::new();
+                for k in lens {
+                    lines.push(verts.take(k)?);
+                }
+                Some(Feature::Line(lines))
+            }
+            3 => {
+                let polys = count(structure, &mut s)?;
+                let mut shapes = Vec::new();
+                for _ in 0..polys {
+                    let outer = count(structure, &mut s)?;
+                    let holes = count(structure, &mut s)?;
+                    let mut lens = Vec::new();
+                    for _ in 0..holes {
+                        lens.push(count(structure, &mut s)?);
+                    }
+                    let o = verts.take(outer)?;
+                    let mut hs = Vec::new();
+                    for k in lens {
+                        hs.push(verts.take(k)?);
+                    }
+                    shapes.push((o, hs));
+                }
+                Some(Feature::Polygon(shapes))
+            }
+            _ => return Err(to_typescript("a feature kind the module does not carry")),
+        };
+        out.push(feature);
     }
+    Ok(out)
 }
 
 fn kind_of(v: &Value) -> R<Kind> {
@@ -565,7 +610,17 @@ fn ymd_of(v: &Value) -> R<[i64; 3]> {
 /// shapefileSet(kind, features, columns, rows, ymd) as the module's operation 5.
 pub fn set_op(input: &Value) -> R<Value> {
     let kind = input.get("kind").as_str().ok_or_else(|| to_typescript("a kind"))?;
-    let features: Vec<Option<Feature>> = list(input.get("features")).ok_or_else(|| to_typescript("features"))?.iter().map(feature).collect::<R<_>>()?;
+    let structure: Vec<f64> = match input.get("structure") {
+        Value::Nums(n) => n.clone(),
+        Value::Arr(a) if a.is_empty() => Vec::new(),
+        _ => return Err(to_typescript("the structure")),
+    };
+    let (xy, z) = match (input.get("xy"), input.get("z")) {
+        (Value::F64s(xy), Value::F64s(z)) => (xy, z),
+        _ => return Err(to_typescript("the vertices")),
+    };
+    let zk = input.get("zk").as_bytes().ok_or_else(|| to_typescript("the height flags"))?;
+    let features = flat_features(&structure, xy, z, zk)?;
     let cols = columns(input.get("columns"))?;
     let rows_in = rows(input.get("rows"))?;
     let ymd = ymd_of(input.get("ymd"))?;

@@ -61,8 +61,8 @@ four kinds:
 
 - dgn's `call` doc comment (rust/src/lib.rs) still says ops 0 and 1 "are not ported yet". They are, and the match calls
   `read::parse_dgn` and `read::inspect_dgn`.
-- shapefile exports `dbfTableWasm` and `shapefileSetWasm`, probe wrappers for ops 6 and 5 that nothing outside the
-  check calls.
+- shapefile exports `dbfTableWasm`, a probe wrapper for op 6 that nothing outside the check calls. `shapefileSetWasm`
+  (op 5) is what shapefileSet runs from 1,500 features; its input is the flat form (write.ts `flatPlan`).
 - format's `triangulate`, `decodeLatin1` and `treeTop` have Rust in format's crate, but format builds no module of its own;
   each package that uses them links them into its own crate.
 - citygml's `triangulate` and `newell` now have ops 1 and 2, probe-only. Their one caller outside citygml is cityjson's
@@ -387,9 +387,9 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | shapefile | `polygonOf` | rust, not routed | 9 | yes | Per-ring work for GeoJSON and KML. Op 9 checked to the bit (its tally comes back as pairs to replay); 190 ms against 28 at 300,000 corners. |
 | shapefile | `recordsOf` | rust, not routed | 8 | yes | Per-feature. Op 8 checked to the bit; 366 ms against 7 at 100,000. |
 | shapefile | `shapefileFiles` | routed (gated) | 5 (via shapefileSet) | yes | Builds the zip's files; the set goes to the module as shapefileSet routes it. |
-| shapefile | `shapefileSet` | routed (gated) | 5 (set_op) | yes | Re-timed 2026-12-13 (best of several and first calls, points, lines and polygons with heights and four columns): the module 1.5 to 1.9 times faster from 300 features (200,000 polygons 570 ms against 876, points 335 against 539), even at 10 warm and its first call slower, so sets of 300 features or more (MODULE_MIN_FEATURES) go to the module; Export Shapefile starts the module for one. The earlier measurement (959 against 650) predates the crate's later speed-ups. |
+| shapefile | `shapefileSet` | routed (gated) | 5 (set_op) | yes | Re-timed 2026-12-14 with the flat input (the features cross as a structure of counts and typed arrays of vertices, not an object a vertex: the module 2.0 to 2.3 times faster warm from 300 features, 2,000 polygons of 100 corners 9.7 ms against 20.6 in TypeScript, where it was 1.5 to 1.9 times faster with objects). Fresh-process first calls (shapefileExportRoute.check.ts, median of three processes each side): the module's first call pays about 2 ms over TypeScript's, the floor the probe dbfTableWasm pays too, so it wins or ties only from a size where that is covered: points from 1,500 (8.0 against 8.1 ms; 1,000 is 6.8 against 6.0, a 13% loss), lines from 750 and polygons from 500 (at 300 to 500 features the module's first call was 10 to 55% slower, so the gate went up from 300 to 1,500 for one gate). MODULE_MIN_FEATURES is now 1,500, one gate for the three kinds; below it sets stay in TypeScript (at 1,000 lines and polygons the module wins its first call too, but a single gate was kept). Export Shapefile starts the module for one. |
 | shapefile | `shapefileSets` | rust, not routed | 10 | yes | Per-feature bounds and grouping. Op 10 checked to the bit; 620 ms against 155 at 100,000. |
-| shapefile | `shapefileSetWasm` | routed | 5 | yes | What shapefileSet runs for 300 features or more. |
+| shapefile | `shapefileSetWasm` | routed | 5 | yes | What shapefileSet runs for 1,500 features or more (MODULE_MIN_FEATURES). |
 | shapefile | `Tally` | rust, not routed | none (Tally in rust/src/geo.rs, no op) | yes | Counter class, small. |
 | shapefile | `checkIndex` | routed | 4 | yes | .shx against records. |
 | shapefile | `parseDbf` | routed | 2 | yes | Attribute table, whole read. |
