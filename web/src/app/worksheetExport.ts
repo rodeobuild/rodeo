@@ -116,6 +116,8 @@ export async function exportWorksheetDialog(): Promise<void> {
     return;
   }
   if (v.format === "dif" || v.format === "sylk") {
+    // worksheet.wasm writes a big DIF or SYLK sheet faster (index.ts routes them from a few thousand rows)
+    if (v.rows.length >= 2_500) await withWasm(import("@rodeo.build/worksheet"), "worksheet");
     const text = v.format === "dif" ? difText(v.rows, name) : sylkText(v.rows);
     const { bytes, lost } = windows1252(text);
     downloadBlob(`${file}.${v.format === "dif" ? "dif" : "slk"}`, new Blob([bytes as BlobPart], { type: "application/octet-stream" }));

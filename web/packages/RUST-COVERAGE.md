@@ -57,6 +57,17 @@ four kinds:
 | ply ASCII `exportPly` | 1 | routed 2026-12-14 (moduleWritesAscii): 100,000 to 3,100,000 numbers in pieces of 8 triangles or more. Below 100,000 the first call loses (a fresh instance costs about 1.5 ms more; 1.06 to 1.5 times at 10,000 numbers, 1.14 at 30,000 on integer mm, 6 to 7 times at 10 triangles). Before the Rust fixes the warm writer lost 1.2 to 1.8 times at small sizes and 1.45 to 1.5 at 10,000 integer-mm numbers. The fixes (write.rs: numbers printed straight into one string, no format! per face, a multiplicative hasher for the corner map instead of SipHash) made it 1.6 times faster; warm it now wins 0.35 to 0.9 times at 30,000 numbers and 0.23 to 0.44 at 3,000,000. Pieces of 1 or 2 triangles lose warm (1.02 to 1.08 at 100,000 integer mm), so a model of tiny pieces stays in TypeScript. Numbers from profiling: push_num (rodeo_format js.rs, the shortest text of each float) is about half the module's time and stays; the per-line UTF-8 check inside it (from_utf8, about 10%) is in the shared format crate and was not changed Warming (2026-12-14): once `wasm.warm(1)` (the editor warms ply.wasm while Export PLY asks) the floor is 20,000 numbers (MODULE_ASCII_WARM_MIN_NUMBERS): in Chromium 156 a warmed first text of 20,000 numbers takes 4.9 ms against 5.2, 50,000 8.7 against 9.8; 10,000 loses (3.3 against 3.0, a fresh instance's memory growing), 1,000 to 5,000 win. plyExportRoute.check.ts times the warmed route. |
 | worksheet CSV, TSV, DIF and SYLK | 2–11 | each alone crosses its text for little work. The whole file now reads in the module (op 0, 2026-12-13): its number test (is_plain_number, most of the time) trimmed and parsed each cell twice with the general Number(); plain_number checks the shape, counts the digits and parses once (240,000 fuzzed strings the same as isPlainNumber and cellOf, to the bit). 50,000 rows: CSV 60 ms against 105, TSV 58 against 106, DIF 89 against 177, SYLK 195 against 282; 2,000 rows 1.5 to 1.9 times faster; a 20-row file even |
 
+**Worksheet, 2026-12-14.** Its text functions were measured one by one in fresh processes (first call, the median of
+three) and warm. The reason most lost is the crossing: a string per cell costs more than the TypeScript's work. So the
+flat forms (worksheet.wasm ops 16 to 19, flat.rs) send a sheet's text once, with the cells as offsets into it (parse) or
+as each row's count (writers), and the writers stream into one buffer rather than a string per cell. Routed where the
+first call wins: difText from 2,500 rows, sylkText from 4,000, parseDif from 200,000 characters, readSylk from 100,000,
+windows1252 from 24,000 (the numbers are the worksheet rows above; worksheetRoute.check.ts times them). Kept in
+TypeScript: parseDelimited (its flat form is warm-faster only from 2,000 rows, its first call slower at every size),
+delimitedText (likewise, 4 to 12% warm), formattedRows (the grid's objects), and the per-value cellOf and isPlainNumber.
+The package's full-check (`npx tsx scripts/packages.ts check`) could not run here: blend's import of fzstd fails, as
+fzstd is not in this checkout's node_modules.
+
 **Smaller loose ends found on the way:**
 
 - dgn's `call` doc comment (rust/src/lib.rs) still says ops 0 and 1 "are not ported yet". They are, and the match calls
@@ -444,19 +455,19 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | vrml | `vrml` | routed | 0 (read) | yes |  |
 | vwplugin | `readVwPlugin` | routed | op 0 (always) | yes | Whole reader in Rust. |
 | vwplugin | `vwplugin` | routed | op 0 | yes | FormatLib read. |
-| worksheet | `formattedRows` | rust, not routed | 14 (15 fused with the workbook) | yes | Per-cell pass before op 12. Op 14 checked to the bit; 123 ms against 21 at 100,000 cells. Op 15 (formatting and the workbook in one call) 204 ms against the editor's 132. |
-| worksheet | `cellOf` | rust, not routed | 7 | yes | Single cell parse. Text stays in TS by design. |
-| worksheet | `csvSeparator` | rust, not routed | 3 | yes | Text stays in TS by design. |
-| worksheet | `decodeText` | rust, not routed | 4 | yes | Text stays in TS by design. |
-| worksheet | `delimitedText` | rust, not routed | 8 (write.rs) | yes | Writer. TS is used. |
-| worksheet | `difText` | rust, not routed | 9 (write.rs) | yes | Writer. TS is used. |
-| worksheet | `isPlainNumber` | rust, not routed | 13 | yes | Small predicate. Op 13 checked on 4,035 strings; 238 ms against 20 per 100,000. |
-| worksheet | `parseDelimited` | rust, not routed | 2 | yes | Text stays in TS by design. |
-| worksheet | `parseDif` | rust, not routed | 5 | yes | Text stays in TS by design. |
-| worksheet | `parseSylk` | rust, not routed | 6 (read_sylk_value returns rows and widths, no rows-only op) | yes | Text stays in TS by design. |
-| worksheet | `readSylk` | rust, not routed | 6 | yes | Text stays in TS by design. |
-| worksheet | `sylkText` | rust, not routed | 10 (write.rs) | yes | Writer. TS is used. |
-| worksheet | `windows1252` | rust, not routed | 11 (write.rs) | yes | Writer helper. TS is used. |
+| worksheet | `formattedRows` | rust, not routed | 14 (15 fused with the workbook) | yes | Per-cell pass before op 12. Stays TypeScript (2026-12-14): the grid's cell objects cross more than the work. Warm: 2,000 rows of ten cells, TypeScript 2.4 ms against 11.3 in the module; 50,000 rows 48 against 278. Op 15 (formatting and the workbook in one call) was 1,246 against 1,067 ms for TypeScript's formattedRows and xlsxWorkbook. |
+| worksheet | `cellOf` | rust, not routed | 7 | yes | Single cell parse, called per value. Stays TypeScript: 100,000 values 10 to 15 ms against 76 to 94 in the module (warm, 2026-12-14). |
+| worksheet | `csvSeparator` | rust, not routed | 3 | yes | Reads the first line only. Stays TypeScript: the module crosses the whole text to read it (50,000 rows: 0.003 ms against 0.31, 2026-12-14). |
+| worksheet | `decodeText` | rust, not routed | 4 | yes | Stays TypeScript: TextDecoder is native (50,000 rows: 0.32 ms against 0.71 in the module, 2026-12-14). |
+| worksheet | `delimitedText` | rust, not routed | 8 (write.rs); flat form 17 (flat.rs) | yes | Stays TypeScript (2026-12-14). The flat form (17: the cells as one text with each row's count, from delimited.ts's flatRows, which joins them in TypeScript; the module's writer streams into one buffer) wins warm only by 4 to 12% from 2,000 rows, and its first call loses at every size: module 1.44 against TypeScript 0.18 ms at 200 rows, 3.3 against 1.3 at 2,000, 37.9 against 31.2 at 50,000 (fresh processes). The join alone is about 10 ms of the 50,000-row call. |
+| worksheet | `difText` | routed (gated) | 9 (write.rs); flat form 18 | yes | index.ts gives the module the cells as one text from 2,500 rows (op 18). Route check (worksheetRoute.check.ts, fresh processes, first call, TypeScript against module): 2,600 rows 8.9 against 6.1 ms; 5,000 rows 15.2 against 8.8; 20,000 rows 52.8 against 24.2. Below the gate, measured separately in fresh processes: 200 rows 0.56 against 2.05 ms in the module, 2,000 rows 5.6 against 5.9, 3,000 rows 7.8 against 6.9. Warm at 50,000 rows 132 against 55 (before the streamed writer it was 411 against 95 ms). |
+| worksheet | `isPlainNumber` | rust, not routed | 13 | yes | Small predicate, called per value. Stays TypeScript: 100,000 strings 9 to 14 ms against 42 to 49 in the module (warm, 2026-12-14); op 13 checked on 4,035 strings. |
+| worksheet | `parseDelimited` | rust, not routed | 2; flat form 16 (flat.rs) | yes | Stays TypeScript (2026-12-14). The flat form (16: the text in once, each cell an offset into it, JavaScript slices the strings; checked on 6,000 made-up texts to the bit) wins warm from 2,000 rows (1.39 against 1.57 ms; 50,000 rows 23 against 25), but its first call loses at every size: module 1.83 against TypeScript 0.39 ms at 200 rows, 3.7 against 2.2 at 2,000, 6.3 against 3.6 at 5,000, 44.6 against 27.0 at 50,000. The callers (survey, device lists, connectcad) parse small texts. |
+| worksheet | `parseDif` | routed (gated) | 5 | yes | index.ts reads DIF text in the module from 200,000 characters (op 5, expanded by expandRows). Route check, first call TypeScript against module: 331,000 characters 10.4 against 10.7 ms (within the 5% tolerance: warm 5.7 against 4.3); 640,000 17.5 against 16.1; 2.6 million 59.1 against 47.7. Below the gate (200 rows, 25,000 characters) it stays TypeScript. |
+| worksheet | `parseSylk` | routed (gated) | 6 (through readSylk) | yes | readSylk's rows (below). |
+| worksheet | `readSylk` | routed (gated) | 6 | yes | index.ts reads SYLK text in the module from 100,000 characters (op 6, expanded by expandRows). Route check, first call TypeScript against module: 154,000 characters 8.9 against 8.0 ms; 422,000 18.5 against 15.0; 3.4 million 95.0 against 78.8. |
+| worksheet | `sylkText` | routed (gated) | 10 (write.rs); flat form 19 | yes | index.ts gives the module the cells as one text from 4,000 rows (op 19). Route check, first call: 5,000 rows 13.7 against 9.6 ms; 20,000 rows 53.2 against 27.6. Fresh-process benchmark (2026-12-14): 3,000 rows level (7.7 against 7.7 ms), 4,000 rows 9.4 against 10.7; 2,000 rows lose (6.2 against 4.9). |
+| worksheet | `windows1252` | routed (gated) | 11 (write.rs) | yes | index.ts converts text of 24,000 characters or more in the module (op 11). Route check, first call: 24,900 characters 1.57 against 1.71 ms; 331,000 2.9 against 5.7; 2.6 million 12.9 against 33.7. Warm at 331,000: 0.79 against 3.2. Below 24,000 it stays TypeScript. |
 | worksheet | `readWorksheetFile` | routed | 0 | yes | Workbooks and text (CSV, TSV, DIF, SYLK) go to the module since 2026-12-13 (text 1.4 to 1.9 times faster, worksheetWasm.check.ts times each); an .xls keeps read.ts's refusal. |
 | worksheet | `readXlsx` | routed | 1 | yes | Whole workbook read. |
 | worksheet | `xlsxWorkbook` | routed (gated) | 12 (via xlsxWorkbookWasm) | yes | Module when handed over, else xlsxWorkbookTs. |

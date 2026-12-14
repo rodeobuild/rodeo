@@ -47,6 +47,21 @@ export function isPlainNumber(v: string): boolean {
   return digits.length <= 15;
 }
 
+/**
+ * The rows as one text, for worksheet.wasm's flat writers (operations 17 to 19): each row's cells joined by NUL, the rows
+ * joined by U+0001, and each row's cell count. A stray NUL or U+0001 in a cell is refused by the module, which gives the
+ * TypeScript the rows instead.
+ */
+export function flatRows(rows: readonly (readonly string[])[]): { text: string; cells: number[] } {
+  const parts: string[] = new Array(rows.length);
+  const cells: number[] = new Array(rows.length);
+  for (let i = 0; i < rows.length; i++) {
+    parts[i] = rows[i].join("\u0000");
+    cells[i] = rows[i].length;
+  }
+  return { text: parts.join("\u0001"), cells };
+}
+
 /** The rows up to the last that holds a value, and how many columns the widest of them has. */
 function trimmed(rows: readonly (readonly string[])[]): { rows: readonly (readonly string[])[]; cols: number } {
   let end = rows.length;

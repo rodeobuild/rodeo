@@ -4,9 +4,12 @@
 //! 3 csvSeparator([text]), 4 decodeText([bytes]), 5 parseDif([text]), 6 readSylk([text]), 7 cellOf([text]); the writers
 //! (write.rs): 8 delimitedText([rows, format]), 9 difText([rows, title]), 10 sylkText([rows]), 11 windows1252([text]),
 //! 12 xlsxWorkbook([name, rows, merges, time, date]); 13 isPlainNumber([text]); 14 formattedRows([rows, grid]),
-//! 15 formattedWorkbook([name, rows, grid, time, date]).
+//! 15 formattedWorkbook([name, rows, grid, time, date]); the flat forms (flat.rs): 16 parseDelimitedFlat([text, sep]) →
+//! { s, e, rows, extra }, 17 delimitedTextFlat([text, cells, format]), 18 difTextFlat([text, cells, title]),
+//! 19 sylkTextFlat([text, cells]), whose text is the rows' cells joined by NUL, the rows by U+0001, and `cells` each row's count.
 //! As an rlib, the same functions are public for Rust programs.
 
+pub mod flat;
 pub mod jsx;
 pub mod read;
 pub mod scan;
@@ -29,6 +32,12 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         6 => read::read_sylk_value(s(0)),
         7 => Ok(read::cell_of(s(0)).unwrap_or(Value::Null)),
         8..=12 | 14 | 15 => write::call(op, &input),
+        16 => {
+            // a text the module does not carry as a string (a lone surrogate) is the TypeScript's to read
+            let text = input.at(0).as_str().ok_or_else(|| rodeo_format::wasm::to_typescript("a text the module does not carry"))?;
+            flat::parse_flat(text, s(1))
+        }
+        17..=19 => flat::call(op, &input),
         13 => match input.at(0).as_str() {
             Some(text) => Ok(Value::Bool(read::is_plain_number(text))),
             None => Err(rodeo_format::wasm::to_typescript("a text the module does not carry")),

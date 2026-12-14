@@ -213,7 +213,7 @@ pub fn csv_separator(t: &str) -> &'static str {
 }
 
 /// The separator as a single character, when JavaScript's `ch === sep` can match one (a BMP character).
-fn single_unit(sep: &str) -> Option<char> {
+pub(crate) fn single_unit(sep: &str) -> Option<char> {
     let mut it = sep.chars();
     match (it.next(), it.next()) {
         (Some(c), None) if (c as u32) < 0x10000 => Some(c),

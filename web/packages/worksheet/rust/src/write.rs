@@ -70,15 +70,15 @@ fn num(v: &Value) -> R<f64> {
     v.as_f64().ok_or_else(|| to_typescript("a number the module does not carry"))
 }
 
-/// Rows of text cells (delimited, DIF, SYLK).
-fn text_rows(v: &Value) -> R<Vec<Vec<String>>> {
+/// Rows of text cells (delimited, DIF, SYLK), each cell borrowed from the input.
+fn text_rows(v: &Value) -> R<Vec<Vec<&str>>> {
     let rows = items(v).ok_or_else(|| to_typescript("rows the module does not carry as a list"))?;
     rows.into_iter()
         .map(|row| {
             let cells = items(row).ok_or_else(|| to_typescript("a row the module does not carry as a list"))?;
             cells
                 .into_iter()
-                .map(|c| c.as_str().map(str::to_string).ok_or_else(|| to_typescript("a cell the module does not carry as text")))
+                .map(|c| c.as_str().ok_or_else(|| to_typescript("a cell the module does not carry as text")))
                 .collect()
         })
         .collect()
@@ -160,30 +160,113 @@ fn trimmed<T>(rows: &[Vec<T>], is_empty: impl Fn(&T) -> bool) -> (&[Vec<T>], usi
     (kept, cols)
 }
 
-/// Line breaks and tabs made spaces, each run one space (replace(/[\t\r\n]+/g, " ")).
-fn one_line(v: &str) -> String {
-    let mut out = String::with_capacity(v.len());
-    let mut in_run = false;
-    for c in v.chars() {
-        if c == '\t' || c == '\r' || c == '\n' {
-            if !in_run {
-                out.push(' ');
-                in_run = true;
+/// Whether a byte is a tab or a line break (all ASCII, so a slice cut at one is a character boundary).
+fn is_break(b: u8) -> bool {
+    b == b'\t' || b == b'\r' || b == b'\n'
+}
+
+/// Line breaks and tabs made spaces, each run one space (replace(/[\t\r\n]+/g, " ")), written onto `out`: the text
+/// between the runs is copied as it is.
+fn push_one_line(out: &mut String, v: &str) {
+    let b = v.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if is_break(b[i]) {
+            out.push_str(&v[start..i]);
+            out.push(' ');
+            while i < b.len() && is_break(b[i]) {
+                i += 1;
             }
+            start = i;
         } else {
-            out.push(c);
-            in_run = false;
+            i += 1;
         }
     }
-    out
+    out.push_str(&v[start..]);
 }
 
-/// The text quoted, its quotes doubled.
-fn quote(v: &str) -> String {
-    format!("\"{}\"", one_line(v).replace('"', "\"\""))
+/// The text with each `"` doubled and its line breaks and tabs made spaces, written onto `out` (no quotes around it):
+/// one_line(v).replace(/"/g, '""'), in pieces between the characters that change.
+fn push_doubled(out: &mut String, v: &str) {
+    let b = v.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'"' {
+            out.push_str(&v[start..i]);
+            out.push_str("\"\"");
+            i += 1;
+            start = i;
+        } else if is_break(b[i]) {
+            out.push_str(&v[start..i]);
+            out.push(' ');
+            i += 1;
+            while i < b.len() && is_break(b[i]) {
+                i += 1;
+            }
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&v[start..]);
 }
 
-fn delimited_text(rows: &[Vec<String>], format: &str) -> String {
+/// The text quoted with its quotes doubled, its line breaks and tabs made spaces, written onto `out`
+/// (`"${one_line(v).replace(/"/g, '""')}"`).
+fn push_quoted(out: &mut String, v: &str) {
+    out.push('"');
+    push_doubled(out, v);
+    out.push('"');
+}
+
+/// A SYLK text value written onto `out`: one line, its semicolons doubled, quoted.
+fn push_sylk_text(out: &mut String, v: &str) {
+    out.push('"');
+    let b = v.as_bytes();
+    let mut start = 0;
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b';' {
+            out.push_str(&v[start..i]);
+            out.push_str(";;");
+            i += 1;
+            start = i;
+        } else if is_break(b[i]) {
+            out.push_str(&v[start..i]);
+            out.push(' ');
+            i += 1;
+            while i < b.len() && is_break(b[i]) {
+                i += 1;
+            }
+            start = i;
+        } else {
+            i += 1;
+        }
+    }
+    out.push_str(&v[start..]);
+    out.push('"');
+}
+
+/// A whole number written onto `out` in decimal, without a format! for it.
+fn push_index(out: &mut String, mut n: usize) {
+    let mut buf = [0u8; 20];
+    let mut i = buf.len();
+    loop {
+        i -= 1;
+        buf[i] = b'0' + (n % 10) as u8;
+        n /= 10;
+        if n == 0 {
+            break;
+        }
+    }
+    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or(""));
+}
+
+/// The rows as delimited text, streamed: each value written straight onto the text (its line breaks and tabs made
+/// spaces for tab-delimited text; quoted where it holds the separator, a quote or a line break for CSV).
+pub(crate) fn delimited_text(rows: &[Vec<&str>], format: &str) -> String {
     let sep = if format == "tab" {
         "\t"
     } else if format == "comma" {
@@ -191,25 +274,42 @@ fn delimited_text(rows: &[Vec<String>], format: &str) -> String {
     } else {
         ";"
     };
-    let value = |v: &str| -> String {
-        if format == "tab" {
-            let one = one_line(v);
-            if one.starts_with('"') {
-                format!("\"{}\"", one.replace('"', "\"\""))
-            } else {
-                one
-            }
-        } else if v.contains(sep) || v.contains(['"', '\r', '\n']) {
-            format!("\"{}\"", v.replace('"', "\"\""))
-        } else {
-            v.to_string()
-        }
-    };
-    let (kept, _) = trimmed(rows, |v: &String| v.is_empty());
-    let mut out = String::new();
+    let tab = format == "tab";
+    let sep_byte = sep.as_bytes()[0];
+    let (kept, _) = trimmed(rows, |v: &&str| v.is_empty());
+    // the text's size as it is before quoting, reserved once (the quoted values grow it a little)
+    let size: usize = kept.iter().map(|r| r.iter().map(|c| c.len() + 1).sum::<usize>() + 2).sum();
+    let mut out = String::with_capacity(size + size / 8);
     for row in kept {
-        let cells: Vec<String> = row.iter().map(|v| value(v)).collect();
-        out.push_str(&cells.join(sep));
+        for (j, v) in row.iter().enumerate() {
+            if j > 0 {
+                out.push_str(sep);
+            }
+            if tab {
+                // a tab-delimited value that starts with a quote is quoted too, or the reader takes it as quoted
+                if v.starts_with('"') {
+                    push_quoted(&mut out, v);
+                } else {
+                    push_one_line(&mut out, v);
+                }
+            } else if v.bytes().any(|c| c == sep_byte || c == b'"' || c == b'\r' || c == b'\n') {
+                // the separator is one ASCII byte; a quote is doubled and the value quoted
+                out.push('"');
+                let b = v.as_bytes();
+                let mut start = 0;
+                for (i, &c) in b.iter().enumerate() {
+                    if c == b'"' {
+                        out.push_str(&v[start..=i]);
+                        out.push('"');
+                        start = i + 1;
+                    }
+                }
+                out.push_str(&v[start..]);
+                out.push('"');
+            } else {
+                out.push_str(v);
+            }
+        }
         out.push_str("\r\n");
     }
     out
@@ -219,59 +319,65 @@ fn number_text(v: &str) -> String {
     js::num_to_string(js::to_number(js::trim(v)))
 }
 
-fn dif_text(rows: &[Vec<String>], title: &str) -> String {
-    let (kept, cols) = trimmed(rows, |v: &String| v.is_empty());
-    let mut out: Vec<String> = vec![
-        "TABLE".into(),
-        "0,1".into(),
-        quote(title),
-        "VECTORS".into(),
-        format!("0,{cols}"),
-        "\"\"".into(),
-        "TUPLES".into(),
-        format!("0,{}", kept.len()),
-        "\"\"".into(),
-        "DATA".into(),
-        "0,0".into(),
-        "\"\"".into(),
-    ];
+/// The rows as DIF, streamed (see the TypeScript's difText for the layout).
+pub(crate) fn dif_text(rows: &[Vec<&str>], title: &str) -> String {
+    let (kept, cols) = trimmed(rows, |v: &&str| v.is_empty());
+    let mut out = String::new();
+    out.push_str("TABLE\r\n0,1\r\n");
+    push_quoted(&mut out, title);
+    out.push_str("\r\nVECTORS\r\n0,");
+    push_index(&mut out, cols);
+    out.push_str("\r\n\"\"\r\nTUPLES\r\n0,");
+    push_index(&mut out, kept.len());
+    out.push_str("\r\n\"\"\r\nDATA\r\n0,0\r\n\"\"\r\n");
     for row in kept {
-        out.push("-1,0".into());
-        out.push("BOT".into());
+        out.push_str("-1,0\r\nBOT\r\n");
         for c in 0..cols {
-            let v = row.get(c).map(String::as_str).unwrap_or("");
+            let v = row.get(c).copied().unwrap_or("");
             if !v.is_empty() && is_plain_number(v) {
-                out.push(format!("0,{}", number_text(v)));
-                out.push("V".into());
+                out.push_str("0,");
+                out.push_str(&number_text(v));
+                out.push_str("\r\nV\r\n");
             } else {
-                out.push("1,0".into());
-                out.push(quote(v));
+                out.push_str("1,0\r\n");
+                push_quoted(&mut out, v);
+                out.push_str("\r\n");
             }
         }
     }
-    out.push("-1,0".into());
-    out.push("EOD".into());
-    out.join("\r\n") + "\r\n"
+    out.push_str("-1,0\r\nEOD\r\n");
+    out
 }
 
-fn sylk_text(rows: &[Vec<String>]) -> String {
-    let (kept, cols) = trimmed(rows, |v: &String| v.is_empty());
-    let mut out: Vec<String> = vec!["ID;PRodeo".into(), format!("B;Y{};X{}", kept.len().max(1), cols.max(1))];
+/// The rows as SYLK, streamed (see the TypeScript's sylkText).
+pub(crate) fn sylk_text(rows: &[Vec<&str>]) -> String {
+    let (kept, cols) = trimmed(rows, |v: &&str| v.is_empty());
+    let mut out = String::new();
+    out.push_str("ID;PRodeo\r\nB;Y");
+    push_index(&mut out, kept.len().max(1));
+    out.push_str(";X");
+    push_index(&mut out, cols.max(1));
+    out.push_str("\r\n");
     for (r, row) in kept.iter().enumerate() {
         for (c, v) in row.iter().enumerate() {
             if v.is_empty() {
                 continue;
             }
-            let value = if is_plain_number(v) {
-                number_text(v)
+            out.push_str("C;Y");
+            push_index(&mut out, r + 1);
+            out.push_str(";X");
+            push_index(&mut out, c + 1);
+            out.push_str(";K");
+            if is_plain_number(v) {
+                out.push_str(&number_text(v));
             } else {
-                format!("\"{}\"", one_line(v).replace(';', ";;"))
-            };
-            out.push(format!("C;Y{};X{};K{}", r + 1, c + 1, value));
+                push_sylk_text(&mut out, v);
+            }
+            out.push_str("\r\n");
         }
     }
-    out.push("E".into());
-    out.join("\r\n") + "\r\n"
+    out.push_str("E\r\n");
+    out
 }
 
 /// Windows-1252's characters in 0x80–0x9F, by their byte (write.ts's CP1252_HIGH).
