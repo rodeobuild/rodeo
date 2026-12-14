@@ -12,6 +12,7 @@ import { differ } from "@rodeo.build/format";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { parseStl as parseStlTs } from "./read.ts";
 import { exportStlAscii, exportStlAsciiParts, exportStlBinary } from "./index.ts";
+import { stlTriangleCount, stlTriangleCountTs } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -159,6 +160,34 @@ const bigTs = await tsOutputs(big, "Big");
 const bigRs = rustOutputs(big, "Big");
 const bigDiff = [differ(bigRs.bin, bigTs.bin), differ(bigRs.parts, bigTs.parts)].find((x) => x) ?? "";
 check(!bigDiff, `the big mesh agrees${bigDiff ? `: ${bigDiff}` : ""}`);
+
+// stlTriangleCount (operation 3): the facets counted in the module are write.ts's, for made-up lists (the specials above
+// in corners and normals), normals just either side of 1e-9 (the margin where the module asks Math.hypot), and a
+// NaN or infinite corner, where Math.hypot gives Infinity even with a NaN beside it
+{
+  let countDiff = "";
+  const lists: Float32Array[][] = [];
+  for (let round = 0; round < ROUNDS; round++) {
+    const m = Math.floor(r() * 4);
+    lists.push(Array.from({ length: m }, () => randomMesh(r, Math.floor(r() * (r() < 0.2 ? 400 : 12)))));
+  }
+  for (const k of [1, 1 - 1e-7, 1 + 1e-7, 1 - 5e-6, 1 + 5e-6, 1 - 1e-12, 1 + 1e-12, 0.5, 2]) {
+    // u = (a, 0, 0), v = (0, b, 0): the normal is (0, 0, a·b), of length 1e-9 · k
+    const a = Math.sqrt(1e-9 * k);
+    const t = new Float32Array([0, 0, 0, a, 0, 0, 0, a, 0, 0, 0, 0, a, 0, 0, 0, 0, 0]);
+    lists.push([t, t.slice(0, 9)], [new Float32Array([0, 0, 0, Infinity, 0, 0, 0, NaN, 0])], [new Float32Array([NaN, 0, 0, 1, 0, 0, 0, 1, 0])]);
+  }
+  for (const l of lists) {
+    const ts = stlTriangleCountTs(l.map(meshOf));
+    const rs = wasm.strict(3, [l]);
+    if (ts !== rs && !countDiff) countDiff = `TypeScript ${ts}, module ${String(rs)} for ${l.length} mesh(es)`;
+  }
+  // the routed function (the module from STL_COUNT_MIN_NUMBERS corner numbers) on the big mesh and on a list of its meshes
+  const routedBig = stlTriangleCount(big);
+  if (routedBig !== stlTriangleCountTs(big) && !countDiff) countDiff = `the routed count ${routedBig} against the TypeScript's on the big mesh`;
+  check(!countDiff, `stlTriangleCount agrees on ${lists.length} lists of made-up facets, edges of the 1e-9 test and NaN or infinite corners${countDiff ? `: ${countDiff}` : ""}`);
+  if (countDiff) failures++;
+}
 
 check(wasm.inUse(), "the module is still in use");
 console.log(failures === 0 ? `all ${compared} comparisons agree` : `${failures} failure(s)`);

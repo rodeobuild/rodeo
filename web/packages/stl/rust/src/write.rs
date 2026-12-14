@@ -27,6 +27,40 @@ fn each_facet(meshes: &[&[f32]], mut f: impl FnMut([f64; 3], &[f32], usize)) {
     }
 }
 
+/// write.ts's stlTriangleCount: how many facets the meshes have. The same test as each_facet's (the normal's length, from
+/// Math.hypot, is above 1e-9), but a normal whose squared length is clearly above or below (1e-9)² by a margin of 1e-6
+/// is decided from that squared length: its rounding is some 1e-16 of it, and Math.hypot is within an ulp of the true
+/// length, so only a length within a millionth of 1e-9 (and NaN) goes to hypot3. Counting needs no crossing into JavaScript.
+pub fn facet_count(meshes: &[&[f32]]) -> usize {
+    const THRESHOLD: f64 = 1e-9;
+    const HIGH: f64 = THRESHOLD * THRESHOLD * (1.0 + 1e-6);
+    const LOW: f64 = THRESHOLD * THRESHOLD * (1.0 - 1e-6);
+    let mut count = 0usize;
+    for t in meshes {
+        let mut i = 0;
+        while i + 9 <= t.len() {
+            let (ux, uy, uz) = (t[i + 3] as f64 - t[i] as f64, t[i + 4] as f64 - t[i + 1] as f64, t[i + 5] as f64 - t[i + 2] as f64);
+            let (vx, vy, vz) = (t[i + 6] as f64 - t[i] as f64, t[i + 7] as f64 - t[i + 1] as f64, t[i + 8] as f64 - t[i + 2] as f64);
+            let nx = uy * vz - uz * vy;
+            let ny = uz * vx - ux * vz;
+            let nz = ux * vy - uy * vx;
+            let s = nx * nx + ny * ny + nz * nz;
+            let long = if s > HIGH {
+                true
+            } else if s < LOW {
+                false
+            } else {
+                hypot3(nx, ny, nz) > THRESHOLD
+            };
+            if long {
+                count += 1;
+            }
+            i += 9;
+        }
+    }
+    count
+}
+
 /// `setFloat32(at, v, true)`, with a NaN written as the canonical quiet NaN (write.ts does the same).
 fn put_f32(out: &mut [u8], at: usize, v: f64) {
     let bits = if v.is_nan() { 0x7fc0_0000u32 } else { (v as f32).to_bits() };

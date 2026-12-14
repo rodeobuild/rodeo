@@ -38,8 +38,26 @@ function* facets(meshes: readonly Mesh3D[]): Generator<[number, number, number, 
   }
 }
 
-/** How many triangles the file will hold. */
+/**
+ * From this many corner numbers (9 a triangle) stlTriangleCount counts in stl.wasm (measured in fresh processes by
+ * stlCountRoute.check.ts: the module's first call loses at 4,000 triangles, ties at 4,500 and wins from 5,000 up; warm
+ * it wins from a few hundred).
+ */
+export const STL_COUNT_MIN_NUMBERS = 45_000;
+
+/** How many triangles the file will hold: stl.wasm counts them from STL_COUNT_MIN_NUMBERS corner numbers, when `wasm` has the module. */
 export function stlTriangleCount(meshes: readonly Mesh3D[]): number {
+  let numbers = 0;
+  for (const m of meshes) numbers += m.triangles.length;
+  if (numbers >= STL_COUNT_MIN_NUMBERS) {
+    const n = wasm.call(3, [triangleLists(meshes)]);
+    if (n !== NO_WASM) return n as number;
+  }
+  return stlTriangleCountTs(meshes);
+}
+
+/** stlTriangleCount in TypeScript: every facet, counted. */
+export function stlTriangleCountTs(meshes: readonly Mesh3D[]): number {
   let n = 0;
   for (const _ of facets(meshes)) n++;
   return n;

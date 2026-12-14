@@ -425,7 +425,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | step | `readIges` | routed (text side); meshing in OCC | op 55 (one reading of the text) | no: OCC via `load` | async. readShapes calls batchTextOf only for STEP, so op 1 is not used here. |
 | step | `readStep` | routed (text side); meshing in OCC | op 0 (body split); op 1 per STEP batch (batchTextOf) | no: OCC meshes via the `load` option | async. The mesh is most of the work and stays in OCC. |
 | step | `step` | routed (read); write not routed | read: ops 0, 1 (and OCC). write: op 50, not routed | read: no (OCC). write: yes |  |
-| stl | `stlTriangleCount` | TypeScript only | none | yes | Full pass over every triangle, normal and degenerate check. |
+| stl | `stlTriangleCount` | routed from STL_COUNT_MIN_NUMBERS (45,000 corner numbers, about 5,000 triangles) | 3 | yes | Ported 2026-12-14 (write.rs facet_count). The module decides a facet from its squared normal length and asks Math.hypot only for a length within a millionth of 1e-9 (no crossing into JavaScript per triangle). Fresh processes (stlCountRoute.check.ts, first call the median of 3, warm the best of 3; TypeScript against module, ms): 4,500 triangles 1.19 against 1.21 first (not routed), 5,000 1.38 against 1.13, 6,000 1.62 against 1.17, 10,000 2.88 against 1.27, 100,000 11.6 against 2.5, 1,000,000 60.4 against 15.4; warm 50.5 against 5.3 at a million. Bit-identical: stlWriteWasm.check.ts compares the counts on made-up lists, normals either side of 1e-9 and NaN or infinite corners. |
 | stl | `exportStlAscii` | routed | 2, always | yes | Joins op 2's parts. |
 | stl | `exportStlAsciiParts` | routed | 2, always | yes |  |
 | stl | `exportStlBinary` | routed | 1, always | yes |  |

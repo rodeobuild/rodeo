@@ -85,6 +85,7 @@ Code: `web/packages/stl/src/write.ts` (`exportStlBinary`, `exportStlAsciiParts`,
 - **Collinear facets** (corners on one line but not the same point) are kept on import and left out on export. The export test is the normal's length, the import test is the corners' equality.
 - **Binary count rule.** A binary file with a count larger than its data, or extra bytes that make the length match no count, is read as text if it has the words, else refused. Not tested with damaged files.
 - **Text with a stray `inner loop`** is not in the 1987 form; not seen in a file.
+- **Facet count in Rust (2026-12-14).** `stlTriangleCount` (the count `exportStlBinary` writes in its header) is op 3 of stl.wasm. It decides each facet from the squared normal length and asks Math.hypot only for a length within a millionth of 1e-9, so it never crosses into JavaScript per triangle. Routed from 45,000 corner numbers (about 5,000 triangles), where the first call wins; a million triangles counts in 15 ms against 60 in TypeScript (`stlCountRoute.check.ts`). The count is the same on made-up lists with normals either side of 1e-9 and NaN or infinite corners (`stlWriteWasm.check.ts`).
 
 ## Next
 
