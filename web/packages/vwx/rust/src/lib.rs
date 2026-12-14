@@ -116,6 +116,7 @@
 pub mod affine;
 pub mod edit_free;
 pub mod edit_stand;
+pub mod fast_map;
 pub mod edit_section;
 pub mod edit_geom;
 pub mod edit_solids;

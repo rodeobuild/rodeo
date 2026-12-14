@@ -112,6 +112,26 @@ impl<'a, 'l> Tree<'a, 'l> {
         s
     }
 
+    /// The guid's 36 bytes, as `guid` gives them, without a String (for keys of the held export's record maps).
+    pub fn guid_bytes(&self, i: usize) -> [u8; 36] {
+        let d = self.data[i];
+        const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+        const HEX: &[u8; 16] = b"0123456789abcdef";
+        let mut out = [0u8; 36];
+        let mut p = 0;
+        for (n, &k) in ORDER.iter().enumerate() {
+            let v = d.get(0x38 + k).copied().unwrap_or(0);
+            out[p] = HEX[(v >> 4) as usize];
+            out[p + 1] = HEX[(v & 15) as usize];
+            p += 2;
+            if n == 3 || n == 5 || n == 7 || n == 9 {
+                out[p] = b'-';
+                p += 1;
+            }
+        }
+        out
+    }
+
     /// Rec.parent's index
     pub fn parent_of(&self, i: usize) -> Option<usize> {
         self.links.parent[i]

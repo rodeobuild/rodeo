@@ -22,7 +22,8 @@
 //! (findLayer throws), a version the writer doesn't write, a layer or symbol whose object list the index hands over.
 
 use rodeo_format::{Obj, Value};
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::BTreeMap;
+use crate::fast_map::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use crate::dxf_write::write_file::report_of;
 use crate::dxf_write::write_gather::{gather_of, num_key, objs_of_list};
@@ -194,9 +195,17 @@ fn picked_layers(all: &[Value], layer_ids: &Value) -> R<Vec<Value>> {
 }
 
 /// The record of each walked object under an id: the last one under it, as the index's recs keep them.
-fn recs_by_id(doc: &Doc, walk: &[(bool, u32)], into: &mut HashMap<String, usize>) {
+/// A record's guid as a map key (Tree::guid_bytes): no String per record.
+type GuidKey = [u8; 36];
+
+/// The key of an id that is a guid (36 bytes); None for anything else, which no record has.
+fn guid_key(id: &str) -> Option<GuidKey> {
+    id.as_bytes().try_into().ok()
+}
+
+fn recs_by_id(doc: &Doc, walk: &[(bool, u32)], into: &mut HashMap<GuidKey, usize>) {
     for &(_, c) in walk {
-        into.insert(doc.tree.guid(c as usize), c as usize);
+        into.insert(doc.tree.guid_bytes(c as usize), c as usize);
     }
 }
 
@@ -268,7 +277,7 @@ const GROUP_TYPE: u32 = 11;
 /// that object a placement of the definition (symbol_of), and an object that places one has no pieces of its own. Returns
 /// the objects made, each with its mesh's layer, in the order they were made.
 fn gather(model: &mut ModelBuild, doc: &Doc, meshes: Vec<Mesh>, in_scope: &dyn Fn(&str) -> bool, class_of: &dyn Fn(&str) -> String) -> R<Vec<(String, usize)>> {
-    let mut by_id: HashMap<String, usize> = HashMap::new();
+    let mut by_id: HashMap<String, usize> = HashMap::default();
     let mut made = Vec::new();
     for m in meshes {
         if m.triangles.len() < 9 {
@@ -309,7 +318,7 @@ fn symbol_of(model: &mut ModelBuild, doc: &Doc, index: u32) -> R<Option<usize>> 
     model.at.insert(index, None);
     let Some(&def) = doc.symbol_of.get(&index) else { return Ok(None) };
     let meshes = model.symbols.remove(&index).unwrap_or_default();
-    let mut members: HashMap<String, usize> = HashMap::new();
+    let mut members: HashMap<String, usize> = HashMap::default();
     def_members(&doc.tree, def, &mut members);
     let class_of = |id: &str| members.get(id).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c));
     let objs = gather(model, doc, meshes, &|_| true, &class_of)?;
@@ -357,17 +366,17 @@ fn obj_value(o: &mut ObjOut) -> Value {
 /// the layers' meshes place, and of those the definitions place (held_symbol_meshes), so nothing is walked here.
 fn model_of(doc: &Doc, layers: &[Value], picked: &[Value], block_mode: bool, meshes: Vec<Mesh>, symbols: BTreeMap<u32, Vec<Mesh>>) -> R<Value> {
     let layer_ids: HashSet<String> = picked.iter().map(|l| l.get("id").as_str().unwrap_or("").to_string()).collect();
-    let mut model = ModelBuild { block_mode, symbols, objs: Vec::new(), made: Vec::new(), at: HashMap::new() };
+    let mut model = ModelBuild { block_mode, symbols, objs: Vec::new(), made: Vec::new(), at: HashMap::default() };
     // the classes of the layers' objects: the object records of the drawing's walks, by id
-    let mut recs: HashMap<String, usize> = HashMap::new();
+    let mut recs: HashMap<GuidKey, usize> = HashMap::default();
     for w in walks_of(doc)?.iter() {
         recs_by_id(doc, w, &mut recs);
     }
-    let class_of = |id: &str| recs.get(id).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c));
+    let class_of = |id: &str| guid_key(id).and_then(|k| recs.get(&k)).map_or_else(|| "None".to_string(), |&c| class_name_of(doc, c));
     let made = gather(&mut model, doc, meshes, &|l| layer_ids.contains(l), &class_of)?;
 
     let mut layer_objs: Vec<(String, Vec<usize>)> = Vec::new();
-    let mut layer_pos: HashMap<String, usize> = HashMap::new();
+    let mut layer_pos: HashMap<String, usize> = HashMap::default();
     for (lid, k) in made {
         let li = match layer_pos.get(&lid) {
             Some(&li) => li,
@@ -471,18 +480,18 @@ fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: B
     colours.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
     colours.dedup_by(|a, b| a == b);
     // the colour table goes straight into the parsed gather (no Value per colour): the same keys and text gather_of reads
-    let colour_css: Vec<(f64, String)> = colours.iter().map(|&i| (i, doc.color(i))).collect();
+    let colour_css: Vec<(f64, &str)> = colours.iter().map(|&i| (i, doc.color_ref(i))).collect();
 
     // the dimensions' facts (dimensionOf): a dimension's record and its children, or null when there is none
-    let mut dim_records: HashMap<String, usize> = HashMap::new();
+    let mut dim_records: HashMap<GuidKey, usize> = HashMap::default();
     for i in 0..t.data.len() {
         if t.ty(i) == DIMENSION {
-            dim_records.entry(t.guid(i)).or_insert(i);
+            dim_records.entry(t.guid_bytes(i)).or_insert(i);
         }
     }
     let mut dimensions: Vec<Value> = Vec::with_capacity(visit.dimension_ids.len());
     for id in &visit.dimension_ids {
-        let facts = match dim_records.get(id) {
+        let facts = match guid_key(id).and_then(|k| dim_records.get(&k)) {
             Some(&i) => {
                 let children: Vec<DimensionChild> = object_children(t, i).iter().map(|&c| DimensionChild { kind: f64::from(t.ty(c)), data: t.data[c] }).collect();
                 dimension_facts_of(t.data[i], &children).unwrap_or(Value::Null)
@@ -494,30 +503,30 @@ fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: B
 
     // the placements (instancePlacement) of every instance the lists name: a top-level instance by its record in the
     // drawing's layers (the last one under its id), one in a definition by the record in that definition
-    let mut top_recs: Option<HashMap<String, usize>> = None;
-    let mut def_recs: HashMap<u64, HashMap<String, usize>> = HashMap::new();
+    let mut top_recs: Option<HashMap<GuidKey, usize>> = None;
+    let mut def_recs: HashMap<u64, HashMap<GuidKey, usize>> = HashMap::default();
     let mut placed: Vec<(String, String, Option<Affine>)> = Vec::with_capacity(visit.placements.len());
     for (symbol, id) in &visit.placements {
         let rec = match symbol {
             None => {
                 if top_recs.is_none() {
-                    let mut m = HashMap::new();
+                    let mut m = HashMap::default();
                     for w in walks_of(doc)?.iter() {
                         recs_by_id(doc, w, &mut m);
                     }
                     top_recs = Some(m);
                 }
-                top_recs.as_ref().and_then(|m| m.get(id).copied())
+                guid_key(id).and_then(|k| top_recs.as_ref().and_then(|m| m.get(&k).copied()))
             }
             Some(s) => {
                 let key = num_key(*s);
                 if !def_recs.contains_key(&key) {
                     let Some(&rec) = doc.symbol_of.get(&(*s as u32)) else { continue };
-                    let mut m = HashMap::new();
+                    let mut m = HashMap::default();
                     recs_by_id(doc, &walk_of_layer(doc, rec)?, &mut m);
                     def_recs.insert(key, m);
                 }
-                def_recs.get(&key).and_then(|m| m.get(id).copied())
+                guid_key(id).and_then(|k| def_recs.get(&key).and_then(|m| m.get(&k).copied()))
             }
         };
         let at = placement_of(doc, rec)?;
@@ -600,7 +609,7 @@ fn report(doc: &Doc, units: &str, options: &Value, meshes: Vec<Mesh>, symbols: B
         parsed.placements.insert((symbol, id), at);
     }
     for (index, css) in colour_css {
-        parsed.colors.insert(num_key(index), css);
+        parsed.colors.insert(index, css);
     }
     report_of(&parsed)
 }

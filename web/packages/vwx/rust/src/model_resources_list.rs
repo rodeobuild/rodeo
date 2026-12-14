@@ -21,7 +21,7 @@
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use crate::fast_map::FxHashMap as HashMap;
 use std::rc::Rc;
 
 use rodeo_format::wasm::to_typescript;
@@ -176,7 +176,7 @@ fn rgb_value(values: &[RecordField], at: usize) -> Value {
 
 /// textureShadersOf + textureShaders: what a texture's shader records say, the first of each family deciding it, in the
 /// order the families first come (the object's keys are set in that order).
-fn texture_shaders(doc: &Doc, formats: &HashMap<u32, FormatDef>, i: usize) -> R<Value> {
+fn texture_shaders(doc: &Doc, formats: &std::collections::HashMap<u32, FormatDef>, i: usize) -> R<Value> {
     let t = &doc.tree;
     let mut out = Obj::new();
     let mut seen: Vec<f64> = Vec::new();
@@ -351,7 +351,7 @@ fn collation_ranks_of(options: &Value) -> R<Option<HashMap<String, u32>>> {
     if strings.len() != ranks.len() {
         return Err(to_typescript("the collation ranks do not match their strings"));
     }
-    let mut map = HashMap::with_capacity(strings.len());
+    let mut map = HashMap::with_capacity_and_hasher(strings.len(), Default::default());
     for (s, r) in strings.iter().zip(ranks) {
         let Some(s) = s.as_str() else {
             return Err(to_typescript("the collation strings are not text"));
@@ -441,8 +441,8 @@ fn resources_of<'a>(doc: &Doc<'a, '_>, read_tiles: bool) -> R<Vec<Resource<'a>>>
             }
         }
     } else {
-        let mut folders: HashMap<&str, Vec<&str>> = HashMap::new();
-        let mut names: HashMap<(&str, &str), Vec<&str>> = HashMap::new();
+        let mut folders: HashMap<&str, Vec<&str>> = HashMap::default();
+        let mut names: HashMap<(&str, &str), Vec<&str>> = HashMap::default();
         for it in &items {
             let f = folders.entry(it.kind).or_default();
             if !f.contains(&it.folder.as_str()) {

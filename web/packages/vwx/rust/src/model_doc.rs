@@ -173,6 +173,11 @@ impl<'a, 'l> Doc<'a, 'l> {
     pub fn color(&self, index: f64) -> String {
         color_of(&self.color_table, &self.palette, index)
     }
+
+    /// color(index), borrowed (no copy)
+    pub fn color_ref(&self, index: f64) -> &str {
+        crate::attrs::color_ref(&self.color_table, &self.palette, index)
+    }
 }
 
 /// formatDefs: every record format of the drawing (type 47, named) read by readFormat, by name index; the parametric

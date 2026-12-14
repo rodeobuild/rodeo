@@ -315,16 +315,21 @@ pub fn read_color_names(roots: &[(u32, &[u8])]) -> R<Vec<String>> {
 /// colorOf(table, palette, index): the colour an index names: the table's entry, else white and black for 256 and 257,
 /// the classic palette's, else black.
 pub fn color_of(table: &[String], palette: &[String], index: f64) -> String {
+    color_ref(table, palette, index).to_string()
+}
+
+/// color_of without a copy: the colour's text, borrowed from the drawing's table or palette (or the fixed white and black).
+pub fn color_ref<'t>(table: &'t [String], palette: &'t [String], index: f64) -> &'t str {
     if let Some(t) = js::index_of(index, table.len()).map(|i| &table[i]) {
         if !t.is_empty() {
-            return t.clone();
+            return t.as_str();
         }
     }
     if index == WHITE {
-        return "#ffffff".to_string();
+        return "#ffffff";
     }
     if index == BLACK {
-        return "#000000".to_string();
+        return "#000000";
     }
-    js::index_of(index, palette.len()).map(|i| palette[i].clone()).unwrap_or_else(|| "#000000".to_string())
+    js::index_of(index, palette.len()).map(|i| palette[i].as_str()).unwrap_or("#000000")
 }

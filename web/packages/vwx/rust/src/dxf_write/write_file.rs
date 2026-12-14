@@ -20,7 +20,7 @@ use crate::bounds::{shape_bounds, union_bounds};
 use crate::hatch_lines::hatch_families;
 use crate::text_fill::{text_fill_corners, text_is_filled};
 use crate::types::{field, items, truthy, Affine, BBox, FillMapping, HatchFill, Pt, Shape};
-use std::collections::{HashMap, HashSet};
+use crate::fast_map::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 /// R12's symbol-table name limit is in write_text.rs; this file's own limits (write.ts's constants).
 const NONE_CLASS: &str = "None";
@@ -85,11 +85,11 @@ struct LineTypes {
 
 impl LineTypes {
     fn new(g: &Gather, ctx: Option<Ctx>) -> LineTypes {
-        let mut styles = HashMap::new();
+        let mut styles = HashMap::default();
         for t in &g.line_types {
             styles.insert(num_key(t.style), (t.name.clone(), t.dashes.clone()));
         }
-        LineTypes { styles, defs: Vec::new(), by_key: HashMap::new(), taken: Taken::of(&["continuous".into(), "bylayer".into(), "byblock".into()]), ctx }
+        LineTypes { styles, defs: Vec::new(), by_key: HashMap::default(), taken: Taken::of(&["continuous".into(), "bylayer".into(), "byblock".into()]), ctx }
     }
 
     /// nameFor: the LTYPE name for an object's line style on a layer at 1:scale; None for solid lines.
@@ -162,7 +162,7 @@ fn pick_layers(all: &[Layer], ids: &Option<Vec<String>>) -> R<Vec<usize>> {
         }
         None => (0..all.len()).collect(),
     };
-    let mut seen: HashSet<&str> = HashSet::new();
+    let mut seen: HashSet<&str> = HashSet::default();
     Ok(picked.into_iter().filter(|&i| seen.insert(all[i].id.as_str())).collect())
 }
 
@@ -246,17 +246,17 @@ impl<'g> File<'g> {
             }
             None => None,
         };
-        let mut fills = HashMap::new();
+        let mut fills = HashMap::default();
         for (i, (index, r)) in g.resources.iter().enumerate() {
             if r.hatch.is_some() || r.gradient.is_some() {
                 fills.insert(num_key(*index), i);
             }
         }
-        let mut def_names = HashMap::new();
+        let mut def_names = HashMap::default();
         for (index, name) in &g.symbol_defs {
             def_names.insert(num_key(*index), name.clone());
         }
-        let mut lights_by_object = HashMap::new();
+        let mut lights_by_object = HashMap::default();
         for (i, l) in g.lights.iter().enumerate() {
             if matches!(field(l, "placedBy"), Value::Str(s) if s == "drawing") {
                 lights_by_object.insert(text(field(l, "objectId"))?, i);
@@ -268,29 +268,29 @@ impl<'g> File<'g> {
             by_class: g.by_class,
             block_mode: g.block_mode,
             picked,
-            dxf_names: HashMap::new(),
+            dxf_names: HashMap::default(),
             taken: Taken::of(&["0".to_string()]),
             class_layers: Vec::new(),
-            class_index: HashMap::new(),
+            class_index: HashMap::default(),
             entities: Writer::new(ctx.clone(), false),
             ltypes: LineTypes::new(g, ctx.clone()),
             boxes: Vec::new(),
             notes: Vec::new(),
-            drawn_on: HashSet::new(),
+            drawn_on: HashSet::default(),
             layers3d: Vec::new(),
-            layers3d_index: HashMap::new(),
-            layer_handles: HashMap::new(),
+            layers3d_index: HashMap::default(),
+            layer_handles: HashMap::default(),
             paper_blocks: Vec::new(),
             layout_names: Taken::of(&["model".to_string()]),
             fills,
             def_names,
             blocks: Vec::new(),
-            block_cache: HashMap::new(),
+            block_cache: HashMap::default(),
             block_names: Taken::of(&[]),
-            first_scale: HashMap::new(),
+            first_scale: HashMap::default(),
             lights_by_object,
             dim_count: 0,
-            blocks3d: HashMap::new(),
+            blocks3d: HashMap::default(),
             ctx,
         })
     }
@@ -302,8 +302,8 @@ impl<'g> File<'g> {
     /// doc.color(index): the colour the gather has for a palette index (a missing one is handed over).
     fn color(&self, index: f64) -> R<&'g str> {
         let g = self.g;
-        match g.colors.get(&num_key(index)) {
-            Some(c) => Ok(c.as_str()),
+        match g.colors.get(index) {
+            Some(c) => Ok(c),
             None => Err(to_typescript("a colour the gather did not ask")),
         }
     }
@@ -653,7 +653,7 @@ impl<'g> File<'g> {
             rows.push((o.id, sym, at));
         }
         // a nested instance that is a block of its own is an INSERT inside this block; any other is written flat
-        let mut nested: HashMap<&str, (InsertAt, usize)> = HashMap::new();
+        let mut nested: HashMap<&str, (InsertAt, usize)> = HashMap::default();
         for (row_id, row_symbol, row_at) in &rows {
             let Some(at) = row_at else { continue };
             if let Some(bi) = self.block_of(*row_symbol, scale, depth + 1)? {
@@ -674,8 +674,8 @@ impl<'g> File<'g> {
         let mut pieces = 0usize;
         // a dimension in the definition goes out as a DIMENSION naming its own anonymous block, when the document gives its facts
         let mut dim_blocks: Vec<BlockDef> = Vec::new();
-        let mut dim_of: HashMap<&str, (String, Value, String)> = HashMap::new();
-        let mut in_dim: HashSet<&str> = HashSet::new();
+        let mut dim_of: HashMap<&str, (String, Value, String)> = HashMap::default();
+        let mut in_dim: HashSet<&str> = HashSet::default();
         if self.g.dimensions_known {
             let by_id: HashMap<&str, &Obj> = objs.iter().map(|o| (o.id, o)).collect();
             let mut facts: Vec<(&Obj, &'g Value)> = Vec::new();
@@ -688,7 +688,7 @@ impl<'g> File<'g> {
                 }
             }
             let fact_ids: HashSet<&str> = facts.iter().map(|(o, _)| o.id).collect();
-            let mut kids_of: HashMap<&str, Vec<&Obj>> = HashMap::new();
+            let mut kids_of: HashMap<&str, Vec<&Obj>> = HashMap::default();
             for o in objs {
                 let mut up = o.parent_id.clone();
                 let mut depth2 = 0usize;
@@ -871,7 +871,7 @@ impl<'g> File<'g> {
             };
             let in_model = sheet.is_none();
             // the symbol instances that go out as INSERTs: on a design layer, and on a sheet in a file after R12
-            let mut inserts: HashMap<&str, (usize, InsertAt)> = HashMap::new();
+            let mut inserts: HashMap<&str, (usize, InsertAt)> = HashMap::default();
             if self.block_mode && (layer.design || sheet.is_some()) {
                 for obj in objs {
                     if obj.kind != "symbol" || obj.shape.is_some() {
@@ -893,8 +893,8 @@ impl<'g> File<'g> {
                 }
             }
             // the dimensions of a design layer that go out as DIMENSIONs, with the objects each is drawn with
-            let mut dims: HashMap<&str, (String, Value, String)> = HashMap::new();
-            let mut within: HashSet<&str> = HashSet::new();
+            let mut dims: HashMap<&str, (String, Value, String)> = HashMap::default();
+            let mut within: HashSet<&str> = HashSet::default();
             if g.dimensions_known && layer.design {
                 let by_id: HashMap<&str, &Obj> = objs.iter().map(|o| (o.id, o)).collect();
                 let mut facts: Vec<(&Obj, &'g Value)> = Vec::new();
@@ -907,7 +907,7 @@ impl<'g> File<'g> {
                     }
                 }
                 let fact_ids: HashSet<&str> = facts.iter().map(|(o, _)| o.id).collect();
-                let mut kids_of: HashMap<&str, Vec<&Obj>> = HashMap::new();
+                let mut kids_of: HashMap<&str, Vec<&Obj>> = HashMap::default();
                 for o in objs {
                     let mut up = o.parent_id.clone();
                     let mut depth = 0usize;

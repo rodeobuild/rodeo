@@ -7,11 +7,51 @@
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{js, Value};
 use crate::types::{field, items, num as vnum, truthy, Affine, Pt, Shape};
-use std::collections::HashMap;
+use crate::fast_map::FxHashMap as HashMap;
 
 pub type R<T> = Result<T, String>;
 
 /// A number as a Map key (SameValueZero: -0 is 0, NaN is one key).
+/// The colour table by palette index (the gather's colors): a dense table for the whole-number indexes the palette has
+/// (the writer asks those most), and a map keyed as num_key keys them for any other. Lookups answer as the map did.
+#[derive(Default)]
+pub struct Colours<'g> {
+    dense: Vec<Option<&'g str>>,
+    sparse: HashMap<u64, &'g str>,
+}
+
+/// Whether `x` is a whole-number index the dense table holds.
+fn dense_index(x: f64) -> Option<usize> {
+    if x.fract() == 0.0 && (0.0..1024.0).contains(&x) {
+        Some(x as usize)
+    } else {
+        None
+    }
+}
+
+impl<'g> Colours<'g> {
+    pub fn insert(&mut self, x: f64, css: &'g str) {
+        match dense_index(x) {
+            Some(i) => {
+                if self.dense.len() <= i {
+                    self.dense.resize(i + 1, None);
+                }
+                self.dense[i] = Some(css);
+            }
+            None => {
+                self.sparse.insert(num_key(x), css);
+            }
+        }
+    }
+
+    pub fn get(&self, x: f64) -> Option<&'g str> {
+        match dense_index(x) {
+            Some(i) => self.dense.get(i).copied().flatten(),
+            None => self.sparse.get(&num_key(x)).copied(),
+        }
+    }
+}
+
 pub fn num_key(x: f64) -> u64 {
     if x == 0.0 {
         0
@@ -148,7 +188,7 @@ pub struct Gather<'g> {
     pub line_types: Vec<LineType>,
     pub resources: Vec<(f64, Resource<'g>)>,
     pub symbol_defs: Vec<(f64, String)>,
-    pub colors: HashMap<u64, String>,
+    pub colors: Colours<'g>,
     pub objects: HashMap<String, Vec<Obj<'g>>>,
     pub symbols: HashMap<u64, (Vec<Obj<'g>>, f64)>,
     pub placements: HashMap<(String, String), Option<Affine>>,
@@ -335,20 +375,20 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
     for d in items(field(g, "symbolDefs")) {
         symbol_defs.push((vnum(field(d, "index")), text(field(d, "name"))?));
     }
-    let mut colors = HashMap::new();
+    let mut colors = Colours::default();
     for c in items(field(g, "colors")) {
-        colors.insert(num_key(vnum(field(c, "index"))), text(field(c, "css"))?);
+        colors.insert(vnum(field(c, "index")), text_ref(field(c, "css"))?);
     }
-    let mut objects: HashMap<String, Vec<Obj>> = HashMap::new();
+    let mut objects: HashMap<String, Vec<Obj>> = HashMap::default();
     for o in items(field(g, "objects")) {
         objects.insert(text(field(o, "layer"))?, objs_of(field(o, "list"))?);
     }
-    let mut symbols = HashMap::new();
+    let mut symbols = HashMap::default();
     for s in items(field(g, "symbols")) {
         let list = objs_of(field(s, "objects"))?;
         symbols.insert(num_key(vnum(field(s, "index"))), (list, vnum(field(s, "shapes"))));
     }
-    let mut placements = HashMap::new();
+    let mut placements = HashMap::default();
     for p in items(field(g, "placements")) {
         let symbol = match field(p, "symbol") {
             Value::Num(n) => js::num_to_string(*n),
@@ -361,7 +401,7 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         placements.insert((symbol, text(field(p, "id"))?), at);
     }
     let dimensions_known = truthy(field(g, "dimensionsKnown"));
-    let mut dimensions = HashMap::new();
+    let mut dimensions = HashMap::default();
     for d in items(field(g, "dimensions")) {
         let facts = match field(d, "facts") {
             Value::Null | Value::Undefined => None,
@@ -370,8 +410,8 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         dimensions.insert(text(field(d, "id"))?, facts);
     }
     let lights: Vec<&Value> = items(field(g, "lights")).iter().collect();
-    let mut viewports = HashMap::new();
-    let mut viewport_ids = HashMap::new();
+    let mut viewports = HashMap::default();
+    let mut viewport_ids = HashMap::default();
     for v in items(field(g, "viewports")) {
         let layer = text(field(v, "layer"))?;
         let mut views = Vec::new();
@@ -396,7 +436,7 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         viewport_ids.insert(layer.clone(), items(field(v, "ids")).iter().map(text).collect::<R<Vec<String>>>()?);
         viewports.insert(layer, views);
     }
-    let mut viewport_info = HashMap::new();
+    let mut viewport_info = HashMap::default();
     for v in items(field(g, "viewportInfo")) {
         let info = match field(v, "info") {
             Value::Obj(_) => {
