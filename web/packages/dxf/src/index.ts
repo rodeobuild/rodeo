@@ -5,9 +5,9 @@
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { dxfSpec } from "./info.ts";
-import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefSource } from "./read.ts";
+import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfSource, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefDef, type XrefSource } from "./read.ts";
 import { type FlatEntities, entitiesOf } from "./dxfFlat.ts";
-import { xrefFilesOf } from "./xrefFiles.ts";
+import { rememberXrefFile, xrefFilesOf } from "./xrefFiles.ts";
 import { WARM_DXF } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
@@ -116,6 +116,68 @@ export function parseDxfWasm(text: string | Iterable<string> | Uint8Array, xrefs
   if (!files) return NO_WASM;
   const d = wasm.call(7, [text, images, files]);
   return d === NO_WASM ? NO_WASM : drawingFromWasm(d);
+}
+
+/**
+ * An xref file's source, as dxfSource gives it, with the file read in dxf.wasm (operation 8): the module keeps the file it
+ * read for a parseDxf that is given it as an xref file (operation 7, parseDxfWasm), so the file is read once, there, and
+ * its xrefs (all an import's search for further files reads: dxfImport.ts sourcesFor) come back from that read. The rest
+ * of the source is read.ts's dxfSource of the same file, read only when something asks for it (a parseDxf that stays in
+ * read.ts). NO_WASM when the module is not in use or hands the file back.
+ */
+export function dxfXrefSource(text: string | Uint8Array): XrefSource | typeof NO_WASM {
+  const xrefs = wasm.call(8, [text]);
+  if (xrefs === NO_WASM) return NO_WASM;
+  let read: XrefSource | undefined;
+  const whole = (): XrefSource => (read ??= dxfSource(text));
+  const source: XrefSource = {
+    xrefs: xrefs as XrefDef[],
+    get entities() {
+      return whole().entities;
+    },
+    get blocks() {
+      return whole().blocks;
+    },
+    get tables() {
+      return whole().tables;
+    },
+    get insunits() {
+      return whole().insunits;
+    },
+    get groups() {
+      return whole().groups;
+    },
+    get sun() {
+      return whole().sun;
+    },
+    get paper() {
+      return whole().paper;
+    },
+    get materials() {
+      return whole().materials;
+    },
+  };
+  rememberXrefFile(source, ["dxf", text]);
+  return source;
+}
+
+/**
+ * An xref DXF file's source for a parseDxf of `main` with it: dxfXrefSource's, the file read once in dxf.wasm, when parseDxf
+ * would take the two there (their ENTITIES sections at least WASM_WARM_MIN_ENTITY_BYTES once operation 7 has run, else
+ * WASM_MIN_ENTITY_BYTES), else read.ts's dxfSource. The same source either way. A file read in the module is a file parseDxf
+ * knows (xrefFiles.ts), and the sizes only grow as more xref files join, so parseDxf then takes the drawing to the module too.
+ *
+ * The editor's import with xref files (dxfImport.ts: each file's source, then the drawing read again with them), in fresh
+ * Node processes with the module warmed (best of 5 first calls; 2026-12-14, dxfXrefRoute.check.ts): ENTITIES of 5 KB 2.7 ms
+ * against read.ts's 3.6, 46 KB 4.6 against 8.0, 174 KB 9.6 against 19.1, a 40,000-entity xref 110 against 169; warm, with a
+ * new xref file each time, level at 5 KB (0.4 ms) and 1.4 to 2 times faster from 46 KB.
+ */
+export function xrefSourceFor(text: string | Uint8Array, main: string | Uint8Array): XrefSource {
+  if (entitySectionSize(text) + entitySectionSize(main) >= (wasm.warm(7) ? WASM_WARM_MIN_ENTITY_BYTES : WASM_MIN_ENTITY_BYTES)) {
+    const source = dxfXrefSource(text);
+    if (source !== NO_WASM) return source;
+  }
+  return dxfSource(text);
 }
 
 /** A drawing as the module gives it (operation 0 or 7): its hidden layers (and its sheets') as arrays, and its entities flat or whole. */

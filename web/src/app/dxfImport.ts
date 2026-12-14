@@ -323,17 +323,36 @@ function readyToImport(kind: "DXF" | "DWG" | "DGN" | "SVG" | "HPGL" | "DWF"): bo
 /** The most characters of DXF text joined into one string for dxf.wasm (a browser's strings hold about 512 million). */
 const MAX_JOINED = 256 * 1024 * 1024;
 
+/** What reads a DXF file's text pieces (dxfReaderFor): the drawing, with the xref sources given, and an xref DXF file's source read the same way. */
+interface DxfReader {
+  read(xrefs: ReadonlyMap<string, XrefSource>, images: ReadonlyMap<string, Uint8Array>): DxfDrawing;
+  source(text: string[]): XrefSource;
+}
+
 /**
- * What reads a DXF file's text pieces without xref files: dxf.wasm on the text joined into one string, for a file big
- * enough to be worth fetching the module (SLOW_BYTES), or any size once the module is warmed (formatWarm.ts: a picker
- * or a drag warmed it, and its gate then reads from 4 KB of ENTITIES), that is not binary (a binary file's pieces are its bytes as
- * Windows-1252) and fits one string; read.ts's parseDxf on the pieces otherwise. The same drawing either way.
+ * What reads a DXF file's text pieces: dxf.wasm on the text joined into one string, for a file big enough to be worth
+ * fetching the module (SLOW_BYTES), or any size once the module is warmed (formatWarm.ts: a picker or a drag warmed it, and
+ * its gate then reads from 4 KB of ENTITIES), that is not binary (a binary file's pieces are its bytes as Windows-1252) and
+ * fits one string; read.ts's parseDxf on the pieces otherwise. The same drawing either way. Its xref DXF files are read the
+ * same way: in the module (xrefSourceFor, read once there for the read with them) beside a drawing it reads, else read.ts's
+ * dxfSource.
  */
-async function dxfReaderFor(bytes: number, text: string[]): Promise<(text: string[], images: ReadonlyMap<string, Uint8Array>) => DxfDrawing> {
+async function dxfReaderFor(bytes: number, text: string[]): Promise<DxfReader> {
   const chars = text.reduce((n, piece) => n + piece.length, 0);
-  if ((bytes < SLOW_BYTES && !formatWarmed("dxf")) || chars > MAX_JOINED || text[0]?.startsWith("AutoCAD Binary DXF")) return (t, images) => parseDxf(t, new Map(), images);
+  if ((bytes < SLOW_BYTES && !formatWarmed("dxf")) || chars > MAX_JOINED || isBinaryText(text)) {
+    return { read: (xrefs, images) => parseDxf(text, xrefs, images), source: (t) => dxfSource(t) };
+  }
   const dxf = await withWasm(import("@rodeo.build/dxf"), "dxf");
-  return (t, images) => dxf.parseDxf(t.join(""), new Map(), images);
+  const joined = text.join("");
+  return {
+    read: (xrefs, images) => dxf.parseDxf(joined, xrefs, images),
+    source: (t) => (isBinaryText(t) || t.reduce((n, piece) => n + piece.length, 0) > MAX_JOINED ? dxfSource(t) : dxf.xrefSourceFor(t.join(""), joined)),
+  };
+}
+
+/** Whether DXF text pieces are a binary DXF's bytes as Windows-1252 (readDxfText). */
+function isBinaryText(text: readonly string[]): boolean {
+  return text[0]?.startsWith("AutoCAD Binary DXF") ?? false;
 }
 
 /** Imports DXF text (read from `file`) into the active layer, with the external references it needs; the outcome is shown in the selection and a toast. */
@@ -344,13 +363,13 @@ async function importDxfText(file: Blob, text: string[], name: string, scene: Sc
   const reader = await dxfReaderFor(file.size, text);
   let drawing: DxfDrawing;
   try {
-    drawing = await whileShown(name, file.size, () => reader(text, images));
+    drawing = await whileShown(name, file.size, () => reader.read(new Map(), images));
   } catch (err) {
     toast(`Could not read ${name}: ${errorMessage(err)}`);
     fileIn(file, name, errorMessage(err));
     return;
   }
-  const read = await withXrefs(drawing, name, (xrefs) => parseDxf(text, xrefs, images), options);
+  const read = await withXrefs(drawing, name, (xrefs) => reader.read(xrefs, images), options, reader.source);
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
   const pictures = await fitPictures(meshed, await decodePictures(meshed));
@@ -796,10 +815,11 @@ async function withXrefs<T extends DxfDrawing>(
   name: string,
   read: (xrefs: ReadonlyMap<string, XrefSource>) => T,
   options: ImportOptions,
+  dxfSourceOf: (text: string[]) => XrefSource = dxfSource,
 ): Promise<{ drawing: T; missing: string[] } | null> {
   try {
     let files = siblingFiles(options.siblings);
-    let sources = await sourcesFor(first.xrefs, files);
+    let sources = await sourcesFor(first.xrefs, files, dxfSourceOf);
     let drawing = sources.size > 0 ? read(sources) : first;
     if (options.ask !== false) {
       while (drawing.xrefs.some((x) => !x.found)) {
@@ -810,7 +830,7 @@ async function withXrefs<T extends DxfDrawing>(
         // a picker that is cancelled asks again
         if (!picked) continue;
         files = [...files, ...picked];
-        sources = await sourcesFor(first.xrefs, files);
+        sources = await sourcesFor(first.xrefs, files, dxfSourceOf);
         drawing = read(sources);
         break;
       }
@@ -856,7 +876,7 @@ function siblingFiles(files: readonly File[] | undefined): PickedFile[] {
  * the file that its path ends with, or else one named as the reference is, with a drawing's extension.
  * A file that cannot be read is said so, and its references stay not found.
  */
-async function sourcesFor(refs: readonly XrefRef[], files: readonly PickedFile[]): Promise<Map<string, XrefSource>> {
+async function sourcesFor(refs: readonly XrefRef[], files: readonly PickedFile[], dxfSourceOf: (text: string[]) => XrefSource): Promise<Map<string, XrefSource>> {
   const out = new Map<string, XrefSource>();
   const queue = [...refs];
   for (let ref = queue.pop(); ref !== undefined; ref = queue.pop()) {
@@ -864,7 +884,7 @@ async function sourcesFor(refs: readonly XrefRef[], files: readonly PickedFile[]
     const file = out.has(key) ? undefined : fileFor(files, ref);
     if (!file) continue;
     try {
-      const source = await sourceOf(file);
+      const source = await sourceOf(file, dxfSourceOf);
       out.set(key, source);
       queue.push(...source.xrefs);
     } catch (err) {
@@ -883,9 +903,9 @@ function fileFor(files: readonly PickedFile[], ref: XrefRef): PickedFile | undef
   return files.find((f) => /\.(dwg|dxf)$/i.test(f.name) && f.name.replace(/\.(dwg|dxf)$/i, "").toLowerCase() === stem);
 }
 
-/** A picked file read as an xref's source: a DXF as text, anything else as a DWG. */
-async function sourceOf(picked: PickedFile): Promise<XrefSource> {
-  if (/\.dxf$/i.test(picked.name)) return dxfSource(await readDxfText(picked.file));
+/** A picked file read as an xref's source: a DXF as text (by `dxfSourceOf`: the reader of the drawing it is for), anything else as a DWG. */
+async function sourceOf(picked: PickedFile, dxfSourceOf: (text: string[]) => XrefSource): Promise<XrefSource> {
+  if (/\.dxf$/i.test(picked.name)) return dxfSourceOf(await readDxfText(picked.file));
   return dwgSource(new Uint8Array(await picked.file.arrayBuffer()));
 }
 

@@ -868,11 +868,15 @@ pub fn mesh_view_value(m: &MeshView) -> Value {
         .into()
 }
 
+/// A source's xrefs as read.ts's XrefDef objects: name, path, overlay and base.
+pub fn xrefs_value(xrefs: &[Xref]) -> Value {
+    Value::Arr(xrefs.iter().map(|x| Obj::new().set("name", x.name.as_str()).set("path", x.path.as_str()).set("overlay", x.overlay).set("base", xy(Pt { x: x.base.0, y: x.base.1 })).into()).collect())
+}
+
 /// read.ts's dxfSource as a JavaScript object: its entities and blocks (a Map by name), tables, units, xrefs (as objects),
 /// groups, suns, paper and materials (Maps).
 pub fn source_value(s: &Source) -> Value {
     let blocks = Value::Map(s.blocks.iter().map(|(k, b)| (Value::Str(k.clone()), block_value(b))).collect());
-    let xrefs: Vec<Value> = s.xrefs.iter().map(|x| Obj::new().set("name", x.name.as_str()).set("path", x.path.as_str()).set("overlay", x.overlay).set("base", xy(Pt { x: x.base.0, y: x.base.1 })).into()).collect();
     let groups: Vec<Value> = s.groups.iter().map(|g| Obj::new().set("name", g.name.as_str()).set("handles", g.handles.clone()).into()).collect();
     let sun: Vec<Value> = s.sun.iter().map(light_value).collect();
     let materials = Value::Map(s.materials.iter().map(|(k, m)| (Value::Str(k.clone()), material_value(m))).collect());
@@ -881,7 +885,7 @@ pub fn source_value(s: &Source) -> Value {
         .set("blocks", blocks)
         .set("tables", tables::tables_value(&s.tables))
         .set("insunits", s.insunits)
-        .set("xrefs", Value::Arr(xrefs))
+        .set("xrefs", xrefs_value(&s.xrefs))
         .set("groups", Value::Arr(groups))
         .set("sun", Value::Arr(sun))
         .set("paper", paper_value(&s.paper))

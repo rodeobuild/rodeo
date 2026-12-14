@@ -4,6 +4,7 @@
 //!
 //! Operations, each with [text or bytes] unless noted:
 //!   0 parseDxf of [text or bytes, images] when no xref files are given (walk.rs)
+//!   8 an xref file read into the module's xref cache, answering its xrefs (dxfXrefSource)
 //!   1 dxfHeaderVariables           2 the tables (tablesOf with $LTSCALE)    3 the blocks (blocksOf of BLOCKS)
 //!   4 $INSUNITS as a number        5 aciColor of [a number]
 //!   6 dxfMlineStyles (the MLINESTYLE objects of OBJECTS by handle; numbered 6 because 2 to 5 are the steps above)
@@ -194,6 +195,9 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 None => Err(rodeo_format::wasm::to_typescript("aciColor of something that is not a number")),
             }
         }
+        // dxfXrefSource (index.ts) of [text or bytes]: the file read as dxfSource reads it, kept in the xref cache for a
+        // parseDxf with it as an xref file (operation 7), answering only the xrefs it defines (sourcesFor's next files)
+        8 => Ok(source::xrefs_value(&dxf_xref(input.at(0))?.xrefs)),
         6 => {
             let (pairs, sections) = file_parts(input_of(input.at(0))?)?;
             let objects = objects::objects_by_handle(&section_entries(&pairs, &sections, "OBJECTS"));
