@@ -2520,6 +2520,8 @@ export class Model implements VwxDocument {
     title?: string;
     /** the gate: the module answers only from an object index it has built or can patch (no copy yet means none) */
     warmOnly?: boolean;
+    /** the ids hidden in the drawing as the export sees it (hiddenObjects.ts's withoutHidden): left out, with their children */
+    hidden?: readonly string[];
   }): { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] } | null {
     if (this.openDef !== null || this.openAnno !== null) return null;
     const units = this.info.units;
@@ -2557,7 +2559,7 @@ export class Model implements VwxDocument {
    * TypeScript makes it (no module or copy, an open symbol definition or viewport annotations, no units, or anything the
    * module hands over); null when nothing is drawn, as layersPage gives.
    */
-  layersPageHeld(layerIds: readonly string[], scale: number, warmOnly: boolean): LayersPageHeld | null | undefined {
+  layersPageHeld(layerIds: readonly string[], scale: number, warmOnly: boolean, hidden: readonly string[] = []): LayersPageHeld | null | undefined {
     if (this.openDef !== null || this.openAnno !== null) return undefined;
     const units = this.info.units;
     if (typeof units !== "string") return undefined;
@@ -2565,7 +2567,8 @@ export class Model implements VwxDocument {
     if (warmOnly && !this.mirror) return undefined;
     const held = this.heldMirror();
     if (!held) return undefined;
-    const out = held.read(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly] as never);
+    // `hidden`: the ids hidden in the drawing as the export sees it (hiddenObjects.ts), left out of the page by the module
+    const out = held.read(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly, [...hidden]] as never);
     return out === NO_WASM ? undefined : (out as LayersPageHeld | null);
   }
 
