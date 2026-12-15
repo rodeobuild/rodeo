@@ -74,6 +74,7 @@ for (const file of picked) {
   };
   m.resourceList = null;
   m.formatDefs = null;
+  m.formatDefKept.clear();
   const routed = m.resources();
   const routedFormats = formatIndexes.map((i) => m.formatDef(i));
   m.heldFirst = heldFirst;
@@ -86,11 +87,13 @@ for (const file of picked) {
   m.mirror = undefined;
   m.resourceList = null;
   m.formatDefs = null;
+  m.formatDefKept.clear();
   const ts = m.resources();
   const tsFormats = formatIndexes.map((i) => m.formatDef(i));
   m.mirror = mirror;
   m.resourceList = null;
   m.formatDefs = null;
+  m.formatDefKept.clear();
 
   resourceCount += routed.length;
   formatCount += formatIndexes.length;

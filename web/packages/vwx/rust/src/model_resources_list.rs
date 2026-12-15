@@ -20,8 +20,8 @@
 //!                                 is not printable ASCII (the check's probe of the table)
 //!  1121 resourcesInRecordOrder(id) -> ResourceInfo[]: 1110's list before its sort, in record order. For a drawing whose
 //!                                 names are not printable ASCII: the TypeScript sorts them with localeCompare itself
-//!  1122 formatDefs(id)         -> [number[], FormatDef[]]: readFormat of each held record format with a name index, in
-//!                                 record order (a later record of one index wins, as the TypeScript's Map.set)
+//!  1122 formatDef(id, index)   -> [] or [FormatDef]: the held drawing's record format with this name index (its table
+//!                                 built with the drawing: readFormat, a later record of one index winning)
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -59,8 +59,6 @@ const KINDS: [(u32, &str); 15] = [
 ];
 const NAME_INDEX_AT: usize = 0x1a;
 const PREVIEW: u32 = 119;
-/// RECORD_FORMAT (47): a record type, not the offset RECORD_FORMAT above
-const FORMAT_RECORD_TYPE: u32 = 47;
 /// a texture shader's settings: a data record (48), its format's name index at RECORD_FORMAT
 const RECORD: u32 = 48;
 const RECORD_FORMAT: usize = 0x50;
@@ -527,25 +525,15 @@ pub(crate) fn hatches_and_gradients(doc: &Doc) -> R<(Vec<(u32, Hatch)>, Vec<(u32
     Ok((hatches, gradients))
 }
 
-/// readFormat over the held drawing's record formats (1122): the name indexes and the definitions, in record order.
-fn format_defs_value(doc: &Doc) -> R<Value> {
+/// Model.formatDef (1122): the held drawing's record format with this name index, from the table the module built with
+/// the drawing (readFormat of each record format with a name index, a later one of the same index winning). The answer is
+/// [] for no format, [definition] for one, so the TypeScript can tell it from the module's handing over.
+fn format_def_value(doc: &Doc, index: f64) -> R<Value> {
     let formats = doc.formats.as_ref().map_err(|_| to_typescript("the drawing's record formats do not read"))?;
-    let t = &doc.tree;
-    let mut indexes: Vec<f64> = Vec::new();
-    let mut defs: Vec<Value> = Vec::new();
-    for i in 0..t.data.len() {
-        if t.ty(i) != FORMAT_RECORD_TYPE {
-            continue;
-        }
-        let name = dview::u16(t.data[i], NAME_INDEX_AT)? as u32;
-        if name == 0 {
-            continue;
-        }
-        let Some(def) = formats.get(&name) else { return Err(to_typescript("a record format the table does not hold")) };
-        indexes.push(name as f64);
-        defs.push(def.to_value());
+    if index.fract() != 0.0 || !(0.0..=u32::MAX as f64).contains(&index) {
+        return Err(to_typescript("a format index that is not a whole number"));
     }
-    Ok(Value::Arr(vec![Value::Nums(indexes), Value::Arr(defs)]))
+    Ok(Value::Arr(formats.get(&(index as u32)).map(|f| f.to_value()).into_iter().collect()))
 }
 
 /// The module's operations 1110 to 1112, 1121 and 1122.
@@ -557,7 +545,8 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         }
         1122 => {
             let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
-            with_doc(id, format_defs_value)
+            let index = input.at(1).as_f64().ok_or("the format index is not a number")?;
+            with_doc(id, |doc| format_def_value(doc, index))
         }
         1110 => {
             let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
