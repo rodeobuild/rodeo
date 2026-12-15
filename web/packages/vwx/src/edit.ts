@@ -135,7 +135,7 @@ import { viewportDataViz } from "./dataviz.ts";
 import { LINE_MARKERS, MARKED_TYPES, NEW_MARKERS, readMarkers, writeMarkers } from "./markers.ts";
 import { writeLayerView } from "./layerView.ts";
 import { writeNameTable } from "./names.ts";
-import { RECORD, RECORD_FORMAT, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
+import { RECORD, RECORD_FORMAT, WriteBatch, encodeFormat, encodePluginFormat, encodeRecord, readFormat, readValues, recordFormat, writeValue, writeValues, type FormatDef } from "./params.ts";
 import { NEXT_MARK, Rec, newGuid } from "./records.ts";
 import { FAMILY_NUMBER, HOLDER_SIZE_AT, IMAGE_HOLDER, TEXTURE_SIZE_AT, checkShaderValue, channelScale, f64At, firstOf, parseRgb, shaderEntries, withF64, writeShaderField, type ShaderEntry } from "./textureEdit.ts";
 import { PLAIN_COLOR_LAYOUT, PLAIN_TRANSPARENCY_LAYOUT, IMAGE_COLOR_LAYOUT, sameLayout, shaderKind } from "./textureShaders.ts";
@@ -5848,15 +5848,30 @@ export class Session implements EditSession {
     }
     const p = this.plan();
     const done: string[] = [];
+    // every record's values written in one batch (one call into the module when it is in use), then attached object by object
+    const batch = new WriteBatch();
+    const hadAt: (number | undefined)[] = [];
+    const objs: Rec[] = [];
     for (const [id, mine] of byObject) {
       const r = this.object(id);
-      const fresh: Uint8Array[] = [];
+      objs.push(r);
       for (const [format, fields] of mine) {
         const { fmt, defaults } = formatOf(format);
         const had = r.children.find((c) => c.type === RECORD && recordFormat(c.data) === format);
-        let data = had ? p.cur(had.index) : this.newAux(RECORD, defaults.subarray(0x50));
-        data = writeValues(data, fmt, fields);
-        if (had) p.set(had.index, data);
+        batch.add(had ? p.cur(had.index) : this.newAux(RECORD, defaults.subarray(0x50)), fmt, fields);
+        hadAt.push(had?.index);
+      }
+    }
+    const written = batch.run();
+    let k = 0;
+    let o = 0;
+    for (const [id, mine] of byObject) {
+      const r = objs[o++];
+      const fresh: Uint8Array[] = [];
+      for (let f = 0; f < mine.size; f++, k++) {
+        const data = written[k];
+        const had = hadAt[k];
+        if (had !== undefined) p.set(had, data);
         else fresh.push(data);
       }
       // with the other aux records, ahead of a drop shadow, which Vectorworks keeps last
