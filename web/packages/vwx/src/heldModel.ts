@@ -25,20 +25,21 @@ const DIGEST = 706;
 const VIEWPORT_IDS = 1106;
 
 /**
- * The most record bytes a mirror holds. The module keeps its own copy of the records and its memory never shrinks, so a
- * drawing past this stays in TypeScript. 128 MB: half the 256 MB the format crate reserves for one call, and far past the
- * largest public vwx sample (vwxHeldModelWasm.check.ts prints its size).
+ * The most record bytes a mirror holds: 192 MiB. The module keeps its own copy of the records and its memory never shrinks,
+ * so a drawing past this stays in TypeScript. A module past wasm.ts's 1 GB is started afresh once it is idle (1.5 s), which
+ * loses the copy: its exports then go to the TypeScript until the next open.
  *
- * Measured against bigger drawings (2026-12-14, RUST-COVERAGE.md's "Big drawings and the held copy"), the limit stays:
- * what bounds it is the module's memory, not the device's. Holding a drawing takes 1.1 to 1.5 times its records, its tree
- * 2.3 and its exports' index and tables 2.6 to 3, and the allocator doubles the memory at each grow, so the module stays
- * under wasm.ts's 1 GB (past which it is started afresh, losing the copy) only while that need stays under about 512 MB:
- * 150 MB of made-up records came to 694 MB after every held export, 170 MB of a private sample to 866 MB, and 300, 416
- * and 600 MB passed 1 GB at the first export and lost the copy, so every later export went back to the TypeScript. Up to
- * about 160 MB the exports gain 1.1 to 1.75 times warm in Chromium for 0.5 GB more held all session, too little to raise
- * it, and no device's memory lifts the 1 GB or wasm32's 4 GB.
+ * Measured 2026-12-15 in Node, the module fresh, with omar's Revit records (134 MiB, the .vwx open then a held Save, DXF,
+ * PDF and SVG, a Save and 50 edits; RUST-COVERAGE.md, "Held copy memory"). The .vwx open took the module from 48 MB to 543
+ * MB in one grow: the container read sizes its stream once, where it had grown it by pushes and the allocator doubled the
+ * memory at each grow (1,599 MB). No later step grew the memory, and every answer is the same to the byte with the module
+ * off. Padding omar's records with non-drawable ones to 192 MiB (the exports draw the same) keeps every step at 543 MB,
+ * 47% under wasm.ts's 1 GB. At 200 MiB the PDF export grows the module to 1,125 MB (the allocator doubles it), past 1 GB,
+ * so the copy goes there: the limit sits just under that step, and the next grow is about 4% of records beyond the cap.
+ * Holding a drawing takes about 1.1 to 1.5 times its records, and every step's memory is 543 MB at the cap's worst (the
+ * allocator's doubling is the cost of any grow, format's wasm.rs, which vwx does not change).
  */
-export const MIRROR_MAX_BYTES = 128 * 1024 * 1024;
+export const MIRROR_MAX_BYTES = 192 * 1024 * 1024;
 
 /** About how much of a drawing's records each piece HeldMirror.open sends after the first holds. */
 const OPEN_STEP_BYTES = 4 * 1024 * 1024;

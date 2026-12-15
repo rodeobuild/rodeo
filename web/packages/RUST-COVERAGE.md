@@ -795,6 +795,23 @@ headless, cross-origin isolated timers): a fresh page each, median of seven.
 The rest of an edit to a big drawing is the Session's and the Model's own walks of the list (Plan.build's copy, record's
 and guardChange's common prefix and suffix, the Model's rebuild), each O(records) in TypeScript.
 
+**Held copy memory (2026-12-15, opt-mirror-cap-2, Node, module fresh).** The module's memory doubles at every grow (format's
+wasm.rs allocator, which vwx does not change), so a peak is about twice the need at the last grow. omar's Revit records (134
+MiB, the .vwx open, then a held Save, DXF, PDF, SVG, a Save and 50 edits): the open peaked at 1,599 MB, because the
+container read (container.rs read_chunks, op 49) grew its decoded stream by pushes, so each realloc held the old and new
+copies, and the doubling took the module to 1,599. read_chunks now sizes the stream from the chunk headers first
+(decoded_total, capped at 32 times the input, the most snappy expands it): the open peaks at 543 MB, one grow (48 to 543),
+and nothing after it grows the module. Every answer is the same to the byte (held Save sha edd23da6595547c0 with the module
+on and off, and after the 50 edits 104ef6a743758007). Timings, base against new, 5 interleaved runs each, medians: open 466
+against 477 ms (the stream's header pass, 3%), Save 203 / 199, DXF 1,588 / 1,622, PDF 198 / 203, SVG 5 / 5, 50 edits 192 /
+179. The exports did not change. Padding omar's records with non-drawable records (the exports draw the same; made in the
+harness, its Save keeps the held path): 192 MiB keeps every step at 543 MB; 200 and 208 MiB take the PDF export to 1,125 MB
+(the grow doubles 543), past wasm.ts's 1 GB, so the copy is lost there. MIRROR_MAX_BYTES is set to 192 MiB for that reason.
+Left: the PDF export's need grows with the records (about 4% more records than the cap gives the next doubling); not found
+in gather.rs (no copy of every record there), so the cliff's cause is open. Format's allocator and a JavaScript-side grow
+were both tried for a fixed reserve: a WebAssembly.Memory.grow from JavaScript before an open is not used by the allocator
+(200 MB grown, then a 100 MB allocation: the memory went to 602 MB, the grown room lost), so it cannot pre-size the module.
+
 **Big drawings and the held copy (2026-12-14, heldModel.ts).** A drawing whose records pass MIRROR_MAX_BYTES (128 MB) is
 never copied into the module, so the held exports (PDF, SVG, DXF, the EPSF and metafile page), recalculation, the
 Marionette reads and the 3D build stay in TypeScript for the biggest drawings. Measured whether they could be held:
