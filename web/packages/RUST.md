@@ -252,6 +252,17 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    `le_bytes` and `from_le_bytes`). What is left is objects: making them in JavaScript (the decoder's compiled
    literals) and walking them in Rust. A big input of many objects (pdf 210's 200,000) still costs about 300 ms to
    cross in, so send what the crate reads (ifc's `layerObjectOf`), or flat arrays, not the editor's objects whole.
+   First calls (measured 2026-12-15 on vwx's held drawing, the Ladybug sample, Node 22 and Chrome for Testing 1248): V8
+   tiers a function up between calls, never inside one, so a call that has started runs its Liftoff code to its end. A
+   DXF warm-up's first call costs about twice its steady state (index 22 ms against 13, the 3D walk 46 against 26), and
+   a 30 million iteration loop takes 82 ms in one call against 30 ms split into ten. Three things did not fix it: build
+   opt-level `s` or `z` (vwx 3.4 and 3.0 MB against 4.0; 1.5x and 2.3x slower steady, so opt-level stays 3), the
+   `compilationHints` custom section (Node honours it under `--experimental-wasm-compilation-hints`, Chrome for Testing
+   1248 ignores it with or without the flag), and warming on small drawings (20 copies of a 0.5 MB sample took the big
+   DXF warm from 108 to 75 ms, 200 copies to 69, against 48 steady). What remains is splitting a long call into resumable
+   calls whose state the module holds (the walk in slices, the index by layer); the commit that added this note has the
+   measurements.
+
 7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
    licence is its package's (`license` in Cargo.toml = package.json's).
 8. **Fix the TypeScript's accidents; don't copy them.** Where the TypeScript gives a result by accident (a record
