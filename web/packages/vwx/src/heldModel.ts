@@ -12,7 +12,8 @@
 // false, and the Model drops the mirror. The next routed call opens it again from the records.
 
 import { letGoOfScratch, NO_WASM } from "@rodeo.build/format";
-import type { Splice } from "./splice.ts";
+import type { ListLike, Splice } from "./splice.ts";
+import { Chunked } from "./chunked.ts";
 import { wasm } from "./wasm.ts";
 
 /** held_doc.rs's operations: close (701), openRecords (704), applySplices (705), digest (706). */
@@ -65,12 +66,12 @@ export type Run = Splice;
  * never holds the one before it, and that one the one before it, back through every edit) and the runs that made it.
  * Weak, so a list goes when nothing else holds it.
  */
-const madeFrom = new WeakMap<readonly unknown[], { from: number; runs: readonly Run[] }>();
+const madeFrom = new WeakMap<object, { from: number; runs: readonly Run[] }>();
 /** A number for each list a list was noted as made from, or a mirror followed; numbered when first asked for. */
-const listNumbers = new WeakMap<readonly unknown[], number>();
+const listNumbers = new WeakMap<object, number>();
 let nextListNumber = 1;
 
-function numberOf(list: readonly unknown[]): number {
+function numberOf(list: object): number {
   let n = listNumbers.get(list);
   if (n === undefined) listNumbers.set(list, (n = nextListNumber++));
   return n;
@@ -83,14 +84,23 @@ function numberOf(list: readonly unknown[]): number {
  * replay changes the Model's list in place and then rebuilds with no splices, which sync always checks in full, so the
  * mirror is found in step again before any list is made from that one.)
  */
-export function noteSpliced<T>(made: readonly T[], from: readonly T[], runs: readonly Run[]): void {
-  madeFrom.set(made, { from: numberOf(from), runs });
+export function noteSpliced(made: object, from: object, runs: readonly Run[]): void {
+  madeFrom.set(canonical(made), { from: numberOf(canonical(from)), runs });
+}
+
+/** Flat arrays are read through one Chunked wrapper each (asList), so a list is one object whichever way it is passed. */
+const wrappers = new WeakMap<object, object>();
+function canonical(list: object): object {
+  if (!Array.isArray(list)) return list;
+  let w = wrappers.get(list);
+  if (!w) wrappers.set(list, (w = Chunked.of(list as readonly Uint8Array[])));
+  return w;
 }
 
 /** Whether `made` was noted as `from` with exactly `runs` applied. */
-function madeBy(made: readonly unknown[], from: readonly unknown[] | null, runs: readonly Run[]): boolean {
-  const m = madeFrom.get(made);
-  if (!m || !from || m.from !== listNumbers.get(from)) return false;
+function madeBy(made: object, from: object | null, runs: readonly Run[]): boolean {
+  const m = madeFrom.get(canonical(made));
+  if (!m || !from || m.from !== listNumbers.get(canonical(from))) return false;
   if (m.runs === runs) return true;
   if (m.runs.length !== runs.length) return false;
   for (let k = 0; k < runs.length; k++) {
@@ -102,21 +112,21 @@ function madeBy(made: readonly unknown[], from: readonly unknown[] | null, runs:
 }
 
 /** Whether `made` was noted (noteSpliced) as `from` with exactly `runs` applied: a Model's rebuild then trusts where its records are. */
-export function splicedFrom(made: readonly unknown[], from: readonly unknown[] | null, runs: readonly Run[]): boolean {
+export function splicedFrom(made: object, from: object | null, runs: readonly Run[]): boolean {
   return madeBy(made, from, runs);
 }
 
 export class HeldMirror {
   readonly id: number;
   /** the records as the module holds them: datas as last sent */
-  private sent: Uint8Array[];
+  private sent: ListLike<Uint8Array>;
   /** the bytes the module holds */
   private size: number;
   /**
    * The Model's list the module's records were last found to be (sent's records, in order): a list noted as made from it
    * (noteSpliced) is followed by its runs alone. Null when there is none.
    */
-  private synced: readonly Uint8Array[] | null;
+  private synced: ListLike<Uint8Array> | null;
   /** the last plain error the module gave, for a check to print; null when there was none */
   lastError: string | null = null;
   /** how many syncs compared every record with the mirror's (the rest looked at the runs alone), for a check to print */
@@ -128,7 +138,7 @@ export class HeldMirror {
    */
   built = false;
 
-  private constructor(id: number, sent: Uint8Array[], size: number, synced: readonly Uint8Array[]) {
+  private constructor(id: number, sent: ListLike<Uint8Array>, size: number, synced: ListLike<Uint8Array>) {
     this.id = id;
     this.sent = sent;
     this.size = size;
@@ -150,7 +160,8 @@ export class HeldMirror {
    * against 1033 MB for 110 MB of records, 538 against 592 for the Ladybug sample's 49 MB). Records of one piece go in
    * one call (openInOne). The module holds the same records either way.
    */
-  static open(datas: readonly Uint8Array[]): HeldMirror | null {
+  static open(records: ListLike<Uint8Array> | readonly Uint8Array[]): HeldMirror | null {
+    const datas = asList(records);
     let size = 0;
     for (const d of datas) size += d.length;
     if (size <= OPEN_STEP_BYTES) return HeldMirror.openInOne(datas, size);
@@ -170,16 +181,17 @@ export class HeldMirror {
    * open for records of one piece (`size` bytes, at most OPEN_STEP_BYTES): one openRecords call, as opening's one step
    * would make it but without its machinery, which made such an open 0.1 to 0.2 ms slower (a 718-record drawing).
    */
-  private static openInOne(datas: readonly Uint8Array[], size: number): HeldMirror | null {
+  private static openInOne(datas: ListLike<Uint8Array>, size: number): HeldMirror | null {
     if (!wasm.inUse()) return null;
     const lengths = new Uint32Array(datas.length);
     if (pieceBuffer.length < size) pieceBuffer = new Uint8Array(size);
     const piece = pieceBuffer.subarray(0, size);
     let p = 0;
-    for (let i = 0; i < datas.length; i++) {
-      lengths[i] = datas[i].length;
-      piece.set(datas[i], p);
-      p += datas[i].length;
+    let i = 0;
+    for (const d of datas) {
+      lengths[i++] = d.length;
+      piece.set(d, p);
+      p += d.length;
     }
     const id = nextId++;
     let out: unknown;
@@ -190,7 +202,7 @@ export class HeldMirror {
     }
     if (out !== datas.length) return null;
     letGoOfScratch();
-    return new HeldMirror(id, datas.slice(), size, datas);
+    return new HeldMirror(id, datas, size, datas);
   }
 
   /**
@@ -200,13 +212,15 @@ export class HeldMirror {
    * when the module refused a piece or the drawing is past MIRROR_MAX_BYTES (what it held of it is let go). `cancel()`
    * lets go of what was sent. Null when the module isn't in use.
    */
-  static opening(datas: readonly Uint8Array[], stepBytes: number, firstBytes = stepBytes): { step(): HeldMirror | null | undefined; cancel(): void } | null {
+  static opening(records: ListLike<Uint8Array> | readonly Uint8Array[], stepBytes: number, firstBytes = stepBytes): { step(): HeldMirror | null | undefined; cancel(): void } | null {
+    const datas = asList(records);
     if (!wasm.inUse()) return null;
     let size = 0;
     for (const d of datas) size += d.length;
     if (size > MIRROR_MAX_BYTES) return null;
     const id = nextId++;
-    const list = datas.slice();
+    // (the list is never changed: the mirror holds it as it is)
+    const list = datas;
     let at = 0;
     let done = false;
     const cancel = (): void => {
@@ -225,7 +239,7 @@ export class HeldMirror {
       let end = at;
       let bytes = 0;
       const most = at === 0 ? firstBytes : stepBytes;
-      while (end < list.length && (end === at || bytes + list[end].length <= most)) bytes += list[end++].length;
+      while (end < list.length && (end === at || bytes + list.get(end)!.length <= most)) bytes += list.get(end++)!.length;
       const lengths = new Uint32Array(end - at);
       // one buffer for every piece, kept: a new one each piece (49 MB of them for the largest public sample) brought on a
       // full collection of the page's heap partway (V8 collects for about every 64 MB of buffers made), 40 ms in one step
@@ -233,9 +247,10 @@ export class HeldMirror {
       const piece = pieceBuffer.subarray(0, bytes);
       let p = 0;
       for (let i = at; i < end; i++) {
-        lengths[i - at] = list[i].length;
-        piece.set(list[i], p);
-        p += list[i].length;
+        const d = list.get(i)!;
+        lengths[i - at] = d.length;
+        piece.set(d, p);
+        p += d.length;
       }
       let out: unknown;
       try {
@@ -265,7 +280,8 @@ export class HeldMirror {
    * (in order, each start where it is before any applies); otherwise the one run the common prefix and suffix leave
    * changed. True when the module now holds the records; false when it doesn't, and the caller drops the mirror.
    */
-  sync(datas: readonly Uint8Array[], runs?: readonly Run[]): boolean {
+  sync(records: ListLike<Uint8Array> | readonly Uint8Array[], runs?: readonly Run[]): boolean {
+    const datas = asList(records);
     const sent = this.sent;
     if (sent === datas) return true;
     const use = runs ?? diffRuns(sent, datas);
@@ -291,11 +307,11 @@ export class HeldMirror {
       let i = 0;
       let j = 0;
       for (const r of use) {
-        for (; i < r.start; i++, j++) if (sent[i] !== datas[j]) return false;
+        for (; i < r.start; i++, j++) if (sent.get(i) !== datas.get(j)) return false;
         i = r.start + r.del;
         j += r.add;
       }
-      for (; i < n; i++, j++) if (sent[i] !== datas[j]) return false;
+      for (; i < n; i++, j++) if (sent.get(i) !== datas.get(j)) return false;
     }
     let removed = 0;
     let added = 0;
@@ -305,10 +321,10 @@ export class HeldMirror {
     net = 0;
     for (const r of use) {
       flat.push(r.start, r.del, r.add);
-      for (let k = 0; k < r.del; k++) removed += sent[r.start + k].length;
+      for (let k = 0; k < r.del; k++) removed += sent.get(r.start + k)!.length;
       const group: Uint8Array[] = [];
       for (let k = 0; k < r.add; k++) {
-        const d = datas[r.start + net + k];
+        const d = datas.get(r.start + net + k)!;
         lengths.push(d.length);
         added += d.length;
         group.push(d);
@@ -336,8 +352,8 @@ export class HeldMirror {
     // the module let go of the Doc with the change (held_doc.rs's apply_splices: kept aside, freed by the next build)
     this.built = false;
     if (count === NO_WASM || count !== datas.length) return false;
-    // the mirror's own list follows, run by run from the last back, so each start is where it was before any applies
-    for (let k = use.length - 1; k >= 0; k--) spliceIn(sent, use[k].start, use[k].del, addedRecs[k]);
+    // the mirror's list is datas itself (immutable, and the same records once the runs above are sent)
+    this.sent = datas;
     this.size = size;
     this.synced = datas;
     return true;
@@ -385,36 +401,26 @@ export class HeldMirror {
   }
 }
 
+/** A list of records read as a ListLike: a flat array is copied into a Chunked (the Model passes its own, which is not copied). */
+function asList(records: ListLike<Uint8Array> | readonly Uint8Array[]): ListLike<Uint8Array> {
+  return Array.isArray(records) ? (canonical(records) as ListLike<Uint8Array>) : (records as ListLike<Uint8Array>);
+}
+
 /** Whether two lists hold the same buffers in the same order. */
-function sameRecords(a: readonly Uint8Array[], b: readonly Uint8Array[]): boolean {
+function sameRecords(a: ListLike<Uint8Array>, b: ListLike<Uint8Array>): boolean {
   if (a.length !== b.length) return false;
-  for (let i = 0; i < a.length; i++) if (a[i] !== b[i]) return false;
+  for (let i = 0; i < a.length; i++) if (a.get(i) !== b.get(i)) return false;
   return true;
 }
 
 /** The one run the records' common prefix and suffix leave changed; none when they are the same records. */
-function diffRuns(a: readonly Uint8Array[], b: readonly Uint8Array[]): Run[] {
+function diffRuns(a: ListLike<Uint8Array>, b: ListLike<Uint8Array>): Run[] {
   const n = Math.min(a.length, b.length);
   let pre = 0;
-  while (pre < n && a[pre] === b[pre]) pre++;
+  while (pre < n && a.get(pre) === b.get(pre)) pre++;
   if (pre === a.length && pre === b.length) return [];
   let suf = 0;
-  while (suf < n - pre && a[a.length - 1 - suf] === b[b.length - 1 - suf]) suf++;
+  while (suf < n - pre && a.get(a.length - 1 - suf) === b.get(b.length - 1 - suf)) suf++;
   return [{ start: pre, del: a.length - pre - suf, add: b.length - pre - suf }];
 }
 
-/**
- * Replaces `del` records of `list` from `start` by `add`, in place. A long run is inserted in pieces (a spread of too many
- * arguments would fail), and the list is moved along only once per piece.
- */
-function spliceIn(list: Uint8Array[], start: number, del: number, add: readonly Uint8Array[]): void {
-  if (add.length <= SPLICE_PIECE) {
-    list.splice(start, del, ...add);
-    return;
-  }
-  list.splice(start, del);
-  for (let k = 0; k < add.length; k += SPLICE_PIECE) list.splice(start + k, 0, ...add.slice(k, k + SPLICE_PIECE));
-}
-
-/** How many records one splice call inserts (a call takes its arguments on the stack). */
-const SPLICE_PIECE = 4096;

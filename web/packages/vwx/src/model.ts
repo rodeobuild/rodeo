@@ -12,7 +12,8 @@ import { type Container, findUnits, type OpenedContainer, readContainer, type Vw
 import { madeHeader } from "./yearExport.ts";
 import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
-import { countFlat } from "./listStats.ts";
+import { countDataFlat, countFlat } from "./listStats.ts";
+import { Chunked } from "./chunked.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
@@ -84,12 +85,12 @@ import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFo
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
-import { joinSpans, type Span, type Splice } from "./splice.ts";
+import { joinSpans, type Run, type Span, type Splice } from "./splice.ts";
 import { RESOURCE_TYPES, collationRanksOf, readResources } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
-import { Rec, TYPE_NAMES, buildTree, joinRecords, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
+import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, joinRecords, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
 import { NURBS_CURVE } from "./vwxNurbs.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
@@ -1014,27 +1015,82 @@ export interface LayersPageHeld {
   pictures: ReadonlyMap<string, Uint8Array>;
 }
 
+/** Whether the records either side of each splice, and the first and the last of the `w` records `get` reads, are where `datas` has them. */
+function boundariesFit(get: (i: number) => Rec | undefined, w: number, datas: Chunked<Uint8Array>, splices: readonly Splice[]): boolean {
+  if (w > 0 && (get(0)!.data !== datas.get(0)! || get(w - 1)!.data !== datas.get(w - 1)!)) return false;
+  let net = 0;
+  for (const s of splices) {
+    const at = s.start + net;
+    if ((at > 0 && get(at - 1)!.data !== datas.get(at - 1)!) || (at + s.add < w && get(at + s.add)!.data !== datas.get(at + s.add)!)) return false;
+    net += s.add - s.del;
+  }
+  return true;
+}
+
 export class Model implements VwxDocument {
   /** the file header (settings block included): replaced, never changed in place, by patchHeader */
   header: Uint8Array;
   readonly fileName: string;
   private meta: Omit<DocumentInfo, "records" | "fileName">;
-  private recordBytes: Uint8Array[] = [];
-  /** the record bytes in stream order; setting them is a change of the records (beforeChange's functions run first) */
-  get datas(): Uint8Array[] {
+  /** the record bytes, in stream order, as the edit path holds them (dataList) */
+  private recordBytes: Chunked<Uint8Array> = Chunked.of([]);
+  /** a flat copy of recordBytes for a cold reader (datas), and the list it is a copy of: built once per list */
+  private flatBytes: Uint8Array[] = [];
+  private flatBytesOf: Chunked<Uint8Array> | null = null;
+  /**
+   * The record bytes in stream order, as a flat array: built once per list for the cold readers (panels, exports, checks).
+   * The edit path reads dataList instead, which builds nothing.
+   */
+  get datas(): readonly Uint8Array[] {
+    if (this.flatBytesOf !== this.recordBytes) {
+      countDataFlat(this.recordBytes.length);
+      this.flatBytes = this.recordBytes.toArray();
+      this.flatBytesOf = this.recordBytes;
+    }
+    return this.flatBytes;
+  }
+  set datas(v: readonly Uint8Array[]) {
+    this.dataList = Chunked.of(v);
+  }
+  /** the record bytes as a Chunked list; setting it is a change of the records (beforeChange's functions run first) */
+  get dataList(): Chunked<Uint8Array> {
     return this.recordBytes;
   }
-  set datas(v: Uint8Array[]) {
+  set dataList(v: Chunked<Uint8Array>) {
     this.changing();
     this.recordBytes = v;
   }
   /** functions to run before the records next change (beforeChange) */
   private beforeChanges: (() => void)[] = [];
-  recs: Rec[] = [];
+  /** the records in order, as a Chunked list (rebuild makes it current with adoptList): what the edit path reads */
+  private recList: Chunked<Rec> = Chunked.of([]);
+  /** a flat copy of recList for a cold reader (recs), built once per version */
+  private flatRecs: Rec[] = [];
+  private flatRecsOf = -1;
   /** the version of `recs`, new with each rebuild: what is read from the records is kept against it (a cache keyed on this number) */
   private listVersion = 0;
   get recsVersion(): number {
     return this.listVersion;
+  }
+  /**
+   * The records in order, as a flat array: built once per version for the cold readers (panels, exports, checks). The
+   * edit path reads recList (chunk by chunk, or by find, filter and some), which builds nothing.
+   */
+  get recs(): Rec[] {
+    if (this.flatRecsOf !== this.listVersion) {
+      countFlat(this.recList.length);
+      this.flatRecs = this.recList.toArray();
+      this.flatRecsOf = this.listVersion;
+    }
+    return this.flatRecs;
+  }
+  /** the records as a Chunked list, for the readers that walk the list by chunk */
+  get recChunks(): Chunked<Rec> {
+    return this.recList;
+  }
+  /** the record at `i` (undefined past the end), read without a flat copy */
+  recAt(i: number): Rec | undefined {
+    return this.recList.get(i);
   }
   roots: Rec[] = [];
   /**
@@ -1089,7 +1145,7 @@ export class Model implements VwxDocument {
   formatRecs = new Map<number, Rec>();
   /** worksheets (type 18) by name index */
   worksheets = new Map<number, Rec>();
-  private liveIndex: { datas: Uint8Array[]; index: DatabaseIndex } | null = null;
+  private liveIndex: { datas: Chunked<Uint8Array>; index: DatabaseIndex } | null = null;
   private palette: string[] = [];
   private colorTable: string[] = [];
   private colorNames: string[] = [];
@@ -1121,16 +1177,16 @@ export class Model implements VwxDocument {
   /** the module's copy of `datas` (heldModel.ts), opened by heldMirror() and kept in step by rebuild; null when not held */
   private mirror: HeldMirror | null = null;
   /** the `datas` list a mirror was refused for (too big): not asked again while the records are that list */
-  private mirrorRefused: readonly Uint8Array[] | null = null;
+  private mirrorRefused: Chunked<Uint8Array> | null = null;
   /** the `datas` list the module handed model3d()'s first build back for: built here while the records are that list */
-  private model3dRefused: readonly Uint8Array[] | null = null;
+  private model3dRefused: Chunked<Uint8Array> | null = null;
   /**
    * Where the records `to` (this.recs) can differ from `from`, those the object index was last built from: the same
    * records outside [s, eb) of `from` and [s, ea) of `to`, hung where they hung (rehangSpliced). Null when not known.
    */
-  private idxSpan: (Span & { from: readonly Rec[]; to: readonly Rec[] }) | null = null;
+  private idxSpan: (Span & { from: Chunked<Rec>; to: Chunked<Rec> }) | null = null;
   /** the `datas` list `recs` were last built from (rebuild) */
-  private builtFrom: readonly Uint8Array[] | null = null;
+  private builtFrom: Chunked<Uint8Array> | null = null;
 
   /** A drawing from its file's bytes, or from its container already read (readContainer, or readContainerStream's records). */
   constructor(file: Uint8Array | OpenedContainer | Container, fileName: string) {
@@ -1171,10 +1227,10 @@ export class Model implements VwxDocument {
    */
   rebuild(splices?: readonly Splice[]): void {
     this.changing();
-    const before = this.recs;
+    const before = this.recList;
     const roots = this.roots;
     const classKids = this.classList?.children;
-    const datas = this.datas;
+    const datas = this.dataList;
     const byData = this.recByData;
     let stamp = (rebuildStamp += 2);
     // The Recs in order: a record still in its place is kept, one that left it is gone, one that
@@ -1186,8 +1242,10 @@ export class Model implements VwxDocument {
     const gone: Rec[] = [];
     const fresh: Rec[] = [];
     let local = before.length > 0;
-    let recs = local && splices ? this.splicedRecs(before, splices, gone, fresh, stamp) : null;
+    let recs: Chunked<Rec> | null = local && splices ? this.splicedRecs(before, splices, gone, fresh, stamp) : null;
     const bySplices = recs !== null;
+    // the whole walk's list as a flat array (buildTree takes one)
+    let walkedFlat: Rec[] | null = null;
     if (!recs) {
       if (local && splices) {
         // splices that don't fit the records: found again by walking the lists
@@ -1198,35 +1256,47 @@ export class Model implements VwxDocument {
       // a slower kind of array)
       countFlat(datas.length);
       let i = 0;
-      recs = datas.map((d) => {
+      const walked: Rec[] = [];
+      // the old records in order, read by a cursor (it walks the old chunks forward)
+      const was = before.monotone();
+      // (chunk by chunk: a Chunked list's iterator goes item by item through a generator)
+      for (const chunk of datas.chunkArrays()) for (const d of chunk) {
         let r: Rec | undefined;
-        if (i < before.length && before[i].data === d) r = before[i++];
-        else {
+        const b = i < before.length ? was(i) : undefined;
+        if (b && b.data === d) {
+          r = b;
+          i++;
+        } else {
           r = byData.get(d);
           if (!r) {
             r = new Rec(d);
             byData.set(d, r);
             fresh.push(r);
-          } else if (r.index > i && r.index < before.length && before[r.index] === r && r.mark < stamp) {
+          } else if (r.index > i && r.index < before.length && before.get(r.index) === r && r.mark < stamp) {
             // kept, after records that are gone
-            while (i < r.index) gone.push(before[i++]);
+            while (i < r.index) gone.push(was(i++)!);
             i++;
           } else fresh.push(r);
         }
         if (r.mark >= stamp) local = false;
         r.mark = stamp;
-        return r;
-      });
-      while (i < before.length) gone.push(before[i++]);
+        walked.push(r);
+      }
+      walkedFlat = walked;
+      recs = Chunked.of(walked);
+      while (i < before.length) gone.push(was(i++)!);
     }
     local &&= gone.length + fresh.length <= MOST * Math.max(before.length, recs.length);
     // made while the old records still hang as they did
     const change = local ? new RecChange(before, recs, { gone, fresh }) : new RecChange(before, recs);
-    this.recs = recs;
+    this.recList = recs;
     this.listVersion = ++listVersions;
-    // with the splices known, the tree is walked again only where it can have changed
+    // with the splices known, the tree is walked again only where it can have changed. The walks read the old indexes,
+    // so the records' chunks take their new starts (adoptList) only after them.
     const rehung = local && bySplices && splices ? rehangSpliced(recs, roots, gone, fresh, stamp, splices) : null;
-    this.roots = rehung ? rehung.roots : local ? rehang(recs, gone, fresh, stamp) : buildTree(recs);
+    this.roots = rehung ? rehung.roots : local ? rehang(recs, gone, fresh, stamp) : buildTree(walkedFlat ?? recs!.toArray());
+    // a list the splices kept the length of (a move, a replacement) needs only its new records pointed at their places
+    if (!(local && bySplices && splices && adoptSameLayout(recs, before, splices, fresh))) adoptList(recs);
     this.noteIndexSpan(before, recs, rehung);
     this.layerRecs = this.roots.filter((r) => r.type === LAYER);
     // what is read from the top-level records, the class list and the symbols is read again only
@@ -1247,7 +1317,7 @@ export class Model implements VwxDocument {
     if (!local || gone.some(listed) || fresh.some(listed)) {
       this.symbols = new Map();
       this.worksheets = new Map();
-      for (const r of this.recs) {
+      for (const r of this.recList) {
         if (r.type === 16) this.symbols.set(r.nameIndex, r);
         else if (r.type === WORKSHEET) this.worksheets.set(r.nameIndex, r);
       }
@@ -1256,7 +1326,7 @@ export class Model implements VwxDocument {
     const formatted = (r: Rec): boolean => r.type === RECORD_FORMAT;
     if (!local || gone.some(formatted) || fresh.some(formatted)) {
       this.formatRecs = new Map();
-      for (const r of this.recs) if (r.type === RECORD_FORMAT && !this.formatRecs.has(r.nameIndex)) this.formatRecs.set(r.nameIndex, r);
+      for (const r of this.recList) if (r.type === RECORD_FORMAT && !this.formatRecs.has(r.nameIndex)) this.formatRecs.set(r.nameIndex, r);
     }
     if (!sameRoots) {
       this.palette = readPalette(this.roots.find((r) => r.type === 80));
@@ -1299,7 +1369,7 @@ export class Model implements VwxDocument {
     this.fontNames = null;
     this.builtFrom = datas;
     // the module's copy follows the records (heldModel.ts); a copy it can't follow is dropped, and a routed call opens it again
-    if (this.mirror && !this.mirror.sync(this.datas, splices)) this.dropMirror();
+    if (this.mirror && !this.mirror.sync(this.dataList, splices)) this.dropMirror();
   }
 
   /**
@@ -1308,9 +1378,9 @@ export class Model implements VwxDocument {
    */
   heldMirror(): HeldMirror | null {
     if (this.mirror) return this.mirror;
-    if (this.mirrorRefused === this.datas) return null;
-    this.mirror = HeldMirror.open(this.datas);
-    if (!this.mirror && wasm.inUse()) this.mirrorRefused = this.datas;
+    if (this.mirrorRefused === this.dataList) return null;
+    this.mirror = HeldMirror.open(this.dataList);
+    if (!this.mirror && wasm.inUse()) this.mirrorRefused = this.dataList;
     return this.mirror;
   }
 
@@ -1325,8 +1395,8 @@ export class Model implements VwxDocument {
    */
   heldMirrorInSteps(stepBytes: number): { step(): boolean | undefined; cancel(): void } | null {
     if (this.mirror) return { step: () => true, cancel: () => undefined };
-    if (this.mirrorRefused === this.datas) return null;
-    const datas = this.datas;
+    if (this.mirrorRefused === this.dataList) return null;
+    const datas = this.dataList;
     const opening = HeldMirror.opening(datas, stepBytes);
     if (!opening) return null;
     const step = (): boolean | undefined => {
@@ -1337,7 +1407,7 @@ export class Model implements VwxDocument {
       const m = opening.step();
       if (m === undefined) return undefined;
       // the records may have changed while the pieces went over: sync sends the difference (nothing when there is none)
-      if (!m?.sync(this.datas)) {
+      if (!m?.sync(this.dataList)) {
         m?.close();
         if (wasm.inUse()) this.mirrorRefused = datas;
         return false;
@@ -1365,17 +1435,18 @@ export class Model implements VwxDocument {
    * gone, those they put in fresh (marked as rehang wants them). Null should the splices not fit
    * the records, or a record come twice.
    */
-  private splicedRecs(before: readonly Rec[], splices: readonly Splice[], gone: Rec[], fresh: Rec[], stamp: number): Rec[] | null {
-    const datas = this.datas;
+  private splicedRecs(before: Chunked<Rec>, splices: readonly Splice[], gone: Rec[], fresh: Rec[], stamp: number): Chunked<Rec> | null {
+    const datas = this.dataList;
     const byData = this.recByData;
     const n = before.length;
+    const was = before.monotone();
     let net = 0;
     let end = 0;
     for (const s of splices) {
       if (s.start < end || s.start + s.del > n) return null;
       end = s.start + s.del;
       for (let k = s.start; k < end; k++) {
-        const r = before[k];
+        const r = was(k)!;
         r.mark = stamp;
         gone.push(r);
       }
@@ -1384,13 +1455,15 @@ export class Model implements VwxDocument {
     if (datas.length !== n + net) return null;
     net = 0;
     for (const s of splices) {
+      // the records put in, as they are in the list (a native copy: a read per record is slower on a big list)
+      const got = datas.slice(s.start + net, s.start + net + s.add);
       for (let k = 0; k < s.add; k++) {
-        const d = datas[s.start + net + k];
+        const d = got[k]!;
         let r = byData.get(d);
         if (!r) {
           r = new Rec(d);
           byData.set(d, r);
-        } else if (r.mark === stamp + 1 || (r.mark !== stamp && before[r.index] === r)) {
+        } else if (r.mark === stamp + 1 || (r.mark !== stamp && before.get(r.index) === r)) {
           // placed twice, or kept where it was as well
           return null;
         }
@@ -1399,70 +1472,56 @@ export class Model implements VwxDocument {
       }
       net += s.add - s.del;
     }
-    let out: Rec[];
-    let w = 0;
-    // (a list changed in place since it was built, as the timelapse's replay does before rebuilding, is refused by its
-    // length here, or by the records either side of the splices and at both ends below)
-    if (net !== 0 && splices.length <= 4096 && this.builtFrom?.length === n && splicedFrom(datas, this.builtFrom, splices)) {
-      // the records last built with these splices applied (noteSpliced): those kept are where the splices leave them,
-      // so the list is put together from pieces of the old one, not moved along a record at a time (a few thousand
-      // pieces at most, as they are passed to concat as its arguments)
-      const parts: Rec[][] = [];
-      let i = 0;
+    // the records the splices made (noteSpliced, when datas was made from `before` by them): before's list with each
+    // splice's records put in, sharing every chunk the splices leave alone
+    if (splices.length <= 4096 && this.builtFrom?.length === n && splicedFrom(datas, this.builtFrom, splices)) {
+      const runs: Run<Rec>[] = [];
       let f = 0;
       for (const s of splices) {
-        if (s.start > i) parts.push(before.slice(i, s.start));
-        if (s.add) parts.push(fresh.slice(f, f + s.add));
+        runs.push({ start: s.start, del: s.del, add: fresh.slice(f, f + s.add) });
         f += s.add;
-        i = s.start + s.del;
       }
-      if (i < n) parts.push(before.slice(i));
-      out = ([] as Rec[]).concat(...parts);
-      w = out.length;
-    } else {
-      // as Plan.build: one list as long as it can get, filled and cut to length
-      out = fresh.length ? before.concat(fresh) : before.slice();
-      let i = 0;
-      let f = 0;
-      for (const s of splices) {
-        // the records up to the splice are kept, moved along by what went in or out before them
-        if (w === i) w = i = s.start;
-        else {
-          for (; i < s.start; i++, w++) {
-            if (before[i].data !== datas[w]) return null;
-            out[w] = before[i];
-          }
-        }
-        for (let k = 0; k < s.add; k++) out[w++] = fresh[f++];
-        i += s.del;
-      }
-      if (w === i) w = n;
-      else {
-        for (; i < n; i++, w++) {
-          if (before[i].data !== datas[w]) return null;
-          out[w] = before[i];
-        }
-      }
-      out.length = w;
+      const out = before.spliceRuns(runs);
+      return boundariesFit((i) => out.get(i), out.length, datas, splices) ? out : null;
     }
-    // the records either side of each splice are where datas has them (those moved along are checked as they move),
-    // and the first and the last
-    if (w > 0 && (out[0].data !== datas[0] || out[w - 1].data !== datas[w - 1])) return null;
-    net = 0;
+    // a list the splices don't fit (or that wasn't made by them): put together flat, each kept record moved along (and
+    // checked against datas as it moves)
+    const flat = before.toArray();
+    const read = datas.monotone();
+    const out: Rec[] = fresh.length ? flat.concat(fresh) : flat.slice();
+    let w = 0;
+    let i = 0;
+    let f = 0;
     for (const s of splices) {
-      const at = s.start + net;
-      if ((at > 0 && out[at - 1].data !== datas[at - 1]) || (at + s.add < w && out[at + s.add].data !== datas[at + s.add])) return null;
-      net += s.add - s.del;
+      // the records up to the splice are kept, moved along by what went in or out before them
+      if (w === i) w = i = s.start;
+      else {
+        for (; i < s.start; i++, w++) {
+          if (flat[i].data !== read(w)) return null;
+          out[w] = flat[i];
+        }
+      }
+      for (let k = 0; k < s.add; k++) out[w++] = fresh[f++];
+      i += s.del;
     }
+    if (w === i) w = n;
+    else {
+      for (; i < n; i++, w++) {
+        if (flat[i].data !== read(w)) return null;
+        out[w] = flat[i];
+      }
+    }
+    out.length = w;
+    if (!boundariesFit((k) => out[k], w, datas, splices)) return null;
     countFlat(out.length);
-    return out;
+    return Chunked.of(out);
   }
 
   /**
    * Keeps idxSpan after a rebuild from `before` to `recs`: where rehangSpliced says the tree can have changed, added to
    * what changed since the object index was built (when it isn't built for `before`). Not known after a whole rebuild.
    */
-  private noteIndexSpan(before: readonly Rec[], recs: readonly Rec[], r: Rehung | null): void {
+  private noteIndexSpan(before: Chunked<Rec>, recs: Chunked<Rec>, r: Rehung | null): void {
     // what changed from the records the index was built from up to `before` (nothing, when it is built for them)
     const n = before.length;
     const h = this.idx ? { from: before, to: before, s: n, eb: n, ea: n } : this.idxSpan;
@@ -1478,14 +1537,14 @@ export class Model implements VwxDocument {
     const reached = change.reached();
     if (!this.cameraRecs || !reached) return null;
     const out = this.cameraRecs.filter((r) => !reached.has(r));
-    for (const r of reached) if (this.recs[r.index] === r && this.pluginName(r) === CAMERA_PLUGIN) out.push(r);
+    for (const r of reached) if (this.recList.get(r.index) === r && this.pluginName(r) === CAMERA_PLUGIN) out.push(r);
     return out.sort((a, b) => a.index - b.index);
   }
 
   // ---- VwxDocument --------------------------------------------------------
 
   get info(): DocumentInfo {
-    return { fileName: this.fileName, records: this.datas.length, ...this.meta };
+    return { fileName: this.fileName, records: this.dataList.length, ...this.meta };
   }
 
   layers(): LayerInfo[] {
@@ -1616,7 +1675,7 @@ export class Model implements VwxDocument {
 
   lineTypes(): LineType[] {
     // they sit beside the classes (under the type-57 list) in the sample; search everywhere
-    this.lineTypeList ??= readLineTypes(this.recs, this.names);
+    this.lineTypeList ??= readLineTypes(this.recChunks, this.names);
     return this.lineTypeList.map((t) => ({ ...t, dashes: [...t.dashes] }));
   }
 
@@ -1626,7 +1685,8 @@ export class Model implements VwxDocument {
   }
 
   holdsParts(): boolean {
-    return anyHeld(this.datas);
+    for (const chunk of this.dataList.chunkArrays()) if (anyHeld(chunk)) return true;
+    return false;
   }
 
   write(sink: VwxSink, options?: WriteOptions): Promise<Written> {
@@ -1691,7 +1751,7 @@ export class Model implements VwxDocument {
 
   /** The annotation group of sheet viewport `viewportId`, found among the records (the index may hold it as a layer). */
   private annotationsOf(viewportId: string): Rec | null {
-    const vp = this.recs.find((r) => r.type === VIEWPORT && guidOf(r) === viewportId);
+    const vp = this.recChunks.find((r) => r.type === VIEWPORT && guidOf(r) === viewportId);
     return (vp && viewportScale(vp.data) !== null && vp.children.find((g) => g.type === 11 && isViewportAnnotations(g))) || null;
   }
 
@@ -1857,7 +1917,7 @@ export class Model implements VwxDocument {
       };
       return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top);
     };
-    return { recs: this.recs, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor };
+    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor };
   }
 
   /** A dimension's facts for the DXF writer's DIMENSION (linear, angular, radius or diameter, by its kind), or null for any other object. */
@@ -2273,7 +2333,7 @@ export class Model implements VwxDocument {
   private dlvpsOn(layer: Rec): Rec[] {
     if (!this.dlvps) {
       this.dlvps = new Map();
-      for (const r of this.recs) {
+      for (const r of this.recChunks) {
         if (!isDesignLayerViewport(r)) continue;
         let p = r.parent;
         while (p && p.type === GROUP) p = p.parent;
@@ -2319,7 +2379,7 @@ export class Model implements VwxDocument {
    */
   viewportStyles(layerId: string): ReadonlyMap<string, StyleOverride> | null {
     if (this.cachedViewStyles.has(layerId)) return this.cachedViewStyles.get(layerId)!;
-    this.vizs ??= readDataViz(this.recs);
+    this.vizs ??= readDataViz(this.recChunks);
     const idx = this.index();
     const out = new Map<string, StyleOverride>();
     const sheet = this.layerRec(layerId);
@@ -2353,7 +2413,7 @@ export class Model implements VwxDocument {
 
   /** The drawing's objects as database rows search them, read once per state of the drawing. */
   databaseIndex(): DatabaseIndex {
-    if (this.liveIndex?.datas !== this.datas) this.liveIndex = { datas: this.datas, index: databaseIndex(this) };
+    if (this.liveIndex?.datas !== this.dataList) this.liveIndex = { datas: this.dataList, index: databaseIndex(this) };
     return this.liveIndex.index;
   }
 
@@ -2385,7 +2445,7 @@ export class Model implements VwxDocument {
     if (this.openDef !== null || this.openAnno !== null) return null;
     let bytes = 0;
     for (const [index, r] of this.worksheets) if (!only || only.includes(index)) bytes += r.data.length;
-    if (bytes < RECALC_BYTES_PER_RECORD * this.datas.length) return null;
+    if (bytes < RECALC_BYTES_PER_RECORD * this.dataList.length) return null;
     const units = this.info.units;
     if (typeof units !== "string") return null;
     const held = this.heldMirror();
@@ -2478,7 +2538,7 @@ export class Model implements VwxDocument {
   /** queueXt(data, xt, box, facesArea(tris), owner) for each body a walk in the module met undecoded, in the order it met them. */
   private queueWalked(queued: readonly WalkQueued[]): void {
     for (const q of queued) {
-      const data = this.recs[q.index].data;
+      const data = this.recAt(q.index)!.data;
       queueXt(data, data.subarray(q.start, q.end), { min: [q.box.min[0], q.box.min[1], q.box.min[2]], max: [q.box.max[0], q.box.max[1], q.box.max[2]] }, q.area, this);
     }
   }
@@ -2554,7 +2614,7 @@ export class Model implements VwxDocument {
 
   formulaRecords(): { name: string; plugin: boolean; fields: string[] }[] {
     const out: { name: string; plugin: boolean; fields: string[] }[] = [];
-    for (const r of this.recs) {
+    for (const r of this.recChunks) {
       if (r.type !== RECORD_FORMAT || !r.nameIndex) continue;
       const def = this.formatDef(r.nameIndex);
       const name = this.names.get(r.nameIndex);
@@ -2591,19 +2651,19 @@ export class Model implements VwxDocument {
   }
 
   resources(): ResourceInfo[] {
-    this.resourceList ??= readResources(this.recs, this.names, (index) => this.formatDef(index));
+    this.resourceList ??= readResources(this.recChunks, this.names, (index) => this.formatDef(index));
     return this.resourceList;
   }
 
   textureShaders(index: number): TextureShader[] {
-    const tex = this.recs.find((r) => r.type === TEXTURE && r.nameIndex === index);
+    const tex = this.recChunks.find((r) => r.type === TEXTURE && r.nameIndex === index);
     if (!tex) throw new Error(`no texture #${index}`);
     return textureShaderList(tex, (i) => this.formatDef(i));
   }
 
   textureUses(index: number): { objects: number; classes: number } {
     let objects = 0;
-    for (const r of this.recs) {
+    for (const r of this.recChunks) {
       if (isTextureDict(r) && readTextureParts(r.data, r.parent?.type ?? -1).some((p) => p.texture === index)) objects++;
     }
     const classes = [...this.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXTURE + 4 && i32(c.data, CLASS_TEXTURE) === index).length;
@@ -2618,7 +2678,7 @@ export class Model implements VwxDocument {
    * component pieces are tested one by one, each by its own material.
    */
   private vizStyles(guids: readonly string[], layers: readonly Rec[]): Map<string, StyleOverride> | null {
-    this.vizs ??= readDataViz(this.recs);
+    this.vizs ??= readDataViz(this.recChunks);
     const vizs = guids.map((g) => this.vizs!.get(g)).filter((v): v is DataViz => !!v);
     if (vizs.length === 0) return null;
     return this.stylesOf(vizs, layers);
@@ -2753,7 +2813,7 @@ export class Model implements VwxDocument {
   /** An object's material: the u32 at +0x88 of the types that have one, a material resource's name index (0 for none). */
   private ownMaterial(r: Rec): string | null {
     if (!MATERIAL_TYPES.has(r.type) || r.data.length < MATERIAL_AT + 4) return null;
-    this.materials ??= new Set(this.recs.filter((x) => x.type === MATERIAL_RESOURCE).map((x) => x.nameIndex));
+    this.materials ??= new Set(this.recChunks.filter((x) => x.type === MATERIAL_RESOURCE).map((x) => x.nameIndex));
     const n = u32(r.data, MATERIAL_AT);
     return n !== 0 && this.materials.has(n) ? (this.names.get(n) ?? null) : null;
   }
@@ -2890,14 +2950,14 @@ export class Model implements VwxDocument {
 
   /** The wall style record (type 127) a wall follows, or null when it names none of the drawing's. */
   private wallStyleRec(r: Rec): Rec | null {
-    this.wallStyles ??= new Map(this.recs.filter((x) => x.type === WALL_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
+    this.wallStyles ??= new Map(this.recChunks.filter((x) => x.type === WALL_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
     const n = u32(r.data, WALL_STYLE);
     return n !== 0 ? (this.wallStyles.get(n) ?? null) : null;
   }
 
   /** The slab style record (type 102) a slab follows (+0x104), or null when it names none of the drawing's. */
   private slabStyleRec(r: Rec): Rec | null {
-    this.slabStyles ??= new Map(this.recs.filter((x) => x.type === SLAB_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
+    this.slabStyles ??= new Map(this.recChunks.filter((x) => x.type === SLAB_STYLE_RESOURCE).map((x) => [x.nameIndex, x]));
     const n = r.data.length >= SLAB_STYLE_AT + 4 ? u32(r.data, SLAB_STYLE_AT) : 0;
     return n !== 0 ? (this.slabStyles.get(n) ?? null) : null;
   }
@@ -2958,7 +3018,7 @@ export class Model implements VwxDocument {
   }
 
   dataVizs(): readonly DataViz[] {
-    return [...(this.vizs ??= readDataViz(this.recs)).values()];
+    return [...(this.vizs ??= readDataViz(this.recChunks)).values()];
   }
 
   pluginPath(id: string): string | null {
@@ -3018,7 +3078,7 @@ export class Model implements VwxDocument {
 
   cameras(): CameraInfo[] {
     const out: CameraInfo[] = [];
-    this.cameraRecs ??= this.recs.filter((r) => this.pluginName(r) === CAMERA_PLUGIN);
+    this.cameraRecs ??= this.recChunks.filter((r) => this.pluginName(r) === CAMERA_PLUGIN);
     for (const r of this.cameraRecs) {
       let layer: Rec | null = null;
       let viewport: Rec | null = null;
@@ -3058,7 +3118,7 @@ export class Model implements VwxDocument {
   stories(): StoryInfo[] {
     if (!this.storyList) {
       const out: StoryInfo[] = [];
-      for (const r of this.recs) {
+      for (const r of this.recChunks) {
         const story = isStory(r) ? readStory(r.data) : null;
         const name = this.names.get(r.nameIndex);
         if (!story || name === undefined) continue;
@@ -3079,13 +3139,13 @@ export class Model implements VwxDocument {
 
   /** The record of the story with name index `index`, or null. */
   storyRec(index: number): Rec | null {
-    return this.recs.find((r) => r.nameIndex === index && isStory(r)) ?? null;
+    return this.recChunks.find((r) => r.nameIndex === index && isStory(r)) ?? null;
   }
 
   recordFormats(): { format: number; name: string }[] {
     if (!this.formatList) {
       const out: { format: number; name: string }[] = [];
-      for (const r of this.recs) {
+      for (const r of this.recChunks) {
         if (r.type !== RECORD_FORMAT || !r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
         out.push({ format: r.nameIndex, name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}` });
       }
@@ -3097,7 +3157,7 @@ export class Model implements VwxDocument {
   recordFormatFields(format: number): RecordField[] | null {
     const fmt = this.formatDef(format);
     if (!fmt || fmt.parametric) return null;
-    const defaults = this.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)?.children.find((c) => c.type === RECORD);
+    const defaults = this.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)?.children.find((c) => c.type === RECORD);
     return defaults ? readValues(defaults.data, fmt) : null;
   }
 
@@ -3105,7 +3165,7 @@ export class Model implements VwxDocument {
   formatDef(index: number): FormatDef | null {
     if (!this.formatDefs) {
       this.formatDefs = new Map();
-      for (const r of this.recs) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
+      for (const r of this.recChunks) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
     }
     return this.formatDefs.get(index) ?? null;
   }
@@ -3149,12 +3209,12 @@ export class Model implements VwxDocument {
    * this build does.
    */
   private model3dInModule(): { meshes: Mesh3D[]; kept: KeptModel } | null {
-    if (!wasm.inUse() || this.model3dRefused === this.datas || !model3dRouted(this)) return null;
+    if (!wasm.inUse() || this.model3dRefused === this.dataList || !model3dRouted(this)) return null;
     const held = this.heldMirror();
     if (!held) return null;
     const out = wasm.call(BUILD_KEPT_OP, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(this)], { oneBuffer: true });
     if (out === NO_WASM) {
-      this.model3dRefused = this.datas;
+      this.model3dRefused = this.dataList;
       return null;
     }
     const walk = out as WalkAnswer & { queued: WalkQueued[] };

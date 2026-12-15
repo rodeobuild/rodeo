@@ -195,7 +195,9 @@ import {
 import { RESOURCE_TYPES, TEXT_STYLE_TYPE, newGradient, newTextStyle, previewSize, readTextStyle, writeGradient, writeHatch, writePreview, writeTextStyle } from "./resources.ts";
 import { DROP_SHADOW, NEW_SHADOW, SHADOW_BYTES, readDropShadow, writeDropShadow } from "./shadow.ts";
 import { isStory, isStoryList, newStory, readStory, writeStory } from "./stories.ts";
-import { applyRuns, changedSpan, joinSpans, spanOfRuns, transformRuns, type Span, type Splice } from "./splice.ts";
+import { changedSpan, joinSpans, spanOfRuns, transformRuns, type ListLike, type Span, type Splice } from "./splice.ts";
+import { Chunked } from "./chunked.ts";
+import { countFlat } from "./listStats.ts";
 import { noteSpliced } from "./heldModel.ts";
 import { defaultSheetPage, unitsPatch } from "./settings.ts";
 import { HELIODON, HELIODON_INPUTS, heliodonFields, heliodonLight, readHeliodonSun } from "./sun.ts";
@@ -264,7 +266,6 @@ import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } 
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
-import { countFlat } from "./listStats.ts";
 
 interface Step {
   start: number;
@@ -293,22 +294,22 @@ class Plan {
   /** a symbol definition's contents changed, so every instance draws differently */
   symbolsChanged = false;
 
-  constructor(private readonly datas: Uint8Array[]) {}
+  constructor(private readonly datas: Chunked<Uint8Array>) {}
 
   /** the records the plan changes */
-  get base(): readonly Uint8Array[] {
+  get base(): Chunked<Uint8Array> {
     return this.datas;
   }
 
   cur(i: number): Uint8Array {
-    return this.replaced.get(i) ?? this.datas[i];
+    return this.replaced.get(i) ?? this.datas.get(i)!;
   }
 
   /** Writable copy of record i (copied once per plan). */
   mut(i: number): Uint8Array {
     let d = this.replaced.get(i);
     if (!d) {
-      d = this.datas[i].slice();
+      d = this.datas.get(i)!.slice();
       this.replaced.set(i, d);
     }
     return d;
@@ -337,66 +338,59 @@ class Plan {
   /** Where the last build changed the records: in order, each start where it is in the records before any applies (none: the same records). */
   runs: Splice[] = [];
 
-  build(): Uint8Array[] {
+  build(): Chunked<Uint8Array> {
     const datas = this.datas;
     const n = datas.length;
     // the places the plan changes, in order: records put in before one, one taken out, one replaced by other bytes
     const at = new Set<number>(this.inserts.keys());
     for (const i of this.removed) at.add(i);
-    for (const [i, d] of this.replaced) if (d !== datas[i]) at.add(i);
+    for (const [i, d] of this.replaced) if (d !== datas.get(i)) at.add(i);
     const points = [...at].sort((a, b) => a - b);
-    // One list as long as it can get, filled and cut to length: slice and concat make it in one
-    // piece, where pushing a record at a time copies the list each time it grows (and a long
-    // `new Array(n)` is a slow kind of array). An import commits a thousand times to a drawing of
-    // up to a million records.
-    let added: Uint8Array[] | null = null;
-    for (const ins of this.inserts.values()) {
-      for (const d of ins) (added ??= []).push(d);
-    }
-    const out = added ? datas.concat(added) : datas.slice();
-    countFlat(n + (added?.length ?? 0));
-    const runs: Splice[] = [];
-    let w = 0;
-    let i = 0;
+    // The changes as runs, each with the records it puts in, looked at only where the plan changes them: the new list is
+    // made by spliceRuns, which shares every chunk the runs leave alone (chunked.ts). An import commits a thousand
+    // times to a drawing of up to a million records, so nothing here walks the records the plan leaves alone.
+    const pieces: { start: number; del: number; add: Uint8Array[] }[] = [];
     for (const p of points) {
-      // the records up to p are kept, moved along by what went in or out before them
-      if (w === i) w = i = p;
-      else while (i < p) out[w++] = datas[i++];
-      const from = w;
+      // the records put in before p, then p itself: taken out, replaced by other bytes, or kept
       let del = 0;
+      const add: Uint8Array[] = [];
       const ins = this.inserts.get(p);
-      if (ins) for (const d of ins) out[w++] = d;
-      if (p < n) {
-        i = p + 1;
-        if (this.removed.has(p)) del = 1;
-        else {
-          const d = this.replaced.get(p) ?? datas[p];
-          if (d !== datas[p]) del = 1;
-          out[w++] = d;
+      if (ins) for (const d of ins) add.push(d);
+      if (p < n && !this.removed.has(p)) {
+        const d = this.replaced.get(p) ?? datas.get(p)!;
+        if (d !== datas.get(p)) {
+          del = 1;
+          add.push(d);
         }
-      }
+      } else if (p < n) del = 1;
       // a record kept after those put in before it is not part of the run
-      const add = w - from - (p < n && !del ? 1 : 0);
-      if (!del && !add) continue;
-      const last = runs.at(-1);
-      if (last && last.start + last.del === p) runs[runs.length - 1] = { start: last.start, del: last.del + del, add: last.add + add };
-      else runs.push({ start: p, del, add });
+      if (!del && !add.length) continue;
+      const last = pieces.at(-1);
+      if (last && last.start + last.del === p) {
+        last.del += del;
+        for (const d of add) last.add.push(d);
+      } else pieces.push({ start: p, del, add });
     }
-    if (w === i) w = n;
-    else while (i < n) out[w++] = datas[i++];
-    out.length = w;
     // a run that puts back the very records it takes out (one moved a place along) changed nothing
-    let net = 0;
-    this.runs = runs.filter((r) => {
-      let same = r.del === r.add;
-      for (let k = 0; same && k < r.del; k++) same = out[r.start + net + k] === datas[r.start + k];
-      net += r.add - r.del;
-      return !same;
+    const kept = pieces.filter((r) => {
+      if (r.del !== r.add.length) return true;
+      for (let k = 0; k < r.del; k++) if (r.add[k] !== datas.get(r.start + k)) return true;
+      return false;
     });
-    // a mirror in the module follows `out` by its runs alone (heldModel.ts)
-    noteSpliced(out, datas, this.runs);
-    return out;
+    this.runs = kept.map((r) => ({ start: r.start, del: r.del, add: r.add.length }));
+    const after = datas.spliceRuns(kept);
+    // a mirror in the module follows `after` by its runs alone (heldModel.ts)
+    noteSpliced(after, datas, this.runs);
+    return after;
   }
+}
+
+/** The records of `list` with the `count` from `start` replaced by `items`, as a new Chunked sharing the chunks the change leaves alone. */
+export function splicedChunked(list: Chunked<Uint8Array>, start: number, count: number, items: readonly Uint8Array[]): Chunked<Uint8Array> {
+  const out = list.spliceRuns([{ start, del: count, add: items }]);
+  // a mirror in the module follows `out` (an undo's or a redo's records) by this one run (heldModel.ts)
+  noteSpliced(out, list, [{ start, del: count, add: items.length }]);
+  return out;
 }
 
 /** `list` with the `count` items from `start` replaced by `items`; no spread, as a step can span most of a drawing. */
@@ -1018,7 +1012,7 @@ export class Session implements EditSession {
   /** textures and record formats by name, for the record list they were read from (textureLookup) */
   private named: { version: number; textures: Map<number, Rec>; formats: Map<string, Rec> } | null = null;
   /** set while batch() runs: commits apply at once and are recorded as one step at the end */
-  private batching: { kinds: Set<ChangeKind>; ids: string[]; span: Span | null; at: readonly Uint8Array[] } | null = null;
+  private batching: { kinds: Set<ChangeKind>; ids: string[]; span: Span | null; at: Chunked<Uint8Array> } | null = null;
   /** changes applyRemote made within remoteBatch, rebuilt and told once it ends */
   private remoteHeld: { kinds: Set<ChangeKind>; ids: string[]; unnamed: boolean } | null = null;
   private stepListeners = new Set<(op: SpliceOp) => void>();
@@ -1089,7 +1083,7 @@ export class Session implements EditSession {
   private reseatNow(): void {
     let maxName = 0;
     let maxAddr = 0n;
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       maxName = Math.max(maxName, r.nameIndex);
       const o = r.owner;
       const p = u64(r.data, 0x10);
@@ -1123,7 +1117,7 @@ export class Session implements EditSession {
     if (!top) return;
     this.guardSplice(top.start, top.start + top.added.length, top.removed.length);
     const s = this.undoStack.pop()!;
-    this.doc.datas = spliced(this.doc.datas, s.start, s.added.length, s.removed);
+    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.added.length, s.removed);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.before);
     this.doc.rebuild([{ start: s.start, del: s.added.length, add: s.removed.length }]);
     this.redoStack.push(s);
@@ -1137,7 +1131,7 @@ export class Session implements EditSession {
     if (!top) return;
     this.guardSplice(top.start, top.start + top.removed.length, top.added.length);
     const s = this.redoStack.pop()!;
-    this.doc.datas = spliced(this.doc.datas, s.start, s.removed.length, s.added);
+    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.removed.length, s.added);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.after);
     this.doc.rebuild([{ start: s.start, del: s.removed.length, add: s.added.length }]);
     this.undoStack.push(s);
@@ -1154,7 +1148,7 @@ export class Session implements EditSession {
    * Throws the layer guard's refusal of changing the drawing from `before` (the drawing as it is now) to `after`;
    * `within`: where they can differ, when known (changedSpan).
    */
-  private guardChange(before: readonly Uint8Array[], after: readonly Uint8Array[], within?: Span | null): void {
+  private guardChange(before: ListLike<Uint8Array>, after: ListLike<Uint8Array>, within?: Span | null): void {
     if (!this.layerGuard) return;
     const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return;
@@ -1173,12 +1167,12 @@ export class Session implements EditSession {
     const touched = new Set<Rec>();
     // a layer's own record (its settings), or what it holds
     for (let i = start; i < end; i++) {
-      const l = layerOf(this.doc.recs[i]);
+      const l = layerOf(this.doc.recAt(i));
       if (l) touched.add(l);
     }
     // records put in go into the list the record now at `start` is in (a layer's terminator when they
     // go at its end); before a layer's own record they go between layers, into none
-    const at = this.doc.recs[start];
+    const at = this.doc.recAt(start);
     if (added > 0 && at && !layers.has(at)) {
       const l = layerOf(at);
       if (l) touched.add(l);
@@ -1206,7 +1200,7 @@ export class Session implements EditSession {
     const held = this.remoteHeld;
     const undoFailed = this.restorer(false);
     try {
-      this.doc.datas = applyRuns(this.doc.datas, runs);
+      this.doc.dataList = this.doc.dataList.applyRuns(runs);
       if (op.header) this.doc.patchHeader(op.header.at, op.header.bytes);
       if (!held) this.doc.rebuild();
     } catch (err) {
@@ -1270,12 +1264,13 @@ export class Session implements EditSession {
    * starts now (applyRemote moves them), and the redo list. The model is rebuilt from what is put back.
    */
   private restorer(steps: boolean): () => void {
-    const { datas: records, header: headBytes } = this.doc;
+    const records = this.doc.dataList;
+    const headBytes = this.doc.header;
     const undo = steps ? this.undoStack.slice() : null;
     const starts = undo?.map((s) => s.start);
     const redoList = this.redoStack;
     return () => {
-      this.doc.datas = records;
+      this.doc.dataList = records;
       this.doc.patchHeader(0, headBytes);
       if (undo && starts) {
         for (let i = 0; i < undo.length; i++) undo[i]!.start = starts[i]!;
@@ -1308,7 +1303,7 @@ export class Session implements EditSession {
   }
 
   private plan(): Plan {
-    return new Plan(this.doc.datas);
+    return new Plan(this.doc.dataList);
   }
 
   /** `made`: the ids are of objects the plan adds, which the drawing doesn't have yet. */
@@ -1318,13 +1313,13 @@ export class Session implements EditSession {
     if (kind === "objects" && (plan.symbolsChanged || (!made && ids.some((id) => this.insideSymbol(id))))) kind = "all";
     const after = plan.build();
     // where the records change, when the plan is of the drawing as it is: only around there are they compared
-    const span = plan.base === this.doc.datas ? spanOfRuns(plan.runs, plan.base.length) : null;
-    this.guardChange(this.doc.datas, after, span);
+    const span = plan.base === this.doc.dataList ? spanOfRuns(plan.runs, plan.base.length) : null;
+    this.guardChange(this.doc.dataList, after, span);
     if (this.batching) {
       if (!plan.runs.length) return;
       const acc = this.batching;
-      acc.span = acc.span && span && acc.at === this.doc.datas ? joinSpans(acc.span, span) : null;
-      this.doc.datas = after;
+      acc.span = acc.span && span && acc.at === this.doc.dataList ? joinSpans(acc.span, span) : null;
+      this.doc.dataList = after;
       acc.at = after;
       this.doc.rebuild(plan.runs);
       this.batching.kinds.add(kind);
@@ -1332,8 +1327,8 @@ export class Session implements EditSession {
       for (const id of ids) this.batching.ids.push(id);
       return;
     }
-    if (this.record(this.doc.datas, after, kind, ids, span)) {
-      this.doc.datas = after;
+    if (this.record(this.doc.dataList, after, kind, ids, span)) {
+      this.doc.dataList = after;
       this.doc.rebuild(plan.runs);
       this.announceTop();
       this.emit(kind, ids);
@@ -1348,7 +1343,7 @@ export class Session implements EditSession {
   }
 
   /** Push the undo step that turns `before` into `after`; false when nothing changed. `within`: where they can differ, when known (changedSpan). */
-  private record(before: Uint8Array[], after: Uint8Array[], kind: ChangeKind, ids: string[], within?: Span | null): boolean {
+  private record(before: Chunked<Uint8Array>, after: Chunked<Uint8Array>, kind: ChangeKind, ids: string[], within?: Span | null): boolean {
     const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return false;
     this.undoStack.push({ start: s, removed: before.slice(s, eb), added: after.slice(s, ea), kind, ids, serial: ++this.recorded });
@@ -1358,17 +1353,17 @@ export class Session implements EditSession {
 
   batch<T>(fn: () => T): T {
     if (this.batching) return fn();
-    const before = this.doc.datas;
+    const before = this.doc.dataList;
     // `span`: where the batch's commits changed the records, from `before` to `at` (null once not known)
-    const acc = { kinds: new Set<ChangeKind>(), ids: [] as string[], span: { s: before.length, eb: before.length, ea: before.length } as Span | null, at: before as readonly Uint8Array[] };
+    const acc = { kinds: new Set<ChangeKind>(), ids: [] as string[], span: { s: before.length, eb: before.length, ea: before.length } as Span | null, at: before };
     this.batching = acc;
     let out: T;
     try {
       out = fn();
     } catch (err) {
       this.batching = null;
-      if (this.doc.datas !== before) {
-        this.doc.datas = before;
+      if (this.doc.dataList !== before) {
+        this.doc.dataList = before;
         this.doc.rebuild();
         this.emit("all", []);
       }
@@ -1376,7 +1371,7 @@ export class Session implements EditSession {
     }
     this.batching = null;
     const kind: ChangeKind = acc.kinds.size === 1 ? [...acc.kinds][0] : "all";
-    if (this.record(before, this.doc.datas, kind, acc.ids, acc.at === this.doc.datas ? acc.span : null)) {
+    if (this.record(before, this.doc.dataList, kind, acc.ids, acc.at === this.doc.dataList ? acc.span : null)) {
       this.announceTop();
       this.emit(kind, acc.ids);
     }
@@ -1386,13 +1381,13 @@ export class Session implements EditSession {
   followOn<T>(fn: () => T): T {
     const top = this.undoStack.at(-1);
     if (!top || top.header || this.batching) return this.batch(fn);
-    const before = spliced(this.doc.datas, top.start, top.added.length, top.removed);
+    const before = splicedChunked(this.doc.dataList, top.start, top.added.length, top.removed);
     const out = this.batch(fn);
     const joined = this.undoStack.at(-1);
     if (joined && joined !== top && !joined.header) {
       this.undoStack.splice(-2, 2);
       // the joined step is the first one's, under its name
-      if (this.record(before, this.doc.datas, top.kind === joined.kind ? top.kind : "all", [...top.ids, ...joined.ids]) && top.name) this.undoStack.at(-1)!.name = top.name;
+      if (this.record(before, this.doc.dataList, top.kind === joined.kind ? top.kind : "all", [...top.ids, ...joined.ids]) && top.name) this.undoStack.at(-1)!.name = top.name;
     }
     return out;
   }
@@ -1406,13 +1401,13 @@ export class Session implements EditSession {
     const steps = this.undoStack.slice(depth);
     if (steps.some((s) => s.header)) return;
     // the records as they were before the first of the steps: each turned back, newest first
-    let before: Uint8Array[] = this.doc.datas;
-    for (let i = steps.length - 1; i >= 0; i--) before = spliced(before, steps[i].start, steps[i].added.length, steps[i].removed);
+    let before: Chunked<Uint8Array> = this.doc.dataList;
+    for (let i = steps.length - 1; i >= 0; i--) before = splicedChunked(before, steps[i].start, steps[i].added.length, steps[i].removed);
     // peers and step listeners already have each step; only this session's undo changes, as in followOn
     this.undoStack.splice(depth);
     const kind = steps.every((s) => s.kind === steps[0].kind) ? steps[0].kind : "all";
     const name = steps.find((s) => s.name)?.name;
-    if (this.record(before, this.doc.datas, kind, steps.flatMap((s) => s.ids)) && name) this.undoStack.at(-1)!.name = name;
+    if (this.record(before, this.doc.dataList, kind, steps.flatMap((s) => s.ids)) && name) this.undoStack.at(-1)!.name = name;
   }
 
   get recordedSteps(): number {
@@ -1570,7 +1565,7 @@ export class Session implements EditSession {
     };
     // objects on layers first, then anything else (e.g. inside symbol definitions)
     for (const layer of this.doc.layerRecs) for (const r of objectWalk(layer)) consider(r, 0);
-    for (const r of this.doc.recs) if (r.parent && r.parent.type !== 31) consider(r, 100);
+    for (const r of this.doc.recChunks) if (r.parent && r.parent.type !== 31) consider(r, 100);
     for (const [type, { rec }] of best) this.templates.set(type, templateOf(rec));
     if (!this.templates.has(LOCUS)) this.templates.set(LOCUS, blankLocus());
     for (const [type, t] of builtinTemplates()) if (want.has(type) && !this.templates.has(type)) this.templates.set(type, t);
@@ -1702,7 +1697,7 @@ export class Session implements EditSession {
       writeBBox(next, box);
       p.set(def.index, next);
     }
-    const instances = this.doc.recs.filter(
+    const instances = this.doc.recChunks.filter(
       (r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === def.nameIndex && !p.isRemoved(r.index),
     );
     const moved: Rec[] = [];
@@ -1896,7 +1891,7 @@ export class Session implements EditSession {
 
   /** Each story level at a design layer named by a key of `layers` is at its value instead ("" for none). */
   private renameStoryLevels(p: Plan, layers: ReadonlyMap<string, string>): void {
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (!isStory(r) || !readStory(r.data)?.levels.some((l) => layers.has(l.layer))) continue;
       p.set(r.index, writeStory(p.cur(r.index), { layers }));
     }
@@ -1982,7 +1977,7 @@ export class Session implements EditSession {
     const first = layers[0].index;
     const last = subtreeEnd(layers[layers.length - 1]);
     const block: Uint8Array[] = [];
-    for (const l of ordered) for (let i = l.index; i <= subtreeEnd(l); i++) block.push(this.doc.datas[i]);
+    for (const l of ordered) for (let i = l.index; i <= subtreeEnd(l); i++) block.push(this.doc.dataList.get(i)!);
     if (block.length !== last - first + 1) throw new Error("layers are not stored contiguously");
     const p = this.plan();
     p.remove(first, last);
@@ -2001,7 +1996,7 @@ export class Session implements EditSession {
   createStory(name: string, suffix: string, elevation: number): number {
     if (!Number.isFinite(elevation)) throw new Error("elevation must be a number");
     this.checkName(name);
-    const list = this.doc.recs.find((r) => isStoryList(r));
+    const list = this.doc.recChunks.find((r) => isStoryList(r));
     if (!list) throw new Error("this drawing has no story list");
     const first = list.children[0] ?? null;
     if (first && !isStory(first)) throw new Error("this drawing's story list holds something else");
@@ -2172,7 +2167,7 @@ export class Session implements EditSession {
     if (index === none) throw new Error('the "None" class can\'t be deleted');
     if (into !== undefined && (into === index || !this.doc.classRecs.has(into))) throw new Error(`no class #${into} to merge into`);
     const p = this.plan();
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r !== rec && r.type !== 55 && r.classIndex === index) setU32(p.mut(r.index), 0x20, into ?? none);
     }
     p.remove(rec.index, subtreeEnd(rec));
@@ -2205,7 +2200,7 @@ export class Session implements EditSession {
     const rec = this.doc.classRecs.get(index);
     if (!rec) throw new Error(`no class #${index}`);
     if (rec.data.length < CLASS_TEXTURE + 4) throw new Error("this class's record has no texture field");
-    if (texture !== 0 && !this.doc.recs.some((r) => r.type === TEXTURE && r.nameIndex === texture)) throw new Error(`no texture #${texture}`);
+    if (texture !== 0 && !this.doc.recChunks.some((r) => r.type === TEXTURE && r.nameIndex === texture)) throw new Error(`no texture #${texture}`);
     if (i32(rec.data, CLASS_TEXTURE) === texture) return;
     const p = this.plan();
     setI32(p.mut(rec.index), CLASS_TEXTURE, texture);
@@ -2236,7 +2231,7 @@ export class Session implements EditSession {
     const usualOf = (type: number): [number, number] => {
       if (!usual.has(type)) {
         const counts = new Map<string, number>();
-        for (const o of this.doc.recs) {
+        for (const o of this.doc.recChunks) {
           if (o.type !== type) continue;
           const like = textureDict(o);
           const l = like && partLike(like.data);
@@ -2368,7 +2363,7 @@ export class Session implements EditSession {
 
   heliodonTemplate(): string | null {
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    const r = this.doc.recs.find((x) => x.type === PLUGIN && !!x.parent && layers.has(x.parent) && this.doc.pluginName(x) === HELIODON && copyable(x) && !!this.doc.heliodon(guidOf(x)));
+    const r = this.doc.recChunks.find((x) => x.type === PLUGIN && !!x.parent && layers.has(x.parent) && this.doc.pluginName(x) === HELIODON && copyable(x) && !!this.doc.heliodon(guidOf(x)));
     return r ? guidOf(r) : null;
   }
 
@@ -2579,7 +2574,7 @@ export class Session implements EditSession {
   private findWallTemplates(): WallTemplate[] {
     const kinds = new Map<string, WallTemplate>();
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== WALL || !r.parent || !layers.has(r.parent)) continue;
       const id = guidOf(r);
       const w = this.doc.wall(id);
@@ -2605,7 +2600,7 @@ export class Session implements EditSession {
   private findPluginKinds(): PluginKind[] {
     const kinds = new Map<string, PluginKind>();
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== PLUGIN || !r.parent || !layers.has(r.parent)) continue;
       const name = this.doc.pluginName(r);
       if (!name || NOT_INSERTED.has(name)) continue;
@@ -2689,7 +2684,7 @@ export class Session implements EditSession {
       const q = this.plan();
       const body = encodeRecord(defaults.data, fmt, fmt.fields.map((f, i) => (Object.hasOwn(values, f.name) ? values[f.name] : was[i].value))).subarray(0x50);
       // the object just put in is the record at its slot: no id lookup, which settles the object index
-      const put = this.doc.recs[slot];
+      const put = this.doc.recAt(slot);
       const rec = put && put.type === PLUGIN && guidOf(put) === id ? put : this.object(id);
       this.addAux(q, rec, this.newAux(RECORD, body));
       // what insideSymbol(id) would say of it, read from its record: an object in an open definition redraws its instances
@@ -2747,7 +2742,7 @@ export class Session implements EditSession {
     const defaults = rec.children.find((c) => c.type === RECORD);
     const was = defaults ? readValues(defaults.data, old) : null;
     if (!defaults || !was) return;
-    const records = this.doc.recs.filter((r) => r.type === RECORD && recordFormat(r.data) === format);
+    const records = this.doc.recChunks.filter((r) => r.type === RECORD && recordFormat(r.data) === format);
     const kept = records.map((r) => readValues(r.data, old));
     if (kept.some((v) => !v)) return;
     const specs: PluginFieldSpec[] = [...old.fields.map((f, i) => ({ name: f.name, type: f.type, value: was[i].value })), ...missing];
@@ -2841,7 +2836,7 @@ export class Session implements EditSession {
   private findSlabTemplates(): SlabTemplate[] {
     const kinds = new Map<string, SlabTemplate>();
     const layers = new Set(this.doc.layers().flatMap((l) => (l.kind === "design" ? [this.doc.layerRec(l.id)] : [])));
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== PLUGIN || !r.parent || !layers.has(r.parent) || !stretchableSlab(this.doc, r)) continue;
       const id = guidOf(r);
       const field = this.doc.records(id).find((x) => x.parametric)?.fields.find((f) => f.name === "Style");
@@ -2951,7 +2946,7 @@ export class Session implements EditSession {
     // the first of the text size most share, on design layers if any are there (else in annotations
     // and plug-ins): the drawing's usual dimension standard
     const bySize = new Map<string, { id: string; count: number; onDesign: boolean }>();
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== DIMENSION) continue;
       const dim = linearDimension(r);
       const id = dim ? guidOf(r) : "";
@@ -4640,7 +4635,7 @@ export class Session implements EditSession {
   }
 
   createSymbol(ids: string[], name: string, insertion?: Pt): string {
-    if (!this.doc.recs.some((r) => r.type === 54)) {
+    if (!this.doc.recChunks.some((r) => r.type === 54)) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.createSymbol(ids, name, insertion);
@@ -4726,7 +4721,7 @@ export class Session implements EditSession {
       // with none gets a list of its own, the mapping alone in it with no next (a rectangle's in the
       // rosetta gradient sample ends with its last aux record, no terminator), under a new owner
       // right after the object, which opens it (records.ts)
-      const tpl = this.doc.recs.find((x) => x.type === FILL_MAPPING);
+      const tpl = this.doc.recChunks.find((x) => x.type === FILL_MAPPING);
       const first = r.children[0];
       const [d] = this.instantiate(tpl ? templateOf(tpl) : fillMappingTemplate(), first ? first.owner : this.freshAddr());
       writeFillMapping(d, points, map.shape);
@@ -4909,7 +4904,7 @@ export class Session implements EditSession {
     if (!grid) return;
     const p = this.plan();
     let any = false;
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== WORKSHEET_IMAGE) continue;
       const img = readWorksheetImage(r.data);
       if (!img || img.worksheet !== index) continue;
@@ -5090,7 +5085,7 @@ export class Session implements EditSession {
     const text = encodeUtf16(name);
     // the records of `own`'s subtree go with it, so what they say doesn't count
     const [from, to] = own ? [own.index, subtreeEnd(own)] : [-1, -2];
-    return this.doc.recs.filter((r) => r.type !== 55 && !(r.index >= from && r.index <= to) && holdsText(r.data, text)).length;
+    return this.doc.recChunks.filter((r) => r.type !== 55 && !(r.index >= from && r.index <= to) && holdsText(r.data, text)).length;
   }
 
   /** Throws when a record other than the name table (and `own`'s subtree, deleted with it) holds `name` as text. */
@@ -5103,7 +5098,7 @@ export class Session implements EditSession {
 
   renameResource(index: number, name: string): void {
     const old = this.doc.names.get(index);
-    const res = this.doc.recs.find((r) => r.nameIndex === index && RESOURCE_TYPES.has(r.type));
+    const res = this.doc.recChunks.find((r) => r.nameIndex === index && RESOURCE_TYPES.has(r.type));
     if (old === undefined || !res) throw new Error(`no resource #${index}`);
     if (old === name) return;
     if (res.type === RECORD_FORMAT && readFormat(res.data).parametric) {
@@ -5147,7 +5142,7 @@ export class Session implements EditSession {
       } else if (r.kind === "story") {
         this.story(r.index);
       } else {
-        const res = this.doc.recs.find((x) => x.nameIndex === r.index && RESOURCE_TYPES.has(x.type));
+        const res = this.doc.recChunks.find((x) => x.nameIndex === r.index && RESOURCE_TYPES.has(x.type));
         if (old === undefined || !res) throw new Error(`no resource #${r.index}`);
         if (old !== r.name && res.type === RECORD_FORMAT && readFormat(res.data).parametric) {
           throw new Error(`"${old}" holds a plug-in's parameters and is named after the plug-in, so it can't be renamed`);
@@ -5199,7 +5194,7 @@ export class Session implements EditSession {
     const def = this.doc.symbols.get(index);
     if (!def) throw new Error(`no symbol definition #${index}`);
     const name = this.doc.names.get(index) ?? `Symbol ${index}`;
-    const placed = this.doc.recs.filter((r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === index).length;
+    const placed = this.doc.recChunks.filter((r) => r.type === SYMBOL_INSTANCE && u16(r.data, 0x8e) === index).length;
     if (placed) throw new Error(`"${name}" is placed ${placed === 1 ? "once" : `${placed} times`}; delete its instances first`);
     this.refuseNamed(name, "deleting");
     const p = this.plan();
@@ -5267,7 +5262,7 @@ export class Session implements EditSession {
   private unusedSymbols(): number[] {
     // the definitions placed inside each definition, and those placed outside any (null)
     const inside = new Map<number | null, Set<number>>();
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== SYMBOL_INSTANCE) continue;
       let host: number | null = null;
       for (let p = r.parent; p; p = p.parent) {
@@ -5296,12 +5291,12 @@ export class Session implements EditSession {
   private unusedClasses(): number[] {
     const none = this.doc.classIndexByName(NONE_CLASS);
     const used = new Set<number>();
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== 94 && r.type !== 55) used.add(r.classIndex);
       if (r.type === VIEWPORT) for (const e of viewportLists(r.data)?.classes ?? []) used.add(e.name);
     }
     // where a style keeps a class isn't known: any 16-bit value in one counts as a use
-    for (const style of this.doc.recs) {
+    for (const style of this.doc.recChunks) {
       if (!STYLE_TYPES.has(style.type)) continue;
       for (const r of style.walk()) for (let o = 0x50; o + 1 < r.data.length; o++) used.add(u16(r.data, o));
     }
@@ -5353,7 +5348,7 @@ export class Session implements EditSession {
     };
     gone.forEach(walk);
     if (!free.size) return;
-    for (const r of this.doc.recs) if (!doomed.has(r)) free.delete(r.nameIndex);
+    for (const r of this.doc.recChunks) if (!doomed.has(r)) free.delete(r.nameIndex);
     if (!free.size) return;
     const names = new Map(this.doc.names);
     for (const n of free) names.delete(n);
@@ -5709,7 +5704,7 @@ export class Session implements EditSession {
     const now = at ? (this.doc.names.get(at) ?? "") : "";
     if (next === now) return;
     // an entry another record names itself by too is left alone: this one gets its own
-    const shared = at !== 0 && this.doc.recs.some((o) => o !== r && o.nameIndex === at);
+    const shared = at !== 0 && this.doc.recChunks.some((o) => o !== r && o.nameIndex === at);
     const names = new Map(this.doc.names);
     const p = this.plan();
     if (next === "") {
@@ -5870,7 +5865,7 @@ export class Session implements EditSession {
     if (fields.some((f) => f.from !== undefined)) throw new Error("a new record format has no fields to keep");
     // a data record format with only its defaults under it: other children (a choice list) aren't copied;
     // a texture shader's format is not a template, so a drawing's own format stays out of the shader list
-    const tpl = this.doc.recs.find(
+    const tpl = this.doc.recChunks.find(
       (r) => r.type === RECORD_FORMAT && formatList(r) !== SHADER_LIST && !readFormat(r.data).parametric && r.children.length === 1 && r.children[0].type === RECORD,
     );
     // none to copy: a new one, first in the class list so that list's end stays as it is
@@ -5895,7 +5890,7 @@ export class Session implements EditSession {
   }
 
   editRecordFormat(format: number, fields: readonly RecordFieldSpec[]): void {
-    const rec = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     const old = readFormat(rec.data);
@@ -5906,7 +5901,7 @@ export class Session implements EditSession {
     const p = this.plan();
     p.set(rec.index, data);
     const defaults = rec.children.find((c) => c.type === RECORD);
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== RECORD || recordFormat(r.data) !== format) continue;
       // the format's own record takes the defaults; an object's keeps its values for the kept fields
       const own = r === defaults;
@@ -5949,7 +5944,7 @@ export class Session implements EditSession {
   }
 
   deleteRecordFormat(format: number): void {
-    const rec = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     if (readFormat(rec.data).parametric) throw new Error(`"${name}" holds a plug-in's parameters, which go with the plug-in`);
@@ -5957,7 +5952,7 @@ export class Session implements EditSession {
     const defaults = rec.children.find((c) => c.type === RECORD);
     const p = this.plan();
     // its records go from the objects that hold them
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== RECORD || r === defaults || recordFormat(r.data) !== format) continue;
       if (!r.parent || !this.dropRecord(p, r.parent, format)) throw new Error(`a record of "${name}" isn't held by an object, so the format can't be deleted`);
     }
@@ -5967,7 +5962,7 @@ export class Session implements EditSession {
 
   /** A data record format's own record, definition and default values; throws for a plug-in's parameters or a field openvwx can't read. */
   private dataFormat(format: number): { name: string; fmt: FormatDef; defaults: RecordField[]; own: Rec } {
-    const rec = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = this.doc.recChunks.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!rec) throw new Error(`no record format #${format}`);
     const fmt = readFormat(rec.data);
@@ -5983,7 +5978,7 @@ export class Session implements EditSession {
   private heldRecords(format: number): { record: Rec; holder: Rec }[] {
     const { name, own } = this.dataFormat(format);
     const out: { record: Rec; holder: Rec }[] = [];
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== RECORD || r === own || recordFormat(r.data) !== format) continue;
       if (!r.parent) throw new Error(`a record of "${name}" isn't held by an object`);
       out.push({ record: r, holder: r.parent });
@@ -6067,7 +6062,7 @@ export class Session implements EditSession {
     const rec = this.doc.worksheets.get(index);
     const name = this.doc.names.get(index) ?? `#${index}`;
     if (!rec) throw new Error(`no worksheet #${index}`);
-    const placed = this.doc.recs.filter((r) => r.type === WORKSHEET_IMAGE && readWorksheetImage(r.data)?.worksheet === index).length;
+    const placed = this.doc.recChunks.filter((r) => r.type === WORKSHEET_IMAGE && readWorksheetImage(r.data)?.worksheet === index).length;
     if (placed) throw new Error(`"${name}" is on ${placed === 1 ? "a sheet" : `sheets ${placed} times`}; delete it there first`);
     // its own cells may hold its name, as a title
     this.refuseNamed(name, "deleting", rec);
@@ -6083,7 +6078,7 @@ export class Session implements EditSession {
     if (this.named?.version !== this.doc.recsVersion) {
       const textures = new Map<number, Rec>();
       const formats = new Map<string, Rec>();
-      for (const r of this.doc.recs) {
+      for (const r of this.doc.recChunks) {
         if (r.type === TEXTURE && r.nameIndex) textures.set(r.nameIndex, r);
         else if (r.type === RECORD_FORMAT && r.nameIndex) {
           const name = this.doc.names.get(r.nameIndex);
@@ -6434,7 +6429,7 @@ export class Session implements EditSession {
 
   /** The resource record of `type` with name index `index`; `what` names the kind in the error. */
   private resource(type: number, index: number, what: string): Rec {
-    const r = this.doc.recs.find((x) => x.type === type && x.nameIndex === index);
+    const r = this.doc.recChunks.find((x) => x.type === type && x.nameIndex === index);
     if (!r) throw new Error(`no ${what} #${index}`);
     return r;
   }
@@ -6515,7 +6510,7 @@ export class Session implements EditSession {
     }
     const classes = [...this.doc.classRecs.values()].filter((c) => c.data.length >= classAt + bytes && read(c.data, classAt) === want).length;
     let components = 0;
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (r.type !== COMPONENTS || r.data.length < COMPONENT_BLOCKS) continue;
       for (let i = 0, n = u16(r.data, COMPONENT_COUNT); i < n; i++) {
         const b = COMPONENT_BLOCKS + i * COMPONENT_SIZE;
@@ -6528,7 +6523,7 @@ export class Session implements EditSession {
       components && `${components} wall, slab or roof component${components === 1 ? "" : "s"}`,
     ].filter(Boolean);
     if (uses.length) throw new Error(`${uses.join(" and ")} ${doing} "${name}"; give them ${instead} first`);
-    for (const r of this.doc.recs) {
+    for (const r of this.doc.recChunks) {
       if (!STYLE_TYPES.has(r.type)) continue;
       for (const q of r.walk()) {
         if (q.type === COMPONENTS || q.type === PREVIEW) continue;
@@ -6541,7 +6536,7 @@ export class Session implements EditSession {
   }
 
   createHatch(name: string, hatch: HatchFill, previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
-    const tpl = like === undefined ? this.doc.recs.find((r) => r.type === HATCH && r.nameIndex !== 0) : this.resource(HATCH, like, "hatch");
+    const tpl = like === undefined ? this.doc.recChunks.find((r) => r.type === HATCH && r.nameIndex !== 0) : this.resource(HATCH, like, "hatch");
     if (!tpl) return this.addBuiltinResource(hatchTemplate(), name, (d) => writeHatch(d, hatch), previews);
     return this.copyResource(tpl, name, (d) => writeHatch(d, hatch), previews, like !== undefined);
   }
@@ -6561,10 +6556,10 @@ export class Session implements EditSession {
 
   createGradient(name: string, stops: readonly GradientStop[], previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
     if (like !== undefined) return this.copyResource(this.resource(GRADIENT, like, "gradient"), name, (d) => writeGradient(d, stops), previews, true);
-    const gradient = this.doc.recs.find((r) => r.type === GRADIENT && r.nameIndex !== 0);
+    const gradient = this.doc.recChunks.find((r) => r.type === GRADIENT && r.nameIndex !== 0);
     if (gradient) return this.copyResource(gradient, name, (d) => writeGradient(d, stops), previews, false);
     // a drawing with none yet: a hatch's header and previews (the same two sizes) around the stops
-    const hatch = this.doc.recs.find((r) => r.type === HATCH && r.nameIndex !== 0);
+    const hatch = this.doc.recChunks.find((r) => r.type === HATCH && r.nameIndex !== 0);
     if (!hatch) return this.addBuiltinResource(hatchTemplate(), name, (d) => newGradient(d, stops), previews);
     return this.copyResource(hatch, name, (d) => newGradient(d, stops), previews, false);
   }
@@ -6583,7 +6578,7 @@ export class Session implements EditSession {
   }
 
   createLineType(name: string, dashes: readonly number[], previews: ReadonlyMap<number, Uint8Array>, like?: number): number {
-    const tpl = like === undefined ? this.doc.recs.find((r) => r.type === LINE_TYPE && r.nameIndex !== 0) : this.resource(LINE_TYPE, like, "line type");
+    const tpl = like === undefined ? this.doc.recChunks.find((r) => r.type === LINE_TYPE && r.nameIndex !== 0) : this.resource(LINE_TYPE, like, "line type");
     if (!tpl) return this.addBuiltinResource(lineTypeTemplate(), name, (d) => writeLineType(d, dashes), previews);
     return this.copyResource(tpl, name, (d) => writeLineType(d, dashes), previews, like !== undefined);
   }
@@ -6606,7 +6601,7 @@ export class Session implements EditSession {
   /** Text records that follow the text style `index`: by name, or as their class's text style. */
   private textsFollowing(index: number): Rec[] {
     const byClass = new Set([...this.doc.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXT_STYLE + 4 && i32(c.data, CLASS_TEXT_STYLE) === index).map((c) => c.nameIndex));
-    return this.doc.recs.filter((r) => {
+    return this.doc.recChunks.filter((r) => {
       if (r.type !== 10) return false;
       const style = shapeOf(r)?.textStyle;
       return style === index || (style === TEXT_STYLE_BY_CLASS && byClass.has(r.classIndex));
@@ -6621,10 +6616,10 @@ export class Session implements EditSession {
     if (like !== undefined) {
       return this.copyResource(this.resource(TEXT_STYLE_TYPE, like, "text style"), name, (d, p) => writeTextStyle(d, this.textStyleDef(p, style)), previews, true);
     }
-    const first = this.doc.recs.find((r) => r.type === TEXT_STYLE_TYPE && r.nameIndex !== 0);
+    const first = this.doc.recChunks.find((r) => r.type === TEXT_STYLE_TYPE && r.nameIndex !== 0);
     if (first) return this.copyResource(first, name, (d, p) => writeTextStyle(d, this.textStyleDef(p, style)), previews, false);
     // a drawing with none yet: a hatch's or gradient's header and previews (the same two sizes)
-    const tpl = this.doc.recs.find((r) => (r.type === HATCH || r.type === GRADIENT) && r.nameIndex !== 0);
+    const tpl = this.doc.recChunks.find((r) => (r.type === HATCH || r.type === GRADIENT) && r.nameIndex !== 0);
     if (!tpl) return this.addBuiltinResource(hatchTemplate(), name, (d, p) => newTextStyle(d, this.textStyleDef(p, style)), previews);
     return this.copyResource(tpl, name, (d, p) => newTextStyle(d, this.textStyleDef(p, style)), previews, false);
   }
@@ -6661,7 +6656,7 @@ export class Session implements EditSession {
   deleteTextStyle(index: number): void {
     const rec = this.resource(TEXT_STYLE_TYPE, index, "text style");
     const name = this.doc.names.get(index) ?? `#${index}`;
-    const texts = this.doc.recs.filter((r) => r.type === 10 && shapeOf(r)?.textStyle === index).length;
+    const texts = this.doc.recChunks.filter((r) => r.type === 10 && shapeOf(r)?.textStyle === index).length;
     const classes = [...this.doc.classRecs.values()].filter((c) => c.data.length >= CLASS_TEXT_STYLE + 4 && i32(c.data, CLASS_TEXT_STYLE) === index).length;
     const uses = [texts && `${texts} text${texts === 1 ? "" : "s"}`, classes && `${classes} class${classes === 1 ? "" : "es"}`].filter(Boolean);
     if (uses.length) throw new Error(`${uses.join(" and ")} follow "${name}"; give them another text style first`);
@@ -6838,7 +6833,7 @@ export class Session implements EditSession {
 
   /** The records a new viewport is made from: a plan viewport of the drawing's with its annotations and crop taken out, or built-in ones. */
   private viewportShell(): Template {
-    const tpl = this.doc.recs.find((r) => r.type === VIEWPORT && viewportScaleAt(r.data) !== null && viewportIsPlan(r.data) && viewportListAt(r.data) !== null);
+    const tpl = this.doc.recChunks.find((r) => r.type === VIEWPORT && viewportScaleAt(r.data) !== null && viewportIsPlan(r.data) && viewportListAt(r.data) !== null);
     if (!tpl) return builtinViewportShell();
     const inside = new Set(tpl.children.filter((c) => c.type === 11).flatMap((g) => objectChildren(g)));
     return templateOf(tpl, (r) => inside.has(r));
@@ -6953,7 +6948,7 @@ export class Session implements EditSession {
     const d = new Uint8Array(0x50 + body.length);
     let like = this.auxHeaders.get(type);
     if (like === undefined) {
-      like = this.doc.recs.find((r) => r.type === type)?.data.slice(0, 0x50) ?? null;
+      like = this.doc.recChunks.find((r) => r.type === type)?.data.slice(0, 0x50) ?? null;
       this.auxHeaders.set(type, like);
     }
     if (like) {
@@ -7246,8 +7241,8 @@ export class Session implements EditSession {
 
   /** The symbol definition new ones are cloned from: one at the top of the resource library, best one with no records attached and no geometry kept among its aux records. */
   private symbolTemplate(): { tpl: Rec | null; sibling: Rec } {
-    const lib = this.doc.recs.find((r) => r.type === 54);
-    const defs = this.doc.recs.filter((r) => r.type === 16);
+    const lib = this.doc.recChunks.find((r) => r.type === 54);
+    const defs = this.doc.recChunks.filter((r) => r.type === 16);
     if (!lib) throw new Error("this file has no resource library");
     const sibling = lib.children.find((c) => c.type === 16 || c.type === 92) ?? lib.children.at(-1);
     if (!sibling) throw new Error("the resource library has no end");
@@ -7260,7 +7255,7 @@ export class Session implements EditSession {
 
   /** A drawing's first symbol: an empty resource library among the root's document data, before its classes. */
   private addSymbolLibrary(): void {
-    const classes = this.doc.recs.find((r) => r.type === 57);
+    const classes = this.doc.recChunks.find((r) => r.type === 57);
     if (!classes) throw new Error("this file has no class list to put a resource library beside");
     const p = this.plan();
     p.insert(classes.index, this.instantiate(symbolLibraryTemplate(), classes.owner));
@@ -7768,7 +7763,7 @@ export class Session implements EditSession {
     if (!readClipboard(data, this.drawing).length) throw new Error("the symbol is empty");
     this.addClassesFor(data);
     // a new definition goes at the top level of the resource library, cloned from one already there
-    if (!this.doc.recs.some((r) => r.type === 54)) this.addSymbolLibrary();
+    if (!this.doc.recChunks.some((r) => r.type === 54)) this.addSymbolLibrary();
     const { tpl, sibling } = this.symbolTemplate();
     const shell = this.instantiate(tpl ? this.shellOf(tpl) : symbolDefinitionTemplate(), sibling.owner);
     const index = this.freshName();
@@ -7897,8 +7892,8 @@ export class Session implements EditSession {
   /** A 3D polygon's record of the drawing's up to its points, to make new ones with; the built-in one when it has none. */
   private poly3dHead(): Uint8Array {
     const tpl =
-      this.doc.recs.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS && r.data[POLY3D_CLOSED] === 1) ??
-      this.doc.recs.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS);
+      this.doc.recChunks.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS && r.data[POLY3D_CLOSED] === 1) ??
+      this.doc.recChunks.find((r) => r.type === POLY3D && r.data.length >= POLY3D_VERTS);
     return tpl ? tpl.data.slice(0, POLY3D_VERTS) : builtinPoly3dHead();
   }
 
@@ -8297,7 +8292,7 @@ export class Session implements EditSession {
     options: { loose?: boolean } = {},
   ): { id: string; ids: string[]; meshes: number; instances: number; lines: number; loci: number; flat: number; symbols: number[] } {
     // a drawing's first symbols need a resource library to go in
-    if (model.symbols.length && !this.doc.recs.some((r) => r.type === 54)) {
+    if (model.symbols.length && !this.doc.recChunks.some((r) => r.type === 54)) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.addMeshModel(layerId, model, classIndex, options);
@@ -8580,7 +8575,7 @@ export class Session implements EditSession {
   addMeshSymbols(defs: readonly MeshSymbolSpec[]): number[] {
     if (!defs.length) return [];
     // a drawing's first symbols need a resource library to go in
-    if (!this.doc.recs.some((r) => r.type === 54)) {
+    if (!this.doc.recChunks.some((r) => r.type === 54)) {
       return this.batch(() => {
         this.addSymbolLibrary();
         return this.addMeshSymbols(defs);
@@ -8696,8 +8691,8 @@ export class Session implements EditSession {
 
   canCreateSymbols(): boolean {
     try {
-      if (this.doc.recs.some((r) => r.type === 54)) this.symbolTemplate();
-      else if (!this.doc.recs.some((r) => r.type === 57)) return false;
+      if (this.doc.recChunks.some((r) => r.type === 54)) this.symbolTemplate();
+      else if (!this.doc.recChunks.some((r) => r.type === 57)) return false;
       this.template(SYMBOL_INSTANCE);
       return true;
     } catch {
@@ -8711,7 +8706,7 @@ export class Session implements EditSession {
    */
   private meshShell(): MeshShell {
     const plainFace = (r: Rec): Rec | undefined => objectChildren(r).find((c) => c.type === MESH_FACE && c.data.length >= FACE_CORNERS && u64(c.data, 0x10) === 0n);
-    const tpl = this.doc.recs.find((r) => r.type === MESH && r.data.length >= MESH_VERTS && r.children.at(-1)?.type === 0 && plainFace(r));
+    const tpl = this.doc.recChunks.find((r) => r.type === MESH && r.data.length >= MESH_VERTS && r.children.at(-1)?.type === 0 && plainFace(r));
     if (!tpl) return builtinMeshShell();
     return { head: tpl.data.slice(0, MESH_VERTS), face: plainFace(tpl)!.data.slice(0, FACE_CORNERS), term: tpl.children.at(-1)!.data.slice() };
   }
@@ -9222,7 +9217,7 @@ export class Session implements EditSession {
   private extrudeShell(): Template {
     const tdmd = (c: Rec): boolean => c.type === AUX_RECORD && c.data.length >= 0x54 && String.fromCharCode(...c.data.subarray(0x50, 0x54)) === "TDMD";
     const plain = (r: Rec): boolean => r.children.slice(0, auxCount(r)).every(tdmd);
-    const all = this.doc.recs.filter((r) => r.type === EXTRUDE && r.children.at(-1)?.type === 0);
+    const all = this.doc.recChunks.filter((r) => r.type === EXTRUDE && r.children.at(-1)?.type === 0);
     const bodiless = all.filter((r) => !r.children.some((c) => c.type === BODY));
     const tpl = bodiless.find(plain) ?? all.find(plain) ?? bodiless[0] ?? all[0];
     if (!tpl) return builtinExtrudeShell();

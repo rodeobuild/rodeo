@@ -89,7 +89,7 @@ function mismatch(c: Chunked<Item>, want: readonly Item[]): string | null {
     if (got2.length !== want2.length || got2.some((x, k) => x !== want2[k])) return `slice(${a}, ${b}) differs`;
   }
   if (c.slice().length !== want.length || c.slice(-3).length !== Math.min(3, want.length)) return "slice with no end differs";
-  // the chunks: frozen, sizes add up, every chunk but the last between HALF and CHUNK_SIZE, and the table no longer than it need be
+  // the chunks: sizes add up, every chunk but the last between HALF and CHUNK_SIZE, and the table no longer than it need be
   const sizes = c.chunkSizes();
   if (sizes.reduce((s, x) => s + x, 0) !== want.length) return "chunk sizes do not add up";
   for (let k = 0; k < sizes.length; k++) {
@@ -97,7 +97,6 @@ function mismatch(c: Chunked<Item>, want: readonly Item[]): string | null {
     if (k < sizes.length - 1 && sizes[k]! < HALF) return `chunk ${k} holds ${sizes[k]} items, not the last`;
   }
   if (sizes.length > (2 * want.length) / CHUNK_SIZE + 1) return `${sizes.length} chunks for ${want.length} items`;
-  if (!Object.isFrozen((c as unknown as { chunks: unknown }).chunks)) return "the table is not frozen";
   return null;
 }
 

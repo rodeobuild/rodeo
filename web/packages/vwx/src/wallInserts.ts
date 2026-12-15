@@ -658,7 +658,7 @@ export class WallInserts {
    */
   private breakSizes(): WallBreakSizes | null {
     if (this.sizes === undefined) {
-      const walls = this.host.doc.recs.filter((r) => r.type === WALL).map((r) => ({ data: r.data, components69: components69(r) }));
+      const walls = this.host.doc.recChunks.filter((r) => r.type === WALL).map((r) => ({ data: r.data, components69: components69(r) }));
       this.sizes = walls.length ? solveBreakSizes(walls) ?? fallbackBreakSizes(fileYear(this.host.doc.header), walls) : null;
     }
     return this.sizes;
@@ -740,7 +740,7 @@ export class WallInserts {
   private blockFor(n: number): Uint8Array | null {
     const sizes = this.breakSizes();
     if (!sizes) return null;
-    for (const r of this.host.doc.recs) {
+    for (const r of this.host.doc.recChunks) {
       if (r.type !== WALL || wallComponentCount(components69(r), sizes) !== n) continue;
       const b = readWallBreaks(r.data, n, sizes)?.breaks.find((x) => x.kind === 1);
       if (b) return r.data.slice(b.at, b.at + b.size);
@@ -751,7 +751,7 @@ export class WallInserts {
   /** A reference number no record uses at +0x1a, for a new insert's break to name it by. */
   private freshRef(): number {
     const used = new Set<number>();
-    for (const r of this.host.doc.recs) used.add(u16(r.data, 0x1a));
+    for (const r of this.host.doc.recChunks) used.add(u16(r.data, 0x1a));
     for (;;) {
       const n = this.host.freshName();
       if (!used.has(n)) return n;

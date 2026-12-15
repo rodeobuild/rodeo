@@ -14,6 +14,7 @@
 
 import type { Rec } from "./records.ts";
 import { changedSpan, type Span } from "./splice.ts";
+import { type ListOf, itemAt } from "./chunked.ts";
 import type { ObjectInfo } from "./types.ts";
 
 export interface Index {
@@ -35,7 +36,7 @@ export type AddObject = (info: ObjectInfo, rec: Rec | null, parts?: readonly Rec
 
 /** What the index is built from. */
 export interface IndexSource {
-  readonly recs: readonly Rec[];
+  readonly recs: ListOf<Rec>;
   readonly header: Uint8Array;
   /** whatever else the objects are read with: nothing is kept across a change of it */
   readonly context: number;
@@ -52,7 +53,7 @@ export interface IndexSource {
    * Where `to` (these records) can differ from `from`: outside [s, eb) of `from` and [s, ea) of `to` the records are
    * the same and hang where they hung. Null when not known.
    */
-  readonly changed?: (Span & { readonly from: readonly Rec[]; readonly to: readonly Rec[] }) | null;
+  readonly changed?: (Span & { readonly from: ListOf<Rec>; readonly to: ListOf<Rec> }) | null;
   /** what indexes an object directly on `layer`, with everything it holds, through `add` */
   visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec) => void;
 }
@@ -73,7 +74,7 @@ interface Layer {
 }
 
 interface Built {
-  readonly recs: readonly Rec[];
+  readonly recs: ListOf<Rec>;
   readonly header: Uint8Array;
   readonly context: number;
   readonly idx: Index;
@@ -225,9 +226,9 @@ export class ObjectIndex {
         const p = prev.layers[k];
         if (k !== at && p.start <= Math.max(eb - 1, s) && p.end >= s) return null;
       }
-      for (let i = s; i < eb; i++) if (before[i].type === SYMBOL_DEF || before[i].type === WORKSHEET) return null;
+      for (let i = s; i < eb; i++) if (itemAt(before, i)!.type === SYMBOL_DEF || itemAt(before, i)!.type === WORKSHEET) return null;
       for (let i = s; i < ea; i++) {
-        for (let r: Rec | null = after[i]; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
+        for (let r: Rec | null = itemAt(after, i)!; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
       }
     }
     const idx: Index = { byLayer: new Map(), objects: prev.idx.objects, recs: prev.idx.recs, classCounts: prev.idx.classCounts };
@@ -273,9 +274,9 @@ export class ObjectIndex {
         if (p.start <= q.end && q.start <= p.end) return null;
       }
     }
-    for (let i = s; i < eb; i++) if (before[i].type === SYMBOL_DEF || before[i].type === WORKSHEET) return null;
+    for (let i = s; i < eb; i++) if (itemAt(before, i)!.type === SYMBOL_DEF || itemAt(before, i)!.type === WORKSHEET) return null;
     for (let i = s; i < ea; i++) {
-      for (let r: Rec | null = after[i]; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
+      for (let r: Rec | null = itemAt(after, i)!; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
     }
     // the records outside the layers that the span reaches unchanged, the very same records: a name, a class or any
     // record between the layers is read by objects of every layer, so a change to one is built whole (as patch builds
@@ -319,12 +320,12 @@ export class ObjectIndex {
     const newLen = end - start + 1;
     const n = Math.min(oldLen, newLen);
     let i = 0;
-    while (i < n && before[p.start + i] === after[start + i]) i++;
+    while (i < n && itemAt(before, p.start + i)! === itemAt(after, start + i)!) i++;
     // the layer's own record changed (renamed, its settings): patchLayer works inside a layer's objects, so build whole
     if (i === 0) return null;
     if (i === oldLen && oldLen === newLen) return start === p.start ? p : { ...p, start, end };
     let j = 0;
-    while (j < n - i && before[p.end - j] === after[end - j]) j++;
+    while (j < n - i && itemAt(before, p.end - j)! === itemAt(after, end - j)!) j++;
     // the layer now as its records are: its runs are relative to its start, so moving the start moves nothing in them
     const moved: Layer = { ...p, start, end: p.end + (start - p.start) };
     return this.patchLayer(moved, l, src, idx, recheck, start + i, end - j + 1, newLen - oldLen, null);
@@ -374,7 +375,7 @@ export class ObjectIndex {
         else hi = mid;
       }
       // the last before s ends where it ended (a record put in after it could hang in it), and those after are past the change
-      const last = a > 0 ? src.recs[runs[3 * (a - 1)] + start] : null;
+      const last = a > 0 ? itemAt(src.recs, runs[3 * (a - 1)] + start)! : null;
       if ((!last || lastOf(last) === runs[3 * (a - 1) + 1] + start) && (tail === m || runs[3 * tail] + start + delta >= ea)) {
         kids = src.kidsIn(l.rec, last ? runs[3 * (a - 1) + 1] + start + 1 : start + 1, tail < m ? runs[3 * tail] + start + delta : Infinity, s);
       }
@@ -494,8 +495,8 @@ export class ObjectIndex {
 function gapsKept(
   was: readonly { readonly start: number; readonly end: number }[],
   now: readonly { readonly start: number; readonly end: number }[],
-  before: readonly Rec[],
-  after: readonly Rec[],
+  before: ListOf<Rec>,
+  after: ListOf<Rec>,
   s: number,
   eb: number,
   ea: number,
@@ -512,7 +513,7 @@ function gapsKept(
     const reached = (b0 < eb && s < b1) || (a0 < ea && s < a1);
     if (!reached) continue;
     if (b1 - b0 !== a1 - a0) return false;
-    for (let i = 0; i < b1 - b0; i++) if (before[b0 + i] !== after[a0 + i]) return false;
+    for (let i = 0; i < b1 - b0; i++) if (itemAt(before, b0 + i)! !== itemAt(after, a0 + i)!) return false;
   }
   return true;
 }
