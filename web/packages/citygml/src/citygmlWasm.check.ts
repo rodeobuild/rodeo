@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join, relative } from "node:path";
-import { differ, NO_WASM, type MeshModel } from "@rodeo.build/format";
+import { differ, NO_WASM, type MeshModel, faceCount } from "@rodeo.build/format";
 import { parseCityGml as parseCityGmlTs } from "./read.ts";
 import { parseCityGml } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -49,7 +49,7 @@ function compare(text: string, label: string): void {
   if (got) {
     outcome.models++;
     outcome.parts += got.parts.length;
-    outcome.faces += got.parts.reduce((n, p) => n + p.faces.length, 0);
+    outcome.faces += got.parts.reduce((n, p) => n + faceCount(p), 0);
     outcome.points += got.tree?.top.points?.length ?? 0;
     outcome.lines += got.tree?.top.lines?.length ?? 0;
     outcome.skipped += Object.values(got.skipped).reduce((n, c) => n + c, 0);
