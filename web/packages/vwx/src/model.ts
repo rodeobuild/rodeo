@@ -2518,10 +2518,16 @@ export class Model implements VwxDocument {
     includeHiddenClasses?: boolean;
     pageSize?: { width: number; height: number };
     title?: string;
+    /** the gate: the module answers only from an object index it has built or can patch (no copy yet means none) */
+    warmOnly?: boolean;
   }): { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] } | null {
     if (this.openDef !== null || this.openAnno !== null) return null;
     const units = this.info.units;
     if (typeof units !== "string") return null;
+    // A drawing with no copy open has no index in the module, so the gate turns it away: opening the copy (the whole
+    // records in) for that cost the unwarmed export 40 to 110% more than the TypeScript's (2026-12-15, the small sheet
+    // 12.7 against 9.1 ms, a 1.3 MB sample 156 against 72)
+    if (opts.warmOnly === true && !this.mirror) return null;
     const held = this.heldMirror();
     if (!held) return null;
     const out = held.read(EXPORT_PDF_OP, [held.id, units, opts] as never);
@@ -2555,6 +2561,8 @@ export class Model implements VwxDocument {
     if (this.openDef !== null || this.openAnno !== null) return undefined;
     const units = this.info.units;
     if (typeof units !== "string") return undefined;
+    // no copy open, no index in the module for warmOnly to find (see exportPdfHeld): the copy is not opened for it
+    if (warmOnly && !this.mirror) return undefined;
     const held = this.heldMirror();
     if (!held) return undefined;
     const out = held.read(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly] as never);
