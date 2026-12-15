@@ -4,6 +4,7 @@
 // a worker, Node, Deno or Bun. Its readers are also in Rust (allplan.wasm, see wasm.ts): once a program hands the module over
 // they run there, with the same results.
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { allplanSpec } from "./info.ts";
@@ -19,7 +20,7 @@ export { wasm } from "./wasm.ts";
 /** A drawing file as its MeshFile (parseAllplan), in allplan.wasm when `wasm` has the module, else in TypeScript. */
 export function parseAllplan(bytes: Uint8Array, colours?: ColourTable): MeshFile {
   const r = wasm.call(0, [bytes, colours ?? null]);
-  return r === NO_WASM ? parseAllplanTs(bytes, colours) : (r as MeshFile);
+  return r === NO_WASM ? parseAllplanTs(bytes, colours) : (flatWasmModel(r as MeshFile));
 }
 
 /** A drawing file's bodies, macros, lines, arcs and texts (readAllplan), in allplan.wasm when `wasm` has the module. */

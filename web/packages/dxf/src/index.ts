@@ -2,7 +2,7 @@
 // the editor places (in the file's own units, with its layers, blocks, xrefs and pictures), and writes a drawing (a VwxDocument)
 // as ASCII DXF in the version asked for, Release 12 by default. The readers and writers below are its functions by their own names.
 
-import { NO_WASM, type FormatLib } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib, flatWasmModel } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { dxfSpec } from "./info.ts";
 import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfSource, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefDef, type XrefSource } from "./read.ts";
@@ -115,7 +115,7 @@ export function parseDxfWasm(text: string | Iterable<string> | Uint8Array, xrefs
   const files = typeof text === "string" || text instanceof Uint8Array ? xrefFilesOf(xrefs, ["dxf"]) : null;
   if (!files) return NO_WASM;
   const d = wasm.call(7, [text, images, files]);
-  return d === NO_WASM ? NO_WASM : drawingFromWasm(d);
+  return d === NO_WASM ? NO_WASM : flatWasmModel(drawingFromWasm(d));
 }
 
 /**

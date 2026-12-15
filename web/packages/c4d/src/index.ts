@@ -3,6 +3,7 @@
 // runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust (c4d.wasm), which reads the same
 // scene faster once handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { c4dSpec } from "./info.ts";
@@ -16,7 +17,7 @@ export * from "./read.ts";
 /** The scene as a MeshFile of its parts: read in c4d.wasm when `wasm` has the module, else in TypeScript; the same either way. */
 export function readC4d(bytes: Uint8Array, name: string): MeshFile {
   const file = wasm.call(0, [bytes, name]);
-  return file === NO_WASM ? readC4dTs(bytes, name) : (file as MeshFile);
+  return file === NO_WASM ? readC4dTs(bytes, name) : (flatWasmModel(file as MeshFile));
 }
 
 /** The header of a Cinema 4D file, or null: read in c4d.wasm when `wasm` has the module, else in TypeScript. */

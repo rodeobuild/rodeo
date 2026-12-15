@@ -3,6 +3,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust
 // (obj.wasm), which reads the same model once handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { decodeText, NO_WASM, type FormatLib, type MeshModel } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { parseObj as parseObjTs, parseObjZip as parseObjZipTs, readObj as readObjTs, type ObjRead } from "./read.ts";
@@ -18,7 +19,7 @@ export { exportObj, exportObjFile, exportObjParts, objFiles, type ObjMesh, type 
 /** The model of an OBJ text: read in obj.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function parseObj(text: string, files?: ReadonlyMap<string, Uint8Array>, objName?: string): MeshModel {
   const model = wasm.call(0, [text, files, objName]);
-  return model === NO_WASM ? parseObjTs(text, files, objName) : (model as MeshModel);
+  return model === NO_WASM ? parseObjTs(text, files, objName) : (flatWasmModel(model as MeshModel));
 }
 
 /** parseObj, also giving how many materials the `.mtl` libraries held. */
@@ -30,7 +31,7 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
 /** An OBJ zip (the .obj with its .mtl and images), read as parseObj reads one. */
 export function parseObjZip(bytes: Uint8Array): MeshModel {
   const model = wasm.call(2, [bytes]);
-  return model === NO_WASM ? parseObjZipTs(bytes) : (model as MeshModel);
+  return model === NO_WASM ? parseObjZipTs(bytes) : (flatWasmModel(model as MeshModel));
 }
 
 /**

@@ -2,6 +2,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust
 // (rvm.wasm), which reads the same model faster once handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { rvmSpec } from "./info.ts";
@@ -19,7 +20,7 @@ export type { RvmGroup } from "./read.ts";
  */
 export function readRvm(bytes: Uint8Array, name: string, att?: Uint8Array | string): MeshFile {
   const model = wasm.call(0, [bytes, name, att]);
-  return model === NO_WASM ? readRvmTs(bytes, name, att) : (model as MeshFile);
+  return model === NO_WASM ? readRvmTs(bytes, name, att) : (flatWasmModel(model as MeshFile));
 }
 
 /** The attribute groups of an .att file's text, by group name: in rvm.wasm when `wasm` has the module, else in TypeScript. */

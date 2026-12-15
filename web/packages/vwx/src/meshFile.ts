@@ -4,7 +4,7 @@
 // origin), treeTop typed for these shapes, and countOf (what a reader left out, counted in words). No DOM.
 
 import type { NewShape } from "./types.ts";
-import { treeTop as kitTreeTop, facesOf } from "@rodeo.build/format";
+import { treeTop as kitTreeTop } from "@rodeo.build/format";
 
 /** Millimetres in a point. */
 const MM_PER_POINT = 25.4 / 72;

@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/ms3d",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read MilkShape 3D .ms3d models with their materials and textures. No DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -24,8 +24,8 @@
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.0",
-    "@rodeo.build/format": "0.1.0"
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/format": "0.2.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

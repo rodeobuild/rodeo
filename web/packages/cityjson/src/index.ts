@@ -2,6 +2,7 @@
 // surface kind, in metres, with textures.
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { type FormatLib, type MeshModel, type MeshPart, NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { cityjsonSpec } from "./info.ts";
@@ -101,7 +102,7 @@ export function parseCityJsonFlat(text: string): MeshModel | typeof NO_WASM {
 /** The module's model by operation 2 (each part an object), or NO_WASM: a probe, for the checks. */
 export function parseCityJsonWasm(text: string): MeshModel | typeof NO_WASM {
   const m = wasm.call(2, [text], { oneBuffer: true });
-  return m === NO_WASM ? m : rowsOf(m as MeshModel);
+  return m === NO_WASM ? m : rowsOf(flatWasmModel(m as MeshModel));
 }
 
 /** operation 4's answer made into a CityJsonRead: the flat lists (or { model } with a tree) and the stats. */

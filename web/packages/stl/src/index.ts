@@ -2,6 +2,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust
 // (stl.wasm), which reads the same model faster once handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib, type MeshModel } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { stlSpec } from "./info.ts";
@@ -22,7 +23,7 @@ export { exportStlAscii, exportStlAsciiParts, exportStlBinary, stlMeshes, stlTri
 export function parseStl(bytes: Uint8Array, name: string): MeshModel {
   if (bytes.length >= 84 && 84 + 50 * new DataView(bytes.buffer, bytes.byteOffset, 84).getUint32(80, true) === bytes.length) return parseStlTs(bytes, name);
   const model = wasm.call(0, [bytes, name]);
-  return model === NO_WASM ? parseStlTs(bytes, name) : (model as MeshModel);
+  return model === NO_WASM ? parseStlTs(bytes, name) : (flatWasmModel(model as MeshModel));
 }
 
 /**

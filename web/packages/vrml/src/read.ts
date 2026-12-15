@@ -13,7 +13,7 @@
 
 
 import { child, crc32, deflate, gunzip, parseXml, pictureOf, type XmlNode } from "@rodeo.build/codecs";
-import { decodeLatin1, type MeshModel, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode, facesOf, type MeshPartDraft, flatPart } from "@rodeo.build/format";
+import { decodeLatin1, type MeshModel, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode, facesOf, type MeshPartDraft, flatPart, flatFaces } from "@rodeo.build/format";
 
 /** A 4 × 4 matrix, row-major, applied to a column vector: p' = M · p. */
 type M4 = number[];
@@ -1346,7 +1346,7 @@ class Build {
         return name;
       };
       const top: MeshTreeNode = {
-        parts: parts.map((q) => ({ ...q, faces: facesOf(q).map(turn) })),
+        parts: parts.map((q) => ({ ...q, ...flatFaces(facesOf(q).map(turn)) })),
         groups: [],
         instances: [],
         lines: this.lines.map((l) => ({ points: turn(l.points), closed: false, tag: tagOf("Lines", l.rgb) })),

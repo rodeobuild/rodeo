@@ -3,6 +3,7 @@
 // browser, a worker, Node, Deno or Bun. Its reader is also in Rust (maya.wasm), which reads the same model faster
 // once handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { mayaSpec } from "./info.ts";
@@ -19,7 +20,7 @@ export * from "./read.ts";
 /** The scene as a MeshFile of its parts, read from either form by its first bytes: in maya.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function parseMaya(bytes: Uint8Array, name: string): MeshFile {
   const model = wasm.call(0, [bytes, name]);
-  return model === NO_WASM ? parseMayaTs(bytes, name) : (model as MeshFile);
+  return model === NO_WASM ? parseMayaTs(bytes, name) : (flatWasmModel(model as MeshFile));
 }
 
 /**
@@ -44,7 +45,7 @@ export function mayaSceneRouted(bytes: Uint8Array): boolean {
 /** The scene a Maya file holds (ASCII or binary), before any geometry is worked out: read in maya.wasm (sent flat, made into the scene by mayaFlat.ts) when mayaSceneRouted, else in TypeScript; the same scene either way. */
 export function mayaSceneOf(bytes: Uint8Array, name: string): MayaScene {
   const flat = mayaSceneRouted(bytes) ? wasm.call(1, [bytes, name]) : NO_WASM;
-  return flat === NO_WASM ? mayaSceneOfTs(bytes, name) : sceneOfFlat(flat as FlatScene);
+  return flat === NO_WASM ? mayaSceneOfTs(bytes, name) : flatWasmModel(sceneOfFlat(flat as FlatScene));
 }
 
 /** The format with its reader: the scene as a MeshFile of its parts, read from either form by its first bytes. */

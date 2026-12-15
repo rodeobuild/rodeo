@@ -2,6 +2,7 @@
 // items, colours, base materials, textures and beam lattices; written as core 1.x in millimetres.
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib, type MeshModel } from "@rodeo.build/format";
 import { threemfSpec } from "./info.ts";
 import { parse3mf as parse3mfTs } from "./read.ts";
@@ -15,7 +16,7 @@ export { export3mf } from "./write.ts";
 /** A 3MF file's build: read in 3mf.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function parse3mf(bytes: Uint8Array): MeshModel {
   const model = wasm.call(0, [bytes]);
-  return model === NO_WASM ? parse3mfTs(bytes) : (model as MeshModel);
+  return model === NO_WASM ? parse3mfTs(bytes) : (flatWasmModel(model as MeshModel));
 }
 
 /** The format with its reader (a MeshModel of the build, in the file's unit) and writer (a 3MF package from a Model3D). */

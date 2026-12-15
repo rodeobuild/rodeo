@@ -759,7 +759,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     // `parts` is empty, as for every tree: every reader of a glTF takes the tree when there is one (meshImport, tiles3d, the converter).
     const tags = [...lineTags].map(([name, color]) => ({ name, ...(color ? { color } : {}) }));
     const top: MeshTreeNode = {
-      parts: topParts.map((part) => ({ ...part, faces: facesOf(part).map(turnPoints) })),
+      parts: topParts.map((part) => ({ ...part, ...flatFaces(facesOf(part).map(turnPoints)) })),
       groups: [],
       instances,
       ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turnPoints(l.points) })) } : {}),

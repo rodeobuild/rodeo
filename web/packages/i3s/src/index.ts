@@ -3,6 +3,7 @@
 // (@rodeo.build/3dtiles). No DOM and no Node APIs. Its reader is also in Rust (i3s.wasm), which reads the same package once
 // handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { i3sSpec } from "./info.ts";
@@ -15,7 +16,7 @@ export { wasm } from "./wasm.ts";
 /** A Scene Layer Package as a MeshFile, read in i3s.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function readI3s(bytes: Uint8Array, name: string): MeshFile {
   const model = wasm.call(0, [bytes, name]);
-  return model === NO_WASM ? readI3sTs(bytes, name) : (model as MeshFile);
+  return model === NO_WASM ? readI3sTs(bytes, name) : (flatWasmModel(model as MeshFile));
 }
 
 /** I3S: read to a mesh of the layer's nodes. Nothing is written. */

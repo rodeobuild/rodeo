@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/dwf",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "description": "Read Autodesk DWF 6 and DWFx sheets, their 2D drawings (W2D streams and XPS pages), into the same drawing model as DXF: one layout per sheet. No DOM, no Node APIs.",
   "license": "AGPL-3.0-only",
   "type": "module",
@@ -29,10 +29,10 @@
     "NOTICES.md"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.0",
-    "@rodeo.build/dxf": "0.1.1",
-    "@rodeo.build/format": "0.1.0",
-    "@rodeo.build/vwx": "0.2.0"
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/dxf": "0.1.2",
+    "@rodeo.build/format": "0.2.0",
+    "@rodeo.build/vwx": "0.2.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {

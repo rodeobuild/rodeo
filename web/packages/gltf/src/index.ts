@@ -3,6 +3,7 @@
 // a binary glTF (.glb) from the drawing's 3D model. No DOM and no Node APIs: it runs the same in a browser, a worker,
 // Node, Deno or Bun.
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib, type MeshModel } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { gltfSpec } from "./info.ts";
@@ -22,7 +23,7 @@ export { wasm } from "./wasm.ts";
  */
 export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>, facesOnly = false): MeshModel {
   const model = wasm.call(0, [bytes, files ?? null, facesOnly]);
-  return model === NO_WASM ? parseGltfTs(bytes, files, facesOnly) : (model as MeshModel);
+  return model === NO_WASM ? parseGltfTs(bytes, files, facesOnly) : (flatWasmModel(model as MeshModel));
 }
 
 /** The meshopt decoders (meshopt.ts), read in gltf.wasm once `wasm` has the module, else in TypeScript; the same bytes either way. */

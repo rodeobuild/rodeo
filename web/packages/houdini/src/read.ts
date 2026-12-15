@@ -26,7 +26,7 @@
 // read from the file is never a reservation (lists grow as they are read, and a run of polygons or group members is kept
 // as runs, not one entry per primitive); corner totals are capped; sizes, widths and counts are whole numbers.
 
-import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt, facesOf, type MeshPartDraft, flatPart } from "@rodeo.build/format";
+import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt, facesOf, type MeshPartDraft, flatPart, flatFaces } from "@rodeo.build/format";
 import { gunzip } from "@rodeo.build/codecs";
 
 /** A value in the tree: a flat key-and-value list, an object map, a number list, a string, a boolean or null. */
@@ -1134,7 +1134,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
     }
     return o;
   };
-  const turned = out.map((p) => ({ ...p, faces: facesOf(p).map(turn) }));
+  const turned = out.map((p) => ({ ...p, ...flatFaces(facesOf(p).map(turn)) }));
   const result: MeshModel = {
     parts: [],
     tree: { symbols: [], top: { parts: turned, groups: [], instances: [], ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turn(l.points) })) } : {}), ...(loose.length ? { points: loose.map((q) => ({ at: turn(q.at), ...(q.tag ? { tag: q.tag } : {}) })) } : {}) } },

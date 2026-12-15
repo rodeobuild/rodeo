@@ -16,6 +16,7 @@
 
 import type { MeshFile, MeshTreeGroup, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
+import { flatFaces } from "@rodeo.build/format";
 import type { Occt, OcctLoader, OcctMesh, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { unzip } from "@rodeo.build/codecs";
 import { documentOf, rgbOf, type Obj, type Rgb, type View } from "./document.ts";
@@ -200,7 +201,7 @@ function bodyHasShape(members: Map<string, () => Uint8Array>, body: Obj | undefi
 function movedBy(parts: MeshPart[], m: readonly number[]): MeshPart[] {
   return parts.map((p) => ({
     ...p,
-    faces: facesOf(p).map((f) => {
+    ...flatFaces(facesOf(p).map((f) => {
       const out = new Array<number>(f.length);
       for (let i = 0; i < f.length; i += 3) {
         const [x, y, z] = [f[i] ?? 0, f[i + 1] ?? 0, f[i + 2] ?? 0];
@@ -209,7 +210,7 @@ function movedBy(parts: MeshPart[], m: readonly number[]): MeshPart[] {
         out[i + 2] = (m[8] ?? 0) * x + (m[9] ?? 0) * y + (m[10] ?? 1) * z + (m[11] ?? 0);
       }
       return out;
-    }),
+    })),
   }));
 }
 
