@@ -718,6 +718,11 @@ pub fn wall_frame_of(e: &Value) -> Option<WallFrame> {
 
 /// openingBoxIn: the box a door or window stands in, in its wall's frame, from the faces' corners within the thickness.
 pub fn opening_box_in(frame: &WallFrame, faces: &[Vec<f64>]) -> Option<WallBox> {
+    opening_box_in_faces(frame, faces.iter().map(|f| f.as_slice()))
+}
+
+/// openingBoxIn for faces given as slices (a flat body's faces, or one array a face).
+pub fn opening_box_in_faces<'a>(frame: &WallFrame, faces: impl Iterator<Item = &'a [f64]>) -> Option<WallBox> {
     let (mut a0, mut a1, mut z0, mut z1) = (f64::INFINITY, f64::NEG_INFINITY, f64::INFINITY, f64::NEG_INFINITY);
     for f in faces {
         let at = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
@@ -769,6 +774,16 @@ pub fn outline_in(frame: &WallFrame, corners: &[Vec3]) -> WallBox {
 /// triangulate: each face fanned from its first corner, nine numbers a triangle. A face whose length isn't a whole
 /// number of corners is left out (the TypeScript pushed undefined for its missing numbers).
 pub fn triangulate(faces: &[Vec<f64>]) -> Vec<f64> {
+    triangulate_faces(faces.iter().map(|f| f.as_slice()))
+}
+
+/// The faces of a body held flat: face i is `xyz[starts[i]..starts[i + 1]]`, so `starts` has one more entry than there are faces.
+pub fn face_slices<'a>(xyz: &'a [f64], starts: &'a [u32]) -> impl Iterator<Item = &'a [f64]> + 'a {
+    starts.windows(2).map(move |w| &xyz[w[0] as usize..w[1] as usize])
+}
+
+/// triangulate for faces given as slices (a flat body's, or one array a face).
+pub fn triangulate_faces<'a>(faces: impl Iterator<Item = &'a [f64]>) -> Vec<f64> {
     let mut out = Vec::new();
     for f in faces {
         if f.len() % 3 != 0 {

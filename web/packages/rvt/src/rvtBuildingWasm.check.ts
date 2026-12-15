@@ -348,7 +348,7 @@ for (let round = 0; round < rounds; round++) {
   // probe 76: cutVoids on made-up entities, slabs and bodies, the hosts keyed by entity index
   const ents = read.model.entities;
   const slabs = Array.from({ length: randInt(r, 0, 3) }, () => ({ outline: polygon(r, 40).map(([x, y]) => ({ x, y })), bottom: coord(r, 5), thickness: Math.abs(coord(r, 1)) + 0.1 })) as unknown as Slab[];
-  const objects = Array.from({ length: randInt(r, 0, 3) }, () => ({ bodies: Array.from({ length: randInt(r, 1, 2) }, () => ({ faces: Array.from({ length: randInt(r, 1, 3) }, () => Array.from({ length: 9 }, () => coord(r, 20))) })) })) as unknown as BuildingObject[];
+  const objects = Array.from({ length: randInt(r, 0, 3) }, () => ({ bodies: Array.from({ length: randInt(r, 1, 2) }, () => ({ ...flatFaces(Array.from({ length: randInt(r, 1, 3) }, () => Array.from({ length: 9 }, () => coord(r, 20)))) })) })) as unknown as BuildingObject[];
   // a host's entry names a slab or object that exists (an index past the end is the TypeScript's TypeError, not the module's)
   const keyed = (n: number): Map<number, number> => new Map(n ? Array.from({ length: randInt(r, 0, 4) }, () => [randInt(r, 0, ents.length), randInt(r, 0, n - 1)] as [number, number]) : []);
   const slabOf = keyed(slabs.length);

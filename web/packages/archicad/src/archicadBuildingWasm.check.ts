@@ -627,7 +627,7 @@ function checkWalls(label: string, attrs: any, walls: readonly any[], classes: u
   wallsStats.moduleCopies += stage.moduleCopyWalls.size;
   const parts: [string, unknown, unknown][] = [
     ["walls", rs.walls, stage.walls],
-    ["objects", rs.objects, objects],
+    ["objects", (rs.objects as { bodies?: unknown }[]).map((o) => (Array.isArray(o.bodies) ? { ...o, bodies: o.bodies.map(flatOf) } : o)), objects],
     ["hosts", [...rs.hosts], [...stage.hosts].map(([g, h]) => [g, stripAlong(h)])],
     ["moduleCopyWalls", rs.moduleCopyWalls, [...stage.moduleCopyWalls]],
     ["categories", rs.state.categories, setup.categories],

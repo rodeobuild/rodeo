@@ -14,7 +14,7 @@
 // building in 3D.
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import { bodyOfFaces, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type Material, type Opening, type Property, type PropertySets, type Rgb, type Room, type Slab, type Wall } from "@rodeo.build/vwx/building";
+import { type Body, type BuildingModel, type BuildingObject, type Category, type Component, type Material, type Opening, type Property, type PropertySets, type Rgb, type Room, type Slab, type Wall } from "@rodeo.build/vwx/building";
 import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "@rodeo.build/gltf";
@@ -148,19 +148,8 @@ export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile,
  */
 export function revitBuildingWasm(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel | typeof NO_WASM {
   const first = wasm.call(70, [read, fileName, grids ?? null, levels ?? null, ifc ? null : "", csgLimit()]);
-  if (first === NO_WASM || !(first as { needIfc?: boolean }).needIfc) return flatModelBodies(first);
-  return ifc ? flatModelBodies(wasm.call(65, [ifc()])) : NO_WASM;
-}
-
-/**
- * A model the module answered, its bodies' faces (one array a face, as the module's wire gives them) made flat, each body's
- * keys in the same order as the TypeScript's (xyz and starts where faces stood). Until op 70 answers flat itself.
- */
-function flatModelBodies(v: unknown): BuildingModel | typeof NO_WASM {
-  if (v === NO_WASM || !v || typeof v !== "object") return v as typeof NO_WASM;
-  const m = v as { openings?: { bodies?: unknown[] }[]; objects?: { bodies?: unknown[] }[] };
-  for (const el of [...(m.openings ?? []), ...(m.objects ?? [])]) if (Array.isArray(el.bodies)) el.bodies = el.bodies.map((b) => bodyOfFaces(b as { faces: number[][] }));
-  return v as BuildingModel;
+  if (first === NO_WASM || !(first as { needIfc?: boolean }).needIfc) return first as BuildingModel | typeof NO_WASM;
+  return ifc ? (wasm.call(65, [ifc()]) as BuildingModel | typeof NO_WASM) : NO_WASM;
 }
 
 /** revitBuilding in TypeScript (what the module's op 70 is checked against). */
