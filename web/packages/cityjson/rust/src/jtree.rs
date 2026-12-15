@@ -17,19 +17,40 @@ use rodeo_format::json::J as Json;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
-/// A string: bytes of the text, or (pooled) of the doc's pool, where a string with an escape is written out.
+/// A string: bytes of the text, or (pooled) of the doc's pool, where a string with an escape is written out. The top
+/// bit of `len` marks a pooled string, so a string takes 8 bytes and a node 12 (not 16, which an f64 payload forces).
 #[derive(Clone, Copy)]
 struct S {
     at: u32,
     len: u32,
-    pooled: bool,
+}
+
+const POOLED: u32 = 1 << 31;
+
+impl S {
+    fn new(at: u32, len: u32, pooled: bool) -> S {
+        S { at, len: if pooled { len | POOLED } else { len } }
+    }
+    fn n(self) -> usize {
+        (self.len & !POOLED) as usize
+    }
+    fn pooled(self) -> bool {
+        self.len & POOLED != 0
+    }
+}
+
+/// A number's two halves (low, high), see N::Num.
+fn num_node(f: f64) -> N {
+    let b = f.to_bits();
+    N::Num(b as u32, (b >> 32) as u32)
 }
 
 #[derive(Clone, Copy)]
 enum N {
     Null,
     Bool(bool),
-    Num(f64),
+    /// an f64 as its low and high 32 bits
+    Num(u32, u32),
     Str(S),
     /// items nodes[at..at + len]
     Arr(u32, u32),
@@ -224,8 +245,8 @@ impl<'t> Doc<'t> {
     }
 
     fn units(&self, s: S) -> &[u8] {
-        let (at, len) = (s.at as usize, s.len as usize);
-        if s.pooled {
+        let (at, len) = (s.at as usize, s.n());
+        if s.pooled() {
             &self.pool[at..at + len]
         } else {
             &self.text[at..at + len]
@@ -273,7 +294,7 @@ impl<'a> J<'a> {
         match self.n {
             N::Null => V::Null,
             N::Bool(b) => V::Bool(b),
-            N::Num(n) => V::Num(n),
+            N::Num(lo, hi) => V::Num(f64::from_bits(lo as u64 | (hi as u64) << 32)),
             N::Str(s) => V::Str(d.units(s)),
             N::Arr(at, len) => V::Arr(Items { d, s: &d.nodes[at as usize..(at + len) as usize] }),
             N::Obj(at, len) => V::Obj(Ents { d, s: &d.ents[at as usize..(at + len) as usize] }),
@@ -293,8 +314,8 @@ impl<'a> J<'a> {
     }
 
     pub fn num(self) -> Option<f64> {
-        if let N::Num(n) = self.n {
-            Some(n)
+        if let N::Num(lo, hi) = self.n {
+            Some(f64::from_bits(lo as u64 | (hi as u64) << 32))
         } else {
             None
         }
@@ -388,7 +409,7 @@ impl<'a> Ents<'a> {
     pub fn member(self, key: &str) -> Option<J<'a>> {
         let k = key.as_bytes();
         for &(s, n) in self.s {
-            if s.len as usize == k.len() && self.d.units(s) == k {
+            if s.n() == k.len() && self.d.units(s) == k {
                 return Some(J { d: self.d, n });
             }
         }
@@ -517,7 +538,7 @@ impl Parser<'_, '_> {
         let digits = &lit[neg as usize..];
         if digits.len() <= 15 && digits.iter().all(|c| c.is_ascii_digit()) {
             let n = digits.iter().fold(0u64, |a, &c| a * 10 + (c - 0x30) as u64) as f64;
-            return Some(N::Num(if neg { -n } else { n }));
+            return Some(num_node(if neg { -n } else { n }));
         }
         // the literal is ASCII: a stack buffer holds it unless it is very long
         let mut small = [0u8; 64];
@@ -527,7 +548,7 @@ impl Parser<'_, '_> {
         } else {
             std::str::from_utf8(lit).ok()?
         };
-        ascii.parse::<f64>().ok().map(N::Num)
+        ascii.parse::<f64>().ok().map(num_node)
     }
 
     fn hex4(&mut self) -> Option<u16> {
@@ -557,7 +578,7 @@ impl Parser<'_, '_> {
         }
         if j < self.end && text[j] == 0x22 {
             self.i = j + 1;
-            return Some(S { at: first as u32, len: (j - first) as u32, pooled: false });
+            return Some(S::new(first as u32, (j - first) as u32, false));
         }
         // an escape (or a control character, or the end): written out from the start
         let at = self.d.pool.len();
@@ -581,7 +602,7 @@ impl Parser<'_, '_> {
                 0x22 => {
                     flush_high(&mut self.d.pool, &mut high);
                     self.i += 1;
-                    return Some(S { at: at as u32, len: (self.d.pool.len() - at) as u32, pooled: true });
+                    return Some(S::new(at as u32, (self.d.pool.len() - at) as u32, true));
                 }
                 0x5c => {
                     let e = self.at(self.i + 1)?;
@@ -663,7 +684,7 @@ impl Parser<'_, '_> {
             let found = {
                 let d: &Doc = self.d;
                 let key = d.units(k);
-                let scan = |es: &[(S, N)]| es.iter().position(|&(s, _)| s.len == k.len && d.units(s) == key);
+                let scan = |es: &[(S, N)]| es.iter().position(|&(s, _)| s.n() == k.n() && d.units(s) == key);
                 if count < 16 {
                     scan(&self.estack[base..])
                 } else {
