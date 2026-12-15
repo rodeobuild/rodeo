@@ -60,11 +60,23 @@ export function flatUvs(uvs: readonly ArrayLike<number>[], starts: Uint32Array):
 
 /** A reader's part (its faces and places one array each) made flat: the same numbers, with the rest of the part as it is. */
 export function flatPart(p: MeshPartDraft): MeshPart {
-  const { faces, uvs, ...rest } = p;
-  const f = flatFaces(faces);
-  if (uvs === undefined) return { ...rest, ...f };
-  const u = flatUvs(uvs, f.starts);
-  return { ...rest, ...f, uvs: u.uvs, ...(u.uvStarts ? { uvStarts: u.uvStarts } : {}) };
+  // the keys keep the draft's order: faces becomes xyz and starts where it stood, uvs likewise (the order the TypeScript
+  // readers always gave, and the one the wasm modules write, which the checks compare to the bit)
+  const f = flatFaces(p.faces);
+  const u = p.uvs === undefined ? undefined : flatUvs(p.uvs, f.starts);
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(p)) {
+    if (k === "faces") {
+      out.xyz = f.xyz;
+      out.starts = f.starts;
+    } else if (k === "uvs") {
+      if (u) {
+        out.uvs = u.uvs;
+        if (u.uvStarts) out.uvStarts = u.uvStarts;
+      }
+    } else out[k] = (p as unknown as Record<string, unknown>)[k];
+  }
+  return out as unknown as MeshPart;
 }
 
 /** How many faces. */
