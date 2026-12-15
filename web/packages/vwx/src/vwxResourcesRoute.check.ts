@@ -17,6 +17,7 @@ const ROOT = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch
 const STRIDE = Math.max(1, Number(process.env.VWX_STRIDE ?? 1));
 const RESOURCES = [1110, 1121];
 const FORMAT_DEFS = 1122;
+const RECORD_FORMATS = 1123;
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not load");
@@ -33,6 +34,7 @@ function files(dir: string, out: string[] = []): string[] {
 let drawings = 0;
 let handedResources = 0;
 let handedFormats = 0;
+let handedLists = 0;
 let nonAscii = 0;
 let resourceCount = 0;
 let formatCount = 0;
@@ -69,15 +71,18 @@ for (const file of picked) {
   const heldFirst = m.heldFirst;
   m.heldFirst = function (op: number, args: (id: number) => unknown[]) {
     const out = heldFirst.call(this, op, args);
-    if (RESOURCES.includes(op) || op === FORMAT_DEFS) answered.set(op, out);
+    if (RESOURCES.includes(op) || op === FORMAT_DEFS || op === RECORD_FORMATS) answered.set(op, out);
     return out;
   };
   m.resourceList = null;
   m.formatDefs = null;
   m.formatDefKept.clear();
+  m.formatList = null;
   const routed = m.resources();
   const routedFormats = formatIndexes.map((i) => m.formatDef(i));
+  const routedList = m.recordFormats();
   m.heldFirst = heldFirst;
+  if (answered.get(RECORD_FORMATS) === null || answered.get(RECORD_FORMATS) === undefined) handedLists++;
   const usedModule = RESOURCES.some((op) => answered.get(op) !== null && answered.get(op) !== undefined);
   if (!usedModule) handedResources++;
   if (answered.get(FORMAT_DEFS) === null || answered.get(FORMAT_DEFS) === undefined) handedFormats++;
@@ -88,8 +93,11 @@ for (const file of picked) {
   m.resourceList = null;
   m.formatDefs = null;
   m.formatDefKept.clear();
+  m.formatList = null;
   const ts = m.resources();
   const tsFormats = formatIndexes.map((i) => m.formatDef(i));
+  const tsList = m.recordFormats();
+  m.formatList = null;
   m.mirror = mirror;
   m.resourceList = null;
   m.formatDefs = null;
@@ -102,6 +110,11 @@ for (const file of picked) {
     differs++;
     if (differs <= 10) console.log(`DIFFERS resources ${name}: ${d}`);
   }
+  const l = differ(routedList, tsList);
+  if (l) {
+    differs++;
+    if (differs <= 10) console.log(`DIFFERS recordFormats ${name}: ${l}`);
+  }
   routedFormats.forEach((r: unknown, i: number) => {
     const f = differ(r, tsFormats[i]);
     if (f) {
@@ -113,6 +126,7 @@ for (const file of picked) {
 
 console.log(
   `resources and formatDef routed: ${drawings} drawings (${nonAscii} with non-ASCII names), ${resourceCount} resources and ${formatCount} formats compared, ` +
-    `${handedResources} drawings' resources and ${handedFormats} drawings' formats handed over, ${differs} differ, ${skipped} skipped (no copy or no load)`,
+    `${handedResources} drawings' resources, ${handedFormats} drawings' formats and ${handedLists} drawings' record format lists handed over, ` +
+    `${differs} differ, ${skipped} skipped (no copy or no load)`,
 );
 if (differs > 0) throw new Error("resources or formatDef routed answers differ from the TypeScript's");

@@ -536,9 +536,37 @@ fn format_def_value(doc: &Doc, index: f64) -> R<Value> {
     Ok(Value::Arr(formats.get(&(index as u32)).map(|f| f.to_value()).into_iter().collect()))
 }
 
-/// The module's operations 1110 to 1112, 1121 and 1122.
+/// Model.recordFormats (1123) before its sort: each record format with a name index whose definition is not a plug-in's
+/// (formatDef(index).parametric === false), in record order, with its name (`#<index>` when it has none).
+fn record_formats_value(doc: &Doc) -> R<Value> {
+    let formats = doc.formats.as_ref().map_err(|_| to_typescript("the drawing's record formats do not read"))?;
+    let t = &doc.tree;
+    let mut out = Vec::new();
+    for i in 0..t.data.len() {
+        if t.ty(i) != 47 {
+            continue;
+        }
+        let index = dview::u16(t.data[i], NAME_INDEX_AT)? as u32;
+        if index == 0 {
+            continue;
+        }
+        match formats.get(&index) {
+            Some(f) if !f.parametric => {}
+            _ => continue,
+        }
+        let name = doc.name_of.get(&index).cloned().unwrap_or_else(|| format!("#{index}"));
+        out.push(Obj::new().set("format", index as f64).set("name", name.as_str()).into());
+    }
+    Ok(Value::Arr(out))
+}
+
+/// The module's operations 1110 to 1112, 1121 to 1123.
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
+        1123 => {
+            let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
+            with_doc(id, record_formats_value)
+        }
         1121 => {
             let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
             with_doc(id, |doc| Ok(Value::Arr(resources_in_record_order(doc)?.iter().map(Resource::to_value).collect())))

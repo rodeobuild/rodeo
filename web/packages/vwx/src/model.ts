@@ -743,6 +743,8 @@ const RESOURCES_OP = 1110;
 /** model_resources_list.rs's resources in record order (1121, sorted here for a non-ASCII name table) and formatDef (1122). */
 const RESOURCES_IN_RECORD_ORDER_OP = 1121;
 const FORMAT_DEF_OP = 1122;
+/** model_resources_list.rs's recordFormats before its sort (1123): the plain record formats of the held drawing, in record order. */
+const RECORD_FORMATS_OP = 1123;
 const LINE_TYPES_OP = 1104;
 const VIEWPORTS_OP = 1100;
 const VIEWPORT_STYLES_OP = 1101;
@@ -3293,12 +3295,18 @@ export class Model implements VwxDocument {
 
   recordFormats(): { format: number; name: string }[] {
     if (!this.formatList) {
-      const out: { format: number; name: string }[] = [];
-      for (const r of this.recChunks) {
-        if (r.type !== RECORD_FORMAT || !r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
-        out.push({ format: r.nameIndex, name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}` });
+      // the module's list in record order (1123) is sorted here by localeCompare, as the TypeScript sorts it
+      const held = this.heldFirst(RECORD_FORMATS_OP, (id) => [id]) as { format: number; name: string }[] | null;
+      if (held) {
+        this.formatList = held.sort((a, b) => a.name.localeCompare(b.name));
+      } else {
+        const out: { format: number; name: string }[] = [];
+        for (const r of this.recChunks) {
+          if (r.type !== RECORD_FORMAT || !r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
+          out.push({ format: r.nameIndex, name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}` });
+        }
+        this.formatList = out.sort((a, b) => a.name.localeCompare(b.name));
       }
-      this.formatList = out.sort((a, b) => a.name.localeCompare(b.name));
     }
     return this.formatList.map((f) => ({ ...f }));
   }
