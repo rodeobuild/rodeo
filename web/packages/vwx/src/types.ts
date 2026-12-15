@@ -2114,6 +2114,12 @@ export interface EditSession {
   setObjectClass(ids: string[], classIndex: number): void;
   /** Names an object (a viewport's name too); "" takes its name away. Names are unique in a document. */
   setObjectName(id: string, name: string): void;
+  /**
+   * setObjectName for each of `names`, in order, in one change: the name table is written once, not once a name (a
+   * drawing of thousands of named groups). Each name is checked as setObjectName checks it; one that fails is left
+   * out, and the others are made. Returns whether each one was made.
+   */
+  setObjectNames(names: readonly { readonly id: string; readonly name: string }[]): boolean[];
   /** Moves objects to design layer `layerId`, each as high above it as it was above its own layer. */
   setObjectLayer(ids: string[], layerId: string): void;
   /** Values set this way are the objects' own: groups they took from their class no longer do. */

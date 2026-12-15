@@ -5723,6 +5723,43 @@ export class Session implements EditSession {
     this.commit(p, "objects", [id]);
   }
 
+  /**
+   * setObjectName for objects with no name yet, each in turn, as one change (see types.ts): a name is made as
+   * setObjectName makes it, the names' table is written once, and a name that can't be made (taken, a layer's name,
+   * empty, an object that is not there or is named already) is left out.
+   */
+  setObjectNames(list: readonly { readonly id: string; readonly name: string }[]): boolean[] {
+    const made: boolean[] = [];
+    const p = this.plan();
+    const names = new Map(this.doc.names);
+    const ids: string[] = [];
+    const used = new Set(names.values());
+    const taken = (name: string): boolean => used.has(name) || this.doc.layerRecs.some((l) => this.doc.layerName(l) === name);
+    for (const { id, name } of list) {
+      let ok = false;
+      try {
+        const r = this.object(id);
+        const next = name.trim();
+        if (r.nameIndex === 0 && next !== "" && !taken(next)) {
+          const index = this.freshName();
+          names.set(index, next);
+          used.add(next);
+          setU16(p.mut(r.index), 0x1a, index);
+          ids.push(id);
+          ok = true;
+        }
+      } catch {
+        // an object that is not there is left unnamed, as the rest are made
+      }
+      made.push(ok);
+    }
+    if (ids.length) {
+      this.writeNames(p, names);
+      this.commit(p, "objects", ids);
+    }
+    return made;
+  }
+
   setObjectLayer(ids: string[], layerId: string): void {
     const target = this.layer(layerId);
     const { owner, at } = this.slot(target);

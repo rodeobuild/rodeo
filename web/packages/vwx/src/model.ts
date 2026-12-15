@@ -1303,7 +1303,9 @@ export class Model implements VwxDocument {
     this.layerRecs = this.roots.filter((r) => r.type === LAYER);
     // what is read from the top-level records, the class list and the symbols is read again only
     // when they changed (records are never changed in place: the same Rec is the same bytes)
-    const sameRoots = local && this.roots.length === roots.length && this.roots.every((r, k) => r === roots[k]);
+    // the colour table and palette are read from the NDCD record and the palette record only, so a new name table (a name made
+    // or changed: each setObjectName) leaves them as they are
+    const sameRoots = local && this.roots.length === roots.length && this.roots.every((r, k) => r === roots[k] || (r.type === 55 && roots[k]!.type === 55));
     const nameTable = this.roots.find((r) => r.type === 55) ?? null;
     if (!local || nameTable !== this.nameTable) this.names = nameTable ? readNameTable(nameTable) : new Map();
     this.nameTable = nameTable;
