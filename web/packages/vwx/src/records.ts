@@ -164,7 +164,7 @@ export class Rec {
   pos = 0;
   parent: Rec | null = null;
   /** the records it holds. After buildTree a record that holds none shares NO_CHILDREN: give it a new list, don't push to this one. */
-  children: Rec[] = [];
+  children: Rec[] = NO_CHILDREN;
   /** scratch for Model.rebuild: the rebuild that last placed it, or one more when its children are found again (rehang) */
   mark = 0;
   /**
