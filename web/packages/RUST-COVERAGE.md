@@ -1147,7 +1147,7 @@ lead.
 
 ### vwx: the Model's public methods
 
-**The index walks (2026-12-15, opt-vwx-index).** layers, classes, objects, colors and viewport stay TypeScript, and so does viewportStyles (measured losing 2026-12-15). resources, lineTypes and sheet viewports take only their first build from the module (2026-12-15, see their rows); warm calls stay in TypeScript. The editor's first redraw calls objects() for every layer (scene.ts index()), so the TypeScript object index is built in every session, and once built every list method answers from its caches in 0.00 to 0.13 ms, which no call into a module can beat. Answering a list from the module on top of that would add the module's index to the TypeScript's. So the lever is the index's first build. Tried on the parked branch opt-vwx-index (c8c097a2, 3d98b183; not merged, so neither op 1094 nor `fromFlat` is here): op 1094 answered the whole index (every layer's objects, unlisted ones too, with records, part classes and runs), and objectIndex.ts `fromFlat` built the same index from it, replaying the adds in whole-build order. vwxIndexFlat.check.ts proved it the same, edits included: 11 drawings, 783 lists, 132 seeded edits from either side. It was kept behind an off flag (model.ts `flatFirstBuild`) and left out of this branch because it does not win. First build, best of 5, made-up drawings, TypeScript against the module path: 2,000 objects 6.2 ms against 5.1; 20,000 50 against 53 (mirror open 1, op 1094 25, decode 18, fromFlat 6); 200,000 685 against 725. What is left is the ObjectInfo values themselves: shape, attrs, byClass, clip, fillMap, markers, shadow, bounds and planLines are trees per object (types.ts), built once in Rust, encoded, and decoded into the same objects the TypeScript build makes. A columnar answer could flatten only the numbers and strings, about 15 to 20% at 20,000 objects at best, with a new answer format to keep exact; parked (2026-12-15). The next lever is making those trees lazy (decoded when first read), which changes ObjectInfo's shape for 483 editor call sites, so it waits for a decision.
+**The index walks (2026-12-15, opt-vwx-index).** layers, classes, objects, colors and viewport stay TypeScript, and viewportStyles, resources, lineTypes and sheet viewports take their first build from the module (2026-12-15, see their rows; viewportStyles answers every sheet at its first call); warm calls stay in TypeScript. The editor's first redraw calls objects() for every layer (scene.ts index()), so the TypeScript object index is built in every session, and once built every list method answers from its caches in 0.00 to 0.13 ms, which no call into a module can beat. Answering a list from the module on top of that would add the module's index to the TypeScript's. So the lever is the index's first build. Tried on the parked branch opt-vwx-index (c8c097a2, 3d98b183; not merged, so neither op 1094 nor `fromFlat` is here): op 1094 answered the whole index (every layer's objects, unlisted ones too, with records, part classes and runs), and objectIndex.ts `fromFlat` built the same index from it, replaying the adds in whole-build order. vwxIndexFlat.check.ts proved it the same, edits included: 11 drawings, 783 lists, 132 seeded edits from either side. It was kept behind an off flag (model.ts `flatFirstBuild`) and left out of this branch because it does not win. First build, best of 5, made-up drawings, TypeScript against the module path: 2,000 objects 6.2 ms against 5.1; 20,000 50 against 53 (mirror open 1, op 1094 25, decode 18, fromFlat 6); 200,000 685 against 725. What is left is the ObjectInfo values themselves: shape, attrs, byClass, clip, fillMap, markers, shadow, bounds and planLines are trees per object (types.ts), built once in Rust, encoded, and decoded into the same objects the TypeScript build makes. A columnar answer could flatten only the numbers and strings, about 15 to 20% at 20,000 objects at best, with a new answer format to keep exact; parked (2026-12-15). The next lever is making those trees lazy (decoded when first read), which changes ObjectInfo's shape for 483 editor call sites, so it waits for a decision.
 
 
 Call sites: in the editor (web/src), in vwx's own src, in the other packages (checks left out).
@@ -1163,11 +1163,11 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `classes` | 13 | rust, not routed | 1103 | 153 / 4 / 11 |
 | `objects` | 4 | rust, not routed | 1090 | 210 / 9 / 15 |
 | `hasObjects` | 39 | TypeScript only (the held exports' gate: reads the layer records, not the object index; 2026-12-14) |  | 0 / 0 / 2 |
-| `layerIds` | 3 | TypeScript only (layers()' ids from the records, for warmHeldExport) |  | 0 / 2 / 0 |
+| `layerIds` | 3 | TypeScript only, measured 2026-12-15: 0.04 to 0.13 ms first and 0.0001 to 0.0003 ms warm on the samples (1 to 24 layers); the list is strings, which cost more to cross than to build. Keep |  | 0 / 2 / 0 |
 | `object` | 4 | TypeScript only |  | 456 / 102 / 32 |
 | `color` | 4 | TypeScript only |  | 63 / 7 / 11 |
 | `colors` | 4 | rust, not routed | 1105 | 25 / 2 / 1 |
-| `fonts` | 5 | TypeScript only |  | 11 / 4 / 2 |
+| `fonts` | 5 | TypeScript only, measured 2026-12-15: memoised per drawing, 0.09 to 0.15 ms first and 0.00003 ms warm on the samples; a few strings. Keep |  | 11 / 4 / 2 |
 | `lineTypes` | 6 | rust, routed on the first build of a held drawing (op 1104; warm calls stay in TypeScript). Compiled first call: bedlam-v2 0.19 ms against 1.09 in TypeScript, Ladybug 1.07 against 3.88 (2026-12-15) | 1104 | 36 / 3 / 5 |
 | `toBytes` | 5 | routed (held drawings: op 707 writes the file from the module's copy, its 1 MiB blocks compressed as the records stream, with no joined stream made (2026-12-15); otherwise writeContainer op 53 on the joined stream, the Snappy compressor in Rust, 2026-12-15: omar 134 MiB 224 to 195 ms (native 159 to 126), with the same bytes) | | 36 / 1 / 1 |
 | `holdsParts` | 4 | rust, routed on a held drawing from 512 records (op 1108, new 2026-12-15: any_held over the held records; below 512 TypeScript, since the module's warm call is slower on the small sample, 0.37 against 0.17 µs; bedlam-v2 warm 0.050 against 0.116 ms, Ladybug 0.26 against 1.25 ms). The held-true branch is not exercised by any sample yet | 1108 (174 is texmap's per-bytes op, a different call) | 3 / 0 / 0 |
@@ -1179,9 +1179,9 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `openSymbolRec` | 5 | TypeScript only |  | 0 / 1 / 0 |
 | `openAnnotations` | 11 | TypeScript only |  | 13 / 0 / 0 |
 | `openAnnotationsRec` | 11 | TypeScript only |  | 0 / 1 / 0 |
-| `className` | 4 | TypeScript only |  | 0 / 2 / 0 |
-| `classIndexByName` | 5 | TypeScript only |  | 0 / 5 / 0 |
-| `layerName` | 36 | TypeScript only |  | 2 / 12 / 6 |
+| `className` | 4 | TypeScript only, measured 2026-12-15: a name-table lookup, 0 ms per call on the samples; a crossing per call always loses. Keep |  | 0 / 2 / 0 |
+| `classIndexByName` | 5 | TypeScript only, measured 2026-12-15: 0.00001 ms per call over 5 to 56 class records; its callers are edit.ts loops (per object, per class), which would move whole with them. Keep |  | 0 / 5 / 0 |
+| `layerName` | 36 | TypeScript only, measured 2026-12-15: 0.0002 ms per call on Ladybug (11 layers), 0.00002 on onoken; its callers are per-layer loops in edit.ts and formulaContext, so a per-call crossing always loses. Keep |  | 2 / 12 / 6 |
 | `symbolObjects` | 5 | TypeScript only |  | 0 / 0 / 3 |
 | `instancePlacement` | 109 | TypeScript only |  | 0 / 0 / 4 |
 | `dimensionOf` | 6 | TypeScript only |  | 0 / 0 / 3 |
@@ -1191,7 +1191,7 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `symbolPlan` | 32 | TypeScript only |  | 1 / 0 / 0 |
 | `viewports` | 125 | rust, routed for sheet layers on the first build of a held drawing (op 1100; design layers and warm calls in TypeScript). Compiled first call: bedlam-v2 2.73 ms against 3.43 in TypeScript; Ladybug 2.86 against 3.13 (9% faster); small 0.06 against 0.18 (2026-12-15) | 1100 | 12 / 0 / 5 |
 | `dlvpShows` | 26 | rust, not routed | 960 | 0 / 1 / 0 |
-| `viewportStyles` | 29 | TypeScript only, measured losing (2026-12-15): compiled first call bedlam-v2 3.51 ms against 3.29 (+7%, over the 5% gate), Ladybug 19.10 against 18.58; small 0.07 against 0.23 only. Weak part not yet identified (not profiled); op 1101 stays in the module | 1101 | 2 / 0 / 2 |
+| `viewportStyles` | 29 | rust, routed on the first build of a held drawing, every sheet at once (op 1101; warm calls are the TypeScript's cache, as before). The real method in fresh processes, median of 3, the object index built first; first call / recompute with the caches cleared, TypeScript against the module: Ladybug 19.0 / 9.9 ms against 6.1 / 2.4 to 2.9 compiled (6.7 / 3.1 cold); bedlam-v2 3.4 / 0.68 against 0.74 / 0.21 compiled (1.36 / 0.21 cold); small Entertainment_BeamAngles 0.25 / 0.001 against 0.028 / 0.001 compiled (0.6 cold). The small sample's cold first call is 0.35 ms over the TypeScript (op 1101 compiles on it; the editor's warm-up, warm.ts WARM_OPS, runs it). The module's gain is the TypeScript's own recompute (a walk of each sheet's records), which it no longer does; the earlier 'losing' reading came from a cold TypeScript side. Route check vwxViewportStylesRoute.check.ts (2026-12-15): 13 public samples, 60 layers, 0 differ, 0 handed over (the hand-over path has no sample yet) | 1101 | 2 / 0 / 2 |
 | `worksheetContents` | 6 | TypeScript only |  | 5 / 0 / 0 |
 | `databaseIndex` | 6 | TypeScript only |  | 0 / 1 / 0 |
 | `formulaContext` | 23 | TypeScript only |  | 0 / 2 / 0 |
@@ -1203,7 +1203,7 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `worksheetLive` | 5 | TypeScript only |  | 2 / 0 / 0 |
 | `worksheetRows` | 9 | TypeScript only |  | 2 / 0 / 0 |
 | `worksheetGrid` | 5 | TypeScript only |  | 1 / 0 / 0 |
-| `resources` | 5 | rust, routed on the first build of a held drawing (op 1110; warm calls in TypeScript). Compiled first call: bedlam-v2 1.82 ms against 8.99 in TypeScript; Ladybug 19.42 against 18.66 (+4%, its non-ASCII names come back as a hand-back, within the 5% gate), small 0.08 against 6.3 (2026-12-15) | 1110 | 99 / 5 / 14 |
+| `resources` | 5 | rust, routed on the first build of a held drawing when the name table is printable ASCII (op 1110; warm calls in TypeScript). Drawings with another character (Ladybug and the onoken sample: Japanese names) are read in TypeScript at once: the module hands them back after reading every resource, and localeCompare beyond ASCII is not ported (1.6 ms lost on Ladybug before the gate). Real method, fresh processes, median of 3, first call / recompute: bedlam-v2 TypeScript 9.2 / 0.47 against 3.1 / 0.88 compiled (4.0 / 0.94 cold); small 6.4 / 0.002 against 0.06 / 0.010 compiled (0.89 cold); Ladybug 19.5 / 1.6 against 18.2 / 1.7 (the TypeScript path now). Both first calls pay the drawing's record-format table (formatDef) and, in a process with no collator yet, V8's first localeCompare (about 6 ms in Node): with the collator warmed, Ladybug's TypeScript first call is 13.9 against a 1.8 ms recompute. Left: non-ASCII resource names need ICU collation (the Ladybug and onoken names are CJK) | 1110 | 99 / 5 / 14 |
 | `textureShaders` | 6 | TypeScript only |  | 1 / 0 / 0 |
 | `textureUses` | 28 | TypeScript only |  | 1 / 1 / 0 |
 | `layerVizStyles` | 143 | TypeScript only |  | 1 / 0 / 0 |
@@ -1226,7 +1226,7 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `profileOf` | 10 | TypeScript only |  | 2 / 0 / 0 |
 | `symbolRecords` | 6 | TypeScript only |  | 2 / 0 / 0 |
 | `recordsOf` | 12 | TypeScript only |  | 0 / 2 / 0 |
-| `cameras` | 39 | TypeScript only |  | 17 / 5 / 0 |
+| `cameras` | 39 | TypeScript only, measured 2026-12-15: first call 7.2 ms on Ladybug (8.6 before the chunk walk), 2.7 bedlam-v2, 2.2 onoken; warm 0.00003 ms; no public sample has a camera. The first call pays the record-format table (formatDef, shared with resources and the plug-in test), not the walk (a bare pass over the records is 3.2 ms; the rest is formatDef). Callers are camera commands (edit.ts 2483 to 2564, floatingPanes). A Rust cameras(id) would build that table too; not ported: small and off the hot path |  | 17 / 5 / 0 |
 | `stories` | 23 | TypeScript only |  | 16 / 0 / 1 |
 | `storyRec` | 4 | TypeScript only |  | 0 / 3 / 0 |
 | `recordFormats` | 12 | TypeScript only |  | 51 / 0 / 0 |

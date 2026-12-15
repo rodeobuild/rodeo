@@ -737,11 +737,12 @@ export function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: n
 /** model_gather.rs's viewportIds operation (a held drawing's viewport GUIDs, one list per layer id asked for). */
 const VIEWPORT_IDS_OP = 1106;
 /** model_resources_list.rs's resources (1110), model_gather.rs's lineTypes (1104), model_viewports.rs's viewports (1100)
- * the first build of each cached list, on a held drawing whose tree is built (heldFirst). viewportStyles (1101) is
- * left in the module but not routed: its compiled first call is slower than TypeScript's (see viewportStyles). */
+ * the first build of each cached list, on a held drawing whose tree is built (heldFirst). viewportStyles (1101) answers
+ * every sheet of the drawing at its first call (see viewportStyles). */
 const RESOURCES_OP = 1110;
 const LINE_TYPES_OP = 1104;
 const VIEWPORTS_OP = 1100;
+const VIEWPORT_STYLES_OP = 1101;
 /** model_gather.rs's holdsParts (1108): whether any record of a held drawing holds a part still in its file. */
 const HOLDS_PARTS_OP = 1108;
 /** The records from which holdsParts is read on the module's copy (below it the TypeScript's scan is the faster). */
@@ -1729,10 +1730,11 @@ export class Model implements VwxDocument {
    * by the module when the held copy's tree is built: the list is then cached here as before, so every later call is
    * the TypeScript's. Null when there is no copy, its tree isn't built (the read builds nothing for this alone), or the
    * module hands the read back (a name it doesn't take, a data visualisation it styles through the object index).
-   * Measured (RUST-COVERAGE.md, vwx, 2026-12-15: fresh processes, median of 5, the public samples): resources 6.3 / 9.0 / 18.7 ms in TypeScript
-   * against 0.07 / 1.9 / 0.09 ms in the module once compiled (small / bedlam-v2 / Ladybug 2018); line types 0.12 / 1.1 / 3.9
-   * against 0.05 / 0.12 / 0.67; a sheet's viewports 0.18 / 3.4 / 3.1 against 0.08 / 0.32 / 0.21; viewportStyles 0.23 / 3.3 /
-   * 18.6 against 0.10 / 0.46 / 3.6. The tree itself costs 0.9 / 2.2 / 7.8 ms, which the editor's warm-up pays in an idle moment.
+   * Measured (RUST-COVERAGE.md, vwx, 2026-12-15: fresh processes, the real Model method): line types 0.12 / 1.1 / 3.9 ms in
+   * TypeScript against 0.05 / 0.12 / 0.67 in the module once compiled (small / bedlam-v2 / Ladybug 2018); a sheet's viewports
+   * 0.18 / 3.4 / 3.1 against 0.08 / 0.32 / 0.21; viewportStyles 0.25 / 3.4 / 19.0 against 0.03 / 0.74 / 6.1 (all sheets, first
+   * call). resources is routed only when the name table is printable ASCII (its own note). The tree itself costs 0.9 / 2.2 /
+   * 7.8 ms, which the editor's warm-up pays in an idle moment.
    */
   private heldFirst(op: number, args: (id: number) => unknown[]): unknown {
     const held = this.mirror;
@@ -2468,8 +2470,16 @@ export class Model implements VwxDocument {
    */
   viewportStyles(layerId: string): ReadonlyMap<string, StyleOverride> | null {
     if (this.cachedViewStyles.has(layerId)) return this.cachedViewStyles.get(layerId)!;
-    // Not routed to op 1101 (2026-12-15): compiled first call on bedlam-v2 3.51 against 3.29 ms in TypeScript (+7%,
-    // over the 5% gate), Ladybug 19.10 against 18.58 ms; only the small sample gains (0.07 against 0.23 ms).
+    // The first call on a held drawing answers every sheet at once in the module (op 1101: the data visualisations are read
+    // once there, and each sheet is walked on the module's copy). A sheet with no section or detail that holds data
+    // visualisations is null there, and one that has them is handed over (the TypeScript below styles it). Each layer is
+    // cached here as the TypeScript caches it, so a later call is the TypeScript's.
+    const ids = this.layerIds();
+    const held = ids.includes(layerId) ? (this.heldFirst(VIEWPORT_STYLES_OP, (id) => [id, ids]) as (ReadonlyMap<string, StyleOverride> | null)[] | null) : null;
+    if (held && held.length === ids.length) {
+      ids.forEach((id, i) => this.cachedViewStyles.set(id, held[i]));
+      return held[ids.indexOf(layerId)];
+    }
     this.vizs ??= readDataViz(this.recChunks);
     const idx = this.index();
     const out = new Map<string, StyleOverride>();
@@ -2769,7 +2779,13 @@ export class Model implements VwxDocument {
   }
 
   resources(): ResourceInfo[] {
-    this.resourceList ??= (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null) ?? readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+    // The module sorts names by the printable-ASCII table only (localeCompare beyond it is not ported), and hands a drawing
+    // with another character back after reading every resource. So a drawing whose name table holds one (Ladybug's and
+    // the onoken sample's Japanese names) is read here at once: the module's attempt was 1.6 ms of its own on Ladybug.
+    if (!this.resourceList) {
+      const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
+      this.resourceList = (ascii ? (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null) : null) ?? readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+    }
     return this.resourceList;
   }
 
@@ -3196,7 +3212,8 @@ export class Model implements VwxDocument {
 
   cameras(): CameraInfo[] {
     const out: CameraInfo[] = [];
-    this.cameraRecs ??= this.recChunks.filter((r) => this.pluginName(r) === CAMERA_PLUGIN);
+    // the records by their chunks in order (the Chunked list's filter costs 8.6 ms on the 147,000-record Ladybug sample, 3.1 on bedlam-v2)
+    this.cameraRecs ??= this.recChunks.chunkArrays().flatMap((chunk) => chunk.filter((r) => r.type === PLUGIN && this.pluginName(r) === CAMERA_PLUGIN));
     for (const r of this.cameraRecs) {
       let layer: Rec | null = null;
       let viewport: Rec | null = null;
