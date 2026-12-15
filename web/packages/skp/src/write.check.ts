@@ -30,6 +30,7 @@ import type { MeshTree, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { parseSkp } from "./read.ts";
 import { flatOf } from "@rodeo.build/vwx/scene3d";
 import { exportSkp, SKP_DEFAULT, SKP_VERSIONS, type SkpVersion } from "./write.ts";
+import { faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 
 // the version written: SKP_VERSION picks one, else each in turn (the others in a run of their own, below)
 const version = (process.env.SKP_VERSION ?? SKP_DEFAULT) as SkpVersion;
@@ -190,9 +191,9 @@ check(names.join() === "Cube,Pair,Stand,Tile" && out.components === 4, `a compon
 const named = (name: string) => tree.symbols.findIndex((x) => x.name === name);
 check(named("Cube") < named("Pair"), "a component defined before one that places it");
 const cubeParts = tree.symbols[named("Cube")].content.parts;
-check(cubeParts.length === 1 && cubeParts[0].faces.length === 6 && cubeParts[0].faces.every((f) => f.length === 12), "the cube's six faces kept as its quadrilaterals");
+check(cubeParts.length === 1 && faceCount(cubeParts[0]) === 6 && facesOf(cubeParts[0]).every((f) => f.length === 12), "the cube's six faces kept as its quadrilaterals");
 check(!!cubeParts[0].color && near(cubeParts[0].color.r, 1) && near(cubeParts[0].color.g, 0) && near(cubeParts[0].color.b, 0), `painted its red (${JSON.stringify(cubeParts[0].color)})`);
-check(near(cubeParts[0].faces.reduce((n, f) => n + area(f), 0) * IN * IN, 6e4, 1e-6), "and 100 mm a side");
+check(near(facesOf(cubeParts[0]).reduce((n, f) => n + area(f), 0) * IN * IN, 6e4, 1e-6), "and 100 mm a side");
 
 /** A face as placed: corners, (u, v) at each, and the groups and instances it is in, from the top. */
 interface Placed {
@@ -211,10 +212,10 @@ function unfold(t: MeshTree): Placed[] {
   const walk = (n: MeshTreeNode, m: readonly number[], path: string[], tag: string | undefined): void => {
     const flip = m[0] * (m[4] * m[8] - m[5] * m[7]) - m[1] * (m[3] * m[8] - m[5] * m[6]) + m[2] * (m[3] * m[7] - m[4] * m[6]) < 0;
     for (const p of n.parts) {
-      p.faces.forEach((f, k) => {
+      facesOf(p).forEach((f, k) => {
         const q: number[] = [];
         for (let i = 0; i < f.length; i += 3) q.push(...[0, 1, 2].map((j) => (f[i] * m[j] + f[i + 1] * m[3 + j] + f[i + 2] * m[6 + j] + m[9 + j]) * IN));
-        const uv = p.uvs?.[k];
+        const uv = uvsOfPart(p)?.[k];
         const corners: number[] = [];
         const uvs: number[] = [];
         for (let i = 0; i < q.length / 3; i++) {
@@ -465,7 +466,7 @@ if (dir) {
     const classes = new Map<string, number>();
     const classOf = (tag: string | undefined): number | undefined => (tag ? (classes.get(tag) ?? classes.set(tag, t.createClass(tag)).get(tag)) : undefined);
     const node = (n: MeshTreeNode): MeshNode => ({
-      parts: n.parts.map((q) => q.faces.map((f) => f.map((v) => v * IN))),
+      parts: n.parts.map((q) => facesOf(q).map((f) => f.map((v) => v * IN))),
       classes: n.parts.map((q) => classOf(q.tag) ?? plain),
       lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * IN), closed: q.closed, classIndex: classOf(q.tag) ?? plain })),
       loci: [],
