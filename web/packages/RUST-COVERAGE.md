@@ -1229,10 +1229,10 @@ Top 15 TypeScript hot spots, ranked by self time summed over the flows that reac
 |---|---|---|---|---|---|
 | 1 | meshPlanLines | vwx/src/meshPlanLines.ts:34 | 99 | 3DM, IFC, SKP | Done: op 1118 (mesh_plan_flat.rs) routed from 16 faces, warmed (see above) |
 | 2 | writeValues | vwx/src/params.ts:202 | 69 | IFC | port the write side; params.rs covers reads only as far as checked |
-| 3 | face | vwx/src/meshPlace.ts:167 | 60 | 3DM, IFC, SKP | port meshPlace with plainMeshRecords as one op (no Rust name match) |
+| 3 | face | vwx/src/meshPlace.ts:167 | 60 | 3DM, IFC, SKP | Done with row 6: op 925 (plainMeshRecordsCall) makes a call's plain parts, routed from 32 faces, warmed (bc851d33) |
 | 4 | attachRecords | vwx/src/edit.ts:6472 | 58 | IFC | port; no Rust counterpart by name; flat answer for the records |
 | 5 | get type | vwx/src/records.ts:136 | 56 | six flows | flat type array built once in Rust (held model) and read by index |
-| 6 | plainMeshRecords | vwx/src/meshPlace.ts:144 | 53 | 3DM, IFC, SKP | port with face (one call per mesh, no per-face objects) |
+| 6 | plainMeshRecords | vwx/src/meshPlace.ts:144 | 53 | 3DM, IFC, SKP | Done: op 925 routed in addMeshElements from 32 faces (Chromium worker, 200,000 faces: 121 ms first in TypeScript, 58 in the module) |
 | 7 | visit | vwx/src/model.ts:1797 | 51 | DWG, IFC, open, SKP | rust model_tree.rs and model_index.rs exist; route the traversal |
 | 8 | objectIndex (anon) | vwx/src/objectIndex.ts:102 | 50 | DWG, IFC, open | rust model_index.rs; route the index build |
 | 9 | lengthen | vwx/src/legacy.ts:376 | 50 | open | Stays TypeScript (2026-12-15): its time is the owned copy each record needs (Rec data owns its bytes, as splitRecords and the stream's carver give them); without the BigInt size write it was noise (Ladybug 2018, 147,423 records, stream 92 to 104 ms either way). Routing readContainerStream's older branch to op 49 (container.rs, which converts them already) and cutting its answer into owned records: 105 against 109 ms first, 90 against 106 warm, and the records held twice at the peak, so not done for a file opened once |
