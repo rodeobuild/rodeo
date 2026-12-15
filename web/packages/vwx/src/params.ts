@@ -246,7 +246,7 @@ function layoutOf(fmt: FormatDef): Layout {
 }
 
 /** Whether a WriteBatch asks the module (op 1120); the batch's answer is the same to the bit either way (vwxParamsWriteWasm.check.ts). */
-export const WRITE_BATCH_ROUTED = false;
+export const WRITE_BATCH_ROUTED = true;
 const WRITE_BATCH_OP = 1120;
 
 /** One record to write: its bytes, its format, and the fields set (writeValues' arguments). */
