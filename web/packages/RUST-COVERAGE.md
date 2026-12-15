@@ -1333,6 +1333,37 @@ allocation and GC on omar; GC about 130 ms per open in total), the index's per-o
 of the records into the module (70 to 130 ms). Next lever: a flat record table from the carve (one buffer and offsets),
 built in Rust, so the Model and the index read it without a Rec per face.
 
+### Held copy at open, 2026-12-15 (opt-open-held): measured, not routed
+
+Node 22, omar (23.6 MB .vwx, 623,332 records, 3,651 objects), module on, fresh process per cold run. Nothing here is on the
+branch's default path: the open stays as 6908efa3 has it.
+
+| step | time (ms) | module memory (wasm buffer) |
+|---|---|---|
+| open (base, TypeScript carve over op 44's inflate) | 250 to 290 | 201 MB |
+| first object data, TypeScript index (layers + objects) | 137 to 183 | |
+| held copy by op 704, when a routed read first asks | 70 to 86 | 344 MB after it |
+| routed: Doc (op 1106) + index (1092) + objects (1090) | 27 to 38, 83 to 91, 9 to 16 (120 to 140 in all) | |
+
+The held copy made from the open itself (tried, not kept): the inflate (op 44's slices, 1 MB at a time, so the module's
+transients stay small) is kept in the module as it runs (op 708 streamPart), and the records are cut from those slices
+into one mirror with no copy in (op 709 streamFinish, the records as ranges of the slices, a record across two slices
+its own copy). The open then took 300 to 340 ms (+45 ms over base; the 704 it replaces cost 70 to 86 later), the module
+held 295 MB after the open and 600 MB after a second drawing (past HOLD_CAP_BYTES, 1 GB, the module renews and the copies
+are lost), and the finish's cut took 15 to 25 ms (a search per record; not tuned). With the routed reads that is about
++20 ms on the open path against the TypeScript index, so the first object data stays in TypeScript.
+
+What the numbers say: a held copy of omar's records costs about 45 ms at open and about 144 MB of module memory however
+it is made (the fresh pages of the copy and its copy of the bytes), so the routed index (120 to 140 ms, about 20 ms under
+the TypeScript index's median of about 150) cannot pay for it on the open. The copy is still worth making in idle time, which the
+editor's warm-up does (heldMirrorInSteps), so the cost is off the open. Holding the records and reading them lazily
+from the module (the other option) needs the Model to read records from the module, not a Uint8Array and a Rec for each
+of 623,000 records: a Model rewrite, not a change to the copy.
+
+Next lever, on both paths: mesh_plan_flat (op 1118, about 55 ms for 219 meshes, 610,000 faces, about 90 ns a face) and the
+TypeScript packing of its inputs (about 25 ms). The object index calls it in TypeScript on open and it is inside op 1092,
+so making it faster helps the open with or without a held copy.
+
 ### IFC import, 2026-12-15 (opt-ifc-parse): profile, what waits, what changed
 
 Clinic_A_20110906.ifc in headless Chromium, fresh page, the flows harness (profile of the page; workers idle). Wall, five fresh runs: 1796, 1808, 1820, 1821, 1843 ms before (median 1820); after parseIfc reads each line once, 1685, 1667, 1658, 1708, 1671 ms (median 1671). The change is TypeScript: a per-parse cache of GetLine in parseIfc (read.ts), passed to curveReader as Measures.line (ifcCurves.ts). web-ifc builds a JavaScript object for each GetLine, and the passes over a file read the same lines again: 155,666 calls for 118,622 lines before, 118,640 after; GetLine was about half of parseIfc's Node time (535 to 565 ms of 1010 to 1150, then 400 to 435 of 880 to 1010). The seeded import dump is unchanged on Clinic_A (sha256 c3a9a9d1...) and Clinic_Electrical (69255aac...), both with the module handed over and without it.
