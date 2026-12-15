@@ -1730,10 +1730,11 @@ export class Model implements VwxDocument {
    * by the module when the held copy's tree is built: the list is then cached here as before, so every later call is
    * the TypeScript's. Null when there is no copy, its tree isn't built (the read builds nothing for this alone), or the
    * module hands the read back (a name it doesn't take, a data visualisation it styles through the object index).
-   * Measured (RUST-COVERAGE.md, vwx, 2026-12-15: fresh processes, median of 5, the public samples): resources 6.3 / 9.0 / 18.7 ms in TypeScript
-   * against 0.07 / 1.9 / 0.09 ms in the module once compiled (small / bedlam-v2 / Ladybug 2018); line types 0.12 / 1.1 / 3.9
-   * against 0.05 / 0.12 / 0.67; a sheet's viewports 0.18 / 3.4 / 3.1 against 0.08 / 0.32 / 0.21; viewportStyles 0.23 / 3.3 /
-   * 18.6 against 0.10 / 0.46 / 3.6. The tree itself costs 0.9 / 2.2 / 7.8 ms, which the editor's warm-up pays in an idle moment.
+   * Measured (RUST-COVERAGE.md, vwx, 2026-12-15: fresh processes, the real Model method): line types 0.12 / 1.1 / 3.9 ms in
+   * TypeScript against 0.05 / 0.12 / 0.67 in the module once compiled (small / bedlam-v2 / Ladybug 2018); a sheet's viewports
+   * 0.18 / 3.4 / 3.1 against 0.08 / 0.32 / 0.21; viewportStyles 0.25 / 3.4 / 19.0 against 0.03 / 0.74 / 6.1 (all sheets, first
+   * call). resources is routed only when the name table is printable ASCII (its own note). The tree itself costs 0.9 / 2.2 /
+   * 7.8 ms, which the editor's warm-up pays in an idle moment.
    */
   private heldFirst(op: number, args: (id: number) => unknown[]): unknown {
     const held = this.mirror;
