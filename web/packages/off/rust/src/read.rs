@@ -6,6 +6,7 @@ use rodeo_format::geometry::{triangulate, Point3};
 use rodeo_format::js::{self, num_to_string as s};
 use rodeo_format::text::decode_text;
 use rodeo_format::{Obj, Value};
+use crate::flat::Faces;
 use std::collections::HashMap;
 
 /// `line.replace(/#.*$/, "")`: `.` stops at U+2028 and U+2029 and `$` is the end, so a # counts only after the
@@ -62,7 +63,7 @@ fn header(kw: &str) -> Option<bool> {
 
 struct Group {
     color: Option<[f64; 3]>,
-    tris: Vec<Value>,
+    tris: Faces,
 }
 
 /// readOff(bytes, name): the file's parts, a MeshModel as read.ts gives it, or the message read.ts throws.
@@ -143,7 +144,7 @@ pub fn read_off(bytes: &[u8], name: &str) -> Result<Value, String> {
         let pts: Vec<Point3> = idx.iter().map(|&i| verts[i as usize]).collect();
         let key = color.map(colour_key);
         let g = *by_key.entry(key).or_insert_with(|| {
-            groups.push(Group { color, tris: Vec::new() });
+            groups.push(Group { color, tris: Faces::new() });
             groups.len() - 1
         });
         let tris = triangulate(&pts);
@@ -152,7 +153,7 @@ pub fn read_off(bytes: &[u8], name: &str) -> Result<Value, String> {
         }
         for [a, b, c] in tris {
             let (pa, pb, pc) = (pts[a], pts[b], pts[c]);
-            groups[g].tris.push(Value::Nums(vec![pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], pc[0], pc[1], pc[2]]));
+            groups[g].tris.push(&[pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], pc[0], pc[1], pc[2]]);
         }
     }
     if faces == 0 || groups.iter().all(|g| g.tris.is_empty()) {
@@ -167,7 +168,8 @@ pub fn read_off(bytes: &[u8], name: &str) -> Result<Value, String> {
         }
         let part = Obj::new()
             .set("name", if many { format!("{name} {}", k + 1) } else { name.to_string() })
-            .set("faces", Value::Arr(g.tris))
+            .set("xyz", Value::F64s(g.tris.xyz))
+            .set("starts", Value::U32s(g.tris.starts))
             .set_opt("color", g.color.map(|[r, g, b]| Obj::new().set("r", r).set("g", g).set("b", b)));
         parts.push(Value::from(part));
     }
