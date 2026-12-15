@@ -19,6 +19,7 @@ import type { MeshPart } from "@rodeo.build/format";
 import type { Occt, OcctLoader, OcctMesh, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { unzip } from "@rodeo.build/codecs";
 import { documentOf, rgbOf, type Obj, type Rgb, type View } from "./document.ts";
+import { facesOf, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box (@rodeo.build/step's readBrep). */
 const DEFLECTION = 0.001;
@@ -199,7 +200,7 @@ function bodyHasShape(members: Map<string, () => Uint8Array>, body: Obj | undefi
 function movedBy(parts: MeshPart[], m: readonly number[]): MeshPart[] {
   return parts.map((p) => ({
     ...p,
-    faces: p.faces.map((f) => {
+    faces: facesOf(p).map((f) => {
       const out = new Array<number>(f.length);
       for (let i = 0; i < f.length; i += 3) {
         const [x, y, z] = [f[i] ?? 0, f[i + 1] ?? 0, f[i + 2] ?? 0];
@@ -267,7 +268,7 @@ function partsOf(mesh: OcctMesh, name: string, view: View | null, diffuse: Rgb[]
     if (!c) return;
     for (let t = Math.max(0, face.first); t <= Math.min(face.last, triangles - 1); t++) colour[t] = c;
   });
-  const parts = new Map<string, MeshPart>();
+  const parts = new Map<string, MeshPartDraft>();
   for (let t = 0; t < triangles; t++) {
     const [a, b, c] = [idx[3 * t], idx[3 * t + 1], idx[3 * t + 2]];
     if (a === b || b === c || a === c || !(a < vertices && b < vertices && c < vertices)) continue;
@@ -286,7 +287,7 @@ function partsOf(mesh: OcctMesh, name: string, view: View | null, diffuse: Rgb[]
     }
     part.faces.push([...corner(pos, a), ...corner(pos, b), ...corner(pos, c)]);
   }
-  return [...parts.values()];
+  return [...parts.values()].map(flatPart);
 }
 
 /** The x, y and z of a vertex. */
