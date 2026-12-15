@@ -100,6 +100,14 @@ pub fn xref_call(input: &Value) -> Result<Value, String> {
     Ok(rodeo_dxf::source::xrefs_value(&source.xrefs))
 }
 
+/// Operation 5: a DXF xref file (text or bytes) of a DWG drawing read into this module's cache of DXF xref files (dxf's
+/// dxf_xref: the module links that crate, so it keeps its own), answering its xrefs: operation 3 then takes it from there.
+pub fn dxf_xref_call(input: &Value) -> Result<Value, String> {
+    // a file that does not read goes to the TypeScript, so its error is dxfSource's own
+    let source = rodeo_dxf::dxf_xref(input.at(0)).map_err(|e| if rodeo_format::wasm::is_to_typescript(&e) { e } else { rodeo_format::wasm::to_typescript("an xref file that does not read here") })?;
+    Ok(rodeo_dxf::source::xrefs_value(&source.xrefs))
+}
+
 /// Operation 1: parseDwg(bytes, images, xref files, strictCrc). The xref files are [upper-case name, kind, data]: a
 /// "dwg" one read by dwg_source, a "dxf" one by dxf's dxfSource (rodeo_dxf::xref_sources). Operation 3 (`flat`) is the
 /// same read with the entities as flat arrays.

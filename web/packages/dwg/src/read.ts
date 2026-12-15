@@ -23,6 +23,7 @@ import {
   aciColor,
   colourOfValue,
   drawingOf,
+  dxfSource,
   leaderArrows,
   mlineStyleOf,
   opacityOfXdata,
@@ -269,9 +270,12 @@ export function dwgRoutes(bytes: Uint8Array, files: readonly (readonly [string, 
   let xref = 0;
   // DWG xref files operation 4 read are in the module's cache (xrefCached), and operation 3 takes them without reading them
   // again, when every one is there: one it must read could put another out of the cache before it is reached
+  // (and the same for DXF ones operation 5 read, in the module's cache of DXF files)
   const dwgFiles = files.filter((f) => f[1] === "dwg");
   const cached = dwgFiles.length > 0 && dwgFiles.every((f) => f[2] instanceof Uint8Array && xrefCached(f[2]));
-  for (const f of files) if (!(cached && f[1] === "dwg")) xref += f[2].length;
+  const dxfFiles = files.filter((f) => f[1] === "dxf");
+  const dxfCached = dxfFiles.length > 0 && dxfFiles.every((f) => dxfXrefCached(f[2]));
+  for (const f of files) if (!(cached && f[1] === "dwg") && !(dxfCached && f[1] === "dxf")) xref += f[2].length;
   if (xref > bytes.length * XREF_SHARE) return false;
   return bytes.length >= (warm ? DWG_WARM_MIN_BYTES : DWG_MIN_BYTES);
 }
@@ -427,7 +431,10 @@ function xrefCached(bytes: Uint8Array): boolean {
 
 /** Notes the DWG xref files operation 3 read, in its order (each kept, or found, as operation 4 keeps or finds it). */
 function noteXrefsRead(files: readonly (readonly [string, string, string | Uint8Array])[]): void {
-  for (const f of files) if (f[1] === "dwg" && f[2] instanceof Uint8Array) noteXrefCached(f[2]);
+  for (const f of files) {
+    if (f[1] === "dwg" && f[2] instanceof Uint8Array) noteXrefCached(f[2]);
+    else if (f[1] === "dxf") noteDxfXrefCached(f[2]);
+  }
 }
 
 /** Notes a DWG xref file operation 4 read, as the module keeps it. */
@@ -437,6 +444,89 @@ function noteXrefCached(bytes: Uint8Array): void {
   let total = xrefCache.reduce((n, b) => n + b.length, 0);
   while (xrefCache.length > 0 && (xrefCache.length >= XREF_CACHE_FILES || total + bytes.length > XREF_CACHE_BYTES)) total -= xrefCache.shift()!.length;
   xrefCache.push(bytes);
+}
+
+/**
+ * The DXF xref files operation 5 (or 3) read into dwg.wasm's cache of DXF files (dxf's dxf_xref, which the module links:
+ * the same rule as xrefCache, its sizes in UTF-8 bytes for text, as the module has it). Text is known by its value, as
+ * the module knows it; bytes by identity.
+ */
+const dxfXrefCache: (string | Uint8Array)[] = [];
+
+/** A DXF xref file's size as the module's cache counts it: its bytes, or its text in UTF-8. */
+function dxfKeyLength(file: string | Uint8Array): number {
+  if (typeof file !== "string") return file.length;
+  return /[^\0-\x7f]/.test(file) ? new TextEncoder().encode(file).length : file.length;
+}
+
+/** Whether this DXF xref file is in the module's cache of DXF files. */
+function dxfXrefCached(file: string | Uint8Array): boolean {
+  return dxfXrefCache.includes(file);
+}
+
+/** Notes a DXF xref file the module read, as it keeps it. */
+function noteDxfXrefCached(file: string | Uint8Array): void {
+  if (dxfXrefCached(file)) return;
+  const size = dxfKeyLength(file);
+  if (size > XREF_CACHE_BYTES) return;
+  let total = dxfXrefCache.reduce((n, f) => n + dxfKeyLength(f), 0);
+  while (dxfXrefCache.length > 0 && (dxfXrefCache.length >= XREF_CACHE_FILES || total + size > XREF_CACHE_BYTES)) total -= dxfKeyLength(dxfXrefCache.shift()!);
+  dxfXrefCache.push(file);
+}
+
+/**
+ * dxfSource of a DXF xref file of a DWG drawing read in dwg.wasm (operation 5) into the module's cache of DXF files, so
+ * that parseDwg's operation 3 takes it without reading it again: its xrefs from the module, the rest of the source from
+ * dxfSource only if asked for. NO_WASM when the module is not in use or hands the file back (dxfSource then says why).
+ */
+export function dwgDxfXrefSource(text: string | Uint8Array): XrefSource | typeof NO_WASM {
+  const xrefs = wasm.call(5, [text]);
+  if (xrefs === NO_WASM) return NO_WASM;
+  noteDxfXrefCached(text);
+  let read: XrefSource | undefined;
+  const whole = (): XrefSource => (read ??= dxfSource(text));
+  const source: XrefSource = {
+    xrefs: xrefs as XrefSource["xrefs"],
+    get entities() {
+      return whole().entities;
+    },
+    get blocks() {
+      return whole().blocks;
+    },
+    get tables() {
+      return whole().tables;
+    },
+    get insunits() {
+      return whole().insunits;
+    },
+    get groups() {
+      return whole().groups;
+    },
+    get sun() {
+      return whole().sun;
+    },
+    get paper() {
+      return whole().paper;
+    },
+    get materials() {
+      return whole().materials;
+    },
+  };
+  rememberXrefFile(source, ["dxf", text]);
+  return source;
+}
+
+/**
+ * The source of a DXF xref file (one string, or bytes) of the DWG drawing `main`: read by dwgDxfXrefSource when parseDwg
+ * will read `main` in the module (as xrefSourceFor), else by dxfSource, which remembers the file, so the module can still
+ * read the drawing with it.
+ */
+export function dxfXrefSourceFor(text: string | Uint8Array, main: Uint8Array): XrefSource {
+  if (wasm.inUse() && wasm.warm(3) && main.length >= DWG_WARM_MIN_BYTES && text.length <= XREF_CACHE_BYTES) {
+    const source = dwgDxfXrefSource(text);
+    if (source !== NO_WASM) return source;
+  }
+  return dxfSource(text);
 }
 
 /**

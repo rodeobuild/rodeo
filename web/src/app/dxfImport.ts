@@ -18,7 +18,7 @@ import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { parseSvgFile } from "@rodeo.build/svg";
 import { parseHpgl } from "@rodeo.build/hpgl";
 import { parseDwf } from "@rodeo.build/dwf";
-import { dwgSource, parseDwg, xrefSourceFor, type DwgDrawing } from "@rodeo.build/dwg/read";
+import { dwgSource, dxfXrefSourceFor, parseDwg, xrefSourceFor, type DwgDrawing } from "@rodeo.build/dwg/read";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { meshSolids } from "@rodeo.build/acis/solids";
 import {
@@ -211,6 +211,17 @@ function dwgSourceFor(bytes: Uint8Array, name: string): (file: Uint8Array) => Xr
   return (file) => xrefSourceFor(file, bytes);
 }
 
+/**
+ * How a DXF xref file of the drawing `name` is read: for a DWG drawing, as one string by dwg's dxfXrefSourceFor (dwg.wasm's
+ * cache of DXF files when parseDwg will read the drawing in the module; else dxfSource, which keeps the file, so the module
+ * can read the drawing with it: a source read from pieces of text has no file, and the drawing stays in the TypeScript);
+ * a binary DXF, text too long for one string, and the other drawings readBinary reads, by dxfSource of the pieces.
+ */
+function dxfSourceFor(bytes: Uint8Array, name: string): (text: string[]) => XrefSource {
+  if (isSvgName(name) || isHpglName(name) || isDwfName(name) || isDgnName(name)) return dxfSource;
+  return (text) => (isBinaryText(text) || text.reduce((n, piece) => n + piece.length, 0) > MAX_JOINED ? dxfSource(text) : dxfXrefSourceFor(text.join(""), bytes));
+}
+
 /** A .dwg file dropped on the window: imported into the active layer like File > Import DWG…. */
 export async function importDroppedDwg(file: File, scene: Scene, view: View, options: ImportOptions = {}): Promise<void> {
   if (!readyToImport(binaryKind(file.name))) return;
@@ -230,7 +241,7 @@ export async function importDwgBytes(bytes: Uint8Array, name: string, scene: Sce
   const images = await siblingImages(options.siblings);
   const drawing = await readDwg(bytes, name, images);
   if (!drawing) return;
-  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options, dxfSource, dwgSourceFor(bytes, name));
+  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options, dxfSourceFor(bytes, name), dwgSourceFor(bytes, name));
   if (read) await placeDwg(await withSolids(read.drawing, name), bytes, name, scene, view, read.missing, options.siblings);
 }
 
@@ -243,7 +254,7 @@ export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () =>
   const drawing = await readDwg(bytes, name, images);
   if (!drawing) return;
   // the references are asked for before the new drawing opens, so Cancel opens nothing
-  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options, dxfSource, dwgSourceFor(bytes, name));
+  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options, dxfSourceFor(bytes, name), dwgSourceFor(bytes, name));
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
   const before = store.session;

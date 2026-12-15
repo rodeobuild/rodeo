@@ -104,8 +104,9 @@ const XREF_CACHE_FILES: usize = 2;
 const XREF_CACHE_BYTES: usize = 32 << 20;
 
 /// A "dxf" xref file as dxfSource reads it, read once: a file this module read before is the same Source (its text or
-/// bytes are compared), so a call with the same xref does not read it again.
-fn dxf_xref(data: &Value) -> Result<Rc<source::Source>, String> {
+/// bytes are compared), so a call with the same xref does not read it again. dwg.wasm, which links this crate, keeps its
+/// own cache of DXF xref files by it (its operation 5).
+pub fn dxf_xref(data: &Value) -> Result<Rc<source::Source>, String> {
     let (text, key): (bool, &[u8]) = match data {
         Value::Str(s) => (true, s.as_bytes()),
         other => match other.as_bytes() {
