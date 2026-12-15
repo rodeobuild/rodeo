@@ -29,12 +29,17 @@ struct Corner {
 }
 
 /// A hash of a rounded place (its bits, normalised: -0 and 0 are one place).
+/// The high bits of a rounded integer carry its value (the low bits of its f64 are zero), so each axis is multiplied up
+/// and the three rotated into one word, then mixed down: its low bits must differ for places that differ.
 #[inline]
 fn hash_of(k: &[f64; 3]) -> usize {
-    let mut h = k[0].to_bits().wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    h = (h ^ k[1].to_bits()).wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
-    h = (h ^ k[2].to_bits()).wrapping_mul(0x1656_67B1_9E37_79F9);
-    (h ^ (h >> 31)) as usize
+    let a = k[0].to_bits().wrapping_mul(0x9E37_79B9_7F4A_7C15);
+    let b = k[1].to_bits().wrapping_mul(0xC2B2_AE3D_27D4_EB4F);
+    let c = k[2].to_bits().wrapping_mul(0x1656_67B1_9E37_79F9);
+    let mut h = a ^ b.rotate_left(23) ^ c.rotate_left(47);
+    h ^= h >> 29;
+    h = h.wrapping_mul(0xBF58_476D_1CE4_E5B9);
+    (h ^ (h >> 32)) as usize
 }
 
 /// The corners of one body: `pts` its points already in the frame (x, y, z), each point's place found or made.
@@ -100,7 +105,7 @@ pub fn corners_batch(pts: &[f64], counts: &[u32], frames: &[f64]) -> Result<(Vec
     let jobs = frames.len() / 5;
     let mut origins: Vec<f64> = Vec::with_capacity(3 * jobs);
     let mut corner_counts: Vec<u32> = Vec::new();
-    let mut corners_out: Vec<f64> = Vec::with_capacity(pts.len());
+    let mut corners_out: Vec<f64> = Vec::with_capacity(pts.len() / 8);
     let mut table: Vec<u32> = Vec::new();
     let mut corners: Vec<Corner> = Vec::new();
     let mut moved: Vec<f64> = Vec::new();
