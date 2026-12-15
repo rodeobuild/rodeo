@@ -88,7 +88,7 @@
 //! 1100 to 1139: Model.viewports and Model.viewportStyles on a held drawing (for the writers' gather), see model_viewports.rs (1100
 //!   viewports, 1101 viewportStyles), and 1102 to 1109 the gather's other Model reads, see model_gather.rs (layers,
 //!   classes, lineTypes, colors, viewportIds, viewport); 1110 resources, 1111 its collation probe and 1112 its count
-//!   (timing), see model_resources_list.rs; 1117 exportDxfParts with its undecoded bodies (dxf_held.rs); 1118 meshPlanLines on flat input (mesh_plan_flat.rs); 1119 to 1139 free
+//!   (timing), see model_resources_list.rs; 1121 to 1123 (resources in record order, a record format, the plain record formats' list) there too; 1117 exportDxfParts with its undecoded bodies (dxf_held.rs); 1118 meshPlanLines on flat input (mesh_plan_flat.rs); 1119 to 1120 and 1124 to 1139 free
 //! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 //! 1080 readMarkers [rec]                     markers.ts      -> LineMarkers | null
 //! 1081 mirrorMarkers [markers]               markers.ts      -> LineMarkers
@@ -517,7 +517,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1165 | 1166 => return wall_size::call(op, &input),
         1167 | 1168 => return clipboard::call(op, &input),
         1102..=1109 => return model_gather::call(op, &input),
-        1110..=1112 => return model_resources_list::call(op, &input),
+        1110..=1112 | 1121..=1123 => return model_resources_list::call(op, &input),
         1113 => return pdf_write::gather::export_op(&input),
         1114 => return svg_held::export_op(&input),
         1115 => return dxf_held::export_op(&input),

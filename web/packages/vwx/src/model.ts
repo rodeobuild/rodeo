@@ -86,7 +86,7 @@ import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import { joinSpans, type Run, type Span, type Splice } from "./splice.ts";
-import { RESOURCE_TYPES, collationRanksOf, readResources } from "./resources.ts";
+import { RESOURCE_TYPES, collationRanksOf, readResources, sortResources, withTiles } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
@@ -740,6 +740,11 @@ const VIEWPORT_IDS_OP = 1106;
  * the first build of each cached list, on a held drawing whose tree is built (heldFirst). viewportStyles (1101) answers
  * every sheet of the drawing at its first call (see viewportStyles). */
 const RESOURCES_OP = 1110;
+/** model_resources_list.rs's resources in record order (1121, sorted here for a non-ASCII name table) and formatDef (1122). */
+const RESOURCES_IN_RECORD_ORDER_OP = 1121;
+const FORMAT_DEF_OP = 1122;
+/** model_resources_list.rs's recordFormats before its sort (1123): the plain record formats of the held drawing, in record order. */
+const RECORD_FORMATS_OP = 1123;
 const LINE_TYPES_OP = 1104;
 const VIEWPORTS_OP = 1100;
 const VIEWPORT_STYLES_OP = 1101;
@@ -1181,8 +1186,10 @@ export class Model implements VwxDocument {
   private planParts = new WeakMap<Uint8Array, boolean>();
   /** plug-ins that draw in plan besides their selection group (notInPlan) */
   private planBesides = new WeakMap<Uint8Array, boolean>();
-  /** record formats by name index, read when first asked for */
+  /** record formats by name index: the whole table, read in TypeScript when the module's copy is not built */
   private formatDefs: Map<number, FormatDef> | null = null;
+  /** record formats the module's copy answered, by name index (null: no such format); cleared with formatDefs */
+  private formatDefKept = new Map<number, FormatDef | null>();
   /** the font list's names, read when first asked for */
   private fontNames: string[] | null = null;
   /** symbolDefs(), stories() and recordFormats(), read when first asked for and kept while an edit leaves their records be */
@@ -1377,7 +1384,10 @@ export class Model implements VwxDocument {
     // a symbol's plan reads its plug-ins' records (a Landmark plant's Poly Display) through their formats
     if (names || formats || change.reaches((r) => r.type === 16 || r.type === FOLDER)) this.symbolList = null;
     if (names || change.changes((r) => r.type === LAYER || isStory(r))) this.storyList = null;
-    if (formats) this.formatDefs = null;
+    if (formats) {
+      this.formatDefs = null;
+      this.formatDefKept.clear();
+    }
     if (names || formats) this.formatList = null;
     this.cameraRecs = names || formats ? null : this.camerasAfter(change);
     // a layer's lights follow what it holds, the symbols it places and the plug-ins it has (a lighting
@@ -2784,7 +2794,13 @@ export class Model implements VwxDocument {
     // the onoken sample's Japanese names) is read here at once: the module's attempt was 1.6 ms of its own on Ladybug.
     if (!this.resourceList) {
       const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
-      this.resourceList = (ascii ? (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null) : null) ?? readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+      // the module's list in record order (1121) is sorted here, and its tiles completed (withTiles); null when either can't be
+      const held = ascii
+        ? (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null)
+        : (this.heldFirst(RESOURCES_IN_RECORD_ORDER_OP, (id) => [id]) as ResourceInfo[] | null);
+      const list = !held || ascii ? held : withTiles(held, this.recChunks, this.names);
+      this.resourceList = list && (ascii ? list : sortResources(list));
+      this.resourceList ??= readResources(this.recChunks, this.names, (index) => this.formatDef(index));
     }
     return this.resourceList;
   }
@@ -3279,12 +3295,18 @@ export class Model implements VwxDocument {
 
   recordFormats(): { format: number; name: string }[] {
     if (!this.formatList) {
-      const out: { format: number; name: string }[] = [];
-      for (const r of this.recChunks) {
-        if (r.type !== RECORD_FORMAT || !r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
-        out.push({ format: r.nameIndex, name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}` });
+      // the module's list in record order (1123) is sorted here by localeCompare, as the TypeScript sorts it
+      const held = this.heldFirst(RECORD_FORMATS_OP, (id) => [id]) as { format: number; name: string }[] | null;
+      if (held) {
+        this.formatList = held.sort((a, b) => a.name.localeCompare(b.name));
+      } else {
+        const out: { format: number; name: string }[] = [];
+        for (const r of this.recChunks) {
+          if (r.type !== RECORD_FORMAT || !r.nameIndex || this.formatDef(r.nameIndex)?.parametric !== false) continue;
+          out.push({ format: r.nameIndex, name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}` });
+        }
+        this.formatList = out.sort((a, b) => a.name.localeCompare(b.name));
       }
-      this.formatList = out.sort((a, b) => a.name.localeCompare(b.name));
     }
     return this.formatList.map((f) => ({ ...f }));
   }
@@ -3298,10 +3320,19 @@ export class Model implements VwxDocument {
 
   /** Field layout of the record format with this name index. */
   formatDef(index: number): FormatDef | null {
-    if (!this.formatDefs) {
-      this.formatDefs = new Map();
-      for (const chunk of this.recChunks.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
+    if (this.formatDefs) return this.formatDefs.get(index) ?? null;
+    // the module's table (1122 looks one format up in the copy of the drawing it built): each format is asked for once and
+    // kept; without the copy the whole table is read here, as before
+    const kept = this.formatDefKept.get(index);
+    if (kept !== undefined) return kept;
+    const held = this.heldFirst(FORMAT_DEF_OP, (id) => [id, index]) as FormatDef[] | null;
+    if (held) {
+      const def = held[0] ?? null;
+      this.formatDefKept.set(index, def);
+      return def;
     }
+    this.formatDefs = new Map();
+    for (const chunk of this.recChunks.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
     return this.formatDefs.get(index) ?? null;
   }
 
