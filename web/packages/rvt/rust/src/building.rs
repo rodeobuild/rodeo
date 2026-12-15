@@ -762,35 +762,34 @@ pub fn grouped(k: f64) -> String {
 }
 
 /// The bodies of the glTF's parts by their entity index (revitBuilding's `bodies`).
-fn bodies_by_entity(parts: &Value) -> Map<u64, Vec<Value>> {
+fn bodies_by_entity(parts: &[rodeo_gltf::read::Part]) -> Map<u64, Vec<Value>> {
     let mut out: Map<u64, Vec<Value>> = Map::default();
-    for part in items(parts.get("parts")).iter() {
-        let index = part.get("extras").get("entityIndex");
-        let faces = items(part.get("faces"));
-        if nullish(index) || faces.is_empty() {
+    for part in parts {
+        let index = match part.extras.as_deref() {
+            Some(e) => e.get("entityIndex"),
+            None => &Value::Undefined,
+        };
+        // a part's faces are its corners' x, y, z, nine a triangle, held flat
+        if nullish(index) || part.xyz.is_empty() {
             continue;
         }
         let Value::Num(idx) = index else { continue };
-        let faces: Vec<Vec<f64>> = faces
-            .iter()
-            .map(|f| {
-                let fv = nums_of(f);
-                let at = |k: usize| fv.get(k).copied().unwrap_or(f64::NAN);
-                let mut out = vec![0.0; fv.len().div_ceil(3) * 3];
+        let faces: Vec<Vec<f64>> = part
+            .xyz
+            .chunks_exact(9)
+            .map(|fv| {
+                let mut out = vec![0.0; 9];
                 let mut k = 0;
-                while k < fv.len() {
-                    out[k] = at(k) * 1000.0;
-                    out[k + 1] = -at(k + 2) * 1000.0;
-                    out[k + 2] = at(k + 1) * 1000.0;
+                while k < 9 {
+                    out[k] = fv[k] * 1000.0;
+                    out[k + 1] = -fv[k + 2] * 1000.0;
+                    out[k + 2] = fv[k + 1] * 1000.0;
                     k += 3;
                 }
                 out
             })
             .collect();
-        let color = match part.get("color") {
-            Value::Undefined | Value::Null => None,
-            c => Some(Obj::new().set("r", jn(c.get("r"))).set("g", jn(c.get("g"))).set("b", jn(c.get("b"))).into()),
-        };
+        let color: Option<Value> = part.color.map(|c| Obj::new().set("r", c.r).set("g", c.g).set("b", c.b).into());
         out.entry(js::map_key(*idx)).or_default().push(body_value(faces, color, false));
     }
     out
@@ -1328,7 +1327,7 @@ pub fn begin(mut read: Value, file_name: &str, grids: Value, levels: &Value, ifc
         ));
     }
     let glb = read.get("glb").as_bytes().unwrap_or(&[]);
-    let parts = match rodeo_gltf::read::parse_gltf(glb, None, true) {
+    let parts = match rodeo_gltf::read::read_parts(glb, None, true) {
         Ok(v) => v,
         Err(m) => return Err(Stop::Ts(m)),
     };

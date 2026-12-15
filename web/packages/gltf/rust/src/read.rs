@@ -411,10 +411,10 @@ fn j_value(j: &J) -> Value {
 // ---- the parts the model is made of ----
 
 #[derive(Clone, Copy, PartialEq, Debug)]
-struct Rgb {
-    r: f64,
-    g: f64,
-    b: f64,
+pub struct Rgb {
+    pub r: f64,
+    pub g: f64,
+    pub b: f64,
 }
 
 impl Rgb {
@@ -426,25 +426,33 @@ impl Rgb {
     }
 }
 
+/// A part of the model: the faces of one colour, texture, opacity and material, held flat. `xyz` has each face's three
+/// corners' x, y, z (nine numbers a triangle), one face after another; `uvs`, when the part is textured, has each corner's
+/// (u, v), six a face. Face i is xyz[9 i .. 9 i + 9], so its starts are every nine numbers.
 #[derive(Clone)]
-struct Part {
-    name: Vec<u16>,
-    faces: Vec<[f64; 9]>,
-    color: Option<Rgb>,
-    opacity: Option<f64>,
-    texture: Option<usize>,
-    uvs: Option<Vec<[f64; 6]>>,
-    extras: Option<Rc<Value>>,
+pub struct Part {
+    pub name: Vec<u16>,
+    pub xyz: Vec<f64>,
+    pub color: Option<Rgb>,
+    pub opacity: Option<f64>,
+    pub texture: Option<usize>,
+    pub uvs: Option<Vec<f64>>,
+    pub extras: Option<Rc<Value>>,
 }
 
 impl Part {
-    fn value(&self) -> Value {
-        let faces = Value::Arr(self.faces.iter().map(|f| Value::Nums(f.to_vec())).collect());
-        let uvs = self.uvs.as_ref().map(|list| Value::Arr(list.iter().map(|f| Value::Nums(f.to_vec())).collect()));
-        Obj::new()
-            .set("name", to_value(&self.name))
-            .set("faces", faces)
-            .set_opt("color", self.color.map(|c| c.value()))
+    /// The part as the answer gives it: `flat` gives xyz and starts (typed arrays, what TypeScript's flatPart makes), else
+    /// the faces one number list each (the shape 3dtiles and gdtf read through parse_gltf).
+    fn value(&self, flat: bool) -> Value {
+        let mut o = Obj::new().set("name", to_value(&self.name));
+        if flat {
+            let starts: Vec<u32> = (0..=self.xyz.len() / 9).map(|i| (i * 9) as u32).collect();
+            o = o.set("xyz", Value::F64s(self.xyz.clone())).set("starts", Value::U32s(starts));
+        } else {
+            o = o.set("faces", Value::Arr(self.xyz.chunks_exact(9).map(|f| Value::Nums(f.to_vec())).collect()));
+        }
+        let uvs = self.uvs.as_ref().map(|list| if flat { Value::F64s(list.clone()) } else { Value::Arr(list.chunks_exact(6).map(|f| Value::Nums(f.to_vec())).collect()) });
+        o.set_opt("color", self.color.map(|c| c.value()))
             .set_opt("opacity", self.opacity)
             .set_opt("texture", self.texture.map(|t| t as f64))
             .set_opt("uvs", uvs)
@@ -762,6 +770,14 @@ fn turn9(f: [f64; 9]) -> [f64; 9] {
     let b = turn3([f[3], f[4], f[5]]);
     let c = turn3([f[6], f[7], f[8]]);
     [a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]
+}
+
+/// turn9 over every face of a flat xyz list, in place.
+fn turn_in_place(xyz: &mut [f64]) {
+    for c in xyz.chunks_exact_mut(9) {
+        let t = turn9(c.try_into().unwrap());
+        c.copy_from_slice(&t);
+    }
 }
 
 /// read.ts's turnPoints over a list of points (three numbers each)
@@ -1375,9 +1391,9 @@ impl<'a> Reader<'a> {
         let drawn = self.draw_mesh(node, mesh, Placing::Identity, true, true)?;
         let content: Vec<Part> = drawn
             .into_iter()
-            .map(|p| {
-                let faces = p.faces.iter().map(|f| turn9(*f)).collect();
-                Part { faces, ..p }
+            .map(|mut p| {
+                turn_in_place(&mut p.xyz);
+                p
             })
             .collect();
         if content.is_empty() {
@@ -1663,13 +1679,13 @@ impl<'a> Reader<'a> {
                     if !(a == b || b == c || a == c || js::max(js::max(a, b), c) >= nv) {
                         let pi = tri_parts[n];
                         let (pa, pb, pc) = (world_at(&w, &geo.p, a), world_at(&w, &geo.p, b), world_at(&w, &geo.p, c));
-                        parts[pi].faces.push([pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], pc[0], pc[1], pc[2]]);
+                        parts[pi].xyz.extend_from_slice(&[pa[0], pa[1], pa[2], pb[0], pb[1], pb[2], pc[0], pc[1], pc[2]]);
                         if parts[pi].uvs.is_some() {
                             let ua = uv_at(geo.uv.as_deref(), transform, a);
                             let ub = uv_at(geo.uv.as_deref(), transform, b);
                             let uc = uv_at(geo.uv.as_deref(), transform, c);
                             if let Some(list) = parts[pi].uvs.as_mut() {
-                                list.push([ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]]);
+                                list.extend_from_slice(&[ua[0], ua[1], ub[0], ub[1], uc[0], uc[1]]);
                             }
                         }
                     }
@@ -1678,7 +1694,7 @@ impl<'a> Reader<'a> {
                 }
             }
         }
-        Ok(parts.into_iter().filter(|p| !p.faces.is_empty()).collect())
+        Ok(parts.into_iter().filter(|p| !p.xyz.is_empty()).collect())
     }
 
     /// read.ts's place: a node's mesh, camera and light in the tree, and its children
@@ -1843,7 +1859,7 @@ fn part_for(parts: &mut Vec<Part>, by_key: &mut HashMap<PartKey, usize>, ctx: &P
     }
     parts.push(Part {
         name: ctx.name.clone(),
-        faces: Vec::new(),
+        xyz: Vec::new(),
         color: shown,
         opacity: ctx.opacity,
         texture: ctx.texture,
@@ -1866,7 +1882,21 @@ fn read_json(text: &str) -> R<J> {
 /// read.ts's parseGltf: a .glb or a .gltf (its buffers and pictures as data: URIs, or the files given beside it), read to the
 /// model the TypeScript returns, as the Value that wasm.ts turns into the same plain objects.
 pub fn parse_gltf<'a>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>, faces_only: bool) -> Result<Value, String> {
-    match parse_inner(bytes, files, faces_only) {
+    finish_read(parse_inner(bytes, files, faces_only, |rd| build(rd, false)))
+}
+
+/// parseGltf as the flat form (the answer of op 0): each part's xyz and starts, its uvs flat.
+pub fn parse_gltf_flat<'a>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>, faces_only: bool) -> Result<Value, String> {
+    finish_read(parse_inner(bytes, files, faces_only, |rd| build(rd, true)))
+}
+
+/// The parts of a glTF read with faces_only, held flat, for a crate that reads them itself (rvt's building model).
+pub fn read_parts<'a>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>, faces_only: bool) -> Result<Vec<Part>, String> {
+    finish_read(parse_inner(bytes, files, faces_only, |rd| rd.parts.clone()))
+}
+
+fn finish_read<T>(r: R<T>) -> Result<T, String> {
+    match r {
         Ok(v) => Ok(v),
         Err(Fail::Error(m)) => Err(m),
         // an Unreadable primitive or accessor is always caught where it is read, so it never gets here
@@ -1874,7 +1904,7 @@ pub fn parse_gltf<'a>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>
     }
 }
 
-fn parse_inner<'a>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>, faces_only: bool) -> R<Value> {
+fn parse_inner<'a, T>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>, faces_only: bool, finish: impl FnOnce(&Reader<'_>) -> T) -> R<T> {
     // the GLB's JSON chunk (the first) and BIN chunk (the first), or the whole file as JSON text
     let mut bin: Option<&'a [u8]> = None;
     let mut root: J = if bytes.len() >= 12 && u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]) == GLB_MAGIC {
@@ -2019,11 +2049,11 @@ fn parse_inner<'a>(bytes: &'a [u8], files: Option<&'a [(Vec<u16>, &'a [u8])]>, f
     if let Some(a) = list(get(json, "animations")).filter(|a| !a.is_empty()) {
         rd.skipped.push(("animation".to_string(), a.len() as f64));
     }
-    Ok(build(&rd))
+    Ok(finish(&rd))
 }
 
 /// read.ts's return value, as the Value: the flat parts, or the tree when there are lines, points or symbols
-fn build(rd: &Reader<'_>) -> Value {
+fn build(rd: &Reader<'_>, flat: bool) -> Value {
     let skipped = rd.skipped.iter().fold(Obj::new(), |o, (k, n)| o.set(k, *n));
     let warnings: Vec<Vec<u16>> = {
         let mut seen: HashSet<Vec<u16>> = HashSet::new();
@@ -2038,7 +2068,7 @@ fn build(rd: &Reader<'_>) -> Value {
     });
     let warned: Option<Value> = (!warnings.is_empty()).then(|| Value::Arr(warnings.iter().map(|w| to_value(w)).collect()));
     if rd.lines.is_empty() && rd.points.is_empty() && rd.symbols.is_empty() {
-        let parts: Vec<Value> = rd.parts.iter().map(|p| p.value()).collect();
+        let parts: Vec<Value> = rd.parts.iter().map(|p| p.value(flat)).collect();
         let lights: Option<Value> = (!rd.lights.is_empty()).then(|| Value::Arr(rd.lights.iter().map(|l| l.value()).collect()));
         return Obj::new()
             .set("parts", Value::Arr(parts))
@@ -2066,7 +2096,7 @@ fn build(rd: &Reader<'_>) -> Value {
         .iter()
         .map(|s| {
             let content = Obj::new()
-                .set("parts", Value::Arr(s.parts.iter().map(|p| p.value()).collect()))
+                .set("parts", Value::Arr(s.parts.iter().map(|p| p.value(flat)).collect()))
                 .set("groups", Value::Arr(Vec::new()))
                 .set("instances", Value::Arr(Vec::new()));
             Obj::new().set("name", to_value(&s.name)).set("content", content).into()
@@ -2077,8 +2107,8 @@ fn build(rd: &Reader<'_>) -> Value {
         .iter()
         .map(|p| {
             let mut q = p.clone();
-            q.faces = p.faces.iter().map(|f| turn9(*f)).collect();
-            q.value()
+            turn_in_place(&mut q.xyz);
+            q.value(flat)
         })
         .collect();
     let instances: Vec<Value> = rd

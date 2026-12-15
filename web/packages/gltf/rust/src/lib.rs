@@ -21,7 +21,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => {
             let files = read::files_of(input.at(1));
-            let model = read::parse_gltf(bytes_of(input.at(0)), files.as_deref(), input.at(2).as_bool().unwrap_or(false))?;
+            let model = read::parse_gltf_flat(bytes_of(input.at(0)), files.as_deref(), input.at(2).as_bool().unwrap_or(false))?;
             Ok(model)
         }
         1 => {

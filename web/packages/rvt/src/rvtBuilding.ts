@@ -18,7 +18,7 @@ import type { Body, BuildingModel, BuildingObject, Category, Component, Material
 import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "@rodeo.build/gltf";
-import { NO_WASM, faceCount, facesOf } from "@rodeo.build/format";
+import { NO_WASM, faceCount } from "@rodeo.build/format";
 import { csgLimit } from "@rodeo.build/vwx/csg";
 import { wasm } from "./wasm.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
@@ -245,15 +245,19 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
   for (const part of parseGltf(read.glb, undefined, true).parts) {
     const index = (part.extras as { entityIndex?: number } | undefined)?.entityIndex;
     if (index === undefined || !faceCount(part)) continue;
-    const faces = facesOf(part).map((f) => {
-      const out = new Array<number>(f.length);
-      for (let k = 0; k < f.length; k += 3) {
-        out[k] = f[k] * 1000;
-        out[k + 1] = -f[k + 2] * 1000;
-        out[k + 2] = f[k + 1] * 1000;
+    // the part's faces are held flat (xyz, starts): each face's corners made as rvt-rs draws them, one array a face
+    const { xyz, starts } = part;
+    const faces: number[][] = new Array(faceCount(part));
+    for (let i = 0; i < faces.length; i++) {
+      const at = starts[i];
+      const out = new Array<number>(starts[i + 1] - at);
+      for (let k = 0; k < out.length; k += 3) {
+        out[k] = xyz[at + k] * 1000;
+        out[k + 1] = -xyz[at + k + 2] * 1000;
+        out[k + 2] = xyz[at + k + 1] * 1000;
       }
-      return out;
-    });
+      faces[i] = out;
+    }
     (bodies.get(index) ?? bodies.set(index, []).get(index)!).push({ faces, ...(part.color ? { color: part.color } : {}) });
   }
 
