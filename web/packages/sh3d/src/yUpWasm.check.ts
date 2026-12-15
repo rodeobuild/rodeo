@@ -10,7 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ } from "@rodeo.build/format";
+import { differ, facesOf } from "@rodeo.build/format";
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseCollada, parseKmz, parseZae } from "@rodeo.build/collada";
 import { unzip } from "@rodeo.build/codecs";
@@ -176,7 +176,7 @@ const take = (what: string, file: MeshFile | null): void => {
   if (!file) return;
   models++;
   let n = 0;
-  for (const p of file.parts) for (const f of p.faces) n += f.length / 3;
+  for (const p of file.parts) for (const f of facesOf(p)) n += f.length / 3;
   corners += n;
   if (!biggest || n > biggest.corners) biggest = { file, corners: n };
   compare(what, file);
