@@ -2,7 +2,7 @@
 // ASCII, its triangles in parts (a part per ASCII solid, the binary file's facets in parts by colour), with the
 // VisCAM, SolidView and Materialise colours. STL keeps no units and no up axis, so the file has no frame.
 
-import { decodeLatin1, type MeshModel, type MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, type MeshModel, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 /**
  * An STL file, binary or ASCII: its triangles (an ASCII loop of more corners as one face), a part
@@ -41,7 +41,7 @@ export function parseStl(bytes: Uint8Array, name: string): MeshModel {
   if (binary) {
     // Materialise's header colour, when the header starts with it: four bytes after "COLOR="
     const headerColour = head.startsWith("COLOR=") && bytes.length >= 10 ? { r: bytes[6] / 255, g: bytes[7] / 255, b: bytes[8] / 255 } : undefined;
-    const byColour = new Map<string, MeshPart>();
+    const byColour = new Map<string, MeshPartDraft>();
     for (let f = 0, at = 84; f < count; f++, at += 50) {
       const face = new Array<number>(9);
       for (let k = 0; k < 9; k++) face[k] = dv.getFloat32(at + 12 + 4 * k, true);
@@ -68,11 +68,11 @@ export function parseStl(bytes: Uint8Array, name: string): MeshModel {
     if (reversed) warnings.push(`${reversed.toLocaleString("en")} ${reversed === 1 ? "facet has" : "facets have"} a stored normal against its winding; the winding is kept`);
     const parts = [...byColour.values()].filter((p) => p.faces.length > 0);
     if (parts.length > 1) parts.forEach((p, i) => (p.name = `${name} ${i + 1}`));
-    return { parts, skipped, ...(warnings.length ? { warnings } : {}) };
+    return { parts: parts.map(flatPart), skipped, ...(warnings.length ? { warnings } : {}) };
   }
   if (!ascii) throw new Error("it isn't an STL file");
-  const parts: MeshPart[] = [];
-  let part: MeshPart | null = null;
+  const parts: MeshPartDraft[] = [];
+  let part: MeshPartDraft | null = null;
   let loop: number[] | null = null;
   let normal: number[] = [0, 0, 0];
   for (const raw of new TextDecoder().decode(bytes).split(/\r?\n|\r/)) {
@@ -104,7 +104,7 @@ export function parseStl(bytes: Uint8Array, name: string): MeshModel {
     } else if (word === "endsolid") part = null;
   }
   if (reversed) warnings.push(`${reversed.toLocaleString("en")} ${reversed === 1 ? "facet has" : "facets have"} a stored normal against its winding; the winding is kept`);
-  return { parts: parts.filter((p) => p.faces.length > 0), skipped, ...(warnings.length ? { warnings } : {}) };
+  return { parts: parts.filter((p) => p.faces.length > 0).map(flatPart), skipped, ...(warnings.length ? { warnings } : {}) };
 }
 
 /**

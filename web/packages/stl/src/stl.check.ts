@@ -12,6 +12,7 @@ import { join } from "node:path";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { exportStlAscii, exportStlBinary } from "./write.ts";
 import { parseStl } from "./index.ts";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -85,15 +86,15 @@ const NORMAL_Z = [0, 0, 1];
 {
   const bin = exportStlBinary([mesh(CUBE)]);
   const f = parseStl(bin, "cube");
-  check(f.parts.length === 1 && f.parts[0].faces.length === 12, `binary round trip: the cube's 12 facets come back (got ${f.parts[0]?.faces.length})`);
+  check(f.parts.length === 1 && faceCount(f.parts[0]) === 12, `binary round trip: the cube's 12 facets come back (got ${facesOfMaybe(f.parts[0]).length})`);
   const first = [0, 0, 0, 0, 1, 0, 1, 1, 0];
-  check(f.parts[0] !== undefined && first.every((v, k) => near(f.parts[0].faces[0][k], v)), `binary round trip: the first facet's corners are where the writer put them (got ${f.parts[0]?.faces[0]?.join(",")})`);
+  check(f.parts[0] !== undefined && first.every((v, k) => near(facesOf(f.parts[0])[0][k], v)), `binary round trip: the first facet's corners are where the writer put them (got ${facesOfMaybe(f.parts[0])[0]?.join(",")})`);
   check(Object.keys(f.skipped).length === 0, "binary round trip: nothing left out");
 }
 {
   const text = exportStlAscii([mesh(CUBE)], "My part");
   const f = parseStl(bytesOf(text), "cube");
-  check(f.parts.length === 1 && f.parts[0].name === "My_part" && f.parts[0].faces.length === 12, `ASCII round trip: one solid named as the writer names it, 12 facets (got ${f.parts[0]?.name}, ${f.parts[0]?.faces.length})`);
+  check(f.parts.length === 1 && f.parts[0].name === "My_part" && faceCount(f.parts[0]) === 12, `ASCII round trip: one solid named as the writer names it, 12 facets (got ${f.parts[0]?.name}, ${facesOfMaybe(f.parts[0]).length})`);
   // a name with accents and letters outside ASCII is written as one ASCII word
   const named = exportStlAscii([mesh(CUBE)], "Café Wand 墙").split("\n")[0];
   check(named === "solid Cafe_Wand_", `the solid name is kept to ASCII: accents dropped, other letters and spaces as _ (got ${named})`);
@@ -104,7 +105,7 @@ const NORMAL_Z = [0, 0, 1];
   const bin = exportStlBinary([mesh(CUBE)]);
   bin.set(bytesOf("solid cube, written as binary"), 0);
   const f = parseStl(bin, "cube");
-  check(f.parts.length === 1 && f.parts[0].faces.length === 12, "binary with a header that starts 'solid': read as binary by its size, 12 facets");
+  check(f.parts.length === 1 && faceCount(f.parts[0]) === 12, "binary with a header that starts 'solid': read as binary by its size, 12 facets");
 }
 
 // ---- several solids, CRLF, an empty solid ---------------------------------------------------------
@@ -116,7 +117,7 @@ const NORMAL_Z = [0, 0, 1];
     "solid empty\r\nendsolid empty\r\n";
   const f = parseStl(bytesOf(text), "x");
   check(f.parts.length === 2 && f.parts[0].name === "first" && f.parts[1].name === "second", `several solids: one part per solid, named as the file names them (got ${f.parts.map((p) => p.name).join(", ")})`);
-  check(f.parts[1]?.faces[0]?.[2] === 5, "several solids: the second solid's corners keep their z");
+  check(facesOfMaybe(f.parts[1])[0]?.[2] === 5, "several solids: the second solid's corners keep their z");
 }
 
 // ---- colours: VisCAM and SolidView (bit 15), Materialise (COLOR= in the header) ------------------------
@@ -149,20 +150,20 @@ const NORMAL_Z = [0, 0, 1];
   const degenerate = [0, 0, 0, 0, 0, 0, 1, 0, 0];
   const nan = [0, 0, 0, Number.NaN, 0, 0, 0, 1, 0];
   const f = parseStl(binary([{ n: NORMAL_Z, v: TRI }, { n: NORMAL_Z, v: degenerate }, { n: NORMAL_Z, v: nan }]), "bad");
-  check(f.parts[0]?.faces.length === 1, "bad facets: one good facet kept");
+  check(facesOfMaybe(f.parts[0]).length === 1, "bad facets: one good facet kept");
   check(f.skipped["degenerate facet"] === 1 && f.skipped["NaN facet"] === 1, `bad facets: one degenerate and one NaN facet counted (skipped ${JSON.stringify(f.skipped)})`);
 }
 {
   const text = "solid t\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 0 0 0\nvertex 1 0 0\nendloop\nendfacet\nfacet normal 0 0 1\nouter loop\nvertex nan 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nfacet normal 0 0 1\nouter loop\nvertex 0 0 0\nvertex 1 0 0\nvertex 0 1 0\nendloop\nendfacet\nendsolid t\n";
   const f = parseStl(bytesOf(text), "t");
-  check(f.parts[0]?.faces.length === 1 && f.skipped["degenerate facet"] === 1 && f.skipped["NaN facet"] === 1, `ASCII bad facets: the same counts (skipped ${JSON.stringify(f.skipped)})`);
+  check(facesOfMaybe(f.parts[0]).length === 1 && f.skipped["degenerate facet"] === 1 && f.skipped["NaN facet"] === 1, `ASCII bad facets: the same counts (skipped ${JSON.stringify(f.skipped)})`);
 }
 
 // ---- stored normals against the winding: said, the winding kept --------------------------------------
 
 {
   const f = parseStl(binary([{ n: [0, 0, -1], v: TRI }, { n: NORMAL_Z, v: TRI }]), "flip");
-  check(f.parts[0]?.faces.length === 2 && f.parts[0].faces[0][7] === 1, "normals: the winding is kept, the facet with the stored normal against it is still drawn as its corners give it");
+  check(facesOfMaybe(f.parts[0]).length === 2 && facesOf(f.parts[0])[0][7] === 1, "normals: the winding is kept, the facet with the stored normal against it is still drawn as its corners give it");
   check((f.warnings ?? []).some((w) => w.includes("1 facet has a stored normal against its winding")), "normals: one facet against its winding is said");
 }
 
@@ -183,7 +184,7 @@ if (folder) {
     const name = file.slice(folder.length + 1);
     try {
       const f = parseStl(new Uint8Array(readFileSync(file)), name.replace(/\.[^.]*$/, ""));
-      const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
+      const faces = f.parts.reduce((n, p) => n + faceCount(p), 0);
       const coloured = f.parts.filter((p) => p.color !== undefined).length;
       console.log(`row  ${name}: ${f.parts.length} parts, ${faces} facets, ${coloured} coloured parts, skipped ${JSON.stringify(f.skipped)}${f.warnings ? `, warnings ${JSON.stringify(f.warnings)}` : ""}`);
     } catch (e) {
