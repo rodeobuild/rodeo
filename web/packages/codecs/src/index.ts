@@ -12,6 +12,8 @@ import { unzip as unzipWith } from "./unzip.ts";
 import { pictureOf as pictureOfTs, type ImageMime } from "./picture.ts";
 import { decodePng as decodePngTs, encodePng as encodePngTs, inflateZlib as inflateZlibTs, type PngImage } from "./png.ts";
 import { pngOf as pngOfTs, readTga as readTgaTs, tgaPng as tgaPngTs, type TgaImage } from "./tga.ts";
+import { maskAlpha as maskAlphaTs } from "./dib.ts";
+import { joinParts as joinPartsTs } from "./parts.ts";
 import { wasm } from "./wasm.ts";
 import { decodeEntities as decodeEntitiesTs, parseXml as parseXmlTs, xmlOfFlat, type XmlFlat, type XmlNode } from "./xml.ts";
 import { decodeJpeg as decodeJpegTs, decodeJpegSamples as decodeJpegSamplesTs, type JpegPixels, type JpegSamples } from "./jpeg.ts";
@@ -139,7 +141,8 @@ export function stepString(s: string): string {
 //   copies the whole input in: parseXml on 4.8 MB is 0.17 ms in TypeScript against 12 ms; a 1 KB document 2 us against 11 us.
 // - decodeEntities wins only where an entity sits every 20 characters and the text is 4 KB or more (1.01 to 1.10 times);
 //   sparse entities and short text lose 3 to 8 times. Not worth a density test.
-// - joinParts and encodeParts: the module copies every line in as a string; 7 to 25 times slower than TypeScript.
+// - encodeParts: the module copies every piece in as a string and out again; 1.9 ms against 0.8 at 8 M characters
+//   (2026-12-15), so it stays TypeScript. joinParts is routed from 30,000 lines once warm (see below).
 // - dibBitsOffset and imageMime read only a header, so the copy of the whole input is all the module costs: 800 us
 //   against 0.04 us at 16 MB. maskAlpha takes a predicate callback, which the module cannot receive.
 // - paeth is one function call per byte of a row, and has no module operation.
@@ -269,6 +272,39 @@ export { isCompoundFile, readCompoundFile } from "./cfb.ts";
 export { dibBitsOffset, MAX_DIB_PIXELS, maskAlpha, type Rgb, type SrcRect } from "./dib.ts";
 export type { ImageColor, JpegPixels, JpegSamples, Pixels };
 
+// The mask pass with the two predicates the module has (op 1102: a dark mask pixel, and a colour key). They go to the
+// module once op 1102 is warm and the picture has at least 128 x 128 pixels. Measured 2026-12-15 (Node, fresh processes,
+// 5 interleaved rounds, warm median ms, TypeScript against module): 2048 x 2048 28.6 against 7.4 (first 31 against 24);
+// 512 x 512 1.71 against 0.44; 384 x 384 0.92 against 0.25; 256 x 256 0.32 against 0.12; 128 x 128 0.044 against 0.035;
+// 96 x 96 0.027 against 0.022; 64 x 64 0.011 against 0.012, so below 128 x 128 the module stays unused. Cold (its first
+// call, before warm) the module is up to 15% behind at 128 x 128, which is why the call waits for warm.
+const MASK_MODULE_FROM = 16384;
+const WARM_MASK: Rgb = { width: 4, height: 4, rgb: new Uint8Array(4 * 4 * 3) };
+wasm.warmWith(
+  () => [[1102, [WARM_MASK, 4, 4, 0, 0, 0, 0]]],
+  () => {
+    wasm.call(1102, [WARM_MASK, 4, 4, 0, 0, 0, 0]);
+  },
+);
+const darkPixel = (r: number, g: number, b: number): boolean => r + g + b < 384;
+/** maskAlpha with the dark predicate (a logo's AND mask, a monochrome MASKBLT mask): codecs.wasm's op 1102 when warm and big. */
+export function darkMaskAlpha(mask: Rgb, width: number, height: number): Uint8Array {
+  if (width * height >= MASK_MODULE_FROM && wasm.warm(1102)) {
+    const out = wasm.call(1102, [mask, width, height, 0, 0, 0, 0]);
+    if (out !== NO_WASM) return out as Uint8Array;
+  }
+  return maskAlphaTs(mask, width, height, darkPixel);
+}
+/** maskAlpha with a colour key (TRANSPARENTBLT: the pixels that differ from the key are opaque): op 1102 when warm and big. */
+export function keyedMaskAlpha(mask: Rgb, width: number, height: number, key: readonly [number, number, number]): Uint8Array {
+  const [kr, kg, kb] = key;
+  if (width * height >= MASK_MODULE_FROM && wasm.warm(1102) && key.every((v) => Number.isInteger(v) && v >= 0 && v <= 255)) {
+    const out = wasm.call(1102, [mask, width, height, 1, kr, kg, kb]);
+    if (out !== NO_WASM) return out as Uint8Array;
+  }
+  return maskAlphaTs(mask, width, height, (r, g, b) => r !== kr || g !== kg || b !== kb);
+}
+
 /**
  * A JPEG as top-down RGB pixels (jpeg.ts's decodeJpeg): codecs.wasm when the program has handed it the module, else
  * jpeg.ts; the same pixels, or the same error. Measured in jpegWasm.check.ts: the module decodes a 2048 x 2048 JPEG in
@@ -348,5 +384,28 @@ export function inflateZlib(src: Uint8Array): Uint8Array {
   return out === NO_WASM ? inflateZlibTs(src) : (out as Uint8Array);
 }
 export { ADAM7, paeth } from "./pngInterlace.ts";
-export { encodeParts, joinParts, partsBlob, PartsWriter } from "./parts.ts";
+export { encodeParts, partsBlob, PartsWriter } from "./parts.ts";
 export { wasm } from "./wasm.ts";
+
+// joinParts goes to codecs.wasm's op 1300 once it is warm and the list has JOIN_MODULE_FROM lines or more. Measured
+// 2026-12-15 (Node, fresh processes, 5 interleaved rounds for the sizes below the largest, warm medians ms, TypeScript /
+// module): 2,000 lines 0.24 / 0.42; 20,000 4.1 / 4.5; 30,000 8.1 / 7.0; 36,000 11.6 / 9.0; 50,000 15.9 / 10.8; 100,000
+// 32.5 / 22.1; 200,000 (8.2 M characters) 60 / 42. Cold (the first call) the module is about twice as slow at 50,000
+// lines (32 against 16 ms), so the call waits for warm. The module copies every line in, so below about 25,000 lines
+// the TypeScript join wins.
+const JOIN_MODULE_FROM = 30000;
+const WARM_LINES = ["a", "b"];
+wasm.warmWith(
+  () => [[1300, [WARM_LINES, undefined]]],
+  () => {
+    wasm.call(1300, [WARM_LINES, undefined]);
+  },
+);
+/** parts.ts's joinParts: the lines joined by `sep` (a newline by default) in pieces of about PART_CHARS characters. */
+export function joinParts(lines: readonly string[], sep?: string): string[] {
+  if (lines.length >= JOIN_MODULE_FROM && wasm.warm(1300)) {
+    const out = wasm.call(1300, [lines, sep]);
+    if (out !== NO_WASM) return out as string[];
+  }
+  return joinPartsTs(lines, sep);
+}
