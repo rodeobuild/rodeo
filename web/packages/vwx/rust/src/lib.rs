@@ -169,6 +169,8 @@ pub mod model_doc;
 pub mod model_resources;
 pub mod model3d_textures;
 pub mod params;
+pub mod params_flat;
+pub mod params_batch;
 pub mod plan_lines;
 pub mod records;
 pub mod settings;
@@ -491,6 +493,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1090..=1092 => return model_index::call(op, &input),
         1093 => return model_recalc::call(op, &input),
         1118 => return mesh_plan_flat::call(&input),
+        1119 => return params_flat::call_flat(&input),
+        1120 => return params_batch::call_batch(&input),
         940..=999 => return model3d_build::call(op, &input),
         869..=874 => return edit_sweep::call(op, &input),
         875..=909 => return edit_solids::call(op, &input),

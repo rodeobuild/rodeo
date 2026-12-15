@@ -21,8 +21,8 @@ const FORMAT_PLUGIN: usize = 0x58;
 const FIELDS_AT: usize = 0x60;
 const FIELD_SIZE: usize = 0x88;
 const RECORD_FORMAT_REF: usize = 0x50;
-const RECORD_COUNT: usize = 0x54;
-const RECORD_FLAGS: usize = 0x56;
+pub(crate) const RECORD_COUNT: usize = 0x54;
+pub(crate) const RECORD_FLAGS: usize = 0x56;
 /// MAX_FIELD_NAME
 pub const MAX_FIELD_NAME: usize = 63;
 
@@ -181,7 +181,7 @@ pub enum RecVal {
 }
 
 impl RecVal {
-    fn truthy(&self) -> bool {
+    pub(crate) fn truthy(&self) -> bool {
         match self {
             RecVal::Str(s) => !s.is_empty(),
             RecVal::Num(n) => *n != 0.0 && !n.is_nan(),
@@ -296,7 +296,7 @@ pub fn record_format(d: &[u8]) -> Result<u16, String> {
 }
 
 /// valuesAt: where a record's values start.
-fn values_at(d: &[u8]) -> Result<usize, String> {
+pub(crate) fn values_at(d: &[u8]) -> Result<usize, String> {
     Ok(RECORD_FLAGS + u16(d, RECORD_COUNT)? as usize)
 }
 
