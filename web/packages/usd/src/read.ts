@@ -20,7 +20,7 @@
 // "USD layer" set on the file. Variants are indexed by path, nested selections are applied, and the
 // UsdPreviewSurface inputs beyond the colour come in as a "USD material" set on each part.
 
-import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance } from "@rodeo.build/format";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, flatPart } from "@rodeo.build/format";
 import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { basisLine, nurbsLines, triplesOf } from "./usdCurves.ts";
@@ -1128,7 +1128,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
     }) : undefined;
     // the bound material's colour wins over the mesh's displayColor
     const surfaceColour = surface.color ?? colour;
-    sink.parts.push({
+    sink.parts.push(flatPart({
       name,
       faces: out,
       ...(surfaceColour ? { color: surfaceColour } : {}),
@@ -1136,7 +1136,7 @@ export function sceneOf(meta: ReadonlyMap<string, Value>, prims: readonly Prim[]
       ...(texIndex !== undefined && faceUv ? { texture: texIndex, uvs: faceUv } : {}),
       ...(group ? { group } : {}),
       ...(surface.props ? { extras: { ifc: { psets: { "USD material": surface.props } } } } : {}),
-    });
+    }));
   };
 
   /**

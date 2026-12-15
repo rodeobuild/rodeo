@@ -12,7 +12,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, facesOf } from "@rodeo.build/format";
 import type { LayerInfo, Mesh3D, ObjectInfo, ObjectRecord, ResourceInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { parseUsd } from "./index.ts";
 import { usdScene, usdzPackage, type UsdOptions } from "./write.ts";
@@ -241,7 +241,7 @@ function drawingOfModel(model: ReturnType<typeof parseUsd>): { doc: VwxDocument;
   const meshes: Mesh3D[] = [];
   model.parts.forEach((part, i) => {
     const flat: number[] = [];
-    for (const face of part.faces) {
+    for (const face of facesOf(part)) {
       for (let j = 1; j + 1 < face.length / 3; j++) {
         for (const c of [0, j, j + 1]) flat.push(face[3 * c] * mm, face[3 * c + 1] * mm, face[3 * c + 2] * mm);
       }
