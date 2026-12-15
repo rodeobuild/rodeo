@@ -11,6 +11,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { parseAmf } from "./read.ts";
 import type { MeshModel } from "@rodeo.build/format";
+import { facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -30,7 +31,7 @@ function throwsWith(f: () => unknown, text: string): boolean {
   }
 }
 
-const faces = (f: MeshModel): number[][] => f.parts.flatMap((p) => p.faces);
+const faces = (f: MeshModel): number[][] => f.parts.flatMap((p) => facesOf(p));
 const corners = (f: number[]): number[][] => {
   const out: number[][] = [];
   for (let i = 0; i < f.length; i += 3) out.push([f[i], f[i + 1], f[i + 2]]);
