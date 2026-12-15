@@ -19,7 +19,7 @@
 // hold, models in it that repeat more often than it does placing symbols of their own. It reads what
 // write.ts writes.
 
-import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance } from "@rodeo.build/format";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, faceCount, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { inflate } from "@rodeo.build/codecs";
 import { tessellateNurbsCurve, tessellateNurbsSurface, type Polyline } from "./fbxNurbs.ts";
@@ -970,7 +970,7 @@ function meshesOf(top: Node[]): MeshFile {
       const mapping = surface ? "AllSame" : String(pick(layer?.children ?? [], "MappingInformationType")?.props[0] ?? "AllSame");
       const indexes = listOf(layer, "Materials");
       const mats = materials.get(id) ?? [];
-      const byMaterial = new Map<number, MeshPart>();
+      const byMaterial = new Map<number, MeshPartDraft>();
       // a textured material's reader of (u, v) per corner, which is set when its part is made
       const uvReadOf = new Map<number, ((corner: number, vertex: number) => [number, number]) | undefined>();
       // the texture coordinates: the layers of the model, and a reader of each one's (u, v) per corner
@@ -1010,7 +1010,6 @@ function meshesOf(top: Node[]): MeshFile {
             ...(texture !== undefined ? { texture, uvs: [] } : {}),
           };
           byMaterial.set(key, part);
-          out.push(part);
           if (texture !== undefined) {
             // the texture's UV set is its UVSet property (Properties70 in FBX 7, a child record in older files)
             const tex = byId.get(diffuseOf.get(materialId) ?? "");
@@ -1052,6 +1051,7 @@ function meshesOf(top: Node[]): MeshFile {
         places = [];
       }
       if (corners.length) skip("bad face");
+      for (const p of byMaterial.values()) out.push(flatPart(p));
     }
   };
 
@@ -1141,7 +1141,7 @@ function meshesOf(top: Node[]): MeshFile {
     };
     // its own geometry stays unnamed: named as the symbol, the drawing would make it "name 2"
     fill(m, I4, "", 0);
-    symbols.push({ name, content: { ...content, parts: content.parts.filter((p) => p.faces.length > 0), ...(lines.length ? { lines } : {}) } });
+    symbols.push({ name, content: { ...content, parts: content.parts.filter((p) => faceCount(p) > 0), ...(lines.length ? { lines } : {}) } });
     made.set(sig, symbols.length - 1);
     return symbols.length - 1;
   };
@@ -1156,7 +1156,7 @@ function meshesOf(top: Node[]): MeshFile {
     if (depth < MAX_DEPTH) for (const k of under.get(idOf(m)) ?? []) visit(k, depth + 1);
   };
   for (const m of under.get("") ?? []) visit(m, 0);
-  const topNode: MeshTreeNode = { ...treeTop(parts.filter((p) => p.faces.length > 0), instances), ...(topLines.length ? { lines: topLines } : {}) };
+  const topNode: MeshTreeNode = { ...treeTop(parts.filter((p) => faceCount(p) > 0), instances), ...(topLines.length ? { lines: topLines } : {}) };
   return { parts: [], skipped, frame: { mm: frame.mm, yUp: false }, tree: { symbols, top: topNode }, ...extras() };
 }
 
