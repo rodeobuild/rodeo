@@ -33,17 +33,32 @@ interface Running {
   readonly exports: Exports;
   renewing: boolean;
   broken: boolean;
-  /** the module's whole memory as bytes, made once and kept while the memory does not grow (memoryView) */
+  /** the module's whole memory as bytes, made once and kept while the memory does not grow (viewOf) */
   view: Uint8Array | null;
+  /** the same memory as a DataView, made with `view` when a call first reads a number from it (dataOf) */
+  dview: DataView | null;
   /** the pending idle renewal (armIdle), if any: cleared by each later call and by a swap */
   idle: unknown;
 }
 
-/** The module's memory as bytes: the view kept, unless the memory has grown (its buffer is then a new one). */
-function memoryView(r: Running): Uint8Array {
-  const buffer = r.exports.memory.buffer;
-  if (r.view === null || r.view.buffer !== buffer) r.view = new Uint8Array(buffer);
+/**
+ * The module's memory as bytes, for a buffer the caller has just read from it: the view kept, unless the memory has
+ * grown (its buffer is then a new one). Reading `memory.buffer` is the one getter a call makes, so a call reads it
+ * once after the allocation and once after the operation, and both reads go through here.
+ */
+function viewOf(r: Running, buffer: ArrayBuffer): Uint8Array {
+  if (r.view === null || r.view.buffer !== buffer) {
+    r.view = new Uint8Array(buffer);
+    r.dview = null;
+  }
   return r.view;
+}
+
+/** The same memory as a DataView, kept with its view (see viewOf). */
+function dataOf(r: Running, buffer: ArrayBuffer): DataView {
+  viewOf(r, buffer);
+  if (r.dview === null) r.dview = new DataView(buffer);
+  return r.dview;
 }
 
 /** A package's place for its module. */
@@ -238,7 +253,7 @@ export function wasmSlot(): WasmSlot {
     const instance = await WebAssembly.instantiate(module, IMPORTS);
     const exports = instance.exports as unknown as Exports;
     for (const name of ENTRY_POINTS) if (typeof exports[name] !== "function") throw new Error(`the module has no ${name}: it is not a Rodeo format crate's`);
-    return { module, exports, renewing: false, broken: false, view: null, idle: null };
+    return { module, exports, renewing: false, broken: false, view: null, dview: null, idle: null };
   }
 
   /** Whether a module may be started again now: it holds nothing, or its memory is past HOLD_CAP_BYTES. */
@@ -315,10 +330,15 @@ export function wasmSlot(): WasmSlot {
     try {
       // the module's addresses are unsigned: past 2 GB they come to JavaScript as negative numbers
       const p = e.rodeo_alloc(size) >>> 0;
-      memoryView(r).set(buf.subarray(0, size), p);
+      // the buffer is read after the allocation, which may have grown the memory
+      const mem = viewOf(r, e.memory.buffer);
+      if (size <= 64 && p + size <= mem.length) {
+        // a short input is copied unit by unit: a subarray and set cost more than the copy (a view made for each call)
+        for (let i = 0; i < size; i++) mem[p + i] = buf[i]!;
+      } else mem.set(buf.subarray(0, size), p);
       releaseScratch();
       status = e.rodeo_call(op, p, size);
-      noteRan(r.module, op);
+      if (ran !== r.module || !ranOps.has(op)) noteRan(r.module, op);
     } catch (err) {
       // a trap, or the module's recursion running out of stack (V8 throws a RangeError from inside the call, and the
       // module's own stack pointer is left where it was): either way this instance is spent and the TypeScript reads
@@ -329,27 +349,54 @@ export function wasmSlot(): WasmSlot {
       if (strict) throw err;
       return NO_WASM;
     }
-    const out = new Uint8Array(e.memory.buffer, e.rodeo_out_ptr() >>> 0, e.rodeo_out_len() >>> 0);
-    const result =
-      status === 0
-        ? read(out, oneBuffer)
-        : status === 1
-          ? new Error(textOf(out, 0, out.length))
+    // the operation may have grown the memory: its buffer is read again
+    const buffer = e.memory.buffer;
+    const at = e.rodeo_out_ptr() >>> 0;
+    const len = e.rodeo_out_len() >>> 0;
+    let result: unknown;
+    if (status === 0) {
+      result = readOut(r, buffer, at, len, oneBuffer);
+    } else {
+      const out = new Uint8Array(buffer, at, len);
+      const message = textOf(out, 0, out.length);
+      result =
+        status === 1
+          ? new Error(message)
           : status === 2
-            ? new HandedToTypeScript(textOf(out, 0, out.length))
+            ? new HandedToTypeScript(message)
             : new Error(`the module gave status ${status}`);
+    }
     // past KEEP_BYTES with nothing held, the module is started again once it is idle (armIdle), so a burst of big calls
     // keeps the instance it has; past HOLD_CAP_BYTES it is started again at once, holding or not, as before
-    const bytes = e.memory.buffer.byteLength;
+    const bytes = buffer.byteLength;
     if (bytes > KEEP_BYTES && mayRenew(r)) {
       if (bytes > HOLD_CAP_BYTES) {
         cancelIdle(r);
         renew(r);
       } else armIdle(r);
     } else cancelIdle(r);
-    if (result instanceof HandedToTypeScript && !strict) return NO_WASM;
-    if (result instanceof Error) throw result;
-    return result;
+    if (status === 0) return result;
+    if (status === 2 && !strict) return NO_WASM;
+    throw result;
+  }
+
+  /**
+   * The answer's value. A number or a short string is read where it sits in the module's memory, with no view of its
+   * bytes made; anything else goes through read, as the bytes are (the same values either way: read's own shortcuts).
+   */
+  function readOut(r: Running, buffer: ArrayBuffer, at: number, len: number, oneBuffer: boolean): unknown {
+    if (len > 0) {
+      const u8 = viewOf(r, buffer);
+      const tag = u8[at];
+      if (len === 1 && tag <= 3) return tag === 0 ? undefined : tag === 1 ? null : tag === 3;
+      if (tag === 4 && len === 9) return dataOf(r, buffer).getFloat64(at + 1, true);
+      if (tag === 17 && len === 5) return dataOf(r, buffer).getInt32(at + 1, true);
+      if (tag === 5 && len >= 5) {
+        const n = dataOf(r, buffer).getUint32(at + 1, true);
+        if (len === 5 + n) return textOf(u8, at + 5, n);
+      }
+    }
+    return read(new Uint8Array(buffer, at, len), oneBuffer);
   }
 
   return {
@@ -786,8 +833,36 @@ function encodeScratch(v: unknown): number {
   }
   depth = 0;
   idStack.length = 0;
-  put(v);
+  if (!putFlat(v)) put(v);
   return pos;
+}
+
+/**
+ * A plain object whose values are all primitives (a record of strings and numbers, the commonest argument of a call),
+ * written without the object tables: as the first and only object of its message, its header is tag 18 and its keys'
+ * texts in order, which is what putHeader writes for it once the tables are fresh (encodeScratch makes them so when a
+ * header was written, and this writes none, so they stay fresh). Gives false, having written nothing, for any other
+ * value: the general writer then writes it as before, and the same bytes decode to the same values either way.
+ */
+function putFlat(v: unknown): boolean {
+  if (typeof v !== "object" || v === null || Array.isArray(v) || ArrayBuffer.isView(v) || v instanceof Map) return false;
+  const o = v as Record<string, unknown>;
+  const keys = Object.keys(o);
+  const n = keys.length;
+  if (n === 0) return false;
+  for (let i = 0; i < n; i++) {
+    const k = keys[i]!;
+    if (k === "__proto__") return false;
+    const x = o[k];
+    if ((typeof x === "object" && x !== null) || typeof x === "function" || typeof x === "symbol" || typeof x === "bigint") return false;
+  }
+  room(5);
+  buf[pos] = 18;
+  dv.setUint32(pos + 1, n, true);
+  pos += 5;
+  for (let i = 0; i < n; i++) putStr(keys[i]!);
+  for (let i = 0; i < n; i++) put(o[keys[i]!]);
+  return true;
 }
 
 /** Whether an object's header was written since the tables were last made fresh (encodeScratch). */
@@ -845,10 +920,8 @@ function textOf(b: Uint8Array, at: number, n: number): string {
     }
     return s;
   }
-  if (n < 48) {
-    for (let i = at; i < at + n; i++) if (b[i]! >= 0x80) return decoder.decode(b.subarray(at, at + n));
-    return String.fromCharCode.apply(null, b.subarray(at, at + n) as unknown as number[]);
-  }
+  // from 13 on a flat string by TextDecoder: about 60 ns for 13 to 32 bytes (2026-12-15, Node), against 82 to 106 for
+  // the units through fromCharCode's apply, and the decoder's string is flat as the apply's is (not pieces, which held more)
   return decoder.decode(b.subarray(at, at + n));
 }
 
