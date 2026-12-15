@@ -2,7 +2,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust
 // (vox.wasm), which reads the same model faster once handed to `wasm` (see wasm.ts).
 
-import { NO_WASM, type FormatLib, type MeshModel, type MeshPart } from "@rodeo.build/format";
+import { NO_WASM, flatPart, type FormatLib, type MeshModel, type MeshPart, type MeshPartDraft } from "@rodeo.build/format";
 import { voxSpec } from "./info.ts";
 import { readVox as readVoxTs } from "./read.ts";
 import { wasm } from "./wasm.ts";
@@ -26,7 +26,7 @@ interface RawModel {
 /** The model read.ts gives, from vox.wasm's (the same keys in the same order, the same numbers). */
 export function modelOf(raw: unknown): MeshModel {
   const m = raw as RawModel;
-  const parts: MeshPart[] = m.parts.map((p) => ({ name: p.name, faces: [], color: p.color }));
+  const parts: MeshPartDraft[] = m.parts.map((p) => ({ name: p.name, faces: [], color: p.color }));
   const rows = m.rects;
   for (let o = 0; o < rows.length; o += 8) {
     const part = parts[rows[o]!]!;
@@ -53,7 +53,7 @@ export function modelOf(raw: unknown): MeshModel {
       part.faces.push([p0[0]!, p0[1]!, p0[2]!, p3[0]!, p3[1]!, p3[2]!, p2[0]!, p2[1]!, p2[2]!]);
     }
   }
-  return { parts, skipped: m.skipped, frame: m.frame, ...(m.warnings ? { warnings: m.warnings } : {}) } as MeshModel;
+  return { parts: parts.map(flatPart), skipped: m.skipped, frame: m.frame, ...(m.warnings ? { warnings: m.warnings } : {}) } as MeshModel;
 }
 
 /** The file's parts: read in vox.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
