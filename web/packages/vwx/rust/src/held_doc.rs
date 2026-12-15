@@ -13,7 +13,8 @@
 //!                                    start where it is before any applies) with the added records' lengths and bytes; drops
 //!                                    the worksheet context kept by set_live, which indexes the old records
 //!   706 digest [id]                 -> Uint32Array: each record's byte length then its CRC-32, in record order
-//! 704 to 706 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 707 to 719 are free.
+//! 707 writeHeld [id, header] -> the .vwx bytes of the held drawing, its records written from the module's copy (write_held_op)
+//! 704 to 707 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 708 to 719 are free.
 //!
 //! Each held drawing keeps its tree and Doc (model_doc.rs's with_doc builds them on first use; DocCache below) until its
 //! records change: a splice, a close, a newer open dropping it, or an open under its id drops them with it.
@@ -468,6 +469,30 @@ pub fn digest_op(input: &Value) -> Result<Value, String> {
     })
 }
 
+/// Operation 707 writeHeld [heldId, header] -> the .vwx file of the drawing held under `id`: `header` and the records joined
+/// as joinRecords joins them (each record's first eight bytes its length, a little-endian u64), written by container.rs's
+/// write_container. The same bytes as writeContainer(header, joinRecords(recs)) in the TypeScript, with the records
+/// not crossing: they are already in the module (the mirror). The length is written into a copy, not the held record.
+/// A record shorter than eight bytes is the TypeScript's (its DataView write throws there), and so is a header too short.
+pub fn write_held_op(input: &Value) -> Result<Value, String> {
+    let header = input.at(1).as_bytes().ok_or_else(|| "the header is not bytes".to_string())?;
+    with_held(input, |h| {
+        let n = h.store.len();
+        let total: usize = (0..n).map(|i| h.store.rec(i).len()).sum();
+        let mut raw: Vec<u8> = Vec::with_capacity(total);
+        for i in 0..n {
+            let d = h.store.rec(i);
+            if d.len() < 8 {
+                return Err(to_typescript("a record shorter than its length is the TypeScript's to refuse"));
+            }
+            let at = raw.len();
+            raw.extend_from_slice(d);
+            raw[at..at + 8].copy_from_slice(&(d.len() as u64).to_le_bytes());
+        }
+        crate::container::write_container(header, &raw).map(Value::Bytes)
+    })
+}
+
 /// Operation 701: drops the drawing held under `id` (nothing when it is not held).
 pub fn close_op(input: &Value) -> Result<Value, String> {
     let id = id_of(input.at(0))?;
@@ -528,7 +553,7 @@ pub fn drawable_indexes_op(input: &Value) -> Result<Value, String> {
     with_held(input, |h| Ok(Value::U32s(h.drawable().to_vec())))
 }
 
-/// The module's operations 700 to 706 (lib.rs dispatches 700 to 719 here; 707 to 719 are free).
+/// The module's operations 700 to 707 (lib.rs dispatches 700 to 719 here; 708 to 719 are free).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         700 => open_op(&input),
@@ -538,6 +563,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         704 => open_records_op(input),
         705 => apply_splices_op(&input),
         706 => digest_op(&input),
+        707 => write_held_op(&input),
         _ => Err(format!("no held-drawing operation {op}")),
     }
 }
