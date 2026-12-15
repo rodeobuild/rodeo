@@ -3,6 +3,7 @@
 //! read.ts says what each step is for; this follows it line for line with JavaScript's number and text rules
 //! (rodeo_format::js). Constellation loops are left out (read.ts's onPath), as the TypeScript now does.
 
+use crate::flat;
 use rodeo_codecs::unzip::unzip;
 use rodeo_codecs::xml::{attr, child, children_named, parse_xml, XmlNode};
 use rodeo_format::js;
@@ -459,10 +460,11 @@ pub fn parse_amf(bytes: &[u8]) -> Result<Value, String> {
         .parts
         .into_iter()
         .map(|p| {
-            let faces: Vec<Value> = p.coords.chunks_exact(9).map(|f| Value::Nums(f.to_vec())).collect();
+            let (xyz, starts) = flat::runs(&p.coords, 9);
             Obj::new()
                 .set("name", p.name)
-                .set("faces", Value::Arr(faces))
+                .set("xyz", Value::F64s(xyz))
+                .set("starts", Value::U32s(starts))
                 .set_opt("group", p.group)
                 .set_opt("color", p.colour.map(|c| Obj::new().set("r", c.r).set("g", c.g).set("b", c.b)))
                 .set_opt("opacity", p.colour.filter(|c| c.a < 1.0).map(|c| c.a))
