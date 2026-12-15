@@ -33,6 +33,15 @@ interface Running {
   readonly exports: Exports;
   renewing: boolean;
   broken: boolean;
+  /** the module's whole memory as bytes, made once and kept while the memory does not grow (memoryView) */
+  view: Uint8Array | null;
+}
+
+/** The module's memory as bytes: the view kept, unless the memory has grown (its buffer is then a new one). */
+function memoryView(r: Running): Uint8Array {
+  const buffer = r.exports.memory.buffer;
+  if (r.view === null || r.view.buffer !== buffer) r.view = new Uint8Array(buffer);
+  return r.view;
 }
 
 /** A package's place for its module. */
@@ -206,7 +215,7 @@ export function wasmSlot(): WasmSlot {
     const instance = await WebAssembly.instantiate(module, IMPORTS);
     const exports = instance.exports as unknown as Exports;
     for (const name of ENTRY_POINTS) if (typeof exports[name] !== "function") throw new Error(`the module has no ${name}: it is not a Rodeo format crate's`);
-    return { module, exports, renewing: false, broken: false };
+    return { module, exports, renewing: false, broken: false, view: null };
   }
 
   /** Whether a module may be started again now: it holds nothing, or its memory is past HOLD_CAP_BYTES. */
@@ -256,7 +265,7 @@ export function wasmSlot(): WasmSlot {
     try {
       // the module's addresses are unsigned: past 2 GB they come to JavaScript as negative numbers
       const p = e.rodeo_alloc(size) >>> 0;
-      new Uint8Array(e.memory.buffer, p, size).set(buf.subarray(0, size));
+      memoryView(r).set(buf.subarray(0, size), p);
       releaseScratch();
       status = e.rodeo_call(op, p, size);
       noteRan(r.module, op);
@@ -589,6 +598,7 @@ function putHeader(keys: string[]): Written | null {
     pos += 5;
     return null;
   }
+  headerWritten = true;
   // the last shape written whose first key is this one: when its keys are these, in this order, it is this object's
   // shape (a key list has one shape number), and no key need be looked up
   const recent = recentShape.get(keys[0]!);
@@ -702,15 +712,23 @@ function put(v: unknown): void {
 function encodeScratch(v: unknown): number {
   lone = false;
   pos = 0;
-  keyIds = new Map();
-  shapeRoot = newShapeNode();
-  shapes = 0;
-  recentShape = new Map();
+  // the key and shape tables are made fresh only after an encode that wrote an object's header (putHeader sets
+  // headerWritten): a number list or a string, the commonest arguments, starts with the tables it already has
+  if (headerWritten) {
+    keyIds = new Map();
+    shapeRoot = newShapeNode();
+    shapes = 0;
+    recentShape = new Map();
+    headerWritten = false;
+  }
   depth = 0;
   idStack.length = 0;
   put(v);
   return pos;
 }
+
+/** Whether an object's header was written since the tables were last made fresh (encodeScratch). */
+let headerWritten = false;
 
 function releaseScratch(): void {
   if (buf.length <= 64 * 1024 * 1024) return;
@@ -1012,6 +1030,15 @@ class Reader {
 }
 
 function read(b: Uint8Array, oneBuffer: boolean): unknown {
+  // a lone number or string, the commonest answers, is read without a Reader (its keys, shapes and closure), as the
+  // Reader reads it; only when the bytes are exactly that value's, so anything else goes to the Reader as before
+  const tag = b[0];
+  if (tag === 4 && b.length === 9) return new DataView(b.buffer, b.byteOffset, 9).getFloat64(1, true);
+  if (tag === 17 && b.length === 5) return new DataView(b.buffer, b.byteOffset, 5).getInt32(1, true);
+  if (tag === 5 && b.length >= 5) {
+    const n = b[1]! + b[2]! * 0x100 + b[3]! * 0x10000 + b[4]! * 0x1000000;
+    if (b.length === 5 + n) return textOf(b, 5, n);
+  }
   return new Reader(b, oneBuffer).value();
 }
 

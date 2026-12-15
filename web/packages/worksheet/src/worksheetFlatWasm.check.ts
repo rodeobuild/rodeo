@@ -272,7 +272,10 @@ function randomText(r: () => number, maxPieces: number, extraChars: string[] = [
     routedOps.set(op, (routedOps.get(op) ?? 0) + 1);
     return realCall(op, input);
   };
-  // 9,000 rows is past parseDif's gate (640,000 characters) for these cells
+  // warm here (ops 5 and 6 included, their gates are 0 once warm), so parseDif and readSylk route at every size below.
+  // 9,000 rows is past difText's and sylkText's gates (8,000 rows); windows1252 (op 11) is routed from 400,000 characters,
+  // which these sizes do not reach, so it is not among the ops required to run here (worksheetRoute.check.ts times it).
+  wasm.warmHere();
   const sizes = [3, 40, 2600, 9000];
   for (const rowsN of sizes) {
     const rows: string[][] = [];
@@ -304,7 +307,7 @@ function randomText(r: () => number, maxPieces: number, extraChars: string[] = [
   slot.call = realCall;
   const ran = [...routedOps.keys()].sort((a, b) => a - b);
   // ops: 5 parseDif, 6 readSylk, 11 windows1252, 18 difText, 19 sylkText, 20 parseDelimited, 21 delimitedText, 22 readWorksheetFile's CSV, 23 formattedRows
-  check(firstDiff === "" && [5, 6, 11, 18, 19, 20, 21, 22, 23].every((op) => ran.includes(op)), `the routed functions at ${sizes.join(", ")} rows: the same as the TypeScript to the bit, and the module ran (ops ${ran.join(", ")})`);
+  check(firstDiff === "" && [5, 6, 18, 19, 20, 21, 22, 23].every((op) => ran.includes(op)), `the routed functions at ${sizes.join(", ")} rows: the same as the TypeScript to the bit, and the module ran (ops ${ran.join(", ")})`);
 }
 
 console.log(`     compared ${compared} cases, handed to the TypeScript ${handed}`);

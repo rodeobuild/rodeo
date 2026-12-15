@@ -62,6 +62,8 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   // the IFC writer (its warm-up: write.ts)
   ifc: () => import("@rodeo.build/ifc/write"),
   worksheet: () => import("@rodeo.build/worksheet"),
+  // the GDTF file writer (its warm-up: write.ts; the MVR export's gdtfFile, not the reader, which is not warmed)
+  gdtf: () => import("@rodeo.build/gdtf"),
 };
 
 /**

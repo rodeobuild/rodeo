@@ -46,22 +46,47 @@ export * from "./xlsx.ts";
 export { wasm } from "./wasm.ts";
 
 /**
- * DIF text of this many characters or more is read in the module (parseDif). A fresh first call wins from about 575,000
- * characters (14.6 ms against 14.9, a 2% margin; at 510,000 characters the module is 13.8 against 13.6 and loses): 640,000 wins by 8% (5,000 rows
- * 16.1 against 17.5), so the gate is 640,000 (worksheetRoute.check.ts, five fresh processes a side).
+ * DIF text of this many characters or more is read in the module (parseDif) while the module's op 5 is unwarmed. Chromium
+ * (2026-12-15, the first call on a fresh page whose module came from the cache, op 5 not yet run there; TypeScript against
+ * module, ms): 640,000 characters 8.68 against 9.68 (loses 11%), 740,000 9.78 against 10.96, 800,000 10.41 against 11.60
+ * (loses), 900,000 13.80 against 12.47 (wins 10%), 1.1 million 15.8 against 13.9, 1.5 million 20.9 against 18.3. Gate
+ * raised from 640,000 (which lost on this first call). Warm (op 5 run on the module, warmed by warmWith below) it wins at
+ * every size measured: 2,000 characters 20.2 against 14.3 µs, 20,000 205 against 138, 640,000 6.6 against 4.4 ms.
  */
-const DIF_READ_MIN_CHARS = 640_000;
+const DIF_READ_MIN_CHARS = 900_000;
+/** The same once op 5 has run on the module (`wasm.warm(5)`): it wins from 2,000 characters on. */
+const DIF_READ_WARM_MIN_CHARS = 0;
 /**
- * SYLK text of this many characters or more is read in the module (readSylk, parseSylk). A fresh first call loses at
- * 107,000 to 138,000 characters (7.2 against 6.8 at 123,000) and wins from 172,000 (8.4 against 8.9, 5%): the gate is 170,000.
+ * SYLK text of this many characters or more is read in the module (readSylk, parseSylk) while op 6 is unwarmed. Chromium
+ * (2026-12-15, cached-module fresh page, first call, TypeScript against module, ms): 120,000 characters 3.9 against 5.9
+ * (loses 52%), 170,000 5.1 against 7.3 (loses 42%), 300,000 8.3 against 9.5 (loses 15%), 500,000 13.4 against 13.3 (wins 1%),
+ * 800,000 23.5 against 19.2 (wins 18%). Gate raised from 170,000 (which lost on this first call). Warm it wins at every size
+ * measured: 2,000 characters 35 against 31 µs, 20,000 368 against 288, 300,000 5.5 against 4.4 ms.
  */
-const SYLK_READ_MIN_CHARS = 170_000;
-/** Text of this many characters or more is converted in the module (windows1252): 24,918 characters win on a first call (worksheetRoute.check.ts). */
-const WINDOWS_MIN_CHARS = 24_000;
-/** Rows from which difText gives the module its cells, as one text (delimited.ts's flatRows). */
-const DIF_WRITE_MIN_ROWS = 2_500;
-/** Rows from which sylkText gives the module its cells, as one text. */
-const SYLK_WRITE_MIN_ROWS = 4_000;
+const SYLK_READ_MIN_CHARS = 500_000;
+/** The same once op 6 has run on the module (`wasm.warm(6)`): it wins from 2,000 characters on. */
+const SYLK_READ_WARM_MIN_CHARS = 0;
+/**
+ * Text of this many characters or more is converted in the module (windows1252). Chromium (2026-12-15, cached-module fresh
+ * page, first call, TypeScript against module, ms; the made-up text of CSV with accented and euro characters): 12,000
+ * characters 0.92 against 1.56 (loses), 24,000 1.32 against 1.95 (loses 48%), 48,000 1.69 against 2.14 (loses 26%),
+ * 200,000 3.41 against 3.69 (loses 8%), 400,000 6.03 against 5.85 (wins 3%). The gate is 400,000 (was 24,000, which lost
+ * on this first call). Warm it is level at 12,000 to 48,000 characters and wins from 200,000 (1,780 against 1,285 µs).
+ */
+const WINDOWS_MIN_CHARS = 400_000;
+/**
+ * Rows from which difText gives the module its cells, as one text (delimited.ts's flatRows). Chromium (2026-12-15, cached
+ * module, first call, TypeScript against module, ms; 8 cells a row): 1,000 rows 2.57 against 3.79 (loses 47%), 2,500 4.85
+ * against 5.93 (loses 22%), 5,000 8.35 against 8.69 (loses 4%), 8,000 13.56 against 11.88 (wins 12%), 12,000 18.2 against
+ * 15.8 (wins 13%). Gate raised from 2,500 rows (which lost on this first call). Warm it wins at every size measured.
+ */
+const DIF_WRITE_MIN_ROWS = 8_000;
+/**
+ * Rows from which sylkText gives the module its cells, as one text. Chromium (2026-12-15, cached module, first call,
+ * TypeScript against module, ms; 8 cells a row): 2,000 rows 4.11 against 5.60 (loses 36%), 4,000 7.57 against 8.42 (loses
+ * 11%), 8,000 14.36 against 13.64 (wins 5%). Gate raised from 4,000 rows (which lost on this first call).
+ */
+const SYLK_WRITE_MIN_ROWS = 8_000;
 
 /**
  * The sheets a file holds (read.ts's readWorksheetFile): a workbook read in worksheet.wasm when `wasm` has the module;
@@ -86,10 +111,13 @@ export function readWorksheetFile(fileName: string, bytes: Uint8Array): Imported
 
 /**
  * CSV or TSV text of this many characters or more is read as a sheet in the module (delimitedSheetRows, op 22) while it
- * is unwarmed: a fresh first call is level at about 400 rows of the made-up sheet (25,000 characters, 1.76 ms against
- * 1.86) and wins from 600 (38,000 characters, 2.09 against 2.60); 50,000 (800 rows) keeps a margin.
+ * is unwarmed. Chromium (2026-12-15, cached-module fresh page, op 22 not yet run there; TypeScript against module, ms,
+ * the made-up CSV of 8 cells a row): 10,000 characters 0.75 against 1.57 (loses), 25,000 1.65 against 1.79 (loses 8%),
+ * 30,000 1.90 against 1.95 (loses 3%), 40,000 2.45 against 2.20 (wins 10%), 50,000 2.47 against 2.33 (wins 5%). The gate is
+ * 30,000: the first call within 3% of the TypeScript's, and warm it wins from 1,000 characters on (30,000: 680 against 179 µs).
+ * Was 50,000 (from fresh-process numbers with no cache). worksheetRoute.check.ts times it in fresh processes.
  */
-export const FILE_READ_MIN_CHARS = 50_000;
+export const FILE_READ_MIN_CHARS = 30_000;
 /** The same once op 22 has run on the module (`wasm.warm(22)`, the editor's warm-up): it wins from 10 rows (0.25 ms against 0.43). */
 export const FILE_READ_WARM_MIN_CHARS = 0;
 
@@ -176,18 +204,18 @@ export function readXlsx(bytes: Uint8Array): ImportedSheet[] {
   return r === NO_WASM ? readXlsxTs(bytes) : expandSheets(r as ImportedSheet[]);
 }
 
-/** DIF's rows (read.ts's parseDif), in worksheet.wasm from DIF_READ_MIN_CHARS characters. */
+/** DIF's rows (read.ts's parseDif), in worksheet.wasm from DIF_READ_MIN_CHARS characters (DIF_READ_WARM_MIN_CHARS once warm). */
 export function parseDif(text: string): (ImportedCell | null)[][] {
-  if (text.length >= DIF_READ_MIN_CHARS) {
+  if (text.length >= (wasm.warm(5) ? DIF_READ_WARM_MIN_CHARS : DIF_READ_MIN_CHARS)) {
     const r = wasm.call(5, [text]);
     if (r !== NO_WASM) return expandRows(r as CompactRows);
   }
   return parseDifTs(text);
 }
 
-/** A SYLK file's cells and column widths (read.ts's readSylk), in worksheet.wasm from SYLK_READ_MIN_CHARS characters. */
+/** A SYLK file's cells and column widths (read.ts's readSylk), in worksheet.wasm from SYLK_READ_MIN_CHARS characters (SYLK_READ_WARM_MIN_CHARS once warm). */
 export function readSylk(text: string): { rows: (ImportedCell | null)[][]; widths: (number | undefined)[] } {
-  if (text.length >= SYLK_READ_MIN_CHARS) {
+  if (text.length >= (wasm.warm(6) ? SYLK_READ_WARM_MIN_CHARS : SYLK_READ_MIN_CHARS)) {
     const r = wasm.call(6, [text]) as { rows: CompactRows; widths: (number | undefined)[] } | typeof NO_WASM;
     if (r !== NO_WASM) return { rows: expandRows(r.rows), widths: r.widths };
   }
@@ -321,6 +349,9 @@ wasm.warmWith(
       [21, [f.text, f.cells, "tab"]],
       [22, [WARM_CSV, ","]],
       [23, [WARM_GRID.cells.map((c) => c.text).join("\u0000"), WARM_GRID.cells.length]],
+      // DIF and SYLK reads (parseDif, readSylk), warmed so their gates drop to 0 (the DIF and SYLK constants above)
+      [5, [difTextTs(WARM_ROWS, "warm")]],
+      [6, [sylkTextTs(WARM_ROWS)]],
     ];
   },
   () => {
@@ -329,6 +360,8 @@ wasm.warmWith(
     delimitedTextWasm(WARM_ROWS, "comma");
     delimitedTextWasm(WARM_ROWS, "tab");
     formattedRowsWasm(WARM_ROWS, WARM_GRID);
+    wasm.call(5, [difTextTs(WARM_ROWS, "warm")]);
+    wasm.call(6, [sylkTextTs(WARM_ROWS)]);
   },
 );
 

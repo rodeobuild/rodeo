@@ -28,9 +28,25 @@ async function moduleBytes(url: URL): Promise<BufferSource> {
 }
 
 /**
- * The format package `name`'s WebAssembly, fetched and compiled once here (WebAssembly.compile, off the calling thread where
- * the engine can); null for a package with no module. Rejects when it can't be fetched or compiled, and is tried again at the
- * next call then.
+ * A module compiled from its URL: by compileStreaming on the fetch, where the page has it (Chromium keeps the compiled code
+ * of a streamed module for its URL in the profile, so a later load's first call skips the compile: measured in headless
+ * Chromium 2026-12-15, kml.wasm's first call 0.9 ms on a first load and 0.02 on the next, the compile 2.0 ms against 0.7
+ * with the bytes); else from the bytes (under Node, or a server that doesn't send application/wasm).
+ */
+async function compileModule(url: URL): Promise<WebAssembly.Module> {
+  if (url.protocol !== "file:" && typeof WebAssembly.compileStreaming === "function") {
+    try {
+      return await WebAssembly.compileStreaming(fetch(url));
+    } catch {
+      // refused (a response not served as application/wasm, or the fetch failed): the bytes below say what happens
+    }
+  }
+  return WebAssembly.compile(await moduleBytes(url));
+}
+
+/**
+ * The format package `name`'s WebAssembly, fetched and compiled once here (off the calling thread where the engine can);
+ * null for a package with no module. Rejects when it can't be fetched or compiled, and is tried again at the next call then.
  */
 export function prepareModule(name: string): Promise<WebAssembly.Module | null> {
   const given = prepared.get(name);
@@ -39,8 +55,7 @@ export function prepareModule(name: string): Promise<WebAssembly.Module | null> 
   if (!p) {
     const url = FORMAT_WASM[name];
     p = url
-      ? moduleBytes(url())
-          .then((bytes) => WebAssembly.compile(bytes))
+      ? compileModule(url())
           .then((module) => {
             prepared.set(name, module);
             return module;

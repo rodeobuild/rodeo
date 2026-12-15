@@ -146,15 +146,15 @@ if (process.argv[2] === "child") {
     ["formattedRows", [10, 100, 1000, 5000, 7000, 7500, 10000, 100000, ...big]],
   ];
   // the functions with a warmed gate too, timed a third way: handed over and warmed (wasm.warmHere) before the first call
-  const WARMED = new Set(["parseDelimited", "readWorksheetFile", "delimitedText", "formattedRows"]);
+  const WARMED = new Set(["parseDelimited", "readWorksheetFile", "delimitedText", "formattedRows", "parseDif", "readSylk"]);
   const n = (x: number) => x.toLocaleString("en");
   // a function's gate: the first size it routes to the module, per index.ts (characters for the readers, rows for the writers)
   const gate: Record<string, string> = {
-    parseDif: "640,000 characters",
-    readSylk: "170,000 characters",
-    windows1252: "24,000 characters",
-    difText: "2,500 rows",
-    sylkText: "4,000 rows",
+    parseDif: "900,000 characters",
+    readSylk: "500,000 characters",
+    windows1252: "400,000 characters",
+    difText: "8,000 rows",
+    sylkText: "8,000 rows",
     parseDelimited: `${n(DELIMITED_READ_MIN_CHARS)} characters, warmed ${n(DELIMITED_READ_WARM_MIN_CHARS)}`,
     readWorksheetFile: `${n(FILE_READ_MIN_CHARS)} characters of CSV, warmed ${n(FILE_READ_WARM_MIN_CHARS)}`,
     delimitedText: `${n(DELIMITED_WRITE_MIN_CELLS)} cells, warmed ${n(DELIMITED_WRITE_WARM_MIN_CELLS)}`,

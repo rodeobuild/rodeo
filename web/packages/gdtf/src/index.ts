@@ -3,11 +3,10 @@
 // functions are exported, the format's FormatLib has no writer since no version is written on its own). No DOM and no
 // Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 
-import { NO_WASM, type FormatLib } from "@rodeo.build/format";
+import type { FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { gdtfSpec } from "./info.ts";
 import { parseGdtf as parseGdtfTs, parseXml as parseXmlTs, type GdtfFixture, type XmlElement } from "./read.ts";
-import { wasm } from "./wasm.ts";
 
 export { gdtfSpec } from "./info.ts";
 export * from "./read.ts";
@@ -15,18 +14,24 @@ export * from "./write.ts";
 export { wasm } from "./wasm.ts";
 
 /**
- * A .gdtf file read in full (see read.ts's parseGdtf): the module's once a program hands it over (wasm.ts), else the
- * TypeScript's. The explicit export shadows read.ts's of the same name.
+ * A .gdtf file read in full (see read.ts's parseGdtf). TypeScript only (2026-12-15): gdtf.wasm's op 0 loses at every size
+ * measured, cold and warm (Chromium, cached-module fresh page, first call and warm, TypeScript against module, ms: the
+ * samples lib_virtual_channel 4.9 KB 1.26 against 4.49 first, 53 against 82 µs warm; td_blizzard_tornado 135 KB 1.55
+ * against 4.93 first, 201 against 250 µs warm; td_ayrton_ghibli 2.8 MB 11.3 against 16.1 first, 2.6 against 4.5 ms warm).
+ * The module's answer is the fixture's objects, which cost what the TypeScript spends making them, plus the copy in.
+ * The explicit export shadows read.ts's of the same name.
  */
 export function parseGdtf(bytes: Uint8Array): GdtfFixture {
-  const fixture = wasm.call(0, [bytes]);
-  return fixture === NO_WASM ? parseGdtfTs(bytes) : (fixture as GdtfFixture);
+  return parseGdtfTs(bytes);
 }
 
-/** An XML document's element tree (see read.ts's parseXml), from the module or the TypeScript as parseGdtf's. */
+/**
+ * An XML document's element tree (see read.ts's parseXml). TypeScript only (2026-12-15): op 1 loses warm at every size
+ * measured (Chromium: a description.xml of 1 channel 0.29 against 1.99 first, 23 against 67 µs warm; 512 channels 3.3
+ * against 11.3 first, 1,778 against 4,389 µs warm), so it does not go to the module.
+ */
 export function parseXml(xml: string): XmlElement {
-  const el = wasm.call(1, [xml]);
-  return el === NO_WASM ? parseXmlTs(xml) : (el as XmlElement);
+  return parseXmlTs(xml);
 }
 
 /** The format with its reader: the fixture's mesh (its 3D look), the file read in full by `parseGdtf`. */

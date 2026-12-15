@@ -47,10 +47,16 @@ function kmlColour(css: string, opacity: number): string {
  * here), which only a drawing this big makes up for. In fresh Node processes the first call wins from 1,000 triangles
  * (3.7 to 3.8 ms against 3.8 to 3.9; 2026-12-14, kmlExportRoute.check.ts), but in Chromium 156, where users run it, it
  * loses to 3,000 (a fresh browser a sample, the median of 5: 1,000 triangles 3.6 ms against 2.3, 2,000 4.8 against 3.5,
- * 3,000 5.8 against 4.9) and wins at 5,000 (7.7 against 7.9). So the gate is 5,000. The module wins warm at every size
- * from 30 triangles (0.27 to 0.45 times the TypeScript's; a public sample of 447,728 triangles 360 to 415 ms against 890).
+ * 3,000 5.8 against 4.9) and wins at 5,000 (7.7 against 7.9). So the gate is 5,000.
+ *
+ * 2026-12-15, Chromium, the first call on a fresh page whose module came from the cache (op 4 not yet run there; the
+ * gather in TypeScript, the TypeScript's toFixed, ms, TypeScript against module): 5,000 triangles 4.9 against 7.4 (loses
+ * 51%), 10,000 9.1 against 11.2 (loses 24%), 20,000 17.2 against 17.1 (level), 30,000 24.3 against 22.8 (wins 6%), 40,000
+ * 32.4 against 28.6 (wins 12%), 60,000 47.2 against 44.3 (wins 6%). The unwarmed gate is 30,000 (was 5,000, which lost on
+ * this first call). Warm it wins at every size measured: 100 triangles 67 against 53 µs, 1,000 668 against 500 µs, 20,000
+ * 14.5 against 10.5 ms.
  */
-export const MODULE_MIN_TRIANGLES = 5000;
+export const MODULE_MIN_TRIANGLES = 30_000;
 
 /** Triangles in a mesh list, as write.ts counts them: each whole nine numbers. */
 export function triangleCount(meshes: readonly Mesh3D[]): number {

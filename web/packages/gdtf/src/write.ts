@@ -139,12 +139,15 @@ function attributesOf(footprint: number): string[] {
   return Array.from({ length: n }, (_, i) => (i === 0 ? "Dimmer" : `Control${i}`));
 }
 
-/** The description.xml of a GDTF for the type; `date` is the revision's, as GDTF writes dates (2026-12-06T12:00:00). */
+/**
+ * The description.xml of a GDTF for the type; `date` is the revision's, as GDTF writes dates (2026-12-06T12:00:00).
+ * TypeScript only (2026-12-15): gdtf.wasm's op 2 gives the same text to the bit, but it loses at every footprint
+ * measured, cold and warm (Chromium, cached-module fresh page, first call and warm, TypeScript against module, ms: 1
+ * channel 0.41 against 2.11 and 5.0 against 11.1 µs warm; 16 channels 0.42 against 2.05, 8.4 against 18.3 µs; 512
+ * channels 0.85 against 2.68, 116 against 257 µs). The plan's copy in and the answer's string out cost more than the
+ * TypeScript's few lines of XML. The op stays in the module (gdtfWriteWasm.check.ts compares it to the bit).
+ */
 export function gdtfXml(t: GdtfType, date: string): string {
-  if (wasm.inUse()) {
-    const out = wasm.call(2, [gdtfPlan(t), date]);
-    if (out !== NO_WASM) return out as string;
-  }
   return gdtfXmlTs(t, date);
 }
 
@@ -195,9 +198,30 @@ function gdtfXmlTs(t: GdtfType, date: string): string {
   ].join("\n");
 }
 
-/** A .gdtf file for the type: a zip holding its description.xml. */
+/**
+ * The gate (gdtfFile): the module writes the file when op 3 has run on it (`wasm.warm(3)`, the warm-up below, which the
+ * editor runs ahead of an export through formatWarm's PACKAGES), or for a type with this many DMX channels or more.
+ * Chromium (2026-12-15, cached-module fresh page, first call, TypeScript against module, ms): 16 channels 3.10 against
+ * 2.78 (loses 11%), 64 channels 3.45 against 3.64 (wins 5%), 160 channels 3.96 against 4.59 (wins 14%), 256 channels
+ * 4.73 against 5.81, 512 channels 6.08 against 8.38 (wins 27%). Warm it wins at every size: 1 channel 51.6 against 125 µs,
+ * 16 channels 91 against 236, 512 channels 1,420 against 3,096.
+ */
+export const GDTF_FILE_MIN_CHANNELS = 64;
+
+// the module's warm-up (format's WasmSlot.warmWith): a made-up type's file, its plan and the op run here (warmHere), so
+// the module's code for op 3 is compiled before a user's export waits on it
+const WARM_TYPE: GdtfType = { name: "Warm", key: "", glyph: "par", footprint: 1, watts: 100, weightKg: 1, beamDeg: 20, fieldDeg: 30, lumens: 1000 };
+wasm.warmWith(
+  () => [[3, [gdtfPlan(WARM_TYPE), "2026-12-15T12:00:00", 0, 0]]],
+  () => {
+    gdtfFile(WARM_TYPE, "2026-12-15T12:00:00");
+    wasm.call(3, [gdtfPlan(WARM_TYPE), "2026-12-15T12:00:00", 0, 0]);
+  },
+);
+
+/** A .gdtf file for the type: a zip holding its description.xml (the module's from the gate above). */
 export function gdtfFile(t: GdtfType, date: string): Uint8Array {
-  if (wasm.inUse()) {
+  if (wasm.inUse() && (wasm.warm(3) || Math.floor(t.footprint) >= GDTF_FILE_MIN_CHANNELS)) {
     // the zip's dates are the clock's, as zipFiles takes them
     const now = new Date();
     const time = (now.getHours() << 11) | (now.getMinutes() << 5) | (now.getSeconds() >> 1);

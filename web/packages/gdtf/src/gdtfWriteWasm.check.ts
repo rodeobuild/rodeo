@@ -19,6 +19,8 @@ function check(ok: boolean, what: string): void {
 
 const mod = await WebAssembly.compile(readFileSync(new URL("../gdtf.wasm", import.meta.url)));
 await wasm.use(mod);
+// warm here, as the editor does ahead of an export: gdtfFile routes every type to the module then (its warm-up)
+wasm.warmHere();
 check(wasm.inUse(), "gdtf.wasm starts");
 
 /** the same call with the module in use, then with the TypeScript alone; an error is its message */
@@ -112,7 +114,8 @@ let expectedHanded = 0;
 for (let seed = 1; seed <= rounds; seed++) {
   const t = typeOf(seed);
   const date = DATES[seed % DATES.length];
-  if (!Number.isFinite(t.footprint)) expectedHanded += 2;
+  // gdtfXml stays TypeScript (2026-12-15): only the file (op 3, routed warm) hands a footprint that is not finite back
+  if (!Number.isFinite(t.footprint)) expectedHanded += 1;
   const [xa, xb] = await both(() => gdtfXml(t, date));
   compare(`gdtfXml ${seed}`, xa, xb);
   const [fa, fb] = await both(() => Array.from(gdtfFile(t, date)));
