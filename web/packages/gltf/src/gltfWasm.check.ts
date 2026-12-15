@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, faceCount } from "@rodeo.build/format";
 import { parseGltf as parseGltfTs } from "./read.ts";
 import { decodeExponential as decodeExponentialTs, decodeMeshopt as decodeMeshoptTs, decodeOctahedral as decodeOctahedralTs, decodeQuaternion as decodeQuaternionTs, type MeshoptMode } from "./meshopt.ts";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, parseGltf } from "./index.ts";
@@ -761,7 +761,7 @@ let tsFaces = 0;
   const t = performance.now();
   const m = parseGltfTs(big.bytes);
   tsMs = performance.now() - t;
-  tsFaces = m.parts.reduce((n, p) => n + p.faces.length, 0);
+  tsFaces = m.parts.reduce((n, p) => n + faceCount(p), 0);
 }
 let rsMs = 0;
 let rsFaces = 0;

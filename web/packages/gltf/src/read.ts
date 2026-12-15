@@ -6,6 +6,7 @@
 import { imageMime } from "@rodeo.build/codecs";
 import type { MeshLight, MeshLine, MeshModel, MeshPart, MeshTexture, MeshTree, MeshTreeInstance, MeshTreeNode, MeshView, Property, PropertySets } from "@rodeo.build/format";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./meshopt.ts";
+import { facesOf, type MeshPartDraft, flatFaces, flatPart } from "@rodeo.build/format";
 
 
 interface Gltf {
@@ -457,7 +458,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
    */
   const drawMesh = (node: GltfNode, mesh: GltfMesh, places: () => number[][], own: boolean, placeFaces = true): MeshPart[] => {
     const note = own ? (_kind: string): void => undefined : skip;
-    const byKey = new Map<string, MeshPart>();
+    const byKey = new Map<string, MeshPartDraft>();
     for (const prim of mesh.primitives ?? []) {
       const mode = prim.mode ?? TRIANGLES;
       // modes 0 to 3 are the file's points and lines; 4 to 6 are triangles (a strip and a fan are split into them)
@@ -583,7 +584,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
       }
       // the parts a face goes in: one per colour, texture, opacity and material (a material's name, props and extensions are its part's)
       const extras = partExtras(node, mesh, material);
-      const partFor = (colour: { r: number; g: number; b: number } | undefined): MeshPart => {
+      const partFor = (colour: { r: number; g: number; b: number } | undefined): MeshPartDraft => {
         const shown = colour ?? materialColour;
         const key = `${shown ? `${shown.r},${shown.g},${shown.b}` : ""}|${texture ?? ""}|${opacity ?? ""}|${matIndex ?? ""}`;
         let part = byKey.get(key);
@@ -600,7 +601,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         }
         return part;
       };
-      const triParts: MeshPart[] = [];
+      const triParts: MeshPartDraft[] = [];
       for (let t = 0; t + 2 < tris.length; t += 3) triParts.push(partFor(faceColours[t / 3]));
       // the coordinates after KHR_texture_transform (scale, then turn, then move), with v counted up from the lower left
       const uvAt = (i: number): number[] => {
@@ -634,7 +635,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
         }
       }
     }
-    return [...byKey.values()].filter((part) => part.faces.length > 0);
+    return [...byKey.values()].filter((part) => part.faces.length > 0).map(flatPart);
   };
 
   // the tree's symbols: a mesh placed by two or more nodes (or instances) is drawn once in its own frame, and each placement is an
@@ -643,7 +644,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     if (!symbolable.has(index)) return -1;
     const known = symbolOf.get(index);
     if (known !== undefined) return known;
-    const content = drawMesh(node, mesh, () => [IDENTITY], true).map((p) => ({ ...p, faces: p.faces.map(turnPoints) }));
+    const content = drawMesh(node, mesh, () => [IDENTITY], true).map((p) => ({ ...p, ...flatFaces(facesOf(p).map(turnPoints)) }));
     if (!content.length) {
       symbolOf.set(index, -1);
       return -1;
@@ -758,7 +759,7 @@ export function parseGltf(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Ar
     // `parts` is empty, as for every tree: every reader of a glTF takes the tree when there is one (meshImport, tiles3d, the converter).
     const tags = [...lineTags].map(([name, color]) => ({ name, ...(color ? { color } : {}) }));
     const top: MeshTreeNode = {
-      parts: topParts.map((part) => ({ ...part, faces: part.faces.map(turnPoints) })),
+      parts: topParts.map((part) => ({ ...part, faces: facesOf(part).map(turnPoints) })),
       groups: [],
       instances,
       ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turnPoints(l.points) })) } : {}),
