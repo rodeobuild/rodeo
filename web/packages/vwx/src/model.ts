@@ -12,7 +12,8 @@ import { type Container, findUnits, type OpenedContainer, readContainer, type Vw
 import { madeHeader } from "./yearExport.ts";
 import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
-import { countFlat } from "./listStats.ts";
+import { countDataFlat, countFlat } from "./listStats.ts";
+import { Chunked } from "./chunked.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
@@ -1019,12 +1020,31 @@ export class Model implements VwxDocument {
   header: Uint8Array;
   readonly fileName: string;
   private meta: Omit<DocumentInfo, "records" | "fileName">;
-  private recordBytes: Uint8Array[] = [];
-  /** the record bytes in stream order; setting them is a change of the records (beforeChange's functions run first) */
-  get datas(): Uint8Array[] {
+  /** the record bytes, in stream order, as the edit path holds them (dataList) */
+  private recordBytes: Chunked<Uint8Array> = Chunked.of([]);
+  /** a flat copy of recordBytes for a cold reader (datas), and the list it is a copy of: built once per list */
+  private flatBytes: Uint8Array[] = [];
+  private flatBytesOf: Chunked<Uint8Array> | null = null;
+  /**
+   * The record bytes in stream order, as a flat array: built once per list for the cold readers (panels, exports, checks).
+   * The edit path reads dataList instead, which builds nothing.
+   */
+  get datas(): readonly Uint8Array[] {
+    if (this.flatBytesOf !== this.recordBytes) {
+      countDataFlat(this.recordBytes.length);
+      this.flatBytes = this.recordBytes.toArray();
+      this.flatBytesOf = this.recordBytes;
+    }
+    return this.flatBytes;
+  }
+  set datas(v: readonly Uint8Array[]) {
+    this.dataList = Chunked.of(v);
+  }
+  /** the record bytes as a Chunked list; setting it is a change of the records (beforeChange's functions run first) */
+  get dataList(): Chunked<Uint8Array> {
     return this.recordBytes;
   }
-  set datas(v: Uint8Array[]) {
+  set dataList(v: Chunked<Uint8Array>) {
     this.changing();
     this.recordBytes = v;
   }
@@ -1089,7 +1109,7 @@ export class Model implements VwxDocument {
   formatRecs = new Map<number, Rec>();
   /** worksheets (type 18) by name index */
   worksheets = new Map<number, Rec>();
-  private liveIndex: { datas: Uint8Array[]; index: DatabaseIndex } | null = null;
+  private liveIndex: { datas: Chunked<Uint8Array>; index: DatabaseIndex } | null = null;
   private palette: string[] = [];
   private colorTable: string[] = [];
   private colorNames: string[] = [];
@@ -1121,16 +1141,16 @@ export class Model implements VwxDocument {
   /** the module's copy of `datas` (heldModel.ts), opened by heldMirror() and kept in step by rebuild; null when not held */
   private mirror: HeldMirror | null = null;
   /** the `datas` list a mirror was refused for (too big): not asked again while the records are that list */
-  private mirrorRefused: readonly Uint8Array[] | null = null;
+  private mirrorRefused: Chunked<Uint8Array> | null = null;
   /** the `datas` list the module handed model3d()'s first build back for: built here while the records are that list */
-  private model3dRefused: readonly Uint8Array[] | null = null;
+  private model3dRefused: Chunked<Uint8Array> | null = null;
   /**
    * Where the records `to` (this.recs) can differ from `from`, those the object index was last built from: the same
    * records outside [s, eb) of `from` and [s, ea) of `to`, hung where they hung (rehangSpliced). Null when not known.
    */
   private idxSpan: (Span & { from: readonly Rec[]; to: readonly Rec[] }) | null = null;
   /** the `datas` list `recs` were last built from (rebuild) */
-  private builtFrom: readonly Uint8Array[] | null = null;
+  private builtFrom: Chunked<Uint8Array> | null = null;
 
   /** A drawing from its file's bytes, or from its container already read (readContainer, or readContainerStream's records). */
   constructor(file: Uint8Array | OpenedContainer | Container, fileName: string) {
@@ -1174,7 +1194,7 @@ export class Model implements VwxDocument {
     const before = this.recs;
     const roots = this.roots;
     const classKids = this.classList?.children;
-    const datas = this.datas;
+    const datas = this.dataList;
     const byData = this.recByData;
     let stamp = (rebuildStamp += 2);
     // The Recs in order: a record still in its place is kept, one that left it is gone, one that
@@ -1198,7 +1218,9 @@ export class Model implements VwxDocument {
       // a slower kind of array)
       countFlat(datas.length);
       let i = 0;
-      recs = datas.map((d) => {
+      const walked: Rec[] = [];
+      // (chunk by chunk: a Chunked list's iterator goes item by item through a generator)
+      for (const chunk of datas.chunkArrays()) for (const d of chunk) {
         let r: Rec | undefined;
         if (i < before.length && before[i].data === d) r = before[i++];
         else {
@@ -1215,8 +1237,9 @@ export class Model implements VwxDocument {
         }
         if (r.mark >= stamp) local = false;
         r.mark = stamp;
-        return r;
-      });
+        walked.push(r);
+      }
+      recs = walked;
       while (i < before.length) gone.push(before[i++]);
     }
     local &&= gone.length + fresh.length <= MOST * Math.max(before.length, recs.length);
@@ -1299,7 +1322,7 @@ export class Model implements VwxDocument {
     this.fontNames = null;
     this.builtFrom = datas;
     // the module's copy follows the records (heldModel.ts); a copy it can't follow is dropped, and a routed call opens it again
-    if (this.mirror && !this.mirror.sync(this.datas, splices)) this.dropMirror();
+    if (this.mirror && !this.mirror.sync(this.dataList, splices)) this.dropMirror();
   }
 
   /**
@@ -1308,9 +1331,9 @@ export class Model implements VwxDocument {
    */
   heldMirror(): HeldMirror | null {
     if (this.mirror) return this.mirror;
-    if (this.mirrorRefused === this.datas) return null;
-    this.mirror = HeldMirror.open(this.datas);
-    if (!this.mirror && wasm.inUse()) this.mirrorRefused = this.datas;
+    if (this.mirrorRefused === this.dataList) return null;
+    this.mirror = HeldMirror.open(this.dataList);
+    if (!this.mirror && wasm.inUse()) this.mirrorRefused = this.dataList;
     return this.mirror;
   }
 
@@ -1325,8 +1348,8 @@ export class Model implements VwxDocument {
    */
   heldMirrorInSteps(stepBytes: number): { step(): boolean | undefined; cancel(): void } | null {
     if (this.mirror) return { step: () => true, cancel: () => undefined };
-    if (this.mirrorRefused === this.datas) return null;
-    const datas = this.datas;
+    if (this.mirrorRefused === this.dataList) return null;
+    const datas = this.dataList;
     const opening = HeldMirror.opening(datas, stepBytes);
     if (!opening) return null;
     const step = (): boolean | undefined => {
@@ -1337,7 +1360,7 @@ export class Model implements VwxDocument {
       const m = opening.step();
       if (m === undefined) return undefined;
       // the records may have changed while the pieces went over: sync sends the difference (nothing when there is none)
-      if (!m?.sync(this.datas)) {
+      if (!m?.sync(this.dataList)) {
         m?.close();
         if (wasm.inUse()) this.mirrorRefused = datas;
         return false;
@@ -1366,7 +1389,12 @@ export class Model implements VwxDocument {
    * the records, or a record come twice.
    */
   private splicedRecs(before: readonly Rec[], splices: readonly Splice[], gone: Rec[], fresh: Rec[], stamp: number): Rec[] | null {
-    const datas = this.datas;
+    const datas = this.dataList;
+    // the fallback below reads the list in order: a list of one chunk is read as its array, any other by a cursor (not a
+    // search per record)
+    const chunks = datas.chunkArrays();
+    const one = chunks.length === 1 ? chunks[0]! : null;
+    const read = datas.monotone();
     const byData = this.recByData;
     const n = before.length;
     let net = 0;
@@ -1384,8 +1412,10 @@ export class Model implements VwxDocument {
     if (datas.length !== n + net) return null;
     net = 0;
     for (const s of splices) {
+      // the records put in, as they are in the list (a native copy: a read per record is slower on a big list)
+      const got = datas.slice(s.start + net, s.start + net + s.add);
       for (let k = 0; k < s.add; k++) {
-        const d = datas[s.start + net + k];
+        const d = got[k]!;
         let r = byData.get(d);
         if (!r) {
           r = new Rec(d);
@@ -1429,7 +1459,7 @@ export class Model implements VwxDocument {
         if (w === i) w = i = s.start;
         else {
           for (; i < s.start; i++, w++) {
-            if (before[i].data !== datas[w]) return null;
+            if (before[i].data !== (one ? one[w] : read(w))) return null;
             out[w] = before[i];
           }
         }
@@ -1439,7 +1469,7 @@ export class Model implements VwxDocument {
       if (w === i) w = n;
       else {
         for (; i < n; i++, w++) {
-          if (before[i].data !== datas[w]) return null;
+          if (before[i].data !== (one ? one[w] : read(w))) return null;
           out[w] = before[i];
         }
       }
@@ -1447,11 +1477,11 @@ export class Model implements VwxDocument {
     }
     // the records either side of each splice are where datas has them (those moved along are checked as they move),
     // and the first and the last
-    if (w > 0 && (out[0].data !== datas[0] || out[w - 1].data !== datas[w - 1])) return null;
+    if (w > 0 && (out[0].data !== datas.get(0)! || out[w - 1].data !== datas.get(w - 1)!)) return null;
     net = 0;
     for (const s of splices) {
       const at = s.start + net;
-      if ((at > 0 && out[at - 1].data !== datas[at - 1]) || (at + s.add < w && out[at + s.add].data !== datas[at + s.add])) return null;
+      if ((at > 0 && out[at - 1].data !== datas.get(at - 1)!) || (at + s.add < w && out[at + s.add].data !== datas.get(at + s.add)!)) return null;
       net += s.add - s.del;
     }
     countFlat(out.length);
@@ -1485,7 +1515,7 @@ export class Model implements VwxDocument {
   // ---- VwxDocument --------------------------------------------------------
 
   get info(): DocumentInfo {
-    return { fileName: this.fileName, records: this.datas.length, ...this.meta };
+    return { fileName: this.fileName, records: this.dataList.length, ...this.meta };
   }
 
   layers(): LayerInfo[] {
@@ -1626,7 +1656,8 @@ export class Model implements VwxDocument {
   }
 
   holdsParts(): boolean {
-    return anyHeld(this.datas);
+    for (const chunk of this.dataList.chunkArrays()) if (anyHeld(chunk)) return true;
+    return false;
   }
 
   write(sink: VwxSink, options?: WriteOptions): Promise<Written> {
@@ -2353,7 +2384,7 @@ export class Model implements VwxDocument {
 
   /** The drawing's objects as database rows search them, read once per state of the drawing. */
   databaseIndex(): DatabaseIndex {
-    if (this.liveIndex?.datas !== this.datas) this.liveIndex = { datas: this.datas, index: databaseIndex(this) };
+    if (this.liveIndex?.datas !== this.dataList) this.liveIndex = { datas: this.dataList, index: databaseIndex(this) };
     return this.liveIndex.index;
   }
 
@@ -2385,7 +2416,7 @@ export class Model implements VwxDocument {
     if (this.openDef !== null || this.openAnno !== null) return null;
     let bytes = 0;
     for (const [index, r] of this.worksheets) if (!only || only.includes(index)) bytes += r.data.length;
-    if (bytes < RECALC_BYTES_PER_RECORD * this.datas.length) return null;
+    if (bytes < RECALC_BYTES_PER_RECORD * this.dataList.length) return null;
     const units = this.info.units;
     if (typeof units !== "string") return null;
     const held = this.heldMirror();
@@ -3149,12 +3180,12 @@ export class Model implements VwxDocument {
    * this build does.
    */
   private model3dInModule(): { meshes: Mesh3D[]; kept: KeptModel } | null {
-    if (!wasm.inUse() || this.model3dRefused === this.datas || !model3dRouted(this)) return null;
+    if (!wasm.inUse() || this.model3dRefused === this.dataList || !model3dRouted(this)) return null;
     const held = this.heldMirror();
     if (!held) return null;
     const out = wasm.call(BUILD_KEPT_OP, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(this)], { oneBuffer: true });
     if (out === NO_WASM) {
-      this.model3dRefused = this.datas;
+      this.model3dRefused = this.dataList;
       return null;
     }
     const walk = out as WalkAnswer & { queued: WalkQueued[] };

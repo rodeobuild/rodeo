@@ -24,15 +24,23 @@ export interface Span {
   readonly ea: number;
 }
 
+/** A list read by index, length and iteration (a Chunked, chunked.ts, is one): what the edit path reads its lists through. */
+export interface ListLike<T> extends Iterable<T> {
+  readonly length: number;
+  get(i: number): T | undefined;
+}
+
 /**
  * Where `before` and `after` differ: their longest common start, then the longest common end of the rest, so the items
  * [s, eb) of `before` became [s, ea) of `after`. `within`, when known, is a Span they can differ in (the same items
  * outside it): only from its edges is looked, and the answer is the same.
  */
-export function changedSpan<T>(before: readonly T[], after: readonly T[], within?: Span | null): Span {
+export function changedSpan<T>(before: ListLike<T> | readonly T[], after: ListLike<T> | readonly T[], within?: Span | null): Span {
+  // a flat array is read as a list too (the check files and the object index's records still are flat)
+  const get = (l: ListLike<T> | readonly T[], i: number): T | undefined => (Array.isArray(l) ? (l as readonly T[])[i] : (l as ListLike<T>).get(i));
   const n = Math.min(before.length, after.length);
   let s = within ? Math.min(within.s, n) : 0;
-  while (s < n && before[s] === after[s]) s++;
+  while (s < n && get(before, s) === get(after, s)) s++;
   let eb = before.length;
   let ea = after.length;
   if (within) {
@@ -46,7 +54,7 @@ export function changedSpan<T>(before: readonly T[], after: readonly T[], within
     eb = within.eb;
     ea = within.ea;
   }
-  while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
+  while (eb > s && ea > s && get(before, eb - 1) === get(after, ea - 1)) {
     eb--;
     ea--;
   }

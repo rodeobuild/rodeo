@@ -144,12 +144,15 @@ async function one(mode: string, arg: string): Promise<void> {
   };
   listStats.copied = 0;
   listStats.flat = 0;
+  listStats.dataFlat = 0;
   const t0 = performance.now();
   writeBuilding(s, model);
   const writeMs = performance.now() - t0;
   proto.commit = commit0;
   const copied = listStats.copied;
   const flat = listStats.flat;
+  // the datas list (Model.datas, flat for cold readers) built inside the write: none once the edit path holds it as a Chunked
+  const dataFlat = listStats.dataFlat;
   const bytes = s.doc.toBytes();
   const written = sha(bytes);
 
@@ -179,7 +182,7 @@ async function one(mode: string, arg: string): Promise<void> {
     moveMs = performance.now() - t2;
   }
 
-  const result = { mode, arg, sha: written, length: bytes.length, blankOk: undone === blank, redoOk: redone === written, undos, redos, commits, copied, flat, writeMs: Math.round(writeMs), undoMs: Math.round(undoMs), moveMs: Math.round(moveMs) };
+  const result = { mode, arg, sha: written, length: bytes.length, blankOk: undone === blank, redoOk: redone === written, undos, redos, commits, copied, flat, dataFlat, writeMs: Math.round(writeMs), undoMs: Math.round(undoMs), moveMs: Math.round(moveMs) };
   console.log(`RESULT ${JSON.stringify(result)}`);
 }
 
@@ -190,7 +193,7 @@ async function main(): Promise<void> {
   else console.log("skip revit: no Revit file given (set VWX_REVIT_SAMPLE or pass a path)");
   let failures = 0;
   for (const [key, mode, arg] of cases) {
-    let r: { sha: string; length: number; blankOk: boolean; redoOk: boolean; undos: number; redos: number; commits: number; copied: number; flat: number; writeMs: number; undoMs: number; moveMs: number } | null = null;
+    let r: { sha: string; length: number; blankOk: boolean; redoOk: boolean; undos: number; redos: number; commits: number; copied: number; flat: number; dataFlat: number; writeMs: number; undoMs: number; moveMs: number } | null = null;
     try {
       const out = execFileSync(process.execPath, ["--expose-gc", "--import", "tsx", fileURLToPath(import.meta.url), "--one", mode, arg], { encoding: "utf8", timeout: 100_000, maxBuffer: 64 << 20, stdio: ["ignore", "pipe", "inherit"] });
       const line = out.split("\n").find((l) => l.startsWith("RESULT "));
@@ -212,7 +215,8 @@ async function main(): Promise<void> {
     console.log(`${same ? "ok  " : "FAIL"} ${key}: ${r.length} bytes, sha256 ${same ? "as the baseline" : `${r.sha} (baseline ${base.sha}, ${base.length} bytes)`}`);
     console.log(`${r.blankOk ? "ok  " : "FAIL"} ${key}: undoing all ${r.undos} steps gives the blank's bytes`);
     console.log(`${r.redoOk ? "ok  " : "FAIL"} ${key}: redoing all ${r.redos} steps gives the saved bytes again`);
-    console.log(`info ${key}: ${r.commits} commits, ${r.flat} flat record lists built (${flatPer} per commit), ${r.copied} records copied (${perCommit} per commit); write ${r.writeMs} ms, undo and redo ${r.undoMs} ms, 1,000 moves of one object ${r.moveMs} ms`);
+    console.log(`info ${key}: ${r.commits} commits, ${r.flat} flat record lists built (${flatPer} per commit), ${r.copied} records copied (${perCommit} per commit), ${r.dataFlat} flat datas builds; write ${r.writeMs} ms, undo and redo ${r.undoMs} ms, 1,000 moves of one object ${r.moveMs} ms`);
+    if (r.dataFlat !== 0) console.log(`FAIL ${key}: the write built ${r.dataFlat} flat datas lists (the edit path must hold them as a Chunked)`), failures++;
     if (!same || !r.blankOk || !r.redoOk) failures++;
   }
   if (failures) {

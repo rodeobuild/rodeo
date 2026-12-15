@@ -217,8 +217,9 @@ check(walked.around > walked.whole * 3, `most rebuilds walked the tree only arou
   const datas = model.datas;
   const last = model.recs.length - 1;
   // a record replaced by a copy of its bytes, with splices that say nothing changed beside it
-  model.datas = datas.slice();
-  model.datas[last - 1] = datas[last - 1].slice();
+  const copy = datas.slice();
+  copy[last - 1] = datas[last - 1].slice();
+  model.datas = copy;
   model.rebuild([{ start: last, del: 0, add: 0 }]);
   const same = differs(model) === null && model.recs[last - 1].data === model.datas[last - 1];
   // and splices longer than the drawing

@@ -195,7 +195,9 @@ import {
 import { RESOURCE_TYPES, TEXT_STYLE_TYPE, newGradient, newTextStyle, previewSize, readTextStyle, writeGradient, writeHatch, writePreview, writeTextStyle } from "./resources.ts";
 import { DROP_SHADOW, NEW_SHADOW, SHADOW_BYTES, readDropShadow, writeDropShadow } from "./shadow.ts";
 import { isStory, isStoryList, newStory, readStory, writeStory } from "./stories.ts";
-import { applyRuns, changedSpan, joinSpans, spanOfRuns, transformRuns, type Span, type Splice } from "./splice.ts";
+import { changedSpan, joinSpans, spanOfRuns, transformRuns, type ListLike, type Span, type Splice } from "./splice.ts";
+import { Chunked } from "./chunked.ts";
+import { countFlat } from "./listStats.ts";
 import { noteSpliced } from "./heldModel.ts";
 import { defaultSheetPage, unitsPatch } from "./settings.ts";
 import { HELIODON, HELIODON_INPUTS, heliodonFields, heliodonLight, readHeliodonSun } from "./sun.ts";
@@ -264,7 +266,6 @@ import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } 
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
-import { countFlat } from "./listStats.ts";
 
 interface Step {
   start: number;
@@ -293,22 +294,22 @@ class Plan {
   /** a symbol definition's contents changed, so every instance draws differently */
   symbolsChanged = false;
 
-  constructor(private readonly datas: Uint8Array[]) {}
+  constructor(private readonly datas: Chunked<Uint8Array>) {}
 
   /** the records the plan changes */
-  get base(): readonly Uint8Array[] {
+  get base(): Chunked<Uint8Array> {
     return this.datas;
   }
 
   cur(i: number): Uint8Array {
-    return this.replaced.get(i) ?? this.datas[i];
+    return this.replaced.get(i) ?? this.datas.get(i)!;
   }
 
   /** Writable copy of record i (copied once per plan). */
   mut(i: number): Uint8Array {
     let d = this.replaced.get(i);
     if (!d) {
-      d = this.datas[i].slice();
+      d = this.datas.get(i)!.slice();
       this.replaced.set(i, d);
     }
     return d;
@@ -337,66 +338,59 @@ class Plan {
   /** Where the last build changed the records: in order, each start where it is in the records before any applies (none: the same records). */
   runs: Splice[] = [];
 
-  build(): Uint8Array[] {
+  build(): Chunked<Uint8Array> {
     const datas = this.datas;
     const n = datas.length;
     // the places the plan changes, in order: records put in before one, one taken out, one replaced by other bytes
     const at = new Set<number>(this.inserts.keys());
     for (const i of this.removed) at.add(i);
-    for (const [i, d] of this.replaced) if (d !== datas[i]) at.add(i);
+    for (const [i, d] of this.replaced) if (d !== datas.get(i)) at.add(i);
     const points = [...at].sort((a, b) => a - b);
-    // One list as long as it can get, filled and cut to length: slice and concat make it in one
-    // piece, where pushing a record at a time copies the list each time it grows (and a long
-    // `new Array(n)` is a slow kind of array). An import commits a thousand times to a drawing of
-    // up to a million records.
-    let added: Uint8Array[] | null = null;
-    for (const ins of this.inserts.values()) {
-      for (const d of ins) (added ??= []).push(d);
-    }
-    const out = added ? datas.concat(added) : datas.slice();
-    countFlat(n + (added?.length ?? 0));
-    const runs: Splice[] = [];
-    let w = 0;
-    let i = 0;
+    // The changes as runs, each with the records it puts in, looked at only where the plan changes them: the new list is
+    // made by spliceRuns, which shares every chunk the runs leave alone (chunked.ts). An import commits a thousand
+    // times to a drawing of up to a million records, so nothing here walks the records the plan leaves alone.
+    const pieces: { start: number; del: number; add: Uint8Array[] }[] = [];
     for (const p of points) {
-      // the records up to p are kept, moved along by what went in or out before them
-      if (w === i) w = i = p;
-      else while (i < p) out[w++] = datas[i++];
-      const from = w;
+      // the records put in before p, then p itself: taken out, replaced by other bytes, or kept
       let del = 0;
+      const add: Uint8Array[] = [];
       const ins = this.inserts.get(p);
-      if (ins) for (const d of ins) out[w++] = d;
-      if (p < n) {
-        i = p + 1;
-        if (this.removed.has(p)) del = 1;
-        else {
-          const d = this.replaced.get(p) ?? datas[p];
-          if (d !== datas[p]) del = 1;
-          out[w++] = d;
+      if (ins) for (const d of ins) add.push(d);
+      if (p < n && !this.removed.has(p)) {
+        const d = this.replaced.get(p) ?? datas.get(p)!;
+        if (d !== datas.get(p)) {
+          del = 1;
+          add.push(d);
         }
-      }
+      } else if (p < n) del = 1;
       // a record kept after those put in before it is not part of the run
-      const add = w - from - (p < n && !del ? 1 : 0);
-      if (!del && !add) continue;
-      const last = runs.at(-1);
-      if (last && last.start + last.del === p) runs[runs.length - 1] = { start: last.start, del: last.del + del, add: last.add + add };
-      else runs.push({ start: p, del, add });
+      if (!del && !add.length) continue;
+      const last = pieces.at(-1);
+      if (last && last.start + last.del === p) {
+        last.del += del;
+        for (const d of add) last.add.push(d);
+      } else pieces.push({ start: p, del, add });
     }
-    if (w === i) w = n;
-    else while (i < n) out[w++] = datas[i++];
-    out.length = w;
     // a run that puts back the very records it takes out (one moved a place along) changed nothing
-    let net = 0;
-    this.runs = runs.filter((r) => {
-      let same = r.del === r.add;
-      for (let k = 0; same && k < r.del; k++) same = out[r.start + net + k] === datas[r.start + k];
-      net += r.add - r.del;
-      return !same;
+    const kept = pieces.filter((r) => {
+      if (r.del !== r.add.length) return true;
+      for (let k = 0; k < r.del; k++) if (r.add[k] !== datas.get(r.start + k)) return true;
+      return false;
     });
-    // a mirror in the module follows `out` by its runs alone (heldModel.ts)
-    noteSpliced(out, datas, this.runs);
-    return out;
+    this.runs = kept.map((r) => ({ start: r.start, del: r.del, add: r.add.length }));
+    const after = datas.spliceRuns(kept);
+    // a mirror in the module follows `after` by its runs alone (heldModel.ts)
+    noteSpliced(after, datas, this.runs);
+    return after;
   }
+}
+
+/** The records of `list` with the `count` from `start` replaced by `items`, as a new Chunked sharing the chunks the change leaves alone. */
+export function splicedChunked(list: Chunked<Uint8Array>, start: number, count: number, items: readonly Uint8Array[]): Chunked<Uint8Array> {
+  const out = list.spliceRuns([{ start, del: count, add: items }]);
+  // a mirror in the module follows `out` (an undo's or a redo's records) by this one run (heldModel.ts)
+  noteSpliced(out, list, [{ start, del: count, add: items.length }]);
+  return out;
 }
 
 /** `list` with the `count` items from `start` replaced by `items`; no spread, as a step can span most of a drawing. */
@@ -1018,7 +1012,7 @@ export class Session implements EditSession {
   /** textures and record formats by name, for the record list they were read from (textureLookup) */
   private named: { version: number; textures: Map<number, Rec>; formats: Map<string, Rec> } | null = null;
   /** set while batch() runs: commits apply at once and are recorded as one step at the end */
-  private batching: { kinds: Set<ChangeKind>; ids: string[]; span: Span | null; at: readonly Uint8Array[] } | null = null;
+  private batching: { kinds: Set<ChangeKind>; ids: string[]; span: Span | null; at: Chunked<Uint8Array> } | null = null;
   /** changes applyRemote made within remoteBatch, rebuilt and told once it ends */
   private remoteHeld: { kinds: Set<ChangeKind>; ids: string[]; unnamed: boolean } | null = null;
   private stepListeners = new Set<(op: SpliceOp) => void>();
@@ -1123,7 +1117,7 @@ export class Session implements EditSession {
     if (!top) return;
     this.guardSplice(top.start, top.start + top.added.length, top.removed.length);
     const s = this.undoStack.pop()!;
-    this.doc.datas = spliced(this.doc.datas, s.start, s.added.length, s.removed);
+    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.added.length, s.removed);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.before);
     this.doc.rebuild([{ start: s.start, del: s.added.length, add: s.removed.length }]);
     this.redoStack.push(s);
@@ -1137,7 +1131,7 @@ export class Session implements EditSession {
     if (!top) return;
     this.guardSplice(top.start, top.start + top.removed.length, top.added.length);
     const s = this.redoStack.pop()!;
-    this.doc.datas = spliced(this.doc.datas, s.start, s.removed.length, s.added);
+    this.doc.dataList = splicedChunked(this.doc.dataList, s.start, s.removed.length, s.added);
     if (s.header) this.doc.patchHeader(s.header.at, s.header.after);
     this.doc.rebuild([{ start: s.start, del: s.removed.length, add: s.added.length }]);
     this.undoStack.push(s);
@@ -1154,7 +1148,7 @@ export class Session implements EditSession {
    * Throws the layer guard's refusal of changing the drawing from `before` (the drawing as it is now) to `after`;
    * `within`: where they can differ, when known (changedSpan).
    */
-  private guardChange(before: readonly Uint8Array[], after: readonly Uint8Array[], within?: Span | null): void {
+  private guardChange(before: ListLike<Uint8Array>, after: ListLike<Uint8Array>, within?: Span | null): void {
     if (!this.layerGuard) return;
     const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return;
@@ -1206,7 +1200,7 @@ export class Session implements EditSession {
     const held = this.remoteHeld;
     const undoFailed = this.restorer(false);
     try {
-      this.doc.datas = applyRuns(this.doc.datas, runs);
+      this.doc.dataList = this.doc.dataList.applyRuns(runs);
       if (op.header) this.doc.patchHeader(op.header.at, op.header.bytes);
       if (!held) this.doc.rebuild();
     } catch (err) {
@@ -1270,12 +1264,13 @@ export class Session implements EditSession {
    * starts now (applyRemote moves them), and the redo list. The model is rebuilt from what is put back.
    */
   private restorer(steps: boolean): () => void {
-    const { datas: records, header: headBytes } = this.doc;
+    const records = this.doc.dataList;
+    const headBytes = this.doc.header;
     const undo = steps ? this.undoStack.slice() : null;
     const starts = undo?.map((s) => s.start);
     const redoList = this.redoStack;
     return () => {
-      this.doc.datas = records;
+      this.doc.dataList = records;
       this.doc.patchHeader(0, headBytes);
       if (undo && starts) {
         for (let i = 0; i < undo.length; i++) undo[i]!.start = starts[i]!;
@@ -1308,7 +1303,7 @@ export class Session implements EditSession {
   }
 
   private plan(): Plan {
-    return new Plan(this.doc.datas);
+    return new Plan(this.doc.dataList);
   }
 
   /** `made`: the ids are of objects the plan adds, which the drawing doesn't have yet. */
@@ -1318,13 +1313,13 @@ export class Session implements EditSession {
     if (kind === "objects" && (plan.symbolsChanged || (!made && ids.some((id) => this.insideSymbol(id))))) kind = "all";
     const after = plan.build();
     // where the records change, when the plan is of the drawing as it is: only around there are they compared
-    const span = plan.base === this.doc.datas ? spanOfRuns(plan.runs, plan.base.length) : null;
-    this.guardChange(this.doc.datas, after, span);
+    const span = plan.base === this.doc.dataList ? spanOfRuns(plan.runs, plan.base.length) : null;
+    this.guardChange(this.doc.dataList, after, span);
     if (this.batching) {
       if (!plan.runs.length) return;
       const acc = this.batching;
-      acc.span = acc.span && span && acc.at === this.doc.datas ? joinSpans(acc.span, span) : null;
-      this.doc.datas = after;
+      acc.span = acc.span && span && acc.at === this.doc.dataList ? joinSpans(acc.span, span) : null;
+      this.doc.dataList = after;
       acc.at = after;
       this.doc.rebuild(plan.runs);
       this.batching.kinds.add(kind);
@@ -1332,8 +1327,8 @@ export class Session implements EditSession {
       for (const id of ids) this.batching.ids.push(id);
       return;
     }
-    if (this.record(this.doc.datas, after, kind, ids, span)) {
-      this.doc.datas = after;
+    if (this.record(this.doc.dataList, after, kind, ids, span)) {
+      this.doc.dataList = after;
       this.doc.rebuild(plan.runs);
       this.announceTop();
       this.emit(kind, ids);
@@ -1348,7 +1343,7 @@ export class Session implements EditSession {
   }
 
   /** Push the undo step that turns `before` into `after`; false when nothing changed. `within`: where they can differ, when known (changedSpan). */
-  private record(before: Uint8Array[], after: Uint8Array[], kind: ChangeKind, ids: string[], within?: Span | null): boolean {
+  private record(before: Chunked<Uint8Array>, after: Chunked<Uint8Array>, kind: ChangeKind, ids: string[], within?: Span | null): boolean {
     const { s, eb, ea } = changedSpan(before, after, within);
     if (s === eb && s === ea) return false;
     this.undoStack.push({ start: s, removed: before.slice(s, eb), added: after.slice(s, ea), kind, ids, serial: ++this.recorded });
@@ -1358,17 +1353,17 @@ export class Session implements EditSession {
 
   batch<T>(fn: () => T): T {
     if (this.batching) return fn();
-    const before = this.doc.datas;
+    const before = this.doc.dataList;
     // `span`: where the batch's commits changed the records, from `before` to `at` (null once not known)
-    const acc = { kinds: new Set<ChangeKind>(), ids: [] as string[], span: { s: before.length, eb: before.length, ea: before.length } as Span | null, at: before as readonly Uint8Array[] };
+    const acc = { kinds: new Set<ChangeKind>(), ids: [] as string[], span: { s: before.length, eb: before.length, ea: before.length } as Span | null, at: before };
     this.batching = acc;
     let out: T;
     try {
       out = fn();
     } catch (err) {
       this.batching = null;
-      if (this.doc.datas !== before) {
-        this.doc.datas = before;
+      if (this.doc.dataList !== before) {
+        this.doc.dataList = before;
         this.doc.rebuild();
         this.emit("all", []);
       }
@@ -1376,7 +1371,7 @@ export class Session implements EditSession {
     }
     this.batching = null;
     const kind: ChangeKind = acc.kinds.size === 1 ? [...acc.kinds][0] : "all";
-    if (this.record(before, this.doc.datas, kind, acc.ids, acc.at === this.doc.datas ? acc.span : null)) {
+    if (this.record(before, this.doc.dataList, kind, acc.ids, acc.at === this.doc.dataList ? acc.span : null)) {
       this.announceTop();
       this.emit(kind, acc.ids);
     }
@@ -1386,13 +1381,13 @@ export class Session implements EditSession {
   followOn<T>(fn: () => T): T {
     const top = this.undoStack.at(-1);
     if (!top || top.header || this.batching) return this.batch(fn);
-    const before = spliced(this.doc.datas, top.start, top.added.length, top.removed);
+    const before = splicedChunked(this.doc.dataList, top.start, top.added.length, top.removed);
     const out = this.batch(fn);
     const joined = this.undoStack.at(-1);
     if (joined && joined !== top && !joined.header) {
       this.undoStack.splice(-2, 2);
       // the joined step is the first one's, under its name
-      if (this.record(before, this.doc.datas, top.kind === joined.kind ? top.kind : "all", [...top.ids, ...joined.ids]) && top.name) this.undoStack.at(-1)!.name = top.name;
+      if (this.record(before, this.doc.dataList, top.kind === joined.kind ? top.kind : "all", [...top.ids, ...joined.ids]) && top.name) this.undoStack.at(-1)!.name = top.name;
     }
     return out;
   }
@@ -1406,13 +1401,13 @@ export class Session implements EditSession {
     const steps = this.undoStack.slice(depth);
     if (steps.some((s) => s.header)) return;
     // the records as they were before the first of the steps: each turned back, newest first
-    let before: Uint8Array[] = this.doc.datas;
-    for (let i = steps.length - 1; i >= 0; i--) before = spliced(before, steps[i].start, steps[i].added.length, steps[i].removed);
+    let before: Chunked<Uint8Array> = this.doc.dataList;
+    for (let i = steps.length - 1; i >= 0; i--) before = splicedChunked(before, steps[i].start, steps[i].added.length, steps[i].removed);
     // peers and step listeners already have each step; only this session's undo changes, as in followOn
     this.undoStack.splice(depth);
     const kind = steps.every((s) => s.kind === steps[0].kind) ? steps[0].kind : "all";
     const name = steps.find((s) => s.name)?.name;
-    if (this.record(before, this.doc.datas, kind, steps.flatMap((s) => s.ids)) && name) this.undoStack.at(-1)!.name = name;
+    if (this.record(before, this.doc.dataList, kind, steps.flatMap((s) => s.ids)) && name) this.undoStack.at(-1)!.name = name;
   }
 
   get recordedSteps(): number {
@@ -1982,7 +1977,7 @@ export class Session implements EditSession {
     const first = layers[0].index;
     const last = subtreeEnd(layers[layers.length - 1]);
     const block: Uint8Array[] = [];
-    for (const l of ordered) for (let i = l.index; i <= subtreeEnd(l); i++) block.push(this.doc.datas[i]);
+    for (const l of ordered) for (let i = l.index; i <= subtreeEnd(l); i++) block.push(this.doc.dataList.get(i)!);
     if (block.length !== last - first + 1) throw new Error("layers are not stored contiguously");
     const p = this.plan();
     p.remove(first, last);

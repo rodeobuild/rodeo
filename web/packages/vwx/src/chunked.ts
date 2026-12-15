@@ -2,12 +2,13 @@
 // chunks (about n / 2048 references), not the whole list. A Chunked is never changed: spliceRuns makes a new one that
 // shares every chunk the runs leave alone with the old one, so every version of a drawing's records stays as it was.
 //
-// Chunk k holds the items [starts[k], starts[k + 1]). Every chunk is frozen, and every chunk but the last has between
+// Chunk k holds the items [starts[k], starts[k + 1]). No chunk is changed once made (a convention, not frozen: freezing
+// costs about as much as the copy it protects), and every chunk but the last has between
 // HALF and CHUNK_SIZE items, so the table has at most 2n / CHUNK_SIZE + 1 entries whatever the edits were.
 //
 // Not wired into the editor yet (edit.ts's list stays a flat array): this is the list the edit path will move to.
 
-import type { Run } from "./splice.ts";
+import type { ListLike, Run } from "./splice.ts";
 
 /** items per chunk, at most */
 export const CHUNK_SIZE = 2048;
@@ -22,9 +23,7 @@ function packInto<T>(items: readonly T[], from: number, to: number, out: (readon
   for (let j = 0; j < count; j++) {
     const a = from + Math.floor((len * j) / count);
     const b = from + Math.floor((len * (j + 1)) / count);
-    const piece: T[] = [];
-    for (let i = a; i < b; i++) piece.push(items[i]!);
-    out.push(Object.freeze(piece));
+    out.push(items.slice(a, b));
   }
 }
 
@@ -38,16 +37,16 @@ function fromLeftRuns<T>(runs: readonly Run<T>[]): Run<T>[] {
   });
 }
 
-export class Chunked<T> implements Iterable<T> {
+export class Chunked<T> implements ListLike<T> {
   /** the number of items */
   readonly length: number;
-  /** the chunks, frozen, in order: chunk k holds items [starts[k], starts[k + 1]) */
+  /** the chunks, in order, never changed once made: chunk k holds items [starts[k], starts[k + 1]) */
   private readonly chunks: readonly (readonly T[])[];
   /** where each chunk starts, and the length after the last one */
   private readonly starts: Int32Array;
 
   private constructor(chunks: readonly (readonly T[])[], length: number) {
-    this.chunks = Object.freeze(chunks) as readonly (readonly T[])[];
+    this.chunks = chunks;
     this.length = length;
     const starts = new Int32Array(chunks.length + 1);
     let at = 0;
@@ -68,6 +67,9 @@ export class Chunked<T> implements Iterable<T> {
 
   /** Item `i`, or undefined past the ends. */
   get(i: number): T | undefined {
+    // a list of one chunk is read as its array (an index that is not one reads as undefined there too)
+    const one = this.chunks.length === 1 ? this.chunks[0] : null;
+    if (one) return one[i];
     if (!Number.isInteger(i) || i < 0 || i >= this.length) return undefined;
     const starts = this.starts;
     // the last chunk that starts at or before i
@@ -85,17 +87,37 @@ export class Chunked<T> implements Iterable<T> {
     for (const c of this.chunks) yield* c;
   }
 
+  /**
+   * A reader of the items by index that walks the chunks forward for indexes that only go up (a cursor: no search per
+   * item). Any other index is read as get does.
+   */
+  monotone(): (i: number) => T | undefined {
+    const starts = this.starts;
+    const chunks = this.chunks;
+    const n = this.length;
+    let k = 0;
+    return (i: number): T | undefined => {
+      // the chunk the last read was in, first (a fraction reads as undefined, as an index that is not one does)
+      if (i >= starts[k]! && i < starts[k + 1]!) return chunks[k]![i - starts[k]!];
+      if (!Number.isInteger(i) || i < 0 || i >= n) return undefined;
+      if (i < starts[k]!) return this.get(i);
+      while (starts[k + 1]! <= i) k++;
+      return chunks[k]![i - starts[k]!];
+    };
+  }
+
   /** Items `start` to `end` (as Array.prototype.slice reads them), as a new flat array. */
   slice(start = 0, end = this.length): T[] {
     let a = start < 0 ? Math.max(this.length + start, 0) : Math.min(start, this.length);
     const b = end < 0 ? Math.max(this.length + end, 0) : Math.min(end, this.length);
+    if (this.chunks.length === 1) return a < b ? this.chunks[0]!.slice(a, b) : [];
     const out: T[] = [];
     for (let k = 0; a < b; k++) {
       const cs = this.starts[k]!;
       const ce = this.starts[k + 1]!;
       if (a >= ce) continue;
       const chunk = this.chunks[k]!;
-      for (let i = a; i < Math.min(b, ce); i++) out.push(chunk[i - cs]!);
+      out.push(...chunk.slice(a - cs, Math.min(b, ce) - cs));
       a = Math.min(b, ce);
     }
     return out;
@@ -104,8 +126,13 @@ export class Chunked<T> implements Iterable<T> {
   /** The whole list as a new flat array. */
   toArray(): T[] {
     const out: T[] = [];
-    for (const c of this.chunks) for (const x of c) out.push(x);
+    for (const c of this.chunks) out.push(...c);
     return out;
+  }
+
+  /** The chunks themselves, in order (not to be changed): a reader that walks the list reads them chunk by chunk, not item by item. */
+  chunkArrays(): readonly (readonly T[])[] {
+    return this.chunks;
   }
 
   /** The number of chunks, and how many items each has. */
@@ -133,6 +160,19 @@ export class Chunked<T> implements Iterable<T> {
       if (!Number.isInteger(r.start) || !Number.isInteger(r.del) || r.start < end || r.del < 0 || r.start + r.del > n) throw new RangeError("runs out of order or past the list");
       end = r.start + r.del;
     }
+    // A list of one chunk's worth (most lists of a small drawing, and the 1,000-move loop on one) is copied once and spliced
+    // the way a flat list is, last run first (each start is still where it is when the runs after it are done)
+    let total = n;
+    for (const r of runs) total += r.add.length - r.del;
+    if (n <= CHUNK_SIZE && total <= CHUNK_SIZE) {
+      const items: T[] = this.chunks.length === 1 ? this.chunks[0]!.slice() : this.toArray();
+      for (let k = runs.length - 1; k >= 0; k--) {
+        const r = runs[k]!;
+        if (r.del === 1 && r.add.length === 1) items[r.start] = r.add[0]!;
+        else items.splice(r.start, r.del, ...r.add);
+      }
+      return new Chunked(items.length ? [items] : [], total);
+    }
     const starts = this.starts;
     const chunks = this.chunks;
     const out: (readonly T[])[] = [];
@@ -146,7 +186,7 @@ export class Chunked<T> implements Iterable<T> {
         packInto(pending, 0, pending.length, out);
         pending = [];
         out.push(c);
-      } else for (const x of c) pending.push(x);
+      } else for (let q = 0; q < c.length; q++) pending.push(c[q]!);
     };
     // the old items [a, b), in order
     let k = 0;
@@ -166,7 +206,16 @@ export class Chunked<T> implements Iterable<T> {
     let at = 0;
     for (const r of runs) {
       keepRange(at, r.start);
-      for (const d of r.add) pending.push(d);
+      // an insertion of a chunk's worth or more joins what is pending as a native copy (not an item at a time), after
+      // what is pending is packed if it is a chunk's worth already
+      const add = r.add;
+      if (add.length >= HALF) {
+        if (pending.length >= HALF) {
+          packInto(pending, 0, pending.length, out);
+          pending = [];
+        }
+        pending = pending.concat(add as T[]);
+      } else for (let q = 0; q < add.length; q++) pending.push(add[q]!);
       at = r.start + r.del;
     }
     keepRange(at, n);
