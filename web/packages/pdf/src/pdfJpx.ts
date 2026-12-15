@@ -290,19 +290,23 @@ function zeroContext(orient: number, h: number, v: number, d: number): number {
   return d >= 2 ? 2 : d === 1 ? 1 : 0;
 }
 
+/** The sign of a significant sample's flags: +1 or -1, 0 when it is not significant. */
+function signOf(f: number): number {
+  return f & SIG ? (f & NEG ? -1 : 1) : 0;
+}
+
 /**
  * The significant neighbours of padded index i, as the zero coding and sign contexts count them: h and v hold the
  * horizontal and vertical counts, d the diagonal count; hs and vs sum the neighbours' signs (+1 or -1). When
  * `below` is set (a vertically causal sample on a stripe's last row) the row under i is not counted.
  */
 function neighbours(flags: Uint8Array, W: number, i: number, below: boolean): number {
-  const sb = (j: number): number => flags[j] & SIG;
-  const sg = (j: number): number => (flags[j] & SIG ? (flags[j] & NEG ? -1 : 1) : 0);
-  const h = sb(i - 1) + sb(i + 1);
-  const v = sb(i - W) + (below ? 0 : sb(i + W));
-  const d = (sb(i - W - 1) + sb(i - W + 1) + (below ? 0 : sb(i + W - 1) + sb(i + W + 1)));
-  const hs = sg(i - 1) + sg(i + 1);
-  const vs = sg(i - W) + (below ? 0 : sg(i + W));
+  // plain reads, not closures: this runs for every coefficient, and a function made per call costs more than its reads
+  const h = (flags[i - 1] & SIG) + (flags[i + 1] & SIG);
+  const v = (flags[i - W] & SIG) + (below ? 0 : flags[i + W] & SIG);
+  const d = (flags[i - W - 1] & SIG) + (flags[i - W + 1] & SIG) + (below ? 0 : (flags[i + W - 1] & SIG) + (flags[i + W + 1] & SIG));
+  const hs = signOf(flags[i - 1]) + signOf(flags[i + 1]);
+  const vs = signOf(flags[i - W]) + (below ? 0 : signOf(flags[i + W]));
   // packed: counts in bits 0-7 (h), 8-15 (v), 16-23 (d); sign sums clamped to -1..1 in 24-31 (H) and 32-39 (V)
   return h | (v << 8) | (d << 16) | ((Math.max(-1, Math.min(1, hs)) + 1) << 24) | ((Math.max(-1, Math.min(1, vs)) + 1) << 28);
 }
