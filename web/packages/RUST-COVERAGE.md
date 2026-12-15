@@ -1245,4 +1245,20 @@ Top 15 TypeScript hot spots, ranked by self time summed over the flows that reac
 
 Also high: codecs byte helpers in web/packages/codecs/src/bytes.ts (scratch, concat, encodeUtf16, u32: 16 to 30 ms each) on the import flows. The lever is a flat Rust copy-in. A Rust op for each row was only checked by name in vwx/rust/src. Routing was not checked, so "route" means "a Rust file exists", not "it is used".
 
+DWG import (libredwg-2018-Dynblocks.dwg, profiled, 2026-12-15; the profile is the flow only, ms include profiler overhead). Each row is per-item JavaScript work, so it stays TypeScript, and the ms is what a Rust port could free at most:
+
+| row | where | ms | why it stays TypeScript |
+|---|---|---|---|
+| object index build and drop | vwx/src/objectIndex.ts | 52 | per-item ObjectInfo index; off-limits this slice |
+| visit and info_ | vwx/src/model.ts | 43 | one ObjectInfo per record; off-limits |
+| splicedRecs | vwx/src/model.ts | 12 | Rec array splice; off-limits |
+| guidOf | vwx/src/model.ts | 9 | a GUID string per object; uuid code off-limits |
+| groupIn and placeGroups | vwx/src/edit.ts, web/src/app/dxfExtras.ts | 21 | one commit per GROUP; a batched groupEach changes naming and skips the wall-insert path |
+| placeDrawing item loop, attrsOf | web/src/app/dxfImport.ts | 17 | per-entity Item and attribute objects |
+| scene bounds and geometry | web/src/app/scene.ts | 18 | per-object editor boxes |
+| writeGeometry, writeAttrs | vwx/src/encode.ts, attrs.ts | 11 | takes a shape or attribute object per object |
+| entitiesOf | packages/dxf/src/dxfFlat.ts | 5 | builds an entity object per flat entry |
+
+Fixed in 6e3bba83: placeLayoutSheets read the classes per viewport (32 ms profiled, now 2 ms). Not kept: a readColorTable memo (9 ms, compare cost the same).
+
 Harness: /private/tmp/claude-501/-Users-cal-Desktop-rodeo--claude-worktrees-modular-export-rust-integration-579093/ea023616-5566-45a1-949e-d3998eb0a47d/scratchpad/flows/flows.cjs (outside the repo). It uses a Vite config outside the repo, because web/node_modules is a symlink into another worktree.
