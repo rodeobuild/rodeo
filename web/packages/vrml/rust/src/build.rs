@@ -1,6 +1,7 @@
 //! The Build of ../src/read.ts: one file's parts, textures, skipped counts, lines, points and warnings, and the MeshModel
 //! it finishes to. Output keys come in read.ts's order (parts, skipped, frame, textures, warnings, tree, tags).
 
+use crate::flat::Runs;
 use std::collections::HashMap;
 
 use rodeo_codecs::bytes::crc32;
@@ -25,8 +26,8 @@ pub struct Texture {
 /// A part: the faces of one name, colour, opacity and texture, with their (u, v) when textured.
 pub struct Part {
     pub name: String,
-    pub faces: Vec<Vec<f64>>,
-    pub uvs: Vec<Vec<f64>>,
+    pub faces: Runs,
+    pub uvs: Runs,
     pub rgb: Option<Rgb>,
     pub opacity: Option<f64>,
     pub texture: Option<usize>,
@@ -416,8 +417,8 @@ impl<'a> Build<'a> {
                         None => {
                             self.parts.push(Part {
                                 name: name.to_string(),
-                                faces: Vec::new(),
-                                uvs: Vec::new(),
+                                faces: Runs::new(),
+                                uvs: Runs::new(),
                                 rgb,
                                 opacity: look.opacity.filter(|&o| o < 1.0),
                                 texture: if textured { look.texture } else { None },
@@ -431,9 +432,9 @@ impl<'a> Build<'a> {
                     i
                 }
             };
-            self.parts[idx].faces.push(flat);
+            self.parts[idx].faces.push(&flat);
             if textured {
-                self.parts[idx].uvs.push(uv);
+                self.parts[idx].uvs.push(&uv);
             }
         }
     }
@@ -519,18 +520,39 @@ impl<'a> Build<'a> {
 /// A part as the model has it: its name, faces, colour, opacity, and texture with its (u, v). With `turned`, its faces are
 /// turned to the tree's axes.
 fn part_value(p: Part, turned: bool) -> Value {
-    let faces: Vec<Vec<f64>> = if turned { p.faces.into_iter().map(turn).collect() } else { p.faces };
-    let mut o = Obj::new().set("name", p.name.as_str()).set("faces", faces);
-    if let Some(c) = p.rgb {
+    let Part { name, mut faces, uvs, rgb, opacity, texture } = p;
+    if turned {
+        turn_faces(&mut faces.xyz, &faces.starts);
+    }
+    // the texture places follow the corners when each face has as many places as corners, else they keep their starts (flatUvs)
+    let follows = uvs.starts.len() == faces.starts.len() && uvs.starts.iter().zip(&faces.starts).all(|(&u, &s)| u == s / 3 * 2);
+    let mut o = Obj::new().set("name", name.as_str()).set("xyz", Value::F64s(faces.xyz)).set("starts", Value::U32s(faces.starts));
+    if let Some(c) = rgb {
         o = o.set("color", Obj::new().set("r", c[0]).set("g", c[1]).set("b", c[2]));
     }
-    if let Some(op) = p.opacity {
+    if let Some(op) = opacity {
         o = o.set("opacity", op);
     }
-    if let Some(t) = p.texture {
-        o = o.set("texture", t as f64).set("uvs", p.uvs);
+    if let Some(t) = texture {
+        o = o.set("texture", t as f64).set("uvs", Value::F64s(uvs.xyz));
+        o = o.set_opt("uvStarts", (!follows).then(|| Value::U32s(uvs.starts)));
     }
     Value::from(o)
+}
+
+/// Each face of a flat run turned in place, as `turn` turns a face: its x, y, z triples from the model's y-up axes to z-up.
+fn turn_faces(xyz: &mut [f64], starts: &[u32]) {
+    for w in starts.windows(2) {
+        let (a, b) = (w[0] as usize, w[1] as usize);
+        let mut i = a;
+        while i + 2 < b {
+            let y = xyz[i + 1];
+            let z = xyz[i + 2];
+            xyz[i + 1] = -z;
+            xyz[i + 2] = y;
+            i += 3;
+        }
+    }
 }
 
 /// A flat x, y, z list turned from the model's y-up axes to the tree's z-up ones (y becomes -z, z becomes y).

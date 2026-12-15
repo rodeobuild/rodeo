@@ -3,6 +3,7 @@
 //! [bytes, files, name]; as an rlib, `parse_vrml` gives the same model to Rust programs.
 
 pub mod build;
+mod flat;
 pub mod geo;
 pub mod jsx;
 pub mod matrix;
