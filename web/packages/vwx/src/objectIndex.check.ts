@@ -147,6 +147,46 @@ check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two m
   check(s.doc.object(meshes[0])?.className === "Meshes again", "a class renamed between edits on both layers: its object reads the new name");
 }
 
+// an object renamed (Session.setObjectName) again: only the name table changed, so each object's name is patched in place
+// and the index is not built whole; it reads as the file reopened. (The first name of an unnamed object is built whole: its
+// name is a new key of the object, which the patch does not add.)
+{
+  const proto = ObjectIndex.prototype as unknown as Record<string, Function>;
+  const counts = { whole: 0, patched: 0 };
+  const whole = proto.whole;
+  const patch = proto.patch;
+  proto.whole = function (...args: unknown[]) {
+    counts.whole++;
+    return whole.apply(this, args);
+  };
+  proto.patch = function (...args: unknown[]) {
+    const out = patch.apply(this, args);
+    if (out) counts.patched++;
+    return out;
+  };
+  try {
+    const t = openVwx(blankDrawing("mm"), "rename.vwx");
+    const layer = t.doc.layers()[0].id;
+    t.addObjects(layer, shapes(0, 12));
+    const top = t.doc.objects(layer).filter((o) => o.parentId === null);
+    t.setObjectName(top[2].id, "First name");
+    t.setObjectName(top[5].id, "Other first");
+    t.doc.objects(layer);
+    counts.whole = 0;
+    counts.patched = 0;
+    t.setObjectName(top[2].id, "Second name");
+    t.setObjectName(top[5].id, "Other name");
+    const got = t.doc.object(top[2].id)?.name;
+    const { whole: wholes, patched } = counts;
+    check(got === "Second name" && t.doc.object(top[5].id)?.name === "Other name", "an object renamed twice: both read their new names");
+    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "rename-again.vwx").doc), "an object renamed twice: reads as the file reopened");
+    check(wholes === 0 && patched >= 1, `an object renamed twice: the index patched (${patched}), not built whole (${wholes})`);
+  } finally {
+    proto.whole = whole;
+    proto.patch = patch;
+  }
+}
+
 // a big plan batch (thousands of objects in one batch, on a layer that is already there) then one object moved: the index is
 // patched, not built whole, and every object reads the same field by field as the file reopened
 {

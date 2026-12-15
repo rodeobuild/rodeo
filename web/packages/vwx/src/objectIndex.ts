@@ -53,6 +53,13 @@ export interface IndexSource {
    * the same and hang where they hung. Null when not known.
    */
   readonly changed?: (Span & { readonly from: readonly Rec[]; readonly to: readonly Rec[] }) | null;
+  /**
+   * The name table the objects read their names from, and `fixed`: the name indexes of the top-level records (layers,
+   * classes, symbols, worksheets) and of the class list. A change that is only to the name table, outside the layers,
+   * and renames no name in `fixed` is patched into the objects' `name` in place (patchNames); any other change to a
+   * name is built whole, as the objects of every layer may read it.
+   */
+  readonly names?: { readonly map: ReadonlyMap<number, string>; readonly fixed: ReadonlySet<number> } | null;
   /** what indexes an object directly on `layer`, with everything it holds, through `add` */
   visitor(layer: Rec, layerId: string, add: AddObject): (top: Rec) => void;
 }
@@ -82,6 +89,8 @@ interface Built {
 
 /** Records a change to the records inside a symbol definition or a worksheet reaches beyond its layer. */
 const SYMBOL_DEF = 16;
+/** the name table: the root record whose entries the objects' names and the classes' names are read from */
+const NAME_TABLE = 55;
 const WORKSHEET = 18;
 
 /** The last record in `rec`'s subtree. */
@@ -110,6 +119,8 @@ function derived(id: string): boolean {
 
 export class ObjectIndex {
   private built: Built | null = null;
+  /** the name table the built index read its names from (IndexSource.names), null when not known */
+  private namesSeen: ReadonlyMap<number, string> | null = null;
   /** ids more than one object has: looking one up finds the last indexed, as it always did */
   private dupIds = new Set<string>();
   /** the records of the objects with those ids */
@@ -127,7 +138,40 @@ export class ObjectIndex {
   update(src: IndexSource): Index {
     const prev = this.built;
     this.built = (prev && this.patch(prev, src)) || this.whole(src);
+    // the name table the objects now read their names from (null when the source does not say: the next change is built whole)
+    this.namesSeen = src.names?.map ?? null;
     return this.built.idx;
+  }
+
+  /**
+   * The change [s, eb) is only to name-table records (the root record of type 55) outside every layer, so no object's
+   * records, class or layer changed: only the names read from the name table, which patchNames gives the objects.
+   */
+  private namesOnly(prev: Built, src: IndexSource, s: number, eb: number): boolean {
+    for (const p of prev.layers) if (p.start < eb && s <= p.end) return false;
+    for (let i = s; i < eb; i++) {
+      if (prev.recs[i] === src.recs[i]) continue;
+      if (prev.recs[i].type !== NAME_TABLE || src.recs[i].type !== NAME_TABLE) return false;
+    }
+    return true;
+  }
+
+  /**
+   * The objects read the renamed names (`renamed`) into their `name`, in place: each object keeps its place in the
+   * layers and its key order, as its name was there already. Null (built whole) when an object has no name now, or
+   * had none before.
+   */
+  private patchNames(prev: Built, src: IndexSource, map: ReadonlyMap<number, string>, renamed: ReadonlySet<number>): Built | null {
+    const todo: [ObjectInfo, string][] = [];
+    for (const [id, rec] of prev.idx.recs) {
+      if (!renamed.has(rec.nameIndex)) continue;
+      const info = prev.idx.objects.get(id);
+      const name = map.get(rec.nameIndex);
+      if (!info || !name || !("name" in info)) return null;
+      todo.push([info, name]);
+    }
+    for (const [info, name] of todo) info.name = name;
+    return { recs: src.recs, header: src.header, context: src.context, idx: prev.idx, layers: prev.layers };
   }
 
   private whole(src: IndexSource): Built {
@@ -208,6 +252,11 @@ export class ObjectIndex {
     const { s, eb, ea } = changedSpan(before, after, known);
     const delta = ea - eb;
     const changed = eb > s || ea > s;
+    // only the name table changed (outside the layers): the objects' names are patched in place
+    if (changed && src.names && delta === 0 && this.namesSeen) {
+      const renamed = renamedBetween(this.namesSeen, src.names.map);
+      if (!renamedFixed(renamed, src.names.fixed) && this.namesOnly(prev, src, s, eb)) return this.patchNames(prev, src, src.names.map, renamed);
+    }
     // the one layer whose objects held and hold every changed record (an open definition is not one)
     let at = -1;
     if (changed) {
@@ -491,6 +540,20 @@ export class ObjectIndex {
  * Whether each run of records outside the layers that the change's span reaches ([s, eb) before, [s, ea) after) is the
  * same records, in the same number, before and after. `was` and `now` are the layers' extents, paired by position.
  */
+/** The name indexes whose text differs between two name tables. */
+function renamedBetween(was: ReadonlyMap<number, string>, now: ReadonlyMap<number, string>): Set<number> {
+  const out = new Set<number>();
+  if (was === now) return out;
+  for (const [k, v] of now) if (was.get(k) !== v) out.add(k);
+  for (const k of was.keys()) if (!now.has(k)) out.add(k);
+  return out;
+}
+
+function renamedFixed(renamed: ReadonlySet<number>, fixed: ReadonlySet<number>): boolean {
+  for (const k of renamed) if (fixed.has(k)) return true;
+  return false;
+}
+
 function gapsKept(
   was: readonly { readonly start: number; readonly end: number }[],
   now: readonly { readonly start: number; readonly end: number }[],
