@@ -10,7 +10,7 @@
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseGltf } from "@rodeo.build/gltf";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
-import { type MeshPart } from "@rodeo.build/format";
+import { type MeshPart, facesOf, flatFaces } from "@rodeo.build/format";
 import { unzip } from "@rodeo.build/codecs";
 
 /** An element of a parsed XML document: its name, attributes, child elements and the text directly in it. */
@@ -451,10 +451,10 @@ function loadModel(
       // the pictures a material maps, by their file names (macOS's resource-fork copies left out)
       const pictures = new Map<string, Uint8Array>();
       for (const [path, get] of files) if (!path.endsWith("/") && !path.startsWith("__MACOSX/")) pictures.set(path.split(/[\\/]/).pop() ?? path, get());
-      parts = parse3ds(bytes, pictures).parts.map((p) => ({ faces: p.faces, color: p.color }));
+      parts = parse3ds(bytes, pictures).parts.map((p) => ({ faces: facesOf(p), color: p.color }));
     } else {
       // glTF is y up, metres; GDTF is z up
-      parts = parseGltf(bytes, undefined, true).parts.map((p) => ({ faces: p.faces.map((f) => zUpFace(f)), color: p.color }));
+      parts = parseGltf(bytes, undefined, true).parts.map((p) => ({ faces: facesOf(p).map((f) => zUpFace(f)), color: p.color }));
     }
     return fitParts(model, parts);
   } catch (err) {
@@ -633,7 +633,7 @@ function buildMesh(
           if (empty(p.faces)) continue;
           parts.push({
             name: g.name || g.model,
-            faces: transformFaces(m, p.faces),
+            ...flatFaces(transformFaces(m, p.faces)),
             ...(p.color ? { color: p.color } : {}),
             ...(g.kind === "Beam" ? { tag: "Beam" } : {}),
           });
