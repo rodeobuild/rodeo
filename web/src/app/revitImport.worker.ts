@@ -31,6 +31,9 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
       withWasm(import("@rodeo.build/codecs"), "codecs").catch(() => undefined),
       withWasm(import("@rodeo.build/gltf"), "gltf").catch(() => undefined),
       withWasm(import("@rodeo.build/rvt/wasm"), "rvt").catch(() => undefined),
+      // the drawing's plain mesh parts are made in one vwx call (op 925) of 32 faces or more: faster than the TypeScript
+      // with the compile counted (RUST-COVERAGE, 2026-12-15)
+      withWasm(import("@rodeo.build/vwx/wasm"), "vwx").catch(() => undefined),
     ]);
     read = e.data.plain ? readPlainWith(rvt, e.data.bytes, say) : readWith(rvt, e.data.bytes, say);
     // a model read plain is one the full read ran out of memory on: its grids are left out too

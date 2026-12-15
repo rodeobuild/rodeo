@@ -1045,10 +1045,16 @@ trial, module compiled first, median of 3: 200,000 faces TypeScript first 121 ms
 50 to 51. 438,885 faces (the dosymep write's): TypeScript first 270, warm 259 to 267; op 925 first 122, warm 114 to 122.
 Node, dosymep 2025 Revit write (writeBuilding, vwx.wasm loaded, median of 3, alternate runs): 6,683 ms with TypeScript,
 6,377 ms routed (-300 ms); the sha is unchanged (187efdd2...) with and without the module, and omar-studio-34's is
-unchanged (79319cb4...). The Chromium Revit import does not route yet: the import worker (revitImport.worker.ts) never loads
-vwx.wasm, so op 925 is not in use there; adding withWasm(import("@rodeo.build/vwx/warm"), "vwx") to its load list (tried
-for the measurement, then reverted) cut the "Drawing the plans" step from 2.37 to 2.48 s to 2.21 to 2.29 s, while the
-whole import stayed within run-to-run noise (16.2 to 17.2 s). What is left in the native profile is the vertex hashing (PartVerts::number) and the face
+unchanged (79319cb4...). The Revit import worker (revitImport.worker.ts) now loads vwx.wasm with its other modules (withWasm on
+@rodeo.build/vwx/wasm, 2026-12-15), so op 925 runs in the Chromium Revit import. Measured in headless Chromium (Chrome
+for Testing, dev server, one fresh page per run, two imports a page: the first is cold with the compiles, the second warm;
+5 interleaved runs each; medians in ms): dosymep 2025 sample, 19.7 MB: shipped 16,600 cold, 16,342 warm; with vwx loaded
+in the worker 15,882 cold, 15,458 warm (the page compiling it and handing it over, 15,882, and started at worker start,
+15,856, were no faster). The "Drawing the plans" step 2,504 against 2,160. omar-studio-34, 57.6 MB: shipped 10,768 cold,
+10,739 warm; with vwx 10,629 cold, 10,448 warm (started at worker start 10,608); "Drawing the plans" 1,005 against 752.
+Faster on both samples on the cold import, so routed (loaded with the other modules: the compile is inside the measured
+cold import). The seeded dump sha is unchanged with and without the module: dosymep 187efdd2..., omar 79319cb4...,
+both imports (dumpVwx, Node). Checks: rvtBuilding, rvtBuildingWasm, buildingWrite, importPlace (336 passed). What is left in the native profile is the vertex hashing (PartVerts::number) and the face
 writes, the engine's hypot having gone from the common path.
 Node, fresh processes, median of 5 (ms, before → after): 1k faces 34 → 23, 10k 168 → 83, 100k 1,094 → 327, 600k
 6,966 → 1,863; 1k objects 150 → 83, 10k 2,031 → 327, 100k (one run before) 690,527 → 2,838; DXF 100k entities
