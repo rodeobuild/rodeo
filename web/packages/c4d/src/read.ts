@@ -21,6 +21,7 @@ import type { MeshPart } from "@rodeo.build/format";
 import { C4dWalkError, findChunk, walkC4d, type C4dItem, type C4dNode } from "./c4dWalk.ts";
 import { c4dPrimitives, placePoint, primitiveTris, type C4dParams } from "./c4dPrimitives.ts";
 import { c4dMaterials, c4dWrapperColours } from "./c4dMaterials.ts";
+import { flatFaces, faceCount } from "@rodeo.build/format";
 
 const flagValue = (p: C4dParams, id: number) => {
   const v = p.get(id);
@@ -155,7 +156,7 @@ export function readC4d(bytes: Uint8Array, name: string): MeshFile {
     if (flagValue(prim.params, 1107)) filleted++;
     const faces = tris.map((t) => t.flatMap((p) => placePoint(p, prim)));
     const color = wrapperColour.get(prim.wrapper);
-    parts.push({ name: prim.name || prim.kind, faces, ...(color ? { color } : {}) });
+    parts.push({ name: prim.name || prim.kind, ...flatFaces(faces), ...(color ? { color } : {}) });
   }
   for (const [label, n] of prims.other) skipped[label] = (skipped[label] ?? 0) + n;
   for (const o of objects) {
@@ -172,18 +173,25 @@ export function readC4d(bytes: Uint8Array, name: string): MeshFile {
       }
     }
     const color = wrapperColour.get(o.wrapper);
-    parts.push({ name: o.name || `Object ${o.at}`, faces, ...(color ? { color } : {}) });
+    parts.push({ name: o.name || `Object ${o.at}`, ...flatFaces(faces), ...(color ? { color } : {}) });
   }
   if (unread > 0) skipped["polygon object"] = unread;
   // Cinema 4D's axes are left-handed (x right, y up, z away from the viewer in its front view): z is negated, and each
   // triangle's corners reversed so it still faces out, before the import's y-up turn, so right stays right and the
   // front stays the front
   for (const part of parts) {
-    part.faces = part.faces.map((f) => {
-      const out: number[] = [];
-      for (let i = f.length - 3; i >= 0; i -= 3) out.push(f[i], f[i + 1], -f[i + 2]);
-      return out;
-    });
+    const xyz = new Float64Array(part.xyz.length);
+    for (let k = 0; k < faceCount(part); k++) {
+      const s = part.starts[k]!;
+      const e = part.starts[k + 1]!;
+      let w = s;
+      for (let i = e - s - 3; i >= 0; i -= 3) {
+        xyz[w++] = part.xyz[s + i]!;
+        xyz[w++] = part.xyz[s + i + 1]!;
+        xyz[w++] = -part.xyz[s + i + 2]!;
+      }
+    }
+    part.xyz = xyz;
   }
   const warnings = filleted ? [`${filleted === 1 ? "1 cube is" : `${filleted} cubes are`} drawn without its fillet (rounded edges)`] : [];
   return { parts, skipped, frame: { mm: 10, yUp: true }, ...(warnings.length ? { warnings } : {}) };
