@@ -3,6 +3,7 @@
 //! reads [bytes, name, files]; as an rlib, `read_lwo` gives the same model to Rust programs.
 
 pub mod read;
+mod flat;
 
 pub use read::read_lwo;
 use rodeo_format::Value;
