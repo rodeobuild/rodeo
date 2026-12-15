@@ -18,7 +18,7 @@ import type { Body, BuildingModel, BuildingObject, Category, Component, Material
 import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "@rodeo.build/gltf";
-import { NO_WASM } from "@rodeo.build/format";
+import { NO_WASM, faceCount, facesOf } from "@rodeo.build/format";
 import { csgLimit } from "@rodeo.build/vwx/csg";
 import { wasm } from "./wasm.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
@@ -244,8 +244,8 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
   const bodies = new Map<number, Body[]>();
   for (const part of parseGltf(read.glb, undefined, true).parts) {
     const index = (part.extras as { entityIndex?: number } | undefined)?.entityIndex;
-    if (index === undefined || !part.faces.length) continue;
-    const faces = part.faces.map((f) => {
+    if (index === undefined || !faceCount(part)) continue;
+    const faces = facesOf(part).map((f) => {
       const out = new Array<number>(f.length);
       for (let k = 0; k < f.length; k += 3) {
         out[k] = f[k] * 1000;
