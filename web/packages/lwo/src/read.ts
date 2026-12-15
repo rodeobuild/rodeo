@@ -20,7 +20,7 @@
 // pivots are not applied: in the public hierarchy samples the same points sit under two different pivots (see docs/formats/lwo.md).
 
 import earcut from "earcut";
-import { baseKey, type MeshModel, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { baseKey, type MeshModel, type MeshTexture, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 type Vec = [number, number, number];
@@ -430,13 +430,13 @@ export function readLwo(bytes: Uint8Array, name: string, files?: ReadonlyMap<str
     return textures.length - 1;
   };
 
-  const parts: MeshPart[] = [];
+  const parts: MeshPartDraft[] = [];
   const counts = { subdivision: 0, curve: 0, bone: 0, metaball: 0, detail: 0, degenerate: 0, badIndex: 0, missingUv: 0 };
 
   layers.forEach((L) => {
     const group = hasLayr ? L.name || String(L.num) : undefined;
     const placed = new Map<string, { texture: number; uvMap: string } | null>();
-    const partOf = new Map<string, MeshPart>();
+    const partOf = new Map<string, MeshPartDraft>();
     L.polys.forEach((poly, pi) => {
       if (poly.type === "CURV") return void counts.curve++;
       if (poly.type === "BONE") return void counts.bone++;
@@ -522,7 +522,7 @@ export function readLwo(bytes: Uint8Array, name: string, files?: ReadonlyMap<str
   if (nodeTrees) warn("nods", `${nodeTrees} surface node trees (NODS) are not read; their surfaces keep the plain colour`);
 
   return {
-    parts,
+    parts: parts.map(flatPart),
     skipped,
     frame: { mm: 1000, yUp: true },
     ...(textures.length ? { textures } : {}),
