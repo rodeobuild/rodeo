@@ -9,7 +9,7 @@
 
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
+import { differ, HandedToTypeScript, NO_WASM, faceCount } from "@rodeo.build/format";
 import { readMax as readMaxTs, scanMax as scanMaxTs, maxRelease as maxReleaseTs } from "./read.ts";
 import { readMax, scanMax, maxRelease, wasm } from "./index.ts";
 
@@ -382,7 +382,7 @@ if (existsSync(SAMPLES)) {
     try {
       const m = readMaxTs(file, p);
       readable.push(p);
-      outcome = `${m.parts.length} parts, ${m.parts.reduce((n, x) => n + x.faces.length, 0)} triangles`;
+      outcome = `${m.parts.length} parts, ${m.parts.reduce((n, x) => n + faceCount(x), 0)} triangles`;
     } catch (e) {
       outcome = `refused: ${(e as Error).message}`;
     }

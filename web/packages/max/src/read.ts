@@ -18,6 +18,7 @@ import { chunksOf, firstChunk, readChunks, u32, unwrapStream, utf16, type MaxChu
 import { ControllerReader, identityMat, keyZeroRef, objectOffset } from "./maxControllers.ts";
 import { MODIFIER_SUPER, PRIMITIVES, extrudeCurves, liftOf, primitiveMesh, primitiveParameters } from "./maxPrimitives.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import { flatFaces } from "@rodeo.build/format";
 
 /** One entry of the class table: the class's id (a 64-bit value), its superclass and its name as the file says it. */
 export interface MaxClass {
@@ -655,7 +656,7 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
             return o;
           });
           const diffuse = n.material !== null ? standardDiffuse(n.material) : null;
-          parts.push({ name: n.name || `Node ${n.index}`, faces, ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
+          parts.push({ name: n.name || `Node ${n.index}`, ...flatFaces(faces), ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
           lifted.set(className(lifter), (lifted.get(className(lifter)) ?? 0) + 1);
           if (lift.outlined) outlinedBevels++;
           continue;
@@ -691,7 +692,7 @@ export function readMax(bytes: Uint8Array, name: string): MeshFile {
     const diffuse = n.material !== null ? standardDiffuse(n.material) : null;
     if (diffuse === "legacy") legacyColours++;
     else if (diffuse) colours++;
-    parts.push({ name: n.name || `Node ${n.index}`, faces, ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
+    parts.push({ name: n.name || `Node ${n.index}`, ...flatFaces(faces), ...(diffuse && diffuse !== "legacy" ? { color: diffuse } : {}) });
   }
 
   if (colours > 0) warnings.push(`${colours} part(s) take their node's Standard diffuse or Physical base colour (a Multi/Sub-Object material's sub-materials are not read)`);

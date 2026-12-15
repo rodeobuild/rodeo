@@ -11,6 +11,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readMax, scanMax, maxRelease } from "./read.ts";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -225,12 +226,12 @@ const good = buildCfb([["Scene", sceneBytes], ["ClassDirectory3", cdir3], ["DllD
 {
   const m = readMax(good, "built.max");
   check(m.parts.length === 3, `three parts (Box, Poly, Wrapper), got ${m.parts.length}`);
-  const tris = m.parts.reduce((a, p) => a + p.faces.length, 0);
+  const tris = m.parts.reduce((a, p) => a + faceCount(p), 0);
   check(tris === 6, `six triangles (2 + 2 + 2), got ${tris}`);
   const box = m.parts.find((p) => p.name === "Box");
-  check(!!box && Math.abs(box.faces[0][0] - 10) < 1e-6, "Box is moved by its stored translation (x = 10)");
+  check(!!box && Math.abs(facesOf(box)[0][0] - 10) < 1e-6, "Box is moved by its stored translation (x = 10)");
   const poly = m.parts.find((p) => p.name === "Poly");
-  check(!!poly && Math.abs(poly.faces[0][1] - 5) < 1e-6, "Poly is moved by its stored translation (y = 5)");
+  check(!!poly && Math.abs(facesOf(poly)[0][1] - 5) < 1e-6, "Poly is moved by its stored translation (y = 5)");
   check(m.skipped["Plane"] === 1, `the Plane is counted in skipped, got ${m.skipped["Plane"]}`);
   check(m.skipped["modifier Bevel"] === 1, `the Bevel modifier is counted in skipped, got ${m.skipped["modifier Bevel"]}`);
   check(m.frame?.mm === 25.4 && m.frame?.yUp === false, "frame is inches and z up (Config not read)");
@@ -420,8 +421,8 @@ const good = buildCfb([["Scene", sceneBytes], ["ClassDirectory3", cdir3], ["DllD
   const bounds = (name: string) => {
     const part = m.parts.find((p) => p.name === name);
     const lo = [Infinity, Infinity, Infinity], hi = [-Infinity, -Infinity, -Infinity];
-    for (const t of part?.faces ?? []) for (let k = 0; k < 9; k++) { lo[k % 3] = Math.min(lo[k % 3], t[k]); hi[k % 3] = Math.max(hi[k % 3], t[k]); }
-    return { n: part?.faces.length ?? 0, box: [...lo, ...hi].map((v) => Math.round(v * 1000) / 1000).join(",") };
+    for (const t of facesOfMaybe(part) ?? []) for (let k = 0; k < 9; k++) { lo[k % 3] = Math.min(lo[k % 3], t[k]); hi[k % 3] = Math.max(hi[k % 3], t[k]); }
+    return { n: facesOfMaybe(part).length ?? 0, box: [...lo, ...hi].map((v) => Math.round(v * 1000) / 1000).join(",") };
   };
   const crate = bounds("Crate"), post = bounds("Post");
   check(crate.n === 12 && crate.box === "-5,-10,0,5,10,5", `the Box stands on its pivot, 10 wide (x) by 20 long (y) by 5 high, got ${JSON.stringify(crate)}`);
@@ -448,12 +449,12 @@ const good = buildCfb([["Scene", sceneBytes], ["ClassDirectory3", cdir3], ["DllD
   ];
   const m = readMax(buildCfb([["Scene", container(0x200e, kids)], ["ClassDirectory3", cdirL]]), "extrude.max");
   const part = m.parts.find((p) => p.name === "Frame");
-  const zs = (part?.faces ?? []).flatMap((t) => [t[2], t[5], t[8]]);
-  check(part?.faces.length === 32, `16 wall and 16 cap triangles, got ${part?.faces.length}`);
+  const zs = (facesOfMaybe(part) ?? []).flatMap((t) => [t[2], t[5], t[8]]);
+  check(facesOfMaybe(part).length === 32, `16 wall and 16 cap triangles, got ${facesOfMaybe(part).length}`);
   check(zs.length > 0 && Math.min(...zs) === 0 && Math.max(...zs) === 10, `the solid runs from z 0 to 10, got ${Math.min(...zs)}..${Math.max(...zs)}`);
   check((m.shapes ?? []).length === 0 && m.skipped["modifier Extrude"] === undefined, `the shape is used, not drawn in 2D, and its Extrude not counted as left out`);
   // no cap triangle covers the hole's centre (5, 5)
-  const covers = (part?.faces ?? []).some((t) => {
+  const covers = (facesOfMaybe(part) ?? []).some((t) => {
     if (t[2] !== 0 || t[5] !== 0 || t[8] !== 0) return false;
     const s = (ax: number, ay: number, bx: number, by: number) => (bx - ax) * (5 - ay) - (by - ay) * (5 - ax);
     const d1 = s(t[0], t[1], t[3], t[4]), d2 = s(t[3], t[4], t[6], t[7]), d3 = s(t[6], t[7], t[0], t[1]);
@@ -495,7 +496,7 @@ const good = buildCfb([["Scene", sceneBytes], ["ClassDirectory3", cdir3], ["DllD
   ];
   const m = readMax(buildCfb([["Scene", container(0x200e, kids)], ["ClassDirectory3", cdirC]]), "prs.max");
   const part = m.parts.find((p) => p.name === "Rot");
-  const f = part?.faces[0];
+  const f = facesOfMaybe(part)[0];
   const near = (a: number, b: number) => Math.abs(a - b) < 1e-4;
   check(!!f && near(f[0], 5) && near(f[1], 5) && near(f[2], 0), `a PRS controller places a vertex (1,0,0) at (5,5,0), got ${f ? [f[0], f[1], f[2]].map((x) => x.toFixed(4)).join(",") : "none"}`);
   check(!!f && near(f[3], 5) && near(f[4], 7) && near(f[5], 0), `the second vertex (2,0,0) goes to (5,7,0), got ${f ? [f[3], f[4], f[5]].map((x) => x.toFixed(4)).join(",") : "none"}`);
@@ -509,7 +510,7 @@ if (folder) {
     try {
       const s = scanMax(bytes);
       const m = readMax(bytes, f);
-      const tris = m.parts.reduce((a, p) => a + p.faces.length, 0);
+      const tris = m.parts.reduce((a, p) => a + faceCount(p), 0);
       const top = [...s.census].sort((a, b) => b[1] - a[1]).slice(0, 12).map(([t, n]) => `0x${t.toString(16)}:${n}`).join(" ");
       console.log(`row ${f} | release ${s.release ? s.release.version + (s.release.year ? " (" + s.release.year + ")" : "") : "?"} | streams ${s.streams.join(",")} | classes ${s.classes} | nodes ${s.nodes} | chunks ${s.chunkedStreams} walked, unchunked ${s.unchunkedStreams.join(",") || "none"} | chunk ids ${top} | parts ${m.parts.length} | triangles ${tris} | skipped ${JSON.stringify(m.skipped)} | warnings ${m.warnings?.length ?? 0}`);
     } catch (e) {
