@@ -108,7 +108,9 @@
 //! 1092 indexCounts [held, units?]        builds and keeps the object index of every layer (slice 13h), see model_index.rs
 //! 1093 recalcWorksheets [held, units, kept, only|null]  the session's recalculateWorksheets on the held drawing, its
 //!      context built in the module (slice 14), see model_recalc.rs
-//! 1094 to 1099: free
+//! 1094  cornersBatch [pts, counts, frames]   buildingCorners.ts's cornersOf for a batch of elements (buildingWrite's
+//!      own-frame corners and turned frames), see building_corners.rs -> [origins, cornerCounts, corners]
+//! 1095 to 1099: free
 //! 1140 to 1149: yearExport.ts (Save for an older Vectorworks), see year_export.rs (1140 exportForYear whole, 1141 to 1144
 //!   recordsForYear, fileYear, madeHeader and headerForYear as probes)
 //! 1150 to 1159: mcd.ts (the MiniCAD 7 reader), see mcd.rs
@@ -208,6 +210,7 @@ pub mod model3d_body;
 pub mod model3d_faces;
 pub mod model_layers;
 pub mod mesh_plan_flat;
+pub mod building_corners;
 pub mod model_plan;
 mod obj_build;
 pub mod model_index;
@@ -492,6 +495,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1080..=1089 => return index_helpers::call(op, &input),
         1090..=1092 => return model_index::call(op, &input),
         1093 => return model_recalc::call(op, &input),
+        1094 => return building_corners::call(&input),
         1118 => return mesh_plan_flat::call(&input),
         1119 => return params_flat::call_flat(&input),
         1120 => return params_batch::call_batch(&input),
