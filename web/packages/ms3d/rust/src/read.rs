@@ -3,6 +3,7 @@
 //! rules (rodeo_format::js), and format's decodeLatin1 for the names.
 
 use rodeo_format::text::{base_key, decode_latin1};
+use crate::flat;
 use rodeo_codecs::picture::picture_of;
 use rodeo_format::{Obj, Value};
 use std::collections::HashMap;
@@ -195,8 +196,8 @@ pub fn read_ms3d(bytes: &[u8], _name: &str, files: &[(&str, &[u8])]) -> Result<V
         }
         let textured = texture.is_some();
 
-        let mut faces: Vec<Value> = Vec::new();
-        let mut uvs: Vec<Value> = Vec::new();
+        let mut faces: Vec<f64> = Vec::new();
+        let mut uvs: Vec<f64> = Vec::new();
         for &ti in tri_ids {
             let Some((v, s, t)) = tris.get(ti) else {
                 return Err(format!("group \"{gname}\" uses triangle {ti}, but the file has {nt}"));
@@ -208,23 +209,30 @@ pub fn read_ms3d(bytes: &[u8], _name: &str, files: &[(&str, &[u8])]) -> Result<V
                     None => return Err(format!("a triangle uses vertex {}, but the file has {nv}", v[k])),
                 }
             }
-            faces.push(Value::Nums(vec![
+            faces.extend_from_slice(&[
                 pts[0][0], pts[0][1], pts[0][2], pts[1][0], pts[1][1], pts[1][2], pts[2][0], pts[2][1], pts[2][2],
-            ]));
+            ]);
             if textured {
-                uvs.push(Value::Nums(vec![s[0], t[0], s[1], t[1], s[2], t[2]]));
+                uvs.extend_from_slice(&[s[0], t[0], s[1], t[1], s[2], t[2]]);
             }
         }
         if faces.is_empty() {
             continue;
         }
-        let part = Obj::new()
+        let (xyz, starts) = flat::runs(&faces, 9);
+        let faces_n = starts.len();
+        let mut part = Obj::new()
             .set("name", name)
-            .set("faces", Value::Arr(faces))
+            .set("xyz", Value::F64s(xyz))
+            .set("starts", Value::U32s(starts))
             .set_opt("color", color.map(|(r, g, b)| Obj::new().set("r", r).set("g", g).set("b", b)))
             .set_opt("opacity", opacity)
-            .set_opt("texture", texture)
-            .set_opt("uvs", textured.then(|| Value::Arr(uvs)));
+            .set_opt("texture", texture);
+        if textured {
+            let (u, us) = flat::runs(&uvs, 6);
+            let follows = us.len() == faces_n;
+            part = part.set("uvs", Value::F64s(u)).set_opt("uvStarts", (!follows).then(|| Value::U32s(us)));
+        }
         parts.push(Value::from(part));
     }
 

@@ -2,6 +2,7 @@
 //! their transforms, variants and references, and each Mesh, primitive, light, curve, point and instancer comes out as
 //! the same parts, lights, lines, points, instances and symbols the TypeScript makes, with the same skipped counts.
 
+use crate::flat::Runs;
 use crate::curves::{basis_line, nurbs_lines, triples_of, P3};
 use crate::layer::{Arena, Parser, Prim, MAX_DEPTH};
 use crate::lval::{asset_of, entries_js, is_str, nums, path_of, str_or, str_of, LVal, OMap};
@@ -1028,31 +1029,28 @@ impl<'a> Scene<'a> {
         if surface.image.is_some() && texture.is_none() {
             self.skip("texture without coordinates");
         }
-        let faces: Vec<Value> = polys
-            .iter()
-            .map(|f| {
-                let mut pts: Vec<f64> = Vec::with_capacity(f.len());
-                let mut i = 0;
-                while i < f.len() {
-                    let p = apply(m, f[i], f[i + 1], f[i + 2]);
-                    pts.extend_from_slice(&p);
-                    i += 3;
+        let mut faces = Runs::new();
+        for f in polys.iter() {
+            let mut pts: Vec<f64> = Vec::with_capacity(f.len());
+            let mut i = 0;
+            while i < f.len() {
+                let p = apply(m, f[i], f[i + 1], f[i + 2]);
+                pts.extend_from_slice(&p);
+                i += 3;
+            }
+            if flip {
+                let mut rev: Vec<f64> = Vec::with_capacity(pts.len());
+                let mut k = pts.len() as isize - 3;
+                while k >= 0 {
+                    let u = k as usize;
+                    rev.extend_from_slice(&pts[u..u + 3]);
+                    k -= 3;
                 }
-                if flip {
-                    let mut rev: Vec<f64> = Vec::with_capacity(pts.len());
-                    let mut k = pts.len() as isize - 3;
-                    while k >= 0 {
-                        let u = k as usize;
-                        rev.extend_from_slice(&pts[u..u + 3]);
-                        k -= 3;
-                    }
-                    rev
-                } else {
-                    pts
-                }
-            })
-            .map(Value::Nums)
-            .collect();
+                faces.push(&rev);
+            } else {
+                faces.push(&pts);
+            }
+        }
         let mut tex_index: Option<usize> = None;
         if let Some(img) = &texture {
             let idx = match self.texture_of.get(&img.name) {
@@ -1075,41 +1073,44 @@ impl<'a> Scene<'a> {
             };
             tex_index = Some(idx);
         }
-        let face_uv: Option<Vec<Value>> = match (&texture, &uvs) {
-            (Some(_), Some(uvs)) => Some(
-                uvs.iter()
-                    .map(|uv| {
-                        let mut mapped: Vec<f64> = Vec::with_capacity(uv.len());
-                        let mut i = 0;
-                        while i + 1 < uv.len() {
-                            let (a, b) = match &surface.uv {
-                                Some(mu) => mu.apply(uv[i], uv[i + 1]),
-                                None => (uv[i], uv[i + 1]),
-                            };
-                            mapped.push(a);
-                            mapped.push(b);
-                            i += 2;
+        let face_uv: Option<Runs> = match (&texture, &uvs) {
+            (Some(_), Some(uvs)) => {
+                let mut places = Runs::new();
+                for uv in uvs.iter() {
+                    let mut mapped: Vec<f64> = Vec::with_capacity(uv.len());
+                    let mut i = 0;
+                    while i + 1 < uv.len() {
+                        let (a, b) = match &surface.uv {
+                            Some(mu) => mu.apply(uv[i], uv[i + 1]),
+                            None => (uv[i], uv[i + 1]),
+                        };
+                        mapped.push(a);
+                        mapped.push(b);
+                        i += 2;
+                    }
+                    if flip {
+                        let mut pairs: Vec<f64> = Vec::with_capacity(mapped.len());
+                        let mut k = mapped.len() as isize - 2;
+                        while k >= 0 {
+                            let u = k as usize;
+                            pairs.push(mapped[u]);
+                            pairs.push(mapped[u + 1]);
+                            k -= 2;
                         }
-                        if flip {
-                            let mut pairs: Vec<f64> = Vec::with_capacity(mapped.len());
-                            let mut k = mapped.len() as isize - 2;
-                            while k >= 0 {
-                                let u = k as usize;
-                                pairs.push(mapped[u]);
-                                pairs.push(mapped[u + 1]);
-                                k -= 2;
-                            }
-                            Value::Nums(pairs)
-                        } else {
-                            Value::Nums(mapped)
-                        }
-                    })
-                    .collect(),
-            ),
+                        places.push(&pairs);
+                    } else {
+                        places.push(&mapped);
+                    }
+                }
+                Some(places)
+            }
             _ => None,
         };
         let surface_colour = surface.color.or(colour);
-        let mut part: Vec<(rodeo_format::Key, Value)> = vec![("name".into(), Value::Str(name)), ("faces".into(), Value::Arr(faces))];
+        // the texture places follow the corners when each face has as many places as corners, else they keep their starts
+        let follows = face_uv.as_ref().is_none_or(|u| u.starts.len() == faces.starts.len() && u.starts.iter().zip(&faces.starts).all(|(&a, &b)| a == b / 3 * 2));
+        let mut part: Vec<(rodeo_format::Key, Value)> =
+            vec![("name".into(), Value::Str(name)), ("xyz".into(), Value::F64s(faces.xyz)), ("starts".into(), Value::U32s(faces.starts))];
         if let Some(c) = surface_colour {
             part.push(("color".into(), c.value()));
         }
@@ -1118,7 +1119,10 @@ impl<'a> Scene<'a> {
         }
         if let (Some(t), Some(uv)) = (tex_index, face_uv) {
             part.push(("texture".into(), Value::Num(t as f64)));
-            part.push(("uvs".into(), Value::Arr(uv)));
+            part.push(("uvs".into(), Value::F64s(uv.xyz)));
+            if !follows {
+                part.push(("uvStarts".into(), Value::U32s(uv.starts)));
+            }
         }
         if !group.is_empty() {
             part.push(("group".into(), Value::Str(group.to_string())));

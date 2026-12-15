@@ -3,6 +3,7 @@
 //! as an rlib, `parse_amf` gives the same model to Rust programs.
 
 pub mod read;
+mod flat;
 
 pub use read::parse_amf;
 use rodeo_format::Value;

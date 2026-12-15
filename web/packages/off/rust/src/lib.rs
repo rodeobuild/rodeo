@@ -3,6 +3,7 @@
 //! reads [bytes, name]; as an rlib, `read_off` gives the same model to Rust programs.
 
 pub mod read;
+mod flat;
 
 pub use read::read_off;
 use rodeo_format::Value;

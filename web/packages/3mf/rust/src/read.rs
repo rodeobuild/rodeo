@@ -3,6 +3,7 @@
 //! (lattice.rs) and their clipping (geom.rs). read.ts says what each step is for; this follows it line for line with
 //! JavaScript's number and text rules (rodeo_format::js).
 
+use crate::flat;
 use crate::geom::{self, ClipMode, Solid, V3};
 use crate::lattice::{lattice_triangles, ClipRef};
 use crate::model::*;
@@ -998,15 +999,17 @@ pub fn parse_3mf(bytes: &[u8]) -> Result<Value, String> {
             numbered.insert(k, n);
             name = format!("{} {}", e.name, n);
         }
-        let faces: Vec<Value> = e.faces.chunks_exact(9).map(|f| Value::Nums(f.to_vec())).collect();
-        let mut out = Obj::new().set("name", name).set("faces", Value::Arr(faces));
+        let (xyz, starts) = flat::runs(&e.faces, 9);
+        let faces_n = starts.len();
+        let mut out = Obj::new().set("name", name).set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts));
         if let Some(g) = &e.group {
             out = out.set("group", g.as_str());
         }
         if let Some(t) = e.texture {
             out = out.set("texture", t as f64);
-            let uvs: Vec<Value> = e.uvs.chunks_exact(6).map(|f| Value::Nums(f.to_vec())).collect();
-            out = out.set("uvs", Value::Arr(uvs));
+            let (uvs, uv_starts) = flat::runs(&e.uvs, 6);
+            let follows = uv_starts.len() == faces_n;
+            out = out.set("uvs", Value::F64s(uvs)).set_opt("uvStarts", (!follows).then(|| Value::U32s(uv_starts)));
         } else if let Some(c) = e.colour {
             out = out.set("color", Obj::new().set("r", c.r / 255.0).set("g", c.g / 255.0).set("b", c.b / 255.0));
             if c.a < 255.0 {

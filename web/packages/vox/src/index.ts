@@ -2,7 +2,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust
 // (vox.wasm), which reads the same model faster once handed to `wasm` (see wasm.ts).
 
-import { NO_WASM, flatPart, type FormatLib, type MeshModel, type MeshPart, type MeshPartDraft } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib, type MeshModel, type MeshPart } from "@rodeo.build/format";
 import { voxSpec } from "./info.ts";
 import { readVox as readVoxTs } from "./read.ts";
 import { wasm } from "./wasm.ts";
@@ -26,10 +26,27 @@ interface RawModel {
 /** The model read.ts gives, from vox.wasm's (the same keys in the same order, the same numbers). */
 export function modelOf(raw: unknown): MeshModel {
   const m = raw as RawModel;
-  const parts: MeshPartDraft[] = m.parts.map((p) => ({ name: p.name, faces: [], color: p.color }));
   const rows = m.rects;
+  // each part's faces are written straight into its flat arrays: two triangles a rectangle, so a part's count is known
+  // from the rectangles before any face is made (no array a face)
+  const rects = new Uint32Array(m.parts.length);
+  for (let o = 0; o < rows.length; o += 8) rects[rows[o]!]! += 1;
+  const xyz = m.parts.map((_, i) => new Float64Array(18 * rects[i]!));
+  const written = new Uint32Array(m.parts.length);
+  const tri = (q: Float64Array, t: number, A: number[], B: number[], C: number[]): void => {
+    q[t] = A[0]!;
+    q[t + 1] = A[1]!;
+    q[t + 2] = A[2]!;
+    q[t + 3] = B[0]!;
+    q[t + 4] = B[1]!;
+    q[t + 5] = B[2]!;
+    q[t + 6] = C[0]!;
+    q[t + 7] = C[1]!;
+    q[t + 8] = C[2]!;
+  };
   for (let o = 0; o < rows.length; o += 8) {
-    const part = parts[rows[o]!]!;
+    const pi = rows[o]!;
+    const q = xyz[pi]!;
     const a = rows[o + 1]!;
     const s = rows[o + 2]!;
     const k = rows[o + 3]!;
@@ -45,15 +62,23 @@ export function modelOf(raw: unknown): MeshModel {
     const p1 = a === 0 ? [k, u + w, v] : a === 1 ? [v, k, u + w] : [u + w, v, k];
     const p2 = a === 0 ? [k, u + w, v + h] : a === 1 ? [v + h, k, u + w] : [u + w, v + h, k];
     const p3 = a === 0 ? [k, u, v + h] : a === 1 ? [v + h, k, u] : [u, v + h, k];
+    const t = written[pi]!;
     if (s > 0) {
-      part.faces.push([p0[0]!, p0[1]!, p0[2]!, p1[0]!, p1[1]!, p1[2]!, p2[0]!, p2[1]!, p2[2]!]);
-      part.faces.push([p0[0]!, p0[1]!, p0[2]!, p2[0]!, p2[1]!, p2[2]!, p3[0]!, p3[1]!, p3[2]!]);
+      tri(q, t, p0, p1, p2);
+      tri(q, t + 9, p0, p2, p3);
     } else {
-      part.faces.push([p0[0]!, p0[1]!, p0[2]!, p2[0]!, p2[1]!, p2[2]!, p1[0]!, p1[1]!, p1[2]!]);
-      part.faces.push([p0[0]!, p0[1]!, p0[2]!, p3[0]!, p3[1]!, p3[2]!, p2[0]!, p2[1]!, p2[2]!]);
+      tri(q, t, p0, p2, p1);
+      tri(q, t + 9, p0, p3, p2);
     }
+    written[pi] = t + 18;
   }
-  return { parts: parts.map(flatPart), skipped: m.skipped, frame: m.frame, ...(m.warnings ? { warnings: m.warnings } : {}) } as MeshModel;
+  // the parts as flatPart gives them: name, xyz, starts (where each face starts, one more at the end), then color
+  const parts = m.parts.map((p, i) => {
+    const starts = new Uint32Array(2 * rects[i]! + 1);
+    for (let j = 0; j < starts.length; j++) starts[j] = 9 * j;
+    return { name: p.name, xyz: xyz[i]!, starts, color: p.color };
+  });
+  return { parts, skipped: m.skipped, frame: m.frame, ...(m.warnings ? { warnings: m.warnings } : {}) } as MeshModel;
 }
 
 /** The file's parts: read in vox.wasm when `wasm` has the module, else in TypeScript; the same model either way. */

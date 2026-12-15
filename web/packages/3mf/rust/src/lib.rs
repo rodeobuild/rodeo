@@ -8,6 +8,7 @@ pub mod geom;
 pub mod lattice;
 pub mod model;
 pub mod read;
+mod flat;
 pub mod write;
 
 pub use read::parse_3mf;

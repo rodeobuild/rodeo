@@ -2,7 +2,7 @@
 // package, read; a .usdz package of the drawing's 3D written. No DOM and no Node APIs: it runs the same in a browser, a worker,
 // Node, Deno or Bun. Its reader is also in Rust (usd.wasm), which reads the same parts faster once handed to `wasm` (see wasm.ts).
 
-import { NO_WASM, type FormatLib, type WriteOptions, flatWasmModel } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib, type WriteOptions } from "@rodeo.build/format";
 import { encodeParts } from "@rodeo.build/codecs";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { usdSpec } from "./info.ts";
@@ -23,14 +23,14 @@ export interface UsdWriteOptions extends WriteOptions {
 /** A .usd, .usda, .usdc or .usdz file's bytes as parts: read in usd.wasm when `wasm` has the module, else in TypeScript; the same either way. */
 export function parseUsd(bytes: Uint8Array): UsdFile {
   const file = wasm.call(0, [bytes]);
-  return file === NO_WASM ? parseUsdTs(bytes) : flatWasmModel(file as UsdFile);
+  return file === NO_WASM ? parseUsdTs(bytes) : (file as UsdFile);
 }
 
 /** A text layer as parts. A layer whose files come from `asset` is read in TypeScript, which is the only one that takes them. */
 export function parseUsda(text: string, asset?: (name: string) => Uint8Array | undefined): UsdFile {
   if (asset) return parseUsdaTs(text, asset);
   const file = wasm.call(1, [text]);
-  return file === NO_WASM ? parseUsdaTs(text) : flatWasmModel(file as UsdFile);
+  return file === NO_WASM ? parseUsdaTs(text) : (file as UsdFile);
 }
 
 /** The format with its reader (a .usd, .usda, .usdc or .usdz file, as a MeshFile of its prims) and writer (a .usdz package of the drawing's 3D, every layer). */

@@ -1,6 +1,7 @@
 //! ../../src/read.ts in Rust, step for step: the AC3D reader (.ac, .acc), AC3Db. The file's rules and the reasons for them are
 //! in read.ts; this follows its steps in the same order, with JavaScript's number and text rules (rodeo_format::js).
 
+use crate::flat;
 use rodeo_codecs::picture::picture_of;
 use rodeo_format::geometry::triangulate;
 use rodeo_format::js::{self, num_to_string};
@@ -286,8 +287,8 @@ struct Bucket {
     color: Option<Vec3>,
     opacity: Option<f64>,
     texture: Option<usize>,
-    faces: Vec<Value>,
-    uvs: Option<Vec<Value>>,
+    faces: Vec<f64>,
+    uvs: Option<Vec<f64>>,
 }
 
 /// The textures a read makes and the warnings for those it cannot find or read. A failed path is remembered, so it
@@ -413,16 +414,16 @@ impl Walk<'_> {
                 let tris = triangulate(&pts);
                 let bucket = &mut buckets[bi];
                 for [a, c, d] in tris {
-                    bucket.faces.push(Value::Nums(vec![
+                    bucket.faces.extend_from_slice(&[
                         pts[a][0], pts[a][1], pts[a][2], pts[c][0], pts[c][1], pts[c][2], pts[d][0], pts[d][1], pts[d][2],
-                    ]));
+                    ]);
                     if let Some(uvs) = &mut bucket.uvs {
                         let uv = |i: usize| -> [f64; 2] {
                             let r = &s.refs[i];
                             [r.u * o.texrep[0], r.w * o.texrep[1]]
                         };
                         let (ua, uc, ud) = (uv(a), uv(c), uv(d));
-                        uvs.push(Value::Nums(vec![ua[0], ua[1], uc[0], uc[1], ud[0], ud[1]]));
+                        uvs.extend_from_slice(&[ua[0], ua[1], uc[0], uc[1], ud[0], ud[1]]);
                     }
                 }
             }
@@ -430,13 +431,20 @@ impl Walk<'_> {
                 if b.faces.is_empty() {
                     continue;
                 }
-                let part = Obj::new()
+                let (xyz, starts) = flat::runs(&b.faces, 9);
+                let faces_n = starts.len();
+                let mut part = Obj::new()
                     .set("name", b.part_name)
-                    .set("faces", Value::Arr(b.faces))
+                    .set("xyz", Value::F64s(xyz))
+                    .set("starts", Value::U32s(starts))
                     .set_opt("color", b.color.map(|c| Obj::new().set("r", c[0]).set("g", c[1]).set("b", c[2])))
                     .set_opt("opacity", b.opacity)
-                    .set_opt("texture", b.texture)
-                    .set_opt("uvs", b.uvs.map(Value::Arr));
+                    .set_opt("texture", b.texture);
+                if let Some(u) = &b.uvs {
+                    let (uvs, uv_starts) = flat::runs(u, 6);
+                    let follows = uv_starts.len() == faces_n;
+                    part = part.set("uvs", Value::F64s(uvs)).set_opt("uvStarts", (!follows).then(|| Value::U32s(uv_starts)));
+                }
                 self.parts.push(Value::from(part));
             }
         }

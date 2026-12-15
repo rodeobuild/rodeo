@@ -4,6 +4,7 @@
 //! was read before the cut. Order of warnings and of skipped kinds is first-seen order, as JavaScript's objects keep it.
 
 use rodeo_codecs::picture::picture_of;
+use crate::flat;
 use rodeo_format::earcut::earcut;
 use rodeo_format::js::{self, decode_utf8, hypot3, latin1};
 use rodeo_format::text::base_key;
@@ -192,11 +193,11 @@ struct Placed {
 /// A part as it is built: name, faces (flat corners), then the optional keys in the order read.ts sets them.
 struct Part {
     name: String,
-    faces: Vec<Vec<f64>>,
+    faces: Vec<f64>,
     group: Option<String>,
     color: Option<Vec3>,
     opacity: Option<f64>,
-    uvs: Option<Vec<Vec<f64>>>,
+    uvs: Option<Vec<f64>>,
     texture: Option<usize>,
 }
 
@@ -671,7 +672,7 @@ pub fn read_lwo<'a>(bytes: &'a [u8], name: &str, files: &[(&str, &'a [u8])]) -> 
                     face.push(p[1]);
                     face.push(-p[2]);
                 }
-                parts[idx].faces.push(face);
+                parts[idx].faces.extend_from_slice(&face);
                 if let Some(pl) = &place {
                     let mut uv = Vec::with_capacity(6);
                     for &k in &order {
@@ -688,7 +689,7 @@ pub fn read_lwo<'a>(bytes: &'a [u8], name: &str, files: &[(&str, &'a [u8])]) -> 
                         uv.push(u);
                         uv.push(v);
                     }
-                    parts[idx].uvs.get_or_insert_with(Vec::new).push(uv);
+                    parts[idx].uvs.get_or_insert_with(Vec::new).extend_from_slice(&uv);
                     parts[idx].texture = Some(pl.texture);
                 }
             }
@@ -742,12 +743,17 @@ pub fn read_lwo<'a>(bytes: &'a [u8], name: &str, files: &[(&str, &'a [u8])]) -> 
 }
 
 fn part_value(p: Part) -> Value {
-    let faces: Vec<Value> = p.faces.into_iter().map(Value::Nums).collect();
-    let mut o = Obj::new().set("name", p.name).set("faces", faces);
+    let (xyz, starts) = flat::runs(&p.faces, 9);
+    let faces_n = starts.len();
+    let mut o = Obj::new().set("name", p.name).set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts));
     o = o.set_opt("group", p.group);
     o = o.set_opt("color", p.color.map(|c| Obj::new().set("r", c[0]).set("g", c[1]).set("b", c[2])));
     o = o.set_opt("opacity", p.opacity);
-    o = o.set_opt("uvs", p.uvs.map(|u| u.into_iter().map(Value::Nums).collect::<Vec<Value>>()));
+    if let Some(u) = &p.uvs {
+        let (uvs, us) = flat::runs(u, 6);
+        let follows = us.len() == faces_n;
+        o = o.set("uvs", Value::F64s(uvs)).set_opt("uvStarts", (!follows).then(|| Value::U32s(us)));
+    }
     o = o.set_opt("texture", p.texture);
     o.into()
 }

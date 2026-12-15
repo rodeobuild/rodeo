@@ -233,8 +233,7 @@ if (existsSync(folder)) {
   t = performance.now();
   const rust = wasm.strict(0, [big, "big"]);
   const rustMs = performance.now() - t;
-  // index.ts keeps such a file in TypeScript, which is faster here
-  check(differ(rust, ts) === "", `a binary STL of ${facets.length.toLocaleString("en")} facets reads the same: TypeScript ${tsMs.toFixed(0)} ms, stl.wasm ${rustMs.toFixed(0)} ms (parseStl reads it in TypeScript)`);
+  check(differ(rust, ts) === "", `a binary STL of ${facets.length.toLocaleString("en")} facets reads the same: TypeScript ${tsMs.toFixed(0)} ms, stl.wasm ${rustMs.toFixed(0)} ms`);
 
   const lines: string[] = ["solid big"];
   for (const f of facets) {

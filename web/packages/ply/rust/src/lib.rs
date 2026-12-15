@@ -8,6 +8,7 @@
 
 pub mod read;
 pub mod write;
+mod flat;
 
 pub use read::read_ply;
 use rodeo_format::Value;
