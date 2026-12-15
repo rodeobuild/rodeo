@@ -11,3 +11,4 @@ export { baseKey, decodeLatin1, decodeText } from "./text.ts";
 export { det3, placementOf, treeFaces, treeLines, treeTop, unfoldTree } from "./tree.ts";
 export type { Property, PropertySets } from "./properties.ts";
 export { decodeValue, differ, encodeValue, HandedToTypeScript, IDLE_RENEW_MS, letGoOfScratch, NO_WASM, WARM_HOT_MS, warmModule, wasmImports, wasmSlot, type DecodeOptions, type WarmCalls, type WasmSlot } from "./wasm.ts";
+export { flatWasmModel } from "./flatWasm.ts";
