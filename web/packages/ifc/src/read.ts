@@ -583,13 +583,22 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // a line web-ifc has no constructor for (IFC4X2's IfcSlabStandardCase, in slab-openings.ifc) makes web-ifc
     // throw on GetLine; its attributes are read as none (its class still comes from its type), and it is counted
     const unreadLines = new Set<number>();
+    // each line is read once: web-ifc builds a JavaScript object for every GetLine, and the passes over a file read the same
+    // lines again (Clinic_A: 155,666 calls for 118,622 lines, about half of parseIfc's time). Nothing writes to a line's
+    // attributes, so the one object is given to each reader.
+    const lineCache = new Map<number, Line>();
     const line = (id: number): Line => {
+      const known = lineCache.get(id);
+      if (known) return known;
+      let out: Line;
       try {
-        return api.GetLine(model, id) as Line;
+        out = api.GetLine(model, id) as Line;
       } catch {
         unreadLines.add(id);
-        return {};
+        out = {};
       }
+      lineCache.set(id, out);
+      return out;
     };
     const ids = (type: number, inherited = false): number[] => {
       const v = api.GetLineIDsWithType(model, type, inherited);
@@ -632,6 +641,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       mmPerLength: scales.length,
       radPerAngle: (scales.angle * Math.PI) / 180,
       segmentsOf,
+      line,
     });
 
     // what holds what: an element's spatial container, and a part's whole
