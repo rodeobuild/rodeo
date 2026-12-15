@@ -11,7 +11,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ } from "@rodeo.build/format";
+import { differ, facesOf, uvsOfPart } from "@rodeo.build/format";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { parseCollada, parseKmz, parseZae, wasm } from "./index.ts";
 import { colladaFlat, colladaModelOf, colladaPartsTs, COLLADA_VERSIONS, type ColladaVersion } from "./write.ts";
@@ -229,11 +229,11 @@ for (const path of listFiles(samplesDir).filter((f) => /\.(dae|kmz|zae)$/i.test(
   const objects = file.parts.map((part, i) => {
     const flat: number[] = [];
     const uvs: number[] = [];
-    part.faces.forEach((face, f) => {
+    facesOf(part).forEach((face, f) => {
       for (let c = 1; c + 1 < face.length / 3; c++)
         for (const k of [0, c, c + 1]) {
           flat.push(face[3 * k]!, face[3 * k + 1]!, face[3 * k + 2]!);
-          const uv = part.uvs?.[f];
+          const uv = uvsOfPart(part)?.[f];
           uvs.push(uv?.[2 * k] ?? 0, uv?.[2 * k + 1] ?? 0);
         }
     });
