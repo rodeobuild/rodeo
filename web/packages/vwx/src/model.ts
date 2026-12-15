@@ -737,11 +737,11 @@ export function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: n
 /** model_gather.rs's viewportIds operation (a held drawing's viewport GUIDs, one list per layer id asked for). */
 const VIEWPORT_IDS_OP = 1106;
 /** model_resources_list.rs's resources (1110), model_gather.rs's lineTypes (1104), model_viewports.rs's viewports (1100)
- * and viewportStyles (1101): the first build of each cached list, on a held drawing whose tree is built (heldFirst). */
+ * the first build of each cached list, on a held drawing whose tree is built (heldFirst). viewportStyles (1101) is
+ * left in the module but not routed: its compiled first call is slower than TypeScript's (see viewportStyles). */
 const RESOURCES_OP = 1110;
 const LINE_TYPES_OP = 1104;
 const VIEWPORTS_OP = 1100;
-const VIEW_STYLES_OP = 1101;
 /** model_gather.rs's holdsParts (1108): whether any record of a held drawing holds a part still in its file. */
 const HOLDS_PARTS_OP = 1108;
 /** The records from which holdsParts is read on the module's copy (below it the TypeScript's scan is the faster). */
@@ -2468,14 +2468,8 @@ export class Model implements VwxDocument {
    */
   viewportStyles(layerId: string): ReadonlyMap<string, StyleOverride> | null {
     if (this.cachedViewStyles.has(layerId)) return this.cachedViewStyles.get(layerId)!;
-    const layer = this.layerRec(layerId);
-    if (layer && layer.data[layerKindAt(layer.data)] === SHEET_KIND) {
-      const held = this.heldFirst(VIEW_STYLES_OP, (id) => [id, [layerId]]) as (ReadonlyMap<string, StyleOverride> | null)[] | null;
-      if (held) {
-        this.cachedViewStyles.set(layerId, held[0]);
-        return held[0];
-      }
-    }
+    // Not routed to op 1101 (2026-12-15): compiled first call on bedlam-v2 3.51 against 3.29 ms in TypeScript (+7%,
+    // over the 5% gate), Ladybug 19.10 against 18.58 ms; only the small sample gains (0.07 against 0.23 ms).
     this.vizs ??= readDataViz(this.recChunks);
     const idx = this.index();
     const out = new Map<string, StyleOverride>();
