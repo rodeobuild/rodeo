@@ -11,6 +11,7 @@
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
 import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
+import { cornersInBatches, cornersOfBatch, type CornerOut } from "@rodeo.build/vwx/buildingCorners";
 import { joinHoles } from "./joinHoles.ts";
 import { addSpace } from "./space/make.ts";
 import { F } from "@rodeo.build/vwx/space";
@@ -265,23 +266,27 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     // square to its wall, and mirrored.
     const placed = new Map<Item, { symbol: number; frame: Frame }>();
     let symbols = 0;
-    type Variant = { bodies: Body[]; shape: string; areas: number[]; corners: number[][]; members: { item: Item; frame: Frame }[] };
+    type Variant = { bodies: Body[]; shape: string; areas: number[]; corners: ArrayLike<number>[]; members: { item: Item; frame: Frame }[] };
     const kinds = new Map<string, Variant[]>();
-    for (const item of items) {
-      if (!item.typeKey || !item.placement || !item.bodies.length || item.bodies.some((b) => b.box || !b.faces.length)) continue;
+    // the elements that are compared: each one's own frame's corners are worked out for them in runs (the module's
+    // batch, buildingCorners.ts), in this order, one answer taken per element
+    type Ready = Item & { typeKey: string; placement: Placement };
+    const ready = items.filter((item): item is Ready => Boolean(item.typeKey && item.placement && item.bodies.length && !item.bodies.some((b) => b.box || !b.faces.length)));
+    const ownCorners = cornersInBatches(ready.map((item) => ({ bodies: item.bodies, frame: { ...item.placement, mirror: false } })));
+    for (const item of ready) {
       const variants = kinds.get(item.typeKey) ?? kinds.set(item.typeKey, []).get(item.typeKey)!;
       const shape = shapeOf(item.bodies);
       const areas = item.bodies.map(areaOf);
       const own: Frame = { ...item.placement, mirror: false };
+      const ownOut = ownCorners.next().value as CornerOut;
       const w = item.opening && "wall" in item && item.wall !== undefined ? model.walls[item.wall] : undefined;
       const square = w ? Math.atan2(w.end.y - w.start.y, w.end.x - w.start.x) : undefined;
       const like = variants.filter((v) => v.shape === shape && v.areas.every((x, k) => Math.abs(x - areas[k]) <= ALIKE * Math.sqrt(x) + 1));
       let found = false;
-      // the element's own frame is the first one framesOf gives: its corners are worked out once
-      let ownCorners: ReturnType<typeof cornersOf> | null = null;
+      // the element's own frame is the first one framesOf gives: its corners are the ones worked out above
       if (like.length)
         for (const turned of framesOf(own, square)) {
-          const got = !turned.mirror && turned.turn === own.turn ? (ownCorners ??= cornersOf(item.bodies, own)) : cornersOf(item.bodies, turned);
+          const got = !turned.mirror && turned.turn === own.turn ? ownOut : cornersOfBatch([{ bodies: item.bodies, frame: turned }])[0];
           const { frame, corners } = got;
           const same = like.find((v) => alikeCorners(v.corners, corners));
           if (same) {
@@ -291,7 +296,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
           }
         }
       if (!found) {
-        const { frame, corners } = ownCorners ?? cornersOf(item.bodies, own);
+        const { frame, corners } = ownOut;
         variants.push({ bodies: ownBodies(item.bodies, frame), shape, areas, corners, members: [{ item, frame }] });
       }
     }
@@ -570,81 +575,14 @@ function areaOf(body: Body): number {
 /** How far apart two elements' corners may lie and the elements still be one symbol (mm): readers' geometry is often single precision. */
 const ALIKE = 1;
 
-/**
- * Each body's corners in `frame`, unrepeated and in order, from the corner of the element's box,
- * and the frame moved there: what elements alike share however their faces are cut.
- */
-function cornersOf(bodies: readonly Body[], frame: Frame): { frame: Frame; corners: number[][] } {
-  const { at, turn, mirror } = frame;
-  const [c, n, m] = [Math.cos(turn), Math.sin(turn), mirror ? -1 : 1];
-  // the box's least corner, each axis by Math.min over every point (as it was, a number per axis)
-  let [lo0, lo1, lo2] = [Infinity, Infinity, Infinity];
-  const own: number[][] = [];
-  for (const b of bodies) {
-    const out: number[] = [];
-    for (const f of b.faces)
-      for (let k = 0; k + 2 < f.length; k += 3) {
-        const dx = f[k] - at.x;
-        const dy = f[k + 1] - at.y;
-        const x = m * (dx * c + dy * n);
-        const y = dy * c - dx * n;
-        const z = f[k + 2] - at.z;
-        lo0 = Math.min(lo0, x);
-        lo1 = Math.min(lo1, y);
-        lo2 = Math.min(lo2, z);
-        out.push(x, y, z);
-      }
-    own.push(out);
-  }
-  const corners: number[][] = [];
-  for (const pts of own) {
-    // unique by the rounded corner (a later point with the same rounding replaces the value, the first keeps its place)
-    const slot = new Map<number | string, number>();
-    const vals: number[] = [];
-    for (let k = 0; k < pts.length; k += 3) {
-      const x = pts[k] - lo0;
-      const y = pts[k + 1] - lo1;
-      const z = pts[k + 2] - lo2;
-      const key = roundedKey(Math.round(x), Math.round(y), Math.round(z));
-      const i = slot.get(key);
-      if (i === undefined) {
-        slot.set(key, vals.length);
-        vals.push(x, y, z);
-      } else {
-        vals[i] = x;
-        vals[i + 1] = y;
-        vals[i + 2] = z;
-      }
-    }
-    // the sort's keys, each rounded once (the comparisons are the ones Math.round gave on every call)
-    const rounded = new Float64Array(vals.length);
-    for (let i = 0; i < vals.length; i++) rounded[i] = Math.round(vals[i]);
-    const order: number[] = [];
-    for (let i = 0; i < vals.length; i += 3) order.push(i);
-    order.sort((p, q) => rounded[p] - rounded[q] || rounded[p + 1] - rounded[q + 1] || rounded[p + 2] - rounded[q + 2]);
-    const flat: number[] = [];
-    for (const i of order) flat.push(vals[i], vals[i + 1], vals[i + 2]);
-    corners.push(flat);
-  }
-  // the box's corner, back in the world: the element's own x (backwards when mirrored) and y turned
-  const origin = { x: at.x + m * lo0 * c - lo1 * n, y: at.y + m * lo0 * n + lo1 * c, z: at.z + lo2 };
-  return { frame: { at: origin, turn, mirror }, corners };
-}
-
-/**
- * A corner's rounded position as a Map key. Whole numbers in [-RANGE, RANGE) on each axis become one number (distinct triples
- * give distinct numbers, and the number is exact below 2^53); anything else keeps the text key it always had. The two never
- * collide, and a triple always takes the same form, so the Map groups corners exactly as the text keys did.
- */
-const KEY_RANGE = 65536;
-function roundedKey(x: number, y: number, z: number): number | string {
-  if (x >= -KEY_RANGE && x < KEY_RANGE && y >= -KEY_RANGE && y < KEY_RANGE && z >= -KEY_RANGE && z < KEY_RANGE) return ((x + KEY_RANGE) * 131072 + (y + KEY_RANGE)) * 131072 + (z + KEY_RANGE);
-  return `${x},${y},${z}`;
-}
-
 /** True when two elements' corners, body by body, lie within ALIKE of each other. */
-function alikeCorners(a: readonly number[][], b: readonly number[][]): boolean {
-  return a.length === b.length && a.every((x, i) => x.length === b[i].length && x.every((v, k) => Math.abs(v - b[i][k]) <= ALIKE));
+function alikeCorners(a: readonly ArrayLike<number>[], b: readonly ArrayLike<number>[]): boolean {
+  if (a.length !== b.length) return false;
+  for (let i = 0; i < a.length; i++) {
+    if (a[i].length !== b[i].length) return false;
+    for (let k = 0; k < a[i].length; k++) if (!(Math.abs(a[i][k] - b[i][k]) <= ALIKE)) return false;
+  }
+  return true;
 }
 
 /** A property's value as its field holds it: areas in m² or square feet, volumes in m³ or cubic feet. */
