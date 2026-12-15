@@ -28,7 +28,10 @@ fn vertex_at(d: &[u8], i: usize, place: Option<&[f64; 12]>) -> [f64; 3] {
 /// A coordinate of a place's key: Math.round(x * 1000) with -0 as 0 and every NaN alike (the TypeScript's text key).
 #[inline]
 fn place_coord(x: f64) -> f64 {
-    let r = js::round(x * 1000.0);
+    // js::round, without its branch (half the coordinates would mispredict it): the same value for every x
+    let v = x * 1000.0;
+    let c = v.ceil();
+    let r = c - f64::from(u8::from(c - 0.5 > v));
     if r.is_nan() {
         f64::NAN
     } else {
@@ -65,6 +68,47 @@ fn side_hash(lo: u32, hi: u32) -> usize {
     (h ^ (h >> 15)) as usize
 }
 
+/// The TypeScript's unit normal, exactly: each component over Math.hypot of the three (over 1 when that is 0 or NaN).
+fn exact_unit(r: [f64; 3]) -> [f64; 3] {
+    let h = js::hypot3(r[0], r[1], r[2]);
+    let size = if h == 0.0 || h.is_nan() { 1.0 } else { h };
+    [r[0] / size, r[1] / size, r[2] / size]
+}
+
+/// A raw normal whose comparisons below are exact: each component is 0 or from 1e-60 to 1e60 in size, so its squares and
+/// products neither overflow nor underflow (NaN and infinities fail this too).
+#[inline]
+fn clean(r: &[f64; 3]) -> bool {
+    r.iter().all(|&c| c == 0.0 || (c.abs() >= 1e-60 && c.abs() <= 1e60))
+}
+
+/// Whether a side shared by two faces is smooth, so it draws no line: its two unit normals are not a sharp fold
+/// (|a . b| is not below the crease) and both point up the same way (a.z * b.z > 0). The TypeScript decides this on the
+/// unit normals. Here |a . b| < crease is |r1 . r2| < crease * |r1| * |r2| (both sides squared, no square root or
+/// division): decided when the two sides differ by more than 1e-10 (the rounding of either way is near 1e-15), and the
+/// exact unit normals decide the rest (a rare case: Math.hypot is only called then). The z signs are exact.
+fn smooth_pair(r1: [f64; 3], r2: [f64; 3], crease: f64) -> bool {
+    if crease > 0.0 && clean(&r1) && clean(&r2) {
+        let n1 = r1[0] * r1[0] + r1[1] * r1[1] + r1[2] * r1[2];
+        let n2 = r2[0] * r2[0] + r2[1] * r2[1] + r2[2] * r2[2];
+        let dot = r1[0] * r2[0] + r1[1] * r2[1] + r1[2] * r2[2];
+        let l = dot * dot;
+        let rr = crease * crease * n1 * n2;
+        if rr > 0.0 && rr.is_finite() {
+            if l < rr * (1.0 - 1e-10) {
+                return false;
+            }
+            if l > rr * (1.0 + 1e-10) {
+                return (r1[2] > 0.0 && r2[2] > 0.0) || (r1[2] < 0.0 && r2[2] < 0.0);
+            }
+        }
+    }
+    let a = exact_unit(r1);
+    let b = exact_unit(r2);
+    let sharp = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).abs() < crease;
+    !sharp && a[2] * b[2] > 0.0
+}
+
 /// The plan lines of one mesh (see the module's comment). `corners` holds each face's corners as stored (u32, one less
 /// than the vertex's index) one face after another, `ks` each face's corner count (the caller keeps the faces that
 /// have 3 or more corners that fit their record, so a count below 3 is skipped here as the TypeScript skips it).
@@ -93,7 +137,9 @@ pub fn mesh_plan_lines(d: &[u8], corners_in: &[u32], ks: &[u32], place: Option<&
     while side_cap < 4 * ks.len().min(1 << 21) {
         side_cap *= 2;
     }
-    let mut side_table: Vec<u32> = vec![0; side_cap];
+    // the table's keys (lo << 32 | hi, never 0) and each side's index in `sides`
+    let mut side_keys: Vec<u64> = vec![0; side_cap];
+    let mut side_val: Vec<u32> = vec![0; side_cap];
     let mut sides: Vec<(u32, u32)> = Vec::new();
     let mut side_normals: Vec<([f64; 3], [f64; 3])> = Vec::new();
     let mut side_count: Vec<u32> = Vec::new();
@@ -158,63 +204,59 @@ pub fn mesh_plan_lines(d: &[u8], corners_in: &[u32], ks: &[u32], place: Option<&
         let (mut nx, mut ny, mut nz) = (0.0f64, 0.0f64, 0.0f64);
         for j in 0..k {
             let a = pts[corners[j] as usize];
-            let b = pts[corners[(j + 1) % k] as usize];
+            let b = pts[corners[if j + 1 == k { 0 } else { j + 1 }] as usize];
             nx += (a[1] - b[1]) * (a[2] + b[2]);
             ny += (a[2] - b[2]) * (a[0] + b[0]);
             nz += (a[0] - b[0]) * (a[1] + b[1]);
         }
-        let h = js::hypot3(nx, ny, nz);
-        let size = if h == 0.0 || h.is_nan() { 1.0 } else { h };
-        let normal = [nx / size, ny / size, nz / size];
+        // the face's raw normal: only a side's first two faces keep it, and a unit normal is made where a side needs it
+        let normal = [nx, ny, nz];
         for j in 0..k {
-            let (p, q) = (corners[j], corners[(j + 1) % k]);
+            let (p, q) = (corners[j], corners[if j + 1 == k { 0 } else { j + 1 }]);
             if p == q {
                 continue;
             }
             let (lo, hi) = if p < q { (p, q) } else { (q, p) };
-            let mask = side_table.len() - 1;
+            let key = ((lo as u64) << 32) | hi as u64;
+            let mask = side_keys.len() - 1;
             let mut s = side_hash(lo, hi) & mask;
-            let mut found = None;
             loop {
-                let e = side_table[s];
-                if e == 0 {
-                    break;
-                }
-                let t = e as usize - 1;
-                let (sp, sq) = sides[t];
-                if sp.min(sq) == lo && sp.max(sq) == hi {
-                    found = Some(t);
-                    break;
-                }
-                s = (s + 1) & mask;
-            }
-            match found {
-                Some(t) => {
+                let kk = side_keys[s];
+                if kk == key {
+                    let t = side_val[s] as usize;
                     if side_count[t] == 1 {
                         side_normals[t].1 = normal;
                     }
                     side_count[t] += 1;
+                    break;
                 }
-                None => {
+                if kk == 0 {
                     let t = sides.len();
                     sides.push((p, q));
                     side_normals.push((normal, [0.0; 3]));
                     side_count.push(1);
-                    side_table[s] = t as u32 + 1;
+                    side_keys[s] = key;
+                    side_val[s] = t as u32;
                     if 2 * (t + 1) > mask {
-                        let bigger_len = side_table.len() * 2;
+                        let bigger_len = side_keys.len() * 2;
                         let bm = bigger_len - 1;
-                        let mut bigger: Vec<u32> = vec![0; bigger_len];
+                        let mut keys: Vec<u64> = vec![0; bigger_len];
+                        let mut vals: Vec<u32> = vec![0; bigger_len];
                         for (u, &(sp, sq)) in sides.iter().enumerate() {
-                            let mut w = side_hash(sp.min(sq), sp.max(sq)) & bm;
-                            while bigger[w] != 0 {
+                            let (a, b) = if sp < sq { (sp, sq) } else { (sq, sp) };
+                            let mut w = side_hash(a, b) & bm;
+                            while keys[w] != 0 {
                                 w = (w + 1) & bm;
                             }
-                            bigger[w] = u as u32 + 1;
+                            keys[w] = ((a as u64) << 32) | b as u64;
+                            vals[w] = u as u32;
                         }
-                        side_table = bigger;
+                        side_keys = keys;
+                        side_val = vals;
                     }
+                    break;
                 }
+                s = (s + 1) & mask;
             }
         }
     }
@@ -222,8 +264,7 @@ pub fn mesh_plan_lines(d: &[u8], corners_in: &[u32], ks: &[u32], place: Option<&
     for (t, &(p, q)) in sides.iter().enumerate() {
         if side_count[t] == 2 {
             let (a, b) = side_normals[t];
-            let sharp = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).abs() < crease;
-            if !sharp && a[2] * b[2] > 0.0 {
+            if smooth_pair(a, b, crease) {
                 continue;
             }
         }

@@ -69,33 +69,31 @@ export function meshPlanLines(d: Uint8Array, children: readonly Child[], place: 
 export function meshPlanLinesInModule(d: Uint8Array, children: readonly Child[], place: readonly number[] | null, crease: number, strict: boolean): Float64Array | null | typeof NO_WASM {
   // the faces the TypeScript reads (type 41, long enough, 3 or more corners that fit their record): each one's corner
   // count, and its corners as stored (u32, one more than the vertex index), one face after another. Only these go over,
-  // not the records' headers.
+  // not the records' headers. One pass, into arrays sized for the records (the corners grow if they need more room); the
+  // module gets the used parts as views, which the encoding copies once.
+  const ks = new Uint32Array(children.length);
+  let cs = new Uint32Array(Math.max(64, 4 * children.length));
   let faces = 0;
-  let corners = 0;
-  for (const f of children) {
-    if (f.type !== MESH_FACE || f.data.length < 0xce) continue;
-    const k = u16(f.data, 0xcc);
-    if (k < 3 || 0xce + 4 * k > f.data.length) continue;
-    faces++;
-    corners += k;
-  }
-  if (!strict && faces < MESH_PLAN_MODULE_MIN_FACES) return NO_WASM;
-  const ks = new Uint32Array(faces);
-  const cs = new Uint32Array(corners);
-  let face = 0;
   let at = 0;
   for (const f of children) {
-    if (f.type !== MESH_FACE || f.data.length < 0xce) continue;
+    if (f.type !== MESH_FACE) continue;
     const fd = f.data;
-    const k = u16(fd, 0xcc);
+    if (fd.length < 0xce) continue;
+    const k = fd[0xcc]! | (fd[0xcd]! << 8);
     if (k < 3 || 0xce + 4 * k > fd.length) continue;
-    ks[face++] = k;
+    if (at + k > cs.length) {
+      const bigger = new Uint32Array(Math.max(2 * cs.length, at + k));
+      bigger.set(cs.subarray(0, at));
+      cs = bigger;
+    }
+    ks[faces++] = k;
     for (let j = 0; j < k; j++) {
       const o = 0xce + 4 * j;
       cs[at++] = (fd[o]! | (fd[o + 1]! << 8) | (fd[o + 2]! << 16) | (fd[o + 3]! << 24)) >>> 0;
     }
   }
-  const input = [d, cs, ks, place, crease];
+  if (!strict && faces < MESH_PLAN_MODULE_MIN_FACES) return NO_WASM;
+  const input = [d, cs.subarray(0, at), ks.subarray(0, faces), place, crease];
   return (strict ? wasm.strict(MESH_PLAN_LINES, input) : wasm.call(MESH_PLAN_LINES, input)) as Float64Array | null | typeof NO_WASM;
 }
 
