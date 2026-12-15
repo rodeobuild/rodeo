@@ -758,6 +758,8 @@ const LIGHTS3D_OP = 1128;
  * Modeling, 75 records, and BeamAngles, 87) the call's own cost is more than the TypeScript walk: textureUses 1.15 µs
  * against 0.96 µs warm... measured on the held copy 2026-12-15 (RUST-COVERAGE.md). A drawing's first read is the TypeScript's there. */
 const HELD_READS_MIN_RECORDS = 256;
+/** resources() goes to the module from this many records: the module's fixed cost per call is more than the walk below it. */
+const RESOURCES_HELD_MIN_RECORDS = 1024;
 const VIEWPORTS_OP = 1100;
 const VIEWPORT_STYLES_OP = 1101;
 /** model_gather.rs's holdsParts (1108): whether any record of a held drawing holds a part still in its file. */
@@ -2505,11 +2507,12 @@ export class Model implements VwxDocument {
     // once there, and each sheet is walked on the module's copy). A sheet with no section or detail that holds data
     // visualisations is null there, and one that has them is handed over (the TypeScript below styles it). Each layer is
     // cached here as the TypeScript caches it, so a later call is the TypeScript's.
-    const ids = this.layerIds();
-    const held = ids.includes(layerId) ? (this.heldFirst(VIEWPORT_STYLES_OP, (id) => [id, ids]) as (ReadonlyMap<string, StyleOverride> | null)[] | null) : null;
-    if (held && held.length === ids.length) {
-      ids.forEach((id, i) => this.cachedViewStyles.set(id, held[i]));
-      return held[ids.indexOf(layerId)];
+    // Only the sheet asked for is walked in the module (2026-12-15: answering every sheet at once cost 2.7 ms against the
+    // TypeScript's 2.0 ms on Ladybug, which has sheets the caller never reads); the others come on their own calls.
+    const held = this.layerIds().includes(layerId) ? (this.heldFirst(VIEWPORT_STYLES_OP, (id) => [id, [layerId]]) as (ReadonlyMap<string, StyleOverride> | null)[] | null) : null;
+    if (held && held.length === 1) {
+      this.cachedViewStyles.set(layerId, held[0]);
+      return held[0];
     }
     this.vizs ??= readDataViz(this.recChunks);
     const idx = this.index();
@@ -2816,7 +2819,8 @@ export class Model implements VwxDocument {
     if (!this.resourceList) {
       const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
       // the module's list in record order (1121) is sorted here, and its tiles completed (withTiles); null when either can't be
-      const held = ascii
+      // (below RESOURCES_HELD_MIN_RECORDS the module's fixed cost per call is more than the walk: 0.05 ms against 0.025 on a 526-record drawing)
+      const held = this.dataList.length < RESOURCES_HELD_MIN_RECORDS ? null : ascii
         ? (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null)
         : (this.heldFirst(RESOURCES_IN_RECORD_ORDER_OP, (id) => [id]) as ResourceInfo[] | null);
       const list = !held || ascii ? held : withTiles(held, this.recChunks, this.names);
@@ -3353,7 +3357,7 @@ export class Model implements VwxDocument {
     // kept; without the copy the whole table is read here, as before
     const kept = this.formatDefKept.get(index);
     if (kept !== undefined) return kept;
-    const held = this.heldFirst(FORMAT_DEF_OP, (id) => [id, index]) as FormatDef[] | null;
+    const held = this.dataList.length >= HELD_READS_MIN_RECORDS ? (this.heldFirst(FORMAT_DEF_OP, (id) => [id, index]) as FormatDef[] | null) : null;
     if (held) {
       const def = held[0] ?? null;
       this.formatDefKept.set(index, def);
