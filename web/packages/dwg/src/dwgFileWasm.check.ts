@@ -11,7 +11,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { Bits, classesOf, crcFailuresOf, decompress18, decompress21, fileOf, headerOf, headerVariablesOf, objectMap, sectionsOf, WINDOWS_1252, type DwgFile } from "./read.ts";
+import { Bits, classesOf, crcFailuresOfTs, decompress18, decompress21, fileOf, headerOf, headerVariablesOf, objectMap, sectionsOf, WINDOWS_1252, type DwgFile } from "./read.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
 import { wasm } from "./wasm.ts";
 
@@ -231,7 +231,7 @@ for (const path of samples) {
   for (const x of [b, ...cuts, changed(b), changed(b), changed(b)]) {
     both(`sections ${path}`, 10, x, () => sectionsJs(x));
     both(`header ${path}`, 11, x, () => headerJs(x));
-    both(`crc ${path}`, 15, x, () => crcFailuresOf(x));
+    both(`crc ${path}`, 15, x, () => crcFailuresOfTs(x));
   }
   // the file's sections, under other releases' layouts too
   let secs: ReturnType<typeof sectionsOf> | null = null;
@@ -281,7 +281,7 @@ for (let k = 0; k < 800 * ROUNDS; k++) {
 for (let k = 0; k < 400 * ROUNDS; k++) {
   const b = bytesOf(int(400), false);
   if (b.length >= 6 && rnd() < 0.7) b.set([0x41, 0x43, 0x31, 0x30, 0x31, 0x35], 0);
-  both(`crc made-up #${k}`, 15, b, () => crcFailuresOf(b));
+  both(`crc made-up #${k}`, 15, b, () => crcFailuresOfTs(b));
 }
 for (let k = 0; k < 400 * ROUNDS; k++) {
   const sec = bytesOf(int(160), false);
