@@ -74,62 +74,149 @@ fn hex_value(c: u16) -> f64 {
 
 // ---- XML ----
 
-/// An element of a parsed document (XmlElement): its name (ASCII), its attributes in the order they were set, its child
-/// elements and the text directly in it.
-#[derive(Clone, Debug)]
-pub struct El {
-    pub name: String,
-    pub attrs: Vec<(String, U)>,
-    pub children: Vec<El>,
-    pub text: U,
+/// The XML document's tree, in one arena (read.ts's parseXml gives it as nested objects): every element is a record
+/// in `recs`, its attributes a run of `attrs`, its children a linked list, and its names and attribute values spans of
+/// one pool, so reading a document makes a few allocations, not three or four for each element and attribute.
+pub struct Doc {
+    pool: U,
+    recs: Vec<Rec>,
+    attrs: Vec<(Span, Span)>,
 }
 
-impl El {
-    fn new(name: &str) -> El {
-        El { name: name.to_string(), attrs: Vec::new(), children: Vec::new(), text: Vec::new() }
+/// A run of units in the pool: where it starts and how many.
+#[derive(Clone, Copy)]
+struct Span {
+    at: u32,
+    len: u32,
+}
+
+const NONE: u32 = u32::MAX;
+
+/// An element's record: its name, its attributes (`attrs[first_attr..first_attr + attr_count]`), its first and last
+/// child and its next sibling (NONE when there is none), and the text directly in it.
+struct Rec {
+    name: Span,
+    first_attr: u32,
+    attr_count: u32,
+    first_child: u32,
+    last_child: u32,
+    next: u32,
+    text: U,
+}
+
+/// An element of a parsed document: a view of its record.
+#[derive(Clone, Copy)]
+pub struct El<'a> {
+    doc: &'a Doc,
+    at: u32,
+}
+
+/// The children of an element, in the order they were read.
+pub struct Kids<'a> {
+    doc: &'a Doc,
+    at: u32,
+}
+
+impl<'a> Iterator for Kids<'a> {
+    type Item = El<'a>;
+    fn next(&mut self) -> Option<El<'a>> {
+        if self.at == NONE {
+            return None;
+        }
+        let el = El { doc: self.doc, at: self.at };
+        self.at = self.doc.recs[self.at as usize].next;
+        Some(el)
+    }
+}
+
+impl Doc {
+    fn span(&self, s: Span) -> &[u16] {
+        &self.pool[s.at as usize..(s.at + s.len) as usize]
     }
 
-    fn attr(&self, key: &str) -> Option<&[u16]> {
-        self.attrs.iter().find(|(k, _)| k == key).map(|(_, v)| v.as_slice())
+    /// The units copied to the end of the pool, as a span.
+    fn push(&mut self, units: &[u16]) -> Span {
+        let at = self.pool.len();
+        self.pool.extend_from_slice(units);
+        Span { at: at as u32, len: units.len() as u32 }
     }
 
-    fn attr_or(&self, key: &str) -> U {
+    /// The root: the element named "" that holds the document's top elements.
+    pub fn root(&self) -> El<'_> {
+        El { doc: self, at: 0 }
+    }
+}
+
+impl<'a> El<'a> {
+    fn rec(&self) -> &'a Rec {
+        &self.doc.recs[self.at as usize]
+    }
+
+    /// The element's name: ASCII units.
+    pub fn name(&self) -> &'a [u16] {
+        self.doc.span(self.rec().name)
+    }
+
+    /// The element's name as a String (its units are ASCII).
+    pub fn name_string(&self) -> String {
+        name_of(self.name())
+    }
+
+    pub fn is(&self, name: &str) -> bool {
+        eq_ascii(self.name(), name)
+    }
+
+    /// The attributes, in the order they were set, each with its value's units.
+    fn attr_pairs(&self) -> impl Iterator<Item = (&'a [u16], &'a [u16])> + '_ {
+        let r = self.rec();
+        let doc = self.doc;
+        doc.attrs[r.first_attr as usize..(r.first_attr + r.attr_count) as usize].iter().map(move |(k, v)| (doc.span(*k), doc.span(*v)))
+    }
+
+    /// An attribute's value's units, when the element has the attribute.
+    pub fn attr(&self, key: &str) -> Option<&'a [u16]> {
+        self.attr_pairs().find(|(k, _)| eq_ascii(k, key)).map(|(_, v)| v)
+    }
+
+    pub fn attr_or(&self, key: &str) -> U {
         self.attr(key).map(|v| v.to_vec()).unwrap_or_default()
     }
 
-    fn child(&self, name: &str) -> Option<&El> {
-        self.children.iter().find(|c| c.name == name)
+    pub fn children(&self) -> Kids<'a> {
+        Kids { doc: self.doc, at: self.rec().first_child }
+    }
+
+    pub fn child(&self, name: &str) -> Option<El<'a>> {
+        self.children().find(|c| c.is(name))
+    }
+
+    /// The text directly in the element (its children's text is not in it).
+    pub fn text(&self) -> &'a [u16] {
+        &self.rec().text
     }
 }
 
-/// `children(el, name)` of read.ts, where the element may be missing (NONE: no children)
-fn kids<'a>(el: Option<&'a El>, name: &str) -> Vec<&'a El> {
-    el.map(|e| e.children.iter().filter(|c| c.name == name).collect()).unwrap_or_default()
+/// Whether the units are the ASCII string `s`.
+fn eq_ascii(units: &[u16], s: &str) -> bool {
+    units.len() == s.len() && units.iter().zip(s.bytes()).all(|(&u, b)| u == b as u16)
 }
 
-/// `attrs[key] = value` on a plain object: a key already there keeps its place; "__proto__" sets the prototype, not a key
-fn set_attr(attrs: &mut Vec<(String, U)>, key: String, value: U) {
-    if key == "__proto__" {
-        return;
-    }
-    match attrs.iter_mut().find(|(k, _)| *k == key) {
-        Some(slot) => slot.1 = value,
-        None => attrs.push((key, value)),
-    }
+/// The children of an optional element with this name, in order.
+fn kids<'a>(el: Option<El<'a>>, name: &str) -> Vec<El<'a>> {
+    el.map(|e| e.children().filter(|c| c.is(name)).collect()).unwrap_or_default()
 }
 
-/// The first index at or after `from` where `pat` starts.
-fn find_seq(x: &[u16], from: usize, pat: &str) -> Option<usize> {
-    let p: Vec<u16> = ascii(pat);
-    if x.len() < p.len() {
+/// The first index at or after `from` where `pat` (ASCII) starts.
+fn find_seq(x: &[u16], from: usize, pat: &[u8]) -> Option<usize> {
+    if x.len() < pat.len() {
         return None;
     }
-    (from..=x.len() - p.len()).find(|&i| x[i..i + p.len()] == p[..])
+    (from..=x.len() - pat.len()).find(|&i| starts_with(x, i, pat))
 }
 
-fn starts_with(x: &[u16], at: usize, pat: &str) -> bool {
-    let p = ascii(pat);
-    x.len() >= at + p.len() && x[at..at + p.len()] == p[..]
+/// Whether the ASCII `pat` starts at `at` (no allocation: this runs at every '<').
+fn starts_with(x: &[u16], at: usize, pat: &[u8]) -> bool {
+    x.len() >= at + pat.len() && pat.iter().enumerate().all(|(k, &c)| x[at + k] == c as u16)
 }
 
 /// The entity or character reference at `i` (an '&'), as its replacement and where it ends, or none (read.ts's regex).
@@ -167,7 +254,7 @@ fn entity_at(t: &[u16], i: usize) -> Option<(U, usize)> {
     }
     for (name, rep) in [("amp", "&"), ("lt", "<"), ("gt", ">"), ("quot", "\""), ("apos", "'")] {
         let n = name.len();
-        if rest.len() > n && lossy(&rest[..n]) == name && rest[n] == ';' as u16 {
+        if rest.len() > n && eq_ascii(&rest[..n], name) && rest[n] == ';' as u16 {
             return Some((ascii(rep), i + 1 + n + 1));
         }
     }
@@ -187,9 +274,13 @@ fn code_units(v: f64, original: &[u16]) -> U {
     original.to_vec()
 }
 
-/// unescapeXml: the entities and character references of one run of text, in UTF-16.
-fn unescape(t: &[u16]) -> U {
-    let mut out = Vec::with_capacity(t.len());
+/// unescapeXml: the entities and character references of one run of text, in UTF-16, appended to `out`.
+fn unescape_into(out: &mut U, t: &[u16]) {
+    // most runs have no '&': they are copied whole
+    if !t.contains(&('&' as u16)) {
+        out.extend_from_slice(t);
+        return;
+    }
     let mut i = 0;
     while i < t.len() {
         if t[i] == '&' as u16 {
@@ -202,11 +293,11 @@ fn unescape(t: &[u16]) -> U {
         out.push(t[i]);
         i += 1;
     }
-    out
 }
 
-/// The attribute at `p` as read.ts's ATTR regex matches it: name, value (between its quotes) and where the match ends.
-fn attr_at(x: &[u16], p: usize) -> Option<(String, &[u16], usize)> {
+/// The attribute at `p` as read.ts's ATTR regex matches it: its name (ASCII units), its value (between its quotes, not
+/// yet unescaped) and where the match ends.
+fn attr_at(x: &[u16], p: usize) -> Option<(&[u16], &[u16], usize)> {
     let n = x.len();
     if !is_name_start(x[p]) {
         return None;
@@ -215,7 +306,7 @@ fn attr_at(x: &[u16], p: usize) -> Option<(String, &[u16], usize)> {
     while i < n && is_name_char(x[i]) {
         i += 1;
     }
-    let name = String::from_utf16_lossy(&x[p..i]);
+    let name = &x[p..i];
     while i < n && is_space_unit(x[i]) {
         i += 1;
     }
@@ -237,25 +328,23 @@ fn attr_at(x: &[u16], p: usize) -> Option<(String, &[u16], usize)> {
     Some((name, &x[i + 1..close], close + 1))
 }
 
-/// A tag's attributes, read from the text between its name and its '>' (the ATTR regex, from each position).
-fn attrs_of(rest: &[u16]) -> Vec<(String, U)> {
-    let mut out: Vec<(String, U)> = Vec::new();
-    let mut p = 0;
-    while p < rest.len() {
-        match attr_at(rest, p) {
-            Some((name, value, end)) => {
-                set_attr(&mut out, name, unescape(value));
-                p = end;
-            }
-            None => p += 1,
-        }
-    }
-    out
+/// A tag's parts as ranges of the text: whether it is a close tag, where its name is, the end of its attribute text
+/// (which starts at `name_end`), whether it is self-closing, and where the tag ends.
+struct Tag {
+    close: bool,
+    name_start: usize,
+    name_end: usize,
+    rest_end: usize,
+    self_closing: bool,
+    end: usize,
 }
 
-/// The tag at `p` (a '<') as read.ts's TAG regex matches it: its name, its attribute text, whether it is a close tag and
-/// whether it is self-closing, and where the match ends. None when no alternative matches there.
-fn tag_at(x: &[u16], p: usize) -> Option<(bool, String, U, bool, usize)> {
+/// An element name: its units, which are ASCII (is_name_char takes only ASCII).
+fn name_of(units: &[u16]) -> String {
+    units.iter().map(|&c| c as u8 as char).collect()
+}
+
+fn tag_at(x: &[u16], p: usize) -> Option<Tag> {
     let n = x.len();
     let mut i = p + 1;
     let close = i < n && x[i] == '/' as u16;
@@ -273,90 +362,125 @@ fn tag_at(x: &[u16], p: usize) -> Option<(bool, String, U, bool, usize)> {
     // the first '>' after the name: a '/' just before it makes the tag self-closing
     let j = (name_end..n).find(|&k| x[k] == '>' as u16)?;
     let (rest_end, self_closing) = if j > name_end && x[j - 1] == '/' as u16 { (j - 1, true) } else { (j, false) };
-    let name = String::from_utf16_lossy(&x[name_start..name_end]);
-    Some((close, name, x[name_end..rest_end].to_vec(), self_closing, j + 1))
+    Some(Tag { close, name_start, name_end, rest_end, self_closing, end: j + 1 })
+}
+
+/// The attributes of one tag, read from the text between its name and its '>' (the ATTR regex, from each position),
+/// into the document: the names and values in the pool, a repeated name keeping its first place and its last value,
+/// and "__proto__" left out (an object gives it the prototype, not a key). `tmp` is the caller's, for the tag's list.
+fn attrs_of(doc: &mut Doc, rest: &[u16], tmp: &mut Vec<(Span, Span)>) {
+    tmp.clear();
+    let mut p = 0;
+    while p < rest.len() {
+        match attr_at(rest, p) {
+            Some((name, value, end)) => {
+                p = end;
+                if eq_ascii(name, "__proto__") {
+                    continue;
+                }
+                let key = doc.push(name);
+                let at = doc.pool.len();
+                unescape_into(&mut doc.pool, value);
+                let val = Span { at: at as u32, len: (doc.pool.len() - at) as u32 };
+                match tmp.iter().position(|(k, _)| doc.span(*k) == doc.span(key)) {
+                    Some(i) => tmp[i].1 = val,
+                    None => tmp.push((key, val)),
+                }
+            }
+            None => p += 1,
+        }
+    }
 }
 
 /// read.ts's parseXml, in UTF-16: the element tree under a root named "", the declarations and comments left out, a
 /// stray close tag ignored and the open tags at the end closed.
-pub fn parse_xml_units(xml: &[u16]) -> El {
-    let mut stack: Vec<El> = vec![El::new("")];
-    // closes the stack down to `keep` elements, each closed element joining the one below it
-    fn close_to(stack: &mut Vec<El>, keep: usize) {
-        while stack.len() > keep {
-            let el = stack.pop().expect("a stack element above the root");
-            stack.last_mut().expect("the root stays").children.push(el);
-        }
-    }
+pub fn parse_doc(xml: &[u16]) -> Doc {
+    let mut doc = Doc { pool: Vec::with_capacity(xml.len()), recs: Vec::new(), attrs: Vec::new() };
+    let mut tmp: Vec<(Span, Span)> = Vec::new();
+    // the root, then the open elements (innermost last)
+    doc.recs.push(Rec { name: Span { at: 0, len: 0 }, first_attr: 0, attr_count: 0, first_child: NONE, last_child: NONE, next: NONE, text: Vec::new() });
+    let mut stack: Vec<u32> = vec![0];
     let n = xml.len();
     let mut p = 0;
     while p < n {
         if xml[p] != '<' as u16 {
             // text: up to the next '<'
             let q = (p..n).find(|&k| xml[k] == '<' as u16).unwrap_or(n);
-            let top = stack.last_mut().expect("the root stays");
-            top.text.extend(unescape(&xml[p..q]));
+            let top = *stack.last().expect("the root stays") as usize;
+            unescape_into(&mut doc.recs[top].text, &xml[p..q]);
             p = q;
             continue;
         }
         // a comment, a processing instruction or a declaration: left out
-        if starts_with(xml, p, "<!--") {
-            if let Some(i) = find_seq(xml, p + 4, "-->") {
+        if starts_with(xml, p, b"<!--") {
+            if let Some(i) = find_seq(xml, p + 4, b"-->") {
                 p = i + 3;
                 continue;
             }
         }
-        if starts_with(xml, p, "<?") {
-            if let Some(i) = find_seq(xml, p + 2, "?>") {
+        if starts_with(xml, p, b"<?") {
+            if let Some(i) = find_seq(xml, p + 2, b"?>") {
                 p = i + 2;
                 continue;
             }
         }
-        if starts_with(xml, p, "<!") {
+        if starts_with(xml, p, b"<!") {
             if let Some(j) = (p + 2..n).find(|&k| xml[k] == '>' as u16) {
                 p = j + 1;
                 continue;
             }
         }
-        if let Some((close, name, rest, self_closing, end)) = tag_at(xml, p) {
-            if close {
+        if let Some(t) = tag_at(xml, p) {
+            let name = &xml[t.name_start..t.name_end];
+            if t.close {
+                // the innermost open element with this name is closed with everything inside it
                 let mut at = stack.len() - 1;
-                while at > 0 && stack[at].name != name {
+                while at > 0 && doc.span(doc.recs[stack[at] as usize].name) != name {
                     at -= 1;
                 }
                 if at > 0 {
-                    close_to(&mut stack, at);
+                    stack.truncate(at);
                 }
             } else {
-                let mut el = El::new(&name);
-                el.attrs = attrs_of(&rest);
-                if self_closing {
-                    stack.last_mut().expect("the root stays").children.push(el);
+                let key = doc.push(name);
+                attrs_of(&mut doc, &xml[t.name_end..t.rest_end], &mut tmp);
+                let first_attr = doc.attrs.len() as u32;
+                doc.attrs.extend(tmp.iter().copied());
+                let parent = *stack.last().expect("the root stays") as usize;
+                let el = doc.recs.len() as u32;
+                doc.recs.push(Rec { name: key, first_attr, attr_count: tmp.len() as u32, first_child: NONE, last_child: NONE, next: NONE, text: Vec::new() });
+                // the child joins its parent's list now, so the children stay in the order they were read
+                let last = doc.recs[parent].last_child;
+                if last == NONE {
+                    doc.recs[parent].first_child = el;
                 } else {
+                    doc.recs[last as usize].next = el;
+                }
+                doc.recs[parent].last_child = el;
+                if !t.self_closing {
                     stack.push(el);
                 }
             }
-            p = end;
+            p = t.end;
             continue;
         }
         // no alternative matches a '<' here: it is skipped, and the text after it is read on its own
         p += 1;
     }
-    close_to(&mut stack, 1);
-    stack.pop().expect("the root")
+    doc
 }
 
 /// An XmlElement as the Value the module gives: { name, attrs, children, text }.
-fn el_value(el: &El) -> Value {
+fn el_value(el: El) -> Value {
     let mut attrs = Obj::new();
-    for (k, v) in &el.attrs {
-        attrs = attrs.set(k, text_value(v));
+    for (k, v) in el.attr_pairs() {
+        attrs = attrs.set(&name_of(k), text_value(v));
     }
     Obj::new()
-        .set("name", el.name.as_str())
+        .set("name", el.name_string())
         .set("attrs", attrs)
-        .set("children", Value::Arr(el.children.iter().map(el_value).collect()))
-        .set("text", text_value(&el.text))
+        .set("children", Value::Arr(el.children().map(el_value).collect()))
+        .set("text", text_value(el.text()))
         .into()
 }
 
@@ -499,9 +623,9 @@ fn is_geometry_kind(name: &str) -> bool {
 }
 
 /// geometryOf: a geometry element and the children it holds, into the arena; its index.
-fn geometry_of(arena: &mut Vec<Geo>, el: &El, warnings: &mut Vec<U>, skipped: &mut Skipped, depth: usize) -> usize {
+fn geometry_of(arena: &mut Vec<Geo>, el: El, warnings: &mut Vec<U>, skipped: &mut Skipped, depth: usize) -> usize {
     let name = el.attr_or("Name");
-    let beam = if el.name == "Beam" {
+    let beam = if el.is("Beam") {
         Some(Beam {
             lamp_type: el.attr_or("LampType"),
             beam_type: el.attr_or("BeamType"),
@@ -518,21 +642,23 @@ fn geometry_of(arena: &mut Vec<Geo>, el: &El, warnings: &mut Vec<U>, skipped: &m
     };
     let mut kids = Vec::new();
     if depth < MAX_DEPTH {
-        for c in &el.children {
-            if is_geometry_kind(&c.name) {
+        for c in el.children() {
+            let c_name = c.name_string();
+            if is_geometry_kind(&c_name) {
                 kids.push(geometry_of(arena, c, warnings, skipped, depth + 1));
             } else {
-                skip(skipped, &format!("geometry {}", c.name));
+                skip(skipped, &format!("geometry {c_name}"));
             }
         }
     } else {
         warnings.push(join(&[&ascii("the geometry "), &name, &ascii(&format!(" is nested deeper than {MAX_DEPTH} levels, so its children are left out"))]));
     }
-    let what = join(&[&ascii(&el.name), &ascii(" "), if name.is_empty() { &[][..] } else { &name }]);
-    let what = if name.is_empty() { join(&[&ascii(&el.name), &ascii(" (unnamed)")]) } else { what };
+    let ename = el.name().to_vec();
+    let what = join(&[&ename, &ascii(" "), if name.is_empty() { &[][..] } else { &name }]);
+    let what = if name.is_empty() { join(&[&ename, &ascii(" (unnamed)")]) } else { what };
     let matrix = matrix_of(el.attr("Position"), warnings, &what);
-    let reference = if el.name == "GeometryReference" { el.attr_or("Geometry") } else { Vec::new() };
-    arena.push(Geo { kind: el.name.clone(), name, model: el.attr_or("Model"), reference, matrix, beam, children: kids });
+    let reference = if el.is("GeometryReference") { el.attr_or("Geometry") } else { Vec::new() };
+    arena.push(Geo { kind: el.name_string(), name, model: el.attr_or("Model"), reference, matrix, beam, children: kids });
     arena.len() - 1
 }
 
@@ -579,7 +705,7 @@ struct Mode {
 }
 
 /// modeOf: a DMX mode's channels, its footprint and its breaks.
-fn mode_of(el: &El) -> Mode {
+fn mode_of(el: El) -> Mode {
     let channels: Vec<Channel> = kids(el.child("DMXChannels"), "DMXChannel")
         .into_iter()
         .map(|c| Channel {
@@ -661,10 +787,10 @@ fn empty(faces: &[Vec<f64>]) -> bool {
 
 /// A file's model scaled to the size its description gives it (fitSize): each declared axis is scaled about the model's
 /// origin; an axis the description gives no size takes the mean scale of the others; with none given, the file's size.
-fn fit_size(model: &Model, faces: &[Vec<f64>]) -> Vec<Vec<f64>> {
+fn fit_size(model: &Model, faces: &mut [Vec<f64>]) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
-    for f in faces {
+    for f in faces.iter() {
         let mut i = 0;
         while i + 2 < f.len() {
             for k in 0..3 {
@@ -678,7 +804,7 @@ fn fit_size(model: &Model, faces: &[Vec<f64>]) -> Vec<Vec<f64>> {
     let declared = [model.length, model.width, model.height];
     let given: Vec<usize> = (0..3).filter(|&k| declared[k] > 0.0 && extent[k] > 1e-12).collect();
     if given.is_empty() {
-        return faces.to_vec();
+        return;
     }
     let mut total = 0.0f64;
     for &k in &given {
@@ -686,7 +812,12 @@ fn fit_size(model: &Model, faces: &[Vec<f64>]) -> Vec<Vec<f64>> {
     }
     let mean = total / given.len() as f64;
     let scale: Vec<f64> = (0..3).map(|k| if given.contains(&k) { declared[k] / extent[k] } else { mean }).collect();
-    faces.iter().map(|f| f.iter().enumerate().map(|(i, v)| v * scale[i % 3]).collect()).collect()
+    // the faces are scaled in place (the same product for each number)
+    for f in faces.iter_mut() {
+        for (i, v) in f.iter_mut().enumerate() {
+            *v = *v * scale[i % 3];
+        }
+    }
 }
 
 /// The faces of a box from 0 to height up, centred in plan, with its length along x and its width along y.
@@ -771,31 +902,43 @@ fn truthy(v: &Value) -> bool {
 }
 
 /// A Value's numbers as faces (an array of number lists); anything else gives none.
-fn faces_of(v: &Value) -> Vec<Vec<f64>> {
+/// A Value's numbers as faces, moved out of the Value (an array of number lists); anything else gives none.
+fn faces_taken(v: Value) -> Vec<Vec<f64>> {
     match v {
-        Value::Arr(items) => items.iter().map(nums_of).collect(),
+        Value::Arr(items) => items.into_iter().map(nums_taken).collect(),
         _ => Vec::new(),
     }
 }
 
-fn nums_of(v: &Value) -> Vec<f64> {
+fn nums_taken(v: Value) -> Vec<f64> {
     match v {
-        Value::Nums(n) => n.clone(),
-        Value::F64s(n) => n.clone(),
+        Value::Nums(n) | Value::F64s(n) => n,
         Value::Arr(items) => items.iter().map(|x| if let Value::Num(n) = x { *n } else { f64::NAN }).collect(),
         _ => Vec::new(),
     }
 }
 
 /// The parts of a 3DS or glTF reader's Value, as read.ts takes them: faces (with a z-up turn for glTF) and a colour.
-fn parts_of(v: &Value, z_up: bool) -> Vec<PartF> {
-    match v.get("parts") {
+/// The field `key` of an object, moved out (Undefined when there is none, or the value is not an object).
+fn take_field(v: &mut Value, key: &str) -> Value {
+    match v {
+        Value::Obj(kv) => kv.iter_mut().find(|(k, _)| k.as_str() == key).map_or(Value::Undefined, |(_, x)| x.take()),
+        _ => Value::Undefined,
+    }
+}
+
+fn parts_of(mut v: Value, z_up: bool) -> Vec<PartF> {
+    match take_field(&mut v, "parts") {
         Value::Arr(items) => items
-            .iter()
-            .map(|p| {
-                let faces = faces_of(p.get("faces"));
-                let faces = if z_up { faces.iter().map(|f| z_up_face(f)).collect() } else { faces };
-                let color = p.get("color").clone();
+            .into_iter()
+            .map(|mut p| {
+                let mut faces = faces_taken(take_field(&mut p, "faces"));
+                if z_up {
+                    for f in faces.iter_mut() {
+                        z_up_face(f);
+                    }
+                }
+                let color = take_field(&mut p, "color");
                 PartF { faces, color: if truthy(&color) { Some(color) } else { None } }
             })
             .collect(),
@@ -804,33 +947,31 @@ fn parts_of(v: &Value, z_up: bool) -> Vec<PartF> {
 }
 
 /// zUpFace: a flat run of x, y, z triples with the y-up axes turned to z up: (x, y, z) to (x, -z, y).
-fn z_up_face(face: &[f64]) -> Vec<f64> {
-    let mut out = vec![0.0f64; face.len()];
+fn z_up_face(face: &mut [f64]) {
+    let n = face.len();
     let mut i = 0;
-    while i + 2 < face.len() {
-        out[i] = face[i];
-        out[i + 1] = -face[i + 2];
-        out[i + 2] = face[i + 1];
+    while i + 2 < n {
+        let (y, z) = (face[i + 1], face[i + 2]);
+        face[i + 1] = -z;
+        face[i + 2] = y;
         i += 3;
     }
-    out
+    // the units past the last triple are zeros, as the TypeScript's new array gives them
+    for slot in &mut face[i..] {
+        *slot = 0.0;
+    }
 }
 
 /// fitParts: a model's parts scaled together to its description's size, keeping their places to each other.
-fn fit_parts(model: &Model, parts: Vec<PartF>) -> Vec<PartF> {
+fn fit_parts(model: &Model, mut parts: Vec<PartF>) -> Vec<PartF> {
     let counts: Vec<usize> = parts.iter().map(|p| p.faces.len()).collect();
-    let flat: Vec<Vec<f64>> = parts.iter().flat_map(|p| p.faces.iter().cloned()).collect();
-    let all = fit_size(model, &flat);
-    let mut at = 0;
-    parts
-        .into_iter()
-        .zip(counts)
-        .map(|(p, count)| {
-            let faces = all[at..at + count].to_vec();
-            at += count;
-            PartF { faces, color: p.color }
-        })
-        .collect()
+    let mut flat: Vec<Vec<f64>> = Vec::with_capacity(counts.iter().sum());
+    for p in parts.iter_mut() {
+        flat.append(&mut p.faces);
+    }
+    fit_size(model, &mut flat);
+    let mut rest = flat.into_iter();
+    parts.into_iter().zip(counts).map(|(p, count)| PartF { faces: rest.by_ref().take(count).collect(), color: p.color }).collect()
 }
 
 /// loadModel's fallback: the model's primitive, one part (or none, with the reason said).
@@ -907,11 +1048,11 @@ fn read_model(model: &Model, files: &Files, found: &str) -> R<Vec<PartF>> {
             }
         }
         let value = rodeo_3ds::read::parse3ds(&bytes, &pictures).map_err(|e| u(&e))?;
-        return Ok(parts_of(&value, false));
+        return Ok(parts_of(value, false));
     }
     // glTF is y up, metres; GDTF is z up
     let value = rodeo_gltf::read::parse_gltf(&bytes, None, true).map_err(|e| u(&e))?;
-    Ok(parts_of(&value, true))
+    Ok(parts_of(value, true))
 }
 
 // ---- the archive ----
@@ -1119,10 +1260,10 @@ fn skipped_value(skipped: &Skipped) -> Value {
     o.into()
 }
 
-fn part_value(p: &OutPart) -> Value {
-    let mut o = Obj::new().set("name", text_value(&p.name)).set("faces", Value::Arr(p.faces.iter().map(|f| Value::Nums(f.clone())).collect()));
-    if let Some(c) = &p.color {
-        o = o.set("color", c.clone());
+fn part_value(p: OutPart) -> Value {
+    let mut o = Obj::new().set("name", text_value(&p.name)).set("faces", Value::Arr(p.faces.into_iter().map(Value::Nums).collect()));
+    if let Some(c) = p.color {
+        o = o.set("color", c);
     }
     if p.beam {
         o = o.set("tag", "Beam");
@@ -1131,9 +1272,9 @@ fn part_value(p: &OutPart) -> Value {
 }
 
 /// The archive's 3D look as a MeshFile Value: parts, skipped, frame, title and warnings.
-fn mesh_value(parts: &[OutPart], skipped: &Skipped, title: &[u16], warnings: &[U]) -> Value {
+fn mesh_value(parts: Vec<OutPart>, skipped: &Skipped, title: &[u16], warnings: &[U]) -> Value {
     Obj::new()
-        .set("parts", Value::Arr(parts.iter().map(part_value).collect()))
+        .set("parts", Value::Arr(parts.into_iter().map(part_value).collect()))
         .set("skipped", skipped_value(skipped))
         .set("frame", Obj::new().set("mm", 1000.0).set("yUp", false))
         .set("title", text_value(title))
@@ -1154,8 +1295,8 @@ pub fn parse_gdtf_units(bytes: &[u8]) -> R<Value> {
     };
     let raw = files.read(&desc)?.unwrap_or_default();
     let units: Vec<u16> = js::decode_utf8(&raw).encode_utf16().collect();
-    let xml = parse_xml_units(&units);
-    let Some(root) = xml.child("GDTF") else {
+    let doc = parse_doc(&units);
+    let Some(root) = doc.root().child("GDTF") else {
         return Err(u("the description.xml is not a GDTF document"));
     };
     let Some(ft) = root.child("FixtureType") else {
@@ -1200,8 +1341,8 @@ pub fn parse_gdtf_units(bytes: &[u8]) -> R<Value> {
     let mut arena: Vec<Geo> = Vec::new();
     let mut tops: Vec<usize> = Vec::new();
     if let Some(geos) = ft.child("Geometries") {
-        for c in &geos.children {
-            if is_geometry_kind(&c.name) {
+        for c in geos.children() {
+            if is_geometry_kind(&c.name_string()) {
                 tops.push(geometry_of(&mut arena, c, &mut warnings, &mut skipped, 0));
             }
         }
@@ -1235,7 +1376,7 @@ pub fn parse_gdtf_units(bytes: &[u8]) -> R<Value> {
 
     let built = build_parts(&arena, &tops, &models, &files, &mut warnings, &mut skipped)?;
     let title = ft.attr_or("Name");
-    let mesh = mesh_value(&built, &skipped, &title, &warnings);
+    let mesh = mesh_value(built, &skipped, &title, &warnings);
 
     let mut out = Obj::new()
         .set("dataVersion", text_value(&data_version))
@@ -1308,7 +1449,7 @@ pub fn parse_gdtf(bytes: &[u8]) -> Result<Value, String> {
 
 /// parseXml, for Rust programs: an XML document's element tree as the Value the module gives.
 pub fn parse_xml(xml: &[u16]) -> Value {
-    el_value(&parse_xml_units(xml))
+    el_value(parse_doc(xml).root())
 }
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 parseGdtf([bytes]), 1 parseXml([xml]).

@@ -6,8 +6,16 @@
 // when the whole file is: a peek of a few bytes a segment, which never throws (a file it cannot read is left to the
 // reader, which refuses it in either language).
 
-/** Bytes of zlib segments from which the module's first call wins (MODULE_MIN_ZLIB_BYTES). */
-export const MODULE_MIN_ZLIB_BYTES = 10_000;
+/**
+ * Bytes of zlib segments from which the module's first call wins (MODULE_MIN_ZLIB_BYTES). Headless Chromium 156
+ * (2026-12-15, gates/ scratch, a fresh page on a cached module, first call best of 3, made-up files of 10 elements):
+ * 11.9 KB of zlib routed under the old 10,000 lost (2.80 against TypeScript's 2.26 ms, median 2.84 against 2.59), and
+ * 23 KB won by 4% (3.22 against 3.36), 57 KB by 15% (4.35 against 5.13); the floor is 20,000 (was 10,000). XZ at 6.2 KB
+ * was level (2.83 against 2.79) and 14 KB won by 12% (3.60 against 4.10), so MODULE_MIN_XZ_BYTES stays. Warm (op 4 run
+ * already: the module wins at 8 KB of every compression, zlib 0.094 against 0.14 ms, plain 0.025 against 0.045, XZ 0.25
+ * against 0.55), but nothing in the editor calls op 4 (parseJt is op 0, always routed), so no warm-up is added for it.
+ */
+export const MODULE_MIN_ZLIB_BYTES = 20_000;
 /** Bytes of XZ (LZMA2) segments from which it wins: read.ts's LZMA2 is slower than its inflate. */
 export const MODULE_MIN_XZ_BYTES = 4_000;
 /** A file this large goes to the module whatever it holds: walking its elements alone wins from here. */

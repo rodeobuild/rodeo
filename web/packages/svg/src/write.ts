@@ -257,8 +257,16 @@ export function exportSvg(doc: VwxDocument, layerIds: string[]): string {
  * 8.2); 10,000 objects alike (5%: 119 against 128 first, 107 against 125 warm). So 50 hatched objects or more, and one
  * in 15 or more of the objects (6.7%), keep a margin. The gain is per line drawn, so a sparse hatch gains less than
  * the one measured.
+ *
+ * 2026-12-15, headless Chromium 156 (gates/ scratch; a fresh page on a made-up drawing with its hatch, the first call best
+ * of 3, the warm call the best batch; the machine was loaded by other sessions): the module's first call against the
+ * TypeScript's, the module first: 10 hatched of 100 objects 7.8 against 7.6 ms (2.5% behind, within the margin), 20 of
+ * 100 9.3 against 12.5, 20 of 300 11.1 against 12.9, 50 of 300 15.1 against 23.1, 50 of 1,000 19.2 against 25.1; 10 of 150
+ * 8.7 against 8.9. Warm: 10 of 100 1.57 against 2.94 ms, 20 of 100 2.81 against 5.63, 5 of 60 0.82 against 1.50, 10 of 150
+ * 1.86 against 3.66, 50 of 1,000 10.0 against 16.5. The module's first call is level or ahead from 10 hatched, so the
+ * floor is 10 (was 50); the ratio of 15 objects per hatched object holds, since 10 of 150 still wins first and warm.
  */
-export const MODULE_SVG_HATCHED = 50;
+export const MODULE_SVG_HATCHED = 10;
 /** The objects a drawing may hold for each hatched one before the module's cost on the rest outweighs its gain on the hatches. */
 export const MODULE_SVG_ENTRIES_PER_HATCHED = 15;
 

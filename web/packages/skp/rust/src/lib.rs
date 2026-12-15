@@ -3,6 +3,7 @@
 //! WebAssembly as ../skp.wasm (`npx tsx scripts/rust.ts build skp`). Operation 0 reads a file's location; 1 to 4
 //! are the per-call helpers (skpGeoreference, skpView, readReason, lengthText), which the TypeScript does not route.
 
+pub mod classic;
 pub mod geo;
 pub mod geometry;
 pub mod text;
@@ -31,6 +32,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             }
         }
         5 => Ok(geometry::write_node(&input)),
+        6 => classic::write(&input),
         _ => Err(format!("no operation {op}")),
     }
 }

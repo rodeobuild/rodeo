@@ -26,6 +26,7 @@ import type { ModelTreeGroup, ModelTreeInstance, ModelTreeNode, ModelTreePiece, 
 import { ringsOf, type FlatObject } from "@rodeo.build/vwx/scene3d";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
+import { CLASSIC_OP, classicWarmInput, ClassicRecorder } from "./classicRecord.ts";
 
 const MM_PER_INCH = 25.4;
 /** faces closer in angle than this have the edge between them softened and smoothed (20°, SketchUp's own default) */
@@ -62,7 +63,7 @@ export type SkpVersion = (typeof SKP_VERSIONS)[number];
 export const SKP_DEFAULT: SkpVersion = "2017";
 
 /** Where an instance or group goes and what it is on, as both of openskp's writers take it. */
-interface Placing {
+export interface Placing {
   name?: string;
   layer?: number;
   translation?: Point3;
@@ -70,7 +71,7 @@ interface Placing {
 }
 
 /** What the export asks of a component or group it writes into, in either of openskp's writers (D: their definition). */
-interface Into<D> {
+export interface Into<D> {
   addFace(points: readonly Point3[], options?: { material?: number; backMaterial?: number; layer?: number; frontUv?: UvPair[]; holes?: Point3[][] }): void;
   addPolyline(points: readonly Point3[], options?: { closed?: boolean }): void;
   addCircle(center: Point3, normal: Point3, radius: number): void;
@@ -80,7 +81,7 @@ interface Into<D> {
 }
 
 /** What the export asks of the file it writes, in either of openskp's writers. */
-interface Builder<D> {
+export interface Builder<D> {
   addMaterial(name: string, rgba: readonly number[], opacity?: number): number;
   addTextureMaterial(name: string, image: Uint8Array, texturePath: string, appliedHeight: number, appliedWidth: number, opacity?: number): number;
   addLayer(name: string, options: { hidden: boolean }): number;
@@ -96,7 +97,7 @@ interface Builder<D> {
  * the order its loops run (each by its ends, as written, and whether it is soft); returns whether the
  * face drew those and no others.
  */
-type Flagger<D> = (target: D, fresh: readonly (readonly [Point3, Point3, boolean])[]) => () => boolean;
+export type Flagger<D> = (target: D, fresh: readonly (readonly [Point3, Point3, boolean])[]) => () => boolean;
 
 /** A SketchUp file written, with what went into it. */
 export interface SkpFile {
@@ -311,10 +312,70 @@ function vffEdgeFlags(): Flagger<VffComponentDefinitionBuilder> {
  * `version` (SKP_VERSIONS; SKP_DEFAULT when not given).
  */
 export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[] = [], version: SkpVersion = SKP_DEFAULT): SkpFile {
-  if (version === "2025") return writeSkp(createVff(), vffEdgeFlags(), doc, layerIds, flat, false);
+  if (version === "2025") {
+    routes.fallback2025++;
+    return writeSkp(createVff(), vffEdgeFlags(), doc, layerIds, flat, false);
+  }
   const skp = create();
-  return writeSkp(skp, edgeFlags(skp), doc, layerIds, flat, true);
+  const { file, draws } = routedWrite(skp, doc, layerIds, flat);
+  if (file) {
+    routes.routed++;
+    return file;
+  }
+  routes.fallback++;
+  // the GUIDs the module's attempt drew are replayed into openskp's random source, so openskp draws the ones it would alone
+  return replayingGuids(draws, () => writeSkp(skp, edgeFlags(skp), doc, layerIds, flat, true));
 }
+
+/**
+ * The drawing written by the module (classic.rs) from the calls write.ts makes, recorded by ClassicRecorder; `file` is null
+ * when the module is not in use or warm (its code run once, see the warm-up below), or the drawing has a call it does not
+ * take (or openskp would refuse it), and the export goes to openskp. `draws` are the GUIDs the attempt drew (for the
+ * fallback to replay). Nothing is written to `skp` here, so its fallback is the same export it always was.
+ */
+/** Export SketchUp 2017 through the Rust classic writer when the drawing is one it takes (openskp otherwise, as before) */
+export const ROUTE_2017 = true;
+
+function routedWrite(skp: SkpBuilder, doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[]): { file: SkpFile | null; draws: readonly Uint8Array[] } {
+  if (!ROUTE_2017 || !wasm.inUse() || !wasm.warm(CLASSIC_OP)) return { file: null, draws: [] };
+  const rec = new ClassicRecorder(skp);
+  try {
+    return { file: writeSkp(rec, rec.flagger(), doc, layerIds, flat, true), draws: rec.draws };
+  } catch (err) {
+    const why = err instanceof Error ? err.message : String(err);
+    routes.reasons[why] = (routes.reasons[why] ?? 0) + 1;
+    return { file: null, draws: rec.draws };
+  }
+}
+
+/**
+ * Runs `fn` with crypto.getRandomValues answering `draws` first (16 bytes each, in the order they were drawn), then the
+ * source as it was: a fallback to openskp after the module drew GUIDs writes the same bytes as openskp alone.
+ */
+function replayingGuids<T>(draws: readonly Uint8Array[], fn: () => T): T {
+  if (draws.length === 0) return fn();
+  const cr = (globalThis as unknown as { crypto: { getRandomValues(a: ArrayBufferView): ArrayBufferView } }).crypto;
+  const real = cr.getRandomValues;
+  let next = 0;
+  cr.getRandomValues = (a: ArrayBufferView): ArrayBufferView => {
+    if (next < draws.length) {
+      new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(draws[next++]);
+      return a;
+    }
+    return real.call(cr, a);
+  };
+  try {
+    return fn();
+  } finally {
+    cr.getRandomValues = real;
+  }
+}
+
+/**
+ * How many exports went through the routed writer, and how many stayed on openskp (2017; 2025 is counted apart), for the
+ * checks to report; `reasons` counts why each of the latter stayed.
+ */
+export const routes = { routed: 0, fallback: 0, fallback2025: 0, reasons: {} as Record<string, number> };
 
 /**
  * exportSkp through one of openskp's writers, `flags` its way of setting each edge's soft and smooth flags. `classic` is the
@@ -560,7 +621,7 @@ interface RoutedNode {
  * lines flat.
  */
 function routeNode(n: ModelTreeNode, own: number, lookOf: (p: ModelTreePiece) => Look, tagOf: (classIndex: number) => number | undefined): RoutedNode | typeof NO_WASM {
-  if (!wasm.inUse()) return NO_WASM;
+  if (!wasm.inUse() || !wasm.warm(NODE_OP)) return NO_WASM;
   const meta: number[] = [];
   const tris: Float64Array[] = [];
   const uvs: Float64Array[] = [];
@@ -626,6 +687,31 @@ function routeNode(n: ModelTreeNode, own: number, lookOf: (p: ModelTreePiece) =>
   if (geo === NO_WASM) return NO_WASM;
   return { geo: geo as RoutedGeometry, material, tag, textured };
 }
+
+/**
+ * The warm-up (format's WasmSlot.warmWith) for both operations the writer runs: the classic writer's stream of a tiny
+ * made-up drawing (operation 6, classicRecord.ts) and a made-up node's geometry (operation 5, routeNode's layout: a plain
+ * triangle piece, and a textured one with its uvs), so each one's usual code runs once the module is warm.
+ */
+function nodeWarmInput(): Record<string, unknown> {
+  const pieces = [
+    [1, -1, 0, 0, 9, -1, -1, 0, 0, 0, -1, -1, -1],
+    [1, -1, 0, 9, 9, 0, 6, 1, 1, 400, -1, -1, -1],
+  ].flat();
+  return {
+    pieces,
+    tri: Float64Array.from([0, 0, 0, 1, 0, 0, 0, 1, 0, 2, 0, 0, 3, 0, 0, 2, 1, 0]),
+    uv: Float64Array.from([0, 0, 1, 0, 0, 1]),
+    faces: [],
+    faceUv: [],
+    faceMeta: [],
+    lines: [],
+  };
+}
+wasm.warmWith(() => [
+  [CLASSIC_OP, classicWarmInput()],
+  [NODE_OP, nodeWarmInput()],
+]);
 
 /** The UV pins of three corners laid out as write.rs gives them: corner, u, v, three times over, from `at`. */
 function pinsAt(pts: Float64Array, a: readonly number[], at: number): UvPair[] {

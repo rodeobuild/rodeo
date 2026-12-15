@@ -25,8 +25,15 @@ export const PLY_DEFAULT: PlyVersion = "binary";
  *
  * Once operation 2 has run on the module (`wasm.warm(2)`: the editor warms ply.wasm when File › Export opens and while
  * Export PLY asks, web/src/app/formatWarm.ts) or its warm-up has run long enough to be optimised (`wasm.hot(2)`): the
- * binary file from MODULE_BINARY_WARM_MIN_NUMBERS (one triangle is written faster than it crosses), the text from
- * MODULE_ASCII_WARM_MIN_NUMBERS.
+ * binary file and the text from three triangles (MODULE_BINARY_WARM_MIN_NUMBERS, MODULE_ASCII_WARM_MIN_NUMBERS: 27
+ * numbers). Headless Chromium 156 (2026-12-15, gates/ scratch, a fresh page on a cached module, best of 3; warm is the
+ * best batch after 400 ms): unwarmed, both forms cross near 2,000 triangles (1,600: binary 2.50 ms against TypeScript's
+ * 2.32, text 3.71 against 3.30; 2,222: binary 2.62 against 2.87, text 4.28 against 4.47), so the unwarmed floors stay at
+ * 20,000 numbers. Warmed the module's first call wins at every size measured, from one triangle: binary 0.055 ms against
+ * TypeScript's 0.23 (1 triangle), 0.20 against 0.72 (256), 0.78 against 1.63 (1,024), 1.40 against 2.87 (2,222); text
+ * 0.05 against 0.21 (1), 0.36 against 1.09 (256), 1.48 against 2.22 (1,024). The warm call itself is level at one or two
+ * triangles (Chromium: 1.4 and 1.6 µs against 1.6 and 1.9; Node loses by 20%), so the warm floor is three triangles; from
+ * there warm calls win (Chromium, 16 triangles binary 3.4 µs against 7.1; 256 text 0.10 ms against 0.21).
  *
  * The text, warm or not, only where the pieces average MODULE_ASCII_NUMBERS_PER_PIECE numbers or more (pieces with
  * triangles always do): since rodeo-format's push_num prints a float32's shortest text about nine times faster than V8
@@ -35,7 +42,7 @@ export const PLY_DEFAULT: PlyVersion = "binary";
  * triangles in pieces of one, unwarmed, 4.0 ms against 4.7 in Chromium; two triangles warm are level in Node and kept).
  */
 export const MODULE_BINARY_MIN_NUMBERS = 20_000;
-export const MODULE_BINARY_WARM_MIN_NUMBERS = 90;
+export const MODULE_BINARY_WARM_MIN_NUMBERS = 27;
 export const MODULE_ASCII_MIN_NUMBERS = 20_000;
 export const MODULE_ASCII_WARM_MIN_NUMBERS = 27;
 export const MODULE_ASCII_NUMBERS_PER_PIECE = 9;

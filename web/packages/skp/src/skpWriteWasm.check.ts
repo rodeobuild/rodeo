@@ -17,12 +17,13 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
-import { openVwx, type MeshNode } from "@rodeo.build/vwx";
+import { openVwx, vwx, type MeshNode } from "@rodeo.build/vwx";
+import { writeFileSync } from "node:fs";
 import type { MeshModel } from "@rodeo.build/vwx/types";
 import { flatOf } from "@rodeo.build/vwx/scene3d";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { exportSkp, SKP_VERSIONS, type SkpFile, type SkpVersion } from "./write.ts";
+import { exportSkp, ROUTE_2017, routes, SKP_VERSIONS, type SkpFile, type SkpVersion } from "./write.ts";
 
 // openskp stamps the wall clock into each file, so two exports of one drawing differ whenever the second ticks over between
 // them: the clock is frozen here, for every export this check compares
@@ -58,6 +59,8 @@ wasm.call = (op: number, input: unknown, options?: Parameters<typeof plainCall>[
 };
 async function mode(routed: boolean): Promise<void> {
   await wasm.use(routed ? module : null);
+  // the module is routed to only once warm (write.ts's gate): its warm-up runs here, as the editor's warm-up does
+  if (routed) wasm.warmHere();
 }
 
 // ---- a seeded generator ----------------------------------------------------------------------------
@@ -263,8 +266,15 @@ async function both(label: string, doc: ReturnType<typeof openVwx>["doc"], layer
   const ts = run(doc, layers, version);
   await mode(true);
   const before = calls.routed;
+  const classicBefore = routes.routed;
   const routed = run(doc, layers, version);
   const asked = calls.routed - before;
+  // whether the module wrote the whole file (the classic writer), or openskp did after a refusal
+  const written = routes.routed - classicBefore;
+  if (version === "2017") {
+    tally.exports2017++;
+    tally.routed2017 += written;
+  }
   await mode(false);
   let ok: boolean;
   let note = "";
@@ -278,7 +288,32 @@ async function both(label: string, doc: ReturnType<typeof openVwx>["doc"], layer
   const handed = calls.handed;
   // the routed writer takes 3D mesh nodes only: a drawing with no 3D face (the onoken sample: 2D curves) makes no routed calls
   const hasNodes = !("error" in ts) && ts.faces > 0;
-  check(ok && (asked > 0 || !hasNodes) && handed === 0, `${label} ${version}: ${ok ? "agree" : "DIFFER"} (${note}), ${asked} routed${handed ? `, ${handed} handed back` : ""}`);
+  check(ok && (asked > 0 || !hasNodes || !ROUTE_2017) && handed === 0, `${label} ${version}: ${ok ? "agree" : "DIFFER"} (${note}), ${asked} node calls, ${written ? "written by the module" : "left to openskp"}${handed ? `, ${handed} handed back` : ""}`);
+  return ok;
+}
+
+// the 2017 exports the module wrote, of those asked, counted over the made-up drawings, the samples and the onoken sample
+const tally = { exports2017: 0, routed2017: 0 };
+
+/**
+ * A forced refusal by the module (operation 6 answers nothing, after the GUIDs are drawn): the export must still be openskp's
+ * own bytes, the GUIDs it would draw alone. Compared with the TypeScript (openskp alone) on the same seeded source.
+ */
+async function forcedRefusal(label: string, doc: ReturnType<typeof openVwx>["doc"], layers: Set<string>): Promise<boolean> {
+  await mode(false);
+  const ts = run(doc, layers, "2017");
+  await mode(true);
+  const plain = wasm.call;
+  wasm.call = (op: number, input: unknown, options?: Parameters<typeof plain>[2]) => (op === 6 ? NO_WASM : plain.call(wasm, op, input, options));
+  let forced: Run;
+  try {
+    forced = run(doc, layers, "2017");
+  } finally {
+    wasm.call = plain;
+  }
+  await mode(false);
+  const ok = "error" in ts || "error" in forced ? "error" in ts && "error" in forced && ts.error === forced.error : Buffer.compare(Buffer.from(ts.bytes), Buffer.from(forced.bytes)) === 0;
+  check(ok, `${label} 2017: a refusal by the module after its GUIDs were drawn gives openskp's own bytes (${"error" in forced ? "error" : `${forced.bytes.length} bytes`})`);
   return ok;
 }
 
@@ -308,6 +343,7 @@ for (const version of SKP_VERSIONS) {
     await both(`made-up drawing ${seed}, cut short`, cut.s.doc, new Set(cut.s.doc.layers().map((l) => l.id)), version);
     const nudged = drawing(seed, "nudge");
     await both(`made-up drawing ${seed}, mutated`, nudged.s.doc, new Set(nudged.s.doc.layers().map((l) => l.id)), version);
+    if (version === "2017") await forcedRefusal(`made-up drawing ${seed}`, d.s.doc, new Set(d.s.doc.layers().map((l) => l.id)));
   }
 }
 console.log(`made-up drawings done in ${((performance.now() - t0) / 1000).toFixed(1)} s`);
@@ -342,6 +378,8 @@ if (existsSync(onoken)) {
 }
 
 // the timings: the largest sample under the limit and a big made-up drawing, the TypeScript's and the module's
+// Node timings (SKP_TIMING=1 for the full set): the TypeScript (openskp alone), the module's first call compiled anew with no
+// warm-up (its gate held open, so its code runs cold), the same after the warm-up (warmHere), and its warm calls
 async function time(label: string, doc: ReturnType<typeof openVwx>["doc"], layers: Set<string>): Promise<void> {
   const flat = flatOf(doc, layers);
   const write = (): number => {
@@ -349,19 +387,43 @@ async function time(label: string, doc: ReturnType<typeof openVwx>["doc"], layer
     exportSkp(doc, layers, flat, "2017");
     return performance.now() - t;
   };
+  const bytes = readFileSync(new URL("../skp.wasm", import.meta.url));
   await mode(false);
   const ts = [write(), write(), write()];
-  await mode(true);
+  await wasm.use(new WebAssembly.Module(bytes));
+  const realWarm = wasm.warm;
+  wasm.warm = () => true;
+  let cold: number;
+  try {
+    cold = write();
+  } finally {
+    wasm.warm = realWarm;
+  }
+  await wasm.use(new WebAssembly.Module(bytes));
+  wasm.warmHere();
   const first = write();
-  const warm = [write(), write()];
+  const warm = [write(), write(), write()];
   await mode(false);
-  console.log(`${label}: TypeScript ${ts.map((x) => x.toFixed(0)).join(", ")} ms; module first ${first.toFixed(0)} ms, warm ${warm.map((x) => x.toFixed(0)).join(", ")} ms`);
+  console.log(
+    `${label}: TypeScript ${ts.map((x) => x.toFixed(0)).join(", ")} ms; module cold ${cold.toFixed(0)} ms, after warm-up ${first.toFixed(0)} ms, warm ${warm.map((x) => x.toFixed(0)).join(", ")} ms`,
+  );
 }
+const TIMING = !!process.env.SKP_TIMING;
 {
-  const big = drawing(7, "none", 4);
-  await time("big made-up drawing", big.s.doc, new Set(big.s.doc.layers().map((l) => l.id)));
+  const big = drawing(7, "none", TIMING ? 40 : 4);
+  // SKP_WRITE_BIG=<file>: the big made-up drawing as a .vwx, for the browser's timings (the same drawing there)
+  const bigBytes = process.env.SKP_WRITE_BIG ? vwx.write?.(big.s) : undefined;
+  if (process.env.SKP_WRITE_BIG && bigBytes instanceof Uint8Array) writeFileSync(process.env.SKP_WRITE_BIG, bigBytes);
+  await time(`big made-up drawing${TIMING ? " (40x)" : ""}`, big.s.doc, new Set(big.s.doc.layers().map((l) => l.id)));
 }
-if (files.length) {
+if (TIMING) {
+  // the public bedlam-v2 sample (7.6 MB), which the default run leaves out
+  const f = join(SAMPLES, "found-2026-12-08/bedlam-bedlam-v2/bedlam-v2.vwx");
+  if (existsSync(f)) {
+    const s = openVwx(new Uint8Array(readFileSync(f)), "bedlam-v2.vwx");
+    await time(`bedlam-v2 (${Math.round(statSync(f).size / 1000)} KB)`, s.doc, new Set(s.doc.layers().map((l) => l.id)));
+  }
+} else if (files.length) {
   const f = files.filter(({ size }) => size < 8_000_000).pop();
   if (f) {
     const s = openVwx(new Uint8Array(readFileSync(f.f)), f.f.split("/").pop() ?? "sample.vwx");
@@ -369,5 +431,8 @@ if (files.length) {
   }
 }
 
+console.log(`2017 exports written by the module: ${tally.routed2017} of ${tally.exports2017} compared (the rest openskp, after a refusal)`);
+console.log(`exports routed ${routes.routed}, left on openskp ${routes.fallback} (2017) and ${routes.fallback2025} (2025)`);
+for (const [why, n] of Object.entries(routes.reasons).sort((a, b) => b[1] - a[1])) console.log(`  ${n} left on openskp: ${why}`);
 console.log(failures ? `${failures} FAILED` : "ok: the routed writer agrees with the TypeScript and openskp to the bit");
 if (failures) process.exitCode = 1;

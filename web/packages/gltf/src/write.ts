@@ -29,6 +29,14 @@ import { wasm } from "./wasm.ts";
  * 409,600: 4.1 against 5.4; 100 of 4,096: 4.9 against 5.5; 800 of 512: 6.4 against 7.5) and from 1,000 meshes (1,000 of
  * 9 numbers: 3.9 against 4.5). Node wins from far smaller scenes, so Chromium sets the floor (it was 20,000 numbers,
  * measured in Node alone).
+ * Again on 2026-12-15 (headless Chromium 156, gates/ scratch: a fresh page on a cached module, the first call's time,
+ * best of 3; other sessions were loading the machine, which moves single pairs by 10% or so), the module against
+ * TypeScript: one mesh of 9 numbers 2.06 against 0.39 ms (the unwarmed module's first run); 300 meshes 2.21 against 1.84;
+ * 400: 2.53 against 2.55; 450: 3.48 against 3.05; 500: 2.79 against 2.47, and 3.40 against 3.07 on a repeat; 600: 3.13
+ * against 3.44, and 4.30 against 4.05; 800: 3.24 against 3.60; 1,000: 3.23 against 3.64. The crossover is between 400 and
+ * 600 meshes within that noise, so the floor stays at 1,000 meshes, where the module won. Warm (operation 6 run): one mesh
+ * 0.06 ms against 0.39 first, 1,000 meshes 1.49 against 3.64; warm per call 2.2 µs against 2.9 at one mesh, 0.07 ms
+ * against 0.14 at 100.
  *
  * Once operation 6 has run on the module (`wasm.warm(6)`: the editor warms gltf.wasm when the File menu's Export submenu
  * opens or an export starts, or after a .glb was opened, web/src/app/formatWarm.ts) its code is compiled, and every scene

@@ -257,10 +257,12 @@ struct Texture {
 
 struct Part {
     name: String,
-    faces: Vec<Vec<f64>>,
+    /// nine numbers a face: its three corners' x, y, z
+    faces: Vec<f64>,
     material: Option<String>,
     texture: Option<i64>,
-    uvs: Option<Vec<Vec<f64>>>,
+    /// six numbers a face: its three corners' u, v
+    uvs: Option<Vec<f64>>,
     color: Option<[f64; 3]>,
     opacity: Option<f64>,
 }
@@ -400,6 +402,17 @@ impl State<'_> {
 }
 
 /// read.ts's parse3ds: the file's parts, pictures, views and lights, as the MeshFile's Value.
+/// The id of a name in `names` (added the first time it is seen).
+fn intern(names: &mut Vec<String>, ids: &mut HashMap<String, u32>, name: &str) -> u32 {
+    if let Some(&id) = ids.get(name) {
+        return id;
+    }
+    names.push(name.to_string());
+    let id = names.len() as u32 - 1;
+    ids.insert(name.to_string(), id);
+    id
+}
+
 pub fn parse3ds(bytes: &[u8], files: &[(String, Vec<u8>)]) -> R<Value> {
     let d = Bytes(bytes);
     if bytes.len() < 6 || d.u16(0)? != MAIN {
@@ -566,53 +579,82 @@ pub fn parse3ds(bytes: &[u8], files: &[(String, Vec<u8>)]) -> R<Value> {
                 }
             }
             let nf = (d.u16(fc.body)? as usize).min((fc.end - fc.body - 2) / 8);
-            // each face's material, where a material group names it
-            let mut material: Vec<Option<String>> = vec![None; nf];
+            // each face's material name, as a number: a group's name is interned once and each face carries its id
+            // (faces no group names read the empty name, as the TypeScript's `?? ""` does)
+            let mut names: Vec<String> = Vec::new();
+            let mut name_id: HashMap<String, u32> = HashMap::new();
+            let none_id = intern(&mut names, &mut name_id, "");
+            let mut face_name: Vec<u32> = vec![none_id; nf];
             for g in d.chunks(fc.body + 2 + 8 * nf, fc.end)?.into_iter().filter(|c| c.id == FACE_MATERIAL) {
                 let (text, at) = d.cstring(g.body, g.end)?;
                 if at + 2 > g.end {
                     continue;
                 }
                 let n = (d.u16(at)? as usize).min((g.end - at - 2) / 2);
+                let id = intern(&mut names, &mut name_id, &text);
                 for k in 0..n {
                     let f = d.u16(at + 2 + 2 * k)? as usize;
                     if f < nf {
-                        material[f] = Some(text.clone());
+                        face_name[f] = id;
                     }
                 }
             }
+            // what each name's faces need of its material: the materials do not change while the faces are read
+            let name_info: Vec<(Option<MatInfo>, bool)> = names
+                .iter()
+                .map(|n| {
+                    let mid = st.material_ids.get(n).copied();
+                    let info = mid.map(|i| {
+                        let m = &st.mats[i];
+                        MatInfo { has_map: m.map.is_some(), colour: m.colour, opacity: m.opacity, uv: m.uv.unwrap_or(Uv { su: 1.0, sv: 1.0, ou: 0.0, ov: 0.0 }) }
+                    });
+                    // the material's name as the file gives it, for a face that names a material the file declares
+                    (info, !n.is_empty() && mid.is_some())
+                })
+                .collect();
+            // the picture each name maps, made the first time one of its faces asks (texture_for caches it too)
+            let mut name_texture: Vec<Option<i64>> = vec![None; names.len()];
             let mut by_key: Vec<Part> = Vec::new();
-            let mut key_at: HashMap<String, usize> = HashMap::new();
-            for (f, mat_of_face) in material.iter().enumerate() {
+            // the part of each (name, texture) pair, in the order the parts are made
+            let mut key_at: HashMap<(u32, i64), usize> = HashMap::new();
+            for f in 0..nf {
                 let at = fc.body + 2 + 8 * f;
                 let (a, b, c) = (d.u16(at)? as usize, d.u16(at + 2)? as usize, d.u16(at + 4)? as usize);
                 if a >= nv || b >= nv || c >= nv || a == b || b == c || a == c {
                     st.count("bad face");
                     continue;
                 }
-                let mat_name = mat_of_face.clone().unwrap_or_default();
-                let mid = st.material_ids.get(&mat_name).copied();
-                let info = mid.map(|i| {
-                    let m = &st.mats[i];
-                    MatInfo { has_map: m.map.is_some(), colour: m.colour, opacity: m.opacity, uv: m.uv.unwrap_or(Uv { su: 1.0, sv: 1.0, ou: 0.0, ov: 0.0 }) }
-                });
+                let id = face_name[f];
+                let (info, named) = name_info[id as usize];
                 // the face is textured when its material maps a picture and its corners have coordinates
                 let has_uv = nuv > 0 && a < nuv && b < nuv && c < nuv;
                 let mut texture: i64 = -1;
                 if info.is_some_and(|m| m.has_map) {
                     if has_uv {
-                        texture = st.texture_for(&mat_name);
+                        texture = match name_texture[id as usize] {
+                            Some(t) => t,
+                            None => {
+                                let t = st.texture_for(&names[id as usize]);
+                                name_texture[id as usize] = Some(t);
+                                t
+                            }
+                        };
                     } else {
                         st.plain_faces += 1;
                     }
                 }
-                let key = format!("{mat_name}\u{1}{texture}");
-                let idx = match key_at.get(&key).copied() {
+                let idx = match key_at.get(&(id, texture)).copied() {
                     Some(i) => i,
                     None => {
-                        // the material's name as the file gives it, for a face that names a material the file declares
-                        let named = !mat_name.is_empty() && mid.is_some();
-                        let mut part = Part { name: name.clone(), faces: Vec::new(), material: if named { Some(mat_name.clone()) } else { None }, texture: None, uvs: None, color: None, opacity: None };
+                        let mut part = Part {
+                            name: name.clone(),
+                            faces: Vec::new(),
+                            material: if named { Some(names[id as usize].clone()) } else { None },
+                            texture: None,
+                            uvs: None,
+                            color: None,
+                            opacity: None,
+                        };
                         if texture >= 0 {
                             part.texture = Some(texture);
                             part.uvs = Some(Vec::new());
@@ -625,19 +667,19 @@ pub fn parse3ds(bytes: &[u8], files: &[(String, Vec<u8>)]) -> R<Value> {
                             }
                         }
                         by_key.push(part);
-                        key_at.insert(key, by_key.len() - 1);
+                        key_at.insert((id, texture), by_key.len() - 1);
                         by_key.len() - 1
                     }
                 };
                 let part = &mut by_key[idx];
-                part.faces.push(vec![
+                part.faces.extend_from_slice(&[
                     p[3 * a], p[3 * a + 1], p[3 * a + 2], p[3 * b], p[3 * b + 1], p[3 * b + 2], p[3 * c], p[3 * c + 1], p[3 * c + 2],
                 ]);
                 if let Some(uvs) = part.uvs.as_mut() {
                     let t = info.map_or(Uv { su: 1.0, sv: 1.0, ou: 0.0, ov: 0.0 }, |m| m.uv);
                     let corner = |i: usize| [uv[2 * i] * t.su + t.ou, uv[2 * i + 1] * t.sv + t.ov];
                     let (ca, cb, cc) = (corner(a), corner(b), corner(c));
-                    uvs.push(vec![ca[0], ca[1], cb[0], cb[1], cc[0], cc[1]]);
+                    uvs.extend_from_slice(&[ca[0], ca[1], cb[0], cb[1], cc[0], cc[1]]);
                 }
             }
             parts.extend(by_key);
@@ -653,7 +695,7 @@ pub fn parse3ds(bytes: &[u8], files: &[(String, Vec<u8>)]) -> R<Value> {
         ));
     }
 
-    let parts_value = Value::Arr(parts.iter().map(part_value).collect());
+    let parts_value = Value::Arr(parts.into_iter().map(part_value).collect());
     let skipped = Value::Obj(st.skipped.iter().map(|(k, n)| (k.to_string().into(), Value::Num(*n))).collect());
     let mut out = Obj::new().set("parts", parts_value).set("skipped", skipped);
     if !st.textures.is_empty() {
@@ -678,12 +720,12 @@ pub fn parse3ds(bytes: &[u8], files: &[(String, Vec<u8>)]) -> R<Value> {
     Ok(out.into())
 }
 
-fn part_value(p: &Part) -> Value {
-    let faces = Value::Arr(p.faces.iter().map(|f| Value::Nums(f.clone())).collect());
+fn part_value(p: Part) -> Value {
+    let faces = Value::Arr(p.faces.chunks_exact(9).map(|f| Value::Nums(f.to_vec())).collect());
     let mut o = Obj::new().set("name", p.name.as_str()).set("faces", faces);
-    o = o.set_opt("material", p.material.clone());
+    o = o.set_opt("material", p.material);
     o = o.set_opt("texture", p.texture.map(|t| t as f64));
-    o = o.set_opt("uvs", p.uvs.as_ref().map(|u| Value::Arr(u.iter().map(|x| Value::Nums(x.clone())).collect())));
+    o = o.set_opt("uvs", p.uvs.map(|u| Value::Arr(u.chunks_exact(6).map(|x| Value::Nums(x.to_vec())).collect())));
     o = o.set_opt("color", p.color.map(rgb));
     o = o.set_opt("opacity", p.opacity);
     o.into()

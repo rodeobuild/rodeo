@@ -277,9 +277,12 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       const square = w ? Math.atan2(w.end.y - w.start.y, w.end.x - w.start.x) : undefined;
       const like = variants.filter((v) => v.shape === shape && v.areas.every((x, k) => Math.abs(x - areas[k]) <= ALIKE * Math.sqrt(x) + 1));
       let found = false;
+      // the element's own frame is the first one framesOf gives: its corners are worked out once
+      let ownCorners: ReturnType<typeof cornersOf> | null = null;
       if (like.length)
         for (const turned of framesOf(own, square)) {
-          const { frame, corners } = cornersOf(item.bodies, turned);
+          const got = !turned.mirror && turned.turn === own.turn ? (ownCorners ??= cornersOf(item.bodies, own)) : cornersOf(item.bodies, turned);
+          const { frame, corners } = got;
           const same = like.find((v) => alikeCorners(v.corners, corners));
           if (same) {
             same.members.push({ item, frame });
@@ -288,7 +291,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
           }
         }
       if (!found) {
-        const { frame, corners } = cornersOf(item.bodies, own);
+        const { frame, corners } = ownCorners ?? cornersOf(item.bodies, own);
         variants.push({ bodies: ownBodies(item.bodies, frame), shape, areas, corners, members: [{ item, frame }] });
       }
     }
@@ -573,30 +576,54 @@ const ALIKE = 1;
 function cornersOf(bodies: readonly Body[], frame: Frame): { frame: Frame; corners: number[][] } {
   const { at, turn, mirror } = frame;
   const [c, n, m] = [Math.cos(turn), Math.sin(turn), mirror ? -1 : 1];
-  const lo = [Infinity, Infinity, Infinity];
-  const own = bodies.map((b) => {
+  // the box's least corner, each axis by Math.min over every point (as it was, a number per axis)
+  let [lo0, lo1, lo2] = [Infinity, Infinity, Infinity];
+  const own: number[][] = [];
+  for (const b of bodies) {
     const out: number[] = [];
     for (const f of b.faces)
       for (let k = 0; k + 2 < f.length; k += 3) {
-        const [dx, dy] = [f[k] - at.x, f[k + 1] - at.y];
-        const p = [m * (dx * c + dy * n), dy * c - dx * n, f[k + 2] - at.z];
-        p.forEach((v, i) => (lo[i] = Math.min(lo[i], v)));
-        out.push(...p);
+        const dx = f[k] - at.x;
+        const dy = f[k + 1] - at.y;
+        const x = m * (dx * c + dy * n);
+        const y = dy * c - dx * n;
+        const z = f[k + 2] - at.z;
+        lo0 = Math.min(lo0, x);
+        lo1 = Math.min(lo1, y);
+        lo2 = Math.min(lo2, z);
+        out.push(x, y, z);
       }
-    return out;
-  });
-  const corners = own.map((pts) => {
-    const unique = new Map<string, number[]>();
+    own.push(out);
+  }
+  const corners: number[][] = [];
+  for (const pts of own) {
+    // unique by the rounded corner (a later point with the same rounding replaces the value, the first keeps its place)
+    const slot = new Map<string, number>();
+    const vals: number[] = [];
     for (let k = 0; k < pts.length; k += 3) {
-      const p = [pts[k] - lo[0], pts[k + 1] - lo[1], pts[k + 2] - lo[2]];
-      unique.set(p.map(Math.round).join(","), p);
+      const x = pts[k] - lo0;
+      const y = pts[k + 1] - lo1;
+      const z = pts[k + 2] - lo2;
+      const key = `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
+      const i = slot.get(key);
+      if (i === undefined) {
+        slot.set(key, vals.length);
+        vals.push(x, y, z);
+      } else {
+        vals[i] = x;
+        vals[i + 1] = y;
+        vals[i + 2] = z;
+      }
     }
-    return [...unique]
-      .sort(([, a], [, b]) => Math.round(a[0]) - Math.round(b[0]) || Math.round(a[1]) - Math.round(b[1]) || Math.round(a[2]) - Math.round(b[2]))
-      .flatMap(([, p]) => p);
-  });
+    const order: number[] = [];
+    for (let i = 0; i < vals.length; i += 3) order.push(i);
+    order.sort((p, q) => Math.round(vals[p]) - Math.round(vals[q]) || Math.round(vals[p + 1]) - Math.round(vals[q + 1]) || Math.round(vals[p + 2]) - Math.round(vals[q + 2]));
+    const flat: number[] = [];
+    for (const i of order) flat.push(vals[i], vals[i + 1], vals[i + 2]);
+    corners.push(flat);
+  }
   // the box's corner, back in the world: the element's own x (backwards when mirrored) and y turned
-  const origin = { x: at.x + m * lo[0] * c - lo[1] * n, y: at.y + m * lo[0] * n + lo[1] * c, z: at.z + lo[2] };
+  const origin = { x: at.x + m * lo0 * c - lo1 * n, y: at.y + m * lo0 * n + lo1 * c, z: at.z + lo2 };
   return { frame: { at: origin, turn, mirror }, corners };
 }
 

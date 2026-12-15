@@ -7,8 +7,8 @@
 // a function that has run a while, in the background, and keeps it with the compiled module); then once more here in an
 // idle moment (0.7 to 1.1 ms: the engine's wrappers, wasm.ts's coders and the package's own TypeScript around the call),
 // and marks the module hot (WasmSlot.hot). The package's gate then sends small inputs to the module too (WasmSlot.warm
-// and hot: every size for KML and shapefiles, from 4 KB of entities for DXF, glTF every scene with a mesh, PLY binary from
-// 90 numbers and text from 180, GeoJSON from 2,000 characters instead of 600,000). Measured in Chromium 156 (2026-12-14, a fresh
+// and hot: every size for KML and shapefiles, from 4 KB of entities for DXF, glTF every scene with a mesh, PLY binary and
+// text from 27 numbers (2026-12-15), GeoJSON from 2,000 characters instead of 600,000). Measured in Chromium 156 (2026-12-14, a fresh
 // browser a sample): a one-line DXF 0.09 ms warmed against 4.96 cold and the TypeScript's 1.16; one KML triangle 0.07
 // against 1.57 and 0.20. In Node (fresh processes): GeoJSON's 10 features 0.25 ms warmed against 0.89 cold and read.ts's
 // 0.92 (geojsonRoute.check.ts); glTF's one small mesh 0.20 ms warmed against 2.0 cold and the TypeScript's 0.36
@@ -65,8 +65,10 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   rvt: () => import("@rodeo.build/rvt/warm"),
   // the IFC writer (its warm-up: write.ts)
   ifc: () => import("@rodeo.build/ifc/write"),
+  // the SketchUp writer (its warm-up: write.ts; the 2017 export takes the module only once warm)
+  skp: () => import("@rodeo.build/skp"),
   worksheet: () => import("@rodeo.build/worksheet"),
-  // the GDTF file writer (its warm-up: write.ts; the MVR export's gdtfFile, not the reader, which is not warmed)
+  // the GDTF file writer and reader (their warm-up: write.ts; the MVR export's gdtfFile, and parseGdtf once warm)
   gdtf: () => import("@rodeo.build/gdtf"),
 };
 

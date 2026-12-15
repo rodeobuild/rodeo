@@ -39,6 +39,9 @@ const MODULE = await WebAssembly.compile(readFileSync(MODULE_PATH));
 /** First calls: this many fresh processes a side, the median kept. */
 const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
 const ONLY = process.env.GLTF_ROUTE_ONLY;
+// the default run keeps to 120 s on a busy machine: every fourth public sample and the made-up scenes marked in MADE;
+// GLTF_ROUTE_FULL=1 runs every sample and every scene
+const FULL = process.env.GLTF_ROUTE_FULL === "1";
 
 let failures = 0;
 const fail = (what: string): void => {
@@ -192,7 +195,7 @@ async function time(name: string, spec: SceneSpec): Promise<void> {
 const walk = (d: string): string[] => readdirSync(d).sort().flatMap((n) => (statSync(join(d, n)).isDirectory() ? walk(join(d, n)) : /\.vwx$/i.test(n) ? [join(d, n)] : []));
 let samples: string[] = [];
 try {
-  samples = walk(ROOT);
+  samples = walk(ROOT).filter((_, i) => FULL || i % 4 === 0);
 } catch {
   console.log(`(no public samples in ${ROOT})`);
 }
@@ -208,7 +211,7 @@ for (const file of samples) {
 
 // made-up scenes: 1 to 10,000 small meshes (a triangle, four), meshes of 1,024 to 8,192 numbers (among them the shapes
 // that lose the unwarmed first call in Chromium: 10 of 2,048 and 4,096, 100 of 1,024 and 3,000), and a few big scenes
-const MADE: [number, number][] = [
+const MADE_ALL: [number, number][] = [
   [1, 9], [10, 9], [100, 9], [300, 9], [500, 9], [1000, 9], [10_000, 9],
   [1, 36], [10, 36], [100, 36], [500, 36], [10_000, 36],
   [1, 1024], [3, 1024], [10, 1024], [100, 1024],
@@ -217,6 +220,10 @@ const MADE: [number, number][] = [
   [3, 8192], [100, 8192], [1000, 4096],
   [2, 500_000], [10, 300_000], [4, 2_500_000],
 ];
+// the default run's scenes: the first call's edges (one mesh, 1,000 of 9 numbers, the shapes that lose unwarmed and the
+// ones that win), the rest with GLTF_ROUTE_FULL=1
+const MADE_DEFAULT = new Set(["1,9", "1000,9", "10,1024", "10,2048", "10,4096", "100,3000", "1,409600", "10,300000", "3,8192"]);
+const MADE = FULL ? MADE_ALL : MADE_ALL.filter(([m, p]) => MADE_DEFAULT.has(`${m},${p}`));
 for (const [meshes, perMesh] of MADE) await time(`made-up ${meshes.toLocaleString("en")} meshes of ${perMesh.toLocaleString("en")} numbers`, { meshes, perMesh });
 rmSync(SCRATCH, { recursive: true, force: true });
 

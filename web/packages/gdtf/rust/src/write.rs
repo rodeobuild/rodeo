@@ -7,6 +7,7 @@
 //! 5 plainName(name) → text.
 
 use rodeo_codecs::zip::zip_files;
+use std::fmt::Write;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{js, Value};
 
@@ -192,23 +193,43 @@ fn geometries_xml(t: &Ty, m: &Models) -> String {
     format!("<Geometries><Geometry Name=\"Body\" Model=\"Body\" Position=\"{}\">{}</Geometry></Geometries>", down(b[2] / 2.0), beam_xml(t, m.beam_z))
 }
 
-/// One DMX channel of the mode: 8 bits at `offset`, its one logical channel and function over the whole range.
-fn channel_xml(offset: usize, attribute: &str, geometry: &str, master: &str) -> String {
-    format!(
-        "<DMXChannel DMXBreak=\"1\" Offset=\"{offset}\" InitialFunction=\"{geometry}_{attribute}.{attribute}.{attribute}\" Highlight=\"None\" Geometry=\"{geometry}\"><LogicalChannel Attribute=\"{attribute}\" Snap=\"No\" Master=\"{master}\" MibFade=\"0\" DMXChangeTimeLimit=\"0\"><ChannelFunction Name=\"{attribute}\" Attribute=\"{attribute}\" OriginalAttribute=\"\" DMXFrom=\"0/1\" Default=\"0/1\" PhysicalFrom=\"0\" PhysicalTo=\"1\" RealFade=\"0\" RealAcceleration=\"0\"/></LogicalChannel></DMXChannel>"
-    )
+/// One DMX channel of the mode, written onto `out`: 8 bits at `offset`, its one logical channel and function over the
+/// whole range (the text of the TypeScript's channelXml, with no String of its own per channel).
+fn channel_into(out: &mut String, offset: usize, attribute: &str, geometry: &str, master: &str) {
+    out.push_str("<DMXChannel DMXBreak=\"1\" Offset=\"");
+    let _ = write!(out, "{offset}");
+    out.push_str("\" InitialFunction=\"");
+    out.push_str(geometry);
+    out.push('_');
+    out.push_str(attribute);
+    out.push('.');
+    out.push_str(attribute);
+    out.push('.');
+    out.push_str(attribute);
+    out.push_str("\" Highlight=\"None\" Geometry=\"");
+    out.push_str(geometry);
+    out.push_str("\"><LogicalChannel Attribute=\"");
+    out.push_str(attribute);
+    out.push_str("\" Snap=\"No\" Master=\"");
+    out.push_str(master);
+    out.push_str("\" MibFade=\"0\" DMXChangeTimeLimit=\"0\"><ChannelFunction Name=\"");
+    out.push_str(attribute);
+    out.push_str("\" Attribute=\"");
+    out.push_str(attribute);
+    out.push_str("\" OriginalAttribute=\"\" DMXFrom=\"0/1\" Default=\"0/1\" PhysicalFrom=\"0\" PhysicalTo=\"1\" RealFade=\"0\" RealAcceleration=\"0\"/></LogicalChannel></DMXChannel>");
 }
 
-/// The attribute each channel of the mode drives: the dimmer first, then Control1, Control2 ... (`attributesOf`).
-fn attributes_of(footprint: f64) -> R<Vec<String>> {
+/// How many attributes the mode has, the dimmer first, then Control1, Control2 ... (`attributesOf`'s count).
+fn attribute_count(footprint: f64) -> R<usize> {
     if !footprint.is_finite() {
         return Err(to_typescript("a footprint the module does not carry"));
     }
     let n = js::max(1.0, footprint.floor());
     // Array.from({ length: n }) counts NaN as nothing
-    let n = if n.is_nan() { 0 } else { n as usize };
-    Ok((0..n).map(|i| if i == 0 { "Dimmer".to_string() } else { format!("Control{i}") }).collect())
+    Ok(if n.is_nan() { 0 } else { n as usize })
 }
+
+
 
 /// The plain name GDTF's Name type takes (`plainName` in write.ts): a degree sign as "deg", dashes as "-", the other
 /// characters outside its set dropped, the spaces run together and trimmed, "Instrument" for none.
@@ -229,21 +250,15 @@ pub fn plain_name(name: &str) -> String {
 
 /// The description.xml of a GDTF for the type; `date` is the revision's (`gdtfXml` in write.ts).
 pub fn gdtf_xml(t: &Ty, date: &str) -> R<String> {
-    let attributes = attributes_of(t.footprint)?;
-    let controls: &[String] = if attributes.len() > 1 { &attributes[1..] } else { &[] };
+    let n = attribute_count(t.footprint)?;
     let m = models_xml(t);
     let top = m.top;
-    let channels: String = attributes
-        .iter()
-        .enumerate()
-        .map(|(i, a)| if a == "Dimmer" { channel_xml(i + 1, a, "Beam", "Grand") } else { channel_xml(i + 1, a, top, "None") })
-        .collect();
     let mut attribute_defs = String::from("<Attribute Name=\"Dimmer\" Pretty=\"Dim\" Feature=\"Dimmer.Dimmer\" PhysicalUnit=\"LuminousIntensity\"/>");
-    for (i, a) in controls.iter().enumerate() {
-        attribute_defs.push_str(&format!("<Attribute Name=\"{a}\" Pretty=\"Ctrl{}\" Feature=\"Control.Control\" PhysicalUnit=\"None\"/>", i + 1));
+    for i in 1..n {
+        let _ = write!(attribute_defs, "<Attribute Name=\"Control{i}\" Pretty=\"Ctrl{i}\" Feature=\"Control.Control\" PhysicalUnit=\"None\"/>");
     }
     let mut features = String::from("<FeatureGroup Name=\"Dimmer\" Pretty=\"Dimmer\"><Feature Name=\"Dimmer\"/></FeatureGroup>");
-    if !controls.is_empty() {
+    if n > 1 {
         features.push_str("<FeatureGroup Name=\"Control\" Pretty=\"Control\"><Feature Name=\"Control\"/></FeatureGroup>");
     }
     let description = format!(
@@ -252,36 +267,65 @@ pub fn gdtf_xml(t: &Ty, date: &str) -> R<String> {
     );
     let short = if t.key.is_empty() { t.name } else { t.key };
     let mode_channels = js::max(1.0, t.footprint.floor());
-    let lines = [
-        "<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>".to_string(),
-        "<GDTF DataVersion=\"1.2\">".to_string(),
-        format!(
-            "<FixtureType Name=\"{}\" ShortName=\"{}\" LongName=\"{}\" Manufacturer=\"Rodeo\" Description=\"{}\" FixtureTypeID=\"{}\" Thumbnail=\"\" ThumbnailOffsetX=\"0\" ThumbnailOffsetY=\"0\" RefFT=\"\" CanHaveChildren=\"Yes\">",
-            esc(&plain_name(t.name)),
-            esc(&plain_name(short)),
-            esc(t.name),
-            esc(&description),
-            uuid_for(t.uuid_key)
-        ),
-        format!("<AttributeDefinitions><ActivationGroups/><FeatureGroups>{features}</FeatureGroups><Attributes>{attribute_defs}</Attributes></AttributeDefinitions>"),
-        "<Wheels/>".to_string(),
-        format!(
-            "<PhysicalDescriptions><Emitters/><Filters/><ColorSpace Mode=\"sRGB\"/><AdditionalColorSpaces/><Gamuts/><DMXProfiles/><CRIs/><Connectors/><Properties><OperatingTemperature Low=\"0\" High=\"40\"/><Weight Value=\"{}\"/><LegHeight Value=\"0\"/></Properties></PhysicalDescriptions>",
-            num(t.weight_kg)
-        ),
-        format!("<Models>{}</Models>", m.xml),
-        geometries_xml(t, &m),
-        format!(
-            "<DMXModes><DMXMode Name=\"Default\" Description=\"{} channels\" Geometry=\"{top}\"><DMXChannels>{channels}</DMXChannels><Relations/><FTMacros/></DMXMode></DMXModes>",
-            js::num_to_string(mode_channels)
-        ),
-        format!("<Revisions><Revision Text=\"Written by Rodeo\" Date=\"{}\" UserID=\"0\" ModifiedBy=\"Rodeo\"/></Revisions>", esc(date)),
-        "<FTPresets/><Protocols/>".to_string(),
-        "</FixtureType>".to_string(),
-        "</GDTF>".to_string(),
-        String::new(),
-    ];
-    Ok(lines.join("\n"))
+
+    // the lines in order, each ended with a newline: the TypeScript joins its lines with "\n" and ends with an empty one,
+    // so the text ends with one newline. The channels are written straight into the text, not into a String of their own.
+    let mut out = String::with_capacity(js::min(n as f64, 1.0e6) as usize * 430 + 2048);
+    out.push_str("<?xml version=\"1.0\" encoding=\"UTF-8\" standalone=\"no\"?>\n");
+    out.push_str("<GDTF DataVersion=\"1.2\">\n");
+    out.push_str("<FixtureType Name=\"");
+    out.push_str(&esc(&plain_name(t.name)));
+    out.push_str("\" ShortName=\"");
+    out.push_str(&esc(&plain_name(short)));
+    out.push_str("\" LongName=\"");
+    out.push_str(&esc(t.name));
+    out.push_str("\" Manufacturer=\"Rodeo\" Description=\"");
+    out.push_str(&esc(&description));
+    out.push_str("\" FixtureTypeID=\"");
+    out.push_str(&uuid_for(t.uuid_key));
+    out.push_str("\" Thumbnail=\"\" ThumbnailOffsetX=\"0\" ThumbnailOffsetY=\"0\" RefFT=\"\" CanHaveChildren=\"Yes\">\n");
+    out.push_str("<AttributeDefinitions><ActivationGroups/><FeatureGroups>");
+    out.push_str(&features);
+    out.push_str("</FeatureGroups><Attributes>");
+    out.push_str(&attribute_defs);
+    out.push_str("</Attributes></AttributeDefinitions>\n");
+    out.push_str("<Wheels/>\n");
+    out.push_str("<PhysicalDescriptions><Emitters/><Filters/><ColorSpace Mode=\"sRGB\"/><AdditionalColorSpaces/><Gamuts/><DMXProfiles/><CRIs/><Connectors/><Properties><OperatingTemperature Low=\"0\" High=\"40\"/><Weight Value=\"");
+    out.push_str(&num(t.weight_kg));
+    out.push_str("\"/><LegHeight Value=\"0\"/></Properties></PhysicalDescriptions>\n");
+    out.push_str("<Models>");
+    out.push_str(&m.xml);
+    out.push_str("</Models>\n");
+    out.push_str(&geometries_xml(t, &m));
+    out.push('\n');
+    out.push_str("<DMXModes><DMXMode Name=\"Default\" Description=\"");
+    out.push_str(&js::num_to_string(mode_channels));
+    out.push_str(" channels\" Geometry=\"");
+    out.push_str(top);
+    out.push_str("\"><DMXChannels>");
+    // the channels, the dimmer first (Beam and Grand), then each control on the top part (None)
+    let mut name = String::new();
+    for i in 0..n {
+        name.clear();
+        if i == 0 {
+            name.push_str("Dimmer");
+        } else {
+            let _ = write!(name, "Control{i}");
+        }
+        if name == "Dimmer" {
+            channel_into(&mut out, i + 1, &name, "Beam", "Grand");
+        } else {
+            channel_into(&mut out, i + 1, &name, top, "None");
+        }
+    }
+    out.push_str("</DMXChannels><Relations/><FTMacros/></DMXMode></DMXModes>\n");
+    out.push_str("<Revisions><Revision Text=\"Written by Rodeo\" Date=\"");
+    out.push_str(&esc(date));
+    out.push_str("\" UserID=\"0\" ModifiedBy=\"Rodeo\"/></Revisions>\n");
+    out.push_str("<FTPresets/><Protocols/>\n");
+    out.push_str("</FixtureType>\n");
+    out.push_str("</GDTF>\n");
+    Ok(out)
 }
 
 /// A GDTF date for a moment in milliseconds: its UTC time to the second, as 2026-12-06T12:00:00 (`gdtfDate` in write.ts,

@@ -2680,7 +2680,8 @@ export class Session implements EditSession {
       const p = this.plan();
       p.insert(slot, [d, term]);
       const id = recOfData(d).guid;
-      this.commit(p, "objects", [id]);
+      // a new object: no object of the drawing has its id, so the commit needn't look it up (insideSymbol)
+      this.commit(p, "objects", [id], true);
       // its parameters: the format's defaults, with the values given
       const q = this.plan();
       const body = encodeRecord(defaults.data, fmt, fmt.fields.map((f, i) => (Object.hasOwn(values, f.name) ? values[f.name] : was[i].value))).subarray(0x50);
@@ -2817,7 +2818,7 @@ export class Session implements EditSession {
       const p = this.plan();
       // the 84-byte record that marks a path group: a header and its tag, as stored
       this.addAux(p, this.object(group), this.newAux(AUX_RECORD, new Uint8Array([0x67, 0x74, 0x61, 0x70])));
-      this.commit(p, "objects", [group]);
+      this.commit(p, "objects", [group], true);
       // in with what it holds already, all of which stays
       this.setPluginDrawing(id, [group], Number.MAX_SAFE_INTEGER);
     });
@@ -7263,7 +7264,12 @@ export class Session implements EditSession {
     for (const layer of this.doc.layerRecs) {
       for (const r of objectWalk(layer)) {
         // one with a record attached would pass it on to the new group
-        if (r.type === 11 && r.children.at(-1)?.type === 0 && (!best || auxCount(r) < auxCount(best)) && !r.children.slice(0, auxCount(r)).some((c) => c.type === RECORD)) best = r;
+        if (r.type === 11 && r.children.at(-1)?.type === 0 && (!best || auxCount(r) < auxCount(best)) && !r.children.slice(0, auxCount(r)).some((c) => c.type === RECORD)) {
+          best = r;
+          // no group has fewer aux records than none, and the first with none is the one the walk keeps: stop there
+          // (a drawing of a million records is walked whole otherwise, for every group a change makes)
+          if (auxCount(r) === 0) return this.shellOf(r);
+        }
       }
     }
     if (!best) return builtinTemplates().get(11)!;
@@ -7280,7 +7286,7 @@ export class Session implements EditSession {
     }
     const p = this.plan();
     const id = this.groupIn(p, ids);
-    this.commit(p, "objects", [id]);
+    this.commit(p, "objects", [id], true);
     return id;
   }
 

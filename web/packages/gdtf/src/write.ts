@@ -209,13 +209,22 @@ function gdtfXmlTs(t: GdtfType, date: string): string {
 export const GDTF_FILE_MIN_CHANNELS = 64;
 
 // the module's warm-up (format's WasmSlot.warmWith): a made-up type's file, its plan and the op run here (warmHere), so
-// the module's code for op 3 is compiled before a user's export waits on it
+// the module's code for op 3 is compiled before a user's export waits on it, and op 0 (parseGdtf, the reader) runs on the
+// file just written, so its code is compiled before a user's import waits on it (index.ts's parseGdtf routes once warm)
 const WARM_TYPE: GdtfType = { name: "Warm", key: "", glyph: "par", footprint: 1, watts: 100, weightKg: 1, beamDeg: 20, fieldDeg: 30, lumens: 1000 };
+/** The made-up file the reader's warm-up reads: WARM_TYPE's description in a zip (the TypeScript writes it). */
+function warmFile(): Uint8Array {
+  return zipFiles([["description.xml", new TextEncoder().encode(gdtfXmlTs(WARM_TYPE, "2026-12-15T12:00:00"))]]);
+}
 wasm.warmWith(
-  () => [[3, [gdtfPlan(WARM_TYPE), "2026-12-15T12:00:00", 0, 0]]],
+  () => [
+    [3, [gdtfPlan(WARM_TYPE), "2026-12-15T12:00:00", 0, 0]],
+    [0, [warmFile()]],
+  ],
   () => {
     gdtfFile(WARM_TYPE, "2026-12-15T12:00:00");
     wasm.call(3, [gdtfPlan(WARM_TYPE), "2026-12-15T12:00:00", 0, 0]);
+    wasm.call(0, [warmFile()]);
   },
 );
 
