@@ -64,8 +64,13 @@ export function viewportNamesTaken(doc: VwxDocument): Set<string> {
 
 /** A new viewport's classes: None's visibility and every class not visible, as they are. */
 export function viewportClasses(doc: VwxDocument): NewViewport["classes"] {
-  const none = doc.classes().find((c) => c.name === "None");
-  const others = doc.classes().filter((c) => c.visibility !== "visible" && c !== none);
+  return viewportClassesOf(doc.classes());
+}
+
+/** viewportClasses of a document's classes already read (a caller making many viewports reads them once). */
+export function viewportClassesOf(all: ReturnType<VwxDocument["classes"]>): NewViewport["classes"] {
+  const none = all.find((c) => c.name === "None");
+  const others = all.filter((c) => c.visibility !== "visible" && c !== none);
   return [...(none ? [{ index: none.index, visibility: none.visibility }] : []), ...others.map((c) => ({ index: c.index, visibility: c.visibility }))];
 }
 
