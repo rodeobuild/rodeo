@@ -269,10 +269,33 @@ pub fn read_container(data: &[u8]) -> Result<Value, String> {
         .into())
 }
 
+/// The decoded size of the chunks from `body` on, read from their headers (no decoding), as room for read_chunks' stream:
+/// grown by pushes instead, the stream's doubling held its old and new copies at once (omar's .vwx open peaked at 1,599
+/// MB). A block past MAX_BLOCK or a header that does not read ends the count (read_chunks reports those). The count is at
+/// most 32 times the input, the most snappy expands it, so a corrupt header asks for no more room than that.
+fn decoded_total(data: &[u8], body: usize) -> usize {
+    let mut pos = body;
+    let mut total = 0.0f64;
+    while pos + 4 <= data.len() {
+        let csize = u32le(data, pos) as usize;
+        let Ok((size, start)) = snappy::block_length(data, pos + 4) else { break };
+        if size > MAX_BLOCK || start > data.len() {
+            break;
+        }
+        total += size;
+        let next = pos.saturating_add(4).saturating_add(csize);
+        if next <= pos || next > data.len() {
+            break;
+        }
+        pos = next;
+    }
+    (total as usize).min(data.len().saturating_mul(32))
+}
+
 /// The chunks from `body` to the end of `data`, decoded whole (no clipping: a block reads on past its own size field,
 /// as the TypeScript's decompress does, and the end it reaches must be the chunk's). Returns the stream and the count.
 fn read_chunks(data: &[u8], body: usize) -> Result<(Vec<u8>, usize), ()> {
-    let mut raw: Vec<u8> = Vec::new();
+    let mut raw: Vec<u8> = Vec::with_capacity(decoded_total(data, body));
     let mut pos = body;
     let mut chunks = 0usize;
     while pos < data.len() {
