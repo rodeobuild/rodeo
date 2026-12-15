@@ -35,7 +35,7 @@ function throwsWith(f: () => unknown, text: string): boolean {
 }
 
 /** Every face of a parsed file, in part order. */
-const facesOf = (file: MeshModel): number[][] => file.parts.flatMap((p) => p.faces);
+const facesOfFile = (file: MeshModel): number[][] => file.parts.flatMap((p) => facesOf(p));
 
 /** Corners in millimetres to a hundredth, as a string to compare by. */
 const keyOf = (f: ArrayLike<number>): string => Array.from(f, (v) => Math.round(v * 100)).join(" ");
@@ -195,18 +195,18 @@ const back = parsePly(bytes, "square");
 const modelKeys = model.layers.flatMap((l) => l.objects.flatMap((o) => o.pieces.flatMap((p) => triangleKeys(p.triangles))));
 check(
   // the file is in metres; the model is in mm
-  JSON.stringify(facesOf(back).map((f) => keyOf(f.map((v) => v * 1000))).sort()) === JSON.stringify(modelKeys.sort()),
+  JSON.stringify(facesOfFile(back).map((f) => keyOf(f.map((v) => v * 1000))).sort()) === JSON.stringify(modelKeys.sort()),
   "round trip: the faces' positions come back as the model's mm, to a hundredth",
 );
 check(
-  JSON.stringify(back.parts.map((p) => [p.name, p.faces.length, p.color && [p.color.r, p.color.g, p.color.b]])) ===
+  JSON.stringify(back.parts.map((p) => [p.name, faceCount(p), p.color && [p.color.r, p.color.g, p.color.b]])) ===
     JSON.stringify([
       ["square 1", 2, [1, 0, 0]],
       ["square 2", 1, [0, 1, 0]],
     ]),
   "round trip: two colour parts, red then green, with their face counts and colours",
 );
-check(back.parts.every((p) => p.faces.every((f) => f.length >= 9)), "round trip: every face has three or more corners");
+check(back.parts.every((p) => facesOf(p).every((f) => f.length >= 9)), "round trip: every face has three or more corners");
 
 // the text form holds the same model: the same header but for its format line, and the same faces and colours read back
 {
@@ -214,9 +214,9 @@ check(back.parts.every((p) => p.faces.every((f) => f.length >= 9)), "round trip:
   check(text.startsWith("ply\nformat ascii 1.0\ncomment Rodeo 3D model, metres, z up\nelement vertex 7\n"), "text form: an ascii 1.0 header, seven vertices");
   check(text.split("\n").filter((l) => /^3 \d+ \d+ \d+$/.test(l)).length === 3 && /^[\x00-\x7f]*$/.test(text), "text form: a line a face, and nothing past ASCII");
   const textBack = parsePly(new TextEncoder().encode(text), "square");
-  check(JSON.stringify(facesOf(textBack)) === JSON.stringify(facesOf(back)), "text form: the faces read back as the binary file's");
+  check(JSON.stringify(facesOfFile(textBack)) === JSON.stringify(facesOfFile(back)), "text form: the faces read back as the binary file's");
   check(
-    JSON.stringify(textBack.parts.map((p) => [p.name, p.faces.length, p.color])) === JSON.stringify(back.parts.map((p) => [p.name, p.faces.length, p.color])),
+    JSON.stringify(textBack.parts.map((p) => [p.name, faceCount(p), p.color])) === JSON.stringify(back.parts.map((p) => [p.name, faceCount(p), p.color])),
     "text form: the parts and colours read back as the binary file's",
   );
   check(JSON.stringify([...exportPly(model, "binary")]) === JSON.stringify([...bytes]), "the default form is binary");
@@ -263,9 +263,9 @@ check(
   hand.parts.length === 2 && hand.parts[0].name === "hand 1" && hand.parts[1].name === "hand 2",
   "ASCII with CRLF line ends and vertex_index: two colour parts, one quad each",
 );
-check(hand.parts.every((p) => p.faces.length === 1 && p.faces[0].length === 12), "ASCII: each quad keeps its four corners");
+check(hand.parts.every((p) => faceCount(p) === 1 && facesOf(p)[0].length === 12), "ASCII: each quad keeps its four corners");
 check(
-  JSON.stringify(hand.parts[1].faces[0]) === JSON.stringify([0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1]) &&
+  JSON.stringify(facesOf(hand.parts[1])[0]) === JSON.stringify([0, 0, 1, 1, 0, 1, 1, 1, 1, 0, 1, 1]) &&
     hand.parts[1].color?.b === 1 &&
     hand.parts[0].color?.r === 1,
   "ASCII: the blue quad's corners and colour, and the red quad's colour, read",
@@ -274,7 +274,7 @@ check(
 const be = parsePly(bigEndianFile(), "bigend");
 check(be.parts.length === 1 && be.parts[0].name === "bigend" && be.parts[0].color === undefined, "big endian binary: one part, no colour");
 check(
-  JSON.stringify(facesOf(be)) === JSON.stringify([
+  JSON.stringify(facesOfFile(be)) === JSON.stringify([
     [0.5, 1.25, -2, 3, 1.25, -2, 3, 4, -2, 0.5, 4, 2],
     [0.5, 1.25, -2, 3, 4, -2, 0.5, 4, 2],
   ]),
@@ -407,7 +407,7 @@ check(
     textured.textures?.length === 1 && textured.textures[0].mime === "image/png" && textured.parts[0].texture === 0,
     "the picture a TextureFile comment names, picked with the file (any case, folder dropped), textures the faces",
   );
-  check(JSON.stringify(textured.parts[0].uvs) === JSON.stringify([[0, 0, 1, 0, 1, 1], [0, 0, 1, 1, 0, 1]]), "each face keeps its texcoord list as its corners' u and v");
+  check(JSON.stringify(uvsOfPart(textured.parts[0])) === JSON.stringify([[0, 0, 1, 0, 1, 1], [0, 0, 1, 1, 0, 1]]), "each face keeps its texcoord list as its corners' u and v");
   const untextured = parsePly(plyText(texLines), "tex");
   check(
     untextured.textures === undefined && untextured.parts[0].texture === undefined && (untextured.warnings ?? []).some((w) => w.includes("pick maps/Brick.PNG")),
@@ -436,7 +436,7 @@ check(
     "vuv",
     new Map([["brick.png", png]]),
   );
-  check(JSON.stringify(vertexUv.parts[0].uvs) === "[[0,0,0.5,0,0.5,0.5]]", "a vertex's s and t are its corner's u and v");
+  check(JSON.stringify(uvsOfPart(vertexUv.parts[0])) === "[[0,0,0.5,0,0.5,0.5]]", "a vertex's s and t are its corner's u and v");
 
   const edges = parsePly(
     plyText([
@@ -493,7 +493,7 @@ const bad = parsePly(
   "bad",
 );
 check(
-  bad.parts.length === 1 && bad.parts[0].faces.length === 1 && JSON.stringify(bad.skipped) === '{"bad face":2}',
+  bad.parts.length === 1 && faceCount(bad.parts[0]) === 1 && JSON.stringify(bad.skipped) === '{"bad face":2}',
   "a face with a missing vertex or a repeated corner is left out as a bad face",
 );
 
@@ -600,6 +600,7 @@ for key, (name, ascii_format, colours) in variants.items():
 with open(folder + "/export.json", "w") as f:
     json.dump(result, f)
 `;
+import { faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 
 /** Runs Blender headless on a script written into `dir`, with `args` after its `--`; returns its output. */
 function runBlender(blender: string, dir: string, name: string, script: string, args: string[]): string {
@@ -702,8 +703,8 @@ function blenderChecks(blender: string): void {
         const f = parsePly(data, key);
         const head = new TextDecoder().decode(data.subarray(0, 300));
         const coloured = key.endsWith("colour");
-        check(facesOf(f).length === exp.polygons, `Blender ${key}: ${exp.polygons} faces read back (${facesOf(f).length})`);
-        const [lo, hi] = boundsOf(facesOf(f));
+        check(facesOfFile(f).length === exp.polygons, `Blender ${key}: ${exp.polygons} faces read back (${facesOfFile(f).length})`);
+        const [lo, hi] = boundsOf(facesOfFile(f));
         check(nearList(lo, exp.bbox[0]) && nearList(hi, exp.bbox[1]), `Blender ${key}: bounds match Blender's`);
         const ascii = key.startsWith("ascii");
         check(
@@ -711,7 +712,7 @@ function blenderChecks(blender: string): void {
           `Blender ${key}: ${ascii ? "ASCII" : "binary"} with ${coloured ? "" : "no "}colours`,
         );
         // the colours are written as bytes, so within one step of 1/255
-        const sphereParts = f.parts.filter((p) => p.color && nearList([p.color.r, p.color.g, p.color.b], sphere, 1 / 255) && p.faces.length === 512);
+        const sphereParts = f.parts.filter((p) => p.color && nearList([p.color.r, p.color.g, p.color.b], sphere, 1 / 255) && faceCount(p) === 512);
         check(
           coloured ? sphereParts.length === 1 && f.parts.length === 2 : f.parts.length === 1 && f.parts[0].color === undefined,
           coloured
