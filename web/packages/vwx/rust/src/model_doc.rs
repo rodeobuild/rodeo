@@ -103,6 +103,11 @@ pub struct DocMemo {
     pub object_ids: std::cell::RefCell<Option<std::rc::Rc<crate::pdf_write::gather::ObjectIds>>>,
     /// what the held DXF export keeps between exports (dxf_held.rs's DxfCache)
     pub dxf: std::cell::OnceCell<std::rc::Rc<crate::dxf_held::DxfCache>>,
+    /// textureUses' counts by texture index (held_reads.rs): the texture dictionaries and the classes naming each texture
+    #[allow(clippy::type_complexity)]
+    pub texture_counts: std::cell::OnceCell<Result<std::collections::HashMap<u64, (f64, f64)>, String>>,
+    /// symbolDefs' rows in the symbol map's order (held_reads.rs)
+    pub symbol_rows: std::cell::OnceCell<Result<std::rc::Rc<Vec<crate::held_reads::SymbolRow>>, String>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.

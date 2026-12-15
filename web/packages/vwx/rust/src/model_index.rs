@@ -316,15 +316,15 @@ fn tick_parts(doc: &Doc<'_, '_>, c: usize, id: &str, info: &Obj, m: &Affine) -> 
 
 /// What a definition gives symbolDrawables: the record, its shape placed, the matrix and the classes of the nested
 /// instances it is placed through (outermost first).
-struct Drawable {
-    rec: usize,
-    shape: Value,
-    m: Affine,
-    within: Vec<f64>,
+pub(crate) struct Drawable {
+    pub(crate) rec: usize,
+    pub(crate) shape: Value,
+    pub(crate) m: Affine,
+    pub(crate) within: Vec<f64>,
 }
 
 /// symbolDrawables: the drawables of definition `sym` under `m`, nested instances expanded.
-fn symbol_drawables(doc: &Doc<'_, '_>, sym: usize, m: Affine, depth: usize) -> R<Vec<Drawable>> {
+pub(crate) fn symbol_drawables(doc: &Doc<'_, '_>, sym: usize, m: Affine, depth: usize) -> R<Vec<Drawable>> {
     let mut found = Vec::new();
     if depth > MAX_SYMBOL_DEPTH {
         return Ok(found);

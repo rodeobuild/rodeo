@@ -1,0 +1,185 @@
+// Model.textureUses, Model.stories, Model.symbolDefs and Model.lights3d routed to vwx.wasm (ops 1124 to 1128, held_reads.rs)
+// against the TypeScript: on every public sample (or every STRIDEth with VWX_STRIDE), and on made-up drawings that hold what
+// the samples may lack (stories with levels and layers, symbols with non-ASCII names, class textures, plain lights, a plug-in
+// light the editor registers, and an edit after each read). For each drawing the module's answer comes from the held copy
+// (built), then the TypeScript's with the copy taken away and its caches cleared; compared with differ. Counts what the module
+// hands over (null from heldFirst: the TypeScript reads them), per read.
+// Run from web/ under t.sh 120: node --expose-gc --import tsx packages/vwx/src/vwxHeldReadsRoute.check.ts </dev/null
+// (VWX_SAMPLES as in vwxWarmRoute.check.ts; VWX_STRIDE keeps every Nth sample, default 1.)
+
+import { readFileSync, readdirSync, statSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { differ } from "@rodeo.build/format";
+import { openVwx } from "./index.ts";
+import { Session } from "./edit.ts";
+import { blankTemplate } from "./blank.ts";
+import { Model } from "./model.ts";
+import { isTextureDict, readTextureParts } from "./texmap.ts";
+import { registerPluginLight } from "./lightingDevice.ts";
+import { wasm } from "./wasm.ts";
+
+const ROOT = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
+const STRIDE = Math.max(1, Number(process.env.VWX_STRIDE ?? 1));
+const TEXTURE_USES = 1124;
+const STORIES = 1125;
+const SYMBOL_DEFS_ASCII = 1126;
+const SYMBOL_DEFS = 1127;
+const LIGHTS3D = 1128;
+
+await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
+if (!wasm.inUse()) throw new Error("vwx.wasm did not load");
+
+function files(dir: string, out: string[] = []): string[] {
+  for (const name of readdirSync(dir).sort()) {
+    const p = join(dir, name);
+    if (statSync(p).isDirectory()) files(p, out);
+    else if (/\.vwx$/i.test(name)) out.push(p);
+  }
+  return out;
+}
+
+const counts = { drawings: 0, made: 0, skipped: 0, textures: 0, stories: 0, symbols: 0, lights: 0, differs: 0, nonAscii: 0 };
+const handedOver: Record<string, number> = { textureUses: 0, stories: 0, symbolDefs: 0, lights3d: 0 };
+const report = (what: string, name: string, d: string | undefined) => {
+  if (!d) return;
+  counts.differs++;
+  if (counts.differs <= 10) console.log(`DIFFERS ${what} ${name}: ${d}`);
+};
+
+/** Compares the module's answers and the TypeScript's on one drawing (`m` built and held). */
+function compare(m: any, name: string, texIndexes: number[]): void {
+  const answered = new Map<number, unknown>();
+  const heldFirst = m.heldFirst;
+  m.heldFirst = function (op: number, args: (id: number) => unknown[]) {
+    const out = heldFirst.call(this, op, args);
+    answered.set(op, out);
+    return out;
+  };
+  const clear = () => {
+    m.symbolList = null;
+    m.storyList = null;
+    m.lights = null;
+    m.layerLights = null;
+  };
+  clear();
+  const routedTex = texIndexes.map((i) => m.textureUses(i));
+  const routedStories = m.stories();
+  const routedSymbols = m.symbolDefs();
+  const routedLights = m.lights3d();
+  m.heldFirst = heldFirst;
+  const sortedOp = [...m.names.values()].every((s: any) => /^[\x20-\x7e]*$/.test(s)) ? SYMBOL_DEFS_ASCII : SYMBOL_DEFS;
+  const was = (op: number) => answered.get(op) != null;
+  if (texIndexes.length && !was(TEXTURE_USES)) handedOver.textureUses++;
+  if (!was(STORIES)) handedOver.stories++;
+  if (!was(sortedOp)) handedOver.symbolDefs++;
+  if (!was(LIGHTS3D)) handedOver.lights3d++;
+  counts.symbols += was(sortedOp) ? routedSymbols.length : 0;
+  counts.lights += was(LIGHTS3D) ? routedLights.length : 0;
+
+  // the TypeScript's answers: the copy taken away
+  const mirror = m.mirror;
+  m.mirror = undefined;
+  clear();
+  const tsTex = texIndexes.map((i) => m.textureUses(i));
+  const tsStories = m.stories();
+  const tsSymbols = m.symbolDefs();
+  const tsLights = m.lights3d();
+  clear();
+  m.mirror = mirror;
+
+  counts.textures += texIndexes.length;
+  counts.stories += routedStories.length;
+  report("textureUses", name, differ(routedTex, tsTex));
+  report("stories", name, differ(routedStories, tsStories));
+  report("symbolDefs", name, differ(routedSymbols, tsSymbols));
+  report("lights3d", name, differ(routedLights, tsLights));
+}
+
+/** The texture indexes to ask about: the texture records' names, the parts of every texture dictionary, the classes' textures, and a stray index. */
+function textureIndexes(m: any): number[] {
+  const out = new Set<number>([0, 1, 9999]);
+  for (const chunk of m.recChunks.chunkArrays()) {
+    for (const r of chunk) {
+      if (r.type === 97 && r.nameIndex) out.add(r.nameIndex);
+      if (isTextureDict(r)) for (const p of readTextureParts(r.data, r.parent?.type ?? -1)) out.add(p.texture);
+    }
+  }
+  for (const c of m.classRecs.values()) if (c.data.length >= 0x9e + 4) out.add(new DataView(c.data.buffer, c.data.byteOffset, c.data.byteLength).getInt32(0x9e, true));
+  return [...out].filter((v) => Number.isInteger(v));
+}
+
+/** A drawing held and built, or null when it can't be (the file doesn't open, or no copy). */
+function heldOf(m: any): boolean {
+  const held = m.heldMirror();
+  if (!held) return false;
+  held.build();
+  return held.built;
+}
+
+const samples = files(ROOT);
+const picked = samples.filter((_, i) => i % STRIDE === 0);
+for (const file of picked) {
+  const name = file.split("/").slice(-2).join("/");
+  let m: any;
+  try {
+    m = openVwx(new Uint8Array(readFileSync(file)), file.split("/").pop()!).doc;
+  } catch {
+    counts.skipped++;
+    continue;
+  }
+  if (!heldOf(m)) {
+    counts.skipped++;
+    continue;
+  }
+  counts.drawings++;
+  if (![...m.names.values()].every((s: any) => /^[\x20-\x7e]*$/.test(s))) counts.nonAscii++;
+  compare(m, name, textureIndexes(m));
+}
+
+// made-up drawings: what the samples may lack
+function madeUp(): Session {
+  const s = new Session(new Model(blankTemplate("mm"), "held-reads.vwx"));
+  const m: any = s.doc;
+  const layer = m.layers().find((l: any) => l.kind === "design").id;
+  s.createStory("Ground", "1", 0);
+  const b = s.createStory("Level 2", "2", 3200);
+  s.createStory("Roof ü", "R", 7000);
+  s.editStory(b, { elevation: 3300, levels: [{ type: "Finish Floor", elevation: 0, layer: "" }, { type: "Top of Slab", elevation: 150, layer: "" }] });
+  // symbols: one with ASCII names, one with a name beyond ASCII
+  const ids: string[] = [];
+  for (let k = 0; k < 4; k++) ids.push(s.addObject(layer, { kind: "rect", x0: 0, y0: 0, x1: 100 + k, y1: 50 }));
+  s.createSymbol(ids.slice(0, 2), "Box");
+  s.createSymbol(ids.slice(2), "Stuhl ü");
+  // a colour texture, and a class textured with it (the objects that take one are the samples' to show)
+  const colour = s.createColorTexture("Oak", "#aa7733", 300, { large: new Uint8Array(0), small: new Uint8Array(0) });
+  s.setClassTexture(s.createClass("Walls"), colour);
+  // a plain light on the design layer
+  s.addObject(layer, { kind: "light", at: { x: 500, y: 500 }, z: 3000, light: "directional", direction: [0, 0, -1] });
+  return s;
+}
+const session = madeUp();
+const made: any = session.doc;
+counts.made++;
+if (heldOf(made)) {
+  compare(made, "made-up (stories, symbols, textures, a light)", textureIndexes(made));
+  // after an edit the module's copy follows: a story's elevation changes, and the lists are read again
+  session.editStory(made.stories()[0].index, { elevation: 100 });
+  // the edit drops the tree; the editor builds it again in an idle moment, which the check does here
+  heldOf(made);
+  compare(made, "made-up after an edit", textureIndexes(made));
+}
+
+// a plug-in light the editor registers: the module hands lights3d over, and the TypeScript reads the drawing
+registerPluginLight("Made-up light", () => null);
+const withPlugin = madeUp();
+withPlugin.addPluginObject(withPlugin.doc.layers().find((l: any) => l.kind === "design")!.id, "Made-up light", [], {}, { x: 0, y: 0 }, 0);
+const pluginMade: any = withPlugin.doc;
+if (heldOf(pluginMade)) compare(pluginMade, "made-up with a registered plug-in light", textureIndexes(pluginMade));
+
+console.log(
+  `held reads routed: ${counts.drawings} public drawings (${counts.nonAscii} with non-ASCII names) and ${counts.made + 1} made-up, ` +
+    `${counts.textures} texture indexes, ${counts.stories} stories, ${counts.symbols} symbols and ${counts.lights} lights compared; ` +
+    `handed over (per read): ${JSON.stringify(handedOver)}; ${counts.differs} differ, ${counts.skipped} skipped (no copy or no load)`,
+);
+if (counts.differs > 0) throw new Error("held reads routed answers differ from the TypeScript's");

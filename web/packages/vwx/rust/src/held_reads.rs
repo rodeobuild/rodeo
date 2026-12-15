@@ -1,0 +1,240 @@
+//! model.ts's textureUses, stories and symbolDefs on a drawing held in the module (the first build of each list, or a
+//! count, read from the held copy's records and nothing crossing but the answer). Values, and the order of every key, are
+//! the TypeScript's. What a Doc works out once (the texture counts, the symbol rows) is kept in its DocMemo, which lasts as
+//! long as the Doc does: an edit makes a new one.
+//!
+//! Operations (the input is an array, its items the arguments in order; lib.rs sends 1124 to 1127 here):
+//!  1124 textureUses(id, index)  -> { objects, classes }: the texture settings records (texmap's isTextureDict) whose parts
+//!                                  name the texture `index`, and the class records whose texture field is `index`
+//!  1125 stories(id)             -> StoryInfo[]: every story record's readStory with its name and layers, the top one first
+//!                                  (sorted by elevation with the TypeScript's comparator, through js::sort_by)
+//!  1126 symbolDefs(id)          -> SymbolInfo[] sorted as localeCompare sorts printable ASCII names (folder, then name;
+//!                                  the collation table of model_resources_list). The caller checks the names are ASCII.
+//!  1127 symbolDefs(id)          -> SymbolInfo[] in the symbol map's order, unsorted: for a name table with other characters,
+//!                                  which the TypeScript sorts with localeCompare itself.
+//!  1128 lights3d(id, names)     -> Light3D[]: the drawing's plain lights in design-layer order (held_lights.rs), or handed
+//!                                  to the TypeScript when a plug-in light `names` registers or a lighting device holds a light.
+
+use std::collections::HashMap;
+use std::rc::Rc;
+
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::{js, Obj, Value};
+
+use crate::dview;
+use crate::held_lights;
+use crate::model_doc::{with_doc, Doc};
+use crate::model_index::symbol_drawables;
+use crate::model_layers::{fits, layer_kind_at};
+use crate::model_plan::union_shape_box;
+use crate::model_resources_list::collate;
+use crate::stories;
+use crate::texmap;
+use crate::types::{BBox, Shape};
+
+type R<T> = Result<T, String>;
+
+/// Rec.nameIndex (u16 at +0x1a): the name index of the story, symbol and folder records read here.
+const NAME_INDEX_AT: usize = 0x1a;
+/// AUX (76): the type of a story record.
+const STORY_TYPE: u32 = 76;
+/// The story tag "YRTS" at +0x50 (stories.ts's TAG_AT and STORY_TAG).
+const STORY_TAG_AT: usize = 0x50;
+/// LAYER_STORY (u16 at +0xf4), the design layers' story field (model_gather.rs).
+const LAYER_STORY: usize = 0xf4;
+/// The class record's texture field (i32 at +0x9e, attrs.ts's CLASS_TEXTURE).
+const CLASS_TEXTURE: usize = 0x9e;
+/// FOLDER (92): the record type of a folder (model.ts's FOLDER).
+const FOLDER: u32 = 92;
+
+/// A symbol definition's row as symbolDefs gives it, with the keys it sorts by.
+pub struct SymbolRow {
+    pub folder: String,
+    pub name: String,
+    pub value: Value,
+}
+
+fn held_id(input: &Value) -> R<f64> {
+    input.at(0).as_f64().ok_or_else(|| "the held id is not a number".to_string())
+}
+
+pub fn call(op: u32, input: &Value) -> R<Value> {
+    let id = held_id(input)?;
+    match op {
+        1124 => {
+            let index = input.at(1).as_f64().ok_or("the texture index is not a number")?;
+            with_doc(id, |doc| texture_uses(doc, index))
+        }
+        1125 => with_doc(id, stories),
+        1126 => with_doc(id, |doc| symbol_defs(doc, true)),
+        1127 => with_doc(id, |doc| symbol_defs(doc, false)),
+        1128 => {
+            let names: Vec<String> = match input.at(1) {
+                Value::Arr(a) => a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect(),
+                _ => Vec::new(),
+            };
+            with_doc(id, |doc| lights3d(doc, &names))
+        }
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// The plug-in record type (86): a plug-in object, which may be a light or a lighting device.
+const PLUGIN: u32 = 86;
+
+/// lights3d(): the drawing's lights through its design layers (held_lights.rs). A plug-in light the editor registers
+/// (`names`, lightingDevice's pluginLightNames) and a lighting device that holds a light are read by the editor's own
+/// readers, so a drawing with one is handed to the TypeScript (the same gate as the held DXF export, dxf_held.rs).
+fn lights3d(doc: &Doc, names: &[String]) -> R<Value> {
+    for i in 0..doc.tree.data.len() {
+        if doc.tree.ty(i) == PLUGIN && crate::dxf_held::plugin_reason_of(doc, i, names)?.is_some() {
+            return Err(to_typescript("a plug-in light or a lighting device with a light: lights3d reads it in TypeScript"));
+        }
+    }
+    Ok(Value::Arr(crate::held_lights::lights_of(doc)?))
+}
+
+/// The key a texture index is kept under: -0 is 0 (`===`), and NaN matches nothing (it is never kept).
+fn key(v: f64) -> Option<u64> {
+    if v.is_nan() {
+        None
+    } else if v == 0.0 {
+        Some(0)
+    } else {
+        Some(v.to_bits())
+    }
+}
+
+/// The counts of every texture index: the texture dictionaries whose parts name it (each dictionary counted once), and
+/// the classes whose texture field is it. Made once per Doc.
+fn texture_counts(doc: &Doc) -> R<HashMap<u64, (f64, f64)>> {
+    let t = &doc.tree;
+    let mut out: HashMap<u64, (f64, f64)> = HashMap::new();
+    for i in 0..t.data.len() {
+        let d = t.data[i];
+        if !texmap::is_texture_dict(t.ty(i), d) {
+            continue;
+        }
+        let mut seen: Vec<u64> = Vec::new();
+        for v in texmap::part_textures(d)? {
+            if let Some(k) = key(v) {
+                if !seen.contains(&k) {
+                    seen.push(k);
+                    out.entry(k).or_insert((0.0, 0.0)).0 += 1.0;
+                }
+            }
+        }
+    }
+    for &c in doc.class_of.values() {
+        let d = t.data[c];
+        if d.len() >= CLASS_TEXTURE + 4 {
+            if let Some(k) = key(dview::i32(d, CLASS_TEXTURE)? as f64) {
+                out.entry(k).or_insert((0.0, 0.0)).1 += 1.0;
+            }
+        }
+    }
+    Ok(out)
+}
+
+/// textureUses(index): the texture settings records whose parts name `index`, and the class records whose texture is it.
+fn texture_uses(doc: &Doc, index: f64) -> R<Value> {
+    let counts = doc.memo.texture_counts.get_or_init(|| texture_counts(doc)).as_ref().map_err(|e| e.clone())?;
+    let (objects, classes) = key(index).and_then(|k| counts.get(&k).copied()).unwrap_or((0.0, 0.0));
+    Ok(Obj::new().set("objects", objects).set("classes", classes).into())
+}
+
+/// stories(): model.ts's stories() before its copies: each story record's readStory, its name, its layers (design layers
+/// on it, in layer order) and the list sorted by elevation, the top one first.
+fn stories(doc: &Doc) -> R<Value> {
+    let t = &doc.tree;
+    let mut out: Vec<(f64, Obj)> = Vec::new();
+    for i in 0..t.data.len() {
+        let d = t.data[i];
+        if t.ty(i) != STORY_TYPE || d.len() < STORY_TAG_AT + 4 || &d[STORY_TAG_AT..STORY_TAG_AT + 4] != b"YRTS" {
+            continue;
+        }
+        let story = stories::read_story(d)?;
+        if matches!(story, Value::Null) {
+            continue;
+        }
+        let name_index = dview::u16(d, NAME_INDEX_AT)? as u32;
+        let Some(name) = doc.name_of.get(&name_index) else { continue };
+        let layers: Vec<Value> = doc
+            .layer_recs
+            .iter()
+            .filter(|&&l| {
+                let ld = t.data[l];
+                ld.get(layer_kind_at(ld)).copied() != Some(2) && (if fits(ld, LAYER_STORY as f64, 2.0) { dview::u16(ld, LAYER_STORY).unwrap_or(0) as u32 } else { 0 }) == name_index
+            })
+            .map(|&l| Value::Str(t.guid(l)))
+            .collect();
+        let elevation = story.get("elevation").as_f64().unwrap_or(f64::NAN);
+        let obj = Obj::new()
+            .set("index", name_index as f64)
+            .set("name", name.as_str())
+            .set("suffix", story.get("suffix").clone())
+            .set("elevation", elevation)
+            .set("levels", story.get("levels").clone())
+            .set("layers", Value::Arr(layers));
+        out.push((elevation, obj));
+    }
+    // the top story first, as Vectorworks lists them: b.elevation - a.elevation, through V8's sort
+    js::sort_by(&mut out, |a, b| b.0 - a.0);
+    Ok(Value::Arr(out.into_iter().map(|(_, o)| Value::from(o)).collect()))
+}
+
+/// symbolDefs()'s rows, in the symbol map's order, made once per Doc: each definition's index, name, folder, folders and
+/// bbox (symbolDrawables' union of its shapes).
+fn symbol_rows(doc: &Doc) -> R<Vec<SymbolRow>> {
+    let t = &doc.tree;
+    let name_at = |i: usize| -> R<String> {
+        Ok(match doc.name_of.get(&(dview::u16(t.data[i], NAME_INDEX_AT)? as u32)) {
+            Some(n) => n.clone(),
+            None => String::new(),
+        })
+    };
+    let mut rows: Vec<SymbolRow> = Vec::with_capacity(doc.symbol_order.len());
+    for &(index, r) in &doc.symbol_order {
+        let mut bbox: Option<BBox> = None;
+        for d in symbol_drawables(doc, r, crate::encode::IDENTITY, 0)? {
+            bbox = union_shape_box(bbox, &Shape::from_value(&d.shape))?;
+        }
+        let parent = t.parent_of(r);
+        let folder = match parent {
+            Some(p) if t.ty(p) == FOLDER => name_at(p)?,
+            _ => String::new(),
+        };
+        let mut folders: Vec<Value> = Vec::new();
+        let mut p = parent;
+        while let Some(q) = p {
+            if t.ty(q) != FOLDER {
+                break;
+            }
+            folders.insert(0, Value::Str(name_at(q)?));
+            p = t.parent_of(q);
+        }
+        let name = match doc.name_of.get(&index) {
+            Some(n) => n.clone(),
+            None => format!("Symbol {index}"),
+        };
+        let value = Obj::new()
+            .set("index", index as f64)
+            .set("name", name.as_str())
+            .set("folder", folder.as_str())
+            .set("folders", Value::Arr(folders))
+            .set("bbox", bbox.map(|b| b.to_value()).unwrap_or(Value::Null));
+        rows.push(SymbolRow { folder, name, value: value.into() });
+    }
+    Ok(rows)
+}
+
+/// symbolDefs(): every symbol definition's index, name, folder, folders and bbox, in the map's order, or sorted by folder
+/// then name as localeCompare sorts ASCII.
+fn symbol_defs(doc: &Doc, sorted: bool) -> R<Value> {
+    let rows: Rc<Vec<SymbolRow>> = doc.memo.symbol_rows.get_or_init(|| symbol_rows(doc).map(Rc::new)).clone().map_err(|e| e.clone())?;
+    let mut order: Vec<usize> = (0..rows.len()).collect();
+    if sorted {
+        order.sort_by(|&a, &b| collate(&rows[a].folder, &rows[b].folder).then_with(|| collate(&rows[a].name, &rows[b].name)));
+    }
+    Ok(Value::Arr(order.into_iter().map(|i| rows[i].value.clone()).collect()))
+}
