@@ -30,6 +30,7 @@
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
 import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
+import { facesOf, faceCount, flatFaces } from "@rodeo.build/format";
 import type { PropertyDefinition } from "./properties.ts";
 import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";
 import { laySymbols, pathOf, symbolStyleOf, symbolUnit, type SymbolStyle } from "./symbolLines.ts";
@@ -61,7 +62,7 @@ import { unusedStairSlot } from "./componentGlobals.ts";
 const SANE_MM = 1e6;
 export function partBodiesOf(...a: Parameters<typeof partBodies>): ReturnType<typeof partBodies> {
   const o = a[1].o;
-  return partBodies(...a).filter((b) => b.faces.every((f) => f.every((v, k) => Math.abs(v - o[k % 3]) < SANE_MM)));
+  return partBodies(...a).filter((b) => b.xyz.every((v, k) => Math.abs(v - o[k % 3]) < SANE_MM));
 }
 
 /** The key a door's or window's run is shared by (archicadDoorsWindows): its library part's file and parameters, its thickness, width and height (mm), its sides; null with no library part. */
@@ -498,7 +499,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
     ];
     const along = leaning ? (w.arcAngle ? arcPoints(line[0], line[1], w.arcAngle) : line) : [];
     const faces = leaning ? along.slice(1).flatMap((p, k) => memberSection(along[k], p, leaning, [])) : flatPrism(outline[0], outline.slice(1), bottom, bottom + height);
-    objects.push({ ...element, bodies: [{ faces, ...paintOf(sideSurface) }] });
+    objects.push({ ...element, bodies: [{ ...flatFaces(faces), ...paintOf(sideSurface) }] });
     hosts.set(w.guid, { ...host, body: bodyOf(w, bottom, !slanted) });
   }
 
@@ -545,7 +546,7 @@ export function archicadWalls(r: ArchicadRead, setup: ArchicadSetup, objects: Bu
       if (!rings[0] || rings[0].length < 3) continue;
       const faces = line.slice(1).flatMap((p, k) => memberSection(line[k], p, rings[0], rings.slice(1)));
       const surface = buildingMaterials.get(part.buildingMaterial)?.surface;
-      if (faces.length) bodies.push({ faces, ...(materialOfSurface(surface) !== undefined ? paintOf(surface) : paintOf(w.surfaces[0].index)) });
+      if (faces.length) bodies.push({ ...flatFaces(faces), ...(materialOfSurface(surface) !== undefined ? paintOf(surface) : paintOf(w.surfaces[0].index)) });
     }
     return bodies.length ? bodies : null;
   }
@@ -638,7 +639,7 @@ export function archicadOpenings(
     const n: Vec = [-host.u.y, host.u.x, 0];
     const across: number[] = [];
     for (const b of body.bodies)
-      for (const f of b.faces) for (let i = 0; i + 2 < f.length; i += 3) across.push((f[i] - host.start.x) * n[0] + (f[i + 1] - host.start.y) * n[1]);
+      for (let i = 0; i + 2 < b.xyz.length; i += 3) across.push((b.xyz[i] - host.start.x) * n[0] + (b.xyz[i + 1] - host.start.y) * n[1]);
     if (!across.length) return false;
     const ring: Vec[] = pts.map((p): Vec => [host.start.x + host.u.x * p.x * M, host.start.y + host.u.y * p.x * M, host.bottom + p.z * M]);
     const prism = sweptRing(ring, n, Math.min(...across) - M, Math.max(...across) + M);
@@ -762,7 +763,7 @@ export function archicadRoofs(
     const faces = prismFaces(outline[0], outline.slice(1), under, (p) => under(p) + depth);
     // its openings (a skylight's shaft) are taken out through the whole roof, as a slab's are through its thickness
     const cutters = roofCutters.get(roof.guid);
-    let bodies: Body[] = [{ faces, ...paintOf(roof.surfaces[0].index) }];
+    let bodies: Body[] = [{ ...flatFaces(faces), ...paintOf(roof.surfaces[0].index) }];
     if (cutters?.length) {
       const heights = faces.flatMap((f) => f.filter((_, i) => i % 3 === 2));
       const [lo, hi] = [Math.min(...heights), Math.max(...heights)];
@@ -813,7 +814,7 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
       name: m.id,
       type: "Mesh",
       properties: { "Archicad Mesh": [text("Element ID", m.id), length("Level", m.level), length("Skirt", m.skirt)], ...classified(m.guid) },
-      bodies: [{ faces, ...paintOf(m.surfaces[0]) }],
+      bodies: [{ ...flatFaces(faces), ...paintOf(m.surfaces[0]) }],
     });
   }
 
@@ -850,7 +851,7 @@ export function archicadMeshesMorphs(r: ArchicadRead, setup: ArchicadSetup, obje
       name: m.id,
       type: "Morph",
       properties: { "Archicad Morph": [text("Element ID", m.id)], ...classified(m.guid) },
-      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ faces, ...paintOf(s >= 0 ? s : undefined) })),
+      bodies: [...bySurfaceFaces].map(([s, faces]) => ({ ...flatFaces(faces), ...paintOf(s >= 0 ? s : undefined) })),
     });
   }
 }
@@ -876,7 +877,7 @@ export function archicadShells(r: ArchicadRead, setup: ArchicadSetup, objects: B
       type: typeOf(sh.structure, sh.buildingMaterial, sh.composite),
       properties: { "Archicad Shell": [text("Element ID", sh.id), length("Thickness", sh.thickness)], ...classified(sh.guid) },
       material: sh.structure === "basic" ? materialOfBuilding(sh.buildingMaterial) : undefined,
-      bodies: [{ faces, ...paintOf(sh.surfaces[0].index) }],
+      bodies: [{ ...flatFaces(faces), ...paintOf(sh.surfaces[0].index) }],
     });
   }
 }
@@ -913,9 +914,9 @@ export function archicadBeamsColumns(r: ArchicadRead, setup: ArchicadSetup, obje
         const bodies = parts
           .map((rings, k): Body => {
             const moved = rings.map((ring) => cleanRing(ring.map((p) => ({ x: p.x - cx, y: p.y - cy }))));
-            return { faces: memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy), ...paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface) };
+            return { ...flatFaces(memberSection(from, to, moved[0] ?? [], moved.slice(1), turnBy)), ...paintOf(buildingMaterials.get(profile!.parts[k].buildingMaterial)?.surface) };
           })
-          .filter((b) => b.faces.length);
+          .filter((b) => faceCount(b) > 0);
         if (bodies.length) return bodies;
       }
     }
@@ -1122,8 +1123,8 @@ export function archicadCurtainWalls(
     }
     if (open) approx("some curtain wall panels couldn't be placed");
     const bodies: Body[] = [];
-    if (frames.length) bodies.push({ faces: frames, color: FRAME });
-    if (panels.length) bodies.push({ faces: panels, color: GLASS });
+    if (frames.length) bodies.push({ ...flatFaces(frames), color: FRAME });
+    if (panels.length) bodies.push({ ...flatFaces(panels), color: GLASS });
     if (!bodies.length) {
       skip("curtain walls with no frames or panels");
       continue;
@@ -1216,7 +1217,7 @@ export function archicadDoorsWindows(
         width: round(width),
         height: round(height),
         sill: round(sill),
-        bodies: bodies.length || empty ? bodies : [{ faces: boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height]), box: true }],
+        bodies: bodies.length || empty ? bodies : [{ ...flatFaces(boxFaces(corner, [dir.x * width, dir.y * width, 0], [n.x * t, n.y * t, 0], [0, 0, height])), box: true }],
         ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
       });
       // its plan symbol, or its footprint across the wall
@@ -1353,7 +1354,7 @@ export function skylightOpenings(
       width: round(width),
       height: round(height),
       sill: round(z),
-      bodies: [{ faces: boxFaces(o, u, v, [0, 0, 50]), box: true }],
+      bodies: [{ ...flatFaces(boxFaces(o, u, v, [0, 0, 50])), box: true }],
     });
   }
 }
@@ -1485,7 +1486,7 @@ export function archicadPlacedObjects(
           if (bodies.length) {
             // a railing's part stands on its railing's reference line, which climbs a stair with its nodes
             const line = /rail|post|panel|baluster|connection|finish/.test(o.owner.kind) ? railingLine(r, o) : null;
-            if (line) bodies = bodies.map((b) => ({ ...b, faces: b.faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v))) }));
+            if (line) bodies = bodies.map((b) => ({ ...b, ...flatFaces(facesOf(b).map((f) => f.map((v, i) => (i % 3 === 2 ? v + line(f[i - 2] / M, f[i - 1] / M) * M : v)))) }));
             objects.push({ storey, category: categoryOf(o.layer), name: o.id, type: o.libPart?.name ?? "", properties: { ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) }, bodies });
             continue;
           }
@@ -1558,7 +1559,7 @@ export function archicadPlacedObjects(
       name: o.id,
       type: o.libPart?.name ?? "",
       properties: { [`Archicad ${"on" in o ? "Lamp" : "Object"}`]: [text("Element ID", o.id), text("Library Part", o.libPart?.name ?? ""), length("A", o.a), length("B", o.b), length("Height", o.height ?? 0)], ...gdlSet(o.libPart?.name, o.params), ...classified(o.guid) },
-      bodies: bodies.length ? bodies : [{ faces: boxFaces(corner, u, v, [0, 0, Math.max(h, 10)]), box: true }],
+      bodies: bodies.length ? bodies : [{ ...flatFaces(boxFaces(corner, u, v, [0, 0, Math.max(h, 10)])), box: true }],
       ...(bodies.length && o.libPart ? { typeKey: partKey(o.libPart.fileName, o.params), placement: { at: { x: frame.o[0], y: frame.o[1], z: frame.o[2] }, turn: Math.atan2(frame.x[1], frame.x[0]) } } : {}),
     });
     const symbol = run ? partPlan(run, frame, planLook) : [];
@@ -2868,9 +2869,9 @@ type Bounds = { minX: number; minY: number; maxX: number; maxY: number };
 
 /** A member's body: its section along `from` → `to`; a profiled one is the box of its profile, drawn see-through. */
 export function memberBody(from: Vec, to: Vec, section: Section | null, bounds: Bounds | null, turnBy: number): Body | null {
-  if (section?.kind === "rectangular" && section.width > 0 && section.height > 0) return { faces: memberBox(from, to, section.width * M, section.height * M, turnBy) };
-  if (section?.kind === "circular" && section.diameter > 0) return { faces: memberCylinder(from, to, section.diameter * M) };
-  if (bounds && bounds.maxX > bounds.minX && bounds.maxY > bounds.minY) return { faces: memberBox(from, to, (bounds.maxX - bounds.minX) * M, (bounds.maxY - bounds.minY) * M, turnBy), box: true };
+  if (section?.kind === "rectangular" && section.width > 0 && section.height > 0) return { ...flatFaces(memberBox(from, to, section.width * M, section.height * M, turnBy)) };
+  if (section?.kind === "circular" && section.diameter > 0) return { ...flatFaces(memberCylinder(from, to, section.diameter * M)) };
+  if (bounds && bounds.maxX > bounds.minX && bounds.maxY > bounds.minY) return { ...flatFaces(memberBox(from, to, (bounds.maxX - bounds.minX) * M, (bounds.maxY - bounds.minY) * M, turnBy)), box: true };
   return null;
 }
 
@@ -2964,13 +2965,13 @@ export function cutPrisms(bodies: readonly Body[], prisms: number[][]): Body[] |
   if (!prisms.every(cuttable)) return null;
   const out: Body[] = [];
   for (const b of bodies) {
-    const tris = facesToTriangles(b.faces);
+    const tris = facesToTriangles(facesOf(b));
     if (!cuttable(tris)) return null;
     const r = subtractMeshes(tris, [...prisms]);
     if (!r) return null;
     const faces: number[][] = [];
     for (let i = 0; i + 8 < r.triangles.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => r.triangles[i + k]));
-    out.push({ ...b, faces });
+    out.push({ ...b, ...flatFaces(faces) });
   }
   return out;
 }
@@ -2983,7 +2984,7 @@ export function cutPrisms(bodies: readonly Body[], prisms: number[][]): Body[] |
 export function cutBodies(bodies: readonly Body[], frame: { start: Pt; u: Pt }, cuts: readonly { a0: number; a1: number; z0: number; z1: number }[]): Body[] | null {
   const out: Body[] = [];
   for (const b of bodies) {
-    let tris: ArrayLike<number> = facesToTriangles(b.faces);
+    let tris: ArrayLike<number> = facesToTriangles(facesOf(b));
     for (const c of cuts) {
       const r = cutOpening(tris, frame, c);
       if (!r) return null;
@@ -2991,7 +2992,7 @@ export function cutBodies(bodies: readonly Body[], frame: { start: Pt; u: Pt }, 
     }
     const faces: number[][] = [];
     for (let i = 0; i + 8 < tris.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => tris[i + k]));
-    out.push({ ...b, faces });
+    out.push({ ...b, ...flatFaces(faces) });
   }
   return out;
 }

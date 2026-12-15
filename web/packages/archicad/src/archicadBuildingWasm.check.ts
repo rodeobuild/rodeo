@@ -9,8 +9,8 @@
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
-import type { Body, BuildingObject } from "@rodeo.build/vwx/building";
+import { differ, faceCount, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
+import { bodyOfFaces, type Body, type BuildingObject } from "@rodeo.build/vwx/building";
 import { archicadSetup, archicadWalls, cutBodies } from "./building.ts";
 import { dashesOfLineType } from "./lineTypes.ts";
 import { readArchicad, type ArchicadRead } from "./read.ts";
@@ -103,23 +103,27 @@ let firstDiff = "";
 let nulls = 0;
 let cut_faces_changed = 0;
 
+// the module takes and gives bodies with their faces one array a face; the TypeScript takes them flat
+const flatOf = (b: unknown): Body => bodyOfFaces(b as { faces: number[][] } & Record<string, unknown>);
+
 function same(label: string, bodies: Body[], f: ReturnType<typeof frame>, cuts: ReturnType<typeof cut>[]): void {
   compared++;
   let want: { value: unknown } | { error: string };
   try {
-    want = { value: cutBodies(bodies, f, cuts) };
+    want = { value: cutBodies(bodies.map(flatOf), f, cuts) };
   } catch (e) {
     want = { error: (e as Error).message };
   }
   if ("value" in want && want.value === null) nulls++;
   if ("value" in want && Array.isArray(want.value)) {
-    const before = bodies.reduce((n, b) => n + b.faces.length, 0);
-    const after = (want.value as Body[]).reduce((n, b) => n + b.faces.length, 0);
+    const before = bodies.reduce((n, b) => n + (b as unknown as { faces: number[][] }).faces.length, 0);
+    const after = (want.value as Body[]).reduce((n, b) => n + faceCount(b), 0);
     if (after !== before) cut_faces_changed++;
   }
   let got: { value: unknown } | { error: string };
   try {
-    got = { value: wasm.strict(431, [bodies, f, cuts]) };
+    const answer = wasm.strict(431, [bodies, f, cuts]) as unknown;
+    got = { value: Array.isArray(answer) ? answer.map(flatOf) : answer };
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
       handedOver++;
