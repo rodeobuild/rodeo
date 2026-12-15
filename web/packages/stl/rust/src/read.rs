@@ -133,17 +133,38 @@ fn apart(f: &[f64]) -> bool {
     true
 }
 
-/// One part of the output: its name, its faces (each a Value::Nums of corners x, y, z), and its colour if it has one.
+/// One part of the output, flat: its name, its faces' corners (x, y, z triples, one face after another) and where each
+/// face starts in them (with one more at the end), and its colour if it has one.
 struct Part {
     name: String,
-    faces: Vec<Value>,
+    xyz: Vec<f64>,
+    starts: Vec<u32>,
     color: Option<[f64; 3]>,
 }
 
 impl Part {
+    fn new(name: String, color: Option<[f64; 3]>) -> Part {
+        Part { name, xyz: Vec::new(), starts: vec![0], color }
+    }
+
+    fn push(&mut self, face: &[f64]) {
+        self.xyz.extend_from_slice(face);
+        self.starts.push(self.xyz.len() as u32);
+    }
+
+    fn is_empty(&self) -> bool {
+        self.starts.len() == 1
+    }
+
     fn into_value(self) -> Value {
         let color = self.color.map(|[r, g, b]| Obj::new().set("r", r).set("g", g).set("b", b));
-        Value::from(Obj::new().set("name", self.name).set("faces", self.faces).set_opt("color", color))
+        Value::from(
+            Obj::new()
+                .set("name", self.name)
+                .set("xyz", Value::F64s(self.xyz))
+                .set("starts", Value::U32s(self.starts))
+                .set_opt("color", color),
+        )
     }
 }
 
@@ -211,14 +232,14 @@ pub fn read_stl(bytes: &[u8], name: &str) -> Result<Value, String> {
             let g = match by_key.get(&key) {
                 Some(&g) => g,
                 None => {
-                    groups.push(Part { name: String::new(), faces: Vec::new(), color: colour });
+                    groups.push(Part::new(String::new(), colour));
                     by_key.insert(key, groups.len() - 1);
                     groups.len() - 1
                 }
             };
-            groups[g].faces.push(Value::Nums(face));
+            groups[g].push(&face);
         }
-        let mut parts: Vec<Part> = groups.into_iter().filter(|p| !p.faces.is_empty()).collect();
+        let mut parts: Vec<Part> = groups.into_iter().filter(|p| !p.is_empty()).collect();
         if parts.len() > 1 {
             for (i, p) in parts.iter_mut().enumerate() {
                 p.name = format!("{name} {}", i + 1);
@@ -248,7 +269,7 @@ pub fn read_stl(bytes: &[u8], name: &str) -> Result<Value, String> {
         if word_is(word, "solid") {
             let rest = js::trim(&line[5..]);
             let nm = if rest.is_empty() { name } else { rest };
-            parts.push(Part { name: nm.to_string(), faces: Vec::new(), color: None });
+            parts.push(Part::new(nm.to_string(), None));
             part = Some(parts.len() - 1);
         } else if word_is(word, "facet") {
             let t = js::trim(&line[5..]);
@@ -269,7 +290,7 @@ pub fn read_stl(bytes: &[u8], name: &str) -> Result<Value, String> {
             let p = match part {
                 Some(p) => p,
                 None => {
-                    parts.push(Part { name: name.to_string(), faces: Vec::new(), color: None });
+                    parts.push(Part::new(name.to_string(), None));
                     parts.len() - 1
                 }
             };
@@ -284,13 +305,13 @@ pub fn read_stl(bytes: &[u8], name: &str) -> Result<Value, String> {
                 if against(&normal, &l) {
                     reversed += 1;
                 }
-                parts[p].faces.push(Value::Nums(l));
+                parts[p].push(&l);
             }
         } else if word_is(word, "endsolid") {
             part = None;
         }
     }
-    let parts: Vec<Part> = parts.into_iter().filter(|p| !p.faces.is_empty()).collect();
+    let parts: Vec<Part> = parts.into_iter().filter(|p| !p.is_empty()).collect();
     Ok(model(parts, skipped, reversed_warning(reversed)))
 }
 
