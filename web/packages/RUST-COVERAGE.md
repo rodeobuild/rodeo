@@ -263,7 +263,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | fcstd | `fcstd` | routed (document part only) | 0 (via documentOf) | no (async; OCCT loader passed in as load) | Document XML and views routed. Meshing through OCCT stays in TS. |
 | fcstd | `readFcstd` | routed (document part only) | 0 (via documentOf) | no (async; OCCT loader) | Same split. |
 | format | `treeLines` | TypeScript only | none | yes | Count walk over tree nodes; cheap. |
-| format | `unfoldTree` | TypeScript only | none | yes | Per-part walk over the whole tree, multiplying matrices. |
+| format | `unfoldTree` | TypeScript only | none | yes | Per-part walk over the whole tree, multiplying matrices. Stays TypeScript (2026-12-15): its callers (sh3d's and 3dtiles' reads) hold the tree as JavaScript objects and want JavaScript parts back, so every face would cross in and out; sh3d's yUpModel, the same per-vertex transform over a MeshFile, measured 2 to 12 times slower through its module for that copy (100,000 triangles 17 ms warm against 1.4). A caller whose tree comes out of its own module could unfold it there before it crosses. |
 | format | `versionRow` | TypeScript only | none | yes | Builds one row object; trivial. |
 | format | `decodeLatin1` | rust, not routed (rlib only) | none (text.rs decode_latin1) | yes | format has no .wasm build, so no op; 4,096-char chunks. |
 | format | `treeTop` | rust, not routed (rlib only) | none (tree.rs tree_top) | yes | Rust takes plain values; no op. |
