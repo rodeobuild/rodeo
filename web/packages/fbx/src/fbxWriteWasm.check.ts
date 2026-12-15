@@ -10,7 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { HandedToTypeScript } from "@rodeo.build/format";
+import { type FlatFaces, facesOf, HandedToTypeScript } from "@rodeo.build/format";
 import type { Model3D, ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/vwx/scene3d";
 import { exportFbx, FBX_VERSIONS, fbxBytes, gatherFbx, type FbxVersion } from "./write.ts";
 import { parseFbx, wasm } from "./index.ts";
@@ -211,12 +211,12 @@ function listFiles(dir: string): string[] {
   });
 }
 /** A read file's meshes as a drawing: one layer, each part an object, each face fanned into triangles. */
-function modelOfMeshFile(file: { parts: { name: string; faces: number[][]; color?: { r: number; g: number; b: number }; opacity?: number }[] }): Model3D {
+function modelOfMeshFile(file: { parts: ({ name: string; color?: { r: number; g: number; b: number }; opacity?: number } & FlatFaces)[] }): Model3D {
   const objects: ModelObject[] = file.parts.map((part, i) => {
     const hex = part.color ? `#${[part.color.r, part.color.g, part.color.b].map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}` : "#cccccc";
     const pieces: ModelPiece[] = [];
     const flat: number[] = [];
-    for (const face of part.faces) {
+    for (const face of facesOf(part)) {
       for (let c = 1; c + 1 < face.length / 3; c++) {
         // corners 0, c, c+1 of the face, each an x, y, z triple
         for (const k of [0, c, c + 1]) flat.push(face[3 * k]!, face[3 * k + 1]!, face[3 * k + 2]!);

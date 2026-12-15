@@ -770,7 +770,7 @@ let rsModel: unknown = null;
   const t = performance.now();
   rsModel = wasm.strict(0, [big.bytes, null, false]);
   rsMs = performance.now() - t;
-  rsFaces = (rsModel as { parts: { faces: unknown[] }[] }).parts.reduce((n, p) => n + p.faces.length, 0);
+  rsFaces = (rsModel as { parts: { starts: Uint32Array }[] }).parts.reduce((n, p) => n + faceCount(p), 0);
 }
 console.log(`     TypeScript ${tsMs.toFixed(0)} ms for ${tsFaces.toLocaleString("en")} faces; gltf.wasm ${rsMs.toFixed(0)} ms for ${rsFaces.toLocaleString("en")} faces`);
 check(tsFaces === rsFaces && rsMs < tsMs, `the 400,000-face mesh: same faces, wasm faster (${rsMs.toFixed(0)} ms against ${tsMs.toFixed(0)} ms)`);

@@ -72,14 +72,22 @@ type FlatPart = Omit<MeshPart, "xyz" | "starts"> & { faces?: Float64Array | Mesh
 
 /** Operation 2's parts with their faces made flat (xyz and starts), where they lie: the model's parts, or its tree's top and groups. */
 function rowsOf(mesh: MeshModel): MeshModel {
+  // each part is rebuilt with its keys in the order it had: faces becomes xyz and starts where it stood
   const rows = (parts: FlatPart[]): void => {
-    for (const p of parts) {
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i]!;
       if (!(p.faces instanceof Float64Array)) continue;
       const tris = p.faces.length / 9;
       const starts = new Uint32Array(tris + 1);
-      for (let i = 0; i <= tris; i++) starts[i] = 9 * i;
-      Object.assign(p, { xyz: p.faces, starts });
-      delete p.faces;
+      for (let k = 0; k <= tris; k++) starts[k] = 9 * k;
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(p)) {
+        if (key === "faces") {
+          out.xyz = p.faces;
+          out.starts = starts;
+        } else out[key] = (p as unknown as Record<string, unknown>)[key];
+      }
+      parts[i] = out as unknown as FlatPart;
     }
   };
   rows(mesh.parts as FlatPart[]);

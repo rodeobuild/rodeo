@@ -294,7 +294,7 @@ const coloursOf = (parts: readonly MeshPart[]): string[] =>
   const uvs = (uvsOfPart(grey) ?? []).flat();
   const us = uvs.filter((_, i) => i % 2 === 0);
   const vs = uvs.filter((_, i) => i % 2 === 1);
-  check(grey !== undefined && grey.uvs !== undefined && grey.uvs.length === faceCount(grey) && grey.color === undefined, "a textured part has one (u, v) list per face and no colour");
+  check(grey !== undefined && grey.uvs !== undefined && (uvsOfPart(grey)?.length ?? -1) === faceCount(grey) && grey.color === undefined, "a textured part has one (u, v) list per face and no colour");
   check(Math.max(...us) > 1.99 && Math.max(...us) < 2.01 && Math.max(...vs) > 4.99 && Math.max(...vs) < 5.01, `generated coordinates run u 0 to 2 and v 0 to 5 (got ${Math.max(...us)}, ${Math.max(...vs)})`);
 }
 
