@@ -7,6 +7,7 @@ use rodeo_codecs::picture::picture_of;
 use rodeo_format::js::{self, num_to_string, pow, split_ws, to_number, trim};
 use rodeo_format::text::{base_key, decode_latin1};
 use rodeo_format::{Obj, Value};
+use crate::flat::{uvs_of, Faces};
 use std::collections::{HashMap, HashSet};
 
 /// Most parts a file's faces are split into by colour; the faces of the rest join the nearest part.
@@ -588,19 +589,19 @@ fn by_colour(name: &str, faces: &[Face], xyz: &[f64]) -> Vec<Value> {
     }
     // numbered in the order their first faces come
     let mut order: HashMap<usize, usize> = HashMap::new();
-    let mut groups: Vec<(Vec<Value>, [f64; 4])> = Vec::new();
+    let mut groups: Vec<(Faces, [f64; 4])> = Vec::new();
     for (i, face) in faces.iter().enumerate() {
         let p = part_of[&cells_of[i]];
         let id = match order.get(&p) {
             Some(&id) => id,
             None => {
-                groups.push((Vec::new(), [0.0; 4]));
+                groups.push((Faces::new(), [0.0; 4]));
                 order.insert(p, groups.len() - 1);
                 groups.len() - 1
             }
         };
         let g = &mut groups[id];
-        g.0.push(Value::Nums(corners(&face.corners, xyz)));
+        g.0.push(&corners(&face.corners, xyz));
         for k in 0..4 {
             g.1[k] += colours[i][k];
         }
@@ -614,7 +615,8 @@ fn by_colour(name: &str, faces: &[Face], xyz: &[f64]) -> Vec<Value> {
             let opacity = sum[3] / n;
             let mut part = Obj::new()
                 .set("name", if named { format!("{name} {}", i + 1) } else { name.to_string() })
-                .set("faces", faces_of)
+                .set("xyz", Value::F64s(faces_of.xyz))
+                .set("starts", Value::U32s(faces_of.starts))
                 .set("color", Obj::new().set("r", sum[0] / n).set("g", sum[1] / n).set("b", sum[2] / n));
             if opacity < 0.999 {
                 part.put("opacity", js::max(0.0, opacity));
@@ -778,14 +780,28 @@ pub fn read_ply(bytes: &[u8], name: &str, files: &[(&str, &[u8])]) -> Result<Val
     }
 
     let parts: Vec<Value> = if !textures.is_empty() {
-        let faces_out: Vec<Value> = faces.iter().map(|f| Value::Nums(corners(&f.corners, xyz))).collect();
-        let uvs_out: Vec<Value> = face_uvs.iter().map(|u| Value::Nums(u.clone().unwrap_or_default())).collect();
-        vec![Obj::new().set("name", name).set("faces", faces_out).set("texture", 0u32).set("uvs", uvs_out).into()]
+        let mut flat = Faces::new();
+        for f in &faces {
+            flat.push(&corners(&f.corners, xyz));
+        }
+        let uv_lists: Vec<Vec<f64>> = face_uvs.iter().map(|u| u.clone().unwrap_or_default()).collect();
+        let uvs = uvs_of(&uv_lists, &flat.starts);
+        vec![Obj::new()
+            .set("name", name)
+            .set("xyz", Value::F64s(flat.xyz))
+            .set("starts", Value::U32s(flat.starts))
+            .set("texture", 0u32)
+            .set("uvs", Value::F64s(uvs.uvs))
+            .set_opt("uvStarts", uvs.uv_starts.map(Value::U32s))
+            .into()]
     } else if coloured {
         by_colour(name, &faces, xyz)
     } else if !faces.is_empty() {
-        let faces_out: Vec<Value> = faces.iter().map(|f| Value::Nums(corners(&f.corners, xyz))).collect();
-        vec![Obj::new().set("name", name).set("faces", faces_out).into()]
+        let mut flat = Faces::new();
+        for f in &faces {
+            flat.push(&corners(&f.corners, xyz));
+        }
+        vec![Obj::new().set("name", name).set("xyz", Value::F64s(flat.xyz)).set("starts", Value::U32s(flat.starts)).into()]
     } else {
         Vec::new()
     };
