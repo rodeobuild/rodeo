@@ -4,6 +4,7 @@
 //! most triangles the booleans take. As an rlib, `read_sh3d` and `sh3d_cuts` give the same answers to Rust programs.
 
 pub mod cut;
+pub mod flat;
 pub mod home;
 pub mod jsx;
 pub mod model;
@@ -51,7 +52,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Value::Arr(a) if !a.is_empty() => a[0].take(),
             _ => Value::Undefined,
         };
-        return y_up::y_up_model(file);
+        // a flat file in and out: the reading works on one array a face, as flat.rs gives it
+        return y_up::y_up_model(flat::unflat(file)).map(flat::flat);
     }
     let (bytes, name, limit) = inputs(&input)?;
     match op {
