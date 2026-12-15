@@ -18,7 +18,9 @@
 //!  1105 colors(id, indexes)       -> string[]: color(index) of each
 //!  1106 viewportIds(id, layerIds) -> string[][]: viewportIds(layerId) of each
 //!  1107 viewport(id, ids)         -> (ViewportInfo | null)[]: viewport(id) of each
-//! 1108 and 1109 are free.
+//!  1108 holdsParts(id)           -> boolean: Model.holdsParts() (held.ts's anyHeld over every record of the drawing, read in
+//!                                 place from the held tree; nothing crosses but the answer)
+//! 1109 is free.
 
 use std::collections::HashMap;
 
@@ -346,6 +348,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let ids = strs_of(input.at(1));
             with_doc(id, |doc| Ok(Value::Arr(ids.iter().map(|l| viewport_ids(doc, l)).collect())))
         }
+        1108 => with_doc(id, |doc| Ok(Value::Bool(crate::held::any_held(&doc.tree.data)?))),
         1107 => {
             let ids = strs_of(input.at(1));
             with_doc(id, |doc| {
