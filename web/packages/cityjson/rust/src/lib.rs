@@ -4,8 +4,9 @@
 //! to the MeshModel with each part's faces as one list of numbers, 9 a triangle (index.ts makes the rows), operation 3
 //! to the model as flat lists (read.rs flat_model; cityjsonFlat.ts makes the MeshModel, what parseCityJson reads),
 //! operation 4 to the same flat lists with the stats added (readCityJson in index.ts), and operation 99 parses [text] as JSON with the reader's own parser (jtree.rs) and writes it back the way JSON.stringify
-//! does (the check compares the parser with JSON.parse). The text is taken as UTF-16 code units, as a JavaScript string is, so a lone surrogate in it reads
-//! as it does in JavaScript. As an rlib, `parse_city_json` and `read_city_json` take the same units.
+//! does (the check compares the parser with JSON.parse). The text is read as its UTF-8 bytes (a lone surrogate, which only a
+//! JavaScript string holds, is its 3-byte WTF-8 form), so it reads as it does in JavaScript without widening the whole
+//! file to UTF-16 first. As an rlib, `parse_city_json` and `read_city_json` take the same bytes (`take_text` makes them).
 
 pub use rodeo_format::json;
 pub mod jtree;
@@ -15,23 +16,31 @@ pub use read::{parse_city_json, parse_city_json_flat, read_city_json, read_city_
 
 use rodeo_format::Value;
 
-/// The text argument as UTF-16 code units: a Rust string's units, or the units a string with a lone surrogate holds.
-fn units_of(v: &Value) -> Vec<u16> {
-    match v {
-        // ASCII (most files) widens byte by byte, which the compiler vectorises
-        Value::Str(s) if s.is_ascii() => s.bytes().map(u16::from).collect(),
-        Value::Str(s) => s.encode_utf16().collect(),
-        Value::Str16(u) => u.clone(),
+/// The text argument as WTF-8 bytes, moved out of the input (a Rust string is taken as it is; a string with a lone
+/// surrogate is written in its canonical WTF-8 form).
+fn take_text(input: Value) -> Vec<u8> {
+    let first = match input {
+        Value::Arr(mut items) => {
+            if items.is_empty() {
+                Value::Undefined
+            } else {
+                items.swap_remove(0)
+            }
+        }
+        _ => Value::Undefined,
+    };
+    match first {
+        Value::Str(s) => s.into_bytes(),
+        Value::Str16(u) => jtree::from_units(&u),
         _ => Vec::new(),
     }
 }
 
 /// The module's operations, for @rodeo.build/format's wasm.ts (see the comment at the top).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
-    let text = units_of(input.at(0));
-    // the input's own copy of the text is let go before the read, which reuses its memory (a big file's read grows the
+    // the text is moved out of the input, so the read reuses the memory the input held (a big file's read grows the
     // module's memory, and memory new to it costs more than memory it had)
-    drop(input);
+    let text = take_text(input);
     match op {
         0 => parse_city_json(&text),
         2 => parse_city_json_flat(&text),
