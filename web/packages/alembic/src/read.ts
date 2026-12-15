@@ -18,6 +18,7 @@
 // Read as the file itself gives it: Ogawa is little-endian, so a data block is read in place, never copied.
 
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
+import { flatFaces } from "@rodeo.build/format";
 
 /** A 4x4 matrix, row-major, in Imath's row-vector convention: a point is transformed as p * M, its translation in
  * the last row (indexes 12 to 14). */
@@ -552,7 +553,7 @@ function meshOf(w: Walk, props: Compound | undefined, name: string, world: Mat, 
     w.warnings.push(`${name}: no faces at its first frame`);
     return;
   }
-  w.parts.push({ name, faces, group: topName });
+  w.parts.push({ name, ...flatFaces(faces), group: topName });
 }
 
 /**

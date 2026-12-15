@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readAbcInfo } from "./read.ts";
 import type { MeshPart } from "@rodeo.build/format";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -227,18 +228,18 @@ function xform(name: string, ops: { code: number; ch: number[] }[], children: Ob
 
 function boundsOf(parts: MeshPart[]): number[] {
   const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
-  for (const p of parts) for (const f of p.faces) for (let k = 0; k < f.length; k += 3) for (let c = 0; c < 3; c++) {
+  for (const p of parts) for (const f of facesOf(p)) for (let k = 0; k < f.length; k += 3) for (let c = 0; c < 3; c++) {
     b[c] = Math.min(b[c], f[k + c]);
     b[c + 3] = Math.max(b[c + 3], f[k + c]);
   }
   return b;
 }
-const triCount = (parts: MeshPart[]): number => parts.reduce((s, p) => s + p.faces.length, 0);
+const triCount = (parts: MeshPart[]): number => parts.reduce((s, p) => s + faceCount(p), 0);
 
 /** The signed volume (divergence theorem): +1 for a unit cube whose faces point out. */
 function volumeOf(parts: MeshPart[]): number {
   let v = 0;
-  for (const p of parts) for (const t of p.faces) {
+  for (const p of parts) for (const t of facesOf(p)) {
     const [ax, ay, az, bx, by, bz, qx, qy, qz] = t;
     v += (ax * (by * qz - bz * qy) - ay * (bx * qz - bz * qx) + az * (bx * qy - by * qx)) / 6;
   }
@@ -354,7 +355,7 @@ function throwsWith(f: () => unknown, text: RegExp): boolean {
   const f = readAbcInfo(bytes).file;
   const ms = Date.now() - t0;
   check(triCount(f.parts) === 2 * n * n, `big grid: ${2 * n * n} triangles (got ${triCount(f.parts)})`);
-  const t = f.parts[0]?.faces[0] ?? [];
+  const t = facesOfMaybe(f.parts[0])[0] ?? [];
   // the z of (corner 1 - corner 0) x (corner 2 - corner 0)
   const nz = (t[3] - t[0]) * (t[7] - t[1]) - (t[4] - t[1]) * (t[6] - t[0]);
   check(nz > 0, "big grid: its faces point up (+z) after the reader turns them");
