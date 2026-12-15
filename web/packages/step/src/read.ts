@@ -17,7 +17,7 @@
 // text, as occt gives none), so the layers come in as classes.
 
 import { type MeshFile, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import { decodeLatin1, NO_WASM, type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, NO_WASM, type MeshLine, type MeshPart, flatFaces, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import type { Occt, OcctLoader, OcctMesh, OcctNode, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { levelledOf, levelNamesOf, levelOfPart, readIgesText, rawDiagonal, unitCorrection, unitMillimetresOf, type IgesFile, type IgesLevelled, type UnitCorrection } from "./igesRead.ts";
@@ -581,7 +581,7 @@ function partsOf(mesh: OcctMesh, name: string, walk: Walk): MeshPart[] {
     const c = rgb(face.color);
     for (let t = Math.max(0, face.first); t <= Math.min(face.last, triangles - 1); t++) colour[t] = c;
   }
-  const parts = new Map<string, MeshPart>();
+  const parts = new Map<string, MeshPartDraft>();
   for (let t = 0; t < triangles; t++) {
     const [a, b, c] = [idx[3 * t], idx[3 * t + 1], idx[3 * t + 2]];
     if (a === b || b === c || a === c || !(a < vertices && b < vertices && c < vertices)) {
@@ -597,7 +597,7 @@ function partsOf(mesh: OcctMesh, name: string, walk: Walk): MeshPart[] {
     }
     part.faces.push([...corner(pos, a), ...corner(pos, b), ...corner(pos, c)]);
   }
-  return [...parts.values()];
+  return [...parts.values()].map(flatPart);
 }
 
 /** The x, y, z of a vertex. */
@@ -627,6 +627,6 @@ function pmiGroupOf(lines: readonly PmiLine[], surfaces: readonly PmiSurface[], 
   };
   for (const { occurrence, ...l } of lines) groupOf(l.tag ?? "PMI").lines!.push({ ...l, tag: classOf.get(occurrence) ?? "PMI" });
   // a triangulated surface is a part of its PMI class, named for its annotation, in the group of the plane it is drawn on
-  for (const s of surfaces) groupOf(s.tag).parts.push({ name: s.name || "PMI surface", faces: s.triangles, tag: classOf.get(s.occurrence) ?? "PMI" });
+  for (const s of surfaces) groupOf(s.tag).parts.push({ name: s.name || "PMI surface", ...flatFaces(s.triangles), tag: classOf.get(s.occurrence) ?? "PMI" });
   return { name: "PMI", parts: [], groups: [...byName.values()], instances: [], tag: "PMI" };
 }
