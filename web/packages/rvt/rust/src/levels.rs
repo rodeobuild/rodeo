@@ -18,7 +18,6 @@ const COPY_LATE_MIN_SHIFT: i64 = 250;
 const COPY_LATE_MAX_SHIFT: i64 = 265;
 const FRAME_NAME_MIN: usize = 3;
 const FRAME_NAME_MAX: usize = 60;
-
 // rvtRecordLevels.ts
 const LAYOUT_B_ID: i64 = 68;
 const LAYOUT_B_ELEVATION: i64 = 132;
@@ -91,6 +90,10 @@ fn horizontal_frame_at(dv: &[u8], q: i64) -> bool {
     if q < 24 || q + 48 > dv.len() as i64 {
         return false;
     }
+    // the two z components first: most positions fail there, and every test is a pure read, so the order gives the same answer
+    if !(f64le(dv, q + 16).abs() < 1e-9 && f64le(dv, q + 40).abs() < 1e-9) {
+        return false;
+    }
     let x = [f64le(dv, q), f64le(dv, q + 8), f64le(dv, q + 16)];
     let y = [f64le(dv, q + 24), f64le(dv, q + 32), f64le(dv, q + 40)];
     if !x.iter().chain(y.iter()).all(|v| v.is_finite()) {
@@ -156,17 +159,65 @@ pub fn read_level_frame(part: &[u8], name_start: i64) -> Option<(String, f64, i6
     None
 }
 
+/// Every position in `part` that reads as a counted name (frame_name_at), ascending: found in one pass over the bytes.
+fn names_of(part: &[u8]) -> Vec<i64> {
+    let mut out = Vec::new();
+    let mut p: i64 = 4;
+    while p + 2 <= part.len() as i64 {
+        if frame_name_at(part, p).is_some() {
+            out.push(p);
+        }
+        p += 1;
+    }
+    out
+}
+
+/// Every position in `part` that starts a horizontal datum frame with its copy, ascending (the positions read_level_frame tests).
+fn frames_of(part: &[u8]) -> Vec<i64> {
+    let mut out = Vec::new();
+    let mut q: i64 = 24;
+    while q + 48 <= part.len() as i64 {
+        if horizontal_frame_at(part, q) && frame_copy_agrees(part, q) {
+            out.push(q);
+        }
+        q += 1;
+    }
+    out
+}
+
 /// Every level in `part` found from the census ids (findLevelFrames): the candidates, the distance most ids give, and
 /// each id's first candidate at that distance, sorted by elevation, then id.
 pub fn find_level_frames(part: &[u8], ids: &Ids, places: &HashMap<u32, Vec<usize>>) -> Vec<LevelFrame> {
     let mut candidates: Vec<LevelFrame> = Vec::new();
+    // The names are listed once (names_of), and each id's places walk them in step: a place's names sit NAME_AFTER_ID_MIN to
+    // NAME_AFTER_ID_MAX after it, and a place list is ascending, so the walk only moves forward. The frame a name reads is the
+    // first position FRAME_MIN to FRAME_MAX after it that starts a frame with its copy: those positions are listed once too.
+    let names = names_of(part);
+    let mut frames: Option<Vec<i64>> = None;
     for &id in &ids.list {
         let Some(at_list) = places.get(&id) else { continue };
+        let mut first = 0usize;
         for &at in at_list {
-            for delta in NAME_AFTER_ID_MIN..=NAME_AFTER_ID_MAX {
-                if let Some((name, elevation_feet, frame)) = read_level_frame(part, at as i64 + delta) {
-                    candidates.push(LevelFrame { id, name, elevation_feet, offset: at as i64 + delta, delta, frame });
+            let at = at as i64;
+            while first < names.len() && names[first] < at + NAME_AFTER_ID_MIN {
+                first += 1;
+            }
+            let mut k = first;
+            while k < names.len() && names[k] <= at + NAME_AFTER_ID_MAX {
+                let name_start = names[k];
+                k += 1;
+                let Some(name) = frame_name_at(part, name_start) else { continue };
+                let list = frames.get_or_insert_with(|| frames_of(part));
+                let at_or_after = list.partition_point(|&p| p < name_start + FRAME_MIN);
+                let Some(&q) = list.get(at_or_after) else { continue };
+                if q > name_start + FRAME_MAX {
+                    continue;
                 }
+                let elevation_feet = f64le(part, q - 8);
+                if !elevation_feet.is_finite() || elevation_feet.abs() > MAX_ELEVATION_FEET {
+                    continue;
+                }
+                candidates.push(LevelFrame { id, name, elevation_feet, offset: name_start, delta: name_start - at, frame: q });
             }
         }
     }
@@ -259,14 +310,25 @@ pub fn find_levels_named_before(part: &[u8], ids: &Ids, places: &HashMap<u32, Ve
     let mut found: HashMap<u32, LevelRecord> = HashMap::new();
     let mut sorted: Vec<u32> = ids.list.clone();
     sorted.sort();
+    // the counted names, found once: a name the body below reads is one of them (the same count and characters), and each
+    // place's names 150 to 170 bytes before it are walked nearest first, as the loop over the distance did
+    let names = names_of(part);
     for &id in &sorted {
         let Some(at_list) = places.get(&id) else { continue };
+        let mut first = 0usize;
         for &at in at_list {
-            for after in ID_AFTER_NAME_MIN..=ID_AFTER_NAME_MAX {
+            let at = at as i64;
+            while first < names.len() && names[first] < at - ID_AFTER_NAME_MAX {
+                first += 1;
+            }
+            let mut end = first;
+            while end < names.len() && names[end] <= at - ID_AFTER_NAME_MIN {
+                end += 1;
+            }
+            for &name_start in names[first..end].iter().rev() {
                 if found.contains_key(&id) {
                     break;
                 }
-                let name_start = at as i64 - after;
                 if name_start < 4 + ELEVATION_BEFORE_NAME {
                     continue;
                 }

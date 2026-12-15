@@ -134,13 +134,15 @@ pub fn places_of(hay: &[u8], ids: &Ids) -> HashMap<u32, Vec<usize>> {
     if hay.len() < 4 || ids.list.is_empty() {
         return places;
     }
-    let mut low = [false; 256];
+    // a position is looked up only when the two low bytes of an id are there (a 16-bit filter: with a byte filter a third of
+    // all positions reached the hash lookup)
+    let mut low = vec![false; 65_536];
     for &id in &ids.list {
-        low[(id & 0xff) as usize] = true;
+        low[(id & 0xffff) as usize] = true;
     }
     let last = hay.len() - 4;
     for i in 0..=last {
-        if !low[hay[i] as usize] {
+        if !low[hay[i] as usize | (hay[i + 1] as usize) << 8] {
             continue;
         }
         let v = u32le(hay, i as i64);

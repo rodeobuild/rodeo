@@ -355,62 +355,151 @@ export function sha256Ts(data: Uint8Array): Uint8Array {
  * are 32-bit. `init` gives the starting words as bigints; the digest is cut to `outBytes`.
  */
 function sha512Family(data: Uint8Array, init: readonly bigint[], outBytes: number): Uint8Array {
-  type W = [number, number];
-  const add = (...xs: W[]): W => {
-    let hi = 0;
-    let lo = 0;
-    for (const [h, l] of xs) {
-      lo += l;
-      hi += h;
-    }
-    const carry = Math.floor(lo / 4294967296);
-    return [(hi + carry) >>> 0, lo >>> 0];
-  };
-  const rotr = (x: W, n: number): W => {
-    // a turn by 32 or more swaps the halves first, then turns by the rest
-    const [h, l] = n >= 32 ? [x[1], x[0]] : x;
-    const m = n >= 32 ? n - 32 : n;
-    if (m === 0) return [h, l];
-    return [((h >>> m) | (l << (32 - m))) >>> 0, ((l >>> m) | (h << (32 - m))) >>> 0];
-  };
-  const shr = ([h, l]: W, n: number): W => [h >>> n, ((l >>> n) | (h << (32 - n))) >>> 0];
-  const xor = (...xs: W[]): W => [xs.reduce((a, x) => a ^ x[0], 0) >>> 0, xs.reduce((a, x) => a ^ x[1], 0) >>> 0];
-  const sig0 = (x: W): W => xor(rotr(x, 1), rotr(x, 8), shr(x, 7));
-  const sig1 = (x: W): W => xor(rotr(x, 19), rotr(x, 61), shr(x, 6));
-  const bigSig0 = (x: W): W => xor(rotr(x, 28), rotr(x, 34), rotr(x, 39));
-  const bigSig1 = (x: W): W => xor(rotr(x, 14), rotr(x, 18), rotr(x, 41));
-  const word = (x: bigint): W => [Number(x >> 32n), Number(x & 0xffffffffn)];
-  const K = K512.map(word);
-
+  // Every 64-bit word is a high and a low 32-bit half in a Uint32Array, and the rounds use plain numbers: the first version
+  // made an array per operation (about 3 MB a second). The arithmetic is the standard's, so the digest is the same.
+  const K = new Uint32Array(160);
+  K512.forEach((k, t) => {
+    K[2 * t] = Number(k >> 32n);
+    K[2 * t + 1] = Number(k & 0xffffffffn);
+  });
   const total = Math.ceil((data.length + 17) / 128) * 128;
   const buf = new Uint8Array(total);
   buf.set(data);
   buf[data.length] = 0x80;
   const dv = new DataView(buf.buffer);
   dv.setBigUint64(total - 8, BigInt(data.length) * 8n);
-  const h: W[] = init.map(word);
-  const w: W[] = new Array(80);
+  const h = new Uint32Array(16);
+  init.forEach((x, i) => {
+    h[2 * i] = Number(x >> 32n);
+    h[2 * i + 1] = Number(x & 0xffffffffn);
+  });
+  const w = new Uint32Array(160);
+  const v = new Uint32Array(16);
   for (let off = 0; off < total; off += 128) {
-    for (let t = 0; t < 16; t++) w[t] = [dv.getUint32(off + t * 8), dv.getUint32(off + t * 8 + 4)];
-    for (let t = 16; t < 80; t++) w[t] = add(sig1(w[t - 2]), w[t - 7], sig0(w[t - 15]), w[t - 16]);
-    let v: W[] = h.slice();
-    for (let t = 0; t < 80; t++) {
-      const [a, b, c, d, e, f, g, hh] = v;
-      const ch: W = [((e[0] & f[0]) ^ (~e[0] & g[0])) >>> 0, ((e[1] & f[1]) ^ (~e[1] & g[1])) >>> 0];
-      const maj: W = [((a[0] & b[0]) ^ (a[0] & c[0]) ^ (b[0] & c[0])) >>> 0, ((a[1] & b[1]) ^ (a[1] & c[1]) ^ (b[1] & c[1])) >>> 0];
-      const t1 = add(hh, bigSig1(e), ch, K[t], w[t]);
-      const t2 = add(bigSig0(a), maj);
-      v = [add(t1, t2), a, b, c, add(d, t1), e, f, g];
+    for (let t = 0; t < 32; t++) w[t] = dv.getUint32(off + 4 * t);
+    for (let t = 16; t < 80; t++) {
+      // W[t] = sigma1(W[t-2]) + W[t-7] + sigma0(W[t-15]) + W[t-16], each sum on the low halves first (the carry goes up)
+      sigma(w[2 * (t - 2)], w[2 * (t - 2) + 1], 19, 61, 6, true);
+      const s1h = H64[0];
+      const s1l = H64[1];
+      sigma(w[2 * (t - 15)], w[2 * (t - 15) + 1], 1, 8, 7, true);
+      const lo = s1l + w[2 * (t - 7) + 1] + H64[1] + w[2 * (t - 16) + 1];
+      w[2 * t] = s1h + w[2 * (t - 7)] + H64[0] + w[2 * (t - 16)] + Math.floor(lo / 4294967296);
+      w[2 * t + 1] = lo;
     }
-    for (let i = 0; i < 8; i++) h[i] = add(h[i], v[i]);
+    v.set(h);
+    for (let t = 0; t < 80; t++) {
+      const ah = v[0];
+      const al = v[1];
+      const bh = v[2];
+      const bl = v[3];
+      const cH = v[4];
+      const cl = v[5];
+      const dh = v[6];
+      const dl = v[7];
+      const eh = v[8];
+      const el = v[9];
+      const fh = v[10];
+      const fl = v[11];
+      const gh = v[12];
+      const gl = v[13];
+      const hh = v[14];
+      const hl = v[15];
+      sigma(eh, el, 14, 18, 41, false);
+      const s1h = H64[0];
+      const s1l = H64[1];
+      // the bit operations give signed 32-bit numbers: >>> 0 makes them the unsigned halves the sums need
+      const chh = ((eh & fh) ^ (~eh & gh)) >>> 0;
+      const chl = ((el & fl) ^ (~el & gl)) >>> 0;
+      // t1 = h + Sigma1(e) + Ch(e, f, g) + K[t] + W[t]: its low half's carry goes into the high half once, and t1lo is the low half
+      const t1l = hl + s1l + chl + K[2 * t + 1] + w[2 * t + 1];
+      const t1c = Math.floor(t1l / 4294967296);
+      const t1lo = t1l - t1c * 4294967296;
+      const t1h = hh + s1h + chh + K[2 * t] + w[2 * t] + t1c;
+      sigma(ah, al, 28, 34, 39, false);
+      const s0h = H64[0];
+      const s0l = H64[1];
+      const majh = ((ah & bh) ^ (ah & cH) ^ (bh & cH)) >>> 0;
+      const majl = ((al & bl) ^ (al & cl) ^ (bl & cl)) >>> 0;
+      // t2 = Sigma0(a) + Maj(a, b, c), the same way
+      const t2l = s0l + majl;
+      const t2c = Math.floor(t2l / 4294967296);
+      const t2lo = t2l - t2c * 4294967296;
+      const t2h = s0h + majh + t2c;
+      // the new e = d + t1, the new a = t1 + t2; the rest move down one
+      const el2 = dl + t1lo;
+      const eh2 = dh + t1h + Math.floor(el2 / 4294967296);
+      const al2 = t1lo + t2lo;
+      const ah2 = t1h + t2h + Math.floor(al2 / 4294967296);
+      v[0] = ah2;
+      v[1] = al2;
+      v[2] = ah;
+      v[3] = al;
+      v[4] = bh;
+      v[5] = bl;
+      v[6] = cH;
+      v[7] = cl;
+      v[8] = eh2;
+      v[9] = el2;
+      v[10] = eh;
+      v[11] = el;
+      v[12] = fh;
+      v[13] = fl;
+      v[14] = gh;
+      v[15] = gl;
+    }
+    for (let i = 0; i < 8; i++) {
+      const lo = h[2 * i + 1] + v[2 * i + 1];
+      h[2 * i] = h[2 * i] + v[2 * i] + Math.floor(lo / 4294967296);
+      h[2 * i + 1] = lo;
+    }
   }
   const full = new Uint8Array(64);
   const fv = new DataView(full.buffer);
-  h.forEach(([hi, lo], i) => {
-    fv.setUint32(i * 8, hi);
-    fv.setUint32(i * 8 + 4, lo);
-  });
+  for (let i = 0; i < 16; i++) fv.setUint32(4 * i, h[i]);
   return full.subarray(0, outBytes);
+}
+
+/** Where the 64-bit helpers below leave their result: the high half, then the low half. */
+const H64 = new Uint32Array(2);
+
+/**
+ * SHA-512's sigma functions on the 64-bit word (hi, lo), into H64: the xor of two rotations by n1 and n2 bits and a third
+ * by n3 bits, or a shift by n3 when `lower` is set (sigma0 and sigma1 of the message schedule).
+ */
+function sigma(hi: number, lo: number, n1: number, n2: number, n3: number, lower: boolean): void {
+  rot64(hi, lo, n1);
+  let h = H64[0];
+  let l = H64[1];
+  rot64(hi, lo, n2);
+  h ^= H64[0];
+  l ^= H64[1];
+  if (lower) {
+    // a shift by n3 (below 32 here): the high half shifts in zeros
+    h ^= hi >>> n3;
+    l ^= (lo >>> n3) | (hi << (32 - n3));
+  } else {
+    rot64(hi, lo, n3);
+    h ^= H64[0];
+    l ^= H64[1];
+  }
+  H64[0] = h;
+  H64[1] = l;
+}
+
+/** The rotation of the 64-bit word (hi, lo) by n bits, 0 < n < 64, into H64: a turn by 32 or more swaps the halves first. */
+function rot64(hi: number, lo: number, n: number): void {
+  const swap = n >= 32;
+  const h = swap ? lo : hi;
+  const l = swap ? hi : lo;
+  const m = swap ? n - 32 : n;
+  if (m === 0) {
+    H64[0] = h;
+    H64[1] = l;
+    return;
+  }
+  H64[0] = (h >>> m) | (l << (32 - m));
+  H64[1] = (l >>> m) | (h << (32 - m));
 }
 
 export const sha512Ts = (data: Uint8Array): Uint8Array => sha512Family(data, H512, 64);
