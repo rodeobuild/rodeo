@@ -17,6 +17,7 @@
 
 import { concat, setU16, setU32, setU64, u16, u32, u64 } from "./bytes.ts";
 import type { Splice } from "./splice.ts";
+import { Chunked } from "./chunked.ts";
 
 export const TYPE_NAMES: Record<number, string> = {
   0: "terminator",
@@ -141,9 +142,26 @@ function stackAfter(r: Rec | null): OpenList | null {
   return top;
 }
 
+/**
+ * A chunk of a record list (Chunked<Rec>, chunked.ts), as the records in it hang: `start` is where its first record is in
+ * the list adopted last. A chunk is shared by the lists that keep it, so its start is set by adoptList, once per list.
+ * `stale`: a record of the chunk has been put elsewhere (or its index set), so its records must be pointed here again
+ * before the chunk is adopted (adoptList).
+ */
+export class RecChunk {
+  start = 0;
+  stale = false;
+}
+
+/** The chunk head of each chunk array (keyed by the array, so a list that keeps a chunk keeps its head). */
+const chunkHeads = new WeakMap<readonly Rec[], RecChunk>();
+
 export class Rec {
   data: Uint8Array;
-  index: number;
+  /** the chunk the record is in, in the list adopted last (adoptList), or null: its index is `pos` */
+  chunk: RecChunk | null = null;
+  /** the record's place in its chunk, or its index when it is in no chunk */
+  pos = 0;
   parent: Rec | null = null;
   /** the records it holds. After buildTree a record that holds none shares NO_CHILDREN: give it a new list, don't push to this one. */
   children: Rec[] = [];
@@ -161,7 +179,7 @@ export class Rec {
 
   constructor(data: Uint8Array, index = 0) {
     this.data = data;
-    this.index = index;
+    this.pos = index;
     this.keyed = data;
     this.ownerLo = u32(data, 0x26);
     this.ownerHi = u32(data, 0x2a);
@@ -175,6 +193,23 @@ export class Rec {
     this.ownerLo = u32(d, 0x26);
     this.ownerHi = u32(d, 0x2a);
     this.kind = d[0x19];
+  }
+
+  /**
+   * The record's position in the list it is in: its chunk's start plus its place in the chunk (derived, so an edit moves
+   * the records after it by changing the starts of their chunks, not each record). Set, it takes the record out of its
+   * chunk: the index is then the one given, and the chunk is stale until adoptList points its records at it again.
+   */
+  get index(): number {
+    const c = this.chunk;
+    return c === null ? this.pos : c.start + this.pos;
+  }
+
+  set index(v: number) {
+    const c = this.chunk;
+    if (c !== null) c.stale = true;
+    this.chunk = null;
+    this.pos = v;
   }
 
   /**
@@ -265,6 +300,73 @@ export function splitRecords(raw: Uint8Array): Rec[] {
   return out;
 }
 
+/** Items of a record list read by index, forward: a Chunked list through its cursor (chunked.ts), a flat array as it is. */
+function readerOf(list: readonly Rec[] | Chunked<Rec>): (i: number) => Rec {
+  if (Array.isArray(list)) return (i: number): Rec => (list as readonly Rec[])[i]!;
+  return (list as Chunked<Rec>).monotone() as (i: number) => Rec;
+}
+
+/**
+ * Makes `list` the list the records are in: each chunk's start is set and its records point at it, for the chunks that
+ * are new (or stale: a record left them). Called once per list made current, after the walks that read the old indexes
+ * (rehang, rehangSpliced, RecChange) are done; a chunk the list shares with the one before costs its start alone.
+ */
+export function adoptList(list: Chunked<Rec>): void {
+  let at = 0;
+  for (const c of list.chunkArrays()) {
+    let h = chunkHeads.get(c);
+    if (!h || h.stale) {
+      if (!h) {
+        h = new RecChunk();
+        chunkHeads.set(c, h);
+      }
+      for (let j = 0; j < c.length; j++) {
+        const r = c[j]!;
+        const old = r.chunk;
+        if (old !== null && old !== h) old.stale = true;
+        r.chunk = h;
+        r.pos = j;
+      }
+      h.stale = false;
+    }
+    h.start = at;
+    at += c.length;
+  }
+}
+
+/**
+ * adoptList for a one-chunk list that the splices made from `from` (the list the records are in now) kept the length of:
+ * the records they kept are where they were, under the chunk head that `from`'s chunk has, so only the records put in
+ * (`fresh`, in splice order) are pointed at their places. Changes nothing and returns false when the lists don't fit
+ * that (more than one chunk, a head that is stale, or a splice that changes the length).
+ */
+export function adoptSameLayout(list: Chunked<Rec>, from: Chunked<Rec>, splices: readonly { start: number; del: number; add: number }[], fresh: readonly Rec[]): boolean {
+  const lc = list.chunkArrays();
+  const fc = from.chunkArrays();
+  if (lc.length !== 1 || fc.length !== 1 || list.length !== from.length) return false;
+  const h = chunkHeads.get(fc[0]!);
+  if (!h || h.stale) return false;
+  let put = 0;
+  for (const s of splices) {
+    if (s.add !== s.del) return false;
+    put += s.add;
+  }
+  if (put !== fresh.length) return false;
+  let f = 0;
+  for (const s of splices) {
+    for (let k = 0; k < s.add; k++, f++) {
+      const r = fresh[f]!;
+      const old = r.chunk;
+      if (old !== null && old !== h) old.stale = true;
+      r.chunk = h;
+      r.pos = s.start + k;
+    }
+  }
+  chunkHeads.set(lc[0]!, h);
+  h.start = 0;
+  return true;
+}
+
 /** Link parent/children from owner pointers. Returns the top-level records. */
 export function buildTree(recs: Rec[]): Rec[] {
   for (let i = 0; i < recs.length; i++) {
@@ -319,7 +421,7 @@ const stackHolder: (Rec | null)[] = [];
  * a child came, went or moved, so an edit that adds a few objects to a big drawing makes a few
  * lists, not one for every record that holds any. Returns the top-level records.
  */
-export function rehang(recs: Rec[], gone: readonly Rec[], fresh: readonly Rec[], stamp: number): Rec[] {
+export function rehang(recs: Chunked<Rec>, gone: readonly Rec[], fresh: readonly Rec[], stamp: number): Rec[] {
   const dirty = stamp + 1;
   // a record whose children are found again is marked dirty: the holders of the records gone, and
   // the records new here (one could have hung somewhere else before: it holds nothing yet)
@@ -330,9 +432,10 @@ export function rehang(recs: Rec[], gone: readonly Rec[], fresh: readonly Rec[],
   }
   const roots: Rec[] = [];
   let top = -1;
+  const at = readerOf(recs);
+  let prev: Rec | null = null;
   for (let i = 0; i < recs.length; i++) {
-    const rec = recs[i];
-    rec.index = i;
+    const rec = at(i);
     if (rec.keyed !== rec.data) rec.rekey();
     const lo = rec.ownerLo;
     const hi = rec.ownerHi;
@@ -344,7 +447,7 @@ export function rehang(recs: Rec[], gone: readonly Rec[], fresh: readonly Rec[],
         top++;
         stackLo[top] = lo;
         stackHi[top] = hi;
-        stackHolder[top] = i > 0 ? recs[i - 1] : null;
+        stackHolder[top] = prev;
       }
     }
     const parent = stackHolder[top];
@@ -355,11 +458,12 @@ export function rehang(recs: Rec[], gone: readonly Rec[], fresh: readonly Rec[],
     }
     if (!parent) roots.push(rec);
     if (rec.kind === 0) top--;
+    prev = rec;
   }
   stackHolder.fill(null);
   // a holder comes before what it holds, so its list is emptied before its first child is added
   for (let i = 0; i < recs.length; i++) {
-    const rec = recs[i];
+    const rec = at(i);
     if (rec.mark === dirty) rec.children = NO_CHILDREN;
     const p = rec.parent;
     if (p && p.mark === dirty) {
@@ -412,7 +516,7 @@ export interface Rehung {
  * record is the same and hangs where it hung. Null, having changed nothing, with a splice for every
  * rehangTuning.walkCost records or fewer, or past a few thousand splices: rehang it whole.
  */
-export function rehangSpliced(recs: Rec[], roots: readonly Rec[], gone: readonly Rec[], fresh: readonly Rec[], stamp: number, splices: readonly Splice[]): Rehung | null {
+export function rehangSpliced(recs: Chunked<Rec>, roots: readonly Rec[], gone: readonly Rec[], fresh: readonly Rec[], stamp: number, splices: readonly Splice[]): Rehung | null {
   // A walk costs about what rehang spends on 50 to 100 records (its start, the holders it remakes over it, a few
   // lookups), so with a splice for every rehangTuning.walkCost records or fewer, rehang walks them all for no more
   // (moving or reclassing hundreds or thousands of groups).
@@ -420,6 +524,7 @@ export function rehangSpliced(recs: Rec[], roots: readonly Rec[], gone: readonly
   if (splices.length * rehangTuning.walkCost > recs.length || splices.length > 4096) return null;
   const dirty = stamp + 1;
   const n = recs.length;
+  const at = readerOf(recs);
   // the records gone: those that left the records, and those that moved (fresh too, so marked `stamp + 1`), which
   // keep what they held where no walk went
   const left = new Set<Rec>();
@@ -470,7 +575,7 @@ export function rehangSpliced(recs: Rec[], roots: readonly Rec[], gone: readonly
     if (!top || top.key.ownerLo !== lo || top.key.ownerHi !== hi) {
       let k: OpenList | null = top ? top.below : null;
       while (k && (k.key.ownerLo !== lo || k.key.ownerHi !== hi)) k = k.below;
-      top = k ?? { key: rec, holder: i > 0 ? recs[i - 1] : null, below: top };
+      top = k ?? { key: rec, holder: i > 0 ? at(i - 1) : null, below: top };
     }
     const parent = top.holder;
     if (made) {
@@ -510,8 +615,9 @@ export function rehangSpliced(recs: Rec[], roots: readonly Rec[], gone: readonly
     if (from >= 0) {
       // the records kept after the walk's splices, walked until it is back in step
       for (; i < p; i++) {
-        place(recs[i], false);
-        if (asBefore(recs[i])) {
+        const rec = at(i);
+        place(rec, false);
+        if (asBefore(rec)) {
           i++;
           walks.push(from, i, oldFrom, i - net, net);
           from = -1;
@@ -522,12 +628,12 @@ export function rehangSpliced(recs: Rec[], roots: readonly Rec[], gone: readonly
     if (j === splices.length) break;
     if (from < 0) {
       i = p;
-      top = p > 0 ? stackAfter(recs[p - 1]) : null;
+      top = p > 0 ? stackAfter(at(p - 1)) : null;
       from = p;
       oldFrom = splices[j].start;
       walk++;
     }
-    for (const q = p + splices[j].add; i < q; i++) place(recs[i], true);
+    for (const q = p + splices[j].add; i < q; i++) place(at(i), true);
     net += splices[j].add - splices[j].del;
   }
   if (from >= 0) walks.push(from, n, oldFrom, n - net, net);
@@ -581,18 +687,7 @@ export function rehangSpliced(recs: Rec[], roots: readonly Rec[], gone: readonly
     h.children = remake(made ? NO_CHILDREN : h.children, hung.get(h), lost.get(h));
   }
   const tops = topDirty ? remake(roots, hung.get(null), lost.get(null)) : roots.slice();
-  // the indexes, now the old ones have been read: the walks' records, and those the splices moved along between them
-  let end = 0;
-  let shift = 0;
-  for (let w = 0; 5 * w < walks.length; w++) {
-    const a = walks[5 * w];
-    const b = walks[5 * w + 1];
-    if (shift) for (let k = end; k < a; k++) recs[k].index = k;
-    for (let k = a; k < b; k++) recs[k].index = k;
-    end = b;
-    shift = walks[5 * w + 4];
-  }
-  if (shift) for (let k = end; k < n; k++) recs[k].index = k;
+  // (the indexes are not written here: adoptList writes them, once the old ones have been read)
   const w = walks.length - 5;
   return w < 0 ? { roots: tops, from: 0, to: 0, was: 0 } : { roots: tops, from: walks[0], to: walks[w + 1], was: walks[w + 3] };
 }

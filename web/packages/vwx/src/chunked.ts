@@ -83,8 +83,42 @@ export class Chunked<T> implements ListLike<T> {
     return this.chunks[lo]![i - starts[lo]!];
   }
 
-  *[Symbol.iterator](): Iterator<T> {
-    for (const c of this.chunks) yield* c;
+  /** The items in order (a plain iterator over the chunks: a generator costs a call per item on a list of a million). */
+  [Symbol.iterator](): Iterator<T> {
+    const chunks = this.chunks;
+    let k = 0;
+    let j = 0;
+    const iter: Iterator<T> = {
+      next(): IteratorResult<T> {
+        while (k < chunks.length) {
+          const c = chunks[k]!;
+          if (j < c.length) return { done: false, value: c[j++]! };
+          k++;
+          j = 0;
+        }
+        return { done: true, value: undefined };
+      },
+    };
+    return iter;
+  }
+
+  /** The first item `pred` is true of, or undefined (as Array.prototype.find, without copying the list). */
+  find(pred: (x: T) => unknown): T | undefined {
+    for (const c of this.chunks) for (const x of c) if (pred(x)) return x;
+    return undefined;
+  }
+
+  /** Whether `pred` is true of some item (as Array.prototype.some). */
+  some(pred: (x: T) => unknown): boolean {
+    for (const c of this.chunks) for (const x of c) if (pred(x)) return true;
+    return false;
+  }
+
+  /** The items `pred` is true of, in order, as a new flat array (as Array.prototype.filter). */
+  filter(pred: (x: T) => unknown): T[] {
+    const out: T[] = [];
+    for (const c of this.chunks) for (const x of c) if (pred(x)) out.push(x);
+    return out;
   }
 
   /**
@@ -232,4 +266,12 @@ export class Chunked<T> implements ListLike<T> {
   applyRuns(runs: readonly Run<T>[]): Chunked<T> {
     return this.spliceRuns(fromLeftRuns(runs));
   }
+}
+
+/** A list of items that is a Chunked (the edit path's) or a flat array (a check's or a cold reader's). */
+export type ListOf<T> = readonly T[] | Chunked<T>;
+
+/** The item at `i` of `list` (undefined past the end), for either kind of list. */
+export function itemAt<T>(list: ListOf<T>, i: number): T | undefined {
+  return Array.isArray(list) ? (list as readonly T[])[i] : (list as Chunked<T>).get(i);
 }

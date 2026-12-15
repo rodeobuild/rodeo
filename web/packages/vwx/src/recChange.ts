@@ -4,6 +4,10 @@
 // after the edit. A move on a drawing of a few hundred thousand objects changes a handful.
 
 import type { Rec } from "./records.ts";
+import { type ListOf, itemAt } from "./chunked.ts";
+
+/** A record list: a Chunked (the drawing's list) or a flat array (a check's). */
+type RecList = ListOf<Rec>;
 
 /** Past this share of the records changed, everything counts as changed. */
 export const MOST = 0.25;
@@ -17,7 +21,7 @@ export class RecChange {
   private readonly tops = new Set<Rec>();
   /** the changed records as they are, whose holders are found once the tree is built */
   private fresh: readonly Rec[] = [];
-  private readonly after: readonly Rec[];
+  private readonly after: RecList;
 
   /**
    * Made before the tree of `after` is built: what held the old records is read from the old tree.
@@ -25,7 +29,7 @@ export class RecChange {
    * `before` and those that took one in `after` (a record moved is in both). Without it, they are
    * the window between the lists' common start and end.
    */
-  constructor(before: readonly Rec[], after: readonly Rec[], diff?: { readonly gone: readonly Rec[]; readonly fresh: readonly Rec[] }) {
+  constructor(before: RecList, after: RecList, diff?: { readonly gone: readonly Rec[]; readonly fresh: readonly Rec[] }) {
     this.after = after;
     let was: readonly Rec[];
     let fresh: readonly Rec[];
@@ -36,10 +40,10 @@ export class RecChange {
     } else {
       const n = Math.min(before.length, after.length);
       let s = 0;
-      while (s < n && before[s] === after[s]) s++;
+      while (s < n && itemAt(before, s) === itemAt(after, s)) s++;
       let eb = before.length;
       let ea = after.length;
-      while (eb > s && ea > s && before[eb - 1] === after[ea - 1]) {
+      while (eb > s && ea > s && itemAt(before, eb - 1) === itemAt(after, ea - 1)) {
         eb--;
         ea--;
       }
@@ -55,12 +59,12 @@ export class RecChange {
   }
 
   /** Adds `recs` and what holds them in the tree of `list` as it is now; false when one is not where `list` has it. */
-  private hold(recs: readonly Rec[], list: readonly Rec[]): boolean {
+  private hold(recs: readonly Rec[], list: RecList): boolean {
     // each tree is walked on its own: a record kept across the edit can have another parent after it
     const seen = new Set<Rec>();
     for (const r of recs) {
       for (let p: Rec | null = r; p && !seen.has(p); p = p.parent) {
-        if (list[p.index] !== p) return false;
+        if (itemAt(list, p.index) !== p) return false;
         seen.add(p);
         this.held.add(p);
         if (!p.parent) this.tops.add(p);

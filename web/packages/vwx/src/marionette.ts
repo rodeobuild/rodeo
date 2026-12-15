@@ -372,7 +372,7 @@ export function nodesHere(model: Model): readonly MarionetteNode[] {
   const kinds = formatKinds(model);
   const out: MarionetteNode[] = [];
   if (kinds.size) {
-    for (const r of model.recs) {
+    for (const r of model.recChunks) {
       if (r.type !== PLUGIN) continue;
       const node = nodeOf(model, r, kinds);
       if (node) out.push(node);
@@ -396,7 +396,7 @@ export function marionetteNodeAt(model: Model, id: string): MarionetteNode | nul
 export function nodeAtHere(model: Model, id: string): MarionetteNode | null {
   const kinds = formatKinds(model);
   if (!kinds.size) return null;
-  for (const r of model.recs) {
+  for (const r of model.recChunks) {
     if (r.type === PLUGIN && guidOf(r) === id) return nodeOf(model, r, kinds);
   }
   return null;
