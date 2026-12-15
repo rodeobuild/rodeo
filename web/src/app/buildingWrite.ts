@@ -336,7 +336,8 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
         }
         const bodies = item.bodies.filter((b) => b.faces.length);
         const { parts, ...rest } = partsOf(bodies);
-        return { parts: parts.map((faces) => faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v - dz : v)))), ...rest, classIndex };
+        // a storey at zero leaves every height as it is (v - 0 is v to the bit), so its faces are used as they are, not copied
+        return { parts: dz === 0 ? parts : parts.map((faces) => faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v - dz : v)))), ...rest, classIndex };
       });
       let ids: string[];
       try {
@@ -598,13 +599,13 @@ function cornersOf(bodies: readonly Body[], frame: Frame): { frame: Frame; corne
   const corners: number[][] = [];
   for (const pts of own) {
     // unique by the rounded corner (a later point with the same rounding replaces the value, the first keeps its place)
-    const slot = new Map<string, number>();
+    const slot = new Map<number | string, number>();
     const vals: number[] = [];
     for (let k = 0; k < pts.length; k += 3) {
       const x = pts[k] - lo0;
       const y = pts[k + 1] - lo1;
       const z = pts[k + 2] - lo2;
-      const key = `${Math.round(x)},${Math.round(y)},${Math.round(z)}`;
+      const key = roundedKey(Math.round(x), Math.round(y), Math.round(z));
       const i = slot.get(key);
       if (i === undefined) {
         slot.set(key, vals.length);
@@ -625,6 +626,17 @@ function cornersOf(bodies: readonly Body[], frame: Frame): { frame: Frame; corne
   // the box's corner, back in the world: the element's own x (backwards when mirrored) and y turned
   const origin = { x: at.x + m * lo0 * c - lo1 * n, y: at.y + m * lo0 * n + lo1 * c, z: at.z + lo2 };
   return { frame: { at: origin, turn, mirror }, corners };
+}
+
+/**
+ * A corner's rounded position as a Map key. Whole numbers in [-RANGE, RANGE) on each axis become one number (distinct triples
+ * give distinct numbers, and the number is exact below 2^53); anything else keeps the text key it always had. The two never
+ * collide, and a triple always takes the same form, so the Map groups corners exactly as the text keys did.
+ */
+const KEY_RANGE = 65536;
+function roundedKey(x: number, y: number, z: number): number | string {
+  if (x >= -KEY_RANGE && x < KEY_RANGE && y >= -KEY_RANGE && y < KEY_RANGE && z >= -KEY_RANGE && z < KEY_RANGE) return ((x + KEY_RANGE) * 131072 + (y + KEY_RANGE)) * 131072 + (z + KEY_RANGE);
+  return `${x},${y},${z}`;
 }
 
 /** True when two elements' corners, body by body, lie within ALIKE of each other. */
