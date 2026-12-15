@@ -7,6 +7,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readOff } from "./read.ts";
 import type { MeshModel } from "@rodeo.build/format";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -15,12 +16,12 @@ function check(ok: boolean, what: string): void {
 }
 const near = (a: number, b: number, tol = 1e-6) => Math.abs(a - b) <= tol;
 const enc = (s: string) => new TextEncoder().encode(s);
-const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + p.faces.length, 0);
+const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + faceCount(p), 0);
 function bounds(r: MeshModel): [number, number][] {
   return [0, 1, 2].map((ax) => {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const p of r.parts) for (const f of p.faces) for (let i = ax; i < f.length; i += 3) {
+    for (const p of r.parts) for (const f of facesOf(p)) for (let i = ax; i < f.length; i += 3) {
       lo = Math.min(lo, f[i]!);
       hi = Math.max(hi, f[i]!);
     }
@@ -62,17 +63,17 @@ check(!!c1 && near(c1.g, 1) && near(c1.r, 0), "COFF: 0..255 colour scaled to 0..
 
 // 3. NOFF and STOFF: normals and texture coordinates after each vertex are read past
 const noff = readOff(enc(`NOFF\n3 1 0\n0 0 0 0 0 1\n1 0 0 0 0 1\n0 1 0 0 0 1\n3 0 1 2\n`), "noff");
-check(triCount(noff) === 1 && near(noff.parts[0]!.faces[0]![3]!, 1), "NOFF: positions read past the normals");
+check(triCount(noff) === 1 && near(facesOf(noff.parts[0]!)[0]![3]!, 1), "NOFF: positions read past the normals");
 const stoff = readOff(enc(`STOFF\n3 1 0\n0 0 0 0.1 0.2\n1 0 0 0.3 0.4\n0 1 0 0.5 0.6\n3 0 1 2\n`), "stoff");
-check(triCount(stoff) === 1 && near(stoff.parts[0]!.faces[0]![7]!, 1), "STOFF: positions read past the texture coordinates");
+check(triCount(stoff) === 1 && near(facesOf(stoff.parts[0]!)[0]![7]!, 1), "STOFF: positions read past the texture coordinates");
 
 // 4. 4OFF: four numbers per vertex, divided by w
 const f4 = readOff(enc(`4OFF\n3 1 0\n0 0 0 1\n2 0 0 2\n0 2 0 2\n3 0 1 2\n`), "4off");
-check(triCount(f4) === 1 && near(f4.parts[0]!.faces[0]![3]!, 1) && near(f4.parts[0]!.faces[0]![7]!, 1), "4OFF: x and y divided by w");
+check(triCount(f4) === 1 && near(facesOf(f4.parts[0]!)[0]![3]!, 1) && near(facesOf(f4.parts[0]!)[0]![7]!, 1), "4OFF: x and y divided by w");
 
 // 5. a concave pentagon: earcut gives 3 triangles with the same total area as the polygon
 const pent = readOff(enc(`OFF\n5 1 0\n0 0 0\n2 0 0\n2 2 0\n1 0.5 0\n0 2 0\n5 0 1 2 3 4\n`), "pent");
-const area = pent.parts[0]!.faces.reduce((a, f) => a + Math.abs((f[3]! - f[0]!) * (f[7]! - f[1]!) - (f[4]! - f[1]!) * (f[6]! - f[0]!)) / 2, 0);
+const area = facesOf(pent.parts[0]!).reduce((a, f) => a + Math.abs((f[3]! - f[0]!) * (f[7]! - f[1]!) - (f[4]! - f[1]!) * (f[6]! - f[0]!)) / 2, 0);
 check(triCount(pent) === 3 && near(area, 2.5, 1e-6), `concave pentagon: 3 triangles, area 2.5 (got ${triCount(pent)}, ${area.toFixed(3)})`);
 
 // 6. errors: an out-of-range vertex index, a short face line, and a non-OFF file
