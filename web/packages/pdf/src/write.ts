@@ -324,7 +324,7 @@ interface HeldPdf {
 /** A document whose module can make the PDF itself (the vwx package's Model). */
 interface HoldsPdf {
   exportPdfHeld(opts: object): HeldPdf | null;
-  warmHeldExport(kind: "pdf" | "svg" | "page", layerIds?: readonly string[]): void;
+  warmHeldExport(kind: "pdf" | "svg" | "page", layerIds?: readonly string[]): (() => unknown) | undefined;
 }
 
 /**
@@ -352,10 +352,10 @@ function bigEnoughToHold(doc: VwxDocument): boolean {
  * `layerIds` are the layers the dialog picks (the active layer by default): the warm-up's export is made for them, so
  * the first export of that list is not the module's first call for it (2026-12-15: 9 ms against 0.7 on the Ladybug sample).
  */
-export function warmExportPdf(doc: VwxDocument, layerIds?: readonly string[]): void {
+export function warmExportPdf(doc: VwxDocument, layerIds?: readonly string[]): (() => unknown) | undefined {
   const holds = doc as unknown as Partial<HoldsPdf>;
-  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
-  holds.warmHeldExport("pdf", layerIds);
+  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return undefined;
+  return holds.warmHeldExport("pdf", layerIds);
 }
 
 /**
@@ -363,10 +363,10 @@ export function warmExportPdf(doc: VwxDocument, layerIds?: readonly string[]): v
  * line types, hatches and fonts made now (warmHeldExport's page, which draws every layer and drops the page), so the page
  * that follows goes to the module from its first call. Nothing for a drawing layersPageHeld leaves to the TypeScript.
  */
-export function warmLayersPage(doc: VwxDocument): void {
+export function warmLayersPage(doc: VwxDocument): (() => unknown) | undefined {
   const holds = doc as unknown as Partial<HoldsPdf>;
-  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
-  holds.warmHeldExport("page");
+  if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return undefined;
+  return holds.warmHeldExport("page");
 }
 
 /**
