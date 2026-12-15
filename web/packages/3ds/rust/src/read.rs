@@ -720,16 +720,12 @@ pub fn parse3ds(bytes: &[u8], files: &[(String, Vec<u8>)]) -> R<Value> {
     Ok(out.into())
 }
 
-/// A part's faces flat, as format's flatFaces.ts: xyz is every corner's x, y, z one face after another, starts where each
-/// face begins (nine numbers a face, so starts counts 0, 9, 18, … with the last at xyz's length).
 fn part_value(p: Part) -> Value {
-    let faces = p.faces.len() / 9;
-    let starts: Vec<u32> = (0..=faces).map(|i| (i * 9) as u32).collect();
-    let mut o = Obj::new().set("name", p.name.as_str()).set("xyz", Value::F64s(p.faces)).set("starts", Value::U32s(starts));
+    let faces = Value::Arr(p.faces.chunks_exact(9).map(|f| Value::Nums(f.to_vec())).collect());
+    let mut o = Obj::new().set("name", p.name.as_str()).set("faces", faces);
     o = o.set_opt("material", p.material);
     o = o.set_opt("texture", p.texture.map(|t| t as f64));
-    // six numbers a face follow its nine (every corner's places, u and v), so uvStarts is never needed
-    o = o.set_opt("uvs", p.uvs.map(Value::F64s));
+    o = o.set_opt("uvs", p.uvs.map(|u| Value::Arr(u.chunks_exact(6).map(|x| Value::Nums(x.to_vec())).collect())));
     o = o.set_opt("color", p.color.map(rgb));
     o = o.set_opt("opacity", p.opacity);
     o.into()
