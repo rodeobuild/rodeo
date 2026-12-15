@@ -1656,6 +1656,16 @@ export class Model implements VwxDocument {
     return this.layerRecs.map(guidOf);
   }
 
+  /** The index, name, visibility and attributes of each of classes(), read from the class records alone (classes() builds the object index for its counts). */
+  classRefs(): { index: number; name: string; visibility: Visibility; attrs: Attributes | null }[] {
+    return [...this.classRecs.values()].map((r) => ({
+      index: r.nameIndex,
+      name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}`,
+      visibility: visibility(i16(r.data, CLASS_VIS)),
+      attrs: readClassAttrs(r.data),
+    }));
+  }
+
   object(id: string): ObjectInfo | null {
     return this.index().objects.get(id) ?? null;
   }
@@ -1917,7 +1927,15 @@ export class Model implements VwxDocument {
       };
       return (top: Rec) => visit(layer, null, IDENTITY, undefined, undefined, [], false, false, HELD_NONE, false, top);
     };
-    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor };
+    return { recs: this.recList, header: this.header, context: turnStepsGeneration(), layers, kids: objectChildren, kidsIn: objectChildrenIn, changed, visitor, names: { map: this.names, fixed: this.fixedNames() } };
+  }
+
+  /** the name indexes of the top-level records other than the name table, and of the classes: a rename of one of them is built whole (objectIndex's names) */
+  private fixedNames(): Set<number> {
+    const out = new Set<number>();
+    for (const r of this.roots) if (r.type !== 55) out.add(r.nameIndex);
+    for (const r of this.classRecs.values()) out.add(r.nameIndex);
+    return out;
   }
 
   /** A dimension's facts for the DXF writer's DIMENSION (linear, angular, radius or diameter, by its kind), or null for any other object. */

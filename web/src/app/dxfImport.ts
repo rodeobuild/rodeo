@@ -43,6 +43,7 @@ import { needsCanvas, pictureCanvas, pictureFit, pictureOpacity, pictureShow, ty
 import { pickDgn, pickDwf, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
 import { keepAttributes, keepXdata, placeGroups, placeLights } from "./dxfExtras.ts";
 import { placeLayoutSheets } from "./dxfLayouts.ts";
+import { classRefsOf } from "./classRefs.ts";
 import { addGradientFilled } from "./buildingWrite.ts";
 import { lineStyles } from "./lineStyles.ts";
 import { showLoading } from "./loading.ts";
@@ -576,7 +577,7 @@ function placeDrawing(
       const classOf = (layer: string): number => {
         const known = classes.get(layer);
         if (known !== undefined) return known;
-        const existing = s.doc.classes().find((c) => c.name.toLowerCase() === layer.toLowerCase());
+        const existing = classRefsOf(s.doc).find((c) => c.name.toLowerCase() === layer.toLowerCase());
         let index = existing?.index;
         if (index === undefined) {
           try {

@@ -62,7 +62,7 @@ export function lineStyleMaker(
     let style = same?.style ?? 2;
     if (!same) {
       const taken = (n: string): boolean =>
-        s.doc.classes().some((c) => c.name === n) || s.doc.layers().some((l) => l.name === n) || s.doc.resources().some((r) => r.name === n);
+        (s.doc.classRefs ? s.doc.classRefs() : s.doc.classes()).some((c) => c.name === n) || s.doc.layers().some((l) => l.name === n) || s.doc.resources().some((r) => r.name === n);
       const name = [lt.name, ...[2, 3, 4, 5, 6, 7, 8, 9].map((k) => `${lt.name} ${k}`)].find((n) => !taken(n));
       try {
         if (name) style = -s.createLineType(name, dashes, previews(dashes));

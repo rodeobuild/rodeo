@@ -1449,6 +1449,10 @@ export interface VwxDocument {
   readonly header: Uint8Array;
   layers(): LayerInfo[];
   classes(): ClassInfo[];
+  /** The ids of layers(), in its order, without the object index (layers() builds it for the counts). */
+  layerIds?(): string[];
+  /** The index and name of each of classes(), without the object index. */
+  classRefs?(): { index: number; name: string; visibility: Visibility; attrs: Attributes | null }[];
   /** Drawable objects of a layer (groups expanded; containers listed too, shape=null). */
   objects(layerId: string): ObjectInfo[];
   object(id: string): ObjectInfo | null;

@@ -11,6 +11,7 @@ import { isClosedShape } from "./shapes.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
+import { classRefsOf } from "./classRefs.ts";
 
 export const NEW_SHEET = "new";
 /** paper size of the box when nothing is drawn yet, mm */
@@ -64,8 +65,9 @@ export function viewportNamesTaken(doc: VwxDocument): Set<string> {
 
 /** A new viewport's classes: None's visibility and every class not visible, as they are. */
 export function viewportClasses(doc: VwxDocument): NewViewport["classes"] {
-  const none = doc.classes().find((c) => c.name === "None");
-  const others = doc.classes().filter((c) => c.visibility !== "visible" && c !== none);
+  const classes = classRefsOf(doc);
+  const none = classes.find((c) => c.name === "None");
+  const others = classes.filter((c) => c.visibility !== "visible" && c !== none);
   return [...(none ? [{ index: none.index, visibility: none.visibility }] : []), ...others.map((c) => ({ index: c.index, visibility: c.visibility }))];
 }
 

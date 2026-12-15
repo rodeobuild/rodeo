@@ -196,7 +196,8 @@ export class Scene {
 
   /** Drops what was kept for layers the document no longer has. */
   private forgetLayers(): void {
-    const ids = new Set(this.layers().map((l) => l.id));
+    // the ids alone: layers() would build the object index for its counts, and nothing here reads an object
+    const ids = new Set(this.doc ? (this.doc.layerIds ? this.doc.layerIds() : this.doc.layers().map((l) => l.id)) : []);
     const open = store.symbolEdit?.layer.id;
     const gone = (key: string): boolean => !ids.has(key.split("|")[0]) && key.split("|")[0] !== open;
     for (const map of [this.indexes, this.culls, this.topEntryCache]) for (const key of [...map.keys()]) if (gone(key)) map.delete(key);
