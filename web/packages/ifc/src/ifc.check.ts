@@ -24,6 +24,7 @@ import { encodePng } from "@rodeo.build/codecs";
 import { isUnitTransform, textureTransformOf } from "./ifcTextures.ts";
 import { inflate } from "@rodeo.build/codecs";
 import { IFC2X2_READ_AS, IFC2X2_SCHEMA } from "./ifc2x2.ts";
+import { faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -63,7 +64,7 @@ function asWebIfc(bytes: Uint8Array): Uint8Array {
 function extents(mf: MeshFile): number[] {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of mf.parts) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
+  for (const p of mf.parts) for (const f of facesOf(p)) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
     lo[k] = Math.min(lo[k], f[i + k]);
     hi[k] = Math.max(hi[k], f[i + k]);
   }
@@ -173,7 +174,7 @@ async function main(): Promise<void> {
   const ex = part ? (part.extras as { ifc: IfcExtras }).ifc : undefined;
   check(mf.parts.length === 1 && part.name === "Wall A", `the millimetre wall reads as one part named "Wall A" (${mf.parts.length} part(s))`);
   check(part?.tag === "IfcWall" && part?.group === "Ground", `its tag is its IFC class (${part?.tag}) and its group its storey (${part?.group})`);
-  check(part.faces.length === 12, `its box is 12 triangles (${part.faces.length})`);
+  check(faceCount(part) === 12, `its box is 12 triangles (${faceCount(part)})`);
   const e = extents(mf);
   check(near(e[0], 3.0) && near(e[1], 2.0) && near(e[2], 0.3), `web-ifc applies the millimetre unit: the box is 3.0 × 2.0 × 0.3 m, y up (${e.map((v) => v.toFixed(3)).join(" × ")})`);
   check(mf.frame?.mm === 1000 && mf.frame?.yUp === true, "the file's frame is metres, y up (the geometry is already in them)");
@@ -275,13 +276,13 @@ END-ISO-10303-21;
   const span = (ps: MeshPart[]): number[] => {
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
-    for (const p of ps) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
+    for (const p of ps) for (const f of facesOf(p)) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
       lo[k] = Math.min(lo[k], f[i + k]);
       hi[k] = Math.max(hi[k], f[i + k]);
     }
     return hi.map((h, k) => h - lo[k]).sort((a, b) => a - b);
   };
-  const tris = (ps: MeshPart[]): number => ps.reduce((n, p) => n + p.faces.length, 0);
+  const tris = (ps: MeshPart[]): number => ps.reduce((n, p) => n + faceCount(p), 0);
   const bodySpan = (s: number[]): boolean => near(s[0], 0.2) && near(s[1], 2.0) && near(s[2], 3.0);
   const wb = of("WB");
   check(wb.length === 1 && tris(wb) === 12 && bodySpan(span(wb)), `a wall with a Body, a Clearance and a Box draws its Body alone: 12 triangles, 0.2 × 2.0 × 3.0 m (${wb.length} part(s), ${tris(wb)} triangles, ${span(wb).map((v) => v.toFixed(3)).join(" × ")})`);
@@ -519,7 +520,7 @@ ${box.lines}#404=IFCWALL('GW7',$,'Valued wall',$,$,#103,#${box.shape},$,$);
 #107=IFCBUILDINGELEMENTPROXY('GBP',$,'Quad',$,$,#106,#105,$,.NOTDEFINED.);
 #108=IFCRELCONTAINEDINSPATIALSTRUCTURE('GC3',$,$,$,(#107),#12);`;
     const m = readScene(sceneText(body));
-    const colours = m.parts.map((p) => `${p.color?.r},${p.color?.g},${p.color?.b}:${p.faces.length}`).sort();
+    const colours = m.parts.map((p) => `${p.color?.r},${p.color?.g},${p.color?.b}:${faceCount(p)}`).sort();
     check(m.parts.length === 2 && colours.join(" ") === "0,0,1:1 1,0,0:1", `an IfcIndexedColourMap gives each triangle its colour: a part a colour (${colours.join(" ")})`);
     check(m.parts.every((p) => p.name === "Quad" && p.tag === "IfcBuildingElementProxy"), "the coloured parts are the element, one per colour");
   }
@@ -880,10 +881,10 @@ END-ISO-10303-21;
     check(marking?.group === "Ground", `a surface feature that only adheres to a road takes the road's storey (group ${marking?.group ?? "none"})`);
     // the terrain: two triangles, coloured by the index map, in the facility under the site (its group the site's name)
     const terrain = m.parts.filter((p) => p.tag === "IfcSolidStratum");
-    check(terrain.length === 2 && terrain.every((p) => p.faces.length === 1), `a terrain comes in as one part per colour, one triangle each (${terrain.length} parts)`);
+    check(terrain.length === 2 && terrain.every((p) => faceCount(p) === 1), `a terrain comes in as one part per colour, one triangle each (${terrain.length} parts)`);
     check(terrain.every((p) => p.group === "Site"), "a terrain in a facility under the site is grouped under the site");
     const red = terrain.find((p) => p.color?.r === 1 && p.color?.b === 0);
-    const f = red?.faces[0] ?? [];
+    const f = facesOfMaybe(red)[0] ?? [];
     // mesh axes are x, z and -y of the file's, in metres: (0,0,0), (1,0,0), (1,0,-1) for the corners of the triangle (1,2,3)
     check(red !== undefined && [0, 0, 0, 1, 0, 0, 1, 0, -1].every((v, i) => near(f[i], v)), `the red triangle's corners are the file's (0,0,0), (1000,0,0), (1000,1000,0) mm as (0,0,0), (1,0,0), (1,0,-1) m, y up (${JSON.stringify(f.slice(0, 9))})`);
     // the alignment: a line of 48.555 mm then an arc of radius 150 mm for 99.118 mm, both placed at (10000, 20000)
@@ -981,7 +982,7 @@ ${typedBox.lines}#141=IFCWALL('GWM2',$,'Typed layered wall',$,$,#103,#${typedBox
     const tl = ml.parts.find((p) => p.name === "Typed layered wall");
     check(wl?.tag === "A-WALL", `tagBy "layer" tags a part with its presentation layer (${wl?.tag})`);
     check(tl?.tag === "IfcWall", `tagBy "layer" keeps the class where no layer is assigned (${tl?.tag})`);
-    check(wl?.faces.length === w?.faces.length && ml.parts.length === m.parts.length, "the layer option changes tags, not geometry");
+    check(facesOfMaybe(wl).length === facesOfMaybe(w).length && ml.parts.length === m.parts.length, "the layer option changes tags, not geometry");
     check((wl?.extras as { ifc: IfcExtras } | undefined)?.ifc.type === "IfcWall", "extras.ifc keeps the class under the layer option");
 
     const g = parseIfc(enc(scene(georefBody, georefSite)), reader).georeference;
@@ -1054,7 +1055,7 @@ END-ISO-10303-21;
       return [hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]].sort((a, b) => a - b);
     };
     check(walls2x2.length === 2, `an IFC 2x2 file opens through IFC 2x3, with its two walls (${walls2x2.length} part(s))`);
-    check(walls2x2.every((w) => near(boxOf(w.faces)[0], 0.3) && near(boxOf(w.faces)[1], 2) && near(boxOf(w.faces)[2], 3)), `each 2x2 wall's box is its extrusion, 3 m × 0.3 m × 2 m (${walls2x2.map((w) => boxOf(w.faces).map((d) => d.toFixed(3)).join(" × ")).join("; ")})`);
+    check(walls2x2.every((w) => near(boxOf(facesOf(w))[0], 0.3) && near(boxOf(facesOf(w))[1], 2) && near(boxOf(facesOf(w))[2], 3)), `each 2x2 wall's box is its extrusion, 3 m × 0.3 m × 2 m (${walls2x2.map((w) => boxOf(facesOf(w)).map((d) => d.toFixed(3)).join(" × ")).join("; ")})`);
     check(walls2x2.every((w) => w.group === "Ground"), "both 2x2 walls are grouped under their storey, the connection line beside them not refused");
     check((model2x2.warnings ?? []).some((w) => /IFC2X2_FINAL, an IFC 2x2 file, so it is read as IFC 2x3/.test(w)), "the file's read as IFC 2x3 is said in its warnings");
   }
@@ -1105,10 +1106,10 @@ ${styleWith(texture)}`;
     const blobText = `IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',$,$,'PNG',"0${hex(png22)}")`;
     const blob = readScene(sceneText(withTexture(blobText)));
     const bp = blob.parts.find((p) => p.texture !== undefined);
-    check(blob.parts.length === 1 && bp?.faces.length === 2 && blob.textures?.length === 1 && blob.textures[0].mime === "image/png", `an IfcBlobTexture PNG on two triangles comes in as one textured part of 2 faces (${blob.parts.length} parts, ${bp?.faces.length} faces, ${blob.textures?.[0]?.mime})`);
+    check(blob.parts.length === 1 && facesOfMaybe(bp).length === 2 && blob.textures?.length === 1 && blob.textures[0].mime === "image/png", `an IfcBlobTexture PNG on two triangles comes in as one textured part of 2 faces (${blob.parts.length} parts, ${facesOfMaybe(bp).length} faces, ${blob.textures?.[0]?.mime})`);
     const img = blob.textures?.[0]?.image;
     check(!!img && img.length === png22.length && img.every((b, i) => b === png22[i]), "the blob's PNG bytes come in unchanged as the picture");
-    const uvs = bp?.uvs ?? [];
+    const uvs = uvsOfPart(bp) ?? [];
     check(uvs.length === 2 && uvs[0].join(",") === "0,0,1,0,0,1" && uvs[1].join(",") === "1,0,1,1,0,1", `each triangle's (u, v) at its corners come from its TexCoordIndex row (${JSON.stringify(uvs)})`);
 
     // an IfcImageTexture: a file beside the IFC, found in the zip that holds the IFC; without it, the picture is said to be missing
@@ -1116,7 +1117,7 @@ ${styleWith(texture)}`;
     const ifcOnly = readScene(sceneText(withTexture(imageText)));
     check(ifcOnly.parts.every((p) => p.texture === undefined) && ifcOnly.skipped["texture image not in the file"] === 1, `an image texture with no file beside the IFC is drawn plain and said so (${JSON.stringify(ifcOnly.skipped)})`);
     const zipped = parseIfc(zipFiles([["m.ifc", enc(sceneText(withTexture(imageText)))], ["tex/wood.png", png22]]), reader);
-    check(zipped.parts.some((p) => p.texture === 0 && p.uvs?.length === 2) && zipped.textures?.[0]?.name === "./tex/wood.png", `an image texture finds its file in the zip by its relative URL, and its part is textured (${zipped.textures?.[0]?.name})`);
+    check(zipped.parts.some((p) => p.texture === 0 && uvsOfPart(p)?.length === 2) && zipped.textures?.[0]?.name === "./tex/wood.png", `an image texture finds its file in the zip by its relative URL, and its part is textured (${zipped.textures?.[0]?.name})`);
 
     // an IfcPixelTexture: its pixels (ARGB, rows from the bottom) come out as PNG; the decoded corners are what the samples' own PNG shows
     const pixelText = `IFCPIXELTEXTURE(.T.,.T.,'DIFFUSE',$,$,2,2,4,('0FF0000FF','0FF00FF00','0FFFF0000','0FF000000'))`;
@@ -1138,7 +1139,7 @@ ${styleWith(texture)}`;
 ${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
 ${turned}`));
     const tp = transformed.parts.find((p) => p.texture !== undefined);
-    const tuv = tp?.uvs ?? [];
+    const tuv = uvsOfPart(tp) ?? [];
     check(tuv.length === 2 && tuv[0].join(",") === "0,0,1,0,0,1" && tuv[1].join(",") === "1,0,1,1,0,1", `a picture with a TextureTransform keeps its (u, v): the transform is not applied (${JSON.stringify(tuv)})`);
     check((transformed.warnings ?? []).some((w) => w.includes("texture transform (scales 2 and 3, turned 90°, centre 0.5, 0.25) is not applied")), `the transform is said in the warnings (${JSON.stringify(transformed.warnings)})`);
     const decoded = textureTransformOf({ origin: [0.5, 0.25], axis1: [0, 1], scale: 2, scale2: 3 });
@@ -1169,7 +1170,7 @@ ${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
 #214=IFCFURNITURETYPE('0000000000000000000011',$,'Box',$,$,$,(#213),$,$,$,.NOTDEFINED.);
 #215=IFCRELDECLARES('0000000000000000000012',$,$,$,#1,(#204,#214));`;
     const types = readScene(sceneText(typeOnly(1000, 400)));
-    const xs = (name: string): number[] => (types.parts.filter((p) => p.name === name).flatMap((p) => p.faces.flatMap((f) => [f[0], f[3], f[6]])));
+    const xs = (name: string): number[] => (types.parts.filter((p) => p.name === name).flatMap((p) => facesOf(p).flatMap((f) => [f[0], f[3], f[6]])));
     const crate = xs("Crate");
     const box = xs("Box");
     const span = (v: number[]): [number, number] => [Math.min(...v), Math.max(...v)];
@@ -1204,16 +1205,16 @@ ${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
       const folder = (rel: string): string => join(samples, "IFC4", "textures", rel);
       const spec = parseIfc(enc(withOccurrence(readFileSync(folder("spec-ifc4x3-add2/tessellation-with-image-texture.ifc"), "utf8"))), reader, { files: new Map([["texture.png", new Uint8Array(readFileSync(folder("spec-ifc4x3-add2/texture.png")))]]) });
       const sp = spec.parts.find((p) => p.texture !== undefined);
-      const spUv = sp?.uvs?.[0] ?? [];
-      check(spec.textures?.length === 1 && spec.textures[0].name === "texture.png" && sp?.faces.length === 64 && near(spUv[0], 0.5) && near(spUv[1], 0.5) && near(spUv[2], 0.961939766255643) && near(spUv[4], 1), `tessellation-with-image-texture (IFC4X3_ADD2, with a placed occurrence): its texture.png beside it is read, and its 64 faces take the map's (u, v) (${spec.textures?.length} picture, ${sp?.faces.length} faces)`);
+      const spUv = uvsOfPart(sp)?.[0] ?? [];
+      check(spec.textures?.length === 1 && spec.textures[0].name === "texture.png" && facesOfMaybe(sp).length === 64 && near(spUv[0], 0.5) && near(spUv[1], 0.5) && near(spUv[2], 0.961939766255643) && near(spUv[4], 1), `tessellation-with-image-texture (IFC4X3_ADD2, with a placed occurrence): its texture.png beside it is read, and its 64 faces take the map's (u, v) (${spec.textures?.length} picture, ${facesOfMaybe(sp).length} faces)`);
       check((spec.warnings ?? []).some((w) => w.includes("texture transform (scale 48, centre 0, 0) is not applied")), `tessellation-with-image-texture's TextureTransform (scale 48) is read and said, not applied (${JSON.stringify(spec.warnings)})`);
       const std = parseIfc(enc(withOccurrence(readFileSync(folder("std-ifc4-add2tc1/tessellation-with-image-texture.ifc"), "utf8"))), reader);
       check(std.skipped["texture image not in the file"] === 1 && std.parts.every((p) => p.texture === undefined), "the IFC4 ADD2 TC1 image-texture sample, whose texture.png is not in its folder, is drawn plain and said so");
       const blobFile = parseIfc(enc(withOccurrence(readFileSync(folder("std-ifc4-add2tc1-blob/tessellation-with-blob-texture.ifc"), "utf8"))), reader);
       const bfp = blobFile.textures?.[0]?.image;
-      check(blobFile.textures?.length === 1 && blobFile.textures[0].mime === "image/png" && !!bfp && bfp[0] === 0x89 && bfp[1] === 0x50 && blobFile.parts.some((p) => p.texture === 0 && p.faces.length === 64), `tessellation-with-blob-texture: its IfcBlobTexture's PNG comes in and textures 64 faces (${blobFile.textures?.[0]?.mime})`);
+      check(blobFile.textures?.length === 1 && blobFile.textures[0].mime === "image/png" && !!bfp && bfp[0] === 0x89 && bfp[1] === 0x50 && blobFile.parts.some((p) => p.texture === 0 && faceCount(p) === 64), `tessellation-with-blob-texture: its IfcBlobTexture's PNG comes in and textures 64 faces (${blobFile.textures?.[0]?.mime})`);
       const bareBlob = parseIfc(new Uint8Array(readFileSync(folder("std-ifc4-add2tc1-blob/tessellation-with-blob-texture.ifc"))), reader);
-      check(bareBlob.parts.some((p) => p.texture === 0 && p.faces.length === 64) && (bareBlob.warnings ?? []).some((w) => /places none/.test(w)), `tessellation-with-blob-texture as it is (its IfcBoilerType placed nowhere): the type is drawn once, textured (${bareBlob.parts.length} parts)`);
+      check(bareBlob.parts.some((p) => p.texture === 0 && faceCount(p) === 64) && (bareBlob.warnings ?? []).some((w) => /places none/.test(w)), `tessellation-with-blob-texture as it is (its IfcBoilerType placed nowhere): the type is drawn once, textured (${bareBlob.parts.length} parts)`);
       const pixelFile = parseIfc(enc(withOccurrence(readFileSync(folder("std-ifc4-add2tc1-pixel/tessellation-with-pixel-texture.ifc"), "utf8"))), reader);
       const pr = pixelFile.textures?.[0] ? pngRows(pixelFile.textures[0].image) : null;
       // the pixel sample's first value is 0xFF000000 (black), its bottom-left pixel, and its last 0xFFC0C0C0 (light grey) is the top-right one
@@ -1267,13 +1268,13 @@ ${styleWith(`IFCBLOBTEXTURE(.T.,.T.,'DIFFUSE',#120,$,'PNG',"0${hex(png22)}")`)}
       try {
         const sm = parseIfc(bytes, reader);
         if (sm.spaceBoundaries?.length) boundaryFiles.push({ name, path, boundaries: sm.spaceBoundaries });
-        const tris = sm.parts.reduce((n, p) => n + p.faces.length, 0);
+        const tris = sm.parts.reduce((n, p) => n + faceCount(p), 0);
         const withSets = sm.parts.filter((p) => Object.keys((p.extras as { ifc?: IfcExtras } | undefined)?.ifc?.psets ?? {}).length).length;
-        const bad = sm.parts.filter((p) => p.tag === "IfcOpeningElement" || p.faces.length === 0).length;
+        const bad = sm.parts.filter((p) => p.tag === "IfcOpeningElement" || faceCount(p) === 0).length;
         check(bad === 0, `${name}: no opening or empty part among ${sm.parts.length}`);
         // the presentation-layer option changes tags only: the same parts and triangles come out
         const layered = parseIfc(bytes, reader, { tagBy: "layer" });
-        const triangles = (f: MeshFile): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
+        const triangles = (f: MeshFile): number => f.parts.reduce((n, p) => n + faceCount(p), 0);
         check(layered.parts.length === sm.parts.length && triangles(layered) === tris, `${name}: tagBy "layer" reads the same ${sm.parts.length} parts and ${tris} triangles`);
         // what the file's own lines say, checked against ifcopenshell's reading of the same file (its values are in the notes)
         const ifcOf = (p: MeshPart | undefined): IfcExtras | undefined => (p?.extras as { ifc?: IfcExtras } | undefined)?.ifc;
