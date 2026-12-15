@@ -470,6 +470,12 @@ fn forest_of<'a>(tree: &Tree<'a, '_>) -> (Vec<SRec<'a>>, Vec<usize>) {
     (roots, roots_idx)
 }
 
+/// The forest of a Doc, built on first use and kept in its memo (the records do not change under a Doc): the walk probes
+/// (ops 963 to 966) run once per object, and each used to build it again.
+fn forest_in<'d, 'a, 'l>(doc: &'d Doc<'a, 'l>) -> &'d (Vec<SRec<'a>>, Vec<usize>) {
+    doc.memo.walk_forest.get_or_init(|| forest_of(&doc.tree))
+}
+
 /// Each record's node by its index, in the forest the roots give.
 fn index_nodes<'s, 'a, 'l>(tree: &Tree<'a, 'l>, roots: &'s [SRec<'a>], roots_idx: &[usize]) -> Vec<Option<&'s SRec<'a>>> {
     let mut out: Vec<Option<&'s SRec<'a>>> = vec![None; tree.data.len()];
@@ -485,13 +491,15 @@ fn index_nodes<'s, 'a, 'l>(tree: &Tree<'a, 'l>, roots: &'s [SRec<'a>], roots_idx
 
 /// placementsOf over a held drawing's records, kept in its Doc's memo (the records do not change under a Doc).
 fn placements_in(doc: &Doc) -> R<Vec<(usize, f64)>> {
-    doc.memo
-        .placements
-        .get_or_init(|| {
-            let parents: Vec<i32> = doc.tree.links.parent.iter().map(|p| p.map_or(-1, |x| x as i32)).collect();
-            placements_of(&doc.tree.data, &parents)
-        })
-        .clone()
+    placements_memo(doc).clone()
+}
+
+/// The memoised placements, as they are (or the error they gave), without a copy.
+fn placements_memo<'d>(doc: &'d Doc<'_, '_>) -> &'d R<Vec<(usize, f64)>> {
+    doc.memo.placements.get_or_init(|| {
+        let parents: Vec<i32> = doc.tree.links.parent.iter().map(|p| p.map_or(-1, |x| x as i32)).collect();
+        placements_of(&doc.tree.data, &parents)
+    })
 }
 
 /// Runs `f` on the held drawing's Doc (kept with the drawing, held_doc.rs's with_cached_doc) and its placements. A Doc
@@ -514,6 +522,29 @@ fn with_walk_doc<T>(id: f64, f: impl FnOnce(&Doc, Vec<(usize, f64)>) -> R<T>) ->
             let doc = Doc::new(tree)?;
             let g = f.take().ok_or_else(|| "the walk ran twice".to_string())?;
             g(&doc, placements)
+        }),
+    }
+}
+
+/// Runs `f` on the held drawing's Doc alone, for the probes that take no placements: the same Doc and the same error order
+/// as with_walk_doc (the placements' error still comes first, as it does there), but no copy of the placements per call.
+fn with_doc<T>(id: f64, f: impl FnOnce(&Doc) -> R<T>) -> R<T> {
+    let mut f = Some(f);
+    let mut out: Option<R<T>> = None;
+    let cached = crate::held_doc::with_cached_doc(id, |doc| {
+        let g = f.take().ok_or_else(|| "the walk ran twice".to_string())?;
+        out = Some(placements_memo(doc).as_ref().map(|_| ()).map_err(|e| e.clone()).and_then(|()| g(doc)));
+        Ok(())
+    });
+    match (cached, out) {
+        (Ok(()), Some(done)) => done,
+        _ => with_records(id, |recs, parents| {
+            placements_of(recs, parents)?;
+            let links = Links::new(parents)?;
+            let tree = Tree::new(recs.to_vec(), &links)?;
+            let doc = Doc::new(tree)?;
+            let g = f.take().ok_or_else(|| "the walk ran twice".to_string())?;
+            g(&doc)
         }),
     }
 }
@@ -1830,7 +1861,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             crate::held_doc::put_memo(id, memo);
             built
         }
-        962 => with_all(id, |doc, _| {
+        962 => with_doc(id, |doc| {
             let fills: HashMap<u32, Fill> = walk_resources(doc)?.fills.into_iter().collect();
             let mut out = Vec::with_capacity(doc.tree.data.len());
             for i in 0..doc.tree.data.len() {
@@ -1843,15 +1874,15 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let r = index_arg(input, 1, "the record")?;
             let max = num_arg(input, 2, "the triangle limit")?;
             let steps = num_arg(input, 3, "the turn steps")?;
-            with_all(id, |doc, _| mapping_box_value(doc, r, max, steps))
+            with_doc(id, |doc| mapping_box_value(doc, r, max, steps))
         }
         964 => {
             let r = index_arg(input, 1, "the record")?;
             let max = num_arg(input, 2, "the triangle limit")?;
             let steps = num_arg(input, 3, "the turn steps")?;
-            with_all(id, |doc, _| {
-                let (roots, roots_idx) = forest_of(&doc.tree);
-                let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+            with_doc(id, |doc| {
+                let forest = forest_in(doc);
+                let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
                 let mut w = Walk::new(doc, by_idx, Resources::default(), Vec::new(), None, max, steps);
                 let runs = w.object_triangles(r)?;
                 Ok(Value::Arr(
@@ -1865,8 +1896,8 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let max = num_arg(input, 3, "the triangle limit")?;
             let steps = num_arg(input, 4, "the turn steps")?;
             with_all(id, |doc, placements| {
-                let (roots, roots_idx) = forest_of(&doc.tree);
-                let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+                let forest = forest_in(doc);
+                let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
                 let (res, textures) = Resources::of(walk_resources(doc)?);
                 let mut w = Walk::new(doc, by_idx, res, textures, Some(placements), max, steps);
                 let lr = w.rec(layer)?;
@@ -1885,9 +1916,9 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 return Err("the matrix is 12 numbers".into());
             }
             let m: Xf = [mv[0], mv[1], mv[2], mv[3], mv[4], mv[5], mv[6], mv[7], mv[8], mv[9], mv[10], mv[11]];
-            with_all(id, |doc, _| {
-                let (roots, roots_idx) = forest_of(&doc.tree);
-                let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+            with_doc(id, |doc| {
+                let forest = forest_in(doc);
+                let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
                 let (res, textures) = Resources::of(walk_resources(doc)?);
                 let mut w = Walk::new(doc, by_idx, res, textures, None, f64::INFINITY, 1.0);
                 let on = w.rec(owner)?;
@@ -1901,8 +1932,8 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
 
 /// mappingBox(doc, r): the box of the object's faces in the frame its mapping is measured in (null when it has none).
 fn mapping_box_value(doc: &Doc, r: usize, max: f64, steps: f64) -> R<Value> {
-    let (roots, roots_idx) = forest_of(&doc.tree);
-    let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
+    let forest = forest_in(doc);
+    let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
     let mut w = Walk::new(doc, by_idx, Resources::default(), Vec::new(), None, max, steps);
     let bx = tex::walk_box(true, [f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     w.tc.set_box(Some(bx));

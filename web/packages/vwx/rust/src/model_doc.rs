@@ -62,12 +62,12 @@ pub struct Doc<'a, 'l> {
     pub formats: Result<HashMap<u32, FormatDef>, String>,
     /// what readers keep of the drawing between calls, built on first use (a held drawing keeps its Doc, so these last
     /// until its records change, as the Model's own caches do)
-    pub memo: DocMemo,
+    pub memo: DocMemo<'a>,
 }
 
 /// The Doc's own caches: each is read from the records alone, so it holds for as long as the Doc does.
 #[derive(Default)]
-pub struct DocMemo {
+pub struct DocMemo<'a> {
     /// the plug-in objects' records (type 86), in record order, for the Marionette reads (marionette.rs)
     pub plugins: std::cell::OnceCell<Vec<usize>>,
     /// dlvpsOn's map: the design-layer viewports on each layer (model_viewports.rs)
@@ -103,6 +103,9 @@ pub struct DocMemo {
     pub object_ids: std::cell::RefCell<Option<std::rc::Rc<crate::pdf_write::gather::ObjectIds>>>,
     /// what the held DXF export keeps between exports (dxf_held.rs's DxfCache)
     pub dxf: std::cell::OnceCell<std::rc::Rc<crate::dxf_held::DxfCache>>,
+    /// the walk's forest of the records and its roots (model3d_walk.rs's forest_of), built once per Doc: each walk probe
+    /// used to rebuild it, a pass over every record with a Vec of children each
+    pub walk_forest: std::cell::OnceCell<(Vec<crate::model3d_solids::SRec<'a>>, Vec<usize>)>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.
