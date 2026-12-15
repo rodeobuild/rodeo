@@ -27,6 +27,7 @@ import { answerNative, type CadConvert, type Cadmpeg, type CadmpegConverted, typ
 import { meshJobs } from "@rodeo.build/vwx/parasolid";
 import { loadXtMesherNode } from "../convert/xtNode.ts";
 import { occtLib } from "../app/occtLib.ts";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -190,7 +191,7 @@ function extentOf(parts: readonly MeshPart[]): { lo: V3; hi: V3 } {
   const lo: V3 = [Infinity, Infinity, Infinity];
   const hi: V3 = [-Infinity, -Infinity, -Infinity];
   for (const p of parts)
-    for (const f of p.faces)
+    for (const f of facesOf(p))
       for (let i = 0; i < f.length; i += 3)
         for (let k = 0; k < 3; k++) {
           lo[k] = Math.min(lo[k], f[i + k]);
@@ -203,7 +204,7 @@ function extentOf(parts: readonly MeshPart[]): { lo: V3; hi: V3 } {
 const sameExtent = (a: V3, b: V3): boolean => a.every((v, k) => Math.abs(v - b[k]) < 0.1);
 
 /** The faces of a part set, in all: each face is one triangle. */
-const triangles = (parts: readonly MeshPart[]): number => parts.reduce((n, p) => n + p.faces.length, 0);
+const triangles = (parts: readonly MeshPart[]): number => parts.reduce((n, p) => n + faceCount(p), 0);
 
 /** A file's top, as a tree: the reader always gives one. */
 function topOf(f: MeshFile): MeshTreeNode {
@@ -385,7 +386,7 @@ const sniffable: Partial<Record<CadFormat, Uint8Array>> = {
   };
   const f = await readNative(transmitPart, "Bracket.par", standIn(() => refuse("no partition")).convert, load, oneTriangle);
   const parts = partsOf(topOf(f));
-  check(given.length === 1 && parts.length === 1 && parts[0].faces.length === 1 && JSON.stringify(parts[0].faces[0]) === "[0,0,0,10,0,0,0,20,5]", `Solid Edge transmit: a part the module refuses is meshed from its stream (${parts.length} parts)`);
+  check(given.length === 1 && parts.length === 1 && faceCount(parts[0]) === 1 && JSON.stringify(facesOf(parts[0])[0]) === "[0,0,0,10,0,0,0,20,5]", `Solid Edge transmit: a part the module refuses is meshed from its stream (${parts.length} parts)`);
   check(f.title === "Bracket (Solid Edge part)" && f.frame?.mm === 1 && f.frame.yUp === false && f.level === 0, `Solid Edge transmit: titled as a module's read, z up in millimetres, level 0 (${f.title})`);
   const noModule = await readNative(transmitPart, "Bracket.par", standIn(missing).convert, load, oneTriangle);
   check(partsOf(topOf(noModule)).length === 1, "Solid Edge transmit: a build without the Solid Edge module reads it from its stream");

@@ -34,7 +34,7 @@ import fs from "node:fs";
 import { RHINO_MESHING } from "@rodeo.build/rhino/rhinoBrep";
 import { subdivide, subdLevels, type SubDNet } from "@rodeo.build/rhino/subd";
 import { SUBD_BLOB } from "./subd.fixture.ts";
-import { treeFaces, unfoldTree } from "@rodeo.build/format";
+import { treeFaces, unfoldTree, faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 import { type MeshFile, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
 import { export3dm, METRES_BEYOND_MM, reach, RHINO_DEFAULT, RHINO_VERSIONS, type RhinoVersion } from "@rodeo.build/rhino/write";
@@ -281,8 +281,8 @@ const wallA = partNamed(out, "Wall A");
 const boxCorner = (f: readonly number[]): boolean =>
   f.every((v, i) => (i % 3 === 0 ? [0, 4000] : i % 3 === 1 ? [0, 200] : [0, 3000]).some((w) => near(v, w)));
 check(
-  wallA.length === 1 && wallA[0].faces.length === 6 && wallA[0].faces.every((f) => f.length === 12 && boxCorner(f)) &&
-    near(wallA[0].faces.reduce((s, f) => s + faceArea(f), 0), 2 * (4000 * 200 + 4000 * 3000 + 200 * 3000), 1),
+  wallA.length === 1 && faceCount(wallA[0]) === 6 && facesOf(wallA[0]).every((f) => f.length === 12 && boxCorner(f)) &&
+    near(facesOf(wallA[0]).reduce((s, f) => s + faceArea(f), 0), 2 * (4000 * 200 + 4000 * 3000 + 200 * 3000), 1),
   "Wall A: 6 quads, the box's corners in mm, its whole surface",
 );
 {
@@ -301,7 +301,7 @@ check(
 
 const door = partNamed(out, "Door");
 check(
-  door.length === 1 && door[0].faces.length === 1 && sameTurn(door[0].faces[0], [100, 0, 0, 900, 0, 0, 900, 0, 2100]),
+  door.length === 1 && faceCount(door[0]) === 1 && sameTurn(facesOf(door[0])[0], [100, 0, 0, 900, 0, 0, 900, 0, 2100]),
   "Door: one face (its render mesh), its corners in mm, facing the same way",
 );
 check(door.length === 1 && door[0].tag === "Ground::Doors" && door[0].color !== undefined && near(door[0].color.g, 1), "Door: tag Ground::Doors, green");
@@ -439,7 +439,7 @@ check(
   check(!!courtMesh && courtMesh.isClosed, "a courtyard: its render mesh closed");
   const courtPart = partNamed(parse3dm(solidBytes, rhino), "Courtyard");
   check(
-    courtPart.length === 1 && near(courtPart[0].faces.reduce((a, f) => a + faceArea(f), 0), 2 * (20000 * 16000 - 8000 * 6000) + (72000 + 28000) * 6000, 10),
+    courtPart.length === 1 && near(facesOf(courtPart[0]).reduce((a, f) => a + faceArea(f), 0), 2 * (20000 * 16000 - 8000 * 6000) + (72000 + 28000) * 6000, 10),
     "a courtyard: reads back with its whole surface",
   );
 
@@ -521,7 +521,7 @@ check(
     return face.orientationIsReversed ? n.map((x) => -x) : n;
   };
   const faces = (b: unknown): number => (b instanceof rhino.Brep ? b.faces().count : 0);
-  const area = (name: string): number => partNamed(read, name).reduce((s, p) => s + p.faces.reduce((a, f) => a + faceArea(f), 0), 0);
+  const area = (name: string): number => partNamed(read, name).reduce((s, p) => s + facesOf(p).reduce((a, f) => a + faceArea(f), 0), 0);
   const meshed = (b: unknown): boolean => {
     if (!(b instanceof rhino.Brep)) return false;
     const m = (b.faces().get(0) as unknown as { getMesh(t: unknown): Mesh | null }).getMesh(rhino.MeshType.Any);
@@ -569,12 +569,12 @@ function lineEnd(out: MeshFile): Pt | undefined {
 
 const metres = parse3dm(unitFile(rhino.UnitSystem.Meters, [[1, 0, 0], [3, 0, 0], [1, 2, 0]], [0, 0, 0], [1, 0, 0]), rhino);
 check(metres.frame?.mm === 1000, "metres: frame is 1000 mm a unit");
-check(sameTriangles(partsOf(metres)[0].faces, tri([1, 0, 0], [3, 0, 0], [1, 2, 0])), "metres: the triangle's corners stay in file units");
+check(sameTriangles(facesOf(partsOf(metres)[0]), tri([1, 0, 0], [3, 0, 0], [1, 2, 0])), "metres: the triangle's corners stay in file units");
 check(nearPt(lineEnd(metres), 1000, 0), "metres: the 1 m line is 1000 mm long in plan");
 
 const inches = parse3dm(unitFile(rhino.UnitSystem.Inches, [[1, 1, 1], [11, 1, 1], [1, 11, 1]], [0, 0, 0], [10, 0, 0]), rhino);
 check(inches.frame !== undefined && near(inches.frame.mm, 25.4, 1e-9), "inches: frame is 25.4 mm a unit");
-check(sameTriangles(partsOf(inches)[0].faces, tri([1, 1, 1], [11, 1, 1], [1, 11, 1])), "inches: the triangle's corners stay in file units");
+check(sameTriangles(facesOf(partsOf(inches)[0]), tri([1, 1, 1], [11, 1, 1], [1, 11, 1])), "inches: the triangle's corners stay in file units");
 check(nearPt(lineEnd(inches), 254, 0), "inches: the 10 in line is 254 mm");
 
 const none = parse3dm(unitFile(rhino.UnitSystem.None, [[0, 0, 0], [1, 0, 0], [0, 1, 0]], [0, 0, 0], [1, 0, 0]), rhino);
@@ -605,7 +605,7 @@ const partial = parse3dm(
   }),
   rhino,
 );
-check(partNamed(partial, "Partial").length === 1 && partNamed(partial, "Partial")[0].faces.length === 1, "a Brep with one face meshed: that face is a part");
+check(partNamed(partial, "Partial").length === 1 && faceCount(partNamed(partial, "Partial")[0]) === 1, "a Brep with one face meshed: that face is a part");
 check(skipped(partial, SKIP_NO_MESH) === 1, "a Brep with one face unmeshed: counted once");
 
 const full = parse3dm(
@@ -620,7 +620,7 @@ const full = parse3dm(
   rhino,
 );
 check(
-  partNamed(full, "Meshed").length === 1 && partNamed(full, "Meshed")[0].faces.length === 6 && skipped(full, SKIP_NO_MESH) === 0,
+  partNamed(full, "Meshed").length === 1 && faceCount(partNamed(full, "Meshed")[0]) === 6 && skipped(full, SKIP_NO_MESH) === 0,
   "a Brep with every face meshed: six faces, nothing counted",
 );
 
@@ -647,7 +647,7 @@ function volumeOf(faces: readonly number[][]): number {
 
 const mesher = bodyMesher(await loadOcct(), RHINO_MESHING);
 const solidBox = partNamed(parse3dm(fileWith((f) => f.objects().addBrep(boxBrep(), attrs({ name: "Solid" }))), rhino, mesher), "Solid");
-check(solidBox.length === 1 && solidBox[0].faces.every((q) => q.length === 9) && near(volumeOf(solidBox[0].faces), 1, 1e-6), `a Brep with no render mesh, meshed: triangles facing out round its volume (${solidBox[0] ? volumeOf(solidBox[0].faces) : "no part"})`);
+check(solidBox.length === 1 && facesOf(solidBox[0]).every((q) => q.length === 9) && near(volumeOf(facesOf(solidBox[0])), 1, 1e-6), `a Brep with no render mesh, meshed: triangles facing out round its volume (${solidBox[0] ? volumeOf(facesOf(solidBox[0])) : "no part"})`);
 
 const partialMeshed = parse3dm(
   fileWith((f) => {
@@ -659,16 +659,16 @@ const partialMeshed = parse3dm(
   mesher,
 );
 const partialPart = partNamed(partialMeshed, "Partial");
-check(partialPart.length === 1 && partialPart[0].faces.length > 5 && samePts(partialPart[0].faces[0], [0, 0, 0, 1, 0, 0, 0, 1, 0]) && skipped(partialMeshed, SKIP_NO_MESH) === 0, "a Brep with one face meshed: that face as saved, the other five meshed, one part");
+check(partialPart.length === 1 && faceCount(partialPart[0]) > 5 && samePts(facesOf(partialPart[0])[0], [0, 0, 0, 1, 0, 0, 0, 1, 0]) && skipped(partialMeshed, SKIP_NO_MESH) === 0, "a Brep with one face meshed: that face as saved, the other five meshed, one part");
 
 const cyl = partNamed(parse3dm(extBytes, rhino, mesher), "Cyl");
-check(cyl.length === 1 && near(volumeOf(cyl[0].faces) / (Math.PI * 25 * 10), 1, 0.01), `an extrusion with no render mesh, meshed: a capped cylinder at its volume (${cyl[0] ? volumeOf(cyl[0].faces).toFixed(1) : "no part"} of ${(Math.PI * 250).toFixed(1)})`);
+check(cyl.length === 1 && near(volumeOf(facesOf(cyl[0])) / (Math.PI * 25 * 10), 1, 0.01), `an extrusion with no render mesh, meshed: a capped cylinder at its volume (${cyl[0] ? volumeOf(facesOf(cyl[0])).toFixed(1) : "no part"} of ${(Math.PI * 250).toFixed(1)})`);
 
 const ballBytes = fileWith((f) => f.objects().addSurface(rhino.NurbsSurface.createFromSphere(new rhino.Sphere([0, 0, 0], 2)), attrs({ name: "Ball" })));
 const ballNone = parse3dm(ballBytes, rhino);
 check(partNamed(ballNone, "Ball").length === 0 && skipped(ballNone, SKIP_NO_MESH) === 1, "a surface on its own without a mesher: counted, no part");
 const ball = partNamed(parse3dm(ballBytes, rhino, mesher), "Ball");
-check(ball.length === 1 && near(Math.abs(volumeOf(ball[0].faces)) / ((4 / 3) * Math.PI * 8), 1, 0.02), `a surface on its own (a sphere), meshed round its volume (${ball[0] ? volumeOf(ball[0].faces).toFixed(2) : "no part"} of ${((4 / 3) * Math.PI * 8).toFixed(2)})`);
+check(ball.length === 1 && near(Math.abs(volumeOf(facesOf(ball[0]))) / ((4 / 3) * Math.PI * 8), 1, 0.02), `a surface on its own (a sphere), meshed round its volume (${ball[0] ? volumeOf(facesOf(ball[0])).toFixed(2) : "no part"} of ${((4 / 3) * Math.PI * 8).toFixed(2)})`);
 
 {
   // a block of a bare box, placed as it is and mirrored in x: both face outwards
@@ -680,7 +680,7 @@ check(ball.length === 1 && near(Math.abs(volumeOf(ball[0].faces)) / ((4 / 3) * M
   });
   const out = parse3dm(bytes, rhino, mesher);
   const boxed = partNamed(out, "boxed");
-  check(boxed.length === 2 && boxed.every((p) => near(volumeOf(p.faces), 1, 1e-6)), `a bare brep in a block, meshed: placed and mirrored, each facing out (${boxed.map((p) => volumeOf(p.faces).toFixed(3))})`);
+  check(boxed.length === 2 && boxed.every((p) => near(volumeOf(facesOf(p)), 1, 1e-6)), `a bare brep in a block, meshed: placed and mirrored, each facing out (${boxed.map((p) => volumeOf(facesOf(p)).toFixed(3))})`);
 }
 
 // ---- SubDs -----------------------------------------------------------------------------------------------
@@ -717,10 +717,10 @@ check(ball.length === 1 && near(Math.abs(volumeOf(ball[0].faces)) / ((4 / 3) * M
   const bytes = fileWith((f) => f.objects().add(subd, attrs({ name: "Blob" })));
   const read = parse3dm(bytes, rhino);
   const blob = partNamed(read, "Blob");
-  check(blob.length === 1 && blob[0].faces.length === 24 * 64 && blob[0].faces.every((q) => q.length === 12) && skipped(read, "subdivision surface") === 0, `a Rhino SubD: one part of 24 × 64 quads, nothing left out (${blob[0]?.faces.length})`);
-  check(!!blob[0] && volumeOf(blob[0].faces) > 0, `a Rhino SubD: its quads face out (${blob[0] ? volumeOf(blob[0].faces).toFixed(1) : "no part"})`);
+  check(blob.length === 1 && faceCount(blob[0]) === 24 * 64 && facesOf(blob[0]).every((q) => q.length === 12) && skipped(read, "subdivision surface") === 0, `a Rhino SubD: one part of 24 × 64 quads, nothing left out (${facesOfMaybe(blob[0]).length})`);
+  check(!!blob[0] && volumeOf(facesOf(blob[0])) > 0, `a Rhino SubD: its quads face out (${blob[0] ? volumeOf(facesOf(blob[0])).toFixed(1) : "no part"})`);
   // the subdivided net's corners nearest each of Rhino's surface points: within half a per cent of its size
-  const corners = blob[0]?.faces.flatMap((q) => [q.slice(0, 3), q.slice(3, 6), q.slice(6, 9), q.slice(9, 12)]) ?? [];
+  const corners = facesOfMaybe(blob[0]).flatMap((q) => [q.slice(0, 3), q.slice(3, 6), q.slice(6, 9), q.slice(9, 12)]) ?? [];
   const worst = Math.max(...limit.map((p) => Math.min(...corners.map((c) => Math.hypot(c[0] - p[0], c[1] - p[1], c[2] - p[2])))));
   check(worst / size < 0.005, `a Rhino SubD: its points near Rhino's own surface (${((100 * worst) / size).toFixed(3)}% of its size at worst)`);
 }
@@ -862,14 +862,14 @@ const blockFile = fileWith((f) => {
 const blocks = parse3dm(blockFile, rhino);
 const members = partNamed(blocks, "member");
 check(members.length === 2, "blocks: each instance's member is a part (the definition itself is not drawn)");
-const moved = members.find((p) => p.faces.length === 1 && near(p.faces[0][0], 100));
-check(!!moved && samePts(moved.faces[0], [100, 200, 0, 101, 200, 0, 100, 201, 0]), "blocks: the member is placed by its instance's transform");
+const moved = members.find((p) => faceCount(p) === 1 && near(facesOf(p)[0][0], 100));
+check(!!moved && samePts(facesOf(moved)[0], [100, 200, 0, 101, 200, 0, 100, 201, 0]), "blocks: the member is placed by its instance's transform");
 check(
   !!moved && moved.color !== undefined && near(moved.color.r, 1) && near(moved.color.g, 136 / 255) && near(moved.color.b, 0),
   "blocks: the member takes its instance's colour",
 );
 const turned = members.find((p) => p !== moved);
-check(!!turned && samePts(turned.faces[0], [0, 1, 0, -1, 0, 0, 0, 0, 0]), "a mirrored block: mirrored in x, its faces turned over");
+check(!!turned && samePts(facesOf(turned)[0], [0, 1, 0, -1, 0, 0, 0, 0, 0]), "a mirrored block: mirrored in x, its faces turned over");
 
 /** A file of `n` block definitions, each holding the next, the last holding a mesh; the top instance is the first. */
 function chainFile(n: number): Uint8Array {
@@ -1070,8 +1070,8 @@ check(
   `an image saved in the file, found by its name: the part shows it, grey under it where its material is black (${wall?.texture}, ${looks.textures?.map((t) => t.name)})`,
 );
 check(
-  wall?.uvs?.length === 1 && samePts(wall.uvs[0], [0, 0, 1, 0, 1, 1, 0, 1]),
-  `each corner's place on the image, from the mesh's texture coordinates (${JSON.stringify(wall?.uvs)})`,
+  uvsOfPart(wall)?.length === 1 && samePts(uvsOfPart(wall)![0], [0, 0, 1, 0, 1, 1, 0, 1]),
+  `each corner's place on the image, from the mesh's texture coordinates (${JSON.stringify(uvsOfPart(wall))})`,
 );
 check(
   look("Shed")?.texture === undefined && sameRgb(look("Shed")?.color, 10 / 255, 20 / 255, 30 / 255) && skipped(looks, "texture image not saved in the file") === 1,
@@ -1081,8 +1081,8 @@ check(sameRgb(shapesOf(looks)[0]?.color, 0, 0, 0), "a line on a black layer stay
 const boxedFront = look("Boxed front");
 const boxedFloor = look("Boxed floor");
 check(
-  boxedFront?.texture === 0 && samePts(boxedFront.uvs?.[0] ?? [], [0, 0, 2, 0, 2, 1, 0, 1]) && samePts(boxedFloor?.uvs?.[0] ?? [], [0, 0, 1, 0, 1, 2, 0, 2]),
-  `an image Rhino projects onto the sides of a box: across and up the side each face faces, a repeat every 2 units, whole repeats taken off (${JSON.stringify(boxedFront?.uvs)} ${JSON.stringify(boxedFloor?.uvs)})`,
+  boxedFront?.texture === 0 && samePts(uvsOfPart(boxedFront)?.[0] ?? [], [0, 0, 2, 0, 2, 1, 0, 1]) && samePts(uvsOfPart(boxedFloor)?.[0] ?? [], [0, 0, 1, 0, 1, 2, 0, 2]),
+  `an image Rhino projects onto the sides of a box: across and up the side each face faces, a repeat every 2 units, whole repeats taken off (${JSON.stringify(uvsOfPart(boxedFront))} ${JSON.stringify(uvsOfPart(boxedFloor))})`,
 );
 const tagRow = (name: string) => looks.tags?.find((t) => t.name === name);
 check(!!look("On Default") && look("On Default")?.tag === undefined, `an object on Rhino's Default layer comes in on None (${look("On Default")?.tag})`);
@@ -1100,7 +1100,7 @@ check(
 const many: number[][][] = [];
 for (let i = 0; i < 1_100_000; i++) many.push([[i, 0, 0], [i, 1, 0], [i, 0, 1]]);
 const whole = parse3dm(fileWith((f) => f.objects().addMesh(meshOf(many), attrs({ name: "Many" }))), rhino);
-const wholeFaces = whole.tree ? treeFaces(whole.tree) : whole.parts.reduce((n, p) => n + p.faces.length, 0);
+const wholeFaces = whole.tree ? treeFaces(whole.tree) : whole.parts.reduce((n, p) => n + faceCount(p), 0);
 check(wholeFaces === many.length, `a mesh of ${many.length} faces comes in whole (${wholeFaces})`);
 
 // ---- not a 3DM file ------------------------------------------------------------------------------------
@@ -1119,7 +1119,7 @@ check(refused === "it isn't a Rhino 3DM file", "bytes that aren't a 3DM file are
   const ARCHIVE: Record<RhinoVersion, number> = { "2": 2, "3": 3, "4": 4, "5": 50, "6": 60, "7": 70, "8": 80 };
   const count = (o: MeshFile): { parts: number; faces: number; shapes: number } => {
     const parts = partsOf(o);
-    return { parts: parts.length, faces: parts.reduce((n, p) => n + p.faces.length, 0), shapes: shapesOf(o).length };
+    return { parts: parts.length, faces: parts.reduce((n, p) => n + faceCount(p), 0), shapes: shapesOf(o).length };
   };
   const newest = count(parse3dm(bytes, rhino));
   check(RHINO_DEFAULT === RHINO_VERSIONS[RHINO_VERSIONS.length - 1], "the newest version is the one written when none is asked for");

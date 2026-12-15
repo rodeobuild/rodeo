@@ -22,6 +22,7 @@ import { parseIfc } from "@rodeo.build/ifc/read";
 import { exportIfc, IFC_VERSIONS, type IfcVersion } from "@rodeo.build/ifc/write";
 import { validationResult } from "./ifcValidate.ts";
 import { polygonFaces, type Point } from "@rodeo.build/ifc/ifcPolygons";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -258,7 +259,7 @@ for (const version of IFC_VERSIONS) {
     return l.length === 1 && l[0].material === "Slab" && Math.abs(l[0].thickness - 150) < 1e-6;
   });
   check(ok300 && ok200 && okSlab, `a 300 mm wall, a 200 mm wall and a 150 mm slab read back with their one layer each, named Wall or Slab`);
-  check(mf.parts.length >= 3 && mf.parts.reduce((n, p) => n + p.faces.length, 0) > 0, `the parts still read with their faces (${mf.parts.length} parts)`);
+  check(mf.parts.length >= 3 && mf.parts.reduce((n, p) => n + faceCount(p), 0) > 0, `the parts still read with their faces (${mf.parts.length} parts)`);
   // each wall's gross quantities come back in mm, mm² and mm³: the 300 mm wall is 4000 long, 3000 high
   const quantitiesOf = (thickness: number) =>
     layered.map((p) => (p.extras as { ifc: { psets: Record<string, { name: string; value: string | number | boolean }[]> } }).ifc.psets).find((ps) => {
@@ -306,7 +307,7 @@ for (const version of IFC_VERSIONS) {
     check(corners !== null && corners[1].split(",").length === 4 && corners[2].split(",").length === 4, `IFC ${version}: its outer loop has 4 corners and its void 4 (${corners ? `${corners[1]} / ${corners[2]}` : line.slice(0, 120)})`);
     // read back through web-ifc: the face with its void triangulates to the square less the hole, 12 mm² (0.000012 m²)
     const mf = parseIfc(new TextEncoder().encode(text), { lib, api });
-    const area = mf.parts.reduce((n, p) => n + p.faces.reduce((a, f) => {
+    const area = mf.parts.reduce((n, p) => n + facesOf(p).reduce((a, f) => {
       const u = [f[3] - f[0], f[4] - f[1], f[5] - f[2]];
       const v = [f[6] - f[0], f[7] - f[1], f[8] - f[2]];
       return a + Math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2;
@@ -393,7 +394,7 @@ for (const version of IFC_VERSIONS) {
       check(voids.length === plane.outers && plain.length === 0, `plane ${plane.name}, IFC ${version}: one IfcIndexedPolygonalFaceWithVoids per outline, none plain (${voids.length} with voids, ${plain.length} plain; the triangles were ${mesh.length / 9})`);
       // read back: the triangles cover the plane's area (the outlines less their holes, mm² as m²) and none falls in a hole
       const mf = parseIfc(new TextEncoder().encode(text), { lib, api });
-      const tris = mf.parts.flatMap((p) => p.faces);
+      const tris = mf.parts.flatMap((p) => facesOf(p));
       const area = tris.reduce((n, f) => {
         const u = [f[3] - f[0], f[4] - f[1], f[5] - f[2]];
         const v = [f[6] - f[0], f[7] - f[1], f[8] - f[2]];
