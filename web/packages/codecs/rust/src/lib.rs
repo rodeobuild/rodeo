@@ -11,6 +11,7 @@ pub mod unzip;
 pub mod zip;
 pub mod cfb;
 pub mod xml;
+pub mod swar;
 pub mod tga;
 pub mod picture;
 pub mod png;

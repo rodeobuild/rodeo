@@ -5,8 +5,10 @@
 //! The scanner only looks for ASCII characters, so byte offsets are the TypeScript's slices; the places that test
 //! JavaScript's \s (attributes, the first space of a tag) or trim (an end tag's name) go by characters.
 
+use crate::swar;
 use rodeo_format::js;
 use rodeo_format::Value;
+use std::collections::HashMap;
 
 /// One element: its name, attributes (in the order JavaScript's object keeps them, a repeated name keeping its first
 /// place and its last value), child elements, and the text directly inside it.
@@ -174,9 +176,23 @@ fn skip_space(s: &str, mut i: usize) -> usize {
 /// The attributes of one start tag's inside (`name="v" other='w'`), with the values decoded: the regex
 /// /([^\s=\/>]+)\s*=\s*("([^"]*)"|'([^']*)')/g, matched from left to right.
 fn read_attrs(s: &str) -> Vec<(String, String)> {
+    let mut out: Vec<(String, String)> = Vec::new();
+    scan_attrs(s, |name, raw| {
+        let value = decode_entities(raw);
+        match out.iter_mut().find(|(k, _)| k == name) {
+            Some(slot) => slot.1 = value,
+            None => out.push((name.to_string(), value)),
+        }
+    });
+    out
+}
+
+/// Each attribute of one start tag's inside, in the order the regex
+/// /([^\s=\/>]+)\s*=\s*("([^"]*)"|'([^']*)')/g finds them, with its raw (undecoded) value. A name seen again is passed
+/// again: the caller keeps the first place and the last value.
+fn scan_attrs<'a>(s: &'a str, mut each: impl FnMut(&'a str, &'a str)) {
     let n = s.len();
     let b = s.as_bytes();
-    let mut out: Vec<(String, String)> = Vec::new();
     let mut p = 0usize;
     while p < n {
         let rest = &s[p..];
@@ -196,12 +212,7 @@ fn read_attrs(s: &str) -> Vec<(String, String)> {
                 let quote = b[q];
                 if let Some(close) = s[q + 1..].bytes().position(|c| c == quote) {
                     let end = q + 1 + close;
-                    let name = &s[p..p + run];
-                    let value = decode_entities(&s[q + 1..end]);
-                    match out.iter_mut().find(|(k, _)| k == name) {
-                        Some(slot) => slot.1 = value,
-                        None => out.push((name.to_string(), value)),
-                    }
+                    each(&s[p..p + run], &s[q + 1..end]);
                     p = end + 1;
                     continue;
                 }
@@ -211,19 +222,25 @@ fn read_attrs(s: &str) -> Vec<(String, String)> {
         // or one of = / >, none of them a name character
         p += run;
     }
-    out
 }
 
 /// The text with its entities and character references decoded; unknown entities are left as they are.
 pub fn decode_entities(s: &str) -> String {
-    if !s.contains('&') {
-        return s.to_string();
-    }
     let mut out = String::with_capacity(s.len());
+    decode_into(s, &mut out);
+    out
+}
+
+/// decode_entities, appended to `out` (nothing is allocated for the text when it has no `&`).
+pub fn decode_into(s: &str, out: &mut String) {
+    let b = s.as_bytes();
+    if swar::find_byte(b, 0, b'&').is_none() {
+        out.push_str(s);
+        return;
+    }
     let mut last = 0usize;
     let mut i = 0usize;
-    while let Some(off) = s[i..].find('&') {
-        let at = i + off;
+    while let Some(at) = swar::find_byte(b, i, b'&') {
         match entity_end(s, at) {
             Some(end) => {
                 out.push_str(&s[last..at]);
@@ -235,7 +252,6 @@ pub fn decode_entities(s: &str) -> String {
         }
     }
     out.push_str(&s[last..]);
-    out
 }
 
 /// The end (exclusive) of the entity that starts at byte `at` (an `&`), when one matches
@@ -338,19 +354,285 @@ pub fn attr<'a>(node: &'a XmlNode, name: &str) -> Option<&'a str> {
     node.attrs.iter().find(|(k, _)| k == name).map(|(_, v)| v.as_str())
 }
 
-fn node_value(node: &XmlNode) -> Value {
+/// "No entry" in a flat tree's number lists: an element with no text (which reads as ""), no attribute, no child.
+pub const NONE: u32 = u32::MAX;
+
+/// A document's tree in flat form, for the TypeScript to build its XmlNode objects from (xml.ts's xmlOfFlat). Element i
+/// (in the order their start tags are read, so element 0 is the root) has the name entry `name[i]`, its attributes at
+/// `attr_name`/`attr_value` from `attr_start[i]` for `attr_n[i]` entries, its first child `first_child[i]` and that
+/// child's next sibling `next_sibling` (NONE at each end), and its own text `text[i]` (NONE for ""). Every string is
+/// entry k of the table: `strings` holds them in order, and entry k runs from offsets[k] to offsets[k + 1] in UTF-16 units.
+#[derive(Default)]
+pub struct Flat {
+    pub strings: String,
+    pub offsets: Vec<u32>,
+    pub name: Vec<u32>,
+    pub attr_start: Vec<u32>,
+    pub attr_n: Vec<u32>,
+    pub first_child: Vec<u32>,
+    pub next_sibling: Vec<u32>,
+    pub text: Vec<u32>,
+    pub attr_name: Vec<u32>,
+    pub attr_value: Vec<u32>,
+}
+
+/// FNV-1a, for the name table: names are short and many, and SipHash costs more per name than the lookup it guards.
+#[derive(Default)]
+struct Fnv(u64);
+
+impl std::hash::Hasher for Fnv {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
+        for &b in bytes {
+            h ^= b as u64;
+            h = h.wrapping_mul(0x0000_0100_0000_01b3);
+        }
+        self.0 = h;
+    }
+}
+
+/// The string table being filled: one entry per string added, and one per distinct element or attribute name.
+struct Table<'a> {
+    strings: String,
+    offsets: Vec<u32>,
+    utf16: u32,
+    names: HashMap<&'a str, u32, std::hash::BuildHasherDefault<Fnv>>,
+}
+
+impl<'a> Table<'a> {
+    /// An entry of `s`, whose UTF-16 length is `units`.
+    fn add_units(&mut self, s: &str, units: usize) -> u32 {
+        self.strings.push_str(s);
+        self.utf16 += units as u32;
+        self.offsets.push(self.utf16);
+        (self.offsets.len() - 2) as u32
+    }
+
+    fn add(&mut self, s: &str) -> u32 {
+        self.add_units(s, swar::utf16_count(s.as_bytes()))
+    }
+
+    /// The entry of a name: each distinct name is added once.
+    fn name(&mut self, s: &'a str) -> u32 {
+        if let Some(&id) = self.names.get(s) {
+            return id;
+        }
+        let id = self.add(s);
+        self.names.insert(s, id);
+        id
+    }
+}
+
+/// An open element's text so far: the decoded characters, and their UTF-16 length (counted as they are added).
+#[derive(Default)]
+struct TextBuf {
+    s: String,
+    units: usize,
+}
+
+/// Text for the innermost open element (`depth` is how many are open; `bufs[depth - 1]` is its buffer): decoded when
+/// `decode` is set (text and attribute values are, CDATA is not), and `units` is the UTF-16 length of the raw piece,
+/// which a piece without an `&` keeps as it is. Text outside the root is dropped.
+fn text_into(bufs: &mut [TextBuf], depth: usize, s: &str, decode: bool, amp: bool, units: usize) {
+    if depth == 0 || s.is_empty() {
+        return;
+    }
+    let buf = &mut bufs[depth - 1];
+    if decode && amp {
+        let before = buf.s.len();
+        decode_into(s, &mut buf.s);
+        buf.units += swar::utf16_count(&buf.s.as_bytes()[before..]);
+    } else {
+        buf.s.push_str(s);
+        buf.units += units;
+    }
+}
+
+/// The document as a flat tree (see Flat). The same reading as parse_xml, with the same errors: the text of an element
+/// is gathered in a buffer per open element (reused, so nothing is allocated per element once the document is deep
+/// enough), and an element's attributes are its own entries in the attr lists.
+pub fn parse_xml_flat(text: &str) -> Result<Flat, String> {
+    let n = text.len();
+    let b = text.as_bytes();
+    let mut t = Table { strings: String::new(), offsets: vec![0], utf16: 0, names: HashMap::default() };
+    let mut f = Flat::default();
+    // the open elements, innermost last: (element, name); each one's last child so far; each one's text buffer
+    let mut open: Vec<(u32, &str)> = Vec::new();
+    let mut lasts: Vec<u32> = Vec::new();
+    let mut bufs: Vec<TextBuf> = Vec::new();
+    let mut scratch = String::new();
+    let mut started = false;
+    let mut at = 0usize;
+    while at < n {
+        // the text up to the next '<', with whether it has an '&' and its UTF-16 length, from one walk
+        let (lt, amp, units) = swar::scan_text(b, at);
+        if lt > at {
+            text_into(&mut bufs, open.len(), &text[at..lt], true, amp, units);
+        }
+        if lt >= n {
+            break;
+        }
+        let rest = &text[lt..];
+        if rest.starts_with("<!--") {
+            let end = find_at(text, lt + 4, "-->")?;
+            at = end + 3;
+        } else if rest.starts_with("<![CDATA[") {
+            let end = find_at(text, lt + 9, "]]>")?;
+            text_into(&mut bufs, open.len(), &text[lt + 9..end], false, false, swar::utf16_count(&b[lt + 9..end]));
+            at = end + 3;
+        } else if rest.starts_with("<?") {
+            let end = find_at(text, lt + 2, "?>")?;
+            at = end + 2;
+        } else if rest.starts_with("<!") {
+            // the doctype, with any internal subset in brackets
+            let mut depth = 0i32;
+            let mut i = lt + 2;
+            let mut close = None;
+            while i < n {
+                match b[i] {
+                    b'[' => depth += 1,
+                    b']' => depth -= 1,
+                    b'>' if depth <= 0 => {
+                        close = Some(i);
+                        break;
+                    }
+                    _ => {}
+                }
+                i += 1;
+            }
+            at = close.ok_or_else(bad)? + 1;
+        } else if lt + 1 < n && b[lt + 1] == b'/' {
+            let end = find_at(text, lt, ">")?;
+            let name = js::trim(&text[lt + 2..end]);
+            let (node, nm) = open.pop().ok_or_else(bad)?;
+            lasts.pop();
+            if nm != name {
+                return Err(bad());
+            }
+            // the element was at position open.len() (its buffer is bufs[that])
+            let buf = &bufs[open.len()];
+            if !buf.s.is_empty() {
+                f.text[node as usize] = t.add_units(&buf.s, buf.units);
+            }
+            at = end + 1;
+        } else {
+            // a start tag, self-closing or not; attribute values may hold ">", so the end is found quote-aware
+            let mut i = lt + 1;
+            let mut quote = 0u8;
+            while i < n {
+                let c = b[i];
+                if quote != 0 {
+                    if c == quote {
+                        quote = 0;
+                    }
+                } else if c == b'"' || c == b'\'' {
+                    quote = c;
+                } else if c == b'>' {
+                    break;
+                }
+                i += 1;
+            }
+            if i >= n {
+                return Err(bad());
+            }
+            let inside = &text[lt + 1..i];
+            let self_closing = inside.ends_with('/');
+            let body = if self_closing { &inside[..inside.len() - 1] } else { inside };
+            let name_end = body.char_indices().find(|&(_, c)| js::is_space(c)).map(|(k, _)| k);
+            let name = match name_end {
+                Some(k) => &body[..k],
+                None => body,
+            };
+            if name.is_empty() {
+                return Err(bad());
+            }
+            if open.is_empty() {
+                if started {
+                    return Err(bad());
+                }
+                started = true;
+            }
+            let node = f.name.len() as u32;
+            let name_id = t.name(name);
+            f.name.push(name_id);
+            f.attr_start.push(f.attr_name.len() as u32);
+            f.attr_n.push(0);
+            f.first_child.push(NONE);
+            f.next_sibling.push(NONE);
+            f.text.push(NONE);
+            if let Some(k) = name_end {
+                let first = f.attr_name.len();
+                scan_attrs(&body[k..], |aname, raw| {
+                    let an = t.name(aname);
+                    scratch.clear();
+                    decode_into(raw, &mut scratch);
+                    let av = t.add(&scratch);
+                    // a name seen again keeps its first place and takes the last value
+                    match f.attr_name[first..].iter().position(|&x| x == an) {
+                        Some(j) => f.attr_value[first + j] = av,
+                        None => {
+                            f.attr_name.push(an);
+                            f.attr_value.push(av);
+                        }
+                    }
+                });
+                f.attr_n[node as usize] = (f.attr_name.len() - first) as u32;
+            }
+            // linked as the last child of the element it is in
+            if !open.is_empty() {
+                let li = open.len() - 1;
+                let last = lasts[li];
+                if last == NONE {
+                    f.first_child[open[li].0 as usize] = node;
+                } else {
+                    f.next_sibling[last as usize] = node;
+                }
+                lasts[li] = node;
+            }
+            if !self_closing {
+                let depth = open.len();
+                if bufs.len() <= depth {
+                    bufs.push(TextBuf::default());
+                } else {
+                    bufs[depth].s.clear();
+                    bufs[depth].units = 0;
+                }
+                open.push((node, name));
+                lasts.push(NONE);
+            }
+            at = i + 1;
+        }
+    }
+    if !started || !open.is_empty() {
+        return Err(bad());
+    }
+    f.strings = t.strings;
+    f.offsets = t.offsets;
+    Ok(f)
+}
+
+fn flat_value(f: Flat) -> Value {
     Value::Obj(vec![
-        ("name".into(), Value::Str(node.name.clone())),
-        ("attrs".into(), Value::Obj(node.attrs.iter().map(|(k, v)| (k.clone().into(), Value::Str(v.clone()))).collect())),
-        ("children".into(), Value::Arr(node.children.iter().map(node_value).collect())),
-        ("text".into(), Value::Str(node.text.clone())),
+        ("strings".into(), Value::Str(f.strings)),
+        ("offsets".into(), Value::U32s(f.offsets)),
+        ("name".into(), Value::U32s(f.name)),
+        ("attrStart".into(), Value::U32s(f.attr_start)),
+        ("attrN".into(), Value::U32s(f.attr_n)),
+        ("firstChild".into(), Value::U32s(f.first_child)),
+        ("nextSibling".into(), Value::U32s(f.next_sibling)),
+        ("text".into(), Value::U32s(f.text)),
+        ("attrName".into(), Value::U32s(f.attr_name)),
+        ("attrValue".into(), Value::U32s(f.attr_value)),
     ])
 }
 
 /// This module's operations, numbered from 0.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
-        0 => Ok(node_value(&parse_xml(input.at(0).as_str().unwrap_or(""))?)),
+        0 => Ok(flat_value(parse_xml_flat(input.at(0).as_str().unwrap_or(""))?)),
         1 => Ok(Value::Str(decode_entities(input.at(0).as_str().unwrap_or("")))),
         _ => Err(format!("no operation {}", 600 + op)),
     }

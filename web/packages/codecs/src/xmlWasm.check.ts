@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { decodeEntities, parseXml } from "./xml.ts";
+import { decodeEntities, parseXml, xmlOfFlat, type XmlFlat } from "./xml.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -51,7 +51,8 @@ function compareWith(op: number, text: string, ts: unknown, what: string): void 
     return;
   }
   compared++;
-  const rust = run(() => wasm.strict(op, [text]));
+  // op 600 gives the tree in flat form (xml.rs Flat): built here the way index.ts builds it
+  const rust = run(() => (op === PARSE ? xmlOfFlat(wasm.strict(op, [text], { oneBuffer: true }) as XmlFlat) : wasm.strict(op, [text])));
   const d = differ(rust, ts);
   if (d && !firstDiff) firstDiff = `${what}: ${d}\n     in ${JSON.stringify(text.slice(0, 300))}`;
 }
@@ -263,7 +264,7 @@ else console.log("no XML samples found; samples not compared");
   const ts = parseXml(big);
   const tsMs = performance.now() - t;
   t = performance.now();
-  const rust = wasm.strict(PARSE, [big]);
+  const rust = xmlOfFlat(wasm.strict(PARSE, [big], { oneBuffer: true }) as XmlFlat);
   const rustMs = performance.now() - t;
   check(differ(rust, ts) === "", `a ${(big.length / 1e6).toFixed(1)} MB document reads the same: TypeScript ${tsMs.toFixed(0)} ms, codecs.wasm ${rustMs.toFixed(0)} ms`);
   compared++;
@@ -276,6 +277,77 @@ else console.log("no XML samples found; samples not compared");
   check(wasm.call(PARSE, [lone]) === NO_WASM, "a parseXml text with a lone surrogate gives NO_WASM");
   check(wasm.call(DECODE, ["&amp;\uDC00"]) === NO_WASM, "a decodeEntities string with a lone surrogate gives NO_WASM");
   check(differ(parseXml(lone), parseXml(lone)) === "", "the lone-surrogate document still reads in TypeScript");
+}
+
+// ---- routed parseXml (index.ts): tag-dense documents of 16 KB or more go to the module, else xml.ts's ---------------
+
+{
+  const { parseXml: routedParse } = await import("./index.ts");
+  // routed only once warm: a fresh module (op 600 not yet run) leaves a long tag-dense document to xml.ts, warmHere warms it
+  await wasm.use(bytes);
+  const coldDoc = '<?xml version="1.0"?><r>' + '<i a="1"><n>x &amp; y</n></i>'.repeat(2000) + "</r>";
+  check(!wasm.warm(600) && !wasm.warm(601), "a fresh module has ops 600 and 601 cold");
+  routedParse(coldDoc);
+  check(!wasm.warm(600), "routed parseXml leaves a long tag-dense document to xml.ts while op 600 is cold");
+  wasm.warmHere();
+  check(wasm.warm(600) && wasm.warm(601), "warmHere (the editor's warm-up at start) warms ops 600 and 601");
+  // tag-dense: about `size` characters of elements with attributes, entities and short text
+  const tagDocument = (size: number): string => {
+    const parts: string[] = ['<?xml version="1.0"?>\n<COLLADA version="1.4.1">\n'];
+    let n = parts[0]!.length;
+    for (let i = 0; n < size; i++) {
+      const s = `  <node id="n${i}" name="a &amp; ${i}" visible='1'><m sid="x">${i % 9} 0 1</m><e/>é</node>\n`;
+      parts.push(s);
+      n += s.length;
+    }
+    parts.push("</COLLADA>\n");
+    return parts.join("");
+  };
+  const deepDocument = (depth: number): string => {
+    let s = "<r>";
+    for (let i = 0; i < depth; i++) s += `<a k="${i}">t&lt;${i}<![CDATA[ c ]]></a>`;
+    return s + "</r>";
+  };
+  const docs: [string, string][] = [];
+  for (const size of [16383, 16384, 60000, 300000]) {
+    docs.push([`tags ${size}`, tagDocument(size)]);
+    docs.push([`floats ${size}`, `<r><float_array>${"1.5 -2.25 ".repeat(Math.ceil(size / 10))}</float_array></r>`]);
+  }
+  docs.push(["tags with entities, CDATA and a deep tree", deepDocument(2000)]);
+  docs.push(["an unclosed tag, long", tagDocument(40000).slice(0, -20)]);
+  docs.push(["two roots, long", tagDocument(30000) + tagDocument(30000)]);
+  for (const f of ["collada/1.4.0/teapots.DAE", "citygml/2.0/c4j-lod3-v2.gml", "landxml/2.0/l2g-olympus.xml"]) {
+    const p = join(root, f);
+    if (existsSync(p)) docs.push([f, readFileSync(p, "utf8")]);
+  }
+  let bad = "";
+  for (const [what, doc] of docs) {
+    const want = run(() => parseXml(doc));
+    const got = run(() => routedParse(doc));
+    const d = differ(got, want);
+    if (d && !bad) bad = `${what}: ${d}`;
+  }
+  check(!bad, `routed parseXml reads ${docs.length} long documents the same (tag-dense ones through the module)${bad ? `: ${bad}` : ""}`);
+}
+
+// ---- routed decodeEntities (index.ts): the module from 4 KB with an ampersand, else xml.ts's ---------------------------
+
+{
+  const { decodeEntities: routed } = await import("./index.ts");
+  let same = 0;
+  let bad = "";
+  for (const size of [4095, 4096, 20000, 200000]) {
+    for (const gap of [1, 20, 2000]) {
+      let s = "";
+      let k = 0;
+      while (s.length < size) s += "y".repeat(gap) + (k++ % 3 === 0 ? "&amp;&#x1F600;&bogus;" : "&lt;&#65;") + " ";
+      if (routed(s) !== decodeEntities(s) && !bad) bad = `size ${size} gap ${gap}`;
+      same++;
+    }
+  }
+  const noAmp = "z".repeat(50000);
+  if (routed(noAmp) !== noAmp && !bad) bad = "a long text with no ampersand";
+  check(!bad, `routed decodeEntities gives the same text on ${same} long made-up texts${bad ? `: ${bad}` : ""}`);
 }
 
 // ---- routing ----------------------------------------------------------------------------------------------------

@@ -16,11 +16,13 @@ import { patchRender, renderSettings } from "./features/render/settings.ts";
 import { inShell } from "./platform/shell.ts";
 import { loadCsgWasm } from "./app/csgWasm.ts";
 import { withWasm } from "./app/formatWasm.ts";
+import { warmFormat } from "./app/formatWarm.ts";
 
 // the booleans' WebAssembly (solid cuts, joins, wall openings in 3D), started now so it is in before the first one
 void loadCsgWasm();
-// @rodeo.build/codecs' WebAssembly (zlib, gzip), which most imports use, started now too
-void withWasm(import("@rodeo.build/codecs"), "codecs").catch(() => undefined);
+// @rodeo.build/codecs' WebAssembly (zlib, gzip, XML), which most imports use, started now too, and its XML reads warmed
+// when idle (they go to the module only once warm)
+void warmFormat("codecs");
 // @rodeo.build/vwx's WebAssembly (the .vwx container: Snappy chunks in and out), which every open and save uses
 void withWasm(import("@rodeo.build/vwx/wasm"), "vwx").catch(() => undefined);
 

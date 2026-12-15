@@ -13,6 +13,7 @@ import { pictureOf as pictureOfTs, type ImageMime } from "./picture.ts";
 import { decodePng as decodePngTs, encodePng as encodePngTs, inflateZlib as inflateZlibTs, type PngImage } from "./png.ts";
 import { pngOf as pngOfTs, readTga as readTgaTs, tgaPng as tgaPngTs, type TgaImage } from "./tga.ts";
 import { wasm } from "./wasm.ts";
+import { decodeEntities as decodeEntitiesTs, parseXml as parseXmlTs, xmlOfFlat, type XmlFlat, type XmlNode } from "./xml.ts";
 import { decodeJpeg as decodeJpegTs, decodeJpegSamples as decodeJpegSamplesTs, type JpegPixels, type JpegSamples } from "./jpeg.ts";
 import { pngRgb as pngRgbTs, readDib as readDibTs, type Rgb, type SrcRect } from "./dib.ts";
 import { encodeBmp as encodeBmpTs, encodeTiff as encodeTiffTs, recolor as recolorTs, type ImageColor, type Pixels } from "./tiffBmp.ts";
@@ -151,7 +152,81 @@ export function stepString(s: string): string {
 export function unzip(bytes: Uint8Array): Map<string, () => Uint8Array> {
   return unzipWith(bytes, (raw) => inflateRaw(raw));
 }
-export { attr, child, childrenNamed, decodeEntities, find, findAll, parseXml, type XmlNode } from "./xml.ts";
+export { attr, child, childrenNamed, find, findAll, type XmlNode } from "./xml.ts";
+
+/**
+ * The smallest document (in UTF-16 units) that parseXml hands to codecs.wasm when its tags are dense enough (below). Measured
+ * (Node, best of 5, copy in and out included, the flat tree built in TypeScript): 200 KB of tags 1.5 ms against 2.1, 2.6 MB of
+ * landxml 12.5 against 16.0, 17 MB of gbXML 89 against 98 to 118 (the machine varied); 2 KB level. Float-heavy text is the
+ * other way round (200 KB of numbers 0.10 ms against 0.009), so the document must be tag-dense.
+ */
+const XML_FROM = 16384;
+// Both go to the module only once warm (wasm.warm, after the warm-up below): cold, op 600's first call in Chromium is never
+// ahead (157 KB of tags 4.8 ms against 2.5, 1 MB 14.9 against 13.7, 2.1 MB level) and op 601's is behind (229 KB 2.8 against 2.2).
+
+/** A small tag-dense document with attributes, text, entities, a comment and an empty element, for the warm-up. */
+const WARM_XML = '<?xml version="1.0"?><r a="1">' + '<i id="a" x="1.5"><n>W &amp; co &#x41;</n><p x="1" y="2"/><!-- c --></i>'.repeat(40) + "</r>";
+/** A text with entities and character references, for the warm-up. */
+const WARM_ENTITIES = "a &amp; b &lt;c&gt; &quot;d&quot; &#65; &#x42; ".repeat(120);
+
+// the warm-up: ops 600 and 601 on small inputs, and here through xmlOfFlat, so the TypeScript that builds the tree is compiled too
+wasm.warmWith(
+  () => [
+    [600, [WARM_XML]],
+    [601, [WARM_ENTITIES]],
+  ],
+  () => {
+    const flat = wasm.call(600, [WARM_XML], { oneBuffer: true });
+    if (flat !== NO_WASM) xmlOfFlat(flat as XmlFlat);
+    wasm.call(601, [WARM_ENTITIES]);
+  },
+);
+// The density gate (tagsDense) goes to the module from four `<` in every 256 characters: teapots (3.4 per 256) takes 0.63 ms
+// in the module against 0.53 in TypeScript, citygml (4.3) 12.0 against 14.0, landxml (7.5) 12.5 against 16.0.
+
+/** Whether the document has tags densely enough (a probe of 64 windows of 512 characters, spread across it). */
+function tagsDense(text: string): boolean {
+  const n = text.length;
+  const windows = 64;
+  const size = 512;
+  if (n <= windows * size) return true;
+  let tags = 0;
+  for (let w = 0; w < windows; w++) {
+    const from = Math.floor((w * (n - size)) / (windows - 1));
+    let at = text.indexOf("<", from);
+    while (at >= 0 && at < from + size) {
+      tags++;
+      at = text.indexOf("<", at + 1);
+    }
+  }
+  // four in every 256 characters: tags * 256 >= 4 * windows * size
+  return tags * 64 >= windows * size;
+}
+
+/**
+ * The root element of an XML document (xml.ts's parseXml): codecs.wasm's flat tree, built here, for a tag-dense document
+ * of XML_FROM units or more; else xml.ts's. The same objects and the same error.
+ */
+export function parseXml(text: string): XmlNode {
+  if (text.length < XML_FROM || !wasm.warm(600) || !tagsDense(text)) return parseXmlTs(text);
+  const flat = wasm.call(600, [text], { oneBuffer: true });
+  return flat === NO_WASM ? parseXmlTs(text) : xmlOfFlat(flat as XmlFlat);
+}
+
+/**
+ * The smallest text (in UTF-16 units) with an `&` that decodeEntities hands to codecs.wasm. Measured in xmlWasm.check.ts's
+ * timings (best of 5, copy in and out included, Node): at 200 KB with an entity every 20 characters the module takes 0.34 ms
+ * against 0.79, and with one every 2,000 characters 0.08 against 0.09; at 4 KB 7 us against 16 (dense) and 2 against 2 (sparse);
+ * at 1 KB it is level. Texts shorter than this, and texts without an `&`, stay in TypeScript.
+ */
+const ENTITIES_FROM = 4096;
+
+/** The text with its entities and character references decoded: codecs.wasm for a long text with an `&`, else xml.ts's; the same string. */
+export function decodeEntities(s: string): string {
+  if (s.length < ENTITIES_FROM || !wasm.warm(601) || !s.includes("&")) return decodeEntitiesTs(s);
+  const out = wasm.call(601, [s]);
+  return out === NO_WASM ? decodeEntitiesTs(s) : (out as string);
+}
 export type { ImageMime, PngImage, TgaImage };
 export { imageMime } from "./picture.ts";
 

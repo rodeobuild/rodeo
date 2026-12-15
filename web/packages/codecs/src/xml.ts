@@ -170,3 +170,47 @@ export function findAll(node: XmlNode, name: string): XmlNode[] {
 export function attr(node: XmlNode | undefined, name: string): string | undefined {
   return node?.attrs[name];
 }
+
+/** A document's tree as codecs.wasm gives it (xml.rs's Flat): the same numbers, the strings in one table (see xml.rs). */
+export interface XmlFlat {
+  strings: string;
+  offsets: Uint32Array;
+  name: Uint32Array;
+  attrStart: Uint32Array;
+  attrN: Uint32Array;
+  firstChild: Uint32Array;
+  nextSibling: Uint32Array;
+  text: Uint32Array;
+  attrName: Uint32Array;
+  attrValue: Uint32Array;
+}
+
+/** "No entry" in XmlFlat's number lists (xml.rs's NONE). */
+const NONE = 0xffffffff;
+
+/**
+ * The root element built from the module's flat tree: the objects parseXml makes (same keys in the same order, attributes
+ * on a prototype-less record, children in document order), each string a slice of the table.
+ */
+export function xmlOfFlat(f: XmlFlat): XmlNode {
+  const { strings, offsets, name, attrStart, attrN, firstChild, nextSibling, text, attrName, attrValue } = f;
+  const n = name.length;
+  const nodes: XmlNode[] = new Array(n);
+  // an element name is the same string wherever it recurs: each one is sliced once
+  const names: (string | undefined)[] = new Array(offsets.length - 1);
+  const str = (id: number): string => strings.slice(offsets[id]!, offsets[id + 1]!);
+  for (let i = 0; i < n; i++) {
+    const id = name[i]!;
+    const nm = names[id] ?? (names[id] = str(id));
+    const attrs: Record<string, string> = Object.create(null);
+    const first = attrStart[i]!;
+    for (let k = first; k < first + attrN[i]!; k++) attrs[str(attrName[k]!)] = str(attrValue[k]!);
+    const t = text[i]!;
+    nodes[i] = { name: nm!, attrs, children: [], text: t === NONE ? "" : str(t) };
+  }
+  for (let i = 0; i < n; i++) {
+    const children = nodes[i]!.children;
+    for (let c = firstChild[i]!; c !== NONE; c = nextSibling[c]!) children.push(nodes[c]!);
+  }
+  return nodes[0]!;
+}

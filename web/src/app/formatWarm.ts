@@ -50,6 +50,8 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   ply: () => import("@rodeo.build/ply"),
   // the Collada reader's module and its writer's warm-up (op 4: write.ts), as PLY and glTF are (once in PREPARED)
   collada: () => import("@rodeo.build/collada"),
+  // the codecs' XML reads (parseXml op 600, decodeEntities op 601), which route only once warm: warmed at start (main.ts)
+  codecs: () => import("@rodeo.build/codecs"),
   geojson: () => import("@rodeo.build/geojson"),
   cityjson: () => import("@rodeo.build/cityjson"),
   // the STEP and IGES writers (one module, one warm-up: write.ts)
