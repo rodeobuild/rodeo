@@ -567,18 +567,27 @@ function stylesOf(s: EditSession, scale: number): Styles {
 /** The model of a flat file: its parts and 2D objects, each group's in one node, or a top node with the groups in it. Null when there is nothing to place. */
 function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number } | null {
   const { mm, yUp } = settings;
-  // y up turns into z up: (x, y, z) to (x, −z, y)
-  const parts = model.parts.map((p) =>
-    facesOf(p).map((f) => {
-      const out = new Array<number>(f.length);
-      for (let i = 0; i < f.length; i += 3) {
-        out[i] = f[i] * mm;
-        out[i + 1] = (yUp ? -f[i + 2] : f[i + 1]) * mm;
-        out[i + 2] = (yUp ? f[i + 1] : f[i + 2]) * mm;
+  // y up turns into z up: (x, y, z) to (x, −z, y). Made from the flat corners straight into each face's array, with no
+  // array a face in between (facesOf's copy was held beside the mirror of it for every part at once).
+  const parts = model.parts.map((p) => {
+    const n = p.starts.length - 1;
+    const out = new Array<number[]>(n);
+    for (let i = 0; i < n; i++) {
+      const a = p.starts[i]!;
+      const b = p.starts[i + 1]!;
+      const f = new Array<number>(b - a);
+      for (let k = a; k < b; k += 3) {
+        const x = p.xyz[k]!;
+        const y = p.xyz[k + 1]!;
+        const z = p.xyz[k + 2]!;
+        f[k - a] = x * mm;
+        f[k - a + 1] = (yUp ? -z : y) * mm;
+        f[k - a + 2] = (yUp ? y : z) * mm;
       }
-      return out;
-    }),
-  );
+      out[i] = f;
+    }
+    return out;
+  });
   const shapes = model.shapes ?? [];
   const faces = parts.reduce((n, p) => n + p.length, 0);
   if (faces === 0 && shapes.length === 0) return null;
