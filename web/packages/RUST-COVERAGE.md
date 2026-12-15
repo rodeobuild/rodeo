@@ -389,7 +389,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | rvt | `readWith` | TypeScript only | - | No | Drives rvt-rs (third-party WebAssembly). |
 | rvt | `readRevit` | routed (when warm) | 41 | Yes | 2026-12-14: the TypeScript reads the five streams it needs (BasicFileInfo, PartAtom, ProjectInformation, TransmissionData, RevitPreview4.0; 0.3 to 21 KB each) and hands only those to the module, so the file never crosses. Routed once op 41 is warm: warm.ts's made-up families and projects warm it when a picker opens or a .rvt/.rfa drop starts (formatWarm.ts `warmFormat("revit")`). First call after the warm-up, TypeScript / module: 30 MB project 4.2 / 1.3 ms in Node, 2.8 / 0.8 in Chromium; 0.3 MB family 1.5 / 0.94 in Node, 1.6 / 0.8 in Chromium. Warm in Node: 0.27 / 0.17 on the project, 0.23 / 0.26 on the family (within noise). Unwarmed, the module still loses (5.2 against 4.2 ms), so an unwarmed call stays TypeScript. The answer is still built as objects. All 695 public samples read the same (rvtReadRevitWasm.check.ts). |
 | rvt | `readRevitBuilding` | routed (partial) | 2, 3, 4, 45 | No | rvt-rs reads the model. Op 45 via revitBuilding's ifcOpenings; op 4 via levelsOfPartitions; 2, 3 via grids. Op 21 is not reached on this path. |
-| rvt | `revitBuilding` | routed (partial) | 45 | No | The optional ifc callback runs rvt-rs; cutVoids and earcut in TS. Op 70 stays TypeScript (`revitBuildingTs`): the module loses in Chromium (omar-studio-34 warm 205 ms against 124 to 138; dosymep 2025 warm 1,208 against 810 to 874). Its first pass aborts on the first door whose outline is needed and then runs again with the IFC text (about 0.4 s of the 2025 sample in Node); its answer is 147 MB of face lists, which the decode alone takes about 0.44 s of in Node. Op 45's STEP parse reads numbers without a String (native 270 to 240 ms). |
+| rvt | `revitBuilding` | routed (partial) | 45 | No | The optional ifc callback runs rvt-rs; cutVoids and earcut in TS. Op 70 stays TypeScript (`revitBuildingTs`), not routed. Its one pass now finishes in one run: where a door's outline is wanted and the IFC text is not yet given, the module answers needIfc and keeps the run, and op 65 finishes that same run with the text (`revitBuildingWasm`; no second read of the input, no restart from the first entity). It matches the TypeScript on every public project sample of 100 KB or more (42 files; the 2025 sample is the one that waits for the text). It still loses in Chromium's import worker, timed with the IFC text made once so only the build is compared: omar-studio-34 first call 288 ms against 210, warm 207 against 133; dosymep 2025 warm 747 ms against 569 to 598 (the first call 314 for the pass to the text, 724 for the finish). Of the finish, the 39 MB text goes in and the 147 MB answer comes out; the answer's face lists are the cost, each face a JavaScript number array. buildingWrite.ts's addMeshElements (ownBodies, cornersOf, areaOf, boxUvs, partsOf) and vwx's mesh placement read those faces as number[][][], so they cannot come back flat without changing those consumers, which is not done here. Op 45's STEP parse reads numbers without a String (native 270 to 240 ms). |
 | rvt | `rvt (const)` | routed (partial) | 2, 3, 4, 45 | No | As readRevitBuilding. |
 | sh3d | `yUpModel` | rust, not routed | 2 | Yes | Per-vertex rotation of every face of an imported 3DS/Collada/KMZ model; called only on the TS read path (read.ts's parseModelEntry); ops 0 and 1 turn the models they read in model.rs. Op 2 (y_up.rs) is yUpModel on the whole MeshFile, to the bit (yUpWasm.check.ts, 2026-12-14: 6,000 made-up and mutated files and the 105 public models). Measured 2026-12-14 (esbuild bundle, plain node, first call the median of 3 fresh processes, warm the best of 8), a z-up file of triangles in parts of 100, TypeScript / op 2, ms: 10 triangles first 0.08 / 2.1, warm 0.005 / 0.07; 1,000 0.28 / 3.2, 0.07 / 0.53; 100,000 2.8 / 47, 1.4 / 17; 1,000,000 42 / 363, 38 / 181; a tree of one instance, 1,000 1.9 / 3.4, 0.09 / 0.59; 100,000 14 / 50, 9 / 21. The TypeScript makes one array per face and nothing else, so the copy of the faces in and out costs 2 to 12 times the work; it stays TypeScript. 2026-12-14: reached only by readHome's TypeScript fallback for 3DS, Collada and KMZ models; with the module, readSh3d reads homes of 4,096 bytes or more in op 0, which turns their models in Rust; smaller homes read in TypeScript (the gate, 2026-12-15) and call yUpModel, where it is the faster side. Its answer is number[][] faces, so the arrays are made on the JavaScript side whatever the module does (the row's 2.8 against 47 ms is that copy). 2026-12-15 (yup.bench, 100,000 triangles in parts of 100, warm best, plain node): TypeScript yUpModel 1.87 ms, op 2 17.5 ms; decoding the output's 100,000 faces alone (encodeValue's bytes, decodeValue oneBuffer) takes 2.9 ms, more than the whole TypeScript, so no module that answers number[][] faces can win; the flat variant in the same bench (every coordinate copied into one Float64Array, the rotated faces built in JavaScript) takes 5.9 ms, three times the TypeScript. Stays TypeScript. |
 | sh3d | `readSh3d` | routed (gated) | 0 | Yes | Module from 4,096 bytes of home (SH3D_MODULE_MIN_BYTES, 2026-12-15; was every size once in use, which lost on a 2-wall home: 1.6 against 3.4 ms first). Chromium, cached-module fresh page, first call, TypeScript against module, ms: 150 walls (1,350 bytes) 4.58 against 4.98 (loses 9%), 250 walls (2,025) 5.21 against 5.45, 500 walls (3,666) 8.01 against 7.39 (wins 8%), 451 KB public home 49.4 against 38.1 (wins 23%). Warm: 150 walls 428 against 384 µs; 50 walls 146 against 138. No warm-up yet. |
@@ -1154,3 +1154,46 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `formatDef` | 8 | TypeScript only |  | 0 / 15 / 0 |
 | `model3dTree` | 4 | TypeScript only |  | 0 / 0 / 1 |
 | `lights3d` | 18 | TypeScript only |  | 9 / 2 / 3 |
+
+## Remaining TS hot spots (2026-12-15)
+
+Measured in headless Chromium (Google Chrome for Testing 1248) through the real editor, on the public samples, after a warm-up of the same kind of file. Wall is the unprofiled timing; the split is from a CPU profile of the page and its workers (profiler overhead included). Only the drawing's own files were run; the editor's dialogs were answered by the harness, not timed.
+
+| flow | file | wall ms | profiled ms | TS ms | wasm ms | GC ms |
+|---|---|---|---|---|---|---|
+| open to first redraw | Ladybug-sample_v2018.vwx, 50 MB | 560 | 464 | 267 | 109 | 63 |
+| PDF export | same drawing, default options | 369 | 334 | 4 | 45 | 0 |
+| DXF export | same drawing | 330 | 432 | 5 | 93 | 0 |
+| save after one edit | same drawing (Select All, Lock, Save As) | 98 | 93 | 58 | 105 | 4 |
+| import DWG | libredwg-2018-Dynblocks.dwg, 2.2 MB | 630 | 639 | 459 | 92 | 52 |
+| import SKP | skpwright_theater-2017.skp, 10.6 MB | 597 | 640 | 330 | 62 | 24 |
+| import IFC | Clinic_A_20110906.ifc, 18 MB | 2039 | 2132 | 967 | 365 | 118 |
+| import 3DM | pose_estimation_visualization.3dm, 16.8 MB | 821 | 857 | 427 | 265 | 48 |
+
+TS is package TS (web/packages/*/src) plus the editor's TS (web/src). Not counted: node_modules glue (web-ifc in IFC, 472 ms; SKP and 3DM 75 to 101 ms), DOM and canvas work (SKP's previews, 100 ms), and idle time.
+
+Caveats: the largest public VWX is Ladybug (bedlam-floor-plan was not run). The 50 MB open takes under half a second, so most of the file is not decoded at open; the save writes 10.8 MB. The PDF and DXF profiles attribute only 60 to 120 ms of their 330 to 430 ms, so most of the export time is not in any sampled frame yet. The first-call and warm-up numbers are not in this table.
+
+Top 15 TypeScript hot spots, ranked by self time summed over the flows that reach them:
+
+| # | function | file:line | ms | flows | proposed lever |
+|---|---|---|---|---|---|
+| 1 | meshPlanLines | vwx/src/meshPlanLines.ts:34 | 99 | 3DM, IFC, SKP | port; rust model_plan.rs (mesh_plan_through) exists, check whether the route reaches it |
+| 2 | writeValues | vwx/src/params.ts:202 | 69 | IFC | port the write side; params.rs covers reads only as far as checked |
+| 3 | face | vwx/src/meshPlace.ts:167 | 60 | 3DM, IFC, SKP | port meshPlace with plainMeshRecords as one op (no Rust name match) |
+| 4 | attachRecords | vwx/src/edit.ts:6472 | 58 | IFC | port; no Rust counterpart by name; flat answer for the records |
+| 5 | get type | vwx/src/records.ts:136 | 56 | six flows | flat type array built once in Rust (held model) and read by index |
+| 6 | plainMeshRecords | vwx/src/meshPlace.ts:144 | 53 | 3DM, IFC, SKP | port with face (one call per mesh, no per-face objects) |
+| 7 | visit | vwx/src/model.ts:1797 | 51 | DWG, IFC, open, SKP | rust model_tree.rs and model_index.rs exist; route the traversal |
+| 8 | objectIndex (anon) | vwx/src/objectIndex.ts:102 | 50 | DWG, IFC, open | rust model_index.rs; route the index build |
+| 9 | lengthen | vwx/src/legacy.ts:376 | 50 | open | rust legacy_*.rs exists; route the pre-2018 record conversion |
+| 10 | splicedRecs | vwx/src/model.ts:1383 | 44 | 4 flows | port; flat splice on a Vec of records (no Rust name match) |
+| 11 | previewPngs | src/app/resourcePreview.ts:23 | 44 | SKP | editor TS, canvas toDataURL; batch the previews off the first draw, or render them in a worker |
+| 12 | info_ | vwx/src/model.ts:1916 | 41 | five flows | port or cache per object in the held model |
+| 13 | params (anon) | vwx/src/params.ts:275 | 36 | IFC | port with readValues and checkFieldName |
+| 14 | uuidString | vwx/src/records.ts:67 | 36 | four flows | flat answer: one batch of uuids per call; no Rust counterpart by name |
+| 15 | readValues | vwx/src/params.ts:124 | 32 | IFC | rust params.rs exists (3 refs); route the read through it |
+
+Also high: codecs byte helpers in web/packages/codecs/src/bytes.ts (scratch, concat, encodeUtf16, u32: 16 to 30 ms each) on the import flows. The lever is a flat Rust copy-in. A Rust op for each row was only checked by name in vwx/rust/src. Routing was not checked, so "route" means "a Rust file exists", not "it is used".
+
+Harness: /private/tmp/claude-501/-Users-cal-Desktop-rodeo--claude-worktrees-modular-export-rust-integration-579093/ea023616-5566-45a1-949e-d3998eb0a47d/scratchpad/flows/flows.cjs (outside the repo). It uses a Vite config outside the repo, because web/node_modules is a symlink into another worktree.

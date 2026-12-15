@@ -8,7 +8,9 @@ use crate::building_voids as voids;
 use crate::openings::{self, IfcOpening, WallBox, WallFrame};
 use rodeo_format::{js, Obj, Value};
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::hash::{BuildHasherDefault, Hasher};
 
 /// The hasher of the building's maps (keys are the file's own entity indices and names, read in no order that matters):
@@ -493,10 +495,11 @@ pub fn entourage(name: &str, ex: Option<[f64; 3]>) -> Option<&'static str> {
 }
 
 /// The Build's state: the records made so far, by entity index where the TypeScript keys them so.
-pub struct Build<'a> {
-    pub ents: &'a [Value],
-    pub layer_sets: &'a Value,
-    pub extra_sets: Map<u64, Vec<&'a Value>>,
+pub struct Build {
+    pub ents: Rc<Vec<Value>>,
+    pub layer_sets: Value,
+    /// per element index, the entity indices (in `ents`) of its property-set entities, whose `set` is read
+    pub extra_sets: Map<u64, Vec<usize>>,
     pub bodies: Map<u64, Vec<Value>>,
     pub categories: Vec<Value>,
     category_index: Map<String, usize>,
@@ -527,9 +530,9 @@ pub struct Build<'a> {
     pub mat_count: usize,
 }
 
-impl<'a> Build<'a> {
+impl Build {
     /// An empty build over `ents` (the probes' starting point; the main pass makes its own).
-    pub fn bare(ents: &'a [Value], layer_sets: &'a Value, csg_max: f64) -> Build<'a> {
+    pub fn bare(ents: Rc<Vec<Value>>, layer_sets: Value, csg_max: f64) -> Build {
         Build {
             ents,
             layer_sets,
@@ -566,7 +569,7 @@ pub fn key(i: usize) -> u64 {
     js::map_key(i as f64)
 }
 
-impl<'a> Build<'a> {
+impl Build {
     /// category(e): Revit's category for the element's IFC class, numbered in the order first met.
     fn category(&mut self, e: &Value) -> Result<usize, Stop> {
         let ifc = str_or(e.get("ifc_type"), "");
@@ -918,14 +921,23 @@ pub fn holes_in(b: &mut Build, ifc: Option<&str>, wall: usize, e: &Value, drawn:
     };
     let drawn_faces: Vec<Vec<Vec<f64>>> = drawn.iter().map(faces_of_body).collect();
     let wall_tris: Vec<f64> = drawn_faces.iter().flat_map(|f| openings::triangulate(f)).collect();
-    let mut cuts: Vec<CutOpening> = Vec::new();
+    // what each door needs, worked out before anything is counted: where an outline is wanted and the IFC text is not
+    // yet here, the pass stops (NeedIfc) with nothing changed, so it can be begun again with the text
+    let mut plan: Vec<(usize, Option<(WallBox, bool)>)> = Vec::new();
     for d in doors {
         let door_faces: Vec<Vec<f64>> = b.bodies.get(&key(d)).map(|v| v.iter().flat_map(faces_of_body).collect()).unwrap_or_default();
-        let Some(bx) = openings::opening_box_in(&frame, &door_faces) else {
+        let found = openings::opening_box_in(&frame, &door_faces).map(|bx| (bx, openings::hole_rays(&wall_tris, &frame, &bx).iter().all(|r| *r != 0.0)));
+        plan.push((d, found));
+    }
+    if ifc.is_none() && b.outlines.is_none() && plan.iter().any(|(_, f)| matches!(f, Some((_, true)))) {
+        return Err(Stop::NeedIfc);
+    }
+    let mut cuts: Vec<CutOpening> = Vec::new();
+    for (d, found) in plan {
+        let Some((bx, stopped)) = found else {
             b.holes[3] += 1;
             continue;
         };
-        let stopped = openings::hole_rays(&wall_tris, &frame, &bx).iter().all(|r| *r != 0.0);
         let id = split_of(&b.ents[d])[2].clone();
         let outline = if stopped { b.outline_of(&id, ifc)? } else { None };
         cuts.push(match outline {
@@ -943,7 +955,7 @@ pub fn holes_in(b: &mut Build, ifc: Option<&str>, wall: usize, e: &Value, drawn:
 }
 
 /// properties: the element's Revit parameters and the property sets rvt-rs files for it (propertiesOf).
-pub fn properties_of(extra: &Map<u64, Vec<&Value>>, e: &Value, i: usize) -> Obj {
+pub fn properties_of(ents: &[Value], extra: &Map<u64, Vec<usize>>, e: &Value, i: usize) -> Obj {
     let mut sets = Obj::new();
     let [family, typ, _] = split_of(e);
     let mut revit: Vec<Value> = Vec::new();
@@ -969,7 +981,8 @@ pub fn properties_of(extra: &Map<u64, Vec<&Value>>, e: &Value, i: usize) -> Obj 
     if !revit.is_empty() {
         sets.put("Revit", Value::Arr(revit));
     }
-    for s in extra.get(&key(i)).map(|v| v.as_slice()).unwrap_or(&[]) {
+    for &k in extra.get(&key(i)).map(|v| v.as_slice()).unwrap_or(&[]) {
+        let s = ents[k].get("set");
         let props: Vec<Value> = items(s.get("properties")).iter().filter_map(|p| property(&str_or(p.get("name"), "undefined"), p.get("value"))).collect();
         let raw = str_or(s.get("name"), "undefined");
         let name = if raw.starts_with("Pset_") || raw.starts_with("Qto_") { raw } else { format!("Revit {raw}") };
@@ -1005,7 +1018,7 @@ fn entity(b: &mut Build, ifc: Option<&str>, i: usize, e: &Value) -> Result<(), S
     let z = nz(&pair_item(loc, 2)) * FT;
     let storey = b.storey(e, z);
     let category = b.category(e)?;
-    let base_props = properties_of(&b.extra_sets, e, i);
+    let base_props = properties_of(&b.ents, &b.extra_sets, e, i);
     let mut base = Obj::new()
         .set("storey", storey as f64)
         .set("category", category)
@@ -1063,7 +1076,7 @@ fn entity(b: &mut Build, ifc: Option<&str>, i: usize, e: &Value) -> Result<(), S
             wall.put("thickness", thickness * FT);
             wall.put("bottom", z);
             wall.put("height", ex_h * FT);
-            if let Some(c) = components_of(e, b.layer_sets, thickness) {
+            if let Some(c) = components_of(e, &b.layer_sets, thickness) {
                 wall.put("components", c);
             }
             b.wall_of.insert(key(i), b.walls.len());
@@ -1083,7 +1096,7 @@ fn entity(b: &mut Build, ifc: Option<&str>, i: usize, e: &Value) -> Result<(), S
             slab.put("outline", Value::Arr(pts));
             slab.put("bottom", z);
             slab.put("thickness", ex_h * FT);
-            if let Some(c) = components_of(e, b.layer_sets, ex_h) {
+            if let Some(c) = components_of(e, &b.layer_sets, ex_h) {
                 slab.put("components", c);
             }
             b.slab_of.insert(key(i), b.slabs.len());
@@ -1102,7 +1115,7 @@ fn entity(b: &mut Build, ifc: Option<&str>, i: usize, e: &Value) -> Result<(), S
         };
         match outline {
             Some(outline) => {
-                let sets: Vec<&Value> = b.extra_sets.get(&key(i)).cloned().unwrap_or_default();
+                let sets: Vec<&Value> = b.extra_sets.get(&key(i)).map(|v| v.iter().map(|&k| b.ents[k].get("set")).collect()).unwrap_or_default();
                 let (number, name) = room_names(e, Some(sets.as_slice()));
                 let height = if truthy(ex) && ex_h > 0.0 { ex_h * FT } else { 0.0 };
                 let room = Obj::new()
@@ -1224,17 +1237,109 @@ pub struct Run {
     pub voids: Vec<voids::VoidRec>,
 }
 
-/// revitBuildingVoids: the building model of a Revit read, and what became of each void. `ifc` is the IFC text, read only
-/// when a door or window's outline is needed (else Stop::NeedIfc).
-pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Value, ifc: Option<&str>, csg_max: f64) -> Result<Run, Stop> {
-    let model = read.get("model");
-    let ents_v = items(model.get("entities"));
-    let ents: &[Value] = &ents_v;
+/// What the first pass makes that the last one needs: the notes so far, the materials, the grids, the file's name, whether
+/// the read was plain, the notes of the file's warnings and phases (which come last) and the project's name value.
+pub struct Pre {
+    notes: Vec<String>,
+    materials: Vec<Value>,
+    grids: Value,
+    file_name: String,
+    plain: bool,
+    tail: Vec<String>,
+    project_name: Value,
+}
+
+/// A run between its two passes: the build as it stands at entity `at`, where the IFC text is first wanted.
+pub struct Held {
+    b: Build,
+    at: usize,
+    pre: Pre,
+}
+
+/// A run begun: its answer, or the state that waits for the IFC text (`finish`).
+pub enum Begun {
+    Done(Run),
+    Waiting(Held),
+}
+
+thread_local! {
+    /// The run that asked for the IFC text, with whether it is op 71's (which also gives its voids); op 65 finishes it.
+    pub static WAITING: RefCell<Option<(bool, Held)>> = const { RefCell::new(None) };
+}
+
+/// A field moved out of an object, leaving Undefined, so a read's big lists are moved and not copied.
+fn take_field(v: &mut Value, key: &str) -> Value {
+    match v {
+        Value::Obj(kv) => kv.iter_mut().find(|(k, _)| k.as_str() == key).map_or(Value::Undefined, |(_, x)| x.take()),
+        _ => Value::Undefined,
+    }
+}
+
+/// The items of a list, moved out (the packed numbers as numbers, as `items` reads them).
+fn owned_items(v: Value) -> Vec<Value> {
+    match v {
+        Value::Arr(items) => items,
+        Value::Nums(n) | Value::F64s(n) => n.into_iter().map(Value::Num).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// revitBuildingVoids's entity loop from entity `from`: Ok(None) once every element is made, else Ok(Some(i)) where the IFC
+/// text is first wanted, with entity i left uncounted (so the loop can begin again there).
+fn make_entities(b: &mut Build, ifc: Option<&str>, from: usize) -> Result<Option<usize>, Stop> {
+    let ents = b.ents.clone();
+    for (i, e) in ents.iter().enumerate().skip(from) {
+        if js_str(e.get("kind")) != "BuildingElement" {
+            continue;
+        }
+        let (boxes, stand_ins) = (b.boxes, b.stand_ins);
+        match entity(b, ifc, i, e) {
+            Ok(()) => {}
+            Err(Stop::NeedIfc) => {
+                b.boxes = boxes;
+                b.stand_ins = stand_ins;
+                return Ok(Some(i));
+            }
+            Err(stop) => return Err(stop),
+        }
+    }
+    Ok(None)
+}
+
+/// revitBuildingVoids, first pass: the model's records made as far as the IFC text is needed. `Done` is the answer; `Waiting`
+/// is the state `finish` takes the text into, so the file is read once rather than again from the start.
+pub fn begin(mut read: Value, file_name: &str, grids: Value, levels: &Value, ifc: Option<&str>, csg_max: f64) -> Result<Begun, Stop> {
+    let plain = truthy(read.get("plain"));
+    let mut tail: Vec<String> = Vec::new();
+    for w in items(read.get("diagnostics").get("warnings")).iter() {
+        let s = js_str(&w);
+        let l = s.to_ascii_lowercase();
+        if l.contains("not read whole") || l.contains("resource limit") {
+            tail.push(s);
+        }
+    }
+    let phases: Vec<String> = items(read.get("phases")).iter().map(|p| if truthy(p.get("name")) { js_str(p.get("name")) } else { format!("phase {}", js_str(p.get("id"))) }).collect();
+    if phases.len() > 1 {
+        tail.push(format!(
+            "the project has {} phases ({}); the drawing shows the last, {}, and leaves out what exists only in the others",
+            phases.len(),
+            phases.join(", "),
+            phases[phases.len() - 1]
+        ));
+    }
+    let glb = read.get("glb").as_bytes().unwrap_or(&[]);
+    let parts = match rodeo_gltf::read::parse_gltf(glb, None, true) {
+        Ok(v) => v,
+        Err(m) => return Err(Stop::Ts(m)),
+    };
+    let bodies = bodies_by_entity(&parts);
+    let mut model = take_field(&mut read, "model");
+    let ents: Rc<Vec<Value>> = Rc::new(owned_items(take_field(&mut model, "entities")));
     let mut notes: Vec<String> = Vec::new();
     let mat_count = items(model.get("materials")).len();
 
     // the storeys: named Level i+1 where unnamed, sorted by elevation (a NaN comparison counts as equal)
-    let raw = storeys_of(model, levels);
+    let raw = storeys_of(&model, levels);
     let mut storeys: Vec<(Value, f64, usize)> = raw.iter().enumerate().map(|(i, (name, elev))| (name.clone(), elev * FT, i)).collect();
     for (i, s) in storeys.iter_mut().enumerate() {
         if !truthy(&s.0) {
@@ -1286,21 +1391,15 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
         })
         .collect();
 
-    let mut extra_sets: Map<u64, Vec<&Value>> = Map::default();
-    for e in ents {
+    let mut extra_sets: Map<u64, Vec<usize>> = Map::default();
+    for (k, e) in ents.iter().enumerate() {
         if js_str(e.get("kind")) == "ElementPropertySet" && truthy(e.get("set")) {
             if let Value::Num(el) = e.get("element") {
-                extra_sets.entry(js::map_key(*el)).or_default().push(e.get("set"));
+                extra_sets.entry(js::map_key(*el)).or_default().push(k);
             }
         }
     }
 
-    let glb = read.get("glb").as_bytes().unwrap_or(&[]);
-    let parts = match rodeo_gltf::read::parse_gltf(glb, None, true) {
-        Ok(v) => v,
-        Err(m) => return Err(Stop::Ts(m)),
-    };
-    let bodies = bodies_by_entity(&parts);
     let flights = ents.iter().any(|e| matches!(e.get("ifc_type"), Value::Str(s) if s == "IFCSTAIRFLIGHT"));
 
     // the doors and windows each wall hosts (by the wall's entity index)
@@ -1322,7 +1421,7 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
 
     let mut b = Build {
         ents,
-        layer_sets: model.get("material_layer_sets"),
+        layer_sets: take_field(&mut model, "material_layer_sets"),
         extra_sets,
         bodies,
         categories: Vec::new(),
@@ -1345,17 +1444,37 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
         holes: [0; 7],
         outlines: None,
         storey_at,
-        storeys: sorted.clone(),
+        storeys: sorted,
         csg_max,
         mat_count,
     };
-
-    for (i, e) in ents.iter().enumerate() {
-        if js_str(e.get("kind")) == "BuildingElement" {
-            entity(&mut b, ifc, i, e)?;
-        }
+    let pre = Pre {
+        notes,
+        materials,
+        grids,
+        file_name: file_name.to_string(),
+        plain,
+        tail,
+        project_name: take_field(&mut model, "project_name"),
+    };
+    match make_entities(&mut b, ifc, 0)? {
+        Some(at) => Ok(Begun::Waiting(Held { b, at, pre })),
+        None => finish_run(b, pre).map(Begun::Done),
     }
+}
 
+/// revitBuildingVoids, second pass: the IFC text is here, so the entity the first pass stopped at is made, and the rest.
+pub fn finish(held: Held, ifc: &str) -> Result<Run, Stop> {
+    let Held { mut b, at, pre } = held;
+    make_entities(&mut b, Some(ifc), at)?;
+    finish_run(b, pre)
+}
+
+/// The rest of revitBuildingVoids once every element is made: openings, cuts, voids, notes and the model.
+fn finish_run(mut b: Build, pre: Pre) -> Result<Run, Stop> {
+    let Pre { mut notes, materials, grids, file_name, plain, tail, project_name } = pre;
+    let ents_rc = b.ents.clone();
+    let ents: &[Value] = &ents_rc;
     // a door or window in a wall: the opening it cuts, from the wall's body within its thickness
     for k in 0..b.openings.len() {
         let Some(h) = b.opening_host[k] else { continue };
@@ -1560,7 +1679,7 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
     }
 
     if b.boxes > 0 {
-        let why = if truthy(read.get("plain")) {
+        let why = if plain {
             format!("the model is too big to draw {} from the meshes Revit saved in the 4 GB of memory the reader can use", if b.boxes == 1 { "it" } else { "them" })
         } else {
             format!("Revit's geometry for {} isn't decoded yet", if b.boxes == 1 { "it" } else { "them" })
@@ -1610,32 +1729,17 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
             if panels == 1 { "it" } else { "them" }
         ));
     }
-    for w in items(read.get("diagnostics").get("warnings")).iter() {
-        let s = js_str(&w);
-        let l = s.to_ascii_lowercase();
-        if l.contains("not read whole") || l.contains("resource limit") {
-            notes.push(s);
-        }
-    }
-    let phases: Vec<String> = items(read.get("phases")).iter().map(|p| if truthy(p.get("name")) { js_str(p.get("name")) } else { format!("phase {}", js_str(p.get("id"))) }).collect();
-    if phases.len() > 1 {
-        notes.push(format!(
-            "the project has {} phases ({}); the drawing shows the last, {}, and leaves out what exists only in the others",
-            phases.len(),
-            phases.join(", "),
-            phases[phases.len() - 1]
-        ));
-    }
+    notes.extend(tail);
 
     let mut categories = std::mem::take(&mut b.categories);
-    let grid_items = if truthy(grids) { grid_drawing(grids, &mut categories, &mut notes) } else { Vec::new() };
-    let name = match model.get("project_name") {
+    let grid_items = if truthy(&grids) { grid_drawing(&grids, &mut categories, &mut notes) } else { Vec::new() };
+    let name = match &project_name {
         Value::Undefined | Value::Null => String::new(),
         Value::Str(s) => js::trim(s).to_string(),
         _ => return Err(Stop::Ts("a project name that is not text".into())),
     };
-    let name = if name.is_empty() { strip_extension(file_name) } else { name };
-    let storey_list: Vec<Value> = sorted.iter().map(|s| Obj::new().set("name", s.0.clone()).set("elevation", s.1).into()).collect();
+    let name = if name.is_empty() { strip_extension(&file_name) } else { name };
+    let storey_list: Vec<Value> = b.storeys.iter().map(|s| Obj::new().set("name", s.0.clone()).set("elevation", s.1).into()).collect();
     let model_out = Obj::new()
         .set("name", name.as_str())
         .set("units", if imperial(ents) { "ftin" } else { "mm" })

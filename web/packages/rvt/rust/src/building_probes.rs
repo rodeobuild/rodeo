@@ -49,14 +49,14 @@ pub fn probe(op: u32, input: &Value) -> Option<Result<Value, String>> {
         }
         // cutVoids(...): { voids, slabs, objects }
         76 => {
-            let ents = list(a(0));
+            let ents = std::rc::Rc::new(list(a(0)));
             let mut slabs: Vec<Obj> = list(a(1)).iter().map(obj_of).collect();
             let mut objects: Vec<Obj> = list(a(2)).iter().map(obj_of).collect();
             let slab_of = map_of(a(3));
             let object_of = map_of(a(4));
             let wall_of = map_of(a(5));
             let max = jn(a(6));
-            let mut b = Build::bare(&ents, &UNDEF_VALUE, max);
+            let mut b = Build::bare(ents.clone(), Value::Undefined, max);
             b.slabs = std::mem::take(&mut slabs);
             b.objects = std::mem::take(&mut objects);
             b.slab_of = slab_of;
@@ -143,7 +143,6 @@ pub fn probe(op: u32, input: &Value) -> Option<Result<Value, String>> {
     }))
 }
 
-static UNDEF_VALUE: Value = Value::Undefined;
 
 /// An object's keys and values as an Obj (a record of the Value list).
 fn obj_of(v: &Value) -> Obj {

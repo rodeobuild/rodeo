@@ -18,6 +18,9 @@ import type { Body, BuildingModel, BuildingObject, Category, Component, Material
 import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "@rodeo.build/gltf";
+import { NO_WASM } from "@rodeo.build/format";
+import { csgLimit } from "@rodeo.build/vwx/csg";
+import { wasm } from "./wasm.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
 import earcut from "earcut";
 import { type IfcOpening, type OpeningInWall, cutBodyWall, holeRays, ifcOpenings, openingBoxIn, outlineIn, signedVolume, subtractFrom, triangulate, wallFrameOf } from "./rvtOpenings.ts";
@@ -136,6 +139,17 @@ export function levelsClash(levels: readonly { elevation_feet: number }[]): bool
  */
 export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel {
   return revitBuildingVoidsTs(read, fileName, grids, levels, ifc).model;
+}
+
+/**
+ * revitBuilding in rvt.wasm (op 70), the same model to the bit as revitBuildingTs. Where the IFC text is first wanted the module
+ * answers needIfc and keeps the run, and op 65 finishes that same run with the text (one read of the input, one pass over the
+ * elements). NO_WASM where no module is in use or it hands the call over.
+ */
+export function revitBuildingWasm(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel | typeof NO_WASM {
+  const first = wasm.call(70, [read, fileName, grids ?? null, levels ?? null, ifc ? null : "", csgLimit()]);
+  if (first === NO_WASM || !(first as { needIfc?: boolean }).needIfc) return first as BuildingModel | typeof NO_WASM;
+  return ifc ? (wasm.call(65, [ifc()]) as BuildingModel | typeof NO_WASM) : NO_WASM;
 }
 
 /** revitBuilding in TypeScript (what the module's op 70 is checked against). */

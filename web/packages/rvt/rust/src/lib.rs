@@ -117,18 +117,40 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             None => Err(rodeo_format::wasm::to_typescript("the IFC text is not a string UTF-8 can hold")),
         },
         // rvtBuilding.ts: revitBuilding (70) and revitBuildingVoids (71); input [read, fileName, grids, levels, ifcText, csgMax].
-        // `needIfc` where the TypeScript would read the IFC text (it calls again with the text).
+        // Where the IFC text is first wanted the call answers `needIfc` and keeps the run: the caller makes the text and calls 65
+        // with it, which finishes the same run (the input is read once, and the elements are made once, not again from the start).
         70 | 71 => {
+            // a run left waiting (its caller never sent the text: making it threw) is let go here
+            building::WAITING.with(|w| w.borrow_mut().take());
+            let mut input = input;
+            let read = take_at(&mut input, 0);
+            let grids = take_at(&mut input, 2);
+            let levels = take_at(&mut input, 3);
+            let file_name = input.at(1).as_str().unwrap_or("").to_string();
             let ifc = input.at(4).as_str();
             let csg_max = input.at(5).as_f64().unwrap_or(f64::INFINITY);
-            match building::revit_building(input.at(0), input.at(1).as_str().unwrap_or(""), input.at(2), input.at(3), ifc, csg_max) {
-                Ok(run) => Ok(if op == 70 {
-                    run.model
-                } else {
-                    Obj::new().set("voids", Value::Arr(run.voids.iter().map(|r| r.to_value()).collect())).set("model", run.model).into()
-                }),
-                Err(building::Stop::NeedIfc) => Ok(Obj::new().set("needIfc", true).into()),
+            match building::begin(read, &file_name, grids, &levels, ifc, csg_max) {
+                Ok(building::Begun::Done(run)) => Ok(run_answer(run, op == 71)),
+                Ok(building::Begun::Waiting(held)) => {
+                    building::WAITING.with(|w| *w.borrow_mut() = Some((op == 71, held)));
+                    Ok(Obj::new().set("needIfc", true).into())
+                }
                 Err(building::Stop::Ts(why)) => Err(rodeo_format::wasm::to_typescript(&why)),
+                Err(building::Stop::NeedIfc) => Err(rodeo_format::wasm::to_typescript("the IFC text was asked for twice")),
+            }
+        }
+        // the second pass of 70 or 71 (see above): the IFC text in, the run it began finished
+        65 => {
+            let Some(text) = input.at(0).as_str() else {
+                return Err(rodeo_format::wasm::to_typescript("the IFC text is not a string UTF-8 can hold"));
+            };
+            let Some((voids, held)) = building::WAITING.with(|w| w.borrow_mut().take()) else {
+                return Err(rodeo_format::wasm::to_typescript("no revitBuilding run waits for its IFC text"));
+            };
+            match building::finish(held, text) {
+                Ok(run) => Ok(run_answer(run, voids)),
+                Err(building::Stop::Ts(why)) => Err(rodeo_format::wasm::to_typescript(&why)),
+                Err(building::Stop::NeedIfc) => Err(rodeo_format::wasm::to_typescript("the IFC text was asked for twice")),
             }
         }
         72..=99 => building_probes::probe(op, &input).unwrap_or_else(|| Err(format!("no operation {op}"))),
@@ -156,6 +178,23 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // info.ts's isRevitBytes (the OLE signature and the BasicFileInfo name): the bytes in, yes or no
         64 => Ok(Value::Bool(detect::is_revit_bytes(part_of(&input, 0), part_of(&input, 1)))),
         _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// Item `i` of a call's input, moved out (so the read is not copied).
+fn take_at(input: &mut Value, i: usize) -> Value {
+    match input {
+        Value::Arr(a) => a.get_mut(i).map_or(Value::Undefined, |v| v.take()),
+        _ => Value::Undefined,
+    }
+}
+
+/// The answer of op 70 (the model) or 71 (the model and its voids).
+fn run_answer(run: building::Run, voids: bool) -> Value {
+    if voids {
+        Obj::new().set("voids", Value::Arr(run.voids.iter().map(|r| r.to_value()).collect())).set("model", run.model).into()
+    } else {
+        run.model
     }
 }
 

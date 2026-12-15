@@ -28,6 +28,7 @@ import { wasm } from "./wasm.ts";
 let failures = 0;
 let compared = 0;
 let handed = 0;
+let waited = 0;
 let firstDiff = "";
 
 function check(ok: boolean, what: string): void {
@@ -80,16 +81,14 @@ const copy = <T>(x: T): T => structuredClone(x);
 
 /**
  * Op 70 or 71 as the program's wrapper drives it: the first call tells the module the IFC text is not yet given (null,
- * or "" when there is no ifc function); on needIfc the text comes from ifc() and the call is made again.
+ * or "" when there is no ifc function); on needIfc the text comes from ifc() and op 65 finishes the same run with it.
  */
 function viaModule(op: 70 | 71, read: RvtRead, name: string, grids: GridFile | undefined, levels: LevelFile | undefined, ifc?: () => string): unknown {
-  let text: string | null = ifc ? null : "";
-  for (;;) {
-    const out = wasm.strict(op, [read, name, grids ?? null, levels ?? null, text, csgLimit()]) as { needIfc?: boolean };
-    if (!out || !out.needIfc) return out;
-    if (text !== null || !ifc) throw new Error("the module asked for the IFC text twice");
-    text = ifc();
-  }
+  const out = wasm.strict(op, [read, name, grids ?? null, levels ?? null, ifc ? null : "", csgLimit()]) as { needIfc?: boolean };
+  if (!out || !out.needIfc) return out;
+  if (!ifc) throw new Error("the module asked for the IFC text when none was given");
+  waited++;
+  return wasm.strict(65, [ifc()]);
 }
 
 // ---- a generated glTF with no nodes (a made-up read's body comes from its extrusions and boxes) and the real ones --------
@@ -424,13 +423,13 @@ if (largestPath) {
   const m: number[] = [];
   const t: number[] = [];
   for (let i = 0; i < 3; i++) {
-    m.push(clock(() => wasm.strict(70, [read, name, grids ?? null, levels ?? null, ifcText, csgLimit()])));
+    m.push(clock(() => viaModule(70, read, name, grids, levels, () => ifcText)));
     const c = copy(read);
     t.push(clock(() => B.revitBuildingTs(c, name, grids, levels, () => ifcText)));
   }
   console.log(`timing revitBuilding on ${path.replace(sampleRoot, "")} (${bytes.length.toLocaleString("en")} bytes, ${read.model.entities.length.toLocaleString("en")} entities): module ${m.at(-1)!.toFixed(1)} ms, TypeScript ${t.at(-1)!.toFixed(1)} ms (warm: module runs ${m.map((x) => x.toFixed(1)).join(", ")}; TypeScript ${t.map((x) => x.toFixed(1)).join(", ")})`);
 }
 
-console.log(`${compared.toLocaleString("en")} comparisons, ${handed} handed to the TypeScript, ${failures} failures`);
+console.log(`${compared.toLocaleString("en")} comparisons, ${waited} runs that waited for the IFC text (op 65), ${handed} handed to the TypeScript, ${failures} failures`);
 if (firstDiff) console.log(`first difference: ${firstDiff}`);
 if (failures) process.exitCode = 1;
