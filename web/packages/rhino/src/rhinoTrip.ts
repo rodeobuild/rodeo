@@ -12,6 +12,7 @@ import { meshPieces } from "@rodeo.build/vwx/edit";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { NewShape, Pt, Shape } from "@rodeo.build/vwx/types";
 import type { FlatObject, Model3D, ModelObject } from "@rodeo.build/vwx/scene3d";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 /** What a Rhino file's top-level object was as it came in, in the drawing's millimetres, to know it by later. */
 export interface RhinoPrint {
@@ -63,8 +64,8 @@ export function rhinoPrints(file: MeshFile, options: { shapesStay?: boolean } = 
   const objects: RhinoPrint[] = [];
   const walk = (n: MeshTreeNode): void => {
     for (const p of n.parts) {
-      if (!p.source || !p.faces.length) continue;
-      const { box, area } = facesPrint(p.faces, mm);
+      if (!p.source || !faceCount(p)) continue;
+      const { box, area } = facesPrint(facesOf(p), mm);
       if (!Number.isFinite(box[0])) continue;
       objects.push({ id: p.source, kind: "faces", box, size: area, ...(p.color ? { color: hexOf(p.color) } : {}), ...(p.tag ? { tag: p.tag } : {}) });
     }
@@ -84,8 +85,8 @@ export function rhinoPrints(file: MeshFile, options: { shapesStay?: boolean } = 
   };
   if (file.tree) walk(file.tree.top);
   const symbols = (file.tree?.symbols ?? []).map((s): RhinoSymbolPrint => {
-    const parts = s.content.parts.filter((p) => p.faces.length);
-    const own = parts.length ? facesPrint(parts.flatMap((p) => p.faces), mm) : null;
+    const parts = s.content.parts.filter((p) => faceCount(p));
+    const own = parts.length ? facesPrint(parts.flatMap((p) => facesOf(p)), mm) : null;
     return { id: s.source ?? "", name: s.name, box: own?.box ?? null, area: own?.area ?? 0, parts: parts.length };
   });
   return { objects, symbols };
