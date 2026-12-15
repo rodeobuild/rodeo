@@ -2,6 +2,7 @@
 // placed parts, and the placements (12 numbers: the images of x, y and z, then where the origin goes) that do it.
 
 import type { MeshPart, MeshTree, MeshTreeGroup, MeshTreeInstance, MeshTreeNode } from "./mesh.ts";
+import { faceCount, facesOf, flatFaces } from "./flatFaces.ts";
 
 /**
  * The top of a model's tree: its parts, instances and shapes as they are when none names a group, else in one group
@@ -27,7 +28,7 @@ export function treeTop<S extends { group?: string } = never>(
 
 /** How many faces a tree holds, each symbol's once. */
 export function treeFaces<S>(tree: MeshTree<S>): number {
-  const count = (n: MeshTreeNode<S>): number => n.parts.reduce((k, p) => k + p.faces.length, 0) + n.groups.reduce((k, g) => k + count(g), 0);
+  const count = (n: MeshTreeNode<S>): number => n.parts.reduce((k, p) => k + faceCount(p), 0) + n.groups.reduce((k, g) => k + count(g), 0);
   return tree.symbols.reduce((k, s) => k + count(s.content), count(tree.top));
 }
 
@@ -54,8 +55,8 @@ export function unfoldTree<S>(tree: MeshTree<S>): MeshPart[] {
   const walk = (n: MeshTreeNode<S>, m: readonly number[] | null, group: string | undefined, depth: number): void => {
     const flip = m !== null && det3(m) < 0;
     for (const p of n.parts) {
-      const faces = m ? p.faces.map((f) => placeCorners(f, m, flip)) : p.faces;
-      out.push({ ...p, faces, ...(group !== undefined ? { group } : {}) });
+      const faces = m ? facesOf(p).map((f) => placeCorners(f, m, flip)) : facesOf(p);
+      out.push({ ...p, ...flatFaces(faces), ...(group !== undefined ? { group } : {}) });
     }
     for (const g of n.groups) walk(g, m, group ?? g.name, depth);
     for (const i of n.instances) {
