@@ -259,9 +259,14 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    opt-level `s` or `z` (vwx 3.4 and 3.0 MB against 4.0; 1.5x and 2.3x slower steady, so opt-level stays 3), the
    `compilationHints` custom section (Node honours it under `--experimental-wasm-compilation-hints`, Chrome for Testing
    1248 ignores it with or without the flag), and warming on small drawings (20 copies of a 0.5 MB sample took the big
-   DXF warm from 108 to 75 ms, 200 copies to 69, against 48 steady). What remains is splitting a long call into resumable
-   calls whose state the module holds (the walk in slices, the index by layer); the commit that added this note has the
-   measurements.
+   DXF warm from 108 to 75 ms, 200 copies to 69, against 48 steady). Splitting the DXF 3D walk into resumable calls does not fix it (tried 2026-12-15 on op 1117: the walk
+   resumes from state the module holds, budgets 1,000 to 20,000 steps, plus a per-Doc forest of the records). Ladybug,
+   stop=2 warm-up (5 interleaved rounds, Chromium): one call 47 to 53 ms; 1,000 steps 48 to 49 ms over 15 calls, 2,000
+   48 to 56 over 8, 5,000 47 to 49 over 3, 20,000 48 to 51 in one call. The per-call cost settled at about 0.5 ms, so
+   the overhead is not the limit. What is left is the first call's own work, which no budget changes: the forest build
+   (about 10 ms of walk on a fresh Doc), Liftoff code running the first steps, and the unbudgeted full report that stop=2
+   runs. Those three make the warm-up the same 45 to 50 ms whatever the slice. Output stayed byte-identical (Ladybug,
+   bedlam-v2, floor-plan, onoken). The change was not kept, so the state holder is not in the tree.
 
 7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
    licence is its package's (`license` in Cargo.toml = package.json's).
