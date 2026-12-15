@@ -806,7 +806,7 @@ on and off, and after the 50 edits 104ef6a743758007). Timings, base against new,
 against 477 ms (the stream's header pass, 3%), Save 203 / 199, DXF 1,588 / 1,622, PDF 198 / 203, SVG 5 / 5, 50 edits 192 /
 179. The exports did not change. Padding omar's records with non-drawable records (the exports draw the same; made in the
 harness, its Save keeps the held path): 192 MiB keeps every step at 543 MB; 200 and 208 MiB take the PDF export to 1,125 MB
-(the grow doubles 543), past wasm.ts's 1 GB, so the copy is lost there. MIRROR_MAX_BYTES is set to 192 MiB for that reason.
+(the grow doubles 543), past wasm.ts's 1 GB, so the copy is lost there. MIRROR_MAX_BYTES is set to 160 MiB, about 20% of records under that step, since padding draws nothing and a real drawing's exports may grow sooner.
 Left: the PDF export's need grows with the records (about 4% more records than the cap gives the next doubling); not found
 in gather.rs (no copy of every record there), so the cliff's cause is open. Format's allocator and a JavaScript-side grow
 were both tried for a fixed reserve: a WebAssembly.Memory.grow from JavaScript before an open is not used by the allocator
