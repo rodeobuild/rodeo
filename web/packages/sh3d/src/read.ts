@@ -25,6 +25,8 @@ import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";
 import { childrenNamed, parseXml, type XmlNode } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
@@ -692,6 +694,28 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
  * through its instances first; the result is z up (a z-up file, or any tree), and it is turned to y up by
  * (x, y, z) to (x, z, -y), a rotation, so each face keeps its winding. The lines are not drawn.
  */
+/** From this many triangles a model's yUpModel is done in sh3d.wasm (op 2): measured 2026-12-15 (fresh processes, flat
+ * parts of 100 triangles): at 1,000 the module's first call is 2.8 ms against 1.2 and at 10,000 5.2 against 5.5, while warm
+ * it wins from 100 (1.6 ms against 3.9 at 10,000, 13 against 35 at 100,000). Below the gate the TypeScript is used. */
+export const YUP_ROUTE_TRIANGLES = 10000;
+
+/** yUpModel, in sh3d.wasm when the module is in use and the file has YUP_ROUTE_TRIANGLES triangles or more; the same model either way. */
+export function yUpModelRouted(file: MeshFile): MeshFile {
+  let tris = 0;
+  for (const p of file.parts ?? []) tris += faceCountOf(p);
+  if (tris >= YUP_ROUTE_TRIANGLES && wasm.inUse()) {
+    const out = wasm.call(2, [file]);
+    if (out !== NO_WASM) return out as MeshFile;
+  }
+  return yUpModel(file);
+}
+
+/** A part's triangles counted from its flat starts (or its faces, one array a face, when it has no starts). */
+function faceCountOf(p: { starts?: Uint32Array; faces?: unknown }): number {
+  if (p.starts) return p.starts.length - 1;
+  return Array.isArray(p.faces) ? p.faces.length : 0;
+}
+
 export function yUpModel(file: MeshFile): MeshFile {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
@@ -831,7 +855,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       try {
         let file: MeshFile | null = null;
         // a 3DS model is z up in its file: Max3DSLoader turns it by rotX(-PI/2) before the piece is sized and placed
-        if (kind === "3ds") file = yUpModel({ ...parse3ds(bytes, siblings), frame: { mm: 1, yUp: false } });
+        if (kind === "3ds") file = yUpModelRouted({ ...parse3ds(bytes, siblings), frame: { mm: 1, yUp: false } });
         else if (kind === "obj") file = parseObj(objText(bytes), siblings, path.split("/").pop()?.replace(/\.obj$/i, ""));
         else if (kind === "collada") {
           // a picture is named relative to the model's folder, in its own subfolder too (a model/ folder beside
@@ -843,11 +867,11 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
             const read = entries.get(dir + rel.join("/"));
             return read ? read() : byBase.get(baseKey(p));
           };
-          file = yUpModel(parseCollada(objText(bytes), picture));
+          file = yUpModelRouted(parseCollada(objText(bytes), picture));
         } else if (kind === "zip") {
           const inner = unzip(bytes);
           const innerNames = [...inner.keys()];
-          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmz(bytes));
+          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModelRouted(parseKmz(bytes));
           else if (innerNames.some((p) => /\.obj$/i.test(p))) file = parseObjZip(bytes);
         }
         result = file ? { path, kind: kind ?? "", bytes, file } : "unknown model format";
