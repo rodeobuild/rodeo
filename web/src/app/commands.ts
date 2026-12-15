@@ -251,11 +251,13 @@ export function reconcile(): void {
     exitSymbol();
     return;
   }
-  const layers = s.doc.layers();
-  if (!store.symbolEdit && !layers.some((l) => l.id === store.activeLayerId)) {
-    store.activeLayerId = defaultLayer(layers)?.id ?? null;
+  // the ids and class names are read from the records: layers() and classes() build the object index for their counts,
+  // which this check doesn't read (the counts are taken only when a fallback needs a layer's record)
+  const layerIds = s.doc.layerIds ? s.doc.layerIds() : s.doc.layers().map((l) => l.id);
+  if (!store.symbolEdit && !layerIds.includes(store.activeLayerId ?? "")) {
+    store.activeLayerId = defaultLayer(s.doc.layers())?.id ?? null;
   }
-  const classes = s.doc.classes();
+  const classes = s.doc.classRefs ? s.doc.classRefs() : s.doc.classes();
   if (!classes.some((c) => c.index === store.activeClassIndex)) {
     const fallback = classes.find((c) => c.name === "None") ?? classes[0];
     store.activeClassIndex = fallback ? fallback.index : 0;

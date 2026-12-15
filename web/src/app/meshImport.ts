@@ -59,6 +59,7 @@ import type { View } from "./view.ts";
 import { lazWasm } from "./lazLoader.ts";
 import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
+import { classRefsOf } from "./classRefs.ts";
 
 /** A layer's paper scale (1 for 1:1), from the size a point takes on it. */
 const layerScale = (layerId: string): number => mmPerPt(layerId) / (25.4 / 72);
@@ -1445,7 +1446,7 @@ function averageColor(bitmap: ImageBitmap): [number, number, number] {
  */
 function textureMaker(s: NonNullable<typeof store.session>, textures: readonly MeshTexture[], specs: readonly (ImageTextureSpec | null)[]): ((k: number) => number | undefined) & { made(): number } {
   const done = new Map<number, number | undefined>();
-  const taken = new Set([...s.doc.layers().map((l) => l.name), ...s.doc.classes().map((c) => c.name), ...s.doc.resources().map((r) => r.name)]);
+  const taken = new Set([...s.doc.layers().map((l) => l.name), ...classRefsOf(s.doc).map((c) => c.name), ...s.doc.resources().map((r) => r.name)]);
   const of = (k: number): number | undefined => {
     if (done.has(k)) return done.get(k);
     const spec = specs[k];
@@ -1486,7 +1487,7 @@ function tagClasses(s: NonNullable<typeof store.session>): ((tag: string | undef
   const made = new Map<string, number>();
   const of = (tag: string | undefined): number => {
     if (!tag) return store.activeClassIndex;
-    let index = known.get(tag) ?? s.doc.classes().find((c) => c.name.toLowerCase() === tag.toLowerCase())?.index;
+    let index = known.get(tag) ?? classRefsOf(s.doc).find((c) => c.name.toLowerCase() === tag.toLowerCase())?.index;
     if (index === undefined) {
       try {
         index = s.createClass(tag);
@@ -1515,7 +1516,7 @@ function fileTags(
     const index = classOf(name);
     if (!color || classOf.made(name) !== index) continue;
     const penFore = colorOf(color);
-    if (s.doc.classes().find((c) => c.index === index)?.attrs?.penFore !== penFore) s.setClassAttributes(index, { penFore });
+    if (classRefsOf(s.doc).find((c) => c.index === index)?.attrs?.penFore !== penFore) s.setClassAttributes(index, { penFore });
   }
 }
 
@@ -1524,7 +1525,7 @@ function fileTags(
  * last one, so in a drawing with only None the last is made first and stays last, the rest going in before it.
  */
 function fileOrder<T>(s: NonNullable<typeof store.session>, tags: readonly T[]): readonly T[] {
-  return s.doc.classes().length <= 1 && tags.length > 1 ? [tags[tags.length - 1], ...tags.slice(0, -1)] : tags;
+  return classRefsOf(s.doc).length <= 1 && tags.length > 1 ? [tags[tags.length - 1], ...tags.slice(0, -1)] : tags;
 }
 
 /** "#rrggbb" for a file's colour (channels 0..1). */

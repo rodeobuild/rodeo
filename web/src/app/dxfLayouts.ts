@@ -10,6 +10,7 @@ import type { BBox, Pt } from "@rodeo.build/vwx";
 import type { DxfDrawing, DxfLayout, DxfLayoutViewport } from "@rodeo.build/dxf/read";
 import { attempt } from "./commands.ts";
 import { firstFree, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
+import { classRefsOf } from "./classRefs.ts";
 import { store } from "./state.ts";
 
 /** What came in from the layouts: the sheets made, their viewports, and what was drawn differently or left out. */
@@ -39,7 +40,7 @@ export function placeLayoutSheets(drawing: DxfDrawing, modelLayerId: string, pla
   const made = attempt("Import DXF layouts", (s) =>
     s.batch(() => {
       // a sheet's name is a layer's, so it is one that neither a layer nor a class has
-      const taken = new Set([...viewportNamesTaken(s.doc), ...s.doc.classes().map((c) => c.name)]);
+      const taken = new Set([...viewportNamesTaken(s.doc), ...classRefsOf(s.doc).map((c) => c.name)]);
       let turned = 0;
       let clipped = 0;
       let skipped = 0;
@@ -95,10 +96,10 @@ function boxOf(vp: DxfLayoutViewport, layout: DxfLayout): BBox | null {
 }
 
 /** The classes of the layers frozen in a viewport, each hidden there; a layer with no class of its own has nothing to hide. */
-function hiddenClasses(s: { readonly doc: { classes(): readonly { readonly name: string; readonly index: number }[] } }, frozen: readonly string[]): { index: number; visibility: "hidden" }[] {
+function hiddenClasses(s: { readonly doc: Parameters<typeof classRefsOf>[0] }, frozen: readonly string[]): { index: number; visibility: "hidden" }[] {
   const out: { index: number; visibility: "hidden" }[] = [];
   for (const name of frozen) {
-    const c = s.doc.classes().find((k) => k.name.toLowerCase() === name.toLowerCase());
+    const c = classRefsOf(s.doc).find((k) => k.name.toLowerCase() === name.toLowerCase());
     if (c && !out.some((h) => h.index === c.index)) out.push({ index: c.index, visibility: "hidden" });
   }
   return out;

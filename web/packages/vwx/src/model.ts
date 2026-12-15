@@ -1597,6 +1597,16 @@ export class Model implements VwxDocument {
     return this.layerRecs.map(guidOf);
   }
 
+  /** The index, name, visibility and attributes of each of classes(), read from the class records alone (classes() builds the object index for its counts). */
+  classRefs(): { index: number; name: string; visibility: Visibility; attrs: Attributes | null }[] {
+    return [...this.classRecs.values()].map((r) => ({
+      index: r.nameIndex,
+      name: this.names.get(r.nameIndex) ?? `#${r.nameIndex}`,
+      visibility: visibility(i16(r.data, CLASS_VIS)),
+      attrs: readClassAttrs(r.data),
+    }));
+  }
+
   object(id: string): ObjectInfo | null {
     return this.index().objects.get(id) ?? null;
   }
