@@ -20,6 +20,7 @@ import { parseMayaAscii } from "./mayaAscii.ts";
 import { isMayaBinary, parseMayaBinary } from "./mayaBinary.ts";
 import { makePrimitive } from "./mayaPrimitives.ts";
 import { attrPieces, findNode, numberAttr, plugOf, shortName, wordAttr, type MayaNode, type MayaScene } from "./mayaScene.ts";
+import { faceCount, flatFaces } from "@rodeo.build/format";
 
 /** The millimetres in one unit of each linear unit name Maya writes (short and long forms). */
 const UNIT_MM: Record<string, number> = {
@@ -545,7 +546,7 @@ export function buildMayaModel(scene: MayaScene, name: string): MeshFile {
         const material = key ? materials.get(key) : undefined;
         parts.push({
           name: partName,
-          faces,
+          ...flatFaces(faces),
           ...(material?.color ? { color: material.color } : {}),
           ...(material?.opacity !== undefined ? { opacity: material.opacity } : {}),
           ...(isHidden ? { tag: "hidden" } : {}),
@@ -556,7 +557,7 @@ export function buildMayaModel(scene: MayaScene, name: string): MeshFile {
 
   const mm = unitMm(scene, warnings);
   const out: MeshFile = {
-    parts: parts.filter((p) => p.faces.length > 0),
+    parts: parts.filter((p) => faceCount(p) > 0),
     skipped,
     warnings,
     frame: { mm, yUp: true },

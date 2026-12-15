@@ -15,7 +15,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, facesOf } from "@rodeo.build/format";
 import { buildMayaModel as buildMayaModelTs, mayaSceneOf as mayaSceneOfTs, parseMaya as parseMayaTs } from "./read.ts";
 import { mayaSceneOf, mayaSceneRouted, MODULE_MIN_BYTES, parseMaya } from "./index.ts";
 import { flatOfScene, sceneOfFlat, type FlatScene } from "./mayaFlat.ts";
@@ -526,7 +526,7 @@ connectAttr "polyPlane1.out" "bigShape.i";
   t = performance.now();
   const rust = wasm.strict(0, [big, "big.ma"]);
   const rustMs = performance.now() - t;
-  const faces = (ts as { parts: { faces: number[][] }[] }).parts.reduce((s, p) => s + p.faces.length, 0);
+  const faces = ts.parts.reduce((s, p) => s + facesOf(p).length, 0);
   check(differ(rust, ts) === "", `a plane of ${faces.toLocaleString("en")} triangles reads the same: TypeScript ${tsMs.toFixed(0)} ms, maya.wasm ${rustMs.toFixed(0)} ms`);
 }
 const biggest = [...sampleFiles].sort((a, b) => b.size - a.size)[0];

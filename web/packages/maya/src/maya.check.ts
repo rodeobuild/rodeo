@@ -13,6 +13,7 @@ import { buildMayaModel, mayaSceneOf, parseMaya } from "./read.ts";
 import { parseMayaAscii } from "./mayaAscii.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -31,8 +32,8 @@ function throwsWith(f: () => unknown, text: string): boolean {
 }
 
 const ascii = (text: string): MeshFile => parseMaya(new TextEncoder().encode(text), "check.ma");
-const triangles = (m: MeshFile): number => m.parts.reduce((s, p) => s + p.faces.length, 0);
-const allCorners = (m: MeshFile): number[][] => m.parts.flatMap((p) => p.faces.flatMap((f) => [0, 1, 2].map((k) => f.slice(k * 3, k * 3 + 3))));
+const triangles = (m: MeshFile): number => m.parts.reduce((s, p) => s + faceCount(p), 0);
+const allCorners = (m: MeshFile): number[][] => m.parts.flatMap((p) => facesOf(p).flatMap((f) => [0, 1, 2].map((k) => f.slice(k * 3, k * 3 + 3))));
 const bounds = (m: MeshFile): { lo: number[]; hi: number[] } => {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
@@ -43,7 +44,7 @@ const bounds = (m: MeshFile): { lo: number[]; hi: number[] } => {
   return { lo, hi };
 };
 const area = (m: MeshFile): number =>
-  m.parts.reduce((s, p) => s + p.faces.reduce((t, f) => {
+  m.parts.reduce((s, p) => s + facesOf(p).reduce((t, f) => {
     const [a, b, c] = [0, 1, 2].map((k) => f.slice(k * 3, k * 3 + 3));
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
