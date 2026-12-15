@@ -3,6 +3,7 @@
 //! [bytes, name, files]; as an rlib, `read_ac3d` gives the same model to Rust programs.
 
 pub mod read;
+mod flat;
 
 pub use read::read_ac3d;
 use rodeo_format::Value;
