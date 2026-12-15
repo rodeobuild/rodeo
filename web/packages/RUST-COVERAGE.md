@@ -1299,6 +1299,41 @@ Fixed in 6e3bba83: placeLayoutSheets read the classes per viewport (32 ms profil
 
 Harness: /private/tmp/claude-501/-Users-cal-Desktop-rodeo--claude-worktrees-modular-export-rust-integration-579093/ea023616-5566-45a1-949e-d3998eb0a47d/scratchpad/flows/flows.cjs (outside the repo). It uses a Vite config outside the repo, because web/node_modules is a symlink into another worktree.
 
+### Open path, 2026-12-15 (opt-open-path): what an open costs and what changed
+
+Node 22, interleaved fresh processes (base = d168188f, new = this branch), medians. omar is the public Revit import saved as
+.vwx (23.6 MB, 623,332 records of which 610,738 are mesh faces, 3,651 objects); bedlam-v2 (7.0 MB) and building.window.free
+(185 KB) are public samples.
+
+| file | open + first object data, first call (base → new) | warm (base → new) |
+|---|---|---|
+| omar, module on | 580 → 397 ms | 524 → 355 ms |
+| omar, TypeScript only | 705 → 518 ms | 632 → 487 ms |
+| bedlam-v2, module on | 90 → 88 ms (open 45 → 40, first data 45 → 47, within noise) | 59 → 54 ms |
+| building.window.free, module on | 10 → 10 ms (below the timer's resolution) | 3 → 3 ms |
+
+Stages on omar, warm, module on: the inflate (op 44) is 65 ms and routed; the record carve went from 143 to about 70 ms
+(TypeScript: each whole record is now a view of its inflated piece, not a copy into a slab); the Model build is 120 to
+140 ms (TypeScript: the identity map is filled on the first rebuild that needs it, and records share the frozen empty
+children list); the object index's mesh plan is op 1118 (routed, 55 ms for 219 meshes, plus about 25 ms of TypeScript
+packing); the rest of the index is about 100 ms of TypeScript.
+
+The held copy (not on the open path): op 704 takes 70 to 130 ms for omar's 140 MB, the held Doc (op 1106) 30 to 40 ms,
+and the Rust index (op 1092) was 275 ms because model_plan.rs's mesh_plan_through used a hash map per face. It now calls
+mesh_plan_flat (op 1118): 84 to 94 ms, equal to the TypeScript index on omar, bedlam-v2 and building.window.free (Object.is,
+all layers). At open the mirror and Doc together cost more than the TypeScript index (133 to 161 ms), so the first object
+data stays in TypeScript; the mirror is only worth it where a warm-up already holds it.
+
+Checks: the open's infos and saved bytes match the base tree and a TypeScript-only open (Object.is, keys in order; the
+bytes compare equal), module on and off. vwxObjectIndexWasm, vwxIndexPatchWasm, rebuild, recChange, chunked, held,
+heldGates, vwxHeldModelWasm, vwxHeldDocWasm, container, vwxContainerWasm, writeOut, rodeoFile, vwxRodeoFileWasm,
+importPlace (both), commitCost, vwxWarmRoute and vwxEditWasm pass; tsc, rust.ts check and packages.ts check pass.
+
+Still TypeScript on open, with the cost each: the carve's 623,000 subarrays and the Rec objects (about 45 ms each of
+allocation and GC on omar; GC about 130 ms per open in total), the index's per-object ObjectInfo building, and op 704's copy
+of the records into the module (70 to 130 ms). Next lever: a flat record table from the carve (one buffer and offsets),
+built in Rust, so the Model and the index read it without a Rec per face.
+
 ### IFC import, 2026-12-15 (opt-ifc-parse): profile, what waits, what changed
 
 Clinic_A_20110906.ifc in headless Chromium, fresh page, the flows harness (profile of the page; workers idle). Wall, five fresh runs: 1796, 1808, 1820, 1821, 1843 ms before (median 1820); after parseIfc reads each line once, 1685, 1667, 1658, 1708, 1671 ms (median 1671). The change is TypeScript: a per-parse cache of GetLine in parseIfc (read.ts), passed to curveReader as Measures.line (ifcCurves.ts). web-ifc builds a JavaScript object for each GetLine, and the passes over a file read the same lines again: 155,666 calls for 118,622 lines before, 118,640 after; GetLine was about half of parseIfc's Node time (535 to 565 ms of 1010 to 1150, then 400 to 435 of 880 to 1010). The seeded import dump is unchanged on Clinic_A (sha256 c3a9a9d1...) and Clinic_Electrical (69255aac...), both with the module handed over and without it.

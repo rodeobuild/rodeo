@@ -5,8 +5,6 @@
 //! The functions that walk a record's holders or children take the `Tree` and the record's index (model_tree.rs); the
 //! ones that read only the record's bytes take the bytes.
 
-use std::collections::HashMap;
-
 use rodeo_format::js;
 use rodeo_format::wasm::is_to_typescript;
 use rodeo_format::{Obj, Value};
@@ -61,46 +59,17 @@ pub fn in_solid(t: &Tree, i: usize) -> bool {
     false
 }
 
-/// The place of each point, keyed by its rounded coordinates (points at one place are one point): the same
-/// keys JavaScript's `${Math.round(x * 1000)},...` strings give (NaN one key, -0 as 0).
-fn place_key(x: f64, y: f64, z: f64) -> (u64, u64, u64) {
-    (js::map_key(js::round(x * 1000.0)), js::map_key(js::round(y * 1000.0)), js::map_key(js::round(z * 1000.0)))
-}
-
 /// meshPlanThrough: a mesh's plan lines (four numbers a line: rims, sharp folds, and the edges where it turns away),
 /// with its points placed by `place` first (None: as stored). None when the mesh has no readable points.
+///
+/// The faces are packed as meshPlanLines packs them for the module (the faces that have 3 or more corners that fit their
+/// record, each one's count and its corners as stored) and the flat routine (mesh_plan_flat.rs, op 1118) gives the lines:
+/// the same TypeScript function, on the same numbers. The hash-map version this replaced took 4 to 5 times as long on a
+/// mesh of 600,000 faces (the object index of a held drawing, op 1092, was 275 ms against 57 for the flat routine).
 pub fn mesh_plan_through(t: &Tree, i: usize, place: Option<&Placement3>) -> R<Option<Vec<f64>>> {
     let d = t.data[i];
-    let n = if d.len() >= 0xd4 { crate::dview::u32(d, 0xd0)? as f64 } else { 0.0 };
-    if !(n > 0.0 && (0xd4 as f64) + 28.0 * n <= d.len() as f64) {
-        return Ok(None);
-    }
-    let at = |k: usize| -> R<[f64; 3]> {
-        let o = 0xd4 + 28 * k;
-        let (x, y, z) = (crate::dview::f64(d, o)?, crate::dview::f64(d, o + 8)?, crate::dview::f64(d, o + 16)?);
-        Ok(match place {
-            None => [x, y, z],
-            Some(m) => [
-                x * m[0] + y * m[3] + z * m[6] + m[9],
-                x * m[1] + y * m[4] + z * m[7] + m[10],
-                x * m[2] + y * m[5] + z * m[8] + m[11],
-            ],
-        })
-    };
-    // points at one place are one point, or a seam in a smooth mesh would read as its rim
-    let mut places: HashMap<(u64, u64, u64), usize> = HashMap::new();
-    let mut place_of = |k: usize| -> R<usize> {
-        let p = at(k)?;
-        let key = place_key(p[0], p[1], p[2]);
-        if let Some(&known) = places.get(&key) {
-            return Ok(known);
-        }
-        places.insert(key, k);
-        Ok(k)
-    };
-    // sides in the order they are first met: (p, q, normals)
-    let mut side_index: HashMap<(usize, usize), usize> = HashMap::new();
-    let mut sides: Vec<(usize, usize, Vec<[f64; 3]>)> = Vec::new();
+    let mut ks: Vec<u32> = Vec::new();
+    let mut cs: Vec<u32> = Vec::new();
     for &fi in t.children(i) {
         let f = t.data[fi];
         if t.ty(fi) != MESH_FACE || f.len() < 0xce {
@@ -110,58 +79,12 @@ pub fn mesh_plan_through(t: &Tree, i: usize, place: Option<&Placement3>) -> R<Op
         if k < 3 || 0xce + 4 * k > f.len() {
             continue;
         }
-        let mut stored: Vec<f64> = Vec::with_capacity(k);
+        ks.push(k as u32);
         for j in 0..k {
-            stored.push(crate::dview::u32(f, 0xce + 4 * j)? as f64 - 1.0);
-        }
-        if stored.iter().any(|&c| c < 0.0 || c >= n) {
-            continue;
-        }
-        let mut corners: Vec<usize> = Vec::with_capacity(k);
-        for c in &stored {
-            corners.push(place_of(*c as usize)?);
-        }
-        // its normal, by Newell's method
-        let (mut nx, mut ny, mut nz) = (0.0f64, 0.0f64, 0.0f64);
-        for j in 0..k {
-            let a = at(corners[j])?;
-            let b = at(corners[(j + 1) % k])?;
-            nx += (a[1] - b[1]) * (a[2] + b[2]);
-            ny += (a[2] - b[2]) * (a[0] + b[0]);
-            nz += (a[0] - b[0]) * (a[1] + b[1]);
-        }
-        let h = js::hypot3(nx, ny, nz);
-        let size = if h == 0.0 || h.is_nan() { 1.0 } else { h };
-        let normal = [nx / size, ny / size, nz / size];
-        for j in 0..k {
-            let (p, q) = (corners[j], corners[(j + 1) % k]);
-            if p == q {
-                continue;
-            }
-            let key = if p < q { (p, q) } else { (q, p) };
-            match side_index.get(&key) {
-                Some(&s) => sides[s].2.push(normal),
-                None => {
-                    side_index.insert(key, sides.len());
-                    sides.push((p, q, vec![normal]));
-                }
-            }
+            cs.push(crate::dview::u32(f, 0xce + 4 * j)?);
         }
     }
-    let mut ends: Vec<f64> = Vec::new();
-    for (p, q, normals) in &sides {
-        if normals.len() == 2 {
-            let (a, b) = (normals[0], normals[1]);
-            let sharp = (a[0] * b[0] + a[1] * b[1] + a[2] * b[2]).abs() < mesh_plan_crease();
-            if !sharp && a[2] * b[2] > 0.0 {
-                continue;
-            }
-        }
-        let from = at(*p)?;
-        let to = at(*q)?;
-        ends.extend_from_slice(&[from[0], from[1], to[0], to[1]]);
-    }
-    Ok(Some(ends))
+    Ok(crate::mesh_plan_flat::mesh_plan_lines(d, &cs, &ks, place, mesh_plan_crease()))
 }
 
 /// meshPlan: a mesh's plan lines as stored.

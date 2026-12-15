@@ -483,7 +483,16 @@ export class RecordCarver {
         continue;
       }
       if (this.leadLength === 0 && piece.length - p >= 8) {
-        this.begin(Number(u64(piece, p)));
+        const size = Number(u64(piece, p));
+        // a whole record in this piece, with nothing held back (no holder): it is a view of the piece, not a copy into
+        // a slab (a drawing of 600,000 records paid a copy and a set for each). The same checks begin makes.
+        if (!this.holder && size >= 0x50 && p + size <= piece.length) {
+          this.at += size;
+          this.records.push(piece.subarray(p, p + size));
+          p += size;
+          continue;
+        }
+        this.begin(size);
         continue;
       }
       const n = Math.min(8 - this.leadLength, piece.length - p);

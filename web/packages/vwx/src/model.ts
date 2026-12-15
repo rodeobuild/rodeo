@@ -1102,6 +1102,12 @@ export class Model implements VwxDocument {
    * Rec would leave the live drawing reading and editing at the other drawing's positions.
    */
   private recByData = new WeakMap<Uint8Array, Rec>();
+  /**
+   * Whether recByData holds the Recs of recList. A first build makes its Recs without it (there is nothing to find in
+   * it yet, and a drawing of 600,000 records paid 50 ms to fill it): byData() fills it from recList the first time a
+   * later rebuild wants it, which is the same map, since recList is then still the list the first build made.
+   */
+  private recByDataSeeded = false;
   layerRecs: Rec[] = [];
   names = new Map<number, string>();
   private lineTypeList: LineType[] | null = null;
@@ -1200,6 +1206,7 @@ export class Model implements VwxDocument {
     if ("raw" in c) {
       const recs = splitRecords(c.raw);
       for (const r of recs) this.recByData.set(r.data, r);
+      this.recByDataSeeded = true;
       this.datas = recs.map((r) => r.data);
     } else {
       this.datas = c.records;
@@ -1214,6 +1221,18 @@ export class Model implements VwxDocument {
    */
   beforeChange(fn: () => void): void {
     this.beforeChanges.push(fn);
+  }
+
+  /**
+   * recByData, filled (once) with the Recs of recList when it was not yet: called only where recList is still the list
+   * the Recs were made for (the start of a rebuild, before it is replaced).
+   */
+  private byData(): WeakMap<Uint8Array, Rec> {
+    if (!this.recByDataSeeded) {
+      this.recByDataSeeded = true;
+      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) this.recByData.set(r.data, r);
+    }
+    return this.recByData;
   }
 
   private changing(): void {
@@ -1233,7 +1252,8 @@ export class Model implements VwxDocument {
     const roots = this.roots;
     const classKids = this.classList?.children;
     const datas = this.dataList;
-    const byData = this.recByData;
+    // null for a first build (see recByDataSeeded): it makes its Recs and finds none
+    const byData = before.length > 0 || this.recByDataSeeded ? this.byData() : null;
     let stamp = (rebuildStamp += 2);
     // The Recs in order: a record still in its place is kept, one that left it is gone, one that
     // took a place is fresh (a record moved is both). An import commits a thousand times to a
@@ -1269,10 +1289,10 @@ export class Model implements VwxDocument {
           r = b;
           i++;
         } else {
-          r = byData.get(d);
+          r = byData?.get(d);
           if (!r) {
             r = new Rec(d);
-            byData.set(d, r);
+            byData?.set(d, r);
             fresh.push(r);
           } else if (r.index > i && r.index < before.length && before.get(r.index) === r && r.mark < stamp) {
             // kept, after records that are gone
@@ -1321,7 +1341,8 @@ export class Model implements VwxDocument {
     if (!local || gone.some(listed) || fresh.some(listed)) {
       this.symbols = new Map();
       this.worksheets = new Map();
-      for (const r of this.recList) {
+      // (chunk by chunk: a Chunked list's iterator makes a result object per record)
+      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) {
         if (r.type === 16) this.symbols.set(r.nameIndex, r);
         else if (r.type === WORKSHEET) this.worksheets.set(r.nameIndex, r);
       }
@@ -1330,7 +1351,7 @@ export class Model implements VwxDocument {
     const formatted = (r: Rec): boolean => r.type === RECORD_FORMAT;
     if (!local || gone.some(formatted) || fresh.some(formatted)) {
       this.formatRecs = new Map();
-      for (const r of this.recList) if (r.type === RECORD_FORMAT && !this.formatRecs.has(r.nameIndex)) this.formatRecs.set(r.nameIndex, r);
+      for (const chunk of this.recList.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && !this.formatRecs.has(r.nameIndex)) this.formatRecs.set(r.nameIndex, r);
     }
     if (!sameRoots) {
       this.palette = readPalette(this.roots.find((r) => r.type === 80));
@@ -1441,7 +1462,7 @@ export class Model implements VwxDocument {
    */
   private splicedRecs(before: Chunked<Rec>, splices: readonly Splice[], gone: Rec[], fresh: Rec[], stamp: number): Chunked<Rec> | null {
     const datas = this.dataList;
-    const byData = this.recByData;
+    const byData = this.byData();
     const n = before.length;
     const was = before.monotone();
     let net = 0;
@@ -3194,7 +3215,7 @@ export class Model implements VwxDocument {
   formatDef(index: number): FormatDef | null {
     if (!this.formatDefs) {
       this.formatDefs = new Map();
-      for (const r of this.recChunks) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
+      for (const chunk of this.recChunks.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
     }
     return this.formatDefs.get(index) ?? null;
   }
