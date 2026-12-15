@@ -7,6 +7,8 @@
 // classes, symbol definitions, worksheets) and the file header. When every record that changed
 // since the last build lies inside one layer's objects, the other layers keep their lists, and
 // the changed layer keeps the ObjectInfo of every top-level object before and after the change.
+// When the changes lie inside several layers' objects (patchAcross), each is patched alone, as
+// long as every record between the layers that the changes reach is the same record as before.
 // Only the top-level objects the change touches are indexed again, and the lookups by id are
 // patched. Anything else is indexed whole, as before.
 
@@ -216,7 +218,8 @@ export class ObjectIndex {
           break;
         }
       }
-      if (at < 0) return null;
+      // no one layer holds the whole change (reads since the last build spanned two layers): each layer it reaches is patched alone
+      if (at < 0) return this.patchAcross(prev, src, s, eb, ea);
       // a layer held inside another (a viewport's annotations open on their sheet) is indexed whole after a change in it
       for (let k = 0; k < prev.layers.length; k++) {
         const p = prev.layers[k];
@@ -251,6 +254,80 @@ export class ObjectIndex {
     }
     if (recheck.size && !this.relink(layers, recheck, idx)) return null;
     return { recs: after, header: src.header, context: src.context, idx, layers };
+  }
+
+  /**
+   * The index after an edit whose changed records (the span [s, eb) before, [s, ea) after) lie across
+   * more than one layer: the layers the span reaches are patched one at a time, each with the part of
+   * the change inside it (patchChanged); the layers wholly before or after it keep their lists, moved
+   * along as in patch. Null when it must be built whole.
+   */
+  private patchAcross(prev: Built, src: IndexSource, s: number, eb: number, ea: number): Built | null {
+    const before = prev.recs;
+    const after = src.recs;
+    // a layer held inside another is built whole, as in patch
+    for (let k = 0; k < prev.layers.length; k++) {
+      const p = prev.layers[k];
+      for (let j = 0; j < k; j++) {
+        const q = prev.layers[j];
+        if (p.start <= q.end && q.start <= p.end) return null;
+      }
+    }
+    for (let i = s; i < eb; i++) if (before[i].type === SYMBOL_DEF || before[i].type === WORKSHEET) return null;
+    for (let i = s; i < ea; i++) {
+      for (let r: Rec | null = after[i]; r; r = r.parent) if (r.type === SYMBOL_DEF || r.type === WORKSHEET) return null;
+    }
+    // the records outside the layers that the span reaches unchanged, the very same records: a name, a class or any
+    // record between the layers is read by objects of every layer, so a change to one is built whole (as patch builds
+    // whole a change outside one layer)
+    if (!gapsKept(prev.layers, src.layers.map((l) => ({ start: l.rec.index, end: lastOf(l.rec) })), before, after, s, eb, ea)) return null;
+    const idx: Index = { byLayer: new Map(), objects: prev.idx.objects, recs: prev.idx.recs, classCounts: prev.idx.classCounts };
+    const recheck = new Set<string>();
+    const layers: Layer[] = [];
+    for (let k = 0; k < src.layers.length; k++) {
+      const l = src.layers[k];
+      const p = prev.layers[k];
+      if (l.id !== p.id) return null;
+      const start = l.rec.index;
+      const end = lastOf(l.rec);
+      let next: Layer | null;
+      if (p.end < s || p.start >= eb) {
+        // wholly before the change, or wholly after it: its records are the same, moved along by the change
+        const shift = p.start >= eb ? ea - eb : 0;
+        next = start === p.start + shift && end === p.end + shift ? (shift ? { ...p, start, end } : p) : null;
+      } else {
+        if (!l.counted) return null;
+        next = this.patchChanged(prev, p, l, src, idx, recheck, start, end);
+      }
+      if (!next || this.bail) return null;
+      layers.push(next);
+      idx.byLayer.set(l.id, next.shown);
+    }
+    if (recheck.size && !this.relink(layers, recheck, idx)) return null;
+    return { recs: after, header: src.header, context: src.context, idx, layers };
+  }
+
+  /**
+   * Layer `p` (now at [start, end] in the records) after the change inside it: the part of its records that
+   * differ, found by comparing them from both ends, is patched as patchLayer does it. Records of the layer the
+   * change left alone are kept as they are, so a layer the change only moved is patched with nothing to do.
+   */
+  private patchChanged(prev: Built, p: Layer, l: IndexSource["layers"][number], src: IndexSource, idx: Index, recheck: Set<string>, start: number, end: number): Layer | null {
+    const before = prev.recs;
+    const after = src.recs;
+    const oldLen = p.end - p.start + 1;
+    const newLen = end - start + 1;
+    const n = Math.min(oldLen, newLen);
+    let i = 0;
+    while (i < n && before[p.start + i] === after[start + i]) i++;
+    // the layer's own record changed (renamed, its settings): patchLayer works inside a layer's objects, so build whole
+    if (i === 0) return null;
+    if (i === oldLen && oldLen === newLen) return start === p.start ? p : { ...p, start, end };
+    let j = 0;
+    while (j < n - i && before[p.end - j] === after[end - j]) j++;
+    // the layer now as its records are: its runs are relative to its start, so moving the start moves nothing in them
+    const moved: Layer = { ...p, start, end: p.end + (start - p.start) };
+    return this.patchLayer(moved, l, src, idx, recheck, start + i, end - j + 1, newLen - oldLen, null);
   }
 
   /**
@@ -408,4 +485,34 @@ export class ObjectIndex {
     }
     return true;
   }
+}
+
+/**
+ * Whether each run of records outside the layers that the change's span reaches ([s, eb) before, [s, ea) after) is the
+ * same records, in the same number, before and after. `was` and `now` are the layers' extents, paired by position.
+ */
+function gapsKept(
+  was: readonly { readonly start: number; readonly end: number }[],
+  now: readonly { readonly start: number; readonly end: number }[],
+  before: readonly Rec[],
+  after: readonly Rec[],
+  s: number,
+  eb: number,
+  ea: number,
+): boolean {
+  if (was.length !== now.length) return false;
+  const order = was.map((_, k) => k).sort((a, b) => was[a].start - was[b].start);
+  // the gaps: before the first layer, between each two, after the last
+  for (let g = 0; g <= order.length; g++) {
+    const b0 = g === 0 ? 0 : was[order[g - 1]].end + 1;
+    const b1 = g === order.length ? before.length : was[order[g]].start;
+    const a0 = g === 0 ? 0 : now[order[g - 1]].end + 1;
+    const a1 = g === order.length ? after.length : now[order[g]].start;
+    if (b1 < b0 || a1 < a0) return false;
+    const reached = (b0 < eb && s < b1) || (a0 < ea && s < a1);
+    if (!reached) continue;
+    if (b1 - b0 !== a1 - a0) return false;
+    for (let i = 0; i < b1 - b0; i++) if (before[b0 + i] !== after[a0 + i]) return false;
+  }
+  return true;
 }

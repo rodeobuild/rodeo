@@ -117,5 +117,34 @@ step("delete a mesh", () => s.deleteObjects([meshes[1]]), { layer: a, changed: 0
 step("undo the delete", () => s.undo());
 check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two meshes of two faces in the class (${count(walls) - before})`);
 
+// edits on both layers between two reads: the index is patched layer by layer, and reads as the file reopened
+{
+  const topA = tops(a);
+  const topB = tops(b);
+  s.addObjects(a, shapes(900, 3));
+  s.moveObjects([topB[1].id], 7, 2);
+  s.addObjects(b, shapes(950, 2));
+  s.moveObjects([topA[3].id], 1, 1);
+  s.deleteObjects([topB[0].id]);
+  check(read(s.doc) === read(openVwx(s.doc.toBytes(), "across.vwx").doc), "edits on both layers with no read between: reads as the file reopened");
+  const kept = tops(a).filter((o) => topA.some((t) => t.id === o.id)).length;
+  check(kept >= topA.length - 1, `edits on both layers with no read between: ${kept} of ${topA.length} top-level objects on the first layer kept`);
+}
+
+// records outside the layers (the class names an object's className comes from) changed: alone, and with edits on both
+// layers between two reads; the objects read their class's new name, as in the file reopened
+{
+  const meshClass = s.doc.classes().find((c) => c.name === "Meshes")!.index;
+  step("a class renamed", () => s.renameClass(meshClass, "Meshes renamed"));
+  check(s.doc.object(meshes[0])?.className === "Meshes renamed", "a class renamed: its object reads the new name");
+  const topA = tops(a);
+  const topB = tops(b);
+  s.moveObjects([topA[2].id], 2, 2);
+  s.renameClass(meshClass, "Meshes again");
+  s.moveObjects([topB[1].id], 3, 1);
+  check(read(s.doc) === read(openVwx(s.doc.toBytes(), "across-names.vwx").doc), "a class renamed between edits on both layers, no read between: reads as the file reopened");
+  check(s.doc.object(meshes[0])?.className === "Meshes again", "a class renamed between edits on both layers: its object reads the new name");
+}
+
 console.log(failures ? `${failures} failed` : "all passed");
 process.exit(failures ? 1 : 0);

@@ -2685,8 +2685,14 @@ export class Session implements EditSession {
       // its parameters: the format's defaults, with the values given
       const q = this.plan();
       const body = encodeRecord(defaults.data, fmt, fmt.fields.map((f, i) => (Object.hasOwn(values, f.name) ? values[f.name] : was[i].value))).subarray(0x50);
-      this.addAux(q, this.object(id), this.newAux(RECORD, body));
-      this.commit(q, "objects", [id]);
+      // the object just put in is the record at its slot: no id lookup, which settles the object index
+      const put = this.doc.recs[slot];
+      const rec = put && put.type === PLUGIN && guidOf(put) === id ? put : this.object(id);
+      this.addAux(q, rec, this.newAux(RECORD, body));
+      // what insideSymbol(id) would say of it, read from its record: an object in an open definition redraws its instances
+      let inside = false;
+      for (let r: Rec | null = rec; r; r = r.parent) if (r.type === 16) inside = true;
+      this.commit(q, inside ? "all" : "objects", [id], true);
       return id;
     });
   }
