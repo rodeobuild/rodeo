@@ -310,6 +310,15 @@ fn map_type_of(kind: f64, flag: u32) -> String {
     }
 }
 
+/// The `texture` of each part readTextureParts gives, in part order, without the parts themselves (what textureUses
+/// counts: the parts' textures only, so none of the names, axes or objects readTextureParts makes).
+pub fn part_textures(d: &[u8]) -> Result<Vec<f64>, String> {
+    Ok(match table(d)? {
+        Some(t) => t.texture[..t.n as usize].to_vec(),
+        None => Vec::new(),
+    })
+}
+
 /// readTextureParts: the record's parts, named by the type of the object that holds it.
 pub fn read_texture_parts(d: &[u8], owner: u32) -> Result<Vec<Obj>, String> {
     let t = match table(d)? {

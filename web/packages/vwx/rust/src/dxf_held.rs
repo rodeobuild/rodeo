@@ -84,7 +84,7 @@ const PLUGIN_TYPE: u32 = 86;
 const DEVICE_PLUGINS: [&str; 3] = ["lighting device", "light instrument", "lighting instrument"];
 
 /// Why plugin `i` is gated, as the hand-over's reason, or None when it is not.
-fn plugin_reason_of(doc: &Doc, i: usize, light_plugins: &[String]) -> R<Option<String>> {
+pub(crate) fn plugin_reason_of(doc: &Doc, i: usize, light_plugins: &[String]) -> R<Option<String>> {
     let name = doc.plugin_name(i)?;
     let Some(name) = name.as_deref() else { return Ok(None) };
     if light_plugins.iter().any(|p| p == name) {

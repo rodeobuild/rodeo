@@ -752,6 +752,12 @@ const TEXTURE_USES_OP = 1124;
 const STORIES_OP = 1125;
 const SYMBOL_DEFS_ASCII_OP = 1126;
 const SYMBOL_DEFS_OP = 1127;
+/** held_reads.rs: lights3d (1128), the plain lights of a drawing with no plug-in light or lighting device holding one. */
+const LIGHTS3D_OP = 1128;
+/** The records from which textureUses, stories and lights3d are read on the module's copy. Below it (the sample Entertainment
+ * Modeling, 75 records, and BeamAngles, 87) the call's own cost is more than the TypeScript walk: textureUses 1.15 µs
+ * against 0.96 µs warm... measured on the held copy 2026-12-15 (RUST-COVERAGE.md). A drawing's first read is the TypeScript's there. */
+const HELD_READS_MIN_RECORDS = 256;
 const VIEWPORTS_OP = 1100;
 const VIEWPORT_STYLES_OP = 1101;
 /** model_gather.rs's holdsParts (1108): whether any record of a held drawing holds a part still in its file. */
@@ -2278,7 +2284,8 @@ export class Model implements VwxDocument {
       // the module's list on a held drawing (held_reads.rs): sorted there when every name is printable ASCII, else in record
       // order and sorted here with localeCompare, as below
       const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
-      const held = this.heldFirst(ascii ? SYMBOL_DEFS_ASCII_OP : SYMBOL_DEFS_OP, (id) => [id]) as SymbolInfo[] | null;
+      // (a drawing with no symbol definitions has nothing for the module to read: the TypeScript's empty list is as quick)
+      const held = this.symbols.size > 0 ? (this.heldFirst(ascii ? SYMBOL_DEFS_ASCII_OP : SYMBOL_DEFS_OP, (id) => [id]) as SymbolInfo[] | null) : null;
       if (held) {
         this.symbolList = ascii ? held : held.sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
         return this.symbolList.map((d) => ({ ...d, ...(d.folders ? { folders: [...d.folders] } : {}), bbox: d.bbox && { ...d.bbox } }));
@@ -2826,7 +2833,7 @@ export class Model implements VwxDocument {
   }
 
   textureUses(index: number): { objects: number; classes: number } {
-    const held = this.heldFirst(TEXTURE_USES_OP, (id) => [id, index]) as { objects: number; classes: number } | null;
+    const held = this.dataList.length >= HELD_READS_MIN_RECORDS ? (this.heldFirst(TEXTURE_USES_OP, (id) => [id, index]) as { objects: number; classes: number } | null) : null;
     if (held) return held;
     let objects = 0;
     for (const r of this.recChunks) {
@@ -3285,7 +3292,7 @@ export class Model implements VwxDocument {
   stories(): StoryInfo[] {
     if (!this.storyList) {
       // the module's list on a held drawing (held_reads.rs, 1125): the same list, sorted by elevation there
-      const held = this.heldFirst(STORIES_OP, (id) => [id]) as StoryInfo[] | null;
+      const held = this.dataList.length >= HELD_READS_MIN_RECORDS ? (this.heldFirst(STORIES_OP, (id) => [id]) as StoryInfo[] | null) : null;
       if (held) this.storyList = held;
     }
     if (!this.storyList) {
@@ -3440,6 +3447,12 @@ export class Model implements VwxDocument {
     this.lightsAt = turnStepsGeneration();
     this.lightsXt = parasolidGeneration();
     this.lightsPlugin = pluginLightGeneration();
+    if (!this.lights) {
+      // the module's lights on a held drawing (held_reads.rs, 1128): the plain ones, in layer order; a drawing with a
+      // registered plug-in light or a lighting device with a light is read here, by the editor's own readers
+      const held = this.dataList.length >= HELD_READS_MIN_RECORDS ? (this.heldFirst(LIGHTS3D_OP, (id) => [id, pluginLightNames()]) as Light3D[] | null) : null;
+      if (held) this.lights = held;
+    }
     if (!this.lights) {
       this.layerLights = buildLights3d(this, this.layerLights ?? undefined);
       this.lights = [...this.layerLights.values()].flat();

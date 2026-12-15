@@ -524,7 +524,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1115 => return dxf_held::export_op(&input),
         1116 => return pdf_write::gather::layers_page_op(&input),
         1117 => return dxf_held::export_queued_op(&input),
-        1124..=1127 => return held_reads::call(op, &input),
+        1124..=1128 => return held_reads::call(op, &input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),
         _ => return Err(format!("no operation {op}")),
