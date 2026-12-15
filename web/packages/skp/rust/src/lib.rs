@@ -4,6 +4,7 @@
 //! are the per-call helpers (skpGeoreference, skpView, readReason, lengthText), which the TypeScript does not route.
 
 pub mod geo;
+pub mod geometry;
 pub mod text;
 pub mod views;
 
@@ -11,7 +12,7 @@ use rodeo_format::Value;
 
 /// The module's operations, for @rodeo.build/format's wasm.ts:
 /// 0 readSkpLocation(bytes); 1 skpGeoreference(location); 2 skpView([name, camera]); 3 readReason(why);
-/// 4 lengthText([millimetres, units]).
+/// 4 lengthText([millimetres, units]); 5 writeNodeGeometry(the node's pieces, flat: write.ts's emitRouted feeds openskp).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => Ok(geo::read_skp_location(input.as_bytes().unwrap_or(&[]))),
@@ -29,6 +30,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 _ => Err(rodeo_format::wasm::to_typescript("units is not a plain string")),
             }
         }
+        5 => Ok(geometry::write_node(&input)),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -1,7 +1,7 @@
 //! Probes 72 to 99 of rvtBuilding.ts's exported helpers, each called with its arguments as the TypeScript takes them (the
 //! check compares each with the TypeScript function). Each returns what the TypeScript function returns, in the same shape.
 
-use crate::building::{self, jn, list, nz, pt_of, pt_value, property, reading_note, str_or, Build};
+use crate::building::{self, jn, list, nz, pt_of, pt_value, property, reading_note, str_or, Build, Map};
 use crate::building_stand as stand;
 use crate::building_voids as voids;
 use crate::openings;
@@ -154,8 +154,8 @@ fn obj_of(v: &Value) -> Obj {
 }
 
 /// A Map of number keys to numbers (a slab or object index by entity).
-fn map_of(v: &Value) -> std::collections::HashMap<u64, usize> {
-    let mut out = std::collections::HashMap::new();
+fn map_of(v: &Value) -> Map<u64, usize> {
+    let mut out = Map::default();
     for (k, val) in v.entries() {
         if let (Value::Num(k), Value::Num(val)) = (k, val) {
             out.insert(js::map_key(*k), *val as usize);

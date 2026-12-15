@@ -414,7 +414,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | shapefile | `parseShp` | routed | 1 | yes | Geometry per record. |
 | shapefile | `readShapefiles` | routed | 0 | yes | Set read, whole .shp, .shx, .dbf, .prj read. Names sorted in TS. |
 | shapefile | `shp` | routed (read) | 0 | yes (write takes a Shapefile object, plain) | FormatLib. Read routed, write is shapefileFiles in TS. |
-| skp | `exportSkp` | TypeScript only | none | no (openskp) | No writer op in skp.rs. |
+| skp | `exportSkp` | routed (geometry) | 5 | no (openskp) | 2026-12-15: writeNode's geometry is op 5 (geometry.rs: faces joined, healed and outlined, corners welded, soft edges, UV pins, polylines), handed out flat and fed to openskp by write.ts `emitRouted`; the bytes are routed and TypeScript's the same (skpWriteWasm.check.ts, 2017 and 2025, GUIDs seeded). On bedlam-v2 (447,000 triangles) TypeScript 370 to 482 ms, routed first 417 then 301 to 339 (warm about 20% faster); small drawings level (9 against 11 ms, 3 against 4). openskp's writers (plain JavaScript) are 63% of the export and still TypeScript: next. |
 | skp | `parseSkp` | routed for the location only | 0 | no (openskp, a third-party WebAssembly engine) | The geometry comes from openskp; only readSkpLocation is routed. |
 | skp | `readSkpLocation` | routed | 0, always | yes | Bytes in; location and shadow settings. |
 | skp | `skp` | routed (location) | 0 | no (openskp) | FormatLib read is parseSkp. |

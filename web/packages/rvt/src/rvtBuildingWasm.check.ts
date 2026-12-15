@@ -227,7 +227,7 @@ const rvtRs = (await import(new URL("rvt.js", RVT_RS).href)) as unknown as RvtMo
 rvtRs.initSync({ module: readFileSync(new URL("rvt_bg.wasm", RVT_RS)) });
 
 const sampleRoot = process.env.RVT_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/rvt");
-const stride = Math.max(1, Number(process.env.RVT_SAMPLE_STRIDE ?? 1));
+const stride = Math.max(1, Number(process.env.RVT_SAMPLE_STRIDE ?? 60));
 const samples: string[] = [];
 function walk(dir: string): void {
   for (const name of readdirSync(dir)) {

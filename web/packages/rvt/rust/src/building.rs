@@ -7,7 +7,33 @@ use crate::building_stand as stand;
 use crate::building_voids as voids;
 use crate::openings::{self, IfcOpening, WallBox, WallFrame};
 use rodeo_format::{js, Obj, Value};
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
+
+/// The hasher of the building's maps (keys are the file's own entity indices and names, read in no order that matters):
+/// a multiply and rotate per word, where SipHash with a random state was about a sixth of the call.
+#[derive(Default)]
+pub struct Mix(u64);
+
+impl Hasher for Mix {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.write_u64(u64::from(b));
+        }
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn write_usize(&mut self, n: usize) {
+        self.write_u64(n as u64);
+    }
+}
+
+pub type Map<K, V> = HashMap<K, V, BuildHasherDefault<Mix>>;
 
 pub const FT: f64 = 304.8;
 const SLANT_SLACK: f64 = 0.1;
@@ -89,13 +115,26 @@ pub fn str_or(v: &Value, default: &str) -> String {
     }
 }
 
-/// The elements of a Value list (empty for anything but an array).
-pub fn list(v: &Value) -> Vec<Value> {
+/// The elements of a Value list, borrowed where they are held as Values (empty for anything but an array). A plain number
+/// list crosses packed: its items are made as numbers here.
+pub fn items(v: &Value) -> Cow<'_, [Value]> {
     match v {
-        Value::Arr(items) => items.clone(),
-        // a plain number list crosses packed: its items are numbers
-        Value::Nums(n) | Value::F64s(n) => n.iter().map(|x| Value::Num(*x)).collect(),
-        _ => Vec::new(),
+        Value::Arr(items) => Cow::Borrowed(items.as_slice()),
+        Value::Nums(n) | Value::F64s(n) => Cow::Owned(n.iter().map(|x| Value::Num(*x)).collect()),
+        _ => Cow::Owned(Vec::new()),
+    }
+}
+
+/// The elements of a Value list, owned (the probes' copy; the building itself reads them with `items`).
+pub fn list(v: &Value) -> Vec<Value> {
+    items(v).into_owned()
+}
+
+/// A number list's numbers, borrowed where the Value holds them as numbers (`nums()` gives the same values, copied).
+fn nums_of(v: &Value) -> Cow<'_, [f64]> {
+    match v {
+        Value::Nums(n) | Value::F64s(n) => Cow::Borrowed(n.as_slice()),
+        _ => Cow::Owned(v.nums().unwrap_or_default()),
     }
 }
 
@@ -386,7 +425,7 @@ pub fn room_names(e: &Value, sets: Option<&[&Value]>) -> (String, String) {
         }
         String::new()
     };
-    let own = list(e.get("property_set").get("properties"));
+    let own = items(e.get("property_set").get("properties"));
     let number = text(&own, "RoomNumber");
     let name = text(&own, "RoomName");
     if !number.is_empty() && !name.is_empty() {
@@ -457,29 +496,29 @@ pub fn entourage(name: &str, ex: Option<[f64; 3]>) -> Option<&'static str> {
 pub struct Build<'a> {
     pub ents: &'a [Value],
     pub layer_sets: &'a Value,
-    pub extra_sets: HashMap<u64, Vec<&'a Value>>,
-    pub bodies: HashMap<u64, Vec<Value>>,
+    pub extra_sets: Map<u64, Vec<&'a Value>>,
+    pub bodies: Map<u64, Vec<Value>>,
     pub categories: Vec<Value>,
-    category_index: HashMap<String, usize>,
+    category_index: Map<String, usize>,
     pub skipped: Obj,
     pub notes: Vec<String>,
     pub walls: Vec<Obj>,
-    pub wall_of: HashMap<u64, usize>,
+    pub wall_of: Map<u64, usize>,
     pub slabs: Vec<Obj>,
-    pub slab_of: HashMap<u64, usize>,
+    pub slab_of: Map<u64, usize>,
     pub openings: Vec<Obj>,
     pub opening_host: Vec<Option<f64>>,
     pub objects: Vec<Obj>,
-    pub object_of: HashMap<u64, usize>,
+    pub object_of: Map<u64, usize>,
     pub rooms: Vec<Value>,
     pub boxes: i64,
     /// tree, person, vehicle, panel
     pub stand_ins: [i64; 4],
     pub flights: bool,
-    pub hosted_by: HashMap<u64, Vec<usize>>,
+    pub hosted_by: Map<u64, Vec<usize>>,
     /// holed, cut, from IFC, no body, failed, (unused), part open
     pub holes: [u64; 7],
-    outlines: Option<HashMap<String, IfcOpening>>,
+    outlines: Option<Map<String, IfcOpening>>,
     /// per original storey index, its place once sorted by elevation
     pub storey_at: Vec<usize>,
     /// name, elevation (mm), original index, sorted by elevation
@@ -494,25 +533,25 @@ impl<'a> Build<'a> {
         Build {
             ents,
             layer_sets,
-            extra_sets: HashMap::new(),
-            bodies: HashMap::new(),
+            extra_sets: Map::default(),
+            bodies: Map::default(),
             categories: Vec::new(),
-            category_index: HashMap::new(),
+            category_index: Map::default(),
             skipped: Obj::new(),
             notes: Vec::new(),
             walls: Vec::new(),
-            wall_of: HashMap::new(),
+            wall_of: Map::default(),
             slabs: Vec::new(),
-            slab_of: HashMap::new(),
+            slab_of: Map::default(),
             openings: Vec::new(),
             opening_host: Vec::new(),
             objects: Vec::new(),
-            object_of: HashMap::new(),
+            object_of: Map::default(),
             rooms: Vec::new(),
             boxes: 0,
             stand_ins: [0; 4],
             flights: false,
-            hosted_by: HashMap::new(),
+            hosted_by: Map::default(),
             holes: [0; 7],
             outlines: None,
             storey_at: Vec::new(),
@@ -562,7 +601,7 @@ impl<'a> Build<'a> {
         if self.outlines.is_none() {
             let text = ifc.ok_or(Stop::NeedIfc)?;
             let (list, _) = openings::if_openings(text);
-            let mut map = HashMap::new();
+            let mut map = Map::default();
             for o in list {
                 map.insert(o.element.clone(), o);
             }
@@ -635,11 +674,11 @@ pub fn category_by_key(key: &str) -> Option<&'static str> {
 
 /// gridDrawing: the file's grids as lines and their names, on storey 0 (pushes the "Grids" category).
 pub fn grid_drawing(grids: &Value, categories: &mut Vec<Value>, notes: &mut Vec<String>) -> Vec<Value> {
-    let n_ids = list(grids.get("ids")).len();
+    let n_ids = items(grids.get("ids")).len();
     if n_ids == 0 {
         return Vec::new();
     }
-    let lines = list(grids.get("lines"));
+    let lines = items(grids.get("lines"));
     if !truthy(grids.get("complete")) {
         notes.push(format!("{} of the file's {} grids read, so none are drawn: a set with some missing would mislead", lines.len(), n_ids));
         return Vec::new();
@@ -647,7 +686,7 @@ pub fn grid_drawing(grids: &Value, categories: &mut Vec<Value>, notes: &mut Vec<
     let category = categories.len();
     categories.push(Obj::new().set("name", "Grids").into());
     let mut drawing = Vec::new();
-    for g in lines {
+    for g in lines.iter() {
         let (sx, sy) = pair(g.get("start"));
         let (ex, ey) = pair(g.get("end"));
         let a = (sx * FT, sy * FT);
@@ -683,7 +722,7 @@ pub fn levels_clash(levels: &[Value]) -> bool {
 
 /// storeysOf: rvt-rs's building storeys when it gives any, else the levels read from the records (name, elevation in ft).
 pub fn storeys_of(model: &Value, levels: &Value) -> Vec<(Value, f64)> {
-    let bs = list(model.get("building_storeys"));
+    let bs = items(model.get("building_storeys"));
     if !bs.is_empty() {
         return bs.iter().map(|s| (s.get("name").clone(), jn(s.get("elevation_feet")))).collect();
     }
@@ -720,11 +759,11 @@ pub fn grouped(k: f64) -> String {
 }
 
 /// The bodies of the glTF's parts by their entity index (revitBuilding's `bodies`).
-fn bodies_by_entity(parts: &Value) -> HashMap<u64, Vec<Value>> {
-    let mut out: HashMap<u64, Vec<Value>> = HashMap::new();
-    for part in list(parts.get("parts")) {
+fn bodies_by_entity(parts: &Value) -> Map<u64, Vec<Value>> {
+    let mut out: Map<u64, Vec<Value>> = Map::default();
+    for part in items(parts.get("parts")).iter() {
         let index = part.get("extras").get("entityIndex");
-        let faces = list(part.get("faces"));
+        let faces = items(part.get("faces"));
         if nullish(index) || faces.is_empty() {
             continue;
         }
@@ -732,7 +771,7 @@ fn bodies_by_entity(parts: &Value) -> HashMap<u64, Vec<Value>> {
         let faces: Vec<Vec<f64>> = faces
             .iter()
             .map(|f| {
-                let fv = f.nums().unwrap_or_default();
+                let fv = nums_of(f);
                 let at = |k: usize| fv.get(k).copied().unwrap_or(f64::NAN);
                 let mut out = vec![0.0; fv.len().div_ceil(3) * 3];
                 let mut k = 0;
@@ -904,7 +943,7 @@ pub fn holes_in(b: &mut Build, ifc: Option<&str>, wall: usize, e: &Value, drawn:
 }
 
 /// properties: the element's Revit parameters and the property sets rvt-rs files for it (propertiesOf).
-pub fn properties_of(extra: &HashMap<u64, Vec<&Value>>, e: &Value, i: usize) -> Obj {
+pub fn properties_of(extra: &Map<u64, Vec<&Value>>, e: &Value, i: usize) -> Obj {
     let mut sets = Obj::new();
     let [family, typ, _] = split_of(e);
     let mut revit: Vec<Value> = Vec::new();
@@ -918,7 +957,7 @@ pub fn properties_of(extra: &HashMap<u64, Vec<&Value>>, e: &Value, i: usize) -> 
     if !id.is_empty() {
         revit.push(Obj::new().set("name", "Element ID").set("kind", "integer").set("value", js::to_number(&id)).into());
     }
-    for p in list(e.get("property_set").get("properties")) {
+    for p in items(e.get("property_set").get("properties")).iter() {
         let name = str_or(p.get("name"), "undefined");
         if reading_note(&name) || name == "FamilyName" || name == "TypeName" {
             continue;
@@ -931,7 +970,7 @@ pub fn properties_of(extra: &HashMap<u64, Vec<&Value>>, e: &Value, i: usize) -> 
         sets.put("Revit", Value::Arr(revit));
     }
     for s in extra.get(&key(i)).map(|v| v.as_slice()).unwrap_or(&[]) {
-        let props: Vec<Value> = list(s.get("properties")).iter().filter_map(|p| property(&str_or(p.get("name"), "undefined"), p.get("value"))).collect();
+        let props: Vec<Value> = items(s.get("properties")).iter().filter_map(|p| property(&str_or(p.get("name"), "undefined"), p.get("value"))).collect();
         let raw = str_or(s.get("name"), "undefined");
         let name = if raw.starts_with("Pset_") || raw.starts_with("Qto_") { raw } else { format!("Revit {raw}") };
         if !props.is_empty() {
@@ -956,7 +995,7 @@ fn category_name_lower(b: &Build, c: usize) -> String {
 
 /// The per-element pass (the forEach body of revitBuildingVoids) for entity `i`.
 fn entity(b: &mut Build, ifc: Option<&str>, i: usize, e: &Value) -> Result<(), Stop> {
-    let props = list(e.get("property_set").get("properties"));
+    let props = items(e.get("property_set").get("properties"));
     let is_name = |p: &Value, n: &str| matches!(p.get("name"), Value::Str(s) if s == n);
     let source = props.iter().find(|p| is_name(p, "BodySource")).map(|p| p.get("value").get("value").clone()).unwrap_or(Value::Undefined);
     let profiled = props.iter().any(|p| is_name(p, "ProfileResolved") && matches!(p.get("value").get("value"), Value::Bool(true)));
@@ -1189,10 +1228,10 @@ pub struct Run {
 /// when a door or window's outline is needed (else Stop::NeedIfc).
 pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Value, ifc: Option<&str>, csg_max: f64) -> Result<Run, Stop> {
     let model = read.get("model");
-    let ents_v = list(model.get("entities"));
+    let ents_v = items(model.get("entities"));
     let ents: &[Value] = &ents_v;
     let mut notes: Vec<String> = Vec::new();
-    let mat_count = list(model.get("materials")).len();
+    let mat_count = items(model.get("materials")).len();
 
     // the storeys: named Level i+1 where unnamed, sorted by elevation (a NaN comparison counts as equal)
     let raw = storeys_of(model, levels);
@@ -1202,8 +1241,8 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
             s.0 = Value::Str(format!("Level {}", i + 1));
         }
     }
-    if list(model.get("building_storeys")).is_empty() && truthy(levels) {
-        let lv = list(levels.get("levels"));
+    if items(model.get("building_storeys")).is_empty() && truthy(levels) {
+        let lv = items(levels.get("levels"));
         let records = nz(levels.get("records"));
         if !lv.is_empty() && levels_clash(&lv) {
             notes.push(format!("{} levels read from the records, two of them at one elevation, so they are not used: one Level 1 at zero", lv.len()));
@@ -1232,7 +1271,7 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
         storey_at[s.2] = pos;
     }
 
-    let materials: Vec<Value> = list(model.get("materials"))
+    let materials: Vec<Value> = items(model.get("materials"))
         .iter()
         .map(|m| {
             let mut o = Obj::new().set("name", m.get("name").clone());
@@ -1247,7 +1286,7 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
         })
         .collect();
 
-    let mut extra_sets: HashMap<u64, Vec<&Value>> = HashMap::new();
+    let mut extra_sets: Map<u64, Vec<&Value>> = Map::default();
     for e in ents {
         if js_str(e.get("kind")) == "ElementPropertySet" && truthy(e.get("set")) {
             if let Value::Num(el) = e.get("element") {
@@ -1265,7 +1304,7 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
     let flights = ents.iter().any(|e| matches!(e.get("ifc_type"), Value::Str(s) if s == "IFCSTAIRFLIGHT"));
 
     // the doors and windows each wall hosts (by the wall's entity index)
-    let mut hosted_by: HashMap<u64, Vec<usize>> = HashMap::new();
+    let mut hosted_by: Map<u64, Vec<usize>> = Map::default();
     for (i, e) in ents.iter().enumerate() {
         if js_str(e.get("kind")) != "BuildingElement" {
             continue;
@@ -1287,17 +1326,17 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
         extra_sets,
         bodies,
         categories: Vec::new(),
-        category_index: HashMap::new(),
+        category_index: Map::default(),
         skipped: Obj::new(),
         notes: Vec::new(),
         walls: Vec::new(),
-        wall_of: HashMap::new(),
+        wall_of: Map::default(),
         slabs: Vec::new(),
-        slab_of: HashMap::new(),
+        slab_of: Map::default(),
         openings: Vec::new(),
         opening_host: Vec::new(),
         objects: Vec::new(),
-        object_of: HashMap::new(),
+        object_of: Map::default(),
         rooms: Vec::new(),
         boxes: 0,
         stand_ins: [0; 4],
@@ -1330,7 +1369,7 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
         let o = b.openings[k].clone();
         // (along, z, inside the wall's thickness)
         let mut corners: Vec<(f64, f64, bool)> = Vec::new();
-        for bd in list(o.get("bodies").unwrap_or(&UNDEF)) {
+        for bd in items(o.get("bodies").unwrap_or(&UNDEF)).iter() {
             for f in faces_of_body(&bd) {
                 let mut q = 0;
                 while q < f.len() {
@@ -1374,7 +1413,7 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
     for k in 0..b.openings.len() {
         let o = &b.openings[k];
         let Some(w) = o.get("wall").and_then(|v| if let Value::Num(n) = v { Some(*n as usize) } else { None }) else { continue };
-        let has_box = list(o.get("bodies").unwrap_or(&UNDEF)).iter().any(|bd| truthy(bd.get("box")));
+        let has_box = items(o.get("bodies").unwrap_or(&UNDEF)).iter().any(|bd| truthy(bd.get("box")));
         if !has_box || !(jn(o.get("height").unwrap_or(&UNDEF)) > 0.0) {
             continue;
         }
@@ -1391,7 +1430,7 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
         if kind != "WallProfileOpening" && kind != "WallCutOpening" {
             continue;
         }
-        let outline = list(e.get("outline_feet"));
+        let outline = items(e.get("outline_feet"));
         if !matches!(e.get("outline_feet"), Value::Arr(_)) || outline.len() < 3 {
             continue;
         }
@@ -1571,14 +1610,14 @@ pub fn revit_building(read: &Value, file_name: &str, grids: &Value, levels: &Val
             if panels == 1 { "it" } else { "them" }
         ));
     }
-    for w in list(read.get("diagnostics").get("warnings")) {
+    for w in items(read.get("diagnostics").get("warnings")).iter() {
         let s = js_str(&w);
         let l = s.to_ascii_lowercase();
         if l.contains("not read whole") || l.contains("resource limit") {
             notes.push(s);
         }
     }
-    let phases: Vec<String> = list(read.get("phases")).iter().map(|p| if truthy(p.get("name")) { js_str(p.get("name")) } else { format!("phase {}", js_str(p.get("id"))) }).collect();
+    let phases: Vec<String> = items(read.get("phases")).iter().map(|p| if truthy(p.get("name")) { js_str(p.get("name")) } else { format!("phase {}", js_str(p.get("id"))) }).collect();
     if phases.len() > 1 {
         notes.push(format!(
             "the project has {} phases ({}); the drawing shows the last, {}, and leaves out what exists only in the others",
