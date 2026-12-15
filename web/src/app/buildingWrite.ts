@@ -616,9 +616,12 @@ function cornersOf(bodies: readonly Body[], frame: Frame): { frame: Frame; corne
         vals[i + 2] = z;
       }
     }
+    // the sort's keys, each rounded once (the comparisons are the ones Math.round gave on every call)
+    const rounded = new Float64Array(vals.length);
+    for (let i = 0; i < vals.length; i++) rounded[i] = Math.round(vals[i]);
     const order: number[] = [];
     for (let i = 0; i < vals.length; i += 3) order.push(i);
-    order.sort((p, q) => Math.round(vals[p]) - Math.round(vals[q]) || Math.round(vals[p + 1]) - Math.round(vals[q + 1]) || Math.round(vals[p + 2]) - Math.round(vals[q + 2]));
+    order.sort((p, q) => rounded[p] - rounded[q] || rounded[p + 1] - rounded[q + 1] || rounded[p + 2] - rounded[q + 2]);
     const flat: number[] = [];
     for (const i of order) flat.push(vals[i], vals[i + 1], vals[i + 2]);
     corners.push(flat);

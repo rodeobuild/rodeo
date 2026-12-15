@@ -5,7 +5,8 @@
 // linked files) and its thumbnail, in a window; the thumbnail can be placed in the open drawing.
 
 import { readRevit, type RevitFile, type RevitParam } from "@rodeo.build/rvt/rvt";
-import type { RevitDrawing, RevitReply, RevitRequest } from "./revitImport.ts";
+import type { GridsReply, GridsRequest } from "./revitGrids.worker.ts";
+import type { RevitDrawing, RevitGridsMessage, RevitReply, RevitRequest } from "./revitImport.ts";
 import { h } from "./dom.ts";
 import { placePng } from "./images.ts";
 import { showDialog } from "./menubar.ts";
@@ -30,13 +31,36 @@ export function revitModelDrawing(
 ): Promise<RevitDrawing> {
   return new Promise((resolve, reject) => {
     let worker: Worker | null = null;
+    let grids: Worker | null = null;
+    const stopGrids = (): void => {
+      grids?.terminate();
+      grids = null;
+    };
     signal?.addEventListener("abort", () => {
       worker?.terminate();
+      stopGrids();
       reject(new Error("stopped"));
     });
     const start = (plain: boolean): void => {
       const w = new Worker(new URL("./revitImport.worker.ts", import.meta.url), { type: "module" });
       worker = w;
+      // the grids are read in a worker of their own, started here rather than by the model's worker: a worker started by
+      // a worker answers its messages only when that worker stops running, and the model's read runs for seconds. The
+      // answer comes back here and goes on to the model's worker, which waits for it where the drawing needs it.
+      stopGrids();
+      if (!plain) {
+        const g = new Worker(new URL("./revitGrids.worker.ts", import.meta.url), { type: "module" });
+        grids = g;
+        g.onmessage = (m: MessageEvent<GridsReply>) => {
+          stopGrids();
+          w.postMessage({ type: "grids", grids: m.data.grids } satisfies RevitGridsMessage);
+        };
+        g.onerror = () => {
+          stopGrids();
+          w.postMessage({ type: "grids", grids: undefined } satisfies RevitGridsMessage);
+        };
+        g.postMessage({ bytes, modules: preparedModules(["rvt", "codecs"]) } satisfies GridsRequest);
+      }
       w.onmessage = (e: MessageEvent<RevitReply>) => {
         const m = e.data;
         if (m.type === "progress") return progress?.(m.step);
@@ -50,10 +74,14 @@ export function revitModelDrawing(
           w.terminate();
           start(true);
           return;
-        } else reject(new Error(readerMessage("Revit", m.message)));
+        } else {
+          stopGrids();
+          reject(new Error(readerMessage("Revit", m.message)));
+        }
         w.terminate();
       };
       w.onerror = (e) => {
+        stopGrids();
         w.terminate();
         reject(new Error(readerMessage("Revit", e.message)));
       };

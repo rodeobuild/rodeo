@@ -9,15 +9,26 @@ import { withRetries } from "./rvtBrowser.ts";
 import { loadCsgWasm } from "./csgWasm.ts";
 import { usePrepared, withWasm } from "./formatWasm.ts";
 import { readDetailWith, readerTrapped, readPlainWith, readWith } from "@rodeo.build/rvt/rvtModel";
-import { revitDrawing, revitGrids, revitLevels, type RevitReply, type RevitRequest } from "./revitImport.ts";
+import { revitDrawing, revitLevels, type RevitGridsMessage, type RevitReply, type RevitRequest } from "./revitImport.ts";
+import type { GridFile } from "@rodeo.build/rvt/rvtRecordGrids";
 
 const post = (m: RevitReply, transfer: Transferable[] = []): void => self.postMessage(m, { transfer });
 const say = (step: string): void => post({ type: "progress", step });
 
-self.onmessage = async (e: MessageEvent<RevitRequest>) => {
+// the grids, when the page sends them: its grids worker (revitGrids.worker.ts) answers the page, which passes the answer on here
+// (a worker started by a worker answers its messages only once that worker stops running, so the page starts it)
+let gridsReady: ((grids: GridFile | undefined) => void) | null = null;
+
+self.onmessage = async (e: MessageEvent<RevitRequest | RevitGridsMessage>) => {
+  if ("type" in e.data) {
+    gridsReady?.(e.data.grids);
+    return;
+  }
   let read;
-  let grids;
   let levels;
+  // a model read plain leaves its grids out, as it always did; else they are waited for where the drawing needs them
+  const gridsOf = new Promise<GridFile | undefined>((resolve) => (gridsReady = resolve));
+  let grids: GridFile | undefined;
   try {
     // the format modules the page has compiled already (formatWarm.ts, main.ts), so they are not fetched and compiled again
     usePrepared(e.data.modules);
@@ -36,8 +47,9 @@ self.onmessage = async (e: MessageEvent<RevitRequest>) => {
       withWasm(import("@rodeo.build/vwx/wasm"), "vwx").catch(() => undefined),
     ]);
     read = e.data.plain ? readPlainWith(rvt, e.data.bytes, say) : readWith(rvt, e.data.bytes, say);
-    // a model read plain is one the full read ran out of memory on: its grids are left out too
-    grids = e.data.plain ? undefined : revitGrids(rvt, e.data.bytes, say);
+    // a model read plain is one the full read ran out of memory on: its grids are left out too; else the grids come from their worker
+    if (!e.data.plain) say("Reading the grids");
+    grids = e.data.plain ? undefined : await gridsOf;
     // the records' levels are read only where rvt-rs gives no storeys (the 2016 to 2027 samples)
     levels = e.data.plain || read.model.building_storeys.length ? undefined : revitLevels(rvt, e.data.bytes, say);
     // the IFC openings' outlines for holes in walls drawn as bodies; not for a model read plain, which the full read ran out of memory on

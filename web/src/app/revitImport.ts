@@ -30,6 +30,8 @@ export interface RevitDrawing {
  * from its saved mesh (readPlainWith), after a full read trapped.
  */
 export type RevitRequest = { bytes: Uint8Array; name: string; plain?: boolean; modules?: Record<string, WebAssembly.Module> };
+/** the grids, sent to the worker by the page once its grids worker (revitGrids.worker.ts) has read them */
+export type RevitGridsMessage = { type: "grids"; grids: GridFile | undefined };
 export type RevitReply =
   | { type: "progress"; step: string }
   | { type: "done"; drawing: RevitDrawing }
