@@ -1186,13 +1186,13 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `instancePlacement` | 109 | TypeScript only |  | 0 / 0 / 4 |
 | `dimensionOf` | 6 | TypeScript only |  | 0 / 0 / 3 |
 | `attrsOf` | 234 | rust, not routed | 957 | 0 / 6 / 0 |
-| `symbolDefs` | 18 | TypeScript only |  | 40 / 1 / 3 |
+| `symbolDefs` | 18 | TypeScript only, measured 2026-12-15: first call 9.0 / 17.9 ms on Ladybug / bedlam-v2 (warm 0.05 / 1.3; 8 and 239 symbols). The largest per-drawing row left on bedlam-v2; not ported this round. |  | 40 / 1 / 3 |
 | `symbolShapes` | 9 | TypeScript only |  | 1 / 3 / 2 |
 | `symbolPlan` | 32 | TypeScript only |  | 1 / 0 / 0 |
 | `viewports` | 125 | rust, routed for sheet layers on the first build of a held drawing (op 1100; design layers and warm calls in TypeScript). Compiled first call: bedlam-v2 2.73 ms against 3.43 in TypeScript; Ladybug 2.86 against 3.13 (9% faster); small 0.06 against 0.18 (2026-12-15) | 1100 | 12 / 0 / 5 |
 | `dlvpShows` | 26 | rust, not routed | 960 | 0 / 1 / 0 |
 | `viewportStyles` | 29 | rust, routed on the first build of a held drawing, every sheet at once (op 1101; warm calls are the TypeScript's cache, as before). The real method in fresh processes, median of 3, the object index built first; first call / recompute with the caches cleared, TypeScript against the module: Ladybug 19.0 / 9.9 ms against 6.1 / 2.4 to 2.9 compiled (6.7 / 3.1 cold); bedlam-v2 3.4 / 0.68 against 0.74 / 0.21 compiled (1.36 / 0.21 cold); small Entertainment_BeamAngles 0.25 / 0.001 against 0.028 / 0.001 compiled (0.6 cold). The small sample's cold first call is 0.35 ms over the TypeScript (op 1101 compiles on it; the editor's warm-up, warm.ts WARM_OPS, runs it). The module's gain is the TypeScript's own recompute (a walk of each sheet's records), which it no longer does; the earlier 'losing' reading came from a cold TypeScript side. Route check vwxViewportStylesRoute.check.ts (2026-12-15): 13 public samples, 60 layers, 0 differ, 0 handed over (the hand-over path has no sample yet) | 1101 | 2 / 0 / 2 |
-| `worksheetContents` | 6 | TypeScript only |  | 5 / 0 / 0 |
+| `worksheetContents` | 6 | TypeScript only, measured 2026-12-15: first call 0.35 ms on Ladybug (6 contents). Not ported. |  | 5 / 0 / 0 |
 | `databaseIndex` | 6 | TypeScript only |  | 0 / 1 / 0 |
 | `formulaContext` | 23 | TypeScript only |  | 0 / 2 / 0 |
 | `recalcWorksheetsHeld` | 14 | routed |  | 0 / 1 / 0 |
@@ -1201,39 +1201,39 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `formulaRecords` | 11 | TypeScript only |  | 2 / 0 / 0 |
 | `hasLiveWorksheets` | 8 | TypeScript only |  | 3 / 0 / 0 |
 | `worksheetLive` | 5 | TypeScript only |  | 2 / 0 / 0 |
-| `worksheetRows` | 9 | TypeScript only |  | 2 / 0 / 0 |
+| `worksheetRows` | 9 | TypeScript only, measured 2026-12-15: first call 0.86 ms on Ladybug (19 rows). Not ported. |  | 2 / 0 / 0 |
 | `worksheetGrid` | 5 | TypeScript only |  | 1 / 0 / 0 |
-| `resources` | 5 | rust, routed on the first build of a held drawing when the name table is printable ASCII (op 1110; warm calls in TypeScript). Drawings with another character (Ladybug and the onoken sample: Japanese names) are read in TypeScript at once: the module hands them back after reading every resource, and localeCompare beyond ASCII is not ported (1.6 ms lost on Ladybug before the gate). Real method, fresh processes, median of 3, first call / recompute: bedlam-v2 TypeScript 9.2 / 0.47 against 3.1 / 0.88 compiled (4.0 / 0.94 cold); small 6.4 / 0.002 against 0.06 / 0.010 compiled (0.89 cold); Ladybug 19.5 / 1.6 against 18.2 / 1.7 (the TypeScript path now). Both first calls pay the drawing's record-format table (formatDef) and, in a process with no collator yet, V8's first localeCompare (about 6 ms in Node): with the collator warmed, Ladybug's TypeScript first call is 13.9 against a 1.8 ms recompute. Left: non-ASCII resource names need ICU collation (the Ladybug and onoken names are CJK) | 1110 | 99 / 5 / 14 |
+| `resources` | 5 | rust, routed on the first build of a held drawing (op 1110 for a printable-ASCII name table; for the rest op 1121 lists the resources in record order, and TypeScript sorts them with localeCompare and completes the tiles, withTiles; 2026-12-15). Cold first call, fresh processes, ms TypeScript / routed / compiled: Ladybug 18.7 / 14.6 / 12.4; bedlam-v2 11.3 / 4.5 / 1.8; small 6.1 / 0.97 / 0.09. Warm calls stay as they were. vwxResourcesRoute.check.ts: 0 differ on 13 samples (8 with non-ASCII names). The numbers below this in the row are from before the 2026-12-15 routes. Drawings with another character (Ladybug and the onoken sample: Japanese names) are read in TypeScript at once: the module hands them back after reading every resource, and localeCompare beyond ASCII is not ported (1.6 ms lost on Ladybug before the gate). Real method, fresh processes, median of 3, first call / recompute: bedlam-v2 TypeScript 9.2 / 0.47 against 3.1 / 0.88 compiled (4.0 / 0.94 cold); small 6.4 / 0.002 against 0.06 / 0.010 compiled (0.89 cold); Ladybug 19.5 / 1.6 against 18.2 / 1.7 (the TypeScript path now). Both first calls pay the drawing's record-format table (formatDef) and, in a process with no collator yet, V8's first localeCompare (about 6 ms in Node): with the collator warmed, Ladybug's TypeScript first call is 13.9 against a 1.8 ms recompute. Left: non-ASCII resource names need ICU collation (the Ladybug and onoken names are CJK) | 1110 | 99 / 5 / 14 |
 | `textureShaders` | 6 | TypeScript only |  | 1 / 0 / 0 |
-| `textureUses` | 28 | TypeScript only |  | 1 / 1 / 0 |
-| `layerVizStyles` | 143 | TypeScript only |  | 1 / 0 / 0 |
+| `textureUses` | 28 | TypeScript only, measured 2026-12-15: first call 18.2 / 3.6 ms on Ladybug / bedlam-v2 (warm 4.6 / 0.79): every dictionary record is scanned per call. The largest first call on Ladybug; not ported this round. |  | 1 / 1 / 0 |
+| `layerVizStyles` | 143 | TypeScript only, measured 2026-12-15: 0.04 / 0.02 ms, with no data visualisation on the samples (not representative). Not ported. |  | 1 / 0 / 0 |
 | `hasPluginFormat` | 6 | TypeScript only |  | 28 / 2 / 0 |
 | `pluginName` | 38 | rust, not routed | 959 | 0 / 13 / 0 |
 | `viewportIds` | 18 | routed | 1106 | 8 / 0 / 3 |
 | `wall` | 10 | TypeScript only |  | 32 / 1 / 1 |
 | `slab` | 31 | TypeScript only |  | 2 / 0 / 1 |
-| `heliodon` | 27 | TypeScript only |  | 2 / 1 / 0 |
+| `heliodon` | 27 | TypeScript only, measured 2026-12-15: no heliodon object on the two samples (0.008 ms), so not representative. Not ported. |  | 2 / 1 / 0 |
 | `viewport` | 23 | rust, not routed | 1107 | 23 / 3 / 3 |
 | `objectTextures` | 8 | TypeScript only |  | 10 / 0 / 0 |
 | `texturePartChoices` | 9 | TypeScript only |  | 2 / 0 / 0 |
 | `texturePartOfFace` | 5 | TypeScript only |  | 4 / 0 / 0 |
 | `records` | 5 | TypeScript only |  | 147 / 6 / 3 |
 | `pluginNameOf` | 5 | TypeScript only |  | 1 / 1 / 0 |
-| `dataVizs` | 4 | TypeScript only |  | 1 / 0 / 0 |
+| `dataVizs` | 4 | TypeScript only, measured 2026-12-15: 0.008 / 0.007 ms. Keep. |  | 1 / 0 / 0 |
 | `pluginPath` | 7 | TypeScript only |  | 3 / 2 / 0 |
 | `pluginParts` | 5 | TypeScript only |  | 0 / 2 / 0 |
 | `heightsOf` | 15 | TypeScript only |  | 6 / 0 / 0 |
 | `profileOf` | 10 | TypeScript only |  | 2 / 0 / 0 |
-| `symbolRecords` | 6 | TypeScript only |  | 2 / 0 / 0 |
-| `recordsOf` | 12 | TypeScript only |  | 0 / 2 / 0 |
+| `symbolRecords` | 6 | TypeScript only, measured 2026-12-15: 0.05 ms (index 0 in the bench, so not representative). Not ported. |  | 2 / 0 / 0 |
+| `recordsOf` | 12 | TypeScript only, measured 2026-12-15: 0.05 / 0.03 ms (no record with children picked, so not representative). Not ported. |  | 0 / 2 / 0 |
 | `cameras` | 39 | TypeScript only, measured 2026-12-15: first call 7.2 ms on Ladybug (8.6 before the chunk walk), 2.7 bedlam-v2, 2.2 onoken; warm 0.00003 ms; no public sample has a camera. The first call pays the record-format table (formatDef, shared with resources and the plug-in test), not the walk (a bare pass over the records is 3.2 ms; the rest is formatDef). Callers are camera commands (edit.ts 2483 to 2564, floatingPanes). A Rust cameras(id) would build that table too; not ported: small and off the hot path |  | 17 / 5 / 0 |
-| `stories` | 23 | TypeScript only |  | 16 / 0 / 1 |
+| `stories` | 23 | TypeScript only, measured 2026-12-15: first call 7.6 / 2.8 ms on Ladybug / bedlam-v2 (warm 0.00004 / 0.00011). stories.rs already reads a story (readStory), so it is the nearest port. Not ported this round. |  | 16 / 0 / 1 |
 | `storyRec` | 4 | TypeScript only |  | 0 / 3 / 0 |
-| `recordFormats` | 12 | TypeScript only |  | 51 / 0 / 0 |
-| `recordFormatFields` | 8 | TypeScript only |  | 24 / 0 / 0 |
-| `formatDef` | 8 | TypeScript only |  | 0 / 15 / 0 |
+| `recordFormats` | 12 | rust, routed on the first build (op 1123: the plain record formats in record order; the localeCompare sort in TypeScript), 2026-12-15. Cold ms TypeScript / routed / compiled: Ladybug 14.3 / 8.4 / 8.3; bedlam-v2 9.1 / 7.0 / 6.7; small 0.27 / 0.31 / 0.10 (a tie within noise). Warm calls stay on the cached list. vwxResourcesRoute.check.ts: 0 differ. | 1123 | 51 / 0 / 0 |
+| `recordFormatFields` | 8 | TypeScript only, measured 2026-12-15: first call 0.30 / 0.36 ms (warm 0.003 / 0.009). Keep. |  | 24 / 0 / 0 |
+| `formatDef` | 8 | rust, routed per record format (op 1122: the module's table, one format looked up and kept per index; TypeScript builds the whole table only without the module's copy), 2026-12-15. Cold ms TypeScript / routed / compiled: Ladybug 4.9 / 0.62 / 0.09; bedlam-v2 1.9 / 0.55 / 0.05; small 0.20 / 0.55 / 0.05 (0.35 ms lost cold on the small file, closed by the warm-up that compiles 1122). vwxResourcesRoute.check.ts: 0 differ. | 1122 | 0 / 15 / 0 |
 | `model3dTree` | 4 | TypeScript only |  | 0 / 0 / 1 |
-| `lights3d` | 18 | TypeScript only |  | 9 / 2 / 3 |
+| `lights3d` | 18 | TypeScript only, measured 2026-12-15: first call 12.3 / 2.7 ms on Ladybug / bedlam-v2 (warm 0.00003). Not ported this round. |  | 9 / 2 / 3 |
 
 **Held drawing: the export warm-up and save (2026-12-15, opt-held-doc-2).** In headless Chromium on the Ladybug sample (51.4 MB, 147,423 records; gap table in helddoc2/gap.txt, the scratch folder), the export dialogs' warm-up costs 28 ms for PDF (the object index 18 of it, the writer on the first call) and 78 ms for DXF (stop 1 6, the index 18, the 3D walk 51 to 54). Repeat calls take 0.5 ms and 9 ms. The TypeScript glue is under 1 ms of either: the rest is the module's first call of that code (Liftoff code running one long walk, lazy compilation of its functions; with lazy compilation off the walk is 37 ms, with TurboFan only 318). So the warm-up is unchanged in this slice. Save and the recovery copy write the file from the module's own copy of the records instead (op 707, writeHeld, behind Model.toBytes when the mirror is in step with the records): the 51 MB record stream is no longer joined in TypeScript and copied across (52 ms of encoding and 17 ms of copy in the recovery copy). Chromium, File > Save after one edit (Select All, Lock), 5 fresh pages, medians: 140 ms before, 124 ms after (the compression of 51 MB, about 100 ms in the module, is what remains). vwxWriteHeldWasm.check.ts: the held write is byte-equal to writeContainer(joinRecords(recs)) on 14 public drawings and on a blank drawing after an edit.
 
