@@ -382,14 +382,26 @@ fn read_mtl(text: &str, mats: &mut Mats, skips: &mut Vec<(&'static str, f64)>) {
     }
 }
 
-/// A bucket: one group's faces of one material and one texture (-1 for none), the part they make.
+/// A bucket: one group's faces of one material and one texture (-1 for none), the part they make. Its faces are held flat
+/// as format's flatFaces.ts holds a part's: every corner's x, y, z one face after another in `xyz`, where each face
+/// starts in `starts` (the last entry, the end, is added when the part is built).
 struct Bucket {
     group: String,
     material: String,
     texture: i64,
     raw_color: Option<[f64; 3]>,
-    faces: Vec<Vec<f64>>,
-    uvs: Option<Vec<Vec<f64>>>,
+    xyz: Vec<f64>,
+    starts: Vec<u32>,
+    /// a textured bucket's places: (u, v) at each corner, so they follow the corners (two numbers a corner)
+    uvs: Option<Vec<f64>>,
+}
+
+impl Bucket {
+    /// Starts a face and gives its corners (x, y, z triples).
+    fn push_face(&mut self, corners: &[f64]) {
+        self.starts.push(self.xyz.len() as u32);
+        self.xyz.extend_from_slice(corners);
+    }
 }
 
 struct Texture {
@@ -577,7 +589,7 @@ impl<'a> Reader<'a> {
         }
         let i = self.buckets.len();
         let uvs = if texture >= 0 { Some(Vec::new()) } else { None };
-        self.buckets.push(Bucket { group, material, texture, raw_color: raw, faces: Vec::new(), uvs });
+        self.buckets.push(Bucket { group, material, texture, raw_color: raw, xyz: Vec::new(), starts: Vec::new(), uvs });
         self.bucket_index.insert(key, i);
         i
     }
@@ -647,7 +659,9 @@ impl<'a> Reader<'a> {
                 Some(c) => c,
                 None => surfaces::triangles(&grid),
             };
-            self.buckets[b].faces.extend(tris);
+            for t in &tris {
+                self.buckets[b].push_face(t);
+            }
         }
         self.groups = Vec::new();
         self.knots = Vec::new();
@@ -721,9 +735,9 @@ impl<'a> Reader<'a> {
         let raw = self.raw_colors[first];
         let bi = self.face_bucket(tex, raw);
         let b = &mut self.buckets[bi];
-        b.faces.push(corners);
+        b.push_face(&corners);
         if let Some(u) = b.uvs.as_mut() {
-            u.push(uv);
+            u.extend_from_slice(&uv);
         }
     }
 
@@ -935,14 +949,19 @@ impl<'a> Reader<'a> {
                 None => None,
             };
             let opacity = mat.and_then(|m| m.opacity).filter(|&o| o < 1.0);
+            // the faces flat, as flatPart leaves them: xyz, then starts with the part's length last; the places (when
+            // textured) follow the corners, so they need no uvStarts
+            let mut starts = b.starts;
+            starts.push(b.xyz.len() as u32);
             let mut o = Obj::new()
                 .set("name", name)
-                .set("faces", Value::Arr(b.faces.into_iter().map(Value::Nums).collect()))
+                .set("xyz", Value::F64s(b.xyz))
+                .set("starts", Value::U32s(starts))
                 .set_opt("color", color.map(|c| Value::Obj(Obj::new().set("r", c[0]).set("g", c[1]).set("b", c[2]).0)))
                 .set_opt("opacity", opacity);
             if b.texture >= 0 {
                 if let Some(uvs) = b.uvs {
-                    o = o.set("texture", b.texture as f64).set("uvs", Value::Arr(uvs.into_iter().map(Value::Nums).collect()));
+                    o = o.set("texture", b.texture as f64).set("uvs", Value::F64s(uvs));
                 }
             }
             parts.push(Value::Obj(o.0));
