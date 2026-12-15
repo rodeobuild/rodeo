@@ -4,6 +4,7 @@
 //! `parse_usd` gives the same value to Rust programs.
 
 pub mod crate_file;
+mod flat;
 pub mod curves;
 pub mod layer;
 pub mod lval;
