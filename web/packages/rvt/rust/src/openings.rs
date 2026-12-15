@@ -77,6 +77,31 @@ fn string_of(u: &[u16]) -> String {
     String::from_utf16_lossy(u)
 }
 
+/// Number(s) of a run of UTF-16 units: an ASCII run of up to 64 units goes through a stack buffer (no String), anything else
+/// through string_of. The same js::to_number either way.
+fn num_of_units(u: &[u16]) -> f64 {
+    // an integer of up to 15 digits, with an optional minus: exact in a double, so Number() gives the same value
+    // (-0 for "-0", as Number does)
+    let (neg, digits) = match u.first() {
+        Some(&c) if c == b'-' as u16 => (true, &u[1..]),
+        _ => (false, u),
+    };
+    if !digits.is_empty() && digits.len() <= 15 && digits.iter().all(|&c| is_digit(c)) {
+        let n = digits.iter().fold(0u64, |acc, &c| acc * 10 + (c - b'0' as u16) as u64) as f64;
+        return if neg { -n } else { n };
+    }
+    let mut buf = [0u8; 64];
+    if u.len() <= buf.len() && u.iter().all(|&c| c < 128) {
+        for (k, &c) in u.iter().enumerate() {
+            buf[k] = c as u8;
+        }
+        if let Ok(s) = std::str::from_utf8(&buf[..u.len()]) {
+            return js::to_number(s);
+        }
+    }
+    js::to_number(&string_of(u))
+}
+
 /// argList: the arguments from `i`, the list inside parentheses when `nested` (its opening one is passed over first).
 fn arg_list(s: &[u16], i: &mut usize, nested: bool) -> Result<Vec<Arg>, String> {
     let mut out = Vec::new();
@@ -142,7 +167,7 @@ fn arg_value(s: &[u16], i: &mut usize) -> Result<Arg, String> {
             return Err("STEP reference not read".into());
         }
         *i = end;
-        return Ok(Arg::Ref(js::to_number(&string_of(&s[start..end]))));
+        return Ok(Arg::Ref(num_of_units(&s[start..end])));
     }
     if c == Some(b'.' as u16) {
         let end = (*i + 1..s.len()).find(|&k| s[k] == b'.' as u16).ok_or_else(|| "STEP enumeration not closed".to_string())?;
@@ -156,7 +181,7 @@ fn arg_value(s: &[u16], i: &mut usize) -> Result<Arg, String> {
         end += 1;
     }
     if end > *i {
-        let v = js::to_number(&string_of(&s[*i..end]));
+        let v = num_of_units(&s[*i..end]);
         *i = end;
         return Ok(Arg::Num(v));
     }
@@ -188,7 +213,7 @@ fn parse_line(line: &[u16]) -> Option<(f64, Entity)> {
     if i == 1 || line.get(i) != Some(&(b'=' as u16)) {
         return None;
     }
-    let id = js::to_number(&string_of(&line[1..i]));
+    let id = num_of_units(&line[1..i]);
     i += 1;
     let ts = i;
     while i < line.len() && is_type_char(line[i]) {
