@@ -388,6 +388,7 @@ export function wasmSlot(): WasmSlot {
     if (len > 0) {
       const u8 = viewOf(r, buffer);
       const tag = u8[at];
+      if (len === 1 && tag <= 3) return tag === 0 ? undefined : tag === 1 ? null : tag === 3;
       if (tag === 4 && len === 9) return dataOf(r, buffer).getFloat64(at + 1, true);
       if (tag === 17 && len === 5) return dataOf(r, buffer).getInt32(at + 1, true);
       if (tag === 5 && len >= 5) {
@@ -919,24 +920,10 @@ function textOf(b: Uint8Array, at: number, n: number): string {
     }
     return s;
   }
-  if (n < LONG_ASCII) {
-    // one flat string from the reused units (apply on a typed array made a copy of it as arguments: 114 ns for 22 units,
-    // 82 now, against 60 for a string of eight-unit pieces, which is made of cons strings and so held more)
-    for (let i = 0; i < n; i++) {
-      const c = b[at + i]!;
-      if (c >= 0x80) return decoder.decode(b.subarray(at, at + n));
-      UNITS[i] = c;
-    }
-    UNITS.length = n;
-    return String.fromCharCode.apply(null, UNITS);
-  }
+  // from 13 on a flat string by TextDecoder: about 60 ns for 13 to 32 bytes (2026-12-15, Node), against 82 to 106 for
+  // the units through fromCharCode's apply, and the decoder's string is flat as the apply's is (not pieces, which held more)
   return decoder.decode(b.subarray(at, at + n));
 }
-
-/** The units of a text being made by textOf (reused: textOf is not reentrant). */
-const UNITS: number[] = [];
-/** From this many bytes a text is decoded by TextDecoder (from 48 on, as fast as the units written out, which it holds). */
-const LONG_ASCII = 48;
 
 /** One shape (key list) of the objects a decode reads: tags 18 and 19 in value.rs's header. */
 interface Shape {
