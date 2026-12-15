@@ -176,11 +176,15 @@ check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two m
     counts.patched = 0;
     t.setObjectName(top[2].id, "Second name");
     t.setObjectName(top[5].id, "Other name");
+    t.setObjectName(top[8].id, "First of an unnamed object");
     const got = t.doc.object(top[2].id)?.name;
     const { whole: wholes, patched } = counts;
-    check(got === "Second name" && t.doc.object(top[5].id)?.name === "Other name", "an object renamed twice: both read their new names");
-    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "rename-again.vwx").doc), "an object renamed twice: reads as the file reopened");
-    check(wholes === 0 && patched >= 1, `an object renamed twice: the index patched (${patched}), not built whole (${wholes})`);
+    check(got === "Second name" && t.doc.object(top[5].id)?.name === "Other name" && t.doc.object(top[8].id)?.name === "First of an unnamed object", "an object renamed twice, and one named for the first time: each reads its new name");
+    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "rename-again.vwx").doc), "an object renamed twice, and one named for the first time: reads as the file reopened");
+    const reopened = openVwx(t.doc.toBytes(), "rename-keys.vwx").doc.object(top[8].id) as unknown as Record<string, unknown>;
+    const now = t.doc.object(top[8].id) as unknown as Record<string, unknown>;
+    check(json(Object.keys(now)) === json(Object.keys(reopened)), "a first name: the object's keys come in the order the file reopened gives");
+    check(wholes === 0 && patched >= 1, `an object renamed twice, and one named for the first time: the index patched (${patched}), not built whole (${wholes})`);
   } finally {
     proto.whole = whole;
     proto.patch = patch;

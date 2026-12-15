@@ -157,21 +157,73 @@ export class ObjectIndex {
   }
 
   /**
-   * The objects read the renamed names (`renamed`) into their `name`, in place: each object keeps its place in the
-   * layers and its key order, as its name was there already. Null (built whole) when an object has no name now, or
-   * had none before.
+   * The objects read the renamed names (`renamed`) into their `name`. An object that had a name is changed in place, and
+   * keeps its key order. An object with no name yet gets a new key, so it is built afresh (a copy with `name` after
+   * `className`, where info_ sets it) and put in the old one's place in every structure that holds it. Null (built whole)
+   * when an object has no name now, or has no className to put it after.
    */
   private patchNames(prev: Built, src: IndexSource, map: ReadonlyMap<number, string>, renamed: ReadonlySet<number>): Built | null {
     const todo: [ObjectInfo, string][] = [];
+    const fresh: [string, ObjectInfo, string][] = [];
     for (const [id, rec] of prev.idx.recs) {
       if (!renamed.has(rec.nameIndex)) continue;
       const info = prev.idx.objects.get(id);
       const name = map.get(rec.nameIndex);
-      if (!info || !name || !("name" in info)) return null;
-      todo.push([info, name]);
+      if (!info || !name) return null;
+      if ("name" in info) todo.push([info, name]);
+      else if ("className" in info) fresh.push([id, info, name]);
+      else return null;
     }
     for (const [info, name] of todo) info.name = name;
+    for (const [id, old, name] of fresh) {
+      const next: Record<string, unknown> = {};
+      for (const k of Object.keys(old)) {
+        next[k] = (old as unknown as Record<string, unknown>)[k];
+        if (k === "className") next.name = name;
+      }
+      this.replaceInfo(prev, id, old, next as unknown as ObjectInfo);
+    }
     return { recs: src.recs, header: src.header, context: src.context, idx: prev.idx, layers: prev.layers };
+  }
+
+  /**
+   * Whether the name table changed only by creating names (what a first name does: a new entry, which no object read
+   * before, and none of the top-level records' or classes' names), so a change to the records of one object may come
+   * with it.
+   */
+  private onlyNewNames(src: IndexSource): boolean {
+    if (!src.names || !this.namesSeen) return false;
+    const renamed = renamedBetween(this.namesSeen, src.names.map);
+    if (renamed.size === 0 || renamedFixed(renamed, src.names.fixed)) return false;
+    for (const k of renamed) if (this.namesSeen.has(k)) return false;
+    return true;
+  }
+
+  /**
+   * `next` takes the place of `old` (object `id`) in the by-id map, in its layer's list and shown list (and the
+   * layer's entry in byLayer, when that is another array), and keeps what was known of `old` by identity: unlisted,
+   * its parts' classes and its duplicate record.
+   */
+  private replaceInfo(prev: Built, id: string, old: ObjectInfo, next: ObjectInfo): void {
+    const { objects, byLayer } = prev.idx;
+    objects.set(id, next);
+    const arrays = new Set<ObjectInfo[]>();
+    const layer = prev.layers.find((l) => l.id === old.layerId);
+    if (layer) {
+      arrays.add(layer.list);
+      arrays.add(layer.shown);
+    }
+    const shown = byLayer.get(old.layerId);
+    if (shown) arrays.add(shown);
+    for (const list of arrays) {
+      const at = list.indexOf(old);
+      if (at >= 0) list[at] = next;
+    }
+    if (this.unlisted.has(old)) this.unlisted.add(next);
+    const pairs = this.partClasses.get(old);
+    if (pairs) this.partClasses.set(next, pairs);
+    const rec = this.dupRecs.get(old);
+    if (rec) this.dupRecs.set(next, rec);
   }
 
   private whole(src: IndexSource): Built {
@@ -268,7 +320,7 @@ export class ObjectIndex {
         }
       }
       // no one layer holds the whole change (reads since the last build spanned two layers): each layer it reaches is patched alone
-      if (at < 0) return this.patchAcross(prev, src, s, eb, ea);
+      if (at < 0) return this.patchAcross(prev, src, s, eb, ea, this.onlyNewNames(src));
       // a layer held inside another (a viewport's annotations open on their sheet) is indexed whole after a change in it
       for (let k = 0; k < prev.layers.length; k++) {
         const p = prev.layers[k];
@@ -311,7 +363,7 @@ export class ObjectIndex {
    * the change inside it (patchChanged); the layers wholly before or after it keep their lists, moved
    * along as in patch. Null when it must be built whole.
    */
-  private patchAcross(prev: Built, src: IndexSource, s: number, eb: number, ea: number): Built | null {
+  private patchAcross(prev: Built, src: IndexSource, s: number, eb: number, ea: number, newNames: boolean): Built | null {
     const before = prev.recs;
     const after = src.recs;
     // a layer held inside another is built whole, as in patch
@@ -329,7 +381,7 @@ export class ObjectIndex {
     // the records outside the layers that the span reaches unchanged, the very same records: a name, a class or any
     // record between the layers is read by objects of every layer, so a change to one is built whole (as patch builds
     // whole a change outside one layer)
-    if (!gapsKept(prev.layers, src.layers.map((l) => ({ start: l.rec.index, end: lastOf(l.rec) })), before, after, s, eb, ea)) return null;
+    if (!gapsKept(prev.layers, src.layers.map((l) => ({ start: l.rec.index, end: lastOf(l.rec) })), before, after, s, eb, ea, newNames)) return null;
     const idx: Index = { byLayer: new Map(), objects: prev.idx.objects, recs: prev.idx.recs, classCounts: prev.idx.classCounts };
     const recheck = new Set<string>();
     const layers: Layer[] = [];
@@ -562,6 +614,7 @@ function gapsKept(
   s: number,
   eb: number,
   ea: number,
+  newNames: boolean,
 ): boolean {
   if (was.length !== now.length) return false;
   const order = was.map((_, k) => k).sort((a, b) => was[a].start - was[b].start);
@@ -575,7 +628,12 @@ function gapsKept(
     const reached = (b0 < eb && s < b1) || (a0 < ea && s < a1);
     if (!reached) continue;
     if (b1 - b0 !== a1 - a0) return false;
-    for (let i = 0; i < b1 - b0; i++) if (before[b0 + i] !== after[a0 + i]) return false;
+    for (let i = 0; i < b1 - b0; i++) {
+      const b = before[b0 + i];
+      const a = after[a0 + i];
+      // the name table may differ where names were created (onlyNewNames): no object read one before
+      if (b !== a && !(newNames && b.type === NAME_TABLE && a.type === NAME_TABLE)) return false;
+    }
   }
   return true;
 }
