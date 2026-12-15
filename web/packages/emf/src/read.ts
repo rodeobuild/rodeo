@@ -13,7 +13,7 @@
 import type { Pt } from "@rodeo.build/vwx/types";
 import { helveticaWidth } from "@rodeo.build/vwx/helvetica";
 import type { PdfColor, PdfPage, PdfPath, PdfPicture, PdfSubpath, PdfText } from "@rodeo.build/pdf/read";
-import { type Rgb, type SrcRect, maskAlpha, pngRgb, readDib } from "@rodeo.build/codecs";
+import { type Rgb, type SrcRect, darkMaskAlpha, keyedMaskAlpha, pngRgb, readDib } from "@rodeo.build/codecs";
 import { PlusPlayer, plusOnlyFile } from "./emfPlus.ts";
 import { type ClipOp, type Region, clipFill, clipStroke, combine, moveRegion, pathRegion, rectRegion, rectsRegion, regionBox } from "./emfClip.ts";
 import { pictureShow } from "@rodeo.build/vwx/pictureFit";
@@ -1223,7 +1223,7 @@ export class Player {
       return;
     }
     if (rop === SRCPAINT) {
-      if (mask && Player.sameBox(mask.dest, dest)) this.placePicture(dest, px, maskAlpha(mask.px, px.width, px.height, dark));
+      if (mask && Player.sameBox(mask.dest, dest)) this.placePicture(dest, px, darkMaskAlpha(mask.px, px.width, px.height));
       else this.skip("bitmap raster operations");
       return;
     }
@@ -1255,7 +1255,7 @@ export class Player {
       this.skip(`bitmaps not read: ${m}`);
       return;
     }
-    this.placePicture(dest, px, maskAlpha(m, px.width, px.height, dark));
+    this.placePicture(dest, px, darkMaskAlpha(m, px.width, px.height));
   }
 
   /** TransparentBlt: the picture drawn into `dest`, with the pixels of the colour `key` (a COLORREF) see-through. */
@@ -1270,7 +1270,7 @@ export class Player {
       return;
     }
     const [kr, kg, kb] = [key & 0xff, (key >>> 8) & 0xff, (key >>> 16) & 0xff];
-    this.placePicture(dest, px, maskAlpha(px, px.width, px.height, (r, g, b) => r !== kr || g !== kg || b !== kb));
+    this.placePicture(dest, px, keyedMaskAlpha(px, px.width, px.height, [kr, kg, kb]));
   }
 
   /** OffsetWindowOrg and OffsetViewportOrg: the origin moved by a logical offset. */
@@ -1415,11 +1415,6 @@ function rgbaOf(px: Rgb, alpha?: Uint8Array): Uint8Array {
     out[4 * i + 3] = alpha ? alpha[i] : 255;
   }
   return out;
-}
-
-/** A pixel is dark (opaque in a mask): its channels' mean is under half. */
-function dark(r: number, g: number, b: number): boolean {
-  return r + g + b < 384;
 }
 
 /** A gradient's vertex: a logical point and its colour. */

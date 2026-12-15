@@ -669,6 +669,23 @@ for (const line of timed) console.log(line);
   ok = ok && same2(routed.encodeBmp(px, 96), encodeBmp(px, 96)) && same2(routed.encodeBmp(big, 96), encodeBmp(big, 96));
   ok = ok && same2(routed.encodeTiff(px, { alpha: false, gray: true, dpi: 72 }), encodeTiff(px, { alpha: false, gray: true, dpi: 72 }));
   ok = ok && same2(routed.encodeTiff(big, { alpha: true, gray: false, dpi: 300 }), encodeTiff(big, { alpha: true, gray: false, dpi: 300 }));
+  // the routed masks (index.ts): from 128 x 128 pixels once op 1102 is warm, the TypeScript below that; both predicates, sizes up and down
+  wasm.warmHere();
+  check(wasm.warm(1102), "op 1102 is warm after warmHere, so the routed masks reach the module");
+  const maskIn: Rgb = { width: 97, height: 61, rgb: randBytes(97 * 61 * 3) };
+  const darkIn = (r: number, g: number, b: number): boolean => r + g + b < 384;
+  for (const [w, h] of [
+    [128, 128],
+    [300, 200],
+    [17, 1000],
+    [61, 97],
+    [5, 3],
+  ] as const) {
+    const kc: [number, number, number] = [(w * 7) & 255, (h * 3) & 255, 99];
+    const keyIn = (r: number, g: number, b: number): boolean => r !== kc[0] || g !== kc[1] || b !== kc[2];
+    ok = ok && same2(routed.darkMaskAlpha(maskIn, w, h), maskAlpha(maskIn, w, h, darkIn));
+    ok = ok && same2(routed.keyedMaskAlpha(maskIn, w, h, kc), maskAlpha(maskIn, w, h, keyIn));
+  }
   const tsCopy = big.data.slice();
   recolor(tsCopy, "bw");
   const viaIndex = big.data.slice();
@@ -692,6 +709,9 @@ check(!wasm.inUse(), "with wasm.use(null), no module is in use");
   ok = ok && same2(routed.pngRgb(4, 3, rgb), pngRgb(4, 3, rgb)) && same2(routed.pngRgb(64, 64, pngIn), pngRgb(64, 64, pngIn));
   ok = ok && same2(routed.encodeBmp(px, 96), encodeBmp(px, 96));
   ok = ok && same2(routed.encodeTiff(px, { alpha: true, gray: false, dpi: 72 }), encodeTiff(px, { alpha: true, gray: false, dpi: 72 }));
+  const maskNo: Rgb = { width: 70, height: 40, rgb: randBytes(70 * 40 * 3) };
+  ok = ok && same2(routed.darkMaskAlpha(maskNo, 70, 40), maskAlpha(maskNo, 70, 40, (r, g, b) => r + g + b < 384));
+  ok = ok && same2(routed.keyedMaskAlpha(maskNo, 70, 40, [1, 2, 3]), maskAlpha(maskNo, 70, 40, (r, g, b) => r !== 1 || g !== 2 || b !== 3));
   check(ok, "with wasm.use(null), index.ts's JPEG, DIB and TIFF/BMP functions give the TypeScript's values");
   const broke = run(() => routed.decodeJpeg(new Uint8Array([1, 2, 3])));
   const want = run(() => decodeJpeg(new Uint8Array([1, 2, 3])));

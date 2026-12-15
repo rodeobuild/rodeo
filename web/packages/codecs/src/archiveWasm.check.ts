@@ -737,6 +737,14 @@ const unzipTimes: [string, number, number, number][] = [];
   const big = [emoji, emoji, "tail"];
   cmp("joinParts (pieces)", () => wasm.strict(1300, [big, "\n"]), () => joinParts(big, "\n"), () => "three lines, 36 M UTF-16 units");
   report("joinParts (pieces)", "joinParts past the piece size (24 M UTF-16 units, in two pieces)");
+
+  // the routed joinParts (index.ts): from 30,000 lines once op 1300 is warm; below that the TypeScript answers
+  wasm.warmHere();
+  check(wasm.warm(1300), "op 1300 is warm after warmHere, so the routed joinParts reaches the module");
+  const many = Array.from({ length: 30000 + int(500) }, (_, i) => `line ${i} ${randString(false)}`);
+  check(differ(routed.joinParts(many), joinParts(many)) === "", `routed joinParts of ${many.length} lines gives the TypeScript's pieces`);
+  const few = many.slice(0, 500);
+  check(differ(routed.joinParts(few, "\r\n"), joinParts(few, "\r\n")) === "", "routed joinParts of 500 lines gives the TypeScript's pieces");
 }
 
 // ---- a 50 MB zipFiles, timed ----------------------------------------------------------------------------------------
