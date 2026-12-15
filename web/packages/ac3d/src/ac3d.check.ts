@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readAc3d } from "./read.ts";
 import type { MeshModel } from "@rodeo.build/format";
+import { faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -17,12 +18,12 @@ function check(ok: boolean, what: string): void {
 }
 const near = (a: number, b: number, tol = 1e-5) => Math.abs(a - b) <= tol;
 const enc = (s: string) => new TextEncoder().encode(s);
-const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + p.faces.length, 0);
+const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + faceCount(p), 0);
 function bounds(r: MeshModel): [number, number][] {
   return [0, 1, 2].map((ax) => {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const p of r.parts) for (const f of p.faces) for (let i = ax; i < f.length; i += 3) {
+    for (const p of r.parts) for (const f of facesOf(p)) for (let i = ax; i < f.length; i += 3) {
       lo = Math.min(lo, f[i]!);
       hi = Math.max(hi, f[i]!);
     }
@@ -72,7 +73,7 @@ check(triCount(acc) === 1 && !acc.skipped.line, "SURF 0x14 is read as a polygon"
 const png = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 0]);
 const tex = readAc3d(enc(`${header}OBJECT poly\ntexture "maps/earth.png"\ntexrep 2 3\nnumvert 3\n0 0 0\n1 0 0\n0 1 0\nnumsurf 1\nSURF 0x10\nmat 0\nrefs 3\n0 0 0\n1 0.5 0.25\n2 0 1\nkids 0\n`), "tex", new Map([["elsewhere/earth.png", png]]));
 check(tex.textures?.length === 1 && tex.parts[0]!.texture === 0, "texture: found by base name, placed on the part");
-check(tex.parts[0]!.uvs?.[0]?.[2] === 1 && tex.parts[0]!.uvs?.[0]?.[3] === 0.75, "texture: corner 1 uv (0.5, 0.25) times texrep (2, 3)");
+check(uvsOfPart(tex.parts[0]!)?.[0]?.[2] === 1 && uvsOfPart(tex.parts[0]!)?.[0]?.[3] === 0.75, "texture: corner 1 uv (0.5, 0.25) times texrep (2, 3)");
 const missing = readAc3d(enc(`${header}OBJECT poly\ntexture "gone.png"\nnumvert 3\n0 0 0\n1 0 0\n0 1 0\nnumsurf 1\nSURF 0x10\nmat 0\nrefs 3\n0 0 0\n1 0 0\n2 0 0\nkids 0\n`), "missing");
 check(missing.parts[0]!.texture === undefined && (missing.warnings ?? []).length === 1, "texture not picked: part drawn plain, one warning");
 

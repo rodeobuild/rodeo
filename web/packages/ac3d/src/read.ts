@@ -19,7 +19,7 @@
 // AC3D is y up. It has no units, so `frame` is left unset: the program reading it takes its default for a file that does not say.
 // The points are not turned or mirrored.
 
-import { baseKey, decodeText, triangulate, type MeshModel, type MeshPart, type MeshTexture, type Point3 as Pt } from "@rodeo.build/format";
+import { baseKey, decodeText, triangulate, type MeshModel, type MeshPart, type MeshPartDraft, type MeshTexture, type Point3 as Pt, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 type Vec = [number, number, number];
@@ -263,7 +263,7 @@ export function readAc3d(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
     const xf = compose(parent, { m: o.rot, t: o.loc });
     if (o.type === "light") skipped.light = (skipped.light ?? 0) + 1;
     if (o.type === "poly") {
-      const buckets = new Map<string, { part: MeshPart; mat: number; texture?: number }>();
+      const buckets = new Map<string, { part: MeshPartDraft; mat: number; texture?: number }>();
       for (const s of o.surfs) {
         if (surfaceKind(s.flags) === "line") {
           skipped.line = (skipped.line ?? 0) + 1;
@@ -278,7 +278,7 @@ export function readAc3d(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
         let b = buckets.get(key);
         if (!b) {
           const mat = materials[s.mat];
-          const part: MeshPart = { name: o.name || name, faces: [] };
+          const part: MeshPartDraft = { name: o.name || name, faces: [] };
           if (mat) part.color = { r: mat.rgb[0], g: mat.rgb[1], b: mat.rgb[2] };
           if (mat && mat.trans > 0) part.opacity = 1 - mat.trans;
           if (texture !== undefined) {
@@ -305,7 +305,7 @@ export function readAc3d(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
           }
         }
       }
-      for (const b of buckets.values()) if (b.part.faces.length) parts.push(b.part);
+      for (const b of buckets.values()) if (b.part.faces.length) parts.push(flatPart(b.part));
     }
     for (const k of o.kids) walk(k, xf);
   };
