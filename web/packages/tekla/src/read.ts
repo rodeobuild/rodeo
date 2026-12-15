@@ -19,6 +19,7 @@ import { TEKLA_895_FIELDS, TEKLA_895_TABLES } from "./tekla-schema.ts";
 import { teklaSection, earClip, plateThickness, contourOutline, type TeklaSection } from "./tekla-profile.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
+import { flatFaces } from "@rodeo.build/format";
 
 /**
  * The Tekla release each internal format was seen in: 7.82 from the install paths in two public models, 8.95 from
@@ -294,7 +295,7 @@ export function readTekla(bytes: Uint8Array, _name: string): MeshFile {
       if (!pts || !t || t > 1000) { count("unread contour plate"); continue; }
       parts.push({
         name: `${attr.name || "plate"} ${attr.profile}`.trim(),
-        faces: plateFaces(origin, frame[0], frame[1], pts, t),
+        ...flatFaces(plateFaces(origin, frame[0], frame[1], pts, t)),
         tag: `Tekla class ${attr.cls}`,
       });
       continue;
@@ -314,7 +315,7 @@ export function readTekla(bytes: Uint8Array, _name: string): MeshFile {
     const faces = sweepSection(origin, frame[0], frame[1], len, section);
     parts.push({
       name: `${attr.name || "member"} ${attr.profile}`.trim(),
-      faces,
+      ...flatFaces(faces),
       tag: `Tekla class ${attr.cls}`,
     });
   }
