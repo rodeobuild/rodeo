@@ -1186,12 +1186,12 @@ Top 15 TypeScript hot spots, ranked by self time summed over the flows that reac
 | 6 | plainMeshRecords | vwx/src/meshPlace.ts:144 | 53 | 3DM, IFC, SKP | port with face (one call per mesh, no per-face objects) |
 | 7 | visit | vwx/src/model.ts:1797 | 51 | DWG, IFC, open, SKP | rust model_tree.rs and model_index.rs exist; route the traversal |
 | 8 | objectIndex (anon) | vwx/src/objectIndex.ts:102 | 50 | DWG, IFC, open | rust model_index.rs; route the index build |
-| 9 | lengthen | vwx/src/legacy.ts:376 | 50 | open | rust legacy_*.rs exists; route the pre-2018 record conversion |
+| 9 | lengthen | vwx/src/legacy.ts:376 | 50 | open | Stays TypeScript (2026-12-15): its time is the owned copy each record needs (Rec data owns its bytes, as splitRecords and the stream's carver give them); without the BigInt size write it was noise (Ladybug 2018, 147,423 records, stream 92 to 104 ms either way). Routing readContainerStream's older branch to op 49 (container.rs, which converts them already) and cutting its answer into owned records: 105 against 109 ms first, 90 against 106 warm, and the records held twice at the peak, so not done for a file opened once |
 | 10 | splicedRecs | vwx/src/model.ts:1383 | 44 | 4 flows | port; flat splice on a Vec of records (no Rust name match) |
 | 11 | previewPngs | src/app/resourcePreview.ts:23 | 44 | SKP | editor TS, canvas toDataURL; batch the previews off the first draw, or render them in a worker |
 | 12 | info_ | vwx/src/model.ts:1916 | 41 | five flows | port or cache per object in the held model |
 | 13 | params (anon) | vwx/src/params.ts:275 | 36 | IFC | port with readValues and checkFieldName |
-| 14 | uuidString | vwx/src/records.ts:67 | 36 | four flows | flat answer: one batch of uuids per call; no Rust counterpart by name |
+| 14 | uuidString | vwx/src/records.ts:67 | 36 | four flows | Done in TypeScript (2026-12-15): a table of hex pairs, and Rec.guid reads its GUID in place (guidAt: no swapped copy, no toString per byte): 200,000 ids 79 to 14 ms in Node (54 against 121 used as Map keys); Ladybug 2018 open and every layer's objects 216 to 192 ms warm, 228 to 216 first, the same ids. A call into the module per id would cost more than the whole TypeScript |
 | 15 | readValues | vwx/src/params.ts:124 | 32 | IFC | rust params.rs exists (3 refs); route the read through it |
 
 Also high: codecs byte helpers in web/packages/codecs/src/bytes.ts (scratch, concat, encodeUtf16, u32: 16 to 30 ms each) on the import flows. The lever is a flat Rust copy-in. A Rust op for each row was only checked by name in vwx/rust/src. Routing was not checked, so "route" means "a Rust file exists", not "it is used".
