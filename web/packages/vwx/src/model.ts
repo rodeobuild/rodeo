@@ -746,6 +746,12 @@ const FORMAT_DEF_OP = 1122;
 /** model_resources_list.rs's recordFormats before its sort (1123): the plain record formats of the held drawing, in record order. */
 const RECORD_FORMATS_OP = 1123;
 const LINE_TYPES_OP = 1104;
+/** held_reads.rs: textureUses(index) (1124), stories (1125), symbolDefs sorted as localeCompare sorts printable ASCII names (1126)
+ * and in record order for the TypeScript to sort (1127). */
+const TEXTURE_USES_OP = 1124;
+const STORIES_OP = 1125;
+const SYMBOL_DEFS_ASCII_OP = 1126;
+const SYMBOL_DEFS_OP = 1127;
 const VIEWPORTS_OP = 1100;
 const VIEWPORT_STYLES_OP = 1101;
 /** model_gather.rs's holdsParts (1108): whether any record of a held drawing holds a part still in its file. */
@@ -2269,6 +2275,14 @@ export class Model implements VwxDocument {
     if (this.symbolsAt !== turnStepsGeneration()) this.symbolList = null;
     this.symbolsAt = turnStepsGeneration();
     if (!this.symbolList) {
+      // the module's list on a held drawing (held_reads.rs): sorted there when every name is printable ASCII, else in record
+      // order and sorted here with localeCompare, as below
+      const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
+      const held = this.heldFirst(ascii ? SYMBOL_DEFS_ASCII_OP : SYMBOL_DEFS_OP, (id) => [id]) as SymbolInfo[] | null;
+      if (held) {
+        this.symbolList = ascii ? held : held.sort((a, b) => a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
+        return this.symbolList.map((d) => ({ ...d, ...(d.folders ? { folders: [...d.folders] } : {}), bbox: d.bbox && { ...d.bbox } }));
+      }
       const out: SymbolInfo[] = [];
       for (const [index, r] of this.symbols) {
         let bbox: BBox | null = null;
@@ -2812,6 +2826,8 @@ export class Model implements VwxDocument {
   }
 
   textureUses(index: number): { objects: number; classes: number } {
+    const held = this.heldFirst(TEXTURE_USES_OP, (id) => [id, index]) as { objects: number; classes: number } | null;
+    if (held) return held;
     let objects = 0;
     for (const r of this.recChunks) {
       if (isTextureDict(r) && readTextureParts(r.data, r.parent?.type ?? -1).some((p) => p.texture === index)) objects++;
@@ -3267,6 +3283,11 @@ export class Model implements VwxDocument {
   }
 
   stories(): StoryInfo[] {
+    if (!this.storyList) {
+      // the module's list on a held drawing (held_reads.rs, 1125): the same list, sorted by elevation there
+      const held = this.heldFirst(STORIES_OP, (id) => [id]) as StoryInfo[] | null;
+      if (held) this.storyList = held;
+    }
     if (!this.storyList) {
       const out: StoryInfo[] = [];
       for (const r of this.recChunks) {

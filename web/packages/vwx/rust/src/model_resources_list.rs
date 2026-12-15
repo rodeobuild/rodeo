@@ -90,13 +90,16 @@ fn collatable(s: &str) -> bool {
 
 /// a.localeCompare(b)'s sign for two collatable strings: the primary weights over the whole strings, then the tertiary
 /// (a capital after its small letter).
-fn collate(a: &str, b: &str) -> Ordering {
-    let p = |s: &str| s.bytes().map(|c| PRIMARY[(c - 0x20) as usize]).collect::<Vec<u8>>();
-    match p(a).cmp(&p(b)) {
-        Ordering::Equal => {
-            let t = |s: &str| s.bytes().map(|c| c.is_ascii_uppercase() as u8).collect::<Vec<u8>>();
-            t(a).cmp(&t(b))
-        }
+pub(crate) fn collate(a: &str, b: &str) -> Ordering {
+    // the iterators compare as the Vecs of weights would (lexicographically), without making them
+    fn primary(s: &str) -> impl Iterator<Item = u8> + '_ {
+        s.bytes().map(|c| PRIMARY[(c - 0x20) as usize])
+    }
+    fn tertiary(s: &str) -> impl Iterator<Item = u8> + '_ {
+        s.bytes().map(|c| c.is_ascii_uppercase() as u8)
+    }
+    match primary(a).cmp(primary(b)) {
+        Ordering::Equal => tertiary(a).cmp(tertiary(b)),
         o => o,
     }
 }
