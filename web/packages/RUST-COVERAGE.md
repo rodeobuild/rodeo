@@ -1246,3 +1246,18 @@ Top 15 TypeScript hot spots, ranked by self time summed over the flows that reac
 Also high: codecs byte helpers in web/packages/codecs/src/bytes.ts (scratch, concat, encodeUtf16, u32: 16 to 30 ms each) on the import flows. The lever is a flat Rust copy-in. A Rust op for each row was only checked by name in vwx/rust/src. Routing was not checked, so "route" means "a Rust file exists", not "it is used".
 
 Harness: /private/tmp/claude-501/-Users-cal-Desktop-rodeo--claude-worktrees-modular-export-rust-integration-579093/ea023616-5566-45a1-949e-d3998eb0a47d/scratchpad/flows/flows.cjs (outside the repo). It uses a Vite config outside the repo, because web/node_modules is a symlink into another worktree.
+
+### IFC import, 2026-12-15 (opt-ifc-parse): profile, what waits, what changed
+
+Clinic_A_20110906.ifc in headless Chromium, fresh page, the flows harness (profile of the page; workers idle). Wall, five fresh runs: 1796, 1808, 1820, 1821, 1843 ms before (median 1820); after parseIfc reads each line once, 1685, 1667, 1658, 1708, 1671 ms (median 1671). The change is TypeScript: a per-parse cache of GetLine in parseIfc (read.ts), passed to curveReader as Measures.line (ifcCurves.ts). web-ifc builds a JavaScript object for each GetLine, and the passes over a file read the same lines again: 155,666 calls for 118,622 lines before, 118,640 after; GetLine was about half of parseIfc's Node time (535 to 565 ms of 1010 to 1150, then 400 to 435 of 880 to 1010). The seeded import dump is unchanged on Clinic_A (sha256 c3a9a9d1...) and Clinic_Electrical (69255aac...), both with the module handed over and without it.
+
+The profile's top TypeScript frames under packages/ifc, packages/vwx and src are mostly not flat work: 80 ms of the top 20 is MeshPart.faces (number[][]), the rest is record and model glue, params.ts (another team) and edit.ts. Nothing flat-in, flat-out has more than about 10 ms of self time; the one candidate (meshPlanLinesTs, meshes under 16 faces) would free at most that. Its 2026-12-15 ceiling is about 10 ms on this import, so no port was made.
+
+| TypeScript frame (page self time) | file:line | ms | status |
+|---|---|---|---|
+| plainMeshRecords | vwx/src/meshPlace.ts:146 | 46 | waits on flat MeshPart.faces: frees 46 ms (with face, 80) |
+| face (inside plainMeshRecords) | vwx/src/meshPlace.ts:169 | 34 | waits on flat MeshPart.faces: frees 34 ms (counted with plainMeshRecords) |
+| addParts | ifc/src/read.ts:1156 | 11 | waits on flat MeshPart.faces: frees about 11 ms (its faces arrays) |
+| parseIfc's loop around GetLine | ifc/src/read.ts:460 | 14 | output is per-item objects; GetLine reads from web-ifc are the cost (done: cache, see above) |
+
+web-ifc's embind bridge is the largest cost on the page (lib 483 ms: __emval_set_property 80, __emval_decref 47, invokerFn 35, toHandle 31, invokerFunction 29, toValue 28, plus string conversions), and it is web-ifc's own code. The lever left in this package is the count of lines read: 118,622 of Clinic_A's 273,138 STEP lines, most of them property sets (about 70,000). Reading those lines from the STEP text in Rust would remove the GetLine cost for them, but the property sets are objects in the drawing's model, so that is a design item, not a port.

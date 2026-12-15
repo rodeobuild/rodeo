@@ -86,6 +86,8 @@ export interface Measures {
    * and the points are then drawn in their list's order
    */
   segmentsOf?: (id: number) => IndexedSegment[] | null;
+  /** a line's attributes, read by the caller (its cache of GetLine: each read builds a JavaScript object); left out, read here */
+  line?: (id: number) => Record<string, unknown>;
 }
 
 /** A segment of an IfcIndexedPolyCurve: a run of lines through its points, or an arc through three; 1-based point indices. */
@@ -181,13 +183,13 @@ export interface CurveReader {
 /** The curve reader of a model. Each placement is read once, however many curves share it. */
 export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReader {
   // a line web-ifc can't construct (a form it has no class for) reads as no attributes, so its curve gives nothing and is counted
-  const line = (id: number): Line => {
+  const line = m.line ?? ((id: number): Line => {
     try {
       return api.GetLine(model, id) as Line;
     } catch {
       return {};
     }
-  };
+  });
   const typeOf = (id: number): string => api.GetNameFromTypeCode(api.GetLineType(model, id)).toUpperCase();
   const skipped: Record<string, number> = {};
   const none = (why: string): Curve[] => {
