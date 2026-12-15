@@ -2520,6 +2520,8 @@ export class Model implements VwxDocument {
     title?: string;
     /** the gate: the module answers only from an object index it has built or can patch (no copy yet means none) */
     warmOnly?: boolean;
+    /** the ids hidden in the drawing as the export sees it (hiddenObjects.ts's withoutHidden): left out, with their children */
+    hidden?: readonly string[];
   }): { bytes: Uint8Array; scaled: number; unwritten: number; leftOut: string[] } | null {
     if (this.openDef !== null || this.openAnno !== null) return null;
     const units = this.info.units;
@@ -2557,7 +2559,7 @@ export class Model implements VwxDocument {
    * TypeScript makes it (no module or copy, an open symbol definition or viewport annotations, no units, or anything the
    * module hands over); null when nothing is drawn, as layersPage gives.
    */
-  layersPageHeld(layerIds: readonly string[], scale: number, warmOnly: boolean): LayersPageHeld | null | undefined {
+  layersPageHeld(layerIds: readonly string[], scale: number, warmOnly: boolean, hidden: readonly string[] = []): LayersPageHeld | null | undefined {
     if (this.openDef !== null || this.openAnno !== null) return undefined;
     const units = this.info.units;
     if (typeof units !== "string") return undefined;
@@ -2565,7 +2567,8 @@ export class Model implements VwxDocument {
     if (warmOnly && !this.mirror) return undefined;
     const held = this.heldMirror();
     if (!held) return undefined;
-    const out = held.read(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly] as never);
+    // `hidden`: the ids hidden in the drawing as the export sees it (hiddenObjects.ts), left out of the page by the module
+    const out = held.read(LAYERS_PAGE_OP, [held.id, units, [...layerIds], scale, warmOnly, [...hidden]] as never);
     return out === NO_WASM ? undefined : (out as LayersPageHeld | null);
   }
 
@@ -2620,13 +2623,30 @@ export class Model implements VwxDocument {
     if (this.openDef !== null || this.openAnno !== null) return;
     const units = this.info.units;
     if (typeof units !== "string" || !wasm.inUse()) return;
+    if (kind === "pdf" || kind === "page") {
+      // Three steps, each after a paint (the editor's warmWhileAsking), so the dialog the user is reading paints first: the
+      // copy opened, the index built, then one export (or the page) made and dropped. Run as one call, the 200,000-object
+      // sample's warm held the dialog back for 394 ms (2026-12-15: copy 18, index 156, export 220). The export made is what
+      // compiles the writer and the drawing's code and grows the module's memory, the first export after the index alone
+      // took 236 ms against 197 after it (the TypeScript 236 to 244).
+      const made = (held: HeldMirror): undefined => {
+        if (this.mirror !== held || !wasm.inUse()) return undefined;
+        if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
+        else held.read(LAYERS_PAGE_OP, [held.id, units, this.layerIds(), 1, false] as never);
+        return undefined;
+      };
+      const index = (held: HeldMirror): WarmStep => () => {
+        if (this.mirror !== held || !wasm.inUse()) return undefined;
+        held.read(INDEX_COUNTS_OP, [held.id, units] as never);
+        return () => made(held);
+      };
+      return () => {
+        const held = this.heldMirror();
+        return held ? index(held) : undefined;
+      };
+    }
     const held = this.heldMirror();
     if (!held) return;
-    // PDF: one export made and dropped, which builds the index and compiles the writer's code (a first export of 1 to 137
-    // objects took 3 to 8 ms after the index alone, against 0.01 to 0.9 warm). Made for the layers the dialog picks (`layerIds`,
-    // the active layer by default): a first export of a layer list the module hasn't met costs its own 8 to 9 ms on the
-    // Ladybug sample after a warm-up of all layers (2026-12-15: 9 ms; 0.7 after a warm-up of a layer list)
-    if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
     // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
     // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
     // the resource list (this.resources(), which the collation ranks read) is built here too, so the first export does not build it
@@ -2637,7 +2657,7 @@ export class Model implements VwxDocument {
     // export makes the rest. Bedlam v2: 22, 22 and 88 ms, against 113 when it was handed over (the same run), and 466 with the whole export
     // made in one call. A drawing with a lighting device is handed over at the gate, as before the gate looked under the
     // device (its index alone can take longer than handing over did).
-    else if (kind === "dxf") {
+    if (kind === "dxf") {
       const call = (stop: 1 | 2): boolean => {
         if (this.mirror !== held || !wasm.inUse()) return false;
         const out = held.read(EXPORT_DXF_OP, [held.id, units, { version: "r12", layerIds: null, layersFrom: "layers", symbols: "blocks", lightPlugins: pluginLightNames(), turnSteps: currentTurnSteps(), csgLimit: csgLimit(), xt: xtAnswersOf(this), collation: collationRanksOf(this.resources()) }, false, stop] as never);
@@ -2656,8 +2676,7 @@ export class Model implements VwxDocument {
         };
       };
     }
-    else if (kind === "svg") held.read(EXPORT_SVG_OP, [held.id, units, this.layerIds(), false] as never);
-    else held.read(LAYERS_PAGE_OP, [held.id, units, this.layerIds(), 1, false] as never);
+    if (kind === "svg") held.read(EXPORT_SVG_OP, [held.id, units, this.layerIds(), false] as never);
     return undefined;
   }
 

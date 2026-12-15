@@ -18,12 +18,19 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { wasm } from "@rodeo.build/vwx/wasm";
 import type { Model } from "@rodeo.build/vwx/model";
-import type { VwxDocument } from "@rodeo.build/vwx/types";
+import type { ObjectInfo, VwxDocument } from "@rodeo.build/vwx/types";
 import { wasm as epsWasm } from "@rodeo.build/eps/wasm";
 import { pageEps } from "@rodeo.build/eps/write";
 import { wasm as emfWasm } from "@rodeo.build/emf/wasm";
 import { pageEmf } from "@rodeo.build/emf/write";
 import { layersPage, layersPageHeld, warmExportPdf, warmLayersPage, type DrawnPage } from "./write.ts";
+
+
+/** The warm-up runs in steps, each after a paint in the editor (warmWhileAsking); a check runs them all at once. */
+function warmAll(first: () => unknown): void {
+  let next = first();
+  while (typeof next === "function") next = (next as () => unknown)();
+}
 
 await wasm.use(readFileSync(new URL("../../vwx/vwx.wasm", import.meta.url)));
 await epsWasm.use(readFileSync(new URL("../../eps/eps.wasm", import.meta.url)));
@@ -130,6 +137,68 @@ function sameAll(what: string, doc: Model, scales: number[], withWrites: boolean
   for (const [name, ids] of variants(doc)) for (const scale of scales) same(`${what} ${name} at 1:${scale}`, doc, ids, scale, withWrites);
 }
 
+/**
+ * withoutHidden (web/src/app/hiddenObjects.ts) for the check: an object hidden by its own id or a parent's is out of
+ * objects(), and the module's exports are given the ids (the editor's proxy does both). `held` false leaves the module's
+ * exports out, so the TypeScript answers the same drawing.
+ */
+function withHidden(doc: VwxDocument, hidden: Set<string>, held: boolean): VwxDocument {
+  const known = new Map<string, boolean>();
+  const isHidden = (o: ObjectInfo): boolean => {
+    let v = known.get(o.id);
+    if (v === undefined) {
+      const parent = o.parentId === null ? null : doc.object(o.parentId);
+      v = hidden.has(o.id) || (parent !== null && isHidden(parent));
+      known.set(o.id, v);
+    }
+    return v;
+  };
+  return new Proxy(doc, {
+    get(target, prop) {
+      if (prop === "objects") return (layerId: string) => target.objects(layerId).filter((o) => !isHidden(o));
+      if (prop === "exportPdfHeld" || prop === "layersPageHeld") {
+        if (!held) return undefined;
+        const f = Reflect.get(target, prop, target) as ((...a: unknown[]) => unknown) | undefined;
+        if (typeof f !== "function") return undefined;
+        if (prop === "exportPdfHeld") return (opts: object) => f.call(target, { ...opts, hidden: [...hidden] });
+        return (ids: readonly string[], scale: number, warmOnly: boolean) => f.call(target, ids, scale, warmOnly, [...hidden]);
+      }
+      if (prop === "warmHeldExport") return undefined;
+      const v: unknown = Reflect.get(target, prop, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}
+
+/** The page of hidden objects left out: the module's against the TypeScript's, for each layer list and scale. */
+function sameHidden(what: string, doc: Model, hidden: Set<string>, scales: number[] = [1, 50]): void {
+  const held = withHidden(doc, hidden, true) as Model;
+  const ts = withHidden(doc, hidden, false) as Model;
+  for (const [name, ids] of variants(doc)) {
+    for (const scale of scales) {
+      const want = layersPage(ts, ids, scale);
+      let got: DrawnPage | null | undefined;
+      try {
+        got = layersPageHeld(held, ids, scale, true);
+      } catch (e) {
+        fail(`${what} hidden ${name} at 1:${scale}: the module threw ${(e as Error).message}`);
+        continue;
+      }
+      if (got === undefined) {
+        handed++;
+        continue;
+      }
+      compared++;
+      const d = pageDiff(want, got);
+      if (d) fail(`${what} hidden ${name} at 1:${scale}: ${d}`);
+      else {
+        const w = writesDiff(want, got);
+        if (w) fail(`${what} hidden ${name} at 1:${scale}: ${w}`);
+      }
+    }
+  }
+}
+
 // ---- made-up drawings ---------------------------------------------------------------------------------------------
 
 /** mulberry32: a seeded generator, so a failing case can be run again. */
@@ -190,6 +259,11 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   const s = madeUpSession(seed, 5 + (seed % 7) * 9);
   const doc = s.doc as Model;
   sameAll(`made-up ${seed}`, doc, SCALES, seed <= 6);
+  // hidden objects: every 5th object, and every 3rd child (its parent's hiding follows the children): the page without them
+  if (seed % 3 === 0) {
+    const all = doc.layers().flatMap((l) => doc.objects(l.id));
+    sameHidden(`made-up ${seed}`, doc, new Set(all.filter((o, k) => k % 5 === 0 || (o.parentId !== null && k % 3 === 0)).map((o) => o.id)));
+  }
   // edited: the module's copy follows the records
   const layer = doc.layers()[0]!.id;
   const ids = doc.objects(layer).map((o) => o.id);
@@ -215,7 +289,7 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   const doc = s.doc as Model;
   const ids = doc.layers().map((l) => l.id);
   if (layersPageHeld(doc, ids, 1) !== undefined) fail("the route: a drawing whose index the module hasn't built went to the module");
-  warmExportPdf(doc);
+  warmAll(() => warmExportPdf(doc));
   if (layersPageHeld(doc, ids, 1) === undefined) fail("the route: a drawing warmExportPdf readied stayed in TypeScript");
   if (pageDiff(layersPage(tsOnly(doc), ids, 1), layersPage(doc, ids, 1)) !== null) fail("the route: layersPage after warmExportPdf differs");
   // an edit: the index is patched, and the page goes there
@@ -231,7 +305,7 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
   // a small drawing goes to the module too once warmed (no size gate), the TypeScript's page
   const small = madeUpSession(12, 20);
   const smallIds = small.doc.layers().map((l) => l.id);
-  warmLayersPage(small.doc as Model);
+  warmAll(() => warmLayersPage(small.doc as Model));
   if (layersPageHeld(small.doc as Model, smallIds, 1) === undefined) fail("the route: a warmed drawing of 20 objects stayed in TypeScript");
   else if (pageDiff(layersPage(tsOnly(small.doc as Model), smallIds, 1), layersPage(small.doc as Model, smallIds, 1)) !== null) fail("the route: a small drawing's page differs");
   console.log(`${failures === before ? "ok  " : "FAIL"} the route: cold, warmed, edited and small drawings`);
@@ -269,8 +343,11 @@ for (let i = 0; i < files.length; i += stride) {
   }
   samples++;
   // the module's copy is built as an export's would have it (warmExportPdf: the object index), then every layer list
-  warmExportPdf(doc);
+  warmAll(() => warmExportPdf(doc));
   sameAll(path.split("/").slice(-2).join("/"), doc, [1], samples <= 40);
+  // every 6th object hidden, at 1:1 (the page the editor's Export EPSF makes)
+  const hiddenIds = new Set(doc.layers().flatMap((l) => doc.objects(l.id)).filter((_, k) => k % 6 === 0).map((o) => o.id));
+  if (hiddenIds.size > 0) sameHidden(path.split("/").slice(-2).join("/"), doc, hiddenIds, [1]);
 }
 console.log(`${failures === before ? "ok  " : "FAIL"} ${samples} Vectorworks samples, ${variants(madeUpSession(1, 1).doc as Model).length} layer lists each`);
 
@@ -300,7 +377,7 @@ async function timing(name: string, bytes: Uint8Array): Promise<void> {
   const b = openVwx(bytes, "b.vwx").doc as Model;
   for (const l of b.layers()) b.objects(l.id);
   gc?.();
-  warmLayersPage(b);
+  warmAll(() => warmLayersPage(b));
   await sleep(300);
   const t = performance.now();
   const first = layersPageHeld(b, ids, 1, true);

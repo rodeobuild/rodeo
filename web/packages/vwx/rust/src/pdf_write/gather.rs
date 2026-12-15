@@ -21,7 +21,7 @@
 //! which is the object hold leaves it with. Each picture is numbered by the object that draws it.
 
 use std::cell::{OnceCell, RefCell};
-use crate::fast_map::FxHashMap;
+use crate::fast_map::{FxHashMap, FxHashSet};
 use std::rc::Rc;
 
 use rodeo_format::wasm::to_typescript;
@@ -197,12 +197,44 @@ pub(crate) struct Drawing<'v> {
     kept: &'v RefCell<Option<Rc<ObjectIds>>>,
     /// object(id)'s lookup: the one kept with this index, else made on first use and kept
     by_id: OnceCell<Rc<ObjectIds>>,
+    /// the ids the export hides (hiddenObjects.ts's withoutHidden, sent with the opts): see is_hidden
+    hidden: FxHashSet<String>,
 }
 
 impl<'v> Drawing<'v> {
     /// `layers` are the index's lists in its order, every one of them (a list that failed is handed over before).
     pub(crate) fn new(layers: Vec<(String, Listed<'v>)>, index: &'v Rc<Vec<R<Vec<Value>>>>, doc: &'v Doc) -> Drawing<'v> {
-        Drawing { layers, index, kept: &doc.memo.object_ids, by_id: OnceCell::new() }
+        Drawing { layers, index, kept: &doc.memo.object_ids, by_id: OnceCell::new(), hidden: FxHashSet::default() }
+    }
+    /// The drawing as the export sees it with `ids` hidden: an object hidden by its own id or by a parent's is left out of
+    /// what is drawn, what a hole is made of and what a viewport shows (withoutHidden's objects()); the lookups by id keep
+    /// the hidden objects too, as the TypeScript's doc.object does.
+    pub(crate) fn hiding(mut self, ids: &[String]) -> Drawing<'v> {
+        self.hidden = ids.iter().cloned().collect();
+        self
+    }
+    /// withoutHidden's isHidden: the object's own id is hidden, or its parent is (the parent looked up by id, as doc.object
+    /// does). A parent id that the drawing doesn't hold, or one that is neither text nor null, is handed to the TypeScript,
+    /// which throws on it as before; a chain past 4096 parents likewise.
+    pub(crate) fn is_hidden(&self, o: &Value) -> R<bool> {
+        if self.hidden.is_empty() {
+            return Ok(false);
+        }
+        let mut at: &Value = o;
+        for _ in 0..4096 {
+            if matches!(at.get("id"), Value::Str(id) if self.hidden.contains(id.as_str())) {
+                return Ok(true);
+            }
+            match at.get("parentId") {
+                Value::Null => return Ok(false),
+                Value::Str(p) => match self.object(p) {
+                    Some(parent) => at = parent,
+                    None => return Err(handed("a parent the drawing does not hold")),
+                },
+                _ => return Err(handed("a parent id that is neither text nor null")),
+            }
+        }
+        Err(handed("a parent chain too long for the module"))
     }
     pub(crate) fn listed(&self, layer_id: &str) -> Option<&Listed<'v>> {
         self.layers.iter().find(|(id, _)| id == layer_id).map(|(_, l)| l)
@@ -469,6 +501,9 @@ fn hole_parts(drawing: &Drawing, obj: &Value, listed: &Listed, m: Option<&Affine
             if let Some(list) = listed.kids(id) {
                 for &k in list {
                     let h = &listed.objects[k];
+                    if drawing.is_hidden(h)? {
+                        continue;
+                    }
                     let shape = h.get("shape");
                     if !is_hole_shape(shape) {
                         continue;
@@ -686,6 +721,9 @@ fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, cla
             let shown_id = str_of(shown.get("id")).unwrap_or("");
             let Some(listed) = drawing.listed(shown_id) else { continue };
             for obj in listed.objects {
+                if drawing.is_hidden(obj)? {
+                    continue;
+                }
                 let has_shape = truthy(obj.get("shape"));
                 if !has_shape && !truthy(obj.get("planLines")) {
                     continue;
@@ -716,6 +754,9 @@ fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, cla
     let styles = if str_of(layer.get("kind")) == Some("sheet") { entries(&views.viewport_styles(&layer_id)?) } else { Vec::new() };
     if let Some(listed) = drawing.listed(&layer_id) {
         for obj in listed.objects {
+            if drawing.is_hidden(obj)? {
+                continue;
+            }
             let has_shape = truthy(obj.get("shape"));
             if !has_shape && !truthy(obj.get("planLines")) {
                 continue;
@@ -804,6 +845,17 @@ struct Opts {
     include_hidden: bool,
     paper: Option<(f64, f64)>,
     title: String,
+    /// the ids hidden in the drawing (the TypeScript's withoutHidden), each hiding the object and its children
+    hidden: Vec<String>,
+}
+
+/// The hidden ids of an opts or op input: a list of text, none when absent.
+fn hidden_of(v: &Value) -> R<Vec<String>> {
+    match v {
+        Value::Undefined | Value::Null => Ok(Vec::new()),
+        Value::Arr(a) => a.iter().map(|x| str_of(x).map(|s| s.to_string()).ok_or_else(|| handed("a hidden id that is not text"))).collect(),
+        _ => Err(handed("hidden ids that are not a list")),
+    }
 }
 
 fn opts_of(v: &Value) -> R<Opts> {
@@ -833,6 +885,7 @@ fn opts_of(v: &Value) -> R<Opts> {
         include_hidden: matches!(v.get("includeHiddenClasses"), Value::Bool(true)),
         paper,
         title,
+        hidden: hidden_of(v.get("hidden"))?,
     })
 }
 
@@ -964,7 +1017,7 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
 fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], classes: &FxHashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
     // pickLayers first, as gatherPages runs it before any object is read: an unknown id throws whatever the layers hold
     let picked = pick_layers(layers, opts.layer_ids.as_deref())?;
-    let drawing = drawing_of(doc, index)?;
+    let drawing = drawing_of(doc, index)?.hiding(&opts.hidden);
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 
@@ -1047,12 +1100,12 @@ fn export(doc: &Doc, units: &str, opts: &Opts) -> R<Value> {
 /// viewSpec gathers for the page (no class overrides, a ghosted layer's grayed), and the box is the union of the boxes
 /// of the layers that draw. Drawn with no shadows, no shading and no optional content, in Han JP unless the text wants
 /// CN. Null when nothing is drawn; the page's pictures and extra fonts come back as the TypeScript's do.
-fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64) -> R<Value> {
+fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64, hidden: &[String]) -> R<Value> {
     let index = index_of(doc, Some(units));
     let lists = layer_lists(doc)?;
     let layers = &lists.0;
     let classes = visibility_classes(doc)?;
-    let drawing = drawing_of(doc, &index)?;
+    let drawing = drawing_of(doc, &index)?.hiding(hidden);
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 
@@ -1118,11 +1171,12 @@ pub fn layers_page_op(input: &Value) -> R<Value> {
     }
     let scale = input.at(3).as_f64().ok_or_else(|| handed("the scale is not a number"))?;
     let warm_only = matches!(input.at(4), Value::Bool(true));
+    let hidden = hidden_of(input.at(5))?;
     with_doc(id, |doc| {
         if warm_only && !index_is_cheap(doc, &units) {
             return Err(handed("the module's object index of the drawing is neither built nor patchable"));
         }
-        layers_page(doc, &units, &layer_ids, scale)
+        layers_page(doc, &units, &layer_ids, scale, &hidden)
     })
 }
 

@@ -236,6 +236,7 @@ Code: `web/packages/pdf/src/pdfImage.ts` (`pdfImage`, `jpegImage`, `pngImage`, `
 Code: `web/packages/pdf/src/write.ts` (`exportPdf`, `hasUserUnit`, `MAX_PAGE_PT`, `writePdf`'s `unit`)
 
 - [ ] 🟡 **Version choice** (1.4, 1.5, 1.6, 1.7; default 1.6) — 1.4 to 1.7 — Rodeo: writes — the same content for every version, but for the layers 1.5 and later carry (1.4 has none); 1.4 and 1.5 can't hold a page over 14,400 points, so they are scaled and the note says so; the check reads each back
+- [x] ✅ **Export from the module's held copy** (2026-12-15; `pdf_write/gather.rs` ops 1113 and 1116) — Export PDF, Print and EPSF — Rodeo: the same bytes and notes as the TypeScript, with hidden objects: the editor sends the hidden ids as a flat list, and each hides its children (an object's parent hidden hides it too, as hiddenObjects.ts's isHidden). Hidden holes are left out of their polyline. A parent id the drawing doesn't hold is handed to the TypeScript, which throws as before. Checks: pdfHeldExport.check.ts (4,027 exports, 0 failures) and layersPageHeld.check.ts (2,360 pages, 0 failures), both with hidden objects in made-up drawings and in the Vectorworks samples
 - [ ] ⬜ **PDF 1.3, PDF 2.0, PDF/A, PDF/X writers** — 1.3 and 2.0 and the profiles — Rodeo: — — not written (VERSIONS.md ⬜ for each)
 
 ## Open questions

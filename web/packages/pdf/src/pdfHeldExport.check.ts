@@ -18,8 +18,15 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { wasm } from "@rodeo.build/vwx/wasm";
 import type { Model } from "@rodeo.build/vwx/model";
-import type { EditSession } from "@rodeo.build/vwx/types";
+import type { EditSession, ObjectInfo } from "@rodeo.build/vwx/types";
 import { drawPdf, exportPdf, exportPdfHeld, PDF_VERSIONS, warmExportPdf, writePdfTs, type PdfOptions, type PdfView } from "./write.ts";
+
+
+/** The warm-up runs in steps, each after a paint in the editor (warmWhileAsking); a check runs them all at once. */
+function warmAll(first: () => unknown): void {
+  let next = first();
+  while (typeof next === "function") next = (next as () => unknown)();
+}
 
 await wasm.use(readFileSync(new URL("../../vwx/vwx.wasm", import.meta.url)));
 
@@ -70,8 +77,8 @@ function viaTs(doc: Model, opts: PdfOptions): { bytes: Uint8Array; notes: string
 }
 
 /** Both ways on one drawing and options. */
-function same(what: string, doc: Model, opts: PdfOptions): void {
-  const want = viaTs(doc, opts);
+function same(what: string, doc: Model, opts: PdfOptions, ref: Model = doc): void {
+  const want = viaTs(ref, opts);
   const notes: string[] = [];
   lastReason = null;
   let got: Uint8Array | null;
@@ -134,6 +141,49 @@ function variants(doc: Model): [string, PdfOptions][] {
 
 function sameAll(what: string, doc: Model): void {
   for (const [name, opts] of variants(doc)) same(`${what} ${name}`, doc, opts);
+}
+
+/**
+ * withoutHidden (web/src/app/hiddenObjects.ts) for the check: an object hidden by its own id or a parent's is out of
+ * objects(), and the module's exports are given the ids (the editor's proxy does both). `held` false leaves the module's
+ * exports out, so the TypeScript answers the same drawing.
+ */
+function withHidden(doc: Model, hidden: Set<string>, held: boolean): Model {
+  const known = new Map<string, boolean>();
+  const isHidden = (o: ObjectInfo): boolean => {
+    let v = known.get(o.id);
+    if (v === undefined) {
+      const parent = o.parentId === null ? null : doc.object(o.parentId);
+      v = hidden.has(o.id) || (parent !== null && isHidden(parent));
+      known.set(o.id, v);
+    }
+    return v;
+  };
+  return new Proxy(doc, {
+    get(target, prop) {
+      if (prop === "objects") return (layerId: string) => target.objects(layerId).filter((o) => !isHidden(o));
+      if (prop === "exportPdfHeld" || prop === "layersPageHeld") {
+        if (!held) return undefined;
+        const f = Reflect.get(target, prop, target) as ((...a: unknown[]) => unknown) | undefined;
+        if (typeof f !== "function") return undefined;
+        if (prop === "exportPdfHeld") return (opts: object) => f.call(target, { ...opts, hidden: [...hidden] });
+        return (ids: readonly string[], scale: number, warmOnly: boolean) => f.call(target, ids, scale, warmOnly, [...hidden]);
+      }
+      if (prop === "warmHeldExport") return undefined;
+      const v: unknown = Reflect.get(target, prop, target);
+      return typeof v === "function" ? v.bind(target) : v;
+    },
+  });
+}
+
+/** The exports of a drawing with `hidden` objects left out: the module's against the TypeScript's, every variant or the few named. */
+function sameHidden(what: string, doc: Model, hidden: Set<string>, only: readonly string[] | null = null): void {
+  const held = withHidden(doc, hidden, true);
+  const ts = withHidden(doc, hidden, false);
+  for (const [name, opts] of variants(doc)) {
+    if (only !== null && !only.includes(name)) continue;
+    same(`${what} hidden ${name}`, held, opts, ts);
+  }
 }
 
 // ---- made-up drawings ---------------------------------------------------------------------------------------------
@@ -201,6 +251,12 @@ for (let seed = 1; seed <= SEEDS; seed++) {
   s.addObject(doc.layers()[0]!.id, { kind: "text", at: { x: 1, y: 2 }, text: "after the edit 厕所", height: 5 });
   same(`made-up ${seed} edited`, doc, {});
   same(`made-up ${seed} edited, 1.4`, doc, { version: "1.4" });
+  // hidden objects: every 5th object hidden, and every 3rd child of a parent (its parent's hiding follows the children)
+  if (seed % 3 === 0) {
+    const all = doc.layers().flatMap((l) => doc.objects(l.id));
+    const hidden = new Set(all.filter((o, k) => k % 5 === 0 || (o.parentId !== null && k % 3 === 0)).map((o) => o.id));
+    sameHidden(`made-up ${seed}`, doc, hidden);
+  }
 }
 console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings, edited too`);
 
@@ -266,14 +322,14 @@ console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings,
 {
   before = failures;
   const doc = madeUp(13, 400).doc as Model;
-  warmExportPdf(doc);
+  warmAll(() => warmExportPdf(doc));
   const notes: string[] = [];
   const first = exportPdfHeld(doc, { notes });
   const want = viaTs(doc, {});
   if (first === null) fail("warmExportPdf: the first export after it stayed in TypeScript");
   else if ("error" in want || differ(want.bytes, first) || JSON.stringify(notes) !== JSON.stringify(want.notes)) fail("warmExportPdf: the first export after it differs from the TypeScript's");
   const small = madeUp(14, 20).doc as Model;
-  warmExportPdf(small);
+  warmAll(() => warmExportPdf(small));
   const smallFirst = exportPdfHeld(small, {});
   const smallWant = viaTs(small, {});
   if (smallFirst === null) fail("warmExportPdf: a readied drawing of 20 objects stayed in TypeScript");
@@ -313,6 +369,10 @@ for (let i = 0; i < files.length; i += stride) {
   }
   samples++;
   sameAll(path.split("/").slice(-2).join("/"), doc);
+  // every 6th object hidden (the children of the ones with children along with them), the four variants the editor's
+  // exports go through most
+  const hiddenIds = new Set(doc.layers().flatMap((l) => doc.objects(l.id)).filter((_, k) => k % 6 === 0).map((o) => o.id));
+  if (hiddenIds.size > 0) sameHidden(path.split("/").slice(-2).join("/"), doc, hiddenIds, ["default", "every layer", "views", "no layers"]);
   const size = statSync(path).size;
   if (!largest || size > largest.size) largest = { path, size };
 }
