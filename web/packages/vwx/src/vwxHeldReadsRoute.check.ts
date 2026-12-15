@@ -173,7 +173,7 @@ if (heldOf(made)) {
 // a plug-in light the editor registers: the module hands lights3d over, and the TypeScript reads the drawing
 registerPluginLight("Made-up light", () => null);
 const withPlugin = madeUp();
-withPlugin.addPluginObject(withPlugin.doc.layers().find((l: any) => l.kind === "design").id, "Made-up light", [], {}, { x: 0, y: 0 }, 0);
+withPlugin.addPluginObject(withPlugin.doc.layers().find((l: any) => l.kind === "design")!.id, "Made-up light", [], {}, { x: 0, y: 0 }, 0);
 const pluginMade: any = withPlugin.doc;
 if (heldOf(pluginMade)) compare(pluginMade, "made-up with a registered plug-in light", textureIndexes(pluginMade));
 
