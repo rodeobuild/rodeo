@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { parse3mf } from "./read.ts";
 import type { MeshModel, Model3D, ModelObject, ModelPiece } from "@rodeo.build/format";
 import { export3mf } from "./write.ts";
+import { faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -63,8 +64,8 @@ function readBack(model: Model3D): MeshModel | string {
   else {
     const red1 = got.parts.find((p) => p.color?.r === 1 && p.color.b === 0);
     const blue1 = got.parts.find((p) => p.color?.b === 1 && p.color.r === 0);
-    check(got.parts.reduce((n, p) => n + p.faces.length, 0) === 4, "two colours: four triangles come back");
-    check(red1 !== undefined && red1.faces.length === 2 && red1.name.startsWith("Panel"), "two colours: the red pair is one part, named for the object, in red");
+    check(got.parts.reduce((n, p) => n + faceCount(p), 0) === 4, "two colours: four triangles come back");
+    check(red1 !== undefined && faceCount(red1) === 2 && red1.name.startsWith("Panel"), "two colours: the red pair is one part, named for the object, in red");
     check(blue1 !== undefined && blue1.opacity !== undefined && near(blue1.opacity, 128 / 255, 0.01), "two colours: the blue pair is see-through at half (alpha 128)");
     check(got.frame?.mm === 1 && got.frame.yUp === false, "two colours: the frame is millimetres, z up");
   }
@@ -83,8 +84,8 @@ function readBack(model: Model3D): MeshModel | string {
   const withTexture = got.parts.filter((p) => p.texture !== undefined);
   check(withTexture.length === 1 && got.textures?.length === 1, "texture: the textured pair comes back as one part with one image");
   const part = withTexture[0];
-  check(part !== undefined && part.uvs !== undefined && part.uvs.length === 2 && part.uvs[0].length === 6, "texture: each triangle keeps its six (u, v) numbers");
-  const first = part?.uvs?.[0] ?? [];
+  check(part !== undefined && uvsOfPart(part)?.length === 2 && uvsOfPart(part)?.[0].length === 6, "texture: each triangle keeps its six (u, v) numbers");
+  const first = (part ? uvsOfPart(part)?.[0] : undefined) ?? [];
   check(first.length === 6 && near(first[2], 1) && near(first[3], 0) && near(first[4], 1) && near(first[5], 1), "texture: the first triangle's corners are (0,0), (1,0), (1,1)");
   check(got.textures?.[0]?.mime === "image/png", "texture: the image is written as a PNG, its type named as one");
   // a texture that is not a PNG or JPEG leaves the piece to its colour
@@ -100,7 +101,7 @@ function readBack(model: Model3D): MeshModel | string {
   const got = readBack(modelOf([{ id: "o2", name: "Strip", className: "None", pieces: [piece("#808080", 1, [...SQUARE, ...flat])] }]));
   if (typeof got === "string") check(false, `squashed: the file reads back (${got})`);
   else {
-    const n = got.parts.reduce((k, p) => k + p.faces.length, 0);
+    const n = got.parts.reduce((k, p) => k + faceCount(p), 0);
     check(n === 2, `squashed: the line-shaped triangle is left out, two square triangles come back (got ${n})`);
   }
 }
@@ -115,7 +116,7 @@ function readBack(model: Model3D): MeshModel | string {
   const got = readBack(modelOf([instance], symbols));
   if (typeof got === "string") check(false, `symbol: the file reads back (${got})`);
   else {
-    const faces = got.parts.flatMap((p) => p.faces);
+    const faces = got.parts.flatMap((p) => facesOf(p));
     check(faces.length === 2, `symbol: the instance's member gives two triangles (got ${faces.length})`);
     // the square's corner (10, 0, 0) goes to (100, 10, 0): x' = -y + 100, y' = x
     const corner = faces[0]?.slice(3, 6) ?? [];
@@ -156,8 +157,8 @@ if (folder) {
                 {
                   color: p.color ? `#${[p.color.r, p.color.g, p.color.b].map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}` : "#808080",
                   opacity: p.opacity ?? 1,
-                  triangles: new Float32Array(p.faces.flatMap((f) => f.map((v) => v * mm))),
-                  ...(p.texture !== undefined && p.uvs ? { texture: p.texture, uvs: new Float32Array(p.uvs.flat()) } : {}),
+                  triangles: new Float32Array(facesOf(p).flatMap((f) => f.map((v) => v * mm))),
+                  ...(p.texture !== undefined && p.uvs ? { texture: p.texture, uvs: new Float32Array((uvsOfPart(p) ?? []).flat()) } : {}),
                 },
               ],
             })),
@@ -165,11 +166,11 @@ if (folder) {
         ],
       };
       const back = parse3mf(export3mf(model, (i) => src.textures?.[i]?.image));
-      const sum = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces.reduce((k, face) => (noArea(face) ? k : k + face.reduce((s, v) => s + Math.abs(v), 0)), 0), 0);
+      const sum = (f: MeshModel): number => f.parts.reduce((n, p) => n + facesOf(p).reduce((k, face) => (noArea(face) ? k : k + face.reduce((s, v) => s + Math.abs(v), 0)), 0), 0);
       // a triangle with no area is left out on writing, as PLY and STL do: the rest must come back as they went in
-      const facesIn = src.parts.reduce((n, p) => n + p.faces.length, 0);
-      const flat = src.parts.reduce((n, p) => n + p.faces.filter((f) => noArea(f)).length, 0);
-      const facesOut = back.parts.reduce((n, p) => n + p.faces.length, 0);
+      const facesIn = src.parts.reduce((n, p) => n + faceCount(p), 0);
+      const flat = src.parts.reduce((n, p) => n + facesOf(p).filter((f) => noArea(f)).length, 0);
+      const facesOut = back.parts.reduce((n, p) => n + faceCount(p), 0);
       const same = facesIn - flat === facesOut && Math.abs(sum(src) * mm - sum(back)) < Math.max(1, Math.abs(sum(back)) * 1e-5);
       const texIn = src.parts.filter((p) => p.texture !== undefined).length;
       const texOut = back.parts.filter((p) => p.texture !== undefined).length;
