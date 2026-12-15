@@ -4,7 +4,8 @@
 //! WebAssembly as ../dwg.wasm.
 //!
 //! The operations: 1 parseDwg whole, every release (parse.rs; pre-R13 files through old*.rs), 2 dwgFromDxf (write*.rs),
-//! 3 parseDwg whole with its entities as dxf's flat arrays (src/dwgFlat.ts makes them back into objects);
+//! 3 parseDwg whole with its entities as dxf's flat arrays (src/dwgFlat.ts makes them back into objects), 4 an xref DWG read
+//! into the module's cache, answering its xrefs (dwgXrefSource; operations 1 and 3 take a cached file without reading it again);
 //! probes 10 to 19 the file layer, 20 to 29 the objects, order and assembly (probe.rs), 30 to 32 the releases before R13
 //! (old_probes.rs); 40 to 69 kept for the writer's probes.
 
@@ -52,6 +53,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         1 => parse::call(&input, false),
         3 => parse::call(&input, true),
+        4 => parse::xref_call(&input),
         2 => write::call(&input),
         30..=39 => old_probes::call(op, input),
         _ => probe::call(op, input),

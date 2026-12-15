@@ -22,7 +22,7 @@
 // module at every size once warm (the number test from 800 cells), from 800 to 10,000 rows cold: in Node 22
 // (worksheetRoute.check.ts) 10 rows of CSV parse in 0.10 ms warmed against 0.14 cold and read.ts's 0.15, and a 10-row
 // CSV file reads in 0.26 against read.ts's 0.43.
-// The other readers' modules (PREPARED: DWG, PDF, Archicad, Revit, SVG, the mesh formats…) have no warm-up calls; they are
+// The other readers' modules (PREPARED: PDF, Archicad, Revit, SVG, the mesh formats…) have no warm-up calls; they are
 // only fetched and compiled ahead (formatWasm.ts's prepareModule), at the same moments and by the same rules: the formats
 // opened lately while File > Open's picker is open or files are dragged in, the one a File > Import picker asks for, and
 // the ones a dragged file's type names. withWasm then starts the package with that compiled module, and the Archicad and
@@ -50,6 +50,10 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   ply: () => import("@rodeo.build/ply"),
   // the Collada reader's module and its writer's warm-up (op 4: write.ts), as PLY and glTF are (once in PREPARED)
   collada: () => import("@rodeo.build/collada"),
+  // the DWG reader's module and its warm-up (op 3 on warm.ts's made-up drawing: read.ts), so a DWG of 32 KB or more, and one
+  // with xrefs, reads in the module once chosen (before, only prepared: op 3 stayed cold, so below 2 MB, or with xrefs, the
+  // TypeScript read it)
+  dwg: () => import("@rodeo.build/dwg"),
   // the codecs' XML reads (parseXml op 600, decodeEntities op 601), which route only once warm: warmed at start (main.ts)
   codecs: () => import("@rodeo.build/codecs"),
   geojson: () => import("@rodeo.build/geojson"),
@@ -73,7 +77,6 @@ const PACKAGES: Record<string, () => Promise<object>> = {
  * otherwise fetches and compiles them after the file is chosen: archicad.wasm is 2.7 MB, pdf.wasm 1.9, dwg.wasm 1.7.
  */
 export const PREPARED: Readonly<Record<string, readonly string[]>> = {
-  dwg: ["dwg"],
   pdf: ["pdf"],
   archicad: ["archicad"],
   revit: ["rvt", "gltf"],

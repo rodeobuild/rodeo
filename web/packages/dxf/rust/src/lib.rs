@@ -136,8 +136,9 @@ fn dxf_xref(data: &Value) -> Result<Rc<source::Source>, String> {
 /// The xref files parseDxf and parseDwg are given, read into sources by upper-case name: each is [name, kind, data],
 /// a "dxf" one read as dxfSource reads its text or bytes, any other kind by `other` (dwg.wasm reads a "dwg" one as
 /// dwgSource does). The TypeScript was given these files already read, by the same readers: one that does not read here
-/// (or anything not in this shape) hands the whole read to the TypeScript, which has them.
-pub fn xref_sources(list: &Value, other: impl Fn(&str, &Value) -> Result<source::Source, String>) -> Result<walk::Sources, String> {
+/// (or anything not in this shape) hands the whole read to the TypeScript, which has them. `other` gives its source shared,
+/// so a reader that keeps what it read (dwg.wasm's dwg_xref) hands it over without a copy.
+pub fn xref_sources(list: &Value, other: impl Fn(&str, &Value) -> Result<Rc<source::Source>, String>) -> Result<walk::Sources, String> {
     let mut out: walk::Sources = walk::Sources::default();
     let items = match list {
         Value::Undefined | Value::Null => return Ok(out),
@@ -148,7 +149,7 @@ pub fn xref_sources(list: &Value, other: impl Fn(&str, &Value) -> Result<source:
         let (Some(name), Some(kind)) = (item.at(0).as_str(), item.at(1).as_str()) else {
             return Err(rodeo_format::wasm::to_typescript("an xref file without its name and kind"));
         };
-        let read = if kind == "dxf" { dxf_xref(item.at(2)) } else { other(kind, item.at(2)).map(Rc::new) };
+        let read = if kind == "dxf" { dxf_xref(item.at(2)) } else { other(kind, item.at(2)) };
         match read {
             Ok(src) => out.set(name.to_string(), src),
             Err(e) if rodeo_format::wasm::is_to_typescript(&e) => return Err(e),

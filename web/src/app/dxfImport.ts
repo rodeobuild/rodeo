@@ -18,7 +18,7 @@ import { isDgnV8, readDgnV8 } from "@rodeo.build/dgn/dgnV8";
 import { parseSvgFile } from "@rodeo.build/svg";
 import { parseHpgl } from "@rodeo.build/hpgl";
 import { parseDwf } from "@rodeo.build/dwf";
-import { dwgSource, parseDwg, type DwgDrawing } from "@rodeo.build/dwg/read";
+import { dwgSource, parseDwg, xrefSourceFor, type DwgDrawing } from "@rodeo.build/dwg/read";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { meshSolids } from "@rodeo.build/acis/solids";
 import {
@@ -201,6 +201,16 @@ function readBinary(bytes: Uint8Array, name: string, xrefs?: ReadonlyMap<string,
   return { ...parseDgn(bytes), release: "MicroStation V7", space: "model", unreadable: {} };
 }
 
+/**
+ * How a DWG xref file of the drawing `name` is read: for a DWG drawing, by dwg's xrefSourceFor (dwg.wasm's cache, when
+ * parseDwg will read the drawing in the module); for the other drawings readBinary reads (SVG, HP-GL, DWF, DGN), none of
+ * which read xrefs there, by dwgSource.
+ */
+function dwgSourceFor(bytes: Uint8Array, name: string): (file: Uint8Array) => XrefSource {
+  if (isSvgName(name) || isHpglName(name) || isDwfName(name) || isDgnName(name)) return dwgSource;
+  return (file) => xrefSourceFor(file, bytes);
+}
+
 /** A .dwg file dropped on the window: imported into the active layer like File > Import DWG…. */
 export async function importDroppedDwg(file: File, scene: Scene, view: View, options: ImportOptions = {}): Promise<void> {
   if (!readyToImport(binaryKind(file.name))) return;
@@ -220,7 +230,7 @@ export async function importDwgBytes(bytes: Uint8Array, name: string, scene: Sce
   const images = await siblingImages(options.siblings);
   const drawing = await readDwg(bytes, name, images);
   if (!drawing) return;
-  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options);
+  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options, dxfSource, dwgSourceFor(bytes, name));
   if (read) await placeDwg(await withSolids(read.drawing, name), bytes, name, scene, view, read.missing, options.siblings);
 }
 
@@ -233,7 +243,7 @@ export async function openDwgBytes(bytes: Uint8Array, name: string, fresh: () =>
   const drawing = await readDwg(bytes, name, images);
   if (!drawing) return;
   // the references are asked for before the new drawing opens, so Cancel opens nothing
-  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options);
+  const read = await withXrefs(drawing, name, (xrefs) => readBinary(bytes, name, xrefs, images), options, dxfSource, dwgSourceFor(bytes, name));
   if (!read) return;
   const meshed = await withSolids(read.drawing, name);
   const before = store.session;
@@ -816,10 +826,11 @@ async function withXrefs<T extends DxfDrawing>(
   read: (xrefs: ReadonlyMap<string, XrefSource>) => T,
   options: ImportOptions,
   dxfSourceOf: (text: string[]) => XrefSource = dxfSource,
+  dwgSourceOf: (bytes: Uint8Array) => XrefSource = dwgSource,
 ): Promise<{ drawing: T; missing: string[] } | null> {
   try {
     let files = siblingFiles(options.siblings);
-    let sources = await sourcesFor(first.xrefs, files, dxfSourceOf);
+    let sources = await sourcesFor(first.xrefs, files, dxfSourceOf, dwgSourceOf);
     let drawing = sources.size > 0 ? read(sources) : first;
     if (options.ask !== false) {
       while (drawing.xrefs.some((x) => !x.found)) {
@@ -830,7 +841,7 @@ async function withXrefs<T extends DxfDrawing>(
         // a picker that is cancelled asks again
         if (!picked) continue;
         files = [...files, ...picked];
-        sources = await sourcesFor(first.xrefs, files, dxfSourceOf);
+        sources = await sourcesFor(first.xrefs, files, dxfSourceOf, dwgSourceOf);
         drawing = read(sources);
         break;
       }
@@ -876,7 +887,12 @@ function siblingFiles(files: readonly File[] | undefined): PickedFile[] {
  * the file that its path ends with, or else one named as the reference is, with a drawing's extension.
  * A file that cannot be read is said so, and its references stay not found.
  */
-async function sourcesFor(refs: readonly XrefRef[], files: readonly PickedFile[], dxfSourceOf: (text: string[]) => XrefSource): Promise<Map<string, XrefSource>> {
+async function sourcesFor(
+  refs: readonly XrefRef[],
+  files: readonly PickedFile[],
+  dxfSourceOf: (text: string[]) => XrefSource,
+  dwgSourceOf: (bytes: Uint8Array) => XrefSource,
+): Promise<Map<string, XrefSource>> {
   const out = new Map<string, XrefSource>();
   const queue = [...refs];
   for (let ref = queue.pop(); ref !== undefined; ref = queue.pop()) {
@@ -884,7 +900,7 @@ async function sourcesFor(refs: readonly XrefRef[], files: readonly PickedFile[]
     const file = out.has(key) ? undefined : fileFor(files, ref);
     if (!file) continue;
     try {
-      const source = await sourceOf(file, dxfSourceOf);
+      const source = await sourceOf(file, dxfSourceOf, dwgSourceOf);
       out.set(key, source);
       queue.push(...source.xrefs);
     } catch (err) {
@@ -903,10 +919,13 @@ function fileFor(files: readonly PickedFile[], ref: XrefRef): PickedFile | undef
   return files.find((f) => /\.(dwg|dxf)$/i.test(f.name) && f.name.replace(/\.(dwg|dxf)$/i, "").toLowerCase() === stem);
 }
 
-/** A picked file read as an xref's source: a DXF as text (by `dxfSourceOf`: the reader of the drawing it is for), anything else as a DWG. */
-async function sourceOf(picked: PickedFile, dxfSourceOf: (text: string[]) => XrefSource): Promise<XrefSource> {
+/**
+ * A picked file read as an xref's source: a DXF as text (by `dxfSourceOf`) and anything else as a DWG (by `dwgSourceOf`),
+ * each by the reader of the drawing it is for, so a module reading that drawing takes the file from its cache.
+ */
+async function sourceOf(picked: PickedFile, dxfSourceOf: (text: string[]) => XrefSource, dwgSourceOf: (bytes: Uint8Array) => XrefSource): Promise<XrefSource> {
   if (/\.dxf$/i.test(picked.name)) return dxfSourceOf(await readDxfText(picked.file));
-  return dwgSource(new Uint8Array(await picked.file.arrayBuffer()));
+  return dwgSourceOf(new Uint8Array(await picked.file.arrayBuffer()));
 }
 
 /** The file name at the end of a path, which may use either slash. */

@@ -197,7 +197,10 @@ export function parseDwg(
   const files = xrefFilesOf(xrefs, ["dwg", "dxf"]);
   if (files && dwgRoutes(bytes, files)) {
     const drawing = wasm.call(3, [bytes, images, files, !!options.strictCrc]);
-    if (drawing !== NO_WASM) return drawingFromFlat(drawing);
+    if (drawing !== NO_WASM) {
+      noteXrefsRead(files);
+      return drawingFromFlat(drawing);
+    }
   }
   return parseDwgTs(bytes, xrefs, images, options);
 }
@@ -215,7 +218,9 @@ export function parseDwgWasm(
   const files = xrefFilesOf(xrefs, ["dwg", "dxf"]);
   if (!files) return NO_WASM;
   const drawing = wasm.call(3, [bytes, images, files, !!options.strictCrc]);
-  return drawing === NO_WASM ? NO_WASM : drawingFromFlat(drawing);
+  if (drawing === NO_WASM) return NO_WASM;
+  noteXrefsRead(files);
+  return drawingFromFlat(drawing);
 }
 
 /*
@@ -262,7 +267,11 @@ export function dwgRoutes(bytes: Uint8Array, files: readonly (readonly [string, 
   const warm = wasm.warm(3);
   if (!warm && files.length > 0) return false;
   let xref = 0;
-  for (const f of files) xref += f[2].length;
+  // DWG xref files operation 4 read are in the module's cache (xrefCached), and operation 3 takes them without reading them
+  // again, when every one is there: one it must read could put another out of the cache before it is reached
+  const dwgFiles = files.filter((f) => f[1] === "dwg");
+  const cached = dwgFiles.length > 0 && dwgFiles.every((f) => f[2] instanceof Uint8Array && xrefCached(f[2]));
+  for (const f of files) if (!(cached && f[1] === "dwg")) xref += f[2].length;
   if (xref > bytes.length * XREF_SHARE) return false;
   return bytes.length >= (warm ? DWG_WARM_MIN_BYTES : DWG_MIN_BYTES);
 }
@@ -399,6 +408,78 @@ export function dwgSource(bytes: Uint8Array): XrefSource {
   const source: XrefSource = { entities: parts.model, blocks: parts.blocks, tables: parts.tables, insunits: header.insunits, xrefs: parts.xrefs };
   rememberXrefFile(source, ["dwg", bytes]);
   return source;
+}
+
+/**
+ * The DWG xref files operation 4 read into dwg.wasm's cache, oldest first, kept by the rule parse.rs's XREF_CACHE keeps
+ * them (XREF_CACHE_FILES files, XREF_CACHE_BYTES in all; a bigger file is not kept). A file is known by identity here,
+ * where the module compares bytes, so this never says cached when the module would read the file again, short of the
+ * module being started afresh (wasm.ts renews a module past its memory cap), which costs only time.
+ */
+const xrefCache: Uint8Array[] = [];
+const XREF_CACHE_FILES = 2;
+const XREF_CACHE_BYTES = 32 * 1024 * 1024;
+
+/** Whether operation 4 read this DWG xref file into the module's cache, and it is still there. */
+function xrefCached(bytes: Uint8Array): boolean {
+  return xrefCache.includes(bytes);
+}
+
+/** Notes the DWG xref files operation 3 read, in its order (each kept, or found, as operation 4 keeps or finds it). */
+function noteXrefsRead(files: readonly (readonly [string, string, string | Uint8Array])[]): void {
+  for (const f of files) if (f[1] === "dwg" && f[2] instanceof Uint8Array) noteXrefCached(f[2]);
+}
+
+/** Notes a DWG xref file operation 4 read, as the module keeps it. */
+function noteXrefCached(bytes: Uint8Array): void {
+  if (xrefCached(bytes)) return;
+  if (bytes.length > XREF_CACHE_BYTES) return;
+  let total = xrefCache.reduce((n, b) => n + b.length, 0);
+  while (xrefCache.length > 0 && (xrefCache.length >= XREF_CACHE_FILES || total + bytes.length > XREF_CACHE_BYTES)) total -= xrefCache.shift()!.length;
+  xrefCache.push(bytes);
+}
+
+/**
+ * dwgSource read in dwg.wasm (operation 4) into the module's cache, so that parseDwg's operation 3 takes the file without
+ * reading it again: the source's xrefs come from the module, and its entities, blocks, tables and units from dwgSource
+ * only if they are asked for (parseDwgTs, when the drawing is read in the TypeScript after all). NO_WASM when the module
+ * is not in use or hands the file back (it does not read it: dwgSource then says why).
+ */
+export function dwgXrefSource(bytes: Uint8Array): XrefSource | typeof NO_WASM {
+  const xrefs = wasm.call(4, [bytes]);
+  if (xrefs === NO_WASM) return NO_WASM;
+  noteXrefCached(bytes);
+  let read: XrefSource | undefined;
+  const whole = (): XrefSource => (read ??= dwgSource(bytes));
+  const source: XrefSource = {
+    xrefs: xrefs as XrefSource["xrefs"],
+    get entities() {
+      return whole().entities;
+    },
+    get blocks() {
+      return whole().blocks;
+    },
+    get tables() {
+      return whole().tables;
+    },
+    get insunits() {
+      return whole().insunits;
+    },
+  };
+  rememberXrefFile(source, ["dwg", bytes]);
+  return source;
+}
+
+/**
+ * The source of a DWG xref file of the DWG drawing `main`: read by dwgXrefSource when parseDwg will read `main` in the
+ * module (warm, and DWG_WARM_MIN_BYTES or more), which then takes the file from its cache; else by dwgSource.
+ */
+export function xrefSourceFor(bytes: Uint8Array, main: Uint8Array): XrefSource {
+  if (wasm.inUse() && wasm.warm(3) && main.length >= DWG_WARM_MIN_BYTES && bytes.length <= XREF_CACHE_BYTES) {
+    const source = dwgXrefSource(bytes);
+    if (source !== NO_WASM) return source;
+  }
+  return dwgSource(bytes);
 }
 
 /** The version code of a pre-R13 file that dwgOld.ts reads (AC2.10, AC1002, AC1003, AC1004, AC1006, AC1009), else null. */

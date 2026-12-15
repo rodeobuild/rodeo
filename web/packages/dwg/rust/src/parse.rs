@@ -5,6 +5,8 @@
 
 use rodeo_dxf::ordered::Ordered;
 use rodeo_dxf::source::Source;
+use std::cell::RefCell;
+use std::rc::Rc;
 use rodeo_format::Value;
 
 use crate::assemble::{assemble, put, source_of};
@@ -50,6 +52,54 @@ pub fn dwg_source(bytes: &[u8]) -> Result<Source, String> {
     Ok(source_of(parts_of(&db, header.ltscale), header.insunits))
 }
 
+/// A DWG xref file read by an earlier call (the module keeps it while it lives), keyed by its bytes.
+struct CachedXref {
+    key: Vec<u8>,
+    source: Rc<Source>,
+}
+
+thread_local! {
+    static XREF_CACHE: RefCell<Vec<CachedXref>> = const { RefCell::new(Vec::new()) };
+}
+
+/// How many DWG xref files, and how many bytes of them, the module keeps between calls (the oldest goes first), as dxf's
+/// cache keeps DXF ones; read.ts's xrefCached mirrors this rule.
+const XREF_CACHE_FILES: usize = 2;
+const XREF_CACHE_BYTES: usize = 32 << 20;
+
+/// A "dwg" xref file as dwg_source reads it, read once: a file this module read before (its bytes compared) is the same
+/// Source, so operation 3 does not read again a file operation 4 read.
+pub fn dwg_xref(bytes: &[u8]) -> Result<Rc<Source>, String> {
+    let hit = XREF_CACHE.with(|c| c.borrow().iter().find(|x| x.key.as_slice() == bytes).map(|x| x.source.clone()));
+    if let Some(s) = hit {
+        return Ok(s);
+    }
+    let s = Rc::new(dwg_source(bytes)?);
+    if bytes.len() <= XREF_CACHE_BYTES {
+        XREF_CACHE.with(|c| {
+            let mut c = c.borrow_mut();
+            let mut total: usize = c.iter().map(|x| x.key.len()).sum();
+            while !c.is_empty() && (c.len() >= XREF_CACHE_FILES || total + bytes.len() > XREF_CACHE_BYTES) {
+                total -= c[0].key.len();
+                c.remove(0);
+            }
+            c.push(CachedXref { key: bytes.to_vec(), source: s.clone() });
+        });
+    }
+    Ok(s)
+}
+
+/// Operation 4: a DWG file read as an xref's file into the module's cache (dwg_xref), answering only its xrefs (read.ts's
+/// dwgXrefSource makes the rest from the TypeScript if it is ever asked for).
+pub fn xref_call(input: &Value) -> Result<Value, String> {
+    let Some(bytes) = input.at(0).as_bytes() else {
+        return Err(rodeo_format::wasm::to_typescript("an xref file that is not bytes"));
+    };
+    // a file that does not read goes to the TypeScript, so its error is dwgSource's own
+    let source = dwg_xref(bytes).map_err(|e| if rodeo_format::wasm::is_to_typescript(&e) { e } else { rodeo_format::wasm::to_typescript("an xref file that does not read here") })?;
+    Ok(rodeo_dxf::source::xrefs_value(&source.xrefs))
+}
+
 /// Operation 1: parseDwg(bytes, images, xref files, strictCrc). The xref files are [upper-case name, kind, data]: a
 /// "dwg" one read by dwg_source, a "dxf" one by dxf's dxfSource (rodeo_dxf::xref_sources). Operation 3 (`flat`) is the
 /// same read with the entities as flat arrays.
@@ -62,7 +112,7 @@ pub fn call(input: &Value, flat: bool) -> Result<Value, String> {
         }
     }
     let sources = rodeo_dxf::xref_sources(input.at(2), |kind, data| match (kind, data.as_bytes()) {
-        ("dwg", Some(b)) => dwg_source(b),
+        ("dwg", Some(b)) => dwg_xref(b),
         _ => Err(rodeo_format::wasm::to_typescript("an xref file of a kind dwg.wasm does not read")),
     })?;
     parse_dwg(bytes, &images, &sources, matches!(input.at(3), Value::Bool(true)), flat)
