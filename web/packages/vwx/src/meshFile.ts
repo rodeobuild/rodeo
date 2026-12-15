@@ -4,7 +4,7 @@
 // origin), treeTop typed for these shapes, and countOf (what a reader left out, counted in words). No DOM.
 
 import type { NewShape } from "./types.ts";
-import { treeTop as kitTreeTop } from "@rodeo.build/format";
+import { treeTop as kitTreeTop, facesOf } from "@rodeo.build/format";
 
 /** Millimetres in a point. */
 const MM_PER_POINT = 25.4 / 72;
@@ -97,7 +97,7 @@ export function nearOrigin(file: MeshFile): MeshFile {
   let y0 = Infinity;
   let x1 = -Infinity;
   let y1 = -Infinity;
-  const take = (xyz: readonly number[]): void => {
+  const take = (xyz: { length: number; [i: number]: number }): void => {
     for (let i = 0; i + 1 < xyz.length; i += 3) {
       if (xyz[i] < x0) x0 = xyz[i];
       if (xyz[i] > x1) x1 = xyz[i];
@@ -105,8 +105,8 @@ export function nearOrigin(file: MeshFile): MeshFile {
       if (xyz[i + 1] > y1) y1 = xyz[i + 1];
     }
   };
-  const visit = (n: MeshTreeNode, f: (xyz: number[]) => void, at: (m: number[]) => void): void => {
-    for (const p of n.parts) for (const face of p.faces) f(face);
+  const visit = (n: MeshTreeNode, f: (xyz: { length: number; [i: number]: number }) => void, at: (m: number[]) => void): void => {
+    for (const p of n.parts) f(p.xyz);
     for (const l of n.lines ?? []) f(l.points);
     for (const q of n.points ?? []) f(q.at);
     for (const i of n.instances) at(i.matrix);
@@ -116,7 +116,7 @@ export function nearOrigin(file: MeshFile): MeshFile {
   // a symbol's placing counts by where it puts the symbol's origin
   const origin = (m: number[]): void => take([m[9], m[10], m[11]]);
   visit(top, take, origin);
-  if (file.tree) for (const p of file.parts) for (const face of p.faces) take(face);
+  if (file.tree) for (const p of file.parts) take(p.xyz);
   if (!Number.isFinite(x0)) return file;
   const far = Math.max(Math.abs(x0), Math.abs(x1), Math.abs(y0), Math.abs(y1)) * mm > FAR_MM;
   if (!far) return file;
@@ -124,7 +124,7 @@ export function nearOrigin(file: MeshFile): MeshFile {
   const metre = 1000 / mm;
   const dx = Math.round((x0 + x1) / 2 / metre) * metre;
   const dy = Math.round((y0 + y1) / 2 / metre) * metre;
-  const shift = (xyz: number[]): void => {
+  const shift = (xyz: { length: number; [i: number]: number }): void => {
     for (let i = 0; i + 1 < xyz.length; i += 3) {
       xyz[i] -= dx;
       xyz[i + 1] -= dy;
@@ -135,7 +135,7 @@ export function nearOrigin(file: MeshFile): MeshFile {
     m[10] -= dy;
   };
   visit(top, shift, shiftAt);
-  if (file.tree) for (const p of file.parts) for (const face of p.faces) shift(face);
+  if (file.tree) for (const p of file.parts) shift(p.xyz);
   // 2D objects are in millimetres, on the file and on the tree's nodes
   const by = { x: -dx * mm, y: -dy * mm };
   const movedShapes = (list: MeshFile["shapes"]): MeshFile["shapes"] => list?.map((s) => ({ ...s, shape: shapeMovedBy(s.shape, by) }));
