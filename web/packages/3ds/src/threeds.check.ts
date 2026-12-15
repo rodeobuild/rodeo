@@ -17,6 +17,7 @@ import { pngOf, readTga } from "@rodeo.build/codecs";
 import { zipFiles } from "@rodeo.build/codecs";
 import { export3ds } from "./write.ts";
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
+import { faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -136,13 +137,13 @@ const withPics = parse3ds(file(SCALE, EDITOR_OF(RED, BRICK, BOX, LAMP, CAM)), pi
 
 {
   const red = withPics.parts.find((p) => p.name === "Box" && p.texture === undefined);
-  check(!!red && red.faces.length === 1, "materials: face 0 is a part of its own, the red material's");
+  check(!!red && faceCount(red) === 1, "materials: face 0 is a part of its own, the red material's");
   check(!!red && red.color !== undefined && near(red.color!.r, 1) && near(red.color!.g, 0), "materials: the diffuse colour (255, 0, 0) is the part's colour");
   check(!!red && red.opacity !== undefined && near(red.opacity!, 0.75), `transparency: 25 % transparent is 0.75 opaque (got ${red?.opacity})`);
   const tex = withPics.parts.find((p) => p.texture !== undefined);
-  check(!!tex && tex.faces.length === 1 && tex.texture === 0, "texture: face 1 is textured with the one picture, a part of its own");
+  check(!!tex && faceCount(tex) === 1 && tex.texture === 0, "texture: face 1 is textured with the one picture, a part of its own");
   check(!!tex && tex.color === undefined, "texture: a textured part has no colour of its own");
-  check(!!tex && tex.uvs?.[0]?.join(",") === "1,0,1,1,0,1", `texture coordinates: face 1's corners take the (u, v) of vertices 1, 3, 2 (got ${tex?.uvs?.[0]?.join(",")})`);
+  check(!!tex && uvsOfPart(tex)?.[0]?.join(",") === "1,0,1,1,0,1", `texture coordinates: face 1's corners take the (u, v) of vertices 1, 3, 2 (got ${uvsOfPart(tex)?.[0]?.join(",")})`);
   check(withPics.textures?.length === 1 && withPics.textures[0].mime === "image/png", "texture: the picture named C:\\maps\\Brick.PNG is found as brick.png and comes in as PNG");
   check(!withPics.warnings?.some((w) => w.includes("brick")), "texture: a found picture is not reported");
 }
@@ -162,7 +163,7 @@ const withPics = parse3ds(file(SCALE, EDITOR_OF(RED, BRICK, BOX, LAMP, CAM)), pi
 // ---- master scale and mesh matrix ------------------------------------------------------------------
 
 {
-  const vertexAt = withPics.parts.find((p) => p.name === "Box")?.faces[0];
+  const vertexAt = facesOfMaybe(withPics.parts.find((p) => p.name === "Box"))[0];
   check(!!vertexAt && near(vertexAt[3], 1) && near(vertexAt[4], 0), "mesh matrix: the vertices stay where the file places them (the matrix is not added to them)");
   check((withPics.warnings ?? []).some((w) => w.includes("master scale is 2.5") && w.includes("not applied")), "master scale: 2.5 is reported as not applied");
 }
@@ -278,7 +279,7 @@ check(withPics.lights?.length === 1 && lamp?.kind === "point" && lamp.on && lamp
   check(!!glass && glass.color !== undefined && near(glass.color!.g, 0.5), "percent as a float: the material's own colour is kept with it");
   const tile = f.parts.find((p) => p.texture !== undefined);
   // u' = u * 2 + 0.5, v' = v * 3 + 0.25: the corners (0,0), (1,0), (0,1) become (0.5, 0.25), (2.5, 0.25), (0.5, 3.25)
-  check(!!tile && tile.uvs?.[0]?.join(",") === "0.5,0.25,2.5,0.25,0.5,3.25", `texture scale and offset: u' = 2u + 0.5, v' = 3v + 0.25 (got ${tile?.uvs?.[0]?.join(",")})`);
+  check(!!tile && uvsOfPart(tile)?.[0]?.join(",") === "0.5,0.25,2.5,0.25,0.5,3.25", `texture scale and offset: u' = 2u + 0.5, v' = 3v + 0.25 (got ${uvsOfPart(tile)?.[0]?.join(",")})`);
   check(!f.warnings?.some((w) => w.includes("mirror") || w.includes("decal")), "tiling 0 (wrap): nothing is said about it");
   const MIR = chunk(0xafff, chunk(0xa000, str("Mir")), chunk(0xa200, chunk(0xa300, str("tile.png")), chunk(0xa351, u16(2))));
   const MIRROR_MESH = chunk(0x4000, str("M"), chunk(0x4100, chunk(0x4110, u16(3), floats(0, 0, 0, 1, 0, 0, 0, 1, 0)), chunk(0x4140, u16(3), floats(0, 0, 1, 0, 0, 1)), chunk(0x4120, u16(1), u16(0, 1, 2, 7), chunk(0x4130, str("Mir"), u16(1, 0)))));
@@ -302,15 +303,15 @@ check(withPics.lights?.length === 1 && lamp?.kind === "point" && lamp.on && lamp
   const back = parse3ds(bytes);
   const r = back.parts.find((p) => p.color && near(p.color.r, 1) && near(p.color.g, 0));
   const g = back.parts.find((p) => p.color && near(p.color.g, 1) && near(p.color.r, 0));
-  check(back.parts.reduce((n, p) => n + p.faces.length, 0) === 3, `writer read back: the 3 faces come back (got ${back.parts.reduce((n, p) => n + p.faces.length, 0)})`);
-  check(!!r && r.faces.length === 2 && near(r.faces[0][3], 1) && near(r.faces[0][7], 1) && near(r.faces[1][2], 1), "writer read back: the red box's two faces are at their places, in metres (1000 mm is 1 m)");
-  check(!!g && g.opacity !== undefined && near(g.opacity!, 0.5) && g.faces.length === 1, "writer read back: the green face keeps its colour and its half opacity");
+  check(back.parts.reduce((n, p) => n + faceCount(p), 0) === 3, `writer read back: the 3 faces come back (got ${back.parts.reduce((n, p) => n + faceCount(p), 0)})`);
+  check(!!r && faceCount(r) === 2 && near(facesOf(r)[0][3], 1) && near(facesOf(r)[0][7], 1) && near(facesOf(r)[1][2], 1), "writer read back: the red box's two faces are at their places, in metres (1000 mm is 1 m)");
+  check(!!g && g.opacity !== undefined && near(g.opacity!, 0.5) && faceCount(g) === 1, "writer read back: the green face keeps its colour and its half opacity");
   check(back.skipped["bad face"] === undefined, "writer read back: no face is read back bad");
   // more vertices than one 3DS mesh holds: the writer splits it, and every face comes back
   const many = new Float32Array(25000 * 9);
   for (let i = 0; i < 25000; i++) many.set(tri(i * 3, 0, 0, 1), i * 9);
   const big = parse3ds(export3ds({ model3d: () => [{ objectId: "c", layerId: "L1", classIndex: 0, triangles: many, edges: new Float32Array(), color: "#123456", opacity: 1, texture: -1 }] } as unknown as VwxDocument, new Set(["L1"])));
-  const bigFaces = big.parts.reduce((n, p) => n + p.faces.length, 0);
+  const bigFaces = big.parts.reduce((n, p) => n + faceCount(p), 0);
   check(big.parts.length >= 2 && bigFaces === 25000, `writer read back: 75 000 vertices are split into parts and all 25 000 faces come back (got ${big.parts.length} parts, ${bigFaces} faces)`);
 }
 
@@ -362,7 +363,7 @@ if (folder) {
     for (const n of readdirSync(dir)) if (!statSync(join(dir, n)).isDirectory()) siblings.set(n.toLowerCase(), new Uint8Array(readFileSync(join(dir, n))));
     try {
       const f = parse3ds(new Uint8Array(readFileSync(file3)), siblings);
-      const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
+      const faces = f.parts.reduce((n, p) => n + faceCount(p), 0);
       const textured = f.parts.filter((p) => p.texture !== undefined).length;
       console.log(`row  ${name}: ${f.parts.length} parts, ${faces} faces, ${textured} textured parts, ${f.textures?.length ?? 0} textures, ${f.views?.named.length ?? 0} views, ${f.lights?.length ?? 0} lights, skipped ${JSON.stringify(f.skipped)}${f.warnings ? `, warnings ${JSON.stringify(f.warnings)}` : ""}`);
     } catch (e) {
