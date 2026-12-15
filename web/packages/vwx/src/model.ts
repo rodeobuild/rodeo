@@ -736,6 +736,16 @@ export function worksheetText(cell: WorksheetCell, x0: number, y0: number, x1: n
 /** A viewport's box on the sheet. */
 /** model_gather.rs's viewportIds operation (a held drawing's viewport GUIDs, one list per layer id asked for). */
 const VIEWPORT_IDS_OP = 1106;
+/** model_resources_list.rs's resources (1110), model_gather.rs's lineTypes (1104), model_viewports.rs's viewports (1100)
+ * the first build of each cached list, on a held drawing whose tree is built (heldFirst). viewportStyles (1101) is
+ * left in the module but not routed: its compiled first call is slower than TypeScript's (see viewportStyles). */
+const RESOURCES_OP = 1110;
+const LINE_TYPES_OP = 1104;
+const VIEWPORTS_OP = 1100;
+/** model_gather.rs's holdsParts (1108): whether any record of a held drawing holds a part still in its file. */
+const HOLDS_PARTS_OP = 1108;
+/** The records from which holdsParts is read on the module's copy (below it the TypeScript's scan is the faster). */
+const HOLDS_PARTS_MIN_RECORDS = 512;
 /** A body op 941's walk met undecoded (model3d_walk.rs's queued_value): its record, its Parasolid section's range, box and area. */
 interface WalkQueued {
   index: number;
@@ -1710,8 +1720,25 @@ export class Model implements VwxDocument {
 
   lineTypes(): LineType[] {
     // they sit beside the classes (under the type-57 list) in the sample; search everywhere
-    this.lineTypeList ??= readLineTypes(this.recChunks, this.names);
+    this.lineTypeList ??= (this.heldFirst(LINE_TYPES_OP, (id) => [id]) as LineType[] | null) ?? readLineTypes(this.recChunks, this.names);
     return this.lineTypeList.map((t) => ({ ...t, dashes: [...t.dashes] }));
+  }
+
+  /**
+   * The first build of one of this Model's cached lists (lineTypes, resources, a sheet's viewports and view styles) read
+   * by the module when the held copy's tree is built: the list is then cached here as before, so every later call is
+   * the TypeScript's. Null when there is no copy, its tree isn't built (the read builds nothing for this alone), or the
+   * module hands the read back (a name it doesn't take, a data visualisation it styles through the object index).
+   * Measured (RUST-COVERAGE.md, vwx, 2026-12-15: fresh processes, median of 5, the public samples): resources 6.3 / 9.0 / 18.7 ms in TypeScript
+   * against 0.07 / 1.9 / 0.09 ms in the module once compiled (small / bedlam-v2 / Ladybug 2018); line types 0.12 / 1.1 / 3.9
+   * against 0.05 / 0.12 / 0.67; a sheet's viewports 0.18 / 3.4 / 3.1 against 0.08 / 0.32 / 0.21; viewportStyles 0.23 / 3.3 /
+   * 18.6 against 0.10 / 0.46 / 3.6. The tree itself costs 0.9 / 2.2 / 7.8 ms, which the editor's warm-up pays in an idle moment.
+   */
+  private heldFirst(op: number, args: (id: number) => unknown[]): unknown {
+    const held = this.mirror;
+    if (!held || !held.built) return null;
+    const out = held.read(op, args(held.id));
+    return out === NO_WASM ? null : out;
   }
 
   toBytes(): Uint8Array {
@@ -1727,6 +1754,15 @@ export class Model implements VwxDocument {
   }
 
   holdsParts(): boolean {
+    // on the module's copy when its tree is built (model_gather.rs's op 1108 reads the held records in place: nothing crosses).
+    // Read on the module only from HOLDS_PARTS_MIN_RECORDS records up: on the sample Entertainment (small) the module's
+    // warm call is slower (0.37 against 0.17 us), while bedlam-v2 (warm 0.050 against 0.116 ms first 0.34 against 2.2 ms)
+    // and Ladybug (warm 0.26 against 1.25 ms) gain.
+    const held = this.mirror;
+    if (held && held.built && this.dataList.length >= HOLDS_PARTS_MIN_RECORDS) {
+      const out = held.read(HOLDS_PARTS_OP, [held.id]);
+      if (out !== NO_WASM) return out as boolean;
+    }
     for (const chunk of this.dataList.chunkArrays()) if (anyHeld(chunk)) return true;
     return false;
   }
@@ -2280,7 +2316,10 @@ export class Model implements VwxDocument {
     const cached = this.planViews.get(layerId);
     if (cached) return cached;
     const layer = this.layerRec(layerId);
-    const out = !layer ? [] : layer.data[layerKindAt(layer.data)] === SHEET_KIND ? this.sheetViews(layer) : this.designViews(layer);
+    // a sheet's viewports need no boxes from the object index (the module needs them for design layers only, which stay here)
+    const sheet = !!layer && layer.data[layerKindAt(layer.data)] === SHEET_KIND;
+    const held = sheet ? (this.heldFirst(VIEWPORTS_OP, (id) => [id, [layerId], null]) as ViewportView[][] | null) : null;
+    const out = held ? held[0] : !layer ? [] : sheet ? this.sheetViews(layer) : this.designViews(layer);
     this.planViews.set(layerId, out);
     return out;
   }
@@ -2429,6 +2468,8 @@ export class Model implements VwxDocument {
    */
   viewportStyles(layerId: string): ReadonlyMap<string, StyleOverride> | null {
     if (this.cachedViewStyles.has(layerId)) return this.cachedViewStyles.get(layerId)!;
+    // Not routed to op 1101 (2026-12-15): compiled first call on bedlam-v2 3.51 against 3.29 ms in TypeScript (+7%,
+    // over the 5% gate), Ladybug 19.10 against 18.58 ms; only the small sample gains (0.07 against 0.23 ms).
     this.vizs ??= readDataViz(this.recChunks);
     const idx = this.index();
     const out = new Map<string, StyleOverride>();
@@ -2728,7 +2769,7 @@ export class Model implements VwxDocument {
   }
 
   resources(): ResourceInfo[] {
-    this.resourceList ??= readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+    this.resourceList ??= (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null) ?? readResources(this.recChunks, this.names, (index) => this.formatDef(index));
     return this.resourceList;
   }
 

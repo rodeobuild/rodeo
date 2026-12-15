@@ -35,6 +35,7 @@ const INDEX_COUNTS = 1092;
 const VIEWPORTS = 1100;
 const VIEWPORT_STYLES = 1101;
 const RESOURCES = 1110;
+const LINE_TYPES = 1104;
 /** mesh_plan_flat.rs: meshPlanLines on flat input (meshPlanLines.ts). */
 const MESH_PLAN_LINES = 1118;
 /** params_batch.rs's writeValues for a batch (1120), run on one made-up real field of a record (params.ts's writeValuesBatch). */
@@ -53,7 +54,7 @@ function writeBatchWarm(): unknown[] {
 }
 
 /** The ops the warm-up calls run, in order (held_doc's open and close around the reads). */
-export const WARM_OPS: readonly number[] = [OPEN_RECORDS, VIEWPORT_IDS, NODES, NODE_AT, WIRES, NETWORKS, INDEX_COUNTS, OBJECTS, VIEWPORTS, VIEWPORT_STYLES, RESOURCES, PLAIN_CALL_OP, CLOSE, MESH_PLAN_LINES, WRITE_BATCH];
+export const WARM_OPS: readonly number[] = [OPEN_RECORDS, VIEWPORT_IDS, NODES, NODE_AT, WIRES, NETWORKS, INDEX_COUNTS, OBJECTS, VIEWPORTS, VIEWPORT_STYLES, RESOURCES, LINE_TYPES, PLAIN_CALL_OP, CLOSE, MESH_PLAN_LINES, WRITE_BATCH];
 
 /** mesh_plan_flat.rs's meshPlanLines (1118), run on one made-up triangle (meshPlanLines.ts's imports call it per mesh). */
 function meshPlanWarm(): [Uint8Array, Uint32Array, Uint32Array, null, number] {
@@ -165,6 +166,7 @@ export function warmCalls(d: WarmDrawing = warmDrawing()): [number, unknown][] {
     [VIEWPORTS, [WARM_ID, layers, null, "mm"]],
     [VIEWPORT_STYLES, [WARM_ID, [d.sheet]]],
     [RESOURCES, [WARM_ID]],
+    [LINE_TYPES, [WARM_ID]],
     // a plain import's parts made in one call (meshPlace.ts's plainMeshRecordsCall): one triangle, zeroed shell
     [PLAIN_CALL_OP, plainCallInput({ head: new Uint8Array(0xd4), face: new Uint8Array(0xce), term: new Uint8Array(0x30) }, [{ cls: 3, like: new Uint8Array(0xd4), faces: [[0, 0, 0, 10, 0, 0, 0, 10, 0]] }], 0)],
     [CLOSE, [WARM_ID]],
