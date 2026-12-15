@@ -36,8 +36,9 @@ four kinds:
   steps around those engines are already routed where it pays: rhino 0–3, 42, 48; ifc 30, 31; step 0, 1, 55; rvt 2–4,
   45; mcad 0, 3.
 - **Fallback-only readers.** These run only when no module is in use, because the routed parser does the same work:
-  maya `buildMayaModel` (op 2 since 2026-12-14, probe-only), allplan `allplanModel`, jt `readTriStripJt8`, and sh3d
-  `yUpModel` (op 2 since 2026-12-14, probe-only). (fbx's `fbxRecords`, maya's `mayaSceneOf` and jt's `readJtFile` were
+  maya `buildMayaModel` (op 2 since 2026-12-14, probe-only; it stays TypeScript, since the scene crossing costs more),
+  allplan `allplanModel`, and jt `readTriStripJt8`. sh3d `yUpModel` is routed (op 2, from 10,000 triangles, in
+  formatWarm's warm-up; below that the TypeScript). (fbx's `fbxRecords`, maya's `mayaSceneOf` and jt's `readJtFile` were
   ones; since 2026-12-14 they are routed behind gates, fbx op 2, maya op 1 and jt op 4, and jt's census and unit lookup
   have Rust that loses: their rows.)
 - **Light loops that would lose to the copy in.** These do less work than the copy into the module would cost:

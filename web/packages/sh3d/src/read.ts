@@ -688,12 +688,6 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
   return null;
 }
 
-/**
- * A Collada model's faces as parts in y up, the frame a furniture model is placed in. A file with lines (a SketchUp
- * model's edges) comes back as a tree whose faces sit on the tree, not in its parts, so the tree is unfolded
- * through its instances first; the result is z up (a z-up file, or any tree), and it is turned to y up by
- * (x, y, z) to (x, z, -y), a rotation, so each face keeps its winding. The lines are not drawn.
- */
 /** From this many triangles a model's yUpModel is done in sh3d.wasm (op 2): measured 2026-12-15 (fresh processes, flat
  * parts of 100 triangles): at 1,000 the module's first call is 2.8 ms against 1.2 and at 10,000 5.2 against 5.5, while warm
  * it wins from 100 (1.6 ms against 3.9 at 10,000, 13 against 35 at 100,000). Below the gate the TypeScript is used. */
@@ -716,6 +710,26 @@ function faceCountOf(p: { starts?: Uint32Array; faces?: unknown }): number {
   return Array.isArray(p.faces) ? p.faces.length : 0;
 }
 
+// the module's warm-up (format's WasmSlot.warmWith): a made-up z-up file of two parts of two triangles each, so the
+// module's yUpModel (operation 2, as yUpModelRouted calls it) runs its usual code once compiled and then over and over
+const warmYUp = (): MeshFile => {
+  const part = (name: string, dx: number) => ({
+    name,
+    xyz: Float64Array.of(dx, 0, 0, dx + 1, 0, 0, dx, 1, 0.5, dx, 0, 0, dx + 1, 0, 0.25, dx, 2, 0),
+    starts: Uint32Array.of(0, 9, 18),
+  });
+  return { parts: [part("warm a", 0), part("warm b", 10)], frame: { mm: 1, yUp: false } } as unknown as MeshFile;
+};
+wasm.warmWith(() => [[2, [warmYUp()]]], () => {
+  wasm.call(2, [warmYUp()]);
+});
+
+/**
+ * A Collada model's faces as parts in y up, the frame a furniture model is placed in. A file with lines (a SketchUp
+ * model's edges) comes back as a tree whose faces sit on the tree, not in its parts, so the tree is unfolded
+ * through its instances first; the result is z up (a z-up file, or any tree), and it is turned to y up by
+ * (x, y, z) to (x, z, -y), a rotation, so each face keeps its winding. The lines are not drawn.
+ */
 export function yUpModel(file: MeshFile): MeshFile {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
