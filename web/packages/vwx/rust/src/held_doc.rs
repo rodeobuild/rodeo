@@ -471,25 +471,31 @@ pub fn digest_op(input: &Value) -> Result<Value, String> {
 
 /// Operation 707 writeHeld [heldId, header] -> the .vwx file of the drawing held under `id`: `header` and the records joined
 /// as joinRecords joins them (each record's first eight bytes its length, a little-endian u64), written by container.rs's
-/// write_container. The same bytes as writeContainer(header, joinRecords(recs)) in the TypeScript, with the records
-/// not crossing: they are already in the module (the mirror). The length is written into a copy, not the held record.
+/// write_container_with. The same bytes as writeContainer(header, joinRecords(recs)) in the TypeScript, with the records
+/// not crossing: they are already in the module (the mirror). The length is written into the stream, not the held record:
+/// each record's eight bytes of length, then the rest of its bytes, fed to the writer one record at a time, so the
+/// joined stream is never made (its 134 MB Vec on omar's Revit import was the save's largest allocation).
 /// A record shorter than eight bytes is the TypeScript's (its DataView write throws there), and so is a header too short.
 pub fn write_held_op(input: &Value) -> Result<Value, String> {
     let header = input.at(1).as_bytes().ok_or_else(|| "the header is not bytes".to_string())?;
     with_held(input, |h| {
         let n = h.store.len();
-        let total: usize = (0..n).map(|i| h.store.rec(i).len()).sum();
-        let mut raw: Vec<u8> = Vec::with_capacity(total);
+        let mut total = 0usize;
         for i in 0..n {
             let d = h.store.rec(i);
             if d.len() < 8 {
                 return Err(to_typescript("a record shorter than its length is the TypeScript's to refuse"));
             }
-            let at = raw.len();
-            raw.extend_from_slice(d);
-            raw[at..at + 8].copy_from_slice(&(d.len() as u64).to_le_bytes());
+            total += d.len();
         }
-        crate::container::write_container(header, &raw).map(Value::Bytes)
+        crate::container::write_container_with(header, total, |put| {
+            for i in 0..n {
+                let d = h.store.rec(i);
+                put(&(d.len() as u64).to_le_bytes());
+                put(&d[8..]);
+            }
+        })
+        .map(Value::Bytes)
     })
 }
 

@@ -156,11 +156,44 @@ pub fn inflate_chunks(chunks: &[u8], first: f64, at: f64) -> Result<Vec<u8>, Str
 /// bytes, appended to `out` (no block is made apart and copied).
 pub fn deflate_chunks_into(raw: &[u8], out: &mut Vec<u8>) {
     for piece in raw.chunks(CHUNK_SIZE) {
-        let at = out.len();
-        out.extend_from_slice(&[0u8; 4]);
-        snappy::compress_into(piece, out);
-        let size = (out.len() - at - 4) as u32;
-        out[at..at + 4].copy_from_slice(&size.to_le_bytes());
+        compress_block(piece, out);
+    }
+}
+
+/// One chunk: its block's size as u32le, then the Snappy block of `piece`, appended to `out`.
+fn compress_block(piece: &[u8], out: &mut Vec<u8>) {
+    let at = out.len();
+    out.extend_from_slice(&[0u8; 4]);
+    snappy::compress_into(piece, out);
+    let size = (out.len() - at - 4) as u32;
+    out[at..at + 4].copy_from_slice(&size.to_le_bytes());
+}
+
+/// The stream's bytes gathered CHUNK_SIZE at a time: each full buffer is compressed as one chunk (the blocks deflate_chunks
+/// makes of the whole stream, the same bytes), so a stream given in pieces is never made whole in memory.
+struct BlockGather {
+    block: Vec<u8>,
+}
+
+impl BlockGather {
+    fn push(&mut self, mut bytes: &[u8], out: &mut Vec<u8>) {
+        while !bytes.is_empty() {
+            let take = (CHUNK_SIZE - self.block.len()).min(bytes.len());
+            self.block.extend_from_slice(&bytes[..take]);
+            bytes = &bytes[take..];
+            if self.block.len() == CHUNK_SIZE {
+                compress_block(&self.block, out);
+                self.block.clear();
+            }
+        }
+    }
+
+    /// the last chunk, when the stream does not end on a whole one (deflate_chunks makes none for an empty stream)
+    fn finish(&mut self, out: &mut Vec<u8>) {
+        if !self.block.is_empty() {
+            compress_block(&self.block, out);
+            self.block.clear();
+        }
     }
 }
 
@@ -174,12 +207,24 @@ pub fn deflate_chunks(raw: &[u8]) -> Vec<u8> {
 /// writeContainer: the header, then the stream's chunks (deflate_chunks), and the file's size written into the header's
 /// u32be at 0x54. A header too short to hold that field is the TypeScript's to refuse (DataView's error).
 pub fn write_container(header: &[u8], raw: &[u8]) -> Result<Vec<u8>, String> {
+    write_container_with(header, raw.len(), |put| put(raw))
+}
+
+/// writeContainer for a stream the caller gives in pieces: `feed` calls `put` with each piece in order, `total` bytes in
+/// all. The bytes are write_container's on the pieces' concatenation (the same blocks of CHUNK_SIZE, compressed the same),
+/// and the stream is never made whole in memory: each piece is gathered into one reused buffer of a chunk.
+pub fn write_container_with(header: &[u8], total: usize, feed: impl FnOnce(&mut dyn FnMut(&[u8]))) -> Result<Vec<u8>, String> {
     if header.len() < FILE_SIZE_OFFSET + 4 {
         return Err(to_typescript("a header too short for the file size is the TypeScript's to refuse"));
     }
-    let mut out: Vec<u8> = Vec::with_capacity(header.len() + raw.len() / 4 + 64);
+    let mut out: Vec<u8> = Vec::with_capacity(header.len() + total / 4 + 64);
     out.extend_from_slice(header);
-    deflate_chunks_into(raw, &mut out);
+    let mut gather = BlockGather { block: Vec::with_capacity(total.min(CHUNK_SIZE)) };
+    {
+        let mut put = |piece: &[u8]| gather.push(piece, &mut out);
+        feed(&mut put);
+    }
+    gather.finish(&mut out);
     let size = out.len() as u32;
     out[FILE_SIZE_OFFSET..FILE_SIZE_OFFSET + 4].copy_from_slice(&size.to_be_bytes());
     Ok(out)
