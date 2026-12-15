@@ -10,7 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { HandedToTypeScript } from "@rodeo.build/format";
+import { type FlatFaces, facesOf, HandedToTypeScript } from "@rodeo.build/format";
 import type { ModelLayer, ModelObject, ModelPiece, ModelSymbol } from "@rodeo.build/vwx/scene3d";
 import { colladaFlat, colladaPartsTs, COLLADA_VERSIONS, type ColladaModel, type ColladaTexture, type ColladaVersion, exportColladaParts } from "./write.ts";
 import { parseCollada, parseKmz, parseZae, wasm } from "./index.ts";
@@ -225,13 +225,13 @@ function listFiles(dir: string): string[] {
     return statSync(p).isDirectory() ? listFiles(p) : [p];
   });
 }
-type ReadFile = { parts: { name: string; faces: number[][]; color?: { r: number; g: number; b: number }; opacity?: number }[] };
+type ReadFile = { parts: ({ name: string; color?: { r: number; g: number; b: number }; opacity?: number } & FlatFaces)[] };
 /** A read file's meshes as a drawing: one layer, each part an object, each face fanned into triangles. */
 function modelOfMeshFile(file: ReadFile): ColladaModel {
   const objects: ModelObject[] = file.parts.map((part, i) => {
     const hex = part.color ? `#${[part.color.r, part.color.g, part.color.b].map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}` : "#cccccc";
     const flat: number[] = [];
-    for (const face of part.faces) for (let c = 1; c + 1 < face.length / 3; c++) for (const k of [0, c, c + 1]) flat.push(face[3 * k]!, face[3 * k + 1]!, face[3 * k + 2]!);
+    for (const face of facesOf(part)) for (let c = 1; c + 1 < face.length / 3; c++) for (const k of [0, c, c + 1]) flat.push(face[3 * k]!, face[3 * k + 1]!, face[3 * k + 2]!);
     const pieces: ModelPiece[] = flat.length ? [{ color: hex, opacity: part.opacity ?? 1, triangles: Float32Array.from(flat) }] : [];
     return { id: `p${i}`, name: part.name || `Part ${i}`, className: "None", pieces };
   });

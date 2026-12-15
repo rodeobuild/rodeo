@@ -3,6 +3,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust
 // (sh3d.wasm), which reads the same parts faster once handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import { csgLimit } from "@rodeo.build/vwx/csg";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
@@ -33,7 +34,7 @@ export const SH3D_MODULE_MIN_BYTES = 4_096;
  */
 export function readSh3d(bytes: Uint8Array, name: string): MeshFile {
   const file = bytes.length >= SH3D_MODULE_MIN_BYTES ? wasm.call(0, [bytes, name, csgLimit()]) : NO_WASM;
-  return file === NO_WASM ? readSh3dTs(bytes, name) : (file as MeshFile);
+  return file === NO_WASM ? readSh3dTs(bytes, name) : (flatWasmModel(file as MeshFile));
 }
 
 /** What the doors and windows of a home cut in its walls (read in sh3d.wasm past SH3D_MODULE_MIN_BYTES, else in TypeScript). */

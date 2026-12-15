@@ -4,6 +4,7 @@
 // properties are one object for every part that has them, as in read.ts.
 
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
+import { flatFaces } from "@rodeo.build/format";
 
 /** Operation 3's answer for a model with no lines or points (see flat_model for each list). */
 export interface FlatModel {
@@ -61,8 +62,8 @@ export function modelOfFlat(a: FlatModel): MeshModel {
     const ei = u[k + 4]!;
     if (ci !== NONE) {
       const color = colours[ci]!;
-      parts[i] = ei !== NONE ? { name, faces, tag, group, color, extras: extrasOf(ei) } : { name, faces, tag, group, color };
-    } else parts[i] = ei !== NONE ? { name, faces, tag, group, extras: extrasOf(ei) } : { name, faces, tag, group };
+      parts[i] = ei !== NONE ? { name, ...flatFaces(faces), tag, group, color, extras: extrasOf(ei) } : { name, ...flatFaces(faces), tag, group, color };
+    } else parts[i] = ei !== NONE ? { name, ...flatFaces(faces), tag, group, extras: extrasOf(ei) } : { name, ...flatFaces(faces), tag, group };
   }
   return { parts, skipped: a.skipped, frame: { mm: 1000, yUp: false }, warnings: a.warnings };
 }

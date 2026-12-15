@@ -15,7 +15,7 @@ import { MAX_NESTED_SUBPATHS, type PdfPage } from "@rodeo.build/pdf/read";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { pageShapes } from "../import/pdfPage.ts";
 import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
-import { type MeshPart, treeFaces, treeLines } from "@rodeo.build/format";
+import { type MeshPart, treeFaces, treeLines, facesOf } from "@rodeo.build/format";
 
 const MM_PER_PT = 25.4 / 72;
 /** Pen weights are in mils, a thousandth of an inch: per millimetre and per point. */
@@ -569,7 +569,7 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
   const { mm, yUp } = settings;
   // y up turns into z up: (x, y, z) to (x, −z, y)
   const parts = model.parts.map((p) =>
-    p.faces.map((f) => {
+    facesOf(p).map((f) => {
       const out = new Array<number>(f.length);
       for (let i = 0; i < f.length; i += 3) {
         out[i] = f[i] * mm;
@@ -641,7 +641,7 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
   const styles = stylesOf(s, scale);
   // each container in millimetres, its tags as classes; a matrix's offset scales, its axes don't
   const node = (n: MeshTreeNode): MeshNode => ({
-    parts: n.parts.map((p) => p.faces.map((f) => f.map((v) => v * mm))),
+    parts: n.parts.map((p) => facesOf(p).map((f) => f.map((v) => v * mm))),
     attrs: n.parts.map((p) => attrsOf(p)),
     classes: n.parts.map((p) => classOf(p.tag)),
     ...(nameParts ? { names: n.parts.map((p) => p.name) } : {}),

@@ -5,7 +5,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { treeFaces } from "@rodeo.build/format";
+import { treeFaces, facesOf } from "@rodeo.build/format";
 import { type MeshFile, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { loadOcct, type Occt } from "@rodeo.build/brep";
 import { readBrep } from "./read.ts";
@@ -20,11 +20,11 @@ function check(ok: boolean, what: string): void {
 function corners(file: MeshFile): number[] {
   const out: number[] = [];
   const visit = (n: MeshTreeNode): void => {
-    for (const p of n.parts) for (const f of p.faces) out.push(...f);
+    for (const p of n.parts) for (const f of facesOf(p)) out.push(...f);
     for (const g of n.groups) visit(g);
   };
   if (file.tree) visit(file.tree.top);
-  for (const p of file.parts) for (const f of p.faces) out.push(...f);
+  for (const p of file.parts) for (const f of facesOf(p)) out.push(...f);
   return out;
 }
 

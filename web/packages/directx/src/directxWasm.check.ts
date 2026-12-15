@@ -10,7 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, faceCount } from "@rodeo.build/format";
 import { readDirectX as readDirectXTs } from "./read.ts";
 import { readDirectX } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -304,7 +304,7 @@ if (existsSync(folder)) {
     t = performance.now();
     const rust = readDirectX(file, label);
     const rustMs = performance.now() - t;
-    const tris = ts.parts.reduce((a, p) => a + p.faces.length, 0);
+    const tris = ts.parts.reduce((a, p) => a + faceCount(p), 0);
     check(differ(rust, ts) === "", `a ${label} file of ${(file.length / 1e6).toFixed(1)} MB, ${tris.toLocaleString("en")} triangles, reads the same: TypeScript ${tsMs.toFixed(0)} ms, directx.wasm ${rustMs.toFixed(0)} ms`);
   }
 }

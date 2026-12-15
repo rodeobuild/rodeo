@@ -10,7 +10,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ } from "@rodeo.build/format";
+import { differ, facesOf, flatWasmModel, uvsOfPart } from "@rodeo.build/format";
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseCollada, parseKmz, parseZae } from "@rodeo.build/collada";
 import { unzip } from "@rodeo.build/codecs";
@@ -31,6 +31,24 @@ check(wasm.inUse(), `sh3d.wasm starts (${bytes.length.toLocaleString("en")} byte
 let compared = 0;
 let handed = 0;
 let firstDiff = "";
+/** A file as the module takes it: each part's faces one array a face (a reader's flat parts are made back into that). */
+function draftOf(file: MeshFile): MeshFile {
+  // a flat part keeps its keys' order: xyz becomes faces where it stood, starts and uvStarts go, uvs become lists a face
+  const part = (p: MeshFile["parts"][number]): MeshFile["parts"][number] => {
+    if (!("starts" in p)) return p;
+    const out: Record<string, unknown> = {};
+    for (const k of Object.keys(p)) {
+      if (k === "xyz") out.faces = facesOf(p);
+      else if (k === "starts" || k === "uvStarts") continue;
+      else if (k === "uvs") out.uvs = uvsOfPart(p);
+      else out[k] = (p as unknown as Record<string, unknown>)[k];
+    }
+    return out as unknown as MeshFile["parts"][number];
+  };
+  const node = (n: NonNullable<MeshFile["tree"]>["top"]): NonNullable<MeshFile["tree"]>["top"] => ({ ...n, parts: n.parts.map(part), groups: n.groups.map(node) as typeof n.groups });
+  const tree = file.tree ? { ...file.tree, top: node(file.tree.top), ...(file.tree.symbols ? { symbols: file.tree.symbols.map((s) => ({ ...s, content: node(s.content) })) } : {}) } : undefined;
+  return { ...file, parts: file.parts.map(part), ...(tree ? { tree } : {}) } as unknown as MeshFile;
+}
 function compare(what: string, file: MeshFile): void {
   compared++;
   const outcome = (f: () => unknown): unknown => {
@@ -40,10 +58,13 @@ function compare(what: string, file: MeshFile): void {
       return { error: (e as Error).message };
     }
   };
-  const ts = outcome(() => yUpModel(file));
+  // the TypeScript takes the flat form (MeshPart.faces is flat now); the module still takes one array a face, as made
+  // (a file's parts and its tree's parts, groups and symbols alike)
+  const flatFile = flatWasmModel(file);
+  const ts = outcome(() => yUpModel(flatFile));
   let rust: unknown;
   try {
-    rust = { file: wasm.strict(2, [file]) };
+    rust = { file: wasm.strict(2, [draftOf(file)]) };
   } catch (e) {
     if ((e as Error).constructor.name === "HandedToTypeScript" || (e as Error).message.includes("unpaired surrogate")) {
       handed++;
@@ -52,7 +73,7 @@ function compare(what: string, file: MeshFile): void {
     rust = { error: `module: ${(e as Error).message}` };
   }
   const d = differ(rust, ts);
-  if (d && !firstDiff) firstDiff = `${what}: ${d}`;
+  if (d && !firstDiff) firstDiff = `${what}: ${d} (typescript: ${"error" in (ts as object) ? (ts as { error: string }).error : "a file"}; module: ${"error" in (rust as object) ? (rust as { error: string }).error : "a file"})`;
 }
 
 function rng(seed: number): () => number {
@@ -176,7 +197,7 @@ const take = (what: string, file: MeshFile | null): void => {
   if (!file) return;
   models++;
   let n = 0;
-  for (const p of file.parts) for (const f of p.faces) n += f.length / 3;
+  for (const p of file.parts) for (const f of facesOf(p)) n += f.length / 3;
   corners += n;
   if (!biggest || n > biggest.corners) biggest = { file, corners: n };
   compare(what, file);
@@ -211,7 +232,7 @@ if (biggest) {
     }
     return ms;
   };
-  console.log(`     the largest public model (${Math.round(n).toLocaleString("en")} corners): read.ts ${best(() => yUpModel(file)).toFixed(2)} ms, sh3d.wasm ${best(() => wasm.strict(2, [file])).toFixed(2)} ms`);
+  console.log(`     the largest public model (${Math.round(n).toLocaleString("en")} corners): read.ts ${best(() => yUpModel(file)).toFixed(2)} ms, sh3d.wasm ${best(() => wasm.strict(2, [draftOf(file)])).toFixed(2)} ms`);
 }
 
 console.log(`\n${compared.toLocaleString("en")} files compared, ${handed} handed to the TypeScript`);

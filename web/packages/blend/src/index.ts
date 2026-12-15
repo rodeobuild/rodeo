@@ -1,6 +1,7 @@
 // @rodeo.build/blend: reads Blender .blend files, from Blender 2.4x to 5.x, plain or compressed (zstd or gzip): meshes with their
 // materials, textures, lights and views. No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { blendSpec } from "./info.ts";
@@ -14,7 +15,7 @@ export { wasm } from "./wasm.ts";
 /** The file's whole read (read.ts's parseBlend): blend.wasm's when a program hands it over (wasm.ts), else the TypeScript's. */
 export function parseBlend(bytes: Uint8Array): MeshFile {
   const file = wasm.call(0, [bytes]);
-  return file === NO_WASM ? parseBlendTs(bytes) : (file as MeshFile);
+  return file === NO_WASM ? parseBlendTs(bytes) : (flatWasmModel(file as MeshFile));
 }
 
 /** The materials a file keeps (read.ts's blendMaterials), from the module or the TypeScript as parseBlend's. */

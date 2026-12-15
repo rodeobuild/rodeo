@@ -2,7 +2,8 @@
 // surface kind, in metres, with textures.
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 
-import { type FormatLib, type MeshModel, type MeshPart, NO_WASM, triangleRows } from "@rodeo.build/format";
+import { flatWasmModel } from "@rodeo.build/format";
+import { type FormatLib, type MeshModel, type MeshPart, NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { cityjsonSpec } from "./info.ts";
 import { type FlatModel, modelOfFlat } from "./cityjsonFlat.ts";
@@ -66,13 +67,28 @@ export function parseCityJson(text: string): MeshModel {
   return parseCityJsonTs(text);
 }
 
-/** A part as operation 2 gives it: its faces one list of numbers, 9 a triangle. */
-type FlatPart = Omit<MeshPart, "faces"> & { faces: MeshPart["faces"] | Float64Array };
+/** A part as operation 2 gives it: its faces one list of numbers, 9 a triangle (until the module's own output changes). */
+type FlatPart = Omit<MeshPart, "xyz" | "starts"> & { faces?: Float64Array | MeshPart["xyz"] };
 
-/** Operation 2's parts with their faces made rows, where they lie: the model's parts, or its tree's top and groups. */
+/** Operation 2's parts with their faces made flat (xyz and starts), where they lie: the model's parts, or its tree's top and groups. */
 function rowsOf(mesh: MeshModel): MeshModel {
+  // each part is rebuilt with its keys in the order it had: faces becomes xyz and starts where it stood
   const rows = (parts: FlatPart[]): void => {
-    for (const p of parts) if (p.faces instanceof Float64Array) p.faces = triangleRows(p.faces);
+    for (let i = 0; i < parts.length; i++) {
+      const p = parts[i]!;
+      if (!(p.faces instanceof Float64Array)) continue;
+      const tris = p.faces.length / 9;
+      const starts = new Uint32Array(tris + 1);
+      for (let k = 0; k <= tris; k++) starts[k] = 9 * k;
+      const out: Record<string, unknown> = {};
+      for (const key of Object.keys(p)) {
+        if (key === "faces") {
+          out.xyz = p.faces;
+          out.starts = starts;
+        } else out[key] = (p as unknown as Record<string, unknown>)[key];
+      }
+      parts[i] = out as unknown as FlatPart;
+    }
   };
   rows(mesh.parts as FlatPart[]);
   const top = mesh.tree?.top;
@@ -94,7 +110,7 @@ export function parseCityJsonFlat(text: string): MeshModel | typeof NO_WASM {
 /** The module's model by operation 2 (each part an object), or NO_WASM: a probe, for the checks. */
 export function parseCityJsonWasm(text: string): MeshModel | typeof NO_WASM {
   const m = wasm.call(2, [text], { oneBuffer: true });
-  return m === NO_WASM ? m : rowsOf(m as MeshModel);
+  return m === NO_WASM ? m : rowsOf(flatWasmModel(m as MeshModel));
 }
 
 /** operation 4's answer made into a CityJsonRead: the flat lists (or { model } with a tree) and the stats. */

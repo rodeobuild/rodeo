@@ -14,6 +14,7 @@ import type { MeshPart } from "@rodeo.build/format";
 import { loadOcct } from "@rodeo.build/brep";
 import { readStep } from "@rodeo.build/step/read";
 import { splitStep, withoutFaceUsages } from "@rodeo.build/step/stepSplit";
+import { faceCount } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -57,7 +58,7 @@ const boxes = (n: number): Model3D => ({
 function partsOf(node: MeshTreeNode): MeshPart[] {
   return [...node.parts, ...node.groups.flatMap(partsOf)];
 }
-const triangles = (f: MeshFile): number => partsOf(f.tree?.top as MeshTreeNode).reduce((n, p) => n + p.faces.length, 0);
+const triangles = (f: MeshFile): number => partsOf(f.tree?.top as MeshTreeNode).reduce((n, p) => n + faceCount(p), 0);
 const signature = (f: MeshFile): string[] =>
   partsOf(f.tree?.top as MeshTreeNode)
     .map((p) => `${p.name} ${p.color ? `${p.color.r.toFixed(2)},${p.color.g.toFixed(2)},${p.color.b.toFixed(2)}` : "-"}`)

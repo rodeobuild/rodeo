@@ -9,6 +9,7 @@
 
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
 import { child, childrenNamed, parseXml, unzip, type XmlNode } from "@rodeo.build/codecs";
+import { flatPart, type MeshPartDraft } from "@rodeo.build/format";
 
 /** The millimetres in each unit the root's `unit` attribute names (millimeter when it names none). */
 const UNIT_MM: Readonly<Record<string, number>> = { micron: 0.001, millimeter: 1, centimeter: 10, inch: 25.4, feet: 304.8, foot: 304.8, meter: 1000 };
@@ -253,7 +254,7 @@ export function parseAmf(bytes: Uint8Array): MeshModel {
   for (const insts of constellations.values()) for (const i of insts) placed.add(i.objectId);
   const multi = objectOrder.length > 1;
 
-  const acc = new Map<string, MeshPart & { key: string }>();
+  const acc = new Map<string, MeshPartDraft & { key: string }>();
   const skipped: Record<string, number> = {};
   const skip = (kind: string): void => {
     skipped[kind] = (skipped[kind] ?? 0) + 1;
@@ -330,7 +331,7 @@ export function parseAmf(bytes: Uint8Array): MeshModel {
 
   if (counts.curved) warnings.push(`${counts.curved} curved triangles are read as flat ones`);
   if (counts.textured) warnings.push(`textures are not read: ${counts.textured} triangles keep their colour and no texture`);
-  const parts: MeshPart[] = [...acc.values()].map(({ key: _key, ...p }) => p);
+  const parts: MeshPart[] = [...acc.values()].map(({ key: _key, ...p }) => flatPart(p));
   if (parts.length === 0) throw new Error("no meshes in this AMF file");
   const file: MeshModel = { parts, skipped, frame: { mm, yUp: false } };
   if (warnings.length) file.warnings = warnings;

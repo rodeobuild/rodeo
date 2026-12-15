@@ -10,7 +10,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import { nearOrigin, type MeshFile } from "@rodeo.build/vwx/meshFile";
-import { type MeshPart } from "@rodeo.build/format";
+import { type MeshPart, faceCount, facesOfMaybe } from "@rodeo.build/format";
 
 /** A file's 2D objects: on the file when it is flat, else on its tree's groups (one for each alignment, parcel or plan feature). */
 function shapesOf(f: MeshFile): NonNullable<MeshFile["shapes"]> {
@@ -69,11 +69,11 @@ const tinPart: MeshPart | undefined = partsOf(tin)[0];
 check(tin.frame?.mm === 1000 && tin.frame.yUp === false, "metres: frame is 1000 mm per unit, z up");
 check(!!tin.warnings?.includes("coordinate system Test grid (EPSG:27700), read as the file gives it"), "metres: the coordinate system is named in the warnings");
 check(partsOf(tin).length === 1 && tinPart?.tag === "Surface" && tinPart.name === "Existing ground", "metres: one part for the surface, named and tagged Surface");
-check(tinPart?.faces.length === 2, "metres: two visible faces (the invisible one is left out)");
+check(facesOfMaybe(tinPart).length === 2, "metres: two visible faces (the invisible one is left out)");
 // N E Z order: the first number of a P is the northing (y), the second the easting (x).
-check(tinPart?.faces[0]?.slice(0, 3).join(",") === "2000,1000,10", "metres: P 1 '1000 2000 10' is x 2000 (east), y 1000 (north), z 10");
-check(tinPart?.faces[0]?.slice(3, 6).join(",") === "2010,1000,11", "metres: corner 2 is x 2010 (east), y 1000 (north)");
-check(tinPart?.faces[1]?.slice(6, 9).join(",") === "2000,1010,13", "metres: face 2 ends at P 4, x 2000 (east), y 1010 (north)");
+check(facesOfMaybe(tinPart)[0]?.slice(0, 3).join(",") === "2000,1000,10", "metres: P 1 '1000 2000 10' is x 2000 (east), y 1000 (north), z 10");
+check(facesOfMaybe(tinPart)[0]?.slice(3, 6).join(",") === "2010,1000,11", "metres: corner 2 is x 2010 (east), y 1000 (north)");
+check(facesOfMaybe(tinPart)[1]?.slice(6, 9).join(",") === "2000,1010,13", "metres: face 2 ends at P 4, x 2000 (east), y 1010 (north)");
 check(tin.skipped["invisible face"] === 1, "metres: the invisible face is counted as skipped");
 check(tin.tree !== undefined && tin.tree.top.lines?.length === 1, "metres: the Breakline comes in as one tree line");
 check(tin.tree?.top.lines?.[0]?.points.join(",") === "2000,1000,10,2010,1000,11,2010,1010,12", "metres: breakline points in x, y, z (east, north, up)");
@@ -83,7 +83,7 @@ check(tin.parts.length === 0, "metres: with lines and points the parts sit in th
 
 const foot = parseLandXml(tinFile(FOOT));
 check(foot.frame !== undefined && near(foot.frame.mm, 1_200_000 / 3937, 1e-9), "US survey feet: 1200/3937 m per foot, as frame.mm");
-check(partsOf(foot)[0]?.faces[0]?.slice(0, 3).join(",") === "2000,1000,10", "US survey feet: the same numbers in feet, kept as given");
+check(facesOfMaybe(partsOf(foot)[0])[0]?.slice(0, 3).join(",") === "2000,1000,10", "US survey feet: the same numbers in feet, kept as given");
 check(!!foot.warnings?.some((w) => w.startsWith("linear unit USSurveyFoot")), "US survey feet: the unit is named in the warnings");
 
 check(throwsWith(() => parseLandXml(`<?xml version="1.0"?><gml:FeatureCollection xmlns:gml="x"/>`), "isn't a LandXML file"), "a non-LandXML root is refused");
@@ -97,7 +97,7 @@ const v20 = parseLandXml(`<?xml version="1.0"?>
 <landxml:Pnts><landxml:P id="a">100 200 5</landxml:P><landxml:P id="b">100 210 6</landxml:P><landxml:P id="c">110 210 7</landxml:P></landxml:Pnts>
 <landxml:Faces><landxml:F>a b c</landxml:F></landxml:Faces>
 </landxml:Definition></landxml:Surface></landxml:Surfaces></landxml:LandXML>`);
-check(v20.frame?.mm === 304.8 && partsOf(v20)[0]?.faces[0]?.slice(0, 3).join(",") === "200,100,5", "LandXML 2.0 with prefixed names: foot units, north then east, one face");
+check(v20.frame?.mm === 304.8 && facesOfMaybe(partsOf(v20)[0])[0]?.slice(0, 3).join(",") === "200,100,5", "LandXML 2.0 with prefixed names: foot units, north then east, one face");
 
 // Alignments: a line, then a counter-clockwise curve whose Start is the line's End (chained), in metres.
 const align = parseLandXml(`<?xml version="1.0"?>
@@ -169,7 +169,7 @@ ${NS("1.2")}
 <Surfaces><Surface name="Big"><Definition surfType="TIN">
 <Pnts><P id="1">5812345.2 512345.6 100</P><P id="2">5812355.2 512345.6 101</P><P id="3">5812345.2 512355.6 102</P></Pnts>
 <Faces><F>1 2 3</F></Faces></Definition></Surface></Surfaces></LandXML>`);
-check(partsOf(big)[0]?.faces[0]?.[0] === 512345.6, "large coordinates: kept as the file gives them (x is 512345.6)");
+check(facesOfMaybe(partsOf(big)[0])[0]?.[0] === 512345.6, "large coordinates: kept as the file gives them (x is 512345.6)");
 check(!!big.warnings?.some((w) => w.includes("lower-left corner at E 512,345.6 m, N 5,812,345.2 m")), "large coordinates: the lower-left corner is named in metres");
 check(!!big.warnings?.some((w) => w.includes("survey coordinates are large") && w.includes("E -512,345.6 m")) || !!big.warnings?.some((w) => w.includes("survey coordinates are large")), "large coordinates: a warning suggests the offset");
 
@@ -194,7 +194,7 @@ check(partsOf(grid).length === 0 && !!grid.warnings?.some((w) => w.includes("sur
 const gridQuad = parseLandXml(`<?xml version="1.0"?>${NS("1.2")}<Units>${METRE}</Units><Surfaces><Surface name="G"><Definition surfType="grid">
   <Pnts><P id="1">0 0 1</P><P id="2">0 1000 2</P><P id="3">1000 1000 3</P><P id="4">1000 0 4</P></Pnts>
   <Faces><F>1 2 3 4</F></Faces></Definition></Surface></Surfaces></LandXML>`);
-const quadFaces = partsOf(gridQuad)[0]?.faces[0] ?? [];
+const quadFaces = facesOfMaybe(partsOf(gridQuad)[0])[0] ?? [];
 check(quadFaces.length === 18 && near(quadFaces[0], 0) && near(quadFaces[3], 1000) && near(quadFaces[7], 1000) && near(quadFaces[8], 3), "grid quad: two triangles, the first (1, 2, 3) with corner 3 at x 1000, y 1000, z 3");
 check(quadFaces.length === 18 && near(quadFaces[9], 0) && near(quadFaces[10], 0) && near(quadFaces[11], 1) && near(quadFaces[16], 1000), "grid quad: the second triangle (1, 3, 4) starts at corner 1 and its corner 4 is at y 1000");
 
@@ -271,7 +271,7 @@ if (folder) {
     const name = relative(folder, file);
     try {
       const f: MeshFile = parseLandXml(readFileSync(file, "utf8"));
-      const faces = (f.tree?.top.parts ?? f.parts).reduce((n, p) => n + p.faces.length, 0);
+      const faces = (f.tree?.top.parts ?? f.parts).reduce((n, p) => n + faceCount(p), 0);
       const lines = f.tree?.top.lines?.length ?? 0;
       const points = f.tree?.top.points?.length ?? 0;
       const extent = f.warnings?.find((w) => w.startsWith("extent")) ?? "no extent";

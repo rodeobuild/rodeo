@@ -38,7 +38,7 @@
 import earcut from "earcut";
 import { computeFaceUv, faceUvBasis, isDrawableEdge, parseSkp as readModel, sniffImageMime, type ArcCurve, type Definition, type Dimension, type Edge, type Face, type Material, type SectionPlane, type SkpModel, type TextEntity, type Vertex } from "openskp";
 import { type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import { type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
+import { type MeshLine, type MeshPart, type MeshTexture, type MeshView, flatFaces, flatUvs } from "@rodeo.build/format";
 import { readSkpLocation, skpGeoreference, type SkpLocation } from "./skpGeo.ts";
 import { skpView } from "./skpViews.ts";
 
@@ -203,13 +203,16 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
 
   // each node's parts, by tag and material
   const partsOf = new Map<MeshTreeNode, Map<string, MeshPart>>();
+  // each part's faces and texture places as lists while it grows; made flat once the model is read (finish below)
+  const grow = new Map<MeshPart, { faces: number[][]; uvs?: number[][] }>();
   const partFor = (n: MeshTreeNode, tag: string, material: Material | null): MeshPart => {
     let byKey = partsOf.get(n);
     if (!byKey) partsOf.set(n, (byKey = new Map()));
     const key = `${tag}\u0000${material ? material.id ?? material.name : ""}`;
     let p = byKey.get(key);
     if (!p) {
-      p = { name: material?.name ?? "", faces: [], ...(tag ? { tag } : {}) };
+      p = { name: material?.name ?? "", ...flatFaces([]), ...(tag ? { tag } : {}) };
+      grow.set(p, { faces: [] });
       if (!material && plain) p.color = plain;
       if (material) {
         const { r, g, b } = material.color;
@@ -218,7 +221,8 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
         const k = material.texture ? textureOf(material) : -1;
         if (k >= 0) {
           p.texture = k;
-          p.uvs = [];
+          p.uvs = new Float64Array(0);
+          grow.get(p)!.uvs = [];
         }
       }
       byKey.set(key, p);
@@ -227,7 +231,7 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
     return p;
   };
   const addFace = (p: MeshPart, corners: number[]): void => {
-    p.faces.push(corners);
+    grow.get(p)!.faces.push(corners);
   };
   const addLine = (n: MeshTreeNode, line: MeshLine): void => {
     (n.lines ??= []).push(line);
@@ -339,7 +343,7 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
       // a texture's place on the face, worked out where the face is drawn in its definition
       const uvsOf = p.uvs && material?.texture ? faceUvs(f, front ? f.uvTransform : back ? f.uvTransformBack : null, material.texture) : null;
       for (const corners of loops.length === 1 ? loops : cut(loops, f.normal)) {
-        if (uvsOf) p.uvs!.push(placedUvs(uvsOf(corners), flip));
+        if (uvsOf) grow.get(p)!.uvs!.push(placedUvs(uvsOf(corners), flip));
         addFace(p, placed(lift ? corners.map((v, i) => v + lift * f.normal[i % 3]) : corners, m, flip));
       }
     }
@@ -652,6 +656,14 @@ export function parseSkp(bytes: Uint8Array): MeshFile & { location?: SkpLocation
     location = readSkpLocation(bytes);
   } catch {
     location = null;
+  }
+  for (const [p, g] of grow) {
+    Object.assign(p, flatFaces(g.faces));
+    if (g.uvs) {
+      const placed = flatUvs(g.uvs, p.starts);
+      p.uvs = placed.uvs;
+      if (placed.uvStarts) p.uvStarts = placed.uvStarts;
+    }
   }
   const place = location ? skpGeoreference(location) : null;
   return {

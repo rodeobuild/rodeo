@@ -18,12 +18,13 @@ import { concat } from "@rodeo.build/vwx/bytes";
 import type { NewShape } from "@rodeo.build/vwx/types";
 import type { PropertySets, Property } from "@rodeo.build/vwx/building";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import type { MeshPart, MeshTexture } from "@rodeo.build/format";
+import type { MeshTexture } from "@rodeo.build/format";
 import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
 import { surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import { describeTransform, isUnitTransform, pictureOf, pixelTexturePng, textureTransformOf, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "@rodeo.build/codecs";
 import { IFC2X2_READ_AS, IFC2X2_SCHEMA } from "./ifc2x2.ts";
+import { type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 type WebIfc = typeof import("web-ifc");
 
@@ -1144,7 +1145,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // representations, and a product without one draws what web-ifc gives it, as before
     const bodies = bodyGeometry(line, ids(lib.IFCPRODUCT, true));
 
-    const parts: MeshPart[] = [];
+    const parts: MeshPartDraft[] = [];
     // an element's parts: its pieces split by colour (an IfcIndexedColourMap's colour for each triangle,
     // else the colour web-ifc gives the piece), one part a colour
     // the products that got a part of their own (their triangles), so the rest can be counted as having no body
@@ -1157,7 +1158,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
       const extras: IfcExtras = { type, globalId: text(element.GlobalId), name: text(element.Name), psets, ...(groups ? { groups } : {}), ...moreOf(id), ...identityOf(element, scales.length), ...wholeField(id) };
       const tag = tagFor(type, element);
       const body = bodies.get(id);
-      const byColour = new Map<string, MeshPart>();
+      const byColour = new Map<string, MeshPartDraft>();
       let added = 0;
       for (let i = 0; i < placed.size(); i++) {
         const pg = placed.get(i);
@@ -1334,7 +1335,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         ...(unread ? {} : wholeField(product)),
       };
       const tag = tagFor(productClass, line(product));
-      const byColour = new Map<string, MeshPart>();
+      const byColour = new Map<string, MeshPartDraft>();
       const tris = Array.isArray(tl.CoordIndex) ? (tl.CoordIndex as unknown[]) : [];
       tris.forEach((row, k) => {
         const corners = (Array.isArray(row) ? row : []).map(numberOf);
@@ -1755,7 +1756,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
     // storey by storey as the file lists them (web-ifc streams by kind), then the rest; a part
     // whose triangles were all slivers goes
     const rank = new Map([...storeys.values()].map((name, i) => [name, i]));
-    const kept = parts.filter((p) => p.faces.length).sort((a, b) => (rank.get(a.group ?? "") ?? rank.size) - (rank.get(b.group ?? "") ?? rank.size));
+    const kept = parts.filter((p) => p.faces.length).map(flatPart).sort((a, b) => (rank.get(a.group ?? "") ?? rank.size) - (rank.get(b.group ?? "") ?? rank.size));
     // web-ifc's geometry is metres and y up; its own length unit (the file's) is already applied
     // spaces are the rooms' volumes: they come in on a hidden class, so they don't hide the building
     const hasSpaces = kept.some((p) => p.tag === "IfcSpace");

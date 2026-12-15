@@ -35,6 +35,7 @@ import earcut from "earcut";
 import type { NewShape } from "@rodeo.build/vwx/types";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart, MeshTreeInstance } from "@rodeo.build/format";
+import { flatFaces } from "@rodeo.build/format";
 
 /** How a drawing file lays out its pages and record headers: the specification's, or Allplan 2027's. */
 interface Layout {
@@ -1128,7 +1129,7 @@ export function allplanModel(drawing: AllplanDrawing, colours?: ColourTable): Me
   const used = new Set<string>();
   const part = (name: string, body: AllplanBody, tag: string, color: Rgb): MeshPart => {
     used.add(tag);
-    return { name, faces: body.faces, color, tag };
+    return { name, ...flatFaces(body.faces), color, tag };
   };
   const top: MeshTreeNode = { parts: [], groups: [], instances: [], shapes: [] };
   for (const body of drawing.bodies) {

@@ -12,6 +12,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parseRvmAtt, readRvm } from "./read.ts";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -158,11 +159,11 @@ type Tri = number[];
 /** every face of a tree, group by group, with the group path for each */
 function allFaces(node: MeshTreeNode, path: string[] = []): { path: string[]; faces: Tri[]; color?: { r: number; g: number; b: number }; opacity?: number }[] {
   const out: { path: string[]; faces: Tri[]; color?: { r: number; g: number; b: number }; opacity?: number }[] = [];
-  for (const p of node.parts) out.push({ path, faces: p.faces, color: p.color, opacity: p.opacity });
+  for (const p of node.parts) out.push({ path, faces: facesOf(p), color: p.color, opacity: p.opacity });
   for (const g of node.groups) out.push(...allFaces(g, [...path, g.name]));
   return out;
 }
-const facesOf = (r: MeshFile): Tri[] => (r.tree ? allFaces(r.tree.top).flatMap((x) => x.faces) : []);
+const facesOfFile = (r: MeshFile): Tri[] => (r.tree ? allFaces(r.tree.top).flatMap((x) => x.faces) : []);
 const area = (faces: Tri[]): number =>
   faces.reduce((s, f) => {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = f as [number, number, number, number, number, number, number, number, number];
@@ -213,7 +214,7 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
 
 {
   const r = single(2, [1000, 2000, 3000]);
-  const f = facesOf(r);
+  const f = facesOfFile(r);
   const b = bounds(f);
   check(f.length === 12, `box: 12 triangles (${f.length})`);
   check(near(area(f), 2 * (1000 * 2000 + 2000 * 3000 + 1000 * 3000), 1e-9), `box: area ${area(f).toFixed(1)} is the exact 22,000,000`);
@@ -221,7 +222,7 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
   check(near(volume(f), 6e9, 1e-9), `box: outward, volume ${volume(f).toExponential(3)} is +6e9`);
 }
 {
-  const f = facesOf(single(1, [2000, 1000, 1000, 500, 0, 0, 1000]));
+  const f = facesOfFile(single(1, [2000, 1000, 1000, 500, 0, 0, 1000]));
   const exact = 2 * (1000 + 500) / 2 * Math.hypot((2000 - 1000) / 2, 1000) + 2 * (2000 + 1000) / 2 * Math.hypot((1000 - 500) / 2, 1000) + 2000 * 1000 + 1000 * 500;
   check(near(area(f), exact, 1e-6), `pyramid: frustum area ${area(f).toFixed(0)} is ${exact.toFixed(0)}`);
   check(volume(f) > 0, `pyramid: closed and outward (volume ${volume(f).toExponential(3)})`);
@@ -229,25 +230,25 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
 {
   // a rectangular torus: swept 90 degrees, inner 500, outer 1000, height 200
   const a = Math.PI / 2;
-  const f = facesOf(single(3, [500, 1000, 200, a]));
+  const f = facesOfFile(single(3, [500, 1000, 200, a]));
   const exact = a * 200 * 1500 + a * (1000 * 1000 - 500 * 500) + 2 * 500 * 200;
   check(near(area(f), exact, 0.005), `rectangular torus: area ${area(f).toFixed(0)} is ${exact.toFixed(0)} within 0.5%`);
-  const full = facesOf(single(3, [500, 1000, 200, 2 * Math.PI], IDENT));
+  const full = facesOfFile(single(3, [500, 1000, 200, 2 * Math.PI], IDENT));
   check(volume(full) > 0 && near(volume(full), Math.PI * (1000 * 1000 - 500 * 500) * 200, 0.005), `rectangular torus, full turn: closed, volume ${volume(full).toExponential(4)}`);
 }
 {
   // a circular torus: centre radius 2000, tube 300, a half turn (open, two caps) and a full turn (closed)
-  const half = facesOf(single(4, [2000, 300, Math.PI]));
+  const half = facesOfFile(single(4, [2000, 300, Math.PI]));
   const halfExact = Math.PI * (2 * Math.PI * 2000 * 300) + 2 * Math.PI * 300 * 300;
   check(near(area(half), halfExact, 0.005), `circular torus, half turn: area ${area(half).toFixed(0)} is ${halfExact.toFixed(0)} (the sweep and two caps)`);
-  const full = facesOf(single(4, [2000, 300, 2 * Math.PI], IDENT));
+  const full = facesOfFile(single(4, [2000, 300, 2 * Math.PI], IDENT));
   check(near(area(full), 4 * Math.PI * Math.PI * 2000 * 300, 0.005), `circular torus, full turn: area ${area(full).toFixed(0)} is ${(4 * Math.PI * Math.PI * 2000 * 300).toFixed(0)}`);
   check(volume(full) > 0 && near(volume(full), 2 * Math.PI * Math.PI * 2000 * 300 * 300, 0.005), `circular torus, full turn: closed and outward (volume ${volume(full).toExponential(4)})`);
 }
 {
   // an elliptical dish: the half ellipsoid with semi-axes 1000, 1000, 500, open at its rim
   const exact = paramArea((u, v) => [1000 * Math.sin(u) * Math.cos(v), 1000 * Math.sin(u) * Math.sin(v), 500 * Math.cos(u)], 0, Math.PI / 2, 0, 2 * Math.PI, 300);
-  const f = facesOf(single(5, [1000, 500]));
+  const f = facesOfFile(single(5, [1000, 500]));
   check(near(area(f), exact, 0.01), `elliptical dish: area ${area(f).toFixed(0)} is ${exact.toFixed(0)} within 1%`);
 }
 {
@@ -255,22 +256,22 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
   const rs = (800 * 800 + 200 * 200) / (2 * 200);
   const arc = Math.asin(800 / rs);
   const exact = paramArea((u, v) => [rs * Math.sin(u) * Math.cos(v), rs * Math.sin(u) * Math.sin(v), rs * Math.cos(u) + 200 - rs], 0, arc, 0, 2 * Math.PI, 300);
-  const f = facesOf(single(6, [800, 200]));
+  const f = facesOfFile(single(6, [800, 200]));
   check(near(area(f), exact, 0.01), `spherical dish: area ${area(f).toFixed(0)} is ${exact.toFixed(0)} within 1%`);
 }
 {
-  const f = facesOf(single(9, [2000]));
+  const f = facesOfFile(single(9, [2000]));
   check(near(area(f), 4 * Math.PI * 1000 * 1000, 0.01), `sphere: area ${area(f).toFixed(0)} is ${(4 * Math.PI * 1e6).toFixed(0)} within 1%`);
   check(volume(f) > 0 && near(volume(f), 4 / 3 * Math.PI * 1e9, 0.01), `sphere: outward, volume ${volume(f).toExponential(4)}`);
 }
 {
-  const f = facesOf(single(7, [800, 400, 1000, 0, 0, 0, 0, 0, 0]));
+  const f = facesOfFile(single(7, [800, 400, 1000, 0, 0, 0, 0, 0, 0]));
   const exact = Math.PI * 1200 * Math.hypot(400, 1000) + Math.PI * (800 * 800 + 400 * 400);
   check(near(area(f), exact, 0.01), `snout: area ${area(f).toFixed(0)} is ${exact.toFixed(0)} within 1%`);
   check(volume(f) > 0 && near(volume(f), Math.PI * 1000 / 3 * (800 * 800 + 800 * 400 + 400 * 400), 0.01), `snout: closed and outward (volume ${volume(f).toExponential(4)})`);
 }
 {
-  const f = facesOf(single(8, [500, 1000]));
+  const f = facesOfFile(single(8, [500, 1000]));
   check(near(area(f), 2 * Math.PI * 500 * 1000 + 2 * Math.PI * 500 * 500, 0.01), `cylinder: area ${area(f).toFixed(0)} is ${(2 * Math.PI * 500 * 1000 + 2 * Math.PI * 500 * 500).toFixed(0)} within 1%`);
   check(volume(f) > 0 && near(volume(f), Math.PI * 500 * 500 * 1000, 0.01), `cylinder: outward, volume ${volume(f).toExponential(4)}`);
 }
@@ -279,7 +280,7 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
   // comes out in metres, the frame says 1000 millimetres a unit, and its facets are fine enough (not three-sided)
   const metric = [0.001, 0, 0, 0, 0.001, 0, 0, 0, 0.001, 2, 3, 4];
   const r = single(8, [500, 1000], metric);
-  const f = facesOf(r);
+  const f = facesOfFile(r);
   const exact = 2 * Math.PI * 0.5 * 1 + 2 * Math.PI * 0.25;
   check(r.frame?.mm === 1000, "metric world: the frame says 1000 millimetres a unit");
   check(near(area(f), exact, 0.01), `metric world: cylinder area ${area(f).toFixed(4)} m2 is ${exact.toFixed(4)} within 1%`);
@@ -295,7 +296,7 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
   check(lines.length === 1 && lines[0]!.points.length === 6, "line: one line of two points");
   const p = lines[0]!.points;
   check(near(p[0]!, 1000, 1e-6) && near(p[1]!, 2000, 1e-6) && near(p[2]!, 3000, 1e-6) && near(p[3]!, 1000, 1e-6) && near(p[4]!, 2000 + 1000, 1e-6), `line: ends after the matrix [${p.map((x) => x.toFixed(0)).join(", ")}]`);
-  check(facesOf(r).length === 0, "line: no faces");
+  check(facesOfFile(r).length === 0, "line: no faces");
 }
 {
   // facet groups: a triangle, a convex quad, a square with a square hole, and an L (concave)
@@ -309,7 +310,7 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
   const r = readRvm(file((w) => group(w, "/FACETS", 1, () => {
     facets(w, [tri, quadP[0]!, hole[0]!, L[0]!]);
   })), "facets.rvm");
-  const f = facesOf(r);
+  const f = facesOfFile(r);
   const expected = 0.5 * 1000 * 1000 + 1000 * 1000 + (2000 * 2000 - 1000 * 1000) + (2000 * 1000 + 1000 * 1000);
   check(near(area(f), expected, 1e-6), `facet groups: area ${area(f).toFixed(0)} is ${expected.toFixed(0)} (triangle, quad, holed square, L)`);
   const up = f.every((t) => {
@@ -352,7 +353,7 @@ function single(kind: number, params: number[], m: number[] = RIGID): MeshFile {
   check(panes.every((p) => p.opacity === undefined || near(p.opacity, 0.7, 1e-6) || near(p.opacity, 0.5, 1e-6)), "transparency: a version 3 group at 30 makes its boxes 0.7 opaque, inherited by the child");
   check(panes.some((p) => p.path.join("/").endsWith("/PANE") && p.opacity !== undefined && near(p.opacity, 0.7, 1e-6)), "transparency: the child /PANE inherits 0.7");
   check(panes.some((p) => p.opacity !== undefined && near(p.opacity, 0.5, 1e-6)), "transparency: an OBST at 50 is 0.5 opaque");
-  check(top.parts.length === 1 && top.parts[0]!.faces.length === 12, "top: a primitive at the model's top sits in the top node");
+  check(top.parts.length === 1 && faceCount(top.parts[0]!) === 12, "top: a primitive at the model's top sits in the top node");
 }
 
 // 3. attributes, from a .att beside the model
@@ -454,7 +455,7 @@ if (SAMPLES) {
       const walkNode = (n: MeshTreeNode) => {
         groups++;
         parts += n.parts.length;
-        for (const q of n.parts) faces += q.faces.length;
+        for (const q of n.parts) faces += faceCount(q);
         lines += n.lines?.length ?? 0;
         for (const g of n.groups) walkNode(g);
       };

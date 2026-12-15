@@ -13,7 +13,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { det3, unfoldTree, type MeshModel, type MeshPart } from "@rodeo.build/format";
+import { det3, unfoldTree, type MeshModel, type MeshPart, faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 import { parseGltf } from "./read.ts";
 
 let failures = 0;
@@ -163,22 +163,22 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
 {
   const f = parseGltf(texturedQuad(false));
   const p = partsOf(f)[0];
-  check(partsOf(f).length === 1 && p.faces.length === 2, `textured quad: one part of two faces (${partsOf(f).length} parts, ${p?.faces.length} faces)`);
+  check(partsOf(f).length === 1 && faceCount(p) === 2, `textured quad: one part of two faces (${partsOf(f).length} parts, ${facesOfMaybe(p).length} faces)`);
   check(p?.texture === 0, "the part's texture is index 0");
   check(!!f.textures && f.textures.length === 1 && f.textures[0].mime === "image/png", "the image comes in as a PNG texture");
   check(!!f.textures && f.textures[0].image.length === PNG.length && f.textures[0].image.every((b, i) => b === PNG[i]), "the image's bytes are the buffer view's bytes exactly");
   check(near(f.textures?.[0].size ?? 0, 1), "a texture is one metre across (glTF gives no physical size)");
   // corner 0 is (0,0) in glTF, so (0, 1) from the lower left; corner 2 is (1,1), so (1, 0)
-  check(!!p?.uvs && p.uvs[0].length === 6 && near(p.uvs[0][0], 0) && near(p.uvs[0][1], 1) && near(p.uvs[0][2], 1) && near(p.uvs[0][3], 1) && near(p.uvs[0][4], 1) && near(p.uvs[0][5], 0), `first face's uvs flip v: [${p?.uvs?.[0].map((x) => x.toFixed(2)).join(", ")}]`);
+  check(!!uvsOfPart(p) && uvsOfPart(p)![0].length === 6 && near(uvsOfPart(p)![0][0], 0) && near(uvsOfPart(p)![0][1], 1) && near(uvsOfPart(p)![0][2], 1) && near(uvsOfPart(p)![0][3], 1) && near(uvsOfPart(p)![0][4], 1) && near(uvsOfPart(p)![0][5], 0), `first face's uvs flip v: [${uvsOfPart(p)?.[0].map((x) => x.toFixed(2)).join(", ")}]`);
   // the second face runs corners 0, 2, 3: (0,0), (1,1), (0,1) in glTF, so (0,1), (1,0), (0,0) from the lower left
-  check(!!p?.uvs && near(p.uvs[1][1], 1) && near(p.uvs[1][2], 1) && near(p.uvs[1][3], 0) && near(p.uvs[1][4], 0) && near(p.uvs[1][5], 0), "second face's uvs flip v as well");
+  check(!!uvsOfPart(p) && near(uvsOfPart(p)![1][1], 1) && near(uvsOfPart(p)![1][2], 1) && near(uvsOfPart(p)![1][3], 0) && near(uvsOfPart(p)![1][4], 0) && near(uvsOfPart(p)![1][5], 0), "second face's uvs flip v as well");
   check(p?.opacity === undefined, "an OPAQUE-by-default material has no opacity");
 }
 
 {
   const f = parseGltf(texturedQuad(true));
   check(!!f.textures && f.textures.length === 1 && f.textures[0].image.every((b, i) => b === PNG[i]), "the same image as a data: URI comes in with the same bytes");
-  check(f.parts[0]?.texture === 0 && f.parts[0].uvs?.length === 2, "the data: URI form is textured on both faces");
+  check(f.parts[0]?.texture === 0 && uvsOfPart(f.parts[0])?.length === 2, "the data: URI form is textured on both faces");
 }
 
 // ---- alpha: BLEND takes the factor's alpha; MASK is cut out under alphaCutoff and is opaque where kept -----
@@ -262,11 +262,11 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
     scenes: [{ nodes: [0, 1] }],
   };
   const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
-  const first = f.parts.find((p) => p.faces.length === 1 && p.name === "" && p.faces[0][3] === 5);
+  const first = f.parts.find((p) => faceCount(p) === 1 && p.name === "" && facesOf(p)[0][3] === 5);
   check(!!first, "a sparse accessor's replaced elements come in (vertex 1 moved to x = 5)");
-  check(!!first && near(first.faces[0][3], 5) && near(first.faces[0][4], 0) && near(first.faces[0][7], 6) && near(first.faces[0][8], 0), `sparse corners are (0,0,0) (5,0,0) (0,6,0): ${first?.faces[0].join(",")}`);
+  check(!!first && near(facesOf(first)[0][3], 5) && near(facesOf(first)[0][4], 0) && near(facesOf(first)[0][7], 6) && near(facesOf(first)[0][8], 0), `sparse corners are (0,0,0) (5,0,0) (0,6,0): ${facesOfMaybe(first)[0].join(",")}`);
   // the zero-filled accessor, with one element (index 1) set to the first sparse value (5, 0, 0), moved up 10 m
-  const zero = f.parts.find((p) => p.faces[0][2] === 10 + 0 && p.faces.length === 1 && p.faces[0][3] === 5);
+  const zero = f.parts.find((p) => facesOf(p)[0][2] === 10 + 0 && faceCount(p) === 1 && facesOf(p)[0][3] === 5);
   check(!!zero, "a zero-filled accessor with sparse values comes in, placed by its node");
 }
 
@@ -305,9 +305,9 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   const p = f.parts[0];
   check(!!p, "a KHR_mesh_quantization file is read (the extension is accepted when required)");
   // 1000 in the integers is 1 m after the node's scale of 0.001
-  check(!!p && near(corners(p.faces[0])[1][0], 1) && near(corners(p.faces[0])[2][1], 1), "an integer position is read raw, and the node's scale brings it to metres");
+  check(!!p && near(corners(facesOf(p)[0])[1][0], 1) && near(corners(facesOf(p)[0])[2][1], 1), "an integer position is read raw, and the node's scale brings it to metres");
   // a normalised byte 255 is 1.0, so the uv (255, 255) is (1, 1) and flips to (1, 0)
-  check(!!p?.uvs && near(p.uvs[0][2], 1) && near(p.uvs[0][3], 1) && near(p.uvs[0][4], 1) && near(p.uvs[0][5], 0), `normalised uvs: [${p?.uvs?.[0].map((x) => x.toFixed(3)).join(", ")}]`);
+  check(!!uvsOfPart(p) && near(uvsOfPart(p)![0][2], 1) && near(uvsOfPart(p)![0][3], 1) && near(uvsOfPart(p)![0][4], 1) && near(uvsOfPart(p)![0][5], 0), `normalised uvs: [${uvsOfPart(p)?.[0].map((x) => x.toFixed(3)).join(", ")}]`);
 }
 
 // ---- instances: EXT_mesh_gpu_instancing as placed copies -------------------------
@@ -340,8 +340,8 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
   };
   // the copies, as a reader that takes only parts sees them (the tree's symbol and instances are checked under symbols below)
   const f = parseGltf(glb(withBuffer(doc), bin.bytes()), undefined, true);
-  check(f.parts.length === 1 && f.parts[0].faces.length === 3, `three instances make three faces in one part (${f.parts[0]?.faces.length})`);
-  const fs = f.parts[0]?.faces ?? [];
+  check(f.parts.length === 1 && faceCount(f.parts[0]) === 3, `three instances make three faces in one part (${facesOfMaybe(f.parts[0]).length})`);
+  const fs = facesOfMaybe(f.parts[0]) ?? [];
   check(fs.length === 3 && near(fs[0][0], 0) && near(fs[0][3], 1), "instance 0 sits at the origin");
   check(fs.length === 3 && near(fs[1][0], 10) && near(fs[1][3], 11), "instance 1 is moved 10 m along x");
   // instance 2: a 90 degree turn about z (the quaternion), then moved 5 m up z; corner 1 (1,0,0) goes to (0,1,0)
@@ -370,7 +370,7 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
     scenes: [{ nodes: [0] }],
   };
   const f = parseGltf(glb(withBuffer(doc), bin.bytes()));
-  const c = corners(f.parts[0].faces[0]);
+  const c = corners(facesOf(f.parts[0])[0]);
   // mirrored in x: (0,0,0), (-1,0,0), (0,1,0); the face's corners now run 0, 2, 1
   check(near(c[1][0], 0) && near(c[1][1], 1) && near(c[2][0], -1), `a mirrored placement reverses the corners: ${c.map((v) => v.join(" ")).join(" | ")}`);
 }
@@ -419,7 +419,7 @@ function glbFromBin(doc: Record<string, unknown>, bin: Uint8Array, _json: true):
     })(),
   );
   // raw uv (1, 0) becomes (2.5, 0) and flips to (2.5, 1); raw (0, 0) becomes (0.5, 0), flipped (0.5, 1)
-  const uv = f.parts[0]?.uvs?.[0] ?? [];
+  const uv = uvsOfPart(f.parts[0])?.[0] ?? [];
   check(near(uv[0], 0.5) && near(uv[1], 1) && near(uv[2], 2.5) && near(uv[3], 1), `texture transform scales and moves the uvs: [${uv.map((x) => x.toFixed(2)).join(", ")}]`);
 }
 
@@ -626,10 +626,10 @@ const turnFace = (f: readonly number[]): number[] => {
 };
 
 /** The parts' faces, turned to the tree's frame, as a flat list of faces. */
-const treeFramesOf = (parts: readonly MeshPart[]): number[][] => parts.flatMap((p) => p.faces.map(turnFace));
+const treeFramesOf = (parts: readonly MeshPart[]): number[][] => parts.flatMap((p) => facesOf(p).map(turnFace));
 
 /** Every face the tree places, unfolded to faces in its frame. */
-const unfoldedFaces = (tree: NonNullable<MeshModel["tree"]>): number[][] => unfoldTree(tree).flatMap((p) => p.faces);
+const unfoldedFaces = (tree: NonNullable<MeshModel["tree"]>): number[][] => unfoldTree(tree).flatMap((p) => facesOf(p));
 
 /** The tree's unfolded faces match the flat parts (turned to the tree's frame) face for face; null when they match. */
 function unfoldMismatch(f: MeshModel, flat: MeshModel): string | null {
@@ -781,7 +781,7 @@ if (folder) {
       // a file with a tree has no flat parts: its copies come from the faces-only read, which the counts take
       const copies = parseGltf(bytes, undefined, true).parts;
       const flat = f.tree ? copies : f.parts;
-      const faces = flat.reduce((n, p) => n + p.faces.length, 0);
+      const faces = flat.reduce((n, p) => n + faceCount(p), 0);
       const textured = flat.filter((p) => p.texture !== undefined).length;
       const opacity = flat.filter((p) => p.opacity !== undefined).length;
       const skipped = Object.entries(f.skipped).map(([k, n]) => `${k} ${n}`).join(", ") || "-";
@@ -823,13 +823,13 @@ if (folder) {
     nodes: [{ mesh: 0, ...(nodeWeights ? { weights: nodeWeights } : {}) }],
     scenes: [{ nodes: [0] }],
   });
-  const corner0 = (f: MeshModel): number[] => corners(f.parts[0].faces[0])[0];
+  const corner0 = (f: MeshModel): number[] => corners(facesOf(f.parts[0])[0])[0];
   const half = parseGltf(glb(withBuffer(doc([0.5], undefined)), bin.bytes()));
-  check(half.parts.length === 1 && near(corner0(half)[2], 0.5) && near(corners(half.parts[0].faces[0])[1][2], 1), `a mesh's default weight 0.5 moves corner 0 by half its displacement: (${corner0(half).join(", ")})`);
+  check(half.parts.length === 1 && near(corner0(half)[2], 0.5) && near(corners(facesOf(half.parts[0])[0])[1][2], 1), `a mesh's default weight 0.5 moves corner 0 by half its displacement: (${corner0(half).join(", ")})`);
   const node = parseGltf(glb(withBuffer(doc([0.5], [1])), bin.bytes()));
   check(node.parts.length === 1 && near(corner0(node)[2], 1), `a node's weights take the place of its mesh's: corner 0 at z ${corner0(node)[2]}`);
   const none = parseGltf(glb(withBuffer(doc(undefined, undefined)), bin.bytes()));
-  check(none.parts.length === 1 && near(corner0(none)[2], 0) && near(corners(none.parts[0].faces[0])[2][1], 1), "with no weights the base POSITION comes in");
+  check(none.parts.length === 1 && near(corner0(none)[2], 0) && near(corners(facesOf(none.parts[0])[0])[2][1], 1), "with no weights the base POSITION comes in");
 }
 
 // the Khronos Cameras sample: a perspective and an orthographic camera under the same translation, no turn. Both views must
@@ -867,8 +867,8 @@ if (folder && existsSync(join(folder, "morph", "MorphPrimitivesTest.gltf"))) {
   const ia = mj.accessors[prim.indices!];
   const iat = (mj.bufferViews[ia.bufferView].byteOffset ?? 0) + (ia.byteOffset ?? 0);
   const tri = [0, 1, 2].map((k) => (ia.componentType === 5125 ? bytes.readUInt32LE(iat + 4 * k) : bytes.readUInt16LE(iat + 2 * k)));
-  const first = mf.parts.find((p) => p.faces.length > 0);
-  const got = first ? first.faces[0] : [];
+  const first = mf.parts.find((p) => faceCount(p) > 0);
+  const got = first ? facesOf(first)[0] : [];
   const expect = tri.flatMap((v) => want.slice(3 * v, 3 * v + 3));
   check(got.length === 9 && got.every((v, k) => near(v, expect[k], 1e-5)), `MorphPrimitivesTest: the first triangle is the base plus ${weight} of each displacement: (${got.map((v) => v.toFixed(3)).join(", ")})`);
   // the displacement must really move some corner, or the check would pass on the base shape alone
@@ -890,7 +890,7 @@ if (folder && existsSync(join(folder, "SimpleSkin-glTF-Embedded.gltf"))) {
   const ia = sj.accessors[sprim.indices];
   const iat = (sj.bufferViews[ia.bufferView].byteOffset ?? 0) + (ia.byteOffset ?? 0);
   const tris = Array.from({ length: ia.count }, (_, k) => (ia.componentType === 5125 ? sbytes.readUInt32LE(iat + 4 * k) : sbytes.readUInt16LE(iat + 2 * k)));
-  const drawn = sf.parts.flatMap((p) => p.faces);
+  const drawn = sf.parts.flatMap((p) => facesOf(p));
   const expect: number[][] = [];
   for (let t = 0; t + 2 < tris.length; t += 3) expect.push([0, 1, 2].flatMap((c) => pos.slice(3 * tris[t + c], 3 * tris[t + c] + 3)));
   const same = drawn.length === expect.length && drawn.every((f, t) => f.every((v, k) => near(v, expect[t][k], 1e-5)));
@@ -921,13 +921,13 @@ if (folder && existsSync(join(folder, "Duck-glTF-Quantized.gltf")) && existsSync
   const bounds = (f: MeshModel): number[] => {
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
-    for (const p of f.parts) for (const face of p.faces) for (let i = 0; i < face.length; i += 3) for (let k = 0; k < 3; k++) {
+    for (const p of f.parts) for (const face of facesOf(p)) for (let i = 0; i < face.length; i += 3) for (let k = 0; k < 3; k++) {
       lo[k] = Math.min(lo[k], face[i + k]);
       hi[k] = Math.max(hi[k], face[i + k]);
     }
     return [...lo, ...hi];
   };
-  const faces = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
+  const faces = (f: MeshModel): number => f.parts.reduce((n, p) => n + faceCount(p), 0);
   const qb = bounds(quant);
   const db = bounds(duck);
   const close = qb.every((v, i) => Math.abs(v - db[i]) <= 0.01 * Math.max(1, Math.abs(db[i])));
@@ -974,9 +974,9 @@ if (folder && existsSync(join(folder, "Duck-glTF-Quantized.gltf")) && existsSync
   check(refused.includes("My%20Model.bin") && refused.includes("pick or drop"), `a .gltf without its .bin is refused, naming it (${refused})`);
   const f = parseGltf(text, new Map([["my model.bin", bin.bytes()], ["paper.png", PNG]]));
   const p = partsOf(f)[0];
-  check(partsOf(f).length === 1 && p?.faces.length === 2 && p.texture === 0 && f.textures?.[0]?.mime === "image/png", `a .gltf read with its .bin and picture given beside it: two textured faces (${JSON.stringify(f.warnings ?? [])})`);
+  check(partsOf(f).length === 1 && facesOfMaybe(p).length === 2 && p.texture === 0 && f.textures?.[0]?.mime === "image/png", `a .gltf read with its .bin and picture given beside it: two textured faces (${JSON.stringify(f.warnings ?? [])})`);
   const bare = parseGltf(text, new Map([["my model.bin", bin.bytes()]]));
-  check(partsOf(bare)[0]?.faces.length === 2 && (bare.warnings ?? []).some((w) => w.includes("textures/Paper.PNG")), "without its picture the .gltf still reads, and the warning names the picture");
+  check(facesOfMaybe(partsOf(bare)[0]).length === 2 && (bare.warnings ?? []).some((w) => w.includes("textures/Paper.PNG")), "without its picture the .gltf still reads, and the warning names the picture");
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

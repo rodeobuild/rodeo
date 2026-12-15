@@ -8,6 +8,7 @@
 
 import { parseFbx } from "./read.ts";
 import { isIdentityPlacement, uvToTextureMap, type TexturePlacement, type V3 } from "./fbxTexture.ts";
+import { uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -181,19 +182,19 @@ const placed = parseFbx(new TextEncoder().encode(placedText));
 const square = placed.parts.find((p) => p.texture !== undefined);
 // the corners' raw UVs of set B are (0,0), (1,0), (1,1), (0,1); each is sampled at ((u - 0.25) / 2, v - 0.1)
 const wantUv = [-0.125, -0.1, 0.375, -0.1, 0.375, 0.9, -0.125, 0.9];
-check(!!square && square.uvs?.length === 1 && square.uvs[0].length === 8 && square.uvs[0].every((v, i) => near(v, wantUv[i], 1e-6)), "reader: the quad's UVs are set B, moved by the texture's translation and scaling");
+check(!!square && uvsOfPart(square)?.length === 1 && uvsOfPart(square)![0].length === 8 && uvsOfPart(square)![0].every((v, i) => near(v, wantUv[i], 1e-6)), "reader: the quad's UVs are set B, moved by the texture's translation and scaling");
 check(!!placed.textures && placed.textures.length === 1, "reader: the textured square has its picture");
 
 const clamped = parseFbx(new TextEncoder().encode(texturedSquare(`			P: "UVSet", "KString", "", "", "B"
 			P: "WrapModeU", "enum", "", "",1`)));
 check((clamped.skipped["texture clamped in the file, drawn repeated"] ?? 0) === 1, "reader: a clamped texture is counted once and drawn repeated");
 const clampedPart = clamped.parts.find((p) => p.texture !== undefined);
-check(!!clampedPart && (clampedPart.uvs?.[0] ?? []).every((v, i) => near(v, [0, 0, 1, 0, 1, 1, 0, 1][i], 1e-9)), "reader: a clamped texture with no placement keeps its UVs (set B)");
+check(!!clampedPart && (uvsOfPart(clampedPart)?.[0] ?? []).every((v, i) => near(v, [0, 0, 1, 0, 1, 1, 0, 1][i], 1e-9)), "reader: a clamped texture with no placement keeps its UVs (set B)");
 
 const plain = parseFbx(new TextEncoder().encode(texturedSquare(`			P: "UVSet", "KString", "", "", "B"
 			P: "WrapModeU", "enum", "", "",0`)));
 const plainPart = plain.parts.find((p) => p.texture !== undefined);
-check(!!plainPart && (plainPart.uvs?.[0] ?? []).every((v, i) => near(v, [0, 0, 1, 0, 1, 1, 0, 1][i], 1e-9)), "reader: no placement and a repeating texture: the UVs are set B's, unmoved");
+check(!!plainPart && (uvsOfPart(plainPart)?.[0] ?? []).every((v, i) => near(v, [0, 0, 1, 0, 1, 1, 0, 1][i], 1e-9)), "reader: no placement and a repeating texture: the UVs are set B's, unmoved");
 
 if (failures > 0) {
   console.log(`${failures} check(s) failed`);

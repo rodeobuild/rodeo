@@ -2,6 +2,7 @@
 // tri-strip shapes, plain or packed. No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 // parseJt runs in jt.wasm (its Rust) once `wasm` has the module, else in read.ts, with the same model.
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { jtSpec } from "./info.ts";
@@ -18,7 +19,7 @@ export { censusJt, jtUnitFactorMm, readTriStripJt8, type JtCensus, type JtElemen
 /** A JT file's scene as a MeshFile of its parts. Refuses a file it cannot walk, naming its version. */
 export function parseJt(bytes: Uint8Array): MeshFile {
   const m = wasm.call(0, [bytes]);
-  return m === NO_WASM ? parseJtTs(bytes) : (m as MeshFile);
+  return m === NO_WASM ? parseJtTs(bytes) : (flatWasmModel(m as MeshFile));
 }
 
 /**

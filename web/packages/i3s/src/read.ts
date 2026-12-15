@@ -14,6 +14,7 @@ import { applyPoint, ecefOf, enuMatrix, type Mat } from "@rodeo.build/3dtiles";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { unzip } from "@rodeo.build/codecs";
+import { flatFaces } from "@rodeo.build/format";
 
 type Json = Record<string, unknown>;
 
@@ -286,7 +287,7 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
     }
     const faces: number[][] = [];
     for (let t = 0; t + 2 < vertexCount; t += 3) faces.push(v.slice(t * 3, t * 3 + 9));
-    parts.push({ name: `node ${key}`, faces });
+    parts.push({ name: `node ${key}`, ...flatFaces(faces) });
   }
 
   if (Object.keys(skipped).length) warnings.push(`left out: ${Object.entries(skipped).map(([k, n]) => `${n} ${k}`).join(", ")}`);

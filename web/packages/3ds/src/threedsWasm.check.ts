@@ -9,7 +9,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, faceCount } from "@rodeo.build/format";
 import { zipFiles } from "@rodeo.build/codecs";
 import { parse3ds as parse3dsTs, parse3dsZip as parse3dsZipTs } from "./read.ts";
 import { parse3ds, parse3dsZip } from "./index.ts";
@@ -116,7 +116,7 @@ firstDiff = "";
 {
   // the same comparison means nothing if both sides refuse: the box must read as a box
   const box = parse3dsTs(FIXED[0]!, undefined);
-  const tris = (box.parts ?? []).reduce((n, p) => n + p.faces.length, 0);
+  const tris = (box.parts ?? []).reduce((n, p) => n + faceCount(p), 0);
   check(tris === 4 && (box.parts ?? []).length === 3, `the box reads as a model of 4 triangles in 3 parts (got ${tris})`);
 }
 

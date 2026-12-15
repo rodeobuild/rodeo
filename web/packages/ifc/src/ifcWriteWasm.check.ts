@@ -8,7 +8,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
-import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
+import { differ, HandedToTypeScript, NO_WASM, facesOf } from "@rodeo.build/format";
 import { openVwx } from "@rodeo.build/vwx";
 import { cleanRing, measured, nameOf, ownUnits, signedArea, F, type Space } from "@rodeo.build/vwx/space";
 import { prismFaces, volumeSpan } from "@rodeo.build/vwx/spaceVolume";
@@ -890,7 +890,7 @@ console.log(`op 100: ${writeCompared} files compared to the bit, ${writeHanded} 
     const parts = f.parts.map((p) => {
       const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
       let tris = 0;
-      for (const face of p.faces) {
+      for (const face of facesOf(p)) {
         for (let c = 0; c + 2 < face.length; c += 3) {
           tris++;
           for (let k = 0; k < 3; k++) {

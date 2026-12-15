@@ -10,7 +10,7 @@
 
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { decodeText as objText, type MeshModel, type MeshPart } from "@rodeo.build/format";
+import { decodeText as objText, type MeshModel, type MeshPart, faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 import { parseObj, parseObjZip, readObj } from "./read.ts";
 
 let failures = 0;
@@ -72,14 +72,14 @@ function partsOf(file: MeshModel): MeshPart[] {
   return file.tree ? file.tree.top.parts : file.parts;
 }
 
-const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n + p.faces.length, 0);
+const modelFaces = (file: MeshModel): number => partsOf(file).reduce((n, p) => n + faceCount(p), 0);
 
 // ---- indices and faces ----
 
 {
   const f = parseObj("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\nf -4 -3 -2 -1\n");
-  check(f.parts.length === 1 && f.parts[0].faces.length === 1, "negative vertex indices: one quad face");
-  check(f.parts[0].faces[0].length === 12 && near(f.parts[0].faces[0][3], 1) && near(f.parts[0].faces[0][7], 1), "negative indices read back to the vertices they count from");
+  check(f.parts.length === 1 && faceCount(f.parts[0]) === 1, "negative vertex indices: one quad face");
+  check(facesOf(f.parts[0])[0].length === 12 && near(facesOf(f.parts[0])[0][3], 1) && near(facesOf(f.parts[0])[0][7], 1), "negative indices read back to the vertices they count from");
 }
 
 {
@@ -88,8 +88,8 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
   const mtl = "newmtl wood\nmap_Kd wood.png\n";
   const f = parseObj(text, new Map([["t.mtl", enc.encode(mtl)], ["wood.png", PNG]]));
   const p = f.parts[0];
-  check(p.texture === 0 && p.uvs?.length === 1 && p.uvs[0].length === 6, "negative texture indices: a textured part with 6 coordinates per face");
-  check(near(p.uvs?.[0][2] ?? -9, 1) && near(p.uvs?.[0][5] ?? -9, 1), "negative texture indices read back as the coordinates they count from");
+  check(p.texture === 0 && uvsOfPart(p)?.length === 1 && uvsOfPart(p)![0].length === 6, "negative texture indices: a textured part with 6 coordinates per face");
+  check(near(uvsOfPart(p)?.[0][2] ?? -9, 1) && near(uvsOfPart(p)?.[0][5] ?? -9, 1), "negative texture indices read back as the coordinates they count from");
 }
 
 {
@@ -97,14 +97,14 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
   const text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nvn 0 0 1\nf 1 2 99\nf 1 2\nf 1//1 2//1 3//7\nf 1 2 3\n";
   const { file } = readObj(text);
   check(file.skipped["bad face"] === 2, "a bad vertex index and a two-corner face are bad faces");
-  check(faceCount(file) === 2, "the good faces are kept, the bad normal reference does not drop its face");
+  check(modelFaces(file) === 2, "the good faces are kept, the bad normal reference does not drop its face");
   check(!!file.warnings?.some((w) => w.includes("normal")), "a bad normal reference is said, not dropped");
 }
 
 {
   // a face before any vertex (or past the vertices read) has no vertex to name
   const { file } = readObj("f 1 2 3\nv 0 0 0\nv 1 0 0\nv 0 1 0\nf 1 2 3\n");
-  check(file.skipped["bad face"] === 1 && faceCount(file) === 1, "a face before its vertices is a bad face");
+  check(file.skipped["bad face"] === 1 && modelFaces(file) === 1, "a face before its vertices is a bad face");
 }
 
 // ---- materials ----
@@ -144,7 +144,7 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
   check(!file.warnings?.some((w) => w.includes("-s")), "map_Kd -s and -o are applied, so nothing is said about them");
   check(file.textures?.[0].size === 1 && file.textures?.[0].name === "oak", "the texture is named for its material, size 1 like glTF's");
   // -s 2 2 and -o 0.1 0.1: u' = 2u + 0.1, so the corner (1, 0) is at (2.1, 0.1) and (0, 1) at (0.1, 2.1)
-  const uvOut = file.parts[0].uvs?.[0] ?? [];
+  const uvOut = uvsOfPart(file.parts[0])?.[0] ?? [];
   check(near(uvOut[0], 0.1) && near(uvOut[1], 0.1) && near(uvOut[2], 2.1) && near(uvOut[3], 0.1), "map -s 2 2 -o 0.1 0.1 places the corners as 2u + 0.1, 2v + 0.1 (as Blender's importer does)");
 }
 
@@ -153,7 +153,7 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
   const tga = new Uint8Array([0, 0, 2, 0, 0, 0, 0, 0, 0, 0, 0, 0, 1, 0, 1, 24, 0]);
   const text = "mtllib a.mtl\nusemtl a\nv 0 0 0\nv 1 0 0\nv 0 1 0\nvt 0 0\nvt 1 0\nvt 0 1\nf 1/1 2/2 3/3\n";
   const { file } = readObj(text, new Map([["a.mtl", enc.encode("newmtl a\nKd 0 1 0\nmap_Kd a.tga\n")], ["a.tga", tga]]));
-  check(!file.textures && faceCount(file) === 1, "a TGA image is not read: no texture, the face is kept");
+  check(!file.textures && modelFaces(file) === 1, "a TGA image is not read: no texture, the face is kept");
   check(!!file.warnings?.some((w) => w.includes("a.tga")), "a TGA image is said in the warnings");
   check(file.parts[0].color?.g === 1, "a plain face keeps its material's colour");
 }
@@ -182,13 +182,13 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
 
 {
   const f = parseObj("# a whole-line comment\nv 0 0 0 # origin\nv 1 0 0\nv 0 1 0\nf 1 2 3 # note\n");
-  check(faceCount(f) === 1 && !f.skipped["bad face"], "trailing # comments: the face reads and the vertex keeps its position");
+  check(modelFaces(f) === 1 && !f.skipped["bad face"], "trailing # comments: the face reads and the vertex keeps its position");
 }
 
 {
   const crlf = "v 0 0 0\r\nv 1 0 0\r\nv 0 1 0\r\nf 1 2 3\r\n";
   const f = parseObj(crlf);
-  check(faceCount(f) === 1 && near(f.parts[0].faces[0][3], 1), "CRLF line ends read the same as LF");
+  check(modelFaces(f) === 1 && near(facesOf(f.parts[0])[0][3], 1), "CRLF line ends read the same as LF");
 }
 
 {
@@ -209,7 +209,7 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
   const f = parseObj("v 0 0 0\nv 1 0 0\nv 1 1 0\nl 1 2 3\np 2\nf 1 2 3\n");
   check(!!f.tree && f.tree.top.lines?.length === 1 && f.tree.top.lines[0].points.length === 9, "l 1 2 3 is one line of three points, in a tree");
   check(f.tree?.top.points?.length === 1 && near(f.tree.top.points[0].at[0], 1), "p 2 is one point, in the tree");
-  check(faceCount(f) === 1 && f.parts.length === 0 && f.tree?.top.parts.length === 1, "with lines or points the faces go in the tree's top, the flat parts empty");
+  check(modelFaces(f) === 1 && f.parts.length === 0 && f.tree?.top.parts.length === 1, "with lines or points the faces go in the tree's top, the flat parts empty");
 }
 
 {
@@ -225,8 +225,8 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
   const be = Buffer.from(Buffer.from(utf16));
   for (let i = 2; i + 1 < be.length; i += 2) [be[i], be[i + 1]] = [be[i + 1], be[i]];
   const be16 = new Uint8Array([0xfe, 0xff, ...be.subarray(2)]);
-  check(faceCount(parseObj(objText(be16))) === 1, "a UTF-16 big-endian file (byte order mark FE FF) reads");
-  check(faceCount(parseObj(objText(utf16))) === 1, "a UTF-16 little-endian file (byte order mark FF FE) reads");
+  check(modelFaces(parseObj(objText(be16))) === 1, "a UTF-16 big-endian file (byte order mark FE FF) reads");
+  check(modelFaces(parseObj(objText(utf16))) === 1, "a UTF-16 little-endian file (byte order mark FF FE) reads");
 }
 
 {
@@ -246,7 +246,7 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
 {
   // a fourth value on a v line is a weight, not a division: the coordinates are read as written, as Blender reads them
   const f = parseObj("v 2 0 0 2\nv 0 2 0 1\nv 0 0 2 0.5\nf 1 2 3\n");
-  const c = partsOf(f)[0].faces[0];
+  const c = facesOf(partsOf(f)[0])[0];
   check(c.length === 9 && near(c[0], 2) && near(c[1], 0) && near(c[4], 2) && near(c[8], 2), "v x y z w: the coordinates are read as written, w is not divided out");
 }
 
@@ -333,7 +333,7 @@ const faceCount = (file: MeshModel): number => partsOf(file).reduce((n, p) => n 
   const nodeg = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\ncstype bspline\ncurv 0 1 1 2\nparm u 0 0 1 1\nend\n").file;
   check(!nodeg.tree && nodeg.skipped["curve or surface"] === 1, "a curve with no deg is counted");
   const surf = readObj("v 0 0 0\nv 1 0 0\nv 1 1 0\nv 0 1 0\ncstype bspline\ndeg 1 1\nsurf 0 1 0 1 1 2 3 4\nparm u 0 0 1 1\nparm v 0 0 1 1\nend\n").file;
-  check(surf.skipped["curve or surface"] === undefined && (surf.parts ?? []).reduce((n, p) => n + p.faces.length, 0) === 128, "a bspline surf is drawn as 128 triangles (a 9 by 9 grid), not counted");
+  check(surf.skipped["curve or surface"] === undefined && (surf.parts ?? []).reduce((n, p) => n + faceCount(p), 0) === 128, "a bspline surf is drawn as 128 triangles (a 9 by 9 grid), not counted");
 }
 
 // ---- the public sample files ----
@@ -377,7 +377,7 @@ if (samples) {
       const points = file.tree?.top.points?.length ?? 0;
       const skipped = Object.entries(file.skipped).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
       const warnings = file.warnings?.length ?? 0;
-      console.log(`${p.slice(samples.length + 1)} | ${top.length} | ${faceCount(file)} | ${textured} | ${materials} | ${lines} | ${points} | ${skipped} | ${warnings}${warnings ? ` (${file.warnings?.[0]})` : ""}`);
+      console.log(`${p.slice(samples.length + 1)} | ${top.length} | ${modelFaces(file)} | ${textured} | ${materials} | ${lines} | ${points} | ${skipped} | ${warnings}${warnings ? ` (${file.warnings?.[0]})` : ""}`);
     } catch (e) {
       failures++;
       console.log(`FAIL ${p}: ${e instanceof Error ? e.message : String(e)}`);

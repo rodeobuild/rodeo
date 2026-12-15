@@ -13,6 +13,7 @@
 
 import { parseXml, unzip, type XmlNode } from "@rodeo.build/codecs";
 import type { MeshModel, MeshPart, MeshTexture } from "@rodeo.build/format";
+import { type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 /** How many components deep an object may nest before the rest are left out. */
 const MAX_DEPTH = 16;
@@ -1405,7 +1406,7 @@ export function parse3mf(bytes: Uint8Array): MeshModel {
       numbered.set(k, n);
       name = `${e.name} ${n}`;
     }
-    const out: MeshPart = { name, faces: e.faces };
+    const out: MeshPartDraft = { name, faces: e.faces };
     if (e.group !== undefined) out.group = e.group;
     if (e.texture !== undefined) {
       out.texture = e.texture;
@@ -1414,7 +1415,7 @@ export function parse3mf(bytes: Uint8Array): MeshModel {
       out.color = { r: e.color.r / 255, g: e.color.g / 255, b: e.color.b / 255 };
       if (e.color.a < 255) out.opacity = e.color.a / 255;
     }
-    return out;
+    return flatPart(out);
   });
   return {
     parts,

@@ -8,7 +8,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ } from "@rodeo.build/format";
+import { differ, facesOf } from "@rodeo.build/format";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
 import { parseStl as parseStlTs } from "./read.ts";
 import { exportStlAscii, exportStlAsciiParts, exportStlBinary } from "./index.ts";
@@ -132,7 +132,7 @@ for (const file of sampleFiles) {
   const model = parseStlTs(new Uint8Array(readFileSync(file)), "sample");
   const meshes = model.parts.map((p) => {
     const t: number[] = [];
-    for (const f of p.faces) for (let j = 1; j + 1 < f.length / 3; j++) t.push(...f.slice(0, 3), ...f.slice(3 * j, 3 * j + 3), ...f.slice(3 * j + 3, 3 * j + 6));
+    for (const f of facesOf(p)) for (let j = 1; j + 1 < f.length / 3; j++) t.push(...f.slice(0, 3), ...f.slice(3 * j, 3 * j + 3), ...f.slice(3 * j + 3, 3 * j + 6));
     return meshOf(new Float32Array(t));
   });
   sampleMeshes += meshes.length;

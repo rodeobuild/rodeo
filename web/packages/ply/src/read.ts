@@ -9,7 +9,7 @@
 // 1 in n past 100,000. Normals are read past: a part keeps no normals, and is shaded from its faces. Other elements are counted. PLY
 // keeps no units or up axis, so the file has no frame. It reads what write.ts writes.
 
-import { baseKey, decodeLatin1, type MeshLine, type MeshModel, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { baseKey, decodeLatin1, type MeshLine, type MeshModel, type MeshPart, type MeshTexture, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 /** Most parts a file's faces are split into by colour; the faces of the rest join the nearest part. */
@@ -390,12 +390,12 @@ function byColour(name: string, faces: readonly Face[], xyz: Float64Array): Mesh
   return groups.map((g, i) => {
     const n = g.faces.length;
     const opacity = g.sum[3] / n;
-    return {
+    return flatPart({
       name: named ? `${name} ${i + 1}` : name,
       faces: g.faces,
       color: { r: g.sum[0] / n, g: g.sum[1] / n, b: g.sum[2] / n },
       ...(opacity < 0.999 ? { opacity: Math.max(0, opacity) } : {}),
-    };
+    });
   });
 }
 
@@ -470,9 +470,9 @@ export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<st
 
   let parts: MeshPart[];
   if (textures.length) {
-    parts = [{ name, faces: faces.map((f) => corners(f.corners, xyz)), texture: 0, uvs: faceUvs as number[][] }];
+    parts = [flatPart({ name, faces: faces.map((f) => corners(f.corners, xyz)), texture: 0, uvs: faceUvs as number[][] })];
   } else if (coloured) parts = byColour(name, faces, xyz);
-  else parts = faces.length ? [{ name, faces: faces.map((f) => corners(f.corners, xyz)) }] : [];
+  else parts = faces.length ? [flatPart({ name, faces: faces.map((f) => corners(f.corners, xyz)) })] : [];
 
   // edges as lines
   const lines: MeshLine[] = [];

@@ -4,6 +4,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust
 // (tekla.wasm), which reads the same model faster once handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { teklaSpec } from "./info.ts";
@@ -18,7 +19,7 @@ export { wasm } from "./wasm.ts";
 /** A .db1 as its MeshFile of members: read in tekla.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function readTekla(bytes: Uint8Array, name: string): MeshFile {
   const model = wasm.call(0, [bytes, name]);
-  return model === NO_WASM ? readTeklaTs(bytes, name) : (model as MeshFile);
+  return model === NO_WASM ? readTeklaTs(bytes, name) : (flatWasmModel(model as MeshFile));
 }
 
 /** A .db1's container (its header and tables), read in tekla.wasm when `wasm` has the module, else in TypeScript. */

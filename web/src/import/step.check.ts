@@ -28,6 +28,7 @@ import { readIges, readStep, schemaNote, stepTextBytes } from "@rodeo.build/step
 import { splitStepBytes } from "@rodeo.build/step/stepSplit";
 import { placedOnOf, placedSolidBoxes, placedSolidsOf } from "@rodeo.build/step/stepAssembly";
 import { boxOfPositions, layersOfStep, type Box } from "@rodeo.build/step/stepLayers";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 
@@ -97,7 +98,7 @@ function extentOf(parts: readonly MeshPart[]): { lo: V3; hi: V3 } {
   const lo: V3 = [Infinity, Infinity, Infinity];
   const hi: V3 = [-Infinity, -Infinity, -Infinity];
   for (const p of parts)
-    for (const f of p.faces)
+    for (const f of facesOf(p))
       for (let i = 0; i < f.length; i += 3)
         for (let k = 0; k < 3; k++) {
           lo[k] = Math.min(lo[k], f[i + k]);
@@ -110,7 +111,7 @@ function extentOf(parts: readonly MeshPart[]): { lo: V3; hi: V3 } {
 const sameExtent = (a: readonly number[], b: readonly number[]): boolean => a.every((v, k) => Math.abs(v - (b[k] as number)) < 0.1);
 
 /** The faces of a part set, in all: each face is one triangle. */
-const triangles = (parts: readonly MeshPart[]): number => parts.reduce((n, p) => n + p.faces.length, 0);
+const triangles = (parts: readonly MeshPart[]): number => parts.reduce((n, p) => n + faceCount(p), 0);
 
 /** Each part's name and colour as "name colour", sorted, for comparing a set. */
 const signature = (parts: readonly MeshPart[]): string[] => parts.map((p) => `${p.name} ${hexOf(p)}`).sort();
@@ -404,7 +405,7 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
   const r = exportStep(two(), false, "Layers", new Date("2026-12-06T12:00:00Z"));
   const parts = partsOf(topOf(await readStep(bytesOf(r.text), load)));
   const tagOf = (p: MeshPart): string => p.tag ?? "";
-  const byX = (p: MeshPart): number => Math.min(...p.faces.flatMap((f) => [f[0] ?? 0]));
+  const byX = (p: MeshPart): number => Math.min(...facesOf(p).flatMap((f) => [f[0] ?? 0]));
   const tagged = parts.map((p) => `${byX(p) < 1500 ? "left" : "right"}=${tagOf(p)}`).sort();
   check(tagged.join(",") === "left=Walls,right=Roof", `layers: Rodeo's two bodies take their layers as tags (${tagged.join(", ")})`);
   const ap203 = exportStep(two(), false, "Layers", new Date("2026-12-06T12:00:00Z"), "ap203");
@@ -465,7 +466,7 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
     }
     const expected = placedSolidBoxes(new TextDecoder("latin1").decode(bytes)) ?? [];
     const parts = partsOf(topOf(await readStep(bytes, load)));
-    const meshes = parts.map((p) => boxOfPositions(p.faces.flat()));
+    const meshes = parts.map((p) => boxOfPositions(facesOf(p).flat()));
     const used = new Set<number>();
     let compared = 0;
     let agree = 0;
@@ -483,7 +484,7 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
     // every solid, curved ones too: its extreme vertices, placed by the file's usages, are points of occt's meshes
     // (occt cuts each edge at its vertices), so a placement that is off by more than 0.01 mm misses
     const solids = placedSolidsOf(layersOfStep(new TextDecoder("latin1").decode(bytes)))?.solids.filter((x) => x.kind === "brep") ?? [];
-    const points = parts.flatMap((p) => p.faces.flat());
+    const points = parts.flatMap((p) => facesOf(p).flat());
     const on = solids.filter((x) => placedOnOf([x], points) === x).length;
     console.log(`  ${what}: ${on} of ${solids.length} solids have every extreme vertex on occt's meshes`);
     check(solids.length > 0 && on === solids.length, `placements: ${rel}: every solid's extreme vertices, as placed, are points of occt's meshes, curved solids included (${on}/${solids.length})`);
@@ -498,12 +499,12 @@ for (const file of ["cube-in.step", "cube-m.step", "cube-mm.step"]) {
     const expected = placedSolidBoxes(new TextDecoder("latin1").decode(bytes)) ?? [];
     const parts = partsOf(topOf(await readStep(bytes, load)));
     const e = expected[0];
-    const m = parts[0] ? boxOfPositions(parts[0].faces.flat()) : null;
+    const m = parts[0] ? boxOfPositions(facesOf(parts[0]).flat()) : null;
     const ce = e ? centre(e) : [NaN, NaN];
     const cm = m ? centre(m) : [NaN, NaN];
     check(expected.length === 1 && parts.length === 1 && Math.abs((ce[0] as number) - (cm[0] as number)) < 0.5 && Math.abs((ce[1] as number) - (cm[1] as number)) < 0.5, `placements: ${rel}: one single part, its x and y centres agree with the file (${ce.slice(0, 2).map((v) => v.toFixed(1)).join(", ")} against ${cm.slice(0, 2).map((v) => v.toFixed(1)).join(", ")})`);
     const single = placedSolidsOf(layersOfStep(new TextDecoder("latin1").decode(bytes)))?.solids.filter((x) => x.kind === "brep") ?? [];
-    const onSingle = single.filter((x) => placedOnOf([x], parts.flatMap((p) => p.faces.flat())) === x).length;
+    const onSingle = single.filter((x) => placedOnOf([x], parts.flatMap((p) => facesOf(p).flat())) === x).length;
     check(single.length === 1 && onSingle === 1, `placements: ${rel}: the part's extreme vertices are points of occt's mesh (${onSingle}/${single.length})`);
   }
 }

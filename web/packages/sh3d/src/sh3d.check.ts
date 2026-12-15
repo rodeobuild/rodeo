@@ -14,6 +14,7 @@ import { join } from "node:path";
 import { readSh3d, sh3dCuts } from "./read.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
+import { faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -86,7 +87,7 @@ function zipOf(files: Record<string, string | Uint8Array>): Uint8Array {
 function boundsOf(parts: readonly MeshPart[]): number[] {
   const b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (const p of parts)
-    for (const f of p.faces)
+    for (const f of facesOf(p))
       for (let i = 0; i + 2 < f.length; i += 3)
         for (let k = 0; k < 3; k++) {
           b[k] = Math.min(b[k], f[i + k]);
@@ -99,7 +100,7 @@ function boundsOf(parts: readonly MeshPart[]): number[] {
 function areaOf(parts: readonly MeshPart[]): number {
   let total = 0;
   for (const p of parts)
-    for (const f of p.faces)
+    for (const f of facesOf(p))
       for (let i = 0; i + 8 < f.length; i += 9) {
         const ax = f[i + 3] - f[i];
         const ay = f[i + 4] - f[i + 1];
@@ -139,7 +140,7 @@ const wedgeObj = `v 0 0 0\nv 0 1 0\nv 0 0 1\nv 2 0 0\nf 1 2 3\nf 1 4 2\nf 1 3 4\
   const top = (x: number): number => {
     let best = -Infinity;
     for (const p of f.parts)
-      for (const face of p.faces)
+      for (const face of facesOf(p))
         for (let i = 0; i + 2 < face.length; i += 3) if (near(face[i], x, 1e-3) && face[i + 2] > best) best = face[i + 2];
     return best;
   };
@@ -171,13 +172,13 @@ const wedgeObj = `v 0 0 0\nv 0 1 0\nv 0 0 1\nv 2 0 0\nf 1 2 3\nf 1 4 2\nf 1 3 4\
   const ceilings = f.parts.filter((p) => p.tag === "Ceilings");
   const rect = floors.find((p) => p.group === "First");
   check(rect !== undefined && near(areaOf([rect]), 400 * 10 * 300 * 10), `rectangle floor 4 m by 3 m is 12 m² (got ${areaOf(rect ? [rect] : []) / 1e6} m²)`);
-  check(rect !== undefined && rect.faces.every((face) => face[2] === 3000 && face[5] === 3000 && face[8] === 3000), "floor of level 1 sits at 3000 mm");
+  check(rect !== undefined && facesOf(rect).every((face) => face[2] === 3000 && face[5] === 3000 && face[8] === 3000), "floor of level 1 sits at 3000 mm");
   check(rect?.color !== undefined && near(rect.color.r, 0xaa / 255) && near(rect.color.g, 0x55 / 255), "floor takes floorColor");
-  const cz = ceilings.find((p) => p.group === "First")?.faces[0]?.[2];
+  const cz = facesOfMaybe(ceilings.find((p) => p.group === "First"))[0]?.[2];
   check(cz === 300 * 10 + 250 * 10, `ceiling at the level's own height when no level is above (got ${cz})`);
-  const gz = ceilings.find((p) => p.group === "Ground")?.faces[0]?.[2];
+  const gz = facesOfMaybe(ceilings.find((p) => p.group === "Ground"))[0]?.[2];
   check(gz === (300 - 12) * 10, `ceiling under the level above's floor, 288 cm, by default (got ${gz})`);
-  check(!ceilings.some((p) => p.faces.some((f) => f[0] >= 5000 - 1e-6)), "no ceiling for a room with ceilingVisible=false");
+  check(!ceilings.some((p) => facesOf(p).some((f) => f[0] >= 5000 - 1e-6)), "no ceiling for a room with ceilingVisible=false");
   const L = floors.find((p) => p.group === "Ground");
   // L shape: 300 x 100 + 100 x 100 = 40000 cm²  => 4 m² = 4e6 mm²
   check(L !== undefined && near(areaOf([L]), 4e6, 1), `L-shaped room area is 4 m² (got ${areaOf(L ? [L] : []) / 1e6} m²)`);
@@ -209,7 +210,7 @@ const wedgeObj = `v 0 0 0\nv 0 1 0\nv 0 0 1\nv 2 0 0\nf 1 2 3\nf 1 4 2\nf 1 3 4\
   check(near(mirror[0], -500) && near(mirror[3], 500), `mirrored model still fits its width (got ${mirror[0]}..${mirror[3]})`);
   const lowSide = (parts: MeshPart[]): number => {
     const xs: number[] = [];
-    for (const p of parts) for (const face of p.faces) for (let i = 0; i < face.length; i += 3) xs.push(face[i]);
+    for (const p of parts) for (const face of facesOf(p)) for (let i = 0; i < face.length; i += 3) xs.push(face[i]);
     return xs.reduce((s, v) => s + v, 0) / xs.length;
   };
   check(lowSide(f.parts.filter((p) => p.name === "Plain")) < 0 && lowSide(f.parts.filter((p) => p.name === "Mirror")) > 0, "mirroring moves the model's low x side to the other end of its width");
@@ -290,10 +291,10 @@ const coloursOf = (parts: readonly MeshPart[]): string[] =>
   const grey = f.parts.find((p) => p.name === "Tex" && p.texture !== undefined);
   const tex = grey?.texture !== undefined ? f.textures?.[grey.texture] : undefined;
   check(tex?.name === "Wood" && tex.mime === "image/png", `the material's texture is the home's picture (${tex?.name}, ${tex?.mime})`);
-  const uvs = (grey?.uvs ?? []).flat();
+  const uvs = (uvsOfPart(grey) ?? []).flat();
   const us = uvs.filter((_, i) => i % 2 === 0);
   const vs = uvs.filter((_, i) => i % 2 === 1);
-  check(grey !== undefined && grey.uvs !== undefined && grey.uvs.length === grey.faces.length && grey.color === undefined, "a textured part has one (u, v) list per face and no colour");
+  check(grey !== undefined && grey.uvs !== undefined && (uvsOfPart(grey)?.length ?? -1) === faceCount(grey) && grey.color === undefined, "a textured part has one (u, v) list per face and no colour");
   check(Math.max(...us) > 1.99 && Math.max(...us) < 2.01 && Math.max(...vs) > 4.99 && Math.max(...vs) < 5.01, `generated coordinates run u 0 to 2 and v 0 to 5 (got ${Math.max(...us)}, ${Math.max(...vs)})`);
 }
 
@@ -389,7 +390,7 @@ const coloursOf = (parts: readonly MeshPart[]): string[] =>
   const pyrParts = pyr.parts.filter((p) => p.name === "Pyr");
   const pb = boundsOf(pyrParts);
   check(near(pb[3] - pb[0], 2000, 1) && near(pb[4] - pb[1], 1000, 1) && near(pb[5] - pb[2], 4000, 1) && near(pb[2], 0, 1), `a 3DS model's width, depth and height go along x, y and z (extent ${(pb[3] - pb[0]).toFixed(1)} x ${(pb[4] - pb[1]).toFixed(1)} x ${(pb[5] - pb[2]).toFixed(1)} mm, from z ${pb[2].toFixed(1)})`);
-  const apexes = pyrParts.flatMap((p) => p.faces.flatMap((f) => Array.from({ length: f.length / 3 }, (_, k) => [f[3 * k], f[3 * k + 1], f[3 * k + 2]]))).filter((v) => near(v[2], pb[5], 1));
+  const apexes = pyrParts.flatMap((p) => facesOf(p).flatMap((f) => Array.from({ length: f.length / 3 }, (_, k) => [f[3 * k], f[3 * k + 1], f[3 * k + 2]]))).filter((v) => near(v[2], pb[5], 1));
   check(apexes.length > 0 && apexes.every((v) => near(v[0], (pb[0] + pb[3]) / 2, 1) && near(v[1], (pb[1] + pb[4]) / 2, 1)), `the 3DS apex is at the piece's top, over its middle (${apexes.length} corners at z ${pb[5].toFixed(1)})`);
 }
 
@@ -418,7 +419,7 @@ const coloursOf = (parts: readonly MeshPart[]): string[] =>
     let n = 0;
     const s = (ax: number, ay: number, bx: number, by: number, cx: number, cy: number): number => (ax - cx) * (by - cy) - (bx - cx) * (ay - cy);
     for (const p of parts)
-      for (const f of p.faces)
+      for (const f of facesOf(p))
         for (let i = 0; i + 8 < f.length; i += 9) {
           const [ax, ay, bx, by, cx, cy] = [f[i], f[i + 1], f[i + 3], f[i + 4], f[i + 6], f[i + 7]];
           const d1 = s(x * 10, -y * 10, ax, ay, bx, by);
@@ -477,7 +478,7 @@ check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "plug.sh3p"), "
   const body = `<pieceOfFurniture name='Box' model='m/model.dae' x='0' y='0' width='100' depth='40' height='80'/>`;
   const f = readSh3d(zipOf({ "Home.xml": home(body), "m/model.dae": sketchup, "m/model/tex.png": new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }), "sketchup.sh3d");
   const box = f.parts.filter((p) => p.name === "Box");
-  const faces = box.reduce((n, p) => n + p.faces.length, 0);
+  const faces = box.reduce((n, p) => n + faceCount(p), 0);
   const b = boundsOf(box);
   check(faces === 12, `a SketchUp Collada model with edge lines gives its 12 faces (got ${faces})`);
   check(!f.skipped["model with no faces read"], `the model is not skipped as having no faces (skipped ${JSON.stringify(f.skipped)})`);
@@ -486,7 +487,7 @@ check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "plug.sh3p"), "
   check((f.textures ?? []).length === 1 && !(f.warnings ?? []).some((w) => /not saved in the file/.test(w)), `the picture in the model's subfolder is read (textures ${(f.textures ?? []).length})`);
   // the same model without its edges, so the picture is the only thing this one tests
   const plain = readSh3d(zipOf({ "Home.xml": home(body), "m/model.dae": sketchup.replace(/<lines[\s\S]*?<\/lines>/, ""), "m/model/tex.png": new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]) }), "plain.sh3d");
-  check((plain.textures ?? []).length === 1 && plain.parts.some((p) => p.name === "Box" && p.faces.length === 12), `a model with no edges gives its faces and its subfolder picture (textures ${(plain.textures ?? []).length})`);
+  check((plain.textures ?? []).length === 1 && plain.parts.some((p) => p.name === "Box" && faceCount(p) === 12), `a model with no edges gives its faces and its subfolder picture (textures ${(plain.textures ?? []).length})`);
 }
 
 // ---- the sample homes, when the folder is there ----
@@ -496,7 +497,7 @@ check(throwsWith(() => readSh3d(zipOf({ "Home.xml": home("") }), "plug.sh3p"), "
 function volumeOf(parts: readonly MeshPart[]): number {
   let v = 0;
   for (const p of parts)
-    for (const f of p.faces)
+    for (const f of facesOf(p))
       for (let i = 0; i + 8 < f.length; i += 9) {
         const [ax, ay, az, bx, by, bz, cx, cy, cz] = f.slice(i, i + 9);
         v += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
@@ -534,7 +535,7 @@ const FULL = 500 * 20 * 250; // the wall, cm³
   const inside = (f: MeshFile, x0: number, x1: number): number => {
     let n = 0;
     for (const p of f.parts.filter((q) => q.tag === "Walls"))
-      for (const face of p.faces)
+      for (const face of facesOf(p))
         for (let i = 0; i + 8 < face.length; i += 9) {
           const cx = (face[i] + face[i + 3] + face[i + 6]) / 3;
           const cy = (face[i + 1] + face[i + 4] + face[i + 7]) / 3;
@@ -549,7 +550,7 @@ const FULL = 500 * 20 * 250; // the wall, cm³
   const jambsAt = (f: MeshFile, x: number): number => {
     let n = 0;
     for (const p of f.parts.filter((q) => q.tag === "Walls"))
-      for (const face of p.faces)
+      for (const face of facesOf(p))
         for (let i = 0; i + 8 < face.length; i += 9)
           if (Math.abs(face[i] - x) < 1e-6 && Math.abs(face[i + 3] - x) < 1e-6 && Math.abs(face[i + 6] - x) < 1e-6) n++;
     return n;
@@ -642,7 +643,7 @@ const FULL = 500 * 20 * 250; // the wall, cm³
   const rayHits = (parts: readonly MeshPart[], o: number[], d: number[]): number => {
     let hits = 0;
     for (const p of parts)
-      for (const f of p.faces)
+      for (const f of facesOf(p))
         for (let i = 0; i + 8 < f.length; i += 9) {
           const e1 = [f[i + 3] - f[i], f[i + 4] - f[i + 1], f[i + 5] - f[i + 2]];
           const e2 = [f[i + 6] - f[i], f[i + 7] - f[i + 1], f[i + 8] - f[i + 2]];
@@ -682,7 +683,7 @@ if (existsSync(samples)) {
     try {
       const f: MeshFile = readSh3d(new Uint8Array(readFileSync(path)), n);
       const b = boundsOf(f.parts);
-      const faces = f.parts.reduce((s, p) => s + p.faces.length, 0);
+      const faces = f.parts.reduce((s, p) => s + faceCount(p), 0);
       const tags: Record<string, number> = {};
       for (const p of f.parts) tags[p.tag ?? "-"] = (tags[p.tag ?? "-"] ?? 0) + 1;
       const cuts = sh3dCuts(new Uint8Array(readFileSync(path)), n);
@@ -706,7 +707,7 @@ function writePlanPng(f: MeshFile, out: string): void {
   const H = Math.ceil((b[4] - b[1]) * scale) + 20;
   const px = new Uint8Array(W * H * 3).fill(255);
   const fill = (p: MeshPart, rgb: [number, number, number]): void => {
-    for (const face of p.faces)
+    for (const face of facesOf(p))
       for (let i = 0; i + 8 < face.length; i += 9) {
         const xs = [face[i], face[i + 3], face[i + 6]].map((x) => 10 + (x - b[0]) * scale);
         const ys = [face[i + 1], face[i + 4], face[i + 7]].map((y) => 10 + (b[4] - y) * scale);

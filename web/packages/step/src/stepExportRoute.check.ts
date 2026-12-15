@@ -23,7 +23,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, w
 import { homedir, tmpdir } from "node:os";
 import { extname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, facesOf } from "@rodeo.build/format";
 import { loadOcct } from "@rodeo.build/brep";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
@@ -183,11 +183,11 @@ function filesUnder(dir: string): string[] {
 function modelOfFile(file: MeshFile): Plain {
   const all: { faces: number[][] }[] = [];
   const visit = (n: MeshTreeNode): void => {
-    all.push(...n.parts);
+    all.push(...n.parts.map((p) => ({ faces: facesOf(p) })));
     for (const g of n.groups) visit(g);
   };
   if (file.tree) visit(file.tree.top);
-  if (!all.length) all.push(...file.parts);
+  if (!all.length) all.push(...file.parts.map((p) => ({ faces: facesOf(p) })));
   const objects = all
     .filter((p) => p.faces.length)
     .map((p, i) => {

@@ -37,7 +37,7 @@ import { propertyRecords } from "./buildingWrite.ts";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { countOf, nearOrigin, shapeOnLayer, type MeshFile, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { jsonModelFormat, xmlModelFormat } from "../import/mesh.ts";
-import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
+import { decodeText as objText, treeFaces, treeLines, type MeshPart, type MeshTexture, type MeshView, facesOf, uvsOfPart } from "@rodeo.build/format";
 import { occtLib, releaseOcct } from "./occtLib.ts";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import type { Read3dmStep } from "@rodeo.build/rhino/read";
@@ -854,7 +854,7 @@ async function importRead(file: File, format: Format, given: MeshUnits | null, c
     return [t[0] * mm + dx, t[1] * mm + dy, t[2] * mm + dz];
   };
   const parts = model.parts.map((p) =>
-    p.faces.map((f) => {
+    facesOf(p).map((f) => {
       const out = new Array<number>(f.length);
       for (let i = 0; i < f.length; i += 3) {
         out[i] = f[i] * mm + dx;
@@ -1083,12 +1083,12 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       // each container in millimetres, its tags as classes, its images as textures; a matrix's
       // offset scales, its axes don't
       const node = (n: MeshTreeNode): MeshNode => ({
-        parts: n.parts.map((p) => p.faces.map((f) => f.map((v) => v * mm))),
+        parts: n.parts.map((p) => facesOf(p).map((f) => f.map((v) => v * mm))),
         attrs: n.parts.map(attrsOf),
         classes: n.parts.map((p) => classOf(p.tag)),
         ...(named ? { names: n.parts.map((p) => p.name) } : {}),
         textures: n.parts.map((p) => (p.texture === undefined ? undefined : textureOf(p.texture))),
-        uvs: n.parts.map((p) => p.uvs),
+        uvs: n.parts.map((p) => uvsOfPart(p)),
         // a line with a colour, weight or dashes of its own (a Rhino curve in 3D) takes them as a 2D object does
         lines: (n.lines ?? []).map((q) => ({
           points: q.points.map((v) => v * mm),

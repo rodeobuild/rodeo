@@ -8,6 +8,7 @@ import { occtLib } from "../app/occtLib.ts";
 import { readStep } from "@rodeo.build/step/read";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { exportStep, STEP_DEFAULT, STEP_VERSIONS, type StepVersion } from "@rodeo.build/step/write";
+import { faceCount } from "@rodeo.build/format";
 
 type V3 = [number, number, number];
 
@@ -355,7 +356,7 @@ function hexOf(p: MeshPart): string {
 }
 
 /** The triangles of a part set: each face of a part is one triangle. */
-const triangles = (parts: readonly MeshPart[]): number => parts.reduce((n, p) => n + p.faces.length, 0);
+const triangles = (parts: readonly MeshPart[]): number => parts.reduce((n, p) => n + faceCount(p), 0);
 
 const occt = await occtLib();
 const when = new Date("2026-11-29T10:15:30Z");

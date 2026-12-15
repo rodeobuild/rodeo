@@ -14,7 +14,7 @@
 // The file's unit and up axis come back as `frame`; an X-up file is turned to y up here.
 
 import { pictureOf } from "@rodeo.build/codecs";
-import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView } from "@rodeo.build/format";
+import { flatPart, placementOf, type MeshLight, type MeshLine, type MeshPartDraft, type MeshTexture, type MeshTreeInstance, type MeshView } from "@rodeo.build/format";
 import { treeTop, type MeshFile, type MeshTree, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { attr, child, childrenNamed, findAll, parseXml, type XmlNode } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
@@ -1136,7 +1136,7 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
     };
   };
 
-  let parts: MeshPart[] = [];
+  let parts: MeshPartDraft[] = [];
   let lines: MeshLine[] = [];
   // the tree's symbols, when the scene instances nodes, and its instances being gathered
   const tree = findAll(scene, "instance_node").length > 0 || hasLines;
@@ -1155,7 +1155,7 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
     const sets = channelSetsOf(inst);
     const m = mul(turn, world);
     const flip = det3(m) < 0;
-    const byKey = new Map<string, MeshPart>();
+    const byKey = new Map<string, MeshPartDraft>();
     // a primitive with no material names none: an instance that binds one material gives it that one
     const only = bound.size === 1 ? [...bound.values()][0] : undefined;
     for (const local of mine) {
@@ -1280,7 +1280,7 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
     try {
       visit(node, IDENTITY, depth, undefined, undefined);
       const content: MeshTreeNode = {
-        parts: parts.filter((p) => p.faces.length > 0),
+        parts: parts.filter((p) => p.faces.length > 0).map(flatPart),
         groups: [],
         instances,
         ...(lines.length ? { lines } : {}),
@@ -1296,7 +1296,7 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
   };
   for (const top of topNodes) visit(top, IDENTITY, 0, soleTop ? undefined : nameOf(top), undefined);
 
-  const kept = parts.filter((p) => p.faces.length > 0);
+  const kept = parts.filter((p) => p.faces.length > 0).map(flatPart);
   const extra = {
     ...(textures.length ? { textures } : {}),
     ...(warnings.length ? { warnings } : {}),

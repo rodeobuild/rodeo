@@ -2,6 +2,7 @@
 // with vertex and face colours, texture coordinates, lines and point clouds.
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib, type MeshModel } from "@rodeo.build/format";
 import { plySpec } from "./info.ts";
 import { parsePly as parsePlyTs } from "./read.ts";
@@ -15,7 +16,7 @@ export { exportPly, MODULE_ASCII_MIN_NUMBERS, MODULE_ASCII_NUMBERS_PER_PIECE, MO
 /** A PLY file's parts: read in ply.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function parsePly(bytes: Uint8Array, name: string, files?: ReadonlyMap<string, Uint8Array>): MeshModel {
   const model = wasm.call(0, [bytes, name, files]);
-  return model === NO_WASM ? parsePlyTs(bytes, name, files) : plyFromWasm(model as MeshModel);
+  return model === NO_WASM ? parsePlyTs(bytes, name, files) : plyFromWasm(flatWasmModel(model as MeshModel));
 }
 
 /**

@@ -11,7 +11,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { zipFiles } from "@rodeo.build/codecs";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, faceCount } from "@rodeo.build/format";
 import { parse3mf as parse3mfTs } from "./read.ts";
 import { parse3mf } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -282,7 +282,7 @@ firstDiff = "";
   t = performance.now();
   const rust = parse3mf(big);
   const rustMs = performance.now() - t;
-  const faces = ts.parts.reduce((s, p) => s + p.faces.length, 0);
+  const faces = ts.parts.reduce((s, p) => s + faceCount(p), 0);
   check(differ(rust, ts) === "", `a ${(big.length / 1e6).toFixed(1)} MB 3MF of ${faces.toLocaleString("en")} triangles reads the same: TypeScript ${tsMs.toFixed(0)} ms, 3mf.wasm ${rustMs.toFixed(0)} ms`);
 }
 

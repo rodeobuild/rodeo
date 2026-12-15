@@ -8,7 +8,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, NO_WASM, type MeshModel } from "@rodeo.build/format";
+import { differ, NO_WASM, type MeshModel, faceCount } from "@rodeo.build/format";
 import { readVox as readVoxTs } from "./read.ts";
 import { modelOf, readVox } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -261,7 +261,7 @@ fails = 0;
   t = performance.now();
   const rust = readVox(big, "big");
   const rustMs = performance.now() - t;
-  const faces = ts.parts.reduce((a, p) => a + p.faces.length, 0);
+  const faces = ts.parts.reduce((a, p) => a + faceCount(p), 0);
   check(differ(rust, ts) === "", `a 256 cube of ${voxels.length.toLocaleString("en")} voxels (${faces.toLocaleString("en")} triangles) reads the same: TypeScript ${tsMs.toFixed(0)} ms, vox.wasm ${rustMs.toFixed(0)} ms`);
 }
 

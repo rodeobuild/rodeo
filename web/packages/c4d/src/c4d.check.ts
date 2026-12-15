@@ -14,6 +14,7 @@ import { c4dHeader, c4dPolygonObjects, readC4d } from "./read.ts";
 import { C4D_ELEMENT_SIZES, C4dWalkError, walkC4d } from "./c4dWalk.ts";
 import { c4dMaterials } from "./c4dMaterials.ts";
 import { c4dPrimitives, primitiveTris } from "./c4dPrimitives.ts";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 function walk(dir: string, out: string[]): string[] {
   for (const entry of readdirSync(dir)) {
@@ -163,13 +164,13 @@ if (folder) {
     try {
       const m = readC4d(bytes, basename(file));
       read++;
-      const tris = m.parts.reduce((n, p) => n + p.faces.length, 0);
+      const tris = m.parts.reduce((n, p) => n + faceCount(p), 0);
       if (basename(file) === "modeling_command_bridge.c4d") {
         // 386 points, 384 quads per object: two triangles each, so 768 per part; part A sits at +-100, B at x 200.9..400.9
         if (m.parts.length !== 2) fail(`bridge: ${m.parts.length} parts, want 2`);
-        for (const p of m.parts) if (p.faces.length !== 768) fail(`bridge part ${p.name}: ${p.faces.length} triangles, want 768`);
+        for (const p of m.parts) if (faceCount(p) !== 768) fail(`bridge part ${p.name}: ${faceCount(p)} triangles, want 768`);
         if (m.parts.length === 2) {
-          const xs = m.parts[1].faces.flatMap((f) => [f[0], f[3], f[6]]);
+          const xs = facesOf(m.parts[1]).flatMap((f) => [f[0], f[3], f[6]]);
           const bmin = Math.min(...xs);
           const bmax = Math.max(...xs);
           if (Math.abs(bmin - 200.92) > 0.05 || Math.abs(bmax - 400.92) > 0.05) fail(`bridge B x ${bmin}..${bmax}`);
@@ -179,7 +180,7 @@ if (folder) {
       const min = [Infinity, Infinity, Infinity];
       const max = [-Infinity, -Infinity, -Infinity];
       for (const p of m.parts)
-        for (const f of p.faces)
+        for (const f of facesOf(p))
           for (let k = 0; k < f.length; k += 3) {
             pts.add(`${f[k]},${f[k + 1]},${f[k + 2]}`);
             for (let c = 0; c < 3; c++) {
@@ -208,11 +209,11 @@ if (folder) {
         let base = 0;
         for (const p of m.parts) {
           lines.push(`o ${p.name.replace(/\s+/g, "_") || "part"}`);
-          for (const f of p.faces) {
+          for (const f of facesOf(p)) {
             for (let k = 0; k < 3; k++) lines.push(`v ${f[k * 3]} ${f[k * 3 + 1]} ${f[k * 3 + 2]}`);
           }
-          for (let t = 0; t < p.faces.length; t++) lines.push(`f ${base + 3 * t + 1} ${base + 3 * t + 2} ${base + 3 * t + 3}`);
-          base += 3 * p.faces.length;
+          for (let t = 0; t < faceCount(p); t++) lines.push(`f ${base + 3 * t + 1} ${base + 3 * t + 2} ${base + 3 * t + 3}`);
+          base += 3 * faceCount(p);
         }
         writeFileSync(join(outDir, basename(file).replace(/\.c4d$/i, "") + ".obj"), lines.join("\n") + "\n");
       }

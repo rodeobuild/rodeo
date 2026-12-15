@@ -9,7 +9,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { zipFiles } from "@rodeo.build/codecs";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, faceCount } from "@rodeo.build/format";
 import { parseAmf as parseAmfTs } from "./read.ts";
 import { parseAmf } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -263,7 +263,7 @@ firstDiff = "";
   t = performance.now();
   const rust = parseAmf(big);
   const rustMs = performance.now() - t;
-  const faces = ts.parts.reduce((s, p) => s + p.faces.length, 0);
+  const faces = ts.parts.reduce((s, p) => s + faceCount(p), 0);
   check(differ(rust, ts) === "", `a ${(big.length / 1e6).toFixed(1)} MB AMF of ${faces.toLocaleString("en")} triangles reads the same: TypeScript ${tsMs.toFixed(0)} ms, amf.wasm ${rustMs.toFixed(0)} ms`);
 }
 

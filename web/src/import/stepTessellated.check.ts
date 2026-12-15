@@ -17,6 +17,7 @@ import type { MeshPart } from "@rodeo.build/format";
 import { placedSolidsOf } from "@rodeo.build/step/stepAssembly";
 import { layersOfStep } from "@rodeo.build/step/stepLayers";
 import { faceTriangles, surfaceTriangles, tessContext } from "@rodeo.build/step/stepTessellated";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -135,7 +136,7 @@ const PRODUCT_ONLY = [
   const f = await readStep(new TextEncoder().encode(stepText(PRODUCT_ONLY)), load);
   const parts = partsOf(topOf(f));
   check(parts.length === 1 && parts[0]?.name === "Bar", `a tessellated-only product reads as one part named for it (${parts.map((p) => p.name).join(", ")})`);
-  check(parts[0]?.faces.length === 2, `its square is two triangles (${parts[0]?.faces.length})`);
+  check(facesOfMaybe(parts[0]).length === 2, `its square is two triangles (${facesOfMaybe(parts[0]).length})`);
   const c = parts[0]?.color;
   check(!!c && near(c.r, 0.2) && near(c.g, 0.4) && near(c.b, 0.6), "its colour is the one the file gives (0.2, 0.4, 0.6), as written");
   check(topOf(f).lines === undefined && !topOf(f).groups.some((g) => g.name === "PMI"), "no PMI, so no lines");
@@ -166,7 +167,7 @@ const PRODUCT_ONLY = [
   ]);
   const f = await readStep(new TextEncoder().encode(text), load);
   const parts = partsOf(topOf(f));
-  const xs = parts.flatMap((p) => p.faces.flatMap((t) => [t[0] as number, t[3] as number, t[6] as number]));
+  const xs = parts.flatMap((p) => facesOf(p).flatMap((t) => [t[0] as number, t[3] as number, t[6] as number]));
   check(parts.length === 1 && xs.length > 0 && Math.min(...xs) > 99.9 && Math.max(...xs) < 110.1, `an assembly's child is placed by its usage (x from ${Math.min(...xs)} to ${Math.max(...xs)})`);
   check(topOf(f).groups.length === 0, "a leaf of the top product is a part at the top, as occt's leaves are");
 }
@@ -323,10 +324,10 @@ const PRODUCT_ONLY = [
   const plane = pmi?.groups.find((g) => g.name === "PLANE Q");
   const surfaces = plane?.parts ?? [];
   check(surfaces.length === 2 && surfaces.every((p) => p.name === "Arrow.1" && p.tag === "PMI"), `the two surfaces of the annotation are parts of the PMI class in its plane's group (${surfaces.length})`);
-  const fan = surfaces.find((p) => p.faces.length === 1 && p.faces[0]?.[3] === 10);
-  check(!!fan && fan.faces[0]?.every((c, i) => c === [0, 0, 0, 10, 0, 0, 0, 10, 0][i]), "the fan's triangle has the corners 1, 2, 3 of its coordinates (0,0,0), (10,0,0), (0,10,0)");
-  const plain = surfaces.find((p) => p.faces.length === 1 && p.faces[0]?.[3] === 0);
-  check(!!plain && plain.faces[0]?.every((c, i) => c === [0, 0, 0, 0, 10, 0, 10, 0, 0][i]), "a TRIANGULATED_SURFACE_SET gives its triangle as listed (corners 1, 3, 2: (0,0,0), (0,10,0), (10,0,0))");
+  const fan = surfaces.find((p) => faceCount(p) === 1 && facesOf(p)[0]?.[3] === 10);
+  check(!!fan && facesOf(fan)[0]?.every((c, i) => c === [0, 0, 0, 10, 0, 0, 0, 10, 0][i]), "the fan's triangle has the corners 1, 2, 3 of its coordinates (0,0,0), (10,0,0), (0,10,0)");
+  const plain = surfaces.find((p) => faceCount(p) === 1 && facesOf(p)[0]?.[3] === 0);
+  check(!!plain && facesOf(plain)[0]?.every((c, i) => c === [0, 0, 0, 0, 10, 0, 10, 0, 0][i]), "a TRIANGULATED_SURFACE_SET gives its triangle as listed (corners 1, 3, 2: (0,0,0), (0,10,0), (10,0,0))");
   check(f.skipped?.["triangulated surface not on an annotation"] === 2, `the two surfaces no annotation holds (loose, strip) are counted as left out (${JSON.stringify(f.skipped ?? {})})`);
   const layers = layersOfStep(text);
   const sctx = tessContext(layers.ents, 1);
@@ -441,7 +442,7 @@ if (folder && existsSync(folder)) {
       const parts = partsOf(topOf(f));
       const lines = (topOf(f).groups.find((g) => g.name === "PMI")?.groups ?? []).reduce((n, g) => n + (g.lines?.length ?? 0), 0);
       const sets = new Set(parts.flatMap((p) => Object.keys((p.extras as { step?: { sets?: object } } | undefined)?.step?.sets ?? {})));
-      const tris = parts.reduce((n, p) => n + p.faces.length, 0);
+      const tris = parts.reduce((n, p) => n + faceCount(p), 0);
       console.log(`row ${name}: parts ${parts.length}, triangles ${tris}, PMI lines ${lines}, property sets [${[...sets].join(", ")}], skipped ${JSON.stringify(f.skipped ?? {})}`);
       // the file's own count of each PMI entity (a text count: each tolerance and dimension is one entity with its name)
       const text = new TextDecoder("latin1").decode(bytes);

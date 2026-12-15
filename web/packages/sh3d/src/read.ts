@@ -21,7 +21,7 @@
 import earcut from "earcut";
 import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
 import { parseCollada, parseKmz } from "@rodeo.build/collada";
-import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces, type MeshPartDraft, flatPart, uvsOfPart } from "@rodeo.build/format";
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
@@ -416,7 +416,7 @@ function frontOutline(parts: readonly MeshPart[], R: readonly number[]): Pt[][] 
   const polys: Polygon[] = [];
   let corners = 0;
   for (const p of parts) {
-    for (const f of p.faces) {
+    for (const f of facesOf(p)) {
       corners += f.length / 3;
       if (corners >= FRONT_OUTLINE_CORNERS) return undefined;
       const flat: number[] = [];
@@ -711,7 +711,7 @@ export function yUpModel(file: MeshFile): MeshFile {
   const { tree: _tree, ...rest } = file;
   return {
     ...rest,
-    parts: flat.map((p) => ({ ...p, faces: p.faces.map(turn) })),
+    parts: flat.map((p) => ({ ...p, ...flatFaces(facesOf(p).map(turn)) })),
     frame: { mm: file.frame?.mm ?? 1, yUp: true },
   };
 }
@@ -1053,7 +1053,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         }
       }
       const colour = colourOf(w.attrs.leftSideColor) ?? colourOf(w.attrs.rightSideColor) ?? colourOf(w.attrs.topColor) ?? GREY;
-      parts.push({ name: w.attrs.id ?? "Wall", faces, color: colour, tag: "Walls", group: groupOf(lv) });
+      parts.push({ name: w.attrs.id ?? "Wall", ...flatFaces(faces), color: colour, tag: "Walls", group: groupOf(lv) });
       continue;
     }
     const top = (i: number): number => zb + h0 + ((h1 - h0) * i) / N;
@@ -1097,7 +1097,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       }
     }
     const colour = colourOf(w.attrs.leftSideColor) ?? colourOf(w.attrs.rightSideColor) ?? colourOf(w.attrs.topColor) ?? GREY;
-    parts.push({ name: w.attrs.id ?? "Wall", faces: wallFaces, color: colour, tag: "Walls", group: groupOf(lv) });
+    parts.push({ name: w.attrs.id ?? "Wall", ...flatFaces(wallFaces), color: colour, tag: "Walls", group: groupOf(lv) });
   }
 
   // ---- stairs: the cut-outs that open the floors and ceilings above them (Room3D.getVisibleStaircases) ----
@@ -1194,8 +1194,8 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     // ceilingVisible and floorVisible default to true (SweetHome3D.dtd): drawn unless the home says false
     if (r.attrs.floorVisible !== "false") slab(triangles(floorCuts), lv.elevation, floorFaces, true);
     if (r.attrs.ceilingVisible !== "false") slab(triangles(ceilCuts), ceilZ, ceilFaces, false);
-    if (floorFaces.length) parts.push({ name: r.attrs.name ?? "Floor", faces: floorFaces, color: floorColour, tag: "Floors", group });
-    if (ceilFaces.length) parts.push({ name: r.attrs.name ?? "Ceiling", faces: ceilFaces, color: ceilColour, tag: "Ceilings", group });
+    if (floorFaces.length) parts.push({ name: r.attrs.name ?? "Floor", ...flatFaces(floorFaces), color: floorColour, tag: "Floors", group });
+    if (ceilFaces.length) parts.push({ name: r.attrs.name ?? "Ceiling", ...flatFaces(ceilFaces), color: ceilColour, tag: "Ceilings", group });
   }
 
   // ---- models ----
@@ -1332,7 +1332,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
     const lo: V = [Infinity, Infinity, Infinity];
     const hi: V = [-Infinity, -Infinity, -Infinity];
     for (const p of use.file.parts) {
-      for (const f of p.faces) {
+      for (const f of facesOf(p)) {
         for (let i = 0; i + 2 < f.length; i += 3) {
           const r = rotate([f[i], f[i + 1], f[i + 2]]);
           for (let k = 0; k < 3; k++) {
@@ -1381,7 +1381,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       return ltr ? [sx * (r[0] - lo[0]), ty * (r[1] - lo[1]) + tz * (lo[2] + size[2] - r[2])] : [sx * r[0], ty * r[1] - tz * r[2]];
     };
     const generatedUvs = (p: MeshPart, spec: TextureSpec): number[][] =>
-      p.faces.map((f) => {
+      facesOf(p).map((f) => {
         const out: number[] = [];
         for (let i = 0; i + 2 < f.length; i += 3) {
           const r = rotate([f[i], f[i + 1], f[i + 2]]);
@@ -1391,7 +1391,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         return out;
       });
     for (const p of use.file.parts) {
-      const faces = p.faces.map((f) => {
+      const faces = facesOf(p).map((f) => {
         const out: number[] = [];
         for (let i = 0; i + 2 < f.length; i += 3) out.push(...place(rotate([f[i], f[i + 1], f[i + 2]])));
         return out;
@@ -1405,7 +1405,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         if (split) extraTexture = (split.extraBase ?? 0) + p.texture;
         else texture = p.texture + m.textureBase;
       }
-      let uvs = texture !== undefined || extraTexture !== undefined ? p.uvs : undefined;
+      let uvs = texture !== undefined || extraTexture !== undefined ? uvsOfPart(p) : undefined;
       // the material this part uses: an OBJ read by material gives it (materialOf); a Collada or 3DS part carries its own
       // (no second read, as the parts are the model's own). A material child of that name colours or textures the part:
       // a colour replaces the part's colour and texture; a texture replaces its texture, and a shininess alone changes
@@ -1424,10 +1424,10 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
           texture = undefined;
           extraTexture = index;
           color = undefined;
-          uvs = p.uvs !== undefined && p.texture !== undefined ? p.uvs.map((face) => ownUvs(face, spec)) : generatedUvs(p, spec);
+          uvs = p.uvs !== undefined && p.texture !== undefined ? (uvsOfPart(p) ?? []).map((face) => ownUvs(face, spec)) : generatedUvs(p, spec);
         }
       }
-      const part: MeshPart = {
+      const part: MeshPartDraft = {
         name,
         faces,
         color,
@@ -1437,8 +1437,9 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         tag,
         group,
       };
-      parts.push(part);
-      if (extraTexture !== undefined) deferred.push({ part, extra: extraTexture });
+      const done = flatPart(part);
+      parts.push(done);
+      if (extraTexture !== undefined) deferred.push({ part: done, extra: extraTexture });
     }
   };
 

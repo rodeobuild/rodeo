@@ -13,7 +13,7 @@
 // out as a hole, so the window and its wall share no area. CityJSON is a different encoding, read by @rodeo.build/cityjson.
 
 import earcut from "earcut";
-import { treeTop, type MeshModel, type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { treeTop, type MeshModel, type MeshLine, type MeshPart, faceCount, facesOf, flatPart } from "@rodeo.build/format";
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 
 type Rgb = { r: number; g: number; b: number };
@@ -786,9 +786,9 @@ export function parseCityGml(text: string): MeshModel {
   if (ctx.cut) warnings.push(`${ctx.cut} opening(s) cut out of their walls: a window or door and its wall share no area`);
 
   // The parts, grouped by the object that holds them (the top-level one for a nested part).
-  const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => ({ name: b.name, faces: b.faces, tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}), ...(b.extras !== undefined ? { extras: b.extras } : {}) }));
-  const faceCount = parts.reduce((n, p) => n + p.faces.length, 0);
-  warnings.push(`${faceCount.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
+  const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => flatPart({ name: b.name, faces: b.faces, tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}), ...(b.extras !== undefined ? { extras: b.extras } : {}) }));
+  const nFaces = parts.reduce((n, p) => n + faceCount(p), 0);
+  warnings.push(`${nFaces.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
 
   // Where the model lies: the lower-left corner in metres, and the offset that would bring it to the origin.
   let minX = Infinity;
@@ -801,7 +801,7 @@ export function parseCityGml(text: string): MeshModel {
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
   };
-  for (const p of parts) for (const f of p.faces) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
+  for (const p of parts) for (const f of facesOf(p)) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
   for (const l of ctx.lines) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of ctx.points) see(p.at[0], p.at[1]);
   if (minX !== Infinity) {

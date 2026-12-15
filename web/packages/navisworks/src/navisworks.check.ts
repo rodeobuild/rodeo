@@ -37,6 +37,7 @@ import {
   type TFrag,
   type TNode,
 } from "./navisworks.fixtures.ts";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -64,7 +65,7 @@ import {
 function recordFaces(bytes: Uint8Array): { faces: number[][]; skipped: Record<string, number>; stats: NavisworksStats } {
   const st = {} as NavisworksStats;
   const f = parseNavisworks(oneRecordFile(bytes), "record.nwc", st);
-  return { faces: f.parts.flatMap((p) => p.faces), skipped: f.skipped, stats: st };
+  return { faces: f.parts.flatMap((p) => facesOf(p)), skipped: f.skipped, stats: st };
 }
 
 // 3. A strip of four corners gives two triangles, the second turned as the odd triangle of a strip is.
@@ -175,20 +176,20 @@ const revit = buildFile(
   const file = parseNavisworks(revit, "synthetic.nwc", st);
   const byName = (n: string) => file.parts.filter((p) => p.name === n);
   check(file.parts.length === 3, `the synthetic file gives three parts (Wall A, Wall B, Door; Line is a polyline and is skipped): got ${file.parts.length}`);
-  check(byName("Wall A").length === 1 && byName("Wall A")[0].faces.length === 3, "Wall A's two fragments with one colour merge into one part of three triangles");
+  check(byName("Wall A").length === 1 && faceCount(byName("Wall A")[0]) === 3, "Wall A's two fragments with one colour merge into one part of three triangles");
   const wallA = byName("Wall A")[0];
   check(wallA.group === "Level 1" && wallA.tag === "Level 1", "Wall A is grouped under Level 1 and tagged with its parent");
   // Pose 15: a quarter turn about z then a shift of (10,0,0): the vertex (1,0,0) goes to (10,1,0).
   const hasPt = (faces: number[][], x: number, y: number, z: number) => faces.some((f) => [0, 3, 6].some((i) => near(f[i], x, 1e-4) && near(f[i + 1], y, 1e-4) && near(f[i + 2], z, 1e-4)));
-  check(hasPt(wallA.faces, 10, 1, 0), "a class-15 pose turns and shifts a vertex: (1,0,0) becomes (10,1,0)");
+  check(hasPt(facesOf(wallA), 10, 1, 0), "a class-15 pose turns and shifts a vertex: (1,0,0) becomes (10,1,0)");
   check(wallA.color !== undefined && near(wallA.color.r, 0.2) && near(wallA.color.b, 0.6), "the fragment's diffuse colour is the part's colour");
   const wallB = byName("Wall B")[0];
-  check(wallB && hasPt(wallB.faces, 1, 5, 0), "a class-14 pose shifts a vertex: (1,0,0) becomes (1,5,0)");
+  check(wallB && hasPt(facesOf(wallB), 1, 5, 0), "a class-14 pose shifts a vertex: (1,0,0) becomes (1,5,0)");
   const door = byName("Door")[0];
   check(door && door.group === "Level 2", "Door is grouped under Level 2");
   // Pose 17 with a negative determinant: the vertex (1,0,0) goes to (-1,0,20), and the winding turns over.
-  check(door && hasPt(door.faces, -1, 0, 20), "a class-17 pose with a mirrored basis places its vertices");
-  check(door && near(door.faces[0][0], 0) && near(door.faces[0][2], 20) && near(door.faces[0][3], 0, 1e-4) && near(door.faces[0][4], 1, 1e-4), "a mirrored pose turns each face's winding (its second corner is the third vertex)");
+  check(door && hasPt(facesOf(door), -1, 0, 20), "a class-17 pose with a mirrored basis places its vertices");
+  check(door && near(facesOf(door)[0][0], 0) && near(facesOf(door)[0][2], 20) && near(facesOf(door)[0][3], 0, 1e-4) && near(facesOf(door)[0][4], 1, 1e-4), "a mirrored pose turns each face's winding (its second corner is the third vertex)");
   const psets = (door?.extras as { ifc?: { psets?: Record<string, { name: string; kind: string; value: unknown }[]> } } | undefined)?.ifc?.psets;
   check(psets?.Fire?.length === 3 && psets.Fire[0].name === "Rating" && psets.Fire[0].value === 60, "the leaf's property tab becomes a property set (Fire: Rating 60)");
   check(psets?.Fire?.[1]?.value === "Oak" && near(psets.Fire[2].value as number, 0.9), "the set keeps the string and the double values");
@@ -289,7 +290,7 @@ if (samples) {
     const st = {} as NavisworksStats;
     try {
       const f = parseNavisworks(bytes, name, st);
-      const faces = f.parts.reduce((s, p) => s + p.faces.length, 0);
+      const faces = f.parts.reduce((s, p) => s + faceCount(p), 0);
       console.log(`${name}\t${lichunk}\tnavisworks ${nav}\tchunks ${st.chunks}\tparts ${f.parts.length}\ttriangles ${faces}\tfragments ${st.fragments}\tskipped ${JSON.stringify(f.skipped)}\tmismatches ${st.fragmentMismatches}`);
     } catch (e) {
       console.log(`${name}\t${lichunk}\tnavisworks ${nav}\tERR ${(e as Error).message}`);

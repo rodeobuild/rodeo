@@ -14,6 +14,7 @@ import { dirname, join } from "node:path";
 import { decodeExponential, decodeMeshopt, decodeOctahedral, decodeQuaternion, type MeshoptMode } from "./meshopt.ts";
 import type { MeshModel } from "@rodeo.build/format";
 import { parseGltf } from "./read.ts";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -319,8 +320,8 @@ function walk(count: number, stride: number, seed: number): Uint8Array {
   const p = f.parts[0];
   const corner = (face: number[], i: number): number[] => face.slice(3 * i, 3 * i + 3);
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
-  check(f.parts.length === 1 && p.faces.length === 1, `meshopt-triangle: one part with one face (${f.parts.length} parts)`);
-  const f0 = p.faces[0] ?? [];
+  check(f.parts.length === 1 && faceCount(p) === 1, `meshopt-triangle: one part with one face (${f.parts.length} parts)`);
+  const f0 = facesOf(p)[0] ?? [];
   check(near(corner(f0, 0)[0], 0) && near(corner(f0, 1)[0], 1) && near(corner(f0, 2)[1], 1), `meshopt-triangle: positions (0,0,0) (1,0,0) (0,1,0) come back: ${f0.map((x) => x.toFixed(2)).join(",")}`);
 }
 
@@ -349,7 +350,7 @@ function walk(count: number, stride: number, seed: number): Uint8Array {
     scenes: [{ nodes: [0] }],
   };
   const f = parseGltf(new TextEncoder().encode(JSON.stringify(doc)));
-  const faces = f.parts.flatMap((p) => p.faces);
+  const faces = f.parts.flatMap((p) => facesOf(p));
   check(f.parts.length === 1 && faces.length === 2, `meshopt.gltf: its two primitives make one part of two faces (${f.parts.length} parts, ${faces.length} faces)`);
   const near = (a: number, b: number): boolean => Math.abs(a - b) < 1e-6;
   const first = faces[0] ?? [];
@@ -548,7 +549,7 @@ if (folder) {
         bytes = new TextEncoder().encode(JSON.stringify(json));
       }
       const f = parseGltf(bytes);
-      const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
+      const faces = f.parts.reduce((n, p) => n + faceCount(p), 0);
       const skipped = Object.entries(f.skipped).map(([k, n]) => `${k} ${n}`).join(", ") || "-";
       // every view with a fallback: the decoded view against the uncompressed copy the file carries
       let fallback = "-";

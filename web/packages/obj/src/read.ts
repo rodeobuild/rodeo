@@ -3,7 +3,7 @@
 // text or from a zip of the .obj, its .mtl and pictures. OBJ keeps no units; its points come in as the file gives them.
 
 import { pictureOf, unzip } from "@rodeo.build/codecs";
-import { baseKey, decodeText as objText, type MeshModel, type MeshPart, type MeshTexture, type MeshTreeNode } from "@rodeo.build/format";
+import { baseKey, decodeText as objText, type MeshModel, type MeshPart, type MeshTexture, type MeshTreeNode, flatPart } from "@rodeo.build/format";
 import { evalObjCurve, type ObjCurve } from "./curves.ts";
 import { evalObjSurface, evalObjSurfaceCut, surfaceTriangles, type ObjSurface, type ObjTrimCurve, type ObjTrimGroup, type ObjTrimPiece } from "./surfaces.ts";
 
@@ -483,13 +483,13 @@ export function readObj(text: string, files?: ReadonlyMap<string, Uint8Array>, o
     const mat = b.material ? materials.get(b.material) : undefined;
     const color = b.rawColor ? colourOf(b.rawColor) : b.texture < 0 ? mat?.color : undefined;
     const opacity = mat?.opacity !== undefined && mat.opacity < 1 ? mat.opacity : undefined;
-    parts.push({
+    parts.push(flatPart({
       name,
       faces: b.faces,
       ...(color ? { color } : {}),
       ...(opacity !== undefined ? { opacity } : {}),
       ...(b.texture >= 0 && b.uvs ? { texture: b.texture, uvs: b.uvs } : {}),
-    });
+    }));
   }
 
   const warningsOut = warnings.length ? { warnings } : {};

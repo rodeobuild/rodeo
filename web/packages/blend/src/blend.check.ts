@@ -24,7 +24,7 @@ import { decompress } from "fzstd";
 import { blendMaterials, blendUvSums, nurbCurvePoints, nurbKnots, nurbSurfacePoints, parseBlend } from "./read.ts";
 import type { Property } from "@rodeo.build/vwx/building";
 import { type MeshFile, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import { type MeshLine, type MeshPart, type MeshView } from "@rodeo.build/format";
+import { type MeshLine, type MeshPart, type MeshView, faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -340,11 +340,11 @@ for (const overlap of [false, true]) {
   }
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of m.parts) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
+  for (const p of m.parts) for (const f of facesOf(p)) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
     lo[k] = Math.min(lo[k], f[i + k]);
     hi[k] = Math.max(hi[k], f[i + k]);
   }
-  const faces = m.parts.reduce((n, p) => n + p.faces.length, 0);
+  const faces = m.parts.reduce((n, p) => n + faceCount(p), 0);
   check(m.parts.length === 1 && m.parts[0].name === "Cube" && faces === 6, `a Blender 5.0 cube (${label}): one part, Cube, 6 faces: ${m.parts.length} parts, ${faces} faces`);
   check(lo.every((v) => Math.abs(v + 1) < 1e-6) && hi.every((v) => Math.abs(v - 1) < 1e-6), `a Blender 5.0 cube (${label}): its positions are the unit cube's corners`);
   check(m.frame?.mm === 1000 && Object.keys(m.skipped).length === 0, `a Blender 5.0 cube (${label}): a unit of 1000 mm, nothing left out`);
@@ -1790,7 +1790,7 @@ function samePart(t: TruthPart, g: MeshPart, mesh: MeshFile): boolean {
   if (t.texture !== null) {
     const image = g.texture !== undefined ? mesh.textures?.[g.texture]?.image : undefined;
     const sha = image ? createHash("sha1").update(image).digest("hex") : null;
-    return sha === t.texture && sameStats(uvStats(g.uvs), t.uv);
+    return sha === t.texture && sameStats(uvStats(uvsOfPart(g)), t.uv);
   }
   if (g.texture !== undefined) return false;
   if (t.colour === null) return g.color === undefined;
@@ -1893,9 +1893,9 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
   // each drawn surface: its quads and its distinct corner points, matched one to one with Blender's to_mesh vertices within 1e-5
   for (const [name, s] of Object.entries(t.surfaces ?? {})) {
     const mine = parts.filter((p) => p.name === name);
-    const faces = mine.reduce((n, p) => n + p.faces.length, 0);
+    const faces = mine.reduce((n, p) => n + faceCount(p), 0);
     const distinct = new Map<string, number[]>();
-    for (const p of mine) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) distinct.set(`${f[i]},${f[i + 1]},${f[i + 2]}`, [f[i], f[i + 1], f[i + 2]]);
+    for (const p of mine) for (const f of facesOf(p)) for (let i = 0; i < f.length; i += 3) distinct.set(`${f[i]},${f[i + 1]},${f[i + 2]}`, [f[i], f[i + 1], f[i + 2]]);
     // the reader's corners merge within 1e-5 as Blender's do (a sweep's seam can give one vertex two float-noise copies)
     const got = distinctPoints([...distinct.values()], 1e-5);
     // Blender's vertices can repeat a position (a round bevel's cap rings are its own copies), so both sides are compared
@@ -1904,7 +1904,7 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
     const same = got.length === want.length && samePoints(got, want, 1e-5);
     // the area of the faces (fan-split quads, flat faces give Blender's polygon areas), when Blender's truth has one
     let area = 0;
-    for (const p of mine) for (const f of p.faces) for (let i = 1; i + 1 < f.length / 3; i++) {
+    for (const p of mine) for (const f of facesOf(p)) for (let i = 1; i + 1 < f.length / 3; i++) {
       const a = [f[3 * i] - f[0], f[3 * i + 1] - f[1], f[3 * i + 2] - f[2]];
       const b = [f[3 * i + 3] - f[0], f[3 * i + 4] - f[1], f[3 * i + 5] - f[2]];
       area += 0.5 * Math.hypot(a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]);
@@ -1918,12 +1918,12 @@ function checkFile(dir: string, file: string, t: Truth, label = file.replace(".b
   for (const [name, o] of Object.entries(t.objects)) {
     const mine = parts.filter((p) => p.name === name);
     const problems: string[] = [];
-    const faces = mine.reduce((n, p) => n + p.faces.length, 0);
+    const faces = mine.reduce((n, p) => n + faceCount(p), 0);
     if (faces !== o.faces) problems.push(`${faces} faces, not ${o.faces}`);
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
     for (const p of mine) {
-      for (const f of p.faces) {
+      for (const f of facesOf(p)) {
         for (let i = 0; i < f.length; i += 3) {
           for (let k = 0; k < 3; k++) {
             lo[k] = Math.min(lo[k], f[i + k]);
@@ -2067,7 +2067,7 @@ function row(path: string, rel: string): void {
   try {
     const m = parseBlend(new Uint8Array(readFileSync(path)));
     const objects = new Set(m.parts.map((p) => p.name)).size;
-    const faces = m.parts.reduce((n, p) => n + p.faces.length, 0);
+    const faces = m.parts.reduce((n, p) => n + faceCount(p), 0);
     console.log(`row   ${rel}  ${head}  ${m.parts.length} parts, ${objects} objects, ${faces} faces, skipped ${JSON.stringify(sorted(m.skipped))}`);
   } catch (e) {
     console.log(`row   ${rel}  ${head}  refused: ${e instanceof Error ? e.message : String(e)}`);

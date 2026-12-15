@@ -31,8 +31,8 @@
 import earcut from "earcut";
 import type { PropertySets } from "@rodeo.build/vwx/building";
 import type { MeshFile, MeshTreeGroup, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
-import type { MeshLine, MeshPart } from "@rodeo.build/format";
-import { triangulate } from "@rodeo.build/format";
+import type { MeshLine } from "@rodeo.build/format";
+import { triangulate, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 /** A tree group read from an RVM file, with the attributes its .att group gives (its name's). */
 export interface RvmGroup extends MeshTreeGroup {
@@ -119,7 +119,7 @@ interface Build {
   name: string;
   colour: number;
   transparency: number;
-  parts: Map<string, MeshPart>;
+  parts: Map<string, MeshPartDraft>;
   lines: MeshLine[];
   groups: Build[];
 }
@@ -811,7 +811,7 @@ function shapeOf(kind: number, p: number[], scale: number): Tri[] {
 /** The tree from the root: each group with its parts, lines and children, attributes from its .att group, empty groups left out. */
 function finish(b: Build, attrs: Map<string, Record<string, string>>, matched: Set<string>): RvmGroup | null {
   const groups = b.groups.map((g) => finish(g, attrs, matched)).filter((g): g is RvmGroup => g !== null);
-  const parts = [...b.parts.values()].filter((p) => p.faces.length > 0);
+  const parts = [...b.parts.values()].filter((p) => p.faces.length > 0).map(flatPart);
   if (!parts.length && !b.lines.length && !groups.length) return null;
   const node: RvmGroup = { name: b.name, parts, groups, instances: [] };
   if (b.lines.length) node.lines = b.lines;
@@ -841,7 +841,7 @@ export function readRvm(bytes: Uint8Array, name: string, att?: Uint8Array | stri
   const matched = new Set<string>();
   const top = reader.root;
   const groups = top.groups.map((g) => finish(g, attrs, matched)).filter((g): g is RvmGroup => g !== null);
-  const node: MeshTreeNode = { parts: [...top.parts.values()].filter((p) => p.faces.length > 0), groups, instances: [] };
+  const node: MeshTreeNode = { parts: [...top.parts.values()].filter((p) => p.faces.length > 0).map(flatPart), groups, instances: [] };
   if (top.lines.length) node.lines = top.lines;
   const warnings = [...reader.warnings];
   if (att !== undefined) {

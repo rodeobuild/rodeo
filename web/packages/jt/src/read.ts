@@ -18,6 +18,7 @@ import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { readVec, type JtPredictor } from "./jtCodecs.ts";
 import { readTopoMesh } from "./jtTopoMesh.ts";
+import { flatFaces } from "@rodeo.build/format";
 
 /** The segment types whose data may be compressed (Table 6 of the reference). */
 const COMPRESSIBLE = new Set([1, 2, 3, 4, 17, 18, 20, 24, 30]);
@@ -889,7 +890,7 @@ export function parseJt(bytes: Uint8Array): MeshFile {
       }
       if (!faces || faces.length === 0) return;
       const placed = faces.map((f) => placeFace(f, m));
-      parts.push({ name: name ?? "Part", faces: placed, ...(colour ? { color: colour } : {}) });
+      parts.push({ name: name ?? "Part", ...flatFaces(placed), ...(colour ? { color: colour } : {}) });
       return;
     }
     // A level-of-detail node descends into its first child only, its most detailed level.

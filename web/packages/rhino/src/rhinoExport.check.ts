@@ -22,7 +22,7 @@ import zlib from "node:zlib";
 import { execFileSync } from "node:child_process";
 import { export3dm, type RhinoModel, type RhinoSavedView, type RhinoTexture } from "./write.ts";
 import { enumValue, parse3dm, type Rhino } from "./read.ts";
-import { unfoldTree } from "@rodeo.build/format";
+import { unfoldTree, facesOf, uvsOfPart } from "@rodeo.build/format";
 import type { FlatObject, Model3D, ModelObject, ModelPiece } from "@rodeo.build/vwx/scene3d";
 import type { BBox, Pt, Shape, ShapeKind } from "@rodeo.build/vwx/types";
 
@@ -375,11 +375,11 @@ async function checkVersion(label: string, model: RhinoModel, version: "8" | "5"
   // the reader's parts are in the file's units (metres for a drawing past 100 m, with frame.mm the scale), so the
   // written millimetre corners are scaled by k; each corner's place and (u, v) must be the written ones
   const readCorners = (p: (typeof parts)[number]): UvPoint[] =>
-    p.faces.flatMap((f, fi) => Array.from({ length: f.length / 3 }, (_, c) => ({ at: f.slice(3 * c, 3 * c + 3), uv: (p.uvs?.[fi] ?? []).slice(2 * c, 2 * c + 2) })));
+    facesOf(p).flatMap((f, fi) => Array.from({ length: f.length / 3 }, (_, c) => ({ at: f.slice(3 * c, 3 * c + 3), uv: (uvsOfPart(p)?.[fi] ?? []).slice(2 * c, 2 * c + 2) })));
   const within = (f: number[], x0: number, x1: number, y0: number, y1: number): boolean =>
     f[0] >= x0 * k - 1e-6 && f[0] <= x1 * k + 1e-6 && f[1] >= y0 * k - 1e-6 && f[1] <= y1 * k + 1e-6;
-  const brickPart = textured.find((p) => p.faces.some((f) => within(f, 3000, 4000, 0, 1000)));
-  const floorPart = textured.find((p) => p.faces.some((f) => within(f, FLOOR.x0, FLOOR.x1, FLOOR.y0, FLOOR.y1)));
+  const brickPart = textured.find((p) => facesOf(p).some((f) => within(f, 3000, 4000, 0, 1000)));
+  const floorPart = textured.find((p) => facesOf(p).some((f) => within(f, FLOOR.x0, FLOOR.x1, FLOOR.y0, FLOOR.y1)));
   check(!!brickPart && sameUvs(readCorners(brickPart), cornersOf(scaleBy(BRICK, k), uvsOf(BRICK))), `${label}: Rodeo's reader gives the textured box each corner's written (u, v) and place`);
   check(!!floorPart && sameUvs(readCorners(floorPart), cornersOf(scaleBy(floorTriangles(), k), floorUvs())), `${label}: Rodeo's reader gives the floor each corner's written (u, v) and place`);
   check((out.textures ?? []).some((t) => t.name === "Brick"), `${label}: Rodeo's reader names the picture "Brick"`);

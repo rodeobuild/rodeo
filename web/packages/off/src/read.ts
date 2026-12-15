@@ -11,7 +11,7 @@
 // OFF has no units and no up axis, so the file comes in as its numbers and `frame` is left unset: the program reading it
 // takes its default for a file that does not say. Nothing is turned or mirrored.
 
-import { decodeText, triangulate, type MeshModel, type MeshPart, type Point3 as Pt } from "@rodeo.build/format";
+import { decodeText, triangulate, type MeshModel, type MeshPart, type Point3 as Pt, flatFaces } from "@rodeo.build/format";
 
 const HEADER = /^(4?)(ST)?(C)?(N)?OFF$/;
 
@@ -97,7 +97,7 @@ export function readOff(bytes: Uint8Array, name: string, _files?: ReadonlyMap<st
   for (const g of groups.values()) {
     k++;
     if (g.tris.length === 0) continue;
-    parts.push({ name: many ? `${name} ${k}` : name, faces: g.tris, ...(g.color ? { color: g.color } : {}) });
+    parts.push({ name: many ? `${name} ${k}` : name, ...flatFaces(g.tris), ...(g.color ? { color: g.color } : {}) });
   }
   const warnings: string[] = [];
   if (dim === 4) warnings.push("4OFF: each vertex was divided by its w");

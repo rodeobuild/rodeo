@@ -5,6 +5,7 @@
 import { zipFiles } from "@rodeo.build/codecs";
 import { parseObjZip } from "./index.ts";
 import { objFiles, type ObjMesh, type ObjNames } from "./write.ts";
+import { facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -44,10 +45,10 @@ const enc = new TextEncoder();
   const quadPart = f.parts.find((p) => p.name === "Wall tile");
   const bluePart = f.parts.find((p) => p.name === "Blue_plate");
   check(f.textures?.length === 1 && quadPart?.texture === 0, "the zip reads back: the quad is a textured part with its image");
-  check(quadPart?.uvs?.[0]?.length === 6 && near(quadPart.uvs[0][2], 1) && near(quadPart.uvs[0][4], 1) && near(quadPart.uvs[0][5], 1), "the texture coordinates come back as written");
+  check(uvsOfPart(quadPart)?.[0]?.length === 6 && near(uvsOfPart(quadPart)![0][2], 1) && near(uvsOfPart(quadPart)![0][4], 1) && near(uvsOfPart(quadPart)![0][5], 1), "the texture coordinates come back as written");
   check(near(quadPart?.color?.r ?? -1, 1) && near(quadPart?.color?.g ?? -1, 128 / 255, 0.01), "the textured quad keeps its colour (#ff8000)");
   check(near(bluePart?.color?.b ?? -1, 1) && near(bluePart?.opacity ?? -1, 0.5) && bluePart?.texture === undefined, "the plain blue triangle comes back blue, half clear, untextured");
-  const c = quadPart?.faces[0] ?? [];
+  const c = facesOfMaybe(quadPart)[0] ?? [];
   check(c.length === 9 && near(c[0], 0) && near(c[1], 0) && near(c[2], 0) && near(c[3], 1) && near(c[5], 0), "the quad's corners come back in metres, y up (z up millimetres, y negated)");
   const plain = objFiles(meshes.slice(1), names);
   check(plain.files.length === 0 && !plain.parts.join("").includes("mtllib") && plain.obj === "model.obj", "a drawing with no textured mesh is the plain OBJ: no mtllib, no files");

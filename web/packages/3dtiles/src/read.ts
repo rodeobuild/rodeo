@@ -7,7 +7,7 @@
 // z-up transform in specification/README.adoc (core-y-up-to-z-up). Draco-compressed glTF is not decoded.
 
 import { parseGltf } from "@rodeo.build/gltf";
-import { unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
+import { unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces } from "@rodeo.build/format";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { cloudToMeshFile, type PointCloud } from "@rodeo.build/vwx/pointcloud";
 import { unzip } from "@rodeo.build/codecs";
@@ -598,7 +598,7 @@ function finish(ctx: Ctx, name: string): MeshFile {
       let z1 = -Infinity;
       for (const p of ctx.pieces)
         for (const part of p.parts)
-          for (const f of part.faces)
+          for (const f of facesOf(part))
             for (let i = 0; i + 2 < f.length; i += 3) {
               const w = applyPoint(p.m, f[i], f[i + 1], f[i + 2]);
               x0 = Math.min(x0, w[0]);
@@ -617,7 +617,7 @@ function finish(ctx: Ctx, name: string): MeshFile {
   for (const p of ctx.pieces) {
     const M = L ? mul(L, p.m) : p.m;
     for (const part of p.parts)
-      parts.push({ ...part, faces: part.faces.map((f) => xformFlat(f, M)) });
+      parts.push({ ...part, ...flatFaces(facesOf(part).map((f) => xformFlat(f, M))) });
     for (const q of p.points) points.push({ at: applyPoint(M, q.at[0], q.at[1], q.at[2]), ...(q.tag !== undefined ? { tag: q.tag } : {}) });
   }
   if (parts.length === 0 && points.length === 0) throw new Error(`${name}: no tile could be read (${Object.entries(ctx.skipped).map(([k, v]) => `${v} ${k}`).join(", ")})`);

@@ -9,6 +9,8 @@
 // up to uvs[starts[i + 1] / 3 * 2]. A file whose faces give a different number of places than corners keeps them
 // with `uvStarts`, made the same way as `starts` but counted in the numbers of `uvs`.
 
+import type { MeshPart, MeshPartDraft } from "./mesh.ts";
+
 /** A part's faces, flat. */
 export interface FlatFaces {
   /** every face's corners, x, y, z triples, one face after another */
@@ -56,6 +58,27 @@ export function flatUvs(uvs: readonly ArrayLike<number>[], starts: Uint32Array):
   return follows ? { uvs: flat.xyz } : { uvs: flat.xyz, uvStarts: flat.starts };
 }
 
+/** A reader's part (its faces and places one array each) made flat: the same numbers, with the rest of the part as it is. */
+export function flatPart(p: MeshPartDraft): MeshPart {
+  // the keys keep the draft's order: faces becomes xyz and starts where it stood, uvs likewise (the order the TypeScript
+  // readers always gave, and the one the wasm modules write, which the checks compare to the bit)
+  const f = flatFaces(p.faces);
+  const u = p.uvs === undefined ? undefined : flatUvs(p.uvs, f.starts);
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(p)) {
+    if (k === "faces") {
+      out.xyz = f.xyz;
+      out.starts = f.starts;
+    } else if (k === "uvs") {
+      if (u) {
+        out.uvs = u.uvs;
+        if (u.uvStarts) out.uvStarts = u.uvStarts;
+      }
+    } else out[k] = (p as unknown as Record<string, unknown>)[k];
+  }
+  return out as unknown as MeshPart;
+}
+
 /** How many faces. */
 export function faceCount(f: { starts: Uint32Array }): number {
   return f.starts.length - 1;
@@ -85,6 +108,16 @@ export function facesOf(f: FlatFaces): number[][] {
   const out: number[][] = new Array(f.starts.length - 1);
   for (let i = 0; i < out.length; i++) out[i] = Array.from(f.xyz.subarray(f.starts[i], f.starts[i + 1]));
   return out;
+}
+
+/** facesOf for a part that may be missing: [] for undefined. For reads in code (checks) that take `part?.faces`. */
+export function facesOfMaybe(f: FlatFaces | undefined): number[][] {
+  return f ? facesOf(f) : [];
+}
+
+/** A part's texture places, one array a face (undefined when it has none), for code not yet reading the flat form. */
+export function uvsOfPart(p: (FlatFaces & { uvs?: Float64Array; uvStarts?: Uint32Array }) | undefined): number[][] | undefined {
+  return p?.uvs ? uvsOf({ xyz: p.xyz, starts: p.starts, uvs: p.uvs, uvStarts: p.uvStarts } as FlatFaces & FlatUvs) : undefined;
 }
 
 /** Texture places one array a face, for code not yet reading the flat form. */

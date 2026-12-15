@@ -21,7 +21,7 @@ import { exportCollada } from "@rodeo.build/collada";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { zipFiles } from "@rodeo.build/codecs";
 import { decodeCollada, parseCollada, parseKmz, parseZae } from "@rodeo.build/collada";
-import { treeLines, unfoldTree, type MeshPart } from "@rodeo.build/format";
+import { treeLines, unfoldTree, type MeshPart, faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { unzip } from "@rodeo.build/codecs";
 import { checkSymbolTrip, SYMBOL_MODEL } from "./symbols.fixture.ts";
@@ -197,12 +197,12 @@ const beam = find("Beam & \"Cap\" <x>", "#ff0000");
 // the file is in metres; back to the drawing's millimetres for comparing with the model
 const toMm = (faces: number[][]): number[][] => faces.map((f) => f.map((v) => v * (rt.frame?.mm ?? 1)));
 check(!!slab && !!column && !!sheer && !!beam, "round trip: names and colours read back, markup characters kept");
-check(!!slab && sameTriangles(toMm(slab.faces), boxTriangles(0, 0, 0, 4000, 3000, 200)), "round trip: Slab's positions");
-check(!!column && sameTriangles(toMm(column.faces), boxTriangles(5000, 0, 0, 5200, 200, 3000)), "round trip: Column's blue piece positions");
-check(!!sheer && sameTriangles(toMm(sheer.faces), boxTriangles(5300, 0, 0, 5500, 200, 3000)), "round trip: Column's green piece positions");
-check(!!beam && sameTriangles(toMm(beam.faces), boxTriangles(0, 0, 3000, 4000, 300, 3300)), "round trip: Beam's positions at level 2");
+check(!!slab && sameTriangles(toMm(facesOf(slab)), boxTriangles(0, 0, 0, 4000, 3000, 200)), "round trip: Slab's positions");
+check(!!column && sameTriangles(toMm(facesOf(column)), boxTriangles(5000, 0, 0, 5200, 200, 3000)), "round trip: Column's blue piece positions");
+check(!!sheer && sameTriangles(toMm(facesOf(sheer)), boxTriangles(5300, 0, 0, 5500, 200, 3000)), "round trip: Column's green piece positions");
+check(!!beam && sameTriangles(toMm(facesOf(beam)), boxTriangles(0, 0, 3000, 4000, 300, 3300)), "round trip: Beam's positions at level 2");
 check(!!slab && slab.group === "Ground" && !!beam && beam.group === "Level 2", "round trip: groups are the layers");
-check(rt.parts.reduce((n, p) => n + p.faces.length, 0) === 48, "round trip: 48 faces in all");
+check(rt.parts.reduce((n, p) => n + faceCount(p), 0) === 48, "round trip: 48 faces in all");
 check(!!sheer && near(sheer.opacity ?? -1, 0.5), "round trip: the see-through piece comes back at opacity 0.5");
 
 // the objects in groups: their own nodes, named, inside a node named after each group
@@ -230,7 +230,7 @@ check(
   ["Sink", "Hob", "Table"].every((n) => gb.parts.some((p) => p.name === n)) && new Set(gx.match(/id="node\d+"/g)).size === gx.match(/id="node\d+"/g)!.length,
   "groups: each member reads back by its own name, node ids unique",
 );
-check(!!gb.parts.find((p) => p.name === "Hob") && sameTriangles(toMm(gb.parts.find((p) => p.name === "Hob")!.faces), boxTriangles(700, 0, 0, 1300, 600, 900)), "groups: Hob's positions");
+check(!!gb.parts.find((p) => p.name === "Hob") && sameTriangles(toMm(facesOf(gb.parts.find((p) => p.name === "Hob")!)), boxTriangles(700, 0, 0, 1300, 600, 900)), "groups: Hob's positions");
 
 // ---- symbols -------------------------------------------------------------------------------
 
@@ -251,8 +251,8 @@ check(!!sk.tree && sk.parts.length === 0, "SketchUp: instance_node makes a tree"
 const brick = sk.tree?.symbols ?? [];
 check(brick.length === 1 && brick[0].name === "Brick", `SketchUp: one symbol, named after the node instanced (${brick.map((b) => b.name)})`);
 const brickParts = brick[0]?.content.parts ?? [];
-check(brickParts.length === 1 && brickParts[0].faces.length === 6 && brickParts[0].faces.every((f) => f.length === 12), "SketchUp: the symbol holds the box once, six quads");
-check(!!brickParts[0] && boxNear(bounds(brickParts[0].faces), [0, 0, 0], [2, 1, 3]), "SketchUp: the symbol's box in its own frame");
+check(brickParts.length === 1 && faceCount(brickParts[0]) === 6 && facesOf(brickParts[0]).every((f) => f.length === 12), "SketchUp: the symbol holds the box once, six quads");
+check(!!brickParts[0] && boxNear(bounds(facesOf(brickParts[0])), [0, 0, 0], [2, 1, 3]), "SketchUp: the symbol's box in its own frame");
 check(!!brickParts[0] && isColour(brickParts[0].color, "#cc1a1a", 0.01), "SketchUp: colour from the phong diffuse");
 check(!sk.parts.length && sk.skipped.line === undefined && (brick[0]?.content.lines?.length ?? 0) === 1, "SketchUp: the edge line is read into the symbol, not skipped");
 const skTop = sk.tree?.top;
@@ -269,7 +269,7 @@ check(
 );
 const skFlat = sk.tree ? unfoldTree(sk.tree) : [];
 check(
-  skFlat.length === 3 && skFlat.some((p) => p.group === "Wall" && boxNear(bounds(p.faces), [10, 5, 10], [14, 6, 13])),
+  skFlat.length === 3 && skFlat.some((p) => p.group === "Wall" && boxNear(bounds(facesOf(p)), [10, 5, 10], [14, 6, 13])),
   "SketchUp: unfolded, Brick C's box lands where the flat reader put it",
 );
 
@@ -278,7 +278,7 @@ const upBrick = up.tree?.symbols[0]?.content.parts[0];
 const upA = up.tree?.top.instances.find((i) => i.name === "Brick A");
 check(up.frame !== undefined && up.frame.yUp === false, "X up: a tree is turned to z up");
 check(
-  !!upBrick && !!upA && boxNear(bounds(unfoldTree({ symbols: up.tree!.symbols, top: { parts: [], groups: [], instances: [upA] } })[0].faces), [0, -1, 10], [3, 0, 12]),
+  !!upBrick && !!upA && boxNear(bounds(facesOf(unfoldTree({ symbols: up.tree!.symbols, top: { parts: [], groups: [], instances: [upA] } })[0])), [0, -1, 10], [3, 0, 12]),
   "X up: Brick A turned to z up (x to z, y to x, z to -y)",
 );
 
@@ -395,7 +395,7 @@ const TEXTURED = (image: string, texcoord = "CH1"): string =>
 const embedded = parseCollada(TEXTURED("data:image/png;base64,iVBORw0KGgo="));
 check(embedded.textures?.length === 1 && embedded.textures[0].mime === "image/png", "texture: an embedded PNG is read through the sampler chain");
 check(embedded.parts.length === 1 && embedded.parts[0].texture === 0 && embedded.parts[0].color === undefined, "texture: the part shows texture 0, and no flat colour");
-check(sameNumbers(embedded.parts[0].uvs?.[0] ?? [], [0, 0, 1, 0, 1, 1, 0, 1]), "texture: the face's uvs come from the TEXCOORD input of set 0");
+check(sameNumbers(uvsOfPart(embedded.parts[0])?.[0] ?? [], [0, 0, 1, 0, 1, 1, 0, 1]), "texture: the face's uvs come from the TEXCOORD input of set 0");
 const packed = parseCollada(TEXTURED("textures/brick.png"), (path) => (path === "textures/brick.png" ? new Uint8Array([137, 80, 78, 71]) : undefined));
 check(packed.textures?.length === 1 && packed.textures[0].image.length === 4 && packed.textures[0].size === 1, "texture: a package path reads its bytes, one metre across");
 const bare = parseCollada(TEXTURED("textures/brick.png"));
@@ -422,7 +422,7 @@ const holed = parseCollada(
     scene: instanceOf("Frame", "gh", "M", "mh"),
   }),
 );
-const holeFaces = holed.parts.flatMap((p) => p.faces);
+const holeFaces = holed.parts.flatMap((p) => facesOf(p));
 const area2 = (f: number[]): number => Math.abs((f[3] - f[0]) * (f[7] - f[1]) - (f[6] - f[0]) * (f[4] - f[1])) / 2;
 const holeArea = holeFaces.reduce((s, f) => s + area2(f), 0);
 const inHole = holeFaces.some((f) => {
@@ -451,8 +451,8 @@ const strips = parseCollada(
     scene: `${instanceOf("Strip", "gs", "M", "ms")}${instanceOf("Fan", "gf", "M", "ms")}`,
   }),
 );
-const strip = strips.parts.find((p) => p.name === "Strip")?.faces ?? [];
-const fan = strips.parts.find((p) => p.name === "Fan")?.faces ?? [];
+const strip = facesOfMaybe(strips.parts.find((p) => p.name === "Strip")) ?? [];
+const fan = facesOfMaybe(strips.parts.find((p) => p.name === "Fan")) ?? [];
 check(strip.length === 2 && sameNumbers(strip[0], [0, 0, 0, 1, 0, 0, 1, 1, 0]) && sameNumbers(strip[1], [1, 1, 0, 1, 0, 0, 0, 1, 0]), "strips: a tristrip is (0,1,2) then (2,1,3), each facing its way");
 check(fan.length === 2 && sameNumbers(fan[0], [0, 0, 0, 1, 0, 0, 1, 1, 0]) && sameNumbers(fan[1], [0, 0, 0, 1, 1, 0, 0, 1, 0]), "strips: a trifan is (0,1,2) then (0,2,3)");
 
@@ -582,7 +582,7 @@ check(morphFile.skipped["missing geometry"] === 1, "morphs: an instance of a mis
   const plainDoc = (pts: number[]): string => docOf(tri("blend", pts), "", `<instance_geometry url="#blend"/>`);
   const outOf = (xml: string): number[] => {
     const f = parseCollada(xml);
-    return f.parts.flatMap((p) => p.faces.flat());
+    return f.parts.flatMap((p) => facesOf(p).flat());
   };
   // NORMALIZED with weights 0.5 and 0.25: the base keeps 0.25 of itself, z = 0.5 × 5 + 0.25 × -2 = 2 at every corner
   const normal = [0, 0, 2, 10, 0, 2, 0, 10, 2];
@@ -614,10 +614,10 @@ const lookFile = parseCollada(
 <node name="BadLook"><lookat>1 1 1 1 1 1 0 0 1</lookat><instance_geometry url="#gl"/></node>`,
   }),
 );
-const partBounds = (name: string): { min: number[]; max: number[] } => bounds(lookFile.parts.filter((p) => p.name === name).flatMap((p) => p.faces));
+const partBounds = (name: string): { min: number[]; max: number[] } => bounds(lookFile.parts.filter((p) => p.name === name).flatMap((p) => facesOf(p)));
 const lookB = partBounds("Look");
 check(boxNear(lookB, [5, 0, 0], [5, 1, 1], 1e-9), `lookat: the quad stands at the eye, facing back along x (${lookB.min} .. ${lookB.max})`);
-const skewFaces = lookFile.parts.filter((p) => p.name === "Skew").flatMap((p) => p.faces);
+const skewFaces = lookFile.parts.filter((p) => p.name === "Skew").flatMap((p) => facesOf(p));
 check(skewFaces.length === 1 && near(skewFaces[0][6], 2) && near(skewFaces[0][7], 1) && near(skewFaces[0][9], 1) && near(skewFaces[0][10], 1), "skew: 45 degrees along y towards x moves (1, 1) to (2, 1) and (0, 1) to (1, 1)");
 check(boxNear(partBounds("BadSkew"), [0, 0, 0], [1, 1, 0], 1e-9) && lookFile.skipped["unreadable skew"] === 1, "skew: axes not at right angles are counted and left out");
 check(boxNear(partBounds("BadLook"), [0, 0, 0], [1, 1, 0], 1e-9) && lookFile.skipped["unreadable lookat"] === 1, "lookat: an eye on its own point is counted and left out");
@@ -668,7 +668,7 @@ const manyFile = parseCollada(
     scene: `<node name="Many"><instance_geometry url="#gm"/></node>`,
   }),
 );
-check(manyFile.parts.length === 16 && manyFile.parts.reduce((n, p) => n + p.faces.length, 0) === 20, `vertex colours: twenty colours make sixteen parts, every face kept (${manyFile.parts.length})`);
+check(manyFile.parts.length === 16 && manyFile.parts.reduce((n, p) => n + faceCount(p), 0) === 20, `vertex colours: twenty colours make sixteen parts, every face kept (${manyFile.parts.length})`);
 
 // packages: a ZAE whose manifest names its model, and whose model's picture is in the package
 const zaeBytes = zipFiles([
@@ -697,7 +697,7 @@ const L_SHAPE = daeDoc({
   scene: instanceOf("L", "gL", "M", "ml2"),
 });
 const lShape = parseCollada(L_SHAPE);
-const lFaces = lShape.parts.flatMap((p) => p.faces);
+const lFaces = lShape.parts.flatMap((p) => facesOf(p));
 const lArea = lFaces.reduce((t, f) => t + area2(f), 0);
 check(lFaces.length === 4 && lFaces.every((f) => f.length === 9), "concave: an L-shaped hexagon is four triangles, not a fan");
 check(near(lArea, 3, 1e-9), "concave: the four triangles cover the L (area 3)");
@@ -711,7 +711,7 @@ const commas = parseCollada(daeDoc({
 </mesh></geometry></library_geometries>`,
   scene: `<node name="Comma"><instance_geometry url="#gc"/></node>`,
 }));
-check(sameNumbers(commas.parts[0]?.faces[0] ?? [], [0.5, 0.25, 0, 1, 0, 0, 0, 1, 0]), "decimal comma: 0,5 and 0,25 read as points");
+check(sameNumbers(facesOfMaybe(commas.parts[0])[0] ?? [], [0.5, 0.25, 0, 1, 0, 0, 0, 1, 0]), "decimal comma: 0,5 and 0,25 read as points");
 
 const utf16 = new Uint8Array([0xff, 0xfe, ...Buffer.from(TEXTURED("data:image/png;base64,iVBORw0KGgo=").replace(/^<\?xml[^>]*>/, "").trimStart(), "utf16le")]);
 check(decodeCollada(utf16).startsWith("<COLLADA") && parseCollada(decodeCollada(utf16)).parts.length === 1, "UTF-16 with a byte order mark is read as its text");
@@ -766,7 +766,7 @@ if (samples) {
       const unit = /<unit[^>]*\smeter="([^"]*)"/.exec(source)?.[1] ?? "(none)";
       const flat = read.tree ? unfoldTree(read.tree) : read.parts;
       if (lower.endsWith(".dae")) sampleReads.push({ file, flat, mm: read.frame?.mm ?? 1 });
-      const faces = flat.reduce((n, p) => n + p.faces.length, 0);
+      const faces = flat.reduce((n, p) => n + faceCount(p), 0);
       const textured = flat.filter((p) => p.texture !== undefined).length;
       const lines = read.tree ? treeLines(read.tree).lines : 0;
       const cameras = read.views?.named.length ?? 0;
@@ -963,7 +963,7 @@ if (!blender) {
       const b = imported.objects.find((o: { name: string }) => o.name === schemaName);
       check(!!b, `Blender: object "${schemaName}" present (the NCName of "${name}")`);
       if (!b) continue;
-      const faces = parts.flatMap((p) => p.faces);
+      const faces = parts.flatMap((p) => facesOf(p));
       const mine = bounds(faces);
       const k = (rt.frame?.mm ?? 1) / 1000;
       const metres = { min: mine.min.map((v) => v * k), max: mine.max.map((v) => v * k) };
@@ -988,14 +988,14 @@ if (!blender) {
     const metresOf = (v: number, file: MeshFile): number => (v * (file.frame?.mm ?? 1)) / 1000;
     for (const obj of scene.objects as { name: string; min: number[]; max: number[]; faces: number; slots: { colour: number[]; faces: number }[] }[]) {
       const parts = written.parts.filter((p) => p.name === obj.name);
-      const total = parts.reduce((n, p) => n + p.faces.length, 0);
+      const total = parts.reduce((n, p) => n + faceCount(p), 0);
       check(total === obj.faces, `Blender export: "${obj.name}" has ${obj.faces} triangles (read ${total})`);
-      const wb = bounds(parts.flatMap((p) => p.faces));
+      const wb = bounds(parts.flatMap((p) => facesOf(p)));
       const bb = { min: wb.min.map((v) => metresOf(v, written)), max: wb.max.map((v) => metresOf(v, written)) };
       check(boxNear(bb, obj.min, obj.max, 1e-5), `Blender export: "${obj.name}" world bounds match Blender's`);
       for (const slot of obj.slots) {
         const got = parts.find((p) => isColour(p.color, `#${slot.colour.map((c) => Math.round(c * 255).toString(16).padStart(2, "0")).join("")}`, 0.01));
-        check(!!got && got.faces.length === slot.faces, `Blender export: "${obj.name}" material ${slot.colour.join("/")} has ${slot.faces} triangles`);
+        check(!!got && faceCount(got) === slot.faces, `Blender export: "${obj.name}" material ${slot.colour.join("/")} has ${slot.faces} triangles`);
       }
     }
     check(written.frame !== undefined && near(written.frame.mm, 1000, 1e-6), `Blender export: frame ${written.frame?.mm} mm per unit (metres)`);
@@ -1031,13 +1031,13 @@ if (!blender) {
         const k = mm / 1000;
         // the reader's corners, in metres (its faces are in the file's units, scaled to millimetres by the frame)
         const mine: number[][] = flat.flatMap((p) =>
-          p.faces.flatMap((f) => {
+          facesOf(p).flatMap((f) => {
             const corners: number[][] = [];
             for (let i = 0; i + 2 < f.length; i += 3) corners.push([f[i] * k, f[i + 1] * k, f[i + 2] * k]);
             return corners;
           }),
         );
-        const tris = flat.reduce((n, p) => n + p.faces.reduce((m, f) => m + f.length / 3 - 2, 0), 0);
+        const tris = flat.reduce((n, p) => n + facesOf(p).reduce((m, f) => m + f.length / 3 - 2, 0), 0);
         const blenderTris = objects.reduce((n, o) => n + o.faces, 0);
         const blenderCells = objects.flatMap((o) => o.verts.map(cell)).filter((c): c is number[] => c !== null);
         const nan = objects.reduce((n, o) => n + o.nan, 0);

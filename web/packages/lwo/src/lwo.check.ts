@@ -11,6 +11,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { basename, join } from "node:path";
 import { readLwo } from "./read.ts";
 import type { MeshModel } from "@rodeo.build/format";
+import { faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -66,7 +67,7 @@ function boxQuads(lo: number[], hi: number[]): { poly: number[]; points: number[
 
 const bounds = (f: MeshModel): number[][] => {
   const out = [[Infinity, -Infinity], [Infinity, -Infinity], [Infinity, -Infinity]] as number[][];
-  for (const p of f.parts) for (const face of p.faces) for (let i = 0; i < face.length; i += 3) for (let k = 0; k < 3; k++) {
+  for (const p of f.parts) for (const face of facesOf(p)) for (let i = 0; i < face.length; i += 3) for (let k = 0; k < 3; k++) {
     const v = face[i + k] as number;
     out[k]![0] = Math.min(out[k]![0]!, v);
     out[k]![1] = Math.max(out[k]![1]!, v);
@@ -76,7 +77,7 @@ const bounds = (f: MeshModel): number[][] => {
 /** the import's own turn of a y-up file to z up, metres to millimetres (meshImport turnUp, frame yUp) */
 const turn = (p: readonly number[]): number[] => [p[0]!, -p[2]!, p[1]!];
 const turnedFaces = (f: MeshModel): number[][][] =>
-  f.parts.flatMap((p) => p.faces.map((face) => {
+  f.parts.flatMap((p) => facesOf(p).map((face) => {
     const out: number[][] = [];
     for (let i = 0; i < face.length; i += 3) out.push(turn([face[i]!, face[i + 1]!, face[i + 2]!]));
     return out;
@@ -90,7 +91,7 @@ function volume(faces: number[][][]): number {
   }
   return v;
 }
-const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
+const modelFaces = (f: MeshModel): number => f.parts.reduce((n, p) => n + faceCount(p), 0);
 
 // ---- the cube, LWO2 and LWOB ----------------------------------------------------------------------------------
 
@@ -102,7 +103,7 @@ const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces
   const f = readLwo(lwFile("LWO2", [chunk("TAGS", s0("Grey")), chunk("LAYR", [...u16(0), ...u16(0), ...vec([0, 0, 0]), ...s0("Cube")]), pnts, chunk("POLS", []), pols, chunk("PTAG", [...text("SURF"), ...vx(0), ...u16(0), ...vx(1), ...u16(0), ...vx(2), ...u16(0), ...vx(3), ...u16(0), ...vx(4), ...u16(0), ...vx(5), ...u16(0)]), surf]), "cube.lwo");
   const b = bounds(f);
   check(f.frame?.mm === 1000 && f.frame?.yUp === true, "LWO2 cube: frame is 1000 mm a metre, y up");
-  check(faceCount(f) === 12, `LWO2 cube: 6 quads make 12 triangles (got ${faceCount(f)})`);
+  check(modelFaces(f) === 12, `LWO2 cube: 6 quads make 12 triangles (got ${modelFaces(f)})`);
   check(f.parts.length === 1 && f.parts[0]!.name === "Grey" && f.parts[0]!.group === "Cube", "LWO2 cube: one part, named by its surface and grouped by its layer");
   check(f.parts[0]!.color?.r === 0.5, "LWO2 cube: surface colour read");
   check(b.every(([lo, hi]) => near(lo!, -0.5) && near(hi!, 0.5)), `LWO2 cube: bounds are 1 m across (${JSON.stringify(b)})`);
@@ -117,7 +118,7 @@ const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces
   for (let i = 0; i < poly.length; i += 4) pols.push(...u16(4), ...poly.slice(i, i + 4).flatMap((k) => u16(k)), ...i16(1));
   const lwob = lwFile("LWOB", [chunk("SRFS", s0("Grey")), chunk("PNTS", points.flatMap((p) => vec(p))), chunk("POLS", pols), chunk("SURF", [...s0("Grey"), ...sub("COLR", [255, 0, 0, 0]), ...sub("TRAN", i16(128))])]);
   const f = readLwo(lwob, "cube-lwob.lwo");
-  check(faceCount(f) === 12 && near(volume(turnedFaces(f)), 1), `LWOB cube: 12 triangles, outward, 1 m3 (got ${faceCount(f)}, ${volume(turnedFaces(f)).toFixed(4)})`);
+  check(modelFaces(f) === 12 && near(volume(turnedFaces(f)), 1), `LWOB cube: 12 triangles, outward, 1 m3 (got ${modelFaces(f)}, ${volume(turnedFaces(f)).toFixed(4)})`);
   check(near(f.parts[0]!.color!.r, 1) && near(f.parts[0]!.opacity!, 0.5), "LWOB cube: colour 255 is 1, TRAN 128 is opacity 0.5");
 }
 
@@ -131,10 +132,10 @@ const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces
   pts[0xff01] = [0, 1, 2];
   const pols = chunk("POLS", [...text("FACE"), ...u16(3), ...vx(0), ...vx(1), ...vx(0xff01)]);
   const f = readLwo(lwFile("LWO2", [chunk("LAYR", [...u16(0), ...u16(0), ...vec([0, 0, 0]), ...s0("L")]), chunk("PNTS", pts.flatMap((p) => vec(p))), pols]), "vx4.lwo");
-  const corners = f.parts[0]?.faces[0] ?? [];
+  const corners = facesOfMaybe(f.parts[0])[0] ?? [];
   // raw (0,1,2) is written as (0,1,-2): the 4-byte VX reached point 0xFF01
   const has = [0, 1, -2].every((v, i) => near(corners[6 + i] ?? NaN, v)) || [0, 1, -2].every((v, i) => near(corners[3 + i] ?? NaN, v)) || [0, 1, -2].every((v, i) => near(corners[i] ?? NaN, v));
-  check(faceCount(f) === 1 && has, `4-byte VX index 0xFF01 reads point 65281 (face ${JSON.stringify(corners)})`);
+  check(modelFaces(f) === 1 && has, `4-byte VX index 0xFF01 reads point 65281 (face ${JSON.stringify(corners)})`);
   check(vx(0xff01).length === 4 && vx(0xfe).length === 2, "VX: 2 bytes below 0xFF00, 4 from 0xFF00 up");
 }
 
@@ -145,8 +146,8 @@ const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces
   const L = [[0, 0, 0], [2, 0, 0], [2, 1, 0], [1, 1, 0], [1, 2, 0], [0, 2, 0]];
   const f = readLwo(lwFile("LWO2", [chunk("LAYR", [...u16(0), ...u16(0), ...vec([0, 0, 0]), ...s0("L")]), chunk("PNTS", L.flatMap((p) => vec(p))), chunk("POLS", [...text("FACE"), ...u16(6), ...[0, 1, 2, 3, 4, 5].flatMap((k) => vx(k))])]), "L.lwo");
   let area = 0;
-  for (const face of f.parts[0]?.faces ?? []) area += Math.abs((face[3]! - face[0]!) * (face[7]! - face[1]!) - (face[4]! - face[1]!) * (face[6]! - face[0]!)) / 2;
-  check(faceCount(f) === 4 && near(area, 3), `concave L face: 4 triangles covering area 3 (got ${faceCount(f)}, ${area.toFixed(4)})`);
+  for (const face of facesOfMaybe(f.parts[0]) ?? []) area += Math.abs((face[3]! - face[0]!) * (face[7]! - face[1]!) - (face[4]! - face[1]!) * (face[6]! - face[0]!)) / 2;
+  check(modelFaces(f) === 4 && near(area, 3), `concave L face: 4 triangles covering area 3 (got ${modelFaces(f)}, ${area.toFixed(4)})`);
 }
 
 // ---- two surfaces on one layer ------------------------------------------------------------------------------
@@ -159,7 +160,7 @@ const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces
   const surfs = [chunk("SURF", [...s0("Red"), ...s0(""), ...sub("COLR", [...f32(1), ...f32(0), ...f32(0), 0, 0])]), chunk("SURF", [...s0("Blue"), ...s0(""), ...sub("COLR", [...f32(0), ...f32(0), ...f32(1), 0, 0])])];
   const f = readLwo(lwFile("LWO2", [chunk("TAGS", [...s0("Red"), ...s0("Blue")]), chunk("LAYR", [...u16(0), ...u16(0), ...vec([0, 0, 0]), ...s0("Box")]), chunk("PNTS", points.flatMap((p) => vec(p))), pols, ptag, ...surfs]), "split.lwo");
   check(f.parts.length === 2 && f.parts[0]!.name === "Red" && f.parts[1]!.name === "Blue", "two surfaces on one layer: two parts, Red and Blue");
-  check(f.parts.every((p) => p.faces.length === 6) && near(volume(turnedFaces(f)), 8), "two surfaces: 6 triangles each, the box's 8 m3 in all");
+  check(f.parts.every((p) => faceCount(p) === 6) && near(volume(turnedFaces(f)), 8), "two surfaces: 6 triangles each, the box's 8 m3 in all");
   check(f.parts[1]!.color?.b === 1, "Blue's colour read on its own part");
 }
 
@@ -169,7 +170,7 @@ const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces
   const pts = [[0, 0, 0], [1, 0, 0], [1, 1, 0], [0, 1, 0], [0, 0, 1]];
   const pols = [...u16(4), ...u16(0), ...u16(1), ...u16(2), ...u16(3), ...i16(1), ...u16(3), ...u16(0), ...u16(1), ...u16(4), ...i16(-1)];
   const f = readLwo(lwFile("LWOB", [chunk("SRFS", s0("A")), chunk("PNTS", pts.flatMap((p) => vec(p))), chunk("POLS", pols), chunk("SURF", [...s0("A")])]), "detail.lwob");
-  check(faceCount(f) === 2 && f.skipped["detail polygon"] === 1, `LWOB detail polygon: the quad is drawn, the detail polygon is counted (faces ${faceCount(f)}, skipped ${JSON.stringify(f.skipped)})`);
+  check(modelFaces(f) === 2 && f.skipped["detail polygon"] === 1, `LWOB detail polygon: the quad is drawn, the detail polygon is counted (faces ${modelFaces(f)}, skipped ${JSON.stringify(f.skipped)})`);
 }
 
 // ---- handedness: LightWave +x right, +y up, +z forward, to Rodeo +x right, +z up, +y forward -------------------
@@ -194,7 +195,7 @@ const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces
 
 {
   const f = readLwo(lwFile("LWO2", [chunk("LAYR", [...u16(0), ...u16(0), ...vec([5, 5, 5]), ...s0("Off")]), chunk("PNTS", [...vec([1, 0, 0]), ...vec([0, 1, 0]), ...vec([0, 0, 1])]), chunk("POLS", [...text("FACE"), ...u16(3), ...vx(0), ...vx(1), ...vx(2)])]), "pivot.lwo");
-  check(near(f.parts[0]!.faces[0]![0]!, 1) && near(f.parts[0]!.faces[0]![1]!, 0), "layer pivot (5, 5, 5) does not move its points");
+  check(near(facesOf(f.parts[0]!)[0]![0]!, 1) && near(facesOf(f.parts[0]!)[0]![1]!, 0), "layer pivot (5, 5, 5) does not move its points");
 }
 
 // ---- textures: a colour image by UV, its VMAD override, and a missing image --------------------------------
@@ -214,7 +215,7 @@ const faceCount = (f: MeshModel): number => f.parts.reduce((n, p) => n + p.faces
   const f = build("tex.lwo");
   const part = f.parts[0]!;
   check(part.texture === 0 && f.textures?.[0]?.name === "pic" && f.textures?.[0]?.size === 1, "texture: the CLIP's image is found by base name and sized 1 m");
-  const uv = part.uvs?.[0] ?? [];
+  const uv = uvsOfPart(part)?.[0] ?? [];
   // face corners are written in the reversed order: (vertex 0), (vertex 2), (vertex 1)
   const expect = [0.1, 0.2, 0.5, 0.6, 0.9, 0.9];
   check(uv.length === 6 && uv.every((x, i) => near(x, expect[i]!, 1e-6)), `texture: UVs from VMAP with the VMAD override on vertex 1 (got ${JSON.stringify(uv.map((x) => +x.toFixed(3)))})`);
@@ -246,7 +247,7 @@ if (existsSync(samplesDir)) {
       const b = bounds(f);
       const vol = volume(turnedFaces(f));
       const tex = (f.textures ?? []).map((t) => t.name).join(",") || "none";
-      console.log(`sample ${rel}: parts ${f.parts.length}, faces ${faceCount(f)}, bounds ${b.map(([lo, hi]) => `${(lo! * 1000).toFixed(0)}..${(hi! * 1000).toFixed(0)}`).join(" x ")} mm, volume ${vol.toFixed(3)}, textures ${tex}, skipped ${JSON.stringify(f.skipped)}${f.warnings?.length ? `, warnings ${f.warnings.length}` : ""}`);
+      console.log(`sample ${rel}: parts ${f.parts.length}, faces ${modelFaces(f)}, bounds ${b.map(([lo, hi]) => `${(lo! * 1000).toFixed(0)}..${(hi! * 1000).toFixed(0)}`).join(" x ")} mm, volume ${vol.toFixed(3)}, textures ${tex}, skipped ${JSON.stringify(f.skipped)}${f.warnings?.length ? `, warnings ${f.warnings.length}` : ""}`);
     } catch (e) {
       console.log(`sample ${rel}: refused: ${(e as Error).message}`);
     }

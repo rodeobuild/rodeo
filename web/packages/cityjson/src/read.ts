@@ -10,7 +10,7 @@
 // (a coordinate that is not a number, a list that is not a list, an object that is null), both readers take it as
 // absent, or as NaN, as this file says, never as JavaScript's coercion or a crash.
 
-import { treeTop, type MeshModel, type MeshLine, type MeshPart } from "@rodeo.build/format";
+import { treeTop, type MeshModel, type MeshLine, type MeshPart, facesOf, flatPart } from "@rodeo.build/format";
 import { BUILDING_LIKE, classByNormal, cleanRing, COLOUR, newell, type Ring, triangulate, unit } from "@rodeo.build/citygml";
 import { isCityJsonText } from "./info.ts";
 
@@ -451,14 +451,16 @@ export function readCityJson(text: string): CityJsonRead {
   }
   stats.extensions = [...extensions].sort();
 
-  const parts: MeshPart[] = [...buckets.values()].map((b) => ({
-    name: b.name,
-    faces: b.faces,
-    tag: b.tag,
-    group: b.group,
-    ...(b.color ? { color: b.color } : {}),
-    ...(b.extras !== undefined ? { extras: b.extras } : {}),
-  }));
+  const parts: MeshPart[] = [...buckets.values()].map((b) =>
+    flatPart({
+      name: b.name,
+      faces: b.faces,
+      tag: b.tag,
+      group: b.group,
+      ...(b.color ? { color: b.color } : {}),
+      ...(b.extras !== undefined ? { extras: b.extras } : {}),
+    }),
+  );
   const objectCount = Object.values(stats.objectsByType).reduce((n, c) => n + c, 0);
   warnings.push(`read: ${objectCount.toLocaleString("en")} city object(s): ${Object.entries(stats.objectsByType).map(([k, n]) => `${n.toLocaleString("en")} ${k}`).join(", ") || "none"}`);
   const kinds = Object.entries(stats.surfacesByKind);
@@ -481,7 +483,7 @@ export function readCityJson(text: string): CityJsonRead {
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
   };
-  for (const p of parts) for (const f of p.faces) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
+  for (const p of parts) for (const f of facesOf(p)) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
   for (const l of lines) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of points) see(p.at[0], p.at[1]);
   if (minX !== Infinity) {

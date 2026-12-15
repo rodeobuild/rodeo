@@ -9,7 +9,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, faceCount } from "@rodeo.build/format";
 import { readMs3d as readMs3dTs } from "./read.ts";
 import { readMs3d } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -281,7 +281,7 @@ if (existsSync(folder)) {
   t = performance.now();
   const rust = readMs3d(big, "big", tex);
   const rustMs = performance.now() - t;
-  const tris = ts.parts.reduce((a, p) => a + p.faces.length, 0);
+  const tris = ts.parts.reduce((a, p) => a + faceCount(p), 0);
   check(differ(rust, ts) === "", `a ${(big.length / 1e6).toFixed(1)} MB file of ${tris.toLocaleString("en")} triangles reads the same: TypeScript ${tsMs.toFixed(0)} ms, ms3d.wasm ${rustMs.toFixed(0)} ms`);
 }
 

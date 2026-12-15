@@ -13,7 +13,7 @@
 
 
 import { child, crc32, deflate, gunzip, parseXml, pictureOf, type XmlNode } from "@rodeo.build/codecs";
-import { decodeLatin1, type MeshModel, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode } from "@rodeo.build/format";
+import { decodeLatin1, type MeshModel, type MeshPart, type MeshTexture, type MeshTree, type MeshTreeNode, facesOf, type MeshPartDraft, flatPart, flatFaces } from "@rodeo.build/format";
 
 /** A 4 × 4 matrix, row-major, applied to a column vector: p' = M · p. */
 type M4 = number[];
@@ -1314,14 +1314,14 @@ class Build {
   finish(): MeshModel {
     const parts: MeshPart[] = [];
     for (const p of this.parts.values()) {
-      const out: MeshPart = { name: p.name, faces: p.faces };
+      const out: MeshPartDraft = { name: p.name, faces: p.faces };
       if (p.rgb) out.color = { r: p.rgb[0], g: p.rgb[1], b: p.rgb[2] };
       if (p.opacity !== undefined) out.opacity = p.opacity;
       if (p.texture !== undefined) {
         out.texture = p.texture;
         out.uvs = p.uvs;
       }
-      parts.push(out);
+      parts.push(flatPart(out));
     }
     const file: MeshModel = { parts, skipped: Object.fromEntries(this.skipped), frame: { mm: this.mm, yUp: true } };
     if (this.textures.length) file.textures = this.textures;
@@ -1346,7 +1346,7 @@ class Build {
         return name;
       };
       const top: MeshTreeNode = {
-        parts: parts.map((q) => ({ ...q, faces: q.faces.map(turn) })),
+        parts: parts.map((q) => ({ ...q, ...flatFaces(facesOf(q).map(turn)) })),
         groups: [],
         instances: [],
         lines: this.lines.map((l) => ({ points: turn(l.points), closed: false, tag: tagOf("Lines", l.rgb) })),

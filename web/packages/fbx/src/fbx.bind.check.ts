@@ -7,6 +7,7 @@
 // pose is where they are drawn. A third file, not skinned, must come back at its Lcl transform.
 
 import { parseFbx } from "./read.ts";
+import { facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -85,7 +86,7 @@ ${link}}
 /** The first face's corners, as numbers, from a read of the file. */
 function corners(text: string): number[] | undefined {
   const m = parseFbx(new TextEncoder().encode(text));
-  return m.parts[0]?.faces[0];
+  return facesOfMaybe(m.parts[0])[0];
 }
 
 const plain = corners(scene("4,0,0", false));

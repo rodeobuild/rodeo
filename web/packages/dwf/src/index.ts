@@ -5,7 +5,7 @@
 
 import type { DxfDrawing } from "@rodeo.build/dxf";
 import type { DxfLayout } from "@rodeo.build/dxf/read";
-import { NO_WASM, type FormatLib } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib, flatWasmModel } from "@rodeo.build/format";
 import { dwfSpec } from "./info.ts";
 import { parseDwf as parseDwfTs, readDwf as readDwfTs, type DwfPage, type DwfRead } from "./read.ts";
 import { entitiesOf, type FlatEntities } from "./dwfFlat.ts";
@@ -61,13 +61,13 @@ export function parseDwf(bytes: Uint8Array, mode: "sheets" | "model" = "sheets")
 /** readDwf in dwf.wasm (operation 1), or read.ts when no module is in use: the same pages, for the checks and the timings. */
 export function readDwfWasm(bytes: Uint8Array): DwfRead {
   const r = wasm.call(1, [bytes]);
-  return r === NO_WASM ? readDwfTs(bytes) : withPages(r as Omit<DwfRead, "pages"> & { pages: RawPage[] });
+  return r === NO_WASM ? readDwfTs(bytes) : flatWasmModel(withPages(r as Omit<DwfRead, "pages"> & { pages: RawPage[] }));
 }
 
 /** parseDwf in dwf.wasm (operation 0), or read.ts when no module is in use: the same drawing, for the checks and the timings. */
 export function parseDwfWasm(bytes: Uint8Array, mode: "sheets" | "model" = "sheets"): DxfDrawing {
   const d = wasm.call(0, [bytes, mode]);
-  return d === NO_WASM ? parseDwfTs(bytes, mode) : withHidden(d as Raw);
+  return d === NO_WASM ? parseDwfTs(bytes, mode) : flatWasmModel(withHidden(d as Raw));
 }
 
 /** Autodesk DWF and DWFx: read into a DxfDrawing, each sheet a layout. */

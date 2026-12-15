@@ -10,7 +10,7 @@
 
 import { readdirSync, readFileSync, statSync, existsSync } from "node:fs";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, faceCount } from "@rodeo.build/format";
 import { readTekla as readTeklaTs } from "./read.ts";
 import { readTeklaContainer as readTeklaContainerTs } from "./tekla-container.ts";
 import { teklaSection as teklaSectionTs } from "./tekla-profile.ts";
@@ -318,7 +318,7 @@ if (existsSync(SAMPLES)) {
     try {
       const m = readTeklaTs(file, p);
       readable.push(p);
-      outcome = `${m.parts.length} parts, ${m.parts.reduce((n, x) => n + x.faces.length, 0)} triangles`;
+      outcome = `${m.parts.length} parts, ${m.parts.reduce((n, x) => n + faceCount(x), 0)} triangles`;
     } catch (e) {
       outcome = `refused: ${(e as Error).message}`;
     }

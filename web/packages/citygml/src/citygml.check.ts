@@ -13,6 +13,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
 import { parseCityGml } from "./read.ts";
+import { faceCount, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -47,7 +48,7 @@ const partsOf = allParts;
 /** The area of a part's triangles, in the file's squared units. */
 function areaOf(p: MeshPart | undefined): number {
   let total = 0;
-  for (const f of p?.faces ?? []) {
+  for (const f of facesOfMaybe(p) ?? []) {
     for (let t = 0; t + 8 < f.length; t += 9) {
       const ax = f[t + 3] - f[t];
       const ay = f[t + 4] - f[t + 1];
@@ -63,7 +64,7 @@ function areaOf(p: MeshPart | undefined): number {
 
 /** The normal of a part's first triangle (not normalised), to see which way its faces point. */
 function firstNormal(p: MeshPart | undefined): number[] {
-  const f = p?.faces[0];
+  const f = facesOfMaybe(p)[0];
   if (!f) return [0, 0, 0];
   const ax = f[3] - f[0];
   const ay = f[4] - f[1];
@@ -147,7 +148,7 @@ for (const [v, v3] of [
 const far = parseCityGml(house("2.0", false, "urn:ogc:def:crs,crs:EPSG::25832", [512345.6, 5812345.2]));
 check(far.warnings?.some((w) => w.includes("lower-left corner at E 512,345.6 m, N 5,812,345.2 m")) === true, "far from zero: the lower-left corner is named in metres");
 check(far.warnings?.some((w) => w.includes("city coordinates are large") && w.includes("E -512,345.6 m")) === true, "far from zero: a warning suggests the offset");
-const farXs = partsOf(far).find((p) => p.tag === "GroundSurface")?.faces.flatMap((f) => f.filter((_, i) => i % 3 === 0)) ?? [];
+const farXs = facesOfMaybe(partsOf(far).find((p) => p.tag === "GroundSurface")).flatMap((f) => f.filter((_, i) => i % 3 === 0)) ?? [];
 check(Math.min(...farXs) === 512345.6 && Math.max(...farXs) === 512355.6, "far from zero: the coordinates are kept as they are (east 512345.6 to 512355.6)");
 // Moving it near the origin is the importer's (Rodeo's nearOrigin, checked in web/src/import/nearOrigin.check.ts).
 
@@ -168,7 +169,7 @@ const relief = parseCityGml(`<?xml version="1.0"?>
 </gml:trianglePatches></gml:TriangulatedSurface></dem:tin></dem:TINRelief></dem:lod2></dem:ReliefFeature></core:cityObjectMember></core:CityModel>`);
 const reliefPart = partsOf(relief)[0];
 // The triangles are not flat: the first is (0,0,1), (10,0,1), (0,10,2), about 50.25 m2; the second (10,0,1), (10,10,3), (0,10,2), about 51.23 m2.
-check(reliefPart?.tag === "ReliefFeature" && reliefPart.faces.length === 2 && near(areaOf(reliefPart), 0.5 * Math.sqrt(10100) + 0.5 * Math.sqrt(10500), 1e-6), "TIN relief: two triangles (50.25 m2 and 51.23 m2), tagged ReliefFeature");
+check(reliefPart?.tag === "ReliefFeature" && faceCount(reliefPart) === 2 && near(areaOf(reliefPart), 0.5 * Math.sqrt(10100) + 0.5 * Math.sqrt(10500), 1e-6), "TIN relief: two triangles (50.25 m2 and 51.23 m2), tagged ReliefFeature");
 
 // An implicit geometry: a unit square placed at the reference point 100, 200, 0, with its matrix the identity.
 const implicitFile = parseCityGml(`<?xml version="1.0"?>
@@ -183,7 +184,7 @@ const implicitFile = parseCityGml(`<?xml version="1.0"?>
 <frn:lod0Curve><gml:LineString><gml:posList srsDimension="3">0 0 0 1 1 0</gml:posList></gml:LineString></frn:lod0Curve>
 </frn:CityFurniture></core:cityObjectMember></core:CityModel>`);
 const sign = partsOf(implicitFile)[0];
-const xs = sign?.faces.flatMap((f) => f.filter((_, i) => i % 3 === 0)) ?? [];
+const xs = facesOfMaybe(sign).flatMap((f) => f.filter((_, i) => i % 3 === 0)) ?? [];
 check(sign?.tag === "CityFurniture" && Math.min(...xs) === 100 && Math.max(...xs) === 101, "implicit geometry: the template's square sits at x 100 to 101 (its reference point)");
 check(implicitFile.tree?.top.points?.[0]?.at.join(",") === "5,6,1" && implicitFile.tree?.top.lines?.[0]?.points.length === 6, "furniture: a point and a line come in the tree, tagged CityFurniture");
 check(implicitFile.tree?.top.points?.[0]?.tag === "CityFurniture", "furniture: the point is tagged with its class");
@@ -195,8 +196,8 @@ const geo = parseCityGml(`<?xml version="1.0"?>
 const geoGround = partsOf(geo)[0];
 const expected = 0.001 * (Math.PI / 180) * 6378137 * (0.001 * (Math.PI / 180) * 6378137 * Math.cos((52 * Math.PI) / 180));
 check(near(areaOf(geoGround), expected, expected * 0.01), "geographic: the square is about 111 m by 68 m (within 1 per cent of the equirectangular area)");
-const geoXs = geoGround?.faces.flatMap((f) => f.filter((_, i) => i % 3 === 0)) ?? [];
-const geoYs = geoGround?.faces.flatMap((f) => f.filter((_, i) => i % 3 === 1)) ?? [];
+const geoXs = facesOfMaybe(geoGround).flatMap((f) => f.filter((_, i) => i % 3 === 0)) ?? [];
+const geoYs = facesOfMaybe(geoGround).flatMap((f) => f.filter((_, i) => i % 3 === 1)) ?? [];
 check(near(Math.min(...geoXs), 0, 1e-6) && near(Math.min(...geoYs), 0, 1e-6), "geographic: the first position is the origin");
 check(!!geo.warnings?.some((w) => w.includes("geographic (degrees)")), "geographic: the warnings say the coordinates were converted");
 
@@ -294,7 +295,7 @@ if (folder) {
     try {
       const f = parseCityGml(readFileSync(file, "utf8"));
       const parts = partsOf(f);
-      const faces = parts.reduce((n, p) => n + p.faces.length, 0);
+      const faces = parts.reduce((n, p) => n + faceCount(p), 0);
       const version = f.warnings?.[0] ?? "";
       const crs = f.warnings?.find((w) => w.startsWith("CRS ") || w.startsWith("no srsName")) ?? "no CRS";
       const read = f.warnings?.find((w) => w.startsWith("read:")) ?? "";

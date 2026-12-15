@@ -16,6 +16,7 @@ import { boxText } from "@rodeo.build/acis/acis.fixture";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { occtLib } from "../app/occtLib.ts";
 import { parseSat } from "@rodeo.build/acis/satFile";
+import { faceCount, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -27,7 +28,7 @@ const encoder = new TextEncoder();
 
 /** The triangles of every part a file gives (in the top of its tree, where satFile.ts puts them). */
 function trianglesOf(file: MeshFile): number {
-  return (file.tree?.top.parts ?? []).reduce((n, p) => n + p.faces.length, 0);
+  return (file.tree?.top.parts ?? []).reduce((n, p) => n + faceCount(p), 0);
 }
 
 /**
@@ -93,7 +94,7 @@ function plateText(mm: number): string {
   check(part?.color !== undefined && Math.abs(part.color.r - 0.2) < 1e-9 && Math.abs(part.color.g - 0.4) < 1e-9 && Math.abs(part.color.b - 0.6) < 1e-9, `spline plate: the part takes the body's colour (${JSON.stringify(part?.color)})`);
   check(trianglesOf(file) > 0, `spline plate: the spline face meshes to triangles (${trianglesOf(file)})`);
   // the coordinates stay in the file's units: the plate reaches x 10 and y 20, not 10000 and 20000
-  const xs = (part?.faces ?? []).flatMap((t) => [t[0], t[3], t[6]]);
+  const xs = (facesOfMaybe(part) ?? []).flatMap((t) => [t[0], t[3], t[6]]);
   const reach = xs.length ? Math.max(...xs) : Number.NaN;
   check(reach <= 10.0001 && reach > 9.9, `spline plate: coordinates stay in the file's units (x up to ${reach.toFixed(3)})`);
 }

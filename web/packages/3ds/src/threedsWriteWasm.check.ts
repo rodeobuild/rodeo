@@ -8,7 +8,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ } from "@rodeo.build/format";
+import { differ, facesOf } from "@rodeo.build/format";
 import type { Mesh3D, VwxDocument } from "@rodeo.build/vwx/types";
 import { parse3ds } from "./index.ts";
 import { export3ds, export3dsWasm } from "./write.ts";
@@ -124,7 +124,7 @@ for (const file of sampleFiles) {
   const meshes: Mesh3D[] = [];
   for (const p of model.parts ?? []) {
     const t: number[] = [];
-    for (const f of p.faces) for (let j = 1; j + 1 < f.length / 3; j++) t.push(...f.slice(0, 3), ...f.slice(3 * j, 3 * j + 3), ...f.slice(3 * j + 3, 3 * j + 6));
+    for (const f of facesOf(p)) for (let j = 1; j + 1 < f.length / 3; j++) t.push(...f.slice(0, 3), ...f.slice(3 * j, 3 * j + 3), ...f.slice(3 * j + 3, 3 * j + 6));
     const c = p.color ? `#${[p.color.r, p.color.g, p.color.b].map((x) => Math.round(x * 255).toString(16).padStart(2, "0")).join("")}` : "#808080";
     meshes.push({ objectId: p.name, layerId: "L1", classIndex: 1, triangles: new Float32Array(t), edges: new Float32Array(), color: c, opacity: p.opacity ?? 1, texture: -1 } as unknown as Mesh3D);
   }

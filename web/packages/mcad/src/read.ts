@@ -23,7 +23,7 @@ import { readFcstd } from "@rodeo.build/fcstd";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { OcctLoader } from "@rodeo.build/brep";
 import { readStep } from "@rodeo.build/step/read";
-import { NO_WASM, triangleRows } from "@rodeo.build/format";
+import { NO_WASM, triangleRows, flatFaces } from "@rodeo.build/format";
 import { sniffOf } from "./sniff.ts";
 import { wasm } from "./wasm.ts";
 
@@ -251,7 +251,7 @@ async function fromTransmitStreams(bytes: Uint8Array, name: string, kind: "part"
   const parts = meshed.flatMap((t, i) => {
     if (!t || t.length < 9) return [];
     const faces = triangleRows(t);
-    return [{ name: meshed.length > 1 ? `${base} ${i + 1}` : base, faces }];
+    return [{ name: meshed.length > 1 ? `${base} ${i + 1}` : base, ...flatFaces(faces) }];
   });
   if (!parts.length) return null;
   // a tree, as a STEP read gives one, so the part comes in as the module's reads do

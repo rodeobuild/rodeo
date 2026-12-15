@@ -9,6 +9,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { readVox } from "./read.ts";
 import type { MeshModel } from "@rodeo.build/format";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -16,12 +17,12 @@ function check(ok: boolean, what: string): void {
   if (!ok) failures++;
 }
 const near = (a: number, b: number, tol = 1e-5) => Math.abs(a - b) <= tol;
-const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + p.faces.length, 0);
+const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + faceCount(p), 0);
 function bounds(r: MeshModel): [number, number][] {
   return [0, 1, 2].map((ax) => {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const p of r.parts) for (const f of p.faces) for (let i = ax; i < f.length; i += 3) {
+    for (const p of r.parts) for (const f of facesOf(p)) for (let i = ax; i < f.length; i += 3) {
       lo = Math.min(lo, f[i]!);
       hi = Math.max(hi, f[i]!);
     }

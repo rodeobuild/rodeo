@@ -297,7 +297,7 @@ firstDiff = "";
   t = performance.now();
   const rust = readC4d(big, "grid");
   const rustMs = performance.now() - t;
-  const tris = (ts as { parts: { faces: number[][] }[] }).parts[0]?.faces.length ?? 0;
+  const tris = Math.max(0, ((ts as { parts: { starts: Uint32Array }[] }).parts[0]?.starts.length ?? 1) - 1);
   check(differ(rust, ts) === "", `a ${(big.length / 1e6).toFixed(1)} MB grid of ${tris.toLocaleString("en")} triangles reads the same: TypeScript ${tsMs.toFixed(0)} ms, c4d.wasm ${rustMs.toFixed(0)} ms`);
 }
 

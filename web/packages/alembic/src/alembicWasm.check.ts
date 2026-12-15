@@ -9,7 +9,7 @@
 
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { differ, NO_WASM, type MeshPart } from "@rodeo.build/format";
+import { differ, NO_WASM, type MeshPart, faceCount } from "@rodeo.build/format";
 import { readAbc as readAbcTs, readAbcInfo as readAbcInfoTs } from "./read.ts";
 import { readAbc, readAbcInfo } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -478,7 +478,7 @@ if (existsSync(samples)) {
   const rustOut = wasm.strict(0, [big, "big"]);
   const rustMs = performance.now() - t;
   let triangles = 0;
-  for (const p of (tsOut as { parts: MeshPart[] }).parts) triangles += p.faces.length;
+  for (const p of (tsOut as { parts: MeshPart[] }).parts) triangles += faceCount(p);
   check(differ(rustOut, tsOut) === "", `a ${n * n} quad mesh (${(big.byteLength / 1e6).toFixed(1)} MB archive, ${triangles.toLocaleString("en")} triangles): read.ts ${tsMs.toFixed(0)} ms, alembic.wasm ${rustMs.toFixed(0)} ms`);
   console.log(`      big archive: read.ts ${tsMs.toFixed(0)} ms, alembic.wasm ${rustMs.toFixed(0)} ms`);
 }

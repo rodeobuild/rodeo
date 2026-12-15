@@ -12,6 +12,7 @@ import { join } from "node:path";
 import { zipFiles } from "@rodeo.build/codecs";
 import { parseGdtf, parseXml, unescapeXml, type GdtfFixture, type GdtfGeometry } from "./read.ts";
 import type { MeshPart } from "@rodeo.build/format";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -200,7 +201,7 @@ check(body?.matrix[3] === 0 && yoke?.matrix[11] === 0.4 && beam?.matrix[11] === 
 const bounds = (parts: readonly MeshPart[]): { min: number[]; max: number[] } => {
   const min = [Infinity, Infinity, Infinity];
   const max = [-Infinity, -Infinity, -Infinity];
-  for (const p of parts) for (const f of p.faces) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
+  for (const p of parts) for (const f of facesOf(p)) for (let i = 0; i < f.length; i += 3) for (let k = 0; k < 3; k++) {
     min[k] = Math.min(min[k], f[i + k]);
     max[k] = Math.max(max[k], f[i + k]);
   }
@@ -214,13 +215,13 @@ check(near(bodyB.min[0], -CUBE_HALF_X) && near(bodyB.max[0], CUBE_HALF_X + 5) &&
   "Body is a box of 0.2 x 0.3 x 0.4 m from z 0, and its GeometryReference places a second copy 5 m along x");
 // the reference copies Body with all it holds, so the yoke and the beam come twice: at the origin and 5 m along x
 const yokeParts = parts("Yoke");
-const yokeB = bounds(yokeParts.filter((p) => p.faces.some((f) => f.some((v, i) => i % 3 === 0 && v < 1))));
+const yokeB = bounds(yokeParts.filter((p) => facesOf(p).some((f) => f.some((v, i) => i % 3 === 0 && v < 1))));
 check(yokeParts.length === 2 && near(yokeB.min[2], 0.4) && near(yokeB.max[2], 0.6) && near(yokeB.max[0], 0.05), "Yoke is a cylinder of 0.1 m across standing on the body's top (z 0.4 to 0.6), and the reference holds a copy of it");
 const beamParts = parts("Beam");
-const beamB = bounds(beamParts.filter((p) => p.faces.some((f) => f.some((v, i) => i % 3 === 0 && v < 1))));
+const beamB = bounds(beamParts.filter((p) => facesOf(p).some((f) => f.some((v, i) => i % 3 === 0 && v < 1))));
 check(beamParts.length === 2 && beamParts.every((p) => p.tag === "Beam") && near(beamB.min[2], 0.6) && near(beamB.max[2], 0.61), "the beam is tagged Beam and stands at z 0.6 (yoke 0.4 plus its own 0.2) up to its 0.01 m height");
 check(parts("Body").every((p) => p.tag === undefined), "parts that are not beams carry no tag");
-const ballFaces = parts("Glb").flatMap((p) => p.faces);
+const ballFaces = parts("Glb").flatMap((p) => facesOf(p));
 const pts: number[][] = [];
 for (const f of ballFaces) for (let i = 0; i < f.length; i += 3) pts.push([f[i], f[i + 1], f[i + 2]]);
 const want = [[2, 3, 5], [2, 4, 5], [3, 3, 5]];
@@ -267,7 +268,7 @@ if (samples) {
       read++;
       const m = g.modes[0];
       console.log(
-        `row ${name} | DataVersion ${g.dataVersion || "(none)"} | ${g.name} | modes ${g.modes.length} | footprint ${m?.footprint ?? "-"} (addresses ${m?.addresses ?? "-"}, breaks ${m?.breaks.join("/") || "-"}) | parts ${g.mesh.parts.length}, faces ${g.mesh.parts.reduce((n, p) => n + p.faces.length, 0)} | power ${g.powerW ?? "-"} W | warnings ${g.warnings.length} | skipped ${JSON.stringify(g.mesh.skipped)}`,
+        `row ${name} | DataVersion ${g.dataVersion || "(none)"} | ${g.name} | modes ${g.modes.length} | footprint ${m?.footprint ?? "-"} (addresses ${m?.addresses ?? "-"}, breaks ${m?.breaks.join("/") || "-"}) | parts ${g.mesh.parts.length}, faces ${g.mesh.parts.reduce((n, p) => n + faceCount(p), 0)} | power ${g.powerW ?? "-"} W | warnings ${g.warnings.length} | skipped ${JSON.stringify(g.mesh.skipped)}`,
       );
     } catch (e) {
       refused++;

@@ -1,6 +1,6 @@
 {
   "name": "@rodeo.build/grasshopper",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "description": "Read Grasshopper definitions (.gh binary and .ghx XML) into a plain graph of components, wires, stored values, groups and the add-ons they need. No evaluation, no DOM, no Node APIs.",
   "license": "MIT OR Apache-2.0",
   "type": "module",
@@ -24,8 +24,8 @@
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/codecs": "0.1.0",
-    "@rodeo.build/format": "0.1.0"
+    "@rodeo.build/codecs": "0.1.1",
+    "@rodeo.build/format": "0.2.0"
   },
   "homepage": "https://rodeo.build",
   "repository": {

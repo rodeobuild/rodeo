@@ -11,7 +11,7 @@
 // shifted by eight bits), and every node's parent list is read in full. The block layouts are from ECMA-363 4th edition.
 
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import { decodeLatin1, type MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, type MeshPart, flatFaces } from "@rodeo.build/format";
 import { inflate } from "@rodeo.build/codecs";
 import { C_SHADING, U3dBits, U3dDecoder } from "./u3dBits.ts";
 import { parsePrc } from "./prc.ts";
@@ -592,7 +592,7 @@ function partsOf(model: NodeRec, st: State, out: MeshPart[]): void {
   }
   for (const [mi, faces] of byMaterial) {
     const mat = materialFor(st, chainName, mi);
-    const part: MeshPart = { name: model.name, faces };
+    const part: MeshPart = { name: model.name, ...flatFaces(faces) };
     if (mat?.diffuse) part.color = { r: mat.diffuse[0], g: mat.diffuse[1], b: mat.diffuse[2] };
     if (mat?.opacity !== undefined && mat.opacity < 1) part.opacity = mat.opacity;
     out.push(part);

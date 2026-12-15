@@ -20,6 +20,7 @@ import type { Model3D } from "@rodeo.build/vwx/scene3d";
 import { parseFbx } from "@rodeo.build/fbx/read";
 import { checkSymbolTrip, SYMBOL_MODEL } from "../import/symbols.fixture.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -98,7 +99,7 @@ const WHEN = new Date("2026-11-01T10:00:00Z");
 
 /** The corners of every face in a file, in its own units (centimetres, y up for FBX). */
 function cornersOf(file: MeshFile): V3[] {
-  return file.parts.flatMap((p) => p.faces.flatMap((f) => Array.from({ length: f.length / 3 }, (_, i) => [f[3 * i], f[3 * i + 1], f[3 * i + 2]] as V3)));
+  return file.parts.flatMap((p) => facesOf(p).flatMap((f) => Array.from({ length: f.length / 3 }, (_, i) => [f[3 * i], f[3 * i + 1], f[3 * i + 2]] as V3)));
 }
 
 /** Whether some corner of the file is at `p` (within 1e-3 of a centimetre). */
@@ -137,8 +138,8 @@ for (const version of FBX_VERSIONS) {
   const frame = back.frame;
   check(frame?.mm === 10 && frame.yUp === true, `${label}: read as centimetres, y up`);
   check(back.parts.map((p) => p.name).join(",") === "Cube,Cube,Pillar,Slab", `${label}: parts named after their objects (${back.parts.map((p) => p.name).join(", ")})`);
-  const triangles = back.parts.reduce((n, p) => n + p.faces.length, 0);
-  check(triangles === 36 && back.parts.every((p) => p.faces.every((f) => f.length === 9)), `${label}: 36 triangles, each of 3 corners`);
+  const triangles = back.parts.reduce((n, p) => n + faceCount(p), 0);
+  check(triangles === 36 && back.parts.every((p) => facesOf(p).every((f) => f.length === 9)), `${label}: 36 triangles, each of 3 corners`);
   const hex = (c?: { r: number; g: number; b: number }): string => (c ? `#${[c.r, c.g, c.b].map((v) => Math.round(v * 255).toString(16).padStart(2, "0")).join("")}` : "none");
   const colours = back.parts.map((p) => `${p.name} ${hex(p.color)}`);
   check(

@@ -10,7 +10,7 @@ import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { parseCollada } from "./read.ts";
-import { type MeshPart, treeFaces, unfoldTree } from "@rodeo.build/format";
+import { type MeshPart, treeFaces, unfoldTree, faceCount, facesOf, facesOfMaybe, uvsOfPart } from "@rodeo.build/format";
 import { COLLADA_DEFAULT, COLLADA_VERSIONS, type ColladaModel, type ColladaVersion, exportCollada, type TexturedPiece } from "./write.ts";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
 
@@ -90,7 +90,7 @@ for (const version of COLLADA_VERSIONS) {
   assert.equal(f.frame?.yUp, false, `${version}: read as z up`);
   const parts = partsOfFile(f);
   assert.deepEqual(parts.map((p) => p.name).sort(), expected.parts, `${version}: parts read back`);
-  const tris = parts.reduce((n, p) => n + p.faces.length, 0);
+  const tris = parts.reduce((n, p) => n + faceCount(p), 0);
   assert.equal(tris, expected.triangles, `${version}: triangles read back`);
   assert.equal(f.tree ? treeFaces(f.tree) : tris, expected.triangles, `${version}: the tree holds each face once`);
   const colours = [...new Set(parts.map(hexOf).filter((h) => h !== ""))].sort();
@@ -98,7 +98,7 @@ for (const version of COLLADA_VERSIONS) {
   // the red box is a 1 m cube from the origin: its corners in the file's units (frame.mm to a unit) give 0 to 1000 mm
   const redBox = parts.find((p) => p.name === "Red box" && hexOf(p) === "#ff0000");
   assert.ok(redBox, `${version}: the red box is read`);
-  const xs = redBox.faces.flatMap((tri) => tri.filter((_, i) => i % 3 === 0));
+  const xs = facesOf(redBox).flatMap((tri) => tri.filter((_, i) => i % 3 === 0));
   assert.deepEqual([Math.min(...xs) * f.frame!.mm, Math.max(...xs) * f.frame!.mm], [0, 1000], `${version}: the red box is 1000 mm across x`);
   readings.set(version, parts);
   console.log(`ok   Collada ${version}: namespace ${NAMESPACE[version]}, ${parts.length} parts, ${tris} triangles, ${colours.length} colours`);
@@ -106,7 +106,7 @@ for (const version of COLLADA_VERSIONS) {
 
 // both versions read the same geometry and colours
 {
-  const key = (ps: MeshPart[]): string[] => ps.map((p) => `${p.name} ${hexOf(p)} ${p.faces.length}`).sort();
+  const key = (ps: MeshPart[]): string[] => ps.map((p) => `${p.name} ${hexOf(p)} ${faceCount(p)}`).sort();
   assert.deepEqual(key(readings.get("1.5.0")!), key(readings.get("1.4.1")!), "1.5.0 reads as 1.4.1 does");
   console.log("ok   Collada: 1.5.0 and 1.4.1 read back the same parts, colours and triangles");
 }
@@ -185,19 +185,19 @@ if (process.env.COLLADA_XSD) {
     const parts = partsOfFile(f);
     const wall = parts.find((p) => p.name === "Wall" && p.texture === 0);
     assert.ok(wall, `${version} texture: the wall is a textured part`);
-    assert.equal(wall.faces.length, 2, `${version} texture: two triangles`);
+    assert.equal(faceCount(wall), 2, `${version} texture: two triangles`);
     assert.equal(wall.color, undefined, `${version} texture: a textured part has no flat colour`);
     const mm = f.frame!.mm;
     for (let i = 0; i < 2; i++) {
       const want = Array.from(square.slice(9 * i, 9 * i + 9));
-      const got: number[] = wall.faces[i].map((v: number) => v * mm);
+      const got: number[] = facesOf(wall)[i].map((v: number) => v * mm);
       assert.ok(got.every((v: number, k: number) => Math.abs(v - want[k]) < 1e-3), `${version} texture: triangle ${i} corners in mm`);
-      assert.deepEqual(wall.uvs?.[i].map((v) => Math.round(v * 1e6) / 1e6), Array.from(squareUvs.slice(6 * i, 6 * i + 6)), `${version} texture: triangle ${i} uvs`);
+      assert.deepEqual(uvsOfPart(wall)?.[i].map((v) => Math.round(v * 1e6) / 1e6), Array.from(squareUvs.slice(6 * i, 6 * i + 6)), `${version} texture: triangle ${i} uvs`);
     }
     const plain = parts.find((p) => p.name === "Wall" && p.texture === undefined);
-    assert.equal(plain?.faces.length, 12, `${version} texture: the plain red box beside it`);
-    assert.ok(parts.some((p) => p.name === "Bad uvs" && p.texture === undefined && p.faces.length === 2), `${version} texture: uvs that do not fit make a plain piece`);
-    assert.ok(parts.some((p) => p.name === "Missing texture" && p.texture === undefined && p.faces.length === 2), `${version} texture: a texture not in the model makes a plain piece`);
+    assert.equal(facesOfMaybe(plain).length, 12, `${version} texture: the plain red box beside it`);
+    assert.ok(parts.some((p) => p.name === "Bad uvs" && p.texture === undefined && faceCount(p) === 2), `${version} texture: uvs that do not fit make a plain piece`);
+    assert.ok(parts.some((p) => p.name === "Missing texture" && p.texture === undefined && faceCount(p) === 2), `${version} texture: a texture not in the model makes a plain piece`);
   }
   console.log("ok   Collada textures: the picture, uvs and textured material round-trip; a bad uvs or texture is written plain");
 }

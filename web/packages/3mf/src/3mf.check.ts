@@ -10,6 +10,7 @@
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { parse3mf } from "./read.ts";
+import { faceCount, facesOf, facesOfMaybe, uvsOfPart, type FlatFaces } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -90,7 +91,7 @@ function normalZ(f: number[]): number {
 for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [null, 1]] as const) {
   const f = parse3mf(pack(MODEL(unit, `<resources>${TRI(1)}</resources><build><item objectid="1"/></build>`)));
   check(f.frame?.mm === mm && f.frame?.yUp === false, `unit ${unit ?? "(none, so millimetres)"}: frame gives ${mm} mm per unit, z up`);
-  check(near(f.parts[0].faces[0][3], 1), `unit ${unit ?? "(none)"}: the vertices stay in the file's units`);
+  check(near(facesOf(f.parts[0])[0][3], 1), `unit ${unit ?? "(none)"}: the vertices stay in the file's units`);
 }
 
 // ---- build transform: a translation with a quarter turn about z ------------------------------------
@@ -98,7 +99,7 @@ for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [n
 {
   // x' = -y + 10, y' = x + 20, z' = z + 30: the point (1, 2, 3) lands at (8, 21, 33)
   const f = parse3mf(pack(MODEL("millimeter", `<resources>${TRI(1)}</resources><build><item objectid="1" transform="0 1 0 -1 0 0 0 0 1 10 20 30"/></build>`)));
-  const v = f.parts[0].faces[0];
+  const v = facesOf(f.parts[0])[0];
   check(near(v[0], 10) && near(v[1], 20) && near(v[2], 30), "build transform: origin goes to (10, 20, 30)");
   check(near(v[3], 10) && near(v[4], 21) && near(v[5], 30), "build transform: x axis (1, 0, 0) goes to (10, 21, 30)");
   check(near(v[6], 9) && near(v[7], 20) && near(v[8], 30), "build transform: y axis (0, 1, 0) goes to (9, 20, 30)");
@@ -109,7 +110,7 @@ for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [n
 {
   const f = parse3mf(pack(MODEL("millimeter", `<resources>${TRI(1)}</resources><build><item objectid="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"/></build>`)));
   const plain = parse3mf(pack(MODEL("millimeter", `<resources>${TRI(1)}</resources><build><item objectid="1"/></build>`)));
-  check(normalZ(plain.parts[0].faces[0]) > 0 && normalZ(f.parts[0].faces[0]) > 0, "mirrored placement: the triangle still faces up, as the unmirrored one does");
+  check(normalZ(facesOf(plain.parts[0])[0]) > 0 && normalZ(facesOf(f.parts[0])[0]) > 0, "mirrored placement: the triangle still faces up, as the unmirrored one does");
 }
 
 // ---- components: object 2 placed twice inside object 1 --------------------------------------------
@@ -117,7 +118,7 @@ for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [n
 {
   const body = `<resources>${TRI(2)}<object id="1" type="model"><components><component objectid="2" transform="1 0 0 0 1 0 0 0 1 0 0 0"/><component objectid="2" transform="1 0 0 0 1 0 0 0 1 100 0 0"/></components></object></resources><build><item objectid="1"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
-  const faces = f.parts.flatMap((p) => p.faces);
+  const faces = f.parts.flatMap((p) => facesOf(p));
   check(faces.length === 2, `components: two placements give two triangles (got ${faces.length})`);
   check(faces.length === 2 && near(faces[1][0], 100), "components: the second placement is moved 100 along x");
 }
@@ -133,7 +134,7 @@ for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [n
   );
   const part = MODEL("millimeter", `<resources>${TRI(1)}</resources>`);
   const f = parse3mf(pack(root, { "3D/Objects/object_1.model": part }));
-  check(f.parts.length === 1 && f.parts[0].faces.length === 1, "production: the build item draws object 1 of the named part (one triangle), not the root's object 1 (two)");
+  check(f.parts.length === 1 && faceCount(f.parts[0]) === 1, "production: the build item draws object 1 of the named part (one triangle), not the root's object 1 (two)");
 }
 
 // ---- base materials and colour groups, per object and per triangle --------------------------------
@@ -150,7 +151,7 @@ for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [n
   const byName = f.parts;
   const blue = byName.find((p) => p.color && near(p.color.b, 1) && near(p.color.r, 0));
   check(byName.length === 2, `colours: one object with two colours gives two parts (got ${byName.length})`);
-  check(!!blue && blue.faces.length === 1, "colours: the object's default colour (pindex 1, blue) is on its triangle with no colour of its own");
+  check(!!blue && faceCount(blue) === 1, "colours: the object's default colour (pindex 1, blue) is on its triangle with no colour of its own");
   const yellow = byName.find((p) => p.color && near(p.color.r, 1) && near(p.color.g, 1) && near(p.color.b, 0));
   check(!!yellow && near(yellow.opacity ?? 1, 128 / 255, 1e-3), "colours: a triangle's own colour group entry (#FFFF0080) gives yellow at about half opacity");
   check(new Set(byName.map((p) => p.name)).size === byName.length, "colours: an object split into colours gives its parts different names");
@@ -162,7 +163,7 @@ for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [n
   const body = `<resources>${TRI(1)}<object id="2" type="support"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="5" y="0" z="0"/><vertex x="0" y="5" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/></triangles></mesh></object></resources><build><item objectid="1"/><item objectid="2"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
   check(f.skipped.support === 1, `support: a support object is left out and counted (skipped ${JSON.stringify(f.skipped)})`);
-  check(f.parts.flatMap((p) => p.faces).length === 1, "support: only the model's one triangle is drawn");
+  check(f.parts.flatMap((p) => facesOf(p)).length === 1, "support: only the model's one triangle is drawn");
   check(f.parts.every((p) => p.group !== undefined), "support: with two build items the parts are grouped under the item's name");
 }
 
@@ -171,7 +172,7 @@ for (const [unit, mm] of [["inch", 25.4], ["meter", 1000], ["millimeter", 1], [n
 {
   const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices><triangles><triangle v1="0" v2="1" v3="2"/><triangle v1="0" v2="0" v3="2"/><triangle v1="0" v2="1" v3="9"/></triangles></mesh><components><component objectid="1"/></components></object></resources><build><item objectid="1"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
-  check(f.parts.flatMap((p) => p.faces).length === 1, "bad faces: a repeated corner and an index out of range are left out (one face kept)");
+  check(f.parts.flatMap((p) => facesOf(p)).length === 1, "bad faces: a repeated corner and an index out of range are left out (one face kept)");
   check((f.skipped["bad face"] ?? 0) === 2 && (f.skipped.component ?? 0) === 1, `bad faces and a self-component are counted (skipped ${JSON.stringify(f.skipped)})`);
 }
 
@@ -191,9 +192,9 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
   const f = parse3mf(pack(MODEL("millimeter", `${resources}<build><item objectid="1"/></build>`), { "3D/Textures/a.png": PNG }));
   const part = f.parts[0];
   check(f.textures?.length === 1 && f.textures[0].mime === "image/png", "texture: the package's PNG comes in as the one texture, typed as PNG");
-  check(part?.texture === 0 && part.uvs?.[0]?.join(",") === "0,0,1,0,0,1", `texture: the triangle takes its corners' (u, v) in order (got ${part?.uvs?.[0]?.join(",")})`);
+  check(part?.texture === 0 && uvsOfPart(part)?.[0]?.join(",") === "0,0,1,0,0,1", `texture: the triangle takes its corners' (u, v) in order (got ${uvsOfPart(part)?.[0]?.join(",")})`);
   check(part !== undefined && part.color === undefined, "texture: a textured part has no colour of its own");
-  check(near(part?.faces[0][3] ?? NaN, 1), "texture: the faces stay where the vertices put them");
+  check(near(facesOfMaybe(part)[0][3] ?? NaN, 1), "texture: the faces stay where the vertices put them");
 }
 {
   // mirrored: the winding is put back, so the coordinates go back with their corners
@@ -203,7 +204,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
     `<object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="1" y="0" z="0"/><vertex x="0" y="1" z="0"/></vertices>` +
     `<triangles><triangle v1="0" v2="1" v3="2" pid="3" p1="0" p2="1" p3="2"/></triangles></mesh></object></resources>`;
   const f = parse3mf(pack(MODEL("millimeter", `${resources}<build><item objectid="1" transform="-1 0 0 0 1 0 0 0 1 0 0 0"/></build>`), { "3D/Textures/a.png": PNG }));
-  check(f.parts[0]?.uvs?.[0]?.join(",") === "0,0,0,1,1,0", `texture: a mirrored placement keeps each corner with its (u, v) (got ${f.parts[0]?.uvs?.[0]?.join(",")})`);
+  check(uvsOfPart(f.parts[0])?.[0]?.join(",") === "0,0,0,1,1,0", `texture: a mirrored placement keeps each corner with its (u, v) (got ${uvsOfPart(f.parts[0])?.[0]?.join(",")})`);
 }
 {
   // no image in the package: the faces are drawn plain, and that is said
@@ -225,7 +226,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
   const f = parse3mf(pack(MODEL("millimeter", body)));
   // a strut is 6 sides of 2 triangles and two ends of 4; a ball is 8; the lattice's default cap is a sphere, one
   // octahedron (8) per node and radius: (v0, 0.1), (v1, 0.1), (v1, 0.2) and (v2, 0.2) make four, 32 triangles
-  check(f.parts.flatMap((p) => p.faces).length === 1 + 2 * 20 + 4 * 8 + 8, `beams: the shell triangle, two struts, four sphere caps and a ball are drawn (${f.parts.flatMap((p) => p.faces).length} triangles)`);
+  check(f.parts.flatMap((p) => facesOf(p)).length === 1 + 2 * 20 + 4 * 8 + 8, `beams: the shell triangle, two struts, four sphere caps and a ball are drawn (${f.parts.flatMap((p) => facesOf(p)).length} triangles)`);
   check(f.skipped.beam === undefined && (f.warnings ?? []).some((w) => w.includes("2 lattice beams are drawn as six-sided struts") && w.includes("1 ball")), "beams: the struts and ball are said, not counted as left out");
   check(f.skipped["slice stack"] === 1, `slices: an object built from a slice stack with no mesh is counted (skipped ${JSON.stringify(f.skipped)})`);
 }
@@ -234,7 +235,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
   // a file that is only a beam lattice comes in as its struts, the sides facing out from the beam's axis
   const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1" cap="butt"><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
-  const faces = f.parts.flatMap((p) => p.faces);
+  const faces = f.parts.flatMap((p) => facesOf(p));
   check(faces.length === 20, `beams only: one strut of 20 triangles, its ends flat with cap "butt" (${faces.length})`);
   let outward = 0;
   for (const t of faces) {
@@ -249,7 +250,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
 {
   // a ball is an octahedron wound outward: all eight faces point away from its centre
   const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/></vertices><beamlattice radius="1"><balls><ball vindex="0"/></balls></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
-  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => p.faces);
+  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => facesOf(p));
   let out = 0;
   for (const t of faces) {
     const [a, b, c] = [t.slice(0, 3), t.slice(3, 6), t.slice(6, 9)];
@@ -262,7 +263,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
 {
   // a hemisphere cap on the start of a beam: four sides and a base on the far side of the end, its apex a unit out
   const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1" cap="butt"><beams><beam v1="0" v2="1" cap1="hemisphere"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
-  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => p.faces);
+  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => facesOf(p));
   const apex = faces.some((t) => [0, 1, 2].some((k) => near(t[3 * k], -1) && near(t[3 * k + 1], 0) && near(t[3 * k + 2], 0)));
   check(faces.length === 26 && apex, `hemisphere: a half sphere of six triangles on the start, its apex at (-1, 0, 0) (${faces.length} triangles)`);
 }
@@ -270,7 +271,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
 {
   // two beams meeting at a node share its sphere: three nodes, three octahedra, two struts of 20 and 2 ends
   const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/><vertex x="0" y="10" z="0"/></vertices><beamlattice radius="1"><beams><beam v1="0" v2="1"/><beam v1="0" v2="2"/></beams></beamlattice></mesh></object></resources><build><item objectid="1"/></build>`;
-  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => p.faces);
+  const faces = parse3mf(pack(MODEL("millimeter", body))).parts.flatMap((p) => facesOf(p));
   check(faces.length === 40 + 3 * 8, `caps: a node shared by two beams gets one sphere (${faces.length} triangles, 40 struts and 3 spheres)`);
 }
 
@@ -288,7 +289,7 @@ const PNG = new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0
     `<triangles><triangle v1="0" v2="1" v3="2" pid="7" p1="0"/><triangle v1="1" v2="3" v3="2" pid="8" p1="0"/></triangles></mesh></object></resources><build><item objectid="1"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
   const blue = f.parts.find((p) => p.color && near(p.color.b, 1) && near(p.color.r, 0));
-  check(!!blue && blue.faces.length === 2, `multi-properties and composites: the largest share (blue) and the first colour of the multi (blue) are read (got ${f.parts.map((p) => JSON.stringify(p.color)).join(" ")})`);
+  check(!!blue && faceCount(blue) === 2, `multi-properties and composites: the largest share (blue) and the first colour of the multi (blue) are read (got ${f.parts.map((p) => JSON.stringify(p.color)).join(" ")})`);
 }
 {
   // the multi with a green (colorgroup) first and blue second: both coloured, so the mix is said
@@ -335,7 +336,7 @@ check(throwsWith(() => parse3mf(pack(MODEL("millimeter", `<resources></resources
   // object 1 is a lattice that its representation mesh (object 2, one triangle) stands for: only the triangle is drawn
   const body = `<resources><object id="1" type="model"><mesh><vertices><vertex x="0" y="0" z="0"/><vertex x="10" y="0" z="0"/></vertices><beamlattice radius="1" representationmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice></mesh></object>${TRI(2)}</resources><build><item objectid="1"/></build>`;
   const f = parse3mf(pack(MODEL("millimeter", body)));
-  check(f.parts.flatMap((p) => p.faces).length === 1, `representation: a lattice drawn from its representation mesh gives that mesh's triangle, not its beams (${f.parts.flatMap((p) => p.faces).length})`);
+  check(f.parts.flatMap((p) => facesOf(p)).length === 1, `representation: a lattice drawn from its representation mesh gives that mesh's triangle, not its beams (${f.parts.flatMap((p) => facesOf(p)).length})`);
   check((f.warnings ?? []).some((w) => w.includes("representation mesh")), "representation: the lattice drawn from its representation mesh is said");
 }
 
@@ -367,15 +368,15 @@ function scene(verts: [number, number, number][], lattice: string, cube = CUBE(1
 }
 
 /** The triangles' corners of a parsed file, as points. */
-function cornersOf(f: { parts: { faces: number[][] }[] }): [number, number, number][] {
-  return f.parts.flatMap((p) => p.faces.flatMap((t) => [0, 1, 2].map((k): [number, number, number] => [t[3 * k], t[3 * k + 1], t[3 * k + 2]])));
+function cornersOf(f: { parts: FlatFaces[] }): [number, number, number][] {
+  return f.parts.flatMap((p) => facesOf(p).flatMap((t) => [0, 1, 2].map((k): [number, number, number] => [t[3 * k], t[3 * k + 1], t[3 * k + 2]])));
 }
 
 /** The signed volume of a parsed file's triangles (positive when they face outward and enclose a solid). */
-function volumeOf(f: { parts: { faces: number[][] }[] }): number {
+function volumeOf(f: { parts: FlatFaces[] }): number {
   let v = 0;
   for (const p of f.parts)
-    for (const t of p.faces) {
+    for (const t of facesOf(p)) {
       const [ax, ay, az, bx, by, bz, cx, cy, cz] = t;
       v += (ax * (by * cz - bz * cy) + ay * (bz * cx - bx * cz) + az * (bx * cy - by * cx)) / 6;
     }
@@ -394,7 +395,7 @@ function distToLine(p: [number, number, number], a: [number, number, number], b:
   return Math.sqrt(Math.max(0, q[0] * q[0] + q[1] * q[1] + q[2] * q[2] - along * along));
 }
 
-const faceCount = (f: { parts: { faces: number[][] }[] }): number => f.parts.reduce((n, p) => n + p.faces.length, 0);
+const modelFaces = (f: { parts: FlatFaces[] }): number => f.parts.reduce((n, p) => n + faceCount(p), 0);
 const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warnings ?? []).some((w) => w.includes(text));
 
 {
@@ -432,21 +433,21 @@ const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warning
 {
   // a beam wholly inside, and one wholly outside: each kept by its own mode, whole, with its own caps
   const lat = (a: string) => `<beamlattice radius="0.1" cap="butt" clippingmode="${a}" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
-  check(faceCount(parse3mf(scene([[-0.5, 0, 0], [0.5, 0, 0]], lat("inside")))) === 20, "clip inside, a beam wholly inside: kept whole (20 triangles)");
+  check(modelFaces(parse3mf(scene([[-0.5, 0, 0], [0.5, 0, 0]], lat("inside")))) === 20, "clip inside, a beam wholly inside: kept whole (20 triangles)");
   check(throwsWith(() => parse3mf(scene([[-0.5, 0, 0], [0.5, 0, 0]], lat("outside"))), "nothing is left"), "clip outside, a beam wholly inside: dropped, and with nothing else left the import says so");
-  check(faceCount(parse3mf(scene([[3, 0, 0], [5, 0, 0]], lat("outside")))) === 20, "clip outside, a beam wholly outside: kept whole (20 triangles)");
+  check(modelFaces(parse3mf(scene([[3, 0, 0], [5, 0, 0]], lat("outside")))) === 20, "clip outside, a beam wholly outside: kept whole (20 triangles)");
   check(throwsWith(() => parse3mf(scene([[3, 0, 0], [5, 0, 0]], lat("inside"))), "nothing is left"), "clip inside, a beam wholly outside: dropped, and said");
   const two = parse3mf(scene([[-0.5, 0, 0], [0.5, 0, 0], [3, 0, 0], [5, 0, 0]], `<beamlattice radius="0.1" cap="butt" clippingmode="outside" clippingmesh="2"><beams><beam v1="0" v2="1"/><beam v1="2" v2="3"/></beams></beamlattice>`));
-  check(faceCount(two) === 20 && warned(two, "1 beam and 0 balls dropped"), `clip outside, one beam inside and one outside: the inside one is dropped and said (${faceCount(two)} triangles)`);
+  check(modelFaces(two) === 20 && warned(two, "1 beam and 0 balls dropped"), `clip outside, one beam inside and one outside: the inside one is dropped and said (${modelFaces(two)} triangles)`);
 }
 
 {
   // balls: a ball whose centre is inside is kept whole and the one outside dropped, eight triangles each
   const balls = `<beamlattice radius="0.1" clippingmode="inside" clippingmesh="2"><balls><ball vindex="0" r="0.5"/><ball vindex="1" r="0.5"/></balls></beamlattice>`;
   const f = parse3mf(scene([[0, 0, 0], [3, 0, 0]], balls));
-  check(faceCount(f) === 8, `clip inside, balls: the ball whose centre is inside is kept and the other dropped (${faceCount(f)} triangles)`);
+  check(modelFaces(f) === 8, `clip inside, balls: the ball whose centre is inside is kept and the other dropped (${modelFaces(f)} triangles)`);
   check(warned(f, "0 beams and 1 ball dropped"), "clip inside, balls: the dropped ball is said");
-  check(faceCount(parse3mf(scene([[0, 0, 0], [3, 0, 0]], balls.replace('"inside"', '"outside"')))) === 8, "clip outside, balls: the ball whose centre is outside is kept");
+  check(modelFaces(parse3mf(scene([[0, 0, 0], [3, 0, 0]], balls.replace('"inside"', '"outside"')))) === 8, "clip outside, balls: the ball whose centre is outside is kept");
 }
 
 {
@@ -464,7 +465,7 @@ const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warning
   // clippingmode none: the beam is drawn whole, through the cube, and nothing is said about clipping
   const lat = `<beamlattice radius="1" cap="butt" clippingmode="none" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
   const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat));
-  check(faceCount(f) === 20 && !(f.warnings ?? []).some((w) => w.includes("clipped")), "clip none: the beam crossing the cube is drawn whole, with no clipping said");
+  check(modelFaces(f) === 20 && !(f.warnings ?? []).some((w) => w.includes("clipped")), "clip none: the beam crossing the cube is drawn whole, with no clipping said");
 }
 
 {
@@ -472,17 +473,17 @@ const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warning
   const lat = `<beamlattice radius="1" cap="butt" clipping="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
   const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat));
   const modern = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat.replace('clipping="inside"', 'clippingmode="inside"')));
-  check(faceCount(f) === faceCount(modern) && near(volumeOf(f), volumeOf(modern), 1e-9) && warned(f, "clipped by its clipping mesh"), `clip older name: clipping="inside" cuts the beam as clippingmode does (${faceCount(f)} triangles)`);
+  check(modelFaces(f) === modelFaces(modern) && near(volumeOf(f), volumeOf(modern), 1e-9) && warned(f, "clipped by its clipping mesh"), `clip older name: clipping="inside" cuts the beam as clippingmode does (${modelFaces(f)} triangles)`);
 }
 
 {
   // a clipping mesh that is not closed (one face left out) is noted and the lattice drawn whole
   const lat = `<beamlattice radius="1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/></beams></beamlattice>`;
   const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat, CUBE(1, [0, 0, 0], 3)));
-  check(faceCount(f) === 20 && warned(f, "drawn whole, not clipped: its clipping mesh is not closed"), "clip open mesh: a cube with a face missing is noted and the lattice drawn whole");
+  check(modelFaces(f) === 20 && warned(f, "drawn whole, not clipped: its clipping mesh is not closed"), "clip open mesh: a cube with a face missing is noted and the lattice drawn whole");
   const single = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat.replace("clippingmesh=\"2\"", "clippingmesh=\"2\""), TRI(2)));
-  check(faceCount(single) === 20 && warned(single, "not closed"), "clip open mesh: a single triangle as the clipping mesh is noted and the lattice drawn whole");
-  check(faceCount(parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat.replace('clippingmesh="2"', ""), CUBE(1, [0, 0, 0])))) === 20, "clip with no clipping mesh named: drawn whole (20 triangles)");
+  check(modelFaces(single) === 20 && warned(single, "not closed"), "clip open mesh: a single triangle as the clipping mesh is noted and the lattice drawn whole");
+  check(modelFaces(parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat.replace('clippingmesh="2"', ""), CUBE(1, [0, 0, 0])))) === 20, "clip with no clipping mesh named: drawn whole (20 triangles)");
 }
 
 {
@@ -498,7 +499,7 @@ const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warning
   // a beam through an edge of the cube (from (-2,-2,0) to the centre): it meets the edge once, so one strut is kept inside
   const lat = `<beamlattice radius="0.1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1" r1="0.1" r2="0.3"/></beams></beamlattice>`;
   const f = parse3mf(scene([[-2, -2, 0], [0, 0, 0]], lat));
-  check(faceCount(f) > 0 && cornersOf(f).every((p) => Math.abs(p[0]) <= 1 + 1e-6 && Math.abs(p[1]) <= 1 + 1e-6 && Math.abs(p[2]) <= 1 + 1e-6), `clip through an edge: every corner lies inside the cube (${faceCount(f)} triangles)`);
+  check(modelFaces(f) > 0 && cornersOf(f).every((p) => Math.abs(p[0]) <= 1 + 1e-6 && Math.abs(p[1]) <= 1 + 1e-6 && Math.abs(p[2]) <= 1 + 1e-6), `clip through an edge: every corner lies inside the cube (${modelFaces(f)} triangles)`);
 }
 
 {
@@ -508,9 +509,9 @@ const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warning
   const f = parse3mf(scene([[-3, 0, 0], [0, 0, 0]], lat, CUBE(1, [0, 0, 0], -1, "5"), "", ' pid="5" pindex="1"', colours));
   const red = f.parts.find((p) => p.color && p.color.r === 1 && p.color.b === 0);
   const blue = f.parts.find((p) => p.color && p.color.b === 1 && p.color.r === 0);
-  const redFaces = red?.faces ?? [];
+  const redFaces = facesOfMaybe(red) ?? [];
   check(redFaces.length > 0 && redFaces.every((t) => [0, 1, 2].every((k) => near(t[3 * k], -1, 1e-6))), `clip colours: the cut face is the clipping cube's red, all at x=-1 (${redFaces.length} triangles)`);
-  check((blue?.faces.length ?? 0) > 0 && (blue?.faces ?? []).every((t) => [0, 1, 2].every((k) => t[3 * k] >= -1 - 1e-6)), `clip colours: the rest of the strut is the lattice's blue (${blue?.faces.length} triangles)`);
+  check((facesOfMaybe(blue).length ?? 0) > 0 && (facesOfMaybe(blue) ?? []).every((t) => [0, 1, 2].every((k) => t[3 * k] >= -1 - 1e-6)), `clip colours: the rest of the strut is the lattice's blue (${facesOfMaybe(blue).length} triangles)`);
 }
 
 {
@@ -525,27 +526,27 @@ const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warning
   // a lattice of a whole cube's edge length: beams between points that are all inside stay whole (the cube is convex)
   const lat = `<beamlattice radius="0.1" cap="butt" clippingmode="inside" clippingmesh="2"><beams><beam v1="0" v2="1"/><beam v1="1" v2="2"/></beams></beamlattice>`;
   const f = parse3mf(scene([[-0.5, -0.5, 0], [0.5, 0.5, 0], [0.9, 0.2, -0.9]], lat));
-  check(faceCount(f) === 40, `clip inside, every end inside: no beam cut (${faceCount(f)} triangles)`);
+  check(modelFaces(f) === 40, `clip inside, every end inside: no beam cut (${modelFaces(f)} triangles)`);
 }
 
 {
   // minlength: a beam shorter than the lattice's minlength is ignored (a MUST); the longer one is drawn
   const lat = `<beamlattice radius="0.1" cap="butt" minlength="1"><beams><beam v1="0" v2="1"/><beam v1="2" v2="3"/></beams></beamlattice>`;
   const f = parse3mf(scene([[0, 0, 0], [0.5, 0, 0], [3, 0, 0], [5, 0, 0]], lat));
-  check(faceCount(f) === 20 && warned(f, "1 lattice beam is shorter than the lattice's minlength and ignored"), `minlength: the beam of length 0.5 is ignored, the one of length 2 drawn (${faceCount(f)} triangles)`);
+  check(modelFaces(f) === 20 && warned(f, "1 lattice beam is shorter than the lattice's minlength and ignored"), `minlength: the beam of length 0.5 is ignored, the one of length 2 drawn (${modelFaces(f)} triangles)`);
 }
 
 {
   // ballmode mixed: a ball at each beam end whose vertex has a ball element; ballmode all: a ball at every beam end
   const beam = `<beams><beam v1="0" v2="1"/></beams>`;
   const mixed = parse3mf(scene([[0, 0, 0], [2, 0, 0]], `<beamlattice radius="0.1" cap="butt" ballmode="mixed" ballradius="0.25">${beam}<balls><ball vindex="0"/></balls></beamlattice>`));
-  check(faceCount(mixed) === 28, `ballmode mixed: the beam and the ball at the end with a ball element, none at the other end (${faceCount(mixed)} triangles)`);
+  check(modelFaces(mixed) === 28, `ballmode mixed: the beam and the ball at the end with a ball element, none at the other end (${modelFaces(mixed)} triangles)`);
   const mixedNone = parse3mf(scene([[0, 0, 0], [2, 0, 0]], `<beamlattice radius="0.1" cap="butt" ballmode="mixed" ballradius="0.25">${beam}</beamlattice>`));
-  check(faceCount(mixedNone) === 20, `ballmode mixed: with no ball element, the beam alone (${faceCount(mixedNone)} triangles)`);
+  check(modelFaces(mixedNone) === 20, `ballmode mixed: with no ball element, the beam alone (${modelFaces(mixedNone)} triangles)`);
   const every = parse3mf(scene([[0, 0, 0], [2, 0, 0]], `<beamlattice radius="0.1" cap="butt" ballmode="all" ballradius="0.25">${beam}</beamlattice>`));
-  check(faceCount(every) === 36 && cornersOf(every).some((p) => near(p[0], -0.25, 1e-6)) && cornersOf(every).some((p) => near(p[0], 2.25, 1e-6)), `ballmode all: a ball of ballradius at both beam ends (${faceCount(every)} triangles)`);
+  check(modelFaces(every) === 36 && cornersOf(every).some((p) => near(p[0], -0.25, 1e-6)) && cornersOf(every).some((p) => near(p[0], 2.25, 1e-6)), `ballmode all: a ball of ballradius at both beam ends (${modelFaces(every)} triangles)`);
   const allR = parse3mf(scene([[0, 0, 0], [2, 0, 0]], `<beamlattice radius="0.1" cap="butt" ballmode="all" ballradius="0.25">${beam}<balls><ball vindex="0" r="0.5"/></balls></beamlattice>`));
-  check(faceCount(allR) === 36 && cornersOf(allR).some((p) => near(p[0], -0.5, 1e-6)) && cornersOf(allR).some((p) => near(p[0], 2.25, 1e-6)), "ballmode all: the ball element gives its own radius at its end, the other end takes ballradius");
+  check(modelFaces(allR) === 36 && cornersOf(allR).some((p) => near(p[0], -0.5, 1e-6)) && cornersOf(allR).some((p) => near(p[0], 2.25, 1e-6)), "ballmode all: the ball element gives its own radius at its end, the other end takes ballradius");
 }
 
 {
@@ -565,7 +566,7 @@ const warned = (f: { warnings?: string[] }, text: string): boolean => (f.warning
  * The edges used by one triangle and by more than two, vertices matched by position: two corners are one vertex when
  * they lie within `tol` of each other (a grid of cells `tol` wide, each corner matched against the cells around it).
  */
-function openEdges(f: { parts: { faces: number[][] }[] }, tol = 1e-7): { single: number; over: number } {
+function openEdges(f: { parts: FlatFaces[] }, tol = 1e-7): { single: number; over: number } {
   const cells = new Map<string, number[]>();
   const pts: [number, number, number][] = [];
   const vertexOf = (x: number, y: number, z: number): number => {
@@ -586,7 +587,7 @@ function openEdges(f: { parts: { faces: number[][] }[] }, tol = 1e-7): { single:
   };
   const uses = new Map<string, number>();
   for (const p of f.parts)
-    for (const t of p.faces) {
+    for (const t of facesOf(p)) {
       const k = [0, 1, 2].map((i) => vertexOf(t[3 * i], t[3 * i + 1], t[3 * i + 2]));
       for (let i = 0; i < 3; i++) {
         const a = k[i];
@@ -635,7 +636,7 @@ if (folder) {
     const name = file.slice(folder.length + 1);
     try {
       const f = parse3mf(new Uint8Array(readFileSync(file)));
-      const faces = f.parts.reduce((n, p) => n + p.faces.length, 0);
+      const faces = f.parts.reduce((n, p) => n + faceCount(p), 0);
       const textured = f.parts.filter((p) => p.texture !== undefined).length;
       console.log(`row  ${name}: ${f.parts.length} parts, ${faces} faces, ${textured} textured parts, ${f.textures?.length ?? 0} textures, frame ${f.frame?.mm} mm, skipped ${JSON.stringify(f.skipped)}${f.warnings ? `, warnings ${JSON.stringify(f.warnings)}` : ""}`);
       // a file with a cut lattice: its edges used by one triangle (a join left open) and by more than two. Reported, not

@@ -8,7 +8,7 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, NO_WASM } from "@rodeo.build/format";
+import { differ, NO_WASM, faceCount } from "@rodeo.build/format";
 import { readHoudiniGeo as readHoudiniGeoTs } from "./read.ts";
 import { readHoudiniGeo } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -153,7 +153,7 @@ firstDiff = "";
 {
   // the same comparison means nothing if both sides refuse: the cube must read as a cube
   const cube = readHoudiniGeoTs(enc(JSON.stringify(FIXED[0])), "cube.geo");
-  const cubeTris = cube.parts.reduce((a, p) => a + p.faces.length, 0);
+  const cubeTris = cube.parts.reduce((a, p) => a + faceCount(p), 0);
   check(cubeTris === 12, `the cube reads as a model of 12 triangles (got ${cubeTris})`);
 }
 

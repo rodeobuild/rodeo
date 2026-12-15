@@ -10,6 +10,7 @@ import { join } from "node:path";
 import type { MeshPart } from "@rodeo.build/format";
 import { readObj } from "./read.ts";
 import { evalObjSurface, evalObjSurfaceCut, evalObjTrimCurve, surfaceTriangles, type ObjSurface, type ObjTrimGroup } from "./surfaces.ts";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -117,15 +118,15 @@ const wavy = (i: number, j: number): [number, number, number] => [i, j, Math.sin
 {
   const text = "v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\ncstype bspline\ndeg 1 1\nsurf 0 1 0 1 1 2 3 4\nparm u 0 0 1 1\nparm v 0 0 1 1\nend\n";
   const { file } = readObj(text);
-  const faces = (file.parts ?? []).reduce((n, p) => n + p.faces.length, 0);
+  const faces = (file.parts ?? []).reduce((n, p) => n + faceCount(p), 0);
   check(file.skipped["curve or surface"] === undefined, "a bspline surf is not counted as a curve or surface");
   check(faces === 128, `a bspline surf is drawn as triangles (${faces} faces, 128 expected for a 9 by 9 grid)`);
   const bez = readObj("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\ng sheet\ncstype bezier\ndeg 1 1\nsurf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\nend\n");
-  check(bez.file.parts?.[0]?.name === "sheet" && bez.file.parts?.[0]?.faces.length === 128, "a bezier surf is a part with the name of its group");
+  check(bez.file.parts?.[0]?.name === "sheet" && facesOfMaybe(bez.file.parts?.[0]).length === 128, "a bezier surf is a part with the name of its group");
   const rat = readObj("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\ncstype rat bezier\ndeg 1 1\nsurf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\nend\n").file;
   check(rat.skipped["curve or surface"] === 1 && !rat.parts?.length, "a rational surf is still counted and not drawn");
   const trim = readObj("v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 0\ncstype bezier\ndeg 1 1\nsurf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 1 1\nend\n").file;
-  check(trim.parts?.[0]?.faces.length === 128 && (trim.warnings ?? []).some((w) => w.includes("drawn untrimmed")), "a trimmed surf is drawn untrimmed, with a warning saying so");
+  check(facesOfMaybe(trim.parts?.[0]).length === 128 && (trim.warnings ?? []).some((w) => w.includes("drawn untrimmed")), "a trimmed surf is drawn untrimmed, with a warning saying so");
 }
 
 // ---- trimmed surfaces: each loop is a curv2 (or pieces of them) in parameter space, the surface is cut to the region ----
@@ -157,7 +158,7 @@ const trimmedFlat = (body: string) => readObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 
   // bezier's four segments): a bezier of degree 1 with five points is the polyline through them
   const square = "vp 0.25 0.25\nvp 0.75 0.25\nvp 0.75 0.75\nvp 0.25 0.75\ncurv2 1 2 3 4 1\nparm u 0 1 2 3 4\nend\n";
   const { file } = trimmedFlat(`${square}surf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 4 1\nend`);
-  const tris = (file.parts ?? []).flatMap((p) => p.faces);
+  const tris = (file.parts ?? []).flatMap((p) => facesOf(p));
   check(near(areaOf(tris), 0.25, 1e-9), `a flat patch trimmed by a square loop 0.25..0.75 has area 0.25 (${areaOf(tris).toFixed(6)})`);
   check(centroidsIn(tris, 0.25, 0.75), "every triangle of the square-trimmed patch lies inside the loop");
   check((file.warnings ?? []).every((w) => !w.includes("drawn untrimmed")), "readObj on the trimmed text gives the cut triangles, with no untrimmed warning");
@@ -168,25 +169,25 @@ const trimmedFlat = (body: string) => readObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 
   // the same loop with a hole 0.4..0.6: the area is 0.25 less 0.04
   const hole = "vp 0.4 0.4\nvp 0.6 0.4\nvp 0.6 0.6\nvp 0.4 0.6\ncurv2 5 6 7 8 5\nparm u 0 1 2 3 4\nend\n";
   const holed = trimmedFlat(`${square}${hole}surf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 4 1\nhole 0 4 2\nend`);
-  const ht = (holed.file.parts ?? []).flatMap((p) => p.faces);
+  const ht = (holed.file.parts ?? []).flatMap((p) => facesOf(p));
   check(near(areaOf(ht), 0.21, 1e-9), `the square with its hole 0.4..0.6 has area 0.21 (${areaOf(ht).toFixed(6)})`);
   check(ht.every((t) => { const x = (t[0] + t[3] + t[6]) / 3; const y = (t[1] + t[4] + t[7]) / 3; return !(x > 0.4 && x < 0.6 && y > 0.4 && y < 0.6); }), "no triangle lies in the hole");
 
   // a loop of two curv2 pieces, each a three-point bezier, joined end to end: the square again
   const pieces = "vp 0.25 0.25\nvp 0.75 0.25\nvp 0.75 0.75\nvp 0.25 0.75\ncurv2 1 2 3\nparm u 0 1 2\nend\ncurv2 3 4 1\nparm u 0 1 2\nend\n";
   const two = trimmedFlat(`${pieces}surf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 2 1 0 2 2\nend`);
-  check(near(areaOf((two.file.parts ?? []).flatMap((p) => p.faces)), 0.25, 1e-9), "a loop of two curv2 pieces that meet at their ends joins into the square (area 0.25)");
+  check(near(areaOf((two.file.parts ?? []).flatMap((p) => facesOf(p))), 0.25, 1e-9), "a loop of two curv2 pieces that meet at their ends joins into the square (area 0.25)");
   // the second piece now starts at vp 4 (0.25, 0.75), where the first one stops at vp 3 (0.75, 0.75): they do not meet
   const gap = trimmedFlat(`${pieces.replace("curv2 3 4 1\nparm u 0 1 2\nend\n", "curv2 4 1\nparm u 0 1\nend\n")}surf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 2 1 0 1 2\nend`);
-  check(near(areaOf((gap.file.parts ?? []).flatMap((p) => p.faces)), 1, 1e-9) && (gap.file.warnings ?? []).some((w) => w.includes("drawn untrimmed")), "pieces that do not meet leave the surface whole, counted in the warning");
+  check(near(areaOf((gap.file.parts ?? []).flatMap((p) => facesOf(p))), 1, 1e-9) && (gap.file.warnings ?? []).some((w) => w.includes("drawn untrimmed")), "pieces that do not meet leave the surface whole, counted in the warning");
 
   // a negative curv2 number counts back from the last curv2 read so far: -1 is curv2 1 here
   const neg = trimmedFlat(`${square}surf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 4 -1\nend`);
-  check(near(areaOf((neg.file.parts ?? []).flatMap((p) => p.faces)), 0.25, 1e-9), "a negative curv2 number (-1) names the last curv2 before the trim");
+  check(near(areaOf((neg.file.parts ?? []).flatMap((p) => facesOf(p))), 0.25, 1e-9), "a negative curv2 number (-1) names the last curv2 before the trim");
 
   // a trim that names a curv2 the file does not have leaves the surface whole and counted
   const missing = trimmedFlat(`${square}surf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 4 9\nend`);
-  check(near(areaOf((missing.file.parts ?? []).flatMap((p) => p.faces)), 1, 1e-9) && (missing.file.warnings ?? []).some((w) => w.includes("drawn untrimmed")), "a trim naming a missing curv2 leaves the surface whole and counted");
+  check(near(areaOf((missing.file.parts ?? []).flatMap((p) => facesOf(p))), 1, 1e-9) && (missing.file.warnings ?? []).some((w) => w.includes("drawn untrimmed")), "a trim naming a missing curv2 leaves the surface whole and counted");
 
   // a piece whose range runs past its curve's parameter range is refused, and so is a rational curve
   const past = trimmedFlat(`${square}surf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 5 1\nend`);
@@ -196,13 +197,13 @@ const trimmedFlat = (body: string) => readObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 
 
   // a trim that covers the whole parameter range gives the untrimmed surface's area
   const full = trimmedFlat(`vp 0 0\nvp 1 0\nvp 1 1\nvp 0 1\ncurv2 1 2 3 4 1\nparm u 0 1 2 3 4\nend\nsurf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 4 1\nend`);
-  check(near(areaOf((full.file.parts ?? []).flatMap((p) => p.faces)), 1, 1e-9), "a trim round the whole parameter range keeps the whole area");
+  check(near(areaOf((full.file.parts ?? []).flatMap((p) => facesOf(p))), 1, 1e-9), "a trim round the whole parameter range keeps the whole area");
 }
 
 {
   // the surface's own parameter range: a hole with no trim before it is cut from the whole range
   const { file } = trimmedFlat("vp 0.25 0.25\nvp 0.75 0.25\nvp 0.75 0.75\nvp 0.25 0.75\ncurv2 1 2 3 4 1\nparm u 0 1 2 3 4\nend\nsurf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\nhole 0 4 1\nend");
-  check(near(areaOf((file.parts ?? []).flatMap((p) => p.faces)), 0.75, 1e-9), "a hole with no trim before it cuts the square from the whole parameter range (area 0.75)");
+  check(near(areaOf((file.parts ?? []).flatMap((p) => facesOf(p))), 0.75, 1e-9), "a hole with no trim before it cuts the square from the whole parameter range (area 0.75)");
 }
 
 {
@@ -224,7 +225,7 @@ const trimmedFlat = (body: string) => readObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 
     "trim 0.0 4.0 1", "hole 0.0 4.0 2", "trim 0.0 4.0 3", "hole 0.0 4.0 4", "end",
   ].join("\n");
   const { file } = readObj(ex7);
-  const tris = (file.parts ?? []).flatMap((p) => p.faces);
+  const tris = (file.parts ?? []).flatMap((p) => facesOf(p));
   check(near(areaOf(tris), 0.24, 1e-9), `two regions with holes, as example 7 (sum of the two, each 0.12 drawn) have area 0.24 (${areaOf(tris).toFixed(6)})`);
   check(!(file.warnings ?? []).some((w) => w.includes("drawn untrimmed")), "example 7's trims are all read: no untrimmed warning");
 }
@@ -233,7 +234,7 @@ const trimmedFlat = (body: string) => readObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 
   // a pentagon loop: its five points and the first repeated
   const { file } = trimmedFlat("vp 0.5 0\nvp 1 0\nvp 1 1\nvp 0 1\nvp 0 0.5\ncurv2 1 2 3 4 5 1\nparm u 0 1 2 3 4 5\nend\nsurf 0 1 0 1 1 2 3 4\nparm u 0 1\nparm v 0 1\ntrim 0 5 1\nend");
   // a pentagon: the square with its bottom-left corner triangle (legs 0.5, area 0.125) cut off, so 0.875
-  check(near(areaOf((file.parts ?? []).flatMap((p) => p.faces)), 0.875, 1e-9), "a pentagonal loop (the square with a corner triangle of 0.125 cut off) has area 0.875");
+  check(near(areaOf((file.parts ?? []).flatMap((p) => facesOf(p))), 0.875, 1e-9), "a pentagonal loop (the square with a corner triangle of 0.125 cut off) has area 0.875");
 }
 
 // the evaluation of a trim curve on its own: a bspline and the bezier it equals, and a piecewise bezier's corners
@@ -261,7 +262,7 @@ const trimmedFlat = (body: string) => readObj(`v 0 0 0\nv 1 0 0\nv 0 1 0\nv 1 1 
 function boxOf(parts: MeshPart[]): string {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
-  for (const p of parts) for (const f of p.faces) for (let k = 0; k < f.length; k += 3) for (let d = 0; d < 3; d++) {
+  for (const p of parts) for (const f of facesOf(p)) for (let k = 0; k < f.length; k += 3) for (let d = 0; d < 3; d++) {
     lo[d] = Math.min(lo[d], f[k + d]);
     hi[d] = Math.max(hi[d], f[k + d]);
   }
@@ -275,13 +276,13 @@ if (samples) {
     const text = readFileSync(join(samples, name), "utf8");
     const { file } = readObj(text, undefined, name.replace(/\.obj$/i, ""));
     const parts = file.parts ?? [];
-    const tris = parts.reduce((n, p) => n + p.faces.length, 0);
+    const tris = parts.reduce((n, p) => n + faceCount(p), 0);
     const skipped = Object.entries(file.skipped).map(([k, v]) => `${k} ${v}`).join(", ") || "none";
     // the same file with its trim and hole statements (and their continuation lines) taken out: each surface whole
     const untrimmed = text.replace(/\\\r?\n/g, " ").split(/\r?\n/).filter((l) => !/^\s*(trim|hole)\b/.test(l)).join("\n");
     const whole = readObj(untrimmed, undefined, name.replace(/\.obj$/i, "")).file;
-    const wholeArea = (whole.parts ?? []).flatMap((p) => p.faces);
-    console.log(`${name} | ${tris} | ${areaOf(parts.flatMap((p) => p.faces)).toFixed(4)} | ${boxOf(parts)} | ${skipped} | ${areaOf(wholeArea).toFixed(4)} (${wholeArea.length} triangles)`);
+    const wholeArea = (whole.parts ?? []).flatMap((p) => facesOf(p));
+    console.log(`${name} | ${tris} | ${areaOf(parts.flatMap((p) => facesOf(p))).toFixed(4)} | ${boxOf(parts)} | ${skipped} | ${areaOf(wholeArea).toFixed(4)} (${wholeArea.length} triangles)`);
   }
 }
 

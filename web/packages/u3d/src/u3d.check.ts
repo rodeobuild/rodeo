@@ -9,6 +9,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { deflateSync } from "node:zlib";
 import { parsePdf3d, parseU3d, pdf3dStreams } from "./read.ts";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -184,9 +185,9 @@ function main(): void {
   const f = parseU3d(bytes);
   check(f.parts.length === 1, `one part from the hand-built file (got ${f.parts.length})`);
   const p = f.parts[0];
-  check(p !== undefined && sumTriangles(p.faces) === 2, `two triangles (got ${p ? sumTriangles(p.faces) : "none"})`);
+  check(p !== undefined && sumTriangles(facesOf(p)) === 2, `two triangles (got ${p ? sumTriangles(facesOf(p)) : "none"})`);
   if (p) {
-    const xs = p.faces.flatMap((t) => [t[0], t[3], t[6]]);
+    const xs = facesOf(p).flatMap((t) => [t[0], t[3], t[6]]);
     check(Math.min(...xs) === 10 && Math.max(...xs) === 11, `placed by the translation: x from 10 to 11 (got ${Math.min(...xs)} to ${Math.max(...xs)})`);
     check(p.color?.r === 1 && p.color?.g === 0 && p.color?.b === 0, "takes the material's diffuse colour (red)");
   }
@@ -231,10 +232,10 @@ function main(): void {
   // 7. a progressive mesh, uncompressed, grows from nothing to one triangle of the declared counts
   const grown = parseU3d(progressiveU3d());
   check(grown.parts.length === 1, `the progressive mesh gives one part (got ${grown.parts.length})`);
-  const tri = grown.parts[0]?.faces[0] ?? [];
+  const tri = facesOfMaybe(grown.parts[0])[0] ?? [];
   const corners = [0, 1, 2].map((i) => [tri[3 * i], tri[3 * i + 1], tri[3 * i + 2]].map((v) => Math.round(v * 1000) / 1000).join(","));
   check(
-    grown.parts[0]?.faces.length === 1 && ["1,0,0", "1,0,1", "1,1,0"].every((c) => corners.includes(c)),
+    facesOfMaybe(grown.parts[0]).length === 1 && ["1,0,0", "1,0,1", "1,1,0"].every((c) => corners.includes(c)),
     `the progressive triangle has corners (1,0,0), (1,0,1), (1,1,0) (got ${corners.join(" | ")})`,
   );
   check(!(grown.warnings ?? []).length, `no warnings on the progressive file (got ${JSON.stringify(grown.warnings)})`);
@@ -245,7 +246,7 @@ function main(): void {
     for (const name of readdirSync(dir).sort()) {
       if (!name.toLowerCase().endsWith(".u3d")) continue;
       const file = parseU3d(new Uint8Array(readFileSync(join(dir, name))));
-      const tris = file.parts.reduce((n, q) => n + q.faces.length, 0);
+      const tris = file.parts.reduce((n, q) => n + faceCount(q), 0);
       console.log(`row ${name}: parts ${file.parts.length}, triangles ${tris}, skipped ${JSON.stringify(file.skipped)}`);
       for (const w of file.warnings ?? []) console.log(`     warning: ${w}`);
     }

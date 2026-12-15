@@ -27,7 +27,7 @@ import type {
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
-import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView } from "@rodeo.build/format";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceCount, flatFaces, flatUvs, facesOf, uvsOfPart } from "@rodeo.build/format";
 import { type MeshFile, type MeshPage, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { BrepBody } from "@rodeo.build/brep";
 import { rhinoBody } from "./rhinoBrep.ts";
@@ -1406,21 +1406,30 @@ function fillUnmeshed(s: Scan, u: Unmeshed, mesher: BrepMesher | undefined): voi
   const { uvw, projection } = item.look;
   const uvs: number[][] | null = part.texture !== undefined && uvw && projection ? [] : null;
   if (tris) {
+    // the part's faces and places as lists while they grow, then flat again (the same numbers, in the same order)
+    const faces = facesOf(part);
+    const partUvs = uvsOfPart(part);
     for (let i = 0; i + 8 < tris.length; i += 9) {
       const corners = [[tris[i]!, tris[i + 1]!, tris[i + 2]!], [tris[i + 3]!, tris[i + 4]!, tris[i + 5]!], [tris[i + 6]!, tris[i + 7]!, tris[i + 8]!]];
       if (item.mirror) corners.reverse();
-      part.faces.push(corners.flat());
+      faces.push(corners.flat());
       uvs?.push(projectedUvs(corners, projection === "wcsBox", uvw!));
     }
+    Object.assign(part, flatFaces(faces));
     if (part.texture !== undefined) {
-      if (uvs && part.uvs) part.uvs.push(...uvs);
-      else {
+      if (uvs && part.uvs) {
+        const placed = flatUvs([...(partUvs ?? []), ...uvs], part.starts);
+        part.uvs = placed.uvs;
+        if (placed.uvStarts) part.uvStarts = placed.uvStarts;
+        else delete part.uvStarts;
+      } else {
         delete part.texture;
         delete part.uvs;
+        delete part.uvStarts;
       }
     }
   }
-  if (part.faces.length) return;
+  if (faceCount(part)) return;
   const at = u.parts.indexOf(part);
   if (at >= 0) u.parts.splice(at, 1);
   s.grouped.delete(part);
@@ -2077,13 +2086,14 @@ function addPart(s: Scan, item: Item, got: Faces): void {
 function partOf(item: Item, got: Faces): MeshPart {
   const { colour, opacity, texture } = item.look;
   const sets = setsOf(item);
+  const flat = flatFaces(got.faces);
   return {
     name: item.name,
-    faces: got.faces,
+    ...flat,
     ...(item.tag ? { tag: item.tag } : {}),
     ...(colour ? { color: colour } : {}),
     ...(opacity !== undefined ? { opacity } : {}),
-    ...(texture !== undefined && got.uvs?.length === got.faces.length ? { texture, uvs: got.uvs } : {}),
+    ...(texture !== undefined && got.uvs?.length === got.faces.length ? { texture, ...flatUvs(got.uvs!, flat.starts) } : {}),
     ...(item.source ? { source: item.source } : {}),
     ...(sets ? { extras: sets } : {}),
   };

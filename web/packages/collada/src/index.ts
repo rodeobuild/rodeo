@@ -3,6 +3,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust
 // (collada.wasm), which reads the same model faster once handed to `wasm` (see wasm.ts).
 
+import { flatWasmModel } from "@rodeo.build/format";
 import { baseKey, NO_WASM, type FormatLib } from "@rodeo.build/format";
 import { encodeParts } from "@rodeo.build/codecs";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
@@ -41,19 +42,19 @@ export function parseCollada(text: string, pictures?: (path: string) => Uint8Arr
  * path): read in collada.wasm when `wasm` has the module. */
 export function parseColladaFiles(text: string, files?: ReadonlyMap<string, Uint8Array>): MeshFile {
   const model = wasm.call(1, [text, files ?? new Map()]);
-  return model === NO_WASM ? parseColladaTs(text, (path) => files?.get(baseKey(path))) : (model as MeshFile);
+  return model === NO_WASM ? parseColladaTs(text, (path) => files?.get(baseKey(path))) : (flatWasmModel(model as MeshFile));
 }
 
 /** A KMZ: the Collada model its doc.kml names, with its pictures from the archive. */
 export function parseKmz(bytes: Uint8Array): MeshFile {
   const model = wasm.call(2, [bytes]);
-  return model === NO_WASM ? parseKmzTs(bytes) : (model as MeshFile);
+  return model === NO_WASM ? parseKmzTs(bytes) : (flatWasmModel(model as MeshFile));
 }
 
 /** A ZAE: the Collada model its manifest names, with its pictures from the archive. */
 export function parseZae(bytes: Uint8Array): MeshFile {
   const model = wasm.call(3, [bytes]);
-  return model === NO_WASM ? parseZaeTs(bytes) : (model as MeshFile);
+  return model === NO_WASM ? parseZaeTs(bytes) : (flatWasmModel(model as MeshFile));
 }
 
 /**

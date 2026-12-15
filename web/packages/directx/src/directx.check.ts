@@ -10,6 +10,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { readDirectX } from "./read.ts";
 import type { MeshModel } from "@rodeo.build/format";
+import { faceCount, facesOf } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -18,12 +19,12 @@ function check(ok: boolean, what: string): void {
 }
 const near = (a: number, b: number, tol = 1e-5) => Math.abs(a - b) <= tol;
 const enc = (s: string) => new TextEncoder().encode(s);
-const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + p.faces.length, 0);
+const triCount = (r: MeshModel) => r.parts.reduce((a, p) => a + faceCount(p), 0);
 function bounds(r: MeshModel): [number, number][] {
   return [0, 1, 2].map((ax) => {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const p of r.parts) for (const f of p.faces) for (let i = ax; i < f.length; i += 3) {
+    for (const p of r.parts) for (const f of facesOf(p)) for (let i = ax; i < f.length; i += 3) {
       lo = Math.min(lo, f[i]!);
       hi = Math.max(hi, f[i]!);
     }
@@ -33,7 +34,7 @@ function bounds(r: MeshModel): [number, number][] {
 /** signed volume of a triangle soup: positive when the faces point outward (right-handed, counter-clockwise) */
 function volume(r: MeshModel): number {
   let v = 0;
-  for (const p of r.parts) for (const f of p.faces) {
+  for (const p of r.parts) for (const f of facesOf(p)) {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = f as number[] as [number, number, number, number, number, number, number, number, number];
     v += (ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx)) / 6;
   }
@@ -65,10 +66,10 @@ check(text.frame?.mm === 1000 && text.frame?.yUp === true, "text cube: frame { m
 
 // 2. handedness on a point: file (1, 2, 3) comes out (1, 2, -3); a Direct3D cube has outward faces (positive volume)
 const pt = readDirectX(enc("xof 0303txt 0032\nMesh {\n 3;\n1;2;3;,\n0;0;0;,\n0;1;0;;\n 1;\n 3;0,1,2;;\n}\n"), "pt");
-const f0 = pt.parts[0]!.faces[0]!;
+const f0 = facesOf(pt.parts[0]!)[0]!;
 check(near(f0[0]!, 1) && near(f0[1]!, 2) && near(f0[2]!, -3), `handedness: file point (1, 2, 3) comes out (1, 2, -3) (got ${f0.slice(0, 3).join(", ")})`);
 const onePoint = readDirectX(enc("xof 0303txt 0032\nMesh {\n 4;\n0;0;1;,\n1;0;0;,\n0;1;0;,\n0;0;0;;\n 1;\n 3;0,1,2;;\n}\n"), "zp");
-const zv = [onePoint.parts[0]!.faces[0]![2]!, onePoint.parts[0]!.faces[0]![5]!, onePoint.parts[0]!.faces[0]![8]!];
+const zv = [facesOf(onePoint.parts[0]!)[0]![2]!, facesOf(onePoint.parts[0]!)[0]![5]!, facesOf(onePoint.parts[0]!)[0]![8]!];
 check(zv.some((z) => near(z, -1)), `handedness: a file point with z=1 comes out at z=-1 (got ${zv.join(", ")})`);
 check(volume(text) > 0, `winding: Direct3D front faces (clockwise on screen, outward) keep their sense, volume ${volume(text).toFixed(3)} > 0`);
 

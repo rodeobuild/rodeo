@@ -10,7 +10,7 @@
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { extname, join } from "node:path";
-import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
+import { differ, HandedToTypeScript, NO_WASM, facesOf } from "@rodeo.build/format";
 import { loadOcct } from "@rodeo.build/brep";
 import type { MeshFile, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Model3D } from "@rodeo.build/vwx/scene3d";
@@ -214,11 +214,11 @@ function modelOfFile(file: MeshFile): Model3D {
   // the parts of the tree (a file's shapes are there when it has one), else its flat parts
   const all: { faces: number[][] }[] = [];
   const visit = (n: MeshTreeNode): void => {
-    all.push(...n.parts);
+    all.push(...n.parts.map((p) => ({ faces: facesOf(p) })));
     for (const g of n.groups) visit(g);
   };
   if (file.tree) visit(file.tree.top);
-  if (!all.length) all.push(...file.parts);
+  if (!all.length) all.push(...file.parts.map((p) => ({ faces: facesOf(p) })));
   const objects = all
     .filter((p) => p.faces.length)
     .map((p, i) => {

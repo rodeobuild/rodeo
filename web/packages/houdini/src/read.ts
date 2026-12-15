@@ -26,7 +26,7 @@
 // read from the file is never a reservation (lists grow as they are read, and a run of polygons or group members is kept
 // as runs, not one entry per primitive); corner totals are capped; sizes, widths and counts are whole numbers.
 
-import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt } from "@rodeo.build/format";
+import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt, facesOf, type MeshPartDraft, flatPart, flatFaces } from "@rodeo.build/format";
 import { gunzip } from "@rodeo.build/codecs";
 
 /** A value in the tree: a flat key-and-value list, an object map, a number list, a string, a boolean or null. */
@@ -1092,7 +1092,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
   for (const it of items) if (it.colour) colourKeys.add(keyOf(it.colour));
   const split = colourKeys.size <= 256;
   if (!split && colourKeys.size) warnings.push(`${colourKeys.size} colours in Cd are averaged into one colour per part`);
-  const parts = new Map<string, MeshPart & { n?: number; sum?: [number, number, number] }>();
+  const parts = new Map<string, MeshPartDraft & { n?: number; sum?: [number, number, number] }>();
   for (const it of items) {
     const key = split || !it.colour ? `${it.name}|${it.colour ? keyOf(it.colour) : ""}` : it.name;
     let part = parts.get(key);
@@ -1116,7 +1116,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
     if (part.sum && part.n) part.color = { r: part.sum[0] / part.n, g: part.sum[1] / part.n, b: part.sum[2] / part.n };
     delete part.sum;
     delete part.n;
-    out.push(part);
+    out.push(flatPart(part));
   }
 
   if (!lines.length && !loose.length) {
@@ -1134,7 +1134,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
     }
     return o;
   };
-  const turned = out.map((p) => ({ ...p, faces: p.faces.map(turn) }));
+  const turned = out.map((p) => ({ ...p, ...flatFaces(facesOf(p).map(turn)) }));
   const result: MeshModel = {
     parts: [],
     tree: { symbols: [], top: { parts: turned, groups: [], instances: [], ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turn(l.points) })) } : {}), ...(loose.length ? { points: loose.map((q) => ({ at: turn(q.at), ...(q.tag ? { tag: q.tag } : {}) })) } : {}) } },

@@ -21,6 +21,7 @@ import type { NewShape } from "@rodeo.build/vwx/types";
 import type { MeshFile, MeshTreeGroup } from "@rodeo.build/vwx/meshFile";
 import type { MeshLine, MeshPart } from "@rodeo.build/format";
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
+import { facesOf, flatFaces } from "@rodeo.build/format";
 
 type Shapes = NonNullable<MeshFile["shapes"]>;
 
@@ -585,7 +586,7 @@ export function parseLandXml(text: string): MeshFile {
       if (corners === 3) faces.push([...at(pts[0]), ...at(pts[1]), ...at(pts[2])]);
       else faces.push([...at(pts[0]), ...at(pts[1]), ...at(pts[2]), ...at(pts[0]), ...at(pts[2]), ...at(pts[3])]);
     }
-    if (faces.length) parts.push({ name, faces, tag: "Surface" });
+    if (faces.length) parts.push({ name, ...flatFaces(faces), tag: "Surface" });
     else warnings.push(`surface ${name} has no faces`);
   });
 
@@ -812,7 +813,7 @@ export function parseLandXml(text: string): MeshFile {
   };
   const profileAll: MeshLine[] = [];
   for (const ls of profileLines.values()) for (const l of ls) profileAll.push(l);
-  for (const p of parts) for (const f of p.faces) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
+  for (const p of parts) for (const f of facesOf(p)) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
   for (const l of lines.concat(profileAll)) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of points) see(p.at[0], p.at[1]);
   for (const s of shapes) for (const q of shapeEnds(s.shape)) see(q.x / k, q.y / k);

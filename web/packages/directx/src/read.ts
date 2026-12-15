@@ -25,7 +25,7 @@
 // `frame` is then { mm: 1000, yUp: true }: the .x format has no unit, so metres are assumed, as LightWave's are.
 // Texture coordinates are DirectX's (v down from the top); each is written as 1 - v, up from the lower left.
 
-import { baseKey, triangulate, type MeshModel, type MeshPart, type MeshTexture, type Point3 as Pt } from "@rodeo.build/format";
+import { baseKey, triangulate, type MeshModel, type MeshPart, type MeshTexture, type Point3 as Pt, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import { pictureOf } from "@rodeo.build/codecs";
 
 type Tok = { k: "name" | "str" | "num" | "sym"; v: string | number };
@@ -311,7 +311,7 @@ export function readDirectX(bytes: Uint8Array, name: string, files?: ReadonlyMap
         else if (k.type === "ref") matNodes.push(materials.get(k.name));
       }
     }
-    const buckets = new Map<number, MeshPart>();
+    const buckets = new Map<number, MeshPartDraft>();
     faces.forEach((idx, f) => {
       const mi = faceMat.length === faces.length ? faceMat[f]! : faceMat.length === 1 ? faceMat[0]! : 0;
       let part = buckets.get(mi);
@@ -350,7 +350,7 @@ export function readDirectX(bytes: Uint8Array, name: string, files?: ReadonlyMap
         }
       }
     });
-    for (const part of buckets.values()) if (part.faces.length) parts.push(part);
+    for (const part of buckets.values()) if (part.faces.length) parts.push(flatPart(part));
   };
 
   const SKIP_KEY: Record<string, string> = { AnimationSet: "animation set", Animation: "animation", SkinWeights: "skin weights" };
