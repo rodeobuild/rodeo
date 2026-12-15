@@ -117,20 +117,8 @@ async function revitModel(file: string): Promise<BuildingModel> {
 async function one(mode: string, arg: string): Promise<void> {
   const model = mode === "revit" ? await revitModel(arg) : synthModel(Number(arg));
   // every random source seeded (the GUIDs too): the same bytes every run
+  // (space ids too: seedImportRandom seeds randomUUID from the same bytes)
   seedImportRandom(1);
-  // (space ids come from randomUUID, which seedImportRandom leaves alone: drawn from the same seeded bytes)
-  const bytesOf = (n: number): Uint8Array => crypto.getRandomValues(new Uint8Array(n));
-  Object.defineProperty(globalThis.crypto, "randomUUID", {
-    configurable: true,
-    writable: true,
-    value: (): string => {
-      const b = bytesOf(16);
-      b[6] = (b[6]! & 0x0f) | 0x40;
-      b[8] = (b[8]! & 0x3f) | 0x80;
-      const h = [...b].map((x) => x.toString(16).padStart(2, "0")).join("");
-      return `${h.slice(0, 8)}-${h.slice(8, 12)}-${h.slice(12, 16)}-${h.slice(16, 20)}-${h.slice(20)}`;
-    },
-  });
   const s = openVwx(blankDrawing(model.units));
   const blank = sha(s.doc.toBytes());
 
