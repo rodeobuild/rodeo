@@ -26,7 +26,7 @@
 import { decompress } from "fzstd";
 import { inflate } from "@rodeo.build/codecs";
 import { treeTop, type MeshFile } from "@rodeo.build/vwx/meshFile";
-import { type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshView } from "@rodeo.build/format";
+import { flatPart, type MeshLight, type MeshLine, type MeshPart, type MeshPartDraft, type MeshTexture, type MeshView } from "@rodeo.build/format";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 import { bevelReversed, curveProfileSegments, fillFaces, PROF_SAMPLE_EVEN_LENGTHS, PROF_SAMPLE_STRAIGHT_EDGES, solidSweep, type BevelFill, type ProfilePoint } from "./blendBevel.ts";
 
@@ -257,7 +257,7 @@ interface ColourLayer {
 
 interface Item {
   holder: string;
-  parts: MeshPart[];
+  parts: MeshPartDraft[];
 }
 
 /** Reads a .blend file into mesh parts; throws a short clause for what it can't read. */
@@ -433,7 +433,7 @@ class Reader {
     for (const it of items) {
       for (const p of it.parts) {
         if (holders.size > 1 && it.holder) p.group = it.holder;
-        parts.push(p);
+        parts.push(flatPart(p));
       }
     }
     const frame = { mm: this.mmPerUnit(), yUp: false };
@@ -948,7 +948,7 @@ class Reader {
 
     const slots = this.slots(ob, me);
     const name = this.nameOf(ob);
-    const byKey = new Map<string, MeshPart>();
+    const byKey = new Map<string, MeshPartDraft>();
     // the mesh's UV map is read once, and only when a slot's picture needs it
     let uv: Float64Array | null | undefined;
     const uvMap = (): Float64Array | null => {
@@ -1135,7 +1135,7 @@ class Reader {
    * coloured by the material's base colour (or by the face colour `colour` a colour attribute gives), with its
    * see-through share when the file gives one.
    */
-  private partOf(name: string, key: bigint, uvMap: () => Float64Array | null, colour?: RGB | null): MeshPart {
+  private partOf(name: string, key: bigint, uvMap: () => Float64Array | null, colour?: RGB | null): MeshPartDraft {
     const surf = this.surfaceOf(key);
     const texture = surf.image !== undefined ? this.textureOf(surf.image) : -1;
     const textured = texture >= 0 && uvMap() !== null;
