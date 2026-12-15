@@ -13,7 +13,8 @@
 //!                                    start where it is before any applies) with the added records' lengths and bytes; drops
 //!                                    the worksheet context kept by set_live, which indexes the old records
 //!   706 digest [id]                 -> Uint32Array: each record's byte length then its CRC-32, in record order
-//! 704 to 706 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 707 to 719 are free.
+//! 707 writeHeld [id, header] -> the .vwx bytes of the held drawing, its records written from the module's copy (write_held_op)
+//! 704 to 707 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 708 to 719 are free.
 //!
 //! Each held drawing keeps its tree and Doc (model_doc.rs's with_doc builds them on first use; DocCache below) until its
 //! records change: a splice, a close, a newer open dropping it, or an open under its id drops them with it.
@@ -48,22 +49,46 @@ const OWNER_HI_AT: usize = 0x2a;
 enum Store {
     /// a file's decompressed record stream (ops 700 on): one buffer, and where each record starts and ends in it
     Stream { raw: Vec<u8>, starts: Vec<usize>, ends: Vec<usize> },
-    /// the Model's records (ops 704 on, the mirror): one buffer per record, changed by splices
-    Records(Vec<Vec<u8>>),
+    /// the Model's records (ops 704 on, the mirror): the bytes the caller sent, kept as they came in one buffer (`arena`),
+    /// each record a range of it until a splice puts a record in, which is then its own bytes. A record a splice takes
+    /// out keeps its place in the arena (it is never freed until the mirror is), so the arena is never reallocated.
+    Records { arena: Vec<u8>, recs: Vec<Piece> },
+}
+
+/// One of a mirror's records: its range in the arena, or bytes of its own (a record a splice put in).
+enum Piece {
+    Arena(usize, usize),
+    Own(Vec<u8>),
+}
+
+impl Piece {
+    fn bytes<'a>(&'a self, arena: &'a [u8]) -> &'a [u8] {
+        match self {
+            Piece::Arena(s, e) => &arena[*s..*e],
+            Piece::Own(v) => v,
+        }
+    }
+
+    fn len(&self) -> usize {
+        match self {
+            Piece::Arena(s, e) => e - s,
+            Piece::Own(v) => v.len(),
+        }
+    }
 }
 
 impl Store {
     fn len(&self) -> usize {
         match self {
             Store::Stream { starts, .. } => starts.len(),
-            Store::Records(r) => r.len(),
+            Store::Records { recs, .. } => recs.len(),
         }
     }
 
     fn rec(&self, i: usize) -> &[u8] {
         match self {
             Store::Stream { raw, starts, ends } => &raw[starts[i]..ends[i]],
-            Store::Records(r) => &r[i],
+            Store::Records { arena, recs } => recs[i].bytes(arena),
         }
     }
 }
@@ -100,7 +125,7 @@ struct Retired {
     /// never read: kept only to be dropped
     #[allow(dead_code)]
     doc: Box<Result<DocCache, String>>,
-    records: Vec<Vec<u8>>,
+    records: Vec<Piece>,
     bytes: usize,
 }
 
@@ -272,6 +297,10 @@ fn keep(held: Held) {
 
 /// Reads a list of whole numbers (a typed array or a plain number list) as counts: each a non-negative integer below 2^32.
 fn counts_of(v: &Value, what: &str) -> Result<Vec<u64>, String> {
+    // a Uint32Array's entries are counts already (no list of numbers in between)
+    if let Value::U32s(a) = v {
+        return Ok(a.iter().map(|&n| n as u64).collect());
+    }
     let Some(ns) = v.nums() else {
         return Err(to_typescript(&format!("{what} is not a list of numbers")));
     };
@@ -300,14 +329,46 @@ fn records_of(lengths: &[u64], bytes: &[u8]) -> Result<Vec<Vec<u8>>, String> {
     Ok(out)
 }
 
-/// Operation 704: holds the Model's records under `id` (input [id, lengths, bytes]); answers their count.
-pub fn open_records_op(input: &Value) -> Result<Value, String> {
-    let id = id_of(input.at(0))?;
-    let lengths = counts_of(input.at(1), "the record lengths")?;
-    let bytes = input.at(2).as_bytes().ok_or_else(|| to_typescript("the records' bytes are not bytes"))?;
-    let recs = records_of(&lengths, bytes)?;
+/// The arena ranges of records of the given lengths over `len` bytes (in order; the lengths must add up to all of them):
+/// the same checks as records_of, with no copy.
+fn ranges_of(lengths: &[u64], len: usize) -> Result<Vec<Piece>, String> {
+    let mut out = Vec::with_capacity(lengths.len());
+    let mut at = 0usize;
+    for &l in lengths {
+        let end = at.checked_add(l as usize).filter(|&e| e <= len).ok_or_else(|| to_typescript("the records' lengths are longer than their bytes"))?;
+        out.push(Piece::Arena(at, end));
+        at = end;
+    }
+    if at != len {
+        return Err(to_typescript("the records' bytes are longer than their lengths"));
+    }
+    Ok(out)
+}
+
+/// An argument of a held operation by value (the input's items, taken in place: a missing one reads as undefined).
+fn take_arg(items: &mut [Value], i: usize) -> Value {
+    match items.get_mut(i) {
+        Some(v) => std::mem::replace(v, Value::Undefined),
+        None => Value::Undefined,
+    }
+}
+
+/// Operation 704: holds the Model's records under `id` (input [id, lengths, bytes]); answers their count. The bytes are
+/// kept as they were sent (no copy of them per record): the arena the records are ranges of.
+pub fn open_records_op(input: Value) -> Result<Value, String> {
+    let mut items = match input {
+        Value::Arr(v) => v,
+        _ => Vec::new(),
+    };
+    let id = id_of(items.first().unwrap_or(&Value::Undefined))?;
+    let lengths = counts_of(items.get(1).unwrap_or(&Value::Undefined), "the record lengths")?;
+    let arena = match take_arg(&mut items, 2) {
+        Value::Bytes(b) => b,
+        v => v.as_bytes().ok_or_else(|| to_typescript("the records' bytes are not bytes"))?.to_vec(),
+    };
+    let recs = ranges_of(&lengths, arena.len())?;
     let n = recs.len();
-    keep(Held { id, used: tick(), store: Store::Records(recs), parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
+    keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
     Ok(Value::Num(n as f64))
 }
 
@@ -343,7 +404,7 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
             Some(Ok(cache)) => crate::model_index::take_index(&cache.doc),
             _ => None,
         };
-        let Store::Records(recs) = &mut e.store else {
+        let Store::Records { arena, recs } = &mut e.store else {
             return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
         };
         let n = recs.len();
@@ -356,7 +417,7 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
             end = stop;
         }
         // a symbol definition or worksheet taken out: the index reads those from outside the layer, so it is built whole
-        let dirty = runs.iter().any(|&(start, del, _)| recs[start..start + del].iter().any(|r| matches!(r.get(crate::model_tree::TYPE_AT), Some(&16) | Some(&18))));
+        let dirty = runs.iter().any(|&(start, del, _)| recs[start..start + del].iter().any(|r| matches!(r.bytes(arena).get(crate::model_tree::TYPE_AT), Some(&16) | Some(&18))));
         e.prior = match kept {
             Some(Ok(built)) => Some(crate::model_index::Prior::of(built, &runs, dirty)),
             Some(Err(prior)) => Some(prior.after(&runs, dirty)),
@@ -364,12 +425,12 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
         };
         // the added records in order, one group per splice; applied from the last splice back, so each start is as the
         // Model has it (the splices are where the records are before any applies)
-        let mut groups: Vec<Vec<Vec<u8>>> = Vec::with_capacity(runs.len());
+        let mut groups: Vec<Vec<Piece>> = Vec::with_capacity(runs.len());
         let mut next = added.into_iter();
         for &(_, _, add) in &runs {
-            groups.push(next.by_ref().take(add).collect());
+            groups.push(next.by_ref().take(add).map(Piece::Own).collect());
         }
-        let mut removed: Vec<Vec<u8>> = Vec::new();
+        let mut removed: Vec<Piece> = Vec::new();
         for (&(start, del, _), group) in runs.iter().zip(groups).rev() {
             removed.extend(recs.splice(start..start + del, group));
         }
@@ -405,6 +466,36 @@ pub fn digest_op(input: &Value) -> Result<Value, String> {
             out.push(crc32(d));
         }
         Ok(Value::U32s(out))
+    })
+}
+
+/// Operation 707 writeHeld [heldId, header] -> the .vwx file of the drawing held under `id`: `header` and the records joined
+/// as joinRecords joins them (each record's first eight bytes its length, a little-endian u64), written by container.rs's
+/// write_container_with. The same bytes as writeContainer(header, joinRecords(recs)) in the TypeScript, with the records
+/// not crossing: they are already in the module (the mirror). The length is written into the stream, not the held record:
+/// each record's eight bytes of length, then the rest of its bytes, fed to the writer one record at a time, so the
+/// joined stream is never made (its 134 MB Vec on omar's Revit import was the save's largest allocation).
+/// A record shorter than eight bytes is the TypeScript's (its DataView write throws there), and so is a header too short.
+pub fn write_held_op(input: &Value) -> Result<Value, String> {
+    let header = input.at(1).as_bytes().ok_or_else(|| "the header is not bytes".to_string())?;
+    with_held(input, |h| {
+        let n = h.store.len();
+        let mut total = 0usize;
+        for i in 0..n {
+            let d = h.store.rec(i);
+            if d.len() < 8 {
+                return Err(to_typescript("a record shorter than its length is the TypeScript's to refuse"));
+            }
+            total += d.len();
+        }
+        crate::container::write_container_with(header, total, |put| {
+            for i in 0..n {
+                let d = h.store.rec(i);
+                put(&(d.len() as u64).to_le_bytes());
+                put(&d[8..]);
+            }
+        })
+        .map(Value::Bytes)
     })
 }
 
@@ -468,16 +559,17 @@ pub fn drawable_indexes_op(input: &Value) -> Result<Value, String> {
     with_held(input, |h| Ok(Value::U32s(h.drawable().to_vec())))
 }
 
-/// The module's operations 700 to 706 (lib.rs dispatches 700 to 719 here; 707 to 719 are free).
-pub fn call(op: u32, input: &Value) -> Result<Value, String> {
+/// The module's operations 700 to 707 (lib.rs dispatches 700 to 719 here; 708 to 719 are free).
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
-        700 => open_op(input),
-        701 => close_op(input),
-        702 => decode_shapes_op(input),
-        703 => drawable_indexes_op(input),
+        700 => open_op(&input),
+        701 => close_op(&input),
+        702 => decode_shapes_op(&input),
+        703 => drawable_indexes_op(&input),
         704 => open_records_op(input),
-        705 => apply_splices_op(input),
-        706 => digest_op(input),
+        705 => apply_splices_op(&input),
+        706 => digest_op(&input),
+        707 => write_held_op(&input),
         _ => Err(format!("no held-drawing operation {op}")),
     }
 }

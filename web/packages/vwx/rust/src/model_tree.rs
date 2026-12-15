@@ -34,10 +34,13 @@ const DRAWN: [u32; 10] = [2, 3, 5, 6, 10, 11, 14, 15, 21, 86];
 pub const SOLIDS: [u32; 7] = [24, 25, 34, 38, 40, 84, 113];
 const GROUP: u32 = 11;
 
-/// Each record's holder and each record's children in stream order, as buildTree hangs them (records.ts).
+/// Each record's holder and each record's children in stream order, as buildTree hangs them (records.ts). The children
+/// are one flat list with each record's run in it (`start` has one more entry than there are records), so a drawing of
+/// many records holds two lists, not a list for each record.
 pub struct Links {
     pub parent: Vec<Option<usize>>,
-    pub kids: Vec<Vec<usize>>,
+    start: Vec<usize>,
+    flat: Vec<usize>,
 }
 
 impl Links {
@@ -46,7 +49,7 @@ impl Links {
     pub fn new(parents: &[i32]) -> R<Links> {
         let n = parents.len();
         let mut parent = Vec::with_capacity(n);
-        let mut kids: Vec<Vec<usize>> = vec![Vec::new(); n];
+        let mut count = vec![0usize; n];
         for (i, &p) in parents.iter().enumerate() {
             if p < 0 {
                 parent.push(None);
@@ -57,9 +60,30 @@ impl Links {
                 return Err("a holder that is not an earlier record".to_string());
             }
             parent.push(Some(p));
-            kids[p].push(i);
+            count[p] += 1;
         }
-        Ok(Links { parent, kids })
+        // each record's run starts where the one before it ends; the children fill their runs in record order
+        let mut start = Vec::with_capacity(n + 1);
+        let mut at = 0usize;
+        for &c in &count {
+            start.push(at);
+            at += c;
+        }
+        start.push(at);
+        let mut flat = vec![0usize; at];
+        let mut fill = start.clone();
+        for (i, p) in parent.iter().enumerate() {
+            if let Some(p) = *p {
+                flat[fill[p]] = i;
+                fill[p] += 1;
+            }
+        }
+        Ok(Links { parent, start, flat })
+    }
+
+    /// The children of record `i`, in stream order.
+    pub fn kids(&self, i: usize) -> &[usize] {
+        &self.flat[self.start[i]..self.start[i + 1]]
     }
 }
 
@@ -139,7 +163,7 @@ impl<'a, 'l> Tree<'a, 'l> {
 
     /// Rec.children, in order
     pub fn children(&self, i: usize) -> &[usize] {
-        &self.links.kids[i]
+        self.links.kids(i)
     }
 
     /// The geometry.rs Rec for record `i`: its children to `kids` levels, and its holders to `ups` levels (each holder

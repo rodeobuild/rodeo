@@ -751,6 +751,8 @@ const BUILD_KEPT_OP = 941;
 const RECALC_WORKSHEETS_OP = 1093;
 /** pdf_write/gather.rs's exportPdf operation (the pdf package's exportPdf on a held drawing). */
 const EXPORT_PDF_OP = 1113;
+/** held_doc.rs's writeHeld (707): the .vwx file of a held drawing, written from the module's copy of its records */
+const WRITE_HELD_OP = 707;
 /** svg_held.rs's exportSvgParts operation (the svg package's exportSvgParts on a held drawing). */
 const EXPORT_SVG_OP = 1114;
 /** dxf_held.rs's exportDxfParts operation (the dxf package's exportDxfParts on a held drawing, phase 1). */
@@ -1691,6 +1693,13 @@ export class Model implements VwxDocument {
 
   toBytes(): Uint8Array {
     if (this.holdsParts()) throw new Error("this drawing is too large to write out at once: parts of it are still in its file");
+    // the module's copy of the records writes the file itself when it is in step with them (built from the records as they
+    // are: no change since the last rebuild): the records don't cross (held_doc.rs's write_held_op, the same bytes)
+    const held = this.mirror;
+    if (held && this.builtFrom === this.dataList) {
+      const out = wasm.call(WRITE_HELD_OP, [held.id, this.header]);
+      if (out !== NO_WASM) return out as Uint8Array;
+    }
     return writeContainer(this.header, joinRecords(this.recs));
   }
 

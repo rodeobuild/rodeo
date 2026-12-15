@@ -146,9 +146,28 @@ pub fn bound(len: usize, start: usize) -> usize {
 
 /// compress: one raw Snappy block for `data` (greedy matcher, 4-byte hash, 64 KiB window), as snappy.ts writes it.
 pub fn compress(data: &[u8]) -> Vec<u8> {
-    let n = data.len();
-    let mut out: Vec<u8> = Vec::with_capacity(n / 2 + 64);
+    let mut out: Vec<u8> = Vec::with_capacity(data.len() / 4 + 64);
+    compress_into(data, &mut out);
+    out
+}
 
+fn read_u32(data: &[u8], p: usize) -> u32 {
+    u32::from_le_bytes([data[p], data[p + 1], data[p + 2], data[p + 3]])
+}
+
+fn read_u64(data: &[u8], p: usize) -> u64 {
+    let b: [u8; 8] = data[p..p + 8].try_into().unwrap();
+    u64::from_le_bytes(b)
+}
+
+/// compress_into: `data`'s block appended to `out`, step for step snappy.ts's compress. Every position from 0 to n - 4
+/// is looked up in the table (the last position that had the same hash, stored as position + 1 in an i32, as the
+/// TypeScript's Int32Array stores it); a candidate within 64 KiB whose 4 bytes are equal starts a copy, extended while
+/// the bytes go on matching. The 4-byte compare is one u32 equality, and the extension reads 8 bytes a step: the xor
+/// of two words has its lowest set bit in the first byte that differs (little-endian), so it stops where the byte loop
+/// would. The same matches come out, so the same bytes.
+pub fn compress_into(data: &[u8], out: &mut Vec<u8>) {
+    let n = data.len();
     let mut v = n as u64;
     while v >= 0x80 {
         out.push(((v % 0x80) as u8) | 0x80);
@@ -156,31 +175,37 @@ pub fn compress(data: &[u8]) -> Vec<u8> {
     }
     out.push(v as u8);
 
-    let mut table = vec![0i32; 1 << 16]; // stores position + 1; 0 = empty
-    let limit = n as i64 - 4;
+    // stores position + 1; 0 = empty (a fixed array, so the hash indexes it with no check)
+    let mut table: Box<[i32; 1 << 16]> = vec![0i32; 1 << 16].into_boxed_slice().try_into().unwrap();
     let mut lit = 0usize;
-    let mut i: usize = 0;
-    while (i as i64) <= limit {
-        let word = (data[i] as u32 | ((data[i + 1] as u32) << 8) | ((data[i + 2] as u32) << 16) | ((data[i + 3] as u32) << 24)) as i32;
-        let h = (word.wrapping_mul(0x1e35a7bdu32 as i32) as u32 >> 16) as usize;
+    let mut i = 0usize;
+    while i + 4 <= n {
+        let word = read_u32(data, i);
+        let h = (word.wrapping_mul(0x1e35a7bd) >> 16) as usize;
         let cand = table[h] as i64 - 1;
-        table[h] = i as i32 + 1;
-        let matched = cand >= 0
-            && (i as i64 - cand) <= 0xffff
-            && data[cand as usize] == data[i]
-            && data[cand as usize + 1] == data[i + 1]
-            && data[cand as usize + 2] == data[i + 2]
-            && data[cand as usize + 3] == data[i + 3];
-        if matched {
+        table[h] = (i as i32).wrapping_add(1);
+        if cand >= 0 && (i as i64 - cand) <= 0xffff && read_u32(data, cand as usize) == word {
             let cand = cand as usize;
             let mut j = 4usize;
-            while i + j < n && data[cand + j] == data[i + j] {
-                j += 1;
+            let mut mismatch = false;
+            while i + j + 8 <= n {
+                let x = read_u64(data, cand + j) ^ read_u64(data, i + j);
+                if x != 0 {
+                    j += (x.trailing_zeros() / 8) as usize;
+                    mismatch = true;
+                    break;
+                }
+                j += 8;
+            }
+            if !mismatch {
+                while i + j < n && data[cand + j] == data[i + j] {
+                    j += 1;
+                }
             }
             if lit < i {
-                emit_literal(&mut out, data, lit, i);
+                emit_literal(out, data, lit, i);
             }
-            emit_copy(&mut out, i - cand, j);
+            emit_copy(out, i - cand, j);
             i += j;
             lit = i;
         } else {
@@ -188,9 +213,8 @@ pub fn compress(data: &[u8]) -> Vec<u8> {
         }
     }
     if lit < n {
-        emit_literal(&mut out, data, lit, n);
+        emit_literal(out, data, lit, n);
     }
-    out
 }
 
 fn emit_literal(out: &mut Vec<u8>, data: &[u8], start: usize, end: usize) {

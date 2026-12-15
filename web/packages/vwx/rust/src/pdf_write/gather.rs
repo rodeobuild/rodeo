@@ -21,7 +21,7 @@
 //! which is the object hold leaves it with. Each picture is numbered by the object that draws it.
 
 use std::cell::{OnceCell, RefCell};
-use std::collections::HashMap;
+use crate::fast_map::FxHashMap;
 use std::rc::Rc;
 
 use rodeo_format::wasm::to_typescript;
@@ -117,9 +117,9 @@ pub(crate) struct Listed<'v> {
     pub(crate) objects: &'v [Value],
     /// the list's place in the index (its layer's)
     k: usize,
-    by_id: OnceCell<HashMap<&'v str, usize>>,
+    by_id: OnceCell<FxHashMap<&'v str, usize>>,
     /// children by parent id, in list order (holes.ts childrenByParent)
-    kids: OnceCell<HashMap<&'v str, Vec<usize>>>,
+    kids: OnceCell<FxHashMap<&'v str, Vec<usize>>>,
 }
 
 impl<'v> Listed<'v> {
@@ -131,9 +131,9 @@ impl<'v> Listed<'v> {
         Ok(Listed { objects, k, by_id: OnceCell::new(), kids: OnceCell::new() })
     }
 
-    fn by_id(&self) -> &HashMap<&'v str, usize> {
+    fn by_id(&self) -> &FxHashMap<&'v str, usize> {
         self.by_id.get_or_init(|| {
-            let mut out = HashMap::with_capacity(self.objects.len());
+            let mut out = FxHashMap::with_capacity_and_hasher(self.objects.len(), Default::default());
             for (k, o) in self.objects.iter().enumerate() {
                 if let Some(id) = str_of(o.get("id")) {
                     // Model.object keeps the last object listed under an id
@@ -147,7 +147,7 @@ impl<'v> Listed<'v> {
     pub(crate) fn kids(&self, id: &str) -> Option<&Vec<usize>> {
         self.kids
             .get_or_init(|| {
-                let mut out: HashMap<&str, Vec<usize>> = HashMap::new();
+                let mut out: FxHashMap<&str, Vec<usize>> = FxHashMap::default();
                 for (k, o) in self.objects.iter().enumerate() {
                     if let Some(p) = str_of(o.get("parentId")) {
                         out.entry(p).or_default().push(k);
@@ -169,14 +169,14 @@ impl<'v> Listed<'v> {
 /// from (DocMemo.object_ids), so each export of a drawing whose index is kept doesn't hash every object's id again.
 pub struct ObjectIds {
     index: Rc<Vec<R<Vec<Value>>>>,
-    at: HashMap<String, (u32, u32)>,
+    at: FxHashMap<String, (u32, u32)>,
     /// each layer's children by parent id, in list order (holes.ts childrenByParent), made the first time one is asked
-    kids: Vec<OnceCell<HashMap<String, Vec<u32>>>>,
+    kids: Vec<OnceCell<FxHashMap<String, Vec<u32>>>>,
 }
 
 impl ObjectIds {
     fn of(index: &Rc<Vec<R<Vec<Value>>>>) -> ObjectIds {
-        let mut at = HashMap::new();
+        let mut at = FxHashMap::default();
         for (k, list) in index.iter().enumerate() {
             let Ok(objects) = list else { continue };
             for (j, o) in objects.iter().enumerate() {
@@ -218,7 +218,7 @@ impl<'v> Drawing<'v> {
     pub(crate) fn kids(&self, listed: &Listed, id: &str) -> Option<Vec<usize>> {
         let ids = self.ids();
         let map = ids.kids.get(listed.k)?.get_or_init(|| {
-            let mut out: HashMap<String, Vec<u32>> = HashMap::new();
+            let mut out: FxHashMap<String, Vec<u32>> = FxHashMap::default();
             for (k, o) in listed.objects.iter().enumerate() {
                 if let Some(p) = str_of(o.get("parentId")) {
                     out.entry(p.to_string()).or_default().push(k as u32);
@@ -444,7 +444,7 @@ pub(crate) fn shadow_of(obj: &Value, listed: &Listed, numbers: &mut Numbers) -> 
 
 /// Numbers standing for objects (by their address in the index's lists, which live for the whole call).
 #[derive(Default)]
-pub(crate) struct Numbers(HashMap<usize, u64>);
+pub(crate) struct Numbers(FxHashMap<usize, u64>);
 
 impl Numbers {
     pub(crate) fn of(&mut self, v: &Value) -> u64 {
@@ -574,7 +574,7 @@ fn plan_items(obj: &Value, m: Option<&Affine>, crop: &Option<Clip>, grayed: bool
 }
 
 /// The visibility of a class index in the drawing's classes (ClassInfo.visibility), None when there is no such class.
-pub(crate) fn class_vis<'c>(classes: &'c HashMap<u64, String>, k: f64) -> Option<&'c str> {
+pub(crate) fn class_vis<'c>(classes: &'c FxHashMap<u64, String>, k: f64) -> Option<&'c str> {
     classes.get(&js::map_key(k)).map(|s| s.as_str())
 }
 
@@ -650,7 +650,7 @@ fn item_of(
 
 /// collect(doc, layer, classes, includeHidden): a layer's items, design-layer viewports' drawings first, and the
 /// union of their bounds.
-fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, classes: &HashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<(Vec<Item>, Option<BBox>)> {
+fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, classes: &FxHashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<(Vec<Item>, Option<BBox>)> {
     let mut items: Vec<Item> = Vec::new();
     let mut boxes: Vec<BBox> = Vec::new();
     let per_inch = MM_PER_INCH * paper_scale(layer);
@@ -837,7 +837,7 @@ fn opts_of(v: &Value) -> R<Opts> {
 }
 
 /// viewSpec(doc, view, classes, includeHidden): a saved view's layers as its classes show them, a ghosted layer grayed.
-fn view_spec(drawing: &Drawing, views: &mut Views, units: &str, layers: &[Value], view: &Value, classes: &HashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<PageSpec> {
+fn view_spec(drawing: &Drawing, views: &mut Views, units: &str, layers: &[Value], view: &Value, classes: &FxHashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<PageSpec> {
     let b = bbox(view.get("box"));
     let scale = num(view.get("scale"));
     if !is_finite_box(&b) || !(b.x1 > b.x0 && b.y1 > b.y0) {
@@ -879,9 +879,9 @@ fn layer_lists(doc: &Doc) -> R<Rc<(Vec<Value>, Vec<Value>)>> {
 }
 
 /// The visibility of each class, by index (a class without one is not listed, as the drawing's looks read it).
-fn visibility_classes(doc: &Doc) -> R<HashMap<u64, String>> {
+fn visibility_classes(doc: &Doc) -> R<FxHashMap<u64, String>> {
     let lists = layer_lists(doc)?;
-    let mut classes: HashMap<u64, String> = HashMap::new();
+    let mut classes: FxHashMap<u64, String> = FxHashMap::default();
     for c in &lists.1 {
         if let Some(v) = str_of(c.get("visibility")) {
             classes.insert(js::map_key(num(c.get("index"))), v.to_string());
@@ -914,7 +914,7 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
         .map(|(i, stops)| (*i as f64, stops.iter().map(|s| Stop { at: s.at, color: s.color.clone(), midpoint: s.midpoint }).collect()))
         .collect();
     let mut colors: Vec<(f64, String)> = Vec::new();
-    let mut seen: HashMap<u64, ()> = HashMap::new();
+    let mut seen: FxHashMap<u64, ()> = FxHashMap::default();
     let mut used = |i: f64, colors: &mut Vec<(f64, String)>| {
         if seen.insert(js::map_key(i), ()).is_none() {
             colors.push((i, doc.color(i)));
@@ -961,7 +961,7 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
     })
 }
 
-fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], classes: &HashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
+fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], classes: &FxHashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
     // pickLayers first, as gatherPages runs it before any object is read: an unknown id throws whatever the layers hold
     let picked = pick_layers(layers, opts.layer_ids.as_deref())?;
     let drawing = drawing_of(doc, index)?;
