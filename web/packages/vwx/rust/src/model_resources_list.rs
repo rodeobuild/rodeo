@@ -18,6 +18,10 @@
 //!  1112 resourceCount(id)     -> number: the list built in the module and not crossed (what a Rust caller pays)
 //!  1111 collate(pairs)         -> number[]: Math.sign(a.localeCompare(b)) for each [a, b], or handed over when a string
 //!                                 is not printable ASCII (the check's probe of the table)
+//!  1121 resourcesInRecordOrder(id) -> ResourceInfo[]: 1110's list before its sort, in record order. For a drawing whose
+//!                                 names are not printable ASCII: the TypeScript sorts them with localeCompare itself
+//!  1122 formatDefs(id)         -> [number[], FormatDef[]]: readFormat of each held record format with a name index, in
+//!                                 record order (a later record of one index wins, as the TypeScript's Map.set)
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -55,6 +59,8 @@ const KINDS: [(u32, &str); 15] = [
 ];
 const NAME_INDEX_AT: usize = 0x1a;
 const PREVIEW: u32 = 119;
+/// RECORD_FORMAT (47): a record type, not the offset RECORD_FORMAT above
+const FORMAT_RECORD_TYPE: u32 = 47;
 /// a texture shader's settings: a data record (48), its format's name index at RECORD_FORMAT
 const RECORD: u32 = 48;
 const RECORD_FORMAT: usize = 0x50;
@@ -372,7 +378,16 @@ pub fn resources_for_dxf<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
     resources_of(doc, false)
 }
 
+/// The resources before their sort (1121): the TypeScript sorts them itself, so no collation is checked or needed here.
+pub fn resources_in_record_order<'a>(doc: &Doc<'a, '_>) -> R<Vec<Resource<'a>>> {
+    resources_of_sorted(doc, true, false)
+}
+
 fn resources_of<'a>(doc: &Doc<'a, '_>, read_tiles: bool) -> R<Vec<Resource<'a>>> {
+    resources_of_sorted(doc, read_tiles, true)
+}
+
+fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) -> R<Vec<Resource<'a>>> {
     let t = &doc.tree;
     let mut items: Vec<Resource<'a>> = Vec::new();
     for i in 0..t.data.len() {
@@ -411,7 +426,8 @@ fn resources_of<'a>(doc: &Doc<'a, '_>, read_tiles: bool) -> R<Vec<Resource<'a>>>
             "record-format" if is_shader_format(doc, i, &name) => Reading::ShaderFormat,
             "hatch" => read_hatch(d)?.map_or(Reading::None, Reading::Hatch),
             "tile" => {
-                if read_tiles && tile_present(t, i)? {
+                // in record order (1121) a tile is left without its shapes: the TypeScript reads them (withTiles)
+                if sorted && read_tiles && tile_present(t, i)? {
                     return Err(to_typescript("a tile whose motif reads (tileFill is not ported)"));
                 }
                 Reading::None
@@ -430,6 +446,9 @@ fn resources_of<'a>(doc: &Doc<'a, '_>, read_tiles: bool) -> R<Vec<Resource<'a>>>
             _ => Reading::None,
         };
         items.push(Resource { index, kind, name, folder, preview, preview_sizes, reading });
+    }
+    if !sorted {
+        return Ok(items);
     }
     // Equal strings compare equal whatever the collation, so a folder or name the table doesn't cover needs it only when
     // the sort meets it beside a different one: a kind with two folders, or a folder of a kind with two names.
@@ -508,9 +527,38 @@ pub(crate) fn hatches_and_gradients(doc: &Doc) -> R<(Vec<(u32, Hatch)>, Vec<(u32
     Ok((hatches, gradients))
 }
 
-/// The module's operations 1110 to 1112.
+/// readFormat over the held drawing's record formats (1122): the name indexes and the definitions, in record order.
+fn format_defs_value(doc: &Doc) -> R<Value> {
+    let formats = doc.formats.as_ref().map_err(|_| to_typescript("the drawing's record formats do not read"))?;
+    let t = &doc.tree;
+    let mut indexes: Vec<f64> = Vec::new();
+    let mut defs: Vec<Value> = Vec::new();
+    for i in 0..t.data.len() {
+        if t.ty(i) != FORMAT_RECORD_TYPE {
+            continue;
+        }
+        let name = dview::u16(t.data[i], NAME_INDEX_AT)? as u32;
+        if name == 0 {
+            continue;
+        }
+        let Some(def) = formats.get(&name) else { return Err(to_typescript("a record format the table does not hold")) };
+        indexes.push(name as f64);
+        defs.push(def.to_value());
+    }
+    Ok(Value::Arr(vec![Value::Nums(indexes), Value::Arr(defs)]))
+}
+
+/// The module's operations 1110 to 1112, 1121 and 1122.
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
+        1121 => {
+            let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
+            with_doc(id, |doc| Ok(Value::Arr(resources_in_record_order(doc)?.iter().map(Resource::to_value).collect())))
+        }
+        1122 => {
+            let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
+            with_doc(id, format_defs_value)
+        }
         1110 => {
             let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
             with_doc(id, |doc| Ok(Value::Arr(resources(doc)?.iter().map(Resource::to_value).collect())))

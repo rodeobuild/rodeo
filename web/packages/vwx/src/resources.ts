@@ -159,6 +159,7 @@ const GRADIENT_TYPE = 120;
 const TILE_U = 0x5a;
 const TILE_V = 0x6a;
 const TILE_GROUP_TYPE = 11;
+const TILE_TYPE = 108;
 const GRADIENT_COUNT = 0x52;
 const GRADIENT_STOPS = 0x54;
 const GRADIENT_STOP_SIZE = 24;
@@ -554,8 +555,35 @@ export function readResources(recs: Iterable<Rec>, names: ReadonlyMap<number, st
     }
     out.push(info);
   }
-  out.sort((a, b) => a.kind.localeCompare(b.kind) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
-  return out;
+  return sortResources(out);
+}
+
+/** The order of a drawing's resources: kind, then folder, then name, by localeCompare (the module's list before its sort is sorted here). */
+export function sortResources(list: ResourceInfo[]): ResourceInfo[] {
+  return list.sort((a, b) => a.kind.localeCompare(b.kind) || a.folder.localeCompare(b.folder) || a.name.localeCompare(b.name));
+}
+
+/**
+ * The module's list before its sort (1121) leaves each tile without its `tile`: tileFill's shapes are decodeShape's objects,
+ * read here. Each tile's name must be held by exactly one tile record, else null (the caller reads the drawing itself).
+ */
+export function withTiles(list: ResourceInfo[], recs: Iterable<Rec>, names: ReadonlyMap<number, string>): ResourceInfo[] | null {
+  const tiles = list.filter((x) => x.kind === "tile");
+  if (!tiles.length) return list;
+  const byIndex = new Map<number, Rec[]>();
+  for (const r of recs) {
+    if (r.type !== TILE_TYPE || !r.nameIndex || !names.get(r.nameIndex)) continue;
+    const at = byIndex.get(r.nameIndex);
+    if (at) at.push(r);
+    else byIndex.set(r.nameIndex, [r]);
+  }
+  for (const t of tiles) {
+    const at = byIndex.get(t.index);
+    if (!at || at.length !== 1 || tiles.filter((x) => x.index === t.index).length !== 1) return null;
+    const tile = tileFill(at[0]);
+    if (tile) t.tile = tile;
+  }
+  return list;
 }
 
 /**

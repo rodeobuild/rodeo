@@ -86,7 +86,7 @@ import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import { joinSpans, type Run, type Span, type Splice } from "./splice.ts";
-import { RESOURCE_TYPES, collationRanksOf, readResources } from "./resources.ts";
+import { RESOURCE_TYPES, collationRanksOf, readResources, sortResources, withTiles } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
@@ -740,6 +740,9 @@ const VIEWPORT_IDS_OP = 1106;
  * the first build of each cached list, on a held drawing whose tree is built (heldFirst). viewportStyles (1101) answers
  * every sheet of the drawing at its first call (see viewportStyles). */
 const RESOURCES_OP = 1110;
+/** model_resources_list.rs's resources in record order (1121, sorted here for a non-ASCII name table) and formatDefs (1122). */
+const RESOURCES_IN_RECORD_ORDER_OP = 1121;
+const FORMAT_DEFS_OP = 1122;
 const LINE_TYPES_OP = 1104;
 const VIEWPORTS_OP = 1100;
 const VIEWPORT_STYLES_OP = 1101;
@@ -2784,7 +2787,13 @@ export class Model implements VwxDocument {
     // the onoken sample's Japanese names) is read here at once: the module's attempt was 1.6 ms of its own on Ladybug.
     if (!this.resourceList) {
       const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
-      this.resourceList = (ascii ? (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null) : null) ?? readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+      // the module's list in record order (1121) is sorted here, and its tiles completed (withTiles); null when either can't be
+      const held = ascii
+        ? (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null)
+        : (this.heldFirst(RESOURCES_IN_RECORD_ORDER_OP, (id) => [id]) as ResourceInfo[] | null);
+      const list = !held || ascii ? held : withTiles(held, this.recChunks, this.names);
+      this.resourceList = list && (ascii ? list : sortResources(list));
+      this.resourceList ??= readResources(this.recChunks, this.names, (index) => this.formatDef(index));
     }
     return this.resourceList;
   }
@@ -3299,8 +3308,15 @@ export class Model implements VwxDocument {
   /** Field layout of the record format with this name index. */
   formatDef(index: number): FormatDef | null {
     if (!this.formatDefs) {
+      // the module's readFormat of every record format (1122), once its copy of the drawing is built; else read here
+      const held = this.heldFirst(FORMAT_DEFS_OP, (id) => [id]) as [number[], FormatDef[]] | null;
       this.formatDefs = new Map();
-      for (const chunk of this.recChunks.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
+      if (held) {
+        const [indexes, defs] = held;
+        for (let i = 0; i < indexes.length; i++) this.formatDefs.set(indexes[i], defs[i]);
+      } else {
+        for (const chunk of this.recChunks.chunkArrays()) for (const r of chunk) if (r.type === RECORD_FORMAT && r.nameIndex) this.formatDefs.set(r.nameIndex, readFormat(r.data));
+      }
     }
     return this.formatDefs.get(index) ?? null;
   }
