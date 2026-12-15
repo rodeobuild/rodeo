@@ -121,8 +121,15 @@ function columnsPlan(columns: readonly DbfColumn[]): { name: string; kind: strin
 }
 
 /**
+ * From this many rows dbfTable writes through shapefile.wasm when it is in use. Headless Chromium, a fresh page's first call
+ * (median of 5) against the TypeScript, 2026-12-15: 500 rows 3.3 ms against 2.2 (loses), 1,000 rows 3.9 against 4.3,
+ * 3,000 rows 6.4 against 11.4, 10,000 rows 12.1 against 34.5; warm, the module wins from 500 rows (0.4 against 1.2).
+ */
+export const DBF_MODULE_MIN_ROWS = 1000;
+
+/**
  * The .dbf of `columns` holding `rows` as shapefile.wasm writes it, or undefined when no module is in use or it hands the
- * table back. A probe: the TypeScript is faster on a long table (the check times both), so dbfTable does not route here.
+ * table back. dbfTable calls it from DBF_MODULE_MIN_ROWS rows; the check compares both.
  */
 export function dbfTableWasm(columns: readonly DbfColumn[], rows: readonly DbfValue[][]): Uint8Array | undefined {
   if (!wasm.inUse()) return undefined;
@@ -130,8 +137,12 @@ export function dbfTableWasm(columns: readonly DbfColumn[], rows: readonly DbfVa
   return out === NO_WASM ? undefined : (out as Uint8Array);
 }
 
-/** A .dbf table of `columns` holding `rows`, in UTF-8. */
+/** A .dbf table of `columns` holding `rows`, in UTF-8: shapefile.wasm's from DBF_MODULE_MIN_ROWS rows, else the TypeScript's. */
 export function dbfTable(columns: readonly DbfColumn[], rows: readonly DbfValue[][]): Uint8Array {
+  if (rows.length >= DBF_MODULE_MIN_ROWS) {
+    const out = dbfTableWasm(columns, rows);
+    if (out) return out;
+  }
   const names = dbfNames(columns.map((c) => c.name));
   const specs = columns.map((c, i) => {
     const values = rows.map((r) => r[i]).filter((v) => v !== null && v !== undefined);

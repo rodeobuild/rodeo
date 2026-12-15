@@ -299,9 +299,11 @@ fn dbf_names(names: &[String]) -> Vec<String> {
 }
 
 /// Decimals a number needs, at most 8 (`decimalsOf`).
-fn decimals_of(n: f64) -> usize {
+fn decimals_of(n: f64, text: &mut String) -> usize {
     for d in 0..8 {
-        let back = js::to_number(&js::to_fixed(n, d as u32));
+        text.clear();
+        js::push_fixed(text, n, d as u32);
+        let back = js::to_number(text);
         if (back - n).abs() <= n.abs() * 1e-12 {
             return d;
         }
@@ -317,8 +319,18 @@ struct Spec {
 }
 
 /// The .dbf of `columns` holding `rows`, in UTF-8, with the header dated `ymd` (`dbfTable` in write.ts).
+/// A cell's text as JavaScript's String gives it: a text cell borrowed, the others made.
+fn cell_text(c: &Cell) -> std::borrow::Cow<'_, str> {
+    match c {
+        Cell::Text(s) => std::borrow::Cow::Borrowed(s),
+        other => std::borrow::Cow::Owned(string_of(other)),
+    }
+}
+
 fn dbf_table(cols: &[Column], rows: &[Vec<Cell>], ymd: [i64; 3]) -> Vec<u8> {
     let names = dbf_names(&cols.iter().map(|c| c.name.clone()).collect::<Vec<_>>());
+    // one buffer for every number's fixed-point text, reused: the table is written number by number
+    let mut text = String::with_capacity(32);
     let specs: Vec<Spec> = cols
         .iter()
         .enumerate()
@@ -332,13 +344,19 @@ fn dbf_table(cols: &[Column], rows: &[Vec<Cell>], ymd: [i64; 3]) -> Vec<u8> {
                     let decimals = if c.kind == Kind::Integer {
                         0
                     } else {
-                        nums.iter().map(|&n| decimals_of(n)).fold(0, usize::max)
+                        nums.iter().map(|&n| decimals_of(n, &mut text)).fold(0, usize::max)
                     };
-                    let length = nums.iter().map(|&n| js::to_fixed(n, decimals as u32).len()).fold(1, usize::max).min(20);
+                    let mut length = 1;
+                    for &n in &nums {
+                        text.clear();
+                        js::push_fixed(&mut text, n, decimals as u32);
+                        length = length.max(text.len());
+                    }
+                    let length = length.min(20);
                     Spec { ty: b'N', length: length.max(decimals + 2), decimals }
                 }
                 Kind::Text => {
-                    let length = values.iter().map(|v| string_of(v).len()).fold(1, usize::max).min(254);
+                    let length = values.iter().map(|v| cell_text(v).len()).fold(1, usize::max).min(254);
                     Spec { ty: b'C', length, decimals: 0 }
                 }
             }
@@ -363,6 +381,7 @@ fn dbf_table(cols: &[Column], rows: &[Vec<Cell>], ymd: [i64; 3]) -> Vec<u8> {
         out[at + 17] = s.decimals as u8;
     }
     out[header_size - 1] = 0x0d;
+    let nothing = Cell::Nothing;
     for (r, row) in rows.iter().enumerate() {
         let mut at = header_size + r * record_size;
         out[at] = 0x20;
@@ -370,19 +389,23 @@ fn dbf_table(cols: &[Column], rows: &[Vec<Cell>], ymd: [i64; 3]) -> Vec<u8> {
         for (i, s) in specs.iter().enumerate() {
             let cell_bytes = &mut out[at..at + s.length];
             cell_bytes.fill(0x20);
-            let value = row.get(i).cloned().unwrap_or(Cell::Nothing);
+            let value = row.get(i).unwrap_or(&nothing);
             if !matches!(value, Cell::Nothing) {
                 if s.ty == b'L' {
-                    cell_bytes[0] = if truthy(&value) { 0x54 } else { 0x46 };
+                    cell_bytes[0] = if truthy(value) { 0x54 } else { 0x46 };
                 } else if s.ty == b'N' {
-                    let n = number_of(&value);
-                    let t = if n.is_finite() { js::to_fixed(n, s.decimals as u32) } else { String::new() };
-                    if t.len() <= s.length {
-                        let start = s.length - t.len();
-                        cell_bytes[start..start + t.len()].copy_from_slice(t.as_bytes());
+                    let n = number_of(value);
+                    text.clear();
+                    if n.is_finite() {
+                        js::push_fixed(&mut text, n, s.decimals as u32);
+                    }
+                    if text.len() <= s.length {
+                        let start = s.length - text.len();
+                        cell_bytes[start..start + text.len()].copy_from_slice(text.as_bytes());
                     }
                 } else {
-                    let bytes = string_of(&value).into_bytes();
+                    let bytes = cell_text(value);
+                    let bytes = bytes.as_bytes();
                     let mut end = bytes.len().min(s.length);
                     if bytes.len() > s.length {
                         // cut without splitting a character
