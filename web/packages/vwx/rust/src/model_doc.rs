@@ -68,6 +68,8 @@ pub struct Doc<'a, 'l> {
 /// The Doc's own caches: each is read from the records alone, so it holds for as long as the Doc does.
 #[derive(Default)]
 pub struct DocMemo {
+    /// the plug-in objects' records (type 86), in record order, for the Marionette reads (marionette.rs)
+    pub plugins: std::cell::OnceCell<Vec<usize>>,
     /// dlvpsOn's map: the design-layer viewports on each layer (model_viewports.rs)
     pub dlvps: std::cell::OnceCell<HashMap<usize, Vec<usize>>>,
     /// readDataViz of every record, or the error it threw (model_viewports.rs)

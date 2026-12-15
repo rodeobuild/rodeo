@@ -333,20 +333,22 @@ function wiresOfFlat(w: Uint32Array, nodes: readonly MarionetteNode[]): Marionet
   return out;
 }
 
-const listCache = new WeakMap<Rec[], readonly MarionetteNode[]>();
+/** the nodes read from each drawing, with the records' version they were read at (Model.recsVersion) */
+const listCache = new WeakMap<Model, { version: number; nodes: readonly MarionetteNode[] }>();
 
 /**
  * Every Marionette node and wrapper in the drawing, in record order. Only plug-in objects are looked
  * at, and only their parameter records; the list is kept while the drawing's records stay the same.
  */
 export function marionetteNodes(model: Model): readonly MarionetteNode[] {
-  const cached = listCache.get(model.recs);
-  if (cached) return cached;
+  const version = model.recsVersion;
+  const cached = listCache.get(model);
+  if (cached && cached.version === version) return cached.nodes;
   const held = model.heldMirrorIfOpen();
   if (held && moduleReadsNodes(model.recs.length, held.built, wasm.warm(NODES_OP)) && formatKinds(model).size) {
     const out = nodesInModule(model, held);
     if (out) {
-      listCache.set(model.recs, out);
+      listCache.set(model, { version, nodes: out });
       return out;
     }
   }
@@ -376,7 +378,7 @@ export function nodesHere(model: Model): readonly MarionetteNode[] {
       if (node) out.push(node);
     }
   }
-  listCache.set(model.recs, out);
+  listCache.set(model, { version: model.recsVersion, nodes: out });
   return out;
 }
 

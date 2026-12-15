@@ -12,6 +12,7 @@ import { type Container, findUnits, type OpenedContainer, readContainer, type Vw
 import { madeHeader } from "./yearExport.ts";
 import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
+import { countFlat } from "./listStats.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { anyHeld } from "./held.ts";
@@ -998,6 +999,8 @@ export function kindOf(type: number, shape: Shape | null): ObjectInfo["kind"] {
 
 /** Model.rebuild's stamp, two a rebuild (Rec.mark: placed by it, or one more for children found again) */
 let rebuildStamp = 0;
+/** The version each rebuild gives its record list (Model.recsVersion): a number no other list has, in any Model. */
+let listVersions = 0;
 
 /** A layersPage's page as the module gives it: the pdf package's DrawnPage (its fields and their types), which this package doesn't import. */
 export interface LayersPageHeld {
@@ -1028,6 +1031,11 @@ export class Model implements VwxDocument {
   /** functions to run before the records next change (beforeChange) */
   private beforeChanges: (() => void)[] = [];
   recs: Rec[] = [];
+  /** the version of `recs`, new with each rebuild: what is read from the records is kept against it (a cache keyed on this number) */
+  private listVersion = 0;
+  get recsVersion(): number {
+    return this.listVersion;
+  }
   roots: Rec[] = [];
   /**
    * This drawing's Rec for each record's bytes, kept across rebuilds. Not shared with other
@@ -1077,6 +1085,8 @@ export class Model implements VwxDocument {
   classList: Rec | null = null;
   classRecs = new Map<number, Rec>();
   symbols = new Map<number, Rec>();
+  /** the record formats (type RECORD_FORMAT) by name index, the first of each in record order: what a scan of `recs` finds, kept in step by rebuild as symbols are */
+  formatRecs = new Map<number, Rec>();
   /** worksheets (type 18) by name index */
   worksheets = new Map<number, Rec>();
   private liveIndex: { datas: Uint8Array[]; index: DatabaseIndex } | null = null;
@@ -1186,6 +1196,7 @@ export class Model implements VwxDocument {
       }
       // the old list and the new walked in step (mapped, not filled in: a long `new Array(n)` is
       // a slower kind of array)
+      countFlat(datas.length);
       let i = 0;
       recs = datas.map((d) => {
         let r: Rec | undefined;
@@ -1212,6 +1223,7 @@ export class Model implements VwxDocument {
     // made while the old records still hang as they did
     const change = local ? new RecChange(before, recs, { gone, fresh }) : new RecChange(before, recs);
     this.recs = recs;
+    this.listVersion = ++listVersions;
     // with the splices known, the tree is walked again only where it can have changed
     const rehung = local && bySplices && splices ? rehangSpliced(recs, roots, gone, fresh, stamp, splices) : null;
     this.roots = rehung ? rehung.roots : local ? rehang(recs, gone, fresh, stamp) : buildTree(recs);
@@ -1239,6 +1251,12 @@ export class Model implements VwxDocument {
         if (r.type === 16) this.symbols.set(r.nameIndex, r);
         else if (r.type === WORKSHEET) this.worksheets.set(r.nameIndex, r);
       }
+    }
+    // the record formats, found by name: kept while the edit left the formats where they were (as the symbols are)
+    const formatted = (r: Rec): boolean => r.type === RECORD_FORMAT;
+    if (!local || gone.some(formatted) || fresh.some(formatted)) {
+      this.formatRecs = new Map();
+      for (const r of this.recs) if (r.type === RECORD_FORMAT && !this.formatRecs.has(r.nameIndex)) this.formatRecs.set(r.nameIndex, r);
     }
     if (!sameRoots) {
       this.palette = readPalette(this.roots.find((r) => r.type === 80));
@@ -1436,6 +1454,7 @@ export class Model implements VwxDocument {
       if ((at > 0 && out[at - 1].data !== datas[at - 1]) || (at + s.add < w && out[at + s.add].data !== datas[at + s.add])) return null;
       net += s.add - s.del;
     }
+    countFlat(out.length);
     return out;
   }
 
@@ -1706,7 +1725,7 @@ export class Model implements VwxDocument {
   }
 
   /** A symbol definition indexed as a layer on its own (symbolObjects), for the records and generation it was built from. */
-  private defIdx: { def: Rec; recs: readonly Rec[]; context: number; id: string; idx: Index } | null = null;
+  private defIdx: { def: Rec; version: number; context: number; id: string; idx: Index } | null = null;
 
   /** Symbol definition `index` indexed as a layer by itself, as openSymbol indexes it, leaving the drawing's index as it is. */
   private definitionIndex(index: number): { id: string; idx: Index } | null {
@@ -1714,10 +1733,10 @@ export class Model implements VwxDocument {
     if (!def) return null;
     const context = turnStepsGeneration();
     const known = this.defIdx;
-    if (known && known.def === def && known.recs === this.recs && known.context === context) return known;
+    if (known && known.def === def && known.version === this.listVersion && known.context === context) return known;
     const id = guidOf(def);
     const idx = new ObjectIndex().update(this.indexSource([{ rec: def, id, counted: false }], null));
-    this.defIdx = { def, recs: this.recs, context, id, idx };
+    this.defIdx = { def, version: this.listVersion, context, id, idx };
     return this.defIdx;
   }
 

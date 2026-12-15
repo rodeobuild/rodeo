@@ -9,7 +9,7 @@ use rodeo_format::js;
 use rodeo_format::Value;
 
 /// records.ts's NEXT_MARK
-const NEXT_MARK: u64 = 0x0579_2ca4;
+pub(crate) const NEXT_MARK: u64 = 0x0579_2ca4;
 /// encode.ts's LOCUS and LOCUS_LENGTH
 const LOCUS: u8 = 17;
 const LOCUS_LENGTH: usize = 0x78;

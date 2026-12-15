@@ -808,6 +808,12 @@ fn nodes_answer(nodes: Vec<NodeOut>, strs: Strings) -> Value {
     Value::Arr(vec![Value::Arr(strs.list), Value::U32s(head), Value::U32s(ports), Value::U32s(controls), Value::F64s(types), Value::Arr(values)])
 }
 
+/// The plug-in objects' records in record order, found once a Doc (its memo): the reads that look at plug-ins alone then
+/// pass over them, not over every record of the drawing.
+fn plugins<'d>(doc: &'d Doc) -> &'d [usize] {
+    doc.memo.plugins.get_or_init(|| (0..doc.tree.data.len()).filter(|&r| doc.tree.ty(r) == PLUGIN).collect())
+}
+
 /// marionetteNodes: every node and wrapper, in record order.
 fn nodes(doc: &Doc) -> R<Value> {
     let kinds = format_kinds(doc);
@@ -815,10 +821,7 @@ fn nodes(doc: &Doc) -> R<Value> {
     let mut out = Vec::new();
     let mut scratch = Vec::new();
     if !kinds.is_empty() {
-        for r in 0..doc.tree.data.len() {
-            if doc.tree.ty(r) != PLUGIN {
-                continue;
-            }
+        for &r in plugins(doc) {
             if let Some(n) = node_of(doc, r, &kinds, &mut strs, &mut scratch)? {
                 out.push(n);
             }
@@ -835,8 +838,8 @@ fn node_at(doc: &Doc, id: &str) -> R<Value> {
     // the id as the 16 bytes a record keeps at +0x38 (missing bytes read as 0, as guid_bytes reads them): compared as they
     // are, not written out as text for every plug-in record. An id guid_bytes could not have written matches none, as before.
     if let Some(want) = stored_guid(id) {
-        for r in 0..doc.tree.data.len() {
-            if doc.tree.ty(r) == PLUGIN && guid_is(doc.tree.data[r], &want) {
+        for &r in plugins(doc) {
+            if guid_is(doc.tree.data[r], &want) {
                 let mut scratch = Vec::new();
                 if let Some(n) = node_of(doc, r, &kinds, &mut strs, &mut scratch)? {
                     out.push(n);

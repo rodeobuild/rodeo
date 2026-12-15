@@ -78,7 +78,8 @@
 //! 235  decodeShapes(recs)                             geometry.ts        -> (Shape | null)[] (the list, one call)
 //! 780 to 839: model.ts's helpers (slice 11a), see model_probe.rs
 //! 910 to 922: edit.ts's last free functions (slice 12c), see edit_free.rs (910 to 916 now, 917 to 922 for the rest)
-//! 920 to 924: edit.ts's record builders and readers over their records as data (slice 12d), see edit_stand.rs:
+//! 920 to 925: edit.ts's record builders and readers over their records as data (slice 12d), see edit_stand.rs:
+//!   925  plainMeshRecords for a whole call (meshPlace.ts) -> {bytes, ends, counts}, the parts' records in one buffer
 //!   920  standExtrude(made, r, box, height, low)       edit.ts  -> made (the records, bytes)
 //!   921  standSweep(made, r, box, arc)                 edit.ts  -> made
 //!   922  meshRecords(shell, cls, like, faces, map)     edit.ts  -> {mesh, faces, term, bodies} (the aux bodies, unwrapped)
@@ -493,7 +494,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         940..=999 => return model3d_build::call(op, &input),
         869..=874 => return edit_sweep::call(op, &input),
         875..=909 => return edit_solids::call(op, &input),
-        920..=924 => return edit_stand::call(op, &input),
+        920..=925 => return edit_stand::call(op, &input),
         917..=918 => return edit_section::call(op, &input),
         910..=916 | 919 => return edit_free::call(op, &input),
         862..=868 => return edit_walls::call(op, &input),

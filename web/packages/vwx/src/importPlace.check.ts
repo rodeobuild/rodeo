@@ -13,7 +13,9 @@ import { openVwx } from "./index.ts";
 import { blankDrawing } from "./blank.ts";
 import { setQuickPlacing, meshPieces, meshRecords } from "./edit.ts";
 import { meshPlanThrough, meshShowsInPlan } from "./model.ts";
-import { plainMeshRecords } from "./meshPlace.ts";
+import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
+import { wasm } from "./wasm.ts";
+import type { Template } from "./builtins.ts";
 import { f64, u16, u32 } from "./bytes.ts";
 import { liftRecord } from "./encode.ts";
 import type { Rec } from "./records.ts";
@@ -243,6 +245,45 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
     check(d === null && JSON.stringify(want?.parent) === JSON.stringify(got?.parent), `plainMeshRecords, made-up part ${t}: ${d}`);
   }
   console.log("ok   plainMeshRecords against meshPieces + meshRecords: 400 made-up parts");
+}
+
+// ---- a whole call's plain parts in vwx.wasm (925) against plainMeshRecords part by part --------------------------------
+// Each batch is one call: parts of their own class and `like` (random bytes, so the attributes copied are tested), faces
+// as madeFaces makes them. The parts with a hole in a face are not sent (the caller leaves them to plainMeshRecords).
+{
+  await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
+  const shell = { head: new Uint8Array(0xd4).fill(3), face: new Uint8Array(0xce).fill(5), term: new Uint8Array(0x30).fill(9) };
+  let sent = 0;
+  let calls = 0;
+  for (let batch = 0; batch < 8; batch++) {
+    const dz = [0, -0, 123.5, 1e301, -7, 40, 0, 2.5][batch];
+    const list: PlainPart[] = [];
+    const wants: (Template | null)[] = [];
+    for (let t = 0; t < 50; t++) {
+      const r = rng(5000 + batch * 100 + t);
+      const faces = madeFaces(r, 1 + Math.floor(r() * 60), t % 3 ? 1 : 0.001);
+      const like = new Uint8Array(0xd4);
+      for (let i = 0; i < like.length; i++) like[i] = Math.floor(r() * 256);
+      const cls = 3 + (t % 4);
+      if (!plainFacesOk(faces)) continue;
+      list.push({ cls, like, faces });
+      wants.push(plainMeshRecords(shell, cls, like, faces, meshPieces, dz));
+    }
+    const got = plainMeshRecordsCall(shell, list, dz);
+    if (!got) {
+      check(false, `vwx.wasm took no call, batch ${batch}`);
+      break;
+    }
+    calls++;
+    sent += list.length;
+    for (let k = 0; k < list.length; k++) {
+      const w = wants[k];
+      const g = got[k];
+      const d = w && g ? differ(w.recs, g.recs) : w === g ? null : `${w ? "records" : "none"} against ${g ? "records" : "none"}`;
+      check(d === null && JSON.stringify(w?.parent) === JSON.stringify(g?.parent), `plainMeshRecordsCall, batch ${batch} part ${k}: ${d}`);
+    }
+  }
+  console.log(`ok   plainMeshRecordsCall (vwx.wasm 925) against plainMeshRecords: ${sent} parts in ${calls} calls`);
 }
 
 // ---- placings -----------------------------------------------------------------------------------------------------

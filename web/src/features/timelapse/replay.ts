@@ -43,11 +43,15 @@ export class Replayer {
     }
     if (target === this.applied) return;
     const model = this.session.doc as Model;
+    // a new list, set as the records: the Model's list is never changed in place (its rebuild, the mirror and what it
+    // keeps are told of a new list, and the change goes through the records' setter)
+    const list = model.datas.slice();
     for (let i = this.applied; i < target; i++) {
       const op = this.ops[i];
-      applyOp(model.datas, op);
+      applyOp(list, op);
       if (op.header) model.patchHeader(op.header.at, op.header.bytes);
     }
+    model.datas = list;
     this.applied = target;
     model.rebuild();
   }

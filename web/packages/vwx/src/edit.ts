@@ -260,10 +260,11 @@ import type {
   WallTemplate,
 } from "./types.ts";
 import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
-import { plainMeshRecords } from "./meshPlace.ts";
+import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
+import { countFlat } from "./listStats.ts";
 
 interface Step {
   start: number;
@@ -353,6 +354,7 @@ class Plan {
       for (const d of ins) (added ??= []).push(d);
     }
     const out = added ? datas.concat(added) : datas.slice();
+    countFlat(n + (added?.length ?? 0));
     const runs: Splice[] = [];
     let w = 0;
     let i = 0;
@@ -405,6 +407,7 @@ export function spliced<T>(list: readonly T[], start: number, count: number, ite
     out = list.slice();
     for (let k = 0; k < count; k++) out[start + k] = items[k];
   } else out = list.slice(0, start).concat(items, list.slice(start + count));
+  countFlat(out.length);
   // a mirror in the module follows `out` (an undo's or a redo's records) by this one run (heldModel.ts)
   noteSpliced(out, list, [{ start, del: count, add: items.length }]);
   return out;
@@ -1013,7 +1016,7 @@ export class Session implements EditSession {
   /** this open drawing as clipboard data names it (ClipboardData.drawing) */
   private readonly drawing = newGuid();
   /** textures and record formats by name, for the record list they were read from (textureLookup) */
-  private named: { recs: readonly Rec[]; textures: Map<number, Rec>; formats: Map<string, Rec> } | null = null;
+  private named: { version: number; textures: Map<number, Rec>; formats: Map<string, Rec> } | null = null;
   /** set while batch() runs: commits apply at once and are recorded as one step at the end */
   private batching: { kinds: Set<ChangeKind>; ids: string[]; span: Span | null; at: readonly Uint8Array[] } | null = null;
   /** changes applyRemote made within remoteBatch, rebuilt and told once it ends */
@@ -1021,13 +1024,13 @@ export class Session implements EditSession {
   private stepListeners = new Set<(op: SpliceOp) => void>();
   private layerGuard: ((layerIds: readonly string[]) => string | null) | null = null;
   /** the plug-in objects a new one can copy, for the record list they were found in */
-  private plugKinds: { recs: readonly Rec[]; list: PluginKind[] } | null = null;
+  private plugKinds: { version: number; list: PluginKind[] } | null = null;
   /** the slabs a new slab can copy, for the record list they were found in */
-  private slabKinds: { recs: readonly Rec[]; list: SlabTemplate[] } | null = null;
+  private slabKinds: { version: number; list: SlabTemplate[] } | null = null;
   /** the linear dimension a new one copies (dimensionTemplate), for the record list it was found in */
-  private dimKind: { recs: readonly Rec[]; id: string | null } | null = null;
+  private dimKind: { version: number; id: string | null } | null = null;
   /** the walls a new wall can copy, for the record list they were found in */
-  private wallKinds: { recs: readonly Rec[]; list: WallTemplate[] } | null = null;
+  private wallKinds: { version: number; list: WallTemplate[] } | null = null;
   /** the doors and windows a new one can copy, for the record list they were found in */
 
   constructor(doc: Model) {
@@ -2569,7 +2572,7 @@ export class Session implements EditSession {
   }
 
   wallTemplates(): WallTemplate[] {
-    if (this.wallKinds?.recs !== this.doc.recs) this.wallKinds = { recs: this.doc.recs, list: this.findWallTemplates() };
+    if (this.wallKinds?.version !== this.doc.recsVersion) this.wallKinds = { version: this.doc.recsVersion, list: this.findWallTemplates() };
     return this.wallKinds.list;
   }
 
@@ -2595,7 +2598,7 @@ export class Session implements EditSession {
   }
 
   pluginKinds(): PluginKind[] {
-    if (this.plugKinds?.recs !== this.doc.recs) this.plugKinds = { recs: this.doc.recs, list: this.findPluginKinds() };
+    if (this.plugKinds?.version !== this.doc.recsVersion) this.plugKinds = { version: this.doc.recsVersion, list: this.findPluginKinds() };
     return this.plugKinds.list;
   }
 
@@ -2670,7 +2673,7 @@ export class Session implements EditSession {
     return this.batch(() => {
       const format = this.pluginFormat(name, fields);
       const fmt = this.doc.formatDef(format)!;
-      const defaults = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)?.children.find((c) => c.type === RECORD);
+      const defaults = this.doc.formatRecs.get(format)?.children.find((c) => c.type === RECORD);
       const was = defaults ? readValues(defaults.data, fmt) : null;
       if (!defaults || !was) throw new Error(`the plug-in format "${name}" has no default values Rodeo can read`);
       const { owner, at: slot } = this.slot(layer);
@@ -2736,7 +2739,7 @@ export class Session implements EditSession {
    */
   private growPluginFormat(format: number, name: string, fields: readonly PluginFieldSpec[]): void {
     if (!name.startsWith("Rodeo ")) return;
-    const rec = this.doc.recs.find((r) => r.type === RECORD_FORMAT && r.nameIndex === format);
+    const rec = this.doc.formatRecs.get(format);
     const old = this.doc.formatDef(format);
     if (!rec || !old || old.fields.some((f) => !f.kind)) return;
     const missing = fields.filter((f) => !old.fields.some((g) => g.name === f.name));
@@ -2831,7 +2834,7 @@ export class Session implements EditSession {
   }
 
   slabTemplates(): SlabTemplate[] {
-    if (this.slabKinds?.recs !== this.doc.recs) this.slabKinds = { recs: this.doc.recs, list: this.findSlabTemplates() };
+    if (this.slabKinds?.version !== this.doc.recsVersion) this.slabKinds = { version: this.doc.recsVersion, list: this.findSlabTemplates() };
     return this.slabKinds.list;
   }
 
@@ -2939,7 +2942,7 @@ export class Session implements EditSession {
   }
 
   dimensionTemplate(): string | null {
-    if (this.dimKind?.recs !== this.doc.recs) this.dimKind = { recs: this.doc.recs, id: this.findDimensionTemplate() };
+    if (this.dimKind?.version !== this.doc.recsVersion) this.dimKind = { version: this.doc.recsVersion, id: this.findDimensionTemplate() };
     return this.dimKind.id;
   }
 
@@ -5805,9 +5808,7 @@ export class Session implements EditSession {
     const name = this.doc.names.get(format) ?? `#${format}`;
     if (!fmt || fmt.parametric) throw new Error(`"${name}" is not a data record format`);
     // a format's own record holds its default values: an attached record starts as a copy of it
-    const defaults = this.doc.recs
-      .find((r) => r.type === RECORD_FORMAT && r.nameIndex === format)
-      ?.children.find((c) => c.type === RECORD);
+    const defaults = this.doc.formatRecs.get(format)?.children.find((c) => c.type === RECORD);
     if (!defaults) throw new Error(`the record format "${name}" has no default values`);
     const p = this.plan();
     const done: string[] = [];
@@ -5823,8 +5824,7 @@ export class Session implements EditSession {
 
   attachRecords(entries: readonly { id: string; format: number; fields: Readonly<Record<string, RecordValue>> }[]): void {
     // each format's definition and the defaults a new record copies, found once
-    const formatRecs = new Map<number, Rec>();
-    for (const r of this.doc.recs) if (r.type === RECORD_FORMAT && !formatRecs.has(r.nameIndex)) formatRecs.set(r.nameIndex, r);
+    const formatRecs = this.doc.formatRecs;
     const formats = new Map<number, { fmt: FormatDef; defaults: Uint8Array }>();
     const formatOf = (format: number): { fmt: FormatDef; defaults: Uint8Array } => {
       let f = formats.get(format);
@@ -6080,7 +6080,7 @@ export class Session implements EditSession {
 
   /** The drawing's textures by name index and record formats by name, read again after a change. */
   private textureLookup(): { textures: Map<number, Rec>; formats: Map<string, Rec> } {
-    if (this.named?.recs !== this.doc.recs) {
+    if (this.named?.version !== this.doc.recsVersion) {
       const textures = new Map<number, Rec>();
       const formats = new Map<string, Rec>();
       for (const r of this.doc.recs) {
@@ -6090,7 +6090,7 @@ export class Session implements EditSession {
           if (name !== undefined && !formats.has(name)) formats.set(name, r);
         }
       }
-      this.named = { recs: this.doc.recs, textures, formats };
+      this.named = { version: this.doc.recsVersion, textures, formats };
     }
     return this.named;
   }
@@ -8514,6 +8514,8 @@ export class Session implements EditSession {
     };
     const { owner, at } = this.slot(layer);
     const elevation = layerElevationOf(layer);
+    // the whole call's plain parts made in one op (vwx.wasm's 925), before any record is drawn: they draw no GUIDs
+    const plain = quickPlacing && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS ? plainCallParts(shell, elements, none, elevation) : null;
     const block: Uint8Array[] = [];
     const tops: Uint8Array[] = [];
     const ids = elements.map((e) => {
@@ -8539,7 +8541,7 @@ export class Session implements EditSession {
       }
       const g = e.parts.length > 1 && groupTpl ? this.instantiate(groupTpl, owner) : null;
       const term = g?.[g.length - 1];
-      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, e.parts, e.attrs, elevation, e);
+      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, e.parts, e.attrs, elevation, e, undefined, plain?.get(e));
       if (!made.roots.length) return "";
       let top: Uint8Array;
       if (!g || !term || made.roots.length === 1) {
@@ -8631,6 +8633,7 @@ export class Session implements EditSession {
     elevation: number,
     maps?: Pick<MeshNode, "textures" | "uvs">,
     nameOf?: (part: number) => number,
+    plain?: readonly (Template | null | undefined)[],
   ): { block: Uint8Array[]; roots: Uint8Array[] } {
     const block: Uint8Array[] = [];
     const roots: Uint8Array[] = [];
@@ -8644,8 +8647,9 @@ export class Session implements EditSession {
       const partCls = typeof cls === "number" ? cls : cls[i];
       if (quickPlacing && !uvs && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS) {
         // a part without a texture: its records made in one pass (meshPlace.ts), the same bytes
-        // raised to the layer's elevation as it is made (liftRecord's)
-        const t = plainMeshRecords(shell, partCls, like, faces, meshPieces, elevation);
+        // raised to the layer's elevation as it is made (liftRecord's); the call's own made in one op where it sent them (plainCallParts)
+        const sent = plain?.[i];
+        const t = sent !== undefined ? sent : plainMeshRecords(shell, partCls, like, faces, meshPieces, elevation);
         if (!t) continue;
         const made = this.instantiate(t, owner, true);
         if (nameOf) setU16(made[0], 0x1a, nameOf(i));
@@ -10512,6 +10516,46 @@ let quickPlacing = true;
 export function setQuickPlacing(on: boolean): void {
   quickPlacing = on;
   guidTaken = guidPool.length;
+}
+
+/**
+ * The plain parts of one addMeshElements call, made in one vwx op (925) before any record is: each element's parts that
+ * meshBlock makes the quick way (no texture, faces the op reads), as plainMeshRecords would make them, by part: the
+ * template, null when it makes no records. A part the op isn't sent is left undefined (meshBlock makes it itself). Null
+ * when vwx.wasm is not in use, or the call has under PLAIN_CALL_MIN_FACES faces: the op's own cost per call is then more
+ * than the TypeScript's (measured in Node: 16 faces a call is the crossover, 50 faces a part is 2x faster).
+ */
+const PLAIN_CALL_MIN_FACES = 32;
+function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none: number, elevation: number): Map<MeshElement, (Template | null | undefined)[]> | null {
+  const list: PlainPart[] = [];
+  const where: [MeshElement, number][] = [];
+  let faceCount = 0;
+  for (const e of elements) {
+    if ("symbol" in e) continue;
+    const cls = e.classIndex ?? none;
+    for (const [i, faces] of e.parts.entries()) {
+      const texture = e.textures?.[i];
+      const uvs = texture !== undefined && texture > 0 ? e.uvs?.[i] : undefined;
+      if (uvs || !plainFacesOk(faces)) continue;
+      // the part's like, as meshBlock makes it
+      const like = shell.head.slice();
+      const a = Array.isArray(e.attrs) ? (e.attrs as readonly (Partial<Attributes> | undefined)[])[i] : (e.attrs as Partial<Attributes> | undefined);
+      if (a) writeAttrs(like, a);
+      list.push({ cls, like, faces });
+      where.push([e, i]);
+      faceCount += faces.length;
+    }
+  }
+  if (faceCount < PLAIN_CALL_MIN_FACES) return null;
+  const out = plainMeshRecordsCall(shell, list, elevation);
+  if (!out) return null;
+  const made = new Map<MeshElement, (Template | null | undefined)[]>();
+  where.forEach(([e, i], k) => {
+    let parts = made.get(e);
+    if (!parts) made.set(e, (parts = []));
+    parts[i] = out[k];
+  });
+  return made;
 }
 
 /** Where each of a GUID's 16 bytes (newGuid's order) goes in a record: its first three groups turned (swapGuidGroups). */

@@ -692,6 +692,9 @@ nodeAt (0.23 ms against 0.37) and nodes with one made-up node in bedlam v2 (0.05
 nodeAt's id as the 16 bytes a record stores, not as text written out for every plug-in record, and format_kinds looks for a
 repeated index in its own few entries, not in a set of every index the drawing names. After: nodeAt 0.28 against 0.27
 (level), bedlam v2's nodes 0.045 against 0.052, floor plan's 0.065 against 0.074; the gates are unchanged.
+Then the held Doc keeps its plug-in records' list (DocMemo.plugins, built by the first Marionette read and new with any
+edit's Doc), so nodes and nodeAt pass over the plug-ins alone: the Ladybug sample's nodeAt 0.016 ms warm against the
+TypeScript's 0.24, its first call 2.1 against 3.5 (the list made in it).
 
 Warmed and measured the same way, the other held reads still lose and stay in TypeScript: documentScripts (1164) 0.26
 to 0.37 ms first and 0.4 to 1.1 µs warm against the TypeScript's 0.11 to 0.18 ms and 0.1 to 0.3 µs; viewports (1100s)
@@ -1030,6 +1033,23 @@ The Rust index (model_index.rs) had the same quadratic and keeps the same answer
 op 1092 on one group of 30,000 meshes 91 ms against 1,807, 10,000 27 against 212, 1,000 6 against 8.
 Not ported: each record still has to be its own Uint8Array in JavaScript, and allocation and collection are most of
 what is left (collection about a quarter); a module would save perhaps 0.2 s of 1.7 for a copy across.
+**plainMeshRecords for a whole call (vwx op 925, 2026-12-15): ported and routed in addMeshElements.** edit_stand.rs's
+plain_mesh_records makes every part's records of one call in one buffer ({bytes, ends, counts}; flattenParts gives its
+flat input), the same bytes as plainMeshRecords (importPlace.check.ts: 624 passed). Routed only in a call of 32 faces or
+more (measured in Node: 16 faces a call is the crossover, so a call of a few faces is made as it was). The convexity test
+runs without Math.hypot where the ratio is clear of its line -1e-9 (edit_stand.rs convex_fast; 2,000,000 made-up faces
+agree with the hypot test, and the fallback to the engine's Math.hypot is kept for ratios within 1e-12 of the line and
+for values outside 1e-100..1e100). Node, 200,000 faces, a burst of calls shaped like addMeshElements' (40 parts of 50
+faces), warm: TypeScript 165 to 185 ms, op 925 55 to 73 ms (native Rust alone 23 ms). Chromium worker, fresh worker a
+trial, module compiled first, median of 3: 200,000 faces TypeScript first 121 ms, warm 114 to 120; op 925 first 58, warm
+50 to 51. 438,885 faces (the dosymep write's): TypeScript first 270, warm 259 to 267; op 925 first 122, warm 114 to 122.
+Node, dosymep 2025 Revit write (writeBuilding, vwx.wasm loaded, median of 3, alternate runs): 6,683 ms with TypeScript,
+6,377 ms routed (-300 ms); the sha is unchanged (187efdd2...) with and without the module, and omar-studio-34's is
+unchanged (79319cb4...). The Chromium Revit import does not route yet: the import worker (revitImport.worker.ts) never loads
+vwx.wasm, so op 925 is not in use there; adding withWasm(import("@rodeo.build/vwx/warm"), "vwx") to its load list (tried
+for the measurement, then reverted) cut the "Drawing the plans" step from 2.37 to 2.48 s to 2.21 to 2.29 s, while the
+whole import stayed within run-to-run noise (16.2 to 17.2 s). What is left in the native profile is the vertex hashing (PartVerts::number) and the face
+writes, the engine's hypot having gone from the common path.
 Node, fresh processes, median of 5 (ms, before → after): 1k faces 34 → 23, 10k 168 → 83, 100k 1,094 → 327, 600k
 6,966 → 1,863; 1k objects 150 → 83, 10k 2,031 → 327, 100k (one run before) 690,527 → 2,838; DXF 100k entities
 737 → 411 (on 1,000 layers 1,533 → 1,074); PDF 10k 84 → 48. Chromium (Playwright, median of 3): 600k faces 5,406 →

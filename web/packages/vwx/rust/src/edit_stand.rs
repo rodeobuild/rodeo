@@ -11,8 +11,9 @@ use std::borrow::Cow;
 use std::collections::HashMap;
 
 use crate::dview::{set_f64, set_u16, set_u32, set_u64, u16, u32};
-use crate::edit_records::set_next;
+use crate::edit_records::{set_next, NEXT_MARK};
 use crate::edit_solids::{face_normal, from_base64, read_tree, type_label};
+use crate::edit_sweep::mesh_pieces;
 use crate::encode::{children_move_with, movable, turnable, write_bbox};
 use crate::texmap::{is_texture_dict, new_uv_map_dict, new_uv_texture_dict, read_texture_parts, write_texture_part, Change};
 use crate::types::{num, BBox};
@@ -45,6 +46,10 @@ const MESH_COUNT: usize = 0xd0;
 const MESH_VERTS: usize = 0xd4;
 const MESH_VERT_SIZE: usize = 28;
 const MESH_VERT_FLAGS: [u8; 4] = [0, 1, 0, 0];
+/// plainMeshRecords's NO_BOUNDS (encode.ts): a 3D box this far out is left as it is
+const NO_BOUNDS: f64 = 1e300;
+/// meshPlace.ts's MAX_FACE_CORNERS: a convex face is fans of this many corners
+const MAX_FACE_CORNERS: usize = 10;
 
 const CLIPBOARD_FORMAT: &str = "openvwx-objects-1";
 const MAX_CLIPBOARD_BYTES: usize = 64 << 20;
@@ -316,6 +321,329 @@ pub fn mesh_records(head: &[u8], face_shell: &[u8], cls: f64, like: &[u8], faces
         None => None,
     };
     Ok(MeshOut { mesh: m, faces: recs, bodies })
+}
+
+// ---- plainMeshRecords over a whole call (925) -----------------------------------------------------------------------
+
+/// The vertices of one part's mesh, numbered from 1 in the order first met (meshPlace.ts's Vertices): two corners are one
+/// vertex when their numbers are equal (0 and -0 alike, every NaN alike), and the vertex keeps its first corner's numbers.
+#[derive(Default)]
+struct PartVerts {
+    /// each vertex's key (canon of its numbers), in the order numbered
+    keys: Vec<[u64; 3]>,
+    /// each vertex's numbers, as first met
+    pts: Vec<f64>,
+    /// open addressing: 0 empty, else the vertex's number; a part has at most one vertex per corner, so it never fills
+    table: Vec<u32>,
+    mask: usize,
+}
+
+impl PartVerts {
+    /// Empties the table for a part of `corners` corners at most.
+    fn clear(&mut self, corners: usize) {
+        self.keys.clear();
+        self.pts.clear();
+        let size = (2 * corners.max(8)).next_power_of_two();
+        self.table.clear();
+        self.table.resize(size, 0);
+        self.mask = size - 1;
+    }
+
+    fn number(&mut self, x: f64, y: f64, z: f64) -> u32 {
+        let key = [canon(x), canon(y), canon(z)];
+        let mut h = (key[0].wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ key[1].rotate_left(21).wrapping_mul(0xc2b2_ae3d_27d4_eb4f) ^ key[2].rotate_left(42).wrapping_mul(0x1656_67b1_9e37_79f9)) as usize;
+        h ^= h >> 29;
+        let mut i = h & self.mask;
+        loop {
+            let v = self.table[i];
+            if v == 0 {
+                self.keys.push(key);
+                self.pts.extend_from_slice(&[x, y, z]);
+                let n = self.keys.len() as u32;
+                self.table[i] = n;
+                return n;
+            }
+            if self.keys[v as usize - 1] == key {
+                return v;
+            }
+            i = (i + 1) & self.mask;
+        }
+    }
+}
+
+/// One whole call's plain parts, built into one buffer: each part's records (its mesh, its faces, its term) in order.
+#[derive(Default)]
+struct PlainOut {
+    bytes: Vec<u8>,
+    /// the end of each record in `bytes`, in order
+    ends: Vec<u32>,
+    /// the records each part made (0 when it made none, as plainMeshRecords gives null)
+    counts: Vec<u32>,
+}
+
+/// The face records of the part being built: the face's head (its record up to its corners) and the faces' bytes.
+struct FaceSink {
+    head: Vec<u8>,
+    verts: PartVerts,
+    bytes: Vec<u8>,
+    ends: Vec<usize>,
+}
+
+impl FaceSink {
+    /// plainMeshRecords's face(src, n, first, from): a face record of `n` corners, the first from `src`'s corner `first`,
+    /// then `src`'s corners from `from` on (a fan's, or a piece's).
+    fn face(&mut self, src: &[f64], n: usize, first: usize, from: usize) -> Result<(), String> {
+        let start = self.bytes.len();
+        self.bytes.extend_from_slice(&self.head);
+        self.bytes.resize(start + FACE_CORNERS + 4 * n, 0);
+        let d = &mut self.bytes[start..];
+        set_u64(d, 0, (FACE_CORNERS + 4 * n) as u64)?;
+        set_u16(d, FACE_COUNT, n as u16)?;
+        let o = 3 * first;
+        let v = self.verts.number(sample(src, o)?, sample(src, o + 1)?, sample(src, o + 2)?);
+        set_u32(d, FACE_CORNERS, v)?;
+        for i in 1..n {
+            let o = 3 * (from + i - 1);
+            let v = self.verts.number(sample(src, o)?, sample(src, o + 1)?, sample(src, o + 2)?);
+            set_u32(d, FACE_CORNERS + 4 * i, v)?;
+        }
+        self.ends.push(self.bytes.len());
+        Ok(())
+    }
+}
+
+/// plainMeshRecords' convexity test by Math.hypot (the engine's): the normal's length and each edge's, each length once.
+/// The TypeScript takes each edge's length twice (as the last corner's and the next one's); the same values come of it.
+fn convex_by_hypot(f: &[f64], n: usize, nrm: [f64; 3], edge_len: &mut Vec<f64>) -> bool {
+    let normal_len = js::hypot3(nrm[0], nrm[1], nrm[2]);
+    if !(normal_len > 0.0) {
+        return false;
+    }
+    edge_len.clear();
+    for i in 0..n {
+        let a = 3 * i;
+        let b = 3 * ((i + 1) % n);
+        edge_len.push(js::hypot3(f[b] - f[a], f[b + 1] - f[a + 1], f[b + 2] - f[a + 2]));
+    }
+    for i in 0..n {
+        let a = 3 * (i % n);
+        let b = 3 * ((i + 1) % n);
+        let cc = 3 * ((i + 2) % n);
+        let (u0, u1, u2) = (f[b] - f[a], f[b + 1] - f[a + 1], f[b + 2] - f[a + 2]);
+        let (v0, v1, v2) = (f[cc] - f[b], f[cc + 1] - f[b + 1], f[cc + 2] - f[b + 2]);
+        let t = (u1 * v2 - u2 * v1) * nrm[0] + (u2 * v0 - u0 * v2) * nrm[1] + (u0 * v1 - u1 * v0) * nrm[2];
+        if !(t / (normal_len * js::max(edge_len[i] * edge_len[(i + 1) % n], 1e-300)) >= -1e-9) {
+            return false;
+        }
+    }
+    true
+}
+
+/// The same test without Math.hypot, where it is clear: each length is the square root of its squares, which is within a
+/// few ulps of the engine's hypot (the engines' hypot is within a few ulps of the true length too), so a ratio more than
+/// 1e-12 (relative) from the line -1e-9 comes out the same either way. None when a ratio is that near the line, a value
+/// is too big or too small for the squares to keep their bits, or a ratio is NaN: the caller then asks the engine.
+fn convex_fast(f: &[f64], n: usize, nrm: [f64; 3]) -> Option<bool> {
+    fn fine(x: f64) -> bool {
+        x == 0.0 || (1e-100..=1e100).contains(&x.abs())
+    }
+    fn length(v: [f64; 3]) -> f64 {
+        (v[0] * v[0] + v[1] * v[1] + v[2] * v[2]).sqrt()
+    }
+    if !nrm.iter().all(|&x| fine(x)) {
+        return None;
+    }
+    let normal_len = length(nrm);
+    if normal_len == 0.0 {
+        return Some(false);
+    }
+    // the edge from corner i to corner i+1, as the exact test reads it (each edge read once: it is the next face's u)
+    let edge = |i: usize| -> Option<([f64; 3], f64)> {
+        let a = 3 * (i % n);
+        let b = 3 * ((i + 1) % n);
+        let v = [f[b] - f[a], f[b + 1] - f[a + 1], f[b + 2] - f[a + 2]];
+        if v.iter().all(|&x| fine(x)) {
+            Some((v, length(v)))
+        } else {
+            None
+        }
+    };
+    let (mut u, mut lu) = edge(0)?;
+    for i in 0..n {
+        let (v, lv) = edge(i + 1)?;
+        let t = (u[1] * v[2] - u[2] * v[1]) * nrm[0] + (u[2] * v[0] - u[0] * v[2]) * nrm[1] + (u[0] * v[1] - u[1] * v[0]) * nrm[2];
+        let r = t / (normal_len * (lu * lv).max(1e-300));
+        let q = -1e-9;
+        if r.is_nan() || (r - q).abs() <= 1e-12 * (r.abs() + q.abs()) {
+            return None;
+        }
+        if r < q {
+            return Some(false);
+        }
+        u = v;
+        lu = lv;
+    }
+    Some(true)
+}
+
+/// src[i], or the TypeScript's to say so (a corner that runs past the face is undefined there, which the module can't give)
+fn sample(src: &[f64], i: usize) -> Result<f64, String> {
+    src.get(i).copied().ok_or_else(|| to_typescript("a corner past the face"))
+}
+
+/// A list of numbers the module reads in place when it is one (F64s, Nums); any other kind is made into numbers.
+fn f64s_of(v: &Value) -> Option<Cow<'_, [f64]>> {
+    match v {
+        Value::F64s(n) | Value::Nums(n) => Some(Cow::Borrowed(n.as_slice())),
+        _ => v.nums().map(Cow::Owned),
+    }
+}
+
+/// plainMeshRecords(shell, cls, like, faces, meshPieces, dz) for every part of one call (meshPlace.ts), in one pass.
+/// Inputs: the shell's head, face and term bytes; `likes`, each part's `like` (the shell's head length each); `cls`, each
+/// part's class; `dz`, the layer's elevation; `counts`, each part's faces; `lens`, each face's count of numbers; `corners`,
+/// all the faces' numbers in order. Gives {bytes, ends, counts}: the records in `bytes` (each part's mesh, faces, term),
+/// `ends` their ends, `counts` the records of each part (0 for none). Faces that don't read as whole, or are not
+/// convex, are as plainMeshRecords cuts them (mesh_pieces for the latter).
+pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
+    let arg = |i: usize| input.at(i);
+    let head = bytes_of(arg(0))?;
+    let face_shell = bytes_of(arg(1))?;
+    let term = bytes_of(arg(2))?;
+    let likes = bytes_of(arg(3))?;
+    // the big lists are read in place (a Float64Array is F64s, which nums() would copy whole)
+    let cls = f64s_of(arg(4)).ok_or_else(|| to_typescript("classes that are not numbers"))?;
+    let dz = num(arg(5));
+    let counts = f64s_of(arg(6)).ok_or_else(|| to_typescript("counts that are not numbers"))?;
+    let lens = f64s_of(arg(7)).ok_or_else(|| to_typescript("lengths that are not numbers"))?;
+    let corners = f64s_of(arg(8)).ok_or_else(|| to_typescript("corners that are not numbers"))?;
+    if face_shell.len() != FACE_CORNERS || head.len() != MESH_VERTS || likes.len() != head.len() * cls.len() || counts.len() != cls.len() {
+        return Err(to_typescript("a shell or parts of another shape"));
+    }
+    let mut out = PlainOut::default();
+    let mut sink = FaceSink { head: vec![0u8; FACE_CORNERS], verts: PartVerts::default(), bytes: Vec::new(), ends: Vec::new() };
+    let mut face_at = 0usize;
+    let mut corner_at = 0usize;
+    let mut edge_len: Vec<f64> = Vec::new();
+    for (p, &c) in cls.iter().enumerate() {
+        let like = &likes[p * MESH_VERTS..(p + 1) * MESH_VERTS];
+        // every face's record up to its corners, as meshRecords starts each (its length aside)
+        sink.head.copy_from_slice(face_shell);
+        look(&mut sink.head, c, like)?;
+        set_u64(&mut sink.head, 0x08, NEXT_MARK)?;
+        sink.head[FACE_UNBOXED] = 1;
+        for (i, v) in [-f64::MAX, f64::MAX, f64::MAX, -f64::MAX].into_iter().enumerate() {
+            set_f64(&mut sink.head, 0x68 + 8 * i, v)?;
+        }
+        for (i, v) in [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0].into_iter().enumerate() {
+            set_f64(&mut sink.head, 0x9c + 8 * i, v * f64::MAX)?;
+        }
+        // a part's vertices are at most its corners: the table is sized from its faces' numbers
+        let part_numbers: usize = lens.iter().skip(face_at).take(counts[p] as usize).map(|x| *x as usize).sum();
+        sink.verts.clear(part_numbers / 3 + 1);
+        sink.bytes.clear();
+        sink.ends.clear();
+        for _ in 0..counts[p] as usize {
+            let len = *lens.get(face_at).ok_or_else(|| to_typescript("a face with no length"))? as usize;
+            face_at += 1;
+            let f = corners.get(corner_at..corner_at + len).ok_or_else(|| to_typescript("corners past the list"))?;
+            corner_at += len;
+            // a face that isn't whole (a length not a multiple of 3, or a number not finite) makes nothing
+            if len % 3 != 0 || !f.iter().all(|x| x.is_finite()) {
+                continue;
+            }
+            let n = len / 3;
+            if n < 3 {
+                continue;
+            }
+            // the face's normal (Newell's method)
+            let (mut n0, mut n1, mut n2) = (0.0f64, 0.0f64, 0.0f64);
+            for i in 0..n {
+                let a = 3 * i;
+                let b = 3 * ((i + 1) % n);
+                n0 += (f[a + 1] - f[b + 1]) * (f[a + 2] + f[b + 2]);
+                n1 += (f[a + 2] - f[b + 2]) * (f[a] + f[b]);
+                n2 += (f[a] - f[b]) * (f[a + 1] + f[b + 1]);
+            }
+            // the convexity test: decided without Math.hypot where the ratio is clear of its line (convex_fast), else by the
+            // engine's Math.hypot (convex_by_hypot), as meshPieces' test reads it
+            let convex = match convex_fast(f, n, [n0, n1, n2]) {
+                Some(c) => c,
+                None => convex_by_hypot(f, n, [n0, n1, n2], &mut edge_len),
+            };
+            if !convex {
+                // no area, or not convex: meshPieces's own cutting
+                for piece in mesh_pieces(f)? {
+                    if piece.len() < 9 {
+                        return Err(to_typescript("a piece with fewer than three corners"));
+                    }
+                    sink.face(&piece, piece.len() / 3, 0, 1)?;
+                }
+                continue;
+            }
+            // itself, or fans from its first corner
+            let mut s = 1;
+            while s < n - 1 {
+                let e = (s + MAX_FACE_CORNERS - 2).min(n - 1);
+                sink.face(f, e - s + 2, 0, s)?;
+                s = e;
+            }
+        }
+        if sink.ends.is_empty() {
+            out.counts.push(0);
+            continue;
+        }
+        // the mesh first: its vertices and boxes, each point raised by dz (liftRecord's)
+        let nv = sink.verts.pts.len() / 3;
+        let pts = &sink.verts.pts;
+        let mlen = MESH_VERTS + MESH_VERT_SIZE * nv;
+        let mstart = out.bytes.len();
+        out.bytes.extend_from_slice(head);
+        out.bytes.resize(mstart + mlen, 0);
+        let m = &mut out.bytes[mstart..];
+        look(m, c, like)?;
+        set_u32(m, MESH_COUNT, nv as u32)?;
+        let mut lo = [f64::INFINITY; 3];
+        let mut hi = [f64::NEG_INFINITY; 3];
+        for i in 0..nv {
+            let o = MESH_VERTS + MESH_VERT_SIZE * i;
+            let (x, y, z) = (pts[3 * i], pts[3 * i + 1], pts[3 * i + 2]);
+            set_f64(m, o, x)?;
+            lo[0] = js::min(lo[0], x);
+            hi[0] = js::max(hi[0], x);
+            set_f64(m, o + 8, y)?;
+            lo[1] = js::min(lo[1], y);
+            hi[1] = js::max(hi[1], y);
+            set_f64(m, o + 16, z + dz)?;
+            lo[2] = js::min(lo[2], z);
+            hi[2] = js::max(hi[2], z);
+            m[o + 24..o + 28].copy_from_slice(&MESH_VERT_FLAGS);
+        }
+        write_bbox(m, BBox { x0: lo[0], y0: lo[1], x1: hi[0], y1: hi[1] }, 0x68)?;
+        set_f64(m, 0x9c, hi[0])?;
+        set_f64(m, 0xa4, hi[1])?;
+        // liftRecord's 3D box, raised unless it is no box
+        let lift = !(hi[2].abs() >= NO_BOUNDS);
+        set_f64(m, 0xac, if lift { hi[2] + dz } else { hi[2] })?;
+        set_f64(m, 0xb4, lo[0])?;
+        set_f64(m, 0xbc, lo[1])?;
+        set_f64(m, 0xc4, if lift { lo[2] + dz } else { lo[2] })?;
+        out.ends.push(out.bytes.len() as u32);
+        // the faces, then the term (a copy of the shell's)
+        let base = out.bytes.len();
+        out.bytes.extend_from_slice(&sink.bytes);
+        for e in sink.ends.iter() {
+            out.ends.push((base + e) as u32);
+        }
+        out.bytes.extend_from_slice(term);
+        out.ends.push(out.bytes.len() as u32);
+        out.counts.push((sink.ends.len() + 2) as u32);
+    }
+    Ok(Obj::new()
+        .set("bytes", Value::Bytes(out.bytes))
+        .set("ends", Value::U32s(out.ends))
+        .set("counts", Value::U32s(out.counts))
+        .into())
 }
 
 // ---- readClipboard --------------------------------------------------------------------------------------------------
@@ -624,6 +952,7 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
                 .set("bodies", bodies)
                 .into())
         }
+        925 => plain_mesh_records(input),
         923 => read_clipboard(arg(0), arg(1)),
         924 => read_texture(arg(0)),
         _ => Err(format!("no operation {op}")),

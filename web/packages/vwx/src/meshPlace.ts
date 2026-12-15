@@ -13,9 +13,11 @@
 
 import { ATTR_END, BY_CLASS } from "./attrs.ts";
 import { setF64, setU16, setU32, u16 } from "./bytes.ts";
+import { NO_WASM } from "@rodeo.build/format";
 import { writeBBox } from "./encode.ts";
 import { NEXT_MARK } from "./records.ts";
 import type { Template } from "./builtins.ts";
+import { wasm } from "./wasm.ts";
 
 const MESH_COUNT = 0xd0;
 const MESH_VERTS = 0xd4;
@@ -321,4 +323,104 @@ function setU64Mark(d: Uint8Array): void {
   const v = Number(NEXT_MARK);
   putU32(d, 0x08, v >>> 0);
   putU32(d, 0x0c, Math.floor(v / 2 ** 32));
+}
+
+// ---- a whole call's plain parts in one op (vwx.wasm's 925) ---------------------------------------------------------
+
+/** The op that makes a call's plain parts: plainMeshRecords for every part of a call (edit_stand.rs's plain_mesh_records). */
+export const PLAIN_CALL_OP = 925;
+
+/** One part of a call: its class, its `like` (the shell's head with the part's attributes), and its faces (corners as x, y, z). */
+export interface PlainPart {
+  readonly cls: number;
+  readonly like: Uint8Array;
+  readonly faces: readonly (readonly number[])[];
+}
+
+/**
+ * Whether plainMeshRecords reads a part's faces as the module does: every face an array of numbers with no hole (a
+ * hole counts as finite to `every`, so such a part is left to plainMeshRecords itself).
+ */
+export function plainFacesOk(faces: readonly (readonly number[])[]): boolean {
+  for (const f of faces) {
+    if (!Array.isArray(f)) return false;
+    for (let i = 0; i < f.length; i++) if (typeof f[i] !== "number") return false;
+  }
+  return true;
+}
+
+/**
+ * A call's parts in the flat shape the op reads: `likes` (each part's like, the head's length each), `classes`, `counts`
+ * (each part's faces), `lengths` (each face's count of numbers, in order) and `corners` (every face's numbers, in
+ * order). A reader that makes its faces flat can give these directly; flattenParts is the way from number[][][].
+ */
+export interface FlatParts {
+  readonly likes: Uint8Array;
+  readonly classes: Float64Array;
+  readonly counts: Uint32Array;
+  readonly lengths: Uint32Array;
+  readonly corners: Float64Array;
+}
+
+/** The parts as FlatParts, each like `headLength` bytes long. */
+export function flattenParts(parts: readonly PlainPart[], headLength: number): FlatParts {
+  let faceCount = 0;
+  let numberCount = 0;
+  for (const p of parts) {
+    faceCount += p.faces.length;
+    for (const f of p.faces) numberCount += f.length;
+  }
+  const likes = new Uint8Array(headLength * parts.length);
+  const classes = new Float64Array(parts.length);
+  const counts = new Uint32Array(parts.length);
+  const lengths = new Uint32Array(faceCount);
+  const corners = new Float64Array(numberCount);
+  let fi = 0;
+  let ci = 0;
+  parts.forEach((p, k) => {
+    likes.set(p.like, k * headLength);
+    classes[k] = p.cls;
+    counts[k] = p.faces.length;
+    for (const f of p.faces) {
+      lengths[fi++] = f.length;
+      for (let i = 0; i < f.length; i++) corners[ci++] = f[i];
+    }
+  });
+  return { likes, classes, counts, lengths, corners };
+}
+
+/** The op's input for a call's parts, as plainMeshRecordsCall sends it (also the warm-up's). */
+export function plainCallInput(shell: MeshShellBytes, parts: readonly PlainPart[], dz: number): unknown[] {
+  const { likes, classes, counts, lengths, corners } = flattenParts(parts, shell.head.length);
+  return [shell.head, shell.face, shell.term, likes, classes, dz, counts, lengths, corners];
+}
+
+/**
+ * plainMeshRecords for every part of one call, in one vwx op: each entry the part's Template (null when it makes no
+ * records), the same records to the byte. Null when vwx.wasm is not in use (the caller makes them one by one).
+ */
+export function plainMeshRecordsCall(shell: MeshShellBytes, parts: readonly PlainPart[], dz: number): (Template | null)[] | null {
+  const out = wasm.call(PLAIN_CALL_OP, plainCallInput(shell, parts, dz), { oneBuffer: true });
+  if (out === NO_WASM) return null;
+  const made = out as { bytes: Uint8Array; ends: Uint32Array; counts: Uint32Array };
+  const res: (Template | null)[] = [];
+  let rec = 0;
+  let start = 0;
+  for (let k = 0; k < parts.length; k++) {
+    const n = made.counts[k];
+    if (!n) {
+      res.push(null);
+      continue;
+    }
+    const recs: Uint8Array[] = [];
+    for (let j = 0; j < n; j++) {
+      const end = made.ends[rec++];
+      recs.push(made.bytes.subarray(start, end));
+      start = end;
+    }
+    const parent = new Array<number>(n).fill(0);
+    parent[0] = -1;
+    res.push({ recs, parent });
+  }
+  return res;
 }
