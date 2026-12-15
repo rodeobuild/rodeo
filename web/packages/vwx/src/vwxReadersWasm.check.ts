@@ -237,7 +237,8 @@ console.log(`${samples.length} sample files, ${sampleRecords.length} name and la
 
 // ---- names.ts -------------------------------------------------------------------------------------------------------
 
-const asRec = (data: Uint8Array): Rec => ({ type: NAME_TABLE, data }) as unknown as Rec;
+// a stand-in record of the name table type (writeNameTable calls rekey after it replaces the data, as a Rec's must)
+const asRec = (data: Uint8Array): Rec => ({ type: NAME_TABLE, data, rekey() {} }) as unknown as Rec;
 
 for (const [i, r] of sampleRecords.filter((r) => r.type === NAME_TABLE).entries()) {
   const label = `sample name table ${i}`;

@@ -177,8 +177,12 @@ export class Rec {
     this.kind = d[0x19];
   }
 
+  /**
+   * The type byte at 0x19: kept as `kind` (set with the owner by the constructor and rekey, which follow every change of `data`).
+   * A write of the type byte into a record's data after it is made must call rekey(), as one of its owner must.
+   */
   get type(): number {
-    return this.data[0x19];
+    return this.kind;
   }
 
   get typeName(): string {

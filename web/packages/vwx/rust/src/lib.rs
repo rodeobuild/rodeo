@@ -87,7 +87,7 @@
 //! 1100 to 1139: Model.viewports and Model.viewportStyles on a held drawing (for the writers' gather), see model_viewports.rs (1100
 //!   viewports, 1101 viewportStyles), and 1102 to 1109 the gather's other Model reads, see model_gather.rs (layers,
 //!   classes, lineTypes, colors, viewportIds, viewport); 1110 resources, 1111 its collation probe and 1112 its count
-//!   (timing), see model_resources_list.rs; 1117 exportDxfParts with its undecoded bodies (dxf_held.rs); 1118 to 1139 free
+//!   (timing), see model_resources_list.rs; 1117 exportDxfParts with its undecoded bodies (dxf_held.rs); 1118 meshPlanLines on flat input (mesh_plan_flat.rs); 1119 to 1139 free
 //! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 //! 1080 readMarkers [rec]                     markers.ts      -> LineMarkers | null
 //! 1081 mirrorMarkers [markers]               markers.ts      -> LineMarkers
@@ -204,6 +204,7 @@ pub mod shape;
 pub mod model3d_body;
 pub mod model3d_faces;
 pub mod model_layers;
+pub mod mesh_plan_flat;
 pub mod model_plan;
 mod obj_build;
 pub mod model_index;
@@ -488,6 +489,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1080..=1089 => return index_helpers::call(op, &input),
         1090..=1092 => return model_index::call(op, &input),
         1093 => return model_recalc::call(op, &input),
+        1118 => return mesh_plan_flat::call(&input),
         940..=999 => return model3d_build::call(op, &input),
         869..=874 => return edit_sweep::call(op, &input),
         875..=909 => return edit_solids::call(op, &input),

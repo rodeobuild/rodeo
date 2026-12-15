@@ -201,24 +201,77 @@ export function writeValue(d: Uint8Array, fmt: FormatDef, field: string, value: 
  * rebuilt once. An imported object with a few hundred parameters set one by one read them all a few
  * hundred times, which made most of a big import's garbage.
  */
-export function writeValues(d: Uint8Array, fmt: FormatDef, fields: Readonly<Record<string, RecordValue>>): Uint8Array {
-  const entries = Object.entries(fields);
-  if (!entries.length) return d;
-  const values = readValues(d, fmt);
+/** Per format, read once for writeValues: each field's index by name (the first of a name), the fixed part's size, whether every field has a kind. */
+interface Layout {
+  index: Map<string, number>;
+  allKinds: boolean;
+  fixed: number;
+  /** the indices of the text fields, in field order */
+  texts: number[];
+}
+const LAYOUTS = new WeakMap<FormatDef, Layout>();
+
+function layoutOf(fmt: FormatDef): Layout {
+  let l = LAYOUTS.get(fmt);
+  if (!l) {
+    const index = new Map<string, number>();
+    fmt.fields.forEach((f, i) => {
+      if (!index.has(f.name)) index.set(f.name, i);
+    });
+    const allKinds = fmt.fields.every((g) => !!g.kind);
+    const fixed = fmt.fields.reduce((m, g) => Math.max(m, g.off + sizeOf(g.kind!)), 0);
+    const texts = fmt.fields.flatMap((g, k) => (g.kind && TEXT.has(g.kind) ? [k] : []));
+    l = { index, allKinds, fixed, texts };
+    LAYOUTS.set(fmt, l);
+  }
+  return l;
+}
+
+/** Whether readValues gives the record's values for `fmt` (it doesn't return null), without reading them: the same tests. */
+function fitsFormat(d: Uint8Array, fmt: FormatDef): boolean {
+  if (d.length < RECORD_FLAGS) return false;
+  const n = u16(d, RECORD_COUNT);
+  if (n !== 0 && n !== fmt.fields.length) return false;
   const at = valuesAt(d);
+  for (const f of fmt.fields) {
+    if (!f.kind) continue;
+    const o = at + f.off;
+    if (o + sizeOf(f.kind) > d.length) return false;
+    if (TEXT.has(f.kind)) {
+      const len = u32(d, o);
+      const from = at + u32(d, o + 4);
+      if (len % 2 || from + len > d.length) return false;
+    }
+  }
+  return true;
+}
+
+/** The text a text field of `d` holds, as readValues reads it (the record must fit its format). */
+function textOf(d: Uint8Array, at: number, f: FieldDef): string {
+  const o = at + f.off;
+  return readUtf16(d, at + u32(d, o + 4), u32(d, o));
+}
+
+export function writeValues(d: Uint8Array, fmt: FormatDef, fields: Readonly<Record<string, RecordValue>>): Uint8Array {
+  const keys = Object.keys(fields);
+  if (!keys.length) return d;
+  const fits = fitsFormat(d, fmt);
+  const at = valuesAt(d);
+  const layout = layoutOf(fmt);
   const out = d.slice();
-  // every field's value once a text field is set, as the pool is then written again
-  let pooled: RecordValue[] | null = null;
-  for (const [field, value] of entries) {
-    const i = fmt.fields.findIndex((f) => f.name === field);
-    if (!values || i < 0) throw new Error(`no field "${field}" in this record`);
+  // the new text of each text field set, by field index; the pool is rebuilt once, the others' text read from d
+  let pooled: (string | undefined)[] | null = null;
+  for (const field of keys) {
+    const value = fields[field];
+    const i = layout.index.get(field) ?? -1;
+    if (!fits || i < 0) throw new Error(`no field "${field}" in this record`);
     const f = fmt.fields[i];
     const o = at + f.off;
     if (!f.kind) throw new Error(`field "${field}" can't be edited`);
     if (TEXT.has(f.kind)) {
       if (typeof value !== "string") throw new Error(`field "${field}" takes text`);
-      if (fmt.fields.some((g) => !g.kind)) throw new Error(`field "${field}" can't be edited`);
-      pooled ??= values.map((v) => v.value);
+      if (!layout.allKinds) throw new Error(`field "${field}" can't be edited`);
+      pooled ??= [];
       pooled[i] = value;
     } else if (REAL.has(f.kind)) {
       if (typeof value !== "number" || !Number.isFinite(value)) throw new Error(`field "${field}" takes a number`);
@@ -232,19 +285,26 @@ export function writeValues(d: Uint8Array, fmt: FormatDef, fields: Readonly<Reco
     }
   }
   if (!pooled) return out;
-  const fixed = Math.max(0, ...fmt.fields.map((g) => g.off + sizeOf(g.kind!)));
-  const head = out.slice(0, at + fixed);
-  const pool: Uint8Array[] = [];
+  // the fixed part, then the pool: each text field's UTF-16 units, written into one array (encodeUtf16's bytes, unit by unit)
+  const fixed = layout.fixed;
+  const texts = layout.texts.map((k) => pooled![k] ?? textOf(d, at, fmt.fields[k]));
+  const size = texts.reduce((n, s) => n + 2 * s.length, 0);
+  const whole = new Uint8Array(at + fixed + size);
+  whole.set(out.subarray(0, at + fixed));
   let next = fixed;
-  fmt.fields.forEach((g, k) => {
-    if (!TEXT.has(g.kind!)) return;
-    const s = encodeUtf16(pooled[k] as string);
-    setU32(head, at + g.off, s.length);
-    setU32(head, at + g.off + 4, next);
-    pool.push(s);
-    next += s.length;
+  layout.texts.forEach((k, j) => {
+    const g = fmt.fields[k];
+    const s = texts[j];
+    setU32(whole, at + g.off, 2 * s.length);
+    setU32(whole, at + g.off + 4, next);
+    const base = at + next;
+    for (let i = 0; i < s.length; i++) {
+      const c = s.charCodeAt(i);
+      whole[base + 2 * i] = c & 0xff;
+      whole[base + 2 * i + 1] = c >>> 8;
+    }
+    next += 2 * s.length;
   });
-  const whole = concat([head, ...pool]);
   setU64(whole, 0, BigInt(whole.length));
   return whole;
 }
@@ -266,20 +326,45 @@ function checkValue(kind: FieldKind, name: string, value: RecordValue): RecordVa
   return value;
 }
 
-/** Throws unless `name` (`spec`'s, trimmed) can name a field among `specs`. */
-function checkFieldName(name: string, spec: RecordFieldSpec, specs: readonly RecordFieldSpec[]): void {
+/**
+ * How many of a spec list give each name (lower-cased), and how many times each spec object is listed: what checkFieldName
+ * counts, made once per list rather than once per field, which was quadratic in a format's fields.
+ */
+interface NameCounts {
+  names: Map<string, number>;
+  refs: Map<RecordFieldSpec, number>;
+}
+
+function nameCounts(specs: readonly RecordFieldSpec[]): NameCounts {
+  const names = new Map<string, number>();
+  const refs = new Map<RecordFieldSpec, number>();
+  for (const x of specs) {
+    const k = x.name.toLowerCase();
+    names.set(k, (names.get(k) ?? 0) + 1);
+    refs.set(x, (refs.get(x) ?? 0) + 1);
+  }
+  return { names, refs };
+}
+
+/** Throws unless `name` (`spec`'s, trimmed) can name a field among the specs `counts` counts. */
+function checkFieldName(name: string, spec: RecordFieldSpec, counts: NameCounts): void {
   if (!name) throw new Error("every field needs a name");
   if (name.length > MAX_FIELD_NAME) throw new Error(`"${name}" is longer than ${MAX_FIELD_NAME} characters`);
   const lower = name.toLowerCase();
-  if (specs.filter((x) => (x === spec ? name : x.name).toLowerCase() === lower).length > 1) throw new Error(`two fields are named "${name}"`);
+  // the other specs that give this name, plus `spec` itself (named `name`) wherever the list holds it
+  const self = counts.refs.get(spec) ?? 0;
+  const sameAsSelf = spec.name.toLowerCase() === lower ? self : 0;
+  const others = (counts.names.get(lower) ?? 0) - sameAsSelf;
+  if (others + self > 1) throw new Error(`two fields are named "${name}"`);
 }
 
 /** Why a new record format can't have these fields, all new, or null when it can: the checks encodeFormat makes. */
 export function newFieldsProblem(specs: readonly RecordFieldSpec[]): string | null {
   try {
+    const counts = nameCounts(specs);
     for (const spec of specs) {
       const name = spec.name.trim();
-      checkFieldName(name, spec, specs);
+      checkFieldName(name, spec, counts);
       if (newType(spec.kind) === undefined) throw new Error(`a new field can't be a ${spec.kind} field`);
       checkValue(spec.kind, name, spec.value);
     }
@@ -298,6 +383,7 @@ export function encodeFormat(d: Uint8Array, specs: readonly RecordFieldSpec[]): 
   if (old.parametric) throw new Error("a plug-in's parameters can't be edited as a record format");
   if (old.fields.some((f) => !f.kind)) throw new Error("this format has a field Rodeo can't read, so it can't be edited");
   const kept = new Set<string>();
+  const counts = nameCounts(specs);
   const defs: Uint8Array[] = [];
   let off = 0;
   for (const spec of specs) {
@@ -305,7 +391,7 @@ export function encodeFormat(d: Uint8Array, specs: readonly RecordFieldSpec[]): 
     const f = old.fields[i];
     // a kept field keeps its whole definition, so a name it already has needn't pass the checks
     const name = f && spec.name === f.name ? spec.name : spec.name.trim();
-    if (name !== f?.name) checkFieldName(name, spec, specs);
+    if (name !== f?.name) checkFieldName(name, spec, counts);
     let def: Uint8Array;
     let kind: FieldKind;
     if (spec.from !== undefined) {
@@ -350,12 +436,13 @@ export function fieldKind(type: number): FieldKind | null {
  * field is; dimensions and coordinates take number format 5, as data dimensions do.
  */
 export function encodePluginFormat(d: Uint8Array, specs: readonly PluginFieldSpec[]): Uint8Array {
+  const counts = nameCounts(specs.map((s) => ({ name: s.name, kind: kindOfType(s.type) ?? "text", value: s.value })));
   const defs: Uint8Array[] = [];
   let off = 0;
   for (const spec of specs) {
     const kind = kindOfType(spec.type);
     if (!kind) throw new Error(`a plug-in parameter can't be of type ${spec.type}`);
-    checkFieldName(spec.name, { name: spec.name, kind, value: spec.value }, specs.map((s) => ({ name: s.name, kind: kindOfType(s.type) ?? "text", value: s.value })));
+    checkFieldName(spec.name, { name: spec.name, kind, value: spec.value }, counts);
     checkValue(kind, spec.name, spec.value);
     const def = new Uint8Array(FIELD_SIZE);
     setU16(def, 0, spec.type);

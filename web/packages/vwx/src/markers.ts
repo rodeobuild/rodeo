@@ -18,6 +18,7 @@
 
 import { setU16, u16 } from "./bytes.ts";
 import type { Rec } from "./records.ts";
+import { hasNextOf } from "./nextRec.ts";
 import type { LineMarker, LineMarkers, MarkerStyle, Pt, Shape } from "./types.ts";
 
 /** The aux record (a child of the object) that holds its line markers. */
@@ -91,7 +92,7 @@ export function readMarkers(r: Rec): LineMarkers | null {
       return { ...(start ? { start } : {}), ...(end ? { end } : {}) };
     }
     // the last aux record; objects follow
-    if (!c.hasNext) break;
+    if (!hasNextOf(c)) break;
   }
   return null;
 }

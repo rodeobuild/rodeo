@@ -324,7 +324,7 @@ interface HeldPdf {
 /** A document whose module can make the PDF itself (the vwx package's Model). */
 interface HoldsPdf {
   exportPdfHeld(opts: object): HeldPdf | null;
-  warmHeldExport(kind: "pdf" | "svg" | "page"): void;
+  warmHeldExport(kind: "pdf" | "svg" | "page", layerIds?: readonly string[]): void;
 }
 
 /**
@@ -349,11 +349,13 @@ function bigEnoughToHold(doc: VwxDocument): boolean {
  * index built in the export's own call took 430 to 570. Nothing for a drawing exportPdfHeld leaves to the TypeScript
  * anyway (not a Model, under HELD_MIN_OBJECTS). The index is kept for the drawing's later exports, about 170 MB of the
  * module's memory for those 100,000 objects.
+ * `layerIds` are the layers the dialog picks (the active layer by default): the warm-up's export is made for them, so
+ * the first export of that list is not the module's first call for it (2026-12-15: 9 ms against 0.7 on the Ladybug sample).
  */
-export function warmExportPdf(doc: VwxDocument): void {
+export function warmExportPdf(doc: VwxDocument, layerIds?: readonly string[]): void {
   const holds = doc as unknown as Partial<HoldsPdf>;
   if (typeof holds.warmHeldExport !== "function" || !bigEnoughToHold(doc)) return;
-  holds.warmHeldExport("pdf");
+  holds.warmHeldExport("pdf", layerIds);
 }
 
 /**

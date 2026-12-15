@@ -68,19 +68,53 @@ fn hand(e: String) -> String {
 
 /// formatKinds: the name indexes of the two formats and each one's kind, in the name table's Map order.
 fn format_kinds(doc: &Doc) -> Vec<(u32, u8)> {
+    // every name of an index is the same (name_of), so a repeat of one is left out by looking in `out`, a few entries,
+    // not by a set of every index the drawing names
     let mut out: Vec<(u32, u8)> = Vec::new();
-    let mut seen = std::collections::HashSet::new();
     for (k, _) in &doc.name_order {
-        if !seen.insert(*k) {
-            continue;
-        }
-        match doc.name_of.get(k).map(String::as_str) {
-            Some(PORT_NAME_FORMAT) => out.push((*k, NODE)),
-            Some(WRAPPER_FORMAT) => out.push((*k, WRAPPER)),
-            _ => {}
+        let kind = match doc.name_of.get(k).map(String::as_str) {
+            Some(PORT_NAME_FORMAT) => NODE,
+            Some(WRAPPER_FORMAT) => WRAPPER,
+            _ => continue,
+        };
+        if !out.iter().any(|(seen, _)| seen == k) {
+            out.push((*k, kind));
         }
     }
     out
+}
+
+/// `id` (lower-case hex, dashes at 8, 13, 18 and 23: the text guid_bytes writes) as the 16 bytes a record stores at +0x38
+/// (the first three groups swapped); None for any other text, which no record's guid_bytes can equal.
+fn stored_guid(id: &str) -> Option<[u8; 16]> {
+    let s = id.as_bytes();
+    if s.len() != 36 || s[8] != b'-' || s[13] != b'-' || s[18] != b'-' || s[23] != b'-' {
+        return None;
+    }
+    let digit = |c: u8| match c {
+        b'0'..=b'9' => Some(c - b'0'),
+        b'a'..=b'f' => Some(c - b'a' + 10),
+        _ => None,
+    };
+    const ORDER: [usize; 16] = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+    let mut out = [0u8; 16];
+    let mut p = 0;
+    for (n, &k) in ORDER.iter().enumerate() {
+        out[k] = digit(s[p])? * 16 + digit(s[p + 1])?;
+        p += 2;
+        if n == 3 || n == 5 || n == 7 || n == 9 {
+            p += 1;
+        }
+    }
+    Some(out)
+}
+
+/// Whether record data `d` keeps `want` at +0x38 (missing bytes read as 0).
+fn guid_is(d: &[u8], want: &[u8; 16]) -> bool {
+    match d.get(0x38..0x48) {
+        Some(g) => g == want,
+        None => (0..16).all(|k| d.get(0x38 + k).copied().unwrap_or(0) == want[k]),
+    }
 }
 
 fn kind_at(kinds: &[(u32, u8)], index: u32) -> Option<u8> {
@@ -798,10 +832,11 @@ fn node_at(doc: &Doc, id: &str) -> R<Value> {
     let kinds = format_kinds(doc);
     let mut strs = Strings::default();
     let mut out = Vec::new();
-    let want = id.as_bytes();
-    if want.len() == 36 {
+    // the id as the 16 bytes a record keeps at +0x38 (missing bytes read as 0, as guid_bytes reads them): compared as they
+    // are, not written out as text for every plug-in record. An id guid_bytes could not have written matches none, as before.
+    if let Some(want) = stored_guid(id) {
         for r in 0..doc.tree.data.len() {
-            if doc.tree.ty(r) == PLUGIN && doc.tree.guid_bytes(r) == want {
+            if doc.tree.ty(r) == PLUGIN && guid_is(doc.tree.data[r], &want) {
                 let mut scratch = Vec::new();
                 if let Some(n) = node_of(doc, r, &kinds, &mut strs, &mut scratch)? {
                     out.push(n);

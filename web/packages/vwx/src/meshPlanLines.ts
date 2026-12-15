@@ -8,9 +8,21 @@
 // met with, and with the normals of the first two faces that have it and their count. importPlace.check.ts holds
 // it to the code it replaced.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { u16, u32 } from "./bytes.ts";
+import { wasm } from "./wasm.ts";
 
 const MESH_FACE = 41;
+/** mesh_plan_flat.rs's op: meshPlanLines on flat input (the mesh, its face records packed, their lengths). */
+const MESH_PLAN_LINES = 1118;
+
+/**
+ * From this many faces meshPlanLines runs in the module. Headless Chromium, vwx warmed as the editor warms it, a strip of
+ * quads (2026-12-15): warm, 1 face 2.0 µs against the TypeScript's 0.9, 8 faces 4.0 against 3.8, 16 faces 6.4 against 6.8,
+ * 128 faces 38.7 against 51.6, 512 faces 125 against 213; a fresh page's first call is the module's at every size (0.1 ms
+ * against 0.3 at 1 face, 4.1 against 10.0 at 8,192). An import places many small meshes, so below this they stay here.
+ */
+export const MESH_PLAN_MODULE_MIN_FACES = 16;
 
 /** What meshPlanLines reads of each of the mesh's records. */
 interface Child {
@@ -42,9 +54,53 @@ function same(a: number, b: number): boolean {
 /**
  * meshPlanThrough(r, place) for a mesh record `d` and its records `children`: its rims, sharp folds and the edges
  * where it turns away, four numbers a line, with its points placed by `place` first (none: as stored); null when
- * it has no vertices.
+ * it has no vertices. The module's mesh_plan_flat.rs (op 1118) when it is in use: the mesh's face records (type 41, at
+ * least 0xce long) packed into one array with their lengths, and one call for the mesh, from MESH_PLAN_MODULE_MIN_FACES faces.
  */
 export function meshPlanLines(d: Uint8Array, children: readonly Child[], place: readonly number[] | null, crease: number): Float64Array | null {
+  if (wasm.inUse()) {
+    const out = meshPlanLinesInModule(d, children, place, crease, false);
+    if (out !== NO_WASM) return out;
+  }
+  return meshPlanLinesTs(d, children, place, crease);
+}
+
+/** The module's answer to meshPlanLines (op 1118), or NO_WASM when it hands the call over; `strict` throws instead (the check). */
+export function meshPlanLinesInModule(d: Uint8Array, children: readonly Child[], place: readonly number[] | null, crease: number, strict: boolean): Float64Array | null | typeof NO_WASM {
+  // the faces the TypeScript reads (type 41, long enough, 3 or more corners that fit their record): each one's corner
+  // count, and its corners as stored (u32, one more than the vertex index), one face after another. Only these go over,
+  // not the records' headers.
+  let faces = 0;
+  let corners = 0;
+  for (const f of children) {
+    if (f.type !== MESH_FACE || f.data.length < 0xce) continue;
+    const k = u16(f.data, 0xcc);
+    if (k < 3 || 0xce + 4 * k > f.data.length) continue;
+    faces++;
+    corners += k;
+  }
+  if (!strict && faces < MESH_PLAN_MODULE_MIN_FACES) return NO_WASM;
+  const ks = new Uint32Array(faces);
+  const cs = new Uint32Array(corners);
+  let face = 0;
+  let at = 0;
+  for (const f of children) {
+    if (f.type !== MESH_FACE || f.data.length < 0xce) continue;
+    const fd = f.data;
+    const k = u16(fd, 0xcc);
+    if (k < 3 || 0xce + 4 * k > fd.length) continue;
+    ks[face++] = k;
+    for (let j = 0; j < k; j++) {
+      const o = 0xce + 4 * j;
+      cs[at++] = (fd[o]! | (fd[o + 1]! << 8) | (fd[o + 2]! << 16) | (fd[o + 3]! << 24)) >>> 0;
+    }
+  }
+  const input = [d, cs, ks, place, crease];
+  return (strict ? wasm.strict(MESH_PLAN_LINES, input) : wasm.call(MESH_PLAN_LINES, input)) as Float64Array | null | typeof NO_WASM;
+}
+
+/** meshPlanLines in TypeScript (the module's op 1118 gives the same numbers; the TypeScript is what it runs until then). */
+export function meshPlanLinesTs(d: Uint8Array, children: readonly Child[], place: readonly number[] | null, crease: number): Float64Array | null {
   const n = d.length >= 0xd4 ? u32(d, 0xd0) : 0;
   if (!(n > 0 && 0xd4 + 28 * n <= d.length)) return null;
   // each vertex placed, as `at` gave it, read when first needed

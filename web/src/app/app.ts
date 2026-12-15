@@ -4205,7 +4205,9 @@ export class App {
   async exportPdf(out: FileOut = download): Promise<boolean> {
     const session = store.session;
     if (!session) return false;
-    warmWhileAsking(session, warmExportPdf);
+    // the layers the dialog checks at first: the active one (exportDialog's default), so its first export is warm too
+    const active = store.activeLayerId;
+    warmWhileAsking(session, (doc) => warmExportPdf(doc, active === null ? undefined : [active]));
     const options = await askPdfOptions(session.doc, {
       title: "Export PDF",
       okLabel: "Export",
@@ -4230,7 +4232,8 @@ export class App {
   async print(): Promise<void> {
     const session = store.session;
     if (!session) return;
-    warmWhileAsking(session, warmExportPdf);
+    const active = store.activeLayerId;
+    warmWhileAsking(session, (doc) => warmExportPdf(doc, active === null ? undefined : [active]));
     const options = await askPdfOptions(session.doc, {
       title: "Print",
       okLabel: "Print",

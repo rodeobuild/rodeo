@@ -27,6 +27,8 @@ import { ringsOf, type FlatObject } from "@rodeo.build/vwx/scene3d";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { CLASSIC_OP, classicWarmInput, ClassicRecorder } from "./classicRecord.ts";
+import { VFF_OP, VffRecorder, vffWarmInput, type Shadow } from "./vffRecord.ts";
+import { ZIP_OP, zipWarmInput } from "./zipRust.ts";
 
 const MM_PER_INCH = 25.4;
 /** faces closer in angle than this have the edge between them softened and smoothed (20°, SketchUp's own default) */
@@ -261,7 +263,7 @@ function edgeFlags<D>(skp: SkpBuilder): Flagger<D> {
  * by its two vertices. It may turn a hole round before drawing it, so an edge's flags are found by its
  * ends rather than by the order it comes in.
  */
-function vffEdgeFlags(): Flagger<VffComponentDefinitionBuilder> {
+export function vffEdgeFlags(): Flagger<VffComponentDefinitionBuilder> {
   type Editor = {
     edges: Map<string, unknown>;
     addVertex(point: Point3): number;
@@ -313,8 +315,14 @@ function vffEdgeFlags(): Flagger<VffComponentDefinitionBuilder> {
  */
 export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[] = [], version: SkpVersion = SKP_DEFAULT): SkpFile {
   if (version === "2025") {
+    const attempt = routedWrite2025(doc, layerIds, flat);
+    if (attempt.file) {
+      routes.routed2025++;
+      return attempt.file;
+    }
     routes.fallback2025++;
-    return writeSkp(createVff(), vffEdgeFlags(), doc, layerIds, flat, false);
+    // the GUIDs the attempt drew (its createVff's and its definitions') are replayed, so openskp draws the ones it would alone
+    return replayingGuids(attempt.draws, () => writeSkp(createVff(), vffEdgeFlags(), doc, layerIds, flat, false));
   }
   const skp = create();
   const { file, draws } = routedWrite(skp, doc, layerIds, flat);
@@ -333,6 +341,51 @@ export function exportSkp(doc: VwxDocument, layerIds: ReadonlySet<string>, flat:
  * take (or openskp would refuse it), and the export goes to openskp. `draws` are the GUIDs the attempt drew (for the
  * fallback to replay). Nothing is written to `skp` here, so its fallback is the same export it always was.
  */
+/** Export SketchUp 2025 through the Rust definitions writer (vffRecord.ts, op 8) when the drawing is one it takes (openskp otherwise) */
+export const ROUTE_2025 = true;
+
+/**
+ * The 2025 file written by the module from the calls write.ts makes: the recorder stands in for openskp's builder, openskp's own
+ * createVff is the shadow that takes the material and layer calls and writes the zip around the module's model.dat. `file` is null
+ * when the module is not in use or warm, or the drawing has a call it does not take (NotRouted); `draws` are the random bytes the
+ * attempt took (for a fallback to replay).
+ */
+function routedWrite2025(doc: VwxDocument, layerIds: ReadonlySet<string>, flat: readonly FlatObject[]): { file: SkpFile | null; draws: Uint8Array[] } {
+  if (!ROUTE_2025 || !wasm.inUse() || !wasm.warm(VFF_OP)) return { file: null, draws: [] };
+  const { value, draws } = capturingGuids((): SkpFile | string => {
+    try {
+      const rec = new VffRecorder(createVff() as unknown as Shadow);
+      // the recorder stands in for openskp's builder: its definitions are RecordedDefinition handles, typed here as openskp's
+      const builder = rec as unknown as Builder<VffComponentDefinitionBuilder>;
+      return writeSkp(builder, rec.flagger() as unknown as Flagger<VffComponentDefinitionBuilder>, doc, layerIds, flat, false);
+    } catch (err) {
+      return err instanceof Error ? err.message : String(err);
+    }
+  });
+  if (typeof value === "string") {
+    routes.reasons[value] = (routes.reasons[value] ?? 0) + 1;
+    return { file: null, draws };
+  }
+  return { file: value, draws };
+}
+
+/** Runs `fn` and returns its value with the bytes crypto.getRandomValues gave, in order (a fallback replays them) */
+function capturingGuids<T>(fn: () => T): { value: T; draws: Uint8Array[] } {
+  const cr = (globalThis as unknown as { crypto: { getRandomValues(a: ArrayBufferView): ArrayBufferView } }).crypto;
+  const real = cr.getRandomValues;
+  const draws: Uint8Array[] = [];
+  cr.getRandomValues = (a: ArrayBufferView): ArrayBufferView => {
+    real.call(cr, a);
+    draws.push(new Uint8Array(a.buffer.slice(a.byteOffset, a.byteOffset + a.byteLength)));
+    return a;
+  };
+  try {
+    return { value: fn(), draws };
+  } finally {
+    cr.getRandomValues = real;
+  }
+}
+
 /** Export SketchUp 2017 through the Rust classic writer when the drawing is one it takes (openskp otherwise, as before) */
 export const ROUTE_2017 = true;
 
@@ -358,7 +411,7 @@ function replayingGuids<T>(draws: readonly Uint8Array[], fn: () => T): T {
   const real = cr.getRandomValues;
   let next = 0;
   cr.getRandomValues = (a: ArrayBufferView): ArrayBufferView => {
-    if (next < draws.length) {
+    if (next < draws.length && draws[next].length === a.byteLength) {
       new Uint8Array(a.buffer, a.byteOffset, a.byteLength).set(draws[next++]);
       return a;
     }
@@ -375,7 +428,7 @@ function replayingGuids<T>(draws: readonly Uint8Array[], fn: () => T): T {
  * How many exports went through the routed writer, and how many stayed on openskp (2017; 2025 is counted apart), for the
  * checks to report; `reasons` counts why each of the latter stayed.
  */
-export const routes = { routed: 0, fallback: 0, fallback2025: 0, reasons: {} as Record<string, number> };
+export const routes = { routed: 0, fallback: 0, routed2025: 0, fallback2025: 0, reasons: {} as Record<string, number> };
 
 /**
  * exportSkp through one of openskp's writers, `flags` its way of setting each edge's soft and smooth flags. `classic` is the
@@ -708,9 +761,13 @@ function nodeWarmInput(): Record<string, unknown> {
     lines: [],
   };
 }
+// the location read (operation 0, skpGeo.ts) runs on a file with no location too: its scans compile here
 wasm.warmWith(() => [
   [CLASSIC_OP, classicWarmInput()],
   [NODE_OP, nodeWarmInput()],
+  [0, new Uint8Array(64)],
+  [VFF_OP, vffWarmInput()],
+  [ZIP_OP, zipWarmInput()],
 ]);
 
 /** The UV pins of three corners laid out as write.rs gives them: corner, u, v, three times over, from `at`. */

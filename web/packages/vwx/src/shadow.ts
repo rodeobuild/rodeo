@@ -11,6 +11,7 @@
 
 import { f64, setF64, setU16, u16 } from "./bytes.ts";
 import type { Rec } from "./records.ts";
+import { hasNextOf } from "./nextRec.ts";
 import type { DropShadow } from "./types.ts";
 
 /** The aux record (a child of the object) that holds its drop shadow. */
@@ -36,7 +37,7 @@ export function readDropShadow(r: Rec): DropShadow | null {
       return { blur, offset, angle, color: u16(d, 0x6c), opacity: Math.min(100, opacity) };
     }
     // the last aux record; objects follow
-    if (!c.hasNext) break;
+    if (!hasNextOf(c)) break;
   }
   return null;
 }

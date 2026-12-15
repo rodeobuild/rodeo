@@ -10,8 +10,9 @@
 // - TextDecoder (UTF-8, UTF-16 either way), trim, split(/\s+/), split(/\r\n|\r|\n/), baseKey, decodeText and decodeLatin1;
 // - a slot's fallback: NO_WASM with no module, an error passed through, a trap giving NO_WASM (and throwing in
 //   strict) and the module started again after it;
-// - renewal: a module past 64 MB that holds something (rodeo_held) is not started again, is once it holds nothing,
-//   is at once past 1 GB, and a trap renews it at once.
+// - renewal: a module past 64 MB that holds something (rodeo_held) is not started again, is once it has been idle for
+//   IDLE_RENEW_MS holding nothing, is at once past 1 GB, and a trap renews it at once; a burst of big calls keeps one
+//   instance, a call inside the idle wait starts it over, and a call that leaves it holding cancels the wait.
 // Set WASM_CHECK_ROUNDS to try more random inputs (default 1).
 
 import { execFileSync } from "node:child_process";
@@ -23,7 +24,7 @@ import { triangulate, type Point3 } from "./geometry.ts";
 import { det3, placementOf, treeTop } from "./tree.ts";
 import type { MeshPart, MeshTreeInstance } from "./mesh.ts";
 import { baseKey, decodeLatin1, decodeText } from "./text.ts";
-import { decodeValue, differ, encodeValue, HandedToTypeScript, NO_WASM, wasmSlot } from "./wasm.ts";
+import { decodeValue, differ, encodeValue, HandedToTypeScript, IDLE_RENEW_MS, NO_WASM, wasmSlot } from "./wasm.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -623,6 +624,8 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   const held = wasmSlot();
   await held.use(bytes);
   const settle = () => new Promise((r) => setTimeout(r, 100));
+  // past the idle delay (a module that holds nothing is started again once idle for IDLE_RENEW_MS)
+  const idle = () => new Promise((r) => setTimeout(r, IDLE_RENEW_MS + 700));
   const heldNow = (): number => held.strict(52, null) as number;
   const pages = (): number => held.strict(54, null) as number;
   const KEEP_PAGES = (64 * 1024 * 1024) / 65536;
@@ -635,8 +638,8 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   check(held.inUse() && heldNow() === 1 && pages() > KEEP_PAGES, "a module holding something past 64 MB is not started again");
 
   held.strict(51, 1);
-  await settle();
-  check(heldNow() === 0 && pages() < KEEP_PAGES, "released, the module is started again (its memory is small)");
+  await idle();
+  check(heldNow() === 0 && pages() < KEEP_PAGES, "released, the module is started again once idle (its memory is small)");
 
   held.strict(50, 1);
   const grown = held.strict(53, 600) as number;
@@ -648,6 +651,56 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   check(held.call(55, null) === NO_WASM && !held.inUse(), "a trap gives NO_WASM while the module holds something");
   await settle();
   check(held.inUse() && heldNow() === 0, "a trap renews the module at once, even while it held something");
+}
+
+// ---- idle renewal: a burst of big calls keeps one instance; past the idle delay it is started again -------------------
+
+{
+  // the probe's ops: 53 grows the memory past 80 MB and gives it back (it stays), 54 pages, 50/51 hold and release, 55 traps
+  const slot2 = wasmSlot();
+  await slot2.use(bytes);
+  const tick = () => new Promise((r) => setTimeout(r, 0));
+  const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+  const pagesOf = (): number => slot2.strict(54, null) as number;
+  const KEEP_PAGES = (64 * 1024 * 1024) / 65536;
+  const heldOf = (): number => slot2.strict(52, null) as number;
+
+  // a burst, each call awaited as an import's pipeline awaits between them: the memory never drops (no fresh instance)
+  const seen: number[] = [];
+  for (let i = 0; i < 8; i++) {
+    slot2.strict(53, 80);
+    seen.push(pagesOf());
+    await tick();
+  }
+  check(seen.every((p) => p > KEEP_PAGES) && seen.every((p, i) => i === 0 || p >= seen[i - 1]!), `a burst of 8 big calls reuses one instance: its memory (${seen[0]} to ${seen.at(-1)} pages) never drops between them`);
+
+  // idle: started again after IDLE_RENEW_MS without a call
+  await wait(IDLE_RENEW_MS + 700);
+  check(slot2.inUse() && pagesOf() < KEEP_PAGES, "after the idle delay the module is started again, its memory small");
+
+  // a call inside the wait starts it over: 0.6 of the delay, a small call, 0.6 more, still not started again
+  slot2.strict(53, 80);
+  await wait(IDLE_RENEW_MS * 0.6);
+  slot2.strict(54, null);
+  await wait(IDLE_RENEW_MS * 0.6);
+  check(pagesOf() > KEEP_PAGES, "a call before the delay ends starts the wait over: not started again yet");
+  await wait(IDLE_RENEW_MS * 0.6 + 700);
+  check(pagesOf() < KEEP_PAGES, "started again once a whole delay has passed since the last call");
+
+  // holding something during the wait cancels it: a module that holds is not started again however long it is idle
+  slot2.strict(53, 80);
+  slot2.strict(50, 1);
+  await wait(IDLE_RENEW_MS + 700);
+  check(heldOf() === 1 && pagesOf() > KEEP_PAGES, "a call that leaves the module holding something cancels the pending renewal");
+  slot2.strict(51, 1);
+  await wait(IDLE_RENEW_MS + 700);
+  check(heldOf() === 0 && pagesOf() < KEEP_PAGES, "released, the idle module is started again");
+
+  // a trap still renews at once, big and idle, holding nothing
+  slot2.strict(53, 80);
+  check(slot2.call(55, null) === NO_WASM && !slot2.inUse(), "a trap after a big call gives NO_WASM at once");
+  await wait(100);
+  check(slot2.inUse() && pagesOf() < KEEP_PAGES, "a trap renews the module at once, without waiting for the idle delay");
 }
 
 // ---- an answer the module encoded itself, decoded from its memory; then the memory grows --------------------------------

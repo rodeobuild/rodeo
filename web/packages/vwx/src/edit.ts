@@ -5842,7 +5842,9 @@ export class Session implements EditSession {
     const byObject = new Map<string, Map<number, Record<string, RecordValue>>>();
     for (const { id, format, fields } of entries) {
       const mine = byObject.get(id) ?? byObject.set(id, new Map()).get(id)!;
-      mine.set(format, { ...mine.get(format), ...fields });
+      // a format's first entry for an object is taken as it is; a second one is merged into a copy (the same keys, in order)
+      const had = mine.get(format);
+      mine.set(format, had ? { ...had, ...fields } : fields);
     }
     const p = this.plan();
     const done: string[] = [];
@@ -10249,30 +10251,50 @@ export function meshPieces(face: number[]): number[][] {
   const n = face.length / 3;
   if (n < 3) return [];
   const at = (i: number): number[] => face.slice(3 * (i % n), 3 * (i % n) + 3);
-  // the face's normal (Newell's method)
+  // the face's normal (Newell's method); corner i's x, y, z are face[k], face[k + 1], face[k + 2] with k = 3 * (i % n),
+  // read in place: no slice per corner (the same arithmetic in the same order as the corners' arrays gave)
   const nrm = [0, 0, 0];
   for (let i = 0; i < n; i++) {
-    const [a, b] = [at(i), at(i + 1)];
-    nrm[0] += (a[1] - b[1]) * (a[2] + b[2]);
-    nrm[1] += (a[2] - b[2]) * (a[0] + b[0]);
-    nrm[2] += (a[0] - b[0]) * (a[1] + b[1]);
+    const a = 3 * (i % n);
+    const b = 3 * ((i + 1) % n);
+    nrm[0] += (face[a + 1] - face[b + 1]) * (face[a + 2] + face[b + 2]);
+    nrm[1] += (face[a + 2] - face[b + 2]) * (face[a] + face[b]);
+    nrm[2] += (face[a] - face[b]) * (face[a + 1] + face[b + 1]);
   }
   // a quad twisted evenly, its two lobes cancelling out, faces no one way: its 0-1-2, 0-2-3 split, as Rhino draws it
-  if (!(Math.hypot(...nrm) > 0)) return n === 4 ? [[...at(0), ...at(1), ...at(2)], [...at(0), ...at(2), ...at(3)]].filter(hasArea) : [];
+  const len = Math.hypot(...nrm);
+  if (!(len > 0)) return n === 4 ? [[...at(0), ...at(1), ...at(2)], [...at(0), ...at(2), ...at(3)]].filter(hasArea) : [];
   const turn = (a: number[], b: number[], c: number[]): number => {
     const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
     const v = [c[0] - b[0], c[1] - b[1], c[2] - b[2]];
     const t = (u[1] * v[2] - u[2] * v[1]) * nrm[0] + (u[2] * v[0] - u[0] * v[2]) * nrm[1] + (u[0] * v[1] - u[1] * v[0]) * nrm[2];
-    return t / (Math.hypot(...nrm) * Math.max(Math.hypot(...u) * Math.hypot(...v), 1e-300));
+    return t / (len * Math.max(Math.hypot(...u) * Math.hypot(...v), 1e-300));
+  };
+  // turn(at(i), at(i + 1), at(i + 2)), read in place
+  const turnAt = (i: number): number => {
+    const a = 3 * (i % n);
+    const b = 3 * ((i + 1) % n);
+    const c = 3 * ((i + 2) % n);
+    const u0 = face[b] - face[a];
+    const u1 = face[b + 1] - face[a + 1];
+    const u2 = face[b + 2] - face[a + 2];
+    const v0 = face[c] - face[b];
+    const v1 = face[c + 1] - face[b + 1];
+    const v2 = face[c + 2] - face[b + 2];
+    const t = (u1 * v2 - u2 * v1) * nrm[0] + (u2 * v0 - u0 * v2) * nrm[1] + (u0 * v1 - u1 * v0) * nrm[2];
+    return t / (len * Math.max(Math.hypot(u0, u1, u2) * Math.hypot(v0, v1, v2), 1e-300));
   };
   let convex = true;
-  for (let i = 0; i < n && convex; i++) convex = turn(at(i), at(i + 1), at(i + 2)) >= -1e-9;
+  for (let i = 0; i < n && convex; i++) convex = turnAt(i) >= -1e-9;
   if (convex) {
     const out: number[][] = [];
     for (let s = 1; s < n - 1; ) {
       const e = Math.min(s + MAX_FACE_CORNERS - 2, n - 1);
-      const piece = [...at(0)];
-      for (let i = s; i <= e; i++) piece.push(...at(i));
+      const piece = [face[0], face[1], face[2]];
+      for (let i = s; i <= e; i++) {
+        const k = 3 * (i % n);
+        piece.push(face[k], face[k + 1], face[k + 2]);
+      }
       out.push(piece);
       s = e;
     }

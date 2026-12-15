@@ -11,11 +11,11 @@
 // sample is timed: the module (warm, copies in and out included) against revitBuilding in TypeScript (warm).
 // `npx tsx scripts/rust.ts check` makes sure rvt.wasm was built from the Rust as it is.
 
-import { readdirSync, readFileSync, statSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readCompoundFile } from "@rodeo.build/codecs";
-import { differ } from "@rodeo.build/format";
+import { differ, IDLE_RENEW_MS } from "@rodeo.build/format";
 import { csgLimit } from "@rodeo.build/vwx/csg";
 import type { Body, BuildingObject, Category, Slab } from "@rodeo.build/vwx/building";
 import { gridsOfFile, type GridFile } from "./rvtRecordGrids.ts";
@@ -381,6 +381,54 @@ for (let round = 0; round < rounds; round++) {
 }
 console.log(`${madeUpRounds} made-up rounds`);
 void firstDiff;
+
+// ---- a run that waits for its IFC text is kept across the glue's idle renewal -------------------------------------------------
+// Op 70 answers needIfc and keeps its run in the module (WAITING, counted by rodeo_held). The public fixture is the 2025
+// dosymep sample, the one public .rvt whose op 70 asks for the text. The glue starts a module that holds nothing afresh once
+// it has been idle for IDLE_RENEW_MS, so over the wait the module must still hold the run (rodeo_held > 0), no renewal may
+// happen, and op 65 must finish the run in the module (not handed to TypeScript), giving revitBuilding's answer.
+{
+  const fixture = join(sampleRoot, "2025", "dosymep_rac_basic_sample_project.rvt");
+  if (!existsSync(fixture)) {
+    console.log(`SKIP the waiting-run check: ${fixture} is missing`);
+  } else {
+    const bytes = readFileSync(fixture);
+    const name = "dosymep_rac_basic_sample_project.rvt";
+    const read = readWith(rvtRs, new Uint8Array(bytes));
+    const grids = (() => {
+      try {
+        return gridsOfFile(rvtRs, new Uint8Array(bytes), readCompoundFile);
+      } catch {
+        return undefined;
+      }
+    })();
+    const levels = (() => {
+      try {
+        return levelsOfFile(rvtRs, new Uint8Array(bytes), readCompoundFile);
+      } catch {
+        return undefined;
+      }
+    })();
+    const text = rvtRs.modelToIfcStep(read.model);
+    const asked = wasm.strict(70, [copy(read), name, grids ?? null, levels ?? null, null, csgLimit()]) as { needIfc?: boolean };
+    check(asked?.needIfc === true, `op 70 on ${name} answers needIfc: its run waits for the IFC text`);
+    const heldAtAsk = wasm.held();
+    check(heldAtAsk > 0, `the waiting run is counted as held (rodeo_held ${heldAtAsk}), so the glue does not renew the module while it waits`);
+    const renewalsAtAsk = wasm.renewals();
+    // past the glue's idle delay, with the run waiting
+    await new Promise((r) => setTimeout(r, IDLE_RENEW_MS + 700));
+    check(wasm.renewals() === renewalsAtAsk && wasm.held() > 0, "past the idle delay no renewal happened and the module still holds the run");
+    let finished: unknown;
+    let fail = "";
+    try {
+      finished = wasm.strict(65, [text]);
+    } catch (e) {
+      fail = (e as Error).message;
+    }
+    const expected = B.revitBuildingTs(copy(read), name, grids, levels, () => text);
+    check(fail === "" && differ(finished, expected) === "", `op 65 finishes the waiting run in the module (not handed to TypeScript) and gives revitBuilding's answer${fail ? `: ${fail.slice(0, 120)}` : ""}`);
+  }
+}
 
 // ---- timing: the largest sample, op 70 against revitBuilding in TypeScript (warm) ---------------------------------------------
 

@@ -138,6 +138,7 @@ const BY_EXTENSION: Record<string, string> = {
   stl: "stl",
   "3ds": "3ds",
   dae: "collada",
+  skp: "skp",
   "3mf": "3mf",
   blend: "blend",
   usd: "usd",

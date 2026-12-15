@@ -10,6 +10,7 @@
 
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
+import { ObjectIndex } from "./objectIndex.ts";
 import type { NewShape, ObjectInfo, VwxDocument } from "./types.ts";
 
 let failures = 0;
@@ -144,6 +145,46 @@ check(count(walls) === before + 2 * (1 + 2), `after the copy and the undo, two m
   s.moveObjects([topB[1].id], 3, 1);
   check(read(s.doc) === read(openVwx(s.doc.toBytes(), "across-names.vwx").doc), "a class renamed between edits on both layers, no read between: reads as the file reopened");
   check(s.doc.object(meshes[0])?.className === "Meshes again", "a class renamed between edits on both layers: its object reads the new name");
+}
+
+// a big plan batch (thousands of objects in one batch, on a layer that is already there) then one object moved: the index is
+// patched, not built whole, and every object reads the same field by field as the file reopened
+{
+  const proto = ObjectIndex.prototype as unknown as Record<string, Function>;
+  const counts = { whole: 0, patched: 0 };
+  const whole = proto.whole;
+  const patch = proto.patch;
+  proto.whole = function (...args: unknown[]) {
+    counts.whole++;
+    return whole.apply(this, args);
+  };
+  proto.patch = function (...args: unknown[]) {
+    const out = patch.apply(this, args);
+    if (out) counts.patched++;
+    return out;
+  };
+  try {
+    const t = openVwx(blankDrawing("mm"), "plan.vwx");
+    const layer = t.doc.layers()[0].id;
+    t.addObjects(layer, shapes(0, 24));
+    t.doc.objects(layer);
+    counts.whole = 0;
+    counts.patched = 0;
+    t.batch(() => t.addObjects(layer, shapes(2000, 3000)));
+    t.moveObjects([t.doc.objects(layer).filter((o) => o.parentId === null)[7].id], 3, 4);
+    const got = t.doc.objects(layer);
+    // the reads of the index as the edits left it (the file reopened is built whole, and counted below as not this drawing's)
+    const { whole: wholes, patched } = counts;
+    const reopened = openVwx(t.doc.toBytes(), "plan-again.vwx").doc.objects(layer);
+    check(got.length === reopened.length, `a big batch and one move: ${got.length} objects, as many as the file reopened`);
+    const fields = got.every((o, i) => Object.keys(reopened[i]).every((k) => json((o as unknown as Record<string, unknown>)[k]) === json((reopened[i] as unknown as Record<string, unknown>)[k])));
+    check(fields && Object.keys(got[0] ?? {}).length === Object.keys(reopened[0] ?? {}).length, "a big batch and one move: every object's fields read as the file reopened");
+    check(read(t.doc) === read(openVwx(t.doc.toBytes(), "plan-read.vwx").doc), "a big batch and one move: reads as the file reopened");
+    check(wholes === 0 && patched >= 1, `a big batch and one move: the index patched (${patched}), not built whole (${wholes})`);
+  } finally {
+    proto.whole = whole;
+    proto.patch = patch;
+  }
 }
 
 console.log(failures ? `${failures} failed` : "all passed");

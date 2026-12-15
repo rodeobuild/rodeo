@@ -24,6 +24,9 @@ import { flatOf } from "@rodeo.build/vwx/scene3d";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { exportSkp, ROUTE_2017, routes, SKP_VERSIONS, type SkpFile, type SkpVersion } from "./write.ts";
+import { inflateSync } from "fflate";
+import { deflateRust } from "./zipRust.ts";
+import { zipRoutes } from "./vffRecord.ts";
 
 // openskp stamps the wall clock into each file, so two exports of one drawing differ whenever the second ticks over between
 // them: the clock is frozen here, for every export this check compares
@@ -261,19 +264,61 @@ function run(doc: ReturnType<typeof openVwx>["doc"], layers: Set<string>, versio
 }
 
 /** The drawing written with the module, and without it, in one version; whether they agree to the bit. */
+
+/** the zip's entries (openskp's readZip order: local headers from the first archive on): each body is fflate's deflate of its data at the entry's level, which the module gives again */
+const zipTally = { entries: 0, bad: 0 };
+function zipEntriesAgree(file: Uint8Array): { entries: number; bad: number } {
+  let pos = -1;
+  for (let i = 0; i + 4 <= file.length && pos < 0; i++) if (file[i] === 80 && file[i + 1] === 75 && file[i + 2] === 3 && file[i + 3] === 4) pos = i;
+  const view = new DataView(file.buffer, file.byteOffset, file.byteLength);
+  let entries = 0;
+  let bad = 0;
+  while (pos >= 0 && pos + 30 <= file.length && file[pos] === 80 && file[pos + 1] === 75 && file[pos + 2] === 3 && file[pos + 3] === 4) {
+    const flag = view.getUint16(pos + 6, true);
+    const method = view.getUint16(pos + 8, true);
+    const size = view.getUint32(pos + 18, true);
+    const nameLength = view.getUint16(pos + 26, true);
+    const extraLength = view.getUint16(pos + 28, true);
+    const bodyStart = pos + 30 + nameLength + extraLength;
+    const body = file.subarray(bodyStart, bodyStart + size);
+    const data = method === 0 ? body : inflateSync(body);
+    const level = flag === 2 ? 9 : flag === 0 ? 0 : 1;
+    const got = deflateRust(data, level);
+    entries++;
+    if (got === NO_WASM || Buffer.compare(Buffer.from(got), Buffer.from(body)) !== 0) bad++;
+    pos = bodyStart + size;
+  }
+  return { entries, bad };
+}
+
 async function both(label: string, doc: ReturnType<typeof openVwx>["doc"], layers: Set<string>, version: SkpVersion): Promise<boolean> {
   await mode(false);
   const ts = run(doc, layers, version);
   await mode(true);
   const before = calls.routed;
   const classicBefore = routes.routed;
+  const routed2025Before = routes.routed2025;
+  const reasonsBefore = { ...routes.reasons };
   const routed = run(doc, layers, version);
   const asked = calls.routed - before;
+  // why the module left it to openskp (the reason counted for this export, if any)
+  const why = Object.keys(routes.reasons).find((k) => (routes.reasons[k] ?? 0) > (reasonsBefore[k] ?? 0));
   // whether the module wrote the whole file (the classic writer), or openskp did after a refusal
-  const written = routes.routed - classicBefore;
+  const written = version === "2025" ? routes.routed2025 - routed2025Before : routes.routed - classicBefore;
+  // every zip entry of a file the module wrote: its data deflated by the module at the level openskp's zip gives it is the bytes the zip holds
+  if (version === "2025" && written && "bytes" in routed) {
+    const z = zipEntriesAgree(routed.bytes);
+    zipTally.entries += z.entries;
+    zipTally.bad += z.bad;
+    if (z.bad > 0) console.log(`  ${label}: ${z.bad} of ${z.entries} zip entries differ from the module's deflate`);
+  }
   if (version === "2017") {
     tally.exports2017++;
     tally.routed2017 += written;
+  }
+  if (version === "2025") {
+    tally.exports2025++;
+    tally.routed2025 += written;
   }
   await mode(false);
   let ok: boolean;
@@ -288,12 +333,12 @@ async function both(label: string, doc: ReturnType<typeof openVwx>["doc"], layer
   const handed = calls.handed;
   // the routed writer takes 3D mesh nodes only: a drawing with no 3D face (the onoken sample: 2D curves) makes no routed calls
   const hasNodes = !("error" in ts) && ts.faces > 0;
-  check(ok && (asked > 0 || !hasNodes || !ROUTE_2017) && handed === 0, `${label} ${version}: ${ok ? "agree" : "DIFFER"} (${note}), ${asked} node calls, ${written ? "written by the module" : "left to openskp"}${handed ? `, ${handed} handed back` : ""}`);
+  check(ok && (asked > 0 || !hasNodes || !ROUTE_2017) && handed === 0, `${label} ${version}: ${ok ? "agree" : "DIFFER"} (${note}), ${asked} node calls, ${written ? "written by the module" : `left to openskp${why ? ` (${why})` : ""}`}${handed ? `, ${handed} handed back` : ""}`);
   return ok;
 }
 
 // the 2017 exports the module wrote, of those asked, counted over the made-up drawings, the samples and the onoken sample
-const tally = { exports2017: 0, routed2017: 0 };
+const tally = { exports2017: 0, routed2017: 0, exports2025: 0, routed2025: 0 };
 
 /**
  * A forced refusal by the module (operation 6 answers nothing, after the GUIDs are drawn): the export must still be openskp's
@@ -360,7 +405,7 @@ for (const { f, size } of files) {
   const layers = new Set(s.doc.layers().map((l) => l.id));
   if (!s.doc.model3d().some((m) => layers.has(m.layerId) && m.triangles.length >= 9)) continue;
   sampled++;
-  await both(`sample ${f.split("/").slice(-2).join("/")} (${Math.round(size / 1000)} KB)`, s.doc, layers, "2017");
+  for (const v of SKP_VERSIONS) await both(`sample ${f.split("/").slice(-2).join("/")} (${Math.round(size / 1000)} KB)`, s.doc, layers, v);
 }
 console.log(`${sampled} public samples with 3D content`);
 
@@ -380,11 +425,12 @@ if (existsSync(onoken)) {
 // the timings: the largest sample under the limit and a big made-up drawing, the TypeScript's and the module's
 // Node timings (SKP_TIMING=1 for the full set): the TypeScript (openskp alone), the module's first call compiled anew with no
 // warm-up (its gate held open, so its code runs cold), the same after the warm-up (warmHere), and its warm calls
+const TIME_VERSION = process.env.SKP_TIME_VERSION === "2025" ? "2025" : "2017";
 async function time(label: string, doc: ReturnType<typeof openVwx>["doc"], layers: Set<string>): Promise<void> {
   const flat = flatOf(doc, layers);
   const write = (): number => {
     const t = performance.now();
-    exportSkp(doc, layers, flat, "2017");
+    exportSkp(doc, layers, flat, TIME_VERSION);
     return performance.now() - t;
   };
   const bytes = readFileSync(new URL("../skp.wasm", import.meta.url));
@@ -405,7 +451,7 @@ async function time(label: string, doc: ReturnType<typeof openVwx>["doc"], layer
   const warm = [write(), write(), write()];
   await mode(false);
   console.log(
-    `${label}: TypeScript ${ts.map((x) => x.toFixed(0)).join(", ")} ms; module cold ${cold.toFixed(0)} ms, after warm-up ${first.toFixed(0)} ms, warm ${warm.map((x) => x.toFixed(0)).join(", ")} ms`,
+    `${label} ${TIME_VERSION}: TypeScript ${ts.map((x) => x.toFixed(0)).join(", ")} ms; module cold ${cold.toFixed(0)} ms, after warm-up ${first.toFixed(0)} ms, warm ${warm.map((x) => x.toFixed(0)).join(", ")} ms`,
   );
 }
 const TIMING = !!process.env.SKP_TIMING;
@@ -432,7 +478,11 @@ if (TIMING) {
 }
 
 console.log(`2017 exports written by the module: ${tally.routed2017} of ${tally.exports2017} compared (the rest openskp, after a refusal)`);
-console.log(`exports routed ${routes.routed}, left on openskp ${routes.fallback} (2017) and ${routes.fallback2025} (2025)`);
+console.log(`2025 exports written by the module: ${tally.routed2025} of ${tally.exports2025} compared (the rest openskp, after a refusal)`);
+console.log(`2025 zips written by the module (Rust, zip.rs): ${zipRoutes.routed}; by openskp's build after a refusal: ${zipRoutes.fallback}`);
+console.log(`zip entries of the 2025 files the module wrote: ${zipTally.entries} compared with the module's deflate, ${zipTally.bad} differ`);
+console.log(`exports routed ${routes.routed} (2017) and ${routes.routed2025} (2025), left on openskp ${routes.fallback} (2017) and ${routes.fallback2025} (2025)`);
 for (const [why, n] of Object.entries(routes.reasons).sort((a, b) => b[1] - a[1])) console.log(`  ${n} left on openskp: ${why}`);
+check(zipTally.bad === 0 && zipTally.entries > 0, `every zip entry of the 2025 files equals the module's deflate (${zipTally.entries} entries)`);
 console.log(failures ? `${failures} FAILED` : "ok: the routed writer agrees with the TypeScript and openskp to the bit");
 if (failures) process.exitCode = 1;

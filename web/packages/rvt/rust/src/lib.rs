@@ -121,7 +121,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // with it, which finishes the same run (the input is read once, and the elements are made once, not again from the start).
         70 | 71 => {
             // a run left waiting (its caller never sent the text: making it threw) is let go here
-            building::WAITING.with(|w| w.borrow_mut().take());
+            // (a waiting run is counted as held by the module, rodeo_held, so the glue does not start the module afresh while it waits)
+            if building::WAITING.with(|w| w.borrow_mut().take()).is_some() {
+                rodeo_format::wasm::release(1);
+            }
             let mut input = input;
             let read = take_at(&mut input, 0);
             let grids = take_at(&mut input, 2);
@@ -133,6 +136,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 Ok(building::Begun::Done(run)) => Ok(run_answer(run, op == 71)),
                 Ok(building::Begun::Waiting(held)) => {
                     building::WAITING.with(|w| *w.borrow_mut() = Some((op == 71, held)));
+                    rodeo_format::wasm::hold(1);
                     Ok(Obj::new().set("needIfc", true).into())
                 }
                 Err(building::Stop::Ts(why)) => Err(rodeo_format::wasm::to_typescript(&why)),
@@ -147,6 +151,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let Some((voids, held)) = building::WAITING.with(|w| w.borrow_mut().take()) else {
                 return Err(rodeo_format::wasm::to_typescript("no revitBuilding run waits for its IFC text"));
             };
+            rodeo_format::wasm::release(1);
             match building::finish(held, text) {
                 Ok(run) => Ok(run_answer(run, voids)),
                 Err(building::Stop::Ts(why)) => Err(rodeo_format::wasm::to_typescript(&why)),

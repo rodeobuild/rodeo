@@ -10,6 +10,7 @@ import { ATTR_END, BY_CLASS, CLASS_TEXT_STYLE, CLASS_TEXTURE, byClassGroups, col
 import { f64, i16, i32, readAscii, readUtf16, u16, u32 } from "./bytes.ts";
 import { type Container, findUnits, type OpenedContainer, readContainer, type VwxSink, type WriteOptions, type Written, writeContainer, writeVwx } from "./container.ts";
 import { madeHeader } from "./yearExport.ts";
+import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -893,7 +894,7 @@ export function bothShow(a: Visibility, b: Visibility): Visibility {
 export function auxCount(parent: Rec): number {
   const ch = parent.children;
   for (let i = 0; i < ch.length; i++) {
-    if (!ch[i].hasNext) return ch[i].type === 0 ? 0 : i + 1;
+    if (!hasNextOf(ch[i])) return ch[i].type === 0 ? 0 : i + 1;
   }
   return 0;
 }
@@ -1757,6 +1758,8 @@ export class Model implements VwxDocument {
         unlisted: boolean,
         only?: Rec,
       ) => {
+        // most objects hold nothing: no list of kids (nor the held, class and shadow values only kids read) is made for them
+        if (!only && parent.children.length === 0) return;
         const kids = only ? [only] : parent.type === VIEWPORT ? viewportDrawOrder(objectChildren(parent)) : objectChildren(parent);
         for (const c of kids) {
           // a design-layer viewport's layer entries are data; what it shows is drawn as a viewport (viewports)
@@ -1786,9 +1789,12 @@ export class Model implements VwxDocument {
           hold(info, held);
           // a plug-in's opacity fades its whole drawing, which casts its shadow; a group's shadow is cast by its parts
           const fade = c.type === PLUGIN && info.attrs ? { fill: info.attrs.fillOpacity / 100, pen: info.attrs.penOpacity / 100 } : held;
-          const gives: Held = { shadow: info.shadow, fill: fade.fill, pen: fade.pen };
-          const follows = OPEN_CONTAINERS.has(c.type) || (outer.length > 0 && this.names.get(c.classIndex) === NONE_CLASS);
-          const inner = follows ? outer : [...outer, c.classIndex];
+          // what a symbol's, worksheet's or container's parts take from the way down (only those visit or hold); a leaf
+          // object takes none, so it is given the ones it has and no new list or object is made for it
+          const holds = c.children.length > 0 || c.type === 15 || c.type === WORKSHEET_IMAGE;
+          const gives: Held = holds ? { shadow: info.shadow, fill: fade.fill, pen: fade.pen } : held;
+          const follows = holds && (OPEN_CONTAINERS.has(c.type) || (outer.length > 0 && this.names.get(c.classIndex) === NONE_CLASS));
+          const inner = !holds ? outer : follows ? outer : [...outer, c.classIndex];
           // its faces count in their classes with it (AddObject)
           add(info, c, c.type === MESH ? objectChildren(c).filter((f) => f.type === MESH_FACE) : undefined, hidden);
           // a linear dimension's two ticks are not stored: they are made from its record (vwxDimension.ts) and
@@ -1852,7 +1858,10 @@ export class Model implements VwxDocument {
     const fill = map && readFillMapping(map.data);
     const marks = readMarkers(r);
     const shadow = readDropShadow(r);
-    return {
+    // the keys are set in the order an object literal would list them (an object's keys are read in that order, by
+    // the dumps and the checks), without a spread of an empty object for each optional key; shape and attrs follow
+    // the name, so they are set after it, and the literal is cast until then
+    const info = {
       id,
       type: r.type,
       typeName: r.typeName,
@@ -1861,23 +1870,26 @@ export class Model implements VwxDocument {
       parentId,
       classIndex: r.classIndex,
       className: this.names.get(r.classIndex) ?? "",
-      ...(r.nameIndex && this.names.get(r.nameIndex) ? { name: this.names.get(r.nameIndex) } : {}),
-      shape,
-      attrs: this.attrsOf(r),
-      ...(r.data.length >= ATTR_END ? { byClass: byClassGroups(u16(r.data, BY_CLASS)) } : {}),
-      ...(r.type === 15 ? { symbol: u16(r.data, 0x8e) } : {}),
-      ...(r.type === 15 || r.type === PLUGIN ? { insertion: insertionOf(r, m) } : {}),
-      ...(r.type === 15 || r.type === PLUGIN ? { turned: turnOf(r) } : {}),
-      ...(r.type === WORKSHEET_IMAGE ? worksheetOf(r) : {}),
-      ...(inSolid(r) || r.type === POLY3D || r.type === LOCUS3D ? { wireframe: true } : {}),
-      ...(MOVABLE_3D.has(r.type) ? placedBounds(r, m) : {}),
-      // a viewport covers its box, whatever annotations it holds
-      ...(r.type === VIEWPORT && viewportBox(r.data) ? { bounds: viewportBox(r.data)! } : {}),
-      ...(fill ? { fillMap: { origin: applyAffine(m, fill.points[0]), u: applyAffine(m, fill.points[1]), v: applyAffine(m, fill.points[2]), shape: fill.shape } } : {}),
-      // a mirroring placement (a flipped symbol) turns slashes the other way
-      ...(marks ? { markers: m.a * m.d - m.b * m.c < 0 ? mirrorMarkers(marks) : marks } : {}),
-      ...(shadow ? { shadow } : {}),
-    };
+    } as ObjectInfo;
+    if (r.nameIndex && this.names.get(r.nameIndex)) info.name = this.names.get(r.nameIndex);
+    info.shape = shape;
+    info.attrs = this.attrsOf(r);
+    if (r.data.length >= ATTR_END) info.byClass = byClassGroups(u16(r.data, BY_CLASS));
+    if (r.type === 15) info.symbol = u16(r.data, 0x8e);
+    if (r.type === 15 || r.type === PLUGIN) {
+      info.insertion = insertionOf(r, m);
+      info.turned = turnOf(r);
+    }
+    if (r.type === WORKSHEET_IMAGE) Object.assign(info, worksheetOf(r));
+    if (inSolid(r) || r.type === POLY3D || r.type === LOCUS3D) info.wireframe = true;
+    if (MOVABLE_3D.has(r.type)) Object.assign(info, placedBounds(r, m));
+    // a viewport covers its box, whatever annotations it holds
+    if (r.type === VIEWPORT && viewportBox(r.data)) info.bounds = viewportBox(r.data)!;
+    if (fill) info.fillMap = { origin: applyAffine(m, fill.points[0]), u: applyAffine(m, fill.points[1]), v: applyAffine(m, fill.points[2]), shape: fill.shape };
+    // a mirroring placement (a flipped symbol) turns slashes the other way
+    if (marks) info.markers = m.a * m.d - m.b * m.c < 0 ? mirrorMarkers(marks) : marks;
+    if (shadow) info.shadow = shadow;
+    return info;
   }
 
   /** Drawables of a symbol definition placed by the instance's matrix.
@@ -2467,15 +2479,17 @@ export class Model implements VwxDocument {
    * annotations, no units); what the module hands over is dropped too. Edits after it patch the index or let it go.
    * Answers a next step when there is one, for the caller to run in a later idle moment (DXF, below).
    */
-  warmHeldExport(kind: "pdf" | "svg" | "page" | "dxf"): WarmStep | undefined {
+  warmHeldExport(kind: "pdf" | "svg" | "page" | "dxf", layerIds?: readonly string[]): WarmStep | undefined {
     if (this.openDef !== null || this.openAnno !== null) return;
     const units = this.info.units;
     if (typeof units !== "string" || !wasm.inUse()) return;
     const held = this.heldMirror();
     if (!held) return;
     // PDF: one export made and dropped, which builds the index and compiles the writer's code (a first export of 1 to 137
-    // objects took 3 to 8 ms after the index alone, against 0.01 to 0.9 warm)
-    if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6" }] as never);
+    // objects took 3 to 8 ms after the index alone, against 0.01 to 0.9 warm). Made for the layers the dialog picks (`layerIds`,
+    // the active layer by default): a first export of a layer list the module hasn't met costs its own 8 to 9 ms on the
+    // Ladybug sample after a warm-up of all layers (2026-12-15: 9 ms; 0.7 after a warm-up of a layer list)
+    if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
     // DXF: one export made and dropped, which builds the index and what a first export would (the colour and line type
     // tables, the resource and name tables: about 4 ms on a first call of 1 to 300 objects, against 0.2 to 0.8 warm)
     // the resource list (this.resources(), which the collation ranks read) is built here too, so the first export does not build it

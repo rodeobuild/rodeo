@@ -384,6 +384,8 @@ export function importMeshFile(format: Format, scene: Scene, view: View, importe
   if (!ready(format)) return;
   // cityjson.wasm warmed while the user chooses (formatWarm.ts), so its first read pays no compiling
   if (format === "cityjson") void warmFormat("cityjson");
+  // skp.wasm warmed while the user chooses: its location read (skpGeo.ts) and the writer, so the first import pays no compiling
+  if (format === "skp") void warmFormat("skp");
   // an OBJ is picked with its .mtl libraries and pictures, or as a zip of them; a 3DS or PLY with its pictures; a .gltf with its .bin and pictures; a VRML or X3D file with its Inlines and pictures
   const withOthers = format === "obj" || format === "3ds" || format === "ply" || format === "gltf" || format === "wrl" || format === "ndw";
   const input = h("input", { attrs: { type: "file", accept: ACCEPT[format], ...(withOthers ? { multiple: "" } : {}) }, hidden: true });
@@ -706,7 +708,10 @@ async function readModel(format: Format, name: string, bytes: Uint8Array, c?: Im
       return allplan.parseAllplan(bytes, colours);
     }
     case "skp":
-      return (await import("@rodeo.build/skp")).parseSkp(bytes);
+      // skp.wasm reads the file's location settings (skpGeo.ts) once started; the TypeScript did it before (30 ms on the 2017 theater)
+      // skp.wasm reads the file's location settings (skpGeo.ts) once started; the TypeScript did it before (30 ms on the 2017 theater)
+      // skp.wasm reads the file's location settings (skpGeo.ts) once started; the TypeScript did it before (30 ms on the 2017 theater)
+      return (await withWasm(import("@rodeo.build/skp"), "skp")).parseSkp(bytes);
     case "step":
     case "iges":
     case "brep": {

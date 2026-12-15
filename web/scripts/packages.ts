@@ -151,7 +151,10 @@ function check(): string[] {
   };
   const all = packages();
   const names = new Set(all.map((p) => SCOPE + p.dir));
-  const webDeps = (JSON.parse(readFileSync(join(web, "package.json"), "utf8")) as Manifest).dependencies ?? {};
+  const webManifest = JSON.parse(readFileSync(join(web, "package.json"), "utf8")) as Manifest;
+  const webDeps = webManifest.dependencies ?? {};
+  // a package's devDependency (a check's, say) needs only to be installed for development
+  const webDevDeps = webManifest.devDependencies ?? {};
 
   for (const pkg of all) {
     const m = pkg.manifest;
@@ -193,8 +196,8 @@ function check(): string[] {
           if (version !== other.manifest.version) say(pkg, `depends on ${dep} ${version}, but that package is ${other.manifest.version}`);
           if (m.license === PERMISSIVE && deps[dep] !== undefined && other.manifest.license !== PERMISSIVE) say(pkg, `is ${PERMISSIVE} but depends on ${dep}, which is ${other.manifest.license}`);
         }
-      } else if (webDeps[dep] === undefined) say(pkg, `depends on ${dep}, which web/package.json doesn't install`);
-      else if (webDeps[dep]!.replace(/^[\^~]/, "") !== version.replace(/^[\^~]/, "")) say(pkg, `depends on ${dep} ${version}, but web/ installs ${webDeps[dep]}`);
+      } else if (webDeps[dep] === undefined && (deps[dep] !== undefined || webDevDeps[dep] === undefined)) say(pkg, `depends on ${dep}, which web/package.json doesn't install`);
+      else if ((webDeps[dep] ?? webDevDeps[dep])!.replace(/^[\^~]/, "") !== version.replace(/^[\^~]/, "")) say(pkg, `depends on ${dep} ${version}, but web/ installs ${webDeps[dep] ?? webDevDeps[dep]}`);
     }
 
     // imports

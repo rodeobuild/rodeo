@@ -507,6 +507,7 @@ function tinOwner(rng: Rng): Rec {
   if (rng.chance(0.7)) kids.push(made(e));
   const owner = made(new Uint8Array(0x100), kids);
   owner.data[0x19] = 86;
+  owner.rekey();
   return owner;
 }
 
@@ -562,6 +563,7 @@ function deepSection(): void {
   for (const depth of [1000, 1100, 1400]) {
     let inner = made(new Uint8Array(0x80), []);
     inner.data[0x19] = 84;
+    inner.rekey();
     for (let i = 0; i < depth; i++) {
       const d = new Uint8Array(0x80);
       d[0x19] = 11;
@@ -630,6 +632,7 @@ function syntheticSolids(rng: Rng, rounds: number): void {
     same(656, [snap(lz), 24], () => multiExtrudeGeometry(lz), `synthetic loft ${k} z`, "multiExtrudeGeometry");
     const ex = new Rec(new Uint8Array(0x100));
     ex.data[0x19] = 24;
+    ex.rekey();
     ex.children = [adopt(pick(), ex)];
     setF64(ex.data, OWN_BOX_Z1, rng.range(10, 900));
     setF64(ex.data, OWN_BOX_Z0, rng.range(-100, 10));
@@ -672,6 +675,7 @@ function ovalSection(rng: Rng, rounds: number): void {
     same(652, [snap(o), steps], () => profileRing(o), `oval profile ${k}`, "profileRing");
     const ex = new Rec(new Uint8Array(0x100));
     ex.data[0x19] = 24;
+    ex.rekey();
     ex.children = [adopt(o, ex)];
     setF64(ex.data, OWN_BOX_Z1, rng.range(1, 50));
     setF64(ex.data, OWN_BOX_Z0, 0);
@@ -694,6 +698,7 @@ function workSolid(rng: Rng): Rec {
   }
   const lo = new Rec(new Uint8Array(0x100));
   lo.data[0x19] = 38;
+  lo.rekey();
   lo.children = [];
   const n = rng.int(3, 6);
   for (let i = 0; i < n; i++) lo.children.push(adopt(rng.pick(profPool), lo));

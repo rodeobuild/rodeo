@@ -164,8 +164,10 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    natively (a scratch binary on the rlib, run under `sample` on macOS) before guessing.
 
    A route check times a fresh instance's first call as well as warm calls, and a gate sized on warm numbers alone is
-   wrong: an import or a first build is a first call, and wasm.ts renews an instance whose memory passed 64 MB, so the
-   next big call is a first call again. Time every first call from a collected heap (`node --expose-gc`, `gc()` just
+   wrong: an import or a first build is a first call, and wasm.ts starts an instance afresh once it has been idle for
+   1.5 s (IDLE_RENEW_MS) after a call that left its memory past 64 MB holding nothing (2026-12-15: before, straight after
+   the call, so every call of an import's burst paid the memory again: 19 to 26 ms against 6 to 9 for the same call on
+   the same instance, 8 calls of a 64 MB answer in Chromium 209 ms against 105). Time every first call from a collected heap (`node --expose-gc`, `gc()` just
    before) with nothing from an earlier run still held, and instantiate from a module compiled once (as the slot
    renews it): cityjson's first call on a 27.6 MB file measured 1,206 ms against the TypeScript's 735 while the
    TypeScript's own answer was still held, and 767 against 753 from a collected heap (2026-12-12, cityjsonRoute.check.ts).

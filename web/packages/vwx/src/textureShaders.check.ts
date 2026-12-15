@@ -64,6 +64,7 @@ function shaderData(index: number, types: readonly number[], values: readonly nu
 function texture(children: Rec[]): Rec {
   const tex = new Rec(new Uint8Array(0x62), 0);
   tex.data[0x19] = 97;
+  tex.rekey();
   setU16(tex.data, 0x1a, TEXTURE_NAME);
   for (const c of children) {
     c.parent = tex;
@@ -81,6 +82,7 @@ function plainTexture(shaders: readonly { format: number; types: readonly number
     formats.set(s.format, fmt);
     const rec = new Rec(shaderData(s.format, s.types, s.values), 0);
     rec.data[0x19] = 48;
+    rec.rekey();
     children.push(rec);
   }
   return { tex: texture(children), formats };

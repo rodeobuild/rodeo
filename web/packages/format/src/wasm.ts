@@ -35,6 +35,8 @@ interface Running {
   broken: boolean;
   /** the module's whole memory as bytes, made once and kept while the memory does not grow (memoryView) */
   view: Uint8Array | null;
+  /** the pending idle renewal (armIdle), if any: cleared by each later call and by a swap */
+  idle: unknown;
 }
 
 /** The module's memory as bytes: the view kept, unless the memory has grown (its buffer is then a new one). */
@@ -85,6 +87,11 @@ export interface WasmSlot {
   markWarm(module: WebAssembly.Module, hot?: boolean): void;
   /** Runs the warm-up (warmWith's `here`, else its calls) here, answers dropped: what a first call costs on this side once the module's code is compiled. */
   warmHere(): void;
+  // ---- for checks ----
+  /** What the module in use keeps between calls (rodeo_held); 0 with no module in use. */
+  held(): number;
+  /** How many times a module in use has been started afresh by renewal (not counting use); a check's way to see that none happened. */
+  renewals(): number;
 }
 
 /** A package's warm-up calls: [op, input] pairs, each input as small as runs the op's usual paths. */
@@ -172,8 +179,22 @@ const IMPORTS = {
   },
 };
 
-/** WebAssembly memory never shrinks: past this, the module is started again in the background after a call. */
+/**
+ * WebAssembly memory never shrinks: past this, a module that holds nothing is started again in the background once it
+ * has been idle for IDLE_RENEW_MS (not after the call that made the memory big, so a burst of big calls, an import's,
+ * keeps one instance and its memory: a fresh instance pays for the memory again, about 3 times the cost per call).
+ */
 const KEEP_BYTES = 64 * 1024 * 1024;
+
+/**
+ * How long a module that is past KEEP_BYTES and holds nothing must be left without a call before it is started again
+ * (each call starts the wait over). Long enough for an import's next call to come straight after the last; short
+ * enough that the memory goes back soon after a job.
+ */
+export const IDLE_RENEW_MS = 1500;
+
+/** The engine's timers (browsers, workers and Node all have them), typed here: the package names no DOM or Node types. */
+const timers = globalThis as unknown as { setTimeout(run: () => void, ms: number): unknown; clearTimeout(timer: unknown): void };
 
 /**
  * Past this, a module is started again even while it holds something (a file open in it), and what it held is lost, as
@@ -192,6 +213,8 @@ function heldBy(r: Running): number {
 /** A new slot, empty until `use`. */
 export function wasmSlot(): WasmSlot {
   let running: Running | null = null;
+  // how many renewals have swapped a fresh instance in (renewals(), for checks)
+  let swaps = 0;
   let warmUp: WarmCalls | null = null;
   let warmUpHere: (() => void) | null = null;
   // the ops of the warm-up calls, once warmCalls has made them
@@ -215,12 +238,35 @@ export function wasmSlot(): WasmSlot {
     const instance = await WebAssembly.instantiate(module, IMPORTS);
     const exports = instance.exports as unknown as Exports;
     for (const name of ENTRY_POINTS) if (typeof exports[name] !== "function") throw new Error(`the module has no ${name}: it is not a Rodeo format crate's`);
-    return { module, exports, renewing: false, broken: false, view: null };
+    return { module, exports, renewing: false, broken: false, view: null, idle: null };
   }
 
   /** Whether a module may be started again now: it holds nothing, or its memory is past HOLD_CAP_BYTES. */
   function mayRenew(r: Running): boolean {
     return heldBy(r) === 0 || r.exports.memory.buffer.byteLength > HOLD_CAP_BYTES;
+  }
+
+  /** Drops a pending idle renewal of `r`, if there is one. */
+  function cancelIdle(r: Running): void {
+    if (r.idle !== null) {
+      timers.clearTimeout(r.idle);
+      r.idle = null;
+    }
+  }
+
+  /**
+   * Starts `r`'s renewal once it has been idle for IDLE_RENEW_MS: a call that comes first runs on it as before (and calls
+   * this again, which starts the wait over), and one that leaves it holding something cancels it. The timer is unref'd
+   * where the engine allows, so a pending renewal never keeps a Node process alive.
+   */
+  function armIdle(r: Running): void {
+    cancelIdle(r);
+    const timer = timers.setTimeout(() => {
+      r.idle = null;
+      if (running === r && !r.broken && r.exports.memory.buffer.byteLength > KEEP_BYTES && mayRenew(r)) renew(r);
+    }, IDLE_RENEW_MS);
+    (timer as unknown as { unref?: () => void }).unref?.();
+    r.idle = timer;
   }
 
   function renew(old: Running): void {
@@ -231,7 +277,11 @@ export function wasmSlot(): WasmSlot {
         old.renewing = false;
         // a module that started to hold something in the gap before the swap is kept (the next call past KEEP_BYTES
         // that leaves it holding nothing renews it again); a trapped one is always replaced
-        if (running === old && (old.broken || mayRenew(old))) running = fresh;
+        if (running === old && (old.broken || mayRenew(old))) {
+          cancelIdle(old);
+          running = fresh;
+          swaps++;
+        }
       },
       () => {
         if (running === old && old.broken) running = null;
@@ -274,6 +324,7 @@ export function wasmSlot(): WasmSlot {
       // module's own stack pointer is left where it was): either way this instance is spent and the TypeScript reads
       if (!(err instanceof WebAssembly.RuntimeError) && !(err instanceof RangeError)) throw err;
       r.broken = true;
+      cancelIdle(r);
       renew(r);
       if (strict) throw err;
       return NO_WASM;
@@ -287,7 +338,15 @@ export function wasmSlot(): WasmSlot {
           : status === 2
             ? new HandedToTypeScript(textOf(out, 0, out.length))
             : new Error(`the module gave status ${status}`);
-    if (e.memory.buffer.byteLength > KEEP_BYTES && mayRenew(r)) renew(r);
+    // past KEEP_BYTES with nothing held, the module is started again once it is idle (armIdle), so a burst of big calls
+    // keeps the instance it has; past HOLD_CAP_BYTES it is started again at once, holding or not, as before
+    const bytes = e.memory.buffer.byteLength;
+    if (bytes > KEEP_BYTES && mayRenew(r)) {
+      if (bytes > HOLD_CAP_BYTES) {
+        cancelIdle(r);
+        renew(r);
+      } else armIdle(r);
+    } else cancelIdle(r);
     if (result instanceof HandedToTypeScript && !strict) return NO_WASM;
     if (result instanceof Error) throw result;
     return result;
@@ -296,13 +355,17 @@ export function wasmSlot(): WasmSlot {
   return {
     async use(source) {
       if (source === null) {
+        if (running) cancelIdle(running);
         running = null;
         return;
       }
       const module = source instanceof WebAssembly.Module ? source : await WebAssembly.compile(source);
+      if (running) cancelIdle(running);
       running = await start(module);
     },
     inUse: () => !!running && !running.broken,
+    held: () => (running && !running.broken ? heldBy(running) : 0),
+    renewals: () => swaps,
     call: (op, input, options) => run(op, input, false, options?.oneBuffer === true),
     strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true),
     warmWith(calls, here, ops) {
