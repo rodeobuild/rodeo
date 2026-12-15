@@ -2778,7 +2778,13 @@ export class Model implements VwxDocument {
   }
 
   resources(): ResourceInfo[] {
-    this.resourceList ??= (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null) ?? readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+    // The module sorts names by the printable-ASCII table only (localeCompare beyond it is not ported), and hands a drawing
+    // with another character back after reading every resource. So a drawing whose name table holds one (Ladybug's and
+    // the onoken sample's Japanese names) is read here at once: the module's attempt was 1.6 ms of its own on Ladybug.
+    if (!this.resourceList) {
+      const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
+      this.resourceList = (ascii ? (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null) : null) ?? readResources(this.recChunks, this.names, (index) => this.formatDef(index));
+    }
     return this.resourceList;
   }
 
