@@ -86,7 +86,7 @@ import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
 import { parasolidGeneration, queueXt } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import { joinSpans, type Run, type Span, type Splice } from "./splice.ts";
-import { RESOURCE_TYPES, collationRanksOf, readResources, sortResources, withTiles } from "./resources.ts";
+import { RESOURCE_TYPES, collationRanksOf, readResources, sortResources, withHeldPreviews, withTiles } from "./resources.ts";
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
@@ -1760,10 +1760,10 @@ export class Model implements VwxDocument {
    * call). resources is routed only when the name table is printable ASCII (its own note). The tree itself costs 0.9 / 2.2 /
    * 7.8 ms, which the editor's warm-up pays in an idle moment.
    */
-  private heldFirst(op: number, args: (id: number) => unknown[]): unknown {
+  private heldFirst(op: number, args: (id: number) => unknown[], options?: { oneBuffer?: boolean }): unknown {
     const held = this.mirror;
     if (!held || !held.built) return null;
-    const out = held.read(op, args(held.id));
+    const out = held.read(op, args(held.id), options);
     return out === NO_WASM ? null : out;
   }
 
@@ -2820,9 +2820,12 @@ export class Model implements VwxDocument {
       const ascii = [...this.names.values()].every((s) => /^[\x20-\x7e]*$/.test(s));
       // the module's list in record order (1121) is sorted here, and its tiles completed (withTiles); null when either can't be
       // (below RESOURCES_HELD_MIN_RECORDS the module's fixed cost per call is more than the walk: 0.05 ms against 0.025 on a 526-record drawing)
-      const held = this.dataList.length < RESOURCES_HELD_MIN_RECORDS ? null : ascii
-        ? (this.heldFirst(RESOURCES_OP, (id) => [id]) as ResourceInfo[] | null)
-        : (this.heldFirst(RESOURCES_IN_RECORD_ORDER_OP, (id) => [id]) as ResourceInfo[] | null);
+      // (the answer's typed arrays come in one buffer: one allocation, not one per resource's tile, which was most of the decode)
+      // each preview is read here from its record (withHeldPreviews: the answer names the record, it doesn't carry the bytes)
+      const heldList = this.dataList.length < RESOURCES_HELD_MIN_RECORDS ? null : ascii
+        ? (this.heldFirst(RESOURCES_OP, (id) => [id], { oneBuffer: true }) as ResourceInfo[] | null)
+        : (this.heldFirst(RESOURCES_IN_RECORD_ORDER_OP, (id) => [id], { oneBuffer: true }) as ResourceInfo[] | null);
+      const held = heldList && withHeldPreviews(heldList, (i) => this.dataList.get(i));
       const list = !held || ascii ? held : withTiles(held, this.recChunks, this.names);
       this.resourceList = list && (ascii ? list : sortResources(list));
       this.resourceList ??= readResources(this.recChunks, this.names, (index) => this.formatDef(index));

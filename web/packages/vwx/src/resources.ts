@@ -192,7 +192,30 @@ function imageAt(d: Uint8Array, i: number): { bytes: Uint8Array; mime: string } 
  * an 8-bit image's colour table too), or else found by their signature near +0xea.
  */
 export function embeddedImage(r: Rec): { bytes: Uint8Array; mime: string } | null {
-  const d = r.data;
+  return embeddedImageOf(r.data);
+}
+
+/**
+ * The module's list (1110, 1121) with each preview read here, from the PREVIEW record it names (`previewAt`, its stream
+ * index): the answer does not carry the bytes (the copy out was most of its cost on bedlam-v2). `dataAt` gives a record's
+ * bytes. Null when a named record has no picture, so the caller reads the drawing itself.
+ */
+export function withHeldPreviews(list: ResourceInfo[], dataAt: (i: number) => Uint8Array | undefined): ResourceInfo[] | null {
+  for (const r of list) {
+    const x = r as ResourceInfo & { previewAt?: number | null };
+    const at = x.previewAt;
+    delete x.previewAt;
+    if (at === null || at === undefined) continue;
+    const d = dataAt(at);
+    const img = d ? embeddedImageOf(d) : null;
+    if (!img) return null;
+    x.preview = img.bytes;
+    x.previewMime = img.mime;
+  }
+  return list;
+}
+
+function embeddedImageOf(d: Uint8Array): { bytes: Uint8Array; mime: string } | null {
   const after = d.length >= PREVIEW_DESC + 4 ? imageAt(d, PREVIEW_DESC + u32(d, PREVIEW_DESC)) : null;
   if (after) return after;
   const end = Math.min(d.length - 4, IMAGE_SCAN_END);

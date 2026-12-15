@@ -39,24 +39,29 @@ use crate::resources::{embedded_image, image_pixels, preview_size, read_gradient
 
 type R<T> = Result<T, String>;
 
-/// RESOURCE_TYPES: a resource's record type and its kind.
-const KINDS: [(u32, &str); 15] = [
-    (16, "symbol"),
-    (18, "worksheet"),
-    (19, "material"),
-    (47, "record-format"),
-    (66, "hatch"),
-    (96, "line-type"),
-    (97, "texture"),
-    (102, "slab-style"),
-    (106, "render-style"),
-    (107, "roof-style"),
-    (108, "tile"),
-    (109, "text-style"),
-    (115, "background"),
-    (120, "gradient"),
-    (127, "wall-style"),
-];
+/// The kind of a record type (RESOURCE_TYPES: a resource's record type and its kind; 16, 18, 19, 47, 66, 96, 97, 102, 106,
+/// 107, 108, 109, 115, 120 and 127): a match (a jump table) rather than a search of the table for every one of a
+/// drawing's records (18k on bedlam-v2, 15 comparisons each, most of the walk's time before this).
+fn kind_of(ty: u32) -> Option<&'static str> {
+    Some(match ty {
+        16 => "symbol",
+        18 => "worksheet",
+        19 => "material",
+        47 => "record-format",
+        66 => "hatch",
+        96 => "line-type",
+        97 => "texture",
+        102 => "slab-style",
+        106 => "render-style",
+        107 => "roof-style",
+        108 => "tile",
+        109 => "text-style",
+        115 => "background",
+        120 => "gradient",
+        127 => "wall-style",
+        _ => return None,
+    })
+}
 const NAME_INDEX_AT: usize = 0x1a;
 const PREVIEW: u32 = 119;
 /// a texture shader's settings: a data record (48), its format's name index at RECORD_FORMAT
@@ -298,20 +303,26 @@ pub struct Resource<'a> {
     pub name: String,
     pub folder: String,
     pub preview: Option<Picture<'a>>,
+    /// The stream index of the PREVIEW record the preview is read from (its first embedded image). The answer sends this
+    /// index, not the bytes: the TypeScript reads the picture from its own record (embeddedImage), as it always did.
+    pub preview_at: Option<usize>,
     pub preview_sizes: Vec<(u32, u32)>,
     pub reading: Reading<'a>,
 }
 
 impl Resource<'_> {
-    /// The ResourceInfo object, its keys in the TypeScript's order (the pictures copied).
+    /// The ResourceInfo object, its keys in the TypeScript's order. The preview's bytes are not in it (`preview` null,
+    /// `previewMime` empty, `previewAt` the record): copying 2.5 MB of previews out of the module was most of its cost on
+    /// bedlam-v2 (the answer's bytes copied in, then again on the way out). Textures' pictures are small and still copied.
     pub fn to_value(&self) -> Value {
         let mut info = Obj::new()
             .set("index", self.index as f64)
             .set("kind", self.kind)
             .set("name", self.name.as_str())
             .set("folder", self.folder.as_str())
-            .set("preview", self.preview.map_or(Value::Null, |(_, b)| Value::Bytes(b.to_vec())))
-            .set("previewMime", self.preview.map_or("", |(m, _)| m))
+            .set("preview", Value::Null)
+            .set("previewMime", "")
+            .set("previewAt", self.preview_at.map_or(Value::Null, |c| Value::Num(c as f64)))
             .set("previewSizes", Value::Arr(self.preview_sizes.iter().map(|&(w, h)| size_value(w, h)).collect()));
         match &self.reading {
             Reading::None => {}
@@ -393,7 +404,7 @@ fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) ->
     let mut items: Vec<Resource<'a>> = Vec::new();
     for i in 0..t.data.len() {
         let ty = t.ty(i);
-        let Some(&(_, kind)) = KINDS.iter().find(|(k, _)| *k == ty) else { continue };
+        let Some(kind) = kind_of(ty) else { continue };
         let d: &'a [u8] = t.data[i];
         let index = dview::u16(d, NAME_INDEX_AT)? as u32;
         if index == 0 {
@@ -404,6 +415,7 @@ fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) ->
             _ => continue,
         };
         let mut preview: Option<Picture<'a>> = None;
+        let mut preview_at: Option<usize> = None;
         for &c in t.children(i) {
             if t.ty(c) != PREVIEW {
                 continue;
@@ -411,6 +423,7 @@ fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) ->
             let cd: &'a [u8] = t.data[c];
             if let Some(img) = embedded_image(cd)? {
                 preview = Some(img);
+                preview_at = Some(c);
                 break;
             }
         }
@@ -446,7 +459,7 @@ fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) ->
             }
             _ => Reading::None,
         };
-        items.push(Resource { index, kind, name, folder, preview, preview_sizes, reading });
+        items.push(Resource { index, kind, name, folder, preview, preview_at, preview_sizes, reading });
     }
     if !sorted {
         return Ok(items);
@@ -499,7 +512,7 @@ pub(crate) fn hatches_and_gradients(doc: &Doc) -> R<(Vec<(u32, Hatch)>, Vec<(u32
     let mut gradients: Vec<(u32, Vec<Stop>)> = Vec::new();
     for i in 0..t.data.len() {
         let ty = t.ty(i);
-        let Some(&(_, kind)) = KINDS.iter().find(|(k, _)| *k == ty) else { continue };
+        let Some(kind) = kind_of(ty) else { continue };
         if kind != "hatch" && kind != "gradient" {
             continue;
         }
