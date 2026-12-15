@@ -2,6 +2,7 @@
 //! floats). The file's rules and the reasons for them are in read.ts; this follows its steps in the same order, with
 //! JavaScript's number, text, array and string rules (rodeo_format::js).
 
+use crate::flat;
 use rodeo_codecs::picture::picture_of;
 use rodeo_format::geometry::triangulate;
 use rodeo_format::js::{self, at, index_of, map_key, num_to_string, slice_str};
@@ -418,22 +419,13 @@ fn transform(m: &M16, x: f64, y: f64, z: f64) -> Pt {
     [x * m[0] + y * m[4] + z * m[8] + m[12], x * m[1] + y * m[5] + z * m[9] + m[13], x * m[2] + y * m[6] + z * m[10] + m[14]]
 }
 
-/// A value of a uv list: a number, or undefined (which is written as undefined in the array)
-fn uv_value(vals: [Option<f64>; 6]) -> Value {
-    if vals.iter().all(|v| v.is_some()) {
-        Value::Nums(vals.iter().map(|v| v.unwrap_or(0.0)).collect())
-    } else {
-        Value::Arr(vals.iter().map(|v| v.map_or(Value::Undefined, Value::Num)).collect())
-    }
-}
-
 /// The part being built for one material index: its colour, opacity, texture and faces.
 struct Bucket {
     color: Option<Pt>,
     opacity: Option<f64>,
     texture: Option<usize>,
-    faces: Vec<Value>,
-    uvs: Option<Vec<Value>>,
+    faces: Vec<f64>,
+    uvs: Option<Vec<f64>>,
 }
 
 const SKIPPED_TYPES: [&str; 3] = ["AnimationSet", "Animation", "SkinWeights"];
@@ -611,7 +603,7 @@ impl<'a> Ctx<'a, '_> {
             let bucket = &mut order[bi];
             for [a, b, c] in tris {
                 let (ca, cb, cc) = (conv[a], conv[b], conv[c]);
-                bucket.faces.push(Value::Nums(vec![ca[0], ca[1], ca[2], cc[0], cc[1], cc[2], cb[0], cb[1], cb[2]]));
+                bucket.faces.extend_from_slice(&[ca[0], ca[1], ca[2], cc[0], cc[1], cc[2], cb[0], cb[1], cb[2]]);
                 if let Some(uvs) = &mut bucket.uvs {
                     let uv = |corner: usize| -> (Option<f64>, f64) {
                         let vi = idx[corner];
@@ -621,7 +613,7 @@ impl<'a> Ctx<'a, '_> {
                         }
                     };
                     let (ua, uc, ub) = (uv(a), uv(c), uv(b));
-                    uvs.push(uv_value([ua.0, Some(ua.1), uc.0, Some(uc.1), ub.0, Some(ub.1)]));
+                    uvs.extend_from_slice(&[ua.0.unwrap_or(f64::NAN), ua.1, uc.0.unwrap_or(f64::NAN), uc.1, ub.0.unwrap_or(f64::NAN), ub.1]);
                 }
             }
         }
@@ -629,13 +621,20 @@ impl<'a> Ctx<'a, '_> {
             if b.faces.is_empty() {
                 continue;
             }
-            let part = Obj::new()
+            let (xyz, starts) = flat::runs(&b.faces, 9);
+            let faces_n = starts.len();
+            let mut part = Obj::new()
                 .set("name", label)
-                .set("faces", Value::Arr(b.faces))
+                .set("xyz", Value::F64s(xyz))
+                .set("starts", Value::U32s(starts))
                 .set_opt("color", b.color.map(|c| Obj::new().set("r", c[0]).set("g", c[1]).set("b", c[2])))
                 .set_opt("opacity", b.opacity)
-                .set_opt("texture", b.texture)
-                .set_opt("uvs", b.uvs.map(Value::Arr));
+                .set_opt("texture", b.texture);
+            if let Some(u) = &b.uvs {
+                let (uvs, us) = flat::runs(u, 6);
+                let follows = us.len() == faces_n;
+                part = part.set("uvs", Value::F64s(uvs)).set_opt("uvStarts", (!follows).then(|| Value::U32s(us)));
+            }
             self.parts.push(Value::from(part));
         }
         Ok(())
