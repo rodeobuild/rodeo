@@ -18,7 +18,7 @@
 
 import { inflate } from "@rodeo.build/codecs";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import { decodeLatin1, type MeshPart } from "@rodeo.build/format";
+import { decodeLatin1, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 
 const SECTION = "#LcUStream";
@@ -1315,7 +1315,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
   const unitInfo = loaderUnit(bytes, sections);
   if (!unitInfo) warnings.push("the file does not name its length unit, so its coordinates are taken as metres");
 
-  const parts = new Map<string, MeshPart>();
+  const parts = new Map<string, MeshPartDraft>();
   if (stats) {
     stats.chunks = geo.chunks.length;
     stats.fragments = fragments.length;
@@ -1384,7 +1384,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
     }
   }
 
-  const out = [...parts.values()].filter((p) => p.faces.length > 0);
+  const out = [...parts.values()].filter((p) => p.faces.length > 0).map(flatPart);
   const result: MeshFile = {
     parts: out,
     skipped,
