@@ -11,6 +11,7 @@ import { join } from "node:path";
 import { gzipSync } from "node:zlib";
 import { readHoudiniGeo } from "./read.ts";
 import type { MeshModel } from "@rodeo.build/format";
+import { faceCount, facesOf, facesOfMaybe } from "@rodeo.build/format";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -19,26 +20,26 @@ function check(ok: boolean, what: string): void {
 }
 const near = (a: number, b: number, tol = 1e-4) => Math.abs(a - b) <= tol;
 /** the faces of every part, in order, without the part names (a test's file names differ from the stems it was written as) */
-const faceList = (r: MeshModel) => JSON.stringify(r.parts.map((p) => p.faces));
+const faceList = (r: MeshModel) => JSON.stringify(r.parts.map((p) => facesOf(p)));
 /** whether two meshes have the same parts and faces, with each coordinate within `tol` (a .bgeo stores 32-bit floats) */
 function sameMesh(a: MeshModel, b: MeshModel, tol = 1e-5): boolean {
   if (a.parts.length !== b.parts.length) return false;
   return a.parts.every((p, i) => {
     const q = b.parts[i]!;
-    if (p.faces.length !== q.faces.length || p.name !== q.name) return false;
-    return p.faces.every((f, k) => f.length === q.faces[k]!.length && f.every((x, j) => Math.abs(x - q.faces[k]![j]!) <= tol));
+    if (faceCount(p) !== faceCount(q) || p.name !== q.name) return false;
+    return facesOf(p).every((f, k) => f.length === facesOf(q)[k]!.length && f.every((x, j) => Math.abs(x - facesOf(q)[k]![j]!) <= tol));
   });
 }
 /** a file's parts: its flat parts, or its tree's top parts when it comes as a tree (with curves or loose points) */
 const partsOf = (r: MeshModel) => (r.tree ? r.tree.top.parts : r.parts);
-const triCount = (r: MeshModel) => partsOf(r).reduce((a, p) => a + p.faces.length, 0);
+const triCount = (r: MeshModel) => partsOf(r).reduce((a, p) => a + faceCount(p), 0);
 const enc = (s: string) => new TextEncoder().encode(s);
 
 function bounds(r: MeshModel): [number, number][] {
   return [0, 1, 2].map((ax) => {
     let lo = Infinity;
     let hi = -Infinity;
-    for (const p of r.parts) for (const f of p.faces) for (let i = ax; i < f.length; i += 3) {
+    for (const p of r.parts) for (const f of facesOf(p)) for (let i = ax; i < f.length; i += 3) {
       lo = Math.min(lo, f[i]!);
       hi = Math.max(hi, f[i]!);
     }
@@ -47,7 +48,7 @@ function bounds(r: MeshModel): [number, number][] {
 }
 function area(r: MeshModel): number {
   let a = 0;
-  for (const p of r.parts) for (const f of p.faces) {
+  for (const p of r.parts) for (const f of facesOf(p)) {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = f as number[];
     const ux = bx! - ax!, uy = by! - ay!, uz = bz! - az!;
     const vx = cx! - ax!, vy = cy! - ay!, vz = cz! - az!;
@@ -376,7 +377,7 @@ const CUBE_QUADS = [[1, 0, 2, 3], [3, 2, 4, 5], [5, 4, 6, 7], [7, 6, 0, 1], [1, 
   const flags = [false, false, false, false, true, false];
   const r = readHoudiniGeo(enc(json(meshTree({ points: CUBE_POINTS, polys: CUBE_QUADS, groups: [{ name: "top", flags }] }))), "groups.geo");
   const top = r.parts.find((p) => p.name === "top");
-  check(!!top && top.faces.length === 2, `primitive group "top": one quad, 2 triangles (got ${top?.faces.length})`);
+  check(!!top && faceCount(top) === 2, `primitive group "top": one quad, 2 triangles (got ${facesOfMaybe(top).length})`);
   check(triCount(r) === 12, "primitive groups: all 12 triangles still come in");
   const rleR = readHoudiniGeo(writeTree(meshTree({ points: CUBE_POINTS, polys: CUBE_QUADS, groups: [{ name: "top", flags, rle: true }] }), true), "groups_rle.bgeo");
   check(faceList(rleR) === faceList(r), "boolRLE group selection reads the same as i8");
@@ -388,7 +389,7 @@ const CUBE_QUADS = [[1, 0, 2, 3], [3, 2, 4, 5], [5, 4, 6, 7], [7, 6, 0, 1], [1, 
   const r = readHoudiniGeo(enc(json(meshTree({ points: CUBE_POINTS, polys: CUBE_QUADS, materials: mats }))), "mats.geo");
   const names = r.parts.map((p) => p.name).sort();
   check(JSON.stringify(names) === JSON.stringify(["/mat/blue", "/mat/red"]), `shop_materialpath names the parts (got ${JSON.stringify(names)})`);
-  check(r.parts.find((p) => p.name === "/mat/red")?.faces.length === 8, "the red part has 4 quads, 8 triangles");
+  check(facesOfMaybe(r.parts.find((p) => p.name === "/mat/red")).length === 8, "the red part has 4 quads, 8 triangles");
 }
 
 // 8. Cd colours: a point colour averages over a polygon's corners; the part takes it; two colours make two parts
@@ -503,7 +504,7 @@ function packedFile(M: number[], pivot: number[], at: number[]): Uint8Array {
   check(near(bounds(piv)[0]![0], 9) && near(bounds(piv)[0]![1], 10), `packed cube with pivot x 0.5 at x 10: x from 9 to 10 (got ${JSON.stringify(bounds(piv)[0])})`);
   // rows are the detail's axes: the corner (0.5, -0.5, 0.5) under rows (0,1,0), (-1,0,0), (0,0,1) goes to (0.5, 0.5, 0.5), + 10 in x
   const rot = readHoudiniGeo(packedFile([0, 1, 0, -1, 0, 0, 0, 0, 1], [0, 0, 0], [10, 0, 0]), "pack.geo");
-  const hit = rot.parts.some((p) => p.faces.some((f) => { for (let i = 0; i < f.length; i += 3) if (near(f[i]!, 10.5) && near(f[i + 1]!, 0.5) && near(f[i + 2]!, 0.5)) return true; return false; }));
+  const hit = rot.parts.some((p) => facesOf(p).some((f) => { for (let i = 0; i < f.length; i += 3) if (near(f[i]!, 10.5) && near(f[i + 1]!, 0.5) && near(f[i + 2]!, 0.5)) return true; return false; }));
   check(hit, "packed rotation: row-vector convention, the corner (0.5, -0.5, 0.5) lands at (10.5, 0.5, 0.5)");
 }
 
@@ -536,7 +537,7 @@ function packedFile(M: number[], pivot: number[], at: number[]): Uint8Array {
   (tree[gi + 1] as unknown[][])[0] = [["name", "two"], ["selection", ["ordered", [0, 2]]]];
   const r = readHoudiniGeo(enc(json(tree)), "ordered.geo");
   const two = r.parts.find((p) => p.name === "two");
-  check(!!two && two.faces.length === 4, `ordered selection [0, 2]: a part of 4 triangles (got ${two?.faces.length}, parts ${JSON.stringify(r.parts.map((p) => p.name))})`);
+  check(!!two && faceCount(two) === 4, `ordered selection [0, 2]: a part of 4 triangles (got ${facesOfMaybe(two).length}, parts ${JSON.stringify(r.parts.map((p) => p.name))})`);
 }
 
 // 18. stringarray, arraydata and dictionary attributes: the walk reads the mesh past them, and the dictionary kinds are counted
