@@ -152,14 +152,22 @@ pub fn inflate_chunks(chunks: &[u8], first: f64, at: f64) -> Result<Vec<u8>, Str
     Ok(out)
 }
 
+/// deflateChunks: `raw` compressed as writeContainer does, CHUNK_SIZE of it in each block: each block's size, then its
+/// bytes, appended to `out` (no block is made apart and copied).
+pub fn deflate_chunks_into(raw: &[u8], out: &mut Vec<u8>) {
+    for piece in raw.chunks(CHUNK_SIZE) {
+        let at = out.len();
+        out.extend_from_slice(&[0u8; 4]);
+        snappy::compress_into(piece, out);
+        let size = (out.len() - at - 4) as u32;
+        out[at..at + 4].copy_from_slice(&size.to_le_bytes());
+    }
+}
+
 /// deflateChunks: `raw` compressed as writeContainer does, CHUNK_SIZE of it in each block.
 pub fn deflate_chunks(raw: &[u8]) -> Vec<u8> {
-    let mut out: Vec<u8> = Vec::new();
-    for piece in raw.chunks(CHUNK_SIZE) {
-        let block = snappy::compress(piece);
-        out.extend_from_slice(&(block.len() as u32).to_le_bytes());
-        out.extend_from_slice(&block);
-    }
+    let mut out: Vec<u8> = Vec::with_capacity(raw.len() / 4 + 64);
+    deflate_chunks_into(raw, &mut out);
     out
 }
 
@@ -169,8 +177,9 @@ pub fn write_container(header: &[u8], raw: &[u8]) -> Result<Vec<u8>, String> {
     if header.len() < FILE_SIZE_OFFSET + 4 {
         return Err(to_typescript("a header too short for the file size is the TypeScript's to refuse"));
     }
-    let mut out = header.to_vec();
-    out.extend_from_slice(&deflate_chunks(raw));
+    let mut out: Vec<u8> = Vec::with_capacity(header.len() + raw.len() / 4 + 64);
+    out.extend_from_slice(header);
+    deflate_chunks_into(raw, &mut out);
     let size = out.len() as u32;
     out[FILE_SIZE_OFFSET..FILE_SIZE_OFFSET + 4].copy_from_slice(&size.to_be_bytes());
     Ok(out)

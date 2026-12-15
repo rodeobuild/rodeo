@@ -1138,7 +1138,7 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `colors` | 4 | rust, not routed | 1105 | 25 / 2 / 1 |
 | `fonts` | 5 | TypeScript only |  | 11 / 4 / 2 |
 | `lineTypes` | 6 | rust, not routed | 1104 | 36 / 3 / 5 |
-| `toBytes` | 5 | TypeScript only |  | 36 / 1 / 1 |
+| `toBytes` | 5 | routed (held drawings: op 707 writes the file from the module's copy; otherwise writeContainer op 53 on the joined stream, the Snappy compressor in Rust, 2026-12-15: omar 134 MiB 224 to 195 ms (native 159 to 126), with the same bytes) | | 36 / 1 / 1 |
 | `holdsParts` | 4 | rust, not routed | 174 | 3 / 0 / 0 |
 | `write` | 5 | TypeScript only |  | 54 / 6 / 3 |
 | `patchHeader` | 13 | TypeScript only |  | 1 / 5 / 0 |
