@@ -33,7 +33,7 @@ use rodeo_format::{js, Obj, Value};
 
 use crate::dview;
 use crate::model_doc::{with_doc, Doc};
-use crate::model_resources::{folder_of, images_of, rgb_at, tile_present};
+use crate::model_resources::{folder_of, images_at, rgb_at, tile_present, Found};
 use crate::params::{read_values, record_format, FormatDef, Kind, RecVal, RecordField};
 use crate::resources::{embedded_image, image_pixels, preview_size, read_gradient, read_hatch, read_text_style, Hatch, Stop, TextStyle};
 
@@ -107,6 +107,15 @@ pub(crate) fn collate(a: &str, b: &str) -> Ordering {
         Ordering::Equal => tertiary(a).cmp(tertiary(b)),
         o => o,
     }
+}
+
+/// `collate`'s order as bytes, for a printable ASCII string: each primary weight plus one, a zero, then each character's
+/// tertiary bit. Comparing two keys is `collate` on the two strings: a primary that is a prefix of the other's sorts first
+/// (its zero is below every weight), and equal primaries have equal lengths, so the tertiary bits decide.
+fn collation_key(s: &str, out: &mut Vec<u8>) {
+    out.extend(s.bytes().map(|c| PRIMARY[(c - 0x20) as usize] + 1));
+    out.push(0);
+    out.extend(s.bytes().map(|c| c.is_ascii_uppercase() as u8));
 }
 
 /// isShaderFormat: a record format is a texture shader's settings format when its list is tagged TMFH; one with no
@@ -287,8 +296,8 @@ pub enum Reading<'a> {
     Texture {
         /// ResourceInfo.shaders, as the TypeScript's object
         shaders: Value,
-        mask: Option<Picture<'a>>,
-        image: Option<Picture<'a>>,
+        mask: Option<Found<'a>>,
+        image: Option<Found<'a>>,
         /// imagePixels: set when both sides are above 0
         pixels: Option<(u32, u32)>,
         /// imageSize, in mm (0 when none)
@@ -311,18 +320,20 @@ pub struct Resource<'a> {
 }
 
 impl Resource<'_> {
-    /// The ResourceInfo object, its keys in the TypeScript's order. The preview's bytes are not in it (`preview` null,
-    /// `previewMime` empty, `previewAt` the record): copying 2.5 MB of previews out of the module was most of its cost on
-    /// bedlam-v2 (the answer's bytes copied in, then again on the way out). Textures' pictures are small and still copied.
+    /// The ResourceInfo object, its keys in the TypeScript's order. The preview's bytes are not in it: `preview` is the
+    /// index of the PREVIEW record it is read from (a number; null when there is none) and `previewMime` empty, and the
+    /// TypeScript's withHeldPreviews replaces the number with the picture, with no key added or deleted. Copying 2.5 MB of
+    /// previews out of the module was most of its cost on bedlam-v2 (the answer's bytes copied in, then again on the way
+    /// out). Textures' pictures are small and still copied.
     pub fn to_value(&self) -> Value {
-        let mut info = Obj::new()
+        // 8 keys, and up to 15 with a reading's: reserved here, so the object is not regrown key by key
+        let mut info = Obj(Vec::with_capacity(16))
             .set("index", self.index as f64)
             .set("kind", self.kind)
             .set("name", self.name.as_str())
             .set("folder", self.folder.as_str())
-            .set("preview", Value::Null)
+            .set("preview", self.preview_at.map_or(Value::Null, |c| Value::Num(c as f64)))
             .set("previewMime", "")
-            .set("previewAt", self.preview_at.map_or(Value::Null, |c| Value::Num(c as f64)))
             .set("previewSizes", Value::Arr(self.preview_sizes.iter().map(|&(w, h)| size_value(w, h)).collect()));
         match &self.reading {
             Reading::None => {}
@@ -331,12 +342,13 @@ impl Resource<'_> {
             Reading::Gradient(s) => info = info.set("gradient", stops_value(s)),
             Reading::TextStyle(s) => info = info.set("textStyle", text_style_value(s)),
             Reading::Texture { shaders, mask, image, pixels, size } => {
+                // the pictures are the bytes of the PREVIEW record named (withHeldPreviews reads them there), not copied out
                 info = info.set("shaders", shaders.clone());
-                if let Some((mime, bytes)) = mask {
-                    info = info.set("mask", Value::Bytes(bytes.to_vec())).set("maskMime", *mime);
+                if let Some((mime, rec, _)) = mask {
+                    info = info.set("mask", Value::Num(*rec as f64)).set("maskMime", *mime);
                 }
-                if let Some((mime, bytes)) = image {
-                    info = info.set("image", Value::Bytes(bytes.to_vec())).set("imageMime", *mime);
+                if let Some((mime, rec, _)) = image {
+                    info = info.set("image", Value::Num(*rec as f64)).set("imageMime", *mime);
                     if let Some((w, h)) = pixels {
                         info = info.set("imagePixels", size_value(*w, *h));
                     }
@@ -399,21 +411,40 @@ fn resources_of<'a>(doc: &Doc<'a, '_>, read_tiles: bool) -> R<Vec<Resource<'a>>>
     resources_of_sorted(doc, read_tiles, true)
 }
 
-fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) -> R<Vec<Resource<'a>>> {
+/// The resource records of a drawing in record order, with their kind and name index: a record of a resource type whose
+/// name index is held by a name (the others are left out of every walk). Kept with the Doc (DocMemo.resource_recs), so
+/// the walks after the first read only these records, not every record of the drawing.
+fn resource_records<'d>(doc: &'d Doc) -> R<&'d [(usize, &'static str, u32)]> {
+    match doc.memo.resource_recs.get_or_init(|| build_resource_records(doc)) {
+        Ok(v) => Ok(v.as_slice()),
+        Err(e) => Err(e.clone()),
+    }
+}
+
+fn build_resource_records(doc: &Doc) -> R<Vec<(usize, &'static str, u32)>> {
     let t = &doc.tree;
-    let mut items: Vec<Resource<'a>> = Vec::new();
+    let mut out = Vec::new();
     for i in 0..t.data.len() {
-        let ty = t.ty(i);
-        let Some(kind) = kind_of(ty) else { continue };
-        let d: &'a [u8] = t.data[i];
-        let index = dview::u16(d, NAME_INDEX_AT)? as u32;
+        let Some(kind) = kind_of(t.ty(i)) else { continue };
+        let index = dview::u16(t.data[i], NAME_INDEX_AT)? as u32;
         if index == 0 {
             continue;
         }
-        let name = match doc.name_of.get(&index) {
-            Some(n) if !n.is_empty() => n.clone(),
-            _ => continue,
-        };
+        if !matches!(doc.name_of.get(&index), Some(n) if !n.is_empty()) {
+            continue;
+        }
+        out.push((i, kind, index));
+    }
+    Ok(out)
+}
+
+fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) -> R<Vec<Resource<'a>>> {
+    let t = &doc.tree;
+    let recs = resource_records(doc)?;
+    let mut items: Vec<Resource<'a>> = Vec::with_capacity(recs.len());
+    for &(i, kind, index) in recs {
+        let d: &'a [u8] = t.data[i];
+        let name = doc.name_of.get(&index).cloned().unwrap_or_default();
         let mut preview: Option<Picture<'a>> = None;
         let mut preview_at: Option<usize> = None;
         for &c in t.children(i) {
@@ -451,8 +482,8 @@ fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) ->
             "texture" => {
                 let formats = doc.formats.as_ref().map_err(|_| to_typescript("the drawing's record formats do not read"))?;
                 let shaders = texture_shaders(doc, formats, i)?;
-                let (image, mask) = images_of(t, i, &doc.name_of)?;
-                let pixels = image.and_then(|(mime, bytes)| image_pixels(bytes, mime)).filter(|&(w, h)| w > 0 && h > 0);
+                let (image, mask) = images_at(t, i, &doc.name_of)?;
+                let pixels = image.and_then(|(mime, _, bytes)| image_pixels(bytes, mime)).filter(|&(w, h)| w > 0 && h > 0);
                 let size = if d.len() >= TEXTURE_SIZE + 8 { dview::f64(d, TEXTURE_SIZE)? } else { 0.0 };
                 let size = if size.is_finite() && size > 0.0 { size * MM_PER_INCH } else { 0.0 };
                 Reading::Texture { shaders, mask, image, pixels, size }
@@ -492,6 +523,27 @@ fn resources_of_sorted<'a>(doc: &Doc<'a, '_>, read_tiles: bool, sorted: bool) ->
         if names.values().any(|n| n.len() > 1 && n.iter().any(|s| !collatable(s))) {
             return Err(to_typescript("resource names in one folder of one kind, one of them not printable ASCII (localeCompare's collation is not ported past it)"));
         }
+    }
+    if ranks.is_none() && items.iter().all(|it| collatable(it.kind) && collatable(&it.folder) && collatable(&it.name)) {
+        // each string's collation key, made once: the sort then compares byte slices, not the strings' weights again
+        // on every comparison (a 319-resource drawing made about 2,600 comparisons of three strings each)
+        let mut arena: Vec<u8> = Vec::new();
+        let mut keys: Vec<[(usize, usize); 3]> = Vec::with_capacity(items.len());
+        for it in &items {
+            let mut k = [(0, 0); 3];
+            for (slot, s) in k.iter_mut().zip([it.kind, it.folder.as_str(), it.name.as_str()]) {
+                let start = arena.len();
+                collation_key(s, &mut arena);
+                *slot = (start, arena.len());
+            }
+            keys.push(k);
+        }
+        let mut order: Vec<usize> = (0..items.len()).collect();
+        order.sort_by(|&a, &b| {
+            (0..3).map(|j| arena[keys[a][j].0..keys[a][j].1].cmp(&arena[keys[b][j].0..keys[b][j].1])).find(|o| o.is_ne()).unwrap_or(Ordering::Equal)
+        });
+        let mut slots: Vec<Option<Resource<'a>>> = items.into_iter().map(Some).collect();
+        return Ok(order.into_iter().filter_map(|i| slots[i].take()).collect());
     }
     let cmp = |a: &str, b: &str| match &ranks {
         _ if a == b => Ordering::Equal,

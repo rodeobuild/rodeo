@@ -111,6 +111,9 @@ pub struct DocMemo<'a> {
     /// the walk's forest of the records and its roots (model3d_walk.rs's forest_of), built once per Doc: each walk probe
     /// used to rebuild it, a pass over every record with a Vec of children each
     pub walk_forest: std::cell::OnceCell<(Vec<crate::model3d_solids::SRec<'a>>, Vec<usize>)>,
+    /// the records the resource list reads, in record order: a resource type with a name (model_resources_list.rs), so a
+    /// walk of the list touches these and not every record of a large drawing (147,000 on Ladybug's sample)
+    pub resource_recs: std::cell::OnceCell<Result<Vec<(usize, &'static str, u32)>, String>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.

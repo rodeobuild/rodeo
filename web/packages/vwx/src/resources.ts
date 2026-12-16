@@ -196,21 +196,36 @@ export function embeddedImage(r: Rec): { bytes: Uint8Array; mime: string } | nul
 }
 
 /**
- * The module's list (1110, 1121) with each preview read here, from the PREVIEW record it names (`previewAt`, its stream
- * index): the answer does not carry the bytes (the copy out was most of its cost on bedlam-v2). `dataAt` gives a record's
- * bytes. Null when a named record has no picture, so the caller reads the drawing itself.
+ * The module's list (1110, 1121) with each preview read here, from the PREVIEW record it names: the answer does not carry
+ * the bytes (the copy out was most of its cost on bedlam-v2). Where the module has a preview, its `preview` is the record's
+ * stream index (a number) until this replaces it with the picture; no key is added or deleted, so the objects keep the
+ * shape readResources gives. `dataAt` gives a record's bytes. Null when a named record has no picture, so the caller
+ * reads the drawing itself.
  */
 export function withHeldPreviews(list: ResourceInfo[], dataAt: (i: number) => Uint8Array | undefined): ResourceInfo[] | null {
-  for (const r of list) {
-    const x = r as ResourceInfo & { previewAt?: number | null };
-    const at = x.previewAt;
-    delete x.previewAt;
-    if (at === null || at === undefined) continue;
+  // a texture's mask and image are named the same way; their mime types came with the list
+  const pictureAt = (at: number) => {
     const d = dataAt(at);
-    const img = d ? embeddedImageOf(d) : null;
-    if (!img) return null;
-    x.preview = img.bytes;
-    x.previewMime = img.mime;
+    return d ? embeddedImageOf(d) : null;
+  };
+  for (const r of list) {
+    const x = r as unknown as { preview: unknown; mask?: unknown; image?: unknown };
+    if (typeof x.preview === "number") {
+      const img = pictureAt(x.preview);
+      if (!img) return null;
+      r.preview = img.bytes;
+      r.previewMime = img.mime;
+    }
+    if (typeof x.mask === "number") {
+      const img = pictureAt(x.mask);
+      if (!img) return null;
+      x.mask = img.bytes;
+    }
+    if (typeof x.image === "number") {
+      const img = pictureAt(x.image);
+      if (!img) return null;
+      x.image = img.bytes;
+    }
   }
   return list;
 }

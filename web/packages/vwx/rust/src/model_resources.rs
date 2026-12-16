@@ -154,10 +154,19 @@ fn shades_of(tree: &Tree, i: usize, formats: &HashMap<u32, FormatDef>, has_image
 /// textureImages(r): the first image and the first transparency mask among a texture's picture shaders, in the breadth-first
 /// order of the TypeScript's queue. Each is (mime, bytes).
 pub(crate) type Picture<'a> = (&'static str, &'a [u8]);
+/// A picture found in a PREVIEW record: its mime type, the record's stream index, and the picture's bytes (a view into it).
+pub(crate) type Found<'a> = (&'static str, usize, &'a [u8]);
+
 pub(crate) fn images_of<'a>(tree: &Tree<'a, '_>, i: usize, names: &HashMap<u32, String>) -> R<(Option<Picture<'a>>, Option<Picture<'a>>)> {
+    let (image, mask) = images_at(tree, i, names)?;
+    Ok((image.map(|(mime, _, bytes)| (mime, bytes)), mask.map(|(mime, _, bytes)| (mime, bytes))))
+}
+
+/// images_of with the record each picture is read from (the answer names it; the TypeScript reads the bytes from there).
+pub(crate) fn images_at<'a>(tree: &Tree<'a, '_>, i: usize, names: &HashMap<u32, String>) -> R<(Option<Found<'a>>, Option<Found<'a>>)> {
     let mut queue: VecDeque<(usize, String)> = tree.children(i).iter().map(|&c| (c, String::new())).collect();
-    let mut image: Option<Picture<'a>> = None;
-    let mut mask: Option<Picture<'a>> = None;
+    let mut image: Option<Found<'a>> = None;
+    let mut mask: Option<Found<'a>> = None;
     while let Some((c, shader)) = queue.pop_front() {
         let d = tree.data[c];
         let name = if tree.ty(c) == RECORD && d.len() >= RECORD_FORMAT + 2 {
@@ -173,11 +182,11 @@ pub(crate) fn images_of<'a>(tree: &Tree<'a, '_>, i: usize, names: &HashMap<u32, 
                 if tree.ty(g) != PREVIEW || taken {
                     continue;
                 }
-                if let Some(img) = embedded_image(tree.data[g])? {
+                if let Some((mime, bytes)) = embedded_image(tree.data[g])? {
                     if transparency {
-                        mask = Some(img);
+                        mask = Some((mime, g, bytes));
                     } else {
-                        image = Some(img);
+                        image = Some((mime, g, bytes));
                     }
                 }
             }
