@@ -333,45 +333,80 @@ pub fn read_texture_parts(d: &[u8], owner: u32) -> Result<Vec<Obj>, String> {
         if part >= 14.0 && (owner == WALL || owner == SOLID) {
             component += 1.0;
         }
-        let flag = match flags {
-            Some(f) => f[i] as u32,
-            None => DEFAULT_FLAG,
-        };
-        let bit = |b: u32| flag & (1 << b) != 0;
-        let axes: Vec<f64> = match &t.axes {
-            Some(a) => a[AXES * i..AXES * i + 9].to_vec(),
-            None => vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
-        };
-        let origin: Vec<f64> = match &t.axes {
-            Some(a) => a[AXES * i + 9..AXES * i + 12].to_vec(),
-            None => vec![0.0, 0.0, 0.0],
-        };
-        let place = |j: usize| t.place[PLACE * i + j];
-        let name = part_name(part, owner, if part >= 14.0 { component } else { 0.0 });
-        out.push(
-            Obj::new()
-                .set("part", part)
-                .set("name", name)
-                .set("texture", t.texture[i])
-                .set("mapping", t.mapping[i])
-                .set("mapType", map_type_of(t.mapping[i], flag))
-                .set("offsetU", place(0))
-                .set("offsetV", place(1))
-                .set("scale", place(2))
-                .set("rotation", (place(4) * 180.0) / std::f64::consts::PI)
-                .set("radius", place(5))
-                .set("flip", bit(1))
-                .set("repeatH", bit(2))
-                .set("repeatV", bit(3))
-                .set("longestEdge", bit(4))
-                .set("worldZ", bit(5))
-                .set("worldOrigin", bit(7))
-                .set("initialized", bit(INITIALIZED))
-                .set("axes", Value::Nums(axes))
-                .set("origin", Value::Nums(origin)),
-        );
+        out.push(part_row(&t, i, owner, if part >= 14.0 { component } else { 0.0 }, flags));
     }
     Ok(out)
+}
+
+/// What the walk reads of a texture dict in one table read: whether it holds a part 4, 5 or 6 (the parts the walk splits
+/// alone), and the first object readTextureParts gives numbered `want` (the same object), or None.
+pub fn dict_for_walk(d: &[u8], owner: u32, want: f64) -> Result<(bool, Option<Obj>), String> {
+    let t = match table(d)? {
+        Some(t) => t,
+        None => return Ok((false, None)),
+    };
+    let held = t.part.iter().any(|&p| p == 4.0 || p == 5.0 || p == 6.0);
+    let mut component = 0.0;
+    let flags: Option<&Vec<f64>> = t.flag.as_ref();
+    for i in 0..t.n as usize {
+        let part = t.part[i];
+        if part >= 14.0 && (owner == WALL || owner == SOLID) {
+            component += 1.0;
+        }
+        if part == want {
+            return Ok((held, Some(part_row(&t, i, owner, if part >= 14.0 { component } else { 0.0 }, flags))));
+        }
+    }
+    Ok((held, None))
+}
+
+/// One part's object as readTextureParts makes it, from row `i` of the table.
+fn part_row(t: &Table, i: usize, owner: u32, component: f64, flags: Option<&Vec<f64>>) -> Obj {
+    let part = t.part[i];
+    let flag = match flags {
+        Some(f) => f[i] as u32,
+        None => DEFAULT_FLAG,
+    };
+    let bit = |b: u32| flag & (1 << b) != 0;
+    let axes: Vec<f64> = match &t.axes {
+        Some(a) => a[AXES * i..AXES * i + 9].to_vec(),
+        None => vec![1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0],
+    };
+    let origin: Vec<f64> = match &t.axes {
+        Some(a) => a[AXES * i + 9..AXES * i + 12].to_vec(),
+        None => vec![0.0, 0.0, 0.0],
+    };
+    let place = |j: usize| t.place[PLACE * i + j];
+    let name = part_name(part, owner, component);
+    Obj::new()
+        .set("part", part)
+        .set("name", name)
+        .set("texture", t.texture[i])
+        .set("mapping", t.mapping[i])
+        .set("mapType", map_type_of(t.mapping[i], flag))
+        .set("offsetU", place(0))
+        .set("offsetV", place(1))
+        .set("scale", place(2))
+        .set("rotation", (place(4) * 180.0) / std::f64::consts::PI)
+        .set("radius", place(5))
+        .set("flip", bit(1))
+        .set("repeatH", bit(2))
+        .set("repeatV", bit(3))
+        .set("longestEdge", bit(4))
+        .set("worldZ", bit(5))
+        .set("worldOrigin", bit(7))
+        .set("initialized", bit(INITIALIZED))
+        .set("axes", Value::Nums(axes))
+        .set("origin", Value::Nums(origin))
+}
+
+/// Whether readTextureParts gives a part numbered `part`: the same table read, and the part numbers it holds, with no
+/// object made per part (walk_whole_alone asks only this of every record's texture dict).
+pub fn holds_part(d: &[u8], part: f64) -> Result<bool, String> {
+    Ok(match table(d)? {
+        Some(t) => t.part.iter().any(|&p| p == part),
+        None => false,
+    })
 }
 
 /// holdsParts: whether the record holds parts (they may not read).

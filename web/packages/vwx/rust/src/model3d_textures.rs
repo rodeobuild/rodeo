@@ -49,7 +49,7 @@
 use crate::dview;
 use crate::model3d_solids::{aux_tag, tdmd_rec, SRec};
 use crate::texcoords::{cap_of, map_uvs, MapSpec};
-use crate::texmap::{is_texture_dict, read_texture_parts};
+use crate::texmap::{dict_for_walk, holds_part, is_texture_dict, read_texture_parts};
 use crate::types::{field, items, num, truthy};
 use rodeo_format::{js, Obj, Value};
 
@@ -1375,12 +1375,57 @@ pub fn walk_textured_pieces(ctx: &mut Ctx, c: &SRec, g: &Value) -> Result<Vec<Va
 /// that part (textured_pieces splits it).
 pub fn walk_whole_alone(ctx: &mut Ctx, c: &SRec, tris: &[f64]) -> Result<bool, String> {
     if let Some(d) = texture_dict(c) {
-        if parts_of(d.data, c.ty)?.iter().any(|p| p.part == OVERALL) {
+        if holds_part(d.data, OVERALL)? {
             return Ok(false);
         }
     }
     note_box(ctx, tris);
     Ok(true)
+}
+
+/// What the walk does with a geometry whose record holds the whole object's part (walk_textured_uvs).
+pub enum Textured {
+    /// textured_pieces' Value branch takes it (the record holds parts it splits): the walk goes through Values
+    Values,
+    /// the geometry goes as it is
+    Kept,
+    /// the geometry with these uvs, and when Some, this texture clamp (else its own)
+    Uvs(Vec<f64>, Option<Value>),
+}
+
+/// textured_pieces for a geometry whose record holds the whole object's part and no part held alone (the branch of
+/// textured_pieces with `held` empty), without making its geometry a Value and back: the same uvs, clamp and box as that
+/// branch gives (walk_whole_alone has noted the box already, and textured_pieces notes it again, as it did).
+pub fn walk_textured_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64], uvs: Option<&[f64]>) -> Result<Textured, String> {
+    note_box(ctx, tris);
+    // the dict's part numbers decide the branch; only the whole object's part is read as an object (the same one
+    // parts_of finds first)
+    let Some(d) = texture_dict(c) else { return Ok(Textured::Kept) };
+    let (held, overall) = dict_for_walk(d.data, owner_u32(c.ty), OVERALL)?;
+    if held {
+        return Ok(Textured::Values);
+    }
+    let overall = match overall {
+        Some(o) => Part::from_obj(o),
+        None => return Ok(Textured::Kept),
+    };
+    let look = look_of(ctx, c);
+    let overall_texture = texture_of(&ctx.doc, look, ctx.texture)?;
+    let outline = c.ty == EXTRUDE || c.ty == MULTI_EXTRUDE;
+    let from_part = match uvs {
+        Some(_) => None,
+        None => {
+            let lo = corner_lo(tris);
+            let hi = corner_hi(tris);
+            part_uvs(ctx, &overall, overall_texture, tris, lo, hi, outline)
+        }
+    };
+    let Some(u) = uvs.map(|u| u.to_vec()).or(from_part.clone()) else { return Ok(Textured::Kept) };
+    let clamp = match (from_part.is_some(), clamp_fields(Some(&overall))) {
+        (true, Some(c)) => Some(clamp_value(c)),
+        _ => None,
+    };
+    Ok(Textured::Uvs(u, clamp))
 }
 
 /// overallUvs(ctx, c, g).

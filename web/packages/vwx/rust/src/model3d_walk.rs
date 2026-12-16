@@ -670,6 +670,19 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         if tex::walk_whole_alone(&mut self.tc, c, &g.triangles)? {
             return Ok(vec![g.clone()]);
         }
+        // the record holds the whole object's part: its uvs and clamp are set here, unless it holds parts that split it
+        match tex::walk_textured_uvs(&mut self.tc, c, &g.triangles, g.uvs.as_deref())? {
+            tex::Textured::Kept => return Ok(vec![g.clone()]),
+            tex::Textured::Uvs(uvs, clamp) => {
+                let mut piece = g.clone();
+                piece.uvs = Some(uvs);
+                if clamp.is_some() {
+                    piece.texture_clamp = clamp;
+                }
+                return Ok(vec![piece]);
+            }
+            tex::Textured::Values => {}
+        }
         let v = g.to_value();
         let pieces = tex::walk_textured_pieces(&mut self.tc, c, &v)?;
         pieces.iter().map(geo_of_value).collect()
