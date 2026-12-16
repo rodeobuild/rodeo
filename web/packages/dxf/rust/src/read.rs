@@ -230,6 +230,24 @@ fn is_int_word(w: &str) -> bool {
     !d.is_empty() && d.bytes().all(|b| b.is_ascii_digit())
 }
 
+/// Number() of a group code that is_int_word accepted (an optional minus and digits): up to 15 digits are read directly
+/// (an exact integer; "-0" gives -0 as Number does), longer ones are to_number's.
+fn code_of(word: &str) -> f64 {
+    let (neg, d) = match word.strip_prefix('-') {
+        Some(rest) => (true, rest),
+        None => (false, word),
+    };
+    if d.len() <= 15 {
+        let mut m: u64 = 0;
+        for &b in d.as_bytes() {
+            m = m * 10 + (b - b'0') as u64;
+        }
+        let v = m as f64;
+        return if neg { -v } else { v };
+    }
+    to_number(word)
+}
+
 /// read.ts's textPairs over the lines of the text (split at \r\n, \r or \n): the lines alternate, a code line then
 /// its value; the file ends at its EOF.
 pub fn text_pairs(text: &str) -> Result<Vec<Pair>, String> {
@@ -244,12 +262,13 @@ pub fn text_pairs(text: &str) -> Result<Vec<Pair>, String> {
         if !is_int_word(word) {
             return Err(format!("not an ASCII DXF file (line {index} should hold a group code)"));
         }
-        let n = to_number(word);
+        let n = code_of(word);
         // a name written before AutoCAD 2007 holds past-ASCII characters as \U+XXXX
-        let value = if is_name_code(n) && has_escape(line) { unicode_escapes(line)? } else { line.to_string() };
+        // the text goes straight into its Text (inline when short): no String made first and copied again
+        let value = if is_name_code(n) && has_escape(line) { Text::from(unicode_escapes(line)?) } else { Text::from(line) };
         // trim(line).toUpperCase() === "EOF": no non-ASCII character upper-cases to E, O or F, so ASCII case-folding is the same
         let eof = n == 0.0 && upper_is(trim(line), "EOF");
-        pairs.push(Pair { code: n, value: PairValue::Text((value).into()) });
+        pairs.push(Pair { code: n, value: PairValue::Text(value) });
         if eof {
             break;
         }
