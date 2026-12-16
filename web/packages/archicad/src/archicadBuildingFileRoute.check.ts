@@ -42,7 +42,7 @@ async function tsModel(bytes: Uint8Array, name: string): Promise<ArchicadModel> 
 
 /** The routed path: the module, and the TypeScript after it when it hands the file back. */
 async function routedModel(bytes: Uint8Array, name: string): Promise<ArchicadModel> {
-  return archicadBuildingOfFile(bytes, name, paletteTable(openVwx(blankDrawing("mm")))) ?? (await tsModel(bytes, name));
+  return (await archicadBuildingOfFile(bytes, name, paletteTable(openVwx(blankDrawing("mm"))))) ?? (await tsModel(bytes, name));
 }
 
 // ---- a child: one side on one file, its first call and then warm ------------------------------------------------------
@@ -104,7 +104,7 @@ for (const p of projects) {
   let mod: ArchicadModel | null = null;
   let why = "";
   try {
-    mod = archicadBuildingOfFile(bytes, p.name, paletteTable(openVwx(blankDrawing("mm"))));
+    mod = await archicadBuildingOfFile(bytes, p.name, paletteTable(openVwx(blankDrawing("mm"))));
     if (!mod) {
       try {
         wasm.strict(464, { wanted: [...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS], file: bytes, palette: paletteTable(openVwx(blankDrawing("mm"))) });

@@ -13,6 +13,7 @@ import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { archicadBuilding, type ArchicadCamera, type ArchicadLineCounts, type ArchicadModel, type ArchicadView } from "@rodeo.build/archicad/building";
 import { archicadBuildingOfFile, routesBuilding } from "@rodeo.build/archicad/buildingRoute";
 import { paletteOf, paletteTable } from "@rodeo.build/archicad/model";
+import { imageFillKeys, libraryImages, textureKeys } from "@rodeo.build/archicad/imageColors";
 import type { DashedLine } from "@rodeo.build/archicad/lineTypes";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
 import { decodesPictures, imageFillColors, surfaceTextureImages } from "./archicadPictures.ts";
@@ -100,7 +101,7 @@ async function routedModel(read: ReadRange, size: number, fileName: string, s: E
   progress?.("Reading the project");
   const bytes = await read(0, size);
   progress?.("Sorting the elements");
-  return archicadBuildingOfFile(bytes, fileName, paletteTable(s), decodesPictures());
+  return archicadBuildingOfFile(bytes, fileName, paletteTable(s), decodesPictures() ? { decoder: { imageFillColors, surfaceTextureImages }, paletteOf: paletteOf(s) } : undefined);
 }
 
 /** The building model read by ranges (readArchicad), with its pictures decoded, and made by archicadBuilding. */
@@ -116,8 +117,8 @@ async function typeScriptModel(read: ReadRange, size: number, fileName: string, 
     progress,
   );
   progress?.("Sorting the elements");
-  const imageColors = await imageFillColors(r);
-  const textureImages = await surfaceTextureImages(r);
+  const imageColors = await imageFillColors(libraryImages(r, imageFillKeys(r)));
+  const textureImages = await surfaceTextureImages(libraryImages(r, textureKeys(r)));
   return archicadBuilding(r, fileName, paletteOf(s), imageColors, textureImages);
 }
 

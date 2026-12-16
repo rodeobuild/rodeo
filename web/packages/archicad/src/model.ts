@@ -10,17 +10,25 @@ import { archicadBuilding, type ArchicadModel, type PaletteOf } from "./building
 import { archicadBuildingOfFile, routesBuilding } from "./buildingRoute.ts";
 import type { TextureImage } from "@rodeo.build/vwx/building";
 import type { Rgb } from "./attributes.ts";
+import { imageFillKeys, libraryImages, textureKeys } from "./imageColors.ts";
 import { isRof, type ReadRange } from "./pln.ts";
-import { readArchicad, type ArchicadRead } from "./read.ts";
+import { readArchicad } from "./read.ts";
+
+/** A picture of the project's library: its bytes and MIME type (the files libraryImages finds). */
+export interface LibraryPicture {
+  bytes: Uint8Array;
+  mime: string;
+}
 
 /**
  * How a program decodes the project's pictures (a canvas's work; the editor's is web/src/app/archicadPictures.ts): each image
- * fill's average colour and each surface texture's picture, by imageFileKey. Without it the fills keep their background colours
+ * fill's average colour, from the library's picture the fill names, and each surface texture's picture, both by imageFileKey.
+ * `files` are the library's pictures the fills (or the textures) name. Without a decoder the fills keep their background colours
  * and the surfaces their colours.
  */
 export interface ArchicadPictures {
-  imageFillColors(r: ArchicadRead): Promise<Map<string, Rgb>>;
-  surfaceTextureImages(r: ArchicadRead): Promise<Map<string, TextureImage>>;
+  imageFillColors(files: ReadonlyMap<string, LibraryPicture>): Promise<Map<string, Rgb>>;
+  surfaceTextureImages(files: ReadonlyMap<string, LibraryPicture>): Promise<Map<string, TextureImage>>;
 }
 
 /** The drawing's palette colours, each as its index and its 0..255 channels. */
@@ -69,7 +77,7 @@ export async function readArchicadModel(read: ReadRange, size: number, fileName:
   // a file the module's gate takes is made in one archicad.wasm call (buildingRoute.ts), the same model
   if (routesBuilding(size)) {
     progress?.("Reading the project");
-    const routed = archicadBuildingOfFile(await read(0, size), fileName, paletteTable(openVwx(blankDrawing("mm"))), !!pictures);
+    const routed = await archicadBuildingOfFile(await read(0, size), fileName, paletteTable(openVwx(blankDrawing("mm"))), pictures && { decoder: pictures, paletteOf: paletteOf(openVwx(blankDrawing("mm"))) });
     if (routed) return routed;
   }
   let shown = -1;
@@ -83,7 +91,7 @@ export async function readArchicadModel(read: ReadRange, size: number, fileName:
     progress,
   );
   progress?.("Sorting the elements");
-  const imageColors = (await pictures?.imageFillColors(r)) ?? new Map<string, Rgb>();
-  const textureImages = (await pictures?.surfaceTextureImages(r)) ?? new Map<string, TextureImage>();
+  const imageColors = (await pictures?.imageFillColors(libraryImages(r, imageFillKeys(r)))) ?? new Map<string, Rgb>();
+  const textureImages = (await pictures?.surfaceTextureImages(libraryImages(r, textureKeys(r)))) ?? new Map<string, TextureImage>();
   return archicadBuilding(r, fileName, paletteOf(openVwx(blankDrawing("mm"))), imageColors, textureImages);
 }

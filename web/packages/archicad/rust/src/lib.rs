@@ -239,6 +239,8 @@ fn call_ops(op: u32, input: Value) -> Result<Value, String> {
         435 => host_read::probe(&input),
         436..=439 => run_of::call(op, &input),
         464 => building_walls::whole_from_file(input),
+        // the second pass of 464 when it answers pictureFiles: the decoded pictures in, the run it kept finished (building_walls.rs)
+        465 => building_walls::finish_pictures(input),
         400..=499 => host_inputs::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }

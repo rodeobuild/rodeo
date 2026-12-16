@@ -8,32 +8,44 @@
 //   the module, the same model. Paired fresh-process timings (2026-12-16, load about 11, best of 5 a side): on the five public
 //   8 to 15 MB projects the module wins its first call (82 to 160 against 95 to 183 ms) and its warm call (35 to 97 against 48
 //   to 97 ms; DEMO ties warm), so ROUTE_MIN_BYTES is 0. No public Archicad file is under 1 MB to test smaller files.
-//   Pavilion_Final.pla (124 MB), aut30.pln (144 MB) and ger30.pln (233 MB) win in Node (best of 3 fresh processes a side,
-//   2026-12-16: ger30 1,506 against 2,094 ms first call, 1,295 against 1,824 warm) and in the editor's worker in headless
-//   Chromium (three fresh pages a side, medians, first and second import: ger30 2,327 against 2,432 ms and 2,289 against
-//   2,421; aut30 1,396 against 1,623 and 1,362 against 1,589), so the cap is 240 MB. ac28jp.pla (287 MB) is past it: in the
-//   editor its library's pictures are wanted (below), so the module reads about 0.7 s and hands it back (6,540 against 5,627
-//   ms), and its module memory reaches 968 MB on that call, near the 1 GB the module restarts at. Module memory runs at about
-//   3 times the file (ger30 739 MiB), so the cap stays well short of 1 GB / 3 until that changes.
+//   Pavilion_Final.pla (124 MB) is 26% faster on its first call and 17% warm, aut30.pln (144 MB) 32% and 31% (Node, best of 3
+//   fresh processes a side). In the editor's worker in headless Chromium (2026-12-16, three fresh pages a side, the same
+//   archicad.wasm with and without the route) both still win: Pavilion 862 against 1,032 ms first import, 829 against 1,001 the
+//   second; aut30 1,375 against 1,504, 1,351 against 1,475. ger30.pln (233 MB) wins in Node (since the library parts went by index,
+//   b60bcaebb: 1,506 against 2,094 first call, 1,295 against 1,824 warm). In the editor's worker in headless Chromium (2026-12-16, a dev server a side, three fresh pages a
+//   side, the module in use on both; A at the 320 MB cap, B at 1 byte, which the step log's percentage steps confirm), ger30 is
+//   routed 2,562 against 2,749 first import and 2,580 against 2,675 warm (it has no pictures; its module memory is 739 MB).
+//   aut30 has no pictures either (560 MB): 1,662 against 1,904 first and 1,605 against 1,933 warm.
+//   ac28jp.pla (287 MB) is past the cap. In that Chromium run it wins too (5,475 against 6,364 first, 4,938 against 6,415 warm,
+//   with its pictures), but its module memory is 999 MiB after the picture finish (968 after op 464; Node, the memory probe), past
+//   the 900 MB this route is kept under: the library's content is read by the walls' door and window parts after the wait, so it
+//   cannot be dropped to cut that. Next 18 in docs/formats/pln.md.
 //   The whole file is also held in memory to be sent, which the ranged read (readArchicad) never does.
-// - not a file whose packed library holds a picture an image fill or a surface's texture shows, when the program decodes
-//   pictures (`pictures`: the editor's canvas, archicadPictures.ts): the module hands such a file back after reading its
-//   attributes. Without pictures decoded (Node, the checks, the command line) the fills keep their background colours and the
-//   surfaces their colours either way.
+// - a file whose packed library holds a picture an image fill or a surface's texture shows, when the program decodes pictures
+//   (`pictures`: the editor's canvas, archicadPictures.ts), takes two calls on one run, as rvt's revitBuilding does with its IFC
+//   text. Operation 464 answers the library's picture files (the bytes of each picture the fills and textures name:
+//   imageColors.ts's libraryImages, the first of each name, in library order) and keeps its run in the module (the gathered
+//   classes; rodeo_held counts it). The program decodes them (the browser's decoder; the average colours and the texture
+//   images, as the TypeScript path does) and operation 465 finishes that run with them (`imageFills`: each fill's palette
+//   colour, `textureImages`), the same model as archicadBuilding with the decoded pictures. The file is read once. A waiting
+//   run is let go by the next 464. A picture whose name or MIME type is not well-formed UTF-16 is the TypeScript's. Without
+//   pictures decoded (Node, the checks, the command line) the fills keep their background colours and the surfaces their
+//   colours, with one call.
 //
 // Anything the module hands back (or a trap) answers null: the caller reads the file with readArchicad and archicadBuilding.
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { TextureImage } from "@rodeo.build/vwx/building";
+import type { LibraryPicture, ArchicadPictures } from "./model.ts";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
-import { archicadModelOf, archicadNotes, type ArchicadDrawingItem, type ArchicadModel, type ArchicadView } from "./building.ts";
+import { archicadModelOf, archicadNotes, type ArchicadDrawingItem, type ArchicadModel, type ArchicadView, type PaletteOf } from "./building.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { ARCHICAD_CLASSES } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
 /** Files of fewer bytes than this are read in TypeScript (see above). 0: the module wins on every public project it is timed on. */
 export const ROUTE_MIN_BYTES = 0;
-/** Files past this many bytes are read in TypeScript (see above): 240 MB, past ger30 and short of ac28jp. */
+/** Files past this many bytes are read in TypeScript (see above): 240 MB, past ger30 (233 MB) and short of ac28jp (287 MB). */
 export const ROUTE_MAX_BYTES = 240 * 1024 * 1024;
 
 /** The classes readArchicad gathers, as the module takes them. */
@@ -55,15 +67,29 @@ function ordered<T extends object>(items: T[], orders: Float64Array): T[] {
 
 /**
  * archicadBuilding's model of the whole Archicad file `file` (its bytes), named `fileName`, from the module; `palette` is the
- * drawing's colours ([index, r, g, b, …], model.ts's paletteTable), whose nearest each pen takes as paletteOf gives it, and
- * `pictures` says the caller decodes the library's pictures (a file whose library holds one it needs is then handed back).
+ * drawing's colours ([index, r, g, b, …], model.ts's paletteTable), whose nearest each pen takes as paletteOf gives it. `pictures`
+ * is the program's decoder of the library's pictures (its `decoder`) and the drawing's `paletteOf` (the palette colour of a fill's
+ * average colour): the pictures the module names are decoded by it, then the model is made with them (see above).
  * Null when the module is not in use or hands the file back.
  */
-export function archicadBuildingOfFile(file: Uint8Array, fileName: string, palette: readonly number[], pictures = false): ArchicadModel | null {
+export async function archicadBuildingOfFile(file: Uint8Array, fileName: string, palette: readonly number[], pictures?: { decoder: ArchicadPictures; paletteOf: PaletteOf }): Promise<ArchicadModel | null> {
   if (!wasm.inUse()) return null;
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  const m = wasm.call(464, { wanted: WANTED, file, palette, pictures }) as any;
+  let m = wasm.call(464, { wanted: WANTED, file, palette, pictures: !!pictures }) as any;
   if (m === NO_WASM) return null;
+  if (m.pictureFiles) {
+    if (!pictures) return null;
+    // eslint-disable-next-line @typescript-eslint/no-explicit-any
+    const files: { key: string; mime: string; bytes: Uint8Array; fill: boolean; texture: boolean }[] = m.pictureFiles;
+    const fillFiles = new Map<string, LibraryPicture>(files.filter((f) => f.fill).map((f) => [f.key, { bytes: f.bytes, mime: f.mime }]));
+    const textureFiles = new Map<string, LibraryPicture>(files.filter((f) => f.texture).map((f) => [f.key, { bytes: f.bytes, mime: f.mime }]));
+    const imageColors = await pictures.decoder.imageFillColors(fillFiles);
+    const textureImages = await pictures.decoder.surfaceTextureImages(textureFiles);
+    const imageFills = [...imageColors].map(([key, c]) => ({ key, fill: pictures.paletteOf(c) }));
+    const decoded = [...textureImages].map(([key, image]) => ({ key, image }));
+    m = wasm.call(465, { imageFills, textureImages: decoded }) as any;
+    if (m === NO_WASM || m.pictureFiles) return null;
+  }
   const d = m.drafting;
   const state = m.state;
   const categories = state.categories;
