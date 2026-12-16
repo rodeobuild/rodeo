@@ -6306,3 +6306,16 @@ index 87bc6bc..bea06ff 100644
          }
          // The batch's owners are meshed: their graphs go with its symbols,
          // those another owner names excepted.
+diff --git a/Cargo.toml b/Cargo.toml
+index 893779f6..bb663faf 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -73,7 +73,7 @@ unstable-research = []
+ # wrapper Revit uses for every on-disk file.
+ cfb = "0.16"
+ # DEFLATE / raw inflate — for the truncated-gzip streams Revit ships.
+-flate2 = "1.0"
++flate2 = { version = "1.0", default-features = false, features = ["zlib-rs"] }
+ # UTF-16LE decoder — replaces Revit's malformed surrogate pairs with U+FFFD,
+ # where std's String::from_utf16 rejects the whole string.
+ encoding_rs = "0.8"
