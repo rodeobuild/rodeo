@@ -575,23 +575,22 @@ fn mul(a: &[f64; 16], b: &[f64; 16]) -> [f64; 16] {
     r
 }
 
-/// Faces (runs of x, y, z triples) with every point taken through a row-major matrix (transformFaces).
-fn transform_faces(m: &[f64; 16], faces: &[Vec<f64>]) -> Vec<Vec<f64>> {
-    faces
-        .iter()
-        .map(|face| {
-            let mut out = vec![0.0f64; face.len()];
-            let mut i = 0;
-            while i + 2 < face.len() {
-                let (x, y, z) = (face[i], face[i + 1], face[i + 2]);
-                out[i] = m[0] * x + m[1] * y + m[2] * z + m[3];
-                out[i + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];
-                out[i + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
-                i += 3;
-            }
-            out
-        })
-        .collect()
+/// Faces (runs of x, y, z triples) with every point taken through a row-major matrix (transformFaces): the same starts,
+/// and any number past a face's last triple zero.
+fn transform_faces(m: &[f64; 16], faces: &Faces) -> Faces {
+    let mut xyz = vec![0.0f64; faces.xyz.len()];
+    for w in 0..faces.count() {
+        let (s, e) = face_range(&faces.starts, w);
+        let mut i = s;
+        while i + 2 < e {
+            let (x, y, z) = (faces.xyz[i], faces.xyz[i + 1], faces.xyz[i + 2]);
+            xyz[i] = m[0] * x + m[1] * y + m[2] * z + m[3];
+            xyz[i + 1] = m[4] * x + m[5] * y + m[6] * z + m[7];
+            xyz[i + 2] = m[8] * x + m[9] * y + m[10] * z + m[11];
+            i += 3;
+        }
+    }
+    Faces { xyz, starts: faces.starts.clone() }
 }
 
 // ---- the description's records ----
@@ -780,24 +779,59 @@ fn colour_value(c: Option<[f64; 3]>) -> Value {
 
 // ---- the faces of the models ----
 
-/// read.ts's empty(): a faces list with no points in it
-fn empty(faces: &[Vec<f64>]) -> bool {
-    faces.iter().all(|f| f.is_empty())
+/// A part's faces held flat, as format's flatFaces.ts holds them: each face's corners as x, y, z numbers one face after
+/// another (`xyz`), and where each face starts in them, with one more at the end (`starts`, counted in numbers). Face w
+/// is xyz[starts[w] .. starts[w + 1]].
+#[derive(Clone)]
+struct Faces {
+    xyz: Vec<f64>,
+    starts: Vec<u32>,
+}
+
+/// Face w's range in its part's xyz.
+fn face_range(starts: &[u32], w: usize) -> (usize, usize) {
+    (starts[w] as usize, starts[w + 1] as usize)
+}
+
+impl Faces {
+    fn new() -> Faces {
+        Faces { xyz: Vec::new(), starts: vec![0] }
+    }
+
+    /// Adds a face, its corners as x, y, z numbers.
+    fn push(&mut self, corners: &[f64]) {
+        self.xyz.extend_from_slice(corners);
+        self.starts.push(self.xyz.len() as u32);
+    }
+
+    /// How many faces.
+    fn count(&self) -> usize {
+        self.starts.len() - 1
+    }
+}
+
+/// read.ts's empty(): a faces list with no points in it (no face has a number)
+fn empty(faces: &Faces) -> bool {
+    faces.xyz.is_empty()
 }
 
 /// A file's model scaled to the size its description gives it (fitSize): each declared axis is scaled about the model's
 /// origin; an axis the description gives no size takes the mean scale of the others; with none given, the file's size.
-fn fit_size(model: &Model, faces: &mut [Vec<f64>]) {
+/// The parts are scaled together: their faces are read in the order they stand, as one list.
+fn fit_size(model: &Model, parts: &mut [PartF]) {
     let mut lo = [f64::INFINITY; 3];
     let mut hi = [f64::NEG_INFINITY; 3];
-    for f in faces.iter() {
-        let mut i = 0;
-        while i + 2 < f.len() {
-            for k in 0..3 {
-                lo[k] = js::min(lo[k], f[i + k]);
-                hi[k] = js::max(hi[k], f[i + k]);
+    for p in parts.iter() {
+        for w in 0..p.faces.count() {
+            let (s, e) = face_range(&p.faces.starts, w);
+            let mut i = s;
+            while i + 2 < e {
+                for k in 0..3 {
+                    lo[k] = js::min(lo[k], p.faces.xyz[i + k]);
+                    hi[k] = js::max(hi[k], p.faces.xyz[i + k]);
+                }
+                i += 3;
             }
-            i += 3;
         }
     }
     let extent: Vec<f64> = (0..3).map(|k| if (hi[k] - lo[k]).is_finite() { hi[k] - lo[k] } else { 0.0 }).collect();
@@ -812,31 +846,34 @@ fn fit_size(model: &Model, faces: &mut [Vec<f64>]) {
     }
     let mean = total / given.len() as f64;
     let scale: Vec<f64> = (0..3).map(|k| if given.contains(&k) { declared[k] / extent[k] } else { mean }).collect();
-    // the faces are scaled in place (the same product for each number)
-    for f in faces.iter_mut() {
-        for (i, v) in f.iter_mut().enumerate() {
-            *v = *v * scale[i % 3];
+    // the faces are scaled in place (the same product for each number, by its place in its face)
+    for p in parts.iter_mut() {
+        for w in 0..p.faces.count() {
+            let (s, e) = face_range(&p.faces.starts, w);
+            for k in s..e {
+                p.faces.xyz[k] = p.faces.xyz[k] * scale[(k - s) % 3];
+            }
         }
     }
 }
 
 /// The faces of a box from 0 to height up, centred in plan, with its length along x and its width along y.
-fn box_faces(length: f64, width: f64, height: f64) -> Vec<Vec<f64>> {
+fn box_faces(length: f64, width: f64, height: f64) -> Faces {
     let (x0, x1) = (-length / 2.0, length / 2.0);
     let (y0, y1) = (-width / 2.0, width / 2.0);
     let (z0, z1) = (0.0, height);
-    vec![
-        vec![x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0],
-        vec![x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1],
-        vec![x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1],
-        vec![x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1],
-        vec![x0, y0, z0, x0, y1, z0, x0, y1, z1, x0, y0, z1],
-        vec![x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1],
-    ]
+    let mut f = Faces::new();
+    f.push(&[x0, y0, z0, x1, y0, z0, x1, y1, z0, x0, y1, z0]);
+    f.push(&[x0, y0, z1, x1, y0, z1, x1, y1, z1, x0, y1, z1]);
+    f.push(&[x0, y0, z0, x1, y0, z0, x1, y0, z1, x0, y0, z1]);
+    f.push(&[x0, y1, z0, x1, y1, z0, x1, y1, z1, x0, y1, z1]);
+    f.push(&[x0, y0, z0, x0, y1, z0, x0, y1, z1, x0, y0, z1]);
+    f.push(&[x1, y0, z0, x1, y1, z0, x1, y1, z1, x1, y0, z1]);
+    f
 }
 
 /// The faces of a cylinder standing on z = 0, its radii half the length and half the width, in 24 sides.
-fn cylinder_faces(length: f64, width: f64, height: f64) -> Vec<Vec<f64>> {
+fn cylinder_faces(length: f64, width: f64, height: f64) -> Faces {
     let pick_nonzero = |a: f64, b: f64| if a != 0.0 && !a.is_nan() { a } else { b };
     let rx = pick_nonzero(length, width) / 2.0;
     let ry = pick_nonzero(width, length) / 2.0;
@@ -845,7 +882,7 @@ fn cylinder_faces(length: f64, width: f64, height: f64) -> Vec<Vec<f64>> {
         let a = (2.0 * PI * i as f64) / n as f64;
         [rx * js::cos(a), ry * js::sin(a), z]
     };
-    let mut faces: Vec<Vec<f64>> = Vec::new();
+    let mut faces = Faces::new();
     let mut bottom: Vec<f64> = Vec::new();
     let mut top: Vec<f64> = Vec::new();
     for i in 0..n {
@@ -853,23 +890,23 @@ fn cylinder_faces(length: f64, width: f64, height: f64) -> Vec<Vec<f64>> {
         let p1 = at((i + 1) % n, 0.0);
         let q0 = at(i, height);
         let q1 = at((i + 1) % n, height);
-        faces.push([p0, p1, q1, q0].iter().flat_map(|p| p.iter().copied()).collect());
+        faces.push(&[p0, p1, q1, q0].iter().flat_map(|p| p.iter().copied()).collect::<Vec<f64>>());
         bottom.extend_from_slice(&p0);
         top.extend_from_slice(&q0);
     }
-    faces.push(bottom);
-    faces.push(top);
+    faces.push(&bottom);
+    faces.push(&top);
     faces
 }
 
 /// The faces a model with no file takes from its primitive type: a cylinder for Cylinder, a box for the rest.
-fn primitive_faces(model: &Model, warnings: &mut Vec<U>) -> Vec<Vec<f64>> {
+fn primitive_faces(model: &Model, warnings: &mut Vec<U>) -> Faces {
     if model.length <= 0.0 && model.width <= 0.0 {
-        return Vec::new();
+        return Faces::new();
     }
     if model.height <= 0.0 {
         warnings.push(join(&[&ascii("model "), &model.name, &ascii(" has no height, so it is left out")]));
-        return Vec::new();
+        return Faces::new();
     }
     if model.primitive == ascii("Cylinder") {
         return cylinder_faces(model.length, model.width, model.height);
@@ -877,7 +914,7 @@ fn primitive_faces(model: &Model, warnings: &mut Vec<U>) -> Vec<Vec<f64>> {
     if model.length <= 0.0 || model.width <= 0.0 {
         let shown = if model.primitive.is_empty() { ascii("no primitive") } else { model.primitive.clone() };
         warnings.push(join(&[&ascii("model "), &model.name, &ascii(" ("), &shown, &ascii(") has no length or width, so it is left out")]));
-        return Vec::new();
+        return Faces::new();
     }
     box_faces(model.length, model.width, model.height)
 }
@@ -885,7 +922,7 @@ fn primitive_faces(model: &Model, warnings: &mut Vec<U>) -> Vec<Vec<f64>> {
 /// A model's faces and its colour (a part of a file's model, or the primitive's one part).
 #[derive(Clone)]
 struct PartF {
-    faces: Vec<Vec<f64>>,
+    faces: Faces,
     color: Option<Value>,
 }
 
@@ -901,20 +938,32 @@ fn truthy(v: &Value) -> bool {
     }
 }
 
-/// A Value's numbers as faces (an array of number lists); anything else gives none.
-/// A Value's numbers as faces, moved out of the Value (an array of number lists); anything else gives none.
-fn faces_taken(v: Value) -> Vec<Vec<f64>> {
-    match v {
-        Value::Arr(items) => items.into_iter().map(nums_taken).collect(),
-        _ => Vec::new(),
-    }
-}
-
+/// A Value's numbers, moved out of the Value (a number list or an array of numbers); anything else gives none.
 fn nums_taken(v: Value) -> Vec<f64> {
     match v {
         Value::Nums(n) | Value::F64s(n) => n,
         Value::Arr(items) => items.iter().map(|x| if let Value::Num(n) = x { *n } else { f64::NAN }).collect(),
         _ => Vec::new(),
+    }
+}
+
+/// A Value's whole numbers (a part's starts), moved out of the Value; anything else gives none.
+fn starts_taken(v: Value) -> Vec<u32> {
+    match v {
+        Value::U32s(n) => n,
+        Value::Nums(n) | Value::F64s(n) => n.iter().map(|&x| x as u32).collect(),
+        _ => Vec::new(),
+    }
+}
+
+/// A part's faces as the flat Value gives them (xyz and starts, moved out); a part with neither has no faces.
+fn faces_taken(p: &mut Value) -> Faces {
+    let xyz = nums_taken(take_field(p, "xyz"));
+    let starts = starts_taken(take_field(p, "starts"));
+    if starts.is_empty() {
+        Faces::new()
+    } else {
+        Faces { xyz, starts }
     }
 }
 
@@ -932,10 +981,11 @@ fn parts_of(mut v: Value, z_up: bool) -> Vec<PartF> {
         Value::Arr(items) => items
             .into_iter()
             .map(|mut p| {
-                let mut faces = faces_taken(take_field(&mut p, "faces"));
+                let mut faces = faces_taken(&mut p);
                 if z_up {
-                    for f in faces.iter_mut() {
-                        z_up_face(f);
+                    for w in 0..faces.count() {
+                        let (s, e) = face_range(&faces.starts, w);
+                        z_up_face(&mut faces.xyz[s..e]);
                     }
                 }
                 let color = take_field(&mut p, "color");
@@ -964,23 +1014,17 @@ fn z_up_face(face: &mut [f64]) {
 
 /// fitParts: a model's parts scaled together to its description's size, keeping their places to each other.
 fn fit_parts(model: &Model, mut parts: Vec<PartF>) -> Vec<PartF> {
-    let counts: Vec<usize> = parts.iter().map(|p| p.faces.len()).collect();
-    let mut flat: Vec<Vec<f64>> = Vec::with_capacity(counts.iter().sum());
-    for p in parts.iter_mut() {
-        flat.append(&mut p.faces);
-    }
-    fit_size(model, &mut flat);
-    let mut rest = flat.into_iter();
-    parts.into_iter().zip(counts).map(|(p, count)| PartF { faces: rest.by_ref().take(count).collect(), color: p.color }).collect()
+    fit_size(model, &mut parts);
+    parts
 }
 
 /// loadModel's fallback: the model's primitive, one part (or none, with the reason said).
 fn fallback(model: &Model, warnings: &mut Vec<U>, skipped: &mut Skipped) -> Vec<PartF> {
     let faces = primitive_faces(model, warnings);
-    if faces.is_empty() && model.primitive.is_empty() {
+    if faces.count() == 0 && model.primitive.is_empty() {
         skip(skipped, "model without a file or primitive");
     }
-    if faces.is_empty() {
+    if faces.count() == 0 {
         Vec::new()
     } else {
         vec![PartF { faces, color: None }]
@@ -1047,11 +1091,11 @@ fn read_model(model: &Model, files: &Files, found: &str) -> R<Vec<PartF>> {
                 None => pictures.push((base, data)),
             }
         }
-        let value = rodeo_3ds::read::parse3ds(&bytes, &pictures).map_err(|e| u(&e))?;
+        let value = rodeo_3ds::flat_model(rodeo_3ds::read::parse3ds(&bytes, &pictures).map_err(|e| u(&e))?);
         return Ok(parts_of(value, false));
     }
     // glTF is y up, metres; GDTF is z up
-    let value = rodeo_gltf::read::parse_gltf(&bytes, None, true).map_err(|e| u(&e))?;
+    let value = rodeo_gltf::read::parse_gltf_flat(&bytes, None, true).map_err(|e| u(&e))?;
     Ok(parts_of(value, true))
 }
 
@@ -1125,7 +1169,7 @@ struct Wheel {
 
 struct OutPart {
     name: U,
-    faces: Vec<Vec<f64>>,
+    faces: Faces,
     color: Option<Value>,
     beam: bool,
 }
@@ -1261,7 +1305,8 @@ fn skipped_value(skipped: &Skipped) -> Value {
 }
 
 fn part_value(p: OutPart) -> Value {
-    let mut o = Obj::new().set("name", text_value(&p.name)).set("faces", Value::Arr(p.faces.into_iter().map(Value::Nums).collect()));
+    // the flat faces, as flatFaces gives them: xyz and starts, where the TypeScript's part has them (after its name)
+    let mut o = Obj::new().set("name", text_value(&p.name)).set("xyz", Value::F64s(p.faces.xyz)).set("starts", Value::U32s(p.faces.starts));
     if let Some(c) = p.color {
         o = o.set("color", c);
     }
