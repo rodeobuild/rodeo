@@ -4,6 +4,7 @@
 //! axis candidates) is handed to the TypeScript (`to_typescript`), so the module never guesses a value there.
 
 use crate::construction;
+use std::collections::{HashMap, HashSet};
 use crate::objects::{byte, f64 as f64_at, guid_text, hex_of, u32, Guid, Objects};
 use crate::structure::{
     by_guid, element_start, finite, floor_of, frame_of_curtain, header_at, linked, linked_first, links_of, p3_value, pt3, text_or_null, ByGuid,
@@ -522,7 +523,13 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
             None => problems.bump(&hex_of(&CLASS_CW_SEGMENT)),
         }
     }
-    let segment_of = |g: &Guid| -> Option<&CwSegment> { segments.iter().rev().find(|s| s.guid == *g) };
+    // segment_of is the last segment with the GUID; the maps below keep the searches linear in the frames
+    let mut seg_index: HashMap<Guid, usize> = HashMap::new();
+    for (i, s) in segments.iter().enumerate() {
+        seg_index.insert(s.guid, i);
+    }
+    let segment_of = |g: &Guid| -> Option<&CwSegment> { seg_index.get(g).map(|&i| &segments[i]) };
+    let segment_guids: HashSet<Guid> = segments.iter().map(|s| s.guid).collect();
     // frames: their boxes in order (a repeated GUID keeps its first place and the later read)
     let mut boxes: Vec<(Guid, FrameBox)> = Vec::new();
     for g in linked(&links, &LINK_CW_FRAMES, false) {
@@ -547,21 +554,21 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
         }
     }
     // a frame's segment: the one segment of a panel it bounds, else the nearest in plan
-    let mut frame_segment: Vec<(Guid, Guid)> = Vec::new();
-    let has_frame_seg = |fs: &[(Guid, Guid)], g: &Guid| fs.iter().any(|(k, _)| k == g);
+    let box_guids: HashSet<Guid> = boxes.iter().map(|(k, _)| *k).collect();
+    let mut frame_segment: HashMap<Guid, Guid> = HashMap::new();
     for (_, listed, _) in &panel_lists {
-        let segs: Vec<Guid> = listed.iter().filter(|x| segments.iter().any(|s| s.guid == **x)).copied().collect();
+        let segs: Vec<Guid> = listed.iter().filter(|x| segment_guids.contains(*x)).copied().collect();
         if segs.len() != 1 {
             continue;
         }
         for x in listed {
-            if boxes.iter().any(|(k, _)| k == x) && !has_frame_seg(&frame_segment, x) {
-                frame_segment.push((*x, segs[0]));
+            if box_guids.contains(x) && !frame_segment.contains_key(x) {
+                frame_segment.insert(*x, segs[0]);
             }
         }
     }
     for (g, b) in &boxes {
-        if has_frame_seg(&frame_segment, g) {
+        if frame_segment.contains_key(g) {
             continue;
         }
         let c = (
@@ -569,16 +576,22 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
             (b.bounds.min.y + b.bounds.max.y) / 2.0,
         );
         if let Some(i) = nearest_segment(&segments, c) {
-            frame_segment.push((*g, segments[i].guid));
+            frame_segment.insert(*g, segments[i].guid);
         }
     }
-    let seg_guid_of = |g: &Guid| -> Option<Guid> { frame_segment.iter().find(|(k, _)| k == g).map(|(_, s)| *s) };
-    // each segment's plane, the frames' axes in it
-    let plane_of = |key: Option<Guid>| -> Plane {
-        let seg = key.and_then(|k| segment_of(&k));
-        let own: Vec<FrameBox> = boxes.iter().filter(|(g, _)| seg_guid_of(g) == key).map(|(_, b)| *b).collect();
-        frame_plane(seg, &own, f.version == 21)
-    };
+    let seg_guid_of = |g: &Guid| -> Option<Guid> { frame_segment.get(g).copied() };
+    // each segment's plane, the frames' axes in it: the boxes of a segment are gathered once (in the boxes' order), and its
+    // plane made from them once (frame_plane is a pure function of them)
+    let mut own_by_seg: HashMap<Option<Guid>, Vec<FrameBox>> = HashMap::new();
+    for (g, b) in &boxes {
+        own_by_seg.entry(seg_guid_of(g)).or_default().push(*b);
+    }
+    let plane_by_seg: HashMap<Option<Guid>, Plane> = own_by_seg
+        .iter()
+        .map(|(key, own)| (*key, frame_plane(key.and_then(|k| segment_of(&k)), own, f.version == 21)))
+        .collect();
+    // every key is the segment of a box (the candidates below ask for those only)
+    let plane_of = |key: Option<Guid>| -> Plane { plane_by_seg[&key] };
     let mut size = 0.0f64;
     for (_, b) in &boxes {
         if let Some(s) = b.section {
@@ -591,6 +604,10 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
         candidates.push((*g, frame_axes(b, &plane_of(seg_guid_of(g)))));
     }
     let straight: Vec<(Guid, Line3)> = candidates.iter().filter(|(_, c)| c.len() == 1).map(|(g, c)| (*g, c[0])).collect();
+    let mut straight_by_seg: HashMap<Option<Guid>, Vec<(Guid, Line3)>> = HashMap::new();
+    for (k, l) in &straight {
+        straight_by_seg.entry(seg_guid_of(k)).or_default().push((*k, *l));
+    }
     let mut axes: Vec<(Guid, Line3)> = Vec::new();
     for (g, c) in &candidates {
         if c.len() == 1 {
@@ -602,12 +619,12 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
             return Err(to_typescript("a curtain wall frame with no axis"));
         }
         let seg = seg_guid_of(g);
-        let near: Vec<&(Guid, Line3)> = straight.iter().filter(|(k, _)| seg_guid_of(k) == seg).collect();
+        let near: &[(Guid, Line3)] = straight_by_seg.get(&seg).map(Vec::as_slice).unwrap_or(&[]);
         let gap = |q: P3, r: P3| -> f64 { js::hypot3(q.x - r.x, q.y - r.y, q.z - r.z) };
         let score = |l: &Line3, ends: bool| -> f64 {
             let mut a = f64::INFINITY;
             let mut b = f64::INFINITY;
-            for (_, x) in &near {
+            for (_, x) in near {
                 if ends {
                     a = js::min(a, js::min(gap(l.begin, x.begin), gap(l.begin, x.end)));
                     b = js::min(b, js::min(gap(l.end, x.begin), gap(l.end, x.end)));
@@ -623,7 +640,12 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
         let pick = if (e0 - e1).abs() > tol / 2.0 { e0 < e1 } else { score(&c[0], false) <= score(&c[1], false) };
         axes.push((*g, if pick { c[0] } else { c[1] }));
     }
-    let axis_of = |g: &Guid| -> Option<Line3> { axes.iter().find(|(k, _)| k == g).map(|(_, l)| *l) };
+    // axis_of is the first axis of the GUID
+    let mut axis_index: HashMap<Guid, Line3> = HashMap::new();
+    for (k, l) in &axes {
+        axis_index.entry(*k).or_insert(*l);
+    }
+    let axis_of = |g: &Guid| -> Option<Line3> { axis_index.get(g).copied() };
     let mut frames_out: Vec<Value> = Vec::new();
     for (g, b) in &boxes {
         let fo = by.get(g).copied().unwrap_or(&[]);
@@ -667,7 +689,7 @@ pub fn read_curtain_wall(guid: Guid, d: &[u8], by: &ByGuid, problems: &mut Probl
                 .set("guid", guid_text(g))
                 .set("template", text_or_null(template.map(|t| guid_text(&t))))
                 .set("frames", Value::Arr(around.iter().map(|x| Value::Str(guid_text(x))).collect()))
-                .set("segments", Value::Arr(listed.iter().filter(|x| segments.iter().any(|s| s.guid == **x)).map(|x| Value::Str(guid_text(x))).collect()))
+                .set("segments", Value::Arr(listed.iter().filter(|x| segment_guids.contains(*x)).map(|x| Value::Str(guid_text(x))).collect()))
                 .set("polygon", polygon)
                 .into(),
         );
