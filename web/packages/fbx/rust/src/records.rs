@@ -171,7 +171,7 @@ fn is_number(w: &str) -> bool {
 }
 
 /// numberOf in read.ts: a number, or a bigint when a whole number is too big to be a safe number.
-fn number_token(word: &str) -> Prop {
+pub(crate) fn number_token(word: &str) -> Prop {
     let n = decimal_word(word);
     if word.contains(['.', 'e', 'E']) {
         return Prop::Num(n);
@@ -418,10 +418,10 @@ fn read_binary(b: &[u8]) -> Result<Vec<Node>, String> {
 /// A token of ASCII FBX: its kind (`{`, `}`, `:`, `,`, `*`, `s` a quoted string, `n` a number, `w` a bare word) and
 /// where its text is (a quoted string's without its quotes). Its value is made from the text only where it is used.
 #[derive(Clone, Copy)]
-struct Token {
-    kind: u8,
-    start: u32,
-    end: u32,
+pub(crate) struct Token {
+    pub(crate) kind: u8,
+    pub(crate) start: u32,
+    pub(crate) end: u32,
 }
 
 /// DELIMITERS in read.ts, by byte: the characters that end a bare word.
@@ -461,10 +461,12 @@ fn find_byte(hay: &[u8], needle: u8) -> Option<usize> {
     hay[i..].iter().position(|&c| c == needle).map(|p| i + p)
 }
 
-fn tokenize(text: &str) -> Result<Vec<Token>, String> {
+pub(crate) fn tokenize(text: &str) -> Result<Vec<Token>, String> {
     let b = text.as_bytes();
     let n = b.len();
-    let mut out = Vec::new();
+    // about one token per five bytes is what these files hold (a number and its comma): one allocation for all of them
+    // (growing from a short reserve copied them again), and less than the doubling it replaces
+    let mut out = Vec::with_capacity(n / 4 + 16);
     let mut i = 0;
     while i < n {
         let c = b[i];
@@ -511,6 +513,11 @@ struct Asc<'t> {
     text: &'t str,
     toks: Vec<Token>,
     at: usize,
+    /// The properties of the records being read, stacked: a record's own are the ones above its mark, and it drains them
+    /// into a vector of their exact size once its block is read (a Vec per record grew and copied as it filled).
+    props: Vec<Prop>,
+    /// The completed child records of the records being read, stacked the same way.
+    kids: Vec<Node>,
 }
 
 impl<'t> Asc<'t> {
@@ -554,8 +561,8 @@ impl<'t> Asc<'t> {
 
     /// The records of a block, as records() reads them, but with each `a` record's values (Number of each) added to
     /// `values` rather than the record kept: read.ts drops a block's `a` records once it has made their values the
-    /// array of the record that holds the block. Whether there was one.
-    fn block(&mut self, depth: usize, children: &mut Vec<Node>, values: &mut Vec<f64>) -> Result<bool, String> {
+    /// array of the record that holds the block. Whether there was one. The records kept go on `kids`.
+    fn block(&mut self, depth: usize, values: &mut Vec<f64>) -> Result<bool, String> {
         let mut any = false;
         while self.at < self.toks.len() && self.toks[self.at].kind != b'}' {
             let t = self.toks[self.at];
@@ -563,15 +570,17 @@ impl<'t> Asc<'t> {
                 self.record_a(depth, values)?;
                 any = true;
             } else {
-                children.push(self.record(depth)?);
+                let child = self.record(depth)?;
+                self.kids.push(child);
             }
         }
         Ok(any)
     }
 
-    /// A record's values and the records in its block, as record() reads them: each property token handed to `prop`,
-    /// the records inside put in `children`, and the values of the block's `a` records (when it has any) given back.
-    fn body(&mut self, depth: usize, children: &mut Vec<Node>, prop: &mut impl FnMut(&Self, Token)) -> Result<Option<Vec<f64>>, String> {
+    /// A record's values and the records in its block, as record() reads them: each property token pushed on `props`
+    /// (or, with `numbers`, its Number added there instead), the records inside pushed on `kids`, and the values of the
+    /// block's `a` records (when it has any) given back.
+    fn body(&mut self, depth: usize, mut numbers: Option<&mut Vec<f64>>) -> Result<Option<Vec<f64>>, String> {
         if depth > MAX_NEST {
             panic!("a record is nested more than 512 deep: the TypeScript reads it");
         }
@@ -586,7 +595,7 @@ impl<'t> Asc<'t> {
             let kind = t.kind;
             if kind == b'{' {
                 self.at += 1;
-                any = self.block(depth + 1, children, &mut values)?;
+                any = self.block(depth + 1, &mut values)?;
                 if self.kind_at(self.at) != Some(b'}') {
                     return Err("a block is not closed".into());
                 }
@@ -605,7 +614,13 @@ impl<'t> Asc<'t> {
                 continue;
             }
             if matches!(kind, b's' | b'n' | b'w') {
-                prop(self, t);
+                match numbers.as_deref_mut() {
+                    Some(v) => v.push(self.number_of_token(t)),
+                    None => {
+                        let p = self.prop_of(t);
+                        self.props.push(p);
+                    }
+                }
             }
             self.at += 1;
         }
@@ -617,21 +632,25 @@ impl<'t> Asc<'t> {
             Some(&t) if t.kind == b'w' => self.word(t).to_string(),
             _ => String::new(),
         };
-        let mut props: Vec<Prop> = Vec::new();
-        let mut children: Vec<Node> = Vec::new();
-        let values = self.body(depth, &mut children, &mut |asc: &Self, t| props.push(asc.prop_of(t)))?;
+        // what this record's body pushes is above these marks: its properties and its completed children
+        let (props_at, kids_at) = (self.props.len(), self.kids.len());
+        let values = self.body(depth, None)?;
+        let mut props: Vec<Prop> = self.props.drain(props_at..).collect();
         // the values of `a:` lines inside a block are the array of the record that holds them
         if let Some(values) = values {
             props.push(Prop::F64s(values));
         }
+        let children: Vec<Node> = self.kids.drain(kids_at..).collect();
         Ok(Node { name, props, children })
     }
 
     /// An `a` record inside a block, read as record() reads it, its properties' numbers (Number of each, in order: its
-    /// values, then the array of its own block's `a` records when it has one) added to `values`.
+    /// values, then the array of its own block's `a` records when it has one) added to `values`. Its own block's
+    /// records are not kept.
     fn record_a(&mut self, depth: usize, values: &mut Vec<f64>) -> Result<(), String> {
-        let mut dropped: Vec<Node> = Vec::new();
-        let inner = self.body(depth, &mut dropped, &mut |asc: &Self, t| values.push(asc.number_of_token(t)))?;
+        let kids_at = self.kids.len();
+        let inner = self.body(depth, Some(&mut *values))?;
+        self.kids.truncate(kids_at);
         if let Some(inner) = inner {
             values.push(number_of(Some(&Prop::F64s(inner))));
         }
@@ -641,7 +660,7 @@ impl<'t> Asc<'t> {
 
 fn parse_ascii(text: &str) -> Result<Vec<Node>, String> {
     let toks = tokenize(text)?;
-    let mut asc = Asc { text, toks, at: 0 };
+    let mut asc = Asc { text, toks, at: 0, props: Vec::new(), kids: Vec::new() };
     let top = asc.records(1)?;
     if asc.at < asc.toks.len() {
         return Err("a block is closed that was never opened".into());
@@ -658,19 +677,36 @@ fn ascii_head(head: &str) -> bool {
     }
 }
 
+/// An ASCII file's text, or None when the bytes are not an ASCII FBX file: new TextDecoder().decode, the bytes
+/// themselves when they are UTF-8 (less a byte order mark), else decoded.
+pub(crate) fn ascii_text(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
+    let head = js::decode_utf8(&bytes[..bytes.len().min(512)]);
+    if !ascii_head(&head) {
+        return None;
+    }
+    let body = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) { &bytes[3..] } else { bytes };
+    Some(match std::str::from_utf8(body) {
+        Ok(text) => std::borrow::Cow::Borrowed(text),
+        Err(_) => std::borrow::Cow::Owned(js::decode_utf8(bytes)),
+    })
+}
+
+/// A word or quoted text's Number, as read.ts's numberOf-then-Number gives it (see Asc::number_of_token).
+pub(crate) fn number_of_word(w: &str, kind: u8) -> f64 {
+    if kind == b'n' {
+        decimal_word(w)
+    } else {
+        js::to_number(w)
+    }
+}
+
 /// The records of an FBX file, binary or ASCII, as the tree the file holds.
 pub fn fbx_records(bytes: &[u8]) -> Result<Vec<Node>, String> {
     if bytes.len() >= BINARY_START.len() && &bytes[..BINARY_START.len()] == BINARY_START {
         return read_binary(bytes);
     }
-    let head = js::decode_utf8(&bytes[..bytes.len().min(512)]);
-    if ascii_head(&head) {
-        // new TextDecoder().decode: the bytes themselves when they are UTF-8 (less a byte order mark), else decoded
-        let body = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) { &bytes[3..] } else { bytes };
-        return match std::str::from_utf8(body) {
-            Ok(text) => parse_ascii(text),
-            Err(_) => parse_ascii(&js::decode_utf8(bytes)),
-        };
+    match ascii_text(bytes) {
+        Some(text) => parse_ascii(&text),
+        None => Err("it isn't a binary or ASCII FBX file".into()),
     }
-    Err("it isn't a binary or ASCII FBX file".into())
 }

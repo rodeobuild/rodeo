@@ -17,6 +17,24 @@ export { fbxSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
 export { exportFbx, FBX_DEFAULT, FBX_VERSIONS, type FbxVersion } from "./write.ts";
 
+// The module's warm-up (format's WasmSlot.warmWith, run by formatWarm.ts while the user chooses a file): a made-up ASCII
+// file of one mesh (an array and an index list), read by parseFbx (operation 0, the editor's read) and by fbxRecords's
+// operation 2, so their code is compiled, and the TypeScript around the call too, before a real file is read.
+const WARM_FBX = Uint8Array.from(
+  "; FBX 7.4.0 project file\nObjects:  {\n\tGeometry: 1, \"Geometry::Cube\", \"Mesh\" {\n\t\tVertices: *9 {\n\t\t\ta: 0,0,0,1,0,0,1,1,0\n\t\t}\n\t\tPolygonVertexIndex: *3 {\n\t\t\ta: 0,1,-3\n\t\t}\n\t}\n}\n",
+  (c) => c.charCodeAt(0),
+);
+wasm.warmWith(
+  () => [
+    [0, [WARM_FBX]],
+    [2, [WARM_FBX]],
+  ],
+  () => {
+    void parseFbx(WARM_FBX);
+    void wasm.call(2, [WARM_FBX]);
+  },
+);
+
 /** An FBX file's meshes, read in fbx.wasm when `wasm` has the module, else in TypeScript; the same MeshFile either way. */
 export function parseFbx(bytes: Uint8Array): MeshFile {
   const file = wasm.call(0, [bytes]);
