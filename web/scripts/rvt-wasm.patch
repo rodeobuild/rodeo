@@ -6307,7 +6307,7 @@ index 87bc6bc..bea06ff 100644
          // The batch's owners are meshed: their graphs go with its symbols,
          // those another owner names excepted.
 diff --git a/Cargo.toml b/Cargo.toml
-index 893779f6..bb663faf 100644
+index 893779f..bb663fa 100644
 --- a/Cargo.toml
 +++ b/Cargo.toml
 @@ -73,7 +73,7 @@ unstable-research = []
@@ -6319,3 +6319,14 @@ index 893779f6..bb663faf 100644
  # UTF-16LE decoder — replaces Revit's malformed surrogate pairs with U+FFFD,
  # where std's String::from_utf16 rejects the whole string.
  encoding_rs = "0.8"
+diff --git a/.cargo/config.toml b/.cargo/config.toml
+new file mode 100644
+index 0000000..1684aff
+--- /dev/null
++++ b/.cargo/config.toml
+@@ -0,0 +1,5 @@
++# Rodeo's patch (scripts/rvt-wasm.patch): build the WebAssembly module with WebAssembly SIMD, so memchr's
++# substring search (every research pass's memmem) uses its simd128 packed-pair path, not the scalar fallback.
++# Same values: the open of a 57 MB Revit 2026 file gives the same JSON and glTF bytes either way.
++[target.wasm32-unknown-unknown]
++rustflags = ["-C", "target-feature=+simd128"]

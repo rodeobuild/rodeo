@@ -57,7 +57,11 @@ model's levels, elements, geometry and parameters with it, in the import's worke
     them, and kept where the whole fills its box or ends at the top its records give it (the top
     of its path plus its type's highest rail).
 - Built with rustc 1.97.1 and wasm-bindgen 0.2.118 (`--target web --out-name rvt`).
-- `rvt_bg.wasm` sha256 `b2918b3da3cf915a47764271cf698aecb9a16c6a060f3e4ae9ad970b1212f9a0`.
+- WebAssembly SIMD (`+simd128`, from the patch's `.cargo/config.toml`): memchr's substring search, which every
+  research pass runs, takes its packed-pair path instead of the scalar fallback. The open of a 57 MB Revit 2026
+  file (Node, fresh process, three runs each) went from 4.7 to 5.1 s to 4.1 to 4.6 s, with the same JSON and glTF bytes.
+  Needs WebAssembly SIMD: every current browser has it (Safari from 16.4).
+- `rvt_bg.wasm` sha256 `71041cf027e37b42152ef4a4b4deb7f2866a4f83b7579cfdc6e73ad4415c2fac`.
 - `vendor/rvt-rs-detail`, the slow last pass the import's worker runs once the drawing is open,
   is still v0.15.0 (its own README).
 
