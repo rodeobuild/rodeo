@@ -4,6 +4,7 @@
 //! section for [profile]; as an rlib, `read_tekla` gives the same model to Rust programs.
 
 pub mod container;
+pub mod flat;
 pub mod profile;
 pub mod read;
 pub mod schema;

@@ -2,6 +2,7 @@
 //! with JavaScript's own number and text rules (rodeo_format::js) and the same messages and skipped counts.
 
 use crate::container::{inflated, read_container, Container, Table};
+use crate::flat::Faces;
 use crate::profile::{contour_outline, ear_clip, plate_thickness, section, Pt, Section};
 use crate::schema::{fields, Field, Ty, TABLES};
 use rodeo_format::js::{self, dataview_u32, dataview_u64, latin1, num_to_string, parse_int};
@@ -188,7 +189,7 @@ fn part_attributes(c: &Container, strings: &HashMap<u32, Seg>) -> Result<HashMap
 }
 
 /// The triangles that sweep a section from the member's start along its length: sides, and the caps (or the rings of a hollow).
-pub fn sweep_section(origin: V3, xdir: V3, ydir: V3, length: f64, s: &Section) -> Vec<[f64; 9]> {
+pub fn sweep_section(origin: V3, xdir: V3, ydir: V3, length: f64, s: &Section) -> Faces {
     let x = norm(xdir);
     let y = norm(ydir);
     let z = norm(cross(x, norm(ydir)));
@@ -199,11 +200,11 @@ pub fn sweep_section(origin: V3, xdir: V3, ydir: V3, length: f64, s: &Section) -
             origin[2] + x[2] * along + y[2] * p.0 + z[2] * p.1,
         ]
     };
-    let mut faces: Vec<[f64; 9]> = Vec::new();
-    let tri = |faces: &mut Vec<[f64; 9]>, a: V3, b: V3, c: V3| {
-        faces.push([a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]);
+    let mut faces = Faces::new();
+    let tri = |faces: &mut Faces, a: V3, b: V3, c: V3| {
+        faces.push(&[a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]);
     };
-    let quad = |faces: &mut Vec<[f64; 9]>, a: V3, b: V3, c: V3, d: V3| {
+    let quad = |faces: &mut Faces, a: V3, b: V3, c: V3, d: V3| {
         tri(faces, a, b, c);
         tri(faces, a, c, d);
     };
@@ -235,7 +236,7 @@ pub fn sweep_section(origin: V3, xdir: V3, ydir: V3, length: f64, s: &Section) -
 }
 
 /// A contour plate: its outline in the plate's own axes, extruded along the normal by its thickness.
-fn plate_faces(origin: V3, xdir: V3, ydir: V3, outline: &[Pt], t: f64) -> Vec<[f64; 9]> {
+fn plate_faces(origin: V3, xdir: V3, ydir: V3, outline: &[Pt], t: f64) -> Faces {
     let x = norm(xdir);
     let y = norm(ydir);
     let z = norm(cross(x, y));
@@ -246,9 +247,9 @@ fn plate_faces(origin: V3, xdir: V3, ydir: V3, outline: &[Pt], t: f64) -> Vec<[f
             origin[2] + x[2] * p.0 + y[2] * p.1 + z[2] * h,
         ]
     };
-    let mut faces: Vec<[f64; 9]> = Vec::new();
-    let tri = |faces: &mut Vec<[f64; 9]>, a: V3, b: V3, c: V3| {
-        faces.push([a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]);
+    let mut faces = Faces::new();
+    let tri = |faces: &mut Faces, a: V3, b: V3, c: V3| {
+        faces.push(&[a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]);
     };
     let n = outline.len();
     for [a, b, c] in ear_clip(outline) {
@@ -500,14 +501,11 @@ fn is_contour_plate(profile: &str) -> bool {
     b.len() >= 3 && &b[..2] == b"CH" && b[2].is_ascii_digit()
 }
 
-fn faces_value(faces: &[[f64; 9]]) -> Value {
-    Value::Arr(faces.iter().map(|f| Value::Nums(f.to_vec())).collect())
-}
-
-fn part_value(name: &str, faces: Vec<[f64; 9]>, cls: f64) -> Value {
+fn part_value(name: &str, faces: Faces, cls: f64) -> Value {
     Obj::new()
         .set("name", name)
-        .set("faces", faces_value(&faces))
+        .set("xyz", Value::F64s(faces.xyz))
+        .set("starts", Value::U32s(faces.starts))
         .set("tag", format!("Tekla class {}", num_to_string(cls)))
         .into()
 }

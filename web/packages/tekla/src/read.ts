@@ -19,7 +19,7 @@ import { TEKLA_895_FIELDS, TEKLA_895_TABLES } from "./tekla-schema.ts";
 import { teklaSection, earClip, plateThickness, contourOutline, type TeklaSection } from "./tekla-profile.ts";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
-import { flatFaces } from "@rodeo.build/format";
+import { FacesBuilder, facesOf } from "@rodeo.build/format";
 
 /**
  * The Tekla release each internal format was seen in: 7.82 from the install paths in two public models, 8.95 from
@@ -149,15 +149,21 @@ const norm = (a: V3): V3 => {
 };
 
 /** The triangles that sweep a section from the member's start along its length: sides, and the caps (or the rings of a hollow). */
+/** A profile swept along a member, one array a face (the flat form is sweepSectionFlat's, which the reader uses). */
 export function sweepSection(origin: V3, xdir: V3, ydir: V3, length: number, s: TeklaSection): number[][] {
+  return facesOf(sweepSectionFlat(origin, xdir, ydir, length, s).done());
+}
+
+/** A profile swept along a member, its faces flat. */
+export function sweepSectionFlat(origin: V3, xdir: V3, ydir: V3, length: number, s: TeklaSection): FacesBuilder {
   const X = norm(xdir), Y = norm(ydir), Z = norm(cross(X, norm(ydir)));
   const at = (y: number, z: number, along: number): V3 => [
     origin[0] + X[0] * along + Y[0] * y + Z[0] * z,
     origin[1] + X[1] * along + Y[1] * y + Z[1] * z,
     origin[2] + X[2] * along + Y[2] * y + Z[2] * z,
   ];
-  const faces: number[][] = [];
-  const tri = (a: V3, b: V3, c: V3) => faces.push([...a, ...b, ...c]);
+  const faces = new FacesBuilder();
+  const tri = (a: V3, b: V3, c: V3) => faces.add([...a, ...b, ...c]);
   const quad = (a: V3, b: V3, c: V3, d: V3) => { tri(a, b, c); tri(a, c, d); };
   const loop = s.outer;
   const n = loop.length;
@@ -186,15 +192,15 @@ export function sweepSection(origin: V3, xdir: V3, ydir: V3, length: number, s: 
 }
 
 /** A contour plate: its outline in the plate's own axes, extruded along the normal by its thickness. */
-function plateFaces(origin: V3, xdir: V3, ydir: V3, outline: Array<[number, number]>, t: number): number[][] {
+function plateFaces(origin: V3, xdir: V3, ydir: V3, outline: Array<[number, number]>, t: number): FacesBuilder {
   const X = norm(xdir), Y = norm(ydir), Z = norm(cross(X, Y));
   const at = (p: [number, number], h: number): V3 => [
     origin[0] + X[0] * p[0] + Y[0] * p[1] + Z[0] * h,
     origin[1] + X[1] * p[0] + Y[1] * p[1] + Z[1] * h,
     origin[2] + X[2] * p[0] + Y[2] * p[1] + Z[2] * h,
   ];
-  const faces: number[][] = [];
-  const tri = (a: V3, b: V3, c: V3) => faces.push([...a, ...b, ...c]);
+  const faces = new FacesBuilder();
+  const tri = (a: V3, b: V3, c: V3) => faces.add([...a, ...b, ...c]);
   const n = outline.length;
   for (const [a, b, c] of earClip(outline)) {
     tri(at(outline[a], 0), at(outline[c], 0), at(outline[b], 0));
@@ -295,7 +301,7 @@ export function readTekla(bytes: Uint8Array, _name: string): MeshFile {
       if (!pts || !t || t > 1000) { count("unread contour plate"); continue; }
       parts.push({
         name: `${attr.name || "plate"} ${attr.profile}`.trim(),
-        ...flatFaces(plateFaces(origin, frame[0], frame[1], pts, t)),
+        ...plateFaces(origin, frame[0], frame[1], pts, t).done(),
         tag: `Tekla class ${attr.cls}`,
       });
       continue;
@@ -312,10 +318,10 @@ export function readTekla(bytes: Uint8Array, _name: string): MeshFile {
       origin = [0, 1, 2].map((k) => origin[k] + X[k] * sx + Y[k] * sy + Z[k] * sz) as V3;
       len = length - sx + ex;
     }
-    const faces = sweepSection(origin, frame[0], frame[1], len, section);
+    const faces = sweepSectionFlat(origin, frame[0], frame[1], len, section);
     parts.push({
       name: `${attr.name || "member"} ${attr.profile}`.trim(),
-      ...flatFaces(faces),
+      ...faces.done(),
       tag: `Tekla class ${attr.cls}`,
     });
   }
