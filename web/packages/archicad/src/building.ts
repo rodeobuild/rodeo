@@ -30,7 +30,7 @@
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
 import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
-import { facesOf, faceCount, flatFaces } from "@rodeo.build/format";
+import { facesOf, faceCount, flatFaces, type FlatFaces } from "@rodeo.build/format";
 import type { PropertyDefinition } from "./properties.ts";
 import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";
 import { laySymbols, pathOf, symbolStyleOf, symbolUnit, type SymbolStyle } from "./symbolLines.ts";
@@ -2900,6 +2900,19 @@ export function cross(a: Vec, b: Vec): Vec {
 }
 
 /** A body's faces as triangles, 9 numbers each: each face laid flat on the plane it most faces and cut up. */
+/**
+ * Triangles (nine numbers a triangle, as cutOpening and subtractMeshes give them) held flat: the same corners, one face a
+ * triangle, a last run shorter than nine left out (as before, when a face was made of each whole triangle).
+ */
+function flatTriangles(tris: ArrayLike<number>): FlatFaces {
+  const count = Math.floor(tris.length / 9);
+  const xyz = new Float64Array(count * 9);
+  for (let i = 0; i < xyz.length; i++) xyz[i] = tris[i]!;
+  const starts = new Uint32Array(count + 1);
+  for (let i = 0; i <= count; i++) starts[i] = 9 * i;
+  return { xyz, starts };
+}
+
 export function facesToTriangles(faces: readonly number[][]): number[] {
   const out: number[] = [];
   for (const f of faces) {
@@ -2969,9 +2982,7 @@ export function cutPrisms(bodies: readonly Body[], prisms: number[][]): Body[] |
     if (!cuttable(tris)) return null;
     const r = subtractMeshes(tris, [...prisms]);
     if (!r) return null;
-    const faces: number[][] = [];
-    for (let i = 0; i + 8 < r.triangles.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => r.triangles[i + k]));
-    out.push({ ...b, ...flatFaces(faces) });
+    out.push({ ...b, ...flatTriangles(r.triangles) });
   }
   return out;
 }
@@ -2990,9 +3001,7 @@ export function cutBodies(bodies: readonly Body[], frame: { start: Pt; u: Pt }, 
       if (!r) return null;
       tris = r.triangles;
     }
-    const faces: number[][] = [];
-    for (let i = 0; i + 8 < tris.length; i += 9) faces.push(Array.from({ length: 9 }, (_, k) => tris[i + k]));
-    out.push({ ...b, ...flatFaces(faces) });
+    out.push({ ...b, ...flatTriangles(tris) });
   }
   return out;
 }
