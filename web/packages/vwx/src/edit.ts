@@ -8563,8 +8563,8 @@ export class Session implements EditSession {
     const elevation = layerElevationOf(layer);
     // the whole call's plain parts made in one op (vwx.wasm's 925), before any record is drawn: they draw no GUIDs
     // each element's parts held flat, once: the op and meshBlock both read them so
-    const flat = new Map<MeshElement, PartFaces[]>();
-    for (const e of elements) if (!("symbol" in e)) flat.set(e, flatParts(e.parts));
+    const flat = new Map<MeshElement, readonly PartFaces[]>();
+    for (const e of elements) if (!("symbol" in e)) flat.set(e, e.parts);
     const plain = quickPlacing && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS ? plainCallParts(shell, elements, none, elevation, flat) : null;
     const block: Uint8Array[] = [];
     const tops: Uint8Array[] = [];
@@ -8650,7 +8650,7 @@ export class Session implements EditSession {
       let name = base;
       for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
       const around = this.instantiate(defShell, sibling.owner);
-      const made = this.meshBlock(shell, cls, u64(around[around.length - 1], 0x26), flatParts(def.parts), def.attrs, 0, def);
+      const made = this.meshBlock(shell, cls, u64(around[around.length - 1], 0x26), def.parts, def.attrs, 0, def);
       if (!made.roots.length) throw new Error(`symbol ${name} has no face`);
       taken.add(name);
       const index = this.freshName();

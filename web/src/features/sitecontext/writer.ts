@@ -9,6 +9,7 @@
 // and every such change is counted for the report.
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
+import { flatFaces } from "@rodeo.build/format";
 import { heightLookup, surfaceOf } from "../../app/siteModelShapes.ts";
 import type { Rect } from "./clip.ts";
 import { groundFaces, groundOf, LIFT, treeParts, treeSpots, type Face } from "./ground3d.ts";
@@ -510,7 +511,7 @@ export function writeSiteContext(s: EditSession, features: readonly SiteFeature[
     if (treeSymbol === null) {
       const { trunk, crown } = treeParts();
       try {
-        treeSymbol = s.addMeshSymbols([{ name: TREE_SYMBOL, parts: [trunk, crown], attrs: [attrs3d(TRUNK), attrs3d(CROWN)], classIndex: cls }])[0] ?? null;
+        treeSymbol = s.addMeshSymbols([{ name: TREE_SYMBOL, parts: [flatFaces(trunk), flatFaces(crown)], attrs: [attrs3d(TRUNK), attrs3d(CROWN)], classIndex: cls }])[0] ?? null;
       } catch {
         treeSymbol = null;
       }

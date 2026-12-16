@@ -320,12 +320,12 @@ both("addMeshGroups", (s, layer) =>
 );
 both("addMeshSymbols and addMeshElements", (s, layer) => {
   const syms = s.addMeshSymbols([
-    { name: "Chair", parts: [madeFaces(r, 30), madeFaces(r, 12)] },
-    { name: "Table", parts: [madeFaces(r, 20)], attrs: [{ fillPattern: 1, fillFore: 5, fillBack: 5, fillOpacity: 100 }] },
+    { name: "Chair", parts: [flatFaces(madeFaces(r, 30)), flatFaces(madeFaces(r, 12))] },
+    { name: "Table", parts: [flatFaces(madeFaces(r, 20))], attrs: [{ fillPattern: 1, fillFore: 5, fillBack: 5, fillOpacity: 100 }] },
   ]);
   return s.addMeshElements(layer, [
-    { parts: [madeFaces(r, 50)] },
-    { parts: [madeFaces(r, 10), madeFaces(r, 11)] },
+    { parts: [flatFaces(madeFaces(r, 50))] },
+    { parts: [flatFaces(madeFaces(r, 10)), flatFaces(madeFaces(r, 11))] },
     { symbol: syms[0], matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 100, 200, 0] },
     { symbol: syms[1], matrix: [0, 1, 0, -1, 0, 0, 0, 0, 1, 5, 5, 5] },
   ]);

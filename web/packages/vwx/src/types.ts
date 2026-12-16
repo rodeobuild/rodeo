@@ -1217,8 +1217,8 @@ export interface MeshGroupNode extends MeshNode {
 /** A symbol an import makes of meshes (EditSession.addMeshSymbols). */
 export interface MeshSymbolSpec {
   name: string;
-  /** meshes, each a list of faces in the symbol's own frame (flat x, y, z triples in mm, as addMeshes takes them) */
-  parts: readonly (readonly (readonly number[])[])[];
+  /** meshes, each held flat (FlatFaces: x, y, z triples in mm, one face after another, and where each face starts) in the symbol's own frame */
+  parts: readonly FlatFaces[];
   /** each part's attributes */
   attrs?: readonly (Partial<Attributes> | undefined)[];
   /** its meshes' class, else None */
@@ -1231,8 +1231,8 @@ export interface MeshSymbolSpec {
 /** An element of a model import (EditSession.addMeshElements): its own meshes, or a symbol placed. */
 export type MeshElement =
   | {
-      /** meshes, each a list of faces (flat x, y, z triples in mm, z above the layer) */
-      parts: readonly (readonly (readonly number[])[])[];
+      /** meshes, each held flat (FlatFaces: x, y, z triples in mm, z above the layer, one face after another) */
+      parts: readonly FlatFaces[];
       attrs?: readonly (Partial<Attributes> | undefined)[];
       classIndex?: number;
       /** each part's texture where it shows one by `uvs`, as MeshNode's */
