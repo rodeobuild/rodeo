@@ -2027,9 +2027,12 @@ fn model_to_value(m: Model) -> Value {
         .parts
         .into_iter()
         .map(|p| {
+            // each face is nine numbers, its three corners, so the faces' starts are 0, 9, 18, ... (flat xyz and starts)
+            let starts: Vec<u32> = (0..=p.faces.len() / 9).map(|i| (9 * i) as u32).collect();
             let mut o: Vec<(rodeo_format::Key, Value)> = vec![
                 ("name".into(), Value::Str(p.name)),
-                ("faces".into(), Value::F64s(p.faces)),
+                ("xyz".into(), Value::F64s(p.faces)),
+                ("starts".into(), Value::U32s(starts)),
                 (
                     "color".into(),
                     Value::Obj(vec![
