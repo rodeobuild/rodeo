@@ -22,7 +22,7 @@
 // when it exports) before the timing; gc() runs just before the call. Warm: the best of three batches, each repeating the
 // call until it has run for 20 ms.
 
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -210,18 +210,41 @@ const childArgs: string[] = await (async () => {
   }
 })();
 
-/** The median of FIRSTS first calls, each in a fresh process, and whether the gate routed the drawing there. */
-function freshFirst(side: "ts" | "unwarmed" | "warmed", path: string, terrain: number, made: string): { ms: number; routed: boolean } {
-  const times: number[] = [];
-  let routed = false;
-  for (let k = 0; k < FIRSTS; k++) {
-    const out = execFileSync(process.execPath, ["--expose-gc", "--max-old-space-size=8000", ...childArgs, side, path, String(terrain), MODULE_PATH, made], { encoding: "utf8", maxBuffer: 1 << 24 });
-    const r = JSON.parse(out.trim().split("\n").pop()!) as { ms: number; routed: boolean };
-    times.push(r.ms);
-    routed = r.routed;
-  }
-  times.sort((a, b) => a - b);
-  return { ms: times[Math.floor(times.length / 2)]!, routed };
+/**
+ * The median of FIRSTS first calls a side, each in its own fresh process, and whether the gate routed the drawing there.
+ * The children of one input run CONCURRENCY at a time: each still times one first call from a fresh process (its clock
+ * starts after it has opened the drawing), and inputs never overlap.
+ */
+const CONCURRENCY = 3;
+type Side = "ts" | "unwarmed" | "warmed";
+function runChild(args: string[]): Promise<{ ms: number; routed: boolean }> {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, args, { encoding: "utf8", maxBuffer: 1 << 24 }, (err, out) => {
+      if (err) return reject(err);
+      resolve(JSON.parse(out.trim().split("\n").pop()!) as { ms: number; routed: boolean });
+    });
+  });
+}
+async function freshFirsts(sides: Side[], path: string, terrain: number, made: string): Promise<Record<Side, { ms: number; routed: boolean }>> {
+  const jobs: { side: Side; k: number; args: string[] }[] = [];
+  for (const side of sides) for (let k = 0; k < FIRSTS; k++) jobs.push({ side, k, args: ["--expose-gc", "--max-old-space-size=8000", ...childArgs, side, path, String(terrain), MODULE_PATH, made] });
+  const results = new Map<Side, { ms: number; routed: boolean }[]>(sides.map((s) => [s, []]));
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < jobs.length) {
+      const job = jobs[next++]!;
+      const r = await runChild(job.args);
+      results.get(job.side)![job.k] = r;
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, worker));
+  const one = (side: Side): { ms: number; routed: boolean } => {
+    const list = results.get(side)!;
+    const times = list.map((r) => r.ms).sort((a, b) => a - b);
+    // the gate's answer is the same in every child of a side; the last child's is kept
+    return { ms: times[Math.floor(times.length / 2)]!, routed: list[list.length - 1]!.routed };
+  };
+  return Object.fromEntries(sides.map((s) => [s, one(s)])) as Record<Side, { ms: number; routed: boolean }>;
 }
 
 // ---- the inputs ------------------------------------------------------------------------------------------------
@@ -301,9 +324,10 @@ for (const [path, terrain, made] of inputs) {
   }
   wasm.warmHere();
   if (masked(exportIfcParts(doc, layers, "x.vwx", now, "4")) !== masked(exportIfcPartsTs(doc, layers, "x.vwx", now, "4"))) fail(`${input}: the routed export differs from the TypeScript's`);
-  const tsFirst = freshFirst("ts", path, terrain, made).ms;
-  const unwarmed = freshFirst("unwarmed", path, terrain, made);
-  const warmed = freshFirst("warmed", path, terrain, made);
+  const firsts = await freshFirsts(["ts", "unwarmed", "warmed"], path, terrain, made);
+  const tsFirst = firsts.ts.ms;
+  const unwarmed = firsts.unwarmed;
+  const warmed = firsts.warmed;
   let reusedFirst = Infinity;
   for (let k = 0; k < FIRSTS; k++) {
     await wasm.use(MODULE);
