@@ -499,10 +499,19 @@ fn f64s_of(v: &Value) -> Option<Cow<'_, [f64]>> {
     }
 }
 
+/// A list of whole numbers read in place when it is a U32s (a Uint32Array); any other kind is made into them.
+fn u32s_of(v: &Value) -> Option<Cow<'_, [u32]>> {
+    match v {
+        Value::U32s(n) => Some(Cow::Borrowed(n.as_slice())),
+        _ => v.nums().map(|n| Cow::Owned(n.iter().map(|x| *x as u32).collect())),
+    }
+}
+
 /// plainMeshRecords(shell, cls, like, faces, meshPieces, dz) for every part of one call (meshPlace.ts), in one pass.
 /// Inputs: the shell's head, face and term bytes; `likes`, each part's `like` (the shell's head length each); `cls`, each
-/// part's class; `dz`, the layer's elevation; `counts`, each part's faces; `lens`, each face's count of numbers; `corners`,
-/// all the faces' numbers in order. Gives {bytes, ends, counts}: the records in `bytes` (each part's mesh, faces, term),
+/// part's class; `dz`, the layer's elevation; `counts`, each part's faces; `starts`, each part's faces' places in its
+/// corners (counts + 1 numbers a part, from its first corner, one after another: the flat faces of a MeshPart); `corners`,
+/// each part's corners' numbers, one part after another. Gives {bytes, ends, counts}: the records in `bytes` (each part's mesh, faces, term),
 /// `ends` their ends, `counts` the records of each part (0 for none). Faces that don't read as whole, or are not
 /// convex, are as plainMeshRecords cuts them (mesh_pieces for the latter).
 pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
@@ -515,14 +524,14 @@ pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
     let cls = f64s_of(arg(4)).ok_or_else(|| to_typescript("classes that are not numbers"))?;
     let dz = num(arg(5));
     let counts = f64s_of(arg(6)).ok_or_else(|| to_typescript("counts that are not numbers"))?;
-    let lens = f64s_of(arg(7)).ok_or_else(|| to_typescript("lengths that are not numbers"))?;
+    let starts = u32s_of(arg(7)).ok_or_else(|| to_typescript("starts that are not whole numbers"))?;
     let corners = f64s_of(arg(8)).ok_or_else(|| to_typescript("corners that are not numbers"))?;
     if face_shell.len() != FACE_CORNERS || head.len() != MESH_VERTS || likes.len() != head.len() * cls.len() || counts.len() != cls.len() {
         return Err(to_typescript("a shell or parts of another shape"));
     }
     let mut out = PlainOut::default();
     let mut sink = FaceSink { head: vec![0u8; FACE_CORNERS], verts: PartVerts::default(), bytes: Vec::new(), ends: Vec::new() };
-    let mut face_at = 0usize;
+    let mut start_at = 0usize;
     let mut corner_at = 0usize;
     let mut edge_len: Vec<f64> = Vec::new();
     for (p, &c) in cls.iter().enumerate() {
@@ -538,16 +547,22 @@ pub fn plain_mesh_records(input: &Value) -> Result<Value, String> {
         for (i, v) in [-1.0, -1.0, -1.0, 1.0, 1.0, 1.0].into_iter().enumerate() {
             set_f64(&mut sink.head, 0x9c + 8 * i, v * f64::MAX)?;
         }
+        // this part's faces' places in its corners, and its corners
+        let faces = counts[p] as usize;
+        let st = starts.get(start_at..start_at + faces + 1).ok_or_else(|| to_typescript("starts past the list"))?;
+        start_at += faces + 1;
+        let first = st[0];
+        let part_numbers = (st[faces] - first) as usize;
+        let part = corners.get(corner_at..corner_at + part_numbers).ok_or_else(|| to_typescript("corners past the list"))?;
+        corner_at += part_numbers;
         // a part's vertices are at most its corners: the table is sized from its faces' numbers
-        let part_numbers: usize = lens.iter().skip(face_at).take(counts[p] as usize).map(|x| *x as usize).sum();
         sink.verts.clear(part_numbers / 3 + 1);
         sink.bytes.clear();
         sink.ends.clear();
-        for _ in 0..counts[p] as usize {
-            let len = *lens.get(face_at).ok_or_else(|| to_typescript("a face with no length"))? as usize;
-            face_at += 1;
-            let f = corners.get(corner_at..corner_at + len).ok_or_else(|| to_typescript("corners past the list"))?;
-            corner_at += len;
+        for i in 0..faces {
+            let (s, e) = ((st[i] - first) as usize, (st[i + 1] - first) as usize);
+            let f = part.get(s..e).ok_or_else(|| to_typescript("a face's places out of order"))?;
+            let len = e - s;
             // a face that isn't whole (a length not a multiple of 3, or a number not finite) makes nothing
             if len % 3 != 0 || !f.iter().all(|x| x.is_finite()) {
                 continue;

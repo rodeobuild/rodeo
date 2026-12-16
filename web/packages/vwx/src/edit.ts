@@ -263,7 +263,7 @@ import type {
 } from "./types.ts";
 import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
 import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
-import { NO_WASM } from "@rodeo.build/format";
+import { NO_WASM, flatFaces } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
 
@@ -10574,7 +10574,7 @@ export function setQuickPlacing(on: boolean): void {
  */
 const PLAIN_CALL_MIN_FACES = 32;
 function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none: number, elevation: number): Map<MeshElement, (Template | null | undefined)[]> | null {
-  const list: PlainPart[] = [];
+  const list: { cls: number; like: Uint8Array; faces: readonly (readonly number[])[] }[] = [];
   const where: [MeshElement, number][] = [];
   let faceCount = 0;
   for (const e of elements) {
@@ -10594,7 +10594,9 @@ function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none
     }
   }
   if (faceCount < PLAIN_CALL_MIN_FACES) return null;
-  const out = plainMeshRecordsCall(shell, list, elevation);
+  // each part's faces held flat for the op (after the threshold, so a small call makes none)
+  const parts: PlainPart[] = list.map(({ cls, like, faces }) => ({ cls, like, ...flatFaces(faces) }));
+  const out = plainMeshRecordsCall(shell, parts, elevation);
   if (!out) return null;
   const made = new Map<MeshElement, (Template | null | undefined)[]>();
   where.forEach(([e, i], k) => {
