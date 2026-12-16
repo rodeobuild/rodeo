@@ -378,7 +378,8 @@ impl<'a> Walk<'a> {
 
     /// read.ts's lineTypeOf.
     fn line_type_typed(&self, name: &str, scale: f64) -> Option<LineType> {
-        let lt = self.tables.line_types.get(&js::trim(name).to_uppercase())?;
+        // fast::trim and fast::upper give js::trim and to_uppercase's text, without the copy to_uppercase makes per entity
+        let lt = self.tables.line_types.get(&*crate::fast::upper(crate::fast::trim(name)))?;
         if !lt.dashes.iter().any(|d| *d != 0.0) {
             return None;
         }
