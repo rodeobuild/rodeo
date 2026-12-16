@@ -70,6 +70,9 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   worksheet: () => import("@rodeo.build/worksheet"),
   // the GDTF file writer and reader (their warm-up: write.ts; the MVR export's gdtfFile, and parseGdtf once warm)
   gdtf: () => import("@rodeo.build/gdtf"),
+  // the Sweet Home 3D reader's module, and its yUpModel (op 2, read.ts's warm-up: routed from 10,000 triangles, so the
+  // module's start-up is paid here, before a model of that size is read)
+  sh3d: () => import("@rodeo.build/sh3d"),
 };
 
 /**
@@ -85,7 +88,6 @@ export const PREPARED: Readonly<Record<string, readonly string[]>> = {
   svg: ["svg"],
   dwf: ["dwf"],
   hpgl: ["hpgl"],
-  sh3d: ["sh3d"],
   obj: ["obj"],
   fbx: ["fbx"],
   stl: ["stl"],

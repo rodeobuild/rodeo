@@ -2,7 +2,6 @@
 // and the mesh version 3 the writer makes. No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 // The reader is also in Rust (3ds.wasm), which reads the same model faster once handed to `wasm` (see wasm.ts).
 
-import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
@@ -18,13 +17,13 @@ export { export3ds } from "./write.ts";
 /** A 3DS file's parts: read in 3ds.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>): MeshFile {
   const file = wasm.call(0, [bytes, files]);
-  return file === NO_WASM ? parse3dsTs(bytes, files) : (flatWasmModel(file as MeshFile));
+  return file === NO_WASM ? parse3dsTs(bytes, files) : (file as MeshFile);
 }
 
 /** A zip of a 3DS with its pictures: as parse3ds, with the zip's first 3DS and its pictures beside it. */
 export function parse3dsZip(bytes: Uint8Array): MeshFile {
   const file = wasm.call(1, [bytes]);
-  return file === NO_WASM ? parse3dsZipTs(bytes) : (flatWasmModel(file as MeshFile));
+  return file === NO_WASM ? parse3dsZipTs(bytes) : (file as MeshFile);
 }
 
 /**

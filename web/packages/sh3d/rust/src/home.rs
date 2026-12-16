@@ -80,25 +80,36 @@ impl OutPart {
             Some(c) => Obj::new().set("r", c.r).set("g", c.g).set("b", c.b).into(),
             None => Value::Undefined,
         };
-        let faces = Value::Arr(self.faces.into_iter().map(Value::Nums).collect());
+        // the faces flat, as flatPart gives them: xyz and starts where faces stood, the places (when a piece has them)
+        // where uvs stood, with uvStarts after them only where they do not follow the corners
+        let (xyz, starts) = crate::flat::faces_flat(&self.faces);
         let group: Value = self.group.map(Value::Str).unwrap_or(Value::Undefined);
         if self.piece {
-            let uvs = match self.uvs {
-                Some(u) => Value::Arr(u.into_iter().map(Value::Nums).collect()),
-                None => Value::Undefined,
-            };
-            Obj::new()
+            let mut o = Obj::new()
                 .set("name", self.name.as_str())
-                .set("faces", faces)
+                .set("xyz", Value::F64s(xyz))
+                .set("starts", Value::U32s(starts.clone()))
                 .set("color", color)
                 .set("opacity", self.opacity)
-                .set("texture", self.texture)
-                .set("uvs", uvs)
+                .set("texture", self.texture);
+            // a piece with no places has no uvs key at all (flatPart leaves it out)
+            if let Some(u) = self.uvs {
+                let (uvs, uv_starts) = crate::flat::places_flat(&u, &starts);
+                o = o.set("uvs", Value::F64s(uvs));
+                if let Some(us) = uv_starts {
+                    o = o.set("uvStarts", Value::U32s(us));
+                }
+            }
+            o.set("tag", self.tag).set("group", group).into()
+        } else {
+            Obj::new()
+                .set("name", self.name.as_str())
+                .set("xyz", Value::F64s(xyz))
+                .set("starts", Value::U32s(starts))
+                .set("color", color)
                 .set("tag", self.tag)
                 .set("group", group)
                 .into()
-        } else {
-            Obj::new().set("name", self.name.as_str()).set("faces", faces).set("color", color).set("tag", self.tag).set("group", group).into()
         }
     }
 }

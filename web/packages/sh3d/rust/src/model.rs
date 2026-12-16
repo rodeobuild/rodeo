@@ -72,13 +72,20 @@ pub fn part_of(v: &Value) -> ModelPart {
         }
         _ => None,
     };
+    // a reader's part is flat (xyz and starts, its places flat too) or, from a reader still one array a face, faces and uvs
+    let flat_faces = crate::flat::part_faces(v);
+    let starts: Vec<u32> = match v.get("starts") {
+        Value::U32s(s) => s.clone(),
+        _ => Vec::new(),
+    };
     let uvs = match v.get("uvs") {
         Value::Arr(_) => Some(rows_of(v.get("uvs"))),
+        Value::F64s(_) | Value::Nums(_) if flat_faces.is_some() => crate::flat::part_uvs(v, &starts),
         _ => None,
     };
     ModelPart {
         name: v.get("name").as_str().unwrap_or("").to_string(),
-        faces: rows_of(v.get("faces")),
+        faces: flat_faces.unwrap_or_else(|| rows_of(v.get("faces"))),
         color,
         opacity: v.get("opacity").as_f64(),
         texture: v.get("texture").as_f64(),

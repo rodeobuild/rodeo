@@ -1307,21 +1307,47 @@ fn light_of(def: &XmlNode, m: &M16, name: Option<String>) -> Result<Light, &'sta
 /// A part: one node instance's geometry for one material (read.ts's MeshPart, in its key order).
 struct Part {
     name: String,
-    faces: Vec<Vec<f64>>,
+    /// every face's corners (x, y, z triples) one after another, and where each face starts (format's flatFaces.ts)
+    xyz: Vec<f64>,
+    starts: Vec<u32>,
     group: Option<String>,
     texture: Option<usize>,
-    uvs: Vec<Vec<f64>>,
+    /// a textured part's places ((u, v) at each corner) one face after another, and where each face's places start
+    uvs: Vec<f64>,
+    uv_starts: Vec<u32>,
     color: Option<Rgb>,
     opacity: Option<f64>,
     material: Option<String>,
 }
 
 impl Part {
+    /// Starts a face and gives its corners (x, y, z triples).
+    fn push_face(&mut self, corners: &[f64]) {
+        self.starts.push(self.xyz.len() as u32);
+        self.xyz.extend_from_slice(corners);
+    }
+
+    /// Starts a face's places and gives them ((u, v) pairs).
+    fn push_uv(&mut self, places: &[f64]) {
+        self.uv_starts.push(self.uvs.len() as u32);
+        self.uvs.extend_from_slice(places);
+    }
+
     fn to_value(&self) -> Value {
-        let mut o = Obj::new().set("name", self.name.as_str()).set("faces", Value::Arr(self.faces.iter().map(|f| Value::Nums(f.clone())).collect()));
+        let mut starts = self.starts.clone();
+        starts.push(self.xyz.len() as u32);
+        let mut o = Obj::new().set("name", self.name.as_str()).set("xyz", Value::F64s(self.xyz.clone())).set("starts", Value::U32s(starts.clone()));
         o = o.set_opt("group", self.group.clone());
         if let Some(t) = self.texture {
-            o = o.set("texture", t as f64).set("uvs", Value::Arr(self.uvs.iter().map(|f| Value::Nums(f.clone())).collect()));
+            // the places follow the corners (two a corner) unless a face's do not: then uvStarts says where each starts,
+            // as flatPart does
+            let mut uv_starts = self.uv_starts.clone();
+            uv_starts.push(self.uvs.len() as u32);
+            let follows = uv_starts.len() == starts.len() && uv_starts.iter().zip(&starts).all(|(u, s)| *u == s / 3 * 2);
+            o = o.set("texture", t as f64).set("uvs", Value::F64s(self.uvs.clone()));
+            if !follows {
+                o = o.set("uvStarts", Value::U32s(uv_starts));
+            }
         } else {
             o = o.set_opt("color", self.color.map(rgb_value));
         }
@@ -1779,10 +1805,12 @@ impl<'a> Rd<'a> {
                         };
                         let part = Part {
                             name: name.clone(),
-                            faces: Vec::new(),
+                            xyz: Vec::new(),
+                            starts: Vec::new(),
                             group: group.clone(),
                             texture: if tex_index >= 0 { Some(tex_index as usize) } else { None },
                             uvs: Vec::new(),
+                            uv_starts: Vec::new(),
                             color: if tex_index >= 0 { None } else { tint },
                             opacity: match see {
                                 Some(s) if s < 1.0 => Some(s),
@@ -1798,10 +1826,10 @@ impl<'a> Rd<'a> {
                 };
                 let placed = place_face(&face.pos, &m, flip);
                 let part = &mut self.parts[idx];
-                part.faces.push(placed);
+                part.push_face(&placed);
                 if tex_index >= 0 {
                     if let Some(uv) = uv {
-                        part.uvs.push(uv_of(uv, flip));
+                        part.push_uv(&uv_of(uv, flip));
                     }
                 }
             }
@@ -1943,7 +1971,7 @@ impl<'a> Rd<'a> {
         let outer_lines = std::mem::take(&mut self.lines);
         self.building += 1;
         let result = self.visit(node, IDENTITY, depth, None, None);
-        let inner_parts: Vec<Part> = std::mem::take(&mut self.parts).into_iter().filter(|p| !p.faces.is_empty()).collect();
+        let inner_parts: Vec<Part> = std::mem::take(&mut self.parts).into_iter().filter(|p| !p.starts.is_empty()).collect();
         let inner_instances = std::mem::take(&mut self.instances);
         let inner_lines = std::mem::take(&mut self.lines);
         self.parts = outer_parts;
@@ -2062,7 +2090,7 @@ pub fn parse_collada(text: &str, pictures: Picture<'_>) -> Result<Value, String>
         rd.visit(t, IDENTITY, 0, label, None)?;
     }
 
-    let kept: Vec<Part> = std::mem::take(&mut rd.parts).into_iter().filter(|p| !p.faces.is_empty()).collect();
+    let kept: Vec<Part> = std::mem::take(&mut rd.parts).into_iter().filter(|p| !p.starts.is_empty()).collect();
     let mut extra = Obj::new();
     if !rd.textures.is_empty() {
         let v: Vec<Value> = rd

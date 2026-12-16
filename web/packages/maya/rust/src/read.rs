@@ -857,7 +857,16 @@ pub fn build_maya_model(scene: &Scene, name: &str) -> Result<Value, String> {
     }
     let mut out_parts: Vec<Value> = Vec::with_capacity(parts.len());
     for p in parts {
-        let mut o = Obj::new().set("name", p.name).set("faces", Value::Arr(p.faces.iter().map(|f| Value::Nums(f.to_vec())).collect()));
+        // the faces flat, as flatFaces.ts holds a part's: each triangle's nine numbers one after another, starts where each
+        // begins (the last entry the total)
+        let mut xyz: Vec<f64> = Vec::with_capacity(9 * p.faces.len());
+        let mut starts: Vec<u32> = Vec::with_capacity(p.faces.len() + 1);
+        for f in &p.faces {
+            starts.push(xyz.len() as u32);
+            xyz.extend_from_slice(f);
+        }
+        starts.push(xyz.len() as u32);
+        let mut o = Obj::new().set("name", p.name).set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts));
         if let Some([r, g, b]) = p.material.color {
             o = o.set("color", Obj::new().set("r", r).set("g", g).set("b", b));
         }

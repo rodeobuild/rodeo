@@ -20,7 +20,7 @@ export * from "./read.ts";
 /** The scene as a MeshFile of its parts, read from either form by its first bytes: in maya.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function parseMaya(bytes: Uint8Array, name: string): MeshFile {
   const model = wasm.call(0, [bytes, name]);
-  return model === NO_WASM ? parseMayaTs(bytes, name) : (flatWasmModel(model as MeshFile));
+  return model === NO_WASM ? parseMayaTs(bytes, name) : (model as MeshFile);
 }
 
 /**

@@ -16,17 +16,20 @@ pub const HIDDEN_TAG: &str = "Hidden in the file";
 /// The deepest chain of models followed when working out where one sits.
 const MAX_DEPTH: usize = 64;
 
-/// A part of a model: its name, its faces (nine numbers a triangle, or any run of corners as FBX gives them), the
-/// entries that read as undefined (face index, entry index), its tag, colour, opacity, texture and texture coordinates.
+/// A part of a model: its name, its faces held flat as format's flatFaces.ts holds them (every corner's x, y, z one face
+/// after another in `xyz`, where each face starts in `starts`; a face may have any run of corners as FBX gives them),
+/// its tag, colour, opacity, texture and texture coordinates (flat too, with `uv_starts` where each face's begin). An
+/// entry the file's index runs past reads as undefined in the TypeScript, which flatFaces makes NaN: NaN is stored here.
 pub struct Part {
     pub name: String,
-    pub faces: Vec<Vec<f64>>,
-    pub undef: HashMap<usize, Vec<usize>>,
+    pub xyz: Vec<f64>,
+    pub starts: Vec<u32>,
     pub tag: Option<&'static str>,
     pub color: Option<[f64; 3]>,
     pub opacity: Option<f64>,
     pub texture: Option<usize>,
-    pub uvs: Option<Vec<Vec<f64>>>,
+    pub uvs: Option<Vec<f64>>,
+    pub uv_starts: Vec<u32>,
 }
 
 /// A line of the tree: its points (x, y, z each), whether it closes and its tag.
@@ -709,7 +712,7 @@ impl<'a> Reader<'a> {
         let base = self.world_of(&base_id, 0);
         let base_inv = inv_affine(&base);
         self.fill(m, I4, String::new(), 0, &mut ctx, base_inv);
-        let parts: Vec<Part> = ctx.parts.into_iter().filter(|p| !p.faces.is_empty()).collect();
+        let parts: Vec<Part> = ctx.parts.into_iter().filter(|p| !p.starts.is_empty()).collect();
         self.symbols.push(Symbol { name, content: Content { parts, lines: ctx.lines, instances: ctx.instances } });
         let k = self.symbols.len() - 1;
         self.made.insert(sig.to_string(), k);
@@ -933,13 +936,14 @@ impl<'a> Reader<'a> {
                 }
                 let part = Part {
                     name: st.name.clone(),
-                    faces: Vec::new(),
-                    undef: HashMap::new(),
+                    xyz: Vec::new(),
+                    starts: Vec::new(),
                     tag: if st.hidden { Some(HIDDEN_TAG) } else { None },
                     color: colour,
                     opacity: opacity.filter(|o| *o < 1.0),
                     texture,
                     uvs: if texture.is_some() { Some(Vec::new()) } else { None },
+                    uv_starts: Vec::new(),
                 };
                 st.parts.push(part);
                 let k = st.parts.len() - 1;
@@ -965,26 +969,14 @@ impl<'a> Reader<'a> {
         let n = idx.len();
         let flip = st.flip;
         let turn_at = move |k: usize| if flip { n - 1 - k } else { k };
-        let face_index = st.parts[local].faces.len();
-        let mut face: Vec<f64> = Vec::with_capacity(3 * n);
-        let mut undef: Vec<usize> = Vec::new();
+        let part = &mut st.parts[local];
+        part.starts.push(part.xyz.len() as u32);
         for k in 0..n {
             let c = idx[turn_at(k)];
             for j in 0..3 {
-                match js::at(&st.pos, 3.0 * c + j as f64) {
-                    Some(x) => face.push(x),
-                    None => {
-                        undef.push(face.len());
-                        face.push(f64::NAN);
-                    }
-                }
+                part.xyz.push(js::at(&st.pos, 3.0 * c + j as f64).unwrap_or(f64::NAN));
             }
         }
-        let part = &mut st.parts[local];
-        if !undef.is_empty() {
-            part.undef.insert(face_index, undef);
-        }
-        part.faces.push(face);
         if part.uvs.is_some() {
             let read = st.uv_read_of.get(&mk).cloned().flatten();
             let mut flat: Vec<f64> = Vec::with_capacity(2 * n);
@@ -1003,8 +995,10 @@ impl<'a> Reader<'a> {
                 flat.push(uv[0]);
                 flat.push(uv[1]);
             }
-            if let Some(uvs) = st.parts[local].uvs.as_mut() {
-                uvs.push(flat);
+            let part = &mut st.parts[local];
+            part.uv_starts.push(part.uvs.as_ref().map_or(0, |u| u.len()) as u32);
+            if let Some(uvs) = part.uvs.as_mut() {
+                uvs.extend_from_slice(&flat);
             }
         }
     }
@@ -1300,17 +1294,9 @@ fn rgb(c: [f64; 3]) -> Obj {
 }
 
 fn part_value(p: &Part) -> Value {
-    let mut faces = Vec::with_capacity(p.faces.len());
-    for (i, f) in p.faces.iter().enumerate() {
-        match p.undef.get(&i) {
-            None => faces.push(Value::Nums(f.clone())),
-            Some(us) => {
-                let arr: Vec<Value> = f.iter().enumerate().map(|(j, x)| if us.contains(&j) { Value::Undefined } else { Value::Num(*x) }).collect();
-                faces.push(Value::Arr(arr));
-            }
-        }
-    }
-    let mut o = Obj::new().set("name", p.name.as_str()).set("faces", Value::Arr(faces));
+    let mut starts = p.starts.clone();
+    starts.push(p.xyz.len() as u32);
+    let mut o = Obj::new().set("name", p.name.as_str()).set("xyz", Value::F64s(p.xyz.clone())).set("starts", Value::U32s(starts.clone()));
     if let Some(t) = p.tag {
         o = o.set("tag", t);
     }
@@ -1323,7 +1309,14 @@ fn part_value(p: &Part) -> Value {
     if let Some(t) = p.texture {
         o = o.set("texture", t);
         if let Some(uvs) = &p.uvs {
-            o = o.set("uvs", Value::Arr(uvs.iter().map(|u| nums(u)).collect()));
+            // the places follow the corners (two a corner) unless a face's do not: then uvStarts says where each starts
+            let mut uv_starts = p.uv_starts.clone();
+            uv_starts.push(uvs.len() as u32);
+            let follows = uv_starts.len() == starts.len() && uv_starts.iter().zip(&starts).all(|(u, s)| *u == s / 3 * 2);
+            o = o.set("uvs", Value::F64s(uvs.clone()));
+            if !follows {
+                o = o.set("uvStarts", Value::U32s(uv_starts));
+            }
         }
     }
     o.into()
@@ -1388,7 +1381,7 @@ fn output_tree(r: &Reader<'_>, parts: Vec<Part>, instances: Vec<Instance>, top_l
 
 /// The tree's top: the parts with faces, the instances, and the lines when there are any.
 fn top_value(parts: &[Part], instances: &[Instance], lines: &[Line]) -> Value {
-    let mut o = Obj::new().set("parts", Value::Arr(parts.iter().filter(|p| !p.faces.is_empty()).map(part_value).collect())).set("groups", Value::Arr(Vec::new())).set("instances", Value::Arr(instances.iter().map(instance_value).collect()));
+    let mut o = Obj::new().set("parts", Value::Arr(parts.iter().filter(|p| !p.starts.is_empty()).map(part_value).collect())).set("groups", Value::Arr(Vec::new())).set("instances", Value::Arr(instances.iter().map(instance_value).collect()));
     if !lines.is_empty() {
         o = o.set("lines", Value::Arr(lines.iter().map(line_value).collect()));
     }
