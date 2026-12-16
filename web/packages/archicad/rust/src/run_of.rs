@@ -144,15 +144,6 @@ impl<'l, 'a> RunOf<'l, 'a> {
         self.lib.is_some()
     }
 
-    /// runOf.libraryMade(): building.ts's `!!lib`, where lib is built only when a run goes through the TypeScript's library
-    /// (`tsLibrary`). The reference the module is checked against runs every part through the module (`routed`), so the
-    /// TypeScript never builds that library and the gate stays shut: the stair and railing parts whose scripts drew nothing
-    /// are then skipped, not drawn from their stair's or railing's data (the module hands a file over before any run reaches
-    /// the TypeScript's library, so no run here opens it).
-    pub fn library_made(&self) -> bool {
-        false
-    }
-
     /// runOf(part, key): Ok(None) for null; Err where the run must be made in the TypeScript (the module's hand-over).
     pub fn run_of(&mut self, part: &crate::gdl_host::PartIn, key: Option<Units>) -> Result<Option<Rc<PartRun>>, Hand> {
         let Some(lib) = self.lib else { return Ok(None) };

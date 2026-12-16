@@ -318,7 +318,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it; its stair or
             // railing draws the plan
             let placed: Placed = component_globals::placed_of_value(&object_pick(o));
-            if has_any(&kind, &["stair", "rail", "tread", "riser", "stringer", "post", "panel", "baluster", "curtain"]) && runs.library_made() && !on_upright_segment(&rails_read, &placed) {
+            if has_any(&kind, &["stair", "rail", "tread", "riser", "stringer", "post", "panel", "baluster", "curtain"]) && runs.has_library() && !on_upright_segment(&rails_read, &placed) {
                 // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
                 let own_storey = match railing_of_part.get(&guid_of_owner(o)) {
                     Some(&i) => {
