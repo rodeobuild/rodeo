@@ -14,7 +14,14 @@ const p = (x: number, y: number): [number, number][] => [
   [30, 0],
 ];
 
-/** The made-up drawing: a header, a layer, a block, and a line, polyline, circle, arc, point, text, mtext, insert, hatch, ellipse, spline, solid and face. */
+/**
+ * The made-up drawing: a header, LTYPE and STYLE tables beside the layer, a block with an attribute definition, and a line,
+ * polyline (with its vertices), circle, arc, point, text, mtext, insert (with an attribute), hatch, ellipse, spline, solid,
+ * face, shape, trace, 3D line, ray, xline and dimension. The kinds added after the first version (shape, trace, polyline
+ * and its vertices, 3D line, ray, xline, dimension, attribute, LTYPE, STYLE) are the ones an old drawing's first read ran
+ * uncompiled: on a warmed module AC1003's first wasm call took 0.66 to 0.76 ms before them and 0.27 to 0.36 with them (fresh
+ * processes; the steady call is 0.16 to 0.2).
+ */
 export const WARM_DXF: string = dxf([
   [0, "SECTION"], [2, "HEADER"],
   [9, "$ACADVER"], [1, "AC1015"],
@@ -26,15 +33,35 @@ export const WARM_DXF: string = dxf([
   [0, "TABLE"], [2, "LAYER"], [70, 1],
   [0, "LAYER"], [2, "Walls"], [70, 0], [62, 3], [6, "CONTINUOUS"],
   [0, "ENDTAB"],
+  [0, "TABLE"], [2, "LTYPE"], [70, 1],
+  [0, "LTYPE"], [2, "CONTINUOUS"], [70, 0], [3, "Solid line"], [72, 65], [73, 0], [40, 0],
+  [0, "ENDTAB"],
+  [0, "TABLE"], [2, "STYLE"], [70, 1],
+  [0, "STYLE"], [2, "STANDARD"], [70, 0], [40, 0], [41, 1], [50, 0], [71, 0], [42, 0.2], [3, "txt"], [4, ""],
+  [0, "ENDTAB"],
   [0, "ENDSEC"],
   [0, "SECTION"], [2, "BLOCKS"],
   [0, "BLOCK"], [8, "0"], [2, "Mark"], [70, 0], ...p(0, 0), [3, "Mark"],
   [0, "LINE"], [8, "0"], ...p(0, 0), [11, 5], [21, 5], [31, 0],
   [0, "CIRCLE"], [8, "0"], ...p(0, 0), [40, 2],
+  [0, "ATTDEF"], [8, "0"], ...p(0, 0), [40, 1], [1, "Default"], [3, "Prompt"], [2, "TAG"], [70, 0],
   [0, "ENDBLK"], [8, "0"],
   [0, "ENDSEC"],
   [0, "SECTION"], [2, "ENTITIES"],
   [0, "LINE"], [8, "Walls"], ...p(0, 0), [11, 50], [21, 0], [31, 0],
+  [0, "SHAPE"], [8, "0"], ...p(10, 10), [40, 1], [2, "SH1"],
+  [0, "TRACE"], [8, "0"], ...p(0, 0), [11, 3], [21, 0], [31, 0], [12, 0], [22, 3], [32, 0], [13, 3], [23, 3], [33, 0],
+  [0, "POLYLINE"], [8, "0"], [66, 1], ...p(0, 0), [70, 0],
+  [0, "VERTEX"], [8, "0"], ...p(0, 0), [70, 32],
+  [0, "VERTEX"], [8, "0"], ...p(5, 0), [70, 0],
+  [0, "SEQEND"], [8, "0"],
+  [0, "3DLINE"], [8, "0"], ...p(0, 0), [11, 1], [21, 1], [31, 1],
+  [0, "RAY"], [8, "0"], ...p(0, 0), [11, 1], [21, 0], [31, 0],
+  [0, "XLINE"], [8, "0"], ...p(0, 0), [11, 1], [21, 0], [31, 0],
+  [0, "DIMENSION"], [8, "0"], [2, "*D1"], ...p(0, 0), [11, 5], [21, 5], [31, 0], [13, 0], [23, 0], [33, 0], [14, 5], [24, 5], [34, 0], [70, 0], [1, "5"], [3, "Standard"], [42, 0], [50, 0],
+  [0, "INSERT"], [8, "0"], [2, "Mark"], ...p(40, 10), [66, 1],
+  [0, "ATTRIB"], [8, "0"], ...p(40, 10), [40, 1], [1, "Tag1"], [2, "TAG"], [70, 0],
+  [0, "SEQEND"], [8, "0"],
   [0, "LWPOLYLINE"], [8, "Walls"], [62, 1], [90, 4], [70, 1], [10, 0], [20, 0], [42, 0.5], [10, 40], [20, 0], [10, 40], [20, 30], [10, 0], [20, 30],
   [0, "CIRCLE"], [8, "Walls"], ...p(20, 20), [40, 5],
   [0, "ARC"], [8, "Walls"], ...p(20, 20), [40, 8], [50, 0], [51, 90],
