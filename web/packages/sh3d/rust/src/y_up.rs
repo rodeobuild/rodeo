@@ -22,7 +22,7 @@ fn truthy(v: &Value) -> bool {
 }
 
 /// `a ?? b`
-fn nullish(v: &Value) -> bool {
+pub(crate) fn nullish(v: &Value) -> bool {
     matches!(v, Value::Undefined | Value::Null)
 }
 
@@ -53,13 +53,13 @@ fn entries(v: &Value) -> R<&[(Key, Value)]> {
 }
 
 /// format's det3 on a placement's numbers (a missing one undefined, so NaN).
-fn det3(m: &[f64]) -> f64 {
+pub(crate) fn det3(m: &[f64]) -> f64 {
     let g = |k: usize| m.get(k).copied().unwrap_or(f64::NAN);
     g(0) * (g(4) * g(8) - g(5) * g(7)) - g(1) * (g(3) * g(8) - g(5) * g(6)) + g(2) * (g(3) * g(7) - g(4) * g(6))
 }
 
 /// format's compose: a after b, both placements of 12 numbers.
-fn compose(a: &[f64], b: &[f64]) -> Vec<f64> {
+pub(crate) fn compose(a: &[f64], b: &[f64]) -> Vec<f64> {
     let ag = |k: usize| a.get(k).copied().unwrap_or(f64::NAN);
     let bg = |k: usize| b.get(k).copied().unwrap_or(f64::NAN);
     let mut m = vec![0.0f64; 12];
@@ -99,7 +99,7 @@ fn place_corners(f: &[f64], m: &[f64], flip: bool) -> Vec<f64> {
 }
 
 /// The numbers of a placement (a matrix of an instance): a missing or other value reads as no numbers, each NaN.
-fn matrix_of(v: &Value) -> Vec<f64> {
+pub(crate) fn matrix_of(v: &Value) -> Vec<f64> {
     match v {
         Value::Nums(a) | Value::F64s(a) => a.clone(),
         Value::F32s(a) => a.iter().map(|&x| x as f64).collect(),

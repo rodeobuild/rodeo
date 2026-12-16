@@ -1,16 +1,16 @@
-// Checks sh3d.wasm's yUpModel (operation 2, rust/src/y_up.rs) against read.ts's, to the bit. Run from web/:
+// Checks sh3d.wasm's yUpModel (operation 2, rust/src/y_up_flat.rs and y_up.rs) against read.ts's, to the bit. Run from web/:
 //   node --expose-gc --import tsx packages/sh3d/src/yUpWasm.check.ts </dev/null
 // On made-up files (seeded: frames y up, z up, missing or null, with mm or without; trees of groups, nested and mirrored
 // instances, symbols past the end, symbols placing themselves, named and unnamed groups; parts with keys of their own;
 // faces of every length, including ones not a multiple of 3), the same files mutated, the models of the public 3DS and
 // Collada samples (~/Desktop/openvwx-scratch/version-samples/3ds and collada) as read.ts reads them, and the 3DS and
-// Collada models inside the public Sweet Home 3D homes (version-samples/sh3d). yUpModel is not routed: it turns each
-// corner once, and copying the file into the module and back costs several times that (RUST-COVERAGE.md has the
-// numbers); operations 0 and 1 already turn the models they read in model.rs.
+// Collada models inside the public Sweet Home 3D homes (version-samples/sh3d). The module takes the same flat
+// file the TypeScript does (MeshPart flat, xyz and starts), and it answers flat; RUST-COVERAGE.md has the numbers.
+// Operations 0 and 1 already turn the models they read in model.rs.
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, facesOf, flatWasmModel, uvsOfPart } from "@rodeo.build/format";
+import { differ, facesOf, flatPart, type MeshPartDraft } from "@rodeo.build/format";
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseCollada, parseKmz, parseZae } from "@rodeo.build/collada";
 import { unzip } from "@rodeo.build/codecs";
@@ -31,23 +31,24 @@ check(wasm.inUse(), `sh3d.wasm starts (${bytes.length.toLocaleString("en")} byte
 let compared = 0;
 let handed = 0;
 let firstDiff = "";
-/** A file as the module takes it: each part's faces one array a face (a reader's flat parts are made back into that). */
-function draftOf(file: MeshFile): MeshFile {
-  // a flat part keeps its keys' order: xyz becomes faces where it stood, starts and uvStarts go, uvs become lists a face
+/**
+ * A made-up file with its drafted parts (one array a face, as the generator makes them) made flat the way a reader's parts
+ * are (flatPart), its parts and its tree's parts, groups and symbols alike. Both sides of the check take this file.
+ */
+function flatOf(file: MeshFile): MeshFile {
   const part = (p: MeshFile["parts"][number]): MeshFile["parts"][number] => {
-    if (!("starts" in p)) return p;
-    const out: Record<string, unknown> = {};
-    for (const k of Object.keys(p)) {
-      if (k === "xyz") out.faces = facesOf(p);
-      else if (k === "starts" || k === "uvStarts") continue;
-      else if (k === "uvs") out.uvs = uvsOfPart(p);
-      else out[k] = (p as unknown as Record<string, unknown>)[k];
-    }
-    return out as unknown as MeshFile["parts"][number];
+    const d = p as unknown as { faces?: unknown; starts?: unknown };
+    return Array.isArray(d.faces) && d.starts === undefined ? (flatPart(p as unknown as MeshPartDraft) as unknown as MeshFile["parts"][number]) : p;
   };
-  const node = (n: NonNullable<MeshFile["tree"]>["top"]): NonNullable<MeshFile["tree"]>["top"] => ({ ...n, parts: n.parts.map(part), groups: n.groups.map(node) as typeof n.groups });
-  const tree = file.tree ? { ...file.tree, top: node(file.tree.top), ...(file.tree.symbols ? { symbols: file.tree.symbols.map((s) => ({ ...s, content: node(s.content) })) } : {}) } : undefined;
-  return { ...file, parts: file.parts.map(part), ...(tree ? { tree } : {}) } as unknown as MeshFile;
+  const node = (n: Record<string, any>): Record<string, any> => ({ ...n, parts: (n.parts as MeshFile["parts"]).map(part), groups: (n.groups as Record<string, any>[]).map(node) });
+  const out: Record<string, unknown> = { ...file };
+  if (Array.isArray(file.parts)) out.parts = file.parts.map(part);
+  const tree = file.tree as unknown;
+  if (tree !== null && typeof tree === "object") {
+    const t = tree as Record<string, any>;
+    out.tree = { ...t, top: node(t.top), ...(Array.isArray(t.symbols) ? { symbols: t.symbols.map((s: Record<string, any>) => ({ ...s, content: node(s.content) })) } : {}) };
+  }
+  return out as unknown as MeshFile;
 }
 function compare(what: string, file: MeshFile): void {
   compared++;
@@ -58,13 +59,12 @@ function compare(what: string, file: MeshFile): void {
       return { error: (e as Error).message };
     }
   };
-  // the TypeScript takes the flat form (MeshPart.faces is flat now); the module still takes one array a face, as made
-  // (a file's parts and its tree's parts, groups and symbols alike)
-  const flatFile = flatWasmModel(file);
-  const ts = outcome(() => yUpModel(flatFile));
+  // both sides take the same flat file (the module takes MeshPart flat, as the TypeScript does)
+  const flat = flatOf(file);
+  const ts = outcome(() => yUpModel(flat));
   let rust: unknown;
   try {
-    rust = { file: wasm.strict(2, [draftOf(file)]) };
+    rust = { file: wasm.strict(2, [flat]) };
   } catch (e) {
     if ((e as Error).constructor.name === "HandedToTypeScript" || (e as Error).message.includes("unpaired surrogate")) {
       handed++;
@@ -232,7 +232,7 @@ if (biggest) {
     }
     return ms;
   };
-  console.log(`     the largest public model (${Math.round(n).toLocaleString("en")} corners): read.ts ${best(() => yUpModel(file)).toFixed(2)} ms, sh3d.wasm ${best(() => wasm.strict(2, [draftOf(file)])).toFixed(2)} ms`);
+  console.log(`     the largest public model (${Math.round(n).toLocaleString("en")} corners): read.ts ${best(() => yUpModel(flatOf(file))).toFixed(2)} ms, sh3d.wasm ${best(() => wasm.strict(2, [flatOf(file)])).toFixed(2)} ms`);
 }
 
 console.log(`\n${compared.toLocaleString("en")} files compared, ${handed} handed to the TypeScript`);

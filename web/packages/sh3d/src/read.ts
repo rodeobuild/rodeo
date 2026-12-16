@@ -734,24 +734,34 @@ export function yUpModel(file: MeshFile): MeshFile {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
   const flat = file.tree ? unfoldTree(file.tree) : file.parts;
-  // a face whose length is not a multiple of 3 (no reader gives one) ends in 0s, not holes, as model.rs's y_up has it
-  const turn = (f: number[]): number[] => {
-    const out = new Array<number>(f.length);
-    let i = 0;
-    for (; i + 2 < f.length; i += 3) {
-      out[i] = f[i];
-      out[i + 1] = f[i + 2];
-      out[i + 2] = -f[i + 1];
-    }
-    for (; i < f.length; i++) out[i] = 0;
-    return out;
-  };
   const { tree: _tree, ...rest } = file;
   return {
     ...rest,
-    parts: flat.map((p) => ({ ...p, ...flatFaces(facesOf(p).map(turn)) })),
+    parts: flat.map(turnFlatPart),
     frame: { mm: file.frame?.mm ?? 1, yUp: true },
   };
+}
+
+/**
+ * A flat part with each face turned (x, y, z) to (x, z, -y), its other keys where they are. A face whose length is not a
+ * multiple of 3 (no reader gives one) ends in 0s, not holes, as model.rs's y_up has it. The corners are turned in one
+ * Float64Array, face by face, with no array a face (y_up_flat.rs turns the same numbers).
+ */
+function turnFlatPart(p: MeshPart): MeshPart {
+  const { starts, xyz: src } = p;
+  const n = starts.length - 1;
+  const xyz = new Float64Array(starts[n]!);
+  for (let f = 0; f < n; f++) {
+    const e = starts[f + 1]!;
+    let i = starts[f]!;
+    for (; i + 2 < e; i += 3) {
+      xyz[i] = src[i]!;
+      xyz[i + 1] = src[i + 2]!;
+      xyz[i + 2] = -src[i + 1]!;
+    }
+    for (; i < e; i++) xyz[i] = 0;
+  }
+  return { ...p, xyz, starts };
 }
 
 /**
