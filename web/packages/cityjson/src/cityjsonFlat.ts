@@ -4,7 +4,6 @@
 // properties are one object for every part that has them, as in read.ts.
 
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
-import { flatFaces } from "@rodeo.build/format";
 
 /** Operation 3's answer for a model with no lines or points (see flat_model for each list). */
 export interface FlatModel {
@@ -52,9 +51,12 @@ export function modelOfFlat(a: FlatModel): MeshModel {
   const parts: MeshPart[] = new Array(u.length / 6);
   let at = 0;
   for (let i = 0, k = 0; k < u.length; i++, k += 6) {
+    // the triangles' corners are one run of f (nine numbers a triangle), so the part's flat faces are a copy of it
     const tris = u[k + 5]!;
-    const faces: number[][] = new Array(tris);
-    for (let j = 0; j < tris; j++, at += 9) faces[j] = [f[at]!, f[at + 1]!, f[at + 2]!, f[at + 3]!, f[at + 4]!, f[at + 5]!, f[at + 6]!, f[at + 7]!, f[at + 8]!];
+    const xyz = f.slice(at, at + tris * 9);
+    const starts = new Uint32Array(tris + 1);
+    for (let j = 0; j <= tris; j++) starts[j] = j * 9;
+    at += tris * 9;
     const name = texts[u[k]!]!;
     const group = texts[u[k + 1]!]!;
     const tag = texts[u[k + 2]!]!;
@@ -62,8 +64,8 @@ export function modelOfFlat(a: FlatModel): MeshModel {
     const ei = u[k + 4]!;
     if (ci !== NONE) {
       const color = colours[ci]!;
-      parts[i] = ei !== NONE ? { name, ...flatFaces(faces), tag, group, color, extras: extrasOf(ei) } : { name, ...flatFaces(faces), tag, group, color };
-    } else parts[i] = ei !== NONE ? { name, ...flatFaces(faces), tag, group, extras: extrasOf(ei) } : { name, ...flatFaces(faces), tag, group };
+      parts[i] = ei !== NONE ? { name, xyz, starts, tag, group, color, extras: extrasOf(ei) } : { name, xyz, starts, tag, group, color };
+    } else parts[i] = ei !== NONE ? { name, xyz, starts, tag, group, extras: extrasOf(ei) } : { name, xyz, starts, tag, group };
   }
   return { parts, skipped: a.skipped, frame: { mm: 1000, yUp: false }, warnings: a.warnings };
 }
