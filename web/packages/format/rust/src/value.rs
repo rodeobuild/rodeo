@@ -466,21 +466,32 @@ struct SeenShape {
 
 const NO_SHAPE: u32 = u32::MAX;
 /// slots in the address cache (a power of two)
-const SEEN_SLOTS: usize = 1024;
+const SEEN_SLOTS: usize = 64;
 /// objects an encoder writes before its address cache is made: a call that writes a few objects (a one-object answer is
 /// most calls) does not pay for filling SEEN_SLOTS slots, and seen_shape finds nothing until then, as the cache is empty
-const SEEN_AFTER: u32 = 16;
+const SEEN_AFTER: u32 = 4;
 
 impl<'a> Enc<'a> {
     fn new() -> Enc<'a> {
         Enc {
             keys: Keys::default(),
             trie: Default::default(),
-            shape_of: vec![NO_SHAPE],
+            shape_of: Vec::new(),
             shapes: 0,
             seen: Vec::new(),
             seen_keys: Vec::new(),
             objects: 0,
+        }
+    }
+
+    /// Makes the tables an object's shape is numbered in, the first time an object is written (a number, a string or a
+    /// number list needs none): sized for a typical answer's few keys and shapes, so their first inserts do not grow them.
+    fn ensure_tables(&mut self) {
+        if self.shape_of.is_empty() {
+            self.keys = Keys::with_capacity_and_hasher(16, Default::default());
+            self.trie = std::collections::HashMap::with_capacity_and_hasher(16, Default::default());
+            self.shape_of = Vec::with_capacity(16);
+            self.shape_of.push(NO_SHAPE);
         }
     }
 
@@ -625,6 +636,7 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
             }
         }
         Value::Obj(kv) => {
+            keys.ensure_tables();
             let slot = Enc::slot_of(kv);
             if let Some(shape) = keys.seen_shape(slot, kv) {
                 out.push(19);
@@ -699,8 +711,9 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
 
 /// The value as bytes.
 pub fn to_bytes(v: &Value) -> Vec<u8> {
-    let mut out = Vec::new();
-    write(v, &mut out);
+    // a small answer (most are) fills its first 256 bytes without a grow; a big one grows by doubling from there
+    let mut out = Vec::with_capacity(256);
+    write_in(v, &mut out, &mut Enc::new());
     out
 }
 

@@ -916,24 +916,82 @@ export function encodeValueAndLone(v: unknown): { bytes: Uint8Array; lone: boole
 // ignoreBOM: a string that starts with U+FEFF keeps it
 const decoder = new TextDecoder("utf-8", { ignoreBOM: true });
 
+/** The one-character strings of ASCII, by their code: a one-character string is read from here. */
+const ASCII_CHARS: readonly string[] = Array.from({ length: 128 }, (_, c) => String.fromCharCode(c));
+
 /**
- * Text from its UTF-8. A short ASCII string is made in one piece by String.fromCharCode: adding its characters one at a
- * time made a cons string a character from 13 on, whose nodes the decoded string kept (on op 941's answer, 300,000 ids
- * held about 130 MB of them, and the collections they caused were most of the decode: 621 ms, now 270).
+ * Text from its UTF-8. A short ASCII string (up to 12 bytes) is made from its bytes by one String.fromCharCode with the
+ * bytes as arguments: a switch on its length, no loop, no array (2026-12-16, Node: 4 bytes 15 ns against 27 for the old
+ * character-at-a-time concatenation, 12 bytes 24 against 76; a cons string of 13 or more is what the concatenation
+ * avoided, and from 13 on TextDecoder makes a flat string, about 65 ns, which is the same as before). Anything that is not
+ * ASCII, or longer, goes to TextDecoder, which gives the same text (ignoreBOM: a leading U+FEFF is kept).
  */
 function textOf(b: Uint8Array, at: number, n: number): string {
-  if (n < 13) {
-    // shorter than V8's shortest cons string: added a character at a time, flat, and faster than apply
-    let s = "";
-    for (let i = at; i < at + n; i++) {
-      const c = b[i]!;
-      if (c >= 0x80) return decoder.decode(b.subarray(at, at + n));
-      s += String.fromCharCode(c);
+  switch (n) {
+    case 0:
+      return "";
+    case 1: {
+      const c = b[at]!;
+      return c < 0x80 ? ASCII_CHARS[c]! : decoder.decode(b.subarray(at, at + 1));
     }
-    return s;
+    case 2: {
+      const c0 = b[at]!; const c1 = b[at+1]!;
+      if ((c0 | c1) >= 0x80) break;
+      return String.fromCharCode(c0, c1);
+    }
+    case 3: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!;
+      if ((c0 | c1 | c2) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2);
+    }
+    case 4: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!;
+      if ((c0 | c1 | c2 | c3) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3);
+    }
+    case 5: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!; const c4 = b[at+4]!;
+      if ((c0 | c1 | c2 | c3 | c4) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3, c4);
+    }
+    case 6: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!; const c4 = b[at+4]!; const c5 = b[at+5]!;
+      if ((c0 | c1 | c2 | c3 | c4 | c5) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3, c4, c5);
+    }
+    case 7: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!; const c4 = b[at+4]!; const c5 = b[at+5]!; const c6 = b[at+6]!;
+      if ((c0 | c1 | c2 | c3 | c4 | c5 | c6) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3, c4, c5, c6);
+    }
+    case 8: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!; const c4 = b[at+4]!; const c5 = b[at+5]!; const c6 = b[at+6]!; const c7 = b[at+7]!;
+      if ((c0 | c1 | c2 | c3 | c4 | c5 | c6 | c7) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3, c4, c5, c6, c7);
+    }
+    case 9: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!; const c4 = b[at+4]!; const c5 = b[at+5]!; const c6 = b[at+6]!; const c7 = b[at+7]!; const c8 = b[at+8]!;
+      if ((c0 | c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3, c4, c5, c6, c7, c8);
+    }
+    case 10: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!; const c4 = b[at+4]!; const c5 = b[at+5]!; const c6 = b[at+6]!; const c7 = b[at+7]!; const c8 = b[at+8]!; const c9 = b[at+9]!;
+      if ((c0 | c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8 | c9) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9);
+    }
+    case 11: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!; const c4 = b[at+4]!; const c5 = b[at+5]!; const c6 = b[at+6]!; const c7 = b[at+7]!; const c8 = b[at+8]!; const c9 = b[at+9]!; const c10 = b[at+10]!;
+      if ((c0 | c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8 | c9 | c10) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10);
+    }
+    case 12: {
+      const c0 = b[at]!; const c1 = b[at+1]!; const c2 = b[at+2]!; const c3 = b[at+3]!; const c4 = b[at+4]!; const c5 = b[at+5]!; const c6 = b[at+6]!; const c7 = b[at+7]!; const c8 = b[at+8]!; const c9 = b[at+9]!; const c10 = b[at+10]!; const c11 = b[at+11]!;
+      if ((c0 | c1 | c2 | c3 | c4 | c5 | c6 | c7 | c8 | c9 | c10 | c11) >= 0x80) break;
+      return String.fromCharCode(c0, c1, c2, c3, c4, c5, c6, c7, c8, c9, c10, c11);
+    }
+    default:
+      break;
   }
-  // from 13 on a flat string by TextDecoder: about 60 ns for 13 to 32 bytes (2026-12-15, Node), against 82 to 106 for
-  // the units through fromCharCode's apply, and the decoder's string is flat as the apply's is (not pieces, which held more)
   return decoder.decode(b.subarray(at, at + n));
 }
 
@@ -945,7 +1003,7 @@ interface Shape {
   /** how many of its objects this decode has made */
   uses: number;
   /** its compiled constructor; null until it is made, undefined when it can't be (a __proto__ key, or no eval) */
-  make: ((v: () => unknown) => Record<string, unknown>) | null | undefined;
+  make: ((r: Reader) => Record<string, unknown>) | null | undefined;
 }
 
 /**
@@ -953,7 +1011,7 @@ interface Shape {
  * the keys in order, each value read in turn, which V8 builds about eight times as fast as an object whose keys are set
  * one by one. Kept for later decodes, up to MAX_FACTORIES of them.
  */
-const FACTORIES = new Map<string, ((v: () => unknown) => Record<string, unknown>) | undefined>();
+const FACTORIES = new Map<string, ((r: Reader) => Record<string, unknown>) | undefined>();
 const MAX_FACTORIES = 4096;
 /** A shape's objects a decode makes key by key before it compiles the shape's constructor. */
 const COMPILE_AFTER = 8;
@@ -961,11 +1019,12 @@ const COMPILE_AFTER = 8;
 let canCompile = true;
 
 /** The constructor of a shape's objects, or undefined when it can't be made. */
-function factoryOf(keys: readonly string[]): ((v: () => unknown) => Record<string, unknown>) | undefined {
+function factoryOf(keys: readonly string[]): ((r: Reader) => Record<string, unknown>) | undefined {
   // an object literal's __proto__ sets its prototype: such an object is made key by key, its __proto__ its own
   if (!canCompile || keys.includes("__proto__")) return undefined;
   try {
-    return new Function("v", `return {${keys.map((k) => `${JSON.stringify(k)}: v()`).join(", ")}};`) as (v: () => unknown) => Record<string, unknown>;
+    // the reader's own value() (a method of one class, so the call is monomorphic), not a closure handed in
+    return new Function("r", `return {${keys.map((k) => `${JSON.stringify(k)}: r.value()`).join(", ")}};`) as (r: Reader) => Record<string, unknown>;
   } catch {
     canCompile = false;
     return undefined;
@@ -998,14 +1057,11 @@ class Reader {
   // each array 8-aligned in it
   private shared: ArrayBuffer | null = null;
   private sharedAt = 0;
-  // the value reader handed to a shape's compiled constructor, made once here rather than for each object
-  private readonly next: () => unknown;
 
   constructor(b: Uint8Array, oneBuffer: boolean) {
     this.b = b;
     this.d = new DataView(b.buffer, b.byteOffset, b.byteLength);
     this.oneBuffer = oneBuffer;
-    this.next = () => this.value();
   }
 
   private u32(): number {
@@ -1062,11 +1118,11 @@ class Reader {
 
   /** an object of a shape: by its constructor once the shape is common, else key by key as tag 7 makes one */
   private shaped(shape: Shape): Record<string, unknown> {
-    if (shape.make) return shape.make(this.next);
+    if (shape.make) return shape.make(this);
     if (shape.make === null && ++shape.uses >= COMPILE_AFTER) {
       shape.make = factoryOf(shape.keys);
       if (FACTORIES.size < MAX_FACTORIES) FACTORIES.set(shape.sig, shape.make);
-      if (shape.make) return shape.make(this.next);
+      if (shape.make) return shape.make(this);
     }
     const o: Record<string, unknown> = {};
     for (const k of shape.keys) {

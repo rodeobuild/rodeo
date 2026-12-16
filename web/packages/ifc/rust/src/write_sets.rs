@@ -5,7 +5,7 @@
 
 use crate::fx::HashSet;
 
-use rodeo_codecs::step21::step_string;
+use crate::write::{push_step, step_string};
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
@@ -226,38 +226,49 @@ impl<'a> Writer<'a> {
     pub fn property_sets(&mut self, object_id: &str, element: &str) -> Result<(), String> {
         let records = arr(self.records_of(object_id)?);
         for record in records {
-            let name = name_text(record.get("name"))?;
+            let name: &str = match record.get("name") {
+                Value::Str(s) => s,
+                Value::Str16(_) => return Err(to_typescript("a name with a lone surrogate")),
+                _ => "",
+            };
             let fields = arr(record.get("fields"));
             let has_global = fields.iter().any(|f| f.get("name").as_str() == Some("GlobalId"));
             if (name == "IFC" || name == "IFC whole") && has_global {
                 continue;
             }
-            if is_vw_name(&name) {
+            if is_vw_name(name) {
                 continue;
             }
-            let mut props: Vec<String> = Vec::new();
-            let mut named: HashSet<String> = HashSet::default();
+            let mut props: Vec<String> = Vec::with_capacity(fields.len());
+            // the names written so far, borrowed from the record (a name is left out once it has been written)
+            let mut named: HashSet<&str> = HashSet::with_capacity_and_hasher(fields.len(), Default::default());
             for f in fields {
-                let fname = name_text(f.get("name"))?;
-                if fname.is_empty() || named.contains(&fname) {
+                let fname: &str = match f.get("name") {
+                    Value::Str(s) => s,
+                    Value::Str16(_) => return Err(to_typescript("a name with a lone surrogate")),
+                    _ => "",
+                };
+                if fname.is_empty() || named.contains(fname) {
                     continue;
                 }
-                let field = field_in(f);
-                let value = if_value(field.kind.as_deref(), &field.value)?;
-                let quoted = step_string(&fname);
-                let mut line = String::with_capacity(quoted.len() + value.len() + 32);
-                line.push_str("IFCPROPERTYSINGLEVALUE(");
-                line.push_str(&quoted);
-                line.push_str(",$,");
-                line.push_str(&value);
-                line.push_str(",$)");
-                props.push(self.add(&line));
+                let value = if_value(f.get("kind").as_str(), f.get("value"))?;
+                let id = self.add_with(
+                    |line| {
+                        line.push_str("IFCPROPERTYSINGLEVALUE(");
+                        push_step(line, fname);
+                        line.push_str(",$,");
+                        line.push_str(&value);
+                        line.push_str(",$)");
+                    },
+                    fname.len() + value.len() + 32,
+                );
+                props.push(id);
                 named.insert(fname);
             }
             if props.is_empty() {
                 continue;
             }
-            let set_name = if name.is_empty() { "Record".to_string() } else { name };
+            let set_name = if name.is_empty() { "Record" } else { name };
             let g = self.guid_for(None)?;
             let root = self.root(&g);
             let set = self.add(&format!("IFCPROPERTYSET({root},{},$,({}))", step_string(&set_name), props.join(",")));

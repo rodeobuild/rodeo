@@ -10,7 +10,7 @@ use std::cmp::Ordering;
 use crate::fx::HashMap;
 use std::f64::consts::PI;
 
-use rodeo_codecs::step21::step_string;
+use crate::write::step_string;
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
