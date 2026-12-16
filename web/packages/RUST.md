@@ -354,6 +354,13 @@ import.meta.url)))`) and compares `wasm.strict(op, input)` with the TypeScript f
 
 A trap counts as a failure.
 
+Timing checks that time a fresh child process (fbxRecordsRoute.check.ts, ifcExportRoute.check.ts) write the child's
+bundle to `os.tmpdir()`. On macOS that is `/var/folders/...`, and there a fresh module's first call ran about 1.5 ms
+slower than the same bundle, with the same bytes, run from any other folder (2026-12-16: fbx's 100 × 100 raw grid
+3.5 ms from there against 2.1 ms elsewhere; the fbx row passed once the check ran with TMPDIR set to a folder outside
+it). The editor never loads a module from there, so run those checks with `TMPDIR` set to a scratch folder when
+reading their timings.
+
 ## Building and checking
 
 From `web/`, with rustup's toolchain (`~/.cargo/bin` first on the PATH; Homebrew's rustc has no WebAssembly target):
