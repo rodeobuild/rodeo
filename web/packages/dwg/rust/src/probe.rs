@@ -49,7 +49,7 @@ fn hv_value(v: &HV) -> Value {
 }
 
 fn vars_value(vars: &Vars) -> Value {
-    Value::Arr(vars.list.iter().map(|(k, v)| Value::Arr(vec![Value::Str(k.clone()), hv_value(v)])).collect())
+    Value::Arr(vars.list.iter().map(|(k, v)| Value::Arr(vec![Value::Str(k.to_string()), hv_value(v)])).collect())
 }
 
 fn code_of(bytes: &[u8]) -> String {

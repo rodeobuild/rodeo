@@ -6,6 +6,7 @@ use crate::bytes::{u32 as u32_at, R};
 use crate::file::File;
 use crate::header_items::HEADER_ITEMS;
 use rodeo_format::wasm::is_to_typescript;
+use std::borrow::Cow;
 use std::collections::HashMap;
 
 /// A header variable's value: a number, a text, or a point (read.ts's DwgHeaderValue).
@@ -17,11 +18,12 @@ pub enum HV {
     P3(f64, f64, f64),
 }
 
-/// A Map of header variables: keys in the order they were first set, a key set again keeps its place.
+/// A Map of header variables: keys in the order they were first set, a key set again keeps its place. A name the reader
+/// has as a static text (the header's item list) is kept without a copy; the list and the index share one key.
 #[derive(Clone, Debug, Default)]
 pub struct Vars {
-    pub list: Vec<(String, HV)>,
-    index: HashMap<String, usize, crate::records::FxBuild>,
+    pub list: Vec<(Cow<'static, str>, HV)>,
+    index: HashMap<Cow<'static, str>, usize, crate::records::FxBuild>,
 }
 
 impl Vars {
@@ -30,12 +32,13 @@ impl Vars {
         Vars { list: Vec::with_capacity(256), index: HashMap::with_capacity_and_hasher(256, Default::default()) }
     }
 
-    pub fn set(&mut self, name: &str, value: HV) {
-        if let Some(&i) = self.index.get(name) {
+    pub fn set<N: Into<Cow<'static, str>>>(&mut self, name: N, value: HV) {
+        let name = name.into();
+        if let Some(&i) = self.index.get(&*name) {
             self.list[i].1 = value;
         } else {
-            self.index.insert(name.to_string(), self.list.len());
-            self.list.push((name.to_string(), value));
+            self.index.insert(name.clone(), self.list.len());
+            self.list.push((name, value));
         }
     }
 
@@ -226,7 +229,7 @@ fn read_header(f: &File, sec: &[u8], out: &mut Header) -> R<()> {
     if late {
         if let Ok(hs) = r2007_header_handles(sec, Some(cpsn_type), v, data_size_at) {
             for (name, value) in hs.handles {
-                rd.out.variables.set(&name, HV::Num(value));
+                rd.out.variables.set(name, HV::Num(value));
             }
         }
     }

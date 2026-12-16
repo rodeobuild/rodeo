@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use rodeo_format::js;
 
-use crate::records::{BlockHeader, FMap};
+use crate::records::{BlockHeader, FMap, FxBuild};
 
 /// chainOf: the handles of a block's entities along their next links, from its first to its last (R13 to R2000, where the
 /// block header gives both ends). A link to an entity the reader does not hold stops the walk there.
@@ -19,7 +19,7 @@ pub fn chain_of(block: Option<&BlockHeader>, links: &FMap<f64>) -> Vec<f64> {
         return Vec::new();
     }
     let mut out = Vec::new();
-    let mut seen: HashSet<u64> = HashSet::new();
+    let mut seen: HashSet<u64, FxBuild> = HashSet::default();
     let mut cur = block.first;
     while cur != 0.0 && !seen.contains(&js::map_key(cur)) {
         seen.insert(js::map_key(cur));
@@ -45,18 +45,57 @@ pub fn block_order(handles: &[f64], block: Option<&BlockHeader>, links: &FMap<f6
     if owned.is_empty() {
         return (0..handles.len()).collect();
     }
-    let mut by_handle: HashMap<u64, Vec<usize>> = HashMap::new();
+    // a short list (most blocks hold a few entities) is searched in place: no table to make for it
+    if handles.len() <= 32 {
+        let keys: Vec<u64> = handles.iter().map(|&h| js::map_key(h)).collect();
+        let mut out: Vec<usize> = Vec::with_capacity(handles.len());
+        let mut seen: Vec<u64> = Vec::new();
+        for handle in owned {
+            let key = js::map_key(handle);
+            if keys.contains(&key) && !seen.contains(&key) {
+                seen.push(key);
+                for (i, &k) in keys.iter().enumerate() {
+                    if k == key {
+                        out.push(i);
+                    }
+                }
+            }
+        }
+        for (i, &k) in keys.iter().enumerate() {
+            if !seen.contains(&k) {
+                out.push(i);
+            }
+        }
+        return out;
+    }
+    // the positions of each handle, in file order, as a chain through `next` (one table entry a handle, no Vec per handle)
+    const NONE: usize = usize::MAX;
+    let mut by_handle: HashMap<u64, (usize, usize), FxBuild> = HashMap::with_capacity_and_hasher(handles.len(), FxBuild::default());
+    let mut next: Vec<usize> = vec![NONE; handles.len()];
     for (i, &h) in handles.iter().enumerate() {
-        by_handle.entry(js::map_key(h)).or_default().push(i);
+        let key = js::map_key(h);
+        match by_handle.get_mut(&key) {
+            Some((_, tail)) => {
+                next[*tail] = i;
+                *tail = i;
+            }
+            None => {
+                by_handle.insert(key, (i, i));
+            }
+        }
     }
     let mut out: Vec<usize> = Vec::with_capacity(handles.len());
-    let mut seen: HashSet<u64> = HashSet::new();
+    let mut seen: HashSet<u64, FxBuild> = HashSet::default();
     for handle in owned {
         let key = js::map_key(handle);
-        if let Some(rs) = by_handle.get(&key) {
+        if let Some(&(head, _)) = by_handle.get(&key) {
             if !seen.contains(&key) {
                 seen.insert(key);
-                out.extend(rs.iter().copied());
+                let mut i = head;
+                while i != NONE {
+                    out.push(i);
+                    i = next[i];
+                }
             }
         }
     }
