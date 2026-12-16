@@ -1488,6 +1488,8 @@ pub fn drawing_flat(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>) ->
 
 fn drawing_in(s: &Source, sources: &Sources, images: &Ordered<Vec<u8>>, flat: bool) -> Result<Value, String> {
     let mut w = Walk::new(&s.blocks, &s.tables, s.insunits, &s.xrefs, sources, images, Some(&s.materials));
+    // each top-level entity makes at least one entity, unless it is skipped: presize the list for them
+    w.entities.reserve(s.entities.len());
     let place = Place { m: IDENTITY, m3: IDENTITY3, layer: None, prefix: String::new(), depth: 0.0, by_block: plain(), paper: false };
     read_entries(&s.entities, &mut w, &place)?;
     let mm_per_unit = unit_mm(s.insunits);
