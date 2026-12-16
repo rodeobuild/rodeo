@@ -10,7 +10,7 @@ use rodeo_format::{js, Obj, Value};
 use crate::attributes::read_attributes;
 use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
-use crate::objects::{objects_in_file, wanted_of as objects_wanted_of, Objects};
+use crate::objects::{objects_in_file, wanted_of as objects_wanted_of, Gathered, Objects};
 use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
@@ -733,6 +733,21 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, wh
     // the classes to gather: the TypeScript's readArchicad set, as its readObjects takes it (every class when none is sent)
     let wanted = objects_wanted_of(input.get("wanted"));
     let gathered = objects_in_file(file, wanted.as_ref())?;
+    walls_from_gathered(input, gathered, stop, drafting, whole)
+}
+
+/// Operation 464 (the whole model) with its input owned: the file's bytes are taken out of the input and dropped once the
+/// classes are gathered (the gathered objects are copies of them), so the stages after the gather do not hold them too.
+pub(crate) fn whole_from_file(mut input: Value) -> Result<Value, String> {
+    let file = take_field(&mut input, "file");
+    let wanted = objects_wanted_of(input.get("wanted"));
+    let gathered = objects_in_file(file.as_bytes().ok_or("the file is not bytes")?, wanted.as_ref())?;
+    drop(file);
+    walls_from_gathered(&input, gathered, 9, true, true)
+}
+
+/// The chain after the classes are gathered (`stop` 1 answers their count).
+fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: bool, whole: bool) -> Result<Value, String> {
     if stop == 1 {
         return Ok(Value::Num(gathered.classes.iter().map(|(_, list)| list.len() as f64).sum()));
     }

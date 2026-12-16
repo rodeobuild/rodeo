@@ -47,10 +47,10 @@ fn units(s: &str) -> Units {
 fn json_into(v: &Tree, out: &mut Units) -> bool {
     match v {
         Tree::Undefined => return false,
-        Tree::Null => out.extend(units("null")),
-        Tree::Bool(b) => out.extend(units(if *b { "true" } else { "false" })),
+        Tree::Null => push_ascii(out, "null"),
+        Tree::Bool(b) => push_ascii(out, if *b { "true" } else { "false" }),
         Tree::Num(x) => json_num(*x, out),
-        Tree::Str(s) => json_quote(&s.encode_utf16().collect::<Units>(), out),
+        Tree::Str(s) => json_quote_str(s, out),
         Tree::Str16(u) => json_quote(u, out),
         Tree::Nums(n) => {
             out.push(b'[' as u16);
@@ -69,7 +69,7 @@ fn json_into(v: &Tree, out: &mut Units) -> bool {
                     out.push(b',' as u16);
                 }
                 if !json_into(x, out) {
-                    out.extend(units("null"));
+                    push_ascii(out, "null");
                 }
             }
             out.push(b']' as u16);
@@ -85,7 +85,7 @@ fn json_into(v: &Tree, out: &mut Units) -> bool {
                     out.push(b',' as u16);
                 }
                 first = false;
-                json_quote(&k.as_str().encode_utf16().collect::<Units>(), out);
+                json_quote_str(k.as_str(), out);
                 out.push(b':' as u16);
                 json_into(x, out);
             }
@@ -99,11 +99,57 @@ fn json_into(v: &Tree, out: &mut Units) -> bool {
 /// A number as JSON.stringify writes it (null when it is not finite). The run keys are this same text: the RunOf check
 /// compares them with the TypeScript's.
 fn json_num(x: f64, out: &mut Units) {
-    if x.is_finite() {
-        out.extend(js::num_to_string(x).encode_utf16());
+    if !x.is_finite() {
+        push_ascii(out, "null");
+    } else if x.fract() == 0.0 && x.abs() < 1e15 {
+        // an integer below 1e15 is exact in a double and JavaScript writes its digits as they are (-0 as 0): no String made
+        let mut n = x as i64;
+        if n == 0 {
+            out.push(b'0' as u16);
+            return;
+        }
+        if n < 0 {
+            out.push(b'-' as u16);
+            n = -n;
+        }
+        let mut digits = [0u8; 16];
+        let mut i = digits.len();
+        while n > 0 {
+            i -= 1;
+            digits[i] = b'0' + (n % 10) as u8;
+            n /= 10;
+        }
+        out.extend(digits[i..].iter().map(|&c| c as u16));
     } else {
-        out.extend(units("null"));
+        // num_to_string's text is ASCII
+        out.extend(js::num_to_string(x).bytes().map(|c| c as u16));
     }
+}
+
+/// An ASCII text written into `out` as units (no String or Vec made for it).
+#[inline]
+fn push_ascii(out: &mut Units, s: &str) {
+    out.extend(s.bytes().map(|c| c as u16));
+}
+
+/// A string as JSON.stringify writes it, straight from its UTF-16 units (json_quote's text): a Rust string has no unpaired
+/// surrogate, so each surrogate is one half of a pair, which json_quote writes as it is.
+fn json_quote_str(s: &str, out: &mut Units) {
+    out.push(b'"' as u16);
+    for c in s.encode_utf16() {
+        match c {
+            0x22 => push_ascii(out, "\\\""),
+            0x5c => push_ascii(out, "\\\\"),
+            8 => push_ascii(out, "\\b"),
+            12 => push_ascii(out, "\\f"),
+            10 => push_ascii(out, "\\n"),
+            13 => push_ascii(out, "\\r"),
+            9 => push_ascii(out, "\\t"),
+            0..=0x1f => out.extend(format!("\\u{:04x}", c).encode_utf16()),
+            _ => out.push(c),
+        }
+    }
+    out.push(b'"' as u16);
 }
 
 /// A string as JSON.stringify writes it: quoted, with the escapes JSON takes, and an unpaired surrogate as \udxxx (the same
@@ -138,9 +184,10 @@ fn json_quote(s: &[u16], out: &mut Units) {
 
 /// JSON.stringify(v) as units ("undefined" where it gives undefined, as a template literal writes it).
 fn json_text(v: &Tree) -> Units {
-    let mut out = Vec::new();
+    // a placed part's parameters are about 8 KB of text: one allocation for them, not a doubling growth
+    let mut out = Vec::with_capacity(8192);
     if !json_into(v, &mut out) {
-        out.extend(units("undefined"));
+        push_ascii(&mut out, "undefined");
     }
     out
 }
@@ -183,8 +230,12 @@ pub fn object_key(o: &Tree) -> Option<Units> {
         return None;
     }
     let mut key = units_of(lib.get("fileName"));
-    key.extend(units("|"));
-    key.extend(json_text(o.get("params")));
+    key.push(b'|' as u16);
+    // the parameters' text is written straight into the key (json_text's, with its "undefined" for none)
+    key.reserve(8192);
+    if !json_into(o.get("params"), &mut key) {
+        push_ascii(&mut key, "undefined");
+    }
     Some(key)
 }
 

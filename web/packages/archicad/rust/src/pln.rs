@@ -181,18 +181,20 @@ fn rd32(b: &[u8], o: i64) -> u32 {
 /// steps are copied in one go; the rest, and any overlapping match, are copies of at most `dist` bytes.
 #[inline]
 fn copy_match(out: &mut [u8], from: usize, d: usize, len: usize) {
-    let dist = d - from;
     let mut i = 0;
-    if dist >= 16 {
+    if d - from >= 16 {
+        // the source of a 16-byte step never reaches its destination (the distance is 16 or more), so the step is the
+        // same as the byte loop: loaded whole, then stored (no memmove call per step)
         while i + 16 <= len {
-            out.copy_within(from + i..from + i + 16, d + i);
+            let step: [u8; 16] = out[from + i..from + i + 16].try_into().unwrap_or([0; 16]);
+            out[d + i..d + i + 16].copy_from_slice(&step);
             i += 16;
         }
     }
+    // the rest, byte by byte in QuickLZ's order (a source that overlaps what is being written repeats it)
     while i < len {
-        let n = (len - i).min(dist);
-        out.copy_within(from + i..from + i + n, d + i);
-        i += n;
+        out[d + i] = out[from + i];
+        i += 1;
     }
 }
 
