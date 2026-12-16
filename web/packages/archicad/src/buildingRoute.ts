@@ -4,13 +4,14 @@
 // answering what archicadBuilding makes, the same to the bit (archicadBuildingRouteWasm.check.ts). It is routed only where it
 // beats the TypeScript (readArchicad, then archicadBuilding, with the module's readers and runs), on the first call and warm:
 //
-// - files from ROUTE_MIN_BYTES to ROUTE_MAX_BYTES (the table is in docs/formats/pln.md, Next 18). Every public sample up to
-//   124 MB is answered by the module, the same model, and its first call is faster on all of them (8 to 26%), but warm it is
-//   level with the TypeScript on the 12 to 15 MB projects (DEMO, test_26 to test_28: 3 to 5% either way from run to run), so
-//   those, and anything that small, stay TypeScript; Pavilion_Final.pla (124 MB) is 26% faster on its first call and 17% warm.
-//   The three public samples past ROUTE_MAX_BYTES (144 to 287 MB) are handed back to the TypeScript after 0.5 to 1 s of the
-//   module's work (a hotlinked module's openings), which that whole time is lost; the big projects, where those are common, go
-//   to the TypeScript at once. The whole file is also held in memory to be sent, which the ranged read (readArchicad) never does.
+// - files up to ROUTE_MAX_BYTES (the table is in docs/formats/pln.md, Next 18). Every public sample up to 124 MB is answered by
+//   the module, the same model. Paired fresh-process timings (2026-12-16, load about 11, best of 5 a side): on the five public
+//   8 to 15 MB projects the module wins its first call (82 to 160 against 95 to 183 ms) and its warm call (35 to 97 against 48
+//   to 97 ms; DEMO ties warm), so ROUTE_MIN_BYTES is 0. No public Archicad file is under 1 MB to test smaller files.
+//   Pavilion_Final.pla (124 MB) is 26% faster on its first call and 17% warm. ger30.pln (233 MB) is slower routed (Next 18:
+//   its structure and library-part readers cost more than the TypeScript's), so the cap stays at 128 MB. The public samples past it
+//   (aut30, ger30, ac28jp: 144 to 287 MB) are answered by the module the same, but are not routed.
+//   The whole file is also held in memory to be sent, which the ranged read (readArchicad) never does.
 // - not a file whose packed library holds a picture an image fill or a surface's texture shows, when the program decodes
 //   pictures (`pictures`: the editor's canvas, archicadPictures.ts): the module hands such a file back after reading its
 //   attributes. Without pictures decoded (Node, the checks, the command line) the fills keep their background colours and the
@@ -26,8 +27,8 @@ import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
 import { ARCHICAD_CLASSES } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
-/** Files of fewer bytes than this are read in TypeScript (see above): twice the largest public project that is level warm. */
-export const ROUTE_MIN_BYTES = 32 * 1024 * 1024;
+/** Files of fewer bytes than this are read in TypeScript (see above). 0: the module wins on every public project it is timed on. */
+export const ROUTE_MIN_BYTES = 0;
 /** Files past this many bytes are read in TypeScript (see above). */
 export const ROUTE_MAX_BYTES = 128 * 1024 * 1024;
 
