@@ -770,7 +770,7 @@ pub fn dxf_source(pairs: &[Pair], sections: &[(String, Range<usize>)]) -> Result
     let drawn = with_acis(drawn, &acds);
     let drawn = with_clips(drawn, &objects);
     let drawn = with_mline_styles(drawn, &objects);
-    let entities = crate::leader::leaders_named(&drawn, &tables_list);
+    let entities = crate::leader::leaders_named(drawn, &tables_list);
     Ok(Source {
         entities,
         blocks,

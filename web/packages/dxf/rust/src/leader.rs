@@ -86,7 +86,7 @@ pub fn leader_groups(e: &Entry) -> Leaders {
 }
 
 /// read.ts's leadersNamed: the MULTILEADERs with their blocks named the way a DWG reader names them (see read.ts).
-pub fn leaders_named(entities: &[Entry], tables: &[Entry]) -> Vec<Entry> {
+pub fn leaders_named(entities: Vec<Entry>, tables: &[Entry]) -> Vec<Entry> {
     let mut names: HashMap<String, String> = HashMap::new();
     for r in tables {
         let handle = js::trim(&text_at(r, 5.0)).to_uppercase();
@@ -96,20 +96,21 @@ pub fn leaders_named(entities: &[Entry], tables: &[Entry]) -> Vec<Entry> {
         }
     }
     let name_of = |handle: &str| -> String { names.get(&js::trim(handle).to_uppercase()).cloned().unwrap_or_default() };
+    // Each entity is moved through: only a multileader is rebuilt, and the others are handed back as they are.
     entities
-        .iter()
+        .into_iter()
         .map(|e| {
             if e.kind != "MULTILEADER" {
-                return e.clone();
+                return e;
             }
-            let context = leader_groups(e).context;
+            let context = leader_groups(&e).context;
             let name = name_of(&text_at(&context, 341.0));
             let mut pairs = leader_arrows(&e.pairs, |h| name_of(h));
             if !name.is_empty() && num_of(&context, 296.0, 0.0) == 1.0 {
                 pairs.push(Pair { code: 2.0, value: PairValue::Text((name).into()) });
             }
             // read.ts's { ...e, pairs }: the entity keeps what the source's steps added (its ACIS data, clip, style)
-            Entry { kind: e.kind.clone(), pairs, extra: e.extra.clone() }
+            Entry { kind: e.kind, pairs, extra: e.extra }
         })
         .collect()
 }
@@ -817,7 +818,7 @@ pub fn call(op: u32, args: &Value) -> Result<Value, String> {
         56 => {
             let entities: Vec<Entry> = arr(input.get("entities"), "entities")?.iter().map(entry_of).collect::<Result<_, _>>()?;
             let tables: Vec<Entry> = arr(input.get("tables"), "tables")?.iter().map(entry_of).collect::<Result<_, _>>()?;
-            Ok(Value::Arr(leaders_named(&entities, &tables).iter().map(entry_value).collect()))
+            Ok(Value::Arr(leaders_named(entities, &tables).iter().map(entry_value).collect()))
         }
         // dxfPlacements({scale, entities: [{type, layer, style, shape}]})
         57 => {
