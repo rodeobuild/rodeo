@@ -381,30 +381,54 @@ pub fn member_box(a: V3, b: V3, width: f64, depth: f64, turn: f64) -> Vec<Vec<f6
 
 /// memberSection(from, to, outline, holes, turn): a member of any section along from → to.
 pub fn member_section(from: V3, to: V3, outline: &[P], holes: &[Vec<P>], turn: f64) -> Vec<Vec<f64>> {
+    let (xyz, starts) = member_section_flat(from, to, outline, holes, turn);
+    (0..starts.len())
+        .map(|i| {
+            let end = starts.get(i + 1).map_or(xyz.len(), |&e| e as usize);
+            xyz[starts[i] as usize..end].to_vec()
+        })
+        .collect()
+}
+
+/// memberSection as flat faces: the xyz of every face in one list, and each face's first index into it (no final entry).
+/// Same numbers, in the same order, as member_section's faces.
+pub fn member_section_flat(from: V3, to: V3, outline: &[P], holes: &[Vec<P>], turn: f64) -> (Vec<f64>, Vec<u32>) {
+    let mut xyz: Vec<f64> = Vec::new();
+    let mut starts: Vec<u32> = Vec::new();
+    member_section_into(from, to, outline, holes, turn, &mut xyz, &mut starts);
+    (xyz, starts)
+}
+
+/// The faces of memberSection appended to `xyz` (their coordinates) and `starts` (each face's first index).
+pub fn member_section_into(from: V3, to: V3, outline: &[P], holes: &[Vec<P>], turn: f64, xyz: &mut Vec<f64>, starts: &mut Vec<u32>) {
     let (_, side0, up0) = member_frame(from, to);
     let (side, up) = turned(side0, up0, turn);
     let along = sub(to, from);
-    let at = |q: P, end: f64| -> Vec<f64> {
-        let v = add3(add3(add3(from, scale(along, end)), scale(side, q.x)), scale(up, q.y));
-        v.to_vec()
-    };
-    let Some((rings, starts, pts, flat)) = rings_of(outline, holes) else { return Vec::new() };
-    let mut faces: Vec<Vec<f64>> = Vec::new();
-    let tri = earcut(&flat, &starts, 2);
+    let at = |q: P, end: f64| -> V3 { add3(add3(add3(from, scale(along, end)), scale(side, q.x)), scale(up, q.y)) };
+    let Some((rings, tri_starts, pts, flat)) = rings_of(outline, holes) else { return };
+    let tri = earcut(&flat, &tri_starts, 2);
     let mut i = 0;
     while i < tri.len() {
         let (a, b, d) = (pts[tri[i]], pts[tri[i + 1]], pts[tri[i + 2]]);
-        faces.push([at(a, 1.0), at(b, 1.0), at(d, 1.0)].concat());
-        faces.push([at(a, 0.0), at(d, 0.0), at(b, 0.0)].concat());
+        starts.push(xyz.len() as u32);
+        for p in [at(a, 1.0), at(b, 1.0), at(d, 1.0)] {
+            xyz.extend_from_slice(&p);
+        }
+        starts.push(xyz.len() as u32);
+        for p in [at(a, 0.0), at(d, 0.0), at(b, 0.0)] {
+            xyz.extend_from_slice(&p);
+        }
         i += 3;
     }
     for r in &rings {
         for k in 0..r.len() {
             let (a, b) = (r[k], r[(k + 1) % r.len()]);
-            faces.push([at(a, 0.0), at(b, 0.0), at(b, 1.0), at(a, 1.0)].concat());
+            starts.push(xyz.len() as u32);
+            for p in [at(a, 0.0), at(b, 0.0), at(b, 1.0), at(a, 1.0)] {
+                xyz.extend_from_slice(&p);
+            }
         }
     }
-    faces
 }
 
 /// memberCylinder(a, b, diameter, sides): a round member whose axis runs from a to b, as a prism of `sides` sides.

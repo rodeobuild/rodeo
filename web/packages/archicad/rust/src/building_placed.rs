@@ -58,7 +58,7 @@ pub struct Sources<'a> {
 /// it draws no bodies (the panel is then drawn plainly).
 pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own: &Value, corners: Option<&[[f64; 3]]>, seg: &Value, storey: &Value) -> R<Option<Value>> {
     let Some(corners) = corners else { return Ok(None) };
-    let run = runs.run_of(&part_in(&record_of(own, false)), object_key(own)).map_err(|_| to_typescript("a curtain wall panel's run is handed to the TypeScript"))?;
+    let run = runs.run_of_with(object_key(own), || part_in(&record_of(own, false))).map_err(|_| to_typescript("a curtain wall panel's run is handed to the TypeScript"))?;
     let Some(run) = run else { return Ok(None) };
     if run.via == "builtin" || !truthy(seg) {
         return Ok(None);

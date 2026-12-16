@@ -87,32 +87,31 @@ fn railing_part_stale(o: &Tree) -> bool {
     words.iter().any(|w| kind.contains(w)) && !kind.contains("curtain") && !kind.contains("stair") && matches!(z, Some(z) if z != 0.0 && !z.is_nan())
 }
 
-/// Whether post_structure's fix-ups would change the library parts (the same tests as their own early returns): when not, the
-/// frame stages can read the parts as they are, with no copy.
-fn lib_parts_need_fixes(lp: &Tree) -> bool {
-    arr(lp.get("objects")).iter().any(railing_part_stale) || arr(lp.get("doors")).iter().chain(arr(lp.get("windows"))).any(|o| o.get("sillFrom").as_str() == Some("wall"))
-}
-
 /// The structure the frame stages (beams, stairs, railings) read: post_structure's structure, from the library parts as they are
 /// (borrowed; copied only where a fix-up changes them). The callers that need the parts after the frame stages keep their own.
 pub fn frame_structure_of(attributes: &Tree, construction: &Tree, structure_raw: &Tree, lp: &Tree) -> Tree {
     let placed = place_attached_nodes(structure_raw, construction.get("slabs"), construction.get("walls"));
-    let fixed = if lib_parts_need_fixes(lp) { Some(openings_above_their_story(railing_parts_on_their_line(lp.clone()), construction, attributes)) } else { None };
-    let parts = fixed.as_ref().unwrap_or(lp).get("objects");
+    // the frame stages read only the library parts' objects: the openings' sills (openings_above_their_story) change doors and
+    // windows alone, so they are not built here, and the objects are copied only when a railing part's fix-up changes them
+    let fixed_objects: Option<Tree> = if arr(lp.get("objects")).iter().any(railing_part_stale) {
+        let mut t = Tree::Obj(Vec::new());
+        set_field(&mut t, "objects", Tree::Arr(railing_fixed_objects(lp)));
+        Some(t)
+    } else {
+        None
+    };
+    let parts = fixed_objects.as_ref().unwrap_or(lp).get("objects");
     with_railing_node_points(&with_walk_steps(&with_flight_steps(&placed, parts), parts), parts)
 }
 
 /// readArchicad's railingPartsOnTheirLine (read.ts): a railing's part whose owner is a railing, post, panel, baluster,
 /// connection or finish (not a curtain wall or stair) and that stands above zero is set at zero.
-pub fn railing_parts_on_their_line(lp: Tree) -> Tree {
-    let stale = railing_part_stale;
-    if !arr(lp.get("objects")).iter().any(stale) {
-        return lp;
-    }
-    let objects: Vec<Tree> = arr(lp.get("objects"))
+/// The library parts' objects with each railing part that stands above or below zero set at zero (see railing_parts_on_their_line).
+fn railing_fixed_objects(lp: &Tree) -> Vec<Tree> {
+    arr(lp.get("objects"))
         .iter()
         .map(|o| {
-            if !stale(o) {
+            if !railing_part_stale(o) {
                 return o.clone();
             }
             // {...o.position, z: 0}: the position's fields in their order, z set at its slot
@@ -122,7 +121,14 @@ pub fn railing_parts_on_their_line(lp: Tree) -> Tree {
             set_field(&mut out, "position", pos);
             out
         })
-        .collect();
+        .collect()
+}
+
+pub fn railing_parts_on_their_line(lp: Tree) -> Tree {
+    if !arr(lp.get("objects")).iter().any(railing_part_stale) {
+        return lp;
+    }
+    let objects = railing_fixed_objects(&lp);
     let mut out = lp;
     set_field(&mut out, "objects", Tree::Arr(objects));
     out

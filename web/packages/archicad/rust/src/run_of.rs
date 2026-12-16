@@ -146,6 +146,16 @@ impl<'l, 'a> RunOf<'l, 'a> {
 
     /// runOf(part, key): Ok(None) for null; Err where the run must be made in the TypeScript (the module's hand-over).
     pub fn run_of(&mut self, part: &crate::gdl_host::PartIn, key: Option<Units>) -> Result<Option<Rc<PartRun>>, Hand> {
+        self.run_keyed(key, |lib| run_part(lib, part))
+    }
+
+    /// run_of with the part made only when the run is not cached (the part's record is not built for a cached key). Same
+    /// answers as run_of with `make()`.
+    pub fn run_of_with(&mut self, key: Option<Units>, make: impl FnOnce() -> crate::gdl_host::PartIn) -> Result<Option<Rc<PartRun>>, Hand> {
+        self.run_keyed(key, |lib| run_part(lib, &make()))
+    }
+
+    fn run_keyed(&mut self, key: Option<Units>, make: impl FnOnce(&Library<'a>) -> Result<Option<PartRun>, Hand>) -> Result<Option<Rc<PartRun>>, Hand> {
         let Some(lib) = self.lib else { return Ok(None) };
         let mut key = key;
         if let Some(k) = &key {
@@ -158,7 +168,7 @@ impl<'l, 'a> RunOf<'l, 'a> {
                 return Ok(hit.clone());
             }
         }
-        let mut run = run_part(lib, part)?.map(Rc::new);
+        let mut run = make(lib)?.map(Rc::new);
         if let Some(r) = &run {
             if r.bodies.is_empty() && r.plan.is_empty() && !ran_clean(r) {
                 run = None;

@@ -159,6 +159,39 @@ impl KeyedMap {
     }
 }
 
+/// A KeyedMap whose values are borrowed from the input (no copy of each value): the same keys, the same order and the same
+/// answers as KeyedMap, for a Map the TypeScript builds from a list of objects.
+#[derive(Default)]
+pub(crate) struct KeyedRefs<'a> {
+    entries: Vec<(Value, &'a Value)>,
+    index: KeyIndex,
+}
+
+impl<'a> KeyedRefs<'a> {
+    pub(crate) fn set(&mut self, k: Value, v: &'a Value) {
+        let found = match idx_key(&k) {
+            Some(key) => self.index.0.get(&key).copied(),
+            None => self.entries.iter().position(|(kk, _)| key_eq(kk, &k)),
+        };
+        match found {
+            Some(i) => self.entries[i].1 = v,
+            None => {
+                if let Some(key) = idx_key(&k) {
+                    self.index.0.insert(key, self.entries.len());
+                }
+                self.entries.push((k, v));
+            }
+        }
+    }
+
+    pub(crate) fn get(&self, k: &Value) -> Option<&'a Value> {
+        match idx_key(k) {
+            Some(key) => self.index.0.get(&key).map(|&i| self.entries[i].1),
+            None => self.entries.iter().find(|(kk, _)| key_eq(kk, k)).map(|(_, v)| *v),
+        }
+    }
+}
+
 /// entries_get through the index built over the same entries (a key of another kind is scanned, as entries_get does).
 pub(crate) fn entries_get_at<'a>(entries: &'a [(Value, Value)], index: &KeyIndex, k: &Value) -> Option<&'a Value> {
     match idx_key(k) {
