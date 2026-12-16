@@ -21,7 +21,7 @@ import { openVwx, vwx, type MeshNode } from "@rodeo.build/vwx";
 import { writeFileSync } from "node:fs";
 import type { MeshModel } from "@rodeo.build/vwx/types";
 import { flatOf } from "@rodeo.build/vwx/scene3d";
-import { NO_WASM } from "@rodeo.build/format";
+import { NO_WASM, flatFaces, type FlatFaces } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { exportSkp, ROUTE_2017, routes, SKP_VERSIONS, type SkpFile, type SkpVersion } from "./write.ts";
 import { inflateSync } from "fflate";
@@ -152,8 +152,8 @@ function meshNode(r: () => number, mut: Mut, tex: number | undefined, depth: num
       faces.push([cx + 5000, cy, 0, cx + 5000, cy, 0, cx + 5100, cy, 0, cx + 5000, cy, 0]);
     }
   }
-  const parts = [faces];
-  const node: { parts: number[][][]; attrs: { fillPattern: number; fillFore: number; fillBack: number; fillOpacity: number }[]; textures?: (number | undefined)[]; uvs?: number[][][]; groups?: MeshNode["groups"]; instances?: MeshNode["instances"]; lines?: MeshNode["lines"]; loci?: MeshNode["loci"] } = {
+  const parts = [flatFaces(faces)];
+  const node: { parts: FlatFaces[]; attrs: { fillPattern: number; fillFore: number; fillBack: number; fillOpacity: number }[]; textures?: (number | undefined)[]; uvs?: number[][][]; groups?: MeshNode["groups"]; instances?: MeshNode["instances"]; lines?: MeshNode["lines"]; loci?: MeshNode["loci"] } = {
     parts,
     attrs: [{ fillPattern: 1, fillFore: 1 + Math.floor(r() * 3), fillBack: 1, fillOpacity: r() < 0.3 ? 40 : 100 }],
   };
@@ -163,7 +163,7 @@ function meshNode(r: () => number, mut: Mut, tex: number | undefined, depth: num
   }
   if (depth > 0) {
     // a group of two of the faces, and in it an unnamed group of the rest (a group inside a group)
-    node.groups = [{ name: `Group${depth}`, parts: [[faces[0], faces[1]]], groups: [{ name: "", parts: [[faces[2]]] }] } as unknown as NonNullable<MeshNode["groups"]>[number]];
+    node.groups = [{ name: `Group${depth}`, parts: [flatFaces([faces[0], faces[1]])], groups: [{ name: "", parts: [flatFaces([faces[2]])] }] } as unknown as NonNullable<MeshNode["groups"]>[number]];
   }
   if (symbols > 0 && r() < 0.8) {
     const instances: NonNullable<MeshNode["instances"]>[number][] = [{ symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 500, 200, 0] }];
@@ -198,7 +198,7 @@ function drawing(seed: number, mut: Mut, scale = 1) {
   // the top's nodes place symbols only where there are symbols (the model's own), so they are made without
   const top = [meshNode(r, mut, brick, 2, 0), meshNode(r, mut === "cut" ? "none" : mut, undefined, 1, 0)];
   // the symbols, with a little triangle far off as the model's own top (a model needs a face or a line on the layer)
-  s.addMeshModel(layer, { symbols: symbols as unknown as MeshModel["symbols"], top: { parts: [[[90000, 0, 0, 90100, 0, 0, 90100, 100, 0]]], instances: [{ symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9000, 0] }, { symbol: 1, matrix: [-1, 0, 0, 0, 1, 0, 0, 0, 1, 12000, 9000, 0] }] } }, none);
+  s.addMeshModel(layer, { symbols: symbols as unknown as MeshModel["symbols"], top: { parts: [flatFaces([[90000, 0, 0, 90100, 0, 0, 90100, 100, 0]])], instances: [{ symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 9000, 0] }, { symbol: 1, matrix: [-1, 0, 0, 0, 1, 0, 0, 0, 1, 12000, 9000, 0] }] } }, none);
   for (const t of top) {
     s.addMeshModel(layer, { symbols: [], top: t } as unknown as MeshModel, walls);
   }

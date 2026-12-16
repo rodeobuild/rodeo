@@ -30,7 +30,7 @@ import type { MeshTree, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import { parseSkp } from "./read.ts";
 import { flatOf } from "@rodeo.build/vwx/scene3d";
 import { exportSkp, SKP_DEFAULT, SKP_VERSIONS, type SkpVersion } from "./write.ts";
-import { faceCount, facesOf, uvsOfPart } from "@rodeo.build/format";
+import { faceCount, facesOf, flatFaces, uvsOfPart } from "@rodeo.build/format";
 
 // the version written: SKP_VERSION picks one, else each in turn (the others in a run of their own, below)
 const version = (process.env.SKP_VERSION ?? SKP_DEFAULT) as SkpVersion;
@@ -124,10 +124,10 @@ const made = s.addMeshModel(
   layer,
   {
     symbols: [
-      { name: "Cube", content: { parts: [cube], attrs: [paint(red)] } },
-      { name: "Tile", content: { parts: [[[0, 0, 0, 300, 0, 0, 300, 150, 0, 0, 150, 0]]], textures: [brick], uvs: [[tileUvs]] } },
+      { name: "Cube", content: { parts: [flatFaces(cube)], attrs: [paint(red)] } },
+      { name: "Tile", content: { parts: [flatFaces([[0, 0, 0, 300, 0, 0, 300, 150, 0, 0, 150, 0]])], textures: [brick], uvs: [[tileUvs]] } },
       { name: "Pair", content: { instances: [{ symbol: 0, matrix: at(0, 0, 0) }, { symbol: 0, matrix: at(200, 0, 0), name: "Right", classIndex: walls }] } },
-      { name: "Stand", content: { groups: [{ name: "Leg", classIndex: walls, parts: [[[0, 0, 0, 50, 0, 0, 50, 0, 500, 0, 0, 500]]] }] } },
+      { name: "Stand", content: { groups: [{ name: "Leg", classIndex: walls, parts: [flatFaces([[0, 0, 0, 50, 0, 0, 50, 0, 500, 0, 0, 500]])] }] } },
     ],
     top: {
       instances: [
@@ -145,11 +145,11 @@ const made = s.addMeshModel(
         {
           name: "Shelf",
           classIndex: furniture,
-          parts: [[[0, -4000, 0, 400, -4000, 0, 400, -3600, 0, 0, -3600, 0]]],
-          groups: [{ name: "", parts: [[[0, -4000, 200, 400, -4000, 200, 400, -3600, 200, 0, -3600, 200]]], instances: [{ symbol: 0, matrix: at(600, -4000, 0) }] }],
+          parts: [flatFaces([[0, -4000, 0, 400, -4000, 0, 400, -3600, 0, 0, -3600, 0]])],
+          groups: [{ name: "", parts: [flatFaces([[0, -4000, 200, 400, -4000, 200, 400, -3600, 200, 0, -3600, 200]])], instances: [{ symbol: 0, matrix: at(600, -4000, 0) }] }],
         },
       ],
-      parts: [[[0, -1000, 0, 500, -1000, 0, 500, -1000, 500, 0, -1000, 500]]],
+      parts: [flatFaces([[0, -1000, 0, 500, -1000, 0, 500, -1000, 500, 0, -1000, 500]])],
       attrs: [paint(glass, 40)],
       lines: [{ points: [0, -2000, 0, 300, -2000, 0, 300, -2300, 100], closed: false }],
       loci: [{ at: [10, 20, 30], classIndex: furniture }],
@@ -466,7 +466,7 @@ if (dir) {
     const classes = new Map<string, number>();
     const classOf = (tag: string | undefined): number | undefined => (tag ? (classes.get(tag) ?? classes.set(tag, t.createClass(tag)).get(tag)) : undefined);
     const node = (n: MeshTreeNode): MeshNode => ({
-      parts: n.parts.map((q) => facesOf(q).map((f) => f.map((v) => v * IN))),
+      parts: n.parts.map((q) => ({ xyz: q.xyz.map((v) => v * IN), starts: q.starts })),
       classes: n.parts.map((q) => classOf(q.tag) ?? plain),
       lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * IN), closed: q.closed, classIndex: classOf(q.tag) ?? plain })),
       loci: [],

@@ -15,7 +15,7 @@ import { MAX_NESTED_SUBPATHS, type PdfPage } from "@rodeo.build/pdf/read";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { pageShapes } from "../import/pdfPage.ts";
 import { type MeshFile, type MeshTree, type MeshTreeNode, shapeOnLayer } from "@rodeo.build/vwx/meshFile";
-import { type MeshPart, treeFaces, treeLines, facesOf } from "@rodeo.build/format";
+import { type FlatFaces, type MeshPart, treeFaces, treeLines, faceCount } from "@rodeo.build/format";
 
 const MM_PER_PT = 25.4 / 72;
 /** Pen weights are in mils, a thousandth of an inch: per millimetre and per point. */
@@ -567,29 +567,22 @@ function stylesOf(s: EditSession, scale: number): Styles {
 /** The model of a flat file: its parts and 2D objects, each group's in one node, or a top node with the groups in it. Null when there is nothing to place. */
 function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp: boolean }, named: boolean, none: number, scale: number): { model: MeshModel; faces: number; twoD: number } | null {
   const { mm, yUp } = settings;
-  // y up turns into z up: (x, y, z) to (x, −z, y). Made from the flat corners straight into each face's array, with no
-  // array a face in between (facesOf's copy was held beside the mirror of it for every part at once).
-  const parts = model.parts.map((p) => {
-    const n = p.starts.length - 1;
-    const out = new Array<number[]>(n);
-    for (let i = 0; i < n; i++) {
-      const a = p.starts[i]!;
-      const b = p.starts[i + 1]!;
-      const f = new Array<number>(b - a);
-      for (let k = a; k < b; k += 3) {
-        const x = p.xyz[k]!;
-        const y = p.xyz[k + 1]!;
-        const z = p.xyz[k + 2]!;
-        f[k - a] = x * mm;
-        f[k - a + 1] = (yUp ? -z : y) * mm;
-        f[k - a + 2] = (yUp ? y : z) * mm;
-      }
-      out[i] = f;
+  // y up turns into z up: (x, y, z) to (x, −z, y), and each millimetre scale. One pass over each part's corners into a
+  // new xyz, its starts as the reader gave them: no array for a face (vwx's MeshNode holds each part flat).
+  const parts = model.parts.map((p): FlatFaces => {
+    const xyz = new Float64Array(p.xyz.length);
+    for (let k = 0; k + 2 < p.xyz.length; k += 3) {
+      const x = p.xyz[k]!;
+      const y = p.xyz[k + 1]!;
+      const z = p.xyz[k + 2]!;
+      xyz[k] = x * mm;
+      xyz[k + 1] = (yUp ? -z : y) * mm;
+      xyz[k + 2] = (yUp ? y : z) * mm;
     }
-    return out;
+    return { xyz, starts: p.starts };
   });
   const shapes = model.shapes ?? [];
-  const faces = parts.reduce((n, p) => n + p.length, 0);
+  const faces = parts.reduce((n, p) => n + faceCount(p), 0);
   if (faces === 0 && shapes.length === 0) return null;
 
   // parts and 2D objects by what holds them in the file (IFC storeys, USD prims, Rhino layers, SketchUp groups), in the file's order
@@ -600,7 +593,7 @@ function flatModel(s: EditSession, model: MeshFile, settings: { mm: number; yUp:
     return g;
   };
   parts.forEach((p, i) => {
-    if (p.length) groupOf(model.parts[i].group ?? "").parts.push(i);
+    if (faceCount(p)) groupOf(model.parts[i].group ?? "").parts.push(i);
   });
   shapes.forEach((sh, i) => groupOf(sh.group ?? "").shapes.push(i));
 
@@ -650,7 +643,7 @@ function treeModel(s: EditSession, model: MeshFile, tree: MeshTree, named: boole
   const styles = stylesOf(s, scale);
   // each container in millimetres, its tags as classes; a matrix's offset scales, its axes don't
   const node = (n: MeshTreeNode): MeshNode => ({
-    parts: n.parts.map((p) => facesOf(p).map((f) => f.map((v) => v * mm))),
+    parts: n.parts.map((p): FlatFaces => ({ xyz: p.xyz.map((v) => v * mm), starts: p.starts })),
     attrs: n.parts.map((p) => attrsOf(p)),
     classes: n.parts.map((p) => classOf(p.tag)),
     ...(nameParts ? { names: n.parts.map((p) => p.name) } : {}),

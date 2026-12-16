@@ -486,7 +486,7 @@ check(!!scened && scened.projection === "perspective" && near(scened.location[1]
   const guidesClass = session.createClass("Guides");
   const classOf = (tag: string | undefined): number => (tag === "Walls" ? wallsClass : tag === "Guides" ? guidesClass : none);
   const node = (n: MeshTreeNode): MeshNode => ({
-    parts: n.parts.map((q) => facesOf(q).map((f) => f.map((v) => v * 25.4))),
+    parts: n.parts.map((q) => ({ xyz: q.xyz.map((v) => v * 25.4), starts: q.starts })),
     classes: n.parts.map((q) => classOf(q.tag)),
     lines: (n.lines ?? []).map((q) => ({ points: q.points.map((v) => v * 25.4), closed: q.closed, classIndex: classOf(q.tag) })),
     loci: (n.points ?? []).map((q) => ({ at: q.at.map((v) => v * 25.4), classIndex: classOf(q.tag) })),
@@ -611,7 +611,7 @@ function png(w: number, h: number, alpha: boolean): Uint8Array {
   const info = session.doc.resources().find((r) => r.index === texture);
   check(info?.kind === "texture" && near(info.imageSize ?? 0, 16 * 25.4) && info.imagePixels?.width === 4 && info.imageMime === "image/png", `a blank drawing takes the image as a texture (${JSON.stringify(info && [info.kind, info.imageSize, info.imagePixels])})`);
   const node = (n: MeshTreeNode): MeshNode => ({
-    parts: n.parts.map((q) => facesOf(q).map((f) => f.map((v) => v * 25.4))),
+    parts: n.parts.map((q) => ({ xyz: q.xyz.map((v) => v * 25.4), starts: q.starts })),
     textures: n.parts.map((q) => (q.texture === 0 ? texture : undefined)),
     uvs: n.parts.map((q) => uvsOfPart(q)),
     groups: n.groups.map((g) => ({ ...node(g), name: g.name })),

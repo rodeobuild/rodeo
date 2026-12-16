@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { openVwx } from "./index.ts";
 import { blankDrawing } from "./blank.ts";
-import { setQuickPlacing, meshPieces, meshRecords } from "./edit.ts";
+import { setQuickPlacing, meshPieces, meshRecords, flatParts } from "./edit.ts";
 import { meshPlanThrough, meshShowsInPlan } from "./model.ts";
 import { flatFaces } from "@rodeo.build/format";
 import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
@@ -22,6 +22,14 @@ import { liftRecord } from "./encode.ts";
 import type { Rec } from "./records.ts";
 import type { EditSession, MeshModel, MeshNode, NewShape } from "./types.ts";
 import type { Model } from "./model.ts";
+
+// the owner the nested route is run for (meshBlock instantiates each part to its owner); the shell is the made-up one, passed in
+const OWNER = 0x5151n;
+/** The two methods of a Session the nested route is checked through (edit.ts meshBlock and instantiate, both private). */
+type NestedHost = {
+  meshBlock(shell: { head: Uint8Array; face: Uint8Array; term: Uint8Array }, cls: number, owner: bigint, parts: ReturnType<typeof flatParts>, attrs: undefined, elevation: number): { block: Uint8Array[] };
+  instantiate(t: Template, owner: bigint): Uint8Array[];
+};
 
 let failed = 0;
 let passed = 0;
@@ -225,6 +233,8 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
 {
   const shell = { head: new Uint8Array(0xd4).fill(3), face: new Uint8Array(0xce).fill(5), term: new Uint8Array(0x30).fill(9) };
   const like = new Uint8Array(0xd4).fill(7);
+  let flat = 0;
+  let nested = 0;
   for (let t = 0; t < 400; t++) {
     const r = rng(1000 + t);
     const faces = madeFaces(r, 1 + Math.floor(r() * 60), t % 3 ? 1 : 0.001);
@@ -241,11 +251,49 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
       liftRecord(t.recs[0], 40, dz);
       return t;
     })();
-    const got = plainMeshRecords(shell, 3, like, faces, meshPieces, dz);
-    const d = want && got ? differ(want.recs, got.recs) : want === got ? null : `${want ? "records" : "none"} against ${got ? "records" : "none"}`;
-    check(d === null && JSON.stringify(want?.parent) === JSON.stringify(got?.parent), `plainMeshRecords, made-up part ${t}: ${d}`);
+    if (plainFacesOk(faces)) {
+      const got = plainMeshRecords(shell, 3, like, flatFaces(faces), meshPieces, dz);
+      const d = want && got ? differ(want.recs, got.recs) : want === got ? null : `${want ? "records" : "none"} against ${got ? "records" : "none"}`;
+      check(d === null && JSON.stringify(want?.parent) === JSON.stringify(got?.parent), `plainMeshRecords, made-up part ${t}: ${d}`);
+      flat++;
+      continue;
+    }
+    // a part with a hole goes meshBlock's nested way: the real method, run on a fresh drawing, with the made-up shell
+    // (passed in, as its shell argument) and the same owner, elevation dz and seeded bytes as the reference below.
+    // The reference is meshPieces + meshRecords on each face's corners (meshBlock's `like` is shell.head's copy, no attrs),
+    // instantiated to the same owner and lifted by the same dz, as meshBlock does for the nested route.
+    const real = (() => {
+      // the pool of GUID bytes (edit.ts guidPool) empties too, so both sides draw the same bytes
+      setQuickPlacing(true);
+      seed = 0x2545f491;
+      mathSeed = 99;
+      const s = fresh() as unknown as NestedHost;
+      return s.meshBlock(shell, 3, OWNER, flatParts([faces]), undefined, dz).block;
+    })();
+    const reference = (() => {
+      const headLike = shell.head.slice();
+      const pieces: { like: Uint8Array; corners: number[] }[] = [];
+      for (const f of faces) {
+        if (f === undefined || f.length % 3 !== 0 || !f.every(Number.isFinite)) continue;
+        for (const corners of meshPieces([...f])) pieces.push({ like: headLike, corners });
+      }
+      if (!pieces.length) return [];
+      // the pool of GUID bytes (edit.ts guidPool) empties too, so both sides draw the same bytes
+      setQuickPlacing(true);
+      seed = 0x2545f491;
+      mathSeed = 99;
+      const s = fresh() as unknown as NestedHost;
+      const t2 = meshRecords(shell, 3, headLike, pieces);
+      const made = s.instantiate(t2, OWNER);
+      liftRecord(made[0], 40, dz);
+      return made;
+    })();
+    const d = differ(reference, real);
+    check(d === null, `nested route, made-up part ${t} (hole): ${d}`);
+    nested++;
   }
-  console.log("ok   plainMeshRecords against meshPieces + meshRecords: 400 made-up parts");
+  console.log(`ok   plainMeshRecords and the nested route against meshPieces + meshRecords: ${flat + nested} of 400 made-up parts (${flat} flat, ${nested} nested)`);
+  check(flat + nested === 400, `made-up parts compared: ${flat + nested} of 400`);
 }
 
 // ---- a whole call's plain parts in vwx.wasm (925) against plainMeshRecords part by part --------------------------------
@@ -268,7 +316,7 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
       const cls = 3 + (t % 4);
       if (!plainFacesOk(faces)) continue;
       list.push({ cls, like, ...flatFaces(faces) });
-      wants.push(plainMeshRecords(shell, cls, like, faces, meshPieces, dz));
+      wants.push(plainMeshRecords(shell, cls, like, flatFaces(faces), meshPieces, dz));
     }
     const got = plainMeshRecordsCall(shell, list, dz);
     if (!got) {
@@ -313,12 +361,12 @@ both("addMeshGroups", (s, layer) =>
 );
 both("addMeshSymbols and addMeshElements", (s, layer) => {
   const syms = s.addMeshSymbols([
-    { name: "Chair", parts: [madeFaces(r, 30), madeFaces(r, 12)] },
-    { name: "Table", parts: [madeFaces(r, 20)], attrs: [{ fillPattern: 1, fillFore: 5, fillBack: 5, fillOpacity: 100 }] },
+    { name: "Chair", parts: [flatFaces(madeFaces(r, 30)), flatFaces(madeFaces(r, 12))] },
+    { name: "Table", parts: [flatFaces(madeFaces(r, 20))], attrs: [{ fillPattern: 1, fillFore: 5, fillBack: 5, fillOpacity: 100 }] },
   ]);
   return s.addMeshElements(layer, [
-    { parts: [madeFaces(r, 50)] },
-    { parts: [madeFaces(r, 10), madeFaces(r, 11)] },
+    { parts: [flatFaces(madeFaces(r, 50))] },
+    { parts: [flatFaces(madeFaces(r, 10)), flatFaces(madeFaces(r, 11))] },
     { symbol: syms[0], matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 100, 200, 0] },
     { symbol: syms[1], matrix: [0, 1, 0, -1, 0, 0, 0, 0, 1, 5, 5, 5] },
   ]);
@@ -337,7 +385,7 @@ function madeModel(s: EditSession, faces: number, textured: number): MeshModel {
     const parts = Array.from({ length: 4 }, () => madeFaces(r, n));
     const uvs = parts.map((p, i) => (i < textured ? p.map((f) => f.flatMap((_, k) => (k % 3 === 2 ? [] : [r()]))) : undefined));
     return {
-      parts,
+      parts: parts.map((p) => flatFaces(p)),
       attrs: parts.map((_, i) => (i % 2 ? { fillPattern: 1, fillFore: 2 + i, fillBack: 2 + i, fillOpacity: 100 } : undefined)),
       classes: parts.map((_, i) => classes[i % 2]),
       names: parts.map((_, i) => (i === 1 ? "" : `mesh ${depth}`)),
@@ -352,8 +400,8 @@ function madeModel(s: EditSession, faces: number, textured: number): MeshModel {
   };
   return {
     symbols: [
-      { name: "Leg", content: { parts: [madeFaces(r, 8)] } },
-      { name: "Leg", content: { parts: [madeFaces(r, 5)], instances: [{ symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1] }] } },
+      { name: "Leg", content: { parts: [flatFaces(madeFaces(r, 8))] } },
+      { name: "Leg", content: { parts: [flatFaces(madeFaces(r, 5))], instances: [{ symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 1, 1, 1] }] } },
     ],
     top: node(0, faces),
   };
@@ -369,9 +417,9 @@ both("addMeshModel in a batch, after other changes", (s, layer) =>
     return made;
   }),
 );
-both("addMeshModel, nothing to place", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { parts: [[[0, 0, 0]]] } }));
-both("addMeshModel, a class it doesn't have", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { parts: [madeFaces(r, 3)], classes: [999] } }));
-both("addMeshModel, many small parts", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { groups: [{ name: "g", parts: Array.from({ length: 2000 }, () => madeFaces(r, 3)) }] } }));
+both("addMeshModel, nothing to place", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { parts: [flatFaces([[0, 0, 0]])] } }));
+both("addMeshModel, a class it doesn't have", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { parts: [flatFaces(madeFaces(r, 3))], classes: [999] } }));
+both("addMeshModel, many small parts", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { groups: [{ name: "g", parts: Array.from({ length: 2000 }, () => flatFaces(madeFaces(r, 3))) }] } }));
 both("addObjects, every kind", (s, layer) => {
   const shapes: NewShape[] = [];
   for (let i = 0; i < 500; i++) {
@@ -392,8 +440,8 @@ both("addObjects, every kind", (s, layer) => {
   return s.addObjects(layer, shapes, shapes.map((_, i) => (i % 3 ? undefined : c)), shapes.map((_, i) => (i % 2 ? { penFore: i % 9 } : undefined)));
 });
 both("addObjects, a kind it doesn't make", (s, layer) => s.addObjects(layer, [{ kind: "nothing" } as unknown as NewShape]));
-both("addMeshModel, 20,000 faces in 40 parts", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { parts: Array.from({ length: 40 }, () => madeFaces(r, 500, 10)) } }));
-if (big) both("addMeshModel, 100,000 faces in 1,000 parts", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { parts: Array.from({ length: 1000 }, () => madeFaces(r, 100, 10)) } }));
+both("addMeshModel, 20,000 faces in 40 parts", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { parts: Array.from({ length: 40 }, () => flatFaces(madeFaces(r, 500, 10))) } }));
+if (big) both("addMeshModel, 100,000 faces in 1,000 parts", (s, layer) => s.addMeshModel(layer, { symbols: [], top: { parts: Array.from({ length: 1000 }, () => flatFaces(madeFaces(r, 100, 10))) } }));
 
 // ---- the object index's plan lines --------------------------------------------------------------------------------
 const MESH = 40;

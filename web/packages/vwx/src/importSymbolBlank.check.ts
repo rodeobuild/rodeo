@@ -1,5 +1,6 @@
 // A drawing with no symbol of its own takes a symbol definition from another (Import Resources into a
 // new drawing). Run from web/: npx tsx packages/vwx/src/importSymbolBlank.check.ts
+import { flatFaces } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 
@@ -26,7 +27,7 @@ const m = openVwx(blankDrawing("mm"), "m.vwx");
 const ground = m.doc.layers()[0];
 const top = [0, 0, 500, 400, 0, 500, 400, 300, 500, 0, 300, 500];
 const made = m.addMeshModel(ground.id, {
-  symbols: [{ name: "Block", content: { parts: [[top]], attrs: [undefined], names: ["top"], groups: [], instances: [] } }],
+  symbols: [{ name: "Block", content: { parts: [flatFaces([top])], attrs: [undefined], names: ["top"], groups: [], instances: [] } }],
   top: { parts: [], groups: [], instances: [{ symbol: 0, matrix: [1, 0, 0, 0, 1, 0, 0, 0, 1, 0, 0, 0] }] },
 } as never);
 const def = m.doc.symbolDefs().find((d) => d.name === "Block");
