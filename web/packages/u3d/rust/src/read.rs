@@ -60,7 +60,15 @@ impl MeshFile {
             .parts
             .into_iter()
             .map(|p| {
-                let mut o = Obj::new().set("name", p.name.as_str()).set("faces", Value::from(p.faces));
+                // the faces flat: their corners one run (xyz), where each face starts in it beside it (starts, one more than the faces)
+                let mut xyz: Vec<f64> = Vec::with_capacity(p.faces.iter().map(|f| f.len()).sum());
+                let mut starts: Vec<u32> = Vec::with_capacity(p.faces.len() + 1);
+                for f in &p.faces {
+                    starts.push(xyz.len() as u32);
+                    xyz.extend_from_slice(f);
+                }
+                starts.push(xyz.len() as u32);
+                let mut o = Obj::new().set("name", p.name.as_str()).set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts));
                 if let Some(c) = p.color {
                     o = o.set("color", Obj::new().set("r", c[0]).set("g", c[1]).set("b", c[2]));
                 }

@@ -10,7 +10,7 @@
 // (a coordinate that is not a number, a list that is not a list, an object that is null), both readers take it as
 // absent, or as NaN, as this file says, never as JavaScript's coercion or a crash.
 
-import { treeTop, type MeshModel, type MeshLine, type MeshPart, facesOf, flatPart } from "@rodeo.build/format";
+import { treeTop, type MeshModel, type MeshLine, type MeshPart, FacesBuilder } from "@rodeo.build/format";
 import { BUILDING_LIKE, classByNormal, cleanRing, COLOUR, newell, type Ring, triangulate, unit } from "@rodeo.build/citygml";
 import { isCityJsonText } from "./info.ts";
 
@@ -93,7 +93,8 @@ interface Bucket {
   group: string;
   tag: string;
   color?: Rgb;
-  faces: number[][];
+  /** the triangles, built flat as they are added */
+  faces: FacesBuilder;
   extras?: unknown;
 }
 
@@ -385,8 +386,8 @@ export function readCityJson(text: string): CityJsonRead {
       if (semType !== undefined) countOf(stats.semanticKinds, wellFormed(semType), 1);
       stats.triangles += faces.length;
       const key = `${obj.top}\u0001${obj.own}\u0001${kind}\u0001${color ? `${color.r},${color.g},${color.b}` : ""}`;
-      const bucket = buckets.get(key) ?? { name: `${obj.own} ${kind}`, group: obj.top, tag: kind, ...(color ? { color } : {}), ...(obj.extras !== undefined ? { extras: obj.extras } : {}), faces: [] };
-      for (const f of faces) bucket.faces.push(f);
+      const bucket = buckets.get(key) ?? { name: `${obj.own} ${kind}`, group: obj.top, tag: kind, ...(color ? { color } : {}), ...(obj.extras !== undefined ? { extras: obj.extras } : {}), faces: new FacesBuilder() };
+      for (const f of faces) bucket.faces.add(f);
       buckets.set(key, bucket);
     });
   };
@@ -451,16 +452,14 @@ export function readCityJson(text: string): CityJsonRead {
   }
   stats.extensions = [...extensions].sort();
 
-  const parts: MeshPart[] = [...buckets.values()].map((b) =>
-    flatPart({
-      name: b.name,
-      faces: b.faces,
-      tag: b.tag,
-      group: b.group,
-      ...(b.color ? { color: b.color } : {}),
-      ...(b.extras !== undefined ? { extras: b.extras } : {}),
-    }),
-  );
+  const parts: MeshPart[] = [...buckets.values()].map((b) => ({
+    name: b.name,
+    ...b.faces.done(),
+    tag: b.tag,
+    group: b.group,
+    ...(b.color ? { color: b.color } : {}),
+    ...(b.extras !== undefined ? { extras: b.extras } : {}),
+  }));
   const objectCount = Object.values(stats.objectsByType).reduce((n, c) => n + c, 0);
   warnings.push(`read: ${objectCount.toLocaleString("en")} city object(s): ${Object.entries(stats.objectsByType).map(([k, n]) => `${n.toLocaleString("en")} ${k}`).join(", ") || "none"}`);
   const kinds = Object.entries(stats.surfacesByKind);
@@ -483,7 +482,7 @@ export function readCityJson(text: string): CityJsonRead {
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
   };
-  for (const p of parts) for (const f of facesOf(p)) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
+  for (const p of parts) for (let i = 0; i + 2 < p.xyz.length; i += 3) see(p.xyz[i], p.xyz[i + 1]);
   for (const l of lines) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of points) see(p.at[0], p.at[1]);
   if (minX !== Infinity) {

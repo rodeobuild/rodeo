@@ -1033,12 +1033,19 @@ fn lines_value(lines: &[[f64; 6]]) -> Value {
     Value::Arr(lines.iter().map(|l| Obj::new().set("points", number_list(l)).set("closed", false).into()).collect())
 }
 
-/// A part of a group, as MeshPart: its name, faces, colour, opacity and (when its group has attributes) its extras.
+/// A part of a group, as MeshPart: its name, its faces flat (xyz, and starts), colour, opacity and (when its group has attributes) its extras.
 fn part_value(p: &PartBuild, name: &str, extras: Option<Obj>) -> Obj {
-    let faces: Vec<Value> = p.faces.iter().map(|f| number_list(f)).collect();
+    let mut xyz: Vec<f64> = Vec::with_capacity(p.faces.len() * 9);
+    let mut starts: Vec<u32> = Vec::with_capacity(p.faces.len() + 1);
+    for (k, f) in p.faces.iter().enumerate() {
+        starts.push((9 * k) as u32);
+        xyz.extend_from_slice(f);
+    }
+    starts.push(xyz.len() as u32);
     Obj::new()
         .set("name", name)
-        .set("faces", Value::Arr(faces))
+        .set("xyz", Value::F64s(xyz))
+        .set("starts", Value::U32s(starts))
         .set("color", colour_obj(p.colour))
         .set_opt("opacity", p.opacity)
         .set_opt("extras", extras)

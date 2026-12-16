@@ -695,7 +695,8 @@ struct Bucket {
     tag: Text,
     color: Option<Rgb>,
     extras: Option<Value>,
-    faces: Vec<[f64; 9]>,
+    /// the triangles' corners, nine numbers a triangle
+    xyz: Vec<f64>,
 }
 
 /// An object being read: its group (the top-level one), its own name, its class, and its extras key.
@@ -897,13 +898,17 @@ fn emit_polygon<'a>(ctx: &mut Ctx<'a>, poly: &'a XmlNode, flip: bool, tag: &Opti
             name.push(b' ' as u16);
             name.extend(&kind);
             let extras = ctx.extras_of.get(&who.key).cloned();
-            ctx.buckets.push(Bucket { name, group: who.top.clone(), tag: kind.clone(), color, extras, faces: Vec::new() });
+            ctx.buckets.push(Bucket { name, group: who.top.clone(), tag: kind.clone(), color, extras, xyz: Vec::new() });
             let i = ctx.buckets.len() - 1;
             ctx.bucket_index.insert(key, i);
             i
         }
     };
-    ctx.buckets[idx].faces.extend(faces);
+    let xyz = &mut ctx.buckets[idx].xyz;
+    xyz.reserve(faces.len() * 9);
+    for f in &faces {
+        xyz.extend_from_slice(f);
+    }
 }
 
 /// Calls the visit for each polygon under `node`, following xlink:href references (resolved by gml:id) and flipping
@@ -1296,8 +1301,8 @@ pub fn parse_city_gml(text: &str) -> Result<Value, String> {
     }
 
     // The parts, grouped by the object that holds them (the top-level one for a nested part).
-    let parts: Vec<Part> = ctx.buckets.drain(..).map(|b| Part { name: b.name, faces: b.faces, tag: b.tag, group: b.group, color: b.color, extras: b.extras }).collect();
-    let face_count: usize = parts.iter().map(|p| p.faces.len()).sum();
+    let parts: Vec<Part> = ctx.buckets.drain(..).map(|b| Part { name: b.name, xyz: b.xyz, tag: b.tag, group: b.group, color: b.color, extras: b.extras }).collect();
+    let face_count: usize = parts.iter().map(|p| p.xyz.len() / 9).sum();
     warnings.push(format!("{} triangle(s) in {} part(s)", to_locale_en(face_count as f64, 3), parts.len()));
 
     // Where the model lies: the lower-left corner in metres, and the offset that would bring it to the origin.
@@ -1312,7 +1317,7 @@ pub fn parse_city_gml(text: &str) -> Result<Value, String> {
         max_y = js::max(max_y, y);
     };
     for p in &parts {
-        for f in &p.faces {
+        for f in p.xyz.chunks_exact(9) {
             see(f[0], f[1]);
             see(f[3], f[4]);
             see(f[6], f[7]);

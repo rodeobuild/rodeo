@@ -21,7 +21,7 @@ import type { NewShape } from "@rodeo.build/vwx/types";
 import type { MeshFile, MeshTreeGroup } from "@rodeo.build/vwx/meshFile";
 import type { MeshLine, MeshPart } from "@rodeo.build/format";
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
-import { facesOf, flatFaces } from "@rodeo.build/format";
+import { FacesBuilder } from "@rodeo.build/format";
 
 type Shapes = NonNullable<MeshFile["shapes"]>;
 
@@ -566,7 +566,7 @@ export function parseLandXml(text: string): MeshFile {
       const pt = pointOfText(p.text);
       if (pt && p.attrs.id !== undefined) own.set(p.attrs.id, pt);
     }
-    const faces: number[][] = [];
+    const faces = new FacesBuilder();
     for (const f of every(def, "F")) {
       if (isTrue(f.attrs.i)) {
         skip("invisible face");
@@ -582,11 +582,21 @@ export function parseLandXml(text: string): MeshFile {
         skip("face with an unknown point");
         continue;
       }
-      const at = (c: Pt3 | undefined): number[] => (c ? [c.x, c.y, c.z] : []);
-      if (corners === 3) faces.push([...at(pts[0]), ...at(pts[1]), ...at(pts[2])]);
-      else faces.push([...at(pts[0]), ...at(pts[1]), ...at(pts[2]), ...at(pts[0]), ...at(pts[2]), ...at(pts[3])]);
+      // a triangle, or a quad as its two triangles (0 1 2, then 0 2 3), each corner written straight into the faces
+      const put = (c: Pt3 | undefined): void => {
+        if (c) faces.corner(c.x, c.y, c.z);
+      };
+      faces.face();
+      put(pts[0]);
+      put(pts[1]);
+      put(pts[2]);
+      if (corners !== 3) {
+        put(pts[0]);
+        put(pts[2]);
+        put(pts[3]);
+      }
     }
-    if (faces.length) parts.push({ name, ...flatFaces(faces), tag: "Surface" });
+    if (faces.faces) parts.push({ name, ...faces.done(), tag: "Surface" });
     else warnings.push(`surface ${name} has no faces`);
   });
 
@@ -813,7 +823,7 @@ export function parseLandXml(text: string): MeshFile {
   };
   const profileAll: MeshLine[] = [];
   for (const ls of profileLines.values()) for (const l of ls) profileAll.push(l);
-  for (const p of parts) for (const f of facesOf(p)) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
+  for (const p of parts) for (let i = 0; i + 2 < p.xyz.length; i += 3) see(p.xyz[i], p.xyz[i + 1]);
   for (const l of lines.concat(profileAll)) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of points) see(p.at[0], p.at[1]);
   for (const s of shapes) for (const q of shapeEnds(s.shape)) see(q.x / k, q.y / k);

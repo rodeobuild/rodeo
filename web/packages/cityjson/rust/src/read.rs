@@ -274,7 +274,8 @@ struct Bucket {
     group: Text,
     tag: Text,
     color: Option<Rgb>,
-    faces: Vec<[f64; 9]>,
+    /// the triangles' corners, nine numbers a triangle
+    xyz: Vec<f64>,
     extras: Option<Rc<Value>>,
     props_at: u32,
 }
@@ -867,7 +868,7 @@ fn read_model(text: &[u8], mode: Mode) -> Result<(Value, Value), String> {
         .into_iter()
         .map(|b| {
             let extras = b.extras.map(|e| Rc::try_unwrap(e).unwrap_or_else(|e| (*e).clone()));
-            Part { name: b.name, faces: b.faces, tag: b.tag, group: b.group, color: b.color, extras }
+            Part { name: b.name, xyz: b.xyz, tag: b.tag, group: b.group, color: b.color, extras }
         })
         .collect();
 
@@ -906,7 +907,7 @@ fn read_model(text: &[u8], mode: Mode) -> Result<(Value, Value), String> {
     // Where the model lies: the extent in metres and the lower-left corner.
     let (mut min_x, mut min_y, mut max_x, mut max_y) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in &parts {
-        for f in &p.faces {
+        for f in p.xyz.chunks_exact(9) {
             let mut i = 0;
             while i + 2 < f.len() {
                 min_x = js::min(min_x, f[i]);
@@ -950,7 +951,6 @@ fn read_model(text: &[u8], mode: Mode) -> Result<(Value, Value), String> {
         }
     }
 
-    let flat = mode != Mode::Values;
     if matches!(mode, Mode::Flat | Mode::FlatStats) {
         let stats_out = if mode == Mode::FlatStats { Some(stats_value(&stats)) } else { None };
         if lines.is_empty() && points.is_empty() {
@@ -969,7 +969,7 @@ fn read_model(text: &[u8], mode: Mode) -> Result<(Value, Value), String> {
                 p
             })
             .collect();
-        let mut top = tree_top_as(parts, true);
+        let mut top = tree_top_as(parts);
         if !lines.is_empty() {
             let lv: Vec<Value> = lines.iter().map(|(pts, tag)| Obj::new().set("points", Value::Nums(pts.clone())).set("closed", false).set("tag", to_value(tag)).into()).collect();
             top = top.set("lines", Value::Arr(lv));
@@ -992,9 +992,9 @@ fn read_model(text: &[u8], mode: Mode) -> Result<(Value, Value), String> {
         return Ok((answer.into(), Value::Null));
     }
     let (parts_field, tree) = if lines.is_empty() && points.is_empty() {
-        (Value::Arr(parts.into_iter().map(|p| part_value_as(p, flat)).collect()), None)
+        (Value::Arr(parts.into_iter().map(part_value_as).collect()), None)
     } else {
-        let mut top = tree_top_as(parts, flat);
+        let mut top = tree_top_as(parts);
         if !lines.is_empty() {
             let lv: Vec<Value> = lines.iter().map(|(pts, tag)| Obj::new().set("points", Value::Nums(pts.clone())).set("closed", false).set("tag", to_value(tag)).into()).collect();
             top = top.set("lines", Value::Arr(lv));
@@ -1155,6 +1155,7 @@ fn emit(out: &mut Out, g: J, at: &dyn Fn(f64) -> Option<V3>, info: &Info<'_>, ts
             out.stats.semantic_kinds.vals[at] += 1.0;
         }
         out.stats.triangles += faces.len() as f64;
+        let xyz: Vec<f64> = faces.iter().flat_map(|f| f.iter().copied()).collect();
         // the colour's text, as the bucket key holds it, cached per colour, and its number
         let colour: Option<(&[u8], u32)> = match color {
             Some(c) => {
@@ -1187,7 +1188,7 @@ fn emit(out: &mut Out, g: J, at: &dyn Fn(f64) -> Option<V3>, info: &Info<'_>, ts
             out.index.get(key.as_slice()).copied()
         };
         match found {
-            Some(i) => out.buckets[i].faces.extend(faces),
+            Some(i) => out.buckets[i].xyz.extend_from_slice(&xyz),
             None => {
                 let mut name = info.own_t.clone();
                 name.push(32);
@@ -1197,7 +1198,7 @@ fn emit(out: &mut Out, g: J, at: &dyn Fn(f64) -> Option<V3>, info: &Info<'_>, ts
                 } else {
                     out.index.insert(key.clone(), out.buckets.len());
                 }
-                out.buckets.push(Bucket { name, group: info.top_t.clone(), tag: to_units(kind), color, extras: info.extras.clone(), props_at: info.props_at, faces });
+                out.buckets.push(Bucket { name, group: info.top_t.clone(), tag: to_units(kind), color, extras: info.extras.clone(), props_at: info.props_at, xyz });
             }
         }
     }
@@ -1278,7 +1279,7 @@ fn flat_model(parts: &[Part], props_at: &[u32], props: &[Vec<Prop>], skipped: Va
     // text for every part of its kind
     let mut tags: FxMap<&[u16], u32> = FxMap::default();
     let mut last_group: (&[u16], u32) = (&[], NONE);
-    let triangles: usize = parts.iter().map(|p| p.faces.len()).sum();
+    let triangles: usize = parts.iter().map(|p| p.xyz.len() / 9).sum();
     let mut f: Vec<f64> = Vec::with_capacity(triangles * 9);
     let mut u: Vec<u32> = Vec::with_capacity(parts.len() * 6);
     let mut c: Vec<f64> = Vec::new();
@@ -1328,10 +1329,8 @@ fn flat_model(parts: &[Part], props_at: &[u32], props: &[Vec<Prop>], skipped: Va
             }
             list_at[at as usize]
         };
-        u.extend_from_slice(&[name, group, tag, colour, list, part.faces.len() as u32]);
-        for face in &part.faces {
-            f.extend_from_slice(face);
-        }
+        u.extend_from_slice(&[name, group, tag, colour, list, (part.xyz.len() / 9) as u32]);
+        f.extend_from_slice(&part.xyz);
     }
     let mut answer = Obj::new()
         .set("t", to_value(&texts.t))

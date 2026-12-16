@@ -13,41 +13,31 @@ pub struct Rgb {
     pub b: f64,
 }
 
-/// One part of a MeshModel: its name, its triangles (nine numbers each, three corners), its tag and group, and its
-/// colour and attributes when it has them.
+/// One part of a MeshModel: its name, its triangles' corners (nine numbers a triangle, in order: xyz), its tag and group,
+/// and its colour and attributes when it has them.
 pub struct Part {
     pub name: Text,
-    pub faces: Vec<[f64; 9]>,
+    pub xyz: Vec<f64>,
     pub tag: Text,
     pub group: Text,
     pub color: Option<Rgb>,
     pub extras: Option<Value>,
 }
 
-/// A part as a MeshModel's part object, its keys in the TypeScript's order.
+/// A part as a MeshModel's part object, its keys in the TypeScript's order (flatPart's: xyz and starts where faces stood).
 pub fn part_value(p: &Part) -> Value {
-    let faces = Value::Arr(p.faces.iter().map(|f| Value::Nums(f.to_vec())).collect());
-    part_object(&p.name, faces, &p.tag, &p.group, p.color, p.extras.clone())
+    part_object(&p.name, p.xyz.clone(), &p.tag, &p.group, p.color, p.extras.clone())
 }
 
-/// part_value of a part given up (its attributes moved, not copied), or with `flat` its faces as one list of numbers
-/// (9 a triangle, in order) in the same place, for a caller that makes the rows itself (format's triangleRows): one
-/// typed array crosses, not a list per face.
-pub fn part_value_as(p: Part, flat: bool) -> Value {
-    let faces = if flat {
-        let mut all: Vec<f64> = Vec::with_capacity(p.faces.len() * 9);
-        for f in &p.faces {
-            all.extend_from_slice(f);
-        }
-        Value::F64s(all)
-    } else {
-        Value::Arr(p.faces.iter().map(|f| Value::Nums(f.to_vec())).collect())
-    };
-    part_object(&p.name, faces, &p.tag, &p.group, p.color, p.extras)
+/// part_value of a part given up (its corners moved, not copied).
+pub fn part_value_as(p: Part) -> Value {
+    part_object(&p.name, p.xyz, &p.tag, &p.group, p.color, p.extras)
 }
 
-fn part_object(name: &[u16], faces: Value, tag: &[u16], group: &[u16], color: Option<Rgb>, extras: Option<Value>) -> Value {
-    let mut o = Obj::new().set("name", to_value(name)).set("faces", faces).set("tag", to_value(tag)).set("group", to_value(group));
+/// The part's corners and where each triangle starts in them (every triangle nine numbers, so 0, 9, 18, …).
+fn part_object(name: &[u16], xyz: Vec<f64>, tag: &[u16], group: &[u16], color: Option<Rgb>, extras: Option<Value>) -> Value {
+    let starts: Vec<u32> = (0..=xyz.len() / 9).map(|f| (f * 9) as u32).collect();
+    let mut o = Obj::new().set("name", to_value(name)).set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts)).set("tag", to_value(tag)).set("group", to_value(group));
     if let Some(c) = color {
         o = o.set("color", Obj::new().set("r", c.r).set("g", c.g).set("b", c.b));
     }
@@ -63,11 +53,11 @@ pub fn tree_top(parts: &[Part]) -> Obj {
     top_of(parts.iter().map(|p| (p.group.clone(), part_value(p))))
 }
 
-/// tree_top of parts given up, each made by part_value_as(p, flat).
-pub fn tree_top_as(parts: Vec<Part>, flat: bool) -> Obj {
+/// tree_top of parts given up, each made by part_value_as.
+pub fn tree_top_as(parts: Vec<Part>) -> Obj {
     top_of(parts.into_iter().map(|p| {
         let g = p.group.clone();
-        (g, part_value_as(p, flat))
+        (g, part_value_as(p))
     }))
 }
 

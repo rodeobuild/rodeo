@@ -7,7 +7,7 @@
 // z-up transform in specification/README.adoc (core-y-up-to-z-up). Draco-compressed glTF is not decoded.
 
 import { parseGltf } from "@rodeo.build/gltf";
-import { unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces } from "@rodeo.build/format";
+import { unfoldTree, type MeshPart, type MeshTexture } from "@rodeo.build/format";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { cloudToMeshFile, type PointCloud } from "@rodeo.build/vwx/pointcloud";
 import { unzip } from "@rodeo.build/codecs";
@@ -597,10 +597,11 @@ function finish(ctx: Ctx, name: string): MeshFile {
       let y1 = -Infinity;
       let z1 = -Infinity;
       for (const p of ctx.pieces)
-        for (const part of p.parts)
-          for (const f of facesOf(part))
-            for (let i = 0; i + 2 < f.length; i += 3) {
-              const w = applyPoint(p.m, f[i], f[i + 1], f[i + 2]);
+        for (const part of p.parts) {
+          const { xyz, starts } = part;
+          for (let f = 0; f + 1 < starts.length; f++)
+            for (let i = starts[f]; i + 2 < starts[f + 1]; i += 3) {
+              const w = applyPoint(p.m, xyz[i], xyz[i + 1], xyz[i + 2]);
               x0 = Math.min(x0, w[0]);
               y0 = Math.min(y0, w[1]);
               z0 = Math.min(z0, w[2]);
@@ -608,6 +609,7 @@ function finish(ctx: Ctx, name: string): MeshFile {
               y1 = Math.max(y1, w[1]);
               z1 = Math.max(z1, w[2]);
             }
+        }
       if (Number.isFinite(x0)) ref = [(x0 + x1) / 2, (y0 + y1) / 2, (z0 + z1) / 2];
     }
     if (ref) L = enuMatrix(ref);
@@ -616,8 +618,13 @@ function finish(ctx: Ctx, name: string): MeshFile {
   const points: { at: number[]; tag?: string }[] = [];
   for (const p of ctx.pieces) {
     const M = L ? mul(L, p.m) : p.m;
-    for (const part of p.parts)
-      parts.push({ ...part, ...flatFaces(facesOf(part).map((f) => xformFlat(f, M))) });
+    for (const part of p.parts) {
+      // the corners placed in one array, the faces' starts kept as they are (a copy, the part's own is left alone)
+      const { xyz, starts } = part;
+      const placed = new Float64Array(xyz.length).fill(NaN);
+      for (let f = 0; f + 1 < starts.length; f++) xformInto(placed, xyz, starts[f], starts[f + 1], M);
+      parts.push({ ...part, xyz: placed, starts: starts.slice() });
+    }
     for (const q of p.points) points.push({ at: applyPoint(M, q.at[0], q.at[1], q.at[2]), ...(q.tag !== undefined ? { tag: q.tag } : {}) });
   }
   if (parts.length === 0 && points.length === 0) throw new Error(`${name}: no tile could be read (${Object.entries(ctx.skipped).map(([k, v]) => `${v} ${k}`).join(", ")})`);
@@ -632,15 +639,14 @@ function finish(ctx: Ctx, name: string): MeshFile {
   return { ...common, parts };
 }
 
-function xformFlat(f: number[], m: Mat): number[] {
-  const o = new Array<number>(f.length);
-  for (let i = 0; i + 2 < f.length; i += 3) {
-    const w = applyPoint(m, f[i], f[i + 1], f[i + 2]);
-    o[i] = w[0];
-    o[i + 1] = w[1];
-    o[i + 2] = w[2];
+/** A face's corners (xyz from `from` to `to`) through a placement, written to the same places in `out`. */
+function xformInto(out: Float64Array, xyz: Float64Array, from: number, to: number, m: Mat): void {
+  for (let i = from; i + 2 < to; i += 3) {
+    const w = applyPoint(m, xyz[i], xyz[i + 1], xyz[i + 2]);
+    out[i] = w[0];
+    out[i + 1] = w[1];
+    out[i + 2] = w[2];
   }
-  return o;
 }
 
 /** a lone tile's RTC_CENTER, read from its feature table without decoding the content */

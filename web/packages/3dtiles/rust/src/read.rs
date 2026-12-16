@@ -9,7 +9,7 @@ use rodeo_codecs::unzip::unzip;
 use rodeo_format::json::{self, J};
 use rodeo_format::{js, tree, Obj, Value};
 use rodeo_gltf::jsx::{decode_uri_component, to_value};
-use rodeo_gltf::read::{files_of, parse_gltf};
+use rodeo_gltf::read::{files_of, parse_gltf_flat};
 use std::collections::HashSet;
 
 /// The files picked with a tileset: each path (UTF-16) with its bytes, as the reader's `files` Map has them.
@@ -254,26 +254,34 @@ fn field<'v>(v: &'v Value, key: &str) -> &'v Value {
     v.get(key)
 }
 
-/// The faces of a part (number[][]), each as its numbers.
-fn faces_of(v: &Value) -> Vec<Vec<f64>> {
-    match v {
-        Value::Arr(items) => items.iter().map(nums_of).collect(),
-        _ => Vec::new(),
-    }
+/// A part's faces held flat, as the glTF reader answers them: its corners' numbers (xyz) and where each face starts in
+/// them (starts, one more at the end). A part without them has no faces.
+fn flat_of(v: &Value) -> (&[f64], &[u32]) {
+    static NO_STARTS: [u32; 1] = [0];
+    let xyz: &[f64] = match field(v, "xyz") {
+        Value::F64s(x) => x,
+        _ => &[],
+    };
+    let starts: &[u32] = match field(v, "starts") {
+        Value::U32s(s) => s,
+        _ => &NO_STARTS,
+    };
+    (xyz, starts)
 }
 
-/// A face's corners placed by a 12-number placement, in reverse order when `flip` (format's placeCorners).
-fn place_corners(f: &[f64], m: &[f64; 12], flip: bool) -> Vec<f64> {
+/// A face's corners placed by a 12-number placement, in reverse order when `flip` (format's placeCorners), appended to
+/// `out`: the same numbers as the face's, each placed; a length that is not whole corners leaves NaN for the rest.
+fn place_into(out: &mut Vec<f64>, f: &[f64], m: &[f64; 12], flip: bool) {
     let n = f.len() / 3;
-    let mut out = vec![f64::NAN; f.len()];
+    let at = out.len();
+    out.resize(at + f.len(), f64::NAN);
     for i in 0..n {
         let j = 3 * if flip { n - 1 - i } else { i };
         let (x, y, z) = (f[j], f[j + 1], f[j + 2]);
-        out[3 * i] = x * m[0] + y * m[3] + z * m[6] + m[9];
-        out[3 * i + 1] = x * m[1] + y * m[4] + z * m[7] + m[10];
-        out[3 * i + 2] = x * m[2] + y * m[5] + z * m[8] + m[11];
+        out[at + 3 * i] = x * m[0] + y * m[3] + z * m[6] + m[9];
+        out[at + 3 * i + 1] = x * m[1] + y * m[4] + z * m[7] + m[10];
+        out[at + 3 * i + 2] = x * m[2] + y * m[5] + z * m[8] + m[11];
     }
-    out
 }
 
 /// a after b, both placements of 12 numbers (format's compose).
@@ -313,16 +321,21 @@ fn walk(node: &Value, m: Option<[f64; 12]>, group: Option<Value>, depth: usize, 
     let flip = m.map_or(false, |m| tree::det3(&m) < 0.0);
     if let Value::Arr(parts) = field(node, "parts") {
         for p in parts {
-            let faces: Vec<Value> = faces_of(field(p, "faces"))
-                .iter()
-                .map(|f| match &m {
-                    Some(m) => Value::Nums(place_corners(f, m, flip)),
-                    None => Value::Nums(f.clone()),
-                })
-                .collect();
+            let (xyz, starts) = flat_of(p);
+            let placed: Vec<f64> = match &m {
+                Some(m) => {
+                    let mut out = Vec::with_capacity(xyz.len());
+                    for w in starts.windows(2) {
+                        place_into(&mut out, &xyz[w[0] as usize..w[1] as usize], m, flip);
+                    }
+                    out
+                }
+                None => xyz.to_vec(),
+            };
             let mut part = p.clone();
             if let Value::Obj(kv) = &mut part {
-                put(kv, "faces", Value::Arr(faces));
+                put(kv, "xyz", Value::F64s(placed));
+                put(kv, "starts", Value::U32s(starts.to_vec()));
                 if let Some(g) = &group {
                     put(kv, "group", g.clone());
                 }
@@ -440,7 +453,7 @@ fn turn_of(gltf: &Value, ctx: &Ctx) -> Mat {
 
 /// The parsed glTF of bytes (no files beside it), as the Value.
 fn gltf_of(bytes: &[u8]) -> R<Value> {
-    parse_gltf(bytes, None, false).map_err(|e| u(&e))
+    parse_gltf_flat(bytes, None, false).map_err(|e| u(&e))
 }
 
 // ---- contents ----
@@ -517,7 +530,7 @@ fn read_i3dm<'a>(bytes: &'a [u8], path: &[u16], m: &Mat, ctx: &mut Ctx<'a>) -> R
                 warn(ctx, cat(&[path, &u(": its model "), &uri, &u(" is not among the files")]));
                 return Ok(());
             }
-            Some(found) => parse_gltf(found, ctx.files, false).map_err(|e| u(&e))?,
+            Some(found) => parse_gltf_flat(found, ctx.files, false).map_err(|e| u(&e))?,
         }
     };
 
@@ -910,7 +923,9 @@ fn finish(ctx: &mut Ctx, name: &[u16]) -> R<Value> {
             let (mut x1, mut y1, mut z1) = (f64::NEG_INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
             for p in &ctx.pieces {
                 for part in p.parts.iter() {
-                    for f in faces_of(field(part, "faces")) {
+                    let (xyz, starts) = flat_of(part);
+                    for wd in starts.windows(2) {
+                        let f = &xyz[wd[0] as usize..wd[1] as usize];
                         let mut i = 0;
                         while i + 2 < f.len() {
                             let w = apply_point(&p.m, f[i], f[i + 1], f[i + 2]);
@@ -941,10 +956,15 @@ fn finish(ctx: &mut Ctx, name: &[u16]) -> R<Value> {
             None => p.m,
         };
         for part in p.parts.iter() {
-            let faces: Vec<Value> = faces_of(field(part, "faces")).iter().map(|f| Value::Nums(xform_flat(f, &mm))).collect();
+            let (xyz, starts) = flat_of(part);
+            let mut placed: Vec<f64> = Vec::with_capacity(xyz.len());
+            for wd in starts.windows(2) {
+                xform_into(&mut placed, &xyz[wd[0] as usize..wd[1] as usize], &mm);
+            }
             let mut q = part.clone();
             if let Value::Obj(kv) = &mut q {
-                put(kv, "faces", Value::Arr(faces));
+                put(kv, "xyz", Value::F64s(placed));
+                put(kv, "starts", Value::U32s(starts.to_vec()));
             }
             parts.push(q);
         }
@@ -985,18 +1005,19 @@ fn finish(ctx: &mut Ctx, name: &[u16]) -> R<Value> {
     Ok(common.set("parts", Value::Arr(parts)).into())
 }
 
-/// `xformFlat`: a face's corners through a placement (x, y, z triples).
-fn xform_flat(f: &[f64], m: &Mat) -> Vec<f64> {
-    let mut o = vec![f64::NAN; f.len()];
+/// `xformFlat`: a face's corners through a placement (x, y, z triples), appended to `out`; a length that is not whole
+/// corners leaves NaN for the rest, as xformFlat does.
+fn xform_into(out: &mut Vec<f64>, f: &[f64], m: &Mat) {
+    let at = out.len();
+    out.resize(at + f.len(), f64::NAN);
     let mut i = 0;
     while i + 2 < f.len() {
         let w = apply_point(m, f[i], f[i + 1], f[i + 2]);
-        o[i] = w[0];
-        o[i + 1] = w[1];
-        o[i + 2] = w[2];
+        out[at + i] = w[0];
+        out[at + i + 1] = w[1];
+        out[at + i + 2] = w[2];
         i += 3;
     }
-    o
 }
 
 /// rtcOf: a lone tile's RTC_CENTER, read from its feature table without decoding the content.
