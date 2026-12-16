@@ -15,7 +15,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { readCompoundFile } from "@rodeo.build/codecs";
-import { differ, IDLE_RENEW_MS } from "@rodeo.build/format";
+import { differ, facesOf, flatFaces, IDLE_RENEW_MS } from "@rodeo.build/format";
 import { csgLimit } from "@rodeo.build/vwx/csg";
 import type { Body, BuildingObject, Category, Slab } from "@rodeo.build/vwx/building";
 import { gridsOfFile, type GridFile } from "./rvtRecordGrids.ts";
@@ -328,7 +328,7 @@ for (let round = 0; round < rounds; round++) {
   record(`op 70 made-up no ifc ${round}`, run(() => viaModule(70, copy(read), name, grids, levels)), run(() => B.revitBuildingTs(copy(read), name, grids, levels)));
 
   // probes 75 to 80, 77, 81, 91 to 97 on made-up bodies and rings
-  const bodies: Body[] = Array.from({ length: randInt(r, 0, 3) }, () => ({ faces: Array.from({ length: randInt(r, 0, 4) }, () => Array.from({ length: 9 }, () => coord(r, 20))) }));
+  const bodies: Body[] = Array.from({ length: randInt(r, 0, 3) }, () => ({ ...flatFaces(Array.from({ length: randInt(r, 0, 4) }, () => Array.from({ length: 9 }, () => coord(r, 20)))) }));
   const ring = polygon(r, 30).map(([x, y]) => ({ x, y }));
   const ringPairs = ring.map((p) => [p.x, p.y] as [number, number]);
   probe(`voidRays ${round}`, () => B.voidRays(bodies, ring, 0.9), 75, [bodies, ringPairs, 0.9]);
@@ -340,7 +340,7 @@ for (let round = 0; round < rounds; round++) {
   probe(`standInCar ${round}`, () => B.standInCar(w, d, h), 79, [w, d, h]);
   probe(`standInTree ${round}`, () => B.standInTree(bodies), 80, [bodies]);
   probe(`planBox ${round}`, () => B.planBox(bodies), 89, [bodies]);
-  probe(`coveredInPlan ${round}`, () => B.coveredInPlan(triangulate(bodies[0]?.faces ?? []), ring[0] ?? { x: 0, y: 0 }), 91, [triangulate(bodies[0]?.faces ?? []), ring[0] ?? { x: 0, y: 0 }]);
+  probe(`coveredInPlan ${round}`, () => B.coveredInPlan(triangulate(bodies[0] ? facesOf(bodies[0]) : []), ring[0] ?? { x: 0, y: 0 }), 91, [triangulate(bodies[0] ? facesOf(bodies[0]) : []), ring[0] ?? { x: 0, y: 0 }]);
   probe(`inRing ${round}`, () => B.inRing(ring[0] ?? { x: 0, y: 0 }, ring), 92, [ring[0] ?? { x: 0, y: 0 }, ringPairs]);
   const outer = polygon(r, 60);
   probe(`ringInside ${round}`, () => B.ringInside(ring, outer.map(([x, y]) => ({ x, y }))), 93, [ringPairs, outer]);
@@ -348,7 +348,7 @@ for (let round = 0; round < rounds; round++) {
   // probe 76: cutVoids on made-up entities, slabs and bodies, the hosts keyed by entity index
   const ents = read.model.entities;
   const slabs = Array.from({ length: randInt(r, 0, 3) }, () => ({ outline: polygon(r, 40).map(([x, y]) => ({ x, y })), bottom: coord(r, 5), thickness: Math.abs(coord(r, 1)) + 0.1 })) as unknown as Slab[];
-  const objects = Array.from({ length: randInt(r, 0, 3) }, () => ({ bodies: Array.from({ length: randInt(r, 1, 2) }, () => ({ faces: Array.from({ length: randInt(r, 1, 3) }, () => Array.from({ length: 9 }, () => coord(r, 20))) })) })) as unknown as BuildingObject[];
+  const objects = Array.from({ length: randInt(r, 0, 3) }, () => ({ bodies: Array.from({ length: randInt(r, 1, 2) }, () => ({ ...flatFaces(Array.from({ length: randInt(r, 1, 3) }, () => Array.from({ length: 9 }, () => coord(r, 20)))) })) })) as unknown as BuildingObject[];
   // a host's entry names a slab or object that exists (an index past the end is the TypeScript's TypeError, not the module's)
   const keyed = (n: number): Map<number, number> => new Map(n ? Array.from({ length: randInt(r, 0, 4) }, () => [randInt(r, 0, ents.length), randInt(r, 0, n - 1)] as [number, number]) : []);
   const slabOf = keyed(slabs.length);

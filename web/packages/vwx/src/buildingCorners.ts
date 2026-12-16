@@ -44,13 +44,14 @@ export function cornersOfTs(bodies: readonly Body[], frame: CornerFrame): Corner
   const own: number[][] = [];
   for (const b of bodies) {
     const out: number[] = [];
-    for (const f of b.faces)
-      for (let k = 0; k + 2 < f.length; k += 3) {
-        const dx = f[k] - at.x;
-        const dy = f[k + 1] - at.y;
+    // the body's faces flat: face i is xyz[starts[i]] .. xyz[starts[i + 1]]
+    for (let i = 0; i + 1 < b.starts.length; i++)
+      for (let k = b.starts[i], end = b.starts[i + 1]; k + 2 < end; k += 3) {
+        const dx = b.xyz[k] - at.x;
+        const dy = b.xyz[k + 1] - at.y;
         const x = m * (dx * c + dy * n);
         const y = dy * c - dx * n;
-        const z = f[k + 2] - at.z;
+        const z = b.xyz[k + 2] - at.z;
         lo0 = Math.min(lo0, x);
         lo1 = Math.min(lo1, y);
         lo2 = Math.min(lo2, z);
@@ -111,7 +112,7 @@ export function cornersOfModule(jobs: readonly CornerJob[], strict: boolean): Co
   for (const j of jobs)
     for (const b of j.bodies) {
       bodies++;
-      for (const f of b.faces) points += Math.floor(f.length / 3);
+      for (let i = 0; i + 1 < b.starts.length; i++) points += Math.floor((b.starts[i + 1] - b.starts[i]) / 3);
     }
   const pts = new Float64Array(3 * points);
   const counts = new Uint32Array(jobs.length + bodies);
@@ -122,9 +123,10 @@ export function cornersOfModule(jobs: readonly CornerJob[], strict: boolean): Co
     counts[ci++] = j.bodies.length;
     for (const b of j.bodies) {
       let cnt = 0;
-      for (const f of b.faces) {
-        const n = Math.floor(f.length / 3);
-        for (let i = 0; i < 3 * n; i++) pts[p++] = f[i];
+      for (let i = 0; i + 1 < b.starts.length; i++) {
+        const at = b.starts[i];
+        const n = Math.floor((b.starts[i + 1] - at) / 3);
+        for (let q = 0; q < 3 * n; q++) pts[p++] = b.xyz[at + q];
         cnt += n;
       }
       counts[ci++] = cnt;
@@ -162,7 +164,7 @@ export function cornersOfBatch(jobs: readonly CornerJob[]): CornerOut[] {
 /** The points a job's bodies hold, for cutting a list of jobs into runs of about CORNER_BATCH_POINTS. */
 function pointsOf(bodies: readonly Body[]): number {
   let n = 0;
-  for (const b of bodies) for (const f of b.faces) n += Math.floor(f.length / 3);
+  for (const b of bodies) for (let i = 0; i + 1 < b.starts.length; i++) n += Math.floor((b.starts[i + 1] - b.starts[i]) / 3);
   return n;
 }
 

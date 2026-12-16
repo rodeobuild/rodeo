@@ -149,7 +149,7 @@ pub fn void_rays(bodies: &[Value], ring: &[(f64, f64)], shrink: f64) -> (u64, u6
     if pts.is_empty() {
         pts.push((cx, cy));
     }
-    let tris: Vec<f64> = bodies.iter().flat_map(|b| openings::triangulate(&faces_of_body(b))).collect();
+    let tris: Vec<f64> = bodies.iter().flat_map(|b| building::triangulate_body(b)).collect();
     let hits = pts.iter().filter(|&&p| covered_in_plan(&tris, p)).count();
     (pts.len() as u64, hits as u64)
 }
@@ -273,8 +273,8 @@ pub fn cut_voids(ents: &[Value], b: &mut Build) -> Vec<VoidRec> {
             continue;
         };
         // what the cut takes out must be a part of the prism, and more than nothing
-        let before: Vec<f64> = bodies.iter().flat_map(|bd| openings::triangulate(&faces_of_body(bd))).collect();
-        let after: Vec<f64> = next.iter().flat_map(|bd| openings::triangulate(&faces_of_body(bd))).collect();
+        let before: Vec<f64> = bodies.iter().flat_map(|bd| building::triangulate_body(bd)).collect();
+        let after: Vec<f64> = next.iter().flat_map(|bd| building::triangulate_body(bd)).collect();
         let removed = openings::signed_volume(&before) - openings::signed_volume(&after);
         if !(removed > 0.0) {
             rec("outside", rays, hits, Some(removed), Some(prism));

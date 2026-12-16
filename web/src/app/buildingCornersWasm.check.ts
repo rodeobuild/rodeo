@@ -9,6 +9,7 @@
 // must come only where the input is not finite); (3) timings, the module against the TypeScript on both samples' own frames.
 // A trap, a difference, or a hand-over where the module should answer counts as a failure.
 
+import { flatFaces, facesOf } from "@rodeo.build/format";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
@@ -61,8 +62,8 @@ function compareJobs(label: string, jobs: CornerJob[]): void {
 
 /** The element list the import compares (buildingWrite's items), and the ones it does (every one with a type and a placement). */
 function readyJobs(model: BuildingModel): CornerJob[] {
-  const items = [...model.openings.filter((o) => o.bodies.some((b) => b.faces.length)), ...model.objects];
-  const ready = items.filter((item) => Boolean(item.typeKey && item.placement && item.bodies.length && !item.bodies.some((b) => b.box || !b.faces.length)));
+  const items = [...model.openings.filter((o) => o.bodies.some((b) => facesOf(b).length)), ...model.objects];
+  const ready = items.filter((item) => Boolean(item.typeKey && item.placement && item.bodies.length && !item.bodies.some((b) => b.box || !facesOf(b).length)));
   return ready.map((item) => ({ bodies: item.bodies, frame: { ...item.placement!, mirror: false } }));
 }
 
@@ -128,14 +129,14 @@ function makeBody(): Body {
     for (let k = 0; k < len; k++) face.push(coord());
     faces.push(face);
   }
-  return { faces };
+  return { ...flatFaces(faces) };
 }
 function makeJob(finite: boolean): CornerJob {
   const nb = pick([1, 1, 2, 3]);
   const bodies: Body[] = [];
   for (let b = 0; b < nb; b++) bodies.push(makeBody());
   // a finite job has at least one point (no points leaves the box's corner at infinity: the hand-over case)
-  if (finite && !bodies.some((b) => b.faces.some((f) => f.length >= 3))) bodies[0]!.faces.push([coord(), coord(), coord()]);
+  if (finite && !bodies.some((b) => facesOf(b).some((f) => f.length >= 3))) bodies[0] = { ...flatFaces([...facesOf(bodies[0]!), [coord(), coord(), coord()]]) };
   const at = { x: finite ? pick([0, 100, -0, 1000.5, 2999.5]) : pick([0, 100, 1e300]), y: pick([0, -0, 200, 3.5]), z: pick([0, 450, -250]) };
   return { bodies, frame: { at, turn: pick(turns), mirror: rnd() < 0.5 } };
 }
@@ -151,16 +152,16 @@ if (handedBeforeFinite !== 0) fail(`${handedBeforeFinite} Revit element frames h
 // the empty cases: no bodies, bodies with no points, a frame at zero (all hand over; the routed answer is the TypeScript's)
 const empties: CornerJob[] = [
   { bodies: [], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } },
-  { bodies: [{ faces: [] }], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } },
-  { bodies: [{ faces: [[1, 2]] }], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } },
-  { bodies: [{ faces: [[0, 0, 0, 0, 0, 0, 0, 0, 0]] }], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: true } },
-  { bodies: [{ faces: [[5, 5, 5]] }], frame: { at: { x: 5, y: 5, z: 5 }, turn: 0, mirror: false } },
-  { bodies: [{ faces: [[1, 0, 0, 2, 0, 0, 3, 0, 0, 1, 0, 0]] }], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } },
-  { bodies: [{ faces: [[1, 1, 1, 2, 2, 2, 3, 3, 3, 1, 1, 1]] }], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0.3, mirror: false } },
+  { bodies: [{ ...flatFaces([])}], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } },
+  { bodies: [{ ...flatFaces([[1, 2]])}], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } },
+  { bodies: [{ ...flatFaces([[0, 0, 0, 0, 0, 0, 0, 0, 0]])}], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: true } },
+  { bodies: [{ ...flatFaces([[5, 5, 5]])}], frame: { at: { x: 5, y: 5, z: 5 }, turn: 0, mirror: false } },
+  { bodies: [{ ...flatFaces([[1, 0, 0, 2, 0, 0, 3, 0, 0, 1, 0, 0]])}], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } },
+  { bodies: [{ ...flatFaces([[1, 1, 1, 2, 2, 2, 3, 3, 3, 1, 1, 1]])}], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0.3, mirror: false } },
 ];
 for (const j of empties) compareJobs("empty", [j]);
 // the routed answer (module or its hand-over) is the TypeScript's for every kind of job, the non-finite ones too
-const mixed: CornerJob[] = [...empties, ...finiteJobs.slice(0, 40), ...[1e300, NaN, Infinity].map((x) => ({ bodies: [{ faces: [[x, 0, 0, 1, 2, 3, 4, 5, 6]] }], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } }))];
+const mixed: CornerJob[] = [...empties, ...finiteJobs.slice(0, 40), ...[1e300, NaN, Infinity].map((x) => ({ bodies: [{ ...flatFaces([[x, 0, 0, 1, 2, 3, 4, 5, 6]])}], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } }))];
 const routed = plain(cornersOfBatch(mixed));
 const wantMixed = plain(mixed.map((j) => cornersOfTs(j.bodies, j.frame)));
 compared++;

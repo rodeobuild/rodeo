@@ -166,9 +166,10 @@ fn pair(v: &Value) -> (f64, f64) {
     (jn(&pair_item(v, 0)), jn(&pair_item(v, 1)))
 }
 
-/// A body `{ faces, color?, box? }`, its keys in the TypeScript's order.
-pub fn body_value(faces: Vec<Vec<f64>>, color: Option<Value>, boxed: bool) -> Value {
-    let mut o = Obj::new().set("faces", Value::from(faces));
+/// A body `{ xyz, starts, color?, box? }` with its faces held flat (xyz: every face's corners; starts: where each face
+/// starts in xyz, with one more entry at the end), its keys in the TypeScript's order.
+pub fn body_flat(xyz: Vec<f64>, starts: Vec<u32>, color: Option<Value>, boxed: bool) -> Value {
+    let mut o = Obj::new().set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts));
     if let Some(c) = color {
         o.put("color", c);
     }
@@ -178,18 +179,57 @@ pub fn body_value(faces: Vec<Vec<f64>>, color: Option<Value>, boxed: bool) -> Va
     o.into()
 }
 
-/// A body's faces, as the TypeScript's `number[][]`.
-pub fn faces_of_body(b: &Value) -> Vec<Vec<f64>> {
-    openings::faces_of(b.get("faces"))
+/// A body from its faces one array a face (a stand-in's): the same numbers, held flat.
+pub fn body_value(faces: Vec<Vec<f64>>, color: Option<Value>, boxed: bool) -> Value {
+    let (xyz, starts) = flat_of(&faces);
+    body_flat(xyz, starts, color, boxed)
 }
 
-/// `{ ...body, faces }`: the body with its faces replaced, its other keys in their places.
-fn with_faces(body: &Value, faces: Vec<Vec<f64>>) -> Value {
+/// Faces one array a face, as flat corners and starts.
+pub fn flat_of(faces: &[Vec<f64>]) -> (Vec<f64>, Vec<u32>) {
+    let mut xyz = Vec::with_capacity(faces.iter().map(|f| f.len()).sum());
+    let mut starts = Vec::with_capacity(faces.len() + 1);
+    starts.push(0u32);
+    for f in faces {
+        xyz.extend_from_slice(f);
+        starts.push(xyz.len() as u32);
+    }
+    (xyz, starts)
+}
+
+/// A body's `xyz` and `starts`, as they are in its value (empty where it has none).
+pub fn body_parts(b: &Value) -> (&[f64], &[u32]) {
+    let xyz: &[f64] = match b.get("xyz") {
+        Value::F64s(x) | Value::Nums(x) => x,
+        _ => &[],
+    };
+    let starts: &[u32] = match b.get("starts") {
+        Value::U32s(s) => s,
+        _ => &[],
+    };
+    (xyz, starts)
+}
+
+/// A body's faces, one array a face (a copy; for code off the hot path).
+pub fn faces_of_body(b: &Value) -> Vec<Vec<f64>> {
+    let (xyz, starts) = body_parts(b);
+    openings::face_slices(xyz, starts).map(|f| f.to_vec()).collect()
+}
+
+/// triangulate of a body's faces, read from its flat corners.
+pub fn triangulate_body(b: &Value) -> Vec<f64> {
+    let (xyz, starts) = body_parts(b);
+    openings::triangulate_faces(openings::face_slices(xyz, starts))
+}
+
+/// `{ ...body, xyz, starts }`: the body with its faces replaced, its other keys in their places.
+fn with_flat(body: &Value, xyz: Vec<f64>, starts: Vec<u32>) -> Value {
     let mut o = match body {
         Value::Obj(kv) => Obj(kv.clone()),
         _ => Obj::new(),
     };
-    o.put("faces", Value::from(faces));
+    o.put("xyz", Value::F64s(xyz));
+    o.put("starts", Value::U32s(starts));
     o.into()
 }
 
@@ -396,7 +436,8 @@ pub fn components_of(e: &Value, sets: &Value, thickness: f64) -> Option<Value> {
 pub fn plan_box(bodies: &[Value]) -> Option<(f64, f64, f64, f64)> {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for b in bodies {
-        for f in faces_of_body(b) {
+        let (xyz, starts) = body_parts(b);
+        for f in openings::face_slices(xyz, starts) {
             let mut k = 0;
             while k < f.len() {
                 x0 = js::min(x0, f[k]);
@@ -769,28 +810,24 @@ fn bodies_by_entity(parts: &[rodeo_gltf::read::Part]) -> Map<u64, Vec<Value>> {
             Some(e) => e.get("entityIndex"),
             None => &Value::Undefined,
         };
-        // a part's faces are its corners' x, y, z, nine a triangle, held flat
+        // a part's faces are its corners' x, y, z, nine a triangle, held flat: made flat as rvt-rs draws them, with
+        // the same numbers in the same order as before
         if nullish(index) || part.xyz.is_empty() {
             continue;
         }
         let Value::Num(idx) = index else { continue };
-        let faces: Vec<Vec<f64>> = part
-            .xyz
-            .chunks_exact(9)
-            .map(|fv| {
-                let mut out = vec![0.0; 9];
-                let mut k = 0;
-                while k < 9 {
-                    out[k] = fv[k] * 1000.0;
-                    out[k + 1] = -fv[k + 2] * 1000.0;
-                    out[k + 2] = fv[k + 1] * 1000.0;
-                    k += 3;
-                }
-                out
-            })
-            .collect();
+        let tris = part.xyz.len() / 9;
+        let mut xyz = vec![0.0; tris * 9];
+        for (fv, out) in part.xyz.chunks_exact(9).zip(xyz.chunks_exact_mut(9)) {
+            for k in (0..9).step_by(3) {
+                out[k] = fv[k] * 1000.0;
+                out[k + 1] = -fv[k + 2] * 1000.0;
+                out[k + 2] = fv[k + 1] * 1000.0;
+            }
+        }
+        let starts: Vec<u32> = (0..=tris).map(|i| (i * 9) as u32).collect();
         let color: Option<Value> = part.color.map(|c| Obj::new().set("r", c.r).set("g", c.g).set("b", c.b).into());
-        out.entry(js::map_key(*idx)).or_default().push(body_value(faces, color, false));
+        out.entry(js::map_key(*idx)).or_default().push(body_flat(xyz, starts, color, false));
     }
     out
 }
@@ -823,7 +860,7 @@ pub struct BodyWallCuts {
 /// cutBodyWall: the solid openings of a wall drawn as a body, cut together in one subtraction, or none when it fails.
 pub fn cut_body_wall(bodies: &[Value], frame: &WallFrame, cut: &[CutOpening], max: f64) -> BodyWallCuts {
     let mut out = BodyWallCuts { bodies: bodies.to_vec(), holed: 0, cut: 0, from_ifc: 0, failed: 0, partly: 0 };
-    let parts: Vec<Vec<f64>> = bodies.iter().map(|b| openings::triangulate(&faces_of_body(b))).collect();
+    let parts: Vec<Vec<f64>> = bodies.iter().map(triangulate_body).collect();
     let all: Vec<f64> = parts.iter().flatten().copied().collect();
     let mut solid: Vec<&CutOpening> = Vec::new();
     for o in cut {
@@ -844,7 +881,7 @@ pub fn cut_body_wall(bodies: &[Value], frame: &WallFrame, cut: &[CutOpening], ma
     let failed = match &next {
         None => true,
         Some(n) => {
-            let flat: Vec<f64> = n.iter().flat_map(|b| openings::triangulate(&faces_of_body(b))).collect();
+            let flat: Vec<f64> = n.iter().flat_map(triangulate_body).collect();
             solid.iter().any(|o| openings::hole_rays(&flat, frame, &o.bx).iter().any(|r| *r != 0.0))
         }
     };
@@ -888,9 +925,10 @@ pub fn cut_parts(bodies: &[Value], parts: &[Vec<f64>], cutter: &[f64], max: f64)
         }
         let cos = js::cos(20.0 * std::f64::consts::PI / 180.0);
         let res = rodeo_csg::subtract(tris, &[cutter], max, cos)?;
-        let faces: Vec<Vec<f64>> = res.triangles.chunks_exact(9).map(|c| c.to_vec()).collect();
-        if !faces.is_empty() {
-            next.push(with_faces(body, faces));
+        let tris = res.triangles.len() / 9;
+        if tris > 0 {
+            let starts: Vec<u32> = (0..=tris).map(|i| (i * 9) as u32).collect();
+            next.push(with_flat(body, res.triangles[..tris * 9].to_vec(), starts));
         }
     }
     Some(next)
@@ -898,7 +936,7 @@ pub fn cut_parts(bodies: &[Value], parts: &[Vec<f64>], cutter: &[f64], max: f64)
 
 /// subtractFrom: the bodies with a closed cutter taken out of every part it reaches.
 pub fn subtract_from(bodies: &[Value], cutter: &[f64], max: f64) -> Option<Vec<Value>> {
-    let parts: Vec<Vec<f64>> = bodies.iter().map(|b| openings::triangulate(&faces_of_body(b))).collect();
+    let parts: Vec<Vec<f64>> = bodies.iter().map(triangulate_body).collect();
     cut_parts(bodies, &parts, cutter, max)
 }
 
@@ -918,8 +956,7 @@ pub fn holes_in(b: &mut Build, ifc: Option<&str>, wall: usize, e: &Value, drawn:
             return Ok(drawn);
         }
     };
-    let drawn_faces: Vec<Vec<Vec<f64>>> = drawn.iter().map(faces_of_body).collect();
-    let wall_tris: Vec<f64> = drawn_faces.iter().flat_map(|f| openings::triangulate(f)).collect();
+    let wall_tris: Vec<f64> = drawn.iter().flat_map(|b| triangulate_body(b)).collect();
     // what each door needs, worked out before anything is counted: where an outline is wanted and the IFC text is not
     // yet here, the pass stops (NeedIfc) with nothing changed, so it can be begun again with the text
     let mut plan: Vec<(usize, Option<(WallBox, bool)>)> = Vec::new();

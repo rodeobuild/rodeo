@@ -14,16 +14,16 @@
 // building in 3D.
 
 import type { Pt } from "@rodeo.build/vwx/types";
-import type { Body, BuildingModel, BuildingObject, Category, Component, Material, Opening, Property, PropertySets, Rgb, Room, Slab, Wall } from "@rodeo.build/vwx/building";
+import { type Body, type BuildingModel, type BuildingObject, type Category, type Component, type Material, type Opening, type Property, type PropertySets, type Rgb, type Room, type Slab, type Wall } from "@rodeo.build/vwx/building";
 import type { GridFile } from "./rvtRecordGrids.ts";
 import type { LevelFile } from "./rvtRecordLevels.ts";
 import { parseGltf } from "@rodeo.build/gltf";
-import { NO_WASM, faceCount } from "@rodeo.build/format";
+import { facesOf, flatFaces, NO_WASM, faceCount } from "@rodeo.build/format";
 import { csgLimit } from "@rodeo.build/vwx/csg";
 import { wasm } from "./wasm.ts";
 import type { RvtEntity, RvtPropertySet, RvtRead, RvtValue } from "./rvtModel.ts";
 import earcut from "earcut";
-import { type IfcOpening, type OpeningInWall, cutBodyWall, holeRays, ifcOpenings, openingBoxIn, outlineIn, signedVolume, subtractFrom, triangulate, wallFrameOf } from "./rvtOpenings.ts";
+import { type IfcOpening, type OpeningInWall, cutBodyWall, holeRays, ifcOpenings, openingBoxIn, outlineIn, signedVolume, subtractFrom, triangulateBody, wallFrameOf } from "./rvtOpenings.ts";
 
 const FT = 304.8;
 
@@ -245,20 +245,15 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
   for (const part of parseGltf(read.glb, undefined, true).parts) {
     const index = (part.extras as { entityIndex?: number } | undefined)?.entityIndex;
     if (index === undefined || !faceCount(part)) continue;
-    // the part's faces are held flat (xyz, starts): each face's corners made as rvt-rs draws them, one array a face
+    // the part's faces are held flat (xyz, starts): its corners made as rvt-rs draws them (glTF y up in metres into mm, z up)
     const { xyz, starts } = part;
-    const faces: number[][] = new Array(faceCount(part));
-    for (let i = 0; i < faces.length; i++) {
-      const at = starts[i];
-      const out = new Array<number>(starts[i + 1] - at);
-      for (let k = 0; k < out.length; k += 3) {
-        out[k] = xyz[at + k] * 1000;
-        out[k + 1] = -xyz[at + k + 2] * 1000;
-        out[k + 2] = xyz[at + k + 1] * 1000;
-      }
-      faces[i] = out;
+    const flat = new Float64Array(xyz.length);
+    for (let k = 0; k < xyz.length; k += 3) {
+      flat[k] = xyz[k] * 1000;
+      flat[k + 1] = -xyz[k + 2] * 1000;
+      flat[k + 2] = xyz[k + 1] * 1000;
     }
-    (bodies.get(index) ?? bodies.set(index, []).get(index)!).push({ faces, ...(part.color ? { color: part.color } : {}) });
+    (bodies.get(index) ?? bodies.set(index, []).get(index)!).push({ xyz: flat, starts, ...(part.color ? { color: part.color } : {}) });
   }
 
   const walls: Wall[] = [];
@@ -310,10 +305,10 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
       return drawn;
     }
     const openings: OpeningInWall[] = [];
-    const wallTris = drawn.flatMap((b) => triangulate(b.faces));
+    const wallTris = drawn.flatMap((b) => triangulateBody(b));
     for (const d of doors) {
       // a door or window with no body of its own has no box to cut
-      const box = openingBoxIn(frame, (bodies.get(d) ?? []).flatMap((b) => b.faces));
+      const box = openingBoxIn(frame, (bodies.get(d) ?? []).flatMap((b) => facesOf(b)));
       if (!box) {
         holes.noBody++;
         continue;
@@ -419,14 +414,14 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
         : kind && ex && loc
           ? (kind === "person" ? standInPerson : standInCar)(ex.width_feet * FT, ex.depth_feet * FT, ex.height_feet * FT).map((b) => ({
               ...b,
-              faces: b.faces.map((f) => {
+              ...flatFaces(facesOf(b).map((f) => {
                 const out: number[] = [];
                 for (let k = 0; k < f.length; k += 3) {
                   const at = placed(f[k] / FT, f[k + 1] / FT);
                   out.push(at.x, at.y, z + f[k + 2]);
                 }
                 return out;
-              }),
+              })),
             }))
           : null;
     if (stood && kind) {
@@ -469,7 +464,7 @@ export function revitBuildingVoidsTs(read: RvtRead, fileName: string, grids?: Gr
     // the corners within the wall's thickness; a box thicker than its wall has none, and its whole extent counts
     const corners: { along: number; z: number; inWall: boolean }[] = [];
     for (const b of o.bodies)
-      for (const f of b.faces)
+      for (const f of facesOf(b))
         for (let i = 0; i < f.length; i += 3) {
           const dx = f[i] - wall.start.x;
           const dy = f[i + 1] - wall.start.y;
@@ -631,7 +626,7 @@ export function panelIn(o: Opening, wall: Wall): Body[] {
   // the corners run along the wall and then across it, so the ring is anticlockwise as prism() takes it
   const at = (a: number, b: number): [number, number] => [o.at.x + u.x * a + n.x * b, o.at.y + u.y * a + n.y * b];
   const ring = [at(-half, -across), at(half, -across), at(half, across), at(-half, across)];
-  return [{ faces: prism(ring, o.sill, o.sill + o.height), color: PANEL_COLOUR }];
+  return [{ ...flatFaces(prism(ring, o.sill, o.sill + o.height)), color: PANEL_COLOUR }];
 }
 
 /** A Revit element's name, "Family:Type:id", in its parts ("" where it has none). */
@@ -724,7 +719,7 @@ export function planBox(bodies: readonly Body[]): { x0: number; y0: number; x1: 
   let x1 = -Infinity;
   let y1 = -Infinity;
   for (const b of bodies)
-    for (const f of b.faces)
+    for (const f of facesOf(b))
       for (let k = 0; k < f.length; k += 3) {
         x0 = Math.min(x0, f[k]);
         x1 = Math.max(x1, f[k]);
@@ -827,7 +822,7 @@ export function voidRays(bodies: readonly Body[], ring: readonly Pt[], shrink = 
       if (inRing(p, inset)) pts.push(p);
     }
   if (!pts.length) pts.push(c);
-  const tris = bodies.flatMap((b) => triangulate(b.faces));
+  const tris = bodies.flatMap((b) => triangulateBody(b));
   return { rays: pts.length, hits: pts.filter((p) => coveredInPlan(tris, p)).length };
 }
 
@@ -875,13 +870,13 @@ export function cutVoids(
     // a body already open under the outline (Revit's saved mesh has the hole) or open in part is not cut at all
     if (hits === 0) return rec("already open", { rays, hits });
     if (hits < rays * VOID_SOLID) return rec("part open", { rays, hits });
-    const zs = obj.bodies.flatMap((b) => b.faces.flatMap((f) => f.filter((_, k) => k % 3 === 2)));
+    const zs = obj.bodies.flatMap((b) => facesOf(b).flatMap((f) => f.filter((_, k) => k % 3 === 2)));
     const cutter = prismTriangles(ring, minOf(zs) - VOID_MARGIN, maxOf(zs) + VOID_MARGIN);
     const next = subtractFrom(obj.bodies, cutter);
     const prism = Math.abs(signedVolume(cutter));
     if (!next) return rec("failed", { rays, hits, prism });
     // what the cut takes out must be a part of the prism, and more than nothing: a hole that met no body took none
-    const removed = signedVolume(obj.bodies.flatMap((b) => triangulate(b.faces))) - signedVolume(next.flatMap((b) => triangulate(b.faces)));
+    const removed = signedVolume(obj.bodies.flatMap((b) => triangulateBody(b))) - signedVolume(next.flatMap((b) => triangulateBody(b)));
     const extra = { rays, hits, removed, prism };
     if (!(removed > 0)) return rec("outside", extra);
     if (removed > prism * 1.001 + 1) return rec("failed", extra);
@@ -1001,8 +996,8 @@ export function standInPerson(w: number, d: number, h: number): Body[] {
       head.push(j === 0 ? [...a, ...c, ...e] : j === RINGS - 1 ? [...a, ...b, ...c] : [...a, ...b, ...c, ...e]);
     }
   return [
-    { faces: clothes, color: { r: 0.36, g: 0.42, b: 0.52 } },
-    { faces: head, color: { r: 0.78, g: 0.64, b: 0.52 } },
+    { ...flatFaces(clothes), color: { r: 0.36, g: 0.42, b: 0.52 } },
+    { ...flatFaces(head), color: { r: 0.78, g: 0.64, b: 0.52 } },
   ];
 }
 
@@ -1029,8 +1024,8 @@ export function standInCar(l: number, w: number, h: number): Body[] {
     across(ellipse(cx, r, r, r, 12), w * 0.07).map((f) => f.map((c, k) => (k % 3 === 1 ? c + cy : c)));
   const wheels = [-1, 1].flatMap((sx) => [-1, 1].flatMap((sy) => wheel(sx * l * 0.32, sy * w * 0.4)));
   return [
-    { faces: [...body, ...cabin], color: { r: 0.55, g: 0.58, b: 0.62 } },
-    { faces: wheels, color: { r: 0.18, g: 0.18, b: 0.2 } },
+    { ...flatFaces([...body, ...cabin]), color: { r: 0.55, g: 0.58, b: 0.62 } },
+    { ...flatFaces(wheels), color: { r: 0.18, g: 0.18, b: 0.2 } },
   ];
 }
 
@@ -1039,7 +1034,7 @@ export function standInTree(bodies: readonly Body[]): Body[] | null {
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const b of bodies)
-    for (const f of b.faces)
+    for (const f of facesOf(b))
       for (let k = 0; k < f.length; k++) {
         lo[k % 3] = Math.min(lo[k % 3], f[k]);
         hi[k % 3] = Math.max(hi[k % 3], f[k]);
@@ -1073,7 +1068,7 @@ export function standInTree(bodies: readonly Body[]): Body[] | null {
       crown.push(j === 0 ? [...a, ...c, ...e] : j === RINGS - 1 ? [...a, ...b, ...c] : [...a, ...b, ...c, ...e]);
     }
   return [
-    { faces: trunk, color: { r: 0.42, g: 0.31, b: 0.2 } },
-    { faces: crown, color: { r: 0.36, g: 0.55, b: 0.28 } },
+    { ...flatFaces(trunk), color: { r: 0.42, g: 0.31, b: 0.2 } },
+    { ...flatFaces(crown), color: { r: 0.36, g: 0.55, b: 0.28 } },
   ];
 }
