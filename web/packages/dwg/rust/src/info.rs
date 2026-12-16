@@ -489,6 +489,51 @@ fn variables_v(vars: &Vars) -> Value {
     Value::Map(vars.list.iter().map(|(k, v)| (Value::Str(k.clone()), hv_v(v))).collect())
 }
 
+/// The variables of the header as flat arrays, for operation 3 (dwgFlat.ts makes the Map back): the names joined with a
+/// NUL (none holds one), each one's kind (0 number, 1 text, 2 point of two, 3 point of three) in a byte, every number in
+/// one Float64Array (a point's x, y and z in order) and the texts as a list. A header that holds a NUL in a name or a
+/// text gives the Map itself, which the TypeScript takes as it is.
+fn variables_flat(vars: &Vars) -> Value {
+    let clean = vars.list.iter().all(|(k, v)| !k.contains('\0') && !matches!(v, HV::Text(t) if t.contains('\0')));
+    if !clean {
+        return variables_v(vars);
+    }
+    let mut names = String::new();
+    let mut kinds = Vec::with_capacity(vars.list.len());
+    let mut nums: Vec<f64> = Vec::with_capacity(vars.list.len());
+    let mut texts: Vec<Value> = Vec::new();
+    for (i, (k, v)) in vars.list.iter().enumerate() {
+        if i > 0 {
+            names.push('\0');
+        }
+        names.push_str(k);
+        match v {
+            HV::Num(x) => {
+                kinds.push(0);
+                nums.push(*x);
+            }
+            HV::Text(t) => {
+                kinds.push(1);
+                texts.push(Value::Str(t.clone()));
+            }
+            HV::P2(x, y) => {
+                kinds.push(2);
+                nums.extend([*x, *y]);
+            }
+            HV::P3(x, y, z) => {
+                kinds.push(3);
+                nums.extend([*x, *y, *z]);
+            }
+        }
+    }
+    Obj::new()
+        .set("names", Value::Str(names))
+        .set("kinds", Value::Bytes(kinds))
+        .set("nums", Value::F64s(nums))
+        .set("texts", Value::Arr(texts))
+        .into()
+}
+
 fn hv_v(v: &HV) -> Value {
     match v {
         HV::Num(x) => Value::Num(*x),
@@ -500,7 +545,7 @@ fn hv_v(v: &HV) -> Value {
 
 /// readDwg's info and infoOf's keys (in the order parseDwg spreads them): `info` (the file info with the settings and the
 /// header variables), then `summary`, `preview` and `appInfo` where the file has them.
-pub fn info_entries(sections: &Named, v: u32, variables: &Vars) -> Vec<(Key, Value)> {
+pub fn info_entries(sections: &Named, v: u32, variables: &Vars, flat: bool) -> Vec<(Key, Value)> {
     let mut info: Vec<(Key, Value)> = vec![("savedBy".into(), Value::Arr(Vec::new())), ("revision".into(), Value::Arr(Vec::new()))];
     let file = file_info_of(named_get(sections, "AcDb:AuxHeader"), named_get(sections, "AcDb:AppInfoHistory"), named_get(sections, "AcDb:RevHistory"));
     for (k, val) in file {
@@ -509,7 +554,7 @@ pub fn info_entries(sections: &Named, v: u32, variables: &Vars) -> Vec<(Key, Val
     for (k, val) in settings_of(sections, v) {
         put(&mut info, k.as_str(), val);
     }
-    put(&mut info, "variables", variables_v(variables));
+    put(&mut info, "variables", if flat { variables_flat(variables) } else { variables_v(variables) });
     let mut out: Vec<(Key, Value)> = vec![("info".into(), Obj(info).into())];
 
     if let Some(summary) = named_get(sections, "AcDb:SummaryInfo") {
