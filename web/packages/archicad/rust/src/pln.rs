@@ -93,12 +93,12 @@ fn out_set(out: &mut [u8], i: i64, v: u32) {
 /// it, so every chunk starts with each entry 0, as a fresh table has it, without clearing 4096 entries per chunk.
 struct QlzTable {
     gen: u32,
-    slots: Vec<(u32, i64)>,
+    slots: Box<[(u32, u32); 4096]>,
 }
 
 impl QlzTable {
     fn new() -> QlzTable {
-        QlzTable { gen: 0, slots: vec![(0, 0); 4096] }
+        QlzTable { gen: 0, slots: Box::new([(0, 0); 4096]) }
     }
 
     fn next_chunk(&mut self) {
@@ -111,9 +111,9 @@ impl QlzTable {
 
     #[inline]
     fn get(&self, i: usize) -> i64 {
-        let (g, p) = self.slots[i];
+        let (g, p) = self.slots[i & 0xfff];
         if g == self.gen {
-            p
+            p as i64
         } else {
             0
         }
@@ -121,7 +121,7 @@ impl QlzTable {
 
     #[inline]
     fn set(&mut self, i: usize, p: i64) {
-        self.slots[i] = (self.gen, p);
+        self.slots[i & 0xfff] = (self.gen, p as u32);
     }
 }
 
@@ -134,7 +134,11 @@ fn hash_up_to(out: &[u8], table: &mut QlzTable, hashed: &mut i64, to: i64) {
     while *hashed < to {
         *hashed += 1;
         let h = *hashed;
-        let v = out_at(out, h) | (out_at(out, h + 1) << 8) | (out_at(out, h + 2) << 16);
+        // the three bytes at h (zero past out's end, as out_at reads them), in one slice read when they are inside out
+        let v = match usize::try_from(h).ok().and_then(|i| out.get(i..i + 3)) {
+            Some(s) => s[0] as u32 | (s[1] as u32) << 8 | (s[2] as u32) << 16,
+            None => out_at(out, h) | (out_at(out, h + 1) << 8) | (out_at(out, h + 2) << 16),
+        };
         table.set((((v >> 12) ^ v) & 0xfff) as usize, h);
     }
 }
@@ -161,6 +165,37 @@ pub fn qlz_into(b: &[u8], o: i64, out: &mut [u8], limit: Option<i64>) -> Result<
     })
 }
 
+/// objects.ts's u32 at `o`, read in one slice when the four bytes are inside `b`.
+#[inline]
+fn rd32(b: &[u8], o: i64) -> u32 {
+    match usize::try_from(o).ok().and_then(|i| b.get(i..i + 4)) {
+        Some(s) => u32::from_le_bytes([s[0], s[1], s[2], s[3]]),
+        None => u32(b, o),
+    }
+}
+
+/// The unchecked match copy: out[d..d+len] becomes out[from..from+len], byte by byte in QuickLZ's order, so a source that
+/// overlaps the bytes being written repeats them (needs from < d and d + len <= out.len()). It writes exactly the bytes the
+/// byte loop writes, nothing past d + len: the hash reads bytes past a match (for a match shorter than three), so those must
+/// keep what the byte loop leaves there. With dist >= 16 the source never overlaps a 16-byte step's destination, so whole
+/// steps are copied in one go; the rest, and any overlapping match, are copies of at most `dist` bytes.
+#[inline]
+fn copy_match(out: &mut [u8], from: usize, d: usize, len: usize) {
+    let dist = d - from;
+    let mut i = 0;
+    if dist >= 16 {
+        while i + 16 <= len {
+            out.copy_within(from + i..from + i + 16, d + i);
+            i += 16;
+        }
+    }
+    while i < len {
+        let n = (len - i).min(dist);
+        out.copy_within(from + i..from + i + n, d + i);
+        i += n;
+    }
+}
+
 /// The packed branch of qlz_into. When `out` is shorter than the chunk's size, writes past its end are dropped and reads of them
 /// are 0 (out_at, out_set); otherwise every index is inside `out` (a match copies only bytes before it, and a literal writes four
 /// bytes below the last match start), so those are indexed direct.
@@ -179,10 +214,10 @@ fn qlz_packed(b: &[u8], o: i64, h: &QlzHeader, out: &mut [u8], want: i64, table:
             return Err("QuickLZ chunk ends early".to_string());
         }
         if cword == 1 {
-            cword = u32(b, src) | 0x8000_0000;
+            cword = rd32(b, src) | 0x8000_0000;
             src += 4;
         }
-        let fetch = u32(b, src);
+        let fetch = rd32(b, src);
         if cword & 1 != 0 {
             cword >>= 1;
             let from = table.get(((fetch >> 4) & 0xfff) as usize);
@@ -206,10 +241,7 @@ fn qlz_packed(b: &[u8], o: i64, h: &QlzHeader, out: &mut [u8], want: i64, table:
                     out_set(out, d + i, v);
                 }
             } else {
-                // forward, byte by byte: the source may overlap the bytes being written, as QuickLZ's copy has it
-                for i in 0..length as usize {
-                    out[d as usize + i] = out[from as usize + i];
-                }
+                copy_match(out, from as usize, d as usize, length as usize);
             }
             d += length;
             hash_up_to(out, table, &mut hashed, d - length);
@@ -220,6 +252,9 @@ fn qlz_packed(b: &[u8], o: i64, h: &QlzHeader, out: &mut [u8], want: i64, table:
                 for i in 0..4 {
                     out_set(out, d + i, byte(b, src + i));
                 }
+            } else if src >= 0 && src + 4 <= b.len() as i64 {
+                // four bytes straight from the chunk (the same bytes byte() reads one by one, when they are all inside b)
+                out[d as usize..d as usize + 4].copy_from_slice(&b[src as usize..src as usize + 4]);
             } else {
                 for i in 0..4 {
                     out[(d + i) as usize] = byte(b, src + i) as u8;
@@ -266,13 +301,17 @@ pub fn zero_mask(b: &[u8], o: i64, stored: i64, size: i64) -> Result<Vec<u8>, St
     while p < end && d < size {
         let mask = byte(b, p);
         p += 1;
-        let mut bit = 0;
-        while bit < 8 && d < size {
+        // the bits this mask byte covers: 8, or fewer at the end of the output (out.len() is size, so d is inside it)
+        let n = (size - d).min(8);
+        if mask == 0 {
+            d += n;
+            continue;
+        }
+        for bit in 0..n {
             if mask & (1 << bit) != 0 {
-                out_set(&mut out, d, byte(b, p));
+                out[d as usize] = byte(b, p) as u8;
                 p += 1;
             }
-            bit += 1;
             d += 1;
         }
     }
