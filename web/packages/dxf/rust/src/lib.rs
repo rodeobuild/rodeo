@@ -224,6 +224,13 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // the whole DXF file from a DxfGather (write_file.rs): the file's parts
         148 => rodeo_vwx::dxf_write::write_file::file_op(input.at(0)),
         149 => rodeo_vwx::dxf_write::write_file::file_report_op(input.at(0)),
+        // operation 7's flat drawing of a file's bytes alone (no images, no xref files): the input is not wrapped in an
+        // array and a Map, so a small file's call encodes and decodes less (parseDxfWasm). The same drawing as 7.
+        150 => {
+            let (pairs, sections) = file_parts(input_of(&input)?)?;
+            let s = source::dxf_source(&pairs, &sections)?;
+            walk::drawing_flat(&s, &walk::Sources::default(), &ordered::Ordered::default())
+        }
         _ => Err(format!("no operation {op}")),
     }
 }
