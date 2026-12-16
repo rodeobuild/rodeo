@@ -6,9 +6,10 @@
 //! raw bytes (an R property, an array stored as it is) don't cross back at all: the answer says where they are in the
 //! file the TypeScript passed in, and fbxFlat.ts copies them from there (a typed array's own conversion, not a loop).
 //!
-//! The answer is an object: `text` (the distinct texts end to end), `ends` (where each text ends in `text`, in UTF-16
-//! units: text i is `text.slice(ends[i - 1] ?? 0, ends[i])`), `k` (each property's kind, in order, as K_*), `u`, `f`
-//! and `b`. `u` holds the top-level record count, then each record in order (a record before the records inside it):
+//! The answer is one run of bytes (a Uint8Array): six little-endian u32s, the lengths of what follows (the distinct
+//! texts, the text bytes, `k`, `u`, `f`, `b`), then the sections in that order: `ends` (where each text ends in the
+//! text, in UTF-16 units: text i is `text.slice(ends[i - 1] ?? 0, ends[i])`), the text (UTF-8, the texts end to end),
+//! `k` (each property's kind, in order, as K_*), `u`, `f` (f64s) and `b`. `u` holds the top-level record count, then each record in order (a record before the records inside it):
 //! its name (a text number), its property count, then for each property what its kind takes from `u` (below), then its
 //! child count. By kind:
 //!   K_NUM: the next number of `f`. K_LONG: where its 8 bytes are, a little-endian i64: 0 and an offset in the file, or
@@ -22,7 +23,8 @@
 
 use crate::records::{Node, Prop, MAX_NEST};
 use rodeo_format::js::{self, utf16_len};
-use rodeo_format::{Obj, Value};
+use rodeo_format::wasm::{encoded, le_bytes};
+use rodeo_format::Value;
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
@@ -117,15 +119,38 @@ impl<'s> Flat<'s> {
         Flat { t: Texts::new(), k: Vec::new(), u: Vec::new(), f: Vec::new(), b: Vec::new() }
     }
 
-    fn answer(self) -> Value {
-        Obj::new()
-            .set("text", Value::Str(self.t.text))
-            .set("ends", Value::U32s(self.t.ends))
-            .set("k", Value::Bytes(self.k))
-            .set("u", Value::U32s(self.u))
-            .set("f", Value::F64s(self.f))
-            .set("b", Value::Bytes(self.b))
-            .into()
+    /// The answer as one run of bytes, in the layout the header names (see the module comment): six u32s of
+    /// lengths (texts, text bytes, k, u, f, b), then each section in order. Built as value.rs's tag 8 (a Uint8Array),
+    /// so the module hands the bytes out as they are: no tree of values is encoded, and fbxFlat.ts reads them with a
+    /// DataView and a few typed arrays.
+    fn answer(self) -> Vec<u8> {
+        let t = self.t;
+        let n = t.ends.len();
+        let size = 1 + 4 + 24 + 4 * n + t.text.len() + self.k.len() + 4 * self.u.len() + 8 * self.f.len() + self.b.len();
+        let mut v: Vec<u8> = Vec::with_capacity(size);
+        v.push(8);
+        v.extend_from_slice(&[0, 0, 0, 0]);
+        for len in [n, t.text.len(), self.k.len(), self.u.len(), self.f.len(), self.b.len()] {
+            v.extend_from_slice(&(len as u32).to_le_bytes());
+        }
+        match le_bytes(&t.ends) {
+            Some(b) => v.extend_from_slice(b),
+            None => t.ends.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes())),
+        }
+        v.extend_from_slice(t.text.as_bytes());
+        v.extend_from_slice(&self.k);
+        match le_bytes(&self.u) {
+            Some(b) => v.extend_from_slice(b),
+            None => self.u.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes())),
+        }
+        match le_bytes(&self.f) {
+            Some(b) => v.extend_from_slice(b),
+            None => self.f.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes())),
+        }
+        v.extend_from_slice(&self.b);
+        let payload = (v.len() - 5) as u32;
+        v[1..5].copy_from_slice(&payload.to_le_bytes());
+        v
     }
 
     /// A record of the tree records.rs reads (an ASCII file's), with the records inside it.
@@ -419,12 +444,13 @@ fn read_binary<'b>(b: &'b [u8], out: &mut Flat<'b>) -> Result<(), String> {
     Ok(())
 }
 
-/// The records of an FBX file, binary or ASCII, as operation 2 sends them (see the header): fbxRecords, flat.
+/// The records of an FBX file, binary or ASCII, as operation 2 sends them (see the header): fbxRecords, flat. The
+/// answer is the bytes `answer` makes, which the module hands out as they are (wasm.rs's `encoded`).
 pub fn records_flat(bytes: &[u8]) -> Result<Value, String> {
     if bytes.len() >= BINARY_START.len() && &bytes[..BINARY_START.len()] == BINARY_START {
         let mut out = Flat::new();
         read_binary(bytes, &mut out)?;
-        return Ok(out.answer());
+        return Ok(encoded(out.answer()));
     }
     // ASCII: records.rs's tree, then flat
     let top = crate::records::fbx_records(bytes)?;
@@ -433,5 +459,5 @@ pub fn records_flat(bytes: &[u8]) -> Result<Value, String> {
     for n in &top {
         out.node(n);
     }
-    Ok(out.answer())
+    Ok(encoded(out.answer()))
 }

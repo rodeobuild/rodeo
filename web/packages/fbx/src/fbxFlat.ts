@@ -7,23 +7,33 @@
 
 import type { Node } from "./read.ts";
 
-/** Operation 2's answer. */
-export interface FlatRecords {
-  text: string;
-  ends: Uint32Array;
-  k: Uint8Array;
-  u: Uint32Array;
-  f: Float64Array;
-  b: Uint8Array;
-}
+/** Operation 2's answer: the bytes flat.rs lays out (six u32 lengths, then the sections in order). */
+export type FlatRecords = Uint8Array;
 
 type Prop = Node["props"][number];
 
+/** The texts as flat.rs writes them: UTF-8 (valid, its unpaired surrogates already U+FFFD). */
+const textDecoder = new TextDecoder("utf-8");
+
 /** The records operation 2 sent for `bytes`, as read.ts's fbxRecords gives them. */
 export function recordsOfFlat(flat: FlatRecords, bytes: Uint8Array): Node[] {
-  const { text, ends, k, u, f, b } = flat;
-  const texts: string[] = new Array(ends.length);
-  for (let i = 0, from = 0; i < ends.length; i++) {
+  const head = new DataView(flat.buffer, flat.byteOffset, flat.byteLength);
+  const nTexts = head.getUint32(0, true);
+  const textBytes = head.getUint32(4, true);
+  const kLen = head.getUint32(8, true);
+  const uLen = head.getUint32(12, true);
+  const fLen = head.getUint32(16, true);
+  const bLen = head.getUint32(20, true);
+  // each numeric section is copied where it needs an aligned buffer (one typed array's own conversion each)
+  let at = 24;
+  const ends = new Uint32Array(flat.slice(at, (at += 4 * nTexts)).buffer as ArrayBuffer);
+  const text = textDecoder.decode(flat.subarray(at, (at += textBytes)));
+  const k = flat.subarray(at, (at += kLen));
+  const u = new Uint32Array(flat.slice(at, (at += 4 * uLen)).buffer as ArrayBuffer);
+  const f = new Float64Array(flat.slice(at, (at += 8 * fLen)).buffer as ArrayBuffer);
+  const b = flat.subarray(at, at + bLen);
+  const texts: string[] = new Array(nTexts);
+  for (let i = 0, from = 0; i < nTexts; i++) {
     texts[i] = text.slice(from, ends[i]);
     from = ends[i]!;
   }
