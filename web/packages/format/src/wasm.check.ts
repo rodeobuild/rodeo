@@ -737,5 +737,33 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   }
 }
 
+// ---- a big byte view in a call's input is copied once into the module, the same bytes (wasm.ts's holes) ------------------
+
+{
+  // a view of 64 KB or more is not copied into the scratch first: its bytes go from the view into the module's memory once.
+  // Its neighbours (a view in the middle of a message, one at an offset into a bigger buffer, a Float64Array, one in a
+  // list) must still come back as the values sent, in order, with the scalars between them.
+  const holes = wasmSlot();
+  await holes.use(bytes);
+  const big = new Uint8Array(300_000).map((_, i) => (i * 31 + (i >> 8)) & 255);
+  const backing = new Uint8Array(900_000).map((_, i) => (i * 7) & 255);
+  const offset = new Uint8Array(backing.buffer, 1000, 200_000);
+  const value = {
+    a: 1,
+    bytes: big,
+    list: [1, 2, 3],
+    offset,
+    s: "between",
+    floats: new Float64Array(20_000).map((_, i) => Math.sin(i)),
+    nested: [offset.subarray(5, 70_000), "tail", { deep: big.subarray(0, 100_000) }],
+  };
+  for (const v of [value, [big, 5, big.subarray(7, 90_000)], big]) {
+    const got = holes.strict(0, v);
+    check(differ(got, v) === "", `a call's input with big byte views comes back as the same values (${differ(got, v) || "same"})`);
+  }
+  check(holes.call(0, { bytes: big, s: "\ud800" }) === NO_WASM && holes.inUse(), "a big view with a lone surrogate is still refused (NO_WASM) and the module stays in use");
+  check(differ(holes.strict(0, { bytes: big, s: "after" }), { bytes: big, s: "after" }) === "", "the call after a refused one is encoded clean (no holes left over)");
+}
+
 console.log(failures ? `\n${failures} FAILED` : "\nall passed");
 process.exit(failures ? 1 : 0);

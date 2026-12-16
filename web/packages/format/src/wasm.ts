@@ -314,8 +314,9 @@ export function wasmSlot(): WasmSlot {
     // the encoding throws for a value that cannot be passed, before any room is taken; after it, the copy cannot fail
     let size: number;
     try {
-      size = encodeScratch(input);
+      size = encodeMessage(input, e);
     } catch (err) {
+      abandonHoles();
       // the encoding recursed past the stack (a value nested too deep for JavaScript's own stack): like a lone surrogate,
       // the module cannot take it, so the TypeScript reads it. encodeScratch starts every encoding from clean state.
       if (!(err instanceof RangeError)) throw err;
@@ -323,6 +324,7 @@ export function wasmSlot(): WasmSlot {
       return NO_WASM;
     }
     if (lone) {
+      abandonHoles();
       if (strict) throw new Error("a string with an unpaired surrogate cannot be passed to WebAssembly");
       return NO_WASM;
     }
@@ -332,10 +334,16 @@ export function wasmSlot(): WasmSlot {
       const p = e.rodeo_alloc(size) >>> 0;
       // the buffer is read after the allocation, which may have grown the memory
       const mem = viewOf(r, e.memory.buffer);
-      if (size <= 64 && p + size <= mem.length) {
+      if (holes.length === 0) {
         // a short input is copied unit by unit: a subarray and set cost more than the copy (a view made for each call)
-        for (let i = 0; i < size; i++) mem[p + i] = buf[i]!;
-      } else mem.set(buf.subarray(0, size), p);
+        if (size <= 64 && p + size <= mem.length) {
+          for (let i = 0; i < size; i++) mem[p + i] = buf[i]!;
+        } else mem.set(buf.subarray(0, size), p);
+      } else {
+        copyMessage(mem, p);
+        holes.length = 0;
+        holeBytes = 0;
+      }
       releaseScratch();
       status = e.rodeo_call(op, p, size);
       if (ran !== r.module || !ranOps.has(op)) noteRan(r.module, op);
@@ -599,12 +607,43 @@ function putView(v: ArrayBufferView): void {
   const kind = TYPED.find(([T]) => v instanceof T);
   if (!kind) throw new Error("only Uint8, Float32, Float64, Uint16, Uint32 and Int32 arrays can be passed to WebAssembly");
   const per = (v as unknown as { BYTES_PER_ELEMENT: number }).BYTES_PER_ELEMENT;
+  if (holesOn && v.byteLength >= HOLE_MIN && v.buffer !== holeExports!.memory.buffer) {
+    // a big view is not copied into the scratch: its header goes there, and its bytes are copied once, from the view
+    // straight into the module's memory (run's copyMessage), at this point of the message
+    room(5);
+    buf[pos] = kind[1];
+    dv.setUint32(pos + 1, v.byteLength / per, true);
+    pos += 5;
+    holes.push({ at: pos, view: new Uint8Array(v.buffer, v.byteOffset, v.byteLength) });
+    holeBytes += v.byteLength;
+    return;
+  }
   room(5 + v.byteLength);
   buf[pos] = kind[1];
   dv.setUint32(pos + 1, v.byteLength / per, true);
   buf.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), pos + 5);
   pos += 5 + v.byteLength;
 }
+
+/**
+ * The big views of the message being encoded for a call (encodeMessage): each is a hole at scratch position `at`, whose
+ * bytes sit in the message there, after the scratch's bytes up to `at`. Only a call's encoding has holes (holesOn), so
+ * the bytes written for a call are the bytes encodeValue writes, the same wire, with the big views' bytes not copied twice.
+ */
+interface Hole {
+  at: number;
+  view: Uint8Array;
+}
+/** From this many bytes a byte view is a hole in a call's message rather than copied into the scratch. */
+const HOLE_MIN = 64 * 1024;
+let holes: Hole[] = [];
+let holeBytes = 0;
+let holesOn = false;
+/**
+ * The module whose call is being encoded: a view of its memory is copied into the scratch, not made a hole (the memory's
+ * buffer moves when a call's allocation grows it, so such a view would be detached before its bytes are copied).
+ */
+let holeExports: Exports | null = null;
 
 // The object keys, numbered as the header of value.rs says: a key's text the first time it is written, its number after
 // (0x80000000 | number). The numbers are this encode's, from 0, in the order the texts are written, as the readers number them.
@@ -896,6 +935,54 @@ export function letGoOfScratch(): void {
   if (buf.length <= 8 * 1024 * 1024) return;
   buf = new Uint8Array(1 << 16);
   dv = new DataView(buf.buffer);
+}
+
+/**
+ * A call's message: the value written into the scratch with its big byte views as holes (see putView), and the message's
+ * size, which is the scratch's bytes plus the holes'. `e` is the module's exports (a view of its memory is not a hole).
+ */
+function encodeMessage(v: unknown, e: Exports): number {
+  // a copy that threw left its holes (copyMessage): they are not this message's
+  if (holes.length !== 0) abandonHoles();
+  holesOn = true;
+  holeExports = e;
+  // a throw leaves holesOn set: run's catch clears it (abandonHoles) before anything else encodes
+  const n = encodeScratch(v);
+  holesOn = false;
+  holeExports = null;
+  return n + holeBytes;
+}
+
+/** Drops the holes of a message that was not sent (its encoding threw, or it was held back). */
+function abandonHoles(): void {
+  holesOn = false;
+  holeExports = null;
+  holes.length = 0;
+  holeBytes = 0;
+}
+
+/**
+ * Copies the message (encodeMessage's) into the module's memory at `p`: the scratch's bytes and each hole's view, in
+ * order, with each big view's bytes copied once. `mem` is the memory as bytes, taken after the allocation.
+ */
+function copyMessage(mem: Uint8Array, p: number): void {
+  if (holes.length === 0) {
+    // a short input is copied unit by unit: a subarray and set cost more than the copy (a view made for each call)
+    if (pos <= 64 && p + pos <= mem.length) {
+      for (let i = 0; i < pos; i++) mem[p + i] = buf[i]!;
+    } else mem.set(buf.subarray(0, pos), p);
+    return;
+  }
+  let at = 0;
+  let q = p;
+  for (const h of holes) {
+    mem.set(buf.subarray(at, h.at), q);
+    q += h.at - at;
+    at = h.at;
+    mem.set(h.view, q);
+    q += h.view.length;
+  }
+  mem.set(buf.subarray(at, pos), q);
 }
 
 /** A value as bytes, as the crates read them. */
