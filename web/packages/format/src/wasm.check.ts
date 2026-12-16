@@ -642,7 +642,9 @@ function ring(n: number, cx: number, cy: number, r: number, wobble: number, snap
   check(heldNow() === 0 && pages() < KEEP_PAGES, "released, the module is started again once idle (its memory is small)");
 
   held.strict(50, 1);
-  const grown = held.strict(53, 600) as number;
+  // 1,100 MB: past 256 MB the allocator grows by 1/32 of the memory, not by doubling (format/rust/src/wasm.rs), so
+  // 600 MB no longer carries the memory past 1 GB
+  const grown = held.strict(53, 1100) as number;
   await settle();
   check(grown > CAP_PAGES, `memory past 1 GB (${grown} pages) with something held is started again at once`);
   check(heldNow() === 0 && pages() < KEEP_PAGES, "past the hard cap the module is started again, so what it held is gone");
