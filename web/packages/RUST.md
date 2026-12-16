@@ -256,14 +256,16 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    a key number is one lookup in a table that outlives the encode (`keyRecords`: its epoch and number, so a key is
    numbered once per encode and its text written then), and a shape met again in the encode is one join and one lookup
    (`shapeByIds`, one `Written` per shape so its compiled writer is made once). The bytes are the ones `wireBytes.check.ts`
-   holds to its frozen copy (20,141 values). Measured in Node on 11 objects of 12 distinct keys each: 11.5 to 9.9 µs per
-   encode (-14%); the same objects repeated: 3.0 to 3.2 µs (the first header of each encode costs a little more); one
-   object of 129 keys: 5.0 to 5.3 µs (level). On rvt op 70's input for the 112 KB family, encoding `RvtRead` is about
-   15 µs of constant input and 39 µs of a fresh read per call, against a 0.12 ms module call and a 0.054 ms TypeScript
-   call: the family stays unrouted, and the rest of the module call is the module's own work, not the crossing. On
-   omar-studio-34 (57.6 MB) the module's call is 215 to 310 ms warm and the TypeScript's 413 to 440 (Node, first calls 279
-   and 514), of which the encode is 25 to 31 ms; that is the size where the module wins, but no gate is placed here until
-   Chromium's import worker shows the same (RUST-COVERAGE's rvt rows).
+   holds to its frozen copy (20,141 values). Measured in Node on a quiet machine, interleaved with the base encoder, 11
+   objects of 12 distinct keys each: 12.1 to 9.9 µs per encode (-18%); the same 11 objects of one shape: 3.42 to 3.12 µs
+   (-9%); one object of 129 keys: 5.15 to 5.19 µs (level). The first header of an encode is a lookup per key in a table
+   that persists across encodes: a table cleared per encode (the base's) was measured no faster on distinct shapes.
+   On rvt op 70's input for the 112 KB family (Node, answer 299 bytes): a 44 µs call is 19 µs encoding the input, 4 µs
+   decoding the answer, and about 21 µs for the crossing and the Rust. The family stays unrouted. In Chromium (standalone
+   page, warm-up first) the family's module call is 0.045 ms against the TypeScript's 0.010 ms, and omar-studio-34's
+   (57.6 MB) is 189 ms against 229 (median of five, one call a sample). The module wins the big file by about a fifth,
+   and loses the small one 4.5 times: no size gate may be placed under the rule (start-up cost only), so op 70 stays
+   unrouted; RUST-COVERAGE's rvt rows have the numbers.
    First calls (measured 2026-12-15 on vwx's held drawing, the Ladybug sample, Node 22 and Chrome for Testing 1248): V8
    tiers a function up between calls, never inside one, so a call that has started runs its Liftoff code to its end. A
    DXF warm-up's first call costs about twice its steady state (index 22 ms against 13, the 3D walk 46 against 26), and
