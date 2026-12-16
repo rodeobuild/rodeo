@@ -357,6 +357,8 @@ dlmalloc grew in small steps and each `memory.grow` past 2 GB was a full V8 garb
 185,000 sweeps ran 22 minutes in it. A module that holds 2 GB or more now sits at about 4 GB. When a module traps with
 `unreachable` at the 4 GB ceiling, the cause is its memory per object, not the allocator.
 
+**Allocator growth past 256 MB (2026-12-16, e6ad2150e).** Doubling at every grow held up to twice a read's live bytes: archicad op 464 on ac28jp.pla (287 MB) had a 1606 MB memory.buffer for 796 MB live. Now the memory doubles up to 256 MB, then grows by 1/32 of itself (at least 8 MB), and from 2 GB on takes the rest in one grow (the trap above). ac28jp's memory: 848 MB (1/16 steps gave 857 MB, a 64 MB reserve cap 878 MB). ger30 (233 MB) is unchanged at 739 MB. Speed (Node, fresh processes, the old module from 98ca7fd65 against the new, same JS): ac28jp first 1843/1848/3245 against 1861/1875/1883 ms, warm 1666/1717/1919 against 1642/1695/1702; ger30 first 1794/1835/1758 against 1718/1764/1846, warm 1597/1587/1587 against 1535/1572/1609; aut30 first 986-1058 against 969-989. No loss found, so 1/8 and 1/4 steps were not tried. The Chromium worker timing is not taken here (ger30 lost there at the 240 MB route cap; see pln.md).
+
 **Initial memory (2026-12-16).** Every module starts with 8 MB (`packages/.cargo/config.toml`, `--initial-memory`), not
 1.1 MB. A call reserves 4 times its input in one grow (wasm.rs's `call`), so with 1.1 MB every first call on an input
 past about 250 KB grew the memory by about 7 MB (at a 1 MB input, 7.3 MB in 67 of the 68 modules). With 8 MB an input up

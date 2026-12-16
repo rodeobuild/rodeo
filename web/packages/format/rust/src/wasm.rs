@@ -58,8 +58,18 @@ mod doubling {
     const MAX_PAGES: usize = 65536;
     /// Pages left below the maximum that are not taken, so that dlmalloc's own grow still has room for its top.
     const HEADROOM_PAGES: usize = 16;
+    /// The memory doubles while it is at most this many pages (256 MB) ...
+    const DOUBLE_UNTIL_PAGES: usize = 4096;
+    /// ... and past that grows by 1/STEP_DIV of itself, at least MIN_STEP_PAGES (8 MB). Doubling past 256 MB held up to
+    /// twice what a read needed (ac28jp: 1.6 GB for 796 MB live, past the module's 1 GB); this holds about 3% spare.
+    const STEP_DIV: usize = 32;
+    const MIN_STEP_PAGES: usize = 128;
+    /// From 2 GB on the memory is taken up to the maximum in one grow (the trap of 9l2 in RUST.md: small grows there
+    /// each cost V8 a full collection).
+    const TAKE_REST_FROM_PAGES: usize = 32768;
 
-    /// After dlmalloc grew the memory from `before` pages: has it take that much again, and frees it into its top.
+    /// After dlmalloc grew the memory from `before` pages: has it take that much again (a 32nd of it past 256 MB, and the
+    /// rest from 2 GB on, see DOUBLE_UNTIL_PAGES and TAKE_REST_FROM_PAGES), and frees it into its top.
     /// Past 2 GB the doubling would pass wasm32's 4 GB and fail, and dlmalloc then grew in small steps, each of which
     /// V8 answers with a full garbage collection (a walk of 180,000 sweeps spent most of its time there, at 3.6 GB):
     /// so then the memory is taken up to the maximum in one grow instead.
@@ -68,7 +78,14 @@ mod doubling {
             return;
         }
         let now = pages();
-        let more = now.min(MAX_PAGES.saturating_sub(now + HEADROOM_PAGES));
+        let step = if now <= DOUBLE_UNTIL_PAGES {
+            now
+        } else if now >= TAKE_REST_FROM_PAGES {
+            MAX_PAGES
+        } else {
+            (now / STEP_DIV).max(MIN_STEP_PAGES)
+        };
+        let more = step.min(MAX_PAGES.saturating_sub(now + HEADROOM_PAGES));
         if more > 0 {
             if let Ok(l) = Layout::from_size_align(more * 65536, 16) {
                 let p = System.alloc(l);
