@@ -285,9 +285,8 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    **Initial memory (2026-12-16).** A first call that grows the module's memory pays a full V8 garbage collection inside
    it (about 1.3 ms in a fresh process: a 9 MB wasm grow, then one allocation, measured it; an ArrayBuffer of the same
    size does not). format's call reserves four times its input in one grow, so a first call on a 1.3 MB input grows
-   9 MB. A crate whose typical first call would grow it can start with room: its build.rs passes `--initial-memory`
-   (`cargo:rustc-cdylib-link-arg`, wasm32 only). fbx's 8 MB took the 100 × 100 raw grid's first call from 3.0 ms to 1.8
-   against read.ts's 2.7. rust.ts's source hash covers a crate's build.rs.
+   9 MB. fbx's 8 MB took the 100 × 100 raw grid's first call from 3.0 ms to 1.8 against read.ts's 2.7. That per-crate
+   build.rs is superseded: every module now starts with 8 MB from packages/.cargo/config.toml (see Initial memory below).
 
 7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
    licence is its package's (`license` in Cargo.toml = package.json's).
@@ -357,6 +356,13 @@ past 2 GB it cannot, so `double` now takes the memory up to the 4 GB maximum (le
 dlmalloc grew in small steps and each `memory.grow` past 2 GB was a full V8 garbage collection: vwx's kept walk at
 185,000 sweeps ran 22 minutes in it. A module that holds 2 GB or more now sits at about 4 GB. When a module traps with
 `unreachable` at the 4 GB ceiling, the cause is its memory per object, not the allocator.
+
+**Initial memory (2026-12-16).** Every module starts with 8 MB (`packages/.cargo/config.toml`, `--initial-memory`), not
+1.1 MB. A call reserves 4 times its input in one grow (wasm.rs's `call`), so with 1.1 MB every first call on an input
+past about 250 KB grew the memory by about 7 MB, and at 1 MB the grow was the same 7.3 MB in all 68 modules. With 8 MB
+an input up to about 1.7 MB needs no grow. The memory is reserved, not touched: resident memory is the same
+(stl, 1 MB to 50 MB inputs: 512 MB peak both ways). The config applies to vwx/rust/csg too (rebuilt with build.mjs),
+and scripts/rust.ts hashes it, so a change to it stales every built.json. Measured grow and collections: opt-wasm-grow.
 
 A `Map<string, Uint8Array>` (a reader's sibling files) arrives as `Value::Map`. Read it with `.entries()`.
 

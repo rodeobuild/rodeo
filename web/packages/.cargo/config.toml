@@ -1,0 +1,7 @@
+# Every crate that builds to WebAssembly here (rust.ts build, and vwx/rust/csg/build.mjs) starts its module with 8 MB of
+# memory (--initial-memory), not 1.1 MB. A first call reserves 4 times its input in one memory.grow (rodeo-format's wasm.rs's `call`), and
+# a grow of a few MB makes the next JavaScript allocation pay a full garbage collection (about 1 ms, V8). With 8 MB the
+# reserve fits in the memory the module starts with for inputs up to about 1.7 MB: no grow, so no collection. The memory is
+# only reserved, not touched (a module with an 8 MB start has the same resident memory as one with 1.1 MB, measured).
+[target.wasm32-unknown-unknown]
+rustflags = ["-C", "link-arg=--initial-memory=8388608"]

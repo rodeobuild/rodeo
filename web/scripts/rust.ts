@@ -81,6 +81,8 @@ export function sourcesHash(rust: string): string {
     const body = new RegExp(`^\\[${block.replace(".", "\\.")}\\]\\n([^[]*)`, "m").exec(workspace)?.[1] ?? "";
     h.update(`Cargo.toml [${block}]\n${body.trim()}\n`);
   }
+  // the cargo config every module is linked with (its initial memory, packages/.cargo/config.toml)
+  h.update(`.cargo/config.toml\n${readFileSync(join(packagesDir, ".cargo/config.toml"), "utf8").replace(/\r\n/g, "\n")}\n`);
   const named = [...files].map((f) => [relative(packagesDir, f).split("\\").join("/"), f] as const).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0));
   for (const [name, f] of named) h.update(`${name}\n`).update(readFileSync(f, "utf8").replace(/\r\n/g, "\n")).update("\n");
   return h.digest("hex");
