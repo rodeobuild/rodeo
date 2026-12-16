@@ -10,7 +10,7 @@ use crate::attributes::read_attributes;
 use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{run_each, Library};
 use crate::libparts::{guid_hex, read_library_files, LibFile, CLS_CONTENT};
-use crate::libparts_read::read_lib_parts_value;
+use crate::libparts_read::{read_lib_parts_indexed, PartTable};
 use crate::model_view_options::read_model_view_options_value;
 use crate::objects::{objects_in_file, wanted_of, Objects};
 use crate::structure_read::read_structure;
@@ -32,6 +32,8 @@ pub struct ArchRead<'a> {
     pub structure: Tree,
     pub model_view_options: Tree,
     pub library: Option<Vec<LibFile<'a>>>,
+    /// the slots of the library parts and parameter lists in the records of `libparts` (see PartTable)
+    pub table: PartTable,
 }
 
 /// readArchicad's read of the gathered objects (read.ts's decodeArchicad, with the post-processing of openingsAboveTheirStory,
@@ -40,8 +42,8 @@ pub fn arch_read<'a>(objects: &Objects<'a>) -> R<ArchRead<'a>> {
     let attributes = read_attributes(objects)?;
     let construction = construction_value(&read_construction(objects));
     let structure_raw = read_structure(objects)?;
-    let lp = read_lib_parts_value(objects)?;
-    arch_read_of(objects, attributes, construction, structure_raw, lp)
+    let (lp, table) = read_lib_parts_indexed(objects)?;
+    arch_read_of(objects, attributes, construction, structure_raw, lp, table)
 }
 
 /// The structure and the library parts as readArchicad's post-processing gives them (read.ts's decodeArchicad, in its order):
@@ -59,11 +61,11 @@ pub fn post_structure(attributes: &Tree, construction: &Tree, structure_raw: &Tr
 /// The same read from the attributes, construction, structure (as read_structure gives it, before the post-processing) and
 /// the library parts (as read_lib_parts_value gives them, before the post-processing) that a caller has already read from
 /// `objects`, so the file's read is made once (operation 338 takes its chain's values).
-pub fn arch_read_of<'a>(objects: &Objects<'a>, attributes: Tree, construction: Tree, structure_raw: Tree, lp: Tree) -> R<ArchRead<'a>> {
+pub fn arch_read_of<'a>(objects: &Objects<'a>, attributes: Tree, construction: Tree, structure_raw: Tree, lp: Tree, table: PartTable) -> R<ArchRead<'a>> {
     let (structure, lp) = post_structure(&attributes, &construction, &structure_raw, lp);
     let library = if objects.get(CLS_CONTENT).is_empty() { None } else { Some(read_library_files(objects).0) };
     let model_view_options = read_model_view_options_value(objects)?;
-    Ok(ArchRead { attributes, construction, libparts: lp, structure, model_view_options, library })
+    Ok(ArchRead { attributes, construction, libparts: lp, structure, model_view_options, library, table })
 }
 
 fn arr(v: &Tree) -> &[Tree] {
@@ -270,7 +272,7 @@ fn host_read_fields(arch: &ArchRead<'_>, library: bool) -> Tree {
             )
         })
         .collect();
-    let objects: Vec<Tree> = arr(lp.get("objects")).iter().map(object_pick).collect();
+    let objects: Vec<Tree> = arr(lp.get("objects")).iter().map(|o| object_pick(o, &arch.table)).collect();
     let materials: Vec<Tree> = arr(arch.attributes.get("buildingMaterials"))
         .iter()
         .map(|b| Tree::Arr(vec![b.get("index").clone(), b.get("surface").clone().or_null()]))
@@ -361,17 +363,17 @@ fn rail_pick(r: &Tree) -> Tree {
 }
 
 /// hostRead's objectPick: a placed element's owner, position, angle, library file and its parameters as numbers.
-pub(crate) fn object_pick(o: &Tree) -> Tree {
+pub(crate) fn object_pick(o: &Tree, table: &PartTable) -> Tree {
     let owner = o.get("owner");
     let owner_t = if truthy(owner) { Tree::Arr(vec![owner.get("kind").clone(), owner.get("guid").clone()]) } else { Tree::Null };
-    let lib = o.get("libPart");
+    let lib = table.lib_part(o);
     let lib_t = if truthy(lib) { Obj::new().set("fileName", lib.get("fileName").clone()).set("subtype", lib.get("subtype").clone()).into() } else { Tree::Null };
     Obj::new()
         .set("owner", owner_t)
         .set("pos", coords(o.get("position"), &["x", "y", "z"]))
         .set("angle", o.get("angle").clone())
         .set("lib", lib_t)
-        .set("params", params_pairs(o.get("params")))
+        .set("params", params_pairs(table.params(o)))
         .into()
 }
 
@@ -392,9 +394,9 @@ fn params_pairs(params: &Tree) -> Tree {
 }
 
 /// gdlRoute.ts's recordOf for one placed part: a door or window (`opening`) or an object or lamp.
-pub fn record_of(o: &Tree, opening: bool) -> Tree {
-    let params = arr(o.get("params"));
-    let lib = o.get("libPart");
+pub fn record_of(o: &Tree, opening: bool, table: &PartTable) -> Tree {
+    let params = arr(table.params(o));
+    let lib = table.lib_part(o);
     let (lib_part, lib_t) = if truthy(lib) {
         (
             Obj::new().set("fileName", lib.get("fileName").clone()).set("mainGuid", lib.get("mainGuid").clone()).set("revisionGuid", lib.get("revisionGuid").clone()).set("subtype", lib.get("subtype").clone()).into(),
@@ -411,7 +413,7 @@ pub fn record_of(o: &Tree, opening: bool) -> Tree {
         .set("libPart", lib_part)
         .set("lib", lib_t)
         .set("gdlParams", Tree::Arr(gdl_params))
-        .set("params", params_pairs(o.get("params")))
+        .set("params", params_pairs(table.params(o)))
         .set("mirrored", o.get("mirrored").clone());
     if opening {
         base = base
@@ -486,7 +488,7 @@ pub fn part_runs(arch: &ArchRead<'_>) -> Tree {
     let read = host_read_of(arch);
     let (files, bytes) = files_of(library);
     let lib = Library::new(&read, &files, &bytes);
-    let records: Vec<Tree> = parts.iter().map(|(o, opening)| record_of(o, *opening)).collect();
+    let records: Vec<Tree> = parts.iter().map(|(o, opening)| record_of(o, *opening, &arch.table)).collect();
     Tree::Arr(run_each(&lib, &records))
 }
 

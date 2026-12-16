@@ -13,6 +13,7 @@
 //! comparator gave NaN for it, so one bad tread could move the rises of every other one.
 
 use crate::bodies::P;
+use crate::libparts_read::PartTable;
 use rodeo_format::{js, Obj, Value};
 use std::collections::{HashMap, HashSet};
 
@@ -844,22 +845,22 @@ pub fn placed_of_value(v: &Value) -> Placed {
 /// placed_of_value(object_pick(o)) read straight from a placed element (the same Placed, with no picked tree built): the owner's
 /// kind and GUID (text, "" when not text), the library part's file and upper-case subtype, the position and angle as numbers
 /// (NaN when not), and the parameters' names with each value as its number when it is finite.
-pub fn placed_of_part(o: &Value) -> Placed {
+pub fn placed_of_part(o: &Value, table: &PartTable) -> Placed {
     let owner_v = o.get("owner");
     let owner = if crate::structure_stairs::truthy(owner_v) {
         Some((owner_v.get("kind").as_str().unwrap_or("").to_string(), owner_v.get("guid").as_str().unwrap_or("").to_string()))
     } else {
         None
     };
-    let lib = o.get("libPart");
+    let lib = table.lib_part(o);
     let (lib_file, lib_subtype) = if crate::structure_stairs::truthy(lib) {
         (lib.get("fileName").as_str().map(|s| s.to_string()), lib.get("subtype").as_str().map(|s| crate::jsx::upper_str(&s)))
     } else {
         (None, None)
     };
     let pos = o.get("position");
-    let params = o
-        .get("params")
+    let params = table
+        .params(o)
         .as_arr()
         .unwrap_or(&[])
         .iter()

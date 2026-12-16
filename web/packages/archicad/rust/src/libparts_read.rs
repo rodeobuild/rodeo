@@ -36,6 +36,67 @@ pub struct Placed {
     pub database: Option<Guid>,
 }
 
+/// The library parts and parameter lists that a read's placed records point at. A placed record carries a slot number under
+/// `libPart` (its part's Value, stored once per part) and under `params` (its list, stored once per list; slot 0 is the empty
+/// list). A record with no library part has Null under `libPart`. Op 60 materialises the slots into its answer.
+#[derive(Default)]
+pub struct PartTable {
+    pub uses: Vec<Value>,
+    pub lists: Vec<Value>,
+}
+
+impl PartTable {
+    /// A record's library part: the table's Value for its slot, or the field itself when it holds no slot (Null or a Value a
+    /// caller built with the part in it, as the probes' records have).
+    pub fn lib_part<'t>(&'t self, rec: &'t Value) -> &'t Value {
+        match rec.get("libPart") {
+            Value::Num(i) => &self.uses[*i as usize],
+            v => v,
+        }
+    }
+
+    /// A record's parameter list: the table's list for its slot, or the field itself when it holds no slot.
+    pub fn params<'t>(&'t self, rec: &'t Value) -> &'t Value {
+        match rec.get("params") {
+            Value::Num(i) => &self.lists[*i as usize],
+            v => v,
+        }
+    }
+}
+
+/// The records of a read with each slot replaced by its table Value (the answer of op 60: the same Values as before the slots).
+/// One record with its slots replaced by their table Values (a record with no slots comes back as it is).
+pub fn materialized_record(mut rec: Value, table: &PartTable) -> Value {
+    if let Value::Obj(kv) = &mut rec {
+        for (rk, rv) in kv.iter_mut() {
+            let Value::Num(i) = rv else { continue };
+            let slot = *i as usize;
+            match rk.as_str() {
+                "libPart" => *rv = table.uses[slot].clone(),
+                "params" => *rv = table.lists[slot].clone(),
+                _ => {}
+            }
+        }
+    }
+    rec
+}
+
+pub fn materialized(mut lp: Value, table: &PartTable) -> Value {
+    if let Value::Obj(fields) = &mut lp {
+        for (k, v) in fields.iter_mut() {
+            if !matches!(k.as_str(), "doors" | "windows" | "skylights" | "objects" | "lamps") {
+                continue;
+            }
+            if let Value::Arr(recs) = v {
+                for rec in recs.iter_mut() {
+                    *rec = materialized_record(rec.take(), table);
+                }
+            }
+        }
+    }
+    lp
+}
+
 /// A library part in the catalogue (its Mutable<LibraryPart> in libparts.ts).
 #[derive(Default)]
 struct Part {
@@ -160,6 +221,10 @@ struct Reader<'r, 'a> {
     cat: Vec<(Vec<u16>, Part)>,
     cat_index: HashMap<Vec<u16>, usize>,
     story_by_referee: Option<HashMap<Guid, Guid>>,
+    /// the slots the placed records point at, and the shared values behind them (kept alive by the map's Rc)
+    table: PartTable,
+    use_slots: HashMap<*const LibUse, (usize, Rc<LibUse>)>,
+    list_slots: HashMap<*const Vec<Value>, (usize, Rc<Vec<Value>>)>,
 }
 
 fn by_guid<'r, 'a>(objects: &'r Objects<'a>, cls: &str) -> HashMap<Guid, &'r Object<'a>> {
@@ -188,7 +253,37 @@ impl<'r, 'a> Reader<'r, 'a> {
             cat: Vec::new(),
             cat_index: HashMap::new(),
             story_by_referee: None,
+            table: PartTable { uses: Vec::new(), lists: vec![Value::Arr(Vec::new())] },
+            use_slots: HashMap::new(),
+            list_slots: HashMap::new(),
         }
+    }
+
+    /// The slot of a library part's Value, stored on first use.
+    fn use_slot(&mut self, u: &Rc<LibUse>) -> usize {
+        let key = Rc::as_ptr(u);
+        if let Some((i, _)) = self.use_slots.get(&key) {
+            return *i;
+        }
+        let i = self.table.uses.len();
+        self.table.uses.push(u.value.clone());
+        self.use_slots.insert(key, (i, u.clone()));
+        i
+    }
+
+    /// The slot of a parameter list, stored on first use (an empty list is always slot 0).
+    fn list_slot(&mut self, l: &Rc<Vec<Value>>) -> usize {
+        if l.is_empty() {
+            return 0;
+        }
+        let key = Rc::as_ptr(l);
+        if let Some((i, _)) = self.list_slots.get(&key) {
+            return *i;
+        }
+        let i = self.table.lists.len();
+        self.table.lists.push(Value::Arr((**l).clone()));
+        self.list_slots.insert(key, (i, l.clone()));
+        i
     }
 
     fn fail(&mut self, name: &'static str) {
@@ -367,17 +462,19 @@ impl<'r, 'a> Reader<'r, 'a> {
     }
 
     /// The first fields of a placed element, in placed()'s order.
-    fn placed_fields(p: &Placed, floor: Option<Guid>, id: &[u16]) -> Obj {
+    fn placed_fields(&mut self, p: &Placed, floor: Option<Guid>, id: &[u16]) -> Obj {
+        let lib = match &p.lib {
+            Some(u) => Value::Num(self.use_slot(u) as f64),
+            None => Value::Null,
+        };
+        let params = Value::Num(self.list_slot(&p.params) as f64);
         Obj::new()
             .set("guid", guid_hex(&p.guid))
             .set("floor", opt_hex(floor))
             .set("layer", p.layer as f64)
             .set("id", text_value(id))
-            .set("libPart", match &p.lib {
-                Some(u) => u.value.clone(),
-                None => Value::Null,
-            })
-            .set("params", Value::Arr((*p.params).clone()))
+            .set("libPart", lib)
+            .set("params", params)
             .set("group", opt_hex(p.group))
             .set("database", opt_hex(p.database))
     }
@@ -406,7 +503,7 @@ impl<'r, 'a> Reader<'r, 'a> {
         finite(&[width, height, along, stored, rest[0], rest[1], rest[2], rest[3], rest[4], rest[5]])?;
         let base = self.placed(o.guid, &fr, LINK_OPENING_STORY, &[LINK_OPENING_PART, LINK_OBJECT_PART], kind);
         let head = sill + height;
-        Ok(Self::placed_fields(&base, base.floor, &id)
+        Ok(self.placed_fields(&base, base.floor, &id)
             .set("wall", opt_hex(one(&fr.links, wall_key)))
             .set("width", width)
             .set("height", height)
@@ -449,7 +546,7 @@ impl<'r, 'a> Reader<'r, 'a> {
         all.extend_from_slice(&v);
         finite(&all)?;
         let base = self.placed(o.guid, &fr, LINK_SKYLIGHT_STORY, &[LINK_OPENING_PART, LINK_OBJECT_PART], "skylight");
-        Ok(Self::placed_fields(&base, base.floor, &id)
+        Ok(self.placed_fields(&base, base.floor, &id)
             .set("roof", opt_hex(one(&fr.links, LINK_SKYLIGHT_ROOF)))
             .set("width", width)
             .set("height", height)
@@ -525,7 +622,7 @@ impl<'r, 'a> Reader<'r, 'a> {
             Some((kind, g)) => Obj::new().set("kind", kind).set("guid", guid_hex(&g)).into(),
             None => Value::Null,
         };
-        let obj = Self::placed_fields(&base, floor, &id)
+        let obj = self.placed_fields(&base, floor, &id)
             .set("position", Obj::new().set("x", x).set("y", y).set("z", z))
             .set("angle", angle)
             .set("mirrored", ne0(d, q + 0x21))
@@ -593,7 +690,8 @@ fn opt_num(v: Option<f64>) -> Value {
 
 /// readLibParts(objects): the library part elements, the parts they place, and the library catalogue. Returns the
 /// LibParts object, or the hand-off for the TypeScript when a name must be lower-cased that Rust cannot lower to the bit.
-pub fn read_lib_parts_value(objects: &Objects) -> R<Value> {
+/// readLibParts with each placed record carrying slots (see PartTable), and the table they point at.
+pub fn read_lib_parts_indexed(objects: &Objects) -> R<(Value, PartTable)> {
     let mut rd = Reader::new(objects);
     let mut doors: Vec<Value> = Vec::new();
     let mut windows: Vec<Value> = Vec::new();
@@ -721,7 +819,8 @@ pub fn read_lib_parts_value(objects: &Objects) -> R<Value> {
     }
     let library_parts = rd.finish_catalogue();
     let problems = rd.problems.iter().fold(Obj::new(), |o, (k, n)| o.set(*k, *n as f64));
-    Ok(Obj::new()
+    let table = std::mem::take(&mut rd.table);
+    let lp = Obj::new()
         .set("doors", Value::Arr(doors))
         .set("windows", Value::Arr(windows))
         .set("skylights", Value::Arr(skylights))
@@ -729,7 +828,14 @@ pub fn read_lib_parts_value(objects: &Objects) -> R<Value> {
         .set("lamps", Value::Arr(lamps))
         .set("libraryParts", Value::Arr(library_parts))
         .set("problems", problems)
-        .into())
+        .into();
+    Ok((lp, table))
+}
+
+/// readLibParts with the placed records made whole (op 60 answers this).
+pub fn read_lib_parts_value(objects: &Objects) -> R<Value> {
+    let (lp, table) = read_lib_parts_indexed(objects)?;
+    Ok(materialized(lp, &table))
 }
 
 fn ends_with_gsm_pub(u: &[u16]) -> bool {

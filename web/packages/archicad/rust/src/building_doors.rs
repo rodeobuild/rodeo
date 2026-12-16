@@ -20,7 +20,7 @@ use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{part_in, Library};
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
 use crate::host_read::{arch_read_of, files_of, host_read_for_stages, host_read_of, record_of};
-use crate::libparts_read::{read_lib_parts_value, units_of};
+use crate::libparts_read::{read_lib_parts_indexed, units_of, PartTable};
 use crate::objects::{objects_in_file, wanted_of, Objects};
 use crate::properties::read_properties_value;
 use crate::run_of::{gdl_property, opening_key, part_bodies_of, ran_clean, RunOf};
@@ -45,8 +45,8 @@ fn text_eq(a: &Value, b: &Value) -> bool {
 }
 
 /// `o.libPart?.name ?? ""`: the library part's name, or the empty text.
-pub(crate) fn lib_name(o: &Value) -> Value {
-    let lib = o.get("libPart");
+pub(crate) fn lib_name(o: &Value, table: &PartTable) -> Value {
+    let lib = table.lib_part(o);
     if !truthy(lib) {
         return Value::Str(String::new());
     }
@@ -134,6 +134,7 @@ pub fn doors_windows(
     runs: &mut RunOf<'_, '_>,
     objects: &mut [Value],
     drawing: &mut Vec<Value>,
+    table: &PartTable,
 ) -> R<DoorsOut> {
     let mut openings: Vec<Value> = Vec::new();
     let mut boxed = 0.0;
@@ -194,8 +195,8 @@ pub fn doors_windows(
             // that face at the middle of its foot
             // no library, no run (run_of gives None): the key and the part are built only where a library can run them
             let run = if runs.has_library() {
-                let key = opening_key(o, t, width, height);
-                let part = part_in(&record_of(o, true));
+                let key = opening_key(o, t, width, height, table);
+                let part = part_in(&record_of(o, true, table));
                 runs.run_of(&part, key).map_err(|h| to_typescript(&format!("a door's or window's run is handed to the TypeScript: {}", h.0)))?
             } else {
                 None
@@ -215,7 +216,7 @@ pub fn doors_windows(
             if bodies.is_empty() && !empty {
                 boxed += 1.0;
             }
-            let lname = lib_name(o);
+            let lname = lib_name(o, table);
             let kind_key = if kind == "door" { "Archicad Door" } else { "Archicad Window" };
             let mut props = Obj::new().set(
                 kind_key,
@@ -227,7 +228,7 @@ pub fn doors_windows(
                     length_row("Sill", fnum(o.get("sill"))),
                 ]),
             );
-            if let Some((k, v)) = gdl_set(&lname, o.get("params")) {
+            if let Some((k, v)) = gdl_set(&lname, table.params(o)) {
                 props = props.set(k, v);
             }
             if let Value::Obj(c) = s.classified(o.get("guid"))? {
@@ -254,9 +255,9 @@ pub fn doors_windows(
                 .set("height", round3(height))
                 .set("sill", round3(sill))
                 .set("bodies", Value::Arr(box_bodies));
-            if !bodies.is_empty() && truthy(o.get("libPart")) {
-                let file = units_of(o.get("libPart").get("fileName"));
-                let params: Vec<(Vec<u16>, Value)> = arr(o.get("params")).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
+            if !bodies.is_empty() && truthy(table.lib_part(o)) {
+                let file = units_of(table.lib_part(o).get("fileName"));
+                let params: Vec<(Vec<u16>, Value)> = arr(table.params(o)).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
                 let placement = Obj::new()
                     .set("at", Value::Obj(Obj::new().set("x", frame.o[0]).set("y", frame.o[1]).set("z", frame.o[2]).0))
                     .set("turn", js::atan2(frame.x[1], frame.x[0]));
@@ -305,7 +306,7 @@ pub fn doors_windows(
 /// building.ts's skylightOpenings (archicadObjects' loop after its doors and windows): each skylight is a window in its story, a
 /// pane across its roof's pitch rising along its azimuth, boxed. One with no size is skipped ("skylights of no size"), one on
 /// a hotlinked module's story is left out. Pushed onto `openings`.
-pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings: &mut Vec<Value>) -> R<()> {
+pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings: &mut Vec<Value>, table: &PartTable) -> R<()> {
     for s in skylights {
         let storey = setup.story_of(s.get("floor"), &Value::Undefined);
         if matches!(storey, Value::Null) {
@@ -326,7 +327,7 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
         let pos = s.get("position");
         let o: V3 = [fnum(pos.get("x")) * MM - u[0] / 2.0, fnum(pos.get("y")) * MM - u[1] / 2.0, z];
         let category = setup.category_of(s.get("layer"))?;
-        let lname = lib_name(s);
+        let lname = lib_name(s, table);
         let mut props = Obj::new().set(
             "Archicad Skylight",
             Value::Arr(vec![
@@ -336,7 +337,7 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
                 length_row("Height", fnum(s.get("height"))),
             ]),
         );
-        if let Some((k, v)) = gdl_set(&lname, s.get("params")) {
+        if let Some((k, v)) = gdl_set(&lname, table.params(s)) {
             props = props.set(k, v);
         }
         if let Value::Obj(c) = setup.classified(s.get("guid"))? {
@@ -426,14 +427,14 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
     let pre_drafting = drafting_for_openings(&objects_read, &construction);
     let mut after = stages_after_walls(&mut setup, &construction, &databases_of(pre_drafting.as_ref()), &mut stage.walls, &stage.hosts, &mut objects)?;
     let structure = read_structure(&objects_read)?;
-    let lib_parts = read_lib_parts_value(&objects_read)?;
+    let (lib_parts, table) = read_lib_parts_indexed(&objects_read)?;
     // the frame stages read the structure as readArchicad post-processes it (see host_read::post_structure)
     let frame_structure = crate::host_read::frame_structure_of(&attributes, &construction, &structure, &lib_parts);
     let stairs_drawn = frame_stages(&mut setup, &frame_structure, attributes.get("profiles"), &mut objects, &mut after.drawing)?;
     let out = objects_stages(
         &mut setup,
         &objects_read,
-        ObjectsInput { attributes, construction, structure, lib_parts, made: Some(input) },
+        ObjectsInput { attributes, construction, structure, lib_parts, table, made: Some(input) },
         &stage,
         ObjectsFlags { skylights: with_skylights, placed: with_placed, tail: false, drafting: pre_drafting },
         stairs_drawn,
@@ -448,7 +449,7 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
         .set("openings", Value::Arr(Vec::new()))
         .set("boxed", out.doors_boxed);
     if let Some(placed) = &out.placed {
-        answer = answer.set("placed", out_value(placed)).set("placedBoxed", placed.boxed);
+        answer = answer.set("placed", out_value(placed, &out.table)).set("placedBoxed", placed.boxed);
     }
     answer = answer.set("objects", Value::Arr(objects)).set("drawing", Value::Arr(after.drawing)).set("openings", Value::Arr(out.openings)).set("state", setup.state());
     Ok(Value::Obj(answer.0))
@@ -461,6 +462,8 @@ pub(crate) struct ObjectsInput<'m> {
     pub construction: Value,
     pub structure: Value,
     pub lib_parts: Value,
+    /// the slots of lib_parts (see PartTable)
+    pub table: PartTable,
     pub made: Option<&'m Value>,
 }
 
@@ -490,6 +493,8 @@ pub(crate) fn databases_of(drafting: Option<&Value>) -> Vec<(Value, Value)> {
 
 /// What the objects stages answer: the doors' openings (for the drafting), the doors' boxes and the placed stage's answer when it ran.
 pub(crate) struct ObjectsOut {
+    /// the slots the answer's placed records point at (materialised where they are answered)
+    pub table: PartTable,
     pub openings: Vec<Value>,
     pub doors_boxed: f64,
     pub placed: Option<PlacedOut>,
@@ -502,7 +507,7 @@ pub(crate) struct ObjectsOut {
 impl ObjectsOut {
     /// The answer of a stage the phase probe stopped (`cut`): nothing more than the objects and drawing it has built.
     fn cut() -> ObjectsOut {
-        ObjectsOut { openings: Vec::new(), doors_boxed: 0.0, placed: None, drafted: None, problems: Value::Undefined }
+        ObjectsOut { table: PartTable::default(), openings: Vec::new(), doors_boxed: 0.0, placed: None, drafted: None, problems: Value::Undefined }
     }
 }
 
@@ -533,7 +538,7 @@ pub(crate) fn objects_stages(
 ) -> R<ObjectsOut> {
     // `cut` (the phase probe only, operation 463; 0 runs all): stops after the step it names, answering nothing more
     // The attributes, construction, structure and library parts are the read's, so the file is not read again (arch_read_of).
-    let mut arch = arch_read_of(file, input.attributes, input.construction, input.structure, input.lib_parts)?;
+    let mut arch = arch_read_of(file, input.attributes, input.construction, input.structure, input.lib_parts, input.table)?;
     // made-up cases (the probe's check's): the input's lists of library parts stand in for the file's, in the read as well
     if let Some(made_input) = input.made {
         for key in ["doors", "windows", "skylights", "objects", "lamps"] {
@@ -558,19 +563,19 @@ pub(crate) fn objects_stages(
         .filter(|o| o.get("owner").get("kind").as_str() == Some("curtain wall panel"))
         .map(|o| (o.get("owner").get("guid").clone(), o.clone()))
         .collect();
-    let drawn = curtain_walls_stage(setup, &arch.structure, &own_parts, &mut |setup, own, corners, seg, storey| own_panel_object(setup, &mut runs, own, corners, seg, storey), objects)?;
+    let drawn = curtain_walls_stage(setup, &arch.structure, &own_parts, &mut |setup, own, corners, seg, storey| own_panel_object(setup, &mut runs, own, corners, seg, storey, &arch.table), objects)?;
     if cut == 10 || cut == 11 || cut == 12 {
         return Ok(ObjectsOut::cut());
     }
     let walls_now = arr(construction.get("walls"));
     let lp: &Value = &arch.libparts;
-    let out = doors_windows(setup, lp, walls_now, &stage.hosts, &stage.module_copies, attributes, &mut runs, objects, drawing)?;
+    let out = doors_windows(setup, lp, walls_now, &stage.hosts, &stage.module_copies, attributes, &mut runs, objects, drawing, &arch.table)?;
     let mut openings = out.openings;
     if cut == 13 {
         return Ok(ObjectsOut::cut());
     }
     if flags.skylights {
-        skylight_openings(setup, arr(lp.get("skylights")), &mut openings)?;
+        skylight_openings(setup, arr(lp.get("skylights")), &mut openings, &arch.table)?;
     }
     if cut == 14 {
         return Ok(ObjectsOut::cut());
@@ -589,25 +594,25 @@ pub(crate) fn objects_stages(
         if cut == 16 {
             return Ok(ObjectsOut::cut());
         }
-        let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, attributes, panels_drawn: &drawn };
+        let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, attributes, panels_drawn: &drawn, table: &arch.table };
         let placed = placed_stage(setup, &sources, &mut runs, objects, drawing)?;
         if cut == 15 {
             return Ok(ObjectsOut::cut());
         }
         boxed += placed.boxed;
         if flags.tail {
-            placed_tail(setup, &placed, stairs_drawn, boxed, drawing)?;
+            placed_tail(setup, &placed, stairs_drawn, boxed, drawing, &arch.table)?;
         }
         placed_out = Some(placed);
         drafting_read = Some(drafting);
     }
     if let Some(dr) = drafting {
         let Some(placed) = placed_out.as_ref() else { return Err(to_typescript("the drafting with no placed objects stage")) };
-        let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), in_views: &placed.in_views, stamps: &placed.stamps };
+        let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), in_views: &placed.in_views, stamps: &placed.stamps, table: &arch.table };
         drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts, drafting_read.as_ref())?);
         // archicadBuilding's notes count the reads' problems (attributes, construction, structure, drafting, library parts)
         let drafting_problems = drafting_read.as_ref().map(|d| d.get("problems").clone()).unwrap_or(Value::Undefined);
         problems = Value::Arr(vec![attributes.get("problems").clone(), construction.get("problems").clone(), arch.structure.get("problems").clone(), drafting_problems, lp.get("problems").clone()]);
     }
-    Ok(ObjectsOut { openings, doors_boxed: out.boxed, placed: placed_out, drafted, problems })
+    Ok(ObjectsOut { table: arch.table, openings, doors_boxed: out.boxed, placed: placed_out, drafted, problems })
 }

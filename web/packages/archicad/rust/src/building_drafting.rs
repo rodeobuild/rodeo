@@ -21,6 +21,7 @@ use crate::gdl_host::{part_in, PartRun};
 use crate::host_read::record_of;
 use crate::building_placed::{object_frame, plan_items};
 use crate::building_objects::grid_marker;
+use crate::libparts_read::PartTable;
 use crate::building_walls::footprint;
 use crate::building_setup::{round3, text_of};
 use crate::bodies::{area2, V3};
@@ -661,11 +662,12 @@ pub(crate) struct DraftParts<'a> {
     pub objects: &'a [Value],
     pub in_views: &'a [(Value, String)],
     pub stamps: &'a [(String, Value)],
+    pub table: &'a PartTable,
 }
 
 /// The run of a placed part (runOf): through the objects stages' RunOf, which caches the runs the placed stage made.
-fn run_of_part(runs: &mut RunOf<'_, '_>, o: &Value) -> Result<Option<Rc<PartRun>>, String> {
-    runs.run_of(&part_in(&record_of(o, false)), object_key(o)).map_err(|_| to_typescript("a drafting part's run is handed to the TypeScript"))
+fn run_of_part(runs: &mut RunOf<'_, '_>, o: &Value, table: &PartTable) -> Result<Option<Rc<PartRun>>, String> {
+    runs.run_of(&part_in(&record_of(o, false, table)), object_key(o, table)).map_err(|_| to_typescript("a drafting part's run is handed to the TypeScript"))
 }
 
 /// `put(category, shape, attrs)` on a sink: a record with the shape and attributes only.
@@ -693,7 +695,7 @@ fn draft_zones(setup: &mut Setup, runs: &mut RunOf<'_, '_>, sinks: &mut Sinks, d
             _ => None,
         };
         let run = match stamp {
-            Some(st) => run_of_part(runs, st)?,
+            Some(st) => run_of_part(runs, st, parts.table)?,
             None => None,
         };
         let symbol: Vec<Value> = match (stamp, &run) {
@@ -746,7 +748,7 @@ fn draft_in_views(setup: &mut Setup, runs: &mut RunOf<'_, '_>, sinks: &mut Sinks
         let category = setup.category_of(o.get("layer"))?;
         let pos = o.get("position");
         let corner: V3 = [field(pos, "x") * M, field(pos, "y") * M, 0.0];
-        let run = run_of_part(runs, o)?;
+        let run = run_of_part(runs, o, parts.table)?;
         let symbol: Vec<Value> = match &run {
             Some(r) => plan_items(setup, fill_kinds, r, &object_frame(o, corner, Some(r))),
             None => Vec::new(),
@@ -754,7 +756,7 @@ fn draft_in_views(setup: &mut Setup, runs: &mut RunOf<'_, '_>, sinks: &mut Sinks
         let grid: Option<Vec<Value>> = if run.is_none() {
             let scale = sinks.scale(&sink);
             let pen = |p: f64| -> Result<Value, String> { Ok(setup.pen_of(&Value::Num(p))) };
-            grid_marker(o, scale, &pen)?
+            grid_marker(o, parts.table, scale, &pen)?
         } else {
             None
         };
