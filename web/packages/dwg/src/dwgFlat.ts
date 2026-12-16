@@ -25,11 +25,30 @@ function withObjects(d: FlatDrawing): DwgDrawing {
   // each key keeps its place: a spread and then the same keys set again
   // the header variables come flat unless they are the Map already (a name or text holding a NUL, see info.rs)
   const flatVars = d.info && d.info.variables !== undefined && !(d.info.variables instanceof Map);
-  const info = flatVars ? { ...d.info, variables: variablesOf(d.info!.variables as unknown as FlatVariables) } : undefined;
+  const info = flatVars ? lazyVariables(d.info!, d.info!.variables as unknown as FlatVariables) : undefined;
   // (info set again keeps its place; a drawing without info gets no key)
   const out = { ...d, entities, hiddenLayers: new Set(d.hiddenLayers), ...(info ? { info } : {}) } as unknown as DwgDrawing & { layouts?: unknown };
   if (d.layouts) out.layouts = d.layouts.map((l) => ({ ...l, paper: withObjects(l.paper) }));
   return out;
+}
+
+/**
+ * The info with its header variables as a Map made the first time they are read (the Map variablesOf gives, the same keys
+ * in the same places). A read that never looks at the variables (the editor's import does not) skips their 232 Map entries
+ * and their name split, about 11 us of an empty drawing's 40. The property stays enumerable where it was.
+ */
+function lazyVariables(info: NonNullable<DwgDrawing["info"]>, flat: FlatVariables): NonNullable<DwgDrawing["info"]> {
+  const out: Record<string, unknown> = { ...info };
+  let map: ReturnType<typeof variablesOf> | undefined;
+  Object.defineProperty(out, "variables", {
+    enumerable: true,
+    configurable: true,
+    get: () => (map ??= variablesOf(flat)),
+    set: (v: ReturnType<typeof variablesOf>) => {
+      map = v;
+    },
+  });
+  return out as unknown as NonNullable<DwgDrawing["info"]>;
 }
 
 /** The header variables as operation 3 gives them: the names joined by NUL, each one's kind (0 number, 1 text, 2 point of
