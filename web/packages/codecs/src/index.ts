@@ -172,18 +172,6 @@ const WARM_XML = '<?xml version="1.0"?><r a="1">' + '<i id="a" x="1.5"><n>W &amp
 /** A text with entities and character references, for the warm-up. */
 const WARM_ENTITIES = "a &amp; b &lt;c&gt; &quot;d&quot; &#65; &#x42; ".repeat(120);
 
-// the warm-up: ops 600 and 601 on small inputs, and here through xmlOfFlat, so the TypeScript that builds the tree is compiled too
-wasm.warmWith(
-  () => [
-    [600, [WARM_XML]],
-    [601, [WARM_ENTITIES]],
-  ],
-  () => {
-    const flat = wasm.call(600, [WARM_XML], { oneBuffer: true });
-    if (flat !== NO_WASM) xmlOfFlat(flat as XmlFlat);
-    wasm.call(601, [WARM_ENTITIES]);
-  },
-);
 // The density gate (tagsDense) goes to the module from four `<` in every 256 characters: teapots (3.4 per 256) takes 0.63 ms
 // in the module against 0.53 in TypeScript, citygml (4.3) 12.0 against 14.0, landxml (7.5) 12.5 against 16.0.
 
@@ -280,12 +268,6 @@ export type { ImageColor, JpegPixels, JpegSamples, Pixels };
 // call, before warm) the module is up to 15% behind at 128 x 128, which is why the call waits for warm.
 const MASK_MODULE_FROM = 16384;
 const WARM_MASK: Rgb = { width: 4, height: 4, rgb: new Uint8Array(4 * 4 * 3) };
-wasm.warmWith(
-  () => [[1102, [WARM_MASK, 4, 4, 0, 0, 0, 0]]],
-  () => {
-    wasm.call(1102, [WARM_MASK, 4, 4, 0, 0, 0, 0]);
-  },
-);
 const darkPixel = (r: number, g: number, b: number): boolean => r + g + b < 384;
 /** maskAlpha with the dark predicate (a logo's AND mask, a monochrome MASKBLT mask): codecs.wasm's op 1102 when warm and big. */
 export function darkMaskAlpha(mask: Rgb, width: number, height: number): Uint8Array {
@@ -395,9 +377,21 @@ export { wasm } from "./wasm.ts";
 // the TypeScript join wins.
 const JOIN_MODULE_FROM = 30000;
 const WARM_LINES = ["a", "b"];
+// The module's one warm-up (warmWith keeps only its last registration, so the three users register together here):
+// ops 600 and 601 on small inputs, and here through xmlOfFlat, so the TypeScript that builds the tree is compiled too;
+// op 1102 (maskAlpha) and op 1300 (joinParts) on tiny inputs.
 wasm.warmWith(
-  () => [[1300, [WARM_LINES, undefined]]],
+  () => [
+    [600, [WARM_XML]],
+    [601, [WARM_ENTITIES]],
+    [1102, [WARM_MASK, 4, 4, 0, 0, 0, 0]],
+    [1300, [WARM_LINES, undefined]],
+  ],
   () => {
+    const flat = wasm.call(600, [WARM_XML], { oneBuffer: true });
+    if (flat !== NO_WASM) xmlOfFlat(flat as XmlFlat);
+    wasm.call(601, [WARM_ENTITIES]);
+    wasm.call(1102, [WARM_MASK, 4, 4, 0, 0, 0, 0]);
     wasm.call(1300, [WARM_LINES, undefined]);
   },
 );

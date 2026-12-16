@@ -7,7 +7,6 @@
 
 use crate::fx::HashMap;
 
-use rodeo_codecs::step21::step_string;
 use rodeo_format::earcut;
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
@@ -116,6 +115,25 @@ fn opt_str(v: &Value) -> Option<String> {
 
 pub(crate) fn str_or_empty(v: &Value) -> String {
     v.as_str().unwrap_or("").to_string()
+}
+
+/// codecs' step21::step_string, with its common case written as one piece: printable ASCII with no quote and no
+/// backslash (each such character is pushed as it is there, so the text is the quotes around it).
+pub(crate) fn step_string(s: &str) -> String {
+    let mut out = String::with_capacity(s.len() + 2);
+    push_step(&mut out, s);
+    out
+}
+
+/// step_string appended to `out` (the same text, with no String of its own).
+pub(crate) fn push_step(out: &mut String, s: &str) {
+    if s.bytes().all(|b| (0x20..0x7f).contains(&b) && b != b'\'' && b != b'\\') {
+        out.push('\'');
+        out.push_str(s);
+        out.push('\'');
+    } else {
+        out.push_str(&rodeo_codecs::step21::step_string(s));
+    }
 }
 
 pub(crate) fn arr(v: &Value) -> &[Value] {
@@ -316,9 +334,18 @@ pub fn flat_top_of(pieces: &[MeshIn], thickness: f64, elevation: f64) -> Option<
 fn push_real_text(out: &mut String, n: f64) {
     let start = out.len();
     js::push_num(out, n);
+    // the first 'e' and whether there is a '.', found in one pass over the bytes just written
     let (exp_at, has_point) = {
-        let body = &out[start..];
-        (body.find('e'), body.contains('.'))
+        let mut exp_at = None;
+        let mut has_point = false;
+        for (i, &b) in out.as_bytes()[start..].iter().enumerate() {
+            match b {
+                b'e' if exp_at.is_none() => exp_at = Some(i),
+                b'.' => has_point = true,
+                _ => {}
+            }
+        }
+        (exp_at, has_point)
     };
     match exp_at {
         None => {
@@ -369,9 +396,8 @@ pub(crate) fn push_usize(s: &mut String, mut n: usize) {
             break;
         }
     }
-    for &d in &digits[at..] {
-        s.push(d as char);
-    }
+    // the digits are ASCII, so the text is whole: one push of the slice, not a char at a time
+    s.push_str(std::str::from_utf8(&digits[at..]).unwrap_or(""));
 }
 
 /// Appends the indexes, one-based as given, with commas between (`[1, 2, 3].join(",")`).
@@ -412,16 +438,26 @@ pub fn real_num(v: f64) -> f64 {
 /// handed to the TypeScript (its STEP string is the engine's).
 pub fn if_value(kind: Option<&str>, value: &Value) -> Result<String, String> {
     Ok(match value {
-        Value::Bool(b) => format!("IFCBOOLEAN(.{}.)", if *b { "T" } else { "F" }),
+        Value::Bool(b) => (if *b { "IFCBOOLEAN(.T.)" } else { "IFCBOOLEAN(.F.)" }).to_string(),
         Value::Str(s) => {
             if kind == Some("other") {
                 "$".to_string()
             } else {
-                format!("IFCLABEL({})", step_string(s))
+                let mut out = String::with_capacity(s.len() + 12);
+                out.push_str("IFCLABEL(");
+                out.push_str(&step_string(s));
+                out.push(')');
+                out
             }
         }
         Value::Str16(_) => return Err(to_typescript("a text with a lone surrogate")),
-        Value::Num(x) if x.is_finite() => format!("IFCREAL({})", real(*x)),
+        Value::Num(x) if x.is_finite() => {
+            let mut out = String::with_capacity(32);
+            out.push_str("IFCREAL(");
+            out.push_str(&real(*x));
+            out.push(')');
+            out
+        }
         _ => "$".to_string(),
     })
 }
@@ -563,14 +599,20 @@ impl<'a> Writer<'a> {
 
     /// add (write.ts): writes `entity` as the next line and returns its id (`#n`).
     pub fn add(&mut self, entity: &str) -> String {
+        self.add_with(|line| line.push_str(entity), entity.len())
+    }
+
+    /// add, with the entity text written by `f` into the line itself (the same line `add` makes of that text, but no
+    /// String of its own for the text); `size` is about how long the text is.
+    pub fn add_with(&mut self, f: impl FnOnce(&mut String), size: usize) -> String {
         let mut id = String::with_capacity(8);
         id.push('#');
         push_usize(&mut id, self.next);
         self.next += 1;
-        let mut line = String::with_capacity(id.len() + entity.len() + 2);
+        let mut line = String::with_capacity(id.len() + size + 2);
         line.push_str(&id);
         line.push('=');
-        line.push_str(entity);
+        f(&mut line);
         line.push(';');
         self.lines.push(line);
         id
@@ -594,9 +636,12 @@ impl<'a> Writer<'a> {
 
     /// guidFor (write.ts): the GlobalId of a UUID's 32 hex digits, else of the next 16 pool bytes.
     pub fn guid_for(&mut self, uuid: Option<&str>) -> Result<String, String> {
-        let hex: String = uuid.unwrap_or("").chars().filter(|c| c.is_ascii_hexdigit()).collect();
-        if hex.len() == 32 {
-            return Ok(crate::guid::ifc_guid(Some(&hex), &[]));
+        // no UUID is no hex digits: the pool's bytes (no text is made for an empty UUID)
+        if let Some(u) = uuid {
+            let hex: String = u.chars().filter(|c| c.is_ascii_hexdigit()).collect();
+            if hex.len() == 32 {
+                return Ok(crate::guid::ifc_guid(Some(&hex), &[]));
+            }
         }
         let bytes = self.take_bytes()?;
         Ok(crate::guid::ifc_guid(None, &bytes))
@@ -921,7 +966,7 @@ impl<'a> Writer<'a> {
         let mut at: HashMap<[u64; 3], usize> = HashMap::default();
         let mut coords: Vec<String> = Vec::new();
         let mut pts: Vec<[f64; 3]> = Vec::new();
-        let mut corners: Vec<[usize; 3]> = Vec::new();
+        let mut corners: Vec<[usize; 3]> = Vec::with_capacity(t.len() / 9);
         let mut i = 0usize;
         // whole triangles only, as write.ts: a short tail past the last nine numbers is no triangle
         while i + 9 <= t.len() {

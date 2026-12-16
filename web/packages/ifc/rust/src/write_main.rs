@@ -12,7 +12,7 @@ use crate::fx::{HashMap, HashSet};
 use std::f64::consts::PI;
 
 use rodeo_codecs::parts::join_parts;
-use rodeo_codecs::step21::step_string;
+use crate::write::step_string;
 use rodeo_format::js;
 use rodeo_format::json::{self, J};
 use rodeo_format::wasm::to_typescript;
@@ -450,7 +450,7 @@ impl<'a> Writer<'a> {
         };
         let title = if stem.is_empty() { "Project".to_string() } else { stem.to_string() };
         let view = if self.is2x3 { "CoordinationView_V2.0" } else { "ReferenceView_V1.2" };
-        let mut all: Vec<String> = vec![
+        let head: [String; 7] = [
             "ISO-10303-21;".into(),
             "HEADER;".into(),
             format!("FILE_DESCRIPTION(('ViewDefinition [{view}]'),'2;1');"),
@@ -459,12 +459,10 @@ impl<'a> Writer<'a> {
             "ENDSEC;".into(),
             "DATA;".into(),
         ];
-        all.extend(self.lines.iter().cloned());
-        all.push("ENDSEC;".into());
-        all.push("END-ISO-10303-21;".into());
-        all.push(String::new());
-        let refs: Vec<&str> = all.iter().map(|s| s.as_str()).collect();
-        Ok(join_parts(&refs, "\n"))
+        // the lines are joined in place (no copy of each line): the same pieces join_parts gives for them
+        let tail: [&str; 3] = ["ENDSEC;", "END-ISO-10303-21;", ""];
+        let refs: Vec<&str> = head.iter().map(String::as_str).chain(self.lines.iter().map(String::as_str)).chain(tail).collect();
+        Ok(join_lines(&refs))
     }
 
     /// One element of a storey's loop (the body of writeIfcInner's `for (const objectId of order)`): its class, placement,
@@ -1060,6 +1058,12 @@ fn push_json_num(x: f64, out: &mut String) {
 /// A string as JSON.stringify writes it (json.rs's quote, on a string that has no lone surrogate).
 fn push_json_str(s: &str, out: &mut String) {
     out.push('"');
+    // a text with nothing JSON writes differently (no quote, backslash or control character) goes in whole
+    if !s.bytes().any(|b| b == b'"' || b == b'\\' || b < 0x20) {
+        out.push_str(s);
+        out.push('"');
+        return;
+    }
     for c in s.chars() {
         match c {
             '"' => out.push_str("\\\""),
@@ -1079,6 +1083,28 @@ fn push_json_str(s: &str, out: &mut String) {
         }
     }
     out.push('"');
+}
+
+/// rodeo-codecs' joinParts(lines, "\n"), made in one piece when the file is short. A line's UTF-16 length is never more
+/// than its UTF-8 length, so while the bytes of the lines and their newlines stay under joinParts' piece size
+/// (16 M characters), joinParts gives the one piece lines.join("\n") and measures nothing; past that, joinParts itself.
+fn join_lines(lines: &[&str]) -> Vec<String> {
+    const PIECE_CHARS: usize = 16 * 1024 * 1024;
+    if lines.is_empty() {
+        return Vec::new();
+    }
+    let bytes: usize = lines.iter().map(|l| l.len() + 1).sum();
+    if bytes >= PIECE_CHARS {
+        return join_parts(lines, "\n");
+    }
+    let mut s = String::with_capacity(bytes - 1);
+    for (i, l) in lines.iter().enumerate() {
+        if i > 0 {
+            s.push('\n');
+        }
+        s.push_str(l);
+    }
+    vec![s]
 }
 
 /// op 100: writeIfc from an IfcInput to the file's parts (a Value::Arr of strings). Whatever the module can't give to the
