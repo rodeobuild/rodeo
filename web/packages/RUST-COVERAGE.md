@@ -488,6 +488,15 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 Added 2026-12-12, by the same method: index.ts's exports, plus the Model's public methods in model.ts. Left out are
 model3d() and symbolModel3d(), and the kept walk, which are tracked in their own slices (9l).
 
+The walk probes (model3d_walk.rs ops 962 to 966, checked by vwxModel3dBuildWasm.check.ts) read what they need from the
+Doc's memo: the forest (from an earlier slice), walkResources with its textures (DocMemo.walk_res) and the placements map
+(DocMemo.walk_placements). Op 965 used to read the resources and build the placements map on every call. Each op's total
+over the check's 17,174 probes (one run each, the check's own samples, on a machine other teams were also using), before
+and after 2026-12-16: 963 mappingBox 6.51 s and 6.68 s (unchanged code), 964 objectTriangles 6.35 s and 6.63 s, 965
+walkObject 19.54 s to 7.01 s, 966 emitOne 0.57 s to 0.27 s (2,740 calls). Ops 963 and 964 take about the same time per
+call as 965 now, and none of them does work that the memo could hold, so the rest is not profiled here. Model3d's first
+build (op 940) is routed behind its gate as before.
+
 "Ops naming it" lists the op numbers whose op-list comment in rust/src names the function. vwx's crate lists its ops
 that way (lib.rs, model_probe.rs, model_index.rs, model_viewports.rs and the others). A Model method marked
 "TypeScript only" here is usually a short method over structures the Model built at open. Its work is in helpers with
