@@ -12,7 +12,7 @@
 // node --expose-gc --import tsx packages/vwx/src/vwxMarionetteRoute.check.ts </dev/null
 // (VWX_SAMPLES as vwxMarionetteWasm.check.ts; ROUTE_FIRSTS first calls a side, default 3.)
 
-import { execFileSync } from "node:child_process";
+import { execFile } from "node:child_process";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -100,14 +100,38 @@ const childArgs: string[] = await (async () => {
   }
 })();
 
-function freshFirst(side: "ts" | "cold" | "built", file: string, copies: number, read: string, id: string): number {
-  const times: number[] = [];
-  for (let k = 0; k < FIRSTS; k++) {
-    const out = execFileSync(process.execPath, ["--expose-gc", ...childArgs, side, file, String(copies), read, id, MODULE_PATH], { encoding: "utf8", maxBuffer: 1 << 20 });
-    times.push((JSON.parse(out.trim().split("\n").pop()!) as { ms: number }).ms);
-  }
-  times.sort((a, b) => a - b);
-  return times[Math.floor(times.length / 2)]!;
+type Side = "ts" | "cold" | "built";
+/**
+ * The median of FIRSTS first calls a side, each in its own fresh process. The children of one row (one input and read)
+ * run CONCURRENCY at a time: each still times one first call from a fresh process, and rows never overlap. A child's
+ * own clock starts only once it has loaded and built its drawing, so the wait for a slot does not reach the timing.
+ */
+const CONCURRENCY = 3;
+function runChild(args: string[]): Promise<number> {
+  return new Promise((resolve, reject) => {
+    execFile(process.execPath, args, { encoding: "utf8", maxBuffer: 1 << 20 }, (err, out) => {
+      if (err) return reject(err);
+      resolve((JSON.parse(out.trim().split("\n").pop()!) as { ms: number }).ms);
+    });
+  });
+}
+async function freshFirsts(sides: Side[], file: string, copies: number, read: string, id: string): Promise<Record<Side, number>> {
+  const jobs: { side: Side; args: string[] }[] = [];
+  for (const side of sides) for (let k = 0; k < FIRSTS; k++) jobs.push({ side, args: ["--expose-gc", ...childArgs, side, file, String(copies), read, id, MODULE_PATH] });
+  const times: Partial<Record<Side, number[]>> = {};
+  let next = 0;
+  const worker = async (): Promise<void> => {
+    while (next < jobs.length) {
+      const job = jobs[next++]!;
+      (times[job.side] ??= []).push(await runChild(job.args));
+    }
+  };
+  await Promise.all(Array.from({ length: Math.min(CONCURRENCY, jobs.length) }, worker));
+  const median = (side: Side): number => {
+    const sorted = [...times[side]!].sort((a, b) => a - b);
+    return sorted[Math.floor(sorted.length / 2)]!;
+  };
+  return { ts: median("ts"), cold: median("cold"), built: median("built") };
 }
 
 // ---- the inputs --------------------------------------------------------------------------------------------------
@@ -189,13 +213,14 @@ for (const { label, file, copies } of inputs) {
     networks: warm(() => networksHere(tsModel, nodes)),
   };
   for (const read of ["nodeAt", "nodes", "wires", "networks"] as const) {
+    const firsts = await freshFirsts(["ts", "cold", "built"], file, copies, read, id);
     rows.push({
       input: label,
       read,
       nodes: nodes.length,
-      tsFirst: freshFirst("ts", file, copies, read, id),
-      cold: freshFirst("cold", file, copies, read, id),
-      built: freshFirst("built", file, copies, read, id),
+      tsFirst: firsts.ts,
+      cold: firsts.cold,
+      built: firsts.built,
       ts: tsWarm[read],
       mod: modWarm[read],
     });
