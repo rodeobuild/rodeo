@@ -13,7 +13,7 @@
 // out as a hole, so the window and its wall share no area. CityJSON is a different encoding, read by @rodeo.build/cityjson.
 
 import earcut from "earcut";
-import { treeTop, type MeshModel, type MeshLine, type MeshPart, faceCount, facesOf, flatPart } from "@rodeo.build/format";
+import { treeTop, type MeshModel, type MeshLine, type MeshPart, faceCount, FacesBuilder } from "@rodeo.build/format";
 import { parseXml, type XmlNode } from "@rodeo.build/codecs";
 
 type Rgb = { r: number; g: number; b: number };
@@ -261,7 +261,8 @@ interface Bucket {
   color?: Rgb;
   /** the object's attributes, as an Object Info set */
   extras?: unknown;
-  faces: number[][];
+  /** the triangles, built flat as they are added */
+  faces: FacesBuilder;
 }
 
 /** One Object Info property, as the importer reads a part's sets. */
@@ -404,8 +405,8 @@ function emitPolygon(ctx: Ctx, poly: XmlNode, flip: boolean, tag: string | null,
   const color = (id !== undefined ? ctx.colourOf.get(id) : undefined) ?? (surface !== undefined ? ctx.colourOf.get(surface) : undefined) ?? COLOUR[kind];
   const key = `${top}\u0001${own}\u0001${kind}\u0001${color ? `${color.r},${color.g},${color.b}` : ""}`;
   const extras = ctx.extrasOf.get(`${top}\u0001${own}`);
-  const bucket = ctx.buckets.get(key) ?? { name: `${own} ${kind}`, group: top, tag: kind, ...(color ? { color } : {}), ...(extras !== undefined ? { extras } : {}), faces: [] };
-  for (const f of faces) bucket.faces.push(f);
+  const bucket = ctx.buckets.get(key) ?? { name: `${own} ${kind}`, group: top, tag: kind, ...(color ? { color } : {}), ...(extras !== undefined ? { extras } : {}), faces: new FacesBuilder() };
+  for (const f of faces) bucket.faces.add(f);
   ctx.buckets.set(key, bucket);
 }
 
@@ -786,7 +787,7 @@ export function parseCityGml(text: string): MeshModel {
   if (ctx.cut) warnings.push(`${ctx.cut} opening(s) cut out of their walls: a window or door and its wall share no area`);
 
   // The parts, grouped by the object that holds them (the top-level one for a nested part).
-  const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => flatPart({ name: b.name, faces: b.faces, tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}), ...(b.extras !== undefined ? { extras: b.extras } : {}) }));
+  const parts: MeshPart[] = [...ctx.buckets.values()].map((b) => ({ name: b.name, ...b.faces.done(), tag: b.tag, group: b.group, ...(b.color ? { color: b.color } : {}), ...(b.extras !== undefined ? { extras: b.extras } : {}) }));
   const nFaces = parts.reduce((n, p) => n + faceCount(p), 0);
   warnings.push(`${nFaces.toLocaleString("en")} triangle(s) in ${parts.length} part(s)`);
 
@@ -801,7 +802,7 @@ export function parseCityGml(text: string): MeshModel {
     maxX = Math.max(maxX, x);
     maxY = Math.max(maxY, y);
   };
-  for (const p of parts) for (const f of facesOf(p)) for (let i = 0; i + 2 < f.length; i += 3) see(f[i], f[i + 1]);
+  for (const p of parts) for (let i = 0; i + 2 < p.xyz.length; i += 3) see(p.xyz[i], p.xyz[i + 1]);
   for (const l of ctx.lines) for (let i = 0; i + 2 < l.points.length; i += 3) see(l.points[i], l.points[i + 1]);
   for (const p of ctx.points) see(p.at[0], p.at[1]);
   if (minX !== Infinity) {

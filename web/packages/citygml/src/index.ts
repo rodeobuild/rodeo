@@ -2,7 +2,6 @@
 // with appearances, implicit geometry, reliefs and the CRS's offset named.
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 
-import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib, type MeshModel } from "@rodeo.build/format";
 import { citygmlSpec } from "./info.ts";
 import { parseCityGml as parseCityGmlTs } from "./read.ts";
@@ -16,7 +15,7 @@ export { BUILDING_LIKE, classByNormal, cleanRing, COLOUR, newell, triangulate, u
 /** A CityGML file's model: read in citygml.wasm when `wasm` has the module, else in TypeScript; the same model either way. */
 export function parseCityGml(text: string): MeshModel {
   const model = wasm.call(0, [text]);
-  return model === NO_WASM ? parseCityGmlTs(text) : (flatWasmModel(model as MeshModel));
+  return model === NO_WASM ? parseCityGmlTs(text) : (model as MeshModel);
 }
 
 /** The format with its reader (a MeshModel of the city model, in metres). */
