@@ -14,7 +14,6 @@ import { applyPoint, ecefOf, enuMatrix, type Mat } from "@rodeo.build/3dtiles";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
 import { unzip } from "@rodeo.build/codecs";
-import { flatFaces } from "@rodeo.build/format";
 
 type Json = Record<string, unknown>;
 
@@ -278,16 +277,19 @@ export function readI3s(bytes: Uint8Array, name: string): MeshFile {
       skip(skipped, "node with a short geometry");
       continue;
     }
-    const v: number[] = new Array(vertexCount * 3);
+    const v = new Float64Array(vertexCount * 3);
     for (let k = 0; k < vertexCount; k++) {
       const q = at(dv.getFloat32(offset + k * 12, true), dv.getFloat32(offset + k * 12 + 4, true), dv.getFloat32(offset + k * 12 + 8, true));
       v[k * 3] = q[0];
       v[k * 3 + 1] = q[1];
       v[k * 3 + 2] = q[2];
     }
-    const faces: number[][] = [];
-    for (let t = 0; t + 2 < vertexCount; t += 3) faces.push(v.slice(t * 3, t * 3 + 9));
-    parts.push({ name: `node ${key}`, ...flatFaces(faces) });
+    // a face is v's numbers 9f to 9f + 9 (the triangle of each three vertices), so the part's corners are v's first run
+    let nf = 0;
+    for (let t = 0; t + 2 < vertexCount; t += 3) nf++;
+    const starts = new Uint32Array(nf + 1);
+    for (let f = 0; f <= nf; f++) starts[f] = f * 9;
+    parts.push({ name: `node ${key}`, xyz: v.slice(0, nf * 9), starts });
   }
 
   if (Object.keys(skipped).length) warnings.push(`left out: ${Object.entries(skipped).map(([k, n]) => `${n} ${k}`).join(", ")}`);

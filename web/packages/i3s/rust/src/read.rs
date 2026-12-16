@@ -465,7 +465,7 @@ pub fn read_i3s_units(bytes: &[u8], name: &[u16]) -> R<Value> {
     let placer = Placer { geographic, l, rc: root_centre, mercator, shrink };
 
     // each part is named by its leaf's key ("node <key>" on output)
-    let mut parts: Vec<(K, Vec<Vec<f64>>)> = Vec::new();
+    let mut parts: Vec<(K, Vec<f64>)> = Vec::new();
     let mut points: Vec<[f64; 3]> = Vec::new();
     let point_encoding = str_or(get(&schema, "encoding")?, "none");
     let mut textured = 0.0;
@@ -630,13 +630,15 @@ pub fn read_i3s_units(bytes: &[u8], name: &[u16]) -> R<Value> {
             v[k * 3 + 1] = q[1];
             v[k * 3 + 2] = q[2];
         }
-        let mut faces: Vec<Vec<f64>> = Vec::new();
+        // a face is v's numbers 9f to 9f + 9 (the triangle of each three vertices), so the part's corners are v's first run
+        let mut nf = 0;
         let mut t = 0;
         while t + 2 < n {
-            faces.push(v[t * 3..t * 3 + 9].to_vec());
+            nf += 1;
             t += 3;
         }
-        parts.push((key.clone(), faces));
+        v.truncate(nf * 9);
+        parts.push((key.clone(), v));
     }
 
     if !skipped.is_empty() {
@@ -673,11 +675,13 @@ pub fn read_i3s_units(bytes: &[u8], name: &[u16]) -> R<Value> {
         .set("frame", frame)
         .set("warnings", Value::Arr(warnings.iter().map(|w| text_value(w)).collect()));
     let part_values: Vec<Value> = parts
-        .iter()
-        .map(|(k, faces)| {
+        .into_iter()
+        .map(|(k, xyz)| {
+            let starts: Vec<u32> = (0..=xyz.len() / 9).map(|f| (f * 9) as u32).collect();
             Obj::new()
-                .set("name", text_value(&cat(&[&u("node "), k])))
-                .set("faces", Value::Arr(faces.iter().map(|f| Value::Nums(f.clone())).collect()))
+                .set("name", text_value(&cat(&[&u("node "), &k])))
+                .set("xyz", Value::F64s(xyz))
+                .set("starts", Value::U32s(starts))
                 .into()
         })
         .collect();
