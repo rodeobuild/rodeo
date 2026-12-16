@@ -143,8 +143,7 @@ impl Reader<'_> {
                     let key = self.surface_key(ob, cu)?;
                     let mut part = self.part_of(&name, key, &mut |_s| Ok(false), None)?;
                     for f in &tris {
-                        let placed = place(&world, f);
-                        part.faces.push(placed);
+                        part.faces.push(&place(&world, f));
                     }
                     if hidden {
                         part.tag = Some(HIDDEN_TAG.to_string());
@@ -335,11 +334,12 @@ impl Reader<'_> {
         if faces.is_empty() {
             return Ok(None);
         }
-        let placed_faces: Vec<Vec<f64>> = faces.iter().map(|f| place(&world, f)).collect();
         let name = self.name_of(ob)?;
         let key = self.surface_key(ob, cu)?;
         let mut part = self.part_of(&name, key, &mut |_s| Ok(false), None)?;
-        part.faces.extend(placed_faces);
+        for f in &faces {
+            part.faces.push(&place(&world, f));
+        }
         if hidden {
             part.tag = Some(HIDDEN_TAG.to_string());
             self.hidden_count += 1;
@@ -441,7 +441,7 @@ impl Reader<'_> {
         let key = self.surface_key(ob, cu)?;
         let mut part = self.part_of(&name, key, &mut |_s| Ok(false), None)?;
         for f in &faces {
-            part.faces.push(place(&world, f));
+            part.faces.push(&place(&world, f));
         }
         if hidden {
             part.tag = Some(HIDDEN_TAG.to_string());

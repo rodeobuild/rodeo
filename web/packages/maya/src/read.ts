@@ -20,7 +20,7 @@ import { parseMayaAscii } from "./mayaAscii.ts";
 import { isMayaBinary, parseMayaBinary } from "./mayaBinary.ts";
 import { makePrimitive } from "./mayaPrimitives.ts";
 import { attrPieces, findNode, numberAttr, plugOf, shortName, wordAttr, type MayaNode, type MayaScene } from "./mayaScene.ts";
-import { faceCount, flatFaces } from "@rodeo.build/format";
+import { faceCount } from "@rodeo.build/format";
 
 /** The millimetres in one unit of each linear unit name Maya writes (short and long forms). */
 const UNIT_MM: Record<string, number> = {
@@ -521,32 +521,40 @@ export function buildMayaModel(scene: MayaScene, name: string): MeshFile {
       const underNode = under ? findNode(scene, under) : undefined;
       const isHidden = numberAttr(shape, "v", 1) === 0 || (underNode !== undefined && hiddenBy(scene, underNode));
       if (isHidden) hidden.add("hidden");
-      const byMaterial = new Map<string, number[][]>();
+      // each material's triangles counted first (a polygon of n corners is n - 2 triangles, the first corner shared), so
+      // its faces are written once into arrays of their final size: no growing buffers and no copy at the end
+      const counts = new Map<string, number>();
+      geometry.polygons.forEach((poly, index) => {
+        const key = faceSg.get(String(index)) ?? "";
+        counts.set(key, (counts.get(key) ?? 0) + Math.max(0, poly.length - 2));
+      });
+      const groups = new Map<string, { xyz: Float64Array; starts: Uint32Array; faces: number; at: number }>();
+      for (const [key, n] of counts) groups.set(key, { xyz: new Float64Array(9 * n), starts: new Uint32Array(n + 1), faces: 0, at: 0 });
       const placed = geometry.vertices;
       const at = (i: number): [number, number, number] => apply(world, placed[i * 3], placed[i * 3 + 1], placed[i * 3 + 2]);
       geometry.polygons.forEach((poly, index) => {
         const key = faceSg.get(String(index)) ?? "";
-        const list = byMaterial.get(key) ?? [];
-        byMaterial.set(key, list);
+        const group = groups.get(key)!;
         for (let k = 1; k + 1 < poly.length; k++) {
           const tri = [poly[0], poly[mirrored ? k + 1 : k], poly[mirrored ? k : k + 1]];
-          const flat: number[] = [];
+          group.starts[group.faces++] = group.at;
           for (const v of tri) {
-            if (v * 3 + 2 >= placed.length) {
-              flat.push(0, 0, 0);
-              continue;
-            }
-            flat.push(...at(v));
+            const [x, y, z] = v * 3 + 2 >= placed.length ? [0, 0, 0] : at(v);
+            group.xyz[group.at] = x;
+            group.xyz[group.at + 1] = y;
+            group.xyz[group.at + 2] = z;
+            group.at += 3;
           }
-          list.push(flat);
         }
       });
-      for (const [key, faces] of byMaterial) {
-        if (faces.length === 0) continue;
+      for (const [key, group] of groups) {
+        if (group.faces === 0) continue;
+        group.starts[group.faces] = group.at;
         const material = key ? materials.get(key) : undefined;
         parts.push({
           name: partName,
-          ...flatFaces(faces),
+          xyz: group.xyz,
+          starts: group.starts,
           ...(material?.color ? { color: material.color } : {}),
           ...(material?.opacity !== undefined ? { opacity: material.opacity } : {}),
           ...(isHidden ? { tag: "hidden" } : {}),

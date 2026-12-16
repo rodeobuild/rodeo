@@ -224,7 +224,7 @@ impl Reader<'_> {
                             corners.push(world[r * 4] * x + world[r * 4 + 1] * y + world[r * 4 + 2] * z + world[r * 4 + 3]);
                         }
                     }
-                    part.faces.push(corners);
+                    part.faces.push(&corners);
                 }
             }
         }

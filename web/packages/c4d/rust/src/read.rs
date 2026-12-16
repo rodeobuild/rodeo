@@ -3,6 +3,7 @@
 //! after it: Tpoint 5600 with three double arrays, Tpolygon 5604 with four INT32 arrays); and the primitives and their
 //! materials. Centimetres, y up, the polygons as triangles, with each triangle's corners reversed after z is negated.
 
+use crate::flat::Faces;
 use crate::materials::{materials, wrapper_colours};
 use crate::primitives::{place_point, primitive_tris, primitives, Param, Params, V3};
 use crate::walk::{find_chunk, f64_at, i32_at, walk, ArrayInfo, Item, Walk};
@@ -128,7 +129,7 @@ fn add_count(list: &mut Vec<(String, usize)>, label: &str, n: usize) {
 
 struct Part {
     name: String,
-    faces: Vec<Vec<f64>>,
+    faces: Faces,
     color: Option<V3>,
 }
 
@@ -146,10 +147,10 @@ fn corners(points: &[V3], idx: [i32; 3], name: &str) -> Result<[V3; 3], String> 
 
 /// One triangle as the reader gives it: its corners' points, the corners reversed (so it still faces out) and z negated
 /// (Cinema 4D is left-handed), each point's x, y, -z, in the order the TypeScript's flip gives: corner c, b, a.
-fn flipped(corners: [V3; 3]) -> Vec<f64> {
-    let mut out = Vec::with_capacity(9);
-    for p in corners.iter().rev() {
-        out.extend_from_slice(&[p[0], p[1], -p[2]]);
+fn flipped(corners: [V3; 3]) -> [f64; 9] {
+    let mut out = [0.0; 9];
+    for (k, p) in corners.iter().rev().enumerate() {
+        out[3 * k..3 * k + 3].copy_from_slice(&[p[0], p[1], -p[2]]);
     }
     out
 }
@@ -183,7 +184,10 @@ pub fn read_c4d(bytes: &[u8], name: &str) -> Result<Value, String> {
         if flag_value(&prim.params, 1107) {
             filleted += 1;
         }
-        let faces: Vec<Vec<f64>> = tris.iter().map(|t| flipped([place_point(t[0], prim), place_point(t[1], prim), place_point(t[2], prim)])).collect();
+        let mut faces = Faces::new();
+        for t in &tris {
+            faces.push(&flipped([place_point(t[0], prim), place_point(t[1], prim), place_point(t[2], prim)]));
+        }
         let color = wrapper_colour.get(&(prim.wrapper as i64)).copied();
         let part_name = if prim.name.is_empty() { prim.kind.to_string() } else { prim.name.clone() };
         parts.push(Part { name: part_name, faces, color });
@@ -192,12 +196,12 @@ pub fn read_c4d(bytes: &[u8], name: &str) -> Result<Value, String> {
         add_count(&mut skipped, label, *n);
     }
     for o in &objects {
-        let mut faces: Vec<Vec<f64>> = Vec::new();
+        let mut faces = Faces::new();
         for &[a, b, c, d] in &o.polygons {
             // a polygon is the triangle (a, b, c) and, unless c == d, (a, c, d)
-            faces.push(flipped(corners(&o.points, [a, b, c], name)?));
+            faces.push(&flipped(corners(&o.points, [a, b, c], name)?));
             if c != d {
-                faces.push(flipped(corners(&o.points, [a, c, d], name)?));
+                faces.push(&flipped(corners(&o.points, [a, c, d], name)?));
             }
         }
         let color = wrapper_colour.get(&o.wrapper).copied();
@@ -210,7 +214,7 @@ pub fn read_c4d(bytes: &[u8], name: &str) -> Result<Value, String> {
     let mut parts_v = Vec::new();
     for p in parts {
         let color = p.color.map(|c| Obj::new().set("r", c[0]).set("g", c[1]).set("b", c[2]));
-        parts_v.push(Value::from(Obj::new().set("name", p.name).set("faces", Value::from(p.faces)).set_opt("color", color)));
+        parts_v.push(Value::from(Obj::new().set("name", p.name).set("xyz", Value::F64s(p.faces.xyz)).set("starts", Value::U32s(p.faces.starts)).set_opt("color", color)));
     }
     let mut skipped_obj = Obj::new();
     for (label, n) in &skipped {

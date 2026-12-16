@@ -26,7 +26,7 @@
 // read from the file is never a reservation (lists grow as they are read, and a run of polygons or group members is kept
 // as runs, not one entry per primitive); corner totals are capped; sizes, widths and counts are whole numbers.
 
-import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt, facesOf, type MeshPartDraft, flatPart, flatFaces } from "@rodeo.build/format";
+import { triangulate, type MeshModel, type MeshLine, type MeshPart, type Point3 as Pt, FacesBuilder, type FlatFaces, faceCount } from "@rodeo.build/format";
 import { gunzip } from "@rodeo.build/codecs";
 
 /** A value in the tree: a flat key-and-value list, an object map, a number list, a string, a boolean or null. */
@@ -34,6 +34,24 @@ type Json = null | boolean | number | string | Json[] | { [key: string]: Json };
 
 /** The most a count of primitives or group members can be: past it no index is ever looked up. */
 const MAX_COUNT = Number.MAX_SAFE_INTEGER;
+
+/** Triangles (each three corner indices into `corners`) as the flat faces of a part: each corner's x, y, z in one run. */
+function trisOf(tris: readonly (readonly number[])[], corners: readonly (readonly number[])[]): FlatFaces {
+  const b = new FacesBuilder();
+  for (const t of tris) {
+    b.face();
+    for (const c of t) b.corner(corners[c]![0]!, corners[c]![1]!, corners[c]![2]!);
+  }
+  return b.done();
+}
+
+/** Adds one item's flat faces to a part's builder, face by face, in order. */
+function addFaces(into: FacesBuilder, f: FlatFaces): void {
+  for (let i = 0; i + 1 < f.starts.length; i++) {
+    into.face();
+    for (let k = f.starts[i]!; k < f.starts[i + 1]!; k += 3) into.corner(f.xyz[k]!, f.xyz[k + 1]!, f.xyz[k + 2]!);
+  }
+}
 
 const JID = {
   NULL: 0x00,
@@ -959,7 +977,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
   const pointOf = (v: number): number => pick(pointRef, v) ?? 0;
 
   const fileBase = baseName(name);
-  type Item = { name: string; colour?: { r: number; g: number; b: number }; tris: number[][] };
+  type Item = { name: string; colour?: { r: number; g: number; b: number }; tris: FlatFaces };
   const items: Item[] = [];
   // an open polygon is a curve: it comes in as a 3D polyline through its points, on its material's or group's class
   const lines: MeshLine[] = [];
@@ -1007,12 +1025,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
     }
     const partName = mat || group || fileBase;
     const colour = colourOf(poly, cd, cdClass, pointOf);
-    const faceList = tris.map((t) => {
-      const f: number[] = [];
-      for (const c of t) f.push(corners[c]![0], corners[c]![1], corners[c]![2]);
-      return f;
-    });
-    items.push({ name: partName, colour, tris: faceList });
+    items.push({ name: partName, colour, tris: trisOf(tris, corners) });
   }
   // packed primitives: the embedded detail's closed polygons, placed by the packed primitive's own point, pivot and 3x3
   // transform (a row-vector product: world = point + (x - pivot) × transform, the transform's rows the detail's axes);
@@ -1062,11 +1075,7 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
       }
       items.push({
         name: group || fileBase,
-        tris: tris.map((t) => {
-          const f: number[] = [];
-          for (const c of t) f.push(corners[c]![0], corners[c]![1], corners[c]![2]);
-          return f;
-        }),
+        tris: trisOf(tris, corners),
       });
     }
   }
@@ -1092,31 +1101,31 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
   for (const it of items) if (it.colour) colourKeys.add(keyOf(it.colour));
   const split = colourKeys.size <= 256;
   if (!split && colourKeys.size) warnings.push(`${colourKeys.size} colours in Cd are averaged into one colour per part`);
-  const parts = new Map<string, MeshPartDraft & { n?: number; sum?: [number, number, number] }>();
+  const parts = new Map<string, { name: string; faces: FacesBuilder; color?: { r: number; g: number; b: number }; n?: number; sum?: [number, number, number] }>();
   for (const it of items) {
     const key = split || !it.colour ? `${it.name}|${it.colour ? keyOf(it.colour) : ""}` : it.name;
     let part = parts.get(key);
     if (!part) {
-      part = { name: it.name, faces: [] };
+      part = { name: it.name, faces: new FacesBuilder() };
       parts.set(key, part);
     }
-    for (const f of it.tris) part.faces.push(f);
+    addFaces(part.faces, it.tris);
+    const count = faceCount(it.tris);
     if (it.colour && !split) {
       part.sum = part.sum ?? [0, 0, 0];
-      part.sum[0] += it.colour.r * it.tris.length;
-      part.sum[1] += it.colour.g * it.tris.length;
-      part.sum[2] += it.colour.b * it.tris.length;
-      part.n = (part.n ?? 0) + it.tris.length;
+      part.sum[0] += it.colour.r * count;
+      part.sum[1] += it.colour.g * count;
+      part.sum[2] += it.colour.b * count;
+      part.n = (part.n ?? 0) + count;
     } else if (it.colour && split) {
       part.color = it.colour;
     }
   }
   const out: MeshPart[] = [];
   for (const part of parts.values()) {
-    if (part.sum && part.n) part.color = { r: part.sum[0] / part.n, g: part.sum[1] / part.n, b: part.sum[2] / part.n };
-    delete part.sum;
-    delete part.n;
-    out.push(flatPart(part));
+    const color = part.sum && part.n ? { r: part.sum[0] / part.n, g: part.sum[1] / part.n, b: part.sum[2] / part.n } : part.color;
+    const f = part.faces.done();
+    out.push({ name: part.name, xyz: f.xyz, starts: f.starts, ...(color ? { color } : {}) } as MeshPart);
   }
 
   if (!lines.length && !loose.length) {
@@ -1134,7 +1143,17 @@ export function readHoudiniGeo(bytes: Uint8Array, name: string): MeshModel {
     }
     return o;
   };
-  const turned = out.map((p) => ({ ...p, ...flatFaces(facesOf(p).map(turn)) }));
+  // a part's faces turned the same way, corner by corner over the flat run (the same numbers as turning each face)
+  const turnXyz = (xyz: Float64Array): Float64Array => {
+    const o = new Float64Array(xyz.length);
+    for (let i = 0; i < xyz.length; i += 3) {
+      o[i] = xyz[i]!;
+      o[i + 1] = -xyz[i + 2]!;
+      o[i + 2] = xyz[i + 1]!;
+    }
+    return o;
+  };
+  const turned = out.map((p) => ({ ...p, xyz: turnXyz(p.xyz) }));
   const result: MeshModel = {
     parts: [],
     tree: { symbols: [], top: { parts: turned, groups: [], instances: [], ...(lines.length ? { lines: lines.map((l) => ({ ...l, points: turn(l.points) })) } : {}), ...(loose.length ? { points: loose.map((q) => ({ at: turn(q.at), ...(q.tag ? { tag: q.tag } : {}) })) } : {}) } },

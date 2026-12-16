@@ -18,7 +18,7 @@
 // Read as the file itself gives it: Ogawa is little-endian, so a data block is read in place, never copied.
 
 import type { MeshModel, MeshPart } from "@rodeo.build/format";
-import { flatFaces } from "@rodeo.build/format";
+import { FacesBuilder } from "@rodeo.build/format";
 
 /** A 4x4 matrix, row-major, in Imath's row-vector convention: a point is transformed as p * M, its translation in
  * the last row (indexes 12 to 14). */
@@ -529,7 +529,7 @@ function meshOf(w: Walk, props: Compound | undefined, name: string, world: Mat, 
   }
   // A mirrored placement turns the faces inside out, so its order is flipped back.
   const flip = reverse !== (det3(world) < 0);
-  const faces: number[][] = [];
+  const faces = new FacesBuilder();
   let o = 0;
   let bad = 0;
   for (let f = 0; f < cnt.length; f++) {
@@ -544,16 +544,18 @@ function meshOf(w: Walk, props: Compound | undefined, name: string, world: Mat, 
       const b = idx[o + k] * 3;
       const d = idx[o + k + 1] * 3;
       const corners = flip ? [a, d, b] : [a, b, d];
-      faces.push(corners.flatMap((p) => [placed[p], placed[p + 1], placed[p + 2]]));
+      // a corner past placed's end reads undefined, which the flat form holds as NaN
+      faces.face();
+      for (const p of corners) faces.corner(placed[p]!, placed[p + 1]!, placed[p + 2]!);
     }
     o += c;
   }
   if (bad) w.warnings.push(`${name}: ${bad} face${bad === 1 ? "" : "s"} left out (too few corners or a bad index)`);
-  if (faces.length === 0) {
+  if (faces.faces === 0) {
     w.warnings.push(`${name}: no faces at its first frame`);
     return;
   }
-  w.parts.push({ name, ...flatFaces(faces), group: topName });
+  w.parts.push({ name, ...faces.done(), group: topName });
 }
 
 /**

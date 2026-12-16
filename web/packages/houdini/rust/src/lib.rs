@@ -5,6 +5,7 @@
 pub mod binary;
 pub mod jsx;
 pub mod read;
+mod flat;
 pub mod tree;
 
 pub use read::read_houdini_geo;

@@ -4,6 +4,7 @@
 //! [summary bytes] (maxRelease), and probe 3 decodes [bytes] as `TextDecoder("gbk", { fatal: true })` does where every
 //! engine does alike (gbk.rs; any other is handed to the TypeScript); as an rlib, `read_max`, `scan_max` and `max_release` give the same values to Rust programs.
 
+mod flat;
 pub mod chunks;
 pub mod controllers;
 pub mod gbk;
