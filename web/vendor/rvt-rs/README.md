@@ -61,7 +61,7 @@ model's levels, elements, geometry and parameters with it, in the import's worke
   research pass runs, takes its packed-pair path instead of the scalar fallback. The open of a 57 MB Revit 2026
   file (Node, fresh process, three runs each) went from 4.7 to 5.1 s to 4.1 to 4.6 s, with the same JSON and glTF bytes.
   Needs WebAssembly SIMD: every current browser has it (Safari from 16.4).
-- `rvt_bg.wasm` sha256 `e1d766bc52a9f04789c0763de09c175c215a72f379e3e98597f67e4c89980552`.
+- `rvt_bg.wasm` sha256 `aab0bb1860c70a88b040b009f8e39dda9a57667792f03e2f33daa5f482b83b8c`. The 0xff-run memo (`RevitFile::ff_run_starts`): each partition's runs of `0xff` are found once per open, not once per Level scan. The same JSON and glTF bytes as the previous build on omar and on the public samples rst 2014, 2016, 2017, 2018, 2022, 2024 and 2026, rme 2025, magnetar 2023 and rac 2023.
 - `savedProvenance: false` (the editor's open path) leaves out each saved element's `source` JSON and its record's
   body digest, which the open never reads (about 70 ms of body_sha256 per open on omar). Default true.
 - `vendor/rvt-rs-detail`, the slow last pass the import's worker runs once the drawing is open,

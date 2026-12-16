@@ -6459,6 +6459,214 @@ index d9380e9..f988077 100644
          keep_body: _,
          value_source: _,
          deferred_history_episodes,
+diff --git a/src/research/partition_level_records.rs b/src/research/partition_level_records.rs
+index 38512e8..aee2d9c 100644
+--- a/src/research/partition_level_records.rs
++++ b/src/research/partition_level_records.rs
+@@ -670,30 +670,76 @@ fn find_name_blocks_sized(
+     id_len: usize,
+     run_len: usize,
+ ) -> Vec<NameElevationBlock> {
+-    // Each run of `0xff` at least `run_len` long, decoded at the run's
+-    // first byte. The search jumps to the next such run rather than
+-    // stepping every byte; walking back from the hit finds where the run
+-    // starts, never before the previous run's end.
+-    let mut out = Vec::new();
+-    let run = vec![0xffu8; run_len];
+-    let finder = memchr::memmem::Finder::new(&run);
++    let runs = ff_run_starts(buf, run_len);
++    name_blocks_in_runs(buf, &runs, declared_ids, marker, id_len, run_len)
++}
++
++/// Start of every maximal run of `0xff` at least `run_len` bytes long in
++/// `buf`, in order. The run list depends only on the bytes and `run_len`,
++/// so a caller that scans one partition more than once keeps it
++/// ([`RevitFile::ff_run_starts`]).
++///
++/// A window of `run_len` bytes can hold a qualifying run only if its last
++/// byte is `0xff`, so a window whose last byte is not is skipped whole.
++/// The run found at a window is extended both ways over its maximal
++/// extent; the scan resumes past that extent, as no run starts inside it.
++pub(crate) fn ff_run_starts(buf: &[u8], run_len: usize) -> Vec<usize> {
++    let mut starts = Vec::new();
++    let n = buf.len();
++    if run_len == 0 || run_len > n {
++        return starts;
++    }
+     let mut index = 0usize;
+-    while let Some(found) = finder.find(&buf[index..]) {
+-        let mut run_start = index + found;
++    while index + run_len <= n {
++        let last = index + run_len - 1;
++        if buf[last] != 0xff {
++            index = last + 1;
++            continue;
++        }
++        let mut run_start = last;
+         while run_start > index && buf[run_start - 1] == 0xff {
+             run_start -= 1;
+         }
+-        index = run_start;
+-        while index < buf.len() && buf[index] == 0xff {
+-            index += 1;
++        let run_end = ff_run_end(buf, last + 1);
++        if run_end - run_start >= run_len {
++            starts.push(run_start);
+         }
+-        if let Some(block) =
+-            decode_name_block(buf, run_start, declared_ids, marker, id_len, run_len)
+-        {
+-            out.push(block);
++        index = run_end;
++    }
++    starts
++}
++
++/// The first index at or after `from` whose byte is not `0xff` (or the
++/// length of `buf`), taking eight bytes at a time through full runs.
++fn ff_run_end(buf: &[u8], mut from: usize) -> usize {
++    while from + 8 <= buf.len() {
++        let word = u64::from_le_bytes(buf[from..from + 8].try_into().unwrap_or([0; 8]));
++        if word != u64::MAX {
++            break;
+         }
++        from += 8;
+     }
+-    out
++    while from < buf.len() && buf[from] == 0xff {
++        from += 1;
++    }
++    from
++}
++
++/// [`find_name_blocks_sized`] over the runs `runs` of `buf` from
++/// [`ff_run_starts`] at the same `run_len`, each decoded at its start.
++pub(crate) fn name_blocks_in_runs(
++    buf: &[u8],
++    runs: &[usize],
++    declared_ids: &BTreeSet<u32>,
++    marker: &[u8],
++    id_len: usize,
++    run_len: usize,
++) -> Vec<NameElevationBlock> {
++    runs.iter()
++        .filter_map(|&run_start| {
++            decode_name_block(buf, run_start, declared_ids, marker, id_len, run_len)
++        })
++        .collect()
+ }
+ 
+ /// The Levels of `level_ids` whose name block names an owner: the
+@@ -902,6 +948,8 @@ pub fn find_level_records_2023(
+         marker,
+         0,
+         EnclosedLevels::default(),
++        // No enclosed frame is looked for, so no name block is read.
++        &[],
+     )
+ }
+ 
+@@ -925,6 +973,7 @@ fn find_level_records_32(
+     marker: &[u8; 6],
+     shortfall: usize,
+     enclosed: EnclosedLevels,
++    name_runs: &[usize],
+ ) -> Vec<PartitionLevelRecord> {
+     use crate::partition_element_records::PLACEMENT_KIND_INSTANCE;
+     let needle = (OST_LEVELS as u64).to_le_bytes();
+@@ -983,8 +1032,9 @@ fn find_level_records_32(
+                 enclosed
+                     .name_marker
+                     .map(|name_marker| {
+-                        find_name_blocks_sized(
++                        name_blocks_in_runs(
+                             buf,
++                            name_runs,
+                             declared_ids,
+                             &name_marker,
+                             4,
+@@ -1067,6 +1117,14 @@ fn level_records(
+             let Ok(inflated) = rf.inflated_partition(&stream) else {
+                 continue;
+             };
++            // The enclosed-frame join reads the partition's name blocks, which
++            // start at its 0xff runs: only where such a frame can be taken.
++            let name_runs = if enclosed.level_tag.is_some() && enclosed.name_marker.is_some() {
++                rf.ff_run_starts(&stream, OWNER_SENTINEL_RUN_LEN_2023)
++                    .unwrap_or_default()
++            } else {
++                Default::default()
++            };
+             records.extend(find_level_records_32(
+                 &stream,
+                 inflated.bytes(),
+@@ -1075,6 +1133,7 @@ fn level_records(
+                 &marker,
+                 crate::partition_element_records_2023::envelope_shortfall(revit_version),
+                 enclosed,
++                &name_runs,
+             ));
+         }
+         if revit_version < 2019 {
+@@ -1153,8 +1212,10 @@ pub fn scan_partition_levels(
+         let buf = inflated.bytes();
+         if crate::partition_element_records_2023::is_32bit_release(revit_version) {
+             // No Level inside another element is measured on 2015 to 2023.
+-            blocks.extend(find_name_blocks_sized(
++            let runs = rf.ff_run_starts(&stream, OWNER_SENTINEL_RUN_LEN_2023)?;
++            blocks.extend(name_blocks_in_runs(
+                 buf,
++                &runs,
+                 declared_ids,
+                 &marker,
+                 4,
+diff --git a/src/reader.rs b/src/reader.rs
+index 7f365b7..a60a6c6 100644
+--- a/src/reader.rs
++++ b/src/reader.rs
+@@ -258,6 +258,10 @@ pub struct RevitFile {
+     /// The bytes `header_hits` holds, one `usize` a hit, kept under
+     /// [`HEADER_HITS_BUDGET_BYTES`].
+     header_hits_bytes: usize,
++    /// Memoised run starts of `0xff` runs, by stream and run length
++    /// ([`RevitFile::ff_run_starts`]): the Level scans of one open found
++    /// each partition's runs once per scan, and there are several scans.
++    ff_runs: std::collections::HashMap<(String, usize), Arc<Vec<usize>>>,
+     /// Memoised native extraction preamble: each native consumer read
+     /// the schema, the element index and the increments again.
+     // Tracker: B82.
+@@ -572,6 +576,7 @@ impl RevitFile {
+             data_objects: std::collections::HashMap::new(),
+             header_hits: std::collections::HashMap::new(),
+             header_hits_bytes: 0,
++            ff_runs: std::collections::HashMap::new(),
+             native_preamble: None,
+             native_preamble_deferred: 0,
+             native_definitions: None,
+@@ -1135,6 +1140,23 @@ impl RevitFile {
+         Ok(hits)
+     }
+ 
++    /// The start of every run of `0xff` at least `run_len` long in partition
++    /// `name`'s inflated bytes, memoised for the life of the handle (the
++    /// streams are immutable, so the runs are too).
++    pub(crate) fn ff_run_starts(&mut self, name: &str, run_len: usize) -> Result<Arc<Vec<usize>>> {
++        let key = (name.to_string(), run_len);
++        if let Some(cached) = self.ff_runs.get(&key) {
++            return Ok(Arc::clone(cached));
++        }
++        let inflated = self.inflated_partition(name)?;
++        let runs = Arc::new(crate::partition_level_records::ff_run_starts(
++            inflated.bytes(),
++            run_len,
++        ));
++        self.ff_runs.insert(key, Arc::clone(&runs));
++        Ok(runs)
++    }
++
+     /// What every native extraction reads before the partitions
+     /// (`crate::native_document::Preamble`), memoised.
+     ///
 diff --git a/.cargo/config.toml b/.cargo/config.toml
 new file mode 100644
 index 0000000..1684aff
