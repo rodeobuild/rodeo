@@ -4,12 +4,13 @@
 //! panel made by its own library part runs GDL (G6c's), so the module hands the whole file to the TypeScript then.
 //! Probe operation 337 (`probe`) runs one of the three over the input's `structure` and `stage`.
 
-use crate::bodies::{box_faces, clean_ring, contour_with_arcs, member_section, sheet_faces, P, V3};
+use crate::bodies::{box_faces, clean_ring, contour_with_arcs, member_section_into, sheet_faces, P, V3};
 use crate::building_geom::{arc_points, cross, field, fnum, p3_of, panel_box, pt_of, pt_value, pts_value, truthy, M, P3};
-use crate::building_setup::{arr, entries_get, map_set, nullish, round3, strict_eq, text_row, KeyedMap, Setup};
+use crate::building_setup::{arr, entries_get, key_eq, nullish, round3, strict_eq, text_row, KeyedRefs, Setup};
 use crate::building_slabs::with_classified;
-use crate::building_walls::{body_value, length_row, member_body, placer, section_name, section_outline};
+use crate::building_walls::{body_value, body_value_flat, length_row, member_body, placer, section_name, section_outline};
 use rodeo_format::{js, Obj, Value};
+use std::collections::HashMap;
 
 type R<T> = Result<T, String>;
 
@@ -58,9 +59,63 @@ fn see_through(faces: Vec<Vec<f64>>) -> Value {
     Value::Obj(Obj::new().set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect())).set("box", true).set("color", Value::Undefined).0)
 }
 
+/// A profile's parts, read once per stage and kept for every member of it: each part's rings (centred on the profile's
+/// bounds, cleaned, in mm) and its building material, plus its paint once it is first needed.
+struct PartGeom {
+    rings: Vec<Vec<P>>,
+    material: Value,
+    paint: Option<Value>,
+}
+
+/// A profile's geometry: `has_points` when any of its parts has a point (else a member falls back to its section's body).
+struct ProfileGeom {
+    has_points: bool,
+    parts: Vec<PartGeom>,
+}
+
+/// The profile geometries of one stage, keyed by the address of the profile's Value (they live in the stage's input).
+type ProfileCache = HashMap<usize, ProfileGeom>;
+
+/// A profile's parts as building.ts reads them for every member: each contour's points and arcs, the rings' centre over all
+/// points, and each ring moved by it.
+fn profile_geometry<'c>(cache: &'c mut ProfileCache, pr: &Value) -> R<&'c mut ProfileGeom> {
+    let key = pr as *const Value as usize;
+    match cache.entry(key) {
+        std::collections::hash_map::Entry::Occupied(e) => Ok(e.into_mut()),
+        std::collections::hash_map::Entry::Vacant(v) => {
+            let mut raw: Vec<Vec<Vec<P>>> = Vec::new();
+            let mut materials: Vec<Value> = Vec::new();
+            for part in strict_list(pr.get("parts"))? {
+                let mut rings = Vec::new();
+                for c in strict_list(part.get("contours"))? {
+                    let points: Vec<P> = strict_list(c.get("points"))?.iter().map(mm).collect();
+                    let arcs: Vec<(f64, f64)> = strict_list(c.get("arcs"))?.iter().map(|arc| (field(arc, "from"), field(arc, "angle"))).collect();
+                    rings.push(contour_with_arcs(&points, &arcs));
+                }
+                raw.push(rings);
+                materials.push(part.get("buildingMaterial").clone());
+            }
+            let all: Vec<&P> = raw.iter().flatten().flatten().collect();
+            let mut parts = Vec::new();
+            let has_points = !all.is_empty();
+            if has_points {
+                let xs: Vec<f64> = all.iter().map(|p| p.x).collect();
+                let ys: Vec<f64> = all.iter().map(|p| p.y).collect();
+                let cx = (js::min_of(&xs) + js::max_of(&xs)) / 2.0;
+                let cy = (js::min_of(&ys) + js::max_of(&ys)) / 2.0;
+                for (rings, material) in raw.iter().zip(materials) {
+                    let moved: Vec<Vec<P>> = rings.iter().map(|ring| clean_ring(&ring.iter().map(|p| P { x: p.x - cx, y: p.y - cy }).collect::<Vec<P>>())).collect();
+                    parts.push(PartGeom { rings: moved, material, paint: None });
+                }
+            }
+            Ok(v.insert(ProfileGeom { has_points, parts }))
+        }
+    }
+}
+
 /// building.ts's memberBodies: a member's bodies along `from` → `to`: a profile part by part in their materials, else its
 /// section's box or cylinder, or the see-through box of its profile's bounds. None when the member has no body.
-fn member_bodies(setup: &Setup, profiles: &[(Value, Value)], from: V3, to: V3, seg: &Value, turn_by: f64) -> R<Option<Vec<Value>>> {
+fn member_bodies(setup: &Setup, profiles: &[(Value, &Value)], cache: &mut ProfileCache, from: V3, to: V3, seg: &Value, turn_by: f64) -> R<Option<Vec<Value>>> {
     let section = seg.get("section");
     let surface = seg.get("surface");
     // materialOfSurface(seg.surface) !== undefined ? paintOf(seg.surface) : paintOf(buildingMaterials' surface of seg.material ?? -1)
@@ -70,52 +125,43 @@ fn member_bodies(setup: &Setup, profiles: &[(Value, Value)], from: V3, to: V3, s
         setup.paint_of(surface)?
     };
     if strict_eq(section.get("kind"), &Value::Str("profile".to_string())) {
-        // the segment's own copy of its profile (the section's parts), else the project's profile of that index
-        // borrowed, not copied: only its `parts` is read (the section itself carries them when it has any)
+        // the segment's own copy of its profile (the section's parts), else the project's profile of that index, borrowed
         let profile: Option<&Value> = if !strict_list(section.get("parts"))?.is_empty() {
             Some(section)
         } else if !matches!(section.get("profile"), Value::Null) {
-            entries_get(profiles, section.get("profile"))
+            let pk = section.get("profile");
+            profiles.iter().find(|(k, _)| key_eq(k, pk)).map(|(_, v)| *v)
         } else {
             None
         };
-        let parts: Vec<Vec<Vec<P>>> = match &profile {
-            None => Vec::new(),
-            Some(pr) => {
-                let mut out = Vec::new();
-                for part in strict_list(pr.get("parts"))? {
-                    let mut rings = Vec::new();
-                    for c in strict_list(part.get("contours"))? {
-                        let points: Vec<P> = strict_list(c.get("points"))?.iter().map(mm).collect();
-                        let arcs: Vec<(f64, f64)> = strict_list(c.get("arcs"))?.iter().map(|arc| (field(arc, "from"), field(arc, "angle"))).collect();
-                        rings.push(contour_with_arcs(&points, &arcs));
+        if let Some(pr) = profile {
+            let geom = profile_geometry(cache, pr)?;
+            if geom.has_points {
+                let mut bodies: Vec<Value> = Vec::new();
+                for part in geom.parts.iter_mut() {
+                    let (outline, holes): (&[P], &[Vec<P>]) = match part.rings.split_first() {
+                        Some((o, h)) => (o, h),
+                        None => (&[], &[]),
+                    };
+                    let mut xyz: Vec<f64> = Vec::new();
+                    let mut starts: Vec<u32> = Vec::new();
+                    member_section_into(from, to, outline, holes, turn_by, &mut xyz, &mut starts);
+                    if !starts.is_empty() {
+                        // profile.parts[k].buildingMaterial, through the building materials
+                        let part_paint = match &part.paint {
+                            Some(p) => p.clone(),
+                            None => {
+                                let p = setup.paint_of(&surface_of_building(setup, &part.material))?;
+                                part.paint = Some(p.clone());
+                                p
+                            }
+                        };
+                        bodies.push(body_value_flat(xyz, starts, part_paint));
                     }
-                    out.push(rings);
                 }
-                out
-            }
-        };
-        let all: Vec<&P> = parts.iter().flatten().flatten().collect();
-        if !all.is_empty() {
-            let xs: Vec<f64> = all.iter().map(|p| p.x).collect();
-            let ys: Vec<f64> = all.iter().map(|p| p.y).collect();
-            let cx = (js::min_of(&xs) + js::max_of(&xs)) / 2.0;
-            let cy = (js::min_of(&ys) + js::max_of(&ys)) / 2.0;
-            let mut bodies: Vec<Value> = Vec::new();
-            for (k, rings) in parts.iter().enumerate() {
-                let moved: Vec<Vec<P>> = rings.iter().map(|ring| clean_ring(&ring.iter().map(|p| P { x: p.x - cx, y: p.y - cy }).collect::<Vec<P>>())).collect();
-                let outline: Vec<P> = moved.first().cloned().unwrap_or_default();
-                let holes: Vec<Vec<P>> = if moved.len() > 1 { moved[1..].to_vec() } else { Vec::new() };
-                let faces = member_section(from, to, &outline, &holes, turn_by);
-                // profile.parts[k].buildingMaterial, through the building materials
-                let part_material = profile.as_ref().map_or(Value::Undefined, |pr| strict_list(pr.get("parts")).ok().and_then(|ps| ps.get(k)).map_or(Value::Undefined, |p| p.get("buildingMaterial").clone()));
-                if !faces.is_empty() {
-                    let part_paint = setup.paint_of(&surface_of_building(setup, &part_material))?;
-                    bodies.push(body_value(faces, part_paint));
+                if !bodies.is_empty() {
+                    return Ok(Some(bodies));
                 }
-            }
-            if !bodies.is_empty() {
-                return Ok(Some(bodies));
             }
         }
     }
@@ -129,11 +175,16 @@ fn member_bodies(setup: &Setup, profiles: &[(Value, Value)], from: V3, to: V3, s
     }
 }
 
-/// The profiles of the project by index, as `new Map(a.profiles.map(p => [p.index, p]))`.
-fn profiles_by_index(profiles: &Value) -> R<Vec<(Value, Value)>> {
-    let mut out: Vec<(Value, Value)> = Vec::new();
+/// The profiles of the project by index, as `new Map(a.profiles.map(p => [p.index, p]))`: each borrowed, a repeated index
+/// keeping its first place and its last profile.
+fn profiles_by_index(profiles: &Value) -> R<Vec<(Value, &Value)>> {
+    let mut out: Vec<(Value, &Value)> = Vec::new();
     for p in strict_list(profiles)? {
-        map_set(&mut out, p.get("index").clone(), p.clone());
+        let k = p.get("index");
+        match out.iter_mut().find(|(key, _)| key_eq(key, k)) {
+            Some(slot) => slot.1 = p,
+            None => out.push((k.clone(), p)),
+        }
     }
     Ok(out)
 }
@@ -142,14 +193,17 @@ fn profiles_by_index(profiles: &Value) -> R<Vec<(Value, Value)>> {
 /// column (a body along its axis, a leaning one along its cache's), a column's section drawn in plan (`drawing`).
 pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, objects: &mut Vec<Value>, drawing: &mut Vec<Value>) -> R<()> {
     let profiles = profiles_by_index(profiles)?;
+    let mut cache: ProfileCache = HashMap::new();
+    let undef = Value::Undefined;
+    let null = Value::Null;
     for b in strict_list(st.get("beams"))? {
         let storey = setup.story_of(b.get("floor"), b.get("story"));
         if matches!(storey, Value::Null) {
             continue;
         }
         let z0 = fnum(&setup.elevation(&storey)?);
-        let seg = strict_list(b.get("segments"))?.first().cloned().unwrap_or(Value::Undefined);
-        let section = seg.get("section").clone();
+        let seg: &Value = strict_list(b.get("segments"))?.first().unwrap_or(&undef);
+        let section: &Value = seg.get("section");
         // the section's centre line: from Archicad's cache, else the reference line raised by the anchor
         let (from, to): (V3, V3) = if truthy(b.get("axis")) {
             let ax = need(b.get("axis"))?;
@@ -157,8 +211,8 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
             ([field(ab, "x") * M, field(ab, "y") * M, z0 + field(ab, "z") * M], [field(ae, "x") * M, field(ae, "y") * M, z0 + field(ae, "z") * M])
         } else {
             let depth = match section.get("kind").as_str() {
-                Some("rectangular") => field(&section, "height"),
-                Some("circular") => field(&section, "diameter"),
+                Some("rectangular") => field(section, "height"),
+                Some("circular") => field(section, "diameter"),
                 _ => 0.0,
             };
             let row = (field(b, "anchor") / 3.0).floor();
@@ -173,7 +227,7 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
         let along: Vec<V3> = if truthy(b.get("arc")) { arc_points(from, to, fnum(b.get("arc"))) } else { vec![from, to] };
         let mut pieces: Vec<Option<Vec<Value>>> = Vec::new();
         for w in along.windows(2) {
-            pieces.push(member_bodies(setup, &profiles, w[0], w[1], &seg, 0.0)?);
+            pieces.push(member_bodies(setup, &profiles, &mut cache, w[0], w[1], seg, 0.0)?);
         }
         if pieces.iter().any(|p| p.is_none()) {
             setup.skip("beams with no section", 1.0);
@@ -191,7 +245,7 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
                 .set("storey", storey)
                 .set("category", category)
                 .set("name", b.get("id").clone())
-                .set("type", section_name(&section))
+                .set("type", section_name(section))
                 .set("properties", props)
                 .set("material", material)
                 .set("bodies", Value::Arr(bodies))
@@ -214,10 +268,10 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
         } else {
             field(col, "storedHeight") * M
         };
-        let seg = strict_list(col.get("segments"))?.first().cloned().unwrap_or(Value::Undefined);
-        let section = match seg.get("section") {
-            Value::Undefined | Value::Null => Value::Null,
-            s => s.clone(),
+        let seg: &Value = strict_list(col.get("segments"))?.first().unwrap_or(&undef);
+        let section: &Value = match seg.get("section") {
+            Value::Undefined | Value::Null => &null,
+            s => s,
         };
         let origin = col.get("origin");
         let o = P { x: field(origin, "x") * M, y: field(origin, "y") * M };
@@ -235,7 +289,7 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
         // a leaning member's section frame starts square to its lean, an upright one's at plan x
         let rotation = field(col, "rotation");
         let turn = if leans { rotation - js::atan2(field(ax.get("end"), "x") - field(ax.get("begin"), "x"), -(field(ax.get("end"), "y") - field(ax.get("begin"), "y"))) } else { rotation };
-        let bodies = if height > 0.0 { member_bodies(setup, &profiles, from, to, &seg, turn)? } else { None };
+        let bodies = if height > 0.0 { member_bodies(setup, &profiles, &mut cache, from, to, seg, turn)? } else { None };
         let Some(bodies) = bodies else {
             setup.skip("columns with no section", 1.0);
             continue;
@@ -254,14 +308,14 @@ pub fn beams_columns_stage(setup: &mut Setup, st: &Value, profiles: &Value, obje
                 .set("storey", storey.clone())
                 .set("category", category.clone())
                 .set("name", col.get("id").clone())
-                .set("type", section_name(&section))
+                .set("type", section_name(section))
                 .set("properties", props)
                 .set("material", material)
                 .set("bodies", Value::Arr(bodies))
                 .0,
         ));
         // its section in plan
-        if let Some(plan) = section_outline(&section, seg.get("bounds"), o, rotation) {
+        if let Some(plan) = section_outline(section, seg.get("bounds"), o, rotation) {
             drawing.push(draw_item(&storey, &category, Value::Obj(Obj::new().set("kind", "polygon").set("points", pts_value(plan)).set("closed", true).0), outline_attrs()));
         }
     }
@@ -360,6 +414,7 @@ pub(crate) type OwnPanel<'f> = dyn FnMut(&mut Setup, &Value, Option<&[[f64; 3]]>
 /// of them goes to `own_panel`, and is drawn there when that gives its object. Answers the guids of those parts drawn.
 pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(Value, Value)], own_panel: &mut OwnPanel<'_>, objects: &mut Vec<Value>) -> R<Vec<Value>> {
     let mut drawn: Vec<Value> = Vec::new();
+    let undef = Value::Undefined;
     let at = |p: &Value| -> V3 { [field(p, "x") * M, field(p, "y") * M, field(p, "z") * M] };
     for cw in strict_list(st.get("curtainWalls"))? {
         let storey = setup.story_of(cw.get("floor"), cw.get("story"));
@@ -367,19 +422,20 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
             continue;
         }
         let segs = strict_list(cw.get("segments"))?;
-        let mut segments = KeyedMap::default();
+        // the segments and axes are borrowed from the wall (a Map of them, the last one for a guid winning as the TypeScript's does)
+        let mut segments = KeyedRefs::default();
         for s in segs {
-            segments.set(s.get("guid").clone(), s.clone());
+            segments.set(s.get("guid").clone(), s);
         }
-        let first_segment = segs.first().cloned().unwrap_or(Value::Undefined);
+        let first_segment: &Value = segs.first().unwrap_or(&undef);
         let mut frames: Vec<Vec<f64>> = Vec::new();
-        let mut frame_axis = KeyedMap::default();
+        let mut frame_axis = KeyedRefs::default();
         for f in strict_list(cw.get("frames"))? {
-            frame_axis.set(f.get("guid").clone(), f.get("axis").clone());
+            frame_axis.set(f.get("guid").clone(), f.get("axis"));
             // (f.segment && segments.get(f.segment)) || cw.segments[0]
-            let found = if truthy(f.get("segment")) { segments.get(f.get("segment")).filter(|s| truthy(s)).cloned() } else { None };
-            let seg = found.unwrap_or_else(|| first_segment.clone());
-            if truthy(f.get("section")) && truthy(&seg) {
+            let found: Option<&Value> = if truthy(f.get("segment")) { segments.get(f.get("segment")).filter(|s| truthy(s)) } else { None };
+            let seg: &Value = found.unwrap_or(first_segment);
+            if truthy(f.get("section")) && truthy(seg) {
                 let section = need(f.get("section"))?;
                 let axis = need(f.get("axis"))?;
                 let (a, b) = (at(axis.get("begin")), at(axis.get("end")));
@@ -429,8 +485,8 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
                     Some(strict_list(polygon)?.iter().map(|q| [field(q, "x"), field(q, "y"), field(q, "z")]).collect())
                 };
                 let seg_guid = arr(p.get("segments")).first().cloned().unwrap_or(Value::Undefined);
-                let seg = segments.get(&seg_guid).filter(|s| truthy(s)).cloned().unwrap_or_else(|| first_segment.clone());
-                if let Some(made) = own_panel(setup, own, corners.as_deref(), &seg, &storey)? {
+                let seg: &Value = segments.get(&seg_guid).filter(|s| truthy(s)).unwrap_or(first_segment);
+                if let Some(made) = own_panel(setup, own, corners.as_deref(), seg, &storey)? {
                     objects.push(made);
                     drawn.push(own.get("guid").clone());
                     continue;

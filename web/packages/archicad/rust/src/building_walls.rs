@@ -310,6 +310,18 @@ pub(crate) fn length_row(name: &str, metres: f64) -> Value {
     Value::Obj(Obj::new().set("name", name).set("kind", "length").set("value", round3(metres * M)).0)
 }
 
+/// body_value for faces already flat: `xyz` and each face's first index (no final entry), as member_section_flat gives them.
+pub(crate) fn body_value_flat(xyz: Vec<f64>, mut starts: Vec<u32>, paint: Value) -> Value {
+    starts.push(xyz.len() as u32);
+    let mut o = Obj::new().set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts));
+    if let Value::Obj(entries) = paint {
+        for (k, v) in entries {
+            o.put(k, v);
+        }
+    }
+    Value::Obj(o.0)
+}
+
 /// `{ ...flatFaces(faces), ...paint }` as a body: its faces flat (xyz, starts; no faces gives xyz [] and starts [0]),
 /// then the paint's colour and material.
 pub(crate) fn body_value(faces: Vec<Vec<f64>>, paint: Value) -> Value {
