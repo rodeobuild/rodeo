@@ -1,5 +1,5 @@
 diff --git a/rvt-wasm/src/lib.rs b/rvt-wasm/src/lib.rs
-index 33322730..0a46e774 100644
+index 3332273..0a46e77 100644
 --- a/rvt-wasm/src/lib.rs
 +++ b/rvt-wasm/src/lib.rs
 @@ -84,7 +84,8 @@ pub fn open_rvt_bytes_with_diagnostics_mode(bytes: &[u8], mode: &str) -> Result<
@@ -121,7 +121,7 @@ index 33322730..0a46e774 100644
      })
  }
 diff --git a/src/ifc/export_pipeline.rs b/src/ifc/export_pipeline.rs
-index 82abb8e2..3fc8bb14 100644
+index 82abb8e..3fc8bb1 100644
 --- a/src/ifc/export_pipeline.rs
 +++ b/src/ifc/export_pipeline.rs
 @@ -268,6 +268,8 @@ pub enum ExportNote {
@@ -166,7 +166,7 @@ index 82abb8e2..3fc8bb14 100644
                      });
                  }
 diff --git a/src/ifc/saved_meshes.rs b/src/ifc/saved_meshes.rs
-index 97f25e46..43beb021 100644
+index 97f25e4..43beb02 100644
 --- a/src/ifc/saved_meshes.rs
 +++ b/src/ifc/saved_meshes.rs
 @@ -76,7 +76,9 @@ use super::mesh_volume::{
@@ -1432,7 +1432,7 @@ index 97f25e46..43beb021 100644
  /// differ from its type's rectangle and the rectangle still be the column's
  /// section (#1710): the mesh's single-precision corners move a section's area
 diff --git a/src/research.rs b/src/research.rs
-index f2ac6388..61f9c778 100644
+index f2ac638..61f9c77 100644
 --- a/src/research.rs
 +++ b/src/research.rs
 @@ -142,8 +142,10 @@ pub mod native_parameter_definitions;
@@ -1447,7 +1447,7 @@ index f2ac6388..61f9c778 100644
  pub mod native_saved_mesh;
  pub mod native_saved_scene;
 diff --git a/src/research/native_graphics_traversal.rs b/src/research/native_graphics_traversal.rs
-index f04c5d55..edbce832 100644
+index f04c5d5..edbce83 100644
 --- a/src/research/native_graphics_traversal.rs
 +++ b/src/research/native_graphics_traversal.rs
 @@ -44,6 +44,74 @@ pub struct GraphicsSelection {
@@ -1683,8 +1683,59 @@ index f04c5d55..edbce832 100644
  fn read_transform(v: &Fv) -> Result<GraphicsTransform, String> {
      let rows = v["m_3x3"]
          .as_array()
+diff --git a/src/research/native_parameters.rs b/src/research/native_parameters.rs
+index 2cefddd..1b80403 100644
+--- a/src/research/native_parameters.rs
++++ b/src/research/native_parameters.rs
+@@ -574,6 +574,11 @@ struct Cursor<'a> {
+     limits: GraphLimits,
+     /// The fields a projected decode keeps ([`decode_graph_projected`]).
+     keep: Option<&'a [&'a str]>,
++    /// The plans this decode has used, by class tag. A cursor's registry and
++    /// keep never change, so a plan found here is the one the shared cache
++    /// would return; this skips the cache's key hash and its keep comparison
++    /// for every object (the memcmp that was most of `class_in`'s time).
++    memo: Vec<(u16, Rc<ClassPlan>)>,
+ }
+ impl<'a> Cursor<'a> {
+     fn new(
+@@ -597,10 +602,12 @@ impl<'a> Cursor<'a> {
+             plans,
+             limits,
+             keep: None,
++            memo: Vec::new(),
+         }
+     }
+     fn with_keep(mut self, keep: Option<&'a [&'a str]>) -> Self {
+         self.keep = keep;
++        self.memo.clear();
+         self
+     }
+     fn take(&mut self, n: usize) -> Result<&[u8]> {
+@@ -927,6 +934,21 @@ impl<'a> Cursor<'a> {
+     /// The class `tag`'s [`ClassPlan`], made on first use by any decode that
+     /// shares this cursor's [`PlanCache`].
+     fn plan(&mut self, tag: u16, depth: usize) -> Result<Rc<ClassPlan>> {
++        if let Some((_, plan)) = self.memo.iter().find(|(t, _)| *t == tag) {
++            // The same check the shared cache's hit makes (the chain's own depth).
++            ensure!(
++                depth + plan.lineage.len() - 1 < self.limits.max_depth,
++                "native class recursion budget exceeded"
++            );
++            return Ok(Rc::clone(plan));
++        }
++        let plan = self.plan_shared(tag, depth)?;
++        if self.memo.len() < 256 {
++            self.memo.push((tag, Rc::clone(&plan)));
++        }
++        Ok(plan)
++    }
++    fn plan_shared(&mut self, tag: u16, depth: usize) -> Result<Rc<ClassPlan>> {
+         let key = (
+             tag,
+             self.keep.map_or(0, |keep| keep.as_ptr() as usize),
 diff --git a/src/research/native_parametric_mesh.rs b/src/research/native_parametric_mesh.rs
-index 1fd006eb..f16dceea 100644
+index 1fd006e..f16dcee 100644
 --- a/src/research/native_parametric_mesh.rs
 +++ b/src/research/native_parametric_mesh.rs
 @@ -1,7 +1,7 @@
@@ -2120,7 +2171,7 @@ index 1fd006eb..f16dceea 100644
  
  pub(crate) fn face_from_mesh(
 diff --git a/src/research/native_parametric_surface.rs b/src/research/native_parametric_surface.rs
-index e2408682..16307ab1 100644
+index e240868..16307ab 100644
 --- a/src/research/native_parametric_surface.rs
 +++ b/src/research/native_parametric_surface.rs
 @@ -402,6 +402,21 @@ pub enum ParametricSurface {
@@ -2313,7 +2364,7 @@ index e2408682..16307ab1 100644
  
 diff --git a/src/research/native_parametric_trim.rs b/src/research/native_parametric_trim.rs
 new file mode 100644
-index 00000000..22ca8479
+index 0000000..22ca847
 --- /dev/null
 +++ b/src/research/native_parametric_trim.rs
 @@ -0,0 +1,1921 @@
@@ -4240,7 +4291,7 @@ index 00000000..22ca8479
 +}
 diff --git a/src/research/native_rails.rs b/src/research/native_rails.rs
 new file mode 100644
-index 00000000..4a0bb5d7
+index 0000000..4a0bb5d
 --- /dev/null
 +++ b/src/research/native_rails.rs
 @@ -0,0 +1,920 @@
@@ -5165,7 +5216,7 @@ index 00000000..4a0bb5d7
 +    }
 +}
 diff --git a/src/research/native_saved_mesh.rs b/src/research/native_saved_mesh.rs
-index dce44495..471f6feb 100644
+index dce4449..471f6fe 100644
 --- a/src/research/native_saved_mesh.rs
 +++ b/src/research/native_saved_mesh.rs
 @@ -1,9 +1,11 @@
@@ -6140,7 +6191,7 @@ index dce44495..471f6feb 100644
      let a = [m[0][0], m[1][0], m[2][0]];
      let b = [m[0][1], m[1][1], m[2][1]];
 diff --git a/src/research/native_saved_scene.rs b/src/research/native_saved_scene.rs
-index 87bc6bc9..bea06ff1 100644
+index 87bc6bc..bea06ff 100644
 --- a/src/research/native_saved_scene.rs
 +++ b/src/research/native_saved_scene.rs
 @@ -3,6 +3,7 @@ use crate::{
