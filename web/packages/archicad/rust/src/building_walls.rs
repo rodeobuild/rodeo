@@ -805,13 +805,15 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, wh
     if stop == 18 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
+    // the frame stages read the structure as readArchicad post-processes it (flights, walks, railing nodes, attached nodes)
+    let (frame_structure, _) = crate::host_read::post_structure(setup_input.get("attributes"), &construction, &structure, lib_parts.clone());
     // frame_stages, its two stages apart (the beams and columns, then the stairs and railings): the same calls in the same order
     let profiles = setup_input.get("attributes").get("profiles");
-    beams_columns_stage(&mut setup, &structure, profiles, &mut objects_out, &mut after.drawing)?;
+    beams_columns_stage(&mut setup, &frame_structure, profiles, &mut objects_out, &mut after.drawing)?;
     if stop == 19 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
-    let stairs_drawn = stairs_railings_stage(&mut setup, &structure, &mut after.drawing)?;
+    let stairs_drawn = stairs_railings_stage(&mut setup, &frame_structure, &mut after.drawing)?;
     if stop == 8 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }

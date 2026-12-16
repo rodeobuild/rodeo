@@ -44,15 +44,23 @@ pub fn arch_read<'a>(objects: &Objects<'a>) -> R<ArchRead<'a>> {
     arch_read_of(objects, attributes, construction, structure_raw, lp)
 }
 
+/// The structure and the library parts as readArchicad's post-processing gives them (read.ts's decodeArchicad, in its order):
+/// the parts' railing and opening fixes, then the structure's flights, walks, railing nodes and attached nodes. The frame
+/// stages (beams, stairs, railings) and the objects read the same values.
+pub fn post_structure(attributes: &Tree, construction: &Tree, structure_raw: &Tree, lp: Tree) -> (Tree, Tree) {
+    let lp = railing_parts_on_their_line(lp);
+    let lp = openings_above_their_story(lp, construction, attributes);
+    let placed = place_attached_nodes(structure_raw, construction.get("slabs"), construction.get("walls"));
+    let parts = lp.get("objects");
+    let structure = with_railing_node_points(&with_walk_steps(&with_flight_steps(&placed, parts), parts), parts);
+    (structure, lp)
+}
+
 /// The same read from the attributes, construction, structure (as read_structure gives it, before the post-processing) and
 /// the library parts (as read_lib_parts_value gives them, before the post-processing) that a caller has already read from
 /// `objects`, so the file's read is made once (operation 338 takes its chain's values).
 pub fn arch_read_of<'a>(objects: &Objects<'a>, attributes: Tree, construction: Tree, structure_raw: Tree, lp: Tree) -> R<ArchRead<'a>> {
-    let lp = railing_parts_on_their_line(lp);
-    let lp = openings_above_their_story(lp, &construction, &attributes);
-    let placed = place_attached_nodes(&structure_raw, construction.get("slabs"), construction.get("walls"));
-    let parts = lp.get("objects");
-    let structure = with_railing_node_points(&with_walk_steps(&with_flight_steps(&placed, parts), parts), parts);
+    let (structure, lp) = post_structure(&attributes, &construction, &structure_raw, lp);
     let library = if objects.get(CLS_CONTENT).is_empty() { None } else { Some(read_library_files(objects).0) };
     let model_view_options = read_model_view_options_value(objects)?;
     Ok(ArchRead { attributes, construction, libparts: lp, structure, model_view_options, library })
@@ -464,5 +472,11 @@ pub fn probe(input: &Tree) -> R<Tree> {
     let gathered = objects_in_file(file, wanted.as_ref())?;
     let objects = Objects::from_gathered(&gathered);
     let arch = arch_read(&objects)?;
+    if truthy(input.get("railings")) {
+        return Ok(arch.structure.get("railings").clone());
+    }
+    if truthy(input.get("stairs")) {
+        return Ok(arch.structure.get("stairs").clone());
+    }
     Ok(part_runs(&arch))
 }

@@ -251,6 +251,15 @@ for (const file of ["gdl/interp.check.ts", "gdl/parser.check.ts"]) {
     }
   }
 }
+// unknown command names (interp.ts's cmd branch): an unregistered name is counted and skipped, a UI_ or DEFINE name silently; a
+// name the TypeScript registers with a {n} suffix runs; the run goes on after each
+literalTexts.push(
+  "FROBNICATE 1, 2\nADD 1, 0, 0",
+  "UI_BUTTON 1\nADD 2, 0, 0",
+  "DEFINE FOO 1\nADD 3, 0, 0",
+  "FROBNICATE{3} 1\nADD 4, 0, 0",
+  "VALUES{2} 1, 2\nFROB{2} 5\nADD 6, 0, 0",
+);
 console.log(`${literalTexts.length} script literals in the interpreter's checks`);
 
 const EMPTY_MACROS = new Map<string, MacroIn>();
