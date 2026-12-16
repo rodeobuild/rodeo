@@ -50,18 +50,10 @@ function run(f: () => unknown): { value?: unknown; error?: string; trap?: string
   }
 }
 
-/** Typed arrays as plain arrays, so a module's values and the TypeScript's compare by their values. */
-function plain(x: unknown): unknown {
-  if (ArrayBuffer.isView(x)) return Array.from(x as unknown as ArrayLike<number>);
-  if (Array.isArray(x)) return x.map(plain);
-  if (x instanceof Map) return new Map([...x].map(([k, v]) => [k, plain(v)]));
-  if (x !== null && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, plain(v)]));
-  return x;
-}
 
 function record(label: string, got: unknown, want: unknown): void {
   compared++;
-  const d = differ(plain(got), plain(want));
+  const d = differ(got, want);
   if (d) {
     failures++;
     if (!firstDiff) firstDiff = `${label}: ${d}`;

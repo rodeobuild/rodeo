@@ -44,18 +44,10 @@ function run(f: () => unknown): { value?: unknown; error?: string; trap?: string
   }
 }
 
-/** A value with its typed arrays as plain arrays, so a module's Uint8Array and a TypeScript one compare by their values. */
-function plain(x: unknown): unknown {
-  if (ArrayBuffer.isView(x)) return Array.from(x as unknown as ArrayLike<number>);
-  if (Array.isArray(x)) return x.map(plain);
-  if (x !== null && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, plain(v)]));
-  return x;
-}
-
 let shown = 0;
-function record(label: string, got: unknown, want: unknown, loose = false): void {
+function record(label: string, got: unknown, want: unknown): void {
   compared++;
-  const d = loose ? differ(plain(got), plain(want)) : differ(got, want);
+  const d = differ(got, want);
   if (d) {
     failures++;
     if (shown++ < 40) console.log(`FAIL ${label}: ${d}`);
@@ -66,7 +58,7 @@ function record(label: string, got: unknown, want: unknown, loose = false): void
 function probe(label: string, ts: () => unknown, op: number, input: unknown[]): void {
   const want = run(ts);
   try {
-    record(label, run(() => wasm.strict(op, input)), want, true);
+    record(label, run(() => wasm.strict(op, input)), want);
   } catch (e) {
     if (!(e instanceof HandedToTypeScript)) throw e;
     handed++;
@@ -83,7 +75,7 @@ function routed(label: string, routedFn: () => unknown, tsFn: () => unknown): vo
     return v;
   };
   try {
-    record(label, run(routedFn), run(tsFn), true);
+    record(label, run(routedFn), run(tsFn));
   } finally {
     wasm.call = original;
   }
@@ -119,7 +111,7 @@ function revitCase(label: string, bytes: Uint8Array, name: string): void {
     streams = null;
   }
   if (streams === null) {
-    record(`${label} (not Revit)`, run(() => readRevit(bytes, name)), run(() => readRevitTs(bytes, name)), true);
+    record(`${label} (not Revit)`, run(() => readRevit(bytes, name)), run(() => readRevitTs(bytes, name)));
     return;
   }
   probe(`${label} (op 41)`, () => readRevitTs(bytes, name), 41, revitInputOf(streams, name));
