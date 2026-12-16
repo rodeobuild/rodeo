@@ -759,7 +759,7 @@ thread_local! {
 
 /// Operation 465: the decoded pictures (`imageFills`, `textureImages`) in, and the run operation 464 left waiting for its pictures
 /// finished: the model, from the classes gathered by that call (the file is not read again).
-pub(crate) fn finish_pictures(input: Value) -> Result<Value, String> {
+pub(crate) fn finish_pictures(mut input: Value) -> Result<Value, String> {
     let Some((mut held, gathered)) = PICTURE_WAIT.with(|w| w.borrow_mut().take()) else {
         return Err(rodeo_format::wasm::to_typescript("no whole-file run waits for its pictures"));
     };
@@ -769,8 +769,9 @@ pub(crate) fn finish_pictures(input: Value) -> Result<Value, String> {
     }
     if let Value::Obj(entries) = &mut held {
         let mut o = Obj(std::mem::take(entries));
-        o.put("imageFills", input.get("imageFills").clone());
-        o.put("textureImages", input.get("textureImages").clone());
+        // moved, not cloned: the decoded pictures are the bulk of this input, and it is held until the model is made
+        o.put("imageFills", take_field(&mut input, "imageFills"));
+        o.put("textureImages", take_field(&mut input, "textureImages"));
         *entries = o.0;
     }
     walls_from_gathered(&held, gathered, 9, true, true)

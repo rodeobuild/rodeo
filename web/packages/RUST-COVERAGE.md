@@ -4,7 +4,7 @@ Which public functions of the format packages run in Rust, which have Rust that 
 run only in TypeScript, export by export, as of 2026-12-12. vwx and archicad are left out: their ports are tracked slice
 by slice in their own ledgers ([docs/formats/vwx.md](../../docs/formats/vwx.md),
 [docs/formats/pln.md](../../docs/formats/pln.md); its whole-file building, archicad.wasm operation 464, is routed for
-files up to 240 MB since 2026-12-16 (every size, ROUTE_MIN_BYTES 0; aut30.pln, 144 MB, and ger30.pln, 233 MB, win in Node and in the editor's worker in Chromium; ac28jp.pla, 287 MB, wins in Chromium with its pictures but its module memory is 999 MiB, so it stays TypeScript), Next 18). [RUST.md](RUST.md) has the porting rules.
+files up to 240 MB since 2026-12-16 (every size, ROUTE_MIN_BYTES 0; aut30.pln, 144 MB, and ger30.pln, 233 MB, win in Node and in the editor's worker in Chromium; ac28jp.pla, 287 MB, wins in Chromium with its pictures but its module memory is 968 MiB, so it stays TypeScript), Next 18). [RUST.md](RUST.md) has the porting rules.
 
 ## How it was made
 
