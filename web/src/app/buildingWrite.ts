@@ -255,7 +255,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
       // a body in a material with a picture shows it, laid on each face from the plane it faces most
       const textures = bodies.map((b) => (b.box ? undefined : textureOf(b.material)));
       return {
-        parts: bodies.map((b) => facesOf(b)),
+        parts: bodies.map((b) => ({ xyz: b.xyz, starts: b.starts })),
         attrs: bodies.map((b) => (b.color ? { ...solid(colorOf(b.color), b.box), ...(b.opacity !== undefined && !b.box ? { fillOpacity: b.opacity } : {}) } : b.box ? { fillOpacity: SEE_THROUGH } : b.opacity !== undefined ? { fillOpacity: b.opacity } : undefined)),
         ...(textures.some((t) => t !== undefined) ? { textures, uvs: bodies.map((b, k) => (textures[k] === undefined ? undefined : facesOf(b).map((f) => boxUvs(f, model.materials[b.material!].texture!)))) } : {}),
       };
@@ -343,7 +343,8 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
         const bodies = item.bodies.filter((b) => faceCount(b) > 0);
         const { parts, ...rest } = partsOf(bodies);
         // a storey at zero leaves every height as it is (v - 0 is v to the bit), so its faces are used as they are, not copied
-        return { parts: dz === 0 ? parts : parts.map((faces) => faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v - dz : v)))), ...rest, classIndex };
+        // (each face's corners are whole triples, so a number's place in its triple is its index mod 3 in the part's xyz too)
+        return { parts: dz === 0 ? parts : parts.map((p) => ({ xyz: p.xyz.map((v, i) => (i % 3 === 2 ? v - dz : v)), starts: p.starts })), ...rest, classIndex };
       });
       let ids: string[];
       try {

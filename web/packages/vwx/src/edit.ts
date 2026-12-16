@@ -263,7 +263,7 @@ import type {
 } from "./types.ts";
 import { anyHeld, expandRecords, expansion, heldPart } from "./held.ts";
 import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
-import { NO_WASM, flatFaces } from "@rodeo.build/format";
+import { NO_WASM, flatFaces, type FlatFaces } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { wallProfile } from "./wallProfile.ts";
 
@@ -4126,7 +4126,7 @@ export class Session implements EditSession {
       setOwner,
       refit: (p: PlanLike, recs: Rec[]) => self.refitGroups(p as Plan, recs),
       idOf: (d: Uint8Array) => recOfData(d).guid,
-      meshRecords: (owner: bigint, cls: number, faces: readonly (readonly number[])[]) => self.meshBlock(self.meshShell(), cls, owner, [faces], undefined, 0).block,
+      meshRecords: (owner: bigint, cls: number, faces: readonly (readonly number[])[]) => self.meshBlock(self.meshShell(), cls, owner, flatParts([faces]), undefined, 0).block,
     }))(this);
 
   wallInsertPlace(id: string): WallInsertPlace | null {
@@ -8219,7 +8219,7 @@ export class Session implements EditSession {
     for (const c of typeof cls === "number" ? [cls] : cls) if (!this.doc.classRecs.has(c)) throw new Error(`no class #${c}`);
     const { owner, at } = this.slot(layer);
     const naming = this.newNames();
-    const { block, roots } = this.meshBlock(this.meshShell(), cls, owner, parts, attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
+    const { block, roots } = this.meshBlock(this.meshShell(), cls, owner, flatParts(parts), attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
     if (!roots.length) throw new Error("none of the parts has a face");
     const p = this.plan();
     p.insert(at, block);
@@ -8306,7 +8306,7 @@ export class Session implements EditSession {
     for (const set of sets) {
       const g = this.instantiate(groupTpl, inner(outer));
       const names = set.names;
-      const { block, roots } = this.meshBlock(shell, set.classes ?? cls, inner(g), set.parts, set.attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
+      const { block, roots } = this.meshBlock(shell, set.classes ?? cls, inner(g), flatParts(set.parts), set.attrs, layerElevationOf(layer), undefined, names && ((i) => naming.index(names[i])));
       if (!roots.length) continue;
       count += roots.length;
       made.push({ recs: wrap(g, block, roots, set.name), root: g[0] });
@@ -8419,7 +8419,7 @@ export class Session implements EditSession {
         for (const r of made.block) recs.push(r);
         for (const r of made.roots) roots.push(r);
         meshes += made.roots.length;
-        for (const part of n.parts) for (const f of part) box = growBox3(box, f);
+        for (const part of n.parts) box = growBoxFaces(box, part);
       }
       for (const q of n.lines ?? []) {
         if (q.points.length < 6 || q.points.length % 3 !== 0 || !q.points.every(Number.isFinite)) continue;
@@ -8562,7 +8562,10 @@ export class Session implements EditSession {
     const { owner, at } = this.slot(layer);
     const elevation = layerElevationOf(layer);
     // the whole call's plain parts made in one op (vwx.wasm's 925), before any record is drawn: they draw no GUIDs
-    const plain = quickPlacing && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS ? plainCallParts(shell, elements, none, elevation) : null;
+    // each element's parts held flat, once: the op and meshBlock both read them so
+    const flat = new Map<MeshElement, readonly PartFaces[]>();
+    for (const e of elements) if (!("symbol" in e)) flat.set(e, e.parts);
+    const plain = quickPlacing && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS ? plainCallParts(shell, elements, none, elevation, flat) : null;
     const block: Uint8Array[] = [];
     const tops: Uint8Array[] = [];
     const ids = elements.map((e) => {
@@ -8588,7 +8591,7 @@ export class Session implements EditSession {
       }
       const g = e.parts.length > 1 && groupTpl ? this.instantiate(groupTpl, owner) : null;
       const term = g?.[g.length - 1];
-      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, e.parts, e.attrs, elevation, e, undefined, plain?.get(e));
+      const made = this.meshBlock(shell, cls, term ? u64(term, 0x26) : owner, flat.get(e)!, e.attrs, elevation, e, undefined, plain?.get(e));
       if (!made.roots.length) return "";
       let top: Uint8Array;
       if (!g || !term || made.roots.length === 1) {
@@ -8675,7 +8678,7 @@ export class Session implements EditSession {
     shell: MeshShell,
     cls: number | readonly number[],
     owner: bigint,
-    parts: readonly (readonly (readonly number[])[])[],
+    parts: readonly PartFaces[],
     attrs: Partial<Attributes> | readonly (Partial<Attributes> | undefined)[] | undefined,
     elevation: number,
     maps?: Pick<MeshNode, "textures" | "uvs">,
@@ -8692,7 +8695,7 @@ export class Session implements EditSession {
       const texture = maps?.textures?.[i];
       const uvs = texture !== undefined && texture > 0 ? maps?.uvs?.[i] : undefined;
       const partCls = typeof cls === "number" ? cls : cls[i];
-      if (quickPlacing && !uvs && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS) {
+      if (quickPlacing && !uvs && !faces.nested && shell.face.length === FACE_CORNERS && shell.head.length === MESH_VERTS) {
         // a part without a texture: its records made in one pass (meshPlace.ts), the same bytes
         // raised to the layer's elevation as it is made (liftRecord's); the call's own made in one op where it sent them (plainCallParts)
         const sent = plain?.[i];
@@ -8705,13 +8708,17 @@ export class Session implements EditSession {
         continue;
       }
       const pieces: { like: Uint8Array; corners: number[]; uvs?: number[] }[] = [];
-      faces.forEach((f, k) => {
-        if (f.length % 3 !== 0 || !f.every(Number.isFinite)) return;
+      // a face's corners as an array, for meshPieces and the texture places (the quick way above never makes one): the
+      // caller's own array where the part came as arrays (a hole in one is skipped as forEach skipped it)
+      const nFaces = faces.nested ? faces.nested.length : faces.starts.length - 1;
+      for (let k = 0; k < nFaces; k++) {
+        const f = faces.nested ? faces.nested[k] : Array.from(faces.xyz.subarray(faces.starts[k], faces.starts[k + 1]));
+        if (f === undefined || f.length % 3 !== 0 || !f.every(Number.isFinite)) continue;
         const at = uvs?.[k];
         const mapped = at && at.length === (2 * f.length) / 3 && at.every(Number.isFinite) ? at : undefined;
         // a piece's corners are some of its face's, each with the face's (u, v) there
         for (const corners of meshPieces([...f])) pieces.push(mapped ? { like, corners, uvs: cornerUvs(f, mapped, corners) } : { like, corners });
-      });
+      }
       if (!pieces.length) continue;
       const made = this.instantiate(
         meshRecords(
@@ -9355,6 +9362,41 @@ export function growBox3(box: Box3 | null, xyz: ArrayLike<number>): Box3 | null 
     }
   }
   return b;
+}
+
+/**
+ * growBox3 over every face of a part held flat, face by face (each face's whole corners): the same box as growing it
+ * by each face in turn, with no array a face is made for.
+ */
+export function growBoxFaces(box: Box3 | null, part: FlatFaces): Box3 | null {
+  let b: number[] | null = box ? [...box] : null;
+  const xyz = part.xyz;
+  const starts = part.starts;
+  for (let fi = 0; fi + 1 < starts.length; fi++) {
+    for (let i = starts[fi]; i + 2 < starts[fi + 1]; i += 3) {
+      if (!b) b = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
+      for (let k = 0; k < 3; k++) {
+        b[k] = Math.min(b[k], xyz[i + k]);
+        b[k + 3] = Math.max(b[k + 3], xyz[i + k]);
+      }
+    }
+  }
+  return b;
+}
+
+/**
+ * A part as meshBlock reads it: its faces flat. A part given as arrays (addMeshes and its kin take them so) with a hole
+ * or a value that is not a number keeps its arrays in `nested` and goes the nested way, as before (its holes can't be
+ * held flat); every other part is plain flat faces, and the quick way makes it.
+ */
+export type PartFaces = FlatFaces & { readonly nested?: readonly (readonly number[] | undefined)[] };
+
+/** A call's parts, each given as one array a face (addMeshes and its kin take them so), held as meshBlock reads them. */
+export function flatParts(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
+  return parts.map((p): PartFaces => {
+    const flat = flatFaces(p);
+    return plainFacesOk(p) ? flat : { xyz: flat.xyz, starts: flat.starts, nested: p };
+  });
 }
 
 export function unionBox3(a: Box3 | null, b: Box3 | null): Box3 | null {
@@ -10573,29 +10615,30 @@ export function setQuickPlacing(on: boolean): void {
  * than the TypeScript's (measured in Node: 16 faces a call is the crossover, 50 faces a part is 2x faster).
  */
 const PLAIN_CALL_MIN_FACES = 32;
-function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none: number, elevation: number): Map<MeshElement, (Template | null | undefined)[]> | null {
-  const list: { cls: number; like: Uint8Array; faces: readonly (readonly number[])[] }[] = [];
+function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none: number, elevation: number, flat: ReadonlyMap<MeshElement, readonly PartFaces[]>): Map<MeshElement, (Template | null | undefined)[]> | null {
+  const list: { cls: number; like: Uint8Array; faces: PartFaces }[] = [];
   const where: [MeshElement, number][] = [];
   let faceCount = 0;
   for (const e of elements) {
     if ("symbol" in e) continue;
     const cls = e.classIndex ?? none;
-    for (const [i, faces] of e.parts.entries()) {
+    for (const [i, faces] of flat.get(e)!.entries()) {
       const texture = e.textures?.[i];
       const uvs = texture !== undefined && texture > 0 ? e.uvs?.[i] : undefined;
-      if (uvs || !plainFacesOk(faces)) continue;
+      // a part with a hole, or a value that is not a number, is left to meshBlock as it always was
+      if (uvs || faces.nested) continue;
       // the part's like, as meshBlock makes it
       const like = shell.head.slice();
       const a = Array.isArray(e.attrs) ? (e.attrs as readonly (Partial<Attributes> | undefined)[])[i] : (e.attrs as Partial<Attributes> | undefined);
       if (a) writeAttrs(like, a);
       list.push({ cls, like, faces });
       where.push([e, i]);
-      faceCount += faces.length;
+      faceCount += faces.starts.length - 1;
     }
   }
   if (faceCount < PLAIN_CALL_MIN_FACES) return null;
-  // each part's faces held flat for the op (after the threshold, so a small call makes none)
-  const parts: PlainPart[] = list.map(({ cls, like, faces }) => ({ cls, like, ...flatFaces(faces) }));
+  // each part's faces, already flat, as the op takes them (after the threshold, so a small call makes none)
+  const parts: PlainPart[] = list.map(({ cls, like, faces }) => ({ cls, like, xyz: faces.xyz, starts: faces.starts }));
   const out = plainMeshRecordsCall(shell, parts, elevation);
   if (!out) return null;
   const made = new Map<MeshElement, (Template | null | undefined)[]>();

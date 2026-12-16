@@ -6,7 +6,7 @@
 // projects are replayed as recorded (the recording part of this file, below).
 
 import { readFileSync } from "node:fs";
-import { differ, HandedToTypeScript } from "@rodeo.build/format";
+import { differ, flatFaces, HandedToTypeScript } from "@rodeo.build/format";
 import { alongWall, arcPoints, arcShape, centroid, clipTo, cross, cutPrisms, draftRings, edgeChains, facesToTriangles, footprint, footprintOnWall, hasSize, hatchStrokes, lowestCorner, memberBody, openingCentre, panelBox, placer, revolvedFaces, rings, sectionName, sectionOutline, splinePoints, symbolStrokes, sweptRing, unionOf, unitAlong, wallOutline } from "./building.ts";
 import { wasm } from "./wasm.ts";
 
@@ -429,7 +429,9 @@ function run475(): void {
       const sw = sweptRing(ring as never, [0, 0, 1], num(2), num(3)) ?? [];
       if (sw.length) prisms.push(sw);
     }
-    same(`cutPrisms ${c}`, () => cutPrisms(bodies as never, prisms), 475, [bodies, prisms]);
+    // both sides get the same flat bodies (xyz and starts, as flatFaces makes them), once
+    const flat = bodies.map(({ faces, ...rest }) => ({ ...rest, ...flatFaces(faces) }));
+    same(`cutPrisms ${c}`, () => cutPrisms(flat as never, prisms), 475, [flat, prisms]);
   }
 }
 

@@ -103,7 +103,7 @@ let firstDiff = "";
 let nulls = 0;
 let cut_faces_changed = 0;
 
-// the module takes and gives bodies with their faces one array a face; the TypeScript takes them flat
+// the module takes bodies with their faces one array a face, and answers them flat (xyz and starts), as the TypeScript does
 const flatOf = (b: unknown): Body => bodyOfFaces(b as { faces: number[][] } & Record<string, unknown>);
 
 function same(label: string, bodies: Body[], f: ReturnType<typeof frame>, cuts: ReturnType<typeof cut>[]): void {
@@ -123,7 +123,7 @@ function same(label: string, bodies: Body[], f: ReturnType<typeof frame>, cuts: 
   let got: { value: unknown } | { error: string };
   try {
     const answer = wasm.strict(431, [bodies, f, cuts]) as unknown;
-    got = { value: Array.isArray(answer) ? answer.map(flatOf) : answer };
+    got = { value: answer };
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
       handedOver++;
@@ -627,7 +627,7 @@ function checkWalls(label: string, attrs: any, walls: readonly any[], classes: u
   wallsStats.moduleCopies += stage.moduleCopyWalls.size;
   const parts: [string, unknown, unknown][] = [
     ["walls", rs.walls, stage.walls],
-    ["objects", (rs.objects as { bodies?: unknown }[]).map((o) => (Array.isArray(o.bodies) ? { ...o, bodies: o.bodies.map(flatOf) } : o)), objects],
+    ["objects", rs.objects, objects],
     ["hosts", [...rs.hosts], [...stage.hosts].map(([g, h]) => [g, stripAlong(h)])],
     ["moduleCopyWalls", rs.moduleCopyWalls, [...stage.moduleCopyWalls]],
     ["categories", rs.state.categories, setup.categories],

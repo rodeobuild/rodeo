@@ -13,7 +13,7 @@
 
 import { ATTR_END, BY_CLASS } from "./attrs.ts";
 import { setF64, setU16, setU32, u16 } from "./bytes.ts";
-import { NO_WASM } from "@rodeo.build/format";
+import { NO_WASM, type FlatFaces } from "@rodeo.build/format";
 import { writeBBox } from "./encode.ts";
 import { NEXT_MARK } from "./records.ts";
 import type { Template } from "./builtins.ts";
@@ -28,6 +28,18 @@ const FACE_UNBOXED = 0x8d;
 const MAX_FACE_CORNERS = 10;
 /** liftRecord leaves a 3D box this far out as it is (encode.ts's NO_BOUNDS) */
 const NO_BOUNDS = 1e300;
+
+/**
+ * Whether a part given one array a face is one the flat form holds as it is: every face an array of numbers with no
+ * hole (flat faces have no holes and no other values, so a part that fails this keeps its arrays and the nested path).
+ */
+export function plainFacesOk(faces: readonly (readonly number[])[]): boolean {
+  for (const f of faces) {
+    if (!Array.isArray(f)) return false;
+    for (let i = 0; i < f.length; i++) if (typeof f[i] !== "number") return false;
+  }
+  return true;
+}
 
 /** A mesh of the drawing's to make new ones like: its record up to the vertices, a face's up to its corners, and its terminator. */
 export interface MeshShellBytes {
@@ -159,17 +171,17 @@ class Vertices {
 }
 
 /**
- * The records meshRecords(shell, cls, like, pieces) gives, where pieces are meshPieces's of each face of `faces`
- * that is whole (its length a multiple of 3, every number finite), in order; null when no face gives a piece.
- * `pieces` is meshPieces, for the faces read here no other way. The mesh is raised by `dz` as liftRecord(mesh, MESH,
- * dz) raises it. The template's records are its own (its terminator a copy of the shell's), so instantiate need not
- * copy them.
+ * The records meshRecords(shell, cls, like, pieces) gives, where pieces are meshPieces's of each face of `faces` (a
+ * part held flat, as FlatFaces) that is whole (its length a multiple of 3, every number finite), in order; null when
+ * no face gives a piece. `pieces` is meshPieces, for the faces read here no other way. The mesh is raised by `dz` as
+ * liftRecord(mesh, MESH, dz) raises it. The template's records are its own (its terminator a copy of the shell's), so
+ * instantiate need not copy them.
  */
 export function plainMeshRecords(
   shell: MeshShellBytes,
   cls: number,
   like: Uint8Array,
-  faces: readonly (readonly number[])[],
+  faces: FlatFaces,
   pieces: (face: number[]) => number[][],
   dz: number,
 ): Template | null {
@@ -191,42 +203,46 @@ export function plainMeshRecords(
   putF64(head, 0xbc, 1 * Number.MAX_VALUE);
   putF64(head, 0xc4, 1 * Number.MAX_VALUE);
 
+  const xyz = faces.xyz;
+  const starts = faces.starts;
+  const nFaces = starts.length - 1;
   let corners = 0;
-  for (const f of faces) corners += (f.length / 3) | 0;
+  for (let fi = 0; fi < nFaces; fi++) corners += ((starts[fi + 1] - starts[fi]) / 3) | 0;
   const verts = new Vertices(corners);
   const recs: Uint8Array[] = [new Uint8Array(0)];
 
-  /** A face's record of `n` corners: `src`'s corners `first`, then `from` to `from + n - 2` (a piece: 0, then 1 on). */
-  const face = (src: readonly number[], n: number, first: number, from: number): void => {
+  /**
+   * A face's record of `n` corners: `src`'s corners `first`, then `from` to `from + n - 2` (a piece: 0, then 1 on), where
+   * `src`'s numbers start at `at` (a face of the part: its start in xyz; a piece: 0).
+   */
+  const face = (src: ArrayLike<number>, at: number, n: number, first: number, from: number): void => {
     const d = new Uint8Array(FACE_CORNERS + 4 * n);
     d.set(head);
     putLength(d);
     setU16(d, FACE_COUNT, n);
-    let o = 3 * first;
+    let o = at + 3 * first;
     putU32(d, FACE_CORNERS, verts.number(src[o], src[o + 1], src[o + 2]));
     for (let i = 1; i < n; i++) {
-      o = 3 * (from + i - 1);
+      o = at + 3 * (from + i - 1);
       putU32(d, FACE_CORNERS + 4 * i, verts.number(src[o], src[o + 1], src[o + 2]));
     }
     recs.push(d);
   };
 
-  for (const f of faces) {
-    const len = f.length;
+  for (let fi = 0; fi < nFaces; fi++) {
+    // the face's corners are xyz[at ..at + len): read in place, the arithmetic in the order the array form had
+    const at = starts[fi];
+    const len = starts[fi + 1] - at;
     if (len % 3 !== 0) continue;
     let whole = true;
     for (let i = 0; i < len; i++) {
-      if (!Number.isFinite(f[i])) {
+      if (!Number.isFinite(xyz[at + i])) {
         whole = false;
         break;
       }
     }
-    if (!whole) {
-      // a hole in the array counts as finite to `every`, as meshBlock reads it: meshPieces has it
-      if (!f.every(Number.isFinite)) continue;
-      for (const piece of pieces([...f])) face(piece, piece.length / 3, 0, 1);
-      continue;
-    }
+    // a face with a number that is not finite is left out (the array form's every(Number.isFinite) is false for it)
+    if (!whole) continue;
     const n = len / 3;
     if (n < 3) continue;
     // the face's normal (Newell's method), as meshPieces finds it
@@ -234,36 +250,36 @@ export function plainMeshRecords(
     let n1 = 0;
     let n2 = 0;
     for (let i = 0; i < n; i++) {
-      const a = 3 * i;
-      const b = 3 * ((i + 1) % n);
-      n0 += (f[a + 1] - f[b + 1]) * (f[a + 2] + f[b + 2]);
-      n1 += (f[a + 2] - f[b + 2]) * (f[a] + f[b]);
-      n2 += (f[a] - f[b]) * (f[a + 1] + f[b + 1]);
+      const a = at + 3 * i;
+      const b = at + 3 * ((i + 1) % n);
+      n0 += (xyz[a + 1] - xyz[b + 1]) * (xyz[a + 2] + xyz[b + 2]);
+      n1 += (xyz[a + 2] - xyz[b + 2]) * (xyz[a] + xyz[b]);
+      n2 += (xyz[a] - xyz[b]) * (xyz[a + 1] + xyz[b + 1]);
     }
     const size = Math.hypot(n0, n1, n2);
     let convex = size > 0;
     for (let i = 0; i < n && convex; i++) {
-      const a = 3 * (i % n);
-      const b = 3 * ((i + 1) % n);
-      const c = 3 * ((i + 2) % n);
-      const u0 = f[b] - f[a];
-      const u1 = f[b + 1] - f[a + 1];
-      const u2 = f[b + 2] - f[a + 2];
-      const v0 = f[c] - f[b];
-      const v1 = f[c + 1] - f[b + 1];
-      const v2 = f[c + 2] - f[b + 2];
+      const a = at + 3 * (i % n);
+      const b = at + 3 * ((i + 1) % n);
+      const c = at + 3 * ((i + 2) % n);
+      const u0 = xyz[b] - xyz[a];
+      const u1 = xyz[b + 1] - xyz[a + 1];
+      const u2 = xyz[b + 2] - xyz[a + 2];
+      const v0 = xyz[c] - xyz[b];
+      const v1 = xyz[c + 1] - xyz[b + 1];
+      const v2 = xyz[c + 2] - xyz[b + 2];
       const t = (u1 * v2 - u2 * v1) * n0 + (u2 * v0 - u0 * v2) * n1 + (u0 * v1 - u1 * v0) * n2;
       convex = t / (Math.hypot(n0, n1, n2) * Math.max(Math.hypot(u0, u1, u2) * Math.hypot(v0, v1, v2), 1e-300)) >= -1e-9;
     }
     if (!convex) {
       // no area, or not convex: meshPieces's own cutting
-      for (const piece of pieces([...f])) face(piece, piece.length / 3, 0, 1);
+      for (const piece of pieces(Array.from(xyz.subarray(at, at + len)))) face(piece, 0, piece.length / 3, 0, 1);
       continue;
     }
     // itself, or fans from its first corner
     for (let s = 1; s < n - 1; ) {
       const e = Math.min(s + MAX_FACE_CORNERS - 2, n - 1);
-      face(f, e - s + 2, 0, s);
+      face(xyz, at, e - s + 2, 0, s);
       s = e;
     }
   }
@@ -340,18 +356,6 @@ export interface PlainPart {
   readonly like: Uint8Array;
   readonly xyz: Float64Array;
   readonly starts: Uint32Array;
-}
-
-/**
- * Whether plainMeshRecords reads a part's faces as the module does: every face an array of numbers with no hole (a
- * hole counts as finite to `every`, so such a part is left to plainMeshRecords itself).
- */
-export function plainFacesOk(faces: readonly (readonly number[])[]): boolean {
-  for (const f of faces) {
-    if (!Array.isArray(f)) return false;
-    for (let i = 0; i < f.length; i++) if (typeof f[i] !== "number") return false;
-  }
-  return true;
 }
 
 /**

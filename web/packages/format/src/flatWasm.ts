@@ -1,8 +1,8 @@
-// A model a Rust reader returns. The module still builds its parts with `faces` (one array a face), so the TypeScript
-// side gives each part the flat form. A part that already has `starts` is kept as it is.
+// A model with its parts given as one array a face, in the flat form: a check hands it to the TypeScript, which takes
+// MeshPart flat, where a module still takes the drafted parts (sh3d's op 2 input). A part that already has `starts`
+// is kept as it is. Every crate answers flat now, so no wasm slot flattens its answers any more.
 import { flatPart } from "./flatFaces.ts";
 import type { MeshPartDraft } from "./mesh.ts";
-import type { DecodeOptions, WasmSlot } from "./wasm.ts";
 
 type Loose = Record<string, unknown>;
 
@@ -52,20 +52,4 @@ export function flatWasmModel<M extends object>(m: M): M {
     };
   }
   return out as M;
-}
-
-/**
- * A package's wasm slot, whose call and strict give a model in the flat form: the module's own answer is flattened where
- * it enters (flatWasmModel), so a check or a route compares it with the TypeScript's flat model. A phase-1 bridge, like
- * flatWasmModel: to be removed in phase 2, when each crate returns the flat form itself.
- */
-export function flatModelSlot(slot: WasmSlot): WasmSlot {
-  return Object.assign(Object.create(slot) as WasmSlot, {
-    call: (op: number, input: unknown, options?: DecodeOptions): unknown => flatAnswer(slot.call(op, input, options)),
-    strict: (op: number, input: unknown, options?: DecodeOptions): unknown => flatAnswer(slot.strict(op, input, options)),
-  });
-}
-
-function flatAnswer(v: unknown): unknown {
-  return v !== null && typeof v === "object" ? flatWasmModel(v) : v;
 }

@@ -4,6 +4,7 @@
 
 import type { DataViz } from "./dataviz.ts";
 import type { VwxSink, WriteOptions, Written } from "./container.ts";
+import type { FlatFaces } from "@rodeo.build/format";
 
 export interface Pt {
   x: number;
@@ -1178,8 +1179,11 @@ export type TexturePartChange = Partial<Pick<TexturePart,
 
 /** One container's contents in a model brought in whole (addMeshModel): meshes, groups and placed symbols. */
 export interface MeshNode {
-  /** meshes, each a list of faces (flat x, y, z triples in mm, as addMeshes takes them) */
-  readonly parts?: readonly (readonly (readonly number[])[])[];
+  /**
+   * meshes, each held flat as format's FlatFaces: `xyz` each face's corners as x, y, z triples in mm, one face after
+   * another, and `starts` where each face begins in it (one more at the end)
+   */
+  readonly parts?: readonly FlatFaces[];
   /** each part's attributes */
   readonly attrs?: readonly (Partial<Attributes> | undefined)[];
   /** each part's class */
@@ -1213,8 +1217,8 @@ export interface MeshGroupNode extends MeshNode {
 /** A symbol an import makes of meshes (EditSession.addMeshSymbols). */
 export interface MeshSymbolSpec {
   name: string;
-  /** meshes, each a list of faces in the symbol's own frame (flat x, y, z triples in mm, as addMeshes takes them) */
-  parts: readonly (readonly (readonly number[])[])[];
+  /** meshes, each held flat (FlatFaces: x, y, z triples in mm, one face after another, and where each face starts) in the symbol's own frame */
+  parts: readonly FlatFaces[];
   /** each part's attributes */
   attrs?: readonly (Partial<Attributes> | undefined)[];
   /** its meshes' class, else None */
@@ -1227,8 +1231,8 @@ export interface MeshSymbolSpec {
 /** An element of a model import (EditSession.addMeshElements): its own meshes, or a symbol placed. */
 export type MeshElement =
   | {
-      /** meshes, each a list of faces (flat x, y, z triples in mm, z above the layer) */
-      parts: readonly (readonly (readonly number[])[])[];
+      /** meshes, each held flat (FlatFaces: x, y, z triples in mm, z above the layer, one face after another) */
+      parts: readonly FlatFaces[];
       attrs?: readonly (Partial<Attributes> | undefined)[];
       classIndex?: number;
       /** each part's texture where it shows one by `uvs`, as MeshNode's */
