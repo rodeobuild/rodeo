@@ -125,6 +125,8 @@ mod doubling {
 /// values are mostly within this), and at most.
 const RESERVE_PER_BYTE: usize = 4;
 const MAX_RESERVE: usize = 256 << 20;
+/// Inputs from this many bytes reserve room before the call; smaller ones do not (see `call`).
+const RESERVE_FROM: usize = 4096;
 
 thread_local! {
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
@@ -186,8 +188,12 @@ pub unsafe fn free(p: *mut u8, len: usize) {
 /// # Safety
 /// `p` and `len` must be what `alloc` gave, with the input written there.
 pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<Value, String>) -> u32 {
+    // a small input needs no room reserved in advance (its work fits in the memory there is): the reserve is an alloc
+    // and a free a call would pay for nothing
     #[cfg(target_arch = "wasm32")]
-    doubling::reserve(len.saturating_mul(RESERVE_PER_BYTE).min(MAX_RESERVE));
+    if len >= RESERVE_FROM {
+        doubling::reserve(len.saturating_mul(RESERVE_PER_BYTE).min(MAX_RESERVE));
+    }
     let input = Vec::from_raw_parts(p, len, len.max(1));
     let parsed = value::from_bytes(&input).map(unpacked);
     drop(input);
