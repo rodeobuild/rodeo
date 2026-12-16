@@ -154,16 +154,47 @@ pub fn cut_prisms(bodies: &[Value], prisms: &[Vec<f64>]) -> Option<Vec<Value>> {
     }
     let mut out: Vec<Value> = Vec::new();
     for b in bodies {
-        let tris = crate::building_geom::faces_to_triangles(&faces_of(b.get("faces")));
+        let tris = crate::building_geom::faces_to_triangles(&flat_faces_of(b));
         if !tris.iter().all(|x| x.abs() <= MAX_CUT_MM) {
             return None;
         }
         let cuts: Vec<&[f64]> = prisms.iter().map(|p| p.as_slice()).collect();
         let r = rodeo_csg::subtract(&tris, &cuts, f64::INFINITY, cos)?;
-        let faces = faces_from(&r.triangles);
-        out.push(with_faces(b, faces));
+        // the cut's triangles as the flat form (flatFaces of 9-number faces): xyz, and starts 0, 9, 18, ... (one more at the end)
+        let whole = r.triangles.len() / 9 * 9;
+        let xyz = r.triangles[..whole].to_vec();
+        let starts: Vec<u32> = (0..=whole / 9).map(|i| (i * 9) as u32).collect();
+        out.push(with_flat(b, xyz, starts));
     }
     Some(out)
+}
+
+/// A body's faces from its flat form (`xyz`, `starts`, as flatFaces makes them): face i is xyz[starts[i] .. starts[i + 1]].
+pub fn flat_faces_of(b: &Value) -> Vec<Vec<f64>> {
+    let xyz = nums_of(b.get("xyz"));
+    let starts = nums_of(b.get("starts"));
+    starts
+        .windows(2)
+        .map(|w| {
+            let (s, e) = (w[0] as usize, (w[1] as usize).min(xyz.len()));
+            xyz[s.min(e)..e].to_vec()
+        })
+        .collect()
+}
+
+/// A body with its flat faces replaced (`{ ...b, ...flatFaces(faces) }`): xyz and starts keep their places, or go last.
+pub fn with_flat(b: &Value, xyz: Vec<f64>, starts: Vec<u32>) -> Value {
+    let mut pairs: Vec<(rodeo_format::Key, Value)> = match b {
+        Value::Obj(kv) => kv.clone(),
+        _ => Vec::new(),
+    };
+    for (key, val) in [("xyz", Value::F64s(xyz)), ("starts", Value::U32s(starts))] {
+        match pairs.iter().position(|(k, _)| k.as_str() == key) {
+            Some(i) => pairs[i].1 = val,
+            None => pairs.push((key.into(), val)),
+        }
+    }
+    Value::Obj(pairs)
 }
 
 /// The largest coordinate a cut is made of (mm; building.ts's MAX_CUT_MM).
