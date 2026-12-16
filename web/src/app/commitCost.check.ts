@@ -8,6 +8,7 @@
 // (The default run is the made-up model only; a check run with no Revit file says so.)
 
 import { execFileSync } from "node:child_process";
+import { flatFaces } from "@rodeo.build/format";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
@@ -64,11 +65,11 @@ function synthModel(rooms: number): BuildingModel {
     typeKey: "Chair: Plain",
     placement: { at: { x: 1000 + i * 700, y: 2500, z: 0 }, turn: 0 },
     bodies: [
-      { faces: box(1000 + i * 700, 2500, 0, 1500 + i * 700, 3000, 450), color: { r: 0.6, g: 0.4, b: 0.2 } },
-      { faces: box(1000 + i * 700, 2500, 450, 1500 + i * 700, 2600, 900), color: { r: 0.9, g: 0.9, b: 0.9 } },
+      { ...flatFaces(box(1000 + i * 700, 2500, 0, 1500 + i * 700, 3000, 450)), color: { r: 0.6, g: 0.4, b: 0.2 } },
+      { ...flatFaces(box(1000 + i * 700, 2500, 450, 1500 + i * 700, 2600, 900)), color: { r: 0.9, g: 0.9, b: 0.9 } },
     ],
   }));
-  const plain = Array.from({ length: 4 }, (_, i) => ({ ...base, storey: 0, category: 2, bodies: [{ faces: box(i * 800, 6000, 0, i * 800 + 500, 6500, 500), color: { r: 0.1, g: 0.5, b: 0.3 } }] }));
+  const plain = Array.from({ length: 4 }, (_, i) => ({ ...base, storey: 0, category: 2, bodies: [{ ...flatFaces(box(i * 800, 6000, 0, i * 800 + 500, 6500, 500)), color: { r: 0.1, g: 0.5, b: 0.3 } }] }));
   const slabs = [{ ...base, storey: 0, category: 1, outline: rect(0, 0, 6000, 5000), bottom: -250, thickness: 250, holes: [rect(1000, 1000, 800, 800)] }];
   const roomList = Array.from({ length: rooms }, (_, i) => ({
     storey: i % 2,
