@@ -486,7 +486,7 @@ fn put(list: &mut Vec<(Key, Value)>, key: &str, val: Value) {
 
 /// The variables of the header as a Map (read.ts's DwgHeaderValue, each as hv_value gives it).
 fn variables_v(vars: &Vars) -> Value {
-    Value::Map(vars.list.iter().map(|(k, v)| (Value::Str(k.clone()), hv_v(v))).collect())
+    Value::Map(vars.list.iter().map(|(k, v)| (Value::Str(k.to_string()), hv_v(v))).collect())
 }
 
 /// The variables of the header as flat arrays, for operation 3 (dwgFlat.ts makes the Map back): the names joined with a
