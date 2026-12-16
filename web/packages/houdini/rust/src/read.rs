@@ -3,6 +3,7 @@
 //! a fraction, a negative or a number past an end is undefined where the TypeScript indexes with it.
 
 use crate::binary::Binary;
+use crate::flat::Faces;
 use crate::tree::{at, fields, index_of_text, items, lossy, nn, num_or, numbers, str_of, strings_of, text_of, to_number, utf16, Fields, Json, MAX_DEPTH};
 use rodeo_format::geometry::{triangulate, Point3 as Pt};
 use rodeo_format::js::{self, num_to_string as s};
@@ -816,25 +817,26 @@ fn color_value(c: [f64; 3]) -> Value {
 struct Item {
     name: Vec<u16>,
     colour: Option<[f64; 3]>,
-    tris: Vec<Vec<f64>>,
+    tris: Faces,
 }
 
 struct Part {
     name: Vec<u16>,
-    faces: Vec<Vec<f64>>,
+    faces: Faces,
     color: Option<[f64; 3]>,
     sum: Option<[f64; 3]>,
     n: Option<f64>,
 }
 
-/// The parts as the MeshModel's `parts`, in order; `turned` gives their faces turned z up (the tree's parts).
-fn part_values(parts: &[Part], turned: bool) -> Value {
+/// The parts as the MeshModel's `parts`, in order, each its faces flat (xyz and starts); `turned` gives their faces turned
+/// z up (the tree's parts). The parts are moved in, so a turned part's faces are made once.
+fn part_values(parts: Vec<Part>, turned: bool) -> Value {
     Value::Arr(
         parts
-            .iter()
+            .into_iter()
             .map(|p| {
-                let faces: Vec<Value> = p.faces.iter().map(|f| Value::Nums(if turned { turn(f) } else { f.clone() })).collect();
-                let mut o = Obj::new().set("name", js::string_from_utf16(&p.name)).set("faces", Value::Arr(faces));
+                let xyz = if turned { turn(&p.faces.xyz) } else { p.faces.xyz };
+                let mut o = Obj::new().set("name", js::string_from_utf16(&p.name)).set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(p.faces.starts));
                 if let Some(c) = p.color {
                     o = o.set("color", color_value(c));
                 }
@@ -1007,16 +1009,14 @@ pub fn read_houdini_geo(bytes: &[u8], name: &str) -> Result<Value, String> {
             file_base.encode_utf16().collect()
         };
         let colour = colour_of(poly, cd, cd_class, &point_of);
-        let faces: Vec<Vec<f64>> = tris
-            .iter()
-            .map(|t| {
-                let mut f = Vec::with_capacity(9);
-                for &c in t {
-                    f.extend_from_slice(&corners[c]);
-                }
-                f
-            })
-            .collect();
+        let mut faces = Faces::new();
+        for t in &tris {
+            let mut f = [0.0; 9];
+            for (k, &c) in t.iter().enumerate() {
+                f[3 * k..3 * k + 3].copy_from_slice(&corners[c]);
+            }
+            faces.push(&f);
+        }
         items.push(Item { name: part_name, colour, tris: faces });
     }
 
@@ -1088,16 +1088,14 @@ pub fn read_houdini_geo(bytes: &[u8], name: &str) -> Result<Value, String> {
                 flat += 1.0;
                 continue;
             }
-            let faces: Vec<Vec<f64>> = tris
-                .iter()
-                .map(|t| {
-                    let mut f = Vec::with_capacity(9);
-                    for &c in t {
-                        f.extend_from_slice(&corners[c]);
-                    }
-                    f
-                })
-                .collect();
+            let mut faces = Faces::new();
+            for t in &tris {
+                let mut f = [0.0; 9];
+                for (k, &c) in t.iter().enumerate() {
+                    f[3 * k..3 * k + 3].copy_from_slice(&corners[c]);
+                }
+                faces.push(&f);
+            }
             items.push(Item { name: if group.is_empty() { file_base.encode_utf16().collect() } else { group.clone() }, colour: None, tris: faces });
         }
     }
@@ -1156,13 +1154,13 @@ pub fn read_houdini_geo(bytes: &[u8], name: &str) -> Result<Value, String> {
         let idx = match part_at.get(&key) {
             Some(&i) => i,
             None => {
-                parts.push(Part { name: it.name.clone(), faces: Vec::new(), color: None, sum: None, n: None });
+                parts.push(Part { name: it.name.clone(), faces: Faces::new(), color: None, sum: None, n: None });
                 part_at.insert(key, parts.len() - 1);
                 parts.len() - 1
             }
         };
         let part = &mut parts[idx];
-        part.faces.extend(it.tris);
+        part.faces.append(it.tris);
         match colour {
             Some(c) if !split => {
                 let sum = part.sum.get_or_insert([0.0, 0.0, 0.0]);
@@ -1190,7 +1188,7 @@ pub fn read_houdini_geo(bytes: &[u8], name: &str) -> Result<Value, String> {
 
     if lines.is_empty() && loose.is_empty() {
         let mut result = Obj::new()
-            .set("parts", part_values(&parts, false))
+            .set("parts", part_values(parts, false))
             .set("skipped", skipped.into_value())
             .set("frame", Obj::new().set("mm", 1000.0).set("yUp", true));
         if !warnings_value.is_empty() {
@@ -1201,7 +1199,7 @@ pub fn read_houdini_geo(bytes: &[u8], name: &str) -> Result<Value, String> {
 
     // with curves or loose points the file comes as a tree, which is z up: Houdini's y up is turned, (x, y, z) to (x, −z, y)
     let mut top_obj = Obj::new()
-        .set("parts", part_values(&parts, true))
+        .set("parts", part_values(parts, true))
         .set("groups", Value::Arr(Vec::new()))
         .set("instances", Value::Arr(Vec::new()));
     if !lines.is_empty() {
