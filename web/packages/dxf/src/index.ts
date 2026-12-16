@@ -46,12 +46,22 @@ export const WASM_MIN_ENTITY_BYTES = 88 * 1024;
  */
 export const WASM_WARM_MIN_ENTITY_BYTES = 4 * 1024;
 
-// the module's warm-up (WARM_DXF, read as parseDxfWasm reads a file; here, by parseDxfWasm itself, so the TypeScript that
-// makes its entities is compiled too): once it has run, or any read has, operation 7's code is compiled and the module
-// reads from WASM_WARM_MIN_ENTITY_BYTES
+// the module's warm-up (WARM_DXF, read as parseDxfWasm reads a file, in both forms a caller passes it: as bytes, which
+// dxf.read hands over, and as text; here, by parseDxfWasm itself, so the TypeScript that makes its entities is compiled
+// too): once it has run, or any read has, operation 7's code is compiled and the module reads from
+// WASM_WARM_MIN_ENTITY_BYTES. Each form's own encoder and read path are cold until they run: the bytes form alone took a
+// small file's warmed first read from 0.33 to 0.27 ms (AC1003, median of 7 fresh processes), and the text form then
+// stayed as it was for text.
+const WARM_DXF_BYTES: Uint8Array = new TextEncoder().encode(WARM_DXF);
 wasm.warmWith(
-  () => [[7, [WARM_DXF, new Map(), []]]],
-  () => void parseDxfWasm(WARM_DXF),
+  () => [
+    [7, [WARM_DXF_BYTES, new Map(), []]],
+    [7, [WARM_DXF, new Map(), []]],
+  ],
+  () => {
+    void parseDxfWasm(WARM_DXF_BYTES);
+    void parseDxfWasm(WARM_DXF);
+  },
 );
 
 /**
