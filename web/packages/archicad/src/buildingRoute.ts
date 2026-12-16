@@ -20,7 +20,10 @@
 //   4,938 against 6,415 warm, with its pictures) at 968 MiB of module memory. Operation 464 now copies the library's parts into
 //   compact GSM files (the sections the parameters, scripts and runs read) and frees the library's content class and the embedded
 //   class once they are read, so the picture finish (465) peaks at 739 MB natively and its memory is 848 MiB in Node (after 464
-//   too). Next 18, 21 and 22 in docs/formats/pln.md.
+//   too). Chromium at that tip (25a021f10, the editor's worker, three fresh pages a side, the module in use on both, A at the 320
+//   MB cap, B at 1 byte, the path confirmed from the step log), best / median ms: ac28jp first import 4,340 / 4,489 against 5,172 /
+//   5,174, second 4,261 / 4,292 against 5,072 / 5,129; ger30 2,148 / 2,216 against 2,333 / 2,354, second 2,176 / 2,180 against
+//   2,306 / 2,316; aut30 1,390 / 1,397 against 1,600 / 1,617, second 1,359 against 1,569. Next 18, 21 and 22 in docs/formats/pln.md.
 //   The whole file is also held in memory to be sent, which the ranged read (readArchicad) never does.
 // - a file whose packed library holds a picture an image fill or a surface's texture shows, when the program decodes pictures
 //   (`pictures`: the editor's canvas, archicadPictures.ts), takes two calls on one run, as rvt's revitBuilding does with its IFC
