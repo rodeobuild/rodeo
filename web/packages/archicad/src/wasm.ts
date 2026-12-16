@@ -2,7 +2,7 @@
 // filters run there once a program hands this slot the module, and in TypeScript until then or if it ever traps; the
 // values are the same to the bit either way.
 
-import { wasmSlot, type WasmSlot, flatModelSlot } from "@rodeo.build/format";
+import { wasmSlot, type WasmSlot } from "@rodeo.build/format";
 import type { ObjectsByClass } from "./objects.ts";
 
 /**
@@ -10,7 +10,7 @@ import type { ObjectsByClass } from "./objects.ts";
  * `await wasm.use(readFileSync(new URL(import.meta.resolve("@rodeo.build/archicad/archicad.wasm"))))`, in a browser
  * `await wasm.use(await (await fetch(url)).arrayBuffer())`. `wasm.use(null)` goes back to the TypeScript.
  */
-export const wasm: WasmSlot = flatModelSlot(wasmSlot());
+export const wasm: WasmSlot = wasmSlot();
 
 /**
  * The objects of the wanted classes, as the module takes them: a Map of class → [guid, payload] pairs, in the order

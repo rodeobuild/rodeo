@@ -19,7 +19,7 @@
 // Anything the module hands back (or a trap) answers null: the caller reads the file with readArchicad and archicadBuilding.
 
 import { NO_WASM } from "@rodeo.build/format";
-import { bodyOfFaces, type TextureImage } from "@rodeo.build/vwx/building";
+import type { TextureImage } from "@rodeo.build/vwx/building";
 import { type DrawOrder, setDrawOrder, sortByDrawOrder } from "@rodeo.build/vwx/drawOrder";
 import { archicadModelOf, archicadNotes, type ArchicadDrawingItem, type ArchicadModel, type ArchicadView } from "./building.ts";
 import { LIBPART_CONTENT_CLASS } from "./libparts.ts";
@@ -59,8 +59,6 @@ export function archicadBuildingOfFile(file: Uint8Array, fileName: string, palet
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   const m = wasm.call(464, { wanted: WANTED, file, palette, pictures }) as any;
   if (m === NO_WASM) return null;
-  // the module gives each body's faces one array a face: they are made flat here, the bodies' keys in their order
-  for (const el of [...m.openings, ...m.objects]) el.bodies = el.bodies.map((b: { faces: number[][] } & Record<string, unknown>) => bodyOfFaces(b));
   const d = m.drafting;
   const state = m.state;
   const categories = state.categories;

@@ -33,6 +33,7 @@ pub mod gdl_parts;
 pub mod host_read;
 pub mod run_of;
 pub mod bodies;
+pub mod flat;
 pub mod building_geom;
 pub mod building_walls;
 pub mod building_cut;
@@ -177,7 +178,12 @@ fn container(op: u32, input: &Value) -> Result<Value, String> {
 /// and hotspots (building_drafting.rs, archicadDrafting's first parts: draftingLines, draftingMarks): the views and the plan's drawing, each
 /// item with its drawing order, and the setup's state; `drafting` sends the drafting in place of the file's, and `imageFills` the palette
 /// colour of each image picture's average colour as `[{ key, fill }]` (src/archicadDraftingLoopsWasm.check.ts).
+/// Every operation's answer, with each body in it flat (flat.rs): `faces` (one list a face) becomes `xyz` and `starts`.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    call_ops(op, input).map(flat::bodies)
+}
+
+fn call_ops(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => attributes::read_attributes(&Objects::from_value(&input)?),
         1 => attributes::segment_profile_parts_value(input.as_bytes().unwrap_or(&[])),
