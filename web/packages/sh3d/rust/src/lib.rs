@@ -10,6 +10,7 @@ pub mod jsx;
 pub mod model;
 pub mod outline;
 pub mod y_up;
+pub mod y_up_flat;
 
 use cut::Csg;
 use rodeo_format::{js, Value};
@@ -52,8 +53,12 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Value::Arr(a) if !a.is_empty() => a[0].take(),
             _ => Value::Undefined,
         };
-        // a flat file in and out: the reading works on one array a face, as flat.rs gives it
-        return y_up::y_up_model(flat::unflat(file)).map(flat::flat);
+        // a file of flat parts is turned on its arrays (y_up_flat.rs); any other file goes through the one-array-a-face
+        // reading, as flat.rs gives it
+        return match y_up_flat::y_up_flat(file) {
+            Ok(out) => Ok(out),
+            Err(file) => y_up::y_up_model(flat::unflat(file)).map(flat::flat),
+        };
     }
     let (bytes, name, limit) = inputs(&input)?;
     match op {
