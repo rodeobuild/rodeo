@@ -83,8 +83,8 @@ const rng0 = rng(99);
 
 /** One page of a routed file against the TypeScript's page, to the bit (or the same error). */
 async function checkPage(label: string, f: PdfFile, t: PdfFile, n: number, options: { gradients?: unknown }, drop = false): Promise<void> {
-  // the TypeScript's page in operation 160's shape (pageOut); a page the module gives is compared as the module gives it
-  // (its shape is pageOut's), and a page the TypeScript gives is put in that shape too
+  // the TypeScript's page as it is (pageOut gives it back unchanged), and the module's page as the module gives it: both
+  // are compared with differ, every key and value as it is
   const want = await outcome(() => t.page(n, options as never).then((pg) => pageOut(pg)));
   if (drop) {
     // the module is dropped for this call: the page is read by the TypeScript, and the module is started again after it

@@ -207,7 +207,7 @@ impl<'a> Painter<'a> {
         if let Some(f) = self.fonts.get(&key) {
             return Ok(Rc::clone(f));
         }
-        let f = Rc::new(load_font(&mut *self.r, d.as_ref(), texts)?);
+        let f = Rc::new(load_font(&mut *self.r, d, texts)?);
         self.fonts.insert(key, Rc::clone(&f));
         Ok(f)
     }

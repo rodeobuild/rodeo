@@ -99,8 +99,9 @@ pub fn layer_value(layer: &Option<Vec<u16>>) -> V {
     }
 }
 
-fn gradient_value(g: &PdfGradient) -> V {
-    let stops = g.stops.iter().map(|(at, c)| V::Arr(vec![V::Num(*at), colour_value(&Some(*c))])).collect();
+/// read.ts's PdfGradient: `stops` are objects `{ at, color }`, as the TypeScript's type has them.
+pub fn gradient_value(g: &PdfGradient) -> V {
+    let stops = g.stops.iter().map(|(at, c)| V::Obj(VObj::new().set("at", V::Num(*at)).set("color", colour_value(&Some(*c))).0)).collect();
     V::Obj(
         VObj::new()
             .set("shape", V::Num(g.shape as f64))
@@ -112,6 +113,9 @@ fn gradient_value(g: &PdfGradient) -> V {
     )
 }
 
+/// read.ts's PdfPath as the TypeScript sets it: `layer` is always there (undefined when the path has none); `gradient`
+/// is left out for a path without one, and the see-through opacities (fillOpacity, then strokeOpacity) are set after the
+/// rest, only where the graphics state makes them.
 pub fn path_value(p: &PdfPath) -> V {
     let subpaths = p
         .subpaths
@@ -121,24 +125,24 @@ pub fn path_value(p: &PdfPath) -> V {
             V::Obj(VObj::new().set("points", V::Arr(points)).set("closed", V::Bool(s.closed)).0)
         })
         .collect();
-    let gradient = match &p.gradient {
-        None => V::Null,
-        Some(g) => gradient_value(g),
+    let layer = match &p.layer {
+        None => V::Undefined,
+        Some(u) => V::Str16(u.clone()),
     };
-    V::Obj(
-        VObj::new()
-            .set("subpaths", V::Arr(subpaths))
-            .set("stroke", colour_value(&p.stroke))
-            .set("fill", colour_value(&p.fill))
-            .set("width", V::Num(p.width))
-            .set("dashes", V::Nums(p.dashes.clone()))
-            .set("cap", V::Num(p.cap))
-            .set("join", V::Num(p.join))
-            .set("miter", V::Num(p.miter))
-            .set("layer", layer_value(&p.layer))
-            .set("gradient", gradient)
-            .0,
-    )
+    let o = VObj::new()
+        .set("subpaths", V::Arr(subpaths))
+        .set("stroke", colour_value(&p.stroke))
+        .set("fill", colour_value(&p.fill))
+        .set("width", V::Num(p.width))
+        .set("dashes", V::Nums(p.dashes.clone()))
+        .set("cap", V::Num(p.cap))
+        .set("join", V::Num(p.join))
+        .set("miter", V::Num(p.miter))
+        .set("layer", layer)
+        .set_opt("gradient", p.gradient.as_ref().map(gradient_value))
+        .set_opt("fillOpacity", p.fill_opacity.map(V::Num))
+        .set_opt("strokeOpacity", p.stroke_opacity.map(V::Num));
+    V::Obj(o.0)
 }
 
 /// The stand-in for a tiling pattern's cell (see the module doc): one filled path, shaped by the data's length.

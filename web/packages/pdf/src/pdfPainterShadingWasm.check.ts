@@ -132,19 +132,10 @@ const standIn = async function (this: Painter, data: Uint8Array, res: Dict | nul
 
 const colOut = (c: PdfColor | null | undefined): { r: number; g: number; b: number } | null => (c ? { r: c.r, g: c.g, b: c.b } : null);
 const ptOut = (p: Pt): { x: number; y: number } => ({ x: p.x, y: p.y });
-const gradOut = (g: PdfGradient) => ({ shape: g.shape, origin: ptOut(g.origin), u: ptOut(g.u), v: ptOut(g.v), stops: g.stops.map((s) => [s.at, colOut(s.color)]) });
-const pathOut = (p: PdfPath) => ({
-  subpaths: p.subpaths.map((s) => ({ points: s.points.map(ptOut), closed: s.closed })),
-  stroke: colOut(p.stroke),
-  fill: colOut(p.fill),
-  width: p.width,
-  dashes: p.dashes,
-  cap: p.cap,
-  join: p.join,
-  miter: p.miter,
-  layer: p.layer ?? null,
-  gradient: p.gradient ? gradOut(p.gradient) : null,
-});
+// A gradient and a path are compared as read.ts's objects are (a stop is { at, color }; a path's gradient is left out
+// when it has none; layer is set even when undefined): the module's values must have exactly these shapes.
+const gradOut = (g: PdfGradient): PdfGradient => g;
+const pathOut = (p: PdfPath): PdfPath => p;
 
 // ---- made-up files -------------------------------------------------------------------------------
 

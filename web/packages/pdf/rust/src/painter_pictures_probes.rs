@@ -178,6 +178,10 @@ pub fn picture_value(p: &PdfPicture) -> V {
     if let Some(c) = &p.clip_outline {
         o = o.set("clipOutline", points_value(c));
     }
+    // read.ts sets a picture's opacity after the picture is pushed, so it comes last, and only where the graphics state makes it
+    if let Some(a) = p.opacity {
+        o = o.set("opacity", V::Num(a));
+    }
     V::Obj(o.0)
 }
 

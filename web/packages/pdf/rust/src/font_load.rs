@@ -72,9 +72,18 @@ pub struct Type3 {
     pub resources: Option<Rc<Dict>>,
     procs: Option<Rc<Dict>>,
     names: Names,
+    /// the font's own dictionary: read.ts's `space.dict`, which identifies the font to the glyph run (a glyph that shows
+    /// its own font is stopped). It is the same dictionary for a font loaded again by another painter, so the key is the
+    /// dictionary's identity, not the loaded font's.
+    pub dict: Rc<Dict>,
 }
 
 impl Type3 {
+    /// The identity of the font's dictionary, as the Type 3 state keeps the fonts that are running.
+    pub fn key(&self) -> usize {
+        Rc::as_ptr(&self.dict) as usize
+    }
+
     /// proc(code): the glyph procedure a code paints with, or None (CharProcs has no stream by its glyph name).
     pub fn proc(&self, r: &mut Reader, code: f64) -> Result<Option<Rc<Stream>>, String> {
         let Some(procs) = &self.procs else { return Ok(None) };
@@ -171,7 +180,8 @@ fn code_point_text(cp: f64) -> Result<Text, String> {
 }
 
 /// read.ts's loadFont: the Font a font dictionary gives. `texts` are the predefined CMap files.
-pub fn load_font(r: &mut Reader, font: &Dict, texts: &Texts) -> Result<Font, String> {
+pub fn load_font(r: &mut Reader, font_dict: &Rc<Dict>, texts: &Texts) -> Result<Font, String> {
+    let font: &Dict = font_dict.as_ref();
     let subtype = r.field(font, "Subtype")?;
     let subtype = name_of(Some(&subtype)).map(|s| s.to_string());
     let mut to_unicode: Option<NumMap<Text>> = None;
@@ -185,7 +195,7 @@ pub fn load_font(r: &mut Reader, font: &Dict, texts: &Texts) -> Result<Font, Str
     if subtype.as_deref() == Some("Type0") {
         return load_cid(r, font, texts, to_unicode);
     }
-    load_simple(r, font, subtype.as_deref(), to_unicode)
+    load_simple(r, font, font_dict, subtype.as_deref(), to_unicode)
 }
 
 fn load_cid(r: &mut Reader, font: &Dict, texts: &Texts, to_unicode: Option<NumMap<Text>>) -> Result<Font, String> {
@@ -300,7 +310,7 @@ fn load_cid(r: &mut Reader, font: &Dict, texts: &Texts, to_unicode: Option<NumMa
     })
 }
 
-fn load_simple(r: &mut Reader, font: &Dict, subtype: Option<&str>, to_unicode: Option<NumMap<Text>>) -> Result<Font, String> {
+fn load_simple(r: &mut Reader, font: &Dict, font_dict: &Rc<Dict>, subtype: Option<&str>, to_unicode: Option<NumMap<Text>>) -> Result<Font, String> {
     let first = num_of(&r.field(font, "FirstChar")?, 0.0);
     let ws = r.field(font, "Widths")?;
     let widths: Vec<f64> = match &ws {
@@ -385,7 +395,7 @@ fn load_simple(r: &mut Reader, font: &Dict, subtype: Option<&str>, to_unicode: O
             Obj::Dict(d) => Some(d),
             _ => None,
         };
-        Some(Type3 { matrix, resources, procs, names: names.clone() })
+        Some(Type3 { matrix, resources, procs, names: names.clone(), dict: Rc::clone(font_dict) })
     } else {
         None
     };

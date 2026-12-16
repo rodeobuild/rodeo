@@ -260,7 +260,9 @@ pub fn call(op: u32, input: &V) -> Result<V, String> {
             p.t3.masked = pre_masked;
             for idx in pre_active {
                 let f = loaded.get(idx as usize).ok_or_else(handed)?;
-                p.t3.active.insert(Rc::as_ptr(f) as usize);
+                if let Some(t3) = &f.type3 {
+                    p.t3.active.insert(t3.key());
+                }
             }
             let mut glyphs = Vec::new();
             for chunk in flat.chunks(8) {

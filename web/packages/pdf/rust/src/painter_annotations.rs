@@ -163,7 +163,8 @@ impl<'a> Painter<'a> {
                 self.skip_type3("Type 3 glyphs past the page's cap");
                 continue;
             }
-            let key = Rc::as_ptr(&g.font) as usize;
+            // the running fonts are keyed by the font's dictionary (read.ts's space.dict), as a sub-painter loads its own copy
+            let key = space.key();
             if self.t3.active.contains(&key) {
                 self.skip_type3("Type 3 glyphs stopped (a glyph shows its own font)");
                 continue;
