@@ -2899,7 +2899,6 @@ export function cross(a: Vec, b: Vec): Vec {
   return [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
 }
 
-/** A body's faces as triangles, 9 numbers each: each face laid flat on the plane it most faces and cut up. */
 /**
  * Triangles (nine numbers a triangle, as cutOpening and subtractMeshes give them) held flat: the same corners, one face a
  * triangle, a last run shorter than nine left out (as before, when a face was made of each whole triangle).
@@ -2913,6 +2912,7 @@ function flatTriangles(tris: ArrayLike<number>): FlatFaces {
   return { xyz, starts };
 }
 
+/** A body's faces as triangles, 9 numbers each: each face laid flat on the plane it most faces and cut up. */
 export function facesToTriangles(faces: readonly number[][]): number[] {
   const out: number[] = [];
   for (const f of faces) {

@@ -379,6 +379,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | rhino | `read3dm` | routed (partial) | 0, 1, 2, 3, 42, 48 | No | Generator; same path as parse3dm. |
 | rhino | `read3dmAll` | routed (partial) | 0, 1, 2, 3, 42, 48 | No | Async; same path. |
 | rhino | `rhino (const)` | routed (partial) | 0, 1, 2, 3, 42, 48 | No | Read is the parse path; write is export3dm. |
+| rhino | `fillUnmeshed` (read.ts) | TypeScript | none | yes | 2026-12-16: the unmeshed parts' mesher triangles appended to the flat faces (FacesBuilder, seeded from the part's own faces). The rhino wasm slot dropped its flat bridge: the module answers no MeshPart faces. |
 | rvm | `parseRvmAtt` | routed | 1, always | yes |  |
 | rvm | `readRvm` | routed | 0, always | yes (earcut) |  |
 | rvm | `rvm` | routed | 0 (read) | yes |  |
@@ -431,6 +432,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | step | `readIges` | routed (text side); meshing in OCC | op 55 (one reading of the text) | no: OCC via `load` | async. readShapes calls batchTextOf only for STEP, so op 1 is not used here. |
 | step | `readStep` | routed (text side); meshing in OCC | op 0 (body split); op 1 per STEP batch (batchTextOf) | no: OCC meshes via the `load` option | async. The mesh is most of the work and stays in OCC. |
 | step | `step` | routed (read and write) | read: ops 0, 1 (and OCC). write: op 50 (exportStep, warmed while Export STEP asks, from one triangle once warm: 8ad5c0a0) | read: no (OCC). write: yes |  |
+| step | `trianglesFlat` (stepBatch.ts) | TypeScript | op 1's triangles | yes | 2026-12-16: the text side keeps op 1's nine-number triangles as one part's xyz with starts every ninth number, no per-triangle arrays. The step wasm slot dropped its flat bridge (the module answers no nested faces). |
 | stl | `stlTriangleCount` | routed from STL_COUNT_MIN_NUMBERS (45,000 corner numbers, about 5,000 triangles) | 3 | yes | Ported 2026-12-14 (write.rs facet_count). The module decides a facet from its squared normal length and asks Math.hypot only for a length within a millionth of 1e-9 (no crossing into JavaScript per triangle). Fresh processes (stlCountRoute.check.ts, first call the median of 3, warm the best of 3; TypeScript against module, ms): 4,500 triangles 1.19 against 1.21 first (not routed), 5,000 1.38 against 1.13, 6,000 1.62 against 1.17, 10,000 2.88 against 1.27, 100,000 11.6 against 2.5, 1,000,000 60.4 against 15.4; warm 50.5 against 5.3 at a million. Bit-identical: stlWriteWasm.check.ts compares the counts on made-up lists, normals either side of 1e-9 and NaN or infinite corners. |
 | stl | `exportStlAscii` | routed | 2, always | yes | Joins op 2's parts. |
 | stl | `exportStlAsciiParts` | routed | 2, always | yes |  |
