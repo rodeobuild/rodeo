@@ -36,17 +36,26 @@ function refused(r: unknown): r is { fail: string } {
 export const MODULE_MIN_CHARS = 600_000;
 
 /**
- * The same once operation 2 has run on the module (`wasm.warm(2)`: the editor warms it while its import picker is open):
- * from here the module wins the first call (10 features, 4 KB: 0.25 ms against 0.92) and warm calls, or is level within
- * 5 µs; below it read.ts is level or ahead (3 features: 0.012 ms warm either way).
+ * The same once operation 2 has run on the module (`wasm.warm(2)`: the editor warms it while its import picker is open).
+ * Warmed, the module's first call wins at every size measured: a one-feature text of 233 characters 0.10 ms against
+ * read.ts's 0.52 (geojsonRoute.check.ts, which takes the median of fresh processes), 730 characters 0.13 against 0.18,
+ * 2,053 characters 0.13 against 0.25, 8,110 0.20 against 0.62 (fresh processes, the gate's probe). A warm call wins from
+ * about 1,000 characters (1.4 KB: 0.011 ms against 0.013), and at 233 characters it is 0.005 against 0.003, so below the
+ * gate read.ts keeps the warm calls of the smallest texts. The gate is not zero: the route check needs an input on each
+ * side of it, and the smallest public sample is 39 characters.
  */
-export const MODULE_WARM_MIN_CHARS = 2_000;
+export const MODULE_WARM_MIN_CHARS = 1_000;
 
 // the module's warm-up (WARM_GEOJSON, read as readGeoJson reads a file; here, by readGeoJsonFlat itself, so the TypeScript
-// that makes its sets is compiled too): once it has run, or any read has, operation 2's code is compiled
+// that makes its sets is compiled too): once it has run, or any read has, operation 2's code is compiled. Run three times
+// here: the page's decode and rebuild loops are interpreted until V8 has run them a few times, so one run left a small
+// file's first read paying about 0.1 ms in the decoder (2,000 characters: decode 0.12 to 0.21 ms on the first read, 0.02
+// once it had run three times; fresh processes, the readers' own stage times).
 wasm.warmWith(
   () => [[2, [WARM_GEOJSON]]],
-  () => void readGeoJsonFlat(WARM_GEOJSON, "warm"),
+  () => {
+    for (let k = 0; k < 3; k++) void readGeoJsonFlat(WARM_GEOJSON, "warm");
+  },
 );
 
 /** Whether readGeoJson reads this text in the module. */
