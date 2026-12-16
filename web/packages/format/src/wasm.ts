@@ -608,23 +608,28 @@ function putView(v: ArrayBufferView): void {
 
 // The object keys, numbered as the header of value.rs says: a key's text the first time it is written, its number after
 // (0x80000000 | number). The numbers are this encode's, from 0, in the order the texts are written, as the readers number them.
-let keyIds = new Map<string, number>();
-
-/** A node of the shape trie: the key numbers of a key list, its shape number once an object of that list is written. */
-interface ShapeNode {
-  readonly next: Map<number, ShapeNode>;
-  shape: number;
+// Each key's record: the encode (epoch) that numbered it last, and its number then. A record outlives the encode, so a key
+// met again costs one lookup rather than a lookup and an insert; the records are dropped past MAX_KEY_RECORDS.
+interface KeyRecord {
+  epoch: number;
+  id: number;
 }
+let keyRecords = new Map<string, KeyRecord>();
+const MAX_KEY_RECORDS = 1 << 16;
+/** The encode numbering keys now, and how many keys it has numbered (the next key's number). */
+let epoch = 0;
+let keyCount = 0;
 
-function newShapeNode(): ShapeNode {
-  return { next: new Map(), shape: -1 };
-}
-
-let shapeRoot = newShapeNode();
+// The shapes written in this encode, by their key numbers joined with commas (one key list has one shape, and the
+// numbers are the list's: a key list of n keys is n numbers, so the join is the list). A Written is the shape's own, so
+// its compiled writer is made once and used by every object of the shape.
+let shapeByIds = new Map<string, Written>();
 let shapes = 0;
 
 // The key numbers of the object whose header is being written (putHeader's scratch).
 const idStack: number[] = [];
+// the key records of that object's keys, in the same order
+const recStack: KeyRecord[] = [];
 
 /** A shape written in this encode: its keys, its number, and how its objects' values are written. */
 interface Written {
@@ -722,51 +727,55 @@ function putHeader(keys: string[]): Written | null {
       return recent;
     }
   }
-  // the keys' numbers
+  // the keys' numbers (-1 for a key not yet written: the list is then a new shape)
   idStack.length = 0;
+  recStack.length = 0;
+  let known = true;
   for (let i = 0; i < n; i++) {
-    const id = keyIds.get(keys[i]!);
-    idStack.push(id === undefined ? -1 : id);
-  }
-  // the shape, if this key list was written before (a key not yet written makes it a new one)
-  let known: ShapeNode | undefined = shapeRoot;
-  for (let i = 0; i < n && known; i++) {
-    const id = idStack[i]!;
-    known = id < 0 ? undefined : known.next.get(id);
-  }
-  let shape: number;
-  if (known && known.shape >= 0) {
-    shape = known.shape;
-    buf[pos] = 19;
-    dv.setUint32(pos + 1, shape, true);
-    pos += 5;
-  } else {
-    buf[pos] = 18;
-    dv.setUint32(pos + 1, n, true);
-    pos += 5;
-    let node = shapeRoot;
-    for (let i = 0; i < n; i++) {
-      let id = idStack[i]!;
-      if (id < 0) {
-        const k = keys[i]!;
-        id = keyIds.size;
-        keyIds.set(k, id);
-        putStr(k);
-      } else {
-        room(4);
-        dv.setUint32(pos, 0x80000000 | id, true);
-        pos += 4;
-      }
-      let next = node.next.get(id);
-      if (!next) {
-        next = newShapeNode();
-        node.next.set(id, next);
-      }
-      node = next;
+    const k = keys[i]!;
+    let rec = keyRecords.get(k);
+    if (rec === undefined) {
+      rec = { epoch: -1, id: -1 };
+      keyRecords.set(k, rec);
     }
-    shape = node.shape = shapes++;
+    recStack.push(rec);
+    if (rec.epoch === epoch) idStack.push(rec.id);
+    else {
+      known = false;
+      idStack.push(-1);
+    }
   }
-  const s: Written = { keys, shape, uses: 0, write: null };
+  // the shape, if this key list was written before
+  if (known) {
+    const s = shapeByIds.get(idStack.join(","));
+    if (s !== undefined) {
+      buf[pos] = 19;
+      dv.setUint32(pos + 1, s.shape, true);
+      pos += 5;
+      recentShape.set(keys[0]!, s);
+      return s;
+    }
+  }
+  buf[pos] = 18;
+  dv.setUint32(pos + 1, n, true);
+  pos += 5;
+  for (let i = 0; i < n; i++) {
+    let id = idStack[i]!;
+    if (id < 0) {
+      const rec = recStack[i]!;
+      id = keyCount++;
+      rec.epoch = epoch;
+      rec.id = id;
+      putStr(keys[i]!);
+      idStack[i] = id;
+    } else {
+      room(4);
+      dv.setUint32(pos, 0x80000000 | id, true);
+      pos += 4;
+    }
+  }
+  const s: Written = { keys, shape: shapes++, uses: 0, write: null };
+  shapeByIds.set(idStack.join(","), s);
   recentShape.set(keys[0]!, s);
   return s;
 }
@@ -825,10 +834,13 @@ function encodeScratch(v: unknown): number {
   // the key and shape tables are made fresh only after an encode that wrote an object's header (putHeader sets
   // headerWritten): a number list or a string, the commonest arguments, starts with the tables it already has
   if (headerWritten) {
-    keyIds = new Map();
-    shapeRoot = newShapeNode();
+    // a new epoch: every key is unnumbered until this encode writes it (keyRecords' records are then stale)
+    epoch++;
+    keyCount = 0;
+    if (keyRecords.size > MAX_KEY_RECORDS) keyRecords = new Map();
+    shapeByIds.clear();
     shapes = 0;
-    recentShape = new Map();
+    recentShape.clear();
     headerWritten = false;
   }
   depth = 0;

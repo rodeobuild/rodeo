@@ -21,7 +21,7 @@
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.1",
-    "@rodeo.build/format": "0.2.0",
+    "@rodeo.build/format": "0.2.1",
     "@rodeo.build/vwx": "0.2.1"
   },
   "homepage": "https://rodeo.build",

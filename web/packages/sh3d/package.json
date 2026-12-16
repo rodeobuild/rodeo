@@ -27,7 +27,7 @@
     "@rodeo.build/3ds": "0.1.2",
     "@rodeo.build/codecs": "0.1.1",
     "@rodeo.build/collada": "0.1.2",
-    "@rodeo.build/format": "0.2.0",
+    "@rodeo.build/format": "0.2.1",
     "@rodeo.build/obj": "0.1.2",
     "@rodeo.build/vwx": "0.2.1",
     "earcut": "3.0.1",
