@@ -1218,7 +1218,7 @@ export class Model implements VwxDocument {
   private mirror: HeldMirror | null = null;
   /** the `datas` list a mirror was refused for (too big): not asked again while the records are that list */
   private mirrorRefused: Chunked<Uint8Array> | null = null;
-  /** the `datas` list the module handed model3d()'s first build back for: built here while the records are that list */
+  /** the record list (dataList) the module handed model3d()'s first build back for: built here while the records are that list */
   private model3dRefused: Chunked<Uint8Array> | null = null;
   /**
    * Where the records `to` (this.recs) can differ from `from`, those the object index was last built from: the same
