@@ -44,6 +44,8 @@ const SETUP_PALETTE = (c: { r: number; g: number; b: number }): number => (Math.
 const WANTED_ARR = [...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS];
 
 const projects = (() => {
+  // PHASE_FILES (":"-separated paths) times those files instead of the version samples (the big public projects)
+  if (process.env.PHASE_FILES) return process.env.PHASE_FILES.split(":");
   const root = `${homedir()}/Desktop/openvwx-scratch/version-samples`;
   const found: string[] = [];
   const walk = (dir: string): void => {

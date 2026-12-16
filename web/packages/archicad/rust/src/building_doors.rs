@@ -425,7 +425,7 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
     let structure = read_structure(&objects_read)?;
     let lib_parts = read_lib_parts_value(&objects_read)?;
     // the frame stages read the structure as readArchicad post-processes it (see host_read::post_structure)
-    let (frame_structure, _) = crate::host_read::post_structure(&attributes, &construction, &structure, lib_parts.clone());
+    let frame_structure = crate::host_read::frame_structure_of(&attributes, &construction, &structure, &lib_parts);
     let stairs_drawn = frame_stages(&mut setup, &frame_structure, attributes.get("profiles"), &mut objects, &mut after.drawing)?;
     let out = objects_stages(
         &mut setup,

@@ -806,7 +806,7 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, wh
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
     // the frame stages read the structure as readArchicad post-processes it (flights, walks, railing nodes, attached nodes)
-    let (frame_structure, _) = crate::host_read::post_structure(setup_input.get("attributes"), &construction, &structure, lib_parts.clone());
+    let frame_structure = crate::host_read::frame_structure_of(setup_input.get("attributes"), &construction, &structure, &lib_parts);
     // frame_stages, its two stages apart (the beams and columns, then the stairs and railings): the same calls in the same order
     let profiles = setup_input.get("attributes").get("profiles");
     beams_columns_stage(&mut setup, &frame_structure, profiles, &mut objects_out, &mut after.drawing)?;
