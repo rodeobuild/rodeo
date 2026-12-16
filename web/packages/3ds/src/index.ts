@@ -20,6 +20,15 @@ export function parse3ds(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Arr
   return file === NO_WASM ? parse3dsTs(bytes, files) : (file as MeshFile);
 }
 
+/**
+ * parse3ds with yUpModel's turn made in the module (operation 3): the model in y up, its frame { mm: 1, yUp: true }. Without
+ * the module the TypeScript model comes back with frame { mm: 1, yUp: false }, which yUpModel (sh3d) turns in TypeScript.
+ */
+export function parse3dsYUp(bytes: Uint8Array, files?: ReadonlyMap<string, Uint8Array>): MeshFile {
+  const file = wasm.call(3, [bytes, files]);
+  return file === NO_WASM ? { ...parse3dsTs(bytes, files), frame: { mm: 1, yUp: false } } : (file as MeshFile);
+}
+
 /** A zip of a 3DS with its pictures: as parse3ds, with the zip's first 3DS and its pictures beside it. */
 export function parse3dsZip(bytes: Uint8Array): MeshFile {
   const file = wasm.call(1, [bytes]);

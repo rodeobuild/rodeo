@@ -20,13 +20,13 @@
 
 import earcut from "earcut";
 import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
-import { parseCollada, parseKmz } from "@rodeo.build/collada";
-import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces, type MeshPartDraft, flatPart, uvsOfPart } from "@rodeo.build/format";
-import { parse3ds } from "@rodeo.build/3ds";
-import { parseObj, parseObjZip } from "@rodeo.build/obj";
-import { type MeshFile } from "@rodeo.build/vwx/meshFile";
+import { parseCollada, parseKmzYUp } from "@rodeo.build/collada";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
+import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces, type MeshPartDraft, flatPart, uvsOfPart } from "@rodeo.build/format";
+import { parse3dsYUp } from "@rodeo.build/3ds";
+import { parseObj, parseObjZip } from "@rodeo.build/obj";
+import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";
 import { childrenNamed, parseXml, type XmlNode } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
@@ -688,68 +688,110 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
   return null;
 }
 
-/** From this many triangles a model's yUpModel is done in sh3d.wasm (op 2): measured 2026-12-15 (fresh processes, flat
- * parts of 100 triangles): at 1,000 the module's first call is 2.8 ms against 1.2 and at 10,000 5.2 against 5.5, while warm
- * it wins from 100 (1.6 ms against 3.9 at 10,000, 13 against 35 at 100,000). Below the gate the TypeScript is used. */
-export const YUP_ROUTE_TRIANGLES = 10000;
-
-/** yUpModel, in sh3d.wasm when the module is in use and the file has YUP_ROUTE_TRIANGLES triangles or more; the same model either way. */
-export function yUpModelRouted(file: MeshFile): MeshFile {
-  let tris = 0;
-  for (const p of file.parts ?? []) tris += faceCountOf(p);
-  if (tris >= YUP_ROUTE_TRIANGLES && wasm.inUse()) {
-    const out = wasm.call(2, [file]);
-    if (out !== NO_WASM) return out as MeshFile;
-  }
-  return yUpModel(file);
-}
-
-/** A part's triangles counted from its flat starts (or its faces, one array a face, when it has no starts). */
-function faceCountOf(p: { starts?: Uint32Array; faces?: unknown }): number {
-  if (p.starts) return p.starts.length - 1;
-  return Array.isArray(p.faces) ? p.faces.length : 0;
-}
-
-// the module's warm-up (format's WasmSlot.warmWith): a made-up z-up file of two parts of two triangles each, so the
-// module's yUpModel (operation 2, as yUpModelRouted calls it) runs its usual code once compiled and then over and over
-const warmYUp = (): MeshFile => {
-  const part = (name: string, dx: number) => ({
-    name,
-    xyz: Float64Array.of(dx, 0, 0, dx + 1, 0, 0, dx, 1, 0.5, dx, 0, 0, dx + 1, 0, 0.25, dx, 2, 0),
-    starts: Uint32Array.of(0, 9, 18),
-  });
-  return { parts: [part("warm a", 0), part("warm b", 10)], frame: { mm: 1, yUp: false } } as unknown as MeshFile;
-};
-wasm.warmWith(() => [[2, [warmYUp()]]], () => {
-  wasm.call(2, [warmYUp()]);
-});
+// the module's warm-up (format's WasmSlot.warmWith): a made-up model of two faces, so operation 2 runs once compiled
+wasm.warmWith(
+  () => [[2, [Float64Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0.5, 9, 0, 0, 10, 0, 0.25, 9, 2, 0), Uint32Array.of(0, 9, 18)]]],
+  () => {
+    wasm.call(2, [Float64Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0.5, 9, 0, 0, 10, 0, 0.25, 9, 2, 0), Uint32Array.of(0, 9, 18)]);
+  },
+);
 
 /**
  * A Collada model's faces as parts in y up, the frame a furniture model is placed in. A file with lines (a SketchUp
  * model's edges) comes back as a tree whose faces sit on the tree, not in its parts, so the tree is unfolded
  * through its instances first; the result is z up (a z-up file, or any tree), and it is turned to y up by
  * (x, y, z) to (x, z, -y), a rotation, so each face keeps its winding. The lines are not drawn.
+ * In TypeScript; yUpModel (below) is the same model, its corners turned in sh3d.wasm when the module is in use.
  */
-export function yUpModel(file: MeshFile): MeshFile {
+export function yUpModelTs(file: MeshFile): MeshFile {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
   const flat = file.tree ? unfoldTree(file.tree) : file.parts;
-  // a face whose length is not a multiple of 3 (no reader gives one) ends in 0s, not holes, as model.rs's y_up has it
-  const turn = (f: number[]): number[] => {
-    const out = new Array<number>(f.length);
-    let i = 0;
-    for (; i + 2 < f.length; i += 3) {
-      out[i] = f[i];
-      out[i + 1] = f[i + 2];
-      out[i + 2] = -f[i + 1];
-    }
-    for (; i < f.length; i++) out[i] = 0;
-    return out;
-  };
   const { tree: _tree, ...rest } = file;
   return {
     ...rest,
-    parts: flat.map((p) => ({ ...p, ...flatFaces(facesOf(p).map(turn)) })),
+    parts: flat.map(turnFlatPart),
+    frame: { mm: file.frame?.mm ?? 1, yUp: true },
+  };
+}
+
+/**
+ * A flat part with each face turned (x, y, z) to (x, z, -y), its other keys where they are. A face whose length is not a
+ * multiple of 3 (no reader gives one) ends in 0s, not holes, as model.rs's y_up has it. The corners are turned in one
+ * Float64Array, face by face, with no array a face (y_up_flat.rs turns the same numbers).
+ */
+function turnFlatPart(p: MeshPart): MeshPart {
+  const { starts, xyz: src } = p;
+  const n = starts.length - 1;
+  const xyz = new Float64Array(starts[n]!);
+  for (let f = 0; f < n; f++) {
+    const e = starts[f + 1]!;
+    let i = starts[f]!;
+    for (; i + 2 < e; i += 3) {
+      xyz[i] = src[i]!;
+      xyz[i + 1] = src[i + 2]!;
+      xyz[i + 2] = -src[i + 1]!;
+    }
+    for (; i < e; i++) xyz[i] = 0;
+  }
+  return { ...p, xyz, starts };
+}
+
+/**
+ * yUpModel: the model in y up, the same to the bit as yUpModelTs. With sh3d.wasm in use, only the corners cross: one
+ * Float64Array of every part's corners end to end and the faces' starts over them, turned in the module (operation 2,
+ * y_up.rs), and each part takes its subarray of the answer. Routed without a size gate: it wins at every size measured
+ * (RUST-COVERAGE.md).
+ */
+// Unrouted: the module's operation 2 (yUpModelInModule) is measured slower than this on every size up to 300,000 corners
+// and on the first call at every size (RUST-COVERAGE, 2026-12-16), so the reader keeps the TypeScript turn.
+export function yUpModel(file: MeshFile): MeshFile {
+  return yUpModelTs(file);
+}
+
+/** yUpModel in sh3d.wasm (operation 2): strict throws when the module is not in use or hands the model over, else NO_WASM. */
+export function yUpModelInModule(file: MeshFile, strict: boolean): MeshFile | typeof NO_WASM {
+  const z = file.frame?.yUp === false || file.tree !== undefined;
+  if (!z) return file;
+  const flat = file.tree ? unfoldTree(file.tree) : file.parts;
+  // the corners end to end, each part's starts as they are (counted in its own corners), and where each part's corners
+  // and starts begin: the module turns the faces, JavaScript runs no loop over them
+  let total = 0;
+  let runs = 0;
+  for (const p of flat) {
+    total += p.starts[p.starts.length - 1]!;
+    runs += p.starts.length;
+  }
+  const xyz = new Float64Array(total);
+  const starts = new Uint32Array(runs);
+  const bases = new Uint32Array(flat.length);
+  const sat = new Uint32Array(flat.length + 1);
+  let base = 0;
+  let s = 0;
+  for (let i = 0; i < flat.length; i++) {
+    const p = flat[i]!;
+    const n = p.starts[p.starts.length - 1]!;
+    xyz.set(p.xyz.length === n ? p.xyz : p.xyz.subarray(0, n), base);
+    starts.set(p.starts, s);
+    bases[i] = base;
+    sat[i] = s;
+    base += n;
+    s += p.starts.length;
+  }
+  sat[flat.length] = runs;
+  const turned = strict ? wasm.strict(2, [xyz, starts, bases, sat], { oneBuffer: true }) : wasm.call(2, [xyz, starts, bases, sat], { oneBuffer: true });
+  if (turned === NO_WASM) return NO_WASM;
+  const out = turned as Float64Array;
+  const { tree: _tree, ...rest } = file;
+  let at = 0;
+  return {
+    ...rest,
+    parts: flat.map((p) => {
+      const n = p.starts[p.starts.length - 1]!;
+      const xyzOut = out.subarray(at, at + n);
+      at += n;
+      return { ...p, xyz: xyzOut };
+    }),
     frame: { mm: file.frame?.mm ?? 1, yUp: true },
   };
 }
@@ -869,7 +911,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       try {
         let file: MeshFile | null = null;
         // a 3DS model is z up in its file: Max3DSLoader turns it by rotX(-PI/2) before the piece is sized and placed
-        if (kind === "3ds") file = yUpModelRouted({ ...parse3ds(bytes, siblings), frame: { mm: 1, yUp: false } });
+        if (kind === "3ds") file = yUpModel(parse3dsYUp(bytes, siblings));
         else if (kind === "obj") file = parseObj(objText(bytes), siblings, path.split("/").pop()?.replace(/\.obj$/i, ""));
         else if (kind === "collada") {
           // a picture is named relative to the model's folder, in its own subfolder too (a model/ folder beside
@@ -881,11 +923,11 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
             const read = entries.get(dir + rel.join("/"));
             return read ? read() : byBase.get(baseKey(p));
           };
-          file = yUpModelRouted(parseCollada(objText(bytes), picture));
+          file = yUpModel(parseCollada(objText(bytes), picture));
         } else if (kind === "zip") {
           const inner = unzip(bytes);
           const innerNames = [...inner.keys()];
-          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModelRouted(parseKmz(bytes));
+          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmzYUp(bytes));
           else if (innerNames.some((p) => /\.obj$/i.test(p))) file = parseObjZip(bytes);
         }
         result = file ? { path, kind: kind ?? "", bytes, file } : "unknown model format";
