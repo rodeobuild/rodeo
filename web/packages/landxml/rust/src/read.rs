@@ -85,7 +85,9 @@ struct RLine {
 
 struct RPart {
     name: String,
-    faces: Vec<Vec<f64>>,
+    /// the faces' corners, x, y, z triples one face after another, and where each face starts (one more at the end)
+    xyz: Vec<f64>,
+    starts: Vec<u32>,
 }
 
 struct RPoint {
@@ -882,7 +884,8 @@ pub fn read_landxml(text: &str) -> Result<Value, String> {
                 own.insert(id.to_string(), pt);
             }
         }
-        let mut faces: Vec<Vec<f64>> = Vec::new();
+        let mut xyz: Vec<f64> = Vec::new();
+        let mut starts: Vec<u32> = vec![0];
         for f in every(def, "F") {
             if is_true(attr(f, "i")) {
                 st.skip("invisible face", 1.0);
@@ -899,30 +902,24 @@ pub fn read_landxml(text: &str) -> Result<Value, String> {
                 st.skip("face with an unknown point", 1.0);
                 continue;
             }
-            let at = |c: Option<Pt3>| -> Vec<f64> {
-                match c {
-                    Some(c) => vec![c.x, c.y, c.z],
-                    None => Vec::new(),
+            // the corners straight into xyz: a triangle, or a quad as its two triangles (0 1 2, then 0 2 3)
+            let mut put = |c: Option<Pt3>| {
+                if let Some(c) = c {
+                    xyz.extend_from_slice(&[c.x, c.y, c.z]);
                 }
             };
-            let face = if corners == 3 {
-                let mut v = at(pts[0]);
-                v.extend(at(pts[1]));
-                v.extend(at(pts[2]));
-                v
-            } else {
-                let mut v = at(pts[0]);
-                v.extend(at(pts[1]));
-                v.extend(at(pts[2]));
-                v.extend(at(pts[0]));
-                v.extend(at(pts[2]));
-                v.extend(at(pts[3]));
-                v
-            };
-            faces.push(face);
+            put(pts[0]);
+            put(pts[1]);
+            put(pts[2]);
+            if corners != 3 {
+                put(pts[0]);
+                put(pts[2]);
+                put(pts[3]);
+            }
+            starts.push(xyz.len() as u32);
         }
-        if !faces.is_empty() {
-            st.parts.push(RPart { name, faces });
+        if starts.len() > 1 {
+            st.parts.push(RPart { name, xyz, starts });
         } else {
             st.warnings.push(format!("surface {name} has no faces"));
         }
@@ -1204,10 +1201,8 @@ pub fn read_landxml(text: &str) -> Result<Value, String> {
         max_y = js::max(max_y, y);
     };
     for p in &st.parts {
-        for f in &p.faces {
-            for c in f.chunks_exact(3) {
-                see(c[0], c[1]);
-            }
+        for c in p.xyz.chunks_exact(3) {
+            see(c[0], c[1]);
         }
     }
     for l in st.lines.iter().chain(st.profile_lines.iter().flat_map(|(_, ls)| ls.iter())) {
@@ -1292,8 +1287,8 @@ fn line_value(l: &RLine) -> Value {
     Obj::new().set("points", l.points.clone()).set("closed", l.closed).set("tag", l.tag).into()
 }
 
-fn part_value(p: &RPart) -> Value {
-    Obj::new().set("name", p.name.as_str()).set("faces", p.faces.clone()).set("tag", "Surface").into()
+fn part_value(p: RPart) -> Value {
+    Obj::new().set("name", p.name.as_str()).set("xyz", Value::F64s(p.xyz)).set("starts", Value::U32s(p.starts)).set("tag", "Surface").into()
 }
 
 fn point_value(p: &RPoint) -> Value {
@@ -1306,7 +1301,7 @@ fn assemble(st: St, k: f64) -> Value {
     let skipped = st.skipped.iter().fold(Obj::new(), |o, (key, n)| o.set(key, *n));
     let frame = Obj::new().set("mm", k).set("yUp", false);
     let warnings: Vec<String> = st.warnings.clone();
-    let parts_value = Value::Arr(st.parts.iter().map(part_value).collect());
+    let parts_value = Value::Arr(st.parts.into_iter().map(part_value).collect());
     let mut out = Obj::new()
         .set("parts", Value::Arr(Vec::new()))
         .set("skipped", skipped)
