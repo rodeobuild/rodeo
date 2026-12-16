@@ -16,12 +16,11 @@
 //   side, the module in use on both; A at the 320 MB cap, B at 1 byte, which the step log's percentage steps confirm), ger30 is
 //   routed 2,562 against 2,749 first import and 2,580 against 2,675 warm (it has no pictures; its module memory is 739 MB).
 //   aut30 has no pictures either (560 MB): 1,662 against 1,904 first and 1,605 against 1,933 warm.
-//   ac28jp.pla (287 MB) is past the cap. In that Chromium run it wins too (5,475 against 6,364 first, 4,938 against 6,415 warm,
-//   with its pictures), but its module memory is 968 MiB after the picture finish (968 after op 464 too; Node, the memory probe),
-//   past the 900 MB this route is kept under. The peak is the gather (the file, the gathered objects and one compressed group's
-//   expansion, 301 + 464 + 223 MB live): only a gather that expands groups in pieces would lower it. The library's content (242 MB
-//   of the gathered) is read by the walls' door and window parts after the wait, so dropping it cannot cut the peak either.
-//   Next 18 in docs/formats/pln.md.
+//   ac28jp.pla (287 MB) is routed too (320 MB cap). In a Chromium run before the cap moved it won (5,475 against 6,364 first,
+//   4,938 against 6,415 warm, with its pictures) at 968 MiB of module memory. Operation 464 now copies the library's parts into
+//   compact GSM files (the sections the parameters, scripts and runs read) and frees the library's content class and the embedded
+//   class once they are read, so the picture finish (465) peaks at 739 MB natively and its memory is 848 MiB in Node (after 464
+//   too). Next 18, 21 and 22 in docs/formats/pln.md.
 //   The whole file is also held in memory to be sent, which the ranged read (readArchicad) never does.
 // - a file whose packed library holds a picture an image fill or a surface's texture shows, when the program decodes pictures
 //   (`pictures`: the editor's canvas, archicadPictures.ts), takes two calls on one run, as rvt's revitBuilding does with its IFC
@@ -47,8 +46,8 @@ import { wasm } from "./wasm.ts";
 
 /** Files of fewer bytes than this are read in TypeScript (see above). 0: the module wins on every public project it is timed on. */
 export const ROUTE_MIN_BYTES = 0;
-/** Files past this many bytes are read in TypeScript (see above): 240 MB, past ger30 (233 MB) and short of ac28jp (287 MB). */
-export const ROUTE_MAX_BYTES = 240 * 1024 * 1024;
+/** Files past this many bytes are read in TypeScript (see above): 320 MB, past ac28jp (287 MB), whose module memory is 848 MiB after its pictures. */
+export const ROUTE_MAX_BYTES = 320 * 1024 * 1024;
 
 /** The classes readArchicad gathers, as the module takes them. */
 const WANTED = [...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS];

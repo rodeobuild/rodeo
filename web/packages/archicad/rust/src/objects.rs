@@ -3,7 +3,10 @@
 //! end is a DataView's RangeError. The objects a decoder reads arrive as a Map of class → [guid, payload] pairs
 //! (`Objects::from_value`), the classes it needs only.
 
-use crate::pln::{allocation_head, allocation_into, expand_group, is_rof, next_block, window, FIRST, SYSTEM_TAG};
+use crate::pln::{
+    allocation, allocation_head, allocation_into, expand_group, is_allocation, is_group, is_rof, next_block, qlz_header, qlz_into, window,
+    Block, FIRST, SYSTEM_TAG,
+};
 use rodeo_format::js;
 use rodeo_format::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -377,6 +380,14 @@ pub struct Span {
     end: usize,
 }
 
+/// The gathered objects' extent at a point, for `Gathered::rollback`.
+struct Mark {
+    chunks: usize,
+    last_len: usize,
+    classes: usize,
+    lens: Vec<usize>,
+}
+
 const CHUNK: usize = 1 << 20;
 
 impl Gathered {
@@ -394,6 +405,51 @@ impl Gathered {
 
     fn bytes(&self, s: Span) -> &[u8] {
         &self.chunks[s.chunk][s.start..s.end]
+    }
+
+    /// The gathered objects as they are now, for `rollback`.
+    fn mark(&self) -> Mark {
+        Mark {
+            chunks: self.chunks.len(),
+            last_len: self.chunks.last().map_or(0, |c| c.len()),
+            classes: self.classes.len(),
+            lens: self.classes.iter().map(|c| c.1.len()).collect(),
+        }
+    }
+
+    /// Takes back what was gathered after `m`: the objects, the payload bytes and the classes first met since.
+    fn rollback(&mut self, m: Mark) {
+        self.chunks.truncate(m.chunks);
+        if let Some(last) = self.chunks.last_mut() {
+            last.truncate(m.last_len);
+        }
+        for (cls, _) in &self.classes[m.classes..] {
+            self.index.remove(cls);
+        }
+        self.classes.truncate(m.classes);
+        for (i, c) in self.classes.iter_mut().enumerate() {
+            c.1.truncate(m.lens[i]);
+        }
+    }
+
+    /// Frees one class's payload: its objects leave the set (the class stays in the list, with none) and each chunk that no
+    /// other class's object is in is released. The other classes' spans name their chunks by index, which do not move, so
+    /// their bytes stay as they were. The objects must not be borrowed (Objects::from_gathered) while this runs.
+    pub fn free_class(&mut self, cls: &Guid) {
+        let Some(&i) = self.index.get(cls) else { return };
+        let gone = std::mem::take(&mut self.classes[i].1);
+        let mut kept = vec![false; self.chunks.len()];
+        for (_, objs) in &self.classes {
+            for (_, s) in objs {
+                kept[s.chunk] = true;
+            }
+        }
+        for (_, s) in &gone {
+            if !kept[s.chunk] {
+                kept[s.chunk] = true;
+                self.chunks[s.chunk] = Vec::new();
+            }
+        }
     }
 
     fn commit(&mut self, cls: Guid, guid: Guid, span: Span) {
@@ -423,6 +479,146 @@ impl Gathered {
     }
 }
 
+/// A compressed group expanded a chunk at a time, for the walk: the bytes it holds are the window from the walk's position
+/// to the end of the last chunk decoded, so a group of any size costs one chunk and the allocation being read, not the
+/// whole expansion (pln.rs's expand_group gives the same bytes).
+struct GroupStream<'a> {
+    /// the group's own bytes
+    gb: &'a [u8],
+    /// its expanded size, and its chunk count
+    size: i64,
+    count: i64,
+    /// where the next chunk is in `gb`, and how many chunks are decoded
+    p: i64,
+    i: i64,
+    /// the expanded bytes produced so far
+    d: i64,
+    /// the expanded offset of `buf[0]`; `buf` holds [base, d) less what `release` dropped
+    base: i64,
+    buf: Vec<u8>,
+}
+
+impl<'a> GroupStream<'a> {
+    fn new(gb: &'a [u8]) -> Result<GroupStream<'a>, String> {
+        let size = u32(gb, 16) as i64;
+        // expand_group's limit: a bigger group is left to its whole expansion, which says so
+        if size > 256 << 20 {
+            return Err("a compressed group expands past the stream's limit".to_string());
+        }
+        Ok(GroupStream { gb, size, count: u32(gb, 24) as i64, p: 32, i: 0, d: 0, base: 0, buf: Vec::new() })
+    }
+
+    /// Decodes the next chunk onto `buf` (expand_group's loop, one chunk). False once there is no chunk left to decode.
+    fn next_chunk(&mut self) -> Result<bool, String> {
+        if self.i >= self.count || self.p >= self.gb.len() as i64 {
+            return Ok(false);
+        }
+        let dsize = qlz_header(self.gb, self.p + 4).dsize;
+        // a chunk that runs past the group's size is an error in expand_group (its wrong-size check)
+        if dsize > self.size - self.d {
+            return Err("a compressed group expands to the wrong size".to_string());
+        }
+        let local = self.buf.len();
+        self.buf.resize(local + dsize as usize, 0);
+        let r = qlz_into(self.gb, self.p + 4, &mut self.buf[local..], None)?;
+        if r < 0 || r > dsize {
+            return Err("a compressed group expands to the wrong size".to_string());
+        }
+        self.buf.truncate(local + r as usize);
+        self.d += r;
+        self.p += 4 + u32(self.gb, self.p) as i64;
+        self.i += 1;
+        Ok(true)
+    }
+
+    /// The expanded bytes from `o` on, as far as they are decoded (decoding chunks up to `end`, clamped to the size).
+    fn ensure(&mut self, end: i64) -> Result<(), String> {
+        let end = end.min(self.size);
+        while self.base + (self.buf.len() as i64) < end {
+            if !self.next_chunk()? {
+                break;
+            }
+        }
+        Ok(())
+    }
+
+    /// The window from `o` (at or after `base`); empty past what is decoded.
+    fn view(&self, o: i64) -> &[u8] {
+        let k = (o - self.base).max(0) as usize;
+        if k <= self.buf.len() {
+            &self.buf[k..]
+        } else {
+            &[]
+        }
+    }
+
+    /// Drops the bytes before `o` once a good number of them are behind the walk.
+    fn release(&mut self, o: i64) {
+        let k = ((o - self.base).max(0) as usize).min(self.buf.len());
+        if k >= 4 << 20 {
+            self.buf.drain(..k);
+            self.base += k as i64;
+        }
+    }
+
+    /// Decodes the rest of the chunks (their errors are the expansion's), and says whether the group expands to its size.
+    fn finish(&mut self) -> Result<(), String> {
+        loop {
+            self.base = self.d;
+            self.buf.clear();
+            if !self.next_chunk()? {
+                break;
+            }
+        }
+        if self.d != self.size {
+            return Err("a compressed group expands to the wrong size".to_string());
+        }
+        Ok(())
+    }
+}
+
+/// pln.rs's next_block over a group's expansion: the same blocks, read from the stream.
+fn next_block_streamed(s: &mut GroupStream, o: &mut i64) -> Result<Option<Block>, String> {
+    let size = s.size;
+    while *o + 16 <= size {
+        s.ensure(*o + 16)?;
+        let v = s.view(*o);
+        if is_allocation(v, 0) {
+            let (bytes, tag) = allocation(v, 0);
+            if bytes == 0 || *o + bytes > size {
+                return Ok(None);
+            }
+            let block = Block { at: *o, bytes, tag, group: false };
+            *o += bytes;
+            return Ok(Some(block));
+        } else if is_group(v, 0) {
+            // a group inside a group: the whole expansion handles it (the caller gathers that way)
+            return Err("a group inside a group".to_string());
+        } else {
+            *o += 16;
+        }
+    }
+    Ok(None)
+}
+
+/// gather over one compressed group, streamed: the same objects as gather over its expansion, in the same order. An error
+/// (or a group inside it) leaves objects in `into`: the caller takes them back (`Gathered::rollback`) and reads the group
+/// the whole-expansion way.
+fn gather_streamed(gb: &[u8], wanted: Option<&Wanted>, into: &mut Gathered) -> Result<(), String> {
+    let mut s = GroupStream::new(gb)?;
+    let mut o = 0;
+    while let Some(block) = next_block_streamed(&mut s, &mut o)? {
+        s.ensure(block.at + block.bytes)?;
+        let v = s.view(block.at);
+        let own = &v[..(block.bytes.max(0) as usize).min(v.len())];
+        if block.tag < SYSTEM_TAG {
+            take(own, 0, wanted, into)?;
+        }
+        s.release(o);
+    }
+    s.finish()
+}
+
 /// objects.ts's gather: the wanted objects among the allocations in `b` from `from`, expanding each compressed group.
 pub fn gather(b: &[u8], from: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Result<(), String> {
     let mut o = from;
@@ -430,8 +626,12 @@ pub fn gather(b: &[u8], from: i64, wanted: Option<&Wanted>, into: &mut Gathered)
         // an allocation or a group is read within its own bytes, as objects.ts does
         let own = window(b, block.at, block.bytes);
         if block.group {
-            let expanded = expand_group(own, 0)?;
-            gather(&expanded, 0, wanted, into)?;
+            let mark = into.mark();
+            if gather_streamed(own, wanted, into).is_err() {
+                into.rollback(mark);
+                let expanded = expand_group(own, 0)?;
+                gather(&expanded, 0, wanted, into)?;
+            }
             continue;
         }
         if block.tag >= SYSTEM_TAG {

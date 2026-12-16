@@ -20,6 +20,7 @@ use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{part_in, Library};
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
 use crate::host_read::{arch_read_of, files_of, host_read_for_stages, host_read_of, record_of};
+use crate::libparts::{owned_library, OwnedLibFile};
 use crate::libparts_read::{read_lib_parts_indexed, units_of, PartTable};
 use crate::objects::{objects_in_file, wanted_of, Objects};
 use crate::properties::read_properties_value;
@@ -431,10 +432,11 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
     // the frame stages read the structure as readArchicad post-processes it (see host_read::post_structure)
     let frame_structure = crate::host_read::frame_structure_of(&attributes, &construction, &structure, &lib_parts);
     let stairs_drawn = frame_stages(&mut setup, &frame_structure, attributes.get("profiles"), &mut objects, &mut after.drawing)?;
+    let library = owned_library(&objects_read);
     let out = objects_stages(
         &mut setup,
         &objects_read,
-        ObjectsInput { attributes, construction, structure, lib_parts, table, made: Some(input) },
+        ObjectsInput { attributes, construction, structure, lib_parts, table, library, made: Some(input) },
         &stage,
         ObjectsFlags { skylights: with_skylights, placed: with_placed, tail: false, drafting: pre_drafting },
         stairs_drawn,
@@ -464,6 +466,8 @@ pub(crate) struct ObjectsInput<'m> {
     pub lib_parts: Value,
     /// the slots of lib_parts (see PartTable)
     pub table: PartTable,
+    /// the packed library's files, as the library read gives them (`owned_library`; None when the file has no library content)
+    pub library: Option<Vec<OwnedLibFile>>,
     pub made: Option<&'m Value>,
 }
 
@@ -538,7 +542,7 @@ pub(crate) fn objects_stages(
 ) -> R<ObjectsOut> {
     // `cut` (the phase probe only, operation 463; 0 runs all): stops after the step it names, answering nothing more
     // The attributes, construction, structure and library parts are the read's, so the file is not read again (arch_read_of).
-    let mut arch = arch_read_of(file, input.attributes, input.construction, input.structure, input.lib_parts, input.table)?;
+    let mut arch = arch_read_of(file, input.attributes, input.construction, input.structure, input.lib_parts, input.table, input.library)?;
     // made-up cases (the probe's check's): the input's lists of library parts stand in for the file's, in the read as well
     if let Some(made_input) = input.made {
         for key in ["doors", "windows", "skylights", "objects", "lamps"] {

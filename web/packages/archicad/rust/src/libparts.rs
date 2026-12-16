@@ -902,3 +902,87 @@ pub fn read_library_files<'a>(objects: &Objects<'a>) -> (Vec<LibFile<'a>>, Vec<(
     (files, problems)
 }
 
+/// The GSM sections the readers after the library read take from a library part: ANCS (the ancestry read_gsm reads), PARD (the
+/// parameters) and the 1DSC, 2DSC and 3DSC scripts (gsm_script). No other section is read after the library read.
+const KEPT_SECTIONS: [&str; 5] = ["ANCS", "PARD", "1DSC", "2DSC", "3DSC"];
+
+/// A library file as the readers after the library read take it (see `owned_library`): its GUID, name and library, and for a
+/// library part its GSM file compacted (`compact_gsm`). Owned, so the gathered class it was read from can be freed.
+pub struct OwnedLibFile {
+    pub guid: Guid,
+    pub file_name: Vec<u16>,
+    pub library: Option<Vec<u16>>,
+    /// the compact GSM bytes of a library part (None for a file that is not one)
+    pub gsm: Option<Vec<u8>>,
+}
+
+/// A GSM file of only the sections the readers after the library read take (KEPT_SECTIONS): the file's first 0x80 bytes (the
+/// magic, version, signature, the main and revision GUIDs), a directory of the kept sections in the file's order, then their
+/// bytes. Each section's bytes and directory entry are the file's own (only the offset moves), so read_gsm, read_pard and
+/// gsm_script give the same values for those sections as for the whole file.
+pub fn compact_gsm(file: &[u8], gsm: &GsmFile) -> Vec<u8> {
+    let dir = u32(file, 0x34) as i64;
+    // the directory index of each section: read_gsm reads the directory in order, one section per entry
+    let kept: Vec<(usize, &GsmSection)> = gsm.sections.iter().enumerate().filter(|(_, s)| KEPT_SECTIONS.contains(&s.name.as_str())).collect();
+    let data_at = 0x80 + 16 * kept.len();
+    let mut out: Vec<u8> = Vec::with_capacity(data_at + kept.iter().map(|(_, s)| s.length as usize).sum::<usize>());
+    out.extend_from_slice(&file[..0x80]);
+    out[0x24..0x28].copy_from_slice(&(kept.len() as u32).to_le_bytes());
+    out[0x34..0x38].copy_from_slice(&0x80u32.to_le_bytes());
+    let mut offset = data_at;
+    for (i, s) in &kept {
+        let q = (dir + 16 * *i as i64) as usize;
+        let mut entry = file[q..q + 16].to_vec();
+        entry[4..8].copy_from_slice(&(offset as u32).to_le_bytes());
+        out.extend_from_slice(&entry);
+        offset += s.length as usize;
+    }
+    for (_, s) in &kept {
+        let (a, b) = (s.offset as usize, (s.offset + s.length) as usize);
+        out.extend_from_slice(&file[a..b]);
+    }
+    out
+}
+
+/// A library file as the library read takes it (read_lib_parts' links): its GUID and its GSM file, without its bytes.
+pub struct LinkFile {
+    pub guid: Guid,
+    pub gsm: Option<GsmFile>,
+}
+
+/// The packed library's files for the library read (read_lib_parts_with): the files' links and the problems their read counted.
+pub struct LibLinks {
+    pub files: Vec<LinkFile>,
+    pub problems: Vec<(&'static str, u64)>,
+}
+
+/// The packed library, read once: the links the library read takes, and the owned library the readers after the library read
+/// take (`owned`: None when the file has no library content, as readArchicad's `library` is then absent).
+pub struct PackedLibrary {
+    pub links: LibLinks,
+    pub owned: Option<Vec<OwnedLibFile>>,
+}
+
+/// read_library_files, as the library read's links (no bytes kept).
+pub fn library_links(objects: &Objects) -> LibLinks {
+    let (files, problems) = read_library_files(objects);
+    LibLinks { files: files.into_iter().map(|f| LinkFile { guid: f.guid, gsm: f.gsm }).collect(), problems }
+}
+
+/// The packed library, read once (see PackedLibrary). The owned files' bytes are copies of the kept sections only, so the
+/// gathered class they were read from can be freed once this is made.
+pub fn packed_library(objects: &Objects) -> PackedLibrary {
+    let (files, problems) = read_library_files(objects);
+    let owned = if objects.get(CONTENT_CLASS).is_empty() {
+        None
+    } else {
+        Some(files.iter().map(|f| OwnedLibFile { guid: f.guid, file_name: f.file_name.clone(), library: f.library.clone(), gsm: f.gsm.as_ref().map(|g| compact_gsm(f.bytes, g)) }).collect())
+    };
+    PackedLibrary { links: LibLinks { files: files.into_iter().map(|f| LinkFile { guid: f.guid, gsm: f.gsm }).collect(), problems }, owned }
+}
+
+/// The owned library alone (see packed_library).
+pub fn owned_library(objects: &Objects) -> Option<Vec<OwnedLibFile>> {
+    packed_library(objects).owned
+}
+

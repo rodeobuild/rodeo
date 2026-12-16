@@ -9,7 +9,7 @@
 use crate::attributes::read_attributes;
 use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{run_each, Library};
-use crate::libparts::{guid_hex, read_library_files, LibFile, CLS_CONTENT};
+use crate::libparts::{guid_hex, owned_library, OwnedLibFile};
 use crate::libparts_read::{read_lib_parts_indexed, PartTable};
 use crate::model_view_options::read_model_view_options_value;
 use crate::objects::{objects_in_file, wanted_of, Objects};
@@ -25,25 +25,26 @@ type R<T> = Result<T, String>;
 /// library parts after readArchicad's post-processing (doors, windows, skylights, objects, lamps, libraryParts), the
 /// structure after its post-processing, the Model View Options (a Map, empty when none) and the packed library files
 /// (None when the file gathered no library part content: readArchicad's `library` is then absent).
-pub struct ArchRead<'a> {
+pub struct ArchRead {
     pub attributes: Tree,
     pub construction: Tree,
     pub libparts: Tree,
     pub structure: Tree,
     pub model_view_options: Tree,
-    pub library: Option<Vec<LibFile<'a>>>,
+    pub library: Option<Vec<OwnedLibFile>>,
     /// the slots of the library parts and parameter lists in the records of `libparts` (see PartTable)
     pub table: PartTable,
 }
 
 /// readArchicad's read of the gathered objects (read.ts's decodeArchicad, with the post-processing of openingsAboveTheirStory,
 /// railingPartsOnTheirLine and the structure's flights, walks, railing nodes and attached nodes, in the TypeScript's order).
-pub fn arch_read<'a>(objects: &Objects<'a>) -> R<ArchRead<'a>> {
+pub fn arch_read<'a>(objects: &Objects<'a>) -> R<ArchRead> {
     let attributes = read_attributes(objects)?;
     let construction = construction_value(&read_construction(objects));
     let structure_raw = read_structure(objects)?;
     let (lp, table) = read_lib_parts_indexed(objects)?;
-    arch_read_of(objects, attributes, construction, structure_raw, lp, table)
+    let library = owned_library(objects);
+    arch_read_of(objects, attributes, construction, structure_raw, lp, table, library)
 }
 
 /// The structure and the library parts as readArchicad's post-processing gives them (read.ts's decodeArchicad, in its order):
@@ -61,9 +62,8 @@ pub fn post_structure(attributes: &Tree, construction: &Tree, structure_raw: &Tr
 /// The same read from the attributes, construction, structure (as read_structure gives it, before the post-processing) and
 /// the library parts (as read_lib_parts_value gives them, before the post-processing) that a caller has already read from
 /// `objects`, so the file's read is made once (operation 338 takes its chain's values).
-pub fn arch_read_of<'a>(objects: &Objects<'a>, attributes: Tree, construction: Tree, structure_raw: Tree, lp: Tree, table: PartTable) -> R<ArchRead<'a>> {
+pub fn arch_read_of(objects: &Objects, attributes: Tree, construction: Tree, structure_raw: Tree, lp: Tree, table: PartTable, library: Option<Vec<OwnedLibFile>>) -> R<ArchRead> {
     let (structure, lp) = post_structure(&attributes, &construction, &structure_raw, lp);
-    let library = if objects.get(CLS_CONTENT).is_empty() { None } else { Some(read_library_files(objects).0) };
     let model_view_options = read_model_view_options_value(objects)?;
     Ok(ArchRead { attributes, construction, libparts: lp, structure, model_view_options, library, table })
 }
@@ -210,18 +210,18 @@ fn coords(p: &Tree, keys: &[&str]) -> Tree {
 }
 
 /// gdlRoute.ts's hostRead: the read's fields the library reads (see gdl_host's Library::new).
-pub fn host_read_of(arch: &ArchRead<'_>) -> Tree {
+pub fn host_read_of(arch: &ArchRead) -> Tree {
     host_read_fields(arch, true)
 }
 
 /// The host read for a file with no library (the placed stages' stairs and railings, objects and materials, which their
 /// readers take): the library's own fields (attributes, walls, library parts, Model View Options) are left out, since
 /// Library::new, which reads them, is not built without a library. host_read_of's fields otherwise, in the same order.
-pub fn host_read_for_stages(arch: &ArchRead<'_>) -> Tree {
+pub fn host_read_for_stages(arch: &ArchRead) -> Tree {
     host_read_fields(arch, false)
 }
 
-fn host_read_fields(arch: &ArchRead<'_>, library: bool) -> Tree {
+fn host_read_fields(arch: &ArchRead, library: bool) -> Tree {
     let lp = &arch.libparts;
     let walls: Vec<Tree> = if !library {
         Vec::new()
@@ -449,7 +449,7 @@ pub fn record_of(o: &Tree, opening: bool, table: &PartTable) -> Tree {
 }
 
 /// The placed parts of the read in readArchicad's order: doors, windows, objects, lamps (the opening flag for the first two).
-pub fn parts_of<'l>(arch: &'l ArchRead<'_>) -> Vec<(&'l Tree, bool)> {
+pub fn parts_of<'l>(arch: &'l ArchRead) -> Vec<(&'l Tree, bool)> {
     let lp = &arch.libparts;
     let mut out = Vec::new();
     for o in arr(lp.get("doors")) {
@@ -469,18 +469,18 @@ pub fn parts_of<'l>(arch: &'l ArchRead<'_>) -> Vec<(&'l Tree, bool)> {
 
 /// The library files the host reads, as readArchicad's gsm files go over (gdlRoute.ts's files: fileName, guid, library, and
 /// the bytes beside them).
-pub fn files_of<'l, 'a>(library: &'l [LibFile<'a>]) -> (Vec<Tree>, Vec<&'a [u8]>) {
+pub fn files_of(library: &[OwnedLibFile]) -> (Vec<Tree>, Vec<&[u8]>) {
     let mut trees = Vec::new();
     let mut bytes = Vec::new();
     for f in library.iter().filter(|f| f.gsm.is_some()) {
         trees.push(Obj::new().set("fileName", Tree::Str16(f.file_name.clone())).set("guid", guid_hex(&f.guid)).set("library", f.library.clone().map_or(Tree::Null, Tree::Str16)).into());
-        bytes.push(f.bytes);
+        bytes.push(f.gsm.as_deref().unwrap_or(&[]));
     }
     (trees, bytes)
 }
 
 /// The runs of the placed parts of an arch read, the way op 480 makes them from the TypeScript's host input.
-pub fn part_runs(arch: &ArchRead<'_>) -> Tree {
+pub fn part_runs(arch: &ArchRead) -> Tree {
     let parts = parts_of(arch);
     let Some(library) = &arch.library else {
         return Tree::Arr(vec![Tree::Null; parts.len()]);
