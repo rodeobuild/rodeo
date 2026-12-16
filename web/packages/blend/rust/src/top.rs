@@ -38,9 +38,8 @@ impl<'a> Reader<'a> {
             names.len()
         };
         let mut parts: Vec<Part> = Vec::new();
-        for it in &items {
-            for p in &it.parts {
-                let mut p = p.clone();
+        for it in items {
+            for mut p in it.parts {
                 if holder_count > 1 && !it.holder.is_empty() {
                     p.group = Some(it.holder.clone());
                 }
@@ -70,7 +69,7 @@ impl<'a> Reader<'a> {
             extra.put("warnings", Value::Arr(vec![Value::Str(warning)]));
         }
         let skipped = Obj(self.skipped.iter().map(|(k, n)| (rodeo_format::Key::Owned(k.clone()), Value::Num(*n))).collect());
-        let part_values: Vec<Value> = parts.iter().map(|p| p.to_value()).collect();
+        let part_values: Vec<Value> = parts.into_iter().map(|p| p.to_value()).collect();
         if !self.lines.is_empty() {
             let mut top = match tree_top(part_values, Vec::new(), Vec::new()) {
                 Value::Obj(v) => Obj(v),

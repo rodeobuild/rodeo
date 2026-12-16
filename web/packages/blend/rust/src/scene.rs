@@ -1,6 +1,7 @@
 //! The scene's objects and what each becomes (read.ts's objects, lamp, object, slots, surfaces, materials, parts and
 //! textures): step for step. The mesh, curve, hair and camera readers are in their own modules.
 
+use crate::flat::{Faces, Uvs};
 use crate::read::{Reader, Ref, R};
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
@@ -93,14 +94,15 @@ impl BlendMaterial {
     }
 }
 
-/// One mesh part (read.ts's MeshPart as the reader makes it). Its keys come out in the order the TypeScript sets them:
-/// name, faces, then texture and uvs (textured) or color, then opacity, tag, extras and group.
+/// One mesh part (read.ts's MeshPart as the reader makes it), its faces and places flat. Its keys come out in the order the
+/// TypeScript sets them: name, xyz and starts (faces), then texture and uvs (textured, uvStarts only where the places do
+/// not follow the corners) or color, then opacity, tag, extras and group.
 #[derive(Clone, Debug, Default)]
 pub struct Part {
     pub name: String,
-    pub faces: Vec<Vec<f64>>,
+    pub faces: Faces,
     pub texture: Option<i64>,
-    pub uvs: Option<Vec<Vec<f64>>>,
+    pub uvs: Option<Uvs>,
     pub color: Option<Rgb>,
     pub opacity: Option<f64>,
     pub tag: Option<String>,
@@ -109,27 +111,32 @@ pub struct Part {
 }
 
 impl Part {
-    pub fn to_value(&self) -> Value {
-        let mut o = Obj::new().set("name", self.name.as_str()).set("faces", faces_value(&self.faces));
+    /// The part as the TypeScript's MeshPart (the arrays move into the value: no copy is held beside them).
+    pub fn to_value(self) -> Value {
+        let mut o = Obj::new().set("name", self.name.as_str());
+        let follows = match self.texture {
+            Some(_) => self.uvs.as_ref().map_or(true, |u| u.follows(&self.faces)),
+            None => true,
+        };
+        o = o.set("xyz", Value::F64s(self.faces.xyz)).set("starts", Value::U32s(self.faces.starts));
         if let Some(t) = self.texture {
             o = o.set("texture", t as f64);
-            o = o.set("uvs", Value::Arr(self.uvs.as_deref().unwrap_or(&[]).iter().map(|p| Value::Nums(p.clone())).collect()));
+            let uvs = self.uvs.unwrap_or_else(Uvs::new);
+            o = o.set("uvs", Value::F64s(uvs.vals));
+            if !follows {
+                o = o.set("uvStarts", Value::U32s(uvs.starts));
+            }
         } else if let Some(c) = self.color {
             o = o.set("color", c.to_value());
         }
         o = o.set_opt("opacity", self.opacity);
         o = o.set_opt("tag", self.tag.as_deref());
-        if let Some(e) = &self.extras {
-            o = o.set("extras", e.clone());
+        if let Some(e) = self.extras {
+            o = o.set("extras", e);
         }
         o = o.set_opt("group", self.group.as_deref());
         o.into()
     }
-}
-
-/// A list of faces as the TypeScript's number[][].
-pub fn faces_value(faces: &[Vec<f64>]) -> Value {
-    Value::Arr(faces.iter().map(|f| Value::Nums(f.clone())).collect())
 }
 
 /// What the reader makes of one object: its holder (its collection's name) and its parts.
@@ -501,7 +508,7 @@ impl Reader<'_> {
         let see_through = matches!(surf.opacity, Some(o) if o < 1.0) && surf.blend != Some("opaque");
         let opacity = if see_through { surf.opacity } else { None };
         if textured {
-            return Ok(Part { name: name.to_string(), texture: Some(texture), uvs: Some(Vec::new()), opacity, ..Part::default() });
+            return Ok(Part { name: name.to_string(), texture: Some(texture), uvs: Some(Uvs::new()), opacity, ..Part::default() });
         }
         let own = colour.or(surf.color);
         Ok(Part { name: name.to_string(), color: own, opacity, ..Part::default() })

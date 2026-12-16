@@ -325,7 +325,7 @@ impl Reader<'_> {
                 }
             };
             let part = &mut parts[idx];
-            part.faces.push(corners);
+            part.faces.push(&corners);
             // a textured part's (u, v) at each corner, in the face's corner order
             if let Some(uvs) = part.uvs.as_mut() {
                 let mut pairs: Vec<f64> = Vec::new();
@@ -338,7 +338,7 @@ impl Reader<'_> {
                         c += 1;
                     }
                 }
-                uvs.push(pairs);
+                uvs.push(&pairs);
             }
         }
         // an object hidden in Blender is counted once, whether it comes in as parts, lines or both
