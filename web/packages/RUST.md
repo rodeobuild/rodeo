@@ -252,6 +252,18 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    `le_bytes` and `from_le_bytes`). What is left is objects: making them in JavaScript (the decoder's compiled
    literals) and walking them in Rust. A big input of many objects (pdf 210's 200,000) still costs about 300 ms to
    cross in, so send what the crate reads (ifc's `layerObjectOf`), or flat arrays, not the editor's objects whole.
+   The encoder's cost per key and per shape (2026-12-16, format 0.2.1, branch `opt-wire`):
+   a key number is one lookup in a table that outlives the encode (`keyRecords`: its epoch and number, so a key is
+   numbered once per encode and its text written then), and a shape met again in the encode is one join and one lookup
+   (`shapeByIds`, one `Written` per shape so its compiled writer is made once). The bytes are the ones `wireBytes.check.ts`
+   holds to its frozen copy (20,141 values). Measured in Node on 11 objects of 12 distinct keys each: 11.5 to 9.9 µs per
+   encode (-14%); the same objects repeated: 3.0 to 3.2 µs (the first header of each encode costs a little more); one
+   object of 129 keys: 5.0 to 5.3 µs (level). On rvt op 70's input for the 112 KB family, encoding `RvtRead` is about
+   15 µs of constant input and 39 µs of a fresh read per call, against a 0.12 ms module call and a 0.054 ms TypeScript
+   call: the family stays unrouted, and the rest of the module call is the module's own work, not the crossing. On
+   omar-studio-34 (57.6 MB) the module's call is 215 to 310 ms warm and the TypeScript's 413 to 440 (Node, first calls 279
+   and 514), of which the encode is 25 to 31 ms; that is the size where the module wins, but no gate is placed here until
+   Chromium's import worker shows the same (RUST-COVERAGE's rvt rows).
    First calls (measured 2026-12-15 on vwx's held drawing, the Ladybug sample, Node 22 and Chrome for Testing 1248): V8
    tiers a function up between calls, never inside one, so a call that has started runs its Liftoff code to its end. A
    DXF warm-up's first call costs about twice its steady state (index 22 ms against 13, the 3D walk 46 against 26), and

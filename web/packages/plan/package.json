@@ -24,7 +24,7 @@
     "LICENSE-*"
   ],
   "dependencies": {
-    "@rodeo.build/format": "0.2.0"
+    "@rodeo.build/format": "0.2.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {

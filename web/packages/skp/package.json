@@ -25,7 +25,7 @@
   ],
   "dependencies": {
     "@rodeo.build/codecs": "0.1.1",
-    "@rodeo.build/format": "0.2.0",
+    "@rodeo.build/format": "0.2.1",
     "@rodeo.build/vwx": "0.2.1",
     "earcut": "3.0.1",
     "openskp": "1.8.0"

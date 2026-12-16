@@ -21,7 +21,7 @@
     "NOTICES.md"
   ],
   "dependencies": {
-    "@rodeo.build/format": "0.2.0"
+    "@rodeo.build/format": "0.2.1"
   },
   "devDependencies": {
     "fzstd": "^0.1.1"
