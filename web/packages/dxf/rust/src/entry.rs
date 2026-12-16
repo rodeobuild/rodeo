@@ -41,18 +41,64 @@ pub fn num_of(e: &Entry, code: f64, fallback: f64) -> f64 {
     }
 }
 
+/// The first pair index of each of the codes `a`, `b` and `c` (any of them may be missing), in one pass over the pairs.
+/// Each index is what `has_code` and `parsed_of` find first, so the answers are the same as scanning once per code.
+fn first_of3(e: &Entry, a: f64, b: f64, c: f64) -> (Option<usize>, Option<usize>, Option<usize>) {
+    let (mut ia, mut ib, mut ic) = (None, None, None);
+    for (i, p) in e.pairs.iter().enumerate() {
+        if ia.is_none() && p.code == a {
+            ia = Some(i);
+        } else if ib.is_none() && p.code == b {
+            ib = Some(i);
+        } else if ic.is_none() && p.code == c {
+            ic = Some(i);
+        }
+        if ia.is_some() && ib.is_some() && ic.is_some() {
+            break;
+        }
+    }
+    (ia, ib, ic)
+}
+
 /// read.ts's pointOf: the point in group codes x and x + 10 (y), or None when either is missing.
 pub fn point_of(e: &Entry, code: f64) -> Option<(f64, f64)> {
-    if !has_code(e, code) || !has_code(e, code + 10.0) {
+    let (ix, iy, _) = first_of3(e, code, code + 10.0, f64::NAN);
+    let (Some(ix), Some(iy)) = (ix, iy) else {
         return None;
-    }
-    let x = parsed_of(e, code);
-    let y = parsed_of(e, code + 10.0);
+    };
+    let x = e.pairs[ix].value.parse();
+    let y = e.pairs[iy].value.parse();
     if x.is_finite() && y.is_finite() {
         Some((x, y))
     } else {
         None
     }
+}
+
+/// read.ts's point3Of's point: the point in group codes x, x + 10 and x + 20 (z 0 when it has none), or None when x or y is
+/// missing or not a number. One pass over the pairs and one parse per coordinate.
+pub fn point3_of_entry(e: &Entry, code: f64) -> Option<(f64, f64, f64)> {
+    let (ix, iy, iz) = first_of3(e, code, code + 10.0, code + 20.0);
+    let (Some(ix), Some(iy)) = (ix, iy) else {
+        return None;
+    };
+    let x = e.pairs[ix].value.parse();
+    let y = e.pairs[iy].value.parse();
+    if !(x.is_finite() && y.is_finite()) {
+        return None;
+    }
+    let z = match iz {
+        Some(i) => {
+            let n = e.pairs[i].value.parse();
+            if n.is_finite() {
+                n
+            } else {
+                0.0
+            }
+        }
+        None => 0.0,
+    };
+    Some((x, y, z))
 }
 
 /// One extended data group: its code (1000 to 1071) and its value.

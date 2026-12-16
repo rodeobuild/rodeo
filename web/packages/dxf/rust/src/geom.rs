@@ -6,7 +6,7 @@
 //! undefined fields and its MATERIAL object come out as they go in; a mesh's style is that same object.
 
 use crate::curves::thickened_faces;
-use crate::entry::{has_code, num_of, point_of};
+use crate::entry::{has_code, num_of, point3_of_entry};
 use crate::ordered::Ordered;
 use crate::read::{Entry};
 use crate::tables::aci_color;
@@ -263,9 +263,9 @@ pub fn same(a: Pt, b: Pt) -> bool {
 
 /// read.ts's point3Of: the point in group codes x, x + 10 and x + 20 (z 0 when it has none); NaN when x or y is missing.
 pub fn point3_of(e: &Entry, code: f64) -> Pt3 {
-    match point_of(e, code) {
+    match point3_of_entry(e, code) {
         None => NO_POINT3,
-        Some((x, y)) => Pt3 { x, y, z: if has_code(e, code + 20.0) { num_of(e, code + 20.0, 0.0) } else { 0.0 } },
+        Some((x, y, z)) => Pt3 { x, y, z },
     }
 }
 
