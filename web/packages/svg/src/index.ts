@@ -4,7 +4,7 @@
 // No DOM and no Node APIs: it runs the same in a browser, a worker, Node, Deno or Bun.
 
 import { encodeParts, gunzip } from "@rodeo.build/codecs";
-import { NO_WASM, type FormatLib, type ReadOptions, type WriteOptions, flatWasmModel } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib, type ReadOptions, type WriteOptions } from "@rodeo.build/format";
 import type { DxfDrawing } from "@rodeo.build/dxf/read";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { svgSpec } from "./info.ts";
@@ -35,7 +35,7 @@ function withHidden(drawing: DxfDrawing): DxfDrawing {
  */
 export function parseSvg(text: string, images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing {
   const drawing = wasm.call(0, [text, pairsOf(images)]);
-  return drawing === NO_WASM ? parseSvgTs(text, images) : flatWasmModel(withHidden(drawing as DxfDrawing));
+  return drawing === NO_WASM ? parseSvgTs(text, images) : withHidden(drawing as DxfDrawing);
 }
 
 /** parseSvg with its notes (what was approximated or not drawn, by a short description). */
