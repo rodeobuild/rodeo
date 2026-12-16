@@ -24,6 +24,7 @@ use crate::hatch_lines::{hatch_strokes, MAX_HATCH_SEGMENTS};
 use crate::shadow::shadow_offset;
 use crate::types::{truthy, Attributes, BBox, DropShadow, FillMapping, HatchFill, Pt};
 use std::collections::HashMap;
+use std::fmt::Write as _;
 
 type Res<T> = Result<T, String>;
 
@@ -361,16 +362,14 @@ impl Lines {
         self.n += 1;
         &mut self.s
     }
+    /// Whether no item has been written.
+    pub fn is_empty(&self) -> bool {
+        self.n == 0
+    }
     /// One item.
     #[inline]
     pub fn push(&mut self, item: &str) {
         self.start().push_str(item);
-    }
-    /// Each of `items` in turn (`Vec::extend` of items).
-    pub fn extend<S: AsRef<str>>(&mut self, items: &[S]) {
-        for i in items {
-            self.push(i.as_ref());
-        }
     }
     /// Every item of `other`, in turn.
     pub fn append(&mut self, other: &Lines) {
@@ -593,51 +592,6 @@ fn dash_pattern(line_style: f64, line_types: &HashMap<u64, Vec<f64>>) -> Option<
 // ---- paths --------------------------------------------------------------------------------------------------
 
 /// Cubic Bezier approximation of an elliptical arc, at most ARC_MAX_DEG a segment (arcOps).
-fn arc_ops(c: Pt, rx: f64, ry: f64, a0: f64, sweep: f64, closed: bool, f: &Frame) -> Vec<String> {
-    let n = js::max(1.0, (sweep.abs() / ARC_MAX_DEG).ceil());
-    let step = sweep / n;
-    let k = (4.0 / 3.0) * js::tan((step * PI) / 720.0);
-    let mut ops = Vec::new();
-    let start = arc_point(c, rx, ry, a0);
-    ops.push(format!("{} {} m", px(f, start.x), py(f, start.y)));
-    let mut i = 0.0;
-    while i < n {
-        let a = ((a0 + step * i) * PI) / 180.0;
-        let b = ((a0 + step * (i + 1.0)) * PI) / 180.0;
-        let ca = js::cos(a);
-        let sa = js::sin(a);
-        let cb = js::cos(b);
-        let sb = js::sin(b);
-        let x1 = c.x + rx * ca - k * rx * sa;
-        let y1 = c.y + ry * sa + k * ry * ca;
-        let x2 = c.x + rx * cb + k * rx * sb;
-        let y2 = c.y + ry * sb - k * ry * cb;
-        let x3 = c.x + rx * cb;
-        let y3 = c.y + ry * sb;
-        ops.push(format!("{} {} {} {} {} {} c", px(f, x1), py(f, y1), px(f, x2), py(f, y2), px(f, x3), py(f, y3)));
-        i += 1.0;
-    }
-    if closed {
-        ops.push("h".to_string());
-    }
-    ops
-}
-
-/// pathOps(g, f): an outline's path operators in page points.
-fn path_ops(g: &Geom, f: &Frame) -> Vec<String> {
-    match g {
-        Geom::Arc { c, rx, ry, a0, sweep, closed } => arc_ops(*c, *rx, *ry, *a0, *sweep, *closed, f),
-        Geom::Path { pts, closed, .. } => {
-            let mut ops: Vec<String> = pts.iter().enumerate().map(|(i, p)| format!("{} {} {}", px(f, p.x), py(f, p.y), if i == 0 { "m" } else { "l" })).collect();
-            if *closed {
-                ops.push("h".to_string());
-            }
-            ops
-        }
-        _ => Vec::new(),
-    }
-}
-
 /// counterClockwise(g): the outline wound counter-clockwise, so filled with others it adds to them.
 fn counter_clockwise(g: &Geom) -> Geom {
     match g {
@@ -676,31 +630,20 @@ fn box_outline(b: &BBox) -> Geom {
     }
 }
 
-/// clipOps(clip, f): the clip box in page points, then its crop outline when it has one.
-fn clip_ops(clip: &Option<Clip>, f: &Frame) -> Vec<String> {
-    let Some(c) = clip else {
-        return Vec::new();
-    };
-    let w = num((c.b.x1 - c.b.x0) * f.k);
-    let h = num((c.b.y1 - c.b.y0) * f.k);
-    let mut ops = vec![format!("{} {} {} {} re", px(f, c.b.x0), py(f, c.b.y0), w, h), "W n".to_string()];
-    if let Some(pts) = &c.outline {
-        if pts.len() >= 3 {
-            ops.extend(pts.iter().enumerate().map(|(i, p)| format!("{} {} {}", px(f, p.x), py(f, p.y), if i == 0 { "m" } else { "l" })));
-            ops.push("h".to_string());
-            ops.push("W n".to_string());
-        }
-    }
-    ops
+/// The clip operators as one string (the crop of a page, which is written whole).
+fn clip_text(clip: &Option<Clip>, f: &Frame) -> String {
+    let mut l = Lines::new();
+    clip_into(&mut l, clip, f);
+    l.s
 }
 
 // ---- text ---------------------------------------------------------------------------------------------------
 
 /// textOps(g, f, ctx, counted): a text object in the current colour, in Helvetica (bold or oblique as the text is), a
 /// narrow font set NARROW_SCALE % as wide, each line underlined when the text is.
-fn text_ops(g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool) -> Res<Vec<String>> {
+fn text_into(l: &mut Lines, g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool) -> Res<()> {
     let Geom::Text { lines, size, angle, h_align, font_index, bold, italic, underline } = g else {
-        return Ok(Vec::new());
+        return Ok(());
     };
     let font_pt = js::max(MIN_FONT_PT, size * f.k);
     let face: &str = if *bold {
@@ -717,11 +660,21 @@ fn text_ops(g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool) -> Res<Vec<String
     let name = font_index.and_then(|i| js::index_of(i, ctx.fonts.len()).map(|k| ctx.fonts[k].clone()));
     let narrow = is_narrow_font(name.as_deref());
     let wide = if narrow { NARROW_SCALE / 100.0 } else { 1.0 };
-    let mut ops = vec!["BT".to_string(), format!("/{face} {} Tf", num(font_pt))];
+    l.push("BT");
+    {
+        let o = l.start();
+        o.push('/');
+        o.push_str(face);
+        o.push(' ');
+        push_num(o, font_pt);
+        o.push_str(" Tf");
+    }
     if narrow {
-        ops.push(format!("{} Tz", NARROW_SCALE));
+        let _ = write!(l.start(), "{} Tz", NARROW_SCALE);
     }
     let mut current = face.to_string();
+    let mut at = String::with_capacity(64);
+    let mut bars = Lines::new();
     let rad = (angle * PI) / 180.0;
     let cos = js::cos(rad);
     let sin = js::sin(rad);
@@ -732,7 +685,6 @@ fn text_ops(g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool) -> Res<Vec<String
     } else {
         0.0
     };
-    let mut bars: Vec<String> = Vec::new();
     for (lx, ly, text) in lines {
         let units: Vec<u16> = text.encode_utf16().collect();
         let pieces: Vec<Piece> = ctx.text.pieces(&units, face, counted);
@@ -744,25 +696,58 @@ fn text_ops(g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool) -> Res<Vec<String
         let back = share * w;
         let x = lx * f.k + f.ox - back * cos;
         let y = ly * f.k + f.oy - back * sin;
-        let at = format!("{} {} {} {} {} {}", num(cos), num(sin), num(-sin), num(cos), num(x), num(y));
-        ops.push(format!("{at} Tm"));
+        at.clear();
+        push_num(&mut at, cos);
+        at.push(' ');
+        push_num(&mut at, sin);
+        at.push(' ');
+        push_num(&mut at, -sin);
+        at.push(' ');
+        push_num(&mut at, cos);
+        at.push(' ');
+        push_num(&mut at, x);
+        at.push(' ');
+        push_num(&mut at, y);
+        {
+            let o = l.start();
+            o.push_str(&at);
+            o.push_str(" Tm");
+        }
         for p in &pieces {
             if p.font != current {
-                ops.push(format!("/{} {} Tf", p.font, num(font_pt)));
+                let o = l.start();
+                o.push('/');
+                o.push_str(&p.font);
+                o.push(' ');
+                push_num(o, font_pt);
+                o.push_str(" Tf");
             }
-            current = p.font.clone();
-            ops.push(format!("{} Tj", p.bytes));
+            current.clone_from(&p.font);
+            let o = l.start();
+            o.push_str(&p.bytes);
+            o.push_str(" Tj");
         }
         if *underline {
-            bars.push("q".to_string());
-            bars.push(format!("{at} cm"));
-            bars.push(format!("0 {} {} {} re f", num(-UNDERLINE_AT * font_pt), num(w), num(-UNDERLINE_WEIGHT * font_pt)));
-            bars.push("Q".to_string());
+            bars.push("q");
+            {
+                let o = bars.start();
+                o.push_str(&at);
+                o.push_str(" cm");
+            }
+            let o = bars.start();
+            o.push_str("0 ");
+            push_num(o, -UNDERLINE_AT * font_pt);
+            o.push(' ');
+            push_num(o, w);
+            o.push(' ');
+            push_num(o, -UNDERLINE_WEIGHT * font_pt);
+            o.push_str(" re f");
+            bars.push("Q");
         }
     }
-    ops.push("ET".to_string());
-    ops.extend(bars);
-    Ok(ops)
+    l.push("ET");
+    l.append(&bars);
+    Ok(())
 }
 
 // ---- shadows, markers, images, hatches, gradients ----------------------------------------------------------
@@ -791,57 +776,84 @@ fn shadow_ops(items: &[Item], i: usize, per_inch: f64, f: &Frame, ctx: &mut Ctx)
         };
         pen = js::max(pen, w);
     }
-    let mut filled: Vec<String> = Vec::new();
-    let mut outlined: Vec<String> = Vec::new();
-    let mut texts: Vec<String> = Vec::new();
+    let mut filled = Lines::new();
+    let mut outlined = Lines::new();
+    let mut texts = Lines::new();
     for item in &run {
         let g = &item.geom;
         match g {
-            Geom::Text { .. } => texts.extend(text_ops(g, f, ctx, false)?),
-            Geom::Image { b, .. } => filled.extend(path_ops(&box_outline(b), f)),
+            Geom::Text { .. } => text_into(&mut texts, g, f, ctx, false)?,
+            Geom::Image { b, .. } => path_into(&mut filled, &box_outline(b), f),
             _ => {
                 let fill_here = match item.attrs {
                     Some(a) => a.fill_pattern != 0.0 && !item.hole && fills_of(g),
                     None => false,
                 };
                 if fill_here {
-                    filled.extend(path_ops(&counter_clockwise(g), f));
+                    path_into(&mut filled, &counter_clockwise(g), f);
                 } else if item.attrs.map_or(true, |a| draws_pen(Some(&attributes_of(&a)))) {
-                    outlined.extend(path_ops(g, f));
+                    path_into(&mut outlined, g, f);
                 }
             }
         }
     }
-    let mut ops = vec!["q".to_string()];
-    ops.extend(clip_ops(&items[i].clip, f));
+    let mut ops = Lines::new();
+    ops.push("q");
+    clip_into(&mut ops, &items[i].clip, f);
     let state = state_name(ctx, alpha, alpha);
-    ops.push(format!("1 0 0 1 {} {} cm", num(v.x * f.k), num(v.y * f.k)));
-    ops.push(format!("/{state} gs"));
-    ops.push(format!("{colour} rg"));
-    ops.push(format!("{colour} RG"));
-    ops.push("1 j".to_string());
-    ops.push("1 J".to_string());
-    ops.push("2 Tr".to_string());
+    {
+        let o = ops.start();
+        o.push_str("1 0 0 1 ");
+        push_num(o, v.x * f.k);
+        o.push(' ');
+        push_num(o, v.y * f.k);
+        o.push_str(" cm");
+    }
+    {
+        let o = ops.start();
+        o.push('/');
+        o.push_str(&state);
+        o.push_str(" gs");
+    }
+    {
+        let o = ops.start();
+        o.push_str(&colour);
+        o.push_str(" rg");
+    }
+    {
+        let o = ops.start();
+        o.push_str(&colour);
+        o.push_str(" RG");
+    }
+    ops.push("1 j");
+    ops.push("1 J");
+    ops.push("2 Tr");
     for k in 1..=(SHADOW_LAYERS as usize) {
         let k = k as f64;
         let spread = (2.0 * reach * k) / SHADOW_LAYERS;
         if !filled.is_empty() {
-            ops.push(format!("{} w", num(spread)));
-            ops.extend(filled.iter().cloned());
-            ops.push("B".to_string());
+            let o = ops.start();
+            push_num(o, spread);
+            o.push_str(" w");
+            ops.append(&filled);
+            ops.push("B");
         }
         if !outlined.is_empty() {
-            ops.push(format!("{} w", num(spread + pen)));
-            ops.extend(outlined.iter().cloned());
-            ops.push("S".to_string());
+            let o = ops.start();
+            push_num(o, spread + pen);
+            o.push_str(" w");
+            ops.append(&outlined);
+            ops.push("S");
         }
         if !texts.is_empty() {
-            ops.push(format!("{} w", num(spread)));
-            ops.extend(texts.iter().cloned());
+            let o = ops.start();
+            push_num(o, spread);
+            o.push_str(" w");
+            ops.append(&texts);
         }
     }
-    ops.push("Q".to_string());
-    Ok(ops.join("\n"))
+    ops.push("Q");
+    Ok(ops.s)
 }
 
 /// Whether an outline is filled as drawn (a path's fills, an arc's closed).
@@ -859,36 +871,59 @@ fn attributes_of(a: &Attrs) -> Attributes {
 }
 
 /// markerOps: line markers over an object in their own q/Q, in the pen colour at the pen's width and alpha.
-fn marker_ops(markers: &[Marker], clip: &Option<Clip>, f: &Frame, ctx: &mut Ctx, colour: &str, width: f64, alpha: f64) -> Res<Vec<String>> {
-    let mut ops = vec!["q".to_string()];
-    ops.extend(clip_ops(clip, f));
+fn marker_into(l: &mut Lines, markers: &[Marker], clip: &Option<Clip>, f: &Frame, ctx: &mut Ctx, colour: &str, width: f64, alpha: f64) -> Res<()> {
+    l.push("q");
+    clip_into(l, clip, f);
     if alpha < 1.0 {
         let s = state_name(ctx, alpha, alpha);
-        ops.push(format!("/{s} gs"));
+        let o = l.start();
+        o.push('/');
+        o.push_str(&s);
+        o.push_str(" gs");
     }
-    ops.push(format!("{} w", num(width)));
-    ops.push(format!("{colour} RG"));
-    ops.push(format!("{colour} rg"));
+    {
+        let o = l.start();
+        push_num(o, width);
+        o.push_str(" w");
+    }
+    {
+        let o = l.start();
+        o.push_str(colour);
+        o.push_str(" RG");
+    }
+    {
+        let o = l.start();
+        o.push_str(colour);
+        o.push_str(" rg");
+    }
     for m in markers {
         match m {
             Marker::Polygon(points) => {
-                ops.extend(points.iter().enumerate().map(|(i, p)| format!("{} {} {}", px(f, p.x), py(f, p.y), if i == 0 { "m" } else { "l" })));
-                ops.push("h".to_string());
-                ops.push("f".to_string());
+                for (i, p) in points.iter().enumerate() {
+                    let o = l.start();
+                    push_xy(o, f, p.x, p.y);
+                    o.push_str(if i == 0 { " m" } else { " l" });
+                }
+                l.push("h");
+                l.push("f");
             }
             Marker::Circle { center, r } => {
-                ops.extend(arc_ops(*center, *r, *r, 0.0, 360.0, true, f));
-                ops.push("f".to_string());
+                arc_into(l, *center, *r, *r, 0.0, 360.0, true, f);
+                l.push("f");
             }
             Marker::Segment { a, b } => {
-                ops.push(format!("{} {} m", px(f, a.x), py(f, a.y)));
-                ops.push(format!("{} {} l", px(f, b.x), py(f, b.y)));
-                ops.push("S".to_string());
+                let o = l.start();
+                push_xy(o, f, a.x, a.y);
+                o.push_str(" m");
+                let o = l.start();
+                push_xy(o, f, b.x, b.y);
+                o.push_str(" l");
+                l.push("S");
             }
         }
     }
-    ops.push("Q".to_string());
-    Ok(ops)
+    l.push("Q");
+    Ok(())
 }
 
 /// fnv1a(bytes): the 32-bit FNV-1a hash of some bytes.
@@ -932,42 +967,54 @@ fn image_name(bytes: &[u8], r: u64, ctx: &mut Ctx) -> Res<Option<String>> {
 
 /// hatchOps(item, g, ctx, f, alpha): a named hatch's lines over its ground, clipped to the object, each family in its
 /// own colour and weight (paper units), at the fill's opacity.
-fn hatch_ops(item: &Item, g: &Geom, ctx: &mut Ctx, f: &Frame, alpha: f64) -> Res<Vec<String>> {
+fn hatch_ops(item: &Item, g: &Geom, ctx: &mut Ctx, f: &Frame, alpha: f64) -> Res<Lines> {
     let Some(a) = item.attrs else {
-        return Ok(Vec::new());
+        return Ok(Lines::new());
     };
     let Some(hatch) = ctx.hatches.get(&key(-a.fill_pattern)) else {
-        return Ok(Vec::new());
+        return Ok(Lines::new());
     };
     let Some((page_scale, pattern_scale)) = item.scales else {
-        return Ok(Vec::new());
+        return Ok(Lines::new());
     };
     let k = if hatch.page { page_scale } else { pattern_scale };
     let rings: Vec<Vec<Pt>> = std::iter::once(ring_of(g)).chain(item.holes.iter().flatten().map(ring_of)).collect();
     let refs: Vec<&[Pt]> = rings.iter().map(|r| r.as_slice()).collect();
     let families = hatch_strokes(&hatch.fill, item.fill_map.as_ref(), &refs, k, MAX_HATCH_SEGMENTS);
     if families.is_empty() {
-        return Ok(Vec::new());
+        return Ok(Lines::new());
     }
-    let mut ops = vec!["q".to_string()];
-    ops.extend(clip_ops(&item.clip, f));
+    let mut ops = Lines::new();
+    ops.push("q");
+    clip_into(&mut ops, &item.clip, f);
     if alpha < 1.0 {
         let s = state_name(ctx, alpha, alpha);
-        ops.push(format!("/{s} gs"));
+        let o = ops.start();
+        o.push('/');
+        o.push_str(&s);
+        o.push_str(" gs");
     }
-    ops.push("[] 0 d".to_string());
+    ops.push("[] 0 d");
     for fs in &families {
         let c = rgb(ctx, fs.family.color)?;
-        ops.push(format!("{c} RG"));
-        ops.push(format!("{} w", num(js::max(MIN_LINE_PT, fs.family.weight * PT_PER_MIL))));
+        let o = ops.start();
+        o.push_str(&c);
+        o.push_str(" RG");
+        let o = ops.start();
+        push_num(o, js::max(MIN_LINE_PT, fs.family.weight * PT_PER_MIL));
+        o.push_str(" w");
         for seg in &fs.segments {
             let (p, q) = (seg[0], seg[1]);
-            ops.push(format!("{} {} m", px(f, p.x), py(f, p.y)));
-            ops.push(format!("{} {} l", px(f, q.x), py(f, q.y)));
+            let o = ops.start();
+            push_xy(o, f, p.x, p.y);
+            o.push_str(" m");
+            let o = ops.start();
+            push_xy(o, f, q.x, q.y);
+            o.push_str(" l");
         }
-        ops.push("S".to_string());
+        ops.push("S");
     }
-    ops.push("Q".to_string());
+    ops.push("Q");
     Ok(ops)
 }
 
@@ -1049,7 +1096,7 @@ fn stitched(stops: &[(f64, String)]) -> Res<String> {
 
 /// gradientOps(item, g, ctx, f, alpha, index): a gradient fill as a PDF shading painted through the outline. None when
 /// the gradient has no stops or no length, and the flat colour is used.
-fn gradient_ops(item: &Item, g: &Geom, ctx: &mut Ctx, f: &Frame, alpha: f64, index: f64) -> Res<Option<Vec<String>>> {
+fn gradient_ops(item: &Item, g: &Geom, ctx: &mut Ctx, f: &Frame, alpha: f64, index: f64) -> Res<Option<Lines>> {
     let stops = ctx.gradients.get(&key(index)).cloned();
     let map = item.fill_map;
     let (Some(stops), Some(map)) = (stops, map) else {
@@ -1080,20 +1127,27 @@ fn gradient_ops(item: &Item, g: &Geom, ctx: &mut Ctx, f: &Frame, alpha: f64, ind
     );
     let name = format!("Sh{}", ctx.shadings.len() + 1);
     set_in(&mut ctx.shadings, name.clone(), dict);
-    let mut ops = vec!["q".to_string()];
-    ops.extend(clip_ops(&item.clip, f));
+    let mut ops = Lines::new();
+    ops.push("q");
+    clip_into(&mut ops, &item.clip, f);
     if alpha < 1.0 {
         let s = state_name(ctx, alpha, alpha);
-        ops.push(format!("/{s} gs"));
+        let o = ops.start();
+        o.push('/');
+        o.push_str(&s);
+        o.push_str(" gs");
     }
-    ops.extend(path_ops(g, f));
+    path_into(&mut ops, g, f);
     let holes: &[Geom] = item.holes.as_deref().unwrap_or(&[]);
     for h in holes {
-        ops.extend(path_ops(h, f));
+        path_into(&mut ops, h, f);
     }
-    ops.push(if !holes.is_empty() { "W* n".to_string() } else { "W n".to_string() });
-    ops.push(format!("/{name} sh"));
-    ops.push("Q".to_string());
+    ops.push(if !holes.is_empty() { "W* n" } else { "W n" });
+    let o = ops.start();
+    o.push('/');
+    o.push_str(&name);
+    o.push_str(" sh");
+    ops.push("Q");
     Ok(Some(ops))
 }
 
@@ -1186,8 +1240,7 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
         let o = l.start();
         o.push_str(&pen);
         o.push_str(" rg");
-        let text = text_ops(g, f, ctx, true)?;
-        l.extend(&text);
+        text_into(l, g, f, ctx, true)?;
         l.push("Q");
         return Ok(());
     }
@@ -1199,8 +1252,8 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
     let mut paint = if pen { "S" } else { "n" };
     let mut fill_alpha = 1.0;
     let mut fill_colour: Option<String> = None;
-    let mut under: Vec<String> = Vec::new();
-    let mut over: Vec<String> = Vec::new();
+    let mut under = Lines::new();
+    let mut over = Lines::new();
     if let Some(a) = a {
         if a.fill_pattern != 0.0 && !item.hole && fills_of(g) {
             fill_alpha = opacity(a.fill_opacity) * shade;
@@ -1290,7 +1343,7 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
         o.push_str(" RG");
     };
 
-    l.extend(&under);
+    l.append(&under);
     l.push("q");
     clip_into(l, &item.clip, f);
     state(l, ctx);
@@ -1320,7 +1373,7 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
         l.push(if stroke_later { "f" } else { paint });
     }
     l.push("Q");
-    l.extend(&over);
+    l.append(&over);
     if stroke_later {
         l.push("q");
         clip_into(l, &item.clip, f);
@@ -1334,8 +1387,7 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
         l.push("Q");
     }
     if let (Some(m), true) = (&item.markers, pen) {
-        let marks = marker_ops(m, &item.clip, f, ctx, &pen_colour, width, pen_alpha)?;
-        l.extend(&marks);
+        marker_into(l, m, &item.clip, f, ctx, &pen_colour, width, pen_alpha)?;
     }
     Ok(())
 }
@@ -1462,7 +1514,7 @@ fn sheet_page(page: (f64, f64), items: &[Item], ctx: &mut Ctx) -> Res<Page> {
     let height = mm(ph);
     let frame = Frame { k: PT_PER_MM, ox: width / 2.0, oy: height / 2.0 };
     let crop_clip = Clip { b: BBox { x0: -pw / 2.0, y0: -ph / 2.0, x1: pw / 2.0, y1: ph / 2.0 }, outline: None };
-    let crop = clip_ops(&Some(crop_clip), &frame).join("\n");
+    let crop = clip_text(&Some(crop_clip), &frame);
     reset_page(ctx);
     let body = draw_items(items, MM_PER_INCH, &frame, ctx)?;
     let content = format!("q\n{crop}\n{body}\nQ");
@@ -1477,7 +1529,7 @@ fn view_page(box_: &BBox, scale: f64, items: &[Item], ctx: &mut Ctx, paper: Opti
     let scale = if scale > 0.0 && scale.is_finite() { scale } else { 1.0 };
     let (width, height, frame) = layout(box_, scale, paper);
     reset_page(ctx);
-    let crop = clip_ops(&Some(Clip { b: *box_, outline: None }), &frame).join("\n");
+    let crop = clip_text(&Some(Clip { b: *box_, outline: None }), &frame);
     let body = draw_items(items, MM_PER_INCH * scale, &frame, ctx)?;
     let content = format!("q\n{crop}\n{body}\nQ");
     Ok(finish_page(width, height, content, ctx))
