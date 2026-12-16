@@ -1003,28 +1003,31 @@ interface Shape {
   /** how many of its objects this decode has made */
   uses: number;
   /** its compiled constructor; null until it is made, undefined when it can't be (a __proto__ key, or no eval) */
-  make: ((r: Reader) => Record<string, unknown>) | null | undefined;
+  make: ((v: () => unknown) => Record<string, unknown>) | null | undefined;
 }
 
 /**
- * The compiled constructors of the shapes decodes have met often, by their key lists (Shape.sig): an object literal of
- * the keys in order, each value read in turn, which V8 builds about eight times as fast as an object whose keys are set
- * one by one. Kept for later decodes, up to MAX_FACTORIES of them.
+ * The compiled constructors of the shapes decodes have met, by their key lists (Shape.sig): an object literal of the keys
+ * in order, each value read in turn. A literal is made from its own allocation site, so it needs no property transitions:
+ * an object made key by key builds a map for each key, and after a full GC those maps are gone (no live object holds them),
+ * so each key costs about a microsecond again on the next decode (2026-12-16, Node: the first decode after gc() took 3 to 4
+ * times as long as a warm one, most of it in such maps and in the megamorphic stores that key-by-key writes make). Kept for
+ * later decodes, up to MAX_FACTORIES of them.
  */
-const FACTORIES = new Map<string, ((r: Reader) => Record<string, unknown>) | undefined>();
+const FACTORIES = new Map<string, ((v: () => unknown) => Record<string, unknown>) | undefined>();
 const MAX_FACTORIES = 4096;
-/** A shape's objects a decode makes key by key before it compiles the shape's constructor. */
-const COMPILE_AFTER = 8;
+/** A shape's objects a decode makes key by key before it compiles the shape's constructor: the first one, so a shape is literal from its first object. */
+const COMPILE_AFTER = 1;
 /** False once a page's content policy has refused `new Function`: every object is then made key by key. */
 let canCompile = true;
 
 /** The constructor of a shape's objects, or undefined when it can't be made. */
-function factoryOf(keys: readonly string[]): ((r: Reader) => Record<string, unknown>) | undefined {
+function factoryOf(keys: readonly string[]): ((v: () => unknown) => Record<string, unknown>) | undefined {
   // an object literal's __proto__ sets its prototype: such an object is made key by key, its __proto__ its own
   if (!canCompile || keys.includes("__proto__")) return undefined;
   try {
-    // the reader's own value() (a method of one class, so the call is monomorphic), not a closure handed in
-    return new Function("r", `return {${keys.map((k) => `${JSON.stringify(k)}: r.value()`).join(", ")}};`) as (r: Reader) => Record<string, unknown>;
+    // the decoder's own value() passed in (one function for every shape, so its call is monomorphic)
+    return new Function("v", `return {${keys.map((k) => `${JSON.stringify(k)}: v()`).join(", ")}};`) as (v: () => unknown) => Record<string, unknown>;
   } catch {
     canCompile = false;
     return undefined;
@@ -1039,203 +1042,200 @@ const MAKE_U16 = (x: ArrayBuffer, o: number, n: number): unknown => new Uint16Ar
 const MAKE_U32 = (x: ArrayBuffer, o: number, n: number): unknown => new Uint32Array(x, o, n);
 const MAKE_I32 = (x: ArrayBuffer, o: number, n: number): unknown => new Int32Array(x, o, n);
 
-/**
- * One decode's reading: the bytes, the position, the keys and shapes read so far, and (with oneBuffer) the one buffer
- * the typed arrays are views into. Its methods are the decode's steps: a decode makes one Reader and no closure per value,
- * and a decode never starts another inside itself, so the state is the decode's own.
- */
-class Reader {
-  private readonly b: Uint8Array;
-  private readonly d: DataView;
-  private readonly oneBuffer: boolean;
-  private at = 0;
-  // the object keys read so far, by number: a key's later uses are its number with the top bit set (value.rs's header)
-  private readonly keys: string[] = [];
-  // the shapes read so far, by number (tags 18 and 19)
-  private readonly shapes: Shape[] = [];
-  // with oneBuffer, the typed arrays' buffer: made at the first typed array, as big as the bytes left (so it is the only one),
-  // each array 8-aligned in it
-  private shared: ArrayBuffer | null = null;
-  private sharedAt = 0;
+// ---- one decode's state ----
+// A decode keeps its state at module level, not in an object made per decode: a fresh object (a class instance with its
+// fields) needs its property maps again after each full GC, which is a microsecond a property. A decode is synchronous and
+// starts no other inside itself, so one state serves every decode; read() sets it and drops it again.
+const NO_BYTES = new Uint8Array(0);
+const NO_VIEW = new DataView(new ArrayBuffer(0));
+const NO_KEYS: string[] = [];
+const NO_SHAPES: Shape[] = [];
+// the bytes, their view, the position, and (with oneBuffer) the one buffer the typed arrays are views into, made at the
+// first typed array, as big as the bytes left (so it is the only one), each array 8-aligned in it
+let rB: Uint8Array = NO_BYTES;
+let rD: DataView = NO_VIEW;
+let rAt = 0;
+let rOne = false;
+let rShared: ArrayBuffer | null = null;
+let rSharedAt = 0;
+// the object keys read so far, by number: a key's later uses are its number with the top bit set (value.rs's header)
+let rKeys: string[] = NO_KEYS;
+// the shapes read so far, by number (tags 18 and 19)
+let rShapes: Shape[] = NO_SHAPES;
 
-  constructor(b: Uint8Array, oneBuffer: boolean) {
-    this.b = b;
-    this.d = new DataView(b.buffer, b.byteOffset, b.byteLength);
-    this.oneBuffer = oneBuffer;
+function rU32(): number {
+  const n = rD.getUint32(rAt, true);
+  rAt += 4;
+  return n;
+}
+
+function rStr(): string {
+  const n = rU32();
+  const s = textOf(rB, rAt, n);
+  rAt += n;
+  return s;
+}
+
+function rCopy(bytes: number): ArrayBuffer {
+  const b = rB;
+  const out = b.buffer.slice(b.byteOffset + rAt, b.byteOffset + rAt + bytes) as ArrayBuffer;
+  rAt += bytes;
+  return out;
+}
+
+/** A typed array of `n` items of `w` bytes: its own buffer, a copy of its bytes; or with oneBuffer a view into the shared one. */
+function rTyped(n: number, w: number, make: (buffer: ArrayBuffer, offset: number, length: number) => unknown): unknown {
+  const bytes = n * w;
+  if (!rOne) return make(rCopy(bytes), 0, n);
+  const b = rB;
+  rSharedAt = (rSharedAt + 7) & ~7;
+  if (rShared === null || rSharedAt + bytes > rShared.byteLength) {
+    // (only when a buffer is too small for what is left, which can't happen: every array is in the bytes left)
+    rShared = new ArrayBuffer(b.length - rAt + 8);
+    rSharedAt = 0;
   }
+  if (rAt + bytes > b.length) throw new Error("a typed array past the end of the bytes");
+  new Uint8Array(rShared, rSharedAt, bytes).set(b.subarray(rAt, rAt + bytes));
+  rAt += bytes;
+  const out = make(rShared, rSharedAt, n);
+  rSharedAt += bytes;
+  return out;
+}
 
-  private u32(): number {
-    const n = this.d.getUint32(this.at, true);
-    this.at += 4;
-    return n;
+function rKey(): string {
+  const len = rU32();
+  if (len >= 0x80000000) {
+    const known = rKeys[len - 0x80000000];
+    if (known === undefined) throw new Error("a key number with no key");
+    return known;
   }
+  const k = textOf(rB, rAt, len);
+  rAt += len;
+  rKeys.push(k);
+  return k;
+}
 
-  private str(): string {
-    const n = this.u32();
-    const s = textOf(this.b, this.at, n);
-    this.at += n;
-    return s;
+/** an object of a shape: by its constructor once the shape has one, else key by key (tag 7's way) */
+function rShaped(shape: Shape): Record<string, unknown> {
+  if (shape.make) return shape.make(rValue);
+  if (shape.make === null && ++shape.uses >= COMPILE_AFTER) {
+    shape.make = factoryOf(shape.keys);
+    if (FACTORIES.size < MAX_FACTORIES) FACTORIES.set(shape.sig, shape.make);
+    if (shape.make) return shape.make(rValue);
   }
-
-  private copy(bytes: number): ArrayBuffer {
-    const b = this.b;
-    const out = b.buffer.slice(b.byteOffset + this.at, b.byteOffset + this.at + bytes) as ArrayBuffer;
-    this.at += bytes;
-    return out;
+  const o: Record<string, unknown> = {};
+  for (const k of shape.keys) {
+    if (k === "__proto__") Object.defineProperty(o, k, { value: rValue(), enumerable: true, writable: true, configurable: true });
+    else o[k] = rValue();
   }
+  return o;
+}
 
-  /** A typed array of `n` items of `w` bytes: its own buffer, a copy of its bytes; or with oneBuffer a view into `shared`. */
-  private typed(n: number, w: number, make: (buffer: ArrayBuffer, offset: number, length: number) => unknown): unknown {
-    const bytes = n * w;
-    if (!this.oneBuffer) return make(this.copy(bytes), 0, n);
-    const b = this.b;
-    this.sharedAt = (this.sharedAt + 7) & ~7;
-    if (this.shared === null || this.sharedAt + bytes > this.shared.byteLength) {
-      // (only when a buffer is too small for what is left, which can't happen: every array is in the bytes left)
-      this.shared = new ArrayBuffer(b.length - this.at + 8);
-      this.sharedAt = 0;
+function rValue(): unknown {
+  const b = rB;
+  const d = rD;
+  const tag = b[rAt++];
+  switch (tag) {
+    case 0:
+      return undefined;
+    case 1:
+      return null;
+    case 2:
+      return false;
+    case 3:
+      return true;
+    case 4: {
+      const n = d.getFloat64(rAt, true);
+      rAt += 8;
+      return n;
     }
-    if (this.at + bytes > b.length) throw new Error("a typed array past the end of the bytes");
-    new Uint8Array(this.shared, this.sharedAt, bytes).set(b.subarray(this.at, this.at + bytes));
-    this.at += bytes;
-    const out = make(this.shared, this.sharedAt, n);
-    this.sharedAt += bytes;
-    return out;
-  }
-
-  private key(): string {
-    const len = this.u32();
-    if (len >= 0x80000000) {
-      const known = this.keys[len - 0x80000000];
-      if (known === undefined) throw new Error("a key number with no key");
-      return known;
+    case 5:
+      return rStr();
+    case 6: {
+      const n = rU32();
+      const a = new Array<unknown>(n);
+      for (let i = 0; i < n; i++) a[i] = rValue();
+      return a;
     }
-    const k = textOf(this.b, this.at, len);
-    this.at += len;
-    this.keys.push(k);
-    return k;
-  }
-
-  /** an object of a shape: by its constructor once the shape is common, else key by key as tag 7 makes one */
-  private shaped(shape: Shape): Record<string, unknown> {
-    if (shape.make) return shape.make(this);
-    if (shape.make === null && ++shape.uses >= COMPILE_AFTER) {
-      shape.make = factoryOf(shape.keys);
-      if (FACTORIES.size < MAX_FACTORIES) FACTORIES.set(shape.sig, shape.make);
-      if (shape.make) return shape.make(this);
+    case 7: {
+      const n = rU32();
+      const o: Record<string, unknown> = {};
+      for (let i = 0; i < n; i++) {
+        const k = rKey();
+        // a key named __proto__ is the object's own, as in a record made with Object.create(null)
+        if (k === "__proto__") Object.defineProperty(o, k, { value: rValue(), enumerable: true, writable: true, configurable: true });
+        else o[k] = rValue();
+      }
+      return o;
     }
-    const o: Record<string, unknown> = {};
-    for (const k of shape.keys) {
-      if (k === "__proto__") Object.defineProperty(o, k, { value: this.value(), enumerable: true, writable: true, configurable: true });
-      else o[k] = this.value();
+    case 18: {
+      const n = rU32();
+      const ks = new Array<string>(n);
+      for (let i = 0; i < n; i++) ks[i] = rKey();
+      const sig = JSON.stringify(ks);
+      const shape: Shape = { keys: ks, sig, uses: 0, make: FACTORIES.has(sig) ? FACTORIES.get(sig) : null };
+      rShapes.push(shape);
+      return rShaped(shape);
     }
-    return o;
-  }
-
-  value(): unknown {
-    const b = this.b;
-    const d = this.d;
-    const tag = b[this.at++];
-    switch (tag) {
-      case 0:
-        return undefined;
-      case 1:
-        return null;
-      case 2:
-        return false;
-      case 3:
-        return true;
-      case 4: {
-        const n = d.getFloat64(this.at, true);
-        this.at += 8;
-        return n;
-      }
-      case 5:
-        return this.str();
-      case 6: {
-        const n = this.u32();
-        const a = new Array<unknown>(n);
-        for (let i = 0; i < n; i++) a[i] = this.value();
-        return a;
-      }
-      case 7: {
-        const n = this.u32();
-        const o: Record<string, unknown> = {};
-        for (let i = 0; i < n; i++) {
-          const k = this.key();
-          // a key named __proto__ is the object's own, as in a record made with Object.create(null)
-          if (k === "__proto__") Object.defineProperty(o, k, { value: this.value(), enumerable: true, writable: true, configurable: true });
-          else o[k] = this.value();
-        }
-        return o;
-      }
-      case 18: {
-        const n = this.u32();
-        const ks = new Array<string>(n);
-        for (let i = 0; i < n; i++) ks[i] = this.key();
-        const sig = JSON.stringify(ks);
-        const shape: Shape = { keys: ks, sig, uses: 0, make: FACTORIES.has(sig) ? FACTORIES.get(sig) : null };
-        this.shapes.push(shape);
-        return this.shaped(shape);
-      }
-      case 19: {
-        const shape = this.shapes[this.u32()];
-        if (shape === undefined) throw new Error("a shape number with no shape");
-        return this.shaped(shape);
-      }
-      case 8:
-        return this.typed(this.u32(), 1, MAKE_U8);
-      case 9: {
-        const n = this.u32();
-        const a = new Array<number>(n);
-        for (let i = 0; i < n; i++) a[i] = d.getFloat64(this.at + 8 * i, true);
-        this.at += 8 * n;
-        return a;
-      }
-      case 10:
-        return this.typed(this.u32(), 4, MAKE_F32);
-      case 11:
-        return this.typed(this.u32(), 8, MAKE_F64);
-      case 12:
-        return this.typed(this.u32(), 2, MAKE_U16);
-      case 13:
-        return this.typed(this.u32(), 4, MAKE_U32);
-      case 14:
-        return this.typed(this.u32(), 4, MAKE_I32);
-      case 15: {
-        const n = this.u32();
-        const m = new Map<unknown, unknown>();
-        for (let i = 0; i < n; i++) {
-          const k = this.value();
-          m.set(k, this.value());
-        }
-        return m;
-      }
-      case 16: {
-        const n = this.u32();
-        let s = "";
-        for (let i = 0; i < n; i += 4096) {
-          const units: number[] = [];
-          for (let j = i; j < Math.min(n, i + 4096); j++) units.push(d.getUint16(this.at + 2 * j, true));
-          s += String.fromCharCode(...units);
-        }
-        this.at += 2 * n;
-        return s;
-      }
-      case 17: {
-        const n = d.getInt32(this.at, true);
-        this.at += 4;
-        return n;
-      }
-      default:
-        throw new Error(`a value with tag ${tag}, which is not one`);
+    case 19: {
+      const shape = rShapes[rU32()];
+      if (shape === undefined) throw new Error("a shape number with no shape");
+      // the constructor called here, not through rShaped: a level of a deep nest then takes two frames, not three
+      if (shape.make) return shape.make(rValue);
+      return rShaped(shape);
     }
+    case 8:
+      return rTyped(rU32(), 1, MAKE_U8);
+    case 9: {
+      const n = rU32();
+      const a = new Array<number>(n);
+      for (let i = 0; i < n; i++) a[i] = d.getFloat64(rAt + 8 * i, true);
+      rAt += 8 * n;
+      return a;
+    }
+    case 10:
+      return rTyped(rU32(), 4, MAKE_F32);
+    case 11:
+      return rTyped(rU32(), 8, MAKE_F64);
+    case 12:
+      return rTyped(rU32(), 2, MAKE_U16);
+    case 13:
+      return rTyped(rU32(), 4, MAKE_U32);
+    case 14:
+      return rTyped(rU32(), 4, MAKE_I32);
+    case 15: {
+      const n = rU32();
+      const m = new Map<unknown, unknown>();
+      for (let i = 0; i < n; i++) {
+        const k = rValue();
+        m.set(k, rValue());
+      }
+      return m;
+    }
+    case 16: {
+      const n = rU32();
+      let s = "";
+      for (let i = 0; i < n; i += 4096) {
+        const units: number[] = [];
+        for (let j = i; j < Math.min(n, i + 4096); j++) units.push(d.getUint16(rAt + 2 * j, true));
+        s += String.fromCharCode(...units);
+      }
+      rAt += 2 * n;
+      return s;
+    }
+    case 17: {
+      const n = d.getInt32(rAt, true);
+      rAt += 4;
+      return n;
+    }
+    default:
+      throw new Error(`a value with tag ${tag}, which is not one`);
   }
 }
 
 function read(b: Uint8Array, oneBuffer: boolean): unknown {
-  // a lone number or string, the commonest answers, is read without a Reader (its keys, shapes and closure), as the
-  // Reader reads it; only when the bytes are exactly that value's, so anything else goes to the Reader as before
+  // a lone number or string, the commonest answers, is read without the decoder (its keys, shapes and closure), as the
+  // decoder reads it; only when the bytes are exactly that value's, so anything else goes to the decoder as before
   const tag = b[0];
   if (tag === 4 && b.length === 9) return new DataView(b.buffer, b.byteOffset, 9).getFloat64(1, true);
   if (tag === 17 && b.length === 5) return new DataView(b.buffer, b.byteOffset, 5).getInt32(1, true);
@@ -1243,7 +1243,24 @@ function read(b: Uint8Array, oneBuffer: boolean): unknown {
     const n = b[1]! + b[2]! * 0x100 + b[3]! * 0x10000 + b[4]! * 0x1000000;
     if (b.length === 5 + n) return textOf(b, 5, n);
   }
-  return new Reader(b, oneBuffer).value();
+  rB = b;
+  rD = new DataView(b.buffer, b.byteOffset, b.byteLength);
+  rAt = 0;
+  rOne = oneBuffer;
+  rShared = null;
+  rSharedAt = 0;
+  rKeys = [];
+  rShapes = [];
+  try {
+    return rValue();
+  } finally {
+    // the answer's bytes are let go of here, whatever the decode did
+    rB = NO_BYTES;
+    rD = NO_VIEW;
+    rShared = null;
+    rKeys = NO_KEYS;
+    rShapes = NO_SHAPES;
+  }
 }
 
 /** How decodeValue makes what it reads. */
