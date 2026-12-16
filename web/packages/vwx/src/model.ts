@@ -758,8 +758,16 @@ const LIGHTS3D_OP = 1128;
  * Modeling, 75 records, and BeamAngles, 87) the call's own cost is more than the TypeScript walk: textureUses 1.15 µs
  * against 0.96 µs warm... measured on the held copy 2026-12-15 (RUST-COVERAGE.md). A drawing's first read is the TypeScript's there. */
 const HELD_READS_MIN_RECORDS = 256;
-/** resources() goes to the module from this many records: the module's fixed cost per call is more than the walk below it. */
-const RESOURCES_HELD_MIN_RECORDS = 1024;
+/** resources() goes to the module from this many records. The module's fixed cost per call (about 2 µs for the call and the
+ * held read, and about 1 µs per resource to build and decode each answer object, the TypeScript's own cost per resource) is
+ * paid in full on the module's path, while the TypeScript's walk costs about 12 ns a record. Measured 2026-12-16 in fresh
+ * Node processes, TypeScript against the module path: 284 records and 1 resource 3.4 against 5.0 µs; 718 and 16 resources
+ * 14.4 against 26.6; 914 and 16, 15.8 against 26.4; bedlam-v2 (18,240 records, 319 resources) 438 against 465; 26,345
+ * records and 45 resources 287 against 70; 35,142 and 147, 473 against 205; 147,423 and 116, 1,759 against 1,079. */
+const RESOURCES_HELD_MIN_RECORDS = 2048;
+/** formatDef goes to the module from this many records (its table is what the TypeScript builds on the first call):
+ * 284 records 1.9 µs against the module's 5.1, 526 records 42 against 11 (fresh Node processes, 2026-12-16). */
+const FORMAT_DEF_HELD_MIN_RECORDS = 512;
 const VIEWPORTS_OP = 1100;
 const VIEWPORT_STYLES_OP = 1101;
 /** model_gather.rs's holdsParts (1108): whether any record of a held drawing holds a part still in its file. */
@@ -3360,7 +3368,7 @@ export class Model implements VwxDocument {
     // kept; without the copy the whole table is read here, as before
     const kept = this.formatDefKept.get(index);
     if (kept !== undefined) return kept;
-    const held = this.dataList.length >= HELD_READS_MIN_RECORDS ? (this.heldFirst(FORMAT_DEF_OP, (id) => [id, index]) as FormatDef[] | null) : null;
+    const held = this.dataList.length >= FORMAT_DEF_HELD_MIN_RECORDS ? (this.heldFirst(FORMAT_DEF_OP, (id) => [id, index]) as FormatDef[] | null) : null;
     if (held) {
       const def = held[0] ?? null;
       this.formatDefKept.set(index, def);
