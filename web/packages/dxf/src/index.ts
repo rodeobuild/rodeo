@@ -55,7 +55,7 @@ export const WASM_WARM_MIN_ENTITY_BYTES = 4 * 1024;
 const WARM_DXF_BYTES: Uint8Array = new TextEncoder().encode(WARM_DXF);
 wasm.warmWith(
   () => [
-    [7, [WARM_DXF_BYTES, new Map(), []]],
+    [150, WARM_DXF_BYTES],
     [7, [WARM_DXF, new Map(), []]],
   ],
   () => {
@@ -77,7 +77,9 @@ export function parseDxf(text: string | Iterable<string> | Uint8Array, xrefs: Re
     if (files) {
       let size = entitySectionSize(text);
       for (const [, , data] of files) size += entitySectionSize(data);
-      if (size >= (wasm.warm(7) ? WASM_WARM_MIN_ENTITY_BYTES : WASM_MIN_ENTITY_BYTES)) {
+      // a file's bytes alone with no images or xref files go to operation 150 (parseDxfWasm): its own code is compiled
+      const op = flatOp(text, images, files);
+      if (size >= (wasm.warm(op) ? WASM_WARM_MIN_ENTITY_BYTES : WASM_MIN_ENTITY_BYTES)) {
         const d = parseDxfWasm(text, xrefs, images);
         if (d !== NO_WASM) return d;
       }
@@ -117,6 +119,14 @@ function indexOfAscii(bytes: Uint8Array, s: string, from: number): number {
 }
 
 /**
+ * The operation a flat read runs: 150 for a file's bytes alone (no images, no xref files: the input is not wrapped), else 7
+ * (operation 7 takes [text or bytes, images, xref files]). Both give the same drawing.
+ */
+function flatOp(text: string | Iterable<string> | Uint8Array, images: ReadonlyMap<string, Uint8Array>, files: readonly unknown[]): 7 | 150 {
+  return text instanceof Uint8Array && images.size === 0 && files.length === 0 ? 150 : 7;
+}
+
+/**
  * parseDxf's drawing from dxf.wasm's flat operation (7; xref files as xrefFilesOf gives them, else NO_WASM), when the module
  * is in use: the module reads the file and each xref file again, and sends the entities flat (flat.rs), which dxfFlat.ts
  * makes into the DxfEntity objects. The same drawing as read.ts's, to the bit (dxfWalkWasm.check.ts).
@@ -124,7 +134,7 @@ function indexOfAscii(bytes: Uint8Array, s: string, from: number): number {
 export function parseDxfWasm(text: string | Iterable<string> | Uint8Array, xrefs: ReadonlyMap<string, XrefSource> = new Map(), images: ReadonlyMap<string, Uint8Array> = new Map()): DxfDrawing | typeof NO_WASM {
   const files = typeof text === "string" || text instanceof Uint8Array ? xrefFilesOf(xrefs, ["dxf"]) : null;
   if (!files) return NO_WASM;
-  const d = wasm.call(7, [text, images, files]);
+  const d = flatOp(text, images, files) === 150 ? wasm.call(150, text) : wasm.call(7, [text, images, files]);
   return d === NO_WASM ? NO_WASM : drawingFromWasm(d);
 }
 
