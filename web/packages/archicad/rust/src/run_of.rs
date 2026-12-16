@@ -130,14 +130,12 @@ pub struct RunOf<'l, 'a> {
     lib: Option<&'l Library<'a>>,
     runs: HashMap<Units, Option<Rc<PartRun>>>,
     random: HashSet<Units>,
-    /// whether a run has gone through the library (runOfMaker's libraryMade: true once any call has run with one)
-    made: bool,
 }
 
 impl<'l, 'a> RunOf<'l, 'a> {
     /// `lib` is None where the file has no library (runOf then gives null for every part).
     pub fn new(lib: Option<&'l Library<'a>>) -> RunOf<'l, 'a> {
-        RunOf { lib, runs: HashMap::new(), random: HashSet::new(), made: false }
+        RunOf { lib, runs: HashMap::new(), random: HashSet::new() }
     }
 
     /// Whether the file has a library (`lib`). Without one every run is null, so a caller need not build a part's key or
@@ -146,15 +144,9 @@ impl<'l, 'a> RunOf<'l, 'a> {
         self.lib.is_some()
     }
 
-    /// runOf.libraryMade(): true once a run has been asked of the library (the file has one and a call got past its cache).
-    pub fn library_made(&self) -> bool {
-        self.made
-    }
-
     /// runOf(part, key): Ok(None) for null; Err where the run must be made in the TypeScript (the module's hand-over).
     pub fn run_of(&mut self, part: &crate::gdl_host::PartIn, key: Option<Units>) -> Result<Option<Rc<PartRun>>, Hand> {
         let Some(lib) = self.lib else { return Ok(None) };
-        self.made = true;
         let mut key = key;
         if let Some(k) = &key {
             if self.random.contains(k) {

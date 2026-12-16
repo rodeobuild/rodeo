@@ -13,8 +13,8 @@ use crate::construction_openings::{construction_value, read_construction};
 use crate::objects::{objects_in_file, wanted_of as objects_wanted_of, Objects};
 use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
-use crate::building_frame::{beams_columns_stage, curtain_walls_stage, frame_stages, stairs_railings_stage};
-use crate::building_doors::{objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
+use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
+use crate::building_doors::{databases_of, drafting_for_openings, objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
 use crate::libparts_read::read_lib_parts_value;
 use crate::structure_read::read_structure;
 
@@ -794,11 +794,9 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, wh
     if stop == 7 {
         return Ok(Value::Num((stage.walls.len() + objects_out.len() + stage.hosts.len()) as f64));
     }
-    // a hotlinked module's openings (their database) read the module's drafting: the TypeScript reads such a file
-    if arr(construction.get("openings")).iter().any(|op| truthy(op.get("database"))) {
-        return Err(rodeo_format::wasm::to_typescript("openings in a hotlinked module"));
-    }
-    let mut after = stages_after_walls(&mut setup, &construction, &[], &mut stage.walls, &stage.hosts, &mut objects_out)?;
+    // a hotlinked module's openings are left out, by the databases the drafting read gives (archicadOpenings)
+    let pre_drafting = drafting_for_openings(&objects, &construction);
+    let mut after = stages_after_walls(&mut setup, &construction, &databases_of(pre_drafting.as_ref()), &mut stage.walls, &stage.hosts, &mut objects_out)?;
     if stop == 17 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
@@ -807,13 +805,15 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, wh
     if stop == 18 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
+    // the frame stages read the structure as readArchicad post-processes it (flights, walks, railing nodes, attached nodes)
+    let frame_structure = crate::host_read::frame_structure_of(setup_input.get("attributes"), &construction, &structure, &lib_parts);
     // frame_stages, its two stages apart (the beams and columns, then the stairs and railings): the same calls in the same order
     let profiles = setup_input.get("attributes").get("profiles");
-    beams_columns_stage(&mut setup, &structure, profiles, &mut objects_out, &mut after.drawing)?;
+    beams_columns_stage(&mut setup, &frame_structure, profiles, &mut objects_out, &mut after.drawing)?;
     if stop == 19 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
-    let stairs_drawn = stairs_railings_stage(&mut setup, &structure, &mut after.drawing)?;
+    let stairs_drawn = stairs_railings_stage(&mut setup, &frame_structure, &mut after.drawing)?;
     if stop == 8 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
@@ -828,7 +828,7 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, wh
         &objects,
         ObjectsInput { attributes, construction, structure, lib_parts, made: None },
         &stage,
-        ObjectsFlags { skylights: true, placed: true, tail: true },
+        ObjectsFlags { skylights: true, placed: true, tail: true, drafting: pre_drafting },
         stairs_drawn,
         &mut objects_out,
         &mut after.drawing,
@@ -928,11 +928,6 @@ fn library_has_pictures(objects: &Objects, attributes: &Value) -> Result<bool, S
     Ok(false)
 }
 
-/// The same from the library parts already read (read_lib_parts_value's values, before any post-processing).
-pub(crate) fn own_panel_guids_of(lp: &Value) -> Vec<Value> {
-    arr(lp.get("objects")).iter().filter(|o| o.get("owner").get("kind").as_str() == Some("curtain wall panel")).map(|o| o.get("owner").get("guid").clone()).collect()
-}
-
 /// The chain probe (operation 470): the walls stage and every stage after it (slabs, openings, roofs, meshes, morphs), on the
 /// setup's input (attributes, penColours, classifications, properties) and the construction read's values (`construction`:
 /// walls, slabs, roofs, meshes, morphs, openings), with the drafting's databases (a Map) for the openings' hotlinked modules.
@@ -957,7 +952,7 @@ pub fn chain_probe(input: &Value) -> Result<Value, String> {
     // the frame stages on the structure the input sends (the file path reads it itself), when it sends one
     if !matches!(input.get("structure"), Value::Undefined) {
         frame_stages(&mut setup, input.get("structure"), setup_input.get("attributes").get("profiles"), &mut objects, &mut after.drawing)?;
-        curtain_walls_stage(&mut setup, input.get("structure"), arr(input.get("ownPanels")), &mut objects)?;
+        curtain_walls_probe(&mut setup, input.get("structure"), arr(input.get("ownPanels")), &mut objects)?;
     }
     Ok(walls_answer(&setup, stage, objects, Some(after)))
 }

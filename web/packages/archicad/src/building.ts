@@ -1136,8 +1136,8 @@ export function archicadCurtainWalls(
 
 /** A placed part's run (archicadObjects' cache of each part's run by key; null when the part has none). */
 export type RunOf = ((part: Placeable, key: string | null | (() => string | null)) => PartRun | null) & {
-  /** Whether the TypeScript library has been built yet (by an earlier run): the stair and railing parts ask it. */
-  libraryMade(): boolean;
+  /** Whether the project has a library (`r.library`): the stair and railing parts ask it, whether or not a run has built the TypeScript's copy yet. */
+  hasLibrary(): boolean;
 };
 /** The GDL parameter sets a placed part's properties are read into (archicadObjects' gdlSet). */
 type GdlSetOf = (name: string | undefined, params: readonly GdlParam[]) => PropertySets;
@@ -1276,7 +1276,7 @@ export function runOfMaker(r: ArchicadRead, routed: Map<Placeable, PartRun | nul
     else if (key !== null) runs.set(key, run);
     return run;
   };
-  return Object.assign(fn, { libraryMade: (): boolean => !!lib });
+  return Object.assign(fn, { hasLibrary: (): boolean => !!r.library });
 }
 
 /**
@@ -1443,7 +1443,7 @@ export function archicadPlacedObjects(
     if (o.owner) {
       // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it;
       // its stair or railing draws the plan
-      if (/stair|rail|tread|riser|stringer|post|panel|baluster|curtain/i.test(o.owner.kind) && runOf.libraryMade() && !onUprightSegment(r, o)) {
+      if (/stair|rail|tread|riser|stringer|post|panel|baluster|curtain/i.test(o.owner.kind) && runOf.hasLibrary() && !onUprightSegment(r, o)) {
         // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
         // (Water Educational Center's first-floor railings, Jooste House's lower-ground ones)
         const ownRailing = railingOfPart.get(o.owner.guid);

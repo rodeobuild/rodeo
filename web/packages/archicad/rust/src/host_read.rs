@@ -44,15 +44,23 @@ pub fn arch_read<'a>(objects: &Objects<'a>) -> R<ArchRead<'a>> {
     arch_read_of(objects, attributes, construction, structure_raw, lp)
 }
 
+/// The structure and the library parts as readArchicad's post-processing gives them (read.ts's decodeArchicad, in its order):
+/// the parts' railing and opening fixes, then the structure's flights, walks, railing nodes and attached nodes. The frame
+/// stages (beams, stairs, railings) and the objects read the same values.
+pub fn post_structure(attributes: &Tree, construction: &Tree, structure_raw: &Tree, lp: Tree) -> (Tree, Tree) {
+    let lp = railing_parts_on_their_line(lp);
+    let lp = openings_above_their_story(lp, construction, attributes);
+    let placed = place_attached_nodes(structure_raw, construction.get("slabs"), construction.get("walls"));
+    let parts = lp.get("objects");
+    let structure = with_railing_node_points(&with_walk_steps(&with_flight_steps(&placed, parts), parts), parts);
+    (structure, lp)
+}
+
 /// The same read from the attributes, construction, structure (as read_structure gives it, before the post-processing) and
 /// the library parts (as read_lib_parts_value gives them, before the post-processing) that a caller has already read from
 /// `objects`, so the file's read is made once (operation 338 takes its chain's values).
 pub fn arch_read_of<'a>(objects: &Objects<'a>, attributes: Tree, construction: Tree, structure_raw: Tree, lp: Tree) -> R<ArchRead<'a>> {
-    let lp = railing_parts_on_their_line(lp);
-    let lp = openings_above_their_story(lp, &construction, &attributes);
-    let placed = place_attached_nodes(&structure_raw, construction.get("slabs"), construction.get("walls"));
-    let parts = lp.get("objects");
-    let structure = with_railing_node_points(&with_walk_steps(&with_flight_steps(&placed, parts), parts), parts);
+    let (structure, lp) = post_structure(&attributes, &construction, &structure_raw, lp);
     let library = if objects.get(CLS_CONTENT).is_empty() { None } else { Some(read_library_files(objects).0) };
     let model_view_options = read_model_view_options_value(objects)?;
     Ok(ArchRead { attributes, construction, libparts: lp, structure, model_view_options, library })
@@ -70,15 +78,34 @@ fn text_key(v: &Tree) -> Option<String> {
     }
 }
 
+/// Whether a library part is one railingPartsOnTheirLine sets at zero (its owner a railing, post, panel, baluster, connection or
+/// finish, not a curtain wall or stair, and standing above or below zero).
+fn railing_part_stale(o: &Tree) -> bool {
+    let Some(kind) = o.get("owner").get("kind").as_str() else { return false };
+    let words = ["rail", "post", "panel", "baluster", "connection", "finish"];
+    let z = o.get("position").get("z").as_f64();
+    words.iter().any(|w| kind.contains(w)) && !kind.contains("curtain") && !kind.contains("stair") && matches!(z, Some(z) if z != 0.0 && !z.is_nan())
+}
+
+/// Whether post_structure's fix-ups would change the library parts (the same tests as their own early returns): when not, the
+/// frame stages can read the parts as they are, with no copy.
+fn lib_parts_need_fixes(lp: &Tree) -> bool {
+    arr(lp.get("objects")).iter().any(railing_part_stale) || arr(lp.get("doors")).iter().chain(arr(lp.get("windows"))).any(|o| o.get("sillFrom").as_str() == Some("wall"))
+}
+
+/// The structure the frame stages (beams, stairs, railings) read: post_structure's structure, from the library parts as they are
+/// (borrowed; copied only where a fix-up changes them). The callers that need the parts after the frame stages keep their own.
+pub fn frame_structure_of(attributes: &Tree, construction: &Tree, structure_raw: &Tree, lp: &Tree) -> Tree {
+    let placed = place_attached_nodes(structure_raw, construction.get("slabs"), construction.get("walls"));
+    let fixed = if lib_parts_need_fixes(lp) { Some(openings_above_their_story(railing_parts_on_their_line(lp.clone()), construction, attributes)) } else { None };
+    let parts = fixed.as_ref().unwrap_or(lp).get("objects");
+    with_railing_node_points(&with_walk_steps(&with_flight_steps(&placed, parts), parts), parts)
+}
+
 /// readArchicad's railingPartsOnTheirLine (read.ts): a railing's part whose owner is a railing, post, panel, baluster,
 /// connection or finish (not a curtain wall or stair) and that stands above zero is set at zero.
 pub fn railing_parts_on_their_line(lp: Tree) -> Tree {
-    let stale = |o: &Tree| -> bool {
-        let Some(kind) = o.get("owner").get("kind").as_str() else { return false };
-        let words = ["rail", "post", "panel", "baluster", "connection", "finish"];
-        let z = o.get("position").get("z").as_f64();
-        words.iter().any(|w| kind.contains(w)) && !kind.contains("curtain") && !kind.contains("stair") && matches!(z, Some(z) if z != 0.0 && !z.is_nan())
-    };
+    let stale = railing_part_stale;
     if !arr(lp.get("objects")).iter().any(stale) {
         return lp;
     }
@@ -464,5 +491,11 @@ pub fn probe(input: &Tree) -> R<Tree> {
     let gathered = objects_in_file(file, wanted.as_ref())?;
     let objects = Objects::from_gathered(&gathered);
     let arch = arch_read(&objects)?;
+    if truthy(input.get("railings")) {
+        return Ok(arch.structure.get("railings").clone());
+    }
+    if truthy(input.get("stairs")) {
+        return Ok(arch.structure.get("stairs").clone());
+    }
     Ok(part_runs(&arch))
 }
