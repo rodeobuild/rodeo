@@ -11,7 +11,7 @@
 use crate::text::Placed;
 use crate::walk::entity_value;
 use crate::xclip::DxfShape;
-use rodeo_format::{Obj, Value};
+use rodeo_format::{Key, Obj, Value};
 use std::collections::HashMap;
 
 /// The `shapes` code of an entity sent whole in `extras`.
@@ -303,27 +303,29 @@ pub fn entities_flat(ents: Vec<Placed<Value>>) -> Value {
         flags.push(f);
     }
 
-    Obj::new()
-        .set("count", n)
-        .set("types", Value::Arr(types.list.into_iter().map(Value::Str).collect()))
-        .set("typeIdx", Value::U32s(type_idx))
-        .set("shapes", Value::Bytes(shape_codes))
-        .set("layers", Value::Arr(layers.list.into_iter().map(Value::Str).collect()))
-        .set("layerIdx", Value::U32s(layer_idx))
-        .set("flags", Value::Bytes(flags))
-        .set("color", Value::F64s(color))
-        .set("index", Value::F64s(index))
-        .set("weight", Value::F64s(weight))
-        .set("opacity", Value::F64s(opacity))
-        .set("counts", Value::U32s(counts))
-        .set("ringSizes", Value::U32s(ring_sizes))
-        .set("xy", Value::F64s(xy))
-        .set("nums", Value::F64s(nums))
-        .set("texts", Value::Arr(texts))
-        .set("fonts", Value::Arr(fonts))
-        .set("handles", Value::Arr(handles))
-        .set("extras", Value::Arr(extras))
-        .set("gradientAt", Value::U32s(gradient_at))
-        .set("gradients", Value::Arr(gradients))
-        .into()
+    // The keys are distinct and in this order, so the object is built as its pairs (no key search per put).
+    Obj(vec![
+        (Key::Static("count"), n.into()),
+        (Key::Static("types"), Value::Arr(types.list.into_iter().map(Value::Str).collect())),
+        (Key::Static("typeIdx"), Value::U32s(type_idx)),
+        (Key::Static("shapes"), Value::Bytes(shape_codes)),
+        (Key::Static("layers"), Value::Arr(layers.list.into_iter().map(Value::Str).collect())),
+        (Key::Static("layerIdx"), Value::U32s(layer_idx)),
+        (Key::Static("flags"), Value::Bytes(flags)),
+        (Key::Static("color"), Value::F64s(color)),
+        (Key::Static("index"), Value::F64s(index)),
+        (Key::Static("weight"), Value::F64s(weight)),
+        (Key::Static("opacity"), Value::F64s(opacity)),
+        (Key::Static("counts"), Value::U32s(counts)),
+        (Key::Static("ringSizes"), Value::U32s(ring_sizes)),
+        (Key::Static("xy"), Value::F64s(xy)),
+        (Key::Static("nums"), Value::F64s(nums)),
+        (Key::Static("texts"), Value::Arr(texts)),
+        (Key::Static("fonts"), Value::Arr(fonts)),
+        (Key::Static("handles"), Value::Arr(handles)),
+        (Key::Static("extras"), Value::Arr(extras)),
+        (Key::Static("gradientAt"), Value::U32s(gradient_at)),
+        (Key::Static("gradients"), Value::Arr(gradients)),
+    ])
+    .into()
 }

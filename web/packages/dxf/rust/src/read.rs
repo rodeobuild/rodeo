@@ -567,13 +567,21 @@ fn upper_is(s: &str, name: &str) -> bool {
 
 /// read.ts's entriesOf: the entries of a section, each starting at a group code 0.
 pub fn entries_of(pairs: &[Pair]) -> Vec<Entry> {
-    let mut out: Vec<Entry> = Vec::new();
-    for p in pairs {
-        if p.code == 0.0 {
-            out.push(Entry { kind: crate::fast::upper(&trim(&p.value.text())).into_owned(), pairs: Vec::new(), extra: Extra::default() });
-        } else if let Some(last) = out.last_mut() {
-            last.pairs.push(p.clone());
+    // One pass finds each entry's run of pairs (the pairs after its group code 0, up to the next one); the run is copied
+    // into a vector of its exact length, and the entries vector is sized up front. Pairs before the first 0 are left out.
+    let mut out: Vec<Entry> = Vec::with_capacity(pairs.iter().filter(|p| p.code == 0.0).count());
+    let mut i = 0;
+    while i < pairs.len() {
+        if pairs[i].code != 0.0 {
+            i += 1;
+            continue;
         }
+        let mut end = i + 1;
+        while end < pairs.len() && pairs[end].code != 0.0 {
+            end += 1;
+        }
+        out.push(Entry { kind: crate::fast::upper(&trim(&pairs[i].value.text())).into_owned(), pairs: pairs[i + 1..end].to_vec(), extra: Extra::default() });
+        i = end;
     }
     out
 }

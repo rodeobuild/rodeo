@@ -6,12 +6,12 @@ use std::collections::HashMap;
 pub struct Ordered<T> {
     keys: Vec<String>,
     vals: Vec<T>,
-    at: HashMap<String, usize>,
+    at: HashMap<String, usize, std::hash::BuildHasherDefault<crate::flat::NameHasher>>,
 }
 
 impl<T> Default for Ordered<T> {
     fn default() -> Self {
-        Ordered { keys: Vec::new(), vals: Vec::new(), at: HashMap::new() }
+        Ordered { keys: Vec::new(), vals: Vec::new(), at: HashMap::default() }
     }
 }
 
