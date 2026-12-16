@@ -23,7 +23,7 @@ import { readFcstd } from "@rodeo.build/fcstd";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { OcctLoader } from "@rodeo.build/brep";
 import { readStep } from "@rodeo.build/step/read";
-import { NO_WASM, triangleRows, flatFaces } from "@rodeo.build/format";
+import { NO_WASM, type FlatFaces } from "@rodeo.build/format";
 import { sniffOf } from "./sniff.ts";
 import { wasm } from "./wasm.ts";
 
@@ -234,6 +234,19 @@ function indexOfText(bytes: Uint8Array, text: string, from: number): number {
 }
 
 /**
+ * A mesher's triangles (nine numbers a triangle, its corners' x, y, z) as a part's flat faces: the same numbers, one face
+ * per whole triangle, as triangleRows then flatFaces gave them, without an array a face.
+ */
+function triangleFlat(t: ArrayLike<number>): FlatFaces {
+  const n = Math.floor(t.length / 9);
+  const xyz = new Float64Array(9 * n);
+  for (let i = 0; i < xyz.length; i++) xyz[i] = t[i]!;
+  const starts = new Uint32Array(n + 1);
+  for (let i = 0; i <= n; i++) starts[i] = 9 * i;
+  return { xyz, starts };
+}
+
+/**
  * A Solid Edge file read from its Parasolid transmit streams: one part a stream that meshed, on the top of its
  * tree, z up, in millimetres, titled as its module's read would be. Null when it has no such stream, none meshes, or the mesher
  * can't run, so the caller refuses the file as before.
@@ -250,8 +263,7 @@ async function fromTransmitStreams(bytes: Uint8Array, name: string, kind: "part"
   const base = name.replace(/\.[^.]+$/, "") || "Solid Edge";
   const parts = meshed.flatMap((t, i) => {
     if (!t || t.length < 9) return [];
-    const faces = triangleRows(t);
-    return [{ name: meshed.length > 1 ? `${base} ${i + 1}` : base, ...flatFaces(faces) }];
+    return [{ name: meshed.length > 1 ? `${base} ${i + 1}` : base, ...triangleFlat(t) }];
   });
   if (!parts.length) return null;
   // a tree, as a STEP read gives one, so the part comes in as the module's reads do
