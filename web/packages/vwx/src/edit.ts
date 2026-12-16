@@ -10650,9 +10650,6 @@ function plainCallParts(shell: MeshShell, elements: readonly MeshElement[], none
   return made;
 }
 
-/** Where each of a GUID's 16 bytes (newGuid's order) goes in a record: its first three groups turned (swapGuidGroups). */
-const GUID_ORDER = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
-
 /**
  * Random bytes for new GUIDs, drawn 65,536 at a time (the most getRandomValues fills a call) rather than 16 a GUID: a
  * call each was 0.6 s of placing 600,000 faces. Taken 16 at a time in order, they are the bytes newGuid's calls
@@ -10678,7 +10675,16 @@ function setNewGuid(d: Uint8Array): void {
   b[o + 8] = (b[o + 8] & 0x3f) | 0x80;
   // a record too short for one throws as the setter does
   if (d.length < 0x48) d.set(b.subarray(o, o + 16), 0x38);
-  for (let k = 0; k < 16; k++) d[0x38 + k] = b[o + GUID_ORDER[k]];
+  // the bytes in the record's order (its first three groups turned, swapGuidGroups): 3 2 1 0 5 4 7 6, then 8 to 15 as they are
+  d[0x38] = b[o + 3];
+  d[0x39] = b[o + 2];
+  d[0x3a] = b[o + 1];
+  d[0x3b] = b[o];
+  d[0x3c] = b[o + 5];
+  d[0x3d] = b[o + 4];
+  d[0x3e] = b[o + 7];
+  d[0x3f] = b[o + 6];
+  for (let k = 8; k < 16; k++) d[0x38 + k] = b[o + k];
 }
 
 /** Where the next GUID's 16 random bytes are in guidPool. */

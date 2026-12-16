@@ -692,10 +692,43 @@ export function rehangSpliced(recs: Chunked<Rec>, roots: readonly Rec[], gone: r
   return w < 0 ? { roots: tops, from: 0, to: 0, was: 0 } : { roots: tops, from: walks[0], to: walks[w + 1], was: walks[w + 3] };
 }
 
+/**
+ * A record's u64 size field written to its length, as joinRecords does: two u32 writes (no BigInt per record, which was
+ * most of a save's join on a drawing of 600,000 records). A record shorter than its field throws as the DataView does.
+ */
+function stampLength(d: Uint8Array): void {
+  if (d.length < 8) {
+    setU64(d, 0, BigInt(d.length));
+    return;
+  }
+  setU32(d, 0, d.length % 0x1_0000_0000);
+  setU32(d, 4, Math.floor(d.length / 0x1_0000_0000));
+}
+
 /** Concatenate records after writing each u64 size field to the record's length. */
 export function joinRecords(recs: Rec[]): Uint8Array {
-  for (const r of recs) setU64(r.data, 0, BigInt(r.data.length));
+  for (const r of recs) stampLength(r.data);
   return concat(recs.map((r) => r.data));
+}
+
+/**
+ * joinRecords for a list's chunks (a Chunked's chunkArrays, read in order: the drawing's own list, which a save need not
+ * make flat): the same bytes as joinRecords of the list's records, each record's size written first, then copied in order
+ * into one array.
+ */
+export function joinRecordChunks(chunks: readonly (readonly Rec[])[]): Uint8Array {
+  let total = 0;
+  for (const chunk of chunks) for (const r of chunk) total += r.data.length;
+  const out = new Uint8Array(total);
+  let pos = 0;
+  for (const chunk of chunks)
+    for (const r of chunk) {
+      const d = r.data;
+      stampLength(d);
+      out.set(d, pos);
+      pos += d.length;
+    }
+  return out;
 }
 
 /** Random version-4 GUID in the same string format as Rec.guid. */
