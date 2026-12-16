@@ -8,9 +8,11 @@
 //   the module, the same model. Paired fresh-process timings (2026-12-16, load about 11, best of 5 a side): on the five public
 //   8 to 15 MB projects the module wins its first call (82 to 160 against 95 to 183 ms) and its warm call (35 to 97 against 48
 //   to 97 ms; DEMO ties warm), so ROUTE_MIN_BYTES is 0. No public Archicad file is under 1 MB to test smaller files.
-//   Pavilion_Final.pla (124 MB) is 26% faster on its first call and 17% warm. ger30.pln (233 MB) is slower routed (Next 18:
-//   its structure and library-part readers cost more than the TypeScript's), so the cap stays at 128 MB. The public samples past it
-//   (aut30, ger30, ac28jp: 144 to 287 MB) are answered by the module the same, but are not routed.
+//   Pavilion_Final.pla (124 MB) is 26% faster on its first call and 17% warm. ger30.pln (233 MB) is faster routed too (2026-12-16,
+//   Node, best of 3 fresh processes a side: first call 1762 against 1994 ms, warm 1563 against 1738 ms), and aut30.pln (144 MB) is
+//   faster (998 against 1447 first, 841 against 1184 warm), so the cap is 240 MB. ac28jp.pla (287 MB) is answered by the module the
+//   same, but not routed: its module's memory is 1.68 GB (the format's allocator doubles the memory each time it grows, and the
+//   call reserves 4 times the input), past the 1 GB the module restarts at; ger30's is 0.77 GB. No public sample is between 233 and 287 MB.
 //   The whole file is also held in memory to be sent, which the ranged read (readArchicad) never does.
 // - not a file whose packed library holds a picture an image fill or a surface's texture shows, when the program decodes
 //   pictures (`pictures`: the editor's canvas, archicadPictures.ts): the module hands such a file back after reading its
@@ -29,8 +31,8 @@ import { wasm } from "./wasm.ts";
 
 /** Files of fewer bytes than this are read in TypeScript (see above). 0: the module wins on every public project it is timed on. */
 export const ROUTE_MIN_BYTES = 0;
-/** Files past this many bytes are read in TypeScript (see above). */
-export const ROUTE_MAX_BYTES = 128 * 1024 * 1024;
+/** Files past this many bytes are read in TypeScript (see above): 240 MB, the largest public sample the module's memory holds under 1 GB. */
+export const ROUTE_MAX_BYTES = 240 * 1024 * 1024;
 
 /** The classes readArchicad gathers, as the module takes them. */
 const WANTED = [...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS];
