@@ -14,7 +14,8 @@ import { differ } from "@rodeo.build/format";
 import { blankDrawing } from "./blank.ts";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
-import type { EditSession, GradientStop, HatchFill } from "./types.ts";
+import { withHeldPreviews } from "./resources.ts";
+import type { EditSession, GradientStop, HatchFill, ResourceInfo } from "./types.ts";
 import { best, dropDoc, mod, pick, rng, ts } from "./vwxViewports.fixtures.ts";
 import { wasm } from "./wasm.ts";
 
@@ -103,7 +104,11 @@ function compare(label: string, m: Model): void {
     return;
   }
   const list = want.value as { kind: string; folder: string; preview: unknown; shaders?: object; image?: unknown }[];
-  const d = differ(got.value, list);
+  // the module names each picture's record instead of copying its bytes (c3a1fd43): read them the way Model.resources()
+  // does, with withHeldPreviews over the same records, then compare the lists whole
+  const read = withHeldPreviews(got.value as ResourceInfo[], (i) => m.dataList.get(i));
+  if (!read) return fail(label, "the module named a record with no picture (Model.resources() would fall back to the TypeScript)");
+  const d = differ(read, list);
   if (d) fail(label, d);
   counts.resources += list.length;
   for (const x of list) {
