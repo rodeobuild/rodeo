@@ -318,7 +318,20 @@ fn rings_of(v: &Value) -> Vec<Vec<Pt>> {
 }
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: see the list above.
+///
+/// A module compiles each function the first time it runs, as a whole, so the dispatch below is kept small: an
+/// operation that goes straight to its own module (1160 to 1163, marionette.rs) compiles only this, not every arm of
+/// `call_arms` (about 11 KB of Liftoff code, 2026-12-16).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    if (1160..=1163).contains(&op) {
+        return marionette::call(op, &input);
+    }
+    call_arms(op, input)
+}
+
+/// The operations other than marionette's four (see `call`).
+#[inline(never)]
+fn call_arms(op: u32, input: Value) -> Result<Value, String> {
     if (60..=90).contains(&op) {
         return legacy_probe::call(op, &input);
     }
@@ -513,7 +526,6 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1140..=1149 => return year_export::call(op, &input),
         1170..=1179 => return rodeo_file::call(op, &input),
         1150..=1159 => return mcd::call(op, &input),
-        1160..=1163 => return marionette::call(op, &input),
         1164 => return doc_scripts::call(op, &input),
         1165 | 1166 => return wall_size::call(op, &input),
         1167 | 1168 => return clipboard::call(op, &input),

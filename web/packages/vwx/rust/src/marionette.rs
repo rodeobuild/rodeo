@@ -39,6 +39,110 @@ use crate::types::Affine;
 
 type R<T> = Result<T, String>;
 
+/// A table from six-word keys to u32 values: open addressing with linear probing, in two Vecs. One copy of this code
+/// serves every map the reads below need. A std HashMap or HashSet per key type is a copy of hashbrown's generic code
+/// each, tens of KB that a fresh instance compiles on its first call (the module compiles a function on its first call,
+/// and the first call is what a program waits for: 2026-12-16, the wires read was 1.5 ms cold, 0.4 ms once compiled).
+struct KeyTable {
+    keys: Vec<[u64; 6]>,
+    /// the value at each slot; u32::MAX marks an empty slot (no value is ever that)
+    vals: Vec<u32>,
+    len: usize,
+}
+
+const EMPTY: u32 = u32::MAX;
+
+fn key_hash(k: &[u64; 6]) -> u64 {
+    let mut h: u64 = 0x9e37_79b9_7f4a_7c15;
+    for &w in k {
+        h = (h ^ w).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        h ^= h >> 31;
+    }
+    h
+}
+
+impl KeyTable {
+    /// A table with room for `n` keys before it grows.
+    fn with_capacity(n: usize) -> KeyTable {
+        let cap = (n.max(4) * 2).next_power_of_two();
+        KeyTable { keys: vec![[0; 6]; cap], vals: vec![EMPTY; cap], len: 0 }
+    }
+
+    /// The slot of `k`, or of the empty slot it would go in.
+    fn slot(&self, k: &[u64; 6]) -> usize {
+        let mask = self.vals.len() - 1;
+        let mut i = key_hash(k) as usize & mask;
+        while self.vals[i] != EMPTY && self.keys[i] != *k {
+            i = (i + 1) & mask;
+        }
+        i
+    }
+
+    fn get(&self, k: &[u64; 6]) -> Option<u32> {
+        let i = self.slot(k);
+        (self.vals[i] != EMPTY).then_some(self.vals[i])
+    }
+
+    /// The value at `k` when it is there, else `v` stored there now; and whether it was stored.
+    fn get_or_insert(&mut self, k: [u64; 6], v: u32) -> (u32, bool) {
+        let i = self.slot(&k);
+        if self.vals[i] != EMPTY {
+            return (self.vals[i], false);
+        }
+        self.keys[i] = k;
+        self.vals[i] = v;
+        self.len += 1;
+        if self.len * 2 > self.vals.len() {
+            self.grow();
+        }
+        (v, true)
+    }
+
+    /// Stores `v` at `k`, replacing a value there.
+    fn put(&mut self, k: [u64; 6], v: u32) {
+        let i = self.slot(&k);
+        if self.vals[i] == EMPTY {
+            self.len += 1;
+        }
+        self.keys[i] = k;
+        self.vals[i] = v;
+        if self.len * 2 > self.vals.len() {
+            self.grow();
+        }
+    }
+
+    fn grow(&mut self) {
+        let old_keys = std::mem::take(&mut self.keys);
+        let old_vals = std::mem::take(&mut self.vals);
+        let cap = old_vals.len() * 2;
+        self.keys = vec![[0; 6]; cap];
+        self.vals = vec![EMPTY; cap];
+        for (k, &v) in old_keys.iter().zip(&old_vals) {
+            if v != EMPTY {
+                let i = self.slot(k);
+                self.keys[i] = *k;
+                self.vals[i] = v;
+            }
+        }
+    }
+}
+
+/// A guid's key: its 36 bytes, and a tag for a guid (0 is no guid).
+fn guid_key(b: &[u8; 36]) -> [u64; 6] {
+    let w = |at: usize| u64::from_le_bytes([b[at], b[at + 1], b[at + 2], b[at + 3], b[at + 4], b[at + 5], b[at + 6], b[at + 7]]);
+    [w(0), w(8), w(16), w(24), u32::from_le_bytes([b[32], b[33], b[34], b[35]]) as u64, 1]
+}
+
+/// An optional guid's key: None is the key of no guid.
+fn opt_guid_key(g: Option<&[u8; 36]>) -> [u64; 6] {
+    g.map_or([0; 6], guid_key)
+}
+
+/// Four u32s as a key.
+fn quad_key(a: u32, b: u32, c: u32, d: u32) -> [u64; 6] {
+    [(a as u64) << 32 | b as u64, (c as u64) << 32 | d as u64, 0, 0, 0, 2]
+}
+
 const PLUGIN: u32 = 86;
 const ARC: u32 = 6;
 const POLYLINE: u32 = 21;
@@ -652,17 +756,64 @@ fn j_value(j: &J) -> R<Value> {
 #[derive(Default)]
 struct Strings {
     list: Vec<Value>,
-    at: crate::fast_map::FxHashMap<String, u32>,
+    /// the table of the texts in `list` (indexes into it); u32::MAX marks an empty slot. A std map per key type is
+    /// hashbrown's generic code again (see KeyTable), so this table is open addressing over the texts themselves.
+    slots: Vec<u32>,
+    count: usize,
+}
+
+/// FNV-1a over a text's UTF-8 bytes.
+fn text_hash(s: &str) -> u64 {
+    let mut h: u64 = 0xcbf2_9ce4_8422_2325;
+    for &b in s.as_bytes() {
+        h = (h ^ b as u64).wrapping_mul(0x100_0000_01b3);
+    }
+    h
 }
 
 impl Strings {
+    /// The slot of `s`, or of the empty slot it would go in (the table has room: it grows past half full).
+    fn slot_of(&self, s: &str) -> usize {
+        let mask = self.slots.len() - 1;
+        let mut i = text_hash(s) as usize & mask;
+        loop {
+            let k = self.slots[i];
+            if k == u32::MAX {
+                return i;
+            }
+            if let Value::Str(t) = &self.list[k as usize] {
+                if t == s {
+                    return i;
+                }
+            }
+            i = (i + 1) & mask;
+        }
+    }
+
     fn of_str(&mut self, s: &str) -> u32 {
-        if let Some(&k) = self.at.get(s) {
+        if self.slots.is_empty() {
+            self.slots = vec![u32::MAX; 16];
+        }
+        let i = self.slot_of(s);
+        let k = self.slots[i];
+        if k != u32::MAX {
             return k;
         }
         let k = self.list.len() as u32;
         self.list.push(Value::Str(s.to_string()));
-        self.at.insert(s.to_string(), k);
+        self.slots[i] = k;
+        self.count += 1;
+        if self.count * 2 > self.slots.len() {
+            let cap = self.slots.len() * 2;
+            let old = std::mem::replace(&mut self.slots, vec![u32::MAX; cap]);
+            for k in old.into_iter().filter(|&k| k != u32::MAX) {
+                let at = match &self.list[k as usize] {
+                    Value::Str(t) => self.slot_of(t),
+                    _ => continue,
+                };
+                self.slots[at] = k;
+            }
+        }
         k
     }
 
@@ -815,6 +966,7 @@ fn plugins<'d>(doc: &'d Doc) -> &'d [usize] {
 }
 
 /// marionetteNodes: every node and wrapper, in record order.
+#[inline(never)]
 fn nodes(doc: &Doc) -> R<Value> {
     let kinds = format_kinds(doc);
     let mut strs = Strings::default();
@@ -831,6 +983,7 @@ fn nodes(doc: &Doc) -> R<Value> {
 }
 
 /// marionetteNodeAt: the node or wrapper with this GUID (the first plug-in object that has it), or none.
+#[inline(never)]
 fn node_at(doc: &Doc, id: &str) -> R<Value> {
     let kinds = format_kinds(doc);
     let mut strs = Strings::default();
@@ -898,6 +1051,7 @@ fn apply(m: &Affine, x: f64, y: f64) -> (f64, f64) {
 }
 
 /// portsOf: a node's port arcs as world points, inputs (left edge) and outputs (right edge), each sorted top to bottom.
+#[inline(never)]
 fn ports_of(doc: &Doc, r: usize, node: u32, kinds: &[(u32, u8)], scratch: &mut Vec<(usize, RawVal)>, drawn: &mut Vec<usize>) -> R<(Vec<Port>, Vec<Port>)> {
     let Some((param, _)) = param_of(doc, r, kinds)? else { return Ok((Vec::new(), Vec::new())) };
     let pd = doc.tree.data[param];
@@ -926,7 +1080,7 @@ fn ports_of(doc: &Doc, r: usize, node: u32, kinds: &[(u32, u8)], scratch: &mut V
         }
     }
     // the arcs by their centre's text to whole units: the first place a key came, its last centre
-    let mut keys: HashMap<((u8, u64), (u8, u64)), usize> = HashMap::new();
+    let mut keys = KeyTable::with_capacity(8);
     let mut arcs: Vec<(f64, f64)> = Vec::new();
     drawn.clear();
     drawn_in(doc, r, drawn);
@@ -938,12 +1092,12 @@ fn ports_of(doc: &Doc, r: usize, node: u32, kinds: &[(u32, u8)], scratch: &mut V
         let x = dview::f64(d, ARC_CENTRE_X)?;
         let y = dview::f64(d, ARC_CENTRE_Y)?;
         if x > -2.0 && x < width + 2.0 {
-            match keys.entry((fixed_key(x), fixed_key(y))) {
-                std::collections::hash_map::Entry::Occupied(e) => arcs[*e.get()] = (x, y),
-                std::collections::hash_map::Entry::Vacant(e) => {
-                    e.insert(arcs.len());
-                    arcs.push((x, y));
-                }
+            let (kx, ky) = (fixed_key(x), fixed_key(y));
+            let (at, new) = keys.get_or_insert([kx.0 as u64, kx.1, ky.0 as u64, ky.1, 0, 0], arcs.len() as u32);
+            if new {
+                arcs.push((x, y));
+            } else {
+                arcs[at as usize] = (x, y);
             }
         }
     }
@@ -969,19 +1123,37 @@ fn near(p: &Port, q: (f64, f64)) -> bool {
 
 /// The input ports by the unit square their centre falls in, to find the first one near a point without looking at all.
 struct Grid {
-    cells: HashMap<(i64, i64), Vec<u32>>,
+    /// each cell's place in `heads`
+    cells: KeyTable,
+    /// each cell's first port, and `next` the one after each port (NONE at the end), in index order
+    heads: Vec<u32>,
+    next: Vec<u32>,
+}
+
+const NONE: u32 = u32::MAX;
+
+fn cell_key(cx: i64, cy: i64) -> [u64; 6] {
+    [cx as u64, cy as u64, 0, 0, 0, 3]
 }
 
 impl Grid {
     fn new(ports: &[Port]) -> Grid {
-        let mut cells: HashMap<(i64, i64), Vec<u32>> = HashMap::new();
-        for (i, p) in ports.iter().enumerate() {
+        let mut cells = KeyTable::with_capacity(ports.len());
+        let mut heads: Vec<u32> = Vec::new();
+        let mut next = vec![NONE; ports.len()];
+        // from the last port back, so each cell's list runs from its lowest index
+        for (i, p) in ports.iter().enumerate().rev() {
             // a port with a coordinate not finite is near no point
             if p.x.is_finite() && p.y.is_finite() {
-                cells.entry((p.x.floor() as i64, p.y.floor() as i64)).or_default().push(i as u32);
+                let (at, new) = cells.get_or_insert(cell_key(p.x.floor() as i64, p.y.floor() as i64), heads.len() as u32);
+                if new {
+                    heads.push(NONE);
+                }
+                next[i] = heads[at as usize];
+                heads[at as usize] = i as u32;
             }
         }
-        Grid { cells }
+        Grid { cells, heads, next }
     }
 
     /// `ports.find(near q)`: the first one near q (the lowest index), whose square is within one of q's.
@@ -993,8 +1165,9 @@ impl Grid {
         let mut best: Option<u32> = None;
         for dx in [-1i64, 0, 1] {
             for dy in [-1i64, 0, 1] {
-                let Some(list) = self.cells.get(&(cx.saturating_add(dx), cy.saturating_add(dy))) else { continue };
-                for &i in list {
+                let Some(cell) = self.cells.get(&cell_key(cx.saturating_add(dx), cy.saturating_add(dy))) else { continue };
+                let mut i = self.heads[cell as usize];
+                while i != NONE {
                     if best.is_some_and(|b| b <= i) {
                         break;
                     }
@@ -1002,6 +1175,7 @@ impl Grid {
                         best = Some(i);
                         break;
                     }
+                    i = self.next[i as usize];
                 }
             }
         }
@@ -1010,6 +1184,7 @@ impl Grid {
 }
 
 /// marionetteWires on the nodes whose records are `recs` (the caller's list, in its order): four numbers a wire.
+#[inline(never)]
 fn wires(doc: &Doc, recs: &[usize]) -> R<Vec<u32>> {
     let kinds = format_kinds(doc);
     let mut scratch = Vec::new();
@@ -1023,9 +1198,9 @@ fn wires(doc: &Doc, recs: &[usize]) -> R<Vec<u32>> {
     }
     let grid = Grid::new(&inputs);
     // the key the TypeScript dedupes by names each node by its GUID: nodes that share one are one there
-    let mut same: HashMap<[u8; 36], u32> = HashMap::new();
-    let id: Vec<u32> = recs.iter().enumerate().map(|(i, &r)| *same.entry(doc.tree.guid_bytes(r)).or_insert(i as u32)).collect();
-    let mut seen: std::collections::HashSet<(u32, u32, u32, u32)> = std::collections::HashSet::new();
+    let mut same = KeyTable::with_capacity(recs.len());
+    let id: Vec<u32> = recs.iter().enumerate().map(|(i, &r)| same.get_or_insert(guid_key(&doc.tree.guid_bytes(r)), i as u32).0).collect();
+    let mut seen = KeyTable::with_capacity(recs.len());
     let mut out = Vec::new();
     for (i, &r) in recs.iter().enumerate() {
         drawn.clear();
@@ -1048,7 +1223,7 @@ fn wires(doc: &Doc, recs: &[usize]) -> R<Vec<u32>> {
             let Some(from) = outs[i].iter().find(|p| near(p, start)) else { continue };
             let Some(to) = grid.first_near(&inputs, end) else { continue };
             let to = inputs[to];
-            if !seen.insert((id[from.node as usize], from.index, id[to.node as usize], to.index)) {
+            if !seen.get_or_insert(quad_key(id[from.node as usize], from.index, id[to.node as usize], to.index), 0).1 {
                 continue;
             }
             out.extend_from_slice(&[from.node, from.index, to.node, to.index]);
@@ -1058,29 +1233,30 @@ fn wires(doc: &Doc, recs: &[usize]) -> R<Vec<u32>> {
 }
 
 /// marionetteNetworks on the nodes whose records are `recs`: the wires, then the nodes grouped by their holder.
+#[inline(never)]
 fn networks(doc: &Doc, recs: &[usize]) -> R<Value> {
     let wire_list = wires(doc, recs)?;
     let kinds = format_kinds(doc);
     let mut strs = Strings::default();
     // byId: each GUID's last node; each node's kind
-    let mut by_id: HashMap<[u8; 36], usize> = HashMap::new();
+    let mut by_id = KeyTable::with_capacity(recs.len());
     for (i, &r) in recs.iter().enumerate() {
-        by_id.insert(doc.tree.guid_bytes(r), i);
+        by_id.put(guid_key(&doc.tree.guid_bytes(r)), i as u32);
     }
     let mut kind_of: Vec<u8> = Vec::with_capacity(recs.len());
     for &r in recs {
         kind_of.push(param_of(doc, r, &kinds)?.map_or(NODE, |(_, k)| k));
     }
     // the groups by holder GUID ("" for none), in the order each first came
-    let mut group_at: HashMap<Option<[u8; 36]>, usize> = HashMap::new();
+    let mut group_at = KeyTable::with_capacity(recs.len());
     let mut groups: Vec<Vec<u32>> = Vec::new();
     for (i, &r) in recs.iter().enumerate() {
         let key = doc.tree.parent_of(r).map(|p| doc.tree.guid_bytes(p));
-        let g = *group_at.entry(key).or_insert_with(|| {
+        let (g, new) = group_at.get_or_insert(opt_guid_key(key.as_ref()), groups.len() as u32);
+        if new {
             groups.push(Vec::new());
-            groups.len() - 1
-        });
-        groups[g].push(i as u32);
+        }
+        groups[g as usize].push(i as u32);
     }
     let mut head: Vec<u32> = Vec::with_capacity(groups.len() * 5);
     let mut members: Vec<u32> = Vec::new();
@@ -1094,9 +1270,9 @@ fn networks(doc: &Doc, recs: &[usize]) -> R<Value> {
                 break;
             }
             if doc.tree.ty(q) == PLUGIN {
-                if let Some(&above) = by_id.get(&doc.tree.guid_bytes(q)) {
-                    if kind_of[above] == WRAPPER {
-                        wrapper = above as u32 + 1;
+                if let Some(above) = by_id.get(&guid_key(&doc.tree.guid_bytes(q))) {
+                    if kind_of[above as usize] == WRAPPER {
+                        wrapper = above + 1;
                     }
                 }
             }
@@ -1118,10 +1294,13 @@ fn networks(doc: &Doc, recs: &[usize]) -> R<Value> {
                 (type_name, strs.of_str(&name))
             }
         };
-        let ids: std::collections::HashSet<[u8; 36]> = list.iter().map(|&i| doc.tree.guid_bytes(recs[i as usize])).collect();
+        let mut ids = KeyTable::with_capacity(list.len());
+        for &i in list {
+            ids.put(guid_key(&doc.tree.guid_bytes(recs[i as usize])), 0);
+        }
         let before = wire_indexes.len();
         for (w, wire) in wire_list.chunks_exact(4).enumerate() {
-            if ids.contains(&doc.tree.guid_bytes(recs[wire[0] as usize])) {
+            if ids.get(&guid_key(&doc.tree.guid_bytes(recs[wire[0] as usize]))).is_some() {
                 wire_indexes.push(w as u32);
             }
         }
@@ -1147,6 +1326,7 @@ fn recs_of(doc: &Doc, v: &Value) -> R<Vec<usize>> {
 }
 
 /// Operations 1160 to 1163.
+#[inline(never)]
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
     let out = with_doc(id, |doc| match op {
