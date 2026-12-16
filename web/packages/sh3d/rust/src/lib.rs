@@ -45,7 +45,7 @@ pub fn sh3d_cuts(bytes: &[u8], name: &str, limit: f64) -> Result<Value, String> 
 }
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 readSh3d([bytes, name, limit]), 1 sh3dCuts([bytes, name, limit]),
-/// 2 yUpModel([file]) (y_up.rs, a reader's whole MeshFile; not routed, see RUST-COVERAGE.md).
+/// 2 yUpModel([file]) (y_up_flat.rs for a file of flat parts and trees of them, y_up.rs for one array a face; not routed, see RUST-COVERAGE.md).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     if op == 2 {
         let mut input = input;
