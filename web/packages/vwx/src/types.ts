@@ -4,6 +4,7 @@
 
 import type { DataViz } from "./dataviz.ts";
 import type { VwxSink, WriteOptions, Written } from "./container.ts";
+import type { FlatFaces } from "@rodeo.build/format";
 
 export interface Pt {
   x: number;
@@ -1178,8 +1179,11 @@ export type TexturePartChange = Partial<Pick<TexturePart,
 
 /** One container's contents in a model brought in whole (addMeshModel): meshes, groups and placed symbols. */
 export interface MeshNode {
-  /** meshes, each a list of faces (flat x, y, z triples in mm, as addMeshes takes them) */
-  readonly parts?: readonly (readonly (readonly number[])[])[];
+  /**
+   * meshes, each held flat as format's FlatFaces: `xyz` each face's corners as x, y, z triples in mm, one face after
+   * another, and `starts` where each face begins in it (one more at the end)
+   */
+  readonly parts?: readonly FlatFaces[];
   /** each part's attributes */
   readonly attrs?: readonly (Partial<Attributes> | undefined)[];
   /** each part's class */

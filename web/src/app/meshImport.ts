@@ -1083,7 +1083,7 @@ async function importTree(file: File, format: Format, model: MeshFile, tree: Mes
       // each container in millimetres, its tags as classes, its images as textures; a matrix's
       // offset scales, its axes don't
       const node = (n: MeshTreeNode): MeshNode => ({
-        parts: n.parts.map((p) => facesOf(p).map((f) => f.map((v) => v * mm))),
+        parts: n.parts.map((p) => ({ xyz: p.xyz.map((v) => v * mm), starts: p.starts })),
         attrs: n.parts.map(attrsOf),
         classes: n.parts.map((p) => classOf(p.tag)),
         ...(named ? { names: n.parts.map((p) => p.name) } : {}),
