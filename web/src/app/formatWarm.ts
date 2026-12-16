@@ -73,6 +73,9 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   // the Sweet Home 3D reader's module, and its yUpModel (op 2, read.ts's warm-up: routed from 10,000 triangles, so the
   // module's start-up is paid here, before a model of that size is read)
   sh3d: () => import("@rodeo.build/sh3d"),
+  // the FBX reader's module and its warm-up (index.ts: parseFbx, the editor's read, and operation 2 on a made-up mesh), so
+  // an FBX read after the file is chosen runs compiled code (before, the module was only fetched and compiled ahead)
+  fbx: () => import("@rodeo.build/fbx"),
 };
 
 /**
@@ -89,7 +92,6 @@ export const PREPARED: Readonly<Record<string, readonly string[]>> = {
   dwf: ["dwf"],
   hpgl: ["hpgl"],
   obj: ["obj"],
-  fbx: ["fbx"],
   stl: ["stl"],
   "3ds": ["3ds"],
   "3mf": ["3mf"],
