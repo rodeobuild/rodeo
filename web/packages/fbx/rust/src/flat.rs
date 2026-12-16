@@ -21,7 +21,7 @@
 //!   then where its elements are: 0 and an offset in the file (an array stored raw), or 1 and an offset in `b` (one
 //!   inflated), in `u`; n elements of the type's size from there, little-endian.
 
-use crate::records::{Node, Prop, MAX_NEST};
+use crate::records::{ascii_text, number_of, number_of_word, number_token, tokenize, Prop, Token, MAX_NEST};
 use rodeo_format::js::{self, utf16_len};
 use rodeo_format::wasm::{encoded, le_bytes};
 use rodeo_format::Value;
@@ -40,7 +40,9 @@ pub const K_I: u8 = 8;
 pub const K_L: u8 = 9;
 pub const K_B: u8 = 10;
 
-/// FNV-1a: a record name or property text is short, and SipHash costs more than the lookup saves.
+/// A hash for the text table: a record name or property text is short, and SipHash costs more than the lookup saves.
+/// Eight bytes a step (a byte-at-a-time FNV was most of a lookup), the same table either way: the ids are numbered by
+/// when a text is first sent, not by its hash.
 #[derive(Default)]
 struct Fnv(u64);
 
@@ -49,11 +51,21 @@ impl Hasher for Fnv {
         self.0
     }
     fn write(&mut self, bytes: &[u8]) {
-        let mut h = if self.0 == 0 { 0xcbf2_9ce4_8422_2325 } else { self.0 };
-        for &b in bytes {
-            h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);
+        const K: u64 = 0x517c_c1b7_2722_0a95;
+        let mut h = self.0 ^ 0xcbf2_9ce4_8422_2325;
+        let mut chunks = bytes.chunks_exact(8);
+        for c in &mut chunks {
+            let mut w = [0u8; 8];
+            w.copy_from_slice(c);
+            h = (h.rotate_left(5) ^ u64::from_le_bytes(w)).wrapping_mul(K);
         }
-        self.0 = h;
+        let rest = chunks.remainder();
+        if !rest.is_empty() {
+            let mut w = [0u8; 8];
+            w[..rest.len()].copy_from_slice(rest);
+            h = (h.rotate_left(5) ^ u64::from_le_bytes(w)).wrapping_mul(K);
+        }
+        self.0 = h ^ bytes.len() as u64;
     }
 }
 
@@ -70,7 +82,8 @@ struct Texts<'s> {
 
 impl<'s> Texts<'s> {
     fn new() -> Texts<'s> {
-        Texts { at: HashMap::default(), text: String::new(), ends: Vec::new(), units: 0 }
+        // a few hundred distinct texts is a common file: sized for those, so the table does not grow as it fills
+        Texts { at: HashMap::with_capacity_and_hasher(512, BuildHasherDefault::default()), text: String::new(), ends: Vec::new(), units: 0 }
     }
 
     /// A text sent once more without being looked up or kept for lookups.
@@ -152,59 +165,169 @@ impl<'s> Flat<'s> {
         v[1..5].copy_from_slice(&payload.to_le_bytes());
         v
     }
+}
 
-    /// A record of the tree records.rs reads (an ASCII file's), with the records inside it.
-    fn node(&mut self, n: &'s Node) {
-        self.u.push(self.t.id(&n.name));
-        self.u.push(n.props.len() as u32);
-        for p in &n.props {
-            match p {
+// ---- ASCII: records.rs's reading, written flat as it goes (no tree of records) ---------------------------------------
+
+/// Sections of the answer written so far: a record's own, or a block's child records, which are joined to their record
+/// once it has read them all (its `a:` array goes in between, before its children, as the answer's layout has it).
+#[derive(Default)]
+struct Sec {
+    k: Vec<u8>,
+    u: Vec<u32>,
+    f: Vec<f64>,
+    b: Vec<u8>,
+    /// the records written to this section (the top level's count, or a record's child count)
+    records: u32,
+}
+
+/// records.rs's ASCII reader (Asc: the same tokens, the same errors), writing what `node` would write for the tree it
+/// makes. A tree of ASCII records is a Node per record and a Prop per property, each with its own vector or string;
+/// here a property is its section entries and a name or text is its id, so the file's records cost no allocation.
+struct AsciiFlat<'t> {
+    text: &'t str,
+    toks: Vec<Token>,
+    at: usize,
+    t: Texts<'t>,
+}
+
+impl<'t> AsciiFlat<'t> {
+    fn kind_at(&self, i: usize) -> Option<u8> {
+        self.toks.get(i).map(|t| t.kind)
+    }
+
+    fn word(&self, t: Token) -> &'t str {
+        &self.text[t.start as usize..t.end as usize]
+    }
+
+    /// A property, as records.rs's prop_of gives it: a number (or a bigint, as its digits) or a text.
+    fn prop(&mut self, t: Token, out: &mut Sec) {
+        let w = self.word(t);
+        if t.kind == b'n' {
+            match number_token(w) {
                 Prop::Num(x) => {
-                    self.k.push(K_NUM);
-                    self.f.push(*x);
-                }
-                Prop::Long(x) => {
-                    self.k.push(K_LONG);
-                    self.u.push(1);
-                    self.u.push(self.b.len() as u32);
-                    self.b.extend_from_slice(&x.to_le_bytes());
+                    out.k.push(K_NUM);
+                    out.f.push(x);
                 }
                 Prop::BigText(s) => {
-                    self.k.push(K_BIG_TEXT);
-                    self.u.push(self.t.id(s));
+                    out.k.push(K_BIG_TEXT);
+                    let id = self.t.push(&s);
+                    out.u.push(id);
                 }
-                Prop::Str(s) => {
-                    self.k.push(K_STR);
-                    self.u.push(self.t.id(s));
+                _ => {}
+            }
+        } else {
+            out.k.push(K_STR);
+            let id = self.t.id(w);
+            out.u.push(id);
+        }
+    }
+
+    /// A record's values and the records in its block, as records.rs's body reads them: its properties written to
+    /// `out` (or, with `numbers`, their Numbers added there), the records inside written to `kids`, and the values of
+    /// the block's `a` records (when it has any) given back with the number of properties written.
+    fn body(&mut self, depth: usize, mut numbers: Option<&mut Vec<f64>>, out: &mut Sec, kids: &mut Sec) -> Result<(Option<Vec<f64>>, u32), String> {
+        if depth > MAX_NEST {
+            panic!("a record is nested more than 512 deep: the TypeScript reads it");
+        }
+        if self.at >= self.toks.len() || self.toks[self.at].kind != b'w' || self.kind_at(self.at + 1) != Some(b':') {
+            return Err("a line is neither a property nor a block".into());
+        }
+        self.at += 2;
+        let mut values = Vec::new();
+        let mut any = false;
+        let mut props = 0u32;
+        while self.at < self.toks.len() {
+            let t = self.toks[self.at];
+            let kind = t.kind;
+            if kind == b'{' {
+                self.at += 1;
+                any = self.block(depth + 1, &mut values, kids)?;
+                if self.kind_at(self.at) != Some(b'}') {
+                    return Err("a block is not closed".into());
                 }
-                Prop::F64s(v) => {
-                    self.k.push(K_F64S);
-                    self.u.push(v.len() as u32);
-                    self.f.extend_from_slice(v);
+                self.at += 1;
+                break;
+            }
+            if kind == b'}' || (kind == b'w' && self.kind_at(self.at + 1) == Some(b':')) {
+                break;
+            }
+            // an array's count (`*24`) is skipped; commas separate values and are dropped
+            if kind == b'*' {
+                self.at += 1;
+                if self.kind_at(self.at) == Some(b'n') {
+                    self.at += 1;
                 }
-                // records.rs gives these for binary files only, which operation 2 reads with Bin below
-                Prop::Bytes(v) => {
-                    self.k.push(K_B);
-                    self.u.push(v.len() as u32);
-                    self.u.push(1);
-                    self.u.push(self.b.len() as u32);
-                    self.b.extend_from_slice(v);
-                }
-                Prop::I64s(v) => {
-                    self.k.push(K_L);
-                    self.u.push(v.len() as u32);
-                    self.u.push(1);
-                    self.u.push(self.b.len() as u32);
-                    for x in v {
-                        self.b.extend_from_slice(&x.to_le_bytes());
+                continue;
+            }
+            if matches!(kind, b's' | b'n' | b'w') {
+                match numbers.as_deref_mut() {
+                    Some(v) => v.push(number_of_word(self.word(t), kind)),
+                    None => {
+                        self.prop(t, out);
+                        props += 1;
                     }
                 }
             }
+            self.at += 1;
         }
-        self.u.push(n.children.len() as u32);
-        for c in &n.children {
-            self.node(c);
+        Ok((if any { Some(values) } else { None }, props))
+    }
+
+    /// The records of a block, as records.rs's block reads them: an `a` record's values go to `values`, the others to `kids`.
+    fn block(&mut self, depth: usize, values: &mut Vec<f64>, kids: &mut Sec) -> Result<bool, String> {
+        let mut any = false;
+        while self.at < self.toks.len() && self.toks[self.at].kind != b'}' {
+            let t = self.toks[self.at];
+            if t.kind == b'w' && self.kind_at(self.at + 1) == Some(b':') && self.word(t) == "a" {
+                self.record_a(depth, values)?;
+                any = true;
+            } else {
+                self.record(depth, kids)?;
+            }
         }
+        Ok(any)
+    }
+
+    /// An `a` record inside a block: its numbers (Number of each, then the array of its own block's `a` records when it
+    /// has one) added to `values`. Its own block's records are read and not sent, as records.rs drops them.
+    fn record_a(&mut self, depth: usize, values: &mut Vec<f64>) -> Result<(), String> {
+        let (inner, _) = self.body(depth, Some(&mut *values), &mut Sec::default(), &mut Sec::default())?;
+        if let Some(inner) = inner {
+            values.push(number_of(Some(&Prop::F64s(inner))));
+        }
+        Ok(())
+    }
+
+    /// A record, written to `out` as flat.rs's `node` writes a tree's: its name, its property count and properties, its
+    /// `a:` array (as one more property), its child count, then its children. The children go to a section of their own
+    /// first, so that the array can be written before them.
+    fn record(&mut self, depth: usize, out: &mut Sec) -> Result<(), String> {
+        let name = match self.toks.get(self.at) {
+            Some(&t) if t.kind == b'w' => self.word(t),
+            _ => "",
+        };
+        let name_id = self.t.id(name);
+        out.u.push(name_id);
+        let count_at = out.u.len();
+        out.u.push(0);
+        let mut kids = Sec::default();
+        let (values, mut props) = self.body(depth, None, out, &mut kids)?;
+        // the values of `a:` lines inside a block are the array of the record that holds them
+        if let Some(values) = values {
+            out.k.push(K_F64S);
+            out.u.push(values.len() as u32);
+            out.f.extend_from_slice(&values);
+            props += 1;
+        }
+        out.u[count_at] = props;
+        out.u.push(kids.records);
+        out.k.extend_from_slice(&kids.k);
+        out.u.extend_from_slice(&kids.u);
+        out.f.extend_from_slice(&kids.f);
+        out.b.extend_from_slice(&kids.b);
+        out.records += 1;
+        Ok(())
     }
 }
 
@@ -452,12 +575,20 @@ pub fn records_flat(bytes: &[u8]) -> Result<Value, String> {
         read_binary(bytes, &mut out)?;
         return Ok(encoded(out.answer()));
     }
-    // ASCII: records.rs's tree, then flat
-    let top = crate::records::fbx_records(bytes)?;
-    let mut out = Flat::new();
-    out.u.push(top.len() as u32);
-    for n in &top {
-        out.node(n);
+    // ASCII: read and written flat in one pass (AsciiFlat), the same records and errors as records.rs's tree
+    let Some(text) = ascii_text(bytes) else {
+        return Err("it isn't a binary or ASCII FBX file".into());
+    };
+    let mut r = AsciiFlat { text: &text[..], toks: tokenize(&text)?, at: 0, t: Texts::new() };
+    let mut top = Sec::default();
+    top.u.push(0);
+    while r.at < r.toks.len() && r.toks[r.at].kind != b'}' {
+        r.record(1, &mut top)?;
     }
+    if r.at < r.toks.len() {
+        return Err("a block is closed that was never opened".into());
+    }
+    top.u[0] = top.records;
+    let out = Flat { t: r.t, k: top.k, u: top.u, f: top.f, b: top.b };
     Ok(encoded(out.answer()))
 }
