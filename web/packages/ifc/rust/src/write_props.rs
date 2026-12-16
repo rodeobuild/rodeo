@@ -7,7 +7,7 @@
 
 use crate::fx::HashMap;
 
-use rodeo_codecs::step21::step_string;
+use crate::write::step_string;
 use rodeo_format::js;
 use rodeo_format::json::{self, J};
 use rodeo_format::wasm::to_typescript;
