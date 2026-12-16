@@ -3,7 +3,7 @@
 // shown in, with the counts each adds to the skipped record (in the order it adds them). step.wasm's op 1 (../rust/src/batch.rs)
 // gives all of it for one call once a program hands it the module; batchTextTs is the TypeScript of the same, and the fallback.
 
-import { decodeLatin1, NO_WASM, triangleRows, flatFaces } from "@rodeo.build/format";
+import { decodeLatin1, NO_WASM, triangleRows, FacesBuilder, type FlatFaces } from "@rodeo.build/format";
 import type { MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { Property } from "@rodeo.build/vwx/building";
 import { wasm } from "./wasm.ts";
@@ -27,7 +27,7 @@ export interface TessBody {
   readonly name: string;
   readonly key: string;
   readonly layer: string | null;
-  readonly parts: readonly { readonly color: Rgb | null; readonly faces: number[][] }[];
+  readonly parts: readonly { readonly color: Rgb | null; readonly faces: FlatFaces }[];
 }
 
 /** One batch's text side. */
@@ -139,21 +139,22 @@ function tessOf(file: PlacedFile, text: string): { bodies: TessBody[]; count: nu
   const bodies: TessBody[] = [];
   let count = 0;
   for (const body of solids) {
-    const parts = new Map<string, { color: Rgb | null; faces: number[][] }>();
+    const parts = new Map<string, { color: Rgb | null; faces: FacesBuilder }>();
     for (const face of body.faces ?? []) {
       const c = colours.get(face.id) ?? colours.get(body.shape);
       const key = c ? `${c.r},${c.g},${c.b}` : "";
       let part = parts.get(key);
       if (!part) {
-        part = { color: c ?? null, faces: [] };
+        part = { color: c ?? null, faces: new FacesBuilder() };
         parts.set(key, part);
       }
       for (const t of face.triangles) {
-        part.faces.push(t);
+        part.faces.add(t);
         count++;
       }
     }
-    bodies.push({ path: body.path, name: body.product || "Body", key: pmiKeyOf(body.product, body.definition), layer: body.layer, parts: [...parts.values()] });
+    const built = [...parts.values()].map((p) => ({ color: p.color, faces: p.faces.done() }));
+    bodies.push({ path: body.path, name: body.product || "Body", key: pmiKeyOf(body.product, body.definition), layer: body.layer, parts: built });
   }
   return { bodies, count };
 }
@@ -177,7 +178,7 @@ export function tessNodeOf(bodies: readonly TessBody[], products: ReadonlyMap<st
     }
     const sets = products?.get(body.key);
     const extras = sets ? { extras: { step: { sets } } } : {};
-    for (const p of body.parts) into.parts.push({ name: body.name, ...flatFaces(p.faces), ...(p.color ? { color: p.color } : {}), ...(body.layer ? { tag: body.layer } : {}), ...extras });
+    for (const p of body.parts) into.parts.push({ name: body.name, ...p.faces, ...(p.color ? { color: p.color } : {}), ...(body.layer ? { tag: body.layer } : {}), ...extras });
   }
   return top;
 }
@@ -185,6 +186,19 @@ export function tessNodeOf(bodies: readonly TessBody[], products: ReadonlyMap<st
 /** The flat triangles of a Float64Array (nine numbers each) as read.ts's faces: one array of nine numbers per triangle. */
 function trianglesOf(flat: Float64Array): number[][] {
   return triangleRows(flat, true);
+}
+
+/**
+ * A batch's triangles as the module gives them (nine numbers a triangle, one more run if the count is not whole), held
+ * flat: the module's array is the corners as it is, and the starts are every ninth number (the same faces trianglesOf
+ * makes, as one array of numbers each, without making them).
+ */
+function trianglesFlat(flat: Float64Array): FlatFaces {
+  const n = flat.length;
+  const count = Math.ceil(n / 9);
+  const starts = new Uint32Array(count + 1);
+  for (let i = 0; i <= count; i++) starts[i] = Math.min(9 * i, n);
+  return { xyz: flat, starts };
 }
 
 /** step.wasm's op 1 made into a BatchText: the layers' table and the products as Maps, the bodies' triangles as arrays. */
@@ -203,7 +217,7 @@ function batchTextFrom(o: WasmBatch): BatchText {
               name: b.name,
               key: b.key,
               layer: b.layer,
-              parts: b.parts.map((p) => ({ color: p.color ? { r: p.color[0] as number, g: p.color[1] as number, b: p.color[2] as number } : null, faces: trianglesOf(p.faces) })),
+              parts: b.parts.map((p) => ({ color: p.color ? { r: p.color[0] as number, g: p.color[1] as number, b: p.color[2] as number } : null, faces: trianglesFlat(p.faces) })),
             })),
             count: o.tess.count,
             skipped: o.tess.skipped,
