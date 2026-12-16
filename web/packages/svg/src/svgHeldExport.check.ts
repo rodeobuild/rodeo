@@ -100,10 +100,15 @@ function same(what: string, doc: Model, ids: string[]): void {
     return;
   }
   compared++;
-  const a = want.join("");
-  const b = got.join("");
-  if (a !== b) fail(`${what}: the text differs ${firstDiff(b, a)}`);
-  else if (want.length !== got.length) fail(`${what}: ${got.length} parts against ${want.length}`);
+  // part by part: joined, the text of a file cut into parts another way would read the same
+  if (want.length !== got.length) fail(`${what}: ${got.length} parts against ${want.length}`);
+  else
+    for (let i = 0; i < want.length; i++) {
+      if (want[i] !== got[i]) {
+        fail(`${what}: part ${i} differs ${firstDiff(got[i]!, want[i]!)}`);
+        break;
+      }
+    }
 }
 
 /** The layer lists an export is asked for. */
