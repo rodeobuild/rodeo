@@ -282,6 +282,13 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    runs. Those three make the warm-up the same 45 to 50 ms whatever the slice. Output stayed byte-identical (Ladybug,
    bedlam-v2, floor-plan, onoken). The change was not kept, so the state holder is not in the tree.
 
+   **Initial memory (2026-12-16).** A first call that grows the module's memory pays a full V8 garbage collection inside
+   it (about 1.3 ms in a fresh process: a 9 MB wasm grow, then one allocation, measured it; an ArrayBuffer of the same
+   size does not). format's call reserves four times its input in one grow, so a first call on a 1.3 MB input grows
+   9 MB. A crate whose typical first call would grow it can start with room: its build.rs passes `--initial-memory`
+   (`cargo:rustc-cdylib-link-arg`, wasm32 only). fbx's 8 MB took the 100 × 100 raw grid's first call from 3.0 ms to 1.8
+   against read.ts's 2.7. rust.ts's source hash covers a crate's build.rs.
+
 7. **No crates.io dependencies, no `unsafe` outside wasm.rs.** No threads, clocks, randomness or files. The crate's
    licence is its package's (`license` in Cargo.toml = package.json's).
 8. **Fix the TypeScript's accidents; don't copy them.** Where the TypeScript gives a result by accident (a record
