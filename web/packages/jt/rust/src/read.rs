@@ -1301,9 +1301,18 @@ pub fn parse_jt(bytes: &[u8]) -> R<Value> {
         .parts
         .iter()
         .map(|p| {
+            // the faces flat: their corners one run (xyz), where each face starts in it beside it (starts, one more than the faces)
+            let mut xyz: Vec<f64> = Vec::new();
+            let mut starts: Vec<u32> = Vec::with_capacity(p.faces.len() + 1);
+            for f in &p.faces {
+                starts.push(xyz.len() as u32);
+                xyz.extend_from_slice(f);
+            }
+            starts.push(xyz.len() as u32);
             let mut pairs: Vec<(&str, Value)> = vec![
                 ("name", js_string(&p.name)),
-                ("faces", Value::Arr(p.faces.iter().map(|f| Value::Nums(f.clone())).collect())),
+                ("xyz", Value::F64s(xyz)),
+                ("starts", Value::U32s(starts)),
             ];
             if let Some(c) = p.color {
                 pairs.push(("color", obj(vec![("r", Value::Num(c[0])), ("g", Value::Num(c[1])), ("b", Value::Num(c[2]))])));
