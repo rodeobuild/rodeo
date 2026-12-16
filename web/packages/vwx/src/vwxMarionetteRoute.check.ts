@@ -12,7 +12,8 @@
 // node --expose-gc --import tsx packages/vwx/src/vwxMarionetteRoute.check.ts </dev/null
 // (VWX_SAMPLES as vwxMarionetteWasm.check.ts; ROUTE_FIRSTS first calls a side, default 3.)
 
-import { execFileSync } from "node:child_process";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -75,6 +76,8 @@ if (side !== "ts") {
   if (side === "built") wasm.call(${VIEWPORT_IDS_OP}, [held.id, ["x"]]);
 }
 const nodes = read === "nodeAt" || read === "nodes" ? null : marionetteNodes(model);
+console.log("ready");
+await new Promise((go) => process.stdin.once("data", go));
 globalThis.gc();
 const s = performance.now();
 // the reads the editor keeps here are timed in the module by its ops, as they would be routed
@@ -100,15 +103,60 @@ const childArgs: string[] = await (async () => {
   }
 })();
 
-function freshFirst(side: "ts" | "cold" | "built", file: string, copies: number, read: string, id: string): number {
-  const times: number[] = [];
-  for (let k = 0; k < FIRSTS; k++) {
-    const out = execFileSync(process.execPath, ["--expose-gc", ...childArgs, side, file, String(copies), read, id, MODULE_PATH], { encoding: "utf8", maxBuffer: 1 << 20 });
-    times.push((JSON.parse(out.trim().split("\n").pop()!) as { ms: number }).ms);
-  }
-  times.sort((a, b) => a - b);
-  return times[Math.floor(times.length / 2)]!;
+// ---- the children: each first call in its own fresh process, set up WIDTH at a time ----------------------------------
+// A child loads, reads its input and sets up exactly as before, then prints "ready" and waits on stdin. The parent waits
+// until the batch is ready, then starts the children one at a time: each one's clock starts on its "go" with nothing else
+// running (the others sit idle, waiting), so each timed call runs as the sequential check ran it.
+
+/** Children set up at once (PREP_WIDTH, default 4). */
+const WIDTH = Number(process.env.PREP_WIDTH ?? 4);
+
+/** What a child prints last: its clock, and for the children that route (ifc) whether the gate routed. */
+interface Report {
+  ms: number;
+  routed?: boolean;
 }
+interface Child {
+  proc: ChildProcessByStdio<Writable, Readable, null>;
+  ready: Promise<void>;
+  done: Promise<Report>;
+}
+function startChild(args: string[]): Child {
+  const proc = spawn(process.execPath, args, { stdio: ["pipe", "pipe", "inherit"] });
+  proc.stdin.on("error", () => {}); // a child that died is reported by done
+  let out = "";
+  let markReady!: () => void;
+  const ready = new Promise<void>((r) => (markReady = r));
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (chunk: string) => {
+    out += chunk;
+    if (out.includes("ready\n")) markReady();
+  });
+  const done = new Promise<Report>((resolve, reject) => {
+    proc.on("close", (code) => {
+      markReady();
+      if (code !== 0) return reject(new Error(`child exited ${code}: ${args.slice(-6).join(" ")}`));
+      resolve(JSON.parse(out.trim().split("\n").pop()!) as Report);
+    });
+  });
+  return { proc, ready, done };
+}
+/** What each child (argument lists) reports, in order. */
+async function timeChildren(argvs: string[][]): Promise<Report[]> {
+  const reports: Report[] = [];
+  for (let i = 0; i < argvs.length; i += WIDTH) {
+    const batch = argvs.slice(i, i + WIDTH).map(startChild);
+    await Promise.all(batch.map((c) => c.ready));
+    for (const c of batch) {
+      c.proc.stdin.end("go\n");
+      reports.push(await c.done);
+    }
+  }
+  return reports;
+}
+const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+const SIDES = ["ts", "cold", "built"] as const;
+const READS = ["nodeAt", "nodes", "wires", "networks"] as const;
 
 // ---- the inputs --------------------------------------------------------------------------------------------------
 
@@ -188,14 +236,19 @@ for (const { label, file, copies } of inputs) {
     wires: warm(() => wiresHere(tsModel, nodes)),
     networks: warm(() => networksHere(tsModel, nodes)),
   };
-  for (const read of ["nodeAt", "nodes", "wires", "networks"] as const) {
+  // the first calls: each read, each side, FIRSTS fresh processes, set up WIDTH at a time and timed one at a time
+  const argvs: string[][] = [];
+  for (const read of READS) for (const side of SIDES) for (let k = 0; k < FIRSTS; k++) argvs.push(["--expose-gc", ...childArgs, side, file, String(copies), read, id, MODULE_PATH]);
+  const times = (await timeChildren(argvs)).map((r) => r.ms);
+  for (const [ri, read] of READS.entries()) {
+    const firsts = SIDES.map((_, si) => median(times.slice((ri * SIDES.length + si) * FIRSTS, (ri * SIDES.length + si + 1) * FIRSTS)));
     rows.push({
       input: label,
       read,
       nodes: nodes.length,
-      tsFirst: freshFirst("ts", file, copies, read, id),
-      cold: freshFirst("cold", file, copies, read, id),
-      built: freshFirst("built", file, copies, read, id),
+      tsFirst: firsts[0]!,
+      cold: firsts[1]!,
+      built: firsts[2]!,
       ts: tsWarm[read],
       mod: modWarm[read],
     });
