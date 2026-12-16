@@ -12,7 +12,7 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { Painter, Ref, Reader, startState, type PdfPath, type PdfText } from "./read.ts";
+import { Painter, Ref, Reader, startState } from "./read.ts";
 import { setCMapSource } from "./pdfCMap.ts";
 import { inflateSync } from "node:zlib";
 
@@ -53,8 +53,8 @@ function canonical(v: unknown): unknown {
   if (v && typeof v === "object" && !(v instanceof Uint8Array)) {
     const o = v as Record<string, unknown>;
     const out: Record<string, unknown> = {};
-    // keys in sorted order: a picture's keys come out in its box's order, which the TypeScript and the module give differently
-    for (const [k, x] of Object.entries(o).sort(([p1], [p2]) => (p1 < p2 ? -1 : p1 > p2 ? 1 : 0))) {
+    // the keys in the order the object has them, as the TypeScript and the module give them
+    for (const [k, x] of Object.entries(o)) {
       if (k === "bytes" && o.mime === "image/png" && x instanceof Uint8Array) {
         try {
           out[k] = pngPixels(x);
@@ -188,46 +188,14 @@ function rustInput(c: Case): unknown {
   };
 }
 
-const colOut = (c: { r: number; g: number; b: number } | null | undefined) => (c ? { r: c.r, g: c.g, b: c.b } : null);
-const ptOut = (p: { x: number; y: number }) => ({ x: p.x, y: p.y });
-const pathOut = (p: PdfPath) => ({
-  subpaths: p.subpaths.map((s) => ({ points: s.points.map(ptOut), closed: s.closed })),
-  stroke: colOut(p.stroke),
-  fill: colOut(p.fill),
-  width: p.width,
-  dashes: p.dashes,
-  cap: p.cap,
-  join: p.join,
-  miter: p.miter,
-  layer: p.layer ?? null,
-  gradient: p.gradient
-    ? { shape: p.gradient.shape, origin: ptOut(p.gradient.origin), u: ptOut(p.gradient.u), v: ptOut(p.gradient.v), stops: p.gradient.stops.map((s: any) => [s.at, colOut(s.color)]) }
-    : null,
-});
-const textOut = (t: PdfText) => ({ at: ptOut(t.at), angle: t.angle, size: t.size, text: t.text, color: colOut(t.color), opacity: t.opacity ?? null, layer: t.layer ?? null });
-const pictureOut = (p: any) => {
-  const jpeg = p.mime === "image/jpeg";
-  const cutBox = !jpeg && p.cut !== undefined;
-  const o: Record<string, unknown> = cutBox ? { x0: p.x0, x1: p.x1, y1: p.y1, y0: p.y0 } : { x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1 };
-  o.mime = p.mime;
-  o.bytes = p.bytes;
-  o.width = p.width;
-  o.height = p.height;
-  if (jpeg) o.alpha = p.alpha ? { width: p.alpha.width, height: p.alpha.height, bytes: p.alpha.bytes } : undefined;
-  o.over = p.over;
-  o.layer = p.layer ?? undefined;
-  if (jpeg && p.cut) o.cut = { x: p.cut.x, y: p.cut.y, width: p.cut.width, height: p.cut.height, box: { x0: p.cut.box.x0, x1: p.cut.box.x1, y1: p.cut.box.y1, y0: p.cut.box.y0 } };
-  if (p.corners) o.corners = p.corners.map(ptOut);
-  if (p.clipOutline) o.clipOutline = p.clipOutline.map(ptOut);
-  return o;
-};
-
+// The TypeScript's paths, texts and pictures are compared as they are (read.ts's objects, with their keys and gradient
+// stops as they are; see pdfCheckValues.check.ts). Only the counts a probe keeps by kind are given as pairs.
 function tsOutcome(p: Painter): unknown {
   const priv = p as unknown as { marks: unknown[]; t3: { glyphs: number; skipped: Record<string, number>; masked: boolean } };
   return {
-    paths: p.paths.map(pathOut),
-    texts: p.texts.map(textOut),
-    pictures: p.pictures.map(pictureOut),
+    paths: p.paths,
+    texts: p.texts,
+    pictures: p.pictures,
     fields: p.fields,
     skipped: Object.entries(p.skipped),
     type3: { glyphs: priv.t3.glyphs, skipped: Object.entries(priv.t3.skipped), masked: priv.t3.masked },

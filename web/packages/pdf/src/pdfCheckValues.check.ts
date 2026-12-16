@@ -1,4 +1,4 @@
-// The values a page check compares: a PNG's pixels, the module's and the TypeScript's objects as one canonical shape.
+// The values a page check compares: a PNG's pixels, and the module's and the TypeScript's objects as they are.
 import { inflateSync } from "node:zlib";
 import type { PdfFile } from "./read.ts";
 
@@ -23,14 +23,16 @@ function pngPixels(png: Uint8Array): Uint8Array {
   return out;
 }
 
-/** The value with each picture's PNG replaced by its pixels (a PNG that will not inflate stays as it is). */
+/**
+ * The value with each picture's PNG replaced by its pixels (a PNG that will not inflate stays as it is). Nothing else
+ * is changed: keys, their order, undefined values and missing keys are compared as the objects have them.
+ */
 export function canonical(v: unknown): unknown {
   if (Array.isArray(v)) return v.map(canonical);
   if (v && typeof v === "object" && !(v instanceof Uint8Array)) {
     const o = v as Record<string, unknown>;
     const out: Record<string, unknown> = {};
-    // keys in sorted order: a picture's keys come out in its box's order, which the TypeScript and the module give differently
-    for (const [k, x] of Object.entries(o).sort(([p1], [p2]) => (p1 < p2 ? -1 : p1 > p2 ? 1 : 0))) {
+    for (const [k, x] of Object.entries(o)) {
       if (k === "bytes" && o.mime === "image/png" && x instanceof Uint8Array) {
         try {
           out[k] = pngPixels(x);
@@ -44,62 +46,15 @@ export function canonical(v: unknown): unknown {
   return v;
 }
 
-
-// ---- the outputs, as the module's values have them ----------------------------------------------------------------
-const colOut = (c: { r: number; g: number; b: number } | null | undefined) => (c ? { r: c.r, g: c.g, b: c.b } : null);
-const ptOut = (p: { x: number; y: number }) => ({ x: p.x, y: p.y });
-const pathOut = (p: any) => ({
-  subpaths: p.subpaths.map((s: any) => ({ points: s.points.map(ptOut), closed: s.closed })),
-  stroke: colOut(p.stroke),
-  fill: colOut(p.fill),
-  width: p.width,
-  dashes: p.dashes,
-  cap: p.cap,
-  join: p.join,
-  miter: p.miter,
-  layer: p.layer ?? null,
-  gradient: p.gradient
-    ? { shape: p.gradient.shape, origin: ptOut(p.gradient.origin), u: ptOut(p.gradient.u), v: ptOut(p.gradient.v), stops: p.gradient.stops.map((s: any) => [s.at, colOut(s.color)]) }
-    : null,
-});
-const textOut = (t: any) => ({ at: ptOut(t.at), angle: t.angle, size: t.size, text: t.text, color: colOut(t.color), opacity: t.opacity ?? null, layer: t.layer ?? null });
-const pictureOut = (p: any) => {
-  const jpeg = p.mime === "image/jpeg";
-  const cutBox = !jpeg && p.cut !== undefined;
-  const o: Record<string, unknown> = cutBox ? { x0: p.x0, x1: p.x1, y1: p.y1, y0: p.y0 } : { x0: p.x0, y0: p.y0, x1: p.x1, y1: p.y1 };
-  o.mime = p.mime;
-  o.bytes = p.bytes;
-  o.width = p.width;
-  o.height = p.height;
-  if (jpeg) o.alpha = p.alpha ? { width: p.alpha.width, height: p.alpha.height, bytes: p.alpha.bytes } : undefined;
-  o.over = p.over;
-  o.layer = p.layer ?? undefined;
-  if (jpeg && p.cut) o.cut = { x: p.cut.x, y: p.cut.y, width: p.cut.width, height: p.cut.height, box: { x0: p.cut.box.x0, x1: p.cut.box.x1, y1: p.cut.box.y1, y0: p.cut.box.y0 } };
-  if (p.corners) o.corners = p.corners.map(ptOut);
-  if (p.clipOutline) o.clipOutline = p.clipOutline.map(ptOut);
-  return o;
-};
-const boxOut = (b: { x0: number; y0: number; x1: number; y1: number } | null) => (b ? { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 } : null);
+// ---- the outputs, as the TypeScript gives them ------------------------------------------------------------------------
+// A page and a file are compared as read.ts's objects are: a gradient stop is { at, color }, skipped is an object of
+// counts by kind, a path's gradient is left out when it has none, and layer is set even when undefined. The module's
+// values must have exactly these shapes; nothing is reshaped here to make them agree.
 
 export function pageOut(pg: any): unknown {
-  return {
-    width: pg.width,
-    height: pg.height,
-    printBoxes: { bleed: boxOut(pg.printBoxes.bleed), trim: boxOut(pg.printBoxes.trim), art: boxOut(pg.printBoxes.art) },
-    group: pg.group ? { colorSpace: pg.group.colorSpace, isolated: pg.group.isolated, knockout: pg.group.knockout } : null,
-    paths: pg.paths.map(pathOut),
-    texts: pg.texts.map(textOut),
-    pictures: pg.pictures.map(pictureOut),
-    skipped: Object.entries(pg.skipped),
-    layers: pg.layers,
-    notes: pg.notes,
-    fields: pg.fields,
-    needAppearances: pg.needAppearances,
-    type3Glyphs: pg.type3Glyphs,
-  };
+  return pg;
 }
 
 export function fileOut(f: PdfFile): unknown {
-  return { pages: f.pages, info: f.info, catalogue: f.catalogue, encryption: f.encryption ?? null };
+  return { pages: f.pages, info: f.info, catalogue: f.catalogue, encryption: f.encryption };
 }
-

@@ -22,26 +22,22 @@ use crate::painter::PdfText;
 use crate::util::handed;
 use rodeo_format::{Obj as VObj, Value as V};
 
+/// read.ts's PdfText as the TypeScript sets it: `opacity` is left out where the text is opaque, and `layer` is always
+/// there (undefined when the text has none).
 pub fn text_value(t: &PdfText) -> V {
-    let opacity = match t.opacity {
-        None => V::Null,
-        Some(o) => V::Num(o),
-    };
     let layer = match &t.layer {
-        None => V::Null,
+        None => V::Undefined,
         Some(u) => V::Str16(u.clone()),
     };
-    V::Obj(
-        VObj::new()
-            .set("at", pt_value(&t.at))
-            .set("angle", V::Num(t.angle))
-            .set("size", V::Num(t.size))
-            .set("text", V::Str16(t.text.clone()))
-            .set("color", colour_value(&Some(t.color)))
-            .set("opacity", opacity)
-            .set("layer", layer)
-            .0,
-    )
+    let o = VObj::new()
+        .set("at", pt_value(&t.at))
+        .set("angle", V::Num(t.angle))
+        .set("size", V::Num(t.size))
+        .set("text", V::Str16(t.text.clone()))
+        .set("color", colour_value(&Some(t.color)))
+        .set_opt("opacity", t.opacity.map(V::Num))
+        .set("layer", layer);
+    V::Obj(o.0)
 }
 
 /// The object number a probe names as a dictionary (null for none).

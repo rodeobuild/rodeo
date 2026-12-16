@@ -17,7 +17,7 @@ use crate::painter::{start_state, Painter};
 use crate::painter_annotations::FormInfo;
 use crate::painter_draw::draw_hook;
 use crate::painter_draw_probes::text_value;
-use crate::painter_annotations_probes::{fields_value, pairs_value};
+use crate::painter_annotations_probes::fields_value;
 use crate::painter_pictures_probes::picture_value;
 use crate::painter_shading_probes::path_value;
 use crate::predefined::{clear_needs, take_needs, Texts};
@@ -907,7 +907,7 @@ fn page_value(r: &mut Reader, p: PageRef, oc: &OptionalContent, form: &FormInfo,
         .set("paths", V::Arr(paths.iter().map(path_value).collect()))
         .set("texts", V::Arr(texts_kept.iter().map(text_value).collect()))
         .set("pictures", V::Arr(pictures.iter().map(picture_value).collect()))
-        .set("skipped", pairs_value(&skipped))
+        .set("skipped", skipped_object(&skipped))
         .set("layers", V::Arr(layers.into_iter().map(V::Str16).collect()))
         .set("notes", V::Arr(notes.into_iter().map(V::Str).collect()))
         .set("fields", fields_value(&painter.fields))
@@ -915,6 +915,16 @@ fn page_value(r: &mut Reader, p: PageRef, oc: &OptionalContent, form: &FormInfo,
         .set("type3Glyphs", V::Num(painter.t3.glyphs as f64))
         .0;
     Ok(V::Obj(out))
+}
+
+/// read.ts's `skipped` record (Record<string, number>): an object of the counts by kind, its keys in the order they were
+/// first counted (the TypeScript's object keeps that order).
+fn skipped_object(list: &[(String, f64)]) -> V {
+    let mut o = VObj::new();
+    for (kind, n) in list {
+        o = o.set(kind.clone(), V::Num(*n));
+    }
+    V::Obj(o.0)
 }
 
 /// Operation 160 of the module: [bytes, n, options, cmapTexts] gives { file, page } (openPdf's summary without page, and
