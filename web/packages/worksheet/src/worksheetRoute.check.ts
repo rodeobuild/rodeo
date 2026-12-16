@@ -133,21 +133,17 @@ if (process.argv[2] === "child") {
   }
   console.log(JSON.stringify({ firstMs, warm, chars, routed }));
 } else {
-  // the default run stops at 20,000 rows (a few minutes at 50,000 and 100,000 rows, past the 120 s a check may take);
-  // ROUTE_SIZES=full adds 50,000 and 100,000 rows, and ROUTE_SIZES=big (or full) 200,000 and 400,000 for the warmed gates
-  const full = process.env.ROUTE_SIZES === "full";
-  const large = full ? [50000, 100000] : [];
-  const big = process.env.ROUTE_SIZES === "big" || full ? [200000, 400000] : [];
+  const big = process.env.ROUTE_SIZES === "big" ? [200000, 400000] : [];
   const cases: [string, number[]][] = [
-    ["parseDif", [200, 1000, 2600, 4000, 4500, 5000, 10000, 20000, ...large]],
-    ["readSylk", [200, 700, 800, 1000, 1200, 2600, 5000, 20000, ...large]],
-    ["windows1252", [200, 1000, 2600, 4000, 5000, 10000, 20000, ...large]],
-    ["difText", [200, 1000, 2600, 4000, 5000, 10000, 20000, ...large]],
-    ["sylkText", [200, 1000, 2600, 4000, 5000, 10000, 20000, ...large]],
-    ["parseDelimited", [10, 100, 1000, 5000, 9000, 10000, 12000, ...large, ...big]],
-    ["readWorksheetFile", [10, 100, 400, 600, 800, 1000, 10000, ...large, ...big]],
-    ["delimitedText", [10, 100, 1000, 5000, 9000, 10000, 12000, ...large, ...big]],
-    ["formattedRows", [10, 100, 1000, 5000, 7000, 7500, 10000, ...large, ...big]],
+    ["parseDif", [200, 1000, 2600, 4000, 4500, 5000, 10000, 20000, 50000]],
+    ["readSylk", [200, 700, 800, 1000, 1200, 2600, 5000, 20000, 50000]],
+    ["windows1252", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
+    ["difText", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
+    ["sylkText", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
+    ["parseDelimited", [10, 100, 1000, 5000, 9000, 10000, 12000, 100000, ...big]],
+    ["readWorksheetFile", [10, 100, 400, 600, 800, 1000, 10000, 100000, ...big]],
+    ["delimitedText", [10, 100, 1000, 5000, 9000, 10000, 12000, 100000, ...big]],
+    ["formattedRows", [10, 100, 1000, 5000, 7000, 7500, 10000, 100000, ...big]],
   ];
   // the functions with a warmed gate too, timed a third way: handed over and warmed (wasm.warmHere) before the first call
   const WARMED = new Set(["parseDelimited", "readWorksheetFile", "delimitedText", "formattedRows", "parseDif", "readSylk"]);
