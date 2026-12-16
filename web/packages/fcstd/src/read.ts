@@ -16,11 +16,10 @@
 
 import type { MeshFile, MeshTreeGroup, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
-import { flatFaces } from "@rodeo.build/format";
+import { FacesBuilder, type FlatFaces } from "@rodeo.build/format";
 import type { Occt, OcctLoader, OcctMesh, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { unzip } from "@rodeo.build/codecs";
 import { documentOf, rgbOf, type Obj, type Rgb, type View } from "./document.ts";
-import { facesOf, type MeshPartDraft, flatPart } from "@rodeo.build/format";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box (@rodeo.build/step's readBrep). */
 const DEFLECTION = 0.001;
@@ -199,19 +198,16 @@ function bodyHasShape(members: Map<string, () => Uint8Array>, body: Obj | undefi
 
 /** Each part's corners moved by a row-major 3 by 4 matrix (a link's placement). */
 function movedBy(parts: MeshPart[], m: readonly number[]): MeshPart[] {
-  return parts.map((p) => ({
-    ...p,
-    ...flatFaces(facesOf(p).map((f) => {
-      const out = new Array<number>(f.length);
-      for (let i = 0; i < f.length; i += 3) {
-        const [x, y, z] = [f[i] ?? 0, f[i + 1] ?? 0, f[i + 2] ?? 0];
-        out[i] = (m[0] ?? 1) * x + (m[1] ?? 0) * y + (m[2] ?? 0) * z + (m[3] ?? 0);
-        out[i + 1] = (m[4] ?? 0) * x + (m[5] ?? 1) * y + (m[6] ?? 0) * z + (m[7] ?? 0);
-        out[i + 2] = (m[8] ?? 0) * x + (m[9] ?? 0) * y + (m[10] ?? 1) * z + (m[11] ?? 0);
-      }
-      return out;
-    })),
-  }));
+  return parts.map((p) => {
+    const xyz = new Float64Array(p.xyz.length);
+    for (let i = 0; i < xyz.length; i += 3) {
+      const [x, y, z] = [p.xyz[i] ?? 0, p.xyz[i + 1] ?? 0, p.xyz[i + 2] ?? 0];
+      xyz[i] = (m[0] ?? 1) * x + (m[1] ?? 0) * y + (m[2] ?? 0) * z + (m[3] ?? 0);
+      xyz[i + 1] = (m[4] ?? 0) * x + (m[5] ?? 1) * y + (m[6] ?? 0) * z + (m[7] ?? 0);
+      xyz[i + 2] = (m[8] ?? 0) * x + (m[9] ?? 0) * y + (m[10] ?? 1) * z + (m[11] ?? 0);
+    }
+    return { ...p, xyz };
+  });
 }
 
 /**
@@ -269,7 +265,8 @@ function partsOf(mesh: OcctMesh, name: string, view: View | null, diffuse: Rgb[]
     if (!c) return;
     for (let t = Math.max(0, face.first); t <= Math.min(face.last, triangles - 1); t++) colour[t] = c;
   });
-  const parts = new Map<string, MeshPartDraft>();
+  // one flat builder a part (its triangles' corners as x, y, z runs), in the order the triangles come
+  const parts = new Map<string, { name: string; faces: FacesBuilder; k: Rgb | undefined; extras: MeshPart["extras"] }>();
   for (let t = 0; t < triangles; t++) {
     const [a, b, c] = [idx[3 * t], idx[3 * t + 1], idx[3 * t + 2]];
     if (a === b || b === c || a === c || !(a < vertices && b < vertices && c < vertices)) continue;
@@ -279,19 +276,27 @@ function partsOf(mesh: OcctMesh, name: string, view: View | null, diffuse: Rgb[]
     if (!part) {
       part = {
         name,
-        faces: [],
-        ...(k ? { color: k } : {}),
-        ...(opacity !== undefined ? { opacity } : {}),
+        faces: new FacesBuilder(),
+        k,
         extras: { sets: { FreeCAD: [{ name: "Type", kind: "text", value: o.type }, { name: "Name", kind: "text", value: o.name }, ...(o.ifcType ? [{ name: "IfcType", kind: "text" as const, value: o.ifcType }] : [])] } },
       };
       parts.set(key, part);
     }
-    part.faces.push([...corner(pos, a), ...corner(pos, b), ...corner(pos, c)]);
+    part.faces.face();
+    part.faces.corner(pos[3 * a]!, pos[3 * a + 1]!, pos[3 * a + 2]!);
+    part.faces.corner(pos[3 * b]!, pos[3 * b + 1]!, pos[3 * b + 2]!);
+    part.faces.corner(pos[3 * c]!, pos[3 * c + 1]!, pos[3 * c + 2]!);
   }
-  return [...parts.values()].map(flatPart);
-}
-
-/** The x, y and z of a vertex. */
-function corner(pos: readonly number[], i: number): number[] {
-  return [pos[3 * i], pos[3 * i + 1], pos[3 * i + 2]];
+  // the keys in the order flatPart gave them: name, the flat faces, colour, opacity, extras
+  return [...parts.values()].map((p) => {
+    const f: FlatFaces = p.faces.done();
+    return {
+      name: p.name,
+      xyz: f.xyz,
+      starts: f.starts,
+      ...(p.k ? { color: p.k } : {}),
+      ...(opacity !== undefined ? { opacity } : {}),
+      extras: p.extras,
+    } as MeshPart;
+  });
 }
