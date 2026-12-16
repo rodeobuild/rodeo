@@ -11,7 +11,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { openVwx } from "./index.ts";
 import { blankDrawing } from "./blank.ts";
-import { setQuickPlacing, meshPieces, meshRecords } from "./edit.ts";
+import { setQuickPlacing, meshPieces, meshRecords, flatParts } from "./edit.ts";
 import { meshPlanThrough, meshShowsInPlan } from "./model.ts";
 import { flatFaces } from "@rodeo.build/format";
 import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
@@ -22,6 +22,14 @@ import { liftRecord } from "./encode.ts";
 import type { Rec } from "./records.ts";
 import type { EditSession, MeshModel, MeshNode, NewShape } from "./types.ts";
 import type { Model } from "./model.ts";
+
+// the owner the nested route is run for (meshBlock instantiates each part to its owner); the shell is the made-up one, passed in
+const OWNER = 0x5151n;
+/** The two methods of a Session the nested route is checked through (edit.ts meshBlock and instantiate, both private). */
+type NestedHost = {
+  meshBlock(shell: { head: Uint8Array; face: Uint8Array; term: Uint8Array }, cls: number, owner: bigint, parts: ReturnType<typeof flatParts>, attrs: undefined, elevation: number): { block: Uint8Array[] };
+  instantiate(t: Template, owner: bigint): Uint8Array[];
+};
 
 let failed = 0;
 let passed = 0;
@@ -243,31 +251,48 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
       liftRecord(t.recs[0], 40, dz);
       return t;
     })();
-    // a part with no hole goes plainMeshRecords, from its flat faces; a part with one goes meshBlock's nested way, which is
-    // reproduced here loop for loop (edit.ts meshBlock: each face from the caller's array, a hole skipped as forEach skipped it,
-    // meshPieces on each, then meshRecords and the lift), so every made-up part is compared
-    let got: ReturnType<typeof plainMeshRecords>;
     if (plainFacesOk(faces)) {
-      got = plainMeshRecords(shell, 3, like, flatFaces(faces), meshPieces, dz);
+      const got = plainMeshRecords(shell, 3, like, flatFaces(faces), meshPieces, dz);
+      const d = want && got ? differ(want.recs, got.recs) : want === got ? null : `${want ? "records" : "none"} against ${got ? "records" : "none"}`;
+      check(d === null && JSON.stringify(want?.parent) === JSON.stringify(got?.parent), `plainMeshRecords, made-up part ${t}: ${d}`);
       flat++;
-    } else {
+      continue;
+    }
+    // a part with a hole goes meshBlock's nested way: the real method, run on a fresh drawing, with the made-up shell
+    // (passed in, as its shell argument) and the same owner, elevation dz and seeded bytes as the reference below.
+    // The reference is meshPieces + meshRecords on each face's corners (meshBlock's `like` is shell.head's copy, no attrs),
+    // instantiated to the same owner and lifted by the same dz, as meshBlock does for the nested route.
+    const real = (() => {
+      // the pool of GUID bytes (edit.ts guidPool) empties too, so both sides draw the same bytes
+      setQuickPlacing(true);
+      seed = 0x2545f491;
+      mathSeed = 99;
+      const s = fresh() as unknown as NestedHost;
+      return s.meshBlock(shell, 3, OWNER, flatParts([faces]), undefined, dz).block;
+    })();
+    const reference = (() => {
+      const headLike = shell.head.slice();
       const pieces: { like: Uint8Array; corners: number[] }[] = [];
       for (const f of faces) {
         if (f === undefined || f.length % 3 !== 0 || !f.every(Number.isFinite)) continue;
-        for (const corners of meshPieces([...f])) pieces.push({ like, corners });
+        for (const corners of meshPieces([...f])) pieces.push({ like: headLike, corners });
       }
-      got = null;
-      if (pieces.length) {
-        const made = meshRecords(shell, 3, like, pieces);
-        liftRecord(made.recs[0], 40, dz);
-        got = made;
-      }
-      nested++;
-    }
-    const d = want && got ? differ(want.recs, got.recs) : want === got ? null : `${want ? "records" : "none"} against ${got ? "records" : "none"}`;
-    check(d === null && JSON.stringify(want?.parent) === JSON.stringify(got?.parent), `plainMeshRecords, made-up part ${t}: ${d}`);
+      if (!pieces.length) return [];
+      // the pool of GUID bytes (edit.ts guidPool) empties too, so both sides draw the same bytes
+      setQuickPlacing(true);
+      seed = 0x2545f491;
+      mathSeed = 99;
+      const s = fresh() as unknown as NestedHost;
+      const t2 = meshRecords(shell, 3, headLike, pieces);
+      const made = s.instantiate(t2, OWNER);
+      liftRecord(made[0], 40, dz);
+      return made;
+    })();
+    const d = differ(reference, real);
+    check(d === null, `nested route, made-up part ${t} (hole): ${d}`);
+    nested++;
   }
-  console.log(`ok   plainMeshRecords against meshPieces + meshRecords: ${flat + nested} of 400 made-up parts (${flat} flat, ${nested} nested)`);
+  console.log(`ok   plainMeshRecords and the nested route against meshPieces + meshRecords: ${flat + nested} of 400 made-up parts (${flat} flat, ${nested} nested)`);
   check(flat + nested === 400, `made-up parts compared: ${flat + nested} of 400`);
 }
 
