@@ -17,7 +17,7 @@ import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { differ, NO_WASM, facesOf } from "@rodeo.build/format";
 import { buildMayaModel as buildMayaModelTs, mayaSceneOf as mayaSceneOfTs, parseMaya as parseMayaTs } from "./read.ts";
-import { mayaSceneOf, mayaSceneRouted, MODULE_MIN_BYTES, parseMaya } from "./index.ts";
+import { mayaSceneOf, mayaSceneRouted, MODULE_MIN_BYTES, MODULE_MIN_BYTES_BINARY, parseMaya } from "./index.ts";
 import { flatOfScene, sceneOfFlat, type FlatScene } from "./mayaFlat.ts";
 import type { MayaScene } from "./mayaScene.ts";
 import { wasm } from "./wasm.ts";
@@ -575,10 +575,25 @@ if (biggest) {
   check(!mayaSceneRouted(small) && differ(mayaSceneOf(small, "x.ma"), mayaSceneOfTs(small, "x.ma")) === "", "mayaSceneOf reads a file under the gate in read.ts");
   const big = enc(`//Maya ASCII 2024 scene\n${"createNode transform -n \"t\";\n\tsetAttr \".t\" -type \"double3\" 1 2 3 ;\n".repeat(5000)}`);
   check(mayaSceneRouted(big) && differ(mayaSceneOf(big, "x.ma"), mayaSceneOfTs(big, "x.ma")) === "", `mayaSceneOf reads ASCII of ${MODULE_MIN_BYTES.toLocaleString("en")} bytes and more in the module, to read.ts's scene`);
-  const bin = binaryScene(true);
-  const bigBin = new Uint8Array(MODULE_MIN_BYTES + bin.length);
-  bigBin.set(bin);
-  check(!mayaSceneRouted(bigBin), "mayaSceneOf reads a binary file in read.ts whatever its size");
+  // a binary scene of MODULE_MIN_BYTES_BINARY and more: routed, and read to read.ts's scene (binary was kept in read.ts
+  // until scene.rs's held texts made the module's scene win warm)
+  const bigBin = binaryBig();
+  check(mayaSceneRouted(bigBin) && differ(mayaSceneOf(bigBin, "x.mb"), mayaSceneOfTs(bigBin, "x.mb")) === "", `mayaSceneOf reads binary of ${MODULE_MIN_BYTES_BINARY.toLocaleString("en")} bytes and more in the module, to read.ts's scene`);
+  const smallBin = binaryScene(true);
+  check(!mayaSceneRouted(smallBin) && differ(mayaSceneOf(smallBin, "x.mb"), mayaSceneOfTs(smallBin, "x.mb")) === "", "mayaSceneOf reads a binary file under the gate in read.ts");
+}
+
+/** A wide binary scene of transforms, MODULE_MIN_BYTES_BINARY long and more. */
+function binaryBig(): Uint8Array {
+  const { chunk, group } = writer(true);
+  const kids: number[][] = [group("FOR8", "HEAD", [chunk("VERS", str("2016")), chunk("LUNI", str("mm"))])];
+  let size = 0;
+  for (let i = 0; size < MODULE_MIN_BYTES_BINARY; i++) {
+    const k = group("FOR8", "XFRM", [chunk("CREA", [0x0c, ...str(`grp${i}`)]), chunk("DBL3", [...str("t"), 0x20, ...f64(i), ...f64(0.5), ...f64(0)])]);
+    kids.push(k);
+    size += k.length;
+  }
+  return new Uint8Array(group("FOR8", "Maya", kids));
 }
 
 await wasm.use(null);

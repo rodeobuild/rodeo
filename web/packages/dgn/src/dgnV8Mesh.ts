@@ -157,11 +157,15 @@ export function listBytesOf(meshes: readonly V8MeshElement[]): number {
 }
 
 /**
- * The smallest list size (bytes) the module reads a mesh at. dgnV8MeshRoute.check.ts (2026-12-14): the module's first call
- * carries about 1.8 ms of fixed cost (its code compiled on first use), so it loses below 48 x 48 vertices (31,000 bytes:
- * 1.24 ms against 2.28; 126,232 bytes: 4.13 against 3.98, the module wins from here) and wins warm from 24 x 24 on.
+ * The smallest list size (bytes) the module reads a mesh at: a start-up gate. The module's first call carries about 1.9 ms
+ * of fixed cost, its code compiled on first use: a 4 x 4 mesh's first call takes 1.92 ms, the same call warm 0.005 ms, and
+ * an empty call 0.9 µs warm, so the warm per-call cost is not what the gate weighs. The gate is the fresh-process first
+ * call, best of three each side (2026-12-16): module against TypeScript at 31,000 bytes (24 x 24) 2.45 against 0.96 ms,
+ * 70,552 bytes (36 x 36) 3.07 against 2.47, 96,376 (42 x 42) 3.47 against 3.26 (6% slower, so below the gate), 126,232
+ * (48 x 48) 4.05 against 3.95 (within 5%, the smallest size taken), 172,312 (56 x 56) 4.83 against 5.11. Warm the module
+ * wins at every size measured (4 x 4 0.86 of TypeScript's time, 8 x 8 0.37, 24 x 24 0.25).
  */
-export const MODULE_MIN_BYTES = 100_000;
+export const MODULE_MIN_BYTES = 126_000;
 
 /** readV8MeshSurfaces, read by dgn.wasm's operation 41 for a mesh of MODULE_MIN_BYTES or more (the same surfaces to the bit). */
 export function readV8MeshSurfacesRouted(meshes: readonly V8MeshElement[], uorPerMaster: number): V8MeshRead {
