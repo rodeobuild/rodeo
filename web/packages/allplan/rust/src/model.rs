@@ -117,11 +117,20 @@ fn xy(p: [f64; 2]) -> Value {
     Obj::new().set("x", p[0]).set("y", p[1]).into()
 }
 
-/// A MeshPart: its name, faces, colour and tag; marks the tag used.
+/// A MeshPart in the flat form: its name, its faces' corners (x, y, z triples, one face after another) as one run, where
+/// each face starts in it (one more at the end), its colour and tag; marks the tag used. Built straight from the body's
+/// faces, each copied once, with no array a face.
 fn part(name: &str, body: &Body, tag: &'static str, color: Rgb, used: &mut HashSet<&'static str>) -> Value {
     used.insert(tag);
-    let faces = Value::Arr(body.faces.iter().map(|f| Value::Nums(f.clone())).collect());
-    Obj::new().set("name", name).set("faces", faces).set("color", rgb_value(color)).set("tag", tag).into()
+    let total: usize = body.faces.iter().map(|f| f.len()).sum();
+    let mut xyz: Vec<f64> = Vec::with_capacity(total);
+    let mut starts: Vec<u32> = Vec::with_capacity(body.faces.len() + 1);
+    starts.push(0);
+    for f in &body.faces {
+        xyz.extend_from_slice(f);
+        starts.push(xyz.len() as u32);
+    }
+    Obj::new().set("name", name).set("xyz", Value::F64s(xyz)).set("starts", Value::U32s(starts)).set("color", rgb_value(color)).set("tag", tag).into()
 }
 
 /// A 2D line as a line, a polyline as an open one, or closed when it ends where it starts.
