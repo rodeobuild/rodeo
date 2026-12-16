@@ -76,7 +76,8 @@ const copy = <T>(x: T): T => structuredClone(x);
  * or "" when there is no ifc function); on needIfc the text comes from ifc() and op 65 finishes the same run with it.
  */
 function viaModule(op: 70 | 71, read: RvtRead, name: string, grids: GridFile | undefined, levels: LevelFile | undefined, ifc?: () => string): unknown {
-  const out = wasm.strict(op, [read, name, grids ?? null, levels ?? null, ifc ? null : "", csgLimit()]) as { needIfc?: boolean };
+  // the read as the program gives it (revitBuildingInput: the module's input, cut to what it reads), so the check tests that
+  const out = wasm.strict(op, [B.revitBuildingInput(read), name, grids ?? null, levels ?? null, ifc ? null : "", csgLimit()]) as { needIfc?: boolean };
   if (!out || !out.needIfc) return out;
   if (!ifc) throw new Error("the module asked for the IFC text when none was given");
   waited++;
@@ -375,6 +376,8 @@ console.log(`${madeUpRounds} made-up rounds`);
 void firstDiff;
 
 // ---- a run that waits for its IFC text is kept across the glue's idle renewal -------------------------------------------------
+// Started afresh first: past 1 GB of memory (HOLD_CAP_BYTES in format's wasm.ts) a module is started again even while it holds
+// a run, by design, and the sample reads above take it past that on a full-stride run; the run is kept by a module under the cap.
 // Op 70 answers needIfc and keeps its run in the module (WAITING, counted by rodeo_held). The public fixture is the 2025
 // dosymep sample, the one public .rvt whose op 70 asks for the text. The glue starts a module that holds nothing afresh once
 // it has been idle for IDLE_RENEW_MS, so over the wait the module must still hold the run (rodeo_held > 0), no renewal may
@@ -384,6 +387,8 @@ void firstDiff;
   if (!existsSync(fixture)) {
     console.log(`SKIP the waiting-run check: ${fixture} is missing`);
   } else {
+    await wasm.use(wasmBytes);
+    check(wasm.inUse() && wasm.held() === 0, "a fresh rvt.wasm holds nothing before the waiting run");
     const bytes = readFileSync(fixture);
     const name = "dosymep_rac_basic_sample_project.rvt";
     const read = readWith(rvtRs, new Uint8Array(bytes));
@@ -402,7 +407,7 @@ void firstDiff;
       }
     })();
     const text = rvtRs.modelToIfcStep(read.model);
-    const asked = wasm.strict(70, [copy(read), name, grids ?? null, levels ?? null, null, csgLimit()]) as { needIfc?: boolean };
+    const asked = wasm.strict(70, [B.revitBuildingInput(read), name, grids ?? null, levels ?? null, null, csgLimit()]) as { needIfc?: boolean };
     check(asked?.needIfc === true, `op 70 on ${name} answers needIfc: its run waits for the IFC text`);
     const heldAtAsk = wasm.held();
     check(heldAtAsk > 0, `the waiting run is counted as held (rodeo_held ${heldAtAsk}), so the glue does not renew the module while it waits`);
