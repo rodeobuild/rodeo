@@ -18,7 +18,7 @@ use crate::building_walls::{footprint, length_row};
 use crate::component_globals::{self, unused_stair_slot, Placed};
 use crate::gdl_host::{part_in, PartRun};
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
-use crate::host_read::{object_pick, record_of};
+use crate::host_read::record_of;
 use crate::libparts_read::units_of;
 use crate::railing_globals::{self, on_upright_segment, railing_line, railing_line_at, stale_rail_profile};
 use crate::railing_parts::railing_part_bodies;
@@ -40,6 +40,8 @@ const DRAWING_TITLE: &str = "E861C53A";
 const SUBTYPE_MODEL_ELEMENT: &str = "103E8D2C-8230-42E1-9597-46F84CCE28C0";
 const SUBTYPE_GENERAL_OBJECT: &str = "F938E33A-329D-4A36-BE3E-85E126820996";
 const SUBTYPE_LAMP: &str = "51A838E5-0F40-4F6D-A658-CF2845581749";
+/// The owner kinds (words) whose parts a stair's or railing's function reads (the placed stage's stair and railing branch).
+const STAIR_OR_RAIL_WORDS: &[&str] = &["stair", "rail", "tread", "riser", "stringer", "post", "panel", "baluster", "curtain"];
 
 /// What the stage reads from the file: the library parts (objects and lamps), the structure (railings), the drafting (zones
 /// and owner databases), the host read (the stair and railing functions' fields) and the attributes (fills).
@@ -221,6 +223,15 @@ pub(crate) fn plan_items(setup: &Setup, fill_kinds: &[(Value, Value)], run: &Par
     part_plan(&run.plan, frame, &look)
 }
 
+/// Whether a placed part's GUID is one a curtain wall panel drew (`strict_eq` with each drawn panel's GUID: text is looked up in
+/// the set of the drawn panels' text GUIDs, which only equal text; anything else is compared one by one).
+fn drawn_panel(drawn: &[Value], guids: &HashSet<&str>, guid: &Value) -> bool {
+    match guid.as_str() {
+        Some(text) => guids.contains(text),
+        None => drawn.iter().any(|g| strict_eq(g, guid)),
+    }
+}
+
 /// The placed stage: archicadPlacedObjects over the file's objects and lamps. The bodies go onto `objects`, the draws onto
 /// `drawing`, the skips and approximations on `setup`; `runs` is the file's runOf (shared with the doors' stage).
 pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '_>, objects: &mut Vec<Value>, drawing: &mut Vec<Value>) -> R<PlacedOut> {
@@ -288,6 +299,8 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
     let mut stair_parts_drawn = 0.0;
     let no_macro: Vec<u16> = "no macro ".encode_utf16().collect();
     let parts: Vec<&Value> = arr(lp.get("objects")).iter().chain(arr(lp.get("lamps")).iter()).collect();
+    // the panels the curtain walls drew, by GUID text (a set; the panels with no text GUID are compared one by one)
+    let drawn_guids: HashSet<&str> = src.panels_drawn.iter().filter_map(|g| g.as_str()).collect();
 
     for o in parts {
         let has_owner = truthy(o.get("owner"));
@@ -295,7 +308,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             continue;
         }
         // a panel the curtain walls stage drew (its own library part's bodies)
-        if src.panels_drawn.iter().any(|g| strict_eq(g, o.get("guid"))) {
+        if drawn_panel(src.panels_drawn, &drawn_guids, o.get("guid")) {
             continue;
         }
         let kind = kind_of(o);
@@ -317,8 +330,11 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
         if has_owner {
             // a stair's or railing's part: drawn in 3D by its scripts from what its stair or railing gives it; its stair or
             // railing draws the plan
-            let placed: Placed = component_globals::placed_of_value(&object_pick(o));
-            if has_any(&kind, &["stair", "rail", "tread", "riser", "stringer", "post", "panel", "baluster", "curtain"]) && runs.has_library() && !on_upright_segment(&rails_read, &placed) {
+            // the part as the stair and railing functions read it: built only for a kind they can read (unused_stair_slot and
+            // on_upright_segment name only a stair part or a railing's kind, so other kinds need no part)
+            let stair_like = has_any(&kind, STAIR_OR_RAIL_WORDS);
+            let placed: Placed = if stair_like { component_globals::placed_of_part(o) } else { component_globals::placed_of_value(&Value::Undefined) };
+            if stair_like && runs.has_library() && !on_upright_segment(&rails_read, &placed) {
                 // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
                 let own_storey = match railing_of_part.get(&guid_of_owner(o)) {
                     Some(&i) => {
@@ -446,7 +462,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
         let category = setup.category_of(o.get("layer"))?;
         // without a library there is no run (run_of gives None): the key and the part are built only with one
         let run: Option<Rc<PartRun>> = if runs.has_library() {
-            runs.run_of(&part_in(&record_of(o, false)), object_key(o)).map_err(|_| to_typescript("a placed part's run is handed to the TypeScript"))?
+            runs.run_of_with(object_key(o), || part_in(&record_of(o, false))).map_err(|_| to_typescript("a placed part's run is handed to the TypeScript"))?
         } else {
             None
         };
