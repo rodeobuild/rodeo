@@ -28,8 +28,6 @@ function files(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-const plain = (m: Map<string, unknown> | null) => (m === null ? null : [...m.entries()]);
-
 let drawings = 0;
 let layers = 0;
 let handed = 0;
@@ -66,14 +64,14 @@ for (const file of picked) {
     return out;
   };
   m.cachedViewStyles.clear();
-  const routed = ids.map((id) => plain(m.viewportStyles(id)));
+  const routed = ids.map((id) => m.viewportStyles(id));
   m.heldFirst = heldFirst;
   if (answered === null) handed += ids.length;
   // the TypeScript's answers: the copy taken away
   const mirror = m.mirror;
   m.mirror = undefined;
   m.cachedViewStyles.clear();
-  const ts = ids.map((id) => plain(m.viewportStyles(id)));
+  const ts = ids.map((id) => m.viewportStyles(id));
   m.mirror = mirror;
   m.cachedViewStyles.clear();
   layers += ids.length;
