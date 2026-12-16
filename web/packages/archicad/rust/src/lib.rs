@@ -238,6 +238,7 @@ fn call_ops(op: u32, input: Value) -> Result<Value, String> {
         434 => building_objects::probe(&input),
         435 => host_read::probe(&input),
         436..=439 => run_of::call(op, &input),
+        464 => building_walls::whole_from_file(input),
         400..=499 => host_inputs::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
