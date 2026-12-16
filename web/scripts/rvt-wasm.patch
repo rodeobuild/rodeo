@@ -1,54 +1,65 @@
 diff --git a/rvt-wasm/src/lib.rs b/rvt-wasm/src/lib.rs
-index 3332273..0a46e77 100644
+index 3332273..c256243 100644
 --- a/rvt-wasm/src/lib.rs
 +++ b/rvt-wasm/src/lib.rs
-@@ -84,7 +84,8 @@ pub fn open_rvt_bytes_with_diagnostics_mode(bytes: &[u8], mode: &str) -> Result<
+@@ -40,6 +40,7 @@ use rvt::ifc::{
+ };
+ use rvt::reader::{OpenLimits, ProjectPhase};
+ use rvt::research::native_document::{NATIVE_RELEASES, Options};
++use rvt::ifc::saved_meshes::SavedMeshLimits;
+ use rvt::research::native_element_parameters;
+ 
+ fn err_str<E: std::fmt::Display>(e: E) -> JsValue {
+@@ -84,6 +85,8 @@ pub fn open_rvt_bytes_with_diagnostics_mode(bytes: &[u8], mode: &str) -> Result<
          mode,
          OpenLimits::default(),
          rvt::walker::WalkerLimits::default(),
--        true,
 +        SavedMeshChoice::Default,
 +        false,
+         true,
          None,
          None,
-     )
-@@ -148,6 +149,7 @@ pub fn open_rvt_bytes_with_diagnostics_mode_and_open_limits(
+@@ -148,6 +151,8 @@ pub fn open_rvt_bytes_with_diagnostics_mode_and_open_limits(
          request.open_limits,
          request.walker_limits,
          request.saved_meshes,
 +        request.family_extrusions,
++        request.saved_provenance,
          request.phase,
          progress,
      )
-@@ -230,7 +232,8 @@ fn export_with_limits(
+@@ -230,7 +235,9 @@ fn export_with_limits(
      mode: &str,
      open_limits: OpenLimits,
      walker_limits: rvt::walker::WalkerLimits,
 -    saved_meshes: bool,
 +    saved_meshes: SavedMeshChoice,
 +    family_extrusions: bool,
++    saved_provenance: bool,
      phase: Option<String>,
      progress: Option<js_sys::Function>,
  ) -> Result<JsValue, JsValue> {
-@@ -241,6 +244,7 @@ fn export_with_limits(
+@@ -241,6 +248,8 @@ fn export_with_limits(
          open_limits,
          walker_limits,
          saved_meshes,
 +        family_extrusions,
++        saved_provenance,
          phase,
          &control,
      );
-@@ -263,7 +267,8 @@ fn export_with_control(
+@@ -263,7 +272,9 @@ fn export_with_control(
      mode: &str,
      open_limits: OpenLimits,
      walker_limits: rvt::walker::WalkerLimits,
 -    saved_meshes: bool,
 +    saved_meshes: SavedMeshChoice,
 +    family_extrusions: bool,
++    saved_provenance: bool,
      phase: Option<String>,
      control: &WalkerControl,
  ) -> Result<JsValue, JsValue> {
-@@ -274,11 +279,8 @@ fn export_with_control(
+@@ -274,11 +285,11 @@ fn export_with_control(
      // `saved_meshes` is false.
      let options = ExportOptions::default()
          .with_mode(quality_mode)
@@ -59,16 +70,20 @@ index 3332273..0a46e77 100644
 -        })
 +        .with_saved_meshes(saved_meshes)
 +        .with_family_extrusions(family_extrusions)
++        .with_saved_mesh_limits(
++            SavedMeshLimits::default().with_saved_element_provenance(saved_provenance),
++        )
          .with_phase(phase);
      let run = run_export_with_limits_and_control(&mut rf, &options, walker_limits, control)
          .map_err(err_str)?;
-@@ -319,10 +321,32 @@ struct LimitsOptions {
+@@ -319,10 +330,33 @@ struct LimitsOptions {
      large_model: Option<bool>,
      max_stream_bytes: Option<f64>,
      max_inflate_bytes: Option<f64>,
 -    saved_meshes: Option<bool>,
 +    saved_meshes: Option<SavedMeshesOption>,
 +    family_extrusions: Option<bool>,
++    saved_provenance: Option<bool>,
      phase: Option<PhaseOption>,
  }
  
@@ -96,17 +111,18 @@ index 3332273..0a46e77 100644
  /// A phase as the page names it: its name, or its ElementId as a number.
  #[derive(serde::Deserialize)]
  #[serde(untagged)]
-@@ -349,7 +373,8 @@ impl PhaseOption {
+@@ -349,7 +383,9 @@ impl PhaseOption {
  struct ExportRequest {
      open_limits: OpenLimits,
      walker_limits: rvt::walker::WalkerLimits,
 -    saved_meshes: bool,
 +    saved_meshes: SavedMeshChoice,
 +    family_extrusions: bool,
++    saved_provenance: bool,
      phase: Option<String>,
  }
  
-@@ -386,7 +411,12 @@ fn limits_from_js(limits: JsValue) -> Result<ExportRequest, JsValue> {
+@@ -386,7 +422,13 @@ fn limits_from_js(limits: JsValue) -> Result<ExportRequest, JsValue> {
      Ok(ExportRequest {
          open_limits,
          walker_limits,
@@ -117,6 +133,7 @@ index 3332273..0a46e77 100644
 +            .transpose()?
 +            .unwrap_or(SavedMeshChoice::Default),
 +        family_extrusions: options.family_extrusions.unwrap_or(false),
++        saved_provenance: options.saved_provenance.unwrap_or(true),
          phase: options.phase.map(PhaseOption::into_request).transpose()?,
      })
  }
@@ -166,7 +183,7 @@ index 82abb8e..3fc8bb1 100644
                      });
                  }
 diff --git a/src/ifc/saved_meshes.rs b/src/ifc/saved_meshes.rs
-index 97f25e4..43beb02 100644
+index 97f25e4..73db083 100644
 --- a/src/ifc/saved_meshes.rs
 +++ b/src/ifc/saved_meshes.rs
 @@ -76,7 +76,9 @@ use super::mesh_volume::{
@@ -190,7 +207,37 @@ index 97f25e4..43beb02 100644
      /// Triangles written in all.
      pub triangles: usize,
      /// Walls that embed a curtain wall, drawn as plain or stepped extrusions with nothing
-@@ -547,6 +553,8 @@ fn attach_impl(
+@@ -434,12 +440,14 @@ pub use crate::native_saved_mesh::recovery::SavedMeshRecovery;
+ #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+ pub struct SavedMeshLimits {
+     max_graph_values: NonZeroUsize,
++    saved_element_provenance: bool,
+ }
+ 
+ impl Default for SavedMeshLimits {
+     fn default() -> Self {
+         Self {
+             max_graph_values: NonZeroUsize::new(1_000_000).unwrap(),
++            saved_element_provenance: true,
+         }
+     }
+ }
+@@ -452,6 +460,14 @@ impl SavedMeshLimits {
+         self.max_graph_values = maximum;
+         self
+     }
++
++    /// Whether the saved graphics read keep each element's `source` JSON (its record's
++    /// body digest and its graph sources). On by default; the editor's open path turns it
++    /// off, as nothing it reads comes from them.
++    pub fn with_saved_element_provenance(mut self, provenance: bool) -> Self {
++        self.saved_element_provenance = provenance;
++        self
++    }
+ }
+ 
+ /// Replace each bounding-box body with the element's saved mesh, where the
+@@ -547,6 +563,8 @@ fn attach_impl(
      // #1645: why each box that keeps its box does; a box the pass does not take
      // as a candidate says so before it looks at any saved graphics.
      let mut refusals: Vec<(usize, String)> = Vec::new();
@@ -199,7 +246,7 @@ index 97f25e4..43beb02 100644
      for (index, entity) in model.entities.iter().enumerate() {
          let IfcEntity::BuildingElement {
              ifc_type,
-@@ -578,6 +586,13 @@ fn attach_impl(
+@@ -578,6 +596,13 @@ fn attach_impl(
          match (id, not_taken) {
              (Some(id), None) => {
                  report.candidates += 1;
@@ -213,8 +260,11 @@ index 97f25e4..43beb02 100644
                  by_id.entry(id).or_default().push(index);
              }
              (_, Some(why)) => {
-@@ -718,6 +733,8 @@ fn attach_impl(
+@@ -716,8 +741,11 @@ fn attach_impl(
+             .copied()
+             .collect::<BTreeSet<_>>(),
          max_graph_values: limits.max_graph_values.get(),
++        saved_element_provenance: limits.saved_element_provenance,
          max_graph_objects: 1_000_000,
          value_source: Some("saved_graphics"),
 +        // Rodeo: saved graphics of Revit 2015 to 2022 too (the pre-2023 route).
@@ -222,7 +272,7 @@ index 97f25e4..43beb02 100644
          ..Default::default()
      };
      // RE-387: the volume of each body drawn from a mesh of flat faces.
-@@ -760,22 +777,42 @@ fn attach_impl(
+@@ -760,22 +788,42 @@ fn attach_impl(
      // Each element is taken as it is meshed and its decoded graphs freed with
      // its batch of shared symbols, rather than all held until the last one is
      // meshed (#1075).
@@ -272,7 +322,7 @@ index 97f25e4..43beb02 100644
                  // Preserve an existing decoder refusal for a body already partial.
                  // Complete bodies outside the measured category keep their boxes;
                  // their meshes must not supply quantities or raised wall bodies either.
-@@ -814,7 +851,6 @@ fn attach_impl(
+@@ -814,7 +862,6 @@ fn attach_impl(
                      wall_quantities.push((*index, found));
                  }
              }
@@ -280,7 +330,7 @@ index 97f25e4..43beb02 100644
              if let Some([index]) = beam_lines
                  .get(&element.identity.element_id)
                  .map(Vec::as_slice)
-@@ -824,10 +860,19 @@ fn attach_impl(
+@@ -824,10 +871,19 @@ fn attach_impl(
                  // is a record box that holds more than the beam: drawn from its
                  // mesh, as a box is.
                  if whole
@@ -301,7 +351,7 @@ index 97f25e4..43beb02 100644
                  } else if let Some(found) = whole
                      .then(|| beam_mesh_quantities(&element.meshes.primitives))
                      .flatten()
-@@ -886,182 +931,365 @@ fn attach_impl(
+@@ -886,182 +942,365 @@ fn attach_impl(
                  raise_embed_host(model, index, &element.meshes, &mut report);
                  return Ok(());
              }
@@ -431,7 +481,7 @@ index 97f25e4..43beb02 100644
 +            if !retrying && !rodeo_beam {
                  refusals.push((*index, SAVED_MESH_NO_TRIANGLES.to_string()));
 -                return Ok(());
-             }
+-            }
 -            let has_parts = matches!(
 -                ifc_type.to_ascii_uppercase().as_str(),
 -                "IFCDOOR" | "IFCWINDOW" | "IFCLIGHTFIXTURE"
@@ -441,7 +491,7 @@ index 97f25e4..43beb02 100644
 -                .flatten()
 -            {
 -                part_runs.push((*index, runs));
--            }
+             }
 -            let volume = all_faces_flat(primitives)
 -                .then(|| closed_mesh_volume(&vertices, &triangles))
 -                .flatten();
@@ -828,7 +878,7 @@ index 97f25e4..43beb02 100644
      drop_column_box_quantities(model, &column_volumes);
      shorten_column_box_lengths(model, &column_heights);
      model.part_materials.extend(part_runs);
-@@ -1089,6 +1317,602 @@ fn attach_impl(
+@@ -1089,6 +1328,602 @@ fn attach_impl(
      Ok(report)
  }
  
@@ -6191,7 +6241,7 @@ index dce4449..471f6fe 100644
      let a = [m[0][0], m[1][0], m[2][0]];
      let b = [m[0][1], m[1][1], m[2][1]];
 diff --git a/src/research/native_saved_scene.rs b/src/research/native_saved_scene.rs
-index 87bc6bc..bea06ff 100644
+index 87bc6bc..82f4695 100644
 --- a/src/research/native_saved_scene.rs
 +++ b/src/research/native_saved_scene.rs
 @@ -3,6 +3,7 @@ use crate::{
@@ -6202,7 +6252,49 @@ index 87bc6bc..bea06ff 100644
      native_parameters::ObjectGraph,
      native_saved_mesh::{self, GraphicsMeshes, recovery::SavedMeshRecovery},
  };
-@@ -564,23 +565,36 @@ fn add_references(
+@@ -189,6 +190,8 @@ struct MeshRun<'a> {
+     /// [`native_saved_mesh::graphics_pre2023`] (RE-342).
+     pre2023: bool,
+     recovery: Option<SavedMeshRecovery>,
++    /// Whether each element carries its `source` JSON and its graph sources' JSON.
++    provenance: bool,
+     control: &'a WalkerControl,
+     /// Owners meshed so far, counted under a lock so the reports stay in
+     /// order across workers.
+@@ -272,13 +275,22 @@ fn mesh_elements(
+                 let source = records
+                     .get(id)
+                     .ok_or_else(|| anyhow::anyhow!("graphics owner {id} was not decoded"))?;
+-                Ok((id, serde_json::to_value(&source.source)?))
++                let source = if run.provenance {
++                    serde_json::to_value(&source.source)?
++                } else {
++                    serde_json::Value::Null
++                };
++                Ok((id, source))
+             })
+             .collect::<Result<_>>()?;
+         Ok(SavedElement {
+             id,
+             identity: r.identity.clone(),
+-            source: serde_json::to_value(&r.source)?,
++            source: if run.provenance {
++                serde_json::to_value(&r.source)?
++            } else {
++                serde_json::Value::Null
++            },
+             referenced_graph_sources,
+             status: saved_element_status(&meshes).into(),
+             meshes,
+@@ -430,6 +442,7 @@ fn extract_impl(
+         include_filtered,
+         pre2023: file.layout_release()? < 2023,
+         recovery: None,
++        provenance: true,
+         control,
+         done: &done,
+         total,
+@@ -564,23 +577,36 @@ fn add_references(
  fn mesh_buffer(
      buffer: &mut BTreeMap<u64, Record>,
      run: &MeshRun<'_>,
@@ -6249,7 +6341,7 @@ index 87bc6bc..bea06ff 100644
      }
      buffer.clear();
      Ok(())
-@@ -624,7 +638,7 @@ pub fn extract_in_batches_with_control(
+@@ -624,7 +650,7 @@ pub fn extract_in_batches_with_control(
      options: &Options,
      detail_level: i64,
      control: &WalkerControl,
@@ -6258,7 +6350,7 @@ index 87bc6bc..bea06ff 100644
  ) -> Result<()> {
      extract_in_batches_with_recovery(file, options, detail_level, control, None, visit)
  }
-@@ -635,7 +649,7 @@ pub(crate) fn extract_in_batches_with_recovery(
+@@ -635,7 +661,7 @@ pub(crate) fn extract_in_batches_with_recovery(
      detail_level: i64,
      control: &WalkerControl,
      recovery: Option<SavedMeshRecovery>,
@@ -6267,7 +6359,24 @@ index 87bc6bc..bea06ff 100644
  ) -> Result<()> {
      ensure!(
          (1..=3).contains(&detail_level),
-@@ -851,16 +865,29 @@ pub(crate) fn extract_in_batches_with_recovery(
+@@ -645,7 +671,7 @@ pub(crate) fn extract_in_batches_with_recovery(
+     control.report(Stage::SavedGraphics, 0, None);
+     let mut opts = options.clone();
+     opts.channels = BTreeSet::from([103]);
+-    opts.record_extras = true;
++    opts.record_extras = options.saved_element_provenance;
+     opts.graph_fields = Some(saved_graphics_fields);
+     // The pass walks the partitions once for each batch it reads. It inflates
+     // them as it walks and the handle keeps no copy of them, which at this
+@@ -739,6 +765,7 @@ pub(crate) fn extract_in_batches_with_recovery(
+         include_filtered: false,
+         pre2023: file.layout_release()? < 2023,
+         recovery,
++        provenance: options.saved_element_provenance,
+         control,
+         done: &done,
+         total,
+@@ -851,16 +878,29 @@ pub(crate) fn extract_in_batches_with_recovery(
                  &mut wanted,
              );
          }
@@ -6319,6 +6428,37 @@ index 893779f..bb663fa 100644
  # UTF-16LE decoder — replaces Revit's malformed surrogate pairs with U+FFFD,
  # where std's String::from_utf16 rejects the whole string.
  encoding_rs = "0.8"
+diff --git a/src/research/native_document.rs b/src/research/native_document.rs
+index d9380e9..f988077 100644
+--- a/src/research/native_document.rs
++++ b/src/research/native_document.rs
+@@ -82,6 +82,10 @@ pub struct Options {
+     /// passes (#1237). A caller that dumps records with their provenance, as
+     /// `native_saved_scene` does, turns it on.
+     pub record_extras: bool,
++    /// Whether a saved-graphics pass records each element's `source` JSON, its record's
++    /// body digest and the graph sources it names. The open path turns it off: nothing it
++    /// reads comes from them (rvt-rs progress: 70 ms of body_sha256 per open).
++    pub saved_element_provenance: bool,
+     /// Whether each [`Record`] carries its body bytes ([`Record::body`]). Off
+     /// by default: a probe that decodes a body under another reading of the
+     /// schema (RE-325) turns it on.
+@@ -218,6 +222,7 @@ impl Default for Options {
+             definition_filter: None,
+             filtered_parameters_only: false,
+             record_extras: false,
++            saved_element_provenance: true,
+             keep_body: false,
+             value_source: None,
+             deferred_history_episodes: false,
+@@ -698,6 +703,7 @@ fn definition_key(options: &Options) -> DefinitionKey {
+         definition_filter: _,
+         filtered_parameters_only: _,
+         record_extras: _,
++        saved_element_provenance: _,
+         keep_body: _,
+         value_source: _,
+         deferred_history_episodes,
 diff --git a/.cargo/config.toml b/.cargo/config.toml
 new file mode 100644
 index 0000000..1684aff
