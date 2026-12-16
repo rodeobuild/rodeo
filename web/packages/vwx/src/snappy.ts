@@ -58,7 +58,8 @@ export function decompressInto(buf: Uint8Array, pos: number, out: Uint8Array): n
       len += 1;
       need(buf, pos, len);
       if (op + len > size) throw new Error("snappy block decoded to the wrong length");
-      out.set(buf.subarray(pos, pos + len), op);
+      // a copy loop, not set(buf.subarray(...)): the subarray view is one allocation per literal
+      for (let k = 0; k < len; k++) out[op + k] = buf[pos + k];
       op += len;
       pos += len;
       continue;
@@ -124,8 +125,11 @@ class Sink {
 
   bytes(src: Uint8Array, start: number, end: number): void {
     this.reserve(end - start);
-    this.buf.set(src.subarray(start, end), this.len);
-    this.len += end - start;
+    // a copy loop, not set(src.subarray(...)): the subarray view is one allocation per literal
+    const buf = this.buf;
+    let op = this.len;
+    for (let i = start; i < end; i++) buf[op++] = src[i];
+    this.len = op;
   }
 
   finish(): Uint8Array {
