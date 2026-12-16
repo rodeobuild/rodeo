@@ -45,18 +45,9 @@ function run(f: () => unknown): { value?: unknown; error?: string; trap?: string
   }
 }
 
-/** A value with its typed arrays as plain arrays, so a module's Float64Array and a TypeScript array compare by their values. */
-function plain(x: unknown): unknown {
-  if (ArrayBuffer.isView(x)) return Array.from(x as unknown as ArrayLike<number>);
-  if (Array.isArray(x)) return x.map(plain);
-  if (x instanceof Map) return new Map([...x].map(([k, v]) => [k, plain(v)]));
-  if (x !== null && typeof x === "object") return Object.fromEntries(Object.entries(x).map(([k, v]) => [k, plain(v)]));
-  return x;
-}
-
-function record(label: string, got: unknown, want: unknown, loose = false): void {
+function record(label: string, got: unknown, want: unknown): void {
   compared++;
-  const d = loose ? differ(plain(got), plain(want)) : differ(got, want);
+  const d = differ(got, want);
   if (d) {
     failures++;
     console.log(`FAIL ${label}: ${d}`);
@@ -66,12 +57,11 @@ function record(label: string, got: unknown, want: unknown, loose = false): void
 /**
  * A probe: the module's operation against the TypeScript function, from the module straight. A hand-over to the
  * TypeScript (the module's own choice for an input it does not take) is counted, not compared.
- * `loose` compares typed arrays and plain arrays by their values.
  */
-function probe(label: string, ts: () => unknown, op: number, input: unknown[], loose = false): void {
+function probe(label: string, ts: () => unknown, op: number, input: unknown[]): void {
   const want = run(ts);
   try {
-    record(label, run(() => wasm.strict(op, input)), want, loose);
+    record(label, run(() => wasm.strict(op, input)), want);
   } catch (e) {
     if (!(e instanceof HandedToTypeScript)) throw e;
     handed++;
@@ -79,7 +69,7 @@ function probe(label: string, ts: () => unknown, op: number, input: unknown[], l
 }
 
 /** A routed function, as the program calls it (module in use), against the TypeScript function. NO_WASM is a failure. */
-function routed(label: string, routedFn: () => unknown, tsFn: () => unknown, loose = false): void {
+function routed(label: string, routedFn: () => unknown, tsFn: () => unknown): void {
   const original = wasm.call;
   let fellBack = false;
   wasm.call = (op: number, input: unknown) => {
@@ -88,7 +78,7 @@ function routed(label: string, routedFn: () => unknown, tsFn: () => unknown, loo
     return v;
   };
   try {
-    record(label, run(routedFn), run(tsFn), loose);
+    record(label, run(routedFn), run(tsFn));
   } finally {
     wasm.call = original;
   }
@@ -191,8 +181,8 @@ for (const path of samples.filter((_, i) => i % stride === 0)) {
   }
   if (ifc.length > largestIfc.length) largestIfc = ifc;
   probe(`ifcGlobalIds ${path}`, () => ifcGlobalIdsTs(ifc), 30, [ifc]);
-  routed(`ifcOpenings ${path}`, () => ifcOpenings(ifc), () => ifcOpeningsTs(ifc), true);
-  probe(`parseStep ${path}`, () => parseStep(ifc), 53, [ifc], true);
+  routed(`ifcOpenings ${path}`, () => ifcOpenings(ifc), () => ifcOpeningsTs(ifc));
+  probe(`parseStep ${path}`, () => parseStep(ifc), 53, [ifc]);
   // the same text changed and cut short
   const r = rng(ifc.length);
   for (let k = 0; k < 2; k++) {
@@ -200,8 +190,8 @@ for (const path of samples.filter((_, i) => i % stride === 0)) {
     const changed = ifc.replace(/'\d+'/g, (m) => (r() < 0.3 ? "'x'" : m));
     probe(`ifcGlobalIds cut ${path}`, () => ifcGlobalIdsTs(cut), 30, [cut]);
     probe(`ifcGlobalIds changed ${path}`, () => ifcGlobalIdsTs(changed), 30, [changed]);
-    probe(`ifcOpenings cut ${path}`, () => ifcOpeningsTs(cut), 45, [cut], true);
-    probe(`ifcOpenings changed ${path}`, () => ifcOpeningsTs(changed), 45, [changed], true);
+    probe(`ifcOpenings cut ${path}`, () => ifcOpeningsTs(cut), 45, [cut]);
+    probe(`ifcOpenings changed ${path}`, () => ifcOpeningsTs(changed), 45, [changed]);
   }
 }
 
@@ -385,14 +375,14 @@ for (const path of samples.filter((p, i) => i % stride === 0 && /\.rfa$/i.test(p
     continue; // rvt-rs cannot read this family's census (its own error); other samples still run
   }
   if (bytes.length > largestFamily.bytes.length) largestFamily = { path, bytes };
-  routed(`familyFile ${path}`, () => familyFile(rvtRs, bytes, readCompoundFile), () => familyFileTs(rvtRs, bytes, readCompoundFile), true);
-  probe(`rvtFamilyExtrusions ${path}`, () => familyExtrusionsOfJson(json), 43, [json], true);
+  routed(`familyFile ${path}`, () => familyFile(rvtRs, bytes, readCompoundFile), () => familyFileTs(rvtRs, bytes, readCompoundFile));
+  probe(`rvtFamilyExtrusions ${path}`, () => familyExtrusionsOfJson(json), 43, [json]);
   const ids = new Set(familyExtrusionsOfJson(json).extrusions.map((e) => e.id));
-  probe(`familyExtrusionBoxes ${path}`, () => familyExtrusionBoxesTs(bytes, readCompoundFile, ids), 44, [bytes, [...ids]], true);
+  probe(`familyExtrusionBoxes ${path}`, () => familyExtrusionBoxesTs(bytes, readCompoundFile, ids), 44, [bytes, [...ids]]);
   const r = rng(bytes.length ^ 0x77);
   const cut = bytes.slice(0, randInt(r, 0, bytes.length));
-  probe(`familyFile cut ${path}`, () => familyFileOf(classOf, cut, readCompoundFile), 42, [cut, classOf], true);
-  probe(`familyExtrusionBoxes cut ${path}`, () => familyExtrusionBoxesTs(cut, readCompoundFile, ids), 44, [cut, [...ids]], true);
+  probe(`familyFile cut ${path}`, () => familyFileOf(classOf, cut, readCompoundFile), 42, [cut, classOf]);
+  probe(`familyExtrusionBoxes cut ${path}`, () => familyExtrusionBoxesTs(cut, readCompoundFile, ids), 44, [cut, [...ids]]);
 }
 
 /** A made-up saved-parameters JSON as rvt-rs gives it: elements keyed by id, extrusion parameters among others. */
@@ -416,7 +406,7 @@ function madeUpSaved(r: () => number): string {
   const r = rng(0xe57);
   for (let i = 0; i < rounds / 3; i++) {
     const json = madeUpSaved(r);
-    probe(`familyExtrusions made-up ${i}`, () => familyExtrusionsOfJson(json), 43, [json], true);
+    probe(`familyExtrusions made-up ${i}`, () => familyExtrusionsOfJson(json), 43, [json]);
   }
 }
 
@@ -445,7 +435,7 @@ function madeUpFamily(r: () => number): { part: Uint8Array; classOf: Map<number,
   for (let i = 0; i < rounds / 3; i++) {
     const { part, classOf } = madeUpFamily(r);
     const cut = part.slice(0, randInt(r, 0, part.length));
-    for (const p of [part, cut]) probe(`familyPartition made-up ${i}`, () => familyPartitionTs(p, classOf), 50, [p, classOf], true);
+    for (const p of [part, cut]) probe(`familyPartition made-up ${i}`, () => familyPartitionTs(p, classOf), 50, [p, classOf]);
   }
 }
 
@@ -478,27 +468,27 @@ function madeUpBox(r: () => number): WallBox {
   const r = rng(0xbeef51);
   for (let i = 0; i < rounds; i++) {
     const v = triple(r);
-    probe(`vecMm ${i}`, () => vecMmTs(v), 51, [v], true);
+    probe(`vecMm ${i}`, () => vecMmTs(v), 51, [v]);
     const boxes = Array.from({ length: randInt(r, 0, 4) }, () => ({ min: triple(r), max: triple(r) }));
-    probe(`boundsOf ${i}`, () => boundsOfTs(boxes as never), 52, [boxes], true);
+    probe(`boundsOf ${i}`, () => boundsOfTs(boxes as never), 52, [boxes]);
   }
 }
 {
   const r = rng(0x0a11ce);
   for (let i = 0; i < rounds; i++) {
     const e = madeUpWall(r);
-    probe(`wallFrameOf ${i}`, () => wallFrameOf(e as never), 54, [e], true);
+    probe(`wallFrameOf ${i}`, () => wallFrameOf(e as never), 54, [e]);
     const frame = madeUpFrame(r);
     const faces = Array.from({ length: randInt(r, 0, 6) }, () => Array.from({ length: randInt(r, 0, 12) }, () => num(r)));
-    probe(`openingBoxIn ${i}`, () => openingBoxIn(frame, faces), 55, [frame, faces], true);
+    probe(`openingBoxIn ${i}`, () => openingBoxIn(frame, faces), 55, [frame, faces]);
     const box = madeUpBox(r);
-    probe(`boxTriangles ${i}`, () => boxTriangles(frame, box), 60, [frame, box], true);
+    probe(`boxTriangles ${i}`, () => boxTriangles(frame, box), 60, [frame, box]);
     const tris = r() < 0.5 ? boxTriangles(frame, box) : Array.from({ length: 9 * randInt(r, 0, 8) }, () => num(r));
-    probe(`signedVolume ${i}`, () => signedVolume(tris), 58, [tris], true);
-    probe(`isClosed ${i}`, () => isClosed(tris), 59, [tris], true);
-    probe(`holeRays ${i}`, () => holeRays(tris, frame, box), 61, [tris, frame, box], true);
+    probe(`signedVolume ${i}`, () => signedVolume(tris), 58, [tris]);
+    probe(`isClosed ${i}`, () => isClosed(tris), 59, [tris]);
+    probe(`holeRays ${i}`, () => holeRays(tris, frame, box), 61, [tris, frame, box]);
     const faces2 = Array.from({ length: randInt(r, 0, 5) }, () => Array.from({ length: randInt(r, 0, 9) }, () => randInt(r, 0, 20)));
-    probe(`triangulate ${i}`, () => triangulate(faces2), 57, [faces2], true);
+    probe(`triangulate ${i}`, () => triangulate(faces2), 57, [faces2]);
   }
 }
 
@@ -537,13 +527,13 @@ function ifcSoup(r: () => number): string {
   const r = rng(0x1f0c5);
   for (let i = 0; i < rounds / 3; i++) {
     const text = ifcSoup(r);
-    probe(`ifcOpenings made-up ${i}`, () => ifcOpeningsTs(text), 45, [text], true);
-    probe(`parseStep made-up ${i}`, () => parseStep(text), 53, [text], true);
+    probe(`ifcOpenings made-up ${i}`, () => ifcOpeningsTs(text), 45, [text]);
+    probe(`parseStep made-up ${i}`, () => parseStep(text), 53, [text]);
     const cut = text.slice(0, randInt(r, 0, text.length));
-    probe(`ifcOpenings made-up cut ${i}`, () => ifcOpeningsTs(cut), 45, [cut], true);
+    probe(`ifcOpenings made-up cut ${i}`, () => ifcOpeningsTs(cut), 45, [cut]);
     for (const o of ifcOpeningsTs(text).openings.slice(0, 3)) {
       const frame = madeUpFrame(r);
-      probe(`outlineIn made-up ${i}`, () => outlineIn(frame, o), 56, [frame, o], true);
+      probe(`outlineIn made-up ${i}`, () => outlineIn(frame, o), 56, [frame, o]);
     }
   }
 }
