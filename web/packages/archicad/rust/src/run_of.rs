@@ -21,7 +21,6 @@ use crate::libparts_read::units_of;
 use crate::objects::{objects_in_file, wanted_of, Objects};
 use crate::structure_stairs::truthy;
 use rodeo_format::js;
-use rodeo_format::json::{self, J};
 use rodeo_format::{Obj, Value as Tree};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -42,35 +41,106 @@ fn units(s: &str) -> Units {
     s.encode_utf16().collect()
 }
 
-/// The JSON.stringify form of a value: an object's undefined fields are left out, an array's undefined items are null, a
-/// number that is not finite is null; None for undefined.
-fn json_of(v: &Tree) -> Option<J> {
-    Some(match v {
-        Tree::Undefined => return None,
-        Tree::Null => J::Null,
-        Tree::Bool(b) => J::Bool(*b),
-        Tree::Num(x) => {
-            if x.is_finite() {
-                J::Num(*x)
-            } else {
-                J::Null
+/// The JSON.stringify form of a value, written into `out`: an object's undefined fields are left out, an array's undefined
+/// items are null, a number that is not finite is null. Returns false (and writes nothing) for undefined. The text is the
+/// same as stringify over the JSON tree (what rodeo_format's json::stringify writes), without building that tree.
+fn json_into(v: &Tree, out: &mut Units) -> bool {
+    match v {
+        Tree::Undefined => return false,
+        Tree::Null => out.extend(units("null")),
+        Tree::Bool(b) => out.extend(units(if *b { "true" } else { "false" })),
+        Tree::Num(x) => json_num(*x, out),
+        Tree::Str(s) => json_quote(&s.encode_utf16().collect::<Units>(), out),
+        Tree::Str16(u) => json_quote(u, out),
+        Tree::Nums(n) => {
+            out.push(b'[' as u16);
+            for (i, x) in n.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',' as u16);
+                }
+                json_num(*x, out);
             }
+            out.push(b']' as u16);
         }
-        Tree::Str(s) => J::Str(s.encode_utf16().collect()),
-        Tree::Str16(u) => J::Str(u.clone()),
-        Tree::Nums(n) => J::Arr(n.iter().map(|x| if x.is_finite() { J::Num(*x) } else { J::Null }).collect()),
-        Tree::Arr(items) => J::Arr(items.iter().map(|x| json_of(x).unwrap_or(J::Null)).collect()),
-        Tree::Obj(fields) => J::Obj(fields.iter().filter_map(|(k, x)| json_of(x).map(|j| (k.as_str().encode_utf16().collect(), j))).collect()),
-        _ => J::Null,
-    })
+        Tree::Arr(items) => {
+            out.push(b'[' as u16);
+            for (i, x) in items.iter().enumerate() {
+                if i > 0 {
+                    out.push(b',' as u16);
+                }
+                if !json_into(x, out) {
+                    out.extend(units("null"));
+                }
+            }
+            out.push(b']' as u16);
+        }
+        Tree::Obj(fields) => {
+            out.push(b'{' as u16);
+            let mut first = true;
+            for (k, x) in fields.iter() {
+                if matches!(x, Tree::Undefined) {
+                    continue;
+                }
+                if !first {
+                    out.push(b',' as u16);
+                }
+                first = false;
+                json_quote(&k.as_str().encode_utf16().collect::<Units>(), out);
+                out.push(b':' as u16);
+                json_into(x, out);
+            }
+            out.push(b'}' as u16);
+        }
+        _ => out.extend(units("null")),
+    }
+    true
+}
+
+/// A number as JSON.stringify writes it (null when it is not finite). The run keys are this same text: the RunOf check
+/// compares them with the TypeScript's.
+fn json_num(x: f64, out: &mut Units) {
+    if x.is_finite() {
+        out.extend(js::num_to_string(x).encode_utf16());
+    } else {
+        out.extend(units("null"));
+    }
+}
+
+/// A string as JSON.stringify writes it: quoted, with the escapes JSON takes, and an unpaired surrogate as \udxxx (the same
+/// text as rodeo_format's json quote).
+fn json_quote(s: &[u16], out: &mut Units) {
+    out.push(b'"' as u16);
+    let mut i = 0;
+    while i < s.len() {
+        let c = s[i];
+        let pair = (0xD800..=0xDBFF).contains(&c) && i + 1 < s.len() && (0xDC00..=0xDFFF).contains(&s[i + 1]);
+        if pair {
+            out.push(c);
+            out.push(s[i + 1]);
+            i += 2;
+            continue;
+        }
+        match c {
+            0x22 => out.extend(units("\\\"")),
+            0x5c => out.extend(units("\\\\")),
+            8 => out.extend(units("\\b")),
+            12 => out.extend(units("\\f")),
+            10 => out.extend(units("\\n")),
+            13 => out.extend(units("\\r")),
+            9 => out.extend(units("\\t")),
+            0..=0x1f | 0xD800..=0xDFFF => out.extend(format!("\\u{:04x}", c).encode_utf16()),
+            _ => out.push(c),
+        }
+        i += 1;
+    }
+    out.push(b'"' as u16);
 }
 
 /// JSON.stringify(v) as units ("undefined" where it gives undefined, as a template literal writes it).
 fn json_text(v: &Tree) -> Units {
     let mut out = Vec::new();
-    match json_of(v) {
-        Some(j) => json::stringify(&j, &mut out),
-        None => out.extend(units("undefined")),
+    if !json_into(v, &mut out) {
+        out.extend(units("undefined"));
     }
     out
 }

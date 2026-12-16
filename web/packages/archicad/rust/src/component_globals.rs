@@ -841,6 +841,43 @@ pub fn placed_of_value(v: &Value) -> Placed {
     Placed { owner, pos: pos_of(v.get("pos")), angle: num_of(v.get("angle")), lib_file, lib_subtype, params }
 }
 
+/// placed_of_value(object_pick(o)) read straight from a placed element (the same Placed, with no picked tree built): the owner's
+/// kind and GUID (text, "" when not text), the library part's file and upper-case subtype, the position and angle as numbers
+/// (NaN when not), and the parameters' names with each value as its number when it is finite.
+pub fn placed_of_part(o: &Value) -> Placed {
+    let owner_v = o.get("owner");
+    let owner = if crate::structure_stairs::truthy(owner_v) {
+        Some((owner_v.get("kind").as_str().unwrap_or("").to_string(), owner_v.get("guid").as_str().unwrap_or("").to_string()))
+    } else {
+        None
+    };
+    let lib = o.get("libPart");
+    let (lib_file, lib_subtype) = if crate::structure_stairs::truthy(lib) {
+        (lib.get("fileName").as_str().map(|s| s.to_string()), lib.get("subtype").as_str().map(|s| crate::jsx::upper_str(&s)))
+    } else {
+        (None, None)
+    };
+    let pos = o.get("position");
+    let params = o
+        .get("params")
+        .as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .map(|p| (p.get("name").as_str().unwrap_or("").to_string(), match p.get("value") {
+            Value::Num(x) if x.is_finite() => Some(*x),
+            _ => None,
+        }))
+        .collect();
+    Placed {
+        owner,
+        pos: Pos3 { x: pos.get("x").as_f64().unwrap_or(f64::NAN), y: pos.get("y").as_f64().unwrap_or(f64::NAN), z: pos.get("z").as_f64().unwrap_or(f64::NAN) },
+        angle: num_of(o.get("angle")),
+        lib_file,
+        lib_subtype,
+        params,
+    }
+}
+
 /// The read the probe sends: {stairs, objects, materials: [[index, surface or null], ...]} (materials optional).
 pub fn read_of(read_v: &Value) -> Read {
     let stairs: Vec<Stair> = read_v.get("stairs").as_arr().unwrap_or(&[]).iter().map(stair_of_value).collect();
