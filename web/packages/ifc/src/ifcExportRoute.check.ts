@@ -22,7 +22,8 @@
 // when it exports) before the timing; gc() runs just before the call. Warm: the best of three batches, each repeating the
 // call until it has run for 20 ms.
 
-import { execFileSync } from "node:child_process";
+import { spawn, type ChildProcessByStdio } from "node:child_process";
+import type { Readable, Writable } from "node:stream";
 import { mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
@@ -186,6 +187,8 @@ const now = new Date(${NOW});
 if (side !== "ts") await wasm.use(readFileSync(modulePath));
 if (side === "warmed") wasm.warmHere();
 const routed = side !== "ts" && moduleWritesIfc(ifcMeshFloats(doc, layers), ifcLayerObjects(doc, layers));
+console.log("ready");
+await new Promise((go) => process.stdin.once("data", go));
 globalThis.gc();
 const s = performance.now();
 if (side === "ts") exportIfcPartsTs(doc, layers, "x.vwx", now, "4");
@@ -210,19 +213,59 @@ const childArgs: string[] = await (async () => {
   }
 })();
 
-/** The median of FIRSTS first calls, each in a fresh process, and whether the gate routed the drawing there. */
-function freshFirst(side: "ts" | "unwarmed" | "warmed", path: string, terrain: number, made: string): { ms: number; routed: boolean } {
-  const times: number[] = [];
-  let routed = false;
-  for (let k = 0; k < FIRSTS; k++) {
-    const out = execFileSync(process.execPath, ["--expose-gc", "--max-old-space-size=8000", ...childArgs, side, path, String(terrain), MODULE_PATH, made], { encoding: "utf8", maxBuffer: 1 << 24 });
-    const r = JSON.parse(out.trim().split("\n").pop()!) as { ms: number; routed: boolean };
-    times.push(r.ms);
-    routed = r.routed;
-  }
-  times.sort((a, b) => a - b);
-  return { ms: times[Math.floor(times.length / 2)]!, routed };
+// ---- the children: each first call in its own fresh process, set up WIDTH at a time ----------------------------------
+// A child loads, reads its input and sets up exactly as before, then prints "ready" and waits on stdin. The parent waits
+// until the batch is ready, then starts the children one at a time: each one's clock starts on its "go" with nothing else
+// running (the others sit idle, waiting), so each timed call runs as the sequential check ran it.
+
+/** Children set up at once (PREP_WIDTH, default 4). */
+const WIDTH = Number(process.env.PREP_WIDTH ?? 4);
+
+/** What a child prints last: its clock, and for the children that route (ifc) whether the gate routed. */
+interface Report {
+  ms: number;
+  routed?: boolean;
 }
+interface Child {
+  proc: ChildProcessByStdio<Writable, Readable, null>;
+  ready: Promise<void>;
+  done: Promise<Report>;
+}
+function startChild(args: string[]): Child {
+  const proc = spawn(process.execPath, args, { stdio: ["pipe", "pipe", "inherit"] });
+  proc.stdin.on("error", () => {}); // a child that died is reported by done
+  let out = "";
+  let markReady!: () => void;
+  const ready = new Promise<void>((r) => (markReady = r));
+  proc.stdout.setEncoding("utf8");
+  proc.stdout.on("data", (chunk: string) => {
+    out += chunk;
+    if (out.includes("ready\n")) markReady();
+  });
+  const done = new Promise<Report>((resolve, reject) => {
+    proc.on("close", (code) => {
+      markReady();
+      if (code !== 0) return reject(new Error(`child exited ${code}: ${args.slice(-6).join(" ")}`));
+      resolve(JSON.parse(out.trim().split("\n").pop()!) as Report);
+    });
+  });
+  return { proc, ready, done };
+}
+/** What each child (argument lists) reports, in order. */
+async function timeChildren(argvs: string[][]): Promise<Report[]> {
+  const reports: Report[] = [];
+  for (let i = 0; i < argvs.length; i += WIDTH) {
+    const batch = argvs.slice(i, i + WIDTH).map(startChild);
+    await Promise.all(batch.map((c) => c.ready));
+    for (const c of batch) {
+      c.proc.stdin.end("go\n");
+      reports.push(await c.done);
+    }
+  }
+  return reports;
+}
+const median = (xs: number[]): number => [...xs].sort((a, b) => a - b)[Math.floor(xs.length / 2)]!;
+
 
 // ---- the inputs ------------------------------------------------------------------------------------------------
 
@@ -301,9 +344,18 @@ for (const [path, terrain, made] of inputs) {
   }
   wasm.warmHere();
   if (masked(exportIfcParts(doc, layers, "x.vwx", now, "4")) !== masked(exportIfcPartsTs(doc, layers, "x.vwx", now, "4"))) fail(`${input}: the routed export differs from the TypeScript's`);
-  const tsFirst = freshFirst("ts", path, terrain, made).ms;
-  const unwarmed = freshFirst("unwarmed", path, terrain, made);
-  const warmed = freshFirst("warmed", path, terrain, made);
+  // the first calls: the TypeScript's, the unwarmed and the warmed module's, FIRSTS fresh processes each, set up WIDTH at
+  // a time and timed one at a time; the median of each side, and the gate's route as the last process reports it
+  const argvs: string[][] = [];
+  for (const side of ["ts", "unwarmed", "warmed"] as const) for (let k = 0; k < FIRSTS; k++) argvs.push(["--expose-gc", "--max-old-space-size=8000", ...childArgs, side, path, String(terrain), MODULE_PATH, made]);
+  const reports = await timeChildren(argvs);
+  const side = (i: number) => {
+    const rs = reports.slice(i * FIRSTS, (i + 1) * FIRSTS);
+    return { ms: median(rs.map((r) => r.ms)), routed: rs[rs.length - 1]!.routed! };
+  };
+  const tsFirst = side(0).ms;
+  const unwarmed = side(1);
+  const warmed = side(2);
   let reusedFirst = Infinity;
   for (let k = 0; k < FIRSTS; k++) {
     await wasm.use(MODULE);

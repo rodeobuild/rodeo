@@ -14,6 +14,7 @@
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { differ } from "@rodeo.build/format";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx, type EditSession } from "@rodeo.build/vwx";
 import { wasm } from "@rodeo.build/vwx/wasm";
@@ -75,18 +76,10 @@ function pageDiff(a: DrawnPage | null, b: DrawnPage | null): string | null {
   if (!Object.is(a.width, b.width) || !Object.is(a.height, b.height)) return `size ${b.width}x${b.height} against ${a.width}x${a.height}`;
   if (a.content !== b.content) return `the content differs ${firstDiff(b.content, a.content)}`;
   if (!(b.states instanceof Map) || !(b.fonts instanceof Map) || !(b.pictures instanceof Map)) return "a page's maps are not Maps";
-  if (JSON.stringify([...a.states]) !== JSON.stringify([...b.states])) return "the states differ";
   if (!Object.is(a.images, b.images)) return `${b.images} images against ${a.images}`;
-  if (!Object.is(a.unwritten ?? 0, b.unwritten ?? 0)) return `${b.unwritten} unwritten characters against ${a.unwritten}`;
-  if (JSON.stringify([...(a.fonts ?? new Map())]) !== JSON.stringify([...b.fonts])) return "the fonts differ";
-  const pa = [...(a.pictures ?? new Map<string, Uint8Array>())];
-  const pb = [...b.pictures];
-  if (pa.length !== pb.length) return `${pb.length} pictures against ${pa.length}`;
-  for (let i = 0; i < pa.length; i++) {
-    if (pa[i]![0] !== pb[i]![0]) return `picture ${pb[i]![0]} against ${pa[i]![0]}`;
-    if (!bytesSame(pa[i]![1], pb[i]![1])) return `picture ${pa[i]![0]} differs`;
-  }
-  return null;
+  // differ, not JSON.stringify: JSON hides a key left out against undefined, NaN against null, -0 against 0, and the
+  // TypeScript's `?? 0` / `?? new Map()` would call an absent unwritten count or font map equal to the module's zero
+  return differ(a, b, "page") || null;
 }
 
 /** The EPS and the EMF written from each page, which must be the same bytes. */

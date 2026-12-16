@@ -236,7 +236,11 @@ export function parseDwgWasm(
  * (1,282 KB) 28 against 36 in Node but 24.9 against 21.8 in Chromium; libredwg-2004-material (1,432 KB) 13.3 against
  * 6.6 in one process; 3,000 made-up entities (226 KB) 25.0 against 23.5 in Chromium.
  *
- * Warmed (after `wasm.warmHere`, warm.ts's 3 KB drawing, or any earlier read): 32 KiB. block_acad2027 (32 KB) 3.8
+ * Warmed (after `wasm.warmHere`, warm.ts's 3 KB drawing, or any earlier read): 32 KiB. (2026-12-16: warm means the module
+ * wins from about 8 KB on (public AC1003 3.3 KB 0.91 of parseDwgTs warm, made 9.1 KB 1.01, 32 KB 0.78, 226 KB 0.56),
+ * but a warmed first call loses on 22 to 26 KB drawings (AC1014/v.dwg 0.32 against 0.22 ms; dwgReadRoute.check.ts FAILs
+ * at 8 KiB), and the made-up drawings below 9 KB lose warm (6.9 KB 1.14, 4.7 KB 1.28, an empty drawing 2.3: rodeo-dwg's
+ * allocations, RUST-COVERAGE.md). Zero is the goal and is not reached.) Older note, 32 KiB:block_acad2027 (32 KB) 3.8
  * against 9.0 ms first and 0.72 against 2.05 warm in Chromium; below it v.dwg (26 KB) and sample_2000 (22 KB) lose warm
  * (0.13 against 0.06 ms), and the made-up 0 and 100 entity drawings lose both ways.
  *

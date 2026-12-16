@@ -13,7 +13,7 @@
 //!   then the connection count, and each connection's source and destination (text numbers).
 //! `f` holds each piece's start (NaN for none: a start is read from digits, so it is never NaN) and then its numbers.
 
-use crate::scene::{MayaValue, Scene};
+use crate::scene::{MayaValue, Scene, Text};
 use rodeo_format::js::utf16_len;
 use rodeo_format::{Obj, Value};
 use crate::scene::FnvMap;
@@ -207,13 +207,13 @@ pub fn scene_from_flat(input: &Value) -> Result<Scene, String> {
     scene.references = text_list(input.get("references"));
     scene.warnings = text_list(input.get("warnings"));
     for _ in 0..r.u()? {
-        let type_ = txt(r.u()?)?.to_string();
-        let name = txt(r.u()?)?.to_string();
-        let path = txt(r.u()?)?.to_string();
+        let type_ = Text::new(txt(r.u()?)?);
+        let name = Text::new(txt(r.u()?)?);
+        let path = Text::new(txt(r.u()?)?);
         let parent_count = r.u()?;
         let mut parents = Vec::new();
         for _ in 0..parent_count {
-            parents.push(txt(r.u()?)?.to_string());
+            parents.push(Text::new(txt(r.u()?)?));
         }
         let node = scene.push_node(type_, name, path, parents);
         for _ in 0..r.u()? {
@@ -225,15 +225,15 @@ pub fn scene_from_flat(input: &Value) -> Result<Scene, String> {
                 let mut values = Vec::with_capacity(count.min(f.len() + u.len()));
                 for _ in 0..count {
                     let w = if words == 0 { NUM } else { r.u()? };
-                    values.push(if w == NUM { MayaValue::Num(r.f()?) } else { MayaValue::Str(txt(w)?.to_string()) });
+                    values.push(if w == NUM { MayaValue::Num(r.f()?) } else { MayaValue::Str(Text::new(txt(w)?)) });
                 }
-                scene.insert_attr(node, key, if start.is_nan() { None } else { Some(start) }, values);
+                scene.insert_attr(node, key, if start.is_nan() { None } else { Some(start) }, values.into());
             }
         }
     }
     for _ in 0..r.u()? {
-        let src = txt(r.u()?)?.to_string();
-        let dst = txt(r.u()?)?.to_string();
+        let src = Text::new(txt(r.u()?)?);
+        let dst = Text::new(txt(r.u()?)?);
         scene.connections.push((src, dst));
     }
     Ok(scene)

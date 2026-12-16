@@ -5,7 +5,7 @@
 //! select -ne, currentUnit, requires, fileInfo and file; any other command is not read, and counted in the scene's
 //! `unread` as the TypeScript counts it (mayaSceneOf gives it; the model never reads it).
 
-use crate::scene::{short_name, MayaValue, Scene};
+use crate::scene::{short_name, MayaValue, Scene, Text};
 use rodeo_format::js;
 use std::borrow::Cow;
 
@@ -119,7 +119,7 @@ fn plain_number(s: &str) -> Option<f64> {
 /// valueOf: yes and on are 1, no and off are 0, a number is its value, and anything else is the word itself.
 fn value_of(t: &Tok) -> MayaValue {
     if t.quoted {
-        return MayaValue::Str(t.text.to_string());
+        return MayaValue::Str(Text::new(&t.text));
     }
     match t.text.as_ref() {
         "yes" | "on" => return MayaValue::Num(1.0),
@@ -135,7 +135,7 @@ fn value_of(t: &Tok) -> MayaValue {
     if !t.text.is_empty() && v.is_finite() {
         MayaValue::Num(v)
     } else {
-        MayaValue::Str(t.text.to_string())
+        MayaValue::Str(Text::new(&t.text))
     }
 }
 
@@ -290,12 +290,12 @@ fn statement(scene: &mut Scene, current: &mut Option<usize>, args: &mut Args, wo
                 }
             };
             let values: Vec<MayaValue> = args.pos[1..].iter().map(|&i| value_of(&rest[i])).collect();
-            scene.add_attr(node, attr, values);
+            scene.add_attr(node, attr, values.into());
         }
         "connectAttr" => {
             args.split(rest, "connectAttr");
             if args.pos.len() >= 2 {
-                scene.connections.push((rest[args.pos[0]].text.to_string(), rest[args.pos[1]].text.to_string()));
+                scene.connections.push((Text::new(&rest[args.pos[0]].text), Text::new(&rest[args.pos[1]].text)));
             }
         }
         "parent" => {
@@ -307,7 +307,7 @@ fn statement(scene: &mut Scene, current: &mut Option<usize>, args: &mut Args, wo
                 let under_name = rest[args.pos[n - 1]].text.as_ref();
                 let under = match scene.find_node(under_name) {
                     Some(u) => scene.nodes[u].path.clone(),
-                    None => short_name(under_name).to_string(),
+                    None => Text::new(short_name(under_name)),
                 };
                 if !scene.nodes[shape].parents.contains(&under) {
                     scene.nodes[shape].parents.push(under);
@@ -317,7 +317,7 @@ fn statement(scene: &mut Scene, current: &mut Option<usize>, args: &mut Args, wo
                 let parent_name = rest[args.pos[n - 1]].text.as_ref();
                 let parent = match scene.find_node(parent_name) {
                     Some(u) => scene.nodes[u].path.clone(),
-                    None => short_name(parent_name).to_string(),
+                    None => Text::new(short_name(parent_name)),
                 };
                 scene.nodes[child].parents = vec![parent];
             } else {

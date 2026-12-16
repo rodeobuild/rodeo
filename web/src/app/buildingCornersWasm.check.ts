@@ -32,14 +32,29 @@ const fail = (msg: string) => {
   if (failures <= 20) console.log("FAIL", msg);
 };
 
-/** Plain arrays, so differ compares the two sides alike (a typed array is not an array to it). */
-function plain(outs: CornerOut[]): unknown {
-  return outs.map((o) => ({ frame: o.frame, corners: o.corners.map((c) => Array.from(c)) }));
+/**
+ * The module's answers against the TypeScript's as the editor reads them: each frame by differ, each body's corners
+ * number by number (Object.is, the length first). Nothing is converted: the module's corners are views on its buffer
+ * (Float64Array) and TypeScript's are number lists, and the check says so rather than making both plain arrays.
+ */
+function differOuts(got: readonly CornerOut[], want: readonly CornerOut[]): string {
+  if (got.length !== want.length) return `${got.length} answers against ${want.length}`;
+  for (let i = 0; i < got.length; i++) {
+    const d = differ(got[i]!.frame, want[i]!.frame, `answer ${i} frame`);
+    if (d) return d;
+    const [g, w] = [got[i]!.corners, want[i]!.corners];
+    if (g.length !== w.length) return `answer ${i}: ${g.length} bodies against ${w.length}`;
+    for (let b = 0; b < g.length; b++) {
+      if (g[b]!.length !== w[b]!.length) return `answer ${i} body ${b}: ${g[b]!.length} numbers against ${w[b]!.length}`;
+      for (let k = 0; k < g[b]!.length; k++) if (!Object.is(g[b]![k], w[b]![k])) return `answer ${i} body ${b} number ${k}: ${g[b]![k]} is not ${w[b]![k]}`;
+    }
+  }
+  return "";
 }
 
 /** Compares the module (strict: a hand-over is counted) with the TypeScript on these jobs; `label` names them. */
 function compareJobs(label: string, jobs: CornerJob[]): void {
-  const want = plain(jobs.map((j) => cornersOfTs(j.bodies, j.frame)));
+  const want = jobs.map((j) => cornersOfTs(j.bodies, j.frame));
   let got: CornerOut[] | typeof NO_WASM;
   try {
     got = cornersOfModule(jobs, true);
@@ -56,7 +71,7 @@ function compareJobs(label: string, jobs: CornerJob[]): void {
     return;
   }
   compared++;
-  const diff = differ(plain(got), want);
+  const diff = differOuts(got, want);
   if (diff !== "") fail(`${label}: ${diff}`);
 }
 
@@ -102,7 +117,7 @@ for (const file of samples) {
   const want = jobs.map((j) => cornersOfTs(j.bodies, j.frame));
   compared += jobs.length;
   if (runs.length !== jobs.length) fail(`${name}: ${runs.length} answers for ${jobs.length} elements`);
-  const diff = differ(plain(runs), plain(want));
+  const diff = differOuts(runs, want);
   if (diff !== "") fail(`${name} own frames: ${diff}`);
   // every element's turned and mirrored frames, routed (cornersOfBatch) and strict
   let turned = 0;
@@ -162,10 +177,10 @@ const empties: CornerJob[] = [
 for (const j of empties) compareJobs("empty", [j]);
 // the routed answer (module or its hand-over) is the TypeScript's for every kind of job, the non-finite ones too
 const mixed: CornerJob[] = [...empties, ...finiteJobs.slice(0, 40), ...[1e300, NaN, Infinity].map((x) => ({ bodies: [{ ...flatFaces([[x, 0, 0, 1, 2, 3, 4, 5, 6]])}], frame: { at: { x: 0, y: 0, z: 0 }, turn: 0, mirror: false } }))];
-const routed = plain(cornersOfBatch(mixed));
-const wantMixed = plain(mixed.map((j) => cornersOfTs(j.bodies, j.frame)));
+const routed = cornersOfBatch(mixed);
+const wantMixed = mixed.map((j) => cornersOfTs(j.bodies, j.frame));
 compared++;
-const dMixed = differ(routed, wantMixed);
+const dMixed = differOuts(routed, wantMixed);
 if (dMixed !== "") fail(`routed mixed batch: ${dMixed}`);
 console.log(`ok   made-up: ${compared} compared, ${handed} handed to the TypeScript (the empty and non-finite ones)`);
 

@@ -21,10 +21,15 @@ pub enum HV {
 #[derive(Clone, Debug, Default)]
 pub struct Vars {
     pub list: Vec<(String, HV)>,
-    index: HashMap<String, usize>,
+    index: HashMap<String, usize, crate::records::FxBuild>,
 }
 
 impl Vars {
+    /// Room for the header's variables (about 230 in a current release): no table regrows while the header is read.
+    pub fn with_room() -> Vars {
+        Vars { list: Vec::with_capacity(256), index: HashMap::with_capacity_and_hasher(256, Default::default()) }
+    }
+
     pub fn set(&mut self, name: &str, value: HV) {
         if let Some(&i) = self.index.get(name) {
             self.list[i].1 = value;
@@ -127,7 +132,7 @@ impl Reader<'_, '_> {
 /// headerOf(f, sec): the variables and where the reader stopped; what was read before a damaged item stands. A text in a
 /// code page only the TypeScript decodes is handed over (Err), as readHeader's text is read by the TypeScript there.
 pub fn header_of(f: &File, sec: &[u8]) -> R<Header> {
-    let mut out = Header { insunits: 0.0, ltscale: 1.0, variables: Vars::default(), end_bit: 0.0, section: sec.to_vec() };
+    let mut out = Header { insunits: 0.0, ltscale: 1.0, variables: Vars::with_room(), end_bit: 0.0, section: sec.to_vec() };
     if let Err(e) = read_header(f, sec, &mut out) {
         if is_to_typescript(&e) {
             return Err(e);

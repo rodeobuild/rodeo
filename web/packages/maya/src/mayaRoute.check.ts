@@ -21,7 +21,7 @@ import { homedir, tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { differ } from "@rodeo.build/format";
-import { mayaSceneOf, mayaSceneRouted, MODULE_MIN_BYTES } from "./index.ts";
+import { mayaSceneOf, mayaSceneRouted, MODULE_MIN_BYTES, MODULE_MIN_BYTES_BINARY } from "./index.ts";
 import { mayaSceneOf as mayaSceneOfTs } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
@@ -255,7 +255,7 @@ for (const [input, bytes] of inputs) {
 rmSync(SCRATCH, { recursive: true, force: true });
 
 const f = (x: number): string => x.toFixed(3);
-console.log(`gate: ASCII from ${MODULE_MIN_BYTES.toLocaleString("en")} bytes, binary never; first calls the median of ${FIRSTS} fresh processes (${childArgs.length === 1 ? "esbuild bundle, plain node" : "tsx"})`);
+console.log(`gate: ASCII from ${MODULE_MIN_BYTES.toLocaleString("en")} bytes, binary from ${MODULE_MIN_BYTES_BINARY.toLocaleString("en")}; first calls the median of ${FIRSTS} fresh processes (${childArgs.length === 1 ? "esbuild bundle, plain node" : "tsx"})`);
 console.log("| input | KB | read.ts first / warm (ms) | routed first: unwarmed / reused (ms) | module warm (raw where not routed) | route |");
 console.log("|---|---|---|---|---|---|");
 for (const r of rows) console.log(`| ${r.input} | ${r.kb.toFixed(1)} | ${f(r.tsFirst)} / ${f(r.ts)} | ${r.routed ? `${f(r.unwarmedFirst)} / ${f(r.reusedFirst)}` : "-"} | ${f(r.mod)} | ${r.routed ? "module" : "read.ts"} |`);

@@ -7,6 +7,30 @@ use std::collections::HashMap;
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 
+/// FxHash's mix, for the reader's own maps (the handles, the names): SipHash cost more than the lookups it serves, a good
+/// part of a small drawing's read (dxf's NameHasher is the same mix).
+#[derive(Default, Clone, Copy)]
+pub struct FxHasher(u64);
+
+impl std::hash::Hasher for FxHasher {
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0.rotate_left(5) ^ n).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+    }
+    fn finish(&self) -> u64 {
+        // the multiply leaves its well-mixed bits high; the table reads the low ones, and a key that is an f64's bits (a
+        // whole number's low bits are all zero) would otherwise collide in one bucket (rustc-hash 2's finish)
+        self.0.rotate_left(26)
+    }
+}
+
+/// The hash builder of the reader's maps (see FxHasher).
+pub type FxBuild = std::hash::BuildHasherDefault<FxHasher>;
+
 /// A DXF group: its code and its value, text or a number (the dxf crate's Pair: a number is kept as one, and
 /// `String(value)` in the TypeScript is its text).
 pub use rodeo_dxf::read::{Pair, PairValue};
@@ -40,12 +64,12 @@ pub struct Rec {
 #[derive(Clone, Debug)]
 pub struct FMap<V> {
     pub items: Vec<(f64, V)>,
-    index: HashMap<u64, usize>,
+    index: HashMap<u64, usize, FxBuild>,
 }
 
 impl<V> Default for FMap<V> {
     fn default() -> Self {
-        FMap { items: Vec::new(), index: HashMap::new() }
+        FMap { items: Vec::new(), index: HashMap::default() }
     }
 }
 
@@ -86,12 +110,12 @@ impl<V> FMap<V> {
 #[derive(Clone, Debug)]
 pub struct SMap<V> {
     pub items: Vec<(String, V)>,
-    index: HashMap<String, usize>,
+    index: HashMap<String, usize, FxBuild>,
 }
 
 impl<V> Default for SMap<V> {
     fn default() -> Self {
-        SMap { items: Vec::new(), index: HashMap::new() }
+        SMap { items: Vec::new(), index: HashMap::default() }
     }
 }
 
