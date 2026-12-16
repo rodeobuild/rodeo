@@ -9,7 +9,7 @@ import { parseAcisReport } from "./route.ts";
 import type { BrepBody, BrepFace, V3 } from "@rodeo.build/brep";
 import { meshBreps, writeBrep } from "@rodeo.build/brep";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import { triangleRows, type MeshPart, flatFaces } from "@rodeo.build/format";
+import { FacesBuilder, type MeshPart } from "@rodeo.build/format";
 import type { Occt } from "@rodeo.build/brep";
 
 /** A part's colour when its file gives none: a mid grey. */
@@ -41,8 +41,12 @@ export async function parseSat(bytes: Uint8Array, occt: () => Promise<Occt>): Pr
       if (notWritten) skipped["face not written to STEP"] = (skipped["face not written to STEP"] ?? 0) + notWritten;
       const triangles = meshBreps(lib, [[group.body]])[0];
       if (!triangles || triangles.length === 0) continue;
-      const faces = triangleRows(triangles, true);
-      parts.push({ name, ...flatFaces(faces), color: group.colour ?? DEFAULT_GREY });
+      // each nine numbers a triangle; a tail of fewer is kept as a face of its own (triangleRows's tail)
+      const faces = new FacesBuilder();
+      let i = 0;
+      for (; i + 9 <= triangles.length; i += 9) faces.add(triangles.subarray(i, i + 9));
+      if (i < triangles.length) faces.add(triangles.subarray(i));
+      parts.push({ name, ...faces.done(), color: group.colour ?? DEFAULT_GREY });
       meshed++;
     }
     if (meshed === 0) skipped["body with no triangles"] = (skipped["body with no triangles"] ?? 0) + 1;
