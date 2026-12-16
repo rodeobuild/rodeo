@@ -538,9 +538,9 @@ function bodyCase(d: Uint8Array, label: string, owner: boolean): void {
   // the module's own readWire, the wire the TypeScript builds
   same(607, [d], () => readWire(d), `${label} readWire`, (g) => g);
   // sections: the points section and the curve section
-  same(610, [d, 0], () => sectionOf(d, 0)?.slice() ?? null, `${label} section 0`, (g) => g);
-  same(610, [d, 13], () => sectionOf(d, 13)?.slice() ?? null, `${label} section 13`, (g) => g);
-  same(609, [d], () => pointsBox(d) ?? null, `${label} pointsBox`, (g) => g);
+  same(610, [d, 0], () => sectionOf(d, 0), `${label} section 0`, (g) => g);
+  same(610, [d, 13], () => sectionOf(d, 13), `${label} section 13`, (g) => g);
+  same(609, [d], () => pointsBox(d), `${label} pointsBox`, (g) => g);
 }
 
 function meshes(r: Rng, rounds: number): void {
@@ -616,7 +616,7 @@ function polysAndLoci(r: Rng, rounds: number): void {
       pv.setFloat64(0xd2 + 24 * k + 8, r.int(-3, 3) * (r.chance(0.2) ? 0 : 1), true);
       pv.setFloat64(0xd2 + 24 * k + 16, r.int(-1, 1), true);
     }
-    same(621, [pd], () => poly3dGeometry(rec(25, pd)) ?? null, `poly ${i}`, (g) => g);
+    same(621, [pd], () => poly3dGeometry(rec(25, pd)), `poly ${i}`, (g) => g);
     const ld = r.bytes(r.int(0, 0x100));
     if (r.chance(0.5)) {
       const lv = new DataView(ld.buffer);
@@ -626,7 +626,7 @@ function polysAndLoci(r: Rng, rounds: number): void {
         lv.setFloat64(0x76, r.int(-5, 5), true);
       }
     }
-    same(620, [ld], () => locus3dGeometry(rec(9, ld)) ?? null, `locus ${i}`, (g) => g);
+    same(620, [ld], () => locus3dGeometry(rec(9, ld)), `locus ${i}`, (g) => g);
   }
 }
 
@@ -704,10 +704,10 @@ function sampleRecords(samples: Sample[]): void {
         }
       } else if (x.type === 25) {
         polys++;
-        same(621, [d], () => poly3dGeometry(x) ?? null, label(`poly ${polys}`), (g) => g);
+        same(621, [d], () => poly3dGeometry(x), label(`poly ${polys}`), (g) => g);
       } else if (x.type === 9) {
         loci++;
-        same(620, [d], () => locus3dGeometry(x) ?? null, label(`locus ${loci}`), (g) => g);
+        same(620, [d], () => locus3dGeometry(x), label(`locus ${loci}`), (g) => g);
       } else if (x.type === 15 || x.type === 86) {
         placements++;
         same(600, [d], () => instanceXf(d), label(`instance ${placements}`), (g) => g);
