@@ -124,13 +124,26 @@ function same(what: string, doc: Model, opts: DxfOptions): void {
   }
   compared++;
   if (siteNow) siteCompared++;
-  const a = want.parts.join("");
-  const b = got.parts.join("");
-  if (a !== b) fail(`${what}: the text differs ${firstDiff(b, a)}`);
-  else if (want.parts.length !== got.parts.length) fail(`${what}: ${got.parts.length} parts against ${want.parts.length}`);
-  const notesHeld = JSON.stringify(Object.entries(Object.fromEntries(got.notes)).sort());
-  const notesTs = JSON.stringify(Object.entries(want.report).sort());
-  if (notesHeld !== notesTs) fail(`${what}: the report differs ${notesHeld} against ${notesTs}`);
+  // part by part (joined, a file cut into parts another way would read the same), then the module's report pairs as
+  // they come, in order: the editor adds them into its report one by one, so a key met first in another place differs
+  if (want.parts.length !== got.parts.length) fail(`${what}: ${got.parts.length} parts against ${want.parts.length}`);
+  else
+    for (let i = 0; i < want.parts.length; i++) {
+      if (want.parts[i] !== got.parts[i]) {
+        fail(`${what}: part ${i} differs ${firstDiff(got.parts[i]!, want.parts[i]!)}`);
+        break;
+      }
+    }
+  const reportTs = Object.entries(want.report);
+  if (got.notes.length !== reportTs.length) fail(`${what}: the report has ${got.notes.length} entries against ${reportTs.length}`);
+  else
+    for (let i = 0; i < reportTs.length; i++) {
+      const [w, g] = [reportTs[i]!, got.notes[i]!];
+      if (g[0] !== w[0] || !Object.is(g[1], w[1])) {
+        fail(`${what}: the report's entry ${i} is ${JSON.stringify(g)} against ${JSON.stringify(w)}`);
+        break;
+      }
+    }
 }
 
 /** The option sets an export is asked with (the version settled as the route settles it). */
