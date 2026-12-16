@@ -8,11 +8,13 @@
 //   the module, the same model. Paired fresh-process timings (2026-12-16, load about 11, best of 5 a side): on the five public
 //   8 to 15 MB projects the module wins its first call (82 to 160 against 95 to 183 ms) and its warm call (35 to 97 against 48
 //   to 97 ms; DEMO ties warm), so ROUTE_MIN_BYTES is 0. No public Archicad file is under 1 MB to test smaller files.
-//   Pavilion_Final.pla (124 MB) is 26% faster on its first call and 17% warm. ger30.pln (233 MB) is faster routed too (2026-12-16,
-//   Node, best of 3 fresh processes a side: first call 1762 against 1994 ms, warm 1563 against 1738 ms), and aut30.pln (144 MB) is
-//   faster (998 against 1447 first, 841 against 1184 warm), so the cap is 240 MB. ac28jp.pla (287 MB) is answered by the module the
-//   same, but not routed: its module's memory is 1.68 GB (the format's allocator doubles the memory each time it grows, and the
-//   call reserves 4 times the input), past the 1 GB the module restarts at; ger30's is 0.77 GB. No public sample is between 233 and 287 MB.
+//   Pavilion_Final.pla (124 MB) is 26% faster on its first call and 17% warm, aut30.pln (144 MB) 32% and 31% (Node, best of 3
+//   fresh processes a side). In the editor's worker in headless Chromium (2026-12-16, three fresh pages a side, the same
+//   archicad.wasm with and without the route) both still win: Pavilion 862 against 1,032 ms first import, 829 against 1,001 the
+//   second; aut30 1,375 against 1,504, 1,351 against 1,475. ger30.pln (233 MB) wins in Node (1,768 against 1,984 first call,
+//   1,547 against 1,751 warm) but loses in Chromium (2,349 against 2,193 first import, 2,324 against 2,194 the second), so the
+//   cap is 160 MB until the routed path's browser cost is found (Next 18). ac28jp.pla (287 MB) is past it either way: its module
+//   memory is 1.68 GB, past the 1 GB the module restarts at.
 //   The whole file is also held in memory to be sent, which the ranged read (readArchicad) never does.
 // - not a file whose packed library holds a picture an image fill or a surface's texture shows, when the program decodes
 //   pictures (`pictures`: the editor's canvas, archicadPictures.ts): the module hands such a file back after reading its
@@ -31,8 +33,8 @@ import { wasm } from "./wasm.ts";
 
 /** Files of fewer bytes than this are read in TypeScript (see above). 0: the module wins on every public project it is timed on. */
 export const ROUTE_MIN_BYTES = 0;
-/** Files past this many bytes are read in TypeScript (see above): 240 MB, the largest public sample the module's memory holds under 1 GB. */
-export const ROUTE_MAX_BYTES = 240 * 1024 * 1024;
+/** Files past this many bytes are read in TypeScript (see above): 160 MB, past aut30 and short of ger30, which loses in Chromium. */
+export const ROUTE_MAX_BYTES = 160 * 1024 * 1024;
 
 /** The classes readArchicad gathers, as the module takes them. */
 const WANTED = [...ARCHICAD_CLASSES, LIBPART_CONTENT_CLASS];
