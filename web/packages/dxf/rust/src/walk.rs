@@ -502,7 +502,8 @@ fn style_of(e: &Entry, layer: &str, place: &Place, w: &Walk<'_>) -> Value {
         opt(own.and_then(|l| l.opacity))
     };
     let material = material_of(e, own.and_then(|l| l.material.as_deref()), place, w);
-    let mut o = Obj::new().set("color", color).set("weight", weight).set("lineType", line_type);
+    // presized for the keys it can have (color, weight, lineType, index, opacity, material): one allocation, not three
+    let mut o = Obj(Vec::with_capacity(6)).set("color", color).set("weight", weight).set("lineType", line_type);
     if !index.is_undefined() {
         o = o.set("index", index);
     }
