@@ -69,6 +69,9 @@ export function sourcesHash(rust: string): string {
     if (files.has(toml)) return;
     files.add(toml);
     for (const f of rsFiles(crateDir)) files.add(f);
+    // a build script can set the module's link flags (fbx's initial memory), so it is part of what the module is built from
+    const script = join(crateDir, "build.rs");
+    if (existsSync(script)) files.add(script);
     for (const m of readFileSync(toml, "utf8").matchAll(/path\s*=\s*"([^"]+)"/g)) visit(resolve(crateDir, m[1]!));
   };
   visit(rust);
