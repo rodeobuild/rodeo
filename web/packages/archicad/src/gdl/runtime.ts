@@ -473,3 +473,8 @@ export function registerCommands(table: Record<string, Command>): void {
 export function commandOf(name: string): Command | undefined {
   return commands.get(name);
 }
+
+/** Every registered command's name, upper case, in registration order (the Rust port's list: gdl/ts_commands.rs). */
+export function commandNames(): string[] {
+  return [...commands.keys()];
+}

@@ -11,9 +11,9 @@ use std::rc::Rc;
 
 use crate::bodies::{box_faces, P, V3};
 use crate::building_doors::{draw_row, gdl_set, lib_name, look_of, plan_fill};
-use crate::building_geom::{fnum, pts_value, truthy};
+use crate::building_geom::{fnum, panel_part_bodies, pts_value, truthy};
 use crate::building_objects::{grid_marker, section_marks};
-use crate::building_setup::{arr, entries_get, text_row, Setup};
+use crate::building_setup::{arr, entries_get, strict_eq, text_row, Setup};
 use crate::building_walls::{footprint, length_row};
 use crate::component_globals::{self, unused_stair_slot, Placed};
 use crate::gdl_host::{part_in, PartRun};
@@ -49,6 +49,39 @@ pub struct Sources<'a> {
     pub drafting: &'a Value,
     pub read: &'a Value,
     pub attributes: &'a Value,
+    /// the library parts (objects) whose panels the curtain walls stage drew (archicadCurtainWalls' panelPartsDrawn): set aside here
+    pub panels_drawn: &'a [Value],
+}
+
+/// archicadCurtainWalls' ownPanel (building.ts): a panel its own library part makes, run on the panel where it stands (the
+/// part's corners `corners` in file units, or None when the panel has none; `seg` its segment). The part's object, or None when
+/// it draws no bodies (the panel is then drawn plainly).
+pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own: &Value, corners: Option<&[[f64; 3]]>, seg: &Value, storey: &Value) -> R<Option<Value>> {
+    let Some(corners) = corners else { return Ok(None) };
+    let run = runs.run_of(&part_in(&record_of(own, false)), object_key(own)).map_err(|_| to_typescript("a curtain wall panel's run is handed to the TypeScript"))?;
+    let Some(run) = run else { return Ok(None) };
+    if run.via == "builtin" || !truthy(seg) {
+        return Ok(None);
+    }
+    let from = [fnum(seg.get("begin").get("x")), fnum(seg.get("begin").get("y"))];
+    let along = [fnum(seg.get("end").get("x")) - from[0], fnum(seg.get("end").get("y")) - from[1]];
+    let look = |m: f64| look_of(setup, m);
+    let bodies = panel_part_bodies(&run.bodies, Some(&run.materials), corners, from, along, &look)?;
+    if bodies.is_empty() {
+        return Ok(None);
+    }
+    let category = setup.category_of(own.get("layer"))?;
+    let props = properties_of(setup, own)?;
+    Ok(Some(Value::Obj(
+        Obj::new()
+            .set("storey", storey.clone())
+            .set("category", category)
+            .set("name", own.get("id").clone())
+            .set("type", lib_name(own))
+            .set("properties", Value::Obj(props.0))
+            .set("bodies", Value::Arr(bodies))
+            .0,
+    )))
 }
 
 /// The stage's answer: the owned parts that drew nothing (by owner kind), the markers of each section or elevation (by the
@@ -193,10 +226,6 @@ pub(crate) fn plan_items(setup: &Setup, fill_kinds: &[(Value, Value)], run: &Par
 pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '_>, objects: &mut Vec<Value>, drawing: &mut Vec<Value>) -> R<PlacedOut> {
     let lp = src.lp;
     let railings = arr(src.structure.get("railings"));
-    // a curtain wall panel its own library part makes: the curtain walls stage hands those over, so this stage does too
-    if arr(lp.get("objects")).iter().any(|o| kind_of(o) == "curtain wall panel") {
-        return Err(to_typescript("a curtain wall panel made by its own library part"));
-    }
     // the host read's stairs (host_read.rs's stair pick keeps the GUIDs) are what the stair functions read
     let stairs_read = component_globals::read_of(src.read);
     let rails_read = railing_globals::read_of(src.read);
@@ -263,6 +292,10 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
     for o in parts {
         let has_owner = truthy(o.get("owner"));
         if has_owner && (lead_in.contains(&guid_of_owner(o)) || at_lead_in(o)) {
+            continue;
+        }
+        // a panel the curtain walls stage drew (its own library part's bodies)
+        if src.panels_drawn.iter().any(|g| strict_eq(g, o.get("guid"))) {
             continue;
         }
         let kind = kind_of(o);

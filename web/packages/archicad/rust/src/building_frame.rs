@@ -350,9 +350,15 @@ fn polygon(points: Value, closed: bool) -> Value {
     Value::Obj(Obj::new().set("kind", "polygon").set("points", points).set("closed", closed).0)
 }
 
-/// A curtain wall's frames and panels, as archicadCurtainWalls makes them. A panel that its own library part makes (its guid in
-/// `own_panels`) runs GDL, which is the TypeScript's: the module hands over.
-pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_panels: &[Value], objects: &mut Vec<Value>) -> R<()> {
+/// archicadCurtainWalls' ownPanel (building_placed.rs's own_panel_object): the setup, the library part, its panel's corners (file
+/// units; None when none), the panel's segment and the storey. Its object, or None to draw the panel plainly.
+pub(crate) type OwnPanel<'f> = dyn FnMut(&mut Setup, &Value, Option<&[[f64; 3]]>, &Value, &Value) -> R<Option<Value>> + 'f;
+
+/// A curtain wall's frames and panels, as archicadCurtainWalls makes them. `own_parts` are the library parts that make a
+/// panel (the owner's guid and the part, the last of a guid winning as the TypeScript's Map does); a panel whose guid is one
+/// of them goes to `own_panel`, and is drawn there when that gives its object. Answers the guids of those parts drawn.
+pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(Value, Value)], own_panel: &mut OwnPanel<'_>, objects: &mut Vec<Value>) -> R<Vec<Value>> {
+    let mut drawn: Vec<Value> = Vec::new();
     let at = |p: &Value| -> V3 { [field(p, "x") * M, field(p, "y") * M, field(p, "z") * M] };
     for cw in strict_list(st.get("curtainWalls"))? {
         let storey = setup.story_of(cw.get("floor"), cw.get("story"));
@@ -405,8 +411,29 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_panels: &[V
         let mut panels: Vec<Vec<f64>> = Vec::new();
         let mut open = 0.0;
         for p in strict_list(cw.get("panels"))? {
-            if own_panels.iter().any(|g| strict_eq(g, p.get("guid"))) {
-                return Err(rodeo_format::wasm::to_typescript("a curtain wall panel made by its own library part"));
+            let own = own_parts.iter().rev().find(|(g, _)| strict_eq(g, p.get("guid"))).map(|(_, o)| o);
+            if let Some(own) = own {
+                // the panel's corners (its polygon, else the rectangle its frames span), and its segment (or the first one)
+                let polygon = p.get("polygon");
+                let corners: Option<Vec<[f64; 3]>> = if matches!(polygon, Value::Undefined | Value::Null) {
+                    let mut ends: Vec<P3> = Vec::new();
+                    for g in strict_list(p.get("frames"))? {
+                        if let Some(axis) = entries_get(&frame_axis, g).filter(|a| !matches!(a, Value::Undefined | Value::Null)) {
+                            ends.push(p3_of(axis.get("begin")));
+                            ends.push(p3_of(axis.get("end")));
+                        }
+                    }
+                    panel_box(&ends).map(|c| c.iter().map(|q| [q.x, q.y, q.z]).collect())
+                } else {
+                    Some(strict_list(polygon)?.iter().map(|q| [field(q, "x"), field(q, "y"), field(q, "z")]).collect())
+                };
+                let seg_guid = arr(p.get("segments")).first().cloned().unwrap_or(Value::Undefined);
+                let seg = entries_get(&segments, &seg_guid).filter(|s| truthy(s)).cloned().unwrap_or_else(|| first_segment.clone());
+                if let Some(made) = own_panel(setup, own, corners.as_deref(), &seg, &storey)? {
+                    objects.push(made);
+                    drawn.push(own.get("guid").clone());
+                    continue;
+                }
             }
             if truthy(p.get("polygon")) && strict_list(p.get("polygon"))?.len() >= 3 {
                 let corners: Vec<V3> = strict_list(p.get("polygon"))?.iter().map(at).collect();
@@ -462,7 +489,7 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_panels: &[V
                 .0,
         ));
     }
-    Ok(())
+    Ok(drawn)
 }
 
 /// A colour `{ r, g, b }` as building.ts's FRAME and GLASS.
@@ -479,6 +506,17 @@ pub fn frame_stages(setup: &mut Setup, structure: &Value, profiles: &Value, obje
     stairs_railings_stage(setup, structure, drawing)
 }
 
+/// The curtain walls stage for the probes (operations 337 and 470), which hand a file's panels made by their own library parts
+/// over to the TypeScript (`own_panels` are their owners' guids, as the probes' inputs give them).
+pub(crate) fn curtain_walls_probe(setup: &mut Setup, st: &Value, own_panels: &[Value], objects: &mut Vec<Value>) -> R<()> {
+    let own: Vec<(Value, Value)> = own_panels.iter().map(|g| (g.clone(), Value::Undefined)).collect();
+    let mut hand_over = |_: &mut Setup, _: &Value, _: Option<&[[f64; 3]]>, _: &Value, _: &Value| -> R<Option<Value>> {
+        Err(rodeo_format::wasm::to_typescript("a curtain wall panel made by its own library part"))
+    };
+    curtain_walls_stage(setup, st, &own, &mut hand_over, objects)?;
+    Ok(())
+}
+
 /// Operation 337: one of the three stages (`stage`: "beams", "stairs" or "curtain") over the input's `structure`, with the setup
 /// built as operation 461 builds it (attributes, penColours, classifications, properties). Answers the objects, the drawing,
 /// the stairs drawn (for "stairs") and the setup's state. `ownPanels` are the guids of the panels their own library parts make.
@@ -491,7 +529,7 @@ pub fn probe(input: &Value) -> R<Value> {
     match input.get("stage").as_str().unwrap_or("") {
         "beams" => beams_columns_stage(&mut setup, st, input.get("attributes").get("profiles"), &mut objects, &mut drawing)?,
         "stairs" => stairs = Value::Num(stairs_railings_stage(&mut setup, st, &mut drawing)?),
-        "curtain" => curtain_walls_stage(&mut setup, st, arr(input.get("ownPanels")), &mut objects)?,
+        "curtain" => curtain_walls_probe(&mut setup, st, arr(input.get("ownPanels")), &mut objects)?,
         _ => return Err("no frame stage named".to_string()),
     }
     Ok(Value::Obj(

@@ -18,6 +18,7 @@ pub mod primitives;
 pub mod runtime;
 pub mod runtime_probes;
 pub mod sweeps;
+pub mod ts_commands;
 
 use ast::Program;
 use lexer::{lex, Tok};

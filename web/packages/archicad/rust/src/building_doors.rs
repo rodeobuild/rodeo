@@ -10,10 +10,11 @@ use crate::drafting::read_drafting;
 use crate::bodies::{box_faces, P, V3};
 use crate::building_cut::cut_bodies;
 use crate::building_frame::{curtain_walls_stage, frame_stages};
+use crate::building_placed::own_panel_object;
 use crate::building_geom::{fnum, pts_value, truthy};
 use crate::building_setup::{arr, text_row, Setup};
 use crate::building_slabs::stages_after_walls;
-use crate::building_walls::{along_wall, footprint, length_row, opening_centre, own_panel_guids_of, walls_stage_of, Stage};
+use crate::building_walls::{along_wall, footprint, length_row, opening_centre, walls_stage_of, Stage};
 use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{part_in, Library};
@@ -195,7 +196,7 @@ pub fn doors_windows(
             let run = if runs.has_library() {
                 let key = opening_key(o, t, width, height);
                 let part = part_in(&record_of(o, true));
-                runs.run_of(&part, key).map_err(|_| to_typescript("a door's or window's run is handed to the TypeScript"))?
+                runs.run_of(&part, key).map_err(|h| to_typescript(&format!("a door's or window's run is handed to the TypeScript: {}", h.0)))?
             } else {
                 None
             };
@@ -418,11 +419,9 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
     );
     let mut setup = Setup::new(&setup_input)?;
     let (mut stage, mut objects) = walls_stage_of(&mut setup, &attributes, arr(construction.get("walls")))?;
-    // a hotlinked module's openings (their database) read the module's drafting: the TypeScript reads such a file
-    if arr(construction.get("openings")).iter().any(|op| truthy(op.get("database"))) {
-        return Err(to_typescript("openings in a hotlinked module"));
-    }
-    let mut after = stages_after_walls(&mut setup, &construction, &[], &mut stage.walls, &stage.hosts, &mut objects)?;
+    // a hotlinked module's openings are left out, by the databases the drafting read gives (archicadOpenings)
+    let pre_drafting = drafting_for_openings(&objects_read, &construction);
+    let mut after = stages_after_walls(&mut setup, &construction, &databases_of(pre_drafting.as_ref()), &mut stage.walls, &stage.hosts, &mut objects)?;
     let structure = read_structure(&objects_read)?;
     let lib_parts = read_lib_parts_value(&objects_read)?;
     let stairs_drawn = frame_stages(&mut setup, &structure, attributes.get("profiles"), &mut objects, &mut after.drawing)?;
@@ -431,7 +430,7 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
         &objects_read,
         ObjectsInput { attributes, construction, structure, lib_parts, made: Some(input) },
         &stage,
-        ObjectsFlags { skylights: with_skylights, placed: with_placed, tail: false },
+        ObjectsFlags { skylights: with_skylights, placed: with_placed, tail: false, drafting: pre_drafting },
         stairs_drawn,
         &mut objects,
         &mut after.drawing,
@@ -466,6 +465,22 @@ pub(crate) struct ObjectsFlags {
     pub skylights: bool,
     pub placed: bool,
     pub tail: bool,
+    /// the file's drafting read, when the openings' databases already took it (`drafting_for_openings`); None reads it here
+    pub drafting: Option<Value>,
+}
+
+/// The file's drafting read, when an opening names an owner database: a hotlinked module's openings are left out (archicadOpenings),
+/// which the openings stage can only tell from the databases. None when no opening names one (no read is made).
+pub(crate) fn drafting_for_openings(file: &Objects, construction: &Value) -> Option<Value> {
+    arr(construction.get("openings")).iter().any(|op| truthy(op.get("database"))).then(|| read_drafting(file))
+}
+
+/// The owner databases (a Map of guid to kind) of a drafting read, as the openings stage takes them (none when there is no read).
+pub(crate) fn databases_of(drafting: Option<&Value>) -> Vec<(Value, Value)> {
+    match drafting.map(|d| d.get("databases")) {
+        Some(Value::Map(entries)) => entries.clone(),
+        _ => Vec::new(),
+    }
 }
 
 /// What the objects stages answer: the doors' openings (for the drafting), the doors' boxes and the placed stage's answer when it ran.
@@ -511,18 +526,9 @@ pub(crate) fn objects_stages(
     cut: u32,
     drafting: Option<DraftingIn<'_>>,
 ) -> R<ObjectsOut> {
-    // the curtain walls first (archicadObjects' order): a panel its own library part makes hands the whole file over
-    let own_panels = own_panel_guids_of(&input.lib_parts);
-    curtain_walls_stage(setup, &input.structure, &own_panels, objects)?;
     // `cut` (the phase probe only, operation 463; 0 runs all): stops after the step it names, answering nothing more
-    if cut == 10 {
-        return Ok(ObjectsOut::cut());
-    }
     // The attributes, construction, structure and library parts are the read's, so the file is not read again (arch_read_of).
     let mut arch = arch_read_of(file, input.attributes, input.construction, input.structure, input.lib_parts)?;
-    if cut == 11 {
-        return Ok(ObjectsOut::cut());
-    }
     // made-up cases (the probe's check's): the input's lists of library parts stand in for the file's, in the read as well
     if let Some(made_input) = input.made {
         for key in ["doors", "windows", "skylights", "objects", "lamps"] {
@@ -541,7 +547,14 @@ pub(crate) fn objects_stages(
         Library::new(&read, &files, &bytes)
     });
     let mut runs = RunOf::new(lib.as_ref());
-    if cut == 12 {
+    // the curtain walls first (archicadObjects' order), with the runs their panels made by their own library parts need
+    let own_parts: Vec<(Value, Value)> = arr(arch.libparts.get("objects"))
+        .iter()
+        .filter(|o| o.get("owner").get("kind").as_str() == Some("curtain wall panel"))
+        .map(|o| (o.get("owner").get("guid").clone(), o.clone()))
+        .collect();
+    let drawn = curtain_walls_stage(setup, &arch.structure, &own_parts, &mut |setup, own, corners, seg, storey| own_panel_object(setup, &mut runs, own, corners, seg, storey), objects)?;
+    if cut == 10 || cut == 11 || cut == 12 {
         return Ok(ObjectsOut::cut());
     }
     let walls_now = arr(construction.get("walls"));
@@ -564,11 +577,14 @@ pub(crate) fn objects_stages(
     // the file's drafting as the placed stage read it, which the drafting's loops read again (after_objects)
     let mut drafting_read: Option<Value> = None;
     if flags.placed {
-        let drafting = read_drafting(file);
+        let drafting = match flags.drafting {
+            Some(read) => read,
+            None => read_drafting(file),
+        };
         if cut == 16 {
             return Ok(ObjectsOut::cut());
         }
-        let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, attributes };
+        let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, attributes, panels_drawn: &drawn };
         let placed = placed_stage(setup, &sources, &mut runs, objects, drawing)?;
         if cut == 15 {
             return Ok(ObjectsOut::cut());

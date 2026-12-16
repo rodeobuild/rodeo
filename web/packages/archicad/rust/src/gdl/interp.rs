@@ -998,10 +998,13 @@ fn exec(f: &mut Frame<'_, '_>, prog: &Program) -> Result<Vec<Value>, Hand> {
                     f.m.drain_notes();
                 }
                 None => {
-                    // the interface commands are no-ops (UI_ names are never registered); any other command this slice
-                    // doesn't own (the geometry, F3) is the TypeScript's
-                    if !name.starts_with("UI_") {
+                    // as interp.ts runs it: a command the TypeScript registers (one this port doesn't own yet) is the TypeScript's;
+                    // any other is counted as unknown, unless it is one of the interface's or the definitions' (silent)
+                    if super::ts_commands::is_ts_command(name) {
                         return hand(&format!("command {name}"));
+                    }
+                    if !(name.starts_with("UI_") || name.starts_with("DEFINE")) {
+                        f.m.warn(&format!("unknown command {name}").encode_utf16().collect::<Vec<u16>>());
                     }
                 }
             },
