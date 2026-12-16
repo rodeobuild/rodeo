@@ -7,6 +7,7 @@
 //! TypeScript gives null); { mode: "section", scale, groups, pens } answers one list of shapes per group.
 
 use crate::bodies::P;
+use crate::libparts_read::PartTable;
 use crate::building_geom::{pt_value, truthy, M};
 use rodeo_format::{js, wasm::to_typescript, Obj, Value};
 
@@ -58,8 +59,8 @@ fn text_or_empty(v: &Value) -> R<String> {
 }
 
 /// `o.libPart?.<field>`: the library part's field, or nothing when there is no library part.
-fn libpart_field<'a>(o: &'a Value, field: &str) -> &'a Value {
-    let lp = o.get("libPart");
+fn libpart_field<'a>(o: &'a Value, table: &'a PartTable, field: &str) -> &'a Value {
+    let lp = table.lib_part(o);
     if matches!(lp, Value::Undefined | Value::Null) {
         &UNDEFINED
     } else {
@@ -79,14 +80,14 @@ fn string_of(v: &Value) -> R<String> {
 }
 
 /// `o.params`: the TypeScript's `.find` needs a list.
-fn params_of(o: &Value) -> R<&[Value]> {
-    o.get("params").as_arr().ok_or_else(|| handover("parameters the object lacks"))
+fn params_of<'a>(o: &'a Value, table: &'a PartTable) -> R<&'a [Value]> {
+    table.params(o).as_arr().ok_or_else(|| handover("parameters the object lacks"))
 }
 
 /// `o.params.find(q => q.name.toLowerCase() === name.toLowerCase())?.value` (gridMarkerShapes' lookup).
-fn param_ci<'a>(o: &'a Value, name: &str) -> R<&'a Value> {
+fn param_ci<'a>(o: &'a Value, table: &'a PartTable, name: &str) -> R<&'a Value> {
     let want = crate::jsx::lower_str(&name);
-    for q in params_of(o)? {
+    for q in params_of(o, table)? {
         let n = q.get("name").as_str().ok_or_else(|| handover("a parameter name of another type"))?;
         if lower_eq(n, &want) {
             return Ok(q.get("value"));
@@ -106,8 +107,8 @@ fn lower_eq(s: &str, want: &str) -> bool {
 }
 
 /// `o.params.find(q => q.name === name)?.value` (sectionMarkShapes' lookup, which is exact).
-fn param_exact<'a>(o: &'a Value, name: &str) -> R<&'a Value> {
-    for q in params_of(o)? {
+fn param_exact<'a>(o: &'a Value, table: &'a PartTable, name: &str) -> R<&'a Value> {
+    for q in params_of(o, table)? {
         if q.get("name").as_str() == Some(name) {
             return Ok(q.get("value"));
         }
@@ -116,12 +117,12 @@ fn param_exact<'a>(o: &'a Value, name: &str) -> R<&'a Value> {
 }
 
 /// The number a marker parameter gives, or the default when it is missing or not a finite number, by the lookup `find`.
-fn num_ci(o: &Value, name: &str, or: f64) -> R<f64> {
-    Ok(finite_or(param_ci(o, name)?, or))
+fn num_ci(o: &Value, table: &PartTable, name: &str, or: f64) -> R<f64> {
+    Ok(finite_or(param_ci(o, table, name)?, or))
 }
 
-fn num_exact(o: &Value, name: &str, or: f64) -> R<f64> {
-    Ok(finite_or(param_exact(o, name)?, or))
+fn num_exact(o: &Value, table: &PartTable, name: &str, or: f64) -> R<f64> {
+    Ok(finite_or(param_exact(o, table, name)?, or))
 }
 
 /// A pen's attributes from the pen table, then `fillPattern: 0` (`{ ...penOf(pen), fillPattern: 0 }`).
@@ -154,12 +155,12 @@ fn text_shape(at: P, text: &str, height: f64, h_align: f64, v_align: f64) -> Obj
 }
 
 /// Whether the part is a grid line's marker: its library part's name, or its subtype (both ?.-read, the TypeScript's order).
-fn is_grid_marker(o: &Value) -> R<bool> {
-    let file = text_or_empty(libpart_field(o, "fileName"))?;
+fn is_grid_marker(o: &Value, table: &PartTable) -> R<bool> {
+    let file = text_or_empty(libpart_field(o, table, "fileName"))?;
     if crate::jsx::contains_ascii_ci(&file, "grid marker") {
         return Ok(true);
     }
-    Ok(match libpart_field(o, "subtype") {
+    Ok(match libpart_field(o, table, "subtype") {
         Value::Undefined | Value::Null => false,
         Value::Str(s) => crate::jsx::upper_str(&s) == GRID_MARKER,
         _ => return Err(handover("a subtype that isn't text")),
@@ -167,11 +168,11 @@ fn is_grid_marker(o: &Value) -> R<bool> {
 }
 
 /// gridMarkerShapes (building.ts): the grid line's line and, at each end asked for, a marker bubble with its text. None for any other part.
-pub fn grid_marker(o: &Value, scale: f64, pen: &dyn Fn(f64) -> R<Value>) -> R<Option<Vec<Value>>> {
-    if !is_grid_marker(o)? {
+pub fn grid_marker(o: &Value, table: &PartTable, scale: f64, pen: &dyn Fn(f64) -> R<Value>) -> R<Option<Vec<Value>>> {
+    if !is_grid_marker(o, table)? {
         return Ok(None);
     }
-    let length = num_ci(o, "AC_Length", 0.0)? * M;
+    let length = num_ci(o, table, "AC_Length", 0.0)? * M;
     if !(length > 0.0) {
         return Ok(None);
     }
@@ -180,18 +181,18 @@ pub fn grid_marker(o: &Value, scale: f64, pen: &dyn Fn(f64) -> R<Value>) -> R<Op
     let angle = num_of(o.get("angle"))?;
     let dir = P { x: js::cos(angle), y: js::sin(angle) };
     let end = P { x: start.x + dir.x * length, y: start.y + dir.y * length };
-    let mut out = vec![shape_item(Obj::new().set("kind", "line").set("a", pt_value(start)).set("b", pt_value(end)), pen_plain(pen, num_ci(o, "AC_LinePen", 1.0)?)?)];
-    let r = (num_ci(o, "AC_MarkerSize", 6.0)? * scale) / 2.0;
-    let label = string_of(param_ci(o, "AC_MarkerText_1")?)?;
-    let text = num_ci(o, "AC_TextSize_1", 2.5)? * scale;
-    for (at, away, wanted) in [(start, -1.0, param_ci(o, "AC_MarkerStart")?), (end, 1.0, param_ci(o, "AC_MarkerEnd")?)] {
+    let mut out = vec![shape_item(Obj::new().set("kind", "line").set("a", pt_value(start)).set("b", pt_value(end)), pen_plain(pen, num_ci(o, table, "AC_LinePen", 1.0)?)?)];
+    let r = (num_ci(o, table, "AC_MarkerSize", 6.0)? * scale) / 2.0;
+    let label = string_of(param_ci(o, table, "AC_MarkerText_1")?)?;
+    let text = num_ci(o, table, "AC_TextSize_1", 2.5)? * scale;
+    for (at, away, wanted) in [(start, -1.0, param_ci(o, table, "AC_MarkerStart")?), (end, 1.0, param_ci(o, table, "AC_MarkerEnd")?)] {
         if matches!(wanted, Value::Bool(false)) || matches!(wanted, Value::Num(n) if *n == 0.0) {
             continue;
         }
         let c = P { x: at.x + dir.x * r * away, y: at.y + dir.y * r * away };
-        out.push(shape_item(arc(c, r), pen_fill0(pen, num_ci(o, "AC_MarkerPen", 1.0)?)?));
+        out.push(shape_item(arc(c, r), pen_fill0(pen, num_ci(o, table, "AC_MarkerPen", 1.0)?)?));
         if !label.is_empty() {
-            out.push(shape_item(text_shape(c, &label, text, 2.0, 3.0), pen_plain(pen, num_ci(o, "AC_TextPen_1", 1.0)?)?));
+            out.push(shape_item(text_shape(c, &label, text, 2.0, 3.0), pen_plain(pen, num_ci(o, table, "AC_TextPen_1", 1.0)?)?));
         }
     }
     Ok(Some(out))
@@ -199,23 +200,23 @@ pub fn grid_marker(o: &Value, scale: f64, pen: &dyn Fn(f64) -> R<Value>) -> R<Op
 
 /// sectionMarkShapes (building.ts): a section's markers along its line (the line through them, sorted by place along it,
 /// with a bubble at each end) and an elevation's bubble on its own, for one group of markers.
-pub fn section_marks(group: &[Value], scale: f64, pen: &dyn Fn(f64) -> R<Value>) -> R<Vec<Value>> {
+pub fn section_marks(group: &[Value], table: &PartTable, scale: f64, pen: &dyn Fn(f64) -> R<Value>) -> R<Vec<Value>> {
     let at = |o: &Value| -> R<P> {
         let (x, y) = position_of(o)?;
         Ok(P { x: x * M, y: y * M })
     };
     let bubble = |o: &Value, c: P, out: &mut Vec<Value>| -> R<()> {
-        let r = (num_exact(o, "AC_MarkerSize", 6.0)? * scale) / 2.0;
-        out.push(shape_item(arc(c, r), pen_fill0(pen, num_exact(o, "AC_MarkerPen", 1.0)?)?));
-        let label = string_of(param_exact(o, "AC_MarkerText_1")?)?;
+        let r = (num_exact(o, table, "AC_MarkerSize", 6.0)? * scale) / 2.0;
+        out.push(shape_item(arc(c, r), pen_fill0(pen, num_exact(o, table, "AC_MarkerPen", 1.0)?)?));
+        let label = string_of(param_exact(o, table, "AC_MarkerText_1")?)?;
         if !label.is_empty() {
-            out.push(shape_item(text_shape(c, &label, num_exact(o, "AC_TextSize_1", 2.5)? * scale, 2.0, 3.0), pen(num_exact(o, "AC_TextPen_1", 1.0)?)?));
+            out.push(shape_item(text_shape(c, &label, num_exact(o, table, "AC_TextSize_1", 2.5)? * scale, 2.0, 3.0), pen(num_exact(o, table, "AC_TextPen_1", 1.0)?)?));
         }
         Ok(())
     };
     let mut is_section = Vec::with_capacity(group.len());
     for o in group {
-        is_section.push(crate::jsx::contains_ascii_ci(&text_or_empty(libpart_field(o, "name"))?, "section"));
+        is_section.push(crate::jsx::contains_ascii_ci(&text_or_empty(libpart_field(o, table, "name"))?, "section"));
     }
     let mut out: Vec<Value> = Vec::new();
     for (k, o) in group.iter().enumerate() {
@@ -250,7 +251,7 @@ pub fn section_marks(group: &[Value], scale: f64, pen: &dyn Fn(f64) -> R<Value>)
             }
             keyed.sort_by(|x, y| x.0.partial_cmp(&y.0).unwrap_or(std::cmp::Ordering::Equal));
             let line: Vec<Value> = keyed.iter().map(|(_, p)| pt_value(*p)).collect();
-            let line_pen = num_exact(&group[start], "AC_LinePen", num_exact(&group[start], "AC_MarkerPen", 1.0)?)?;
+            let line_pen = num_exact(&group[start], table, "AC_LinePen", num_exact(&group[start], table, "AC_MarkerPen", 1.0)?)?;
             out.push(shape_item(Obj::new().set("kind", "polyline").set("points", Value::Arr(line)).set("closed", false), pen_fill0(pen, line_pen)?));
             bubble(&group[start], a, &mut out)?;
             bubble(&group[end], b, &mut out)?;
@@ -283,7 +284,7 @@ pub fn probe(input: &Value) -> R<Value> {
             let objects = input.get("objects").as_arr().ok_or_else(|| handover("no objects"))?;
             let mut out = Vec::with_capacity(objects.len());
             for o in objects {
-                out.push(match grid_marker(o, scale, &pen)? {
+                out.push(match grid_marker(o, &PartTable::default(), scale, &pen)? {
                     Some(items) => Value::Arr(items),
                     None => Value::Null,
                 });
@@ -295,7 +296,7 @@ pub fn probe(input: &Value) -> R<Value> {
             let mut out = Vec::with_capacity(groups.len());
             for g in groups {
                 let members = g.as_arr().ok_or_else(|| handover("a group that isn't a list"))?;
-                out.push(Value::Arr(section_marks(members, scale, &pen)?));
+                out.push(Value::Arr(section_marks(members, &PartTable::default(), scale, &pen)?));
             }
             Ok(Value::Arr(out))
         }

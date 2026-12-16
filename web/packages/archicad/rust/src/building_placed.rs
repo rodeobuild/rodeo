@@ -19,7 +19,7 @@ use crate::component_globals::{self, unused_stair_slot, Placed};
 use crate::gdl_host::{part_in, PartRun};
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
 use crate::host_read::record_of;
-use crate::libparts_read::units_of;
+use crate::libparts_read::{materialized_record, units_of, PartTable};
 use crate::railing_globals::{self, on_upright_segment, railing_line, railing_line_at, stale_rail_profile};
 use crate::railing_parts::railing_part_bodies;
 use crate::run_of::{body_of, object_key, part_bodies_of, ran_clean, RunOf};
@@ -53,14 +53,16 @@ pub struct Sources<'a> {
     pub attributes: &'a Value,
     /// the library parts (objects) whose panels the curtain walls stage drew (archicadCurtainWalls' panelPartsDrawn): set aside here
     pub panels_drawn: &'a [Value],
+    /// the slots of the library parts and parameter lists in the placed records (see PartTable)
+    pub table: &'a PartTable,
 }
 
 /// archicadCurtainWalls' ownPanel (building.ts): a panel its own library part makes, run on the panel where it stands (the
 /// part's corners `corners` in file units, or None when the panel has none; `seg` its segment). The part's object, or None when
 /// it draws no bodies (the panel is then drawn plainly).
-pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own: &Value, corners: Option<&[[f64; 3]]>, seg: &Value, storey: &Value) -> R<Option<Value>> {
+pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own: &Value, corners: Option<&[[f64; 3]]>, seg: &Value, storey: &Value, table: &PartTable) -> R<Option<Value>> {
     let Some(corners) = corners else { return Ok(None) };
-    let run = runs.run_of_with(object_key(own), || part_in(&record_of(own, false))).map_err(|_| to_typescript("a curtain wall panel's run is handed to the TypeScript"))?;
+    let run = runs.run_of_with(object_key(own, table), || part_in(&record_of(own, false, table))).map_err(|_| to_typescript("a curtain wall panel's run is handed to the TypeScript"))?;
     let Some(run) = run else { return Ok(None) };
     if run.via == "builtin" || !truthy(seg) {
         return Ok(None);
@@ -73,13 +75,13 @@ pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own:
         return Ok(None);
     }
     let category = setup.category_of(own.get("layer"))?;
-    let props = properties_of(setup, own)?;
+    let props = properties_of(setup, own, table)?;
     Ok(Some(Value::Obj(
         Obj::new()
             .set("storey", storey.clone())
             .set("category", category)
             .set("name", own.get("id").clone())
-            .set("type", lib_name(own))
+            .set("type", lib_name(own, table))
             .set("properties", Value::Obj(props.0))
             .set("bodies", Value::Arr(bodies))
             .0,
@@ -117,8 +119,8 @@ fn guid_of_owner(o: &Value) -> String {
 }
 
 /// The library part's subtype in upper case, when it has one (`o.libPart?.subtype?.toUpperCase()`).
-fn subtype_of(o: &Value) -> Option<String> {
-    o.get("libPart").get("subtype").as_str().map(|s| crate::jsx::upper_str(&s))
+fn subtype_of(o: &Value, table: &PartTable) -> Option<String> {
+    table.lib_part(o).get("subtype").as_str().map(|s| crate::jsx::upper_str(&s))
 }
 
 /// Whether the text contains any of the words (the regular expressions' `test`, case as written).
@@ -197,9 +199,9 @@ fn bodies_of_list(setup: &Setup, bodies: &[Value], frame: &Frame) -> Vec<Value> 
 }
 
 /// The placed element's gdlSet and classification, in that order (`...gdlSet(...), ...classified(...)`).
-fn properties_of(setup: &Setup, o: &Value) -> R<Obj> {
+fn properties_of(setup: &Setup, o: &Value, table: &PartTable) -> R<Obj> {
     let mut props = Obj::new();
-    if let Some((k, v)) = gdl_set(&lib_name(o), o.get("params")) {
+    if let Some((k, v)) = gdl_set(&lib_name(o, table), table.params(o)) {
         props = props.set(k, v);
     }
     if let Value::Obj(c) = setup.classified(o.get("guid"))? {
@@ -314,8 +316,8 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
         let kind = kind_of(o);
         if has_owner && kind == "section segment" {
             // a section's or elevation's built-in marker on the plan (its story markers are drawn in its view)
-            let name_is_marker = lib_name(o).as_str().is_some_and(|n| crate::jsx::contains_ascii_ci(n, "story marker"));
-            let story = subtype_of(o).is_some_and(|s| s.starts_with(STORY_MARKER));
+            let name_is_marker = lib_name(o, src.table).as_str().is_some_and(|n| crate::jsx::contains_ascii_ci(n, "story marker"));
+            let story = subtype_of(o, src.table).is_some_and(|s| s.starts_with(STORY_MARKER));
             if !name_is_marker && !story {
                 let guid = guid_of_owner(o);
                 match markers.iter_mut().find(|(g, _)| *g == guid) {
@@ -333,7 +335,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             // the part as the stair and railing functions read it: built only for a kind they can read (unused_stair_slot and
             // on_upright_segment name only a stair part or a railing's kind, so other kinds need no part)
             let stair_like = has_any(&kind, STAIR_OR_RAIL_WORDS);
-            let placed: Placed = if stair_like { component_globals::placed_of_part(o) } else { component_globals::placed_of_value(&Value::Undefined) };
+            let placed: Placed = if stair_like { component_globals::placed_of_part(o, src.table) } else { component_globals::placed_of_value(&Value::Undefined) };
             if stair_like && runs.has_library() && !on_upright_segment(&rails_read, &placed) {
                 // a railing's part is on its railing's story: its Symb's floor is often the ground floor's
                 let own_storey = match railing_of_part.get(&guid_of_owner(o)) {
@@ -349,7 +351,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
                 } else {
                     // without a library there is no run (run_of gives None), so the part is built only with one
                     if runs.has_library() {
-                        runs.run_of(&part_in(&record_of(o, false)), None).map_err(|_| to_typescript("a stair or railing part's run is handed to the TypeScript"))?
+                        runs.run_of(&part_in(&record_of(o, false, src.table)), None).map_err(|_| to_typescript("a stair or railing part's run is handed to the TypeScript"))?
                     } else {
                         None
                     }
@@ -396,13 +398,13 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
 
                         }
                         let category = setup.category_of(o.get("layer"))?;
-                        let props = properties_of(setup, o)?;
+                        let props = properties_of(setup, o, src.table)?;
                         objects.push(Value::Obj(
                             Obj::new()
                                 .set("storey", storey.clone())
                                 .set("category", category)
                                 .set("name", o.get("id").clone())
-                                .set("type", lib_name(o))
+                                .set("type", lib_name(o, src.table))
                                 .set("properties", Value::Obj(props.0))
                                 .set("bodies", Value::Arr(bodies))
                                 .0,
@@ -427,7 +429,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             continue;
         }
         // a layout's drawing title is on its sheet, not in the model
-        if subtype_of(o).is_some_and(|s| s.starts_with(DRAWING_TITLE)) {
+        if subtype_of(o, src.table).is_some_and(|s| s.starts_with(DRAWING_TITLE)) {
             setup.skip("drawing titles", 1.0);
             continue;
         }
@@ -462,16 +464,16 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
         let category = setup.category_of(o.get("layer"))?;
         // without a library there is no run (run_of gives None): the key and the part are built only with one
         let run: Option<Rc<PartRun>> = if runs.has_library() {
-            runs.run_of_with(object_key(o), || part_in(&record_of(o, false))).map_err(|_| to_typescript("a placed part's run is handed to the TypeScript"))?
+            runs.run_of_with(object_key(o, src.table), || part_in(&record_of(o, false, src.table))).map_err(|_| to_typescript("a placed part's run is handed to the TypeScript"))?
         } else {
             None
         };
         // a grid line's marker whose script is in Archicad's own library: its line and bubbles drawn from its parameters
         if run.is_none() {
             let pen = |p: f64| -> R<Value> { Ok(setup.pen_of(&Value::Num(p))) };
-            if let Some(grid) = grid_marker(o, PLAN_SCALE, &pen)? {
+            if let Some(grid) = grid_marker(o, src.table, PLAN_SCALE, &pen)? {
                 // on every story's plan where it shows on all (AC_StoryVisibility "All"), as Archicad shows it
-                let all = arr(o.get("params")).iter().any(|q| q.get("name").as_str() == Some("AC_StoryVisibility_i") && q.get("value").as_f64() == Some(1.0));
+                let all = arr(src.table.params(o)).iter().any(|q| q.get("name").as_str() == Some("AC_StoryVisibility_i") && q.get("value").as_f64() == Some(1.0));
                 let stories: Vec<Value> = if all { (0..setup.storeys.len()).map(|k| Value::Num(k as f64)).collect() } else { vec![storey.clone()] };
                 for k in &stories {
                     for it in &grid {
@@ -487,7 +489,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             None => Vec::new(),
         };
         // a label, stamp, marker or plan symbol, or a part its scripts draw nothing in 3D for: its plan symbol, with nothing in 3D
-        let subtype = subtype_of(o);
+        let subtype = subtype_of(o, src.table);
         let model_part = match &subtype {
             None => true,
             Some(s) => s.is_empty() || s == SUBTYPE_GENERAL_OBJECT || s == SUBTYPE_MODEL_ELEMENT || s == SUBTYPE_LAMP,
@@ -519,13 +521,13 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             kind_key,
             Value::Arr(vec![
                 text_row("Element ID", o.get("id").clone()),
-                text_row("Library Part", lib_name(o)),
+                text_row("Library Part", lib_name(o, src.table)),
                 length_row("A", fnum(o.get("a"))),
                 length_row("B", fnum(o.get("b"))),
                 length_row("Height", height),
             ]),
         );
-        if let Some((k, val)) = gdl_set(&lib_name(o), o.get("params")) {
+        if let Some((k, val)) = gdl_set(&lib_name(o, src.table), src.table.params(o)) {
             props = props.set(k, val);
         }
         if let Value::Obj(c) = setup.classified(o.get("guid"))? {
@@ -543,12 +545,12 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             .set("storey", storey.clone())
             .set("category", category.clone())
             .set("name", o.get("id").clone())
-            .set("type", lib_name(o))
+            .set("type", lib_name(o, src.table))
             .set("properties", Value::Obj(props.0))
             .set("bodies", Value::Arr(box_bodies));
-        if !bodies.is_empty() && truthy(o.get("libPart")) {
-            let file = units_of(o.get("libPart").get("fileName"));
-            let params: Vec<(Vec<u16>, Value)> = arr(o.get("params")).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
+        if !bodies.is_empty() && truthy(src.table.lib_part(o)) {
+            let file = units_of(src.table.lib_part(o).get("fileName"));
+            let params: Vec<(Vec<u16>, Value)> = arr(src.table.params(o)).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
             let placement = Obj::new().set("at", Value::Obj(Obj::new().set("x", frame.o[0]).set("y", frame.o[1]).set("z", frame.o[2]).0)).set("turn", js::atan2(frame.x[1], frame.x[0]));
             placed_part = placed_part.set("typeKey", Value::Str16(part_key(&file, &params))).set("placement", Value::Obj(placement.0));
         }
@@ -597,7 +599,7 @@ fn lift_faces(b: &Value, rails: &railing_globals::Read, part: &Placed) -> Value 
 /// railing parts that drew nothing and the story markers are skipped, the sections' and elevations' markers are drawn on every
 /// story's plan, and the approximations the markers, stairs (`stairs_drawn`, the frame stage's count) and boxes (`boxed`, the
 /// doors' and the placed objects') make are counted.
-pub fn placed_tail(setup: &mut Setup, placed: &PlacedOut, stairs_drawn: f64, boxed: f64, drawing: &mut Vec<Value>) -> R<()> {
+pub fn placed_tail(setup: &mut Setup, placed: &PlacedOut, stairs_drawn: f64, boxed: f64, drawing: &mut Vec<Value>, table: &PartTable) -> R<()> {
     let mut parts = 0.0;
     for (kind, n) in &placed.owned {
         let k = kind.as_str();
@@ -616,7 +618,7 @@ pub fn placed_tail(setup: &mut Setup, placed: &PlacedOut, stairs_drawn: f64, box
     for (_, group) in &placed.markers {
         let items = {
             let pen = |p: f64| -> R<Value> { Ok(setup.pen_of(&Value::Num(p))) };
-            section_marks(group, PLAN_SCALE, &pen)?
+            section_marks(group, table, PLAN_SCALE, &pen)?
         };
         if items.is_empty() {
             continue;
@@ -646,13 +648,13 @@ pub fn placed_tail(setup: &mut Setup, placed: &PlacedOut, stairs_drawn: f64, box
 }
 
 /// Operation 341: see building_doors.rs placed_probe (the chain, then this stage).
-pub fn out_value(out: &PlacedOut) -> Value {
+pub fn out_value(out: &PlacedOut, table: &PartTable) -> Value {
     Value::Obj(
         Obj::new()
             .set("owned", Value::Map(out.owned.iter().map(|(k, n)| (Value::Str(k.clone()), Value::Num(*n))).collect()))
-            .set("markers", Value::Map(out.markers.iter().map(|(g, list)| (Value::Str(g.clone()), Value::Arr(list.clone()))).collect()))
-            .set("inViews", Value::Arr(out.in_views.iter().map(|(o, k)| Value::Obj(Obj::new().set("o", o.clone()).set("kind", k.as_str()).0)).collect()))
-            .set("stamps", Value::Map(out.stamps.iter().map(|(g, o)| (Value::Str(g.clone()), o.clone())).collect()))
+            .set("markers", Value::Map(out.markers.iter().map(|(g, list)| (Value::Str(g.clone()), Value::Arr(list.iter().map(|r| materialized_record(r.clone(), table)).collect()))).collect()))
+            .set("inViews", Value::Arr(out.in_views.iter().map(|(o, k)| Value::Obj(Obj::new().set("o", materialized_record(o.clone(), table)).set("kind", k.as_str()).0)).collect()))
+            .set("stamps", Value::Map(out.stamps.iter().map(|(g, o)| (Value::Str(g.clone()), materialized_record(o.clone(), table))).collect()))
             .set("stairPartsDrawn", out.stair_parts_drawn)
             .set("placedBoxed", out.boxed)
             .0,

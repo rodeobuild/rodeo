@@ -17,7 +17,7 @@ use crate::gdl::runtime::{Body, Face, PartMaterials, Units};
 use crate::gdl_host::{part_in, part_run_tree, run_part, Library, PartRun};
 use crate::gdl_parts::{part_bodies, Frame};
 use crate::host_read::{arch_read, files_of, host_read_of, record_of};
-use crate::libparts_read::units_of;
+use crate::libparts_read::{units_of, PartTable};
 use crate::objects::{objects_in_file, wanted_of, Objects};
 use crate::structure_stairs::truthy;
 use rodeo_format::js;
@@ -207,14 +207,14 @@ fn text_of_value(v: &Tree) -> Units {
 /// The key of a door's or window's run (archicadDoorsWindows): its library part's file, its parameters as JSON, its
 /// thickness, width and height rounded to thousandths, and whether it is mirrored and on the other side. None when the
 /// opening has no library part.
-pub fn opening_key(o: &Tree, t: f64, width: f64, height: f64) -> Option<Units> {
-    let lib = o.get("libPart");
+pub fn opening_key(o: &Tree, t: f64, width: f64, height: f64, table: &PartTable) -> Option<Units> {
+    let lib = table.lib_part(o);
     if !truthy(lib) {
         return None;
     }
     let mut key = units_of(lib.get("fileName"));
     key.extend(units("|"));
-    key.extend(json_text(o.get("params")));
+    key.extend(json_text(table.params(o)));
     key.extend(units(&format!("|{}|{}|{}|", js::num_to_string(round3(t)), js::num_to_string(round3(width)), js::num_to_string(round3(height)))));
     key.extend(text_of_value(o.get("mirrored")));
     key.extend(units("|"));
@@ -224,8 +224,8 @@ pub fn opening_key(o: &Tree, t: f64, width: f64, height: f64) -> Option<Units> {
 
 /// The key of an object's or lamp's run (the objects loop, stamps and curtain panels): its library part's file and its
 /// parameters as JSON. None when it has no library part.
-pub fn object_key(o: &Tree) -> Option<Units> {
-    let lib = o.get("libPart");
+pub fn object_key(o: &Tree, table: &PartTable) -> Option<Units> {
+    let lib = table.lib_part(o);
     if !truthy(lib) {
         return None;
     }
@@ -233,7 +233,7 @@ pub fn object_key(o: &Tree) -> Option<Units> {
     key.push(b'|' as u16);
     // the parameters' text is written straight into the key (json_text's, with its "undefined" for none)
     key.reserve(8192);
-    if !json_into(o.get("params"), &mut key) {
+    if !json_into(table.params(o), &mut key) {
         push_ascii(&mut key, "undefined");
     }
     Some(key)
@@ -416,11 +416,11 @@ fn runs_of_probe(input: &Tree) -> R<Tree> {
     }
     let mut out = Vec::with_capacity(calls.len());
     for (c, (o, opening, t)) in calls.iter().enumerate() {
-        let record = record_of(o, *opening);
+        let record = record_of(o, *opening, &arch.table);
         let part = part_in(&record);
         let key = match t {
-            Some(t) => opening_key(o, *t, o.get("width").as_f64().unwrap_or(f64::NAN) * M, o.get("height").as_f64().unwrap_or(f64::NAN) * M),
-            None => object_key(o),
+            Some(t) => opening_key(o, *t, o.get("width").as_f64().unwrap_or(f64::NAN) * M, o.get("height").as_f64().unwrap_or(f64::NAN) * M, &arch.table),
+            None => object_key(o, &arch.table),
         };
         let key_out = match &key {
             Some(k) => Tree::Str16(k.clone()),
@@ -459,9 +459,9 @@ fn keys_probe(input: &Tree) -> Tree {
             .map(|r| {
                 let o = r.get("o");
                 let key = if matches!(r.get("opening"), Tree::Bool(true)) {
-                    opening_key(o, r.get("t").as_f64().unwrap_or(f64::NAN), o.get("width").as_f64().unwrap_or(f64::NAN) * M, o.get("height").as_f64().unwrap_or(f64::NAN) * M)
+                    opening_key(o, r.get("t").as_f64().unwrap_or(f64::NAN), o.get("width").as_f64().unwrap_or(f64::NAN) * M, o.get("height").as_f64().unwrap_or(f64::NAN) * M, &PartTable::default())
                 } else {
-                    object_key(o)
+                    object_key(o, &PartTable::default())
                 };
                 match key {
                     Some(k) => Tree::Str16(k),

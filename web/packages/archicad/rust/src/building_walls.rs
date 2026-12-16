@@ -15,7 +15,7 @@ use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
 use crate::building_doors::{databases_of, drafting_for_openings, objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
-use crate::libparts_read::read_lib_parts_value;
+use crate::libparts_read::read_lib_parts_indexed;
 use crate::structure_read::read_structure;
 
 /// The wall's reference line in millimetres: its begin and its end.
@@ -828,7 +828,7 @@ fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: b
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
     let structure = read_structure(&objects)?;
-    let lib_parts = read_lib_parts_value(&objects)?;
+    let (lib_parts, table) = read_lib_parts_indexed(&objects)?;
     if stop == 18 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
@@ -853,7 +853,7 @@ fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: b
     let out = objects_stages(
         &mut setup,
         &objects,
-        ObjectsInput { attributes, construction, structure, lib_parts, made: None },
+        ObjectsInput { attributes, construction, structure, lib_parts, table, made: None },
         &stage,
         ObjectsFlags { skylights: true, placed: true, tail: true, drafting: pre_drafting },
         stairs_drawn,
