@@ -89,14 +89,53 @@ fn out_set(out: &mut [u8], i: i64, v: u32) {
         out[i as usize] = v as u8;
     }
 }
+/// QuickLZ's hash table for one chunk, kept across chunks in `QLZ_TABLE`: an entry counts only in the chunk (`gen`) that wrote
+/// it, so every chunk starts with each entry 0, as a fresh table has it, without clearing 4096 entries per chunk.
+struct QlzTable {
+    gen: u32,
+    slots: Vec<(u32, i64)>,
+}
+
+impl QlzTable {
+    fn new() -> QlzTable {
+        QlzTable { gen: 0, slots: vec![(0, 0); 4096] }
+    }
+
+    fn next_chunk(&mut self) {
+        self.gen = self.gen.wrapping_add(1);
+        if self.gen == 0 {
+            self.slots.iter_mut().for_each(|s| *s = (0, 0));
+            self.gen = 1;
+        }
+    }
+
+    #[inline]
+    fn get(&self, i: usize) -> i64 {
+        let (g, p) = self.slots[i];
+        if g == self.gen {
+            p
+        } else {
+            0
+        }
+    }
+
+    #[inline]
+    fn set(&mut self, i: usize, p: i64) {
+        self.slots[i] = (self.gen, p);
+    }
+}
+
+thread_local! {
+    static QLZ_TABLE: std::cell::RefCell<QlzTable> = std::cell::RefCell::new(QlzTable::new());
+}
 
 /// pln.ts's qlzInto's hashUpTo: records each position's hash, up to `to`, in `table`.
-fn hash_up_to(out: &[u8], table: &mut [i64; 4096], hashed: &mut i64, to: i64) {
+fn hash_up_to(out: &[u8], table: &mut QlzTable, hashed: &mut i64, to: i64) {
     while *hashed < to {
         *hashed += 1;
         let h = *hashed;
         let v = out_at(out, h) | (out_at(out, h + 1) << 8) | (out_at(out, h + 2) << 16);
-        table[(((v >> 12) ^ v) & 0xfff) as usize] = h;
+        table.set((((v >> 12) ^ v) & 0xfff) as usize, h);
     }
 }
 
@@ -115,11 +154,22 @@ pub fn qlz_into(b: &[u8], o: i64, out: &mut [u8], limit: Option<i64>) -> Result<
     if h.level != 1 {
         return Err(format!("QuickLZ level {} isn't read", h.level));
     }
+    QLZ_TABLE.with(|t| {
+        let mut table = t.borrow_mut();
+        table.next_chunk();
+        qlz_packed(b, o, &h, out, want, &mut table)
+    })
+}
+
+/// The packed branch of qlz_into. When `out` is shorter than the chunk's size, writes past its end are dropped and reads of them
+/// are 0 (out_at, out_set); otherwise every index is inside `out` (a match copies only bytes before it, and a literal writes four
+/// bytes below the last match start), so those are indexed direct.
+fn qlz_packed(b: &[u8], o: i64, h: &QlzHeader, out: &mut [u8], want: i64, table: &mut QlzTable) -> Result<i64, String> {
     let end = (b.len() as i64).min(o + h.csize);
     let dsize = h.dsize;
     let last = dsize - 1;
     let last_match_start = last - 10;
-    let mut table = [0i64; 4096];
+    let checked = (out.len() as i64) < dsize;
     let mut hashed: i64 = -1;
     let mut src = o + h.hlen;
     let mut d: i64 = 0;
@@ -135,7 +185,7 @@ pub fn qlz_into(b: &[u8], o: i64, out: &mut [u8], limit: Option<i64>) -> Result<
         let fetch = u32(b, src);
         if cword & 1 != 0 {
             cword >>= 1;
-            let from = table[((fetch >> 4) & 0xfff) as usize];
+            let from = table.get(((fetch >> 4) & 0xfff) as usize);
             let length: i64;
             if fetch & 0xf != 0 {
                 length = (fetch & 0xf) as i64 + 2;
@@ -150,22 +200,35 @@ pub fn qlz_into(b: &[u8], o: i64, out: &mut [u8], limit: Option<i64>) -> Result<
             if from < 0 || from >= d || d + length > dsize {
                 return Err("QuickLZ match out of range".to_string());
             }
-            for i in 0..length {
-                let v = out_at(out, from + i);
-                out_set(out, d + i, v);
+            if checked {
+                for i in 0..length {
+                    let v = out_at(out, from + i);
+                    out_set(out, d + i, v);
+                }
+            } else {
+                // forward, byte by byte: the source may overlap the bytes being written, as QuickLZ's copy has it
+                for i in 0..length as usize {
+                    out[d as usize + i] = out[from as usize + i];
+                }
             }
             d += length;
-            hash_up_to(out, &mut table, &mut hashed, d - length);
+            hash_up_to(out, table, &mut hashed, d - length);
             hashed = d - 1;
         } else if d < last_match_start {
             let n = LITERALS[(cword & 0xf) as usize];
-            for i in 0..4 {
-                out_set(out, d + i, byte(b, src + i));
+            if checked {
+                for i in 0..4 {
+                    out_set(out, d + i, byte(b, src + i));
+                }
+            } else {
+                for i in 0..4 {
+                    out[(d + i) as usize] = byte(b, src + i) as u8;
+                }
             }
             cword >>= n;
             d += n;
             src += n;
-            hash_up_to(out, &mut table, &mut hashed, d - 3);
+            hash_up_to(out, table, &mut hashed, d - 3);
         } else {
             // the last few bytes are literals, whatever the control bits say
             while d <= last && d < want {
