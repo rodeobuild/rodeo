@@ -5,9 +5,10 @@
 //! attributes. Chunk and group sizes are big-endian, as the TypeScript's DataView reads them. Positions and sizes are
 //! u64, which holds every whole number JavaScript's would here.
 
-use crate::scene::{MayaValue, Scene};
+use crate::scene::{MayaValue, Scene, Text, Values};
 use crate::type_ids::type_of;
 use rodeo_format::js;
+use std::borrow::Cow;
 
 const DATAVIEW_OUTSIDE: &str = js::DATAVIEW_OUTSIDE;
 
@@ -106,11 +107,23 @@ impl<'a> Reader<'a> {
 
     /// A NUL-terminated string from `at` (not past `end`), and the offset after its NUL.
     fn cstring(&self, at: u64, end: u64) -> (String, u64) {
+        let (text, next) = self.cstr(at, end);
+        (text.into_owned(), next)
+    }
+
+    /// `cstring`, borrowed from the file when its bytes are valid UTF-8 (TextDecoder's text for them, unless they
+    /// begin with a byte order mark, which TextDecoder drops): no copy for a name the scene keeps as a `Text`.
+    fn cstr(&self, at: u64, end: u64) -> (Cow<'a, str>, u64) {
+        let b: &'a [u8] = self.b;
         let mut e = at;
-        while e < end && (e as usize >= self.b.len() || self.b[e as usize] != 0) {
+        while e < end && (e as usize >= b.len() || b[e as usize] != 0) {
             e += 1;
         }
-        let text = js::decode_utf8(js::subarray(self.b, at as f64, e as f64));
+        let bytes: &'a [u8] = js::subarray(b, at as f64, e as f64);
+        let text = match std::str::from_utf8(bytes) {
+            Ok(s) if !bytes.starts_with(&[0xef, 0xbb, 0xbf]) => Cow::Borrowed(s),
+            _ => Cow::Owned(js::decode_utf8(bytes)),
+        };
         (text, end.min(e + 1))
     }
 
@@ -218,10 +231,10 @@ impl<'a> Reader<'a> {
         let mut pos = start;
         while let Some(c) = self.child(pos, end)? {
             let e = c.d0 + c.size;
-            let (src, next) = self.cstring(c.d0 + 1, e);
-            let (dst, _) = self.cstring(next, e);
+            let (src, next) = self.cstr(c.d0 + 1, e);
+            let (dst, _) = self.cstr(next, e);
             if !src.is_empty() && !dst.is_empty() {
-                self.scene.connections.push((src, dst));
+                self.scene.connections.push((Text::new(&src), Text::new(&dst)));
             } else {
                 self.scene.count_unread(&format!("connection {} chunk", js::latin1(&c.tag)));
             }
@@ -251,15 +264,13 @@ impl<'a> Reader<'a> {
 
     /// A node group: CREA names it, its attribute chunks set its attributes.
     fn node_group(&mut self, form: &[u8; 4], start: u64, end: u64) -> Result<(), String> {
-        let type_: String = match type_of(form) {
-            Some(t) => t.to_string(),
+        let unknown: String;
+        let type_: &str = match type_of(form) {
+            Some(t) => t,
             None => {
                 let f = js::latin1(form);
-                if matches!(form, b"Maya" | b"HEAD" | b"CONN" | b"CONS" | b"SLCT" | b"FREF" | b"FRDI") {
-                    f
-                } else {
-                    format!("unknown:{f}")
-                }
+                unknown = if matches!(form, b"Maya" | b"HEAD" | b"CONN" | b"CONS" | b"SLCT" | b"FREF" | b"FRDI") { f } else { format!("unknown:{f}") };
+                &unknown
             }
         };
         let mut cur: Option<usize> = None;
@@ -272,12 +283,12 @@ impl<'a> Reader<'a> {
             }
             if &c.tag == b"CREA" {
                 // a flag byte, the node's name, and its parent's name when it has one
-                let (name, next) = self.cstring(c.d0 + 1, c.d0 + c.size);
-                let (parent, _) = self.cstring(next, c.d0 + c.size);
+                let (name, next) = self.cstr(c.d0 + 1, c.d0 + c.size);
+                let (parent, _) = self.cstr(next, c.d0 + c.size);
                 if name.is_empty() {
                     continue;
                 }
-                cur = Some(self.scene.create_node_at(&name, &type_, Some(&parent)));
+                cur = Some(self.scene.create_node_at(&name, type_, Some(&parent)));
                 continue;
             }
             if matches!(&c.tag, b"SLCT" | b"ATTR" | b"FLGS") {
@@ -295,12 +306,12 @@ impl<'a> Reader<'a> {
     /// One attribute chunk: its name, a flag byte, then values of the chunk's type.
     fn attribute(&mut self, node: usize, tag: &[u8; 4], d0: u64, sz: u64) -> Result<(), String> {
         let end = d0 + sz;
-        let (name, next) = self.cstring(d0, end);
+        let (name, next) = self.cstr(d0, end);
         if name.is_empty() {
             return Ok(());
         }
         let values_at = next + 1;
-        let mut values: Vec<MayaValue> = Vec::new();
+        let mut values = Values::new();
         match tag {
             b"DBLE" | b"DBL2" | b"DBL3" | b"CMPD" => {
                 let mut o = values_at;
@@ -318,8 +329,8 @@ impl<'a> Reader<'a> {
                 }
             }
             b"STR " => {
-                let (text, _) = self.cstring(values_at, end);
-                values.push(MayaValue::Str(text));
+                let (text, _) = self.cstr(values_at, end);
+                values.push(MayaValue::Str(Text::new(&text)));
             }
             _ => {
                 self.scene.count_unread(&format!("attribute chunk {}", js::latin1(tag)));

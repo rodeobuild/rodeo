@@ -5,11 +5,11 @@
 
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
+import { isMayaBinary } from "./mayaBinary.ts";
 import { mayaSpec } from "./info.ts";
 import { sceneOfFlat, type FlatScene } from "./mayaFlat.ts";
 import type { MayaScene } from "./mayaScene.ts";
 import { mayaSceneOf as mayaSceneOfTs, parseMaya as parseMayaTs } from "./read.ts";
-import { isMayaBinary } from "./mayaBinary.ts";
 import { wasm } from "./wasm.ts";
 
 export { mayaSpec } from "./info.ts";
@@ -23,22 +23,29 @@ export function parseMaya(bytes: Uint8Array, name: string): MeshFile {
 }
 
 /**
- * The size from which mayaSceneOf reads a Maya ASCII file in maya.wasm (operation 1, the scene sent flat), measured in
- * fresh Node processes on 2026-12-14 (mayaRoute.check.ts, first calls the median of three): from here the module wins
- * the first call and warm calls on every input timed, made-up and public (a 209 KB mesh grid 9.2 ms against 11.5 first,
- * 3.1 against 6.6 warm; 199 KB of scripts 4.1 against 6.8; 2.7 MB of scripts 23 against 50; an 8.8 MB mesh 177 against
- * 293; the largest public sample, 374 KB, 11.7 against 17.1). Below it the module's first call, about 2.5 ms before any
- * work (V8 compiling the code it reaches), loses on files whose text is mostly long scripts (a 100 KB public sample: 3.8
- * against 2.8; 106 KB of made-up scripts 3.5 against 3.3), though warm it wins on every ASCII file from 50 KB. Binary
- * files (.mb) stay in TypeScript at every size: read.ts's chunk walk is light, and the module's scene (a String and an
- * index entry for each name, path and value) is about as slow to build as read.ts's whole reading, before its crossing
- * (20,000 nodes: 37 ms against 33 warm, 61 against 35 first; 1,000 nodes 1.5 against 1.2 warm).
+ * The size from which mayaSceneOf reads an ASCII (.ma) file in maya.wasm (operation 1, the scene sent flat). A start-up
+ * gate: the module's first call costs about 2.5 ms before any work (V8 compiling the code it reaches), and below this
+ * size script-heavy text loses that first call (a 100 KB public sample: 3.8 against 2.8 ms), while warm the module wins
+ * every ASCII file from about 50 KB. Measured in fresh Node processes (mayaRoute.check.ts): a 209 KB mesh grid 9.2 ms
+ * against 11.5 first, 3.1 against 6.6 warm; 199 KB of scripts 4.1 against 6.8; the largest public sample, 374 KB, 11.7
+ * against 17.1.
  */
 export const MODULE_MIN_BYTES = 200_000;
 
-/** Whether mayaSceneOf reads these bytes in the module: a Maya ASCII file of MODULE_MIN_BYTES or more, with the module in use. */
+/**
+ * The same start-up gate for a binary (.mb) file, higher than the ASCII one. Binary scenes are now a flat scene like
+ * ASCII's (scene.rs holds each node's short texts and up to three values inline, so the module makes about one
+ * allocation a node, where it made 23): a binary scene's first call wins from about 140 KB (600 nodes) but by little
+ * there (3.8 against 3.4 ms), and fresh-process medians near 200 KB flipped with the load. At 400 KB (1,700 nodes) the
+ * first call is 5.1 against 7.1 ms, best of three, and warm the module with its glue takes 0.98 of read.ts's time at 1,000
+ * nodes, 0.86 at 3,000 and 0.71 at 20,000 (33.6 against 44 ms warm: the module alone 18.5, its glue 13). Warm at 300
+ * nodes it is level (1.01 times), which is under the 5% rule only just; the gate is set above it.
+ */
+export const MODULE_MIN_BYTES_BINARY = 400_000;
+
+/** Whether mayaSceneOf reads these bytes in the module: an ASCII file of MODULE_MIN_BYTES or more, or a binary one of MODULE_MIN_BYTES_BINARY or more, with the module in use. */
 export function mayaSceneRouted(bytes: Uint8Array): boolean {
-  return wasm.inUse() && bytes.length >= MODULE_MIN_BYTES && !isMayaBinary(bytes);
+  return wasm.inUse() && bytes.length >= (isMayaBinary(bytes) ? MODULE_MIN_BYTES_BINARY : MODULE_MIN_BYTES);
 }
 
 /** The scene a Maya file holds (ASCII or binary), before any geometry is worked out: read in maya.wasm (sent flat, made into the scene by mayaFlat.ts) when mayaSceneRouted, else in TypeScript; the same scene either way. */

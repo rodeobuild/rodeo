@@ -793,7 +793,7 @@ pub fn build_maya_model(scene: &Scene, name: &str) -> Result<Value, String> {
         let Some(geometry) = geometry_of(scene, &links, shape_i, &mut ctx, 0)? else {
             continue;
         };
-        let placements: Vec<String> = if shape.parents.is_empty() { vec![String::new()] } else { shape.parents.clone() };
+        let placements: Vec<String> = if shape.parents.is_empty() { vec![String::new()] } else { shape.parents.iter().map(|p| p.to_string()).collect() };
         let face_sg = face_groups(scene, &links, shape_i, geometry.polygons.len());
         let mut materials: HashMap<usize, Material> = HashMap::new();
         for sg in face_sg.values() {
@@ -803,7 +803,7 @@ pub fn build_maya_model(scene: &Scene, name: &str) -> Result<Value, String> {
         for under in &placements {
             let world = world_of(scene, under, angle, &mut cache, &mut ctx.warnings, 0)?;
             let mirrored = determinant3(&world) < 0.0;
-            let part_name = if under.is_empty() { shape.name.clone() } else { short_name(under).to_string() };
+            let part_name = if under.is_empty() { shape.name.to_string() } else { short_name(under).to_string() };
             let under_node = if under.is_empty() { None } else { scene.find_node(under) };
             let is_hidden = number_attr(shape, "v", 1.0) == 0.0 || under_node.is_some_and(|u| hidden_by(scene, u, 0));
             if is_hidden {
