@@ -6,7 +6,7 @@
 
 use crate::bodies::{box_faces, clean_ring, contour_with_arcs, member_section, sheet_faces, P, V3};
 use crate::building_geom::{arc_points, cross, field, fnum, p3_of, panel_box, pt_of, pt_value, pts_value, truthy, M, P3};
-use crate::building_setup::{arr, entries_get, map_set, nullish, round3, strict_eq, text_row, Setup};
+use crate::building_setup::{arr, entries_get, map_set, nullish, round3, strict_eq, text_row, KeyedMap, Setup};
 use crate::building_slabs::with_classified;
 use crate::building_walls::{body_value, length_row, member_body, placer, section_name, section_outline};
 use rodeo_format::{js, Obj, Value};
@@ -71,10 +71,11 @@ fn member_bodies(setup: &Setup, profiles: &[(Value, Value)], from: V3, to: V3, s
     };
     if strict_eq(section.get("kind"), &Value::Str("profile".to_string())) {
         // the segment's own copy of its profile (the section's parts), else the project's profile of that index
-        let profile: Option<Value> = if !strict_list(section.get("parts"))?.is_empty() {
-            Some(Value::Obj(Obj::new().set("parts", section.get("parts").clone()).0))
+        // borrowed, not copied: only its `parts` is read (the section itself carries them when it has any)
+        let profile: Option<&Value> = if !strict_list(section.get("parts"))?.is_empty() {
+            Some(section)
         } else if !matches!(section.get("profile"), Value::Null) {
-            entries_get(profiles, section.get("profile")).cloned()
+            entries_get(profiles, section.get("profile"))
         } else {
             None
         };
@@ -366,17 +367,17 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
             continue;
         }
         let segs = strict_list(cw.get("segments"))?;
-        let mut segments: Vec<(Value, Value)> = Vec::new();
+        let mut segments = KeyedMap::default();
         for s in segs {
-            map_set(&mut segments, s.get("guid").clone(), s.clone());
+            segments.set(s.get("guid").clone(), s.clone());
         }
         let first_segment = segs.first().cloned().unwrap_or(Value::Undefined);
         let mut frames: Vec<Vec<f64>> = Vec::new();
-        let mut frame_axis: Vec<(Value, Value)> = Vec::new();
+        let mut frame_axis = KeyedMap::default();
         for f in strict_list(cw.get("frames"))? {
-            map_set(&mut frame_axis, f.get("guid").clone(), f.get("axis").clone());
+            frame_axis.set(f.get("guid").clone(), f.get("axis").clone());
             // (f.segment && segments.get(f.segment)) || cw.segments[0]
-            let found = if truthy(f.get("segment")) { entries_get(&segments, f.get("segment")).filter(|s| truthy(s)).cloned() } else { None };
+            let found = if truthy(f.get("segment")) { segments.get(f.get("segment")).filter(|s| truthy(s)).cloned() } else { None };
             let seg = found.unwrap_or_else(|| first_segment.clone());
             if truthy(f.get("section")) && truthy(&seg) {
                 let section = need(f.get("section"))?;
@@ -418,7 +419,7 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
                 let corners: Option<Vec<[f64; 3]>> = if matches!(polygon, Value::Undefined | Value::Null) {
                     let mut ends: Vec<P3> = Vec::new();
                     for g in strict_list(p.get("frames"))? {
-                        if let Some(axis) = entries_get(&frame_axis, g).filter(|a| !matches!(a, Value::Undefined | Value::Null)) {
+                        if let Some(axis) = frame_axis.get(g).filter(|a| !matches!(a, Value::Undefined | Value::Null)) {
                             ends.push(p3_of(axis.get("begin")));
                             ends.push(p3_of(axis.get("end")));
                         }
@@ -428,7 +429,7 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
                     Some(strict_list(polygon)?.iter().map(|q| [field(q, "x"), field(q, "y"), field(q, "z")]).collect())
                 };
                 let seg_guid = arr(p.get("segments")).first().cloned().unwrap_or(Value::Undefined);
-                let seg = entries_get(&segments, &seg_guid).filter(|s| truthy(s)).cloned().unwrap_or_else(|| first_segment.clone());
+                let seg = segments.get(&seg_guid).filter(|s| truthy(s)).cloned().unwrap_or_else(|| first_segment.clone());
                 if let Some(made) = own_panel(setup, own, corners.as_deref(), &seg, &storey)? {
                     objects.push(made);
                     drawn.push(own.get("guid").clone());
@@ -443,7 +444,7 @@ pub(crate) fn curtain_walls_stage(setup: &mut Setup, st: &Value, own_parts: &[(V
             // the frames' axes, their ends (a frame with no axis is none)
             let mut ends: Vec<P3> = Vec::new();
             for g in strict_list(p.get("frames"))? {
-                let axis = entries_get(&frame_axis, g).filter(|a| !matches!(a, Value::Undefined | Value::Null));
+                let axis = frame_axis.get(g).filter(|a| !matches!(a, Value::Undefined | Value::Null));
                 if let Some(axis) = axis {
                     ends.push(p3_of(axis.get("begin")));
                     ends.push(p3_of(axis.get("end")));

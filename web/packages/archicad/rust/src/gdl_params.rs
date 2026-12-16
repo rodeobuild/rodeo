@@ -78,13 +78,14 @@ pub fn read_gdl_params_at(d: &[u8], b: i64, layout: Layout) -> R<Value> {
         return Err("parameter records run past the object".to_string());
     }
     let s = layout.at;
-    let mut out = Vec::new();
+    let mut out = Vec::with_capacity(n as usize);
     for k in 0..n {
         let r = b + 16 + 72 * k;
         let code = u16(d, r + s);
         let is_array = byte(d, r + 2 + s) != 0;
         let flags = byte(d, r + 3 + s);
-        let mut name = String::new();
+        // a name is at most 0x20 bytes: one buffer, moved into the value
+        let mut name = String::with_capacity(0x20);
         let mut i = r + 0x18 + s;
         while i < r + 0x38 + s && byte(d, i) != 0 {
             name.push(byte(d, i) as u8 as char);
@@ -135,7 +136,14 @@ pub fn read_gdl_params_at(d: &[u8], b: i64, layout: Layout) -> R<Value> {
                 }
             };
             out.push(Value::from(
-                Obj::new().set("name", name.as_str()).set("type", type_name).set("code", code as f64).set("value", value).set("dims", Value::Arr(vec![Value::Num(d1 as f64), Value::Num(d2 as f64)])).set("flags", flags as f64),
+                Obj(vec![
+                    ("name".into(), Value::Str(name)),
+                    ("type".into(), Value::Str(type_name.to_string())),
+                    ("code".into(), Value::Num(code as f64)),
+                    ("value".into(), value),
+                    ("dims".into(), Value::Arr(vec![Value::Num(d1 as f64), Value::Num(d2 as f64)])),
+                    ("flags".into(), Value::Num(flags as f64)),
+                ]),
             ));
             continue;
         }
@@ -164,7 +172,7 @@ pub fn read_gdl_params_at(d: &[u8], b: i64, layout: Layout) -> R<Value> {
             }
             v
         };
-        let base = Obj::new().set("name", name.as_str()).set("type", type_name).set("code", code as f64).set("value", value).set("dims", Value::Null).set("flags", flags as f64);
+        let base = Obj(Vec::with_capacity(7)).set("name", Value::Str(name)).set("type", type_name).set("code", code as f64).set("value", value).set("dims", Value::Null).set("flags", flags as f64);
         out.push(Value::from(match text {
             Some(t) => base.set("text", text_value(&t)),
             None => base,

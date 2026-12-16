@@ -20,6 +20,7 @@ use crate::building_geom::{fnum, pt_of, truthy};
 use crate::jsx;
 use crate::line_types;
 use rodeo_format::{js, Obj, Value};
+use std::collections::HashMap;
 
 /// building.ts's M (millimetres in a metre) and MILS (paper millimetres to mils).
 const M: f64 = 1000.0;
@@ -88,6 +89,82 @@ pub(crate) fn key_eq(a: &Value, b: &Value) -> bool {
 /// The entries of a Map as the crate keeps them: `map.get(k)`, or None when it has no such key.
 pub(crate) fn entries_get<'a>(entries: &'a [(Value, Value)], k: &Value) -> Option<&'a Value> {
     entries.iter().find(|(key, _)| key_eq(key, k)).map(|(_, v)| v)
+}
+
+/// A hash index over a Map's entries: the position of each string or number key (the first, as entries_get finds it). The
+/// entries an index is built over are the Map the setup holds, which never change, so the index answers what the scan would.
+#[derive(Default)]
+pub(crate) struct KeyIndex(HashMap<IdxKey, usize>);
+
+#[derive(Hash, PartialEq, Eq)]
+enum IdxKey {
+    Str(String),
+    /// the bits of a number, with -0 as 0 and every NaN as one NaN (key_eq's equality)
+    Num(u64),
+}
+
+fn idx_key(v: &Value) -> Option<IdxKey> {
+    match v {
+        Value::Str(s) => Some(IdxKey::Str(s.clone())),
+        Value::Num(x) => Some(IdxKey::Num(if x.is_nan() {
+            f64::NAN.to_bits()
+        } else if *x == 0.0 {
+            0
+        } else {
+            x.to_bits()
+        })),
+        _ => None,
+    }
+}
+
+impl KeyIndex {
+    pub(crate) fn of(entries: &[(Value, Value)]) -> KeyIndex {
+        let mut m = HashMap::with_capacity(entries.len());
+        for (i, (k, _)) in entries.iter().enumerate() {
+            if let Some(key) = idx_key(k) {
+                m.entry(key).or_insert(i);
+            }
+        }
+        KeyIndex(m)
+    }
+}
+
+/// A Map built by `set` (map.set's semantics: a key keeps its first place and takes the last value) with its string and
+/// number keys indexed, so a build and its lookups are not a scan each.
+#[derive(Default)]
+pub(crate) struct KeyedMap {
+    pub(crate) entries: Vec<(Value, Value)>,
+    index: KeyIndex,
+}
+
+impl KeyedMap {
+    pub(crate) fn set(&mut self, k: Value, v: Value) {
+        let found = match idx_key(&k) {
+            Some(key) => self.index.0.get(&key).copied(),
+            None => self.entries.iter().position(|(kk, _)| key_eq(kk, &k)),
+        };
+        match found {
+            Some(i) => self.entries[i].1 = v,
+            None => {
+                if let Some(key) = idx_key(&k) {
+                    self.index.0.insert(key, self.entries.len());
+                }
+                self.entries.push((k, v));
+            }
+        }
+    }
+
+    pub(crate) fn get(&self, k: &Value) -> Option<&Value> {
+        entries_get_at(&self.entries, &self.index, k)
+    }
+}
+
+/// entries_get through the index built over the same entries (a key of another kind is scanned, as entries_get does).
+pub(crate) fn entries_get_at<'a>(entries: &'a [(Value, Value)], index: &KeyIndex, k: &Value) -> Option<&'a Value> {
+    match idx_key(k) {
+        Some(key) => index.0.get(&key).map(|&i| &entries[i].1),
+        None => entries_get(entries, k),
+    }
 }
 
 /// `map.set(k, v)` on a Map kept as its entries: an existing key keeps its place and takes the new value.
@@ -224,6 +301,32 @@ pub struct Setup {
     /// the read's classifications and properties (or undefined when the read has none)
     classes: Value,
     stored: Value,
+    /// the hash indexes over the classes' and the properties' Maps (classified's lookups by guid)
+    class_index: ClassIndex,
+}
+
+/// The indexes classified looks up: the classes' elements and items, the properties' values and definitions.
+#[derive(Default)]
+struct ClassIndex {
+    elements: KeyIndex,
+    items: KeyIndex,
+    values: KeyIndex,
+    definitions: KeyIndex,
+}
+
+impl ClassIndex {
+    fn of(classes: &Value, stored: &Value) -> ClassIndex {
+        let of = |v: &Value| match v {
+            Value::Map(e) => KeyIndex::of(e),
+            _ => KeyIndex::default(),
+        };
+        ClassIndex {
+            elements: of(classes.get("elements")),
+            items: of(classes.get("items")),
+            values: of(stored.get("values")),
+            definitions: of(stored.get("definitions")),
+        }
+    }
 }
 
 impl Setup {
@@ -308,6 +411,7 @@ impl Setup {
             approximated: Vec::new(),
             line_counts: LineCounts::default(),
             symbol_left: SYMBOL_PIECE_BUDGET,
+            class_index: ClassIndex::of(input.get("classifications"), input.get("properties")),
             classes: input.get("classifications").clone(),
             stored: input.get("properties").clone(),
         })
@@ -622,9 +726,9 @@ impl Setup {
         let classes = &self.classes;
         if !nullish(classes) {
             let elements = map_entries(classes.get("elements"))?;
-            let key = entries_get(elements, guid).cloned().unwrap_or(Value::Str(String::new()));
+            let key = entries_get_at(elements, &self.class_index.elements, guid).cloned().unwrap_or(Value::Str(String::new()));
             let items = map_entries(classes.get("items"))?;
-            if let Some(item) = entries_get(items, &key).filter(|i| truthy(i)) {
+            if let Some(item) = entries_get_at(items, &self.class_index.items, &key).filter(|i| truthy(i)) {
                 let systems = classes.get("systems").as_arr().ok_or_else(|| rodeo_format::wasm::to_typescript("classification systems that are not a list"))?;
                 let system = systems.iter().find(|x| strict_eq(x.get("guid"), item.get("system")));
                 let mut rows = vec![text_row("Item", item.get("name").clone())];
@@ -636,14 +740,14 @@ impl Setup {
         }
         if !nullish(&self.stored) {
             let values = map_entries(self.stored.get("values"))?;
-            let list = match entries_get(values, guid) {
+            let list = match entries_get_at(values, &self.class_index.values, guid) {
                 None => &[][..],
                 Some(v) => v.as_arr().ok_or_else(|| rodeo_format::wasm::to_typescript("property values that are not a list"))?,
             };
             let definitions = map_entries(self.stored.get("definitions"))?;
             let mut rows = Vec::new();
             for v in list {
-                let def = entries_get(definitions, v.get("definition")).filter(|d| truthy(d));
+                let def = entries_get_at(definitions, &self.class_index.definitions, v.get("definition")).filter(|d| truthy(d));
                 let Some(def) = def else { continue };
                 if truthy(def.get("expression")) {
                     continue;
