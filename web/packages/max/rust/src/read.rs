@@ -14,6 +14,7 @@ use crate::chunks::{
     utf16_units, Chunk,
 };
 use crate::controllers::{identity_mat, key_zero_ref, mul, object_offset, Mat, Reader};
+use crate::flat::Faces;
 use crate::primitives::{
     extrude_curves, lift_of, primitive_mesh, primitive_name, primitive_parameters, Curve, Tri, MODIFIER_SUPER,
 };
@@ -783,18 +784,20 @@ fn place(w: &Mat, p: [f64; 3]) -> [f64; 3] {
     ]
 }
 
-fn face_of(w: &Mat, t: &Tri) -> Vec<f64> {
+/// One triangle's nine numbers, its corners placed by `w`, added to a part's flat faces.
+fn push_face(out: &mut Faces, w: &Mat, t: &Tri) {
     let a = place(w, [t[0], t[1], t[2]]);
     let b = place(w, [t[3], t[4], t[5]]);
     let c = place(w, [t[6], t[7], t[8]]);
-    vec![a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]
+    out.push(&[a[0], a[1], a[2], b[0], b[1], b[2], c[0], c[1], c[2]]);
 }
 
-/// A MeshFile's part: its name, its faces and its colour when it has one.
-fn part_value(name: Value, faces: Vec<Vec<f64>>, color: Option<[f64; 3]>) -> Value {
+/// A MeshFile's part: its name, its faces (flat: xyz and starts) and its colour when it has one.
+fn part_value(name: Value, faces: Faces, color: Option<[f64; 3]>) -> Value {
     Obj::new()
         .set("name", name)
-        .set("faces", Value::from(faces))
+        .set("xyz", Value::F64s(faces.xyz))
+        .set("starts", Value::U32s(faces.starts))
         .set_opt("color", color.map(color_value))
         .into()
 }
@@ -949,7 +952,10 @@ pub fn read_max(bytes: &[u8], name: &str) -> Result<Value, String> {
                 let solid: Vec<Curve> = curves.iter().filter(|c| c.points.len() >= 6).cloned().collect();
                 let tris = extrude_curves(&solid, l.height, l.cap_start, l.cap_end);
                 if !tris.is_empty() {
-                    let faces: Vec<Vec<f64>> = tris.iter().map(|t| face_of(&w, t)).collect();
+                    let mut faces = Faces::new();
+                    for t in &tris {
+                        push_face(&mut faces, &w, t);
+                    }
                     let diffuse = n.material.and_then(|m| standard_diffuse(&scene, m));
                     let color = match diffuse {
                         Some(Diffuse::Colour(c)) => Some(c),
@@ -998,7 +1004,10 @@ pub fn read_max(bytes: &[u8], name: &str) -> Result<Value, String> {
         };
         // BlenderMax: the object's vertices go through its object offset, then the node's world matrix
         let w = mul(&world_of(&nodes, &index_of, name, n.index, &mut Vec::new())?, &n.pivot);
-        let faces: Vec<Vec<f64>> = tris.iter().map(|t| face_of(&w, t)).collect();
+        let mut faces = Faces::new();
+        for t in &tris {
+            push_face(&mut faces, &w, t);
+        }
         let diffuse = n.material.and_then(|m| standard_diffuse(&scene, m));
         let color = match diffuse {
             Some(Diffuse::Legacy) => {
