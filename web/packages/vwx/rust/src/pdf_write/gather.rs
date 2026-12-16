@@ -394,7 +394,7 @@ fn style_of(v: &Value) -> Style {
     Style { pen: write_draw::opt_s(v.get("pen")), fill_fore: write_draw::opt_s(v.get("fillFore")), fill_back: write_draw::opt_s(v.get("fillBack")) }
 }
 
-fn clip_of(v: &Value) -> R<Option<Clip>> {
+pub(crate) fn clip_of(v: &Value) -> R<Option<Clip>> {
     if is_nullish(v) {
         return Ok(None);
     }

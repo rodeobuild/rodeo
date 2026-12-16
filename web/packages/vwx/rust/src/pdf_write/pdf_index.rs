@@ -32,11 +32,39 @@
 //!
 //! Strings are interned once per index (Strings), so an object holds u32 numbers where the Value held a String.
 
+use rodeo_format::Value;
+
 use crate::attrs::Pen;
 use crate::fast_map::FxHashMap;
 use crate::types::{Affine, DropShadow, FillMapping, LineMarkers, Shape};
 
+use super::gather::{clip_of, class_list, num, str_of};
 use super::write_draw::Clip;
+
+type R<T> = Result<T, String>;
+
+fn truthy_v(v: &Value) -> bool {
+    crate::types::truthy(v)
+}
+
+fn nullish(v: &Value) -> bool {
+    matches!(v, Value::Undefined | Value::Null)
+}
+
+/// The Pen record as attrs.rs writes it (Pen::to_value's keys).
+fn pen_of(v: &Value) -> Pen {
+    Pen {
+        line_style: num(v.get("lineStyle")),
+        line_weight: num(v.get("lineWeight")),
+        fill_pattern: num(v.get("fillPattern")),
+        fill_fore: num(v.get("fillFore")),
+        fill_back: num(v.get("fillBack")),
+        pen_fore: num(v.get("penFore")),
+        pen_back: num(v.get("penBack")),
+        fill_opacity: num(v.get("fillOpacity")),
+        pen_opacity: num(v.get("penOpacity")),
+    }
+}
 
 /// One index's strings, each kept once: an object refers to a string by its number here.
 #[derive(Default, Debug)]
@@ -92,3 +120,45 @@ pub struct PdfIndex {
     pub strs: Strings,
     pub layers: Vec<Result<Vec<PdfObj>, String>>,
 }
+
+impl PdfObj {
+    /// The fields of one object of the Value index, read as gather.rs reads them (the same tests: a field that is nullish
+    /// is absent, a shape or markers that are not truthy are absent). A hand-over marker is read too, with its flag set.
+    pub fn from_value(v: &Value, strs: &mut Strings) -> R<PdfObj> {
+        let id = strs.intern(str_of(v.get("id")).unwrap_or(""));
+        let kind = strs.intern(str_of(v.get("kind")).unwrap_or(""));
+        let parent = str_of(v.get("parentId")).map(|p| strs.intern(p));
+        let class_name = strs.intern(str_of(v.get("className")).unwrap_or(""));
+        let name = str_of(v.get("name")).filter(|s| !s.is_empty()).map(|s| strs.intern(s));
+        let shape = if truthy_v(v.get("shape")) { Some(Shape::from_value(v.get("shape"))) } else { None };
+        let attrs = if nullish(v.get("attrs")) { None } else { Some(pen_of(v.get("attrs"))) };
+        let markers = if truthy_v(v.get("markers")) { Some(LineMarkers::from_value(v.get("markers"))) } else { None };
+        let shadow = if nullish(v.get("shadow")) { None } else { Some(DropShadow::from_value(v.get("shadow"))) };
+        let fill_map = if truthy_v(v.get("fillMap")) { Some(FillMapping::from_value(v.get("fillMap"))) } else { None };
+        let pattern_scale = if nullish(v.get("patternScale")) { None } else { Some(num(v.get("patternScale"))) };
+        let plan_lines = v.get("planLines").nums();
+        let plan_place = if nullish(v.get("planPlace")) { None } else { Some(Affine::from_value(v.get("planPlace"))) };
+        let clip = clip_of(v.get("clip"))?;
+        Ok(PdfObj {
+            id,
+            kind,
+            parent,
+            class_index: num(v.get("classIndex")),
+            class_name,
+            name,
+            shape,
+            attrs,
+            wireframe: truthy_v(v.get("wireframe")),
+            markers,
+            shadow,
+            fill_map,
+            pattern_scale,
+            plan_lines,
+            plan_place,
+            clip,
+            in_classes: class_list(v.get("inClasses")),
+            hand_over: truthy_v(v.get("handOver")),
+        })
+    }
+}
+
