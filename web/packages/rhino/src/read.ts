@@ -27,7 +27,7 @@ import type {
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
-import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceCount, flatFaces, flatUvs, facesOf, uvsOfPart } from "@rodeo.build/format";
+import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceAt, faceCount, FacesBuilder, flatFaces, flatUvs, uvsOfPart } from "@rodeo.build/format";
 import { type MeshFile, type MeshPage, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { BrepBody } from "@rodeo.build/brep";
 import { rhinoBody } from "./rhinoBrep.ts";
@@ -1406,16 +1406,19 @@ function fillUnmeshed(s: Scan, u: Unmeshed, mesher: BrepMesher | undefined): voi
   const { uvw, projection } = item.look;
   const uvs: number[][] | null = part.texture !== undefined && uvw && projection ? [] : null;
   if (tris) {
-    // the part's faces and places as lists while they grow, then flat again (the same numbers, in the same order)
-    const faces = facesOf(part);
+    // the part's faces as they are, then the mesher's triangles after them, built flat (the same numbers, in the same order);
+    // the places are still a list a triangle, as projectedUvs makes them
+    const faces = new FacesBuilder();
+    for (let f = 0; f < faceCount(part); f++) faces.add(faceAt(part, f));
     const partUvs = uvsOfPart(part);
     for (let i = 0; i + 8 < tris.length; i += 9) {
       const corners = [[tris[i]!, tris[i + 1]!, tris[i + 2]!], [tris[i + 3]!, tris[i + 4]!, tris[i + 5]!], [tris[i + 6]!, tris[i + 7]!, tris[i + 8]!]];
       if (item.mirror) corners.reverse();
-      faces.push(corners.flat());
+      faces.face();
+      for (const c of corners) faces.corner(c[0]!, c[1]!, c[2]!);
       uvs?.push(projectedUvs(corners, projection === "wcsBox", uvw!));
     }
-    Object.assign(part, flatFaces(faces));
+    Object.assign(part, faces.done());
     if (part.texture !== undefined) {
       if (uvs && part.uvs) {
         const placed = flatUvs([...(partUvs ?? []), ...uvs], part.starts);
