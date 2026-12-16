@@ -10,30 +10,49 @@ use rodeo_format::{Key, Value};
 /// Every body in `v`, flattened (see the module comment). Values are moved, not copied, apart from the bodies' numbers.
 pub fn bodies(v: Value) -> Value {
     match v {
-        Value::Obj(pairs) => {
-            let mut out: Vec<(Key, Value)> = Vec::with_capacity(pairs.len() + 1);
-            for (k, val) in pairs {
-                if k.as_str() == "faces" && is_faces(&val) {
-                    let (xyz, starts) = flat_faces(val);
-                    out.push(("xyz".into(), xyz));
-                    out.push(("starts".into(), starts));
-                } else {
-                    out.push((k, bodies(val)));
-                }
+        Value::Obj(mut pairs) => {
+            // an object's own faces are flattened in its place; any other value is walked where it stands, so no list is copied
+            if let Some(i) = pairs.iter().position(|(k, val)| k.as_str() == "faces" && is_faces(val)) {
+                let (xyz, starts) = flat_faces(std::mem::replace(&mut pairs[i].1, Value::Undefined));
+                let flat: [(Key, Value); 2] = [("xyz".into(), xyz), ("starts".into(), starts)];
+                pairs.splice(i..i + 1, flat);
             }
-            Value::Obj(out)
+            for (_, val) in pairs.iter_mut() {
+                *val = bodies(std::mem::replace(val, Value::Undefined));
+            }
+            Value::Obj(pairs)
         }
-        Value::Arr(items) => Value::Arr(items.into_iter().map(bodies).collect()),
-        Value::Map(pairs) => Value::Map(pairs.into_iter().map(|(k, val)| (k, bodies(val))).collect()),
+        Value::Arr(mut items) => {
+            for item in items.iter_mut() {
+                *item = bodies(std::mem::replace(item, Value::Undefined));
+            }
+            Value::Arr(items)
+        }
+        Value::Map(mut pairs) => {
+            for (_, val) in pairs.iter_mut() {
+                *val = bodies(std::mem::replace(val, Value::Undefined));
+            }
+            Value::Map(pairs)
+        }
         other => other,
     }
 }
 
 /// Whether a `faces` value is a face list of number lists (a body's faces, one list of corners a face). A GDL part's faces are
-/// objects (`{ material, pts }`, the TypeScript's own intermediate) and stay as they are; an empty list is left as it is too.
+/// objects (`{ material, pts }`) and a railing's are lists of points (`faces: number[][][]`): the TypeScript's own
+/// intermediates, which stay as they are. An empty list is left as it is too.
 fn is_faces(v: &Value) -> bool {
     match v {
-        Value::Arr(items) => !items.is_empty() && items.iter().all(|f| matches!(f, Value::Nums(_) | Value::F64s(_) | Value::Arr(_))),
+        Value::Arr(items) => !items.is_empty() && items.iter().all(is_face),
+        _ => false,
+    }
+}
+
+/// One face: a packed number list, or an array of numbers.
+fn is_face(f: &Value) -> bool {
+    match f {
+        Value::Nums(_) | Value::F64s(_) => true,
+        Value::Arr(corners) => corners.iter().all(|c| matches!(c, Value::Num(_))),
         _ => false,
     }
 }
@@ -45,6 +64,8 @@ fn flat_faces(faces: Value) -> (Value, Value) {
         _ => Vec::new(),
     };
     let mut starts: Vec<u32> = Vec::with_capacity(items.len() + 1);
+    // grown as the faces are taken apart (not sized up front: a run allocated whole beside the faces raised the peak, 264 to
+    // 280 MB against 255 on Pavilion_Final.pla, measured 2026-12-16)
     let mut xyz: Vec<f64> = Vec::new();
     for face in items {
         starts.push(xyz.len() as u32);

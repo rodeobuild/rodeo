@@ -191,10 +191,21 @@ pub fn with_faces(b: &Value, faces: Vec<Value>) -> Value {
         Value::Obj(kv) => kv.clone(),
         _ => Vec::new(),
     };
-    let faces = Value::Arr(faces);
+    // a body with no faces is written flat here (xyz and starts, as flat.rs gives it): flat.rs leaves an empty `faces` list
+    // alone, since a GDL part's empty faces are the TypeScript's own intermediate
+    let new: Vec<(rodeo_format::Key, Value)> = if faces.is_empty() {
+        vec![("xyz".into(), Value::F64s(Vec::new())), ("starts".into(), Value::U32s(vec![0]))]
+    } else {
+        vec![("faces".into(), Value::Arr(faces))]
+    };
     match pairs.iter().position(|(k, _)| k.as_str() == "faces") {
-        Some(i) => pairs[i].1 = faces,
-        None => pairs.push(("faces".into(), faces)),
+        Some(i) => {
+            pairs.remove(i);
+            for (j, p) in new.into_iter().enumerate() {
+                pairs.insert(i + j, p);
+            }
+        }
+        None => pairs.extend(new),
     }
     Value::Obj(pairs)
 }
