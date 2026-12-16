@@ -566,9 +566,20 @@ Code: `web/packages/archicad/src/properties.ts` (definitions, groups, values; `p
    operation 465 finishes the run with `imageFills` and `textureImages` (held 0). A 464 that takes no pictures lets a waiting run go.
    Pictures are in the public samples only in ac28jp.pla (160 pictures, 35 textured materials; the check lists them each run).
    Memory (Node, `archicadMemory.check.ts`-style probe, one process a file, the module's memory.buffer after each call): ac28jp
-   968 MiB after 464 and 999 MiB after 465; ger30 739 MiB and aut30 560 MiB (no pictures). The waiting run holds the gathered
-   classes (the library's content among them, which the walls' door and window parts read after the wait), so dropping the
-   library cannot cut ac28jp's peak; the peak stays and ROUTE_MAX_BYTES stays at 240 MB.
+   968 MiB after 464 and 968 MiB after 465 (999 before the cut below: finish_pictures moves the decoded pictures into its input
+   instead of cloning them, bit-identical, the digest equal); ger30 739 MiB and aut30 560 MiB (no pictures). The waiting run holds
+   the gathered classes (the library's content among them, 242 MB of the 464 MB gathered, which the walls' door and window parts
+   read after the wait), so dropping the library cannot cut ac28jp's peak; ROUTE_MAX_BYTES stays at 240 MB.
+   Live at the peak (2026-12-16, opt-archicad-mem): a native build of the crate with a counting allocator and stage marks (not
+   committed), driven as the host drives it: encode, parse, call 464, decode the pictures with the Node probe's stub, call 465,
+   encode. Decimal MB of live bytes. ac28jp: the gather peaks at 988 (the file 301, the gathered 464 at the end, and one group
+   expanded to 223 at file offset 89 MB, while the gathered were nearly complete); the file is dropped after it (live 464); the
+   465's objects stages peak at 1,073 (1,154 before the cut): the library and arch reads add about 60, doors and windows about 70,
+   the placed parts about 180, and drafting the rest. ger30: the gather peaks at 551 and the objects stages at 848 (its buffer is
+   739 MiB, so the native counts run about 9% above the buffer on the objects stages). The gather's peak is structural: `expand_group`
+   holds a whole compressed group in memory at once, so ac28jp's 968 MiB needs a gather that expands groups in pieces (parsing
+   allocations across the piece boundaries) before it can reach 850 MiB. Digests equal before and after the cut: op 464's answer
+   0203f7d97657840e and op 465's 6db580654a7f4d70 (65,450,419 bytes; FNV-1a 64 of the encoded answers).
    Chromium, editor's worker (2026-12-16, scratch trees at the tip: A the module at a 320 MB cap, B the module at 1 byte, three
    fresh pages a side, a dev server each; path from the step log: percentage steps only on the TypeScript side): ac28jp routed
    5,475 ms against 6,364 first import, 4,938 against 6,415 warm (pictures on); ger30 2,562 against 2,749 first, 2,580 against

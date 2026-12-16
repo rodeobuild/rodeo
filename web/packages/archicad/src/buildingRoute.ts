@@ -17,9 +17,11 @@
 //   routed 2,562 against 2,749 first import and 2,580 against 2,675 warm (it has no pictures; its module memory is 739 MB).
 //   aut30 has no pictures either (560 MB): 1,662 against 1,904 first and 1,605 against 1,933 warm.
 //   ac28jp.pla (287 MB) is past the cap. In that Chromium run it wins too (5,475 against 6,364 first, 4,938 against 6,415 warm,
-//   with its pictures), but its module memory is 999 MiB after the picture finish (968 after op 464; Node, the memory probe), past
-//   the 900 MB this route is kept under: the library's content is read by the walls' door and window parts after the wait, so it
-//   cannot be dropped to cut that. Next 18 in docs/formats/pln.md.
+//   with its pictures), but its module memory is 968 MiB after the picture finish (968 after op 464 too; Node, the memory probe),
+//   past the 900 MB this route is kept under. The peak is the gather (the file, the gathered objects and one compressed group's
+//   expansion, 301 + 464 + 223 MB live): only a gather that expands groups in pieces would lower it. The library's content (242 MB
+//   of the gathered) is read by the walls' door and window parts after the wait, so dropping it cannot cut the peak either.
+//   Next 18 in docs/formats/pln.md.
 //   The whole file is also held in memory to be sent, which the ranged read (readArchicad) never does.
 // - a file whose packed library holds a picture an image fill or a surface's texture shows, when the program decodes pictures
 //   (`pictures`: the editor's canvas, archicadPictures.ts), takes two calls on one run, as rvt's revitBuilding does with its IFC
