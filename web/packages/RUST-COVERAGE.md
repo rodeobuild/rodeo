@@ -497,6 +497,21 @@ walkObject 19.54 s to 7.01 s, 966 emitOne 0.57 s to 0.27 s (2,740 calls). Ops 96
 call as 965 now, and none of them does work that the memo could hold, so the rest is not profiled here. Model3d's first
 build (op 940) is routed behind its gate as before.
 
+Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
+whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
+per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held
+part is set on Geo (walk_textured_uvs, texmap dict_for_walk). Made-up 20,000 extrusions, vwxModel3dRoute.check.ts, best of
+5 warm and best of 3 first calls, load 8 to 8.4: first call module 236.2 ms against the TypeScript's 207.9 before, 202.5
+against 207.9 after (warm: module 159.3 against TypeScript 262.3 before, 124.4 against 269.5 after: the module wins warm by 2.2 times). Native
+(a scratch harness on the same 100,124 records, op 941 warm): 116 ms before, 78 ms after. The answer's decode in
+JavaScript (about 30 ms of 941's warm time) and a fresh instance's first call (about 60 ms more than warm, Liftoff) are
+not changed.
+
+Marionette (vwxMarionetteRoute.check.ts, 128 reads, 2026-12-16): base 674d0859 181 s, tip 175 s, both pass. The time is
+the check's own method, not the route: each read's first calls run in 9 fresh node processes (3 sides, 3 repeats, about
+150 ms each with the bundle), which is about 1,150 processes. The warm module reads are 0.006 to 4.8 ms, so nothing in
+Rust or the crossing is slow here; the check is large by design and is left as it is.
+
 "Ops naming it" lists the op numbers whose op-list comment in rust/src names the function. vwx's crate lists its ops
 that way (lib.rs, model_probe.rs, model_index.rs, model_viewports.rs and the others). A Model method marked
 "TypeScript only" here is usually a short method over structures the Model built at open. Its work is in helpers with
