@@ -461,11 +461,24 @@ fn bump(kinds: &mut Vec<(String, usize)>, kind: &str, n: usize) {
     }
 }
 
-/// A MeshPart: its name, faces, group, tag and extras.ifc.psets.
+/// A MeshPart: its name, its faces flat (xyz, and starts: each face's first corner's index, last the length), group, tag and extras.ifc.psets.
 fn part(name: &str, faces: Vec<Vec<f64>>, group: &str, tag: &str, psets: Obj) -> Value {
-    let faces_v = Value::Arr(faces.into_iter().map(Value::Nums).collect());
+    let mut xyz: Vec<f64> = Vec::with_capacity(faces.len() * 9);
+    let mut starts: Vec<u32> = Vec::with_capacity(faces.len() + 1);
+    for (k, f) in faces.iter().enumerate() {
+        starts.push((9 * k) as u32);
+        xyz.extend_from_slice(f);
+    }
+    starts.push(xyz.len() as u32);
     let ifc = Obj::new().set("psets", psets);
-    Obj::new().set("name", name).set("faces", faces_v).set("group", group).set("tag", tag).set("extras", Obj::new().set("ifc", ifc)).into()
+    Obj::new()
+        .set("name", name)
+        .set("xyz", Value::F64s(xyz))
+        .set("starts", Value::U32s(starts))
+        .set("group", group)
+        .set("tag", tag)
+        .set("extras", Obj::new().set("ifc", ifc))
+        .into()
 }
 
 /// Reads a gbXML file's text into a MeshFile: parts for the surfaces and openings, in the file's length unit (z up).
