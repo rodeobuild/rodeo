@@ -46,7 +46,7 @@ This repository is public. Never name, quote or describe a private sample file, 
 <!-- index:start -->
 Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit it by hand.
 
-84 pages, 4565 parts: 692 ✅, 2811 🟡, 409 🟠, 653 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
+84 pages, 4566 parts: 692 ✅, 2812 🟡, 409 🟠, 653 ⬜. **Done** is the share of a format's parts that are ✅; **Read** counts 🟡 too.
 
 ### Programs' own files
 
@@ -131,7 +131,7 @@ Written by `node web/scripts/format-ledger.ts write` from the pages; don't edit 
 
 | Format | Parts | ✅ | 🟡 | 🟠 | ⬜ | Done | Read | Swept | Next |
 |---|--:|--:|--:|--:|--:|--:|--:|---|---|
-| [PDF (.pdf)](pdf.md) | 135 | 10 | 110 | 2 | 13 | 7% | 89% | 2026-12-08 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
+| [PDF (.pdf)](pdf.md) | 136 | 10 | 111 | 2 | 13 | 7% | 89% | 2026-12-08 | Caps, joins and mitre limits: apply them once Rodeo's lines have a field for them (the page already notes the… |
 | [Photoshop (.psd, .psb)](psd.md) | 68 | 9 | 44 | 13 | 2 | 13% | 78% | 2026-12-07 | Apply the adjustment settings that are read (`brit`, `blnc`) on import instead of skipping them; read `levl`,… |
 | [Windows metafile (.emf, .wmf)](emf.md) | 58 | 0 | 51 | 3 | 4 | 0% | 88% | 2026-12-08 | The middle and innermost metafiles of lo-TestEmfPlusDrawImagePointsWithMetafile: the middle one's comment at… |
 | [SVG (.svg)](svg.md) | 48 | 2 | 38 | 0 | 8 | 4% | 83% | 2026-12-07 | The CSS `clip` property on an image or nested svg (`masking_clip/simple-case`): not applied, as resvg and rsv… |
