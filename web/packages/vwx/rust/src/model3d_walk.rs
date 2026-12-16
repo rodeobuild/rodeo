@@ -28,6 +28,7 @@
 //! has no state of its own for either, so the caller passes the values the TypeScript would read.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
@@ -271,7 +272,7 @@ fn has_component_solids(r: &SRec) -> bool {
 /// The walk's resources, as walkResources gives them: the fills, the textures with an image (with their sizes and masks)
 /// and the shades, each by name index. The objects walked in a sub-walk (objectTriangles, mappingBox) get none.
 #[derive(Default)]
-struct Resources {
+pub struct Resources {
     fills: HashMap<u32, Fill>,
     tex_map: HashMap<u32, Texture>,
     shades: HashMap<u32, Shade>,
@@ -341,8 +342,8 @@ pub struct KeptObj {
 /// A context set aside while a sub-walk runs (objectTriangles and mappingBox, which start from a context of their own).
 struct Saved<'a> {
     st: St,
-    placements: Option<HashMap<usize, f64>>,
-    res: Resources,
+    placements: Option<Rc<HashMap<usize, f64>>>,
+    res: Rc<Resources>,
     textures: Vec<Res>,
     texture: f64,
     look: Option<SRec<'a>>,
@@ -432,9 +433,10 @@ pub struct Walk<'w, 'a, 'l> {
     doc: &'w Doc<'a, 'l>,
     /// each record's node in the forest, by record index
     by_idx: Vec<Option<&'w SRec<'a>>>,
-    res: Resources,
+    /// shared with the Doc's memo (resources_in) for the probes that walk a held drawing: a Walk never copies them
+    res: Rc<Resources>,
     tc: TCtx<'a>,
-    placements: Option<HashMap<usize, f64>>,
+    placements: Option<Rc<HashMap<usize, f64>>>,
     st: St,
     memo: WalkMemo,
     /// the caller's Parasolid answers by body (None for a probe, which hands an uncovered body over)
@@ -502,6 +504,26 @@ fn placements_memo<'d>(doc: &'d Doc<'_, '_>) -> &'d R<Vec<(usize, f64)>> {
     })
 }
 
+/// The placements as a map by record, built once per Doc from placements_memo (or the error it gave): a probe that takes
+/// them shares this map rather than building one per call.
+fn placements_map(doc: &Doc) -> R<Rc<HashMap<usize, f64>>> {
+    let p = placements_memo(doc).as_ref().map_err(|e| e.clone())?;
+    Ok(doc.memo.walk_placements.get_or_init(|| Rc::new(p.iter().copied().collect())).clone())
+}
+
+/// walk_resources of the Doc with Resources::of's textures, built once per Doc: a probe takes them shared, with the
+/// textures' list copied (a few entries per drawing), so no record is read again per call.
+fn resources_in(doc: &Doc) -> R<(Rc<Resources>, Vec<Res>)> {
+    let memo = doc.memo.walk_res.get_or_init(|| walk_resources(doc).map(|w| {
+        let (res, textures) = Resources::of(w);
+        (Rc::new(res), textures)
+    }));
+    match memo {
+        Ok((res, textures)) => Ok((res.clone(), textures.clone())),
+        Err(e) => Err(e.clone()),
+    }
+}
+
 /// Runs `f` on the held drawing's Doc (kept with the drawing, held_doc.rs's with_cached_doc) and its placements. A Doc
 /// that cannot be built (its records or holders are corrupt) hands over to the records read afresh, in the order the
 /// walk always read them (placements, then the Links, Tree and Doc), so the error is the one that order gives.
@@ -550,8 +572,25 @@ fn with_doc<T>(id: f64, f: impl FnOnce(&Doc) -> R<T>) -> R<T> {
 }
 
 /// The records of a drawing held in the module, with their placements (placementsOf) and the Model's top level.
-fn with_all<T>(id: f64, f: impl FnOnce(&Doc, HashMap<usize, f64>) -> R<T>) -> R<T> {
-    with_walk_doc(id, |doc, placements| f(doc, placements.into_iter().collect()))
+fn with_all<T>(id: f64, f: impl FnOnce(&Doc, Rc<HashMap<usize, f64>>) -> R<T>) -> R<T> {
+    let mut f = Some(f);
+    let mut out: Option<R<T>> = None;
+    let cached = crate::held_doc::with_cached_doc(id, |doc| {
+        let g = f.take().ok_or_else(|| "the walk ran twice".to_string())?;
+        out = Some(placements_map(doc).and_then(|p| g(doc, p)));
+        Ok(())
+    });
+    match (cached, out) {
+        (Ok(()), Some(done)) => done,
+        _ => with_records(id, |recs, parents| {
+            let placements = placements_of(recs, parents)?;
+            let links = Links::new(parents)?;
+            let tree = Tree::new(recs.to_vec(), &links)?;
+            let doc = Doc::new(tree)?;
+            let g = f.take().ok_or_else(|| "the walk ran twice".to_string())?;
+            g(&doc, Rc::new(placements.into_iter().collect()))
+        }),
+    }
 }
 
 /// The Parasolid answers of op 940 and 941 by the pointer of each record they are for (the caller's answers, or None).
@@ -568,12 +607,12 @@ fn xt_map(data: &[&[u8]], answers: &Option<Vec<(usize, XtAns)>>) -> R<Option<Has
 }
 
 impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
-    fn new(doc: &'w Doc<'a, 'l>, by_idx: Vec<Option<&'w SRec<'a>>>, res: Resources, textures: Vec<Res>, placements: Option<HashMap<usize, f64>>, max: f64, steps: f64) -> Self {
+    fn new(doc: &'w Doc<'a, 'l>, by_idx: Vec<Option<&'w SRec<'a>>>, res: impl Into<Rc<Resources>>, textures: Vec<Res>, placements: Option<Rc<HashMap<usize, f64>>>, max: f64, steps: f64) -> Self {
         let class_pairs: Vec<(f64, &'a [u8])> = doc.class_order.iter().map(|&(k, idx)| (k as f64, doc.tree.data[idx])).collect();
         Walk {
             doc,
             by_idx,
-            res,
+            res: res.into(),
             tc: TCtx::new_walk(tex::walk_doc(class_pairs), textures),
             placements,
             st: fresh_st(false),
@@ -1318,7 +1357,7 @@ fn build_all(
     memo.solids.for_settings(steps, max);
     let (roots, roots_idx) = forest_of(&doc.tree);
     let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
-    let mut w = Walk::new(doc, by_idx, res, textures, placements, max, steps);
+    let mut w = Walk::new(doc, by_idx, res, textures, placements.map(Rc::new), max, steps);
     w.memo = std::mem::take(memo);
     w.xt = xt;
     let done = w.build_layers();
@@ -1340,7 +1379,7 @@ fn build_all_objects(
     memo.solids.for_settings(steps, max);
     let (roots, roots_idx) = forest_of(&doc.tree);
     let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
-    let mut w = Walk::new(doc, by_idx, res, textures, placements, max, steps);
+    let mut w = Walk::new(doc, by_idx, res, textures, placements.map(Rc::new), max, steps);
     w.memo = std::mem::take(memo);
     w.xt = xt;
     let done = w.build_objects();
@@ -1898,7 +1937,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             with_all(id, |doc, placements| {
                 let forest = forest_in(doc);
                 let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
-                let (res, textures) = Resources::of(walk_resources(doc)?);
+                let (res, textures) = resources_in(doc)?;
                 let mut w = Walk::new(doc, by_idx, res, textures, Some(placements), max, steps);
                 let lr = w.rec(layer)?;
                 w.st.layer_id = w.guid(layer);
@@ -1919,7 +1958,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             with_doc(id, |doc| {
                 let forest = forest_in(doc);
                 let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
-                let (res, textures) = Resources::of(walk_resources(doc)?);
+                let (res, textures) = resources_in(doc)?;
                 let mut w = Walk::new(doc, by_idx, res, textures, None, f64::INFINITY, 1.0);
                 let on = w.rec(owner)?;
                 w.emit(g, &m, owner, on, "probe")?;
