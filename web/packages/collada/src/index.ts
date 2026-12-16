@@ -50,6 +50,15 @@ export function parseKmz(bytes: Uint8Array): MeshFile {
   return model === NO_WASM ? parseKmzTs(bytes) : (model as MeshFile);
 }
 
+/**
+ * parseKmz with yUpModel's turn made in the module (operation 6): a z-up model that is not a tree comes back turned, its
+ * frame { mm, yUp: true }; any other model as parseKmz gives it. Without the module, the TypeScript model as it is read.
+ */
+export function parseKmzYUp(bytes: Uint8Array): MeshFile {
+  const model = wasm.call(6, [bytes]);
+  return model === NO_WASM ? parseKmzTs(bytes) : (model as MeshFile);
+}
+
 /** A ZAE: the Collada model its manifest names, with its pictures from the archive. */
 export function parseZae(bytes: Uint8Array): MeshFile {
   const model = wasm.call(3, [bytes]);

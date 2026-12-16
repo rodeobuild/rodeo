@@ -20,11 +20,11 @@
 
 import earcut from "earcut";
 import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
-import { parseCollada, parseKmz } from "@rodeo.build/collada";
+import { parseCollada, parseKmzYUp } from "@rodeo.build/collada";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces, type MeshPartDraft, flatPart, uvsOfPart } from "@rodeo.build/format";
-import { parse3ds } from "@rodeo.build/3ds";
+import { parse3dsYUp } from "@rodeo.build/3ds";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
 import { type MeshFile } from "@rodeo.build/vwx/meshFile";
 import { pathOutlines, prismTriangles, type Pt } from "./sh3dOutline.ts";
@@ -911,7 +911,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
       try {
         let file: MeshFile | null = null;
         // a 3DS model is z up in its file: Max3DSLoader turns it by rotX(-PI/2) before the piece is sized and placed
-        if (kind === "3ds") file = yUpModel({ ...parse3ds(bytes, siblings), frame: { mm: 1, yUp: false } });
+        if (kind === "3ds") file = yUpModel(parse3dsYUp(bytes, siblings));
         else if (kind === "obj") file = parseObj(objText(bytes), siblings, path.split("/").pop()?.replace(/\.obj$/i, ""));
         else if (kind === "collada") {
           // a picture is named relative to the model's folder, in its own subfolder too (a model/ folder beside
@@ -927,7 +927,7 @@ function readHome(bytes: Uint8Array, name: string): { file: MeshFile; cuts: CutR
         } else if (kind === "zip") {
           const inner = unzip(bytes);
           const innerNames = [...inner.keys()];
-          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmz(bytes));
+          if (innerNames.some((p) => /\.dae$/i.test(p))) file = yUpModel(parseKmzYUp(bytes));
           else if (innerNames.some((p) => /\.obj$/i.test(p))) file = parseObjZip(bytes);
         }
         result = file ? { path, kind: kind ?? "", bytes, file } : "unknown model format";

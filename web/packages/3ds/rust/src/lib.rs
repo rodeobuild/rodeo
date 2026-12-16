@@ -32,6 +32,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         0 => parse3ds(input.at(0).as_bytes().unwrap_or(&[]), &files_of(input.at(1))).map(flat_model),
         1 => parse3ds_zip(input.at(0).as_bytes().unwrap_or(&[])).map(flat_model),
         2 => Ok(Value::Bytes(write_3ds(&input))),
+        3 => parse3ds(input.at(0).as_bytes().unwrap_or(&[]), &files_of(input.at(1))).map(|v| yup_model(flat_model(v))),
         _ => Err(format!("no operation {op}")),
     }
 }
@@ -55,6 +56,54 @@ pub fn flat_model(v: Value) -> Value {
             })
             .collect(),
     )
+}
+
+/// yUpModel's turn of a 3DS model, as sh3d's read.ts makes it for a model a 3DS file gives (a z-up file: the reader's
+/// frame is z up, so every part's corners turn: (x, y, z) to (x, z, -y), a trailing partial corner's numbers to 0). The
+/// model's frame becomes { mm: 1, yUp: true }, as yUpModelTs sets it. Operation 3 answers this; the rlib keeps the file as
+/// the reader gives it.
+pub fn yup_model(v: Value) -> Value {
+    let Value::Obj(mut kv) = v else { return v };
+    for (k, x) in kv.iter_mut() {
+        if k.as_str() != "parts" {
+            continue;
+        }
+        if let Value::Arr(parts) = x {
+            for p in parts.iter_mut() {
+                let Value::Obj(pkv) = p else { continue };
+                let starts: Vec<u32> = pkv.iter().find(|(k, _)| k.as_str() == "starts").and_then(|(_, s)| match s {
+                    Value::U32s(s) => Some(s.clone()),
+                    _ => None,
+                }).unwrap_or_default();
+                if let Some((_, Value::F64s(xyz))) = pkv.iter_mut().find(|(k, _)| k.as_str() == "xyz") {
+                    for w in starts.windows(2) {
+                        let (a, b) = (w[0] as usize, w[1] as usize);
+                        let end = b.min(xyz.len());
+                        turn_in_place(&mut xyz[a..end]);
+                    }
+                }
+            }
+        }
+    }
+    kv.retain(|(k, _)| k.as_str() != "frame");
+    kv.push(("frame".into(), Value::Obj(vec![("mm".into(), Value::Num(1.0)), ("yUp".into(), Value::Bool(true))])));
+    Value::Obj(kv)
+}
+
+/// The turn of one face's corners, in place (y_up.rs in sh3d: the same values to the bit).
+fn turn_in_place(a: &mut [f64]) {
+    let mut i = 0;
+    while i + 2 < a.len() {
+        let (x, y, z) = (a[i], a[i + 1], a[i + 2]);
+        a[i] = x;
+        a[i + 1] = z;
+        a[i + 2] = -y;
+        i += 3;
+    }
+    while i < a.len() {
+        a[i] = 0.0;
+        i += 1;
+    }
 }
 
 /// One part with its faces and places flat. A face is a list of numbers; the faces give the starts, the places follow.
