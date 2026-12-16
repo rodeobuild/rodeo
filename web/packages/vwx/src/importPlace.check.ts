@@ -13,6 +13,7 @@ import { openVwx } from "./index.ts";
 import { blankDrawing } from "./blank.ts";
 import { setQuickPlacing, meshPieces, meshRecords } from "./edit.ts";
 import { meshPlanThrough, meshShowsInPlan } from "./model.ts";
+import { flatFaces } from "@rodeo.build/format";
 import { plainFacesOk, plainMeshRecords, plainMeshRecordsCall, type PlainPart } from "./meshPlace.ts";
 import { wasm } from "./wasm.ts";
 import type { Template } from "./builtins.ts";
@@ -266,7 +267,7 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
       for (let i = 0; i < like.length; i++) like[i] = Math.floor(r() * 256);
       const cls = 3 + (t % 4);
       if (!plainFacesOk(faces)) continue;
-      list.push({ cls, like, faces });
+      list.push({ cls, like, ...flatFaces(faces) });
       wants.push(plainMeshRecords(shell, cls, like, faces, meshPieces, dz));
     }
     const got = plainMeshRecordsCall(shell, list, dz);

@@ -3,7 +3,6 @@
 // runs the same in a browser, a worker, Node, Deno or Bun. Its reader is also in Rust (max.wasm), which reads the same
 // scene once handed to `wasm` (see wasm.ts).
 
-import { flatWasmModel } from "@rodeo.build/format";
 import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { maxSpec } from "./info.ts";
@@ -17,7 +16,7 @@ export { chunkCensus, readClassTable, type MaxClass, type MaxRelease, type MaxSc
 /** A .max scene as its MeshFile of parts: read in max.wasm when `wasm` has the module, else in TypeScript; the same scene either way. */
 export function readMax(bytes: Uint8Array, name: string): MeshFile {
   const scene = wasm.call(0, [bytes, name]);
-  return scene === NO_WASM ? readMaxTs(bytes, name) : (flatWasmModel(scene as MeshFile));
+  return scene === NO_WASM ? readMaxTs(bytes, name) : (scene as MeshFile);
 }
 
 /** What a scan of a .max file's streams finds, read in max.wasm when `wasm` has the module, else in TypeScript. */

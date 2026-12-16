@@ -185,7 +185,7 @@ export function warmCalls(d: WarmDrawing = warmDrawing()): [number, unknown][] {
     [SYMBOL_DEFS, [WARM_ID]],
     [LIGHTS3D, [WARM_ID, []]],
     // a plain import's parts made in one call (meshPlace.ts's plainMeshRecordsCall): one triangle, zeroed shell
-    [PLAIN_CALL_OP, plainCallInput({ head: new Uint8Array(0xd4), face: new Uint8Array(0xce), term: new Uint8Array(0x30) }, [{ cls: 3, like: new Uint8Array(0xd4), faces: [[0, 0, 0, 10, 0, 0, 0, 10, 0]] }], 0)],
+    [PLAIN_CALL_OP, plainCallInput({ head: new Uint8Array(0xd4), face: new Uint8Array(0xce), term: new Uint8Array(0x30) }, [{ cls: 3, like: new Uint8Array(0xd4), xyz: Float64Array.of(0, 0, 0, 10, 0, 0, 0, 10, 0), starts: Uint32Array.of(0, 9) }], 0)],
     [CLOSE, [WARM_ID]],
     [MESH_PLAN_LINES, meshPlanWarm()],
     [WRITE_BATCH, writeBatchWarm()],

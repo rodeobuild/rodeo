@@ -330,11 +330,16 @@ function setU64Mark(d: Uint8Array): void {
 /** The op that makes a call's plain parts: plainMeshRecords for every part of a call (edit_stand.rs's plain_mesh_records). */
 export const PLAIN_CALL_OP = 925;
 
-/** One part of a call: its class, its `like` (the shell's head with the part's attributes), and its faces (corners as x, y, z). */
+/**
+ * One part of a call: its class, its `like` (the shell's head with the part's attributes), and its faces held flat as a
+ * MeshPart holds them (flatFaces.ts: `xyz` each face's corners as x, y, z, one face after another; `starts` where each
+ * face begins in `xyz`, one more at the end). A reader's part is sent as it is; no array a face is made for it.
+ */
 export interface PlainPart {
   readonly cls: number;
   readonly like: Uint8Array;
-  readonly faces: readonly (readonly number[])[];
+  readonly xyz: Float64Array;
+  readonly starts: Uint32Array;
 }
 
 /**
@@ -351,48 +356,48 @@ export function plainFacesOk(faces: readonly (readonly number[])[]): boolean {
 
 /**
  * A call's parts in the flat shape the op reads: `likes` (each part's like, the head's length each), `classes`, `counts`
- * (each part's faces), `lengths` (each face's count of numbers, in order) and `corners` (every face's numbers, in
- * order). A reader that makes its faces flat can give these directly; flattenParts is the way from number[][][].
+ * (each part's faces), `starts` (each part's faces' places in its corners: counts + 1 numbers a part, from its first
+ * corner, one part after another) and `corners` (each part's corners' numbers, one part after another).
  */
 export interface FlatParts {
   readonly likes: Uint8Array;
   readonly classes: Float64Array;
   readonly counts: Uint32Array;
-  readonly lengths: Uint32Array;
+  readonly starts: Uint32Array;
   readonly corners: Float64Array;
 }
 
-/** The parts as FlatParts, each like `headLength` bytes long. */
+/** The parts as FlatParts, each like `headLength` bytes long: the parts' own flat faces, copied in one run each. */
 export function flattenParts(parts: readonly PlainPart[], headLength: number): FlatParts {
-  let faceCount = 0;
+  let startCount = 0;
   let numberCount = 0;
   for (const p of parts) {
-    faceCount += p.faces.length;
-    for (const f of p.faces) numberCount += f.length;
+    startCount += p.starts.length;
+    numberCount += p.xyz.length;
   }
   const likes = new Uint8Array(headLength * parts.length);
   const classes = new Float64Array(parts.length);
   const counts = new Uint32Array(parts.length);
-  const lengths = new Uint32Array(faceCount);
+  const starts = new Uint32Array(startCount);
   const corners = new Float64Array(numberCount);
-  let fi = 0;
+  let si = 0;
   let ci = 0;
   parts.forEach((p, k) => {
     likes.set(p.like, k * headLength);
     classes[k] = p.cls;
-    counts[k] = p.faces.length;
-    for (const f of p.faces) {
-      lengths[fi++] = f.length;
-      for (let i = 0; i < f.length; i++) corners[ci++] = f[i];
-    }
+    counts[k] = p.starts.length - 1;
+    starts.set(p.starts, si);
+    si += p.starts.length;
+    corners.set(p.xyz, ci);
+    ci += p.xyz.length;
   });
-  return { likes, classes, counts, lengths, corners };
+  return { likes, classes, counts, starts, corners };
 }
 
 /** The op's input for a call's parts, as plainMeshRecordsCall sends it (also the warm-up's). */
 export function plainCallInput(shell: MeshShellBytes, parts: readonly PlainPart[], dz: number): unknown[] {
-  const { likes, classes, counts, lengths, corners } = flattenParts(parts, shell.head.length);
-  return [shell.head, shell.face, shell.term, likes, classes, dz, counts, lengths, corners];
+  const { likes, classes, counts, starts, corners } = flattenParts(parts, shell.head.length);
+  return [shell.head, shell.face, shell.term, likes, classes, dz, counts, starts, corners];
 }
 
 /**

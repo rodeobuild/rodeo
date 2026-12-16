@@ -25,8 +25,8 @@ fn files_of(v: &Value) -> Vec<(String, Vec<u8>)> {
 }
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 reads [bytes, files]; 1 reads [bytes] as a zip. The
-/// reads answer each part flat (xyz and starts, its places flat); the rlib's parse3ds keeps one array a face, for the
-/// Rust programs that read it (gdtf, sh3d).
+/// reads answer each part flat (xyz and starts, its places flat); the rlib's parse3ds keeps one array a face, and a Rust
+/// program that wants the flat form gives its answer to `flat_model`.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => parse3ds(input.at(0).as_bytes().unwrap_or(&[]), &files_of(input.at(1))).map(flat_model),
@@ -38,7 +38,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
 
 /// A model's parts flat, as flatPart gives them: each part's faces as xyz and starts where faces stood, its places as uvs
 /// (with uvStarts only where a face's places do not follow its corners) where uvs stood. Every other key stays as it is.
-fn flat_model(v: Value) -> Value {
+pub fn flat_model(v: Value) -> Value {
     let Value::Obj(kv) = v else { return v };
     Value::Obj(
         kv.into_iter()
