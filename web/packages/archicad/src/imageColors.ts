@@ -26,6 +26,16 @@ export function averageOf(px: Uint8ClampedArray | Uint8Array): Rgb | null {
   return w ? { r: Math.round(r / w), g: Math.round(g / w), b: Math.round(b / w) } : null;
 }
 
+/** The image fills' pictures (by imageFileKey): the names of the image fills of the file's fill definitions. */
+export function imageFillKeys(r: ArchicadRead): Set<string> {
+  return new Set(r.attributes.fills.filter((f) => f.kind === "image" && f.image).map((f) => imageFileKey(f.image!)));
+}
+
+/** The surface textures' pictures (by imageFileKey): the names of the textures of the file's surfaces. */
+export function textureKeys(r: ArchicadRead): Set<string> {
+  return new Set(r.attributes.surfaces.flatMap((s) => (s.texture?.name ? [imageFileKey(s.texture.name)] : [])));
+}
+
 /** The library's image files whose names (by imageFileKey) are `wanted`, the first of each name. */
 export function libraryImages(r: ArchicadRead, wanted: ReadonlySet<string>): Map<string, { bytes: Uint8Array; mime: string }> {
   const files = new Map<string, { bytes: Uint8Array; mime: string }>();

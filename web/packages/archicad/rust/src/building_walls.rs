@@ -7,6 +7,7 @@ use crate::building_draft;
 use crate::building_geom::{arc_points, field, fnum, nat, nums_of, or_num, pt_of, pt_value, pts_value, truthy, v3_of, M};
 use crate::building_setup::{arr, entries_get, key_eq, map_set, nullish, round3, strict_eq, text_row, Setup};
 use rodeo_format::{js, Obj, Value};
+use std::collections::HashSet;
 use crate::attributes::read_attributes;
 use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
@@ -739,11 +740,40 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, wh
 /// Operation 464 (the whole model) with its input owned: the file's bytes are taken out of the input and dropped once the
 /// classes are gathered (the gathered objects are copies of them), so the stages after the gather do not hold them too.
 pub(crate) fn whole_from_file(mut input: Value) -> Result<Value, String> {
+    // a run left waiting for its pictures (the caller never sent them) is let go here, as rvt's op 70 lets its waiting run go
+    if PICTURE_WAIT.with(|w| w.borrow_mut().take()).is_some() {
+        rodeo_format::wasm::release(1);
+    }
     let file = take_field(&mut input, "file");
     let wanted = objects_wanted_of(input.get("wanted"));
     let gathered = objects_in_file(file.as_bytes().ok_or("the file is not bytes")?, wanted.as_ref())?;
     drop(file);
     walls_from_gathered(&input, gathered, 9, true, true)
+}
+
+thread_local! {
+    /// The whole-file run operation 464 began and left waiting for its pictures (`pictureFiles`): its input without the file, and
+    /// the classes it gathered. Operation 465 finishes it.
+    static PICTURE_WAIT: std::cell::RefCell<Option<(Value, Gathered)>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Operation 465: the decoded pictures (`imageFills`, `textureImages`) in, and the run operation 464 left waiting for its pictures
+/// finished: the model, from the classes gathered by that call (the file is not read again).
+pub(crate) fn finish_pictures(input: Value) -> Result<Value, String> {
+    let Some((mut held, gathered)) = PICTURE_WAIT.with(|w| w.borrow_mut().take()) else {
+        return Err(rodeo_format::wasm::to_typescript("no whole-file run waits for its pictures"));
+    };
+    rodeo_format::wasm::release(1);
+    if matches!(input.get("textureImages"), Value::Undefined) {
+        return Err(rodeo_format::wasm::to_typescript("the pictures were not sent"));
+    }
+    if let Value::Obj(entries) = &mut held {
+        let mut o = Obj(std::mem::take(entries));
+        o.put("imageFills", input.get("imageFills").clone());
+        o.put("textureImages", input.get("textureImages").clone());
+        *entries = o.0;
+    }
+    walls_from_gathered(&held, gathered, 9, true, true)
 }
 
 /// The chain after the classes are gathered (`stop` 1 answers their count).
@@ -765,10 +795,18 @@ fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: b
     if stop == 2 {
         return Ok(Value::Num(nodes(&attributes)));
     }
-    // a caller that decodes pictures (`pictures`, operation 464 in a browser) has the TypeScript read a file whose packed
-    // library holds a picture an image fill or a surface's texture shows (the canvas decodes it there: archicadPictures.ts)
-    if whole && truthy(input.get("pictures")) && library_has_pictures(&objects, &attributes)? {
-        return Err(rodeo_format::wasm::to_typescript("the library's pictures are decoded by the TypeScript"));
+    // a caller that decodes pictures (`pictures`, operation 464 in a browser) gets the library's picture files that the image fills
+    // and the surface textures name, before the model is made: it decodes them (archicadPictures.ts) and calls again with the
+    // decoded pictures (`imageFills`, `textureImages`), which makes the model with them (the drafting below)
+    if whole && truthy(input.get("pictures")) && matches!(input.get("textureImages"), Value::Undefined) {
+        let files = library_picture_files(&objects, &attributes)?;
+        if !files.is_empty() {
+            // the run is kept, as the gathered classes and the input without the file: operation 465 finishes it with the decoded
+            // pictures, so the file is not read again (rodeo_held counts the waiting run, as rvt's op 70 does)
+            PICTURE_WAIT.with(|w| *w.borrow_mut() = Some((input.clone(), gathered)));
+            rodeo_format::wasm::hold(1);
+            return Ok(Value::Obj(Obj::new().set("pictureFiles", Value::Arr(files)).0));
+        }
     }
     // the pens' colours: the caller's palette when it sends them (`penColours`, one per model pen, or `palette`, the drawing's
     // colours as [index, r, g, b, …] for each pen's nearest: model.ts's paletteOf), else the check palette (SETUP_PALETTE)
@@ -919,40 +957,56 @@ fn nearest_colour(table: &[f64], c: &Value) -> f64 {
     best
 }
 
-/// Whether the file's packed library (readArchicad's `library`: only when library part content was gathered) holds a picture
-/// that an image fill or a surface's texture names (imageColors.ts's libraryImages, by imageFileKey, of an image/ type). A name
-/// that is not well-formed UTF-16 counts as one, so such a file goes to the TypeScript too.
-fn library_has_pictures(objects: &Objects, attributes: &Value) -> Result<bool, String> {
+/// The picture files of the file's packed library that its image fills and surface textures name (imageColors.ts's libraryImages: the
+/// first file of each imageFileKey whose MIME type is an image's, in the library's order), each as `{ key, mime, bytes, fill, texture }`
+/// with `fill` and `texture` saying which of the two names it. Only when the library's content was gathered (readArchicad's `library`).
+/// A picture whose name or MIME type is not well-formed UTF-16 is the TypeScript's (an error here).
+fn library_picture_files(objects: &Objects, attributes: &Value) -> Result<Vec<Value>, String> {
     if objects.get(crate::libparts::CLS_CONTENT).is_empty() {
-        return Ok(false);
+        return Ok(Vec::new());
     }
-    let mut wanted: Vec<String> = Vec::new();
+    let mut fills: HashSet<String> = HashSet::new();
     for f in arr(attributes.get("fills")) {
         if f.get("kind").as_str() == Some("image") {
             if let Some(name) = f.get("image").as_str() {
                 if !name.is_empty() {
-                    wanted.push(crate::image_colors::image_file_key(name)?);
+                    fills.insert(crate::image_colors::image_file_key(name)?);
                 }
             }
         }
     }
+    let mut textures: HashSet<String> = HashSet::new();
     for s in arr(attributes.get("surfaces")) {
         if let Some(name) = s.get("texture").get("name").as_str() {
             if !name.is_empty() {
-                wanted.push(crate::image_colors::image_file_key(name)?);
+                textures.insert(crate::image_colors::image_file_key(name)?);
             }
         }
     }
-    if wanted.is_empty() {
-        return Ok(false);
+    let mut out: Vec<Value> = Vec::new();
+    if fills.is_empty() && textures.is_empty() {
+        return Ok(out);
     }
+    let mut seen: HashSet<String> = HashSet::new();
     for f in crate::libparts::read_library_files(objects).0 {
-        let (Ok(name), Ok(mime)) = (String::from_utf16(&f.file_name), String::from_utf16(&f.mime)) else { return Ok(true) };
-        if mime.starts_with("image/") && wanted.contains(&crate::image_colors::image_file_key(&name)?) {
-            return Ok(true);
+        let Ok(mime) = String::from_utf16(&f.mime) else {
+            return Err(rodeo_format::wasm::to_typescript("a library file's MIME type that is not well-formed"));
+        };
+        if !mime.starts_with("image/") {
+            continue;
         }
+        let Ok(name) = String::from_utf16(&f.file_name) else {
+            return Err(rodeo_format::wasm::to_typescript("a library picture's name that is not well-formed"));
+        };
+        let key = crate::image_colors::image_file_key(&name)?;
+        let (fill, texture) = (fills.contains(&key), textures.contains(&key));
+        if (!fill && !texture) || !seen.insert(key.clone()) {
+            continue;
+        }
+        let file = Obj::new().set("key", Value::Str(key)).set("mime", Value::Str(mime)).set("bytes", Value::Bytes(f.bytes.to_vec())).set("fill", Value::Bool(fill)).set("texture", Value::Bool(texture));
+        out.push(Value::Obj(file.0));
     }
-    Ok(false)
+    Ok(out)
 }
 
 /// The chain probe (operation 470): the walls stage and every stage after it (slabs, openings, roofs, meshes, morphs), on the
