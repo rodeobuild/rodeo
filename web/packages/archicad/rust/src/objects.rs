@@ -432,6 +432,26 @@ impl Gathered {
         }
     }
 
+    /// Frees one class's payload: its objects leave the set (the class stays in the list, with none) and each chunk that no
+    /// other class's object is in is released. The other classes' spans name their chunks by index, which do not move, so
+    /// their bytes stay as they were. The objects must not be borrowed (Objects::from_gathered) while this runs.
+    pub fn free_class(&mut self, cls: &Guid) {
+        let Some(&i) = self.index.get(cls) else { return };
+        let gone = std::mem::take(&mut self.classes[i].1);
+        let mut kept = vec![false; self.chunks.len()];
+        for (_, objs) in &self.classes {
+            for (_, s) in objs {
+                kept[s.chunk] = true;
+            }
+        }
+        for (_, s) in &gone {
+            if !kept[s.chunk] {
+                kept[s.chunk] = true;
+                self.chunks[s.chunk] = Vec::new();
+            }
+        }
+    }
+
     fn commit(&mut self, cls: Guid, guid: Guid, span: Span) {
         let i = match self.index.get(&cls) {
             Some(&i) => i,

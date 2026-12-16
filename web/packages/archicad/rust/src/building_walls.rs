@@ -16,7 +16,7 @@ use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
 use crate::building_doors::{databases_of, drafting_for_openings, objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
-use crate::libparts_read::read_lib_parts_indexed;
+use crate::libparts_read::read_lib_parts_with;
 use crate::structure_read::read_structure;
 
 /// The wall's reference line in millimetres: its begin and its end.
@@ -734,7 +734,7 @@ pub(crate) fn walls_from_file_chain(input: &Value, stop: u32, drafting: bool, wh
     // the classes to gather: the TypeScript's readArchicad set, as its readObjects takes it (every class when none is sent)
     let wanted = objects_wanted_of(input.get("wanted"));
     let gathered = objects_in_file(file, wanted.as_ref())?;
-    walls_from_gathered(input, gathered, stop, drafting, whole)
+    walls_from_gathered(input, gathered, stop, drafting, whole, None)
 }
 
 /// Operation 464 (the whole model) with its input owned: the file's bytes are taken out of the input and dropped once the
@@ -748,19 +748,26 @@ pub(crate) fn whole_from_file(mut input: Value) -> Result<Value, String> {
     let wanted = objects_wanted_of(input.get("wanted"));
     let gathered = objects_in_file(file.as_bytes().ok_or("the file is not bytes")?, wanted.as_ref())?;
     drop(file);
-    walls_from_gathered(&input, gathered, 9, true, true)
+    walls_from_gathered(&input, gathered, 9, true, true, None)
+}
+
+/// What operation 464 makes from the gathered classes before it releases the content class, for operation 465: the packed library
+/// (its links and owned files) and the classifications, which read every gathered object (so they are read before the release).
+pub(crate) struct Pending {
+    packed: crate::libparts::PackedLibrary,
+    classifications: Value,
 }
 
 thread_local! {
     /// The whole-file run operation 464 began and left waiting for its pictures (`pictureFiles`): its input without the file, and
     /// the classes it gathered. Operation 465 finishes it.
-    static PICTURE_WAIT: std::cell::RefCell<Option<(Value, Gathered)>> = const { std::cell::RefCell::new(None) };
+    static PICTURE_WAIT: std::cell::RefCell<Option<(Value, Gathered, Pending)>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Operation 465: the decoded pictures (`imageFills`, `textureImages`) in, and the run operation 464 left waiting for its pictures
 /// finished: the model, from the classes gathered by that call (the file is not read again).
 pub(crate) fn finish_pictures(mut input: Value) -> Result<Value, String> {
-    let Some((mut held, gathered)) = PICTURE_WAIT.with(|w| w.borrow_mut().take()) else {
+    let Some((mut held, gathered, pending)) = PICTURE_WAIT.with(|w| w.borrow_mut().take()) else {
         return Err(rodeo_format::wasm::to_typescript("no whole-file run waits for its pictures"));
     };
     rodeo_format::wasm::release(1);
@@ -774,11 +781,15 @@ pub(crate) fn finish_pictures(mut input: Value) -> Result<Value, String> {
         o.put("textureImages", take_field(&mut input, "textureImages"));
         *entries = o.0;
     }
-    walls_from_gathered(&held, gathered, 9, true, true)
+    walls_from_gathered(&held, gathered, 9, true, true, Some(pending))
 }
 
 /// The chain after the classes are gathered (`stop` 1 answers their count).
-fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: bool, whole: bool) -> Result<Value, String> {
+fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, drafting: bool, whole: bool, pending: Option<Pending>) -> Result<Value, String> {
+    let (packed, pre_classifications) = match pending {
+        Some(p) => (Some(p.packed), Some(p.classifications)),
+        None => (None, None),
+    };
     if stop == 1 {
         return Ok(Value::Num(gathered.classes.iter().map(|(_, list)| list.len() as f64).sum()));
     }
@@ -804,7 +815,14 @@ fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: b
         if !files.is_empty() {
             // the run is kept, as the gathered classes and the input without the file: operation 465 finishes it with the decoded
             // pictures, so the file is not read again (rodeo_held counts the waiting run, as rvt's op 70 does)
-            PICTURE_WAIT.with(|w| *w.borrow_mut() = Some((input.clone(), gathered)));
+            // the packed library is read here and the content class freed before the call returns: operation 465's input is then
+            // taken into memory that holds no more than the other classes and the library's copies (format's call reserves four
+            // times its input before it parses it, and the reserve grows the memory when the content class is still held)
+            let classifications = read_classifications_value(&objects)?;
+            let packed = crate::libparts::packed_library(&objects);
+            drop(objects);
+            gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_CONTENT));
+            PICTURE_WAIT.with(|w| *w.borrow_mut() = Some((input.clone(), gathered, Pending { packed, classifications })));
             rodeo_format::wasm::hold(1);
             return Ok(Value::Obj(Obj::new().set("pictureFiles", Value::Arr(files)).0));
         }
@@ -827,7 +845,10 @@ fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: b
         }
         (given, _) => given.clone(),
     };
-    let classifications = read_classifications_value(&objects)?;
+    let classifications = match pre_classifications {
+        Some(c) => c,
+        None => read_classifications_value(&objects)?,
+    };
     let properties = read_properties_value(&objects)?;
     if stop == 3 {
         return Ok(Value::Num(nodes(&classifications) + nodes(&properties)));
@@ -867,9 +888,24 @@ fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: b
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
     let structure = read_structure(&objects)?;
-    let (lib_parts, table) = read_lib_parts_indexed(&objects)?;
-    // the library's files, owned and compact: the readers after this take them from here, not from the gathered class
-    let library = crate::libparts::owned_library(&objects);
+    // the packed library: read here, unless the picture call read it (then the content class is already released). The content
+    // class is not read again: its library copies (`owned`) and the links the library read takes are all the later stages have
+    let (packed, objects) = match packed {
+        Some(p) => (p, objects),
+        None => {
+            let p = crate::libparts::packed_library(&objects);
+            drop(objects);
+            gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_CONTENT));
+            let objects = Objects::from_gathered(&gathered);
+            (p, objects)
+        }
+    };
+    let (lib_parts, table) = read_lib_parts_with(&objects, &packed.links)?;
+    // the embedded library's items are read by the library read alone (read_lib_parts_with and read_library_files): released here
+    drop(objects);
+    gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_EMBEDDED));
+    let objects = Objects::from_gathered(&gathered);
+    let library = packed.owned;
     if stop == 18 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }

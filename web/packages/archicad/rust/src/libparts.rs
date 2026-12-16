@@ -944,14 +944,45 @@ pub fn compact_gsm(file: &[u8], gsm: &GsmFile) -> Vec<u8> {
     out
 }
 
-/// The packed library's files as the readers after the library read take them (`None` when the class has no objects: then
-/// readArchicad's `library` is absent): read_library_files, each library part's GSM file compacted. The bytes are copied only
-/// for the kept sections, so the gathered class they were read from is no longer needed after this.
+/// A library file as the library read takes it (read_lib_parts' links): its GUID and its GSM file, without its bytes.
+pub struct LinkFile {
+    pub guid: Guid,
+    pub gsm: Option<GsmFile>,
+}
+
+/// The packed library's files for the library read (read_lib_parts_with): the files' links and the problems their read counted.
+pub struct LibLinks {
+    pub files: Vec<LinkFile>,
+    pub problems: Vec<(&'static str, u64)>,
+}
+
+/// The packed library, read once: the links the library read takes, and the owned library the readers after the library read
+/// take (`owned`: None when the file has no library content, as readArchicad's `library` is then absent).
+pub struct PackedLibrary {
+    pub links: LibLinks,
+    pub owned: Option<Vec<OwnedLibFile>>,
+}
+
+/// read_library_files, as the library read's links (no bytes kept).
+pub fn library_links(objects: &Objects) -> LibLinks {
+    let (files, problems) = read_library_files(objects);
+    LibLinks { files: files.into_iter().map(|f| LinkFile { guid: f.guid, gsm: f.gsm }).collect(), problems }
+}
+
+/// The packed library, read once (see PackedLibrary). The owned files' bytes are copies of the kept sections only, so the
+/// gathered class they were read from can be freed once this is made.
+pub fn packed_library(objects: &Objects) -> PackedLibrary {
+    let (files, problems) = read_library_files(objects);
+    let owned = if objects.get(CONTENT_CLASS).is_empty() {
+        None
+    } else {
+        Some(files.iter().map(|f| OwnedLibFile { guid: f.guid, file_name: f.file_name.clone(), library: f.library.clone(), gsm: f.gsm.as_ref().map(|g| compact_gsm(f.bytes, g)) }).collect())
+    };
+    PackedLibrary { links: LibLinks { files: files.into_iter().map(|f| LinkFile { guid: f.guid, gsm: f.gsm }).collect(), problems }, owned }
+}
+
+/// The owned library alone (see packed_library).
 pub fn owned_library(objects: &Objects) -> Option<Vec<OwnedLibFile>> {
-    if objects.get(CONTENT_CLASS).is_empty() {
-        return None;
-    }
-    let (files, _) = read_library_files(objects);
-    Some(files.iter().map(|f| OwnedLibFile { guid: f.guid, file_name: f.file_name.clone(), library: f.library.clone(), gsm: f.gsm.as_ref().map(|g| compact_gsm(f.bytes, g)) }).collect())
+    packed_library(objects).owned
 }
 

@@ -692,6 +692,12 @@ fn opt_num(v: Option<f64>) -> Value {
 /// LibParts object, or the hand-off for the TypeScript when a name must be lower-cased that Rust cannot lower to the bit.
 /// readLibParts with each placed record carrying slots (see PartTable), and the table they point at.
 pub fn read_lib_parts_indexed(objects: &Objects) -> R<(Value, PartTable)> {
+    read_lib_parts_with(objects, &library_links(objects))
+}
+
+/// read_lib_parts_indexed with the packed library's links taken already (`library_links` or `packed_library`), so the
+/// gathered class they were read from need not be there.
+pub fn read_lib_parts_with(objects: &Objects, links: &LibLinks) -> R<(Value, PartTable)> {
     let mut rd = Reader::new(objects);
     let mut doors: Vec<Value> = Vec::new();
     let mut windows: Vec<Value> = Vec::new();
@@ -730,12 +736,11 @@ pub fn read_lib_parts_indexed(objects: &Objects) -> R<(Value, PartTable)> {
     }
 
     // the packed library: one header per file, linked to its content
-    let (files, packed_problems) = read_library_files(objects);
-    for (k, v) in packed_problems {
+    for &(k, v) in &links.problems {
         add_problems(&mut rd.problems, k, v);
     }
-    let mut files_by_guid: HashMap<Guid, &LibFile> = HashMap::new();
-    for f in &files {
+    let mut files_by_guid: HashMap<Guid, &LinkFile> = HashMap::new();
+    for f in &links.files {
         files_by_guid.insert(f.guid, f);
     }
     // byFile: a lower-cased file name to the catalogue key of the part with that file (the last one wins)
