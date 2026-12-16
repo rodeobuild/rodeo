@@ -559,17 +559,23 @@ export function boxUvs(face: readonly number[], texture: NonNullable<Material["t
 
 /** A body's area (mm²): its faces' summed, each by its corners (Newell's). */
 function areaOf(body: Body): number {
+  // read in place from the flat faces (no array per face: a big model has hundreds of thousands): the same
+  // arithmetic in the same order as the face's own corners, so the same sum to the bit
+  const { xyz, starts } = body;
   let sum = 0;
-  for (const f of facesOf(body)) {
-    // plain lets: array destructuring runs the iterator protocol, one allocation per face
+  for (let i = 0; i + 1 < starts.length; i++) {
+    const base = starts[i];
+    const len = starts[i + 1] - base;
+    // plain lets: no iterator protocol per face
     let x = 0;
     let y = 0;
     let z = 0;
-    for (let k = 0; k + 2 < f.length; k += 3) {
-      const j = (k + 3) % f.length;
-      x += (f[k + 1] - f[j + 1]) * (f[k + 2] + f[j + 2]);
-      y += (f[k + 2] - f[j + 2]) * (f[k] + f[j]);
-      z += (f[k] - f[j]) * (f[k + 1] + f[j + 1]);
+    for (let k = 0; k + 2 < len; k += 3) {
+      const a = base + k;
+      const c = base + ((k + 3) % len);
+      x += (xyz[a + 1] - xyz[c + 1]) * (xyz[a + 2] + xyz[c + 2]);
+      y += (xyz[a + 2] - xyz[c + 2]) * (xyz[a] + xyz[c]);
+      z += (xyz[a] - xyz[c]) * (xyz[a + 1] + xyz[c + 1]);
     }
     sum += Math.hypot(x, y, z) / 2;
   }
