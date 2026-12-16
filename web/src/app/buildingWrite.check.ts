@@ -11,6 +11,7 @@
 // times where each stood, with its own records; a lone one of another type as a mesh.
 // Revit's own import is checked by import/rvtBuilding.check.ts.
 
+import { flatFaces, facesOf } from "@rodeo.build/format";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import type { ModelTreeNode, ModelTreePiece } from "@rodeo.build/vwx/types";
@@ -102,17 +103,17 @@ const model: BuildingModel = {
     },
   ],
   openings: [
-    { ...base, storey: 1, category: 0, kind: "door", wall: 0, at: { x: 2500, y: 0 }, width: 1000, height: 2100, sill: 3100, bodies: [{ faces: box(2000, -40, 3100, 3000, 40, 5200) }] },
-    { ...base, storey: 0, category: 0, kind: "window", wall: 1, at: { x: 1000, y: 6000 }, width: 2400, height: 2500, sill: 0, bodies: [{ faces: box(-200, 5950, 0, 2200, 6050, 2500), box: true }] },
+    { ...base, storey: 1, category: 0, kind: "door", wall: 0, at: { x: 2500, y: 0 }, width: 1000, height: 2100, sill: 3100, bodies: [{ ...flatFaces(box(2000, -40, 3100, 3000, 40, 5200))}] },
+    { ...base, storey: 0, category: 0, kind: "window", wall: 1, at: { x: 1000, y: 6000 }, width: 2400, height: 2500, sill: 0, bodies: [{ ...flatFaces(box(-200, 5950, 0, 2200, 6050, 2500)), box: true }] },
   ],
   objects: [
-    { ...base, storey: 0, category: 2, bodies: [{ faces: box(1000, 1000, 0, 2000, 1500, 750), color: { r: 0.5, g: 0.3, b: 0.1 } }, { faces: box(1000, 1000, 750, 2000, 1500, 780), color: { r: 0.9, g: 0.9, b: 0.9 } }] },
-    { ...base, storey: 1, category: 2, bodies: [{ faces: box(3000, 1000, 3000, 3500, 1500, 3450), box: true }] },
+    { ...base, storey: 0, category: 2, bodies: [{ ...flatFaces(box(1000, 1000, 0, 2000, 1500, 750)), color: { r: 0.5, g: 0.3, b: 0.1 } }, { ...flatFaces(box(1000, 1000, 750, 2000, 1500, 780)), color: { r: 0.9, g: 0.9, b: 0.9 } }] },
+    { ...base, storey: 1, category: 2, bodies: [{ ...flatFaces(box(3000, 1000, 3000, 3500, 1500, 3450)), box: true }] },
     // the reader knows where each stands, roughly, but not how it is turned or flipped
-    { ...base, storey: 0, category: 2, properties: mark("C1"), typeKey: "Chair: Plain", placement: { at: { x: 1000, y: 2500, z: 0 }, turn: 0 }, bodies: [{ faces: chair({ x: 1000, y: 2500, z: 0 }, 0, false, false), color: oak }] },
-    { ...base, storey: 0, category: 2, properties: mark("C2"), typeKey: "Chair: Plain", placement: { at: { x: 3030, y: 2480, z: 0 }, turn: 0 }, bodies: [{ faces: chair({ x: 3000, y: 2500, z: 0 }, Math.PI / 2, false, true), color: oak }] },
-    { ...base, storey: 1, category: 2, properties: mark("C3"), typeKey: "Chair: Plain", placement: { at: { x: 4000, y: 3500, z: 3000 }, turn: 0 }, bodies: [{ faces: chair({ x: 4000, y: 3500, z: 3000 }, 0, true, false), color: oak }] },
-    { ...base, storey: 0, category: 2, typeKey: "Chair: Tall", placement: { at: { x: 1000, y: 3500, z: 0 }, turn: 0 }, bodies: [{ faces: chair({ x: 1000, y: 3500, z: 0 }, 0, false, false), color: oak }] },
+    { ...base, storey: 0, category: 2, properties: mark("C1"), typeKey: "Chair: Plain", placement: { at: { x: 1000, y: 2500, z: 0 }, turn: 0 }, bodies: [{ ...flatFaces(chair({ x: 1000, y: 2500, z: 0 }, 0, false, false)), color: oak }] },
+    { ...base, storey: 0, category: 2, properties: mark("C2"), typeKey: "Chair: Plain", placement: { at: { x: 3030, y: 2480, z: 0 }, turn: 0 }, bodies: [{ ...flatFaces(chair({ x: 3000, y: 2500, z: 0 }, Math.PI / 2, false, true)), color: oak }] },
+    { ...base, storey: 1, category: 2, properties: mark("C3"), typeKey: "Chair: Plain", placement: { at: { x: 4000, y: 3500, z: 3000 }, turn: 0 }, bodies: [{ ...flatFaces(chair({ x: 4000, y: 3500, z: 3000 }, 0, true, false)), color: oak }] },
+    { ...base, storey: 0, category: 2, typeKey: "Chair: Tall", placement: { at: { x: 1000, y: 3500, z: 0 }, turn: 0 }, bodies: [{ ...flatFaces(chair({ x: 1000, y: 3500, z: 0 }, 0, false, false)), color: oak }] },
   ],
   drawing: [
     { storey: 0, category: 3, shape: { kind: "line", a: { x: 0, y: -500 }, b: { x: 5000, y: -500 } }, attrs: { lineWeight: 35 } },
@@ -219,15 +220,15 @@ const boxOf = (points: Iterable<number>): number[] => {
 };
 const shown = (id: string) => boxOf(doc.model3d().flatMap((m) => (m.objectId === id ? Array.from(m.triangles) : [])));
 const marks = chairs.map((c) => {
-  const want = boxOf(c.bodies[0].faces.flat());
+  const want = boxOf(facesOf(c.bodies[0]).flat());
   const at = instances.find((o) => shown(o.id).every((v, i) => near(v, want[i], 1)));
   return at ? (doc.records(at.id).flatMap((r) => r.fields).find((f) => f.name === "Mark")?.value ?? "no mark") : "missing";
 });
 check(instances.length === 3 && marks.join() === "C1,C2,C3", `placed where each stood, turned, flipped and up a storey, each with its own records (${instances.length}: ${marks.join(", ")})`);
 const chairArea = (faces: number[][]) => faces.reduce((sum, t) => sum + Math.hypot(...[0, 1, 2].map((i) => { const [u, v] = [[t[3] - t[0], t[4] - t[1], t[5] - t[2]], [t[6] - t[0], t[7] - t[1], t[8] - t[2]]]; return u[(i + 1) % 3] * v[(i + 2) % 3] - u[(i + 2) % 3] * v[(i + 1) % 3]; })) / 2, 0);
 const tri = (id: string) => doc.model3d().filter((m) => m.objectId === id).flatMap((m) => { const t = Array.from(m.triangles); return Array.from({ length: t.length / 9 }, (_, k) => t.slice(9 * k, 9 * k + 9)); });
-check(instances.every((o) => near(chairArea(tri(o.id)), chairArea(chairs[0].bodies[0].faces), 1)), "each whole");
-const lone = tops(ground?.id).find((o) => o.typeName === "mesh" && shown(o.id).every((v, i) => near(v, boxOf(model.objects[5].bodies[0].faces.flat())[i], 1)));
+check(instances.every((o) => near(chairArea(tri(o.id)), chairArea(facesOf(chairs[0].bodies[0])), 1)), "each whole");
+const lone = tops(ground?.id).find((o) => o.typeName === "mesh" && shown(o.id).every((v, i) => near(v, boxOf(facesOf(model.objects[5].bodies[0]).flat())[i], 1)));
 check(!!lone, "the lone one a mesh where it stood");
 
 const line = tops(ground?.id).find((o) => o.typeName === "line");
@@ -421,8 +422,8 @@ check(doc.classes().find((c) => c.name === "Walls")?.visibility === "visible", "
         storey: 0,
         category: 0,
         bodies: [
-          { faces: box(1000, 1000, 0, 1800, 1400, 600), color: brick, material: 0 },
-          { faces: box(2000, 1000, 0, 2400, 1400, 600), color: oak, material: 1 },
+          { ...flatFaces(box(1000, 1000, 0, 1800, 1400, 600)), color: brick, material: 0 },
+          { ...flatFaces(box(2000, 1000, 0, 2400, 1400, 600)), color: oak, material: 1 },
         ],
       },
     ],

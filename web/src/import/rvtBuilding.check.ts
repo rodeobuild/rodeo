@@ -14,13 +14,14 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import { writeBuilding } from "../app/buildingWrite.ts";
+import { facesOf, flatFaces } from "@rodeo.build/format";
 import { revitDrawing } from "../app/revitImport.ts";
 import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { allSpaces, F } from "@rodeo.build/vwx/space";
 import { openVwx } from "@rodeo.build/vwx";
-import type { BuildingModel, BuildingObject } from "@rodeo.build/vwx/building";
+import type { Body, BuildingModel, BuildingObject } from "@rodeo.build/vwx/building";
 import { cutVoids, entourage, prismTriangles, revitBuilding, standInCar, standInPerson } from "@rodeo.build/rvt/rvtBuilding";
-import { signedVolume, triangulate } from "@rodeo.build/rvt/rvtOpenings";
+import { signedVolume, triangulateBody } from "@rodeo.build/rvt/rvtOpenings";
 import { readCompoundFile } from "@rodeo.build/codecs";
 import { gridsOfFile, type GridFile, type GridLine } from "@rodeo.build/rvt/rvtRecordGrids";
 import { readWith, type RvtEntity, type RvtModel } from "@rodeo.build/rvt/rvtModel";
@@ -333,14 +334,14 @@ for (const [what, bodies, [w, d, h]] of [
   const lo = [Infinity, Infinity, Infinity];
   const hi = [-Infinity, -Infinity, -Infinity];
   for (const b of bodies)
-    for (const f of b.faces)
+    for (const f of facesOf(b))
       for (let k = 0; k < f.length; k++) {
         lo[k % 3] = Math.min(lo[k % 3], f[k]);
         hi[k % 3] = Math.max(hi[k % 3], f[k]);
       }
   const inside = lo[0] >= -w / 2 - 1 && hi[0] <= w / 2 + 1 && lo[1] >= -d / 2 - 1 && hi[1] <= d / 2 + 1 && lo[2] >= -1 && hi[2] <= h + 1;
   const fills = near(lo[2], 0, 1) && near(hi[2], h, 1) && hi[0] - lo[0] > w * 0.5;
-  check(inside && fills && bodies.every((b) => b.faces.every((f) => f.length >= 9 && f.length % 3 === 0)), `an RPC ${what} stands in its box, from its foot to its top (${lo.map(Math.round)} to ${hi.map(Math.round)})`);
+  check(inside && fills && bodies.every((b) => facesOf(b).every((f) => f.length >= 9 && f.length % 3 === 0)), `an RPC ${what} stands in its box, from its foot to its top (${lo.map(Math.round)} to ${hi.map(Math.round)})`);
 }
 
 // a stair drawn by its flight: the stair's own record, with no body, isn't a box drawn
@@ -414,7 +415,7 @@ for (const [what, bodies, [w, d, h]] of [
     const lo = [Infinity, Infinity, Infinity];
     const hi = [-Infinity, -Infinity, -Infinity];
     for (const b of o.bodies)
-      for (const f of b.faces)
+      for (const f of facesOf(b))
         for (let k = 0; k < f.length; k++) {
           lo[k % 3] = Math.min(lo[k % 3], f[k]);
           hi[k % 3] = Math.max(hi[k % 3], f[k]);
@@ -445,7 +446,7 @@ for (const [what, bodies, [w, d, h]] of [
     const len = Math.hypot(dx, dy);
     let worst = 0;
     for (const b of o.bodies)
-      for (const f of b.faces)
+      for (const f of facesOf(b))
         for (let k = 0; k < f.length; k += 3) worst = Math.max(worst, Math.abs((f[k] - wall.start.x) * (-dy / len) + (f[k + 1] - wall.start.y) * (dx / len)));
     return worst <= wall.thickness / 2 + 0.01;
   };
@@ -594,7 +595,7 @@ const hole0 = slab0.holes![0];
 check(near(Math.min(...hole0.map((p) => p.x)), 10 * FT, 0.5) && near(Math.min(...hole0.map((p) => p.y)), 6 * FT, 0.5), "the hole sits where its outline is placed: from the host's location, in mm");
 check(voidB.notes.includes("2 openings in floors, roofs or other objects are cut out of their hosts: 1 in slabs and 1 through bodies"), `the notes say how many voids are cut (${voidB.notes.filter((n) => /openings in floors/.test(n)).join(" | ")})`);
 const roof = voidB.objects.find((o) => voidB.categories[o.category]?.name === "Roofs");
-const roofVol = (bodies: { faces: number[][] }[]) => Math.abs(signedVolume(bodies.flatMap((b) => triangulate(b.faces))));
+const roofVol = (bodies: Body[]) => Math.abs(signedVolume(bodies.flatMap((b) => triangulateBody(b))));
 const roofBefore = revitBuilding({ model: cutModel([voidRoof()] as unknown as RvtEntity[]), diagnostics: {}, glb: rvt.modelToGlb(cutModel([voidRoof()] as unknown as RvtEntity[])) }, "Roof.rvt").objects[0];
 check(!!roof && !!roofBefore && roof.bodies.length > 0, "the roof is drawn as a body");
 if (roof && roofBefore) {
@@ -622,16 +623,16 @@ check(bodyB.notes.includes("1 hole cut in walls drawn as bodies, 0 from the open
     return Array.from({ length: flat.length / 9 }, (_, k) => flat.slice(9 * k, 9 * k + 9));
   };
   // a 20 by 12 ft plate; the same plate with a 10 by 6 ft opening in it (from (5, 3) to (15, 9) ft), made of four pieces
-  const plate = [{ faces: box(0, 0, 20, 12) }];
-  const frame = [{ faces: box(0, 0, 20, 3) }, { faces: box(0, 9, 20, 12) }, { faces: box(0, 3, 5, 9) }, { faces: box(15, 3, 20, 9) }];
+  const plate = [{ ...flatFaces(box(0, 0, 20, 12)) }];
+  const frame = [{ ...flatFaces(box(0, 0, 20, 3)) }, { ...flatFaces(box(0, 9, 20, 12)) }, { ...flatFaces(box(0, 3, 5, 9)) }, { ...flatFaces(box(15, 3, 20, 9)) }];
   const voidOver = (x0: number, y0: number, x1: number, y1: number, tag: string) => ({ kind: "VoidOpening", host: 0, tag, outline_feet: [[x0, y0], [x1, y0], [x1, y1], [x0, y1]] });
   const hostEnt = { kind: "BuildingElement", location_feet: [0, 0, 0], rotation_radians: 0 };
-  const run = (bodies: { faces: number[][] }[], voids: unknown[]) => {
+  const run = (bodies: Body[], voids: unknown[]) => {
     const obj = { bodies, storey: 0, category: 0, name: "", type: "", properties: {} };
     const recs = cutVoids([hostEnt, ...voids] as unknown as RvtEntity[], [], [obj as unknown as BuildingObject], new Map(), new Map([[0, 0]]), new Map());
     return { recs, obj };
   };
-  const volOf = (bs: { faces: number[][] }[]) => Math.abs(signedVolume(bs.flatMap((b) => triangulate(b.faces))));
+  const volOf = (bs: Body[]) => Math.abs(signedVolume(bs.flatMap((b) => triangulateBody(b))));
 
   const solid = run(plate, [voidOver(1, 1, 3, 3, "7001")]);
   check(solid.recs[0]?.outcome === "body" && solid.recs[0].hits === solid.recs[0].rays, `a void over solid plate is cut (${solid.recs[0]?.hits}/${solid.recs[0]?.rays} rays hit)`);

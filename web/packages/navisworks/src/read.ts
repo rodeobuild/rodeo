@@ -18,7 +18,23 @@
 
 import { inflate } from "@rodeo.build/codecs";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import { decodeLatin1, type MeshPartDraft, flatPart } from "@rodeo.build/format";
+import { decodeLatin1, FacesBuilder, type MeshPart } from "@rodeo.build/format";
+
+/** A part as the reader builds it: its faces as a builder, its other keys as they are set. */
+type PartDraft = Omit<MeshPart, "xyz" | "starts"> & { faces: FacesBuilder };
+
+/** The reader's part made flat where its faces stood (flatPart's key order). */
+function finishPart(p: PartDraft): MeshPart {
+  const f = p.faces.done();
+  const out: Record<string, unknown> = {};
+  for (const k of Object.keys(p)) {
+    if (k === "faces") {
+      out.xyz = f.xyz;
+      out.starts = f.starts;
+    } else out[k] = (p as unknown as Record<string, unknown>)[k];
+  }
+  return out as unknown as MeshPart;
+}
 import type { Property, PropertySets } from "@rodeo.build/vwx/building";
 
 const SECTION = "#LcUStream";
@@ -1315,7 +1331,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
   const unitInfo = loaderUnit(bytes, sections);
   if (!unitInfo) warnings.push("the file does not name its length unit, so its coordinates are taken as metres");
 
-  const parts = new Map<string, MeshPartDraft>();
+  const parts = new Map<string, PartDraft>();
   if (stats) {
     stats.chunks = geo.chunks.length;
     stats.fragments = fragments.length;
@@ -1354,7 +1370,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
       const parent = leaf ? occurrences[leaf.parent] : undefined;
       part = {
         name: leaf?.name || parent?.name || name,
-        faces: [],
+        faces: new FacesBuilder(),
         color: { r: frag.look.r, g: frag.look.g, b: frag.look.b },
         ...(leaf?.group ? { group: leaf.group } : {}),
         ...(parent?.name ? { tag: parent.name } : {}),
@@ -1376,7 +1392,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
       const a = t[i];
       const b = flip ? t[i + 2] : t[i + 1];
       const c = flip ? t[i + 1] : t[i + 2];
-      part.faces.push([
+      part.faces.add([
         placed[3 * a], placed[3 * a + 1], placed[3 * a + 2],
         placed[3 * b], placed[3 * b + 1], placed[3 * b + 2],
         placed[3 * c], placed[3 * c + 1], placed[3 * c + 2],
@@ -1384,7 +1400,7 @@ export function parseNavisworks(bytes: Uint8Array, name: string, stats?: Naviswo
     }
   }
 
-  const out = [...parts.values()].filter((p) => p.faces.length > 0).map(flatPart);
+  const out = [...parts.values()].filter((p) => p.faces.faces > 0).map(finishPart);
   const result: MeshFile = {
     parts: out,
     skipped,

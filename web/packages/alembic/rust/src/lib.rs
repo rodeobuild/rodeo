@@ -4,6 +4,7 @@
 //! `read_abc` and `read_abc_info` give the same values to Rust programs.
 
 pub mod read;
+mod flat;
 
 pub use read::{read_abc, read_abc_info};
 use rodeo_format::Value;

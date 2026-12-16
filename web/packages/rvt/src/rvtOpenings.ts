@@ -10,7 +10,7 @@
 
 import { subtractMeshes } from "@rodeo.build/vwx/csg";
 import type { Body } from "@rodeo.build/vwx/building";
-import { NO_WASM, triangleRows } from "@rodeo.build/format";
+import { flatFaces, NO_WASM, triangleRows, type FlatFaces } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 
 /** A STEP argument: a number, a string, an entity reference (#id), an enumeration (.NAME.), $ (null), or a list. */
@@ -455,6 +455,20 @@ export function triangulate(faces: readonly number[][]): number[] {
   return out;
 }
 
+/** triangulate for a body's faces held flat: the same triangles, read straight from its xyz and starts. */
+export function triangulateBody(b: FlatFaces): number[] {
+  const { xyz, starts } = b;
+  const out: number[] = [];
+  for (let i = 0; i + 1 < starts.length; i++) {
+    const at = starts[i];
+    const len = starts[i + 1] - at;
+    if (len % 3 !== 0) continue;
+    const n = len / 3;
+    for (let k = 1; k + 1 < n; k++) out.push(xyz[at], xyz[at + 1], xyz[at + 2], xyz[at + 3 * k], xyz[at + 3 * k + 1], xyz[at + 3 * k + 2], xyz[at + 3 * k + 3], xyz[at + 3 * k + 4], xyz[at + 3 * k + 5]);
+  }
+  return out;
+}
+
 /** The volume a closed triangle soup encloses, mm³ (negative when its faces point inward). */
 export function signedVolume(tris: ArrayLike<number>): number {
   let v = 0;
@@ -592,7 +606,7 @@ export interface BodyWallCuts {
  */
 export function cutBodyWall(bodies: readonly Body[], frame: WallFrame, openings: readonly OpeningInWall[]): BodyWallCuts {
   const out: BodyWallCuts = { bodies: [...bodies], holed: 0, cut: 0, fromIfc: 0, failed: 0, partly: 0 };
-  const parts = bodies.map((b) => triangulate(b.faces));
+  const parts = bodies.map((b) => triangulateBody(b));
   const solid: OpeningInWall[] = [];
   for (const o of openings) {
     const rays = holeRays(parts.flat(), frame, o.box);
@@ -602,7 +616,7 @@ export function cutBodyWall(bodies: readonly Body[], frame: WallFrame, openings:
   }
   if (!solid.length) return out;
   const next = cutParts(bodies, parts, solid.flatMap((o) => boxTriangles(frame, o.cutter)));
-  if (!next || solid.some((o) => holeRays(next.flatMap((b) => triangulate(b.faces)), frame, o.box).some((r) => r !== 0))) {
+  if (!next || solid.some((o) => holeRays(next.flatMap((b) => triangulateBody(b)), frame, o.box).some((r) => r !== 0))) {
     out.failed = solid.length;
     return out;
   }
@@ -617,7 +631,7 @@ export function cutBodyWall(bodies: readonly Body[], frame: WallFrame, openings:
  * does for a wall; null when a part can't be cut (open, or too big for csg.ts). Used for a floor's or roof's void.
  */
 export function subtractFrom(bodies: readonly Body[], cutter: number[]): Body[] | null {
-  return cutParts(bodies, bodies.map((b) => triangulate(b.faces)), cutter);
+  return cutParts(bodies, bodies.map((b) => triangulateBody(b)), cutter);
 }
 
 /** Each body with the cutter taken from every part it reaches; null when a part can't be cut (open, or too big for csg.ts). */
@@ -636,7 +650,7 @@ function cutParts(bodies: readonly Body[], parts: readonly number[][], cutter: n
       const result = subtractMeshes(tris, [cutter]);
       if (!result) throw new CutFailed();
       const faces = triangleRows(result.triangles);
-      if (faces.length) next.push({ ...body, faces });
+      if (faces.length) next.push({ ...body, ...flatFaces(faces) });
     }
   } catch (err) {
     if (err instanceof CutFailed) return null;

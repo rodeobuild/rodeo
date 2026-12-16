@@ -10,6 +10,7 @@
 
 import { type Attributes, type EditSession, type FieldKind, MAX_FIELD_NAME, type MeshElement, type NewShape, type PlainWallSpec, type Pt, type RecordFieldSpec, type RecordValue } from "@rodeo.build/vwx";
 import { drawOrderOf } from "@rodeo.build/vwx/drawOrder";
+import { faceCount, facesOf } from "@rodeo.build/format";
 import { faceMaterial, type Body, type BuildingModel, type DrawnGradient, type Material, type Placement, type Property, type PropertySets, type Rgb, type Slab } from "@rodeo.build/vwx/building";
 import { cornersInBatches, cornersOfBatch, type CornerOut } from "@rodeo.build/vwx/buildingCorners";
 import { joinHoles } from "./joinHoles.ts";
@@ -249,14 +250,14 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     progress?.("Making the other elements");
     type Item = (BuildingModel["openings"][number] | BuildingModel["objects"][number]) & { opening: boolean };
     // an opening with no body (an empty one) is only its hole in the wall
-    const items: Item[] = [...model.openings.filter((o) => o.bodies.some((b) => b.faces.length)).map((o) => ({ ...o, opening: true })), ...model.objects.map((o) => ({ ...o, opening: false }))];
+    const items: Item[] = [...model.openings.filter((o) => o.bodies.some((b) => faceCount(b) > 0)).map((o) => ({ ...o, opening: true })), ...model.objects.map((o) => ({ ...o, opening: false }))];
     const partsOf = (bodies: readonly Body[]) => {
       // a body in a material with a picture shows it, laid on each face from the plane it faces most
       const textures = bodies.map((b) => (b.box ? undefined : textureOf(b.material)));
       return {
-        parts: bodies.map((b) => b.faces),
+        parts: bodies.map((b) => facesOf(b)),
         attrs: bodies.map((b) => (b.color ? { ...solid(colorOf(b.color), b.box), ...(b.opacity !== undefined && !b.box ? { fillOpacity: b.opacity } : {}) } : b.box ? { fillOpacity: SEE_THROUGH } : b.opacity !== undefined ? { fillOpacity: b.opacity } : undefined)),
-        ...(textures.some((t) => t !== undefined) ? { textures, uvs: bodies.map((b, k) => (textures[k] === undefined ? undefined : b.faces.map((f) => boxUvs(f, model.materials[b.material!].texture!)))) } : {}),
+        ...(textures.some((t) => t !== undefined) ? { textures, uvs: bodies.map((b, k) => (textures[k] === undefined ? undefined : facesOf(b).map((f) => boxUvs(f, model.materials[b.material!].texture!)))) } : {}),
       };
     };
     // elements of one type whose bodies are alike in their own frames: a symbol for two or more. A
@@ -271,7 +272,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     // the elements that are compared: each one's own frame's corners are worked out for them in runs (the module's
     // batch, buildingCorners.ts), in this order, one answer taken per element
     type Ready = Item & { typeKey: string; placement: Placement };
-    const ready = items.filter((item): item is Ready => Boolean(item.typeKey && item.placement && item.bodies.length && !item.bodies.some((b) => b.box || !b.faces.length)));
+    const ready = items.filter((item): item is Ready => Boolean(item.typeKey && item.placement && item.bodies.length && !item.bodies.some((b) => b.box || !faceCount(b))));
     const ownCorners = cornersInBatches(ready.map((item) => ({ bodies: item.bodies, frame: { ...item.placement, mirror: false } })));
     for (const item of ready) {
       const variants = kinds.get(item.typeKey) ?? kinds.set(item.typeKey, []).get(item.typeKey)!;
@@ -315,7 +316,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
     let openings = 0;
     let objects = 0;
     // an element drawn only by its edges: its 3D polygons, each element in one group
-    const wire = new Set(items.filter((item) => !item.opening && !item.bodies.some((b) => b.faces.length) && "lines" in item && item.lines?.length));
+    const wire = new Set(items.filter((item) => !item.opening && !item.bodies.some((b) => faceCount(b)) && "lines" in item && item.lines?.length));
     for (const item of wire) {
       const dz = elevation(item.storey);
       try {
@@ -339,7 +340,7 @@ export function writeBuilding(s: EditSession, model: BuildingModel, progress?: (
           // its own x axis (backwards when it is mirrored), y and z, then where its origin lies
           return { symbol: instance.symbol, matrix: [m * c, m * n, 0, -n, c, 0, 0, 0, 1, at.x, at.y, at.z - dz], classIndex };
         }
-        const bodies = item.bodies.filter((b) => b.faces.length);
+        const bodies = item.bodies.filter((b) => faceCount(b) > 0);
         const { parts, ...rest } = partsOf(bodies);
         // a storey at zero leaves every height as it is (v - 0 is v to the bit), so its faces are used as they are, not copied
         return { parts: dz === 0 ? parts : parts.map((faces) => faces.map((f) => f.map((v, i) => (i % 3 === 2 ? v - dz : v)))), ...rest, classIndex };
@@ -507,24 +508,23 @@ function* framesOf(own: Frame, square: number | undefined): Generator<Frame> {
 /** Bodies in an element's own frame: placed at its origin, turned back by its turn, and mirrored back when it is. */
 function ownBodies(bodies: readonly Body[], { at, turn, mirror }: Frame): Body[] {
   const [c, n, m] = [Math.cos(turn), Math.sin(turn), mirror ? -1 : 1];
-  return bodies.map((b) => ({
-    ...b,
-    faces: b.faces.map((f) => {
-      const out = new Array<number>(f.length);
-      for (let k = 0; k + 2 < f.length; k += 3) {
-        const [dx, dy] = [f[k] - at.x, f[k + 1] - at.y];
-        out[k] = m * (dx * c + dy * n);
-        out[k + 1] = dy * c - dx * n;
-        out[k + 2] = f[k + 2] - at.z;
+  // each body's corners turned about the frame's origin, flat: the same numbers as its faces, in the same places
+  return bodies.map((b) => {
+    const xyz = new Float64Array(b.xyz.length);
+    for (let i = 0; i + 1 < b.starts.length; i++)
+      for (let k = b.starts[i], end = b.starts[i + 1]; k + 2 < end; k += 3) {
+        const [dx, dy] = [b.xyz[k] - at.x, b.xyz[k + 1] - at.y];
+        xyz[k] = m * (dx * c + dy * n);
+        xyz[k + 1] = dy * c - dx * n;
+        xyz[k + 2] = b.xyz[k + 2] - at.z;
       }
-      return out;
-    }),
-  }));
+    return { ...b, xyz };
+  });
 }
 
 /** Bodies' faces counted, and their colours and materials: those alike share it. */
 function shapeOf(bodies: readonly Body[]): string {
-  return bodies.map((b) => `${b.faces.length}${b.color ? `#${b.color.r},${b.color.g},${b.color.b}` : ""}${b.opacity !== undefined ? `@${b.opacity}` : ""}${b.material !== undefined ? `~${b.material}` : ""}`).join("|");
+  return bodies.map((b) => `${faceCount(b)}${b.color ? `#${b.color.r},${b.color.g},${b.color.b}` : ""}${b.opacity !== undefined ? `@${b.opacity}` : ""}${b.material !== undefined ? `~${b.material}` : ""}`).join("|");
 }
 
 /** whole-object texture part (setObjectTexture) */
@@ -559,7 +559,7 @@ export function boxUvs(face: readonly number[], texture: NonNullable<Material["t
 /** A body's area (mm²): its faces' summed, each by its corners (Newell's). */
 function areaOf(body: Body): number {
   let sum = 0;
-  for (const f of body.faces) {
+  for (const f of facesOf(body)) {
     let [x, y, z] = [0, 0, 0];
     for (let k = 0; k + 2 < f.length; k += 3) {
       const j = (k + 3) % f.length;

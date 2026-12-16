@@ -169,5 +169,5 @@ fn pair_pts(v: &Value) -> Vec<(f64, f64)> {
 
 /// `[{ faces, color }]` for a stand-in's bodies.
 fn bodies_value(parts: Vec<(Vec<Vec<f64>>, Value)>) -> Value {
-    Value::Arr(parts.into_iter().map(|(f, c)| Obj::new().set("faces", Value::from(f)).set("color", c).into()).collect())
+    Value::Arr(parts.into_iter().map(|(f, c)| building::body_value(f, Some(c), false)).collect())
 }

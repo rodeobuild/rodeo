@@ -114,6 +114,13 @@ pub struct DocMemo<'a> {
     /// the records the resource list reads, in record order: a resource type with a name (model_resources_list.rs), so a
     /// walk of the list touches these and not every record of a large drawing (147,000 on Ladybug's sample)
     pub resource_recs: std::cell::OnceCell<Result<Vec<(usize, &'static str, u32)>, String>>,
+    /// walkResources of the Doc with its textures' list (model3d_walk.rs's resources_in), built once: the walk probes
+    /// (ops 965 and 966) used to read every record's resources again per call
+    #[allow(clippy::type_complexity)]
+    pub walk_res: std::cell::OnceCell<Result<(std::rc::Rc<crate::model3d_build::model3d_walk::Resources>, Vec<crate::model3d_textures::Res>), String>>,
+    /// the placements as a map by record (model3d_walk.rs's placements_map), built once from placements: the probe that
+    /// takes them (op 965) used to build the map again per call
+    pub walk_placements: std::cell::OnceCell<std::rc::Rc<HashMap<usize, f64>>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.

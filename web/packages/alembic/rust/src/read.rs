@@ -4,6 +4,7 @@
 //! JavaScript's numbers are f64 throughout (positions and counts past 2^32 are exact to 2^53, as in read.ts), and
 //! its text is decoded as TextDecoder does (rodeo_format::js::decode_utf8).
 
+use crate::flat::Faces;
 use rodeo_format::js::{self, decode_utf8};
 use rodeo_format::{Obj, Value};
 use std::collections::HashMap;
@@ -728,7 +729,7 @@ fn mesh_of(
     // A mirrored placement turns the faces inside out, so its order is flipped back.
     let flip = reverse != (det3(&world) < 0.0);
     let np_f = np as f64;
-    let mut faces: Vec<Value> = Vec::new();
+    let mut faces = Faces::new();
     let mut o = 0.0f64;
     let mut bad = 0u64;
     for f in 0..cnt.len() {
@@ -765,7 +766,7 @@ fn mesh_of(
             let b = at_index(&idx, o + k).map(|v| v * 3.0);
             let d = at_index(&idx, o + k + 1.0).map(|v| v * 3.0);
             let corners = if flip { [a, d, b] } else { [a, b, d] };
-            faces.push(face_value(&placed, corners));
+            push_face(&mut faces, &placed, corners);
             k += 1.0;
         }
         o += c;
@@ -776,43 +777,32 @@ fn mesh_of(
             if bad == 1 { "" } else { "s" }
         ));
     }
-    if faces.is_empty() {
+    if faces.len() == 0 {
         w.warnings.push(format!("{name}: no faces at its first frame"));
         return Ok(());
     }
     let part = Obj::new()
         .set("name", name)
-        .set("faces", Value::Arr(faces))
+        .set("xyz", Value::F64s(faces.xyz))
+        .set("starts", Value::U32s(faces.starts))
         .set("group", top_name);
     w.parts.push(Value::from(part));
     Ok(())
 }
 
-/// One triangle's nine values, `[placed[p], placed[p + 1], placed[p + 2]]` for each corner p: numbers, or
-/// JavaScript's undefined where p is not a whole index into `placed` (such a face is an array with undefined in it).
-fn face_value(placed: &[f64], corners: [Option<f64>; 3]) -> Value {
-    let mut nums = [None::<f64>; 9];
+/// One triangle's nine values, `[placed[p], placed[p + 1], placed[p + 2]]` for each corner p, added to the part's flat faces.
+/// Where p is not a whole index into `placed`, JavaScript has undefined there, which the flat form holds as NaN (flatFaces
+/// gives the same number).
+fn push_face(out: &mut Faces, placed: &[f64], corners: [Option<f64>; 3]) {
+    let mut nums = [f64::NAN; 9];
     for (ci, p) in corners.into_iter().enumerate() {
         for j in 0..3 {
-            nums[ci * 3 + j] = p.and_then(|v| at_index(placed, v + j as f64));
+            if let Some(n) = p.and_then(|v| at_index(placed, v + j as f64)) {
+                nums[ci * 3 + j] = n;
+            }
         }
     }
-    if nums.iter().all(|x| x.is_some()) {
-        let mut v = Vec::with_capacity(9);
-        for x in nums {
-            v.push(x.unwrap_or(f64::NAN));
-        }
-        Value::Nums(v)
-    } else {
-        Value::Arr(
-            nums.iter()
-                .map(|x| match x {
-                    Some(n) => Value::Num(*n),
-                    None => Value::Undefined,
-                })
-                .collect(),
-        )
-    }
+    out.push(&nums);
 }
 
 /// The visibility an object's `visible` property gives at its first sample: 0 hidden, 1 shown, -1 (or none)

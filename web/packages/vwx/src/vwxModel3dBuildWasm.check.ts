@@ -965,7 +965,8 @@ function compareAfterEdit(what: string, s: ReturnType<typeof openVwx>): void {
     const got = tsOutcome(() => doc.model3d());
     const b = openVwx(sample, "made-up.vwx").doc as Model;
     compare("model3d() hand-back meshes", got, tsOutcome(() => buildModel3d(b, newKeptModel())));
-    if (f.model3dRefused !== doc.datas) fail("model3d() hand-back", "the module's hand-back was not kept: the next first build would ask it again");
+    // the key the Model keeps is its record list (dataList, a Chunked list), the list model3dInModule tests before it asks again
+    if (f.model3dRefused !== doc.dataList) fail("model3d() hand-back", "the module's hand-back was not kept: the next first build would ask it again");
     cancelXt(doc);
     cancelXt(b);
   }

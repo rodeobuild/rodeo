@@ -348,6 +348,7 @@ fn class_index_of(r: &SRec) -> Result<f64, String> {
 }
 
 /// A resource of the context (ctx.textures): its key, its image size (NaN when none) and its pixel size (None when none).
+#[derive(Clone)]
 pub struct Res {
     key: f64,
     image_size: f64,

@@ -5,6 +5,7 @@
 
 pub mod bevel;
 pub mod curve;
+pub mod flat;
 pub mod jsx;
 pub mod mesh;
 pub mod nurb;

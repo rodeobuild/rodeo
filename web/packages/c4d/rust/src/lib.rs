@@ -3,6 +3,7 @@
 //! ../c4d.wasm (`npx tsx scripts/rust.ts build c4d`), where operation 0 reads [bytes, name] and operation 1 reads the
 //! header of [bytes]; as an rlib, `read_c4d` and `c4d_header` give the same values to Rust programs.
 
+mod flat;
 pub mod materials;
 pub mod primitives;
 pub mod read;

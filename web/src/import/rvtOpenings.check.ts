@@ -12,9 +12,10 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import * as rvt from "../../vendor/rvt-rs/rvt.js";
 import type { Body } from "@rodeo.build/vwx/building";
+import { facesOf, flatFaces } from "@rodeo.build/format";
 import { revitBuilding } from "@rodeo.build/rvt/rvtBuilding";
 import { readWith } from "@rodeo.build/rvt/rvtModel";
-import { type WallBox, type WallFrame, boxTriangles, cutBodyWall, holeRays, ifcOpenings, isClosed, openingBoxIn, outlineIn, parseStep, signedVolume, triangulate, wallFrameOf } from "@rodeo.build/rvt/rvtOpenings";
+import { type WallBox, type WallFrame, boxTriangles, cutBodyWall, holeRays, ifcOpenings, isClosed, openingBoxIn, outlineIn, parseStep, signedVolume, triangulateBody, wallFrameOf } from "@rodeo.build/rvt/rvtOpenings";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -30,9 +31,9 @@ const boxBody = (frame: WallFrame, b: WallBox): Body => {
   const t = boxTriangles(frame, b);
   const faces: number[][] = [];
   for (let k = 0; k < t.length; k += 9) faces.push(t.slice(k, k + 9));
-  return { faces };
+  return { ...flatFaces(faces) };
 };
-const rays = (bodies: readonly Body[], frame: WallFrame, box: WallBox): number[] => holeRays(bodies.flatMap((b) => triangulate(b.faces)), frame, box);
+const rays = (bodies: readonly Body[], frame: WallFrame, box: WallBox): number[] => holeRays(bodies.flatMap((b) => triangulateBody(b)), frame, box);
 
 // ---- a wall body and its door, built here -----------------------------------------------------------
 
@@ -43,15 +44,15 @@ check(!!frame && near(frame.start[0], 0, 1e-6) && near(frame.len, 6096, 1e-6) &&
 
 const WALL_BOX: WallBox = { a0: 0, a1: 6096, n0: -76.2, n1: 76.2, z0: 0, z1: 3000 };
 const wallBody = boxBody(frame, WALL_BOX);
-const volumeOf = (bodies: readonly Body[]): number => bodies.reduce((v, b) => v + signedVolume(triangulate(b.faces)), 0);
+const volumeOf = (bodies: readonly Body[]): number => bodies.reduce((v, b) => v + signedVolume(triangulateBody(b)), 0);
 const wallVolume = 6096 * 152.4 * 3000;
 check(near(volumeOf([wallBody]), wallVolume, wallVolume * 1e-9), `the wall body is a closed box of its volume (${volumeOf([wallBody]).toExponential(4)} mm³)`);
-check(isClosed(triangulate(wallBody.faces)), "and closed, every edge shared by two triangles");
+check(isClosed(triangulateBody(wallBody)), "and closed, every edge shared by two triangles");
 
 // a door 1 m wide and 2.1 m high in it, its body a box across the wall's middle
 const DOOR_BOX: WallBox = { a0: 2000, a1: 3000, n0: -40, n1: 40, z0: 0, z1: 2100 };
 const doorBody = boxBody(frame, DOOR_BOX);
-const door = openingBoxIn(frame, doorBody.faces);
+const door = openingBoxIn(frame, facesOf(doorBody));
 check(!!door && near(door.a0, 2000, 1e-6) && near(door.a1, 3000, 1e-6) && near(door.z1, 2100, 1e-6), `the door's box in its wall is read from its body (${JSON.stringify(door)})`);
 
 check(rays([wallBody], frame, DOOR_BOX).every((r) => r === 2), `before the cut, every ray through the door's box stops in the solid wall (${rays([wallBody], frame, DOOR_BOX)})`);
@@ -60,7 +61,7 @@ const cut = cutBodyWall([wallBody], frame, [{ box: door!, cutter: door!, fromIfc
 check(cut.cut === 1 && cut.holed === 0 && cut.failed === 0 && cut.partly === 0 && cut.fromIfc === 0, `the door's hole is cut from its own box (${JSON.stringify({ ...cut, bodies: undefined })})`);
 const holeVolume = 1000 * 152.4 * 2100;
 check(near(volumeOf(cut.bodies), wallVolume - holeVolume, wallVolume * 1e-6), `the body's volume drops by the hole's (${volumeOf(cut.bodies).toExponential(5)} from ${wallVolume.toExponential(5)}, minus ${holeVolume.toExponential(5)})`);
-check(cut.bodies.every((b) => isClosed(triangulate(b.faces))), "and the body is still closed");
+check(cut.bodies.every((b) => isClosed(triangulateBody(b))), "and the body is still closed");
 check(rays(cut.bodies, frame, DOOR_BOX).every((r) => r === 0), `after the cut, every ray through the door's box passes (${rays(cut.bodies, frame, DOOR_BOX)})`);
 check(rays(cut.bodies, frame, { a0: 4000, a1: 5000, n0: -40, n1: 40, z0: 0, z1: 2100 }).every((r) => r === 2), "and the rays through the wall beside it still stop (control)");
 
@@ -75,11 +76,12 @@ check(already.holed === 1 && already.cut === 0 && already.bodies.length === hole
 
 // an open body cannot be cut: its door stays as it was
 // the same body with its first triangle taken away
-const tris = triangulate(wallBody.faces);
-const open: Body = { faces: [] };
-for (let k = 9; k < tris.length; k += 9) open.faces.push(tris.slice(k, k + 9));
+const tris = triangulateBody(wallBody);
+const openFaces: number[][] = [];
+for (let k = 9; k < tris.length; k += 9) openFaces.push(tris.slice(k, k + 9));
+const open: Body = { ...flatFaces(openFaces) };
 const failed = cutBodyWall([open], frame, [{ box: door!, cutter: door!, fromIfc: false }]);
-check(failed.failed === 1 && failed.cut === 0 && failed.bodies.length === 1 && triangulate(failed.bodies[0].faces).length === tris.length - 9, "a body with an open surface is not cut: counted as failed, and drawn as it was");
+check(failed.failed === 1 && failed.cut === 0 && failed.bodies.length === 1 && triangulateBody(failed.bodies[0]).length === tris.length - 9, "a body with an open surface is not cut: counted as failed, and drawn as it was");
 
 // a hole half in the body: the rays that stop and those that pass disagree, so the wall is left alone
 const half: Body[] = [boxBody(frame, { a0: 0, a1: 2500, n0: -76.2, n1: 76.2, z0: 0, z1: 3000 }), boxBody(frame, { a0: 2500, a1: 6096, n0: -76.2, n1: 76.2, z0: 0, z1: 3000 })];
@@ -165,7 +167,7 @@ if (samples) {
         for (const d of ents.filter((x) => x.kind === "BuildingElement" && (x.ifc_type === "IFCDOOR" || x.ifc_type === "IFCWINDOW") && x.host_element_index === i)) {
           const dId = d.name?.split(":").pop();
           const dOpening = built.openings.find((o) => o.properties.Revit?.find((p) => p.name === "Element ID")?.value === Number(dId));
-          const box = dOpening && openingBoxIn(fr, dOpening.bodies.flatMap((b) => b.faces));
+          const box = dOpening && openingBoxIn(fr, dOpening.bodies.flatMap((b) => facesOf(b)));
           if (!box) continue;
           doors++;
           const r = rays(drawn.bodies, fr, box);

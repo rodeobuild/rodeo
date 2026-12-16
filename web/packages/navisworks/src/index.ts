@@ -5,7 +5,7 @@
 // The readers below are the package's functions by their own names; each runs in navisworks.wasm (its Rust) once `wasm`
 // has the module, else in read.ts, with the same values.
 
-import { NO_WASM, triangleRows, type FormatLib } from "@rodeo.build/format";
+import { NO_WASM, type FormatLib } from "@rodeo.build/format";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import { navisworksSpec } from "./info.ts";
 import {
@@ -68,23 +68,9 @@ export function readNwf(bytes: Uint8Array): string[] {
   return v === NO_WASM ? readNwfTs(bytes) : (v as string[]);
 }
 
-/**
- * The module's model as the MeshFile read.ts gives: its faces, which come as one flat array of nine numbers a face,
- * split into the number[] triples read.ts makes, and each part's keys kept in their order.
- */
+/** The module's model as the MeshFile read.ts gives: its parts already flat (xyz and starts), so it is handed over as it is. */
 function toMesh(model: { parts: Record<string, unknown>[] } & Omit<MeshFile, "parts">): MeshFile {
-  const parts = model.parts.map((p) => {
-    const out: Record<string, unknown> = {};
-    for (const key of Object.keys(p)) {
-      if (key !== "faces") {
-        out[key] = p[key];
-        continue;
-      }
-      out.faces = triangleRows(p.faces as Float64Array, true);
-    }
-    return out;
-  });
-  return { parts, skipped: model.skipped, warnings: model.warnings, frame: model.frame } as unknown as MeshFile;
+  return { parts: model.parts, skipped: model.skipped, warnings: model.warnings, frame: model.frame } as unknown as MeshFile;
 }
 
 /** The format with its reader: a .nwc or .nwd as its MeshFile of parts. */
