@@ -8,10 +8,14 @@
 // DWG_WASM_ROUNDS scales the made-up cases (default 1). A trap or any difference is a failure; a hand-off to the
 // TypeScript (HandedToTypeScript) is counted and printed.
 
+import { spawn, type ChildProcess } from "node:child_process";
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { createInterface } from "node:readline";
+import { fileURLToPath } from "node:url";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { Bits, classesOf, crcFailuresOfTs, decompress18, decompress21, fileOf, headerOf, headerVariablesOf, objectMap, sectionsOf, WINDOWS_1252, type DwgFile } from "./read.ts";
+import type { ClassesJob, ClassesOutcome } from "./dwgFileWasmWorker.check.ts";
+import { Bits, crcFailuresOfTs, decompress18, decompress21, fileOf, headerOf, headerVariablesOf, objectMap, sectionsOf, WINDOWS_1252, type DwgFile } from "./read.ts";
 import { r2007HeaderHandles } from "./dwgR2007Handles.ts";
 import { wasm } from "./wasm.ts";
 
@@ -62,6 +66,74 @@ function both(label: string, op: number, input: unknown, ts: () => unknown): voi
   compared++;
   const d = differ(got, expected);
   if (d) fail(`${label}: ${d}`);
+}
+
+// ---- the classes comparisons, judged in worker processes --------------------------------------------------------------
+// The classes calls are most of this check's time (a corrupt section makes classesOf read zeros for millions of bits), and
+// each is independent of the others, so they are made here in the same order, as before, and judged by WORKERS worker
+// processes (dwgFileWasmWorker.check.ts: the same both() on each input, to the bit). The counts and messages are the
+// same, in the same order; the workers start after the timed rows' inputs are made and nothing else here runs with them.
+
+const WORKERS = Number(process.env.DWG_CHECK_WORKERS ?? 6);
+const deferred: { label: string; job: Omit<ClassesJob, "id"> }[] = [];
+function deferClasses(label: string, kind: ClassesJob["kind"], v: number, maint: number, bytes: Uint8Array): void {
+  deferred.push({ label, job: { kind, v, maint, bytes: Array.from(bytes) } });
+}
+
+function runClassesJobs(jobs: ClassesJob[]): Promise<ClassesOutcome[]> {
+  return new Promise((resolve, reject) => {
+    const outcomes = new Array<ClassesOutcome>(jobs.length);
+    if (jobs.length === 0) return resolve(outcomes);
+    let next = 0;
+    let done = 0;
+    const children: ChildProcess[] = [];
+    const stop = (): void => {
+      for (const c of children) c.kill();
+    };
+    const helper = fileURLToPath(new URL("./dwgFileWasmWorker.check.ts", import.meta.url));
+    const feed = (c: ChildProcess): void => {
+      c.stdin!.write(`${JSON.stringify(jobs[next++])}\n`);
+    };
+    for (let k = 0; k < Math.min(WORKERS, jobs.length); k++) {
+      const c = spawn(process.execPath, ["--import", "tsx", helper], { stdio: ["pipe", "pipe", "inherit"] });
+      children.push(c);
+      createInterface({ input: c.stdout! }).on("line", (line) => {
+        const { id, out } = JSON.parse(line) as { id: number; out: ClassesOutcome };
+        outcomes[id] = out;
+        done++;
+        if (done === jobs.length) {
+          stop();
+          resolve(outcomes);
+        } else if (next < jobs.length) feed(c);
+      });
+      c.on("error", (e) => {
+        stop();
+        reject(e);
+      });
+      c.on("exit", (code) => {
+        if (done < jobs.length) {
+          stop();
+          reject(new Error(`a classes worker exited (${code}) with ${jobs.length - done} jobs left`));
+        }
+      });
+      feed(c);
+    }
+  });
+}
+
+/** Judges every deferred classes comparison, counting and reporting each as both() would, in the order it was made. */
+async function judgeClasses(): Promise<void> {
+  const outcomes = await runClassesJobs(deferred.map((d, id) => ({ id, ...d.job })));
+  deferred.forEach((d, i) => {
+    const out = outcomes[i]!;
+    if (out.status === "tsTrap") throw new WebAssembly.RuntimeError(out.message);
+    if (out.status === "handed") handed++;
+    else if (out.status === "trap") fail(`${d.label}: the module trapped (${out.message})`);
+    else {
+      compared++;
+      if (out.d) fail(`${d.label}: ${out.d}`);
+    }
+  });
 }
 
 const pairs = (m: ReadonlyMap<unknown, unknown>): [unknown, unknown][] => [...m.entries()];
@@ -260,8 +332,8 @@ for (const path of samples) {
     }
     if (cls) {
       const sec = changed(cls);
-      both(`classes ${path} v${v}`, 13, [v, f.maint, cls], () => pairs(classesOf({ bytes: cls, v, maint: f.maint, decoder: WINDOWS_1252 }, cls)).map(([k, c]) => [k, { name: (c as { name: string }).name, entity: (c as { entity: boolean }).entity }]));
-      both(`classes changed ${path} v${v}`, 13, [v, f.maint, sec], () => pairs(classesOf({ bytes: sec, v, maint: f.maint, decoder: WINDOWS_1252 }, sec)));
+      deferClasses(`classes ${path} v${v}`, "sample", v, f.maint, cls);
+      deferClasses(`classes changed ${path} v${v}`, "changed", v, f.maint, sec);
     }
   }
   if (secs.handles) {
@@ -287,8 +359,10 @@ for (let k = 0; k < 400 * ROUNDS; k++) {
   const sec = bytesOf(int(160), false);
   const v = pick([1015, 1018, 1021, 1024]);
   const f: DwgFile = { bytes: sec, v, maint: int(8), decoder: WINDOWS_1252 };
-  both(`classes made-up #${k}`, 13, [v, f.maint, sec], () => pairs(classesOf(f, sec)).map(([n, c]) => [n, { name: (c as { name: string }).name, entity: (c as { entity: boolean }).entity }]));
+  deferClasses(`classes made-up #${k}`, "made", v, f.maint, sec);
 }
+
+await judgeClasses();
 
 // ---- timing: the file layer on the largest sample -------------------------------------------------------------------------
 
