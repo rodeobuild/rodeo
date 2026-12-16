@@ -108,6 +108,9 @@ pub struct DocMemo {
     pub texture_counts: std::cell::OnceCell<Result<std::collections::HashMap<u64, (f64, f64)>, String>>,
     /// symbolDefs' rows in the symbol map's order (held_reads.rs)
     pub symbol_rows: std::cell::OnceCell<Result<std::rc::Rc<Vec<crate::held_reads::SymbolRow>>, String>>,
+    /// the records the resource list reads, in record order: a resource type with a name (model_resources_list.rs), so a
+    /// walk of the list touches these and not every record of a large drawing (147,000 on Ladybug's sample)
+    pub resource_recs: std::cell::OnceCell<Result<Vec<(usize, &'static str, u32)>, String>>,
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.
