@@ -134,24 +134,33 @@ export function levelsClash(levels: readonly { elevation_feet: number }[]): bool
 /**
  * The building model of a Revit read. `ifc` gives the IFC STEP text of the model (rvt-rs's modelToIfcStep),
  * read only when a wall drawn as a body needs an opening's outline to cut its hole; without it such a hole
- * is cut to the door's or window's own box. rvt.wasm's op 70 (revitBuildingWasm) gives the same model to the bit, and is faster
- * on the two largest samples, but slower on the others in fresh processes and in Chromium (RUST-COVERAGE.md, the revitBuilding rows),
- * so this stays TypeScript until it wins or ties everywhere.
+ * is cut to the door's or window's own box. rvt.wasm's op 70 (revitBuildingWasm) gives the same model to the bit: it is routed
+ * here (the module first, revitBuildingTs where no module is in use or the module hands the call over).
+ * Chromium, production build, 3 fresh pages a side, the whole drop-to-opened import and the building step (medians, ms; routed / TypeScript):
+ * 2022 ModelCreation 753 / 1,058 and 15 / 15; 2014 rst basic 738 / 1,158 and 38 / 45; 2024 magnetar 8,029 / 12,321 and 108 / 142;
+ * 2025 dosymep 14,451 / 15,921 and 1,783 / 2,013; omar-studio-34 7,563 / 9,836 and 194 / 187 (the TypeScript's rounds spread 175 to
+ * 341 ms, so the 4% is noise). See RUST-COVERAGE.md, the revitBuilding rows.
  */
 export function revitBuilding(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel {
-  return revitBuildingVoidsTs(read, fileName, grids, levels, ifc).model;
+  const built = revitBuildingWasm(read, fileName, grids, levels, ifc);
+  return built === NO_WASM ? revitBuildingTs(read, fileName, grids, levels, ifc) : built;
 }
 
 /**
  * revitBuilding in rvt.wasm (op 70), the same model to the bit as revitBuildingTs. Where the IFC text is first wanted the module
  * answers needIfc and keeps the run, and op 65 finishes that same run with the text (one read of the input, one pass over the
- * elements). NO_WASM where no module is in use or it hands the call over. Its input is revitBuildingInput(read), not the read.
- * Not routed (revitBuilding stays TypeScript): see there.
+ * elements). NO_WASM where no module is in use or it hands the call over; revitBuilding then runs revitBuildingTs.
+ * Its input is revitBuildingInput(read), not the read.
  */
 export function revitBuildingWasm(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): BuildingModel | typeof NO_WASM {
-  const first = wasm.call(70, [revitBuildingInput(read), fileName, grids ?? null, levels ?? null, ifc ? null : "", csgLimit()]);
+  const first = wasm.call(70, revitBuildingArgs(read, fileName, grids, levels, ifc));
   if (first === NO_WASM || !(first as { needIfc?: boolean }).needIfc) return first as BuildingModel | typeof NO_WASM;
   return ifc ? (wasm.call(65, [ifc()]) as BuildingModel | typeof NO_WASM) : NO_WASM;
+}
+
+/** The input of op 70 (what revitBuildingWasm sends, and warm.ts's warm-up call): the cut read, the file's name, the records, and the IFC flag. */
+export function revitBuildingArgs(read: RvtRead, fileName: string, grids?: GridFile, levels?: LevelFile, ifc?: () => string): unknown[] {
+  return [revitBuildingInput(read), fileName, grids ?? null, levels ?? null, ifc ? null : "", csgLimit()];
 }
 
 /**

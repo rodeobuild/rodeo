@@ -1,11 +1,14 @@
 // rvt.wasm's warm-up (format's WasmSlot.warmWith, see "First calls" in format/src/wasm.ts): two made-up Revit files'
 // streams, a family (PartAtom, a plain Atom with a category, a parameter and a type) and a project (ProjectInformation,
 // a zipped Atom), each with BasicFileInfo's release lines, a TransmissionData link and a one-pixel RevitPreview4.0, read
-// by operation 41 as readRevit reads a file. Its answers are dropped; what matters is that the module's readRevit code
-// runs once (both branches: the zip's inflate too), so a program that warms the module (the editor, while a picker is
-// open or a .rvt is dragged in) finds it compiled. Made up here, from no file.
+// by operation 41 as readRevit reads a file; and a made-up building read (one wall, one room) built by operation 70 as
+// revitBuilding builds one. Its answers are dropped; what matters is that the module's code for each runs once (both
+// branches: the zip's inflate too), so a program that warms the module (the editor, while a picker is open or a .rvt is
+// dragged in) finds it compiled. Made up here, from no file.
 
 import { revitFileOf, type RevitStreams } from "./rvt.ts";
+import { revitBuilding, revitBuildingArgs } from "./rvtBuilding.ts";
+import type { RvtRead } from "./rvtModel.ts";
 import { wasm } from "./wasm.ts";
 
 export { wasm };
@@ -47,17 +50,69 @@ const PROJECT_INFO = bytes([
 export const WARM_FAMILY: RevitStreams = { basic: BASIC, partAtom: PART_ATOM, projectInfo: null, transmission: TRANSMISSION, preview: PREVIEW };
 export const WARM_PROJECT: RevitStreams = { basic: BASIC, partAtom: null, projectInfo: PROJECT_INFO, transmission: TRANSMISSION, preview: PREVIEW };
 
+/** A glTF 2.0 holding only its JSON, padded with spaces to four bytes (the made-up read's body is its extrusion, not the glTF). */
+function glbOf(json: string): Uint8Array {
+  const text = new TextEncoder().encode(json);
+  const padded = text.length + ((4 - (text.length % 4)) % 4);
+  const out = new Uint8Array(20 + padded).fill(0x20);
+  const view = new DataView(out.buffer);
+  out.set([0x67, 0x6c, 0x54, 0x46], 0); // "glTF"
+  view.setUint32(4, 2, true);
+  view.setUint32(8, out.length, true);
+  view.setUint32(12, padded, true);
+  out.set([0x4a, 0x53, 0x4f, 0x4e], 16); // "JSON"
+  out.set(text, 20);
+  return out;
+}
+
+/**
+ * A made-up Revit read for op 70's warm-up: one wall (its extrusion, its storey, its material layers) and one room, so the
+ * module's building code for walls and rooms runs once. Made up here, from no file.
+ */
+export const WARM_READ = {
+  model: {
+    project_name: "Warm",
+    entities: [
+      {
+        kind: "BuildingElement",
+        name: "Basic Wall: Warm",
+        ifc_type: "IfcWall",
+        predefined_type: null,
+        location_feet: [0, 0, 0],
+        rotation_radians: 0,
+        extrusion: { width_feet: 0.5, depth_feet: 0.5, height_feet: 10, profile_override: null },
+        host_element_index: null,
+        storey_index: 0,
+        material_index: 0,
+        material_layer_set_index: 0,
+        solid_shape: null,
+        representation_map_index: null,
+        type_guid: null,
+      },
+      { kind: "Room", name: "Room", tag: "", outline_feet: [[0, 0], [10, 0], [10, 10], [0, 10]], location_feet: [5, 5, 0], property_set: { name: "Room", properties: [] } },
+    ],
+    building_storeys: [{ name: "Level 1", elevation_feet: 0 }],
+    materials: [{ name: "Material 0", color_packed: 0xffffff, transparency: null }],
+    material_layer_sets: [{ name: "Set", layers: [{ material_index: 0, thickness_feet: 0.5 }] }],
+  },
+  diagnostics: {},
+  glb: glbOf('{"asset":{"version":"2.0"},"scene":0,"scenes":[{"nodes":[]}],"nodes":[]}'),
+} as unknown as RvtRead;
+
 /** The module's warm-up calls: readRevit's operation 41 on each made-up file, as the program hands it the streams. */
 /** readRevit's operation 41 input for a file's streams, as rust/src/file.rs reads it: [name, the five streams]. */
 export const revitInputOf = (s: RevitStreams, name: string): unknown[] => [name, s.basic, s.partAtom, s.projectInfo, s.transmission, s.preview];
 
+// One warmWith call holds every warm-up op: it keeps only the last registration (WasmSlot.warmWith).
 wasm.warmWith(
   () => [
     [41, revitInputOf(WARM_FAMILY, "Warm.rfa")],
     [41, revitInputOf(WARM_PROJECT, "Warm.rvt")],
+    [70, revitBuildingArgs(WARM_READ, "Warm.rvt")],
   ],
   () => {
     revitFileOf(WARM_FAMILY, "Warm.rfa");
     revitFileOf(WARM_PROJECT, "Warm.rvt");
+    revitBuilding(WARM_READ, "Warm.rvt");
   },
 );
