@@ -561,7 +561,10 @@ export function boxUvs(face: readonly number[], texture: NonNullable<Material["t
 function areaOf(body: Body): number {
   let sum = 0;
   for (const f of facesOf(body)) {
-    let [x, y, z] = [0, 0, 0];
+    // plain lets: array destructuring runs the iterator protocol, one allocation per face
+    let x = 0;
+    let y = 0;
+    let z = 0;
     for (let k = 0; k + 2 < f.length; k += 3) {
       const j = (k + 3) % f.length;
       x += (f[k + 1] - f[j + 1]) * (f[k + 2] + f[j + 2]);

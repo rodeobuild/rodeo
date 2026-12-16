@@ -7,6 +7,9 @@ model's levels, elements, geometry and parameters with it, in the import's worke
 (`src/app/revitImport.worker.ts`) in the browser and directly under Node in the checks.
 
 - Version: v0.27.0 (commit 72b8b6d8), `rvt-wasm` crate, release profile, no wasm-opt.
+- Inflate: flate2 on its zlib-rs backend (pure Rust, `default-features = false`) instead of miniz_oxide. The
+  patch's Cargo.toml hunk makes that change; it is about 4 to 5% off the read on a 57 MB file, and the 695-file hash
+  pass (JSON, glTF, IFC) matches the miniz build.
 - Upstream now does what Rodeo's patch did on v0.15.0 for: saved graphics on Revit 2015 to 2022,
   external symbols with no `m_GRepId`, flip controls (GBiFlipControl), curved edges whose fixed
   parameter drifts, cylinders with two loops, trims that are not the rectangle of their
