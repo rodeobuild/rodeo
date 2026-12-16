@@ -3,7 +3,7 @@
 //! end is a DataView's RangeError. The objects a decoder reads arrive as a Map of class → [guid, payload] pairs
 //! (`Objects::from_value`), the classes it needs only.
 
-use crate::pln::{allocation_payload, expand_group, is_rof, next_block, window, FIRST, SYSTEM_TAG};
+use crate::pln::{allocation_head, allocation_into, expand_group, is_rof, next_block, window, FIRST, SYSTEM_TAG};
 use rodeo_format::js;
 use rodeo_format::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -266,7 +266,7 @@ impl<'a> Objects<'a> {
 
     /// The objects of a gathered file, borrowed from it: the same classes and objects `from_value` reads from its Map.
     pub fn from_gathered(g: &'a Gathered) -> Objects<'a> {
-        let classes = g.classes.iter().map(|(cls, list)| (hex_of(cls), list.iter().map(|(guid, data)| Object { guid: *guid, data: &data[..] }).collect())).collect();
+        let classes = g.classes.iter().map(|(cls, list)| (hex_of(cls), list.iter().map(|(guid, s)| Object { guid: *guid, data: g.bytes(*s) }).collect())).collect();
         Objects { classes }
     }
 
@@ -363,16 +363,40 @@ pub type Wanted = BTreeSet<Guid>;
 
 /// The objects gathered: each class's objects, in the order the TypeScript's Map has the classes and objects in.
 pub struct Gathered {
-    pub classes: Vec<(Guid, Vec<(Guid, Vec<u8>)>)>,
+    pub classes: Vec<(Guid, Vec<(Guid, Span)>)>,
     index: BTreeMap<Guid, usize>,
+    /// the payloads' bytes, in chunks of about CHUNK bytes: one allocation per chunk, not one per object
+    chunks: Vec<Vec<u8>>,
 }
+
+/// Where an object's payload is: its chunk and the bytes [start, end) of it.
+#[derive(Clone, Copy)]
+pub struct Span {
+    chunk: usize,
+    start: usize,
+    end: usize,
+}
+
+const CHUNK: usize = 1 << 20;
 
 impl Gathered {
     pub fn new() -> Gathered {
-        Gathered { classes: Vec::new(), index: BTreeMap::new() }
+        Gathered { classes: Vec::new(), index: BTreeMap::new(), chunks: Vec::new() }
     }
 
-    fn push(&mut self, cls: Guid, guid: Guid, data: Vec<u8>) {
+    /// The chunk the next payload is written into (a new one once the last is full).
+    fn open_chunk(&mut self) -> usize {
+        if self.chunks.last().map_or(true, |c| c.len() >= CHUNK) {
+            self.chunks.push(Vec::with_capacity(CHUNK));
+        }
+        self.chunks.len() - 1
+    }
+
+    fn bytes(&self, s: Span) -> &[u8] {
+        &self.chunks[s.chunk][s.start..s.end]
+    }
+
+    fn commit(&mut self, cls: Guid, guid: Guid, span: Span) {
         let i = match self.index.get(&cls) {
             Some(&i) => i,
             None => {
@@ -381,7 +405,7 @@ impl Gathered {
                 self.classes.len() - 1
             }
         };
-        self.classes[i].1.push((guid, data));
+        self.classes[i].1.push((guid, span));
     }
 
     /// The gathered objects as the TypeScript receives them: [class text, [[guid text, payload bytes], …]] per class,
@@ -389,10 +413,10 @@ impl Gathered {
     pub fn into_value(self) -> Value {
         Value::Arr(
             self.classes
-                .into_iter()
+                .iter()
                 .map(|(cls, objs)| {
-                    let list = objs.into_iter().map(|(guid, data)| Value::Arr(vec![Value::Str(hex_of(&guid)), Value::Bytes(data)])).collect();
-                    Value::Arr(vec![Value::Str(hex_of(&cls)), Value::Arr(list)])
+                    let list = objs.iter().map(|(guid, s)| Value::Arr(vec![Value::Str(hex_of(guid)), Value::Bytes(self.bytes(*s).to_vec())])).collect();
+                    Value::Arr(vec![Value::Str(hex_of(cls)), Value::Arr(list)])
                 })
                 .collect(),
         )
@@ -420,21 +444,23 @@ pub fn gather(b: &[u8], from: i64, wanted: Option<&Wanted>, into: &mut Gathered)
 
 /// objects.ts's take: the allocation at `at`, when its class is wanted (its payload's first 16 bytes name the class).
 fn take(b: &[u8], at: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Result<(), String> {
-    let head = match allocation_payload(b, at, Some(16))? {
-        Some(h) if h.len() >= 16 => h,
+    let cls = match allocation_head(b, at)? {
+        Some((16, head)) => head,
         _ => return Ok(()),
     };
-    let mut cls = [0u8; 16];
-    cls.copy_from_slice(&head[..16]);
     if let Some(w) = wanted {
         if !w.contains(&cls) {
             return Ok(());
         }
     }
-    let Some(data) = allocation_payload(b, at, None)? else {
+    // the payload is written into the gathered chunks where it goes (nothing is written when its layout isn't known)
+    let chunk = into.open_chunk();
+    let start = into.chunks[chunk].len();
+    if allocation_into(b, at, &mut into.chunks[chunk])?.is_none() {
         return Ok(());
-    };
-    into.push(cls, guid_at(b, at + 11), data);
+    }
+    let span = Span { chunk, start, end: into.chunks[chunk].len() };
+    into.commit(cls, guid_at(b, at + 11), span);
     Ok(())
 }
 

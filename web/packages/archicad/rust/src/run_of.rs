@@ -400,18 +400,18 @@ fn runs_of_probe(input: &Tree) -> R<Tree> {
     });
     let mut runs = RunOf::new(lib.as_ref());
     // the calls in order: doors and windows (with their thickness), then objects and lamps
-    let mut calls: Vec<(Tree, bool, Option<f64>)> = Vec::new();
+    let mut calls: Vec<(&Tree, bool, Option<f64>)> = Vec::new();
     let lp = &arch.libparts;
     let mut t_index = 0usize;
     for list in [lp.get("doors"), lp.get("windows")] {
         for o in list.as_arr().unwrap_or(&[]) {
-            calls.push((o.clone(), true, Some(thickness.get(t_index).copied().unwrap_or(f64::NAN))));
+            calls.push((o, true, Some(thickness.get(t_index).copied().unwrap_or(f64::NAN))));
             t_index += 1;
         }
     }
     for list in [lp.get("objects"), lp.get("lamps")] {
         for o in list.as_arr().unwrap_or(&[]) {
-            calls.push((o.clone(), false, None));
+            calls.push((o, false, None));
         }
     }
     let mut out = Vec::with_capacity(calls.len());

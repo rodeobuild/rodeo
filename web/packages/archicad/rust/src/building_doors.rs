@@ -288,10 +288,13 @@ pub fn doors_windows(
         let bodies = arr(objects[cut.object].get("bodies")).to_vec();
         match cut_bodies(&bodies, CutFrame { sx: cut.start.x, sy: cut.start.y, ux: cut.u.x, uy: cut.u.y }, &cut.cuts) {
             Some(bodies) => {
-                let Value::Obj(o) = objects[cut.object].clone() else {
+                // the object's own fields, with its bodies put in place (no copy of the object's parameters and library part)
+                let Value::Obj(o) = &mut objects[cut.object] else {
                     return Err(to_typescript("an object that is not a plain object"));
                 };
-                objects[cut.object] = Value::Obj(Obj(o).set("bodies", Value::Arr(bodies)).0);
+                let mut fields = Obj(std::mem::take(o));
+                fields.put("bodies", Value::Arr(bodies));
+                *o = fields.0;
             }
             None => setup.approx("some doors and windows in walls that are bodies (slanted, profiled, of two thicknesses) aren't cut through them"),
         }

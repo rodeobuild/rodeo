@@ -244,7 +244,6 @@ pub struct Library<'a> {
 
 /// A placed element as runPart takes it: a door or window (opening) or an object or lamp.
 pub struct PartIn {
-    pub raw: Tree,
     pub placed: CPlaced,
     pub opening: bool,
     pub guid: String,
@@ -1044,7 +1043,6 @@ pub fn part_in(p: &Tree) -> PartIn {
     let pos = p.get("pos").nums().unwrap_or_default();
     let at3 = |i: usize| pos.get(i).copied().unwrap_or(f64::NAN);
     PartIn {
-        raw: p.clone(),
         placed: component_globals::placed_of_value(p),
         opening: is_true(p.get("opening")),
         guid: text_of(p.get("guid")).unwrap_or_default(),

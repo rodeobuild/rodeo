@@ -297,6 +297,13 @@ pub fn qlz_decompress(b: &[u8], o: i64, limit: Option<i64>) -> Result<Vec<u8>, S
 /// pln.ts's zeroMask: each mask byte says, low bit first, which of the next 8 bytes are stored (the rest are 0).
 pub fn zero_mask(b: &[u8], o: i64, stored: i64, size: i64) -> Result<Vec<u8>, String> {
     let mut out = zeros(size)?;
+    zero_mask_into(b, o, stored, &mut out);
+    Ok(out)
+}
+
+/// zeroMask into `out` (its length is the size; the bytes it holds are overwritten where the mask stores none, so zeros).
+fn zero_mask_into(b: &[u8], o: i64, stored: i64, out: &mut [u8]) {
+    let size = out.len() as i64;
     let end = (b.len() as i64).min(o + stored);
     let mut p = o;
     let mut d: i64 = 0;
@@ -317,7 +324,54 @@ pub fn zero_mask(b: &[u8], o: i64, stored: i64, size: i64) -> Result<Vec<u8>, St
             d += 1;
         }
     }
-    Ok(out)
+}
+
+/// `n` zeroed bytes appended to `out`, as zeros(n) gives them (the same size limit), returned for the caller to fill.
+fn grow_zeros(out: &mut Vec<u8>, n: i64) -> Result<&mut [u8], String> {
+    if n > 256 << 20 {
+        return Err(rodeo_format::wasm::to_typescript("an expansion this big is left to the TypeScript"));
+    }
+    let start = out.len();
+    out.resize(start + n.max(0) as usize, 0);
+    Ok(&mut out[start..])
+}
+
+/// allocation_payload(b, at, None) appended to `out`: the same bytes, written where the caller keeps them (no Vec of its own).
+/// None, with nothing appended, when the allocation's layout isn't known.
+pub fn allocation_into(b: &[u8], at: i64, out: &mut Vec<u8>) -> Result<Option<()>, String> {
+    let Some(l) = layout(b, at) else {
+        return Ok(None);
+    };
+    let want = l.size;
+    match l.kind {
+        Kind::Plain => {
+            let (s, e) = clamp_range(b.len(), l.data, l.data + want);
+            out.extend_from_slice(&b[s..e]);
+        }
+        Kind::Mask => {
+            let dst = grow_zeros(out, want)?;
+            zero_mask_into(b, l.data, l.stored, dst);
+        }
+        Kind::Qlz => {
+            // the same decode as allocation_payload's: its chunks into the payload's bytes, from 0 (the copies are within them)
+            let dst = grow_zeros(out, want)?;
+            let mut p = l.data;
+            let mut d: i64 = 0;
+            while d < want && p < l.data + l.stored {
+                let view = &mut dst[d as usize..];
+                d += qlz_into(b, p, view, Some(want - d))?;
+                let step = qlz_header(b, p).csize;
+                if step <= 0 {
+                    break;
+                }
+                p += step;
+            }
+            if d < want {
+                return Err("an allocation's QuickLZ chunks end early".to_string());
+            }
+        }
+    }
+    Ok(Some(()))
 }
 
 /// How an allocation's payload is stored (pln.ts's Layout).
@@ -355,6 +409,54 @@ fn layout(b: &[u8], at: i64) -> Option<Layout> {
         0x85 => Some(Layout { data: q + 8, stored: length, size: u32(b, q) as i64, kind: Kind::Mask }),
         0x86 => Some(Layout { data: q + 8, stored: length, size: u32(b, q) as i64, kind: Kind::Qlz }),
         _ => None,
+    }
+}
+
+/// The first 16 bytes of an allocation's payload, as allocation_payload(b, at, Some(16)) gives them, without a Vec per
+/// allocation: (how many bytes it holds, up to 16; the bytes). None when its layout isn't known. A QuickLZ payload is decoded
+/// into the same window allocation_payload uses (want + 264 bytes when the payload is longer than the head), so the bytes are
+/// the ones it gives: the hash table reads past the head.
+pub fn allocation_head(b: &[u8], at: i64) -> Result<Option<(usize, [u8; 16])>, String> {
+    let Some(l) = layout(b, at) else {
+        return Ok(None);
+    };
+    let want = l.size.min(16);
+    let mut head = [0u8; 16];
+    match l.kind {
+        Kind::Plain => {
+            let (s, e) = clamp_range(b.len(), l.data, l.data + want);
+            let n = e - s;
+            head[..n].copy_from_slice(&b[s..e]);
+            Ok(Some((n, head)))
+        }
+        Kind::Mask => {
+            let v = zero_mask(b, l.data, l.stored, want)?;
+            let n = v.len().min(16);
+            head[..n].copy_from_slice(&v[..n]);
+            Ok(Some((n, head)))
+        }
+        Kind::Qlz => {
+            let len = if want < l.size { want + 264 } else { want } as usize;
+            let mut buf = [0u8; 280];
+            let out = &mut buf[..len];
+            let mut p = l.data;
+            let mut d: i64 = 0;
+            while d < want && p < l.data + l.stored {
+                let view = &mut out[d as usize..];
+                d += qlz_into(b, p, view, Some(want - d))?;
+                let step = qlz_header(b, p).csize;
+                if step <= 0 {
+                    break;
+                }
+                p += step;
+            }
+            if d < want {
+                return Err("an allocation's QuickLZ chunks end early".to_string());
+            }
+            let n = want as usize;
+            head[..n].copy_from_slice(&out[..n]);
+            Ok(Some((n, head)))
+        }
     }
 }
 

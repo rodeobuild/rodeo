@@ -447,20 +447,20 @@ pub fn record_of(o: &Tree, opening: bool) -> Tree {
 }
 
 /// The placed parts of the read in readArchicad's order: doors, windows, objects, lamps (the opening flag for the first two).
-pub fn parts_of(arch: &ArchRead<'_>) -> Vec<(Tree, bool)> {
+pub fn parts_of<'l>(arch: &'l ArchRead<'_>) -> Vec<(&'l Tree, bool)> {
     let lp = &arch.libparts;
     let mut out = Vec::new();
     for o in arr(lp.get("doors")) {
-        out.push((o.clone(), true));
+        out.push((o, true));
     }
     for o in arr(lp.get("windows")) {
-        out.push((o.clone(), true));
+        out.push((o, true));
     }
     for o in arr(lp.get("objects")) {
-        out.push((o.clone(), false));
+        out.push((o, false));
     }
     for o in arr(lp.get("lamps")) {
-        out.push((o.clone(), false));
+        out.push((o, false));
     }
     out
 }
