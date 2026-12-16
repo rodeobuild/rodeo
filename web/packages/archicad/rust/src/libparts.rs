@@ -902,3 +902,56 @@ pub fn read_library_files<'a>(objects: &Objects<'a>) -> (Vec<LibFile<'a>>, Vec<(
     (files, problems)
 }
 
+/// The GSM sections the readers after the library read take from a library part: ANCS (the ancestry read_gsm reads), PARD (the
+/// parameters) and the 1DSC, 2DSC and 3DSC scripts (gsm_script). No other section is read after the library read.
+const KEPT_SECTIONS: [&str; 5] = ["ANCS", "PARD", "1DSC", "2DSC", "3DSC"];
+
+/// A library file as the readers after the library read take it (see `owned_library`): its GUID, name and library, and for a
+/// library part its GSM file compacted (`compact_gsm`). Owned, so the gathered class it was read from can be freed.
+pub struct OwnedLibFile {
+    pub guid: Guid,
+    pub file_name: Vec<u16>,
+    pub library: Option<Vec<u16>>,
+    /// the compact GSM bytes of a library part (None for a file that is not one)
+    pub gsm: Option<Vec<u8>>,
+}
+
+/// A GSM file of only the sections the readers after the library read take (KEPT_SECTIONS): the file's first 0x80 bytes (the
+/// magic, version, signature, the main and revision GUIDs), a directory of the kept sections in the file's order, then their
+/// bytes. Each section's bytes and directory entry are the file's own (only the offset moves), so read_gsm, read_pard and
+/// gsm_script give the same values for those sections as for the whole file.
+pub fn compact_gsm(file: &[u8], gsm: &GsmFile) -> Vec<u8> {
+    let dir = u32(file, 0x34) as i64;
+    // the directory index of each section: read_gsm reads the directory in order, one section per entry
+    let kept: Vec<(usize, &GsmSection)> = gsm.sections.iter().enumerate().filter(|(_, s)| KEPT_SECTIONS.contains(&s.name.as_str())).collect();
+    let data_at = 0x80 + 16 * kept.len();
+    let mut out: Vec<u8> = Vec::with_capacity(data_at + kept.iter().map(|(_, s)| s.length as usize).sum::<usize>());
+    out.extend_from_slice(&file[..0x80]);
+    out[0x24..0x28].copy_from_slice(&(kept.len() as u32).to_le_bytes());
+    out[0x34..0x38].copy_from_slice(&0x80u32.to_le_bytes());
+    let mut offset = data_at;
+    for (i, s) in &kept {
+        let q = (dir + 16 * *i as i64) as usize;
+        let mut entry = file[q..q + 16].to_vec();
+        entry[4..8].copy_from_slice(&(offset as u32).to_le_bytes());
+        out.extend_from_slice(&entry);
+        offset += s.length as usize;
+    }
+    for (_, s) in &kept {
+        let (a, b) = (s.offset as usize, (s.offset + s.length) as usize);
+        out.extend_from_slice(&file[a..b]);
+    }
+    out
+}
+
+/// The packed library's files as the readers after the library read take them (`None` when the class has no objects: then
+/// readArchicad's `library` is absent): read_library_files, each library part's GSM file compacted. The bytes are copied only
+/// for the kept sections, so the gathered class they were read from is no longer needed after this.
+pub fn owned_library(objects: &Objects) -> Option<Vec<OwnedLibFile>> {
+    if objects.get(CONTENT_CLASS).is_empty() {
+        return None;
+    }
+    let (files, _) = read_library_files(objects);
+    Some(files.iter().map(|f| OwnedLibFile { guid: f.guid, file_name: f.file_name.clone(), library: f.library.clone(), gsm: f.gsm.as_ref().map(|g| compact_gsm(f.bytes, g)) }).collect())
+}
+

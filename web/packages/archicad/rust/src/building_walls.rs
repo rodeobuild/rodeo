@@ -868,6 +868,8 @@ fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: b
     }
     let structure = read_structure(&objects)?;
     let (lib_parts, table) = read_lib_parts_indexed(&objects)?;
+    // the library's files, owned and compact: the readers after this take them from here, not from the gathered class
+    let library = crate::libparts::owned_library(&objects);
     if stop == 18 {
         return Ok(walls_answer(&setup, stage, objects_out, Some(after)));
     }
@@ -892,7 +894,7 @@ fn walls_from_gathered(input: &Value, gathered: Gathered, stop: u32, drafting: b
     let out = objects_stages(
         &mut setup,
         &objects,
-        ObjectsInput { attributes, construction, structure, lib_parts, table, made: None },
+        ObjectsInput { attributes, construction, structure, lib_parts, table, library, made: None },
         &stage,
         ObjectsFlags { skylights: true, placed: true, tail: true, drafting: pre_drafting },
         stairs_drawn,
