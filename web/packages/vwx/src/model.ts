@@ -90,7 +90,7 @@ import { RESOURCE_TYPES, collationRanksOf, readResources, sortResources, withHel
 import { isStory, readStory } from "./stories.ts";
 import { HELIODON, readHeliodonSun } from "./sun.ts";
 import { STYLE_LAYERS, readStyleLayers, styleLayersOf, type StyleLayer } from "./styleRecords.ts";
-import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, joinRecords, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
+import { Rec, TYPE_NAMES, adoptList, adoptSameLayout, buildTree, joinRecordChunks, rehang, rehangSpliced, splitRecords, type Rehung } from "./records.ts";
 import { type AnyDimensionFacts, dimensionFactsOf, dimensionTicks } from "./vwxDimension.ts";
 import { NURBS_CURVE } from "./vwxNurbs.ts";
 import { OVERALL, OVERRIDE_PARTS, OVERRIDE_TYPES, TAKES_TEXTURE, facePartOf, isTextureDict, partName, readTextureParts, rebuildsExactly, textureDict } from "./texmap.ts";
@@ -1784,7 +1784,7 @@ export class Model implements VwxDocument {
       const out = wasm.call(WRITE_HELD_OP, [held.id, this.header]);
       if (out !== NO_WASM) return out as Uint8Array;
     }
-    return writeContainer(this.header, joinRecords(this.recs));
+    return writeContainer(this.header, joinRecordChunks(this.recChunks.chunkArrays()));
   }
 
   holdsParts(): boolean {
