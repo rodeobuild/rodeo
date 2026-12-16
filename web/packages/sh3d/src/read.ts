@@ -21,6 +21,8 @@
 import earcut from "earcut";
 import { outward, subtractMeshes } from "@rodeo.build/vwx/csg";
 import { parseCollada, parseKmz } from "@rodeo.build/collada";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { baseKey, decodeText as objText, triangleRows, unfoldTree, type MeshPart, type MeshTexture, facesOf, flatFaces, type MeshPartDraft, flatPart, uvsOfPart } from "@rodeo.build/format";
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseObj, parseObjZip } from "@rodeo.build/obj";
@@ -686,16 +688,22 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
   return null;
 }
 
-// yUpModel stays in TypeScript: with its per-face arrays gone it turns a flat model in a few milliseconds, and sh3d.wasm's
-// op 2 costs more than that in the crossing (the model in, the answer out, format's call). RUST-COVERAGE.md has the numbers.
+// the module's warm-up (format's WasmSlot.warmWith): a made-up model of two faces, so operation 2 runs once compiled
+wasm.warmWith(
+  () => [[2, [Float64Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0.5, 9, 0, 0, 10, 0, 0.25, 9, 2, 0), Uint32Array.of(0, 9, 18)]]],
+  () => {
+    wasm.call(2, [Float64Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0.5, 9, 0, 0, 10, 0, 0.25, 9, 2, 0), Uint32Array.of(0, 9, 18)]);
+  },
+);
 
 /**
  * A Collada model's faces as parts in y up, the frame a furniture model is placed in. A file with lines (a SketchUp
  * model's edges) comes back as a tree whose faces sit on the tree, not in its parts, so the tree is unfolded
  * through its instances first; the result is z up (a z-up file, or any tree), and it is turned to y up by
  * (x, y, z) to (x, z, -y), a rotation, so each face keeps its winding. The lines are not drawn.
+ * In TypeScript; yUpModel (below) is the same model, its corners turned in sh3d.wasm when the module is in use.
  */
-export function yUpModel(file: MeshFile): MeshFile {
+export function yUpModelTs(file: MeshFile): MeshFile {
   const z = file.frame?.yUp === false || file.tree !== undefined;
   if (!z) return file;
   const flat = file.tree ? unfoldTree(file.tree) : file.parts;
@@ -727,6 +735,65 @@ function turnFlatPart(p: MeshPart): MeshPart {
     for (; i < e; i++) xyz[i] = 0;
   }
   return { ...p, xyz, starts };
+}
+
+/**
+ * yUpModel: the model in y up, the same to the bit as yUpModelTs. With sh3d.wasm in use, only the corners cross: one
+ * Float64Array of every part's corners end to end and the faces' starts over them, turned in the module (operation 2,
+ * y_up.rs), and each part takes its subarray of the answer. Routed without a size gate: it wins at every size measured
+ * (RUST-COVERAGE.md).
+ */
+// Unrouted: the module's operation 2 (yUpModelInModule) is measured slower than this on every size up to 300,000 corners
+// and on the first call at every size (RUST-COVERAGE, 2026-12-16), so the reader keeps the TypeScript turn.
+export function yUpModel(file: MeshFile): MeshFile {
+  return yUpModelTs(file);
+}
+
+/** yUpModel in sh3d.wasm (operation 2): strict throws when the module is not in use or hands the model over, else NO_WASM. */
+export function yUpModelInModule(file: MeshFile, strict: boolean): MeshFile | typeof NO_WASM {
+  const z = file.frame?.yUp === false || file.tree !== undefined;
+  if (!z) return file;
+  const flat = file.tree ? unfoldTree(file.tree) : file.parts;
+  // the corners end to end, each part's starts as they are (counted in its own corners), and where each part's corners
+  // and starts begin: the module turns the faces, JavaScript runs no loop over them
+  let total = 0;
+  let runs = 0;
+  for (const p of flat) {
+    total += p.starts[p.starts.length - 1]!;
+    runs += p.starts.length;
+  }
+  const xyz = new Float64Array(total);
+  const starts = new Uint32Array(runs);
+  const bases = new Uint32Array(flat.length);
+  const sat = new Uint32Array(flat.length + 1);
+  let base = 0;
+  let s = 0;
+  for (let i = 0; i < flat.length; i++) {
+    const p = flat[i]!;
+    const n = p.starts[p.starts.length - 1]!;
+    xyz.set(p.xyz.length === n ? p.xyz : p.xyz.subarray(0, n), base);
+    starts.set(p.starts, s);
+    bases[i] = base;
+    sat[i] = s;
+    base += n;
+    s += p.starts.length;
+  }
+  sat[flat.length] = runs;
+  const turned = strict ? wasm.strict(2, [xyz, starts, bases, sat], { oneBuffer: true }) : wasm.call(2, [xyz, starts, bases, sat], { oneBuffer: true });
+  if (turned === NO_WASM) return NO_WASM;
+  const out = turned as Float64Array;
+  const { tree: _tree, ...rest } = file;
+  let at = 0;
+  return {
+    ...rest,
+    parts: flat.map((p) => {
+      const n = p.starts[p.starts.length - 1]!;
+      const xyzOut = out.subarray(at, at + n);
+      at += n;
+      return { ...p, xyz: xyzOut };
+    }),
+    frame: { mm: file.frame?.mm ?? 1, yUp: true },
+  };
 }
 
 /**

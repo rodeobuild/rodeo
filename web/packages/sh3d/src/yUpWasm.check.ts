@@ -1,4 +1,4 @@
-// Checks sh3d.wasm's yUpModel (operation 2, rust/src/y_up_flat.rs and y_up.rs) against read.ts's, to the bit. Run from web/:
+// Checks sh3d.wasm's yUpModel (operation 2, rust/src/y_up.rs) against read.ts's, to the bit. Run from web/:
 //   node --expose-gc --import tsx packages/sh3d/src/yUpWasm.check.ts </dev/null
 // On made-up files (seeded: frames y up, z up, missing or null, with mm or without; trees of groups, nested and mirrored
 // instances, symbols past the end, symbols placing themselves, named and unnamed groups; parts with keys of their own;
@@ -10,12 +10,12 @@
 
 import { existsSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
-import { differ, facesOf, flatPart, type MeshPartDraft } from "@rodeo.build/format";
+import { differ, facesOf, flatPart, NO_WASM, type MeshPartDraft } from "@rodeo.build/format";
 import { parse3ds } from "@rodeo.build/3ds";
 import { parseCollada, parseKmz, parseZae } from "@rodeo.build/collada";
 import { unzip } from "@rodeo.build/codecs";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
-import { yUpModel } from "./read.ts";
+import { yUpModelInModule, yUpModelTs } from "./read.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -59,18 +59,22 @@ function compare(what: string, file: MeshFile): void {
       return { error: (e as Error).message };
     }
   };
-  // both sides take the same flat file (the module takes MeshPart flat, as the TypeScript does)
+  // both sides take the same flat file: the TypeScript's yUpModelTs, and the module's corner turn (yUpModelInModule, strict:
+  // it throws when the module hands the model over, which the check counts)
   const flat = flatOf(file);
-  const ts = outcome(() => yUpModel(flat));
+  const ts = outcome(() => yUpModelTs(flat));
   let rust: unknown;
   try {
-    rust = { file: wasm.strict(2, [flat]) };
+    rust = { file: yUpModelInModule(flat, true) };
   } catch (e) {
     if ((e as Error).constructor.name === "HandedToTypeScript" || (e as Error).message.includes("unpaired surrogate")) {
       handed++;
       return;
     }
     rust = { error: `module: ${(e as Error).message}` };
+  }
+  if (rust && typeof rust === "object" && "file" in rust && (rust as { file: unknown }).file === NO_WASM) {
+    throw new Error("yUpModelInModule gave NO_WASM under strict");
   }
   const d = differ(rust, ts);
   if (d && !firstDiff) firstDiff = `${what}: ${d} (typescript: ${"error" in (ts as object) ? (ts as { error: string }).error : "a file"}; module: ${"error" in (rust as object) ? (rust as { error: string }).error : "a file"})`;
@@ -232,7 +236,7 @@ if (biggest) {
     }
     return ms;
   };
-  console.log(`     the largest public model (${Math.round(n).toLocaleString("en")} corners): read.ts ${best(() => yUpModel(flatOf(file))).toFixed(2)} ms, sh3d.wasm ${best(() => wasm.strict(2, [flatOf(file)])).toFixed(2)} ms`);
+  console.log(`     the largest public model (${Math.round(n).toLocaleString("en")} corners): read.ts ${best(() => yUpModelTs(flatOf(file))).toFixed(2)} ms, sh3d.wasm ${best(() => yUpModelInModule(flatOf(file), true)).toFixed(2)} ms`);
 }
 
 console.log(`\n${compared.toLocaleString("en")} files compared, ${handed} handed to the TypeScript`);
