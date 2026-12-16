@@ -225,7 +225,8 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
 {
   const shell = { head: new Uint8Array(0xd4).fill(3), face: new Uint8Array(0xce).fill(5), term: new Uint8Array(0x30).fill(9) };
   const like = new Uint8Array(0xd4).fill(7);
-  let heldBack = 0;
+  let flat = 0;
+  let nested = 0;
   for (let t = 0; t < 400; t++) {
     const r = rng(1000 + t);
     const faces = madeFaces(r, 1 + Math.floor(r() * 60), t % 3 ? 1 : 0.001);
@@ -242,17 +243,32 @@ function both(what: string, place: (s: EditSession, layer: string) => unknown, s
       liftRecord(t.recs[0], 40, dz);
       return t;
     })();
-    // plainMeshRecords takes a part's faces flat, which has no holes: a part with one goes the nested way (meshBlock), so it is not
-    // checked here (the counter below says how many)
-    if (!plainFacesOk(faces)) {
-      heldBack++;
-      continue;
+    // a part with no hole goes plainMeshRecords, from its flat faces; a part with one goes meshBlock's nested way, which is
+    // reproduced here loop for loop (edit.ts meshBlock: each face from the caller's array, a hole skipped as forEach skipped it,
+    // meshPieces on each, then meshRecords and the lift), so every made-up part is compared
+    let got: ReturnType<typeof plainMeshRecords>;
+    if (plainFacesOk(faces)) {
+      got = plainMeshRecords(shell, 3, like, flatFaces(faces), meshPieces, dz);
+      flat++;
+    } else {
+      const pieces: { like: Uint8Array; corners: number[] }[] = [];
+      for (const f of faces) {
+        if (f === undefined || f.length % 3 !== 0 || !f.every(Number.isFinite)) continue;
+        for (const corners of meshPieces([...f])) pieces.push({ like, corners });
+      }
+      got = null;
+      if (pieces.length) {
+        const made = meshRecords(shell, 3, like, pieces);
+        liftRecord(made.recs[0], 40, dz);
+        got = made;
+      }
+      nested++;
     }
-    const got = plainMeshRecords(shell, 3, like, flatFaces(faces), meshPieces, dz);
     const d = want && got ? differ(want.recs, got.recs) : want === got ? null : `${want ? "records" : "none"} against ${got ? "records" : "none"}`;
     check(d === null && JSON.stringify(want?.parent) === JSON.stringify(got?.parent), `plainMeshRecords, made-up part ${t}: ${d}`);
   }
-  console.log(`ok   plainMeshRecords against meshPieces + meshRecords: ${400 - heldBack} made-up parts (${heldBack} with a hole, left to meshBlock's nested way)`);
+  console.log(`ok   plainMeshRecords against meshPieces + meshRecords: ${flat + nested} of 400 made-up parts (${flat} flat, ${nested} nested)`);
+  check(flat + nested === 400, `made-up parts compared: ${flat + nested} of 400`);
 }
 
 // ---- a whole call's plain parts in vwx.wasm (925) against plainMeshRecords part by part --------------------------------
