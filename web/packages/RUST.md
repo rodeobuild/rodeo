@@ -359,10 +359,11 @@ dlmalloc grew in small steps and each `memory.grow` past 2 GB was a full V8 garb
 
 **Initial memory (2026-12-16).** Every module starts with 8 MB (`packages/.cargo/config.toml`, `--initial-memory`), not
 1.1 MB. A call reserves 4 times its input in one grow (wasm.rs's `call`), so with 1.1 MB every first call on an input
-past about 250 KB grew the memory by about 7 MB, and at 1 MB the grow was the same 7.3 MB in all 68 modules. With 8 MB
-an input up to about 1.7 MB needs no grow. The memory is reserved, not touched: resident memory is the same
-(stl, 1 MB to 50 MB inputs: 512 MB peak both ways). The config applies to vwx/rust/csg too (rebuilt with build.mjs),
-and scripts/rust.ts hashes it, so a change to it stales every built.json. Measured grow and collections: opt-wasm-grow.
+past about 250 KB grew the memory by about 7 MB (at a 1 MB input, 7.3 MB in 67 of the 68 modules). With 8 MB an input up
+to about 1.7 MB needs no grow. The memory is reserved, not touched: resident memory is the same (stl, 2,000 to 1,000,000
+facets: 86 / 172 / 512 MB peak, base and new alike). The config applies to vwx/rust/csg too (rebuilt with build.mjs),
+and scripts/rust.ts hashes it, so a change to it stales every built.json. A grow-induced collection was not reproduced
+on stl's first call or the generic 1 MB probe (the scavenges in the call are the answer's objects, on both sides).
 
 A `Map<string, Uint8Array>` (a reader's sibling files) arrives as `Value::Map`. Read it with `.entries()`.
 
