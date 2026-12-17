@@ -2,37 +2,46 @@
 //! in the order the Value index (model_index.rs's objects_of_layer) gives its objects, without a Value per object.
 //!
 //! The walk mirrors model_index.rs's visit_kid / visit_one / info_of with the same tests and the same errors. Fields that
-//! are Values in the Value index (markers, shadows, fill mappings) are built as Values here and read with the same
-//! from_value, which keeps them exact; the rest is typed. Frames keep their clips as Clip (read once per viewport).
+//! are Values in the Value index (markers, shadows, fill mappings, a worksheet cell's attributes) are built as Values
+//! here and read with the same from_value, which keeps them exact; the rest is typed. Frames keep their clips as Clip
+//! (read once per viewport).
 //!
-//! Deferred objects: an object whose expansion or post-pass is not built yet is left out of the list and recorded in
-//! Deferred (its exact id, or a prefix `<id>/` for the objects an expansion lists under it). The parity check counts
-//! them and checks nothing else against them.
+//! Expansions: a symbol instance lists its drawables and the meshes it shows in plan after itself, and a worksheet image
+//! lists its cells; a dimension lists its two ticks after itself; a mesh with plan lines carries them (the mesh plan path).
+//! The expansions' own post-pass (clip, patternScale, inClasses and the held shadow and opacity, model_index.rs's
+//! visit_one) is not applied yet: those objects are deferred for the parity check until it is (stage 2b, part 3).
+//!
+//! Deferred: an object of the Value index the typed index leaves out or has not finished, recorded in Deferred (an exact
+//! id, or a prefix `<id>/`); the parity check counts them and checks nothing else against them.
 
+use rodeo_format::wasm::{is_to_typescript, to_typescript};
 use rodeo_format::{js, Obj, Value};
-use rodeo_format::wasm::is_to_typescript;
 
 use crate::affine::{apply_affine, compose_affine};
 use crate::attrs::{Pen, BY_CLASS};
+use crate::bounds::bbox_of_points;
 use crate::dview;
-use crate::encode::{is_identity, plan_frame, read_fill_mapping, read_plugin_matrix};
+use crate::encode::{is_identity, plan_frame, read_fill_mapping, read_instance_placement, read_plugin_matrix};
 use crate::geometry::{cached_text_placement, on_viewport_sheet, viewport_group_drawn};
-use crate::index_helpers::{drop_shadow_from, markers_from, mirror_markers};
+use crate::index_helpers::{drop_shadow_from, markers_from, mirror_markers, worksheet_attributes};
 use crate::model_doc::Doc;
-use crate::model_index::{class_index, crop_value, kids_of, marker, mesh_shows_in_plan, walking};
-use crate::model_index_plan::{has_plan_geometry, is_plan_part, not_in_plan, unlisted_path};
+use crate::model_index::{class_index, crop_value, kids_of, marker, mesh_shows_in_plan, rec_in, symbol_drawables, symbol_meshes, walking, worksheet_of_name};
+use crate::model_index_plan::{def_of, has_plan_geometry, is_plan_part, not_in_plan, unlisted_path};
 use crate::model_plan as P;
 use crate::model_sheet as S;
 use crate::model_tree as T;
 use crate::model_tree::R;
-use crate::types::{truthy, Affine, DropShadow, FillMapping, LineMarkers, Shape};
+use crate::types::{field, items, num, truthy, Affine, BBox, DropShadow, FillMapping, LineMarkers, Pt, Shape};
+use crate::vwx_dimension::dimension_ticks;
+use crate::worksheet::{read_worksheet, read_worksheet_image, ws_grid_value};
 
 use super::gather::clip_of;
-use super::pdf_index::{PdfIndex, PdfObj, Strings};
+use super::pdf_index::{pen_of, PdfIndex, PdfObj, Strings};
 use super::write_draw::Clip;
 
 /// Record types (model_index.rs's constants).
 const TEXT: u32 = 10;
+const LINE: u32 = 2;
 const SYMBOL: u32 = 15;
 const POLY3D: u32 = 25;
 const LOCUS3D: u32 = 9;
@@ -51,6 +60,8 @@ const MOVABLE_3D: [u32; 7] = [24, 34, 38, 84, 25, 40, 9];
 const ATTR_END: usize = 0x68;
 const NAME_AT: usize = 0x1a;
 const SYMBOL_AT: usize = 0x8e;
+/// MM_PER_POINT (worksheet.ts)
+const MM_PER_POINT: f64 = 25.4 / 72.0;
 
 type Clipped = Result<Option<Clip>, String>;
 
@@ -75,8 +86,8 @@ struct TFrame {
     unlisted: bool,
 }
 
-/// The objects the typed index leaves out, for the parity check: exact ids, and prefixes (each ends in `/`) of the ids
-/// an expansion lists under an object.
+/// The objects the typed index leaves out or has not finished, for the parity check: exact ids, and prefixes (each ends in
+/// `/`) of the ids an expansion lists under an object.
 #[derive(Default, Debug)]
 pub struct Deferred {
     pub exact: Vec<String>,
@@ -91,6 +102,7 @@ struct St {
 }
 
 /// One object under construction: its fields, and its shadow as the Value it holds (hold may change it).
+#[derive(Clone)]
 struct Info {
     p: PdfObj,
     shadow: Option<Value>,
@@ -107,6 +119,10 @@ fn top_frame() -> TFrame {
         held: THeld { shadow: None, fill: 1.0, pen: 1.0 },
         unlisted: false,
     }
+}
+
+fn nullish(v: &Value) -> bool {
+    matches!(v, Value::Undefined | Value::Null)
 }
 
 /// The drawing's typed index: one list per layer (an error where the Value index has one), with the strings they refer to.
@@ -182,15 +198,11 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
     let parent_ty = t.ty(parent);
     let ty = t.ty(c);
     let id = t.guid(c);
-    // a symbol instance's and a worksheet image's expansions are not built yet (their children are not visited either)
-    if ty == SYMBOL || ty == WORKSHEET_IMAGE {
-        defer_with_children(st, &id);
-        return Ok(());
-    }
     let on_sheet = match &f.sheet {
         Some(_) => on_viewport_sheet(&t.geo(c, 1, 0)),
         None => false,
     };
+    // a text's placement comes from its cached box (cachedTextPlacement reads nothing else of a record)
     let cached = if ty == TEXT && t.parent_of(c).map(|p| t.ty(p)) == Some(5) { cached_text_placement(&t.geo(c, 1, 2))? } else { None };
     let (m, clip): (Affine, Clipped) = match (&f.sheet, on_sheet) {
         (Some((sm, sclip)), true) => (*sm, sclip.clone()),
@@ -203,6 +215,7 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         ),
     };
     let k = js::hypot(&[m.a, m.b]);
+    // a plug-in's light objects are its 3D part (a Heliodon's sun): only its own drawing shows in plan
     let shape: Option<Shape> = if f.upright && ty == LIGHT {
         None
     } else if is_identity(&m) {
@@ -214,8 +227,13 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         }
     };
     let mut info = info_of_t(doc, st, c, &id, parent_id, shape, &m)?;
-    // a mesh's plan lines (the mesh plan path, model_index.rs) are not built yet: the mesh is deferred, its children are not
-    let mesh_plan_path = ty == MESH && is_identity(&m) && mesh_shows_in_plan(t, c)?;
+    if ty == MESH && is_identity(&m) && mesh_shows_in_plan(t, c)? {
+        if let Some(lines) = P::mesh_plan(t, c)? {
+            if !lines.is_empty() {
+                info.p.plan_lines = Some(lines);
+            }
+        }
+    }
     info.p.clip = clip.clone()?;
     if k != 1.0 {
         info.p.pattern_scale = Some(k);
@@ -230,8 +248,8 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         _ => (f.held.fill, f.held.pen),
     };
     let gives = THeld { shadow: info.shadow.clone(), fill, pen };
-    // the classes what it holds is in: only an object that holds something needs them
-    let inner: Vec<f64> = if t.children(c).is_empty() {
+    // the classes what it holds is in: only an object that holds something (or lists an expansion) needs them
+    let inner: Vec<f64> = if t.children(c).is_empty() && ty != SYMBOL && ty != WORKSHEET_IMAGE {
         Vec::new()
     } else {
         let class = class_index(t.data[c]);
@@ -243,14 +261,40 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         }
         v
     };
-    // a dimension's ticks are listed after it (not built yet)
-    if ty == DIMENSION {
-        st.deferred.prefix.push(format!("{id}/"));
+    let parts = if ty == DIMENSION { tick_parts_t(doc, st, c, &id, &info, &m)? } else { Vec::new() };
+    // a symbol instance's drawing and a worksheet image's cells are listed after it, read-only; one the module hands over
+    // is a marker in its place
+    let expanded: Option<R<Vec<Info>>> = match ty {
+        SYMBOL => Some(expand_symbol_t(doc, st, c, &id, &m)),
+        WORKSHEET_IMAGE => Some(match st.units.clone() {
+            Some(u) => expand_worksheet_t(doc, st, c, &id, &m, &u),
+            None => Err(to_typescript("a worksheet image without the drawing's units")),
+        }),
+        _ => None,
+    };
+    let list = match expanded {
+        None => None,
+        Some(Ok(list)) => Some(list),
+        Some(Err(e)) if is_to_typescript(&e) => {
+            if !hidden {
+                out.push(PdfObj::from_value(&marker(id, ty), &mut st.strs)?);
+            }
+            return Ok(());
+        }
+        Some(Err(e)) => return Err(e),
+    };
+    if !hidden {
+        out.push(finish(info.clone()));
+        out.extend(parts);
     }
-    if mesh_plan_path {
-        st.deferred.exact.push(id.clone());
-    } else if !hidden {
-        out.push(finish(info));
+    if let Some(list) = list {
+        // the expansions' post-pass is not applied yet (part 3): they are deferred for the parity check
+        for s in list {
+            if !hidden {
+                out.push(finish(s));
+            }
+        }
+        return Ok(());
     }
     let here = |in_view: Affine, crop: Clipped, sheet: Option<(Affine, Clipped)>, upright: bool, plan: bool, held: &THeld| TFrame {
         in_view,
@@ -291,10 +335,11 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
     Ok(())
 }
 
-/// A symbol instance or worksheet image: its own object and everything listed under it are deferred.
-fn defer_with_children(st: &mut St, id: &str) {
-    st.deferred.exact.push(id.to_string());
-    st.deferred.prefix.push(format!("{id}/"));
+/// The object's PdfObj, its shadow read as the Value index's from_value reads it.
+fn finish(info: Info) -> PdfObj {
+    let mut p = info.p;
+    p.shadow = info.shadow.as_ref().map(DropShadow::from_value);
+    p
 }
 
 /// A decoded shape as Shape::from_value(to_value(s)) reads it: from_value never sets lines_undefined (the key it writes with
@@ -302,13 +347,6 @@ fn defer_with_children(st: &mut St, id: &str) {
 fn canon_shape(mut s: Shape) -> Shape {
     s.lines_undefined = false;
     s
-}
-
-/// The object's PdfObj, its shadow read as the Value index's from_value reads it.
-fn finish(info: Info) -> PdfObj {
-    let mut p = info.p;
-    p.shadow = info.shadow.as_ref().map(DropShadow::from_value);
-    p
 }
 
 /// hold (model_index.rs's hold_by, with P::hold's attrs change): the shadow the containers give, and the fill and pen
@@ -332,7 +370,7 @@ fn hold_t(info: &mut Info, held: &THeld) {
 }
 
 /// info_ (model_index.rs's info_of) for record `c`, typed: the fields the export reads, with the same errors. Expansion
-/// fields (symbol, worksheet, insertion, turn, bounds) are not in PdfObj; their reads are kept for the errors they raise.
+/// fields (symbol, insertion, turn, bounds) are not in PdfObj; their reads are kept for the errors they raise.
 #[allow(clippy::too_many_arguments)]
 fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Option<&str>, shape: Option<Shape>, m: &Affine) -> R<Info> {
     let t = &doc.tree;
@@ -356,6 +394,9 @@ fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Opti
     if ty == SYMBOL || ty == PLUGIN {
         T::insertion_of(d, m)?;
         T::turn_of(d)?;
+    }
+    if ty == WORKSHEET_IMAGE {
+        S::worksheet_of(d)?;
     }
     if MOVABLE_3D.contains(&ty) {
         P::placed_bounds(d, ty, m)?;
@@ -408,4 +449,166 @@ fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Opti
         hand_over: false,
     };
     Ok(Info { p, shadow })
+}
+
+/// tick_parts (model_index.rs): a dimension's two ticks, each the dimension's object with the tick's id, kind, parent and
+/// shape, listed after it (so they carry what the dimension carries at this point: its clip, classes and shadow).
+fn tick_parts_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, info: &Info, m: &Affine) -> R<Vec<PdfObj>> {
+    let t = &doc.tree;
+    let child_types: Vec<f64> = T::object_children(t, c).iter().map(|&k| t.ty(k) as f64).collect();
+    let ticks = dimension_ticks(t.data[c], &child_types).unwrap_or_default();
+    let mut parts = Vec::new();
+    for (n, tick) in ticks.into_iter().enumerate() {
+        let Value::Obj(kv) = tick else {
+            return Err("a dimension tick is not an object".to_string());
+        };
+        let mut points = Vec::new();
+        for p in items(field(&Value::Obj(kv.clone()), "points")) {
+            points.push(apply_affine(m, Pt::from_value(p)));
+        }
+        // {...t, points, bbox}: the tick's keys in its own order, points and bbox set in place
+        let mut tk = Obj(kv);
+        let bbox = bbox_of_points(&points);
+        tk.put("points", Value::Arr(points.iter().map(|p| p.to_value()).collect()));
+        tk.put("bbox", bbox.map(|b| b.to_value()).unwrap_or(Value::Null));
+        let kind = T::kind_of(LINE, kind_of_value(&Value::Obj(tk.0.clone())));
+        let shape = Shape::from_value(&Value::Obj(tk.0));
+        let mut p = info.p.clone();
+        p.id = st.strs.intern(&format!("{id}/tick{n}"));
+        p.kind = st.strs.intern(&kind);
+        p.parent = Some(st.strs.intern(id));
+        p.shape = Some(shape);
+        // the part's name is removed (a tick has none)
+        p.name = None;
+        p.shadow = info.shadow.as_ref().map(DropShadow::from_value);
+        parts.push(p);
+    }
+    Ok(parts)
+}
+
+/// The "kind" string of a shape object, when it has one.
+fn kind_of_value(v: &Value) -> Option<&str> {
+    match v {
+        Value::Obj(_) => match field(v, "kind") {
+            Value::Str(s) => Some(s.as_str()),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+/// expandSymbol (model_index.rs): the drawables of the definition a symbol instance places, placed by the instance's matrix
+/// (after `outer`), with ids `<instance id>/<n>`; then the meshes of a definition with no 2D drawing, seen from above.
+fn expand_symbol_t(doc: &Doc<'_, '_>, st: &mut St, inst: usize, inst_id: &str, outer: &Affine) -> R<Vec<Info>> {
+    let t = &doc.tree;
+    let Some(sym) = def_of(doc, inst)? else {
+        return Ok(Vec::new());
+    };
+    let mut out: Vec<Info> = Vec::new();
+    let placed = compose_affine(outer, &read_instance_placement(t.data[inst])?);
+    for (n, d) in symbol_drawables(doc, sym, placed, 0)?.into_iter().enumerate() {
+        let shape = if truthy(&d.shape) { Some(Shape::from_value(&d.shape)) } else { None };
+        let mut info = info_of_t(doc, st, d.rec, &format!("{inst_id}/{n}"), Some(inst_id), shape, &d.m)?;
+        if !d.within.is_empty() {
+            info.p.in_classes = Some(d.within);
+        }
+        out.push(info);
+    }
+    for (rec, place, within) in symbol_meshes(doc, sym, P::instance_placement3(t.data[inst])?, 0)? {
+        let Some((lines, upright)) = P::placed_mesh_plan(t, rec, &place)? else {
+            continue;
+        };
+        if lines.is_empty() {
+            continue;
+        }
+        let m = compose_affine(outer, &Affine { a: place[0], b: place[1], c: place[3], d: place[4], e: place[9], f: place[10] });
+        let mut info = info_of_t(doc, st, rec, &format!("{inst_id}/{}", out.len()), Some(inst_id), None, &m)?;
+        // upright, the mesh's own lines with the placement to the layer; tilted, its lines seen from above, then outer
+        let place_to = if upright { m } else { *outer };
+        info.p.plan_lines = Some(lines);
+        if !is_identity(&place_to) {
+            info.p.plan_place = Some(place_to);
+        }
+        if !within.is_empty() {
+            info.p.in_classes = Some(within);
+        }
+        out.push(info);
+    }
+    Ok(out)
+}
+
+/// One worksheet cell's object (expandWorksheet's add): the cell's shape, with the image's own fields (its markers, shadow,
+/// class and name, as info_of gives them) and the cell's attributes and clip.
+#[allow(clippy::too_many_arguments)]
+fn add_cell(doc: &Doc<'_, '_>, st: &mut St, img: usize, img_id: &str, m: &Affine, clip: Option<BBox>, shape: Shape, a: Value, out: &mut Vec<Info>) -> R<()> {
+    let kind = shape.kind.clone();
+    let mut info = info_of_t(doc, st, img, &format!("{img_id}/{}", out.len()), Some(img_id), Some(canon_shape(shape)), m)?;
+    info.p.kind = st.strs.intern(&kind);
+    info.p.attrs = if nullish(&a) { None } else { Some(pen_of(&a)) };
+    if let Some(c) = clip {
+        info.p.clip = Some(Clip { b: c, outline: None });
+    }
+    out.push(info);
+    Ok(())
+}
+
+/// expandWorksheet (model_index.rs): a worksheet image as the cells it shows: a filled rectangle per filled cell and a text
+/// per cell with a value, cropped to the image's bounds, with ids `<image id>/<n>`.
+fn expand_worksheet_t(doc: &Doc<'_, '_>, st: &mut St, img: usize, img_id: &str, m: &Affine, units: &str) -> R<Vec<Info>> {
+    let t = &doc.tree;
+    let Some(placed) = read_worksheet_image(t.data[img])? else {
+        return Ok(Vec::new());
+    };
+    let Some(sheet) = worksheet_of_name(doc, num(field(&placed, "worksheet")) as u32)? else {
+        return Ok(Vec::new());
+    };
+    let names = doc.memo.names_map.get_or_init(|| Value::Map(doc.name_order_map()));
+    let Some(grid) = read_worksheet(&rec_in(t, sheet), names, units)? else {
+        return Ok(Vec::new());
+    };
+    let grid = ws_grid_value(&grid);
+    let k = MM_PER_POINT * num(field(&placed, "scale"));
+    let bx = BBox::from_value(field(&placed, "box"));
+    let widths: Vec<f64> = field(&grid, "colWidths").nums().unwrap_or_default();
+    let heights: Vec<f64> = field(&grid, "rowHeights").nums().unwrap_or_default();
+    let mut xs = vec![bx.x0];
+    for w in &widths {
+        xs.push(xs[xs.len() - 1] + w * k);
+    }
+    let mut ys = vec![bx.y1];
+    for h in &heights {
+        ys.push(ys[ys.len() - 1] - h * k);
+    }
+    let clip = S::map_box(m, &BBox::from_value(field(&placed, "bounds")));
+    let attrs = worksheet_attributes();
+    let mut out: Vec<Info> = Vec::new();
+    let at = |v: &[f64], i: f64| -> R<f64> {
+        if i >= 0.0 && (i as usize) < v.len() && i.fract() == 0.0 {
+            Ok(v[i as usize])
+        } else {
+            Err(to_typescript("a worksheet cell outside its grid"))
+        }
+    };
+    for cell in items(field(&grid, "cells")) {
+        let (row, col) = (num(field(cell, "row")), num(field(cell, "col")));
+        let (rs, cs) = (num(field(cell, "rowSpan")), num(field(cell, "colSpan")));
+        let x0 = at(&xs, col)?;
+        let x1 = at(&xs, js::min(col + cs, widths.len() as f64))?;
+        let y1 = at(&ys, row)?;
+        let y0 = at(&ys, js::min(row + rs, heights.len() as f64))?;
+        let fill = field(cell, "fill");
+        if !matches!(fill, Value::Null | Value::Undefined) {
+            let mut a = match field(&attrs, "fill") {
+                Value::Obj(kv) => Obj(kv.clone()),
+                _ => Obj::new(),
+            };
+            a.put("fillFore", fill.clone());
+            a.put("fillBack", fill.clone());
+            add_cell(doc, st, img, img_id, m, clip, S::rect_shape(x0, y0, x1, y1, m), a.into(), &mut out)?;
+        }
+        if truthy(field(cell, "text")) {
+            add_cell(doc, st, img, img_id, m, clip, S::worksheet_text(cell, x0, y0, x1, y1, k, m), field(&attrs, "text").clone(), &mut out)?;
+        }
+    }
+    Ok(out)
 }

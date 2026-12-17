@@ -52,7 +52,7 @@ fn nullish(v: &Value) -> bool {
 }
 
 /// The Pen record as attrs.rs writes it (Pen::to_value's keys).
-fn pen_of(v: &Value) -> Pen {
+pub(crate) fn pen_of(v: &Value) -> Pen {
     Pen {
         line_style: num(v.get("lineStyle")),
         line_weight: num(v.get("lineWeight")),

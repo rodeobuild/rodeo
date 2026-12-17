@@ -378,7 +378,7 @@ fn collect_drawables(doc: &Doc<'_, '_>, parent: usize, m: Affine, plan: bool, de
 }
 
 /// symbolMeshes: the meshes a definition with no 2D drawing shows in Top/Plan, each with its 3D placement and `within`.
-fn symbol_meshes(doc: &Doc<'_, '_>, sym: usize, place: P::Placement3, depth: usize) -> R<Vec<(usize, P::Placement3, Vec<f64>)>> {
+pub(crate) fn symbol_meshes(doc: &Doc<'_, '_>, sym: usize, place: P::Placement3, depth: usize) -> R<Vec<(usize, P::Placement3, Vec<f64>)>> {
     let mut found = Vec::new();
     if depth > MAX_SYMBOL_DEPTH || has_plan_geometry(doc, sym)? {
         return Ok(found);
@@ -460,7 +460,7 @@ fn expand_symbol(doc: &Doc<'_, '_>, inst: usize, inst_id: &str, layer_id: &str, 
 }
 
 /// The held drawing's worksheets by name index (the last record set under a name wins), every record looked at.
-fn worksheet_of_name(doc: &Doc<'_, '_>, name: u32) -> R<Option<usize>> {
+pub(crate) fn worksheet_of_name(doc: &Doc<'_, '_>, name: u32) -> R<Option<usize>> {
     let t = &doc.tree;
     if doc.memo.worksheets.get().is_none() {
         let mut by = std::collections::HashMap::new();
@@ -475,7 +475,7 @@ fn worksheet_of_name(doc: &Doc<'_, '_>, name: u32) -> R<Option<usize>> {
 }
 
 /// A record and everything under it, as the worksheet reader takes it.
-fn rec_in<'a>(t: &Tree<'a, '_>, i: usize) -> RecIn<'a> {
+pub(crate) fn rec_in<'a>(t: &Tree<'a, '_>, i: usize) -> RecIn<'a> {
     RecIn { ty: t.ty(i), data: t.data[i], children: t.children(i).iter().map(|&k| rec_in(t, k)).collect() }
 }
 

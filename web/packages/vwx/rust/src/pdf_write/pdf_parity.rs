@@ -11,10 +11,12 @@ use crate::model_doc::with_doc;
 use crate::model_index::index_of;
 use crate::model_tree::R;
 
-/// Everything the export reads of an object, with its strings resolved, so two indexes compare by value.
-fn render(p: &PdfObj, s: &Strings) -> String {
+/// Everything the export reads of an object, with its strings resolved, so two indexes compare by value. With `post` off,
+/// the fields an expansion's post-pass sets (clip, patternScale, inClasses, shadow, attrs) are left out (part 2's check).
+fn render(p: &PdfObj, s: &Strings, post: bool) -> String {
+    let skip = |x: String| if post { x } else { "-".to_string() };
     format!(
-        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}",
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{:?}|{}|{:?}|{:?}|{}|{}|{:?}",
         s.get(p.id),
         s.get(p.kind),
         p.parent.map(|k| s.get(k)),
@@ -22,18 +24,23 @@ fn render(p: &PdfObj, s: &Strings) -> String {
         s.get(p.class_name),
         p.name.map(|k| s.get(k)),
         p.shape,
-        p.attrs,
+        skip(format!("{:?}", p.attrs)),
         p.wireframe,
         p.markers,
-        p.shadow,
+        skip(format!("{:?}", p.shadow)),
         p.fill_map,
-        p.pattern_scale,
+        skip(format!("{:?}", p.pattern_scale)),
         p.plan_lines,
         p.plan_place,
-        p.clip,
-        p.in_classes,
+        skip(format!("{:?}", p.clip)),
+        skip(format!("{:?}", p.in_classes)),
         p.hand_over
     )
+}
+
+/// An expansion's object (its id under another object's: `<id>/<n>`, not a tick part of a dimension).
+fn is_expansion(id: &str) -> bool {
+    id.contains('/') && !id.contains("/tick")
 }
 
 /// Whether an id is one the builder defers: an exact id, or under a deferred prefix (`<id>/`).
@@ -44,6 +51,8 @@ fn deferred(id: &str, exact: &[String], prefix: &[String]) -> bool {
 pub fn parity_op(input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or_else(|| "held id".to_string())?;
     let units = str_of(input.at(1)).ok_or_else(|| "units".to_string())?.to_string();
+    // mode 1 (part 2): the expansions' post-pass fields are not compared (they are part 3's)
+    let post = input.at(2).as_f64().unwrap_or(0.0) != 1.0;
     with_doc(id, |doc| {
         let value_lists = index_of(doc, Some(&units));
         let (built, def) = pdf_index(doc, Some(&units));
@@ -87,7 +96,8 @@ pub fn parity_op(input: &Value) -> R<Value> {
                         }
                         let q = &objs[j];
                         j += 1;
-                        let (a, b) = (render(&p, &sv), render(q, &built.strs));
+                        let skip_post = !post && is_expansion(oid);
+                        let (a, b) = (render(&p, &sv, !skip_post), render(q, &built.strs, !skip_post));
                         if a == b {
                             compared += 1;
                         } else {
