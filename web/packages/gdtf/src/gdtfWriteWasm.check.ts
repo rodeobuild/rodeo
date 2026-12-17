@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { gdtfDate, gdtfFile, gdtfXml, plainName, type GdtfType } from "./write.ts";
+import { GDTF_XML_MIN_CHANNELS, gdtfDate, gdtfFile, gdtfXml, plainName, type GdtfType } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -114,8 +114,10 @@ let expectedHanded = 0;
 for (let seed = 1; seed <= rounds; seed++) {
   const t = typeOf(seed);
   const date = DATES[seed % DATES.length];
-  // gdtfXml stays TypeScript (2026-12-15): only the file (op 3, routed warm) hands a footprint that is not finite back
+  // the file (op 3, routed whenever the module is in use) hands a footprint that is not finite back; gdtfXml (op 2, routed
+  // warm from GDTF_XML_MIN_CHANNELS) is called only for one whose floor is that many or more, so of those only +Infinity
   if (!Number.isFinite(t.footprint)) expectedHanded += 1;
+  if (t.footprint === Number.POSITIVE_INFINITY) expectedHanded += 1;
   const [xa, xb] = await both(() => gdtfXml(t, date));
   compare(`gdtfXml ${seed}`, xa, xb);
   const [fa, fb] = await both(() => Array.from(gdtfFile(t, date)));
@@ -123,6 +125,15 @@ for (let seed = 1; seed <= rounds; seed++) {
   const name = t.name + (seed % 3 === 0 ? ` ${seed}°–` : "");
   compare(`plainName ${seed}`, plainName(name), (wasm.strict(5, [name]) as string));
 }
+// types of GDTF_XML_MIN_CHANNELS channels and more, which gdtfXml sends to the module (warm, as here)
+const callsBefore = calls;
+for (let seed = 1; seed <= 40; seed++) {
+  const t = { ...typeOf(seed + 1000), footprint: GDTF_XML_MIN_CHANNELS + (seed - 1) * 13 + (seed % 3) * 0.5 };
+  const date = DATES[seed % DATES.length];
+  const [xa, xb] = await both(() => gdtfXml(t, date));
+  compare(`gdtfXml of ${t.footprint} channels`, xa, xb);
+}
+check(calls - callsBefore >= 40, `gdtfXml of ${GDTF_XML_MIN_CHANNELS} channels and more went to the module (${calls - callsBefore} calls)`);
 check(compared > 0 && firstDiff === "", `${rounds} made-up types written as XML and as .gdtf, names too: the module's bytes and text are the TypeScript's`);
 if (firstDiff) console.log(`     first difference: ${firstDiff}`);
 

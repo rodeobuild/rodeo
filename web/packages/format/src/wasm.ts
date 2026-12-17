@@ -603,15 +603,22 @@ function putArray(a: readonly unknown[]): void {
   for (let i = 0; i < n; i++) put(a[i]);
 }
 
+/** The wire code of a view's typed array (TYPED's first that it is an instance of), or 0 for one the modules don't take. */
+function viewCode(v: ArrayBufferView): number {
+  if (v instanceof Uint8Array) return 8;
+  for (let i = 1; i < TYPED.length; i++) if (v instanceof TYPED[i]![0]) return TYPED[i]![1];
+  return 0;
+}
+
 function putView(v: ArrayBufferView): void {
-  const kind = TYPED.find(([T]) => v instanceof T);
-  if (!kind) throw new Error("only Uint8, Float32, Float64, Uint16, Uint32 and Int32 arrays can be passed to WebAssembly");
+  const code = viewCode(v);
+  if (code === 0) throw new Error("only Uint8, Float32, Float64, Uint16, Uint32 and Int32 arrays can be passed to WebAssembly");
   const per = (v as unknown as { BYTES_PER_ELEMENT: number }).BYTES_PER_ELEMENT;
   if (holesOn && v.byteLength >= HOLE_MIN && v.buffer !== holeExports!.memory.buffer) {
     // a big view is not copied into the scratch: its header goes there, and its bytes are copied once, from the view
     // straight into the module's memory (run's copyMessage), at this point of the message
     room(5);
-    buf[pos] = kind[1];
+    buf[pos] = code;
     dv.setUint32(pos + 1, v.byteLength / per, true);
     pos += 5;
     holes.push({ at: pos, view: new Uint8Array(v.buffer, v.byteOffset, v.byteLength) });
@@ -619,9 +626,18 @@ function putView(v: ArrayBufferView): void {
     return;
   }
   room(5 + v.byteLength);
-  buf[pos] = kind[1];
+  buf[pos] = code;
   dv.setUint32(pos + 1, v.byteLength / per, true);
-  buf.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), pos + 5);
+  // a Uint8Array is copied as it is (no byte view made for it); a small one byte by byte, which is cheaper than set's call
+  if (code === 8) {
+    const u = v as Uint8Array;
+    const n = u.length;
+    if (n <= SMALL_VIEW) {
+      const b = buf;
+      const at = pos + 5;
+      for (let i = 0; i < n; i++) b[at + i] = u[i]!;
+    } else buf.set(u, pos + 5);
+  } else buf.set(new Uint8Array(v.buffer, v.byteOffset, v.byteLength), pos + 5);
   pos += 5 + v.byteLength;
 }
 
@@ -634,6 +650,8 @@ interface Hole {
   at: number;
   view: Uint8Array;
 }
+/** Up to this many bytes a Uint8Array is copied into the scratch byte by byte rather than by set. */
+const SMALL_VIEW = 32;
 /** From this many bytes a byte view is a hole in a call's message rather than copied into the scratch. */
 const HOLE_MIN = 64 * 1024;
 let holes: Hole[] = [];
