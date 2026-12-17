@@ -503,6 +503,10 @@ fn eed_value(r: &mut Bits, end: f64) -> R<Vec<Pair>> {
             }
             match r.text {
                 Text::Win1252 => Ok(vec![pair(1000.0, decode_latin1(&bytes))]),
+                Text::Codec(c) => match rodeo_dxf::codepage::decode(c, &bytes) {
+                    Some(s) => Ok(vec![pair(1000.0, s)]),
+                    None => Err(to_typescript("an XDATA text in a code page the module's tables do not read here")),
+                },
                 Text::Engine => Err(to_typescript("an XDATA text in a code page only the engine decodes")),
             }
         }

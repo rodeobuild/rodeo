@@ -5,10 +5,12 @@ use crate::bytes::{at, trim_nul_end, R};
 use rodeo_format::wasm::to_typescript;
 
 /// How the drawing's text is decoded (fileOf's TextDecoder): windows-1252 (the fallback, and the encodings that read
-/// the same), or a code page only the engine decodes, which hands the input to the TypeScript.
+/// the same), a code page whose text dxf's codepage.rs decodes, or (for the probes) a code page only the engine
+/// decodes, which hands the input to the TypeScript.
 #[derive(Clone, Copy, PartialEq, Debug)]
 pub enum Text {
     Win1252,
+    Codec(rodeo_dxf::codepage::Codec),
     Engine,
 }
 
@@ -264,6 +266,14 @@ impl<'a> Bits<'a> {
                 s.truncate(kept);
                 Ok(s)
             }
+            Text::Codec(c) => match rodeo_dxf::codepage::decode(c, &bytes) {
+                Some(mut s) => {
+                    let kept = trim_nul_end(&s).len();
+                    s.truncate(kept);
+                    Ok(s)
+                }
+                None => Err(to_typescript("a text in a code page the module's tables do not read here")),
+            },
             Text::Engine => Err(to_typescript("a text in a code page only the engine decodes")),
         }
     }

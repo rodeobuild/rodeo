@@ -693,14 +693,28 @@ pub fn code_point_escape(hex: &str) -> Result<String, String> {
     Ok(s)
 }
 
-/// read.ts's multibyteChar: the character a \M+ escape names, None when it names none. Johab (page 4) is computed here;
-/// the other code pages are decoded by the engine, so they are handed to the TypeScript.
+/// read.ts's multibyteChar: the character a \M+ escape names, None when it names none. Johab (page 4) is computed in
+/// johab.rs; the pages 1, 2, 3 and 5 (Shift_JIS, Big5, EUC-KR, GBK) are read from codepage.rs's tables, and a code those
+/// tables do not give is handed to the TypeScript, whose engine decides.
 pub fn multibyte_char(page: u8, code: &str) -> Result<Option<String>, String> {
     let hex = |s: &str| u32::from_str_radix(s, 16).unwrap_or(0);
     if page == b'4' {
         return johab_char(hex(&code[..2]), hex(&code[2..4]));
     }
-    Err(to_typescript("a \\M+ escape in a code page the engine decodes"))
+    let label = match page {
+        b'1' => "shift_jis",
+        b'2' => "big5",
+        b'3' => "euc-kr",
+        b'5' => "gbk",
+        _ => return Ok(None),
+    };
+    let codec = crate::codepage::codec_of_label(label).ok_or_else(|| to_typescript("a \\M+ escape in a code page with no table"))?;
+    let bytes = [hex(&code[..2]) as u8, hex(&code[2..4]) as u8];
+    match crate::codepage::decode(codec, &bytes) {
+        Some(s) if !s.is_empty() => Ok(Some(s)),
+        Some(_) => Ok(None),
+        None => Err(to_typescript("a \\M+ escape the code page's table does not read here")),
+    }
 }
 
 fn hex_run(b: &[u8], at: usize) -> usize {
@@ -1246,6 +1260,46 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
                     .collect(),
             ))
         }
+        // codepage.rs's decode, for the code page check (dxfCodePageWasm.check.ts): each item is [label, bytes]; the text
+        // when the tables give it, else -1 (the input goes to the TypeScript)
+        38 => Ok(Value::Arr(
+            input
+                .at(0)
+                .as_arr()
+                .unwrap_or(&[])
+                .iter()
+                .map(|item| {
+                    let label = item.at(0).as_str().unwrap_or("");
+                    let bytes = item.at(1).as_bytes().unwrap_or(&[]);
+                    match crate::codepage::codec_of_label(label).and_then(|c| crate::codepage::decode(c, bytes)) {
+                        Some(s) => Value::Str(s),
+                        None => Value::Num(-1.0),
+                    }
+                })
+                .collect(),
+        )),
+        // multibyte_char for the check: each item is [page digit, code]; the text, null for no character, or -1 for
+        // the TypeScript
+        39 => Ok(Value::Arr(
+            input
+                .at(0)
+                .as_arr()
+                .unwrap_or(&[])
+                .iter()
+                .map(|item| {
+                    let page = item.at(0).as_str().unwrap_or("").as_bytes().first().copied().unwrap_or(0);
+                    let code = item.at(1).as_str().unwrap_or("");
+                    if code.len() != 4 || !code.is_ascii() {
+                        return Value::Num(-1.0);
+                    }
+                    match multibyte_char(page, code) {
+                        Ok(Some(s)) => Value::Str(s),
+                        Ok(None) => Value::Null,
+                        Err(_) => Value::Num(-1.0),
+                    }
+                })
+                .collect(),
+        )),
         _ => Err(format!("no operation {op}")),
     }
 }
