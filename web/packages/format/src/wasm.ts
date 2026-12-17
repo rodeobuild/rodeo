@@ -1147,6 +1147,28 @@ const MAKE_U16 = (x: ArrayBuffer, o: number, n: number): unknown => new Uint16Ar
 const MAKE_U32 = (x: ArrayBuffer, o: number, n: number): unknown => new Uint32Array(x, o, n);
 const MAKE_I32 = (x: ArrayBuffer, o: number, n: number): unknown => new Int32Array(x, o, n);
 
+// A typed array of SMALL_TYPED bytes or fewer, decoded without oneBuffer, is copied into SCRATCH and sliced out of its
+// view of the array's type: V8 keeps a typed array that small in its own heap, so the copy costs no ArrayBuffer of its
+// own (about 130 ns, not 450, 2026-12-17). slice of the same type copies the bytes, so every value keeps its bits.
+const SMALL_TYPED = 64;
+const SCRATCH = new ArrayBuffer(SMALL_TYPED);
+const SCRATCH_U8 = new Uint8Array(SCRATCH);
+const SCRATCH_F32 = new Float32Array(SCRATCH);
+const SCRATCH_F64 = new Float64Array(SCRATCH);
+const SCRATCH_U16 = new Uint16Array(SCRATCH);
+const SCRATCH_U32 = new Uint32Array(SCRATCH);
+const SCRATCH_I32 = new Int32Array(SCRATCH);
+
+// With oneBuffer, an answer whose typed arrays fit in POOL_TAKE bytes takes their buffer from POOL, a slab of POOL_BYTES
+// that later small answers share, as Node's Buffer pool does: a new ArrayBuffer costs about 450 ns whatever its size, a
+// view of the slab about 120 (2026-12-17). oneBuffer's arrays already share a buffer and may start past its first byte;
+// a slab lives while any array of it does (at most POOL_BYTES kept for an array kept).
+const POOL_BYTES = 8192;
+const POOL_TAKE = 1024;
+let pool: ArrayBuffer | null = null;
+let poolU8: Uint8Array = new Uint8Array(0);
+let poolAt = 0;
+
 // ---- one decode's state ----
 // A decode keeps its state at module level, not in an object made per decode: a fresh object (a class instance with its
 // fields) needs its property maps again after each full GC, which is a microsecond a property. A decode is synchronous and
@@ -1162,6 +1184,7 @@ let rD: DataView = NO_VIEW;
 let rAt = 0;
 let rOne = false;
 let rShared: ArrayBuffer | null = null;
+let rSharedU8: Uint8Array = NO_BYTES;
 let rSharedAt = 0;
 // the object keys read so far, by number: a key's later uses are its number with the top bit set (value.rs's header)
 let rKeys: string[] = NO_KEYS;
@@ -1188,19 +1211,44 @@ function rCopy(bytes: number): ArrayBuffer {
   return out;
 }
 
-/** A typed array of `n` items of `w` bytes: its own buffer, a copy of its bytes; or with oneBuffer a view into the shared one. */
-function rTyped(n: number, w: number, make: (buffer: ArrayBuffer, offset: number, length: number) => unknown): unknown {
+/**
+ * A typed array of `n` items of `w` bytes: its own buffer, a copy of its bytes (a small one sliced from `scratch`, the
+ * type's view of SCRATCH); or with oneBuffer a view into the shared one (for a small answer, a part of POOL).
+ */
+function rTyped(n: number, w: number, make: (buffer: ArrayBuffer, offset: number, length: number) => unknown, scratch: { slice(start: number, end: number): unknown }): unknown {
   const bytes = n * w;
-  if (!rOne) return make(rCopy(bytes), 0, n);
   const b = rB;
+  if (rAt + bytes > b.length) throw new Error("a typed array past the end of the bytes");
+  if (!rOne) {
+    if (bytes > SMALL_TYPED) return make(rCopy(bytes), 0, n);
+    for (let i = 0; i < bytes; i++) SCRATCH_U8[i] = b[rAt + i]!;
+    rAt += bytes;
+    return scratch.slice(0, n);
+  }
   rSharedAt = (rSharedAt + 7) & ~7;
   if (rShared === null || rSharedAt + bytes > rShared.byteLength) {
     // (only when a buffer is too small for what is left, which can't happen: every array is in the bytes left)
-    rShared = new ArrayBuffer(b.length - rAt + 8);
-    rSharedAt = 0;
+    const need = b.length - rAt + 8;
+    if (rShared === null && need <= POOL_TAKE) {
+      // the rest of the answer's room, taken from the pool at once (8-aligned)
+      poolAt = (poolAt + 7) & ~7;
+      if (pool === null || poolAt + need > POOL_BYTES) {
+        pool = new ArrayBuffer(POOL_BYTES);
+        poolU8 = new Uint8Array(pool);
+        poolAt = 0;
+      }
+      rShared = pool;
+      rSharedU8 = poolU8;
+      rSharedAt = poolAt;
+      poolAt += need;
+    } else {
+      rShared = new ArrayBuffer(need);
+      rSharedU8 = new Uint8Array(rShared);
+      rSharedAt = 0;
+    }
   }
-  if (rAt + bytes > b.length) throw new Error("a typed array past the end of the bytes");
-  new Uint8Array(rShared, rSharedAt, bytes).set(b.subarray(rAt, rAt + bytes));
+  if (bytes <= 32) for (let i = 0; i < bytes; i++) rSharedU8[rSharedAt + i] = b[rAt + i]!;
+  else rSharedU8.set(b.subarray(rAt, rAt + bytes), rSharedAt);
   rAt += bytes;
   const out = make(rShared, rSharedAt, n);
   rSharedAt += bytes;
@@ -1234,6 +1282,79 @@ function rShaped(shape: Shape): Record<string, unknown> {
     else o[k] = rValue();
   }
   return o;
+}
+
+// Shapes whose header names every key in full (no key by number), by the header's bytes: a later answer with the same
+// header takes its shape here, its keys not decoded nor their JSON made again (the same keys, so the same values).
+interface HeadShape {
+  readonly bytes: Uint8Array;
+  readonly shape: Shape;
+}
+const HEAD_SHAPES = new Map<number, HeadShape[]>();
+let headShapes = 0;
+const MAX_HEAD_SHAPES = 4096;
+const MAX_HEAD_BYTES = 1024;
+
+/** A shape's header (tag 18's key count and keys), read: from HEAD_SHAPES when its bytes are there. */
+function rShapeHead(): Shape {
+  const b = rB;
+  const d = rD;
+  const start = rAt;
+  // where the header ends, when every key is in full, and an FNV-1a hash of it
+  let end = -1;
+  let hash = 0x811c9dc5;
+  if (start + 4 <= b.length) {
+    const n = d.getUint32(start, true);
+    let p = start + 4;
+    let i = 0;
+    for (; i < n && p + 4 <= b.length && p - start <= MAX_HEAD_BYTES; i++) {
+      const len = d.getUint32(p, true);
+      if (len >= 0x80000000) break;
+      p += 4 + len;
+    }
+    if (i === n && p <= b.length && p - start <= MAX_HEAD_BYTES) {
+      end = p;
+      // the hash of its length and of up to 16 bytes, its first and last 8 (a hit is compared byte by byte anyway)
+      hash = Math.imul(hash ^ (end - start), 0x01000193);
+      const head = Math.min(end, start + 12);
+      for (let j = start + 4; j < head; j++) hash = Math.imul(hash ^ b[j]!, 0x01000193);
+      for (let j = Math.max(head, end - 8); j < end; j++) hash = Math.imul(hash ^ b[j]!, 0x01000193);
+    }
+  }
+  if (end >= 0) {
+    const list = HEAD_SHAPES.get(hash);
+    if (list !== undefined) {
+      for (const h of list) {
+        const hb = h.bytes;
+        if (hb.length !== end - start) continue;
+        let same = true;
+        for (let j = 0; j < hb.length; j++) {
+          if (hb[j] !== b[start + j]) {
+            same = false;
+            break;
+          }
+        }
+        if (!same) continue;
+        // its keys are this answer's first uses of them: later keys by number count them
+        for (const k of h.shape.keys) rKeys.push(k);
+        rAt = end;
+        return h.shape;
+      }
+    }
+  }
+  const n = rU32();
+  const ks = new Array<string>(n);
+  for (let i = 0; i < n; i++) ks[i] = rKey();
+  const sig = JSON.stringify(ks);
+  const shape: Shape = { keys: ks, sig, uses: 0, make: FACTORIES.has(sig) ? FACTORIES.get(sig) : null };
+  if (end >= 0 && rAt === end && headShapes < MAX_HEAD_SHAPES) {
+    const list = HEAD_SHAPES.get(hash);
+    const h = { bytes: b.slice(start, end), shape };
+    if (list === undefined) HEAD_SHAPES.set(hash, [h]);
+    else list.push(h);
+    headShapes++;
+  }
+  return shape;
 }
 
 function rValue(): unknown {
@@ -1274,11 +1395,7 @@ function rValue(): unknown {
       return o;
     }
     case 18: {
-      const n = rU32();
-      const ks = new Array<string>(n);
-      for (let i = 0; i < n; i++) ks[i] = rKey();
-      const sig = JSON.stringify(ks);
-      const shape: Shape = { keys: ks, sig, uses: 0, make: FACTORIES.has(sig) ? FACTORIES.get(sig) : null };
+      const shape = rShapeHead();
       rShapes.push(shape);
       return rShaped(shape);
     }
@@ -1290,7 +1407,7 @@ function rValue(): unknown {
       return rShaped(shape);
     }
     case 8:
-      return rTyped(rU32(), 1, MAKE_U8);
+      return rTyped(rU32(), 1, MAKE_U8, SCRATCH_U8);
     case 9: {
       const n = rU32();
       const a = new Array<number>(n);
@@ -1299,15 +1416,15 @@ function rValue(): unknown {
       return a;
     }
     case 10:
-      return rTyped(rU32(), 4, MAKE_F32);
+      return rTyped(rU32(), 4, MAKE_F32, SCRATCH_F32);
     case 11:
-      return rTyped(rU32(), 8, MAKE_F64);
+      return rTyped(rU32(), 8, MAKE_F64, SCRATCH_F64);
     case 12:
-      return rTyped(rU32(), 2, MAKE_U16);
+      return rTyped(rU32(), 2, MAKE_U16, SCRATCH_U16);
     case 13:
-      return rTyped(rU32(), 4, MAKE_U32);
+      return rTyped(rU32(), 4, MAKE_U32, SCRATCH_U32);
     case 14:
-      return rTyped(rU32(), 4, MAKE_I32);
+      return rTyped(rU32(), 4, MAKE_I32, SCRATCH_I32);
     case 15: {
       const n = rU32();
       const m = new Map<unknown, unknown>();
@@ -1353,6 +1470,7 @@ function read(b: Uint8Array, oneBuffer: boolean): unknown {
   rAt = 0;
   rOne = oneBuffer;
   rShared = null;
+  rSharedU8 = NO_BYTES;
   rSharedAt = 0;
   rKeys = [];
   rShapes = [];
@@ -1363,6 +1481,7 @@ function read(b: Uint8Array, oneBuffer: boolean): unknown {
     rB = NO_BYTES;
     rD = NO_VIEW;
     rShared = null;
+    rSharedU8 = NO_BYTES;
     rKeys = NO_KEYS;
     rShapes = NO_SHAPES;
   }
@@ -1376,7 +1495,8 @@ export interface DecodeOptions {
    * made, over the whole heap, so a big answer of many typed arrays decodes far faster (op 941's 634 MB of meshes, in a
    * process holding a drawing: 317 ms, not 1,799). Only for a caller whose arrays never have their `buffer` transferred
    * (postMessage) or read whole: the buffer is shared, an array's byteOffset need not be 0, and the buffer lives while
-   * any of its arrays does.
+   * any of its arrays does. A small answer's arrays (POOL_TAKE bytes) share a slab with other small answers' (POOL), so
+   * a buffer may hold other answers' arrays too, up to POOL_BYTES.
    */
   readonly oneBuffer?: boolean;
 }
