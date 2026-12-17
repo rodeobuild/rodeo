@@ -3,7 +3,7 @@
 // warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
 // parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesPly, GeoJSON's
 // readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc, the worksheet's parseDelimited,
-// delimitedText, readWorksheetFile, formattedRows, difText and sylkText) send a small input to the module once warm (one above each warm
+// delimitedText, readWorksheetFile, formattedRows, difText and sylkText, sh3d's readSh3d and sh3dCuts) send a small input to the module once warm (one above each warm
 // floor) and to the TypeScript before, with the same answer. vwx's warm-up (warm.ts: its made-up drawing held and read)
 // answers on a worker's instance, and marionette.ts's gates (moduleReadsNodes, moduleReadsWires) send a drawing of 12
 // nodes and 4,000 rectangles to the TypeScript while the module is cold, to it once warm with the drawing's tree built,
@@ -36,6 +36,9 @@ import {
   MODULE_WARM_OBJECTS as IFC_WARM_OBJECTS,
   moduleWritesIfc,
 } from "@rodeo.build/ifc/write";
+import { zipFiles } from "@rodeo.build/codecs";
+import { readSh3d, sh3dCuts, SH3D_MODULE_MIN_BYTES, SH3D_MODULE_WARM_MIN_BYTES, wasm as sh3dWasm } from "@rodeo.build/sh3d";
+import { readSh3d as readSh3dTs, sh3dCuts as sh3dCutsTs } from "../../packages/sh3d/src/read.ts";
 import { delimitedText, difText, formattedRows, parseDelimited, readWorksheetFile, sylkText, wasm as worksheetWasm } from "@rodeo.build/worksheet";
 import { delimitedText as delimitedTextTs, difText as difTextTs, sylkText as sylkTextTs } from "../../packages/worksheet/src/delimited.ts";
 import { parseDelimited as parseDelimitedTs, readWorksheetFile as readWorksheetFileTs } from "../../packages/worksheet/src/read.ts";
@@ -268,6 +271,31 @@ for (const [name, slot, ops] of slots) {
     const [warm, n1] = callsOf(worksheetWasm, op, f);
     check(n1 === 1 && differ(warm, ts) === "", `worksheet: ${name} in the module once warm, the same answer`);
   }
+}
+
+{
+  // sh3d: a home of two walls (well under SH3D_MODULE_MIN_BYTES) read and its cuts reported in the TypeScript while the
+  // module is cold, in the module once warm (warm floor SH3D_MODULE_WARM_MIN_BYTES), with the same answers
+  let body = "";
+  for (let i = 0; i < 2; i++) body += `<wall xStart='${i * 700}' yStart='0' xEnd='${i * 700 + 600}' yEnd='0' thickness='15' height='250'/>\n<doorOrWindow name='D' x='${i * 700 + 200}' y='0' width='80' depth='15' height='210'/>\n`;
+  const home = zipFiles([["Home.xml", new TextEncoder().encode(`<?xml version='1.0'?>\n<home version='5300' name='t' wallHeight='250.0'>\n${body}</home>\n`)]]);
+  check(home.length < SH3D_MODULE_MIN_BYTES && home.length >= SH3D_MODULE_WARM_MIN_BYTES, `sh3d: the made-up home (${home.length} bytes) is below the cold gate and past the warm floor`);
+  const module = await compiled("sh3d");
+  await sh3dWasm.use(module);
+  const cases: [string, number, () => unknown, unknown][] = [
+    ["readSh3d", 0, () => readSh3d(home, "t.sh3d"), readSh3dTs(home, "t.sh3d")],
+    ["sh3dCuts", 1, () => sh3dCuts(home, "t.sh3d"), sh3dCutsTs(home, "t.sh3d")],
+  ];
+  for (const [name, op, f, ts] of cases) {
+    const [cold, n0] = callsOf(sh3dWasm, op, f);
+    check(n0 === 0 && differ(cold, ts) === "", `sh3d: ${name} of a small home in the TypeScript while the module is cold`);
+  }
+  sh3dWasm.markWarm(module);
+  for (const [name, op, f, ts] of cases) {
+    const [warm, n1] = callsOf(sh3dWasm, op, f);
+    check(n1 === 1 && differ(warm, ts) === "", `sh3d: ${name} in the module once warm, the same answer`);
+  }
+  await sh3dWasm.use(null);
 }
 
 // vwx: the warm-up's calls on a worker's instance, then the Marionette gates on the held drawing
