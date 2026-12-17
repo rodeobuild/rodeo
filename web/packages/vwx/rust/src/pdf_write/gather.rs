@@ -220,22 +220,25 @@ impl<'v> Listed<'v> {
 /// listed under an id, in layer order, as Model.object finds it. Kept in the Doc with the index it was made from
 /// (DocMemo.object_ids), so each export of a drawing whose index is kept doesn't hash every object's id again.
 pub struct ObjectIds {
-    index: Rc<PdfIndex>,
+    /// the index the ids were made from, kept with them (None for a warm-up sample's own lists, which are not kept)
+    index: Option<Rc<PdfIndex>>,
     at: FxHashMap<u32, (u32, u32)>,
     /// each layer's children by parent id, in list order (holes.ts childrenByParent), made the first time one is asked
     kids: Vec<OnceCell<FxHashMap<u32, Vec<u32>>>>,
 }
 
 impl ObjectIds {
-    fn of(index: &Rc<PdfIndex>) -> ObjectIds {
+    /// The places of the objects of `layers` (each layer's list, in layer order); `layers` counts every layer, an empty one included.
+    fn of<'a>(layers: impl Iterator<Item = &'a [PdfObj]>, index: Option<Rc<PdfIndex>>) -> ObjectIds {
         let mut at = FxHashMap::default();
-        for (k, list) in index.layers.iter().enumerate() {
-            let Ok(objects) = list else { continue };
+        let mut n = 0usize;
+        for (k, objects) in layers.enumerate() {
             for (j, o) in objects.iter().enumerate() {
                 at.insert(o.id, (k as u32, j as u32));
             }
+            n = k + 1;
         }
-        ObjectIds { index: index.clone(), at, kids: (0..index.layers.len()).map(|_| OnceCell::new()).collect() }
+        ObjectIds { index, at, kids: (0..n).map(|_| OnceCell::new()).collect() }
     }
 }
 
@@ -243,7 +246,8 @@ impl ObjectIds {
 /// object(id) looks across them all.
 pub(crate) struct Drawing<'v> {
     pub(crate) layers: Vec<(String, Listed<'v>)>,
-    index: &'v Rc<PdfIndex>,
+    /// the index the lists are of, whose ids are kept in the Doc (None for a warm-up sample: see sampled)
+    index: Option<&'v Rc<PdfIndex>>,
     strs: &'v Strings,
     kept: &'v RefCell<Option<Rc<ObjectIds>>>,
     /// object(id)'s lookup: the one kept with this index, else made on first use and kept
@@ -255,7 +259,12 @@ pub(crate) struct Drawing<'v> {
 impl<'v> Drawing<'v> {
     /// `layers` are the index's lists in its order, every one of them (a list that failed is handed over before).
     pub(crate) fn new(layers: Vec<(String, Listed<'v>)>, index: &'v Rc<PdfIndex>, doc: &'v Doc) -> Drawing<'v> {
-        Drawing { layers, index, strs: &index.strs, kept: &doc.memo.object_ids, by_id: OnceCell::new(), hidden: FxHashSet::default() }
+        Drawing { layers, index: Some(index), strs: &index.strs, kept: &doc.memo.object_ids, by_id: OnceCell::new(), hidden: FxHashSet::default() }
+    }
+    /// A drawing of a sample of the index's objects (warm_sample): its lookups by id are made from its own lists and not kept,
+    /// so the Doc's kept ids stay those of the whole index.
+    pub(crate) fn sampled(layers: Vec<(String, Listed<'v>)>, index: &'v PdfIndex, doc: &'v Doc) -> Drawing<'v> {
+        Drawing { layers, index: None, strs: &index.strs, kept: &doc.memo.object_ids, by_id: OnceCell::new(), hidden: FxHashSet::default() }
     }
     /// The drawing as the export sees it with `ids` hidden: an object hidden by its own id or by a parent's is left out of
     /// what is drawn, what a hole is made of and what a viewport shows (withoutHidden's objects()); the lookups by id keep
@@ -319,13 +328,16 @@ impl<'v> Drawing<'v> {
 
     fn ids(&self) -> &Rc<ObjectIds> {
         self.by_id.get_or_init(|| {
+            let Some(index) = self.index else {
+                return Rc::new(ObjectIds::of(self.layers.iter().map(|(_, l)| l.objects), None));
+            };
             let mut kept = self.kept.borrow_mut();
             if let Some(k) = kept.as_ref() {
-                if Rc::ptr_eq(&k.index, self.index) {
+                if k.index.as_ref().is_some_and(|ki| Rc::ptr_eq(ki, index)) {
                     return k.clone();
                 }
             }
-            let made = Rc::new(ObjectIds::of(self.index));
+            let made = Rc::new(ObjectIds::of(index.layers.iter().map(|l| l.as_ref().map_or(&[][..], |v| v.as_slice())), Some(index.clone())));
             *kept = Some(made.clone());
             made
         })
@@ -878,6 +890,8 @@ struct Opts {
     title: String,
     /// the ids hidden in the drawing (the TypeScript's withoutHidden), each hiding the object and its children
     hidden: Vec<String>,
+    /// a warm-up (warmSample): the export of a sample of the drawing's objects, made and dropped (warm_sample)
+    warm_sample: bool,
 }
 
 /// The hidden ids of an opts or op input: a list of text, none when absent.
@@ -917,6 +931,7 @@ fn opts_of(v: &Value) -> R<Opts> {
         paper,
         title,
         hidden: hidden_of(v.get("hidden"))?,
+        warm_sample: matches!(v.get("warmSample"), Value::Bool(true)),
     })
 }
 
@@ -954,7 +969,57 @@ fn gather(doc: &Doc, units: &str, opts: &Opts) -> R<Input> {
     let pidx = pdf_index_of(doc, Some(units))?;
     let lists = layer_lists(doc)?;
     let classes = visibility_classes(doc)?;
-    gather_with(doc, &pidx, &lists.0, &classes, units, opts)
+    let sample = if opts.warm_sample { Some(warm_sample(&pidx)?) } else { None };
+    let drawing = match &sample {
+        Some(objects) => drawing_sampled(doc, &pidx, objects)?,
+        None => drawing_of(doc, &pidx)?,
+    };
+    gather_with(doc, drawing, &lists.0, &classes, units, opts)
+}
+
+/// The warm-up's sample of the held drawing (warm_sample): for each layer, the objects that are the first of their kind, shape
+/// kind and features (a fill, a pen, markers, a shadow, a clip, a parent, plan lines, a name...) in the drawing, in layer order.
+/// An export of the sample reaches the code an export of the whole drawing reaches, the lazy compile of the module's code
+/// included, at the cost of a few objects instead of every one: the first export after the warm-up is then as fast as a warm
+/// one. Each layer keeps its place (an empty list where it has no sampled object), so the sample's ids are the layers' own.
+fn warm_sample(pidx: &PdfIndex) -> R<Vec<Vec<PdfObj>>> {
+    let mut seen: FxHashSet<(u32, u32, Option<&str>)> = FxHashSet::default();
+    let mut out: Vec<Vec<PdfObj>> = Vec::with_capacity(pidx.layers.len());
+    for list in &pidx.layers {
+        let objects = list.as_ref().map_err(|e| if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") })?;
+        let mut picked: Vec<PdfObj> = Vec::new();
+        for o in objects {
+            let flags = (o.shape.is_some() as u32)
+                | (o.attrs.is_some() as u32) << 1
+                | (o.markers.is_some() as u32) << 2
+                | (o.shadow.is_some() as u32) << 3
+                | (o.fill_map.is_some() as u32) << 4
+                | (o.pattern_scale.is_some() as u32) << 5
+                | (o.plan_lines.is_some() as u32) << 6
+                | (o.plan_place.is_some() as u32) << 7
+                | (o.clip.is_some() as u32) << 8
+                | (o.in_classes.is_some() as u32) << 9
+                | (o.wireframe as u32) << 10
+                | (o.parent.is_some() as u32) << 11
+                | (o.name.is_some() as u32) << 12;
+            let shape_kind = o.shape.as_ref().map(|s| s.kind.as_str());
+            if seen.insert((o.kind, flags, shape_kind)) {
+                picked.push(o.clone());
+            }
+        }
+        out.push(picked);
+    }
+    Ok(out)
+}
+
+/// drawing_of for a warm-up sample (warm_sample): the sample's lists, in the index's layer order.
+fn drawing_sampled<'v>(doc: &'v Doc, pidx: &'v Rc<PdfIndex>, sample: &'v [Vec<PdfObj>]) -> R<Drawing<'v>> {
+    let t = &doc.tree;
+    let mut lists: Vec<(String, Listed)> = Vec::with_capacity(sample.len());
+    for (k, objects) in sample.iter().enumerate() {
+        lists.push((t.guid(doc.layer_recs[k]), Listed::of(k, objects, &pidx.strs)?));
+    }
+    Ok(Drawing::sampled(lists, pidx, doc))
 }
 
 /// The layers and classes as the writers' gathers read them (model_gather.rs's lists, made once for the Doc).
@@ -1111,10 +1176,10 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
     })
 }
 
-fn gather_with(doc: &Doc, pidx: &Rc<PdfIndex>, layers: &[Value], classes: &FxHashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
+fn gather_with(doc: &Doc, drawing: Drawing<'_>, layers: &[Value], classes: &FxHashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
     // pickLayers first, as gatherPages runs it before any object is read: an unknown id throws whatever the layers hold
     let picked = pick_layers(layers, opts.layer_ids.as_deref())?;
-    let drawing = drawing_of(doc, pidx)?.hiding(&opts.hidden);
+    let drawing = drawing.hiding(&opts.hidden);
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 

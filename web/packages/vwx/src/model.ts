@@ -2721,13 +2721,13 @@ export class Model implements VwxDocument {
     if (typeof units !== "string" || !wasm.inUse()) return;
     if (kind === "pdf" || kind === "page") {
       // Three steps, each after a paint (the editor's warmWhileAsking), so the dialog the user is reading paints first: the
-      // copy opened, the index built, then one export (or the page) made and dropped. Run as one call, the 200,000-object
-      // sample's warm held the dialog back for 394 ms (2026-12-15: copy 18, index 156, export 220). The export made is what
-      // compiles the writer and the drawing's code and grows the module's memory, the first export after the index alone
-      // took 236 ms against 197 after it (the TypeScript 236 to 244).
+      // copy opened, the index built, then one export (or the page) made and dropped. For the PDF the export made is a
+      // sample of the drawing (warmSample: the first object of each kind, shape and feature, gather.rs's warm_sample), which
+      // reaches the same code as a whole export and so compiles it, at a few ms instead of the whole drawing's 116 to 267 ms
+      // at 100,000 to 200,000 objects (2026-12-17). The page keeps the whole drawing's layers drawn and dropped.
       const made = (held: HeldMirror): undefined => {
         if (this.mirror !== held || !wasm.inUse()) return undefined;
-        if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
+        if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", warmSample: true, ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
         else held.read(LAYERS_PAGE_OP, [held.id, units, this.layerIds(), 1, false] as never);
         return undefined;
       };
