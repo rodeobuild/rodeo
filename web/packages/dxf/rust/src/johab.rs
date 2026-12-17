@@ -1,8 +1,9 @@
-//! dxfJohab.ts in Rust: Johab (Microsoft code page 1361, the Korean two-byte code that `\M+4XXXX` escapes carry). The
-//! Hangul area is computed here, step for step. The symbol and hanja areas (leads 0xD9 to 0xDE and 0xE0 to 0xF9) are
-//! KS X 1001 cells that only the engine's EUC-KR decoder reads, so a code there that names a character is handed to
-//! the TypeScript.
+//! dxfJohab.ts in Rust: Johab (Microsoft code page 1361, the Korean two-byte code that `\M+4XXXX` escapes carry, and the
+//! code page a DXF names as ANSI_1361). The Hangul area is computed here, step for step. The symbol and hanja areas (leads
+//! 0xD9 to 0xDE and 0xE0 to 0xF9) are KS X 1001 cells: each becomes its EUC-KR bytes, which codepage.rs's EUC-KR table
+//! reads where the engines agree; a code the table does not give is handed to the TypeScript.
 
+use crate::codepage::{decode, Codec};
 use rodeo_format::wasm::to_typescript;
 
 /// The initial consonant codes (2 to 20) in the order of the Hangul syllables.
@@ -45,13 +46,26 @@ fn hangul_at(code: u32) -> Option<u32> {
     None
 }
 
-/// Whether a trail byte is one of the 188 cells of a symbol or hanja lead's two KS X 1001 rows (0x31 to 0x7E, 0x91 to 0xFE).
-fn has_cell(trail: u32) -> bool {
-    (0x31..=0x7e).contains(&trail) || (0x91..=0xfe).contains(&trail)
+/// The EUC-KR bytes of a symbol or hanja code (dxfJohab.ts's eucBytes): the lead's row pair from its first KS X 1001 row,
+/// then the cell. None for a trail that is not one of the 188 cells.
+fn euc_bytes(lead: u32, trail: u32) -> Option<[u8; 2]> {
+    let cell = match trail {
+        0x31..=0x7e => trail - 0x31,
+        0x91..=0xfe => 78 + (trail - 0x91),
+        _ => return None,
+    };
+    if (0xd9..=0xde).contains(&lead) {
+        Some([(0xa1 + 2 * (lead - 0xd9) + cell / 94) as u8, (0xa1 + cell % 94) as u8])
+    } else if (0xe0..=0xf9).contains(&lead) {
+        Some([(0xca + 2 * (lead - 0xe0) + cell / 94) as u8, (0xa1 + cell % 94) as u8])
+    } else {
+        None
+    }
 }
 
-/// johabChar: the character a two-byte Johab code names, None when it names none. A symbol or hanja code that names a
-/// character is decoded by the engine's EUC-KR (the TypeScript), so it is handed on.
+/// johabChar: the character a two-byte Johab code names, None when it names none. A symbol or hanja code is its EUC-KR
+/// bytes read by codepage.rs's EUC-KR table, where that table gives a character; a code the table does not give is
+/// handed to the TypeScript, whose engine decides.
 pub fn johab_char(lead: u32, trail: u32) -> Result<Option<String>, String> {
     if !(0x80..=0xfe).contains(&lead) {
         return Ok(None);
@@ -71,11 +85,13 @@ pub fn johab_char(lead: u32, trail: u32) -> Result<Option<String>, String> {
         0xd9e7 => return Ok(Some("®".to_string())),
         _ => {}
     }
-    let in_symbols = (0xd9..=0xde).contains(&lead) || (0xe0..=0xf9).contains(&lead);
-    if in_symbols && has_cell(trail) {
-        return Err(to_typescript("a Johab symbol or hanja code (the engine decodes EUC-KR)"));
+    match euc_bytes(lead, trail) {
+        Some(eb) => match decode(Codec::Multi(2), &eb) {
+            Some(s) if !s.is_empty() => Ok(Some(s)),
+            _ => Err(to_typescript("a Johab symbol or hanja code the EUC-KR table does not give here")),
+        },
+        None => Ok(None),
     }
-    Ok(None)
 }
 
 /// JohabDecoder: a stream of Johab text, decoded as TextDecoder does. A two-byte code split between two pieces is held
