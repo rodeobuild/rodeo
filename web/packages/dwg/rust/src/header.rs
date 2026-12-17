@@ -22,6 +22,8 @@ pub enum HV {
 /// slot: its first row). Built once per module, so a header's variables find their place without a table of their own.
 struct ItemSlots {
     first: HashMap<&'static str, u32, crate::records::FxBuild>,
+    /// each row's canonical row (the first row with its name), so a set by row needs no name lookup
+    canon: Vec<u32>,
 }
 
 fn item_slots() -> &'static ItemSlots {
@@ -31,7 +33,8 @@ fn item_slots() -> &'static ItemSlots {
         for (row, (name, _, _, _)) in HEADER_ITEMS.iter().enumerate() {
             first.entry(*name).or_insert(row as u32);
         }
-        ItemSlots { first }
+        let canon = HEADER_ITEMS.iter().map(|(name, _, _, _)| first[*name]).collect();
+        ItemSlots { first, canon }
     })
 }
 
@@ -75,6 +78,21 @@ impl Vars {
         }
     }
 
+    /// `set` for a name of HEADER_ITEMS, given its row there: the same place `set(name, value)` gives it, without the lookup.
+    pub fn set_row(&mut self, row: usize, name: &'static str, value: HV) {
+        let k = item_slots().canon[row] as usize;
+        if self.slot.len() < HEADER_ITEMS.len() {
+            self.slot.resize(HEADER_ITEMS.len(), NO_SLOT);
+        }
+        let p = self.slot[k];
+        if p != NO_SLOT {
+            self.list[p as usize].1 = value;
+        } else {
+            self.slot[k] = self.list.len() as u32;
+            self.list.push((Cow::Borrowed(name), value));
+        }
+    }
+
     pub fn get(&self, name: &str) -> Option<&HV> {
         match item_slots().first.get(name) {
             Some(&k) => match self.slot.get(k as usize) {
@@ -102,6 +120,15 @@ pub fn header_items_for(v: u32) -> impl Iterator<Item = (&'static str, &'static 
         .iter()
         .filter(move |(_, _, from, to)| v >= *from && v <= *to)
         .map(|(name, kind, _, _)| (*name, *kind))
+}
+
+/// header_items_for, with each item's row in HEADER_ITEMS (for `Vars::set_row`).
+pub fn header_rows_for(v: u32) -> impl Iterator<Item = (usize, &'static str, &'static str)> {
+    HEADER_ITEMS
+        .iter()
+        .enumerate()
+        .filter(move |(_, (_, _, from, to))| v >= *from && v <= *to)
+        .map(|(row, (name, kind, _, _))| (row, *name, *kind))
 }
 
 /// stringStream(buf, flagPos, f): the string stream of R2007 on, or None when the flag bit is clear.
@@ -205,44 +232,44 @@ fn read_header(f: &File, sec: &[u8], out: &mut Header) -> R<()> {
         rd.out.variables.set("REQUIREDVERSIONS", HV::Num(bll));
     }
     let mut cpsn_type: f64 = 0.0;
-    for (name, kind) in header_items_for(v) {
+    for (row, name, kind) in header_rows_for(v) {
         // from R2007 the text and handles are in streams of their own; HANDSEED is the one handle in the data stream
         let in_data = !late || name == "HANDSEED";
         match kind {
             "B" => {
                 let x = rd.m.bit() as f64;
-                rd.out.variables.set(name, HV::Num(x));
+                rd.out.variables.set_row(row, name, HV::Num(x));
             }
             "BS" => {
                 let n = rd.m.bs();
                 if name == "CEPSNTYPE" {
                     cpsn_type = n;
                 }
-                rd.out.variables.set(name, HV::Num(n));
+                rd.out.variables.set_row(row, name, HV::Num(n));
             }
             "BL" => {
                 let x = rd.m.bl();
-                rd.out.variables.set(name, HV::Num(x));
+                rd.out.variables.set_row(row, name, HV::Num(x));
             }
             "BD" => {
                 let x = rd.m.bd();
-                rd.out.variables.set(name, HV::Num(x));
+                rd.out.variables.set_row(row, name, HV::Num(x));
             }
             "RC" => {
                 let x = rd.m.byte() as f64;
-                rd.out.variables.set(name, HV::Num(x));
+                rd.out.variables.set_row(row, name, HV::Num(x));
             }
             "3BD" => {
                 let p = rd.m.bd3();
-                rd.out.variables.set(name, HV::P3(p.x, p.y, p.z));
+                rd.out.variables.set_row(row, name, HV::P3(p.x, p.y, p.z));
             }
             "2RD" => {
                 let (x, y) = rd.m.rd2();
-                rd.out.variables.set(name, HV::P2(x, y));
+                rd.out.variables.set_row(row, name, HV::P2(x, y));
             }
             "TV" | "T" => {
                 let s = rd.text()?;
-                rd.out.variables.set(name, HV::Text(s));
+                rd.out.variables.set_row(row, name, HV::Text(s));
             }
             "H" => {
                 // CPSNID is there only when CEPSNTYPE is 3
@@ -253,12 +280,12 @@ fn read_header(f: &File, sec: &[u8], out: &mut Header) -> R<()> {
                     }
                 } else if in_data {
                     let h = rd.m.handle(0.0)?;
-                    rd.out.variables.set(name, HV::Num(h));
+                    rd.out.variables.set_row(row, name, HV::Num(h));
                 }
             }
             "CMC" => {
                 let x = rd.cmc()?;
-                rd.out.variables.set(name, HV::Num(x));
+                rd.out.variables.set_row(row, name, HV::Num(x));
             }
             _ => {}
         }
