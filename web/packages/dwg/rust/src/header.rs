@@ -18,32 +18,71 @@ pub enum HV {
     P3(f64, f64, f64),
 }
 
-/// A Map of header variables: keys in the order they were first set, a key set again keeps its place. A name the reader
-/// has as a static text (the header's item list) is kept without a copy; the list and the index share one key.
+/// The header item names, each one's canonical row in HEADER_ITEMS (a name listed for several release ranges has one
+/// slot: its first row). Built once per module, so a header's variables find their place without a table of their own.
+struct ItemSlots {
+    first: HashMap<&'static str, u32, crate::records::FxBuild>,
+}
+
+fn item_slots() -> &'static ItemSlots {
+    static SLOTS: std::sync::OnceLock<ItemSlots> = std::sync::OnceLock::new();
+    SLOTS.get_or_init(|| {
+        let mut first: HashMap<&'static str, u32, crate::records::FxBuild> = HashMap::with_capacity_and_hasher(HEADER_ITEMS.len(), Default::default());
+        for (row, (name, _, _, _)) in HEADER_ITEMS.iter().enumerate() {
+            first.entry(*name).or_insert(row as u32);
+        }
+        ItemSlots { first }
+    })
+}
+
+const NO_SLOT: u32 = u32::MAX;
+
+/// A Map of header variables: keys in the order they were first set, a key set again keeps its place. A name the header's
+/// item list has is found by its canonical slot (`slot`, the list's position of each item, grown on first use); any other
+/// name is searched for in the list (none of the reader's names is one). The list keeps the names as static texts.
 #[derive(Clone, Debug, Default)]
 pub struct Vars {
     pub list: Vec<(Cow<'static, str>, HV)>,
-    index: HashMap<Cow<'static, str>, usize, crate::records::FxBuild>,
+    slot: Vec<u32>,
 }
 
 impl Vars {
     /// Room for the header's variables (about 230 in a current release): no table regrows while the header is read.
     pub fn with_room() -> Vars {
-        Vars { list: Vec::with_capacity(256), index: HashMap::with_capacity_and_hasher(256, Default::default()) }
+        Vars { list: Vec::with_capacity(256), slot: vec![NO_SLOT; HEADER_ITEMS.len()] }
     }
 
     pub fn set<N: Into<Cow<'static, str>>>(&mut self, name: N, value: HV) {
         let name = name.into();
-        if let Some(&i) = self.index.get(&*name) {
-            self.list[i].1 = value;
-        } else {
-            self.index.insert(name.clone(), self.list.len());
-            self.list.push((name, value));
+        match item_slots().first.get(&*name) {
+            Some(&k) => {
+                let k = k as usize;
+                if self.slot.len() < HEADER_ITEMS.len() {
+                    self.slot.resize(HEADER_ITEMS.len(), NO_SLOT);
+                }
+                let p = self.slot[k];
+                if p != NO_SLOT {
+                    self.list[p as usize].1 = value;
+                } else {
+                    self.slot[k] = self.list.len() as u32;
+                    self.list.push((name, value));
+                }
+            }
+            None => match self.list.iter().position(|(n, _)| *n == name) {
+                Some(p) => self.list[p].1 = value,
+                None => self.list.push((name, value)),
+            },
         }
     }
 
     pub fn get(&self, name: &str) -> Option<&HV> {
-        self.index.get(name).map(|&i| &self.list[i].1)
+        match item_slots().first.get(name) {
+            Some(&k) => match self.slot.get(k as usize) {
+                Some(&p) if p != NO_SLOT => Some(&self.list[p as usize].1),
+                _ => None,
+            },
+            None => self.list.iter().find(|(n, _)| *n == name).map(|(_, v)| v),
+        }
     }
 }
 

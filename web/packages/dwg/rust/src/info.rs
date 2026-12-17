@@ -498,7 +498,7 @@ fn variables_flat(vars: &Vars) -> Value {
     if !clean {
         return variables_v(vars);
     }
-    let mut names = String::new();
+    let mut names = String::with_capacity(vars.list.iter().map(|(k, _)| k.len() + 1).sum());
     let mut kinds = Vec::with_capacity(vars.list.len());
     let mut nums: Vec<f64> = Vec::with_capacity(vars.list.len());
     let mut texts: Vec<Value> = Vec::new();

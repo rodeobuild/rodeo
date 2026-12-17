@@ -257,7 +257,13 @@ impl<'a> Bits<'a> {
             bytes.push(self.byte() as u8);
         }
         match self.text {
-            Text::Win1252 => Ok(trim_nul_end(&latin1_all(&bytes)).to_string()),
+            Text::Win1252 => {
+                // an ASCII text is its own bytes (the buffer moves into the String, one allocation for the whole text)
+                let mut s = if bytes.is_ascii() { String::from_utf8(bytes).unwrap_or_default() } else { latin1_all(&bytes) };
+                let kept = trim_nul_end(&s).len();
+                s.truncate(kept);
+                Ok(s)
+            }
             Text::Engine => Err(to_typescript("a text in a code page only the engine decodes")),
         }
     }
