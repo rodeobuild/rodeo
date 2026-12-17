@@ -999,6 +999,25 @@ pub(crate) fn pdf_index_of(doc: &Doc, units: Option<&str>) -> R<Rc<PdfIndex>> {
     Ok(index)
 }
 
+/// Operation 1095 pdfIndexCounts [held, units]: builds and keeps the PDF export's typed index of every layer (pdf_index_of: patched
+/// after an edit where it can be), answering its counts. The warm-up of exportPdf and layersPage (model.ts's warmHeldExport)
+/// builds this, not the Value index (op 1092): it is what their warm gate reads.
+pub fn pdf_index_counts_op(input: &Value) -> R<Value> {
+    let id = input.at(0).as_f64().ok_or_else(|| handed("the held id is not a number"))?;
+    let units = str_of(input.at(1)).map(|s| s.to_string());
+    with_doc(id, |doc| {
+        let idx = pdf_index_of(doc, units.as_deref())?;
+        let (mut objects, mut bad) = (0usize, 0usize);
+        for l in &idx.layers {
+            match l {
+                Ok(v) => objects += v.len(),
+                Err(_) => bad += 1,
+            }
+        }
+        Ok(Obj::new().set("layers", idx.layers.len() as f64).set("objects", objects as f64).set("errLayers", bad as f64).into())
+    })
+}
+
 /// Whether the PDF index for `units` is built and kept in the Doc (the warm check of exportPdf and layersPage, warmOnly).
 pub(crate) fn pdf_index_is_built(doc: &Doc, units: &str) -> bool {
     doc.memo.pdf_index.borrow().as_ref().is_some_and(|b| b.units.as_deref() == Some(units))
