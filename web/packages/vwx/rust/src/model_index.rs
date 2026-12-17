@@ -1177,9 +1177,6 @@ pub(crate) fn index_is_cheap(doc: &Doc<'_, '_>, units: &str) -> bool {
     }
 }
 
-/// TEMPORARY: the number of times the Value index was (re)built, for the stage 3c check.
-pub static INDEX_BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
-
 /// The index of every layer for `units`, built once and kept in the Doc until the drawing's records change or it is
 /// asked for in other units; after an edit, the one kept from before it patched where possible (patch).
 pub(crate) fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<Value>>>> {
@@ -1188,8 +1185,6 @@ pub(crate) fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<V
             return b.lists.clone();
         }
     }
-    // TEMPORARY: counts the Value index's builds (op 1201 reads it)
-    INDEX_BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // the index kept from before an edit, patched where the edit was; else built whole
     let patched = doc.memo.prior.borrow_mut().as_mut().and_then(|p| p.value.take()).and_then(|k| patch(doc, k, units));
     let built = match patched {

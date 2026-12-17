@@ -123,20 +123,6 @@ pub fn parity_op(input: &Value) -> R<Value> {
     })
 }
 
-/// TEMPORARY op 1201: runs export_op on [held, units, opts] and answers how many Value-index builds it made.
-pub fn count_op(input: &Value) -> R<Value> {
-    use std::sync::atomic::Ordering;
-    let before = crate::model_index::INDEX_BUILDS.load(Ordering::Relaxed);
-    let out = super::gather::export_op(input);
-    let after = crate::model_index::INDEX_BUILDS.load(Ordering::Relaxed);
-    let (ok, n) = match &out {
-        Ok(v) => (format!("ok bytes={}", v.as_bytes().map_or(0, |b| b.len())), 1.0),
-        Err(e) => (format!("err {}", &e[..e.len().min(200)]), 1.0),
-    };
-    let _ = n;
-    Ok(Obj::new().set("builds", (after - before) as f64).set("result", ok).into())
-}
-
 pub fn build_op(input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or_else(|| "held id".to_string())?;
     let units = str_of(input.at(1)).map(str::to_string);

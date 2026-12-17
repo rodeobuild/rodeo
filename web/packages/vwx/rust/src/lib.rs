@@ -537,7 +537,6 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1116 => return pdf_write::gather::layers_page_op(&input),
         1198 => return pdf_write::pdf_parity::build_op(&input),
         1199 => return pdf_write::pdf_parity::parity_op(&input),
-        1201 => return pdf_write::pdf_parity::count_op(&input),
         1202 => return pdf_write::pdf_parity::patch_op(&input),
         1117 => return dxf_held::export_queued_op(&input),
         1124..=1128 => return held_reads::call(op, &input),
