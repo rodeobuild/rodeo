@@ -9,7 +9,7 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
-import { ifcJsonToSpfWithNotesTs, ifcXmlToSpfWithNotesTs, schemaTables } from "./ifcText.ts";
+import { ifcJsonToSpfWithNotesTs, ifcXmlToSpfWithNotesTs, schemaTables, schemaTablesBlob } from "./ifcText.ts";
 import { exactArea, exactLength, vectorArea } from "./ifcArcArea.ts";
 import { loopArea, runLength } from "./ifcBoundaries.ts";
 import { applyFrame, arcThrough, composeFrames, numberOf, parseIndexedSegments, refId } from "./ifcCurves.ts";
@@ -320,16 +320,24 @@ let convOk = 0;
 let convErr = 0;
 const refusals = new Map<string, number>();
 
+// the tables built into ifc.wasm (rust/src/schema_tables.bin) are the web-ifc this package depends on, byte for byte
+{
+  const built = readFileSync(new URL("../rust/src/schema_tables.bin", import.meta.url));
+  const now = schemaTablesBlob();
+  check(Buffer.compare(built, now) === 0, `the module's schema tables (${built.length.toLocaleString("en")} bytes) are web-ifc's${Buffer.compare(built, now) === 0 ? "" : ": run npx tsx packages/ifc/rust/schema_tables_gen.ts and rebuild ifc.wasm"}`);
+}
+
 /** The IFC-JSON or IFC-XML text's converter, its TypeScript and its module's operation. */
 function convertText(name: string, text: string, timed = true): void {
   const xml = text.startsWith("<");
-  const tables = schemaTables();
-  convert(name, () => (xml ? ifcXmlToSpfWithNotesTs(text) : ifcJsonToSpfWithNotesTs(text)), xml ? 31 : 30, [text, tables]);
+  // the module's own tables, as ifcText.ts calls it, and every other text with the TypeScript's tables sent as a value
+  const withTables = (t: string): unknown[] => (convCompared % 2 === 0 ? [t] : [t, schemaTables()]);
+  convert(name, () => (xml ? ifcXmlToSpfWithNotesTs(text) : ifcJsonToSpfWithNotesTs(text)), xml ? 31 : 30, withTables(text));
   if (timed) {
-    convert(`${name} (cut)`, () => (xml ? ifcXmlToSpfWithNotesTs(text.slice(0, text.length * 0.6)) : ifcJsonToSpfWithNotesTs(text.slice(0, text.length * 0.6))), xml ? 31 : 30, [text.slice(0, text.length * 0.6), tables]);
+    convert(`${name} (cut)`, () => (xml ? ifcXmlToSpfWithNotesTs(text.slice(0, text.length * 0.6)) : ifcJsonToSpfWithNotesTs(text.slice(0, text.length * 0.6))), xml ? 31 : 30, withTables(text.slice(0, text.length * 0.6)));
     const mid = Math.floor(text.length / 2);
     const changed = text.slice(0, mid) + pick(["X", "\"", "\\", "}", "]", "<", "0", "."]) + text.slice(mid + 1);
-    convert(`${name} (changed)`, () => (xml ? ifcXmlToSpfWithNotesTs(changed) : ifcJsonToSpfWithNotesTs(changed)), xml ? 31 : 30, [changed, tables]);
+    convert(`${name} (changed)`, () => (xml ? ifcXmlToSpfWithNotesTs(changed) : ifcJsonToSpfWithNotesTs(changed)), xml ? 31 : 30, withTables(changed));
   }
 }
 
@@ -471,7 +479,7 @@ if (bigJson) {
   ifcJsonToSpfWithNotesTs(big);
   const tsMs = performance.now() - t0;
   t0 = performance.now();
-  wasm.strict(30, [big, schemaTables()]);
+  wasm.strict(30, [big]);
   console.log(`time: ${big.length.toLocaleString("en")} characters: TypeScript ${tsMs.toFixed(0)} ms, module ${(performance.now() - t0).toFixed(0)} ms`);
 }
 
