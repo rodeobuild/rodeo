@@ -16,7 +16,7 @@ import { patchRender, renderSettings } from "./features/render/settings.ts";
 import { inShell } from "./platform/shell.ts";
 import { loadCsgWasm } from "./app/csgWasm.ts";
 import { withWasm } from "./app/formatWasm.ts";
-import { warmFormat } from "./app/formatWarm.ts";
+import { warmFormat, warmStartFormats } from "./app/formatWarm.ts";
 
 // the booleans' WebAssembly (solid cuts, joins, wall openings in 3D), started now so it is in before the first one
 void loadCsgWasm();
@@ -32,6 +32,8 @@ if (inShell()) installShellLinks();
 // the interface's language first, so the editor isn't seen in English before it
 void startLanguage().then(() => {
   new App().start();
+  // the start screen is up: the readers of the recent formats (or vwx, dwg and dxf) warm at idle, before a file is dropped
+  warmStartFormats();
   // The desktop app's test bridge and the measuring scripts drive the editor through this; nothing
   // sets __rodeoTest in a normal run.
   if ((globalThis as { __rodeoTest?: boolean }).__rodeoTest === true) {

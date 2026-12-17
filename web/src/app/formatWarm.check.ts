@@ -48,7 +48,7 @@ import { Session } from "../../packages/vwx/src/edit.ts";
 import { marionetteNetworks, marionetteNodes, marionetteWires, networksHere, nodesHere, wiresHere } from "../../packages/vwx/src/marionette.ts";
 import { withMadeUpNodes } from "../../packages/vwx/src/vwxMarionette.fixtures.ts";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
-import { formatOfFile, formatWarmed, modulesOfFormat, PREPARED, warmFormat, warmFormatsOfTypes } from "./formatWarm.ts";
+import { formatOfFile, formatWarmed, modulesOfFormat, PREPARED, startFormats, warmFormat, warmFormatOf, warmFormatsOfTypes } from "./formatWarm.ts";
 import { prepareModule, preparedModules, usePrepared, withWasm } from "./formatWasm.ts";
 import { FORMAT_WASM } from "./formatWasmUrls.ts";
 
@@ -382,6 +382,17 @@ for (const [name, slot, ops] of slots) {
   check(unknown.length === 0, `prepared: ${extensions.length} extensions each map to a format with modules${unknown.length ? ` (not: ${unknown.join(", ")})` : ""}`);
   check(formatOfFile("a.pln") === "archicad" && formatOfFile("m.rfa") === "revit" && formatOfFile("b.3dm") === "rhino" && formatOfFile("x.city.json") === "cityjson", "prepared: .pln is Archicad, .rfa Revit, .3dm Rhino, .city.json CityJSON");
   check(formatOfFile("a.vwx") === undefined && formatOfFile("a.json") === undefined && formatOfFile("noextension") === undefined, "prepared: .vwx, a bare .json and a name with no extension warm nothing");
+  // the early warm (a file's name known at pick or drop, app.ts openNamed and openDropped) and the start screen's warm-up
+  // share one promise per format: asking again, by name or by a file of the same format, starts no second warm-up
+  const first = warmFormat("dxf");
+  warmFormatOf("drawing.DXF");
+  warmFormatOf("second.dxf");
+  check(warmFormat("dxf") === first && warmFormat("dxf") === first, "early warm: a format's warm-up is one promise however often a file of it is named");
+  const dwgFirst = warmFormat("dwg");
+  warmFormatOf("sample.dwg");
+  check(warmFormat("dwg") === dwgFirst, "early warm: a dwg named at pick or drop shares the start screen's dwg warm-up");
+  // the start screen warms vwx, dwg and dxf when the user has opened nothing yet (no localStorage here: no recent formats)
+  check(startFormats().join(",") === "vwx,dwg,dxf", "start warm: with no recent formats, vwx, dwg and dxf");
 }
 
 console.log(failures ? `${failures} failures` : "all formatWarm checks pass");

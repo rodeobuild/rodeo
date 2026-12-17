@@ -212,6 +212,19 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    gltfExportRoute and plyExportRoute also time a compiled state (warmHere alone) and a warmed one (warmModule,
    markWarm(module, true), warmHere) and allow no tolerance.
 
+   **Early warming (opt-warm-early, 2026-12-17).** A read's module is warmed before its file's bytes arrive, wherever the
+   file's name is known: app.ts's openNamed (File > Open's picker, a drop with no drawing open, Open Recent) and openDropped
+   (a drop on an open drawing) call `warmFormatOf(name)` before the bytes are read, and the File > Import menus warm before
+   their pickers (dxfImport.ts). A drag gives only types, so dragenter warms the recent formats and the types it names (as
+   before). The start screen warms at idle, after the first paint: `warmStartFormats()` (main.ts, after App.start) warms the
+   three most recent formats, or vwx, dwg and dxf for a user with none (startFormats). One promise per format (warmFormat's
+   `warming` map), so a second ask starts no second warm-up (formatWarm.check.ts). A read never waits for a warm-up: a read
+   that comes before it has finished takes the cold route, and the cold gates (dxf's SLOW_BYTES 2 MB, dwg's 2 MiB) decide
+   only then. Measured in Chromium (fresh contexts, a drop of the file, 5 runs each, with the start screen's lead time): a
+   DXF of 92 KB is read by dxf.wasm (one op 7 call) when the drop comes 3 s after the start screen shows, and when it comes
+   at once the warm-up's own calls (ops 150 and 7) run in the read's window and the read goes cold (one run in five read
+   after them and went to the module). The 22 KB DWG stays in the TypeScript either way (warm gate 32 KiB).
+
    vwx warms the same way, once a drawing is shown rather than while the user chooses (formatWarm.ts's
    `warmDrawingReads`, called from app.ts's present): its warm-up calls (vwx/src/warm.ts, `warmWith(calls, here, ops)`,
    the ops named since making the calls costs something) read a made-up drawing held under its own id, never the
