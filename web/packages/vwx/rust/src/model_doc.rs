@@ -49,11 +49,11 @@ pub struct Doc<'a, 'l> {
     pub roots: Vec<usize>,
     pub layer_recs: Vec<usize>,
     pub name_order: Vec<(u32, String)>,
-    pub name_of: HashMap<u32, String>,
+    pub name_of: crate::fast_map::FxHashMap<u32, String>,
     pub class_order: Vec<(u32, usize)>,
-    pub class_of: HashMap<u32, usize>,
+    pub class_of: crate::fast_map::FxHashMap<u32, usize>,
     pub symbol_order: Vec<(u32, usize)>,
-    pub symbol_of: HashMap<u32, usize>,
+    pub symbol_of: crate::fast_map::FxHashMap<u32, usize>,
     pub palette: Vec<String>,
     pub color_table: Vec<String>,
     pub color_names: Vec<String>,
@@ -126,9 +126,9 @@ pub struct DocMemo<'a> {
 }
 
 /// A Map as its keys first came in: the value of a key is its last set, its place its first.
-fn map_pairs(pairs: impl Iterator<Item = (u32, usize)>) -> (Vec<(u32, usize)>, HashMap<u32, usize>) {
+fn map_pairs(pairs: impl Iterator<Item = (u32, usize)>) -> (Vec<(u32, usize)>, crate::fast_map::FxHashMap<u32, usize>) {
     let mut order: Vec<(u32, usize)> = Vec::new();
-    let mut at: HashMap<u32, usize> = HashMap::new();
+    let mut at: crate::fast_map::FxHashMap<u32, usize> = Default::default();
     for (k, v) in pairs {
         match at.get(&k) {
             Some(&i) => order[i].1 = v,
@@ -138,7 +138,7 @@ fn map_pairs(pairs: impl Iterator<Item = (u32, usize)>) -> (Vec<(u32, usize)>, H
             }
         }
     }
-    let of: HashMap<u32, usize> = order.iter().copied().collect();
+    let of: crate::fast_map::FxHashMap<u32, usize> = order.iter().copied().collect();
     (order, of)
 }
 
@@ -153,10 +153,10 @@ impl<'a, 'l> Doc<'a, 'l> {
         let (name_order, name_of) = match first_root(NAME_TABLE) {
             Some(i) => {
                 let entries = read_name_table(tree.data[i])?;
-                let of: HashMap<u32, String> = entries.iter().cloned().collect();
+                let of: crate::fast_map::FxHashMap<u32, String> = entries.iter().cloned().collect();
                 (entries, of)
             }
-            None => (Vec::new(), HashMap::new()),
+            None => (Vec::new(), Default::default()),
         };
         // classRecs: the class records of the first class list, keyed by their name index
         let mut class_pairs: Vec<(u32, usize)> = Vec::new();

@@ -157,13 +157,13 @@ pub(crate) type Picture<'a> = (&'static str, &'a [u8]);
 /// A picture found in a PREVIEW record: its mime type, the record's stream index, and the picture's bytes (a view into it).
 pub(crate) type Found<'a> = (&'static str, usize, &'a [u8]);
 
-pub(crate) fn images_of<'a>(tree: &Tree<'a, '_>, i: usize, names: &HashMap<u32, String>) -> R<(Option<Picture<'a>>, Option<Picture<'a>>)> {
+pub(crate) fn images_of<'a>(tree: &Tree<'a, '_>, i: usize, names: &crate::fast_map::FxHashMap<u32, String>) -> R<(Option<Picture<'a>>, Option<Picture<'a>>)> {
     let (image, mask) = images_at(tree, i, names)?;
     Ok((image.map(|(mime, _, bytes)| (mime, bytes)), mask.map(|(mime, _, bytes)| (mime, bytes))))
 }
 
 /// images_of with the record each picture is read from (the answer names it; the TypeScript reads the bytes from there).
-pub(crate) fn images_at<'a>(tree: &Tree<'a, '_>, i: usize, names: &HashMap<u32, String>) -> R<(Option<Found<'a>>, Option<Found<'a>>)> {
+pub(crate) fn images_at<'a>(tree: &Tree<'a, '_>, i: usize, names: &crate::fast_map::FxHashMap<u32, String>) -> R<(Option<Found<'a>>, Option<Found<'a>>)> {
     let mut queue: VecDeque<(usize, String)> = tree.children(i).iter().map(|&c| (c, String::new())).collect();
     let mut image: Option<Found<'a>> = None;
     let mut mask: Option<Found<'a>> = None;
@@ -222,7 +222,7 @@ struct Cand<T> {
 
 /// folderOf(r, names): the names of the folder records above a resource, from the top down, the empty ones left out,
 /// joined by "/".
-pub(crate) fn folder_of(tree: &Tree, i: usize, names: &HashMap<u32, String>) -> String {
+pub(crate) fn folder_of(tree: &Tree, i: usize, names: &crate::fast_map::FxHashMap<u32, String>) -> String {
     let mut parts: Vec<&str> = Vec::new();
     let mut p = tree.parent_of(i);
     while let Some(q) = p {
