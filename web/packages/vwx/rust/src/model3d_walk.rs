@@ -444,7 +444,7 @@ pub struct Walk<'w, 'a, 'l> {
     /// the bodies to queue for decoding, in the order the walk met them
     queued: Vec<Queued>,
     /// each record's index by its pointer, made the first time a body without an answer needs its index (record_index)
-    ptr_index: Option<HashMap<solids::Ptr, usize>>,
+    ptr_index: Option<crate::fast_map::FxHashMap<solids::Ptr, usize>>,
     /// the record whose mapping box is being measured (mappingBox), when there is one
     box_rec: Option<usize>,
     max: f64,

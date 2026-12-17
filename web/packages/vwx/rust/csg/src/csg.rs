@@ -302,13 +302,33 @@ pub fn outward(tris: &[f64], weld: f64) -> Vec<f64> {
             corners[3 * t + k] = *ids.entry(weld_key(out[i], out[i + 1], out[i + 2], weld)).or_insert(next);
         }
     }
-    let side_key = |a: u32, b: u32| if a < b { (a, b) } else { (b, a) };
-    let mut by_side: Map<(u32, u32), Vec<u32>> = Map::default();
-    for t in 0..count {
-        for k in 0..3 {
-            let key = side_key(corners[3 * t + k], corners[3 * t + (k + 1) % 3]);
-            by_side.entry(key).or_default().push(t as u32);
+    // the triangles on each side, in the order they come: each corner slot (3t + k, the side from corner k to the next)
+    // in a bucket by the side's lower corner, slots in order (a counting sort), so a side's triangles are its bucket's
+    // slots with the same higher corner, in the order a map of lists pushed slot by slot would hold them
+    let ends = |s: usize| -> (u32, u32) {
+        let (a, b) = (corners[s], corners[3 * (s / 3) + (s % 3 + 1) % 3]);
+        if a < b {
+            (a, b)
+        } else {
+            (b, a)
         }
+    };
+    let nv = ids.len();
+    let mut first = vec![0u32; nv + 1];
+    for s in 0..3 * count {
+        first[ends(s).0 as usize + 1] += 1;
+    }
+    for v in 0..nv {
+        first[v + 1] += first[v];
+    }
+    let mut fill = first.clone();
+    // (higher corner, slot) by lower corner
+    let mut bucket = vec![(0u32, 0u32); 3 * count];
+    for s in 0..3 * count {
+        let (lo, hi) = ends(s);
+        let at = &mut fill[lo as usize];
+        bucket[*at as usize] = (hi, s as u32);
+        *at += 1;
     }
     let mut turned = vec![0u8; count];
     let mut seen = vec![0u8; count];
@@ -336,18 +356,20 @@ pub fn outward(tris: &[f64], weld: f64) -> Vec<f64> {
             for k in 0..3 {
                 let (a, b) = (corners[3 * t + k], corners[3 * t + (k + 1) % 3]);
                 let (from, to) = if runs(&turned, t, a, b) { (a, b) } else { (b, a) };
-                if let Some(list) = by_side.get(&side_key(a, b)) {
-                    for &u in list {
-                        let u = u as usize;
-                        if seen[u] != 0 {
-                            continue;
-                        }
-                        seen[u] = 1;
-                        if runs(&turned, u, from, to) {
-                            turned[u] = 1;
-                        }
-                        queue.push(u);
+                let (lo, hi) = ends(3 * t + k);
+                for &(h, slot) in &bucket[first[lo as usize] as usize..first[lo as usize + 1] as usize] {
+                    if h != hi {
+                        continue;
                     }
+                    let u = slot as usize / 3;
+                    if seen[u] != 0 {
+                        continue;
+                    }
+                    seen[u] = 1;
+                    if runs(&turned, u, from, to) {
+                        turned[u] = 1;
+                    }
+                    queue.push(u);
                 }
             }
         }

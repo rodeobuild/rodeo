@@ -515,6 +515,18 @@ walk reaches every body, so none of it can wait. vwxModel3dBuildWasm (64,754), v
 vwxModel3dBodyWasm (74,256) and vwxModel3dSolidsWasm (809,518) compare to the bit; vwxModel3dRoute passes at load 15
 (bedlam v2 first 72 against TS 159 ms; 4,000 sweeps among 20,000 rectangles 172 against 314).
 
+Second step (2026-12-17): edges_covered matched each triangle corner by a map of the wire's points per x and a scan of
+that x's list; it now looks the corner up in one map on (x by its Map key, y and z by keys under which == values are
+equal, NaN left out), first point kept, so it finds the same point (4.9 → 0.9 ms self on bedlam v2's first walk). The
+map hashes with fast_map's Fm (Fx with murmur's fmix64 finish: round float bits leave Fx's tag bits alike). The walk's
+record-by-pointer map (record_index) is Fx. rodeo-csg's outward listed each side's triangles in a map of lists; it now
+buckets the corner slots by their lower corner (a counting sort, slots in order), so a side's triangles come in the same
+order: native, same bits, old against new, 24,000 triangles 6.3 → 3.4 ms, 76,800 22.0 → 10.5, 480,000 202 → 74. csg.wasm,
+vwx and its dependents, sh3d, rvt and archicad rebuilt; csgWasm, sh3dWasm (5,060), rvtBuildingWasm and the four 3D
+checks compare to the bit. vwxModel3dRoute at load 8 to 9: bedlam v2 first 60.5 / warm 58.3 against TS 146.4 / 137.8;
+4,000 sweeps 161.5 / 71.2 against 285.7 / 295.0; 20,000 extrusions 232.7 / 161.8 against 253.9 / 308.0; in groups of
+100 216.2 / 168.5 against 233.1 / 290.3 (its first call now ahead too; the gate still keeps it in TypeScript).
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held

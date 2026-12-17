@@ -57,4 +57,31 @@ impl Hasher for Fx {
 }
 
 pub type FxHashMap<K, V> = HashMap<K, V, BuildHasherDefault<Fx>>;
+
+/// Fx with a full finish (murmur3's fmix64): for keys that are a float's bits, whose low bits are zero on round numbers,
+/// so the product's low bits are zero too and Fx's rotated finish leaves hashbrown's tag bits (the top seven) alike.
+#[derive(Default, Clone, Copy)]
+pub struct Fm(Fx);
+
+impl Hasher for Fm {
+    #[inline]
+    fn write(&mut self, bytes: &[u8]) {
+        self.0.write(bytes);
+    }
+    #[inline]
+    fn write_u64(&mut self, i: u64) {
+        self.0.add(i);
+    }
+    #[inline]
+    fn finish(&self) -> u64 {
+        let mut h = (self.0).0;
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xff51_afd7_ed55_8ccd);
+        h ^= h >> 33;
+        h = h.wrapping_mul(0xc4ce_b9fe_1a85_ec53);
+        h ^ (h >> 33)
+    }
+}
+
+pub type FmHashMap<K, V> = HashMap<K, V, BuildHasherDefault<Fm>>;
 pub type FxHashSet<K> = HashSet<K, BuildHasherDefault<Fx>>;

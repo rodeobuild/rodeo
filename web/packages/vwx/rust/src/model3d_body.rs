@@ -374,15 +374,28 @@ pub fn edges_covered(w: &Wire, tris: &[f64]) -> bool {
     }
     let pts = &w.pts;
     let nv = pts.len() / 3;
-    // the wire's points by their x (a Map keyed by number: NaN one key, -0 as 0), then matched on y and z
-    let mut by_x: HashMap<u64, Vec<usize>> = HashMap::default();
-    for v in 0..nv {
-        by_x.entry(js::map_key(pts[3 * v])).or_default().push(v);
-    }
-    let vertex_at = |i: usize| -> Option<usize> {
-        let had = by_x.get(&js::map_key(tris[i]))?;
-        had.iter().copied().find(|&v| pts[3 * v + 1] == tris[i + 1] && pts[3 * v + 2] == tris[i + 2])
+    // the TypeScript keeps the wire's points by their x (a Map keyed by number: NaN one key, -0 as 0) and takes the first
+    // of them whose y and z are == the corner's. One map on all three does the same: x by its Map key, y and z by a key
+    // under which == values are equal (-0 as 0); a point whose y or z is NaN is == to nothing, so it is left out, and a
+    // corner whose y or z is NaN finds nothing. The first point with a key is kept, as the first found was.
+    let eq_key = |y: f64| -> Option<u64> {
+        if y.is_nan() {
+            None
+        } else if y == 0.0 {
+            Some(0)
+        } else {
+            Some(y.to_bits())
+        }
     };
+    let key_of = |p: &[f64]| -> Option<(u64, u64, u64)> { Some((js::map_key(p[0]), eq_key(p[1])?, eq_key(p[2])?)) };
+    let mut at: crate::fast_map::FmHashMap<(u64, u64, u64), usize> = Default::default();
+    at.reserve(nv);
+    for v in 0..nv {
+        if let Some(k) = key_of(&pts[3 * v..3 * v + 3]) {
+            at.entry(k).or_insert(v);
+        }
+    }
+    let vertex_at = |i: usize| -> Option<usize> { at.get(&key_of(&tris[i..i + 3])?).copied() };
     let mut sides: HashSet<(u32, u32)> = HashSet::default();
     let mut i = 0usize;
     while i + 8 < tris.len() {
