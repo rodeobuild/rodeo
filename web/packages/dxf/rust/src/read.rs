@@ -1,8 +1,10 @@
 //! The DXF reader's first steps (../../src/read.ts), as it reads them, step for step: the group code and value pairs of
 //! an ASCII or a binary file (readPairs), the SECTIONs (sectionsOf), the entries (entriesOf) and the HEADER variables
-//! (dxfHeaderVariables). Text decoding that only the engine has (the East Asian code pages, Johab) is handed to the
-//! TypeScript, which reads such a file itself.
+//! (dxfHeaderVariables). The text of a code page is decoded here (codepage.rs, johab.rs); only a byte or code the tables
+//! do not give (an invalid sequence, or one the engines disagree on) is handed to the TypeScript, which decides.
 
+use crate::codepage::{self, Codec};
+use crate::johab::JohabDecoder;
 use crate::leader::numeric_code;
 use crate::fast::{lines, to_number, trim};
 use rodeo_format::js::{self, num_to_string};
@@ -156,27 +158,49 @@ const BINARY_SENTINEL: &[u8] = b"AutoCAD Binary DXF\r\n\x1a\0";
 const BINARY_HEADER_SCAN: usize = 64 * 1024;
 const ASCII_HEADER_SCAN: usize = 64 * 1024;
 
-/// The encodings the binary reader decodes its strings in. Any other code page is left to the TypeScript.
+/// The encodings the binary reader decodes its strings in: UTF-8 (AC1021 on), or the code page the file names.
 #[derive(Clone, Copy, PartialEq)]
 enum Enc {
     Utf8,
+    Page(Page),
+}
+
+/// How a code page's text is read here, as read.ts's dxfTextDecoder reads it: Windows-1252 (every byte one character,
+/// format's decode_latin1), Johab (johab.rs), or one of codepage.rs's tables.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Page {
     Latin1,
+    Johab,
+    Table(Codec),
+}
+
+/// The Page of a TextDecoder label (or "johab" for ANSI_1361), or None for a label this module does not read.
+pub fn page_of_label(label: &str) -> Option<Page> {
+    match label {
+        "windows-1252" => Some(Page::Latin1),
+        "johab" => Some(Page::Johab),
+        _ => codepage::codec_of_label(label).map(Page::Table),
+    }
+}
+
+/// The text of `bytes` in a code page, or the TypeScript's hand-off where the tables do not give it.
+pub fn decode_page(page: Page, bytes: &[u8]) -> Result<String, String> {
+    match page {
+        Page::Latin1 => Ok(decode_latin1(bytes)),
+        Page::Johab => JohabDecoder::default().decode(bytes, false),
+        Page::Table(codec) => codepage::decode(codec, bytes).ok_or_else(|| to_typescript("text in a code page the tables do not give here")),
+    }
 }
 
 /// read.ts's readPairs: the pairs of a file given as text (ASCII, or binary as Windows-1252 text) or as bytes (binary,
-/// or ASCII that is valid UTF-8). Bytes that are not UTF-8 are handed to the TypeScript (it picks the code page).
+/// or ASCII, whose text is file_text's).
 pub fn read_pairs(input: Input) -> Result<Vec<Pair>, String> {
     match input {
         Input::Bytes(bytes) => {
             if is_binary(bytes) {
                 binary_pairs(bytes)
             } else {
-                match std::str::from_utf8(bytes) {
-                    Ok(_) => text_pairs(&js::decode_utf8(bytes)),
-                    // read.ts textOf: the header names Windows-1252 (or no page): every byte is one character
-                    Err(_) if ascii_is_windows_1252(bytes) => text_pairs(&decode_latin1(bytes)),
-                    Err(_) => Err(to_typescript("ASCII DXF bytes in a code page only the TypeScript decodes")),
-                }
+                text_pairs(&file_text(bytes)?)
             }
         }
         Input::Text(text) => {
@@ -402,14 +426,17 @@ fn ascii_code_page_name(bytes: &[u8]) -> Option<String> {
     None
 }
 
-/// Whether read.ts's textOf reads a non-UTF-8 ASCII file as Windows-1252: its header names no code page, or one
-/// that is Windows-1252 (read.ts's dxfCodePage gives null for the rest, and textOf then takes Windows-1252 too, so
-/// a page the module does not list is left to the TypeScript).
-fn ascii_is_windows_1252(bytes: &[u8]) -> bool {
-    match ascii_code_page_name(bytes) {
-        None => true,
-        Some(name) => code_page_label(&name) == Some("windows-1252"),
+/// read.ts's textOf: an ASCII or UTF-8 DXF file's text. Valid UTF-8 is UTF-8 (a byte order mark dropped). Other bytes are
+/// read in the code page the header's $DWGCODEPAGE names (dxfCodePage), and in Windows-1252 when it names none or one
+/// the module does not list (dxfCodePage gives null for those, and textOf takes Windows-1252 then). The version is not
+/// asked: an ASCII file's text does not depend on its $ACADVER.
+pub fn file_text(bytes: &[u8]) -> Result<String, String> {
+    if std::str::from_utf8(bytes).is_ok() {
+        return Ok(js::decode_utf8(bytes));
     }
+    let label = ascii_code_page_name(bytes).and_then(|name| code_page_label(&name)).unwrap_or("windows-1252");
+    let page = page_of_label(label).ok_or_else(|| to_typescript("a code page with no reader here"))?;
+    decode_page(page, bytes)
 }
 
 fn find_from(hay: &[u8], needle: &[u8], from: usize) -> Option<usize> {
@@ -423,15 +450,12 @@ fn binary_pairs(bytes: &[u8]) -> Result<Vec<Pair>, String> {
     let version = binary_var(bytes, "$ACADVER").unwrap_or_else(|| "AC1009".to_string());
     let modern = version.as_str() >= "AC1021";
     let page = if modern { None } else { binary_var(bytes, "$DWGCODEPAGE").filter(|p| !p.is_empty()) };
-    let label = if modern {
-        "utf-8"
+    // the page the header names; windows-1252 when it names none, or one the module does not list
+    let enc = if modern {
+        Enc::Utf8
     } else {
-        page.as_deref().and_then(|p| code_page_label(&p.to_uppercase())).unwrap_or("windows-1252")
-    };
-    let enc = match label {
-        "utf-8" => Enc::Utf8,
-        "windows-1252" => Enc::Latin1,
-        _ => return Err(to_typescript("a binary DXF in a code page only the engine decodes")),
+        let label = page.as_deref().and_then(|p| code_page_label(&p.to_uppercase())).unwrap_or("windows-1252");
+        Enc::Page(page_of_label(label).ok_or_else(|| to_typescript("a code page with no reader here"))?)
     };
     let r12 = version.as_str() <= "AC1009";
     let len = bytes.len();
@@ -499,7 +523,7 @@ fn binary_pairs(bytes: &[u8]) -> Result<Vec<Pair>, String> {
             let raw = &bytes[i..end];
             let text = match enc {
                 Enc::Utf8 => js::decode_utf8(raw),
-                Enc::Latin1 => decode_latin1(raw),
+                Enc::Page(page) => decode_page(page, raw)?,
             };
             i = end + 1;
             // a name written before AutoCAD 2007 holds past-ASCII characters as \U+XXXX, as the ASCII lexer reads them

@@ -931,14 +931,10 @@ pub fn format_with(format: MFormat, code: char, value: &str) -> MFormat {
     MFormat { color: (js::to_int32(n) & 0xff_ffff) as f64, index: None, ..format }
 }
 
-/// read.ts's textOf: a text file's text when its bytes are UTF-8 (a byte order mark dropped). Other bytes are the
-/// TypeScript's to decode (it picks the code page the header names).
+/// read.ts's textOf: a text file's text when its bytes are UTF-8 (a byte order mark dropped), else the text in the code page
+/// its header names (read.rs's file_text).
 pub fn text_of(bytes: &[u8]) -> Result<String, String> {
-    if std::str::from_utf8(bytes).is_ok() {
-        Ok(js::decode_utf8(bytes))
-    } else {
-        Err(to_typescript("bytes that are not UTF-8: the code page is the header's"))
-    }
+    crate::read::file_text(bytes)
 }
 
 /// The font file of a family name, for the font files Windows ships (read.ts's FONT_FILES; a lookup by own key only).
