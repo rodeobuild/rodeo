@@ -688,10 +688,10 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         pieces.iter().map(geo_of_value).collect()
     }
 
-    fn overall_uvs(&mut self, cidx: usize, c: &SRec<'a>, g: &Geo) -> R<Geo> {
+    fn overall_uvs(&mut self, cidx: usize, c: &SRec<'a>, g: Geo) -> R<Geo> {
         self.set_own(cidx);
-        let v = tex::walk_overall_uvs(&mut self.tc, c, &g.to_value())?;
-        geo_of_value(&v)
+        // on the geometry itself, not copied out to a Value and back (walk_overall_uvs_geo)
+        tex::walk_overall_uvs_geo(&mut self.tc, c, g)
     }
 
     /// bodyGeometry(r, owner): the body's faces and edges; a body whose Parasolid section its edges do not cover goes to
@@ -1073,7 +1073,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         let t = tex::walk_texture_of(self.tc.doc_ref(), c, outer)?;
                         self.tc.set_texture(t);
                     }
-                    let pieces: Vec<Geo> = if ty == EXTRUDE || ty == MULTI_EXTRUDE { self.textured_pieces(cidx, c, &g)? } else { vec![self.overall_uvs(cidx, c, &g)?] };
+                    let pieces: Vec<Geo> = if ty == EXTRUDE || ty == MULTI_EXTRUDE { self.textured_pieces(cidx, c, &g)? } else { vec![self.overall_uvs(cidx, c, g)?] };
                     for piece in pieces {
                         self.emit(piece, &mm, cidx, c, &top_s)?;
                     }

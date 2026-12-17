@@ -499,6 +499,22 @@ walkObject 19.54 s to 7.01 s, 966 emitOne 0.57 s to 0.27 s (2,740 calls). Ops 96
 call as 965 now, and none of them does work that the memo could hold, so the rest is not profiled here. Model3d's first
 build (op 940) is routed behind its gate as before.
 
+Model3d's first build (op 941, 2026-12-17, branch opt-vwx-sheets): a held 3D export (walk, names and GLB writing in one
+op) was measured first and not built. On bedlam v2 (448k triangles) the walk takes 87 to 100 ms the first time and 22 to
+24 after; writing the GLB from model3d()'s meshes takes 32 ms first and 11 warm. A held GLB op saves about 35 ms only on
+an export from a page that never built its 3D, and loses whenever model3d() is already built (it walks again, 25 to 30
+ms, against the 11 ms write); a 3D view after it would build again. The first build itself is what every 3D view and
+export pays, so it was profiled instead. The walk's other textured objects (overall_uvs) copied their triangles out to a
+Value, cloned that object to spread the uvs in and read it back; now walk_overall_uvs_geo works on the walk's Geo, step
+for step. model3d_body, model3d_faces and model3d_solids hash with the Fx hasher (fast_map), not SipHash: their maps are
+only looked up, and summed where they are walked. Paired, same load, op 941 on bedlam v2 (medians of 5 fresh
+processes): first 104 to 108 ms → 89 to 100 at load 8.8, then 70 to 72 → 67 to 68 at load 6; second 29 to 30 → 26 to
+29. What is left of the first call (Node profile, first against second walk): body geometry made once per body and kept
+(edges_covered 4.9 ms, rodeo-csg's outward 4.6, read_wire 3.0, faces_in_plane 2.8, earcut 2.5, malloc and free 4): the
+walk reaches every body, so none of it can wait. vwxModel3dBuildWasm (64,754), vwxModel3dTexturesWasm (1,048,055),
+vwxModel3dBodyWasm (74,256) and vwxModel3dSolidsWasm (809,518) compare to the bit; vwxModel3dRoute passes at load 15
+(bedlam v2 first 72 against TS 159 ms; 4,000 sweeps among 20,000 rectangles 172 against 314).
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held

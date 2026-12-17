@@ -2,7 +2,9 @@
 //! (slice 9a): planarFaces, facesInPlane, interiorPoint, pointInRing, ruledFaces, translated and meridianFaces. They take
 //! a body's wire (model3d_body.rs's Wire: merged points, edge pairs, curve and straight-edge runs).
 
-use std::collections::{HashMap, HashSet};
+// Fx-hashed: these maps and sets are looked up and summed, never walked in an order that shows, so the hasher changes
+// no answer (std's SipHash showed in a first 3D build's profile)
+use crate::fast_map::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 use rodeo_format::earcut::earcut;
 use rodeo_format::js;
@@ -120,7 +122,7 @@ pub fn planar_faces(w: &Wire, out: &mut Vec<f64>) {
     let mut planes: Vec<Plane> = Vec::new();
     // the planes by their cell's hash, in the order the hashes first appear (a Map's order)
     let mut buckets: Vec<Vec<usize>> = Vec::new();
-    let mut bucket_of: HashMap<i32, usize> = HashMap::new();
+    let mut bucket_of: HashMap<i32, usize> = HashMap::default();
     let half = 0.5 / NORMAL_STEPS;
     for v in 0..nv {
         let inc = &adj[v];
@@ -205,7 +207,7 @@ pub fn planar_faces(w: &Wire, out: &mut Vec<f64>) {
         }
     }
 
-    let mut done: HashSet<Vec<usize>> = HashSet::new();
+    let mut done: HashSet<Vec<usize>> = HashSet::default();
     // an edge is in the plane being grown when its mark is that plane's stamp
     let mut mark: Vec<u32> = vec![0; ne];
     let mut stamp: u32 = 0;
@@ -283,7 +285,7 @@ pub fn faces_in_plane(w: &Wire, n: Vec3, list: &[usize], out: &mut Vec<f64>) {
 
     // outgoing half-edges per vertex, the vertices in the order they first appear, each list sorted counter-clockwise
     let mut keys: Vec<usize> = Vec::new();
-    let mut slot: HashMap<usize, usize> = HashMap::new();
+    let mut slot: HashMap<usize, usize> = HashMap::default();
     let mut lists: Vec<Vec<Half>> = Vec::new();
     for &e in list {
         let a = ev[2 * e];
@@ -330,7 +332,7 @@ pub fn faces_in_plane(w: &Wire, n: Vec3, list: &[usize], out: &mut Vec<f64>) {
     }
 
     // trace faces: arriving at b from a, leave by the edge just clockwise of b->a
-    let mut used: HashSet<(usize, usize)> = HashSet::new();
+    let mut used: HashSet<(usize, usize)> = HashSet::default();
     let mut cycles: Vec<Cycle> = Vec::new();
     for si in 0..keys.len() {
         let s = keys[si];
@@ -389,7 +391,7 @@ pub fn faces_in_plane(w: &Wire, n: Vec3, list: &[usize], out: &mut Vec<f64>) {
         bounded.iter().copied().filter(|&o| cycles[o].component != self_comp && point_in_ring(pt, &cycles[o].xy)).collect()
     };
     let mut solid: Vec<(usize, Vec<usize>)> = Vec::new();
-    let mut solid_at: HashMap<usize, usize> = HashMap::new();
+    let mut solid_at: HashMap<usize, usize> = HashMap::default();
     for &c in &bounded {
         let pt = interior_point(&cycles[c].xy);
         if containers(pt, cycles[c].component).len() % 2 == 0 {
@@ -483,7 +485,7 @@ pub fn ruled_faces(w: &Wire, out: &mut Vec<f64>) {
     let pts = &w.pts;
     // the curves by their point count, the counts in the order they first appear
     let mut groups: Vec<Vec<usize>> = Vec::new();
-    let mut group_of: HashMap<usize, usize> = HashMap::new();
+    let mut group_of: HashMap<usize, usize> = HashMap::default();
     for (ci, c) in w.curves.iter().enumerate() {
         match group_of.get(&c.len()) {
             Some(&g) => groups[g].push(ci),
@@ -571,7 +573,7 @@ pub fn meridian_faces(w: &Wire, out: &mut Vec<f64>) -> bool {
         return false;
     }
     // every edge of the body is on a meridian or a ring
-    let mut on_runs: HashSet<(u32, u32)> = HashSet::new();
+    let mut on_runs: HashSet<(u32, u32)> = HashSet::default();
     for r in &runs {
         for i in 1..r.len() {
             on_runs.insert(side_key(r[i - 1], r[i]));
