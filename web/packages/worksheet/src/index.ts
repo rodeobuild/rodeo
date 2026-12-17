@@ -401,11 +401,13 @@ wasm.warmWith(
  */
 export const FORMAT_MIN_CELLS = 60_000;
 /**
- * The same once op 23 has run on the module (`wasm.warm(23)`): the call's own cost loses up to 50 rows of eight cells
- * (10 rows 0.17 ms against 0.12, 50 rows 0.24 against 0.23) and wins from 100 (0.27 against 0.30; 1,000 rows 1.40
- * against 1.81), in fresh processes, seven a side.
+ * The same once op 23 has run on the module (`wasm.warm(23)`). Warm calls (plain node, 2026-12-17, eight cells a row,
+ * µs, module against TypeScript): 2 rows 2.2 against 2.4, 5 rows 3.6 against 6.1, 100 rows 55 against 122, 1,000 rows
+ * 546 against 1,153; one row of eight loses (1.7 against 1.2: the call's own cost). A first call after the warm-up is
+ * level with the TypeScript's at 2 to 100 rows (worksheetRoute.check.ts's warmed column, 0.17 to 0.42 ms either way: the
+ * loop around the numbers, which both run, is most of it). Was 800 cells, set from first calls alone.
  */
-export const FORMAT_WARM_MIN_CELLS = 800;
+export const FORMAT_WARM_MIN_CELLS = 16;
 
 /** Whether formattedRows asks the module which cells are numbers: it is in use, and the grid is past the gate for how warm it is. */
 export function formatRouted(grid: WorksheetGrid): boolean {

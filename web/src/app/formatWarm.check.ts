@@ -250,7 +250,7 @@ for (const [name, slot, ops] of slots) {
 
 {
   // 200 rows of four cells: far below the cold gates (10,000 rows to parse and write, 800 to read a file, 7,500 to
-  // format, 8,000 to write DIF and SYLK), at formattedRows' warm floor (800 cells)
+  // format, 8,000 to write DIF and SYLK), above formattedRows' warm floor (16 cells)
   const rows = Array.from({ length: 200 }, (_, i) => [String(i), `item ${i}`, i % 3 ? "1.5" : "", `"q";${i}`]);
   const text = delimitedTextTs(rows, "comma");
   const bytes = new TextEncoder().encode(text);

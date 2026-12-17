@@ -19,7 +19,7 @@
 // and 12,000 mesh numbers. IFC's writer warms while Export IFC asks its version: a public sample of 1,548 mesh numbers
 // 0.83 ms warmed against 5.8 cold and the TypeScript's 4.6 (Node 22).
 // Worksheets (CSV and TSV read and written, readWorksheetFile's CSV, the workbook export's number test) go to the
-// module at every size once warm (the number test from 800 cells), from 800 to 10,000 rows cold: in Node 22
+// module at every size once warm (the number test from 16 cells), from 800 to 10,000 rows cold: in Node 22
 // (worksheetRoute.check.ts) 10 rows of CSV parse in 0.10 ms warmed against 0.14 cold and read.ts's 0.15, and a 10-row
 // CSV file reads in 0.26 against read.ts's 0.43.
 // The other readers' modules (PREPARED: PDF, Archicad, Revit, SVG, the mesh formats…) have no warm-up calls; they are
