@@ -904,6 +904,11 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     // the embedded library's items are read by the library read alone (read_lib_parts_with and read_library_files): released here
     drop(objects);
     gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_EMBEDDED));
+    // the three parameter-list classes are read by the library read alone (libparts_read's Reader), so their payload is released
+    // here too: no later stage reads them (grep CLS_USER_PARAMS etc.), and their Values live on in the PartTable
+    for cls in [crate::libparts::CLS_USER_PARAMS, crate::libparts::CLS_CURRENT_PARAMS, crate::libparts::CLS_PROGRAM_PARAMS] {
+        gathered.free_class(&crate::objects::parse_guid(cls));
+    }
     let objects = Objects::from_gathered(&gathered);
     let library = packed.owned;
     if stop == 18 {
