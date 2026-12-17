@@ -385,17 +385,38 @@ const CP1252_HIGH: [char; 32] = [
     '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
 ];
 
+/// The text in Windows-1252 (write.ts's windows1252): ASCII and U+00A0–U+00FF as their own byte, the characters of
+/// CP1252_HIGH (less the five it leaves undefined) as 0x80 and their place, any other character `?` and counted lost.
+/// Runs of ASCII are copied whole, eight bytes a step; only a character from U+0100 is looked up in the table.
 fn windows_1252(text: &str) -> (Vec<u8>, usize) {
-    let mut bytes = Vec::with_capacity(text.len());
+    const HI: u64 = 0x8080_8080_8080_8080;
+    let b = text.as_bytes();
+    let mut bytes = Vec::with_capacity(b.len());
     let mut lost = 0;
-    for ch in text.chars() {
+    let mut i = 0;
+    while i < b.len() {
+        let start = i;
+        while i + 8 <= b.len() {
+            let mut w = [0u8; 8];
+            w.copy_from_slice(&b[i..i + 8]);
+            if u64::from_le_bytes(w) & HI != 0 {
+                break;
+            }
+            i += 8;
+        }
+        while i < b.len() && b[i] < 0x80 {
+            i += 1;
+        }
+        bytes.extend_from_slice(&b[start..i]);
+        let Some(ch) = text[i..].chars().next() else { break };
+        i += ch.len_utf8();
         let code = ch as u32;
-        let high = CP1252_HIGH.iter().position(|&h| h == ch).filter(|_| !matches!(ch, '\u{81}' | '\u{8d}' | '\u{8f}' | '\u{90}' | '\u{9d}'));
-        if code < 0x80 || (0xa0..=0xff).contains(&code) {
+        if (0xa0..=0xff).contains(&code) {
             bytes.push(code as u8);
-        } else if let Some(i) = high {
-            bytes.push(0x80 + i as u8);
+        } else if let Some(k) = (code >= 0x100).then(|| CP1252_HIGH.iter().position(|&h| h == ch)).flatten() {
+            bytes.push(0x80 + k as u8);
         } else {
+            // U+0080–U+009F (the five CP1252_HIGH leaves undefined among them) and every other character
             bytes.push(0x3f);
             lost += 1;
         }

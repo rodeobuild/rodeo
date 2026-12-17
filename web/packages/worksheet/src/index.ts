@@ -75,6 +75,14 @@ const SYLK_READ_WARM_MIN_CHARS = 0;
  */
 const WINDOWS_MIN_CHARS = 400_000;
 /**
+ * WINDOWS_MIN_CHARS once operation 11 has run on the module (the warm-up below). Since write.rs copies runs of ASCII
+ * whole and looks up only characters from U+0100 (2026-12-17; plain node, warm, µs, module against TypeScript): CSV
+ * with accented, euro and CJK characters 96 characters 1.43 against 1.50, 256 2.14 against 4.07, 5,200 29 against 80,
+ * 260,000 1,025 against 3,994; plain ASCII 128 level (1.05 against 1.06), 192 1.13 against 1.56, 16,000 5.2 against
+ * 111. Shorter text still loses (64 characters of ASCII 1.02 against 0.51): the call's own cost.
+ */
+export const WINDOWS_WARM_MIN_CHARS = 160;
+/**
  * Rows from which difText gives the module its cells, as one text (delimited.ts's flatRows). Chromium (2026-12-15, cached
  * module, first call, TypeScript against module, ms; 8 cells a row): 1,000 rows 2.57 against 3.79 (loses 47%), 2,500 4.85
  * against 5.93 (loses 22%), 5,000 8.35 against 8.69 (loses 4%), 8,000 13.56 against 11.88 (wins 12%), 12,000 18.2 against
@@ -238,9 +246,9 @@ export function parseSylk(text: string): (ImportedCell | null)[][] {
   return readSylk(text).rows;
 }
 
-/** The text in Windows-1252 and how many characters it lost (delimited.ts's windows1252), in worksheet.wasm from WINDOWS_MIN_CHARS characters. */
+/** The text in Windows-1252 and how many characters it lost (delimited.ts's windows1252), in worksheet.wasm from WINDOWS_MIN_CHARS characters (WINDOWS_WARM_MIN_CHARS once warm). */
 export function windows1252(text: string): { bytes: Uint8Array; lost: number } {
-  if (text.length >= WINDOWS_MIN_CHARS) {
+  if (text.length >= (wasm.warm(11) ? WINDOWS_WARM_MIN_CHARS : WINDOWS_MIN_CHARS)) {
     const r = wasm.call(11, [text]);
     if (r !== NO_WASM) return r as { bytes: Uint8Array; lost: number };
   }
@@ -367,6 +375,8 @@ wasm.warmWith(
       // DIF and SYLK writes (difText, sylkText), warmed so their gates drop (DIF_WRITE_WARM_MIN_ROWS, SYLK_WRITE_WARM_MIN_ROWS)
       [18, [r.text, r.cells, "warm"]],
       [19, [r.text, r.cells]],
+      // Windows-1252 text (windows1252), warmed so its gate drops (WINDOWS_WARM_MIN_CHARS)
+      [11, [WARM_CSV]],
     ];
   },
   () => {
@@ -380,6 +390,7 @@ wasm.warmWith(
     const f = flatRows(WARM_ROWS);
     wasm.call(18, [f.text, f.cells, "warm"]);
     wasm.call(19, [f.text, f.cells]);
+    wasm.call(11, [WARM_CSV]);
   },
 );
 

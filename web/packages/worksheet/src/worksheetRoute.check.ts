@@ -40,6 +40,7 @@ import {
   windows1252,
   DIF_WRITE_WARM_MIN_ROWS,
   SYLK_WRITE_WARM_MIN_ROWS,
+  WINDOWS_WARM_MIN_CHARS,
 } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
@@ -148,13 +149,13 @@ if (process.argv[2] === "child") {
     ["formattedRows", [10, 100, 1000, 5000, 7000, 7500, 10000, 100000, ...big]],
   ];
   // the functions with a warmed gate too, timed a third way: handed over and warmed (wasm.warmHere) before the first call
-  const WARMED = new Set(["parseDelimited", "readWorksheetFile", "delimitedText", "formattedRows", "parseDif", "readSylk", "difText", "sylkText"]);
+  const WARMED = new Set(["parseDelimited", "readWorksheetFile", "delimitedText", "formattedRows", "parseDif", "readSylk", "difText", "sylkText", "windows1252"]);
   const n = (x: number) => x.toLocaleString("en");
   // a function's gate: the first size it routes to the module, per index.ts (characters for the readers, rows for the writers)
   const gate: Record<string, string> = {
     parseDif: "900,000 characters",
     readSylk: "500,000 characters",
-    windows1252: "400,000 characters",
+    windows1252: `400,000 characters, warmed ${n(WINDOWS_WARM_MIN_CHARS)}`,
     difText: `8,000 rows, warmed ${n(DIF_WRITE_WARM_MIN_ROWS)}`,
     sylkText: `8,000 rows, warmed ${n(SYLK_WRITE_WARM_MIN_ROWS)}`,
     parseDelimited: `${n(DELIMITED_READ_MIN_CHARS)} characters, warmed ${n(DELIMITED_READ_WARM_MIN_CHARS)}`,

@@ -112,7 +112,7 @@ Code: `web/packages/worksheet/src/read.ts` (`readSylk`, `parseSylk`), `web/packa
 
 ### Encoding of DIF and SYLK on write
 
-Code: `web/packages/worksheet/src/delimited.ts` (`windows1252`, `CP1252_HIGH`), `web/src/app/worksheetExport.ts`
+Code: `web/packages/worksheet/src/delimited.ts` (`windows1252`, `CP1252_HIGH`), `web/src/app/worksheetExport.ts`; worksheet.wasm's op 11 (`web/packages/worksheet/rust/src/write.rs`, `windows_1252`) gives the same bytes and count, used once warm from 160 characters (2026-12-17; `worksheetRoute.check.ts` times it, `worksheetWriteWasm.check.ts` compares it)
 
 - [x] ✅ **Windows-1252 bytes** — written: a character that Windows-1252 has is its byte (ASCII, 0xA0 to 0xFF, and the 27 with a code in 0x80 to 0x9F); any other character becomes `?` and is counted, and the export says how many "can't hold". Read: the decode is UTF-8 first, else Windows-1252, as for text. Checked: € written as 0x80 and read back; 中 and Ł written as `?` and counted
 
