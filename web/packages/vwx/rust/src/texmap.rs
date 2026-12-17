@@ -338,31 +338,30 @@ pub fn read_texture_parts(d: &[u8], owner: u32) -> Result<Vec<Obj>, String> {
     Ok(out)
 }
 
-/// What the walk reads of a texture dict in one table read: whether it holds a part 4, 5 or 6 (the parts the walk splits
-/// alone), and the first object readTextureParts gives numbered `want` (the same object), or None.
-pub fn dict_for_walk(d: &[u8], owner: u32, want: f64) -> Result<(bool, Option<Obj>), String> {
-    let t = match table(d)? {
-        Some(t) => t,
-        None => return Ok((false, None)),
-    };
-    let held = t.part.iter().any(|&p| p == 4.0 || p == 5.0 || p == 6.0);
-    let mut component = 0.0;
-    let flags: Option<&Vec<f64>> = t.flag.as_ref();
-    for i in 0..t.n as usize {
-        let part = t.part[i];
-        if part >= 14.0 && (owner == WALL || owner == SOLID) {
-            component += 1.0;
-        }
-        if part == want {
-            return Ok((held, Some(part_row(&t, i, owner, if part >= 14.0 { component } else { 0.0 }, flags))));
-        }
-    }
-    Ok((held, None))
+/// One part's fields as readTextureParts sets them, from row `i` of the table, without the object (part_row makes the
+/// object from these, so the two never differ).
+pub struct PartRow {
+    pub part: f64,
+    pub texture: f64,
+    pub mapping: f64,
+    pub map_type: String,
+    pub offset_u: f64,
+    pub offset_v: f64,
+    pub scale: f64,
+    pub rotation: f64,
+    pub radius: f64,
+    pub flip: bool,
+    pub repeat_h: bool,
+    pub repeat_v: bool,
+    pub longest_edge: bool,
+    pub world_z: bool,
+    pub world_origin: bool,
+    pub initialized: bool,
+    pub axes: Vec<f64>,
+    pub origin: Vec<f64>,
 }
 
-/// One part's object as readTextureParts makes it, from row `i` of the table.
-fn part_row(t: &Table, i: usize, owner: u32, component: f64, flags: Option<&Vec<f64>>) -> Obj {
-    let part = t.part[i];
+fn row_fields(t: &Table, i: usize, flags: Option<&Vec<f64>>) -> PartRow {
     let flag = match flags {
         Some(f) => f[i] as u32,
         None => DEFAULT_FLAG,
@@ -377,27 +376,67 @@ fn part_row(t: &Table, i: usize, owner: u32, component: f64, flags: Option<&Vec<
         None => vec![0.0, 0.0, 0.0],
     };
     let place = |j: usize| t.place[PLACE * i + j];
-    let name = part_name(part, owner, component);
+    PartRow {
+        part: t.part[i],
+        texture: t.texture[i],
+        mapping: t.mapping[i],
+        map_type: map_type_of(t.mapping[i], flag),
+        offset_u: place(0),
+        offset_v: place(1),
+        scale: place(2),
+        rotation: (place(4) * 180.0) / std::f64::consts::PI,
+        radius: place(5),
+        flip: bit(1),
+        repeat_h: bit(2),
+        repeat_v: bit(3),
+        longest_edge: bit(4),
+        world_z: bit(5),
+        world_origin: bit(7),
+        initialized: bit(INITIALIZED),
+        axes,
+        origin,
+    }
+}
+
+/// What the walk reads of a texture dict in one table read: whether it holds a part 4, 5 or 6 (the parts the walk splits
+/// alone), and the fields of the first part readTextureParts gives numbered `want` (the same row), or None.
+pub fn dict_for_walk(d: &[u8], want: f64) -> Result<(bool, Option<PartRow>), String> {
+    let t = match table(d)? {
+        Some(t) => t,
+        None => return Ok((false, None)),
+    };
+    let held = t.part.iter().any(|&p| p == 4.0 || p == 5.0 || p == 6.0);
+    // the component count readTextureParts keeps only names a part, which a PartRow has not
+    match t.part.iter().take(t.n as usize).position(|&p| p == want) {
+        Some(i) => Ok((held, Some(row_fields(&t, i, t.flag.as_ref())))),
+        None => Ok((held, None)),
+    }
+}
+
+/// One part's object as readTextureParts makes it, from row `i` of the table.
+fn part_row(t: &Table, i: usize, owner: u32, component: f64, flags: Option<&Vec<f64>>) -> Obj {
+    let r = row_fields(t, i, flags);
+    let name = part_name(r.part, owner, component);
     Obj::new()
-        .set("part", part)
+        .set("part", r.part)
         .set("name", name)
-        .set("texture", t.texture[i])
-        .set("mapping", t.mapping[i])
-        .set("mapType", map_type_of(t.mapping[i], flag))
-        .set("offsetU", place(0))
-        .set("offsetV", place(1))
-        .set("scale", place(2))
-        .set("rotation", (place(4) * 180.0) / std::f64::consts::PI)
-        .set("radius", place(5))
-        .set("flip", bit(1))
-        .set("repeatH", bit(2))
-        .set("repeatV", bit(3))
-        .set("longestEdge", bit(4))
-        .set("worldZ", bit(5))
-        .set("worldOrigin", bit(7))
-        .set("initialized", bit(INITIALIZED))
-        .set("axes", Value::Nums(axes))
-        .set("origin", Value::Nums(origin))
+        .set("texture", r.texture)
+        .set("mapping", r.mapping)
+        .set("mapType", r.map_type)
+        .set("offsetU", r.offset_u)
+        .set("offsetV", r.offset_v)
+        .set("scale", r.scale)
+        .set("rotation", r.rotation)
+        .set("radius", r.radius)
+        .set("flip", r.flip)
+        .set("repeatH", r.repeat_h)
+        .set("repeatV", r.repeat_v)
+        .set("longestEdge", r.longest_edge)
+        .set("worldZ", r.world_z)
+        .set("worldOrigin", r.world_origin)
+        .set("initialized", r.initialized)
+        .set("axes", Value::Nums(r.axes))
+        .set("origin", Value::Nums(r.origin))
 }
 
 /// Whether readTextureParts gives a part numbered `part`: the same table read, and the part numbers it holds, with no

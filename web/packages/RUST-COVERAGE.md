@@ -535,6 +535,21 @@ cost where it says no, warm: the Ladybug sample 0.33 to 0.42 ms, the private dra
 vwxModel3dRoute with ROUTE_FIRSTS=9, alone on this side, load 14 to 18: 10 of 20 routed, all checks pass; groups of 100
 first 217.0 against 249.4 ms, warm 136.0 against 228.3.
 
+Third step (2026-12-17): a textured extrude read its texture dict's whole-object part as the object readTextureParts makes
+(an Obj of 19 entries per part) and read the Part back out of it, and took the corners of its triangles in two passes.
+texmap's dict_for_walk now gives that row's fields (PartRow, which part_row also makes its object from, so the two cannot
+differ) and Part::from_row takes them; walk_overall_uvs_geo and poly_part_uvs read the same row. corners() takes both
+corners in one pass (each axis the same values in the same order). Paired medians of 5 fresh processes, op 941, load 9 to
+17: the made-up 20,000 extrusions in groups of 100 warm 148 to 151 → 101 to 106 ms, first 183 to 242 → 169; bedlam v2
+level (61.7 to 68.5 against 62.5 to 76.7). texmap, textureEdit, texturePartOfFace, vwxModel3dTexturesWasm (1,048,055),
+vwxModel3dBuildWasm and vwxModel3dBodyWasm pass; vwxModel3dRoute passes, 10 routed.
+
+Ladybug (2026-12-17, what the module's first build spends, warm JIT and a fresh instance): HeldMirror.open 27 to 31 ms
+(about 20 of it the JavaScript's copy of 147,423 records into the module, 6 the Rust Doc's build), op 941 19 to 21 (of
+which forest_of 2, guid 1, placements 1.3, resources 0.8), the decode 3; the TypeScript's walk 37 to 48 on the same copy.
+With the mirror already open the module's 23 ms would be ahead on the first build; the walk over objects that make no
+mesh is not where it loses.
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held

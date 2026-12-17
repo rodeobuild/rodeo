@@ -262,6 +262,21 @@ fn corner_hi(tris: &[f64]) -> V3 {
     hi
 }
 
+/// (corner_lo, corner_hi) in one pass: each axis takes the same values in the same order, so the same corners.
+fn corners(tris: &[f64]) -> (V3, V3) {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    let mut i = 0;
+    while i + 2 < tris.len() {
+        for k in 0..3 {
+            lo[k] = js::min(lo[k], tris[i + k]);
+            hi[k] = js::max(hi[k], tris[i + k]);
+        }
+        i += 3;
+    }
+    (lo, hi)
+}
+
 /// Math.min over an index read past a list's end (undefined: NaN).
 fn at_or_nan(v: &[f64], i: usize) -> f64 {
     v.get(i).copied().unwrap_or(f64::NAN)
@@ -293,7 +308,11 @@ fn getv<'a>(o: &'a Obj, k: &str) -> &'a Value {
 /// the value overallPart gives back.
 #[derive(Clone)]
 pub struct Part {
-    raw: Obj,
+    /// the object readTextureParts gave (op 735 answers it); None for a Part made from the table's row (from_row)
+    raw: Option<Obj>,
+    mapping: f64,
+    flip: bool,
+    longest_edge: bool,
     part: f64,
     texture: f64,
     map_type: String,
@@ -311,8 +330,36 @@ pub struct Part {
 }
 
 impl Part {
+    /// A Part from the walk's table row (texmap::dict_for_walk), field for field what from_obj reads of the object
+    /// part_row makes of the same row: numbers as they are, booleans, the map type and the axes and origin lists.
+    fn from_row(r: crate::texmap::PartRow) -> Part {
+        Part {
+            raw: None,
+            mapping: r.mapping,
+            flip: r.flip,
+            longest_edge: r.longest_edge,
+            part: r.part,
+            texture: r.texture,
+            map_type: r.map_type,
+            offset_u: r.offset_u,
+            offset_v: r.offset_v,
+            scale: r.scale,
+            rotation: r.rotation,
+            radius: r.radius,
+            repeat_h: r.repeat_h,
+            repeat_v: r.repeat_v,
+            world_origin: r.world_origin,
+            initialized: r.initialized,
+            axes: r.axes,
+            origin: r.origin,
+        }
+    }
+
     fn from_obj(o: Obj) -> Part {
         Part {
+            mapping: num(getv(&o, "mapping")),
+            flip: truthy(getv(&o, "flip")),
+            longest_edge: truthy(getv(&o, "longestEdge")),
             part: num(getv(&o, "part")),
             texture: num(getv(&o, "texture")),
             map_type: getv(&o, "mapType").as_str().unwrap_or("").to_string(),
@@ -327,7 +374,7 @@ impl Part {
             initialized: truthy(getv(&o, "initialized")),
             axes: getv(&o, "axes").nums().unwrap_or_default(),
             origin: getv(&o, "origin").nums().unwrap_or_default(),
-            raw: o,
+            raw: Some(o),
         }
     }
 }
@@ -506,7 +553,7 @@ impl Part {
     }
 
     fn raw_mapping(&self) -> f64 {
-        num(getv(&self.raw, "mapping"))
+        self.mapping
     }
 }
 
@@ -759,8 +806,8 @@ fn part_uvs(ctx: &Ctx, part: &Part, texture: f64, tris: &[f64], box_min: V3, box
         scale: part.scale,
         rotation: (part.rotation * std::f64::consts::PI) / 180.0,
         radius: part.radius,
-        flip: truthy(getv(&part.raw, "flip")),
-        longest_edge: truthy(getv(&part.raw, "longestEdge")),
+        flip: part.flip,
+        longest_edge: part.longest_edge,
         axes: part.axes.clone(),
         origin: part.origin.clone(),
         image_size: res.image_size,
@@ -860,8 +907,7 @@ fn textured_pieces(ctx: &mut Ctx, c: &SRec, g: &Value) -> Result<Vec<Value>, Str
     };
     let look = look_of(ctx, c);
     let overall_texture = texture_of(&ctx.doc, look, ctx.texture)?;
-    let lo = corner_lo(tris);
-    let hi = corner_hi(tris);
+    let (lo, hi) = corners(tris);
     let held: Vec<Part> = parts.iter().filter(|p| p.part == 4.0 || p.part == 5.0 || p.part == 6.0).cloned().collect();
     let held_get = |id: f64| held.iter().rev().find(|p| same_key(p.part, id)).cloned();
     let outline = c.ty == EXTRUDE || c.ty == MULTI_EXTRUDE;
@@ -990,7 +1036,7 @@ fn poly_part_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64]) -> Result<Option<Vec<f64
         Some(d) => d,
         None => return Ok(None),
     };
-    let overall = match parts_of(dict.data, look.ty)?.into_iter().find(|p| p.part == OVERALL) {
+    let overall = match dict_for_walk(dict.data, OVERALL)?.1.map(Part::from_row) {
         Some(o) => o,
         None => return Ok(None),
     };
@@ -998,7 +1044,8 @@ fn poly_part_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64]) -> Result<Option<Vec<f64
         return Ok(None);
     }
     let texture = texture_of(&ctx.doc, look, ctx.texture)?;
-    Ok(part_uvs(ctx, &overall, texture, tris, corner_lo(tris), corner_hi(tris), false))
+    let (lo, hi) = corners(tris);
+    Ok(part_uvs(ctx, &overall, texture, tris, lo, hi, false))
 }
 
 /// componentTexture: the texture of the component slab inside `slab` whose index is the body's, when it has an image; -1 when none.
@@ -1164,8 +1211,8 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
             o.into()
         }
         735 => match overall_part(&rec_of(arg(0))?)? {
-            Some(p) => p.raw.into(),
-            None => Value::Undefined,
+            Some(Part { raw: Some(o), .. }) => o.into(),
+            _ => Value::Undefined,
         },
         736 => {
             let mut ctx = ctx_of(arg(0))?;
@@ -1401,12 +1448,12 @@ pub fn walk_textured_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64], uvs: Option<&[f6
     // the dict's part numbers decide the branch; only the whole object's part is read as an object (the same one
     // parts_of finds first)
     let Some(d) = texture_dict(c) else { return Ok(Textured::Kept) };
-    let (held, overall) = dict_for_walk(d.data, owner_u32(c.ty), OVERALL)?;
+    let (held, overall) = dict_for_walk(d.data, OVERALL)?;
     if held {
         return Ok(Textured::Values);
     }
     let overall = match overall {
-        Some(o) => Part::from_obj(o),
+        Some(r) => Part::from_row(r),
         None => return Ok(Textured::Kept),
     };
     let look = look_of(ctx, c);
@@ -1415,8 +1462,7 @@ pub fn walk_textured_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64], uvs: Option<&[f6
     let from_part = match uvs {
         Some(_) => None,
         None => {
-            let lo = corner_lo(tris);
-            let hi = corner_hi(tris);
+            let (lo, hi) = corners(tris);
             part_uvs(ctx, &overall, overall_texture, tris, lo, hi, outline)
         }
     };
@@ -1438,9 +1484,11 @@ pub fn walk_overall_uvs_geo(ctx: &mut Ctx, c: &SRec, mut g: crate::model3d_build
     note_box(ctx, tris);
     let look = look_of(ctx, c);
     let Some(dict) = texture_dict(look) else { return Ok(g) };
-    let Some(overall) = parts_of(dict.data, look.ty)?.into_iter().find(|p| p.part == OVERALL) else { return Ok(g) };
+    // the first part numbered OVERALL, as parts_of(..).find gives it, read from its table row
+    let Some(overall) = dict_for_walk(dict.data, OVERALL)?.1.map(Part::from_row) else { return Ok(g) };
     let texture = texture_of(&ctx.doc, look, ctx.texture)?;
-    let uvs = part_uvs(ctx, &overall, texture, tris, corner_lo(tris), corner_hi(tris), false);
+    let (lo, hi) = corners(tris);
+    let uvs = part_uvs(ctx, &overall, texture, tris, lo, hi, false);
     if let Some(u) = uvs {
         g.uvs = Some(u);
         if let Some(cl) = clamp_fields(Some(&overall)) {
