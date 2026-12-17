@@ -527,6 +527,14 @@ checks compare to the bit. vwxModel3dRoute at load 8 to 9: bedlam v2 first 60.5 
 4,000 sweeps 161.5 / 71.2 against 285.7 / 295.0; 20,000 extrusions 232.7 / 161.8 against 253.9 / 308.0; in groups of
 100 216.2 / 168.5 against 233.1 / 290.3 (its first call now ahead too; the gate still keeps it in TypeScript).
 
+Gate (2026-12-17): past 60,000 records, model3dRouted also sends a drawing to the module when one record in 16 makes a
+mesh (model3d.ts meshShareReached: countMeshRecords' walk, stopped once the share is found or once 1,024 objects or more
+are seen with fewer than one in 16 making meshes). The made-up 20,000 extrusions in groups of 100 (one in 5) now route;
+every public and private drawing past 60,000 records makes a mesh in one record of 88 or more and keeps its route. Its
+cost where it says no, warm: the Ladybug sample 0.33 to 0.42 ms, the private drawings 0.2 to 0.6, once per first build.
+vwxModel3dRoute with ROUTE_FIRSTS=9, alone on this side, load 14 to 18: 10 of 20 routed, all checks pass; groups of 100
+first 217.0 against 249.4 ms, warm 136.0 against 228.3.
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held
