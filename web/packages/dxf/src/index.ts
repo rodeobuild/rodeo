@@ -8,7 +8,7 @@ import { dxfSpec } from "./info.ts";
 import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfSource, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefDef, type XrefSource } from "./read.ts";
 import { type FlatEntities, entitiesOf } from "./dxfFlat.ts";
 import { rememberXrefFile, xrefFilesOf } from "./xrefFiles.ts";
-import { WARM_DXF, binaryDxf } from "./warm.ts";
+import { WARM_DXF, WARM_DXF_R12, binaryDxf } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
@@ -60,11 +60,13 @@ wasm.warmWith(
     [150, WARM_DXF_BYTES],
     [150, WARM_DXF_BINARY],
     [7, [WARM_DXF, new Map(), []]],
+    [7, [WARM_DXF_R12, new Map(), []]],
   ],
   () => {
     void parseDxfWasm(WARM_DXF_BYTES);
     void parseDxfWasm(WARM_DXF_BINARY);
     void parseDxfWasm(WARM_DXF);
+    void parseDxfWasm(WARM_DXF_R12);
   },
 );
 

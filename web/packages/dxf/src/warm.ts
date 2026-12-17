@@ -21,6 +21,11 @@ const p = (x: number, y: number): [number, number][] => [
  * and its vertices, 3D line, ray, xline, dimension, attribute, LTYPE, STYLE) are the ones an old drawing's first read ran
  * uncompiled: on a warmed module AC1003's first wasm call took 0.66 to 0.76 ms before them and 0.27 to 0.36 with them (fresh
  * processes; the steady call is 0.16 to 0.2).
+ *
+ * 2026-12-17: widened to the paths the public samples use and the first version left uncompiled (the first call of
+ * a warmed module lost to read.ts's by 0.05 to 0.7 ms on small files: MText codes, OCS entities, line types, XDATA, LWPOLYLINE
+ * widths and bulges, 3D and mesh polylines, invisible 3DFACE edges, hatch edges of every kind, pattern hatches, underlays,
+ * ACIS solids). Each addition is a path a file reads; the drawing stays a few KB.
  */
 export const WARM_DXF: string = dxf([
   [0, "SECTION"], [2, "HEADER"],
@@ -33,11 +38,13 @@ export const WARM_DXF: string = dxf([
   [0, "TABLE"], [2, "LAYER"], [70, 1],
   [0, "LAYER"], [2, "Walls"], [70, 0], [62, 3], [6, "CONTINUOUS"],
   [0, "ENDTAB"],
-  [0, "TABLE"], [2, "LTYPE"], [70, 1],
+  [0, "TABLE"], [2, "LTYPE"], [70, 2],
   [0, "LTYPE"], [2, "CONTINUOUS"], [70, 0], [3, "Solid line"], [72, 65], [73, 0], [40, 0],
+  [0, "LTYPE"], [2, "DASHED"], [70, 0], [3, "Dashed"], [72, 65], [73, 2], [40, 0.75], [49, 0.5], [49, -0.25],
   [0, "ENDTAB"],
-  [0, "TABLE"], [2, "STYLE"], [70, 1],
+  [0, "TABLE"], [2, "STYLE"], [70, 2],
   [0, "STYLE"], [2, "STANDARD"], [70, 0], [40, 0], [41, 1], [50, 0], [71, 0], [42, 0.2], [3, "txt"], [4, ""],
+  [0, "STYLE"], [2, "ITALIC"], [70, 0], [40, 0], [41, 0.8], [50, 15], [71, 0], [42, 0.2], [3, "txt"], [4, ""],
   [0, "ENDTAB"],
   [0, "ENDSEC"],
   [0, "SECTION"], [2, "BLOCKS"],
@@ -45,6 +52,10 @@ export const WARM_DXF: string = dxf([
   [0, "LINE"], [8, "0"], ...p(0, 0), [11, 5], [21, 5], [31, 0],
   [0, "CIRCLE"], [8, "0"], ...p(0, 0), [40, 2],
   [0, "ATTDEF"], [8, "0"], ...p(0, 0), [40, 1], [1, "Default"], [3, "Prompt"], [2, "TAG"], [70, 0],
+  // a block's own entities in ByBlock colour and line type (an INSERT's colour and line type go to them), a text with a
+  // width factor and an alignment point, and a lineweight
+  [0, "LWPOLYLINE"], [8, "0"], [6, "ByBlock"], [62, 0], [370, 10], [90, 3], [70, 1], [10, 0], [20, 0], [42, 0.3], [10, 5], [20, 0], [10, 5], [20, 5],
+  [0, "TEXT"], [8, "0"], ...p(0, 0), [40, 1.9], [1, "Block text"], [41, 1.9], [72, 4], [11, 20], [21, 0], [31, 0], [50, 90],
   [0, "ENDBLK"], [8, "0"],
   [0, "ENDSEC"],
   [0, "SECTION"], [2, "ENTITIES"],
@@ -78,6 +89,105 @@ export const WARM_DXF: string = dxf([
   [10, 0], [20, 0], [30, 0], [10, 10], [20, 20], [30, 0], [10, 20], [20, 0], [30, 0], [10, 30], [20, 20], [30, 0],
   [0, "SOLID"], [8, "0"], ...p(80, 0), [11, 90], [21, 0], [31, 0], [12, 80], [22, 10], [32, 0], [13, 90], [23, 10], [33, 0],
   [0, "3DFACE"], [8, "0"], ...p(0, 80), [11, 10], [21, 80], [31, 5], [12, 10], [22, 90], [32, 5], [13, 0], [23, 90], [33, 0],
+  // OCS: entities with an extrusion other than up (the reader's object-coordinate transform), and a line type
+  [0, "LINE"], [8, "Walls"], [6, "DASHED"], ...p(0, 20), [11, 40], [21, 20], [31, 5], [210, 0], [220, 0], [230, -1],
+  [0, "CIRCLE"], [8, "0"], ...p(30, 30), [40, 3], [210, 0], [220, 0], [230, -1],
+  [0, "ARC"], [8, "0"], ...p(30, 30), [40, 4], [50, 10], [51, 200], [210, 0.6], [220, 0], [230, 0.8],
+  [0, "POINT"], [8, "0"], [10, 1], [20, 1], [30, 2], [210, 0], [220, 0], [230, -1],
+  // TEXT with control codes, a width factor, an oblique angle, a style and alignments
+  [0, "TEXT"], [8, "0"], [10, 5], [20, 20], [30, 0], [40, 2.5], [1, "%%c25 %%d 45 %%p3 %%% %%u%%o %%130"], [50, 0], [41, 0.8], [51, 15], [7, "ITALIC"], [72, 4], [73, 2], [11, 5], [21, 20], [31, 0], [210, 0], [220, 0], [230, -1],
+  // MTEXT with every formatting code the reader handles, a group 3 continuation, and a multibyte escape
+  [0, "MTEXT"], [8, "Walls"], [10, 5], [20, 50], [30, 0], [40, 2], [41, 30], [71, 1], [11, 1], [21, 0], [31, 0],
+  [3, "\\fArial|b0|i1;part \\H2.5;\\W0.8;one "],
+  [1, "\\P\\H2.5x;big \\H1.2;\\W0.8;wide \\Q15;slant \\T1.2;\\A1;align \\C1;\\c255;colour \\L\\l\\O\\o\\K\\k \\S1^2;\\S1#2; \\U+00B0 \\M+10041 %%c%%d%%p%%%%u{\\fArial|b1;group} \\~ \\\\ \\{ \\} "],
+  // LWPOLYLINE with start and end widths and a bulge per vertex, and a constant width
+  [0, "LWPOLYLINE"], [8, "Walls"], [90, 3], [70, 0], [43, 0.2], [10, 0], [20, 0], [40, 0.1], [41, 0.3], [42, 0.5], [10, 10], [20, 0], [40, 0.3], [41, 0.3], [10, 10], [20, 10],
+  // 3D polyline, polyface mesh, and a 2D polyline with a bulge and widths
+  [0, "POLYLINE"], [8, "0"], [66, 1], [70, 8], ...p(0, 0),
+  [0, "VERTEX"], [8, "0"], [10, 0], [20, 0], [30, 0], [70, 32],
+  [0, "VERTEX"], [8, "0"], [10, 5], [20, 0], [30, 7], [70, 32],
+  [0, "SEQEND"], [8, "0"],
+  [0, "POLYLINE"], [8, "0"], [66, 1], [70, 64], [71, 4], [72, 1], ...p(0, 0),
+  [0, "VERTEX"], [8, "0"], [10, 0], [20, 0], [30, 0], [70, 192],
+  [0, "VERTEX"], [8, "0"], [10, 5], [20, 0], [30, 0], [70, 192],
+  [0, "VERTEX"], [8, "0"], [10, 5], [20, 5], [30, 0], [70, 192],
+  [0, "VERTEX"], [8, "0"], [10, 0], [20, 5], [30, 0], [70, 192],
+  [0, "VERTEX"], [8, "0"], [70, 128], [71, 1], [72, 2], [73, 3], [74, 4],
+  [0, "SEQEND"], [8, "0"],
+  [0, "POLYLINE"], [8, "Walls"], [66, 1], [70, 0], [40, 0.2], [41, 0.2], ...p(0, 0),
+  [0, "VERTEX"], [8, "0"], [10, 10], [20, 0], [30, 0], [42, 0.5], [40, 0.2], [41, 0.1], [70, 0],
+  [0, "VERTEX"], [8, "0"], [10, 10], [20, 10], [30, 0], [70, 0],
+  [0, "SEQEND"], [8, "0"],
+  // a 3DFACE with invisible edges
+  [0, "3DFACE"], [8, "0"], ...p(0, 0), [11, 5], [21, 0], [31, 0], [12, 5], [22, 5], [32, 0], [13, 0], [23, 5], [33, 0], [70, 3],
+  // a line with XDATA
+  [0, "LINE"], [8, "0"], ...p(1, 1), [11, 8], [21, 8], [31, 0], [1001, "RODEO"], [1000, "note"], [1002, "{"], [1040, 2.5], [1070, 7], [1002, "}"],
+  // a lightweight polyline with an extrusion normal (its OCS transform) and a lineweight; a 3D polyline with a lineweight
+  [0, "LWPOLYLINE"], [8, "Walls"], [370, 7], [90, 3], [70, 128], [38, 2], [10, 0], [20, 0], [10, 5], [20, 0], [10, 5], [20, 5], [210, 0.0245], [220, -0.0263], [230, 0.9994],
+  [0, "POLYLINE"], [8, "Walls"], [370, 7], [66, 1], [70, 8], ...p(0, 0),
+  [0, "VERTEX"], [8, "0"], [10, 0], [20, 0], [30, 0], [70, 32],
+  [0, "VERTEX"], [8, "0"], [10, 5], [20, 5], [30, 2], [70, 32],
+  [0, "SEQEND"], [8, "0"],
+  // hatches: boundary edges of every kind (line, arc, ellipse, spline), a predefined pattern, and a solid
+  [0, "HATCH"], [8, "Walls"], ...p(0, 0), [210, 0], [220, 0], [230, 1], [2, "ANSI31"], [70, 0], [71, 0], [91, 1],
+  [92, 1], [93, 4],
+  [72, 1], [10, 0], [20, 0], [11, 10], [21, 0],
+  [72, 2], [10, 10], [20, 0], [40, 5], [50, 0], [51, 90], [73, 1],
+  [72, 3], [10, 10], [20, 5], [11, 4], [21, 0], [40, 0.5], [50, 0], [51, 180], [73, 1],
+  [72, 4], [94, 2], [73, 0], [74, 0], [95, 7], [96, 4],
+  [40, 0], [40, 0], [40, 0], [40, 0.5], [40, 1], [40, 1], [40, 1],
+  [10, 0], [20, 0], [10, 5], [20, 5], [10, 10], [20, 0], [10, 15], [20, -2],
+  [75, 0], [76, 1], [52, 45], [77, 0], [78, 1], [53, 45], [43, 0], [44, 0], [45, 0], [46, 0.25], [79, 2], [49, 3], [49, -3],
+  [98, 1], [10, 2], [20, 2],
+  [0, "HATCH"], [8, "Walls"], ...p(0, 0), [210, 0], [220, 0], [230, 1], [2, "SOLID"], [70, 1], [71, 0], [91, 1],
+  [92, 2], [72, 0], [73, 1], [93, 3], [10, 0], [20, 0], [10, 10], [20, 0], [10, 10], [20, 10], [97, 0],
+  [75, 0], [76, 1], [98, 0],
+  // a dimension of another kind (aligned, 2 points) with a text override
+  [0, "DIMENSION"], [8, "0"], [2, "*D2"], ...p(0, 0), [11, 8], [21, 8], [31, 0], [13, 0], [23, 0], [33, 0], [14, 8], [24, 8], [34, 0], [70, 1], [1, "<>"], [3, "Standard"], [42, 0], [50, 0],
+  // an underlay and an ACIS solid (the reader keeps the solid's SAT text)
+  [0, "DWFUNDERLAY"], [8, "0"], ...p(0, 0), [40, 1], [41, 1], [42, 0.5], [43, 0.5], [50, 0], [280, 1], [281, 0], [282, 50], [1, "warm.dwf"],
+  [0, "3DSOLID"], [8, "0"], [1, "ACIS"], [3, "warm"], [70, 1], ...p(0, 0),
+  [0, "ENDSEC"],
+  [0, "EOF"],
+]);
+
+/**
+ * The same made-up drawing's header as an R12 (AC1009) file: the version, a layer, and the entities R12 has (points,
+ * lines with a height, circles, arcs, text, polylines, 3D faces, solids, traces, shapes, inserts with attributes and a
+ * dimension) with no OBJECTS section. The reader's R12 paths (the old header variables, the code page it names) are
+ * compiled by this drawing, as parseDxfWasm reads it. Made up here, from no file.
+ */
+export const WARM_DXF_R12: string = dxf([
+  [0, "SECTION"], [2, "HEADER"],
+  [9, "$ACADVER"], [1, "AC1009"],
+  [9, "$DWGCODEPAGE"], [3, "ANSI_1252"],
+  [9, "$INSUNITS"], [70, 1],
+  [0, "ENDSEC"],
+  [0, "SECTION"], [2, "TABLES"],
+  [0, "TABLE"], [2, "LAYER"], [70, 1],
+  [0, "LAYER"], [2, "0"], [70, 0], [62, 7], [6, "CONTINUOUS"],
+  [0, "ENDTAB"],
+  [0, "TABLE"], [2, "LTYPE"], [70, 1],
+  [0, "LTYPE"], [2, "CONTINUOUS"], [70, 0], [3, "Solid line"], [72, 65], [73, 0], [40, 0],
+  [0, "ENDTAB"],
+  [0, "ENDSEC"],
+  [0, "SECTION"], [2, "ENTITIES"],
+  [0, "POINT"], [8, "0"], [10, 1], [20, 2], [30, 3],
+  [0, "LINE"], [8, "0"], [10, 0], [20, 0], [30, 0], [11, 10], [21, 10], [31, 0], [39, 2],
+  [0, "CIRCLE"], [8, "0"], [10, 5], [20, 5], [30, 0], [40, 2],
+  [0, "ARC"], [8, "0"], [10, 5], [20, 5], [30, 0], [40, 3], [50, 45], [51, 270],
+  [0, "TEXT"], [8, "0"], [10, 1], [20, 1], [30, 0], [40, 2], [1, "R12 %%c25"], [50, 0],
+  [0, "POLYLINE"], [8, "0"], [66, 1], [10, 0], [20, 0], [30, 0], [70, 1],
+  [0, "VERTEX"], [8, "0"], [10, 0], [20, 0], [30, 0], [42, 0.5],
+  [0, "VERTEX"], [8, "0"], [10, 4], [20, 0], [30, 0],
+  [0, "SEQEND"], [8, "0"],
+  [0, "3DFACE"], [8, "0"], [10, 0], [20, 0], [30, 0], [11, 4], [21, 0], [31, 0], [12, 4], [22, 4], [32, 0], [13, 0], [23, 4], [33, 0],
+  [0, "SOLID"], [8, "0"], [10, 0], [20, 0], [11, 3], [21, 0], [12, 0], [22, 3], [13, 3], [23, 3],
+  [0, "TRACE"], [8, "0"], [10, 0], [20, 6], [11, 3], [21, 6], [12, 0], [22, 9], [13, 3], [23, 9],
+  [0, "INSERT"], [8, "0"], [2, "Mark"], [10, 20], [20, 20], [30, 0], [66, 1],
+  [0, "ATTRIB"], [8, "0"], [10, 20], [20, 20], [30, 0], [40, 1], [1, "Tag1"], [2, "TAG"], [70, 0],
+  [0, "SEQEND"], [8, "0"],
+  [0, "DIMENSION"], [8, "0"], [2, "*D1"], [10, 0], [20, 0], [30, 0], [11, 5], [21, 5], [31, 0], [13, 0], [23, 0], [33, 0], [14, 5], [24, 5], [34, 0], [70, 0], [1, "5"], [3, "Standard"], [42, 0], [50, 0],
   [0, "ENDSEC"],
   [0, "EOF"],
 ]);

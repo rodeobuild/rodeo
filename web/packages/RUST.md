@@ -479,3 +479,44 @@ run, the "self" floor; the difference is the unreached compile, plus memory grow
   output) did not close the Arc and Line gap, so it was not kept: the remaining cost is not in the entity kinds the DWG
   writer can make. Our made-up drawings cannot reach the other versions' section code (the writer makes AC1015 only).
 - A warm-up's own cost in Node: about 16 to 19 ms for dwg and dxf (idle time, the editor's warm-up).
+
+### DXF warm-up widened (opt-dxf-reach2, 2026-12-17)
+
+dxf/src/warm.ts's drawing now reaches what the public samples use and the first version left uncompiled: MText and TEXT
+control codes (\P \H \W \Q \T \A \C \c \L \O \K \S \U+ \M+, %%c %%d %%p, groups, a group 3 continuation), a line type
+(DASHED), XDATA, OCS (extrusion) on lines, circles, arcs, points, texts and lightweight polylines, lineweights, 3D and
+polyface-mesh polylines and a 2D polyline with bulges and widths, an invisible-edge 3DFACE, hatches with line, arc,
+ellipse and spline edges, a predefined-pattern hatch, an aligned dimension, an underlay, a 3DSOLID, a block with ByBlock
+colour and line type and a block text, and a second drawing in the R12 (AC1009) layout (`WARM_DXF_R12`). Both drawings and
+the binary form read in the module and give read.ts's drawing (formatWarm.check.ts asserts it). The warm-up costs
+about 12 to 18 ms in Node (was 11 to 16 ms).
+
+Paired measurement (fresh Node processes; each of nine rounds times read.ts's first call, then for the base warm-up and
+the widened one, the file's first call after `warmHere()` and after running the file once on that instance, the "self"
+floor; medians). The gap is warmed first minus self, in ms:
+
+- dwfunderlay (AC1032/dwfunderlay.dxf): base 0.59, after the first widening 0.24. Cadcraft codepage file: 0.19 to 0.06.
+  johab R12 (codepage-johab/ezdxf_R12_johab_mif.dxf): 0.25 to 0.18. Kiosk (298 KB): 4.4 to 3.5.
+- AC1009/entities-2d.dxf: 0.25 base, 0.23 widened twice; LWPOLYLINE-OCS: 0.39 base, 0.27 widened twice; text-fancy:
+  0.44 base, 0.39 widened twice. These three are the files the check named, and the gap is not closed.
+- Not reach: the first call's extra time is inside `wasm.call` (format's answer and the module), not in the JavaScript
+  around it (0.04 ms on the first call, 0.01 on the second, split with a wrapped `call`). Memory is not the cause: the
+  instance's linear memory stays at 8 MB through the first call (no growth; `memFirst` = `memWarm`), and touching every
+  page once before the first call does not change its time (0.76 to 0.92 against 0.68 to 1.04 ms). V8 eager wasm
+  compilation (`--no-wasm-lazy-compilation`) and `--trace-wasm-lazy-compilation` show no lazy compile on the first call.
+- Bisecting entities (warm-up on the file's header and tables plus one of its entities, then the file's first call):
+  no single entity of AC1009 or LWPOLYLINE-OCS closes the gap; header and tables alone do not either. For text-fancy the
+  first INSERT alone closed it at one point, but edits of its layer name, its coordinates and its ByBlock colour did not
+  separate the variants within the noise (about 0.1 ms). What is left is spread over several entity paths' first
+  execution; the next step is a profile of the module's first call on AC1009 with the unstripped build (RUST.md's
+  recipe), not more warm-up content.
+- Kiosk (planesurface/kiosk-feeder-cup.dxf, R2013+): its solids are ACDSDATA binary (ASM data); the made-up 3DSOLID's
+  SAT text does not run that parser, so the 3 to 4 ms first-call gap there is probably the solid path's first run. Not
+  addressed.
+
+The check (`dxfReadRoute.check.ts`, ROUTE_FIRSTS=9, unchanged): five solo runs on this state, four pass and one fails on
+AC1006/Minimal_DXF_AC1006.dxf (warmed first 0.221 against 0.104 ms; the best of nine first calls on a renewed instance
+was 0.106 to 0.121 ms in the other runs, so the fail is a load spike, the machine at load 9 to 12). The earlier fails were
+on tiny files too (3DFACE, AC1006 minimal, made-up 10 lines), where the module's first call on a renewed instance costs
+0.06 to 0.1 ms more than its steady call and read.ts's first call is 0.03 to 0.1 ms. Not gated off: the check's tolerance
+stays 0.05 ms.
