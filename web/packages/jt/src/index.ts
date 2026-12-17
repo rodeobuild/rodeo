@@ -9,7 +9,7 @@ import { jtFileOfFlat, type JtFileFlat } from "./jtFileFlat.ts";
 import { jtFileRouted } from "./jtFileRoute.ts";
 import { parseJt as parseJtTs, readJtFile as readJtFileTs, type JtFile } from "./read.ts";
 import { wasm } from "./wasm.ts";
-import { WARM_JT_XZ, WARM_JT_ZLIB } from "./warm.ts";
+import { WARM_JT_PLAIN, WARM_JT_XZ, WARM_JT_ZLIB } from "./warm.ts";
 
 export { jtSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
@@ -22,16 +22,18 @@ export function parseJt(bytes: Uint8Array): MeshFile {
   return m === NO_WASM ? parseJtTs(bytes) : (m as MeshFile);
 }
 
-// the module's warm-up (format's WasmSlot.warmWith): two made-up files (warm.ts) read by operation 4, so readJtFile's
+// the module's warm-up (format's WasmSlot.warmWith): three made-up files (warm.ts) read by operation 4, so readJtFile's
 // walk, inflate and LZMA2 are compiled, and the TypeScript around the call too, before a real file is read
 wasm.warmWith(
   () => [
     [4, [WARM_JT_XZ]],
     [4, [WARM_JT_ZLIB]],
+    [4, [WARM_JT_PLAIN]],
   ],
   () => {
     readJtFile(WARM_JT_XZ);
     readJtFile(WARM_JT_ZLIB);
+    readJtFile(WARM_JT_PLAIN);
   },
 );
 

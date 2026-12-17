@@ -1,8 +1,8 @@
 // jt.wasm's warm-up for readJtFile (operation 4; format's WasmSlot.warmWith, see "First calls" in format/src/wasm.ts):
-// two made-up files of one segment of two elements, made by jtMadeUp.check.ts's madeUpJt (seed 7, 40 data bytes at most
-// an element, two property nodes), one JT 10.5 with its segment in XZ and one JT 9.5 in zlib, so the walk, LZMA2 and
-// inflate are compiled before a real file is read. readJtFile reads both (parseJt refuses them: their elements are not
-// a scene's). jtFileRoute.check.ts reads them both ways.
+// three made-up files of one segment of two elements, made by jtMadeUp.check.ts's madeUpJt (seed 7, 40 data bytes at most
+// an element, two property nodes): a JT 10.5 with its segment in XZ, a JT 9.5 in zlib and a JT 8.1 kept plain, so the
+// walk (with segment ids and without), LZMA2 and inflate are compiled before a real file is read. readJtFile reads all
+// three (parseJt refuses them: their elements are not a scene's). jtFileRoute.check.ts reads them both ways.
 
 const hex = (h: string): Uint8Array => Uint8Array.from({ length: h.length / 2 }, (_, i) => parseInt(h.slice(2 * i, 2 * i + 2), 16));
 
@@ -30,4 +30,18 @@ export const WARM_JT_ZLIB = hex(
   "530ab015c7319517bf11c050dff5351c976dc5edb92f0f0800dd66de19112e4a3340599c00f4ffdfbf1fc1d2d901cf0d494a99c4556acc92" +
   "1f89ae38fb02ccc5113802000000e703151c232a31383f464d545b62697069000000a3000000000000010000151c232a31383f464d545b62" +
   "69700c0100008600000000000004",
+);
+
+/** A JT 8.1 file (no segment ids) whose one data segment is kept plain: the walk without inflate or LZMA2. */
+export const WARM_JT_PLAIN = hex(
+  "56657273696f6e20382e31204a54206d6164652d75702066696c652020202020202020202020202020202020202020202020202020202020" +
+  "2020202020202020202020202020202020202020202020200000000000d4010000e703151c232a31383f464d545b626970e703151c232a31" +
+  "383f464d545b62697001000000e500000000000000c50000000131000000447235cefb38d111a506006097bdc6e103010303000103040106" +
+  "04004603070503030605ce04920504050402520001be0210000000000000000000000000000000000000002d000000ab10dd10c82ad1119b" +
+  "6b0080c7bb5997010002040202030002780507000007050605010201040107069cf507051000000000000000000000000000000000000000" +
+  "0100020000000100000024000000e200000000000000020000000c000000430100001900000048feffff3000000002ffffff000000000000" +
+  "151c232a31383f464d545b62697006000000860000002a0000007710dd10c82ad1119b6b0080c7bb59970102050002030403020107020505" +
+  "02011604040500045006020228000000ffffffff00001111222233334444555502060101530c040706060004030104077604050200050302" +
+  "100000000000000000000000000000000000000002000000e703151c232a31383f464d545b62697069000000e5000000000000010000151c" +
+  "232a31383f464d545b6269704e0100008600000000000006",
 );

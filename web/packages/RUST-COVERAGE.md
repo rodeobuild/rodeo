@@ -1268,6 +1268,25 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 
 Imports have no mirror at Save because nothing routed has opened one. revitImport.ts's `revitDrawing` builds the drawing and calls toBytes at once ("Saving the drawing"), and archicadImport.ts does the same. toBytes only uses a mirror that is already open (heldMirror() is called by routed reads). omar's records are 140,386,885 bytes, past MIRROR_MAX_BYTES (128 MiB), so its mirror is refused at any point: its Save is the JS join plus op 53 (300 to 370 ms, the same bytes). The other import routes (IFC, SKP, 3DM, DWG) also save through toBytes; their mirror state at Save was not traced. Opening the mirror at the first Save: under the cap, Ladybug's mirror open takes 18.6 ms and its save 93 ms against 109 to 119 without the mirror, so the first Save breaks even and later ones save about 20 ms: not enough to open it for an import (it would stay in the module's memory for the session), so no lazy open. Omar with the cap bypassed in a scratch run (not the product): one op 704 call of 141 to 164 ms, then 707 at 182 to 195 ms, so the first Save is about break-even and each later one saves 120 to 190 ms, for 140 MB more module memory for the session. Raising MIRROR_MAX_BYTES is the decision: heldModel.ts documents why it stays at 128 MB (the 1 GB limit on the module).
 
+## Warm-up reach (2026-12-17)
+
+A warm-up input should run every path a real input can take, so a real first call compiles nothing new. The warm-ups
+now hold one of each case their reader or writer tells apart:
+- worksheet: WARM_GRID gains one text of each kind op 23 tells apart (empty, signed, leading zeros, 16 digits, a bare
+  point, out of range, a comma, quotes, spaces round); op 11 warms on WARM_1252 (a character with no Windows-1252 byte).
+- shapefile: warmSets' dbf gains a column name a .dbf can't hold, non-ASCII text, an empty integer, a NaN and an empty boolean.
+- jt: a third file, JT 8.1 kept plain (no segment ids, no inflate).
+- fbx: two binary files beside the ASCII one (fbx/src/warm.ts: 7.5 with zlib arrays and float vertices, 7.4 raw).
+- sh3d: the warm home has a second level, a staircase cutting its floor, a furniture group with a light and a coloured,
+  turned, mirrored piece, a material child with a texture, a baseboard, a dimension line, a label, a polyline, a compass.
+
+Each warm file reads the same in the module as in the TypeScript (jtFileRoute, fbxWasm, sh3d's module comparison).
+Measured: the edge-case texts take op 23's first-call step from about 48 to 40 µs. formattedRows' small-grid first
+call is level, not won, in worksheetRoute. Both sides spend about 120 to 150 µs in whichever loop first reads a
+freshly built grid; with --no-sparkplug that drops to about 30 µs, so it is V8 settling, not the module. On grids made
+as the editor makes them (vwx's cellOf), the warmed first call already wins (10 rows 0.155 against 0.267 ms, 100 rows
+0.37 against 0.51). Warming through cellOf itself gained nothing, so it was not kept.
+
 ## Remaining TS hot spots (2026-12-15)
 
 Measured in headless Chromium (Google Chrome for Testing 1248) through the real editor, on the public samples, after a warm-up of the same kind of file. Wall is the unprofiled timing; the split is from a CPU profile of the page and its workers (profiler overhead included). Only the drawing's own files were run; the editor's dialogs were answered by the harness, not timed.

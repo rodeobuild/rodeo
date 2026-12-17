@@ -36,7 +36,7 @@ import {
 import { formattedRows as formattedRowsTs, type ExportCell, type ExportMerge } from "./xlsx.ts";
 import type { WorksheetGrid } from "@rodeo.build/vwx/worksheet";
 import { cellsOfFile, flatCells, rowsOfCells } from "./flat.ts";
-import { WARM_CSV, WARM_GRID, WARM_ROWS } from "./warm.ts";
+import { WARM_1252, WARM_CSV, WARM_GRID, WARM_ROWS } from "./warm.ts";
 import { expandRows, expandSheets, type CompactRows } from "./compact.ts";
 import { wasm } from "./wasm.ts";
 
@@ -376,7 +376,7 @@ wasm.warmWith(
       [18, [r.text, r.cells, "warm"]],
       [19, [r.text, r.cells]],
       // Windows-1252 text (windows1252), warmed so its gate drops (WINDOWS_WARM_MIN_CHARS)
-      [11, [WARM_CSV]],
+      [11, [WARM_1252]],
     ];
   },
   () => {
@@ -390,7 +390,7 @@ wasm.warmWith(
     const f = flatRows(WARM_ROWS);
     wasm.call(18, [f.text, f.cells, "warm"]);
     wasm.call(19, [f.text, f.cells]);
-    wasm.call(11, [WARM_CSV]);
+    wasm.call(11, [WARM_1252]);
   },
 );
 

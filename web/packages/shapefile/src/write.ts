@@ -267,12 +267,13 @@ function warmSets(): { columns: DbfColumn[]; rows: DbfValue[][]; sets: [ShapeGeo
   const columns: DbfColumn[] = [
     { name: "Layer", kind: "text" },
     { name: "Count", kind: "integer" },
-    { name: "Area", kind: "number" },
+    { name: "Area (m²)", kind: "number" },
     { name: "Shown", kind: "boolean" },
   ];
   const rows = [
     ["Walls", 3, 12.25, true],
-    ["Doors", null, 0.5, false],
+    // non-ASCII text, an integer left empty, a number with no value (NaN), a boolean left empty
+    ["Café", null, Number.NaN, null],
   ];
   const ring = (x: number): Pt3[] => [{ x, y: 0 }, { x: x + 10, y: 0 }, { x: x + 10, y: 10 }, { x, y: 0 }];
   const sets: [ShapeGeometry["kind"], (ShapeGeometry | null)[]][] = [
@@ -287,7 +288,8 @@ function warmSets(): { columns: DbfColumn[]; rows: DbfValue[][]; sets: [ShapeGeo
 const warmFiles = (set: ShapefileSet): Map<string, Uint8Array> => new Map([["warm.shp", set.shp], ["warm.shx", set.shx], ["warm.dbf", set.dbf], ["warm.cpg", set.cpg]]);
 
 // the module's warm-up (format's WasmSlot.warmWith): a made-up set of each kind, points with heights, lines and
-// polygons with a hole, a null feature, and a column of each kind, as shapefileSetWasm passes them, so operation 5's
+// polygons with a hole, a null feature, and a column of each kind (one name with characters a .dbf name can't hold, a
+// row of non-ASCII text, a NaN and an empty boolean), as shapefileSetWasm passes them, so operation 5's
 // usual code runs once; then the polygons read back (operation 0). Here (warmHere) the sets go through shapefileSetWasm,
 // so the plans it makes are compiled too
 wasm.warmWith(

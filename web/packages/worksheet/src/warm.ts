@@ -9,6 +9,9 @@
  */
 export const WARM_CSV = 'Name,Qty,Note\r\nChair,4,"oak, waxed"\r\nTable,,"says ""hi""" ok\n"two\r\nlines",1.5,x\r\nCafé,€2,ünï';
 
+/** WARM_CSV for windowsText (op 11): with a character Windows-1252 has no byte for, written as "?" (its lost path). */
+export const WARM_1252 = `${WARM_CSV} \u2192`;
+
 /** A small sheet: plain rows (copied whole), a row with a separator, a quote and a line break (written value by value), an empty row. */
 export const WARM_ROWS: readonly (readonly string[])[] = [
   ["Name", "Qty", "Note"],
@@ -32,7 +35,11 @@ const cell = (row: number, col: number, text: string, align: "left" | "right" | 
   fill: null,
 });
 
-/** A grid over WARM_ROWS, for formattedRows (op 23): numbers and text, bold, a centred cell, a merge, a cell past the rows. */
+/**
+ * A grid over WARM_ROWS, for formattedRows (op 23): numbers and text, bold, a centred cell, a merge, cells past the rows;
+ * and past the rows, one text of each kind op 23 tells apart (empty, signed, leading zeros, 16 digits, a bare point
+ * either side, out of range, a comma, quotes, spaces round), so each of its paths has run.
+ */
 export const WARM_GRID = {
   name: "Warm",
   colWidths: [],
@@ -45,5 +52,6 @@ export const WARM_GRID = {
     cell(3, 0, "Café", "left", true),
     cell(3, 1, "€2", "right"),
     cell(9, 0, "7", "right"),
+    ...["", "-0.25", "007", "1234567890123456", "+3.", ".5", "1e999", "12,5", '"q";1', " 42 "].map((t, i) => cell(10, i, t, "left")),
   ],
 };

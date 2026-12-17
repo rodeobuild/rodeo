@@ -26,7 +26,7 @@ import { packedBytes } from "./jtFileRoute.ts";
 import { madeUpJt, type MadeUp } from "./jtMadeUp.check.ts";
 import { jtFileOfFlat, type JtFileFlat } from "./jtFileFlat.ts";
 import { readJtFile as readJtFileTs } from "./read.ts";
-import { WARM_JT_XZ, WARM_JT_ZLIB } from "./warm.ts";
+import { WARM_JT_PLAIN, WARM_JT_XZ, WARM_JT_ZLIB } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 
 const ROOT = process.env.JT_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/jt");
@@ -190,7 +190,7 @@ for (const r of rows) {
 if (!rows.some((r) => r.routed) || !rows.some((r) => !r.routed)) fail("the gate went untested (an input either side of it)");
 // the warm-up's files (warm.ts): read the same by the module and by read.ts
 await wasm.use(MODULE);
-for (const [name, b] of [["XZ", WARM_JT_XZ], ["zlib", WARM_JT_ZLIB]] as const) {
+for (const [name, b] of [["XZ", WARM_JT_XZ], ["zlib", WARM_JT_ZLIB], ["plain", WARM_JT_PLAIN]] as const) {
   const d = differ(jtFileOfFlat(b, wasm.strict(4, [b]) as JtFileFlat), readJtFileTs(b));
   if (d) fail(`the ${name} warm-up file: the module's answer differs from read.ts's (${d})`);
 }
