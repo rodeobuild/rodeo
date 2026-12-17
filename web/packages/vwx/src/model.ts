@@ -2724,11 +2724,12 @@ export class Model implements VwxDocument {
       // copy opened, the index built, then one export (or the page) made and dropped. For the PDF the export made is a
       // sample of the drawing (warmSample: the first object of each kind, shape and feature, gather.rs's warm_sample), which
       // reaches the same code as a whole export and so compiles it, at a few ms instead of the whole drawing's 116 to 267 ms
-      // at 100,000 to 200,000 objects (2026-12-17). The page keeps the whole drawing's layers drawn and dropped.
+      // at 100,000 to 200,000 objects (2026-12-17). The page is a sample too (warmSample, op 1116's seventh input), for the
+      // same reason: the whole drawing's page took 67 to 120 ms at 100,000 objects and 137 to 288 ms at 200,000 (2026-12-17).
       const made = (held: HeldMirror): undefined => {
         if (this.mirror !== held || !wasm.inUse()) return undefined;
         if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", warmSample: true, ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
-        else held.read(LAYERS_PAGE_OP, [held.id, units, this.layerIds(), 1, false] as never);
+        else held.read(LAYERS_PAGE_OP, [held.id, units, this.layerIds(), 1, false, [], true] as never);
         return undefined;
       };
       const index = (held: HeldMirror): WarmStep => () => {

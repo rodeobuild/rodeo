@@ -151,7 +151,9 @@ pub fn pdf_built(doc: &Doc<'_, '_>, units: Option<&str>) -> (PdfBuilt, Deferred)
 fn layer_objs(doc: &Doc<'_, '_>, st: &mut St, layer: usize) -> (R<Vec<PdfObj>>, LayerRuns) {
     let t = &doc.tree;
     let layer_id = t.guid(layer);
-    let mut out = Vec::new();
+    // at most one object for each record of the layer (an object is one or more records): reserved, so the list is not
+    // doubled as it grows (each doubling is new memory)
+    let mut out = Vec::with_capacity(last_of(t, layer) - layer + 1);
     let mut runs = Vec::new();
     let top = top_frame();
     let mut res = Ok(());
