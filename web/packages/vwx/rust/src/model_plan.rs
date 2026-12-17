@@ -16,7 +16,7 @@ use crate::encode_xform::{plan_bounds, transform_record};
 use crate::geometry::{decode_shape, read_text_frame, Rec};
 use crate::model_tree::{missing_property, Tree, MIN_RECORD, R, SOLIDS};
 use crate::text_lines::text_corners;
-use crate::types::{field, num, truthy, Affine, BBox, Pt, Shape};
+use crate::types::{field, num, truthy, Affine, BBox, Pt, Shape, Vertex};
 
 /// SYMBOL_MATRIX: where a symbol instance's 4 x 3 matrix of f64 rows starts
 pub const SYMBOL_MATRIX: usize = 0x96;
@@ -530,6 +530,70 @@ pub fn map_shape(src: &Value, m: &Affine) -> R<Value> {
     };
     o.put("bbox", bbox);
     Ok(o.into())
+}
+
+/// mapShape on a decoded shape: map_shape's result as Shape::from_value reads it, with no Value built. Each field map_shape
+/// sets gets the value Shape::from_value gives it; the others are the shape's own, as the spread keeps them. A decoded
+/// shape holds no null or undefined where map_shape tests for one, so every optional field is Some or None by the same test.
+pub fn map_shape_typed(s: &Shape, m: &Affine) -> R<Shape> {
+    if is_identity(m) {
+        return Ok(s.clone());
+    }
+    if s.kind == "text" {
+        return Ok(placed_text_typed(s, m));
+    }
+    if let (true, Some(center), Some(rx)) = (s.kind == "arc", s.center, s.rx) {
+        let k = js::hypot2(m.a, m.b);
+        let even = m.a * m.d - m.b * m.c > 0.0 && (m.a - m.d).abs() <= 1e-9 * k && (m.b + m.c).abs() <= 1e-9 * k;
+        let ry = s.ry.unwrap_or(rx);
+        if !even || (m.b.abs() > 1e-9 * k && (rx.abs() - ry.abs()).abs() > 1e-9 * rx.abs()) {
+            return outline_through(s, m);
+        }
+        let turn = (js::atan2(m.b, m.a) * 180.0) / std::f64::consts::PI;
+        let mut o = s.clone();
+        o.center = Some(apply_affine(m, center));
+        o.rx = Some(rx * k);
+        o.ry = Some(ry * k);
+        o.start_angle = Some(s.start_angle.unwrap_or(0.0) + turn);
+        o.bbox = map_box_corners(s.bbox, m);
+        return Ok(o);
+    }
+    let src_points = match &s.points {
+        Some(p) => p,
+        None => return Err(missing_property("map")),
+    };
+    let points: Vec<Pt> = src_points.iter().map(|&p| apply_affine(m, p)).collect();
+    let k = (m.a * m.d - m.b * m.c).abs().sqrt();
+    let mut o = s.clone();
+    // a vertex list is mapped whole (map_shape's `truthy(vertices)`: a decoded shape's list is an array, or absent)
+    o.vertices = s.vertices.as_ref().map(|vs| {
+        vs.iter()
+            .map(|v| Vertex { p: apply_affine(m, v.p), kind: v.kind.clone(), radius: v.radius * k })
+            .collect()
+    });
+    o.bbox = if points.is_empty() { map_box_corners(s.bbox, m) } else { bbox_of_points(&points) };
+    o.points = Some(points);
+    Ok(o)
+}
+
+/// placedText on a decoded shape (see placed_text): the anchor, text size, angle and box carried by `m`.
+fn placed_text_typed(s: &Shape, m: &Affine) -> Shape {
+    let k = (m.a * m.d - m.b * m.c).abs().sqrt();
+    let mut o = s.clone();
+    o.anchor = s.anchor.map(|a| apply_affine(m, a));
+    o.text_size = s.text_size.map(|t| t * k);
+    let turn = (js::atan2(m.b, m.a) * 180.0) / std::f64::consts::PI;
+    o.text_angle = Some(s.text_angle.unwrap_or(0.0) + turn);
+    o.bbox = match s.bbox {
+        Some(b) => bbox_of_points(&[
+            apply_affine(m, Pt { x: b.x0, y: b.y0 }),
+            apply_affine(m, Pt { x: b.x1, y: b.y0 }),
+            apply_affine(m, Pt { x: b.x1, y: b.y1 }),
+            apply_affine(m, Pt { x: b.x0, y: b.y1 }),
+        ]),
+        None => None,
+    };
+    o
 }
 
 /// unionShapeBox: a box grown to take a shape's box (its bounds, or the box of its points).

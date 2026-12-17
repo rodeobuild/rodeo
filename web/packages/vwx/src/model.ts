@@ -798,6 +798,8 @@ const EXPORT_SVG_OP = 1114;
 const EXPORT_DXF_OP = 1117;
 /** model_index.rs's op 1092: builds and keeps the object index of every layer of a held drawing, answering its counts */
 const INDEX_COUNTS_OP = 1092;
+/** gather.rs's op 1095: builds and keeps the PDF export's index of every layer (exportPdf and layersPage warm this, not 1092) */
+const PDF_INDEX_COUNTS_OP = 1095;
 /** One step of an export's warm-up, for an idle moment of its own, and the step after it (none when it was the last). */
 export type WarmStep = () => WarmStep | undefined;
 /** pdf_write/gather.rs's layersPage operation (the pdf package's layersPage, the Export EPSF and metafile page, on a held drawing). */
@@ -2699,7 +2701,8 @@ export class Model implements VwxDocument {
 
   /**
    * Readies exportPdfHeld, exportSvgHeld, layersPageHeld or exportDxfHeld before it is asked: the module's copy of the drawing opened and
-   * its object index built and kept (model_index.rs), so an export soon after goes to the module whole (its warmOnly gate). Meant
+   * its index built and kept (the PDF export's index for exportPdf and layersPage, op 1095; the object index for DXF, op 1092), so an
+   * export soon after goes to the module whole (its warmOnly gate). Meant
    * for a moment the user is choosing, such as an export dialog: built during the export, the index and V8's collection
    * of the memory it grows cost more than the TypeScript's whole export. For SVG an export of every layer is made there
    * and dropped, which also builds and keeps what a first export would (the line types, hatches and fonts,
@@ -2718,19 +2721,19 @@ export class Model implements VwxDocument {
     if (typeof units !== "string" || !wasm.inUse()) return;
     if (kind === "pdf" || kind === "page") {
       // Three steps, each after a paint (the editor's warmWhileAsking), so the dialog the user is reading paints first: the
-      // copy opened, the index built, then one export (or the page) made and dropped. Run as one call, the 200,000-object
-      // sample's warm held the dialog back for 394 ms (2026-12-15: copy 18, index 156, export 220). The export made is what
-      // compiles the writer and the drawing's code and grows the module's memory, the first export after the index alone
-      // took 236 ms against 197 after it (the TypeScript 236 to 244).
+      // copy opened, the index built, then one export (or the page) made and dropped. For the PDF the export made is a
+      // sample of the drawing (warmSample: the first object of each kind, shape and feature, gather.rs's warm_sample), which
+      // reaches the same code as a whole export and so compiles it, at a few ms instead of the whole drawing's 116 to 267 ms
+      // at 100,000 to 200,000 objects (2026-12-17). The page keeps the whole drawing's layers drawn and dropped.
       const made = (held: HeldMirror): undefined => {
         if (this.mirror !== held || !wasm.inUse()) return undefined;
-        if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
+        if (kind === "pdf") held.read(EXPORT_PDF_OP, [held.id, units, { version: "1.6", warmSample: true, ...(layerIds ? { layerIds: [...layerIds] } : {}) }] as never);
         else held.read(LAYERS_PAGE_OP, [held.id, units, this.layerIds(), 1, false] as never);
         return undefined;
       };
       const index = (held: HeldMirror): WarmStep => () => {
         if (this.mirror !== held || !wasm.inUse()) return undefined;
-        held.read(INDEX_COUNTS_OP, [held.id, units] as never);
+        held.read(PDF_INDEX_COUNTS_OP, [held.id, units] as never);
         return () => made(held);
       };
       return () => {

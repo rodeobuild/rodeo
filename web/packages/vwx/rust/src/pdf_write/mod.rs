@@ -3,6 +3,8 @@
 //! uses it from here (its lib.rs re-exports these modules), so pdf.wasm's operations 200 to 249 are unchanged.
 
 pub mod gather;
+pub mod pdf_build;
+pub mod pdf_index;
 pub mod pdf_text;
 pub mod pdf_text_data;
 pub mod pdf_text_gb;
