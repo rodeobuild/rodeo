@@ -43,7 +43,7 @@ export function parseFbx(bytes: Uint8Array): MeshFile {
 
 /** Whether fbxRecords sends these bytes to fbx.wasm (recordsRoute.ts's gate). */
 export function recordsRouted(bytes: Uint8Array): boolean {
-  return wasm.inUse() && moduleReadsRecords(bytes);
+  return wasm.inUse() && moduleReadsRecords(bytes, wasm.warm(2));
 }
 
 /**

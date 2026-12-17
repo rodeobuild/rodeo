@@ -680,15 +680,46 @@ fn ascii_head(head: &str) -> bool {
 /// An ASCII file's text, or None when the bytes are not an ASCII FBX file: new TextDecoder().decode, the bytes
 /// themselves when they are UTF-8 (less a byte order mark), else decoded.
 pub(crate) fn ascii_text(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
-    let head = js::decode_utf8(&bytes[..bytes.len().min(512)]);
-    if !ascii_head(&head) {
+    // the head as new TextDecoder().decode gives it: an ASCII head (every ASCII FBX file's, less a byte order mark) is
+    // its own text, with no decoding
+    let first = &bytes[..bytes.len().min(512)];
+    let bare = if first.starts_with(&[0xef, 0xbb, 0xbf]) { &first[3..] } else { first };
+    let ok = match std::str::from_utf8(bare) {
+        Ok(head) if bare.is_ascii() => ascii_head(head),
+        _ => ascii_head(&js::decode_utf8(first)),
+    };
+    if !ok {
         return None;
     }
     let body = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) { &bytes[3..] } else { bytes };
     Some(match std::str::from_utf8(body) {
         Ok(text) => std::borrow::Cow::Borrowed(text),
-        Err(_) => std::borrow::Cow::Owned(js::decode_utf8(bytes)),
+        Err(_) => std::borrow::Cow::Owned(lossy(body)),
     })
+}
+
+/// String::from_utf8_lossy (js::decode_utf8 less the byte order mark, already dropped), each valid run copied whole:
+/// the same U+FFFD for each maximal invalid part (Utf8Error::error_len is the rule from_utf8_lossy follows), without its
+/// byte-at-a-time walk of the valid runs.
+fn lossy(mut rest: &[u8]) -> String {
+    let mut out = String::with_capacity(rest.len() + 16);
+    loop {
+        match std::str::from_utf8(rest) {
+            Ok(s) => {
+                out.push_str(s);
+                return out;
+            }
+            Err(e) => {
+                let good = e.valid_up_to();
+                out.push_str(std::str::from_utf8(&rest[..good]).unwrap_or_default());
+                out.push('\u{fffd}');
+                match e.error_len() {
+                    Some(n) => rest = &rest[good + n..],
+                    None => return out,
+                }
+            }
+        }
+    }
 }
 
 /// A word or quoted text's Number, as read.ts's numberOf-then-Number gives it (see Asc::number_of_token).

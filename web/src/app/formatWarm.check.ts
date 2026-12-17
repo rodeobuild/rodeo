@@ -3,7 +3,7 @@
 // warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
 // parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesPly, GeoJSON's
 // readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc, the worksheet's parseDelimited,
-// delimitedText, readWorksheetFile, formattedRows, difText and sylkText, sh3d's readSh3d and sh3dCuts) send a small input to the module once warm (one above each warm
+// delimitedText, readWorksheetFile, formattedRows, difText and sylkText, sh3d's readSh3d and sh3dCuts, fbx's fbxRecords) send a small input to the module once warm (one above each warm
 // floor) and to the TypeScript before, with the same answer. vwx's warm-up (warm.ts: its made-up drawing held and read)
 // answers on a worker's instance, and marionette.ts's gates (moduleReadsNodes, moduleReadsWires) send a drawing of 12
 // nodes and 4,000 rectangles to the TypeScript while the module is cold, to it once warm with the drawing's tree built,
@@ -39,6 +39,9 @@ import {
 import { zipFiles } from "@rodeo.build/codecs";
 import { readSh3d, sh3dCuts, SH3D_MODULE_MIN_BYTES, SH3D_MODULE_WARM_MIN_BYTES, wasm as sh3dWasm } from "@rodeo.build/sh3d";
 import { readSh3d as readSh3dTs, sh3dCuts as sh3dCutsTs } from "../../packages/sh3d/src/read.ts";
+import { fbxRecords, wasm as fbxWasm } from "@rodeo.build/fbx";
+import { fbxRecords as fbxRecordsTs } from "../../packages/fbx/src/read.ts";
+import { ASCII_WARM_WORK_BYTES, ASCII_WORK_BYTES } from "../../packages/fbx/src/recordsRoute.ts";
 import { delimitedText, difText, formattedRows, parseDelimited, readWorksheetFile, sylkText, wasm as worksheetWasm } from "@rodeo.build/worksheet";
 import { delimitedText as delimitedTextTs, difText as difTextTs, sylkText as sylkTextTs } from "../../packages/worksheet/src/delimited.ts";
 import { parseDelimited as parseDelimitedTs, readWorksheetFile as readWorksheetFileTs } from "../../packages/worksheet/src/read.ts";
@@ -296,6 +299,23 @@ for (const [name, slot, ops] of slots) {
     check(n1 === 1 && differ(warm, ts) === "", `sh3d: ${name} in the module once warm, the same answer`);
   }
   await sh3dWasm.use(null);
+}
+
+{
+  // fbx: an ASCII file of one mesh's numbers (between ASCII_WARM_WORK_BYTES and ASCII_WORK_BYTES) read by fbxRecords in
+  // the TypeScript while the module is cold, in the module once warm, with the same records
+  const xs = Array.from({ length: 1200 }, (_, i) => ((i * 37) % 1000) / 8).join(",");
+  const file = new TextEncoder().encode(`; FBX 7.4.0 project file\nObjects:  {\n\tGeometry: 1, "Geometry::G", "Mesh" {\n\t\tVertices: *1200 {\n\t\t\ta: ${xs}\n\t\t}\n\t}\n}\n`);
+  check(file.length < ASCII_WORK_BYTES && file.length >= ASCII_WARM_WORK_BYTES, `fbx: the made-up file (${file.length} bytes) is below the cold gate and past the warm floor`);
+  const module = await compiled("fbx");
+  await fbxWasm.use(module);
+  const ts = fbxRecordsTs(file);
+  const [cold, n0] = callsOf(fbxWasm, 2, () => fbxRecords(file));
+  check(n0 === 0 && differ(cold, ts) === "", "fbx: fbxRecords of a small file in the TypeScript while the module is cold");
+  fbxWasm.markWarm(module);
+  const [warm, n1] = callsOf(fbxWasm, 2, () => fbxRecords(file));
+  check(n1 === 1 && differ(warm, ts) === "", "fbx: fbxRecords in the module once warm, the same records");
+  await fbxWasm.use(null);
 }
 
 // vwx: the warm-up's calls on a worker's instance, then the Marionette gates on the held drawing

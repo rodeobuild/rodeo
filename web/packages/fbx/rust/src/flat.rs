@@ -81,9 +81,11 @@ struct Texts<'s> {
 }
 
 impl<'s> Texts<'s> {
-    fn new() -> Texts<'s> {
-        // a few hundred distinct texts is a common file: sized for those, so the table does not grow as it fills
-        Texts { at: HashMap::with_capacity_and_hasher(512, BuildHasherDefault::default()), text: String::new(), ends: Vec::new(), units: 0 }
+    /// For a file of `bytes`: a few hundred distinct texts is a common file, so the table is sized for those and does
+    /// not grow as it fills; a small file's for what it can hold (a table's making is most of a small file's lookups).
+    fn new(bytes: usize) -> Texts<'s> {
+        let cap = (bytes / 16).clamp(16, 512);
+        Texts { at: HashMap::with_capacity_and_hasher(cap, BuildHasherDefault::default()), text: String::with_capacity(cap * 8), ends: Vec::with_capacity(cap), units: 0 }
     }
 
     /// A text sent once more without being looked up or kept for lookups.
@@ -128,8 +130,8 @@ struct Flat<'s> {
 }
 
 impl<'s> Flat<'s> {
-    fn new() -> Flat<'s> {
-        Flat { t: Texts::new(), k: Vec::new(), u: Vec::new(), f: Vec::new(), b: Vec::new() }
+    fn new(bytes: usize) -> Flat<'s> {
+        Flat { t: Texts::new(bytes), k: Vec::new(), u: Vec::new(), f: Vec::new(), b: Vec::new() }
     }
 
     /// The answer as one run of bytes, in the layout the header names (see the module comment): six u32s of
@@ -571,7 +573,7 @@ fn read_binary<'b>(b: &'b [u8], out: &mut Flat<'b>) -> Result<(), String> {
 /// answer is the bytes `answer` makes, which the module hands out as they are (wasm.rs's `encoded`).
 pub fn records_flat(bytes: &[u8]) -> Result<Value, String> {
     if bytes.len() >= BINARY_START.len() && &bytes[..BINARY_START.len()] == BINARY_START {
-        let mut out = Flat::new();
+        let mut out = Flat::new(bytes.len());
         read_binary(bytes, &mut out)?;
         return Ok(encoded(out.answer()));
     }
@@ -579,7 +581,7 @@ pub fn records_flat(bytes: &[u8]) -> Result<Value, String> {
     let Some(text) = ascii_text(bytes) else {
         return Err("it isn't a binary or ASCII FBX file".into());
     };
-    let mut r = AsciiFlat { text: &text[..], toks: tokenize(&text)?, at: 0, t: Texts::new() };
+    let mut r = AsciiFlat { text: &text[..], toks: tokenize(&text)?, at: 0, t: Texts::new(text.len()) };
     let mut top = Sec::default();
     top.u.push(0);
     while r.at < r.toks.len() && r.toks[r.at].kind != b'}' {
