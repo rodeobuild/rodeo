@@ -556,7 +556,7 @@ impl Numbers {
 fn hole_parts(drawing: &Drawing, obj: Rec, listed: &Listed, m: Option<&Affine>) -> R<(bool, Option<Vec<Geom>>)> {
     let mut hole = false;
     // the parent is looked up only for a shape that could be its hole (isHoleOf's two tests are pure, so their order is free)
-    if is_hole_typed(obj.p.shape.as_ref()) {
+    if is_hole_typed(obj.p.shape.as_deref()) {
         if let Some(parent) = obj.parent_id().and_then(|p| drawing.object(p)) {
             hole = parent.kind() == "polyline";
         }
@@ -569,10 +569,10 @@ fn hole_parts(drawing: &Drawing, obj: Rec, listed: &Listed, m: Option<&Affine>) 
                 if drawing.is_hidden(h)? {
                     continue;
                 }
-                    if !is_hole_typed(h.p.shape.as_ref()) {
+                    if !is_hole_typed(h.p.shape.as_deref()) {
                         continue;
                     }
-                    let Some(own) = h.p.shape.as_ref() else { return Err(handed("a hole the index gives no shape")) };
+                    let Some(own) = h.p.shape.as_deref() else { return Err(handed("a hole the index gives no shape")) };
                     let mut placed = match m {
                         Some(m) => map_shape_typed(own, m)?,
                         None => own.clone(),
@@ -599,7 +599,7 @@ fn fill_parts_of(fill_map: Option<&FillMapping>, pattern_scale: Option<f64>, m: 
 /// planItems(obj, m, crop, grayed, layer, items, boxes): a mesh's plan lines as open, unfilled paths.
 fn plan_items(obj: Rec, m: Option<&Affine>, crop: &Option<Clip>, grayed: bool, layer: &str, items: &mut Vec<Item>, boxes: &mut Vec<BBox>) {
     let lines = obj.p.plan_lines.clone();
-    let place = obj.p.plan_place;
+    let place = obj.p.plan_place.as_deref().copied();
     let Some(lines) = placed_plan_lines(lines.as_deref(), place.as_ref()) else { return };
     let at = |x: f64, y: f64| -> Pt {
         match m {
@@ -688,7 +688,7 @@ fn item_of(
     page: f64,
     numbers: &mut Numbers,
 ) -> R<Option<(Item, BBox)>> {
-    let Some(base) = obj.p.shape.as_ref() else { return Err(handed("a drawn object the index gives no shape")) };
+    let Some(base) = obj.p.shape.as_deref() else { return Err(handed("a drawn object the index gives no shape")) };
     let mut shape = match m {
         Some(m) => map_shape_typed(base, m)?,
         None => base.clone(),
@@ -700,14 +700,14 @@ fn item_of(
         return Ok(None);
     }
     let attrs = drawn_attrs(obj.p.attrs.clone(), obj.p.wireframe, style);
-    let markers = markers_of(obj.p.markers.as_ref(), &shape, per_inch);
+    let markers = markers_of(obj.p.markers.as_deref(), &shape, per_inch);
     let text_fill = text_fill_of(obj, &shape, attrs.as_ref());
     let Some(mut geom) = geometry_of(&mut shape)? else { return Ok(None) };
     if let Geom::Image { r, .. } = &mut geom {
         *r = numbers.of(obj) + (1 << 40);
     }
     let (hole, holes) = hole_parts(drawing, obj, listed, m)?;
-    let (fill_map, scales) = fill_parts_of(obj.p.fill_map.as_ref(), obj.p.pattern_scale, m, page);
+    let (fill_map, scales) = fill_parts_of(obj.p.fill_map.as_deref(), obj.p.pattern_scale, m, page);
     let item = Item {
         geom,
         attrs,

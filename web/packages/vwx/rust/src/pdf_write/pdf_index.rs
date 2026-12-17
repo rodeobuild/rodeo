@@ -35,7 +35,6 @@
 use rodeo_format::Value;
 
 use crate::attrs::Pen;
-use crate::fast_map::FxHashMap;
 use crate::types::{Affine, BBox, DropShadow, FillMapping, LineMarkers, Shape};
 
 use super::gather::{clip_of, class_list, num, str_of};
@@ -65,31 +64,95 @@ pub(crate) fn pen_attrs(p: &Pen) -> Attrs {
     }
 }
 
-/// One index's strings, each kept once: an object refers to a string by its number here.
+/// One index's strings, each kept once: an object refers to a string by its number here. The strings' bytes are kept in one
+/// buffer and found through an open-addressing table of their numbers, so an intern allocates nothing but the buffer's growth
+/// (the index interns each object's id, kind, class and parent: two heap strings each before).
 #[derive(Default, Debug, Clone)]
 pub struct Strings {
-    list: Vec<String>,
-    at: FxHashMap<String, u32>,
+    /// every string's bytes, one after another
+    text: String,
+    /// each string's (start, end) in `text`, by its number
+    spans: Vec<(u32, u32)>,
+    /// the table: a string's number plus one (0 is an empty slot); its length is a power of two, 0 until the first intern
+    slots: Vec<u32>,
+}
+
+/// The hash of a string's bytes for the table (eight bytes at a time, multiply-rotate).
+fn hash_bytes(s: &[u8]) -> u64 {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let mut h: u64 = s.len() as u64;
+    let mut chunks = s.chunks_exact(8);
+    for c in &mut chunks {
+        let w = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+        h = (h.rotate_left(5) ^ w).wrapping_mul(K);
+    }
+    for &b in chunks.remainder() {
+        h = (h.rotate_left(5) ^ b as u64).wrapping_mul(K);
+    }
+    h ^ (h >> 29)
 }
 
 impl Strings {
+    fn span(&self, k: u32) -> &str {
+        let (a, b) = self.spans[k as usize];
+        &self.text[a as usize..b as usize]
+    }
+
     /// The number of `s` if it is in the table (a string no object refers to is not).
     pub fn lookup(&self, s: &str) -> Option<u32> {
-        self.at.get(s).copied()
+        if self.slots.is_empty() {
+            return None;
+        }
+        let mask = self.slots.len() - 1;
+        let mut i = hash_bytes(s.as_bytes()) as usize & mask;
+        loop {
+            match self.slots[i] {
+                0 => return None,
+                v if self.span(v - 1) == s => return Some(v - 1),
+                _ => i = (i + 1) & mask,
+            }
+        }
     }
+
     /// The number of `s`, adding it on first sight.
     pub fn intern(&mut self, s: &str) -> u32 {
-        if let Some(&k) = self.at.get(s) {
+        if let Some(k) = self.lookup(s) {
             return k;
         }
-        let k = self.list.len() as u32;
-        self.list.push(s.to_string());
-        self.at.insert(s.to_string(), k);
+        let k = self.spans.len() as u32;
+        let start = self.text.len() as u32;
+        self.text.push_str(s);
+        self.spans.push((start, self.text.len() as u32));
+        if self.spans.len() * 2 > self.slots.len() {
+            self.grow();
+        } else {
+            self.place(k);
+        }
         k
     }
+
+    /// The table again, four times the strings long, with every string in it.
+    fn grow(&mut self) {
+        let len = (self.spans.len() * 4).next_power_of_two().max(16);
+        self.slots = vec![0; len];
+        for k in 0..self.spans.len() as u32 {
+            self.place(k);
+        }
+    }
+
+    /// Puts string `k` in its first free slot from its hash.
+    fn place(&mut self, k: u32) {
+        let mask = self.slots.len() - 1;
+        let mut i = hash_bytes(self.span(k).as_bytes()) as usize & mask;
+        while self.slots[i] != 0 {
+            i = (i + 1) & mask;
+        }
+        self.slots[i] = k + 1;
+    }
+
     /// The string a number stands for (panics on a number this table never gave: a bug in the index's builder).
     pub fn get(&self, k: u32) -> &str {
-        &self.list[k as usize]
+        self.span(k)
     }
 }
 
@@ -122,15 +185,15 @@ pub struct PdfObj {
     pub class_index: f64,
     pub class_name: u32,
     pub name: Option<u32>,
-    pub shape: Option<Shape>,
+    pub shape: Option<Box<Shape>>,
     pub attrs: Option<Attrs>,
     pub wireframe: bool,
-    pub markers: Option<LineMarkers>,
+    pub markers: Option<Box<LineMarkers>>,
     pub shadow: Option<DropShadow>,
-    pub fill_map: Option<FillMapping>,
+    pub fill_map: Option<Box<FillMapping>>,
     pub pattern_scale: Option<f64>,
     pub plan_lines: Option<Vec<f64>>,
-    pub plan_place: Option<Affine>,
+    pub plan_place: Option<Box<Affine>>,
     pub clip: Option<Clip>,
     pub in_classes: Option<Vec<f64>>,
     pub hand_over: bool,
@@ -154,14 +217,14 @@ impl PdfObj {
         let parent = str_of(v.get("parentId")).map(|p| strs.intern(p));
         let class_name = strs.intern(str_of(v.get("className")).unwrap_or(""));
         let name = str_of(v.get("name")).filter(|s| !s.is_empty()).map(|s| strs.intern(s));
-        let shape = if truthy_v(v.get("shape")) { Some(Shape::from_value(v.get("shape"))) } else { None };
+        let shape = if truthy_v(v.get("shape")) { Some(Box::new(Shape::from_value(v.get("shape")))) } else { None };
         let attrs = write_draw::attrs(v.get("attrs"));
-        let markers = if truthy_v(v.get("markers")) { Some(LineMarkers::from_value(v.get("markers"))) } else { None };
+        let markers = if truthy_v(v.get("markers")) { Some(Box::new(LineMarkers::from_value(v.get("markers")))) } else { None };
         let shadow = if nullish(v.get("shadow")) { None } else { Some(DropShadow::from_value(v.get("shadow"))) };
-        let fill_map = if truthy_v(v.get("fillMap")) { Some(FillMapping::from_value(v.get("fillMap"))) } else { None };
+        let fill_map = if truthy_v(v.get("fillMap")) { Some(Box::new(FillMapping::from_value(v.get("fillMap")))) } else { None };
         let pattern_scale = if nullish(v.get("patternScale")) { None } else { Some(num(v.get("patternScale"))) };
         let plan_lines = v.get("planLines").nums();
-        let plan_place = if nullish(v.get("planPlace")) { None } else { Some(Affine::from_value(v.get("planPlace"))) };
+        let plan_place = if nullish(v.get("planPlace")) { None } else { Some(Box::new(Affine::from_value(v.get("planPlace")))) };
         let clip = clip_of(v.get("clip"))?;
         Ok(PdfObj {
             id,

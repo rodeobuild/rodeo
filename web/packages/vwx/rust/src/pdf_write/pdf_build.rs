@@ -351,7 +351,8 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
     let t = &doc.tree;
     let parent_ty = t.ty(parent);
     let ty = t.ty(c);
-    let id = t.guid(c);
+    let id_bytes = t.guid_bytes(c);
+    let id: &str = std::str::from_utf8(&id_bytes).unwrap_or("");
     let on_sheet = match &f.sheet {
         Some(_) => on_viewport_sheet(&t.geo(c, 1, 0)),
         None => false,
@@ -380,7 +381,7 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
             _ => None,
         }
     };
-    let mut info = info_of_t(doc, st, c, &id, parent_id, shape, &m)?;
+    let mut info = info_of_t(doc, st, c, id, parent_id, shape, &m)?;
     if ty == MESH && is_identity(&m) && mesh_shows_in_plan(t, c)? {
         if let Some(lines) = P::mesh_plan(t, c)? {
             if !lines.is_empty() {
@@ -415,13 +416,13 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         }
         v
     };
-    let parts = if ty == DIMENSION { tick_parts_t(doc, st, c, &id, &info, &m)? } else { Vec::new() };
+    let parts = if ty == DIMENSION { tick_parts_t(doc, st, c, id, &info, &m)? } else { Vec::new() };
     // a symbol instance's drawing and a worksheet image's cells are listed after it, read-only; one the module hands over
     // is a marker in its place
     let expanded: Option<R<Vec<Info>>> = match ty {
-        SYMBOL => Some(expand_symbol_t(doc, st, c, &id, &m)),
+        SYMBOL => Some(expand_symbol_t(doc, st, c, id, &m)),
         WORKSHEET_IMAGE => Some(match st.units.clone() {
-            Some(u) => expand_worksheet_t(doc, st, c, &id, &m, &u),
+            Some(u) => expand_worksheet_t(doc, st, c, id, &m, &u),
             None => Err(to_typescript("a worksheet image without the drawing's units")),
         }),
         _ => None,
@@ -431,20 +432,21 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         Some(Ok(list)) => Some(list),
         Some(Err(e)) if is_to_typescript(&e) => {
             if !hidden {
-                out.push(PdfObj::from_value(&marker(id, ty), &mut st.strs)?);
+                out.push(PdfObj::from_value(&marker(id.to_string(), ty), &mut st.strs)?);
             }
             return Ok(());
         }
         Some(Err(e)) => return Err(e),
     };
+    // the object's clip, which the expansions' post-pass gives the ones with none (taken before the object is moved)
+    let obj_clip = if list.is_some() { info.p.clip.clone() } else { None };
     if !hidden {
-        out.push(finish(info.clone()));
+        out.push(finish(info));
         out.extend(parts);
     }
     if let Some(list) = list {
         // the expansions' post-pass (model_index.rs's visit_one): the object's clip where the expansion has none, its
         // pattern scale, its classes (the object's, then the expansion's own), and what its containers hold
-        let obj_clip = info.p.clip.clone();
         for mut s in list {
             if let Some(cl) = &obj_clip {
                 if s.p.clip.is_none() {
@@ -481,24 +483,24 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
                 let crop_here = clip_of(&crop_value(S::viewport_crop(t, c, &onit, &vp.clip)?));
                 let inner_view = compose_affine(&m, &vp.m);
                 let fr = here(inner_view, crop_here, Some((onit, clip_of(&vp.clip.to_value()))), f.upright, f.plan, &f.held);
-                visit(doc, st, out, layer_id, c, Some(&id), &fr)?;
+                visit(doc, st, out, layer_id, c, Some(id), &fr)?;
             }
-            None => visit(doc, st, out, layer_id, c, Some(&id), &here(m, clip, None, f.upright, f.plan, &f.held))?,
+            None => visit(doc, st, out, layer_id, c, Some(id), &here(m, clip, None, f.upright, f.plan, &f.held))?,
         }
     } else if ty == PLUGIN {
         // a plug-in object's drawing is in its own coordinates, placed by its matrix
         let view = compose_affine(&m, &read_plugin_matrix(t.data[c])?);
         let plan = f.plan || has_plan_geometry(doc, c)?;
-        visit(doc, st, out, layer_id, c, Some(&id), &here(view, clip, None, true, plan, &gives))?;
+        visit(doc, st, out, layer_id, c, Some(id), &here(view, clip, None, true, plan, &gives))?;
     } else if OWN_FRAME.contains(&ty) {
         // an extrude's profile and a solid's operands are in its own frame
         let view = match plan_frame(t.data[c], ty)? {
             Some(fr) => compose_affine(&m, &fr),
             None => m,
         };
-        visit(doc, st, out, layer_id, c, Some(&id), &here(view, clip, None, f.upright, f.plan, &gives))?;
+        visit(doc, st, out, layer_id, c, Some(id), &here(view, clip, None, f.upright, f.plan, &gives))?;
     } else if parent_ty != VIEWPORT || viewport_group_drawn(&t.geo(c, 1, 0)) {
-        visit(doc, st, out, layer_id, c, Some(&id), &here(m, clip, None, f.upright, f.plan, &gives))?;
+        visit(doc, st, out, layer_id, c, Some(id), &here(m, clip, None, f.upright, f.plan, &gives))?;
     }
     Ok(())
 }
@@ -546,9 +548,9 @@ fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Opti
     let ty = t.ty(c);
     let class = class_index(d);
     let name_idx = u16::from_le_bytes([d[NAME_AT], d[NAME_AT + 1]]) as u32;
-    let kind = T::kind_of(ty, shape.as_ref().map(|s| s.kind.as_str()));
+    let kind = kind_str(ty, shape.as_ref().map(|s| s.kind.as_str()));
     let id_k = st.strs.intern(id);
-    let kind_k = st.strs.intern(&kind);
+    let kind_k = st.strs.intern(kind);
     let parent_k = parent_id.map(|p| st.strs.intern(p));
     let class_name = st.strs.intern(doc.name_of.get(&class).map(String::as_str).unwrap_or(""));
     let name = if name_idx != 0 { doc.name_of.get(&name_idx).filter(|n| !n.is_empty()).map(|n| st.strs.intern(n)) } else { None };
@@ -607,12 +609,12 @@ fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Opti
         class_index: class as f64,
         class_name,
         name,
-        shape,
+        shape: shape.map(Box::new),
         attrs: attrs.map(|p| pen_attrs(&p)),
         wireframe,
-        markers,
+        markers: markers.map(Box::new),
         shadow: None,
-        fill_map,
+        fill_map: fill_map.map(Box::new),
         pattern_scale: None,
         plan_lines: None,
         plan_place: None,
@@ -650,7 +652,7 @@ fn tick_parts_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, info: &Info,
         p.id = st.strs.intern(&format!("{id}/tick{n}"));
         p.kind = st.strs.intern(&kind);
         p.parent = Some(st.strs.intern(id));
-        p.shape = Some(shape);
+        p.shape = Some(Box::new(shape));
         // the part's name is removed (a tick has none)
         p.name = None;
         p.shadow = info.shadow.as_ref().map(DropShadow::from_value);
@@ -660,6 +662,21 @@ fn tick_parts_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, info: &Info,
 }
 
 /// The "kind" string of a shape object, when it has one.
+/// model_tree::kind_of, without the allocation: the shape's kind, or "group", "symbol" or "other" (a 3D polygon's plan outline and
+/// a NURBS curve, 111, are not a 2D shape's kind: see model_tree::kind_of).
+fn kind_str(ty: u32, shape_kind: Option<&str>) -> &str {
+    if let Some(k) = shape_kind {
+        if !T::is_solid(ty) && ty != 111 {
+            return k;
+        }
+    }
+    match ty {
+        11 => "group",
+        15 => "symbol",
+        _ => "other",
+    }
+}
+
 fn kind_of_value(v: &Value) -> Option<&str> {
     match v {
         Value::Obj(_) => match field(v, "kind") {
@@ -702,7 +719,7 @@ fn expand_symbol_t(doc: &Doc<'_, '_>, st: &mut St, inst: usize, inst_id: &str, o
         let mut boxed = Obj::new().set("planLines", Value::F64s(lines.clone()));
         info.p.plan_lines = Some(lines);
         if !is_identity(&place_to) {
-            info.p.plan_place = Some(place_to);
+            info.p.plan_place = Some(Box::new(place_to));
             boxed.put("planPlace", place_to.to_value());
         }
         let b = plan_lines_box(&boxed.into())?;

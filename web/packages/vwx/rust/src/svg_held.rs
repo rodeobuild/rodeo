@@ -187,7 +187,7 @@ fn entry_of(
     fade: bool,
     collected: &mut Collected,
 ) -> R<Entry> {
-    let Some(own) = obj.p.shape.as_ref() else { return Err(handed("a drawn object the index gives no shape")) };
+    let Some(own) = obj.p.shape.as_deref() else { return Err(handed("a drawn object the index gives no shape")) };
     let shape = match m {
         Some(m) => map_shape_typed(own, m)?,
         None => own.clone(),
