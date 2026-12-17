@@ -36,7 +36,7 @@ export const WARM_DXF: string = dxf([
   [0, "ENDSEC"],
   [0, "SECTION"], [2, "TABLES"],
   [0, "TABLE"], [2, "LAYER"], [70, 1],
-  [0, "LAYER"], [2, "Walls"], [70, 0], [62, 3], [6, "CONTINUOUS"],
+  [0, "LAYER"], [5, "10"], [2, "Walls"], [70, 0], [62, 3], [6, "CONTINUOUS"],
   [0, "ENDTAB"],
   [0, "TABLE"], [2, "LTYPE"], [70, 2],
   [0, "LTYPE"], [2, "CONTINUOUS"], [70, 0], [3, "Solid line"], [72, 65], [73, 0], [40, 0],
@@ -46,6 +46,9 @@ export const WARM_DXF: string = dxf([
   [0, "STYLE"], [2, "STANDARD"], [70, 0], [40, 0], [41, 1], [50, 0], [71, 0], [42, 0.2], [3, "txt"], [4, ""],
   [0, "STYLE"], [2, "ITALIC"], [70, 0], [40, 0], [41, 0.8], [50, 15], [71, 0], [42, 0.2], [3, "txt"], [4, ""],
   [0, "ENDTAB"],
+  // a block record with its handle and name (a multileader's block is named from it)
+  [0, "TABLE"], [2, "BLOCK_RECORD"], [70, 1],
+  [0, "BLOCK_RECORD"], [5, "1F"], [2, "*Model_Space"], [0, "ENDTAB"],
   [0, "ENDSEC"],
   [0, "SECTION"], [2, "BLOCKS"],
   [0, "BLOCK"], [8, "0"], [2, "Mark"], [70, 0], ...p(0, 0), [3, "Mark"],
@@ -123,6 +126,9 @@ export const WARM_DXF: string = dxf([
   // a line with XDATA
   [0, "LINE"], [8, "0"], ...p(1, 1), [11, 8], [21, 8], [31, 0], [1001, "RODEO"], [1000, "note"], [1002, "{"], [1040, 2.5], [1070, 7], [1002, "}"],
   // a lightweight polyline with an extrusion normal (its OCS transform) and a lineweight; a 3D polyline with a lineweight
+  // a polyline with its lineweight by layer (370 -3) and a constant width of 0
+  [0, "LWPOLYLINE"], [5, "4043"], [330, "EEEEE"], [100, "AcDbEntity"], [8, "0"], [6, "CONTINUOUS"], [62, 7], [370, -3], [100, "AcDbPolyline"], [90, 2], [70, 0], [43, 0], [10, 0], [20, 0], [10, 5], [20, 5],
+  [0, "LWPOLYLINE"], [5, "406E"], [330, "EEEEE"], [100, "AcDbEntity"], [8, "0"], [6, "CONTINUOUS"], [62, 7], [370, -3], [100, "AcDbPolyline"], [90, 2], [70, 0], [43, 0], [10, 0], [20, 0], [10, 5], [20, 5],
   [0, "LWPOLYLINE"], [8, "Walls"], [370, 7], [90, 3], [70, 128], [38, 2], [10, 0], [20, 0], [10, 5], [20, 0], [10, 5], [20, 5], [210, 0.0245], [220, -0.0263], [230, 0.9994],
   [0, "POLYLINE"], [8, "Walls"], [370, 7], [66, 1], [70, 8], ...p(0, 0),
   [0, "VERTEX"], [8, "0"], [10, 0], [20, 0], [30, 0], [70, 32],
@@ -146,7 +152,15 @@ export const WARM_DXF: string = dxf([
   [0, "DIMENSION"], [8, "0"], [2, "*D2"], ...p(0, 0), [11, 8], [21, 8], [31, 0], [13, 0], [23, 0], [33, 0], [14, 8], [24, 8], [34, 0], [70, 1], [1, "<>"], [3, "Standard"], [42, 0], [50, 0],
   // an underlay and an ACIS solid (the reader keeps the solid's SAT text)
   [0, "DWFUNDERLAY"], [8, "0"], ...p(0, 0), [40, 1], [41, 1], [42, 0.5], [43, 0.5], [50, 0], [280, 1], [281, 0], [282, 50], [1, "warm.dwf"],
+  // an attribute definition in ENTITIES with its prompt and default: the answer's attribute object with those keys
+  [0, "ATTDEF"], [8, "0"], ...p(0, 0), [40, 0.2], [1, "Default"], [3, "Prompt"], [2, "ATTR2"], [70, 0], [50, 60],
   [0, "3DSOLID"], [8, "0"], [1, "ACIS"], [3, "warm"], [70, 1], ...p(0, 0),
+  [0, "ENDSEC"],
+  // OBJECTS: the root dictionary's ACAD_GROUP, a group in it (its members by handle), read as the file's groups are
+  [0, "SECTION"], [2, "OBJECTS"],
+  [0, "DICTIONARY"], [5, "C"], [330, "0"], [100, "AcDbDictionary"], [3, "ACAD_GROUP"], [350, "D"],
+  [0, "DICTIONARY"], [5, "D"], [330, "C"], [100, "AcDbDictionary"], [3, "Mark"], [350, "F"],
+  [0, "GROUP"], [5, "F"], [330, "D"], [100, "AcDbGroup"], [300, "Mark"], [70, 0], [71, 1], [340, "1"],
   [0, "ENDSEC"],
   [0, "EOF"],
 ]);
@@ -188,6 +202,27 @@ export const WARM_DXF_R12: string = dxf([
   [0, "ATTRIB"], [8, "0"], [10, 20], [20, 20], [30, 0], [40, 1], [1, "Tag1"], [2, "TAG"], [70, 0],
   [0, "SEQEND"], [8, "0"],
   [0, "DIMENSION"], [8, "0"], [2, "*D1"], [10, 0], [20, 0], [30, 0], [11, 5], [21, 5], [31, 0], [13, 0], [23, 0], [33, 0], [14, 5], [24, 5], [34, 0], [70, 0], [1, "5"], [3, "Standard"], [42, 0], [50, 0],
+  [0, "ENDSEC"],
+  [0, "EOF"],
+]);
+
+/**
+ * A made-up R2000 drawing with one application's XDATA on an APPID table record (a table record of the answer's tableRecords)
+ * and a SHAPE, the only kind it skips (the answer's skipped counts, one key). Its answer's shapes are the ones a drawing
+ * with a table record and a single skipped kind makes; the decoder compiles each such shape on its first object (see
+ * format's factoryOf), so a file with them paid for it on its first call. Made up here, from no file.
+ */
+export const WARM_DXF_SMALL: string = dxf([
+  [0, "SECTION"], [2, "HEADER"],
+  [9, "$ACADVER"], [1, "AC1015"],
+  [0, "ENDSEC"],
+  [0, "SECTION"], [2, "TABLES"],
+  [0, "TABLE"], [2, "APPID"], [70, 1],
+  [0, "APPID"], [2, "ACAD"], [70, 0], [1001, "ACAD"], [1000, "xdata"],
+  [0, "ENDTAB"],
+  [0, "ENDSEC"],
+  [0, "SECTION"], [2, "ENTITIES"],
+  [0, "SHAPE"], [8, "0"], ...p(10, 10), [40, 1], [2, "SH1"],
   [0, "ENDSEC"],
   [0, "EOF"],
 ]);
