@@ -269,6 +269,14 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    then: censusJt's TypeScript walks 120,000 elements in about 1.3 ms, less than encoding their 36-unit type ids alone,
    so no crossing of the JtFile can win; gdtf's loss was its Rust (format!, replace, a String per number: about a
    quarter of the call in dlmalloc), fixed in write.rs, not in the glue.
+   Two shared costs found the same way (profiled with a module built unstripped into a scratch target,
+   `CARGO_PROFILE_RELEASE_STRIP=none`, so V8's CPU profile names the Rust functions): format's `utf16_len` decoded every
+   char to count UTF-16 units; it now counts on the bytes, eight a step (an ASCII word skipped by one test, continuation
+   bytes and four-byte leads counted by popcount), the same count (checked natively against `chars().len_utf16` on 6.9
+   million strings of every width at every alignment). And a hand-rolled FxHash (ifc's and step's fx.rs) must finish
+   with a rotation (`rotate_left(26)`, as rustc-hash 2): Fx's last multiply leaves the low bits, which hashbrown buckets
+   by, depending on few input bits, so a set of similar ids clumps and every probe compares keys. Together with
+   join_parts measuring its separator once: ifc's op 100 on 10,000 boxed objects 288 to 251 ms.
    On rvt op 70's input for the 112 KB family (Node, answer 299 bytes): a 44 µs call is 19 µs encoding the input, 4 µs
    decoding the answer, and about 21 µs for the crossing and the Rust. The family stays unrouted. In Chromium (standalone
    page, warm-up first) the family's module call is 0.045 ms against the TypeScript's 0.010 ms, and omar-studio-34's

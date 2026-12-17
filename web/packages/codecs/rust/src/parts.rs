@@ -15,8 +15,9 @@ pub fn join_parts(lines: &[&str], sep: &str) -> Vec<String> {
     let mut from = 0usize;
     let mut chars = 0usize;
     let n = lines.len();
+    let sep_chars = js::utf16_len(sep);
     for i in 0..n {
-        chars += js::utf16_len(lines[i]) + js::utf16_len(sep);
+        chars += js::utf16_len(lines[i]) + sep_chars;
         if chars >= PART_CHARS || i == n - 1 {
             let last = i == n - 1;
             let mut s = lines[from..=i].join(sep);

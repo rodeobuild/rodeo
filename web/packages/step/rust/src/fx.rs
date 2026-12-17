@@ -51,7 +51,10 @@ impl Hasher for Fx {
     }
     #[inline]
     fn finish(&self) -> u64 {
-        self.0
+        // the well-mixed high bits turned down to where hashbrown takes a bucket from (the low bits: Fx's last
+        // multiply leaves them depending on few input bits, so a set of ids clumped and every probe compared keys;
+        // rustc-hash 2 finishes the same way)
+        self.0.rotate_left(26)
     }
 }
 

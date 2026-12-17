@@ -379,7 +379,28 @@ pub fn split_lines(s: &str) -> Vec<&str> {
 
 /// How long a string is to JavaScript: its UTF-16 code units (String.prototype.length).
 pub fn utf16_len(s: &str) -> usize {
-    s.chars().map(char::len_utf16).sum()
+    // counted on the bytes, the same sum as each char's len_utf16 for a str (always UTF-8): every byte that is not a
+    // continuation (10xxxxxx) starts a char of one unit, and a four-byte one (11110xxx) is two. Eight bytes a step: an
+    // ASCII word is skipped by one test; else its continuation bytes are those with bit 7 set and bit 6 clear (w << 1
+    // moves each byte's bit 6 to its bit 7), its four-byte leads those with bits 7 to 4 set.
+    const HI: u64 = 0x8080_8080_8080_8080;
+    let b = s.as_bytes();
+    let mut cont = 0usize;
+    let mut four = 0usize;
+    let mut words = b.chunks_exact(8);
+    for c in &mut words {
+        let w = u64::from_le_bytes([c[0], c[1], c[2], c[3], c[4], c[5], c[6], c[7]]);
+        if w & HI == 0 {
+            continue;
+        }
+        cont += (w & !(w << 1) & HI).count_ones() as usize;
+        four += (w & (w << 1) & (w << 2) & (w << 3) & HI).count_ones() as usize;
+    }
+    for &x in words.remainder() {
+        cont += ((x & 0xc0) == 0x80) as usize;
+        four += (x >= 0xf0) as usize;
+    }
+    b.len() - cont + four
 }
 
 /// What a DataView read past its end throws in V8 (the message a reader's refusal carries when the TypeScript lets
