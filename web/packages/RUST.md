@@ -223,7 +223,12 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    only then. Measured in Chromium (fresh contexts, a drop of the file, 5 runs each, with the start screen's lead time): a
    DXF of 92 KB is read by dxf.wasm (one op 7 call) when the drop comes 3 s after the start screen shows, and when it comes
    at once the warm-up's own calls (ops 150 and 7) run in the read's window and the read goes cold (one run in five read
-   after them and went to the module). The 22 KB DWG stays in the TypeScript either way (warm gate 32 KiB).
+   after them and went to the module). The 22 KB DWG stays in the TypeScript either way (warm gate 32 KiB). **Gates at 0 (opt-small-cad, 2026-12-17):** the
+   warm gates for DWG (`DWG_WARM_MIN_BYTES`) and DXF (`WASM_WARM_MIN_ENTITY_BYTES`) are 0, so a warmed module reads every
+   drawing of either format: the route checks prove the Rust wins or is level at every size (dwgReadRoute, dxfReadRoute,
+   with each file routed and the guards in each check). The cold gates (2 MiB, 88 KB) still decide a read that comes before
+   the warm-up. Chromium A/B on interleaved runs (opt-small-cad's `ab-interleave.sh`) could not separate effects under about
+   15 ms at the machine's load; the 6.5 KB DXF's first open is the open point (RUST-COVERAGE.md's parseDxf row).
 
    vwx warms the same way, once a drawing is shown rather than while the user chooses (formatWarm.ts's
    `warmDrawingReads`, called from app.ts's present): its warm-up calls (vwx/src/warm.ts, `warmWith(calls, here, ops)`,
