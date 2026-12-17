@@ -17,6 +17,7 @@
 import { readFileSync } from "node:fs";
 import { parseDxf } from "@rodeo.build/dxf";
 import { parseDxf as parseDxfTs } from "@rodeo.build/dxf/read";
+import { binaryDxf } from "../../packages/dxf/src/warm.ts";
 import { wasm as dxfWasm } from "@rodeo.build/dxf/wasm";
 import { moduleWritesGlb, wasm as gltfWasm } from "@rodeo.build/gltf";
 import { exportPly, MODULE_ASCII_WARM_MIN_NUMBERS, MODULE_BINARY_WARM_MIN_NUMBERS, moduleWritesPly, wasm as plyWasm } from "@rodeo.build/ply";
@@ -48,7 +49,7 @@ import { Session } from "../../packages/vwx/src/edit.ts";
 import { marionetteNetworks, marionetteNodes, marionetteWires, networksHere, nodesHere, wiresHere } from "../../packages/vwx/src/marionette.ts";
 import { withMadeUpNodes } from "../../packages/vwx/src/vwxMarionette.fixtures.ts";
 import { differ, wasmImports, type WasmSlot } from "@rodeo.build/format";
-import { formatOfFile, formatWarmed, modulesOfFormat, PREPARED, warmFormat, warmFormatsOfTypes } from "./formatWarm.ts";
+import { formatOfFile, formatWarmed, modulesOfFormat, PREPARED, startFormats, warmFormat, warmFormatOf, warmFormatsOfTypes } from "./formatWarm.ts";
 import { prepareModule, preparedModules, usePrepared, withWasm } from "./formatWasm.ts";
 import { FORMAT_WASM } from "./formatWasmUrls.ts";
 
@@ -136,6 +137,12 @@ for (const [name, slot, ops] of slots) {
   const [warm, n1] = callsOf(dxfWasm, 7, () => parseDxf(text));
   check(n1 === 1, "dxf: and in the module once warm");
   check(differ(warm, parseDxfTs(text)) === "" && differ(cold, warm) === "", "dxf: the same drawing either way");
+  // the binary form: the warm-up now reads a binary of its own drawing (operation 150), so a warmed binary file is read in the module
+  // (with a header that names the version: a binary without one is read as R12, with one-byte codes)
+  const binary = binaryDxf(["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "0", "ENDSEC"].join("\n") + "\n" + text);
+  const [binWarm, b1] = callsOf(dxfWasm, 150, () => parseDxf(binary));
+  check(b1 === 1, "dxf: a binary file is read in the module once warm (operation 150)");
+  check(differ(binWarm, parseDxfTs(text)) === "", "dxf: the binary file gives the same drawing as the text");
 }
 {
   const meshes = [{ objectId: "o", layerId: "l", classIndex: 1, triangles: Float32Array.from([0, 0, 0, 1000, 0, 0, 0, 1000, 500]), edges: new Float32Array(), color: "#80c0ff", opacity: 1, texture: -1 }] as never[];
@@ -382,6 +389,17 @@ for (const [name, slot, ops] of slots) {
   check(unknown.length === 0, `prepared: ${extensions.length} extensions each map to a format with modules${unknown.length ? ` (not: ${unknown.join(", ")})` : ""}`);
   check(formatOfFile("a.pln") === "archicad" && formatOfFile("m.rfa") === "revit" && formatOfFile("b.3dm") === "rhino" && formatOfFile("x.city.json") === "cityjson", "prepared: .pln is Archicad, .rfa Revit, .3dm Rhino, .city.json CityJSON");
   check(formatOfFile("a.vwx") === undefined && formatOfFile("a.json") === undefined && formatOfFile("noextension") === undefined, "prepared: .vwx, a bare .json and a name with no extension warm nothing");
+  // the early warm (a file's name known at pick or drop, app.ts openNamed and openDropped) and the start screen's warm-up
+  // share one promise per format: asking again, by name or by a file of the same format, starts no second warm-up
+  const first = warmFormat("dxf");
+  warmFormatOf("drawing.DXF");
+  warmFormatOf("second.dxf");
+  check(warmFormat("dxf") === first && warmFormat("dxf") === first, "early warm: a format's warm-up is one promise however often a file of it is named");
+  const dwgFirst = warmFormat("dwg");
+  warmFormatOf("sample.dwg");
+  check(warmFormat("dwg") === dwgFirst, "early warm: a dwg named at pick or drop shares the start screen's dwg warm-up");
+  // the start screen warms vwx, dwg and dxf when the user has opened nothing yet (no localStorage here: no recent formats)
+  check(startFormats().join(",") === "vwx,dwg,dxf", "start warm: with no recent formats, vwx, dwg and dxf");
 }
 
 console.log(failures ? `${failures} failures` : "all formatWarm checks pass");

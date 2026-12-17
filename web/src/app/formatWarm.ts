@@ -326,6 +326,26 @@ export function warmRecentFormats(): void {
   for (const name of recentFormats()) void warmFormat(name);
 }
 
+/**
+ * The formats the start screen warms at idle (warmStartFormats): the three most recent (noteFormatOpened), or, for a user
+ * with none, vwx, dwg and dxf, the readers of what most files are.
+ */
+export function startFormats(): readonly string[] {
+  const recent = recentFormats();
+  return recent.length > 0 ? recent : ["vwx", "dwg", "dxf"];
+}
+
+/**
+ * Warms startFormats() once the start screen is up and the page idle (never before the first paint): the modules are
+ * compiled and warmed before the user drops or picks a file, so its read runs warm (the cold route only while a warm-up
+ * is still running). warmFormat keeps one promise per format, so a format warmed or being warmed is not warmed again.
+ */
+export function warmStartFormats(): void {
+  void idle().then(() => {
+    for (const name of startFormats()) void (name === "vwx" ? warmVwx() : warmFormat(name));
+  });
+}
+
 // ---- a drawing's reads in vwx.wasm ----------------------------------------------------------------------------------
 //
 // vwx.wasm reads a drawing it holds (the Model's mirror, HeldMirror) faster than the TypeScript warm, but its first call

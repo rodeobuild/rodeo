@@ -50,7 +50,7 @@ import { isUntitledAs, isVectorworksName, keptAs, namedAs, type NamedFile } from
 import { note, reportFailure } from "./reports.ts";
 import { isOutOfMemoryError } from "./rejection.ts";
 import { askPdfOptions, printPdf } from "./exportDialog.ts";
-import { dropDrawingReads, noteFormatOpened, warmDrawingReads, warmFormat, warmRecentFormats } from "./formatWarm.ts";
+import { dropDrawingReads, noteFormatOpened, warmDrawingReads, warmFormat, warmFormatOf, warmRecentFormats } from "./formatWarm.ts";
 import { importDgnFile, importDroppedDwg, importDroppedDxf, importDwgFile, importDxfFile, type ImportOptions, openDwgBytes } from "./dxfImport.ts";
 import { installCrosshair } from "./crosshair.ts";
 import { drawRulers, installRulers } from "./rulers.ts";
@@ -1689,6 +1689,9 @@ export class App {
   private async openNamed(file: Blob, name: string, handle: FileSystemFileHandle | null, source: DocumentSource | null, siblings: readonly File[], inPlace = false): Promise<boolean> {
     const f = file instanceof File ? file : new File([file], name, { type: file.type });
     if (refuseTooSmall(f, name)) return false;
+    // the file's format is known from its name, before any of its bytes are read: its reader warms now (formatWarm.ts),
+    // so the read below runs warm if the warm-up has finished, and the cold route if not
+    warmFormatOf(name);
     noteFormatOpened(name);
     const head = await headOf(f);
     if (looksLikeVectorworks(head) || looksLikeMcd(head) || (/\.(vwx|sta)$/i.test(name) && !pictureKindOf(head))) {
@@ -2071,6 +2074,7 @@ export class App {
    */
   private async openDropped(file: File, handle: Promise<FileSystemFileHandle | null>, all: readonly File[]): Promise<void> {
     const keep = this.keepImported();
+    warmFormatOf(file.name);
     noteFormatOpened(file.name);
     await this.openFile(file, handle, all);
     if (/\.(dwg|dgn|svgz?|plt|hpgl|hpg|hgl|dwfx?)$/i.test(file.name) || (importsIntoDrawing(file.name) && !isWorksheetFile(file.name))) keep(file);

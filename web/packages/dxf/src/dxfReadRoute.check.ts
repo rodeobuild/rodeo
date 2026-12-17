@@ -91,10 +91,13 @@ interface Row {
   warmRouted: boolean;
 }
 const rows: Row[] = [];
+/** files the module handed back on a warm read (no timing row); the gate-0 guard reads them */
+const handedBack: { file: string; bytes: number }[] = [];
 let calls = 0;
 const count = wasm.call;
 wasm.call = (op, input, options) => {
-  if (op === 7) calls++;
+  // a file's bytes alone go to operation 150 (parseDxfWasm); both are the module's read
+  if (op === 7 || op === 150) calls++;
   return count(op, input, options);
 };
 
@@ -132,6 +135,7 @@ async function time(file: string, text: string | Uint8Array): Promise<void> {
   const got = run();
   if (warmRouted && calls === before) {
     console.log(`     ${file}: handed to read.ts by the module (not timed)`);
+    handedBack.push({ file, bytes: typeof text === "string" ? text.length : text.length });
     return;
   }
   const d = differ(norm(got), expected);
@@ -176,6 +180,17 @@ for (const r of rows) {
 }
 if (!rows.some((r) => r.routed)) fail("no file reached the gate: the size route went untested");
 if (!rows.some((r) => !r.routed)) fail("no file was kept below the gate: the gate went untested");
-if (!rows.some((r) => r.warmRouted && !r.routed) || !rows.some((r) => !r.warmRouted)) fail("the warm gate went untested (a file either side of WASM_WARM_MIN_ENTITY_BYTES)");
+if (WASM_WARM_MIN_ENTITY_BYTES > 0) {
+  if (!rows.some((r) => r.warmRouted && !r.routed) || !rows.some((r) => !r.warmRouted)) fail("the warm gate went untested (a file either side of WASM_WARM_MIN_ENTITY_BYTES)");
+} else {
+  // at gate 0 there is no gate to test: instead every warm read of a file under the old warm gate (2 KB, the value before
+  // the gate went to 0) must have gone to the module (operation 7 or 150), and its drawing equals read.ts's (time() FAILs a
+  // difference). A file the module hands back counts as a failure here too.
+  const OLD_WARM_BYTES = 2 * 1024;
+  const under = rows.filter((r) => r.kb * 1024 < OLD_WARM_BYTES);
+  for (const r of under) if (!r.warmRouted) fail(`${r.file}: under the old warm gate (${OLD_WARM_BYTES} bytes), the warm read did not go to the module`);
+  for (const file of handedBack) if (file.bytes < OLD_WARM_BYTES) fail(`${file.file}: under the old warm gate, the module handed the read back to read.ts`);
+  if (under.length + handedBack.filter((f) => f.bytes < OLD_WARM_BYTES).length === 0) fail("no file under the old warm gate: the gate-0 guard went untested");
+}
 console.log(failures ? `${failures} failures` : `all dxfReadRoute checks pass (${rows.length} files timed, ${rows.filter((r) => r.warmRouted).length} routed warmed, ${rows.filter((r) => r.routed).length} cold; the gates are ${WASM_WARM_MIN_ENTITY_BYTES / 1024} KB of ENTITIES warm, ${WASM_MIN_ENTITY_BYTES / 1024} KB cold)`);
 if (failures) process.exit(1);

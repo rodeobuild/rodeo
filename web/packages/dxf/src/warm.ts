@@ -81,3 +81,46 @@ export const WARM_DXF: string = dxf([
   [0, "ENDSEC"],
   [0, "EOF"],
 ]);
+
+/**
+ * The same made-up drawing as AutoCAD Binary DXF bytes: the sentinel, then each group as an int16 code and a value of its
+ * code's type (doubles, int16s, int32s, int64s, bytes, or a NUL-ended string). The reader's binary path (operation 150 on
+ * bytes that start with the sentinel) is otherwise compiled on a binary file's first call: in Node, a 4.6 KB binary DXF's
+ * first call was 0.86 ms against 0.41 once that path had run (scratchpad measurement, 2026-12-17). Made here from WARM_DXF.
+ */
+export function binaryDxf(text: string): Uint8Array {
+  const sentinel = "AutoCAD Binary DXF\r\n\x1a\x00";
+  const lines = text.split("\n");
+  const out: number[] = [];
+  for (let i = 0; i < sentinel.length; i++) out.push(sentinel.charCodeAt(i));
+  const scratch = new DataView(new ArrayBuffer(8));
+  const put = (n: number): void => {
+    for (let i = 0; i < n; i++) out.push(scratch.getUint8(i));
+  };
+  for (let i = 0; i + 1 < lines.length; i += 2) {
+    const code = parseInt(lines[i]!, 10);
+    const value = lines[i + 1]!;
+    scratch.setInt16(0, code, true);
+    put(2);
+    // the same type table as the reader's (rust/src/read.rs: is_double_code and the rest), so the file is typed as it reads
+    if ((code >= 10 && code < 60) || (code >= 110 && code < 150) || (code >= 210 && code < 240) || (code >= 460 && code < 470) || (code >= 1010 && code < 1060)) {
+      scratch.setFloat64(0, parseFloat(value), true);
+      put(8);
+    } else if ((code >= 60 && code < 80) || (code >= 170 && code < 180) || (code >= 270 && code < 290) || (code >= 370 && code < 390) || (code >= 400 && code < 410) || (code >= 1060 && code < 1071)) {
+      scratch.setInt16(0, parseInt(value, 10), true);
+      put(2);
+    } else if ((code >= 90 && code < 100) || (code >= 420 && code < 430) || (code >= 440 && code < 460) || code === 1071) {
+      scratch.setInt32(0, parseInt(value, 10), true);
+      put(4);
+    } else if (code >= 160 && code < 170) {
+      scratch.setBigInt64(0, BigInt(value), true);
+      put(8);
+    } else if (code >= 290 && code < 300) {
+      out.push(value.trim() === "0" ? 0 : 1);
+    } else {
+      for (let k = 0; k < value.length; k++) out.push(value.charCodeAt(k) & 0xff);
+      out.push(0);
+    }
+  }
+  return Uint8Array.from(out);
+}

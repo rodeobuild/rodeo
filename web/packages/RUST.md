@@ -212,6 +212,24 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    gltfExportRoute and plyExportRoute also time a compiled state (warmHere alone) and a warmed one (warmModule,
    markWarm(module, true), warmHere) and allow no tolerance.
 
+   **Early warming (opt-warm-early, 2026-12-17).** A read's module is warmed before its file's bytes arrive, wherever the
+   file's name is known: app.ts's openNamed (File > Open's picker, a drop with no drawing open, Open Recent) and openDropped
+   (a drop on an open drawing) call `warmFormatOf(name)` before the bytes are read, and the File > Import menus warm before
+   their pickers (dxfImport.ts). A drag gives only types, so dragenter warms the recent formats and the types it names (as
+   before). The start screen warms at idle, after the first paint: `warmStartFormats()` (main.ts, after App.start) warms the
+   three most recent formats, or vwx, dwg and dxf for a user with none (startFormats). One promise per format (warmFormat's
+   `warming` map), so a second ask starts no second warm-up (formatWarm.check.ts). A read never waits for a warm-up: a read
+   that comes before it has finished takes the cold route, and the cold gates (dxf's SLOW_BYTES 2 MB, dwg's 2 MiB) decide
+   only then. Measured in Chromium (fresh contexts, a drop of the file, 5 runs each, with the start screen's lead time): a
+   DXF of 92 KB is read by dxf.wasm (one op 7 call) when the drop comes 3 s after the start screen shows, and when it comes
+   at once the warm-up's own calls (ops 150 and 7) run in the read's window and the read goes cold (one run in five read
+   after them and went to the module). The 22 KB DWG stays in the TypeScript either way (warm gate 32 KiB). **Gates at 0 (opt-small-cad, 2026-12-17):** the
+   warm gates for DWG (`DWG_WARM_MIN_BYTES`) and DXF (`WASM_WARM_MIN_ENTITY_BYTES`) are 0, so a warmed module reads every
+   drawing of either format: the route checks prove the Rust wins or is level at every size (dwgReadRoute, dxfReadRoute,
+   with each file routed and the guards in each check). The cold gates (2 MiB, 88 KB) still decide a read that comes before
+   the warm-up. Chromium A/B on interleaved runs (opt-small-cad's `ab-interleave.sh`) could not separate effects under about
+   15 ms at the machine's load; the 6.5 KB DXF's first open is the open point (RUST-COVERAGE.md's parseDxf row).
+
    vwx warms the same way, once a drawing is shown rather than while the user chooses (formatWarm.ts's
    `warmDrawingReads`, called from app.ts's present): its warm-up calls (vwx/src/warm.ts, `warmWith(calls, here, ops)`,
    the ops named since making the calls costs something) read a made-up drawing held under its own id, never the
@@ -430,3 +448,18 @@ each call site of a ported reader (`grep -rn '@rodeo.build/<name>"' web/src`).
 
 Then note the port on the format's ledger page in `docs/formats/` (its Rodeo code and Checks rows) and run
 `node web/scripts/format-ledger.ts write`.
+
+## Warm-up reach (opt-warm-reach, 2026-12-17)
+
+A warmed module's first call pays only for the code its warm-up did not reach. Measured in fresh Node processes
+(`warmreach/probe.mjs`: the file's first call after `wasm.warmHere()`, against the same file's call once its code has
+run, the "self" floor; the difference is the unreached compile, plus memory growth on big files):
+
+- dxf, AC1003/entities.dxf (6.5 KB ASCII): first 0.58 ms, floor 0.53. The warm-up already reaches the ASCII entity path.
+- dxf, a 4.6 KB binary DXF (made from the same public file): first 0.86 ms, floor 0.41. Reached now: the warm-up reads a
+  binary of its own drawing too (`binaryDxf` in dxf/src/warm.ts, operation 150), first 0.45, floor 0.40.
+- dwg, AC1015 sample_2000 (22 KB): first 1.0, floor 0.8 (old warm-up); Arc and Line (174 KB): first 3.2 and 3.4 against
+  1.7 and 1.8. A made-up AutoCAD 2000 drawing of a block, hatch, spline, MText, dimension and more (3.5 KB, the writer's
+  output) did not close the Arc and Line gap, so it was not kept: the remaining cost is not in the entity kinds the DWG
+  writer can make. Our made-up drawings cannot reach the other versions' section code (the writer makes AC1015 only).
+- A warm-up's own cost in Node: about 16 to 19 ms for dwg and dxf (idle time, the editor's warm-up).

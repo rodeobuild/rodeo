@@ -259,8 +259,13 @@ export function parseDwgWasm(
  */
 /** Operation 3 not yet run on the module: the least size of a drawing the module reads. */
 export const DWG_MIN_BYTES = 2 * 1024 * 1024;
-/** Operation 3 run on the module (its code compiled): the least size of a drawing the module reads. */
-export const DWG_WARM_MIN_BYTES = 32 * 1024;
+/**
+ * Operation 3 run on the module (its code compiled): the least size of a drawing the module reads. 0 since 2026-12-17: the
+ * module wins warm at every size (dwgReadRoute.check.ts at 0 passes; the 22 to 26 KB samples and the empty drawing are
+ * level within 0.05 ms, and the pre-R13 ones are below it), so no DWG a warmed module can read stays in TypeScript. Was 32 KiB,
+ * when the smallest drawings lost by about 10 microseconds in the module's fixed costs (RUST-COVERAGE.md's parseDwg row).
+ */
+export const DWG_WARM_MIN_BYTES = 0;
 /** Operation 3 run on the module: the most the xref files may come to, as a share of the drawing's size (before, none). */
 export const XREF_SHARE = 0.5;
 

@@ -8,7 +8,7 @@ import { dxfSpec } from "./info.ts";
 import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfSource, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefDef, type XrefSource } from "./read.ts";
 import { type FlatEntities, entitiesOf } from "./dxfFlat.ts";
 import { rememberXrefFile, xrefFilesOf } from "./xrefFiles.ts";
-import { WARM_DXF } from "./warm.ts";
+import { WARM_DXF, binaryDxf } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
@@ -44,7 +44,7 @@ export const WASM_MIN_ENTITY_BYTES = 88 * 1024;
  * cost (about 0.05 ms) is level with read.ts at best; in Chromium, where read.ts's own first call is compiled as it runs,
  * the warmed module wins from one line (0.21 ms against 1.16), but a second read there is level, so the gate holds.
  */
-export const WASM_WARM_MIN_ENTITY_BYTES = 2 * 1024;
+export const WASM_WARM_MIN_ENTITY_BYTES = 0; // 0 since 2026-12-17 (was 2 KB): dxfReadRoute.check.ts passes at 0 with every warm read routed
 
 // the module's warm-up (WARM_DXF, read as parseDxfWasm reads a file, in both forms a caller passes it: as bytes, which
 // dxf.read hands over, and as text; here, by parseDxfWasm itself, so the TypeScript that makes its entities is compiled
@@ -53,13 +53,17 @@ export const WASM_WARM_MIN_ENTITY_BYTES = 2 * 1024;
 // small file's warmed first read from 0.33 to 0.27 ms (AC1003, median of 7 fresh processes), and the text form then
 // stayed as it was for text.
 const WARM_DXF_BYTES: Uint8Array = new TextEncoder().encode(WARM_DXF);
+// the same drawing as a binary DXF (warm.ts's binaryDxf): the binary reader's path is compiled too (2026-12-17)
+const WARM_DXF_BINARY: Uint8Array = binaryDxf(WARM_DXF);
 wasm.warmWith(
   () => [
     [150, WARM_DXF_BYTES],
+    [150, WARM_DXF_BINARY],
     [7, [WARM_DXF, new Map(), []]],
   ],
   () => {
     void parseDxfWasm(WARM_DXF_BYTES);
+    void parseDxfWasm(WARM_DXF_BINARY);
     void parseDxfWasm(WARM_DXF);
   },
 );
