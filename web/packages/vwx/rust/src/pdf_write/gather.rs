@@ -1262,12 +1262,18 @@ fn export(doc: &Doc, units: &str, opts: &Opts) -> R<Value> {
 /// viewSpec gathers for the page (no class overrides, a ghosted layer's grayed), and the box is the union of the boxes
 /// of the layers that draw. Drawn with no shadows, no shading and no optional content, in Han JP unless the text wants
 /// CN. Null when nothing is drawn; the page's pictures and extra fonts come back as the TypeScript's do.
-fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64, hidden: &[String]) -> R<Value> {
+fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64, hidden: &[String], warm: bool) -> R<Value> {
     let pidx = pdf_index_of(doc, Some(units))?;
     let lists = layer_lists(doc)?;
     let layers = &lists.0;
     let classes = visibility_classes(doc)?;
-    let drawing = drawing_of(doc, &pidx)?.hiding(hidden);
+    // a warm-up draws a sample of the drawing (warm_sample), which reaches the same code at a few objects
+    let sample = if warm { Some(warm_sample(&pidx)?) } else { None };
+    let drawing = match &sample {
+        Some(objects) => drawing_sampled(doc, &pidx, objects)?,
+        None => drawing_of(doc, &pidx)?,
+    }
+    .hiding(hidden);
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 
@@ -1319,8 +1325,9 @@ fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64, hidden:
         .into())
 }
 
-/// Operation 1116: layersPage [heldId, units, layerIds, scale, warmOnly] -> the DrawnPage, or null when nothing is drawn.
-/// With warmOnly, a drawing whose object index is neither built nor patchable is handed to the TypeScript.
+/// Operation 1116: layersPage [heldId, units, layerIds, scale, warmOnly, hidden, warmSample] -> the DrawnPage, or null when
+/// nothing is drawn. With warmOnly, a drawing whose object index is neither built nor patchable is handed to the TypeScript.
+/// With warmSample (the warm-up of the Export EPSF dialog), the page is drawn from a sample of the drawing (warm_sample).
 pub fn layers_page_op(input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or_else(|| handed("the held id is not a number"))?;
     let Some(units) = str_of(input.at(1)).map(|s| s.to_string()) else { return Err(handed("the drawing's units were not given")) };
@@ -1334,11 +1341,12 @@ pub fn layers_page_op(input: &Value) -> R<Value> {
     let scale = input.at(3).as_f64().ok_or_else(|| handed("the scale is not a number"))?;
     let warm_only = matches!(input.at(4), Value::Bool(true));
     let hidden = hidden_of(input.at(5))?;
+    let warm = matches!(input.at(6), Value::Bool(true));
     with_doc(id, |doc| {
         if warm_only && !pdf_index_is_cheap(doc, &units) {
             return Err(handed("the module's object index of the drawing is neither built nor patchable"));
         }
-        layers_page(doc, &units, &layer_ids, scale, &hidden)
+        layers_page(doc, &units, &layer_ids, scale, &hidden, warm)
     })
 }
 
