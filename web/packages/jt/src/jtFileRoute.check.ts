@@ -1,9 +1,10 @@
 // Times readJtFile with the file read in read.ts and routed to jt.wasm (operation 4, the flat reading, made into the
 // JtFile by jtFileFlat.ts; the gate is jtFileRoute.ts's jtFileRouted), on every public JT sample and on made-up files of
 // every compression either side of the gate (jtMadeUp.check.ts). The routed call is timed two ways:
-// - unwarmed: a fresh process's first call with the module handed over (never warmed: nothing in the editor calls
-//   readJtFile, so nothing warms it), where an input the gate routes must win (RUST.md rule 6: warm, and the first call
+// - unwarmed: a fresh process's first call with the module handed over (not warmed), where an input the gate routes must win (RUST.md rule 6: warm, and the first call
 //   against read.ts's, within 5% where the module's warm win is 20% or more);
+// - warm (index.ts routes every file once operation 4 has run: its warm-up, warm.ts, or a file read before): every
+//   input must win warm, with the same answer;
 // - reused: this process's first call on a fresh instance of a module compiled and run before (as the slot renews one),
 //   from a collected heap, the best of FIRSTS; what the gate routes must win so (or take the tolerance above).
 // It also FAILs when a routed answer differs from read.ts's, and when no input lies either side of the gate.
@@ -23,7 +24,9 @@ import { differ } from "@rodeo.build/format";
 import { jtFileRouted, MODULE_MIN_BYTES, MODULE_MIN_XZ_BYTES, MODULE_MIN_ZLIB_BYTES, readJtFile } from "./index.ts";
 import { packedBytes } from "./jtFileRoute.ts";
 import { madeUpJt, type MadeUp } from "./jtMadeUp.check.ts";
+import { jtFileOfFlat, type JtFileFlat } from "./jtFileFlat.ts";
 import { readJtFile as readJtFileTs } from "./read.ts";
+import { WARM_JT_XZ, WARM_JT_ZLIB } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 
 const ROOT = process.env.JT_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/jt");
@@ -158,6 +161,11 @@ for (const [input, bytes] of inputs) {
   }
   await wasm.use(MODULE);
   const mod = warm(() => readJtFile(bytes));
+  if (!wasm.warm(4)) fail(`${input}: operation 4 is not warm after it ran`);
+  {
+    const d = differ(readJtFile(bytes), expected);
+    if (d) fail(`${input}: the warm routed answer differs from read.ts's (${d})`);
+  }
   await wasm.use(null);
   const ts = warm(() => readJtFileTs(bytes));
   const packed = packedBytes(bytes);
@@ -171,8 +179,8 @@ console.log("| input | KB (zlib / XZ) | read.ts first / warm (ms) | routed first
 console.log("|---|---|---|---|---|---|");
 for (const r of rows) console.log(`| ${r.input} | ${r.kb.toFixed(1)} (${r.zlibKb.toFixed(1)} / ${r.xzKb.toFixed(1)}) | ${f(r.tsFirst)} / ${f(r.ts)} | ${f(r.unwarmedFirst)} / ${f(r.reusedFirst)} | ${f(r.mod)} | ${r.routed ? "module" : "read.ts"} |`);
 for (const r of rows) {
+  if (r.mod > r.ts) fail(`${r.input}: routed once warm, but the module takes ${f(r.mod)} ms warm against read.ts's ${f(r.ts)}`);
   if (!r.routed) continue;
-  if (r.mod > r.ts) fail(`${r.input}: routed, but the module takes ${f(r.mod)} ms warm against read.ts's ${f(r.ts)}`);
   const slack = r.mod <= 0.8 * r.ts ? 1.05 : 1;
   for (const [how, ms] of [["unwarmed", r.unwarmedFirst], ["reused", r.reusedFirst]] as const) {
     if (ms > r.tsFirst * slack) fail(`${r.input}: routed, but the module's ${how} first call takes ${f(ms)} ms against read.ts's ${f(r.tsFirst)}`);
@@ -180,5 +188,11 @@ for (const r of rows) {
   }
 }
 if (!rows.some((r) => r.routed) || !rows.some((r) => !r.routed)) fail("the gate went untested (an input either side of it)");
+// the warm-up's files (warm.ts): read the same by the module and by read.ts
+await wasm.use(MODULE);
+for (const [name, b] of [["XZ", WARM_JT_XZ], ["zlib", WARM_JT_ZLIB]] as const) {
+  const d = differ(jtFileOfFlat(b, wasm.strict(4, [b]) as JtFileFlat), readJtFileTs(b));
+  if (d) fail(`the ${name} warm-up file: the module's answer differs from read.ts's (${d})`);
+}
 console.log(failures ? `${failures} failures` : `all jtFileRoute checks pass (${rows.length} inputs timed, ${rows.filter((r) => r.routed).length} routed)`);
 if (failures) process.exit(1);

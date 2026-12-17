@@ -1,5 +1,7 @@
-// Which JT files readJtFile sends to jt.wasm (operation 4). Nothing warms jt.wasm (the editor reads JT through parseJt,
-// and never calls readJtFile), so the gate is set from fresh starts on both sides (jtFileRoute.check.ts): the module's
+// Which JT files readJtFile sends to jt.wasm (operation 4) on a first call: once operation 4 has run (index.ts's warm-up,
+// or a file read before) every file goes (wasm.warm(4); warm, the module wins on every file, 1.8 to 4.4 times as fast
+// in plain node on 2026-12-17: the public samples 1.8 to 3.6, made-up files of half a kilobyte 1.9 to 2.5). This gate
+// is set from fresh starts on both sides (jtFileRoute.check.ts): the module's
 // first call costs about 2.3 ms before any work (V8 compiling the functions it reaches), which read.ts spends only on a
 // file with packed segments to inflate or decode, where the module's inflate and LZMA2 are 2 to 3 times as fast. So a file
 // goes to the module when its packed segments, as its table of contents and their headers say, are large enough, or
@@ -13,7 +15,7 @@
  * 23 KB won by 4% (3.22 against 3.36), 57 KB by 15% (4.35 against 5.13); the floor is 20,000 (was 10,000). XZ at 6.2 KB
  * was level (2.83 against 2.79) and 14 KB won by 12% (3.60 against 4.10), so MODULE_MIN_XZ_BYTES stays. Warm (op 4 run
  * already: the module wins at 8 KB of every compression, zlib 0.094 against 0.14 ms, plain 0.025 against 0.045, XZ 0.25
- * against 0.55), but nothing in the editor calls op 4 (parseJt is op 0, always routed), so no warm-up is added for it.
+ * against 0.55); since 2026-12-17 index.ts routes every file once op 4 has run, and warms it (warm.ts).
  */
 export const MODULE_MIN_ZLIB_BYTES = 20_000;
 /** Bytes of XZ (LZMA2) segments from which it wins: read.ts's LZMA2 is slower than its inflate. */
