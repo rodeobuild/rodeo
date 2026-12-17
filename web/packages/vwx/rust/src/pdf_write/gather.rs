@@ -37,7 +37,7 @@ use crate::markers::{marker_paths, MarkerPath};
 use crate::model_doc::{with_doc, Doc};
 use crate::model_gather;
 use crate::model_index::{index_is_cheap, index_of};
-use crate::model_plan::{map_shape, with_containers};
+use crate::model_plan::{map_shape_typed, with_containers};
 use crate::model_resources_list::hatch_value;
 use crate::model_viewports::{view_value, Boxes, Views};
 use crate::plan_lines::placed_plan_lines;
@@ -543,15 +543,15 @@ fn hole_parts(drawing: &Drawing, obj: Rec, listed: &Listed, m: Option<&Affine>) 
                 if drawing.is_hidden(h)? {
                     continue;
                 }
-                let shape = h.v.get("shape");
-                    if !is_hole_shape(shape) {
+                    if !is_hole_shape(h.v.get("shape")) {
                         continue;
                     }
-                    let placed = match m {
-                        Some(m) => map_shape(shape, m)?,
-                        None => shape.clone(),
+                    let Some(own) = h.p.shape.as_ref() else { return Err(handed("a hole the index gives no shape")) };
+                    let mut placed = match m {
+                        Some(m) => map_shape_typed(own, m)?,
+                        None => own.clone(),
                     };
-                if let Some(g @ Geom::Path { .. }) = geometry_of(&mut Shape::from_value(&placed))? {
+                if let Some(g @ Geom::Path { .. }) = geometry_of(&mut placed)? {
                     holes.push(g);
                 }
             }
@@ -678,16 +678,11 @@ fn item_of(
     page: f64,
     numbers: &mut Numbers,
 ) -> R<Option<(Item, BBox)>> {
-    let raw = obj.v.get("shape");
-    let placed;
-    let shape_value = match m {
-        Some(m) => {
-            placed = map_shape(raw, m)?;
-            &placed
-        }
-        None => raw,
+    let Some(base) = obj.p.shape.as_ref() else { return Err(handed("a drawn object the index gives no shape")) };
+    let mut shape = match m {
+        Some(m) => map_shape_typed(base, m)?,
+        None => base.clone(),
     };
-    let mut shape = Shape::from_value(shape_value);
     // write.ts skips an object with no geometry or no bounds: the bounds first, while the shape is whole
     let clip_box = crop.as_ref().map(|c| c.b);
     let Some(bx) = shown_bounds(&shape, clip_box) else { return Ok(None) };

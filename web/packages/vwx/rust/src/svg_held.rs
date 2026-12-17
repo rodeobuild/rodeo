@@ -24,12 +24,12 @@ use crate::affine::compose_affine;
 use crate::model_doc::{with_doc, Doc};
 use crate::model_gather;
 use crate::model_index::{index_is_cheap, index_of};
-use crate::model_plan::{map_shape, with_containers};
+use crate::model_plan::{map_shape_typed, with_containers};
 use crate::model_resources_list::hatch_value;
 use crate::model_viewports::{view_value, Boxes, Views};
 use crate::pdf_write::gather::{class_list, entries, handed, in_classes, is_hole_shape, is_nullish, map_fill, num, pdf_index_of, shadow_of, str_of, ClassVis, Drawing, Listed, Numbers, Rec};
-use crate::svg_write::{self, clip_of, fields_of, opt_str, present, pts_of, Attrs, Clip, Entry, Gathered, GatheredLayer, Hatch, NumMap, Stop, Style};
-use crate::types::{opt_num, truthy, Affine, DropShadow, FillMapping, LineMarkers, Pt, Shape};
+use crate::svg_write::{self, clip_of, fields_of, opt_str, present, Attrs, Clip, Entry, Gathered, GatheredLayer, Hatch, NumMap, Stop, Style};
+use crate::types::{opt_num, truthy, Affine, DropShadow, FillMapping, LineMarkers, Pt};
 
 type R<T> = Result<T, String>;
 
@@ -158,13 +158,14 @@ fn placed_holes(drawing: &Drawing, f: &Fields, listed: &Listed, m: Option<&Affin
     let Some(id) = str_of(f.id) else { return Ok(out) };
     let Some(kids) = drawing.kids(listed, id) else { return Ok(out) };
     for k in kids {
-        let shape = listed.rec(k).v.get("shape");
-        if !is_hole_shape(shape) {
+        let hole = listed.rec(k);
+        if !is_hole_shape(hole.v.get("shape")) {
             continue;
         }
+        let Some(own) = hole.p.shape.as_ref() else { return Err(handed("a hole the index gives no shape")) };
         match m {
-            Some(m) => out.push(pts_of(map_shape(shape, m)?.get("points"))),
-            None => out.push(pts_of(shape.get("points"))),
+            Some(m) => out.push(map_shape_typed(own, m)?.points.unwrap_or_default()),
+            None => out.push(own.points.clone().unwrap_or_default()),
         }
     }
     Ok(out)
@@ -186,10 +187,10 @@ fn entry_of(
     fade: bool,
     collected: &mut Collected,
 ) -> R<Entry> {
-    let raw = f.shape;
+    let Some(own) = obj.p.shape.as_ref() else { return Err(handed("a drawn object the index gives no shape")) };
     let shape = match m {
-        Some(m) => Shape::from_value(&map_shape(raw, m)?),
-        None => Shape::from_value(raw),
+        Some(m) => map_shape_typed(own, m)?,
+        None => own.clone(),
     };
     let fill_map = present(f.fill_map).map(FillMapping::from_value);
     // a viewport's hatch lines take the mapping placed on the sheet
@@ -356,7 +357,7 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
                     }
                     if doomed {
                         // entry_of's only steps that can fail, in its order: the shape placed, then its holes
-                        map_shape(f.shape, &m)?;
+                        map_shape_typed(obj.p.shape.as_ref().ok_or_else(|| handed("a drawn object the index gives no shape"))?, &m)?;
                         placed_holes(&drawing, &f, listed, Some(&m))?;
                         continue;
                     }
