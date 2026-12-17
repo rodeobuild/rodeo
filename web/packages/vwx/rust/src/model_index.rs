@@ -32,7 +32,7 @@ thread_local! {
 }
 
 /// `f`, a walk of a layer's objects, with draws_plan's answers kept for it (and the walk it is inside of kept apart).
-fn walking<T>(f: impl FnOnce() -> T) -> T {
+pub(crate) fn walking<T>(f: impl FnOnce() -> T) -> T {
     let outer = DRAWN.with(|d| d.borrow_mut().replace(Vec::new()));
     let out = f();
     DRAWN.with(|d| *d.borrow_mut() = outer);
@@ -40,7 +40,7 @@ fn walking<T>(f: impl FnOnce() -> T) -> T {
 }
 
 /// mesh_shows_in_plan for mesh `c`, with draws_plan's answers kept for the walk under way, if any.
-fn mesh_shows_in_plan(t: &Tree, c: usize) -> R<bool> {
+pub(crate) fn mesh_shows_in_plan(t: &Tree, c: usize) -> R<bool> {
     DRAWN.with(|d| match &mut *d.borrow_mut() {
         Some(drawn) => {
             if drawn.is_empty() {
@@ -147,7 +147,7 @@ fn hold_by(info: &mut Obj, held: &Held) {
 }
 
 /// The record's class index (Rec.classIndex).
-fn class_index(d: &[u8]) -> u32 {
+pub(crate) fn class_index(d: &[u8]) -> u32 {
     u32::from_le_bytes([d[CLASS_AT], d[CLASS_AT + 1], d[CLASS_AT + 2], d[CLASS_AT + 3]])
 }
 
@@ -171,7 +171,7 @@ fn kind_of_shape(shape: &Value) -> Option<&str> {
 }
 
 /// A clip as the crop gives it: the box, or the outline's box and its outline.
-fn crop_value(c: S::Crop) -> Value {
+pub(crate) fn crop_value(c: S::Crop) -> Value {
     match c {
         S::Crop::Box(b) => b.to_value(),
         S::Crop::Outline { x0, y0, x1, y1, outline } => Obj::new()
@@ -271,7 +271,7 @@ pub fn info_of(doc: &Doc<'_, '_>, c: usize, id: &str, layer_id: &str, parent_id:
 
 /// The children the visitor walks in `parent`: its object children, in the order the viewport gives them when it is a
 /// viewport (viewportDrawOrder).
-fn kids_of(t: &Tree, parent: usize) -> Vec<usize> {
+pub(crate) fn kids_of(t: &Tree, parent: usize) -> Vec<usize> {
     let kids = T::object_children(t, parent);
     if t.ty(parent) != VIEWPORT {
         return kids;
@@ -569,7 +569,7 @@ struct Frame {
 }
 
 /// A hand-over marker: the object the module leaves to the TypeScript, in its place.
-fn marker(id: String, ty: u32) -> Value {
+pub(crate) fn marker(id: String, ty: u32) -> Value {
     Obj::new().set("id", id).set("type", ty as f64).set("handOver", true).into()
 }
 
