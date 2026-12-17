@@ -260,6 +260,15 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    objects of 12 distinct keys each: 12.1 to 9.9 µs per encode (-18%); the same 11 objects of one shape: 3.42 to 3.12 µs
    (-9%); one object of 129 keys: 5.15 to 5.19 µs (level). The first header of an encode is a lookup per key in a table
    that persists across encodes: a table cleared per encode (the base's) was measured no faster on distinct shapes.
+   Typed arrays (2026-12-17, branch `opt-glue-objects`): `putView` finds a view's code without a closure (a Uint8Array
+   first) and copies a Uint8Array as it is, byte by byte up to 32 bytes, with no byte view made for it. Node, median of
+   41 encodes, base against branch: 100,000 objects {typeId, kind, 40 to 89 bytes} 15.6 to 13.3 ms, 25,000 Float64Arrays
+   of three 2.4 to 1.85; number lists, strings and objects of numbers level. Not kept: a cache of strings already
+   written in the encode (repeated type ids copied from where they were written): 15.6 to 9 ms on those objects, but
+   10% slower on unique strings of 20 to 40 units, whatever its gate. Where the losing ports' time goes, measured
+   then: censusJt's TypeScript walks 120,000 elements in about 1.3 ms, less than encoding their 36-unit type ids alone,
+   so no crossing of the JtFile can win; gdtf's loss was its Rust (format!, replace, a String per number: about a
+   quarter of the call in dlmalloc), fixed in write.rs, not in the glue.
    On rvt op 70's input for the 112 KB family (Node, answer 299 bytes): a 44 µs call is 19 µs encoding the input, 4 µs
    decoding the answer, and about 21 µs for the crossing and the Rust. The family stays unrouted. In Chromium (standalone
    page, warm-up first) the family's module call is 0.045 ms against the TypeScript's 0.010 ms, and omar-studio-34's
