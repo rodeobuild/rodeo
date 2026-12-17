@@ -123,17 +123,12 @@ fn top_frame() -> TFrame {
     }
 }
 
-fn nullish(v: &Value) -> bool {
-    matches!(v, Value::Undefined | Value::Null)
-}
-
 /// The PDF export's typed index as the Doc keeps it (gather.rs's pdf_index_of): the index, each layer's records (what a patch
 /// after an edit reads: model_index's LayerRuns), the units it was made in, and whether it was patched rather than built.
 pub struct PdfBuilt {
     pub(crate) units: Option<String>,
     pub(crate) index: Rc<PdfIndex>,
     pub(crate) layers: Vec<LayerRuns>,
-    pub(crate) patched: bool,
 }
 
 /// The drawing's typed index built whole, with each layer's records and the deferred objects it left (none when it can be
@@ -148,7 +143,7 @@ pub fn pdf_built(doc: &Doc<'_, '_>, units: Option<&str>) -> (PdfBuilt, Deferred)
         layers.push(info);
     }
     let index = PdfIndex { strs: st.strs, layers: lists };
-    (PdfBuilt { units: units.map(str::to_string), index: Rc::new(index), layers, patched: false }, st.deferred)
+    (PdfBuilt { units: units.map(str::to_string), index: Rc::new(index), layers }, st.deferred)
 }
 
 /// objects_of_layer's list for the layer record `layer`, with its runs (model_index's LayerRuns: where each object starts
@@ -235,7 +230,7 @@ pub(crate) fn patch_pdf(doc: &Doc<'_, '_>, kept: Kept<PdfBuilt>, units: Option<&
     if !st.deferred.exact.is_empty() || !st.deferred.prefix.is_empty() {
         return None;
     }
-    Some(PdfBuilt { units: units.map(str::to_string), index: Rc::new(PdfIndex { strs: st.strs, layers: lists }), layers: out_layers, patched: true })
+    Some(PdfBuilt { units: units.map(str::to_string), index: Rc::new(PdfIndex { strs: st.strs, layers: lists }), layers: out_layers })
 }
 
 /// model_index.rs's patch_layer for the PDF index: layer `p` (record `l`) after an edit to the records [s, ea) inside it,

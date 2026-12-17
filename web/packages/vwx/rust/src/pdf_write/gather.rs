@@ -42,7 +42,7 @@ use crate::model_viewports::{view_value, Boxes, Views};
 use crate::plan_lines::placed_plan_lines;
 use crate::text_fill::{text_fill_corners, text_is_filled};
 use crate::text_lines::text_baselines;
-use crate::types::{truthy, Affine, BBox, DropShadow, FillMapping, LineMarkers, Pt, Shape};
+use crate::types::{truthy, Affine, BBox, FillMapping, LineMarkers, Pt, Shape};
 
 type R<T> = Result<T, String>;
 

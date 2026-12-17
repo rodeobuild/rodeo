@@ -5,7 +5,6 @@
 pub mod gather;
 pub mod pdf_build;
 pub mod pdf_index;
-pub mod pdf_parity;
 pub mod pdf_text;
 pub mod pdf_text_data;
 pub mod pdf_text_gb;
