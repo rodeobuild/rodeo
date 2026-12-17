@@ -754,6 +754,11 @@ const SYMBOL_DEFS_ASCII_OP = 1126;
 const SYMBOL_DEFS_OP = 1127;
 /** held_reads.rs: lights3d (1128), the plain lights of a drawing with no plug-in light or lighting device holding one. */
 const LIGHTS3D_OP = 1128;
+/**
+ * held_reads.rs: worksheetRows (1129) of a worksheet, read from the held records. (Its worksheetContents, 1130, is checked
+ * and not routed: the answer's object per cell costs more to cross than readWorksheetContents takes here.)
+ */
+const WORKSHEET_ROWS_OP = 1129;
 /** The records from which textureUses, stories and lights3d are read on the module's copy. Below it (the sample Entertainment
  * Modeling, 75 records, and BeamAngles, 87) the call's own cost is more than the TypeScript walk: textureUses 1.15 µs
  * against 0.96 µs warm... measured on the held copy 2026-12-15 (RUST-COVERAGE.md). A drawing's first read is the TypeScript's there. */
@@ -1770,6 +1775,17 @@ export class Model implements VwxDocument {
    * call). resources is routed only when the name table is printable ASCII (its own note). The tree itself costs 0.9 / 2.2 /
    * 7.8 ms, which the editor's warm-up pays in an idle moment.
    */
+  /**
+   * A worksheet read (held_reads.rs's 1129) on the module's copy, when it is built from the records as they are now
+   * (no edit since its last build); null to read it here. The record's index goes too, where it is the record's place in
+   * the list (the module checks the record there is that worksheet, else finds it by name).
+   */
+  private heldInStep(op: number, index: number, rec: Rec): unknown {
+    if (this.builtFrom !== this.dataList) return null;
+    const at = this.recList.get(rec.index) === rec ? rec.index : -1;
+    return this.heldFirst(op, (id) => [id, index, this.meta.units, at]);
+  }
+
   private heldFirst(op: number, args: (id: number) => unknown[], options?: { oneBuffer?: boolean }): unknown {
     const held = this.mirror;
     if (!held || !held.built) return null;
@@ -2811,6 +2827,11 @@ export class Model implements VwxDocument {
 
   worksheetRows(index: number): string[][] | null {
     const rec = this.worksheets.get(index);
+    if (!rec) return null;
+    // a worksheet with a database row reads here: its first call in the module (its blocks' paths, which the warm-up's
+    // sheet doesn't hold: a database row there would cost the warm-up a 13 ms step) loses by about 0.14 ms
+    const held = rec.children.some((c) => c.type === DATABASE_BLOCK) ? null : (this.heldInStep(WORKSHEET_ROWS_OP, index, rec) as string[][] | null);
+    if (held) return held;
     const grid = rec && readWorksheet(rec, this.names, this.meta.units);
     if (!grid) return null;
     const rows = grid.rowHeights.map(() => grid.colWidths.map(() => ""));

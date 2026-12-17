@@ -46,6 +46,8 @@ const SYMBOL_DEFS_ASCII = 1126;
 const SYMBOL_DEFS = 1127;
 /** held_reads.rs: lights3d (1128), given no plug-in light names. */
 const LIGHTS3D = 1128;
+/** held_reads.rs: worksheetRows (1129) of the made-up drawing's worksheet. */
+const WORKSHEET_ROWS = 1129;
 /** mesh_plan_flat.rs: meshPlanLines on flat input (meshPlanLines.ts). */
 const MESH_PLAN_LINES = 1118;
 /** params_batch.rs's writeValues for a batch (1120), run on one made-up real field of a record (params.ts's writeValuesBatch). */
@@ -64,7 +66,7 @@ function writeBatchWarm(): unknown[] {
 }
 
 /** The ops the warm-up calls run, in order (held_doc's open and close around the reads). */
-export const WARM_OPS: readonly number[] = [OPEN_RECORDS, VIEWPORT_IDS, NODES, NODE_AT, WIRES, NETWORKS, INDEX_COUNTS, OBJECTS, VIEWPORTS, VIEWPORT_STYLES, RESOURCES, RESOURCES_IN_RECORD_ORDER, FORMAT_DEF, LINE_TYPES, TEXTURE_USES, STORIES, SYMBOL_DEFS_ASCII, SYMBOL_DEFS, LIGHTS3D, PLAIN_CALL_OP, CLOSE, MESH_PLAN_LINES, WRITE_BATCH];
+export const WARM_OPS: readonly number[] = [OPEN_RECORDS, VIEWPORT_IDS, NODES, NODE_AT, WIRES, NETWORKS, INDEX_COUNTS, OBJECTS, VIEWPORTS, VIEWPORT_STYLES, RESOURCES, RESOURCES_IN_RECORD_ORDER, FORMAT_DEF, LINE_TYPES, TEXTURE_USES, STORIES, SYMBOL_DEFS_ASCII, SYMBOL_DEFS, LIGHTS3D, WORKSHEET_ROWS, PLAIN_CALL_OP, CLOSE, MESH_PLAN_LINES, WRITE_BATCH];
 
 /** mesh_plan_flat.rs's meshPlanLines (1118), run on one made-up triangle (meshPlanLines.ts's imports call it per mesh). */
 function meshPlanWarm(): [Uint8Array, Uint32Array, Uint32Array, null, number] {
@@ -79,13 +81,17 @@ function meshPlanWarm(): [Uint8Array, Uint32Array, Uint32Array, null, number] {
   return [d, Uint32Array.of(1, 2, 3), Uint32Array.of(3), null, Math.cos((20 * Math.PI) / 180)];
 }
 
-/** The made-up drawing: its Model, its design layer's and sheet's ids, and a node's id. */
+/** The made-up drawing: its Model, its design layer's and sheet's ids, a node's id and its worksheet's name index. */
 export interface WarmDrawing {
   readonly model: Model;
   readonly layer: string;
   readonly sheet: string;
   readonly node: string;
+  readonly worksheet: number;
 }
+
+/** WARM_SHEET_ROWS rows of made-up schedule lines, so the readers' paths for a sheet of some size have run. */
+const WARM_SHEET_ROWS = 24;
 
 /** A node's port arcs sit on its edges, at x 0 (inputs) and NODE_WIDTH (outputs), 10 units apart. */
 const NODE_WIDTH = 60;
@@ -139,7 +145,21 @@ export function* makeWarmDrawing(): Generator<void, WarmDrawing> {
   const sheet = s.createLayer("Sheet", "sheet");
   yield;
   s.createViewport(sheet, { scale: 50, box: { x0: 10, y0: 10, x1: 200, y1: 150 }, at: { x: 100, y: 0 }, layers: [{ id: layer, visibility: "visible" }], classes: [] });
-  made = { model: s.doc as Model, layer, sheet, node: a };
+  yield;
+  // a worksheet: a bold centred header, texts, dimension and area numbers, a database row, a merged total, non-ASCII text
+  const worksheet = s.createWorksheet({
+    name: "Warm Schedule",
+    widths: [60, 140, 70, 70],
+    rowHeight: 16,
+    rows: [
+      [{ value: "Mark", bold: true, align: "center" }, { value: "Description", bold: true }, { value: "Width", align: "right" }, { value: "Area" }],
+      ...Array.from({ length: WARM_SHEET_ROWS }, (_, i) => [{ value: `D${i + 1}` }, { value: i % 5 === 0 ? "Oak, waxed – café" : `Door ${i}` }, { value: 810 + 10 * i, format: 5, accuracy: 0 }, { value: 1.5 + i / 8, format: 11, accuracy: 2 }]),
+      [null, null, null, null],
+      [{ value: "Total" }, null, { value: 3, align: "right" as const }, { value: 42.25, format: 11, accuracy: 2 }],
+    ],
+    merges: [{ from: { row: WARM_SHEET_ROWS + 2, col: 0 }, to: { row: WARM_SHEET_ROWS + 2, col: 1 } }],
+  });
+  made = { model: s.doc as Model, layer, sheet, node: a, worksheet };
   return made;
 }
 
@@ -184,6 +204,7 @@ export function warmCalls(d: WarmDrawing = warmDrawing()): [number, unknown][] {
     [SYMBOL_DEFS_ASCII, [WARM_ID]],
     [SYMBOL_DEFS, [WARM_ID]],
     [LIGHTS3D, [WARM_ID, []]],
+    [WORKSHEET_ROWS, [WARM_ID, d.worksheet, "mm", d.model.worksheets.get(d.worksheet)?.index ?? -1]],
     // a plain import's parts made in one call (meshPlace.ts's plainMeshRecordsCall): one triangle, zeroed shell
     [PLAIN_CALL_OP, plainCallInput({ head: new Uint8Array(0xd4), face: new Uint8Array(0xce), term: new Uint8Array(0x30) }, [{ cls: 3, like: new Uint8Array(0xd4), xyz: Float64Array.of(0, 0, 0, 10, 0, 0, 0, 10, 0), starts: Uint32Array.of(0, 9) }], 0)],
     [CLOSE, [WARM_ID]],
@@ -204,6 +225,7 @@ export function warmHere(d: WarmDrawing = warmDrawing()): void {
   try {
     held.build();
     model.viewportIds(d.sheet);
+    model.worksheetRows(d.worksheet);
     const nodes = marionetteInModule.nodes(model, held);
     if (!nodes?.length) return;
     marionetteInModule.nodeAt(model, held, d.node);
