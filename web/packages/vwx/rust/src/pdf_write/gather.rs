@@ -714,13 +714,13 @@ fn item_of(
         grayed,
         layer: layer.to_string(),
         clip: crop.clone(),
-        style: style.map(style_of),
-        shadow: shadow_of(obj, listed, numbers),
-        markers,
+        style: style.map(|s| Box::new(style_of(s))),
+        shadow: shadow_of(obj, listed, numbers).map(Box::new),
+        markers: markers.map(Box::new),
         hole,
         holes,
         text_fill,
-        fill_map,
+        fill_map: fill_map.map(Box::new),
         scales: Some(scales),
     };
     Ok(Some((item, bx)))
@@ -729,10 +729,13 @@ fn item_of(
 /// collect(doc, layer, classes, includeHidden): a layer's items, design-layer viewports' drawings first, and the
 /// union of their bounds.
 fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, classes: &FxHashMap<u64, String>, include_hidden: bool, numbers: &mut Numbers) -> R<(Vec<Item>, Option<BBox>)> {
-    let mut items: Vec<Item> = Vec::new();
-    let mut boxes: Vec<BBox> = Vec::new();
     let per_inch = MM_PER_INCH * paper_scale(layer);
     let layer_id = str_of(layer.get("id")).unwrap_or("").to_string();
+    // reserved for the layer's own objects, one item at most each (a viewport's items past them grow the list): the list is not
+    // doubled as it grows, and each doubling is new memory the first export touches
+    let own = drawing.listed(&layer_id).map_or(0, |l| l.objects.len());
+    let mut items: Vec<Item> = Vec::with_capacity(own);
+    let mut boxes: Vec<BBox> = Vec::with_capacity(own);
     let vis_of = |k: f64| class_vis(classes, k).map(|s| s.to_string());
 
     for vp in views.viewports(&layer_id, &Boxes::Index(units.to_string()))?.iter().map(view_value) {

@@ -103,13 +103,15 @@ pub struct Item {
     pub grayed: bool,
     pub layer: String,
     pub clip: Option<Clip>,
-    pub style: Option<Style>,
-    pub markers: Option<Vec<Marker>>,
-    pub shadow: Option<DropShadowRef>,
+    // boxed: most items have none of these, and an Item is moved and kept for every object of a drawing (2026-12-17: about
+    // 540 bytes an item inline, 360 with these four boxed; the 200,000-object export's first call grew the memory by 110 MB)
+    pub style: Option<Box<Style>>,
+    pub markers: Option<Box<Vec<Marker>>>,
+    pub shadow: Option<Box<DropShadowRef>>,
     pub hole: bool,
     pub holes: Option<Vec<Geom>>,
     pub text_fill: Option<Vec<Pt>>,
-    pub fill_map: Option<FillMapping>,
+    pub fill_map: Option<Box<FillMapping>>,
     pub scales: Option<(f64, f64)>,
 }
 
@@ -754,10 +756,10 @@ fn text_into(l: &mut Lines, g: &Geom, f: &Frame, ctx: &mut Ctx, counted: bool) -
 
 /// shadowOps(items, i, perInch, f, ctx): the drop shadow the run of items from i that share its shadow casts, once.
 fn shadow_ops(items: &[Item], i: usize, per_inch: f64, f: &Frame, ctx: &mut Ctx) -> Res<String> {
-    let s = items[i].shadow.expect("a shadow item");
+    let s = items[i].shadow.as_deref().copied().expect("a shadow item");
     let mut run: Vec<&Item> = Vec::new();
     let mut j = i;
-    while j < items.len() && items[j].shadow.map(|x| x.r) == Some(s.r) && items[j].layer == items[i].layer {
+    while j < items.len() && items[j].shadow.as_deref().map(|x| x.r) == Some(s.r) && items[j].layer == items[i].layer {
         run.push(&items[j]);
         j += 1;
     }
@@ -980,7 +982,7 @@ fn hatch_ops(item: &Item, g: &Geom, ctx: &mut Ctx, f: &Frame, alpha: f64) -> Res
     let k = if hatch.page { page_scale } else { pattern_scale };
     let rings: Vec<Vec<Pt>> = std::iter::once(ring_of(g)).chain(item.holes.iter().flatten().map(ring_of)).collect();
     let refs: Vec<&[Pt]> = rings.iter().map(|r| r.as_slice()).collect();
-    let families = hatch_strokes(&hatch.fill, item.fill_map.as_ref(), &refs, k, MAX_HATCH_SEGMENTS);
+    let families = hatch_strokes(&hatch.fill, item.fill_map.as_deref(), &refs, k, MAX_HATCH_SEGMENTS);
     if families.is_empty() {
         return Ok(Lines::new());
     }
@@ -1098,7 +1100,7 @@ fn stitched(stops: &[(f64, String)]) -> Res<String> {
 /// the gradient has no stops or no length, and the flat colour is used.
 fn gradient_ops(item: &Item, g: &Geom, ctx: &mut Ctx, f: &Frame, alpha: f64, index: f64) -> Res<Option<Lines>> {
     let stops = ctx.gradients.get(&key(index)).cloned();
-    let map = item.fill_map;
+    let map = item.fill_map.as_deref().copied();
     let (Some(stops), Some(map)) = (stops, map) else {
         return Ok(None);
     };
@@ -1397,7 +1399,9 @@ fn draw_item_into(l: &mut Lines, item: &Item, f: &Frame, ctx: &mut Ctx) -> Res<(
 fn draw_items(items: &[Item], per_inch: f64, f: &Frame, ctx: &mut Ctx) -> Res<String> {
     // every item's operators in one buffer, each item's range kept: the TypeScript's list of strings without a string
     // for each item
-    let mut buf = Lines::new();
+    // about 48 bytes of operators an item (2026-12-17: the drawing's content of 100,000 objects is 3 to 4 MB): reserved, so the
+    // buffer is not doubled into new memory as it grows (the first export touches that memory; a reserve untouched costs nothing)
+    let mut buf = Lines { s: String::with_capacity(items.len() * 48), n: 0 };
     let mut parts: Vec<(usize, usize)> = Vec::with_capacity(items.len());
     for (i, item) in items.iter().enumerate() {
         let at = buf.s.len();
@@ -1407,7 +1411,7 @@ fn draw_items(items: &[Item], per_inch: f64, f: &Frame, ctx: &mut Ctx) -> Res<St
             let prev = if i == 0 { None } else { Some(&items[i - 1]) };
             let shadow_new = match prev {
                 None => true,
-                Some(p) => p.shadow.map(|x| x.r) != item.shadow.map(|x| x.r) || p.layer != item.layer,
+                Some(p) => p.shadow.as_deref().map(|x| x.r) != item.shadow.as_deref().map(|x| x.r) || p.layer != item.layer,
             };
             if shadow_new {
                 l.s.push_str(&shadow_ops(items, i, per_inch, f, ctx)?);
@@ -1859,13 +1863,13 @@ fn item(v: &Value) -> Res<Item> {
             _ => return Err(util::handed()),
         },
         clip,
-        style,
-        markers,
-        shadow,
+        style: style.map(Box::new),
+        markers: markers.map(Box::new),
+        shadow: shadow.map(Box::new),
         hole: truthy(v.get("hole")),
         holes,
         text_fill,
-        fill_map,
+        fill_map: fill_map.map(Box::new),
         scales,
     })
 }
