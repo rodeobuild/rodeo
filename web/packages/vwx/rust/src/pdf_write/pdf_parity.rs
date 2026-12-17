@@ -4,8 +4,8 @@
 
 use rodeo_format::{Obj, Value};
 
-use super::gather::str_of;
-use super::pdf_build::pdf_index;
+use super::gather::{pdf_index_of, str_of};
+use super::pdf_build::pdf_built;
 use super::pdf_index::{PdfObj, Strings};
 use crate::model_doc::with_doc;
 use crate::model_index::index_of;
@@ -14,7 +14,7 @@ use crate::model_tree::R;
 /// Everything the export reads of an object, with its strings resolved, so two indexes compare by value.
 fn render(p: &PdfObj, s: &Strings) -> String {
     format!(
-        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{:?}|{}|{:?}|{:?}|{}|{}|{:?}",
+        "{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{:?}|{}|{:?}|{:?}|{}|{:?}|{}|{:?}|{:?}|{}|{}|{:?}|{:?}",
         s.get(p.id),
         s.get(p.kind),
         p.parent.map(|k| s.get(k)),
@@ -32,7 +32,8 @@ fn render(p: &PdfObj, s: &Strings) -> String {
         p.plan_place,
         format!("{:?}", p.clip),
         format!("{:?}", p.in_classes),
-        p.hand_over
+        p.hand_over,
+        p.bounds
     )
 }
 
@@ -46,12 +47,12 @@ pub fn parity_op(input: &Value) -> R<Value> {
     let units = str_of(input.at(1)).ok_or_else(|| "units".to_string())?.to_string();
     with_doc(id, |doc| {
         let value_lists = index_of(doc, Some(&units));
-        let (built, def) = pdf_index(doc, Some(&units));
+        let (built, def) = pdf_built(doc, Some(&units));
         let (mut layers, mut compared, mut skipped, mut mismatch, mut from_err, mut layer_bad, mut layer_err_same) = (0u64, 0u64, 0u64, 0u64, 0u64, 0u64, 0u64);
         let mut first = String::new();
         for (k, list) in value_lists.iter().enumerate() {
             layers += 1;
-            match (list, &built.layers[k]) {
+            match (list, &built.index.layers[k]) {
                 (Err(a), Err(b)) => {
                     if a == b {
                         layer_err_same += 1;
@@ -87,7 +88,7 @@ pub fn parity_op(input: &Value) -> R<Value> {
                         }
                         let q = &objs[j];
                         j += 1;
-                        let (a, b) = (render(&p, &sv), render(q, &built.strs));
+                        let (a, b) = (render(&p, &sv), render(q, &built.index.strs));
                         if a == b {
                             compared += 1;
                         } else {
@@ -122,18 +123,98 @@ pub fn parity_op(input: &Value) -> R<Value> {
     })
 }
 
+/// TEMPORARY op 1201: runs export_op on [held, units, opts] and answers how many Value-index builds it made.
+pub fn count_op(input: &Value) -> R<Value> {
+    use std::sync::atomic::Ordering;
+    let before = crate::model_index::INDEX_BUILDS.load(Ordering::Relaxed);
+    let out = super::gather::export_op(input);
+    let after = crate::model_index::INDEX_BUILDS.load(Ordering::Relaxed);
+    let (ok, n) = match &out {
+        Ok(v) => (format!("ok bytes={}", v.as_bytes().map_or(0, |b| b.len())), 1.0),
+        Err(e) => (format!("err {}", &e[..e.len().min(200)]), 1.0),
+    };
+    let _ = n;
+    Ok(Obj::new().set("builds", (after - before) as f64).set("result", ok).into())
+}
+
 pub fn build_op(input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or_else(|| "held id".to_string())?;
     let units = str_of(input.at(1)).map(str::to_string);
     with_doc(id, |doc| {
-        let (built, _def) = pdf_index(doc, units.as_deref());
+        let (built, _def) = pdf_built(doc, units.as_deref());
         let (mut objects, mut bad) = (0usize, 0usize);
-        for l in &built.layers {
+        for l in &built.index.layers {
             match l {
                 Ok(v) => objects += v.len(),
                 Err(_) => bad += 1,
             }
         }
-        Ok(Obj::new().set("layers", built.layers.len() as f64).set("objects", objects as f64).set("errLayers", bad as f64).into())
+        Ok(Obj::new().set("layers", built.index.layers.len() as f64).set("objects", objects as f64).set("errLayers", bad as f64).into())
+    })
+}
+
+/// TEMPORARY op 1202 (stage 3c's patch parity): [held, units] answers the PDF index the Doc keeps (patched from the index
+/// kept before the last edit, or built whole: `patched` says which) against a fresh build of the same drawing, each
+/// object's fields and each layer's records, object by object.
+pub fn patch_op(input: &Value) -> R<Value> {
+    let id = input.at(0).as_f64().ok_or_else(|| "held id".to_string())?;
+    let units = str_of(input.at(1)).ok_or_else(|| "units".to_string())?.to_string();
+    with_doc(id, |doc| {
+        let kept = pdf_index_of(doc, Some(&units))?;
+        let (fresh, _def) = pdf_built(doc, Some(&units));
+        let guard = doc.memo.pdf_index.borrow();
+        let Some(b) = guard.as_ref() else { return Err("the PDF index is not kept".to_string()) };
+        let patched = b.patched;
+        let (mut compared, mut mismatch, mut layer_bad, mut layers) = (0u64, 0u64, 0u64, 0u64);
+        let mut first = String::new();
+        for (a, f) in b.layers.iter().zip(fresh.layers.iter()) {
+            if a.start != f.start || a.end != f.end || a.runs != f.runs || a.id != f.id {
+                mismatch += 1;
+                if first.is_empty() {
+                    first = format!("layer records differ at {}", f.id);
+                }
+            }
+        }
+        if b.layers.len() != fresh.layers.len() {
+            mismatch += 1;
+        }
+        for (la, lf) in kept.layers.iter().zip(fresh.index.layers.iter()) {
+            layers += 1;
+            match (la, lf) {
+                (Err(x), Err(y)) => {
+                    if x != y {
+                        layer_bad += 1;
+                    }
+                }
+                (Ok(xs), Ok(ys)) => {
+                    if xs.len() != ys.len() {
+                        mismatch += 1;
+                        if first.is_empty() {
+                            first = format!("patched {} objects, fresh {}", xs.len(), ys.len());
+                        }
+                    }
+                    for (x, y) in xs.iter().zip(ys.iter()) {
+                        let (a, c) = (render(x, &kept.strs), render(y, &fresh.index.strs));
+                        if a == c {
+                            compared += 1;
+                        } else {
+                            mismatch += 1;
+                            if first.is_empty() {
+                                first = format!("PATCHED {}\nFRESH {}", &a[..a.len().min(700)], &c[..c.len().min(700)]);
+                            }
+                        }
+                    }
+                }
+                _ => layer_bad += 1,
+            }
+        }
+        Ok(Obj::new()
+            .set("layers", layers as f64)
+            .set("compared", compared as f64)
+            .set("mismatch", mismatch as f64)
+            .set("layerBad", layer_bad as f64)
+            .set("patched", patched)
+            .set("first", first)
+            .into())
     })
 }

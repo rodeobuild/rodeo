@@ -23,9 +23,10 @@ use crate::bounds::bbox_of_points;
 use crate::dview;
 use crate::encode::{is_identity, plan_frame, read_fill_mapping, read_instance_placement, read_plugin_matrix};
 use crate::geometry::{cached_text_placement, on_viewport_sheet, viewport_group_drawn};
-use crate::index_helpers::{drop_shadow_from, markers_from, mirror_markers, worksheet_attributes};
+use crate::index_helpers::{drop_shadow_from, markers_from, mirror_markers, plan_lines_box, worksheet_attributes};
 use crate::model_doc::Doc;
-use crate::model_index::{class_index, crop_value, kids_of, marker, mesh_shows_in_plan, rec_in, symbol_drawables, symbol_meshes, walking, worksheet_of_name};
+use crate::model_index::{class_index, crop_value, kids_of, last_of, marker, mesh_shows_in_plan, rec_in, symbol_drawables, symbol_meshes, walking, worksheet_of_name, Kept, LayerRuns, SYMBOL_DEF};
+use crate::worksheet::WORKSHEET;
 use crate::model_index_plan::{def_of, has_plan_geometry, is_plan_part, not_in_plan, unlisted_path};
 use crate::model_plan as P;
 use crate::model_sheet as S;
@@ -36,7 +37,8 @@ use crate::vwx_dimension::dimension_ticks;
 use crate::worksheet::{read_worksheet, read_worksheet_image, ws_grid_value};
 
 use super::gather::clip_of;
-use super::pdf_index::{pen_attrs, PdfIndex, PdfObj, Strings};
+use super::pdf_index::{pen_attrs, Bounds, PdfIndex, PdfObj, Strings};
+use std::rc::Rc;
 use super::write_draw::{self, Clip};
 
 /// Record types (model_index.rs's constants).
@@ -125,29 +127,186 @@ fn nullish(v: &Value) -> bool {
     matches!(v, Value::Undefined | Value::Null)
 }
 
-/// The drawing's typed index: one list per layer (an error where the Value index has one), with the strings they refer to.
-pub fn pdf_index(doc: &Doc<'_, '_>, units: Option<&str>) -> (PdfIndex, Deferred) {
-    let mut st = St { strs: Strings::default(), deferred: Deferred::default(), units: units.map(str::to_string) };
-    let layers: Vec<Result<Vec<PdfObj>, String>> = doc.layer_recs.iter().map(|&l| layer_objs(doc, &mut st, l)).collect();
-    (PdfIndex { strs: st.strs, layers }, st.deferred)
+/// The PDF export's typed index as the Doc keeps it (gather.rs's pdf_index_of): the index, each layer's records (what a patch
+/// after an edit reads: model_index's LayerRuns), the units it was made in, and whether it was patched rather than built.
+pub struct PdfBuilt {
+    pub(crate) units: Option<String>,
+    pub(crate) index: Rc<PdfIndex>,
+    pub(crate) layers: Vec<LayerRuns>,
+    pub(crate) patched: bool,
 }
 
-/// objects_of_layer's list for the layer record `layer`.
-fn layer_objs(doc: &Doc<'_, '_>, st: &mut St, layer: usize) -> R<Vec<PdfObj>> {
+/// The drawing's typed index built whole, with each layer's records and the deferred objects it left (none when it can be
+/// kept: pdf_index_of refuses a drawing with any).
+pub fn pdf_built(doc: &Doc<'_, '_>, units: Option<&str>) -> (PdfBuilt, Deferred) {
+    let mut st = St { strs: Strings::default(), deferred: Deferred::default(), units: units.map(str::to_string) };
+    let mut lists = Vec::with_capacity(doc.layer_recs.len());
+    let mut layers = Vec::with_capacity(doc.layer_recs.len());
+    for &l in doc.layer_recs.iter() {
+        let (list, info) = layer_objs(doc, &mut st, l);
+        lists.push(list);
+        layers.push(info);
+    }
+    let index = PdfIndex { strs: st.strs, layers: lists };
+    (PdfBuilt { units: units.map(str::to_string), index: Rc::new(index), layers, patched: false }, st.deferred)
+}
+
+/// objects_of_layer's list for the layer record `layer`, with its runs (model_index's LayerRuns: where each object starts
+/// in the list, and its records).
+fn layer_objs(doc: &Doc<'_, '_>, st: &mut St, layer: usize) -> (R<Vec<PdfObj>>, LayerRuns) {
     let t = &doc.tree;
     let layer_id = t.guid(layer);
     let mut out = Vec::new();
+    let mut runs = Vec::new();
     let top = top_frame();
     let mut res = Ok(());
     walking(|| {
         for c in kids_of(t, layer) {
+            runs.push((c - layer, last_of(t, c) - layer, out.len()));
             res = visit_kid(doc, st, &mut out, &layer_id, layer, None, c, &top);
             if res.is_err() {
                 break;
             }
         }
     });
-    res.map(|()| out)
+    let info = LayerRuns { id: layer_id, start: layer, end: last_of(t, layer), runs: if res.is_ok() { runs } else { Vec::new() } };
+    (res.map(|()| out), info)
+}
+
+/// model_index.rs's patch for the PDF index: the kept index after an edit, the one layer that held and holds every changed
+/// record rebuilt where it changed, each other layer kept (moved along when after the change). None when it must be built
+/// whole, in exactly the cases patch refuses (the layers changed, the edit reaches outside one layer's objects or into a
+/// symbol definition or worksheet), and when a rebuilt object defers.
+pub(crate) fn patch_pdf(doc: &Doc<'_, '_>, kept: Kept<PdfBuilt>, units: Option<&str>) -> Option<PdfBuilt> {
+    let Kept { index: built, s, eb, ea, dirty } = kept;
+    if dirty || built.units.as_deref() != units || built.layers.len() != doc.layer_recs.len() {
+        return None;
+    }
+    let t = &doc.tree;
+    let delta = ea as isize - eb as isize;
+    let changed = eb > s || ea > s;
+    let mut at: Option<usize> = None;
+    if changed {
+        let last_before = (eb.max(1) - 1).max(s);
+        at = built.layers.iter().position(|p| p.start < s && last_before <= p.end);
+        let k = at?;
+        if built.layers.iter().enumerate().any(|(j, p)| j != k && p.start <= last_before && p.end >= s) {
+            return None;
+        }
+        for i in s..ea.min(t.data.len()) {
+            let mut r = Some(i);
+            while let Some(x) = r {
+                if matches!(t.ty(x), SYMBOL_DEF | WORKSHEET) {
+                    return None;
+                }
+                r = t.parent_of(x);
+            }
+        }
+    }
+    let PdfBuilt { index, layers, .. } = built;
+    let PdfIndex { strs, layers: mut lists } = match Rc::try_unwrap(index) {
+        Ok(v) => v,
+        Err(rc) => (*rc).clone(),
+    };
+    let mut st = St { strs, deferred: Deferred::default(), units: units.map(str::to_string) };
+    let mut out_layers = Vec::with_capacity(layers.len());
+    for (k, (p, &l)) in layers.into_iter().zip(doc.layer_recs.iter()).enumerate() {
+        if t.guid(l) != p.id {
+            return None;
+        }
+        let start = l;
+        let end = last_of(t, l);
+        if Some(k) == at {
+            if start != p.start || end as isize != p.end as isize + delta || (ea.max(1) - 1).max(s) > end {
+                return None;
+            }
+            let list = std::mem::replace(&mut lists[k], Ok(Vec::new()));
+            let (list, runs) = patch_layer_pdf(doc, &mut st, p, l, list, s, ea, delta)?;
+            lists[k] = list;
+            out_layers.push(runs);
+        } else {
+            let shift = if p.start >= eb && changed { delta } else { 0 };
+            if start as isize != p.start as isize + shift || end as isize != p.end as isize + shift {
+                return None;
+            }
+            out_layers.push(LayerRuns { start, end, ..p });
+        }
+    }
+    if !st.deferred.exact.is_empty() || !st.deferred.prefix.is_empty() {
+        return None;
+    }
+    Some(PdfBuilt { units: units.map(str::to_string), index: Rc::new(PdfIndex { strs: st.strs, layers: lists }), layers: out_layers, patched: true })
+}
+
+/// model_index.rs's patch_layer for the PDF index: layer `p` (record `l`) after an edit to the records [s, ea) inside it,
+/// which moved what follows by `delta`: the objects directly in it on either side keep their objects, those between are
+/// visited again (with the Strings table the index kept).
+#[allow(clippy::too_many_arguments)]
+fn patch_layer_pdf(doc: &Doc<'_, '_>, st: &mut St, p: LayerRuns, l: usize, list: R<Vec<PdfObj>>, s: usize, ea: usize, delta: isize) -> Option<(R<Vec<PdfObj>>, LayerRuns)> {
+    let t = &doc.tree;
+    // a layer whose list was an error is built whole
+    let Ok(mut list) = list else { return Some(layer_objs(doc, st, l)) };
+    let start = p.start;
+    let kids = kids_of(t, l);
+    let runs = &p.runs;
+    let m = runs.len();
+    let rel = |i: usize| i - start;
+    let shifted = |x: usize| x as isize + delta;
+    // the objects before the change, as they were
+    let mut a = 0;
+    while a < kids.len() && a < m {
+        let c = kids[a];
+        let e = last_of(t, c);
+        if e >= s || runs[a].0 != rel(c) || runs[a].1 != rel(e) {
+            break;
+        }
+        a += 1;
+    }
+    // and after it, moved along
+    let mut b = 0;
+    while b < kids.len() - a && b < m - a {
+        let c = kids[kids.len() - 1 - b];
+        let r = runs[m - 1 - b];
+        if c < ea || shifted(r.0) != rel(c) as isize || shifted(r.1) != rel(last_of(t, c)) as isize {
+            break;
+        }
+        b += 1;
+    }
+    // every changed record is, and was, in the objects between: not the layer's own (its aux data)
+    let eb = (ea as isize - delta) as usize;
+    if ea > s && (a >= kids.len() - b || s < kids[a] || ea - 1 > last_of(t, kids[kids.len() - b - 1])) {
+        return None;
+    }
+    if eb > s && (a >= m - b || s < runs[a].0 + start || eb - 1 > runs[m - b - 1].1 + start) {
+        return None;
+    }
+    let from = if a < m { runs[a].2 } else { list.len() };
+    let to = if b > 0 { runs[m - b].2 } else { list.len() };
+    let layer_id = p.id.clone();
+    let top = top_frame();
+    let mut mid: Vec<PdfObj> = Vec::new();
+    let mut out_runs: Vec<(usize, usize, usize)> = Vec::with_capacity(kids.len());
+    out_runs.extend_from_slice(&runs[..a]);
+    let failed = walking(|| {
+        for &c in &kids[a..kids.len() - b] {
+            out_runs.push((rel(c), rel(last_of(t, c)), from + mid.len()));
+            if let Err(e) = visit_kid(doc, st, &mut mid, &layer_id, l, None, c, &top) {
+                return Some(e);
+            }
+        }
+        None
+    });
+    if let Some(e) = failed {
+        // as building it whole would: the layer's list is the error
+        return Some((Err(e), LayerRuns { runs: Vec::new(), end: last_of(t, l), ..p }));
+    }
+    let moved = (from + mid.len()) as isize - to as isize;
+    for r in &runs[m - b..] {
+        out_runs.push(((r.0 as isize + delta) as usize, (r.1 as isize + delta) as usize, (r.2 as isize + moved) as usize));
+    }
+    list.splice(from..to, mid);
+    let end = last_of(t, l);
+    Some((Ok(list), LayerRuns { runs: out_runs, end, ..p }))
 }
 
 /// The visitor's visit: the objects directly in `parent`, each listed (unless unlisted), then what it holds.
@@ -412,11 +571,15 @@ fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Opti
     if ty == WORKSHEET_IMAGE {
         S::worksheet_of(d)?;
     }
+    let mut bounds = Bounds::Unset;
     if MOVABLE_3D.contains(&ty) {
-        P::placed_bounds(d, ty, m)?;
+        let placed: Value = P::placed_bounds(d, ty, m)?.into();
+        bounds = Bounds::of(placed.get("bounds"));
     }
     if ty == VIEWPORT {
-        S::viewport_box(d)?;
+        if let Some(b) = S::viewport_box(d)? {
+            bounds = Bounds::Known(b);
+        }
     }
     let wireframe = P::in_solid(t, c) || ty == POLY3D || ty == LOCUS3D;
     let mut fill_map: Option<FillMapping> = None;
@@ -461,6 +624,7 @@ fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Opti
         clip: None,
         in_classes: None,
         hand_over: false,
+        bounds,
     };
     Ok(Info { p, shadow })
 }
@@ -539,9 +703,16 @@ fn expand_symbol_t(doc: &Doc<'_, '_>, st: &mut St, inst: usize, inst_id: &str, o
         let mut info = info_of_t(doc, st, rec, &format!("{inst_id}/{}", out.len()), Some(inst_id), None, &m)?;
         // upright, the mesh's own lines with the placement to the layer; tilted, its lines seen from above, then outer
         let place_to = if upright { m } else { *outer };
+        // the mesh's box for the layer (model_index's expansion): its plan lines, placed when they are
+        let mut boxed = Obj::new().set("planLines", Value::F64s(lines.clone()));
         info.p.plan_lines = Some(lines);
         if !is_identity(&place_to) {
             info.p.plan_place = Some(place_to);
+            boxed.put("planPlace", place_to.to_value());
+        }
+        let b = plan_lines_box(&boxed.into())?;
+        if truthy(&b) {
+            info.p.bounds = Bounds::of(&b);
         }
         if !within.is_empty() {
             info.p.in_classes = Some(within);

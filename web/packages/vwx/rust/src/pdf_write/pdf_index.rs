@@ -36,7 +36,7 @@ use rodeo_format::Value;
 
 use crate::attrs::Pen;
 use crate::fast_map::FxHashMap;
-use crate::types::{Affine, DropShadow, FillMapping, LineMarkers, Shape};
+use crate::types::{Affine, BBox, DropShadow, FillMapping, LineMarkers, Shape};
 
 use super::gather::{clip_of, class_list, num, str_of};
 use super::write_draw::{self, Attrs, Clip};
@@ -66,7 +66,7 @@ pub(crate) fn pen_attrs(p: &Pen) -> Attrs {
 }
 
 /// One index's strings, each kept once: an object refers to a string by its number here.
-#[derive(Default, Debug)]
+#[derive(Default, Debug, Clone)]
 pub struct Strings {
     list: Vec<String>,
     at: FxHashMap<String, u32>,
@@ -93,6 +93,26 @@ impl Strings {
     }
 }
 
+/// An object's `bounds` key as the Value index has it: unset when the key is absent or null, a box when it is an object,
+/// and Other for any other value (which the layer box skips).
+#[derive(Debug, Clone, Copy, PartialEq, Default)]
+pub enum Bounds {
+    #[default]
+    Unset,
+    Known(BBox),
+    Other,
+}
+
+impl Bounds {
+    pub fn of(v: &Value) -> Bounds {
+        match v {
+            Value::Undefined | Value::Null => Bounds::Unset,
+            Value::Obj(_) => Bounds::Known(BBox::from_value(v)),
+            _ => Bounds::Other,
+        }
+    }
+}
+
 /// One object of the drawing as the PDF export reads it (see the field map above).
 #[derive(Debug, Clone)]
 pub struct PdfObj {
@@ -114,11 +134,12 @@ pub struct PdfObj {
     pub clip: Option<Clip>,
     pub in_classes: Option<Vec<f64>>,
     pub hand_over: bool,
+    pub bounds: Bounds,
 }
 
 /// The drawing's objects for the PDF export: one list per layer, in the Value index's order (a layer whose list failed
 /// is kept as its error, as the Value index keeps it), with the strings they refer to.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct PdfIndex {
     pub strs: Strings,
     pub layers: Vec<Result<Vec<PdfObj>, String>>,
@@ -161,6 +182,7 @@ impl PdfObj {
             clip,
             in_classes: class_list(v.get("inClasses")),
             hand_over: truthy_v(v.get("handOver")),
+            bounds: Bounds::of(v.get("bounds")),
         })
     }
 }

@@ -27,7 +27,7 @@ use crate::model_index::{index_is_cheap, index_of};
 use crate::model_plan::{map_shape_typed, with_containers};
 use crate::model_resources_list::hatch_value;
 use crate::model_viewports::{view_value, Boxes, Views};
-use crate::pdf_write::gather::{class_list, entries, handed, in_classes, is_hole_shape, is_nullish, map_fill, num, pdf_index_of, shadow_of, str_of, ClassVis, Drawing, Listed, Numbers, Rec};
+use crate::pdf_write::gather::{class_list, entries, handed, is_hole_shape, is_nullish, map_fill, num, pdf_index_of, shadow_of, str_of, ClassVis, Drawing, Listed, Numbers, Rec};
 use crate::svg_write::{self, clip_of, fields_of, opt_str, present, Attrs, Clip, Entry, Gathered, GatheredLayer, Hatch, NumMap, Stop, Style};
 use crate::types::{opt_num, truthy, Affine, DropShadow, FillMapping, LineMarkers, Pt};
 
@@ -159,7 +159,7 @@ fn placed_holes(drawing: &Drawing, f: &Fields, listed: &Listed, m: Option<&Affin
     let Some(kids) = drawing.kids(listed, id) else { return Ok(out) };
     for k in kids {
         let hole = listed.rec(k);
-        if !is_hole_shape(hole.v.get("shape")) {
+        if !is_hole_shape(listed.value(hole)?.get("shape")) {
             continue;
         }
         let Some(own) = hole.p.shape.as_ref() else { return Err(handed("a hole the index gives no shape")) };
@@ -246,7 +246,7 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
     for (k, list) in pidx.layers.iter().enumerate() {
         let id = t.guid(doc.layer_recs[k]);
         match (list, &index[k]) {
-            (Ok(objects), Ok(raw)) => lists.push((id, Listed::of(k, objects, raw, &pidx.strs)?)),
+            (Ok(objects), Ok(raw)) => lists.push((id, Listed::with_raw(k, objects, raw, &pidx.strs)?)),
             (Err(e), _) | (_, Err(e)) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
         }
     }
@@ -289,7 +289,7 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
         let styles = if str_of(layer.get("kind")) == Some("sheet") { entries(&views.viewport_styles(layer_id)?) } else { Vec::new() };
         if let Some(listed) = drawing.listed(layer_id).filter(|_| !doomed) {
             for obj in listed.iter() {
-                let f = fields(obj.v);
+                let f = fields(listed.value(obj)?);
                 if !truthy(f.shape) {
                     continue;
                 }
@@ -315,7 +315,7 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
             let host_vis = match host {
                 Some(h) => {
                     let own = class_of(h.p.class_index).and_then(|c| c.visibility.as_deref()).unwrap_or("visible");
-                    with_containers(Some(own), h.class_name(), in_classes(h.v).as_deref(), vis_of).unwrap_or_else(|| own.to_string())
+                    with_containers(Some(own), h.class_name(), h.p.in_classes.as_deref(), vis_of).unwrap_or_else(|| own.to_string())
                 }
                 None => "visible".to_string(),
             };
@@ -340,7 +340,7 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
                 let m = if is_nullish(via) { vp_m } else { compose_affine(&vp_m, &Affine::from_value(via.get("m"))) };
                 let Some(listed) = str_of(shown.get("id")).and_then(|id| drawing.listed(id)) else { continue };
                 for obj in listed.iter() {
-                    let f = fields(obj.v);
+                    let f = fields(listed.value(obj)?);
                     if !truthy(f.shape) {
                         continue;
                     }

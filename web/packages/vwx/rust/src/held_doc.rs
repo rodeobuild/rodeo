@@ -400,10 +400,6 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
         // with the records they lose until the next build drops it (see DocCache); its object index is kept across the
         // edit, for the next Doc to patch where the records changed
         let old = e.doc.take();
-        let kept = match old.as_deref() {
-            Some(Ok(cache)) => crate::model_index::take_index(&cache.doc),
-            _ => None,
-        };
         let Store::Records { arena, recs } = &mut e.store else {
             return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
         };
@@ -418,11 +414,11 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
         }
         // a symbol definition or worksheet taken out: the index reads those from outside the layer, so it is built whole
         let dirty = runs.iter().any(|&(start, del, _)| recs[start..start + del].iter().any(|r| matches!(r.bytes(arena).get(crate::model_tree::TYPE_AT), Some(&16) | Some(&18))));
-        e.prior = match kept {
-            Some(Ok(built)) => Some(crate::model_index::Prior::of(built, &runs, dirty)),
-            Some(Err(prior)) => Some(prior.after(&runs, dirty)),
-            None => e.prior.take().map(|p| p.after(&runs, dirty)),
-        };
+        // the indexes the old Doc built are kept for the next Doc to patch (the Value index and the PDF index, each apart)
+        e.prior = crate::model_index::carry(match old.as_deref() {
+            Some(Ok(cache)) => Some(&cache.doc),
+            _ => None,
+        }, e.prior.take(), &runs, dirty);
         // the added records in order, one group per splice; applied from the last splice back, so each start is as the
         // Model has it (the splices are where the records are before any applies)
         let mut groups: Vec<Vec<Piece>> = Vec::with_capacity(runs.len());

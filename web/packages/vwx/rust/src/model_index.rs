@@ -82,7 +82,7 @@ const MESH_FACE: u32 = 41;
 const DIMENSION: u32 = 63;
 const WORKSHEET_IMAGE: u32 = 56;
 /// a symbol definition record (model.ts SYMBOL_DEF)
-const SYMBOL_DEF: u32 = 16;
+pub(crate) const SYMBOL_DEF: u32 = 16;
 const VIEWPORT: u32 = 122;
 const PLUGIN: u32 = T::PLUGIN;
 const DLVP_LAYER: u32 = 29;
@@ -845,24 +845,23 @@ pub(crate) fn walks_of(doc: &Doc<'_, '_>) -> R<Rc<Vec<Vec<(bool, u32)>>>> {
 /// anything over (its marker has no bounds).
 pub(crate) fn layer_box(doc: &Doc<'_, '_>, layer_id: &str, units: Option<&str>) -> R<Option<crate::types::BBox>> {
     let Some(k) = doc.layer_recs.iter().rposition(|&l| doc.tree.guid(l) == layer_id) else { return Ok(None) };
-    let idx = index_of(doc, units);
-    let list = idx[k].as_ref().map_err(|e| e.clone())?;
+    // the PDF index's objects (the Value index is not built for a layer's box): each object's own bounds, else its shape's box
+    let pidx = crate::pdf_write::gather::pdf_index_of(doc, units)?;
+    let list = pidx.layers[k].as_ref().map_err(|e| e.clone())?;
     let mut b: Option<crate::types::BBox> = None;
     for o in list {
-        if matches!(field(o, "handOver"), Value::Bool(true)) {
+        if o.hand_over {
             return Err(to_typescript("a layer whose object list hands an object over"));
         }
-        let ob = match field(o, "bounds") {
-            Value::Undefined | Value::Null => match field(o, "shape") {
-                sh @ Value::Obj(_) => field(sh, "bbox"),
-                _ => continue,
+        let ob = match o.bounds {
+            crate::pdf_write::pdf_index::Bounds::Known(bx) => bx,
+            crate::pdf_write::pdf_index::Bounds::Other => continue,
+            crate::pdf_write::pdf_index::Bounds::Unset => match o.shape.as_ref().and_then(|s| s.bbox) {
+                Some(bx) => bx,
+                None => continue,
             },
-            v => v,
         };
-        if !matches!(ob, Value::Obj(_)) {
-            continue;
-        }
-        let ob = crate::types::BBox::from_value(ob);
+        let ob = ob;
         if ![ob.x0, ob.y0, ob.x1, ob.y1].iter().all(|v| v.is_finite()) {
             continue;
         }
@@ -875,7 +874,7 @@ pub(crate) fn layer_box(doc: &Doc<'_, '_>, layer_id: &str, units: Option<&str>) 
 }
 
 /// The last record under `i` (itself when it holds none): the records are in tree order, so `i` to it are its subtree.
-fn last_of(t: &Tree, i: usize) -> usize {
+pub(crate) fn last_of(t: &Tree, i: usize) -> usize {
     let mut i = i;
     while let Some(&l) = t.children(i).last() {
         i = l;
@@ -891,10 +890,10 @@ fn top_frame() -> Frame {
 /// record and the last under it), and for each object directly in it, in visit order, its records (from the layer's)
 /// and where its objects start in the list. No runs when the list is an error.
 pub struct LayerRuns {
-    id: String,
-    start: usize,
-    end: usize,
-    runs: Vec<(usize, usize, usize)>,
+    pub(crate) id: String,
+    pub(crate) start: usize,
+    pub(crate) end: usize,
+    pub(crate) runs: Vec<(usize, usize, usize)>,
 }
 
 /// The object index of every layer for some units, with what patching it needs.
@@ -906,27 +905,27 @@ pub struct Built {
     patched: bool,
 }
 
-/// An index whose drawing has changed since it was built (held_doc.rs keeps it across the edit): the records that
-/// changed, [s, eb) as they were and [s, ea) as they are, and whether a record taken out was one the index reads from
-/// outside its layer (a symbol definition or a worksheet), which means building it whole.
-pub struct Prior {
-    built: Built,
-    s: usize,
-    eb: usize,
-    ea: usize,
-    dirty: bool,
+/// An index kept across an edit: the index as it was built (or patched), and the records that changed since: [s, eb) as
+/// they were and [s, ea) as they are, and whether a record taken out was one the index reads from outside its layer (a
+/// symbol definition or a worksheet), which means building it whole.
+pub(crate) struct Kept<T> {
+    pub(crate) index: T,
+    pub(crate) s: usize,
+    pub(crate) eb: usize,
+    pub(crate) ea: usize,
+    pub(crate) dirty: bool,
 }
 
-impl Prior {
-    /// The index kept across an edit: `splices` as apply_splices takes them ([start, del, add], each start where the
-    /// records were before any applied), and whether one took out a symbol definition or a worksheet.
-    pub fn of(built: Built, splices: &[(usize, usize, usize)], dirty: bool) -> Prior {
+impl<T> Kept<T> {
+    /// The index as built now, with the records one edit (`splices` as apply_splices takes them: [start, del, add], each
+    /// start where the records were before any applied) changed; `dirty` when it took out a symbol definition or a worksheet.
+    pub(crate) fn of(index: T, splices: &[(usize, usize, usize)], dirty: bool) -> Kept<T> {
         let (s, eb, ea) = splice_range(splices);
-        Prior { built, s, eb, ea, dirty }
+        Kept { index, s, eb, ea, dirty }
     }
 
     /// This one after a further edit.
-    pub fn after(self, splices: &[(usize, usize, usize)], dirty: bool) -> Prior {
+    pub(crate) fn after(self, splices: &[(usize, usize, usize)], dirty: bool) -> Kept<T> {
         let (s2, eb2, ea2) = splice_range(splices);
         let unchanged = |s: usize, eb: usize, ea: usize| eb == s && ea == s;
         let (s, eb, ea) = if unchanged(s2, eb2, ea2) {
@@ -941,11 +940,44 @@ impl Prior {
             let ea = (u + ea2).checked_sub(eb2);
             match (eb, ea) {
                 (Some(eb), Some(ea)) if eb >= s && ea >= s => (s, eb, ea),
-                _ => return Prior { dirty: true, ..self },
+                _ => return Kept { dirty: true, ..self },
             }
         };
-        Prior { built: self.built, s, eb, ea, dirty: self.dirty || dirty }
+        Kept { index: self.index, s, eb, ea, dirty: self.dirty || dirty }
     }
+}
+
+/// What the Doc keeps of its indexes for the next Doc (held_doc.rs carries it across an edit): the Value index and the PDF
+/// export's index, each optional, each with the records that changed since it was built.
+#[derive(Default)]
+pub struct Prior {
+    pub(crate) value: Option<Kept<Built>>,
+    pub(crate) pdf: Option<Kept<crate::pdf_write::pdf_build::PdfBuilt>>,
+}
+
+/// The indexes the next Doc keeps after an edit with `splices` (dirty: one that took out a symbol definition or a
+/// worksheet). `old` is the Doc the edit takes the records out of (None when it had none); each index it built is kept as
+/// built, one kept from before is moved along (after), and what was kept before the Doc was built is moved along too.
+pub fn carry(old: Option<&Doc<'_, '_>>, before: Option<Prior>, splices: &[(usize, usize, usize)], dirty: bool) -> Option<Prior> {
+    let mut before = before.unwrap_or_default();
+    let (mut value, mut pdf) = (None, None);
+    if let Some(doc) = old {
+        let mut kept = doc.memo.prior.borrow_mut().take().unwrap_or_default();
+        value = match doc.memo.index.borrow_mut().take() {
+            Some(b) => Some(Kept::of(b, splices, dirty)),
+            None => kept.value.take().map(|k| k.after(splices, dirty)),
+        };
+        pdf = match doc.memo.pdf_index.borrow_mut().take() {
+            Some(b) => Some(Kept::of(b, splices, dirty)),
+            None => kept.pdf.take().map(|k| k.after(splices, dirty)),
+        };
+    }
+    let value = value.or_else(|| before.value.take().map(|k| k.after(splices, dirty)));
+    let pdf = pdf.or_else(|| before.pdf.take().map(|k| k.after(splices, dirty)));
+    if value.is_none() && pdf.is_none() {
+        return None;
+    }
+    Some(Prior { value, pdf })
 }
 
 /// The records one apply_splices changes: [s, eb) before, [s, ea) after (empty when it changes none).
@@ -998,8 +1030,8 @@ pub(crate) fn symbol_shape_count(doc: &Doc<'_, '_>, sym: usize) -> R<usize> {
 /// objectIndex.ts's patch: the kept index after an edit, the one layer that held and holds every changed record
 /// revisited where it changed, each other layer kept (moved along when after the change). None when it must be built
 /// whole: the layers changed, the edit reaches outside one layer's objects or into a symbol definition or worksheet.
-fn patch(doc: &Doc<'_, '_>, prior: Prior, units: Option<&str>) -> Option<Built> {
-    let Prior { built, s, eb, ea, dirty } = prior;
+fn patch(doc: &Doc<'_, '_>, kept: Kept<Built>, units: Option<&str>) -> Option<Built> {
+    let Kept { index: built, s, eb, ea, dirty } = kept;
     if dirty || built.units.as_deref() != units || built.layers.len() != doc.layer_recs.len() {
         return None;
     }
@@ -1124,15 +1156,6 @@ fn patch_layer(doc: &Doc<'_, '_>, p: LayerRuns, l: usize, list: R<Vec<Value>>, s
     Some((Ok(list), LayerRuns { runs: out_runs, end, ..p }))
 }
 
-/// The index kept in the Doc, taken out of it (held_doc.rs keeps it across an edit): the built one, else the one kept
-/// from before that was never patched.
-pub fn take_index(doc: &Doc<'_, '_>) -> Option<Result<Built, Prior>> {
-    if let Some(b) = doc.memo.index.borrow_mut().take() {
-        return Some(Ok(b));
-    }
-    doc.memo.prior.borrow_mut().take().map(Err)
-}
-
 /// Whether the drawing's object index for `units` is built and kept (index_of answers without building it).
 pub(crate) fn index_is_built(doc: &Doc<'_, '_>, units: &str) -> bool {
     matches!(doc.memo.index.borrow().as_ref(), Some(b) if b.units.as_deref() == Some(units))
@@ -1144,8 +1167,8 @@ pub(crate) fn index_is_cheap(doc: &Doc<'_, '_>, units: &str) -> bool {
     if index_is_built(doc, units) {
         return true;
     }
-    let Some(prior) = doc.memo.prior.borrow_mut().take() else { return false };
-    match patch(doc, prior, Some(units)) {
+    let Some(kept) = doc.memo.prior.borrow_mut().as_mut().and_then(|p| p.value.take()) else { return false };
+    match patch(doc, kept, Some(units)) {
         Some(b) => {
             *doc.memo.index.borrow_mut() = Some(b);
             true
@@ -1153,6 +1176,9 @@ pub(crate) fn index_is_cheap(doc: &Doc<'_, '_>, units: &str) -> bool {
         None => false,
     }
 }
+
+/// TEMPORARY: the number of times the Value index was (re)built, for the stage 3c check.
+pub static INDEX_BUILDS: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
 
 /// The index of every layer for `units`, built once and kept in the Doc until the drawing's records change or it is
 /// asked for in other units; after an edit, the one kept from before it patched where possible (patch).
@@ -1162,8 +1188,10 @@ pub(crate) fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<V
             return b.lists.clone();
         }
     }
+    // TEMPORARY: counts the Value index's builds (op 1201 reads it)
+    INDEX_BUILDS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     // the index kept from before an edit, patched where the edit was; else built whole
-    let patched = doc.memo.prior.borrow_mut().take().and_then(|p| patch(doc, p, units));
+    let patched = doc.memo.prior.borrow_mut().as_mut().and_then(|p| p.value.take()).and_then(|k| patch(doc, k, units));
     let built = match patched {
         Some(b) => b,
         None => {
