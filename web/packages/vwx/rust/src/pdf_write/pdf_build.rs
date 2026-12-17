@@ -8,11 +8,11 @@
 //!
 //! Expansions: a symbol instance lists its drawables and the meshes it shows in plan after itself, and a worksheet image
 //! lists its cells; a dimension lists its two ticks after itself; a mesh with plan lines carries them (the mesh plan path).
-//! The expansions' own post-pass (clip, patternScale, inClasses and the held shadow and opacity, model_index.rs's
-//! visit_one) is not applied yet: those objects are deferred for the parity check until it is (stage 2b, part 3).
+//! Each expansion gets the same post-pass as the Value index (clip, patternScale, inClasses and the held shadow and
+//! opacity, model_index.rs's visit_one).
 //!
 //! Deferred: an object of the Value index the typed index leaves out or has not finished, recorded in Deferred (an exact
-//! id, or a prefix `<id>/`); the parity check counts them and checks nothing else against them.
+//! id, or a prefix `<id>/`); the parity check counts them and checks nothing else against them. Nothing is deferred now.
 
 use rodeo_format::wasm::{is_to_typescript, to_typescript};
 use rodeo_format::{js, Obj, Value};
@@ -288,8 +288,22 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
         out.extend(parts);
     }
     if let Some(list) = list {
-        // the expansions' post-pass is not applied yet (part 3): they are deferred for the parity check
-        for s in list {
+        // the expansions' post-pass (model_index.rs's visit_one): the object's clip where the expansion has none, its
+        // pattern scale, its classes (the object's, then the expansion's own), and what its containers hold
+        let obj_clip = info.p.clip.clone();
+        for mut s in list {
+            if let Some(cl) = &obj_clip {
+                if s.p.clip.is_none() {
+                    s.p.clip = Some(cl.clone());
+                }
+            }
+            if k != 1.0 {
+                s.p.pattern_scale = Some(k);
+            }
+            let mut classes = inner.clone();
+            classes.extend(s.p.in_classes.take().unwrap_or_default());
+            s.p.in_classes = Some(classes);
+            hold_t(&mut s, &gives);
             if !hidden {
                 out.push(finish(s));
             }
