@@ -689,6 +689,42 @@ if (!probe) console.log(`     (no format probe at ${PROBE_PATH}: build it with c
 const ROUNDS = Number(process.env.WIRE_ROUNDS ?? 20000);
 for (let i = 0; i < ROUNDS; i++) same(`seeded value ${i}`, value());
 for (let i = 0; i < 40; i++) same(`writer-shaped list ${i}`, shapedList(1 + int(3000)));
+// small answers decoded with oneBuffer, all kept: their typed arrays share wasm.ts's pool of small answers (2026-12-17), so
+// each must still hold its own bits once thousands more have been decoded after it (the pool rolls over many times), and
+// small typed arrays decoded without it (sliced from a scratch view) likewise; NaNs with payloads in every float kind
+{
+  const kinds = [Uint8Array, Uint16Array, Uint32Array, Int32Array, Float32Array, Float64Array] as const;
+  const kept: { bytes: Uint8Array; one: unknown; own: unknown }[] = [];
+  for (let i = 0; i < 4000; i++) {
+    const arrays: unknown[] = [];
+    for (let k = int(4); k >= 0; k--) {
+      const K = kinds[int(kinds.length)]!;
+      const n = int(40);
+      const raw = new Uint8Array(n * K.BYTES_PER_ELEMENT);
+      for (let j = 0; j < raw.length; j++) raw[j] = int(256);
+      // a float NaN's payload kept: an f32 or f64 of all ones in its exponent, a payload of the random bytes
+      if (K === Float64Array && n > 0) raw[7] = 0x7f, raw[6] |= 0xf0;
+      if (K === Float32Array && n > 0) raw[3] = 0x7f, raw[2] |= 0x80;
+      arrays.push(new K(raw.buffer, 0, n));
+    }
+    const v = { id: i, name: `a${i % 5}`, arrays };
+    const bytes = encodeValueAndLone(v).bytes;
+    kept.push({ bytes, one: decodeValue(bytes, { oneBuffer: true }), own: decodeValue(bytes) });
+  }
+  let pooled = 0;
+  for (const [i, k] of kept.entries()) {
+    compared++;
+    for (const [how, back] of [["with oneBuffer", k.one], ["without", k.own]] as const) {
+      const again = encodeValueAndLone(back).bytes;
+      if (again.length !== k.bytes.length || again.some((x, j) => x !== k.bytes[j])) fail(`small answer ${i}, decoded ${how} and kept while 4,000 more were: the bytes differ`);
+    }
+    for (const a of (k.own as { arrays: ArrayBufferView[] }).arrays) if (a.byteOffset !== 0 || a.buffer.byteLength !== a.byteLength) fail(`small answer ${i}: an array decoded without oneBuffer does not own its buffer`);
+    const one = (k.one as { arrays: ArrayBufferView[] }).arrays;
+    if (one.length > 1 && one[0]!.buffer === one[1]!.buffer && one[0]!.buffer.byteLength > k.bytes.length + 8) pooled++;
+  }
+  if (pooled === 0) fail("no small answer decoded with oneBuffer took its arrays from the pool");
+  console.log(`ok   4,000 small answers kept and decoded both ways keep their bits (${pooled} took the pool's buffer)`);
+}
 // long strings past every threshold, with a lone surrogate at the start, middle, end, and none
 for (const n of [0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 1000, 100000, 3000000]) {
   const base = "a".repeat(n);

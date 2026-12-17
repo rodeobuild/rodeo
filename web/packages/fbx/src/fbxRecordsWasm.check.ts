@@ -163,7 +163,7 @@ function asciiValue(): string {
   const r = rand();
   if (r < 0.55) return pick(NUMBERS);
   if (r < 0.75) return pick(WORDS);
-  if (r < 0.9) return `"${pick(["", "x", "a: 1", "{", "Lcl Translation", "名前", "12", "-0"])}"`;
+  if (r < 0.9) return `"${pick(["", "x", "a: 1", "{", "Lcl Translation", "名前", "12", "-0", "𝄞 clef", "café", "x".repeat(80) + "é"])}"`;
   return pick(["*3", "*", ",", ", ,"]);
 }
 

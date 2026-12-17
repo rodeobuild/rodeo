@@ -12,6 +12,7 @@ import { deflateSync } from "node:zlib";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import { parseFbx as parseFbxTs } from "./read.ts";
 import { parseFbx, wasm } from "./index.ts";
+import { WARM_FBX_74, WARM_FBX_75 } from "./warm.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {
@@ -285,6 +286,14 @@ firstDiff = "";
     check(trapped && differ(routed, outcome(() => parseFbxTs(file))) === "", `${what}: the module traps and parseFbx gives read.ts's`);
   }
   await fresh();
+}
+
+// ---- the warm-up's files (warm.ts): the module reads them as read.ts does, by both operations it warms ---------------
+
+for (const [name, b] of [["7.5 binary", WARM_FBX_75], ["7.4 binary", WARM_FBX_74]] as const) {
+  check(differ(wasm.strict(0, [b]), parseFbxTs(b)) === "", `the ${name} warm-up file reads as read.ts reads it`);
+  check(typeof wasm.strict(2, [b]) === "object", `the ${name} warm-up file's records are read (operation 2)`);
+  compared++;
 }
 
 // ---- routing ------------------------------------------------------------------------------------------------------

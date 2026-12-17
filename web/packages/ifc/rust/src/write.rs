@@ -437,29 +437,40 @@ pub fn real_num(v: f64) -> f64 {
 /// ifcValue (write.ts): a record field as IFC's typed value; `$` when it has none. A text with a lone surrogate is
 /// handed to the TypeScript (its STEP string is the engine's).
 pub fn if_value(kind: Option<&str>, value: &Value) -> Result<String, String> {
-    Ok(match value {
-        Value::Bool(b) => (if *b { "IFCBOOLEAN(.T.)" } else { "IFCBOOLEAN(.F.)" }).to_string(),
+    check_if_value(value)?;
+    let mut out = String::with_capacity(32);
+    push_if_value(&mut out, kind, value);
+    Ok(out)
+}
+
+/// Whether if_value can write the value: a text with a lone surrogate is handed to the TypeScript.
+pub fn check_if_value(value: &Value) -> Result<(), String> {
+    match value {
+        Value::Str16(_) => Err(to_typescript("a text with a lone surrogate")),
+        _ => Ok(()),
+    }
+}
+
+/// if_value appended to `out` (the same text, with no String of its own) for a value check_if_value let through.
+pub fn push_if_value(out: &mut String, kind: Option<&str>, value: &Value) {
+    match value {
+        Value::Bool(b) => out.push_str(if *b { "IFCBOOLEAN(.T.)" } else { "IFCBOOLEAN(.F.)" }),
         Value::Str(s) => {
             if kind == Some("other") {
-                "$".to_string()
+                out.push('$');
             } else {
-                let mut out = String::with_capacity(s.len() + 12);
                 out.push_str("IFCLABEL(");
-                out.push_str(&step_string(s));
+                push_step(out, s);
                 out.push(')');
-                out
             }
         }
-        Value::Str16(_) => return Err(to_typescript("a text with a lone surrogate")),
         Value::Num(x) if x.is_finite() => {
-            let mut out = String::with_capacity(32);
             out.push_str("IFCREAL(");
-            out.push_str(&real(*x));
+            push_real_text(out, real_num(*x));
             out.push(')');
-            out
         }
-        _ => "$".to_string(),
-    })
+        _ => out.push('$'),
+    }
 }
 
 /// prismTriangles (write.ts): the triangles (9 numbers each, mm, z up) of a prism over `ring` from z0 to z1, each of

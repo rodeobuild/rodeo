@@ -10,6 +10,7 @@ import { fbxSpec } from "./info.ts";
 import { recordsOfFlat, type FlatRecords } from "./fbxFlat.ts";
 import { fbxRecords as fbxRecordsTs, parseFbx as parseFbxTs, type Node } from "./read.ts";
 import { moduleReadsRecords } from "./recordsRoute.ts";
+import { WARM_FBX_74, WARM_FBX_75 } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 import { exportFbx, type FbxVersion } from "./write.ts";
 
@@ -18,20 +19,20 @@ export { wasm } from "./wasm.ts";
 export { exportFbx, FBX_DEFAULT, FBX_VERSIONS, type FbxVersion } from "./write.ts";
 
 // The module's warm-up (format's WasmSlot.warmWith, run by formatWarm.ts while the user chooses a file): a made-up ASCII
-// file of one mesh (an array and an index list), read by parseFbx (operation 0, the editor's read) and by fbxRecords's
-// operation 2, so their code is compiled, and the TypeScript around the call too, before a real file is read.
+// file of one mesh (an array and an index list) and two binary ones (warm.ts: 7.5 with zlib arrays, 7.4 raw), each read
+// by parseFbx (operation 0, the editor's read) and by fbxRecords's operation 2, so their code is compiled, and the
+// TypeScript around the call too, before a real file is read.
 const WARM_FBX = Uint8Array.from(
   "; FBX 7.4.0 project file\nObjects:  {\n\tGeometry: 1, \"Geometry::Cube\", \"Mesh\" {\n\t\tVertices: *9 {\n\t\t\ta: 0,0,0,1,0,0,1,1,0\n\t\t}\n\t\tPolygonVertexIndex: *3 {\n\t\t\ta: 0,1,-3\n\t\t}\n\t}\n}\n",
   (c) => c.charCodeAt(0),
 );
 wasm.warmWith(
-  () => [
-    [0, [WARM_FBX]],
-    [2, [WARM_FBX]],
-  ],
+  () => [WARM_FBX, WARM_FBX_75, WARM_FBX_74].flatMap((b) => [[0, [b]] as const, [2, [b]] as const]),
   () => {
-    void parseFbx(WARM_FBX);
-    void wasm.call(2, [WARM_FBX]);
+    for (const b of [WARM_FBX, WARM_FBX_75, WARM_FBX_74]) {
+      void parseFbx(b);
+      void wasm.call(2, [b]);
+    }
   },
 );
 
@@ -43,7 +44,7 @@ export function parseFbx(bytes: Uint8Array): MeshFile {
 
 /** Whether fbxRecords sends these bytes to fbx.wasm (recordsRoute.ts's gate). */
 export function recordsRouted(bytes: Uint8Array): boolean {
-  return wasm.inUse() && moduleReadsRecords(bytes);
+  return wasm.inUse() && moduleReadsRecords(bytes, wasm.warm(2));
 }
 
 /**

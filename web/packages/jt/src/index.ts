@@ -9,6 +9,7 @@ import { jtFileOfFlat, type JtFileFlat } from "./jtFileFlat.ts";
 import { jtFileRouted } from "./jtFileRoute.ts";
 import { parseJt as parseJtTs, readJtFile as readJtFileTs, type JtFile } from "./read.ts";
 import { wasm } from "./wasm.ts";
+import { WARM_JT_PLAIN, WARM_JT_XZ, WARM_JT_ZLIB } from "./warm.ts";
 
 export { jtSpec } from "./info.ts";
 export { wasm } from "./wasm.ts";
@@ -21,12 +22,29 @@ export function parseJt(bytes: Uint8Array): MeshFile {
   return m === NO_WASM ? parseJtTs(bytes) : (m as MeshFile);
 }
 
+// the module's warm-up (format's WasmSlot.warmWith): three made-up files (warm.ts) read by operation 4, so readJtFile's
+// walk, inflate and LZMA2 are compiled, and the TypeScript around the call too, before a real file is read
+wasm.warmWith(
+  () => [
+    [4, [WARM_JT_XZ]],
+    [4, [WARM_JT_ZLIB]],
+    [4, [WARM_JT_PLAIN]],
+  ],
+  () => {
+    readJtFile(WARM_JT_XZ);
+    readJtFile(WARM_JT_ZLIB);
+    readJtFile(WARM_JT_PLAIN);
+  },
+);
+
 /**
  * A JT file's header and segments as read (zlib inflated, XZ decoded, each element walked), in jt.wasm's operation 4
- * when `wasm` has the module and the file passes jtFileRoute.ts's gate, else in read.ts; the same JtFile either way.
+ * when `wasm` has the module and either operation 4 has run on it (`wasm.warm(4)`: the warm-up above, or a file read
+ * before) or the file passes jtFileRoute.ts's gate for a first call, else in read.ts; the same JtFile either way. Warm,
+ * the module wins on every file (jtFileRoute.ts has the numbers).
  */
 export function readJtFile(bytes: Uint8Array): JtFile {
-  if (jtFileRouted(bytes)) {
+  if (wasm.inUse() && (wasm.warm(4) || jtFileRouted(bytes))) {
     const flat = wasm.call(4, [bytes]);
     if (flat !== NO_WASM) return jtFileOfFlat(bytes, flat as JtFileFlat);
   }

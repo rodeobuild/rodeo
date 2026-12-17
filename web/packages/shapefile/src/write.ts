@@ -128,6 +128,15 @@ function columnsPlan(columns: readonly DbfColumn[]): { name: string; kind: strin
 export const DBF_MODULE_MIN_ROWS = 1000;
 
 /**
+ * DBF_MODULE_MIN_ROWS once operation 6 has run on the module (`wasm.warm(6)`: the warm-up below, which the editor runs
+ * while Export Shapefile's options are asked). Plain node, warm, 2026-12-17, five columns of every kind: 3 rows 6.5 µs
+ * against 8.4, 10 rows 12.8 against 26.8, 100 rows 88 against 274, 900 rows 0.81 ms against 2.70 (long texts 1.4 to
+ * 2.7 times as fast). One row still loses (5.5 µs against 4.1; long texts 7.4 against 5.7): the call's own cost, the
+ * columns and the row encoded and the table copied out, is more than the row's work.
+ */
+export const DBF_MODULE_WARM_MIN_ROWS = 3;
+
+/**
  * The .dbf of `columns` holding `rows` as shapefile.wasm writes it, or undefined when no module is in use or it hands the
  * table back. dbfTable calls it from DBF_MODULE_MIN_ROWS rows; the check compares both.
  */
@@ -137,9 +146,9 @@ export function dbfTableWasm(columns: readonly DbfColumn[], rows: readonly DbfVa
   return out === NO_WASM ? undefined : (out as Uint8Array);
 }
 
-/** A .dbf table of `columns` holding `rows`, in UTF-8: shapefile.wasm's from DBF_MODULE_MIN_ROWS rows, else the TypeScript's. */
+/** A .dbf table of `columns` holding `rows`, in UTF-8: shapefile.wasm's from DBF_MODULE_MIN_ROWS rows (DBF_MODULE_WARM_MIN_ROWS once warm), else the TypeScript's. */
 export function dbfTable(columns: readonly DbfColumn[], rows: readonly DbfValue[][]): Uint8Array {
-  if (rows.length >= DBF_MODULE_MIN_ROWS) {
+  if (rows.length >= (wasm.warm(6) ? DBF_MODULE_WARM_MIN_ROWS : DBF_MODULE_MIN_ROWS)) {
     const out = dbfTableWasm(columns, rows);
     if (out) return out;
   }
@@ -258,12 +267,13 @@ function warmSets(): { columns: DbfColumn[]; rows: DbfValue[][]; sets: [ShapeGeo
   const columns: DbfColumn[] = [
     { name: "Layer", kind: "text" },
     { name: "Count", kind: "integer" },
-    { name: "Area", kind: "number" },
+    { name: "Area (m²)", kind: "number" },
     { name: "Shown", kind: "boolean" },
   ];
   const rows = [
     ["Walls", 3, 12.25, true],
-    ["Doors", null, 0.5, false],
+    // non-ASCII text, an integer left empty, a number with no value (NaN), a boolean left empty
+    ["Café", null, Number.NaN, null],
   ];
   const ring = (x: number): Pt3[] => [{ x, y: 0 }, { x: x + 10, y: 0 }, { x: x + 10, y: 10 }, { x, y: 0 }];
   const sets: [ShapeGeometry["kind"], (ShapeGeometry | null)[]][] = [
@@ -278,7 +288,8 @@ function warmSets(): { columns: DbfColumn[]; rows: DbfValue[][]; sets: [ShapeGeo
 const warmFiles = (set: ShapefileSet): Map<string, Uint8Array> => new Map([["warm.shp", set.shp], ["warm.shx", set.shx], ["warm.dbf", set.dbf], ["warm.cpg", set.cpg]]);
 
 // the module's warm-up (format's WasmSlot.warmWith): a made-up set of each kind, points with heights, lines and
-// polygons with a hole, a null feature, and a column of each kind, as shapefileSetWasm passes them, so operation 5's
+// polygons with a hole, a null feature, and a column of each kind (one name with characters a .dbf name can't hold, a
+// row of non-ASCII text, a NaN and an empty boolean), as shapefileSetWasm passes them, so operation 5's
 // usual code runs once; then the polygons read back (operation 0). Here (warmHere) the sets go through shapefileSetWasm,
 // so the plans it makes are compiled too
 wasm.warmWith(
@@ -288,13 +299,16 @@ wasm.warmWith(
     const writes = sets.map(([kind, features]) => [5, [{ kind, ...flatPlan(features), columns: plan, rows, ymd: clockYmd() }]] as const);
     // and the reader (readShapefiles, operation 0) on the polygon set as the TypeScript writes it
     const [kind, features] = sets[2]!;
-    return [...writes, [0, [warmFiles(shapefileSetTs(kind, features, columns, rows))]] as const];
+    // and a .dbf on its own (dbfTable, operation 6)
+    const table = [6, [{ columns: plan, rows, ymd: clockYmd() }]] as const;
+    return [...writes, [0, [warmFiles(shapefileSetTs(kind, features, columns, rows))]] as const, table];
   },
   () => {
     const { columns, rows, sets } = warmSets();
     let polygons: ShapefileSet | undefined;
     for (const [kind, features] of sets) polygons = shapefileSetWasm(kind, features, columns, rows);
     if (polygons) wasm.call(0, [warmFiles(polygons)]);
+    dbfTableWasm(columns, rows);
   },
 );
 

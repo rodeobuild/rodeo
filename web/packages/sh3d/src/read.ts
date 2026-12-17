@@ -688,13 +688,7 @@ function modelKind(bytes: Uint8Array): "3ds" | "zip" | "collada" | "obj" | null 
   return null;
 }
 
-// the module's warm-up (format's WasmSlot.warmWith): a made-up model of two faces, so operation 2 runs once compiled
-wasm.warmWith(
-  () => [[2, [Float64Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0.5, 9, 0, 0, 10, 0, 0.25, 9, 2, 0), Uint32Array.of(0, 9, 18)]]],
-  () => {
-    wasm.call(2, [Float64Array.of(0, 0, 0, 1, 0, 0, 0, 1, 0.5, 9, 0, 0, 10, 0, 0.25, 9, 2, 0), Uint32Array.of(0, 9, 18)]);
-  },
-);
+// the module's warm-up (op 2 here, ops 0 and 1 on a made-up home) is given to the slot in index.ts
 
 /**
  * A Collada model's faces as parts in y up, the frame a furniture model is placed in. A file with lines (a SketchUp

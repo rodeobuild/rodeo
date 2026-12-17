@@ -14,7 +14,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, NO_WASM } from "@rodeo.build/format";
 import { readShapefiles, type DbfColumn, type Pt3, type ShapeGeometry, type Shapefile } from "./index.ts";
-import { dbfTable, dbfTableWasm, MODULE_MIN_FEATURES, shapefileSet, shapefileSetTs, shapefileSetWasm } from "./write.ts";
+import { DBF_MODULE_MIN_ROWS, DBF_MODULE_WARM_MIN_ROWS, dbfTable, dbfTableWasm, MODULE_MIN_FEATURES, shapefileSet, shapefileSetTs, shapefileSetWasm } from "./write.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -237,6 +237,61 @@ check(sets > 0 && !firstDiff.includes("version-samples"), `${sets} public sets w
   }
   await wasm.use(mod);
   wasm.call = count;
+}
+
+// dbfTable's route: in the module from DBF_MODULE_WARM_MIN_ROWS rows once operation 6 has run on it (warm), from
+// DBF_MODULE_MIN_ROWS on a cold one, else in the TypeScript, with the same bytes; and warm, the module wins from the
+// warm floor (the best of nine batches of 20 ms each way)
+{
+  const columns: DbfColumn[] = [{ name: "Name", kind: "text" }, { name: "Area", kind: "number" }, { name: "Count", kind: "integer" }, { name: "Open", kind: "boolean" }];
+  const table = (n: number): (string | number | boolean | null)[][] => Array.from({ length: n }, (_, i) => [`Room ${i}`, i * 1.25 + 0.003, i, i % 2 === 0]);
+  let routed = 0;
+  const count = wasm.call;
+  wasm.call = (op: number, input: unknown) => {
+    if (op === 6) routed++;
+    return count(op, input as never);
+  };
+  const bytes = readFileSync(new URL("../shapefile.wasm", import.meta.url));
+  const tag = new TextEncoder().encode("rodeo-cold-dbf");
+  const cold = new Uint8Array(bytes.length + 3 + tag.length);
+  cold.set(bytes);
+  cold.set([0, 1 + tag.length, tag.length, ...tag], bytes.length);
+  await wasm.use(mod);
+  dbfTableWasm(columns, table(1));
+  for (const [n, warm] of [[DBF_MODULE_WARM_MIN_ROWS - 1, true], [DBF_MODULE_WARM_MIN_ROWS, true], [DBF_MODULE_MIN_ROWS - 1, false], [DBF_MODULE_MIN_ROWS, false]] as const) {
+    await wasm.use(warm ? mod : await WebAssembly.compile(cold));
+    check(wasm.warm(6) === warm, `the module is ${warm ? "warm" : "cold"} for dbfTable`);
+    const rows = table(n);
+    const before = routed;
+    const got = dbfTable(columns, rows as never);
+    const inModule = warm ? n >= DBF_MODULE_WARM_MIN_ROWS : n >= DBF_MODULE_MIN_ROWS;
+    check((routed > before) === inModule, `dbfTable of ${n} rows on a ${warm ? "warm" : "cold"} module is written ${inModule ? "in the module" : "in the TypeScript"}`);
+    await wasm.use(null);
+    check(differ(got, dbfTable(columns, rows as never)) === "", `dbfTable of ${n} rows gives the TypeScript's bytes`);
+  }
+  wasm.call = count;
+  await wasm.use(mod);
+  const best = (f: () => unknown): number => {
+    let b = Infinity;
+    for (let r = 0; r < 9; r++) {
+      let c = 0;
+      const t = performance.now();
+      do {
+        f();
+        c++;
+      } while (performance.now() - t < 20);
+      b = Math.min(b, (performance.now() - t) / c);
+    }
+    return b;
+  };
+  for (const n of [DBF_MODULE_WARM_MIN_ROWS, 30, 300]) {
+    const rows = table(n);
+    const m = best(() => dbfTableWasm(columns, rows as never));
+    await wasm.use(null);
+    const t = best(() => dbfTable(columns, rows as never));
+    await wasm.use(mod);
+    check(m < t, `warm, the module writes ${n} rows faster (${(m * 1000).toFixed(1)} µs against the TypeScript's ${(t * 1000).toFixed(1)})`);
+  }
 }
 
 check(calls > 100, `the module ran for ${calls} calls`);

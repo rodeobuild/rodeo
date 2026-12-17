@@ -112,7 +112,7 @@ Code: `web/packages/worksheet/src/read.ts` (`readSylk`, `parseSylk`), `web/packa
 
 ### Encoding of DIF and SYLK on write
 
-Code: `web/packages/worksheet/src/delimited.ts` (`windows1252`, `CP1252_HIGH`), `web/src/app/worksheetExport.ts`
+Code: `web/packages/worksheet/src/delimited.ts` (`windows1252`, `CP1252_HIGH`), `web/src/app/worksheetExport.ts`; worksheet.wasm's op 11 (`web/packages/worksheet/rust/src/write.rs`, `windows_1252`) gives the same bytes and count, used once warm from 160 characters (2026-12-17; `worksheetRoute.check.ts` times it, `worksheetWriteWasm.check.ts` compares it)
 
 - [x] ✅ **Windows-1252 bytes** — written: a character that Windows-1252 has is its byte (ASCII, 0xA0 to 0xFF, and the 27 with a code in 0x80 to 0x9F); any other character becomes `?` and is counted, and the export says how many "can't hold". Read: the decode is UTF-8 first, else Windows-1252, as for text. Checked: € written as 0x80 and read back; 中 and Ł written as `?` and counted
 
@@ -139,6 +139,10 @@ Code: `web/packages/worksheet/src/read.ts` (`readWorksheetFile`)
 - SYLK F records: the `D` and `N` fields of `F;P0;DG0G10;N3 10` (in `ooo80484-1.slk`, the one cell that has them) are not understood, nor the `G` or `F` letter before the font digit. The bold rule (`S` with `D`) has no sample with bold in the repo.
 - `unzip` doesn't check CRC-32, so a damaged stored entry reads as the bytes it has.
 - No check opens these files in Excel, Numbers or LibreOffice. `Numbers.app` is on the Mac these were checked on, but not used; the xlsx is written to match what openpyxl reads, which is not the same test.
+
+- 2026-12-17: the Rust writer (worksheet.wasm op 12) writes the sheet's XML into one String with no format! per cell: the same bytes (worksheetWriteWasm, now with XML's forbidden characters and sheets past column ZZ), 10,000 rows of eight 69 to 45.5 ms.
+
+- 2026-12-17: DIF and SYLK writing (ops 18, 19) are warmed with the rest of the worksheet module, and once warm go to the module from 10 rows (first call 1.6 to 2 times faster in Chromium from 100 rows); cold they stay at 8,000 rows.
 
 ## Next
 

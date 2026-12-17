@@ -385,17 +385,38 @@ const CP1252_HIGH: [char; 32] = [
     '€', '\u{81}', '‚', 'ƒ', '„', '…', '†', '‡', 'ˆ', '‰', 'Š', '‹', 'Œ', '\u{8d}', 'Ž', '\u{8f}', '\u{90}', '‘', '’', '“', '”', '•', '–', '—', '˜', '™', 'š', '›', 'œ', '\u{9d}', 'ž', 'Ÿ',
 ];
 
+/// The text in Windows-1252 (write.ts's windows1252): ASCII and U+00A0–U+00FF as their own byte, the characters of
+/// CP1252_HIGH (less the five it leaves undefined) as 0x80 and their place, any other character `?` and counted lost.
+/// Runs of ASCII are copied whole, eight bytes a step; only a character from U+0100 is looked up in the table.
 fn windows_1252(text: &str) -> (Vec<u8>, usize) {
-    let mut bytes = Vec::with_capacity(text.len());
+    const HI: u64 = 0x8080_8080_8080_8080;
+    let b = text.as_bytes();
+    let mut bytes = Vec::with_capacity(b.len());
     let mut lost = 0;
-    for ch in text.chars() {
+    let mut i = 0;
+    while i < b.len() {
+        let start = i;
+        while i + 8 <= b.len() {
+            let mut w = [0u8; 8];
+            w.copy_from_slice(&b[i..i + 8]);
+            if u64::from_le_bytes(w) & HI != 0 {
+                break;
+            }
+            i += 8;
+        }
+        while i < b.len() && b[i] < 0x80 {
+            i += 1;
+        }
+        bytes.extend_from_slice(&b[start..i]);
+        let Some(ch) = text[i..].chars().next() else { break };
+        i += ch.len_utf8();
         let code = ch as u32;
-        let high = CP1252_HIGH.iter().position(|&h| h == ch).filter(|_| !matches!(ch, '\u{81}' | '\u{8d}' | '\u{8f}' | '\u{90}' | '\u{9d}'));
-        if code < 0x80 || (0xa0..=0xff).contains(&code) {
+        if (0xa0..=0xff).contains(&code) {
             bytes.push(code as u8);
-        } else if let Some(i) = high {
-            bytes.push(0x80 + i as u8);
+        } else if let Some(k) = (code >= 0x100).then(|| CP1252_HIGH.iter().position(|&h| h == ch)).flatten() {
+            bytes.push(0x80 + k as u8);
         } else {
+            // U+0080–U+009F (the five CP1252_HIGH leaves undefined among them) and every other character
             bytes.push(0x3f);
             lost += 1;
         }
@@ -406,32 +427,60 @@ fn windows_1252(text: &str) -> (Vec<u8>, usize) {
 /// Text for XML: the control characters XML forbids left out, then the markup characters escaped.
 fn xml_text(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
-    for c in s.chars() {
-        let n = c as u32;
-        let forbidden = n <= 0x08 || n == 0x0b || n == 0x0c || (0x0e..=0x1f).contains(&n) || n == 0xfffe || n == 0xffff;
-        if forbidden {
-            continue;
-        }
-        match c {
-            '&' => out.push_str("&amp;"),
-            '<' => out.push_str("&lt;"),
-            '>' => out.push_str("&gt;"),
-            '"' => out.push_str("&quot;"),
-            _ => out.push(c),
-        }
-    }
+    xml_text_into(&mut out, s);
     out
 }
 
-/// The column's letters: A to Z, then AA, AB and on.
-fn column_name(col: usize) -> String {
-    let mut s = String::new();
+/// xml_text onto `out`. The runs of characters that need no change are copied whole (each change is ASCII, or one of
+/// U+FFFE and U+FFFF, which are left out).
+fn xml_text_into(out: &mut String, s: &str) {
+    let b = s.as_bytes();
+    let mut from = 0;
+    let mut i = 0;
+    while i < b.len() {
+        let x = b[i];
+        // U+FFFE and U+FFFF are EF BF BE and EF BF BF
+        let skip = if x == 0xef && i + 2 < b.len() && b[i + 1] == 0xbf && (b[i + 2] == 0xbe || b[i + 2] == 0xbf) {
+            3
+        } else if x <= 0x08 || x == 0x0b || x == 0x0c || (0x0e..=0x1f).contains(&x) {
+            1
+        } else {
+            0
+        };
+        let entity = match x {
+            b'&' => "&amp;",
+            b'<' => "&lt;",
+            b'>' => "&gt;",
+            b'"' => "&quot;",
+            _ => "",
+        };
+        if skip == 0 && entity.is_empty() {
+            i += 1;
+            continue;
+        }
+        out.push_str(&s[from..i]);
+        if skip > 0 {
+            i += skip;
+        } else {
+            out.push_str(entity);
+            i += 1;
+        }
+        from = i;
+    }
+    out.push_str(&s[from..]);
+}
+
+/// The column's letters onto `out`: A to Z, then AA, AB and on.
+fn push_column(out: &mut String, col: usize) {
+    let mut buf = [0u8; 16];
+    let mut i = buf.len();
     let mut n = col as u64 + 1;
     while n > 0 {
-        s.insert(0, (b'A' + ((n - 1) % 26) as u8) as char);
+        i -= 1;
+        buf[i] = b'A' + ((n - 1) % 26) as u8;
         n = (n - 1) / 26;
     }
-    s
+    out.push_str(std::str::from_utf8(&buf[i..]).unwrap_or(""));
 }
 
 /// The cell formats used, one per (bold, alignment) pair, in the order first met (index 0 is the default).
@@ -488,69 +537,117 @@ impl Styles {
     }
 }
 
-/// The sheet's XML: the rows (trailing empty ones left out), empty cells left out, merged ranges after the data.
+/// The sheet's XML: the rows (trailing empty ones left out), empty cells left out, merged ranges after the data. The
+/// rows are written straight onto one String (a row with no cell is taken back off it), with no String per cell.
 fn sheet_xml(rows: &[Vec<Cell>], merges: &[Merge], styles: &mut Styles) -> String {
     let (kept, _) = trimmed(rows, |c: &Cell| c.text.is_empty());
     let mut widths: Vec<Option<usize>> = Vec::new();
     let mut out = String::new();
     for (r, row) in kept.iter().enumerate() {
-        let mut cells = String::new();
+        let row_start = out.len();
+        out.push_str("<row r=\"");
+        push_index(&mut out, r + 1);
+        out.push_str("\">");
+        let mut any = false;
         for (c, cell) in row.iter().enumerate() {
             let v = cell.text.as_str();
             if v.is_empty() {
                 continue;
             }
+            any = true;
             let longest = longest_line(v);
             if widths.len() <= c {
                 widths.resize(c + 1, None);
             }
             widths[c] = Some(widths[c].unwrap_or(0).max(longest));
-            let reference = format!("{}{}", column_name(c), r + 1);
+            out.push_str("<c r=\"");
+            push_column(&mut out, c);
+            push_index(&mut out, r + 1);
+            out.push('"');
             let s = styles.of(cell);
-            let style = if s > 0 { format!(" s=\"{s}\"") } else { String::new() };
+            if s > 0 {
+                out.push_str(" s=\"");
+                push_index(&mut out, s);
+                out.push('"');
+            }
             if is_plain_number(v) {
-                cells.push_str(&format!("<c r=\"{reference}\"{style}><v>{}</v></c>", js::num_to_string(js::to_number(v))));
+                out.push_str("><v>");
+                js::push_num(&mut out, js::to_number(v));
+                out.push_str("</v></c>");
             } else {
-                let space = if starts_or_ends_with_space(v) || v.contains('\n') { " xml:space=\"preserve\"" } else { "" };
-                cells.push_str(&format!("<c r=\"{reference}\"{style} t=\"inlineStr\"><is><t{space}>{}</t></is></c>", xml_text(v)));
+                out.push_str(" t=\"inlineStr\"><is><t");
+                if starts_or_ends_with_space(v) || v.contains('\n') {
+                    out.push_str(" xml:space=\"preserve\"");
+                }
+                out.push('>');
+                xml_text_into(&mut out, v);
+                out.push_str("</t></is></c>");
             }
         }
-        if !cells.is_empty() {
-            out.push_str(&format!("<row r=\"{}\">{cells}</row>", r + 1));
+        if any {
+            out.push_str("</row>");
+        } else {
+            out.truncate(row_start);
         }
     }
     let mut cols = String::new();
     for (c, w) in widths.iter().enumerate() {
         if let Some(w) = w {
             let width = 60.min(8.max(w + 2));
-            cols.push_str(&format!("<col min=\"{0}\" max=\"{0}\" width=\"{width}\" customWidth=\"1\"/>", c + 1));
+            cols.push_str("<col min=\"");
+            push_index(&mut cols, c + 1);
+            cols.push_str("\" max=\"");
+            push_index(&mut cols, c + 1);
+            cols.push_str("\" width=\"");
+            push_index(&mut cols, width);
+            cols.push_str("\" customWidth=\"1\"/>");
         }
     }
-    let merged = if merges.is_empty() {
-        String::new()
-    } else {
-        let list: String = merges
-            .iter()
-            .map(|m| format!("<mergeCell ref=\"{}{}:{}{}\"/>", column_name(m.from.1), m.from.0 + 1, column_name(m.to.1), m.to.0 + 1))
-            .collect();
-        format!("<mergeCells count=\"{}\">{list}</mergeCells>", merges.len())
-    };
-    let cols_xml = if cols.is_empty() { String::new() } else { format!("<cols>{cols}</cols>") };
-    format!("{XML_HEAD}<worksheet xmlns=\"{MAIN}\">{cols_xml}<sheetData>{out}</sheetData>{merged}</worksheet>")
+    let mut merged = String::new();
+    if !merges.is_empty() {
+        merged.push_str("<mergeCells count=\"");
+        push_index(&mut merged, merges.len());
+        merged.push_str("\">");
+        for m in merges {
+            merged.push_str("<mergeCell ref=\"");
+            push_column(&mut merged, m.from.1);
+            push_index(&mut merged, m.from.0 + 1);
+            merged.push(':');
+            push_column(&mut merged, m.to.1);
+            push_index(&mut merged, m.to.0 + 1);
+            merged.push_str("\"/>");
+        }
+        merged.push_str("</mergeCells>");
+    }
+    let mut xml = String::with_capacity(XML_HEAD.len() + MAIN.len() + cols.len() + out.len() + merged.len() + 96);
+    xml.push_str(XML_HEAD);
+    xml.push_str("<worksheet xmlns=\"");
+    xml.push_str(MAIN);
+    xml.push_str("\">");
+    if !cols.is_empty() {
+        xml.push_str("<cols>");
+        xml.push_str(&cols);
+        xml.push_str("</cols>");
+    }
+    xml.push_str("<sheetData>");
+    xml.push_str(&out);
+    xml.push_str("</sheetData>");
+    xml.push_str(&merged);
+    xml.push_str("</worksheet>");
+    xml
 }
 
 /// The longest of a value's lines, split as /\r?\n/ splits, in UTF-16 units (l.length).
 fn longest_line(v: &str) -> usize {
-    let pieces: Vec<&str> = v.split('\n').collect();
-    let last = pieces.len() - 1;
-    pieces
-        .iter()
-        .enumerate()
-        .map(|(i, p)| {
-            let line = if i < last { p.strip_suffix('\r').unwrap_or(p) } else { p };
-            js::utf16_len(line)
-        })
-        .fold(0, usize::max)
+    // every piece but the last ended at a \n, and loses a \r before it
+    let mut longest = 0;
+    let mut rest = v;
+    while let Some(k) = rest.find('\n') {
+        let line = &rest[..k];
+        longest = longest.max(js::utf16_len(line.strip_suffix('\r').unwrap_or(line)));
+        rest = &rest[k + 1..];
+    }
+    longest.max(js::utf16_len(rest))
 }
 
 /// /^\s|\s$/: the first or the last character is JavaScript whitespace.

@@ -348,6 +348,22 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    strings are made, and typed arrays are copied into their own buffers or, with oneBuffer, into one new buffer, never
    left as views into the module's memory, which a later call's growth detaches (`format/src/wasm.check.ts` grows the
    memory after such a decode and checks every array). A crate used as a library gets `Value::Bytes` of them, as before.
+
+   **A small call's own cost (2026-12-17).** Below a few hundred bytes of work, a call's fixed cost decides whether the
+   module wins: on a one-point GeoJSON text it was about 3 µs against read.ts's 1 to 2 (native JSON.parse). Three parts
+   of it are now cheaper, every answer the same bytes and values:
+   - **Typed arrays of a small answer.** A new ArrayBuffer costs about 450 ns whatever its size. Decoded without
+     oneBuffer, a typed array of 64 bytes or fewer is copied into a scratch buffer and sliced from its type's view
+     (V8 keeps an array that small in its own heap: about 130 ns). With oneBuffer, an answer whose arrays fit in 1 KB
+     takes them from an 8 KB slab that later small answers share (wasm.ts's POOL), a view each (about 120 ns).
+   - **Shape headers.** A shape whose header names every key in full is kept by its header's bytes (HEAD_SHAPES): the
+     next answer with that header takes its shape without decoding its keys or making their JSON.
+   - **The commonest answer, in Rust.** One object of distinct keys whose values hold no object (value.rs's
+     write_lone_object) is written without the tables `Enc` makes for numbering keys and shapes (two hash maps and a
+     vector per answer): its keys are all new, so the bytes are write_in's.
+   A tiny GeoJSON answer decodes in 0.6 µs, not 1.3; a one-point read takes 3.3 µs, not 4.7. wireBytes.check.ts keeps
+   4,000 small answers decoded both ways while more are decoded after them (the slab rolls over) and compares every bit;
+   its value.rs echo, through rodeo-format-probe, gives the old probe's bytes for all 20,141 values.
 10. **What stays TypeScript.** Writers that take the editor's live drawing (an `EditSession`, the vwx `doc`) and
    anything that needs the DOM or a canvas. Port the readers and the pure functions: bytes in, plain values out.
 

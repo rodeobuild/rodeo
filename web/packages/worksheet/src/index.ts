@@ -36,7 +36,7 @@ import {
 import { formattedRows as formattedRowsTs, type ExportCell, type ExportMerge } from "./xlsx.ts";
 import type { WorksheetGrid } from "@rodeo.build/vwx/worksheet";
 import { cellsOfFile, flatCells, rowsOfCells } from "./flat.ts";
-import { WARM_CSV, WARM_GRID, WARM_ROWS } from "./warm.ts";
+import { WARM_1252, WARM_CSV, WARM_GRID, WARM_ROWS } from "./warm.ts";
 import { expandRows, expandSheets, type CompactRows } from "./compact.ts";
 import { wasm } from "./wasm.ts";
 
@@ -75,6 +75,14 @@ const SYLK_READ_WARM_MIN_CHARS = 0;
  */
 const WINDOWS_MIN_CHARS = 400_000;
 /**
+ * WINDOWS_MIN_CHARS once operation 11 has run on the module (the warm-up below). Since write.rs copies runs of ASCII
+ * whole and looks up only characters from U+0100 (2026-12-17; plain node, warm, µs, module against TypeScript): CSV
+ * with accented, euro and CJK characters 96 characters 1.43 against 1.50, 256 2.14 against 4.07, 5,200 29 against 80,
+ * 260,000 1,025 against 3,994; plain ASCII 128 level (1.05 against 1.06), 192 1.13 against 1.56, 16,000 5.2 against
+ * 111. Shorter text still loses (64 characters of ASCII 1.02 against 0.51): the call's own cost.
+ */
+export const WINDOWS_WARM_MIN_CHARS = 160;
+/**
  * Rows from which difText gives the module its cells, as one text (delimited.ts's flatRows). Chromium (2026-12-15, cached
  * module, first call, TypeScript against module, ms; 8 cells a row): 1,000 rows 2.57 against 3.79 (loses 47%), 2,500 4.85
  * against 5.93 (loses 22%), 5,000 8.35 against 8.69 (loses 4%), 8,000 13.56 against 11.88 (wins 12%), 12,000 18.2 against
@@ -87,6 +95,17 @@ const DIF_WRITE_MIN_ROWS = 8_000;
  * 11%), 8,000 14.36 against 13.64 (wins 5%). Gate raised from 4,000 rows (which lost on this first call).
  */
 const SYLK_WRITE_MIN_ROWS = 8_000;
+/**
+ * DIF_WRITE_MIN_ROWS and SYLK_WRITE_MIN_ROWS once op 18 or 19 has run on the module (`wasm.warm(18)`, `wasm.warm(19)`:
+ * the editor's warm-up, warmWith below). Chromium (2026-12-17, the worksheet module warmed by formatWarm's warmFormat as
+ * the editor does, each side's first call on its own fresh page, best of 4; 8 cells a row; module against TypeScript,
+ * ms, DIF then SYLK): 1 row level (2 µs each, warm); 10 rows below the timer's 0.1 ms on the first call, warm 9 against
+ * 13 and 9 against 14 µs; 100 rows first 0.1 against 0.3 and 0.1 against 0.2; 1,000 rows 1.1 against 1.8 and 1.0
+ * against 2.0; 5,000 rows 4.4 against 7.9 and 4.4 against 7.8; 8,000 rows 7.9 against 14.8 and 9.2 against 13.4.
+ */
+export const DIF_WRITE_WARM_MIN_ROWS = 10;
+/** See DIF_WRITE_WARM_MIN_ROWS. */
+export const SYLK_WRITE_WARM_MIN_ROWS = 10;
 
 /**
  * The sheets a file holds (read.ts's readWorksheetFile): a workbook read in worksheet.wasm when `wasm` has the module;
@@ -227,9 +246,9 @@ export function parseSylk(text: string): (ImportedCell | null)[][] {
   return readSylk(text).rows;
 }
 
-/** The text in Windows-1252 and how many characters it lost (delimited.ts's windows1252), in worksheet.wasm from WINDOWS_MIN_CHARS characters. */
+/** The text in Windows-1252 and how many characters it lost (delimited.ts's windows1252), in worksheet.wasm from WINDOWS_MIN_CHARS characters (WINDOWS_WARM_MIN_CHARS once warm). */
 export function windows1252(text: string): { bytes: Uint8Array; lost: number } {
-  if (text.length >= WINDOWS_MIN_CHARS) {
+  if (text.length >= (wasm.warm(11) ? WINDOWS_WARM_MIN_CHARS : WINDOWS_MIN_CHARS)) {
     const r = wasm.call(11, [text]);
     if (r !== NO_WASM) return r as { bytes: Uint8Array; lost: number };
   }
@@ -238,7 +257,7 @@ export function windows1252(text: string): { bytes: Uint8Array; lost: number } {
 
 /** The rows as DIF (delimited.ts), the cells given to the module as one text from DIF_WRITE_MIN_ROWS rows. */
 export function difText(rows: readonly (readonly string[])[], title: string): string {
-  if (rows.length >= DIF_WRITE_MIN_ROWS) {
+  if (wasm.inUse() && rows.length >= (wasm.warm(18) ? DIF_WRITE_WARM_MIN_ROWS : DIF_WRITE_MIN_ROWS)) {
     const f = flatRows(rows);
     const r = wasm.call(18, [f.text, f.cells, title]);
     if (r !== NO_WASM) return r as string;
@@ -248,7 +267,7 @@ export function difText(rows: readonly (readonly string[])[], title: string): st
 
 /** The rows as SYLK (delimited.ts), the cells given to the module as one text from SYLK_WRITE_MIN_ROWS rows. */
 export function sylkText(rows: readonly (readonly string[])[]): string {
-  if (rows.length >= SYLK_WRITE_MIN_ROWS) {
+  if (wasm.inUse() && rows.length >= (wasm.warm(19) ? SYLK_WRITE_WARM_MIN_ROWS : SYLK_WRITE_MIN_ROWS)) {
     const f = flatRows(rows);
     const r = wasm.call(19, [f.text, f.cells]);
     if (r !== NO_WASM) return r as string;
@@ -342,6 +361,7 @@ export function delimitedTextWasm(rows: readonly (readonly string[])[], format: 
 wasm.warmWith(
   () => {
     const f = flatCells(WARM_ROWS);
+    const r = flatRows(WARM_ROWS);
     return [
       [20, [WARM_CSV, ","]],
       [20, [WARM_CSV, ",", true]],
@@ -352,6 +372,11 @@ wasm.warmWith(
       // DIF and SYLK reads (parseDif, readSylk), warmed so their gates drop to 0 (the DIF and SYLK constants above)
       [5, [difTextTs(WARM_ROWS, "warm")]],
       [6, [sylkTextTs(WARM_ROWS)]],
+      // DIF and SYLK writes (difText, sylkText), warmed so their gates drop (DIF_WRITE_WARM_MIN_ROWS, SYLK_WRITE_WARM_MIN_ROWS)
+      [18, [r.text, r.cells, "warm"]],
+      [19, [r.text, r.cells]],
+      // Windows-1252 text (windows1252), warmed so its gate drops (WINDOWS_WARM_MIN_CHARS)
+      [11, [WARM_1252]],
     ];
   },
   () => {
@@ -362,6 +387,10 @@ wasm.warmWith(
     formattedRowsWasm(WARM_ROWS, WARM_GRID);
     wasm.call(5, [difTextTs(WARM_ROWS, "warm")]);
     wasm.call(6, [sylkTextTs(WARM_ROWS)]);
+    const f = flatRows(WARM_ROWS);
+    wasm.call(18, [f.text, f.cells, "warm"]);
+    wasm.call(19, [f.text, f.cells]);
+    wasm.call(11, [WARM_1252]);
   },
 );
 
@@ -372,11 +401,13 @@ wasm.warmWith(
  */
 export const FORMAT_MIN_CELLS = 60_000;
 /**
- * The same once op 23 has run on the module (`wasm.warm(23)`): the call's own cost loses up to 50 rows of eight cells
- * (10 rows 0.17 ms against 0.12, 50 rows 0.24 against 0.23) and wins from 100 (0.27 against 0.30; 1,000 rows 1.40
- * against 1.81), in fresh processes, seven a side.
+ * The same once op 23 has run on the module (`wasm.warm(23)`). Warm calls (plain node, 2026-12-17, eight cells a row,
+ * µs, module against TypeScript): 2 rows 2.2 against 2.4, 5 rows 3.6 against 6.1, 100 rows 55 against 122, 1,000 rows
+ * 546 against 1,153; one row of eight loses (1.7 against 1.2: the call's own cost). A first call after the warm-up is
+ * level with the TypeScript's at 2 to 100 rows (worksheetRoute.check.ts's warmed column, 0.17 to 0.42 ms either way: the
+ * loop around the numbers, which both run, is most of it). Was 800 cells, set from first calls alone.
  */
-export const FORMAT_WARM_MIN_CELLS = 800;
+export const FORMAT_WARM_MIN_CELLS = 16;
 
 /** Whether formattedRows asks the module which cells are numbers: it is in use, and the grid is past the gate for how warm it is. */
 export function formatRouted(grid: WorksheetGrid): boolean {

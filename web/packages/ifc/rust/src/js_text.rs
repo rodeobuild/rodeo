@@ -23,6 +23,10 @@ fn array_index(k: &str) -> Option<u32> {
 
 /// The positions of an object's keys in JavaScript's enumeration order: integer-like keys first, ascending, then the rest as set.
 pub fn js_key_order(keys: &[String]) -> Vec<usize> {
+    // the common case, no key an array index (one starts with a digit): the keys as set
+    if !keys.iter().any(|k| k.as_bytes().first().is_some_and(|b| b.is_ascii_digit())) {
+        return (0..keys.len()).collect();
+    }
     let mut indexed: Vec<(u32, usize)> = Vec::new();
     let mut rest: Vec<usize> = Vec::new();
     for (i, k) in keys.iter().enumerate() {

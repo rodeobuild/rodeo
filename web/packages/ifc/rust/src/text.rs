@@ -5,10 +5,10 @@
 
 use crate::js_text::*;
 use rodeo_format::js;
-use rodeo_format::json::{self, J};
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
-use std::collections::{HashMap, HashSet};
+use crate::fx::{HashMap, HashSet};
+use std::borrow::Cow;
 use std::rc::Rc;
 
 type Res<T> = Result<T, String>;
@@ -53,17 +53,70 @@ impl Schema {
         s
     }
 
+    /// Schema `which` (0..3) of a schemaTablesBlob: the strings, then each schema's entities and types (ifcText.ts).
+    fn from_blob(b: &[u8], which: usize) -> Schema {
+        let mut at = 0usize;
+        let u16_at = |at: &mut usize| -> usize {
+            let v = u16::from_le_bytes([b[*at], b[*at + 1]]) as usize;
+            *at += 2;
+            v
+        };
+        let count = u16_at(&mut at);
+        let mut strings: Vec<&str> = Vec::with_capacity(count);
+        for _ in 0..count {
+            let n = b[at] as usize;
+            strings.push(std::str::from_utf8(&b[at + 1..at + 1 + n]).unwrap_or(""));
+            at += 1 + n;
+        }
+        let mut s = Schema::default();
+        for k in 0..=which {
+            let entities = u16_at(&mut at);
+            if k == which {
+                s.entities.reserve(entities);
+            }
+            for _ in 0..entities {
+                let name = u16_at(&mut at);
+                let n = b[at] as usize;
+                at += 1;
+                if k < which {
+                    at += 4 * n;
+                    continue;
+                }
+                let mut attrs = Vec::with_capacity(n);
+                for _ in 0..n {
+                    let a = u16_at(&mut at);
+                    let kind = u16_at(&mut at);
+                    attrs.push((strings[a].to_string(), strings[kind].to_string()));
+                }
+                let upper = strings[name].to_uppercase();
+                s.entities.insert(upper.clone(), EntityInfo { name: upper, attrs });
+            }
+            let types = u16_at(&mut at);
+            if k < which {
+                at += 4 * types;
+                continue;
+            }
+            s.types.reserve(types);
+            for _ in 0..types {
+                let name = u16_at(&mut at);
+                let kind = u16_at(&mut at) as u16 as i16 as i64;
+                s.types.insert(strings[name].to_uppercase(), kind);
+            }
+        }
+        s
+    }
+
     fn is_entity(&self, name: &str) -> bool {
-        self.entities.contains_key(&name.to_uppercase())
+        self.entities.contains_key(upper_key(name).as_ref())
     }
 
     fn entity(&self, name: &str) -> Option<&EntityInfo> {
-        self.entities.get(&name.to_uppercase())
+        self.entities.get(upper_key(name).as_ref())
     }
 
     /// web-ifc's basic kind of a type: Some(code), Some(-1) for a list, None for none.
     fn basic_type(&self, name: &str) -> Option<i64> {
-        self.types.get(&name.to_uppercase()).copied()
+        self.types.get(upper_key(name).as_ref()).copied()
     }
 
     /// The entity's spelling in the schema, or the name as given.
@@ -72,6 +125,187 @@ impl Schema {
             Some(e) => e.name.clone(),
             None => name.to_string(),
         }
+    }
+}
+
+/// `name.toUpperCase()` as a map key, borrowed when the name is ASCII with no lower-case letter (most schema names).
+fn upper_key(name: &str) -> Cow<'_, str> {
+    if name.bytes().all(|b| b.is_ascii() && !b.is_ascii_lowercase()) {
+        Cow::Borrowed(name)
+    } else if name.is_ascii() {
+        Cow::Owned(name.to_ascii_uppercase())
+    } else {
+        Cow::Owned(name.to_uppercase())
+    }
+}
+
+/// `a.toLowerCase() === b.toLowerCase()` (str::to_lowercase of each), with no String made when both are ASCII.
+fn lower_eq(a: &str, b: &str) -> bool {
+    // two ASCII first letters that differ in more than case: the lower-case texts start differently
+    if let (Some(&p), Some(&q)) = (a.as_bytes().first(), b.as_bytes().first()) {
+        if p.is_ascii() && q.is_ascii() && !p.eq_ignore_ascii_case(&q) {
+            return false;
+        }
+    }
+    // texts that differ only in ASCII letters' case lower to the same text (the other characters are the same, in the
+    // same places, and an ASCII letter's case does not change how they lower)
+    if a.eq_ignore_ascii_case(b) {
+        return true;
+    }
+    if a.is_ascii() && b.is_ascii() {
+        return false;
+    }
+    a.to_lowercase() == b.to_lowercase()
+}
+
+/// The reader parse_json walks the text's bytes with: json.rs's grammar on UTF-8 (whitespace is space, tab, line feed and
+/// carriage return; a number as Number reads it; no control character in a string), and the first lone surrogate met.
+struct JsonIn<'a> {
+    b: &'a [u8],
+    i: usize,
+    lone: Option<&'static str>,
+}
+
+impl JsonIn<'_> {
+    fn ws(&mut self) {
+        while self.i < self.b.len() && matches!(self.b[self.i], b' ' | b'\t' | b'\n' | b'\r') {
+            self.i += 1;
+        }
+    }
+
+    fn word(&mut self, w: &[u8], v: V) -> Option<V> {
+        if self.b[self.i..].starts_with(w) {
+            self.i += w.len();
+            Some(v)
+        } else {
+            None
+        }
+    }
+
+    fn digits(&mut self) -> usize {
+        let start = self.i;
+        while self.i < self.b.len() && self.b[self.i].is_ascii_digit() {
+            self.i += 1;
+        }
+        self.i - start
+    }
+
+    fn number(&mut self) -> Option<V> {
+        let start = self.i;
+        if self.b.get(self.i) == Some(&b'-') {
+            self.i += 1;
+        }
+        match *self.b.get(self.i)? {
+            b'0' => self.i += 1,
+            b'1'..=b'9' => {
+                self.digits();
+            }
+            _ => return None,
+        }
+        if self.b.get(self.i) == Some(&b'.') {
+            self.i += 1;
+            if self.digits() == 0 {
+                return None;
+            }
+        }
+        if matches!(self.b.get(self.i), Some(b'e') | Some(b'E')) {
+            self.i += 1;
+            if matches!(self.b.get(self.i), Some(b'+') | Some(b'-')) {
+                self.i += 1;
+            }
+            if self.digits() == 0 {
+                return None;
+            }
+        }
+        std::str::from_utf8(&self.b[start..self.i]).ok()?.parse::<f64>().ok().map(V::Num)
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let h = self.b.get(self.i..self.i + 4)?;
+        let mut v = 0u32;
+        for &c in h {
+            v = v * 16 + (c as char).to_digit(16)?;
+        }
+        self.i += 4;
+        Some(v)
+    }
+
+    /// A string from its opening quote; a lone surrogate (an escape of one, unpaired) is noted as `what`, the first only.
+    fn string(&mut self, what: &'static str) -> Option<String> {
+        self.i += 1;
+        let mut out = String::new();
+        loop {
+            // a run of plain bytes is copied in one go (the text is UTF-8, and a run ends only at an ASCII byte)
+            let start = self.i;
+            let mut j = start;
+            while j < self.b.len() && !matches!(self.b[j], b'"' | b'\\' | 0x00..=0x1f) {
+                j += 1;
+            }
+            out.push_str(std::str::from_utf8(&self.b[start..j]).ok()?);
+            self.i = j;
+            match *self.b.get(self.i)? {
+                b'"' => {
+                    self.i += 1;
+                    return Some(out);
+                }
+                b'\\' => {
+                    let e = *self.b.get(self.i + 1)?;
+                    self.i += 2;
+                    match e {
+                        b'"' => out.push('"'),
+                        b'\\' => out.push('\\'),
+                        b'/' => out.push('/'),
+                        b'b' => out.push('\u{8}'),
+                        b'f' => out.push('\u{c}'),
+                        b'n' => out.push('\n'),
+                        b'r' => out.push('\r'),
+                        b't' => out.push('\t'),
+                        b'u' => {
+                            let u = self.hex4()?;
+                            let c = if (0xd800..0xdc00).contains(&u) && self.b.get(self.i..self.i + 2) == Some(&b"\\u"[..]) {
+                                // a high surrogate: paired with a low one's escape after it, else alone
+                                let at = self.i;
+                                self.i += 2;
+                                match self.hex4() {
+                                    Some(lo) if (0xdc00..0xe000).contains(&lo) => char::from_u32(0x10000 + ((u - 0xd800) << 10) + (lo - 0xdc00)),
+                                    Some(_) => {
+                                        self.i = at;
+                                        None
+                                    }
+                                    None => return None,
+                                }
+                            } else {
+                                char::from_u32(u)
+                            };
+                            match c {
+                                Some(c) => out.push(c),
+                                None => {
+                                    self.lone.get_or_insert(what);
+                                    out.push('\u{fffd}');
+                                }
+                            }
+                        }
+                        _ => return None,
+                    }
+                }
+                // a control character is not allowed in a string
+                _ => return None,
+            }
+        }
+    }
+}
+
+/// Where a value is, for the writer's messages: its entity's name and the attribute (`IFCWALL.Name`), formatted only
+/// when a message is made.
+#[derive(Clone, Copy)]
+pub struct At<'a> {
+    cls: &'a str,
+    attr: &'a str,
+}
+
+impl std::fmt::Display for At<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}.{}", self.cls, self.attr)
     }
 }
 
@@ -130,8 +364,8 @@ impl Ctx {
             auto: 0,
             notes: Vec::new(),
             wnotes: Vec::new(),
-            numbers: HashMap::new(),
-            ids: HashMap::new(),
+            numbers: HashMap::default(),
+            ids: HashMap::default(),
             lines: Vec::new(),
         }
     }
@@ -177,25 +411,25 @@ impl Ctx {
 
     /// `idOf`: an entity's globalId, else its id (an `id` key is no id when the entity has an attribute of that name).
     fn id_of(&self, id: usize, attrs: &[(String, String)]) -> Option<String> {
-        let keys = self.keys_js(id);
-        if let Some(k) = keys.iter().find(|k| k.to_lowercase() == "globalid" && matches!(self.get(id, k), Some(V::Str(_)))) {
-            return match self.get(id, k) {
-                Some(V::Str(s)) => Some(s.clone()),
+        let o = &self.objs[id];
+        let order = js_key_order(&o.keys);
+        // the first key of the name in JavaScript's order, whose value (the object's own, under that exact key) is a string
+        let first_str = |name: &str| {
+            order.iter().find_map(|&i| match &o.vals[i] {
+                V::Str(s) if lower_eq(&o.keys[i], name) => Some(s.clone()),
                 _ => None,
-            };
+            })
+        };
+        if let Some(g) = first_str("globalid") {
+            return Some(g);
         }
-        let has_id_attr = attrs.iter().any(|(n, _)| n.to_lowercase() == "id");
-        let idk = keys.iter().find(|k| k.to_lowercase() == "id" && matches!(self.get(id, k), Some(V::Str(_))));
-        match idk {
-            Some(k) if !has_id_attr => match self.get(id, k) {
-                Some(V::Str(s)) => Some(s.clone()),
-                _ => None,
-            },
-            _ => None,
+        if attrs.iter().any(|(n, _)| lower_eq(n, "id")) {
+            return None;
         }
+        first_str("id")
     }
 
-    fn ref_text(&self, id: Option<&V>, where_: &str) -> Res<String> {
+    fn ref_text(&self, id: Option<&V>, where_: At<'_>) -> Res<String> {
         let s = match id {
             Some(V::Str(s)) => s,
             _ => return Err(format!("{where_} refers to something that has no id")),
@@ -208,35 +442,97 @@ impl Ctx {
 
     // ---- the readers (ifcText.ts's readers that build the objects) -------------------------------------------------
 
-    /// The JSON value of a parsed text, as an arena value (a string with a lone surrogate goes to TypeScript).
-    fn from_json(&mut self, j: &J) -> Res<V> {
-        Ok(match j {
-            J::Null => V::Null,
-            J::Bool(b) => V::Bool(*b),
-            J::Num(x) => V::Num(*x),
-            J::Str(u) => V::Str(utf16_to_string(u).ok_or_else(|| to_typescript("a lone surrogate in a string"))?),
-            J::Arr(items) => {
-                let mut out = Vec::with_capacity(items.len());
-                for it in items {
-                    out.push(self.from_json(it)?);
-                }
-                V::Arr(out)
-            }
-            J::Obj(entries) => {
+    /// JSON.parse of the text, straight into the arena (no UTF-16 copy of the text and no tree of its own): json.rs's
+    /// parse and the arena's objects built from it, to the value. A repeated key keeps its first place and its last value
+    /// (`set`); the keys are kept as written, and every reader of them takes JavaScript's order (js_key_order). A text
+    /// that is not JSON is refused as such; one that is, with a lone surrogate in a string or a key, goes to TypeScript.
+    fn parse_json(&mut self, text: &str) -> Res<V> {
+        let mut p = JsonIn { b: text.as_bytes(), i: 0, lone: None };
+        p.ws();
+        let v = self.json_value(&mut p);
+        p.ws();
+        match v {
+            Some(v) if p.i == p.b.len() => match p.lone {
+                Some(what) => Err(to_typescript(what)),
+                None => Ok(v),
+            },
+            _ => Err("it isn't IFC-JSON: its text is not JSON".into()),
+        }
+    }
+
+    fn json_value(&mut self, p: &mut JsonIn) -> Option<V> {
+        match *p.b.get(p.i)? {
+            b'{' => {
+                p.i += 1;
                 let id = self.new_obj();
-                for (k, v) in entries {
-                    let key = utf16_to_string(k).ok_or_else(|| to_typescript("a lone surrogate in a key"))?;
-                    let val = self.from_json(v)?;
-                    self.set(id, &key, val);
+                p.ws();
+                if p.b.get(p.i) == Some(&b'}') {
+                    p.i += 1;
+                    return Some(V::Obj(id));
                 }
-                V::Obj(id)
+                loop {
+                    if p.b.get(p.i) != Some(&b'"') {
+                        return None;
+                    }
+                    let key = p.string("a lone surrogate in a key")?;
+                    p.ws();
+                    if p.b.get(p.i) != Some(&b':') {
+                        return None;
+                    }
+                    p.i += 1;
+                    p.ws();
+                    let val = self.json_value(p)?;
+                    self.set(id, &key, val);
+                    p.ws();
+                    match p.b.get(p.i) {
+                        Some(b',') => {
+                            p.i += 1;
+                            p.ws();
+                        }
+                        Some(b'}') => {
+                            p.i += 1;
+                            return Some(V::Obj(id));
+                        }
+                        _ => return None,
+                    }
+                }
             }
-        })
+            b'[' => {
+                p.i += 1;
+                p.ws();
+                let mut items = Vec::new();
+                if p.b.get(p.i) == Some(&b']') {
+                    p.i += 1;
+                    return Some(V::Arr(items));
+                }
+                loop {
+                    items.push(self.json_value(p)?);
+                    p.ws();
+                    match p.b.get(p.i) {
+                        Some(b',') => {
+                            p.i += 1;
+                            p.ws();
+                        }
+                        Some(b']') => {
+                            p.i += 1;
+                            return Some(V::Arr(items));
+                        }
+                        _ => return None,
+                    }
+                }
+            }
+            b'"' => p.string("a lone surrogate in a string").map(V::Str),
+            b't' => p.word(b"true", V::Bool(true)),
+            b'f' => p.word(b"false", V::Bool(false)),
+            b'n' => p.word(b"null", V::Null),
+            b'-' | b'0'..=b'9' => p.number(),
+            _ => None,
+        }
     }
 
     /// `nodesById`: the first object in each id (pre-order over values), with the id as its key.
     fn nodes_by_id(&self, roots: &[V]) -> HashMap<String, usize> {
-        let mut by = HashMap::new();
+        let mut by = HashMap::default();
         fn walk(c: &Ctx, v: &V, by: &mut HashMap<String, usize>) {
             match v {
                 V::Arr(items) => {
@@ -263,7 +559,7 @@ impl Ctx {
 
     /// `setBack`: a relation's attribute `name` names the entity `id` (a list gets it appended).
     fn set_back(&mut self, rel: usize, name: &str, id: &str) {
-        let key = self.keys_js(rel).into_iter().find(|k| k.to_lowercase() == name.to_lowercase()).unwrap_or_else(|| name.to_string());
+        let key = self.keys_js(rel).into_iter().find(|k| lower_eq(k, name)).unwrap_or_else(|| name.to_string());
         let v = self.get(rel, &key).cloned();
         let target = self.new_obj();
         self.set(target, "ref", V::Str(id.to_string()));
@@ -329,7 +625,7 @@ impl Ctx {
         }
         let attrs_of: Vec<(String, String)> = self.sch.entity(&cls).map(|e| e.attrs.clone()).unwrap_or_default();
         for child in &el.children {
-            let attr = attrs_of.iter().rev().find(|(n, _)| n.to_lowercase() == child.name.to_lowercase()).cloned();
+            let attr = attrs_of.iter().rev().find(|(n, _)| lower_eq(n, &child.name)).cloned();
             let back = inverse_to(&child.name);
             let rel_class = inverse_class(&child.name);
             // the relation element is checked before the attributes: IsTypedBy is an inverse, listed among the attributes
@@ -436,7 +732,7 @@ impl Ctx {
         // no children: a reference, or an entity of the attribute's declared class with its values as attributes
         let has_values = el.attrs.iter().any(|(a, _)| !["id", "value", "type", "xsi:type"].contains(&a.as_str()));
         if k.base == "r" && !k.decl.is_empty() && (has_values || el.attr("id").is_some()) {
-            let decl = k.decl.clone();
+            let decl = k.decl;
             return Ok(V::Obj(self.xml_node(el, &decl)?));
         }
         if k.depth > 0 {
@@ -476,22 +772,38 @@ impl Ctx {
                 if !matches!(self.get(id, "type"), Some(V::Str(_))) && !decl.is_empty() {
                     self.set(id, "type", V::Str(decl.to_string()));
                 }
-                let ty = match self.get(id, "type") {
-                    Some(V::Str(t)) => t.clone(),
-                    _ => String::new(),
-                };
-                if !ty.is_empty() && !self.sch.is_entity(&ty) && self.sch.basic_type(&ty).is_none() {
-                    return Err(format!("{ty} is neither an entity nor a type of the schema"));
-                }
-                if !self.sch.is_entity(&ty) {
-                    for (k, x) in self.entries(id) {
-                        if k != "type" {
-                            self.number(&x, "")?;
+                let sch = Rc::clone(&self.sch);
+                let found = match self.get(id, "type") {
+                    Some(V::Str(ty)) => {
+                        let found = sch.entity(ty);
+                        if found.is_none() && !ty.is_empty() && sch.basic_type(ty).is_none() {
+                            return Err(format!("{ty} is neither an entity nor a type of the schema"));
                         }
+                        found
                     }
-                    return Ok(());
-                }
-                let info = self.sch.entity(&ty).cloned().expect("checked above");
+                    _ => None,
+                };
+                let info = match found {
+                    Some(info) => info,
+                    None => {
+                        // a typed value or a plain object: what it holds is numbered, in JavaScript's order (the values
+                        // lent out of the arena meanwhile)
+                        let order: Vec<usize> = {
+                            let keys = &self.objs[id].keys;
+                            js_key_order(keys).into_iter().filter(|&i| keys[i] != "type").collect()
+                        };
+                        let vals = std::mem::take(&mut self.objs[id].vals);
+                        let mut done = Ok(());
+                        for i in order {
+                            done = self.number(&vals[i], "");
+                            if done.is_err() {
+                                break;
+                            }
+                        }
+                        self.objs[id].vals = vals;
+                        return done;
+                    }
+                };
                 let idv = self.id_of(id, &info.attrs);
                 if let Some(s) = &idv {
                     if self.ids.contains_key(s) {
@@ -510,18 +822,27 @@ impl Ctx {
                     }
                 }
                 self.lines.push(Line { n, node: id, info: info.name.clone() });
-                // each attribute's value is numbered with the class its kind declares; other keys (inverses) with none
-                let mut kind_of_key: HashMap<String, String> = HashMap::new();
-                for (name, kind) in &info.attrs {
-                    kind_of_key.insert(name.to_lowercase(), kind_of(kind).decl);
-                }
-                for (k, x) in self.entries(id) {
-                    if k != "type" && k != "id" {
-                        let d = kind_of_key.get(&k.to_lowercase()).cloned().unwrap_or_default();
-                        self.number(&x, &d)?;
+                // each attribute's value is numbered with the class its kind declares (the last attribute of its name, as
+                // a map by lower-case name keeps); other keys (inverses) with none
+                let plan: Vec<(usize, &str)> = {
+                    let keys = &self.objs[id].keys;
+                    js_key_order(keys)
+                        .into_iter()
+                        .filter(|&i| keys[i] != "type" && keys[i] != "id")
+                        .map(|i| (i, info.attrs.iter().rev().find(|(name, _)| lower_eq(name, &keys[i])).map_or("", |(_, kind)| kind_of(kind).decl)))
+                        .collect()
+                };
+                // the values are lent out of the arena while they are numbered (a value is never its own object's parent)
+                let vals = std::mem::take(&mut self.objs[id].vals);
+                let mut done = Ok(());
+                for (i, decl) in plan {
+                    done = self.number(&vals[i], decl);
+                    if done.is_err() {
+                        break;
                     }
                 }
-                Ok(())
+                self.objs[id].vals = vals;
+                done
             }
             _ => Ok(()),
         }
@@ -529,104 +850,132 @@ impl Ctx {
 
     /// Pass two: one line for the entity, its attributes in the schema's order.
     fn line_for(&mut self, idx: usize) -> Res<String> {
+        let mut wn = std::mem::take(&mut self.wnotes);
+        let out = self.line_text(idx, &mut wn);
+        self.wnotes = wn;
+        out
+    }
+
+    /// line_for's text, written into one String: the object's values borrowed, the writer's notes onto `wn`.
+    fn line_text(&self, idx: usize, wn: &mut Vec<String>) -> Res<String> {
         let node = self.lines[idx].node;
         let n = self.lines[idx].n;
-        let info = self.sch.entity(&self.lines[idx].info).cloned().expect("a numbered entity");
-        let keys = self.keys_js(node);
-        let mut by_lower: HashMap<String, String> = HashMap::new();
-        for k in &keys {
-            by_lower.insert(k.to_lowercase(), k.clone());
-        }
-        let mut used: HashSet<String> = HashSet::new();
-        let mut attrs: Vec<String> = Vec::new();
-        for (name, kind) in &info.attrs {
-            match by_lower.get(&name.to_lowercase()).cloned() {
-                None => attrs.push("$".to_string()),
-                Some(key) => {
-                    used.insert(key.clone());
-                    let v = self.get(node, &key).cloned();
-                    attrs.push(self.step(v.as_ref(), kind, &format!("{}.{}", info.name, name))?);
+        let info = self.sch.entity(&self.lines[idx].info).expect("a numbered entity");
+        let obj = &self.objs[node];
+        let order = js_key_order(&obj.keys);
+        let mut used = vec![false; obj.keys.len()];
+        let mut line = String::with_capacity(32 + 16 * info.attrs.len());
+        line.push('#');
+        line.push_str(&n.to_string());
+        line.push('=');
+        line.push_str(&info.name);
+        line.push('(');
+        for (a, (name, kind)) in info.attrs.iter().enumerate() {
+            if a > 0 {
+                line.push(',');
+            }
+            // the key of this name, any case: the last in JavaScript's key order (as a map by lower-case name keeps)
+            match order.iter().rev().copied().find(|&i| lower_eq(&obj.keys[i], name)) {
+                None => line.push('$'),
+                Some(i) => {
+                    used[i] = true;
+                    let v = obj.vals.get(i);
+                    line.push_str(&self.step(wn, v, kind, At { cls: &info.name, attr: name })?);
                 }
             }
         }
         // a key the schema does not have is an error when it holds a basic value, and an inverse when it holds entities
-        for (k, v) in self.entries(node) {
-            if used.contains(&k) || k == "type" || k == "href" || k == "ref" {
+        for &i in &order {
+            let k = &obj.keys[i];
+            if used[i] || k == "type" || k == "href" || k == "ref" {
                 continue;
             }
-            if k.to_lowercase() == "id" || k.to_lowercase() == "globalid" {
+            if lower_eq(k, "id") || lower_eq(k, "globalid") {
                 continue;
             }
-            match v {
+            match &obj.vals[i] {
                 V::Obj(_) | V::Arr(_) => {
                     // an inverse attribute: a STEP file does not store it (the note is not returned, as in the TypeScript)
                 }
                 _ => return Err(format!("{} has no attribute {k}", info.name)),
             }
         }
-        Ok(format!("#{n}={}({});", info.name, attrs.join(",")))
+        line.push_str(");");
+        Ok(line)
     }
 
     /// One attribute's value: `$` for none, a list in brackets, or the value's STEP form.
-    fn step(&mut self, v: Option<&V>, kind: &str, where_: &str) -> Res<String> {
+    fn step(&self, wn: &mut Vec<String>, v: Option<&V>, kind: &str, where_: At<'_>) -> Res<String> {
         let v = match v {
             None | Some(V::Null) => return Ok("$".to_string()),
             Some(v) => v,
         };
         let k = kind_of(kind);
         if k.depth > 0 {
-            return self.list(v, &k, where_);
+            return self.list(wn, v, &k, where_);
         }
-        self.scalar(v, &k.base, &k.decl, where_)
+        self.scalar(wn, v, k.base, k.decl, where_)
     }
 
     /// A list: an array, or a text of numbers (GeometryGym writes `"0 0 0"`), or one item when the file gives one.
-    fn list(&mut self, v: &V, k: &Kind, where_: &str) -> Res<String> {
+    fn list(&self, wn: &mut Vec<String>, v: &V, k: &Kind, where_: At<'_>) -> Res<String> {
         if let V::Str(text) = v {
             if k.base != "n" && k.base != "i" {
                 return Err(format!("{where_} is a list written as one text"));
             }
-            let cls = where_.split('.').next().unwrap_or("").to_string();
+            let cls = where_.cls;
             // the writer's notes (ifcText.ts's Writer.notes): the file's notes do not take them
-            let items = numbers_in(text, k.depth, &cls, &mut self.wnotes);
-            let mut parts: Vec<String> = Vec::new();
-            for it in &items {
+            let items = numbers_in(text, k.depth, cls, wn);
+            let mut out = String::from("(");
+            for (n, it) in items.iter().enumerate() {
+                if n > 0 {
+                    out.push(',');
+                }
                 match it {
-                    NumItem::Num(x) => parts.push(self.number1(&V::Num(*x), &k.base, where_)?),
+                    NumItem::Num(x) => out.push_str(&self.number1(wn, &V::Num(*x), k.base, where_)?),
                     NumItem::Arr(xs) => {
-                        let mut inner: Vec<String> = Vec::new();
-                        for x in xs {
-                            inner.push(self.number1(&V::Num(*x), &k.base, where_)?);
+                        out.push('(');
+                        for (m, x) in xs.iter().enumerate() {
+                            if m > 0 {
+                                out.push(',');
+                            }
+                            out.push_str(&self.number1(wn, &V::Num(*x), k.base, where_)?);
                         }
-                        parts.push(format!("({})", inner.join(",")));
+                        out.push(')');
                     }
                 }
             }
-            return Ok(format!("({})", parts.join(",")));
+            out.push(')');
+            return Ok(out);
         }
-        let items: Vec<V> = match v {
-            V::Arr(a) => a.clone(),
-            other => vec![other.clone()],
+        let items: &[V] = match v {
+            V::Arr(a) => a,
+            other => std::slice::from_ref(other),
         };
-        let inner = Kind { depth: k.depth.saturating_sub(1), base: k.base.clone(), decl: k.decl.clone() };
-        let mut parts: Vec<String> = Vec::new();
-        for it in &items {
+        let inner = Kind { depth: k.depth.saturating_sub(1), base: k.base, decl: k.decl };
+        let mut out = String::with_capacity(2 + 12 * items.len());
+        out.push('(');
+        for (n, it) in items.iter().enumerate() {
+            if n > 0 {
+                out.push(',');
+            }
             if inner.depth > 0 {
-                parts.push(self.list(it, &inner, where_)?);
+                out.push_str(&self.list(wn, it, &inner, where_)?);
             } else {
-                parts.push(self.scalar(it, &inner.base, &inner.decl, where_)?);
+                out.push_str(&self.scalar(wn, it, inner.base, inner.decl, where_)?);
             }
         }
-        Ok(format!("({})", parts.join(",")))
+        out.push(')');
+        Ok(out)
     }
 
-    fn number1(&mut self, v: &V, base: &str, where_: &str) -> Res<String> {
+    fn number1(&self, wn: &mut Vec<String>, v: &V, base: &str, where_: At<'_>) -> Res<String> {
         let mut v = v.clone();
         if let V::Str(s) = &v {
             let t = js::trim(s).to_string();
             if is_decimal_comma(&t) {
                 // buildingSMART's ADD2_TC1 ifcXML examples write one real with a decimal comma (Precision="0,0001")
-                self.wnotes.push(format!("{where_} is written \"{t}\" with a decimal comma, and is read as a point"));
+                wn.push(format!("{where_} is written \"{t}\" with a decimal comma, and is read as a point"));
                 v = V::Num(js::to_number(&t.replace(',', ".")));
             }
         }
@@ -647,7 +996,7 @@ impl Ctx {
     }
 
     /// A basic value, a reference, an enumeration or a typed wrapper, by its kind.
-    fn scalar(&mut self, v: &V, base: &str, decl: &str, where_: &str) -> Res<String> {
+    fn scalar(&self, wn: &mut Vec<String>, v: &V, base: &str, decl: &str, where_: At<'_>) -> Res<String> {
         match v {
             V::Null => return Ok("$".to_string()),
             V::Str(s) if s == "*" => return Ok("*".to_string()),
@@ -655,7 +1004,7 @@ impl Ctx {
             V::Arr(items) => {
                 let mut parts: Vec<String> = Vec::new();
                 for it in items {
-                    parts.push(self.scalar(it, "s", "", where_)?);
+                    parts.push(self.scalar(wn, it, "s", "", where_)?);
                 }
                 return Ok(format!("({})", parts.join(",")));
             }
@@ -679,10 +1028,10 @@ impl Ctx {
                     }
                     // a SELECT takes its typed value (`IFCLABEL('x')`); a plain attribute takes the value inside the wrapper
                     if base == "x" || base == "r" {
-                        return self.typed(id, where_);
+                        return self.typed(wn, id, where_);
                     }
                     let inner = self.only_value(id, where_)?;
-                    return self.scalar(&inner, base, decl, where_);
+                    return self.scalar(wn, &inner, base, decl, where_);
                 }
                 return Err(format!("{where_} has an object with no type"));
             }
@@ -721,8 +1070,8 @@ impl Ctx {
             return Err(format!("{where_} is a boolean, and the value is {}", json_of(v)));
         }
         if base == "i" || base == "n" {
-            if let (V::Str(s), "n") = (v, base) {
-                return self.number1(&V::Str(s.clone()), "n", where_);
+            if let (V::Str(_), "n") = (v, base) {
+                return self.number1(wn, v, "n", where_);
             }
             let x = match v {
                 V::Str(s) => js::to_number(s),
@@ -751,7 +1100,7 @@ impl Ctx {
     }
 
     /// A typed wrapper: `IFCLENGTHMEASURE(3.)`. Its one value is the only key but `type`.
-    fn typed(&mut self, node: usize, where_: &str) -> Res<String> {
+    fn typed(&self, wn: &mut Vec<String>, node: usize, where_: At<'_>) -> Res<String> {
         let tname = match self.get(node, "type") {
             Some(V::Str(t)) => t.clone(),
             _ => String::new(),
@@ -764,7 +1113,7 @@ impl Ctx {
         };
         if kind == -1 {
             let k = guess_list_kind(&v);
-            return Ok(format!("{ty}({})", self.step(Some(&v), &k, where_)?));
+            return Ok(format!("{ty}({})", self.step(wn, Some(&v), &k, where_)?));
         }
         if kind == 10 || kind == 4 {
             let arg = match &v {
@@ -772,16 +1121,16 @@ impl Ctx {
                 other => other.clone(),
             };
             let base = if kind == 10 { "i" } else { "n" };
-            return Ok(format!("{ty}({})", self.number1(&arg, base, where_)?));
+            return Ok(format!("{ty}({})", self.number1(wn, &arg, base, where_)?));
         }
         if kind == 1 {
             return Ok(format!("{ty}({})", step_string(&js_string(&v))));
         }
-        Ok(format!("{ty}({})", self.scalar(&v, "b", "", where_)?))
+        Ok(format!("{ty}({})", self.scalar(wn, &v, "b", "", where_)?))
     }
 
     /// The one value a typed wrapper holds, besides its `type` and `id`; null when it holds none.
-    fn only_value(&self, node: usize, where_: &str) -> Res<V> {
+    fn only_value(&self, node: usize, where_: At<'_>) -> Res<V> {
         let keys: Vec<String> = self.keys_js(node).into_iter().filter(|k| k != "type" && k != "id").collect();
         if keys.is_empty() {
             return Ok(V::Null);
@@ -900,20 +1249,20 @@ fn nullish(a: Option<V>, b: Option<V>) -> Option<V> {
 
 /// The kind of an attribute: its list depth, its base letter, and the class a reference or entity names.
 #[derive(Clone, Debug)]
-pub struct Kind {
+pub struct Kind<'a> {
     pub depth: usize,
-    pub base: String,
-    pub decl: String,
+    pub base: &'a str,
+    pub decl: &'a str,
 }
 
 /// `kindOf`: a kind's list depth (the leading L's), and its base (`r:CLASS` for a reference to a class).
-pub fn kind_of(kind: &str) -> Kind {
+pub fn kind_of(kind: &str) -> Kind<'_> {
     let depth = kind.chars().take_while(|c| *c == 'L').count();
     let rest = &kind[depth..];
     if let Some(decl) = rest.strip_prefix("r:") {
-        return Kind { depth, base: "r".into(), decl: decl.to_string() };
+        return Kind { depth, base: "r", decl };
     }
-    Kind { depth, base: rest.to_string(), decl: String::new() }
+    Kind { depth, base: rest, decl: "" }
 }
 
 /// A number item of a list text: a number, or a point (its numbers) when the text is grouped by the point's dimension.
@@ -1320,7 +1669,7 @@ pub fn ifc_xml_to_spf(text: &str, tables: &Value) -> Res<(String, Vec<String>)> 
         None => return Err("it isn't IFC-XML: it has no element".into()),
     };
     let s = root_schema(root, &doc, tables);
-    let mut ctx = Ctx::new(Rc::new(s.0));
+    let mut ctx = Ctx::new(s.0);
     let s_index = s.1;
     if s.2 {
         ctx.notes.push("the file names no schema: IFC4 is assumed".into());
@@ -1357,7 +1706,7 @@ pub fn ifc_xml_to_spf(text: &str, tables: &Value) -> Res<(String, Vec<String>)> 
 const SCHEMA_NAMES: [&str; 3] = ["IFC2X3", "IFC4", "IFC4X3"];
 
 /// The schema of an XML file's root, as the TypeScript picks it: (the table, the index 1..3, whether the file named none).
-fn root_schema(root: &El, _doc: &El, tables: &Value) -> (Schema, usize, bool) {
+fn root_schema(root: &El, _doc: &El, tables: &Value) -> (Rc<Schema>, usize, bool) {
     let where_ = {
         let mut parts: Vec<String> = vec![root.attr("xmlns").unwrap_or("").to_string()];
         parts.extend(root.attrs.iter().map(|(_, v)| v.clone()));
@@ -1376,14 +1725,30 @@ fn root_schema(root: &El, _doc: &El, tables: &Value) -> (Schema, usize, bool) {
     (table_for(tables, index), index, none)
 }
 
-/// The table for schema `index` (1, 2 or 3) from the TypeScript's tables: `[table1, table2, table3]`.
-fn table_for(tables: &Value, index: usize) -> Schema {
-    Schema::from_value(tables.at(index - 1))
+/// The schema tables ifc.wasm is built with: ifcText.ts's schemaTablesBlob of web-ifc's schemas (rust/schema_tables_gen.ts
+/// writes it; ifcWasm.check.ts holds it to the TypeScript's tables).
+static SCHEMA_BLOB: &[u8] = include_bytes!("schema_tables.bin");
+
+thread_local! {
+    /// Each built-in schema, built from SCHEMA_BLOB the first time it is asked for.
+    static BUILT: std::cell::RefCell<[Option<Rc<Schema>>; 3]> = Default::default();
+}
+
+/// The table for schema `index` (1, 2 or 3): the built-in one when the TypeScript sends no tables (the module's own
+/// tables, its usual call), or from the tables it sends, `[table1, table2, table3]`, as ifcWasm.check.ts does.
+fn table_for(tables: &Value, index: usize) -> Rc<Schema> {
+    if !matches!(tables, Value::Null | Value::Undefined) {
+        return Rc::new(Schema::from_value(tables.at(index - 1)));
+    }
+    BUILT.with(|cell| {
+        let mut built = cell.borrow_mut();
+        built[index - 1].get_or_insert_with(|| Rc::new(Schema::from_blob(SCHEMA_BLOB, index - 1))).clone()
+    })
 }
 
 /// Removes repeated notes, keeping the first of each (a JavaScript Set's order).
 fn dedupe(notes: Vec<String>) -> Vec<String> {
-    let mut seen: HashSet<String> = HashSet::new();
+    let mut seen: HashSet<String> = HashSet::default();
     notes.into_iter().filter(|n| seen.insert(n.clone())).collect()
 }
 
@@ -1392,8 +1757,8 @@ impl Ctx {
     /// from its own element, so that the reference has an entity to point at.
     fn unreached_entities(&mut self, doc: &El, nodes: &[V]) -> Res<Vec<V>> {
         let mut ref_ids: Vec<String> = Vec::new();
-        let mut seen_ref: HashSet<String> = HashSet::new();
-        let mut raw: HashMap<String, &El> = HashMap::new();
+        let mut seen_ref: HashSet<String> = HashSet::default();
+        let mut raw: HashMap<String, &El> = HashMap::default();
         fn walk<'a>(el: &'a El, ref_ids: &mut Vec<String>, seen: &mut HashSet<String>, raw: &mut HashMap<String, &'a El>) {
             for key in ["ref", "href"] {
                 if let Some(v) = el.attr(key) {
@@ -1443,11 +1808,10 @@ impl Ctx {
 
 /// `ifcJsonToSpfWithNotes`: an IFC-JSON text as SPF, with its notes.
 pub fn ifc_json_to_spf(text: &str, tables: &Value) -> Res<(String, Vec<String>)> {
-    let units: Vec<u16> = text.encode_utf16().collect();
-    let root_j = json::parse(&units).ok_or_else(|| "it isn't IFC-JSON: its text is not JSON".to_string())?;
+
     // the sides of the reader that are not on the schema yet: the objects are built with the schema the header names
     let mut ctx = Ctx::new(Rc::new(Schema::default()));
-    let root = ctx.from_json(&root_j)?;
+    let root = ctx.parse_json(text)?;
     // the entities: under `data` or `DATA` (with a header beside them), or the root itself, or a list of them
     let (entities, header): (Vec<V>, Option<usize>) = match &root {
         V::Arr(items) => (items.clone(), None),
@@ -1488,7 +1852,7 @@ pub fn ifc_json_to_spf(text: &str, tables: &Value) -> Res<(String, Vec<String>)>
     } else {
         schema_index(&schema_text)?
     };
-    ctx.sch = Rc::new(table_for(tables, s_index));
+    ctx.sch = table_for(tables, s_index);
     for e in &entities {
         ctx.number(e, "")?;
     }

@@ -1,12 +1,12 @@
 // Times fbxRecords with the file read in read.ts and routed to fbx.wasm (operation 2, the records sent flat; the gate in
 // recordsRoute.ts), on every public FBX sample and on made-up files either side of the gate: grids of quads (raw arrays,
 // zlib arrays, ASCII), scenes of many small models (the same three ways), embedded pictures (which read.ts only copies)
-// and the two together. The routed call is timed two ways, with no warm-up (nothing in the editor calls fbxRecords, so
-// nothing warms it):
+// and the two together. The routed call's first call is timed two ways, with no warm-up:
 // - unwarmed: a fresh process's first call with the module handed over;
 // - reused: a fresh process's first call on a fresh instance of a module compiled and run before (as the slot renews
 //   one): the child reads the file through the module once, starts a new instance, and times the next call.
-// What the gate routes must win warm, and on both first calls against read.ts's fresh first call (RUST.md rule 6: within
+// The warm gate (index.ts's warm-up runs operation 2; moduleReadsRecords(bytes, true)) is held to the warm times: what
+// it routes must win warm. What the cold gate routes must win warm, and on both first calls against read.ts's fresh first call (RUST.md rule 6: within
 // 5% where the warm win is 20% or more). It also FAILs when routed records differ from read.ts's, and when no input
 // falls either side of the gate. Run from web/: node --expose-gc --import tsx packages/fbx/src/fbxRecordsRoute.check.ts
 // (FBX_ROUTE_ONLY=text times only the inputs whose names hold it).
@@ -24,9 +24,9 @@ import { fileURLToPath } from "node:url";
 import { differ } from "@rodeo.build/format";
 import { recordsOfFlat, type FlatRecords } from "./fbxFlat.ts";
 import { asciiFbx, binaryFbx, embedded, gridScene, manyModels, type MadeNode } from "./fbxMadeUp.check.ts";
-import { fbxRecords, recordsRouted } from "./index.ts";
+import { fbxRecords } from "./index.ts";
 import { fbxRecords as fbxRecordsTs } from "./read.ts";
-import { ASCII_WORK_BYTES, BINARY_WORK_BYTES } from "./recordsRoute.ts";
+import { ASCII_WARM_WORK_BYTES, ASCII_WORK_BYTES, BINARY_WARM_WORK_BYTES, BINARY_WORK_BYTES, moduleReadsRecords } from "./recordsRoute.ts";
 import { wasm } from "./wasm.ts";
 
 const ROOT = process.env.FBX_ROUTE_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/fbx");
@@ -156,6 +156,7 @@ interface Row {
   reusedFirst: number;
   mod: number;
   routed: boolean;
+  warmRouted: boolean;
 }
 const rows: Row[] = [];
 const only = process.env.FBX_ROUTE_ONLY;
@@ -175,7 +176,8 @@ for (const [input, make] of inputs) {
     const d = differ(recordsOfFlat(wasm.strict(2, [bytes]) as FlatRecords, bytes), expected) || differ(fbxRecords(bytes), expected);
     if (d) fail(`${input}: the routed records differ from read.ts's (${d})`);
   }
-  const routed = recordsRouted(bytes);
+  // the cold gate's answer (this process has run the module already, so recordsRouted would give the warm gate's)
+  const routed = moduleReadsRecords(bytes);
   const file = join(SCRATCH, `file-${fileNo++ % 2}.fbx`);
   writeFileSync(file, bytes);
   const tsFirst = freshFirst("ts", file).ms;
@@ -187,15 +189,20 @@ for (const [input, make] of inputs) {
   const mod = warm(() => recordsOfFlat(wasm.strict(2, [bytes]) as FlatRecords, bytes));
   await wasm.use(null);
   const ts = warm(() => fbxRecordsTs(bytes));
-  rows.push({ input, kb: bytes.length / 1024, tsFirst, ts, unwarmedFirst: unwarmed.ms, reusedFirst: reused, mod, routed });
+  rows.push({ input, kb: bytes.length / 1024, tsFirst, ts, unwarmedFirst: unwarmed.ms, reusedFirst: reused, mod, routed, warmRouted: moduleReadsRecords(bytes, true) });
 }
 rmSync(SCRATCH, { recursive: true, force: true });
 
 const f = (x: number): string => x.toFixed(3);
 console.log(`gate: binary from ${BINARY_WORK_BYTES.toLocaleString("en")} bytes outside Video records, ASCII from ${ASCII_WORK_BYTES.toLocaleString("en")} outside long words and texts; first calls the median of ${FIRSTS} fresh processes (${childArgs.length === 1 ? "esbuild bundle, plain node" : "tsx"})`);
-console.log("| input | KB | read.ts first / warm (ms) | module first: unwarmed / reused (ms) | module warm | route |");
+console.log(`warm gate: binary from ${BINARY_WARM_WORK_BYTES.toLocaleString("en")} bytes, ASCII from ${ASCII_WARM_WORK_BYTES.toLocaleString("en")}`);
+console.log("| input | KB | read.ts first / warm (ms) | module first: unwarmed / reused (ms) | module warm | route (cold, warm) |");
 console.log("|---|---|---|---|---|---|");
-for (const r of rows) console.log(`| ${r.input} | ${r.kb.toFixed(1)} | ${f(r.tsFirst)} / ${f(r.ts)} | ${r.routed ? `${f(r.unwarmedFirst)} / ${f(r.reusedFirst)}` : `(${f(r.unwarmedFirst)} read.ts)`} | ${f(r.mod)} | ${r.routed ? "module" : "read.ts"} |`);
+for (const r of rows) console.log(`| ${r.input} | ${r.kb.toFixed(1)} | ${f(r.tsFirst)} / ${f(r.ts)} | ${r.routed ? `${f(r.unwarmedFirst)} / ${f(r.reusedFirst)}` : `(${f(r.unwarmedFirst)} read.ts)`} | ${f(r.mod)} | ${r.routed ? "module" : "read.ts"}, ${r.warmRouted ? "module" : "read.ts"} |`);
+for (const r of rows) {
+  if (r.warmRouted && r.mod > r.ts) fail(`${r.input}: routed warm, but the module takes ${f(r.mod)} ms warm against read.ts's ${f(r.ts)}`);
+  if (r.routed && !r.warmRouted) fail(`${r.input}: routed cold but not warm`);
+}
 for (const r of rows) {
   if (!r.routed) continue;
   if (r.mod > r.ts) fail(`${r.input}: routed, but the module takes ${f(r.mod)} ms warm against read.ts's ${f(r.ts)}`);
@@ -206,5 +213,6 @@ for (const r of rows) {
   }
 }
 if (!only && (!rows.some((r) => r.routed) || !rows.some((r) => !r.routed))) fail("the gate went untested (an input either side of it)");
+if (!only && (!rows.some((r) => r.warmRouted && !r.routed) || !rows.some((r) => !r.warmRouted))) fail("the warm gate went untested (an input routed only warm, and one left)");
 console.log(failures ? `${failures} failures` : `all fbxRecordsRoute checks pass (${rows.length} inputs timed, ${rows.filter((r) => r.routed).length} routed)`);
 if (failures) process.exit(1);

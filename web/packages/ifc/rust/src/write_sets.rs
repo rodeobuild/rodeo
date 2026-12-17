@@ -5,13 +5,13 @@
 
 use crate::fx::HashSet;
 
-use crate::write::{push_step, step_string};
+use crate::write::{push_if_value, push_step, step_string};
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 use crate::num;
-use crate::write::{arr, field_in, if_value, layers_key, opt_value, real, str_or_empty, truthy, FieldIn, Writer};
+use crate::write::{arr, check_if_value, field_in, layers_key, opt_value, real, str_or_empty, truthy, FieldIn, Writer};
 use crate::write_props::is_vw_name;
 
 /// A material layer set made for a build-up (layerSets in write.ts): the set and its usage.
@@ -251,16 +251,19 @@ impl<'a> Writer<'a> {
                 if fname.is_empty() || named.contains(fname) {
                     continue;
                 }
-                let value = if_value(f.get("kind").as_str(), f.get("value"))?;
+                let (kind, value) = (f.get("kind").as_str(), f.get("value"));
+                check_if_value(value)?;
+                // the value written into the line itself (push_if_value), not into a String of its own
+                let size = fname.len() + value.as_str().map_or(24, str::len) + 48;
                 let id = self.add_with(
                     |line| {
                         line.push_str("IFCPROPERTYSINGLEVALUE(");
                         push_step(line, fname);
                         line.push_str(",$,");
-                        line.push_str(&value);
+                        push_if_value(line, kind, value);
                         line.push_str(",$)");
                     },
-                    fname.len() + value.len() + 32,
+                    size,
                 );
                 props.push(id);
                 named.insert(fname);
@@ -271,10 +274,38 @@ impl<'a> Writer<'a> {
             let set_name = if name.is_empty() { "Record" } else { name };
             let g = self.guid_for(None)?;
             let root = self.root(&g);
-            let set = self.add(&format!("IFCPROPERTYSET({root},{},$,({}))", step_string(&set_name), props.join(",")));
+            let size = root.len() + set_name.len() + props.iter().map(|p| p.len() + 1).sum::<usize>() + 32;
+            let set = self.add_with(
+                |line| {
+                    line.push_str("IFCPROPERTYSET(");
+                    line.push_str(&root);
+                    line.push(',');
+                    push_step(line, set_name);
+                    line.push_str(",$,(");
+                    for (k, p) in props.iter().enumerate() {
+                        if k > 0 {
+                            line.push(',');
+                        }
+                        line.push_str(p);
+                    }
+                    line.push_str("))");
+                },
+                size,
+            );
             let g2 = self.guid_for(None)?;
             let root2 = self.root(&g2);
-            self.add(&format!("IFCRELDEFINESBYPROPERTIES({root2},$,$,({element}),{set})"));
+            self.add_with(
+                |line| {
+                    line.push_str("IFCRELDEFINESBYPROPERTIES(");
+                    line.push_str(&root2);
+                    line.push_str(",$,$,(");
+                    line.push_str(element);
+                    line.push_str("),");
+                    line.push_str(&set);
+                    line.push(')');
+                },
+                root2.len() + element.len() + set.len() + 40,
+            );
         }
         Ok(())
     }

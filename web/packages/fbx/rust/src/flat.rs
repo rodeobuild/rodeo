@@ -6,9 +6,11 @@
 //! raw bytes (an R property, an array stored as it is) don't cross back at all: the answer says where they are in the
 //! file the TypeScript passed in, and fbxFlat.ts copies them from there (a typed array's own conversion, not a loop).
 //!
-//! The answer is one run of bytes (a Uint8Array): six little-endian u32s, the lengths of what follows (the distinct
-//! texts, the text bytes, `k`, `u`, `f`, `b`), then the sections in that order: `ends` (where each text ends in the
-//! text, in UTF-16 units: text i is `text.slice(ends[i - 1] ?? 0, ends[i])`), the text (UTF-8, the texts end to end),
+//! The answer is one run of bytes (a Uint8Array): seven little-endian u32s, the lengths of what follows (the distinct
+//! texts, the text bytes, `k`, `u`, `f`, `b`) and whether texts are parts of the file's text (1 for an ASCII file, 0
+//! for a binary one), then the sections in that order: `spans` (each text's start and end, in UTF-16 units: below 2^31
+//! a part of the file's text, as new TextDecoder().decode(bytes) gives it, which fbxFlat.ts makes; from 2^31 a part of
+//! the answer's text, plus 2^31), the text (UTF-8, the texts that are not parts of the file, end to end),
 //! `k` (each property's kind, in order, as K_*), `u`, `f` (f64s) and `b`. `u` holds the top-level record count, then each record in order (a record before the records inside it):
 //! its name (a text number), its property count, then for each property what its kind takes from `u` (below), then its
 //! child count. By kind:
@@ -69,41 +71,95 @@ impl Hasher for Fnv {
     }
 }
 
+/// Added to a span in the answer's own text (one in the file's text is below it: no text is 2 GB).
+const IN_TEXT: u32 = 1 << 31;
+
 /// Texts longer than this (in bytes) are not looked up among those sent before.
 const LONG: usize = 64;
 
 /// The distinct texts, each numbered by when it was first sent.
 struct Texts<'s> {
     at: HashMap<&'s str, u32, BuildHasherDefault<Fnv>>,
+    /// the texts sent in the answer's own text (those that are not a part of `file`), end to end
     text: String,
-    ends: Vec<u32>,
+    /// each text's start and end, in UTF-16 units: in `file`'s text, or in `text` plus IN_TEXT
+    spans: Vec<u32>,
+    /// `text`'s length in UTF-16 units
     units: u32,
+    /// an ASCII file's text (as new TextDecoder().decode gives it, which fbxFlat.ts makes too), whose parts are sent as
+    /// where they are; empty for a binary file
+    file: &'s str,
+    file_ascii: bool,
+    /// the last place in `file` turned into UTF-16 units: (bytes, units)
+    cursor: (usize, u32),
 }
 
 impl<'s> Texts<'s> {
-    fn new() -> Texts<'s> {
-        // a few hundred distinct texts is a common file: sized for those, so the table does not grow as it fills
-        Texts { at: HashMap::with_capacity_and_hasher(512, BuildHasherDefault::default()), text: String::new(), ends: Vec::new(), units: 0 }
+    /// For a file of `bytes` (and an ASCII file's text, `file`, else ""): a few hundred distinct texts is a common file,
+    /// so the table is sized for those and does not grow as it fills; a small file's for what it can hold (a table's
+    /// making is most of a small file's lookups).
+    fn new(bytes: usize, file: &'s str) -> Texts<'s> {
+        let cap = (bytes / 16).clamp(16, 512);
+        let file_ascii = file.is_ascii();
+        Texts {
+            at: HashMap::with_capacity_and_hasher(cap, BuildHasherDefault::default()),
+            text: String::new(),
+            spans: Vec::with_capacity(2 * cap),
+            units: 0,
+            file,
+            file_ascii,
+            cursor: (0, 0),
+        }
     }
 
-    /// A text sent once more without being looked up or kept for lookups.
+    /// A text sent once more in the answer's own text, without being looked up or kept for lookups.
     fn push(&mut self, s: &str) -> u32 {
-        let i = self.ends.len() as u32;
+        let i = (self.spans.len() / 2) as u32;
+        self.spans.push(IN_TEXT + self.units);
         self.text.push_str(s);
         self.units += if s.is_ascii() { s.len() as u32 } else { utf16_len(s) as u32 };
-        self.ends.push(self.units);
+        self.spans.push(IN_TEXT + self.units);
+        i
+    }
+
+    /// Where byte `at` of `file` is, in UTF-16 units (texts come in the file's order, so from the last place asked).
+    fn units_at(&mut self, at: usize) -> u32 {
+        if self.file_ascii {
+            return at as u32;
+        }
+        if at < self.cursor.0 {
+            self.cursor = (0, 0);
+        }
+        let (from, units) = self.cursor;
+        let u = units + utf16_len(&self.file[from..at]) as u32;
+        self.cursor = (at, u);
+        u
+    }
+
+    /// A text: where it is in `file` when it is a part of it, else in the answer's own text.
+    fn send(&mut self, s: &'s str) -> u32 {
+        let base = self.file.as_ptr() as usize;
+        let at = (s.as_ptr() as usize).wrapping_sub(base);
+        if self.file.is_empty() || at > self.file.len() || at + s.len() > self.file.len() {
+            return self.push(s);
+        }
+        let i = (self.spans.len() / 2) as u32;
+        let start = self.units_at(at);
+        let end = if self.file_ascii { start + s.len() as u32 } else { self.units_at(at + s.len()) };
+        self.spans.push(start);
+        self.spans.push(end);
         i
     }
 
     fn id(&mut self, s: &'s str) -> u32 {
         // a long text (an embedded document, a path) is sent each time it comes: hashing it costs more than sending it
         if s.len() > LONG {
-            return self.push(s);
+            return self.send(s);
         }
         if let Some(&i) = self.at.get(s) {
             return i;
         }
-        let i = self.push(s);
+        let i = self.send(s);
         self.at.insert(s, i);
         i
     }
@@ -128,8 +184,8 @@ struct Flat<'s> {
 }
 
 impl<'s> Flat<'s> {
-    fn new() -> Flat<'s> {
-        Flat { t: Texts::new(), k: Vec::new(), u: Vec::new(), f: Vec::new(), b: Vec::new() }
+    fn new(bytes: usize) -> Flat<'s> {
+        Flat { t: Texts::new(bytes, ""), k: Vec::new(), u: Vec::new(), f: Vec::new(), b: Vec::new() }
     }
 
     /// The answer as one run of bytes, in the layout the header names (see the module comment): six u32s of
@@ -138,17 +194,17 @@ impl<'s> Flat<'s> {
     /// DataView and a few typed arrays.
     fn answer(self) -> Vec<u8> {
         let t = self.t;
-        let n = t.ends.len();
-        let size = 1 + 4 + 24 + 4 * n + t.text.len() + self.k.len() + 4 * self.u.len() + 8 * self.f.len() + self.b.len();
+        let n = t.spans.len() / 2;
+        let size = 1 + 4 + 28 + 8 * n + t.text.len() + self.k.len() + 4 * self.u.len() + 8 * self.f.len() + self.b.len();
         let mut v: Vec<u8> = Vec::with_capacity(size);
         v.push(8);
         v.extend_from_slice(&[0, 0, 0, 0]);
-        for len in [n, t.text.len(), self.k.len(), self.u.len(), self.f.len(), self.b.len()] {
+        for len in [n, t.text.len(), self.k.len(), self.u.len(), self.f.len(), self.b.len(), !t.file.is_empty() as usize] {
             v.extend_from_slice(&(len as u32).to_le_bytes());
         }
-        match le_bytes(&t.ends) {
+        match le_bytes(&t.spans) {
             Some(b) => v.extend_from_slice(b),
-            None => t.ends.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes())),
+            None => t.spans.iter().for_each(|x| v.extend_from_slice(&x.to_le_bytes())),
         }
         v.extend_from_slice(t.text.as_bytes());
         v.extend_from_slice(&self.k);
@@ -169,15 +225,14 @@ impl<'s> Flat<'s> {
 
 // ---- ASCII: records.rs's reading, written flat as it goes (no tree of records) ---------------------------------------
 
-/// Sections of the answer written so far: a record's own, or a block's child records, which are joined to their record
-/// once it has read them all (its `a:` array goes in between, before its children, as the answer's layout has it).
+/// The sections of the answer written so far (records write their children into it in place).
 #[derive(Default)]
 struct Sec {
     k: Vec<u8>,
     u: Vec<u32>,
     f: Vec<f64>,
     b: Vec<u8>,
-    /// the records written to this section (the top level's count, or a record's child count)
+    /// the top-level records written
     records: u32,
 }
 
@@ -223,10 +278,10 @@ impl<'t> AsciiFlat<'t> {
         }
     }
 
-    /// A record's values and the records in its block, as records.rs's body reads them: its properties written to
-    /// `out` (or, with `numbers`, their Numbers added there), the records inside written to `kids`, and the values of
-    /// the block's `a` records (when it has any) given back with the number of properties written.
-    fn body(&mut self, depth: usize, mut numbers: Option<&mut Vec<f64>>, out: &mut Sec, kids: &mut Sec) -> Result<(Option<Vec<f64>>, u32), String> {
+    /// A record's values, as records.rs's body reads them up to its block: its properties written to `out` (or, with
+    /// `numbers`, their Numbers added there); gives the number of properties written and whether a block follows (its
+    /// `{` read), which the caller reads.
+    fn body(&mut self, depth: usize, mut numbers: Option<&mut Vec<f64>>, out: &mut Sec) -> Result<(u32, bool), String> {
         if depth > MAX_NEST {
             panic!("a record is nested more than 512 deep: the TypeScript reads it");
         }
@@ -234,20 +289,13 @@ impl<'t> AsciiFlat<'t> {
             return Err("a line is neither a property nor a block".into());
         }
         self.at += 2;
-        let mut values = Vec::new();
-        let mut any = false;
         let mut props = 0u32;
         while self.at < self.toks.len() {
             let t = self.toks[self.at];
             let kind = t.kind;
             if kind == b'{' {
                 self.at += 1;
-                any = self.block(depth + 1, &mut values, kids)?;
-                if self.kind_at(self.at) != Some(b'}') {
-                    return Err("a block is not closed".into());
-                }
-                self.at += 1;
-                break;
+                return Ok((props, true));
             }
             if kind == b'}' || (kind == b'w' && self.kind_at(self.at + 1) == Some(b':')) {
                 break;
@@ -271,11 +319,21 @@ impl<'t> AsciiFlat<'t> {
             }
             self.at += 1;
         }
-        Ok((if any { Some(values) } else { None }, props))
+        Ok((props, false))
     }
 
-    /// The records of a block, as records.rs's block reads them: an `a` record's values go to `values`, the others to `kids`.
-    fn block(&mut self, depth: usize, values: &mut Vec<f64>, kids: &mut Sec) -> Result<bool, String> {
+    /// The `}` that closes a block.
+    fn close(&mut self) -> Result<(), String> {
+        if self.kind_at(self.at) != Some(b'}') {
+            return Err("a block is not closed".into());
+        }
+        self.at += 1;
+        Ok(())
+    }
+
+    /// The records of a block, as records.rs's block reads them: an `a` record's values go to `values`, the others are
+    /// written to `out` and counted in `n`. Gives whether it had an `a` record.
+    fn block(&mut self, depth: usize, values: &mut Vec<f64>, out: &mut Sec, n: &mut u32) -> Result<bool, String> {
         let mut any = false;
         while self.at < self.toks.len() && self.toks[self.at].kind != b'}' {
             let t = self.toks[self.at];
@@ -283,7 +341,8 @@ impl<'t> AsciiFlat<'t> {
                 self.record_a(depth, values)?;
                 any = true;
             } else {
-                self.record(depth, kids)?;
+                self.record(depth, out)?;
+                *n += 1;
             }
         }
         Ok(any)
@@ -292,16 +351,23 @@ impl<'t> AsciiFlat<'t> {
     /// An `a` record inside a block: its numbers (Number of each, then the array of its own block's `a` records when it
     /// has one) added to `values`. Its own block's records are read and not sent, as records.rs drops them.
     fn record_a(&mut self, depth: usize, values: &mut Vec<f64>) -> Result<(), String> {
-        let (inner, _) = self.body(depth, Some(&mut *values), &mut Sec::default(), &mut Sec::default())?;
-        if let Some(inner) = inner {
-            values.push(number_of(Some(&Prop::F64s(inner))));
+        let mut dropped = Sec::default();
+        let (_, opens) = self.body(depth, Some(&mut *values), &mut dropped)?;
+        if opens {
+            let mut inner = Vec::new();
+            let mut n = 0;
+            let any = self.block(depth + 1, &mut inner, &mut dropped, &mut n)?;
+            self.close()?;
+            if any {
+                values.push(number_of(Some(&Prop::F64s(inner))));
+            }
         }
         Ok(())
     }
 
     /// A record, written to `out` as flat.rs's `node` writes a tree's: its name, its property count and properties, its
-    /// `a:` array (as one more property), its child count, then its children. The children go to a section of their own
-    /// first, so that the array can be written before them.
+    /// `a:` array (as one more property), its child count, then its children. The children are written in place as
+    /// they are read; an `a:` array, known only once the block is read, is put in before them (it rarely has any).
     fn record(&mut self, depth: usize, out: &mut Sec) -> Result<(), String> {
         let name = match self.toks.get(self.at) {
             Some(&t) if t.kind == b'w' => self.word(t),
@@ -311,22 +377,26 @@ impl<'t> AsciiFlat<'t> {
         out.u.push(name_id);
         let count_at = out.u.len();
         out.u.push(0);
-        let mut kids = Sec::default();
-        let (values, mut props) = self.body(depth, None, out, &mut kids)?;
-        // the values of `a:` lines inside a block are the array of the record that holds them
-        if let Some(values) = values {
-            out.k.push(K_F64S);
-            out.u.push(values.len() as u32);
-            out.f.extend_from_slice(&values);
-            props += 1;
+        let (mut props, opens) = self.body(depth, None, out)?;
+        let mut kids = 0u32;
+        let mut kids_at = out.u.len();
+        out.u.push(0);
+        if opens {
+            let (k_at, f_at) = (out.k.len(), out.f.len());
+            let mut values = Vec::new();
+            let any = self.block(depth + 1, &mut values, out, &mut kids)?;
+            self.close()?;
+            // the values of `a:` lines inside a block are the array of the record that holds them
+            if any {
+                out.k.insert(k_at, K_F64S);
+                out.u.insert(kids_at, values.len() as u32);
+                kids_at += 1;
+                out.f.splice(f_at..f_at, values);
+                props += 1;
+            }
         }
         out.u[count_at] = props;
-        out.u.push(kids.records);
-        out.k.extend_from_slice(&kids.k);
-        out.u.extend_from_slice(&kids.u);
-        out.f.extend_from_slice(&kids.f);
-        out.b.extend_from_slice(&kids.b);
-        out.records += 1;
+        out.u[kids_at] = kids;
         Ok(())
     }
 }
@@ -571,7 +641,7 @@ fn read_binary<'b>(b: &'b [u8], out: &mut Flat<'b>) -> Result<(), String> {
 /// answer is the bytes `answer` makes, which the module hands out as they are (wasm.rs's `encoded`).
 pub fn records_flat(bytes: &[u8]) -> Result<Value, String> {
     if bytes.len() >= BINARY_START.len() && &bytes[..BINARY_START.len()] == BINARY_START {
-        let mut out = Flat::new();
+        let mut out = Flat::new(bytes.len());
         read_binary(bytes, &mut out)?;
         return Ok(encoded(out.answer()));
     }
@@ -579,11 +649,12 @@ pub fn records_flat(bytes: &[u8]) -> Result<Value, String> {
     let Some(text) = ascii_text(bytes) else {
         return Err("it isn't a binary or ASCII FBX file".into());
     };
-    let mut r = AsciiFlat { text: &text[..], toks: tokenize(&text)?, at: 0, t: Texts::new() };
+    let mut r = AsciiFlat { text: &text[..], toks: tokenize(&text)?, at: 0, t: Texts::new(text.len(), &text[..]) };
     let mut top = Sec::default();
     top.u.push(0);
     while r.at < r.toks.len() && r.toks[r.at].kind != b'}' {
         r.record(1, &mut top)?;
+        top.records += 1;
     }
     if r.at < r.toks.len() {
         return Err("a block is closed that was never opened".into());

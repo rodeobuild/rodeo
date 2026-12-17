@@ -713,8 +713,54 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
 pub fn to_bytes(v: &Value) -> Vec<u8> {
     // a small answer (most are) fills its first 256 bytes without a grow; a big one grows by doubling from there
     let mut out = Vec::with_capacity(256);
-    write_in(v, &mut out, &mut Enc::new());
+    if !write_lone_object(v, &mut out) {
+        write_in(v, &mut out, &mut Enc::new());
+    }
     out
+}
+
+/// Keys in an object write_lone_object writes: more, and the check that no two are the same costs more than the tables.
+const LONE_KEYS: usize = 16;
+/// Items in a list of plain values an object may hold for write_lone_object to write it.
+const LONE_ITEMS: usize = 64;
+
+/// A value that holds no object (so writes no key): not an object, a Map or a list (a typed array or number list is fine).
+fn plain(v: &Value) -> bool {
+    !matches!(v, Value::Obj(_) | Value::Map(_) | Value::Arr(_))
+}
+
+/// The commonest answer, one object of distinct keys whose values hold no object (plain, or a short list of plain
+/// values), written as write_in writes it with no table made: it is the first object, so its shape is new and each key
+/// is new and written in full (tag 18, the count, each key), then its values, which name no key. False, with nothing
+/// written, for any other value. The bytes are write_in's (wireBytes.check.ts compares them through the probe).
+fn write_lone_object(v: &Value, out: &mut Vec<u8>) -> bool {
+    let Value::Obj(kv) = v else { return false };
+    if kv.len() > LONE_KEYS {
+        return false;
+    }
+    for (i, (k, x)) in kv.iter().enumerate() {
+        let fits = match x {
+            Value::Arr(a) => a.len() <= LONE_ITEMS && a.iter().all(plain),
+            other => plain(other),
+        };
+        if !fits {
+            return false;
+        }
+        let t = k.as_str();
+        if kv[..i].iter().any(|(j, _)| j.as_str() == t) {
+            return false;
+        }
+    }
+    out.push(18);
+    put_u32(out, kv.len());
+    for (k, _) in kv {
+        put_str(out, k.as_str());
+    }
+    let mut enc = Enc::new();
+    for (_, x) in kv {
+        write_in(x, out, &mut enc);
+    }
+    true
 }
 
 // ---- reading ------------------------------------------------------------------------------------------------

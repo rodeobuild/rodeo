@@ -145,6 +145,8 @@ Code: `web/packages/sh3d/src/read.ts` (`libraryKind`, refused by name before the
 - **Textures.** Only the OBJ `.mtl` images are used; `texture` elements of the home (1,960) are not.
 - **Piece `angle` sign.** Checked on the doors and windows against their walls across the 12 homes (see Ledger), not on a rendered picture of a piece.
 
+- 2026-12-17: sh3d.wasm is warmed on a made-up home (src/warm.ts: walls straight, sloping and arced, a window cut in a wall, a piece, a room), and once warm reads every home in the module: a 2-wall home's first read 0.2 ms against the TypeScript's 3.3 in Chromium, 500 walls 10.1 against 27.1.
+
 ## Next
 
 1. Check the front outline on a picture: the sign of the front, a mirrored door, and a door whose front is not a triangle (Open questions, front outline). A public home with a door that has no `cutOutShape` attribute would give a real case.

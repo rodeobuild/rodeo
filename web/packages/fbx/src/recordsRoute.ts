@@ -1,7 +1,7 @@
 // Which files fbxRecords sends to fbx.wasm (operation 2): how much of a file is work the module does faster than
 // read.ts, judged from a glance rather than a reading. The module's first call costs about 1.5 ms more than read.ts's
 // before any work, and then reads records, properties, zlib arrays and ASCII numbers two to seven times as fast
-// (fbxRecordsRoute.check.ts has the numbers). Three kinds of bytes it is no faster on, or slower:
+// (fbxRecordsRoute.check.ts has the numbers); once warm, far less work wins (the WARM constants). Three kinds of bytes it is no faster on, or slower:
 // - an embedded picture (a binary file's Video records, whose Content is raw bytes read.ts copies whole): the module
 //   only copies it in and out;
 // - long quoted text (an ASCII file's base64 Content, which read.ts finds with one indexOf);
@@ -15,6 +15,22 @@
 export const BINARY_WORK_BYTES = 128 * 1024;
 /** An ASCII file goes to the module from this many bytes outside long words and quoted texts (estimated). */
 export const ASCII_WORK_BYTES = 32 * 1024;
+/**
+ * BINARY_WORK_BYTES once operation 2 has run on the module (`wasm.warm(2)`: fbx's warm-up in index.ts, which the editor
+ * runs while a file is chosen). Plain node, warm, records made (2026-12-17, fbxRecordsRoute.check.ts's warm column):
+ * every public binary sample wins, 1.4 to 3 times as fast (1.6 KB 0.007 ms against 0.011, 109 KB 0.24 against 0.61);
+ * a made-up file of one quad, 0.8 KB, is level (0.005 against 0.005) and its zlib form loses (0.012 against 0.010).
+ */
+export const BINARY_WARM_WORK_BYTES = 1024;
+/**
+ * ASCII_WORK_BYTES once operation 2 has run on the module: every ASCII file, as far as its share of long texts allows
+ * (an embedded picture's base64, which read.ts finds with one indexOf). Warm, every public ASCII sample wins, 1.2 to 6.5
+ * times as fast, and made-up files from 0.4 KB 1.4 to 2.5 times. The 5.5 KB sample of short texts and 400 bytes that
+ * aren't UTF-8 that lost (0.049 against 0.043 ms) wins since flat.rs sends an ASCII file's texts as where they are in
+ * the file's text, its records write their children in place, and lossy decoding resumes where validation stopped
+ * (0.036 against 0.044).
+ */
+export const ASCII_WARM_WORK_BYTES = 0;
 
 const BINARY_START = "Kaydara FBX Binary  ";
 /** records smaller than this are not looked into for raw arrays */
@@ -100,15 +116,20 @@ function asciiWork(b: Uint8Array): number {
   return Math.round((b.length * (WINDOWS - bare)) / WINDOWS);
 }
 
-/** Whether operation 2 reads these bytes faster than read.ts, as far as the gate can tell without reading them. */
-export function moduleReadsRecords(b: Uint8Array): boolean {
+/**
+ * Whether operation 2 reads these bytes faster than read.ts, as far as the gate can tell without reading them: `warm`
+ * once operation 2 has run on the module (the first call's own cost paid), when far less work wins.
+ */
+export function moduleReadsRecords(b: Uint8Array, warm = false): boolean {
   if (isBinary(b)) {
-    if (b.length < BINARY_WORK_BYTES) return false;
+    const least = warm ? BINARY_WARM_WORK_BYTES : BINARY_WORK_BYTES;
+    if (b.length < least) return false;
     const { video, raw } = skimmedBytes(b);
     const work = b.length - video - raw + raw / 4;
-    return work >= BINARY_WORK_BYTES && work * 8 >= video;
+    return work >= least && work * 8 >= video;
   }
-  if (b.length < ASCII_WORK_BYTES) return false;
+  const least = warm ? ASCII_WARM_WORK_BYTES : ASCII_WORK_BYTES;
+  if (b.length < least) return false;
   const work = asciiWork(b);
-  return work >= ASCII_WORK_BYTES && work * 8 >= b.length - work;
+  return work >= least && work * 8 >= b.length - work;
 }
