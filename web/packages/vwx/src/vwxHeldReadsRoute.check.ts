@@ -1,5 +1,5 @@
-// Model.textureUses, Model.stories, Model.symbolDefs, Model.lights3d and Model.worksheetRows routed to vwx.wasm (ops 1124 to
-// 1129, held_reads.rs), and op 1130 (worksheetContents, not routed) called on the held copy,
+// Model.textureUses, Model.stories, Model.symbolDefs, Model.lights3d, Model.worksheetRows and Model.cameras routed to
+// vwx.wasm (ops 1124 to 1129 and 1131, held_reads.rs), and op 1130 (worksheetContents, not routed) called on the held copy,
 // against the TypeScript: on every public sample (or every STRIDEth with VWX_STRIDE), and on made-up drawings that hold what
 // the samples may lack (stories with levels and layers, symbols with non-ASCII names, class textures, plain lights, a plug-in
 // light the editor registers, and an edit after each read). For each drawing the module's answer comes from the held copy
@@ -29,6 +29,7 @@ const SYMBOL_DEFS = 1127;
 const LIGHTS3D = 1128;
 const WORKSHEET_ROWS = 1129;
 const WORKSHEET_CONTENTS = 1130;
+const CAMERA_RECS = 1131;
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not load");
@@ -42,7 +43,7 @@ function files(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-const counts = { drawings: 0, made: 0, skipped: 0, textures: 0, stories: 0, symbols: 0, lights: 0, worksheets: 0, databaseSheets: 0, differs: 0, nonAscii: 0 };
+const counts = { drawings: 0, made: 0, skipped: 0, textures: 0, stories: 0, symbols: 0, lights: 0, worksheets: 0, databaseSheets: 0, cameras: 0, differs: 0, nonAscii: 0 };
 const handedOver: Record<string, number> = { textureUses: 0, stories: 0, symbolDefs: 0, lights3d: 0, worksheetRows: 0, worksheetContents: 0 };
 const report = (what: string, name: string, d: string | undefined) => {
   if (!d) return;
@@ -68,12 +69,17 @@ function compare(m: any, name: string, texIndexes: number[]): void {
     m.storyList = null;
     m.lights = null;
     m.layerLights = null;
+    m.cameraRecs = null;
   };
   clear();
   const routedTex = texIndexes.map((i) => m.textureUses(i));
   const routedStories = m.stories();
   const routedSymbols = m.symbolDefs();
   const routedLights = m.lights3d();
+  const routedCameras = m.cameras();
+  // op 1131 whatever the size gate says: the camera records, by index, against the TypeScript's walk
+  const at = m.heldFirst(CAMERA_RECS, (id: number) => [id]) as Uint32Array | null;
+  const directCameraRecs = at ? Array.from(at, (i) => m.recList.get(i)?.index) : null;
   const routedRows = sheets.map((i) => m.worksheetRows(i));
   const rowsAnswered = sheetsAnswered.rows;
   // ops 1129 and 1130 on the held copy whatever the gate says (a worksheet with a database row reads in the TypeScript):
@@ -101,6 +107,7 @@ function compare(m: any, name: string, texIndexes: number[]): void {
   const tsStories = m.stories();
   const tsSymbols = m.symbolDefs();
   const tsLights = m.lights3d();
+  const tsCameras = m.cameras();
   const tsRows = sheets.map((i) => m.worksheetRows(i));
   const tsContents = sheets.map((i) => m.worksheetContents(i));
   clear();
@@ -116,6 +123,10 @@ function compare(m: any, name: string, texIndexes: number[]): void {
   report("stories", name, differ(routedStories, tsStories));
   report("symbolDefs", name, differ(routedSymbols, tsSymbols));
   report("lights3d", name, differ(routedLights, tsLights));
+  report("cameras", name, differ(routedCameras, tsCameras));
+  const tsCameraRecs = m.recChunks.chunkArrays().flatMap((chunk: any[]) => chunk.filter((r) => r.type === 86 && m.pluginName(r) === "RenderWorks Camera")).map((r: any) => r.index);
+  report("cameras' records (op 1131)", name, differ(directCameraRecs, tsCameraRecs));
+  counts.cameras += tsCameraRecs.length;
   report("worksheetRows", name, differ(routedRows, tsRows));
   report("worksheetRows (op 1129 by name)", name, differ(directRows, tsRows));
   report("worksheetRows (op 1129 at its index)", name, differ(placedRows, tsRows));
@@ -195,6 +206,9 @@ function madeUp(): Session {
     merges: [{ from: { row: 3, col: 0 }, to: { row: 3, col: 1 } }],
   });
   s.createWorksheet({ name: "Blank", widths: [50], rowHeight: 12, rows: [[null]] });
+  // two cameras on the design layer
+  s.addCamera(layer, [0, -5000, 1600], [0, 0, 1600]);
+  s.addCamera(layer, [3000, 100, 1200], [0, 0, 900]);
   // a plain light on the design layer
   s.addObject(layer, { kind: "light", at: { x: 500, y: 500 }, z: 3000, light: "directional", direction: [0, 0, -1] });
   return s;
@@ -222,7 +236,7 @@ if (heldOf(pluginMade)) compare(pluginMade, "made-up with a registered plug-in l
 
 console.log(
   `held reads routed: ${counts.drawings} public drawings (${counts.nonAscii} with non-ASCII names) and ${counts.made + 1} made-up, ` +
-    `${counts.textures} texture indexes, ${counts.stories} stories, ${counts.symbols} symbols, ${counts.lights} lights and ${counts.worksheets} worksheets (${counts.databaseSheets} with a database row, read in the TypeScript) compared; ` +
+    `${counts.textures} texture indexes, ${counts.stories} stories, ${counts.symbols} symbols, ${counts.lights} lights, ${counts.cameras} camera records (op 1131; cameras() routed from 512 records) and ${counts.worksheets} worksheets (${counts.databaseSheets} with a database row, read in the TypeScript) compared; ` +
     `handed over (per read): ${JSON.stringify(handedOver)}; ${counts.differs} differ, ${counts.skipped} skipped (no copy or no load)`,
 );
 if (counts.differs > 0) throw new Error("held reads routed answers differ from the TypeScript's");

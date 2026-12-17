@@ -20,6 +20,8 @@
 //!  1130 worksheetContents(id, nameIndex, units, at) -> WorksheetContents (readWorksheetContents), or null. `at` is the
 //!                                  worksheet record's index in the records (Rec.index), used when that record is a
 //!                                  worksheet of that name; else (or -1) the worksheet is found by name over every record
+//!  1131 cameraRecs(id)          -> Uint32Array: the indexes, in record order, of the plug-in objects whose plug-in is
+//!                                  CAMERA_PLUGIN (model.ts's cameras walk: pluginName through the Doc's record formats)
 
 use std::collections::HashMap;
 use std::rc::Rc;
@@ -82,6 +84,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             };
             with_doc(id, |doc| lights3d(doc, &names))
         }
+        1131 => with_doc(id, camera_recs),
         1129 | 1130 => {
             let name = input.at(1).as_f64().ok_or("the worksheet's name index is not a number")?;
             let units = input.at(2).as_str().unwrap_or("").to_string();
@@ -90,6 +93,20 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         }
         _ => Err(format!("no operation {op}")),
     }
+}
+
+/// model.ts's CAMERA_PLUGIN: the plug-in a RenderWorks camera is.
+const CAMERA_PLUGIN: &str = "RenderWorks Camera";
+
+/// The records whose pluginName is CAMERA_PLUGIN, by index in record order.
+fn camera_recs(doc: &Doc<'_, '_>) -> R<Value> {
+    let mut out = Vec::new();
+    for i in 0..doc.tree.data.len() {
+        if doc.tree.ty(i) == PLUGIN && doc.plugin_name(i)?.as_deref() == Some(CAMERA_PLUGIN) {
+            out.push(i as u32);
+        }
+    }
+    Ok(Value::U32s(out))
 }
 
 /// worksheetRows (rows) or worksheetContents of the worksheet named by name index `name` (model.ts's worksheets map: the
