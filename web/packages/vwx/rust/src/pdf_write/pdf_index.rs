@@ -12,7 +12,7 @@
 //!   className     info_of "className" (the class's name, or "")  -> string table
 //!   name          info_of "name" (only when the name is not empty) -> Option<string table>
 //!   shape         info_of "shape" (shape Value, placed by visit_one's matrix) -> Option<Shape>
-//!   attrs         info_of "attrs" (the pen record, doc.attrs_of)  -> Option<Pen>
+//!   attrs         info_of "attrs" (the pen record, doc.attrs_of)  -> Option<Attrs> (write_draw::attrs: None when nullish)
 //!   wireframe     info_of "wireframe" (in a solid, or a 3D poly / locus)
 //!   markers       info_of "markers" (markers_from, mirrored when the placement flips) -> Option<LineMarkers>
 //!   shadow        info_of "shadow" (drop_shadow_from)           -> Option<DropShadow>
@@ -39,7 +39,7 @@ use crate::fast_map::FxHashMap;
 use crate::types::{Affine, DropShadow, FillMapping, LineMarkers, Shape};
 
 use super::gather::{clip_of, class_list, num, str_of};
-use super::write_draw::Clip;
+use super::write_draw::{self, Attrs, Clip};
 
 type R<T> = Result<T, String>;
 
@@ -51,18 +51,17 @@ fn nullish(v: &Value) -> bool {
     matches!(v, Value::Undefined | Value::Null)
 }
 
-/// The Pen record as attrs.rs writes it (Pen::to_value's keys).
-pub(crate) fn pen_of(v: &Value) -> Pen {
-    Pen {
-        line_style: num(v.get("lineStyle")),
-        line_weight: num(v.get("lineWeight")),
-        fill_pattern: num(v.get("fillPattern")),
-        fill_fore: num(v.get("fillFore")),
-        fill_back: num(v.get("fillBack")),
-        pen_fore: num(v.get("penFore")),
-        pen_back: num(v.get("penBack")),
-        fill_opacity: num(v.get("fillOpacity")),
-        pen_opacity: num(v.get("penOpacity")),
+/// A builder's Pen (doc.attrs_of) as the drawing reads it: every key is there, so both opacities are given.
+pub(crate) fn pen_attrs(p: &Pen) -> Attrs {
+    Attrs {
+        pen_fore: p.pen_fore,
+        fill_fore: p.fill_fore,
+        fill_back: p.fill_back,
+        fill_pattern: p.fill_pattern,
+        line_style: p.line_style,
+        line_weight: p.line_weight,
+        pen_opacity: Some(p.pen_opacity),
+        fill_opacity: Some(p.fill_opacity),
     }
 }
 
@@ -74,6 +73,10 @@ pub struct Strings {
 }
 
 impl Strings {
+    /// The number of `s` if it is in the table (a string no object refers to is not).
+    pub fn lookup(&self, s: &str) -> Option<u32> {
+        self.at.get(s).copied()
+    }
     /// The number of `s`, adding it on first sight.
     pub fn intern(&mut self, s: &str) -> u32 {
         if let Some(&k) = self.at.get(s) {
@@ -100,7 +103,7 @@ pub struct PdfObj {
     pub class_name: u32,
     pub name: Option<u32>,
     pub shape: Option<Shape>,
-    pub attrs: Option<Pen>,
+    pub attrs: Option<Attrs>,
     pub wireframe: bool,
     pub markers: Option<LineMarkers>,
     pub shadow: Option<DropShadow>,
@@ -131,7 +134,7 @@ impl PdfObj {
         let class_name = strs.intern(str_of(v.get("className")).unwrap_or(""));
         let name = str_of(v.get("name")).filter(|s| !s.is_empty()).map(|s| strs.intern(s));
         let shape = if truthy_v(v.get("shape")) { Some(Shape::from_value(v.get("shape"))) } else { None };
-        let attrs = if nullish(v.get("attrs")) { None } else { Some(pen_of(v.get("attrs"))) };
+        let attrs = write_draw::attrs(v.get("attrs"));
         let markers = if truthy_v(v.get("markers")) { Some(LineMarkers::from_value(v.get("markers"))) } else { None };
         let shadow = if nullish(v.get("shadow")) { None } else { Some(DropShadow::from_value(v.get("shadow"))) };
         let fill_map = if truthy_v(v.get("fillMap")) { Some(FillMapping::from_value(v.get("fillMap"))) } else { None };

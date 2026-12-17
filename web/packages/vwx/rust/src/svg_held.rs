@@ -27,7 +27,7 @@ use crate::model_index::{index_is_cheap, index_of};
 use crate::model_plan::{map_shape, with_containers};
 use crate::model_resources_list::hatch_value;
 use crate::model_viewports::{view_value, Boxes, Views};
-use crate::pdf_write::gather::{class_list, entries, handed, in_classes, is_hole_shape, is_nullish, map_fill, num, shadow_of, str_of, ClassVis, Drawing, Listed, Numbers};
+use crate::pdf_write::gather::{class_list, entries, handed, in_classes, is_hole_shape, is_nullish, map_fill, num, pdf_index_of, shadow_of, str_of, ClassVis, Drawing, Listed, Numbers, Rec};
 use crate::svg_write::{self, clip_of, fields_of, opt_str, present, pts_of, Attrs, Clip, Entry, Gathered, GatheredLayer, Hatch, NumMap, Stop, Style};
 use crate::types::{opt_num, truthy, Affine, DropShadow, FillMapping, LineMarkers, Pt, Shape};
 
@@ -93,7 +93,7 @@ impl Collected {
     }
 
     /// shadowRef(obj.shadow): the index of the object's shadow, listed the first time it is cast.
-    fn shadow(&mut self, obj: &Value, listed: &Listed) -> Option<f64> {
+    fn shadow(&mut self, obj: Rec, listed: &Listed) -> Option<f64> {
         let r = shadow_of(obj, listed, &mut self.numbers)?;
         let shadows = &mut self.shadows;
         let i = *self.shadow_index.entry(r.r).or_insert_with(|| {
@@ -144,7 +144,7 @@ fn hole_of(drawing: &Drawing, f: &Fields) -> bool {
         return false;
     }
     match str_of(f.parent_id).and_then(|p| drawing.object(p)) {
-        Some(parent) => matches!(parent.get("kind"), Value::Str(k) if k == "polyline"),
+        Some(parent) => parent.kind() == "polyline",
         None => false,
     }
 }
@@ -158,7 +158,7 @@ fn placed_holes(drawing: &Drawing, f: &Fields, listed: &Listed, m: Option<&Affin
     let Some(id) = str_of(f.id) else { return Ok(out) };
     let Some(kids) = drawing.kids(listed, id) else { return Ok(out) };
     for k in kids {
-        let shape = listed.objects[k].get("shape");
+        let shape = listed.rec(k).v.get("shape");
         if !is_hole_shape(shape) {
             continue;
         }
@@ -176,7 +176,7 @@ fn placed_holes(drawing: &Drawing, f: &Fields, listed: &Listed, m: Option<&Affin
 fn entry_of(
     drawing: &Drawing,
     listed: &Listed,
-    obj: &Value,
+    obj: Rec,
     f: &Fields,
     m: Option<&Affine>,
     cls: Option<&Class>,
@@ -228,6 +228,7 @@ fn entry_of(
 /// gatherSvg(doc, layerIds) from the held drawing.
 fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
     let index = index_of(doc, Some(units));
+    let pidx = pdf_index_of(doc, Some(units))?;
     let lists = model_gather::lists(doc).map_err(|e| if e.contains("to_typescript") { e } else { handed("the layers or classes are not a list") })?;
     let (layers, all_classes) = (&lists.0, &lists.1);
     let mut classes: NumMap<Class> = NumMap::default();
@@ -241,14 +242,14 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
     // every layer's list, by its layer's id (the index is in layer record order, as layers() lists them)
     let t = &doc.tree;
     let mut lists: Vec<(String, Listed)> = Vec::with_capacity(index.len());
-    for (k, list) in index.iter().enumerate() {
+    for (k, list) in pidx.layers.iter().enumerate() {
         let id = t.guid(doc.layer_recs[k]);
-        match list {
-            Ok(objects) => lists.push((id, Listed::of(k, objects)?)),
-            Err(e) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
+        match (list, &index[k]) {
+            (Ok(objects), Ok(raw)) => lists.push((id, Listed::of(k, objects, raw, &pidx.strs)?)),
+            (Err(e), _) | (_, Err(e)) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
         }
     }
-    let drawing = Drawing::new(lists, &index, doc);
+    let drawing = Drawing::new(lists, &pidx, doc);
     let mut views = Views::new(doc)?;
 
     let tables = model_gather::tables(doc)?;
@@ -286,8 +287,8 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
         // sections and details draw from their caches, which their data visualisations can restyle
         let styles = if str_of(layer.get("kind")) == Some("sheet") { entries(&views.viewport_styles(layer_id)?) } else { Vec::new() };
         if let Some(listed) = drawing.listed(layer_id).filter(|_| !doomed) {
-            for obj in listed.objects {
-                let f = fields(obj);
+            for obj in listed.iter() {
+                let f = fields(obj.v);
                 if !truthy(f.shape) {
                     continue;
                 }
@@ -312,8 +313,8 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
             let host = if uncropped { str_of(vp.get("id")).and_then(|id| drawing.object(id)) } else { None };
             let host_vis = match host {
                 Some(h) => {
-                    let own = class_of(num(h.get("classIndex"))).and_then(|c| c.visibility.as_deref()).unwrap_or("visible");
-                    with_containers(Some(own), str_of(h.get("className")).unwrap_or(""), in_classes(h).as_deref(), vis_of).unwrap_or_else(|| own.to_string())
+                    let own = class_of(h.p.class_index).and_then(|c| c.visibility.as_deref()).unwrap_or("visible");
+                    with_containers(Some(own), h.class_name(), in_classes(h.v).as_deref(), vis_of).unwrap_or_else(|| own.to_string())
                 }
                 None => "visible".to_string(),
             };
@@ -337,8 +338,8 @@ fn gather(doc: &Doc, units: &str, layer_ids: &[String]) -> R<Gathered> {
                 let cv = via_classes.as_ref().unwrap_or(&vp_classes);
                 let m = if is_nullish(via) { vp_m } else { compose_affine(&vp_m, &Affine::from_value(via.get("m"))) };
                 let Some(listed) = str_of(shown.get("id")).and_then(|id| drawing.listed(id)) else { continue };
-                for obj in listed.objects {
-                    let f = fields(obj);
+                for obj in listed.iter() {
+                    let f = fields(obj.v);
                     if !truthy(f.shape) {
                         continue;
                     }

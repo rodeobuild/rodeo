@@ -99,6 +99,8 @@ pub struct DocMemo<'a> {
     /// layers() and classes() as the writers' gathers read them, with no counts (model_gather.rs's lists)
     #[allow(clippy::type_complexity)]
     pub lists: std::cell::OnceCell<Result<std::rc::Rc<(Vec<Value>, Vec<Value>)>, String>>,
+    /// the PDF export's typed object index, with the units it was made in (pdf_write/gather.rs's pdf_index_of)
+    pub pdf_index: std::cell::RefCell<Option<(Option<String>, std::rc::Rc<crate::pdf_write::pdf_index::PdfIndex>)>>,
     /// every object's place in the object index by id, with the index it was made from (pdf_write/gather.rs's ObjectIds)
     pub object_ids: std::cell::RefCell<Option<std::rc::Rc<crate::pdf_write::gather::ObjectIds>>>,
     /// what the held DXF export keeps between exports (dxf_held.rs's DxfCache)

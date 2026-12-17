@@ -36,8 +36,8 @@ use crate::vwx_dimension::dimension_ticks;
 use crate::worksheet::{read_worksheet, read_worksheet_image, ws_grid_value};
 
 use super::gather::clip_of;
-use super::pdf_index::{pen_of, PdfIndex, PdfObj, Strings};
-use super::write_draw::Clip;
+use super::pdf_index::{pen_attrs, PdfIndex, PdfObj, Strings};
+use super::write_draw::{self, Clip};
 
 /// Record types (model_index.rs's constants).
 const TEXT: u32 = 10;
@@ -244,7 +244,7 @@ fn visit_one(doc: &Doc<'_, '_>, st: &mut St, out: &mut Vec<PdfObj>, layer_id: &s
     hold_t(&mut info, &f.held);
     // a plug-in's opacity fades its whole drawing, which casts its shadow; a group's shadow is cast by its parts
     let (fill, pen) = match info.p.attrs {
-        Some(a) if ty == PLUGIN => (a.fill_opacity / 100.0, a.pen_opacity / 100.0),
+        Some(a) if ty == PLUGIN => (a.fill_opacity.unwrap_or(f64::NAN) / 100.0, a.pen_opacity.unwrap_or(f64::NAN) / 100.0),
         _ => (f.held.fill, f.held.pen),
     };
     let gives = THeld { shadow: info.shadow.clone(), fill, pen };
@@ -373,8 +373,8 @@ fn hold_t(info: &mut Info, held: &THeld) {
             }
         }
         if let Some(a) = info.p.attrs.as_mut() {
-            a.fill_opacity = a.fill_opacity * held.fill;
-            a.pen_opacity = a.pen_opacity * held.pen;
+            a.fill_opacity = Some(a.fill_opacity.unwrap_or(f64::NAN) * held.fill);
+            a.pen_opacity = Some(a.pen_opacity.unwrap_or(f64::NAN) * held.pen);
         }
     } else if let Some(s) = &held.shadow {
         if truthy(s) {
@@ -450,7 +450,7 @@ fn info_of_t(doc: &Doc<'_, '_>, st: &mut St, c: usize, id: &str, parent_id: Opti
         class_name,
         name,
         shape,
-        attrs,
+        attrs: attrs.map(|p| pen_attrs(&p)),
         wireframe,
         markers,
         shadow: None,
@@ -558,7 +558,7 @@ fn add_cell(doc: &Doc<'_, '_>, st: &mut St, img: usize, img_id: &str, m: &Affine
     let kind = shape.kind.clone();
     let mut info = info_of_t(doc, st, img, &format!("{img_id}/{}", out.len()), Some(img_id), Some(canon_shape(shape)), m)?;
     info.p.kind = st.strs.intern(&kind);
-    info.p.attrs = if nullish(&a) { None } else { Some(pen_of(&a)) };
+    info.p.attrs = write_draw::attrs(&a);
     if let Some(c) = clip {
         info.p.clip = Some(Clip { b: c, outline: None });
     }

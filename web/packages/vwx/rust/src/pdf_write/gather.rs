@@ -27,6 +27,7 @@ use std::rc::Rc;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{js, Obj, Value};
 
+use super::pdf_index::{PdfIndex, PdfObj, Strings};
 use super::write::{self, write_parts};
 use super::write_draw::{self, attrs as attrs_of, blank_page, bbox, pts, Attrs, Clip, Data, DropShadowRef, Geom, Group, Input, Item, Marker, Page, PageSpec, Stop, Style};
 use crate::affine::{apply_affine, compose_affine};
@@ -111,81 +112,114 @@ impl ClassVis {
 
 // ---- the drawing's objects ---------------------------------------------------------------------------------------
 
-/// One layer's object list (the module's index), with each object's place by id and its children by parent id, both
-/// made the first time an object asks (most objects sit on their layer with no parent, and never ask).
+/// One object of the drawing as the export reads it: its typed record (PdfObj, from the PDF index, which the identity,
+/// class, layer and parent reads come from) and the Value the module's object index holds for the same object (the
+/// fields not yet typed, and the shape placed by a viewport).
+#[derive(Clone, Copy)]
+pub(crate) struct Rec<'v> {
+    pub(crate) p: &'v PdfObj,
+    pub(crate) v: &'v Value,
+    strs: &'v Strings,
+}
+
+impl<'v> Rec<'v> {
+    pub(crate) fn id(&self) -> &'v str {
+        self.strs.get(self.p.id)
+    }
+    pub(crate) fn kind(&self) -> &'v str {
+        self.strs.get(self.p.kind)
+    }
+    pub(crate) fn parent_id(&self) -> Option<&'v str> {
+        self.p.parent.map(|k| self.strs.get(k))
+    }
+    pub(crate) fn class_name(&self) -> &'v str {
+        self.strs.get(self.p.class_name)
+    }
+}
+
+/// One layer's object list (the PDF index's, with the Value index's objects beside it), each object's place by id and its
+/// children by parent id, both made the first time an object asks (most objects sit on their layer with no parent, and
+/// never ask).
 pub(crate) struct Listed<'v> {
-    pub(crate) objects: &'v [Value],
+    pub(crate) objects: &'v [PdfObj],
+    raw: &'v [Value],
+    strs: &'v Strings,
     /// the list's place in the index (its layer's)
     k: usize,
-    by_id: OnceCell<FxHashMap<&'v str, usize>>,
+    by_id: OnceCell<FxHashMap<u32, usize>>,
     /// children by parent id, in list order (holes.ts childrenByParent)
-    kids: OnceCell<FxHashMap<&'v str, Vec<usize>>>,
+    kids: OnceCell<FxHashMap<u32, Vec<usize>>>,
 }
 
 impl<'v> Listed<'v> {
-    pub(crate) fn of(k: usize, objects: &'v [Value]) -> R<Listed<'v>> {
-        // a hand-over marker is { id, type, handOver }: an object has more fields than that
-        if objects.iter().any(|o| matches!(o, Value::Obj(kv) if kv.len() <= 3) && truthy(o.get("handOver"))) {
+    pub(crate) fn of(k: usize, objects: &'v [PdfObj], raw: &'v [Value], strs: &'v Strings) -> R<Listed<'v>> {
+        // a hand-over marker is the object the module leaves to the TypeScript, in its place (pdf_build's marker)
+        if objects.iter().any(|o| o.hand_over) {
             return Err(handed("a layer holds an object the module hands to the TypeScript"));
         }
-        Ok(Listed { objects, k, by_id: OnceCell::new(), kids: OnceCell::new() })
+        Ok(Listed { objects, raw, strs, k, by_id: OnceCell::new(), kids: OnceCell::new() })
     }
 
-    fn by_id(&self) -> &FxHashMap<&'v str, usize> {
+    pub(crate) fn rec(&self, j: usize) -> Rec<'v> {
+        Rec { p: &self.objects[j], v: &self.raw[j], strs: self.strs }
+    }
+
+    pub(crate) fn iter(&self) -> impl Iterator<Item = Rec<'v>> + '_ {
+        (0..self.objects.len()).map(move |j| self.rec(j))
+    }
+
+    fn by_id(&self) -> &FxHashMap<u32, usize> {
         self.by_id.get_or_init(|| {
             let mut out = FxHashMap::with_capacity_and_hasher(self.objects.len(), Default::default());
             for (k, o) in self.objects.iter().enumerate() {
-                if let Some(id) = str_of(o.get("id")) {
-                    // Model.object keeps the last object listed under an id
-                    out.insert(id, k);
-                }
+                // Model.object keeps the last object listed under an id
+                out.insert(o.id, k);
             }
             out
         })
     }
 
     pub(crate) fn kids(&self, id: &str) -> Option<&Vec<usize>> {
+        let key = self.strs.lookup(id)?;
         self.kids
             .get_or_init(|| {
-                let mut out: FxHashMap<&str, Vec<usize>> = FxHashMap::default();
+                let mut out: FxHashMap<u32, Vec<usize>> = FxHashMap::default();
                 for (k, o) in self.objects.iter().enumerate() {
-                    if let Some(p) = str_of(o.get("parentId")) {
+                    if let Some(p) = o.parent {
                         out.entry(p).or_default().push(k);
                     }
                 }
                 out
             })
-            .get(id)
+            .get(&key)
     }
 
-    pub(crate) fn parent(&self, o: &Value) -> Option<&'v Value> {
-        let p = str_of(o.get("parentId"))?;
-        self.by_id().get(p).map(|&k| &self.objects[k])
+    pub(crate) fn parent(&self, o: Rec) -> Option<Rec<'v>> {
+        let p = o.p.parent?;
+        self.by_id().get(&p).map(|&k| self.rec(k))
     }
 }
 
-/// Every object's place in the module's object index by id (its layer's place, then its own in the layer's list): the
-/// last object listed under an id, in layer order, as Model.object finds it. Kept in the Doc with the index it was made
-/// from (DocMemo.object_ids), so each export of a drawing whose index is kept doesn't hash every object's id again.
+/// Every object's place in the PDF index by id (its layer's place, then its own in the layer's list): the last object
+/// listed under an id, in layer order, as Model.object finds it. Kept in the Doc with the index it was made from
+/// (DocMemo.object_ids), so each export of a drawing whose index is kept doesn't hash every object's id again.
 pub struct ObjectIds {
-    index: Rc<Vec<R<Vec<Value>>>>,
-    at: FxHashMap<String, (u32, u32)>,
+    index: Rc<PdfIndex>,
+    at: FxHashMap<u32, (u32, u32)>,
     /// each layer's children by parent id, in list order (holes.ts childrenByParent), made the first time one is asked
-    kids: Vec<OnceCell<FxHashMap<String, Vec<u32>>>>,
+    kids: Vec<OnceCell<FxHashMap<u32, Vec<u32>>>>,
 }
 
 impl ObjectIds {
-    fn of(index: &Rc<Vec<R<Vec<Value>>>>) -> ObjectIds {
+    fn of(index: &Rc<PdfIndex>) -> ObjectIds {
         let mut at = FxHashMap::default();
-        for (k, list) in index.iter().enumerate() {
+        for (k, list) in index.layers.iter().enumerate() {
             let Ok(objects) = list else { continue };
             for (j, o) in objects.iter().enumerate() {
-                if let Some(id) = str_of(o.get("id")) {
-                    at.insert(id.to_string(), (k as u32, j as u32));
-                }
+                at.insert(o.id, (k as u32, j as u32));
             }
         }
-        ObjectIds { index: index.clone(), at, kids: (0..index.len()).map(|_| OnceCell::new()).collect() }
+        ObjectIds { index: index.clone(), at, kids: (0..index.layers.len()).map(|_| OnceCell::new()).collect() }
     }
 }
 
@@ -193,45 +227,47 @@ impl ObjectIds {
 /// object(id) looks across them all.
 pub(crate) struct Drawing<'v> {
     pub(crate) layers: Vec<(String, Listed<'v>)>,
-    index: &'v Rc<Vec<R<Vec<Value>>>>,
+    index: &'v Rc<PdfIndex>,
+    strs: &'v Strings,
     kept: &'v RefCell<Option<Rc<ObjectIds>>>,
     /// object(id)'s lookup: the one kept with this index, else made on first use and kept
     by_id: OnceCell<Rc<ObjectIds>>,
     /// the ids the export hides (hiddenObjects.ts's withoutHidden, sent with the opts): see is_hidden
-    hidden: FxHashSet<String>,
+    hidden: FxHashSet<u32>,
 }
 
 impl<'v> Drawing<'v> {
     /// `layers` are the index's lists in its order, every one of them (a list that failed is handed over before).
-    pub(crate) fn new(layers: Vec<(String, Listed<'v>)>, index: &'v Rc<Vec<R<Vec<Value>>>>, doc: &'v Doc) -> Drawing<'v> {
-        Drawing { layers, index, kept: &doc.memo.object_ids, by_id: OnceCell::new(), hidden: FxHashSet::default() }
+    pub(crate) fn new(layers: Vec<(String, Listed<'v>)>, index: &'v Rc<PdfIndex>, doc: &'v Doc) -> Drawing<'v> {
+        Drawing { layers, index, strs: &index.strs, kept: &doc.memo.object_ids, by_id: OnceCell::new(), hidden: FxHashSet::default() }
     }
     /// The drawing as the export sees it with `ids` hidden: an object hidden by its own id or by a parent's is left out of
     /// what is drawn, what a hole is made of and what a viewport shows (withoutHidden's objects()); the lookups by id keep
     /// the hidden objects too, as the TypeScript's doc.object does.
     pub(crate) fn hiding(mut self, ids: &[String]) -> Drawing<'v> {
-        self.hidden = ids.iter().cloned().collect();
+        let strs = self.strs;
+        // an id no object has can hide nothing
+        self.hidden = ids.iter().filter_map(|s| strs.lookup(s)).collect();
         self
     }
     /// withoutHidden's isHidden: the object's own id is hidden, or its parent is (the parent looked up by id, as doc.object
-    /// does). A parent id that the drawing doesn't hold, or one that is neither text nor null, is handed to the TypeScript,
-    /// which throws on it as before; a chain past 4096 parents likewise.
-    pub(crate) fn is_hidden(&self, o: &Value) -> R<bool> {
+    /// does). A parent id that the drawing doesn't hold is handed to the TypeScript, which throws on it as before; a chain
+    /// past 4096 parents likewise.
+    pub(crate) fn is_hidden(&self, o: Rec) -> R<bool> {
         if self.hidden.is_empty() {
             return Ok(false);
         }
-        let mut at: &Value = o;
+        let mut at = o;
         for _ in 0..4096 {
-            if matches!(at.get("id"), Value::Str(id) if self.hidden.contains(id.as_str())) {
+            if self.hidden.contains(&at.p.id) {
                 return Ok(true);
             }
-            match at.get("parentId") {
-                Value::Null => return Ok(false),
-                Value::Str(p) => match self.object(p) {
+            match at.p.parent {
+                None => return Ok(false),
+                Some(p) => match self.object_of(p) {
                     Some(parent) => at = parent,
                     None => return Err(handed("a parent the drawing does not hold")),
                 },
-                _ => return Err(handed("a parent id that is neither text nor null")),
             }
         }
         Err(handed("a parent chain too long for the module"))
@@ -239,26 +275,30 @@ impl<'v> Drawing<'v> {
     pub(crate) fn listed(&self, layer_id: &str) -> Option<&Listed<'v>> {
         self.layers.iter().find(|(id, _)| id == layer_id).map(|(_, l)| l)
     }
-    pub(crate) fn object(&self, id: &str) -> Option<&'v Value> {
-        let ids = self.ids();
-        let &(k, j) = ids.at.get(id)?;
-        let objects: &'v [Value] = self.layers.get(k as usize)?.1.objects;
-        objects.get(j as usize)
+    /// The object under the id `id` (Model.object's answer), as the index has it.
+    pub(crate) fn object(&self, id: &str) -> Option<Rec<'v>> {
+        self.object_of(self.strs.lookup(id)?)
+    }
+    fn object_of(&self, id: u32) -> Option<Rec<'v>> {
+        let &(k, j) = self.ids().at.get(&id)?;
+        let listed = &self.layers.get(k as usize)?.1;
+        ((j as usize) < listed.objects.len()).then(|| listed.rec(j as usize))
     }
 
     /// The children of `id` in `listed`, by their places in its list (Listed::kids's answer, kept with the index).
     pub(crate) fn kids(&self, listed: &Listed, id: &str) -> Option<Vec<usize>> {
+        let key = self.strs.lookup(id)?;
         let ids = self.ids();
         let map = ids.kids.get(listed.k)?.get_or_init(|| {
-            let mut out: FxHashMap<String, Vec<u32>> = FxHashMap::default();
+            let mut out: FxHashMap<u32, Vec<u32>> = FxHashMap::default();
             for (k, o) in listed.objects.iter().enumerate() {
-                if let Some(p) = str_of(o.get("parentId")) {
-                    out.entry(p.to_string()).or_default().push(k as u32);
+                if let Some(p) = o.parent {
+                    out.entry(p).or_default().push(k as u32);
                 }
             }
             out
         });
-        map.get(id).map(|v| v.iter().map(|&k| k as usize).collect())
+        map.get(&key).map(|v| v.iter().map(|&k| k as usize).collect())
     }
 
     fn ids(&self) -> &Rc<ObjectIds> {
@@ -428,10 +468,10 @@ fn markers_of(obj: &Value, shape: &Shape, per_inch: f64) -> Option<Vec<Marker>> 
 }
 
 /// textFillOf(obj, shape, attrs)
-fn text_fill_of(obj: &Value, shape: &Shape, attrs: Option<&Attrs>) -> Option<Vec<Pt>> {
+fn text_fill_of(obj: Rec, shape: &Shape, attrs: Option<&Attrs>) -> Option<Vec<Pt>> {
     let a = attrs?;
     let opacity = a.fill_opacity.unwrap_or(f64::NAN);
-    if shape.kind != "text" || !(opacity > 0.0) || !text_is_filled(a.fill_pattern, !matches!(obj.get("parentId"), Value::Null)) {
+    if shape.kind != "text" || !(opacity > 0.0) || !text_is_filled(a.fill_pattern, obj.p.parent.is_some()) {
         return None;
     }
     text_fill_corners(shape).map(|c| c.to_vec())
@@ -452,16 +492,16 @@ pub(crate) fn map_fill(f: &FillMapping, m: &Affine) -> FillMapping {
 
 /// The shadow an item is drawn with and its number: the outermost of its holders with a shadow (hold gives them the
 /// container's), else its own.
-pub(crate) fn shadow_of(obj: &Value, listed: &Listed, numbers: &mut Numbers) -> Option<DropShadowRef> {
-    let own = obj.get("shadow");
+pub(crate) fn shadow_of(obj: Rec, listed: &Listed, numbers: &mut Numbers) -> Option<DropShadowRef> {
+    let own = obj.v.get("shadow");
     if is_nullish(own) {
         return None;
     }
-    let mut source: &Value = obj;
+    let mut source = obj;
     let mut at = obj;
     let mut steps = 0;
     while let Some(p) = listed.parent(at) {
-        if !is_nullish(p.get("shadow")) {
+        if !is_nullish(p.v.get("shadow")) {
             source = p;
         }
         at = p;
@@ -470,7 +510,7 @@ pub(crate) fn shadow_of(obj: &Value, listed: &Listed, numbers: &mut Numbers) -> 
             break;
         }
     }
-    let r = numbers.of(source);
+    let r = numbers.of(source.v);
     Some(DropShadowRef { r, s: DropShadow::from_value(own) })
 }
 
@@ -487,24 +527,23 @@ impl Numbers {
 }
 
 /// holeParts(doc, obj, kids, shapeOf): whether obj is a hole of its parent, and its own holes as drawn.
-fn hole_parts(drawing: &Drawing, obj: &Value, listed: &Listed, m: Option<&Affine>) -> R<(bool, Option<Vec<Geom>>)> {
+fn hole_parts(drawing: &Drawing, obj: Rec, listed: &Listed, m: Option<&Affine>) -> R<(bool, Option<Vec<Geom>>)> {
     let mut hole = false;
     // the parent is looked up only for a shape that could be its hole (isHoleOf's two tests are pure, so their order is free)
-    if is_hole_shape(obj.get("shape")) {
-        if let Some(parent) = str_of(obj.get("parentId")).and_then(|p| drawing.object(p)) {
-            hole = matches!(parent.get("kind"), Value::Str(k) if k == "polyline");
+    if is_hole_shape(obj.v.get("shape")) {
+        if let Some(parent) = obj.parent_id().and_then(|p| drawing.object(p)) {
+            hole = parent.kind() == "polyline";
         }
     }
     let mut holes = Vec::new();
-    if matches!(obj.get("kind"), Value::Str(k) if k == "polyline") {
-        if let Some(id) = str_of(obj.get("id")) {
-            if let Some(list) = listed.kids(id) {
-                for &k in list {
-                    let h = &listed.objects[k];
-                    if drawing.is_hidden(h)? {
-                        continue;
-                    }
-                    let shape = h.get("shape");
+    if obj.kind() == "polyline" {
+        if let Some(list) = listed.kids(obj.id()) {
+            for &k in list {
+                let h = listed.rec(k);
+                if drawing.is_hidden(h)? {
+                    continue;
+                }
+                let shape = h.v.get("shape");
                     if !is_hole_shape(shape) {
                         continue;
                     }
@@ -512,9 +551,8 @@ fn hole_parts(drawing: &Drawing, obj: &Value, listed: &Listed, m: Option<&Affine
                         Some(m) => map_shape(shape, m)?,
                         None => shape.clone(),
                     };
-                    if let Some(g @ Geom::Path { .. }) = geometry_of(&mut Shape::from_value(&placed))? {
-                        holes.push(g);
-                    }
+                if let Some(g @ Geom::Path { .. }) = geometry_of(&mut Shape::from_value(&placed))? {
+                    holes.push(g);
                 }
             }
         }
@@ -630,7 +668,7 @@ pub(crate) fn class_list(v: &Value) -> Option<Vec<f64>> {
 fn item_of(
     drawing: &Drawing,
     listed: &Listed,
-    obj: &Value,
+    obj: Rec,
     m: Option<&Affine>,
     crop: &Option<Clip>,
     grayed: bool,
@@ -640,7 +678,7 @@ fn item_of(
     page: f64,
     numbers: &mut Numbers,
 ) -> R<Option<(Item, BBox)>> {
-    let raw = obj.get("shape");
+    let raw = obj.v.get("shape");
     let placed;
     let shape_value = match m {
         Some(m) => {
@@ -656,15 +694,15 @@ fn item_of(
     if !is_finite_box(&bx) {
         return Ok(None);
     }
-    let attrs = drawn_attrs(obj, style);
-    let markers = markers_of(obj, &shape, per_inch);
+    let attrs = drawn_attrs(obj.v, style);
+    let markers = markers_of(obj.v, &shape, per_inch);
     let text_fill = text_fill_of(obj, &shape, attrs.as_ref());
     let Some(mut geom) = geometry_of(&mut shape)? else { return Ok(None) };
     if let Geom::Image { r, .. } = &mut geom {
-        *r = numbers.of(obj) + (1 << 40);
+        *r = numbers.of(obj.v) + (1 << 40);
     }
     let (hole, holes) = hole_parts(drawing, obj, listed, m)?;
-    let (fill_map, scales) = fill_parts_of(obj, m, page);
+    let (fill_map, scales) = fill_parts_of(obj.v, m, page);
     let item = Item {
         geom,
         attrs,
@@ -697,8 +735,8 @@ fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, cla
         let host = if uncropped { str_of(vp.get("id")).and_then(|id| drawing.object(id)) } else { None };
         let host_vis = match host {
             Some(h) => {
-                let own = class_vis(classes, num(h.get("classIndex"))).unwrap_or("visible");
-                with_containers(Some(own), str_of(h.get("className")).unwrap_or(""), in_classes(h).as_deref(), vis_of).unwrap_or_else(|| "visible".to_string())
+                let own = class_vis(classes, h.p.class_index).unwrap_or("visible");
+                with_containers(Some(own), h.class_name(), in_classes(h.v).as_deref(), vis_of).unwrap_or_else(|| "visible".to_string())
             }
             None => "visible".to_string(),
         };
@@ -720,27 +758,27 @@ fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, cla
             let m = if is_nullish(via) { vp_m } else { compose_affine(&vp_m, &Affine::from_value(via.get("m"))) };
             let shown_id = str_of(shown.get("id")).unwrap_or("");
             let Some(listed) = drawing.listed(shown_id) else { continue };
-            for obj in listed.objects {
+            for obj in listed.iter() {
                 if drawing.is_hidden(obj)? {
                     continue;
                 }
-                let has_shape = truthy(obj.get("shape"));
-                if !has_shape && !truthy(obj.get("planLines")) {
+                let has_shape = truthy(obj.v.get("shape"));
+                if !has_shape && !truthy(obj.v.get("planLines")) {
                     continue;
                 }
-                let ci = num(obj.get("classIndex"));
+                let ci = obj.p.class_index;
                 let own = cv.get(ci).or_else(|| class_vis(classes, ci)).unwrap_or("visible");
-                let visibility = with_containers(Some(own), str_of(obj.get("className")).unwrap_or(""), in_classes(obj).as_deref(), |i| cv.get(i).or_else(|| class_vis(classes, i)).map(|s| s.to_string()))
+                let visibility = with_containers(Some(own), obj.class_name(), in_classes(obj.v).as_deref(), |i| cv.get(i).or_else(|| class_vis(classes, i)).map(|s| s.to_string()))
                     .unwrap_or_else(|| own.to_string());
                 if visibility == "hidden" && !include_hidden {
                     continue;
                 }
                 let grayed = visibility == "grayed" || shown_vis == "grayed" || host_vis == "grayed";
                 if !has_shape {
-                    plan_items(obj, Some(&m), &crop, grayed, shown_id, &mut items, &mut boxes);
+                    plan_items(obj.v, Some(&m), &crop, grayed, shown_id, &mut items, &mut boxes);
                     continue;
                 }
-                let style = if styles.is_empty() { None } else { str_of(obj.get("id")).and_then(|id| styles.iter().rev().find(|(k, _)| str_of(k) == Some(id)).map(|(_, s)| s)) };
+                let style = if styles.is_empty() { None } else { styles.iter().rev().find(|(k, _)| str_of(k) == Some(obj.id())).map(|(_, s)| s) };
                 let page = if uncropped { paper_scale(layer) } else { 1.0 };
                 if let Some((item, bx)) = item_of(drawing, listed, obj, Some(&m), &crop, grayed, shown_id, style, per_inch, page, numbers)? {
                     items.push(item);
@@ -753,33 +791,33 @@ fn collect(drawing: &Drawing, views: &mut Views, units: &str, layer: &Value, cla
     // sections and details draw from their caches, which their data visualisations can restyle
     let styles = if str_of(layer.get("kind")) == Some("sheet") { entries(&views.viewport_styles(&layer_id)?) } else { Vec::new() };
     if let Some(listed) = drawing.listed(&layer_id) {
-        for obj in listed.objects {
+        for obj in listed.iter() {
             if drawing.is_hidden(obj)? {
                 continue;
             }
-            let has_shape = truthy(obj.get("shape"));
-            if !has_shape && !truthy(obj.get("planLines")) {
+            let has_shape = truthy(obj.v.get("shape"));
+            if !has_shape && !truthy(obj.v.get("planLines")) {
                 continue;
             }
-            let own = class_vis(classes, num(obj.get("classIndex"))).unwrap_or("visible");
+            let own = class_vis(classes, obj.p.class_index).unwrap_or("visible");
             // withContainers gives `own` back for an object in no container's class
             let joined;
-            let visibility: &str = match in_classes(obj) {
+            let visibility: &str = match in_classes(obj.v) {
                 None => own,
                 Some(ic) => {
-                    joined = with_containers(Some(own), str_of(obj.get("className")).unwrap_or(""), Some(&ic), vis_of).unwrap_or_else(|| own.to_string());
+                    joined = with_containers(Some(own), obj.class_name(), Some(&ic), vis_of).unwrap_or_else(|| own.to_string());
                     &joined
                 }
             };
             if visibility == "hidden" && !include_hidden {
                 continue;
             }
-            let clip = clip_of(obj.get("clip"))?;
+            let clip = clip_of(obj.v.get("clip"))?;
             if !has_shape {
-                plan_items(obj, None, &clip, visibility == "grayed", &layer_id, &mut items, &mut boxes);
+                plan_items(obj.v, None, &clip, visibility == "grayed", &layer_id, &mut items, &mut boxes);
                 continue;
             }
-            let style = if styles.is_empty() { None } else { str_of(obj.get("id")).and_then(|id| styles.iter().rev().find(|(k, _)| str_of(k) == Some(id)).map(|(_, s)| s)) };
+            let style = if styles.is_empty() { None } else { styles.iter().rev().find(|(k, _)| str_of(k) == Some(obj.id())).map(|(_, s)| s) };
             if let Some((item, bx)) = item_of(drawing, listed, obj, None, &clip, visibility == "grayed", &layer_id, style, per_inch, paper_scale(layer), numbers)? {
                 items.push(item);
                 boxes.push(bx);
@@ -921,9 +959,10 @@ fn view_spec(drawing: &Drawing, views: &mut Views, units: &str, layers: &[Value]
 /// The drawing's pages of the opts (gatherPages) and what they draw with (gatherDrawData).
 fn gather(doc: &Doc, units: &str, opts: &Opts) -> R<Input> {
     let index = index_of(doc, Some(units));
+    let pidx = pdf_index_of(doc, Some(units))?;
     let lists = layer_lists(doc)?;
     let classes = visibility_classes(doc)?;
-    gather_with(doc, &index, &lists.0, &classes, units, opts)
+    gather_with(doc, &index, &pidx, &lists.0, &classes, units, opts)
 }
 
 /// The layers and classes as the writers' gathers read them (model_gather.rs's lists, made once for the Doc).
@@ -943,18 +982,36 @@ fn visibility_classes(doc: &Doc) -> R<FxHashMap<u64, String>> {
     Ok(classes)
 }
 
-/// The held drawing's object lists by layer id (the index is in layer record order, as layers() lists them).
-fn drawing_of<'v>(doc: &'v Doc, index: &'v Rc<Vec<R<Vec<Value>>>>) -> R<Drawing<'v>> {
-    let t = &doc.tree;
-    let mut lists: Vec<(String, Listed)> = Vec::with_capacity(index.len());
-    for (k, list) in index.iter().enumerate() {
-        let id = t.guid(doc.layer_recs[k]);
-        match list {
-            Ok(objects) => lists.push((id, Listed::of(k, objects)?)),
-            Err(e) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
+/// The PDF export's typed index of the held drawing for `units` (pdf_build.rs's build), kept in the Doc (DocMemo.pdf_index)
+/// until its records change, as the Value index is kept.
+pub(crate) fn pdf_index_of(doc: &Doc, units: Option<&str>) -> R<Rc<PdfIndex>> {
+    if let Some((u, k)) = doc.memo.pdf_index.borrow().as_ref() {
+        if u.as_deref() == units {
+            return Ok(k.clone());
         }
     }
-    Ok(Drawing::new(lists, index, doc))
+    let (built, def) = super::pdf_build::pdf_index(doc, units);
+    if !def.exact.is_empty() || !def.prefix.is_empty() {
+        return Err(handed("an object the typed index defers"));
+    }
+    let made = Rc::new(built);
+    *doc.memo.pdf_index.borrow_mut() = Some((units.map(str::to_string), made.clone()));
+    Ok(made)
+}
+
+/// The held drawing's object lists by layer id (the index is in layer record order, as layers() lists them): the PDF
+/// index's lists, with the Value index's objects beside them.
+fn drawing_of<'v>(doc: &'v Doc, index: &'v Rc<Vec<R<Vec<Value>>>>, pidx: &'v Rc<PdfIndex>) -> R<Drawing<'v>> {
+    let t = &doc.tree;
+    let mut lists: Vec<(String, Listed)> = Vec::with_capacity(pidx.layers.len());
+    for (k, list) in pidx.layers.iter().enumerate() {
+        let id = t.guid(doc.layer_recs[k]);
+        match (list, &index[k]) {
+            (Ok(objects), Ok(raw)) => lists.push((id, Listed::of(k, objects, raw, &pidx.strs)?)),
+            (Err(e), _) | (_, Err(e)) => return Err(if e.contains("to_typescript") { e.clone() } else { handed("a layer's object list failed in the module") }),
+        }
+    }
+    Ok(Drawing::new(lists, pidx, doc))
 }
 
 /// gatherDrawData(doc, specs): the colours, fonts, line types, hatches, gradients and layer groups the specs draw with.
@@ -1014,10 +1071,10 @@ fn draw_data(doc: &Doc, specs: &[PageSpec], layers: &[Value]) -> R<Data> {
     })
 }
 
-fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, layers: &[Value], classes: &FxHashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
+fn gather_with(doc: &Doc, index: &Rc<Vec<R<Vec<Value>>>>, pidx: &Rc<PdfIndex>, layers: &[Value], classes: &FxHashMap<u64, String>, units: &str, opts: &Opts) -> R<Input> {
     // pickLayers first, as gatherPages runs it before any object is read: an unknown id throws whatever the layers hold
     let picked = pick_layers(layers, opts.layer_ids.as_deref())?;
-    let drawing = drawing_of(doc, index)?.hiding(&opts.hidden);
+    let drawing = drawing_of(doc, index, pidx)?.hiding(&opts.hidden);
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 
@@ -1102,10 +1159,11 @@ fn export(doc: &Doc, units: &str, opts: &Opts) -> R<Value> {
 /// CN. Null when nothing is drawn; the page's pictures and extra fonts come back as the TypeScript's do.
 fn layers_page(doc: &Doc, units: &str, layer_ids: &[String], scale: f64, hidden: &[String]) -> R<Value> {
     let index = index_of(doc, Some(units));
+    let pidx = pdf_index_of(doc, Some(units))?;
     let lists = layer_lists(doc)?;
     let layers = &lists.0;
     let classes = visibility_classes(doc)?;
-    let drawing = drawing_of(doc, &index)?.hiding(hidden);
+    let drawing = drawing_of(doc, &index, &pidx)?.hiding(hidden);
     let mut views = Views::new(doc)?;
     let mut numbers = Numbers::default();
 
