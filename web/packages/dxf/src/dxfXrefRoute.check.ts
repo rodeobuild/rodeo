@@ -142,7 +142,13 @@ if (!child) {
 
   // below the gate xrefSourceFor reads in read.ts: dxfSource's plain object, not dxfXrefSource's getters
   const small = xrefSourceFor(xrefFile(1, 11), "  0\nSECTION\n  2\nENTITIES\n  0\nENDSEC\n  0\nEOF\n");
-  check(Object.getOwnPropertyDescriptor(small, "entities")?.get === undefined, `xrefSourceFor reads a file under the gate (${WASM_WARM_MIN_ENTITY_BYTES} bytes of ENTITIES once warm) in read.ts`);
+  if (WASM_WARM_MIN_ENTITY_BYTES > 0) {
+    check(Object.getOwnPropertyDescriptor(small, "entities")?.get === undefined, `xrefSourceFor reads a file under the gate (${WASM_WARM_MIN_ENTITY_BYTES} bytes of ENTITIES once warm) in read.ts`);
+  } else {
+    // at gate 0 the file under the old 2 KB gate is read in the module (its source has getters); the drawing read with it is
+    // read.ts's, as the "a tiny xref under the gate" case above compares
+    check(Object.getOwnPropertyDescriptor(small, "entities")?.get !== undefined, "at gate 0 xrefSourceFor reads a file under the old gate (2048 bytes) in the module");
+  }
 }
 
 // ---- timings -----------------------------------------------------------------------------------------------------------

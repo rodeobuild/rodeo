@@ -44,7 +44,7 @@ export const WASM_MIN_ENTITY_BYTES = 88 * 1024;
  * cost (about 0.05 ms) is level with read.ts at best; in Chromium, where read.ts's own first call is compiled as it runs,
  * the warmed module wins from one line (0.21 ms against 1.16), but a second read there is level, so the gate holds.
  */
-export const WASM_WARM_MIN_ENTITY_BYTES = 2 * 1024;
+export const WASM_WARM_MIN_ENTITY_BYTES = 0; // 0 since 2026-12-17 (was 2 KB): dxfReadRoute.check.ts passes at 0 with every warm read routed
 
 // the module's warm-up (WARM_DXF, read as parseDxfWasm reads a file, in both forms a caller passes it: as bytes, which
 // dxf.read hands over, and as text; here, by parseDxfWasm itself, so the TypeScript that makes its entities is compiled

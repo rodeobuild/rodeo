@@ -191,7 +191,20 @@ if (!child) {
 
   // below the gate (a drawing under DWG_WARM_MIN_BYTES) xrefSourceFor reads in the TypeScript: dwgSource's plain object
   const small = madeDwg(0, 18, ["SITE"]);
-  check(small.length < DWG_WARM_MIN_BYTES && !lazy(xrefSourceFor(madeDwg(50, 19), small)), `xrefSourceFor reads the xref of a drawing under ${DWG_WARM_MIN_BYTES} bytes by dwgSource`);
+  if (DWG_WARM_MIN_BYTES > 0) {
+    check(small.length < DWG_WARM_MIN_BYTES && !lazy(xrefSourceFor(madeDwg(50, 19), small)), `xrefSourceFor reads the xref of a drawing under ${DWG_WARM_MIN_BYTES} bytes by dwgSource`);
+  } else {
+    // at gate 0 the xref of the drawing under the old 32 KiB gate is read by the module (a source with getters), and the drawing
+    // read with it is parseDwgTs's: the same drawing, compared with its dxf and entities (the xref's own drawing)
+    const host = madeDwg(50, 19, ["SITE"]);
+    const src = xrefSourceFor(small, host);
+    check(lazy(src), "at gate 0 xrefSourceFor reads the xref of a drawing under the old 32 KiB gate in the module");
+    const routed = parseDwg(host, new Map([["SITE", src]]));
+    const ts = parseDwgTs(host, new Map([["SITE", dwgSource(small)]]));
+    const d = differ(norm(routed), norm(ts));
+    if (d) console.log(`  differs: ${d}`);
+    check(!d, "at gate 0 the drawing read with the module's xref source is parseDwgTs's");
+  }
 }
 
 // ---- timings -----------------------------------------------------------------------------------------------------------
