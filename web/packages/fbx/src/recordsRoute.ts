@@ -23,12 +23,14 @@ export const ASCII_WORK_BYTES = 32 * 1024;
  */
 export const BINARY_WARM_WORK_BYTES = 1024;
 /**
- * ASCII_WORK_BYTES once operation 2 has run on the module. Every public ASCII sample of 8 KB or more wins warm, 1.2 to
- * 7.1 times as fast (8.2 KB 1.18, 9.6 KB 1.26, 1 MB 7.1); a 5.5 KB one of short quoted texts and invalid UTF-8 loses
- * (0.049 against 0.043 ms), where made-up grids of numbers win from 0.4 KB (1.4 to 4.4 times): no glance tells them
- * apart, so the floor is above the loser.
+ * ASCII_WORK_BYTES once operation 2 has run on the module: every ASCII file, as far as its share of long texts allows
+ * (an embedded picture's base64, which read.ts finds with one indexOf). Warm, every public ASCII sample wins, 1.2 to 6.5
+ * times as fast, and made-up files from 0.4 KB 1.4 to 2.5 times. The 5.5 KB sample of short texts and 400 bytes that
+ * aren't UTF-8 that lost (0.049 against 0.043 ms) wins since flat.rs sends an ASCII file's texts as where they are in
+ * the file's text, its records write their children in place, and lossy decoding resumes where validation stopped
+ * (0.036 against 0.044).
  */
-export const ASCII_WARM_WORK_BYTES = 6 * 1024;
+export const ASCII_WARM_WORK_BYTES = 0;
 
 const BINARY_START = "Kaydara FBX Binary  ";
 /** records smaller than this are not looked into for raw arrays */

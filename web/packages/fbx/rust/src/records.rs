@@ -694,15 +694,18 @@ pub(crate) fn ascii_text(bytes: &[u8]) -> Option<std::borrow::Cow<'_, str>> {
     let body = if bytes.starts_with(&[0xef, 0xbb, 0xbf]) { &bytes[3..] } else { bytes };
     Some(match std::str::from_utf8(body) {
         Ok(text) => std::borrow::Cow::Borrowed(text),
-        Err(_) => std::borrow::Cow::Owned(lossy(body)),
+        Err(e) => std::borrow::Cow::Owned(lossy(body, e.valid_up_to())),
     })
 }
 
 /// String::from_utf8_lossy (js::decode_utf8 less the byte order mark, already dropped), each valid run copied whole:
 /// the same U+FFFD for each maximal invalid part (Utf8Error::error_len is the rule from_utf8_lossy follows), without its
 /// byte-at-a-time walk of the valid runs.
-fn lossy(mut rest: &[u8]) -> String {
-    let mut out = String::with_capacity(rest.len() + 16);
+/// `good` bytes at the start are known to be UTF-8 already.
+fn lossy(bytes: &[u8], good: usize) -> String {
+    let mut out = String::with_capacity(bytes.len() + 16);
+    out.push_str(std::str::from_utf8(&bytes[..good]).unwrap_or_default());
+    let mut rest = &bytes[good..];
     loop {
         match std::str::from_utf8(rest) {
             Ok(s) => {
