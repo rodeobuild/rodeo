@@ -21,6 +21,8 @@
 //!   and sunOf (source.rs)
 
 pub mod blocks;
+pub mod codepage;
+pub mod codepage_tables;
 pub mod curves;
 pub mod entry;
 pub mod fast;
@@ -210,7 +212,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // the geometry slice's probes (probe.rs)
         20..=29 => probe::call(op, input),
         // the text, image, underlay and escape slice (text.rs, johab.rs)
-        30..=37 => text::call(op, &input),
+        30..=39 => text::call(op, &input),
         // the hatch, polyline, ray and curve slice's probes (shapes_probe.rs, with hatch.rs and shapes.rs)
         40..=49 => shapes_probe::call(op, input),
         // the multiline, tolerance, leader and placement slice (mline.rs, leader.rs)

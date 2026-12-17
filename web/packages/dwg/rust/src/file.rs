@@ -39,17 +39,14 @@ pub const CODE_PAGES: &[&str] = &[
     "johab", "utf-16le", "windows-1258",
 ];
 
-/// What `new TextDecoder(label)` gives in JavaScript for a code page's label, where the label has no decoder of
-/// its own (not a WHATWG label) the TypeScript falls back to windows-1252. windows-1252 and its aliases read the same
-/// here; the other WHATWG encodings are the engine's.
+/// What `new TextDecoder(label)` gives in JavaScript for a code page's label, where the label has no decoder of its own
+/// (not a WHATWG label, such as ibm437 or johab) the TypeScript falls back to windows-1252. windows-1252 is its own
+/// decoder here (decodeLatin1); the labels codepage.rs has a table for decode there; a label it has none for is
+/// windows-1252 too (the TypeScript's fallback), so Text::Engine is not reached from a file.
 pub fn text_of_label(label: &str) -> Text {
-    match label {
-        "windows-1252" | "iso-8859-1" => Text::Win1252,
-        "iso-8859-2" | "iso-8859-3" | "iso-8859-4" | "iso-8859-5" | "iso-8859-6" | "iso-8859-7" | "iso-8859-8"
-        | "iso-8859-9" | "shift_jis" | "macintosh" | "big5" | "euc-kr" | "ibm866" | "windows-1250" | "windows-1251"
-        | "windows-1253" | "windows-1254" | "windows-1255" | "windows-1256" | "windows-1257" | "windows-1258"
-        | "gbk" | "windows-874" | "utf-16le" => Text::Engine,
-        _ => Text::Win1252,
+    match rodeo_dxf::codepage::codec_of_label(label) {
+        Some(c) => Text::Codec(c),
+        None => Text::Win1252,
     }
 }
 
