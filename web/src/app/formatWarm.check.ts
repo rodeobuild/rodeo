@@ -3,7 +3,7 @@
 // warmHere, a real call; not another module's; kept across use(null) and back); and the gates that take warm(op) (dxf's
 // parseDxf, kml's kmlDocument, shapefile's shapefileSet, glTF's moduleWritesGlb, PLY's moduleWritesPly, GeoJSON's
 // readGeoJson, STEP's exportStep, IGES's exportIges, IFC's moduleWritesIfc, the worksheet's parseDelimited,
-// delimitedText, readWorksheetFile and formattedRows) send a small input to the module once warm (one above each warm
+// delimitedText, readWorksheetFile, formattedRows, difText and sylkText) send a small input to the module once warm (one above each warm
 // floor) and to the TypeScript before, with the same answer. vwx's warm-up (warm.ts: its made-up drawing held and read)
 // answers on a worker's instance, and marionette.ts's gates (moduleReadsNodes, moduleReadsWires) send a drawing of 12
 // nodes and 4,000 rectangles to the TypeScript while the module is cold, to it once warm with the drawing's tree built,
@@ -36,8 +36,8 @@ import {
   MODULE_WARM_OBJECTS as IFC_WARM_OBJECTS,
   moduleWritesIfc,
 } from "@rodeo.build/ifc/write";
-import { delimitedText, formattedRows, parseDelimited, readWorksheetFile, wasm as worksheetWasm } from "@rodeo.build/worksheet";
-import { delimitedText as delimitedTextTs } from "../../packages/worksheet/src/delimited.ts";
+import { delimitedText, difText, formattedRows, parseDelimited, readWorksheetFile, sylkText, wasm as worksheetWasm } from "@rodeo.build/worksheet";
+import { delimitedText as delimitedTextTs, difText as difTextTs, sylkText as sylkTextTs } from "../../packages/worksheet/src/delimited.ts";
 import { parseDelimited as parseDelimitedTs, readWorksheetFile as readWorksheetFileTs } from "../../packages/worksheet/src/read.ts";
 import { formattedRows as formattedRowsTs } from "../../packages/worksheet/src/xlsx.ts";
 import { wasm as vwxWasm } from "@rodeo.build/vwx/warm";
@@ -244,7 +244,7 @@ for (const [name, slot, ops] of slots) {
 
 {
   // 200 rows of four cells: far below the cold gates (10,000 rows to parse and write, 800 to read a file, 7,500 to
-  // format), at formattedRows' warm floor (800 cells)
+  // format, 8,000 to write DIF and SYLK), at formattedRows' warm floor (800 cells)
   const rows = Array.from({ length: 200 }, (_, i) => [String(i), `item ${i}`, i % 3 ? "1.5" : "", `"q";${i}`]);
   const text = delimitedTextTs(rows, "comma");
   const bytes = new TextEncoder().encode(text);
@@ -256,6 +256,8 @@ for (const [name, slot, ops] of slots) {
     ["delimitedText", 21, () => delimitedText(rows, "comma"), text],
     ["readWorksheetFile", 22, () => readWorksheetFile("t.csv", bytes), readWorksheetFileTs("t.csv", bytes)],
     ["formattedRows", 23, () => formattedRows(rows, grid), formattedRowsTs(rows, grid)],
+    ["difText", 18, () => difText(rows, "t"), difTextTs(rows, "t")],
+    ["sylkText", 19, () => sylkText(rows), sylkTextTs(rows)],
   ];
   for (const [name, op, f, ts] of cases) {
     const [cold, n0] = callsOf(worksheetWasm, op, f);

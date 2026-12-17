@@ -272,6 +272,8 @@ Code: `web/packages/ifc/src/write.ts` (`propertySets`, the Space sets); the read
 
 - 2026-12-17: the Rust writer's hash maps (fx.rs) finish with a rotation, so similar ids no longer clump; output unchanged (ifcWriteWasm, ifcExportRoute pass), and Export IFC's routed write of 10,000 boxed objects is 13% faster (288 to 251 ms in Node, with utf16_len and join_parts in format and codecs).
 
+- 2026-12-17: the Rust writer's property sets (write_sets.rs) write their values into each entity's line with no String of their own: the same bytes (ifcWriteWasm, now with fractional, tiny, huge, -0 and infinite record numbers), about 7% off a 10,000-object export.
+
 ## Next
 1. IFC 2x2 in IFC-JSON and IFC-XML: `ifcText.ts`'s schema table refuses IFC2X2 by name (`ifcText.check.ts`). Read it through IFC 2x3 the same way as the IFC-SPF header (`ifc2x2.ts`), and find an IFC-XML or IFC-JSON 2x2 file to check the converter on (none in the public sources searched on 2026-12-08). Not unblocked.
 2. Two 2x2 files from other writers (ADT or Architectural Desktop 2x2, Tekla, Nemetschek, Allplan 2x2 from a second version, a Revit 2x2 export from 2007 or later): the five found are Revit 9, EDM Revit 17, ArchiCAD 8.10 and 10, and Allplan. Check their entity lists against the diff above. Not unblocked on 2026-12-08.

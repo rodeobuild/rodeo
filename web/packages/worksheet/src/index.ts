@@ -87,6 +87,17 @@ const DIF_WRITE_MIN_ROWS = 8_000;
  * 11%), 8,000 14.36 against 13.64 (wins 5%). Gate raised from 4,000 rows (which lost on this first call).
  */
 const SYLK_WRITE_MIN_ROWS = 8_000;
+/**
+ * DIF_WRITE_MIN_ROWS and SYLK_WRITE_MIN_ROWS once op 18 or 19 has run on the module (`wasm.warm(18)`, `wasm.warm(19)`:
+ * the editor's warm-up, warmWith below). Chromium (2026-12-17, the worksheet module warmed by formatWarm's warmFormat as
+ * the editor does, each side's first call on its own fresh page, best of 4; 8 cells a row; module against TypeScript,
+ * ms, DIF then SYLK): 1 row level (2 µs each, warm); 10 rows below the timer's 0.1 ms on the first call, warm 9 against
+ * 13 and 9 against 14 µs; 100 rows first 0.1 against 0.3 and 0.1 against 0.2; 1,000 rows 1.1 against 1.8 and 1.0
+ * against 2.0; 5,000 rows 4.4 against 7.9 and 4.4 against 7.8; 8,000 rows 7.9 against 14.8 and 9.2 against 13.4.
+ */
+export const DIF_WRITE_WARM_MIN_ROWS = 10;
+/** See DIF_WRITE_WARM_MIN_ROWS. */
+export const SYLK_WRITE_WARM_MIN_ROWS = 10;
 
 /**
  * The sheets a file holds (read.ts's readWorksheetFile): a workbook read in worksheet.wasm when `wasm` has the module;
@@ -238,7 +249,7 @@ export function windows1252(text: string): { bytes: Uint8Array; lost: number } {
 
 /** The rows as DIF (delimited.ts), the cells given to the module as one text from DIF_WRITE_MIN_ROWS rows. */
 export function difText(rows: readonly (readonly string[])[], title: string): string {
-  if (rows.length >= DIF_WRITE_MIN_ROWS) {
+  if (wasm.inUse() && rows.length >= (wasm.warm(18) ? DIF_WRITE_WARM_MIN_ROWS : DIF_WRITE_MIN_ROWS)) {
     const f = flatRows(rows);
     const r = wasm.call(18, [f.text, f.cells, title]);
     if (r !== NO_WASM) return r as string;
@@ -248,7 +259,7 @@ export function difText(rows: readonly (readonly string[])[], title: string): st
 
 /** The rows as SYLK (delimited.ts), the cells given to the module as one text from SYLK_WRITE_MIN_ROWS rows. */
 export function sylkText(rows: readonly (readonly string[])[]): string {
-  if (rows.length >= SYLK_WRITE_MIN_ROWS) {
+  if (wasm.inUse() && rows.length >= (wasm.warm(19) ? SYLK_WRITE_WARM_MIN_ROWS : SYLK_WRITE_MIN_ROWS)) {
     const f = flatRows(rows);
     const r = wasm.call(19, [f.text, f.cells]);
     if (r !== NO_WASM) return r as string;
@@ -342,6 +353,7 @@ export function delimitedTextWasm(rows: readonly (readonly string[])[], format: 
 wasm.warmWith(
   () => {
     const f = flatCells(WARM_ROWS);
+    const r = flatRows(WARM_ROWS);
     return [
       [20, [WARM_CSV, ","]],
       [20, [WARM_CSV, ",", true]],
@@ -352,6 +364,9 @@ wasm.warmWith(
       // DIF and SYLK reads (parseDif, readSylk), warmed so their gates drop to 0 (the DIF and SYLK constants above)
       [5, [difTextTs(WARM_ROWS, "warm")]],
       [6, [sylkTextTs(WARM_ROWS)]],
+      // DIF and SYLK writes (difText, sylkText), warmed so their gates drop (DIF_WRITE_WARM_MIN_ROWS, SYLK_WRITE_WARM_MIN_ROWS)
+      [18, [r.text, r.cells, "warm"]],
+      [19, [r.text, r.cells]],
     ];
   },
   () => {
@@ -362,6 +377,9 @@ wasm.warmWith(
     formattedRowsWasm(WARM_ROWS, WARM_GRID);
     wasm.call(5, [difTextTs(WARM_ROWS, "warm")]);
     wasm.call(6, [sylkTextTs(WARM_ROWS)]);
+    const f = flatRows(WARM_ROWS);
+    wasm.call(18, [f.text, f.cells, "warm"]);
+    wasm.call(19, [f.text, f.cells]);
   },
 );
 

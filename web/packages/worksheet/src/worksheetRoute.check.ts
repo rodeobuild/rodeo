@@ -38,6 +38,8 @@ import {
   readWorksheetFile,
   sylkText,
   windows1252,
+  DIF_WRITE_WARM_MIN_ROWS,
+  SYLK_WRITE_WARM_MIN_ROWS,
 } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
@@ -138,23 +140,23 @@ if (process.argv[2] === "child") {
     ["parseDif", [200, 1000, 2600, 4000, 4500, 5000, 10000, 20000, 50000]],
     ["readSylk", [200, 700, 800, 1000, 1200, 2600, 5000, 20000, 50000]],
     ["windows1252", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
-    ["difText", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
-    ["sylkText", [200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
+    ["difText", [10, 100, 200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
+    ["sylkText", [10, 100, 200, 1000, 2600, 4000, 5000, 10000, 20000, 50000]],
     ["parseDelimited", [10, 100, 1000, 5000, 9000, 10000, 12000, 100000, ...big]],
     ["readWorksheetFile", [10, 100, 400, 600, 800, 1000, 10000, 100000, ...big]],
     ["delimitedText", [10, 100, 1000, 5000, 9000, 10000, 12000, 100000, ...big]],
     ["formattedRows", [10, 100, 1000, 5000, 7000, 7500, 10000, 100000, ...big]],
   ];
   // the functions with a warmed gate too, timed a third way: handed over and warmed (wasm.warmHere) before the first call
-  const WARMED = new Set(["parseDelimited", "readWorksheetFile", "delimitedText", "formattedRows", "parseDif", "readSylk"]);
+  const WARMED = new Set(["parseDelimited", "readWorksheetFile", "delimitedText", "formattedRows", "parseDif", "readSylk", "difText", "sylkText"]);
   const n = (x: number) => x.toLocaleString("en");
   // a function's gate: the first size it routes to the module, per index.ts (characters for the readers, rows for the writers)
   const gate: Record<string, string> = {
     parseDif: "900,000 characters",
     readSylk: "500,000 characters",
     windows1252: "400,000 characters",
-    difText: "8,000 rows",
-    sylkText: "8,000 rows",
+    difText: `8,000 rows, warmed ${n(DIF_WRITE_WARM_MIN_ROWS)}`,
+    sylkText: `8,000 rows, warmed ${n(SYLK_WRITE_WARM_MIN_ROWS)}`,
     parseDelimited: `${n(DELIMITED_READ_MIN_CHARS)} characters, warmed ${n(DELIMITED_READ_WARM_MIN_CHARS)}`,
     readWorksheetFile: `${n(FILE_READ_MIN_CHARS)} characters of CSV, warmed ${n(FILE_READ_WARM_MIN_CHARS)}`,
     delimitedText: `${n(DELIMITED_WRITE_MIN_CELLS)} cells, warmed ${n(DELIMITED_WRITE_WARM_MIN_CELLS)}`,

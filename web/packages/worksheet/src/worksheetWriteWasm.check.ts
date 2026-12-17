@@ -67,6 +67,8 @@ const TEXTS = [
   "line1\nline2", "crlf\r\nend", "tab\there", "x".repeat(40), "café", "😀 emoji", "&<>'\"", "\u0001ctl", "  lead", "trail  ",
   "Ünï", "ﬁ ligature", "\r", "\n", "a\rb", "12345678901234567890", "3.14159", "-2.5e-3", "sheet:name", " nbsp", "﻿bom",
   "\u0080euro", "\u009d", "€", "‚ƒ„", "\t\t", ";;", "a\r\n\r\nb",
+  // XML's forbidden characters (left out of an XLSX cell) and near misses that share their first bytes: U+FFEF, U+FFBF
+  "\ufffe\uffffx", "a\u000bb\u000cc\u001fd\u0000", "\uffef\uffbf\ufffd", "\u0008\u0009\u000a\u000d\u000e", "&\ufffe<",
 ];
 const NAMES = ["Sheet", "Data: 2026/12", "", "x".repeat(40), "a'b'", "[bad]*name?", "'  quoted  '", "é"];
 const FORMATS: DelimitedFormat[] = ["tab", "comma", "semicolon"];
@@ -130,6 +132,12 @@ for (let seed = 1; seed <= rounds; seed++) {
   const { rows: grid, merges } = cells(r, rows);
   const name = pick(r, NAMES);
   compare(`xlsxWorkbook ${seed}`, outcome(() => xlsxWorkbookTs(name, grid, merges)), outcome(() => xlsxWorkbookWasm(name, grid, merges) ?? (() => { throw new Error("no module"); })()));
+}
+// wide sheets, past column Z and past ZZ (the column letters AA, AZ, BA, ZZ, AAA), with merges across them
+for (const cols of [27, 53, 703, 705]) {
+  const grid = [Array.from({ length: cols }, (_, c) => (c % 2 ? String(c) : `c${c}`)), Array.from({ length: cols }, (_, c) => (c === cols - 1 ? "last" : ""))];
+  const merges: ExportMerge[] = [{ from: { row: 0, col: cols - 3 }, to: { row: 1, col: cols - 1 } }];
+  compare(`xlsxWorkbook of ${cols} columns`, outcome(() => xlsxWorkbookTs("Wide", grid, merges)), outcome(() => xlsxWorkbookWasm("Wide", grid, merges) ?? (() => { throw new Error("no module"); })()));
 }
 check(compared > 0 && firstDiff === "", `${rounds} made-up tables written as delimited text, DIF, SYLK, Windows-1252 and XLSX: the module's bytes are the TypeScript's`);
 if (firstDiff) console.log(`     first difference: ${firstDiff}`);

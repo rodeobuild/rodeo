@@ -438,7 +438,7 @@ function identRecord(): { name: string; fields: { name: string; kind?: string; v
       field === "Class" ? pick(CLASS_TEXTS) :
       field === "PredefinedType" || field === "ShapeType" ? pick(PREDEFINED_TEXTS) :
       field === "IFC_UUID" ? pick(UUIDS) :
-      rnd() < 0.15 ? pick([NaN, 3, true, false, 0]) : pick(TEXTS_KEPT);
+      rnd() < 0.15 ? pick([NaN, 3, true, false, 0, -0, 12345.678912, -2.5e-7, 1e21, 0.00004, Infinity]) : pick(TEXTS_KEPT);
     const kind = pick(KIND_TEXTS);
     return kind === undefined ? { name: field, value } : { name: field, kind, value };
   });

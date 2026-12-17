@@ -140,6 +140,10 @@ Code: `web/packages/worksheet/src/read.ts` (`readWorksheetFile`)
 - `unzip` doesn't check CRC-32, so a damaged stored entry reads as the bytes it has.
 - No check opens these files in Excel, Numbers or LibreOffice. `Numbers.app` is on the Mac these were checked on, but not used; the xlsx is written to match what openpyxl reads, which is not the same test.
 
+- 2026-12-17: the Rust writer (worksheet.wasm op 12) writes the sheet's XML into one String with no format! per cell: the same bytes (worksheetWriteWasm, now with XML's forbidden characters and sheets past column ZZ), 10,000 rows of eight 69 to 45.5 ms.
+
+- 2026-12-17: DIF and SYLK writing (ops 18, 19) are warmed with the rest of the worksheet module, and once warm go to the module from 10 rows (first call 1.6 to 2 times faster in Chromium from 100 rows); cold they stay at 8,000 rows.
+
 ## Next
 
 1. A public SYLK file with bold cells (Excel or LibreOffice) to confirm the `S` `D` reading and the alignment letters, and the `G`/`F` letters before the font digit.
