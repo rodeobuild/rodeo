@@ -8,7 +8,7 @@ import { dxfSpec } from "./info.ts";
 import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineStylesTs, dxfSource, type DxfDrawing, type DxfHeaderValue, type MlineStyle, parseDxf as parseDxfTs, type XrefDef, type XrefSource } from "./read.ts";
 import { type FlatEntities, entitiesOf } from "./dxfFlat.ts";
 import { rememberXrefFile, xrefFilesOf } from "./xrefFiles.ts";
-import { WARM_DXF } from "./warm.ts";
+import { WARM_DXF, binaryDxf } from "./warm.ts";
 import { wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
@@ -53,13 +53,17 @@ export const WASM_WARM_MIN_ENTITY_BYTES = 0; // 0 since 2026-12-17 (was 2 KB): d
 // small file's warmed first read from 0.33 to 0.27 ms (AC1003, median of 7 fresh processes), and the text form then
 // stayed as it was for text.
 const WARM_DXF_BYTES: Uint8Array = new TextEncoder().encode(WARM_DXF);
+// the same drawing as a binary DXF (warm.ts's binaryDxf): the binary reader's path is compiled too (2026-12-17)
+const WARM_DXF_BINARY: Uint8Array = binaryDxf(WARM_DXF);
 wasm.warmWith(
   () => [
     [150, WARM_DXF_BYTES],
+    [150, WARM_DXF_BINARY],
     [7, [WARM_DXF, new Map(), []]],
   ],
   () => {
     void parseDxfWasm(WARM_DXF_BYTES);
+    void parseDxfWasm(WARM_DXF_BINARY);
     void parseDxfWasm(WARM_DXF);
   },
 );

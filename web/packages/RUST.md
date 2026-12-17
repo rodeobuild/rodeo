@@ -440,3 +440,18 @@ each call site of a ported reader (`grep -rn '@rodeo.build/<name>"' web/src`).
 
 Then note the port on the format's ledger page in `docs/formats/` (its Rodeo code and Checks rows) and run
 `node web/scripts/format-ledger.ts write`.
+
+## Warm-up reach (opt-warm-reach, 2026-12-17)
+
+A warmed module's first call pays only for the code its warm-up did not reach. Measured in fresh Node processes
+(`warmreach/probe.mjs`: the file's first call after `wasm.warmHere()`, against the same file's call once its code has
+run, the "self" floor; the difference is the unreached compile, plus memory growth on big files):
+
+- dxf, AC1003/entities.dxf (6.5 KB ASCII): first 0.58 ms, floor 0.53. The warm-up already reaches the ASCII entity path.
+- dxf, a 4.6 KB binary DXF (made from the same public file): first 0.86 ms, floor 0.41. Reached now: the warm-up reads a
+  binary of its own drawing too (`binaryDxf` in dxf/src/warm.ts, operation 150), first 0.45, floor 0.40.
+- dwg, AC1015 sample_2000 (22 KB): first 1.0, floor 0.8 (old warm-up); Arc and Line (174 KB): first 3.2 and 3.4 against
+  1.7 and 1.8. A made-up AutoCAD 2000 drawing of a block, hatch, spline, MText, dimension and more (3.5 KB, the writer's
+  output) did not close the Arc and Line gap, so it was not kept: the remaining cost is not in the entity kinds the DWG
+  writer can make. Our made-up drawings cannot reach the other versions' section code (the writer makes AC1015 only).
+- A warm-up's own cost in Node: about 16 to 19 ms for dwg and dxf (idle time, the editor's warm-up).

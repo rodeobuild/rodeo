@@ -17,6 +17,7 @@
 import { readFileSync } from "node:fs";
 import { parseDxf } from "@rodeo.build/dxf";
 import { parseDxf as parseDxfTs } from "@rodeo.build/dxf/read";
+import { binaryDxf } from "../../packages/dxf/src/warm.ts";
 import { wasm as dxfWasm } from "@rodeo.build/dxf/wasm";
 import { moduleWritesGlb, wasm as gltfWasm } from "@rodeo.build/gltf";
 import { exportPly, MODULE_ASCII_WARM_MIN_NUMBERS, MODULE_BINARY_WARM_MIN_NUMBERS, moduleWritesPly, wasm as plyWasm } from "@rodeo.build/ply";
@@ -136,6 +137,12 @@ for (const [name, slot, ops] of slots) {
   const [warm, n1] = callsOf(dxfWasm, 7, () => parseDxf(text));
   check(n1 === 1, "dxf: and in the module once warm");
   check(differ(warm, parseDxfTs(text)) === "" && differ(cold, warm) === "", "dxf: the same drawing either way");
+  // the binary form: the warm-up now reads a binary of its own drawing (operation 150), so a warmed binary file is read in the module
+  // (with a header that names the version: a binary without one is read as R12, with one-byte codes)
+  const binary = binaryDxf(["0", "SECTION", "2", "HEADER", "9", "$ACADVER", "1", "AC1015", "0", "ENDSEC"].join("\n") + "\n" + text);
+  const [binWarm, b1] = callsOf(dxfWasm, 150, () => parseDxf(binary));
+  check(b1 === 1, "dxf: a binary file is read in the module once warm (operation 150)");
+  check(differ(binWarm, parseDxfTs(text)) === "", "dxf: the binary file gives the same drawing as the text");
 }
 {
   const meshes = [{ objectId: "o", layerId: "l", classIndex: 1, triangles: Float32Array.from([0, 0, 0, 1000, 0, 0, 0, 1000, 500]), edges: new Float32Array(), color: "#80c0ff", opacity: 1, texture: -1 }] as never[];
