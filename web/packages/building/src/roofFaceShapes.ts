@@ -11,6 +11,8 @@
 // facing down the slope) and vertical on the rest. Axis Z is the roof's underside at the axis.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type EaveCut = "vertical" | "horizontal" | "double" | "square";
 export type HoleCut = "vertical" | "splayed" | "square";
@@ -59,7 +61,7 @@ function signedArea(pts: readonly Pt[]): number {
 }
 
 /** Without repeated points or a last that repeats the first. */
-export function cleanRing(pts: readonly Pt[], tolerance = 1e-6): Pt[] {
+export function cleanRingTs(pts: readonly Pt[], tolerance = 1e-6): Pt[] {
   const out: Pt[] = [];
   for (const p of pts) {
     const last = out[out.length - 1];
@@ -73,9 +75,9 @@ export function cleanRing(pts: readonly Pt[], tolerance = 1e-6): Pt[] {
  * A polygon with its holes joined in (surfaces.ts' joinHoles) taken apart again: wherever an edge
  * runs back along an earlier one, the loop between is a hole.
  */
-export function splitHoles(ring: readonly Pt[], tolerance = 1e-6): { outer: Pt[]; holes: Pt[][] } {
+export function splitHolesTs(ring: readonly Pt[], tolerance = 1e-6): { outer: Pt[]; holes: Pt[][] } {
   const same = (a: Pt, b: Pt): boolean => Math.hypot(a.x - b.x, a.y - b.y) <= tolerance;
-  let outer = cleanRing(ring, tolerance);
+  let outer = cleanRingTs(ring, tolerance);
   const holes: Pt[][] = [];
   for (let guard = 0; guard < 1000; guard++) {
     const n = outer.length;
@@ -93,24 +95,24 @@ export function splitHoles(ring: readonly Pt[], tolerance = 1e-6): { outer: Pt[]
     if (!found) break;
     const [i, j] = found;
     // the ring runs P (i), M (i+1), round the hole, M (j), P (j+1): the hole is from i+1 to before j
-    const loop = cleanRing(outer.slice(i + 1, j), tolerance);
+    const loop = cleanRingTs(outer.slice(i + 1, j), tolerance);
     if (loop.length >= 3) holes.push(loop);
-    outer = cleanRing([...outer.slice(0, i + 1), ...outer.slice(j + 2)], tolerance);
+    outer = cleanRingTs([...outer.slice(0, i + 1), ...outer.slice(j + 2)], tolerance);
   }
   return { outer, holes };
 }
 
-export function roofFaceProblem(s: RoofFaceSpec): string | null {
+export function roofFaceProblemTs(s: RoofFaceSpec): string | null {
   if (!(s.pitch > 0) || s.pitch >= Math.PI / 2) return "The roof's angle must be more than 0° and less than 90°.";
   if (!(s.thickness > 0)) return "The roof needs a thickness.";
   if (s.eave === "double" && !(s.vertical >= 0)) return "A double cut's vertical can't be less than 0.";
-  if (cleanRing(s.outline).length < 3) return "A roof face needs an outline of three sides or more.";
+  if (cleanRingTs(s.outline).length < 3) return "A roof face needs an outline of three sides or more.";
   if (Math.hypot(s.axis[1].x - s.axis[0].x, s.axis[1].y - s.axis[0].y) < 1e-6) return "The roof's axis needs two different points.";
   return null;
 }
 
 /** The pitch, radians, that makes the top `height` above the axis' underside at `at`; null where it can't. */
-export function pitchThrough(axis: readonly [Pt, Pt], at: Pt, rise: number): { pitch: number; side: 1 | -1 } | null {
+export function pitchThroughTs(axis: readonly [Pt, Pt], at: Pt, rise: number): { pitch: number; side: 1 | -1 } | null {
   const d = { x: axis[1].x - axis[0].x, y: axis[1].y - axis[0].y };
   const length = Math.hypot(d.x, d.y);
   if (length < 1e-9) return null;
@@ -123,7 +125,7 @@ export function pitchThrough(axis: readonly [Pt, Pt], at: Pt, rise: number): { p
 }
 
 /** Which side of the axis a point is on, as RoofFaceSpec.side has it; 1 on the line. */
-export function sideOf(axis: readonly [Pt, Pt], at: Pt): 1 | -1 {
+export function sideOfTs(axis: readonly [Pt, Pt], at: Pt): 1 | -1 {
   const d = { x: axis[1].x - axis[0].x, y: axis[1].y - axis[0].y };
   return cross(d, { x: at.x - axis[0].x, y: at.y - axis[0].y }) < 0 ? -1 : 1;
 }
@@ -137,8 +139,8 @@ function meet(p: Pt, u: Pt, q: Pt, v: Pt): Pt | null {
 }
 
 /** The roof face; null where it's too small for its thickness and cuts, or the spec has a problem. */
-export function buildRoofFace(s: RoofFaceSpec): RoofFace | null {
-  if (roofFaceProblem(s)) return null;
+export function buildRoofFaceTs(s: RoofFaceSpec): RoofFace | null {
+  if (roofFaceProblemTs(s)) return null;
   const [a, b] = s.axis;
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   const along = { x: (b.x - a.x) / length, y: (b.y - a.y) / length };
@@ -156,7 +158,7 @@ export function buildRoofFace(s: RoofFaceSpec): RoofFace | null {
   };
   // the material on each edge's left: the outline anticlockwise in the plate, holes clockwise
   const orient = (ring: readonly Pt[], ccw: boolean): Pt[] => {
-    const pts = cleanRing(ring).map(toPlate);
+    const pts = cleanRingTs(ring).map(toPlate);
     return signedArea(pts) > 0 === ccw ? pts : pts.reverse();
   };
   const outer = orient(s.outline, true);
@@ -322,4 +324,52 @@ function crosses(p: Pt, q: Pt, r: Pt, s: Pt): boolean {
   const d4 = cross({ x: s.x - r.x, y: s.y - r.y }, { x: q.x - r.x, y: q.y - r.y });
   const e = 1e-9;
   return ((d1 > e && d2 < -e) || (d1 < -e && d2 > e)) && ((d3 > e && d4 < -e) || (d3 < -e && d4 > e));
+}
+
+/** Points as a Float64Array of pairs (x, y), for building.wasm. */
+export function flatPoints(pts: readonly Pt[]): Float64Array {
+  const out = new Float64Array(pts.length * 2);
+  pts.forEach((p, i) => out.set([p.x, p.y], i * 2));
+  return out;
+}
+
+/** A spec's numbers and words, in the order building.wasm reads them (the outline, the holes, the axis, then the rest). */
+export function specArgs(s: RoofFaceSpec): unknown[] {
+  return [flatPoints(s.outline), s.holes.map((h) => flatPoints(h)), flatPoints(s.axis), s.side, s.pitch, s.axisZ, s.thickness, s.eave, s.vertical, s.hole];
+}
+
+/** cleanRing, in building.wasm when it is in use (roof face op 101); cleanRingTs otherwise. */
+export function cleanRing(pts: readonly Pt[], tolerance = 1e-6): Pt[] {
+  const out = wasm.call(101, [flatPoints(pts), tolerance]);
+  return out !== NO_WASM ? (out as Pt[]) : cleanRingTs(pts, tolerance);
+}
+
+/** splitHoles, in building.wasm when it is in use (op 102); splitHolesTs otherwise. */
+export function splitHoles(ring: readonly Pt[], tolerance = 1e-6): { outer: Pt[]; holes: Pt[][] } {
+  const out = wasm.call(102, [flatPoints(ring), tolerance]);
+  return out !== NO_WASM ? (out as { outer: Pt[]; holes: Pt[][] }) : splitHolesTs(ring, tolerance);
+}
+
+/** buildRoofFace, in building.wasm when it is in use (op 103); buildRoofFaceTs otherwise. */
+export function buildRoofFace(s: RoofFaceSpec): RoofFace | null {
+  const out = wasm.call(103, specArgs(s));
+  return out !== NO_WASM ? (out as RoofFace | null) : buildRoofFaceTs(s);
+}
+
+/** roofFaceProblem, in building.wasm when it is in use (op 104); roofFaceProblemTs otherwise. */
+export function roofFaceProblem(s: RoofFaceSpec): string | null {
+  const out = wasm.call(104, specArgs(s));
+  return out !== NO_WASM ? (out as string | null) : roofFaceProblemTs(s);
+}
+
+/** pitchThrough, in building.wasm when it is in use (op 105); pitchThroughTs otherwise. */
+export function pitchThrough(axis: readonly [Pt, Pt], at: Pt, rise: number): { pitch: number; side: 1 | -1 } | null {
+  const out = wasm.call(105, [flatPoints(axis), flatPoints([at]), rise]);
+  return out !== NO_WASM ? (out as { pitch: number; side: 1 | -1 } | null) : pitchThroughTs(axis, at, rise);
+}
+
+/** sideOf, in building.wasm when it is in use (op 106); sideOfTs otherwise. */
+export function sideOf(axis: readonly [Pt, Pt], at: Pt): 1 | -1 {
+  const out = wasm.call(106, [flatPoints(axis), flatPoints([at])]);
+  return out !== NO_WASM ? (out as 1 | -1) : sideOfTs(axis, at);
 }

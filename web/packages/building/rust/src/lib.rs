@@ -5,6 +5,7 @@
 //! roofShapes (ops 1 to 99), module 1 roofFaceShapes (ops 101 to 199), module 2 roofFramerShapes (ops 201 to 299),
 //! module 3 wallFramerShapes (ops 301 to 399).
 
+pub mod roof_face;
 pub mod wall_framer;
 
 use rodeo_format::Value;
@@ -13,6 +14,7 @@ use rodeo_format::Value;
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
+        1 => roof_face::call(own, &input),
         3 => wall_framer::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
