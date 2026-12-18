@@ -42,6 +42,8 @@
 // read from its 48's first three fields by textureShaders.ts into ResourceInfo.shaders.
 
 import { readAttrs } from "./attrs.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { concat, f64, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { decodeShape } from "./geometry.ts";
 import { type FormatDef, recordFormat } from "./params.ts";
@@ -166,6 +168,11 @@ const GRADIENT_STOP_SIZE = 24;
 
 /** A PNG's or JPEG's size in pixels, from its header (a JPEG's frame marker), or null. */
 export function imagePixels(b: Uint8Array, mime: string): { width: number; height: number } | null {
+  const out = wasm.call(1260, [b, mime]);
+  return out === NO_WASM ? imagePixelsTs(b, mime) : (out as { width: number; height: number } | null);
+}
+
+export function imagePixelsTs(b: Uint8Array, mime: string): { width: number; height: number } | null {
   const be16 = (at: number): number => (b[at] << 8) | b[at + 1];
   const be32 = (at: number): number => ((b[at] << 24) | (b[at + 1] << 16) | (b[at + 2] << 8) | b[at + 3]) >>> 0;
   if (mime === "image/png") return b.length >= 24 ? { width: be32(16), height: be32(20) } : null;
