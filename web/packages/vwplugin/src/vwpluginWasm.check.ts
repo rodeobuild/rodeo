@@ -10,7 +10,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { readVwPlugin as readVwPluginTs } from "./read.ts";
+import { controlPointsOfTs, objectShapeTs, readVwPlugin as readVwPluginTs, type VwParam } from "./read.ts";
 import { readVwPlugin } from "./index.ts";
 import { wasm } from "./wasm.ts";
 
@@ -280,6 +280,49 @@ firstDiff = "";
   const rust = wasm.strict(0, [big]);
   const rustMs = performance.now() - t;
   check(differ(rust, ts) === "", `a ${(big.length / 1e6).toFixed(1)} MB plug-in with 3,000 parameters reads the same: TypeScript ${tsMs.toFixed(0)} ms, vwplugin.wasm ${rustMs.toFixed(0)} ms`);
+}
+
+// ---- controlPointsOf (operation 1) and objectShape (operation 2) on made-up parameters and scripts ----------------------
+
+{
+  let s = 0x7b1d;
+  const rnd = (): number => {
+    // mulberry32
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
+  let mismatches = 0;
+  let withPairs = 0;
+  let pairsTotal = 0;
+  const kinds = ["x", "y", "x", "y", "integer", "other", "static", "dimension"] as const;
+  for (let i = 0; i < 4000; i++) {
+    const n = Math.floor(rnd() * 15);
+    const params = Array.from({ length: n }, () => ({ kind: pick(kinds) }) as VwParam);
+    const expected = controlPointsOfTs(params).flatMap((p) => [params.indexOf(p.x), params.indexOf(p.y)]);
+    const got = wasm.strict(1, params.map((p) => p.kind));
+    if (differ(got, expected) !== "") mismatches++;
+    if (expected.length) withPairs++;
+    pairsTotal += expected.length / 2;
+  }
+  check(mismatches === 0, `controlPointsOf: 4,000 made-up parameter lists, ${withPairs} with pairs (${pairsTotal} pairs), the module as controlPointsOfTs (${mismatches} mismatches)`);
+
+  const words = [
+    "vs.GetCustomObjectPath(h)", "GETCUSTOMOBJECTPATH", "GetCustomObjectProfileGroup", "GetCustomObjectPathX", "xGetCustomObjectPath",
+    "PBoxWidth", "pboxheight", "PBoxWidthé", "é PBoxHeight", "PBoxWidth_", "PLineLength", "x = PLineLength", "PLineLengths",
+    "ſPLineLength", "PControlPoint01X", "vs.Rect(0,0,1,1)", "", "\n", "Path", "PBoxHeight\n",
+  ];
+  const shapes: Record<string, number> = {};
+  let shapeMismatches = 0;
+  for (let i = 0; i < 4000; i++) {
+    const sources = Array.from({ length: Math.floor(rnd() * 4) }, () => Array.from({ length: Math.floor(rnd() * 4) }, () => pick(words)).join(pick([" ", "\n", "(", ""])));
+    const expected = objectShapeTs(sources);
+    if (wasm.strict(2, sources) !== expected) shapeMismatches++;
+    shapes[expected] = (shapes[expected] ?? 0) + 1;
+  }
+  check(shapeMismatches === 0, `objectShape: 4,000 made-up script sets (${Object.entries(shapes).map(([k, v]) => `${k} ${v}`).join(", ")}), the module as objectShapeTs (${shapeMismatches} mismatches)`);
 }
 
 // ---- routing ------------------------------------------------------------------------------------------------------

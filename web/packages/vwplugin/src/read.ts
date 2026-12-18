@@ -18,8 +18,9 @@
 // takes (point, line, rectangle, path), as far as the samples show; objectShape guesses it from
 // what the script asks for.
 
-import { decodeLatin1 } from "@rodeo.build/format";
+import { decodeLatin1, NO_WASM } from "@rodeo.build/format";
 import { isVwPlugin } from "./info.ts";
+import { wasm } from "./wasm.ts";
 
 export { isVwPlugin };
 
@@ -212,6 +213,16 @@ export interface VwControlPoint {
  * they are declared, the first X with the first Y, and so on. A parameter left over is not one.
  */
 export function controlPointsOf(params: readonly VwParam[]): VwControlPoint[] {
+  const pairs = wasm.call(1, params.map((p) => p.kind));
+  if (pairs === NO_WASM) return controlPointsOfTs(params);
+  const at = pairs as number[];
+  const out: VwControlPoint[] = [];
+  for (let i = 0; i < at.length; i += 2) out.push({ x: params[at[i]], y: params[at[i + 1]] });
+  return out;
+}
+
+/** controlPointsOf in TypeScript (the module's operation 1 gives the same pairs). */
+export function controlPointsOfTs(params: readonly VwParam[]): VwControlPoint[] {
   const xs = params.filter((p) => p.kind === "x");
   const ys = params.filter((p) => p.kind === "y");
   return xs.slice(0, ys.length).map((x, i) => ({ x, y: ys[i] }));
@@ -222,6 +233,12 @@ export function controlPointsOf(params: readonly VwParam[]): VwControlPoint[] {
  * with it) asks for: its path, its line's length or its rectangle's size; a point otherwise.
  */
 export function objectShape(sources: readonly string[]): VwObjectShape {
+  const shape = wasm.call(2, [...sources]);
+  return shape === NO_WASM ? objectShapeTs(sources) : (shape as VwObjectShape);
+}
+
+/** objectShape in TypeScript (the module's operation 2 gives the same shape). */
+export function objectShapeTs(sources: readonly string[]): VwObjectShape {
   const all = sources.join("\n");
   if (/\bGetCustomObjectPath\b|\bGetCustomObjectProfileGroup\b/i.test(all)) return "path";
   if (/\bPBoxWidth\b|\bPBoxHeight\b/i.test(all)) return "rect";
