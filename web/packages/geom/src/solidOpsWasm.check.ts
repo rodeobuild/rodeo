@@ -142,6 +142,14 @@ function compareStitched(what: string, flat: Float64Array): void {
   compare(`module triangles ${what}`, rawTris, want.triangles);
 }
 
+/** solidEdges: the routed and the module's edges (19 numbers each) against solidEdgesTs, the same to the bit. */
+function compareEdges(what: string, flat: Float64Array): void {
+  const want = S.solidEdgesTs(flat);
+  compare(`routed solidEdges ${what}`, S.solidEdges(flat), want);
+  const flatWant = want.flatMap((e) => [...e.a, ...e.b, ...e.n1, ...e.n2, ...e.d1, ...e.d2, e.convex ? 1 : 0]);
+  compare(`module solidEdges ${what}`, Array.from(wasm.strict(503, [flat]) as ArrayLike<number>), flatWant);
+}
+
 /** outward: the module's turning of the triangles against outwardTs, the same to the bit. */
 function compareOutward(what: string, flat: Float64Array, weld: number): void {
   const want = O.outwardTs(flat, weld);
@@ -169,6 +177,7 @@ for (let seed = 1; seed <= 60; seed++) {
   if (seed % 9 === 0) tris = [...tris, ...tris.slice(0, Math.min(6, tris.length)).map((t) => t.map((p) => [p[0] + 0.5, p[1], p[2]] as V3))];
   compareStitched(`shape ${seed}`, flatTris(tris));
   compareOutward(`shape ${seed}`, flatTris(tris), (seed % 2 ? 1e-6 : 1e-2) * scaleBy);
+  compareEdges(`shape ${seed}`, flatTris(tris));
 }
 // soup: random triangles
 for (let seed = 1; seed <= 40; seed++) {
@@ -180,6 +189,7 @@ for (let seed = 1; seed <= 40; seed++) {
   if (seed % 2 === 0) for (const t of tris) t[1] = [t[0][0] + 1e-9, t[0][1], t[0][2]];
   compareStitched(`soup ${seed}`, flatTris(tris));
   compareOutward(`soup ${seed}`, flatTris(tris), 1e-3);
+  compareEdges(`soup ${seed}`, flatTris(tris));
 }
 // empty and the non-finite hand-off
 compareStitched("empty", new Float64Array(0));
@@ -215,6 +225,9 @@ function timeIt(fn: () => unknown, runs: number): number {
   const oTs = timeIt(() => O.outwardTs(flat, 1e-3), 2);
   const oMod = timeIt(() => wasm.strict(502, [flat, 1e-3]), 2);
   console.log(`timing outward ${triCount.toLocaleString("en")} triangles: TS ${oTs.toFixed(1)} ms, module ${oMod.toFixed(1)} ms`);
+  const eTs = timeIt(() => S.solidEdgesTs(flat), 1);
+  const eMod = timeIt(() => wasm.strict(503, [flat]), 1);
+  console.log(`timing solidEdges ${triCount.toLocaleString("en")} triangles: TS ${eTs.toFixed(1)} ms, module ${eMod.toFixed(1)} ms`);
 }
 
 console.log(`solidOpsWasm: ${cases} cases, ${nonEmpty} non-empty`);

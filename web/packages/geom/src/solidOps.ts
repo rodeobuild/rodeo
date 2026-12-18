@@ -274,9 +274,31 @@ export interface SolidEdge {
   readonly convex: boolean;
 }
 
-/** The solid's creases, one to a straight run. Sides with other than two faces, as a mesh that isn't closed has, aren't edges. */
+/**
+ * The solid's creases, one to a straight run (in geom.wasm, op 503, when it is in use: 19 numbers an edge, with
+ * convex as 1 or 0). Sides with other than two faces, as a mesh that isn't closed has, aren't edges.
+ */
 export function solidEdges(triangles: ArrayLike<number>): SolidEdge[] {
-  const { points, triangles: list } = indexed(triangles);
+  const out = wasm.call(503, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return solidEdgesTs(triangles);
+  const f = out as number[];
+  const v3 = (i: number): Vec3 => [f[i]!, f[i + 1]!, f[i + 2]!];
+  const edges: SolidEdge[] = [];
+  for (let i = 0; i + 18 < f.length; i += 19) {
+    edges.push({ a: v3(i), b: v3(i + 3), n1: v3(i + 6), n2: v3(i + 9), d1: v3(i + 12), d2: v3(i + 15), convex: f[i + 18] === 1 });
+  }
+  return edges;
+}
+
+/** The indexed solid in TypeScript alone: stitchedTs with its spare corners taken out. */
+function indexedTs(flat: ArrayLike<number>): Indexed {
+  const { points, triangles, tol } = stitchedTs(flat);
+  return { points, triangles: withoutSpareCorners(points, triangles, tol), tol };
+}
+
+/** solidEdges in TypeScript alone (the body that geom.wasm's op 503 ports). */
+export function solidEdgesTs(triangles: ArrayLike<number>): SolidEdge[] {
+  const { points, triangles: list } = indexedTs(triangles);
   const sides = new Map<string, { p: number; q: number; n: Vec3[]; third: number[] }>();
   for (const t of list) {
     const n = unit(cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]])));

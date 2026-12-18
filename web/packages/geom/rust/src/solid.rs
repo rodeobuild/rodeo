@@ -394,6 +394,228 @@ pub fn outward(tris: &[f64], weld: f64) -> Vec<f64> {
     out
 }
 
+/// unit(a): the vector scaled by the reciprocal of its length (a multiply, as the TypeScript has it), or zero
+fn unit(a: V3) -> V3 {
+    let n = length(a);
+    if n > 0.0 {
+        scale(a, 1.0 / n)
+    } else {
+        [0.0; 3]
+    }
+}
+
+fn normal_of(points: &[V3], t: [usize; 3]) -> V3 {
+    cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]]))
+}
+
+/// spare(normals): whether every three of the faces' normals are coplanar (the corner shapes nothing)
+fn spare(normals: &[V3]) -> bool {
+    for i in 0..normals.len() {
+        for j in i + 1..normals.len() {
+            let c = cross(normals[i], normals[j]);
+            for k in j + 1..normals.len() {
+                if dot(c, normals[k]).abs() > 1e-6 {
+                    return false;
+                }
+            }
+        }
+    }
+    true
+}
+
+/// withoutSpareCorners: the triangles with the corners that shape nothing merged into a neighbour, round until none
+/// changes. The corners are taken in the order the TypeScript's Map has them (first appearance in the list), and the
+/// neighbours in the order its Set has them.
+pub fn without_spare_corners(points: &[V3], triangles: &[[usize; 3]], tol: f64) -> Vec<[usize; 3]> {
+    let mut list: Vec<[usize; 3]> = triangles.to_vec();
+    let mut changed = true;
+    while changed {
+        changed = false;
+        let mut order: Vec<usize> = Vec::new();
+        let mut around: HashMap<usize, Vec<usize>> = HashMap::new();
+        for (i, t) in list.iter().enumerate() {
+            for &v in t {
+                around
+                    .entry(v)
+                    .or_insert_with(|| {
+                        order.push(v);
+                        Vec::new()
+                    })
+                    .push(i);
+            }
+        }
+        let mut touched = vec![false; list.len()];
+        let mut gone = vec![false; list.len()];
+        let mut next = list.clone();
+        for &v in &order {
+            let tris = around[&v].clone();
+            if tris.iter().any(|&i| touched[i]) {
+                continue;
+            }
+            let normals: Vec<V3> = tris.iter().map(|&i| unit(normal_of(points, list[i]))).collect();
+            if !spare(&normals) {
+                continue;
+            }
+            let mut neighbours: Vec<usize> = Vec::new();
+            for &i in &tris {
+                for &u in &list[i] {
+                    if u != v && !neighbours.contains(&u) {
+                        neighbours.push(u);
+                    }
+                }
+            }
+            for w in neighbours {
+                let away = sub(points[w], points[v]);
+                if !normals.iter().all(|n| dot(*n, away).abs() <= tol) {
+                    continue;
+                }
+                let moved: Vec<(usize, [usize; 3])> = tris
+                    .iter()
+                    .filter(|&&i| !list[i].contains(&w))
+                    .map(|&i| (i, list[i].map(|u| if u == v { w } else { u })))
+                    .collect();
+                let fine = moved.iter().all(|&(i, t)| {
+                    let was = unit(normal_of(points, list[i]));
+                    let now = normal_of(points, t);
+                    let (ab, ac) = (sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]]));
+                    dot(now, was) > 0.0 && length(now) > tol * js_max(length(ab), length(ac))
+                });
+                if !fine {
+                    continue;
+                }
+                for &i in &tris {
+                    touched[i] = true;
+                    if list[i].contains(&w) {
+                        gone[i] = true;
+                    }
+                }
+                for (i, t) in moved {
+                    next[i] = t;
+                }
+                changed = true;
+                break;
+            }
+        }
+        list = next.into_iter().enumerate().filter(|(i, _)| !gone[*i]).map(|(_, t)| t).collect();
+    }
+    list
+}
+
+/// indexed(flat): the welded solid less its spare corners (the TypeScript's indexed, with the stitched in the module)
+fn indexed(flat: &[f64]) -> Result<(Vec<V3>, Vec<[usize; 3]>), String> {
+    let (tol, points, triangles) = stitched(flat)?;
+    let list = without_spare_corners(&points, &triangles, tol);
+    Ok((points, list))
+}
+
+/// The faces of a side run (the TypeScript's SolidEdge with its corner numbers), as the edges are grown from them.
+struct Piece {
+    p: usize,
+    q: usize,
+    n1: V3,
+    n2: V3,
+    d1: V3,
+    d2: V3,
+    convex: bool,
+}
+
+fn same_faces(e: &Piece, o: &Piece) -> bool {
+    let same = |u: V3, v: V3| dot(u, v) > 0.99999;
+    (same(e.n1, o.n1) && same(e.n2, o.n2)) || (same(e.n1, o.n2) && same(e.n2, o.n1))
+}
+
+/// grow(from): the far end of the straight run of pieces from a corner, the run taken while the faces stay the same
+fn grow(from: usize, e: &Piece, pieces: &[Piece], at: &HashMap<usize, Vec<usize>>, used: &mut [bool]) -> usize {
+    let mut tip = from;
+    loop {
+        let next = at.get(&tip).and_then(|list| list.iter().copied().find(|&j| !used[j] && same_faces(e, &pieces[j])));
+        match next {
+            None => return tip,
+            Some(j) => {
+                used[j] = true;
+                tip = if pieces[j].p == tip { pieces[j].q } else { pieces[j].p };
+            }
+        }
+    }
+}
+
+/// solidEdges(flat): the solid's creases as flat numbers, 19 to an edge: a, b, n1, n2, d1, d2 (3 each) and convex as 1 or 0.
+/// Port of the TypeScript solidEdges over the indexed solid.
+pub fn solid_edges(flat: &[f64]) -> Result<Vec<f64>, String> {
+    let (points, list) = indexed(flat)?;
+    // sides in the order first seen, keyed by their sorted corners
+    struct Side {
+        p: usize,
+        q: usize,
+        n: Vec<V3>,
+        third: Vec<usize>,
+    }
+    let mut keys: HashMap<(usize, usize), usize> = HashMap::new();
+    let mut sides: Vec<Side> = Vec::new();
+    for t in &list {
+        let n = unit(normal_of(&points, *t));
+        let l = length(n);
+        if l == 0.0 || l.is_nan() {
+            continue;
+        }
+        for k in 0..3 {
+            let (p, q, o) = (t[k], t[(k + 1) % 3], t[(k + 2) % 3]);
+            let key = if p < q { (p, q) } else { (q, p) };
+            let idx = *keys.entry(key).or_insert_with(|| {
+                sides.push(Side { p, q, n: Vec::new(), third: Vec::new() });
+                sides.len() - 1
+            });
+            sides[idx].n.push(n);
+            sides[idx].third.push(o);
+        }
+    }
+    // CREASE = (20 * Math.PI) / 180, and Math.cos(CREASE) through js::cos as the TypeScript's trig is
+    let cos_crease = js::cos((20.0 * std::f64::consts::PI) / 180.0);
+    let mut pieces: Vec<Piece> = Vec::new();
+    for s in &sides {
+        if s.n.len() != 2 || dot(s.n[0], s.n[1]) > cos_crease {
+            continue;
+        }
+        let a = points[s.p];
+        let e = unit(sub(points[s.q], a));
+        // across the edge in each face, toward that triangle's third corner
+        let across = |normal: V3, corner: usize| -> V3 {
+            let d = unit(cross(normal, e));
+            if dot(d, sub(points[corner], a)) >= 0.0 {
+                d
+            } else {
+                scale(d, -1.0)
+            }
+        };
+        let d1 = across(s.n[0], s.third[0]);
+        let d2 = across(s.n[1], s.third[1]);
+        pieces.push(Piece { p: s.p, q: s.q, n1: s.n[0], n2: s.n[1], d1, d2, convex: dot(d1, s.n[1]) < -1e-9 });
+    }
+    // pieces running straight on between the same two faces are one edge
+    let mut at: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (i, e) in pieces.iter().enumerate() {
+        for v in [e.p, e.q] {
+            at.entry(v).or_default().push(i);
+        }
+    }
+    let mut used = vec![false; pieces.len()];
+    let mut out: Vec<f64> = Vec::new();
+    for i in 0..pieces.len() {
+        if used[i] {
+            continue;
+        }
+        used[i] = true;
+        let q = grow(pieces[i].q, &pieces[i], &pieces, &at, &mut used);
+        let p = grow(pieces[i].p, &pieces[i], &pieces, &at, &mut used);
+        let e = &pieces[i];
+        for v in [points[p], points[q], e.n1, e.n2, e.d1, e.d2] {
+            out.extend_from_slice(&v);
+        }
+        out.push(if e.convex { 1.0 } else { 0.0 });
+    }
+    Ok(out)
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -418,6 +640,14 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 _ => return Err("the weld must be a number".into()),
             };
             Ok(Value::F64s(outward(&flat, weld)))
+        }
+        3 => {
+            // 503 solidEdges(flat triangles): 19 numbers an edge (see solid_edges)
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            Ok(Value::Nums(solid_edges(&flat)?))
         }
         _ => Err(format!("no solidOps operation {own}")),
     }
