@@ -37,8 +37,10 @@ const GROUP: u32 = 11;
 /// Each record's holder and each record's children in stream order, as buildTree hangs them (records.ts). The children
 /// are one flat list with each record's run in it (`start` has one more entry than there are records), so a drawing of
 /// many records holds two lists, not a list for each record.
+#[derive(PartialEq, Debug)]
 pub struct Links {
-    pub parent: Vec<Option<usize>>,
+    /// each record's holder, -1 for a top-level one (as the held drawing's holders are kept, so a copy is one copy)
+    pub parent: Vec<i32>,
     start: Vec<usize>,
     flat: Vec<usize>,
 }
@@ -54,14 +56,14 @@ impl Links {
         let mut start = vec![0usize; n + 1];
         for (i, &p) in parents.iter().enumerate() {
             if p < 0 {
-                parent.push(None);
+                parent.push(-1);
                 continue;
             }
             let p = p as usize;
             if p >= i {
                 return Err("a holder that is not an earlier record".to_string());
             }
-            parent.push(Some(p));
+            parent.push(p as i32);
             start[p] += 1;
         }
         // each record's run starts where the one before it ends
@@ -74,8 +76,9 @@ impl Links {
         // the children fill their runs in record order, each run's start moving to its end; then every start is the
         // end of the run before it, so the starts move up one place
         let mut flat = vec![0usize; at];
-        for (i, p) in parent.iter().enumerate() {
-            if let Some(p) = *p {
+        for (i, &p) in parent.iter().enumerate() {
+            if p >= 0 {
+                let p = p as usize;
                 flat[start[p]] = i;
                 start[p] += 1;
             }
@@ -88,6 +91,170 @@ impl Links {
     /// The children of record `i`, in stream order.
     pub fn kids(&self, i: usize) -> &[usize] {
         &self.flat[self.start[i]..self.start[i + 1]]
+    }
+
+    /// Links::new(parents) after an edit spliced records in and out (`runs`: start, taken out, put in, each start where
+    /// the records were before any splice), from these Links in one pass in record order: each record the edit left
+    /// keeps its children that it left, moved, with the records put in under it; a record put in where one was taken
+    /// out (the same splice, the same place in it) holds that one's children the edit left. `parents` are the new
+    /// records' holders, each record the edit left holding where it held before (moved, or at its holder's place in
+    /// the splice), as held_doc.rs's shift_doc finds before it asks.
+    pub fn shifted(&self, runs: &[(usize, usize, usize)], parents: &[i32]) -> R<Links> {
+        let n = parents.len();
+        let n_old = self.parent.len();
+        // per splice: old start, old end, the shift after it, and where its records put in start
+        let mut bounds: Vec<(usize, usize, isize, usize)> = Vec::with_capacity(runs.len());
+        let mut acc = 0isize;
+        for &(s, d, a) in runs {
+            let at = (s as isize + acc) as usize;
+            acc += a as isize - d as isize;
+            bounds.push((s, s + d, acc, at));
+        }
+        // an old record's new place, None when the edit took it out (past the last splice, by the edit's net count)
+        let (last_end, net) = bounds.last().map_or((0, 0), |b| (b.1, b.2));
+        let moved = |c: usize| -> Option<usize> {
+            if c >= last_end {
+                return Some((c as isize + net) as usize);
+            }
+            let r = bounds.partition_point(|b| b.0 <= c);
+            if r == 0 {
+                return Some(c);
+            }
+            let (_, end, shift, _) = bounds[r - 1];
+            if c < end { None } else { Some((c as isize + shift) as usize) }
+        };
+        // the records put in, by their holder (holder, record), in their new places
+        let mut put: Vec<(usize, usize)> = Vec::new();
+        for &(s, d, a) in runs {
+            let at = bounds.iter().find(|b| b.0 == s && b.1 == s + d).map_or(0, |b| b.3);
+            for j in at..at + a {
+                if parents[j] >= 0 {
+                    put.push((parents[j] as usize, j));
+                }
+            }
+        }
+        put.sort_unstable();
+        let mut start: Vec<usize> = Vec::with_capacity(n + 1);
+        let mut flat: Vec<usize> = Vec::with_capacity(self.flat.len() + put.len());
+        let mut q = 0usize;
+        // the children of new record j: old record `old`'s that the edit left, moved (each below `seg_end` in the same
+        // stretch of records the edit left, moved by `shift`), with the records put in under j
+        let mut group = |old: Option<usize>, j: usize, seg_end: usize, shift: isize, start: &mut Vec<usize>, flat: &mut Vec<usize>| {
+            start.push(flat.len());
+            if q < put.len() && put[q].0 == j {
+                let from = q;
+                while q < put.len() && put[q].0 == j {
+                    q += 1;
+                }
+                let mut extra = put[from..q].iter().map(|t| t.1).peekable();
+                if let Some(o) = old {
+                    for &c in self.kids(o) {
+                        let c = if c < seg_end {
+                            (c as isize + shift) as usize
+                        } else {
+                            match moved(c) {
+                                Some(m) => m,
+                                None => continue,
+                            }
+                        };
+                        while let Some(&x) = extra.peek() {
+                            if x >= c {
+                                break;
+                            }
+                            flat.push(x);
+                            extra.next();
+                        }
+                        flat.push(c);
+                    }
+                }
+                flat.extend(extra);
+            } else if let Some(o) = old {
+                for &c in self.kids(o) {
+                    if c < seg_end {
+                        flat.push((c as isize + shift) as usize);
+                    } else if let Some(c) = moved(c) {
+                        flat.push(c);
+                    }
+                }
+            }
+        };
+        // the old records whose children change in number: those holding a record taken out (the others' children are
+        // their old ones moved, so between these and the holders of records put in, whole stretches move as one)
+        let mut losing: Vec<usize> = runs.iter().flat_map(|&(s, d, _)| self.parent[s..s + d].iter().filter(|&&p| p >= 0).map(|&p| p as usize)).collect();
+        losing.sort_unstable();
+        losing.dedup();
+        let mut li = 0usize;
+        // a stretch of old records [x, y) the edit left, none of them losing children or gaining any: their runs of
+        // children, moved (each below `seg_end` by `shift`)
+        let bulk = |x: usize, y: usize, seg_end: usize, shift: isize, start: &mut Vec<usize>, flat: &mut Vec<usize>| -> bool {
+            let base = flat.len() as isize - self.start[x] as isize;
+            start.extend(self.start[x..y].iter().map(|&v| (v as isize + base) as usize));
+            for &c in &self.flat[self.start[x]..self.start[y]] {
+                if c < seg_end {
+                    flat.push((c as isize + shift) as usize);
+                } else {
+                    match moved(c) {
+                        Some(m) => flat.push(m),
+                        None => return false,
+                    }
+                }
+            }
+            true
+        };
+        let mut prev = 0usize;
+        let mut shift = 0isize;
+        let segment = |a: usize, b: usize, seg_end: usize, shift: isize, li: &mut usize, start: &mut Vec<usize>, flat: &mut Vec<usize>, group: &mut dyn FnMut(Option<usize>, usize, usize, isize, &mut Vec<usize>, &mut Vec<usize>), q_at: &dyn Fn() -> Option<usize>| -> bool {
+            let mut o = a;
+            while o < b {
+                while *li < losing.len() && losing[*li] < o {
+                    *li += 1;
+                }
+                let next_losing = losing.get(*li).copied().unwrap_or(usize::MAX);
+                let next_put = q_at().map_or(usize::MAX, |j| (j as isize - shift).max(o as isize) as usize);
+                let next = next_losing.min(next_put).min(b);
+                if next > o {
+                    if !bulk(o, next, seg_end, shift, start, flat) {
+                        return false;
+                    }
+                    o = next;
+                }
+                if o < b {
+                    group(Some(o), (o as isize + shift) as usize, seg_end, shift, start, flat);
+                    o += 1;
+                }
+            }
+            true
+        };
+        let put_holders: Vec<usize> = put.iter().map(|t| t.0).collect();
+        let q_cell = std::cell::Cell::new(0usize);
+        let mut group_counted = |old: Option<usize>, j: usize, seg_end: usize, shift: isize, start: &mut Vec<usize>, flat: &mut Vec<usize>| {
+            group(old, j, seg_end, shift, start, flat);
+            let mut k = q_cell.get();
+            while k < put_holders.len() && put_holders[k] <= j {
+                k += 1;
+            }
+            q_cell.set(k);
+        };
+        let next_put = || put_holders.get(q_cell.get()).copied();
+        for (r, &(s, d, a)) in runs.iter().enumerate() {
+            if !segment(prev, s, s, shift, &mut li, &mut start, &mut flat, &mut group_counted, &next_put) {
+                return Err("the splices do not match the records".to_string());
+            }
+            let at = bounds[r].3;
+            for (k, j) in (at..at + a).enumerate() {
+                group_counted(if k < d { Some(s + k) } else { None }, j, 0, 0, &mut start, &mut flat);
+            }
+            shift = bounds[r].2;
+            prev = s + d;
+        }
+        if !segment(prev, n_old, usize::MAX, shift, &mut li, &mut start, &mut flat, &mut group_counted, &next_put) {
+            return Err("the splices do not match the records".to_string());
+        }
+        start.push(flat.len());
+        if start.len() != n + 1 || q != put.len() {
+            return Err("the splices do not match the records".to_string());
+        }
+        Ok(Links { parent: parents.to_vec(), start, flat })
     }
 }
 
@@ -132,6 +299,17 @@ impl<'a, 'l> Tree<'a, 'l> {
             }
         }
         Ok(Tree { data, links, types })
+    }
+
+    /// The records' types and Links after an edit spliced records in or out (held_doc.rs's shift_doc), `data` spliced
+    /// by the caller: each as Tree::with_types would check them.
+    pub(crate) fn respliced(&mut self, links: &'l Links, types: Vec<u8>) -> R<()> {
+        if links.parent.len() != self.data.len() || types.len() != self.data.len() {
+            return Err("the parents do not match the records".to_string());
+        }
+        self.links = links;
+        self.types = types;
+        Ok(())
     }
 
     /// Rec.type
@@ -184,7 +362,8 @@ impl<'a, 'l> Tree<'a, 'l> {
 
     /// Rec.parent's index
     pub fn parent_of(&self, i: usize) -> Option<usize> {
-        self.links.parent[i]
+        let p = self.links.parent[i];
+        if p < 0 { None } else { Some(p as usize) }
     }
 
     /// Rec.children, in order

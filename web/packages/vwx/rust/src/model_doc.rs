@@ -150,41 +150,52 @@ impl<'a, 'l> Doc<'a, 'l> {
     pub fn new(tree: Tree<'a, 'l>) -> R<Doc<'a, 'l>> {
         let n = tree.data.len();
         let roots: Vec<usize> = (0..n).filter(|&i| tree.parent_of(i).is_none()).collect();
-        let layer_recs: Vec<usize> = roots.iter().copied().filter(|&i| tree.ty(i) == LAYER).collect();
-        let first_root = |ty: u32| roots.iter().copied().find(|&i| tree.ty(i) == ty);
-        // names: readNameTable of the first name table among the roots
-        let (name_order, name_of) = match first_root(NAME_TABLE) {
-            Some(i) => {
-                let entries = read_name_table(tree.data[i])?;
-                let of: crate::fast_map::FxHashMap<u32, String> = entries.iter().cloned().collect();
-                (entries, of)
-            }
-            None => (Vec::new(), Default::default()),
-        };
-        // classRecs: the class records of the first class list, keyed by their name index
-        let mut class_pairs: Vec<(u32, usize)> = Vec::new();
-        if let Some(list) = first_root(CLASS_LIST) {
-            for &c in tree.children(list) {
-                if tree.ty(c) == CLASS {
-                    class_pairs.push((dview::u16(tree.data[c], 0x1a)? as u32, c));
-                }
-            }
-        }
-        let (class_order, class_of) = map_pairs(class_pairs.into_iter());
-        // symbols: every definition record in the drawing, keyed by its name index (all records, not only the roots)
-        let mut symbol_pairs: Vec<(u32, usize)> = Vec::new();
-        for i in 0..n {
-            if tree.ty(i) == SYMBOL_DEFINITION {
-                symbol_pairs.push((dview::u16(tree.data[i], 0x1a)? as u32, i));
-            }
-        }
-        let (symbol_order, symbol_of) = map_pairs(symbol_pairs.into_iter());
-        let palette = read_palette(first_root(PALETTE).map(|i| tree.data[i]))?;
-        let aux_roots: Vec<(u32, &[u8])> = roots.iter().map(|&i| (tree.ty(i), tree.data[i])).collect();
-        let color_table = read_color_table(&aux_roots)?;
-        let color_names = read_color_names(&aux_roots)?;
+        let layer_recs = layers_of(&tree, &roots);
+        let (name_order, name_of) = names_of(&tree, &roots)?;
+        let (class_order, class_of) = classes_of(&tree, &roots)?;
+        let (symbol_order, symbol_of) = symbols_of(&tree)?;
+        let (palette, color_table, color_names) = colours_of(&tree, &roots)?;
         let formats = format_defs(&tree);
         Ok(Doc { tree, roots, layer_recs, name_order, name_of, class_order, class_of, symbol_order, symbol_of, palette, color_table, color_names, formats, memo: DocMemo::default() })
+    }
+
+    /// Doc::new's tables again after an edit (held_doc.rs's shift_doc), its tree already spliced, `roots` the new roots
+    /// and the other tables' record indexes moved by the caller: the layers, names, palette and colours, classes,
+    /// symbols and record formats each when asked for (an edit that touched no record of theirs leaves them). An error
+    /// is the caller's sign to build the Doc again (as Doc::new would give it).
+    #[allow(clippy::too_many_arguments)]
+    pub(crate) fn retable(&mut self, roots: Vec<usize>, layers: bool, names: bool, colours: bool, classes: bool, symbols: bool, formats: bool) -> R<()> {
+        let tree = &self.tree;
+        let layer_recs = layers.then(|| layers_of(tree, &roots));
+        let nms = if names { Some(names_of(tree, &roots)?) } else { None };
+        let cls = if classes { Some(classes_of(tree, &roots)?) } else { None };
+        let syms = if symbols { Some(symbols_of(tree)?) } else { None };
+        let cols = if colours { Some(colours_of(tree, &roots)?) } else { None };
+        if formats {
+            self.formats = format_defs(tree);
+        }
+        if let Some(l) = layer_recs {
+            self.layer_recs = l;
+        }
+        if let Some((order, of)) = nms {
+            self.name_order = order;
+            self.name_of = of;
+        }
+        if let Some((order, of)) = cls {
+            self.class_order = order;
+            self.class_of = of;
+        }
+        if let Some((order, of)) = syms {
+            self.symbol_order = order;
+            self.symbol_of = of;
+        }
+        if let Some((palette, color_table, color_names)) = cols {
+            self.palette = palette;
+            self.color_table = color_table;
+            self.color_names = color_names;
+        }
+        self.roots = roots;
+        Ok(())
     }
 
     /// attrsOf(r): readAttrs of the record, resolved by its +0x24 flags against its class record's block.
@@ -206,6 +217,64 @@ impl<'a, 'l> Doc<'a, 'l> {
         crate::attrs::color_ref(&self.color_table, &self.palette, index)
     }
 }
+
+fn layers_of(tree: &Tree, roots: &[usize]) -> Vec<usize> {
+    roots.iter().copied().filter(|&i| tree.ty(i) == LAYER).collect()
+}
+
+fn first_root(tree: &Tree, roots: &[usize], ty: u32) -> Option<usize> {
+    roots.iter().copied().find(|&i| tree.ty(i) == ty)
+}
+
+/// names: readNameTable of the first name table among the roots
+#[allow(clippy::type_complexity)]
+fn names_of(tree: &Tree, roots: &[usize]) -> R<(Vec<(u32, String)>, crate::fast_map::FxHashMap<u32, String>)> {
+    Ok(match first_root(tree, roots, NAME_TABLE) {
+        Some(i) => {
+            let entries = read_name_table(tree.data[i])?;
+            let of: crate::fast_map::FxHashMap<u32, String> = entries.iter().cloned().collect();
+            (entries, of)
+        }
+        None => (Vec::new(), Default::default()),
+    })
+}
+
+/// classRecs: the class records of the first class list, keyed by their name index
+#[allow(clippy::type_complexity)]
+fn classes_of(tree: &Tree, roots: &[usize]) -> R<(Vec<(u32, usize)>, crate::fast_map::FxHashMap<u32, usize>)> {
+    let mut class_pairs: Vec<(u32, usize)> = Vec::new();
+    if let Some(list) = first_root(tree, roots, CLASS_LIST) {
+        for &c in tree.children(list) {
+            if tree.ty(c) == CLASS {
+                class_pairs.push((dview::u16(tree.data[c], 0x1a)? as u32, c));
+            }
+        }
+    }
+    Ok(map_pairs(class_pairs.into_iter()))
+}
+
+/// symbols: every definition record in the drawing, keyed by its name index (all records, not only the roots)
+#[allow(clippy::type_complexity)]
+fn symbols_of(tree: &Tree) -> R<(Vec<(u32, usize)>, crate::fast_map::FxHashMap<u32, usize>)> {
+    let mut symbol_pairs: Vec<(u32, usize)> = Vec::new();
+    for i in 0..tree.data.len() {
+        if tree.ty(i) == SYMBOL_DEFINITION {
+            symbol_pairs.push((dview::u16(tree.data[i], 0x1a)? as u32, i));
+        }
+    }
+    Ok(map_pairs(symbol_pairs.into_iter()))
+}
+
+/// the palette, colour table and colour names, from the roots
+#[allow(clippy::type_complexity)]
+fn colours_of(tree: &Tree, roots: &[usize]) -> R<(Vec<String>, Vec<String>, Vec<String>)> {
+    let palette = read_palette(first_root(tree, roots, PALETTE).map(|i| tree.data[i]))?;
+    let aux_roots: Vec<(u32, &[u8])> = roots.iter().map(|&i| (tree.ty(i), tree.data[i])).collect();
+    let color_table = read_color_table(&aux_roots)?;
+    let color_names = read_color_names(&aux_roots)?;
+    Ok((palette, color_table, color_names))
+}
+
 
 /// formatDefs: every record format of the drawing (type 47, named) read by readFormat, by name index; the parametric
 /// flag of each is what pluginName reads. A format that fails to read is the error the TypeScript throws on first use.

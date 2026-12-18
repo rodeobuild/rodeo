@@ -531,7 +531,7 @@ fn placements_in(doc: &Doc) -> R<Vec<(usize, f64)>> {
 /// The memoised placements, as they are (or the error they gave), without a copy.
 fn placements_memo<'d>(doc: &'d Doc<'_, '_>) -> &'d R<Vec<(usize, f64)>> {
     doc.memo.placements.get_or_init(|| {
-        let parents: Vec<i32> = doc.tree.links.parent.iter().map(|p| p.map_or(-1, |x| x as i32)).collect();
+        let parents: Vec<i32> = doc.tree.links.parent.clone();
         placements_of(&doc.tree.data, &parents)
     })
 }

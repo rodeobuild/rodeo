@@ -9,6 +9,11 @@
 // and the made-up drawing; the sizes of the records and the MIRROR_MAX_BYTES limit. Edits through the session make their
 // lists by Plan.build or spliced (noteSpliced), so every sync after one follows its runs alone, never walking the records
 // (HeldMirror.walks); a walk there is a failure. (4) the detector: lists the mirror wasn't made for are refused.
+// After every edit, the module's own check of the shape it kept (op 709: its holders, marks, and with its Doc built, the
+// Doc's Links, records and tables against ones found fresh), and when the edit kept the module's Doc (held_doc.rs's
+// patch_doc and shift_doc), the Doc's reads against a copy opened fresh. (5) random splices sent to a mirror directly, as
+// no edit of the session makes them (records put in where they hang under others or under none, a holder taken out from
+// under its children, the name table rewritten in the same edit as a delete far after it), op 709 after each.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -21,10 +26,13 @@ import { spliced } from "./edit.ts";
 import type { Model } from "./model.ts";
 import type { EditSession } from "./types.ts";
 import { wasm } from "./wasm.ts";
+import { differ, NO_WASM } from "@rodeo.build/format";
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not start");
 
+/** VWX_KEPT_READS=0 leaves out the kept Doc's reads (and the build before each edit), for the timings alone. */
+const KEPT_READS = process.env.VWX_KEPT_READS !== "0";
 const sampleDir = process.env.VWX_SAMPLES ?? join(homedir(), "Desktop/openvwx-scratch/version-samples/vwx");
 
 function walk(dir: string): string[] {
@@ -57,6 +65,70 @@ HeldMirror.prototype.sync = function (this: HeldMirror, datas, runs) {
   syncMs.push(performance.now() - t);
   return ok;
 };
+
+/**
+ * The module's Doc kept through an edit (held_doc.rs's patch_doc and shift_doc) against a copy opened fresh from the
+ * same records: the reads of the Doc and its memos (the drawing's top level, every layer's object list, resources,
+ * stories, symbols, cameras, viewports, the 3D build, each worksheet's rows and live reading), each answer (or
+ * hand-back, or error) the same.
+ */
+let keptEdits = 0;
+let keptReads = 0;
+function keptDocDiffs(label: string, kept: HeldMirror, model: Model): void {
+  const fresh = HeldMirror.open(model.datas);
+  if (!fresh) return;
+  const units = model.info.units;
+  const reads: [string, (id: number) => unknown[]][] = [
+    ["docIndex", (id) => [id]],
+    ["resources", (id) => [id]],
+    ["stories", (id) => [id]],
+    ["symbolDefs", (id) => [id]],
+    ["cameraRecs", (id) => [id]],
+    ["viewportIds", (id) => [id, model.layerRecs.map((l) => guidOfRec(l))]],
+    ["buildModel3d", (id) => [id, 100000, 0]],
+  ];
+  const ops: Record<string, number> = { docIndex: 956, resources: 1110, stories: 1125, symbolDefs: 1127, cameraRecs: 1131, viewportIds: 1106, buildModel3d: 940 };
+  const all: [string, number, (id: number) => unknown[]][] = reads.map(([n, f]) => [n, ops[n]!, f]);
+  for (let k = 0; k < model.layerRecs.length; k++) all.push([`objects ${k}`, 1090, (id) => [id, k, units]]);
+  for (const index of model.worksheets.keys()) {
+    all.push([`worksheetRows ${index}`, 1129, (id) => [id, index, units, -1]]);
+    all.push([`worksheetLive ${index}`, 1183, (id) => [id, units, index, []]]);
+  }
+  const run = (op: number, args: unknown[]): unknown => {
+    try {
+      const out = wasm.call(op, args as never);
+      return out === NO_WASM ? { handed: true } : { value: out };
+    } catch (e) {
+      return { error: (e as Error).message };
+    }
+  };
+  for (const [name, op, args] of all) {
+    const want = run(op, args(fresh.id));
+    const got = run(op, args(kept.id));
+    const d = differ(got, want);
+    if (d) fail(label, `the kept Doc's ${name} differs from a fresh copy's: ${d}`);
+    keptReads++;
+  }
+  fresh.close();
+}
+
+function guidOfRec(r: { data: Uint8Array }): string {
+  const d = r.data;
+  const order = [3, 2, 1, 0, 5, 4, 7, 6, 8, 9, 10, 11, 12, 13, 14, 15];
+  let out = "";
+  order.forEach((k, i) => {
+    out += (d[0x38 + k] ?? 0).toString(16).padStart(2, "0");
+    if (i === 3 || i === 5 || i === 7 || i === 9) out += "-";
+  });
+  return out;
+}
+
+/** Op 709: where the module's kept holders, marks, Links and Doc tables differ from fresh ones (none when it agrees). */
+let shapeChecks = 0;
+function shapeCheck(id: number): string[] {
+  shapeChecks++;
+  return wasm.strict(709, [id] as never) as string[];
+}
 
 /** The TypeScript's digest of datas: each record's length and CRC-32, as digest_op gives them. */
 function tsDigest(datas: readonly Uint8Array[]): Uint32Array {
@@ -178,6 +250,8 @@ function editsCheck(label: string, s: EditSession, other: EditSession, seed: num
   compared++;
   if (first !== 0) fail(label, `before any edit: ${first} differences`);
   for (let i = 0; i < count; i++) {
+    // the module's copy read before the edit, so an edit that keeps it (patch_doc) has a Doc to keep
+    if (KEPT_READS) held.build();
     syncMs.length = 0;
     const walked = held.walks;
     const t = performance.now();
@@ -207,6 +281,11 @@ function editsCheck(label: string, s: EditSession, other: EditSession, seed: num
     const diffs = digestDiffs(held, model.datas);
     compared++;
     if (diffs !== 0) fail(label, `edit ${i} (${what}): ${diffs} differences; ${held.lastError ?? ""}`);
+    for (const d of shapeCheck(held.id)) fail(label, `edit ${i} (${what}): the module's ${d}`);
+    if (KEPT_READS && held.built && model.datas !== before) {
+      keptEdits++;
+      keptDocDiffs(`${label} edit ${i} (${what})`, held, model);
+    }
     // the timings are of the edits that changed the records (an edit that changed nothing has no mirror cost to speak of)
     if (model.datas !== before) {
       edit.push(total);
@@ -366,6 +445,123 @@ console.log(`${opened} samples opened, ${skipped} skipped; ${edits} edits (${cha
   if (!followed) fail("probe", "a list noted as made from the mirror's list was not followed by its runs alone");
   probe.close();
 }
+// (5) random splices sent to a mirror directly (op 705), each after a read (so the module patches its Doc where it can),
+// op 709 and the digest after each; the records' holders found here as records.rs's tree_parents finds them
+{
+  const holdersOf = (recs: readonly Uint8Array[]): Int32Array => {
+    const out = new Int32Array(recs.length);
+    const stack: [number, number, number][] = [];
+    const u32 = (d: Uint8Array, at: number): number => (d.length >= at + 4 ? new DataView(d.buffer, d.byteOffset + at, 4).getUint32(0, true) : 0);
+    recs.forEach((d, i) => {
+      const l = u32(d, 0x26);
+      const h = u32(d, 0x2a);
+      const top = stack.at(-1);
+      if (!(top && top[0] === l && top[1] === h)) {
+        let k = stack.length - 1;
+        while (k >= 0 && !(stack[k]![0] === l && stack[k]![1] === h)) k--;
+        if (k >= 0) stack.length = k + 1;
+        else stack.push([l, h, i - 1]);
+      }
+      out[i] = stack.at(-1)?.[2] ?? -1;
+      if ((d[0x19] ?? 0) === 0) stack.pop();
+    });
+    return out;
+  };
+  const subtreeEnd = (par: Int32Array, i: number): number => {
+    let j = i + 1;
+    outer: while (j < par.length) {
+      for (let p = par[j]!; p >= 0; p = par[p]!) {
+        if (p === i) {
+          j++;
+          continue outer;
+        }
+        if (p < i) break;
+      }
+      break;
+    }
+    return j;
+  };
+  const kinds = ["subtree deleted", "subtree copied", "deleted with the name table rewritten", "one record deleted", "a record put in anywhere", "a holder rewritten, its last child deleted"];
+  const sources = Object.keys(timed).filter((k) => k !== "made-up").sort((a, b) => statSync(b).size - statSync(a).size).slice(0, 2);
+  let spliceEdits = 0;
+  for (const path of sources) {
+    const doc = openVwx(new Uint8Array(readFileSync(path)), "splices.vwx").doc as Model;
+    let recs: Uint8Array[] = doc.datas.slice();
+    const m = HeldMirror.open(recs);
+    if (!m) continue;
+    const r = rng(path.length * 7919);
+    const below = (n: number): number => Math.floor(r() * n);
+    const tally = kinds.map(() => [0, 0]);
+    for (let e = 0; e < 150; e++) {
+      const par = holdersOf(recs);
+      const n = recs.length;
+      const nameTable = recs.findIndex((d, i) => par[i] === -1 && d[0x19] === 55);
+      const pick = (): number => {
+        for (;;) {
+          const i = below(n);
+          if (par[i]! >= 0 && (recs[i]![0x19] ?? 0) !== 0) return i;
+        }
+      };
+      const kind = below(kinds.length);
+      let runs: [number, number, Uint8Array[]][];
+      if (kind === 0) {
+        const i = pick();
+        runs = [[i, subtreeEnd(par, i) - i, []]];
+      } else if (kind === 1) {
+        const i = pick();
+        const end = subtreeEnd(par, i);
+        runs = [[end, 0, recs.slice(i, end)]];
+      } else if (kind === 2) {
+        const i = pick();
+        const end = subtreeEnd(par, i);
+        runs = nameTable >= 0 && nameTable < i ? [[nameTable, 1, [recs[nameTable]!.slice()]], [i, end - i, []]] : [[i, end - i, []]];
+      } else if (kind === 3) {
+        runs = [[below(n), 1, []]];
+      } else if (kind === 4) {
+        runs = [[below(n + 1), 0, [recs[below(n)]!.slice()]]];
+      } else {
+        const i = pick();
+        const end = subtreeEnd(par, i);
+        runs = end > i + 1 ? [[i, 1, [recs[i]!.slice()]], [end - 1, 1, []]] : [[i, 1, [recs[i]!.slice()]]];
+      }
+      // a read before each (the Doc built, its unread patches counted from 0), as the editor's reads come between edits
+      m.built = false;
+      m.build();
+      const flat: number[] = [];
+      const lengths: number[] = [];
+      const added: Uint8Array[] = [];
+      for (const [start, del, add] of runs) {
+        flat.push(start, del, add.length);
+        for (const d of add) {
+          lengths.push(d.length);
+          added.push(d);
+        }
+      }
+      const bytes = new Uint8Array(added.reduce((t, d) => t + d.length, 0));
+      let at = 0;
+      for (const d of added) {
+        bytes.set(d, at);
+        at += d.length;
+      }
+      const out = wasm.strict(705, [m.id, Uint32Array.from(flat), Uint32Array.from(lengths), bytes, true] as never) as number[];
+      for (const [start, del, add] of [...runs].reverse()) recs.splice(start, del, ...add);
+      recs = recs.slice();
+      tally[kind]![out[1] === 1 ? 0 : 1]!++;
+      spliceEdits++;
+      const label = `splices on ${path.slice(sampleDir.length + 1)}`;
+      if (out[0] !== recs.length) fail(label, `edit ${e} (${kinds[kind]}): the module holds ${out[0]} records, not ${recs.length}`);
+      const diffs = digestDiffs(m, recs);
+      compared++;
+      if (diffs !== 0) fail(label, `edit ${e} (${kinds[kind]}): ${diffs} differences`);
+      for (const d of shapeCheck(m.id)) fail(label, `edit ${e} (${kinds[kind]}): the module's ${d}`);
+    }
+    m.close();
+    console.log(`splices on ${path.slice(sampleDir.length + 1)}: ${kinds.map((k, i) => `${k} ${tally[i]![0]} kept, ${tally[i]![1]} let go`).join("; ")}`);
+  }
+  console.log(`${spliceEdits} random splices sent to a mirror, op 709 after each`);
+}
+
 for (const line of shown) console.log(`FAIL ${line}`);
+console.log(`${keptEdits} edits kept the module's Doc (patch_doc, shift_doc); ${keptReads} of its reads compared with a fresh copy's; ${shapeChecks} shape checks (op 709)`);
 console.log(failures === 0 ? "ok   every digest matches the Model's datas" : `FAIL ${failures} differences`);
 if (failures) process.exitCode = 1;

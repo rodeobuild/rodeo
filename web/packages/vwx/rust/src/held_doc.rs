@@ -9,14 +9,19 @@
 //!   703 drawableIndexes [id]        -> Uint32Array: each drawable record's index in record order (what 702 gives, by place)
 //!   704 openRecords [id, lengths, bytes] -> count: holds the Model's records under id (a mirror: lengths are each record's
 //!                                    byte length, bytes all of them in order; the Model's meta is not kept, no held op reads it)
-//!   705 applySplices [id, splices, lengths, bytes] -> count: the Model's splices (flat start, del, add triples, in order, each
-//!                                    start where it is before any applies) with the added records' lengths and bytes; drops
-//!                                    the worksheet context kept by set_live, which indexes the old records
+//!   705 applySplices [id, splices, lengths, bytes, kept?] -> count: the Model's splices (flat start, del, add triples, in
+//!                                    order, each start where it is before any applies) with the added records' lengths and
+//!                                    bytes; drops the worksheet context kept by set_live, which indexes the old records. The
+//!                                    Doc is patched through the edit where it can be (patch_doc, shift_doc) and let go of
+//!                                    otherwise; with `kept` true the answer is [count, 1 when it was kept or 0]
 //!   706 digest [id]                 -> Uint32Array: each record's byte length then its CRC-32, in record order
 //! 707 writeHeld [id, header] -> the .vwx bytes of the held drawing, its records written from the module's copy (write_held_op)
 //! 708 openRecordsAt [id, lengths, at, size] -> count: as 704, the bytes already in the module at `at` (room rodeo_alloc gave,
 //!                                  which the mirror takes over as its arena: open_records_at_op)
-//! 704 to 708 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 709 to 719 are free.
+//! 709 shapeCheck [id] -> string[]: where the held drawing's kept holders, owner halves, marks, and (its Doc built) Links,
+//!                                  records and tables differ from ones found fresh from its records ([] when none: the
+//!                                  checks' view of patch_doc and shift_doc, shape_check_op)
+//! 704 to 709 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 710 to 719 are free.
 //!
 //! Each held drawing keeps its tree and Doc (model_doc.rs's with_doc builds them on first use; DocCache below) until its
 //! records change: a splice, a close, a newer open dropping it, or an open under its id drops them with it.
@@ -107,6 +112,12 @@ struct Held {
     store: Store,
     /// each record's holder (-1 for a top-level one) and its type, found in one pass over the records
     parents: OnceCell<(Vec<i32>, Vec<u8>)>,
+    /// each record's owner halves (OWNER_LO_AT, OWNER_HI_AT) as the holders were found from them, kept so an edit that
+    /// adds or takes out records finds the holders again without reading every record (shift_doc); set with `parents`
+    owners: OnceCell<Owners>,
+    /// how many edits shift_doc has patched the Doc through since it was last read (with_cached_doc): past
+    /// SHIFT_UNREAD_MAX the next lets it go, so edits nothing reads between cost one build, as before, not a patch each
+    unread: u8,
     drawable: OnceCell<Vec<u32>>,
     /// a value the caller keeps with this drawing (worksheet_live's context), dropped with it
     live: Option<Box<dyn std::any::Any>>,
@@ -128,7 +139,13 @@ struct Held {
 struct Retired {
     /// never read: kept only to be dropped
     #[allow(dead_code)]
-    doc: Box<Result<DocCache, String>>,
+    doc: Option<Box<Result<DocCache, String>>>,
+    /// the memos of a Doc an edit patched (patch_doc), which may point into the records it took out: never read
+    #[allow(dead_code)]
+    memo: Option<crate::model_doc::DocMemo<'static>>,
+    /// the Links of a Doc an edit patched (shift_doc), which its memos may have read: never read
+    #[allow(dead_code)]
+    links: Option<Box<crate::model_tree::Links>>,
     records: Vec<Piece>,
     bytes: usize,
 }
@@ -207,6 +224,11 @@ impl Held {
                 kind.push(t as u32);
                 types.push(t);
             }
+            if matches!(self.store, Store::Records { .. }) {
+                let (parents, marks) = holders_marked(&lo, &hi, &types);
+                let _ = self.owners.set(Owners { lo, hi, marks });
+                return (parents, types);
+            }
             (tree_parents(&lo, &hi, &kind), types)
         })
     }
@@ -215,6 +237,46 @@ impl Held {
     fn drawable(&self) -> &[u32] {
         self.drawable.get_or_init(|| (0..self.store.len()).filter(|&i| DRAWABLE.contains(&self.store.rec(i).get(TYPE_AT).copied().unwrap_or(0))).map(|i| i as u32).collect())
     }
+}
+
+/// Each record's owner halves, as the holders were found from them, and the holder pass's open lists every MARK_EVERY
+/// records (marks: (record, the open lists before it), found when an edit first needs them), so an edit that puts
+/// records in or takes them out finds the holders again from the mark before it (shift_doc), not from the first record.
+struct Owners {
+    lo: Vec<u32>,
+    hi: Vec<u32>,
+    marks: Vec<(usize, crate::records::Open)>,
+}
+
+/// shift_doc patches a Doc through an edit that takes out and puts in at most 1/SHIFT_MAX_PART of the records (an undo
+/// of 22,808 of a drawing's 35,145 records took 10.7 ms to patch, against about 1 to build again).
+const SHIFT_MAX_PART: usize = 8;
+
+/// How many edits shift_doc patches the Doc through with no read between (a patch is a fifth to a tenth of a build on
+/// the largest public sample, 0.35 to 0.73 ms against 3.6, so four unread ones cost less than the build they save).
+const SHIFT_UNREAD_MAX: u8 = 4;
+
+/// How far apart shift_doc's marks are (the most records its holder pass reads before the edit's first record).
+const MARK_EVERY: usize = 1024;
+/// How many records past an edit shift_doc's holder pass reads for the old and new passes' open lists to agree, before
+/// it finds every holder after the edit again instead.
+const SYNC_MAX: usize = 4096;
+
+/// The holders of records with these owner halves and types (tree_parents), with the pass's marks.
+fn holders_marked(lo: &[u32], hi: &[u32], types: &[u8]) -> (Vec<i32>, Vec<(usize, crate::records::Open)>) {
+    let n = lo.len();
+    let mut p = crate::records::Parents::with_capacity(n);
+    let mut marks = Vec::with_capacity(n / MARK_EVERY + 1);
+    for i in 0..n {
+        if i % MARK_EVERY == 0 {
+            marks.push((i, p.stack().clone()));
+        }
+        p.push(lo[i], hi[i], types[i] as u32);
+    }
+    if marks.is_empty() {
+        marks.push((0, Vec::new()));
+    }
+    (p.done(), marks)
 }
 
 /// A record's u32 at `at`, 0 where the record is too short for one (the Model's reads give 0 past a record's end).
@@ -291,7 +353,7 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
         .set("build", c.get("build").clone())
         .set("units", c.get("units").clone())
         .set("count", n as f64);
-    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, drawable, live: None, memo: Default::default(), doc: None, prior: None, retired: None });
+    keep(Held { id, used: tick(), store: Store::Stream { raw, starts, ends }, parents, owners: OnceCell::new(), unread: 0, drawable, live: None, memo: Default::default(), doc: None, prior: None, retired: None });
     Ok(summary.into())
 }
 
@@ -369,7 +431,7 @@ fn ranges_of(lengths: &[u64], len: usize) -> Result<Vec<Piece>, String> {
 /// them, each record's holder and type (Held::shape), read as each record is cut: its header is read once, not again
 /// by the first build's pass over every record (the Ladybug sample's 147,423 records, each in its own cache lines).
 #[allow(clippy::type_complexity)]
-fn ranges_by_plan(plan: &[u64], lengths: &[u64], arena: &[u8]) -> Result<(Vec<Piece>, (Vec<i32>, Vec<u8>)), String> {
+fn ranges_by_plan(plan: &[u64], lengths: &[u64], arena: &[u8]) -> Result<(Vec<Piece>, (Vec<i32>, Vec<u8>), Owners), String> {
     if plan.len() % 3 != 0 {
         return Err(to_typescript("the plan of the records is not count, bytes, cut triples"));
     }
@@ -377,11 +439,20 @@ fn ranges_by_plan(plan: &[u64], lengths: &[u64], arena: &[u8]) -> Result<(Vec<Pi
     let mut out = Vec::with_capacity(total as usize);
     let mut parents = crate::records::Parents::with_capacity(total as usize);
     let mut types = Vec::with_capacity(total as usize);
-    // as Held::shape reads them, the holders found as the records come (records.rs's Parents)
+    let mut lo = Vec::with_capacity(total as usize);
+    let mut hi = Vec::with_capacity(total as usize);
+    let mut marks = Vec::with_capacity(total as usize / MARK_EVERY + 1);
+    // as Held::shape reads them, the holders found as the records come (records.rs's Parents), with shift_doc's marks
     let mut head = |d: &[u8]| {
         let t = d.get(TYPE_AT).copied().unwrap_or(0);
-        parents.push(u32_at_or_0(d, OWNER_LO_AT), u32_at_or_0(d, OWNER_HI_AT), t as u32);
+        let (l, h) = (u32_at_or_0(d, OWNER_LO_AT), u32_at_or_0(d, OWNER_HI_AT));
+        if types.len() % MARK_EVERY == 0 {
+            marks.push((types.len(), parents.stack().clone()));
+        }
+        parents.push(l, h, t as u32);
         types.push(t);
+        lo.push(l);
+        hi.push(h);
     };
     let mut at = 0usize;
     let mut next = lengths.iter();
@@ -422,7 +493,7 @@ fn ranges_by_plan(plan: &[u64], lengths: &[u64], arena: &[u8]) -> Result<(Vec<Pi
     if at != arena.len() || next.next().is_some() {
         return Err(to_typescript("the plan's runs do not fill the records' bytes"));
     }
-    Ok((out, (parents.done(), types)))
+    Ok((out, (parents.done(), types), Owners { lo, hi, marks }))
 }
 
 /// An argument of a held operation by value (the input's items, taken in place: a missing one reads as undefined).
@@ -448,7 +519,7 @@ pub fn open_records_op(input: Value) -> Result<Value, String> {
     };
     let recs = ranges_of(&lengths, arena.len())?;
     let n = recs.len();
-    keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
+    keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents: OnceCell::new(), owners: OnceCell::new(), unread: 0, drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
     Ok(Value::Num(n as f64))
 }
 
@@ -469,16 +540,18 @@ pub fn open_records_at_op(input: &Value) -> Result<Value, String> {
     let id = id_of(input.at(0))?;
     let lengths = counts_of(input.at(1), "the record lengths")?;
     let parents = OnceCell::new();
+    let owners = OnceCell::new();
     let recs = match input.at(4) {
         Value::Undefined | Value::Null => ranges_of(&lengths, arena.len())?,
         plan => {
-            let (recs, shape) = ranges_by_plan(&counts_of(plan, "the plan of the records")?, &lengths, &arena)?;
+            let (recs, shape, halves) = ranges_by_plan(&counts_of(plan, "the plan of the records")?, &lengths, &arena)?;
             let _ = parents.set(shape);
+            let _ = owners.set(halves);
             recs
         }
     };
     let n = recs.len();
-    keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents, drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
+    keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents, owners, unread: 0, drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
     Ok(Value::Num(n as f64))
 }
 
@@ -495,6 +568,8 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
     let lengths = counts_of(input.at(2), "the record lengths")?;
     let bytes = input.at(3).as_bytes().ok_or_else(|| to_typescript("the records' bytes are not bytes"))?;
     let added = records_of(&lengths, bytes)?;
+    // a fifth input `true`: the answer is [count, 1 when the Doc was kept (patched) or 0], for the mirror's `built`
+    let answer_kept = matches!(input.at(4), Value::Bool(true));
     // the splices in order: each starts at or after the records the one before it put in, and within the list
     let runs: Vec<(usize, usize, usize)> = splices.chunks(3).map(|t| (t[0] as usize, t[1] as usize, t[2] as usize)).collect();
     let total_add: usize = runs.iter().map(|r| r.2).sum();
@@ -506,24 +581,49 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
         let Some(e) = files.iter_mut().find(|e| e.id == id) else {
             return Err(to_typescript("the file was closed"));
         };
+        let (like, keep_doc, dirty, shift) = {
+            let Store::Records { arena, recs } = &e.store else {
+                return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
+            };
+            let n = recs.len();
+            let mut end = 0usize;
+            for &(start, del, _) in &runs {
+                let stop = match start.checked_add(del) {
+                    Some(stop) if start >= end && stop <= n => stop,
+                    _ => return Err(to_typescript("a splice is not in order or not in the records")),
+                };
+                end = stop;
+            }
+            // a symbol definition or worksheet taken out: the index reads those from outside the layer, so it is built whole
+            let dirty = runs.iter().any(|&(start, del, _)| recs[start..start + del].iter().any(|r| matches!(r.bytes(arena).get(crate::model_tree::TYPE_AT), Some(&16) | Some(&18))));
+            let like = like_for_like(arena, recs, &runs, &added);
+            let keep_doc = like
+                && matches!(e.doc.as_deref(), Some(Ok(_)))
+                && e.parents.get().is_some_and(|(parents, _)| tables_untouched(arena, recs, parents, &runs, &added));
+            // records added or taken out: the Doc may be kept by shift_doc when none of them is one its tables read
+            let shift = !like
+                && matches!(e.doc.as_deref(), Some(Ok(_)))
+                && !runs.is_empty()
+                // an edit of a large part of the records is as quick to build again from them
+                && runs.iter().map(|r| r.1 + r.2).sum::<usize>() <= n / SHIFT_MAX_PART
+                && e.unread < SHIFT_UNREAD_MAX
+                && e.owners.get().is_some_and(|o| o.lo.len() == n)
+                && e.parents.get().is_some_and(|(parents, _)| parents.len() == n)
+                && added.iter().all(|d| d.len() >= crate::model_tree::MIN_RECORD);
+            (like, keep_doc, dirty, shift)
+        };
+        let added_heads: Vec<(u32, u32, u8)> = if shift { added.iter().map(|d| (u32_at_or_0(d, OWNER_LO_AT), u32_at_or_0(d, OWNER_HI_AT), d[TYPE_AT])).collect() } else { Vec::new() };
+        if keep_doc {
+            let count = patch_doc(e, &runs, added, dirty)?;
+            return Ok(if answer_kept { Value::Nums(vec![count as f64, 1.0]) } else { Value::Num(count as f64) });
+        }
         // the cached Doc points into the records: it is taken out of use before they are touched, and kept (Retired)
         // with the records they lose until the next build drops it (see DocCache); its object index is kept across the
         // edit, for the next Doc to patch where the records changed
         let old = e.doc.take();
-        let Store::Records { arena, recs } = &mut e.store else {
+        let Store::Records { arena: _, recs } = &mut e.store else {
             return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
         };
-        let n = recs.len();
-        let mut end = 0usize;
-        for &(start, del, _) in &runs {
-            let stop = match start.checked_add(del) {
-                Some(stop) if start >= end && stop <= n => stop,
-                _ => return Err(to_typescript("a splice is not in order or not in the records")),
-            };
-            end = stop;
-        }
-        // a symbol definition or worksheet taken out: the index reads those from outside the layer, so it is built whole
-        let dirty = runs.iter().any(|&(start, del, _)| recs[start..start + del].iter().any(|r| matches!(r.bytes(arena).get(crate::model_tree::TYPE_AT), Some(&16) | Some(&18))));
         // the indexes the old Doc built are kept for the next Doc to patch (the Value index and the PDF index, each apart)
         e.prior = crate::model_index::carry(match old.as_deref() {
             Some(Ok(cache)) => Some(&cache.doc),
@@ -541,8 +641,33 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
             removed.extend(recs.splice(start..start + del, group));
         }
         let bytes: usize = removed.iter().map(|r| r.len()).sum();
+        let old = if shift {
+            match shift_doc(e, old, &runs, &added_heads) {
+                Ok(()) => {
+                    // the Doc stays, patched: its old memos and Links go aside with the records taken out
+                    let r = e.retired.as_mut().expect("shift_doc sets it");
+                    r.records = removed;
+                    r.bytes = bytes;
+                    // the indexes carried from the old Doc above go to the kept one, which patches them when first asked
+                    if let Some(Ok(c)) = e.doc.as_deref() {
+                        *c.doc.memo.prior.borrow_mut() = e.prior.take();
+                    }
+                    e.drawable = OnceCell::new();
+                    e.live = None;
+                    e.memo = Default::default();
+                    e.used = tick();
+                    e.unread += 1;
+                    let count = e.store.len() as f64;
+                    return Ok(if answer_kept { Value::Nums(vec![count, 1.0]) } else { Value::Num(count) });
+                }
+                Err(old) => old,
+            }
+        } else {
+            old
+        };
+        let Store::Records { recs, .. } = &e.store else { unreachable!("a mirror's records") };
         match (old, e.retired.as_mut()) {
-            (Some(doc), _) => e.retired = Some(Retired { doc, records: removed, bytes }),
+            (Some(doc), _) => e.retired = Some(Retired { doc: Some(doc), memo: None, links: None, records: removed, bytes }),
             (None, Some(r)) if r.bytes + bytes <= RETIRED_MAX_BYTES => {
                 r.records.extend(removed);
                 r.bytes += bytes;
@@ -550,15 +675,554 @@ pub fn apply_splices_op(input: &Value) -> Result<Value, String> {
             (None, Some(_)) => e.retired = None,
             (None, None) => {}
         }
-        e.parents = OnceCell::new();
-        e.drawable = OnceCell::new();
+        // records swapped one for one, each with its type and owner fields, leave the holders and types as they were
+        // (shift_doc, when it gave the Doc back, found them already)
+        if !like && !shift {
+            e.parents = OnceCell::new();
+            e.owners = OnceCell::new();
+        }
+        if !like {
+            e.drawable = OnceCell::new();
+        }
         e.live = None;
         // the 3D walk's caches are keyed by where a record's bytes sit (model3d_solids.rs ptr_of), and a record put in
         // may sit where a dropped one did, so they go too
         e.memo = Default::default();
         e.used = tick();
-        Ok(Value::Num(recs.len() as f64))
+        let count = recs.len() as f64;
+        Ok(if answer_kept { Value::Nums(vec![count, 0.0]) } else { Value::Num(count) })
     })
+}
+
+/// After an edit that put records in or took them out (`runs`, the store already spliced; `heads`, each added record's
+/// owner halves and type): the holders found again, from the mark before the edit's first record to where the old and
+/// new passes' open lists agree (each holder after that is the old one, moved), or past SYNC_MAX records from every
+/// mark on. The Doc `old` is kept when every record the edit left keeps its holder (moved, or the record put in at a
+/// taken-out holder's place), and a record put in or taken out is top-level only in place of another: then its tree's
+/// records, types and Links follow the splices, its roots and symbols move with them, the tables Doc::new reads are
+/// read again (retable), its memos and old Links go aside (in `e.retired`, its records set by the caller), and it goes
+/// back in `e.doc`. Otherwise it comes back to be let go of as before. Either way the holders, types, owner halves and
+/// marks kept are the new records'.
+#[allow(clippy::type_complexity)]
+fn shift_doc(e: &mut Held, old: Option<Box<Result<DocCache, String>>>, runs: &[(usize, usize, usize)], heads: &[(u32, u32, u8)]) -> Result<(), Option<Box<Result<DocCache, String>>>> {
+    let (Some((old_par, mut types)), Some(mut own)) = (e.parents.take(), e.owners.take()) else {
+        return Err(old);
+    };
+    let n_old = old_par.len();
+    if own.marks.is_empty() {
+        own.marks = holders_marked(&own.lo, &own.hi, &types).1;
+    }
+    let touched = |ty: u8| runs.iter().any(|&(s, d, _)| types[s..s + d].contains(&ty)) || heads.iter().any(|h| h.2 == ty);
+    let (touched_symbols, touched_formats, touched_classes) = (touched(16), touched(47), touched(94) || touched(57));
+    // where each old record now sits: (old start, old end, shift after) per splice; a record taken out is held by the
+    // record put in at its place in the same splice, if any
+    let mut acc = 0isize;
+    let bounds: Vec<(usize, usize, isize, usize)> = runs
+        .iter()
+        .map(|&(s, d, a)| {
+            let at = (s as isize + acc) as usize;
+            acc += a as isize - d as isize;
+            (s, s + d, acc, at + a.min(d))
+        })
+        .collect();
+    let net = acc;
+    let hold = |p: usize| -> Option<usize> {
+        let r = bounds.partition_point(|b| b.0 <= p);
+        if r == 0 {
+            return Some(p);
+        }
+        let (s, end, shift, swap_end) = bounds[r - 1];
+        if p < end {
+            let at = (s as isize + shift - (runs[r - 1].2 as isize - runs[r - 1].1 as isize)) as usize;
+            let q = at + (p - s);
+            return if q < swap_end { Some(q) } else { None };
+        }
+        Some((p as isize + shift) as usize)
+    };
+    let held = |p: i32| -> i32 {
+        if p < 0 {
+            -1
+        } else {
+            hold(p as usize).map_or(-2, |q| q as i32)
+        }
+    };
+    let first = runs[0].0;
+    // an old record the edit left: how far it moved (it is past the splices before it, so the shift after the last)
+    let shift_at = |o: usize| -> isize {
+        let r = bounds.partition_point(|b| b.0 <= o);
+        if r == 0 { 0 } else { bounds[r - 1].2 }
+    };
+    let agree = |np: &crate::records::Parents, op: &crate::records::Parents| {
+        np.stack().len() == op.stack().len() && np.stack().iter().zip(op.stack()).all(|(a, b)| a.0 == b.0 && a.1 == b.1 && a.2 == held(b.2 as i32) as i64)
+    };
+    // the holder passes, old and new, in windows: each from a mark (or on from where the passes last agreed) through
+    // one splice or more, on at least one record the edit left, to where their open lists agree; between windows each
+    // holder is the old one, moved. A window that runs past SYNC_MAX records after its last splice gives up: then every
+    // holder is found again.
+    let (lo, hi) = (&own.lo, &own.hi);
+    let mut wins: Vec<(usize, usize, Vec<i32>)> = Vec::new();
+    let mut passes: Option<(crate::records::Parents, crate::records::Parents, usize)> = None;
+    let mut i = 0usize;
+    let mut k_head = 0usize;
+    let mut r = 0usize;
+    let mut synced = true;
+    'runs: while r < runs.len() {
+        let (s, d, a) = runs[r];
+        let m = own.marks.partition_point(|mk| mk.0 <= s) - 1;
+        let mark = own.marks[m].0;
+        if passes.is_none() || mark > i {
+            if let Some((_, np, from)) = passes.take() {
+                wins.push((from, i, np.done()));
+            }
+            let open = &own.marks[m].1;
+            let moved: Option<crate::records::Open> = open.iter().map(|&(l, h, o)| match held(o as i32) {
+                -2 => None,
+                q => Some((l, h, q as i64)),
+            }).collect();
+            let Some(moved) = moved else {
+                synced = false;
+                break;
+            };
+            passes = Some((crate::records::Parents::resume(mark, open.clone()), crate::records::Parents::resume((mark as isize + shift_at(mark)) as usize, moved), mark));
+            i = mark;
+        }
+        let (op, np, _) = passes.as_mut().expect("just set");
+        for o in i..s {
+            op.push(lo[o], hi[o], types[o] as u32);
+            np.push(lo[o], hi[o], types[o] as u32);
+        }
+        for o in s..s + d {
+            op.push(lo[o], hi[o], types[o] as u32);
+        }
+        for h in &heads[k_head..k_head + a] {
+            np.push(h.0, h.1, h.2 as u32);
+        }
+        k_head += a;
+        i = s + d;
+        r += 1;
+        let limit = i.saturating_add(SYNC_MAX).min(n_old);
+        while i < n_old {
+            if r < runs.len() && i == runs[r].0 {
+                continue 'runs;
+            }
+            if i >= limit {
+                synced = false;
+                break 'runs;
+            }
+            op.push(lo[i], hi[i], types[i] as u32);
+            np.push(lo[i], hi[i], types[i] as u32);
+            i += 1;
+            if agree(np, op) {
+                break;
+            }
+        }
+    }
+    if synced {
+        if let Some((_, np, from)) = passes.take() {
+            wins.push((from, i, np.done()));
+        }
+    }
+    let removed_types: Vec<u8> = runs.iter().flat_map(|&(s, d, _)| types[s..s + d].iter().copied()).collect();
+    // the owner halves and types put in (from the last splice back, so each start is as before any)
+    let mut k_end = heads.len();
+    for &(s, d, a) in runs.iter().rev() {
+        let hs = &heads[k_end - a..k_end];
+        k_end -= a;
+        own.lo.splice(s..s + d, hs.iter().map(|h| h.0));
+        own.hi.splice(s..s + d, hs.iter().map(|h| h.1));
+        types.splice(s..s + d, hs.iter().map(|h| h.2));
+    }
+    let n = own.lo.len();
+    let doc_ok = matches!(old.as_deref(), Some(Ok(_)));
+    // a window's new holders by new place (the windows hold every splice)
+    let new_wins: Vec<(usize, &[i32])> = wins.iter().map(|(from, _, mid)| ((*from as isize + shift_at(*from)) as usize, mid.as_slice())).collect();
+    let in_wins = |j: usize| -> i32 {
+        for &(at, mid) in &new_wins {
+            if j >= at && j < at + mid.len() {
+                return mid[j - at];
+            }
+        }
+        -3
+    };
+    let (par, keep, what) = if synced {
+        let keep = doc_ok && new_wins.iter().all(|&(at, mid)| holds_kept(runs, &old_par, at, at + mid.len(), &in_wins, &held));
+        let what = retable_for(runs, &old_par, &in_wins, &removed_types, heads);
+        // the old holders moved in place: in each stretch the edit left, a holder in the same stretch by its shift, one
+        // before the edit's first record not at all, any other as `held` gives
+        let mut par = old_par;
+        let fix = |par: &mut [i32], from: usize, to: usize, sh: isize| {
+            let (f, l, sh) = (first as i32, from as i32, sh as i32);
+            for p in &mut par[from..to] {
+                let v = *p;
+                if v >= l {
+                    *p = v + sh;
+                } else if v >= f {
+                    *p = held(v);
+                }
+            }
+        };
+        let mut prev = 0usize;
+        for (k, &(s, d, _)) in runs.iter().enumerate() {
+            fix(&mut par, prev, s, if k == 0 { 0 } else { bounds[k - 1].2 });
+            prev = s + d;
+        }
+        fix(&mut par, prev, n_old, net);
+        let spans: Vec<(usize, usize)> = wins.iter().map(|w| (w.0, w.1)).collect();
+        drop(new_wins);
+        for (from, to, mid) in wins.into_iter().rev() {
+            par.splice(from..to, mid);
+        }
+        // the marks: those outside the windows (where the passes had not agreed, the old open lists are not the new
+        // ones), moved
+        own.marks = std::mem::take(&mut own.marks)
+            .into_iter()
+            .filter_map(|(pos, open)| {
+                if spans.iter().any(|&(from, to)| pos > from && pos < to) {
+                    return None;
+                }
+                let at = hold(pos)?;
+                let moved: Option<crate::records::Open> = open.into_iter().map(|(l, h, o)| match held(o as i32) {
+                    -2 => None,
+                    q => Some((l, h, q as i64)),
+                }).collect();
+                moved.map(|o| (at, o))
+            })
+            .collect();
+        (par, keep, what)
+    } else {
+        let (all, marks) = holders_marked(&own.lo, &own.hi, &types);
+        own.marks = marks;
+        let keep = doc_ok && holds_kept(runs, &old_par, 0, n, &|j| all[j], &held);
+        let what = retable_for(runs, &old_par, &|j| all[j], &removed_types, heads);
+        (all, keep, what)
+    };
+    let keep = keep && par.len() == n;
+    let mut old = old;
+    let what = Retable { classes: what.classes || touched_classes, symbols: touched_symbols, formats: touched_formats, ..what };
+    let kept = if keep { patch_shifted(e, old.as_deref_mut(), runs, &par, &types, &hold, what) } else { None };
+    let _ = e.parents.set((par, types));
+    let _ = e.owners.set(own);
+    match kept {
+        Some(retired) => {
+            e.retired = Some(retired);
+            e.doc = old;
+            Ok(())
+        }
+        None => Err(old),
+    }
+}
+
+/// Operation 709: where the held drawing's kept shape differs from one found fresh from its records: its holders and
+/// types, owner halves and marks (when kept), and with its Doc built, the Doc's Links, records, types and tables against
+/// Doc::new's. The checks call it after each edit, for patch_doc's and shift_doc's patches.
+pub fn shape_check_op(input: &Value) -> Result<Value, String> {
+    let id = id_of(input.at(0))?;
+    HELD.with(|h| {
+        let files = h.borrow();
+        let Some(e) = files.iter().find(|e| e.id == id) else {
+            return Err(to_typescript("the file was closed"));
+        };
+        Ok(Value::Arr(shape_differences(e).into_iter().map(Value::Str).collect()))
+    })
+}
+
+fn shape_differences(e: &Held) -> Vec<String> {
+    let mut out = Vec::new();
+    let n = e.store.len();
+    let types: Vec<u8> = (0..n).map(|i| e.store.rec(i).get(TYPE_AT).copied().unwrap_or(0)).collect();
+    let lo: Vec<u32> = (0..n).map(|i| u32_at_or_0(e.store.rec(i), OWNER_LO_AT)).collect();
+    let hi: Vec<u32> = (0..n).map(|i| u32_at_or_0(e.store.rec(i), OWNER_HI_AT)).collect();
+    let (want, marks) = holders_marked(&lo, &hi, &types);
+    let first_diff = |a: &[i32], b: &[i32]| (0..a.len().max(b.len())).find(|&j| a.get(j) != b.get(j));
+    if let Some((par, kept_types)) = e.parents.get() {
+        if let Some(j) = first_diff(par, &want) {
+            out.push(format!("holders: {} against {} records, first at {j}: {:?} against {:?}", par.len(), n, par.get(j), want.get(j)));
+        }
+        if kept_types != &types {
+            out.push("types".to_string());
+        }
+    }
+    if let Some(own) = e.owners.get() {
+        if own.lo != lo || own.hi != hi {
+            out.push("owner halves".to_string());
+        }
+        for (pos, open) in &own.marks {
+            let fresh = match marks.iter().find(|m| m.0 == *pos) {
+                Some(m) => m.1.clone(),
+                None => {
+                    let mut p = crate::records::Parents::with_capacity(*pos);
+                    for i in 0..(*pos).min(n) {
+                        p.push(lo[i], hi[i], types[i] as u32);
+                    }
+                    p.stack().clone()
+                }
+            };
+            if &fresh != open {
+                out.push(format!("the mark at {pos}"));
+            }
+        }
+    }
+    if let Some(Ok(cache)) = e.doc.as_deref() {
+        let Ok(links) = crate::model_tree::Links::new(&want) else {
+            out.push("no Links from the holders".to_string());
+            return out;
+        };
+        // SAFETY: see DocCache: the Links stay where they are while the cache lives
+        if unsafe { &*cache.links } != &links {
+            out.push("the Doc's Links".to_string());
+        }
+        let k = &cache.doc;
+        if k.tree.data.len() != n || (0..n).any(|i| k.tree.data[i].as_ptr() != e.store.rec(i).as_ptr() || k.tree.data[i].len() != e.store.rec(i).len()) {
+            out.push("the Doc's records".to_string());
+        }
+        if (0..n.min(k.tree.data.len())).any(|i| k.tree.ty(i) != types[i] as u32) {
+            out.push("the Doc's types".to_string());
+        }
+        let recs: Vec<&[u8]> = (0..n).map(|i| e.store.rec(i)).collect();
+        match crate::model_tree::Tree::with_types(recs, &links, types).and_then(crate::model_doc::Doc::new) {
+            Err(m) => out.push(format!("a fresh Doc fails: {m}")),
+            Ok(doc) => {
+                let keys = |f: &Result<std::collections::HashMap<u32, crate::params::FormatDef>, String>| f.as_ref().map(|m| { let mut k: Vec<u32> = m.keys().copied().collect(); k.sort(); k }).map_err(|e| e.clone());
+                for (what, same) in [
+                    ("roots", k.roots == doc.roots && k.layer_recs == doc.layer_recs),
+                    ("names", k.name_order == doc.name_order && k.name_of == doc.name_of),
+                    ("classes", k.class_order == doc.class_order && k.class_of == doc.class_of),
+                    ("symbols", k.symbol_order == doc.symbol_order && k.symbol_of == doc.symbol_of),
+                    ("colours", k.palette == doc.palette && k.color_table == doc.color_table && k.color_names == doc.color_names),
+                    ("formats", keys(&k.formats) == keys(&doc.formats)),
+                ] {
+                    if !same {
+                        out.push(format!("the Doc's {what}"));
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// Whether each record the edit left, at its new places from `from` to `to`, holds where it held (`held`: its old
+/// holder moved, -2 for one taken out with nothing in its place), and a record put in or taken out is top-level only
+/// in place of a top-level one. `par`: a new record's holder (asked only from `from` to `to`).
+fn holds_kept(runs: &[(usize, usize, usize)], old_par: &[i32], from: usize, to: usize, par: &dyn Fn(usize) -> i32, held: &dyn Fn(i32) -> i32) -> bool {
+    let mut shift = 0isize;
+    let mut prev = 0usize;
+    let unchanged = |a: usize, b: usize, shift: isize| -> bool {
+        let lo = a.max((from as isize - shift).max(0) as usize);
+        let hi = b.min((to as isize - shift).max(0) as usize);
+        (lo..hi).all(|o| par((o as isize + shift) as usize) == held(old_par[o]))
+    };
+    for &(s, d, a) in runs {
+        if !unchanged(prev, s, shift) {
+            return false;
+        }
+        let at = (s as isize + shift) as usize;
+        for k in 0..a.max(d) {
+            let was_top = k < d && old_par[s + k] < 0;
+            let is_top = k < a && par(at + k) < 0;
+            if (k < a && is_top && !was_top) || (k < d && was_top && !is_top) {
+                return false;
+            }
+        }
+        shift += a as isize - d as isize;
+        prev = s + d;
+    }
+    unchanged(prev, old_par.len(), shift)
+}
+
+/// shift_doc's patch of a kept Doc: its tree's records (the store's, spliced), types and Links, its roots and symbols
+/// moved, and the tables Doc::new reads read again; its memos fresh. The old memos and Links, in a Retired with no
+/// records yet; None (the Doc to be let go of) when the tables could not be read again.
+/// Which of the tables Doc::new reads shift_doc's patch reads again (Doc::retable); the others' record indexes move.
+#[derive(Clone, Copy, Default)]
+struct Retable {
+    names: bool,
+    colours: bool,
+    layers: bool,
+    classes: bool,
+    symbols: bool,
+    formats: bool,
+}
+
+/// The tables a top-level record taken out or put in feeds (Doc::new's reads of the roots): one put in at the place of
+/// one of the same type, by its type (the name table its names, the palette or colour record the colours, the class
+/// list the classes; a layer none, its place moved); any other, every table read from the roots. `par`: a new record's
+/// holder; `removed_types`, the types of the records taken out in order; `heads`, the added records' owner halves and
+/// types in order. (shift_doc adds the classes, symbols and formats an edit touched by type.)
+fn retable_for(runs: &[(usize, usize, usize)], old_par: &[i32], par: &dyn Fn(usize) -> i32, removed_types: &[u8], heads: &[(u32, u32, u8)]) -> Retable {
+    let mut what = Retable::default();
+    let (mut kr, mut kh) = (0usize, 0usize);
+    let mut shift = 0isize;
+    for &(s, d, a) in runs {
+        let at = (s as isize + shift) as usize;
+        for k in 0..a.max(d) {
+            let was = (k < d && old_par[s + k] < 0).then(|| removed_types[kr + k]);
+            let is = (k < a && par(at + k) < 0).then(|| heads[kh + k].2);
+            match (was, is) {
+                (None, None) => {}
+                (Some(x), Some(y)) if x == y => match x {
+                    55 => what.names = true,
+                    80 | 76 => what.colours = true,
+                    57 => what.classes = true,
+                    _ => {}
+                },
+                _ => {
+                    what.names = true;
+                    what.colours = true;
+                    what.layers = true;
+                    what.classes = true;
+                }
+            }
+        }
+        kr += d;
+        kh += a;
+        shift += a as isize - d as isize;
+    }
+    what
+}
+
+fn patch_shifted(e: &Held, cache: Option<&mut Result<DocCache, String>>, runs: &[(usize, usize, usize)], parents: &[i32], types: &[u8], hold: &dyn Fn(usize) -> Option<usize>, what: Retable) -> Option<Retired> {
+    let Some(Ok(cache)) = cache else { return None };
+    let Store::Records { arena, recs } = &e.store else { return None };
+    // SAFETY: see DocCache: the Links a tree points at stay where they are, unchanged, while the cache lives
+    let links = Box::into_raw(Box::new(unsafe { &*cache.links }.shifted(runs, parents).ok()?));
+    let links_ref: &'static crate::model_tree::Links = unsafe { &*links };
+    let doc = &mut cache.doc;
+    let mut acc = 0isize;
+    let mut shift_before: Vec<isize> = Vec::with_capacity(runs.len());
+    for &(_, del, add) in runs {
+        shift_before.push(acc);
+        acc += add as isize - del as isize;
+    }
+    for (r, &(start, del, add)) in runs.iter().enumerate().rev() {
+        let at = (start as isize + shift_before[r]) as usize;
+        // SAFETY: see DocCache: a record's bytes stay where they are, unchanged, while it is in the store
+        let put = (at..at + add).map(|j| unsafe { std::mem::transmute::<&[u8], &'static [u8]>(recs[j].bytes(arena)) });
+        doc.tree.data.splice(start..start + del, put);
+    }
+    let old_links = std::mem::replace(&mut cache.links, links);
+    // SAFETY: the tree points at the new Links from here; the old ones are only dropped
+    let old_links = unsafe { Box::from_raw(old_links) };
+    let doc = &mut cache.doc;
+    if doc.tree.respliced(links_ref, types.to_vec()).is_err() {
+        return None;
+    }
+    let roots: Option<Vec<usize>> = doc.roots.iter().map(|&i| hold(i)).collect();
+    let roots = roots?;
+    if !what.layers {
+        for i in doc.layer_recs.iter_mut() {
+            *i = hold(*i)?;
+        }
+    }
+    if !what.classes {
+        for (_, i) in doc.class_order.iter_mut() {
+            *i = hold(*i)?;
+        }
+        for i in doc.class_of.values_mut() {
+            *i = hold(*i)?;
+        }
+    }
+    if !what.symbols {
+        for (_, i) in doc.symbol_order.iter_mut() {
+            *i = hold(*i)?;
+        }
+        for i in doc.symbol_of.values_mut() {
+            *i = hold(*i)?;
+        }
+    }
+    doc.retable(roots, what.layers, what.names, what.colours, what.classes, what.symbols, what.formats).ok()?;
+    let memo = std::mem::take(&mut doc.memo);
+    Some(Retired { doc: None, memo: Some(memo), links: Some(old_links), records: Vec::new(), bytes: 0 })
+}
+
+/// Whether the splices swap records one for one (each run takes out as many as it puts in), each new record keeping the
+/// old one's type and owner fields (so tree_parents gives every record the same holder) and long enough for a Tree.
+fn like_for_like(arena: &[u8], recs: &[Piece], runs: &[(usize, usize, usize)], added: &[Vec<u8>]) -> bool {
+    let mut k = 0usize;
+    for &(start, del, add) in runs {
+        if del != add {
+            return false;
+        }
+        for j in 0..del {
+            let old = recs[start + j].bytes(arena);
+            let new = &added[k];
+            k += 1;
+            if new.len() < crate::model_tree::MIN_RECORD
+                || old.get(TYPE_AT) != new.get(TYPE_AT)
+                || u32_at_or_0(old, OWNER_LO_AT) != u32_at_or_0(new, OWNER_LO_AT)
+                || u32_at_or_0(old, OWNER_HI_AT) != u32_at_or_0(new, OWNER_HI_AT)
+            {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// Whether no record a like-for-like splice swaps feeds Doc::new's tables (model_doc.rs): the name table, the class list
+/// and record formats (read whole), a top-level record other than a layer (the palette and colour tables are read from the
+/// roots; a layer only by its place and type), and a class's or symbol definition's name index (their keys).
+fn tables_untouched(arena: &[u8], recs: &[Piece], parents: &[i32], runs: &[(usize, usize, usize)], added: &[Vec<u8>]) -> bool {
+    use crate::model_doc::LAYER;
+    const NAME_TABLE: u8 = 55;
+    const CLASS_LIST: u8 = 57;
+    const CLASS: u8 = 94;
+    const SYMBOL_DEFINITION: u8 = 16;
+    const RECORD_FORMAT: u8 = 47;
+    const NAME_AT: usize = 0x1a;
+    let mut k = 0usize;
+    for &(start, del, _) in runs {
+        for j in 0..del {
+            let i = start + j;
+            let old = recs[i].bytes(arena);
+            let new = &added[k];
+            k += 1;
+            let ty = old[TYPE_AT];
+            if (parents.get(i) == Some(&-1) && ty as u32 != LAYER) || ty == NAME_TABLE || ty == CLASS_LIST || ty == RECORD_FORMAT {
+                return false;
+            }
+            if (ty == CLASS || ty == SYMBOL_DEFINITION) && old.get(NAME_AT..NAME_AT + 2) != new.get(NAME_AT..NAME_AT + 2) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+/// A like-for-like edit that leaves the Doc's tables as they were (tables_untouched): the Doc stays, its tree pointing at
+/// the new records, with fresh memos (as a new Doc's), its object indexes carried as for a new one. The old memos and the
+/// records taken out are kept aside (Retired) until the next edit or build drops them. The records' count.
+fn patch_doc(e: &mut Held, runs: &[(usize, usize, usize)], added: Vec<Vec<u8>>, dirty: bool) -> Result<usize, String> {
+    let Some(Ok(cache)) = e.doc.as_deref_mut() else {
+        return Err("no Doc to patch".to_string());
+    };
+    e.prior = crate::model_index::carry(Some(&cache.doc), e.prior.take(), runs, dirty);
+    let memo = std::mem::take(&mut cache.doc.memo);
+    let Store::Records { recs, .. } = &mut e.store else {
+        return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
+    };
+    let mut removed: Vec<Piece> = Vec::new();
+    let mut next = added.into_iter();
+    for &(start, del, _) in runs {
+        for j in 0..del {
+            let new = Piece::Own(next.next().ok_or("fewer records than the splices take")?);
+            let i = start + j;
+            removed.push(std::mem::replace(&mut recs[i], new));
+            let Piece::Own(v) = &recs[i] else { unreachable!("just put in") };
+            // SAFETY: see DocCache: the new record's buffer is its own heap allocation, which stays where it is, unchanged,
+            // until a splice takes it out (and keeps it with the Doc's memos in a Retired) or the Held goes
+            cache.doc.tree.data[i] = unsafe { std::mem::transmute::<&[u8], &'static [u8]>(v.as_slice()) };
+        }
+    }
+    *cache.doc.memo.prior.borrow_mut() = e.prior.take();
+    let bytes: usize = removed.iter().map(|r| r.len()).sum();
+    // the memos built since the last edit point into the records live then: dropping the Retired of an earlier edit here
+    // frees nothing they point to
+    e.retired = Some(Retired { doc: None, memo: Some(memo), links: None, records: removed, bytes });
+    e.live = None;
+    e.memo = Default::default();
+    e.used = tick();
+    Ok(recs.len())
 }
 
 /// Operation 706: each record's length and CRC-32 in record order, for a check against the Model's datas.
@@ -677,6 +1341,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         706 => digest_op(&input),
         707 => write_held_op(&input),
         708 => open_records_at_op(&input),
+        709 => shape_check_op(&input),
         _ => Err(format!("no held-drawing operation {op}")),
     }
 }
@@ -705,6 +1370,7 @@ pub fn with_cached_doc<T>(id: f64, f: impl FnOnce(&crate::model_doc::Doc) -> Res
             return Err(to_typescript("the file was closed"));
         };
         e.used = tick();
+        e.unread = 0;
         if e.doc.is_none() {
             // the Doc the last edits let go of goes first (its memory is then free for the new one)
             e.retired = None;

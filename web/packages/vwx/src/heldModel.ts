@@ -375,15 +375,17 @@ export class HeldMirror {
         at += d.length;
       }
     }
-    let count: unknown;
+    let out: unknown;
     try {
-      count = wasm.call(APPLY_SPLICES, [this.id, Uint32Array.from(flat), Uint32Array.from(lengths), bytes]);
+      out = wasm.call(APPLY_SPLICES, [this.id, Uint32Array.from(flat), Uint32Array.from(lengths), bytes, true]);
     } catch (e) {
       this.lastError = (e as Error).message;
       return false;
     }
-    // the module let go of the Doc with the change (held_doc.rs's apply_splices: kept aside, freed by the next build)
-    this.built = false;
+    // [count, kept]: the module keeps its Doc through an edit that swaps records one for one and leaves the Doc's tables
+    // be (held_doc.rs's patch_doc), and otherwise lets go of it (kept aside, freed by the next build)
+    const [count, kept] = Array.isArray(out) ? (out as number[]) : [out, 0];
+    this.built = this.built && kept === 1;
     if (count === NO_WASM || count !== datas.length) return false;
     // the mirror's list is datas itself (immutable, and the same records once the runs above are sent)
     this.sent = datas;
