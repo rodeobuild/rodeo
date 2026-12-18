@@ -16,6 +16,7 @@ use crate::bodies::P;
 use crate::libparts_read::PartTable;
 use rodeo_format::{js, Obj, Value};
 use std::collections::{HashMap, HashSet};
+use std::rc::Rc;
 
 /// Tolerance for "on the step line" and "ahead of it", in metres.
 const EPS: f64 = 0.02;
@@ -86,7 +87,8 @@ pub struct Parts {
 
 pub struct Read {
     pub stairs: Vec<Stair>,
-    pub objects: Vec<Placed>,
+    /// the read's placed objects (shared with the railing read where a stage reads both: placed_list_of)
+    pub objects: Rc<[Placed]>,
     pub parts: Vec<Parts>,
     /// attributes.buildingMaterials as (index, surface), in order; a None surface is undefined
     pub materials: Vec<(f64, Option<f64>)>,
@@ -94,7 +96,7 @@ pub struct Read {
 
 impl Read {
     /// partsOfStair for every stair: the objects whose owner is a stair part, kept by each stair's tread and riser GUIDs.
-    pub fn new(stairs: Vec<Stair>, objects: Vec<Placed>) -> Read {
+    pub fn new(stairs: Vec<Stair>, objects: Rc<[Placed]>) -> Read {
         let of_stair: Vec<usize> = (0..objects.len()).filter(|&i| owner_kind(&objects[i]) == Some("stair part")).collect();
         let parts = stairs
             .iter()
@@ -881,8 +883,18 @@ pub fn placed_of_part(o: &Value, table: &PartTable) -> Placed {
 
 /// The read the probe sends: {stairs, objects, materials: [[index, surface or null], ...]} (materials optional).
 pub fn read_of(read_v: &Value) -> Read {
+    read_with_objects(read_v, placed_list_of(read_v))
+}
+
+/// The read's placed objects, converted once: a stage that reads the stair and the railing reads hands the same list to both
+/// (read_with_objects) rather than converting the objects twice.
+pub fn placed_list_of(read_v: &Value) -> Rc<[Placed]> {
+    read_v.get("objects").as_arr().unwrap_or(&[]).iter().map(placed_of_value).collect()
+}
+
+/// read_of with the objects given (placed_list_of(read_v)).
+pub fn read_with_objects(read_v: &Value, objects: Rc<[Placed]>) -> Read {
     let stairs: Vec<Stair> = read_v.get("stairs").as_arr().unwrap_or(&[]).iter().map(stair_of_value).collect();
-    let objects: Vec<Placed> = read_v.get("objects").as_arr().unwrap_or(&[]).iter().map(placed_of_value).collect();
     let mut read = Read::new(stairs, objects);
     read.materials = read_v.get("materials").as_arr().unwrap_or(&[]).iter().map(material_of).collect();
     read

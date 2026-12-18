@@ -240,8 +240,10 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
     let lp = src.lp;
     let railings = arr(src.structure.get("railings"));
     // the host read's stairs (host_read.rs's stair pick keeps the GUIDs) are what the stair functions read
-    let stairs_read = component_globals::read_of(src.read);
-    let rails_read = railing_globals::read_of(src.read);
+    // one conversion of the read's objects, shared by the stair read and the railing read
+    let read_objects = component_globals::placed_list_of(src.read);
+    let stairs_read = component_globals::read_with_objects(src.read, read_objects.clone());
+    let rails_read = railing_globals::read_with_objects(src.read, read_objects);
     let outline = Value::Obj(Obj::new().set("fillPattern", 0.0).0);
     let fill_kinds: Vec<(Value, Value)> = arr(src.attributes.get("fills")).iter().map(|f| (f.get("index").clone(), f.get("kind").clone())).collect();
     let stamped: HashSet<String> = arr(src.drafting.get("zones")).iter().filter_map(|z| z.get("stamp").as_str().filter(|s| !s.is_empty()).map(String::from)).collect();
