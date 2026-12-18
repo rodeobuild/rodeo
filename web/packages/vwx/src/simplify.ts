@@ -11,6 +11,8 @@
 // vertex's entry with it, and the boxes follow the vertices (every sample's box is its vertices').
 
 import { setF64, setU16, setU64, u16, u32, f64 } from "./bytes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { writeBBox } from "./encode.ts";
 import { VERTEX_CODE } from "./geometry.ts";
 import type { Rec } from "./records.ts";
@@ -65,6 +67,11 @@ function segmentDist(p: Vec, a: Vec, b: Vec): number {
  * start (and an open outline's end) always do.
  */
 export function keptVertices(pts: readonly Vec[], closed: boolean, fixed: readonly boolean[], by: SimplifyBy, tolerance: number): number[] | null {
+  const out = wasm.call(1290, [pts, closed, fixed, by, tolerance]);
+  return out === NO_WASM ? keptVerticesTs(pts, closed, fixed, by, tolerance) : (out as number[] | null);
+}
+
+export function keptVerticesTs(pts: readonly Vec[], closed: boolean, fixed: readonly boolean[], by: SimplifyBy, tolerance: number): number[] | null {
   const n = pts.length;
   if (n < (closed ? 4 : 3)) return null;
   const pinned = (i: number): boolean => i === 0 || (!closed && i === n - 1) || fixed[i];

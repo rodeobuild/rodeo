@@ -125,6 +125,7 @@
 //!   1169 free
 //! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs
 //! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
+//! 1290: simplify.ts (keptVertices), see simplify_kept.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
 //! 1260: resources.ts (imagePixels), see resources_image.rs
@@ -257,6 +258,7 @@ pub mod records_guid;
 pub mod resources_image;
 pub mod picture_fit;
 pub mod mesh_place_parts;
+pub mod simplify_kept;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -573,6 +575,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1260 => return resources_image::call(op, &input),
         1270..=1272 => return picture_fit::call(op, &input),
         1280 | 1281 => return mesh_place_parts::call(op, &input),
+        1290 => return simplify_kept::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
