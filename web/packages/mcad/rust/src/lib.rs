@@ -25,6 +25,14 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1 => catia::probe_catia(bytes(0)?),
         2 => solid_edge::probe_solid_edge(bytes(0)?),
         3 => Ok(Value::Arr(transmit::transmit_streams(bytes(0)?)?.into_iter().map(Value::Bytes).collect())),
+        // catiaDescriptors(bytes, base, start, end) (catiaProbe.ts): whole byte offsets; anything else is handed to the TypeScript
+        4 => {
+            let n = |i: usize| input.at(i).as_f64().filter(|x| x.fract() == 0.0 && x.abs() < 9.0e15);
+            match (n(1), n(2), n(3)) {
+                (Some(base), Some(start), Some(end)) => Ok(catia::descriptors_value(bytes(0)?, base as i64, start as i64, end as i64)),
+                _ => Err(to_typescript("a CATIA directory offset that is not a whole number")),
+            }
+        }
         _ => Err(format!("no operation {op}")),
     }
 }
