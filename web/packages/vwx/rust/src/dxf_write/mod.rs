@@ -7,6 +7,7 @@ pub mod tables;
 pub mod write_dims;
 pub mod write_entities;
 pub mod write_file;
+pub mod write_flat;
 pub mod write_gather;
 pub mod write_geom;
 pub mod write_model;

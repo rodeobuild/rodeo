@@ -41,6 +41,7 @@ import { type Model3D, type ModelObject, modelOf } from "@rodeo.build/vwx/scene3
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { type DxfGather, type DxfOptions, type DxfSource, type DxfVersion, DXF_DEFAULT, DXF_VERSIONS, dxfSourceOf, dxfSourceOfDocument, gatherDxf, pickLayers } from "./dxfGather.ts";
+import { flatDxfGather } from "./dxfGatherFlat.ts";
 export { DXF_DEFAULT, DXF_VERSIONS, type DxfOptions, type DxfVersion } from "./dxfGather.ts";
 import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
 import { joinParts } from "@rodeo.build/codecs";
@@ -97,8 +98,8 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   }
   const g = gatherDxf(doc, opts);
   if (moduleWrites(g)) {
-    // dxf.wasm writes the same parts and counts the same report (operation 149); without it, the TypeScript
-    const got = wasm.call(149, [g]);
+    // dxf.wasm writes the same parts and counts the same report (operation 151, the flat gather); without it, the TypeScript
+    const got = wasm.call(151, [flatDxfGather(g)]);
     if (got !== NO_WASM) {
       const [parts, notes] = got as [string[], [string, number][]];
       if (opts.report) for (const [why, n] of notes) opts.report[why] = (opts.report[why] ?? 0) + n;
