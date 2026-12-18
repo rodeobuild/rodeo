@@ -81,6 +81,12 @@ export function ifcGuid(uuid?: string): string {
 
 /** ifcGuid with its random bytes given (16, drawn by the caller, used when the UUID has no 32 hex digits): the same GlobalId for the same input, so the Rust writer can be checked against this. */
 export function ifcGuidWith(uuid: string | undefined, bytes: Uint8Array): string {
+  const g = wasm.call(101, [uuid, bytes]);
+  return g === NO_WASM ? ifcGuidWithTs(uuid, bytes) : (g as string);
+}
+
+/** ifcGuidWith in TypeScript (the reference the module is checked against). */
+export function ifcGuidWithTs(uuid: string | undefined, bytes: Uint8Array): string {
   const hex = (uuid ?? "").replace(/[^0-9a-f]/gi, "");
   return guidOfHex(hex.length === 32 ? hex : [...bytes].map((b) => b.toString(16).padStart(2, "0")).join(""));
 }
