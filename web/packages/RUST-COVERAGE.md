@@ -608,6 +608,10 @@ vwxModel3dRoute runs, VWX_FIRSTS=5, load 8.9 to 10: all pass, 15 of 24 routed; L
 against 37.8 / 27.5 / 28.6, warm 24.1 / 20.2 / 22.5 against 26.3 / 24.5 / 25.6; with its mirror open 16.4 / 16.2 / 15.9
 warm against 27.9 / 25.7 / 28.4. A drawing's records now keep its stream's buffers (or an 8 MB slab) alive while any of
 them is unchanged, as the stream reader's views already did.
+The worst case, not handled yet: an edit-heavy session whose few unchanged records each pin a mostly dead buffer (an
+8 MB slab of a converted legacy file, or a stream chunk), so a drawing of a handful of kept records can hold many
+megabytes. If that shows up, a compaction on save or when idle (copy the records of buffers mostly dead into one new
+buffer, renote their runs) would free them; it is not done (2026-12-18).
 
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
