@@ -4,8 +4,10 @@
 // (`extras/<id>/<key>.json`), and the manifest `rodeo.json` last. Written a piece at a time to a sink that
 // can go back and patch (a file, or parts in memory), read by range (each entry is one run of bytes). No DOM.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { crc32, crc32Update, setU16, setU32, u16, u32 } from "./bytes.ts";
 import type { ByteSource, VwxSink } from "./container.ts";
+import { wasm } from "./wasm.ts";
 
 /** The extension a Rodeo file is given. */
 export const RODEO_EXT = "rodeo";
@@ -582,6 +584,12 @@ export function looksLikeRodeo(head: Uint8Array): boolean {
 
 /** Whether a file name is a Rodeo file's. */
 export function isRodeoName(name: string): boolean {
+  const out = wasm.call(1415, [name]);
+  return out === NO_WASM ? isRodeoNameTs(name) : (out as boolean);
+}
+
+/** The TypeScript body of isRodeoName: the fallback (no module, or a hand-off). */
+export function isRodeoNameTs(name: string): boolean {
   return new RegExp(`\\.${RODEO_EXT}$`, "i").test(name);
 }
 
