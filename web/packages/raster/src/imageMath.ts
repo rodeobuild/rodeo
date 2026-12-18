@@ -5,7 +5,7 @@
 // (imageOps.ts, layerOps.ts) turns the results into object edits.
 
 import type { BBox } from "@rodeo.build/vwx";
-import { compositeRaster, type BlendMode } from "./blend.ts";
+import { compositeRaster, compositeStack, type BlendMode, type StackLayer } from "./blend.ts";
 import { resampleRaster, sampleRaster, type ResampleMethod } from "./resample.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -96,27 +96,71 @@ export function anchoredBox(old: Grid, w: number, h: number, col: number, row: n
  * filled with `fill` (clear when null). The parts of `src` off the new raster are cut away.
  */
 export function placeRaster(src: Raster, w: number, h: number, ox: number, oy: number, fill: Rgba | null): Raster {
-  const out = fill ? solidRaster(w, h, fill) : newRaster(w, h);
+  return placeScaled(src, w, h, ox, oy, fill, 1);
+}
+
+/**
+ * placeRaster, then every byte multiplied by `alpha` and rounded when alpha is below 1 (mergeLayers scales a lower
+ * picture's opacity this way). One call to the module (rust/src/image_math.rs, op 603) unless the numbers are not
+ * whole; placeRasterTs is the TypeScript body.
+ */
+export function placeScaled(src: Raster, w: number, h: number, ox: number, oy: number, fill: Rgba | null, alpha: number): Raster {
+  return placeRouted(src, w, h, ox, oy, fill, alpha) ?? placeRasterTs(src, w, h, ox, oy, fill, alpha);
+}
+
+function placeRouted(src: Raster, w: number, h: number, ox: number, oy: number, fill: Rgba | null, alpha: number): Raster | null {
+  if (!Number.isInteger(w) || !Number.isInteger(h) || w < 0 || h < 0 || !Number.isInteger(ox) || !Number.isInteger(oy) || !Number.isFinite(alpha)) return null;
+  if (fill && !allFinite(fill.r, fill.g, fill.b, fill.a)) return null;
+  if (src.data.length !== src.width * src.height * 4) return null;
+  const colour = fill ? u8(Uint8ClampedArray.of(fill.r, fill.g, fill.b, fill.a)) : null;
+  const bytes = wasm.call(603, [u8(src.data), src.width, src.height, w, h, ox, oy, colour, alpha]);
+  if (bytes === NO_WASM) return null;
+  return { width: w, height: h, data: new Uint8ClampedArray(bytes as Uint8Array) };
+}
+
+/** placeRaster's TypeScript body. */
+export function placeRasterTs(src: Raster, w: number, h: number, ox: number, oy: number, fill: Rgba | null, alpha: number): Raster {
+  const out = fill ? solidRasterTs(w, h, fill) : newRaster(w, h);
   const x0 = Math.max(0, ox);
   const y0 = Math.max(0, oy);
   const x1 = Math.min(w, ox + src.width);
   const y1 = Math.min(h, oy + src.height);
-  for (let y = y0; y < y1; y++) {
+  // a picture wholly off the new raster leaves nothing to copy (it used to throw a RangeError here)
+  for (let y = y0; y < y1 && x1 > x0; y++) {
     const from = ((y - oy) * src.width + (x0 - ox)) * 4;
     out.data.set(src.data.subarray(from, from + (x1 - x0) * 4), (y * w + x0) * 4);
   }
+  if (alpha < 1) for (let i = 3; i < out.data.length; i += 4) out.data[i] = Math.round(out.data[i] * alpha);
   return out;
 }
 
-/** A raster `w` × `h` all of one colour. */
+/** A raster `w` × `h` all of one colour. One call to the module (op 604) unless the numbers are not whole. */
 export function solidRaster(w: number, h: number, c: Rgba): Raster {
+  if (Number.isInteger(w) && Number.isInteger(h) && w >= 0 && h >= 0 && allFinite(c.r, c.g, c.b, c.a)) {
+    const bytes = wasm.call(604, [w, h, u8(Uint8ClampedArray.of(c.r, c.g, c.b, c.a))]);
+    if (bytes !== NO_WASM) return { width: w, height: h, data: new Uint8ClampedArray(bytes as Uint8Array) };
+  }
+  return solidRasterTs(w, h, c);
+}
+
+/** solidRaster's TypeScript body. */
+export function solidRasterTs(w: number, h: number, c: Rgba): Raster {
   const out = newRaster(w, h);
   for (let i = 0; i < out.data.length; i += 4) out.data.set([c.r, c.g, c.b, c.a], i);
   return out;
 }
 
-/** `r` mirrored left to right, or top to bottom. */
+/** `r` mirrored left to right, or top to bottom. One call to the module (op 605). */
 export function flipRaster(r: Raster, axis: "horizontal" | "vertical"): Raster {
+  if (r.data.length === r.width * r.height * 4) {
+    const bytes = wasm.call(605, [u8(r.data), r.width, r.height, axis === "vertical" ? 1 : 0]);
+    if (bytes !== NO_WASM) return { width: r.width, height: r.height, data: new Uint8ClampedArray(bytes as Uint8Array) };
+  }
+  return flipRasterTs(r, axis);
+}
+
+/** flipRaster's TypeScript body. */
+export function flipRasterTs(r: Raster, axis: "horizontal" | "vertical"): Raster {
   const out = newRaster(r.width, r.height);
   for (let y = 0; y < r.height; y++) {
     for (let x = 0; x < r.width; x++) {
@@ -277,6 +321,22 @@ export function rectBox(grid: Grid, rect: PixelRect): BBox {
  * (Layer via Cut clears the picked ones from the source, which is `rest`). A null mask picks all.
  */
 export function pickPixels(src: Raster, mask: Mask | null): { picked: Raster; rest: Raster } {
+  const n = src.width * src.height;
+  if (src.data.length === n * 4 && (!mask || mask.data.length === n)) {
+    const bytes = wasm.call(606, [u8(src.data), src.width, src.height, mask ? u8(mask.data) : null]);
+    if (bytes !== NO_WASM) {
+      const b = bytes as Uint8Array;
+      return {
+        picked: { width: src.width, height: src.height, data: new Uint8ClampedArray(b.subarray(0, n * 4)) },
+        rest: { width: src.width, height: src.height, data: new Uint8ClampedArray(b.subarray(n * 4)) },
+      };
+    }
+  }
+  return pickPixelsTs(src, mask);
+}
+
+/** pickPixels' TypeScript body. */
+export function pickPixelsTs(src: Raster, mask: Mask | null): { picked: Raster; rest: Raster } {
   const picked = newRaster(src.width, src.height);
   const rest = newRaster(src.width, src.height);
   for (let i = 0; i < src.width * src.height; i++) {
@@ -312,10 +372,7 @@ export interface Layer {
  */
 export function mergeLayers(lower: Layer, upper: Layer): { box: BBox; raster: Raster } {
   const laid = layGrid(gridOf(lower.box, lower.raster.width, lower.raster.height), unionBox(lower.box, upper.box));
-  const base = placeRaster(lower.raster, laid.w, laid.h, laid.ox, laid.oy, null);
-  if (lower.opacity < 1) {
-    for (let i = 3; i < base.data.length; i += 4) base.data[i] = Math.round(base.data[i] * lower.opacity);
-  }
+  const base = placeScaled(lower.raster, laid.w, laid.h, laid.ox, laid.oy, null, lower.opacity < 1 ? lower.opacity : 1);
   const od = { dx: laid.w / (laid.box.x1 - laid.box.x0), dy: laid.h / (laid.box.y1 - laid.box.y0) };
   const uw = Math.max(1, Math.round((upper.box.x1 - upper.box.x0) * od.dx));
   const uh = Math.max(1, Math.round((upper.box.y1 - upper.box.y0) * od.dy));
@@ -333,14 +390,17 @@ export function mergeLayers(lower: Layer, upper: Layer): { box: BBox; raster: Ra
 export function flattenLayers(canvas: Grid, layers: readonly Layer[]): Raster {
   const dst = solidRaster(canvas.w, canvas.h, { r: 255, g: 255, b: 255, a: 255 });
   const { dx, dy } = densities(canvas);
+  const stack: StackLayer[] = [];
   for (const l of layers) {
     const w = Math.max(1, Math.round((l.box.x1 - l.box.x0) * dx));
     const h = Math.max(1, Math.round((l.box.y1 - l.box.y0) * dy));
     const src = resampleRaster(l.raster, w, h, "automatic");
     const ox = Math.round((l.box.x0 - canvas.box.x0) * dx);
     const oy = Math.round((canvas.box.y1 - l.box.y1) * dy);
-    compositeRaster(dst, src, l.blend, l.opacity, ox, oy);
+    stack.push({ src, mode: l.blend, opacity: l.opacity, dx: ox, dy: oy });
   }
+  // the layers go to the module in one call (compositeStack); each lays over the last, bottom first
+  compositeStack(dst, stack);
   return dst;
 }
 

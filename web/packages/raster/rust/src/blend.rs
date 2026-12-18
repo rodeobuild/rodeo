@@ -74,7 +74,7 @@ pub fn mode_of(index: usize) -> Option<Mode> {
 }
 
 /// `byte`: clamp(Math.round(v), 0, 255), NaN as 0: what a Uint8ClampedArray store keeps.
-fn byte(v: f64) -> u8 {
+pub fn byte(v: f64) -> u8 {
     let c = js::min(255.0, js::max(0.0, js::round(v)));
     if c.is_nan() {
         0

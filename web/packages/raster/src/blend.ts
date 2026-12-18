@@ -7,6 +7,7 @@
 import { NO_WASM } from "@rodeo.build/format";
 import type { Raster } from "./types.ts";
 import { wasm } from "./wasm.ts";
+import { u8 } from "./adjust/color.ts";
 
 export type BlendMode =
   | "normal"
@@ -238,10 +239,16 @@ export function compositeRaster(dst: Raster, src: Raster, mode: BlendMode = "nor
 /** The mode indices the module knows (BLEND_MODES' order); dissolve is not among them. */
 const MODE_INDEX: ReadonlyMap<BlendMode, number> = new Map(BLEND_MODES.map((m, i) => [m.id, i]));
 
+/** A mode's index in BLEND_MODES for the module, or null for dissolve (which the TypeScript runs). */
+function modeIndex(mode: BlendMode): number | null {
+  if (mode === "dissolve") return null;
+  return MODE_INDEX.get(mode) ?? null;
+}
+
 /** compositeRaster in one call to the module: false when the TypeScript must run. */
 function compositeRouted(dst: Raster, src: Raster, mode: BlendMode, opacity: number, dx: number, dy: number, mask: Uint8ClampedArray | undefined): boolean {
-  const index = MODE_INDEX.get(mode);
-  if (mode === "dissolve" || index === undefined || !Number.isFinite(opacity) || !Number.isInteger(dx) || !Number.isInteger(dy)) return false;
+  const index = modeIndex(mode);
+  if (index === null || !Number.isFinite(opacity) || !Number.isInteger(dx) || !Number.isInteger(dy)) return false;
   if (dst.data.length !== dst.width * dst.height * 4 || src.data.length !== src.width * src.height * 4) return false;
   if (mask && mask.length !== src.width * src.height) return false;
   const out = wasm.call(601, [u8(dst.data), dst.width, dst.height, u8(src.data), src.width, src.height, index, opacity, dx, dy, mask ? u8(mask) : null]);
@@ -250,9 +257,52 @@ function compositeRouted(dst: Raster, src: Raster, mode: BlendMode, opacity: num
   return true;
 }
 
-/** A clamped array's bytes as a Uint8Array, the module's input. */
-function u8(a: Uint8ClampedArray): Uint8Array {
-  return new Uint8Array(a.buffer, a.byteOffset, a.length);
+/** One picture laid over a stack's base: what compositeRaster takes, for compositeStack. */
+export interface StackLayer {
+  readonly src: Raster;
+  readonly mode: BlendMode;
+  readonly opacity: number;
+  readonly dx: number;
+  readonly dy: number;
+}
+
+/**
+ * Each of `layers` laid over `dst` in turn (compositeRaster, bottom first). When every layer can be routed, the whole
+ * stack goes to the module in one call (rust/src/image_math.rs, op 602), with all the layers' bytes in one array;
+ * otherwise each layer is composited on its own, as compositeStackTs does.
+ */
+export function compositeStack(dst: Raster, layers: readonly StackLayer[]): void {
+  if (stackRouted(dst, layers)) return;
+  compositeStackTs(dst, layers);
+}
+
+/** compositeStack's TypeScript body: compositeRaster for each layer in turn. */
+export function compositeStackTs(dst: Raster, layers: readonly StackLayer[]): void {
+  for (const l of layers) compositeRasterTs(dst, l.src, l.mode, l.opacity, l.dx, l.dy);
+}
+
+function stackRouted(dst: Raster, layers: readonly StackLayer[]): boolean {
+  if (dst.data.length !== dst.width * dst.height * 4) return false;
+  let total = 0;
+  const meta = new Float64Array(layers.length * 6);
+  for (let k = 0; k < layers.length; k++) {
+    const l = layers[k];
+    const index = modeIndex(l.mode);
+    if (index === null || !Number.isFinite(l.opacity) || !Number.isInteger(l.dx) || !Number.isInteger(l.dy)) return false;
+    if (l.src.data.length !== l.src.width * l.src.height * 4) return false;
+    total += l.src.data.length;
+    meta.set([l.src.width, l.src.height, index, l.opacity, l.dx, l.dy], k * 6);
+  }
+  const bytes = new Uint8Array(total);
+  let at = 0;
+  for (const l of layers) {
+    bytes.set(u8(l.src.data), at);
+    at += l.src.data.length;
+  }
+  const out = wasm.call(602, [u8(dst.data), dst.width, dst.height, bytes, meta]);
+  if (out === NO_WASM) return false;
+  dst.data.set(out as Uint8Array);
+  return true;
 }
 
 /** compositeRaster's loop in TypeScript: blendPixel for each pixel of `src` that lands on `dst`. */
