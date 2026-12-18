@@ -14,7 +14,7 @@ import { isCompoundFile, readCompoundFile } from "@rodeo.build/codecs";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { ifcGlobalIdsTs, globalIdHexTs } from "./rvtGlobalIds.ts";
 import { findLevelFrames, findLevelFramesTs, placesOfTs, readLevelFrameTs } from "./rvtLevelFrames.ts";
-import { extrusionBoxesOf, extrusionBoxesOfTs, familyExtrusionBoxesTs, familyExtrusionsOfJson } from "./rvtFamilySolids.ts";
+import { extrusionBoxesOf, extrusionBoxesOfTs, familyExtrusionBoxesTs, familyExtrusionsOfJson, familyExtrusionsOfJsonTs } from "./rvtFamilySolids.ts";
 import { inflatePartitionTs } from "./rvtRecordGrids.ts";
 import { readWith, type RvtModule } from "./rvtModel.ts";
 import { wasm } from "./wasm.ts";
@@ -376,7 +376,7 @@ for (const path of samples.filter((p, i) => i % stride === 0 && /\.rfa$/i.test(p
   }
   if (bytes.length > largestFamily.bytes.length) largestFamily = { path, bytes };
   routed(`familyFile ${path}`, () => familyFile(rvtRs, bytes, readCompoundFile), () => familyFileTs(rvtRs, bytes, readCompoundFile));
-  probe(`rvtFamilyExtrusions ${path}`, () => familyExtrusionsOfJson(json), 43, [json]);
+  probe(`rvtFamilyExtrusions ${path}`, () => familyExtrusionsOfJsonTs(json), 43, [json]);
   const ids = new Set(familyExtrusionsOfJson(json).extrusions.map((e) => e.id));
   probe(`familyExtrusionBoxes ${path}`, () => familyExtrusionBoxesTs(bytes, readCompoundFile, ids), 44, [bytes, [...ids]]);
   const r = rng(bytes.length ^ 0x77);
@@ -406,7 +406,7 @@ function madeUpSaved(r: () => number): string {
   const r = rng(0xe57);
   for (let i = 0; i < rounds / 3; i++) {
     const json = madeUpSaved(r);
-    probe(`familyExtrusions made-up ${i}`, () => familyExtrusionsOfJson(json), 43, [json]);
+    probe(`familyExtrusions made-up ${i}`, () => familyExtrusionsOfJsonTs(json), 43, [json]);
   }
 }
 
@@ -554,7 +554,7 @@ if (largestFamily.bytes.length) {
   const t = clock(() => familyFileOf(classOf, bytes, readCompoundFile));
   console.log(`timing familyFile on ${path} (${bytes.length.toLocaleString("en")} bytes, census left out): module ${m.toFixed(1)} ms, TypeScript ${t.toFixed(1)} ms`);
   const me = clock(() => wasm.strict(43, [json]));
-  const te = clock(() => familyExtrusionsOfJson(json));
+  const te = clock(() => familyExtrusionsOfJsonTs(json));
   console.log(`timing rvtFamilyExtrusions on its census JSON (${json.length.toLocaleString("en")} characters): module ${me.toFixed(1)} ms, TypeScript ${te.toFixed(1)} ms`);
   const mb = clock(() => wasm.strict(44, [bytes, [...ids]]));
   const tb = clock(() => familyExtrusionBoxesTs(bytes, readCompoundFile, ids));

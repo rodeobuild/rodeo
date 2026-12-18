@@ -98,6 +98,12 @@ export function rvtFamilyExtrusions(rvt: SavedParametersReader, bytes: Uint8Arra
 
 /** rvtFamilyExtrusions' reading of rvt-rs's JSON, in TypeScript (the module's fallback, and what it is checked against). */
 export function familyExtrusionsOfJson(json: string): FamilyExtrusions {
+  const f = wasm.call(43, [json]);
+  return f === NO_WASM ? familyExtrusionsOfJsonTs(json) : (f as FamilyExtrusions);
+}
+
+/** familyExtrusionsOfJson in TypeScript (the reference the module is checked against). */
+export function familyExtrusionsOfJsonTs(json: string): FamilyExtrusions {
   const out = JSON.parse(json) as { elements?: Record<string, SavedParameter[]> };
   const result: FamilyExtrusions = { extrusions: [], classed: 0, missingOffset: 0, outOfOrder: 0, loopsNotRead: 0 };
   for (const [key, params] of Object.entries(out.elements ?? {})) {
