@@ -5,12 +5,12 @@
 // from each new and full moon so the lag to the springs (the tide's age) can be read off.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, moonPhase, phaseEvents } from "../astro.ts";
+import { apsides, moonPhase, phaseEvents } from "@rodeo.build/astro/astro";
 import { circle, fill, line, polygon, polyline, pt, text, textWidth, type Item, type Pen } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type FieldDef, type StudyKind, type Values } from "../kind.ts";
 import { axes, clock, dateLabel, dateShort, finish, heavier, instant, localParts, moonDisc, placeLabel, plot, zoneLabel, type Plot, type Tick } from "../kit.ts";
-import { defaultMeanLevel, tideHeight, tideLevels, tideTurns, type TideModel, type TideTurn } from "../tide.ts";
+import { defaultMeanLevel, tideHeight, tideLevels, tideTurns, type TideModel, type TideTurn } from "@rodeo.build/astro/tide";
 
 const DAY_MS = 86_400_000;
 /** Points in one run of the curve. 148, so a run's fill (its points and two bottom corners) stays within 150. */

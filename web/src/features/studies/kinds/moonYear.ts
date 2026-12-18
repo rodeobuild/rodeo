@@ -5,7 +5,7 @@
 // the base of the upper chart, and the marked date is a line through both.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, daysInMonth, moonPassage, moonPosition, phaseEvents, sunDay } from "../astro.ts";
+import { apsides, daysInMonth, moonPassage, moonPosition, phaseEvents, sunDay } from "@rodeo.build/astro/astro";
 import { circle, fill, line, pen, polygon, polyline, pt, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";

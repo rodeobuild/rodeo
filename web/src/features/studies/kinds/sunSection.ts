@@ -5,7 +5,7 @@
 // an overhang shades the window. The sun's angle in the section is its profile angle.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { seasons, sunSky, type SkyPlace } from "../astro.ts";
+import { seasons, sunSky, type SkyPlace } from "@rodeo.build/astro/astro";
 import { arc, circle, fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Box, type Item, bounds } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";

@@ -1,5 +1,5 @@
 // Checks the model tide (tide.ts) under Node. Run from web/:
-//   npx tsx src/features/studies/tide.check.ts
+//   npx tsx packages/astro/src/tide.check.ts
 // Over two months at a place the tide turns about every 6 hours 12 minutes, its biggest ranges are
 // about the spring range and come the tide's age after new and full moon, its smallest about the
 // neap range after the quarters, perigee springs are bigger than apogee springs, a diurnal

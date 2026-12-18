@@ -6,7 +6,7 @@
 // still while its parts move. It is pure; animateWindow.ts plays and exports what it gives.
 
 import type { RecordValue } from "@rodeo.build/vwx";
-import { sunDay } from "./astro.ts";
+import { sunDay } from "@rodeo.build/astro/astro";
 import { bounds, type Box, type Item } from "./draw.ts";
 import { renderStudy, valuesProblem, type StudyEnv } from "./engine.ts";
 import { allFields, isoDate, parseDate, parseTime, valuesOf, type DateParts, type StudyKind, type Sweep, type Values } from "./kind.ts";

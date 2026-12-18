@@ -4,7 +4,7 @@
 // a June full moon, and climb high on the December full moon against the June one. Every drawn track
 // point must lie in the dome, and the text must not overlap in the scientific look.
 
-import { utc } from "../astro.ts";
+import { utc } from "@rodeo.build/astro/astro";
 import { bounds, sound, type Item } from "../draw.ts";
 import { renderStudy } from "../engine.ts";
 import { PALETTES } from "../style.ts";

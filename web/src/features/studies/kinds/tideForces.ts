@@ -4,13 +4,13 @@
 // right angles make neaps. The other view sets springs and neaps side by side at the mean pulls.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, moonPhase, phaseEvents } from "../astro.ts";
+import { apsides, moonPhase, phaseEvents } from "@rodeo.build/astro/astro";
 import { arc, arcPoints, bounds, circle, fill, pen, polar, polygon, pt, text, textWidth, type Box, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { lunarMonthSweep, type BuildContext, type StudyKind, type Values } from "../kind.ts";
 import { arrow, clock, dateLabel, deg, finish, instant, localParts, sunDisc } from "../kit.ts";
 import { mix, type Style } from "../style.ts";
-import { tidalPull } from "../tide.ts";
+import { tidalPull } from "@rodeo.build/astro/tide";
 
 const RAD = Math.PI / 180;
 const DAY = 86_400_000;

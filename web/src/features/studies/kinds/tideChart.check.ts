@@ -8,8 +8,8 @@ import { renderStudy, studyKinds } from "../engine.ts";
 import { bounds, sound, type Item } from "../draw.ts";
 import { PALETTES, styleOf, type Look } from "../style.ts";
 import { valuesOf } from "../kind.ts";
-import { phaseEvents, utc } from "../astro.ts";
-import { defaultMeanLevel } from "../tide.ts";
+import { phaseEvents, utc } from "@rodeo.build/astro/astro";
+import { defaultMeanLevel } from "@rodeo.build/astro/tide";
 import { PLOT_RATIO, modelOf, springsAndNeaps, spanTurns, tideChart, sampleMinutes, curveSamples, curveRuns, heightRange } from "./tideChart.ts";
 import { plot } from "../kit.ts";
 

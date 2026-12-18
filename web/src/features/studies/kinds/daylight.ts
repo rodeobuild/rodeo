@@ -6,7 +6,7 @@
 // its two change days; the marked date and the year's longest and shortest days are noted.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dayOfYear, daysInMonth, seasons, sunDay, type SunDay } from "../astro.ts";
+import { dayOfYear, daysInMonth, seasons, sunDay, type SunDay } from "@rodeo.build/astro/astro";
 import { circle, fill, line, pen, polar, polygon, polyline, pt, rect, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type PlaceValues, type StudyKind, type Values } from "../kind.ts";

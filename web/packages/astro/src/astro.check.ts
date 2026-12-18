@@ -1,5 +1,5 @@
 // Checks astro.ts under Node. Run from web/:
-//   npx tsx src/features/studies/astro.check.ts
+//   npx tsx packages/astro/src/astro.check.ts
 // The sun's and the moon's places against worked examples in Meeus' Astronomical Algorithms, the
 // instants of phases against published almanac times (US Naval Observatory, NAOJ), an apogee, the
 // seasons, and that risings, settings and the sky's angles hang together. Nothing is drawn.

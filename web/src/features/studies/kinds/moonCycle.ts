@@ -4,7 +4,7 @@
 // and the chosen date's place marked on the orbit.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { moonPhase, phaseEvents, phaseName, SYNODIC_DAYS, type MoonPhase, type PhaseName } from "../astro.ts";
+import { moonPhase, phaseEvents, phaseName, SYNODIC_DAYS, type MoonPhase, type PhaseName } from "@rodeo.build/astro/astro";
 import { arcPoints, circle, fill, line, pen, polar, polygon, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { lunarMonthSweep, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
