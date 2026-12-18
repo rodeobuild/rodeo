@@ -3,6 +3,9 @@
 // left of the way it is drawn to the right, each a colour and a thickness; a layer's top may stop
 // short of the wall's top and its bottom start above the wall's bottom (or past them, when negative).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 export interface PlainWallLayer {
   /** #rrggbb: what its solid is shaded with; its band in plan is filled a paler tint of it */
   readonly color: string;
@@ -52,8 +55,13 @@ export function plainWallSize(id: string): { thickness: number; height: number; 
   return thickness > 0 && height > 0 ? { thickness, height, layers } : null;
 }
 
-/** A colour mixed `share` of the way to white, as #rrggbb: a layer's fill in plan. */
+/** A colour mixed `share` of the way to white, as #rrggbb: a layer's fill in plan. Runs in Rust (wall_layers.rs, op 1385) once the module is in use. */
 export function paler(color: string, share = 0.55): string {
+  const out = wasm.call(1385, [color, share]);
+  return out === NO_WASM ? palerTs(color, share) : (out as string);
+}
+
+export function palerTs(color: string, share = 0.55): string {
   const v = parseInt(color.slice(1, 7), 16);
   const mix = (c: number): string => Math.round(c + (255 - c) * share).toString(16).padStart(2, "0");
   return `#${mix((v >> 16) & 255)}${mix((v >> 8) & 255)}${mix(v & 255)}`;
