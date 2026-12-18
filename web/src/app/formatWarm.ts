@@ -76,6 +76,9 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   // the FBX reader's module and its warm-up (index.ts: parseFbx, the editor's read, and operation 2 on a made-up mesh), so
   // an FBX read after the file is chosen runs compiled code (before, the module was only fetched and compiled ahead)
   fbx: () => import("@rodeo.build/fbx"),
+  // the Allplan reader's module and its warm-up (index.ts: parseAllplan on warm.ts's made-up drawing), so a small .ndw read
+  // after the file is chosen doesn't pay the first call's compile (cold, under about 10 prisms, the module lost about 1 ms)
+  allplan: () => import("@rodeo.build/allplan"),
 };
 
 /**
@@ -139,6 +142,7 @@ const BY_EXTENSION: Record<string, string> = {
   sh3d: "sh3d",
   obj: "obj",
   fbx: "fbx",
+  ndw: "allplan",
   stl: "stl",
   "3ds": "3ds",
   dae: "collada",
