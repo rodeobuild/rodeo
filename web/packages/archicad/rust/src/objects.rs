@@ -4,7 +4,7 @@
 //! (`Objects::from_value`), the classes it needs only.
 
 use crate::pln::{
-    allocation, allocation_head, allocation_into, expand_group, is_allocation, is_group, is_rof, next_block, qlz_header, qlz_into, window,
+    allocation, allocation_head, allocation_into, allocation_size, expand_group, is_allocation, is_group, is_rof, next_block, qlz_header, qlz_into, window,
     Block, FIRST, SYSTEM_TAG,
 };
 use rodeo_format::js;
@@ -390,15 +390,26 @@ struct Mark {
 
 const CHUNK: usize = 1 << 20;
 
+/// The largest payload a chunk is sized for (the expansion limit of pln.rs's grow_zeros).
+const MAX_PAYLOAD: usize = 256 << 20;
+
 impl Gathered {
     pub fn new() -> Gathered {
         Gathered { classes: Vec::new(), index: BTreeMap::new(), chunks: Vec::new() }
     }
 
-    /// The chunk the next payload is written into (a new one once the last is full).
-    fn open_chunk(&mut self) -> usize {
-        if self.chunks.last().map_or(true, |c| c.len() >= CHUNK) {
-            self.chunks.push(Vec::with_capacity(CHUNK));
+    /// The chunk the next payload of `need` bytes is written into: the last one while it has room for the payload, else a new one
+    /// sized for it (at least CHUNK). The payload is then written without the chunk growing, so no chunk holds more than it
+    /// was sized for: a chunk that grew past CHUNK doubled, and most chunks of a file held twice their bytes.
+    fn open_chunk(&mut self, need: usize) -> usize {
+        // a payload past the expansion limit is refused by its own decode (grow_zeros), so it is not reserved here
+        let sized = need <= MAX_PAYLOAD;
+        let fits = sized && self.chunks.last().map_or(false, |c| c.capacity() - c.len() >= need);
+        if !fits {
+            if let Some(last) = self.chunks.last_mut() {
+                last.shrink_to_fit();
+            }
+            self.chunks.push(Vec::with_capacity(if sized { need.max(CHUNK) } else { CHUNK }));
         }
         self.chunks.len() - 1
     }
@@ -672,7 +683,10 @@ fn take(b: &[u8], at: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Resu
         }
     }
     // the payload is written into the gathered chunks where it goes (nothing is written when its layout isn't known)
-    let chunk = into.open_chunk();
+    let Some(need) = allocation_size(b, at) else {
+        return Ok(());
+    };
+    let chunk = into.open_chunk(need);
     let start = into.chunks[chunk].len();
     if allocation_into(b, at, &mut into.chunks[chunk])?.is_none() {
         return Ok(());
