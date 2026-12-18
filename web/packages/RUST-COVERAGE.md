@@ -621,6 +621,10 @@ each, the builds take the Doc's resource maps (resources_in) rather than reading
 keptFromWalk slices meshes only for what it keeps. Three full vwxModel3dRoute runs (VWX_FIRSTS=5, load 8.8 to 12.7)
 pass, 15 of 24 routed: Ladybug without a mirror first call 19.0 / 19.4 / 17.9 against 27.4 / 29.5 / 27.5, warm 15.5 /
 19.2 / 17.6 against 21.1 / 24.6 / 21.7; with its mirror open 12.4 / 11.5 / 12.1 against 26.1 / 23.6 / 23.3.
+Op 708 finds each record's holder as it cuts it (records.rs's Parents, the stack tree_parents walks, fed a record at
+a time), with no arrays of every record's owner halves and type to write and read again: Ladybug's op 708 2.8 → 1.9 ms
+(best of 15, three fresh processes each). The sets that copy its 51 MB in stay at about 1.2 ms, about 42 GB/s, the
+memory's own speed: only not copying would shorten them.
 
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj

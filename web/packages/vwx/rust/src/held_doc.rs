@@ -375,16 +375,12 @@ fn ranges_by_plan(plan: &[u64], lengths: &[u64], arena: &[u8]) -> Result<(Vec<Pi
     }
     let total: u64 = plan.chunks(3).map(|t| t[0]).sum();
     let mut out = Vec::with_capacity(total as usize);
-    let mut lo = Vec::with_capacity(total as usize);
-    let mut hi = Vec::with_capacity(total as usize);
-    let mut kind = Vec::with_capacity(total as usize);
+    let mut parents = crate::records::Parents::with_capacity(total as usize);
     let mut types = Vec::with_capacity(total as usize);
-    // as Held::shape reads them
+    // as Held::shape reads them, the holders found as the records come (records.rs's Parents)
     let mut head = |d: &[u8]| {
-        lo.push(u32_at_or_0(d, OWNER_LO_AT));
-        hi.push(u32_at_or_0(d, OWNER_HI_AT));
         let t = d.get(TYPE_AT).copied().unwrap_or(0);
-        kind.push(t as u32);
+        parents.push(u32_at_or_0(d, OWNER_LO_AT), u32_at_or_0(d, OWNER_HI_AT), t as u32);
         types.push(t);
     };
     let mut at = 0usize;
@@ -426,8 +422,7 @@ fn ranges_by_plan(plan: &[u64], lengths: &[u64], arena: &[u8]) -> Result<(Vec<Pi
     if at != arena.len() || next.next().is_some() {
         return Err(to_typescript("the plan's runs do not fill the records' bytes"));
     }
-    let parents = tree_parents(&lo, &hi, &kind);
-    Ok((out, (parents, types)))
+    Ok((out, (parents.done(), types)))
 }
 
 /// An argument of a held operation by value (the input's items, taken in place: a missing one reads as undefined).

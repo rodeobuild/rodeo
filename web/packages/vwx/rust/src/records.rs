@@ -35,12 +35,31 @@ pub fn record_sizes(raw: &[u8]) -> Result<Vec<f64>, String> {
 /// buildTree's parents: for each record (its owner's two 32-bit halves `lo` and `hi`, and its type `kind`), the index of
 /// the record that holds it, or -1 for a top-level one. The stack of open lists is walked as buildTree walks it.
 pub fn tree_parents(lo: &[u32], hi: &[u32], kind: &[u32]) -> Vec<i32> {
-    let n = lo.len();
-    let mut parents = vec![-1i32; n];
+    let mut p = Parents::with_capacity(lo.len());
+    for i in 0..lo.len() {
+        p.push(lo[i], hi[i], kind[i]);
+    }
+    p.done()
+}
+
+/// tree_parents a record at a time, in record order (held_doc.rs's ranges_by_plan feeds it as it cuts the records, so
+/// no array of every record's owner and type is made and read again).
+pub struct Parents {
+    parents: Vec<i32>,
     // each open list: its owner's halves, and the index of the record holding it (-1 for none)
-    let mut stack: Vec<(u32, u32, i64)> = Vec::new();
-    for i in 0..n {
-        let (l, h) = (lo[i], hi[i]);
+    stack: Vec<(u32, u32, i64)>,
+}
+
+impl Parents {
+    pub fn with_capacity(n: usize) -> Self {
+        Parents { parents: Vec::with_capacity(n), stack: Vec::new() }
+    }
+
+    /// The next record: its owner's halves and its type.
+    #[inline]
+    pub fn push(&mut self, l: u32, h: u32, kind: u32) {
+        let i = self.parents.len();
+        let stack = &mut self.stack;
         let same_as_top = matches!(stack.last(), Some(&(sl, sh, _)) if sl == l && sh == h);
         if !same_as_top {
             match stack.iter().rposition(|&(sl, sh, _)| sl == l && sh == h) {
@@ -49,12 +68,15 @@ pub fn tree_parents(lo: &[u32], hi: &[u32], kind: &[u32]) -> Vec<i32> {
             }
         }
         let parent = stack.last().map_or(-1, |t| t.2);
-        parents[i] = parent as i32;
-        if kind[i] == 0 {
+        self.parents.push(parent as i32);
+        if kind == 0 {
             stack.pop();
         }
     }
-    parents
+
+    pub fn done(self) -> Vec<i32> {
+        self.parents
+    }
 }
 
 /// joinRecords: each record's first eight bytes set to its own length (u64le), the records joined in order. A record
