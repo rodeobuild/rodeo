@@ -198,7 +198,13 @@ pub fn by_class_groups(flags: f64) -> Value {
         ("fill", (1 << 6) | (1 << 7)),
         ("opacity", 1 << 9),
     ];
-    Value::Arr(groups.iter().filter(|(_, bits)| (f & *bits) == *bits).map(|(g, _)| Value::Str(g.to_string())).collect())
+    let mut out = Vec::with_capacity(groups.len());
+    for (g, bits) in groups {
+        if (f & bits) == bits {
+            out.push(Value::Str(g.to_string()));
+        }
+    }
+    Value::Arr(out)
 }
 
 /// planLinesBox: the box round a mesh's plan lines (four numbers a line) where they lie, placed by planPlace when there is one.

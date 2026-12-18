@@ -27,24 +27,32 @@ use std::cell::RefCell;
 
 thread_local! {
     /// draws_plan's answers for the walk under way, one byte a record (model_plan.rs's mesh_shows_in_plan_drawn), made
-    /// at the walk's first mesh: Some while `walking` walks a layer, None otherwise (nothing kept)
-    static DRAWN: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
+    /// at the walk's first mesh, with the tree they are of: Some while `walking` walks, None otherwise (nothing kept)
+    static DRAWN: RefCell<Option<(usize, Vec<u8>)>> = const { RefCell::new(None) };
 }
 
-/// `f`, a walk of a layer's objects, with draws_plan's answers kept for it (and the walk it is inside of kept apart).
+/// `f`, a walk of layers' objects, with draws_plan's answers kept for it. Inside a walk already (every layer of one
+/// index build), it keeps that walk's answers: they are a record's, whichever layer asks; mesh_shows_in_plan starts
+/// them afresh for another tree.
 pub(crate) fn walking<T>(f: impl FnOnce() -> T) -> T {
-    let outer = DRAWN.with(|d| d.borrow_mut().replace(Vec::new()));
+    if DRAWN.with(|d| d.borrow().is_some()) {
+        return f();
+    }
+    DRAWN.with(|d| *d.borrow_mut() = Some((0, Vec::new())));
     let out = f();
-    DRAWN.with(|d| *d.borrow_mut() = outer);
+    DRAWN.with(|d| *d.borrow_mut() = None);
     out
 }
 
 /// mesh_shows_in_plan for mesh `c`, with draws_plan's answers kept for the walk under way, if any.
 pub(crate) fn mesh_shows_in_plan(t: &Tree, c: usize) -> R<bool> {
     DRAWN.with(|d| match &mut *d.borrow_mut() {
-        Some(drawn) => {
-            if drawn.is_empty() {
+        Some((of, drawn)) => {
+            let this = t as *const Tree as usize;
+            if drawn.is_empty() || *of != this || drawn.len() != t.data.len() {
+                drawn.clear();
                 drawn.resize(t.data.len(), 0);
+                *of = this;
             }
             P::mesh_shows_in_plan_drawn(t, c, drawn)
         }
@@ -205,26 +213,26 @@ pub fn info_of(doc: &Doc<'_, '_>, c: usize, id: &str, layer_id: &str, parent_id:
     if name_idx != 0 {
         if let Some(n) = doc.name_of.get(&name_idx) {
             if !n.is_empty() {
-                o.put("name", n.clone());
+                o = o.add("name", n.clone());
             }
         }
     }
-    o.put("shape", shape);
-    o.put("attrs", match doc.attrs_of(c)? {
+    o = o.add("shape", shape);
+    o = o.add("attrs", match doc.attrs_of(c)? {
         Some(p) => p.to_value(),
         None => Value::Null,
     });
     if d.len() >= ATTR_END {
-        o.put("byClass", by_class_groups(dview::u16(d, BY_CLASS)? as f64));
+        o = o.add("byClass", by_class_groups(dview::u16(d, BY_CLASS)? as f64));
     }
     if ty == SYMBOL {
-        o.put("symbol", dview::u16(d, SYMBOL_AT)? as f64);
+        o = o.add("symbol", dview::u16(d, SYMBOL_AT)? as f64);
     }
     if ty == SYMBOL || ty == PLUGIN {
-        o.put("insertion", T::insertion_of(d, m)?.to_value());
+        o = o.add("insertion", T::insertion_of(d, m)?.to_value());
     }
     if ty == SYMBOL || ty == PLUGIN {
-        o.put("turned", T::turn_of(d)?);
+        o = o.add("turned", T::turn_of(d)?);
     }
     if ty == WORKSHEET_IMAGE {
         for (k, v) in S::worksheet_of(d)?.0 {
@@ -232,7 +240,7 @@ pub fn info_of(doc: &Doc<'_, '_>, c: usize, id: &str, layer_id: &str, parent_id:
         }
     }
     if P::in_solid(t, c) || ty == POLY3D || ty == LOCUS3D {
-        o.put("wireframe", true);
+        o = o.add("wireframe", true);
     }
     if MOVABLE_3D.contains(&ty) {
         for (k, v) in P::placed_bounds(d, ty, m)?.0 {
@@ -260,11 +268,11 @@ pub fn info_of(doc: &Doc<'_, '_>, c: usize, id: &str, layer_id: &str, parent_id:
     if !matches!(marks, Value::Null) {
         // a mirroring placement (a flipped symbol) turns slashes the other way
         let v = if m.a * m.d - m.b * m.c < 0.0 { mirror_markers(&marks) } else { marks };
-        o.put("markers", v);
+        o = o.add("markers", v);
     }
     let shadow = drop_shadow_from(t.children(c).iter().map(|&k| (t.ty(k) as f64, t.data[k], t.has_next(k))))?;
     if !matches!(shadow, Value::Null) {
-        o.put("shadow", shadow);
+        o = o.add("shadow", shadow);
     }
     Ok(o)
 }
@@ -1196,7 +1204,7 @@ pub(crate) fn index_of(doc: &Doc<'_, '_>, units: Option<&str>) -> Rc<Vec<R<Vec<V
     let built = match patched {
         Some(b) => b,
         None => {
-            let (lists, layers): (Vec<_>, Vec<_>) = doc.layer_recs.iter().map(|&l| objects_of_layer(doc, l, units)).unzip();
+            let (lists, layers): (Vec<_>, Vec<_>) = walking(|| doc.layer_recs.iter().map(|&l| objects_of_layer(doc, l, units)).unzip());
             Built { units: units.map(str::to_string), lists: Rc::new(lists), layers, patched: false }
         }
     };
