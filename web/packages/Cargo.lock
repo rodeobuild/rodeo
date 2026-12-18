@@ -262,6 +262,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-geom"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-gltf"
 version = "0.1.0"
 dependencies = [

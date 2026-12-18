@@ -1,0 +1,20 @@
+[package]
+name = "rodeo-geom"
+version = "0.1.0"
+description = "@rodeo.build/geom in Rust: the section cuts of meshes, the polyline and ring maths, and the cutting, trimming and joining of shapes paths, built to WebAssembly as geom.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); a crate using this one as a library takes
+# rodeo-geom = { path = "../../geom/rust", default-features = false }
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
