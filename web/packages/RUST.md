@@ -601,6 +601,27 @@ when its fix lands.
 - Not a speed point but a known gap: vwx plainFacesOk (op 1281) reads a sparse array's holes as numbers, so it answers
   true where the TypeScript answers false. The editor passes dense faces; hand sparse arrays over if that ever changes.
 
+- raster scalar colour helpers (ops 901 to 906: rgbToHsl, hslToRgb, rangeWeights, chromaOf, smoothstep, noiseAt)
+  0.86 against 0.02 µs a call: any per-pixel caller that still calls them from TypeScript pays that for every pixel,
+  so the adjustments are being moved into whole-picture ops (raster part 5). raster at 2048² polygonMask (200 points)
+  33.6 against 32.0 ms, brushDab 13.4 against 11.9, sampled colorRange 141 against 116, the lasso's gradientOf 128
+  against 106: copies in and out dominate.
+- vwx part 8 small calls, per call: countOf 1.10 against 0.30 µs, cloudToMeshFile (40 points) 12.2 against 1.9,
+  sheetEntriesFilled 0.45 against 0.04, moduleReadsNodes 0.40 against 0.01, growBoxFaces 2.5 against 1.7; whole
+  calls: flatParts (20 parts) 1.56 against 0.88 ms, sourceDataProblems (400 polygons) 2.21 against 1.57 ms;
+  fileWords copies the whole file in to read a few bytes (0.90 against 0.34 µs on 4 KB).
+- astro per-instant calls: sunPosition 0.86 against 0.09 µs, rev 0.25 against 0.007; the scans (a year of
+  phaseEvents or sunPassage, a month of tideTurns) are level. The studies' kinds loop over instants: a batch op over
+  an array of instants would fix them.
+- geom stitched now turns its triangles outward in the same call (191 against 402 ms at 100k triangles); outward and
+  withoutSpareCorners clone their lists each pass and search with contains, which is most of solidEdges' module time;
+  the face maths (tangentFaces, shellCopies, taperedFace) re-weld the mesh on every call and look planes up linearly.
+  geom's outward duplicates vwx csg's, and geom's solidEdges is the TypeScript's algorithm, not wall_cut3d.rs's
+  (fixed 0.01 weld, split_t, join_straight): merge each pair once parity is done.
+- Route-check timing gates that failed under load (other builds running), to rerun alone: vwxWarmRoute nodeAt,
+  first call after an edit 4.93 against 4.86 ms and 2.26 against 1.40; vwxMarionetteRoute networks, cold first call
+  15.1 against 8.5 ms. Every value matched.
+
 Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
 offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
 2,435 against 409 ms, hue/saturation 1,230 against 346, black and white 1,186 against 398, photo filter 271 against 36,
@@ -608,7 +629,13 @@ gradient map 189 against 38, colour balance 202 against 74, equalize 215 against
 inpaint (200² hole) 567 against 226, convolve3x3 400 against 213, expand 4 290 against 204, resample to 1024 bicubic
 107 against 56; dwg r2007HeaderMeeting, 2,000 calls 216 against 71 ms; dwg dwgCrc16 (op 100), 1 MB 26.5 against 2.8 ms; emf nonzeroRegion (op 4), 400
 figures 15.4 against 13.7 ms; vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms; ifc ifcGuidWith (op 101),
-200,000 calls 291 against 94 ms; mcad catiaDescriptors (op 4), 200 calls on 20 KB 11.6 against 7.1 ms.
+200,000 calls 291 against 94 ms; mcad catiaDescriptors (op 4), 200 calls on 20 KB 11.6 against 7.1 ms. geom at 100k
+triangles solidEdges 13,471 against 3,183 ms, tangentFaces 9,818 against 3,041, shellCopies 9,883 against 3,140,
+taperedFace 9,804 against 3,238, outward 212 against 55, stitched 432 against 157 (before outward joined it), loftFaces
+17.8 against 10.3; capTriangles (1,000-point star) 18.2 against 1.6; edgeCuts (fillet, 12 edges) 39.2 against 9.5;
+loftRings 1.61 against 0.74. raster at 2048² quickDab 109 against 37, solidFill multiply 359 against 70, objectMask
+762 against 452, boxBlur 215 against 108, anti-aliased ellipse 99 against 67, trimRect 64 against 41. vwx facesOf
+(2,000 triangles) 3.49 against 1.34 ms.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
