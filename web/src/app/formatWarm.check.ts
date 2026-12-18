@@ -266,7 +266,7 @@ for (const [name, slot, ops] of slots) {
 
 {
   // 200 rows of four cells: far below the cold gates (10,000 rows to parse and write, 800 to read a file, 7,500 to
-  // format, 8,000 to write DIF and SYLK), above formattedRows' warm floor (16 cells)
+  // format, 8,000 to write DIF and SYLK), so the module is not used while cold
   const rows = Array.from({ length: 200 }, (_, i) => [String(i), `item ${i}`, i % 3 ? "1.5" : "", `"q";${i}`]);
   const text = delimitedTextTs(rows, "comma");
   const bytes = new TextEncoder().encode(text);
@@ -286,7 +286,21 @@ for (const [name, slot, ops] of slots) {
     check(n0 === 0 && differ(cold, ts) === "", `worksheet: ${name} of 200 rows in the TypeScript while the module is cold`);
   }
   worksheetWasm.markWarm(module);
-  for (const [name, op, f, ts] of cases) {
+  // once warm, each op's floor is the one index.ts gives a warm module (delimitedText 24,000 cells, difText and sylkText
+  // 300 rows, the others below 200 rows): so the same comparison on 6,000 rows of four cells, which clears every floor
+  const big = Array.from({ length: 6000 }, (_, i) => [String(i), `item ${i}`, i % 3 ? "1.5" : "", `"q";${i}`]);
+  const bigText = delimitedTextTs(big, "comma");
+  const bigBytes = new TextEncoder().encode(bigText);
+  const bigGrid = { name: "g", colWidths: [], rowHeights: [], cells: big.flatMap((row, i) => row.map((t, j) => ({ row: i, col: j, rowSpan: 1, colSpan: 1, text: t, align: "center", bold: j === 0 }))) } as never;
+  const warmCases: [string, number, () => unknown, unknown][] = [
+    ["parseDelimited", 20, () => parseDelimited(bigText, ","), parseDelimitedTs(bigText, ",")],
+    ["delimitedText", 21, () => delimitedText(big, "comma"), bigText],
+    ["readWorksheetFile", 22, () => readWorksheetFile("t.csv", bigBytes), readWorksheetFileTs("t.csv", bigBytes)],
+    ["formattedRows", 23, () => formattedRows(big, bigGrid), formattedRowsTs(big, bigGrid)],
+    ["difText", 18, () => difText(big, "t"), difTextTs(big, "t")],
+    ["sylkText", 19, () => sylkText(big), sylkTextTs(big)],
+  ];
+  for (const [name, op, f, ts] of warmCases) {
     const [warm, n1] = callsOf(worksheetWasm, op, f);
     check(n1 === 1 && differ(warm, ts) === "", `worksheet: ${name} in the module once warm, the same answer`);
   }
