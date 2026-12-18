@@ -146,17 +146,18 @@ impl Sinks {
 
     /// The answer, as archicadDrafting returns it: the views that have items, each with its items, and the plan's drawing (each
     /// item with its storey), with the cameras, the textures, `textured` and the materials (their textures set).
-    fn answer(&self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value) -> Value {
+    fn answer(self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value) -> Value {
+        // the answer takes each record's fields (the sinks are spent here, so the drafting is not held twice)
         let views = self
             .views
-            .iter()
+            .into_iter()
             .filter(|v| !v.items.is_empty())
             .map(|v| {
-                let items = v.items.iter().map(|p| item_value(p, None)).collect();
-                Value::Obj(Obj::new().set("name", Value::Str(v.name.clone())).set("sheet", Value::Bool(v.sheet)).set("items", Value::Arr(items)).0)
+                let items = v.items.into_iter().map(|p| item_value(p, None)).collect();
+                Value::Obj(Obj::new().set("name", Value::Str(v.name)).set("sheet", Value::Bool(v.sheet)).set("items", Value::Arr(items)).0)
             })
             .collect();
-        let drawing = self.drawing.iter().map(|(storey, p)| item_value(p, Some(storey))).collect();
+        let drawing = self.drawing.into_iter().map(|(storey, p)| item_value(p, Some(storey))).collect();
         let drafting = Obj::new().set("views", Value::Arr(views)).set("drawing", Value::Arr(drawing)).set("cameras", cameras).set("textures", Value::Arr(textures)).set("textured", Value::Bool(textured)).set("materials", materials);
         Value::Obj(drafting.0)
     }
@@ -207,24 +208,35 @@ fn sort_by_order(items: &mut Vec<Put>) {
 
 /// A put as the drawing item the TypeScript's draw (or a view's sink) keeps: `storey` first on a plan, then category, shape,
 /// attrs, and gradient, lineType and symbol only where they are set; the drawing order is added for the check to compare.
-fn item_value(p: &Put, storey: Option<&Value>) -> Value {
-    let r = &p.record;
+fn item_value(p: Put, storey: Option<Value>) -> Value {
+    let mut r = p.record;
+    let (gradient, line, symbol) = (truthy(r.get("gradient")), truthy(r.get("line")), truthy(r.get("symbol")));
     let mut o = Obj::new();
     if let Some(s) = storey {
-        o = o.set("storey", s.clone());
+        o = o.set("storey", s);
     }
-    o = o.set("category", r.get("category").clone()).set("shape", r.get("shape").clone()).set("attrs", r.get("attrs").clone());
-    if truthy(r.get("gradient")) {
-        o = o.set("gradient", r.get("gradient").clone());
+    o = o.set("category", take_field(&mut r, "category")).set("shape", take_field(&mut r, "shape")).set("attrs", take_field(&mut r, "attrs"));
+    if gradient {
+        o = o.set("gradient", take_field(&mut r, "gradient"));
     }
-    if truthy(r.get("line")) {
-        o = o.set("lineType", r.get("line").clone());
+    if line {
+        o = o.set("lineType", take_field(&mut r, "line"));
     }
-    if truthy(r.get("symbol")) {
+    if symbol {
         o = o.set("symbol", Value::Bool(true));
     }
-    o = o.set("order", p.order.clone());
+    o = o.set("order", p.order);
     Value::Obj(o.0)
+}
+
+/// Moves the field `key` out of a record, leaving Undefined there (what `r.get(key).clone()` gives, without the copy).
+fn take_field(r: &mut Value, key: &str) -> Value {
+    if let Value::Obj(kv) = r {
+        if let Some((_, v)) = kv.iter_mut().find(|(k, _)| k.as_str() == key) {
+            return v.take();
+        }
+    }
+    Value::Undefined
 }
 
 /// `[order, sequence]` of a drafting element, or null where the TypeScript's orderOf gives null.
