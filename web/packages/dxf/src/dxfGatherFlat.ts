@@ -15,7 +15,7 @@
 // first, then the writes in the same order, so the string table is the same as before); the points and vertices go into
 // growing Float64Arrays rather than JavaScript arrays of numbers, which are copied out once at the end.
 
-import type { ObjectInfo } from "@rodeo.build/vwx/types";
+import type { ObjectInfo, ResourceInfo } from "@rodeo.build/vwx/types";
 import type { DxfGather } from "./dxfGather.ts";
 
 /** Floats a row takes. */
@@ -476,16 +476,40 @@ export function flatBlock(list: ObjectInfo[]): FlatBlock {
   return b.finish();
 }
 
+/** A resource as the writer reads it (write_gather.rs): its index, name, hatch and gradient. */
+type WireResource = Pick<ResourceInfo, "index" | "name" | "hatch" | "gradient">;
+
+/**
+ * The resources the writer reads: those with a hatch or a gradient (not null or undefined), each with only the four
+ * fields it reads. The writer keys the others by nothing (a fill pattern finds a resource by its index among the ones
+ * with a hatch or gradient, in their order), so leaving them out writes the same file; a resource whose name is not a
+ * string goes too, so the module still hands that gather to the TypeScript. The rest of a resource (its previews, a
+ * texture's image and mask) was most of the message on a drawing with textures: a private sample's 1 MB of 4.6.
+ */
+function wireResources(list: readonly ResourceInfo[]): WireResource[] {
+  const out: WireResource[] = [];
+  for (const r of list) {
+    if (r.hatch == null && r.gradient == null && typeof r.name === "string") continue;
+    const w: WireResource = { index: r.index, name: r.name };
+    if (r.hatch !== undefined) w.hatch = r.hatch;
+    if (r.gradient !== undefined) w.gradient = r.gradient;
+    out.push(w);
+  }
+  return out;
+}
+
 /**
  * The gather as dxf.wasm's operation 151 takes it: the same gather with each layer's and each definition's objects as
  * flat blocks (`flat`), the rest as dxfGather.ts makes it. The writer's answers are the same as for the gather itself.
  */
-export function flatDxfGather(g: DxfGather): Omit<DxfGather, "objects" | "symbols"> & {
+export function flatDxfGather(g: DxfGather): Omit<DxfGather, "objects" | "symbols" | "resources"> & {
   objects: { layer: string; flat: FlatBlock }[];
   symbols: { index: number; shapes: number; flat: FlatBlock }[];
+  resources: WireResource[];
 } {
   return {
     ...g,
+    resources: wireResources(g.resources),
     objects: g.objects.map((o) => ({ layer: o.layer, flat: flatBlock(o.list) })),
     symbols: g.symbols.map((s) => ({ index: s.index, shapes: s.shapes, flat: flatBlock(s.objects) })),
   };
