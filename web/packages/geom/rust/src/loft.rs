@@ -5,6 +5,7 @@
 //! loft builders (loftRings, oneRailRings, birailRings) and shareNearest, which stay in TypeScript for now.
 
 use rodeo_format::js;
+use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
 
 type V3 = [f64; 3];
@@ -173,6 +174,149 @@ fn read_rings(input: &Value) -> Result<(Vec<Vec<V3>>, usize), String> {
     Ok((flat.chunks_exact(count.max(1)).take(nrings).map(|c| c.to_vec()).collect(), count))
 }
 
+/// BETWEEN: the rings an interval gets between two sections; MAX_RING: the most points a ring is measured at
+const BETWEEN: usize = 8;
+const MAX_RING: f64 = 400.0;
+
+/// A curve as the loft reads it: its points and whether it is closed
+type Curve = (Vec<V3>, bool);
+
+/// cleaned(c): the points with each repeat (within 1e-6) taken out, and the closing point of a closed curve
+fn cleaned(points: &[V3], closed: bool) -> Vec<V3> {
+    let mut out: Vec<V3> = Vec::new();
+    for &p in points {
+        if out.is_empty() || length(sub(p, out[out.len() - 1])) > 1e-6 {
+            out.push(p);
+        }
+    }
+    if closed && out.len() > 1 && length(sub(out[0], out[out.len() - 1])) <= 1e-6 {
+        out.pop();
+    }
+    out
+}
+
+/// shares(points, closed): the share of the curve's length each vertex is at, and the whole length
+fn shares(points: &[V3], closed: bool) -> (Vec<f64>, f64) {
+    let mut at = vec![0.0];
+    let mut run = 0.0;
+    for i in 1..points.len() {
+        run += length(sub(points[i], points[i - 1]));
+        at.push(run);
+    }
+    let total = if closed { run + length(sub(points[0], points[points.len() - 1])) } else { run };
+    let at = at.into_iter().map(|v| if total > 0.0 { v / total } else { 0.0 }).collect();
+    (at, total)
+}
+
+/// pointAt(points, closed, at, t): the point at this share of the curve's length (needs two points or more)
+fn point_at(points: &[V3], closed: bool, at: &[f64], t: f64) -> V3 {
+    let n = points.len();
+    let mut list: Vec<f64> = at.to_vec();
+    if closed {
+        list.push(1.0);
+    }
+    let mut i = 0;
+    while i + 2 < list.len() && list[i + 1] < t {
+        i += 1;
+    }
+    let a = points[i % n];
+    let b = points[(i + 1) % n];
+    let span = list[i + 1] - list[i];
+    let u = if span > 0.0 { js::min(1.0, js::max(0.0, (t - list[i]) / span)) } else { 0.0 };
+    add(a, scale(sub(b, a), u))
+}
+
+/// matched(curves): the curves measured at the same shares, each with as many points (a ring per share)
+fn matched(curves: &[Curve]) -> Vec<Vec<V3>> {
+    let data: Vec<(Vec<V3>, bool, Vec<f64>)> = curves
+        .iter()
+        .map(|(pts, closed)| {
+            let p = cleaned(pts, *closed);
+            let (at, _) = shares(&p, *closed);
+            (p, *closed, at)
+        })
+        .collect();
+    let mut all: Vec<f64> = data.iter().flat_map(|d| d.2.iter().copied()).collect();
+    all.sort_by(|a, b| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal));
+    all.dedup();
+    // shares closer than this are one, so many sections don't make a ring too long to use
+    let gap = 1.0 / MAX_RING;
+    let mut params: Vec<f64> = Vec::new();
+    for t in all {
+        if params.last().map_or(true, |&l| t - l >= gap) {
+            params.push(t);
+        }
+    }
+    if curves.iter().all(|c| !c.1) && params.last().map_or(false, |&l| l < 1.0) {
+        params.push(1.0);
+    }
+    data.iter().map(|(p, closed, at)| params.iter().map(|&t| point_at(p, *closed, at, t)).collect()).collect()
+}
+
+/// sameWay(curves): the curves in order, each closed one running the same way round as the first
+fn same_way(curves: &[Curve]) -> Vec<Curve> {
+    let first = if curves[0].1 { Some(turning(&cleaned(&curves[0].0, true))) } else { None };
+    curves
+        .iter()
+        .enumerate()
+        .map(|(i, c)| match first {
+            Some(f) if i > 0 && !(dot(turning(&cleaned(&c.0, c.1)), f) >= 0.0) => {
+                let p = cleaned(&c.0, c.1);
+                let mut q = vec![p[0]];
+                q.extend(p[1..].iter().rev().copied());
+                (q, true)
+            }
+            _ => c.clone(),
+        })
+        .collect()
+}
+
+/// through(p0, a, b, p3, t): a smooth point between a and b, with p0 and p3 setting how it leaves and arrives (Catmull-Rom)
+fn through(p0: V3, a: V3, b: V3, p3: V3, t: f64) -> V3 {
+    let mut out = [0.0; 3];
+    for i in 0..3 {
+        out[i] = 0.5 * (2.0 * a[i] + (b[i] - p0[i]) * t + (2.0 * p0[i] - 5.0 * a[i] + 4.0 * b[i] - p3[i]) * t * t + (3.0 * a[i] - p0[i] - 3.0 * b[i] + p3[i]) * t * t * t);
+    }
+    out
+}
+
+/// loftRings(curves, ruled, closed): the rings of a loft through the sections, with no rail (the TypeScript's loftRings).
+/// The last ring of an open loft is the last section's; a closed loft's last ring is its first again.
+pub fn loft_rings(curves: &[Curve], ruled: bool, closed: bool) -> Result<Vec<Vec<V3>>, String> {
+    if curves.is_empty() || curves.iter().any(|c| cleaned(&c.0, c.1).len() < 2) {
+        return Err(to_typescript("a curve with fewer than two points, or no curves"));
+    }
+    let rings = matched(&same_way(curves));
+    let n = rings.len();
+    // two sections have nothing to bend them, unless closed into a loop
+    if ruled || (n < 3 && !closed) {
+        let mut out = rings.clone();
+        if closed {
+            out.push(rings[0].clone());
+        }
+        return Ok(out);
+    }
+    let idx = |i: isize| -> usize {
+        if closed {
+            i.rem_euclid(n as isize) as usize
+        } else {
+            i.max(0).min(n as isize - 1) as usize
+        }
+    };
+    let spans = if closed { n } else { n - 1 };
+    let mut out: Vec<Vec<V3>> = Vec::new();
+    for i in 0..spans as isize {
+        let (p0, pa, pb, p3) = (&rings[idx(i - 1)], &rings[idx(i)], &rings[idx(i + 1)], &rings[idx(i + 2)]);
+        for k in 0..BETWEEN {
+            let t = k as f64 / BETWEEN as f64;
+            out.push((0..pa.len()).map(|j| through(p0[j], pa[j], pb[j], p3[j], t)).collect());
+        }
+    }
+    let last = if closed { out[0].clone() } else { rings[n - 1].clone() };
+    out.push(last);
+    Ok(out)
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -200,6 +344,37 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             }
             let closed = matches!(input.at(3), Value::Bool(true));
             Ok(Value::Nums(loft_wires(&rings, count, closed)))
+        }
+        4 => {
+            // 404 loftRings(flat points of every curve, points per curve, closed per curve (1 or 0), ruled (1 or 0), closed (1 or 0))
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the points must be a Float64Array".into()),
+            };
+            let counts = match input.at(1) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the counts must be a Float64Array".into()),
+            };
+            let closes = match input.at(2) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the closed flags must be a Float64Array".into()),
+            };
+            let flag = |v: &Value| matches!(v, Value::Num(x) if *x == 1.0);
+            let ruled = flag(input.at(3));
+            let closed = flag(input.at(4));
+            if !flat.iter().all(|v| v.is_finite()) {
+                return Err(to_typescript("a point that is not finite"));
+            }
+            let mut curves: Vec<(Vec<V3>, bool)> = Vec::with_capacity(counts.len());
+            let mut at = 0usize;
+            for (c, &cnt) in counts.iter().enumerate() {
+                let n = cnt as usize;
+                let pts: Vec<V3> = (0..n).map(|i| [flat[(at + i) * 3], flat[(at + i) * 3 + 1], flat[(at + i) * 3 + 2]]).collect();
+                curves.push((pts, closes[c] == 1.0));
+                at += n;
+            }
+            let rings = loft_rings(&curves, ruled, closed)?;
+            Ok(Value::Arr(rings.iter().map(|r| Value::Nums(r.iter().flat_map(|p| p.iter().copied()).collect())).collect()))
         }
         _ => Err(format!("no loftShapes operation {own}")),
     }

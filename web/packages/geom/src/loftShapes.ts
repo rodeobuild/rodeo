@@ -139,6 +139,23 @@ function through(p0: Point3, a: Point3, b: Point3, p3: Point3, t: number): Point
 
 /** The rings of a loft through the sections, with no rail. */
 export function loftRings(curves: readonly LoftCurve[], o: LoftOptions): Point3[][] {
+  const out = wasm.call(404, [
+    Float64Array.from(curves.flatMap((c) => c.points.flat())),
+    Float64Array.from(curves.map((c) => c.points.length)),
+    Float64Array.from(curves.map((c) => (c.closed ? 1 : 0))),
+    o.ruled ? 1 : 0,
+    o.closed ? 1 : 0,
+  ]);
+  if (out === NO_WASM) return loftRingsTs(curves, o);
+  return (out as number[][]).map((f) => {
+    const ring: Point3[] = [];
+    for (let i = 0; i + 2 < f.length; i += 3) ring.push([f[i]!, f[i + 1]!, f[i + 2]!]);
+    return ring;
+  });
+}
+
+/** loftRings in TypeScript alone (the body that geom.wasm's op 404 ports). */
+export function loftRingsTs(curves: readonly LoftCurve[], o: LoftOptions): Point3[][] {
   const rings = matched(sameWay(curves));
   const n = rings.length;
   // two sections have nothing to bend them, unless closed into a loop
