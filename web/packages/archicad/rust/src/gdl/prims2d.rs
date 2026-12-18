@@ -886,7 +886,7 @@ fn project2(rt: &mut dyn Rt, args: &[Expr], with_parts: bool) {
 
     // Cut polygons: the loops of a horizontal cut through the bodies.
     if parts & 3 != 0 {
-        let g = rt.value(&Expr::Ref(LValue { name: "GLOB_CSTORY_ELEV".to_string(), path: Vec::new() }));
+        let g = rt.value(&Expr::Ref(Box::new(LValue { name: "GLOB_CSTORY_ELEV".into(), path: Vec::new().into_boxed_slice() })));
         let h = match g {
             Value::Num(x) if x != 0.0 => x,
             _ => 1.1,

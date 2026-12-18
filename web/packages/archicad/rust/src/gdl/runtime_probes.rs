@@ -138,8 +138,8 @@ impl Rt for Literal {
     fn value(&mut self, e: &Expr) -> Value {
         match e {
             Expr::Num(n) => Value::Num(*n),
-            Expr::Str(u) => text(u.clone()),
-            Expr::Ref(lv) if lv.path.is_empty() => match self.vars.iter().find(|(n, _)| *n == lv.name) {
+            Expr::Str(u) => text((**u).clone()),
+            Expr::Ref(lv) if lv.path.is_empty() => match self.vars.iter().find(|(n, _)| n.as_str() == &*lv.name) {
                 Some((_, v)) => v.clone(),
                 None => Value::Num(0.0),
             },
@@ -159,9 +159,9 @@ impl Rt for Literal {
             return;
         }
         let v = copy_value(&v);
-        match self.vars.iter().position(|(n, _)| *n == target.name) {
+        match self.vars.iter().position(|(n, _)| n.as_str() == &*target.name) {
             Some(i) => self.vars[i].1 = v,
-            None => self.vars.push((target.name.clone(), v)),
+            None => self.vars.push((target.name.to_string(), v)),
         }
     }
     fn attribute_index(&mut self, _kind: super::runtime::AttrKind, _name: &[u16]) -> f64 {
@@ -185,10 +185,10 @@ impl Rt for Literal {
 fn literal_arg(t: &Tree) -> Expr {
     match t {
         Tree::Num(n) => Expr::Num(*n),
-        Tree::Str(_) | Tree::Str16(_) => Expr::Str(units_of(t)),
+        Tree::Str(_) | Tree::Str16(_) => Expr::Str(Box::new(units_of(t))),
         Tree::Obj(_) => {
             if let Tree::Str(name) = t.get("ref") {
-                Expr::Ref(LValue { name: name.clone(), path: Vec::new() })
+                Expr::Ref(Box::new(LValue { name: name.as_str().into(), path: Vec::new().into_boxed_slice() }))
             } else {
                 Expr::Un(UnOp::Minus, Box::new(Expr::Num(t.get("neg").as_f64().unwrap_or(0.0))))
             }
