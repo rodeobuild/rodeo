@@ -35,6 +35,9 @@ pub mod run_of;
 pub mod bodies;
 pub mod flat;
 pub mod building_geom;
+pub mod building_keys;
+pub mod building_notes;
+pub mod model_palette;
 pub mod building_walls;
 pub mod building_cut;
 pub mod building_setup;
@@ -242,6 +245,12 @@ fn call_ops(op: u32, input: Value) -> Result<Value, String> {
         // the second pass of 464 when it answers pictureFiles: the decoded pictures in, the run it kept finished (building_walls.rs)
         465 => building_walls::finish_pictures(input),
         400..=499 => host_inputs::call(op, &input),
+        500 => building_keys::open_run_key(&input),
+        501 => building_keys::object_run_key(&input),
+        502 => image_colors::image_fill_keys(&input),
+        503 => image_colors::texture_keys(&input),
+        504 => model_palette::palette_table(&input),
+        505 => building_notes::notes(&input),
         _ => Err(format!("no operation {op}")),
     }
 }
