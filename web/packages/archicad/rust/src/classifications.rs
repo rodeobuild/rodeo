@@ -177,9 +177,9 @@ pub fn read_classifications(objects: &Objects) -> R<Value> {
     let mut elements: OMapLike<Guid> = OMapLike::new();
     let mut materials: OMapLike<Guid> = OMapLike::new();
     let mut unresolved = 0u32;
-    for o in objects.all() {
+    objects.for_each_payload(|o| {
         if o.data.len() < 39 {
-            continue;
+            return;
         }
         for l in links_of(o.data) {
             if l.tag != 0x11 || (l.typ != LINK_ELEMENT && l.typ != LINK_BUILDING_MATERIAL) {
@@ -196,7 +196,7 @@ pub fn read_classifications(objects: &Objects) -> R<Value> {
                 materials.set(o.guid, target);
             }
         }
-    }
+    })?;
 
     let systems_value: Vec<Value> = systems
         .iter()
