@@ -582,7 +582,15 @@ when its fix lands.
   73. About 0.3 to 0.5 µs of crossing a call against work of a few ns: port their callers (max's controller products,
   maya's and usd's name loops, step's body walk) so the loop runs in the module, then these become plain Rust calls.
 
-Faster already, for the record: vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms; ifc ifcGuidWith (op 101),
+- vwx's second wave (ops 1230 to 1290), small calls 1.5 to 25× slower than the TypeScript: space cleanRing about 1
+  against 2.8 µs (14 µs on its first runs), simplify keptVertices 60 against 95 µs, pictureFit 3.4 µs, meshPlace
+  flattenParts 6.7 µs. records' newGuid now calls the routed uuidString, so every new GUID crosses; batch a guidPool's
+  worth in one call. dwg timestampDate (op 103), 100,000 calls 40.3 against 68.4 ms.
+- Not a speed point but a known gap: vwx plainFacesOk (op 1281) reads a sparse array's holes as numbers, so it answers
+  true where the TypeScript answers false. The editor passes dense faces; hand sparse arrays over if that ever changes.
+
+Faster already, for the record: dwg dwgCrc16 (op 100), 1 MB 26.5 against 2.8 ms; emf nonzeroRegion (op 4), 400
+figures 15.4 against 13.7 ms; vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms; ifc ifcGuidWith (op 101),
 200,000 calls 291 against 94 ms; mcad catiaDescriptors (op 4), 200 calls on 20 KB 11.6 against 7.1 ms.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
