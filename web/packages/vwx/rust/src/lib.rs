@@ -130,7 +130,7 @@
 //! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
 //! 1320 to 1323: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64), see texture_edit.rs
 //! 1350: drawOrder.ts (sortByDrawOrder's permutation), see draw_order.rs
-//! 1370: vwxMeasure.ts (sweepAngles), see vwx_measure.rs
+//! 1370 to 1372: vwxMeasure.ts (sweepAngles, fontEntries, meshWords core), see vwx_measure.rs
 //! 1360: viewObjects.ts (cameraDrawing), see view_objects.rs
 //! 1380 and 1381: spaceVolume.ts (prismFaces, volumeSpan), see space_volume.rs
 //! 1385: wallLayers.ts (paler), see wall_layers.rs
@@ -600,7 +600,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1310..=1313 => return lighting_device::call(op, &input),
         1320..=1323 => return texture_edit::call(op, &input),
         1350 => return draw_order::call(op, &input),
-        1370 => return vwx_measure::call(op, &input),
+        1370 | 1371 | 1372 => return vwx_measure::call(op, &input),
         1360 => return view_objects::call(op, &input),
         1380 | 1381 => return space_volume::call(op, &input),
         1385 => return wall_layers::call(op, &input),
