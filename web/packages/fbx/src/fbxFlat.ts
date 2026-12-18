@@ -17,8 +17,18 @@ const textDecoder = new TextDecoder("utf-8");
 /** Added to a span of the module's own text (flat.rs's IN_TEXT). */
 const IN_TEXT = 2 ** 31;
 
-/** Up to this many numbers, an array is read number by number rather than copied and converted. */
+/**
+ * Up to this many numbers, an array is read number by number rather than copied and converted, once recordsOfFlat has
+ * run WARM_CALLS times (`shortArray`). Warm, it saves the conversion's two extra arrays (a made-up 2 x 2 grid's rebuild
+ * 3.99 to 3.19 us with the other changes); on a process's first calls the loop runs unoptimised and loses to the copy
+ * (2026-12-18, fresh processes, median of 7: made-up 200 models 4.73 ms against 4.30 copied, 8 MB picture and 1,000
+ * zlib models 28.6 against 26.3; read.ts 6.0 and 36.1).
+ */
 const SHORT_ARRAY = 64;
+const WARM_CALLS = 16;
+let flatCalls = 0;
+/** SHORT_ARRAY once warm, else 0 (every array copied): set by each recordsOfFlat. */
+let shortArray = 0;
 /** A section of `flat` as an array of `w`-byte numbers: a view where it starts on a multiple of `w`, else a copy (each typed array's own conversion). */
 function section<T>(flat: Uint8Array, at: number, n: number, w: number, make: (b: ArrayBuffer, o: number, n: number) => T): T {
   const o = flat.byteOffset + at;
@@ -95,7 +105,7 @@ function readNode(): Node {
       // less than a copy and a conversion's two arrays
       case 6: {
         const n = u[ui++]!;
-        if (n > SHORT_ARRAY) props.push(new Float64Array(copyNext(8 * n)));
+        if (n > shortArray) props.push(new Float64Array(copyNext(8 * n)));
         else {
           const dv = viewNext();
           const at = u[ui++]!;
@@ -107,7 +117,7 @@ function readNode(): Node {
       }
       case 7: {
         const n = u[ui++]!;
-        if (n > SHORT_ARRAY) props.push(new Float64Array(new Float32Array(copyNext(4 * n))));
+        if (n > shortArray) props.push(new Float64Array(new Float32Array(copyNext(4 * n))));
         else {
           const dv = viewNext();
           const at = u[ui++]!;
@@ -119,7 +129,7 @@ function readNode(): Node {
       }
       case 8: {
         const n = u[ui++]!;
-        if (n > SHORT_ARRAY) props.push(new Float64Array(new Int32Array(copyNext(4 * n))));
+        if (n > shortArray) props.push(new Float64Array(new Int32Array(copyNext(4 * n))));
         else {
           const dv = viewNext();
           const at = u[ui++]!;
@@ -182,6 +192,7 @@ export function recordsOfFlat(flat: FlatRecords, bytes: Uint8Array): Node[] {
   rInB = new DataView(rB.buffer, rB.byteOffset, rB.byteLength);
   rInFile = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
   ui = ki = fi = 0;
+  shortArray = flatCalls < WARM_CALLS ? (flatCalls++, 0) : SHORT_ARRAY;
   try {
     const top: Node[] = [];
     const n = rU[ui++]!;
