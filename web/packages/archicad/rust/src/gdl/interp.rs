@@ -95,16 +95,16 @@ impl<K: Hash + Eq + Clone, V> OrdMap<K, V> {
 /// it; None where the part has no such script) and its parameters with their defaults.
 pub struct MacroSrc {
     pub params: Vec<Param>,
-    pub master: Option<Units>,
-    pub script2d: Option<Units>,
-    pub script3d: Option<Units>,
+    pub master: Option<Rc<Units>>,
+    pub script2d: Option<Rc<Units>>,
+    pub script3d: Option<Rc<Units>>,
     /// the scripts compiled once for this source (what every run that calls the macro gets): the text parses once per
     /// library, as the TypeScript's scriptsOf does, not once per run that calls it. The error is a hand-over's reason.
     compiled: OnceCell<Result<Rc<Compiled>, String>>,
 }
 
 impl MacroSrc {
-    pub fn new(params: Vec<Param>, master: Option<Units>, script2d: Option<Units>, script3d: Option<Units>) -> MacroSrc {
+    pub fn new(params: Vec<Param>, master: Option<Rc<Units>>, script2d: Option<Rc<Units>>, script3d: Option<Rc<Units>>) -> MacroSrc {
         MacroSrc { params, master, script2d, script3d, compiled: OnceCell::new() }
     }
 
@@ -252,7 +252,7 @@ fn ends_with_gsm(name: &[u16]) -> bool {
 }
 
 fn compile_macro(src: &MacroSrc) -> Result<Compiled, Hand> {
-    let comp = |t: &Option<Units>| -> Result<Option<Program>, Hand> {
+    let comp = |t: &Option<Rc<Units>>| -> Result<Option<Program>, Hand> {
         match t {
             None => Ok(None),
             Some(u) => match parse(u) {
@@ -1445,9 +1445,9 @@ fn attr_kind_of(s: &Units) -> Option<AttrKind> {
     })
 }
 
-fn text_opt(t: &Tree) -> Option<Units> {
+fn text_opt(t: &Tree) -> Option<Rc<Units>> {
     match t {
-        Tree::Str(_) | Tree::Str16(_) => Some(units_of(t)),
+        Tree::Str(_) | Tree::Str16(_) => Some(Rc::new(units_of(t))),
         _ => None,
     }
 }
