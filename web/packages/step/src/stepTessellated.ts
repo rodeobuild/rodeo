@@ -7,7 +7,9 @@
 // POLYLINE) for stepPmi.ts. Values are read by a small parser of the argument text, so nested lists and references
 // come out as the file wrote them.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Statement } from "./stepLayers.ts";
+import { wasm } from "./wasm.ts";
 
 /** A reference to another entity, `#n`. */
 export interface Ref {
@@ -43,6 +45,12 @@ export const TESSELLATED_SURFACE = new Set(["COMPLEX_TRIANGULATED_SURFACE_SET", 
 
 /** Whether an entity type is tessellated geometry a shape can be (a body or a face). */
 export function isTessellatedBody(type: string): boolean {
+  const b = wasm.call(56, type);
+  return b === NO_WASM ? isTessellatedBodyTs(type) : (b as boolean);
+}
+
+/** isTessellatedBody in TypeScript (the reference the module is checked against). */
+export function isTessellatedBodyTs(type: string): boolean {
   return TESSELLATED_BODY.has(type);
 }
 
