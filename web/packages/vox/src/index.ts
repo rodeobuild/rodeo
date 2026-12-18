@@ -25,6 +25,12 @@ interface RawModel {
 
 /** The model read.ts gives, from vox.wasm's (the same keys in the same order, the same numbers). */
 export function modelOf(raw: unknown): MeshModel {
+  const model = wasm.call(2, raw);
+  return model === NO_WASM ? modelOfTs(raw) : (model as MeshModel);
+}
+
+/** modelOf in TypeScript (vox.wasm's operation 2 gives the same model). */
+export function modelOfTs(raw: unknown): MeshModel {
   const m = raw as RawModel;
   const rows = m.rects;
   // each part's faces are written straight into its flat arrays: two triangles a rectangle, so a part's count is known
