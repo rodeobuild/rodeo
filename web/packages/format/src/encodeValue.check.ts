@@ -380,6 +380,36 @@ const HAND: [string, unknown][] = [
 ];
 for (const [label, v] of HAND) compare(`hand: ${label}`, v);
 
+// arrays of strings, which go as one list (tag 23) from STRING_LIST items when every item is a well-formed string, and
+// string by string otherwise: either way the same value and the same lone flag
+{
+  const guid = (i: number): string => `{${(i * 2654435761 >>> 0).toString(16).padStart(8, "0")}-0000-4000-8000-${String(i).padStart(12, "0")}}`;
+  const lists: [string, unknown[]][] = [
+    ["7 strings (under the list's floor)", ["a", "b", "c", "d", "e", "f", "g"]],
+    ["8 strings", ["a", "bb", "ccc", "", "é", "漢字", "😀", "z"]],
+    ["9 empty strings", Array(9).fill("")],
+    ["strings of 2-, 3- and 4-byte UTF-8", Array.from({ length: 40 }, (_, i) => ["é", "ü", "漢", "😀x", "a😀b", ""][i % 6]!.repeat(1 + (i % 5)))],
+    ["a high surrogate ending one string, a low starting the next", ["a", "b", "c", "d", "x\ud800", "\udc00y", "e", "f", "g"]],
+    ["a lone high surrogate in the middle of one", ["a", "b", "c", "d", "x\ud800y", "e", "f", "g"]],
+    ["a lone low surrogate starting one", ["a", "b", "c", "d", "\udc00y", "e", "f", "g"]],
+    ["a lone high surrogate ending the last", ["a", "b", "c", "d", "e", "f", "g", "h\ud800"]],
+    ["a paired surrogate across items' insides", ["😀", "a😀", "😀b", "c", "d", "e", "f", "g"]],
+    ["a number at the end", ["a", "b", "c", "d", "e", "f", "g", "h", 1]],
+    ["a hole", (() => { const a: unknown[] = ["a", "b", "c", "d", "e", "f", "g", "h", "i"]; delete a[4]; return a; })()],
+    ["undefined in it", ["a", "b", "c", "d", undefined, "f", "g", "h"]],
+    ["a string object in it", ["a", "b", "c", "d", new String("e"), "f", "g", "h"]],
+    ["16,000 ids of 38 characters", Array.from({ length: 16000 }, (_, i) => guid(i))],
+    ["long strings", Array.from({ length: 12 }, (_, i) => "long text ".repeat(50 + i) + "é漢😀")],
+    ["nested lists of strings", [Array.from({ length: 10 }, (_, i) => "s" + i), { names: Array.from({ length: 20 }, (_, i) => "n" + i) }, Array(8).fill("same")]],
+  ];
+  for (const [label, v] of lists) compare(`strings: ${label}`, v);
+  for (let seed = 1; seed <= 200; seed++) {
+    const r = rng(seed * 104729);
+    const n = Math.floor(r() * 40);
+    compare(`strings: seed ${seed}`, Array.from({ length: n }, () => randomString(r)));
+  }
+}
+
 // the typed arrays at offsets into bigger buffers, each kind
 {
   const big = new ArrayBuffer(1024);

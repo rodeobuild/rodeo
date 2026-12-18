@@ -23,7 +23,7 @@ const fail = (what: string): void => {
   if (failures <= 20) console.log(`FAIL ${what}`);
 };
 
-// ---- the reference: wasm.ts's encoder and decoder on 2026-12-12 --------------------------------------------------------
+// ---- the reference: wasm.ts's encoder and decoder on 2026-12-12, with wire 23 (a list of strings, 2026-12-18) added ----
 
 let lone = false;
 
@@ -102,8 +102,40 @@ function putNumber(v: number): void {
   }
 }
 
+/**
+ * Wire 23 (2026-12-18), written plainly: from 8 items, an array whose every item is a string goes as one list, its
+ * count, its UTF-8's byte length, each string's UTF-16 length, then each string's UTF-8 in turn as putStr writes it
+ * (an unpaired surrogate U+FFFD, and `lone` set).
+ */
+function refStrings(a: readonly unknown[]): boolean {
+  const n = a.length;
+  if (n < 8) return false;
+  for (let i = 0; i < n; i++) if (typeof a[i] !== "string") return false;
+  room(9 + 4 * n);
+  buf[pos] = 23;
+  dv.setUint32(pos + 1, n, true);
+  const head = pos;
+  pos += 9;
+  for (let i = 0; i < n; i++) {
+    dv.setUint32(pos, (a[i] as string).length, true);
+    pos += 4;
+  }
+  const from = pos;
+  for (let i = 0; i < n; i++) {
+    // putStr writes a length and then the UTF-8: the length's four bytes are taken back out
+    const at = pos;
+    putStr(a[i] as string);
+    const len = pos - at - 4;
+    buf.copyWithin(at, at + 4, pos);
+    pos = at + len;
+  }
+  dv.setUint32(head + 5, pos - from, true);
+  return true;
+}
+
 function putArray(a: readonly unknown[]): void {
   const n = a.length;
+  if (refStrings(a)) return;
   if (n > 0) {
     // a number list when every present element is a number (a hole is written as NaN, as the list always was)
     const start = pos;
@@ -466,6 +498,31 @@ function read(b: Uint8Array): unknown {
         const n = d.getInt32(at, true);
         at += 4;
         return n;
+      }
+      case 23: {
+        // each string's bytes found by walking its UTF-16 length through the UTF-8 (a lead byte's width; 4 bytes are 2 units)
+        const n = u32();
+        const bytes = u32();
+        let lens = at;
+        at += 4 * n;
+        const end = at + bytes;
+        const a = new Array<string>(n);
+        for (let i = 0; i < n; i++) {
+          const units = d.getUint32(lens, true);
+          lens += 4;
+          const start = at;
+          let u = 0;
+          while (u < units) {
+            const c = b[at]!;
+            if (c < 0x80) (at += 1), (u += 1);
+            else if (c < 0xe0) (at += 2), (u += 1);
+            else if (c < 0xf0) (at += 3), (u += 1);
+            else (at += 4), (u += 2);
+          }
+          a[i] = textOf(b, start, at - start);
+        }
+        if (at !== end) throw new Error("a string list whose lengths are not its bytes");
+        return a;
       }
       default:
         throw new Error(`a value with tag ${tag}, which is not one`);
@@ -852,6 +909,19 @@ for (const n of [0, 1, 15, 16, 17, 31, 32, 33, 63, 64, 65, 1000, 100000, 3000000
   for (const where of [0, Math.floor(n / 2), n]) same(`lone at ${where} of ${n}`, base.slice(0, where) + "\uD800" + base.slice(where));
   same(`lone low at end of ${n}`, base + "\uDC00");
 }
+// arrays of strings (wire 23 from 8 well-formed ones, string by string otherwise): seeded lists of every piece, lists
+// around the floor, surrogates at items' edges (a high ending one, a low starting the next), a hole, a late non-string,
+// and 16,000 ids
+for (let i = 0; i < 400; i++) same(`string list ${i}`, Array.from({ length: int(40) }, () => string()));
+for (const n of [0, 1, 7, 8, 9, 64]) same(`string list of ${n}`, Array.from({ length: n }, (_, i) => "s" + i + "é".repeat(i % 3)));
+same("string list, high then low across items", ["a", "b", "c", "x\uD800", "\uDC00y", "d", "e", "f", "g"]);
+same("string list, a lone low starting one", ["a", "b", "c", "\uDC00y", "d", "e", "f", "g"]);
+same("string list, pairs inside items", ["😀", "a😀", "😀b", "\u{10FFFF}", "c", "d", "e", "f"]);
+same("string list with a hole", (() => { const a: unknown[] = Array.from({ length: 9 }, (_, i) => "h" + i); delete a[3]; return a; })());
+same("string list ending in a number", [...Array.from({ length: 9 }, (_, i) => "n" + i), 5]);
+same("string list of empties", Array(12).fill(""));
+same("16,000 ids", Array.from({ length: 16000 }, (_, i) => `{${(i * 2654435761 >>> 0).toString(16).padStart(8, "0")}-0000-4000-8000-${String(i).padStart(12, "0")}}`));
+same("string lists nested in objects", { strs: Array.from({ length: 30 }, (_, i) => "t" + i), more: [Array(8).fill("x"), Array(8).fill("😀")] });
 // objects that share keys in other orders and prefixes, many times over, and shapes past the cache
 const shapeList: unknown[] = [];
 for (let i = 0; i < 20000; i++) {

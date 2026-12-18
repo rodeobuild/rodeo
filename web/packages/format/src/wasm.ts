@@ -623,8 +623,70 @@ function putNumber(v: number): void {
   }
 }
 
+/** From this many items an array of strings goes as one list (tag 23, putStrings) rather than string by string. */
+const STRING_LIST = 8;
+
+/**
+ * An array of strings as one list (value.rs's tag 23): their UTF-16 lengths, then their UTF-8 written by one encodeInto
+ * of them joined, rather than string by string (a list of 16,000 ids of 36 characters: 2.3 ms string by string). Each
+ * string's bytes are what putStr writes for it: an unpaired surrogate is U+FFFD, one unit and three bytes, and sets
+ * `lone`. A high surrogate ending one string and a low one starting the next would pair once joined, so such a list
+ * is written string by string, each with its own encodeInto. False, with nothing written, when an item is not a
+ * string (a hole included): the array then goes as before.
+ */
+function putStrings(a: readonly unknown[]): boolean {
+  const n = a.length;
+  let units = 0;
+  let across = false;
+  let highEnd = false;
+  for (let i = 0; i < n; i++) {
+    const x = a[i];
+    if (typeof x !== "string") return false;
+    const len = x.length;
+    if (len > 0) {
+      const first = x.charCodeAt(0);
+      if (highEnd && first >= 0xdc00 && first <= 0xdfff) across = true;
+      const last = x.charCodeAt(len - 1);
+      highEnd = last >= 0xd800 && last <= 0xdbff;
+    }
+    units += len;
+  }
+  room(9 + 4 * n + 3 * units);
+  buf[pos] = 23;
+  dv.setUint32(pos + 1, n, true);
+  let p = pos + 9;
+  for (let i = 0; i < n; i++) {
+    dv.setUint32(p, (a[i] as string).length, true);
+    p += 4;
+  }
+  const from = p;
+  if (!across) {
+    const joined = (a as readonly string[]).join("");
+    p += encoder.encodeInto(joined, buf.subarray(p)).written;
+    if (!wellFormed(joined)) lone = true;
+  } else {
+    lone = true;
+    for (let i = 0; i < n; i++) p += encoder.encodeInto(a[i] as string, buf.subarray(p)).written;
+  }
+  dv.setUint32(pos + 5, p - from, true);
+  pos = p;
+  return true;
+}
+
+/** Whether `s` has no unpaired surrogate. */
+function wellFormed(s: string): boolean {
+  if (HAS_WELL_FORMED) return (s as unknown as { isWellFormed(): boolean }).isWellFormed();
+  for (let i = 0; i < s.length; i++) {
+    const c = s.charCodeAt(i);
+    if (c >= 0xd800 && c <= 0xdbff && i + 1 < s.length && (s.charCodeAt(i + 1) & 0xfc00) === 0xdc00) i++;
+    else if (c >= 0xd800 && c <= 0xdfff) return false;
+  }
+  return true;
+}
+
 function putArray(a: readonly unknown[]): void {
   const n = a.length;
+  if (n >= STRING_LIST && typeof a[0] === "string" && putStrings(a)) return;
   if (n > 0) {
     // a number list when every present element is a number (a hole is written as NaN, as the list always was)
     const start = pos;
@@ -1510,6 +1572,24 @@ function rValue(): unknown {
       const s = rStrs[rU32()];
       if (s === undefined) throw new Error("a string number with no kept string");
       return s;
+    }
+    case 23: {
+      // an array of strings: their UTF-16 lengths, then their UTF-8 together (putStrings), decoded once and sliced
+      const n = rU32();
+      const bytes = rU32();
+      const lens = rAt;
+      rAt += 4 * n;
+      const text = textOf(b, rAt, bytes);
+      rAt += bytes;
+      const a = new Array<string>(n);
+      let at = 0;
+      for (let i = 0; i < n; i++) {
+        const len = d.getUint32(lens + 4 * i, true);
+        a[i] = text.slice(at, at + len);
+        at += len;
+      }
+      if (at !== text.length) throw new Error("a string list whose lengths are not its text's");
+      return a;
     }
     default:
       throw new Error(`a value with tag ${tag}, which is not one`);

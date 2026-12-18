@@ -468,6 +468,35 @@ buffer), decode in Node 19.8 → 9.9 ms; every layer's op 1090 warm in Node 31�
 to 9 ms and the op 1090 gain to nothing. Also: `to_bytes` hands back an answer's unused room past 1 MB (a doubled Vec
 held up to twice its bytes until the next call; the shrink is in place, no copy).
 
+**String lists, wire tag 23 (2026-12-18, opt-wire-raw).** An array of 8 or more items that are all strings goes from
+the TypeScript as one list: its count, its UTF-8's byte length, each string's UTF-16 length, then every string's UTF-8
+from one `TextEncoder.encodeInto` of them joined (wasm.ts's `putStrings`). value.rs's Reader splits the text by those
+lengths (a UTF-8 lead byte gives a character's width; four bytes are two units) into the same `Value::Arr` of
+`Value::Str` that tag 6 holding 5s gives, and wasm.ts's decoder reads it too. Before, each string under 64 units went
+through putStr's loop one character at a time: op 151's string table on Ladybug 2018 (16,381 strings, median 36
+characters) took 5.9 ms of a 6.5 ms encode. Now that encode is 1.5 ms (onoken 1.9 → 1.1). The bytes of each string are
+what putStr writes for it: an unpaired surrogate is U+FFFD and sets `lone`. A list where one string ends in a high
+surrogate and the next starts with a low one (they would pair once joined) is encoded string by string inside the same
+tag. A list holding a hole or anything but a string goes as before. `wireBytes.check.ts`'s reference encoder writes
+tag 23 its own plain way (putStr per string) and its decoder walks each string's units; both checks echo the lists
+through value.rs. Every module was rebuilt for it. dxfExportRoute (ROUTE_FIRSTS=9, solo, Node; first / warm ms,
+TypeScript writer against op 151 with its flat gather): onoken r12 8.9 / 8.2 against 12.0 / 7.5, 2018 11.9 / 11.4 against
+13.4 / 9.0; Ladybug 2018 r12 8.0 / 7.4 against 12.6 / 7.8, 2018 8.3 / 8.6 against 12.8 / 7.9 (before: Ladybug's
+whole call 10.1 warm against the writer's 6.7). The first calls there are a fresh instance with nothing compiled; dxf's
+warm-up (index.ts) does not run op 151.
+
+**A call's fixed first-use cost (2026-12-18, opt-wire-raw).** The 0.1–0.3 ms that a module's first call pays in the
+editor's warmed state, even after warmHere, is not the glue's. In Chromium (Playwright, fresh page a run, eleven a side,
+worksheet op 18 at 100 rows, its run() taken apart by hand on an instance warmed by the same calls): the input's room
+and copy 0.005 ms, no memory growth, the answer's decode 0.010–0.015 ms; the op 0.15–0.19 ms against 0.085–0.11 after,
+and encodeValue 0.06–0.09 against 0.01. The same op on other data of the same size after the first call is as fast as
+the repeat (so it is not branch history learnt from the one input). `--no-wasm-lazy-compilation --no-liftoff` leaves
+most of the gap; a busy spin before the call leaves all of it; one call of the same op on another input of that size
+just before takes it all away (0.110 first against 0.100), and no idle gap after the warm-up halves it. So it is the
+op's and the glue's code gone cold between the warm-up and the call (caches, predictors), which the TypeScript's first
+call pays too, once; the module's path pays it in the glue and in the op. Nothing in run() to cut; the worksheet
+gates stay as measured.
+
 **Initial memory (2026-12-16).** Every module starts with 8 MB (`packages/.cargo/config.toml`, `--initial-memory`), not
 1.1 MB. A call reserves 4 times its input in one grow (wasm.rs's `call`), so with 1.1 MB every first call on an input
 past about 250 KB grew the memory by about 7 MB (at a 1 MB input, 7.3 MB in 67 of the 68 modules). With 8 MB an input up
