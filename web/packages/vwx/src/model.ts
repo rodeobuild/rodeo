@@ -754,6 +754,18 @@ const SYMBOL_DEFS_ASCII_OP = 1126;
 const SYMBOL_DEFS_OP = 1127;
 /** held_reads.rs: lights3d (1128), the plain lights of a drawing with no plug-in light or lighting device holding one. */
 const LIGHTS3D_OP = 1128;
+/**
+ * held_reads.rs: worksheetRows (1129) of a worksheet, read from the held records. (Its worksheetContents, 1130, is checked
+ * and not routed: the answer's object per cell costs more to cross than readWorksheetContents takes here.)
+ */
+const WORKSHEET_ROWS_OP = 1129;
+/** held_reads.rs: the camera records' indexes (1131), for cameras' walk. */
+const CAMERA_RECS_OP = 1131;
+/**
+ * Records from which cameras' walk goes to the module (after the editor's warm-up, first call TypeScript / module: 284
+ * records 0.14 / 0.22 ms, 526 records 0.71 / 0.21, 18,240 0.72 / 0.41, 147,423 8.1 / 2.8).
+ */
+const CAMERA_RECS_MIN_RECORDS = 512;
 /** The records from which textureUses, stories and lights3d are read on the module's copy. Below it (the sample Entertainment
  * Modeling, 75 records, and BeamAngles, 87) the call's own cost is more than the TypeScript walk: textureUses 1.15 µs
  * against 0.96 µs warm... measured on the held copy 2026-12-15 (RUST-COVERAGE.md). A drawing's first read is the TypeScript's there. */
@@ -1770,6 +1782,17 @@ export class Model implements VwxDocument {
    * call). resources is routed only when the name table is printable ASCII (its own note). The tree itself costs 0.9 / 2.2 /
    * 7.8 ms, which the editor's warm-up pays in an idle moment.
    */
+  /**
+   * A worksheet read (held_reads.rs's 1129) on the module's copy, when it is built from the records as they are now
+   * (no edit since its last build); null to read it here. The record's index goes too, where it is the record's place in
+   * the list (the module checks the record there is that worksheet, else finds it by name).
+   */
+  private heldInStep(op: number, index: number, rec: Rec): unknown {
+    if (this.builtFrom !== this.dataList) return null;
+    const at = this.recList.get(rec.index) === rec ? rec.index : -1;
+    return this.heldFirst(op, (id) => [id, index, this.meta.units, at]);
+  }
+
   private heldFirst(op: number, args: (id: number) => unknown[], options?: { oneBuffer?: boolean }): unknown {
     const held = this.mirror;
     if (!held || !held.built) return null;
@@ -2812,6 +2835,11 @@ export class Model implements VwxDocument {
 
   worksheetRows(index: number): string[][] | null {
     const rec = this.worksheets.get(index);
+    if (!rec) return null;
+    // a worksheet with a database row reads here: its first call in the module (its blocks' paths, which the warm-up's
+    // sheet doesn't hold: a database row there would cost the warm-up a 13 ms step) loses by about 0.14 ms
+    const held = rec.children.some((c) => c.type === DATABASE_BLOCK) ? null : (this.heldInStep(WORKSHEET_ROWS_OP, index, rec) as string[][] | null);
+    if (held) return held;
     const grid = rec && readWorksheet(rec, this.names, this.meta.units);
     if (!grid) return null;
     const rows = grid.rowHeights.map(() => grid.colWidths.map(() => ""));
@@ -3271,6 +3299,12 @@ export class Model implements VwxDocument {
   cameras(): CameraInfo[] {
     const out: CameraInfo[] = [];
     // the records by their chunks in order (the Chunked list's filter costs 8.6 ms on the 147,000-record Ladybug sample, 3.1 on bedlam-v2)
+    // on a held copy in step with the records, the module finds them (held_reads.rs, 1131): its Doc has the record formats
+    // pluginName needs, which the walk here builds on its first call (8 ms of its 8.3 on Ladybug)
+    if (!this.cameraRecs && this.dataList.length >= CAMERA_RECS_MIN_RECORDS && this.builtFrom === this.dataList) {
+      const at = this.heldFirst(CAMERA_RECS_OP, (id) => [id]) as Uint32Array | null;
+      if (at) this.cameraRecs = Array.from(at, (i) => this.recList.get(i)!);
+    }
     this.cameraRecs ??= this.recChunks.chunkArrays().flatMap((chunk) => chunk.filter((r) => r.type === PLUGIN && this.pluginName(r) === CAMERA_PLUGIN));
     for (const r of this.cameraRecs) {
       let layer: Rec | null = null;

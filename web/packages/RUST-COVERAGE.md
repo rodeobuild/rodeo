@@ -499,6 +499,42 @@ walkObject 19.54 s to 7.01 s, 966 emitOne 0.57 s to 0.27 s (2,740 calls). Ops 96
 call as 965 now, and none of them does work that the memo could hold, so the rest is not profiled here. Model3d's first
 build (op 940) is routed behind its gate as before.
 
+Model3d's first build (op 941, 2026-12-17, branch opt-vwx-sheets): a held 3D export (walk, names and GLB writing in one
+op) was measured first and not built. On bedlam v2 (448k triangles) the walk takes 87 to 100 ms the first time and 22 to
+24 after; writing the GLB from model3d()'s meshes takes 32 ms first and 11 warm. A held GLB op saves about 35 ms only on
+an export from a page that never built its 3D, and loses whenever model3d() is already built (it walks again, 25 to 30
+ms, against the 11 ms write); a 3D view after it would build again. The first build itself is what every 3D view and
+export pays, so it was profiled instead. The walk's other textured objects (overall_uvs) copied their triangles out to a
+Value, cloned that object to spread the uvs in and read it back; now walk_overall_uvs_geo works on the walk's Geo, step
+for step. model3d_body, model3d_faces and model3d_solids hash with the Fx hasher (fast_map), not SipHash: their maps are
+only looked up, and summed where they are walked. Paired, same load, op 941 on bedlam v2 (medians of 5 fresh
+processes): first 104 to 108 ms → 89 to 100 at load 8.8, then 70 to 72 → 67 to 68 at load 6; second 29 to 30 → 26 to
+29. What is left of the first call (Node profile, first against second walk): body geometry made once per body and kept
+(edges_covered 4.9 ms, rodeo-csg's outward 4.6, read_wire 3.0, faces_in_plane 2.8, earcut 2.5, malloc and free 4): the
+walk reaches every body, so none of it can wait. vwxModel3dBuildWasm (64,754), vwxModel3dTexturesWasm (1,048,055),
+vwxModel3dBodyWasm (74,256) and vwxModel3dSolidsWasm (809,518) compare to the bit; vwxModel3dRoute passes at load 15
+(bedlam v2 first 72 against TS 159 ms; 4,000 sweeps among 20,000 rectangles 172 against 314).
+
+Second step (2026-12-17): edges_covered matched each triangle corner by a map of the wire's points per x and a scan of
+that x's list; it now looks the corner up in one map on (x by its Map key, y and z by keys under which == values are
+equal, NaN left out), first point kept, so it finds the same point (4.9 → 0.9 ms self on bedlam v2's first walk). The
+map hashes with fast_map's Fm (Fx with murmur's fmix64 finish: round float bits leave Fx's tag bits alike). The walk's
+record-by-pointer map (record_index) is Fx. rodeo-csg's outward listed each side's triangles in a map of lists; it now
+buckets the corner slots by their lower corner (a counting sort, slots in order), so a side's triangles come in the same
+order: native, same bits, old against new, 24,000 triangles 6.3 → 3.4 ms, 76,800 22.0 → 10.5, 480,000 202 → 74. csg.wasm,
+vwx and its dependents, sh3d, rvt and archicad rebuilt; csgWasm, sh3dWasm (5,060), rvtBuildingWasm and the four 3D
+checks compare to the bit. vwxModel3dRoute at load 8 to 9: bedlam v2 first 60.5 / warm 58.3 against TS 146.4 / 137.8;
+4,000 sweeps 161.5 / 71.2 against 285.7 / 295.0; 20,000 extrusions 232.7 / 161.8 against 253.9 / 308.0; in groups of
+100 216.2 / 168.5 against 233.1 / 290.3 (its first call now ahead too; the gate still keeps it in TypeScript).
+
+Gate (2026-12-17): past 60,000 records, model3dRouted also sends a drawing to the module when one record in 16 makes a
+mesh (model3d.ts meshShareReached: countMeshRecords' walk, stopped once the share is found or once 1,024 objects or more
+are seen with fewer than one in 16 making meshes). The made-up 20,000 extrusions in groups of 100 (one in 5) now route;
+every public and private drawing past 60,000 records makes a mesh in one record of 88 or more and keeps its route. Its
+cost where it says no, warm: the Ladybug sample 0.33 to 0.42 ms, the private drawings 0.2 to 0.6, once per first build.
+vwxModel3dRoute with ROUTE_FIRSTS=9, alone on this side, load 14 to 18: 10 of 20 routed, all checks pass; groups of 100
+first 217.0 against 249.4 ms, warm 136.0 against 228.3.
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held
@@ -1219,7 +1255,7 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `viewports` | 125 | rust, routed for sheet layers on the first build of a held drawing (op 1100; design layers and warm calls in TypeScript). Compiled first call: bedlam-v2 2.73 ms against 3.43 in TypeScript; Ladybug 2.86 against 3.13 (9% faster); small 0.06 against 0.18 (2026-12-15) | 1100 | 12 / 0 / 5 |
 | `dlvpShows` | 26 | rust, not routed | 960 | 0 / 1 / 0 |
 | `viewportStyles` | 29 | rust, routed on the first build of a held drawing, the sheet asked for only (op 1101; 2026-12-15, every sheet at once cost 1.9 ms against 0.06 for one sheet on Ladybug sample; Chromium editor medians now Ladybug 1.89 TypeScript against 0.06 module (0.03), bedlam-v2 0.235 against 0.010 (0.04); warm calls are the TypeScript's cache, as before). The real method in fresh processes, median of 3, the object index built first; first call / recompute with the caches cleared, TypeScript against the module: Ladybug 19.0 / 9.9 ms against 6.1 / 2.4 to 2.9 compiled (6.7 / 3.1 cold); bedlam-v2 3.4 / 0.68 against 0.74 / 0.21 compiled (1.36 / 0.21 cold); small Entertainment_BeamAngles 0.25 / 0.001 against 0.028 / 0.001 compiled (0.6 cold). The small sample's cold first call is 0.35 ms over the TypeScript (op 1101 compiles on it; the editor's warm-up, warm.ts WARM_OPS, runs it). The module's gain is the TypeScript's own recompute (a walk of each sheet's records), which it no longer does; the earlier 'losing' reading came from a cold TypeScript side. Route check vwxViewportStylesRoute.check.ts (2026-12-15): 13 public samples, 60 layers, 0 differ, 0 handed over (the hand-over path has no sample yet) | 1101 | 2 / 0 / 2 |
-| `worksheetContents` | 6 | TypeScript only, measured 2026-12-15: first call 0.35 ms on Ladybug (6 contents). Not ported. |  | 5 / 0 / 0 |
+| `worksheetContents` | 6 | rust, not routed (2026-12-17): op 1130 (held_reads.rs) reads it from the held copy, checked against the TypeScript on every public sample, the private ones and made-up sheets (vwxHeldReadsRoute.check.ts). It loses: the answer is one object per cell, which costs more to cross than readWorksheetContents takes (Ladybug, after the editor's warm-up, median of 7 fresh processes, TypeScript / module ms: 19 rows first 0.22 / 0.50, warm 0.012 / 0.034; 84 rows 0.44 / 0.69, 0.076 / 0.137). | 1130 | 5 / 0 / 0 |
 | `databaseIndex` | 6 | TypeScript only |  | 0 / 1 / 0 |
 | `formulaContext` | 23 | TypeScript only |  | 0 / 2 / 0 |
 | `recalcWorksheetsHeld` | 14 | routed |  | 0 / 1 / 0 |
@@ -1228,7 +1264,7 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `formulaRecords` | 11 | TypeScript only |  | 2 / 0 / 0 |
 | `hasLiveWorksheets` | 8 | TypeScript only |  | 3 / 0 / 0 |
 | `worksheetLive` | 5 | TypeScript only |  | 2 / 0 / 0 |
-| `worksheetRows` | 9 | TypeScript only, measured 2026-12-15: first call 0.86 ms on Ladybug (19 rows). Not ported. |  | 2 / 0 / 0 |
+| `worksheetRows` | 9 | routed (2026-12-17) on a held, built copy in step with the records (Model.heldInStep), for a worksheet with no database row: op 1129 (held_reads.rs) answers the rows of texts, nothing else crossing; the record's index is sent so the module needn't scan for it, and only the sheet's own name is looked up (a map of every name cost the first call 2.4 ms). Warmed on the warm drawing's 27-row sheet (warm.ts). Ladybug, after the editor's warm-up, median of 9 fresh processes, TypeScript / module ms: 29 rows first 0.25 / 0.24, warm 0.073 / 0.054; 39 rows 0.35 / 0.39 (level), 0.105 / 0.056; 84 rows 0.44 / 0.35, 0.150 / 0.128. A worksheet with a database row stays in TypeScript: its first call in the module lost by 0.14 ms (its block records' paths), and a database row in the warm drawing costs a 13 ms idle step (Session.setDatabaseRow's recalculation), against 0.5 to 4 ms for the others. Checked on every sheet by op 1129 directly, by name and at its index (vwxHeldReadsRoute.check.ts). | 1129 | 2 / 0 / 0 |
 | `worksheetGrid` | 5 | TypeScript only |  | 1 / 0 / 0 |
 | `resources` | 5 | rust, routed on the first build of a held drawing (op 1110 for a printable-ASCII name table; for the rest op 1121 lists the resources in record order, and TypeScript sorts them with localeCompare and completes the tiles, withTiles; 2026-12-15). Cold first call, fresh processes, ms TypeScript / routed / compiled: Ladybug 18.7 / 14.6 / 12.4; bedlam-v2 11.3 / 4.5 / 1.8; small 6.1 / 0.97 / 0.09. Warm calls stay as they were. vwxResourcesRoute.check.ts: 0 differ on 13 samples (8 with non-ASCII names). 2026-12-15, later: routed from 1024 records (the 526-record Ladybug 2018 drawing is 0.025 ms TypeScript against 0.05 module, so it stays in TypeScript); the answer names each preview's record (previewAt) instead of copying its bytes (2.5 MB on bedlam-v2), read here with embeddedImage; the kind lookup is a match. Chromium editor medians, warmed, per call with the caches cleared: bedlam-v2 0.78 ms TypeScript against 0.66 module (0.85); Ladybug sample 1.88 against 1.94 (1.03, a tie). Node, fresh process, still has bedlam-v2 at 0.48 ms TypeScript against 0.72 module: the Rust walk is the open part (op 1121 raw 0.48 ms, previews about 0.27 ms of it), not yet fixed. The numbers below this in the row are from before the 2026-12-15 routes. Drawings with another character (Ladybug and the onoken sample: Japanese names) are read in TypeScript at once: the module hands them back after reading every resource, and localeCompare beyond ASCII is not ported (1.6 ms lost on Ladybug before the gate). Real method, fresh processes, median of 3, first call / recompute: bedlam-v2 TypeScript 9.2 / 0.47 against 3.1 / 0.88 compiled (4.0 / 0.94 cold); small 6.4 / 0.002 against 0.06 / 0.010 compiled (0.89 cold); Ladybug 19.5 / 1.6 against 18.2 / 1.7 (the TypeScript path now). Both first calls pay the drawing's record-format table (formatDef) and, in a process with no collator yet, V8's first localeCompare (about 6 ms in Node): with the collator warmed, Ladybug's TypeScript first call is 13.9 against a 1.8 ms recompute. Left: non-ASCII resource names need ICU collation (the Ladybug and onoken names are CJK) | 1110 | 99 / 5 / 14 |
 | `textureShaders` | 6 | TypeScript only |  | 1 / 0 / 0 |
@@ -1253,7 +1289,7 @@ Call sites: in the editor (web/src), in vwx's own src, in the other packages (ch
 | `profileOf` | 10 | TypeScript only |  | 2 / 0 / 0 |
 | `symbolRecords` | 6 | TypeScript only, measured 2026-12-15: 0.05 ms (index 0 in the bench, so not representative). Not ported. |  | 2 / 0 / 0 |
 | `recordsOf` | 12 | TypeScript only, measured 2026-12-15: 0.05 / 0.03 ms (no record with children picked, so not representative). Not ported. |  | 0 / 2 / 0 |
-| `cameras` | 39 | TypeScript only, measured 2026-12-15: first call 7.2 ms on Ladybug (8.6 before the chunk walk), 2.7 bedlam-v2, 2.2 onoken; warm 0.00003 ms; no public sample has a camera. The first call pays the record-format table (formatDef, shared with resources and the plug-in test), not the walk (a bare pass over the records is 3.2 ms; the rest is formatDef). Callers are camera commands (edit.ts 2483 to 2564, floatingPanes). A Rust cameras(id) would build that table too; not ported: small and off the hot path |  | 17 / 5 / 0 |
+| `cameras` | 39 | routed (2026-12-17) from 512 records on a held, built copy in step with the records: op 1131 (held_reads.rs) answers the camera records' indexes (pluginName through the held Doc's record formats, which the TypeScript walk builds on its first call: 8 of its 8.3 ms on Ladybug); the rest (each camera's fields) stays TypeScript, 0.1 ms. After the editor's warm-up, median of 7 fresh processes, first call TypeScript / module ms (uncached warm): 284 records 0.14 / 0.22 (hence the gate); 526 records 0.71 / 0.21 (0.015 / 0.006); bedlam-v2 18,240 0.72 / 0.41 (0.15 / 0.06); onoken 26,345 2.4 / 0.59 (0.25 / 0.11); 35,142 1.33 / 0.61 (0.29 / 0.08); Ladybug 147,423 8.1 / 2.8 (1.26 / 0.83). Op 1131 is checked on every drawing whatever the gate (vwxHeldReadsRoute.check.ts, made-up cameras included). | 1131 | 17 / 5 / 0 |
 | `stories` | 23 | rust, routed from 256 records on the first build (op 1125: stories.rs's readStory, layers by elevation, sorted in TypeScript). Chromium editor medians: Ladybug sample 4.4 ms TypeScript against 0.41 module (0.09); bedlam-v2 0.49 against 0.055 (0.11). vwxHeldReadsRoute.check.ts: 0 differ. | 1125 | 16 / 0 / 1 |
 | `storyRec` | 4 | TypeScript only |  | 0 / 3 / 0 |
 | `recordFormats` | 12 | rust, routed on the first build (op 1123: the plain record formats in record order; the localeCompare sort in TypeScript), 2026-12-15. Cold ms TypeScript / routed / compiled: Ladybug 14.3 / 8.4 / 8.3; bedlam-v2 9.1 / 7.0 / 6.7; small 0.27 / 0.31 / 0.10 (a tie within noise). Warm calls stay on the cached list. vwxResourcesRoute.check.ts: 0 differ. | 1123 | 51 / 0 / 0 |

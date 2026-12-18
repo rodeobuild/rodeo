@@ -47,7 +47,9 @@ use rodeo_format::earcut::earcut;
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
-use std::collections::{HashMap, HashSet};
+// Fx-hashed: these maps and sets are looked up and summed, never walked in an order that shows, so the hasher changes
+// no answer (std's SipHash showed in a first 3D build's profile)
+use crate::fast_map::{FxHashMap as HashMap, FxHashSet as HashSet};
 
 // ---- constants (model3d.ts) ----------------------------------------------------------------------------------------
 
@@ -385,7 +387,7 @@ pub fn bridges_of(ring: &[f64]) -> Option<Vec<usize>> {
     if n == 0 {
         return None;
     }
-    let mut seen: HashSet<(u64, u64)> = HashSet::new();
+    let mut seen: HashSet<(u64, u64)> = HashSet::default();
     let mut twice = false;
     for i in 0..n {
         if !seen.insert(point_key(ring, i)) {
@@ -512,7 +514,7 @@ fn side_faces(ring: &[f64], z0: f64, z1: f64, tris: &mut Vec<f64>, edges: &mut V
     for &b in bridges.iter().flatten() {
         is_bridge[b] = true;
     }
-    let mut turned: HashSet<(u64, u64)> = HashSet::new();
+    let mut turned: HashSet<(u64, u64)> = HashSet::default();
     for i in 0..n {
         if !is_bridge[i] {
             tris.extend_from_slice(&[x(i), y(i), z0, x(i + 1), y(i + 1), z0, x(i + 1), y(i + 1), z1]);
@@ -592,7 +594,7 @@ pub fn hit_bytes(g: &Option<Geo>, keys: usize) -> usize {
 
 /// Slice 9l5's probe: the heap bytes of a map (its allocation, as capacity times the entry, plus what `inner` says each
 /// value holds). An estimate: hashbrown's control bytes are left out.
-pub fn map_bytes<K, V>(m: &HashMap<K, V>, inner: impl Fn(&V) -> usize) -> usize {
+pub fn map_bytes<K, V, S>(m: &std::collections::HashMap<K, V, S>, inner: impl Fn(&V) -> usize) -> usize {
     m.capacity() * (std::mem::size_of::<K>() + std::mem::size_of::<V>()) + m.values().map(inner).sum::<usize>()
 }
 

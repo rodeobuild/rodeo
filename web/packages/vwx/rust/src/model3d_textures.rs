@@ -1429,9 +1429,27 @@ pub fn walk_textured_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64], uvs: Option<&[f6
 }
 
 /// overallUvs(ctx, c, g).
-pub fn walk_overall_uvs(ctx: &mut Ctx, c: &SRec, g: &Value) -> Result<Value, String> {
-    overall_uvs(ctx, c, g)
+/// overall_uvs on the walk's own geometry, step for step, with no Value made of it: the box noted, and where the record's
+/// look has a whole-object texture part, its uvs (and its clamp, where the part has one) set on the geometry, as spread
+/// sets them; else the geometry as it was. The walk's every textured object passes here, and copying its triangles out
+/// to a Value, cloning that object to spread the uvs in and reading it back was a sixth of a first 3D build.
+pub fn walk_overall_uvs_geo(ctx: &mut Ctx, c: &SRec, mut g: crate::model3d_build::Geo) -> Result<crate::model3d_build::Geo, String> {
+    let tris = &g.triangles;
+    note_box(ctx, tris);
+    let look = look_of(ctx, c);
+    let Some(dict) = texture_dict(look) else { return Ok(g) };
+    let Some(overall) = parts_of(dict.data, look.ty)?.into_iter().find(|p| p.part == OVERALL) else { return Ok(g) };
+    let texture = texture_of(&ctx.doc, look, ctx.texture)?;
+    let uvs = part_uvs(ctx, &overall, texture, tris, corner_lo(tris), corner_hi(tris), false);
+    if let Some(u) = uvs {
+        g.uvs = Some(u);
+        if let Some(cl) = clamp_fields(Some(&overall)) {
+            g.texture_clamp = Some(clamp_value(cl));
+        }
+    }
+    Ok(g)
 }
+
 
 /// polyPartUvs(ctx, c, tris).
 pub fn walk_poly_part_uvs(ctx: &mut Ctx, c: &SRec, tris: &[f64]) -> Result<Option<Vec<f64>>, String> {

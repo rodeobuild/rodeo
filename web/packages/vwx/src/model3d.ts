@@ -3219,6 +3219,46 @@ export function countMeshRecords(doc: Model): number {
   return n;
 }
 
+/**
+ * Past ROUTE_COUNTED_RECORDS, a drawing whose design layers hold few objects directly still goes to the module when at least
+ * one record in this many makes a mesh (a drawing of extrusions in groups: 20,000 in groups of 100 is one in 5, and the
+ * module's first build was 216 ms against the TypeScript's 233). The public and private drawings past 60,000 records make a
+ * mesh in one record of 88 or more, and stay as they were.
+ */
+const ROUTE_MESH_SHARE = 16;
+/** meshShareReached gives up once it has seen this many objects and fewer than one in ROUTE_MESH_SHARE of them made meshes. */
+const ROUTE_MESH_PROBE = 1024;
+
+/**
+ * Whether at least `need` records make meshes, walked as countMeshRecords walks them and stopped early: yes once `need` are
+ * found, no once ROUTE_MESH_PROBE objects or more are seen with too few among them (the Ladybug sample: 106 of 73,000
+ * grouped objects, so the gate costs it under two thousand steps, not the whole walk). It only ever says yes on a count it has made.
+ */
+function meshShareReached(doc: Model, need: number): boolean {
+  let n = 0;
+  let seen = 0;
+  const STOP = -1;
+  const count = (parent: Rec, depth: number): number => {
+    for (const c of parent.children) {
+      seen++;
+      if (MESH_MAKING.has(c.type) || (c.type !== BODY && c.children.some((k) => k.type === BODY))) n++;
+      if (n >= need) return STOP;
+      if (seen >= ROUTE_MESH_PROBE && n * ROUTE_MESH_SHARE < seen) return STOP;
+      if (c.type === SYMBOL_INSTANCE && depth < MAX_SYMBOL_DEPTH) {
+        const def = doc.symbols.get(u16(c.data, 0x8e));
+        if (def && count(def, depth + 1) === STOP) return STOP;
+      }
+      if ((c.type === GROUP || c.type === WALL || c.type === SOLID_ADDITION) && count(c, depth) === STOP) return STOP;
+    }
+    return 0;
+  };
+  for (const layer of doc.layerRecs) {
+    if (layer.data[layerKindAt(layer.data)] !== 1) continue;
+    if (count(layer, 0) === STOP) break;
+  }
+  return n >= need;
+}
+
 /** A drawing of fewer records builds here: the module's call costs more than the walk (measured on the public samples). */
 const ROUTE_MIN_RECORDS = 200;
 /** Up to this many records the gate counts the records that make meshes (countMeshRecords: about 1 ms at 20,000). */
@@ -3232,7 +3272,8 @@ const ROUTE_TOP_SHARE = 6;
  * object, 2D ones too (20,000 rectangles: 3 ms against 16), but it first copies every record in and builds its tree, about
  * 0.12 µs a record: so a drawing with nothing on its design layers, or (past 60,000 records) one whose layers hold few of
  * its records directly (the 50 MB public Ladybug sample: 14,860 of 147,423, 33 ms against 27), builds here, as does a
- * small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2).
+ * small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2). Past 60,000 records, a drawing whose
+ * objects sit in groups goes too when one record in ROUTE_MESH_SHARE makes a mesh (meshShareReached).
  */
 export function model3dRouted(doc: Model): boolean {
   const records = doc.recs.length;
@@ -3241,7 +3282,7 @@ export function model3dRouted(doc: Model): boolean {
   for (const l of doc.layerRecs) if (l.data[layerKindAt(l.data)] === 1) top += l.children.length;
   if (top === 0) return false;
   if (records <= ROUTE_COUNTED_RECORDS) return doc.meshRecordCount() > 0;
-  return top * ROUTE_TOP_SHARE >= records;
+  return top * ROUTE_TOP_SHARE >= records || meshShareReached(doc, Math.ceil(records / ROUTE_MESH_SHARE));
 }
 
 /**
