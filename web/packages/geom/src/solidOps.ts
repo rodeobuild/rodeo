@@ -5,7 +5,7 @@
 // Push/Pull's Extrude Face builds a slab on a face to add or take away, its Move Face slides a face's
 // corners along their other faces, and Offset Edge offsets a face's loop in its plane. World mm, z up; triangles are 9 numbers each. Kept apart from the page so a check can run it.
 
-import { outward } from "@rodeo.build/vwx/csg";
+import { outwardTs } from "./outward.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import type { Vec3 } from "@rodeo.build/vwx";
@@ -65,18 +65,10 @@ export function stitched(flat: ArrayLike<number>): Indexed {
   const [tol, pts, tris] = out as [number, number[], number[]];
   const points: Vec3[] = [];
   for (let i = 0; i + 2 < pts.length; i += 3) points.push([pts[i]!, pts[i + 1]!, pts[i + 2]!]);
+  // the module turns the triangles to face out (outward's maths is in its Rust too)
   const triangles: [number, number, number][] = [];
   for (let i = 0; i + 2 < tris.length; i += 3) triangles.push([tris[i]!, tris[i + 1]!, tris[i + 2]!]);
-  // outward welds with the csg module, so it stays in TypeScript: the facing as stitchedTs has it
-  const flatAgain = new Float64Array(9 * triangles.length);
-  triangles.forEach(([a, b, c], i) => {
-    flatAgain.set(points[a], 9 * i);
-    flatAgain.set(points[b], 9 * i + 3);
-    flatAgain.set(points[c], 9 * i + 6);
-  });
-  const oriented = outward(flatAgain, tol / 4);
-  const facing = triangles.map((t, i): readonly [number, number, number] => (oriented[9 * i + 3] === flatAgain[9 * i + 3] && oriented[9 * i + 4] === flatAgain[9 * i + 4] && oriented[9 * i + 5] === flatAgain[9 * i + 5] ? t : [t[0], t[2], t[1]]));
-  return { points, triangles: facing, tol };
+  return { points, triangles, tol };
 }
 
 /** The mesh with its corners welded and its triangles facing out (stitched, in TypeScript alone). */
@@ -181,7 +173,7 @@ export function stitchedTs(flat: ArrayLike<number>): Indexed {
     flatAgain.set(points[b], 9 * i + 3);
     flatAgain.set(points[c], 9 * i + 6);
   });
-  const out = outward(flatAgain, tol / 4);
+  const out = outwardTs(flatAgain, tol / 4);
   const facing = triangles.map((t, i): readonly [number, number, number] => (out[9 * i + 3] === flatAgain[9 * i + 3] && out[9 * i + 4] === flatAgain[9 * i + 4] && out[9 * i + 5] === flatAgain[9 * i + 5] ? t : [t[0], t[2], t[1]]));
   return { points, triangles: facing, tol };
 }

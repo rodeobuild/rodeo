@@ -257,13 +257,147 @@ pub fn stitched(flat: &[f64]) -> Result<(f64, Vec<V3>, Vec<[usize; 3]>), String>
         }
         divide(&points, tol, t, &near, &mut triangles);
     }
-    Ok((tol, points, triangles))
+    // the same points now share exact numbers, so outward's welding can't split them
+    let mut again: Vec<f64> = Vec::with_capacity(9 * triangles.len());
+    for t in &triangles {
+        for &v in t {
+            again.extend_from_slice(&points[v]);
+        }
+    }
+    let oriented = outward(&again, tol / 4.0);
+    let facing: Vec<[usize; 3]> = triangles
+        .iter()
+        .enumerate()
+        .map(|(i, &t)| {
+            let same = oriented[9 * i + 3] == again[9 * i + 3] && oriented[9 * i + 4] == again[9 * i + 4] && oriented[9 * i + 5] == again[9 * i + 5];
+            if same {
+                t
+            } else {
+                [t[0], t[2], t[1]]
+            }
+        })
+        .collect();
+    Ok((tol, points, facing))
+}
+
+/// The JavaScript's Math.round: halves round up, so -2.5 is -2
+fn js_round(x: f64) -> f64 {
+    let r = x.floor();
+    if x - r >= 0.5 {
+        r + 1.0
+    } else {
+        r
+    }
+}
+
+/// A number as a string key the way JavaScript's template strings have it: -0 is 0, every NaN the same
+fn text_key(v: f64) -> u64 {
+    if v.is_nan() {
+        f64::NAN.to_bits()
+    } else {
+        key(v)
+    }
+}
+
+/// outward(tris, weld): the triangles (9 numbers each) turned to face outward. Triangles sharing a side run along it in
+/// opposite directions, and each connected piece is turned round if it encloses a negative volume. Points within weld
+/// are one. A port of vwx's csg outward (its TypeScript body, which stays as outwardTs in geom's outward.ts).
+pub fn outward(tris: &[f64], weld: f64) -> Vec<f64> {
+    let mut out = tris.to_vec();
+    let count = out.len() / 9;
+    let mut ids: HashMap<(u64, u64, u64), u32> = HashMap::new();
+    let mut corners = vec![0u32; 3 * count];
+    for t in 0..count {
+        for k in 0..3 {
+            let i = 9 * t + 3 * k;
+            let id = (text_key(js_round(out[i] / weld)), text_key(js_round(out[i + 1] / weld)), text_key(js_round(out[i + 2] / weld)));
+            let n = ids.len() as u32;
+            corners[3 * t + k] = *ids.entry(id).or_insert(n);
+        }
+    }
+    let side_key = |a: u32, b: u32| -> (u32, u32) {
+        if a < b {
+            (a, b)
+        } else {
+            (b, a)
+        }
+    };
+    let mut by_side: HashMap<(u32, u32), Vec<usize>> = HashMap::new();
+    for t in 0..count {
+        for k in 0..3 {
+            let key = side_key(corners[3 * t + k], corners[3 * t + (k + 1) % 3]);
+            by_side.entry(key).or_default().push(t);
+        }
+    }
+    let mut turned = vec![false; count];
+    let mut seen = vec![false; count];
+    // whether triangle t, as it now runs, goes from a to b
+    let runs = |turned: &[bool], t: usize, a: u32, b: u32| -> bool {
+        let c = if turned[t] {
+            [corners[3 * t], corners[3 * t + 2], corners[3 * t + 1]]
+        } else {
+            [corners[3 * t], corners[3 * t + 1], corners[3 * t + 2]]
+        };
+        (c[0] == a && c[1] == b) || (c[1] == a && c[2] == b) || (c[2] == a && c[0] == b)
+    };
+    for start in 0..count {
+        if seen[start] {
+            continue;
+        }
+        let mut piece: Vec<usize> = Vec::new();
+        let mut queue = vec![start];
+        seen[start] = true;
+        while let Some(t) = queue.pop() {
+            piece.push(t);
+            for k in 0..3 {
+                let (a, b) = (corners[3 * t + k], corners[3 * t + (k + 1) % 3]);
+                let (from, to) = if runs(&turned, t, a, b) { (a, b) } else { (b, a) };
+                let list = by_side.get(&side_key(a, b)).cloned().unwrap_or_default();
+                for u in list {
+                    if seen[u] {
+                        continue;
+                    }
+                    seen[u] = true;
+                    if runs(&turned, u, from, to) {
+                        turned[u] = true;
+                    }
+                    queue.push(u);
+                }
+            }
+        }
+        // measured from one of its points, where the numbers are small
+        let mut volume = 0.0f64;
+        let o = 9 * start;
+        for &t in &piece {
+            let i = 9 * t;
+            let (j, k) = if turned[t] { (i + 6, i + 3) } else { (i + 3, i + 6) };
+            let (ax, ay, az) = (out[i] - out[o], out[i + 1] - out[o + 1], out[i + 2] - out[o + 2]);
+            let (bx, by, bz) = (out[j] - out[o], out[j + 1] - out[o + 1], out[j + 2] - out[o + 2]);
+            let (cx, cy, cz) = (out[k] - out[o], out[k + 1] - out[o + 1], out[k + 2] - out[o + 2]);
+            volume += ax * (by * cz - bz * cy) - ay * (bx * cz - bz * cx) + az * (bx * cy - by * cx);
+        }
+        if volume < 0.0 {
+            for &t in &piece {
+                turned[t] = !turned[t];
+            }
+        }
+    }
+    for t in 0..count {
+        if !turned[t] {
+            continue;
+        }
+        let i = 9 * t;
+        for k in 0..3 {
+            out.swap(i + 3 + k, i + 6 + k);
+        }
+    }
+    out
 }
 
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
-            // 501 stitched(flat triangles)
+            // 501 stitched(flat triangles): the welded points and the triangles facing out
             let flat = match input.at(0) {
                 Value::F64s(f) => f.clone(),
                 _ => return Err("the triangles must be a Float64Array".into()),
@@ -272,6 +406,18 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let pts: Vec<f64> = points.iter().flat_map(|p| p.iter().copied()).collect();
             let tris: Vec<f64> = triangles.iter().flat_map(|t| t.iter().map(|&i| i as f64)).collect();
             Ok(Value::Arr(vec![Value::Num(tol), Value::Nums(pts), Value::Nums(tris)]))
+        }
+        2 => {
+            // 502 outward(flat triangles, weld)
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let weld = match input.at(1) {
+                Value::Num(w) => *w,
+                _ => return Err("the weld must be a number".into()),
+            };
+            Ok(Value::F64s(outward(&flat, weld)))
         }
         _ => Err(format!("no solidOps operation {own}")),
     }

@@ -11,6 +11,7 @@
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
 import * as S from "./solidOps.ts";
+import * as O from "./outward.ts";
 
 let failures = 0;
 let cases = 0;
@@ -129,19 +130,23 @@ function sheet(n: number, rnd: () => number): V3[][] {
   return out;
 }
 
-/** The mesh's triangles as sorted corner triples, to compare the facing-free sets. */
-const triSet = (tris: readonly (readonly number[])[]): string[] => tris.map((t) => [...t].sort((a, b) => a - b).join(",")).sort();
-
 function compareStitched(what: string, flat: Float64Array): void {
   const want = S.stitchedTs(flat);
   const routed = S.stitched(flat);
   compare(`routed stitched ${what}`, { points: routed.points, triangles: routed.triangles, tol: routed.tol }, { points: want.points, triangles: want.triangles, tol: want.tol });
-  // the module's own answer, before outward
+  // the module's own answer, its facing included (outward runs in the module too)
   const raw = wasm.strict(501, [flat]) as [number, number[], number[]];
   compare(`module tol ${what}`, raw[0], want.tol);
   compare(`module points ${what}`, raw[1], want.points.flat());
   const rawTris = Array.from({ length: raw[2].length / 3 }, (_, i) => [raw[2][3 * i], raw[2][3 * i + 1], raw[2][3 * i + 2]]);
-  compare(`module triangles ${what}`, triSet(rawTris), triSet(want.triangles));
+  compare(`module triangles ${what}`, rawTris, want.triangles);
+}
+
+/** outward: the module's turning of the triangles against outwardTs, the same to the bit. */
+function compareOutward(what: string, flat: Float64Array, weld: number): void {
+  const want = O.outwardTs(flat, weld);
+  compare(`routed outward ${what}`, Array.from(O.outward(flat, weld)), Array.from(want));
+  compare(`module outward ${what}`, Array.from(wasm.strict(502, [flat, weld]) as ArrayLike<number>), Array.from(want));
 }
 
 // shapes: cubes, prisms (plain and split), spheres, sheets, far-off origins and tiny and huge sizes
@@ -163,6 +168,7 @@ for (let seed = 1; seed <= 60; seed++) {
   // coplanar overlap: a second copy shifted into the same plane
   if (seed % 9 === 0) tris = [...tris, ...tris.slice(0, Math.min(6, tris.length)).map((t) => t.map((p) => [p[0] + 0.5, p[1], p[2]] as V3))];
   compareStitched(`shape ${seed}`, flatTris(tris));
+  compareOutward(`shape ${seed}`, flatTris(tris), (seed % 2 ? 1e-6 : 1e-2) * scaleBy);
 }
 // soup: random triangles
 for (let seed = 1; seed <= 40; seed++) {
@@ -173,6 +179,7 @@ for (let seed = 1; seed <= 40; seed++) {
   // near-coincident corners (within tolerance) to exercise the welding
   if (seed % 2 === 0) for (const t of tris) t[1] = [t[0][0] + 1e-9, t[0][1], t[0][2]];
   compareStitched(`soup ${seed}`, flatTris(tris));
+  compareOutward(`soup ${seed}`, flatTris(tris), 1e-3);
 }
 // empty and the non-finite hand-off
 compareStitched("empty", new Float64Array(0));
@@ -205,6 +212,9 @@ function timeIt(fn: () => unknown, runs: number): number {
   const tsMs = timeIt(() => S.stitchedTs(flat), 2);
   const modMs = timeIt(() => wasm.strict(501, [flat]), 2);
   console.log(`timing stitched ${triCount.toLocaleString("en")} triangles: TS ${tsMs.toFixed(1)} ms, module ${modMs.toFixed(1)} ms`);
+  const oTs = timeIt(() => O.outwardTs(flat, 1e-3), 2);
+  const oMod = timeIt(() => wasm.strict(502, [flat, 1e-3]), 2);
+  console.log(`timing outward ${triCount.toLocaleString("en")} triangles: TS ${oTs.toFixed(1)} ms, module ${oMod.toFixed(1)} ms`);
 }
 
 console.log(`solidOpsWasm: ${cases} cases, ${nonEmpty} non-empty`);
