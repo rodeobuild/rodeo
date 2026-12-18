@@ -951,6 +951,14 @@ pub fn placed_list_take(read_v: &mut Value) -> Rc<[Placed]> {
     }
 }
 
+/// placed_list_take for the objects the doors-stage read leaves out (host_read_without_objects): the file's library-part objects
+/// are picked one at a time and made into their Placed as they are picked (object_pick, then placed_of_value_with, in order),
+/// so no list of picked Values is held. The same Placed list as placed_list_take gives from the picked objects.
+pub fn placed_list_picked(objects: &[Value], table: &PartTable) -> Rc<[Placed]> {
+    let mut names = ParamNames::default();
+    objects.iter().map(|o| placed_of_value_with(&crate::host_read::object_pick(o, table), &mut names)).collect()
+}
+
 /// read_of with the objects given (placed_list_of(read_v)).
 pub fn read_with_objects(read_v: &Value, objects: Rc<[Placed]>) -> Read {
     let stairs: Vec<Stair> = read_v.get("stairs").as_arr().unwrap_or(&[]).iter().map(stair_of_value).collect();
