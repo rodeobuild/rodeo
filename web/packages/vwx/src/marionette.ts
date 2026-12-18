@@ -55,6 +55,12 @@ const NETWORKS_OP = 1163;
  * first call then compiles the code and loses on every public sample but the largest (vwxWarmRoute.check.ts).
  */
 export function moduleReadsNodes(records: number, built: boolean, warm: boolean, at = false): boolean {
+  const out = wasm.call(1421, [records, built, warm, at]);
+  return out === NO_WASM ? moduleReadsNodesTs(records, built, warm, at) : (out as boolean);
+}
+
+/** The TypeScript body of moduleReadsNodes: the fallback (no module, or a hand-off). */
+export function moduleReadsNodesTs(records: number, built: boolean, warm: boolean, at = false): boolean {
   return warm && built && records >= (at ? NODE_AT_WARM_MIN_RECORDS : NODES_WARM_MIN_RECORDS);
 }
 
@@ -63,6 +69,12 @@ export function moduleReadsNodes(records: number, built: boolean, warm: boolean,
  * nodes once it is warm (`warm`) and its copy's tree is built (`built`, HeldMirror.built), else from MODULE_MIN_NODES.
  */
 export function moduleReadsWires(nodes: number, built: boolean, warm: boolean): boolean {
+  const out = wasm.call(1422, [nodes, built, warm]);
+  return out === NO_WASM ? moduleReadsWiresTs(nodes, built, warm) : (out as boolean);
+}
+
+/** The TypeScript body of moduleReadsWires: the fallback (no module, or a hand-off). */
+export function moduleReadsWiresTs(nodes: number, built: boolean, warm: boolean): boolean {
   return nodes >= (warm && built ? WIRES_WARM_MIN_NODES : MODULE_MIN_NODES);
 }
 

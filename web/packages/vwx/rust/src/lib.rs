@@ -148,6 +148,7 @@
 //! 1418: faces3d.ts (facesOf), see faces3d.rs
 //! 1419: sourceData.ts (sourceDataProblems), see source_data.rs
 //! 1420: edit.ts (flatParts), see flat_parts.rs
+//! 1421 and 1422: marionette.ts (moduleReadsNodes, moduleReadsWires), see marionette_gate.rs
 //! 1340, 1342, 1343: builtins.ts (symbolLibraryTemplate, worksheetImageTemplate, recordFormatTemplate), see builtins_templates.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
@@ -304,6 +305,7 @@ pub mod small_logic;
 pub mod faces3d;
 pub mod source_data;
 pub mod flat_parts;
+pub mod marionette_gate;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -642,6 +644,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1418 => return faces3d::call(op, &input),
         1419 => return source_data::call(op, &input),
         1420 => return flat_parts::call(op, &input),
+        1421 | 1422 => return marionette_gate::call(op, &input),
         1405 | 1406 => return builtins_templates::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         _ => return Err(format!("no operation {op}")),
