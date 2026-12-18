@@ -265,7 +265,7 @@ pub struct SkyPlace {
 }
 
 impl SkyPlace {
-    fn value(&self) -> Value {
+    pub fn value(&self) -> Value {
         Value::obj().set("altitude", self.altitude).set("azimuth", self.azimuth).set("hourAngle", self.hour_angle).into()
     }
 }
@@ -566,7 +566,7 @@ fn num(input: &Value, i: usize) -> R<f64> {
     }
 }
 
-fn sky_value(s: SkyPlace) -> Value {
+pub fn sky_value(s: SkyPlace) -> Value {
     s.value()
 }
 

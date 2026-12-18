@@ -17,12 +17,12 @@ use std::collections::HashMap;
 type R<T> = Result<T, String>;
 
 #[derive(Clone, Copy)]
-struct Grid {
-    w: f64,
-    h: f64,
-    x0: f64,
-    y0: f64,
-    cell: f64,
+pub(crate) struct Grid {
+    pub(crate) w: f64,
+    pub(crate) h: f64,
+    pub(crate) x0: f64,
+    pub(crate) y0: f64,
+    pub(crate) cell: f64,
 }
 
 #[derive(Clone, Copy)]
@@ -51,7 +51,7 @@ fn num(input: &Value, i: usize) -> R<f64> {
     }
 }
 
-fn grid_of(v: &Value) -> R<Grid> {
+pub(crate) fn grid_of(v: &Value) -> R<Grid> {
     Ok(Grid { w: fld(v, "w")?, h: fld(v, "h")?, x0: fld(v, "x0")?, y0: fld(v, "y0")?, cell: fld(v, "cell")? })
 }
 
@@ -79,7 +79,7 @@ fn grid_value(g: Grid) -> Value {
 }
 
 /// A count that the loops run to (JavaScript's `i < n` with a NaN n runs no times; an integer count is exact).
-fn count(x: f64) -> i64 {
+pub(crate) fn count(x: f64) -> i64 {
     if x.is_nan() {
         0
     } else {
@@ -119,7 +119,7 @@ fn grid_over(x0: f64, y0: f64, x1: f64, y1: f64, cells: f64) -> Grid {
 }
 
 /// fillTriangle: sets in `mask` (one byte a cell, row by row from the bottom) the cells whose centres lie in the triangle.
-fn fill_triangle(g: Grid, mask: &mut [u8], ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64) {
+pub(crate) fn fill_triangle(g: Grid, mask: &mut [u8], ax: f64, ay: f64, bx: f64, by: f64, cx: f64, cy: f64) {
     // to cell units, centres at whole numbers + 0.5
     let k = 1.0 / g.cell;
     let x = [(ax - g.x0) * k, (bx - g.x0) * k, (cx - g.x0) * k];

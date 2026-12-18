@@ -217,6 +217,16 @@ export function sunSkyTs(ms: number, latitude: number, longitude: number): SkyPl
   return skyPlaceTs(sunPositionTs(ms), ms, latitude, longitude);
 }
 
+/** The sun's altitude and azimuth at a place for each instant, in one call (ops 401: a study's loop over its times). */
+export function sunSkyMany(instants: readonly number[], latitude: number, longitude: number): SkyPlace[] {
+  const out = wasm.call(401, [instants, latitude, longitude]);
+  return out !== NO_WASM ? (out as SkyPlace[]) : sunSkyManyTs(instants, latitude, longitude);
+}
+
+export function sunSkyManyTs(instants: readonly number[], latitude: number, longitude: number): SkyPlace[] {
+  return instants.map((ms) => sunSkyTs(ms, latitude, longitude));
+}
+
 /** The moon's altitude and azimuth at a place. */
 export function moonSky(ms: number, latitude: number, longitude: number): SkyPlace {
   const out = wasm.call(6, [ms, latitude, longitude]);

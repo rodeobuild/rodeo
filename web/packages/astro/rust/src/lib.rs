@@ -7,7 +7,9 @@
 //! 301 to 399) and module 4 the batches over instants (ops 401 to 499).
 
 pub mod astro;
+pub mod batch;
 pub mod grid;
+pub mod shadow;
 pub mod tide;
 
 use rodeo_format::Value;
@@ -19,6 +21,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         0 => astro::call(own, &input),
         1 => tide::call(own, &input),
         2 => grid::call(own, &input),
+        3 => shadow::call(own, &input),
+        4 => batch::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
