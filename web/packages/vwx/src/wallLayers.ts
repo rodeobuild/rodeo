@@ -21,6 +21,11 @@ export const PLAIN_WALL = "plain-wall:";
 
 /** The template id of a plain wall `height` high made of `layers`. */
 export function plainWallTemplate(height: number, layers: readonly PlainWallLayer[]): string {
+  const out = wasm.call(1386, [height, layers]);
+  return out === NO_WASM ? plainWallTemplateTs(height, layers) : (out as string);
+}
+
+export function plainWallTemplateTs(height: number, layers: readonly PlainWallLayer[]): string {
   const thickness = layers.reduce((sum, l) => sum + l.thickness, 0);
   const packed = layers.map((l) => [l.color, l.thickness, l.topOffset ?? 0, l.bottomOffset ?? 0]);
   return `${PLAIN_WALL}${thickness}:${height}:${encodeURIComponent(JSON.stringify(packed))}`;

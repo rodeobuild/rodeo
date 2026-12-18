@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { palerTs } from "./wallLayers.ts";
+import { palerTs, plainWallTemplateTs } from "./wallLayers.ts";
 import { rng } from "./vwxMarionette.fixtures.ts";
 import { wasm } from "./wasm.ts";
 
@@ -73,6 +73,63 @@ for (let i = 0; i < ROUNDS; i++) {
   const c = rnd() < 0.2 ? pick(EDGE_COLOURS) : randomColour();
   const s = rnd() < 0.2 ? pick(EDGE_SHARES) : rnd();
   oneCase(c, s, `case ${i}`, true);
+}
+
+// plainWallTemplate (op 1386) against its TypeScript body: seeded layer lists (colours with quotes, slashes, controls,
+// astral and lone-surrogate text, offsets missing, null or negative, thicknesses 0, negative, NaN and Infinity), heights of
+// every kind, and inputs the module hands over (a thickness that is a string, a list that is not one, a missing list).
+{
+  const TEMPLATE_COLOURS = ["#3a7bc8", "", "a b&c=d/é", 'x"y\\z', "\n\t\u0001", "ß😀", "#\ud800", "k", "100%", "+ -", "\u2028"];
+  const THICKNESSES = [0, 1, 12.5, 200, -3, NaN, Infinity, -0, 0.1 + 0.2, 1e21, 5e-7];
+  const tmplCase = (height: unknown, layers: unknown, label: string): void => {
+    let tsOut: unknown;
+    let tsThrew = false;
+    try {
+      tsOut = plainWallTemplateTs(height as number, layers as never);
+    } catch {
+      tsThrew = true;
+    }
+    let got: unknown;
+    try {
+      got = wasm.strict(1386, [height, layers]);
+    } catch (e) {
+      if (e instanceof HandedToTypeScript || tsThrew || /unpaired surrogate/.test((e as Error).message)) counts.handedOver++;
+      else {
+        failures++;
+        shown.push(`${label}: the module threw (${(e as Error).message})`);
+      }
+      return;
+    }
+    if (tsThrew) {
+      failures++;
+      shown.push(`${label}: the TypeScript threw but the module answered`);
+      return;
+    }
+    counts.compared++;
+    if ((tsOut as string).length > 0) counts.nonEmpty++;
+    const d = differ(got, tsOut);
+    if (d) {
+      failures++;
+      shown.push(`${label}: ${d}`);
+    }
+  };
+  const HEIGHTS = [0, 2700, 2700.5, -1, NaN, Infinity, 1e-7, 123456789012];
+  for (const h of HEIGHTS) tmplCase(h, [{ color: "#abcdef", thickness: 100 }], `height ${h}`);
+  tmplCase(2700, [], "no layers");
+  tmplCase(2700, undefined, "layers missing");
+  tmplCase(2700, [{ color: "#abc", thickness: "5" }], "thickness as a string");
+  tmplCase("2700", [{ color: "#abc", thickness: 5 }], "height as a string");
+  for (let i = 0; i < ROUNDS / 4; i++) {
+    const n = Math.floor(rnd() * 5);
+    const layers: Record<string, unknown>[] = [];
+    for (let k = 0; k < n; k++) {
+      const l: Record<string, unknown> = { color: rnd() < 0.8 ? pick(TEMPLATE_COLOURS) : randomColour(), thickness: rnd() < 0.8 ? rnd() * 300 : pick(THICKNESSES) };
+      if (rnd() < 0.6) l.topOffset = rnd() < 0.2 ? null : rnd() < 0.2 ? pick(THICKNESSES) : rnd() * 100 - 20;
+      if (rnd() < 0.6) l.bottomOffset = rnd() < 0.2 ? undefined : rnd() * 100 - 20;
+      layers.push(l);
+    }
+    tmplCase(rnd() < 0.8 ? rnd() * 3000 : pick(HEIGHTS), layers, `template case ${i}`);
+  }
 }
 
 // the time of both sides, warm

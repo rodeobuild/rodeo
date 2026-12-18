@@ -133,7 +133,7 @@
 //! 1370 to 1372: vwxMeasure.ts (sweepAngles, fontEntries, meshWords core), see vwx_measure.rs
 //! 1360: viewObjects.ts (cameraDrawing), see view_objects.rs
 //! 1380 and 1381: spaceVolume.ts (prismFaces, volumeSpan), see space_volume.rs
-//! 1385: wallLayers.ts (paler), see wall_layers.rs
+//! 1385 and 1386: wallLayers.ts (paler, plainWallTemplate), see wall_layers.rs
 //! 1400: dashes.ts (paperDashes), see dashes.rs
 //! 1340, 1342, 1343: builtins.ts (symbolLibraryTemplate, worksheetImageTemplate, recordFormatTemplate), see builtins_templates.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
@@ -603,7 +603,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1370 | 1371 | 1372 => return vwx_measure::call(op, &input),
         1360 => return view_objects::call(op, &input),
         1380 | 1381 => return space_volume::call(op, &input),
-        1385 => return wall_layers::call(op, &input),
+        1385 | 1386 => return wall_layers::call(op, &input),
         1400 => return dashes::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         _ => return Err(format!("no operation {op}")),
