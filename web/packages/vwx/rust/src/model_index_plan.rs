@@ -11,7 +11,7 @@ use rodeo_format::wasm::to_typescript;
 
 use crate::dview;
 use crate::geometry::{model_group_plan, stands_up};
-use crate::model3d_solids::aux_tag;
+use crate::model3d_solids::{aux_tag, aux_tag_is};
 use crate::model_doc::Doc;
 use crate::model_plan::shape_of;
 use crate::model_tree::{object_children, Tree, R, SOLIDS};
@@ -39,7 +39,10 @@ const SYMBOL_AT: usize = 0x8e;
 
 /// hasAuxTag: whether record `i` carries an aux record tagged `tag`.
 fn has_aux_tag(t: &Tree, i: usize, tag: &str) -> bool {
-    t.children(i).iter().any(|&k| t.ty(k) == AUX && aux_tag(t.data[k]) == tag)
+    match <&[u8; 4]>::try_from(tag.as_bytes()) {
+        Ok(b) if tag.is_ascii() => t.children(i).iter().any(|&k| t.ty(k) == AUX && aux_tag_is(t.data[k], b)),
+        _ => t.children(i).iter().any(|&k| t.ty(k) == AUX && aux_tag(t.data[k]) == tag),
+    }
 }
 
 /// A group tagged `tag` (isProfileGroup, isSelectionGroup, isPathGroup).

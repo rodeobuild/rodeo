@@ -3179,14 +3179,16 @@ export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; 
   for (let i = 0; i < walk.index.length; i++) {
     const count = walk.meshCount[i];
     const placedCount = walk.placedCount[i];
-    const meshes = walk.meshes.slice(at, at + count);
+    const from = at;
     at += count;
     const placed = placedCount === NO_PLACED ? null : new Map<Rec, number>();
     if (placed) {
       for (let k = 0; k < placedCount; k++, pair += 2) placed.set(doc.recAt(walk.placed[pair])!, walk.placed[pair + 1]);
     }
     if (walk.outside[i]) continue;
-    now.set(doc.recAt(walk.index[i])!, count === 0 && !placed ? NOTHING_KEPT : { meshes, placed });
+    // (the slice only for what is kept: most children make no mesh and place nothing, and an empty slice each was most of
+    // this loop's time on the Ladybug sample's 14,860)
+    now.set(doc.recAt(walk.index[i])!, count === 0 && !placed ? NOTHING_KEPT : { meshes: walk.meshes.slice(from, at), placed });
   }
   return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recAt(d)!, n] as const)) } };
 }

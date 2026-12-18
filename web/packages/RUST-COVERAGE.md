@@ -613,6 +613,15 @@ The worst case, not handled yet: an edit-heavy session whose few unchanged recor
 megabytes. If that shows up, a compaction on save or when idle (copy the records of buffers mostly dead into one new
 buffer, renote their runs) would free them; it is not done (2026-12-18).
 
+The walk itself (op 941 and keptFromWalk, 2026-12-18): Ladybug's model3dInModule on an open mirror, best of 60 in fresh
+processes, about 6.2 → 3.7 ms. The id a child of a layer passes down (topId ?? guidOf) is made when first used, the
+part a group's member walks under is kept as its record and its guid made only for a mesh (a symbol placed as its own
+part compares guids, as two records may share one), aux tags compare as bytes (aux_tag_is) rather than as a String
+each, the builds take the Doc's resource maps (resources_in) rather than reading every record for them each build, and
+keptFromWalk slices meshes only for what it keeps. Three full vwxModel3dRoute runs (VWX_FIRSTS=5, load 8.8 to 12.7)
+pass, 15 of 24 routed: Ladybug without a mirror first call 19.0 / 19.4 / 17.9 against 27.4 / 29.5 / 27.5, warm 15.5 /
+19.2 / 17.6 against 21.1 / 24.6 / 21.7; with its mirror open 12.4 / 11.5 / 12.1 against 26.1 / 23.6 / 23.3.
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held

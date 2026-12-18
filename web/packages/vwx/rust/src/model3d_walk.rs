@@ -27,6 +27,7 @@
 //! csgMax is the triangle limit of the booleans (csgLimit()) and steps the turn steps (currentTurnSteps()): the module
 //! has no state of its own for either, so the caller passes the values the TypeScript would read.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -298,7 +299,8 @@ struct St {
     raw: Option<Vec<(usize, Vec<f64>)>>,
     depth: f64,
     recessed: bool,
-    part: Option<String>,
+    /// the object's part: its record (its guid made only for a mesh, part_id: most parts make none)
+    part: Option<usize>,
     insert: Option<String>,
     chain: Option<usize>,
     instance: Option<Inst>,
@@ -479,8 +481,9 @@ fn placements_map(doc: &Doc) -> R<Rc<HashMap<usize, f64>>> {
     Ok(doc.memo.walk_placements.get_or_init(|| Rc::new(p.iter().copied().collect())).clone())
 }
 
-/// walk_resources of the Doc with Resources::of's textures, built once per Doc: a probe takes them shared, with the
-/// textures' list copied (a few entries per drawing), so no record is read again per call.
+/// walk_resources of the Doc with Resources::of's textures, built once per Doc: a build or probe takes them shared, with
+/// the textures' list copied (a few entries per drawing), so no record is read again per call (op 941 read all of the
+/// Ladybug sample's 147,423 each build, 0.36 ms, until 2026-12-18).
 fn resources_in(doc: &Doc) -> R<(Rc<Resources>, Vec<Res>)> {
     let memo = doc.memo.walk_res.get_or_init(|| walk_resources(doc).map(|w| {
         let (res, textures) = Resources::of(w);
@@ -838,7 +841,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             opacity,
             texture,
             texture_part: g.texture_part,
-            part_id: self.st.part.clone(),
+            part_id: self.st.part.map(|p| self.guid(p)),
             insert_id: self.st.insert.clone(),
             instance: self.st.instance.clone(),
             uvs,
@@ -936,7 +939,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
     fn walk_children(&mut self, parent: &SRec<'a>, parent_idx: Option<usize>, m: &Xf, top: Option<&str>, only: Option<usize>) -> R<()> {
         let components = has_component_solids(parent);
         let wall = parent.ty == WALL;
-        let outer_part = self.st.part.clone();
+        let outer_part = self.st.part;
         let outer_chain = self.st.chain;
         let outer_insert = self.st.insert.clone();
         let members = parent.ty == GROUP && parent_idx.is_some() && self.st.chain == parent_idx;
@@ -953,14 +956,19 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             if NOT_GEOMETRY.contains(&ty) || PLAN_ONLY.contains(&ty) {
                 continue;
             }
-            // topId ?? guidOf(c)
-            let top_s: String = match top {
-                Some(t) => t.to_string(),
-                None => self.guid(cidx),
-            };
+            // topId ?? guidOf(c), made when first used (most children of a layer make no mesh and walk nothing: 2026-12-18)
+            let top_cell: OnceCell<String> = OnceCell::new();
+            macro_rules! top_s {
+                () => {
+                    match top {
+                        Some(t) => t,
+                        None => top_cell.get_or_init(|| self.doc.tree.guid(cidx)).as_str(),
+                    }
+                };
+            }
             if top.is_none() || members {
                 self.st.chain = if ty == GROUP { Some(cidx) } else { None };
-                self.st.part = if ty == GROUP || top.is_none() { None } else { Some(self.guid(cidx)) };
+                self.st.part = if ty == GROUP || top.is_none() { None } else { Some(cidx) };
             }
             // the doors and windows in a wall are its children too; only its own faces sit back
             if wall {
@@ -977,7 +985,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                 continue;
             }
             if components && ty == GROUP {
-                self.walk(cidx, c, m, Some(&top_s))?;
+                self.walk(cidx, c, m, Some(top_s!()))?;
                 continue;
             }
             // a plug-in object's parts are in its own coordinates, placed by its matrix
@@ -990,7 +998,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         self.st.depth += 1.0;
                         for (l, _visibility) in layers {
                             let lr = self.rec(l)?;
-                            self.walk(l, lr, &at, Some(&top_s))?;
+                            self.walk(l, lr, &at, Some(top_s!()))?;
                         }
                         self.st.depth -= 1.0;
                     }
@@ -999,7 +1007,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             }
             if ty == PLUGIN && self.doc.plugin_name(cidx)?.as_deref() == Some(SITE_MODEL) {
                 if let Some(tin) = solids::tin_geometry(c) {
-                    self.emit(geo_of_solid(tin), &at, cidx, c, &top_s)?;
+                    self.emit(geo_of_solid(tin), &at, cidx, c, top_s!())?;
                     continue;
                 }
             }
@@ -1015,7 +1023,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         None => at,
                     };
                     for piece in pieces {
-                        self.emit(piece, &pm, cidx, c, &top_s)?;
+                        self.emit(piece, &pm, cidx, c, top_s!())?;
                     }
                     continue;
                 }
@@ -1043,13 +1051,13 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                     }
                     let pieces: Vec<Geo> = if ty == EXTRUDE || ty == MULTI_EXTRUDE { self.textured_pieces(cidx, c, &g)? } else { vec![self.overall_uvs(cidx, c, g)?] };
                     for piece in pieces {
-                        self.emit(piece, &mm, cidx, c, &top_s)?;
+                        self.emit(piece, &mm, cidx, c, top_s!())?;
                     }
                     self.tc.set_texture(outer);
                 }
                 // a body is the owner's whole result; only groups also hold further objects
                 if ty == GROUP {
-                    self.walk(cidx, c, m, Some(&top_s))?;
+                    self.walk(cidx, c, m, Some(top_s!()))?;
                 }
                 continue;
             }
@@ -1070,15 +1078,15 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                     self.st.look_idx = Some(cidx);
                 }
                 if c.data.get(SOLID_KIND) != Some(&SOLID_SUBTRACT) {
-                    self.walk(cidx, c, &mm, Some(&top_s))?;
+                    self.walk(cidx, c, &mm, Some(top_s!()))?;
                 } else {
                     match self.subtraction(cidx)? {
-                        Some(g) => self.emit(geo_of_solid(g), &mm, cidx, c, &top_s)?,
+                        Some(g) => self.emit(geo_of_solid(g), &mm, cidx, c, top_s!())?,
                         // too detailed to cut: the first operand uncut
                         None => {
                             if let Some(&op0) = ops.first() {
                                 let fake = fake_parent();
-                                self.walk_children(&fake, None, &mm, Some(&top_s), Some(op0))?;
+                                self.walk_children(&fake, None, &mm, Some(top_s!()), Some(op0))?;
                             }
                         }
                     }
@@ -1100,7 +1108,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                             Some(o) => compose(m, &o),
                             None => *m,
                         };
-                        self.emit(piece, &pm, cidx, c, &top_s)?;
+                        self.emit(piece, &pm, cidx, c, top_s!())?;
                     }
                 }
                 continue;
@@ -1108,7 +1116,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             if ty == LOCUS3D {
                 if let Some((triangles, edges)) = body::locus3d_geometry(c.data)? {
                     let g = Geo { triangles, edges, texture: None, texture_part: None, texture_clamp: None, uvs: None };
-                    self.emit(g, m, cidx, c, &top_s)?;
+                    self.emit(g, m, cidx, c, top_s!())?;
                 }
                 continue;
             }
@@ -1141,7 +1149,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                             g.texture_clamp = Some(clamp_obj(cl));
                         }
                     }
-                    self.emit(g, m, cidx, c, &top_s)?;
+                    self.emit(g, m, cidx, c, top_s!())?;
                 }
                 continue;
             }
@@ -1186,7 +1194,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         texture_clamp: look.clamp.map(clamp_obj),
                         uvs: look.uvs,
                     };
-                    self.emit(g, m, owner_idx, owner, &top_s)?;
+                    self.emit(g, m, owner_idx, owner, top_s!())?;
                 }
                 self.tc.set_texture(outer);
                 continue;
@@ -1208,13 +1216,17 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         let placed = compose(m, &inst);
                         let outer_instance = self.st.instance.clone();
                         // one that is an object of its own (on the layer, or a part) places its definition whole
-                        let id = self.guid(cidx);
-                        if self.st.instance.is_none() && (top_s == id || self.st.part.as_deref() == Some(id.as_str())) {
-                            self.st.instance = Some(Inst { id, symbol: index as f64, matrix: placed });
+                        if self.st.instance.is_none() {
+                            let id = self.guid(cidx);
+                            // (the part's guid against this one's: two records may share a guid)
+                            let t = &self.doc.tree;
+                            if top_s!() == id || self.st.part.is_some_and(|p| p == cidx || t.guid_bytes(p) == t.guid_bytes(cidx)) {
+                                self.st.instance = Some(Inst { id, symbol: index as f64, matrix: placed });
+                            }
                         }
                         self.st.depth += 1.0;
                         let dr = self.rec(def)?;
-                        self.walk(def, dr, &placed, Some(&top_s))?;
+                        self.walk(def, dr, &placed, Some(top_s!()))?;
                         self.st.depth -= 1.0;
                         self.st.repeat = repeat;
                         self.st.instance = outer_instance;
@@ -1223,7 +1235,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                 continue;
             }
             if !c.children.is_empty() {
-                self.walk(cidx, c, &at, Some(&top_s))?;
+                self.walk(cidx, c, &at, Some(top_s!()))?;
             }
         }
         self.st.part = outer_part;
@@ -1329,7 +1341,7 @@ fn compose(a: &Xf, b: &Xf) -> Xf {
 fn build_all(
     doc: &Doc,
     placements: Option<HashMap<usize, f64>>,
-    (res, textures): (Resources, Vec<Res>),
+    (res, textures): (impl Into<Rc<Resources>>, Vec<Res>),
     max: f64,
     steps: f64,
     memo: &mut WalkMemo,
@@ -1349,7 +1361,7 @@ fn build_all(
 fn build_all_objects(
     doc: &Doc,
     placements: Option<HashMap<usize, f64>>,
-    (res, textures): (Resources, Vec<Res>),
+    (res, textures): (impl Into<Rc<Resources>>, Vec<Res>),
     max: f64,
     steps: f64,
     memo: &mut WalkMemo,
@@ -1766,7 +1778,7 @@ pub(crate) fn held_meshes(id: f64, max: f64, steps: f64, answers: &Value) -> R<(
     let built = with_walk_doc(id, |doc, placements| {
         let placements: HashMap<usize, f64> = placements.into_iter().collect();
         let xt = xt_map(&doc.tree.data, &answers)?;
-        build_all(doc, Some(placements), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)
+        build_all(doc, Some(placements), resources_in(doc)?, max, steps, &mut memo, xt)
     });
     crate::held_doc::put_memo(id, memo);
     built
@@ -1777,7 +1789,7 @@ pub(crate) fn held_meshes(id: f64, max: f64, steps: f64, answers: &Value) -> R<(
 fn build_symbol(
     doc: &Doc,
     def: usize,
-    (res, textures): (Resources, Vec<Res>),
+    (res, textures): (impl Into<Rc<Resources>>, Vec<Res>),
     max: f64,
     steps: f64,
     memo: &mut WalkMemo,
@@ -1803,7 +1815,7 @@ pub(crate) fn held_symbol_meshes(id: f64, index: u32, max: f64, steps: f64, answ
     let built = with_walk_doc(id, |doc, _| {
         let Some(&def) = doc.symbol_of.get(&index) else { return Ok(None) };
         let xt = xt_map(&doc.tree.data, &answers)?;
-        build_symbol(doc, def, Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt).map(Some)
+        build_symbol(doc, def, resources_in(doc)?, max, steps, &mut memo, xt).map(Some)
     });
     crate::held_doc::put_memo(id, memo);
     built
@@ -1826,7 +1838,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let built = with_walk_doc(id, |doc, placements| {
                 let placements: HashMap<usize, f64> = placements.into_iter().collect();
                 let xt = xt_map(&doc.tree.data, &answers)?;
-                let (meshes, queued) = build_all(doc, Some(placements), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)?;
+                let (meshes, queued) = build_all(doc, Some(placements), resources_in(doc)?, max, steps, &mut memo, xt)?;
                 Ok(Obj::new().set("meshes", mesh_list(meshes)).set("queued", Value::Arr(queued.into_iter().map(queued_value).collect())).into())
             });
             crate::held_doc::put_memo(id, memo);
@@ -1844,7 +1856,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let built = with_walk_doc(id, |doc, placements| {
                 let map: HashMap<usize, f64> = placements.iter().copied().collect();
                 let xt = xt_map(&doc.tree.data, &answers)?;
-                let (objects, queued) = build_all_objects(doc, Some(map), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)?;
+                let (objects, queued) = build_all_objects(doc, Some(map), resources_in(doc)?, max, steps, &mut memo, xt)?;
                 if op == 942 {
                     // the walk alone (vwxModel3dBuildWasm.check.ts's timings split op 941): its counts out in place of the answer
                     let meshes: usize = objects.iter().map(|o| o.meshes.len()).sum();
