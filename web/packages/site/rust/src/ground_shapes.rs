@@ -179,6 +179,64 @@ fn pts_value(p: &[P]) -> Value {
     Value::F64s(p.iter().flat_map(|q| [q.x, q.y]).collect())
 }
 
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+/// gridRange (terrain.ts): the lowest and highest finite values of a grid, skipping the rest; (0, 0) when none.
+pub fn grid_range(grid: &[f64]) -> (f64, f64) {
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for &v in grid {
+        if !v.is_finite() {
+            continue;
+        }
+        if v < min {
+            min = v;
+        }
+        if v > max {
+            max = v;
+        }
+    }
+    if min.is_finite() {
+        (min, max)
+    } else {
+        (0.0, 0.0)
+    }
+}
+
+/// gridHeightAt (terrain.ts): the height at a point in grid coordinates (cells), bilinear within the grid. A grid of
+/// fewer than two cells a side, or a point that is not finite, is handed back to the TypeScript.
+pub fn grid_height_at(grid: &[f64], nx: f64, ny: f64, x: f64, y: f64) -> Result<f64, String> {
+    if nx < 2.0 || ny < 2.0 || nx.fract() != 0.0 || ny.fract() != 0.0 || !x.is_finite() || !y.is_finite() {
+        return hand_off("a grid point or size the TypeScript takes");
+    }
+    let i = clamp(x.floor(), 0.0, nx - 2.0);
+    let j = clamp(y.floor(), 0.0, ny - 2.0);
+    let fx = clamp(x - i, 0.0, 1.0);
+    let fy = clamp(y - j, 0.0, 1.0);
+    let base = j * nx + i;
+    let cell = |k: f64| -> Result<f64, String> {
+        match grid.get(k as usize) {
+            Some(&v) => Ok(v),
+            None => hand_off("a grid cell past the grid"),
+        }
+    };
+    let a = cell(base)?;
+    let b = cell(base + 1.0)?;
+    let c = cell(base + nx)?;
+    let d = cell(base + nx + 1.0)?;
+    let top = a + (b - a) * fx;
+    let bottom = c + (d - c) * fx;
+    Ok(top + (bottom - top) * fy)
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -210,6 +268,14 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let (trunk, crown) = tree_parts(num(input.at(0))?);
             let faces = |list: Vec<Vec<f64>>| Value::Arr(list.into_iter().map(Value::F64s).collect());
             Ok(Value::Arr(vec![faces(trunk), faces(crown)]))
+        }
+        51 => {
+            let (min, max) = grid_range(&input.at(0).nums().ok_or_else(|| to_typescript("the grid is a list of numbers"))?);
+            Ok(Value::F64s(vec![min, max]))
+        }
+        52 => {
+            let grid = input.at(0).nums().ok_or_else(|| to_typescript("the grid is a list of numbers"))?;
+            Ok(Value::Num(grid_height_at(&grid, num(input.at(1))?, num(input.at(2))?, num(input.at(3))?, num(input.at(4))?)?))
         }
         _ => Err(format!("no ground operation {own}")),
     }
