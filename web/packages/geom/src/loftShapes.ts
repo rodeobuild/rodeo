@@ -3,6 +3,9 @@
 // measured along its length at the share where any section has a vertex, so all have the same number of
 // points and none loses a corner. World mm, z up. Kept apart from the page so a check can run it.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 export type Point3 = readonly [number, number, number];
 
 export interface LoftCurve {
@@ -242,8 +245,45 @@ export function birailRings(railA: LoftCurve, railB: LoftCurve, section: LoftCur
   });
 }
 
-/** A flat polygon's triangles, as lists of its point numbers, by cutting off ears. */
+/** The points as x, y, z triples, flat (for geom.wasm). */
+function flatPoints3(points: readonly Point3[]): Float64Array {
+  const f = new Float64Array(points.length * 3);
+  for (let i = 0; i < points.length; i++) {
+    f[3 * i] = points[i][0];
+    f[3 * i + 1] = points[i][1];
+    f[3 * i + 2] = points[i][2];
+  }
+  return f;
+}
+
+/** The rings as one flat list of x, y, z triples, ring by ring (for geom.wasm). */
+function flatRings(rings: readonly (readonly Point3[])[]): Float64Array {
+  const count = rings[0].length;
+  const f = new Float64Array(rings.length * count * 3);
+  for (let r = 0; r < rings.length; r++) {
+    for (let j = 0; j < count; j++) {
+      const p = rings[r][j];
+      const at = 3 * (r * count + j);
+      f[at] = p[0];
+      f[at + 1] = p[1];
+      f[at + 2] = p[2];
+    }
+  }
+  return f;
+}
+
+/** A flat polygon's triangles, as lists of its point numbers, by cutting off ears (capTrianglesTs, in geom.wasm when in use). */
 export function capTriangles(ring: readonly Point3[]): number[][] {
+  const out = wasm.call(401, [flatPoints3(ring)]);
+  if (out === NO_WASM) return capTrianglesTs(ring);
+  const f = out as number[];
+  const tris: number[][] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) tris.push([f[i]!, f[i + 1]!, f[i + 2]!]);
+  return tris;
+}
+
+/** A flat polygon's triangles, as lists of its point numbers, by cutting off ears. */
+export function capTrianglesTs(ring: readonly Point3[]): number[][] {
   const normal = unit(turning(ring));
   const left = ring.map((_, i) => i);
   const out: number[][] = [];
@@ -274,6 +314,17 @@ export function capTriangles(ring: readonly Point3[]): number[][] {
 
 /** The loft's faces, triangles of 9 numbers each. The rings run the same way, so does each face. */
 export function loftFaces(rings: readonly (readonly Point3[])[], closedRing: boolean, solid: boolean): number[][] {
+  if (rings.length === 0 || rings.some((r) => r.length !== rings[0].length)) return loftFacesTs(rings, closedRing, solid);
+  const out = wasm.call(402, [rings.length, rings[0].length, flatRings(rings), closedRing, solid, rings[0] === rings[rings.length - 1]]);
+  if (out === NO_WASM) return loftFacesTs(rings, closedRing, solid);
+  const f = out as number[];
+  const faces: number[][] = [];
+  for (let i = 0; i + 8 < f.length; i += 9) faces.push([f[i]!, f[i + 1]!, f[i + 2]!, f[i + 3]!, f[i + 4]!, f[i + 5]!, f[i + 6]!, f[i + 7]!, f[i + 8]!]);
+  return faces;
+}
+
+/** The loft's faces, triangles of 9 numbers each (loftFaces, in geom.wasm when in use, else this). */
+export function loftFacesTs(rings: readonly (readonly Point3[])[], closedRing: boolean, solid: boolean): number[][] {
   const faces: number[][] = [];
   const count = rings[0].length;
   const tri = (a: Point3, b: Point3, c: Point3): void => {
@@ -290,14 +341,21 @@ export function loftFaces(rings: readonly (readonly Point3[])[], closedRing: boo
   const ends = rings[0] === rings[rings.length - 1];
   if (solid && closedRing && !ends) {
     const [first, last] = [rings[0], rings[rings.length - 1]];
-    for (const [a, b, c] of capTriangles(first)) tri(first[c], first[b], first[a]);
-    for (const [a, b, c] of capTriangles(last)) tri(last[a], last[b], last[c]);
+    for (const [a, b, c] of capTrianglesTs(first)) tri(first[c], first[b], first[a]);
+    for (const [a, b, c] of capTrianglesTs(last)) tri(last[a], last[b], last[c]);
   }
   return faces;
 }
 
 /** Lines that show the loft before it's made: its sections and a few lines running along it, 6 numbers a line. */
 export function loftWires(rings: readonly (readonly Point3[])[], closedRing: boolean): number[] {
+  if (rings.length === 0 || rings.some((r) => r.length !== rings[0].length)) return loftWiresTs(rings, closedRing);
+  const out = wasm.call(403, [rings.length, rings[0].length, flatRings(rings), closedRing]);
+  return out !== NO_WASM ? Array.from(out as number[]) : loftWiresTs(rings, closedRing);
+}
+
+/** Lines that show the loft before it's made (loftWiresTs). */
+export function loftWiresTs(rings: readonly (readonly Point3[])[], closedRing: boolean): number[] {
   const out: number[] = [];
   const count = rings[0].length;
   for (const ring of rings) {
