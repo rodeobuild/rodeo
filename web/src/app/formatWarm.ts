@@ -67,6 +67,9 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   ifc: () => import("@rodeo.build/ifc/write"),
   // the SketchUp writer (its warm-up: write.ts; the 2017 export takes the module only once warm)
   skp: () => import("@rodeo.build/skp"),
+  // the STL reader's and writers' module and its warm-up (write.ts: a made-up mesh through operations 1 to 3), so a model
+  // read or written after the file is chosen runs compiled code, and the count's first call wins from 1,000 triangles
+  stl: () => import("@rodeo.build/stl"),
   worksheet: () => import("@rodeo.build/worksheet"),
   // the GDTF file writer and reader (their warm-up: write.ts; the MVR export's gdtfFile, and parseGdtf once warm)
   gdtf: () => import("@rodeo.build/gdtf"),
@@ -95,7 +98,6 @@ export const PREPARED: Readonly<Record<string, readonly string[]>> = {
   dwf: ["dwf"],
   hpgl: ["hpgl"],
   obj: ["obj"],
-  stl: ["stl"],
   "3ds": ["3ds"],
   "3mf": ["3mf"],
   blend: ["blend"],
