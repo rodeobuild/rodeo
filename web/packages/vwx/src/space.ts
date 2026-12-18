@@ -10,6 +10,13 @@
 
 import type { EditSession, NewShape, Pt, RecordField, RecordValue, VwxDocument } from "./index.ts";
 import { formatArea, formatLength } from "./units.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+// The pure geometry of a ring (cleanRing, signedArea, perimeterOf, centroidOf, insideRing, roomSides, figuresOf) has a Rust
+// port (../rust/src/space_rings.rs, ops 1230 to 1236). Each export runs there once a program hands the module to wasm.ts,
+// and its ...Ts body (the TypeScript) until then, or when the module hands a value over. Same values to the bit. The
+// functions that read a Space or the document stay TypeScript.
 
 /** the plug-in, as its parameters' record is named */
 export const SPACE = "Space";
@@ -209,6 +216,11 @@ export function frameOf(doc: VwxDocument, id: string): { toWorld(q: Pt): Pt; toL
 
 /** A ring without a repeated last corner or corners doubled within a thousandth of a millimetre. */
 export function cleanRing(points: readonly Pt[]): Pt[] {
+  const out = wasm.call(1230, [points]);
+  return out === NO_WASM ? cleanRingTs(points) : (out as Pt[]);
+}
+
+export function cleanRingTs(points: readonly Pt[]): Pt[] {
   const out: Pt[] = [];
   for (const p of points) {
     const last = out[out.length - 1];
@@ -293,12 +305,27 @@ export function ringOf(doc: VwxDocument, id: string): Pt[] | null {
   return ring.length >= 3 ? ring : null;
 }
 
-export const signedArea = (ring: readonly Pt[]): number => ring.reduce((a, p, i) => a + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0) / 2;
+export function signedArea(ring: readonly Pt[]): number {
+  const out = wasm.call(1231, [ring]);
+  return out === NO_WASM ? signedAreaTs(ring) : (out as number);
+}
 
-export const perimeterOf = (ring: readonly Pt[]): number => ring.reduce((a, p, i) => a + Math.hypot(ring[(i + 1) % ring.length].x - p.x, ring[(i + 1) % ring.length].y - p.y), 0);
+export const signedAreaTs = (ring: readonly Pt[]): number => ring.reduce((a, p, i) => a + p.x * ring[(i + 1) % ring.length].y - ring[(i + 1) % ring.length].x * p.y, 0) / 2;
+
+export function perimeterOf(ring: readonly Pt[]): number {
+  const out = wasm.call(1232, [ring]);
+  return out === NO_WASM ? perimeterOfTs(ring) : (out as number);
+}
+
+export const perimeterOfTs = (ring: readonly Pt[]): number => ring.reduce((a, p, i) => a + Math.hypot(ring[(i + 1) % ring.length].x - p.x, ring[(i + 1) % ring.length].y - p.y), 0);
 
 /** A ring's centroid; its first corner when it has no area. */
 export function centroidOf(ring: readonly Pt[]): Pt {
+  const out = wasm.call(1233, [ring]);
+  return out === NO_WASM ? centroidOfTs(ring) : (out as Pt);
+}
+
+export function centroidOfTs(ring: readonly Pt[]): Pt {
   const a = signedArea(ring);
   if (Math.abs(a) < 1e-9) return ring[0] ?? { x: 0, y: 0 };
   let cx = 0;
@@ -314,6 +341,11 @@ export function centroidOf(ring: readonly Pt[]): Pt {
 }
 
 export function insideRing(p: Pt, ring: readonly Pt[]): boolean {
+  const out = wasm.call(1234, [p, ring]);
+  return out === NO_WASM ? insideRingTs(p, ring) : (out as boolean);
+}
+
+export function insideRingTs(p: Pt, ring: readonly Pt[]): boolean {
   let inside = false;
   for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
     const a = ring[i];
@@ -328,6 +360,11 @@ export function insideRing(p: Pt, ring: readonly Pt[]): boolean {
  * a room's Length and Width (20 of the 2023 demo's 28 Spaces to a millimetre; the rest are larger).
  */
 export function roomSides(ring: readonly Pt[]): { length: number; width: number } {
+  const out = wasm.call(1235, [ring]);
+  return out === NO_WASM ? roomSidesTs(ring) : (out as { length: number; width: number });
+}
+
+export function roomSidesTs(ring: readonly Pt[]): { length: number; width: number } {
   let best = { length: 0, width: 0, area: Infinity };
   for (let i = 0; i < ring.length; i++) {
     const a = ring[i];
@@ -368,6 +405,11 @@ export interface SpaceFigures {
  * no gross volume, as the 2023 demo's Spaces without one have 0).
  */
 export function figuresOf(net: readonly Pt[], gross: readonly Pt[] | null, height: number, floorToFloor: number): SpaceFigures {
+  const out = wasm.call(1236, [net, gross, height, floorToFloor]);
+  return out === NO_WASM ? figuresOfTs(net, gross, height, floorToFloor) : (out as SpaceFigures);
+}
+
+export function figuresOfTs(net: readonly Pt[], gross: readonly Pt[] | null, height: number, floorToFloor: number): SpaceFigures {
   const area = Math.abs(signedArea(net));
   const g = gross && gross.length >= 3 ? gross : net;
   const grossArea = Math.abs(signedArea(g));
