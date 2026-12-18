@@ -82,26 +82,49 @@ interface Row {
 }
 const rows: Row[] = [];
 
-async function time(drawing: string, bytes: Uint8Array): Promise<void> {
-  const open = (): Model => openVwx(bytes, drawing).doc as Model;
+/** The route's steps on a drawing whose mirror is open already (the mirrored rows): the walk alone. */
+function moduleBuildHeld(doc: Model): unknown[] | null {
+  const held = doc.heldMirror();
+  if (!held) return null;
+  const out = wasm.strict(941, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(doc)], { oneBuffer: true });
+  return keptFromWalk(doc, out as WalkAnswer).meshes;
+}
+
+/**
+ * Times a drawing's first build both ways. `mirrored`: with the module's copy of its records opened and its tree built
+ * first, untimed, as the editor's idle steps leave it (the gate then sees it open: Model.mirrorHeld), for the drawings
+ * past 60,000 records.
+ */
+async function time(drawing: string, bytes: Uint8Array, mirrored = false): Promise<void> {
+  const opened = (): Model => openVwx(bytes, drawing).doc as Model;
+  const open = (): Model => {
+    const d = opened();
+    // the copy opened and its tree built, as the editor's idle steps leave a drawing (formatWarm.ts: copied, then built)
+    if (mirrored && !d.heldMirror()?.build()) throw new Error(`${drawing}: no mirror`);
+    return d;
+  };
+  const viaModule = (d: Model): unknown[] | null => (mirrored ? moduleBuildHeld(d) : moduleBuild(d));
   let gate = 0;
   let routed = false;
   let records = 0;
   {
+    if (mirrored) await wasm.use(MODULE);
     const probe = open();
     gate = ms(() => model3dRouted(probe));
     routed = model3dRouted(probe);
     records = probe.recs.length;
+    probe.dropMirror();
   }
+  if (mirrored) drawing += " (mirror open)";
   const load = loadavg()[0].toFixed(1);
   // the answers compared first, and let go before anything is timed
   {
     await wasm.use(MODULE);
-    const a = open();
+    const a = opened();
     const want = buildModel3d(a, newKeptModel());
     cancelXt(a);
     const b = open();
-    const got = routed ? b.model3d() : moduleBuild(b);
+    const got = routed ? b.model3d() : viaModule(b);
     cancelXt(b);
     b.dropMirror();
     if (got === null) {
@@ -119,7 +142,7 @@ async function time(drawing: string, bytes: Uint8Array): Promise<void> {
   let modFirst = Infinity;
   for (let k = 0; k < FIRSTS; k++) {
     {
-      const ts1 = open();
+      const ts1 = opened();
       gc();
       tsFirst = Math.min(tsFirst, ms(() => buildModel3d(ts1, newKeptModel())));
       cancelXt(ts1);
@@ -128,7 +151,7 @@ async function time(drawing: string, bytes: Uint8Array): Promise<void> {
     {
       const m1 = open();
       gc();
-      modFirst = Math.min(modFirst, ms(() => (routed ? m1.model3d() : moduleBuild(m1))));
+      modFirst = Math.min(modFirst, ms(() => (routed ? m1.model3d() : viaModule(m1))));
       cancelXt(m1);
       m1.dropMirror();
     }
@@ -136,11 +159,11 @@ async function time(drawing: string, bytes: Uint8Array): Promise<void> {
   const tsAll: number[] = [];
   const modAll: number[] = [];
   for (let i = 0; i < RUNS; i++) {
-    const a = open();
+    const a = opened();
     tsAll.push(ms(() => buildModel3d(a, newKeptModel())));
     cancelXt(a);
     const b = open();
-    modAll.push(ms(() => (routed ? b.model3d() : moduleBuild(b))));
+    modAll.push(ms(() => (routed ? b.model3d() : viaModule(b))));
     cancelXt(b);
     b.dropMirror();
   }
@@ -156,6 +179,7 @@ for (const path of walk(ROOT)) {
     continue;
   }
   await time(path.slice(ROOT.length + 1), bytes);
+  if (rows.at(-1)!.records > 60_000) await time(path.slice(ROOT.length + 1), bytes, true);
 }
 const made: [string, () => Uint8Array][] = [
   ["made-up 20,000 rectangles, every 50th extruded", () => madeMix("extrude", 20_000, 50)],
@@ -166,7 +190,11 @@ const made: [string, () => Uint8Array][] = [
   ["made-up 20,000 extrusions", () => madeMix("extrude", 20_000, 1)],
   ["made-up 20,000 extrusions in groups of 100", () => madeMix("extrude", 20_000, 1, 100)],
 ];
-for (const [name, make] of made) await time(name, make());
+for (const [name, make] of made) {
+  const bytes = make();
+  await time(name, bytes);
+  if (rows.at(-1)!.records > 60_000) await time(name, bytes, true);
+}
 
 const f = (x: number): string => x.toFixed(1);
 console.log(`runs ${RUNS} (best of), ms; module: model3d() for a routed drawing, the route's steps for one kept here`);

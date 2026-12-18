@@ -16,11 +16,12 @@ import type { ListLike, Splice } from "./splice.ts";
 import { Chunked } from "./chunked.ts";
 import { wasm } from "./wasm.ts";
 
-/** held_doc.rs's operations: close (701), openRecords (704), applySplices (705), digest (706). */
+/** held_doc.rs's operations: close (701), openRecords (704), applySplices (705), digest (706), openRecordsAt (708). */
 export const CLOSE = 701;
 const OPEN_RECORDS = 704;
 const APPLY_SPLICES = 705;
 const DIGEST = 706;
+const OPEN_RECORDS_AT = 708;
 /** model_gather.rs's viewportIds, which builds the Doc first (build) */
 const VIEWPORT_IDS = 1106;
 
@@ -41,19 +42,6 @@ const VIEWPORT_IDS = 1106;
  * allocator's doubling is the cost of any grow, format's wasm.rs, which vwx does not change).
  */
 export const MIRROR_MAX_BYTES = 160 * 1024 * 1024;
-
-/** About how much of a drawing's records each piece HeldMirror.open sends after the first holds. */
-const OPEN_STEP_BYTES = 4 * 1024 * 1024;
-/**
- * The share of a drawing's records HeldMirror.open's first piece holds (at least OPEN_STEP_BYTES). The format crate has
- * a call take four times its input before it starts (RESERVE_PER_BYTE), in one grow of the module's memory when it must:
- * so a first piece of a quarter takes room for most of the copy at once, where 4 MB pieces alone grew the memory by
- * 16 MB every few pieces, and V8 in Node answered each grow with a full collection of the heap (about 37 ms each with a
- * 100 MB heap: 126 MB of records copied in 255 ms, against 69 with this and 126 in one call). Chromium doesn't collect
- * there (40 ms with 4 MB pieces, 45 with this, 66 in one call). The room taken but not yet used is not in the page's
- * resident memory.
- */
-const OPEN_FIRST_SHARE = 0.25;
 
 /** The ids the table tells mirrors apart by (one module per page, so a counter does). */
 let nextId = 1;
@@ -148,62 +136,41 @@ export class HeldMirror {
   }
 
   /**
-   * Holds `datas` in the module under a new id, now; null when the module isn't in use, refused a piece, or the records
-   * pass MIRROR_MAX_BYTES. Records of more than OPEN_STEP_BYTES go over in pieces (as `opening` sends them, one after
-   * another in this call: a first of OPEN_FIRST_SHARE of them, then pieces of about OPEN_STEP_BYTES), never as one value:
-   * one value of all of them was in memory five times at once (a buffer of them here, the call's encoding of it, the
-   * module's copy of that, the value it reads from it, and the records), and the module's memory never shrinks, so the
-   * copy alone left it at 3.7 times the records' size (481 MB for 110 MB of records) where pieces leave 1.1 to 1.5 (167),
-   * the page 885 MB resident against 668 in Chromium, and the copy is quicker there (38 ms against 70 for 110 MB). With
-   * that room taken at the copy, the first held DXF export of 150 MB of records (or PDF of 170 MB) took the module past
-   * wasm.ts's 1 GB, which started it afresh and lost the copy; in pieces both stayed under it. After every held export
-   * the module's memory is bigger in pieces (676 MB against 481 for 110 MB: the allocator doubles it when an export needs
-   * more, and one value had left room the exports reused), but the page's resident memory is the same or less (1035
-   * against 1033 MB for 110 MB of records, 538 against 592 for the Ladybug sample's 49 MB). Records of one piece go in
-   * one call (openInOne). The module holds the same records either way.
+   * Holds `datas` in the module under a new id, now; null when the module isn't in use, can't make room for them or
+   * refused them, or the records pass MIRROR_MAX_BYTES. The records are written straight into room the module makes for
+   * them (wasm.room), which openRecordsAt (708) takes over as the mirror's arena: one copy of them, the module's memory
+   * grown once, to their size. (Until 2026-12-18 they went over as one buffer of them, or in pieces of a quarter and then
+   * about 4 MB each: copied into that buffer, into the call's message in the module, and from that into the value the
+   * module read, the memory taking 1.1 to 1.5 times their size. The Ladybug sample's 147,423 records, 49 MB, took 27 to
+   * 31 ms in Node. `opening` still sends pieces, for idle moments.) The module holds the same records either way.
    */
   static open(records: ListLike<Uint8Array> | readonly Uint8Array[]): HeldMirror | null {
     const datas = asList(records);
     let size = 0;
     for (const d of datas) size += d.length;
-    if (size <= OPEN_STEP_BYTES) return HeldMirror.openInOne(datas, size);
-    const opening = HeldMirror.opening(datas, OPEN_STEP_BYTES, Math.max(OPEN_STEP_BYTES, size * OPEN_FIRST_SHARE));
-    if (!opening) return null;
-    for (;;) {
-      const m = opening.step();
-      if (m !== undefined) {
-        // a piece buffer grown past the idle copy's own size is let go (the next open makes it again)
-        if (pieceBuffer.length > OPEN_STEP_BYTES) pieceBuffer = new Uint8Array(0);
-        return m;
-      }
-    }
-  }
-
-  /**
-   * open for records of one piece (`size` bytes, at most OPEN_STEP_BYTES): one openRecords call, as opening's one step
-   * would make it but without its machinery, which made such an open 0.1 to 0.2 ms slower (a 718-record drawing).
-   */
-  private static openInOne(datas: ListLike<Uint8Array>, size: number): HeldMirror | null {
-    if (!wasm.inUse()) return null;
+    if (size > MIRROR_MAX_BYTES) return null;
+    const room = wasm.room(size);
+    if (!room) return null;
     const lengths = new Uint32Array(datas.length);
-    if (pieceBuffer.length < size) pieceBuffer = new Uint8Array(size);
-    const piece = pieceBuffer.subarray(0, size);
+    const view = room.view;
     let p = 0;
     let i = 0;
     for (const d of datas) {
+      // (set for every record: copying short ones byte by byte measured level up to 64 bytes, slower at 128)
       lengths[i++] = d.length;
-      piece.set(d, p);
+      view.set(d, p);
       p += d.length;
     }
     const id = nextId++;
     let out: unknown;
     try {
-      out = wasm.call(OPEN_RECORDS, [id, lengths, piece]);
+      // the room is the module's from here, whatever the call answers (a call refused before it reaches the module,
+      // which numbers and a Uint32Array never are, would leave it allocated until the instance is renewed)
+      out = wasm.call(OPEN_RECORDS_AT, [id, lengths, room.at, size]);
     } catch {
       out = NO_WASM;
     }
     if (out !== datas.length) return null;
-    letGoOfScratch();
     return new HeldMirror(id, datas, size, datas);
   }
 

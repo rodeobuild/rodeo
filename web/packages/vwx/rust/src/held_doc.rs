@@ -14,7 +14,9 @@
 //!                                    the worksheet context kept by set_live, which indexes the old records
 //!   706 digest [id]                 -> Uint32Array: each record's byte length then its CRC-32, in record order
 //! 707 writeHeld [id, header] -> the .vwx bytes of the held drawing, its records written from the module's copy (write_held_op)
-//! 704 to 707 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 708 to 719 are free.
+//! 708 openRecordsAt [id, lengths, at, size] -> count: as 704, the bytes already in the module at `at` (room rodeo_alloc gave,
+//!                                  which the mirror takes over as its arena: open_records_at_op)
+//! 704 to 708 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 709 to 719 are free.
 //!
 //! Each held drawing keeps its tree and Doc (model_doc.rs's with_doc builds them on first use; DocCache below) until its
 //! records change: a splice, a close, a newer open dropping it, or an open under its id drops them with it.
@@ -372,6 +374,28 @@ pub fn open_records_op(input: Value) -> Result<Value, String> {
     Ok(Value::Num(n as f64))
 }
 
+/// Operation 708: as 704, with the records' bytes already in the module, written there by the caller into room that
+/// `rodeo_alloc(size)` gave (input [id, lengths, at, size]): the room becomes the mirror's arena as it is, so the records
+/// are copied once (the caller's lists straight into the module), not three times (into a buffer of them, the call's
+/// message, and the value read from it). The room is taken over before anything else is read, so it is never the
+/// caller's to free once this is called, whether this answers or refuses.
+pub fn open_records_at_op(input: &Value) -> Result<Value, String> {
+    let at = input.at(2).as_f64().unwrap_or(-1.0);
+    let size = input.at(3).as_f64().unwrap_or(-1.0);
+    if !(at > 0.0 && at.fract() == 0.0 && size >= 0.0 && size.fract() == 0.0 && at + size <= u32::MAX as f64) {
+        return Err(to_typescript("the records' room is not where the module put it"));
+    }
+    // SAFETY: the caller has `at` from rodeo_alloc(size) (format's wasm::alloc: a Vec<u8> of capacity size.max(1),
+    // forgotten), written and not freed, and hands it over here: it is owned once, by this Vec.
+    let arena = unsafe { Vec::from_raw_parts(at as usize as *mut u8, size as usize, (size as usize).max(1)) };
+    let id = id_of(input.at(0))?;
+    let lengths = counts_of(input.at(1), "the record lengths")?;
+    let recs = ranges_of(&lengths, arena.len())?;
+    let n = recs.len();
+    keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
+    Ok(Value::Num(n as f64))
+}
+
 /// Operation 705: applies the Model's splices to the mirror held under `id` (input [id, splices, lengths, bytes]):
 /// `splices` are flat start, del, add triples in order, each start where it is before any applies, and the records they
 /// add come with `lengths` and `bytes`. Answers the record count after. Drops the context kept by set_live, which indexes
@@ -555,7 +579,7 @@ pub fn drawable_indexes_op(input: &Value) -> Result<Value, String> {
     with_held(input, |h| Ok(Value::U32s(h.drawable().to_vec())))
 }
 
-/// The module's operations 700 to 707 (lib.rs dispatches 700 to 719 here; 708 to 719 are free).
+/// The module's operations 700 to 708 (lib.rs dispatches 700 to 719 here; 709 to 719 are free).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         700 => open_op(&input),
@@ -566,6 +590,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         705 => apply_splices_op(&input),
         706 => digest_op(&input),
         707 => write_held_op(&input),
+        708 => open_records_at_op(&input),
         _ => Err(format!("no held-drawing operation {op}")),
     }
 }

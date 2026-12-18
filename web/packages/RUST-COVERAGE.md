@@ -550,6 +550,26 @@ which forest_of 2, guid 1, placements 1.3, resources 0.8), the decode 3; the Typ
 With the mirror already open the module's 23 ms would be ahead on the first build; the walk over objects that make no
 mesh is not where it loses.
 
+The mirror's copy-in and the rule for an open mirror (2026-12-18, opt-vwx-mirror). HeldMirror.open copied the records
+three times: into one JS buffer, from it into the call's message in the module, and from the message into the value
+the module read. Now the records are written once, straight into room the module makes for them (format's new
+`wasm.room(bytes)`, rodeo_alloc), and held_doc.rs's op 708 openRecordsAt takes that room over as the mirror's arena (the
+records the same: vwxHeldModelWasm's digests). The Ladybug sample's open in Node, fresh processes: first 13.5 to 22 ms
+against 31 to 46, then 8 to 11 against 20 to 24; the module's memory level (302 MB after the read). `opening`, the
+editor's idle steps, still sends pieces: a room kept across steps would point into a new instance after a renewal
+between them. Writing short records byte by byte measured level up to 64 bytes and slower at 128, so every record is
+`set`. The gate now routes any drawing past 60,000 records whose mirror is open (Model.mirrorHeld): the copy is then not
+the build's to pay for. vwxModel3dRoute times each such drawing again with its mirror opened and its tree built first,
+untimed, as the editor's idle steps leave it ("(mirror open)" rows). The gate and keptFromWalk read records through
+recAt and the chunked list's length, no longer doc.recs, whose flat copy of 147,423 records was 4.7% of the build (the
+gate 0.53 → 0.05 ms). At VWX_FIRSTS=9, load 9 to 11: Ladybug with its mirror open 16.1 / 16.9 ms against the
+TypeScript's 26.8 / 26.4 (routed); without one, 33.2 / 38.0 against 25.8 / 28.4 (still kept here); made-up 100,000
+rectangles with its mirror 21.9 / 22.9 against 77.6 / 71.0. What the build then spends on Ladybug (warm, mirror built):
+forest_of 11%, placements_of 10%, keptFromWalk 8%, aux_tag 6%, Tree::guid 5.5%, walk_children 5.5%, walk_resources
+5%, malloc and free 7%. forest_of builds an SRec node with its own children Vec for every record, 147,423, where the
+walk reaches about 15,000: building only the subtrees the walk reaches (design layers and the symbols they place) is
+the next lever, with index_nodes' lookups by index kept for the records it does build.
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held

@@ -3169,7 +3169,7 @@ const NO_PLACED = 0xffffffff;
 /**
  * What buildModel3d(doc, kept) gives when the module walked the drawing (op 941): the meshes, in the order the build makes
  * them, and the KeptModel the build would leave (the children walkLayer keeps, by record, and the placements). Records
- * are doc.recs by index.
+ * are doc.recs by index (read with recAt: no flat copy of the records is made for them).
  */
 export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; kept: KeptModel } {
   const now = new Map<Rec, KeptObject>();
@@ -3182,12 +3182,12 @@ export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; 
     at += count;
     const placed = placedCount === NO_PLACED ? null : new Map<Rec, number>();
     if (placed) {
-      for (let k = 0; k < placedCount; k++, pair += 2) placed.set(doc.recs[walk.placed[pair]], walk.placed[pair + 1]);
+      for (let k = 0; k < placedCount; k++, pair += 2) placed.set(doc.recAt(walk.placed[pair])!, walk.placed[pair + 1]);
     }
     if (walk.outside[i]) continue;
-    now.set(doc.recs[walk.index[i]], count === 0 && !placed ? NOTHING_KEPT : { meshes, placed });
+    now.set(doc.recAt(walk.index[i])!, count === 0 && !placed ? NOTHING_KEPT : { meshes, placed });
   }
-  return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recs[d], n] as const)) } };
+  return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recAt(d)!, n] as const)) } };
 }
 
 /** The record kinds whose own geometry the walk turns into meshes (walkChildren's extrudes, sweeps, locus, polyface and mesh objects, and solid additions). */
@@ -3273,15 +3273,20 @@ const ROUTE_TOP_SHARE = 6;
  * 0.12 µs a record: so a drawing with nothing on its design layers, or (past 60,000 records) one whose layers hold few of
  * its records directly (the 50 MB public Ladybug sample: 14,860 of 147,423, 33 ms against 27), builds here, as does a
  * small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2). Past 60,000 records, a drawing whose
- * objects sit in groups goes too when one record in ROUTE_MESH_SHARE makes a mesh (meshShareReached).
+ * objects sit in groups goes too when one record in ROUTE_MESH_SHARE makes a mesh (meshShareReached), and any drawing
+ * whose copy in the module is open already (Model.mirrorHeld: the copy is then not this build's to pay for).
  */
 export function model3dRouted(doc: Model): boolean {
-  const records = doc.recs.length;
+  // (the count of the chunked list: doc.recs would make a flat copy of every record, 4 ms on a 147,000-record drawing)
+  const records = doc.recChunks.length;
   if (records < ROUTE_MIN_RECORDS) return false;
   let top = 0;
   for (const l of doc.layerRecs) if (l.data[layerKindAt(l.data)] === 1) top += l.children.length;
   if (top === 0) return false;
   if (records <= ROUTE_COUNTED_RECORDS) return doc.meshRecordCount() > 0;
+  // with the module's copy of the records open already (the editor's idle steps open it), the copy in is not this
+  // build's: what is left, the walk and its answer, wins (the Ladybug sample: about 23 ms against 37 to 48)
+  if (doc.mirrorHeld()) return true;
   return top * ROUTE_TOP_SHARE >= records || meshShareReached(doc, Math.ceil(records / ROUTE_MESH_SHARE));
 }
 

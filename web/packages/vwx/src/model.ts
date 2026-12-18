@@ -1458,6 +1458,11 @@ export class Model implements VwxDocument {
    * The module's copy of this drawing's records (heldModel.ts), opened the first time a routed call asks and kept in step
    * with each rebuild; null while the module isn't in use, or the records are too big to hold (MIRROR_MAX_BYTES).
    */
+  /** Whether the module's copy of this drawing's records is open now (heldMirror opened it, or the idle steps did): asking opens nothing. */
+  mirrorHeld(): boolean {
+    return this.mirror !== null;
+  }
+
   heldMirror(): HeldMirror | null {
     if (this.mirror) return this.mirror;
     if (this.mirrorRefused === this.dataList) return null;

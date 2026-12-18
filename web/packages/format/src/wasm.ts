@@ -102,6 +102,14 @@ export interface WasmSlot {
   markWarm(module: WebAssembly.Module, hot?: boolean): void;
   /** Runs the warm-up (warmWith's `here`, else its calls) here, answers dropped: what a first call costs on this side once the module's code is compiled. */
   warmHere(): void;
+  /**
+   * Room for `bytes` bytes in the module's memory (its rodeo_alloc), for an operation that takes the room over, its input
+   * naming the room by `at` and its size: so a big input is written into the module once, by the caller, not copied there
+   * through a call's message. `view` is the room; write it before any call (a call may grow the memory, which detaches
+   * the view). Room not handed to such an operation is given back with `free()` (a no-op once another instance is in
+   * use). Null with no module in use, or when the module cannot make the room.
+   */
+  room(bytes: number): { at: number; view: Uint8Array; free(): void } | null;
   // ---- for checks ----
   /** What the module in use keeps between calls (rodeo_held); 0 with no module in use. */
   held(): number;
@@ -421,6 +429,32 @@ export function wasmSlot(): WasmSlot {
     inUse: () => !!running && !running.broken,
     held: () => (running && !running.broken ? heldBy(running) : 0),
     renewals: () => swaps,
+    room(bytes) {
+      const r = running;
+      if (!r || r.broken || !(bytes >= 0) || bytes > 0xffffffff) return null;
+      const e = r.exports;
+      let at: number;
+      try {
+        at = e.rodeo_alloc(bytes) >>> 0;
+      } catch (err) {
+        // out of memory traps (as a call's allocation does): this instance is spent
+        if (!(err instanceof WebAssembly.RuntimeError) && !(err instanceof RangeError)) throw err;
+        r.broken = true;
+        cancelIdle(r);
+        renew(r);
+        return null;
+      }
+      let freed = false;
+      return {
+        at,
+        view: new Uint8Array(e.memory.buffer, at, bytes),
+        free() {
+          if (freed || running !== r || r.broken) return;
+          freed = true;
+          e.rodeo_free(at, bytes);
+        },
+      };
+    },
     call: (op, input, options) => run(op, input, false, options?.oneBuffer === true),
     strict: (op, input, options) => run(op, input, true, options?.oneBuffer === true),
     warmWith(calls, here, ops) {
