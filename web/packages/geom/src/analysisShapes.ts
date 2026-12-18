@@ -5,7 +5,7 @@
 
 import { joined, type Curve, type Point } from "./extractShapes.ts";
 import { boxesMeet, crossingOf, nearestOnTriangle, trianglesOf, type Tri } from "./powerPackShapes.ts";
-import { stitched } from "@rodeo.build/geom/solidOps";
+import { stitched } from "./solidOps.ts";
 
 export type Thing =
   | { readonly kind: "point"; readonly point: Point }

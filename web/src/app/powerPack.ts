@@ -26,7 +26,7 @@ import {
   type ExtendKind,
   type FilletOptions,
   type FilletSection,
-} from "./powerPackShapes.ts";
+} from "@rodeo.build/geom/powerPackShapes";
 import { isDerivedId } from "./scene.ts";
 import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { store } from "./state.ts";

@@ -5,7 +5,7 @@
 
 import { intersectMeshes, subtractMeshes, trimmedMesh } from "@rodeo.build/vwx/csg";
 import { openLoops } from "./powerPackShapes.ts";
-import { isClosedMesh, ringSlab, stitched, type Vec3 } from "@rodeo.build/geom/solidOps";
+import { isClosedMesh, ringSlab, stitched, type Vec3 } from "./solidOps.ts";
 
 export type Point = readonly [number, number, number];
 type Flat = readonly [number, number];
