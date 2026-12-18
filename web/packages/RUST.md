@@ -576,7 +576,14 @@ when its fix lands.
   300 rows 0.095 against 0.105 ms), so DELIMITED_READ_WARM_MIN_CHARS is 59,000 for now (was 3,000). Likely the cells'
   slices made in JavaScript from the offsets.
 
-Faster already, for the record: vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms.
+- Scalar helpers called in loops, 200,000 calls (best of 3), TypeScript against the module: max mulMat (op 4) 24.7
+  against 126.7 ms and translationMat (op 5) 1.8 against 101.1; jt lzmaPropsFromByte (op 7) 0.6 against 99.4; step
+  isTessellatedBody (op 56) 0.3 against 55.8; maya shortName (op 3) 6.9 against 63.9; usd usdIdent (op 4) 34 against
+  73. About 0.3 to 0.5 µs of crossing a call against work of a few ns: port their callers (max's controller products,
+  maya's and usd's name loops, step's body walk) so the loop runs in the module, then these become plain Rust calls.
+
+Faster already, for the record: vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms; ifc ifcGuidWith (op 101),
+200,000 calls 291 against 94 ms; mcad catiaDescriptors (op 4), 200 calls on 20 KB 11.6 against 7.1 ms.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
