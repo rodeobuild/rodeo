@@ -804,6 +804,297 @@ pub fn edge_cuts(tris: &[f64], flat: &[f64], chosen: &[f64], fillet: bool, size:
     Ok(out)
 }
 
+/// A face the user picked: a point on it and its normal (the TypeScript's FacePick), 6 numbers flat
+#[derive(Clone, Copy)]
+pub struct Pick {
+    pub point: V3,
+    pub normal: V3,
+}
+
+fn pick_at(f: &[f64], i: usize) -> Pick {
+    Pick { point: [f[i], f[i + 1], f[i + 2]], normal: [f[i + 3], f[i + 4], f[i + 5]] }
+}
+
+/// A plane of the welded mesh: its unit normal and its offset along it
+#[derive(Clone, Copy)]
+struct Plane {
+    n: V3,
+    d: f64,
+}
+
+/// The TypeScript's WeldedMesh: the mesh's points and triangles (the ones that span a plane), its planes in the order
+/// first met, the plane of each triangle, and the planes at each point (in the order a Set has them).
+struct Welded {
+    points: Vec<V3>,
+    triangles: Vec<[usize; 3]>,
+    planes: Vec<Plane>,
+    plane_of: Vec<usize>,
+    planes_at: Vec<Vec<usize>>,
+}
+
+/// welded: the mesh's triangles grouped by the plane each lies in (planes keyed by their rounded normal and offset)
+fn welded(flat: &[f64]) -> Result<Welded, String> {
+    let (tol, points, tris) = stitched(flat)?;
+    let list = without_spare_corners(&points, &tris, tol);
+    let mut planes: Vec<Plane> = Vec::new();
+    let mut index: HashMap<(u64, u64, u64, u64), usize> = HashMap::new();
+    let mut triangles: Vec<[usize; 3]> = Vec::new();
+    let mut plane_of: Vec<usize> = Vec::new();
+    let mut planes_at: Vec<Vec<usize>> = vec![Vec::new(); points.len()];
+    for t in list {
+        let n = unit(cross(sub(points[t[1]], points[t[0]]), sub(points[t[2]], points[t[0]])));
+        let l = length(n);
+        if l == 0.0 || l.is_nan() {
+            continue;
+        }
+        let d = dot(n, points[t[0]]);
+        let k = (key(js_round(n[0] * 1e4)), key(js_round(n[1] * 1e4)), key(js_round(n[2] * 1e4)), key(js_round(d / (tol * 10.0))));
+        let p = match index.get(&k) {
+            Some(&p) => p,
+            None => {
+                planes.push(Plane { n, d });
+                index.insert(k, planes.len() - 1);
+                planes.len() - 1
+            }
+        };
+        triangles.push(t);
+        plane_of.push(p);
+        for v in t {
+            if !planes_at[v].contains(&p) {
+                planes_at[v].push(p);
+            }
+        }
+    }
+    Ok(Welded { points, triangles, planes, plane_of, planes_at })
+}
+
+/// solve(rows): the x nearest to satisfying n·x = b for every (n, b), as the TypeScript does it
+fn solve(rows: &[(V3, f64)]) -> V3 {
+    let mut m = [[1e-9, 0.0, 0.0, 0.0], [0.0, 1e-9, 0.0, 0.0], [0.0, 0.0, 1e-9, 0.0]];
+    for &(n, b) in rows {
+        for i in 0..3 {
+            for j in 0..3 {
+                m[i][j] += n[i] * n[j];
+            }
+            m[i][3] += n[i] * b;
+        }
+    }
+    for c in 0..3 {
+        let mut pivot = c;
+        for r in c + 1..3 {
+            if m[r][c].abs() > m[pivot][c].abs() {
+                pivot = r;
+            }
+        }
+        m.swap(c, pivot);
+        for r in 0..3 {
+            if r == c {
+                continue;
+            }
+            let k = m[r][c] / m[c][c];
+            for j in c..4 {
+                let x = k * m[c][j];
+                m[r][j] -= x;
+            }
+        }
+    }
+    [m[0][3] / m[0][0], m[1][3] / m[1][1], m[2][3] / m[2][2]]
+}
+
+/// moved: the mesh with its points moved, as flat triangles; None when a face or a side turned over
+fn moved(mesh: &Welded, points: &[V3]) -> Option<Vec<f64>> {
+    let side = |p: usize, q: usize| dot(sub(points[q], points[p]), sub(mesh.points[q], mesh.points[p])) > 0.0;
+    let mut out: Vec<f64> = Vec::with_capacity(mesh.triangles.len() * 9);
+    for t in &mesh.triangles {
+        let (a, b, c) = (t[0], t[1], t[2]);
+        let n = cross(sub(points[b], points[a]), sub(points[c], points[a]));
+        let was = cross(sub(mesh.points[b], mesh.points[a]), sub(mesh.points[c], mesh.points[a]));
+        if dot(n, was) <= 0.0 || !side(a, b) || !side(b, c) || !side(c, a) {
+            return None;
+        }
+        out.extend_from_slice(&points[a]);
+        out.extend_from_slice(&points[b]);
+        out.extend_from_slice(&points[c]);
+    }
+    Some(out)
+}
+
+/// planesPicked: the planes the picked faces lie on, in the order first met (a Set)
+fn planes_picked(mesh: &Welded, picks: &[Pick]) -> Vec<usize> {
+    let mut m = 0.0f64;
+    for &p in &mesh.points {
+        m = js_max(m, length(p));
+    }
+    let tol = js_max(1.0, m * 1e-5);
+    let mut out: Vec<usize> = Vec::new();
+    for pick in picks {
+        for (i, p) in mesh.planes.iter().enumerate() {
+            if dot(p.n, pick.normal) > 0.9999 && (dot(p.n, pick.point) - p.d).abs() < tol && !out.contains(&i) {
+                out.push(i);
+            }
+        }
+    }
+    out
+}
+
+/// A tagged answer for the TypeScript: [0, value] for the answer, [1, message] for the string it returns instead
+fn answer(v: Value) -> Value {
+    Value::Arr(vec![Value::Num(0.0), v])
+}
+fn refusal(msg: &str) -> Value {
+    Value::Arr(vec![Value::Num(1.0), Value::Str(msg.to_string())])
+}
+
+/// tangentFaces(flat triangles, pick): every flat piece running smoothly on from the picked one, as 6 numbers a pick
+pub fn tangent_faces(flat: &[f64], pick: Pick) -> Result<Vec<f64>, String> {
+    let mesh = welded(flat)?;
+    let start = planes_picked(&mesh, &[pick]);
+    // planes meeting along a side, in the order the sides are first met
+    let mut sides: Vec<((usize, usize), Vec<usize>)> = Vec::new();
+    let mut side_index: HashMap<(usize, usize), usize> = HashMap::new();
+    for (i, t) in mesh.triangles.iter().enumerate() {
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            let key = if p < q { (p, q) } else { (q, p) };
+            let at = match side_index.get(&key) {
+                Some(&j) => j,
+                None => {
+                    sides.push((key, Vec::new()));
+                    side_index.insert(key, sides.len() - 1);
+                    sides.len() - 1
+                }
+            };
+            sides[at].1.push(mesh.plane_of[i]);
+        }
+    }
+    let mut beside: HashMap<usize, Vec<usize>> = HashMap::new();
+    for (_, list) in &sides {
+        if list.len() != 2 || list[0] == list[1] {
+            continue;
+        }
+        for (a, b) in [(list[0], list[1]), (list[1], list[0])] {
+            let set = beside.entry(a).or_default();
+            if !set.contains(&b) {
+                set.push(b);
+            }
+        }
+    }
+    let cos = js::cos(TANGENT);
+    let mut seen: Vec<usize> = start.clone();
+    let mut stack: Vec<usize> = start;
+    while let Some(a) = stack.pop() {
+        let next: Vec<usize> = beside.get(&a).cloned().unwrap_or_default();
+        for b in next {
+            if !seen.contains(&b) && dot(mesh.planes[a].n, mesh.planes[b].n) >= cos {
+                seen.push(b);
+                stack.push(b);
+            }
+        }
+    }
+    let mut out: Vec<f64> = Vec::with_capacity(seen.len() * 6);
+    for &k in &seen {
+        let i = mesh.plane_of.iter().position(|&p| p == k).unwrap_or(0);
+        let t = mesh.triangles[i];
+        let (a, b, c) = (mesh.points[t[0]], mesh.points[t[1]], mesh.points[t[2]]);
+        let point = scale(add(add(a, b), c), 1.0 / 3.0);
+        out.extend_from_slice(&point);
+        out.extend_from_slice(&mesh.planes[k].n);
+    }
+    Ok(out)
+}
+
+/// shellCopies(flat triangles, thickness, inside, open picks): the two solids of a shell, or the string why not
+pub fn shell_copies(flat: &[f64], thickness: f64, inside: bool, open: &[Pick]) -> Result<Value, String> {
+    let mesh = welded(flat)?;
+    if mesh.triangles.is_empty() {
+        return Ok(refusal("That object has no faces to shell."));
+    }
+    let opened = planes_picked(&mesh, open);
+    if opened.len() == mesh.planes.len() {
+        return Ok(refusal("Leave at least one face closed."));
+    }
+    // each corner moves by the thickness along its faces' normals; the open faces' copies stand off the solid
+    let shifted = |amount: f64, stand_off: f64| -> Vec<V3> {
+        (0..mesh.points.len())
+            .map(|i| {
+                let rows: Vec<(V3, f64)> = mesh.planes_at[i].iter().map(|&k| (mesh.planes[k].n, if opened.contains(&k) { stand_off } else { amount })).collect();
+                add(mesh.points[i], solve(&rows))
+            })
+            .collect()
+    };
+    let too_thick = "The shell's too thick for this solid: its faces would cross.";
+    let original = match moved(&mesh, &mesh.points) {
+        Some(f) => f,
+        None => return Err(to_typescript("a mesh whose corners do not move back to themselves")),
+    };
+    if inside {
+        return Ok(match moved(&mesh, &shifted(-thickness, thickness)) {
+            Some(inner) => answer(Value::Arr(vec![Value::Nums(original), Value::Nums(inner)])),
+            None => refusal(too_thick),
+        });
+    }
+    let outer = match moved(&mesh, &shifted(thickness, 0.0)) {
+        Some(o) => o,
+        None => return Ok(refusal(too_thick)),
+    };
+    if opened.is_empty() {
+        return Ok(answer(Value::Arr(vec![Value::Nums(outer), Value::Nums(original)])));
+    }
+    Ok(match moved(&mesh, &shifted(0.0, thickness * 2.0)) {
+        Some(inner) => answer(Value::Arr(vec![Value::Nums(outer), Value::Nums(inner)])),
+        None => refusal(too_thick),
+    })
+}
+
+/// taperedFace(flat triangles, face, reference, angle): the solid with the face turned, or the string why not
+pub fn tapered_face(flat: &[f64], face: Pick, reference: Pick, angle: f64) -> Result<Value, String> {
+    let mesh = welded(flat)?;
+    let picked = planes_picked(&mesh, &[face]);
+    let k = match picked.first() {
+        Some(&k) => k,
+        None => return Ok(refusal("Click a flat face of the solid to taper.")),
+    };
+    let n = mesh.planes[k].n;
+    // the reference's direction square to the face, from that plane toward the face's middle
+    let mut across = sub(reference.normal, scale(n, dot(reference.normal, n)));
+    if length(across) < 1e-6 {
+        return Ok(refusal("The reference plane is parallel to that face, so there's no line to turn it about."));
+    }
+    across = unit(across);
+    let face_points: Vec<V3> = (0..mesh.points.len()).filter(|&i| mesh.planes_at[i].contains(&k)).map(|i| mesh.points[i]).collect();
+    let sum = face_points.iter().fold([0.0, 0.0, 0.0], |a, &p| add(a, p));
+    let middle = scale(sum, 1.0 / face_points.len() as f64);
+    let off = dot(reference.normal, sub(middle, reference.point));
+    if off * dot(reference.normal, across) < 0.0 {
+        across = scale(across, -1.0);
+    }
+    let a = (angle * std::f64::consts::PI) / 180.0;
+    let turned = add(scale(n, js::cos(a)), scale(across, js::sin(a)));
+    // a point on the line the face turns about: in the face, in the reference plane
+    let rn = unit(cross(n, reference.normal));
+    let line = solve(&[(n, mesh.planes[k].d), (reference.normal, dot(reference.normal, reference.point)), (rn, dot(rn, middle))]);
+    let plane_d = dot(turned, line);
+    let points: Vec<V3> = (0..mesh.points.len())
+        .map(|i| {
+            let p = mesh.points[i];
+            let at = &mesh.planes_at[i];
+            if !at.contains(&k) {
+                return p;
+            }
+            // from where it is, so a corner partway along a side stays on that side
+            let mut rows: Vec<(V3, f64)> = vec![(turned, plane_d - dot(turned, p))];
+            for &o in at.iter().filter(|&&o| o != k) {
+                rows.push((mesh.planes[o].n, mesh.planes[o].d - dot(mesh.planes[o].n, p)));
+            }
+            add(p, solve(&rows))
+        })
+        .collect();
+    Ok(match moved(&mesh, &points) {
+        Some(f) => answer(Value::Nums(f)),
+        None => refusal("That taper's too steep for this solid: its faces would cross."),
+    })
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -876,6 +1167,58 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             };
             let cuts = edge_cuts(&flat, &edges, &chosen, fillet, size)?;
             Ok(Value::Arr(cuts.into_iter().map(Value::Nums).collect()))
+        }
+        10 => {
+            // 510 tangentFaces(flat triangles, pick (point, normal)): 6 numbers a pick, the faces running on smoothly
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let pick = match input.at(1) {
+                Value::F64s(f) if f.len() == 6 => pick_at(f, 0),
+                _ => return Err("the pick must be a Float64Array of 6".into()),
+            };
+            Ok(Value::Nums(tangent_faces(&flat, pick)?))
+        }
+        11 => {
+            // 511 shellCopies(flat triangles, thickness, inside (1 or 0), open picks (6 numbers each))
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let thickness = match input.at(1) {
+                Value::Num(t) => *t,
+                _ => return Err("the thickness must be a number".into()),
+            };
+            let inside = match input.at(2) {
+                Value::Num(k) => *k == 1.0,
+                _ => return Err("the side must be a number".into()),
+            };
+            let open: Vec<Pick> = match input.at(3) {
+                Value::F64s(f) => (0..f.len() / 6).map(|i| pick_at(f, i * 6)).collect(),
+                _ => return Err("the open faces must be a Float64Array".into()),
+            };
+            shell_copies(&flat, thickness, inside, &open)
+        }
+        12 => {
+            // 512 taperedFace(flat triangles, face pick, reference pick, angle in degrees)
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let face = match input.at(1) {
+                Value::F64s(f) if f.len() == 6 => pick_at(f, 0),
+                _ => return Err("the face must be a Float64Array of 6".into()),
+            };
+            let reference = match input.at(2) {
+                Value::F64s(f) if f.len() == 6 => pick_at(f, 0),
+                _ => return Err("the reference must be a Float64Array of 6".into()),
+            };
+            let angle = match input.at(3) {
+                Value::Num(a) => *a,
+                _ => return Err("the angle must be a number".into()),
+            };
+            tapered_face(&flat, face, reference, angle)
         }
         _ => Err(format!("no solidOps operation {own}")),
     }

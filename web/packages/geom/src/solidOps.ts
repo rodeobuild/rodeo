@@ -641,6 +641,18 @@ function planesPicked(mesh: WeldedMesh, picks: readonly FacePick[]): Set<number>
 
 /** Every flat piece running smoothly on from the clicked one: all the facets of a cylinder's side. */
 export function tangentFaces(triangles: ArrayLike<number>, pick: FacePick): FacePick[] {
+  const out = wasm.call(510, [Float64Array.from(triangles), Float64Array.from([...pick.point, ...pick.normal])]);
+  if (out === NO_WASM) return tangentFacesTs(triangles, pick);
+  const f = out as number[];
+  const picks: FacePick[] = [];
+  for (let i = 0; i + 5 < f.length; i += 6) {
+    picks.push({ point: [f[i]!, f[i + 1]!, f[i + 2]!], normal: [f[i + 3]!, f[i + 4]!, f[i + 5]!] });
+  }
+  return picks;
+}
+
+/** tangentFaces in TypeScript alone (the body that geom.wasm's op 510 ports). */
+export function tangentFacesTs(triangles: ArrayLike<number>, pick: FacePick): FacePick[] {
   const mesh = welded(triangles);
   const start = [...planesPicked(mesh, [pick])];
   // planes meeting along a side
@@ -711,6 +723,17 @@ export interface ShellCopies {
  * A string says why it can't be done.
  */
 export function shellCopies(triangles: ArrayLike<number>, thickness: number, inside: boolean, open: readonly FacePick[]): ShellCopies | string {
+  const out = wasm.call(511, [Float64Array.from(triangles), thickness, inside ? 1 : 0, Float64Array.from(open.flatMap((p) => [...p.point, ...p.normal]))]);
+  if (out === NO_WASM) return shellCopiesTs(triangles, thickness, inside, open);
+  // [0, [outer, inner]] for the solids, [1, message] for the string
+  const r = out as [number, unknown];
+  if (r[0] === 1) return r[1] as string;
+  const [outer, inner] = r[1] as [number[], number[]];
+  return { outer, inner };
+}
+
+/** shellCopies in TypeScript alone (the body that geom.wasm's op 511 ports). */
+export function shellCopiesTs(triangles: ArrayLike<number>, thickness: number, inside: boolean, open: readonly FacePick[]): ShellCopies | string {
   const mesh = welded(triangles);
   if (!mesh.triangles.length) return "That object has no faces to shell.";
   const opened = planesPicked(mesh, open);
@@ -738,6 +761,15 @@ export function shellCopies(triangles: ArrayLike<number>, thickness: number, ins
  * says why it can't be done.
  */
 export function taperedFace(triangles: ArrayLike<number>, face: FacePick, reference: FacePick, angle: number): number[] | string {
+  const out = wasm.call(512, [Float64Array.from(triangles), Float64Array.from([...face.point, ...face.normal]), Float64Array.from([...reference.point, ...reference.normal]), angle]);
+  if (out === NO_WASM) return taperedFaceTs(triangles, face, reference, angle);
+  // [0, the flat triangles] or [1, message]
+  const r = out as [number, number[] | string];
+  return r[1];
+}
+
+/** taperedFace in TypeScript alone (the body that geom.wasm's op 512 ports). */
+export function taperedFaceTs(triangles: ArrayLike<number>, face: FacePick, reference: FacePick, angle: number): number[] | string {
   const mesh = welded(triangles);
   const picked = planesPicked(mesh, [face]);
   const k = [...picked][0];
