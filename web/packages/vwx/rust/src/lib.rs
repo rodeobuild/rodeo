@@ -125,6 +125,7 @@
 //!   1169 free
 //! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs
 //! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
+//! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
 //! 1260: resources.ts (imagePixels), see resources_image.rs
 //! 1250: records.ts (uuidString), see records_guid.rs
 //! 1240 to 1246: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup), see attrs_fields.rs
@@ -253,6 +254,7 @@ pub mod space_rings;
 pub mod attrs_fields;
 pub mod records_guid;
 pub mod resources_image;
+pub mod picture_fit;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -567,6 +569,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1240..=1246 => return attrs_fields::call(op, &input),
         1250 => return records_guid::call(op, &input),
         1260 => return resources_image::call(op, &input),
+        1270..=1272 => return picture_fit::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
