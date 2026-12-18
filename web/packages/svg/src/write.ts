@@ -1059,14 +1059,28 @@ function markersSvg(markers: LineMarkers | undefined, shape: Shape, pen: Pen, sc
     .join("");
 }
 
+/** The path of a list of points (svg.wasm's operation 41), or pathDataTs's where no module is in use. */
 export function pathData(points: Pt[], closed: boolean): string | null {
+  const got = wasm.call(41, [closed ? 1 : 0, points.flatMap((p) => [p.x, p.y])]);
+  return got === NO_WASM ? pathDataTs(points, closed) : (got as string | null);
+}
+
+/** pathData in TypeScript (the module's operation 41 is the same steps, rust/src/path_text.rs). */
+export function pathDataTs(points: Pt[], closed: boolean): string | null {
   if (points.length < 2) return null;
   const d = "M" + points.map((p) => `${num(p.x)} ${num(-p.y)}`).join(" L");
   return closed ? `${d} Z` : d;
 }
 
 /** Path data for the edges of a polyline that are not hidden, one subpath per run. */
+/** The visible segments of a path (svg.wasm's operation 42), or visiblePathDataTs's where no module is in use. */
 export function visiblePathData(points: Pt[], hidden: number[], closed: boolean): string | null {
+  const got = wasm.call(42, [closed ? 1 : 0, [...hidden], points.flatMap((p) => [p.x, p.y])]);
+  return got === NO_WASM ? visiblePathDataTs(points, hidden, closed) : (got as string | null);
+}
+
+/** visiblePathData in TypeScript (the module's operation 42 is the same steps, rust/src/path_text.rs). */
+export function visiblePathDataTs(points: Pt[], hidden: number[], closed: boolean): string | null {
   const skip = new Set(hidden);
   const n = points.length;
   const segs = closed ? n : n - 1;
@@ -1092,7 +1106,16 @@ export function visiblePathData(points: Pt[], hidden: number[], closed: boolean)
  * Dashes are written as geometry rather than stroke-dasharray: with vector-effect
  * non-scaling-stroke, Chrome reads the dash array in screen pixels, ignoring the scale.
  */
+/** The dash lengths of a line style at a scale (svg.wasm's operation 43), or dashPatternTs's where no module is in use. */
 export function dashPattern(lineStyle: number | undefined, dashes: ReadonlyMap<number, number[]>, scale: number): number[] | null {
+  const needed = lineStyle !== undefined && !(lineStyle >= 0);
+  const list0 = needed ? (dashes.get(lineStyle!) ?? []) : [];
+  const got = wasm.call(43, [needed ? 1 : 0, scale, [...list0]]);
+  return got === NO_WASM ? dashPatternTs(lineStyle, dashes, scale) : (got as number[] | null);
+}
+
+/** dashPattern in TypeScript (the module's operation 43 is the same steps, rust/src/path_text.rs). */
+export function dashPatternTs(lineStyle: number | undefined, dashes: ReadonlyMap<number, number[]>, scale: number): number[] | null {
   if (lineStyle === undefined || lineStyle >= 0) return null;
   const list0 = dashes.get(lineStyle) ?? [];
   // An odd-length list is repeated, as SVG does, so the dash and gap alternation stays exact.
