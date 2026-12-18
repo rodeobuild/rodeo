@@ -3,7 +3,60 @@
 // draws them).
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Pt3 } from "./siteModelShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2, flatPts3, type Pt3 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
+
+// The sections, profiles and transverse profiles cross into site.wasm as flat numbers (see rust/src/path_shapes.rs): seven
+// to a section, at and z pairs for a profile, and each transverse profile as its station then off and rise pairs.
+
+/** A section list as seven numbers a section: at, the centre, the left and the right. */
+function flatSections(sections: readonly Section[]): Float64Array {
+  const f = new Float64Array(sections.length * 7);
+  sections.forEach((s, i) => f.set([s.at, s.c.x, s.c.y, s.left.x, s.left.y, s.right.x, s.right.y], i * 7));
+  return f;
+}
+
+function sectionsOf(f: Float64Array): Section[] {
+  const out: Section[] = [];
+  for (let i = 0; i < f.length; i += 7) {
+    out.push({ at: f[i], c: { x: f[i + 1], y: f[i + 2] }, left: { x: f[i + 3], y: f[i + 4] }, right: { x: f[i + 5], y: f[i + 6] } });
+  }
+  return out;
+}
+
+function flatProfile(profile: readonly ProfilePoint[]): Float64Array {
+  const f = new Float64Array(profile.length * 2);
+  profile.forEach((p, i) => {
+    f[2 * i] = p.at;
+    f[2 * i + 1] = p.z;
+  });
+  return f;
+}
+
+function profileOf(f: Float64Array): ProfilePoint[] {
+  const out: ProfilePoint[] = [];
+  for (let i = 0; i < f.length; i += 2) out.push({ at: f[i], z: f[i + 1] });
+  return out;
+}
+
+function flatCrosses(crosses: readonly CrossProfile[]): Float64Array[] {
+  return crosses.map((c) => {
+    const f = new Float64Array(1 + c.points.length * 2);
+    f[0] = c.at;
+    c.points.forEach((p, i) => {
+      f[1 + 2 * i] = p.off;
+      f[2 + 2 * i] = p.rise;
+    });
+    return f;
+  });
+}
+
+function ptsOf(f: Float64Array): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) out.push({ x: f[i], y: f[i + 1] });
+  return out;
+}
 
 /** A height this far along the centre line. */
 export interface ProfilePoint {
@@ -35,7 +88,13 @@ export interface Section {
 const dist = (a: Pt, b: Pt): number => Math.hypot(b.x - a.x, b.y - a.y);
 const mix = (a: Pt, b: Pt, t: number): Pt => ({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t });
 
-export const lineLength = (line: readonly Pt[]): number => line.slice(1).reduce((sum, p, i) => sum + dist(line[i], p), 0);
+export function lineLength(line: readonly Pt[]): number {
+  const out = wasm.call(413, [flatPts2(line)]);
+  return out !== NO_WASM ? (out as number) : lineLengthTs(line);
+}
+
+/** lineLength, in TypeScript. */
+export const lineLengthTs = (line: readonly Pt[]): number => line.slice(1).reduce((sum, p, i) => sum + dist(line[i], p), 0);
 
 /** The place this far along a line; past its ends, its ends. */
 function pointAlong(line: readonly Pt[], at: number): Pt {
@@ -53,6 +112,12 @@ const MITRE_LIMIT = 3;
 
 /** A section at each corner of a centre line, its sides `width` apart and mitred at the corners. */
 export function pathwaySections(line: readonly Pt[], width: number): Section[] {
+  const out = wasm.call(401, [flatPts2(line), width]);
+  return out !== NO_WASM ? sectionsOf(out as Float64Array) : pathwaySectionsTs(line, width);
+}
+
+/** pathwaySections, in TypeScript. */
+export function pathwaySectionsTs(line: readonly Pt[], width: number): Section[] {
   const out: Section[] = [];
   let at = 0;
   line.forEach((p, i) => {
@@ -103,6 +168,12 @@ function boundarySides(ring: readonly Pt[]): { readonly left: Pt[]; readonly rig
 
 /** Sections across a boundary: its two sides taken at the same share of their lengths, the centre line between them. */
 export function boundarySections(ring: readonly Pt[]): Section[] {
+  const out = wasm.call(402, [flatPts2(ring)]);
+  return out !== NO_WASM ? sectionsOf(out as Float64Array) : boundarySectionsTs(ring);
+}
+
+/** boundarySections, in TypeScript. */
+export function boundarySectionsTs(ring: readonly Pt[]): Section[] {
   const { left, right } = boundarySides(ring);
   const [lenLeft, lenRight] = [lineLength(left), lineLength(right)];
   const shares = new Set<number>([0, 1]);
@@ -136,6 +207,12 @@ export const sectionsLength = (sections: readonly Section[]): number => sections
 
 /** The section this far along. */
 export function sectionAt(sections: readonly Section[], at: number): Section {
+  const out = wasm.call(404, [flatSections(sections), at]);
+  return out !== NO_WASM ? sectionsOf(out as Float64Array)[0] : sectionAtTs(sections, at);
+}
+
+/** sectionAt, in TypeScript. */
+export function sectionAtTs(sections: readonly Section[], at: number): Section {
   for (let i = 0; i + 1 < sections.length; i++) {
     const [a, b] = [sections[i], sections[i + 1]];
     if (at <= b.at) {
@@ -148,6 +225,12 @@ export function sectionAt(sections: readonly Section[], at: number): Section {
 
 /** Sections at the corners and these stations, and evenly along it at no more than `spacing`. */
 export function stationed(sections: readonly Section[], stations: readonly number[], spacing: number): Section[] {
+  const out = wasm.call(403, [flatSections(sections), Float64Array.from(stations), spacing]);
+  return out !== NO_WASM ? sectionsOf(out as Float64Array) : stationedTs(sections, stations, spacing);
+}
+
+/** stationed, in TypeScript. */
+export function stationedTs(sections: readonly Section[], stations: readonly number[], spacing: number): Section[] {
   const length = sectionsLength(sections);
   const ats = new Set<number>([...sections.map((s) => s.at), ...stations.filter((a) => a > 0 && a < length)]);
   const sorted = [...ats].sort((a, b) => a - b);
@@ -161,6 +244,12 @@ export function stationed(sections: readonly Section[], stations: readonly numbe
 
 /** The path's outline: up its left side, back down its right. */
 export function pathOutline(sections: readonly Section[]): Pt[] {
+  const out = wasm.call(405, [flatSections(sections)]);
+  return out !== NO_WASM ? ptsOf(out as Float64Array) : pathOutlineTs(sections);
+}
+
+/** pathOutline, in TypeScript. */
+export function pathOutlineTs(sections: readonly Section[]): Pt[] {
   const out: Pt[] = [];
   for (const p of [...sections.map((s) => s.left), ...[...sections].reverse().map((s) => s.right)]) {
     const last = out[out.length - 1];
@@ -172,6 +261,12 @@ export function pathOutline(sections: readonly Section[]): Pt[] {
 
 /** How high the profile along the path is here, going straight between its points. */
 export function profileHeight(profile: readonly ProfilePoint[], at: number): number {
+  const out = wasm.call(406, [flatProfile(profile), at]);
+  return out !== NO_WASM ? (out as number) : profileHeightTs(profile, at);
+}
+
+/** profileHeight, in TypeScript. */
+export function profileHeightTs(profile: readonly ProfilePoint[], at: number): number {
   if (profile.length === 0) return 0;
   if (at <= profile[0].at) return profile[0].z;
   for (let i = 0; i + 1 < profile.length; i++) {
@@ -199,6 +294,12 @@ function crossRise(points: readonly CrossPoint[], off: number): number {
  * that changes along a boundary keeps its shape across it.
  */
 export function riseAcross(sections: readonly Section[], crosses: readonly CrossProfile[], at: number, u: number): number {
+  const out = wasm.call(407, [flatSections(sections), flatCrosses(crosses), at, u]);
+  return out !== NO_WASM ? (out as number) : riseAcrossTs(sections, crosses, at, u);
+}
+
+/** riseAcross, in TypeScript. */
+export function riseAcrossTs(sections: readonly Section[], crosses: readonly CrossProfile[], at: number, u: number): number {
   if (crosses.length === 0) return 0;
   const sorted = [...crosses].sort((a, b) => a.at - b.at);
   const rise = (c: CrossProfile): number => {
@@ -230,13 +331,30 @@ function acrossShares(sections: readonly Section[], crosses: readonly CrossProfi
 const across = (s: Section, u: number): Pt => mix(s.c, u >= 0 ? s.left : s.right, Math.abs(u));
 
 /** How far apart its sections are, for a path this wide. */
-export const sectionSpacing = (sections: readonly Section[]): number => {
+export function sectionSpacing(sections: readonly Section[]): number {
+  const out = wasm.call(414, [flatSections(sections)]);
+  return out !== NO_WASM ? (out as number) : sectionSpacingTs(sections);
+}
+
+/** sectionSpacing, in TypeScript. */
+export const sectionSpacingTs = (sections: readonly Section[]): number => {
   const widest = Math.max(...sections.map((s) => dist(s.left, s.right)), 1);
   return widest / 2;
 };
 
 /** The points a path gives a site model, row by row across each section. */
 export function pathGrid(sections: readonly Section[], profile: readonly ProfilePoint[], crosses: readonly CrossProfile[]): Pt3[][] {
+  const out = wasm.call(408, [flatSections(sections), flatProfile(profile), flatCrosses(crosses)]);
+  if (out === NO_WASM) return pathGridTs(sections, profile, crosses);
+  return (out as Float64Array[]).map((row) => {
+    const rows: Pt3[] = [];
+    for (let k = 0; k < row.length; k += 3) rows.push([row[k], row[k + 1], row[k + 2]]);
+    return rows;
+  });
+}
+
+/** pathGrid, in TypeScript. */
+export function pathGridTs(sections: readonly Section[], profile: readonly ProfilePoint[], crosses: readonly CrossProfile[]): Pt3[][] {
   const stations = [...profile.map((p) => p.at), ...crosses.map((c) => c.at)];
   const shares = acrossShares(sections, crosses);
   return stationed(sections, stations, sectionSpacing(sections)).map((s) => shares.map((u): Pt3 => {
@@ -247,6 +365,16 @@ export function pathGrid(sections: readonly Section[], profile: readonly Profile
 
 /** A path's grid as flat x,y,z quads, raised by `lift`. */
 export function gridFaces(grid: readonly (readonly Pt3[])[], lift: number): number[][] {
+  const out = wasm.call(409, [grid.map((row) => flatPts3(row)), lift]);
+  if (out === NO_WASM) return gridFacesTs(grid, lift);
+  const f = out as Float64Array;
+  const quads: number[][] = [];
+  for (let k = 0; k < f.length; k += 12) quads.push(Array.from(f.subarray(k, k + 12)));
+  return quads;
+}
+
+/** gridFaces, in TypeScript. */
+export function gridFacesTs(grid: readonly (readonly Pt3[])[], lift: number): number[][] {
   const out: number[][] = [];
   const flat = (p: Pt3): number[] => [p[0], p[1], p[2] + lift];
   for (let i = 0; i + 1 < grid.length; i++) {
@@ -257,6 +385,12 @@ export function gridFaces(grid: readonly (readonly Pt3[])[], lift: number): numb
 
 /** A profile running straight from its first height to its last, keeping its stations. */
 export function realigned(profile: readonly ProfilePoint[]): ProfilePoint[] {
+  const out = wasm.call(410, [flatProfile(profile)]);
+  return out !== NO_WASM ? profileOf(out as Float64Array) : realignedTs(profile);
+}
+
+/** realigned, in TypeScript. */
+export function realignedTs(profile: readonly ProfilePoint[]): ProfilePoint[] {
   const [first, last] = [profile[0], profile[profile.length - 1]];
   return profile.map((p) => ({ at: p.at, z: profileHeight([first, last], p.at) }));
 }
@@ -273,6 +407,12 @@ export function fittedProfile(sections: readonly Section[], heightAt: (x: number
 
 /** The points of a profile worth a label: where its slope changes, at least `gap` apart, and its ends. */
 export function profileBreaks(profile: readonly ProfilePoint[], gap: number): ProfilePoint[] {
+  const out = wasm.call(411, [flatProfile(profile), gap]);
+  return out !== NO_WASM ? profileOf(out as Float64Array) : profileBreaksTs(profile, gap);
+}
+
+/** profileBreaks, in TypeScript. */
+export function profileBreaksTs(profile: readonly ProfilePoint[], gap: number): ProfilePoint[] {
   if (profile.length <= 2) return [...profile];
   const slope = (a: ProfilePoint, b: ProfilePoint): number => (b.z - a.z) / (b.at - a.at || 1);
   const last = profile[profile.length - 1];
@@ -292,6 +432,12 @@ export const scaledCrosses = (crosses: readonly CrossProfile[], by: number): Cro
 
 /** How far along the path a place falls: the nearest place on its centre line. */
 export function stationOf(sections: readonly Section[], p: Pt): number {
+  const out = wasm.call(412, [flatSections(sections), Float64Array.of(p.x, p.y)]);
+  return out !== NO_WASM ? (out as number) : stationOfTs(sections, p);
+}
+
+/** stationOf, in TypeScript. */
+export function stationOfTs(sections: readonly Section[], p: Pt): number {
   let best = { at: 0, off: Infinity };
   for (let i = 0; i + 1 < sections.length; i++) {
     const [a, b] = [sections[i], sections[i + 1]];
