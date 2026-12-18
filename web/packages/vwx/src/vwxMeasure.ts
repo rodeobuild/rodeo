@@ -3,7 +3,9 @@
 // the raw values, so a check can compare them across files; nothing here changes a drawing.
 // Each takes a record's bytes with its 0x50-byte header (`Rec.data`).
 
+import { NO_WASM } from "@rodeo.build/format";
 import { f32, f64, u16, u32 } from "./bytes.ts";
+import { wasm } from "./wasm.ts";
 
 const TDMD = "TDMD";
 const NDCD = "NDCD";
@@ -120,6 +122,11 @@ export interface SweepAngles {
 }
 
 export function sweepAngles(d: Uint8Array): SweepAngles {
+  const out = wasm.call(1370, [d]);
+  return out === NO_WASM ? sweepAnglesTs(d) : (out as SweepAngles);
+}
+
+export function sweepAnglesTs(d: Uint8Array): SweepAngles {
   return { at140: f64(d, 0x140), at148: f64(d, 0x148), at150: f64(d, 0x150), at158: f64(d, 0x158) };
 }
 
