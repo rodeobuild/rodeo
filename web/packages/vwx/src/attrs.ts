@@ -25,6 +25,11 @@
 import { concat, f32, f64, i16, i32, readUtf16, setF32, setF64, setI32, setU16, setU32, u16, u32 } from "./bytes.ts";
 import type { Rec } from "./records.ts";
 import type { Attributes, ByClassGroup, LineType } from "./types.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+// The pure helpers here have a Rust port (../rust/src/attrs_fields.rs, ops 1240 to 1246). Each export runs there once a
+// program hands the module to wasm.ts, and its ...Ts body (the TypeScript) until then, or when the module hands a value over.
 
 export const ATTR_END = 0x68;
 /** The line style of a pen set to None: the shape draws its fill only. */
@@ -35,6 +40,11 @@ export const NO_PEN = 0;
  * leave weight-0 outlines out, e.g. the borders of the teal tags and grid bubbles).
  */
 export function drawsPen(a: Attributes | null | undefined): boolean {
+  const out = wasm.call(1240, [a]);
+  return out === NO_WASM ? drawsPenTs(a) : (out as boolean);
+}
+
+export function drawsPenTs(a: Attributes | null | undefined): boolean {
   return !a || (a.lineStyle !== NO_PEN && a.lineWeight > 0);
 }
 
@@ -51,11 +61,21 @@ const FILL_PATTERN_BITS: ReadonlyMap<number, readonly number[]> = new Map([
 
 /** The rows of a bitmap fill pattern, or null when the pattern is not one or its bits are unknown. */
 export function fillPatternBits(pattern: number): readonly number[] | null {
+  const out = wasm.call(1241, [pattern]);
+  return out === NO_WASM ? fillPatternBitsTs(pattern) : (out as readonly number[] | null);
+}
+
+export function fillPatternBitsTs(pattern: number): readonly number[] | null {
   return FILL_PATTERN_BITS.get(pattern) ?? null;
 }
 
 /** The colour a bitmap pattern averages to: `fore` where its bits are set, `back` elsewhere. */
 export function mixByBits(fore: string, back: string, bits: readonly number[]): string {
+  const out = wasm.call(1242, [fore, back, bits]);
+  return out === NO_WASM ? mixByBitsTs(fore, back, bits) : (out as string);
+}
+
+export function mixByBitsTs(fore: string, back: string, bits: readonly number[]): string {
   if (!/^#[0-9a-f]{6}$/i.test(fore) || !/^#[0-9a-f]{6}$/i.test(back)) return back;
   const share = bits.reduce((n, row) => n + row.toString(2).replace(/0/g, "").length, 0) / 64;
   const f = parseInt(fore.slice(1), 16);
@@ -122,21 +142,41 @@ const GROUPS = Object.keys(BY_CLASS_BITS) as ByClassGroup[];
  * (pattern 1, Solid Background) draws the fill background, as Vectorworks does, and so do the patterns' ground.
  */
 export function shownFillColor(a: Pick<Attributes, "fillPattern" | "fillFore" | "fillBack">): number {
+  const out = wasm.call(1243, [a]);
+  return out === NO_WASM ? shownFillColorTs(a) : (out as number);
+}
+
+export function shownFillColorTs(a: Pick<Attributes, "fillPattern" | "fillFore" | "fillBack">): number {
   return a.fillPattern === 2 ? a.fillFore : a.fillBack;
 }
 
 /** The attributes that give an object a solid fill of one colour: what the Attributes palette sets for Fill colour, and a solid fill's pattern. */
 export function solidFillPatch(color: number): Pick<Attributes, "fillPattern" | "fillBack"> {
+  const out = wasm.call(1244, [color]);
+  return out === NO_WASM ? solidFillPatchTs(color) : (out as Pick<Attributes, "fillPattern" | "fillBack">);
+}
+
+export function solidFillPatchTs(color: number): Pick<Attributes, "fillPattern" | "fillBack"> {
   return { fillPattern: 1, fillBack: color };
 }
 
 /** The groups the flags take whole from the class. */
 export function byClassGroups(flags: number): ByClassGroup[] {
+  const out = wasm.call(1245, [flags]);
+  return out === NO_WASM ? byClassGroupsTs(flags) : (out as ByClassGroup[]);
+}
+
+export function byClassGroupsTs(flags: number): ByClassGroup[] {
   return GROUPS.filter((g) => (flags & BY_CLASS_BITS[g]) === BY_CLASS_BITS[g]);
 }
 
 /** The attribute group a field belongs to. */
 export function byClassGroup(key: keyof Attributes): ByClassGroup {
+  const out = wasm.call(1246, [key]);
+  return out === NO_WASM ? byClassGroupTs(key) : (out as ByClassGroup);
+}
+
+export function byClassGroupTs(key: keyof Attributes): ByClassGroup {
   return GROUPS.find((g) => BY_CLASS_KEYS[g].includes(key))!;
 }
 

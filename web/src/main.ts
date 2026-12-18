@@ -25,6 +25,11 @@ void loadCsgWasm();
 void warmFormat("codecs");
 // @rodeo.build/vwx's WebAssembly (the .vwx container: Snappy chunks in and out), which every open and save uses
 void withWasm(import("@rodeo.build/vwx/wasm"), "vwx").catch(() => undefined);
+// @rodeo.build/raster's WebAssembly (blurs, selection edges, resampling, inpaint, tone maps on whole images), 128 KB,
+// started now so a picture's first filter or selection change runs in it
+void withWasm(import("@rodeo.build/raster/wasm"), "raster").catch(() => undefined);
+// @rodeo.build/geom's WebAssembly (section cuts, polyline maths, shape cutting), started now so the first redraw or cut runs in it
+void withWasm(import("@rodeo.build/geom/wasm"), "geom").catch(() => undefined);
 
 // the desktop app: links and window.open leave for the system's browser, and the window stays on the editor
 if (inShell()) installShellLinks();

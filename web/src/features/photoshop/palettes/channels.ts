@@ -5,8 +5,8 @@
 import { h } from "../../../app/dom.ts";
 import { registerPalette } from "../../../app/ext.ts";
 import { savedSelection, savedSelectionNames, onSavedSelections } from "../../../app/raster/select/saved.ts";
-import { setPixelSelection } from "../../../app/raster/selection.ts";
-import type { Raster } from "../../../app/raster/types.ts";
+import { setPixelSelection } from "@rodeo.build/raster/selection";
+import type { Raster } from "@rodeo.build/raster/types";
 import { live, targetRaster, sensed } from "./shared.ts";
 import "./palettes.css";
 

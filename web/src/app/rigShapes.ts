@@ -8,7 +8,7 @@
 // without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist, offsetPolyline } from "./geom.ts";
+import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 import { millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";
 

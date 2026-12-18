@@ -2,7 +2,7 @@
 // roof looks like in plan.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { offsetPolyline } from "./geom.ts";
+import { offsetPolyline } from "@rodeo.build/geom/geom";
 import { buildRoof, roofOutline, type EaveProfile } from "./roofShapes.ts";
 import { prism, type Solid } from "./solids3d.ts";
 

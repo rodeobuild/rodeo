@@ -6,7 +6,7 @@
 // of the moon's path from high to low shows.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { moonPassage, moonPhase, moonSky, phaseEvents, seasons, sunPassage, sunSky, utc, type MoonPhase, type SkyPlace } from "../astro.ts";
+import { moonPassage, moonPhase, moonSky, phaseEvents, seasons, sunPassage, sunSky, utc, type MoonPhase, type SkyPlace } from "@rodeo.build/astro/astro";
 import { circle, compass, fill, line, pen, polyline, pt, rect, strokes, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";

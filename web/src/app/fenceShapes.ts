@@ -4,7 +4,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "./detailShapes.ts";
-import { degToRad, dist, offsetPolyline } from "./geom.ts";
+import { degToRad, dist, offsetPolyline } from "@rodeo.build/geom/geom";
 
 /** Draw 2D: a simple line, a line with square or round posts, or full detail */
 export type FenceDraw = "line" | "squarePosts" | "roundPosts" | "full";

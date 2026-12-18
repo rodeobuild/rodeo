@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { readPsd } from "./read.ts";
 import { writePsd } from "./write.ts";
 import type { PsdDoc, PsdLayer } from "./types.ts";
-import type { BlendMode } from "../../../app/raster/blend.ts";
+import type { BlendMode } from "@rodeo.build/raster/blend";
 
 /** A deterministic pseudo-random generator, so every run builds the same pictures. */
 function rng(seed: number): () => number {

@@ -295,7 +295,7 @@ fn plain_attributes(d: &mut [u8]) {
 }
 
 /// a record with the plain attributes
-fn plain(ty: u8, len: usize) -> Vec<u8> {
+pub(crate) fn plain(ty: u8, len: usize) -> Vec<u8> {
     let mut d = record(ty, len);
     plain_attributes(&mut d);
     d

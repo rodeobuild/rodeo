@@ -148,6 +148,12 @@ function nameBefore(bytes: Uint8Array, ds: number, floor: number): string | null
  * logical length. A header is found by that self-consistency scan, so a false hit would have to pass every check.
  */
 export function catiaDescriptors(bytes: Uint8Array, base: number, start: number, end: number): CatiaDescriptor[] {
+  const d = wasm.call(4, [bytes, base, start, end]);
+  return d === NO_WASM ? catiaDescriptorsTs(bytes, base, start, end) : (d as CatiaDescriptor[]);
+}
+
+/** catiaDescriptors in TypeScript (the reference the module is checked against). */
+export function catiaDescriptorsTs(bytes: Uint8Array, base: number, start: number, end: number): CatiaDescriptor[] {
   const out: CatiaDescriptor[] = [];
   for (let ds = start + 3; ds + 0x54 <= end; ds++) {
     const k = u32be(bytes, ds + 0x50);

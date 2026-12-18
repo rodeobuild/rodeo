@@ -38,9 +38,11 @@
 //                   its bounds, which show only the first rows.
 //   +0xb0  f64      scale (1 draws a point as 1/72 inch)
 
+import { NO_WASM } from "@rodeo.build/format";
 import { concat, f64, i32, readUtf16, setF64, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import type { Rec } from "./records.ts";
 import type { BBox, NewWorksheet, SheetCell, WorksheetContents } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 export const WORKSHEET = 18;
 export const WORKSHEET_IMAGE = 56;
@@ -155,6 +157,12 @@ export function itemAt(g: Grid, i: number): number | null {
  * microsecond for 200 entries).
  */
 export function sheetEntriesFilled(d: Uint8Array): number {
+  const out = wasm.call(1411, [d]);
+  return out === NO_WASM ? sheetEntriesFilledTs(d) : (out as number);
+}
+
+/** The TypeScript body of sheetEntriesFilled: the fallback (no module, or a hand-off). */
+export function sheetEntriesFilledTs(d: Uint8Array): number {
   const g = gridAt(d, SHEET_COUNTS, SHEET_TABLE);
   if (!g) return 0;
   const n = g.cols + g.rows * (g.cols + 1) + 1;

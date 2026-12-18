@@ -10,7 +10,7 @@ import type { Affine, BBox, NewViewport, Pt, Visibility } from "@rodeo.build/vwx
 import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./commands.ts";
 import { firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
 import { appContext } from "./ext.ts";
-import { unionBBox } from "./geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { detailLeader, drawingLabel } from "./markerShapes.ts";
 import { isClosedShape, outlineOf } from "./shapes.ts";
 import { store } from "./state.ts";

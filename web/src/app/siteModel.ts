@@ -11,7 +11,7 @@ import { TEXTURE_BY_CLASS } from "@rodeo.build/vwx";
 import type { FlatObject } from "@rodeo.build/vwx/scene3d";
 import { attempt, setSelection, turnAbout, zoomToSelection } from "./commands.ts";
 import { appContext, followEdits, otherSiteModifiers, registerPluginDrivers, siteModelsUpdated, type PluginDriver, type PluginWidget, sentToSurface } from "./ext.ts";
-import { distToSegment, offsetPolyline } from "./geom.ts";
+import { distToSegment, offsetPolyline } from "@rodeo.build/geom/geom";
 import { isDerivedId } from "./scene.ts";
 import {
   clippedSurface,
@@ -65,7 +65,7 @@ import {
   type Pt3,
   type SiteModifier,
   type Surface,
-} from "./siteModelShapes.ts";
+} from "@rodeo.build/site/siteModelShapes";
 import { layerScaleOf } from "./spaces.ts";
 import { createSnapshot } from "./siteSnapshot.ts";
 import { simplifyPath } from "./trace.ts";
@@ -73,6 +73,7 @@ import { store } from "./state.ts";
 import { closedOutline } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
+import { startSiteWasm } from "./siteWasm.ts";
 import { formatArea, formatLength, formatLengthValue, formatVolume, parseLength } from "@rodeo.build/vwx/units";
 
 export const SITE_MODEL = "Rodeo Site Model";
@@ -245,6 +246,7 @@ function modelOf(doc: VwxDocument, id: string, layerId: string): Model | null {
 
 export function modelsIn(doc: VwxDocument): Model[] {
   if (!doc.hasPluginFormat(SITE_MODEL)) return [];
+  startSiteWasm();
   const out: Model[] = [];
   for (const layer of doc.layers()) {
     for (const o of doc.objects(layer.id)) {

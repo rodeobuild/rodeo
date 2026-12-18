@@ -2,7 +2,9 @@
 // line types, PDF dashes, a Rhino or other model file's linetypes). No DOM and nothing else imported, so a small
 // module can make line types without loading a reader.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { EditSession } from "./index.ts";
+import { wasm } from "./wasm.ts";
 
 /** A dot in a line type, in paper inches, when it becomes a Rodeo line type. */
 const DOT = 0.01;
@@ -13,8 +15,14 @@ const MAX_PAIRS = 5;
  * A line type's pattern, as DXF writes one (dashes positive, gaps negative, dots 0) as a Rodeo line type's:
  * alternating dash and gap lengths in paper inches (`k` per file unit), from a dash, neighbours of
  * one kind run together and a dot a short dash; at most MAX_PAIRS pairs. Null when it has no gap.
+ * Runs in Rust (dashes.rs, op 1400) once the module is in use.
  */
 export function paperDashes(pattern: readonly number[], k: number): number[] | null {
+  const out = wasm.call(1400, [pattern, k]);
+  return out === NO_WASM ? paperDashesTs(pattern, k) : (out as number[] | null);
+}
+
+export function paperDashesTs(pattern: readonly number[], k: number): number[] | null {
   const runs: { dash: boolean; len: number }[] = [];
   for (const d of pattern) {
     const dash = d >= 0;

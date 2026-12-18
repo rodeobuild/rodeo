@@ -1,7 +1,7 @@
 // Run with: npx tsx src/app/chainExtrudeShapes.check.ts
 import assert from "node:assert/strict";
 import { chainContinuous, chainPath, chainPlan, chainReach, chainRibs, chainSections, chainSolids, ribTriangles, type ChainOptions, type ChainPath } from "./chainExtrudeShapes.ts";
-import { isClosedMesh, meshVolume } from "./solidOps.ts";
+import { isClosedMesh, meshVolume } from "@rodeo.build/geom/solidOps";
 
 const near = (a: number, b: number, tol = 1e-6): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
 const pathOf = (points: { x: number; y: number }[], closed: boolean, flip = false): ChainPath => {

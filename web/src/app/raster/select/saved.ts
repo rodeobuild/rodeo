@@ -2,8 +2,8 @@
 // in memory for this session. A Channels panel can list them through onSavedSelections. Each is
 // a copy, so changing the selection afterwards does not change what was saved.
 
-import { cloneMask } from "../types.ts";
-import type { PixelSelection } from "../selection.ts";
+import { cloneMask } from "@rodeo.build/raster/types";
+import type { PixelSelection } from "@rodeo.build/raster/selection";
 
 const saved = new Map<string, PixelSelection>();
 const listeners = new Set<() => void>();

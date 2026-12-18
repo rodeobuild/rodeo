@@ -2,9 +2,9 @@
 // Healing Brush (a source's texture laid on the colour round the stroke), Patch (the selection
 // replaced from, or moved to, another place) and Red Eye. Pure: see mode.ts.
 
-import { softenEdge } from "../flood.ts";
-import { healBlend, inpaint } from "../inpaint.ts";
-import { maskBounds, newMask, type Mask, type PixelRect, type Raster } from "../types.ts";
+import { softenEdge } from "@rodeo.build/raster/flood";
+import { healBlend, inpaint } from "@rodeo.build/raster/inpaint";
+import { maskBounds, newMask, type Mask, type PixelRect, type Raster } from "@rodeo.build/raster/types";
 import { flagOpt, numOpt, percent, pickOpt, pickSetting, sizeSetting, toggle } from "./basicCommon.ts";
 import { forDab, markDirty } from "./dab.ts";
 import type { PaintMode, StrokeCtx } from "./mode.ts";

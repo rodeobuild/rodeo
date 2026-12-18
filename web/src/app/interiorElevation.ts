@@ -14,7 +14,7 @@ import { appContext } from "./ext.ts";
 import { showLoading } from "./loading.ts";
 import { interiorElevation } from "./markerShapes.ts";
 import { isClosedShape, outlineOf } from "./shapes.ts";
-import { nearestHit, sectionDrawing, type CutMesh } from "./sectionCut.ts";
+import { nearestHit, sectionDrawing, type CutMesh } from "@rodeo.build/geom/sectionCut";
 import { addSectionViewport, nextSpot, sectionHalves, sectionMeshes, type SectionView } from "./sectionViewport.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";

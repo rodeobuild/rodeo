@@ -7,7 +7,7 @@ import { attempt, setSelection } from "../../commands.ts";
 import { setObjectsLocked } from "../../lockedObjects.ts";
 import { store } from "../../state.ts";
 import { docCanvas, newCanvas, nextLayerName, pngOf, type DocCanvas } from "../pixels.ts";
-import { newRaster } from "../types.ts";
+import { newRaster } from "@rodeo.build/raster/types";
 import { figureGeometry } from "./geometry.ts";
 import { figureMapping, landmarkPixels, renderFigure } from "./render.ts";
 import { FIGURE_DEFAULTS, FIGURE_FORMAT, type FigureBody, type FigureLandmarks, type FigureOptions, type FigurePose, type FigureView, type PlacedFigure } from "./types.ts";

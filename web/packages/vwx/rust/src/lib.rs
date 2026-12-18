@@ -123,6 +123,40 @@
 //!   see doc_scripts.rs; 1165 companionUnits and 1166 plainWallSize, see wall_size.rs; 1167 and 1168 the
 //!   clipboard's expandClipboard (1167 the copied records' held parts found, 1168 a record put back), see clipboard.rs (clipboardHolds is 904, edit_solids.rs);
 //!   1169 free
+//! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs
+//! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
+//! 1290: simplify.ts (keptVertices), see simplify_kept.rs
+//! 1300: meshSimplify.ts (meshTriangleCount), see mesh_simplify.rs
+//! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
+//! 1320 to 1323: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64), see texture_edit.rs
+//! 1350: drawOrder.ts (sortByDrawOrder's permutation), see draw_order.rs
+//! 1370 to 1372: vwxMeasure.ts (sweepAngles, fontEntries, meshWords core), see vwx_measure.rs
+//! 1360: viewObjects.ts (cameraDrawing), see view_objects.rs
+//! 1380 and 1381: spaceVolume.ts (prismFaces, volumeSpan), see space_volume.rs
+//! 1385 and 1386: wallLayers.ts (paler, plainWallTemplate), see wall_layers.rs
+//! 1400: dashes.ts (paperDashes), see dashes.rs
+//! 1401 and 1402: simpleStair.ts (simpleStairParams, simpleStairSolid), see simple_stair.rs
+//! 1403 and 1404: column2.ts (column2Params, column2Solid), see column2.rs
+//! 1405 and 1406: builtins.ts (symbolDefinitionTemplate, pluginTemplate), see builtins_templates.rs
+//! 1407: helvetica.ts (helveticaWidth), see helvetica.rs
+//! 1408: vwxHeaderProbe.ts (fileWords), see header_probe.rs
+//! 1409: meshFile.ts (countOf), see count_words.rs
+//! 1410: pointcloud.ts (cloudToMeshFile), see pointcloud_mesh.rs
+//! 1411 and 1412: worksheet.ts (sheetEntriesFilled), worksheetLive.ts (isFormulaCell), see worksheet_gate.rs
+//! 1413 and 1414: worksheetNew.ts (blockTemplate, blankWorksheetTemplate), see worksheet_new.rs
+//! 1415: rodeoFile.ts (isRodeoName), 1416: edit.ts (growBoxFaces), 1417: fonts.ts (withFont), see small_logic.rs
+//! 1418: faces3d.ts (facesOf), see faces3d.rs
+//! 1419: sourceData.ts (sourceDataProblems), see source_data.rs
+//! 1420: edit.ts (flatParts), see flat_parts.rs
+//! 1421 and 1422: marionette.ts (moduleReadsNodes, moduleReadsWires), see marionette_gate.rs
+//! 1340, 1342, 1343: builtins.ts (symbolLibraryTemplate, worksheetImageTemplate, recordFormatTemplate), see builtins_templates.rs
+//! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
+//! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
+//! 1260: resources.ts (imagePixels), see resources_image.rs
+//! 1250: records.ts (uuidString), see records_guid.rs
+//! 1240 to 1246: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup), see attrs_fields.rs
+//! 1230 to 1236: space.ts (cleanRing, signedArea, perimeterOf, centroidOf, insideRing, roomSides, figuresOf), see space_rings.rs
+//! 1210 to 1216: sun.ts (sunPlace, equationOfTime, sunriseSunset, dayOfYear, readHeliodonSun, heliodonFields, heliodonLight), see sun.rs
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
 //!   see rodeo_file.rs
 
@@ -208,6 +242,8 @@ pub mod readers;
 pub mod style_records;
 pub mod texture_shaders;
 pub mod vwx_dimension;
+pub mod column2;
+pub mod simple_stair;
 pub mod stories;
 pub mod shape;
 pub mod model3d_body;
@@ -239,6 +275,37 @@ pub mod mcd;
 pub mod marionette;
 pub mod doc_scripts;
 pub mod wall_size;
+pub mod units_text;
+pub mod sun;
+pub mod splice;
+pub mod space_rings;
+pub mod attrs_fields;
+pub mod records_guid;
+pub mod resources_image;
+pub mod picture_fit;
+pub mod mesh_place_parts;
+pub mod simplify_kept;
+pub mod mesh_simplify;
+pub mod lighting_device;
+pub mod texture_edit;
+pub mod draw_order;
+pub mod vwx_measure;
+pub mod view_objects;
+pub mod space_volume;
+pub mod wall_layers;
+pub mod dashes;
+pub mod builtins_templates;
+pub mod helvetica;
+pub mod header_probe;
+pub mod count_words;
+pub mod pointcloud_mesh;
+pub mod worksheet_gate;
+pub mod worksheet_new;
+pub mod small_logic;
+pub mod faces3d;
+pub mod source_data;
+pub mod flat_parts;
+pub mod marionette_gate;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -546,6 +613,40 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1180..=1182 => return model_reads::call(op, &input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),
+        1200..=1206 => return units_text::call(op, &input),
+        1210..=1216 => return sun::call(op, &input),
+        1220..=1227 => return splice::call(op, &input),
+        1230..=1236 => return space_rings::call(op, &input),
+        1240..=1246 => return attrs_fields::call(op, &input),
+        1250 => return records_guid::call(op, &input),
+        1260 => return resources_image::call(op, &input),
+        1270..=1272 => return picture_fit::call(op, &input),
+        1280 | 1281 => return mesh_place_parts::call(op, &input),
+        1290 => return simplify_kept::call(op, &input),
+        1300 => return mesh_simplify::call(op, &input),
+        1310..=1313 => return lighting_device::call(op, &input),
+        1320..=1323 => return texture_edit::call(op, &input),
+        1350 => return draw_order::call(op, &input),
+        1370 | 1371 | 1372 => return vwx_measure::call(op, &input),
+        1360 => return view_objects::call(op, &input),
+        1380 | 1381 => return space_volume::call(op, &input),
+        1385 | 1386 => return wall_layers::call(op, &input),
+        1400 => return dashes::call(op, &input),
+        1401 | 1402 => return simple_stair::call(op, &input),
+        1403 | 1404 => return column2::call(op, &input),
+        1407 => return helvetica::call(op, &input),
+        1408 => return header_probe::call(op, &input),
+        1409 => return count_words::call(op, &input),
+        1410 => return pointcloud_mesh::call(op, &input),
+        1411 | 1412 => return worksheet_gate::call(op, &input),
+        1413 | 1414 => return worksheet_new::call(op, &input),
+        1415..=1417 => return small_logic::call(op, &input),
+        1418 => return faces3d::call(op, &input),
+        1419 => return source_data::call(op, &input),
+        1420 => return flat_parts::call(op, &input),
+        1421 | 1422 => return marionette_gate::call(op, &input),
+        1405 | 1406 => return builtins_templates::call(op, &input),
+        1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

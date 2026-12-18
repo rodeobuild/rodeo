@@ -9,7 +9,7 @@
 // thread's end. Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 
 /** A hole's or slot's lines, circles and arcs (angles in degrees, anticlockwise from +x). */
 export interface HoleDrawing {

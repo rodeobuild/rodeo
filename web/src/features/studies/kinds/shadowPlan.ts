@@ -6,7 +6,7 @@
 // few blocks instead. Shadows fall on a level plane; ground that rises and falls is not followed.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { sunSky } from "../astro.ts";
+import { sunSky } from "@rodeo.build/astro/astro";
 import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";

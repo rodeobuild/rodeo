@@ -35,7 +35,7 @@ import type { Scene } from "./scene.ts";
 import type { View } from "./view.ts";
 import type { FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
 import { gridStep } from "./snap.ts";
-import { bboxOfPoints, unionBBox } from "./geom.ts";
+import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
 import { buildGeom, fillsShape, outlineOf, type Geom } from "./shapes.ts";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
@@ -43,7 +43,7 @@ import { t } from "./i18n.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
 import { liveSource, liveVersion, onLiveChange } from "./raster/live.ts";
 import { layerPropsOf } from "./raster/layerProps.ts";
-import { blendInfo } from "./raster/blend.ts";
+import { blendInfo } from "@rodeo.build/raster/blend";
 
 /**
  * The selection's colour, its handles' and the tools' previews; with PRESELECT and SNAP_COLOR set by

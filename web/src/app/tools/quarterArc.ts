@@ -8,7 +8,7 @@
 import { polylineOutline, type Pt } from "@rodeo.build/vwx";
 import { quarterArc } from "../basicShapes.ts";
 import { addAndSelect } from "../commands.ts";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { toast } from "../toast.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";
 

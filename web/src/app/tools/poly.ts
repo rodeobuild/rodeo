@@ -28,7 +28,7 @@ import {
   type BarStage,
   type BarValues,
 } from "../databar.ts";
-import { ANGLE_STEP_DEG, dist, pointInPolygon, polar, polarOf, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, pointInPolygon, polar, polarOf, snapAngle } from "@rodeo.build/geom/geom";
 import type { SnapResult } from "../snap.ts";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";

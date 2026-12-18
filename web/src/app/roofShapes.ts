@@ -9,7 +9,7 @@
 // Eave Overhang and the Bearing Inset both being measured from the outline.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pointInPolygon } from "./geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { prism, type Solid } from "./solids3d.ts";
 
 export type EaveProfile = "square" | "vertical" | "horizontal" | "double";

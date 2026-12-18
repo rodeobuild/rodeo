@@ -1,7 +1,7 @@
 // node check: npx tsx src/app/raster/select/ops.check.ts
 import assert from "node:assert/strict";
-import { band, border, brushDab, colorRange, combine, contentAware, contract, distanceTo, ellipseMask, expand, feather, gradientOf, grow, invert, objectMask, polygonMask, quickDab, rectMask, referenceColours, similar, smooth, solidFill, strongestEdge, wholeRect } from "./ops.ts";
-import { newMask, newRaster, type Mask, type Raster } from "../types.ts";
+import { band, border, brushDab, colorRange, combine, contentAware, contract, distanceTo, ellipseMask, expand, feather, gradientOf, grow, invert, objectMask, polygonMask, quickDab, rectMask, referenceColours, similar, smooth, solidFill, strongestEdge, wholeRect } from "@rodeo.build/raster/select/ops";
+import { newMask, newRaster, type Mask, type Raster } from "@rodeo.build/raster/types";
 
 const count = (m: Mask, min = 128): number => m.data.reduce((a, v) => a + (v >= min ? 1 : 0), 0);
 const mk = (w: number, h: number, on: (x: number, y: number) => number): Mask => {

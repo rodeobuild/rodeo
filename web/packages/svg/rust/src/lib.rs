@@ -12,6 +12,7 @@ pub mod colour_names;
 pub mod css;
 pub mod geom;
 pub mod path;
+pub mod path_text;
 pub mod reader;
 pub mod render;
 pub mod shapes;
@@ -318,6 +319,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // (decoded, then encoded), so the wire's Rust side is timed apart from any writer
         38 => Ok(Value::Null),
         39 => Ok(input),
+        41..=43 => path_text::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

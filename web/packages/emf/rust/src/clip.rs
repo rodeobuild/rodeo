@@ -444,3 +444,54 @@ pub fn is_rectangle(r: &Region) -> bool {
     }
     true
 }
+
+/// Coordinates past this size (either way) are handed to the TypeScript before polygon-clipping sees them: a NaN point and a
+/// 1e300 point overflowed the stack of the splay tree (the earlier port was reverted for it). Nothing a page holds is this big.
+const HAND_OFF_ABS: f64 = 1e9;
+
+/// The signed area of a closed ring (positive when it turns anti-clockwise in y-up axes), as emfClip.ts's signedArea.
+fn signed_area(ring: &[Pair]) -> f64 {
+    let mut a = 0.0;
+    for k in 0..ring.len().saturating_sub(1) {
+        a += ring[k][0] * ring[k + 1][1] - ring[k + 1][0] * ring[k][1];
+    }
+    a / 2.0
+}
+
+/// emfClip.ts's nonzeroRegion(figures): the figures that turn one way are united, the ones that turn the other way are united
+/// too, and the two are XOR'd together. A figure polygon-clipping can't take adds nothing. Figures with a non-finite point, or a
+/// coordinate past HAND_OFF_ABS, are handed to the TypeScript.
+pub fn nonzero_region(figures: &[Vec<P>]) -> Result<Region, String> {
+    for f in figures {
+        for p in f {
+            if !p.x.is_finite() || !p.y.is_finite() || p.x.abs() > HAND_OFF_ABS || p.y.abs() > HAND_OFF_ABS {
+                return Err(rodeo_format::wasm::to_typescript("nonzeroRegion: a coordinate the module does not clip"));
+            }
+        }
+    }
+    let mut plus: Region = Vec::new();
+    let mut minus: Region = Vec::new();
+    for f in figures {
+        let ring = match ring_of(f) {
+            Some(r) => r,
+            None => continue,
+        };
+        if signed_area(&ring) >= 0.0 {
+            if let Ok(x) = pc::union(&plus, &[vec![vec![ring]]]) {
+                plus = x;
+            }
+        } else if let Ok(x) = pc::union(&minus, &[vec![vec![ring]]]) {
+            minus = x;
+        }
+    }
+    if minus.is_empty() {
+        return Ok(plus);
+    }
+    if plus.is_empty() {
+        return Ok(minus);
+    }
+    match pc::xor(&plus, std::slice::from_ref(&minus)) {
+        Ok(x) => Ok(x),
+        Err(_) => Ok(plus),
+    }
+}

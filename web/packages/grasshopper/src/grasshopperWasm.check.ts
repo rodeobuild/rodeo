@@ -10,7 +10,8 @@
 import { readFileSync } from "node:fs";
 import { deflate } from "@rodeo.build/codecs";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { COMPOSITE_FIELDS, GhFormatError, type GhChunk, type GhItem } from "./archive.ts";
+import { COMPOSITE_FIELDS, GhFormatError, sameChunkTs, type GhChunk, type GhItem, type GhItemValue } from "./archive.ts";
+import { parseGh } from "./gh.ts";
 import { readGrasshopper as readGrasshopperTs } from "./read.ts";
 import { readGrasshopper } from "./index.ts";
 import { wasm } from "./wasm.ts";
@@ -851,6 +852,69 @@ function routedAgrees(file: Uint8Array, name: string): string {
 await wasm.use(null);
 check(wasm.call(0, [enc(DEFINITION_XML), "x"]) === NO_WASM, "with no module, the module gives NO_WASM");
 check(routedAgrees(sampleA, "x") === "" && routedAgrees(sampleB, "x") === "" && routedAgrees(enc(DEFINITION_XML), "x") === "", "with no module, readGrasshopper is read.ts's");
+
+// ---- sameChunk (operation 1) on made-up archive trees, and on a parsed .gh (archive.rs's same_chunk, archive.ts's sameChunkTs)
+{
+  await wasm.use(bytes);
+  let s = 0x2c1f;
+  const rnd = (): number => {
+    // mulberry32
+    s = (s + 0x6d2b79f5) | 0;
+    let t = Math.imul(s ^ (s >>> 15), 1 | s);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  const pick = <T,>(xs: readonly T[]): T => xs[Math.floor(rnd() * xs.length)]!;
+  const value = (): GhItemValue => {
+    const k = rnd();
+    if (k < 0.2) return rnd() < 0.5;
+    if (k < 0.45) return pick([0, -0, 1, 2.5, NaN, Infinity, -1e300, 3]);
+    if (k < 0.6) return pick(["", "a", "b", "ab", "é", "x"]);
+    if (k < 0.75) return new Uint8Array(Array.from({ length: Math.floor(rnd() * 4) }, () => Math.floor(rnd() * 3)));
+    const o: Record<string, number> = {};
+    for (const key of rnd() < 0.5 ? ["X", "Y"] : ["X", "Y", "W", "H"]) o[key] = rnd() < 0.05 ? NaN : pick([0, 1, -0, 2]);
+    return o;
+  };
+  const tree = (depth: number): GhChunk => ({
+    name: pick(["Root", "A", "B"]),
+    index: pick([null, -1, 0, 1, 2]),
+    items: Array.from({ length: Math.floor(rnd() * 4) }, () => ({ name: pick(["p", "q", "r"]), index: pick([null, 0, 1]), code: pick([1, 3, 6, 10, 30, 50]), value: value() })),
+    chunks: depth > 0 ? Array.from({ length: Math.floor(rnd() * 3) }, () => tree(depth - 1)) : [],
+  });
+  const copyValue = (v: GhItemValue): GhItemValue => (v instanceof Uint8Array ? new Uint8Array(v) : typeof v === "object" ? { ...v } : v);
+  const clone = (c: GhChunk): GhChunk => ({ name: c.name, index: c.index, items: c.items.map((i) => ({ ...i, value: copyValue(i.value) })), chunks: c.chunks.map(clone) });
+  /** one change somewhere in the tree: a name, an index, a code, a value, an item or a chunk gone or added */
+  const mutate = (c: GhChunk): void => {
+    const k = rnd();
+    if (k < 0.1) c.name = c.name + "!";
+    else if (k < 0.2) c.index = c.index === 1 ? 2 : 1;
+    else if (k < 0.35 && c.items.length) c.items[Math.floor(rnd() * c.items.length)]!.code += 1;
+    else if (k < 0.5 && c.items.length) c.items[Math.floor(rnd() * c.items.length)]!.value = value();
+    else if (k < 0.6 && c.items.length) c.items.pop();
+    else if (k < 0.7 && c.chunks.length) mutate(c.chunks[Math.floor(rnd() * c.chunks.length)]!);
+    else if (k < 0.8) c.chunks.push(tree(0));
+    else if (c.items.length) c.items[0]!.index = c.items[0]!.index === 0 ? null : 0;
+    else c.chunks.pop();
+  };
+  let equal = 0;
+  let mismatches = 0;
+  const pairs = 4000;
+  for (let i = 0; i < pairs; i++) {
+    const a = tree(3);
+    const b = rnd() < 0.5 ? clone(a) : tree(3);
+    if (rnd() < 0.5) mutate(b);
+    const t = sameChunkTs(a, b);
+    if (wasm.strict(1, [a, b]) !== t) mismatches++;
+    if (t) equal++;
+  }
+  // a parsed .gh against its copy, and against a different file's tree
+  const parsed = parseGh(sampleB);
+  const other = clone(parsed);
+  mutate(other);
+  const parsedOk = wasm.strict(1, [parsed, clone(parsed)]) === sameChunkTs(parsed, clone(parsed)) && wasm.strict(1, [parsed, other]) === sameChunkTs(parsed, other);
+  check(mismatches === 0 && parsedOk && wasm.inUse(), `sameChunk: ${pairs} made-up pairs (${equal} equal, the rest with one change or a new tree), a parsed .gh and its copy: the module as sameChunkTs (${mismatches} mismatches)`);
+  await wasm.use(null);
+}
 
 console.log(`\n${compared.toLocaleString("en")} files compared, ${mismatches} mismatched`);
 console.log(failures ? `${failures} FAILED` : "all passed");

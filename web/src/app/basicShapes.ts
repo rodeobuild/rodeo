@@ -2,7 +2,7 @@
 // tools/quarterArc.ts), as plain geometry. Kept apart from the tools so it runs without the page.
 
 import type { NewShape, Pt, VertexKind } from "@rodeo.build/vwx";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 
 export type TriangleMode = "sides" | "sidesAngle" | "anglesSide";
 

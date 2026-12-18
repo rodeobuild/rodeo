@@ -98,7 +98,14 @@ export interface PdfGradient {
 }
 
 /** A path's or text's opacity (0 to 1, absent when opaque) as a drawing attribute's percentage. */
+/** The opacity as a whole percent (pdf.wasm's operation 251), or opacityPercentTs's where no module is in use. */
 export function opacityPercent(opacity: number | undefined): number {
+  const got = wasm.call(251, [opacity === undefined ? 0 : 1, opacity ?? 0]);
+  return got === NO_WASM ? opacityPercentTs(opacity) : (got as number);
+}
+
+/** opacityPercent in TypeScript (the module's operation 251 is the same steps, rust/src/small.rs). */
+export function opacityPercentTs(opacity: number | undefined): number {
   return opacity === undefined ? 100 : Math.round(Math.max(0, Math.min(1, opacity)) * 100);
 }
 

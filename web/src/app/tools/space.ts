@@ -6,7 +6,7 @@
 
 import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { pointInPolygon } from "../geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { isDerivedId } from "../scene.ts";
 import { addSpaces, layerScaleOf, spacePreferences, WALL, type SpacePath } from "../spaces.ts";

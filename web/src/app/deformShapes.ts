@@ -3,7 +3,7 @@
 // and then every point is moved. World mm, z up; triangles are 9 numbers each. Kept apart from the page
 // so a check can run it.
 
-import { stitched, type SolidFace, type Vec3 } from "./solidOps.ts";
+import { stitched, type SolidFace, type Vec3 } from "@rodeo.build/geom/solidOps";
 
 const sub = (a: Vec3, b: Vec3): Vec3 => [a[0] - b[0], a[1] - b[1], a[2] - b[2]];
 const add = (a: Vec3, b: Vec3): Vec3 => [a[0] + b[0], a[1] + b[1], a[2] + b[2]];

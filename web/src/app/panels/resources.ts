@@ -14,7 +14,7 @@
 import type { BBox, ResourceInfo, ResourceKind, Shape, SymbolInfo, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { h } from "../dom.ts";
-import { unionBBox } from "../geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { menuButton, openContextMenu, type Row } from "../menu.ts";
 import { confirmDialog, showDialog } from "../menubar.ts";
 import { editSymbol } from "../symbolEdit.ts";

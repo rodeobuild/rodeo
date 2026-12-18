@@ -7,7 +7,7 @@
 // tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist, distToPolyline, offsetPolyline, pointInPolygon } from "./geom.ts";
+import { dist, distToPolyline, offsetPolyline, pointInPolygon } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing } from "./markerShapes.ts";
 
 export type StageStructure = "simple" | "border" | "deckOnly" | "legsBasic" | "legsBraced";

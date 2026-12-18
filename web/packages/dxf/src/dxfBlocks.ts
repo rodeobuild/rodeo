@@ -6,6 +6,8 @@
 // dimensions, with an extrusion (210) for the z axis and the insertion point in that object coordinate system.
 
 import type { Affine, Pt } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** An INSERT: where its block's base point lands, its x and y scale, and its turn in degrees, counter-clockwise. */
 export interface InsertAt {
@@ -22,7 +24,17 @@ export interface InsertAt {
  * matrix is rebuilt from the INSERT and must match. With a mirror (a negative determinant) the x scale is negative
  * and the turn is 180 degrees on. Null for a skewed, degenerate or misplaced one.
  */
+/**
+ * The INSERT of a placement (dxf.wasm's operation 152, the flattened placement and insertion point), or insertOfTs's
+ * answer where no module is in use. The same value either way.
+ */
 export function insertOf(m: Affine, at: Pt | undefined): InsertAt | null {
+  const got = wasm.call(152, [m.a, m.b, m.c, m.d, m.e, m.f, at ? 1 : 0, at ? at.x : 0, at ? at.y : 0]);
+  return got === NO_WASM ? insertOfTs(m, at) : (got as InsertAt | null);
+}
+
+/** insertOf in TypeScript (the module's operation 152 is the same steps, rust/src/layout.rs). */
+export function insertOfTs(m: Affine, at: Pt | undefined): InsertAt | null {
   if (!at) return null;
   const s = Math.hypot(m.a, m.b);
   const det = m.a * m.d - m.b * m.c;
@@ -73,7 +85,16 @@ export interface Pt3 {
  * plane of the extrusion, taken with AutoCAD's arbitrary axis rule (the one ezdxf's OCS and the reader use). Null for a
  * skewed, degenerate or misplaced one.
  */
+/**
+ * The 3D INSERT of a placement of 12 numbers (dxf.wasm's operation 153), or insertOf3dTs's answer where no module is in use.
+ */
 export function insertOf3d(m: readonly number[]): Insert3D | null {
+  const got = wasm.call(153, [...m]);
+  return got === NO_WASM ? insertOf3dTs(m) : (got as Insert3D | null);
+}
+
+/** insertOf3d in TypeScript (the module's operation 153 is the same steps, rust/src/layout.rs). */
+export function insertOf3dTs(m: readonly number[]): Insert3D | null {
   const axis = (i: number): Pt3 => ({ x: m[3 * i], y: m[3 * i + 1], z: m[3 * i + 2] });
   const images = [axis(0), axis(1), axis(2)];
   const s = images.map(len3);

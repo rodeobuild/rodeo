@@ -1,7 +1,7 @@
 // Node check for Move by Points' offsets (in geom.ts): `npx tsx src/app/tools/moveby.check.ts`.
 
 import assert from "node:assert/strict";
-import { distributeOffsets, duplicateOffsets, referenceMove } from "../geom.ts";
+import { distributeOffsets, duplicateOffsets, referenceMove } from "@rodeo.build/geom/geom";
 
 const near = (a: number, b: number, tol = 1e-9): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
 

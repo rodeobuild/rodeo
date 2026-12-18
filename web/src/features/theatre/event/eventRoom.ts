@@ -9,7 +9,7 @@
 import { TEXTURE_NONE } from "@rodeo.build/vwx";
 import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
-import { offsetPolyline } from "../../../app/geom.ts";
+import { offsetPolyline } from "@rodeo.build/geom/geom";
 import { prism } from "../../../app/solids3d.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";

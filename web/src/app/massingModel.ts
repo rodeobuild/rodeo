@@ -10,7 +10,7 @@ import { floorUsages, grossArea, limitsRing, massing, shadowRings } from "./mass
 import { showDialog } from "./menubar.ts";
 import type { EaveProfile } from "./roofShapes.ts";
 import { nearColour, pen, surfaceHeightAt, uniqueName, type Look } from "./siteModel.ts";
-import type { SiteModifier } from "./siteModelShapes.ts";
+import type { SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";

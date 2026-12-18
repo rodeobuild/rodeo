@@ -21,7 +21,8 @@ pub use read::read_grasshopper;
 use rodeo_format::Value;
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 reads [bytes, name]. A read that fails gives
-/// [kind, message] (kind 1 for a GhFormatError, 0 for any other Error), which the TypeScript throws.
+/// [kind, message] (kind 1 for a GhFormatError, 0 for any other Error), which the TypeScript throws. 1 compares two
+/// archive trees [a, b] (archive.ts's sameChunk) and gives a boolean.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         0 => {
@@ -36,6 +37,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 Err(e) => read::error_value(e),
             })
         }
+        1 => Ok(Value::Bool(archive::same_chunk(input.at(0), input.at(1)))),
         _ => Err(format!("no operation {op}")),
     }
 }

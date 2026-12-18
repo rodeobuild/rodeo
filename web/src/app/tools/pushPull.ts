@@ -13,7 +13,7 @@ import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
 import { isFlatRing } from "../powerPackShapes.ts";
-import { faceSlab, faceSlabLines, healed, inwardOfSide, meshVolume, movedFace, movedFaceLines, nestedRings, offsetRim, onFacePlane, rimSideAt, ringSlab, solidFace, splitFaceRing, type SolidFace } from "../solidOps.ts";
+import { faceSlab, faceSlabLines, healed, inwardOfSide, meshVolume, movedFace, movedFaceLines, nestedRings, offsetRim, onFacePlane, rimSideAt, ringSlab, solidFace, splitFaceRing, type SolidFace } from "@rodeo.build/geom/solidOps";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
 import { toast } from "../toast.ts";

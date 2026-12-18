@@ -7,6 +7,8 @@
 
 import type { Rgb } from "./attributes.ts";
 import type { ArchicadRead } from "./read.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The library file an image fill's image name stands for: its name less the extension, any case. */
 export function imageFileKey(name: string): string {
@@ -28,11 +30,23 @@ export function averageOf(px: Uint8ClampedArray | Uint8Array): Rgb | null {
 
 /** The image fills' pictures (by imageFileKey): the names of the image fills of the file's fill definitions. */
 export function imageFillKeys(r: ArchicadRead): Set<string> {
+  const keys = wasm.call(502, r.attributes.fills.map((f) => ({ kind: f.kind, image: f.image })));
+  return keys === NO_WASM ? imageFillKeysTs(r) : new Set(keys as string[]);
+}
+
+/** imageFillKeys in TypeScript (the module's op 502 gives the same keys; it is the fallback). */
+export function imageFillKeysTs(r: ArchicadRead): Set<string> {
   return new Set(r.attributes.fills.filter((f) => f.kind === "image" && f.image).map((f) => imageFileKey(f.image!)));
 }
 
 /** The surface textures' pictures (by imageFileKey): the names of the textures of the file's surfaces. */
 export function textureKeys(r: ArchicadRead): Set<string> {
+  const keys = wasm.call(503, r.attributes.surfaces.map((s) => ({ name: s.texture?.name })));
+  return keys === NO_WASM ? textureKeysTs(r) : new Set(keys as string[]);
+}
+
+/** textureKeys in TypeScript (the module's op 503 gives the same keys; it is the fallback). */
+export function textureKeysTs(r: ArchicadRead): Set<string> {
   return new Set(r.attributes.surfaces.flatMap((s) => (s.texture?.name ? [imageFileKey(s.texture.name)] : [])));
 }
 

@@ -2,7 +2,7 @@
 // tint each mask value gives, the grey a colour shows as while Quick Mask is on, and how a painted
 // stroke settles into the mask. Pure data, no DOM, so quickMaskMath.check.ts runs it in node.
 
-import { newRaster, type Mask, type Raster, type Rgb } from "./types.ts";
+import { newRaster, type Mask, type Raster, type Rgb } from "@rodeo.build/raster/types";
 
 /** The most tint: 50% red over a pixel that no selection covers (Photoshop's default). */
 export const TINT_MAX = 0.5;

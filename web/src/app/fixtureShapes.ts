@@ -4,7 +4,7 @@
 // it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { intersectLines, offsetPolyline, pointInPolygon, signedArea, unitVector } from "./geom.ts";
+import { intersectLines, offsetPolyline, pointInPolygon, signedArea, unitVector } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing } from "./markerShapes.ts";
 
 const at = (x: number, y: number): Pt => ({ x, y });

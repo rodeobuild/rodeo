@@ -8,7 +8,7 @@
 import type { HatchFill, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
-import { ellipsePoints } from "./geom.ts";
+import { ellipsePoints } from "@rodeo.build/geom/geom";
 import { hatchPreviews } from "./hatchEditor.ts";
 import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";

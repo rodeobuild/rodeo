@@ -552,6 +552,91 @@ each call site of a ported reader (`grep -rn '@rodeo.build/<name>"' web/src`).
 Then note the port on the format's ledger page in `docs/formats/` (its Rodeo code and Checks rows) and run
 `node web/scripts/format-ledger.ts write`.
 
+## Weak points (parity first, 2026-12-18)
+
+Cal's direction (2026-12-18): port whole features to Rust for parity first, routed with a TypeScript fallback and no
+speed gate, and write down where the module is slower; optimise once a feature is all in Rust, since a fix to one
+function can be wasted by how the next one uses it. A port is not reverted or gated for being slower. Each line: what,
+TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
+when its fix lands.
+
+- vwx units.ts (ops 1200 to 1206): formatLength in feet 0.13 against 0.80 µs, in mm 0.07 against 0.60, formatArea 0.11
+  against 0.66, parseLength 0.32 against 0.81. A call this small is all crossing (encode, call, decode); it runs for
+  every label and dimension drawn, so it is a first target: batch the labels of a redraw into one call, or keep the
+  editor's per-label formatting in the module that already holds the drawing.
+- grasshopper sameChunk (op 1): 2,000 chunks of 10 items 0.24 against 12.6 ms (53×). Each comparison crosses with two
+  chunk trees; compare whole archives in one call instead.
+- vwplugin controlPointsOf (op 1) 0.33 against 2.8 µs, objectShape (op 2) 2.9 against 47 µs: crossing of small inputs
+  and of the ~15 KB script sources each call.
+- DXF op 151 (the flat gather), plain 2D drawings in Chromium: flatten, encode and copy are 55 to 90% of the TypeScript
+  writer's whole time. Next: object ids as short ordinals (36-character UUIDs are 87% of the string table, used only as
+  keys; checked to give the same file), and compact rows (46 float slots an object, most empty). The held route
+  (1115/1117) already wins these drawings about 2× when the module holds the drawing.
+- worksheet parseDelimited (op 20): wins its first call at every size, but loses warm from 150 to 600 rows (Chromium:
+  300 rows 0.095 against 0.105 ms), so DELIMITED_READ_WARM_MIN_CHARS is 59,000 for now (was 3,000). Likely the cells'
+  slices made in JavaScript from the offsets.
+
+- Scalar helpers called in loops, 200,000 calls (best of 3), TypeScript against the module: max mulMat (op 4) 24.7
+  against 126.7 ms and translationMat (op 5) 1.8 against 101.1; jt lzmaPropsFromByte (op 7) 0.6 against 99.4; step
+  isTessellatedBody (op 56) 0.3 against 55.8; maya shortName (op 3) 6.9 against 63.9; usd usdIdent (op 4) 34 against
+  73. About 0.3 to 0.5 µs of crossing a call against work of a few ns: port their callers (max's controller products,
+  maya's and usd's name loops, step's body walk) so the loop runs in the module, then these become plain Rust calls.
+
+- vwx's second wave (ops 1230 to 1290), small calls 1.5 to 25× slower than the TypeScript: space cleanRing about 1
+  against 2.8 µs (14 µs on its first runs), simplify keptVertices 60 against 95 µs, pictureFit 3.4 µs, meshPlace
+  flattenParts 6.7 µs. records' newGuid now calls the routed uuidString, so every new GUID crosses; batch a guidPool's
+  worth in one call. dwg timestampDate (op 103), 100,000 calls 40.3 against 68.4 ms.
+- First calls just over their route checks (two runs each, run alone): dgnV8MeshRoute side 48, 4.22 against 4.16 ms;
+  dwfPathRoute 600 commands, 2.68 against 2.62. A warm-up over the cold paths, or less setup a call, fixes both; the
+  checks stay as they are.
+- raster (the editor's image maths, @rodeo.build/raster, 2048² in Node): desaturate 53 against 97 ms (slower); lutRgb
+  8.6 both. sampleRaster stays one point a call in TypeScript, so transform, imageMath and contentMove (which sample
+  every pixel through it) are still TypeScript: port them as whole-image operations. Most of adjust/colour and
+  adjust/tone (equalize, levels, hue/saturation, channel mixer and the rest) and the callback-driven selection tools
+  (grow, similar, colour range, brushes) are not ported yet.
+- raster transformRaster 558 against 610 ms and turnRaster 287 against 300 at 2048²: the kernel is matched per pixel
+  through an enum and the output copied; a tap table per axis would fix it. geom nearestHit (100k triangles) 4.1
+  against 8.5 ms and pointInPolygon 0.019 against 0.042 ms: one call copies the whole mesh or ring in, so keep the
+  mesh in the module across picks. vwx cameraDrawing 4 against 59 ms over 20,000 calls (small calls).
+- Not a speed point but a known gap: vwx plainFacesOk (op 1281) reads a sparse array's holes as numbers, so it answers
+  true where the TypeScript answers false. The editor passes dense faces; hand sparse arrays over if that ever changes.
+
+- raster scalar colour helpers (ops 901 to 906: rgbToHsl, hslToRgb, rangeWeights, chromaOf, smoothstep, noiseAt)
+  0.86 against 0.02 µs a call: any per-pixel caller that still calls them from TypeScript pays that for every pixel,
+  so the adjustments are being moved into whole-picture ops (raster part 5). raster at 2048² polygonMask (200 points)
+  33.6 against 32.0 ms, brushDab 13.4 against 11.9, sampled colorRange 141 against 116, the lasso's gradientOf 128
+  against 106: copies in and out dominate.
+- vwx part 8 small calls, per call: countOf 1.10 against 0.30 µs, cloudToMeshFile (40 points) 12.2 against 1.9,
+  sheetEntriesFilled 0.45 against 0.04, moduleReadsNodes 0.40 against 0.01, growBoxFaces 2.5 against 1.7; whole
+  calls: flatParts (20 parts) 1.56 against 0.88 ms, sourceDataProblems (400 polygons) 2.21 against 1.57 ms;
+  fileWords copies the whole file in to read a few bytes (0.90 against 0.34 µs on 4 KB).
+- astro per-instant calls: sunPosition 0.86 against 0.09 µs, rev 0.25 against 0.007; the scans (a year of
+  phaseEvents or sunPassage, a month of tideTurns) are level. The studies' kinds loop over instants: a batch op over
+  an array of instants would fix them.
+- geom stitched now turns its triangles outward in the same call (191 against 402 ms at 100k triangles); outward and
+  withoutSpareCorners clone their lists each pass and search with contains, which is most of solidEdges' module time;
+  the face maths (tangentFaces, shellCopies, taperedFace) re-weld the mesh on every call and look planes up linearly.
+  geom's outward duplicates vwx csg's, and geom's solidEdges is the TypeScript's algorithm, not wall_cut3d.rs's
+  (fixed 0.01 weld, split_t, join_straight): merge each pair once parity is done.
+- Route-check timing gates that failed under load (other builds running), to rerun alone: vwxWarmRoute nodeAt,
+  first call after an edit 4.93 against 4.86 ms and 2.26 against 1.40; vwxMarionetteRoute networks, cold first call
+  15.1 against 8.5 ms. Every value matched.
+
+Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
+offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
+2,435 against 409 ms, hue/saturation 1,230 against 346, black and white 1,186 against 398, photo filter 271 against 36,
+gradient map 189 against 38, colour balance 202 against 74, equalize 215 against 96; raster at 2048² gaussianBlur σ3 957 against 317 ms, feather 6 691 against 177,
+inpaint (200² hole) 567 against 226, convolve3x3 400 against 213, expand 4 290 against 204, resample to 1024 bicubic
+107 against 56; dwg r2007HeaderMeeting, 2,000 calls 216 against 71 ms; dwg dwgCrc16 (op 100), 1 MB 26.5 against 2.8 ms; emf nonzeroRegion (op 4), 400
+figures 15.4 against 13.7 ms; vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms; ifc ifcGuidWith (op 101),
+200,000 calls 291 against 94 ms; mcad catiaDescriptors (op 4), 200 calls on 20 KB 11.6 against 7.1 ms. geom at 100k
+triangles solidEdges 13,471 against 3,183 ms, tangentFaces 9,818 against 3,041, shellCopies 9,883 against 3,140,
+taperedFace 9,804 against 3,238, outward 212 against 55, stitched 432 against 157 (before outward joined it), loftFaces
+17.8 against 10.3; capTriangles (1,000-point star) 18.2 against 1.6; edgeCuts (fillet, 12 edges) 39.2 against 9.5;
+loftRings 1.61 against 0.74. raster at 2048² quickDab 109 against 37, solidFill multiply 359 against 70, objectMask
+762 against 452, boxBlur 215 against 108, anti-aliased ellipse 99 against 67, trimRect 64 against 41. vwx facesOf
+(2,000 triangles) 3.49 against 1.34 ms.
+
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
 A warmed module's first call pays only for the code its warm-up did not reach. Measured in fresh Node processes

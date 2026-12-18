@@ -1,3 +1,6 @@
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 // The scene a Maya file holds, as its ASCII commands or its binary chunks give it, before any geometry is
 // worked out (no DOM). mayaAscii.ts and mayaBinary.ts fill one in; maya.ts turns it into parts. A node is its
 // type (createNode's type, or the binary form's type id), its name, the transforms it sits under (more than one
@@ -75,6 +78,12 @@ export function countUnread(scene: MayaScene, what: string, n = 1): void {
 
 /** A node's name as a plug or a path gives it: the last `|` part, with the namespace's leading colon taken off. */
 export function shortName(name: string): string {
+  const s = wasm.call(3, name);
+  return s === NO_WASM ? shortNameTs(name) : (s as string);
+}
+
+/** shortName in TypeScript (the reference the module is checked against). */
+export function shortNameTs(name: string): string {
   const last = name.slice(name.lastIndexOf("|") + 1);
   return last.replace(/^:+/, "");
 }

@@ -6,7 +6,9 @@
 // own frame, where a fixture hung with no tilt shines straight down (-z), Tilt turning the beam about x
 // and Pan turning that about z.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { RecordValue, Vec3 } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 /** the plug-in formats Spotlight keeps its lighting devices under (lower case) */
 const DEVICE_PLUGINS: ReadonlySet<string> = new Set(["lighting device", "light instrument", "lighting instrument"]);
@@ -133,6 +135,11 @@ export function readDeviceLight(fields: readonly { readonly name: string; readon
 
 /** "65535,32768,0" (16 bits a channel, as RGBColor keeps it) as #rrggbb; null when it doesn't read. */
 export function colorOfRgb(text: string): string | null {
+  const out = wasm.call(1310, [text]);
+  return out === NO_WASM ? colorOfRgbTs(text) : (out as string | null);
+}
+
+export function colorOfRgbTs(text: string): string | null {
   const parts = text.split(",").map((s) => Number(s.trim()));
   if (parts.length !== 3 || !parts.every((n) => Number.isFinite(n) && n >= 0)) return null;
   return `#${parts.map((n) => Math.round(Math.min(n, 65535) / 257).toString(16).padStart(2, "0")).join("")}`;
@@ -140,12 +147,22 @@ export function colorOfRgb(text: string): string | null {
 
 /** #rrggbb as RGBColor keeps it, 16 bits a channel; null when it isn't one. */
 export function rgbOfColor(color: string): string | null {
+  const out = wasm.call(1311, [color]);
+  return out === NO_WASM ? rgbOfColorTs(color) : (out as string | null);
+}
+
+export function rgbOfColorTs(color: string): string | null {
   const m = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(color);
   return m ? [m[1], m[2], m[3]].map((h) => String(Number.parseInt(h, 16) * 257)).join(",") : null;
 }
 
 /** Where a device with this pan and tilt (degrees, Invert applied) shines, in its own frame. */
 export function deviceAxis(pan: number, tilt: number): Vec3 {
+  const out = wasm.call(1312, [pan, tilt]);
+  return out === NO_WASM ? deviceAxisTs(pan, tilt) : (out as Vec3);
+}
+
+export function deviceAxisTs(pan: number, tilt: number): Vec3 {
   const p = pan * DEG;
   const t = tilt * DEG;
   // straight down, tilted about x, then panned about z
@@ -154,6 +171,11 @@ export function deviceAxis(pan: number, tilt: number): Vec3 {
 
 /** The pan and tilt (degrees, Invert applied) that shine a device along `dir` in its own frame: tilt 0 to 180, pan -180 to 180. */
 export function panTiltFor(dir: Vec3): { pan: number; tilt: number } {
+  const out = wasm.call(1313, [dir]);
+  return out === NO_WASM ? panTiltForTs(dir) : (out as { pan: number; tilt: number });
+}
+
+export function panTiltForTs(dir: Vec3): { pan: number; tilt: number } {
   const n = Math.hypot(...dir);
   if (!(n > 0)) throw new Error("a direction is three numbers, not all 0");
   const [x, y, z] = [dir[0] / n, dir[1] / n, dir[2] / n];

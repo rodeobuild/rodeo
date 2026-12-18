@@ -7,7 +7,7 @@
 
 import type { Affine, BBox, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { dist, ellipsePoints } from "../geom.ts";
+import { dist, ellipsePoints } from "@rodeo.build/geom/geom";
 import type { Scene } from "../scene.ts";
 import { ACCENT } from "../renderer.ts";
 import { arcRadii, isClosedShape } from "../shapes.ts";

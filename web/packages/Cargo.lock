@@ -75,6 +75,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-astro"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-bcf"
 version = "0.1.0"
 dependencies = [
@@ -262,6 +269,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-geom"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-gltf"
 version = "0.1.0"
 dependencies = [
@@ -428,6 +442,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-raster"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-rhino"
 version = "0.1.0"
 dependencies = [
@@ -471,6 +492,14 @@ version = "0.1.0"
 dependencies = [
  "rodeo-codecs",
  "rodeo-format",
+]
+
+[[package]]
+name = "rodeo-site"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+ "rodeo-geom",
 ]
 
 [[package]]

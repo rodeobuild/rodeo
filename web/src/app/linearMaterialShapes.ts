@@ -11,7 +11,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { pathLength, pointAlong } from "./cableShapes.ts";
-import { offsetPolyline } from "./geom.ts";
+import { offsetPolyline } from "@rodeo.build/geom/geom";
 
 export type LinearType = "board" | "gyp" | "stucco" | "stuccoDetail" | "plywood" | "plywoodDetail" | "roof" | "deck" | "deckFill" | "deckFillDetail";
 export type Closure = "none" | "start" | "end" | "both";

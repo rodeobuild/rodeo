@@ -9,7 +9,7 @@
 import type { EditSession, NewShape, ObjectInfo, Pt, Shape, VertexKind, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { pluginDriver } from "../ext.ts";
-import { dist, distToSegment, normalizeRect } from "../geom.ts";
+import { dist, distToSegment, normalizeRect } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { ACCENT, HANDLE_PX } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";

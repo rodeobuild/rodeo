@@ -21,7 +21,7 @@ import {
   setSelection,
 } from "../commands.ts";
 import { pluginDriver } from "../ext.ts";
-import { dist, ellipsePoints, normalizeRect, unionBBox } from "../geom.ts";
+import { dist, ellipsePoints, normalizeRect, unionBBox } from "@rodeo.build/geom/geom";
 import { followHyperlink, isHyperlink } from "../hyperlink.ts";
 import { boundsInFrame, pickObject, pickViewport, topIdsInFrame, topIdsInPolygon, topIdsInRect } from "../hittest.ts";
 import { isDerivedId, type Scene } from "../scene.ts";

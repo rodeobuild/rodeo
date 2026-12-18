@@ -14,9 +14,9 @@
 import type { BBox, HelixOptions, NewShape, ObjectInfo, Pt, Shape, VertexKind } from "@rodeo.build/vwx";
 import { MAX_CSG_TRIANGLES, outward, unionMeshes } from "@rodeo.build/vwx/csg";
 import { attempt, setSelection } from "./commands.ts";
-import { bboxOfPoints, dist, ellipsePoints, unionBBox } from "./geom.ts";
+import { bboxOfPoints, dist, ellipsePoints, unionBBox } from "@rodeo.build/geom/geom";
 import { radiusVertices } from "./radiusPolyline.ts";
-import { isClosedMesh } from "./solidOps.ts";
+import { isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { isDerivedId } from "./scene.ts";
 import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "./shapes.ts";
 import { store } from "./state.ts";

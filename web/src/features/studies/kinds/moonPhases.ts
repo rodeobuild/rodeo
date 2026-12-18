@@ -4,7 +4,7 @@
 // notes give the figures. The abstract look is the discs alone.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, daysInMonth, moonPhase, phaseEvents, type Apsis, type MoonPhase, type PhaseEvent } from "../astro.ts";
+import { apsides, daysInMonth, moonPhase, phaseEvents, type Apsis, type MoonPhase, type PhaseEvent } from "@rodeo.build/astro/astro";
 import { circle, pen, pt, rect, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";

@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { layOut, ORTHO_VIEWS, orthoFrame, seenBox, viewAxes, viewName, type Method, type OrthoView } from "./orthoViews.ts";
-import { sectionView, type CutMesh, type SectionDrawing } from "./sectionCut.ts";
+import { sectionView, type CutMesh, type SectionDrawing } from "@rodeo.build/geom/sectionCut";
 
 type V3 = [number, number, number];
 

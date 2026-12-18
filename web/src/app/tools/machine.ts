@@ -47,7 +47,7 @@
 // its Configuration dialog, from the left end on the click with the axis running right.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { placed } from "../detailShapes.ts";
 import {
   drilledHole,

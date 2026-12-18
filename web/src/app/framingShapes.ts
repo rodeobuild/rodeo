@@ -4,7 +4,7 @@
 // goes. Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 
 /** the steepest miter offered, degrees either way from a square cut */
 export const MAX_MITER = 80;

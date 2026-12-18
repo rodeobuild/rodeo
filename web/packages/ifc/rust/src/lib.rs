@@ -85,6 +85,21 @@ pub fn points(v: &Value) -> Vec<Vec<f64>> {
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         100 => write_main::write_ifc(input),
+        // ifcGuidWith(uuid, bytes): [uuid or undefined, 16 random bytes]. A UUID without 32 hex digits takes the bytes, so
+        // those must be 16 (any other count, or text that is not a string, is handed to write.ts, which gives the TypeScript's answer)
+        101 => {
+            let uuid: Option<&str> = match input.at(0) {
+                Value::Str(s) => Some(s.as_str()),
+                Value::Undefined | Value::Null => None,
+                _ => return Err(rodeo_format::wasm::to_typescript("a GlobalId UUID that is not text")),
+            };
+            let bytes = input.at(1).as_bytes().unwrap_or(&[]);
+            let hex_digits = uuid.map_or(0, |u| u.chars().filter(|c| c.is_ascii_hexdigit()).count());
+            if hex_digits != 32 && bytes.len() != 16 {
+                return Err(rodeo_format::wasm::to_typescript("random bytes that are not 16"));
+            }
+            Ok(Value::Str(guid::ifc_guid(uuid, bytes)))
+        }
         _ => call_rest(op, input),
     }
 }

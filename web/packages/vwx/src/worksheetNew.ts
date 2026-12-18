@@ -19,9 +19,11 @@
 // the forms below, the cell borders and the unknown bytes of a cell's format. Whether Vectorworks
 // opens a worksheet made from this template is not checked.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { concat, setU16, setU32, setU64 } from "./bytes.ts";
 import { NEXT_MARK } from "./records.ts";
 import { FORMAT_SIZE, RESULT_SIZE, ROW_PLAIN, SHEET_TABLE, WORKSHEET } from "./worksheet.ts";
+import { wasm } from "./wasm.ts";
 
 const COLUMN = 1;
 /** Child record types of a worksheet (FORMAT.md §7.2, census): a type-62 and a type-112 print child. */
@@ -153,6 +155,12 @@ const BLOCK_OBJECTS = 124;
  * createDatabaseRow gives the block its name index (an index with no name, as every block has).
  */
 export function blockTemplate(body: Uint8Array, order: Uint8Array, objects: Uint8Array): Uint8Array[] {
+  const out = wasm.call(1413, [body, order, objects]);
+  return out === NO_WASM ? blockTemplateTs(body, order, objects) : (out as Uint8Array[]);
+}
+
+/** The TypeScript body of blockTemplate: the fallback (no module, or a hand-off). */
+export function blockTemplateTs(body: Uint8Array, order: Uint8Array, objects: Uint8Array): Uint8Array[] {
   const block = concat([header(0, BLOCK, 0x41, 0x12, true, true), body]);
   const list = concat([header(0, BLOCK_ORDER, 0x40, 0x12, false, true), order]);
   const objs = concat([header(0, BLOCK_OBJECTS, 0x40, 0x12, false, false), objects]);
@@ -170,5 +178,11 @@ export function blockTemplate(body: Uint8Array, order: Uint8Array, objects: Uint
  * index is 0 (createWorksheet writes the name).
  */
 export function blankWorksheetTemplate(): { sheet: Uint8Array; children: Uint8Array[] } {
+  const out = wasm.call(1414, []);
+  return out === NO_WASM ? blankWorksheetTemplateTs() : (out as { sheet: Uint8Array; children: Uint8Array[] });
+}
+
+/** The TypeScript body of blankWorksheetTemplate: the fallback (no module, or a hand-off). */
+export function blankWorksheetTemplateTs(): { sheet: Uint8Array; children: Uint8Array[] } {
   return { sheet: sheetRecord(), children: [contentsRecord(), printRecord()] };
 }

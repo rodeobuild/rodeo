@@ -8,7 +8,7 @@
 
 import { polylineOutline, type NewShape, type Pt, type VertexKind } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
-import { dist, distToSegment } from "../geom.ts";
+import { dist, distToSegment } from "@rodeo.build/geom/geom";
 import { ACCENT } from "../renderer.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

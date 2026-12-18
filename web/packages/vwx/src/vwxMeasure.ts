@@ -3,7 +3,9 @@
 // the raw values, so a check can compare them across files; nothing here changes a drawing.
 // Each takes a record's bytes with its 0x50-byte header (`Rec.data`).
 
+import { NO_WASM } from "@rodeo.build/format";
 import { f32, f64, u16, u32 } from "./bytes.ts";
+import { wasm } from "./wasm.ts";
 
 const TDMD = "TDMD";
 const NDCD = "NDCD";
@@ -90,6 +92,11 @@ export interface FontEntry {
 
 /** The font list's entries (518 bytes each from +0x52, after a u16 count at +0x50). */
 export function fontEntries(d: Uint8Array): FontEntry[] {
+  const out = wasm.call(1371, [d]);
+  return out === NO_WASM ? fontEntriesTs(d) : (out as FontEntry[]);
+}
+
+export function fontEntriesTs(d: Uint8Array): FontEntry[] {
   const out: FontEntry[] = [];
   const n = u16(d, 0x50);
   for (let i = 0; i < n; i++) {
@@ -120,6 +127,11 @@ export interface SweepAngles {
 }
 
 export function sweepAngles(d: Uint8Array): SweepAngles {
+  const out = wasm.call(1370, [d]);
+  return out === NO_WASM ? sweepAnglesTs(d) : (out as SweepAngles);
+}
+
+export function sweepAnglesTs(d: Uint8Array): SweepAngles {
   return { at140: f64(d, 0x140), at148: f64(d, 0x148), at150: f64(d, 0x150), at158: f64(d, 0x158) };
 }
 
@@ -137,6 +149,18 @@ export interface MeshWords {
 }
 
 export function meshWords(d: Uint8Array): MeshWords {
+  const p = wasm.call(1372, [d]);
+  if (p === NO_WASM) return meshWordsTs(d);
+  const parts = p as { count: number; words: number[]; lo8c: number; hi8c: number; lo94: number; hi94: number };
+  return {
+    count: parts.count,
+    words: parts.words,
+    at8c: (BigInt(parts.hi8c) << 32n) | BigInt(parts.lo8c),
+    at94: (BigInt(parts.hi94) << 32n) | BigInt(parts.lo94),
+  };
+}
+
+export function meshWordsTs(d: Uint8Array): MeshWords {
   const count = u32(d, 0xd0);
   const words: number[] = [];
   for (let i = 0; i < count && 0xd4 + 28 * i + 28 <= d.length; i++) words.push(u32(d, 0xd4 + 28 * i + 24));

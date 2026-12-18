@@ -4,8 +4,8 @@
 
 import { background, foreground } from "../colors.ts";
 import type { CommandSpec } from "../run.ts";
-import type { Raster, Rgb } from "../types.ts";
-import { clamp255, fbm, num, pick } from "./convolve.ts";
+import type { Raster, Rgb } from "@rodeo.build/raster/types";
+import { clamp255, fbm, num, pick } from "@rodeo.build/raster/filters/convolve";
 import { choice, slider } from "./params.ts";
 
 /** Fractal cloud value at a pixel, 0 (background) to 1 (foreground). */

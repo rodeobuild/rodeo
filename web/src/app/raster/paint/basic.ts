@@ -2,14 +2,14 @@
 // basicErase.ts, the Paint Bucket and Gradient in basicFill.ts; BASIC_MODES lists all of them in
 // Photoshop's order. Pure: see mode.ts for what a mode is.
 
-import { blendColor, blendPixel, type BlendMode } from "../blend.ts";
-import { near } from "../flood.ts";
+import { blendColor, blendPixel, type BlendMode } from "@rodeo.build/raster/blend";
+import { near } from "@rodeo.build/raster/flood";
 import { forDab } from "./dab.ts";
 import { ERASE_MODES } from "./basicErase.ts";
 import { FILL_MODES } from "./basicFill.ts";
 import { blendOf, blendSetting, buildUp, byte, coverOf, eachTip, flagOpt, laySet, numOpt, percent, pickOpt, pickSetting, pixelIn, sizeSetting, toggle, type Rgba } from "./basicCommon.ts";
 import type { PaintMode } from "./mode.ts";
-import type { Rgb } from "../types.ts";
+import type { Rgb } from "@rodeo.build/raster/types";
 
 /** Photoshop's Brush Tool: soft or hard round dabs; Opacity caps what a stroke builds up, Flow sets how fast. */
 const BRUSH: PaintMode = {

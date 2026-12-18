@@ -5,7 +5,7 @@
 // added from its context menu; this draws plain lines and text, grouped.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { dimensionTape, type DimensionTape, type TapeNumbers } from "../tapeShapes.ts";
 import { toast } from "../toast.ts";

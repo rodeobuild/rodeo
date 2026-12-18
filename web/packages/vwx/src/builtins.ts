@@ -4,10 +4,12 @@
 // writes the geometry as it does for a template copied from a file, and a group's boxes
 // are refitted when its objects change. Layouts follow FORMAT.md sections 2 and 4.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { writeAttrs } from "./attrs.ts";
 import { concat, crc32, setF64, setI32, setU16, setU32, setU32be, setU64 } from "./bytes.ts";
 import { newPreview } from "./resources.ts";
 import type { Attributes, ImageTextureSpec, Pt, TextureData } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 // recordFormatTemplate and pluginTemplate: the plug-in format and plug-in object a Vectorworks
 // plug-in Rodeo runs places, in drawings that have none of either to copy (FORMAT.md §4, 86; §7.3).
@@ -91,6 +93,12 @@ const SYMBOL_LIBRARY = 54;
 
 /** An empty resource library, for a drawing with no symbols: it goes among the root's document data. */
 export function symbolLibraryTemplate(): Template {
+  const out = wasm.call(1340, []);
+  return out === NO_WASM ? symbolLibraryTemplateTs() : (out as Template);
+}
+
+/** The TypeScript body of symbolLibraryTemplate: the fallback (no module, or a hand-off). */
+export function symbolLibraryTemplateTs(): Template {
   const lib = record(SYMBOL_LIBRARY, 0x9c);
   setU64(lib, 0x10, 1n);
   [-Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE, -Number.MAX_VALUE].forEach((v, i) => setF64(lib, 0x68 + 8 * i, v));
@@ -102,6 +110,12 @@ export function symbolLibraryTemplate(): Template {
  * (FORMAT.md §12), so this holds none, and Vectorworks has not opened one yet.
  */
 export function symbolDefinitionTemplate(): Template {
+  const out = wasm.call(1405, []);
+  return out === NO_WASM ? symbolDefinitionTemplateTs() : (out as Template);
+}
+
+/** The TypeScript body of symbolDefinitionTemplate: the fallback (no module, or a hand-off). */
+export function symbolDefinitionTemplateTs(): Template {
   const def = plainAttributes(record(SYMBOL_DEFINITION, 436));
   return { recs: [def, record(TERMINATOR, 0x58)], parent: [-1, 0] };
 }
@@ -118,6 +132,12 @@ function symbolInstance(): Template {
  * Whether Vectorworks opens one made here is not confirmed.
  */
 export function worksheetImageTemplate(): Template {
+  const out = wasm.call(1342, []);
+  return out === NO_WASM ? worksheetImageTemplateTs() : (out as Template);
+}
+
+/** The TypeScript body of worksheetImageTemplate: the fallback (no module, or a hand-off). */
+export function worksheetImageTemplateTs(): Template {
   const d = record(WORKSHEET_IMAGE, 192);
   d[0x2f] = 0x11;
   d.set([0, 0, 1, 1, 0, 1, 1, 1, 0, 1, 100, 100], 0x50);
@@ -174,6 +194,12 @@ const PLUGIN = 86;
  * formats' defaults in the demos do.
  */
 export function recordFormatTemplate(): Template {
+  const out = wasm.call(1343, []);
+  return out === NO_WASM ? recordFormatTemplateTs() : (out as Template);
+}
+
+/** The TypeScript body of recordFormatTemplate: the fallback (no module, or a hand-off). */
+export function recordFormatTemplateTs(): Template {
   const f = record(RECORD_FORMAT, 0x60);
   setU64(f, 0x10, 1n);
   const r = record(RECORD, 0x56);
@@ -189,6 +215,12 @@ export function recordFormatTemplate(): Template {
  * are those of the Road Case objects saved by Vectorworks 2018 (meaning unknown).
  */
 export function pluginTemplate(): Template {
+  const out = wasm.call(1406, []);
+  return out === NO_WASM ? pluginTemplateTs() : (out as Template);
+}
+
+/** The TypeScript body of pluginTemplate: the fallback (no module, or a hand-off). */
+export function pluginTemplateTs(): Template {
   const d = plainAttributes(record(PLUGIN, 0x168));
   [-Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE, -Number.MAX_VALUE].forEach((v, i) => {
     setF64(d, 0x68 + 8 * i, v);

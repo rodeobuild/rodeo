@@ -1,3 +1,5 @@
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 // Triangles merged back into the flat faces they were cut from, for Convert to 3D Polygons: the
 // triangles of one plane that share edges become one face, its outline walked from the edges
 // only one of them has. A face with a hole, or whose outline touches itself, stays as its
@@ -11,6 +13,12 @@ const SAME_OFFSET = 1e-4;
 
 /** The faces of `tris` (9 numbers a triangle), each its corners as x, y, z triples in order round it. */
 export function facesOf(tris: ArrayLike<number>): number[][] {
+  const out = wasm.call(1418, [tris]);
+  return out === NO_WASM ? facesOfTs(tris) : (out as number[][]);
+}
+
+/** The TypeScript body of facesOf: the fallback (no module, or a hand-off). */
+export function facesOfTs(tris: ArrayLike<number>): number[][] {
   // weld the corners into numbered points
   const pts: number[] = [];
   const byKey = new Map<string, number>();

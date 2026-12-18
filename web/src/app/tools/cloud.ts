@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
-import { dist, normalizeRect, signedArea } from "../geom.ts";
+import { dist, normalizeRect, signedArea } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

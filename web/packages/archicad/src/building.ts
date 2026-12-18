@@ -30,7 +30,8 @@
 import type { Attributes, NewShape, Pt } from "@rodeo.build/vwx/types";
 import { faceMaterial, type Body, type BuildingModel, type BuildingObject, type Category, type Component, type DrawnGradient, type Material, type Opening, type Property, type PropertySets, type Slab, type Storey, type TextureImage, type Wall } from "@rodeo.build/vwx/building";
 import type { ArchicadFill, ArchicadPen, ArchicadStory, Rgb as Rgb255 } from "./attributes.ts";
-import { facesOf, faceCount, flatFaces, type FlatFaces } from "@rodeo.build/format";
+import { facesOf, faceCount, flatFaces, NO_WASM, type FlatFaces } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { PropertyDefinition } from "./properties.ts";
 import { dashesOfLineType, type DashedLine } from "./lineTypes.ts";
 import { laySymbols, pathOf, symbolStyleOf, symbolUnit, type SymbolStyle } from "./symbolLines.ts";
@@ -67,11 +68,24 @@ export function partBodiesOf(...a: Parameters<typeof partBodies>): ReturnType<ty
 
 /** The key a door's or window's run is shared by (archicadDoorsWindows): its library part's file and parameters, its thickness, width and height (mm), its sides; null with no library part. */
 export function openingRunKey(o: WallOpening, t: number, width: number, height: number): string | null {
+  // the library part's parameters as JSON.stringify makes them (the module takes that text), then the key's parts in Rust
+  const key = wasm.call(500, { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined, t, width, height, mirrored: o.mirrored, otherSide: o.otherSide });
+  return key === NO_WASM ? openingRunKeyTs(o, t, width, height) : (key as string | null);
+}
+
+/** openingRunKey in TypeScript (the module's op 500 gives the same key; it is the fallback). */
+export function openingRunKeyTs(o: WallOpening, t: number, width: number, height: number): string | null {
   return o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}|${round(t)}|${round(width)}|${round(height)}|${o.mirrored}|${o.otherSide}` : null;
 }
 
 /** The key an object's or lamp's run is shared by: its library part's file and parameters; null with no library part. */
 export function objectRunKey(o: PlacedObject): string | null {
+  const key = wasm.call(501, { libPart: !!o.libPart, fileName: o.libPart?.fileName, params: o.libPart ? JSON.stringify(o.params) : undefined });
+  return key === NO_WASM ? objectRunKeyTs(o) : (key as string | null);
+}
+
+/** objectRunKey in TypeScript (the module's op 501 gives the same key; it is the fallback). */
+export function objectRunKeyTs(o: PlacedObject): string | null {
   return o.libPart ? `${o.libPart.fileName}|${JSON.stringify(o.params)}` : null;
 }
 
@@ -2070,6 +2084,28 @@ export function archicadBuilding(r: ArchicadRead, fileName: string, palette: Pal
  * would open empty, so those layers start shown (`categories` is changed). buildingRoute.ts makes them from the module's answer.
  */
 export function archicadNotes(
+  approximated: ReadonlyMap<string, unknown>,
+  categories: readonly Category[],
+  elements: readonly (readonly { readonly category: number }[])[],
+  problemsByRead: readonly Readonly<Record<string, number>>[],
+  textured: boolean,
+): string[] {
+  // the module makes the notes and names the categories to show; the layers' hidden flags are cleared here
+  const out = wasm.call(505, {
+    approximated: [...approximated.keys()],
+    hidden: categories.map((c) => !!c.hidden),
+    used: elements.flatMap((list) => list.map((e) => e.category)),
+    problemKeys: problemsByRead.flatMap((r) => Object.keys(r)),
+    problemValues: problemsByRead.flatMap((r) => Object.values(r)),
+    textured,
+  }) as { notes: string[]; unhide: number[] } | typeof NO_WASM;
+  if (out === NO_WASM) return archicadNotesTs(approximated, categories, elements, problemsByRead, textured);
+  for (const i of out.unhide) categories[i]!.hidden = undefined;
+  return out.notes;
+}
+
+/** archicadNotes in TypeScript (the module's op 505 gives the same notes; it is the fallback). */
+export function archicadNotesTs(
   approximated: ReadonlyMap<string, unknown>,
   categories: readonly Category[],
   elements: readonly (readonly { readonly category: number }[])[],

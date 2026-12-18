@@ -1,0 +1,236 @@
+// Checks geom.wasm's face maths (../rust/src/solid.rs, module 5: op 510 tangentFaces, 511 shellCopies, 512 taperedFace)
+// against solidOps.ts's tangentFacesTs, shellCopiesTs and taperedFaceTs bodies: the same picks, the same shells and
+// tapers to the bit, and the same refusals, on seeded made-up meshes (cubes, prisms, tessellated spheres, sheets,
+// open shells, duplicate and degenerate triangles, soups), with picks on real faces, on rims and at random. The
+// routed wrappers and the module's own answers (read with wasm.strict) are both compared. Then times the TypeScript
+// against the module on a 100,000-triangle sheet. Run from web/:
+//   npx tsx packages/geom/src/solidFacesWasm.check.ts </dev/null
+
+import { readFileSync } from "node:fs";
+import { wasm } from "./wasm.ts";
+import * as S from "./solidOps.ts";
+
+let failures = 0;
+let cases = 0;
+let nonEmpty = 0;
+function check(ok: boolean, what: string): void {
+  if (!ok) {
+    console.log(`FAIL ${what}`);
+    failures++;
+  }
+}
+
+const bytes = readFileSync(new URL("../geom.wasm", import.meta.url));
+await wasm.use(bytes);
+check(wasm.inUse(), `geom.wasm starts (${bytes.length.toLocaleString("en")} bytes)`);
+
+function prng(seed: number): () => number {
+  let a = seed >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = a;
+    t = Math.imul(t ^ (t >>> 15), t | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+
+/** Two values the same to the bit (NaN and -0 included), arrays with the same items in the same order. */
+function same(a: unknown, b: unknown): boolean {
+  if (typeof a === "number" && typeof b === "number") return Object.is(a, b);
+  if (a === null || b === null || typeof a !== "object" || typeof b !== "object") return a === b;
+  if (Array.isArray(a) !== Array.isArray(b)) return false;
+  const ka = Object.keys(a);
+  const kb = Object.keys(b);
+  if (ka.length !== kb.length || ka.some((k, i) => k !== kb[i])) return false;
+  return ka.every((k) => same((a as Record<string, unknown>)[k], (b as Record<string, unknown>)[k]));
+}
+
+function compare(what: string, got: unknown, want: unknown): void {
+  cases++;
+  const ok = same(got, want);
+  check(ok, what);
+  if (ok && want !== null && typeof want === "object" && (Array.isArray(want) ? want.length > 0 : true)) nonEmpty++;
+}
+
+type V3 = [number, number, number];
+type Pick = { point: V3; normal: V3 };
+const flatTris = (tris: V3[][]): Float64Array => Float64Array.from(tris.flatMap((t) => t.flat()));
+
+function cube(o: V3, s: number): V3[][] {
+  const v = (x: number, y: number, z: number): V3 => [o[0] + x * s, o[1] + y * s, o[2] + z * s];
+  const q = (a: V3, b: V3, c: V3, d: V3): V3[][] => [[a, b, c], [a, c, d]];
+  return [
+    ...q(v(0, 0, 0), v(1, 0, 0), v(1, 1, 0), v(0, 1, 0)),
+    ...q(v(0, 0, 1), v(0, 1, 1), v(1, 1, 1), v(1, 0, 1)),
+    ...q(v(0, 0, 0), v(0, 0, 1), v(1, 0, 1), v(1, 0, 0)),
+    ...q(v(0, 1, 0), v(1, 1, 0), v(1, 1, 1), v(0, 1, 1)),
+    ...q(v(0, 0, 0), v(0, 1, 0), v(0, 1, 1), v(0, 0, 1)),
+    ...q(v(1, 0, 0), v(1, 0, 1), v(1, 1, 1), v(1, 1, 0)),
+  ];
+}
+
+/** A prism of an n-gon: its sides are the cylinder's facets, so a pick on one runs on round the rim. */
+function prism(o: V3, n: number, r: number, h: number): V3[][] {
+  const ring = (z: number, k: number): V3 => {
+    const t = (k / n) * Math.PI * 2;
+    return [o[0] + r * Math.cos(t), o[1] + r * Math.sin(t), o[2] + z];
+  };
+  const out: V3[][] = [];
+  for (let k = 0; k < n; k++) {
+    out.push([ring(0, k), ring(0, (k + 1) % n), ring(h, (k + 1) % n)], [ring(0, k), ring(h, (k + 1) % n), ring(h, k)]);
+  }
+  for (let k = 1; k + 1 < n; k++) {
+    out.push([ring(0, 0), ring(0, k), ring(0, k + 1)], [ring(h, 0), ring(h, k + 1), ring(h, k)]);
+  }
+  return out;
+}
+
+function sphere(o: V3, rows: number, cols: number, r: number): V3[][] {
+  const p = (i: number, j: number): V3 => {
+    const th = (i / rows) * Math.PI;
+    const ph = (j / cols) * Math.PI * 2;
+    return [o[0] + r * Math.sin(th) * Math.cos(ph), o[1] + r * Math.sin(th) * Math.sin(ph), o[2] + r * Math.cos(th)];
+  };
+  const out: V3[][] = [];
+  for (let i = 0; i < rows; i++) {
+    for (let j = 0; j < cols; j++) {
+      out.push([p(i, j), p(i + 1, j), p(i + 1, j + 1)], [p(i, j), p(i + 1, j + 1), p(i, j + 1)]);
+    }
+  }
+  return out;
+}
+
+function sheet(n: number, rnd: () => number): V3[][] {
+  const p = (i: number, j: number): V3 => [i * 10, j * 10, Math.sin(i * 0.3) * 4 + (j % 2) * 0.5 + rnd() * 0.001];
+  const out: V3[][] = [];
+  for (let i = 0; i < n; i++) {
+    for (let j = 0; j < n; j++) {
+      out.push([p(i, j), p(i + 1, j), p(i + 1, j + 1)], [p(i, j), p(i + 1, j + 1), p(i, j + 1)]);
+    }
+  }
+  return out;
+}
+
+/** A pick on each of the first few triangles (centroid and its normal), and one pointing away from the faces. */
+function picksOf(tris: V3[][], rnd: () => number): Pick[] {
+  const out: Pick[] = [];
+  for (const t of tris.slice(0, 6)) {
+    const point: V3 = [(t[0][0] + t[1][0] + t[2][0]) / 3, (t[0][1] + t[1][1] + t[2][1]) / 3, (t[0][2] + t[1][2] + t[2][2]) / 3];
+    const u = [t[1][0] - t[0][0], t[1][1] - t[0][1], t[1][2] - t[0][2]];
+    const v = [t[2][0] - t[0][0], t[2][1] - t[0][1], t[2][2] - t[0][2]];
+    const n: V3 = [u[1]! * v[2]! - u[2]! * v[1]!, u[2]! * v[0]! - u[0]! * v[2]!, u[0]! * v[1]! - u[1]! * v[0]!];
+    const l = Math.hypot(n[0], n[1], n[2]) || 1;
+    out.push({ point, normal: [n[0] / l, n[1] / l, n[2] / l] });
+  }
+  out.push({ point: [rnd() * 5, rnd() * 5, rnd() * 5], normal: [0, 0, 1] });
+  out.push({ point: [0, 0, 0], normal: [1, 0, 0] });
+  return out;
+}
+
+const meshes: { name: string; tris: V3[][] }[] = [];
+for (let seed = 1; seed <= 20; seed++) {
+  const rnd = prng(seed * 7919);
+  const kind = seed % 5;
+  const sc = seed % 7 === 0 ? 1e3 : seed % 5 === 0 ? 1e-2 : 1;
+  let tris: V3[][];
+  if (kind === 0) tris = cube([0, 0, 0], sc * (1 + rnd()));
+  else if (kind === 1) tris = prism([0, 0, 0], 4 + Math.floor(rnd() * 8), sc * (2 + rnd()), sc * (1 + rnd()));
+  else if (kind === 2) tris = sphere([0, 0, 0], 3 + Math.floor(rnd() * 3), 3 + Math.floor(rnd() * 3), sc * 5);
+  else if (kind === 3) tris = sheet(2 + Math.floor(rnd() * 3), rnd);
+  else tris = [...cube([0, 0, 0], sc), ...cube([0.5 * sc, 0.5 * sc, 0.5 * sc], sc)];
+  if (seed % 4 === 0) tris = tris.filter((_, i) => i % 3 !== 0);
+  if (seed % 6 === 0) tris.push(tris[0]!, [tris[0]![0]!, tris[0]![0]!, tris[0]![1]!]);
+  meshes.push({ name: `mesh ${seed}`, tris });
+}
+for (let seed = 1; seed <= 10; seed++) {
+  const rnd = prng(seed * 104729);
+  const tris: V3[][] = [];
+  for (let i = 0; i < Math.floor(rnd() * 16); i++) tris.push([0, 1, 2].map(() => [rnd() * 10, rnd() * 10, rnd() * 10] as V3));
+  meshes.push({ name: `soup ${seed}`, tris });
+}
+meshes.push({ name: "empty", tris: [] });
+
+// tangentFaces: every pick, routed and module (raw, flat picks of 6 numbers)
+for (const m of meshes) {
+  const flat = flatTris(m.tris);
+  const rnd = prng(m.name.length * 13 + 5);
+  for (const pick of picksOf(m.tris, rnd)) {
+    const want = S.tangentFacesTs(flat, pick);
+    compare(`routed tangentFaces ${m.name}`, S.tangentFaces(flat, pick), want);
+    const raw = Array.from(wasm.strict(510, [flat, Float64Array.from([...pick.point, ...pick.normal])]) as ArrayLike<number>);
+    compare(`module tangentFaces ${m.name}`, raw, want.flatMap((p) => [...p.point, ...p.normal]));
+  }
+}
+
+// shellCopies: both sides, several thicknesses, no open faces, one open face and several
+for (const m of meshes) {
+  const flat = flatTris(m.tris);
+  const rnd = prng(m.name.length * 29 + 7);
+  const picks = picksOf(m.tris, rnd);
+  for (const inside of [true, false]) {
+    for (const thickness of [0.5, 2, 1e-3]) {
+      for (const open of [[], [picks[0]!], [picks[0]!, picks[1]!]] as Pick[][]) {
+        const what = `${m.name} ${inside ? "inside" : "outside"} ${thickness} [${open.length}]`;
+        const want = S.shellCopiesTs(flat, thickness, inside, open);
+        compare(`routed shellCopies ${what}`, S.shellCopies(flat, thickness, inside, open), want);
+        const raw = wasm.strict(511, [flat, thickness, inside ? 1 : 0, Float64Array.from(open.flatMap((p) => [...p.point, ...p.normal]))]) as [number, unknown];
+        const expect = typeof want === "string" ? [1, want] : [0, [want.outer, want.inner]];
+        compare(`module shellCopies ${what}`, raw, expect);
+      }
+    }
+  }
+}
+
+// taperedFace: faces and references, with references square to the face (the usual case), parallel and at angles
+for (const m of meshes) {
+  const flat = flatTris(m.tris);
+  const rnd = prng(m.name.length * 41 + 3);
+  const picks = picksOf(m.tris, rnd);
+  const refs: Pick[] = [
+    { point: [0, 0, 0], normal: [1, 0, 0] },
+    { point: [0, 0, 0], normal: [0, 1, 0] },
+    { point: [0.2, 0.1, 0.3], normal: [0.3, 0.2, 1] },
+    { point: [1, 1, 1], normal: [0, 0, 1] },
+  ];
+  for (const face of picks.slice(0, 4)) {
+    for (const reference of refs) {
+      for (const angle of [5, -10, 30, 60, 0]) {
+        const what = `${m.name} angle ${angle}`;
+        const want = S.taperedFaceTs(flat, face, reference, angle);
+        compare(`routed taperedFace ${what}`, S.taperedFace(flat, face, reference, angle), want);
+        const raw = wasm.strict(512, [flat, Float64Array.from([...face.point, ...face.normal]), Float64Array.from([...reference.point, ...reference.normal]), angle]) as [number, unknown];
+        compare(`module taperedFace ${what}`, raw, typeof want === "string" ? [1, want] : [0, want]);
+      }
+    }
+  }
+}
+
+// Timing: a 100,000-triangle sheet, one pick on its middle, the reference square to it
+function timeIt(fn: () => unknown, runs: number): number {
+  fn();
+  const t0 = performance.now();
+  for (let i = 0; i < runs; i++) fn();
+  return (performance.now() - t0) / runs;
+}
+{
+  const flat = flatTris(sheet(224, prng(99)));
+  const triCount = flat.length / 9;
+  const pick: Pick = { point: [1100, 1100, 0], normal: [0, 0, 1] };
+  const ref: Pick = { point: [0, 0, 0], normal: [1, 0, 0] };
+  const tPick = Float64Array.from([...pick.point, ...pick.normal]);
+  const tRef = Float64Array.from([...ref.point, ...ref.normal]);
+  const tTs = timeIt(() => S.tangentFacesTs(flat, pick), 1);
+  const tMod = timeIt(() => wasm.strict(510, [flat, tPick]), 1);
+  console.log(`timing tangentFaces ${triCount.toLocaleString("en")} triangles: TS ${tTs.toFixed(1)} ms, module ${tMod.toFixed(1)} ms`);
+  const sTs = timeIt(() => S.shellCopiesTs(flat, 1, true, [pick]), 1);
+  const sMod = timeIt(() => wasm.strict(511, [flat, 1, 1, tPick]), 1);
+  console.log(`timing shellCopies ${triCount.toLocaleString("en")} triangles: TS ${sTs.toFixed(1)} ms, module ${sMod.toFixed(1)} ms`);
+  const kTs = timeIt(() => S.taperedFaceTs(flat, pick, ref, 10), 1);
+  const kMod = timeIt(() => wasm.strict(512, [flat, tPick, tRef, 10]), 1);
+  console.log(`timing taperedFace ${triCount.toLocaleString("en")} triangles: TS ${kTs.toFixed(1)} ms, module ${kMod.toFixed(1)} ms`);
+}
+
+console.log(`solidFacesWasm: ${cases} cases, ${nonEmpty} non-empty`);
+console.log(failures === 0 ? "all checks passed" : `${failures} failures`);
+process.exitCode = failures === 0 ? 0 : 1;

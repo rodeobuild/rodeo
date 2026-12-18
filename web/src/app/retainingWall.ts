@@ -23,8 +23,8 @@ import {
   type RunSource,
 } from "./retainingShapes.ts";
 import { modelsIn, modifierClass, nearColour, pen, selectedTop, surfaceHeightAt, terrainOf, updateSiteModels } from "./siteModel.ts";
-import type { Pt3, SiteModifier } from "./siteModelShapes.ts";
-import { pathOutline } from "./sitePathShapes.ts";
+import type { Pt3, SiteModifier } from "@rodeo.build/site/siteModelShapes";
+import { pathOutline } from "@rodeo.build/site/sitePathShapes";
 import { layerScaleOf } from "./spaces.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";

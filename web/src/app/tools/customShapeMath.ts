@@ -4,7 +4,7 @@
 // customShapeMath.check.ts.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Mask, Raster, Rgb } from "../raster/types.ts";
+import type { Mask, Raster, Rgb } from "@rodeo.build/raster/types";
 
 /** An axis-aligned box: its left, top, right and bottom edges. */
 export interface Box {

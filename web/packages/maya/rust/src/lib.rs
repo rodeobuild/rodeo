@@ -28,6 +28,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         0 => parse_maya(input.at(0).as_bytes().unwrap_or(&[]), input.at(1).as_str().unwrap_or("")),
         1 => Ok(flat::scene_flat(&maya_scene_of(input.at(0).as_bytes().unwrap_or(&[]), input.at(1).as_str().unwrap_or(""))?)),
         2 => build_maya_model(&flat::scene_from_flat(input.at(0))?, input.at(1).as_str().unwrap_or("")),
+        // shortName(name) (mayaScene.ts): the last `|` part with the leading colons taken off; text that is not a string is handed over
+        3 => match input.as_str() {
+            Some(name) => Ok(Value::Str(scene::short_name(name).to_string())),
+            None => Err(rodeo_format::wasm::to_typescript("a node name that is not a string")),
+        },
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -11,7 +11,7 @@
 import type { Attributes, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { pickObject } from "../hittest.ts";
-import { clamp } from "../geom.ts";
+import { clamp } from "@rodeo.build/geom/geom";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId, type Scene } from "../scene.ts";
 import { store } from "../state.ts";

@@ -10,7 +10,7 @@ import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
 import { pieces, type Curve, type Point } from "../extractShapes.ts";
 import { showDialog } from "../menubar.ts";
-import { healed, isClosedMesh } from "../solidOps.ts";
+import { healed, isClosedMesh } from "@rodeo.build/geom/solidOps";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
 import { errorMessage, toast } from "../toast.ts";

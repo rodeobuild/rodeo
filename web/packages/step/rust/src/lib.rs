@@ -328,6 +328,11 @@ fn call_rest(op: u32, input: Value) -> Result<Value, String> {
         }
         // readIges's text side in one reading: [bytes] -> { readable, levels, wire, raw } (igesprobe.rs text_side)
         55 => igesprobe::text_side(&input),
+        // isTessellatedBody(type) (stepTessellated.ts's TESSELLATED_BODY): a type name, text that is not a string handed over
+        56 => match input.as_str() {
+            Some(ty) => Ok(Value::Bool(matches!(ty, "TESSELLATED_SOLID" | "TESSELLATED_SHELL"))),
+            None => Err(rodeo_format::wasm::to_typescript("a type that is not a string")),
+        },
         _ => Err(format!("no operation {op}")),
     }
 }

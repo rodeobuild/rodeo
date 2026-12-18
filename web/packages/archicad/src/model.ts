@@ -12,6 +12,8 @@ import type { TextureImage } from "@rodeo.build/vwx/building";
 import type { Rgb } from "./attributes.ts";
 import { imageFillKeys, libraryImages, textureKeys } from "./imageColors.ts";
 import { isRof, type ReadRange } from "./pln.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { readArchicad } from "./read.ts";
 
 /** A picture of the project's library: its bytes and MIME type (the files libraryImages finds). */
@@ -44,6 +46,12 @@ function paletteColours(s: EditSession): { index: number; r: number; g: number; 
 
 /** The drawing's palette as archicad.wasm takes it (buildingRoute.ts): [index, r, g, b] for each colour, in paletteOf's order. */
 export function paletteTable(s: EditSession): number[] {
+  const table = wasm.call(504, s.doc.colors().map((c) => ({ index: c.index, css: c.css })));
+  return table === NO_WASM ? paletteTableTs(s) : (table as number[]);
+}
+
+/** paletteTable in TypeScript (the module's op 504 gives the same table; it is the fallback). */
+export function paletteTableTs(s: EditSession): number[] {
   return paletteColours(s).flatMap((p) => [p.index, p.r, p.g, p.b]);
 }
 

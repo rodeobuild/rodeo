@@ -2,8 +2,8 @@
 // over each other, bottom first, honouring hidden layers, opacity, fill, blend modes, pass-through
 // and clipping (a clipped layer shows only where the layer below it is opaque). Pure: no DOM here.
 
-import { compositeRaster } from "../../../app/raster/blend.ts";
-import { newRaster, type Raster } from "../../../app/raster/types.ts";
+import { compositeRaster } from "@rodeo.build/raster/blend";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 import type { PsdLayer } from "./types.ts";
 
 /** The layers (top first) flattened over a clear picture `width` × `height`, straight RGBA. */

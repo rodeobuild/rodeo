@@ -6,8 +6,8 @@
 
 import { registerOverlay } from "../../ext.ts";
 import type { Painter } from "../../tools.ts";
-import { onPixelSelection, pixelSelection, selectionVersion, type PixelSelection } from "../selection.ts";
-import type { Mask } from "../types.ts";
+import { onPixelSelection, pixelSelection, selectionVersion, type PixelSelection } from "@rodeo.build/raster/selection";
+import type { Mask } from "@rodeo.build/raster/types";
 
 /** Above this many pixels the edge is worked out from a half-size mask (the edge stays where it is to within a pixel). */
 const FULL_EDGE_LIMIT = 4_000_000;

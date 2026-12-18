@@ -4,7 +4,7 @@
 // up by the command alone; it ends after the second click, or with Esc, handing back the tool before it.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { endRotatePlan, rotatePlanAlong } from "../planRotation.ts";
 import { ACCENT } from "../renderer.ts";
 import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";

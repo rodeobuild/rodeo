@@ -5,7 +5,9 @@
 // makes each its own class. Colour and intensity are not drawn yet: Rodeo has no point object that
 // shows them, so they stay on the cloud.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { MeshFile, MeshTreeNode } from "./meshFile.ts";
+import { wasm } from "./wasm.ts";
 
 export interface PointCloud {
   /** the file's version, as it names it: "LAS 1.2", "E57 1.0" */
@@ -61,6 +63,12 @@ export function classificationName(code: number): string {
  * through the file, and a warning says how many of how many were kept.
  */
 export function cloudToMeshFile(cloud: PointCloud, cap = 100_000): MeshFile {
+  const out = wasm.call(1410, [cloud, cap]);
+  return out === NO_WASM ? cloudToMeshFileTs(cloud, cap) : (out as MeshFile);
+}
+
+/** The TypeScript body of cloudToMeshFile: the fallback (no module, or a hand-off). */
+export function cloudToMeshFileTs(cloud: PointCloud, cap = 100_000): MeshFile {
   const n = Math.floor(cloud.xyz.length / 3);
   const stride = Math.max(1, Math.ceil(n / cap));
   const warnings = [...cloud.warnings];

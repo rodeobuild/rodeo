@@ -5,7 +5,7 @@
 // Object Info shows (length, area, perimeter, arc length), which are plain maths too.
 
 import type { Pt, Shape } from "@rodeo.build/vwx";
-import { degToRad, dist, intersectLines, signedArea, unitVector, type LineSeg } from "./geom.ts";
+import { degToRad, dist, intersectLines, signedArea, unitVector, type LineSeg } from "@rodeo.build/geom/geom";
 import { formatLength, unitLabel } from "@rodeo.build/vwx/units";
 
 /** clearance between a measured point and its extension line, paper mm */

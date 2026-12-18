@@ -17,6 +17,7 @@
 //!   polylineParts and pushPolyline, rays, extents, and the small shape functions (hatch.rs, shapes.rs)
 //!   50 to 58: the multiline, tolerance, solid, leader and multileader probes, leaderArrows, leadersNamed, dxfPlacements
 //!   and numericCode (mline.rs, leader.rs)
+//!   152 to 160: the placements, the dimension layouts and the symbol-table names (layout.rs)
 //!   60 to 69: dxfSource whole, each with* step alone, paperSourceOf, meshViewOf on each VIEW, materialsOf with groupDefsOf
 //!   and sunOf (source.rs)
 
@@ -39,6 +40,7 @@ pub mod proxy;
 pub mod source;
 pub mod read;
 pub mod johab;
+pub mod layout;
 pub mod leader;
 pub mod mline;
 pub mod shapes;
@@ -235,6 +237,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             let s = source::dxf_source(&pairs, &sections)?;
             walk::drawing_flat(&s, &walk::Sources::default(), &ordered::Ordered::default())
         }
+        152..=160 => layout::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

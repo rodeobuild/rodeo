@@ -34,6 +34,11 @@ const NO_BOUNDS = 1e300;
  * hole (flat faces have no holes and no other values, so a part that fails this keeps its arrays and the nested path).
  */
 export function plainFacesOk(faces: readonly (readonly number[])[]): boolean {
+  const out = wasm.call(1281, [faces]);
+  return out === NO_WASM ? plainFacesOkTs(faces) : (out as boolean);
+}
+
+export function plainFacesOkTs(faces: readonly (readonly number[])[]): boolean {
   for (const f of faces) {
     if (!Array.isArray(f)) return false;
     for (let i = 0; i < f.length; i++) if (typeof f[i] !== "number") return false;
@@ -373,6 +378,11 @@ export interface FlatParts {
 
 /** The parts as FlatParts, each like `headLength` bytes long: the parts' own flat faces, copied in one run each. */
 export function flattenParts(parts: readonly PlainPart[], headLength: number): FlatParts {
+  const out = wasm.call(1280, [parts, headLength]);
+  return out === NO_WASM ? flattenPartsTs(parts, headLength) : (out as FlatParts);
+}
+
+export function flattenPartsTs(parts: readonly PlainPart[], headLength: number): FlatParts {
   let startCount = 0;
   let numberCount = 0;
   for (const p of parts) {

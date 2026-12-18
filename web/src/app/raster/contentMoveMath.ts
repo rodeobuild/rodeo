@@ -3,8 +3,8 @@
 // Structure), adapting the patch's mean colour toward its surroundings (Color), and laying the
 // patch over the picture. Pure: `npx tsx` runs contentMoveMath.check.ts from web/.
 
-import { inpaint } from "./inpaint.ts";
-import { cloneRaster, newMask, newRaster, type Mask, type Raster } from "./types.ts";
+import { inpaint } from "@rodeo.build/raster/inpaint";
+import { cloneRaster, newMask, newRaster, type Mask, type Raster } from "@rodeo.build/raster/types";
 
 /** The feather's width in pixels for a Structure of 1 (blends most) to 7 (keeps the shape most). */
 export function featherRadius(structure: number): number {

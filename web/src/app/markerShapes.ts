@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "./detailShapes.ts";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 
 /** Text as a marker places it: centred on `at`, or starting or ending there. */
 export interface MarkerText {

@@ -6,7 +6,7 @@
 import type { Affine, BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
-import { degToRad, unionBBox } from "./geom.ts";
+import { degToRad, unionBBox } from "@rodeo.build/geom/geom";
 import { showDialog, type DialogCheck } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";

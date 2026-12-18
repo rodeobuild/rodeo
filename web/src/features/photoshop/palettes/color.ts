@@ -5,7 +5,7 @@
 import { h } from "../../../app/dom.ts";
 import { registerPalette } from "../../../app/ext.ts";
 import { background, foreground, setBackground, setForeground } from "../../../app/raster/colors.ts";
-import { hexOf, rgbOf, type Rgb } from "../../../app/raster/types.ts";
+import { hexOf, rgbOf, type Rgb } from "@rodeo.build/raster/types";
 import { live, sensed } from "./shared.ts";
 import "./palettes.css";
 

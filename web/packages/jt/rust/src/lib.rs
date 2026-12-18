@@ -18,7 +18,7 @@ pub type R<T> = Result<T, String>;
 use rodeo_format::Value;
 
 /// The module's operations, for @rodeo.build/format's wasm.ts: 0 parseJt([bytes]), 2 decodeXz([bytes]), 3 decodeLzmaAlone([bytes]),
-/// 4 readJtFile([bytes]) flat, 5 censusJt([file]), 6 jtUnitFactorMm([name]).
+/// 4 readJtFile([bytes]) flat, 5 censusJt([file]), 6 jtUnitFactorMm([name]), 7 lzmaPropsFromByte(byte).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let bytes = input.at(0).as_bytes().unwrap_or(&[]);
     match op {
@@ -29,6 +29,16 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 => file::jt_file_flat(bytes),
         5 => file::census_jt(input.at(0)),
         6 => file::unit_factor(input.at(0)),
+        // lzmaPropsFromByte(b): a whole byte 0 to 255 (not -0, which the TypeScript's % gives as -0 fields) is read here; anything
+        // else is handed to lzma.ts, which gives the values and the error exactly as the TypeScript does
+        7 => {
+            let b = match input.as_f64() {
+                Some(x) if x.fract() == 0.0 && (0.0..=255.0).contains(&x) && x.to_bits() != (-0.0f64).to_bits() => x as u8,
+                _ => return Err(rodeo_format::wasm::to_typescript("an LZMA properties value that is not a whole byte")),
+            };
+            let p = lzma::props_from_byte(b)?;
+            Ok(Value::obj().set("lc", p.lc).set("lp", p.lp).set("pb", p.pb).into())
+        }
         _ => Err(format!("no operation {op}")),
     }
 }

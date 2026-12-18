@@ -3,6 +3,8 @@
 // document, the per-view colours a layer can take, and the name of a text's font. rhino.ts calls these as it reads.
 
 import type { File3dm, Font } from "rhino3dm";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A user string: the key it is kept under and its value. */
 export type UserString = [key: string, value: string];
@@ -113,7 +115,14 @@ export function viewLayerColours(file: File3dm): ViewLayerColour[] {
 }
 
 /** A text's font as a short name for the log: its family (or face), and bold or italic where it is. */
+/** A text's font as a short name for the log (rhino.wasm's operation 62), or fontNameOfTs's where no module is in use. */
 export function fontNameOf(f: Pick<Font, "quartetName" | "faceName" | "bold" | "italic">): string {
+  const got = wasm.call(62, [f.quartetName ?? "", f.faceName ?? "", !!f.bold, !!f.italic]);
+  return got === NO_WASM ? fontNameOfTs(f) : (got as string);
+}
+
+/** fontNameOf in TypeScript (the module's operation 62 is the same steps, rust/src/small.rs). */
+export function fontNameOfTs(f: Pick<Font, "quartetName" | "faceName" | "bold" | "italic">): string {
   const family = f.quartetName || f.faceName || "no font name";
   return `font ${family}${f.bold ? " bold" : ""}${f.italic ? " italic" : ""}`;
 }

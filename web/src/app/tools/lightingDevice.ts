@@ -14,7 +14,7 @@ import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
 import { aimTo, DEFAULT_HEIGHT_MM, DEFAULT_TYPE, FIXTURE_TYPES, FOCUS_PLANE_MM, fixtureType } from "../../features/theatre/fixture.ts";
 import { positionAt } from "../../features/theatre/hanging/positions.ts";
 import { placeInstrument } from "../../features/theatre/instrument.ts";
-import { dist, snapAngle, ANGLE_STEP_DEG } from "../geom.ts";
+import { dist, snapAngle, ANGLE_STEP_DEG } from "@rodeo.build/geom/geom";
 import { placedDrawing } from "./circulation.ts";
 import { layerScale, preview } from "./detailing.ts";
 import { markerParts } from "./markers.ts";

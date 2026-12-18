@@ -4,7 +4,7 @@
 // the way it runs. Kept apart from the tool so it runs without the page.
 
 import { crossingOfPlane, type Tri } from "./powerPackShapes.ts";
-import { solidEdges, solidFace, stitched, tangentFaces, type FacePick, type SolidEdge, type SolidFace } from "./solidOps.ts";
+import { solidEdges, solidFace, stitched, tangentFaces, type FacePick, type SolidEdge, type SolidFace } from "@rodeo.build/geom/solidOps";
 
 export type Point = readonly [number, number, number];
 

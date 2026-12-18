@@ -265,6 +265,44 @@ fails = 0;
   check(differ(rust, ts) === "", `a 256 cube of ${voxels.length.toLocaleString("en")} voxels (${faces.toLocaleString("en")} triangles) reads the same: TypeScript ${tsMs.toFixed(0)} ms, vox.wasm ${rustMs.toFixed(0)} ms`);
 }
 
+// ---- modelOf (operation 2) on the raw answers of made-up files (operation 0), and on made-up raw rectangles ----------
+
+{
+  const { modelOfTs } = await import("./index.ts");
+  let raws = 0;
+  let mismatches = 0;
+  let faces = 0;
+  for (let i = 0; i < 1500; i++) {
+    const file = i % 3 === 0 ? V_BLOCK() : madeUp();
+    let raw: unknown;
+    try {
+      raw = wasm.strict(0, [file, "m"]);
+    } catch {
+      continue; // a file the reader refuses has no raw answer
+    }
+    const a = modelOfTs(raw);
+    if (differ(wasm.strict(2, raw), a) !== "") mismatches++;
+    raws++;
+    faces += a.parts.reduce((s, p) => s + faceCount(p), 0);
+  }
+  // made-up rectangles: a part per index, every axis, the sign of the direction, and a few with no rectangle at all
+  const synthetic = (): unknown => {
+    const nParts = int(5);
+    const parts = Array.from({ length: nParts }, (_, i) => ({ name: `p${i}`, color: rand() < 0.5 ? [int(256), int(256), int(256), 255] : undefined }));
+    const rows: number[] = [];
+    const count = int(40);
+    for (let r = 0; r < count && nParts; r++) rows.push(int(nParts), int(3), rand() < 0.5 ? -1 : 1, Math.round(rand() * 20), Math.round(rand() * 20), Math.round(rand() * 20), 1 + Math.round(rand() * 9), 1 + Math.round(rand() * 9));
+    const warnings = rand() < 0.3 ? ["w"] : undefined;
+    return { parts, rects: new Float64Array(rows), skipped: { a: 1 }, frame: { mm: 1, yUp: false }, ...(warnings ? { warnings } : {}) };
+  };
+  for (let i = 0; i < 2000; i++) {
+    const raw = synthetic();
+    if (differ(wasm.strict(2, raw), modelOfTs(raw)) !== "") mismatches++;
+    raws++;
+  }
+  check(mismatches === 0, `modelOf: ${raws.toLocaleString("en")} raw models (${faces.toLocaleString("en")} triangles of the made-up files), the module as modelOfTs (${mismatches} mismatches)`);
+}
+
 // ---- routing ------------------------------------------------------------------------------------------------------
 
 await wasm.use(null);

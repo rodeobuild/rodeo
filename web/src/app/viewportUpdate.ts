@@ -11,7 +11,7 @@ import type { BBox, Pt, VwxDocument } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { nextPaint } from "./dom.ts";
 import { showLoading } from "./loading.ts";
-import { sectionView, type CutMesh, type SectionDrawing, type SectionFrame } from "./sectionCut.ts";
+import { sectionView, type CutMesh, type SectionDrawing, type SectionFrame } from "@rodeo.build/geom/sectionCut";
 import { drawSection, readSource, sectionHalves, sectionMeshes, type SectionSource } from "./sectionViewport.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";

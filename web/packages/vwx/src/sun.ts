@@ -3,7 +3,13 @@
 // (the demos' Heliodons' altitudes and azimuths agree with it to a hundredth of a degree), and
 // sunrise and sunset with the sun's centre 0.833° below the horizon, in clock time.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { HeliodonSun } from "./types.ts";
+import { wasm } from "./wasm.ts";
+
+// The sun's arithmetic has a Rust port (../rust/src/sun.rs, ops 1210 to 1216): each export runs there once a program hands
+// the module to wasm.ts, and its ...Ts body (the TypeScript) until then, or when the module hands a value over. Same values
+// to the bit. The ...Ts bodies call each other, so they never go through the module.
 
 export interface SunPlace {
   /** unit vector towards the sun in drawing coordinates (x east, y north when north is 0, z up) */
@@ -24,6 +30,11 @@ function declination(dayOfYear: number): number {
 
 /** Where the sun is: `north` is the drawing's north, degrees counter-clockwise from its +y axis. */
 export function sunPlace(v: { latitude: number; dayOfYear: number; hour: number; north: number }): SunPlace {
+  const out = wasm.call(1210, [v]);
+  return out === NO_WASM ? sunPlaceTs(v) : (out as SunPlace);
+}
+
+export function sunPlaceTs(v: { latitude: number; dayOfYear: number; hour: number; north: number }): SunPlace {
   const lat = v.latitude * RAD;
   const decl = declination(v.dayOfYear);
   const hourAngle = 15 * RAD * (v.hour - 12);
@@ -44,12 +55,22 @@ export function sunPlace(v: { latitude: number; dayOfYear: number; hour: number;
 
 /** The equation of time on `dayOfYear`, minutes: how far solar time runs ahead of mean time. */
 export function equationOfTime(dayOfYear: number): number {
+  const out = wasm.call(1211, [dayOfYear]);
+  return out === NO_WASM ? equationOfTimeTs(dayOfYear) : (out as number);
+}
+
+export function equationOfTimeTs(dayOfYear: number): number {
   const b = (2 * Math.PI * (dayOfYear - 81)) / 364;
   return 9.87 * Math.sin(2 * b) - 7.53 * Math.cos(b) - 1.5 * Math.sin(b);
 }
 
 /** Sunrise and sunset in solar time, hours (in a polar day 0 and 24, in a polar night both 12). */
 export function sunriseSunset(latitude: number, dayOfYear: number): { rise: number; set: number } {
+  const out = wasm.call(1212, [latitude, dayOfYear]);
+  return out === NO_WASM ? sunriseSunsetTs(latitude, dayOfYear) : (out as { rise: number; set: number });
+}
+
+export function sunriseSunsetTs(latitude: number, dayOfYear: number): { rise: number; set: number } {
   const lat = latitude * RAD;
   const decl = declination(dayOfYear);
   const cos = (Math.sin(HORIZON * RAD) - Math.sin(lat) * Math.sin(decl)) / (Math.cos(lat) * Math.cos(decl));
@@ -59,6 +80,11 @@ export function sunriseSunset(latitude: number, dayOfYear: number): { rise: numb
 
 /** 1 for 1 January to 365 for 31 December (a year of 365 days); `month` 1 to 12. */
 export function dayOfYear(month: number, day: number): number {
+  const out = wasm.call(1213, [month, day]);
+  return out === NO_WASM ? dayOfYearTs(month, day) : (out as number);
+}
+
+export function dayOfYearTs(month: number, day: number): number {
   return Math.round((Date.UTC(2025, month - 1, day) - Date.UTC(2025, 0, 1)) / 864e5) + 1;
 }
 
@@ -98,11 +124,16 @@ function degrees(deg: number): string {
 function clockAhead(f: Fields, longitude: number, day: number): number {
   const zone = /GMT\s*([+-])(\d{1,2}):(\d{2})/.exec(String(f.get("StdMeridian") ?? ""));
   const meridian = zone ? (zone[1] === "-" ? -1 : 1) * (+zone[2] + +zone[3] / 60) * 15 : longitude;
-  return (meridian - longitude) / 15 - equationOfTime(day) / 60 + (f.get("DaylightSavings") === true ? 1 : 0);
+  return (meridian - longitude) / 15 - equationOfTimeTs(day) / 60 + (f.get("DaylightSavings") === true ? 1 : 0);
 }
 
 /** A Heliodon's sun from its parameters, by name; null when they don't say one. */
 export function readHeliodonSun(f: Fields): HeliodonSun | null {
+  const out = wasm.call(1214, [f]);
+  return out === NO_WASM ? readHeliodonSunTs(f) : (out as HeliodonSun | null);
+}
+
+export function readHeliodonSunTs(f: Fields): HeliodonSun | null {
   const lat = f.get("__Latitude");
   const lon = f.get("__Longitude");
   const month = MONTHS.indexOf(String(f.get("Month") ?? "")) + 1;
@@ -111,12 +142,12 @@ export function readHeliodonSun(f: Fields): HeliodonSun | null {
   if (typeof lat !== "number" || typeof lon !== "number" || !month || !(day >= 1 && day <= 31) || time === null) return null;
   const latitude = f.get("__NorthSouth") === "S" ? -lat : lat;
   const longitude = f.get("__EastWest") === "W" ? -lon : lon;
-  const n = dayOfYear(month, day);
+  const n = dayOfYearTs(month, day);
   const solar = f.get("UseSolarTime") !== false;
   const ahead = clockAhead(f, longitude, n);
   const hour = solar ? time : time - ahead;
-  const place = sunPlace({ latitude, dayOfYear: n, hour, north: 0 });
-  const { rise, set } = sunriseSunset(latitude, n);
+  const place = sunPlaceTs({ latitude, dayOfYear: n, hour, north: 0 });
+  const { rise, set } = sunriseSunsetTs(latitude, n);
   return {
     latitude,
     longitude,
@@ -139,13 +170,18 @@ export function readHeliodonSun(f: Fields): HeliodonSun | null {
  * sunrise and sunset), written as Vectorworks writes them.
  */
 export function heliodonFields(f: Fields, next: Pick<HeliodonSun, "latitude" | "month" | "day" | "hour">): Record<string, string | number> {
+  const out = wasm.call(1215, [f, next]);
+  return out === NO_WASM ? heliodonFieldsTs(f, next) : (out as Record<string, string | number>);
+}
+
+export function heliodonFieldsTs(f: Fields, next: Pick<HeliodonSun, "latitude" | "month" | "day" | "hour">): Record<string, string | number> {
   const lon = f.get("__Longitude");
   const longitude = (typeof lon === "number" ? lon : 0) * (f.get("__EastWest") === "W" ? -1 : 1);
-  const n = dayOfYear(next.month, next.day);
+  const n = dayOfYearTs(next.month, next.day);
   const ahead = clockAhead(f, longitude, n);
   const solar = f.get("UseSolarTime") !== false;
-  const place = sunPlace({ latitude: next.latitude, dayOfYear: n, hour: next.hour, north: 0 });
-  const { rise, set } = sunriseSunset(next.latitude, n);
+  const place = sunPlaceTs({ latitude: next.latitude, dayOfYear: n, hour: next.hour, north: 0 });
+  const { rise, set } = sunriseSunsetTs(next.latitude, n);
   const az = place.azimuth;
   const minutes = Math.round((((next.hour % 24) + 24) % 24) * 60) % 1440;
   return {
@@ -168,6 +204,11 @@ export function heliodonFields(f: Fields, next: Pick<HeliodonSun, "latitude" | "
 
 /** The way a Heliodon's light shines, away from the sun: level when the sun is below the horizon. */
 export function heliodonLight(sun: Pick<HeliodonSun, "altitude" | "azimuth">): [number, number, number] {
+  const out = wasm.call(1216, [sun]);
+  return out === NO_WASM ? heliodonLightTs(sun) : (out as [number, number, number]);
+}
+
+export function heliodonLightTs(sun: Pick<HeliodonSun, "altitude" | "azimuth">): [number, number, number] {
   const alt = Math.max(0, sun.altitude) * RAD;
   const az = sun.azimuth * RAD;
   return [-Math.sin(az) * Math.cos(alt), -Math.cos(az) * Math.cos(alt), -Math.sin(alt)];

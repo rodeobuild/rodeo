@@ -12,8 +12,10 @@
 import { ATTR_END, BY_CLASS } from "./attrs.ts";
 import { f64, i32, setF64, setI32, setU16, setU32, setU64, u16, u32 } from "./bytes.ts";
 import { simplifyMesh } from "./decimate.ts";
+import { NO_WASM } from "@rodeo.build/format";
 import { writeBBox } from "./encode.ts";
 import { NEXT_MARK, Rec, newGuid } from "./records.ts";
+import { wasm } from "./wasm.ts";
 
 const MESH_FACE = 41;
 const AUX = 76;
@@ -126,6 +128,11 @@ function readMesh(r: Rec): MeshRead | "unread" | "uv" {
 
 /** How many triangles a mesh is drawn with: a face of k corners is k − 2. */
 export function meshTriangleCount(r: Rec): number {
+  const out = wasm.call(1300, [r.children.map((c) => ({ type: c.type, data: c.data }))]);
+  return out === NO_WASM ? meshTriangleCountTs(r) : (out as number);
+}
+
+export function meshTriangleCountTs(r: Rec): number {
   let n = 0;
   for (const c of r.children) if (c.type === MESH_FACE && c.data.length >= FACE_CORNERS) n += Math.max(0, u16(c.data, FACE_COUNT) - 2);
   return n;

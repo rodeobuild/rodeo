@@ -15,7 +15,7 @@
 
 import { baseOf } from "../../app/saveFormats.ts";
 import { attempt, setEditGroup } from "../../app/commands.ts";
-import { pathOf } from "../../app/cutting.ts";
+import { pathOf } from "@rodeo.build/geom/cutting";
 import { h } from "../../app/dom.ts";
 import { appContext } from "../../app/ext.ts";
 import { downloadBlob } from "../../app/fileio.ts";

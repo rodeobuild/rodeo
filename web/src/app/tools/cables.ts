@@ -14,7 +14,7 @@
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { WHITE } from "@rodeo.build/vwx/attrs";
 import { between, cable, cableParts, nearestAlong, pathLength, roundCorners, type CableType, type ConnectorMarker, type EndMarker } from "../cableShapes.ts";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

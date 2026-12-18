@@ -7,6 +7,8 @@
 
 import { adam7Rows, paeth, unfilterRows } from "@rodeo.build/codecs";
 import { deflate, inflate } from "@rodeo.build/codecs";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A PDF image: the stream's dictionary entries (without /Length) and its data, and its soft mask. */
 export interface PdfImage {
@@ -31,7 +33,14 @@ export function pdfImage(bytes: Uint8Array): PdfImage | null {
 }
 
 /** What a picture's bytes are, for the note Export PDF gives when it leaves a picture out. */
+/** What a picture is called in the report when it cannot be drawn (pdf.wasm's operation 250), or pictureKindOfTs's. */
 export function pictureKindOf(b: Uint8Array): string {
+  const got = wasm.call(250, [b]);
+  return got === NO_WASM ? pictureKindOfTs(b) : (got as string);
+}
+
+/** pictureKindOf in TypeScript (the module's operation 250 is the same steps, rust/src/small.rs). */
+export function pictureKindOfTs(b: Uint8Array): string {
   const ascii = (at: number, n: number): string => String.fromCharCode(...b.subarray(at, at + n));
   if (b[0] === 0x89 && ascii(1, 3) === "PNG") {
     const v = new DataView(b.buffer, b.byteOffset, b.byteLength);

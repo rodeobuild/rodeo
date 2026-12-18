@@ -10,7 +10,7 @@ import { registerStudy } from "../engine.ts";
 import { type BuildContext, type FieldDef, type StudyKind, type Values } from "../kind.ts";
 import { bracket, finish } from "../kit.ts";
 import { material, materialColors, patternMarks } from "../ground.ts";
-import { defaultMeanLevel, tideLevels, type TideLevels, type TideModel } from "../tide.ts";
+import { defaultMeanLevel, tideLevels, type TideLevels, type TideModel } from "@rodeo.build/astro/tide";
 
 export type ShoreKind = "beach" | "wall" | "estuary";
 

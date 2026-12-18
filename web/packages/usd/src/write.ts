@@ -52,6 +52,12 @@ export interface UsdScene {
 
 /** A USD identifier from any name: letters, digits and underscores, not starting with a digit. */
 export function usdIdent(name: string): string {
+  const s = wasm.call(4, name);
+  return s === NO_WASM ? usdIdentTs(name) : (s as string);
+}
+
+/** usdIdent in TypeScript (the reference the module is checked against; it also takes names with characters NFKD changes). */
+export function usdIdentTs(name: string): string {
   const t = name.normalize("NFKD").replace(/[^A-Za-z0-9_]+/g, "_").replace(/^_+|_+$/g, "");
   return !t ? "_" : /^[0-9]/.test(t) ? `_${t}` : t;
 }

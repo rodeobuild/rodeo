@@ -1,5 +1,7 @@
 // Where a picture (a DXF or DWG IMAGE, an SVG <image>) goes on a drawing, from its corners and clip: shared by
 // the app's import (app/dxfImport.ts) and the converter's placer (convert/place.ts).
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 import type { Pt } from "./types.ts";
 
@@ -24,6 +26,11 @@ export interface PictureFit {
  * so it is never cut to a rectangle: it is `wholeForClip`, and `show` is the whole picture's box.
  */
 export function pictureFit(corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): PictureFit | "turned" | "clipped away" {
+  const out = wasm.call(1270, [corners, clip, inverted]);
+  return out === NO_WASM ? pictureFitTs(corners, clip, inverted) : (out as PictureFit | "turned" | "clipped away");
+}
+
+export function pictureFitTs(corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): PictureFit | "turned" | "clipped away" {
   const [c0, c1, , c3] = corners;
   const u = { x: c1.x - c0.x, y: c1.y - c0.y };
   const v = { x: c3.x - c0.x, y: c3.y - c0.y };
@@ -114,6 +121,11 @@ export interface PictureCanvas {
 
 /** True when a picture has to be redrawn on a canvas: it is turned, or its clip isn't an axis rectangle. */
 export function needsCanvas(corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): boolean {
+  const out = wasm.call(1271, [corners, clip, inverted]);
+  return out === NO_WASM ? needsCanvasTs(corners, clip, inverted) : (out as boolean);
+}
+
+export function needsCanvasTs(corners: readonly Pt[], clip: readonly Pt[] | null, inverted = false): boolean {
   const fit = pictureFit(corners, clip, inverted);
   return fit === "turned" || (typeof fit === "object" && fit.wholeForClip);
 }
@@ -125,6 +137,11 @@ export function needsCanvas(corners: readonly Pt[], clip: readonly Pt[] | null, 
  * see-through PDF picture is), so it can be changed after.
  */
 export function pictureOpacity(fade: number): number {
+  const out = wasm.call(1272, [fade]);
+  return out === NO_WASM ? pictureOpacityTs(fade) : (out as number);
+}
+
+export function pictureOpacityTs(fade: number): number {
   return Math.max(0, Math.min(100, 100 - fade)) / 100;
 }
 

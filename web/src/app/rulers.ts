@@ -4,7 +4,7 @@
 // edges each frame (an overlay, so exports leave them out), not in 3D; the bars over the drawing
 // move clear of them while they show. Kept per browser.
 
-import { niceStep } from "./geom.ts";
+import { niceStep } from "@rodeo.build/geom/geom";
 import { appContext } from "./ext.ts";
 import { ACCENT } from "./renderer.ts";
 import { store } from "./state.ts";

@@ -20,6 +20,43 @@ pub fn image_file_key(name: &str) -> Result<String, String> {
     Ok(crate::jsx::lower_str(js::trim(s)))
 }
 
+/// The keys of a list of names, each once, in the order given (a Set's order): `new Set(keys)`.
+fn unique_keys(keys: Vec<String>) -> Value {
+    let mut seen: std::collections::HashSet<String> = std::collections::HashSet::new();
+    Value::Arr(keys.into_iter().filter(|k| seen.insert(k.clone())).map(Value::Str).collect())
+}
+
+/// imageFillKeys(r) (imageColors.ts): the image fills' pictures, by imageFileKey, from `fills` (each fill as {kind, image}): a fill
+/// counts when its kind is "image" and its image names a file (`f.kind === "image" && f.image`).
+pub fn image_fill_keys(fills: &Value) -> Result<Value, String> {
+    let mut keys = Vec::new();
+    for f in fills.as_arr().unwrap_or(&[]) {
+        if f.get("kind").as_str() != Some("image") {
+            continue;
+        }
+        match f.get("image") {
+            Value::Str(s) if !s.is_empty() => keys.push(image_file_key(s)?),
+            Value::Str(_) | Value::Undefined | Value::Null => {}
+            _ => return Err(rodeo_format::wasm::to_typescript("an image fill whose name is not plain text")),
+        }
+    }
+    Ok(unique_keys(keys))
+}
+
+/// textureKeys(r) (imageColors.ts): the surface textures' pictures, by imageFileKey, from `surfaces` (each surface as {name}, its
+/// texture's name, undefined with no texture): `s.texture?.name ? [imageFileKey(name)] : []`.
+pub fn texture_keys(surfaces: &Value) -> Result<Value, String> {
+    let mut keys = Vec::new();
+    for s in surfaces.as_arr().unwrap_or(&[]) {
+        match s.get("name") {
+            Value::Str(name) if !name.is_empty() => keys.push(image_file_key(name)?),
+            Value::Str(_) | Value::Undefined | Value::Null => {}
+            _ => return Err(rodeo_format::wasm::to_typescript("a texture whose name is not plain text")),
+        }
+    }
+    Ok(unique_keys(keys))
+}
+
 /// averageOf: the average of RGBA pixels, each weighted by its opacity, rounded as Math.round; null when none is opaque.
 pub fn average_of(px: &[u8]) -> Value {
     let (mut r, mut g, mut b, mut w) = (0.0f64, 0.0f64, 0.0f64, 0.0f64);

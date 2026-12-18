@@ -3,7 +3,7 @@
 // layer's pixels as PackBits-compressed channels over its own bounds, groups as folder dividers,
 // and the merged picture. Pure bytes out: no DOM here.
 
-import { blendInfo } from "../../../app/raster/blend.ts";
+import { blendInfo } from "@rodeo.build/raster/blend";
 import { compositeLayers } from "./composite.ts";
 import type { PsdDoc, PsdLayer } from "./types.ts";
 

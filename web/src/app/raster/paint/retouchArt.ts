@@ -1,11 +1,11 @@
 // Photoshop's Art History Brush: paints many short strokes, each coloured from the earlier picture
 // (the History Brush's source) and turned to follow the picture's edges. Pure: see mode.ts.
 
-import { blendPixel } from "../blend.ts";
+import { blendPixel } from "@rodeo.build/raster/blend";
 import { numberSetting, numOpt, percent, pickOpt, pickSetting, sizeSetting } from "./basicCommon.ts";
 import { forDab } from "./dab.ts";
 import type { PaintMode, StrokeCtx } from "./mode.ts";
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 
 /** How long each short stroke is (picture pixels) and how much it turns along its length, by Style. */
 const STYLES: Readonly<Record<string, { length: number; turn: number }>> = {

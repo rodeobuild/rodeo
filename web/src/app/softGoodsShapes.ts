@@ -7,7 +7,7 @@
 // wall). Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing } from "./markerShapes.ts";
 
 export type SoftGoodsFunction = "curtain" | "border" | "pipeDrape";

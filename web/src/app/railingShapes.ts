@@ -4,7 +4,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "./detailShapes.ts";
-import { dist, offsetPolyline } from "./geom.ts";
+import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
 
 export type RailProfile = "round" | "rect" | "octagon";
 export type CornerPosts = "none" | "one" | "two";

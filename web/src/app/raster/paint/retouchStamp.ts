@@ -3,8 +3,8 @@
 // dab that copies a source's colour under a round tip at the brush's Opacity and Flow, and
 // shifting a picture by an offset. Pure: see mode.ts.
 
-import { blendPixel, type BlendMode } from "../blend.ts";
-import { newRaster, type Raster } from "../types.ts";
+import { blendPixel, type BlendMode } from "@rodeo.build/raster/blend";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 import { buildUp, coverOf, numOpt } from "./basicCommon.ts";
 import { forDab } from "./dab.ts";
 import type { StrokeCtx } from "./mode.ts";

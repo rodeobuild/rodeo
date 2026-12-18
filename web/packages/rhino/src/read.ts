@@ -27,7 +27,7 @@ import type {
 } from "rhino3dm";
 import type rhino3dm from "rhino3dm";
 import type { NewShape, Pt } from "@rodeo.build/vwx/types";
-import { placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceAt, faceCount, FacesBuilder, flatFaces, flatUvs, uvsOfPart } from "@rodeo.build/format";
+import { NO_WASM, placementOf, type MeshLight, type MeshLine, type MeshPart, type MeshTexture, type MeshTreeInstance, type MeshView, faceAt, faceCount, FacesBuilder, flatFaces, flatUvs, uvsOfPart } from "@rodeo.build/format";
 import { type MeshFile, type MeshPage, type MeshTree, type MeshTreeGroup, type MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { BrepBody } from "@rodeo.build/brep";
 import { rhinoBody } from "./rhinoBrep.ts";
@@ -42,6 +42,7 @@ import { readLinetypes, type RhinoLinetype } from "./rhinoLinetype.ts";
 import { readProperties, type RhinoNotes, type RhinoPreview } from "./rhinoProperties.ts";
 import { documentStringsOf, drawOrder, fontNameOf, userStringsOf, viewLayerColours, type UserString, type ViewLayerColour } from "./rhinoAttributes.ts";
 import type { PropertySets } from "@rodeo.build/vwx/building";
+import { wasm } from "./wasm.ts";
 import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
@@ -480,7 +481,14 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
 }
 
 /** One warning per external file a linked block needs: its blocks come in empty without it. */
+/** The warnings for the linked blocks (rhino.wasm's operation 64), or linkedWarningsTs's where no module is in use. */
 export function linkedWarnings(linked: Map<string, string[]>): string[] {
+  const got = wasm.call(64, [[...linked].map(([file, names]) => [file, [...names]])]);
+  return got === NO_WASM ? linkedWarningsTs(linked) : (got as string[]);
+}
+
+/** linkedWarnings in TypeScript (the module's operation 64 is the same steps, rust/src/small.rs). */
+export function linkedWarningsTs(linked: Map<string, string[]>): string[] {
   return [...linked].map(([file, names]) => {
     const list = [...new Set(names)].join(", ");
     return `linked ${names.length === 1 ? "block" : "blocks"} ${list} take${names.length === 1 ? "s" : ""} their objects from "${file}", which is not in this file, so ${names.length === 1 ? "it comes" : "they come"} in empty`;
@@ -753,7 +761,23 @@ function placesBlocks(rhino: Rhino, objects: ReturnType<File3dm["objects"]>): bo
 }
 
 /** Millimetres per unit of each unit system a file may keep; None, custom and unset are taken as millimetres. */
+/**
+ * The millimetres in one unit (rhino.wasm's operation 65, given the UnitSystem values in the switch's order), or
+ * mmPerUnitTs's where no module is in use.
+ */
 export function mmPerUnit(rhino: Rhino, units: UnitSystem): number {
+  const u = rhino.UnitSystem;
+  const got = wasm.call(65, [
+    units,
+    u.Angstroms, u.Nanometers, u.Microns, u.Millimeters, u.Centimeters, u.Decimeters, u.Meters, u.Dekameters,
+    u.Hectometers, u.Kilometers, u.Megameters, u.Gigameters, u.Microinches, u.Mils, u.Inches, u.Feet, u.Yards, u.Miles,
+    u.PrinterPoints, u.PrinterPicas, u.NauticalMiles, u.AstronomicalUnits, u.LightYears, u.Parsecs,
+  ]);
+  return got === NO_WASM ? mmPerUnitTs(rhino, units) : (got as number);
+}
+
+/** mmPerUnit in TypeScript (the module's operation 65 is the same steps, rust/src/small.rs). */
+export function mmPerUnitTs(rhino: Rhino, units: UnitSystem): number {
   const u = rhino.UnitSystem;
   switch (units) {
     case u.Angstroms:
@@ -1001,7 +1025,14 @@ export function enumValue(e: unknown): number {
  * definition's source archive, for a linked update type (`linkedTypes`) with no objects in the file; null for
  * any other definition, or one with a blank source name.
  */
+/** The linked source archive's name (rhino.wasm's operation 63), or linkedSourceOfTs's where no module is in use. */
 export function linkedSourceOf(updateType: number, linkedTypes: readonly number[], sourceArchive: string, objectCount: number): string | null {
+  const got = wasm.call(63, [updateType, [...linkedTypes], sourceArchive, objectCount]);
+  return got === NO_WASM ? linkedSourceOfTs(updateType, linkedTypes, sourceArchive, objectCount) : (got as string | null);
+}
+
+/** linkedSourceOf in TypeScript (the module's operation 63 is the same steps, rust/src/small.rs). */
+export function linkedSourceOfTs(updateType: number, linkedTypes: readonly number[], sourceArchive: string, objectCount: number): string | null {
   if (objectCount > 0 || !linkedTypes.includes(updateType)) return null;
   return sourceArchive.trim() || null;
 }

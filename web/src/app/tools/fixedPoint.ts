@@ -16,7 +16,7 @@
 
 import type { Affine, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { isFullArc } from "../shapes.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

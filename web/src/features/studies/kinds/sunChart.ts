@@ -5,7 +5,7 @@
 // hours, the sky the sun ever crosses, the sun at a date and clock time, and a skyline of what blocks it.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { rev, seasons, solarSky, sunDay, sunPosition, sunSky, utc, wrap180 } from "../astro.ts";
+import { rev, seasons, solarSky, sunDay, sunPosition, sunSky, utc, wrap180 } from "@rodeo.build/astro/astro";
 import { fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";

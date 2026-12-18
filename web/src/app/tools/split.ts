@@ -24,8 +24,8 @@ import {
   splitAt,
   splitAtAll,
   type CutPath,
-} from "../cutting.ts";
-import { ANGLE_STEP_DEG, bboxIntersects, dist, normalizeRect, sideOf, snapAngle } from "../geom.ts";
+} from "@rodeo.build/geom/cutting";
+import { ANGLE_STEP_DEG, bboxIntersects, dist, normalizeRect, sideOf, snapAngle } from "@rodeo.build/geom/geom";
 import { pickObject, pickPx } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";

@@ -1,0 +1,79 @@
+//! @rodeo.build/site in Rust: each module ports one of ../src's modules step for step (packages/RUST.md), so it gives
+//! the TypeScript's values exactly. Built to WebAssembly as ../site.wasm.
+//!
+//! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them). Module 0 is
+//! siteModelShapes (the site surface: triangulation, surfaces, heights, contours; ops 1 to 99), module 1 siteGrading
+//! (the grading of pads and slopes; ops 101 to 199), module 2 terrain (the terrarium tiles and their grids and
+//! contours; ops 201 to 299), module 3 clip (the clipping of site features; ops 301 to 399), module 4 the rest
+//! (ground3d, sitePathShapes, gradeShapes; ops 401 to 499).
+
+pub mod clip;
+pub mod grading;
+pub mod site_model;
+pub mod terrain;
+
+use rodeo_format::wasm::to_typescript;
+use rodeo_format::Value;
+
+/// The module's operations: op / 100 is the module, op % 100 its own operation.
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    let own = op % 100;
+    match op / 100 {
+        0 => site_model::call(own, &input),
+        1 => grading::call(own, &input),
+        2 => terrain::call(own, &input),
+        3 => clip::call(own, &input),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// A flat Float64Array of points in threes (x, y, z), as the TypeScript passes a Pt3 list. A point that is not finite
+/// is handed back to the TypeScript (the surface maths there is the reference for those).
+pub(crate) fn points3(v: &Value) -> Result<Vec<[f64; 3]>, String> {
+    let f = match v {
+        Value::F64s(f) => f,
+        _ => return Err("the points must be a Float64Array".into()),
+    };
+    if f.len() % 3 != 0 {
+        return Err("the points come in threes".into());
+    }
+    let out: Vec<[f64; 3]> = f.chunks_exact(3).map(|c| [c[0], c[1], c[2]]).collect();
+    if out.iter().any(|p| !p.iter().all(|v| v.is_finite())) {
+        return Err(to_typescript("a site point is not finite"));
+    }
+    Ok(out)
+}
+
+/// A flat Float64Array of points in pairs (x, y), as the TypeScript passes a Pt list. Not finite: handed back.
+pub(crate) fn points2(v: &Value) -> Result<Vec<[f64; 2]>, String> {
+    let f = match v {
+        Value::F64s(f) => f,
+        _ => return Err("the points must be a Float64Array".into()),
+    };
+    if f.len() % 2 != 0 {
+        return Err("the points come in pairs".into());
+    }
+    let out: Vec<[f64; 2]> = f.chunks_exact(2).map(|c| [c[0], c[1]]).collect();
+    if out.iter().any(|p| !p.iter().all(|v| v.is_finite())) {
+        return Err(to_typescript("a site point is not finite"));
+    }
+    Ok(out)
+}
+
+/// A plain number list (a number[], which crosses packed as Value::Nums) read as the triangle indices of a surface.
+pub(crate) fn indices(v: &Value, points: usize) -> Result<Vec<usize>, String> {
+    let nums = v.nums().ok_or("the triangles must be a number list")?;
+    if nums.len() % 3 != 0 {
+        return Err(to_typescript("the triangles come in threes"));
+    }
+    let mut out = Vec::with_capacity(nums.len());
+    for x in nums {
+        if !(x >= 0.0 && x.fract() == 0.0 && (x as usize) < points) {
+            return Err(to_typescript("a triangle index is not a point"));
+        }
+        out.push(x as usize);
+    }
+    Ok(out)
+}
+
+rodeo_format::exports!(call);

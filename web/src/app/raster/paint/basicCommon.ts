@@ -3,11 +3,11 @@
 // over a stroke's start picture, and the tips a mode paints with (round, hard-edged as Pencil,
 // square). Pure: no DOM.
 
-import { blendInfo, BLEND_MODES, blendPixel, type BlendMode } from "../blend.ts";
+import { blendInfo, BLEND_MODES, blendPixel, type BlendMode } from "@rodeo.build/raster/blend";
 import type { ToolSetting } from "../../tools.ts";
 import { forDab, markDirty } from "./dab.ts";
 import type { OptValue, StrokeCtx } from "./mode.ts";
-import type { Raster, Rgb } from "../types.ts";
+import type { Raster, Rgb } from "@rodeo.build/raster/types";
 
 /** A mode's settings as a stroke reads them. */
 export type Opts = Readonly<Record<string, OptValue>>;

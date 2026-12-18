@@ -4,7 +4,7 @@
 // up.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { ACCENT } from "../renderer.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv } from "../tools.ts";
 

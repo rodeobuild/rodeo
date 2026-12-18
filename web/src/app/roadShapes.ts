@@ -4,7 +4,7 @@
 // the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { offsetPolyline } from "./geom.ts";
+import { offsetPolyline } from "@rodeo.build/geom/geom";
 
 export interface RoadPlan {
   /** the paving, filled without a pen */

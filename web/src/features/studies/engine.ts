@@ -5,6 +5,7 @@
 // window, so checks run it under Node on a blank drawing.
 
 import type { EditSession, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
+import { withWasm } from "../../app/formatWasm.ts";
 import type { Item } from "./draw.ts";
 import { allFields, contextOf, parseDate, parseTime, valuesOf, type FieldDef, type ModelSource, type StudyKind } from "./kind.ts";
 import { handDrawn } from "./sketch.ts";
@@ -45,8 +46,21 @@ export interface StudyEnv {
   readonly model?: ModelSource;
 }
 
+let astroStarted = false;
+
+/**
+ * Starts the sun, moon and tide maths' WebAssembly (@rodeo.build/astro) the first time a study is built: until it is
+ * in use, and if it fails, the studies' TypeScript does the work, with the same values.
+ */
+function startAstro(): void {
+  if (astroStarted) return;
+  astroStarted = true;
+  void withWasm(import("@rodeo.build/astro"), "astro").catch(() => undefined);
+}
+
 /** What a study of `kind` with settings `given` draws: its builder's items, by hand when it is set so. */
 export function renderStudy(kind: StudyKind, given: Readonly<Record<string, RecordValue>>, env: StudyEnv = { scale: 1, north: 0 }): Item[] {
+  startAstro();
   const v = valuesOf(kind, given);
   const items = kind.build(v, contextOf(v, env.scale, env.north, env.model));
   return v.bool("HandDrawn") ? handDrawn(items) : items;

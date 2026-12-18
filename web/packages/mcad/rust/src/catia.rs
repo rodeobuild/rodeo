@@ -104,6 +104,39 @@ struct Descriptor {
     form: &'static str,
 }
 
+/// catiaDescriptors(bytes, base, start, end) (../src/catiaProbe.ts) as the TypeScript's objects: each descriptor's name,
+/// offset, logicalLength, extents (physOffset, physLength, logOffset, logLength, word), form and sumOk (always true).
+pub fn descriptors_value(b: &[u8], base: i64, start: i64, end: i64) -> Value {
+    Value::Arr(
+        descriptors(b, base, start, end)
+            .into_iter()
+            .map(|d| {
+                let extents: Vec<Value> = d
+                    .extents
+                    .iter()
+                    .map(|e| {
+                        Obj::new()
+                            .set("physOffset", e.phys_offset as f64)
+                            .set("physLength", e.phys_length as f64)
+                            .set("logOffset", e.log_offset as f64)
+                            .set("logLength", e.log_length as f64)
+                            .set("word", e.word as f64)
+                            .into()
+                    })
+                    .collect();
+                Obj::new()
+                    .set("name", d.name.as_str())
+                    .set("offset", d.offset as f64)
+                    .set("logicalLength", d.logical_length as f64)
+                    .set("extents", Value::Arr(extents))
+                    .set("form", d.form)
+                    .set("sumOk", true)
+                    .into()
+            })
+            .collect(),
+    )
+}
+
 /// The stream descriptors in the directory region [start, end) of a container whose magic is at `base`.
 fn descriptors(b: &[u8], base: i64, start: i64, end: i64) -> Vec<Descriptor> {
     let mut out = Vec::new();

@@ -10,7 +10,7 @@
 import { canPickUpRedline, canRestoreRedline, hasRedlineClass, pickUpRedlines, redlineStatusWorksheet, restoreRedlines, toggleRedlines } from "./redlines.ts";
 import { TEXT_STYLE_BY_CLASS, type ObjectInfo, type ResourceInfo, type TextStyle } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
-import { pathOf } from "./cutting.ts";
+import { pathOf } from "@rodeo.build/geom/cutting";
 import { findReplaceDialog } from "./findReplace.ts";
 import type { Row } from "./menu.ts";
 import { STEP, need, whyIn, whyNot } from "./menuReasons.ts";
