@@ -4,6 +4,7 @@
 //!   2 ellipseMask(w, h, x0, y0, x1, y1, antiAlias)   -> bytes (the points come from js::cos and js::sin, as Math's do)
 //!   3 polygonMask(w, h, xy, antiAlias)               xy: x and y of each point, flat -> bytes (even-odd, four sub-rows)
 //!   5 objectMask(src, w, h, region | null)        -> the mask's bytes (object.rs)
+//!   10 gradientOf(src, w, h)                       -> Float32Array of gradient strengths
 //!   9 contentAware(src, w, h, mask)                -> the picture's bytes (content.rs)
 //!   4 colorRange(src, w, h, kind, fuzz, sample r, g, b) -> the mask's bytes (kind: the index in RANGE_KINDS)
 //!   6 quickDab(src, w, h, mask, cx, cy, radius, add) -> the mask's bytes after the dab (src is w × h × 4 bytes)
@@ -347,6 +348,23 @@ pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sampl
     out
 }
 
+/// gradientOf (ops.ts): each pixel's gradient strength, the luma's central differences across it, Float32 stores.
+pub fn gradient_of(d: &[u8], w: usize, h: usize) -> Vec<f32> {
+    let n = w * h;
+    let l: Vec<f32> = (0..n)
+        .map(|p| (0.299 * d[p * 4] as f64 + 0.587 * d[p * 4 + 1] as f64 + 0.114 * d[p * 4 + 2] as f64) as f32)
+        .collect();
+    let mut g = vec![0f32; n];
+    for y in 0..h {
+        for x in 0..w {
+            let gx = l[y * w + (x + 1).min(w - 1)] as f64 - l[y * w + x.saturating_sub(1)] as f64;
+            let gy = l[(y + 1).min(h - 1) * w + x] as f64 - l[y.saturating_sub(1) * w + x] as f64;
+            g[y * w + x] = js::hypot2(gx, gy) as f32;
+        }
+    }
+    g
+}
+
 fn bytes_of(v: &Value) -> Result<&[u8], String> {
     match v {
         Value::Bytes(b) => Ok(b),
@@ -437,6 +455,10 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
             let src = bytes_of(input.at(0))?;
             Ok(Value::Bytes(content_aware(src, w, h, bytes_of(input.at(3))?)))
+        }
+        10 => {
+            let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
+            Ok(Value::F32s(gradient_of(bytes_of(input.at(0))?, w, h)))
         }
         _ => Err(format!("no operation {own} in mask")),
     }

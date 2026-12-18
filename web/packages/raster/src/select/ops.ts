@@ -802,6 +802,16 @@ export function wholeRect(w: number, h: number, x0: number, y0: number, x1: numb
 /** Gradient strength of each pixel of `r`: the luma's change across it (central differences). */
 export function gradientOf(r: Raster): Float32Array {
   const { width: w, height: h, data } = r;
+  if (sizeOk(w, h) && data.length === w * h * 4) {
+    const out = wasm.call(810, [u8(data), w, h]);
+    if (out !== NO_WASM) return new Float32Array(out as Float32Array);
+  }
+  return gradientOfTs(r);
+}
+
+/** gradientOf's TypeScript body. */
+export function gradientOfTs(r: Raster): Float32Array {
+  const { width: w, height: h, data } = r;
   const L = new Float32Array(w * h);
   for (let p = 0; p < w * h; p++) L[p] = luma(data[p * 4], data[p * 4 + 1], data[p * 4 + 2]);
   const g = new Float32Array(w * h);
