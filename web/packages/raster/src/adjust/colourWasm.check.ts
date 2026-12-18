@@ -68,6 +68,13 @@ function picture(w: number, h: number, kind: string): Raster {
       r.data[i + 3] = 255;
     } else if (kind === "black") {
       r.data[i + 3] = 255;
+    } else if (kind === "primaries") {
+      // saturated primaries and secondaries, black and white, alpha 0 and 255 in turn
+      const p = PRIMARIES[(i / 4) % PRIMARIES.length];
+      r.data[i] = p[0];
+      r.data[i + 1] = p[1];
+      r.data[i + 2] = p[2];
+      r.data[i + 3] = (i / 4) % 3 === 0 ? 0 : 255;
     } else {
       r.data[i] = r.data[i + 1] = r.data[i + 2] = 255;
       r.data[i + 3] = 255;
@@ -76,8 +83,12 @@ function picture(w: number, h: number, kind: string): Raster {
   return r;
 }
 
-const SIZES: [number, number][] = [[1, 1], [1, 3], [3, 1], [5, 7], [13, 9], [37, 2], [64, 64]];
-const KINDS = ["random", "random", "transparent", "opaque", "grey", "black", "white"];
+const SIZES: [number, number][] = [[1, 1], [1, 3], [3, 1], [5, 7], [13, 9], [37, 2], [64, 64], [513, 257]];
+const KINDS = ["random", "random", "transparent", "opaque", "grey", "black", "white", "primaries"];
+/** Saturated primaries and secondaries, then white and black: the colours the hue maths must get exactly right. */
+const PRIMARIES: readonly (readonly [number, number, number])[] = [
+  [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255], [255, 255, 255], [0, 0, 0],
+];
 
 /** Parameters: random numbers over the range, and the edges (0, the ends, a half). */
 function num(lo: number, hi: number): number {

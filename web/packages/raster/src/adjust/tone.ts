@@ -2,7 +2,8 @@
 // Threshold, Desaturate, Equalize, Gradient Map, and the Auto commands (Auto Tone, Auto Contrast,
 // Auto Color). Pure functions over straight RGBA rasters; alpha is never changed. Used by specs.ts.
 
-import { byte, clamp, histogramOf, identityLut, lumaOf, lutAll, lutRgb, makeLut, mapRgb, noiseAt, percentile, pixelsOk, smoothstep, type Lut } from "./color.ts";
+// The *Ts bodies use the pure TypeScript helpers (the *Ts names), so a fallback never crosses into the module per pixel.
+import { byte, clamp, histogramOfTs, identityLut, lumaOf, lutAll, lutRgb, lutRgbTs, makeLut, mapRgb, noiseAtTs, percentile, pixelsOk, smoothstepTs, type Lut } from "./color.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "../wasm.ts";
 import type { Raster } from "../types.ts";
@@ -178,7 +179,7 @@ export function brightnessContrast(src: Raster, dst: Raster, brightness: number,
     makeLut((x) => {
       let v = x / 255;
       v = t >= 0 ? v + t * (1 - v) : v + t * v;
-      if (c >= 0) v = v + (smoothstep(0, 1, v) - v) * Math.min(1, c);
+      if (c >= 0) v = v + (smoothstepTs(0, 1, v) - v) * Math.min(1, c);
       else v = v + (0.5 - v) * -c;
       return v * 255;
     }),
@@ -276,7 +277,7 @@ export function grayscaleTs(src: Raster, dst: Raster): void {
 
 /** Equalize: the luminosity is spread over the whole range by its histogram, the colour kept. */
 export function equalizeTs(src: Raster, dst: Raster): void {
-  const hist = histogramOf(src, 3);
+  const hist = histogramOfTs(src, 3);
   const cdf = new Float64Array(256);
   let acc = 0;
   let first = -1;
@@ -299,13 +300,13 @@ export function equalizeTs(src: Raster, dst: Raster): void {
 
 /** Auto Tone: each channel stretched over the full range, clipped at 0.1% each end. */
 export function autoToneTs(src: Raster, dst: Raster): void {
-  const luts = [0, 1, 2].map((c) => levelLut(autoLevelSet(histogramOf(src, c as 0 | 1 | 2))));
-  lutRgb(src, dst, luts[0], luts[1], luts[2]);
+  const luts = [0, 1, 2].map((c) => levelLut(autoLevelSet(histogramOfTs(src, c as 0 | 1 | 2))));
+  lutRgbTs(src, dst, luts[0], luts[1], luts[2]);
 }
 
 /** Auto Contrast: the luminosity stretched over the full range, clipped at 0.1%, the colour kept. */
 export function autoContrastTs(src: Raster, dst: Raster): void {
-  const lut = levelLut(autoLevelSet(histogramOf(src, 3)));
+  const lut = levelLut(autoLevelSet(histogramOfTs(src, 3)));
   mapRgb(src, dst, (r, g, b, o) => {
     const y = lumaOf(r, g, b);
     const ny = lut[clamp(Math.round(y), 0, 255)];
@@ -321,7 +322,7 @@ export function autoContrastTs(src: Raster, dst: Raster): void {
  * average of the midtone pixels is pulled to grey by a gain per channel.
  */
 export function autoColorTs(src: Raster, dst: Raster): void {
-  const luts = [0, 1, 2].map((c) => levelLut(autoLevelSet(histogramOf(src, c as 0 | 1 | 2))));
+  const luts = [0, 1, 2].map((c) => levelLut(autoLevelSet(histogramOfTs(src, c as 0 | 1 | 2))));
   const s = src.data;
   let n = 0;
   const sum = [0, 0, 0];
@@ -337,7 +338,7 @@ export function autoColorTs(src: Raster, dst: Raster): void {
   const grey = n ? (sum[0] + sum[1] + sum[2]) / (3 * n) : 0;
   const gain = sum.map((v) => (n && v > 0 ? grey / (v / n) : 1));
   const fixed = [0, 1, 2].map((c) => makeLut((x) => luts[c][x] * gain[c]));
-  lutRgb(src, dst, fixed[0], fixed[1], fixed[2]);
+  lutRgbTs(src, dst, fixed[0], fixed[1], fixed[2]);
 }
 
 /** A gradient's colour stop: its place 0–1 and its colour. */
@@ -380,7 +381,7 @@ export function gradientMapTs(src: Raster, dst: Raster, stops: readonly Stop[], 
   const d = dst.data;
   for (let i = 0; i < s.length; i += 4) {
     let y = Math.round(lumaOf(s[i], s[i + 1], s[i + 2]));
-    if (dither) y = clamp(y + Math.round((noiseAt(i) - 0.5) * 2), 0, 255);
+    if (dither) y = clamp(y + Math.round((noiseAtTs(i) - 0.5) * 2), 0, 255);
     const c = clamp(y, 0, 255) * 3;
     d[i] = byte(table[c]);
     d[i + 1] = byte(table[c + 1]);

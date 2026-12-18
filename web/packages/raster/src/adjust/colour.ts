@@ -4,7 +4,8 @@
 // ranges, Color Balance's tones, Channel Mixer's outputs, Selective Color's colours) arrive as `Groups`:
 // data[group][key] numbers plus the flags (checkboxes) of the dialog. Used by specs.ts.
 
-import { allFinite, boxBlur, byte, chromaOf, clamp, hslToRgb, lumaOf, mapRgb, pixelsOk, rangeWeights, RANGE_NAMES, rgbToHsl, smoothstep, u8 } from "./color.ts";
+// The *Ts bodies use the pure TypeScript helpers (the *Ts names), so a fallback never crosses into the module per pixel.
+import { allFinite, boxBlurTs, byte, chromaOfTs, clamp, hslToRgbTs, lumaOf, mapRgb, pixelsOk, rangeWeightsTs, RANGE_NAMES, rgbToHslTs, smoothstepTs, u8 } from "./color.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "../wasm.ts";
 import type { Raster } from "../types.ts";
@@ -49,9 +50,9 @@ export function hueSaturationTs(src: Raster, dst: Raster, st: Groups): void {
   if (st.flags.colorize) {
     const c = st.data.colorize;
     mapRgb(src, dst, (r, g, b, o) => {
-      const [, , l] = rgbToHsl(r, g, b);
+      const [, , l] = rgbToHslTs(r, g, b);
       const l2 = shiftUnit(l, c.light / 100);
-      const [R, G, B] = hslToRgb(c.hue, c.sat / 100, l2);
+      const [R, G, B] = hslToRgbTs(c.hue, c.sat / 100, l2);
       o[0] = R;
       o[1] = G;
       o[2] = B;
@@ -61,9 +62,9 @@ export function hueSaturationTs(src: Raster, dst: Raster, st: Groups): void {
   const m = st.data.master;
   const ranges = RANGE_NAMES.map((n) => st.data[n]);
   mapRgb(src, dst, (r, g, b, o) => {
-    const [h, s, l] = rgbToHsl(r, g, b);
-    rangeWeights(h, w);
-    const cw = smoothstep(0, 0.15, s);
+    const [h, s, l] = rgbToHslTs(r, g, b);
+    rangeWeightsTs(h, w);
+    const cw = smoothstepTs(0, 0.15, s);
     let dh = m.hue;
     let ds = m.sat;
     let dl = m.light;
@@ -74,7 +75,7 @@ export function hueSaturationTs(src: Raster, dst: Raster, st: Groups): void {
       ds += f * ranges[k].sat;
       dl += f * ranges[k].light;
     }
-    const [R, G, B] = hslToRgb(h + dh, shiftUnit(s, ds / 100), shiftUnit(l, dl / 100));
+    const [R, G, B] = hslToRgbTs(h + dh, shiftUnit(s, ds / 100), shiftUnit(l, dl / 100));
     o[0] = R;
     o[1] = G;
     o[2] = B;
@@ -91,8 +92,8 @@ export function colorBalanceTs(src: Raster, dst: Raster, st: Groups): void {
   const preserve = st.flags.preserve;
   mapRgb(src, dst, (r, g, b, o) => {
     const l = lumaOf(r, g, b) / 255;
-    const ws = 1 - smoothstep(0, 0.5, l);
-    const wh = smoothstep(0.5, 1, l);
+    const ws = 1 - smoothstepTs(0, 0.5, l);
+    const wh = smoothstepTs(0.5, 1, l);
     const wm = 1 - ws - wh;
     const wts = [ws, wm, wh];
     let dr = 0;
@@ -127,13 +128,13 @@ export function blackAndWhiteTs(src: Raster, dst: Raster, gains: readonly number
   const w = [0, 0, 0, 0, 0, 0];
   mapRgb(src, dst, (r, g, b, o) => {
     const mx = Math.max(r, g, b);
-    const cs = chromaOf(r, g, b);
-    rangeWeights(rgbToHsl(r, g, b)[0], w);
+    const cs = chromaOfTs(r, g, b);
+    rangeWeightsTs(rgbToHslTs(r, g, b)[0], w);
     let factor = 0;
     for (let k = 0; k < 6; k++) factor += w[k] * (gains[k] / 100);
     const grey = mx * (1 + (factor - 1) * cs);
     if (tint) {
-      const [R, G, B] = hslToRgb(tintHue, tintSat / 100, grey / 255);
+      const [R, G, B] = hslToRgbTs(tintHue, tintSat / 100, grey / 255);
       o[0] = R;
       o[1] = G;
       o[2] = B;
@@ -211,11 +212,11 @@ export function selectiveColorTs(src: Raster, dst: Raster, data: Record<string, 
     const c0 = k0 < 1 ? (1 - r / 255 - k0) / (1 - k0) : 0;
     const m0 = k0 < 1 ? (1 - g / 255 - k0) / (1 - k0) : 0;
     const y0 = k0 < 1 ? (1 - b / 255 - k0) / (1 - k0) : 0;
-    const cs = chromaOf(r, g, b);
-    rangeWeights(rgbToHsl(r, g, b)[0], w);
+    const cs = chromaOfTs(r, g, b);
+    rangeWeightsTs(rgbToHslTs(r, g, b)[0], w);
     const lum = lumaOf(r, g, b) / 255;
-    const wWhite = smoothstep(0.6, 0.95, lum) * (1 - 0.5 * cs);
-    const wBlack = (1 - smoothstep(0.05, 0.4, lum)) * (1 - 0.5 * cs);
+    const wWhite = smoothstepTs(0.6, 0.95, lum) * (1 - 0.5 * cs);
+    const wBlack = (1 - smoothstepTs(0.05, 0.4, lum)) * (1 - 0.5 * cs);
     const wNeutral = Math.max(0, 1 - cs) * (1 - wWhite) * (1 - wBlack);
     const weights = [...w.map((v) => v * cs), wWhite, wNeutral, wBlack];
     const adj = inks.map((ink) => {
@@ -252,8 +253,8 @@ export function replaceColorTs(src: Raster, dst: Raster, target: readonly [numbe
       o[2] = b;
       return;
     }
-    const [h, s, l] = rgbToHsl(r, g, b);
-    const [R, G, B] = hslToRgb(h + hue, shiftUnit(s, sat / 100), shiftUnit(l, light / 100));
+    const [h, s, l] = rgbToHslTs(r, g, b);
+    const [R, G, B] = hslToRgbTs(h + hue, shiftUnit(s, sat / 100), shiftUnit(l, light / 100));
     o[0] = r + (R - r) * wt;
     o[1] = g + (G - g) * wt;
     o[2] = b + (B - b) * wt;
@@ -271,7 +272,7 @@ export function shadowsHighlightsTs(src: Raster, dst: Raster, shadows: number, h
   const lum = new Float32Array(w * h);
   const s = src.data;
   for (let p = 0; p < w * h; p++) lum[p] = lumaOf(s[p * 4], s[p * 4 + 1], s[p * 4 + 2]) / 255;
-  const blur = boxBlur(lum, w, h, radius);
+  const blur = boxBlurTs(lum, w, h, radius);
   const sa = shadows / 100;
   const ha = highlights / 100;
   const d = dst.data;

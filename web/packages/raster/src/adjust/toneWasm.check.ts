@@ -153,11 +153,23 @@ for (const [w, h] of SIZES) {
 // (called directly) and the routed exports against the TypeScript bodies, on pictures of several kinds, with random
 // gradient stops, reversed and dithered in turn.
 {
-  const kinds = ["random", "transparent", "opaque", "grey", "black", "white"] as const;
+  const kinds = ["random", "transparent", "opaque", "grey", "black", "white", "primaries"] as const;
+  // saturated primaries and secondaries, black and white, alpha 0 and 255 in turn
+  const PRIMARIES: readonly (readonly [number, number, number])[] = [
+    [255, 0, 0], [0, 255, 0], [0, 0, 255], [255, 255, 0], [0, 255, 255], [255, 0, 255], [255, 255, 255], [0, 0, 0],
+  ];
   const picture = (w: number, h: number, kind: (typeof kinds)[number]): Raster => {
     const r = newRaster(w, h);
     const flat = kind === "black" ? 0 : kind === "white" ? 255 : kind === "grey" ? 128 : -1;
     for (let i = 0; i < r.data.length; i += 4) {
+      if (kind === "primaries") {
+        const p = PRIMARIES[(i / 4) % PRIMARIES.length];
+        r.data[i] = p[0];
+        r.data[i + 1] = p[1];
+        r.data[i + 2] = p[2];
+        r.data[i + 3] = (i / 4) % 3 === 0 ? 0 : 255;
+        continue;
+      }
       for (let c = 0; c < 3; c++) r.data[i + c] = flat >= 0 ? flat : int(256);
       r.data[i + 3] = kind === "transparent" ? 0 : kind === "random" && rnd() < 0.3 ? int(256) : 255;
     }
