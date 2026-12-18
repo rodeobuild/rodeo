@@ -14,6 +14,7 @@ pub mod acis;
 pub mod assemble;
 pub mod info;
 pub mod jsx;
+pub mod layout;
 pub mod parse;
 pub mod bits;
 pub mod bytes;
@@ -56,6 +57,18 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         3 => parse::call(&input, true),
         4 => parse::xref_call(&input),
         5 => parse::dxf_xref_call(&input),
+        100 => {
+            let bytes = input.at(0).as_bytes().unwrap_or(&[]);
+            let from = input.at(1).as_f64().unwrap_or(f64::NAN);
+            let to = input.at(2).as_f64().unwrap_or(f64::NAN);
+            Ok(Value::Num(layout::dwg_crc16(bytes, from, to)))
+        }
+        101 => layout::r2007_header_layout(input.at(0).as_bytes().unwrap_or(&[])),
+        102 => Ok(Value::Bool(layout::is_dwg(input.at(0).as_bytes().unwrap_or(&[])))),
+        103 => Ok(match layout::timestamp_date(input.at(0).as_f64().unwrap_or(f64::NAN))? {
+            Some(s) => Value::Str(s),
+            None => Value::Undefined,
+        }),
         2 => write::call(&input),
         30..=39 => old_probes::call(op, input),
         _ => probe::call(op, input),

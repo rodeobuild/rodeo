@@ -177,6 +177,12 @@ export interface DwgVport {
 
 /** True when the bytes start like a DWG file ("AC10xx"). */
 export function isDwg(bytes: Uint8Array): boolean {
+  const is = wasm.call(102, [bytes]);
+  return is === NO_WASM ? isDwgTs(bytes) : (is as boolean);
+}
+
+/** isDwg in TypeScript (the module's op 102 gives the same answer; it is the fallback). */
+export function isDwgTs(bytes: Uint8Array): boolean {
   return bytes.length > 6 && bytes[0] === 0x41 && bytes[1] === 0x43;
 }
 
