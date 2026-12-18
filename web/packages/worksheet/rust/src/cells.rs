@@ -461,78 +461,105 @@ struct Write<'a> {
     tab: bool,
     sep: u8,
     out: Vec<u8>,
-    /// where the row being written has its NULs (reused from row to row)
-    nuls: Vec<usize>,
 }
 
-/// `v` onto `out`: a short value a byte at a time, as a call to copy it (the engine's memory.copy) costs more than that.
+/// `v` onto `out`.
 #[inline(always)]
 fn put(out: &mut Vec<u8>, v: &[u8]) {
-    if v.len() > 16 {
-        out.extend_from_slice(v);
-    } else {
-        for &c in v {
-            out.push(c);
-        }
-    }
+    out.extend_from_slice(v);
 }
 
-/// The first byte at or after `i` under a space, a quote or `sep`, or the text's end: a byte a writer may have to
-/// change, or a cell's or row's end.
+const L7: u64 = 0x7f7f_7f7f_7f7f_7f7f;
+/// 0x60 in each byte: a byte under 0x20 gets bit 7 clear when this is added to its low seven bits.
+const UNDER_20: u64 = 0x6060_6060_6060_6060;
+
+/// Bit 7 of each byte of `w` that is zero: exact, where `eq` is exact only up to the first such byte (no borrow crosses
+/// a byte here, since the low seven bits added to 0x7F never carry out).
 #[inline(always)]
-fn to_flag(b: &[u8], mut i: usize, sep: u8) -> usize {
+fn zeros(w: u64) -> u64 {
+    !((((w & L7) + L7) | w)) & HIGHS
+}
+
+/// Bit 7 of each byte of `w` under 0x20: exact (see `zeros`).
+#[inline(always)]
+fn under_20(w: u64) -> u64 {
+    !((((w & L7) + UNDER_20) | w)) & HIGHS
+}
+
+/// The first U+0001 at or after `i` (a row's end in the flat form), or the text's end.
+#[inline(always)]
+fn find_one(b: &[u8], mut i: usize) -> usize {
     let n = b.len();
     while i + 8 <= n {
-        let w = word(b, i);
-        let m = below(w, b' ') | eq(w, b'"') | eq(w, sep);
+        let m = eq(word(b, i), 1);
         if m != 0 {
             return i + (m.trailing_zeros() / 8) as usize;
         }
         i += 8;
     }
-    while i < n && !(b[i] < b' ' || b[i] == b'"' || b[i] == sep) {
+    while i < n && b[i] != 1 {
         i += 1;
     }
     i
 }
 
 impl Write<'_> {
-    /// One row of `count` cells from byte `start`, as `row_by_cell` writes it: a row none of whose values changes (no
-    /// quote, separator, control character or line break in it) is copied whole, its NULs made separators.
+    /// One row of `count` cells from byte `start`, as `row_by_cell` writes it. A row none of whose values changes (no
+    /// quote, separator or control character but NUL in it) is copied whole, each NUL made the separator, in two passes
+    /// the compiler vectorises; a row that changes goes to `row_by_cell`.
     #[inline(never)]
     fn row(&mut self, start: usize, count: u32, last: bool) -> Option<(usize, bool)> {
         let b = self.b;
         let n = b.len();
-        self.nuls.clear();
+        let end = find_one(b, start);
+        let more = end < n;
+        let sep = self.sep;
+        let at = self.out.len();
+        self.out.reserve(end - start + 2);
+        let mut nuls = 0u32;
+        let mut filled = false;
+        let mut changed = false;
         let mut i = start;
-        let mut more = false;
-        loop {
-            i = to_flag(b, i, self.sep);
-            if i == n {
+        // eight bytes a step: a word that holds a quote, the separator or a control character but NUL ends the plain
+        // path; the rest is written with its NULs made the separator (a zero byte plus sep, no carry between bytes)
+        while i + 8 <= end {
+            let w = word(b, i);
+            let z = zeros(w);
+            let change = (under_20(w) & !z) | zeros(w ^ (ONES * b'"' as u64)) | zeros(w ^ (ONES * sep as u64));
+            if change != 0 {
+                changed = true;
                 break;
             }
-            match b[i] {
-                0 => self.nuls.push(i),
-                1 => {
-                    more = true;
+            nuls += z.count_ones();
+            filled |= z != HIGHS;
+            self.out.extend_from_slice(&w.wrapping_add((z >> 7).wrapping_mul(sep as u64)).to_le_bytes());
+            i += 8;
+        }
+        if !changed {
+            for &c in &b[i..end] {
+                if c == b'"' || c == sep || (c < b' ' && c != 0) {
+                    changed = true;
                     break;
                 }
-                _ => return self.row_by_cell(start, count, last),
+                if c == 0 {
+                    nuls += 1;
+                    self.out.push(sep);
+                } else {
+                    filled = true;
+                    self.out.push(c);
+                }
             }
-            i += 1;
         }
-        let end = i;
+        if changed {
+            self.out.truncate(at);
+            return self.row_by_cell(start, count, last);
+        }
         // a row of no cells reads as one empty cell; every row but the last ends at a U+0001
-        if self.nuls.len() as u32 + 1 != count.max(1) || (count == 0 && end > start) || more == last {
+        if nuls + 1 != count.max(1) || (count == 0 && end > start) || more == last {
             return None;
         }
-        let at = self.out.len();
-        self.out.extend_from_slice(&b[start..end]);
-        for &p in &self.nuls {
-            self.out[at + p - start] = self.sep;
-        }
         self.out.extend_from_slice(b"\r\n");
-        Some((if more { end + 1 } else { end }, end - start > self.nuls.len()))
+        Some((if more { end + 1 } else { end }, filled))
     }
 
     /// `v` with its quotes doubled (and, tab-delimited, each run of tabs and line breaks one space), onto out.
@@ -657,7 +684,7 @@ pub fn delimited_cells(text: &str, cells: &[u32], format: &str) -> Result<Value,
     } else {
         (&WRITE_SEMI, b';')
     };
-    let mut w = Write { b, class, tab: format == "tab", sep, out: Vec::with_capacity(5 + b.len() + b.len() / 8 + 2 * cells.len()), nuls: Vec::new() };
+    let mut w = Write { b, class, tab: format == "tab", sep, out: Vec::with_capacity(5 + b.len() + b.len() / 8 + 2 * cells.len()) };
     // the answer is a string (value.rs tag 5): its length is written once the text is
     w.out.extend_from_slice(&[5, 0, 0, 0, 0]);
     // the text up to the last row that holds a value: trailing empty rows are left out
