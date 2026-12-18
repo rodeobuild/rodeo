@@ -88,7 +88,7 @@
 //! 1100 to 1139: Model.viewports and Model.viewportStyles on a held drawing (for the writers' gather), see model_viewports.rs (1100
 //!   viewports, 1101 viewportStyles), and 1102 to 1109 the gather's other Model reads, see model_gather.rs (layers,
 //!   classes, lineTypes, colors, viewportIds, viewport); 1110 resources, 1111 its collation probe and 1112 its count
-//!   (timing), see model_resources_list.rs; 1121 to 1123 (resources in record order, a record format, the plain record formats' list) there too; 1117 exportDxfParts with its undecoded bodies (dxf_held.rs); 1118 meshPlanLines on flat input (mesh_plan_flat.rs); 1119 to 1120 and 1134 to 1139 free (1124 to 1133 held_reads.rs)
+//!   (timing), see model_resources_list.rs; 1121 to 1123 (resources in record order, a record format, the plain record formats' list) there too; 1117 exportDxfParts with its undecoded bodies (dxf_held.rs); 1118 meshPlanLines on flat input (mesh_plan_flat.rs); 1119 to 1120 and 1135 to 1139 free (1124 to 1133 held_reads.rs; 1134 formulaRecords, model_resources_list.rs)
 //! 600 to 623: model3d.ts's 3D bodies, see model3d_body.rs (its transforms, wires, bodies, meshes, loci, polygons)
 //! 1080 readMarkers [rec]                     markers.ts      -> LineMarkers | null
 //! 1081 mirrorMarkers [markers]               markers.ts      -> LineMarkers
@@ -109,6 +109,7 @@
 //! 1093 recalcWorksheets [held, units, kept, only|null]  the session's recalculateWorksheets on the held drawing, its
 //!      context built in the module (slice 14), see model_recalc.rs
 //! 1183 worksheetLive [held, units, nameIndex, kept]  Model.worksheetLive on the held drawing (model_recalc.rs)
+//! 1184 checkWorksheetFormula [held, text, row, col]  Model.checkWorksheetFormula on the held drawing (model_recalc.rs)
 //! 1094  cornersBatch [pts, counts, frames]   buildingCorners.ts's cornersOf for a batch of elements (buildingWrite's
 //!      own-frame corners and turned frames), see building_corners.rs -> [origins, cornerCounts, corners]
 //! 1095 pdfIndexCounts [held, units]     builds and keeps the PDF export's index of every layer (the warm-up of exportPdf and
@@ -512,7 +513,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         780..=839 => return model_probe::call(op, &input),
         1080..=1089 => return index_helpers::call(op, &input),
         1090..=1092 => return model_index::call(op, &input),
-        1093 | 1183 => return model_recalc::call(op, &input),
+        1093 | 1183 | 1184 => return model_recalc::call(op, &input),
         1094 => return building_corners::call(&input),
         1095 => return pdf_write::gather::pdf_index_counts_op(&input),
         1118 => return mesh_plan_flat::call(&input),
@@ -535,7 +536,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1165 | 1166 => return wall_size::call(op, &input),
         1167 | 1168 => return clipboard::call(op, &input),
         1102..=1109 => return model_gather::call(op, &input),
-        1110..=1112 | 1121..=1123 => return model_resources_list::call(op, &input),
+        1110..=1112 | 1121..=1123 | 1134 => return model_resources_list::call(op, &input),
         1113 => return pdf_write::gather::export_op(&input),
         1114 => return svg_held::export_op(&input),
         1115 => return dxf_held::export_op(&input),

@@ -888,6 +888,38 @@ export function gridOfFlat(answer: unknown): WorksheetGrid | null {
   return { name, colWidths, rowHeights, cells };
 }
 
+/**
+ * model_resources_list.rs's op 1134: Model.formulaRecords before its sort, flat (formula_records_flat has its layout):
+ * the TypeScript walks every record for the record formats on each call.
+ */
+const FORMULA_RECORDS_OP = 1134;
+
+/** model_recalc.rs's op 1184: Model.checkWorksheetFormula on the held drawing. */
+const CHECK_FORMULA_OP = 1184;
+
+/** Op 1134's answer as formulaRecords' list, in record order. */
+function formulaRecordsOfFlat(answer: unknown): { name: string; plugin: boolean; fields: string[] }[] {
+  const [n, text] = answer as [Float64Array, string];
+  const out: { name: string; plugin: boolean; fields: string[] }[] = [];
+  let k = 1;
+  let p = 0;
+  for (let i = 0; i < n[0]!; i++) {
+    const plugin = n[k++] === 1;
+    const len = n[k++]!;
+    const name = text.slice(p, p + len);
+    p += len;
+    const count = n[k++]!;
+    const fields: string[] = [];
+    for (let f = 0; f < count; f++) {
+      const fl = n[k++]!;
+      fields.push(text.slice(p, p + fl));
+      p += fl;
+    }
+    out.push({ name, plugin, fields });
+  }
+  return out;
+}
+
 /** SheetCell's kinds by op 1132's kind number */
 const SHEET_KINDS = ["text", "number", "formula"] as const;
 
@@ -1325,6 +1357,8 @@ export class Model implements VwxDocument {
   private symbolList: SymbolInfo[] | null = null;
   private storyList: StoryInfo[] | null = null;
   private formatList: { format: number; name: string }[] | null = null;
+  /** formulaRecords' list, sorted, for the records it was read from */
+  private formulaList: { datas: Chunked<Uint8Array>; list: { name: string; plugin: boolean; fields: string[] }[] } | null = null;
   /** the 3D conversion resolution symbolList was read at (a solid's plan shape follows it) */
   private symbolsAt = 0;
   /** the camera plug-ins (cameras()) in record order, found again after an edit only among what it changed */
@@ -2949,6 +2983,12 @@ export class Model implements VwxDocument {
   }
 
   checkWorksheetFormula(text: string, row: number, col: number): { error: string } | { why: string | null } {
+    // in the module (model_recalc.rs's op 1184), its parse context read once per state of the drawing (formulaContext
+    // here reads every name each call); not inside an open definition or viewport annotations, as the recalculation
+    if (this.openDef === null && this.openAnno === null) {
+      const held = this.heldFirst(CHECK_FORMULA_OP, (id) => [id, text, row, col]);
+      if (held) return held as { error: string } | { why: string | null };
+    }
     return formulaCheck(text, this.formulaContext(), { row, col });
   }
 
@@ -2958,6 +2998,15 @@ export class Model implements VwxDocument {
   }
 
   formulaRecords(): { name: string; plugin: boolean; fields: string[] }[] {
+    // read once per state of the records (each call a copy): the list sorted is most of a warm call's time
+    if (this.formulaList?.datas !== this.dataList) this.formulaList = { datas: this.dataList, list: this.formulaRecordsRead() };
+    return this.formulaList.list.map((r) => ({ name: r.name, plugin: r.plugin, fields: r.fields.slice() }));
+  }
+
+  private formulaRecordsRead(): { name: string; plugin: boolean; fields: string[] }[] {
+    // the module's list in record order (op 1134, flat) is sorted here by localeCompare, as the TypeScript sorts it
+    const held = this.heldFirst(FORMULA_RECORDS_OP, (id) => [id]);
+    if (held) return formulaRecordsOfFlat(held).sort((a, b) => a.name.localeCompare(b.name));
     const out: { name: string; plugin: boolean; fields: string[] }[] = [];
     for (const r of this.recChunks) {
       if (r.type !== RECORD_FORMAT || !r.nameIndex) continue;

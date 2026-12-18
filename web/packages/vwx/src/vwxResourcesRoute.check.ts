@@ -1,4 +1,5 @@
-// Model.resources() and Model.formatDef() routed to vwx.wasm (ops 1110 or 1121, and 1122) against the TypeScript, on every
+// Model.resources(), Model.formatDef(), Model.recordFormats() and Model.formulaRecords() routed to vwx.wasm (ops 1110 or
+// 1121, 1122, 1123 and 1134) against the TypeScript (formulaRecords key for key, in order), on every
 // public sample (or every STRIDEth with VWX_STRIDE). For each drawing: the module's answer at the first call on the held
 // copy (built), then the TypeScript's answer with the copy taken away (mirror unset, caches cleared), compared with differ.
 // Counts the drawings the module hands over (null from heldFirst: the TypeScript reads them). Samples with non-ASCII
@@ -18,6 +19,7 @@ const STRIDE = Math.max(1, Number(process.env.VWX_STRIDE ?? 1));
 const RESOURCES = [1110, 1121];
 const FORMAT_DEFS = 1122;
 const RECORD_FORMATS = 1123;
+const FORMULA_RECORDS = 1134;
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not load");
@@ -35,6 +37,8 @@ let drawings = 0;
 let handedResources = 0;
 let handedFormats = 0;
 let handedLists = 0;
+let handedFormula = 0;
+let formulaCount = 0;
 let nonAscii = 0;
 let resourceCount = 0;
 let formatCount = 0;
@@ -71,7 +75,7 @@ for (const file of picked) {
   const heldFirst = m.heldFirst;
   m.heldFirst = function (op: number, args: (id: number) => unknown[]) {
     const out = heldFirst.call(this, op, args);
-    if (RESOURCES.includes(op) || op === FORMAT_DEFS || op === RECORD_FORMATS) answered.set(op, out);
+    if (RESOURCES.includes(op) || op === FORMAT_DEFS || op === RECORD_FORMATS || op === FORMULA_RECORDS) answered.set(op, out);
     return out;
   };
   m.resourceList = null;
@@ -81,7 +85,16 @@ for (const file of picked) {
   const routed = m.resources();
   const routedFormats = formatIndexes.map((i) => m.formatDef(i));
   const routedList = m.recordFormats();
+  m.formulaList = null;
+  const routedFormula = m.formulaRecords();
+  // read once per state of the records: a second call gives the same list, a copy
+  const again = m.formulaRecords();
+  if (again === routedFormula || differ(again, routedFormula)) {
+    differs++;
+    console.log(`DIFFERS formulaRecords ${name}: a second call is not an equal copy`);
+  }
   m.heldFirst = heldFirst;
+  if (answered.get(FORMULA_RECORDS) === null || answered.get(FORMULA_RECORDS) === undefined) handedFormula++;
   if (answered.get(RECORD_FORMATS) === null || answered.get(RECORD_FORMATS) === undefined) handedLists++;
   const usedModule = RESOURCES.some((op) => answered.get(op) !== null && answered.get(op) !== undefined);
   if (!usedModule) handedResources++;
@@ -97,6 +110,9 @@ for (const file of picked) {
   const ts = m.resources();
   const tsFormats = formatIndexes.map((i) => m.formatDef(i));
   const tsList = m.recordFormats();
+  m.formulaList = null;
+  const tsFormula = m.formulaRecords();
+  m.formulaList = null;
   m.formatList = null;
   m.mirror = mirror;
   m.resourceList = null;
@@ -115,6 +131,12 @@ for (const file of picked) {
     differs++;
     if (differs <= 10) console.log(`DIFFERS recordFormats ${name}: ${l}`);
   }
+  const fr = differ(routedFormula, tsFormula) ?? (JSON.stringify(routedFormula) !== JSON.stringify(tsFormula) ? "the keys' order" : undefined);
+  formulaCount += tsFormula.length;
+  if (fr) {
+    differs++;
+    if (differs <= 10) console.log(`DIFFERS formulaRecords ${name}: ${fr}`);
+  }
   routedFormats.forEach((r: unknown, i: number) => {
     const f = differ(r, tsFormats[i]);
     if (f) {
@@ -126,7 +148,8 @@ for (const file of picked) {
 
 console.log(
   `resources and formatDef routed: ${drawings} drawings (${nonAscii} with non-ASCII names), ${resourceCount} resources and ${formatCount} formats compared, ` +
-    `${handedResources} drawings' resources, ${handedFormats} drawings' formats and ${handedLists} drawings' record format lists handed over, ` +
+    `${formulaCount} formulaRecords entries compared; ` +
+    `${handedResources} drawings' resources, ${handedFormats} drawings' formats, ${handedLists} drawings' record format lists and ${handedFormula} drawings' formulaRecords handed over, ` +
     `${differs} differ, ${skipped} skipped (no copy or no load)`,
 );
 if (differs > 0) throw new Error("resources or formatDef routed answers differ from the TypeScript's");

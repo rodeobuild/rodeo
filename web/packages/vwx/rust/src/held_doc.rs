@@ -982,6 +982,13 @@ fn shape_differences(e: &Held) -> Vec<String> {
         match crate::model_tree::Tree::with_types(recs, &links, types).and_then(crate::model_doc::Doc::new) {
             Err(m) => out.push(format!("a fresh Doc fails: {m}")),
             Ok(doc) => {
+                // a parse context carried through edits (patch_doc, patch_shifted) against one read from the fresh Doc
+                if let Some(Ok(kept)) = k.memo.parse_ctx.borrow().as_ref() {
+                    match crate::model_recalc::parse_context(&doc) {
+                        Ok(fresh) if fresh.names == kept.names && fresh.fields == kept.fields => {}
+                        _ => out.push("the Doc's parse context".to_string()),
+                    }
+                }
                 let keys = |f: &Result<std::collections::HashMap<u32, crate::params::FormatDef>, String>| f.as_ref().map(|m| { let mut k: Vec<u32> = m.keys().copied().collect(); k.sort(); k }).map_err(|e| e.clone());
                 for (what, same) in [
                     ("roots", k.roots == doc.roots && k.layer_recs == doc.layer_recs),
@@ -1042,6 +1049,8 @@ struct Retable {
     classes: bool,
     symbols: bool,
     formats: bool,
+    /// a top-level record taken out or put in (whatever its type): a layer's name may have changed
+    roots: bool,
 }
 
 /// The tables a top-level record taken out or put in feeds (Doc::new's reads of the roots): one put in at the place of
@@ -1058,6 +1067,7 @@ fn retable_for(runs: &[(usize, usize, usize)], old_par: &[i32], par: &dyn Fn(usi
         for k in 0..a.max(d) {
             let was = (k < d && old_par[s + k] < 0).then(|| removed_types[kr + k]);
             let is = (k < a && par(at + k) < 0).then(|| heads[kh + k].2);
+            what.roots |= was.is_some() || is.is_some();
             match (was, is) {
                 (None, None) => {}
                 (Some(x), Some(y)) if x == y => match x {
@@ -1131,7 +1141,11 @@ fn patch_shifted(e: &Held, cache: Option<&mut Result<DocCache, String>>, runs: &
         }
     }
     doc.retable(roots, what.layers, what.names, what.colours, what.classes, what.symbols, what.formats).ok()?;
+    // the parse context of a typed formula (layer names, the name table, record formats) holds no record: kept when the
+    // edit touched none of them
+    let ctx = if what.names || what.formats || what.layers || what.roots { None } else { doc.memo.parse_ctx.take() };
     let memo = std::mem::take(&mut doc.memo);
+    *doc.memo.parse_ctx.borrow_mut() = ctx;
     Some(Retired { doc: None, memo: Some(memo), links: Some(old_links), records: Vec::new(), bytes: 0 })
 }
 
@@ -1197,7 +1211,12 @@ fn patch_doc(e: &mut Held, runs: &[(usize, usize, usize)], added: Vec<Vec<u8>>, 
         return Err("no Doc to patch".to_string());
     };
     e.prior = crate::model_index::carry(Some(&cache.doc), e.prior.take(), runs, dirty);
+    // the parse context of a typed formula holds no record, and tables_untouched leaves the name table and the record
+    // formats: kept unless a layer (its name) is swapped
+    let layer_swapped = runs.iter().any(|&(start, del, _)| (start..start + del).any(|i| cache.doc.tree.ty(i) == crate::model_doc::LAYER));
+    let ctx = if layer_swapped { None } else { cache.doc.memo.parse_ctx.take() };
     let memo = std::mem::take(&mut cache.doc.memo);
+    *cache.doc.memo.parse_ctx.borrow_mut() = ctx;
     let Store::Records { recs, .. } = &mut e.store else {
         return Err(to_typescript("the drawing is a file, not a mirror of a Model"));
     };
