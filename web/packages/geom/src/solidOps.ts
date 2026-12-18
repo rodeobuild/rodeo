@@ -242,6 +242,13 @@ function withoutSpareCorners(points: readonly Vec3[], triangles: readonly (reado
 
 /** Whether every side of the mesh is shared by two triangles. */
 export function isClosedMesh(triangles: ArrayLike<number>): boolean {
+  const out = wasm.call(514, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return isClosedMeshTs(triangles);
+  return out as boolean;
+}
+
+/** isClosedMesh in TypeScript alone (the body that geom.wasm's op 514 ports). */
+export function isClosedMeshTs(triangles: ArrayLike<number>): boolean {
   const { points, triangles: list } = stitched(triangles);
   const sides = new Map<number, number>();
   for (const t of list) {
@@ -257,6 +264,13 @@ export function isClosedMesh(triangles: ArrayLike<number>): boolean {
 
 /** The solid's triangles with its sides all shared and its faces all facing out, as the booleans need them. */
 export function healed(triangles: ArrayLike<number>): number[] {
+  const out = wasm.call(515, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return healedTs(triangles);
+  return out as number[];
+}
+
+/** healed in TypeScript alone (the body that geom.wasm's op 515 ports). */
+export function healedTs(triangles: ArrayLike<number>): number[] {
   const { points, triangles: list } = indexed(triangles);
   return list.flatMap(([a, b, c]) => [...points[a], ...points[b], ...points[c]]);
 }
@@ -694,6 +708,13 @@ export function tangentFacesTs(triangles: ArrayLike<number>, pick: FacePick): Fa
 
 /** The line segments round the picked faces, 6 numbers each. */
 export function faceOutline(triangles: ArrayLike<number>, picks: readonly FacePick[]): number[] {
+  const out = wasm.call(516, [Float64Array.from(triangles), Float64Array.from(picks.flatMap((p) => [...p.point, ...p.normal]))]);
+  if (out === NO_WASM) return faceOutlineTs(triangles, picks);
+  return out as number[];
+}
+
+/** faceOutline in TypeScript alone (the body that geom.wasm's op 516 ports). */
+export function faceOutlineTs(triangles: ArrayLike<number>, picks: readonly FacePick[]): number[] {
   const mesh = welded(triangles);
   const picked = planesPicked(mesh, picks);
   const seen = new Map<string, [number, number, boolean]>();
@@ -1226,6 +1247,13 @@ export function offsetRim(face: SolidFace, ring: number, sides: ReadonlySet<numb
 
 /** A closed mesh's volume. */
 export function meshVolume(triangles: ArrayLike<number>): number {
+  const out = wasm.call(513, [Float64Array.from(triangles)]);
+  if (out === NO_WASM) return meshVolumeTs(triangles);
+  return out as number;
+}
+
+/** meshVolume in TypeScript alone (the body that geom.wasm's op 513 ports). */
+export function meshVolumeTs(triangles: ArrayLike<number>): number {
   let v = 0;
   for (let i = 0; i + 8 < triangles.length; i += 9) {
     const a: Vec3 = [triangles[i], triangles[i + 1], triangles[i + 2]];

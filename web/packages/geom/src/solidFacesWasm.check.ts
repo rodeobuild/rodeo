@@ -1,5 +1,6 @@
-// Checks geom.wasm's face maths (../rust/src/solid.rs, module 5: op 510 tangentFaces, 511 shellCopies, 512 taperedFace)
-// against solidOps.ts's tangentFacesTs, shellCopiesTs and taperedFaceTs bodies: the same picks, the same shells and
+// Checks geom.wasm's face maths (../rust/src/solid.rs, module 5: op 510 tangentFaces, 511 shellCopies, 512 taperedFace,
+// and the mesh measures 513 meshVolume, 514 isClosedMesh, 515 healed, 516 faceOutline) against solidOps.ts's *Ts bodies:
+// the same picks, the same shells and
 // tapers to the bit, and the same refusals, on seeded made-up meshes (cubes, prisms, tessellated spheres, sheets,
 // open shells, duplicate and degenerate triangles, soups), with picks on real faces, on rims and at random. The
 // routed wrappers and the module's own answers (read with wasm.strict) are both compared. Then times the TypeScript
@@ -206,6 +207,30 @@ for (const m of meshes) {
   }
 }
 
+// meshVolume (513), isClosedMesh (514), healed (515) and faceOutline (516): the routed wrappers and the module against
+// their *Ts bodies, on every mesh above (open ones, soups, degenerate triangles included) and on the picks above
+for (const m of meshes) {
+  const flat = flatTris(m.tris);
+  const vol = S.meshVolumeTs(flat);
+  compare(`routed meshVolume ${m.name}`, S.meshVolume(flat), vol);
+  compare(`module meshVolume ${m.name}`, wasm.strict(513, [flat]), vol);
+  const closed = S.isClosedMeshTs(flat);
+  compare(`routed isClosedMesh ${m.name}`, S.isClosedMesh(flat), closed);
+  compare(`module isClosedMesh ${m.name}`, wasm.strict(514, [flat]), closed);
+  const healedWant = S.healedTs(flat);
+  compare(`routed healed ${m.name}`, S.healed(flat), healedWant);
+  compare(`module healed ${m.name}`, Array.from(wasm.strict(515, [flat]) as ArrayLike<number>), healedWant);
+  const rnd = prng(m.name.length * 67 + 11);
+  const picks = picksOf(m.tris, rnd);
+  const sets: Pick[][] = [[], picks.slice(0, 1), picks.slice(1, 3), picks];
+  for (const set of sets) {
+    const want = S.faceOutlineTs(flat, set);
+    compare(`routed faceOutline ${m.name} [${set.length}]`, S.faceOutline(flat, set), want);
+    const raw = wasm.strict(516, [flat, Float64Array.from(set.flatMap((p) => [...p.point, ...p.normal]))]);
+    compare(`module faceOutline ${m.name} [${set.length}]`, Array.from(raw as ArrayLike<number>), want);
+  }
+}
+
 // Timing: a 100,000-triangle sheet, one pick on its middle, the reference square to it
 function timeIt(fn: () => unknown, runs: number): number {
   fn();
@@ -229,6 +254,27 @@ function timeIt(fn: () => unknown, runs: number): number {
   const kTs = timeIt(() => S.taperedFaceTs(flat, pick, ref, 10), 1);
   const kMod = timeIt(() => wasm.strict(512, [flat, tPick, tRef, 10]), 1);
   console.log(`timing taperedFace ${triCount.toLocaleString("en")} triangles: TS ${kTs.toFixed(1)} ms, module ${kMod.toFixed(1)} ms`);
+}
+
+{
+  const flat = flatTris(sheet(224, prng(99)));
+  const triCount = flat.length / 9;
+  const picks: Pick[] = [{ point: [1100, 1100, 0], normal: [0, 0, 1] }];
+  const tFlat = flat;
+  const tPicks = Float64Array.from(picks.flatMap((p) => [...p.point, ...p.normal]));
+  const label = `${triCount.toLocaleString("en")} triangles`;
+  const vTs = timeIt(() => S.meshVolumeTs(tFlat), 3);
+  const vMod = timeIt(() => wasm.strict(513, [tFlat]), 3);
+  console.log(`timing meshVolume ${label}: TS ${vTs.toFixed(2)} ms, module ${vMod.toFixed(2)} ms`);
+  const cTs = timeIt(() => S.isClosedMeshTs(tFlat), 1);
+  const cMod = timeIt(() => wasm.strict(514, [tFlat]), 1);
+  console.log(`timing isClosedMesh ${label}: TS ${cTs.toFixed(1)} ms, module ${cMod.toFixed(1)} ms`);
+  const hTs = timeIt(() => S.healedTs(tFlat), 1);
+  const hMod = timeIt(() => wasm.strict(515, [tFlat]), 1);
+  console.log(`timing healed ${label}: TS ${hTs.toFixed(1)} ms, module ${hMod.toFixed(1)} ms`);
+  const fTs = timeIt(() => S.faceOutlineTs(tFlat, picks), 1);
+  const fMod = timeIt(() => wasm.strict(516, [tFlat, tPicks]), 1);
+  console.log(`timing faceOutline ${label}: TS ${fTs.toFixed(1)} ms, module ${fMod.toFixed(1)} ms`);
 }
 
 console.log(`solidFacesWasm: ${cases} cases, ${nonEmpty} non-empty`);

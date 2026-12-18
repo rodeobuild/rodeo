@@ -1095,6 +1095,78 @@ pub fn tapered_face(flat: &[f64], face: Pick, reference: Pick, angle: f64) -> Re
     })
 }
 
+/// meshVolume(flat triangles): the sum of each triangle's signed volume against the origin, made positive
+pub fn mesh_volume(flat: &[f64]) -> f64 {
+    let mut v = 0.0f64;
+    for t in flat.chunks_exact(9) {
+        let a: V3 = [t[0], t[1], t[2]];
+        let b: V3 = [t[3], t[4], t[5]];
+        let c: V3 = [t[6], t[7], t[8]];
+        v += dot(a, cross(b, c)) / 6.0;
+    }
+    v.abs()
+}
+
+/// isClosedMesh(flat triangles): whether every side of the welded mesh is shared by exactly two triangles
+pub fn is_closed_mesh(flat: &[f64]) -> Result<bool, String> {
+    let (_, _, tris) = stitched(flat)?;
+    let mut sides: HashMap<(usize, usize), u32> = HashMap::new();
+    for t in &tris {
+        for k in 0..3 {
+            let (a, b) = (t[k], t[(k + 1) % 3]);
+            let key = if a < b { (a, b) } else { (b, a) };
+            *sides.entry(key).or_insert(0) += 1;
+        }
+    }
+    Ok(sides.values().all(|&n| n == 2))
+}
+
+/// healed(flat triangles): the welded solid less its spare corners, as flat triangles (indexed)
+pub fn healed(flat: &[f64]) -> Result<Vec<f64>, String> {
+    let (points, list) = indexed(flat)?;
+    let mut out: Vec<f64> = Vec::with_capacity(list.len() * 9);
+    for t in &list {
+        for &i in t {
+            out.extend_from_slice(&points[i]);
+        }
+    }
+    Ok(out)
+}
+
+/// faceOutline(flat triangles, picks): the sides with the picked faces on just one of their two triangles, 6 numbers
+/// each, in the order the TypeScript's Map gives them (first met; a repeat keeps its place and takes the later p, q)
+pub fn face_outline(flat: &[f64], picks: &[Pick]) -> Result<Vec<f64>, String> {
+    let mesh = welded(flat)?;
+    let picked = planes_picked(&mesh, picks);
+    let mut order: Vec<(usize, usize, bool)> = Vec::new();
+    let mut at: HashMap<(usize, usize), usize> = HashMap::new();
+    for (i, t) in mesh.triangles.iter().enumerate() {
+        let mine = picked.contains(&mesh.plane_of[i]);
+        for k in 0..3 {
+            let (p, q) = (t[k], t[(k + 1) % 3]);
+            let key = if p < q { (p, q) } else { (q, p) };
+            match at.get(&key) {
+                Some(&slot) => {
+                    let was = order[slot].2;
+                    order[slot] = (p, q, was != mine);
+                }
+                None => {
+                    at.insert(key, order.len());
+                    order.push((p, q, mine));
+                }
+            }
+        }
+    }
+    let mut out: Vec<f64> = Vec::new();
+    for (p, q, keep) in order {
+        if keep {
+            out.extend_from_slice(&mesh.points[p]);
+            out.extend_from_slice(&mesh.points[q]);
+        }
+    }
+    Ok(out)
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -1219,6 +1291,42 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 _ => return Err("the angle must be a number".into()),
             };
             tapered_face(&flat, face, reference, angle)
+        }
+        13 => {
+            // 513 meshVolume(flat triangles): the volume, made positive
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            Ok(Value::Num(mesh_volume(&flat)))
+        }
+        14 => {
+            // 514 isClosedMesh(flat triangles): a Boolean
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            Ok(Value::Bool(is_closed_mesh(&flat)?))
+        }
+        15 => {
+            // 515 healed(flat triangles): flat triangles, indexed
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            Ok(Value::Nums(healed(&flat)?))
+        }
+        16 => {
+            // 516 faceOutline(flat triangles, picks (6 numbers each)): 6 numbers a side
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let picks: Vec<Pick> = match input.at(1) {
+                Value::F64s(f) => (0..f.len() / 6).map(|i| pick_at(f, i * 6)).collect(),
+                _ => return Err("the picks must be a Float64Array".into()),
+            };
+            Ok(Value::Nums(face_outline(&flat, &picks)?))
         }
         _ => Err(format!("no solidOps operation {own}")),
     }
