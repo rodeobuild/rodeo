@@ -11,6 +11,7 @@ pub mod image_math;
 pub mod convolve;
 pub mod inpaint;
 pub mod mask;
+pub mod object;
 pub mod resample;
 pub mod select;
 pub mod tone;

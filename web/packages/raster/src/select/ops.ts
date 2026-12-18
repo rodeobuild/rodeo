@@ -441,6 +441,17 @@ function hueDistance(a: number, c: number): number {
  */
 export function colorRange(src: Raster, kind: string, fuzz: number, sample: Rgb = { r: 0, g: 0, b: 0 }): Mask {
   const { width: w, height: h, data } = src;
+  const kindIndex = RANGE_KINDS.findIndex((k) => k.id === kind);
+  if (sizeOk(w, h) && data.length === w * h * 4 && kindIndex >= 0 && Number.isFinite(fuzz) && [sample.r, sample.g, sample.b].every(coordOk)) {
+    const out = wasm.call(804, [u8(data), w, h, kindIndex, fuzz, sample.r, sample.g, sample.b]);
+    if (out !== NO_WASM) return maskOf(w, h, out);
+  }
+  return colorRangeTs(src, kind, fuzz, sample);
+}
+
+/** colorRange's TypeScript body. */
+export function colorRangeTs(src: Raster, kind: string, fuzz: number, sample: Rgb = { r: 0, g: 0, b: 0 }): Mask {
+  const { width: w, height: h, data } = src;
   const out = newMask(w, h);
   const f = clamp(fuzz, 0, 200);
   const hueBand = (c: number, width: number, hue: number, s: number): number => clamp(1 - hueDistance(hue, c) / width, 0, 1) * clamp(s / 0.1, 0, 1);
@@ -585,6 +596,16 @@ function backgroundClusters(pts: Float64Array): { centres: number[][]; spread: n
  * background. Object Selection and Select Subject use it.
  */
 export function objectMask(src: Raster, region: Mask | null): Mask {
+  const { width: w, height: h, data } = src;
+  if (sizeOk(w, h) && data.length === w * h * 4 && (region === null || region.data.length === w * h)) {
+    const out = wasm.call(805, [u8(data), w, h, region ? region.data : null]);
+    if (out !== NO_WASM) return maskOf(w, h, out);
+  }
+  return objectMaskTs(src, region);
+}
+
+/** objectMask's TypeScript body. */
+export function objectMaskTs(src: Raster, region: Mask | null): Mask {
   const { width: w, height: h, data } = src;
   const n = w * h;
   const inR = new Uint8Array(n);

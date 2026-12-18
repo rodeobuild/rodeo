@@ -3,6 +3,8 @@
 //!   1 rectMask(w, h, x0, y0, x1, y1)                 -> the mask's bytes
 //!   2 ellipseMask(w, h, x0, y0, x1, y1, antiAlias)   -> bytes (the points come from js::cos and js::sin, as Math's do)
 //!   3 polygonMask(w, h, xy, antiAlias)               xy: x and y of each point, flat -> bytes (even-odd, four sub-rows)
+//!   5 objectMask(src, w, h, region | null)        -> the mask's bytes (object.rs)
+//!   4 colorRange(src, w, h, kind, fuzz, sample r, g, b) -> the mask's bytes (kind: the index in RANGE_KINDS)
 //!   6 quickDab(src, w, h, mask, cx, cy, radius, add) -> the mask's bytes after the dab (src is w × h × 4 bytes)
 //!   7 brushDab(mask, w, h, cx, cy, radius, value, hardness) -> the mask's bytes after the dab
 //!   8 solidFill(src | null, dst, w, h, coverage | null, r, g, b, opacity, mode, preserve) -> dst's bytes after the fill
@@ -14,6 +16,7 @@ use rodeo_format::js;
 use rodeo_format::Value;
 
 use crate::blend::{blend_pixel, mode_of};
+use crate::object::object_mask;
 use crate::select::to255;
 
 /// `Math.max(0, Math.min(a1, b1) - Math.max(a0, b0))`: the overlap of two spans, never negative.
@@ -260,6 +263,88 @@ pub fn solid_fill(src: Option<&[u8]>, dst: &mut [u8], n: usize, coverage: Option
     }
 }
 
+fn clamp01(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+/// `hsl` (ops.ts): hue in degrees, saturation and lightness (0–1) of an 8-bit colour.
+pub fn hsl(r: f64, g: f64, b: f64) -> (f64, f64, f64) {
+    let max = r.max(g).max(b) / 255.0;
+    let min = r.min(g).min(b) / 255.0;
+    let l = (max + min) / 2.0;
+    let d = max - min;
+    if d == 0.0 {
+        return (0.0, 0.0, l);
+    }
+    let s = d / (1.0 - (2.0 * l - 1.0).abs());
+    let rr = r / 255.0;
+    let gg = g / 255.0;
+    let bb = b / 255.0;
+    let h = if max == rr {
+        ((gg - bb) / d) % 6.0
+    } else if max == gg {
+        (bb - rr) / d + 2.0
+    } else {
+        (rr - gg) / d + 4.0
+    };
+    ((h * 60.0 + 360.0) % 360.0, s, l)
+}
+
+/// `hueDistance`: the distance between two hues in degrees (0 to 180).
+pub fn hue_distance(a: f64, c: f64) -> f64 {
+    (((a - c + 540.0) % 360.0) - 180.0).abs()
+}
+
+/// colorRange (ops.ts): how much of each pixel is in the range `kind` (its index in RANGE_KINDS: 0 sampled, 1 reds,
+/// 2 yellows, 3 greens, 4 cyans, 5 blues, 6 magentas, 7 highlights, 8 midtones, 9 shadows, 10 skin), with `fuzz`
+/// (0 to 200) widening the band. Sampled measures from `sample`. Pixels under half alpha are never in it.
+pub fn color_range(src: &[u8], w: usize, h: usize, kind: usize, fuzz: f64, sample: [f64; 3]) -> Vec<u8> {
+    let mut out = vec![0u8; w * h];
+    let f = clamp01(fuzz, 0.0, 200.0);
+    let hue_band = |c: f64, width: f64, hue: f64, s: f64| clamp01(1.0 - hue_distance(hue, c) / width, 0.0, 1.0) * clamp01(s / 0.1, 0.0, 1.0);
+    for p in 0..w * h {
+        let i = p * 4;
+        if src[i + 3] < 128 {
+            continue;
+        }
+        let r = src[i] as f64;
+        let g = src[i + 1] as f64;
+        let b = src[i + 2] as f64;
+        let (hue, s, l) = hsl(r, g, b);
+        let m = match kind {
+            0 => {
+                let d = js::hypot3(r - sample[0], g - sample[1], b - sample[2]);
+                clamp01(1.0 - d / (12.0 + f * 1.2), 0.0, 1.0)
+            }
+            1 => hue_band(0.0, 30.0 + f * 0.35, hue, s),
+            2 => hue_band(60.0, 30.0 + f * 0.35, hue, s),
+            3 => hue_band(120.0, 30.0 + f * 0.35, hue, s),
+            4 => hue_band(180.0, 30.0 + f * 0.35, hue, s),
+            5 => hue_band(240.0, 30.0 + f * 0.35, hue, s),
+            6 => hue_band(300.0, 30.0 + f * 0.35, hue, s),
+            7 => clamp01((l - (0.6 - f / 500.0)) / 0.25, 0.0, 1.0),
+            8 => clamp01(1.0 - (l - 0.5).abs() / (0.25 + f / 400.0), 0.0, 1.0),
+            9 => clamp01(((0.4 + f / 500.0) - l) / 0.25, 0.0, 1.0),
+            10 => {
+                clamp01(1.0 - hue_distance(hue, 25.0) / (18.0 + f * 0.2), 0.0, 1.0)
+                    * clamp01((s - 0.1) / 0.1, 0.0, 1.0)
+                    * clamp01((0.7 - s) / 0.15, 0.0, 1.0)
+                    * clamp01((l - 0.15) / 0.1, 0.0, 1.0)
+                    * clamp01((0.9 - l) / 0.1, 0.0, 1.0)
+            }
+            _ => 0.0,
+        };
+        out[p] = to255(m * 255.0);
+    }
+    out
+}
+
 fn bytes_of(v: &Value) -> Result<&[u8], String> {
     match v {
         Value::Bytes(b) => Ok(b),
@@ -301,6 +386,21 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let xy = input.at(2).nums().unwrap_or_default();
             let pts: Vec<(f64, f64)> = xy.chunks_exact(2).map(|c| (c[0], c[1])).collect();
             Ok(Value::Bytes(polygon_mask(w, h, &pts, flag(input.at(3)))))
+        }
+        4 => {
+            let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
+            let src = bytes_of(input.at(0))?;
+            let sample = [num(input.at(5)), num(input.at(6)), num(input.at(7))];
+            Ok(Value::Bytes(color_range(src, w, h, num(input.at(3)) as usize, num(input.at(4)), sample)))
+        }
+        5 => {
+            let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
+            let src = bytes_of(input.at(0))?;
+            let region = match input.at(3) {
+                Value::Bytes(b) => Some(b.as_slice()),
+                _ => None,
+            };
+            Ok(Value::Bytes(object_mask(src, w, h, region)))
         }
         6 => {
             let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
