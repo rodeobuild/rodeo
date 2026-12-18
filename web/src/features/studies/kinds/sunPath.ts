@@ -4,7 +4,7 @@
 // drawing's north, so the diagram reads straight onto the plan it sits beside.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { seasons, solarSky, sunDay, sunPosition, sunSky, utc } from "@rodeo.build/astro/astro";
+import { seasons, solarSky, solarSkyMany, sunDay, sunPosition, sunSky, utc } from "@rodeo.build/astro/astro";
 import { circle, compass, fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
@@ -29,8 +29,9 @@ function declinationOn(d: DateParts): number {
 /** The sun's path on a day of declination `dec` as points from rising to setting, in solar time; empty when it stays down. */
 function dayPath(dec: number, latitude: number, place: (altitude: number, azimuth: number) => Pt): Pt[] {
   const out: Pt[] = [];
-  for (let h = 0; h <= 24 + 1e-9; h += 1 / 12) {
-    const s = solarSky(dec, h, latitude);
+  const hours: number[] = [];
+  for (let h = 0; h <= 24 + 1e-9; h += 1 / 12) hours.push(h);
+  for (const s of solarSkyMany(hours.map(() => dec), hours, latitude)) {
     if (s.altitude >= 0) out.push(place(s.altitude, s.azimuth));
   }
   return out;
@@ -103,8 +104,9 @@ function build(v: Values, ctx: BuildContext): Item[] {
   if (v.bool("HourLines") && st.grid) {
     for (let h = 4; h <= 20; h++) {
       const pts: Pt[] = [];
-      for (let dec = -23.44; dec <= 23.44 + 1e-9; dec += 23.44 / 12) {
-        const s = solarSky(dec, h, place.latitude);
+      const decs: number[] = [];
+      for (let dec = -23.44; dec <= 23.44 + 1e-9; dec += 23.44 / 12) decs.push(dec);
+      for (const s of solarSkyMany(decs, decs.map(() => h), place.latitude)) {
         if (s.altitude >= 0) pts.push(at(s.altitude, s.azimuth));
       }
       if (pts.length > 1) items.push(polyline(pts, h === 12 ? st.thin : st.hair));

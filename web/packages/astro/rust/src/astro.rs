@@ -163,7 +163,7 @@ pub struct Equatorial {
 }
 
 impl Equatorial {
-    fn value(&self) -> Value {
+    pub fn value(&self) -> Value {
         Value::obj().set("lon", self.lon).set("lat", self.lat).set("ra", self.ra).set("dec", self.dec).set("km", self.km).into()
     }
 }
@@ -566,6 +566,18 @@ fn num(input: &Value, i: usize) -> R<f64> {
     }
 }
 
+/// A moon phase as the module gives it: {angle, lit, age, name, waxing, km} (name undefined for a NaN angle).
+pub fn moon_phase_value(p: MoonPhase) -> Value {
+    Value::obj()
+        .set("angle", p.angle)
+        .set("lit", p.lit)
+        .set("age", p.age)
+        .set("name", p.name.map_or(Value::Undefined, |n| Value::Str(n.to_string())))
+        .set("waxing", Value::Bool(p.waxing))
+        .set("km", p.km)
+        .into()
+}
+
 pub fn sky_value(s: SkyPlace) -> Value {
     s.value()
 }
@@ -584,17 +596,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         5 => sky_value(sun_sky(num(input, 0)?, num(input, 1)?, num(input, 2)?)),
         6 => sky_value(moon_sky(num(input, 0)?, num(input, 1)?, num(input, 2)?)),
         7 => Value::Num(equation_of_time(num(input, 0)?)),
-        8 => {
-            let p = moon_phase(num(input, 0)?);
-            Value::obj()
-                .set("angle", p.angle)
-                .set("lit", p.lit)
-                .set("age", p.age)
-                .set("name", p.name.map_or(Value::Undefined, |n| Value::Str(n.to_string())))
-                .set("waxing", Value::Bool(p.waxing))
-                .set("km", p.km)
-                .into()
-        }
+        8 => moon_phase_value(moon_phase(num(input, 0)?)),
         9 => phase_name(num(input, 0)?, num(input, 1)?).map_or(Value::Undefined, |n| Value::Str(n.to_string())),
         10 => Value::Num(utc(num(input, 0)?, num(input, 1)?, num(input, 2)?, num(input, 3)?)?),
         11 => Value::Num(day_of_year(num(input, 0)?, num(input, 1)?, num(input, 2)?)?),

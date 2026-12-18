@@ -5,7 +5,7 @@
 // the base of the upper chart, and the marked date is a line through both.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, daysInMonth, moonPassage, moonPosition, phaseEvents, sunDay } from "@rodeo.build/astro/astro";
+import { apsides, daysInMonth, moonPassage, moonPosition, moonPositionMany, phaseEvents, sunDay } from "@rodeo.build/astro/astro";
 import { circle, fill, line, pen, polygon, polyline, pt, text, textWidth, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
@@ -168,10 +168,9 @@ function build(v: Values, ctx: BuildContext): Item[] {
     items.push(...axes(st, low, boundaries, distTicks, { y: st.numbers ? undefined : "Distance (1,000 km)" }));
     const step = 12 * HOUR_MS;
     const count = Math.round((end - start) / step);
-    const curve: Pt[] = Array.from({ length: count + 1 }, (_, i) => {
-      const ms = start + i * step;
-      return pt(x(ms), low.y(moonPosition(ms).km));
-    });
+    const times = Array.from({ length: count + 1 }, (_, i) => start + i * step);
+    const places = moonPositionMany(times);
+    const curve: Pt[] = times.map((ms, i) => pt(x(ms), low.y(places[i].km)));
     for (let i = 0; i < curve.length - 1; i += 149) items.push(polyline(curve.slice(i, i + 150), pen(st.pal.soft, 0.3 * st.weight)));
     for (const a of apsides(start, end)) items.push(circle(pt(x(a.ms), low.y(a.km)), 0.006 * W, { fill: fill(st.pal.soft) }));
     for (const f of fulls) {

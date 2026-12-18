@@ -5,7 +5,7 @@
 // hours, the sky the sun ever crosses, the sun at a date and clock time, and a skyline of what blocks it.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { rev, seasons, solarSky, sunDay, sunPosition, sunSky, utc, wrap180 } from "@rodeo.build/astro/astro";
+import { rev, seasons, solarSky, solarSkyMany, sunDay, sunPosition, sunSky, utc, wrap180 } from "@rodeo.build/astro/astro";
 import { fill, line, pen, polygon, polyline, pt, text, type Item } from "../draw.ts";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
@@ -42,8 +42,9 @@ export function acrossAt(azimuth: number, latitude: number): number {
 /** The sun's track on a day of declination `dec`: a point every 10 minutes of solar time while it is up. */
 export function sunTrack(dec: number, latitude: number): Track[] {
   const out: Track[] = [];
-  for (let i = 0; i <= 144; i++) {
-    const s = solarSky(dec, i / 6, latitude);
+  const hours: number[] = [];
+  for (let i = 0; i <= 144; i++) hours.push(i / 6);
+  for (const s of solarSkyMany(hours.map(() => dec), hours, latitude)) {
     if (s.altitude >= 0) out.push({ azimuth: s.azimuth, altitude: s.altitude });
   }
   return out;
@@ -179,8 +180,9 @@ function build(v: Values, ctx: BuildContext): Item[] {
   if (v.bool("HourLines") && st.grid) {
     for (let h = 4; h <= 20; h++) {
       const track: Track[] = [];
-      for (let k = 0; k <= 12; k++) {
-        const s = solarSky(-TILT + (2 * TILT * k) / 12, h, lat);
+      const decs: number[] = [];
+      for (let k = 0; k <= 12; k++) decs.push(-TILT + (2 * TILT * k) / 12);
+      for (const s of solarSkyMany(decs, decs.map(() => h), lat)) {
         if (s.altitude >= 0) track.push({ azimuth: s.azimuth, altitude: s.altitude });
       }
       for (const run of runsOf(track, lat, p)) items.push(polyline(run, h === 12 ? st.thin : st.hair));

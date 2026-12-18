@@ -72,6 +72,16 @@ export function tideHeightTs(ms: number, latitude: number, longitude: number, m:
   return m.meanLevel + h;
 }
 
+/** The tide's height at each instant, in one call (ops 403: a study's loop over its times). */
+export function tideHeightMany(times: readonly number[], latitude: number, longitude: number, m: TideModel): number[] {
+  const out = wasm.call(403, [times, latitude, longitude, m.springRange, m.neapRange, m.lag, m.age, m.diurnal, m.meanLevel]);
+  return out !== NO_WASM ? (out as number[]) : tideHeightManyTs(times, latitude, longitude, m);
+}
+
+export function tideHeightManyTs(times: readonly number[], latitude: number, longitude: number, m: TideModel): number[] {
+  return times.map((ms) => tideHeightTs(ms, latitude, longitude, m));
+}
+
 export interface TideTurn {
   readonly ms: number;
   readonly height: number;
