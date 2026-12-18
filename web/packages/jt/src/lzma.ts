@@ -14,11 +14,20 @@ export interface LzmaProps {
   pb: number;
 }
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 const PROB_INIT = 1024;
 const TOP = 0x1000000;
 
-/** Reads the properties byte, (pb * 5 + lp) * 9 + lc, as the SDK's LzmaProps_Decode does. */
+/** Reads the properties byte, (pb * 5 + lp) * 9 + lc, as the SDK's LzmaProps_Decode does; in jt.wasm (operation 7) when `wasm` has the module. */
 export function lzmaPropsFromByte(b: number): LzmaProps {
+  const p = wasm.call(7, b);
+  return p === NO_WASM ? lzmaPropsFromByteTs(b) : (p as LzmaProps);
+}
+
+/** lzmaPropsFromByte in TypeScript (the reference the module is checked against). */
+export function lzmaPropsFromByteTs(b: number): LzmaProps {
   if (b >= 9 * 5 * 5) throw new Error("an LZMA properties byte out of range");
   const lc = b % 9;
   const rest = Math.floor(b / 9);
