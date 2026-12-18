@@ -15,7 +15,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { blankDrawing } from "./blank.ts";
 import { crc32 } from "./bytes.ts";
-import { openVwx } from "./index.ts";
+import { bytesSource, openVwx, openVwxStream } from "./index.ts";
 import { HeldMirror, MIRROR_MAX_BYTES, noteSpliced } from "./heldModel.ts";
 import { spliced } from "./edit.ts";
 import type { Model } from "./model.ts";
@@ -247,6 +247,20 @@ for (const p of samples) {
     continue;
   }
   opened++;
+  // the open by runs (recordRuns.ts, 2026-12-18): read from its bytes and read as the editor streams it, the drawing's
+  // records go by their runs, cut by their size fields, no plan is refused, and the mirror holds the very records
+  for (const [how, doc] of [["bytes", s.doc as Model], ["stream", (await openVwxStream(bytesSource(new Uint8Array(bytes)), "x")).doc as Model]] as const) {
+    const cutBefore = HeldMirror.chunksByFields;
+    const refusedBefore = HeldMirror.plansRefused;
+    const m = HeldMirror.open(doc.dataList);
+    if (!m) continue;
+    const diffs = digestDiffs(m, doc.datas);
+    compared++;
+    if (diffs) fail(p, `opened by runs from its ${how}: ${diffs} differences`);
+    if (HeldMirror.plansRefused !== refusedBefore) fail(p, `opened from its ${how}: the module refused the plan`);
+    if (doc.datas.length >= 4096 && HeldMirror.chunksByFields === cutBefore) fail(p, `opened from its ${how}: no chunk went by its runs`);
+    m.close();
+  }
   const count = size > 8 * 1024 * 1024 ? 12 : size > 1024 * 1024 ? 40 : 80;
   const res = editsCheck(p.slice(sampleDir.length + 1), s, other, 17 + opened, count);
   timed[p] = res;
@@ -285,6 +299,28 @@ if (largest) {
   if (timed[largest.path]) printTiming("largest public sample", timed[largest.path]);
 }
 if (timed["made-up"]) printTiming("made-up 200,000 records", timed["made-up"]);
+
+// a run whose size field is not its record's length: the module refuses the plan, the open goes record by record, and
+// the mirror still holds the very records (a drawing's own records are never so: the readers cut them by that field)
+{
+  const s = openVwx(blankDrawing("mm"), "runs.vwx");
+  const layer = s.doc.layers().find((l) => l.kind === "design")!.id;
+  for (let i = 0; i < 3000; i++) s.addObject(layer, { kind: "rect", x0: i, y0: 0, x1: i + 1, y1: 1 });
+  const bytes = s.doc.toBytes();
+  const doc = openVwx(bytes, "runs.vwx").doc as Model;
+  const datas = doc.datas;
+  // a record of the first chunk told it is 8 bytes longer than it is
+  const r = datas[5]!;
+  new DataView(r.buffer, r.byteOffset, 8).setUint32(0, r.length + 8, true);
+  const refusedBefore = HeldMirror.plansRefused;
+  const m = HeldMirror.open(doc.dataList);
+  const diffs = m ? digestDiffs(m, datas) : -1;
+  compared++;
+  const ok = m !== null && diffs === 0 && HeldMirror.plansRefused === refusedBefore + 1;
+  console.log(`${ok ? "ok  " : "FAIL"} a run with a wrong size field: refused and opened record by record (${diffs} differences)`);
+  if (!ok) fail("runs", "a run with a wrong size field was not refused, or the mirror differs");
+  m?.close();
+}
 
 // a drawing past the limit is not held (the module is not asked to hold it)
 {

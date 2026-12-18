@@ -284,8 +284,12 @@ export class Rec {
   }
 }
 
-/** Split the decompressed stream into flat records. Each record owns a copy of its bytes. */
-export function splitRecords(raw: Uint8Array): Rec[] {
+/**
+ * Split the decompressed stream into flat records. Each record owns a copy of its bytes, unless `views`: then each is a
+ * view of `raw`, for a caller whose `raw` is its own and changed by nothing else (Model's, read from a file's bytes):
+ * one buffer for them all, which a module takes in one copy (HeldMirror.open).
+ */
+export function splitRecords(raw: Uint8Array, views = false): Rec[] {
   const out: Rec[] = [];
   let pos = 0;
   while (pos < raw.length) {
@@ -294,7 +298,7 @@ export function splitRecords(raw: Uint8Array): Rec[] {
     if (size < 0x50 || pos + size > raw.length) {
       throw new Error(`bad record size ${size} at stream offset ${hex(pos)}`);
     }
-    out.push(new Rec(raw.slice(pos, pos + size), out.length));
+    out.push(new Rec(views ? raw.subarray(pos, pos + size) : raw.slice(pos, pos + size), out.length));
     pos += size;
   }
   return out;

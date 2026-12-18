@@ -14,6 +14,7 @@
 import { letGoOfScratch, NO_WASM } from "@rodeo.build/format";
 import type { ListLike, Splice } from "./splice.ts";
 import { Chunked } from "./chunked.ts";
+import { runsOf } from "./recordRuns.ts";
 import { wasm } from "./wasm.ts";
 
 /** held_doc.rs's operations: close (701), openRecords (704), applySplices (705), digest (706), openRecordsAt (708). */
@@ -135,6 +136,10 @@ export class HeldMirror {
     this.synced = synced;
   }
 
+  /** chunks opens have sent by their runs (recordRuns.ts); plans the module refused (each then went record by record) */
+  static chunksByFields = 0;
+  static plansRefused = 0;
+
   /**
    * Holds `datas` in the module under a new id, now; null when the module isn't in use, can't make room for them or
    * refused them, or the records pass MIRROR_MAX_BYTES. The records are written straight into room the module makes for
@@ -144,33 +149,92 @@ export class HeldMirror {
    * module read, the memory taking 1.1 to 1.5 times their size. The Ladybug sample's 147,423 records, 49 MB, took 27 to
    * 31 ms in Node. `opening` still sends pieces, for idle moments.) The module holds the same records either way.
    */
-  static open(records: ListLike<Uint8Array> | readonly Uint8Array[]): HeldMirror | null {
+  static open(records: ListLike<Uint8Array> | readonly Uint8Array[], byFields = true): HeldMirror | null {
     const datas = asList(records);
+    let cut = false;
+    let cutChunks = 0;
+    // what goes into the room, in order (views of the records' buffers), and the plan op 708 cuts it by: triples of a
+    // record count, their bytes, and 1 for a run of records that lies back to back in one buffer with size fields that
+    // are their lengths (recordRuns.ts: the module cuts it by those, and no record's length is read here), else 0 and
+    // each record's length. The Ladybug sample's 147,423 records were a set each (5.4 ms) and two reads of each (2.2 more).
+    const copies: Uint8Array[] = [];
+    const plan: number[] = [];
+    const lengths = new Uint32Array(datas.length);
+    let li = 0;
     let size = 0;
-    for (const d of datas) size += d.length;
+    for (const chunk of chunksOf(datas)) {
+      const runs = byFields ? runsOf(chunk) : null;
+      if (runs) {
+        // run by run: a run of records in one copy, cut by their size fields; a record alone with its length
+        cut = true;
+        cutChunks++;
+        for (let k = 0; k < runs.length; k++) {
+          const a = runs[k]!;
+          const b = k + 1 < runs.length ? runs[k + 1]! : chunk.length;
+          const first = chunk[a]!;
+          if (b - a === 1) {
+            copies.push(first);
+            lengths[li++] = first.length;
+            plan.push(1, first.length, 0);
+            size += first.length;
+            continue;
+          }
+          const last = chunk[b - 1]!;
+          const bytes = last.byteOffset + last.length - first.byteOffset;
+          copies.push(new Uint8Array(first.buffer, first.byteOffset, bytes));
+          plan.push(b - a, bytes, 1);
+          size += bytes;
+        }
+        continue;
+      }
+      // record by record, each run of them that lies back to back in one buffer copied as one
+      let bytes = 0;
+      let runFirst: Uint8Array | null = null;
+      let runBytes = 0;
+      let lastEnd = -1;
+      for (let j = 0; j < chunk.length; j++) {
+        const d = chunk[j]!;
+        const n = d.length;
+        lengths[li++] = n;
+        bytes += n;
+        if (runFirst !== null && d.byteOffset === lastEnd && d.buffer === runFirst.buffer) runBytes += n;
+        else {
+          if (runFirst !== null) copies.push(runBytes === runFirst.length ? runFirst : new Uint8Array(runFirst.buffer, runFirst.byteOffset, runBytes));
+          runFirst = d;
+          runBytes = n;
+        }
+        lastEnd = d.byteOffset + n;
+      }
+      if (runFirst !== null) copies.push(runBytes === runFirst.length ? runFirst : new Uint8Array(runFirst.buffer, runFirst.byteOffset, runBytes));
+      plan.push(chunk.length, bytes, 0);
+      size += bytes;
+    }
     if (size > MIRROR_MAX_BYTES) return null;
     const room = wasm.room(size);
     if (!room) return null;
-    const lengths = new Uint32Array(datas.length);
     const view = room.view;
     let p = 0;
-    let i = 0;
-    for (const d of datas) {
-      // (set for every record: copying short ones byte by byte measured level up to 64 bytes, slower at 128)
-      lengths[i++] = d.length;
-      view.set(d, p);
-      p += d.length;
+    // (a record alone is set as it is: copying short ones byte by byte measured level up to 64 bytes, slower at 128)
+    for (const c of copies) {
+      view.set(c, p);
+      p += c.length;
     }
     const id = nextId++;
     let out: unknown;
     try {
       // the room is the module's from here, whatever the call answers (a call refused before it reaches the module,
       // which numbers and a Uint32Array never are, would leave it allocated until the instance is renewed)
-      out = wasm.call(OPEN_RECORDS_AT, [id, lengths, room.at, size]);
+      out = wasm.call(OPEN_RECORDS_AT, [id, li === lengths.length ? lengths : lengths.subarray(0, li), room.at, size, new Uint32Array(plan)]);
     } catch {
       out = NO_WASM;
     }
-    if (out !== datas.length) return null;
+    // a plan the module refused (a module from before plans, or a run a size field doesn't cut) goes record by record
+    if (out !== datas.length) {
+      if (!cut) return null;
+      HeldMirror.plansRefused++;
+      return HeldMirror.open(records, false);
+    }
+    HeldMirror.chunksByFields += cutChunks;
     return new HeldMirror(id, datas, size, datas);
   }
 
@@ -371,6 +435,13 @@ export class HeldMirror {
 }
 
 /** A list of records read as a ListLike: a flat array is copied into a Chunked (the Model passes its own, which is not copied). */
+/** The list's items as arrays to loop over: a Chunked list's chunks, a flat array as one, any other list item by item. */
+function chunksOf(list: ListLike<Uint8Array>): readonly (readonly Uint8Array[])[] {
+  if (list instanceof Chunked) return list.chunkArrays();
+  if (Array.isArray(list)) return [list as readonly Uint8Array[]];
+  return [[...list]];
+}
+
 function asList(records: ListLike<Uint8Array> | readonly Uint8Array[]): ListLike<Uint8Array> {
   return Array.isArray(records) ? (canonical(records) as ListLike<Uint8Array>) : (records as ListLike<Uint8Array>);
 }

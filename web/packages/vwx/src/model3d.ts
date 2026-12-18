@@ -105,6 +105,7 @@
 // +0xd0, then (x, y, z) f64 triples from +0xd2; +0x8d is 1 when closed. Open
 // ones (contour lines) are edges only.
 
+import { runsOf } from "./recordRuns.ts";
 import earcut from "earcut";
 import { CLASS_TEXTURE, readAttrs } from "./attrs.ts";
 import { f64, i32, setF64, setU16, u16, u32 } from "./bytes.ts";
@@ -3265,16 +3266,34 @@ const ROUTE_MIN_RECORDS = 200;
 const ROUTE_COUNTED_RECORDS = 60_000;
 /** Past ROUTE_COUNTED_RECORDS, the share of the records the design layers must hold directly (1 / this) to go to the module. */
 const ROUTE_TOP_SHARE = 6;
+/**
+ * The same share for a drawing whose records the module takes a run at a time (runsCopied: as a file's records come,
+ * recordRuns.ts), whose copy in and tree cost about a third of a copy record by record: the Ladybug sample (14,860 of
+ * 147,423 on its design layers, 1 in 9.9) then builds faster in the module, first call and warm (2026-12-18).
+ */
+const ROUTE_TOP_SHARE_RUNS = 12;
+/** The share of the records that must be in chunks with known runs (runsOf) for ROUTE_TOP_SHARE_RUNS. */
+const ROUTE_RUNS_SHARE = 0.9;
+
+/** Whether most of the drawing's records (ROUTE_RUNS_SHARE) are in chunks whose runs are known, so the module copies them in by runs. */
+function runsCopied(doc: Model): boolean {
+  let known = 0;
+  for (const c of doc.dataList.chunkArrays()) if (runsOf(c)) known += c.length;
+  return known >= ROUTE_RUNS_SHARE * doc.dataList.length;
+}
 
 /**
  * Whether model3d()'s first build goes to the module (model.ts model3dInModule), from counts that cost little
  * (vwxModel3dRoute.check.ts holds it to its measurements, slice 9l7). The module's walk is faster than this one on every
  * object, 2D ones too (20,000 rectangles: 3 ms against 16), but it first copies every record in and builds its tree, about
- * 0.12 µs a record: so a drawing with nothing on its design layers, or (past 60,000 records) one whose layers hold few of
- * its records directly (the 50 MB public Ladybug sample: 14,860 of 147,423, 33 ms against 27), builds here, as does a
- * small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2). Past 60,000 records, a drawing whose
- * objects sit in groups goes too when one record in ROUTE_MESH_SHARE makes a mesh (meshShareReached), and any drawing
- * whose copy in the module is open already (Model.mirrorHeld: the copy is then not this build's to pay for).
+ * 0.12 µs a record record by record, about a third of that a run at a time (a drawing as read from its file: runsCopied):
+ * so a drawing with nothing on its design layers, or (past 60,000 records) one whose layers hold few of its records
+ * directly (fewer than 1 in ROUTE_TOP_SHARE, or 1 in ROUTE_TOP_SHARE_RUNS when its records go by runs: the 50 MB public
+ * Ladybug sample, 14,860 of 147,423, went record by record at 33 ms against 27 and goes by runs at about 28 against 32),
+ * builds here, as does a small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2). Past 60,000
+ * records, a drawing whose objects sit in groups goes too when one record in ROUTE_MESH_SHARE makes a mesh
+ * (meshShareReached), and any drawing whose copy in the module is open already (Model.mirrorHeld: the copy is then not
+ * this build's to pay for).
  */
 export function model3dRouted(doc: Model): boolean {
   // (the count of the chunked list: doc.recs would make a flat copy of every record, 4 ms on a 147,000-record drawing)
@@ -3287,7 +3306,7 @@ export function model3dRouted(doc: Model): boolean {
   // with the module's copy of the records open already (the editor's idle steps open it), the copy in is not this
   // build's: what is left, the walk and its answer, wins (the Ladybug sample: about 23 ms against 37 to 48)
   if (doc.mirrorHeld()) return true;
-  return top * ROUTE_TOP_SHARE >= records || meshShareReached(doc, Math.ceil(records / ROUTE_MESH_SHARE));
+  return top * (runsCopied(doc) ? ROUTE_TOP_SHARE_RUNS : ROUTE_TOP_SHARE) >= records || meshShareReached(doc, Math.ceil(records / ROUTE_MESH_SHARE));
 }
 
 /**

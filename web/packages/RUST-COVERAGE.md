@@ -584,6 +584,31 @@ it now opens from doc.dataList, as Model.heldMirror does.) The records are 147,4
 Without the copy and the Doc (the mirror open, as the idle steps leave it) the module wins, 11.5 to 16.6 against 20 to
 26, and routes.
 
+Ladybug without a mirror, routed (2026-12-18, opt-vwx-forest). A loss to fix, not to gate: the 3D build can come before
+the idle steps open the mirror. Three changes, the answers the same:
+- The records as views of a few buffers. Model's split of a file's stream (splitRecords(raw, true), for a container it
+  read itself), the 2018 legacy reader (one copy of the body) and the converters of the other legacy years (records
+  made in 8 MB slabs, as RecordCarver's) no longer give each record its own buffer. Ladybug's reads in Node, fresh
+  processes, five each: streamed as the editor opens it, 280-352 → 239-280 ms without the module and 312-340 → 232-252
+  with it, the heap after it 48.8 → 36.5 MB; from its bytes 426-577 → 282-328 and 318-414 → 225-246, 52.9 → 40.5 MB.
+- The copy in by runs (recordRuns.ts). The readers say where runs of records start (back to back in one buffer, each
+  record's size field its length: they cut by it, or write it), Model notes each chunk's runs, and HeldMirror.open sends
+  each run in one set with a plan op 708 cuts by those size fields (ranges_by_plan; a run of one record goes with its
+  length, as a record a Holder sealed must). Op 708 reads each record's holder and type as it cuts (the first build
+  read every header again). A plan the module refuses (a module from before plans, a size field that does not fit)
+  opens record by record: vwxHeldModelWasm opens every sample both ways by runs and spoils a size field to see it.
+  Ladybug's 72 chunks are 128 runs: HeldMirror.open 11.5 → about 4.5 ms (the plan 0.07, the sets 1.5, op 708 3.3).
+- The tree and Doc (op 1106) 4.7 → 3.2 ms: Tree keeps each record's type in a Vec<u8> (Tree::with_types, from the
+  parents pass or op 708), so Doc::new's passes over every record and the walk's type reads no longer touch record
+  bytes (Doc::new 181 → 36 ms of profile samples over 60 builds); Links::new builds its runs without a count and fill
+  array of their own.
+The gate: past 60,000 records, a drawing with 9 in 10 of its records in chunks with known runs (runsCopied) goes to the
+module when its design layers hold 1 record in 12 directly (ROUTE_TOP_SHARE_RUNS; 1 in 6 otherwise). Three full
+vwxModel3dRoute runs, VWX_FIRSTS=5, load 8.9 to 10: all pass, 15 of 24 routed; Ladybug first call 26.2 / 23.1 / 22.3
+against 37.8 / 27.5 / 28.6, warm 24.1 / 20.2 / 22.5 against 26.3 / 24.5 / 25.6; with its mirror open 16.4 / 16.2 / 15.9
+warm against 27.9 / 25.7 / 28.4. A drawing's records now keep its stream's buffers (or an 8 MB slab) alive while any of
+them is unchanged, as the stream reader's views already did.
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held
