@@ -59,7 +59,8 @@ function madeMix(kind: "extrude" | "sweep", t: number, every: number, group = 0)
 
 /** The route's own steps on a drawing, as model3dInModule runs them (for the drawings the gate keeps here). */
 function moduleBuild(doc: Model): unknown[] | null {
-  const held = HeldMirror.open(doc.datas);
+  // (the chunked list, as Model.heldMirror passes it: doc.datas would add a flat copy of every record the editor never makes)
+  const held = HeldMirror.open(doc.dataList);
   if (!held) return null;
   try {
     const out = wasm.strict(941, [held.id, csgLimit(), currentTurnSteps(), xtAnswersOf(doc)], { oneBuffer: true });

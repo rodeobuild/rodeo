@@ -110,9 +110,9 @@ pub struct DocMemo<'a> {
     pub texture_counts: std::cell::OnceCell<Result<std::collections::HashMap<u64, (f64, f64)>, String>>,
     /// symbolDefs' rows in the symbol map's order (held_reads.rs)
     pub symbol_rows: std::cell::OnceCell<Result<std::rc::Rc<Vec<crate::held_reads::SymbolRow>>, String>>,
-    /// the walk's forest of the records and its roots (model3d_walk.rs's forest_of), built once per Doc: each walk probe
-    /// used to rebuild it, a pass over every record with a Vec of children each
-    pub walk_forest: std::cell::OnceCell<(Vec<crate::model3d_solids::SRec<'a>>, Vec<usize>)>,
+    /// the walk's nodes of the records (model3d_walk.rs's forest_in), built as walks reach them and kept for the Doc: each
+    /// walk probe used to build a node for every record
+    pub walk_forest: std::cell::OnceCell<crate::model3d_solids::Forest<'a>>,
     /// the records the resource list reads, in record order: a resource type with a name (model_resources_list.rs), so a
     /// walk of the list touches these and not every record of a large drawing (147,000 on Ladybug's sample)
     pub resource_recs: std::cell::OnceCell<Result<Vec<(usize, &'static str, u32)>, String>>,

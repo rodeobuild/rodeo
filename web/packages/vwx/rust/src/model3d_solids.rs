@@ -135,6 +135,78 @@ impl<'a> SRec<'a> {
     }
 }
 
+/// Each record's node, built where a walk asks for one: the subtree of the record asked for, or the node within a
+/// subtree already built that holds it (found through its holders' places among their siblings). A drawing's walk
+/// reaches its layers and the symbols they place, not every record: building every record's node first (a children
+/// Vec each) was a tenth of a held build on a 147,000-record private sample, whose walk reaches about 15,000.
+pub struct Forest<'a> {
+    built: Vec<std::cell::OnceCell<Box<SRec<'a>>>>,
+    /// each record's place among its holder's children, made the first time a node is found inside a built subtree
+    place: std::cell::OnceCell<Vec<u32>>,
+}
+
+impl<'a> Forest<'a> {
+    pub fn new(records: usize) -> Self {
+        Forest { built: (0..records).map(|_| std::cell::OnceCell::new()).collect(), place: std::cell::OnceCell::new() }
+    }
+
+    /// Record `i`'s node, None when there is no record `i`.
+    pub fn node<'s>(&'s self, tree: &crate::model_tree::Tree<'a, '_>, i: usize) -> Option<&'s SRec<'a>> {
+        let own = self.built.get(i)?;
+        if let Some(n) = own.get() {
+            return Some(n);
+        }
+        // the nearest holder with a subtree built holds this node: down from it by each holder's place
+        let mut path: Vec<usize> = Vec::new();
+        let mut at = i;
+        while let Some(p) = tree.parent_of(at) {
+            path.push(at);
+            if let Some(top) = self.built[p].get() {
+                let place = self.place.get_or_init(|| places(tree));
+                let mut n: &SRec<'a> = top;
+                for &q in path.iter().rev() {
+                    n = &n.children[place[q] as usize];
+                }
+                return Some(n);
+            }
+            at = p;
+        }
+        Some(own.get_or_init(|| Box::new(subtree_of(tree, i))))
+    }
+}
+
+/// Each record's place among its holder's children (0 for a root).
+fn places(tree: &crate::model_tree::Tree<'_, '_>) -> Vec<u32> {
+    let mut out = vec![0u32; tree.data.len()];
+    for i in 0..tree.data.len() {
+        for (k, &c) in tree.children(i).iter().enumerate() {
+            out[c] = k as u32;
+        }
+    }
+    out
+}
+
+/// Record `root`'s node and everything under it, without recursion (a holder's records come after it, Links::new).
+fn subtree_of<'a>(tree: &crate::model_tree::Tree<'a, '_>, root: usize) -> SRec<'a> {
+    let mut stack: Vec<(usize, Vec<SRec<'a>>)> = vec![(root, Vec::with_capacity(tree.children(root).len()))];
+    loop {
+        let next = {
+            let (i, kids) = stack.last().expect("the root's frame is popped last");
+            tree.children(*i).get(kids.len()).copied()
+        };
+        if let Some(c) = next {
+            stack.push((c, Vec::with_capacity(tree.children(c).len())));
+            continue;
+        }
+        let (i, kids) = stack.pop().expect("the root's frame is popped last");
+        let done = SRec { ty: tree.ty(i) as f64, data: tree.data[i], has_next: tree.has_next(i), children: kids, parent: None };
+        match stack.last_mut() {
+            Some((_, up)) => up.push(done),
+            None => return done,
+        }
+    }
+}
+
 /// The records above `s`, nearest first, as its parent chain gives them.
 fn ancestors_of<'s, 'a>(s: &'s SRec<'a>) -> Vec<&'s SRec<'a>> {
     let mut out = Vec::new();

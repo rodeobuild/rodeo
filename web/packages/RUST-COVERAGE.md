@@ -570,6 +570,20 @@ forest_of 11%, placements_of 10%, keptFromWalk 8%, aux_tag 6%, Tree::guid 5.5%, 
 walk reaches about 15,000: building only the subtrees the walk reaches (design layers and the symbols they place) is
 the next lever, with index_nodes' lookups by index kept for the records it does build.
 
+The walk's nodes built where it reaches (2026-12-18, opt-vwx-forest). model3d_solids.rs's Forest builds a record's
+subtree the first time the walk asks for that record (its layer, a symbol it places, an operand), and finds a record
+inside a subtree already built through its holders' places among their siblings; forest_of and index_nodes are gone,
+and the Doc's memo keeps the Forest for every walk and probe of the drawing. The same meshes (vwxModel3dBuildWasm,
+Body, Solids, Textures, symbolModel3dOpen). On Ladybug the walk (op 941, warm, best of 8, alternating builds) is
+10.98 → 10.45 to 10.58 ms: forest_of's share was smaller than the profile's (a design layer's subtree holds most of what
+the walk reaches). It does not route Ladybug without a mirror: that build's steps, warm, best of 8, are HeldMirror.open
+about 8 ms (summing 147,423 records' lengths 2.2, writing each record into the room 5.4, op 708 0.5), the tree and Doc
+(op 1106) 4.7, the walk 10.5 and keptFromWalk 1.0: about 24 ms against the TypeScript's 20. (vwxModel3dRoute's
+moduleBuild opened the mirror from doc.datas, whose flat copy of every record, about 3.4 ms more, the editor never makes:
+it now opens from doc.dataList, as Model.heldMirror does.) The records are 147,423 separate buffers (no two adjacent in one), so they cannot go in as one copy.
+Without the copy and the Doc (the mirror open, as the idle steps leave it) the module wins, 11.5 to 16.6 against 20 to
+26, and routes.
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held
