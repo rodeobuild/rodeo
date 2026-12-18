@@ -415,9 +415,18 @@ files, two runs a side alternating) and failed small files (made-up 1 line, lwpo
 the second, with warm-ups still at the first, 11% and 10% slower. The objects a shape makes key by key before its
 compile and the literal ones after it have different maps, so the readers of those objects turn polymorphic, which
 costs more warm than the compiles saved. A template object cloned (`{...t}`, then its values set) keeps one map
-without a compile and costs 40% less for a new shape, but 6 to 9 times as much per object warm. What could still
-work: the encoder sending each shape's object count in tag 18's header (value.rs), the decoder compiling at the first
-object unless the count is 1 and the shape has no constructor yet, so that a shape is made one way per answer.
+without a compile and costs 40% less for a new shape, but 6 to 9 times as much per object warm.
+
+A per-shape count was tried too and dropped (2026-12-18): value.rs wrote a new tag 21, tag 18 with the shape's object
+count first (back-patched at the end of the write), and the decoder made a shape of fewer than COMPILE_COUNT objects key by
+key for the whole answer the first time the process met it, compiled it the next time, and compiled every shape during
+warmHere. kiosk-alum-375's answer has 18 shapes of 1 to 156 objects; the warm-up compiles the big ones, and the count cut
+the first routed call's compiles from 12 to 0 or 1, but that call was no faster (fresh Node processes after warmHere,
+seven a side, medians: 4.45 ms before, 4.72 at a count of 8, 4.66 at 32; kiosk-feeder-cup 7.73, 7.78, 7.93), and the
+second call was 0.3 to 0.5 ms slower (the compiles moved there). dxfReadRoute over 117 files at ROUTE_FIRSTS=9 (count
+1 only, two runs a side alternating) was level: warmed first calls 0.573 and 0.572 of read.ts's, warm 0.507 and 0.511.
+A compile after the warm-up's is about 15 µs, and a shape's few objects made key by key save no more than that. The patch
+was not kept in the tree.
 
 **Allocator trap (9l2).** format's `doubling` (wasm.rs) doubles the memory at each grow while the doubled reserve fits;
 past 2 GB it cannot, so `double` now takes the memory up to the 4 GB maximum (less 16 pages) in one grow. Before that,
