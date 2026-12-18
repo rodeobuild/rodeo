@@ -871,21 +871,6 @@ const PDF_INDEX_COUNTS_OP = 1095;
 export type WarmStep = () => WarmStep | undefined;
 /** pdf_write/gather.rs's layersPage operation (the pdf package's layersPage, the Export EPSF and metafile page, on a held drawing). */
 const LAYERS_PAGE_OP = 1116;
-/**
- * The worksheet bytes per record of the drawing below which recalculateWorksheets stays in the TypeScript: the module's
- * fixed cost after an edit is reading the drawing's records again (its Doc, about 50 ns a record), the TypeScript's
- * cost grows with the worksheets (about 15 ns a byte against the module's 4). Measured (vwxRecalcWasm.check.ts, a
- * 147k-record drawing): the largest public sheet (108 KB) 3.5 ms TypeScript against 7.1 module, a 2,000-row sheet
- * (0.9 MB) 16 against 10, a 20,000-row sheet (8 MB) 131 against 38; the gate keeps a margin over the break-even
- * (about 5 bytes a record), so the 2,000-row sheet there stays in the TypeScript.
- */
-const RECALC_BYTES_PER_RECORD = 16;
-/**
- * worksheetLive's break-even when the module's copy must be read again first (vwxRecalcWasm.check.ts's timings, Ladybug's
- * drawing right after an edit): its largest public worksheet (108 KB, 0.7 bytes a record) 2.6 ms in the TypeScript against
- * 3.5, a made-up 2,000-row one (912 KB, 6.2) 9.4 against 5.9; 3.3 bytes a record evens them.
- */
-const LIVE_BYTES_PER_RECORD = 4;
 
 export function viewportBox(d: Uint8Array): BBox | null {
   if (d.length < VIEWPORT_BOX + 32) return null;
@@ -2718,8 +2703,8 @@ export class Model implements VwxDocument {
   /**
    * The session's recalculateWorksheets worked out in the module on its copy of the drawing (op 1093), its context
    * built there from the records: the records it changes (by index, with their new bytes) and the worksheets that
-   * changed, in the order they first changed. Null when the TypeScript works it out: worksheets too small against the
-   * drawing for the module to win (RECALC_BYTES_PER_RECORD), no module, no copy, an open
+   * changed, in the order they first changed. Null when the TypeScript works it out: no worksheet to work out, no module,
+   * no copy, an open
    * symbol definition or viewport annotations (indexed as layers of their own), no units, or anything the module hands
    * over (an object a database row lists without a name index, which the TypeScript allots one).
    */
@@ -2727,7 +2712,9 @@ export class Model implements VwxDocument {
     if (this.openDef !== null || this.openAnno !== null) return null;
     let bytes = 0;
     for (const [index, r] of this.worksheets) if (!only || only.includes(index)) bytes += r.data.length;
-    if (bytes < RECALC_BYTES_PER_RECORD * this.dataList.length) return null;
+    // (the module wins at every size since an edit patches its copy rather than letting it go, held_doc.rs's patch_doc
+    // and shift_doc: vwxRecalcWasm.check.ts's timings)
+    if (bytes === 0) return null;
     const units = this.info.units;
     if (typeof units !== "string") return null;
     const held = this.heldMirror();
@@ -2950,13 +2937,11 @@ export class Model implements VwxDocument {
     // in the module (model_recalc.rs's op 1183) on the held copy in step, with recalcWorksheetsHeld's object index (built
     // there only for a worksheet with a database row); not inside an open definition or viewport annotations, whose index
     // is not the layers'
+    // (an edit patches the module's copy, held_doc.rs's patch_doc and shift_doc, so the first read after one is not a
+    // read of the whole copy again)
     const held = this.mirror;
     const units = this.info.units;
-    // the first held read after an edit reads the module's copy again (`built` false: about 24 ns a record, 3.6 ms on
-    // Ladybug's 147,423), more than the TypeScript's whole reading of a small worksheet (about 10 ns a byte, against the
-    // module's 2.7): then the module reads only a worksheet of LIVE_BYTES_PER_RECORD or more
-    const copyRead = held?.built || rec.data.length >= LIVE_BYTES_PER_RECORD * this.dataList.length;
-    if (held && copyRead && this.builtFrom === this.dataList && this.openDef === null && this.openAnno === null && typeof units === "string") {
+    if (held && this.builtFrom === this.dataList && this.openDef === null && this.openAnno === null && typeof units === "string") {
       const cells = kept ? [...kept].map(([key, text]) => [...key.split(",").map(Number), text]) : [];
       const out = held.read(WORKSHEET_LIVE_OP, [held.id, units, index, cells] as never);
       if (out !== NO_WASM) return out as WorksheetLive | null;

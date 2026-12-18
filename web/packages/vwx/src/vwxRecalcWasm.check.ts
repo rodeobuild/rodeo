@@ -479,11 +479,21 @@ async function main(): Promise<void> {
         const mod = timeAfter(reps, nudge, () => moduleRecalc(model, new Map(), only));
         const warmTs = timeAfter(reps, () => model.objects(guidOf(model.layerRecs[0]!)), () => inside.recalcInPlan(inside.plan(), new Map(), only));
         const warmMod = timeAfter(reps, () => undefined, () => moduleRecalc(model, new Map(), only));
-        // the route's gate (model.ts's RECALC_BYTES_PER_RECORD)
-        let bytes = 0;
-        for (const [i, rec] of model.worksheets) if (!only || only.includes(i)) bytes += rec.data.length;
-        const takes = bytes >= 16 * model.datas.length ? "module" : "TypeScript";
-        timings.push(`| ${what} | ${only ? "that sheet" : `all ${model.worksheets.size}`} | ${ts.toFixed(2)} | ${mod.toFixed(2)} | ${warmTs.toFixed(2)} | ${warmMod.toFixed(2)} | ${takes} |`);
+        timings.push(`| ${what} | ${only ? "that sheet" : `all ${model.worksheets.size}`} | moved | ${ts.toFixed(2)} | ${mod.toFixed(2)} | ${warmTs.toFixed(2)} | ${warmMod.toFixed(2)} |`);
+        // an object deleted, then the delete undone (held_doc.rs's shift_doc patches the module's copy through both)
+        const target = ids.at(-1);
+        if (target) {
+          let gone = false;
+          const restructure = (): void => {
+            if (gone) s.undo();
+            else s.deleteObjects([target]);
+            gone = !gone;
+          };
+          const ts2 = timeAfter(reps, restructure, () => inside.recalcInPlan(inside.plan(), new Map(), only));
+          const mod2 = timeAfter(reps, restructure, () => moduleRecalc(model, new Map(), only));
+          if (gone) s.undo();
+          timings.push(`| ${what} | ${only ? "that sheet" : `all ${model.worksheets.size}`} | deleted or put back | ${ts2.toFixed(2)} | ${mod2.toFixed(2)} | | |`);
+        }
       }
       // Model.worksheetLive of that sheet (the worksheet editor opening it): readLive over the Model's index against op 1183
       {
@@ -502,16 +512,31 @@ async function main(): Promise<void> {
         const route = timeAfter(reps, nudge, () => model.worksheetLive(index));
         const warmTs = timeAfter(reps, () => undefined, () => readLive(rec(), model.databaseIndex(), new Map()));
         const warmMod = timeAfter(reps, () => undefined, () => wasm.strict(1183, lead() as never));
-        lives.push(`| ${what} | ${ts.toFixed(2)} | ${mod.toFixed(2)} | ${docBuilt.toFixed(2)} | ${route.toFixed(2)} | ${warmTs.toFixed(2)} | ${warmMod.toFixed(2)} |`);
+        lives.push(`| ${what} | moved | ${ts.toFixed(2)} | ${mod.toFixed(2)} | ${docBuilt.toFixed(2)} | ${route.toFixed(2)} | ${warmTs.toFixed(2)} | ${warmMod.toFixed(2)} |`);
+        // an edit that takes records out and puts them back: an object deleted, then the delete undone (held_doc.rs's
+        // shift_doc patches the copy through both)
+        const target = ids.at(-1);
+        if (target) {
+          let gone = false;
+          const restructure = (): void => {
+            if (gone) s.undo();
+            else s.deleteObjects([target]);
+            gone = !gone;
+          };
+          const ts2 = timeAfter(reps, restructure, () => readLive(rec(), model.databaseIndex(), new Map()));
+          const route2 = timeAfter(reps, restructure, () => model.worksheetLive(index));
+          if (gone) s.undo();
+          lives.push(`| ${what} | deleted or put back | ${ts2.toFixed(2)} | | | ${route2.toFixed(2)} | | |`);
+        }
       }
     }
     console.log("\nrecalculateWorksheets right after an edit, best of 5 (3 at 20,000 rows), ms; warm: no edit before it");
-    console.log("| sheet | worked out | TypeScript | module | TypeScript warm | module warm | the route takes |");
+    console.log("| sheet | worked out | the edit | TypeScript | module | TypeScript warm | module warm |");
     console.log("|---|---|---|---|---|---|---|");
     for (const t of timings) console.log(t);
     console.log("\nworksheetLive of that sheet right after an edit, best of 5 (3 at 20,000 rows), ms; warm: no edit before it");
-    console.log("| sheet | TypeScript | module | module, its copy read again by another read first | Model.worksheetLive (the route) | TypeScript warm | module warm |");
-    console.log("|---|---|---|---|---|---|---|");
+    console.log("| sheet | the edit | TypeScript | module | module, its copy read by another read first | Model.worksheetLive (the route) | TypeScript warm | module warm |");
+    console.log("|---|---|---|---|---|---|---|---|");
     for (const t of lives) console.log(t);
     for (const c of copies) console.log(c);
   }

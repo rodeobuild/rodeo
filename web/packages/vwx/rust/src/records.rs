@@ -48,17 +48,43 @@ pub struct Parents {
     parents: Vec<i32>,
     // each open list: its owner's halves, and the index of the record holding it (-1 for none)
     stack: Vec<(u32, u32, i64)>,
+    // the index of the first record pushed (resume's: the pass goes on from a record after the first)
+    base: usize,
 }
+
+/// A Parents pass's open lists after some records (Parents::stack), to go on from there (Parents::resume).
+pub type Open = Vec<(u32, u32, i64)>;
 
 impl Parents {
     pub fn with_capacity(n: usize) -> Self {
-        Parents { parents: Vec::with_capacity(n), stack: Vec::new() }
+        Parents { parents: Vec::with_capacity(n), stack: Vec::new(), base: 0 }
+    }
+
+    /// A pass going on from record `base`, with the open lists a pass had after the records before it (its holders
+    /// from here are the ones that pass would give; done gives only theirs).
+    pub fn resume(base: usize, stack: Open) -> Self {
+        Parents { parents: Vec::new(), stack, base }
+    }
+
+    /// The open lists after the records pushed so far.
+    pub fn stack(&self) -> &Open {
+        &self.stack
+    }
+
+    /// The index of the next record.
+    pub fn at(&self) -> usize {
+        self.base + self.parents.len()
+    }
+
+    /// The holder found for the last record pushed.
+    pub fn last(&self) -> Option<i32> {
+        self.parents.last().copied()
     }
 
     /// The next record: its owner's halves and its type.
     #[inline]
     pub fn push(&mut self, l: u32, h: u32, kind: u32) {
-        let i = self.parents.len();
+        let i = self.base + self.parents.len();
         let stack = &mut self.stack;
         let same_as_top = matches!(stack.last(), Some(&(sl, sh, _)) if sl == l && sh == h);
         if !same_as_top {
