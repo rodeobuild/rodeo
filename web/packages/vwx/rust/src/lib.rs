@@ -146,6 +146,7 @@
 //! 1413 and 1414: worksheetNew.ts (blockTemplate, blankWorksheetTemplate), see worksheet_new.rs
 //! 1415: rodeoFile.ts (isRodeoName), 1416: edit.ts (growBoxFaces), 1417: fonts.ts (withFont), see small_logic.rs
 //! 1418: faces3d.ts (facesOf), see faces3d.rs
+//! 1419: sourceData.ts (sourceDataProblems), see source_data.rs
 //! 1420: edit.ts (flatParts), see flat_parts.rs
 //! 1340, 1342, 1343: builtins.ts (symbolLibraryTemplate, worksheetImageTemplate, recordFormatTemplate), see builtins_templates.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
@@ -301,6 +302,7 @@ pub mod worksheet_gate;
 pub mod worksheet_new;
 pub mod small_logic;
 pub mod faces3d;
+pub mod source_data;
 pub mod flat_parts;
 pub mod clipboard;
 pub mod worksheet;
@@ -638,6 +640,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1413 | 1414 => return worksheet_new::call(op, &input),
         1415..=1417 => return small_logic::call(op, &input),
         1418 => return faces3d::call(op, &input),
+        1419 => return source_data::call(op, &input),
         1420 => return flat_parts::call(op, &input),
         1405 | 1406 => return builtins_templates::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
