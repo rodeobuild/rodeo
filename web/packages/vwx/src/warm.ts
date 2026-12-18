@@ -48,6 +48,8 @@ const SYMBOL_DEFS = 1127;
 const LIGHTS3D = 1128;
 /** held_reads.rs: worksheetRows (1129) of the made-up drawing's worksheet. */
 const WORKSHEET_ROWS = 1129;
+/** held_reads.rs: worksheetContents flat (1132) of the made-up drawing's worksheet. */
+const WORKSHEET_CONTENTS_FLAT = 1132;
 /** held_reads.rs: the camera records' indexes (1131). */
 const CAMERA_RECS = 1131;
 /** mesh_plan_flat.rs: meshPlanLines on flat input (meshPlanLines.ts). */
@@ -68,7 +70,7 @@ function writeBatchWarm(): unknown[] {
 }
 
 /** The ops the warm-up calls run, in order (held_doc's open and close around the reads). */
-export const WARM_OPS: readonly number[] = [OPEN_RECORDS, VIEWPORT_IDS, NODES, NODE_AT, WIRES, NETWORKS, INDEX_COUNTS, OBJECTS, VIEWPORTS, VIEWPORT_STYLES, RESOURCES, RESOURCES_IN_RECORD_ORDER, FORMAT_DEF, LINE_TYPES, TEXTURE_USES, STORIES, SYMBOL_DEFS_ASCII, SYMBOL_DEFS, LIGHTS3D, WORKSHEET_ROWS, CAMERA_RECS, PLAIN_CALL_OP, CLOSE, MESH_PLAN_LINES, WRITE_BATCH];
+export const WARM_OPS: readonly number[] = [OPEN_RECORDS, VIEWPORT_IDS, NODES, NODE_AT, WIRES, NETWORKS, INDEX_COUNTS, OBJECTS, VIEWPORTS, VIEWPORT_STYLES, RESOURCES, RESOURCES_IN_RECORD_ORDER, FORMAT_DEF, LINE_TYPES, TEXTURE_USES, STORIES, SYMBOL_DEFS_ASCII, SYMBOL_DEFS, LIGHTS3D, WORKSHEET_ROWS, WORKSHEET_CONTENTS_FLAT, CAMERA_RECS, PLAIN_CALL_OP, CLOSE, MESH_PLAN_LINES, WRITE_BATCH];
 
 /** mesh_plan_flat.rs's meshPlanLines (1118), run on one made-up triangle (meshPlanLines.ts's imports call it per mesh). */
 function meshPlanWarm(): [Uint8Array, Uint32Array, Uint32Array, null, number] {
@@ -207,6 +209,7 @@ export function warmCalls(d: WarmDrawing = warmDrawing()): [number, unknown][] {
     [SYMBOL_DEFS, [WARM_ID]],
     [LIGHTS3D, [WARM_ID, []]],
     [WORKSHEET_ROWS, [WARM_ID, d.worksheet, "mm", d.model.worksheets.get(d.worksheet)?.index ?? -1]],
+    [WORKSHEET_CONTENTS_FLAT, [WARM_ID, d.worksheet, "mm", d.model.worksheets.get(d.worksheet)?.index ?? -1]],
     [CAMERA_RECS, [WARM_ID]],
     // a plain import's parts made in one call (meshPlace.ts's plainMeshRecordsCall): one triangle, zeroed shell
     [PLAIN_CALL_OP, plainCallInput({ head: new Uint8Array(0xd4), face: new Uint8Array(0xce), term: new Uint8Array(0x30) }, [{ cls: 3, like: new Uint8Array(0xd4), xyz: Float64Array.of(0, 0, 0, 10, 0, 0, 0, 10, 0), starts: Uint32Array.of(0, 9) }], 0)],
@@ -229,6 +232,8 @@ export function warmHere(d: WarmDrawing = warmDrawing()): void {
     held.build();
     model.viewportIds(d.sheet);
     model.worksheetRows(d.worksheet);
+    // (the warm-up's sheet, 26 rows of 4, is past worksheetContents' gate: its flat answer decoded here too)
+    model.worksheetContents(d.worksheet);
     const nodes = marionetteInModule.nodes(model, held);
     if (!nodes?.length) return;
     marionetteInModule.nodeAt(model, held, d.node);
