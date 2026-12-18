@@ -249,12 +249,12 @@ export function exportSvg(doc: VwxDocument, layerIds: string[]): string {
 
 /**
  * The fewest objects a drawing has for svg.wasm (op 40, the flat wire) to write it. Measured in svgExportRoute.check.ts
- * (2026-12-18, fresh processes, warm best of several, the module against the TypeScript): every real public sample of
- * 1,242 objects or more wins (1.08 to 1.65 times faster), made-up plain drawings win from 300 objects (1.09 to 1.50), and
- * drawings of 89 objects or fewer lose by 10 to 20% warm, each call's fixed cost (the palette, fonts and the wire's
- * setup) being most of their time. 100 sits between; the module never writes a drawing below it.
+ * (2026-12-18, solo, fresh processes, ROUTE_FIRSTS=9; the module's first call after warmHere, as the editor has it, and
+ * warm): from 7 objects the module wins both (a 7-object drawing 0.30 against 1.17 ms first, 0.23 against 1.04 warm; 43
+ * objects 0.60 to 0.72 against 0.68 to 0.87 first, 0.42 to 0.45 against 0.56 to 0.91 warm), and every public sample
+ * above it wins (1,242 to 4,924 objects). 0 and 1 objects lose (0.10 to 0.11 against 0.06 to 0.07 ms first), so the gate is 7.
  */
-export const MODULE_SVG_MIN_ENTRIES = 100;
+export const MODULE_SVG_MIN_ENTRIES = 7;
 
 /** The objects a gathered drawing draws, every layer's. */
 export function svgEntries(g: SvgGather): number {
@@ -306,7 +306,7 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
 /**
  * The flat wire for op 40 (svg_write.rs's flat_entries reads it): each layer's objects as typed rows, the shapes' points
  * as one Float64Array, the class and text strings as a string table. An object a row can't say exactly (a style, clip,
- * holes, fill mapping, markers, a shape kind or key outside the flat kinds, a text with lines, an attribute or flag of
+ * holes, fill mapping, markers, a shape kind or key outside the flat kinds (IGNORED_KEYS aside), an attribute or flag of
  * the wrong type) goes whole in `rest`, as Entry::from_value reads it, so the module's Entry is the TypeScript's for
  * every object. Row slots are read by flat_entry in svg_write.rs; keep the two in step.
  */
@@ -331,74 +331,75 @@ const TXF_ITALIC = 8;
 const TXF_ITALIC_ON = 16;
 const TXF_UNDERLINE = 32;
 const TXF_UNDERLINE_ON = 64;
-const ATTR_KEYS = ["lineStyle", "lineWeight", "penFore", "fillBack", "fillFore", "fillPattern", "fillOpacity", "penOpacity"] as const;
 const BASE_KEYS = ["kind", "points", "closed", "bbox"];
 const ARC_KEYS = ["center", "rx", "ry", "startAngle", "sweepAngle"];
 const TEXT_KEYS = ["text", "anchor", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle", "bold", "italic", "underline"];
+/**
+ * Shape keys the writer never reads: a polyline's vertices (its points are its outline), a rounded rectangle's roundRect
+ * (its points are the rounded outline), a text's lines (the writer lays text out from its text and anchor). An object
+ * carrying them is flat all the same, and the writer draws it as it draws the rest (checked on the drawings of
+ * svgExportRoute.check.ts). Measured on made-up drawings: without them 43% of the objects went to the generic wire.
+ */
+const IGNORED_KEYS = ["vertices", "roundRect", "lines"];
 
 const isNum = (v: unknown): v is number => typeof v === "number";
 const isBool = (v: unknown): v is boolean => typeof v === "boolean";
 const absent = (v: unknown): boolean => v === undefined || v === null;
+/** Whether `p` is a point: exactly the own keys x and y, both numbers (the keys counted without an Object.keys array). */
 const isPt = (p: unknown): boolean => {
-  if (typeof p !== "object" || p === null || Object.keys(p).length !== 2) return false;
+  if (typeof p !== "object" || p === null) return false;
   const q = p as { x?: unknown; y?: unknown };
-  return isNum(q.x) && isNum(q.y);
+  if (!(isNum(q.x) && isNum(q.y))) return false;
+  let n = 0;
+  for (const k in p) if (Object.prototype.hasOwnProperty.call(p, k)) n++;
+  return n === 2;
 };
 
 type Pt2 = { x: number; y: number };
-type Flat = {
-  code: number;
-  points: Pt2[];
-  closed: boolean;
-  bbox: { x0: number; y0: number; x1: number; y1: number } | null;
-  arc?: { c: Pt2; rx: number; ry: number; start: number; sweep: number };
-  text?: { s: string; at: Pt2; size: number; angle: number; h: number; v: number; font: number; style?: number; bold?: boolean; italic?: boolean; underline?: boolean };
-};
+const BASE_SHAPE_KEYS: readonly string[] = BASE_KEYS;
+const ARC_SHAPE_KEYS: readonly string[] = [...BASE_KEYS, ...ARC_KEYS];
+const TEXT_SHAPE_KEYS: readonly string[] = [...BASE_KEYS, ...TEXT_KEYS];
 
-/** The flat form of an object's shape, or null when its shape needs the generic wire. */
-function flatShape(s: unknown): Flat | null {
-  if (typeof s !== "object" || s === null) return null;
+/**
+ * The flat kind code of an object's shape (its index in FLAT_KINDS), or -1 when the shape needs the generic wire: a kind
+ * outside the flat kinds, a key the writer doesn't have (IGNORED_KEYS aside), or a field of the wrong type. The checks
+ * read the shape without making its copy (flatLayer reads the fields it writes).
+ */
+function flatCode(s: unknown): number {
+  if (typeof s !== "object" || s === null) return -1;
   const o = s as Record<string, unknown>;
   const code = FLAT_KINDS.indexOf(o.kind as (typeof FLAT_KINDS)[number]);
-  if (code < 0 || !Array.isArray(o.points) || !o.points.every(isPt)) return null;
-  if (!(o.closed === undefined || isBool(o.closed))) return null;
-  const keys = code === 5 ? [...BASE_KEYS, ...ARC_KEYS] : code === 6 ? [...BASE_KEYS, ...TEXT_KEYS] : BASE_KEYS;
-  for (const k of Object.keys(o)) if (!keys.includes(k)) return null;
-  let bbox: Flat["bbox"] = null;
+  if (code < 0 || !Array.isArray(o.points) || !o.points.every(isPt)) return -1;
+  if (!(o.closed === undefined || isBool(o.closed))) return -1;
+  const allowed = code === 5 ? ARC_SHAPE_KEYS : code === 6 ? TEXT_SHAPE_KEYS : BASE_SHAPE_KEYS;
+  for (const k in o) {
+    if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+    if (!allowed.includes(k) && !IGNORED_KEYS.includes(k)) return -1;
+  }
   if (!absent(o.bbox)) {
     const b = o.bbox as Record<string, unknown>;
-    if (typeof b !== "object" || !isNum(b.x0) || !isNum(b.y0) || !isNum(b.x1) || !isNum(b.y1)) return null;
-    bbox = { x0: b.x0, y0: b.y0, x1: b.x1, y1: b.y1 };
+    if (typeof b !== "object" || !isNum(b.x0) || !isNum(b.y0) || !isNum(b.x1) || !isNum(b.y1)) return -1;
   }
-  const out: Flat = { code, points: o.points as Pt2[], closed: o.closed === true, bbox };
   if (code === 5) {
-    if (!isPt(o.center) || !isNum(o.rx) || !isNum(o.ry) || !isNum(o.startAngle) || !isNum(o.sweepAngle)) return null;
-    out.arc = { c: o.center as Pt2, rx: o.rx, ry: o.ry, start: o.startAngle, sweep: o.sweepAngle };
+    if (!isPt(o.center) || !isNum(o.rx) || !isNum(o.ry) || !isNum(o.startAngle) || !isNum(o.sweepAngle)) return -1;
   } else if (code === 6) {
-    if (typeof o.text !== "string" || !absent(o.lines) || !isPt(o.anchor)) return null;
-    if (!isNum(o.textSize) || !isNum(o.textAngle) || !isNum(o.hAlign) || !isNum(o.vAlign) || !isNum(o.fontIndex)) return null;
-    if (!(absent(o.textStyle) || isNum(o.textStyle))) return null;
-    if (!(absent(o.bold) || isBool(o.bold)) || !(absent(o.italic) || isBool(o.italic)) || !(absent(o.underline) || isBool(o.underline))) return null;
-    out.text = {
-      s: o.text,
-      at: o.anchor as Pt2,
-      size: o.textSize,
-      angle: o.textAngle,
-      h: o.hAlign,
-      v: o.vAlign,
-      font: o.fontIndex,
-      style: absent(o.textStyle) ? undefined : (o.textStyle as number),
-      bold: absent(o.bold) ? undefined : (o.bold as boolean),
-      italic: absent(o.italic) ? undefined : (o.italic as boolean),
-      underline: absent(o.underline) ? undefined : (o.underline as boolean),
-    };
+    if (typeof o.text !== "string" || !isPt(o.anchor)) return -1;
+    if (!isNum(o.textSize) || !isNum(o.textAngle) || !isNum(o.hAlign) || !isNum(o.vAlign) || !isNum(o.fontIndex)) return -1;
+    if (!(absent(o.textStyle) || isNum(o.textStyle))) return -1;
+    if (!(absent(o.bold) || isBool(o.bold)) || !(absent(o.italic) || isBool(o.italic)) || !(absent(o.underline) || isBool(o.underline))) return -1;
   }
-  return out;
+  return code;
 }
 
-/** One layer's objects as the flat wire has them (see flatGather). */
+/** A text's optional flag as the row reads it: undefined when absent, else the boolean. */
+function optBool(v: unknown): boolean | undefined {
+  return absent(v) ? undefined : (v as boolean);
+}
+
+/** One layer's objects as the flat wire has them (see flatGather). Plain loops and no per-object copies: the flat gather is the module's whole crossing cost. */
 export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Float64Array; pts: Float64Array; strs: string[]; rest: unknown[] } {
-  const rows = new Float64Array(l.entries.length * FLAT_W);
+  const entries = l.entries;
+  const rows = new Float64Array(entries.length * FLAT_W);
   const pts: number[] = [];
   const strs: string[] = [];
   const strIndex = new Map<string, number>();
@@ -412,23 +413,28 @@ export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Flo
     return i;
   };
   const rest: unknown[] = [];
-  l.entries.forEach((e, i) => {
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
     const o = i * FLAT_W;
-    const shape = flatShape(e.shape);
+    const code = flatCode(e.shape);
     const a = e.attrs as unknown as Record<string, unknown> | null;
     const flat =
-      shape !== null &&
+      code >= 0 &&
       isNum(e.classIndex) && isNum(e.scale) && typeof e.className === "string" &&
       isBool(e.classGrayed) && isBool(e.wireframe) && isBool(e.hole) && isBool(e.nested) && isBool(e.fade) && isBool(e.own) &&
       absent(e.style) && absent(e.clip) && absent(e.fillMap) && absent(e.hatchMap) && absent(e.markers) &&
       (absent(e.holes) || (Array.isArray(e.holes) && e.holes.length === 0)) &&
       (absent(e.lineStyle) || isNum(e.lineStyle)) && (absent(e.shadow) || isNum(e.shadow)) && (absent(e.patternScale) || isNum(e.patternScale)) &&
-      typeof a === "object" && a !== null && ATTR_KEYS.every((k) => isNum(a[k]));
+      typeof a === "object" && a !== null &&
+      isNum(a.lineStyle) && isNum(a.lineWeight) && isNum(a.penFore) && isNum(a.fillBack) && isNum(a.fillFore) && isNum(a.fillPattern) && isNum(a.fillOpacity) && isNum(a.penOpacity);
     if (!flat) {
       rows[o + 1] = FL_REST;
       rest.push([i, e]);
-      return;
+      continue;
     }
+    const s = e.shape as unknown as Record<string, unknown>;
+    const pl = s.points as Pt2[];
+    const hasBox = !absent(s.bbox);
     let flags = 0;
     if (e.classGrayed) flags |= FL_GRAYED;
     if (e.wireframe) flags |= FL_WIREFRAME;
@@ -439,57 +445,68 @@ export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Flo
     if (!absent(e.lineStyle)) flags |= FL_LINE_STYLE;
     if (!absent(e.shadow)) flags |= FL_SHADOW;
     if (!absent(e.patternScale)) flags |= FL_PATTERN_SCALE;
-    if (shape.bbox) flags |= FL_BBOX;
-    if (shape.closed) flags |= FL_CLOSED;
+    if (hasBox) flags |= FL_BBOX;
+    if (s.closed === true) flags |= FL_CLOSED;
     rows[o] = e.classIndex;
     rows[o + 1] = flags;
     rows[o + 2] = e.scale;
     rows[o + 3] = (e.lineStyle as number | undefined) ?? 0;
     rows[o + 4] = (e.shadow as number | undefined) ?? 0;
     rows[o + 5] = (e.patternScale as number | undefined) ?? 0;
-    ATTR_KEYS.forEach((k, j) => (rows[o + 6 + j] = a[k] as number));
-    rows[o + 14] = shape.code;
+    rows[o + 6] = a.lineStyle as number;
+    rows[o + 7] = a.lineWeight as number;
+    rows[o + 8] = a.penFore as number;
+    rows[o + 9] = a.fillBack as number;
+    rows[o + 10] = a.fillFore as number;
+    rows[o + 11] = a.fillPattern as number;
+    rows[o + 12] = a.fillOpacity as number;
+    rows[o + 13] = a.penOpacity as number;
+    rows[o + 14] = code;
     rows[o + 15] = pts.length / 2;
-    rows[o + 16] = shape.points.length;
-    for (const p of shape.points) pts.push(p.x, p.y);
-    if (shape.bbox) {
-      rows[o + 17] = shape.bbox.x0;
-      rows[o + 18] = shape.bbox.y0;
-      rows[o + 19] = shape.bbox.x1;
-      rows[o + 20] = shape.bbox.y1;
+    rows[o + 16] = pl.length;
+    for (let k = 0; k < pl.length; k++) pts.push(pl[k]!.x, pl[k]!.y);
+    if (hasBox) {
+      const b = s.bbox as { x0: number; y0: number; x1: number; y1: number };
+      rows[o + 17] = b.x0;
+      rows[o + 18] = b.y0;
+      rows[o + 19] = b.x1;
+      rows[o + 20] = b.y1;
     }
     rows[o + 21] = intern(e.className);
-    if (shape.arc) {
-      const r = shape.arc;
-      rows[o + 22] = r.c.x;
-      rows[o + 23] = r.c.y;
-      rows[o + 24] = r.rx;
-      rows[o + 25] = r.ry;
-      rows[o + 26] = r.start;
-      rows[o + 27] = r.sweep;
-    }
-    if (shape.text) {
-      const t = shape.text;
-      rows[o + 28] = t.at.x;
-      rows[o + 29] = t.at.y;
-      rows[o + 30] = t.size;
-      rows[o + 31] = t.angle;
-      rows[o + 32] = t.h;
-      rows[o + 33] = t.v;
-      rows[o + 34] = t.font;
-      rows[o + 35] = t.style ?? 0;
-      rows[o + 36] = intern(t.s);
+    if (code === 5) {
+      const c = s.center as Pt2;
+      rows[o + 22] = c.x;
+      rows[o + 23] = c.y;
+      rows[o + 24] = s.rx as number;
+      rows[o + 25] = s.ry as number;
+      rows[o + 26] = s.startAngle as number;
+      rows[o + 27] = s.sweepAngle as number;
+    } else if (code === 6) {
+      const at = s.anchor as Pt2;
+      rows[o + 28] = at.x;
+      rows[o + 29] = at.y;
+      rows[o + 30] = s.textSize as number;
+      rows[o + 31] = s.textAngle as number;
+      rows[o + 32] = s.hAlign as number;
+      rows[o + 33] = s.vAlign as number;
+      rows[o + 34] = s.fontIndex as number;
+      const style = absent(s.textStyle) ? undefined : (s.textStyle as number);
+      const bold = optBool(s.bold);
+      const italic = optBool(s.italic);
+      const underline = optBool(s.underline);
+      rows[o + 35] = style ?? 0;
+      rows[o + 36] = intern(s.text as string);
       let tf = 0;
-      if (t.style !== undefined) tf |= TXF_STYLE;
-      if (t.bold !== undefined) tf |= TXF_BOLD;
-      if (t.bold) tf |= TXF_BOLD_ON;
-      if (t.italic !== undefined) tf |= TXF_ITALIC;
-      if (t.italic) tf |= TXF_ITALIC_ON;
-      if (t.underline !== undefined) tf |= TXF_UNDERLINE;
-      if (t.underline) tf |= TXF_UNDERLINE_ON;
+      if (style !== undefined) tf |= TXF_STYLE;
+      if (bold !== undefined) tf |= TXF_BOLD;
+      if (bold) tf |= TXF_BOLD_ON;
+      if (italic !== undefined) tf |= TXF_ITALIC;
+      if (italic) tf |= TXF_ITALIC_ON;
+      if (underline !== undefined) tf |= TXF_UNDERLINE;
+      if (underline) tf |= TXF_UNDERLINE_ON;
       rows[o + 37] = tf;
     }
-  });
+  }
   return { name: l.name, title: l.title, rows, pts: Float64Array.from(pts), strs, rest };
 }
 

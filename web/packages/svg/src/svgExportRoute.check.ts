@@ -6,8 +6,12 @@
 //
 // Both writers take the same gathered input, so their parts are compared before they are timed, and the gather (the same
 // on either side) is left out of the timing. Each first call starts from a collected heap with neither side's answer held,
-// the module's on an instance made from the module compiled once, as the editor's slot renews it, and is the best of three
-// fresh starts (RUST.md, rule 6).
+// the module's on an instance made from the module compiled once, as the editor's slot renews it, and is the best of
+// ROUTE_FIRSTS fresh starts (default 3; the route checks run with 9, solo, RUST.md rule 6).
+//
+// The operation 40 first call is timed as the editor has it: after the module's warm-up (write.ts's WARM_GATHER, which
+// formatWarm.ts's warmExports runs when File > Export opens), not on a module nothing has run. That is the editor's real
+// state, so the criterion is the warmed first call; the op 30 first call is timed unwarmed, as before (op 30 has no warm-up).
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
@@ -37,10 +41,11 @@ const ms = (f: () => unknown): number => {
   return performance.now() - s;
 };
 const best = (f: () => unknown): number => Math.min(ms(f), ms(f), ms(f));
-/** The best of three first calls of `f`, each after `fresh` (a new instance, for the module) from a collected heap. */
+const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
+/** The best of FIRSTS first calls of `f`, each after `fresh` (a new instance, for the module) from a collected heap. */
 async function firstCall(fresh: () => unknown, f: () => unknown): Promise<number> {
   let b = Infinity;
-  for (let k = 0; k < 3; k++) {
+  for (let k = 0; k < FIRSTS; k++) {
     await fresh();
     gc();
     b = Math.min(b, ms(f));
