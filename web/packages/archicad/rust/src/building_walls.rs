@@ -822,6 +822,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
             let packed = crate::libparts::packed_library(&objects);
             drop(objects);
             gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_CONTENT));
+            gathered.compact();
             PICTURE_WAIT.with(|w| *w.borrow_mut() = Some((input.clone(), gathered, Pending { packed, classifications })));
             rodeo_format::wasm::hold(1);
             return Ok(Value::Obj(Obj::new().set("pictureFiles", Value::Arr(files)).0));
@@ -909,6 +910,8 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     for cls in [crate::libparts::CLS_USER_PARAMS, crate::libparts::CLS_CURRENT_PARAMS, crate::libparts::CLS_PROGRAM_PARAMS] {
         gathered.free_class(&crate::objects::parse_guid(cls));
     }
+    // the freed classes' chunks are given back: the kept classes' bytes are copied into one exact-sized buffer
+    gathered.compact();
     let objects = Objects::from_gathered(&gathered);
     let library = packed.owned;
     if stop == 18 {
