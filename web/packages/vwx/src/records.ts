@@ -16,6 +16,8 @@
 // records, its children, then a type-0 terminator for containers.
 
 import { concat, setU16, setU32, setU64, u16, u32, u64 } from "./bytes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { Splice } from "./splice.ts";
 import { Chunked } from "./chunked.ts";
 
@@ -79,7 +81,12 @@ function swapGuidGroups(src: Uint8Array): Uint8Array {
 /** Each byte as two lower-case hex digits. */
 const HEX = Array.from({ length: 256 }, (_, i) => i.toString(16).padStart(2, "0"));
 
-function uuidString(u: Uint8Array): string {
+export function uuidString(u: Uint8Array): string {
+  const out = wasm.call(1250, [u]);
+  return out === NO_WASM ? uuidStringTs(u) : (out as string);
+}
+
+export function uuidStringTs(u: Uint8Array): string {
   const h = HEX;
   return h[u[0]] + h[u[1]] + h[u[2]] + h[u[3]] + "-" + h[u[4]] + h[u[5]] + "-" + h[u[6]] + h[u[7]] + "-" + h[u[8]] + h[u[9]] + "-" + h[u[10]] + h[u[11]] + h[u[12]] + h[u[13]] + h[u[14]] + h[u[15]];
 }

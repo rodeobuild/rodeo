@@ -125,6 +125,7 @@
 //!   1169 free
 //! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs
 //! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
+//! 1250: records.ts (uuidString), see records_guid.rs
 //! 1240 to 1246: attrs.ts (drawsPen, fillPatternBits, mixByBits, shownFillColor, solidFillPatch, byClassGroups, byClassGroup), see attrs_fields.rs
 //! 1230 to 1236: space.ts (cleanRing, signedArea, perimeterOf, centroidOf, insideRing, roomSides, figuresOf), see space_rings.rs
 //! 1210 to 1216: sun.ts (sunPlace, equationOfTime, sunriseSunset, dayOfYear, readHeliodonSun, heliodonFields, heliodonLight), see sun.rs
@@ -249,6 +250,7 @@ pub mod sun;
 pub mod splice;
 pub mod space_rings;
 pub mod attrs_fields;
+pub mod records_guid;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -561,6 +563,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1220..=1227 => return splice::call(op, &input),
         1230..=1236 => return space_rings::call(op, &input),
         1240..=1246 => return attrs_fields::call(op, &input),
+        1250 => return records_guid::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
