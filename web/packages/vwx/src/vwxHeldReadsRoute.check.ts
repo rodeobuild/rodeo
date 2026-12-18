@@ -15,7 +15,7 @@ import { differ } from "@rodeo.build/format";
 import { openVwx } from "./index.ts";
 import { Session } from "./edit.ts";
 import { blankTemplate } from "./blank.ts";
-import { Model } from "./model.ts";
+import { Model, contentsOfFlat } from "./model.ts";
 import { isTextureDict, readTextureParts } from "./texmap.ts";
 import { registerPluginLight } from "./lightingDevice.ts";
 import { wasm } from "./wasm.ts";
@@ -29,6 +29,7 @@ const SYMBOL_DEFS = 1127;
 const LIGHTS3D = 1128;
 const WORKSHEET_ROWS = 1129;
 const WORKSHEET_CONTENTS = 1130;
+const WORKSHEET_CONTENTS_FLAT = 1132;
 const CAMERA_RECS = 1131;
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
@@ -88,6 +89,10 @@ function compare(m: any, name: string, texIndexes: number[]): void {
   const placedRows = sheets.map((i) => m.heldFirst(WORKSHEET_ROWS, (id: number) => [id, i, m.meta.units, m.worksheets.get(i)?.index ?? -1]));
   const routedContents = sheets.map((i) => m.heldFirst(WORKSHEET_CONTENTS, (id: number) => [id, i, m.meta.units, -1]));
   const placedContents = sheets.map((i) => m.heldFirst(WORKSHEET_CONTENTS, (id: number) => [id, i, m.meta.units, m.worksheets.get(i)?.index ?? -1]));
+  // op 1132 (the flat answer, routed past model.ts's gate) on every sheet whatever the gate says, and the routed read
+  const flatContents = sheets.map((i) => contentsOfFlat(m.heldFirst(WORKSHEET_CONTENTS_FLAT, (id: number) => [id, i, m.meta.units, -1])));
+  const placedFlat = sheets.map((i) => contentsOfFlat(m.heldFirst(WORKSHEET_CONTENTS_FLAT, (id: number) => [id, i, m.meta.units, m.worksheets.get(i)?.index ?? -1])));
+  const routedRead = sheets.map((i) => m.worksheetContents(i));
   m.heldFirst = heldFirst;
   counts.worksheets += sheets.length - 1;
   const sortedOp = [...m.names.values()].every((s: any) => /^[\x20-\x7e]*$/.test(s)) ? SYMBOL_DEFS_ASCII : SYMBOL_DEFS;
@@ -132,6 +137,9 @@ function compare(m: any, name: string, texIndexes: number[]): void {
   report("worksheetRows (op 1129 at its index)", name, differ(placedRows, tsRows));
   report("worksheetContents", name, differ(routedContents, tsContents));
   report("worksheetContents at its index", name, differ(placedContents, tsContents));
+  report("worksheetContents flat (1132)", name, differ(flatContents, tsContents));
+  report("worksheetContents flat (1132) at its index", name, differ(placedFlat, tsContents));
+  report("worksheetContents routed", name, differ(routedRead, tsContents));
 }
 
 /** The texture indexes to ask about: the texture records' names, the parts of every texture dictionary, the classes' textures, and a stray index. */

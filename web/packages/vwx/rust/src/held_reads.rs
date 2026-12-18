@@ -20,6 +20,8 @@
 //!  1130 worksheetContents(id, nameIndex, units, at) -> WorksheetContents (readWorksheetContents), or null. `at` is the
 //!                                  worksheet record's index in the records (Rec.index), used when that record is a
 //!                                  worksheet of that name; else (or -1) the worksheet is found by name over every record
+//!  1132 worksheetContentsFlat(id, nameIndex, units, at) -> 1130's answer flat (worksheet.rs's read_worksheet_contents_flat),
+//!                                  decoded by model.ts's contentsOfFlat into the same WorksheetContents
 //!  1131 cameraRecs(id)          -> Uint32Array: the indexes, in record order, of the plug-in objects whose plug-in is
 //!                                  CAMERA_PLUGIN (model.ts's cameras walk: pluginName through the Doc's record formats)
 
@@ -33,7 +35,7 @@ use crate::dview;
 use crate::held_lights;
 use crate::model_doc::{with_doc, Doc};
 use crate::model_index::{rec_in, symbol_drawables, worksheet_of_name};
-use crate::worksheet::{read_worksheet, read_worksheet_contents, WORKSHEET};
+use crate::worksheet::{read_worksheet, read_worksheet_contents, read_worksheet_contents_flat, WORKSHEET};
 use crate::model_layers::{fits, layer_kind_at};
 use crate::model_plan::union_shape_box;
 use crate::model_resources_list::collate;
@@ -85,11 +87,11 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             with_doc(id, |doc| lights3d(doc, &names))
         }
         1131 => with_doc(id, camera_recs),
-        1129 | 1130 => {
+        1129 | 1130 | 1132 => {
             let name = input.at(1).as_f64().ok_or("the worksheet's name index is not a number")?;
             let units = input.at(2).as_str().unwrap_or("").to_string();
             let at = input.at(3).as_f64().unwrap_or(-1.0);
-            with_doc(id, |doc| worksheet_read(doc, op == 1129, name, &units, at))
+            with_doc(id, |doc| worksheet_read(doc, op, name, &units, at))
         }
         _ => Err(format!("no operation {op}")),
     }
@@ -109,9 +111,9 @@ fn camera_recs(doc: &Doc<'_, '_>) -> R<Value> {
     Ok(Value::U32s(out))
 }
 
-/// worksheetRows (rows) or worksheetContents of the worksheet named by name index `name` (model.ts's worksheets map: the
+/// worksheetRows (op 1129), worksheetContents (1130) or its flat answer (1132) of the worksheet named by name index `name` (model.ts's worksheets map: the
 /// last worksheet record under a name), read from the held records with the drawing's name table.
-fn worksheet_read(doc: &Doc<'_, '_>, rows: bool, name: f64, units: &str, at: f64) -> R<Value> {
+fn worksheet_read(doc: &Doc<'_, '_>, op: u32, name: f64, units: &str, at: f64) -> R<Value> {
     if !(name >= 0.0 && name <= u32::MAX as f64 && name.fract() == 0.0) {
         return Ok(Value::Null);
     }
@@ -133,8 +135,11 @@ fn worksheet_read(doc: &Doc<'_, '_>, rows: bool, name: f64, units: &str, at: f64
     });
     let names = &names;
     let rec = rec_in(t, sheet);
-    if !rows {
+    if op == 1130 {
         return Ok(read_worksheet_contents(&rec, names, units)?.unwrap_or(Value::Null));
+    }
+    if op == 1132 {
+        return read_worksheet_contents_flat(&rec, names, units);
     }
     let Some(grid) = read_worksheet(&rec, names, units)? else {
         return Ok(Value::Null);

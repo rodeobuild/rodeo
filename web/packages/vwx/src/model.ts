@@ -104,6 +104,7 @@ import {
   type WorksheetGrid,
   readWorksheet,
   readWorksheetContents,
+  sheetEntriesFilled,
   readWorksheetImage,
   DATABASE_BLOCK,
 } from "./worksheet.ts";
@@ -145,6 +146,7 @@ import type {
   Visibility,
   VwxDocument,
   WorksheetContents,
+  SheetCell,
   RecordField,
   StoryInfo,
   TexturePart,
@@ -756,10 +758,19 @@ const SYMBOL_DEFS_OP = 1127;
 /** held_reads.rs: lights3d (1128), the plain lights of a drawing with no plug-in light or lighting device holding one. */
 const LIGHTS3D_OP = 1128;
 /**
- * held_reads.rs: worksheetRows (1129) of a worksheet, read from the held records. (Its worksheetContents, 1130, is checked
- * and not routed: the answer's object per cell costs more to cross than readWorksheetContents takes here.)
+ * held_reads.rs: worksheetRows (1129) of a worksheet, read from the held records. (Its worksheetContents as objects, 1130,
+ * is checked and not routed: an object a cell costs more to cross than readWorksheetContents takes here. The flat answer,
+ * 1132, is routed: WORKSHEET_CONTENTS_FLAT_OP.)
  */
 const WORKSHEET_ROWS_OP = 1129;
+/**
+ * The filled table entries (worksheet.ts's sheetEntriesFilled) from which worksheetContents is read in the module (op
+ * 1132). Dense made-up sheets of 4 columns, fresh Node processes, blocks of 300 calls, TypeScript / module µs: 4 rows
+ * 5.2 / 6.4, 8 rows 9.3 / 9.5, 12 rows (65 entries) 14.0 / 12.8, 16 rows 19.8 / 16.3, 24 rows 28.5 / 23.5; the Ladybug
+ * sample's sheets: 29 entries 6.2 / 11.4 (left here), 76 cells of 174 slots 20.7 / 16.5, 86 of 195 25.9 / 20.5, 190 of
+ * 672 62.9 / 34.7 (2026-12-18).
+ */
+const WORKSHEET_CONTENTS_MIN_ENTRIES = 64;
 /** held_reads.rs: the camera records' indexes (1131), for cameras' walk. */
 const CAMERA_RECS_OP = 1131;
 /**
@@ -795,6 +806,35 @@ interface WalkQueued {
   box: { min: number[]; max: number[] };
   area: number;
 }
+
+/**
+ * held_reads.rs's op 1132: worksheetContents (op 1130's answer) flat, decoded by contentsOfFlat: one object a cell cost
+ * more to cross than readWorksheetContents takes.
+ */
+export const WORKSHEET_CONTENTS_FLAT_OP = 1132;
+
+/** Op 1132's answer as readWorksheetContents gives it (worksheet.rs's read_worksheet_contents_flat has its layout). */
+export function contentsOfFlat(answer: unknown): WorksheetContents | null {
+  if (!Array.isArray(answer)) return null;
+  const [n, text] = answer as [Float64Array, string];
+  let p = n[3]!;
+  const name = text.slice(0, p);
+  const rows = n[4]!;
+  const database: boolean[] = [];
+  for (let r = 0; r < rows; r++) database.push(n[5 + r] === 1);
+  let k = 5 + rows;
+  const count = n[k++]!;
+  const cells: SheetCell[] = [];
+  for (let i = 0; i < count; i++, k += 6) {
+    const len = n[k + 5]!;
+    cells.push({ row: n[k]!, col: n[k + 1]!, kind: SHEET_KINDS[n[k + 2]!]!, display: text.slice(p, p + len), value: n[k + 3] ? n[k + 4]! : null });
+    p += len;
+  }
+  return { index: n[0]!, name, cols: n[1]!, rows: n[2]!, database, cells };
+}
+
+/** SheetCell's kinds by op 1132's kind number */
+const SHEET_KINDS = ["text", "number", "formula"] as const;
 
 /** model3d_walk.rs's op 941: the design layers' 3D walked in the module, kept by object (model3dInModule) */
 const BUILD_KEPT_OP = 941;
@@ -1794,7 +1834,7 @@ export class Model implements VwxDocument {
    * 7.8 ms, which the editor's warm-up pays in an idle moment.
    */
   /**
-   * A worksheet read (held_reads.rs's 1129) on the module's copy, when it is built from the records as they are now
+   * A worksheet read (held_reads.rs's 1129 or 1132) on the module's copy, when it is built from the records as they are now
    * (no edit since its last build); null to read it here. The record's index goes too, where it is the record's place in
    * the list (the module checks the record there is that worksheet, else finds it by name).
    */
@@ -2587,7 +2627,13 @@ export class Model implements VwxDocument {
 
   worksheetContents(index: number): WorksheetContents | null {
     const rec = this.worksheets.get(index);
-    return rec ? readWorksheetContents(rec, this.names, this.meta.units) : null;
+    if (!rec) return null;
+    // on the module's copy when it is in step and the sheet is big enough to repay the call (op 1132's flat answer)
+    if (this.mirror?.built && sheetEntriesFilled(rec.data) >= WORKSHEET_CONTENTS_MIN_ENTRIES) {
+      const held = this.heldInStep(WORKSHEET_CONTENTS_FLAT_OP, index, rec);
+      if (held !== null) return contentsOfFlat(held);
+    }
+    return readWorksheetContents(rec, this.names, this.meta.units);
   }
 
   /** The drawing's objects as database rows search them, read once per state of the drawing. */

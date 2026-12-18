@@ -149,6 +149,20 @@ export function itemAt(g: Grid, i: number): number | null {
   return off ? g.table - 8 + off : null;
 }
 
+/**
+ * How many of a worksheet record's table entries hold an item (its columns', rows' and cells' entries and the last), or
+ * 0 when it is not a worksheet table: model.ts's gate for reading its contents in the module (a u32 an entry, about a
+ * microsecond for 200 entries).
+ */
+export function sheetEntriesFilled(d: Uint8Array): number {
+  const g = gridAt(d, SHEET_COUNTS, SHEET_TABLE);
+  if (!g) return 0;
+  const n = g.cols + g.rows * (g.cols + 1) + 1;
+  let filled = 0;
+  for (let i = 0; i < n; i++) if (u32(d, g.table + 8 * i + 4)) filled++;
+  return filled;
+}
+
 export function rowAt(g: Grid, r: number): number | null {
   return itemAt(g, g.cols + r * (g.cols + 1));
 }

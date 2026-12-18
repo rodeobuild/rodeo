@@ -143,7 +143,13 @@ pub fn grid_at(d: &[u8], counts: u64, table: u64) -> Option<Grid<'_>> {
 
 /// itemAt: the byte offset of entry i's item, or None when the entry is empty.
 pub fn item_at(g: &Grid, i: u64) -> Result<Option<u64>, String> {
-    let off = rd32(g.d, g.table + 8 * i + 4)? as u64;
+    // (read in place when it is in the record, as grid_at made sure every entry is; rd32 for its error otherwise)
+    let at = g.table + 8 * i + 4;
+    let k = ix(at);
+    let off = match g.d.get(k..k.wrapping_add(4)) {
+        Some(b) if k.checked_add(4).is_some() => u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as u64,
+        _ => rd32(g.d, at)? as u64,
+    };
     Ok(if off == 0 { None } else { Some(g.table - 8 + off) })
 }
 
@@ -290,9 +296,27 @@ fn plain(v: f64, places: u32) -> String {
 /// formatNumber: a cached number as its cell's number format shows it, in the document's units. `accuracy` is decimal
 /// places, or for fractions the power of two of the denominator.
 pub fn format_number(v: f64, format: u32, accuracy: u32, units: &str) -> String {
-    let u = units.to_lowercase();
-    let feet = u.contains("feet") || u.contains("foot");
-    let imperial = feet || u.contains("inch");
+    format_number_in(v, format, accuracy, UnitsKind::of(units))
+}
+
+/// What formatNumber reads of the drawing's units: whether they are feet, and whether imperial (feet or inches).
+#[derive(Clone, Copy)]
+pub struct UnitsKind {
+    feet: bool,
+    imperial: bool,
+}
+
+impl UnitsKind {
+    pub fn of(units: &str) -> UnitsKind {
+        let u = units.to_lowercase();
+        let feet = u.contains("feet") || u.contains("foot");
+        UnitsKind { feet, imperial: feet || u.contains("inch") }
+    }
+}
+
+/// format_number with the units read once (UnitsKind::of), for a sheet's every number.
+pub fn format_number_in(v: f64, format: u32, accuracy: u32, k: UnitsKind) -> String {
+    let (feet, imperial) = (k.feet, k.imperial);
     let places = accuracy.min(10);
     let denom = (1u64 << accuracy.min(8)) as f64;
     match format {
@@ -610,23 +634,116 @@ pub fn read_worksheet(rec: &RecIn, names: &Value, units: &str) -> Result<Option<
 
 /// readWorksheetContents: a worksheet's cells as stored, with each plain row's text, numbers and formula results.
 pub fn read_worksheet_contents(rec: &RecIn, names: &Value, units: &str) -> Result<Option<Value>, String> {
+    let mut cells = Vec::new();
+    let Some(sheet) = contents_walk(rec, units, |row, col, kind, shown, value| {
+        let display = match shown {
+            Shown::Utf16(b) => decode_text(b),
+            Shown::Text(t) => t,
+        };
+        cells.push(
+            Obj::new()
+                .set("row", row as f64)
+                .set("col", col as f64)
+                .set("kind", KIND_NAMES[kind as usize])
+                .set("display", display.as_str())
+                .set("value", value.map_or(Value::Null, Value::Num))
+                .into(),
+        );
+    })?
+    else {
+        return Ok(None);
+    };
+    Ok(Some(
+        Obj::new()
+            .set("index", sheet.index as f64)
+            .set("name", name_of(names, rec.name_index()?))
+            .set("cols", sheet.cols as f64)
+            .set("rows", sheet.rows as f64)
+            .set("database", Value::Arr(sheet.database.iter().map(|&b| Value::Bool(b)).collect()))
+            .set("cells", Value::Arr(cells))
+            .into(),
+    ))
+}
+
+/// readWorksheetContents flat, for held_reads.rs's op 1132 (one object a cell, or a typed array a field, cost more to
+/// cross than the TypeScript takes to read them): [numbers, text], the numbers [index, cols, rows, the name's length,
+/// the row count, a 1 or 0 a row for database rows, the cell count, then a cell's row, col, kind (0 text, 1 number,
+/// 2 formula), 1 when it has a value, its value (else 0) and its display's length], every length in UTF-16 units, and
+/// the text the name and then every cell's display joined; null when it is not a readable worksheet. A text cell is
+/// decoded straight into the joined text (no String a cell: their allocations were most of the module's time).
+pub fn read_worksheet_contents_flat(rec: &RecIn, names: &Value, units: &str) -> Result<Value, String> {
+    let mut text = match name_of(names, rec.name_index()?) {
+        Value::Str(n) => n,
+        _ => String::new(),
+    };
+    let name_len = js::utf16_len(&text);
+    let mut cells: Vec<f64> = Vec::new();
+    let mut count = 0usize;
+    let Some(sheet) = contents_walk(rec, units, |row, col, kind, shown, value| {
+        let len = match shown {
+            Shown::Utf16(b) => {
+                // as js::decode_utf16_keep_bom decodes it (each unpaired surrogate U+FFFD, one unit as it was):
+                // the text's length in units is its bytes' half
+                text.extend(char::decode_utf16(b.chunks_exact(2).map(|u| u16::from_le_bytes([u[0], u[1]]))).map(|c| c.unwrap_or('\u{fffd}')));
+                b.len() / 2
+            }
+            Shown::Text(t) => {
+                text.push_str(&t);
+                js::utf16_len(&t)
+            }
+        };
+        cells.extend_from_slice(&[row as f64, col as f64, kind as f64, value.is_some() as u8 as f64, value.unwrap_or(0.0), len as f64]);
+        count += 1;
+    })?
+    else {
+        return Ok(Value::Null);
+    };
+    let mut nums = Vec::with_capacity(6 + sheet.database.len() + cells.len());
+    nums.extend_from_slice(&[sheet.index as f64, sheet.cols as f64, sheet.rows as f64, name_len as f64, sheet.database.len() as f64]);
+    nums.extend(sheet.database.iter().map(|&b| b as u8 as f64));
+    nums.push(count as f64);
+    nums.extend_from_slice(&cells);
+    Ok(Value::Arr(vec![Value::F64s(nums), Value::Str(text)]))
+}
+
+/// SheetCell's kinds, by the flat answer's kind number
+const KIND_NAMES: [&str; 3] = ["text", "number", "formula"];
+
+/// What a cell shows, as contents_walk finds it: a text cell's UTF-16 (never empty), or a number's text.
+enum Shown<'d> {
+    Utf16(&'d [u8]),
+    Text(String),
+}
+
+/// What readWorksheetContents reads besides its cells.
+struct Sheet {
+    index: u16,
+    cols: u64,
+    rows: u64,
+    database: Vec<bool>,
+}
+
+/// readWorksheetContents' reading, for its two answers: each cell it keeps, in its order, to `cell` (row, col, kind 0
+/// text 1 number 2 formula, what it shows, its value), and then the rest; None when it is not a readable worksheet.
+fn contents_walk<'d>(rec: &RecIn<'d>, units: &str, mut cell: impl FnMut(u64, u64, u8, Shown<'d>, Option<f64>)) -> Result<Option<Sheet>, String> {
     if rec.ty != WORKSHEET {
         return Ok(None);
     }
-    let d = rec.data;
+    let d: &'d [u8] = rec.data;
     let g = match grid_at(d, SHEET_COUNTS, SHEET_TABLE) {
         Some(g) => g,
         None => return Ok(None),
     };
-    let mut database: Vec<Value> = Vec::new();
-    let mut cells: Vec<Value> = Vec::new();
+    let mut database = Vec::new();
+    // (the units read once, not for every number: a lowercase copy and three searches a cell)
+    let kind_of_units = UnitsKind::of(units);
     for r in 0..g.rows {
         let head = row_at(&g, r)?;
         let db = match head {
             Some(h) => rd16(d, h)? == ROW_DATABASE,
             None => false,
         };
-        database.push(Value::Bool(db));
+        database.push(db);
         for c in 0..g.cols {
             let p = match cell_at(&g, r, c)? {
                 Some(p) => p,
@@ -636,43 +753,66 @@ pub fn read_worksheet_contents(rec: &RecIn, names: &Value, units: &str) -> Resul
             if kind != KIND_TEXT && kind != KIND_NUMBER && kind != KIND_FORMULA {
                 continue;
             }
-            let value = sheet_value(d, p)?;
-            let f = format_at(d, p)?;
-            let (display, numeric) = match &value {
-                Val::Num(v) => (number_text(*v, &f, units), Some(*v)),
-                Val::Text(t) => (t.clone(), None),
-            };
-            if kind == KIND_TEXT && display.is_empty() {
-                continue;
-            }
-            let kind_name = if kind == KIND_TEXT {
-                "text"
-            } else if kind == KIND_NUMBER {
-                "number"
+            let value = sheet_value_raw(d, p)?;
+            // the format's number and accuracy: format_at's other fields are not read here, and its reads all lie
+            // within 0x1e bytes of the cell (format_at, for its error, when they do not)
+            let (number, accuracy) = if p.checked_add(0x1e).is_some_and(|e| e <= d.len() as u64) {
+                (d[ix(p + 0x0a)], d[ix(p + 0x0b)])
             } else {
-                "formula"
+                let f = format_at(d, p)?;
+                (f.number, f.accuracy)
             };
-            cells.push(
-                Obj::new()
-                    .set("row", r as f64)
-                    .set("col", c as f64)
-                    .set("kind", kind_name)
-                    .set("display", display.as_str())
-                    .set("value", numeric.map_or(Value::Null, Value::Num))
-                    .into(),
-            );
+            let (shown, numeric) = match value {
+                Raw::Num(v) => (Shown::Text(format_number_in(v, number as u32, accuracy as u32, kind_of_units)), Some(v)),
+                Raw::Utf16(b) => (Shown::Utf16(b), None),
+                Raw::Empty => {
+                    // an empty text: a text cell is left out, a number or formula cell shows ""
+                    if kind == KIND_TEXT {
+                        continue;
+                    }
+                    (Shown::Text(String::new()), None)
+                }
+            };
+            let kind = if kind == KIND_TEXT {
+                0
+            } else if kind == KIND_NUMBER {
+                1
+            } else {
+                2
+            };
+            cell(r, c, kind, shown, numeric);
         }
     }
-    Ok(Some(
-        Obj::new()
-            .set("index", rd16(d, 0x1a)? as f64)
-            .set("name", name_of(names, rec.name_index()?))
-            .set("cols", g.cols as f64)
-            .set("rows", g.rows as f64)
-            .set("database", Value::Arr(database))
-            .set("cells", Value::Arr(cells))
-            .into(),
-    ))
+    Ok(Some(Sheet { index: rd16(d, 0x1a)?, cols: g.cols, rows: g.rows, database }))
+}
+
+/// sheet_value's value without decoding a text: a number, a text's UTF-16 bytes (some), or an empty text.
+enum Raw<'d> {
+    Num(f64),
+    Utf16(&'d [u8]),
+    Empty,
+}
+
+/// sheet_value, a text left as its bytes (Raw).
+fn sheet_value_raw(d: &[u8], p: u64) -> Result<Raw<'_>, String> {
+    let kind = rd8(d, p + FORMAT_SIZE).unwrap_or(255);
+    let len = rd32(d, p + FORMAT_SIZE + 2)? as u64;
+    let result = p + FORMAT_SIZE + 6;
+    if kind == KIND_TEXT as u8 {
+        let at = result + RESULT_SIZE as u64;
+        return Ok(if len != 0 && at + 2 * len <= d.len() as u64 { Raw::Utf16(&d[ix(at)..ix(at + 2 * len)]) } else { Raw::Empty });
+    }
+    if kind != KIND_FORMULA && kind != KIND_NUMBER {
+        return Ok(Raw::Empty);
+    }
+    match rd8(d, result) {
+        Some(RESULT_INT) => Ok(Raw::Num(rdi32(d, result + 2)? as f64)),
+        Some(RESULT_REAL) => {
+            let v = rdf64(d, result + 2)?;
+            Ok(if v.is_finite() { Raw::Num(v) } else { Raw::Empty })
+        }
+        _ => Ok(Raw::Empty),
+    }
 }
 
 // ---- writing cells --------------------------------------------------------------------------------------------------
