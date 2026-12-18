@@ -23,6 +23,7 @@ pub mod mapping;
 pub mod pages;
 pub mod prism;
 pub mod properties;
+pub mod small;
 pub mod settings;
 pub mod subd;
 pub mod walk;
@@ -155,6 +156,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             };
             Ok(Value::Str(fields::format_date(&c, input.at(1).as_str().unwrap_or(""))))
         }
+        62..=65 => small::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
