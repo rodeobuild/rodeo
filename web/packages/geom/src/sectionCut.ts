@@ -11,6 +11,8 @@
 
 import earcut from "earcut";
 import type { BBox, Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** One piece of an object's 3D faces, as Mesh3D has them. */
 export interface CutMesh {
@@ -253,7 +255,7 @@ export interface SectionFrame {
  * The section a plane makes of the meshes, in the view's own across and up. `options.hidden` also
  * gives each piece the edges beyond the plane that something nearer hides (SectionPiece.hidden).
  */
-export function sectionView(meshes: readonly CutMesh[], frame: SectionFrame, options: { hidden?: boolean } = {}): SectionDrawing {
+export function sectionViewTs(meshes: readonly CutMesh[], frame: SectionFrame, options: { hidden?: boolean } = {}): SectionDrawing {
   const { x0, y0, x1, y1 } = frame.across;
   const far = Math.max(0, frame.depth);
   const [ox, oy, oz] = frame.origin;
@@ -727,7 +729,7 @@ export function sectionView(meshes: readonly CutMesh[], frame: SectionFrame, opt
 }
 
 /** How far from `from` along `dir` (a unit vector) the nearest of the meshes' faces lies, or null when it meets none. */
-export function nearestHit(meshes: readonly CutMesh[], from: readonly [number, number, number], dir: readonly [number, number, number]): number | null {
+export function nearestHitTs(meshes: readonly CutMesh[], from: readonly [number, number, number], dir: readonly [number, number, number]): number | null {
   let best = Infinity;
   const [ox, oy, oz] = from;
   const [dx, dy, dz] = dir;
@@ -760,4 +762,34 @@ export function nearestHit(meshes: readonly CutMesh[], from: readonly [number, n
     }
   }
   return Number.isFinite(best) ? best : null;
+}
+
+/** The frame's numbers as the module takes them: origin, right, up and toward (3 each), depth, then the across box's x0, y0, x1, y1. */
+function frameNums(f: SectionFrame): number[] {
+  return [...f.origin, ...f.right, ...f.up, ...f.toward, f.depth, f.across.x0, f.across.y0, f.across.x1, f.across.y1];
+}
+
+/** The meshes as the module takes them: each one's id, triangles, edges and colour. */
+function meshArgs(meshes: readonly CutMesh[]): unknown[] {
+  return meshes.map((m) => [m.id, m.triangles, m.edges, m.color]);
+}
+
+/**
+ * The section a plane makes of the meshes, in the view's own across and up (sectionViewTs's body, in geom.wasm when the
+ * module is in use; sectionViewTs otherwise). The result is the same to the bit.
+ */
+export function sectionView(meshes: readonly CutMesh[], frame: SectionFrame, options: { hidden?: boolean } = {}): SectionDrawing {
+  const out = wasm.call(1, [meshArgs(meshes), frameNums(frame), options.hidden === true]);
+  if (out !== NO_WASM) {
+    const r = out as { pieces: SectionPiece[]; box: BBox | null };
+    return { pieces: r.pieces, box: r.box, frame };
+  }
+  return sectionViewTs(meshes, frame, options);
+}
+
+/** How far from `from` along `dir` the nearest of the meshes' faces lies, or null (nearestHitTs's body, in geom.wasm when in use). */
+export function nearestHit(meshes: readonly CutMesh[], from: readonly [number, number, number], dir: readonly [number, number, number]): number | null {
+  const out = wasm.call(2, [meshArgs(meshes), [...from], [...dir]]);
+  if (out === null || typeof out === "number") return out;
+  return nearestHitTs(meshes, from, dir);
 }
