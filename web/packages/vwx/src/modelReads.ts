@@ -10,6 +10,8 @@ import type { Pt, Shape } from "./types.ts";
 export const HEIGHTS_OP = 1180;
 /** model_reads.rs: symbolPlan(index) of a definition's record, {tris} or {hull} or null. */
 export const SYMBOL_PLAN_OP = 1181;
+/** model3dTree whole: [id, max, steps, answers?] -> ModelTree, or { a, q } while bodies wait (as op 1180) */
+export const TREE_OP = 1182;
 
 /** heightsOf's answer from op 1180's. */
 export function heightsOfAnswer(a: unknown): { min: number; max: number } | null {

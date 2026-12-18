@@ -78,7 +78,7 @@ import { readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
 import { meshPlanLines } from "./meshPlanLines.ts";
 import { csgLimit } from "./csg.ts";
-import { HEIGHTS_OP, SYMBOL_PLAN_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
+import { HEIGHTS_OP, SYMBOL_PLAN_OP, TREE_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
@@ -1861,19 +1861,26 @@ export class Model implements VwxDocument {
   private heldOfRec(op: number, rec: Rec): unknown {
     const held = this.mirror;
     if (!held || !held.built || this.builtFrom !== this.dataList || this.recList.get(rec.index) !== rec) return undefined;
-    // four numbers, sent packed (the answers, when there are any, go in a second call)
-    let out = held.read(op, [held.id, rec.index, csgLimit(), currentTurnSteps()]);
+    return this.heldAnswered(op, [held.id, rec.index, csgLimit(), currentTurnSteps()]);
+  }
+
+  /**
+   * A read of the held copy that walks the 3D model (model_reads.rs's ops), `lead` its numbers, sent packed: its answer, or
+   * undefined when the module hands it back. The bodies the walk met without Parasolid faces come back with it; those
+   * decoded here go back with their answers (one more call), the rest are queued for the decoder, as the walk here does.
+   */
+  private heldAnswered(op: number, lead: number[]): unknown {
+    const held = this.mirror!;
+    let out = held.read(op, lead);
     if (out === NO_WASM) return undefined;
     if (!isWaiting(out)) return out;
-    // the bodies the walk met without Parasolid faces: those decoded here go back with their answers (one more call), the
-    // rest are queued for the decoder, as the walk here does
     const known: { i: number; f: Float64Array | null }[] = [];
     for (const q of out.q) {
       const f = xtFaces(this.recAt(q.index)!.data);
       if (f !== undefined) known.push({ i: q.index, f });
     }
     if (known.length) {
-      out = held.read(op, [held.id, rec.index, csgLimit(), currentTurnSteps(), known]);
+      out = held.read(op, [...lead, known]);
       if (out === NO_WASM) return undefined;
       if (!isWaiting(out)) return out;
     }
@@ -3572,6 +3579,12 @@ export class Model implements VwxDocument {
   }
 
   model3dTree(): ModelTree {
+    // whole in the module (model_reads.rs's op 1182, the walk's memo shared with the 3D build's) on the held copy
+    const held = this.mirror;
+    if (held && held.built && this.builtFrom === this.dataList) {
+      const tree = this.heldAnswered(TREE_OP, [held.id, csgLimit(), currentTurnSteps()]);
+      if (tree !== undefined) return tree as ModelTree;
+    }
     return buildModelTree(this);
   }
 

@@ -541,7 +541,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1116 => return pdf_write::gather::layers_page_op(&input),
         1117 => return dxf_held::export_queued_op(&input),
         1124..=1132 => return held_reads::call(op, &input),
-        1180 | 1181 => return model_reads::call(op, &input),
+        1180..=1182 => return model_reads::call(op, &input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),
         _ => return Err(format!("no operation {op}")),
