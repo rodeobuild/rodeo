@@ -17,7 +17,9 @@
 //
 // The object's own origin is its placement: the solid is in the object's frame, x along the run.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { RecordField } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 export interface SimpleStairParams {
   /** the flight's width (Width), mm */
@@ -39,6 +41,11 @@ export const SIMPLE_STAIR = "Simple Stair";
 
 /** Reads a Simple Stair's parameters from its record's fields; null when one is missing or not a number. */
 export function simpleStairParams(fields: readonly RecordField[]): SimpleStairParams | null {
+  const out = wasm.call(1401, [fields]);
+  return out === NO_WASM ? simpleStairParamsTs(fields) : (out as SimpleStairParams | null);
+}
+
+export function simpleStairParamsTs(fields: readonly RecordField[]): SimpleStairParams | null {
   const get = (name: string): number | string | boolean | undefined => fields.find((f) => f.name === name)?.value;
   const num = (name: string): number | null => {
     const v = get(name);
@@ -63,6 +70,11 @@ export function simpleStairParams(fields: readonly RecordField[]): SimpleStairPa
  * draw, or for sizes that do not make a flight.
  */
 export function simpleStairSolid(p: SimpleStairParams): Float32Array | null {
+  const out = wasm.call(1402, [p]);
+  return out === NO_WASM ? simpleStairSolidTs(p) : (out as Float32Array | null);
+}
+
+export function simpleStairSolidTs(p: SimpleStairParams): Float32Array | null {
   if (p.config !== "Straight" || p.width <= 0 || p.tread <= 0 || p.floorHeight <= 0 || p.risers < 2) return null;
   const rise = p.floorHeight / p.risers;
   const steps = p.risers - 1;

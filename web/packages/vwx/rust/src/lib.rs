@@ -135,6 +135,7 @@
 //! 1380 and 1381: spaceVolume.ts (prismFaces, volumeSpan), see space_volume.rs
 //! 1385 and 1386: wallLayers.ts (paler, plainWallTemplate), see wall_layers.rs
 //! 1400: dashes.ts (paperDashes), see dashes.rs
+//! 1401 and 1402: simpleStair.ts (simpleStairParams, simpleStairSolid), see simple_stair.rs
 //! 1340, 1342, 1343: builtins.ts (symbolLibraryTemplate, worksheetImageTemplate, recordFormatTemplate), see builtins_templates.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
@@ -228,6 +229,7 @@ pub mod readers;
 pub mod style_records;
 pub mod texture_shaders;
 pub mod vwx_dimension;
+pub mod simple_stair;
 pub mod stories;
 pub mod shape;
 pub mod model3d_body;
@@ -605,6 +607,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1380 | 1381 => return space_volume::call(op, &input),
         1385 | 1386 => return wall_layers::call(op, &input),
         1400 => return dashes::call(op, &input),
+        1401 | 1402 => return simple_stair::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
