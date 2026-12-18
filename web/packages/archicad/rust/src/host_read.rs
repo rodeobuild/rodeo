@@ -373,7 +373,7 @@ pub(crate) fn object_pick(o: &Tree, table: &PartTable) -> Tree {
         .set("pos", coords(o.get("position"), &["x", "y", "z"]))
         .set("angle", o.get("angle").clone())
         .set("lib", lib_t)
-        .set("params", params_pairs(table.params(o)))
+        .set("params", params_pairs(&table.params(o)))
         .into()
 }
 
@@ -395,7 +395,8 @@ fn params_pairs(params: &Tree) -> Tree {
 
 /// gdlRoute.ts's recordOf for one placed part: a door or window (`opening`) or an object or lamp.
 pub fn record_of(o: &Tree, opening: bool, table: &PartTable) -> Tree {
-    let params = arr(table.params(o));
+    let params_v = table.params(o);
+    let params = arr(&params_v);
     let lib = table.lib_part(o);
     let (lib_part, lib_t) = if truthy(lib) {
         (
@@ -413,7 +414,7 @@ pub fn record_of(o: &Tree, opening: bool, table: &PartTable) -> Tree {
         .set("libPart", lib_part)
         .set("lib", lib_t)
         .set("gdlParams", Tree::Arr(gdl_params))
-        .set("params", params_pairs(table.params(o)))
+        .set("params", params_pairs(&table.params(o)))
         .set("mirrored", o.get("mirrored").clone());
     if opening {
         base = base

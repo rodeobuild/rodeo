@@ -79,21 +79,38 @@ fn string_of(v: &Value) -> R<String> {
     })
 }
 
-/// `o.params`: the TypeScript's `.find` needs a list.
-fn params_of<'a>(o: &'a Value, table: &'a PartTable) -> R<&'a [Value]> {
-    table.params(o).as_arr().ok_or_else(|| handover("parameters the object lacks"))
+/// `o.params.find(q => q.name.toLowerCase() === name.toLowerCase())?.value` (gridMarkerShapes' lookup). `hit` is given each
+/// parameter's name (None for a name of another type, which the lookup throws on; exact lookups skip it).
+/// A compact list is searched by its names: only the hit's Value is built, not the list's.
+fn value_of_first<'a>(o: &'a Value, table: &'a PartTable, hit: impl Fn(Option<&str>) -> R<bool>) -> R<std::borrow::Cow<'a, Value>> {
+    if let Some(list) = table.param_list(o) {
+        for i in 0..list.len() {
+            if hit(Some(list.name(i)))? {
+                return Ok(std::borrow::Cow::Owned(list.value(i)));
+            }
+        }
+        return Ok(std::borrow::Cow::Borrowed(&UNDEFINED));
+    }
+    match table.params(o) {
+        std::borrow::Cow::Borrowed(b) => {
+            let items = b.as_arr().ok_or_else(|| handover("parameters the object lacks"))?;
+            for q in items {
+                if hit(q.get("name").as_str())? {
+                    return Ok(std::borrow::Cow::Borrowed(q.get("value")));
+                }
+            }
+            Ok(std::borrow::Cow::Borrowed(&UNDEFINED))
+        }
+        std::borrow::Cow::Owned(_) => Err(handover("parameters the object lacks")),
+    }
 }
 
-/// `o.params.find(q => q.name.toLowerCase() === name.toLowerCase())?.value` (gridMarkerShapes' lookup).
-fn param_ci<'a>(o: &'a Value, table: &'a PartTable, name: &str) -> R<&'a Value> {
+fn param_ci<'a>(o: &'a Value, table: &'a PartTable, name: &str) -> R<std::borrow::Cow<'a, Value>> {
     let want = crate::jsx::lower_str(&name);
-    for q in params_of(o, table)? {
-        let n = q.get("name").as_str().ok_or_else(|| handover("a parameter name of another type"))?;
-        if lower_eq(n, &want) {
-            return Ok(q.get("value"));
-        }
-    }
-    Ok(&UNDEFINED)
+    value_of_first(o, table, |n| match n {
+        Some(n) => Ok(lower_eq(n, &want)),
+        None => Err(handover("a parameter name of another type")),
+    })
 }
 
 /// `s.toLowerCase() === want` for a `want` already lowered: an ASCII name is folded in place (its lower case is its ASCII
@@ -107,22 +124,17 @@ fn lower_eq(s: &str, want: &str) -> bool {
 }
 
 /// `o.params.find(q => q.name === name)?.value` (sectionMarkShapes' lookup, which is exact).
-fn param_exact<'a>(o: &'a Value, table: &'a PartTable, name: &str) -> R<&'a Value> {
-    for q in params_of(o, table)? {
-        if q.get("name").as_str() == Some(name) {
-            return Ok(q.get("value"));
-        }
-    }
-    Ok(&UNDEFINED)
+fn param_exact<'a>(o: &'a Value, table: &'a PartTable, name: &str) -> R<std::borrow::Cow<'a, Value>> {
+    value_of_first(o, table, |n| Ok(n == Some(name)))
 }
 
 /// The number a marker parameter gives, or the default when it is missing or not a finite number, by the lookup `find`.
 fn num_ci(o: &Value, table: &PartTable, name: &str, or: f64) -> R<f64> {
-    Ok(finite_or(param_ci(o, table, name)?, or))
+    Ok(finite_or(&*param_ci(o, table, name)?, or))
 }
 
 fn num_exact(o: &Value, table: &PartTable, name: &str, or: f64) -> R<f64> {
-    Ok(finite_or(param_exact(o, table, name)?, or))
+    Ok(finite_or(&*param_exact(o, table, name)?, or))
 }
 
 /// A pen's attributes from the pen table, then `fillPattern: 0` (`{ ...penOf(pen), fillPattern: 0 }`).
@@ -183,10 +195,10 @@ pub fn grid_marker(o: &Value, table: &PartTable, scale: f64, pen: &dyn Fn(f64) -
     let end = P { x: start.x + dir.x * length, y: start.y + dir.y * length };
     let mut out = vec![shape_item(Obj::new().set("kind", "line").set("a", pt_value(start)).set("b", pt_value(end)), pen_plain(pen, num_ci(o, table, "AC_LinePen", 1.0)?)?)];
     let r = (num_ci(o, table, "AC_MarkerSize", 6.0)? * scale) / 2.0;
-    let label = string_of(param_ci(o, table, "AC_MarkerText_1")?)?;
+    let label = string_of(&*param_ci(o, table, "AC_MarkerText_1")?)?;
     let text = num_ci(o, table, "AC_TextSize_1", 2.5)? * scale;
     for (at, away, wanted) in [(start, -1.0, param_ci(o, table, "AC_MarkerStart")?), (end, 1.0, param_ci(o, table, "AC_MarkerEnd")?)] {
-        if matches!(wanted, Value::Bool(false)) || matches!(wanted, Value::Num(n) if *n == 0.0) {
+        if matches!(&*wanted, Value::Bool(false)) || matches!(&*wanted, Value::Num(n) if *n == 0.0) {
             continue;
         }
         let c = P { x: at.x + dir.x * r * away, y: at.y + dir.y * r * away };
@@ -208,7 +220,7 @@ pub fn section_marks(group: &[Value], table: &PartTable, scale: f64, pen: &dyn F
     let bubble = |o: &Value, c: P, out: &mut Vec<Value>| -> R<()> {
         let r = (num_exact(o, table, "AC_MarkerSize", 6.0)? * scale) / 2.0;
         out.push(shape_item(arc(c, r), pen_fill0(pen, num_exact(o, table, "AC_MarkerPen", 1.0)?)?));
-        let label = string_of(param_exact(o, table, "AC_MarkerText_1")?)?;
+        let label = string_of(&*param_exact(o, table, "AC_MarkerText_1")?)?;
         if !label.is_empty() {
             out.push(shape_item(text_shape(c, &label, num_exact(o, table, "AC_TextSize_1", 2.5)? * scale, 2.0, 3.0), pen(num_exact(o, table, "AC_TextPen_1", 1.0)?)?));
         }

@@ -861,16 +861,19 @@ pub fn placed_of_part(o: &Value, table: &PartTable) -> Placed {
         (None, None)
     };
     let pos = o.get("position");
-    let params = table
-        .params(o)
-        .as_arr()
-        .unwrap_or(&[])
-        .iter()
-        .map(|p| (p.get("name").as_str().unwrap_or("").to_string(), match p.get("value") {
-            Value::Num(x) if x.is_finite() => Some(*x),
-            _ => None,
-        }))
-        .collect();
+    let params = match table.param_list(o) {
+        Some(list) => (0..list.len()).map(|i| (list.name(i).to_string(), list.num(i).filter(|x| x.is_finite()))).collect(),
+        None => table
+            .params(o)
+            .as_arr()
+            .unwrap_or(&[])
+            .iter()
+            .map(|p| (p.get("name").as_str().unwrap_or("").to_string(), match p.get("value") {
+                Value::Num(x) if x.is_finite() => Some(*x),
+                _ => None,
+            }))
+            .collect(),
+    };
     Placed {
         owner,
         pos: Pos3 { x: pos.get("x").as_f64().unwrap_or(f64::NAN), y: pos.get("y").as_f64().unwrap_or(f64::NAN), z: pos.get("z").as_f64().unwrap_or(f64::NAN) },
