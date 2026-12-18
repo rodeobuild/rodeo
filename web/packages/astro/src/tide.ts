@@ -5,8 +5,12 @@
 // far from the equator. It is a teaching model, not a prediction for a port: real tides turn on the
 // shape of each sea, which only measured harmonic constants hold. Heights are metres above chart
 // datum; instants are ms since 1970 UTC.
+//
+// As in astro.ts, the functions the Rust (../rust, astro.wasm, ops 101 to 105) ports are wrappers over <name>Ts bodies.
 
-import { AU_KM, MOON_MEAN_KM, moonPosition, siderealTime, sunPosition, wrap180 } from "./astro.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { AU_KM, MOON_MEAN_KM, moonPositionTs, siderealTimeTs, sunPositionTs, wrap180Ts } from "./astro.ts";
+import { wasm } from "./wasm.ts";
 
 const RAD = Math.PI / 180;
 
@@ -26,6 +30,11 @@ export interface TideModel {
 
 /** A mean level that puts the lowest spring tides just above datum, for a model without one. */
 export function defaultMeanLevel(springRange: number): number {
+  const out = wasm.call(105, [springRange]);
+  return out !== NO_WASM ? (out as number) : defaultMeanLevelTs(springRange);
+}
+
+export function defaultMeanLevelTs(springRange: number): number {
   return Math.round(springRange * 0.62 * 100) / 100;
 }
 
@@ -36,11 +45,16 @@ const ELONGATION_RATE = 12.1907;
 
 /** The sea's height at an instant at a place (latitude north positive, longitude east positive). */
 export function tideHeight(ms: number, latitude: number, longitude: number, m: TideModel): number {
-  const moon = moonPosition(ms);
-  const sun = sunPosition(ms);
-  const lst = siderealTime(ms) + longitude;
-  const hm = wrap180(lst - moon.ra);
-  const hs = wrap180(lst - sun.ra);
+  const out = wasm.call(101, [ms, latitude, longitude, m.springRange, m.neapRange, m.lag, m.age, m.diurnal, m.meanLevel]);
+  return out !== NO_WASM ? (out as number) : tideHeightTs(ms, latitude, longitude, m);
+}
+
+export function tideHeightTs(ms: number, latitude: number, longitude: number, m: TideModel): number {
+  const moon = moonPositionTs(ms);
+  const sun = sunPositionTs(ms);
+  const lst = siderealTimeTs(ms) + longitude;
+  const hm = wrap180Ts(lst - moon.ra);
+  const hs = wrap180Ts(lst - sun.ra);
   const am = (m.springRange + m.neapRange) / 4;
   const as = (m.springRange - m.neapRange) / 4;
   // nearer bodies pull harder (as the cube of the distance); bodies far from the equator raise less of a twice-daily tide
@@ -66,9 +80,14 @@ export interface TideTurn {
 
 /** The high and low waters from `from` up to `to`, in order. */
 export function tideTurns(from: number, to: number, latitude: number, longitude: number, m: TideModel): TideTurn[] {
+  const out = wasm.call(102, [from, to, latitude, longitude, m.springRange, m.neapRange, m.lag, m.age, m.diurnal, m.meanLevel]);
+  return out !== NO_WASM ? (out as TideTurn[]) : tideTurnsTs(from, to, latitude, longitude, m);
+}
+
+export function tideTurnsTs(from: number, to: number, latitude: number, longitude: number, m: TideModel): TideTurn[] {
   const out: TideTurn[] = [];
   const step = 600_000;
-  const h = (ms: number): number => tideHeight(ms, latitude, longitude, m);
+  const h = (ms: number): number => tideHeightTs(ms, latitude, longitude, m);
   let a = h(from);
   let b = h(from + step);
   for (let t = from + step; t < to; t += step) {
@@ -104,6 +123,11 @@ export interface TideLevels {
 
 /** The standard levels a model's ranges give. */
 export function tideLevels(m: TideModel): TideLevels {
+  const out = wasm.call(103, [m.springRange, m.neapRange, m.meanLevel]);
+  return out !== NO_WASM ? (out as TideLevels) : tideLevelsTs(m);
+}
+
+export function tideLevelsTs(m: TideModel): TideLevels {
   return { mhws: m.meanLevel + m.springRange / 2, mhwn: m.meanLevel + m.neapRange / 2, msl: m.meanLevel, mlwn: m.meanLevel - m.neapRange / 2, mlws: m.meanLevel - m.springRange / 2 };
 }
 
@@ -113,5 +137,10 @@ export function tideLevels(m: TideModel): TideLevels {
  * 0.54 for the moon and 0.25 for the sun, more when each is near.
  */
 export function tidalPull(ms: number): { readonly moon: number; readonly sun: number } {
-  return { moon: 0.536 * (MOON_MEAN_KM / moonPosition(ms).km) ** 3, sun: 0.246 * (AU_KM / sunPosition(ms).km) ** 3 };
+  const out = wasm.call(104, [ms]);
+  return out !== NO_WASM ? (out as { moon: number; sun: number }) : tidalPullTs(ms);
+}
+
+export function tidalPullTs(ms: number): { readonly moon: number; readonly sun: number } {
+  return { moon: 0.536 * (MOON_MEAN_KM / moonPositionTs(ms).km) ** 3, sun: 0.246 * (AU_KM / sunPositionTs(ms).km) ** 3 };
 }

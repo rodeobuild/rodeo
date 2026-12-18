@@ -75,6 +75,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-astro"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-bcf"
 version = "0.1.0"
 dependencies = [
