@@ -449,35 +449,6 @@ impl std::hash::Hasher for Fnv {
 /// The object keys written so far, by their text, with their numbers (see the header: a key's later uses are its number).
 type Keys<'a> = std::collections::HashMap<&'a str, u32, std::hash::BuildHasherDefault<Fnv>>;
 
-/// A word-at-a-time hash for the strings the writer keeps (FxHash's multiply over 8 bytes at a time, the length mixed
-/// in): most are ids and names of 4 to 64 bytes, where FNV's byte loop would cost more than the lookup.
-#[derive(Default)]
-struct Words(u64);
-
-impl std::hash::Hasher for Words {
-    fn finish(&self) -> u64 {
-        self.0
-    }
-    fn write(&mut self, bytes: &[u8]) {
-        const K: u64 = 0x517c_c1b7_2722_0a95;
-        let mut h = self.0 ^ bytes.len() as u64;
-        let mut c = bytes.chunks_exact(8);
-        for w in &mut c {
-            h = (h.rotate_left(5) ^ u64::from_le_bytes(w.try_into().unwrap())).wrapping_mul(K);
-        }
-        let r = c.remainder();
-        if !r.is_empty() {
-            let mut t = [0u8; 8];
-            t[..r.len()].copy_from_slice(r);
-            h = (h.rotate_left(5) ^ u64::from_le_bytes(t)).wrapping_mul(K);
-        }
-        self.0 = h;
-    }
-    fn write_u8(&mut self, _: u8) {
-        // str's Hash adds a 0xff after the bytes; the length is mixed in already
-    }
-}
-
 /// The strings value.rs keeps by number: from 4 bytes (a shorter one is about as quick to decode as to look up), to
 /// 1024 (a longer one is rarely written twice, and hashing it costs).
 pub const KEEP_MIN: usize = 4;
@@ -507,7 +478,8 @@ pub enum StrWire {
 /// string: a borrowed `&str` where the strings outlive the writing, a `String` (its room reused) where they don't.
 pub struct KeptStrs<K> {
     seen: u32,
-    slots: Vec<(K, u32)>,
+    /// each slot's string, its hash (compared before its bytes) and SLOT_EMPTY, SLOT_SEEN_ONCE or its kept number
+    slots: Vec<(K, u32, u32)>,
     kept: u32,
 }
 
@@ -528,30 +500,45 @@ impl<K: AsRef<str> + Default> KeptStrs<K> {
             return StrWire::Full;
         }
         if self.slots.is_empty() {
-            self.slots = (0..KEPT_SLOTS).map(|_| (K::default(), SLOT_EMPTY)).collect();
+            self.slots = (0..KEPT_SLOTS).map(|_| (K::default(), 0, SLOT_EMPTY)).collect();
         }
-        let slot = &mut self.slots[str_hash(s) as usize & (KEPT_SLOTS - 1)];
-        if slot.1 != SLOT_EMPTY && slot.0.as_ref() == s {
-            if slot.1 != SLOT_SEEN_ONCE {
-                return StrWire::Again(slot.1);
+        let h = str_hash(s);
+        let slot = &mut self.slots[h as usize & (KEPT_SLOTS - 1)];
+        if slot.2 != SLOT_EMPTY && slot.1 == h && slot.0.as_ref() == s {
+            if slot.2 != SLOT_SEEN_ONCE {
+                return StrWire::Again(slot.2);
             }
-            slot.1 = self.kept;
+            slot.2 = self.kept;
             self.kept += 1;
             return StrWire::Keep;
         }
         store(&mut slot.0);
-        slot.1 = SLOT_SEEN_ONCE;
+        slot.1 = h;
+        slot.2 = SLOT_SEEN_ONCE;
         StrWire::Full
     }
 }
 
-/// A string's hash for KeptStrs's slots (Words: 8 bytes a step).
-fn str_hash(s: &str) -> u64 {
-    use std::hash::Hasher;
-    let mut h = Words::default();
-    h.write(s.as_bytes());
-    // the top bits are the best mixed
-    h.finish() >> 32
+/// A string's hash for KeptStrs's slots: its length and its first and last 16 bytes (all of one up to 32), 8 bytes a
+/// step (FxHash's multiply), so a long string costs no more than a short one; the top 32 bits, the best mixed.
+fn str_hash(s: &str) -> u32 {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let b = s.as_bytes();
+    let n = b.len();
+    let word = |at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+    let mix = |h: u64, w: u64| (h.rotate_left(5) ^ w).wrapping_mul(K);
+    let mut h = (n as u64).wrapping_mul(K);
+    if n >= 16 {
+        h = mix(mix(h, word(0)), word(8));
+        h = mix(mix(h, word(n - 16)), word(n - 8));
+    } else if n >= 8 {
+        h = mix(mix(h, word(0)), word(n - 8));
+    } else {
+        // 4 to 7 bytes (KEEP_MIN): the first 4 and the last 4
+        let w = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as u64;
+        h = mix(h, w(0) | (w(n - 4) << 32));
+    }
+    (h >> 32) as u32
 }
 
 /// What the bytes have numbered so far: the keys, and the shapes (key lists) as a trie of key numbers.

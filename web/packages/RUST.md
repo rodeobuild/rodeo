@@ -433,15 +433,17 @@ dlmalloc grew in small steps and each `memory.grow` past 2 GB was a full V8 garb
 writer (and vwx's model3d_walk AnswerWriter, which writes the same bytes by hand) decides each string of 4 to 1024 UTF-8
 bytes through `value::KeptStrs`: past the answer's first 64 such strings (`KEEP_AFTER`: a small answer pays a count and
 makes no table), a string goes in full (tag 5) the first time its slot sees it, kept (tag 21) the second, and by its
-number (tag 22, 5 bytes) after. The table is 1024 slots by a word-at-a-time hash, one string each, the newest taking a
-slot over: an answer's unique ids cost a hash and a compare, nothing grows, and a repeated string that loses its slot is
-kept again later. Both readers (value.rs's Reader, wasm.ts's rValue) number kept strings in the order read, so any
+number (tag 22, 5 bytes) after. The table is 1024 slots, one string each with its hash, the newest taking a slot over:
+an answer's unique ids cost a hash (the length and the first and last 16 bytes, 8 at a step) and a compare of hashes,
+nothing grows, and a repeated string that loses its slot is kept again later. Both readers (value.rs's Reader, wasm.ts's rValue) number kept strings in the order read, so any
 rule the writers follow reads the same; the TypeScript writer keeps none. An answer is never longer than before. Decoded,
 every use of a kept string is the one JavaScript string, decoded once. Every module was rebuilt for it.
 `format/src/wireBytes.check.ts` echoes kept strings through value.rs (and value.rs's own bytes through it again, the
 same bytes), and checks a list of one string's exact size and that strings outside 4 to 1024 bytes stay in full.
-Measured on vwx's object lists (Ladybug 2018, 15,946 objects): the answer is 2.53 MB, not 3.69; native encode 3.4 → 5.9
-ms, decode in Node 19.8 → 9.9 ms; every layer's op 1090 warm in Node 31–35 → 21–24 ms (bedlam-v2 16–19 → 14, onoken
+Measured on vwx's object lists (Ladybug 2018, 15,946 objects): the answer is 2.55 MB, not 3.69; native encode into a
+reused buffer 2.5–2.8 ms with no kept strings, 2.8–3.1 with them (3.3–3.6 when the hash read the whole string and the
+slot compared bytes first; to_bytes's timings swing 2 to 8 ms with the new buffer's pages, so time `write` into one
+buffer), decode in Node 19.8 → 9.9 ms; every layer's op 1090 warm in Node 31–35 → 21–24 ms (bedlam-v2 16–19 → 14, onoken
 20–22 → 17). A first try kept every such string in a growing hash map: its inserts for each unique id took the encode
 to 9 ms and the op 1090 gain to nothing. Also: `to_bytes` hands back an answer's unused room past 1 MB (a doubled Vec
 held up to twice its bytes until the next call; the shrink is in place, no copy).
