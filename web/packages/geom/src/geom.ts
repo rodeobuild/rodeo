@@ -1,6 +1,8 @@
 // Pure 2D helpers in document units (y up). No DOM access.
 
 import type { BBox, Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export function clamp(v: number, lo: number, hi: number): number {
   return v < lo ? lo : v > hi ? hi : v;
@@ -23,7 +25,7 @@ export function distToSegment(p: Pt, a: Pt, b: Pt): number {
 }
 
 /** Distance from p to a polyline; `closed` adds the segment back to the first point. */
-export function distToPolyline(p: Pt, pts: readonly Pt[], closed: boolean): number {
+export function distToPolylineTs(p: Pt, pts: readonly Pt[], closed: boolean): number {
   if (pts.length === 0) return Infinity;
   if (pts.length === 1) return dist(p, pts[0]);
   let best = Infinity;
@@ -33,7 +35,7 @@ export function distToPolyline(p: Pt, pts: readonly Pt[], closed: boolean): numb
   return best;
 }
 
-export function pointInPolygon(p: Pt, pts: readonly Pt[]): boolean {
+export function pointInPolygonTs(p: Pt, pts: readonly Pt[]): boolean {
   let inside = false;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     const a = pts[i];
@@ -238,7 +240,7 @@ export function sideOf(p: Pt, a: Pt, b: Pt): number {
 }
 
 /** Signed area of a closed outline (shoelace formula): positive when counter-clockwise, y up. */
-export function signedArea(pts: readonly Pt[]): number {
+export function signedAreaTs(pts: readonly Pt[]): number {
   let sum = 0;
   for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
     sum += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
@@ -264,7 +266,7 @@ export function linesParallel(a1: Pt, b1: Pt, a2: Pt, b2: Pt): boolean {
 }
 
 /** Index of the segment nearest p: edge i runs from pts[i] to pts[i + 1] (wrapping when closed); null when there is none. */
-export function nearestSegment(p: Pt, pts: readonly Pt[], closed: boolean): number | null {
+export function nearestSegmentTs(p: Pt, pts: readonly Pt[], closed: boolean): number | null {
   const count = closed ? pts.length : pts.length - 1;
   let best: number | null = null;
   let bestDist = Infinity;
@@ -283,13 +285,13 @@ export function nearestSegment(p: Pt, pts: readonly Pt[], closed: boolean): numb
  * convention (+1 = left of travel). Closed outlines offset inwards when p is
  * inside them and outwards otherwise; open ones to the side of the nearest edge.
  */
-export function offsetSide(p: Pt, pts: readonly Pt[], closed: boolean): number {
+export function offsetSideTs(p: Pt, pts: readonly Pt[], closed: boolean): number {
   if (closed) {
     // the left of a counter-clockwise outline is its inside
-    const ccw = signedArea(pts) >= 0;
-    return pointInPolygon(p, pts) === ccw ? 1 : -1;
+    const ccw = signedAreaTs(pts) >= 0;
+    return pointInPolygonTs(p, pts) === ccw ? 1 : -1;
   }
-  const i = nearestSegment(p, pts, false);
+  const i = nearestSegmentTs(p, pts, false);
   if (i === null) return 1;
   return sideOf(p, pts[i], pts[i + 1]) < 0 ? -1 : 1;
 }
@@ -306,7 +308,7 @@ export function offsetRadius(radius: number, d: number): number | null {
  * neighbours use the shifted vertex. Returns the offset vertices in order, or
  * null when the offset collapses an edge (it turns back on itself or vanishes).
  */
-export function offsetPolyline(pts: readonly Pt[], closed: boolean, d: number): Pt[] | null {
+export function offsetPolylineTs(pts: readonly Pt[], closed: boolean, d: number): Pt[] | null {
   if (!Number.isFinite(d)) return null;
   // repeated points have no direction; a closed outline may repeat its first point at the end
   const src: Pt[] = [];
@@ -454,4 +456,56 @@ export function distributeOffsets(dx: number, dy: number, n: number): Pt[] {
  */
 export function referenceMove(from: Pt, reference: Pt, offset: Pt): Pt {
   return { x: reference.x + offset.x - from.x, y: reference.y + offset.y - from.y };
+}
+
+/** A polyline's points as the module takes them: x, y pairs in a Float64Array. */
+function flatPts(pts: readonly Pt[]): Float64Array {
+  const f = new Float64Array(pts.length * 2);
+  for (let i = 0; i < pts.length; i++) {
+    f[2 * i] = pts[i].x;
+    f[2 * i + 1] = pts[i].y;
+  }
+  return f;
+}
+
+/** Distance from p to a polyline; `closed` adds the segment back to the first point (distToPolylineTs, in geom.wasm when in use). */
+export function distToPolyline(p: Pt, pts: readonly Pt[], closed: boolean): number {
+  const out = wasm.call(101, [[p.x, p.y], flatPts(pts), closed]);
+  return out !== NO_WASM ? (out as number) : distToPolylineTs(p, pts, closed);
+}
+
+/** Whether p is inside a ring (pointInPolygonTs, in geom.wasm when in use). */
+export function pointInPolygon(p: Pt, pts: readonly Pt[]): boolean {
+  const out = wasm.call(102, [[p.x, p.y], flatPts(pts)]);
+  return out !== NO_WASM ? (out as boolean) : pointInPolygonTs(p, pts);
+}
+
+/** Signed area of a closed outline (shoelace formula), positive when counter-clockwise (signedAreaTs, in geom.wasm when in use). */
+export function signedArea(pts: readonly Pt[]): number {
+  const out = wasm.call(103, [flatPts(pts)]);
+  return out !== NO_WASM ? (out as number) : signedAreaTs(pts);
+}
+
+/** Index of the segment nearest p, or null when there is none (nearestSegmentTs, in geom.wasm when in use). */
+export function nearestSegment(p: Pt, pts: readonly Pt[], closed: boolean): number | null {
+  const out = wasm.call(104, [[p.x, p.y], flatPts(pts), closed]);
+  if (out === NO_WASM) return nearestSegmentTs(p, pts, closed);
+  return out as number | null;
+}
+
+/** The offset multiplier towards p (offsetSideTs, in geom.wasm when in use). */
+export function offsetSide(p: Pt, pts: readonly Pt[], closed: boolean): number {
+  const out = wasm.call(105, [[p.x, p.y], flatPts(pts), closed]);
+  return out !== NO_WASM ? (out as number) : offsetSideTs(p, pts, closed);
+}
+
+/** Offsets an open or closed polyline by d (offsetPolylineTs, in geom.wasm when in use); the vertices come back as Pts. */
+export function offsetPolyline(pts: readonly Pt[], closed: boolean, d: number): Pt[] | null {
+  const out = wasm.call(106, [flatPts(pts), closed, d]);
+  if (out === NO_WASM) return offsetPolylineTs(pts, closed, d);
+  if (out === null) return null;
+  const f = out as number[];
+  const res: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) res.push({ x: f[i]!, y: f[i + 1]! });
+  return res;
 }
