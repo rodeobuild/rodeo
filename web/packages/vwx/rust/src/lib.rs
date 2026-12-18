@@ -124,6 +124,7 @@
 //!   clipboard's expandClipboard (1167 the copied records' held parts found, 1168 a record put back), see clipboard.rs (clipboardHolds is 904, edit_solids.rs);
 //!   1169 free
 //! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs
+//! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
 //! 1210 to 1216: sun.ts (sunPlace, equationOfTime, sunriseSunset, dayOfYear, readHeliodonSun, heliodonFields, heliodonLight), see sun.rs
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
 //!   see rodeo_file.rs
@@ -243,6 +244,7 @@ pub mod doc_scripts;
 pub mod wall_size;
 pub mod units_text;
 pub mod sun;
+pub mod splice;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -552,6 +554,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1000..=1039 => return builtins::call(op, &input),
         1200..=1206 => return units_text::call(op, &input),
         1210..=1216 => return sun::call(op, &input),
+        1220..=1227 => return splice::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
