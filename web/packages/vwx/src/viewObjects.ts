@@ -3,7 +3,9 @@
 // has. Vectorworks keeps more parameters and records in these than Rodeo knows, and has not opened
 // one made here; reading and editing them in Rodeo works as it does for a copied one.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { NewShape, PluginFieldSpec, Pt } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 /** The Renderworks camera's parameters, with the lens it starts with (60° across, 4:3, perspective). */
 export function cameraFields(): PluginFieldSpec[] {
@@ -27,8 +29,13 @@ export function cameraFields(): PluginFieldSpec[] {
   ];
 }
 
-/** A camera's plan drawing in its own frame (x along where it looks): a body, a lens and the two edges of its view `reach` ahead. */
+/** A camera's plan drawing in its own frame (x along where it looks): a body, a lens and the two edges of its view `reach` ahead. Runs in Rust (view_objects.rs, op 1360) once the module is in use. */
 export function cameraDrawing(reach: number, angle: number): NewShape[] {
+  const out = wasm.call(1360, [reach, angle]);
+  return out === NO_WASM ? cameraDrawingTs(reach, angle) : (out as NewShape[]);
+}
+
+export function cameraDrawingTs(reach: number, angle: number): NewShape[] {
   const half = Math.tan((angle * Math.PI) / 360) * reach;
   const poly = (points: Pt[]): NewShape => ({ kind: "polygon", points, closed: true });
   return [
