@@ -9,7 +9,7 @@ import type { Palettes, PaletteSpec } from "./dock.ts";
 import type { Row } from "./menu.ts";
 import type { Scene } from "./scene.ts";
 import type { FileOut, SaveFormat } from "./saveFormats.ts";
-import type { SiteModifier } from "./siteModelShapes.ts";
+import type { SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import type { Snapper } from "./snap.ts";
 import type { ToolId } from "./state.ts";
 import type { Painter, ToolController } from "./tools.ts";

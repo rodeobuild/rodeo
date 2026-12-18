@@ -65,7 +65,7 @@ import {
   type Pt3,
   type SiteModifier,
   type Surface,
-} from "./siteModelShapes.ts";
+} from "@rodeo.build/site/siteModelShapes";
 import { layerScaleOf } from "./spaces.ts";
 import { createSnapshot } from "./siteSnapshot.ts";
 import { simplifyPath } from "./trace.ts";

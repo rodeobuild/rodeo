@@ -10,11 +10,11 @@
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
 import { flatFaces } from "@rodeo.build/format";
-import { heightLookup, surfaceOf } from "../../app/siteModelShapes.ts";
-import type { Rect } from "./clip.ts";
-import { groundFaces, groundOf, LIFT, treeParts, treeSpots, type Face } from "./ground3d.ts";
-import type { Pt3, SiteCategory, SiteFeature, SiteTerrain } from "./model.ts";
-import { keyhole, offsetLine } from "./shapes.ts";
+import { heightLookup, surfaceOf } from "@rodeo.build/site/siteModelShapes";
+import type { Rect } from "@rodeo.build/site/clip";
+import { groundFaces, groundOf, LIFT, treeParts, treeSpots, type Face } from "@rodeo.build/site/ground3d";
+import type { Pt3, SiteCategory, SiteFeature, SiteTerrain } from "@rodeo.build/site/model";
+import { keyhole, offsetLine } from "@rodeo.build/site/shapes";
 
 /** The class each kind of context goes into; created when the drawing has none of that name. */
 export const CLASS_NAME: Readonly<Record<SiteCategory, string>> = {
