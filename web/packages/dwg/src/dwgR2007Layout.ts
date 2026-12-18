@@ -236,6 +236,12 @@ export function r2007HeaderLayoutTs(sec: Uint8Array): R2007HeaderLayout {
  * the reader's when the list is the same. Throws when a read runs past the section.
  */
 export function r2007HeaderMeeting(sec: Uint8Array): R2007HeaderMeeting {
+  const out = wasm.call(104, [sec]);
+  return out === NO_WASM ? r2007HeaderMeetingTs(sec) : (out as R2007HeaderMeeting);
+}
+
+/** r2007HeaderMeeting in TypeScript (the module's op 104 gives the same walk; it is the fallback). */
+export function r2007HeaderMeetingTs(sec: Uint8Array): R2007HeaderMeeting {
   const layout = r2007HeaderLayout(sec);
   const data = new Cursor(sec, DATA_START_BIT);
   const strings = new Cursor(sec, layout.stringStart);

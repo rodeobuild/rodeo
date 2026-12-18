@@ -1,4 +1,4 @@
-// Checks dwg.wasm's operations 100 (dwgCrc16), 101 (r2007HeaderLayout), 102 (isDwg) and 103 (timestampDate) against their
+// Checks dwg.wasm's operations 100 (dwgCrc16), 101 (r2007HeaderLayout), 102 (isDwg), 103 (timestampDate) and 104 (r2007HeaderMeeting) against their
 // TypeScript bodies (dwgCrc16Ts, r2007HeaderLayoutTs, isDwgTs, timestampDateTs), value for value, on made-up inputs: random
 // bytes and random ranges (past the end too), R2007 header sections with plausible and random size fields (and cut short),
 // timestamps from negative and fractional to past Date's range, NaN and Infinity. Where the TypeScript throws, the module must
@@ -8,7 +8,7 @@
 
 import { readFileSync } from "node:fs";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { dwgCrc16Ts, r2007HeaderLayoutTs } from "./dwgR2007Layout.ts";
+import { dwgCrc16Ts, r2007HeaderLayoutTs, r2007HeaderMeetingTs } from "./dwgR2007Layout.ts";
 import { timestampDateTs } from "./dwgFileSections.ts";
 import { isDwgTs } from "./read.ts";
 import { wasm } from "./wasm.ts";
@@ -114,6 +114,35 @@ for (let i = 0; i < 4000; i++) {
   if (typeof p.ts === "string") nonEmpty++;
 }
 
+let meetingWithTexts = 0;
+// r2007HeaderMeeting (op 104): the header walk over R2007 sections of plausible size, mostly zero bits so most walks reach their end,
+// and random ones (cut short too, where the walk throws in both languages)
+for (let i = 0; i < 2500; i++) {
+  const len = pick([400, 800, 1200, 2000, 3000, Math.floor(rand() * 3000)]);
+  const sec = new Uint8Array(len);
+  for (let k = 0; k < len; k++) sec[k] = rand() < pick([0.999, 0.99, 0.9]) ? 0 : Math.floor(rand() * 256);
+  if (len >= 24) {
+    const sizeBytes = len - 1 - Math.floor(rand() * 40);
+    sec.set([sizeBytes & 255, (sizeBytes >> 8) & 255, 0, 0], 16);
+    const dataBits = 1000 + Math.floor(rand() * Math.max(1, len * 8 - 1300));
+    sec.set([dataBits & 255, (dataBits >> 8) & 255, (dataBits >> 16) & 255, 0], 20);
+  }
+  const contentBytes = (sec[16] ?? 0) + (sec[17] ?? 0) * 256 + (sec[18] ?? 0) * 65536;
+  if (contentBytes > len + 64) {
+    skipped++;
+    continue;
+  }
+  const p = both(() => r2007HeaderMeetingTs(sec), 104, [sec]);
+  const d = differ(p.rust, p.ts);
+  check(d === "", `meeting : `);
+  if (p.ts === "error") errors++;
+  else if ((p.ts as { textCount: number }).textCount > 0) {
+    nonEmpty++;
+    meetingWithTexts++;
+  }
+  compared++;
+}
+
 // timings: the CRC over a 1 MB buffer and 100,000 timestamps, TypeScript against the module (warm, best of three)
 const big = new Uint8Array(1 << 20);
 for (let k = 0; k < big.length; k++) big[k] = k * 31;
@@ -134,6 +163,7 @@ const tsTs = time(() => {
 const tsRs = time(() => {
   for (let k = 0; k < 100000; k++) wasm.strict(103, [k * 977.5]);
 });
+console.log(`r2007HeaderMeeting: ${meetingWithTexts} walks read texts; the rest end in an error or read none`);
 console.log(`compared ${compared} inputs (${nonEmpty} with a value, ${errors} layouts that throw in both, ${skipped} sections with a content size past their length left out)`);
 console.log(`dwgCrc16 over 1 MB: TypeScript ${crcTs.toFixed(2)} ms, module ${crcRs.toFixed(2)} ms`);
 console.log(`timestampDate x 100,000: TypeScript ${tsTs.toFixed(2)} ms, module ${tsRs.toFixed(2)} ms`);

@@ -1,4 +1,4 @@
-//! Three of dwg's small readers in Rust, step for step: dwgR2007Layout.ts's dwgCrc16 and r2007HeaderLayout (the header
+//! dwg's small readers in Rust, step for step (r2007HeaderMeeting, op 104, walks the header with the same cursor): dwgR2007Layout.ts's dwgCrc16 and r2007HeaderLayout (the header
 //! section's layout, read bit by bit as the TypeScript's Cursor reads it), dwgFileSections.ts's timestampDate (an ISO
 //! time, Date's toISOString for the same instant), and dwgRoutes' isDwg (read.ts). A read the TypeScript would throw on
 //! is handed back as an error the TypeScript then reports itself.
@@ -74,6 +74,164 @@ impl<'a> Cursor<'a> {
     }
 }
 
+/// The rest of the TypeScript's Cursor: BS, BL, BD, a raw double, TU and H. Each read the TypeScript throws on is handed
+/// to it (to_typescript), so its own error is the one given.
+impl<'a> Cursor<'a> {
+    /// BS: 00 is a 16-bit short, 01 an unsigned byte, 10 zero and 11 256
+    fn bs(&mut self) -> Result<f64, String> {
+        match self.bits(2)? as u32 {
+            0 => {
+                let v = self.le(2)?;
+                Ok(if v >= 32768.0 { v - 65536.0 } else { v })
+            }
+            1 => self.bits(8),
+            2 => Ok(0.0),
+            _ => Ok(256.0),
+        }
+    }
+
+    /// BL: 00 is a 32-bit long, 01 an unsigned byte, 10 zero; 11 is not used
+    fn bl(&mut self) -> Result<f64, String> {
+        match self.bits(2)? as u32 {
+            0 => self.le(4),
+            1 => self.bits(8),
+            2 => Ok(0.0),
+            _ => Err(rodeo_format::wasm::to_typescript("a bit long with the code 11")),
+        }
+    }
+
+    /// BD: 00 is a raw double, 01 one, 10 zero; 11 is not used
+    fn bd(&mut self) -> Result<f64, String> {
+        match self.bits(2)? as u32 {
+            0 => self.raw_double(),
+            1 => Ok(1.0),
+            2 => Ok(0.0),
+            _ => Err(rodeo_format::wasm::to_typescript("a bit double with the code 11")),
+        }
+    }
+
+    /// A raw double, eight bytes little endian, each byte from the cursor.
+    fn raw_double(&mut self) -> Result<f64, String> {
+        let mut b = [0u8; 8];
+        for byte in b.iter_mut() {
+            *byte = self.bits(8)? as u8;
+        }
+        Ok(f64::from_le_bytes(b))
+    }
+
+    /// TU: a BS count of UTF-16 characters, two bytes each. The walk keeps no text, so the characters are only read.
+    fn tu(&mut self) -> Result<(), String> {
+        let n = self.bs()?;
+        if n < 0.0 {
+            return Err(rodeo_format::wasm::to_typescript("a text with a negative count"));
+        }
+        for _ in 0..(n as u64) {
+            self.bits(8)?;
+            self.bits(8)?;
+        }
+        Ok(())
+    }
+
+    /// H: a handle, a form byte (code in the high nibble, byte count in the low) then that many big-endian bytes.
+    fn handle(&mut self) -> Result<f64, String> {
+        let form = self.bits(8)? as u32;
+        let mut n = 0.0;
+        for _ in 0..(form & 0x0f) {
+            n = n * 256.0 + self.bits(8)?;
+        }
+        Ok(n)
+    }
+}
+
+/// One text of the string stream: read, and counted.
+fn text(strings: &mut Cursor, count: &mut f64) -> Result<(), String> {
+    strings.tu()?;
+    *count += 1.0;
+    Ok(())
+}
+
+/// dwgR2007Layout.ts's r2007HeaderMeeting(sec): the walk over the header's list the way the R2007 reader does, with each
+/// data item from bit 192 of the data stream, each text from the string stream at its start, and each handle other than
+/// HANDSEED left to the handle stream. Its object has the same keys in the same order. Every error the walk throws is handed
+/// to the TypeScript, which throws its own.
+pub fn r2007_header_meeting(sec: &[u8]) -> Result<Value, String> {
+    const TRAILING: [&str; 4] = ["UNKNOWN_BS_1", "UNKNOWN_BS_2", "UNKNOWN_BS_3", "UNKNOWN_BS_4"];
+    const DATA_START_BIT: f64 = (16.0 + 4.0) * 8.0 + 32.0;
+    let layout = header_layout(sec)?;
+    let mut data = Cursor::new(sec, DATA_START_BIT);
+    let mut strings = Cursor::new(sec, layout.string_start);
+    let mut trailing: Vec<f64> = Vec::new();
+    let mut data_end_before_trailing = -1.0;
+    let mut text_count = 0.0;
+    for (name, kind) in crate::header::header_items_for(1021) {
+        if name == TRAILING[0] {
+            data_end_before_trailing = data.pos;
+        }
+        if kind == "TV" || kind == "T" {
+            text(&mut strings, &mut text_count)?;
+            continue;
+        }
+        // the handles other than HANDSEED are in the handle stream, and CPSNID is in it too
+        if kind == "H" {
+            if name == "HANDSEED" {
+                data.handle()?;
+            }
+            continue;
+        }
+        match kind {
+            "B" => {
+                data.bit()?;
+            }
+            "BS" => {
+                let v = data.bs()?;
+                if TRAILING.contains(&name) {
+                    trailing.push(v);
+                }
+            }
+            "BL" => {
+                data.bl()?;
+            }
+            "BD" => {
+                data.bd()?;
+            }
+            "RC" => {
+                data.bits(8)?;
+            }
+            "3BD" => {
+                data.bd()?;
+                data.bd()?;
+                data.bd()?;
+            }
+            "2RD" => {
+                data.raw_double()?;
+                data.raw_double()?;
+            }
+            "CMC" => {
+                // a colour: a BS index, a BL value, a flag byte; from that flag a name and a book name, both texts
+                data.bs()?;
+                data.bl()?;
+                let named = data.bits(8)? as u32;
+                if named & 1 != 0 {
+                    text(&mut strings, &mut text_count)?;
+                }
+                if named & 2 != 0 {
+                    text(&mut strings, &mut text_count)?;
+                }
+            }
+            _ => return Err(rodeo_format::wasm::to_typescript("the header item has a kind this walk does not read")),
+        }
+    }
+    let data_end = data.pos;
+    Ok(Obj::new()
+        .set("layout", layout_value(&layout))
+        .set("dataEnd", data_end)
+        .set("dataEndBeforeTrailingShorts", if data_end_before_trailing < 0.0 { data_end } else { data_end_before_trailing })
+        .set("stringWalkEnd", strings.pos)
+        .set("textCount", text_count)
+        .set("trailingShorts", Value::Nums(trailing))
+        .into())
+}
+
 /// `x | 0` of a byte read past the end (undefined): 0.
 fn byte_at(sec: &[u8], i: f64) -> f64 {
     sec.get(i as usize).copied().unwrap_or(0) as f64
@@ -82,6 +240,41 @@ fn byte_at(sec: &[u8], i: f64) -> f64 {
 /// dwgR2007Layout.ts's r2007HeaderLayout(sec): the layout of an R2007 header section, as an object with the same keys in
 /// the same order.
 pub fn r2007_header_layout(sec: &[u8]) -> Result<Value, String> {
+    Ok(layout_value(&header_layout(sec)?))
+}
+
+/// The fields of dwgR2007Layout.ts's R2007HeaderLayout, as the walk reads them.
+pub struct HeaderLayout {
+    size_bytes: f64,
+    data_size_bits: f64,
+    flag: f64,
+    has_strings: bool,
+    string_size: f64,
+    string_start: f64,
+    string_end: f64,
+    content_end: f64,
+    crc_stored: f64,
+    crc_computed: f64,
+}
+
+/// The layout object as the TypeScript's r2007HeaderLayoutTs builds it: the same keys in the same order.
+fn layout_value(l: &HeaderLayout) -> Value {
+    Obj::new()
+        .set("sizeBytes", l.size_bytes)
+        .set("dataSizeBits", l.data_size_bits)
+        .set("flag", l.flag)
+        .set("hasStrings", l.has_strings)
+        .set("stringSize", l.string_size)
+        .set("stringStart", l.string_start)
+        .set("stringEnd", l.string_end)
+        .set("handlesStart", l.flag + 1.0)
+        .set("contentEnd", l.content_end)
+        .set("crcStored", l.crc_stored)
+        .set("crcComputed", l.crc_computed)
+        .into()
+}
+
+fn header_layout(sec: &[u8]) -> Result<HeaderLayout, String> {
     const DATA_SIZE_BIT: f64 = (16.0 + 4.0) * 8.0;
     let size_bytes = Cursor::new(sec, 16.0 * 8.0).le(4)?;
     let data_size_bits = Cursor::new(sec, DATA_SIZE_BIT).le(4)?;
@@ -104,19 +297,18 @@ pub fn r2007_header_layout(sec: &[u8]) -> Result<Value, String> {
     let crc_at = content_end / 8.0;
     let crc_stored = ((byte_at(sec, crc_at) as u32) | ((byte_at(sec, crc_at + 1.0) as u32) << 8)) as f64;
     let crc_computed = dwg_crc16(sec, 16.0, crc_at);
-    Ok(Obj::new()
-        .set("sizeBytes", size_bytes)
-        .set("dataSizeBits", data_size_bits)
-        .set("flag", flag)
-        .set("hasStrings", has_strings)
-        .set("stringSize", string_size)
-        .set("stringStart", string_start)
-        .set("stringEnd", string_end)
-        .set("handlesStart", flag + 1.0)
-        .set("contentEnd", content_end)
-        .set("crcStored", crc_stored)
-        .set("crcComputed", crc_computed)
-        .into())
+    Ok(HeaderLayout {
+        size_bytes,
+        data_size_bits,
+        flag,
+        has_strings,
+        string_size,
+        string_start,
+        string_end,
+        content_end,
+        crc_stored,
+        crc_computed,
+    })
 }
 
 /// dwgFileSections.ts's timestampDate(seconds): the seconds from 1970 in a FileDepList timestamp (counted from 1980) as

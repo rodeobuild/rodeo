@@ -64,6 +64,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             Ok(Value::Num(layout::dwg_crc16(bytes, from, to)))
         }
         101 => layout::r2007_header_layout(input.at(0).as_bytes().unwrap_or(&[])),
+        104 => layout::r2007_header_meeting(input.at(0).as_bytes().unwrap_or(&[])),
         102 => Ok(Value::Bool(layout::is_dwg(input.at(0).as_bytes().unwrap_or(&[])))),
         103 => Ok(match layout::timestamp_date(input.at(0).as_f64().unwrap_or(f64::NAN))? {
             Some(s) => Value::Str(s),
