@@ -665,6 +665,12 @@ function same(label: string, v: unknown): void {
     const d3 = differ(decodeValue(echo), want);
     if (d3) fail(`${label}: value.rs's echo decodes to another value, at ${d3}`);
     if (echo.length === got.bytes.length && echo.every((b, i) => b === got.bytes[i])) rustSameAsJs++;
+    // value.rs's Writer, the value written part by part (operation 57): to_bytes's very bytes (the echo's)
+    const streamed = echoOf(probe, got.bytes, 57);
+    if (streamed.length !== echo.length || streamed.some((b, i) => b !== echo[i])) {
+      const at = streamed.findIndex((b, i) => b !== echo[i]);
+      fail(`${label}: the Writer's bytes differ from to_bytes's (${streamed.length} against ${echo.length}, first at ${at})`);
+    } else writerCompared++;
     if (oldProbe) {
       const before = echoOf(oldProbe, got.bytes);
       if (before.length !== echo.length || before.some((b, i) => b !== echo[i])) fail(`${label}: value.rs's bytes differ from the older probe's (${echo.length} against ${before.length})`);
@@ -688,10 +694,10 @@ async function probeAt(path: string | undefined): Promise<ProbeExports | null> {
   const { instance } = await WebAssembly.instantiate(readFileSync(path), mathImports);
   return instance.exports as unknown as ProbeExports;
 }
-function echoOf(e: ProbeExports, bytes: Uint8Array): Uint8Array {
+function echoOf(e: ProbeExports, bytes: Uint8Array, op = 0): Uint8Array {
   const p = e.rodeo_alloc(bytes.length) >>> 0;
   new Uint8Array(e.memory.buffer, p, bytes.length).set(bytes);
-  const status = e.rodeo_call(0, p, bytes.length);
+  const status = e.rodeo_call(op, p, bytes.length);
   const out = new Uint8Array(e.memory.buffer, e.rodeo_out_ptr() >>> 0, e.rodeo_out_len() >>> 0).slice();
   if (status !== 0) throw new Error(`the probe gave status ${status}: ${new TextDecoder().decode(out)}`);
   return out;
@@ -700,6 +706,7 @@ const PROBE_PATH = process.env.WIRE_PROBE ?? new URL("../../target/wasm32-unknow
 const probe = await probeAt(PROBE_PATH);
 const oldProbe = await probeAt(process.env.WIRE_PROBE_OLD);
 let rustCompared = 0;
+let writerCompared = 0;
 let rustSameAsJs = 0;
 if (!probe) console.log(`     (no format probe at ${PROBE_PATH}: build it with cargo build --release --target wasm32-unknown-unknown -p rodeo-format-probe, or set WIRE_PROBE; value.rs not checked)`);
 
@@ -823,6 +830,6 @@ const bigBytes = encodeValueAndLone(big).bytes;
 console.log(`     timing, 300,000 writer-shaped objects (${(bigBytes.length / 1e6).toFixed(1)} MB), warm: encode ${best(() => encodeValueAndLone(big)).toFixed(0)} ms against the reference's ${best(() => refEncodeValueAndLone(big)).toFixed(0)}, decode ${best(() => decodeValue(bigBytes)).toFixed(0)} against ${best(() => refDecodeValue(bigBytes)).toFixed(0)}`);
 console.log(`     timing, a 20 MB string: encode ${best(() => encodeValueAndLone(bigString)).toFixed(0)} ms against the reference's ${best(() => refEncodeValue(bigString)).toFixed(0)}`);
 
-if (probe) console.log(`     value.rs: ${rustCompared.toLocaleString("en")} values echoed to the same value${oldProbe ? ", the same bytes as the older probe's" : ""}; ${rustSameAsJs.toLocaleString("en")} of them in the very bytes encodeValue wrote`);
+if (probe) console.log(`     value.rs: ${rustCompared.toLocaleString("en")} values echoed to the same value, ${writerCompared.toLocaleString("en")} written by the Writer in to_bytes's bytes${oldProbe ? ", the same bytes as the older probe's" : ""}; ${rustSameAsJs.toLocaleString("en")} of them in the very bytes encodeValue wrote`);
 console.log(failures === 0 ? `all wireBytes checks pass (${compared.toLocaleString("en")} values: the same bytes, the same values, the same lone flag)` : `${failures} failures in ${compared} values`);
 if (failures) process.exit(1);

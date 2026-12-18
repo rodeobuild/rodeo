@@ -361,8 +361,85 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // the input given back already encoded (wasm.rs's `encoded`, as vwx's op 941 answers): decoded by JavaScript
         // straight from the module's memory
         56 => rodeo_format::wasm::encoded(rodeo_format::value::to_bytes(&input)),
+        // the input written again by value.rs's Writer, part by part (stream): the same bytes as to_bytes, which
+        // wireBytes.check.ts compares with operation 0's
+        57 => {
+            let mut w = rodeo_format::value::Writer::with_capacity(16);
+            let mut n = 0usize;
+            stream(&input, &mut w, &mut n);
+            rodeo_format::wasm::encoded(w.finish())
+        }
         _ => return Err(format!("no operation {op}")),
     })
+}
+
+/// Key lists operation 57 writes with Writer::obj_static when an object has one of them.
+const STATIC_LISTS: [&[&str]; 6] = [&["x", "y"], &["a"], &["type", "layer"], &[], &["x", "y", "z"], &["kind", "points", "closed"]];
+
+/// The value written by the Writer's calls for its parts: every third object and array (by the count of parts met so
+/// far) whole by `value`, the rest part by part; arrays alternately by count and opened then closed; an object with
+/// one of STATIC_LISTS's key lists by obj_static.
+fn stream(v: &Value, w: &mut rodeo_format::value::Writer, n: &mut usize) {
+    *n += 1;
+    match v {
+        Value::Undefined => w.undefined(),
+        Value::Null => w.null(),
+        Value::Bool(b) => w.bool(*b),
+        Value::Num(x) => w.num(*x),
+        Value::Str(s) => w.str(s),
+        Value::Str16(u) => w.str16(u),
+        Value::Bytes(b) => w.bytes(b),
+        Value::Nums(x) => w.nums(x),
+        Value::F32s(x) => w.f32s(x),
+        Value::F64s(x) => w.f64s(x),
+        Value::U16s(x) => w.u16s(x),
+        Value::U32s(x) => w.u32s(x),
+        Value::I32s(x) => w.i32s(x),
+        // a copy whose keys are its own text, dropped once written: a later copy may take the same addresses for other
+        // keys, which the Writer must not take for these (Enc's address cache is emptied after each value)
+        Value::Arr(_) | Value::Obj(_) | Value::Map(_) if *n % 3 == 0 => w.value(&owned_copy(v)),
+        Value::Arr(a) => {
+            if *n % 2 == 0 {
+                w.arr(a.len());
+                for x in a {
+                    stream(x, w, n);
+                }
+            } else {
+                let open = w.arr_open();
+                for x in a {
+                    stream(x, w, n);
+                }
+                w.arr_close(open, a.len());
+            }
+        }
+        Value::Map(kv) => {
+            w.map(kv.len());
+            for (k, x) in kv {
+                stream(k, w, n);
+                stream(x, w, n);
+            }
+        }
+        Value::Obj(kv) => {
+            let keys: Vec<&str> = kv.iter().map(|(k, _)| k.as_str()).collect();
+            match STATIC_LISTS.iter().find(|l| **l == keys.as_slice()) {
+                Some(l) => w.obj_static(l),
+                None => w.obj(&keys),
+            }
+            for (_, x) in kv {
+                stream(x, w, n);
+            }
+        }
+    }
+}
+
+/// The value with every key a String of its own (Key::Owned), freshly allocated.
+fn owned_copy(v: &Value) -> Value {
+    match v {
+        Value::Arr(a) => Value::Arr(a.iter().map(owned_copy).collect()),
+        Value::Obj(kv) => Value::Obj(kv.iter().map(|(k, x)| (rodeo_format::value::Key::Owned(k.as_str().to_string()), owned_copy(x))).collect()),
+        Value::Map(kv) => Value::Map(kv.iter().map(|(k, x)| (owned_copy(k), owned_copy(x))).collect()),
+        other => other.clone(),
+    }
 }
 
 /// The module's memory in 64 KB pages (0 off WebAssembly).
