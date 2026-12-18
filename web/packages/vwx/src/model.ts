@@ -78,7 +78,7 @@ import { readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
 import { meshPlanLines } from "./meshPlanLines.ts";
 import { csgLimit } from "./csg.ts";
-import { HEIGHTS_OP, SYMBOL_PLAN_OP, heightsOfAnswer, planOfAnswer } from "./modelReads.ts";
+import { HEIGHTS_OP, SYMBOL_PLAN_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
@@ -841,14 +841,10 @@ export function contentsOfFlat(answer: unknown): WorksheetContents | null {
 /** SheetCell's kinds by op 1132's kind number */
 const SHEET_KINDS = ["text", "number", "formula"] as const;
 
-/**
- * The record types heightsOf reads here when they have no object children: lines, rectangles, polygons, ovals, arcs, text,
- * groups of aux records alone and the other 2D leaves, whose walk finds no faces. Measured 2026-12-18 (Node, every object of
- * Ladybug 2018 and bedlam-v2, first / warm): 14,597 such groups 15.1 / 8.5 ms here against 54.3 / 27.5 in the module; an
- * extrude, a plug-in object or any record with object children is faster in the module (Ladybug's 46 extrudes 18.3 / 0.7
- * against 7.5 / 0.4, bedlam-v2's 89 plug-in objects 182 / 26.7 against 58 / 13.4).
- */
-const FLAT_LEAF_TYPES: ReadonlySet<number> = new Set([2, 3, 5, 6, 9, 10, 11, 14, 17, 21, 56, 76, 114]);
+/** A model_reads.rs answer with bodies that wait for their Parasolid faces ({a, q}); without any, the answer comes alone. */
+function isWaiting(out: unknown): out is { a: unknown; q: WalkQueued[] } {
+  return out !== null && typeof out === "object" && "q" in out;
+}
 
 /** model3d_walk.rs's op 941: the design layers' 3D walked in the module, kept by object (model3dInModule) */
 const BUILD_KEPT_OP = 941;
@@ -1865,26 +1861,26 @@ export class Model implements VwxDocument {
   private heldOfRec(op: number, rec: Rec): unknown {
     const held = this.mirror;
     if (!held || !held.built || this.builtFrom !== this.dataList || this.recList.get(rec.index) !== rec) return undefined;
-    const args = [held.id, rec.index, csgLimit(), currentTurnSteps(), [] as { i: number; f: Float64Array | null }[]];
-    let out = held.read(op, args) as { a: unknown; q: WalkQueued[] } | typeof NO_WASM;
+    // four numbers, sent packed (the answers, when there are any, go in a second call)
+    let out = held.read(op, [held.id, rec.index, csgLimit(), currentTurnSteps()]);
     if (out === NO_WASM) return undefined;
+    if (!isWaiting(out)) return out;
     // the bodies the walk met without Parasolid faces: those decoded here go back with their answers (one more call), the
     // rest are queued for the decoder, as the walk here does
-    if (out.q.length) {
-      const known: { i: number; f: Float64Array | null }[] = [];
-      for (const q of out.q) {
-        const f = xtFaces(this.recAt(q.index)!.data);
-        if (f !== undefined) known.push({ i: q.index, f });
-      }
-      if (known.length) {
-        args[4] = known;
-        out = held.read(op, args) as { a: unknown; q: WalkQueued[] } | typeof NO_WASM;
-        if (out === NO_WASM) return undefined;
-      }
-      this.queueWalked(out.q);
+    const known: { i: number; f: Float64Array | null }[] = [];
+    for (const q of out.q) {
+      const f = xtFaces(this.recAt(q.index)!.data);
+      if (f !== undefined) known.push({ i: q.index, f });
     }
+    if (known.length) {
+      out = held.read(op, [held.id, rec.index, csgLimit(), currentTurnSteps(), known]);
+      if (out === NO_WASM) return undefined;
+      if (!isWaiting(out)) return out;
+    }
+    this.queueWalked(out.q);
     return out.a;
   }
+
 
   private heldFirst(op: number, args: (id: number) => unknown[], options?: { oneBuffer?: boolean }): unknown {
     const held = this.mirror;
@@ -3357,11 +3353,10 @@ export class Model implements VwxDocument {
   heightsOf(id: string): { min: number; max: number } | null {
     const r = this.rec(id);
     if (!r) return null;
-    // in the module (model_reads.rs) unless it is a flat leaf, whose walk here finds nothing in less than a call costs
-    if (!FLAT_LEAF_TYPES.has(r.type) || objectChildren(r).length) {
-      const held = this.heldOfRec(HEIGHTS_OP, r);
-      if (held !== undefined) return heightsOfAnswer(held);
-    }
+    // a record the walk finds nothing in (modelReads.ts showsNothing, model_reads.rs's same test) has no heights
+    if (showsNothing(r)) return null;
+    const held = this.heldOfRec(HEIGHTS_OP, r);
+    if (held !== undefined) return heightsOfAnswer(held);
     let min = Infinity;
     let max = -Infinity;
     for (const { triangles: t } of objectTriangles(this, r)) {
