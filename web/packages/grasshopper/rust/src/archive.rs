@@ -3,7 +3,7 @@
 //! helpers the readers share (type layouts, decimal and guid text, the raw DEFLATE body).
 
 use crate::jsx::{eq, u, JStr};
-use rodeo_format::js;
+use rodeo_format::{js, Value};
 
 /// How deep the readers recurse (chunks in chunks, clusters in clusters) before they panic. The format sets no limit and
 /// the TypeScript has none either: a file nested past what its recursion holds is a RangeError there. The module's own
@@ -231,4 +231,51 @@ pub fn index_order(a: Option<f64>, b: Option<f64>) -> std::cmp::Ordering {
     } else {
         std::cmp::Ordering::Equal
     }
+}
+
+/// `===` between two scalars of a tree (archive.ts's own comparisons of names, indexes and type codes): NaN is never
+/// equal to itself, -0 is equal to 0, undefined and null only to themselves.
+fn js_is(a: &Value, b: &Value) -> bool {
+    match (a, b) {
+        (Value::Undefined, Value::Undefined) | (Value::Null, Value::Null) => true,
+        (Value::Bool(x), Value::Bool(y)) => x == y,
+        (Value::Num(x), Value::Num(y)) => x == y,
+        (Value::Str(x), Value::Str(y)) => x == y,
+        _ => false,
+    }
+}
+
+/// archive.ts's sameValue: a Uint8Array by its bytes; a composite (an object of numbers) by its keys (the same count, and
+/// each of a's equal in b, by `===`); a number with NaN equal to NaN; anything else by `===`.
+fn same_value(a: &Value, b: &Value) -> bool {
+    if matches!(a, Value::Bytes(_)) || matches!(b, Value::Bytes(_)) {
+        return match (a, b) {
+            (Value::Bytes(x), Value::Bytes(y)) => x == y,
+            _ => false,
+        };
+    }
+    match (a, b) {
+        (Value::Obj(ka), Value::Obj(kb)) => ka.len() == kb.len() && ka.iter().all(|(k, va)| js_is(va, b.get(k.as_str()))),
+        (Value::Num(x), Value::Num(y)) => x == y || (x.is_nan() && y.is_nan()),
+        _ => js_is(a, b),
+    }
+}
+
+/// archive.ts's sameChunk (op 1 of grasshopper.wasm, on the two trees as the TypeScript sends them): names, indexes, type
+/// codes, values and order, the items first and then the chunks, each tree to the end before the next is looked at.
+pub fn same_chunk(a: &Value, b: &Value) -> bool {
+    if !js_is(a.get("name"), b.get("name")) || !js_is(a.get("index"), b.get("index")) {
+        return false;
+    }
+    let (ai, bi) = (a.get("items").as_arr().unwrap_or(&[]), b.get("items").as_arr().unwrap_or(&[]));
+    let (ac, bc) = (a.get("chunks").as_arr().unwrap_or(&[]), b.get("chunks").as_arr().unwrap_or(&[]));
+    if ai.len() != bi.len() || ac.len() != bc.len() {
+        return false;
+    }
+    for (x, y) in ai.iter().zip(bi) {
+        if !js_is(x.get("name"), y.get("name")) || !js_is(x.get("index"), y.get("index")) || !js_is(x.get("code"), y.get("code")) || !same_value(x.get("value"), y.get("value")) {
+            return false;
+        }
+    }
+    ac.iter().zip(bc).all(|(x, y)| same_chunk(x, y))
 }
