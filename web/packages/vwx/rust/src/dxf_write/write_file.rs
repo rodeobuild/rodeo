@@ -119,7 +119,7 @@ impl LineTypes {
 type Parts = Vec<Value>;
 
 fn parts_into(out: &mut Parts, w: &Writer) {
-    out.extend(w.part_ranges().into_iter().map(|r| part_value(&w.buf[r])));
+    out.extend(w.parts());
 }
 
 fn opt_in<'a>(v: &'a Value) -> Option<&'a Value> {
@@ -1469,42 +1469,3 @@ impl LineTypes {
 }
 
 
-/// A part's text as string_from_utf16 gives it, read in place: UTF-8 written unit by unit (a surrogate pair as one
-/// character); a lone surrogate, which UTF-8 cannot hold, goes the general way (string_from_utf16 gives its Str16).
-fn part_value(units: &[u16]) -> Value {
-    let mut out: Vec<u8> = Vec::with_capacity(units.len() + units.len() / 4);
-    let mut i = 0;
-    while i < units.len() {
-        // a run of ASCII units, copied as bytes (most of a file)
-        let run = units[i..].iter().position(|&u| u >= 0x80).unwrap_or(units.len() - i);
-        out.extend(units[i..i + run].iter().map(|&u| u as u8));
-        i += run;
-        if i == units.len() {
-            break;
-        }
-        let u = units[i];
-        if u < 0x800 {
-            out.push(0xC0 | (u >> 6) as u8);
-            out.push(0x80 | (u & 0x3F) as u8);
-            i += 1;
-        } else if (0xD800..0xDC00).contains(&u) && units.get(i + 1).is_some_and(|&lo| (0xDC00..0xE000).contains(&lo)) {
-            let cp = 0x10000 + (((u as u32) - 0xD800) << 10) + (units[i + 1] as u32 - 0xDC00);
-            out.push(0xF0 | (cp >> 18) as u8);
-            out.push(0x80 | ((cp >> 12) & 0x3F) as u8);
-            out.push(0x80 | ((cp >> 6) & 0x3F) as u8);
-            out.push(0x80 | (cp & 0x3F) as u8);
-            i += 2;
-        } else if (0xD800..0xE000).contains(&u) {
-            return js::string_from_utf16(units);
-        } else {
-            out.push(0xE0 | (u >> 12) as u8);
-            out.push(0x80 | ((u >> 6) & 0x3F) as u8);
-            out.push(0x80 | (u & 0x3F) as u8);
-            i += 1;
-        }
-    }
-    match String::from_utf8(out) {
-        Ok(s) => Value::Str(s),
-        Err(_) => js::string_from_utf16(units),
-    }
-}
