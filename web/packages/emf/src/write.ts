@@ -192,6 +192,21 @@ export interface Emf {
   readonly imagesLeftOut: number;
 }
 
+/**
+ * emf.wasm's page writer warm-up (format's WasmSlot.warmWith; the editor runs it when File > Export opens, formatWarm.ts's
+ * warmExports): a small made-up page written as an EMF (operation 3), so the writer's code is compiled before the first
+ * Export EMF, as eps.wasm's is (eps/src/write.ts).
+ */
+const WARM_EMF_PAGE: DrawnPage = {
+  width: 120,
+  height: 90,
+  content: "q 0.2 0.4 0.6 rg 10 10 40 30 re f Q 0 0 0 RG 2 w 5 5 m 100 70 l S",
+  states: new Map(),
+  images: 0,
+};
+wasm.warmWith(() => [[3, [WARM_EMF_PAGE, "warm"]]]);
+export { wasm };
+
 /** An EMF file of the page: in emf.wasm once a program hands it the module (write.rs), else in TypeScript (pageEmfTs). The same bytes either way. */
 export function pageEmf(page: DrawnPage, title: string): Emf {
   const r = wasm.call(3, [page, title]);
