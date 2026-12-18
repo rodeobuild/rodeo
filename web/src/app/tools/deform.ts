@@ -9,7 +9,7 @@ import { anyAcross, bendMap, bendTooTight, bulgeMap, deformed, deformedAround, f
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
-import { faceAndNeighbours, solidEdges, solidFace, stitched, type SolidFace } from "../solidOps.ts";
+import { faceAndNeighbours, solidEdges, solidFace, stitched, type SolidFace } from "@rodeo.build/geom/solidOps";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
 import { toast } from "../toast.ts";

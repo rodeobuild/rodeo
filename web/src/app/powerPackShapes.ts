@@ -4,8 +4,8 @@
 // Kept apart from the page so a check can run it.
 
 import { outward } from "@rodeo.build/vwx/csg";
-import { capTriangles, type LoftCurve, type Point3 } from "./loftShapes.ts";
-import { stitched, type Indexed } from "./solidOps.ts";
+import { capTriangles, type LoftCurve, type Point3 } from "@rodeo.build/geom/loftShapes";
+import { stitched, type Indexed } from "@rodeo.build/geom/solidOps";
 
 export type Point2 = readonly [number, number];
 

@@ -5,7 +5,7 @@
 
 import { outward } from "@rodeo.build/vwx/csg";
 import type { Pt } from "@rodeo.build/vwx";
-import { capTriangles, type Point3 } from "./loftShapes.ts";
+import { capTriangles, type Point3 } from "@rodeo.build/geom/loftShapes";
 
 /** The shapes as they were drawn: the back one continuous, those in front of it repeating, and a locus if the reference is set by one. */
 export interface ChainProfile {

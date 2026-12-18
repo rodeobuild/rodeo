@@ -2,7 +2,7 @@
 
 import assert from "node:assert/strict";
 import { anyAcross, bendMap, bendTooTight, bulgeMap, deformed, deformedAround, farHeight, mappedLines, pointsOf, sizeOfPoints, taperMap, twistFaceMap, twistMap, type Frame } from "./deformShapes.ts";
-import { faceAndNeighbours, healed, isClosedMesh, meshVolume, solidFace, type Vec3 } from "./solidOps.ts";
+import { faceAndNeighbours, healed, isClosedMesh, meshVolume, solidFace, type Vec3 } from "@rodeo.build/geom/solidOps";
 
 const near = (a: number, b: number, tol: number): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
 
