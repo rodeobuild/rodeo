@@ -8,7 +8,7 @@
 
 import { NO_WASM } from "@rodeo.build/format";
 import type { BBox } from "@rodeo.build/vwx";
-import { blendPixel, type BlendMode } from "../blend.ts";
+import { BLEND_MODES, blendPixel, type BlendMode } from "../blend.ts";
 import { allFinite, u8 } from "../adjust/color.ts";
 import { softenEdge } from "../flood.ts";
 import { sampleGrid, type PixelSelection } from "../selection.ts";
@@ -820,6 +820,19 @@ export function strongestEdge(g: Float32Array, w: number, h: number, x: number, 
  */
 export function quickDab(src: Raster, mask: Mask, cx: number, cy: number, radius: number, add: boolean): void {
   const { width: w, height: h, data } = src;
+  if (sizeOk(w, h) && data.length === w * h * 4 && mask.data.length === w * h && [cx, cy, radius].every(coordOk)) {
+    const out = wasm.call(806, [u8(data), w, h, mask.data, cx, cy, radius, add]);
+    if (out !== NO_WASM) {
+      mask.data.set(out as Uint8Array);
+      return;
+    }
+  }
+  quickDabTs(src, mask, cx, cy, radius, add);
+}
+
+/** quickDab's TypeScript body. */
+export function quickDabTs(src: Raster, mask: Mask, cx: number, cy: number, radius: number, add: boolean): void {
+  const { width: w, height: h, data } = src;
   const r = Math.max(0.5, radius);
   const reach = r * 2.5;
   const x0 = Math.max(0, Math.floor(cx - reach));
@@ -905,6 +918,19 @@ export function quickDab(src: Raster, mask: Mask, cx: number, cy: number, radius
  * share of the radius that is full strength.
  */
 export function brushDab(mask: Mask, cx: number, cy: number, radius: number, value: number, hardness = 0.6): void {
+  const { width: w, height: h } = mask;
+  if (sizeOk(w, h) && mask.data.length === w * h && [cx, cy, radius, value].every(coordOk) && Number.isFinite(hardness)) {
+    const out = wasm.call(807, [mask.data, w, h, cx, cy, radius, value, hardness]);
+    if (out !== NO_WASM) {
+      mask.data.set(out as Uint8Array);
+      return;
+    }
+  }
+  brushDabTs(mask, cx, cy, radius, value, hardness);
+}
+
+/** brushDab's TypeScript body. */
+export function brushDabTs(mask: Mask, cx: number, cy: number, radius: number, value: number, hardness = 0.6): void {
   const r = Math.max(0.5, radius);
   const solid = r * clamp(hardness, 0, 1);
   const fall = Math.max(1e-6, r - solid);
@@ -925,6 +951,29 @@ export function brushDab(mask: Mask, cx: number, cy: number, radius: number, val
  * With `preserve`, pixels that are clear in `src` stay clear. In place on `dst`.
  */
 export function solidFill(src: Raster, dst: Raster, coverage: Mask | null, rgb: Rgb, opacity: number, mode: BlendMode, preserve: boolean): void {
+  const n = dst.width * dst.height;
+  const modeIndex = BLEND_MODES.findIndex((m) => m.id === mode);
+  if (
+    sizeOk(dst.width, dst.height) &&
+    dst.data.length === n * 4 &&
+    (coverage === null || (coverage.data.length === n && coverage.data instanceof Uint8Array)) &&
+    (!preserve || src.data.length === n * 4) &&
+    modeIndex >= 0 &&
+    mode !== "dissolve" &&
+    Number.isFinite(opacity) &&
+    [rgb.r, rgb.g, rgb.b].every(Number.isFinite)
+  ) {
+    const out = wasm.call(808, [preserve ? u8(src.data) : null, u8(dst.data), dst.width, dst.height, coverage ? coverage.data : null, rgb.r, rgb.g, rgb.b, opacity, modeIndex, preserve]);
+    if (out !== NO_WASM) {
+      dst.data.set(out as Uint8Array);
+      return;
+    }
+  }
+  solidFillTs(src, dst, coverage, rgb, opacity, mode, preserve);
+}
+
+/** solidFill's TypeScript body. */
+export function solidFillTs(src: Raster, dst: Raster, coverage: Mask | null, rgb: Rgb, opacity: number, mode: BlendMode, preserve: boolean): void {
   const n = dst.width * dst.height;
   for (let p = 0; p < n; p++) {
     const cov = coverage ? coverage.data[p] / 255 : 1;

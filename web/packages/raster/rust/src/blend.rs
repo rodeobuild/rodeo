@@ -251,7 +251,7 @@ fn blend_color(mode: Mode, b: [f64; 3], s: [f64; 3]) -> [f64; 3] {
 }
 
 /// blendPixel (blend.ts), without dissolve: lays colour (r, g, b, 0–255) with coverage `a` over the pixel at byte `i`.
-fn blend_pixel(dst: &mut [u8], i: usize, r: f64, g: f64, b: f64, a: f64, mode: Mode) {
+pub fn blend_pixel(dst: &mut [u8], i: usize, r: f64, g: f64, b: f64, a: f64, mode: Mode) {
     if a <= 0.0 {
         return;
     }

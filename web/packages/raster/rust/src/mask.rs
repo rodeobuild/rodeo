@@ -3,12 +3,17 @@
 //!   1 rectMask(w, h, x0, y0, x1, y1)                 -> the mask's bytes
 //!   2 ellipseMask(w, h, x0, y0, x1, y1, antiAlias)   -> bytes (the points come from js::cos and js::sin, as Math's do)
 //!   3 polygonMask(w, h, xy, antiAlias)               xy: x and y of each point, flat -> bytes (even-odd, four sub-rows)
+//!   6 quickDab(src, w, h, mask, cx, cy, radius, add) -> the mask's bytes after the dab (src is w × h × 4 bytes)
+//!   7 brushDab(mask, w, h, cx, cy, radius, value, hardness) -> the mask's bytes after the dab
+//!   8 solidFill(src | null, dst, w, h, coverage | null, r, g, b, opacity, mode, preserve) -> dst's bytes after the fill
+//!     (src is read only when preserve; mode is the index in BLEND_MODES, never dissolve)
 //! Every number is a finite f64 of at most 1e12 and every size a whole positive count; the TypeScript checks that
 //! before it calls, so an out-of-range input never reaches here as a number that would overflow a sort.
 
 use rodeo_format::js;
 use rodeo_format::Value;
 
+use crate::blend::{blend_pixel, mode_of};
 use crate::select::to255;
 
 /// `Math.max(0, Math.min(a1, b1) - Math.max(a0, b0))`: the overlap of two spans, never negative.
@@ -111,6 +116,157 @@ pub fn ellipse_mask(w: usize, h: usize, x0: f64, y0: f64, x1: f64, y1: f64, anti
     polygon_mask(w, h, &pts, anti_alias)
 }
 
+fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
+    if v < lo {
+        lo
+    } else if v > hi {
+        hi
+    } else {
+        v
+    }
+}
+
+/// quickDab: the pixels connected to the centre's tip that are near its mean colour (the tolerance from the tip's
+/// spread) are set in `mask` to 255 (add) or 0. Joined pixels stop where the colour changes past the tolerance.
+#[allow(clippy::too_many_arguments)]
+pub fn quick_dab(src: &[u8], w: usize, h: usize, mask: &mut [u8], cx: f64, cy: f64, radius: f64, add: bool) {
+    let r = js::max(0.5, radius);
+    let reach = r * 2.5;
+    let x0 = js::max(0.0, (cx - reach).floor()) as i64;
+    let x1 = js::min((w as f64) - 1.0, (cx + reach).ceil()) as i64;
+    let y0 = js::max(0.0, (cy - reach).floor()) as i64;
+    let y1 = js::min((h as f64) - 1.0, (cy + reach).ceil()) as i64;
+    if x1 < x0 || y1 < y0 {
+        return;
+    }
+    let ylo = js::max(y0 as f64, (cy - r).floor()) as i64;
+    let yhi = js::min(y1 as f64, (cy + r).ceil()) as i64;
+    let xlo = js::max(x0 as f64, (cx - r).floor()) as i64;
+    let xhi = js::min(x1 as f64, (cx + r).ceil()) as i64;
+    let (mut n, mut sr, mut sg, mut sb) = (0f64, 0f64, 0f64, 0f64);
+    for y in ylo..=yhi {
+        for x in xlo..=xhi {
+            if js::hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy) > r {
+                continue;
+            }
+            let i = (y as usize * w + x as usize) * 4;
+            sr += src[i] as f64;
+            sg += src[i + 1] as f64;
+            sb += src[i + 2] as f64;
+            n += 1.0;
+        }
+    }
+    if n == 0.0 {
+        return;
+    }
+    let mr = sr / n;
+    let mg = sg / n;
+    let mb = sb / n;
+    let mut spread = 0f64;
+    for y in ylo..=yhi {
+        for x in xlo..=xhi {
+            if js::hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy) > r {
+                continue;
+            }
+            let i = (y as usize * w + x as usize) * 4;
+            spread += js::hypot3(src[i] as f64 - mr, src[i + 1] as f64 - mg, src[i + 2] as f64 - mb);
+        }
+    }
+    let tol = clamp(14.0 + 2.0 * (spread / n), 14.0, 70.0);
+    let bw = x1 - x0 + 1;
+    let bh = y1 - y0 + 1;
+    let mut seen = vec![0u8; (bw * bh) as usize];
+    let local = |x: i64, y: i64| ((y - y0) * bw + (x - x0)) as usize;
+    let like = |p: usize| {
+        let i = p * 4;
+        (src[i] as f64 - mr).abs() <= tol && (src[i + 1] as f64 - mg).abs() <= tol && (src[i + 2] as f64 - mb).abs() <= tol
+    };
+    let mut stack: Vec<usize> = Vec::new();
+    for y in ylo..=yhi {
+        for x in xlo..=xhi {
+            if js::hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy) > r {
+                continue;
+            }
+            let p = y as usize * w + x as usize;
+            if like(p) && seen[local(x, y)] == 0 {
+                seen[local(x, y)] = 1;
+                stack.push(p);
+            }
+        }
+    }
+    if stack.is_empty() {
+        let x = clamp(js::round(cx), x0 as f64, x1 as f64) as i64;
+        let y = clamp(js::round(cy), y0 as f64, y1 as f64) as i64;
+        seen[local(x, y)] = 1;
+        stack.push(y as usize * w + x as usize);
+    }
+    while let Some(p) = stack.pop() {
+        mask[p] = if add { 255 } else { 0 };
+        let x = (p % w) as i64;
+        let y = (p as i64 - x) / w as i64;
+        for (qx, qy) in [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)] {
+            if qx < x0 || qx > x1 || qy < y0 || qy > y1 || seen[local(qx, qy)] != 0 {
+                continue;
+            }
+            let q = qy as usize * w + qx as usize;
+            if !like(q) {
+                continue;
+            }
+            seen[local(qx, qy)] = 1;
+            stack.push(q);
+        }
+    }
+}
+
+/// brushDab: a soft round tip of `radius` at (cx, cy) moves each pixel of `mask` toward `value` by the tip's strength.
+#[allow(clippy::too_many_arguments)]
+pub fn brush_dab(mask: &mut [u8], w: usize, h: usize, cx: f64, cy: f64, radius: f64, value: f64, hardness: f64) {
+    let r = js::max(0.5, radius);
+    let solid = r * clamp(hardness, 0.0, 1.0);
+    let fall = js::max(1e-6, r - solid);
+    for y in js::max(0.0, (cy - r).floor()) as i64..=js::min((h as f64) - 1.0, (cy + r).ceil()) as i64 {
+        for x in js::max(0.0, (cx - r).floor()) as i64..=js::min((w as f64) - 1.0, (cx + r).ceil()) as i64 {
+            let d = js::hypot2(x as f64 + 0.5 - cx, y as f64 + 0.5 - cy);
+            if d > r {
+                continue;
+            }
+            let a = if d <= solid { 1.0 } else { 1.0 - (d - solid) / fall };
+            let p = y as usize * w + x as usize;
+            let m = mask[p] as f64;
+            mask[p] = to255(m + (value - m) * a);
+        }
+    }
+}
+
+/// solidFill: paints (r, g, b) over dst where coverage says (null: everywhere) at `opacity`, in `mode`. With `preserve`
+/// (src given), pixels clear in src stay clear.
+#[allow(clippy::too_many_arguments)]
+pub fn solid_fill(src: Option<&[u8]>, dst: &mut [u8], n: usize, coverage: Option<&[u8]>, rgb: [f64; 3], opacity: f64, mode: crate::blend::Mode) {
+    let op = clamp(opacity, 0.0, 1.0);
+    for p in 0..n {
+        let cov = match coverage {
+            Some(c) => c[p] as f64 / 255.0,
+            None => 1.0,
+        };
+        if cov <= 0.0 {
+            continue;
+        }
+        if let Some(s) = src {
+            if s[p * 4 + 3] == 0 {
+                continue;
+            }
+        }
+        blend_pixel(dst, p * 4, rgb[0], rgb[1], rgb[2], cov * op, mode);
+    }
+}
+
+fn bytes_of(v: &Value) -> Result<&[u8], String> {
+    match v {
+        Value::Bytes(b) => Ok(b),
+        _ => Err("a Uint8Array was expected".into()),
+    }
+}
+
 fn flag(v: &Value) -> bool {
     matches!(v, Value::Bool(true))
 }
@@ -145,6 +301,35 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let xy = input.at(2).nums().unwrap_or_default();
             let pts: Vec<(f64, f64)> = xy.chunks_exact(2).map(|c| (c[0], c[1])).collect();
             Ok(Value::Bytes(polygon_mask(w, h, &pts, flag(input.at(3)))))
+        }
+        6 => {
+            let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
+            let src = bytes_of(input.at(0))?;
+            let mut mask = bytes_of(input.at(3))?.to_vec();
+            quick_dab(src, w, h, &mut mask, num(input.at(4)), num(input.at(5)), num(input.at(6)), flag(input.at(7)));
+            Ok(Value::Bytes(mask))
+        }
+        7 => {
+            let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
+            let mut mask = bytes_of(input.at(0))?.to_vec();
+            brush_dab(&mut mask, w, h, num(input.at(3)), num(input.at(4)), num(input.at(5)), num(input.at(6)), num(input.at(7)));
+            Ok(Value::Bytes(mask))
+        }
+        8 => {
+            let src = match input.at(0) {
+                Value::Bytes(b) => Some(b.as_slice()),
+                _ => None,
+            };
+            let (w, h) = (num(input.at(2)) as usize, num(input.at(3)) as usize);
+            let mut dst = bytes_of(input.at(1))?.to_vec();
+            let coverage = match input.at(4) {
+                Value::Bytes(b) => Some(b.as_slice()),
+                _ => None,
+            };
+            let rgb = [num(input.at(5)), num(input.at(6)), num(input.at(7))];
+            let mode = mode_of(num(input.at(9)) as usize).ok_or("solidFill's mode is not a blend mode the module runs")?;
+            solid_fill(src, &mut dst, w * h, coverage, rgb, num(input.at(8)), mode);
+            Ok(Value::Bytes(dst))
         }
         _ => Err(format!("no operation {own} in mask")),
     }
