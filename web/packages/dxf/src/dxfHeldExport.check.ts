@@ -345,6 +345,41 @@ for (let seed = 1; seed <= SEEDS; seed++) {
 }
 console.log(`${failures === before ? "ok  " : "FAIL"} ${SEEDS} made-up drawings, ${variants(madeUp(1, 1).doc as Model, ["r12"]).length} option sets each`);
 
+// ---- edits then export: move, delete, add, undo, redo ---------------------------------------------------------------
+// The edits an editor makes on a drawing whose copy the module holds: a move, a delete, an add, then undo and redo of
+// them. After each, both ways agree on every option set (r12 and 2018), so the copy and its object index are patched
+// or let go in step with the drawing. The made-up drawings of the first seeds, with symbols and lights as above.
+before = failures;
+const EDIT_SEEDS = Math.min(SEEDS, 6);
+for (let seed = 1; seed <= EDIT_SEEDS; seed++) {
+  const s = madeUp(seed, 60 + seed * 7);
+  if (seed % 3 !== 0) addSymbols(s, seed);
+  addLights(s, seed);
+  const doc = s.doc as Model;
+  for (const l of doc.layers()) doc.objects(l.id);
+  const layer = doc.layers()[0]!.id;
+  const ids = doc.objects(layer).map((o) => o.id);
+  s.moveObjects(ids.slice(0, 3), 30, -20);
+  sameAll(`edits ${seed} after a move`, doc);
+  s.deleteObjects(ids.slice(3, 5));
+  sameAll(`edits ${seed} after a delete`, doc);
+  s.addObject(layer, { kind: "rect", x0: 0, y0: 0, x1: 10, y1: 5 });
+  sameAll(`edits ${seed} after an add`, doc);
+  s.undo();
+  sameAll(`edits ${seed} after an undo (the add)`, doc);
+  s.undo();
+  sameAll(`edits ${seed} after an undo (the delete)`, doc);
+  s.redo();
+  sameAll(`edits ${seed} after a redo (the delete)`, doc);
+  s.undo();
+  s.undo();
+  sameAll(`edits ${seed} after undoing the move and the delete`, doc);
+  s.redo();
+  s.redo();
+  sameAll(`edits ${seed} after redoing the move and the delete`, doc);
+}
+console.log(`${failures === before ? "ok  " : "FAIL"} ${EDIT_SEEDS} made-up drawings edited (move, delete, add, undo, redo) and exported both ways`);
+
 // ---- names in many scripts ---------------------------------------------------------------------------------------
 
 // Layer, class and symbol names whose lower case the taken set compares (modernName's toLowerCase): Latin-1, Greek with a

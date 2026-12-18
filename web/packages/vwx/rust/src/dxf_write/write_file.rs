@@ -9,8 +9,8 @@ use crate::dxf_write::write_entities::{
     emit, gradient_hatch, hatch, insert, insert3, layer_ink, mesh3d, pattern_hatch, start, viewport_entity, Ctx, Gradient, Ink, InsertAt, Insert3D,
     PatternLine, ViewportSpec, Writer, R,
 };
-use crate::dxf_write::write_gather::{num_key, opt_text, text, Gather, Layer, Obj, View};
-use crate::dxf_write::write_geom::{aci_of, dxf_gradient_of, fill_loops, pattern_line_of, rgb_of, solid_fill, xy_bounds_of, Loop};
+use crate::dxf_write::write_gather::{num_key, opt_text, text, AttrRef, Gather, Layer, Obj, View};
+use crate::dxf_write::write_geom::{aci_of, dxf_gradient_of, fill_loops, pattern_line_of, rgb_of, solid_fill, solid_fill_of, xy_bounds_of, Loop};
 use crate::dxf_write::write_model::{insert_of, insert_of_3d, leaves_of, paper_viewports_of, PaperViewport};
 use crate::dxf_write::write_text::{dxf_string_units, modern_name, num, pattern_name, precise_num, symbol_name, unique_name, Handles, Taken};
 use rodeo_format::js;
@@ -309,9 +309,9 @@ impl<'g> File<'g> {
     }
 
     /// inkOf: a pen's colour (exact `#rrggbb`, else 0) and its weight in mils.
-    fn ink_of(&self, a: &Value) -> R<Ink> {
-        let rgb = strict_rgb(self.color(an(a, "penFore"))?);
-        Ok(Ink { rgb, mils: Some(an(a, "lineWeight")) })
+    fn ink_of(&self, a: AttrRef) -> R<Ink> {
+        let rgb = strict_rgb(self.color(a.num("penFore"))?);
+        Ok(Ink { rgb, mils: Some(a.num("lineWeight")) })
     }
 
     /// The DXF name of a layer by class (classLayer).
@@ -327,7 +327,7 @@ impl<'g> File<'g> {
         let name = symbol_name(class_name, &mut self.taken, self.version.as_deref())?;
         let hidden = cls.map(|c| c.hidden).unwrap_or(false);
         let ink = match cls.and_then(|c| c.attrs) {
-            Some(a) => Some(self.ink_of(a)?),
+            Some(a) => Some(self.ink_of(AttrRef::Value(a))?),
             None => None,
         };
         self.class_layers.push((class_name.to_string(), DxfLayer { name: name.clone(), hidden, ink }));
@@ -424,7 +424,7 @@ impl<'g> File<'g> {
     fn named_fill(&mut self, w: &mut Writer, obj: &Obj<'g>, shape: &Shape, layer: &str, scale: f64) -> R<()> {
         let g = self.g;
         let Some(a) = obj.attrs else { return Ok(()) };
-        let Some(&ri) = self.fills.get(&num_key(-an(a, "fillPattern"))) else {
+        let Some(&ri) = self.fills.get(&num_key(-a.num("fillPattern"))) else {
             self.note("named hatch or gradient fill with no resource (outline only)");
             return Ok(());
         };
@@ -509,30 +509,30 @@ impl<'g> File<'g> {
         if shape.kind == "light" {
             return self.light_entity(w, obj, layer);
         }
-        let line_style = obj.attrs.map(|a| an(a, "lineStyle")).unwrap_or(0.0);
+        let line_style = obj.attrs.map(|a| a.num("lineStyle")).unwrap_or(0.0);
         let ltype = self.ltypes.name_for(line_style, scale)?;
         let pen = match obj.attrs {
             Some(a) => Some(self.ink_of(a)?),
             None => None,
         };
         let text_shape = shape.kind == "text";
-        if let Some(a) = obj.attrs.filter(|a| !text_shape && an(a, "fillPattern") < 0.0) {
-            if !obj.wireframe && an(a, "fillOpacity") > 0.0 {
+        if let Some(a) = obj.attrs.filter(|a| !text_shape && (*a).num("fillPattern") < 0.0) {
+            if !obj.wireframe && a.num("fillOpacity") > 0.0 {
                 self.named_fill(w, obj, shape, layer, scale)?;
             }
         } else if let Some(a) = obj.attrs {
             if !obj.wireframe
-                && an(a, "fillPattern") != 0.0
-                && an(a, "fillOpacity") > 0.0
-                && (!text_shape || text_is_filled(an(a, "fillPattern"), obj.parent_id.is_some()))
+                && a.num("fillPattern") != 0.0
+                && a.num("fillOpacity") > 0.0
+                && (!text_shape || text_is_filled(a.num("fillPattern"), obj.parent_id.is_some()))
             {
                 // a text's fill is its frame in its back colour; any other is its solid fill
                 let fill: Option<(String, bool)> = if text_shape {
-                    Some((self.color(an(a, "fillBack"))?.to_string(), false))
+                    Some((self.color(a.num("fillBack"))?.to_string(), false))
                 } else {
-                    let back = self.color(an(a, "fillBack"))?;
-                    let fore = self.color(an(a, "fillFore"))?;
-                    let v = solid_fill(a, back, fore)?;
+                    let back = self.color(a.num("fillBack"))?;
+                    let fore = self.color(a.num("fillFore"))?;
+                    let v = solid_fill_of(a.num("fillPattern"), a.num("fillOpacity"), back, fore)?;
                     match v {
                         Value::Null | Value::Undefined => None,
                         other => Some((text(field(&other, "css"))?, truthy(field(&other, "pattern")))),
@@ -1469,16 +1469,42 @@ impl LineTypes {
 }
 
 
-/// A part's text as string_from_utf16 gives it, an ASCII part (most of a DXF file) copied unit for byte without the
-/// general decoder.
+/// A part's text as string_from_utf16 gives it, read in place: UTF-8 written unit by unit (a surrogate pair as one
+/// character); a lone surrogate, which UTF-8 cannot hold, goes the general way (string_from_utf16 gives its Str16).
 fn part_value(units: &[u16]) -> Value {
-    // one pass with no early exit, which the compiler runs many units at a time
-    if units.iter().fold(0u16, |a, &u| a | u) < 0x80 {
-        // every unit is below 0x80, so the bytes are the text's UTF-8
-        let bytes: Vec<u8> = units.iter().map(|&u| u as u8).collect();
-        if let Ok(s) = String::from_utf8(bytes) {
-            return Value::Str(s);
+    let mut out: Vec<u8> = Vec::with_capacity(units.len() + units.len() / 4);
+    let mut i = 0;
+    while i < units.len() {
+        // a run of ASCII units, copied as bytes (most of a file)
+        let run = units[i..].iter().position(|&u| u >= 0x80).unwrap_or(units.len() - i);
+        out.extend(units[i..i + run].iter().map(|&u| u as u8));
+        i += run;
+        if i == units.len() {
+            break;
+        }
+        let u = units[i];
+        if u < 0x800 {
+            out.push(0xC0 | (u >> 6) as u8);
+            out.push(0x80 | (u & 0x3F) as u8);
+            i += 1;
+        } else if (0xD800..0xDC00).contains(&u) && units.get(i + 1).is_some_and(|&lo| (0xDC00..0xE000).contains(&lo)) {
+            let cp = 0x10000 + (((u as u32) - 0xD800) << 10) + (units[i + 1] as u32 - 0xDC00);
+            out.push(0xF0 | (cp >> 18) as u8);
+            out.push(0x80 | ((cp >> 12) & 0x3F) as u8);
+            out.push(0x80 | ((cp >> 6) & 0x3F) as u8);
+            out.push(0x80 | (cp & 0x3F) as u8);
+            i += 2;
+        } else if (0xD800..0xE000).contains(&u) {
+            return js::string_from_utf16(units);
+        } else {
+            out.push(0xE0 | (u >> 12) as u8);
+            out.push(0x80 | ((u >> 6) & 0x3F) as u8);
+            out.push(0x80 | (u & 0x3F) as u8);
+            i += 1;
         }
     }
-    js::string_from_utf16(units)
+    match String::from_utf8(out) {
+        Ok(s) => Value::Str(s),
+        Err(_) => js::string_from_utf16(units),
+    }
 }

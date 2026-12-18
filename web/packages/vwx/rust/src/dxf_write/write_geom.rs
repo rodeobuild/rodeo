@@ -213,8 +213,11 @@ pub fn poly_mesh_of(t: &[f32]) -> Value {
 /// solidFill: the solid colour a fill is drawn in (back for fill 1, the pattern's mix of fore and back for a raw pattern),
 /// given the two colours as CSS. `pattern` says a mix was made. Null for no fill, a named hatch or gradient.
 pub fn solid_fill(attrs: &Value, back: &str, fore: &str) -> Result<Value, String> {
-    let pattern = num(field(attrs, "fillPattern"));
-    let opacity = num(field(attrs, "fillOpacity"));
+    solid_fill_of(num(field(attrs, "fillPattern")), num(field(attrs, "fillOpacity")), back, fore)
+}
+
+/// solidFill from the pattern and opacity numbers an object's attributes give (see solid_fill).
+pub fn solid_fill_of(pattern: f64, opacity: f64, back: &str, fore: &str) -> Result<Value, String> {
     if pattern == 0.0 || !(opacity > 0.0) {
         return Ok(Value::Null);
     }

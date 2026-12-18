@@ -225,6 +225,7 @@ Code: `web/packages/dxf/src/read.ts` (`xdicOf`)
 
 ## Open questions
 
+- 🟠 Writer (2026-12-18, opt-dxf-writer-speed): a shape with `rx: null` gets different handles from the TypeScript on operation 149 (the gather as it is). This is pre-existing; the flat operation 151 does not share it. The public samples and the made-up drawings in dxfGatherFlat.check.ts have no `rx: null`, so this was found by reading the rx handling (write_flat.rs, dxfGatherFlat.ts), not by a failing check.
 - A hatch pattern whose work (its lines, dash steps and strokes) passes `MAX_PATTERN_WORK` (4,000,000) is not drawn, in read.ts and hatch.rs alike: a fine spacing over a large loop made tens of millions of strokes. The largest pattern among the public samples costs 43,784.
 - A style's keys come in the order its spreads leave them: `{ ...style, color, index: undefined }` keeps `index` where `style` had it (as undefined), and a fresh style puts `index` after `color`. The Rust port of the whole walk (`parseDxf`) has to keep that order per style, not rebuild it in one fixed order (2026-12-09, from the MLINE and leader port). Done in `walk.rs`: a style is the object read.ts makes, each key set in its place, and `dxfWalkWasm.check.ts` compares the keys in order (2026-12-09).
 - 🟠 A POLYLINE polygon mesh (flag 16) whose M or N count is not a whole number is no grid now; before, its corners ran past the vertices and the read threw (2026-12-09). No public sample has a polygon mesh.

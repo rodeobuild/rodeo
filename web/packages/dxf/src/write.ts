@@ -41,6 +41,7 @@ import { type Model3D, type ModelObject, modelOf } from "@rodeo.build/vwx/scene3
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
 import { type DxfGather, type DxfOptions, type DxfSource, type DxfVersion, DXF_DEFAULT, DXF_VERSIONS, dxfSourceOf, dxfSourceOfDocument, gatherDxf, pickLayers } from "./dxfGather.ts";
+import { flatDxfGather } from "./dxfGatherFlat.ts";
 export { DXF_DEFAULT, DXF_VERSIONS, type DxfOptions, type DxfVersion } from "./dxfGather.ts";
 import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
 import { joinParts } from "@rodeo.build/codecs";
@@ -97,8 +98,8 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
   }
   const g = gatherDxf(doc, opts);
   if (moduleWrites(g)) {
-    // dxf.wasm writes the same parts and counts the same report (operation 149); without it, the TypeScript
-    const got = wasm.call(149, [g]);
+    // dxf.wasm writes the same parts and counts the same report (operation 151, the flat gather); without it, the TypeScript
+    const got = wasm.call(151, [flatDxfGather(g)]);
     if (got !== NO_WASM) {
       const [parts, notes] = got as [string[], [string, number][]];
       if (opts.report) for (const [why, n] of notes) opts.report[why] = (opts.report[why] ?? 0) + n;
@@ -116,8 +117,15 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
  * at 469, 311 against 916) and loses at 21 (bedlam's floor-plan, 22 against 18) and on drawings with no mesh (the made-up
  * 200,000 objects, 1,052 against 598). 100 sits between the two with room either side; refit it there when the writer
  * or the crossing changes.
+ *
+ * 2026-12-18 (opt-dxf-writer-speed): the module's writer is faster (the toPrecision fast path, one-pass text and no
+ * string per entity header) and its first call too, so the gate comes down to 20. dxfExportRoute.check.ts (solo): the
+ * floor plan (21 floats per object) wins warm 9.7 against 14.9 (2018) and 10.9 against 17.3 (r12), first call 11.1
+ * against 16.2 and 12.4 against 17.0. Ladybug's sample (0.4 per object) still loses (15.8 against 8.2) and onoken loses
+ * (13.1 against 8.4 in r12), so they stay in the TypeScript; the made-up 30,000 objects with no mesh win in r12 (95
+ * against 158) but tie in 2018 (66 against 67) and have no mesh to gate on, so they stay too.
  */
-export const MODULE_MESH_PER_OBJECT = 100;
+export const MODULE_MESH_PER_OBJECT = 20;
 
 /** What the route's gate reads of a gather: its objects (on its layers and in its symbols) and its 3D mesh's floats. */
 export function gateMeasures(g: DxfGather): { objects: number; mesh: number } {
