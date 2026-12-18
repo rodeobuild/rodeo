@@ -1239,6 +1239,8 @@ let rSharedAt = 0;
 let rKeys: string[] = NO_KEYS;
 // the shapes read so far, by number (tags 18 and 19)
 let rShapes: Shape[] = NO_SHAPES;
+// the strings kept so far, by number (tags 21 and 22): each is decoded once, and every value with it is that one string
+let rStrs: string[] = NO_KEYS;
 
 function rU32(): number {
   const n = rD.getUint32(rAt, true);
@@ -1499,6 +1501,16 @@ function rValue(): unknown {
       rAt += 4;
       return n;
     }
+    case 21: {
+      const s = rStr();
+      rStrs.push(s);
+      return s;
+    }
+    case 22: {
+      const s = rStrs[rU32()];
+      if (s === undefined) throw new Error("a string number with no kept string");
+      return s;
+    }
     default:
       throw new Error(`a value with tag ${tag}, which is not one`);
   }
@@ -1523,6 +1535,7 @@ function read(b: Uint8Array, oneBuffer: boolean): unknown {
   rSharedAt = 0;
   rKeys = [];
   rShapes = [];
+  rStrs = [];
   try {
     return rValue();
   } finally {
@@ -1533,6 +1546,7 @@ function read(b: Uint8Array, oneBuffer: boolean): unknown {
     rSharedU8 = NO_BYTES;
     rKeys = NO_KEYS;
     rShapes = NO_SHAPES;
+    rStrs = NO_KEYS;
   }
 }
 
