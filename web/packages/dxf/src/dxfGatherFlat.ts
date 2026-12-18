@@ -10,6 +10,10 @@
 // where it reads None). Anything else goes whole. The wire keeps only what the writer reads: not an object's type name,
 // layer, class index, name, byClass, turned, worksheet, clip, inClasses or bounds, nor the attributes it never reads
 // (penBack, penOpacity). The row slots are read by write_flat.rs; keep the two in step.
+//
+// The cost (2026-12-18, opt-dxf-gather-rust): each field is read once, by its name, in straight-line code (the checks
+// first, then the writes in the same order, so the string table is the same as before); the points and vertices go into
+// growing Float64Arrays rather than JavaScript arrays of numbers, which are copied out once at the end.
 
 import type { ObjectInfo } from "@rodeo.build/vwx/types";
 import type { DxfGather } from "./dxfGather.ts";
@@ -109,6 +113,63 @@ export interface FlatBlock {
   rest: [number, ObjectInfo][];
 }
 
+/** The fields of an object a row reads, by name (its other fields are not the writer's). */
+interface RowObject {
+  id?: unknown;
+  kind?: unknown;
+  className?: unknown;
+  type?: unknown;
+  wireframe?: unknown;
+  parentId?: unknown;
+  symbol?: unknown;
+  insertion?: unknown;
+  patternScale?: unknown;
+  fillMap?: unknown;
+  attrs?: unknown;
+  shape?: unknown;
+}
+/** The attributes a row reads. */
+interface RowAttrs {
+  lineStyle?: unknown;
+  lineWeight?: unknown;
+  penFore?: unknown;
+  fillBack?: unknown;
+  fillFore?: unknown;
+  fillPattern?: unknown;
+  fillOpacity?: unknown;
+}
+/** The fields of a shape a row reads. */
+interface RowShape {
+  kind?: unknown;
+  lines?: unknown;
+  hidden?: unknown;
+  image?: unknown;
+  imageMime?: unknown;
+  heldImage?: unknown;
+  light?: unknown;
+  points?: unknown;
+  closed?: unknown;
+  bbox?: unknown;
+  vertices?: unknown;
+  center?: unknown;
+  anchor?: unknown;
+  rx?: unknown;
+  ry?: unknown;
+  startAngle?: unknown;
+  sweepAngle?: unknown;
+  textSize?: unknown;
+  textAngle?: unknown;
+  hAlign?: unknown;
+  vAlign?: unknown;
+  fontIndex?: unknown;
+  textStyle?: unknown;
+  text?: unknown;
+  bold?: unknown;
+  italic?: unknown;
+  underline?: unknown;
+  roundRect?: unknown;
+}
+
 /** Whether `p` reads as a Pt in the module: an object whose x and y are numbers. */
 const isPt = (p: unknown): p is { x: number; y: number } => {
   if (typeof p !== "object" || p === null) return false;
@@ -116,34 +177,56 @@ const isPt = (p: unknown): p is { x: number; y: number } => {
   return typeof q.x === "number" && typeof q.y === "number";
 };
 const absent = (v: unknown): boolean => v === undefined || v === null;
-const ATTR_KEYS = ["lineStyle", "lineWeight", "penFore", "fillBack", "fillFore", "fillPattern", "fillOpacity"] as const;
-// the shape's numeric fields the writer reads, checked and written (made once: a list built per object was most of the flatten's time)
-const SHAPE_NUMBER_KEYS = ["rx", "ry", "startAngle", "sweepAngle", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle"] as const;
-const SHAPE_BOOL_KEYS = ["bold", "italic", "underline"] as const;
-const SHAPE_NUMBERS: [number, number, string][] = [
-  [FL_RX, S.rx, "rx"],
-  [FL_RY, S.ry, "ry"],
-  [FL_START, S.startAngle, "startAngle"],
-  [FL_SWEEP, S.sweepAngle, "sweepAngle"],
-  [FL_TSIZE, S.textSize, "textSize"],
-  [FL_TANG, S.textAngle, "textAngle"],
-  [FL_HALIGN, S.hAlign, "hAlign"],
-  [FL_VALIGN, S.vAlign, "vAlign"],
-  [FL_FONT, S.font, "fontIndex"],
-  [FL_TSTYLE, S.textStyle, "textStyle"],
-];
 
-/** The writer of one block: the rows, the arrays grow as objects are written (plain loops, no closures per object). */
+/** A growing array of floats: points and vertices are pushed as numbers, and copied out once, exact in length. */
+class Floats {
+  a: Float64Array;
+  n = 0;
+
+  constructor(cap: number) {
+    this.a = new Float64Array(cap);
+  }
+
+  private grow(need: number): void {
+    let c = Math.max(64, this.a.length * 2);
+    while (c < need) c *= 2;
+    const b = new Float64Array(c);
+    b.set(this.a.subarray(0, this.n));
+    this.a = b;
+  }
+
+  push2(x: number, y: number): void {
+    if (this.n + 2 > this.a.length) this.grow(this.n + 2);
+    this.a[this.n++] = x;
+    this.a[this.n++] = y;
+  }
+
+  push4(x: number, y: number, z: number, w: number): void {
+    if (this.n + 4 > this.a.length) this.grow(this.n + 4);
+    this.a[this.n++] = x;
+    this.a[this.n++] = y;
+    this.a[this.n++] = z;
+    this.a[this.n++] = w;
+  }
+
+  done(): Float64Array {
+    return this.a.slice(0, this.n);
+  }
+}
+
+/** The writer of one block: the rows, and the tables as they are filled (plain code, no closures per object). */
 class Block {
-  rows: Float64Array;
-  pts: number[] = [];
-  verts: number[] = [];
-  strs: string[] = [];
-  rest: [number, ObjectInfo][] = [];
-  private index = new Map<string, number>();
+  readonly rows: Float64Array;
+  readonly pts: Floats;
+  readonly verts: Floats;
+  readonly strs: string[] = [];
+  readonly rest: [number, ObjectInfo][] = [];
+  private readonly index = new Map<string, number>();
 
   constructor(n: number) {
     this.rows = new Float64Array(n * FLAT_W);
+    this.pts = new Floats(Math.max(64, n * 4));
+    this.verts = new Floats(Math.max(64, n * 4));
   }
 
   /** A string as the next entry of the table (for a string that is unique to its object). */
@@ -163,8 +246,41 @@ class Block {
   }
 
   finish(): FlatBlock {
-    return { rows: this.rows, pts: Float64Array.from(this.pts), verts: Float64Array.from(this.verts), strs: this.strs, rest: this.rest };
+    return { rows: this.rows, pts: this.pts.done(), verts: this.verts.done(), strs: this.strs, rest: this.rest };
   }
+}
+
+/** The attributes as write_flat.rs reads them: each of the seven a number or absent (a null is refused). */
+function attrsOk(a: RowAttrs): boolean {
+  return (a.lineStyle === undefined || typeof a.lineStyle === "number") && (a.lineWeight === undefined || typeof a.lineWeight === "number") && (a.penFore === undefined || typeof a.penFore === "number") && (a.fillBack === undefined || typeof a.fillBack === "number") && (a.fillFore === undefined || typeof a.fillFore === "number") && (a.fillPattern === undefined || typeof a.fillPattern === "number") && (a.fillOpacity === undefined || typeof a.fillOpacity === "number");
+}
+
+/** A shape as write_flat.rs reads it (its checks; the shape is present, not null). */
+function shapeOk(sh: RowShape): boolean {
+  if (typeof sh !== "object" || typeof sh.kind !== "string") return false;
+  if (!absent(sh.lines) || !absent(sh.hidden) || !absent(sh.image) || !absent(sh.imageMime) || !absent(sh.heldImage) || !absent(sh.light)) return false;
+  if (sh.points !== undefined && !(Array.isArray(sh.points) && sh.points.every(isPt))) return false;
+  const bb = sh.bbox as { x0?: unknown; y0?: unknown; x1?: unknown; y1?: unknown } | null | undefined;
+  if (!absent(bb) && !(typeof bb === "object" && typeof bb!.x0 === "number" && typeof bb!.y0 === "number" && typeof bb!.x1 === "number" && typeof bb!.y1 === "number")) return false;
+  if (!absent(sh.vertices) && !(Array.isArray(sh.vertices) && sh.vertices.every(vertexOk))) return false;
+  if (!absent(sh.center) && !isPt(sh.center)) return false;
+  if (!absent(sh.anchor) && !isPt(sh.anchor)) return false;
+  if (!absent(sh.rx) && typeof sh.rx !== "number") return false;
+  if (!absent(sh.ry) && typeof sh.ry !== "number") return false;
+  if (!absent(sh.startAngle) && typeof sh.startAngle !== "number") return false;
+  if (!absent(sh.sweepAngle) && typeof sh.sweepAngle !== "number") return false;
+  if (!absent(sh.textSize) && typeof sh.textSize !== "number") return false;
+  if (!absent(sh.textAngle) && typeof sh.textAngle !== "number") return false;
+  if (!absent(sh.hAlign) && typeof sh.hAlign !== "number") return false;
+  if (!absent(sh.vAlign) && typeof sh.vAlign !== "number") return false;
+  if (!absent(sh.fontIndex) && typeof sh.fontIndex !== "number") return false;
+  if (!absent(sh.textStyle) && typeof sh.textStyle !== "number") return false;
+  if (!absent(sh.text) && typeof sh.text !== "string") return false;
+  if (!absent(sh.bold) && typeof sh.bold !== "boolean") return false;
+  if (!absent(sh.italic) && typeof sh.italic !== "boolean") return false;
+  if (!absent(sh.underline) && typeof sh.underline !== "boolean") return false;
+  if (!absent(sh.roundRect) && !roundOk(sh.roundRect)) return false;
+  return true;
 }
 
 /**
@@ -172,10 +288,12 @@ class Block {
  * caller sends it whole). The checks follow write_flat.rs's reads one for one.
  */
 function rowOf(b: Block, o: number, ob: ObjectInfo): boolean {
-  const r = b.rows;
-  const at = (k: number): number => o + k;
-  const f = ob as unknown as Record<string, unknown>;
-  if (typeof f.id !== "string" || typeof f.kind !== "string" || typeof f.className !== "string" || typeof f.type !== "number") return false;
+  const f = ob as unknown as RowObject;
+  const id = f.id;
+  const kind = f.kind;
+  const className = f.className;
+  const type = f.type;
+  if (typeof id !== "string" || typeof kind !== "string" || typeof className !== "string" || typeof type !== "number") return false;
   const parent = f.parentId;
   if (!absent(parent) && typeof parent !== "string") return false;
   const symbol = f.symbol;
@@ -185,116 +303,134 @@ function rowOf(b: Block, o: number, ob: ObjectInfo): boolean {
   const patternScale = f.patternScale;
   if (!absent(patternScale) && typeof patternScale !== "number") return false;
   if (!absent(f.fillMap)) return false;
-  const attrs = f.attrs;
+  const attrs = f.attrs as RowAttrs | null | undefined;
   if (!absent(attrs)) {
-    if (typeof attrs !== "object") return false;
-    for (const k of ATTR_KEYS) {
-      const x = (attrs as Record<string, unknown>)[k];
-      if (!(x === undefined || typeof x === "number")) return false;
-    }
+    if (typeof attrs !== "object" || !attrsOk(attrs!)) return false;
   }
-  const shape = f.shape as Record<string, unknown> | null | undefined;
-  if (shape !== null && shape !== undefined) {
-    if (typeof shape !== "object" || typeof shape.kind !== "string") return false;
-    if (!absent(shape.lines) || !absent(shape.hidden) || !absent(shape.image) || !absent(shape.imageMime) || !absent(shape.heldImage) || !absent(shape.light)) return false;
-    if (shape.points !== undefined && !(Array.isArray(shape.points) && shape.points.every(isPt))) return false;
-    if (!absent(shape.bbox) && !(typeof shape.bbox === "object" && typeof (shape.bbox as Record<string, unknown>).x0 === "number" && typeof (shape.bbox as Record<string, unknown>).y0 === "number" && typeof (shape.bbox as Record<string, unknown>).x1 === "number" && typeof (shape.bbox as Record<string, unknown>).y1 === "number")) return false;
-    if (!absent(shape.vertices) && !(Array.isArray(shape.vertices) && shape.vertices.every(vertexOk))) return false;
-    if (!absent(shape.center) && !isPt(shape.center)) return false;
-    if (!absent(shape.anchor) && !isPt(shape.anchor)) return false;
-    for (const k of SHAPE_NUMBER_KEYS) {
-      const x = shape[k];
-      if (!absent(x) && typeof x !== "number") return false;
-    }
-    if (!absent(shape.text) && typeof shape.text !== "string") return false;
-    for (const k of SHAPE_BOOL_KEYS) {
-      const x = shape[k];
-      if (!absent(x) && typeof x !== "boolean") return false;
-    }
-    if (!absent(shape.roundRect) && !roundOk(shape.roundRect)) return false;
-  }
+  const shape = f.shape as RowShape | null | undefined;
+  if (shape !== null && shape !== undefined && !shapeOk(shape)) return false;
 
-  // every check passed: write the row
+  // every check passed: write the row, in the order the string table has always been filled in
+  const r = b.rows;
   let flags = 0;
-  r[at(S.type)] = f.type;
+  r[o + S.type] = type;
   if (f.wireframe) flags += FL_WIRE;
   // an id is unique to its object, so it goes into the table as it is (no lookup)
-  r[at(S.id)] = b.push(f.id);
-  r[at(S.kind)] = b.intern(f.kind);
-  r[at(S.className)] = b.intern(f.className);
+  r[o + S.id] = b.push(id);
+  r[o + S.kind] = b.intern(kind);
+  r[o + S.className] = b.intern(className);
   if (typeof parent === "string") {
     flags += FL_PARENT;
-    r[at(S.parent)] = b.intern(parent);
+    r[o + S.parent] = b.intern(parent);
   }
   if (typeof symbol === "number") {
     flags += FL_SYMBOL;
-    r[at(S.symbol)] = symbol;
+    r[o + S.symbol] = symbol;
   }
   if (isPt(insertion)) {
     flags += FL_INSERT;
-    r[at(S.insX)] = insertion.x;
-    r[at(S.insY)] = insertion.y;
+    r[o + S.insX] = insertion.x;
+    r[o + S.insY] = insertion.y;
   }
   if (typeof patternScale === "number") {
     flags += FL_PATSCALE;
-    r[at(S.patternScale)] = patternScale;
+    r[o + S.patternScale] = patternScale;
   }
   if (!absent(attrs)) {
+    const a = attrs as RowAttrs;
     flags += FL_ATTRS;
-    for (let j = 0; j < ATTR_KEYS.length; j++) {
-      const x = (attrs as Record<string, unknown>)[ATTR_KEYS[j]!];
-      r[at(S.lineStyle + j)] = x === undefined ? Number.NaN : (x as number);
-    }
+    r[o + S.lineStyle] = a.lineStyle === undefined ? Number.NaN : (a.lineStyle as number);
+    r[o + S.lineWeight] = a.lineWeight === undefined ? Number.NaN : (a.lineWeight as number);
+    r[o + S.penFore] = a.penFore === undefined ? Number.NaN : (a.penFore as number);
+    r[o + S.fillBack] = a.fillBack === undefined ? Number.NaN : (a.fillBack as number);
+    r[o + S.fillFore] = a.fillFore === undefined ? Number.NaN : (a.fillFore as number);
+    r[o + S.fillPattern] = a.fillPattern === undefined ? Number.NaN : (a.fillPattern as number);
+    r[o + S.fillOpacity] = a.fillOpacity === undefined ? Number.NaN : (a.fillOpacity as number);
   }
   if (shape !== null && shape !== undefined) {
-    const sh = shape as Record<string, unknown>;
+    const sh = shape as RowShape;
     flags += FL_SHAPE;
-    r[at(S.shapeKind)] = b.intern(sh.kind as string);
+    r[o + S.shapeKind] = b.intern(sh.kind as string);
     if (sh.points !== undefined) {
       const ps = sh.points as { x: number; y: number }[];
       flags += FL_POINTS;
-      r[at(S.pointsAt)] = b.pts.length / 2;
-      r[at(S.pointsN)] = ps.length;
-      for (const p of ps) b.pts.push(p.x, p.y);
+      r[o + S.pointsAt] = b.pts.n / 2;
+      r[o + S.pointsN] = ps.length;
+      for (let i = 0; i < ps.length; i++) b.pts.push2(ps[i]!.x, ps[i]!.y);
     }
     if (sh.closed) flags += FL_CLOSED;
     if (!absent(sh.bbox)) {
       const bb = sh.bbox as { x0: number; y0: number; x1: number; y1: number };
       flags += FL_BBOX;
-      r[at(S.bx0)] = bb.x0;
-      r[at(S.by0)] = bb.y0;
-      r[at(S.bx1)] = bb.x1;
-      r[at(S.by1)] = bb.y1;
+      r[o + S.bx0] = bb.x0;
+      r[o + S.by0] = bb.y0;
+      r[o + S.bx1] = bb.x1;
+      r[o + S.by1] = bb.y1;
     }
     if (!absent(sh.vertices)) {
       const vs = sh.vertices as { p: { x: number; y: number }; kind?: unknown; radius?: unknown }[];
       flags += FL_VERTS;
-      r[at(S.vertsAt)] = b.verts.length / 4;
-      r[at(S.vertsN)] = vs.length;
-      for (const v of vs) {
-        b.verts.push(v.p.x, v.p.y, v.radius === undefined ? Number.NaN : v.radius === null ? 0 : (v.radius as number), absent(v.kind) ? -1 : b.intern(v.kind as string));
+      r[o + S.vertsAt] = b.verts.n / 4;
+      r[o + S.vertsN] = vs.length;
+      for (let i = 0; i < vs.length; i++) {
+        const v = vs[i]!;
+        const radius = v.radius === undefined ? Number.NaN : v.radius === null ? 0 : (v.radius as number);
+        b.verts.push4(v.p.x, v.p.y, radius, absent(v.kind) ? -1 : b.intern(v.kind as string));
       }
     }
     if (!absent(sh.center)) {
       flags += FL_CENTER;
-      r[at(S.cx)] = (sh.center as { x: number }).x;
-      r[at(S.cy)] = (sh.center as { y: number }).y;
+      r[o + S.cx] = (sh.center as { x: number }).x;
+      r[o + S.cy] = (sh.center as { y: number }).y;
     }
-    for (const [bit, slot, key] of SHAPE_NUMBERS) {
-      const x = sh[key];
-      if (typeof x === "number") {
-        flags += bit;
-        r[at(slot)] = x;
-      }
+    if (typeof sh.rx === "number") {
+      flags += FL_RX;
+      r[o + S.rx] = sh.rx;
+    }
+    if (typeof sh.ry === "number") {
+      flags += FL_RY;
+      r[o + S.ry] = sh.ry;
+    }
+    if (typeof sh.startAngle === "number") {
+      flags += FL_START;
+      r[o + S.startAngle] = sh.startAngle;
+    }
+    if (typeof sh.sweepAngle === "number") {
+      flags += FL_SWEEP;
+      r[o + S.sweepAngle] = sh.sweepAngle;
+    }
+    if (typeof sh.textSize === "number") {
+      flags += FL_TSIZE;
+      r[o + S.textSize] = sh.textSize;
+    }
+    if (typeof sh.textAngle === "number") {
+      flags += FL_TANG;
+      r[o + S.textAngle] = sh.textAngle;
+    }
+    if (typeof sh.hAlign === "number") {
+      flags += FL_HALIGN;
+      r[o + S.hAlign] = sh.hAlign;
+    }
+    if (typeof sh.vAlign === "number") {
+      flags += FL_VALIGN;
+      r[o + S.vAlign] = sh.vAlign;
+    }
+    if (typeof sh.fontIndex === "number") {
+      flags += FL_FONT;
+      r[o + S.font] = sh.fontIndex;
+    }
+    if (typeof sh.textStyle === "number") {
+      flags += FL_TSTYLE;
+      r[o + S.textStyle] = sh.textStyle;
     }
     if (typeof sh.text === "string") {
       flags += FL_TEXT;
-      r[at(S.text)] = b.intern(sh.text);
+      r[o + S.text] = b.intern(sh.text);
     }
     if (!absent(sh.anchor)) {
       flags += FL_ANCHOR;
-      r[at(S.ax)] = (sh.anchor as { x: number }).x;
-      r[at(S.ay)] = (sh.anchor as { y: number }).y;
+      r[o + S.ax] = (sh.anchor as { x: number }).x;
+      r[o + S.ay] = (sh.anchor as { y: number }).y;
     }
     if (typeof sh.bold === "boolean") flags += FL_BOLD + (sh.bold ? FL_BOLD_ON : 0);
     if (typeof sh.italic === "boolean") flags += FL_ITALIC + (sh.italic ? FL_ITALIC_ON : 0);
@@ -302,14 +438,14 @@ function rowOf(b: Block, o: number, ob: ObjectInfo): boolean {
     if (!absent(sh.roundRect)) {
       const rr = sh.roundRect as { corners: { x: number; y: number }[]; rx: number; ry: number };
       flags += FL_ROUND;
-      r[at(S.roundAt)] = b.pts.length / 2;
-      r[at(S.roundN)] = rr.corners.length;
-      for (const c of rr.corners) b.pts.push(c.x, c.y);
-      r[at(S.roundRx)] = rr.rx;
-      r[at(S.roundRy)] = rr.ry;
+      r[o + S.roundAt] = b.pts.n / 2;
+      r[o + S.roundN] = rr.corners.length;
+      for (let i = 0; i < rr.corners.length; i++) b.pts.push2(rr.corners[i]!.x, rr.corners[i]!.y);
+      r[o + S.roundRx] = rr.rx;
+      r[o + S.roundRy] = rr.ry;
     }
   }
-  r[at(S.flags)] = flags;
+  r[o + S.flags] = flags;
   return true;
 }
 
@@ -332,9 +468,9 @@ export function flatBlock(list: ObjectInfo[]): FlatBlock {
   const b = new Block(list.length);
   for (let i = 0; i < list.length; i++) {
     // a row is only written once every check has passed (rowOf), so a rest object leaves nothing behind; its flags are -1
-    if (!rowOf(b, i * FLAT_W, list[i])) {
+    if (!rowOf(b, i * FLAT_W, list[i]!)) {
       b.rows[i * FLAT_W + S.flags] = -1;
-      b.rest.push([i, list[i]]);
+      b.rest.push([i, list[i]!]);
     }
   }
   return b.finish();
