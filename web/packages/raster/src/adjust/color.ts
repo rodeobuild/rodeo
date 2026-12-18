@@ -89,8 +89,17 @@ export function lumaOf(r: number, g: number, b: number): number {
   return 0.299 * r + 0.587 * g + 0.114 * b;
 }
 
-/** The histogram of one channel of `r`: 0 red, 1 green, 2 blue, 3 luminosity. */
+/** The histogram of one channel of `r`: 0 red, 1 green, 2 blue, 3 luminosity. One call to the module (op 704). */
 export function histogramOf(r: Raster, channel: 0 | 1 | 2 | 3): Uint32Array {
+  if (r.data.length === r.width * r.height * 4) {
+    const bytes = wasm.call(704, [u8(r.data), r.width, r.height, channel]);
+    if (bytes !== NO_WASM) return Uint32Array.from(bytes as ArrayLike<number>);
+  }
+  return histogramOfTs(r, channel);
+}
+
+/** histogramOf's TypeScript body. */
+export function histogramOfTs(r: Raster, channel: 0 | 1 | 2 | 3): Uint32Array {
   const hist = new Uint32Array(256);
   const s = r.data;
   for (let i = 0; i < s.length; i += 4) {

@@ -3,7 +3,10 @@
 // only those joined to it (Contiguous) or all over the picture, with an optionally softened edge
 // (Anti-alias). Shared by the Paint tool's modes and the Pixel Selection tool.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { u8 } from "./adjust/color.ts";
 import { newMask, type Mask, type Raster } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 /** True when pixel byte index `i` of `r` is within `tol` (0–255) of colour `c` in every channel and alpha. */
 export function near(r: Raster, i: number, c: readonly [number, number, number, number], tol: number): boolean {
@@ -23,6 +26,17 @@ export function pixelAt(r: Raster, x: number, y: number): [number, number, numbe
  * Empty when (x, y) is off the picture.
  */
 export function floodMask(r: Raster, x: number, y: number, tolerance: number, contiguous: boolean, antiAlias = false): Mask {
+  const { width: w, height: h } = r;
+  // one call to the module (rust/src/flood.rs, op 701) unless a number is not finite
+  if (r.data.length === w * h * 4 && Number.isFinite(x) && Number.isFinite(y) && Number.isFinite(tolerance)) {
+    const bytes = wasm.call(701, [u8(r.data), w, h, Math.floor(x), Math.floor(y), tolerance, contiguous ? 1 : 0, antiAlias ? 1 : 0]);
+    if (bytes !== NO_WASM) return { width: w, height: h, data: new Uint8Array(bytes as Uint8Array) };
+  }
+  return floodMaskTs(r, x, y, tolerance, contiguous, antiAlias);
+}
+
+/** floodMask's TypeScript body. */
+export function floodMaskTs(r: Raster, x: number, y: number, tolerance: number, contiguous: boolean, antiAlias = false): Mask {
   const { width: w, height: h } = r;
   const out = newMask(w, h);
   x = Math.floor(x);
@@ -62,8 +76,21 @@ export function floodMask(r: Raster, x: number, y: number, tolerance: number, co
   return out;
 }
 
-/** Half-covers the unselected pixels touching a selected one (four ways): the one-pixel soft edge of Anti-alias. In place. */
+/** Half-covers the unselected pixels touching a selected one (four ways): the one-pixel soft edge of Anti-alias. In place. One call to the module (op 702). */
 export function softenEdge(m: Mask): void {
+  const { width: w, height: h, data } = m;
+  if (data.length === w * h) {
+    const out = wasm.call(702, [u8(data), w, h]);
+    if (out !== NO_WASM) {
+      data.set(out as Uint8Array);
+      return;
+    }
+  }
+  softenEdgeTs(m);
+}
+
+/** softenEdge's TypeScript body. */
+export function softenEdgeTs(m: Mask): void {
   const { width: w, height: h, data } = m;
   const edge: number[] = [];
   for (let y = 0; y < h; y++) {

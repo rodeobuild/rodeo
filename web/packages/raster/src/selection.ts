@@ -5,7 +5,10 @@
 // The select/ tools make it, select/ops.ts changes it, select/ants.ts draws its edge.
 
 import type { BBox } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { allFinite, u8 } from "./adjust/color.ts";
 import { newMask, type Mask } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 export interface PixelSelection {
   /** where its grid lies in the drawing */
@@ -75,6 +78,23 @@ export function maskFor(box: BBox, w: number, h: number): Mask | null {
   const m = sel.mask;
   const same = (a: number, b: number): boolean => Math.abs(a - b) <= 1e-6 * Math.max(1, Math.abs(a), Math.abs(b));
   if (m.width === w && m.height === h && same(s.x0, box.x0) && same(s.x1, box.x1) && same(s.y0, box.y0) && same(s.y1, box.y1)) return m;
+  return sampleGrid(m, s, box, w, h);
+}
+
+/**
+ * The selection mask `m` (over the box `s`) sampled on a `w` × `h` grid over `box`: each grid pixel takes the mask pixel
+ * under its middle, nothing where the grid is off the mask. One call to the module (rust/src/flood.rs, op 703).
+ */
+export function sampleGrid(m: Mask, s: BBox, box: BBox, w: number, h: number): Mask {
+  if (m.data.length === m.width * m.height && Number.isInteger(w) && Number.isInteger(h) && w >= 0 && h >= 0 && allFinite(s.x0, s.x1, s.y0, s.y1, box.x0, box.x1, box.y0, box.y1)) {
+    const bytes = wasm.call(703, [u8(m.data), m.width, m.height, [s.x0, s.x1, s.y0, s.y1], [box.x0, box.x1, box.y0, box.y1], w, h]);
+    if (bytes !== NO_WASM) return { width: w, height: h, data: new Uint8Array(bytes as Uint8Array) };
+  }
+  return sampleGridTs(m, s, box, w, h);
+}
+
+/** sampleGrid's TypeScript body (also select/ops' sampleOnGrid, and maskFor's loop). */
+export function sampleGridTs(m: Mask, s: BBox, box: BBox, w: number, h: number): Mask {
   const out = newMask(w, h);
   const sx = (s.x1 - s.x0) / m.width;
   const sy = (s.y1 - s.y0) / m.height;

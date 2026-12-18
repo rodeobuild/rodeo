@@ -9,8 +9,9 @@
 import { NO_WASM } from "@rodeo.build/format";
 import type { BBox } from "@rodeo.build/vwx";
 import { blendPixel, type BlendMode } from "../blend.ts";
+import { allFinite, u8 } from "../adjust/color.ts";
 import { softenEdge } from "../flood.ts";
-import type { PixelSelection } from "../selection.ts";
+import { sampleGrid, type PixelSelection } from "../selection.ts";
 import { wasm } from "../wasm.ts";
 import { cloneRaster, luma, newMask, type Mask, type Raster, type Rgb } from "../types.ts";
 
@@ -39,6 +40,11 @@ const to255 = (v: number): number => clamp(Math.round(v), 0, 255);
 
 /** The selection's mask on an image `w` × `h` pixels over `box`: nearest pixel of the selection's own grid, nothing where it does not reach. */
 export function sampleOnGrid(sel: PixelSelection, box: BBox, w: number, h: number): Mask {
+  return sampleGrid(sel.mask, sel.box, box, w, h);
+}
+
+/** sampleOnGrid's loop, the TypeScript body that sampleGrid (selection.ts) keeps. */
+export function sampleOnGridTs(sel: PixelSelection, box: BBox, w: number, h: number): Mask {
   const out = newMask(w, h);
   const s = sel.box;
   const m = sel.mask;
@@ -302,6 +308,15 @@ export function featherTs(m: Mask, r: number): Mask {
 
 /** Up to `max` colours that the selected pixels of `mask` are mostly near: the middle of each 8-level colour bin, most common first. Flat [r, g, b, …]. */
 export function referenceColours(src: Raster, mask: Mask, max = 24): number[] {
+  if (src.data.length === src.width * src.height * 4 && mask.data.length * 4 <= src.data.length) {
+    const bytes = wasm.call(705, [u8(src.data), src.width, src.height, u8(mask.data), max]);
+    if (bytes !== NO_WASM) return Array.from(bytes as ArrayLike<number>);
+  }
+  return referenceColoursTs(src, mask, max);
+}
+
+/** referenceColours' TypeScript body. */
+export function referenceColoursTs(src: Raster, mask: Mask, max = 24): number[] {
   const counts = new Uint32Array(32768);
   const { data } = src;
   for (let p = 0; p < mask.data.length; p++) {
@@ -331,6 +346,15 @@ function nearAny(src: Raster, p: number, refs: readonly number[], tol: number): 
 
 /** Select › Similar: the selection plus every pixel of the picture near its colours (not only joined ones). */
 export function similar(src: Raster, mask: Mask, tol: number): Mask {
+  if (mask.data.length * 4 === src.data.length && allFinite(tol)) {
+    const bytes = wasm.call(706, [u8(src.data), src.width, src.height, u8(mask.data), tol]);
+    if (bytes !== NO_WASM) return { width: mask.width, height: mask.height, data: new Uint8Array(bytes as Uint8Array) };
+  }
+  return similarTs(src, mask, tol);
+}
+
+/** similar's TypeScript body. */
+export function similarTs(src: Raster, mask: Mask, tol: number): Mask {
   const refs = referenceColours(src, mask);
   const out: Mask = { width: mask.width, height: mask.height, data: new Uint8Array(mask.data) };
   for (let p = 0; p < out.data.length; p++) if (out.data[p] === 0 && nearAny(src, p, refs, tol)) out.data[p] = 255;
@@ -339,6 +363,16 @@ export function similar(src: Raster, mask: Mask, tol: number): Mask {
 
 /** Select › Grow: the selection plus the pixels joined to it, colour near its colours, spreading outward. */
 export function grow(src: Raster, mask: Mask, tol: number): Mask {
+  const { width: w, height: h } = src;
+  if (src.data.length === w * h * 4 && mask.data.length === w * h && allFinite(tol)) {
+    const bytes = wasm.call(707, [u8(src.data), w, h, u8(mask.data), tol]);
+    if (bytes !== NO_WASM) return { width: mask.width, height: mask.height, data: new Uint8Array(bytes as Uint8Array) };
+  }
+  return growTs(src, mask, tol);
+}
+
+/** grow's TypeScript body. */
+export function growTs(src: Raster, mask: Mask, tol: number): Mask {
   const { width: w, height: h } = src;
   const refs = referenceColours(src, mask);
   const out: Mask = { width: mask.width, height: mask.height, data: new Uint8Array(mask.data) };
