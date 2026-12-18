@@ -21,7 +21,9 @@
 // convention). The blocks touch at their faces and are not joined; the STL export joins them into one
 // solid with the same bounds and volume.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { RecordField } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 export const COLUMN2 = "Column2";
 
@@ -47,6 +49,11 @@ function text(fields: readonly RecordField[], name: string): string {
 
 /** Reads a Column2's parameters from its record's fields; null when a size is missing or the shaft is not rectangular. */
 export function column2Params(fields: readonly RecordField[]): Column2Params | null {
+  const out = wasm.call(1403, [fields]);
+  return out === NO_WASM ? column2ParamsTs(fields) : (out as Column2Params | null);
+}
+
+export function column2ParamsTs(fields: readonly RecordField[]): Column2Params | null {
   const overallHeight = num(fields, "OA Height");
   const shaftWidth = num(fields, "Shaft Width");
   const shaftDepth = num(fields, "Shaft Depth");
@@ -84,6 +91,11 @@ function box(x0: number, x1: number, y0: number, y1: number, z0: number, z1: num
  * shaft and the capital, each a closed block. Null when the parameters don't make a column.
  */
 export function column2Solid(p: Column2Params): Float32Array | null {
+  const out = wasm.call(1404, [p]);
+  return out === NO_WASM ? column2SolidTs(p) : (out as Float32Array | null);
+}
+
+export function column2SolidTs(p: Column2Params): Float32Array | null {
   const capH = p.capital?.height ?? 0;
   const baseH = p.base?.height ?? 0;
   const shaftTop = p.overallHeight - capH;
