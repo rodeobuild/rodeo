@@ -5,7 +5,9 @@
 // Pure: no DOM, no store, no shapes. A segment is its four numbers [ax, ay, bx, by].
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pointInPolygon, signedArea } from "./geom.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { pointInPolygonTs, signedAreaTs } from "./geom.ts";
+import { wasm } from "./wasm.ts";
 
 /** A segment from a to b, as [ax, ay, bx, by]. */
 export type SegNums = readonly number[];
@@ -58,7 +60,7 @@ function cuts(a: Pt, b: Pt, c: Pt, d: Pt, tol: number): number[] {
  * each other joined, repeated edges dropped and loose ends trimmed back to where they meet
  * something.
  */
-export function buildGraph(segsNums: readonly SegNums[]): Graph {
+export function buildGraphTs(segsNums: readonly SegNums[]): Graph {
   const segs: Seg[] = segsNums.map((s) => [
     { x: s[0]!, y: s[1]! },
     { x: s[2]!, y: s[3]! },
@@ -218,13 +220,13 @@ function innerCycle(g: Graph, p: Pt): number[] | null {
     if (!cycle || cycle.length < 3) continue;
     const pts = cycle.map((k) => g.pts[k]);
     // the outside of an island traces clockwise, or does not hold p: look further along the ray
-    if (signedArea(pts) > 0 && pointInPolygon(p, pts)) return cycle;
+    if (signedAreaTs(pts) > 0 && pointInPolygonTs(p, pts)) return cycle;
   }
   return null;
 }
 
 /** The boundary of the smallest area holding `p`, counter-clockwise; null when no outline encloses it. */
-export function innerBoundary(g: Graph, p: Pt): Pt[] | null {
+export function innerBoundaryTs(g: Graph, p: Pt): Pt[] | null {
   const cycle = innerCycle(g, p);
   return cycle ? polygonOf(g, cycle) : null;
 }
@@ -256,7 +258,7 @@ function outerOf(g: Graph, start: number): Pt[] | null {
 }
 
 /** The outside boundary of the connected outlines around `p`, counter-clockwise; null when none enclose it. */
-export function outerBoundary(g: Graph, p: Pt): Pt[] | null {
+export function outerBoundaryTs(g: Graph, p: Pt): Pt[] | null {
   const cycle = innerCycle(g, p);
   return cycle ? outerOf(g, cycle[0]) : null;
 }
@@ -265,7 +267,7 @@ export function outerBoundary(g: Graph, p: Pt): Pt[] | null {
  * The outside boundary of each set of connected outlines that encloses something,
  * counter-clockwise; sets lying inside another's boundary (islands) are left out.
  */
-export function outerBoundaries(g: Graph): Pt[][] {
+export function outerBoundariesTs(g: Graph): Pt[][] {
   const done = new Set<number>();
   const out: Pt[][] = [];
   g.adj.forEach((around, v) => {
@@ -284,5 +286,54 @@ export function outerBoundaries(g: Graph): Pt[][] {
     const outline = outerOf(g, v);
     if (outline && outline.length >= 3) out.push(outline);
   });
-  return out.filter((o) => !out.some((other) => other !== o && pointInPolygon(o[0], other)));
+  return out.filter((o) => !out.some((other) => other !== o && pointInPolygonTs(o[0], other)));
+}
+
+// ---- routed through geom.wasm (boundary.rs, module 3, ops 301 to 304): each keeps its TypeScript body as `<name>Ts`,
+// which the module matches to the bit. NO_WASM (no module in use, or the module hands the input over) runs the body.
+
+/** The x, y pairs of a flat list, as points. */
+function pairsOf(f: number[]): Pt[] {
+  const res: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) res.push({ x: f[i]!, y: f[i + 1]! });
+  return res;
+}
+
+/** A graph as the module reads it: its points flat, and each vertex's neighbours. */
+function graphArg(g: Graph): [Float64Array, number[][]] {
+  const flat = new Float64Array(g.pts.length * 2);
+  g.pts.forEach((p, i) => {
+    flat[2 * i] = p.x;
+    flat[2 * i + 1] = p.y;
+  });
+  return [flat, g.adj.map((l) => [...l])];
+}
+
+/** The planar graph the segments make (buildGraphTs, in geom.wasm when in use). */
+export function buildGraph(segs: readonly SegNums[]): Graph {
+  const out = wasm.call(301, [Float64Array.from(segs.flat())]);
+  if (out === NO_WASM) return buildGraphTs(segs);
+  const [pts, adj] = out as [number[], number[][]];
+  return { pts: pairsOf(pts), adj };
+}
+
+/** The boundary of the smallest area holding `p` (innerBoundaryTs, in geom.wasm when in use). */
+export function innerBoundary(g: Graph, p: Pt): Pt[] | null {
+  const out = wasm.call(302, [graphArg(g), [p.x, p.y]]);
+  if (out === NO_WASM) return innerBoundaryTs(g, p);
+  return out === null ? null : pairsOf(out as number[]);
+}
+
+/** The outside boundary of the connected outlines around `p` (outerBoundaryTs, in geom.wasm when in use). */
+export function outerBoundary(g: Graph, p: Pt): Pt[] | null {
+  const out = wasm.call(303, [graphArg(g), [p.x, p.y]]);
+  if (out === NO_WASM) return outerBoundaryTs(g, p);
+  return out === null ? null : pairsOf(out as number[]);
+}
+
+/** The outside boundary of each set of connected outlines that encloses something (outerBoundariesTs, in geom.wasm when in use). */
+export function outerBoundaries(g: Graph): Pt[][] {
+  const out = wasm.call(304, [graphArg(g)]);
+  if (out === NO_WASM) return outerBoundariesTs(g);
+  return (out as number[][]).map((f) => pairsOf(f));
 }

@@ -3,21 +3,23 @@
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
 //! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
-//! (the cutting, trimming and joining of paths).
+//! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces).
 
+pub mod boundary;
 pub mod cutting;
 pub mod geom;
 pub mod section;
 
 use rodeo_format::Value;
 
-/// The module's operations: op / 100 is the module (section 0, geom 1, cutting 2), op % 100 its own operation.
+/// The module's operations: op / 100 is the module (section 0, geom 1, cutting 2, boundary 3), op % 100 its own operation.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => section::call(own, input),
         1 => geom::call(own, input),
         2 => cutting::call(own, input),
+        3 => boundary::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }
