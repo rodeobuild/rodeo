@@ -146,17 +146,30 @@ fn is_name_char(b: u8) -> bool {
 /// One character as the version stores it (dxfModern.ts's encodeChar): before 2007 a character past ASCII and a
 /// backslash are \U+XXXX; from 2007 the character is written as it is.
 pub fn encode_char(ch: char, version: &str) -> String {
+    let mut out = String::new();
+    push_encode_char(&mut out, ch, version);
+    out
+}
+
+/// `encode_char` appended to `out`, with no string of its own (the text is ASCII or the character itself); gives its
+/// length in UTF-16 units.
+pub fn push_encode_char(out: &mut String, ch: char, version: &str) -> usize {
+    let start = out.len();
     if !escapes_text(version) {
-        return ch.to_string();
+        out.push(ch);
+        return ch.len_utf16();
     }
     if ch == '\\' {
-        return "\\U+005C".into();
+        out.push_str("\\U+005C");
+        return out.len() - start;
     }
     let cp = ch as u32;
     if cp < 128 {
-        return ch.to_string();
+        out.push(ch);
+        return 1;
     }
-    format!("\\U+{:04X}", cp)
+    let _ = std::fmt::Write::write_fmt(out, format_args!("\\U+{:04X}", cp));
+    out.len() - start
 }
 
 /// Before 2007 the file is ASCII and text is escaped (dxfModern.ts's escapesText).
@@ -169,12 +182,12 @@ pub fn encoded_prefix(s: &str, version: &str, max: usize) -> String {
     let mut out = String::new();
     let mut len = 0usize;
     for ch in s.chars() {
-        let piece = encode_char(ch, version);
-        let piece_len = units(&piece);
+        let mark = out.len();
+        let piece_len = push_encode_char(&mut out, ch, version);
         if len + piece_len > max {
+            out.truncate(mark);
             break;
         }
-        out.push_str(&piece);
         len += piece_len;
     }
     out
@@ -275,7 +288,9 @@ pub fn mtext_text(s: &str, version: &str) -> String {
                 out.push(ch);
             }
             '\\' => out.push_str(if escapes_text(version) { "\\U+005C" } else { "\\\\" }),
-            _ => out.push_str(&encode_char(ch, version)),
+            _ => {
+                push_encode_char(&mut out, ch, version);
+            }
         }
     }
     out
@@ -298,8 +313,12 @@ impl Handles {
         self.last.get()
     }
     pub fn next(&mut self) -> String {
+        format!("{:X}", self.next_num())
+    }
+    /// The next handle's number (next() as a number: the hex text is the caller's to write).
+    pub fn next_num(&mut self) -> u64 {
         self.last.set(self.last.get() + 1);
-        format!("{:X}", self.last.get())
+        self.last.get()
     }
     pub fn seed(&self) -> String {
         format!("{:X}", self.last.get() + 1)

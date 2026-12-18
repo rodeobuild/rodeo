@@ -86,7 +86,7 @@ impl Writer {
     /// A text's UTF-16 units onto the pairs: an ASCII text byte for byte (the same units, without decoding UTF-8).
     fn push_text(&mut self, text: &str) {
         if text.is_ascii() {
-            self.buf.extend(text.bytes().map(u16::from));
+            self.buf.extend(text.as_bytes().iter().map(|&b| u16::from(b)));
         } else {
             self.buf.extend(text.encode_utf16());
         }
@@ -106,6 +106,14 @@ impl Writer {
         self.pair_scratch(code);
     }
 
+    /// `pair(code, format!("{:X}", n))`: a handle, written with no string of its own.
+    pub fn pair_hex(&mut self, code: &str, n: u64) {
+        use std::fmt::Write as _;
+        self.scratch.clear();
+        let _ = write!(self.scratch, "{:X}", n);
+        self.pair_scratch(code);
+    }
+
     /// `pair(code, precise_num(v))`, with the text written straight into the pairs.
     pub fn pair_precise(&mut self, code: &str, v: f64) {
         self.scratch.clear();
@@ -117,7 +125,7 @@ impl Writer {
     fn pair_scratch(&mut self, code: &str) {
         self.push_text(code);
         self.end_line();
-        self.buf.extend(self.scratch.bytes().map(u16::from));
+        self.buf.extend(self.scratch.as_bytes().iter().map(|&b| u16::from(b)));
         self.end_line();
     }
 
@@ -213,13 +221,19 @@ pub fn sub(w: &mut Writer, name: &str) {
 /// start: an entity's type, its handle and owner (after R12), its layer, its line type, its pen and its subclass.
 pub fn start(w: &mut Writer, typ: &str, layer: &str, ltype: Option<&str>, subclass: Option<&str>) {
     w.pair("0", typ);
-    let head = w.ctx.as_mut().map(|c| (c.handles.next(), c.owner.clone()));
-    if let Some((handle, owner)) = head {
-        w.pair("5", &handle);
+    if w.ctx.is_some() {
+        // the handle is written in hex with no string of its own, and the owner is taken out of the context for the
+        // pairs and put back (the same text, with no clone per entity)
+        let handle = w.ctx.as_mut().map(|c| c.handles.next_num()).unwrap_or(0);
+        let owner = w.ctx.as_mut().map(|c| std::mem::take(&mut c.owner)).unwrap_or_default();
+        w.pair_hex("5", handle);
         w.pair("330", &owner);
         w.pair("100", "AcDbEntity");
         if w.paper {
             w.pair("67", "1");
+        }
+        if let Some(c) = w.ctx.as_mut() {
+            c.owner = owner;
         }
     }
     w.pair("8", layer);

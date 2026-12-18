@@ -117,6 +117,21 @@ const isPt = (p: unknown): p is { x: number; y: number } => {
 };
 const absent = (v: unknown): boolean => v === undefined || v === null;
 const ATTR_KEYS = ["lineStyle", "lineWeight", "penFore", "fillBack", "fillFore", "fillPattern", "fillOpacity"] as const;
+// the shape's numeric fields the writer reads, checked and written (made once: a list built per object was most of the flatten's time)
+const SHAPE_NUMBER_KEYS = ["rx", "ry", "startAngle", "sweepAngle", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle"] as const;
+const SHAPE_BOOL_KEYS = ["bold", "italic", "underline"] as const;
+const SHAPE_NUMBERS: [number, number, string][] = [
+  [FL_RX, S.rx, "rx"],
+  [FL_RY, S.ry, "ry"],
+  [FL_START, S.startAngle, "startAngle"],
+  [FL_SWEEP, S.sweepAngle, "sweepAngle"],
+  [FL_TSIZE, S.textSize, "textSize"],
+  [FL_TANG, S.textAngle, "textAngle"],
+  [FL_HALIGN, S.hAlign, "hAlign"],
+  [FL_VALIGN, S.vAlign, "vAlign"],
+  [FL_FONT, S.font, "fontIndex"],
+  [FL_TSTYLE, S.textStyle, "textStyle"],
+];
 
 /** The writer of one block: the rows, the arrays grow as objects are written (plain loops, no closures per object). */
 class Block {
@@ -129,6 +144,12 @@ class Block {
 
   constructor(n: number) {
     this.rows = new Float64Array(n * FLAT_W);
+  }
+
+  /** A string as the next entry of the table (for a string that is unique to its object). */
+  push(s: string): number {
+    this.strs.push(s);
+    return this.strs.length - 1;
   }
 
   intern(s: string): number {
@@ -181,12 +202,12 @@ function rowOf(b: Block, o: number, ob: ObjectInfo): boolean {
     if (!absent(shape.vertices) && !(Array.isArray(shape.vertices) && shape.vertices.every(vertexOk))) return false;
     if (!absent(shape.center) && !isPt(shape.center)) return false;
     if (!absent(shape.anchor) && !isPt(shape.anchor)) return false;
-    for (const k of ["rx", "ry", "startAngle", "sweepAngle", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle"]) {
+    for (const k of SHAPE_NUMBER_KEYS) {
       const x = shape[k];
       if (!absent(x) && typeof x !== "number") return false;
     }
     if (!absent(shape.text) && typeof shape.text !== "string") return false;
-    for (const k of ["bold", "italic", "underline"]) {
+    for (const k of SHAPE_BOOL_KEYS) {
       const x = shape[k];
       if (!absent(x) && typeof x !== "boolean") return false;
     }
@@ -197,7 +218,8 @@ function rowOf(b: Block, o: number, ob: ObjectInfo): boolean {
   let flags = 0;
   r[at(S.type)] = f.type;
   if (f.wireframe) flags += FL_WIRE;
-  r[at(S.id)] = b.intern(f.id);
+  // an id is unique to its object, so it goes into the table as it is (no lookup)
+  r[at(S.id)] = b.push(f.id);
   r[at(S.kind)] = b.intern(f.kind);
   r[at(S.className)] = b.intern(f.className);
   if (typeof parent === "string") {
@@ -219,10 +241,10 @@ function rowOf(b: Block, o: number, ob: ObjectInfo): boolean {
   }
   if (!absent(attrs)) {
     flags += FL_ATTRS;
-    ATTR_KEYS.forEach((k, j) => {
-      const x = (attrs as Record<string, unknown>)[k];
+    for (let j = 0; j < ATTR_KEYS.length; j++) {
+      const x = (attrs as Record<string, unknown>)[ATTR_KEYS[j]!];
       r[at(S.lineStyle + j)] = x === undefined ? Number.NaN : (x as number);
-    });
+    }
   }
   if (shape !== null && shape !== undefined) {
     const sh = shape as Record<string, unknown>;
@@ -258,19 +280,7 @@ function rowOf(b: Block, o: number, ob: ObjectInfo): boolean {
       r[at(S.cx)] = (sh.center as { x: number }).x;
       r[at(S.cy)] = (sh.center as { y: number }).y;
     }
-    const numbers: [number, number, string][] = [
-      [FL_RX, S.rx, "rx"],
-      [FL_RY, S.ry, "ry"],
-      [FL_START, S.startAngle, "startAngle"],
-      [FL_SWEEP, S.sweepAngle, "sweepAngle"],
-      [FL_TSIZE, S.textSize, "textSize"],
-      [FL_TANG, S.textAngle, "textAngle"],
-      [FL_HALIGN, S.hAlign, "hAlign"],
-      [FL_VALIGN, S.vAlign, "vAlign"],
-      [FL_FONT, S.font, "fontIndex"],
-      [FL_TSTYLE, S.textStyle, "textStyle"],
-    ];
-    for (const [bit, slot, key] of numbers) {
+    for (const [bit, slot, key] of SHAPE_NUMBERS) {
       const x = sh[key];
       if (typeof x === "number") {
         flags += bit;

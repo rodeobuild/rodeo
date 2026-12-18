@@ -117,8 +117,15 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
  * at 469, 311 against 916) and loses at 21 (bedlam's floor-plan, 22 against 18) and on drawings with no mesh (the made-up
  * 200,000 objects, 1,052 against 598). 100 sits between the two with room either side; refit it there when the writer
  * or the crossing changes.
+ *
+ * 2026-12-18 (opt-dxf-writer-speed): the module's writer is faster (the toPrecision fast path, one-pass text and no
+ * string per entity header) and its first call too, so the gate comes down to 20. dxfExportRoute.check.ts (solo): the
+ * floor plan (21 floats per object) wins warm 9.7 against 14.9 (2018) and 10.9 against 17.3 (r12), first call 11.1
+ * against 16.2 and 12.4 against 17.0. Ladybug's sample (0.4 per object) still loses (15.8 against 8.2) and onoken loses
+ * (13.1 against 8.4 in r12), so they stay in the TypeScript; the made-up 30,000 objects with no mesh win in r12 (95
+ * against 158) but tie in 2018 (66 against 67) and have no mesh to gate on, so they stay too.
  */
-export const MODULE_MESH_PER_OBJECT = 100;
+export const MODULE_MESH_PER_OBJECT = 20;
 
 /** What the route's gate reads of a gather: its objects (on its layers and in its symbols) and its 3D mesh's floats. */
 export function gateMeasures(g: DxfGather): { objects: number; mesh: number } {
