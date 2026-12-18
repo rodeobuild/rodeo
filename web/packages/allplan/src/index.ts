@@ -10,6 +10,7 @@ import { allplanSpec } from "./info.ts";
 import { parseAllplan as parseAllplanTs, readAllplan as readAllplanTs, type AllplanDrawing } from "./read.ts";
 import { readColourTable as readColourTableTs, type ColourTable } from "./allplanColours.ts";
 import { wasm } from "./wasm.ts";
+import { WARM_DRAWING } from "./warm.ts";
 
 export { allplanSpec } from "./info.ts";
 export * from "./read.ts";
@@ -21,6 +22,15 @@ export function parseAllplan(bytes: Uint8Array, colours?: ColourTable): MeshFile
   const r = wasm.call(0, [bytes, colours ?? null]);
   return r === NO_WASM ? parseAllplanTs(bytes, colours) : (r as MeshFile);
 }
+
+// the module's warm-up (format's WasmSlot.warmWith): a made-up drawing (warm.ts) read by operation 0 as parseAllplan reads a
+// file, run three times here so the code the whole read reaches is compiled and the decode and model loops run a few times
+wasm.warmWith(
+  () => [[0, [WARM_DRAWING, null]]],
+  () => {
+    for (let k = 0; k < 3; k++) void parseAllplan(WARM_DRAWING);
+  },
+);
 
 /** A drawing file's bodies, macros, lines, arcs and texts (readAllplan), in allplan.wasm when `wasm` has the module. */
 export function readAllplan(bytes: Uint8Array): AllplanDrawing {
