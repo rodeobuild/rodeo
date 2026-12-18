@@ -836,6 +836,72 @@ const distanceToTriangle = (p: Vec3, a: Vec3, b: Vec3, c: Vec3): number => {
 const turningOf = (ring: readonly Vec3[]): Vec3 => ring.reduce<Vec3>((sum, p, i) => add(sum, cross(p, ring[(i + 1) % ring.length])), [0, 0, 0]);
 
 /** One face of a solid, as Push/Pull and Offset Edge take it: flat, or a smooth run of facets. */
+/** A SolidFace as geom.wasm's solidFace answer gives it (its wire), before it is rebuilt. */
+interface FaceWire {
+  readonly mesh: { readonly points: number[]; readonly triangles: number[]; readonly planes: { readonly n: number[]; readonly d: number }[]; readonly planeOf: number[]; readonly planesAt: number[][]; readonly tol: number };
+  readonly triangles: number[];
+  readonly flat: boolean;
+  readonly plane: number;
+  readonly normal: number[];
+  readonly point: number[];
+  readonly rings: number[][];
+  readonly carried: number[];
+}
+
+/** The planes at each corner as Sets; a corner no triangle uses stays a hole, as the TypeScript's array does. */
+function sparseSets(lists: number[][]): Set<number>[] {
+  const out: Set<number>[] = [];
+  lists.forEach((list, i) => {
+    if (list.length) out[i] = new Set(list);
+  });
+  return out;
+}
+
+/** The SolidFace that a wire stands for: the same mesh, sets and loops as solidFaceTs builds. */
+function faceOf(w: FaceWire): SolidFace {
+  const pts = w.mesh.points;
+  const points: Vec3[] = [];
+  for (let i = 0; i + 2 < pts.length; i += 3) points.push([pts[i]!, pts[i + 1]!, pts[i + 2]!]);
+  const tri = w.mesh.triangles;
+  const triangles: [number, number, number][] = [];
+  for (let i = 0; i + 2 < tri.length; i += 3) triangles.push([tri[i]!, tri[i + 1]!, tri[i + 2]!]);
+  const mesh: WeldedMesh = {
+    points,
+    triangles,
+    planes: w.mesh.planes.map((p) => ({ n: [p.n[0]!, p.n[1]!, p.n[2]!], d: p.d })),
+    planeOf: w.mesh.planeOf,
+    planesAt: sparseSets(w.mesh.planesAt),
+    tol: w.mesh.tol,
+  };
+  return {
+    mesh,
+    triangles: new Set(w.triangles),
+    flat: w.flat,
+    plane: w.plane,
+    normal: [w.normal[0]!, w.normal[1]!, w.normal[2]!],
+    point: [w.point[0]!, w.point[1]!, w.point[2]!],
+    rings: w.rings,
+    carried: new Set(w.carried),
+  };
+}
+
+/** A SolidFace's arguments for geom.wasm's face ops (518 to 523 read them from argument 0 on). */
+export function faceArgs(f: SolidFace): unknown[] {
+  return [
+    Float64Array.from(f.mesh.points.flat()),
+    Float64Array.from(f.mesh.triangles.flat()),
+    Float64Array.from(f.mesh.planes.flatMap((p) => [...p.n, p.d])),
+    Float64Array.from(f.mesh.planeOf),
+    Float64Array.from(Array.from(f.mesh.planesAt, (set) => [...(set ?? [])]).flat()),
+    Float64Array.from(Array.from(f.mesh.planesAt, (set) => set?.size ?? 0)),
+    Float64Array.from([...f.triangles]),
+    Float64Array.from(f.rings.flat()),
+    Float64Array.from(f.rings.map((r) => r.length)),
+    Float64Array.from([...f.carried]),
+    Float64Array.from([f.flat ? 1 : 0, f.plane, ...f.normal, ...f.point, f.mesh.tol]),
+  ];
+}
+
 export interface SolidFace {
   readonly mesh: WeldedMesh;
   /** the triangles it's made of */
@@ -855,6 +921,15 @@ export interface SolidFace {
 
 /** The face a click landed on; a string says why there's none. */
 export function solidFace(triangles: ArrayLike<number>, pick: FacePick): SolidFace | string {
+  const out = wasm.call(517, [Float64Array.from(triangles), Float64Array.from([...pick.point, ...pick.normal])]);
+  if (out === NO_WASM) return solidFaceTs(triangles, pick);
+  // [0, face] or [1, message]
+  const r = out as [number, FaceWire | string];
+  return r[0] === 1 ? (r[1] as string) : faceOf(r[1] as FaceWire);
+}
+
+/** solidFace in TypeScript alone (the body that geom.wasm's op 517 ports). */
+export function solidFaceTs(triangles: ArrayLike<number>, pick: FacePick): SolidFace | string {
   const mesh = welded(triangles);
   const planes = planesPicked(mesh, [pick]);
   let start = -1;
@@ -977,6 +1052,13 @@ function turnedOver(triangles: readonly number[]): number[] {
  * Extrude Face adds it to the solid or takes it away.
  */
 export function faceSlab(face: SolidFace, distance: number): number[] {
+  const out = wasm.call(518, [...faceArgs(face), distance]);
+  if (out === NO_WASM) return faceSlabTs(face, distance);
+  return out as number[];
+}
+
+/** faceSlab in TypeScript alone (the body that geom.wasm's op 518 ports). */
+export function faceSlabTs(face: SolidFace, distance: number): number[] {
   const { mesh } = face;
   const planes = planesOfFace(face);
   const top = (v: number): Vec3 => offCorner(face, planes, v, distance);
@@ -1019,6 +1101,13 @@ function travelLines(face: SolidFace, to: (v: number) => Vec3): number[] {
 }
 
 export function faceSlabLines(face: SolidFace, distance: number): number[] {
+  const out = wasm.call(519, [...faceArgs(face), distance]);
+  if (out === NO_WASM) return faceSlabLinesTs(face, distance);
+  return out as number[];
+}
+
+/** faceSlabLines in TypeScript alone (the body that geom.wasm's op 519 ports). */
+export function faceSlabLinesTs(face: SolidFace, distance: number): number[] {
   const planes = planesOfFace(face);
   return travelLines(face, (v) => offCorner(face, planes, v, distance));
 }
@@ -1035,6 +1124,15 @@ function movedCorner(face: SolidFace, onFace: ReadonlyMap<number, ReadonlySet<nu
 
 /** The solid with a flat face moved by `distance`, its neighbours running on to meet it. A string says why it can't be done. */
 export function movedFace(face: SolidFace, distance: number): number[] | string {
+  const out = wasm.call(520, [...faceArgs(face), distance]);
+  if (out === NO_WASM) return movedFaceTs(face, distance);
+  // [0, flat triangles] or [1, message]
+  const r = out as [number, number[] | string];
+  return r[1];
+}
+
+/** movedFace in TypeScript alone (the body that geom.wasm's op 520 ports). */
+export function movedFaceTs(face: SolidFace, distance: number): number[] | string {
   if (!face.flat) return "Move Face takes a flat face. Use Extrude Face for a curved one.";
   const onFace = planesOfFace(face);
   const points = face.mesh.points.map((_, v) => movedCorner(face, onFace, v, distance));
@@ -1045,17 +1143,43 @@ export function movedFace(face: SolidFace, distance: number): number[] | string 
 }
 
 export function movedFaceLines(face: SolidFace, distance: number): number[] {
+  const out = wasm.call(521, [...faceArgs(face), distance]);
+  if (out === NO_WASM) return movedFaceLinesTs(face, distance);
+  return out as number[];
+}
+
+/** movedFaceLines in TypeScript alone (the body that geom.wasm's op 521 ports). */
+export function movedFaceLinesTs(face: SolidFace, distance: number): number[] {
   const onFace = planesOfFace(face);
   return travelLines(face, (v) => movedCorner(face, onFace, v, distance));
 }
 
 /** A curve laid on a face's plane, along the face's normal. */
 export function onFacePlane(face: SolidFace, points: readonly Vec3[]): Vec3[] {
+  const out = wasm.call(522, [...faceArgs(face), Float64Array.from(points.flat())]);
+  if (out === NO_WASM) return onFacePlaneTs(face, points);
+  const f = out as number[];
+  const ring: Vec3[] = [];
+  for (let i = 0; i + 2 < f.length; i += 3) ring.push([f[i]!, f[i + 1]!, f[i + 2]!]);
+  return ring;
+}
+
+/** onFacePlane in TypeScript alone (the body that geom.wasm's op 522 ports). */
+export function onFacePlaneTs(face: SolidFace, points: readonly Vec3[]): Vec3[] {
   return points.map((p) => sub(p, scale(face.normal, dot(face.normal, sub(p, face.point)))));
 }
 
 /** The closed solid on a flat ring, `distance` along `normal`; a string says why there's none. */
 export function ringSlab(ring: readonly Vec3[], normal: Vec3, distance: number): number[] | string {
+  const out = wasm.call(523, [Float64Array.from(ring.flat()), Float64Array.from(normal), distance]);
+  if (out === NO_WASM) return ringSlabTs(ring, normal, distance);
+  // [0, flat triangles] or [1, message]
+  const r = out as [number, number[] | string];
+  return r[1];
+}
+
+/** ringSlab in TypeScript alone (the body that geom.wasm's op 523 ports). */
+export function ringSlabTs(ring: readonly Vec3[], normal: Vec3, distance: number): number[] | string {
   const way = dot(turningOf(ring), normal);
   if (Math.abs(way) < 1e-6) return "That curve has no area on this face.";
   const round = way > 0 ? ring : [...ring].reverse();
