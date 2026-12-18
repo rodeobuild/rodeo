@@ -9,6 +9,7 @@
 
 pub mod grading;
 pub mod site_model;
+pub mod terrain;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -19,6 +20,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op / 100 {
         0 => site_model::call(own, &input),
         1 => grading::call(own, &input),
+        2 => terrain::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

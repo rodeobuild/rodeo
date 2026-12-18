@@ -4,11 +4,23 @@
 // (i, j) is the sample in column i and row j, row 0 at the south.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { TILE_PX } from "./geo.ts";
 import { dedupe, simplify } from "./shapes.ts";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
-/** Metres from the RGB channels of terrarium tiles, one value per pixel (4 bytes each). */
+/** Metres from the RGB channels of terrarium tiles, one value per pixel (4 bytes each), a whole tile at a time in site.wasm when in use. */
 export function decodeTerrarium(rgba: ArrayLike<number>): Float32Array {
+  if (rgba instanceof Uint8Array) {
+    const out = wasm.call(201, [rgba]);
+    if (out !== NO_WASM) return out as Float32Array;
+  }
+  return decodeTerrariumTs(rgba);
+}
+
+/** decodeTerrarium, in TypeScript. */
+export function decodeTerrariumTs(rgba: ArrayLike<number>): Float32Array {
   const n = Math.floor(rgba.length / 4);
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) {
@@ -86,6 +98,28 @@ export function sampleGrid(
   ny: number,
   pixelAt: (i: number, j: number) => { px: number; py: number },
 ): Float32Array {
+  // the pixel positions are asked here, then the samples are read in site.wasm (the TypeScript otherwise)
+  const px = new Float64Array(nx * ny);
+  const py = new Float64Array(nx * ny);
+  for (let j = 0; j < ny; j++) {
+    for (let i = 0; i < nx; i++) {
+      const at = pixelAt(i, j);
+      px[j * nx + i] = at.px;
+      py[j * nx + i] = at.py;
+    }
+  }
+  const out = wasm.call(202, [mosaic.data, mosaic.width, mosaic.height, mosaic.tx0 * TILE_PX, mosaic.ty0 * TILE_PX, px, py]);
+  if (out !== NO_WASM) return out as Float32Array;
+  return sampleGridTs(mosaic, nx, ny, (i, j) => ({ px: px[j * nx + i], py: py[j * nx + i] }));
+}
+
+/** sampleGrid, in TypeScript. */
+export function sampleGridTs(
+  mosaic: Mosaic,
+  nx: number,
+  ny: number,
+  pixelAt: (i: number, j: number) => { px: number; py: number },
+): Float32Array {
   const out = new Float32Array(nx * ny);
   for (let j = 0; j < ny; j++) {
     for (let i = 0; i < nx; i++) {
@@ -137,6 +171,12 @@ export interface Contour {
 
 /** Contour lines at every multiple of `interval` between the grid's lowest and highest heights. */
 export function contours(grid: Float32Array, nx: number, ny: number, interval: number): Contour[] {
+  const out = wasm.call(203, [grid, nx, ny, interval]);
+  return out !== NO_WASM ? (out as Contour[]) : contoursTs(grid, nx, ny, interval);
+}
+
+/** contours, in TypeScript. */
+export function contoursTs(grid: Float32Array, nx: number, ny: number, interval: number): Contour[] {
   const { min, max } = gridRange(grid);
   if (!(max > min) || !(interval > 0)) return [];
   const out: Contour[] = [];
@@ -286,6 +326,12 @@ function contourAt(grid: Float32Array, nx: number, ny: number, level: number): {
  * smoothed to `tol` cells.
  */
 export function simplifyContour(points: readonly Pt[], closed: boolean, tol: number): Pt[] {
+  const out = wasm.call(204, [flatPts2(points), closed, tol]);
+  return out !== NO_WASM ? (out as Pt[]) : simplifyContourTs(points, closed, tol);
+}
+
+/** simplifyContour, in TypeScript. */
+export function simplifyContourTs(points: readonly Pt[], closed: boolean, tol: number): Pt[] {
   const clean = dedupe(points);
   if (!closed) return simplify(clean, tol);
   // a loop: simplify it as two open halves between two of its vertices
