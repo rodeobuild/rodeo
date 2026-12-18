@@ -552,6 +552,32 @@ each call site of a ported reader (`grep -rn '@rodeo.build/<name>"' web/src`).
 Then note the port on the format's ledger page in `docs/formats/` (its Rodeo code and Checks rows) and run
 `node web/scripts/format-ledger.ts write`.
 
+## Weak points (parity first, 2026-12-18)
+
+Cal's direction (2026-12-18): port whole features to Rust for parity first, routed with a TypeScript fallback and no
+speed gate, and write down where the module is slower; optimise once a feature is all in Rust, since a fix to one
+function can be wasted by how the next one uses it. A port is not reverted or gated for being slower. Each line: what,
+TypeScript against the module (Node warm unless said), and the likely cost. Add to it as ports land; take a line out
+when its fix lands.
+
+- vwx units.ts (ops 1200 to 1206): formatLength in feet 0.13 against 0.80 µs, in mm 0.07 against 0.60, formatArea 0.11
+  against 0.66, parseLength 0.32 against 0.81. A call this small is all crossing (encode, call, decode); it runs for
+  every label and dimension drawn, so it is a first target: batch the labels of a redraw into one call, or keep the
+  editor's per-label formatting in the module that already holds the drawing.
+- grasshopper sameChunk (op 1): 2,000 chunks of 10 items 0.24 against 12.6 ms (53×). Each comparison crosses with two
+  chunk trees; compare whole archives in one call instead.
+- vwplugin controlPointsOf (op 1) 0.33 against 2.8 µs, objectShape (op 2) 2.9 against 47 µs: crossing of small inputs
+  and of the ~15 KB script sources each call.
+- DXF op 151 (the flat gather), plain 2D drawings in Chromium: flatten, encode and copy are 55 to 90% of the TypeScript
+  writer's whole time. Next: object ids as short ordinals (36-character UUIDs are 87% of the string table, used only as
+  keys; checked to give the same file), and compact rows (46 float slots an object, most empty). The held route
+  (1115/1117) already wins these drawings about 2× when the module holds the drawing.
+- worksheet parseDelimited (op 20): wins its first call at every size, but loses warm from 150 to 600 rows (Chromium:
+  300 rows 0.095 against 0.105 ms), so DELIMITED_READ_WARM_MIN_CHARS is 59,000 for now (was 3,000). Likely the cells'
+  slices made in JavaScript from the offsets.
+
+Faster already, for the record: vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms.
+
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
 A warmed module's first call pays only for the code its warm-up did not reach. Measured in fresh Node processes
