@@ -14,7 +14,7 @@
 // Also timed, warm: both encoders and decoders on a writer-shaped input.
 
 import { existsSync, readFileSync } from "node:fs";
-import { decodeValue, differ, encodeValueAndLone } from "./wasm.ts";
+import { decodeValue, differ, encodeValueAndLone, NO_WASM, wasmSlot } from "./wasm.ts";
 
 let failures = 0;
 let compared = 0;
@@ -319,36 +319,6 @@ function textOf(b: Uint8Array, at: number, n: number): string {
 /** One shape (key list) of the objects a decode reads: tags 18 and 19 in value.rs's header. */
 interface Shape {
   readonly keys: readonly string[];
-  /** the shape's key list as one string (JSON, so no two lists share one, as [] and [""] joined would), the key of FACTORIES */
-  readonly sig: string;
-  /** how many of its objects this decode has made */
-  uses: number;
-  /** its compiled constructor; null until it is made, undefined when it can't be (a __proto__ key, or no eval) */
-  make: ((v: () => unknown) => Record<string, unknown>) | null | undefined;
-}
-
-/**
- * The compiled constructors of the shapes decodes have met often, by their key lists (Shape.sig): an object literal of
- * the keys in order, each value read in turn, which V8 builds about eight times as fast as an object whose keys are set
- * one by one. Kept for later decodes, up to MAX_FACTORIES of them.
- */
-const FACTORIES = new Map<string, ((v: () => unknown) => Record<string, unknown>) | undefined>();
-const MAX_FACTORIES = 4096;
-/** A shape's objects a decode makes key by key before it compiles the shape's constructor. */
-const COMPILE_AFTER = 8;
-/** False once a page's content policy has refused `new Function`: every object is then made key by key. */
-let canCompile = true;
-
-/** The constructor of a shape's objects, or undefined when it can't be made. */
-function factoryOf(keys: readonly string[]): ((v: () => unknown) => Record<string, unknown>) | undefined {
-  // an object literal's __proto__ sets its prototype: such an object is made key by key, its __proto__ its own
-  if (!canCompile || keys.includes("__proto__")) return undefined;
-  try {
-    return new Function("v", `return {${keys.map((k) => `${JSON.stringify(k)}: v()`).join(", ")}};`) as (v: () => unknown) => Record<string, unknown>;
-  } catch {
-    canCompile = false;
-    return undefined;
-  }
 }
 
 function read(b: Uint8Array): unknown {
@@ -386,22 +356,31 @@ function read(b: Uint8Array): unknown {
     keys.push(k);
     return k;
   };
-  // an object of a shape: by its constructor once the shape is common, else key by key as tag 7 makes one
-  const shaped = (shape: Shape): Record<string, unknown> => {
-    if (shape.make) return shape.make(value);
-    if (shape.make === null && ++shape.uses >= COMPILE_AFTER) {
-      shape.make = factoryOf(shape.keys);
-      if (FACTORIES.size < MAX_FACTORIES) FACTORIES.set(shape.sig, shape.make);
-      if (shape.make) return shape.make(value);
-    }
-    const o: Record<string, unknown> = {};
-    for (const k of shape.keys) {
-      if (k === "__proto__") Object.defineProperty(o, k, { value: value(), enumerable: true, writable: true, configurable: true });
-      else o[k] = value();
-    }
-    return o;
+  // The reader keeps its own stack of the arrays, objects and maps it is filling, so a value nested deeper than
+  // JavaScript's stack is read as well as a flat one: recursion here overflowed Node's default stack on the 2,000 levels
+  // of "deep objects" below (the reference only, at two frames a level), depending on how warm its code was. Each value
+  // is made as the recursive reader made it: arrays filled in order, objects key by key (a key named __proto__ its own),
+  // a shape's keys read before its values, a map's key before its value.
+  type Frame =
+    | { t: 6; a: unknown[]; i: number }
+    | { t: 7; o: Record<string, unknown>; left: number; k: string }
+    | { t: 18; o: Record<string, unknown>; keys: readonly string[]; i: number }
+    | { t: 15; m: Map<unknown, unknown>; left: number; k: unknown; hasKey: boolean };
+  const stack: Frame[] = [];
+  const OPENED = Symbol("opened");
+  const put = (o: Record<string, unknown>, k: string, v: unknown): void => {
+    // a key named __proto__ is the object's own, as in a record made with Object.create(null)
+    if (k === "__proto__") Object.defineProperty(o, k, { value: v, enumerable: true, writable: true, configurable: true });
+    else o[k] = v;
   };
-  const value = (): unknown => {
+  const openShape = (shape: Shape): unknown => {
+    const o: Record<string, unknown> = {};
+    if (shape.keys.length === 0) return o;
+    stack.push({ t: 18, o, keys: shape.keys, i: 0 });
+    return OPENED;
+  };
+  /** The value at `at`, or OPENED when it is an array, object or map with values still to read (pushed on the stack). */
+  const begin = (): unknown => {
     const tag = b[at++];
     switch (tag) {
       case 0:
@@ -422,33 +401,29 @@ function read(b: Uint8Array): unknown {
       case 6: {
         const n = u32();
         const a = new Array<unknown>(n);
-        for (let i = 0; i < n; i++) a[i] = value();
-        return a;
+        if (n === 0) return a;
+        stack.push({ t: 6, a, i: 0 });
+        return OPENED;
       }
       case 7: {
         const n = u32();
         const o: Record<string, unknown> = {};
-        for (let i = 0; i < n; i++) {
-          const k = key();
-          // a key named __proto__ is the object's own, as in a record made with Object.create(null)
-          if (k === "__proto__") Object.defineProperty(o, k, { value: value(), enumerable: true, writable: true, configurable: true });
-          else o[k] = value();
-        }
-        return o;
+        if (n === 0) return o;
+        stack.push({ t: 7, o, left: n, k: key() });
+        return OPENED;
       }
       case 18: {
         const n = u32();
         const ks = new Array<string>(n);
         for (let i = 0; i < n; i++) ks[i] = key();
-        const sig = JSON.stringify(ks);
-        const shape: Shape = { keys: ks, sig, uses: 0, make: FACTORIES.has(sig) ? FACTORIES.get(sig) : null };
+        const shape: Shape = { keys: ks };
         shapes.push(shape);
-        return shaped(shape);
+        return openShape(shape);
       }
       case 19: {
         const shape = shapes[u32()];
         if (shape === undefined) throw new Error("a shape number with no shape");
-        return shaped(shape);
+        return openShape(shape);
       }
       case 8:
         return new Uint8Array(copy(u32()));
@@ -472,11 +447,9 @@ function read(b: Uint8Array): unknown {
       case 15: {
         const n = u32();
         const m = new Map<unknown, unknown>();
-        for (let i = 0; i < n; i++) {
-          const k = value();
-          m.set(k, value());
-        }
-        return m;
+        if (n === 0) return m;
+        stack.push({ t: 15, m, left: n, k: undefined, hasKey: false });
+        return OPENED;
       }
       case 16: {
         const n = u32();
@@ -498,7 +471,51 @@ function read(b: Uint8Array): unknown {
         throw new Error(`a value with tag ${tag}, which is not one`);
     }
   };
-  return value();
+  let v = begin();
+  for (;;) {
+    if (v === OPENED) {
+      v = begin();
+      continue;
+    }
+    // a whole value: into what is being filled, which may then be whole itself
+    const f = stack[stack.length - 1];
+    if (f === undefined) return v;
+    if (f.t === 6) {
+      f.a[f.i++] = v;
+      if (f.i === f.a.length) {
+        stack.pop();
+        v = f.a;
+        continue;
+      }
+    } else if (f.t === 7) {
+      put(f.o, f.k, v);
+      if (--f.left === 0) {
+        stack.pop();
+        v = f.o;
+        continue;
+      }
+      f.k = key();
+    } else if (f.t === 18) {
+      put(f.o, f.keys[f.i++]!, v);
+      if (f.i === f.keys.length) {
+        stack.pop();
+        v = f.o;
+        continue;
+      }
+    } else if (!f.hasKey) {
+      f.k = v;
+      f.hasKey = true;
+    } else {
+      f.m.set(f.k, v);
+      f.hasKey = false;
+      if (--f.left === 0) {
+        stack.pop();
+        v = f.m;
+        continue;
+      }
+    }
+    v = begin();
+  }
 }
 
 /** The value bytes hold, as the crates write them. */
@@ -685,6 +702,43 @@ const oldProbe = await probeAt(process.env.WIRE_PROBE_OLD);
 let rustCompared = 0;
 let rustSameAsJs = 0;
 if (!probe) console.log(`     (no format probe at ${PROBE_PATH}: build it with cargo build --release --target wasm32-unknown-unknown -p rodeo-format-probe, or set WIRE_PROBE; value.rs not checked)`);
+
+// an answer nested deeper than the decoder's stack: a module's call falls back (NO_WASM, the TypeScript reads it) where
+// the decoder would overflow, and never throws for it; a value it does decode is the whole chain. Through a slot of the
+// probe, whose op 0 answers its input as it is (an input too deep to encode, or for value.rs, falls back before the
+// decode, as before). Run first, while the decoder is cold: its frames are biggest then (2026-12-18, Node: cold, a
+// 2,500-level answer that value.rs echoed overflowed the decoder, and the call threw a RangeError before run caught it)
+if (probe) {
+  const slot = wasmSlot();
+  await slot.use(readFileSync(PROBE_PATH));
+  const outcomes: string[] = [];
+  for (const levels of [1000, 2000, 2500, 3000, 4000, 8000]) {
+    let deep: unknown = { k: "num", v: 1 };
+    for (let i = 0; i < levels; i++) deep = { k: "neg", a: deep };
+    let out: unknown;
+    try {
+      out = slot.call(0, deep);
+    } catch (e) {
+      fail(`a ${levels}-level answer: the call threw ${String(e)}`);
+      continue;
+    }
+    if (out === NO_WASM) {
+      outcomes.push(`${levels}: TypeScript`);
+      continue;
+    }
+    // the chain compared level by level (differ recurses as deep as the value)
+    let a = out as { k: string; a?: unknown; v?: number };
+    let n = 0;
+    while (a && a.k === "neg") {
+      a = a.a as typeof a;
+      n++;
+    }
+    if (n !== levels || !a || a.k !== "num" || a.v !== 1) fail(`a ${levels}-level answer decoded to ${n} levels`);
+    outcomes.push(`${levels}: module`);
+  }
+  compared += 6;
+  console.log(`ok   deep answers through a slot: ${outcomes.join(", ")}`);
+}
 
 const ROUNDS = Number(process.env.WIRE_ROUNDS ?? 20000);
 for (let i = 0; i < ROUNDS; i++) same(`seeded value ${i}`, value());
