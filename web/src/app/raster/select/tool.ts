@@ -9,13 +9,13 @@ import { setSelection } from "../../commands.ts";
 import { errorMessage, toast } from "../../toast.ts";
 import { store } from "../../state.ts";
 import { BaseTool, strokeScreen, withPreview, ALT_KEY, type Painter, type PointerInfo, type ToolEnv, type ToolModes, type ToolSetting, type ToolSettingValue } from "../../tools.ts";
-import { compositeRaster } from "../blend.ts";
-import { floodMask } from "../flood.ts";
+import { compositeRaster } from "@rodeo.build/raster/blend";
+import { floodMask } from "@rodeo.build/raster/flood";
 import { imageBox, layerImages, readRaster, targetImage, toPixel, toWorld } from "../pixels.ts";
-import { pixelSelection, setPixelSelection, type PixelSelection } from "../selection.ts";
-import { newMask, newRaster, cloneMask, type Mask, type Raster } from "../types.ts";
+import { pixelSelection, setPixelSelection, type PixelSelection } from "@rodeo.build/raster/selection";
+import { newMask, newRaster, cloneMask, type Mask, type Raster } from "@rodeo.build/raster/types";
 import { antsRedraw } from "./ants.ts";
-import { brushDab, combine, ellipseMask, feather, gradientOf, polygonMask, quickDab, rectMask, sampleOnGrid, strongestEdge, wholeRect, objectMask, type SelOp, type Xy } from "./ops.ts";
+import { brushDab, combine, ellipseMask, feather, gradientOf, polygonMask, quickDab, rectMask, sampleOnGrid, strongestEdge, wholeRect, objectMask, type SelOp, type Xy } from "@rodeo.build/raster/select/ops";
 import { clearPixels, selectSubject } from "./menu.ts";
 
 /** The modes of the tool, in the order the mode bar shows them. */

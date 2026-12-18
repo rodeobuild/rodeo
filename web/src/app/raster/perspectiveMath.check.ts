@@ -1,7 +1,7 @@
 // node check: npx tsx src/app/raster/perspectiveMath.check.ts
 import assert from "node:assert/strict";
 import { cropMatrix, homographyFrom4, IDENTITY, isConvex, matApply, matInverse, matMul, pixelOfBox, quadSize, rectCorners, warpRaster, type Pt } from "./perspectiveMath.ts";
-import { newRaster } from "./types.ts";
+import { newRaster } from "@rodeo.build/raster/types";
 
 const near = (a: number, b: number, tol: number, what: string): void => {
   assert.ok(Math.abs(a - b) <= tol, `${what}: ${a} is not ${b}`);

@@ -1,11 +1,11 @@
 // The fill modes: Paint Bucket (fills what is like the clicked colour) and Gradient (a drag from
 // the foreground colour to the background, in five shapes). Pure: see mode.ts.
 
-import { floodMask } from "../flood.ts";
+import { floodMask } from "@rodeo.build/raster/flood";
 import { markDirty } from "./dab.ts";
 import { blendOf, blendSetting, flagOpt, laySet, numOpt, percent, pickOpt, pickSetting, toggle, numberSetting } from "./basicCommon.ts";
 import type { PaintMode, StrokeCtx } from "./mode.ts";
-import type { Rgb } from "../types.ts";
+import type { Rgb } from "@rodeo.build/raster/types";
 
 /** Photoshop's Paint Bucket: fills the region like the clicked pixel with the foreground colour. */
 const BUCKET: PaintMode = {

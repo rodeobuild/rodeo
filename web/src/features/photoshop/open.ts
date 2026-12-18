@@ -12,7 +12,7 @@ import { addGradientFilled } from "../../app/buildingWrite.ts";
 import { changeHidden } from "../../app/hiddenObjects.ts";
 import { setLayerProps, PLAIN, type LayerProps } from "../../app/raster/layerProps.ts";
 import { mmPerPixel, pngOf } from "../../app/raster/pixels.ts";
-import { newRaster, type Raster } from "../../app/raster/types.ts";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 import { colorMatcher } from "../../app/pdfImport.ts";
 import type { PdfColor } from "@rodeo.build/pdf/read";
 import { joinHoles } from "../../app/surfaces.ts";

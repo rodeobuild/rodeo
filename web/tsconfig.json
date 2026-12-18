@@ -16,6 +16,7 @@
     "allowImportingTsExtensions": true,
     // the format packages (packages/<name>), imported by their npm names from their sources
     "paths": {
+      "@rodeo.build/raster/*": ["./packages/raster/src/*.ts"],
       "@rodeo.build/allplan/*": ["./packages/allplan/src/*.ts"],
       "@rodeo.build/rvt/*": ["./packages/rvt/src/*.ts"],
       "@rodeo.build/archicad/*": ["./packages/archicad/src/*.ts"],

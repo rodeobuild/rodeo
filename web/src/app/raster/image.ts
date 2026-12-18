@@ -5,12 +5,12 @@
 import { showDialog } from "../menubar.ts";
 import type { Row } from "../menu.ts";
 import { background, foreground } from "./colors.ts";
-import type { Extension, TrimBased, TrimSides } from "./imageMath.ts";
+import type { Extension, TrimBased, TrimSides } from "@rodeo.build/raster/imageMath";
 import { anchorGrid, checkBox, checkRow, fieldRow, numberBox, readNumber, selectBox } from "./imageForm.ts";
 import { canvasPixels, canvasSize, cropToSelection, imageSize, revealAll, trim, turnImages, type Turn } from "./imageOps.ts";
-import { RESAMPLE_METHODS, type ResampleMethod } from "./resample.ts";
+import { RESAMPLE_METHODS, type ResampleMethod } from "@rodeo.build/raster/resample";
 import { layerImages } from "./pixels.ts";
-import { pixelSelection } from "./selection.ts";
+import { pixelSelection } from "@rodeo.build/raster/selection";
 import { toast } from "../toast.ts";
 
 /** The picture's maximum side in pixels that a dialog accepts. */

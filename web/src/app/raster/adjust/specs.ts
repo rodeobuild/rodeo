@@ -4,12 +4,12 @@
 
 import type { CommandSpec } from "../run.ts";
 import { background, foreground } from "../colors.ts";
-import { hexOf, rgbOf } from "../types.ts";
+import { hexOf, rgbOf } from "@rodeo.build/raster/types";
 import { imageBox, targetImage } from "../pixels.ts";
-import { lutAll } from "./color.ts";
-import { blackAndWhite, colorBalance, channelMixer, hueSaturation, photoFilter, replaceColor, selectiveColor, shadowsHighlights, vibrance, type Groups, type MixRow } from "./colour.ts";
+import { lutAll } from "@rodeo.build/raster/adjust/color";
+import { blackAndWhite, colorBalance, channelMixer, hueSaturation, photoFilter, replaceColor, selectiveColor, shadowsHighlights, vibrance, type Groups, type MixRow } from "@rodeo.build/raster/adjust/colour";
 import { bitmapDiffusion, bitmapHalftone, bitmapPattern, bitmapThreshold, indexedColor, type DitherKind, type PaletteKind } from "./mode.ts";
-import { brightnessContrast, exposureLut, gradientMap, levelsApply, curvesApply, posterize, threshold, type CurvesState, type LevelsState, type Stop } from "./tone.ts";
+import { brightnessContrast, exposureLut, gradientMap, levelsApply, curvesApply, posterize, threshold, type CurvesState, type LevelsState, type Stop } from "@rodeo.build/raster/adjust/tone";
 import { groupedParam, type GroupedDef } from "./ui.ts";
 import { levelsParam, thresholdParam } from "./levelsUi.ts";
 import { curvesParam } from "./curvesUi.ts";

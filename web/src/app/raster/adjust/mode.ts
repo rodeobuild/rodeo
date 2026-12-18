@@ -3,8 +3,8 @@
 // local by median cut, or the Web or Uniform palettes, with None, Diffusion or Pattern dither).
 // Grayscale and RGB Color are in tone.ts and specs.ts. Pure: alpha is never changed.
 
-import { clamp, lumaOf } from "./color.ts";
-import type { Raster } from "../types.ts";
+import { clamp, lumaOf } from "@rodeo.build/raster/adjust/color";
+import type { Raster } from "@rodeo.build/raster/types";
 
 /** Bitmap's 4×4 ordered dither matrix, values 0–15. */
 const BAYER4 = [0, 8, 2, 10, 12, 4, 14, 6, 3, 11, 1, 9, 15, 7, 13, 5];

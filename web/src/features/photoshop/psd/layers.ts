@@ -1,7 +1,7 @@
 // Layers for the PSD reader: layer records, their pixels and masks, the additional information
 // (names, text, adjustments, groups), and the rebuild of folders into a tree of groups. No DOM here.
 
-import { blendOfKey } from "../../../app/raster/blend.ts";
+import { blendOfKey } from "@rodeo.build/raster/blend";
 import { Reader, LONG_KEYS, unicodeChars } from "./bytes.ts";
 import { channelRaw } from "./packbits.ts";
 import { colourCountOf, rawToPlane, toRgba, type ColourMode } from "./color.ts";

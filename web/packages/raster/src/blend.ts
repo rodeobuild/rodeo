@@ -35,6 +35,11 @@ export type BlendMode =
   | "color"
   | "luminosity";
 
+/** The canvas 2D globalCompositeOperation values a blend mode maps to (the DOM's own type, named here so no DOM is needed). */
+export type CanvasComposite =
+  | "source-over" | "darken" | "lighten" | "multiply" | "color-burn" | "color-dodge" | "screen" | "overlay"
+  | "soft-light" | "hard-light" | "difference" | "exclusion" | "hue" | "saturation" | "color" | "luminosity" | "lighter";
+
 export interface BlendInfo {
   readonly id: BlendMode;
   /** Photoshop's name for it, as its Layers panel lists it */
@@ -42,7 +47,7 @@ export interface BlendInfo {
   /** the PSD file's key for it */
   readonly key: string;
   /** the canvas 2D globalCompositeOperation that draws it, where there is one */
-  readonly canvas?: GlobalCompositeOperation;
+  readonly canvas?: CanvasComposite;
   /** the group it is listed in (Photoshop's menu separates them) */
   readonly group: number;
 }

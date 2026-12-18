@@ -4,7 +4,7 @@
 // (renderer.ts drawImage); the Photoshop look's Layers panel shows and sets them.
 
 import type { EditSession, ObjectInfo, RecordFieldSpec } from "@rodeo.build/vwx";
-import { blendInfo, type BlendMode } from "./blend.ts";
+import { blendInfo, type BlendMode } from "@rodeo.build/raster/blend";
 
 /** The record format's name and its fields. */
 export const LAYER_FORMAT = "Photoshop Layer";

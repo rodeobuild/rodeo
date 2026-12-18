@@ -19,7 +19,7 @@ import { clipToShape, coverMatrix, FRAME_SHAPES, pointInFrame, type FrameShape }
 import { warpRaster } from "./perspectiveMath.ts";
 import { decode, density, docCanvas, imageBox, isImage, mmPerPixel, pngOf, readRaster, targetImage } from "./pixels.ts";
 import { endLive } from "./live.ts";
-import { newRaster, type Raster } from "./types.ts";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 
 /** The record format a frame carries: its shape and whether it holds a picture. */
 export const FRAME_FORMAT = "Photoshop Frame";

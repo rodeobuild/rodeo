@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import { BASIC_MODES } from "./basic.ts";
 import { walkLine, constrain45, spacingPx } from "./stroke.ts";
 import type { OptValue, PaintMode, StrokeCtx } from "./mode.ts";
-import { cloneRaster, newMask, newRaster, type Raster, type Rgb } from "../types.ts";
+import { cloneRaster, newMask, newRaster, type Raster, type Rgb } from "@rodeo.build/raster/types";
 
 const WHITE: Rgb = { r: 255, g: 255, b: 255 };
 const BLACK: Rgb = { r: 0, g: 0, b: 0 };

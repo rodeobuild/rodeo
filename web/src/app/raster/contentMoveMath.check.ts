@@ -1,7 +1,7 @@
 // Checks for contentMoveMath.ts: run with `npx tsx src/app/raster/contentMoveMath.check.ts` from web/.
 import { blendPatch, boxBlur, featherAlpha, featherRadius, maskRect, movePicture, shiftMask, shiftRaster } from "./contentMoveMath.ts";
-import { inpaint } from "./inpaint.ts";
-import { newMask, newRaster, type Mask, type Raster } from "./types.ts";
+import { inpaint } from "@rodeo.build/raster/inpaint";
+import { newMask, newRaster, type Mask, type Raster } from "@rodeo.build/raster/types";
 
 let fails = 0;
 function ok(name: string, cond: boolean, detail = ""): void {

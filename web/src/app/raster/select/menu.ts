@@ -8,10 +8,10 @@ import { h } from "../../dom.ts";
 import type { Row } from "../../menu.ts";
 import { showDialog } from "../../menubar.ts";
 import { errorMessage, toast } from "../../toast.ts";
-import { BLEND_MODES } from "../blend.ts";
+import { BLEND_MODES } from "@rodeo.build/raster/blend";
 import { background, foreground } from "../colors.ts";
 import { imageBox, layerImages, readRaster, targetImage } from "../pixels.ts";
-import { canReselect, pixelSelection, reselect, setPixelSelection, type PixelSelection } from "../selection.ts";
+import { canReselect, pixelSelection, reselect, setPixelSelection, type PixelSelection } from "@rodeo.build/raster/selection";
 import { savedSelection, savedSelectionNames, saveSelection, nextAlphaName } from "./saved.ts";
 import {
   band,
@@ -31,8 +31,8 @@ import {
   smooth,
   solidFill,
   type SelOp,
-} from "./ops.ts";
-import { hexOf, newMask, rgbOf, type Mask, type Raster, type Rgb } from "../types.ts";
+} from "@rodeo.build/raster/select/ops";
+import { hexOf, newMask, rgbOf, type Mask, type Raster, type Rgb } from "@rodeo.build/raster/types";
 
 /** The target image and its pixels, or null (having said so). */
 async function targetPixels(): Promise<{ readonly box: BBox; readonly src: Raster } | null> {

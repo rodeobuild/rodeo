@@ -14,8 +14,8 @@ import { background } from "./colors.ts";
 import { setSelection } from "../commands.ts";
 import { imageBox, layerImages, readRaster, targetImage } from "./pixels.ts";
 import { greyOf, maskRaster, selectionMask, settleStroke, tintRaster } from "./quickMaskMath.ts";
-import { maskFor, setPixelSelection } from "./selection.ts";
-import { newMask, type Raster, type Rgb } from "./types.ts";
+import { maskFor, setPixelSelection } from "@rodeo.build/raster/selection";
+import { newMask, type Raster, type Rgb } from "@rodeo.build/raster/types";
 
 /** One Quick Mask session: the picture it is over and the mask painted on it. */
 interface Session {

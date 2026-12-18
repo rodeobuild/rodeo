@@ -2,7 +2,7 @@
 // of a picture's pixels (cut short at the picture's edges), the Photoshop "over" of one colour on
 // another, and a plain RGB to CMYK conversion in whole percents. Checked by samplerMath.check.ts.
 
-import type { Raster, Rgb } from "../types.ts";
+import type { Raster, Rgb } from "@rodeo.build/raster/types";
 
 /** One of Photoshop's Sample Size choices: its id, its label and its window's side in pixels (1 for a point). */
 export interface SampleSize {

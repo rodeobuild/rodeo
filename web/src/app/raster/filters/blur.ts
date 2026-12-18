@@ -3,9 +3,9 @@
 // darken the edges of a blur. Each export is either a plain command (src, dst) or a dialog's spec.
 
 import type { CommandSpec } from "../run.ts";
-import { boxBlur, clampInt, convolveSeparable, gaussianBlur, num, pick, sampleInto, toPremul, writeStraight, type Buf } from "./convolve.ts";
+import { boxBlur, clampInt, convolveSeparable, gaussianBlur, num, pick, sampleInto, toPremul, writeStraight, type Buf } from "@rodeo.build/raster/filters/convolve";
 import { choice, slider } from "./params.ts";
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 
 /** Average: every pixel takes the picture's mean colour (and its mean opacity). */
 export function averageFill(src: Raster, dst: Raster): void {

@@ -9,7 +9,7 @@ import { attempt, setSelection } from "../commands.ts";
 import { appContext } from "../ext.ts";
 import { layerInfo, store } from "../state.ts";
 import { endLive, showLive } from "./live.ts";
-import { newRaster, type Raster } from "./types.ts";
+import { newRaster, type Raster } from "@rodeo.build/raster/types";
 
 /** True when `obj` is an image object with a picture. */
 export function isImage(obj: ObjectInfo | null | undefined): obj is ObjectInfo {

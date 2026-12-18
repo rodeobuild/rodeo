@@ -3,7 +3,7 @@
 
 import { PAINT_MODES } from "./paint/modes.ts";
 import type { PaintMode } from "./paint/mode.ts";
-import { ellipseMask, rectMask } from "./select/ops.ts";
+import { ellipseMask, rectMask } from "@rodeo.build/raster/select/ops";
 import {
   blendId,
   canvasToLayer,
@@ -23,7 +23,7 @@ import {
   strokeTool,
 } from "./scripted.ts";
 import type { Param } from "./run.ts";
-import { newMask, newRaster, type Mask, type Raster } from "./types.ts";
+import { newMask, newRaster, type Mask, type Raster } from "@rodeo.build/raster/types";
 
 let failures = 0;
 

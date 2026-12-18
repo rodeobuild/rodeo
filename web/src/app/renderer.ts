@@ -43,7 +43,7 @@ import { t } from "./i18n.ts";
 import { lookCanvas, onLookCanvas } from "./looks/canvasLook.ts";
 import { liveSource, liveVersion, onLiveChange } from "./raster/live.ts";
 import { layerPropsOf } from "./raster/layerProps.ts";
-import { blendInfo } from "./raster/blend.ts";
+import { blendInfo } from "@rodeo.build/raster/blend";
 
 /**
  * The selection's colour, its handles' and the tools' previews; with PRESELECT and SNAP_COLOR set by

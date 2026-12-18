@@ -15,16 +15,16 @@ import { allMenus } from "../../app/menubar.ts";
 import type { Item, Row } from "../../app/menu.ts";
 import { store } from "../../app/state.ts";
 import { foreground, background, setBackground, setForeground } from "../../app/raster/colors.ts";
-import { floodMask } from "../../app/raster/flood.ts";
+import { floodMask } from "@rodeo.build/raster/flood";
 import { figureLandmarks, placeFigure } from "../../app/raster/figure/index.ts";
 import type { FigureBody, FigureOptions, FigurePose, FigureView } from "../../app/raster/figure/types.ts";
-import type { BlendMode } from "../../app/raster/blend.ts";
+import type { BlendMode } from "@rodeo.build/raster/blend";
 import { commitEdit } from "../../app/raster/layerOps.ts";
-import { solidRaster, type Grid } from "../../app/raster/imageMath.ts";
+import { solidRaster, type Grid } from "@rodeo.build/raster/imageMath";
 import { layerPropsOf, setLayerProps, type LayerProps } from "../../app/raster/layerProps.ts";
 import { commitRaster, docCanvas, imageBox, layerImages, newCanvas, nextLayerName, readRaster, targetImage } from "../../app/raster/pixels.ts";
-import { combine, ellipseMask, invert, objectMask, polygonMask, rectMask, sampleOnGrid, type SelOp, type Xy } from "../../app/raster/select/ops.ts";
-import { maskFor, pixelSelection, setPixelSelection } from "../../app/raster/selection.ts";
+import { combine, ellipseMask, invert, objectMask, polygonMask, rectMask, sampleOnGrid, type SelOp, type Xy } from "@rodeo.build/raster/select/ops";
+import { maskFor, pixelSelection, setPixelSelection } from "@rodeo.build/raster/selection";
 import {
   alphaMask,
   blendId,
@@ -42,7 +42,7 @@ import {
   strokeTool,
   strokeToolIds,
 } from "../../app/raster/scripted.ts";
-import { hexOf, newMask, newRaster, type Mask, type Raster, type Rgb } from "../../app/raster/types.ts";
+import { hexOf, newMask, newRaster, type Mask, type Raster, type Rgb } from "@rodeo.build/raster/types";
 import type { OptValue } from "../../app/raster/paint/mode.ts";
 import type { ToolSpec } from "./llm.ts";
 import type { Tool } from "./tools.ts";
@@ -50,7 +50,7 @@ import { canvasOf, colourArg, gridOf, gridOfLayer, json, layerArg, layerList, nu
 import { copyToLayerAct } from "./picture/copy.ts";
 import { segmentMask } from "./picture/segment.ts";
 import { transformAct } from "./picture/transform.ts";
-import { contentRect, coverRect } from "../../app/raster/transform.ts";
+import { contentRect, coverRect } from "@rodeo.build/raster/transform";
 import { viewOf } from "./picture/view.ts";
 
 const ACTIONS = ["state", "view", "new_canvas", "figure", "new_layer", "copy_to_layer", "select_layer", "set_layer", "arrange_layer", "delete_layer", "transform", "stroke", "select", "fill", "clear", "colors", "command"];

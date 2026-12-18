@@ -5,7 +5,7 @@
 // retouching ones, modes.ts lists them all. Pure: no DOM, so each mode runs in a node check.
 
 import type { ToolSetting } from "../../tools.ts";
-import type { Mask, PixelRect, Raster, Rgb } from "../types.ts";
+import type { Mask, PixelRect, Raster, Rgb } from "@rodeo.build/raster/types";
 
 /** A setting's value as a mode reads it: a number, on/off, or a choice's id or colour. */
 export type OptValue = number | boolean | string;

@@ -12,7 +12,7 @@ import { h } from "../dom.ts";
 import { showDialog } from "../menubar.ts";
 import { foreground } from "../raster/colors.ts";
 import { commitRaster, imageBox, readRaster, targetImage, toPixel } from "../raster/pixels.ts";
-import { maskFor } from "../raster/selection.ts";
+import { maskFor } from "@rodeo.build/raster/selection";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";

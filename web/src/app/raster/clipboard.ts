@@ -10,8 +10,8 @@ import { attempt, setSelection } from "../commands.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { imageBox, nextLayerName, pngOf, readRaster, targetImage, toWorld } from "./pixels.ts";
-import { maskFor, pixelSelection, setPixelSelection } from "./selection.ts";
-import { maskBounds, newRaster, type Raster } from "./types.ts";
+import { maskFor, pixelSelection, setPixelSelection } from "@rodeo.build/raster/selection";
+import { maskBounds, newRaster, type Raster } from "@rodeo.build/raster/types";
 
 /** The pixels last copied or cut, and the box in the drawing they came from. */
 let clip: { readonly raster: Raster; readonly box: BBox } | null = null;

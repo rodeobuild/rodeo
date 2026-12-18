@@ -6,7 +6,7 @@ import { blendSetting, flagOpt, percent, pickOpt, pickSetting, sizeSetting, togg
 import { patternTile, PATTERN_IDS } from "./retouchPatterns.ts";
 import { altSource, sourceOffset, stampDab, stampOpts, type Offset, type Source } from "./retouchStamp.ts";
 import type { PaintMode } from "./mode.ts";
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 
 /** Photoshop's Clone Stamp Tool: paints what is at the source point, moved by the same offset as the stroke. */
 const CLONE: PaintMode = {

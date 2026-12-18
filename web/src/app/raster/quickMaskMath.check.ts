@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import { greyOf, maskRaster, selectionMask, settleStroke, tintAlpha, tintRaster } from "./quickMaskMath.ts";
-import { newRaster, type Mask } from "./types.ts";
+import { newRaster, type Mask } from "@rodeo.build/raster/types";
 
 let failures = 0;
 function check(name: string, fn: () => void): void {

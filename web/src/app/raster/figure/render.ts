@@ -1,7 +1,7 @@
 // Draws a figure's geometry into a transparent picture: head units to pixels, then the lines in the
 // figure's colour. The mapping is pure (node checks use it); only renderFigure touches the canvas.
 
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 import { SOLE, type FigureGeometry } from "./geometry.ts";
 
 /** Where the figure goes: pixels per head unit, and where its middle (half its height) falls. */

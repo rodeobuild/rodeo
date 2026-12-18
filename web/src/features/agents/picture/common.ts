@@ -7,10 +7,10 @@ import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { hiddenObjects } from "../../../app/hiddenObjects.ts";
 import { isLockedObject } from "../../../app/lockedObjects.ts";
 import { store } from "../../../app/state.ts";
-import type { Grid } from "../../../app/raster/imageMath.ts";
+import type { Grid } from "@rodeo.build/raster/imageMath";
 import { docCanvas, imageBox, layerImages, readRaster, targetImage, type DocCanvas } from "../../../app/raster/pixels.ts";
 import { pickByName } from "../../../app/raster/scripted.ts";
-import { rgbOf, type Raster, type Rgb } from "../../../app/raster/types.ts";
+import { rgbOf, type Raster, type Rgb } from "@rodeo.build/raster/types";
 
 export type Args = Record<string, unknown>;
 

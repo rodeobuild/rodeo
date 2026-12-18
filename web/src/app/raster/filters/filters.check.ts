@@ -4,8 +4,8 @@
 // repeats exactly; and Gaussian Blur radius 10 on 4000×3000 is timed.
 
 import assert from "node:assert/strict";
-import { cloneRaster, newRaster, type Raster } from "../types.ts";
-import { boxBlur, gaussianBlur, toPremul, type Buf } from "./convolve.ts";
+import { cloneRaster, newRaster, type Raster } from "@rodeo.build/raster/types";
+import { boxBlur, gaussianBlur, toPremul, type Buf } from "@rodeo.build/raster/filters/convolve";
 import * as blur from "./blur.ts";
 import * as distort from "./distort.ts";
 import * as noise from "./noise.ts";

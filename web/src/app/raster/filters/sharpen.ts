@@ -3,8 +3,8 @@
 // Sharpen's Remove choice picks the blur it assumes; here all three use the same approximation.
 
 import type { CommandSpec } from "../run.ts";
-import type { Raster } from "../types.ts";
-import { convolve3x3, gaussianBlur, flag, fromPremul, num, pick, toPremul, writeStraight, type Buf } from "./convolve.ts";
+import type { Raster } from "@rodeo.build/raster/types";
+import { convolve3x3, gaussianBlur, flag, fromPremul, num, pick, toPremul, writeStraight, type Buf } from "@rodeo.build/raster/filters/convolve";
 import { check, choice, slider } from "./params.ts";
 
 /** The 3×3 sharpening kernel (centre 16 over 8: flat areas unchanged) and the stronger one (12 over 4). */

@@ -1,0 +1,45 @@
+{
+  "name": "@rodeo.build/raster",
+  "version": "0.1.0",
+  "description": "Bitmap maths for an editor's raster layers, with no DOM and no Node APIs: the RGBA picture and selection mask types, blur and convolution, the image filters, selection grow and feather, resampling, inpainting, tone and colour adjustments, and the transforms and layer maths, the same in a browser, a worker, Node, Deno or Bun.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
+  ],
+  "dependencies": {
+    "@rodeo.build/vwx": "0.2.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/raster"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "raster",
+    "image",
+    "filters",
+    "blur",
+    "convolution",
+    "selection",
+    "inpaint",
+    "resample"
+  ]
+}

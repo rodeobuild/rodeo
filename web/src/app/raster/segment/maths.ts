@@ -3,7 +3,7 @@
 // up, and how the edge is firmed so a cut-out has a clean but soft edge. index.ts runs the models and
 // calls these; maths.check.ts checks them in node.
 
-import type { Mask } from "../types.ts";
+import type { Mask } from "@rodeo.build/raster/types";
 
 /** Longest side (pixels) a picture is sent to a model at; bigger pictures are scaled down first. */
 export const MODEL_SIDE = 2048;

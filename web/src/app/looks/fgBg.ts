@@ -7,7 +7,7 @@
 import "./fgBg.css";
 import { h } from "../dom.ts";
 import { defaultColors, background, foreground, onColors, setBackground, setForeground, swapColors } from "../raster/colors.ts";
-import { hexOf, rgbOf } from "../raster/types.ts";
+import { hexOf, rgbOf } from "@rodeo.build/raster/types";
 
 const SWAP_ICON = `<svg viewBox="0 0 12 12" width="9" height="9" aria-hidden="true"><path d="M2.5 7.5h6.5M7 5 9 7.5 7 10M9.5 4.5H3M5 2 3 4.5 5 7" fill="none" stroke="currentColor" stroke-width="1.1" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 

@@ -12,8 +12,8 @@ import { store } from "../state.ts";
 import { endLive } from "./live.ts";
 import { commitRaster, imageBox, preview, readRaster, targetImage } from "./pixels.ts";
 import { describeParams, settleValues, type ParamInfo } from "./scripted.ts";
-import { maskFor } from "./selection.ts";
-import { cloneRaster, type Mask, type Raster } from "./types.ts";
+import { maskFor } from "@rodeo.build/raster/selection";
+import { cloneRaster, type Mask, type Raster } from "@rodeo.build/raster/types";
 import "./run.css";
 
 /** A setting in a command's dialog. */

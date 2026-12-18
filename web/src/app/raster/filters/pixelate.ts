@@ -3,9 +3,9 @@
 // hash of the cell so a run repeats exactly.
 
 import type { CommandSpec } from "../run.ts";
-import type { Raster } from "../types.ts";
+import type { Raster } from "@rodeo.build/raster/types";
 import { background } from "../colors.ts";
-import { clamp255, hash01, num, pick, toPremul, writeStraight, clampInt } from "./convolve.ts";
+import { clamp255, hash01, num, pick, toPremul, writeStraight, clampInt } from "@rodeo.build/raster/filters/convolve";
 import { medianPicture } from "./noise.ts";
 import { choice, slider } from "./params.ts";
 

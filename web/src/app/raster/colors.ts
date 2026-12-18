@@ -3,7 +3,7 @@
 // fill with the background, gradients run from one to the other. D puts back black over white, X
 // swaps them. Kept in this browser between sessions.
 
-import { hexOf, rgbOf, type Rgb } from "./types.ts";
+import { hexOf, rgbOf, type Rgb } from "@rodeo.build/raster/types";
 
 const KEY = "openvwx.raster.colors";
 const BLACK: Rgb = { r: 0, g: 0, b: 0 };
