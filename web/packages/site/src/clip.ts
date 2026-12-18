@@ -9,8 +9,11 @@
 
 import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import type { SiteFeature, SiteGeom } from "./model.ts";
 import { polygonCentroid } from "./shapes.ts";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface Rect {
   readonly x0: number;
@@ -23,8 +26,14 @@ function inside(r: Rect, p: Pt): boolean {
   return p.x >= r.x0 && p.x <= r.x1 && p.y >= r.y0 && p.y <= r.y1;
 }
 
-/** A polygon cut to the rectangle (Sutherland–Hodgman), or null when nothing of it is inside. */
+/** A polygon cut to the rectangle (Sutherland–Hodgman), or null when nothing of it is inside (in site.wasm when in use). */
 export function clipPolygon(points: readonly Pt[], r: Rect): Pt[] | null {
+  const out = wasm.call(301, [flatPts2(points), [r.x0, r.y0, r.x1, r.y1]]);
+  return out !== NO_WASM ? (out as Pt[] | null) : clipPolygonTs(points, r);
+}
+
+/** clipPolygon, in TypeScript. */
+export function clipPolygonTs(points: readonly Pt[], r: Rect): Pt[] | null {
   type Edge = { in: (p: Pt) => boolean; cut: (a: Pt, b: Pt) => Pt };
   const atX = (x: number) => (a: Pt, b: Pt): Pt => ({ x, y: a.y + ((b.y - a.y) * (x - a.x)) / (b.x - a.x) });
   const atY = (y: number) => (a: Pt, b: Pt): Pt => ({ x: a.x + ((b.x - a.x) * (y - a.y)) / (b.y - a.y), y });
@@ -53,8 +62,14 @@ export function clipPolygon(points: readonly Pt[], r: Rect): Pt[] | null {
   return out.length >= 3 ? out : null;
 }
 
-/** The parts of a line inside the rectangle (Liang–Barsky per segment), each as its own line. */
+/** The parts of a line inside the rectangle (Liang–Barsky per segment), each as its own line (in site.wasm when in use). */
 export function clipPolyline(points: readonly Pt[], r: Rect): Pt[][] {
+  const out = wasm.call(302, [flatPts2(points), [r.x0, r.y0, r.x1, r.y1]]);
+  return out !== NO_WASM ? (out as Pt[][]) : clipPolylineTs(points, r);
+}
+
+/** clipPolyline, in TypeScript. */
+export function clipPolylineTs(points: readonly Pt[], r: Rect): Pt[][] {
   const pieces: Pt[][] = [];
   let current: Pt[] = [];
   const close = (): void => {
@@ -116,6 +131,12 @@ function ringMeets(ring: readonly Pt[], r: Rect): boolean {
  * looked at.
  */
 export function clipPolygonWithHoles(outer: readonly Pt[], holes: readonly (readonly Pt[])[], r: Rect): { points: Pt[]; holes: Pt[][] }[] {
+  const out = wasm.call(303, [flatPts2(outer), holes.map((h) => flatPts2(h)), [r.x0, r.y0, r.x1, r.y1]]);
+  return out !== NO_WASM ? (out as { points: Pt[]; holes: Pt[][] }[]) : clipPolygonWithHolesTs(outer, holes, r);
+}
+
+/** clipPolygonWithHoles, in TypeScript (polygon-clipping). */
+export function clipPolygonWithHolesTs(outer: readonly Pt[], holes: readonly (readonly Pt[])[], r: Rect): { points: Pt[]; holes: Pt[][] }[] {
   const ring = (pts: readonly Pt[]): Pair[] => {
     const out: Pair[] = pts.map((p) => [p.x, p.y]);
     if (out.length) out.push(out[0]);
