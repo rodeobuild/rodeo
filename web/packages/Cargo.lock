@@ -106,6 +106,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-building"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-c4d"
 version = "0.1.0"
 dependencies = [

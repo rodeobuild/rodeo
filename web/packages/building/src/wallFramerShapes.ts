@@ -2,6 +2,9 @@
 // doors and windows, as pieces in the wall's own elevation (along it from its start, up from its
 // bottom); each piece is the lumber's long side deep across the wall. Plain data, lengths in mm.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** A lumber size: its short side (a stud's width along the wall, a plate's thickness) and its long side, across the wall. */
 export interface Lumber {
   readonly name: string;
@@ -51,6 +54,9 @@ export const PIECE_LABEL: Record<PieceKind, string> = {
   block: "Fire Block",
 };
 
+/** PIECE_LABEL's kinds in their order (the index a kind has in building.wasm's pieces). */
+const KINDS = Object.keys(PIECE_LABEL) as PieceKind[];
+
 /** A piece in the wall's elevation: x along it, z up it. */
 export interface Piece {
   readonly kind: PieceKind;
@@ -87,6 +93,31 @@ function lengths(a: number, b: number, most: number): [number, number][] {
  * height (or halfway up a wall no taller). Pieces, or why it can't be framed.
  */
 export function frameWall(length: number, height: number, openings: readonly Opening[], o: ClassOptions): Piece[] | string {
+  const out = wasm.call(301, [length, height, flatOpenings(openings), optionsOf(o)]);
+  return out !== NO_WASM ? (out as Piece[] | string) : frameWallTs(length, height, openings, o);
+}
+
+/** The openings as a Float64Array of (from, to, sill, head) in fours, for building.wasm. */
+export function flatOpenings(openings: readonly Opening[]): Float64Array {
+  const out = new Float64Array(openings.length * 4);
+  openings.forEach((op, i) => out.set([op.from, op.to, op.sill, op.head], i * 4));
+  return out;
+}
+
+/** The pieces as a Float64Array of (kind's index in PIECE_LABEL, x0, x1, z0, z1) in fives, for building.wasm. */
+export function flatPieces(pieces: readonly Piece[]): Float64Array {
+  const out = new Float64Array(pieces.length * 5);
+  pieces.forEach((p, i) => out.set([KINDS.indexOf(p.kind), p.x0, p.x1, p.z0, p.z1], i * 5));
+  return out;
+}
+
+/** The class's options as ten numbers (the flags 1 or 0), for building.wasm. */
+export function optionsOf(o: ClassOptions): number[] {
+  return [o.spacing, o.sheetWidth, o.sheetHeight, o.maxPlate, o.lumber.size, o.lumber.by, o.fireBlocking ? 1 : 0, o.doubleEnd ? 1 : 0, o.doubleTop ? 1 : 0, o.doubleBottom ? 1 : 0];
+}
+
+/** frameWall, in TypeScript. */
+export function frameWallTs(length: number, height: number, openings: readonly Opening[], o: ClassOptions): Piece[] | string {
   const t = o.lumber.size;
   const [nb, nt] = [o.doubleBottom ? 2 : 1, o.doubleTop ? 2 : 1];
   const [zb, zt] = [nb * t, height - nt * t];
@@ -164,6 +195,12 @@ export interface WallFrameInfo {
 
 /** What Frame Wall Info lists for a wall: its size, its uprights, its plates' run, and the sheets that cover one face. */
 export function wallInfo(length: number, height: number, openings: readonly Opening[], pieces: readonly Piece[], o: ClassOptions): WallFrameInfo {
+  const out = wasm.call(302, [length, height, flatOpenings(openings), flatPieces(pieces), optionsOf(o)]);
+  return out !== NO_WASM ? (out as WallFrameInfo) : wallInfoTs(length, height, openings, pieces, o);
+}
+
+/** wallInfo, in TypeScript. */
+export function wallInfoTs(length: number, height: number, openings: readonly Opening[], pieces: readonly Piece[], o: ClassOptions): WallFrameInfo {
   const holes = openings.reduce((sum, op) => sum + Math.max(0, op.to - op.from) * Math.max(0, op.head - op.sill), 0);
   const area = Math.max(0, length * height - holes);
   const sheet = o.sheetWidth * o.sheetHeight;
@@ -179,6 +216,12 @@ export function wallInfo(length: number, height: number, openings: readonly Open
 
 /** Pieces alike in kind and length (to the mm), counted, in the order the kinds are framed. */
 export function countPieces(pieces: readonly Piece[]): { kind: PieceKind; length: number; count: number }[] {
+  const out = wasm.call(303, [flatPieces(pieces)]);
+  return out !== NO_WASM ? (out as { kind: PieceKind; length: number; count: number }[]) : countPiecesTs(pieces);
+}
+
+/** countPieces, in TypeScript. */
+export function countPiecesTs(pieces: readonly Piece[]): { kind: PieceKind; length: number; count: number }[] {
   const order = Object.keys(PIECE_LABEL) as PieceKind[];
   const rows = new Map<string, { kind: PieceKind; length: number; count: number }>();
   for (const p of pieces) {

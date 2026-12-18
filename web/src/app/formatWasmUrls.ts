@@ -16,6 +16,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   bcf: () => new URL("../../packages/bcf/bcf.wasm", import.meta.url),
   blend: () => new URL("../../packages/blend/blend.wasm", import.meta.url),
   brep: () => new URL("../../packages/brep/brep.wasm", import.meta.url),
+  building: () => new URL("../../packages/building/building.wasm", import.meta.url),
   c4d: () => new URL("../../packages/c4d/c4d.wasm", import.meta.url),
   citygml: () => new URL("../../packages/citygml/citygml.wasm", import.meta.url),
   cityjson: () => new URL("../../packages/cityjson/cityjson.wasm", import.meta.url),

@@ -1,0 +1,20 @@
+[package]
+name = "rodeo-building"
+version = "0.1.0"
+description = "@rodeo.build/building in Rust: the roof face's rings and cuts, the roof framer's rafters and members, and the wall framer's pieces, counts and frame information, built to WebAssembly as building.wasm"
+license = "MIT OR Apache-2.0"
+edition.workspace = true
+rust-version.workspace = true
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+# the module's entry points (rodeo_format::exports!); a crate using this one as a library takes
+# rodeo-building = { path = "../../building/rust", default-features = false }
+default = ["module"]
+module = []
+
+[dependencies]
+rodeo-format = { path = "../../format/rust" }
