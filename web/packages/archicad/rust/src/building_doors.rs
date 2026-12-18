@@ -19,7 +19,7 @@ use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{part_in, Library};
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
-use crate::host_read::{arch_read_of, files_of, host_read_for_stages, host_read_of, record_of};
+use crate::host_read::{arch_read_of, files_of, host_read_of, host_read_without_objects, record_of};
 use crate::libparts::{owned_library, OwnedLibFile};
 use crate::libparts_read::{read_lib_parts_indexed, units_of, PartTable};
 use crate::objects::{objects_in_file, wanted_of, Objects};
@@ -557,7 +557,8 @@ pub(crate) fn objects_stages(
     let attributes = &arch.attributes;
     let construction = &arch.construction;
     // a file with no library has no Library, so its host read carries only the stages' fields (host_read.rs)
-    let mut read = if arch.library.is_some() { host_read_of(&arch) } else { host_read_for_stages(&arch) };
+    // a file with a library keeps the objects in its read (the GDL host reads them through the Library); one with none leaves them out
+    let mut read = if arch.library.is_some() { host_read_of(&arch) } else { host_read_without_objects(&arch) };
     let lib = arch.library.as_ref().map(|library| {
         let (files, bytes) = files_of(library);
         Library::new(&read, &files, &bytes)
@@ -608,7 +609,11 @@ pub(crate) fn objects_stages(
             return Ok(ObjectsOut::cut());
         }
         // the read's objects become Placed objects here, each Value freed as it is made (the stages below read only its stairs and materials)
-        let read_objects = crate::component_globals::placed_list_take(&mut read);
+        let read_objects = if arch.library.is_some() {
+            crate::component_globals::placed_list_take(&mut read)
+        } else {
+            crate::component_globals::placed_list_picked(lp.get("objects").as_arr().unwrap_or(&[]), &arch.table)
+        };
         let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, read_objects, attributes, panels_drawn: &drawn, table: &arch.table };
         // written as they are made (the whole model's answer): the objects so far first, in order
         if let Some(s) = stream.as_deref_mut() {

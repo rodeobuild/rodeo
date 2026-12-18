@@ -211,17 +211,25 @@ fn coords(p: &Tree, keys: &[&str]) -> Tree {
 
 /// gdlRoute.ts's hostRead: the read's fields the library reads (see gdl_host's Library::new).
 pub fn host_read_of(arch: &ArchRead) -> Tree {
-    host_read_fields(arch, true)
+    host_read_fields(arch, true, true)
 }
 
 /// The host read for a file with no library (the placed stages' stairs and railings, objects and materials, which their
 /// readers take): the library's own fields (attributes, walls, library parts, Model View Options) are left out, since
 /// Library::new, which reads them, is not built without a library. host_read_of's fields otherwise, in the same order.
 pub fn host_read_for_stages(arch: &ArchRead) -> Tree {
-    host_read_fields(arch, false)
+    host_read_fields(arch, false, true)
 }
 
-fn host_read_fields(arch: &ArchRead, library: bool) -> Tree {
+/// The host read for a file with no library: host_read_for_stages without the objects, which the placed stage makes from the
+/// file's library parts as it goes (component_globals::placed_list_picked), so the picked objects are not held through the
+/// doors. Every other field is as it is there. (With a library the GDL host reads the objects through its Library, so the
+/// read keeps them: host_read_of.)
+pub fn host_read_without_objects(arch: &ArchRead) -> Tree {
+    host_read_fields(arch, false, false)
+}
+
+fn host_read_fields(arch: &ArchRead, library: bool, with_objects: bool) -> Tree {
     let lp = &arch.libparts;
     let walls: Vec<Tree> = if !library {
         Vec::new()
@@ -272,7 +280,7 @@ fn host_read_fields(arch: &ArchRead, library: bool) -> Tree {
             )
         })
         .collect();
-    let objects: Vec<Tree> = arr(lp.get("objects")).iter().map(|o| object_pick(o, &arch.table)).collect();
+    let objects: Vec<Tree> = if with_objects { arr(lp.get("objects")).iter().map(|o| object_pick(o, &arch.table)).collect() } else { Vec::new() };
     let materials: Vec<Tree> = arr(arch.attributes.get("buildingMaterials"))
         .iter()
         .map(|b| Tree::Arr(vec![b.get("index").clone(), b.get("surface").clone().or_null()]))
