@@ -461,6 +461,120 @@ impl Entry {
     }
 }
 
+// ---- the flat wire (op 40): a layer's objects as typed rows, svgFlat.ts writes them ---------------------------------
+// A layer carries `rows` (Float64s, FLAT_W per object), `pts` (Float64s, x y pairs of the shapes' points), `strs` (the
+// class names) and `rest` ([index, object] pairs: the objects too rare for a row, read by Entry::from_value). Row slots:
+// 0 class index, 1 flags, 2 scale, 3 line style, 4 shadow, 5 pattern scale, 6 to 13 the attributes the writer reads
+// (Attrs::from_value's order), 14 the shape's kind (FLAT_KINDS), 15 and 16 its first point and count, 17 to 20 its
+// bbox, 21 the class name's index in strs. Flags: FL_* below.
+
+const FLAT_W: usize = 40;
+const FLAT_KINDS: [&str; 7] = ["line", "rect", "polygon", "polyline", "locus", "arc", "text"];
+const TXF_STYLE: u64 = 1;
+const TXF_BOLD: u64 = 2;
+const TXF_BOLD_ON: u64 = 4;
+const TXF_ITALIC: u64 = 8;
+const TXF_ITALIC_ON: u64 = 16;
+const TXF_UNDERLINE: u64 = 32;
+const TXF_UNDERLINE_ON: u64 = 64;
+const FL_GRAYED: u64 = 1;
+const FL_WIREFRAME: u64 = 2;
+const FL_HOLE: u64 = 4;
+const FL_NESTED: u64 = 8;
+const FL_FADE: u64 = 16;
+const FL_OWN: u64 = 32;
+const FL_LINE_STYLE: u64 = 64;
+const FL_SHADOW: u64 = 128;
+const FL_PATTERN_SCALE: u64 = 256;
+const FL_BBOX: u64 = 1024;
+const FL_CLOSED: u64 = 2048;
+const FL_REST: u64 = 4096;
+
+fn f64s_of(v: &Value) -> &[f64] {
+    match v {
+        Value::F64s(n) | Value::Nums(n) => n,
+        _ => &[],
+    }
+}
+
+/// A flat layer's objects, in order: a row's object, or the next rest object when its row says so.
+fn flat_entries(layer: &Value) -> Vec<Entry> {
+    let rows = f64s_of(field(layer, "rows"));
+    let pts = f64s_of(field(layer, "pts"));
+    let strs: Vec<String> = items(field(layer, "strs")).iter().map(|s| opt_str(s).unwrap_or_default()).collect();
+    let rest = items(field(layer, "rest"));
+    let mut next_rest = rest.iter();
+    let mut out = Vec::with_capacity(rows.len() / FLAT_W);
+    for r in rows.chunks_exact(FLAT_W) {
+        if (r[1] as u64) & FL_REST != 0 {
+            let pair = next_rest.next().map(items).unwrap_or_default();
+            out.push(Entry::from_value(pair.get(1).unwrap_or(&Value::Undefined)));
+        } else {
+            out.push(flat_entry(r, pts, &strs));
+        }
+    }
+    out
+}
+
+/// The shape of a flat row: its kind's fields (an arc's centre and radii, a text's anchor, size and string) and the
+/// base ones every flat kind has.
+fn flat_shape(r: &[f64], kind: String, points: Vec<Pt>, bbox: Option<BBox>, closed: bool, strs: &[String]) -> Shape {
+    let mut s = Shape { kind: kind.clone(), points: Some(points), closed, bbox, ..Shape::default() };
+    if kind == "arc" {
+        s.center = Some(Pt { x: r[22], y: r[23] });
+        s.rx = Some(r[24]);
+        s.ry = Some(r[25]);
+        s.start_angle = Some(r[26]);
+        s.sweep_angle = Some(r[27]);
+    } else if kind == "text" {
+        let tf = r[37] as u64;
+        let bit = |b: u64| tf & b != 0;
+        s.text = Some(strs.get(r[36] as usize).cloned().unwrap_or_default());
+        s.anchor = Some(Pt { x: r[28], y: r[29] });
+        s.text_size = Some(r[30]);
+        s.text_angle = Some(r[31]);
+        s.h_align = Some(r[32]);
+        s.v_align = Some(r[33]);
+        s.font_index = Some(r[34]);
+        s.text_style = if bit(TXF_STYLE) { Some(r[35]) } else { None };
+        s.bold = if bit(TXF_BOLD) { Some(bit(TXF_BOLD_ON)) } else { None };
+        s.italic = if bit(TXF_ITALIC) { Some(bit(TXF_ITALIC_ON)) } else { None };
+        s.underline = if bit(TXF_UNDERLINE) { Some(bit(TXF_UNDERLINE_ON)) } else { None };
+    }
+    s
+}
+
+fn flat_entry(r: &[f64], pts: &[f64], strs: &[String]) -> Entry {
+    let fl = r[1] as u64;
+    let bit = |b: u64| fl & b != 0;
+    let first = r[15] as usize;
+    let points: Vec<Pt> = (0..r[16] as usize).map(|k| Pt { x: pts[2 * (first + k)], y: pts[2 * (first + k) + 1] }).collect();
+    let bbox = if bit(FL_BBOX) { Some(BBox { x0: r[17], y0: r[18], x1: r[19], y1: r[20] }) } else { None };
+    let kind = FLAT_KINDS[r[14] as usize].to_string();
+    Entry {
+        class_index: r[0],
+        class_name: strs.get(r[21] as usize).cloned().unwrap_or_default(),
+        class_grayed: bit(FL_GRAYED),
+        shape: flat_shape(r, kind, points, bbox, bit(FL_CLOSED), strs),
+        scale: r[2],
+        line_style: if bit(FL_LINE_STYLE) { Some(r[3]) } else { None },
+        attrs: Some(Attrs { line_style: r[6], line_weight: r[7], pen_fore: r[8], fill_back: r[9], fill_fore: r[10], fill_pattern: r[11], fill_opacity: r[12], pen_opacity: r[13] }),
+        wireframe: bit(FL_WIREFRAME),
+        style: Style::default(),
+        hole: bit(FL_HOLE),
+        nested: bit(FL_NESTED),
+        holes: Vec::new(),
+        fill_map: None,
+        hatch_map: None,
+        pattern_scale: if bit(FL_PATTERN_SCALE) { Some(r[5]) } else { None },
+        markers: None,
+        clip: None,
+        shadow: if bit(FL_SHADOW) { Some(r[4]) } else { None },
+        fade: bit(FL_FADE),
+        own: bit(FL_OWN),
+    }
+}
+
 /// The document's palette, dash styles, hatches, gradients and shadows, looked up by number as a Map looks them up.
 struct Ctx {
     colours: NumMap<String>,
@@ -1311,7 +1425,7 @@ fn check_gather(g: &Value) -> Result<(), String> {
         let plain = matches!(layer, Value::Obj(_))
             && matches!(field(layer, "name"), Value::Str(_))
             && matches!(field(layer, "title"), Value::Str(_) | Value::Undefined)
-            && matches!(field(layer, "entries"), Value::Arr(_));
+            && (matches!(field(layer, "entries"), Value::Arr(_)) || matches!(field(layer, "rows"), Value::F64s(_)));
         if !plain {
             return Err(to_typescript("a gathered layer with no name, title or entries list"));
         }
@@ -1339,6 +1453,17 @@ pub(crate) struct GatheredLayer {
 /// svgFromGather: the SVG document in parts (joined, they are the text the TypeScript writes) from the gathered data.
 pub fn svg_from_gather(g: &Value) -> Result<Vec<String>, String> {
     check_gather(g)?;
+    gathered_from(g, |layer| items(field(layer, "entries")).iter().map(Entry::from_value).collect())
+}
+
+/// svgFromGather's writing of a flat gather (op 40, svgFlat.ts): each layer's objects come from its typed rows (flat_entries)
+/// and its generic rest, the same Entry as Entry::from_value reads, so the writer is the same one.
+pub fn svg_from_flat(g: &Value) -> Result<Vec<String>, String> {
+    check_gather(g)?;
+    gathered_from(g, flat_entries)
+}
+
+fn gathered_from(g: &Value, entries_of: fn(&Value) -> Vec<Entry>) -> Result<Vec<String>, String> {
     let mut colours = NumMap::default();
     for c in items(field(g, "colors")) {
         colours.insert(js::map_key(num(field(c, "index"))), opt_str(field(c, "css")).unwrap_or_default());
@@ -1371,7 +1496,7 @@ pub fn svg_from_gather(g: &Value) -> Result<Vec<String>, String> {
         .map(|layer| GatheredLayer {
             name: opt_str(field(layer, "name")).unwrap_or_default(),
             title: opt_str(field(layer, "title")).unwrap_or_default(),
-            entries: items(field(layer, "entries")).iter().map(Entry::from_value).collect(),
+            entries: entries_of(layer),
         })
         .collect();
     Ok(write_gathered(Gathered { layers, colours, dashes, fonts, hatches, stops, shadows }))

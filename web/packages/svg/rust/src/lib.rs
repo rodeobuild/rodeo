@@ -304,6 +304,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         }
         // the SVG writer's pure step: gatherSvg's data to the parts of the text (write.rs)
         30 => write::svg_from_gather(&input).map(|parts| Value::Arr(parts.into_iter().map(Value::Str).collect())),
+        // the flat gather (svgFlat in write.ts): the same writer, the objects read from typed rows
+        40 => write::svg_from_flat(&input).map(|parts| Value::Arr(parts.into_iter().map(Value::Str).collect())),
         // probes of the writer's small pieces (write.rs, the probe_ functions), for the check
         31 => Ok(write::probe_nums(&input)),
         32 => Ok(write::probe_strings(&input, write::xml_escape)),
