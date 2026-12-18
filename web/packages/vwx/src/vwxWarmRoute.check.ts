@@ -9,16 +9,16 @@
 //     module, markWarm(module, true), warmHere), then the drawing copied into the module a piece at a time
 //     (Model.heldMirrorInSteps) and its tree built (HeldMirror.build), as warmDrawingReads does;
 //   - warmed, edited: the same, then an edit (a node moved, Session.moveObjects: the last one an edit can reach, the one
-//     read where it is), which sends the module the
-//     records it changed and drops its tree (HeldMirror.built false), as the editor has it until it is built again;
-//   - warmed, edited, rebuilt: the same edit, then the tree built again (HeldMirror.build, the call formatWarm.ts's
-//     warmDrawingReads makes in an idle moment once edits stop);
+//     read where it is), which sends the module the records it changed; the module patches its tree through the edit
+//     (held_doc.rs's patch_doc, since 2026-12-18: HeldMirror.built stays true), as the editor has it;
+//   - warmed, edited, rebuilt: the same edit, then HeldMirror.build (the call formatWarm.ts's warmDrawingReads makes
+//     in an idle moment once edits stop; nothing to build now that the edit kept the tree);
 //   - unwarmed: the module never warmed, the copy open (as an export leaves it), its tree not built.
 // - warm, in this process: the best of three batches, each repeating the call for 20 ms (the module's reads called
 //   whatever the gates say, the TypeScript's uncached).
 // Every read a gate sends to the module must win its first call (or be level to LEVEL_MS) and warm; the routed answers
-// must be marionette.ts's, before an edit, after it (until the tree is built again: the TypeScript, or the module
-// unbuilt where the gates say so) and once the tree is built again, when the gates send them to the module. Also prints what the warm-up costs: the made-up drawing, and the copy of each public sample
+// must be marionette.ts's, before an edit, after it (the gates as the tree is then: kept through the edit) and after
+// the idle rebuild's build. Also prints what the warm-up costs: the made-up drawing, and the copy of each public sample
 // sent a piece at a time (its slowest piece) and its tree built.
 // Run from web/: node --expose-gc --import tsx packages/vwx/src/vwxWarmRoute.check.ts </dev/null
 // (VWX_SAMPLES as vwxMarionetteWasm.check.ts; ROUTE_FIRSTS first calls a side, default 3; ROUTE_ONLY, a comma-separated
@@ -167,11 +167,11 @@ if (side !== "ts") {
     if (!model.heldMirrorIfOpen().build()) throw new Error("the tree was not built");
     extra.build = performance.now() - t;
     if (side === "warmedEdited" || side === "warmedRebuilt") {
-      // an edit: the copy kept in step (op 705), the module's tree dropped
+      // an edit: the copy kept in step (op 705), the module's tree patched through it (held_doc.rs's patch_doc)
       t = performance.now();
       new Session(model).moveObjects([moved], 10, 5);
       extra.edit = performance.now() - t;
-      if (model.heldMirrorIfOpen().built) throw new Error("the edit left the tree built");
+      if (!model.heldMirrorIfOpen().built) throw new Error("the edit let the tree go");
       if (side === "warmedRebuilt") {
         // the idle rebuild once edits stop (formatWarm.ts), the old tree freed first
         t = performance.now();
@@ -335,13 +335,13 @@ for (const input of only ? inputs.filter((x) => only.some((o) => x.label.include
     wires: warmTime(() => wiresHere(tsModel, nodes)),
     networks: warmTime(() => networksHere(tsModel, nodes)),
   };
-  // an edit (a node moved, as the timed sides move it): until the tree is built again the reads go where the gates
-  // say for a tree not built (the TypeScript, or the module unbuilt), and after another edit and the idle rebuild's
-  // build where they say for a built one; each time with marionette.ts's answers for the drawing as it is then (the
-  // routed reads first: nodesHere keeps its list for marionetteNodes)
+  // an edit (a node moved, as the timed sides move it), which the module's tree is patched through: the reads go where
+  // the gates say for the tree as the edit leaves it (built), and after another edit and the idle rebuild's build
+  // where they say for a built one; each time with marionette.ts's answers for the drawing as it is then (the routed
+  // reads first: nodesHere keeps its list for marionetteNodes)
   for (const rebuilt of [false, true]) {
     new Session(model).moveObjects([moved], 10, 5);
-    if (held !== model.heldMirrorIfOpen() || held.built) fail(`${i.label}: the edit dropped the copy, or left its tree built`);
+    if (held !== model.heldMirrorIfOpen() || !held.built) fail(`${i.label}: the edit dropped the copy, or let its tree go`);
     if (rebuilt && !held.build()) fail(`${i.label}: the tree was not built again after the edit`);
     const calls: Record<Read, number> = { nodeAt: 0, nodes: 0, wires: 0, networks: 0 };
     const real = wasm.call;
@@ -363,7 +363,7 @@ for (const input of only ? inputs.filter((x) => only.some((o) => x.label.include
     for (const k of READS) {
       const dd = differ(JSON.parse(JSON.stringify(after[k])), JSON.parse(JSON.stringify(want[k])));
       if (dd) fail(`${i.label}: ${k} after an edit${rebuilt ? " and the rebuild" : ""} differ from marionette.ts's (${dd})`);
-      const gate = k === "nodes" || k === "nodeAt" ? moduleReadsNodes(model.recs.length, rebuilt, true, k === "nodeAt") : n > 0 && moduleReadsWires(n, rebuilt, true);
+      const gate = k === "nodes" || k === "nodeAt" ? moduleReadsNodes(model.recs.length, held.built, true, k === "nodeAt") : n > 0 && moduleReadsWires(n, held.built, true);
       if (calls[k] > 0 !== gate) fail(`${i.label}: ${k} after an edit${rebuilt ? " and the rebuild" : ", before the rebuild,"} went to the ${calls[k] ? "module" : "TypeScript"} where the gate says ${gate ? "module" : "TypeScript"}`);
     }
     editChecks++;
@@ -409,7 +409,8 @@ for (const r of rows) {
   const op = OPS[r.read];
   const expect = {
     warmed: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, true, true, r.read === "nodeAt") : moduleReadsWires(r.nodes, true, true),
-    warmedEdited: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, false, true, r.read === "nodeAt") : moduleReadsWires(r.nodes, false, true),
+    // (the edit keeps the tree built: held_doc.rs's patch_doc)
+    warmedEdited: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, true, true, r.read === "nodeAt") : moduleReadsWires(r.nodes, true, true),
     warmedRebuilt: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, true, true, r.read === "nodeAt") : moduleReadsWires(r.nodes, true, true),
     unwarmed: r.read === "nodes" || r.read === "nodeAt" ? moduleReadsNodes(r.records, false, false, r.read === "nodeAt") : moduleReadsWires(r.nodes, false, false),
   };

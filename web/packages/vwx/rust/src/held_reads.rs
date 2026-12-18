@@ -22,6 +22,9 @@
 //!                                  worksheet of that name; else (or -1) the worksheet is found by name over every record
 //!  1132 worksheetContentsFlat(id, nameIndex, units, at) -> 1130's answer flat (worksheet.rs's read_worksheet_contents_flat),
 //!                                  decoded by model.ts's contentsOfFlat into the same WorksheetContents
+//!  1133 worksheetGridFlat(id, nameIndex, units, at) -> the worksheet's grid (readWorksheet) flat (worksheet.rs's
+//!                                  read_worksheet_flat), decoded by model.ts's gridOfFlat into the same WorksheetGrid; null as 1129
+//!                                  for no such worksheet
 //!  1131 cameraRecs(id)          -> Uint32Array: the indexes, in record order, of the plug-in objects whose plug-in is
 //!                                  CAMERA_PLUGIN (model.ts's cameras walk: pluginName through the Doc's record formats)
 
@@ -35,7 +38,7 @@ use crate::dview;
 use crate::held_lights;
 use crate::model_doc::{with_doc, Doc};
 use crate::model_index::{rec_in, rec_shallow, symbol_drawables, worksheet_of_name};
-use crate::worksheet::{read_worksheet, read_worksheet_contents, read_worksheet_contents_flat, WORKSHEET};
+use crate::worksheet::{read_worksheet_contents, read_worksheet_contents_flat, WORKSHEET};
 use crate::model_layers::{fits, layer_kind_at};
 use crate::model_plan::union_shape_box;
 use crate::model_resources_list::collate;
@@ -87,7 +90,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             with_doc(id, |doc| lights3d(doc, &names))
         }
         1131 => with_doc(id, camera_recs),
-        1129 | 1130 | 1132 => {
+        1129 | 1130 | 1132 | 1133 => {
             let name = input.at(1).as_f64().ok_or("the worksheet's name index is not a number")?;
             let units = input.at(2).as_str().unwrap_or("");
             let at = input.at(3).as_f64().unwrap_or(-1.0);
@@ -134,6 +137,12 @@ fn worksheet_read(doc: &Doc<'_, '_>, op: u32, name: f64, units: &str, at: f64) -
         let sheet_name = doc.name_of.get(&key).map_or("", String::as_str);
         return read_worksheet_contents_flat(&rec, key, sheet_name, units);
     }
+    if op == 1133 {
+        // readWorksheet reads the record's database blocks (its children) too
+        let rec = rec_in(t, sheet);
+        let sheet_name = doc.name_of.get(&key).map_or("", String::as_str);
+        return crate::worksheet::read_worksheet_flat(&rec, key, sheet_name, units);
+    }
     let names = Value::Map(match doc.name_of.get(&key) {
         Some(n) => vec![(Value::Num(name), Value::Str(n.clone()))],
         None => Vec::new(),
@@ -143,24 +152,12 @@ fn worksheet_read(doc: &Doc<'_, '_>, op: u32, name: f64, units: &str, at: f64) -
         let rec = rec_shallow(t, sheet);
         return Ok(read_worksheet_contents(&rec, names, units)?.unwrap_or(Value::Null));
     }
+    // 1129: read_worksheet_flat's walk, its cells set into the rows (worksheet.rs's worksheet_rows)
     let rec = rec_in(t, sheet);
-    let Some(grid) = read_worksheet(&rec, names, units)? else {
-        return Ok(Value::Null);
-    };
-    let width = grid.col_widths.len();
-    let mut out: Vec<Vec<String>> = vec![vec![String::new(); width]; grid.row_heights.len()];
-    for c in &grid.cells {
-        if c.row < 0 || c.row as usize >= out.len() {
-            continue;
-        }
-        if c.col < 0 {
-            return Ok(Value::Null);
-        }
-        if (c.col as usize) < width {
-            out[c.row as usize][c.col as usize] = c.text.clone();
-        }
-    }
-    Ok(Value::Arr(out.into_iter().map(|r| Value::Arr(r.into_iter().map(Value::Str).collect())).collect()))
+    Ok(match crate::worksheet::worksheet_rows(&rec, units)? {
+        Some(Some(rows)) => Value::Arr(rows.into_iter().map(|r| Value::Arr(r.into_iter().map(Value::Str).collect())).collect()),
+        _ => Value::Null,
+    })
 }
 
 /// The plug-in record type (86): a plug-in object, which may be a light or a lighting device.

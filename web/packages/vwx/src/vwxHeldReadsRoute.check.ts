@@ -1,5 +1,5 @@
-// Model.textureUses, Model.stories, Model.symbolDefs, Model.lights3d, Model.worksheetRows and Model.cameras routed to
-// vwx.wasm (ops 1124 to 1129 and 1131, held_reads.rs), and op 1130 (worksheetContents, not routed) called on the held copy,
+// Model.textureUses, Model.stories, Model.symbolDefs, Model.lights3d, Model.worksheetRows, Model.worksheetGrid and
+// Model.cameras routed to vwx.wasm (ops 1124 to 1129, 1131 and 1133, held_reads.rs), and op 1130 (worksheetContents, not routed) called on the held copy,
 // against the TypeScript: on every public sample (or every STRIDEth with VWX_STRIDE), and on made-up drawings that hold what
 // the samples may lack (stories with levels and layers, symbols with non-ASCII names, class textures, plain lights, a plug-in
 // light the editor registers, and an edit after each read). For each drawing the module's answer comes from the held copy
@@ -15,7 +15,7 @@ import { differ } from "@rodeo.build/format";
 import { openVwx } from "./index.ts";
 import { Session } from "./edit.ts";
 import { blankTemplate } from "./blank.ts";
-import { Model, contentsOfFlat } from "./model.ts";
+import { Model, contentsOfFlat, gridOfFlat } from "./model.ts";
 import { isTextureDict, readTextureParts } from "./texmap.ts";
 import { registerPluginLight } from "./lightingDevice.ts";
 import { wasm } from "./wasm.ts";
@@ -31,6 +31,7 @@ const WORKSHEET_ROWS = 1129;
 const WORKSHEET_CONTENTS = 1130;
 const WORKSHEET_CONTENTS_FLAT = 1132;
 const CAMERA_RECS = 1131;
+const WORKSHEET_GRID_FLAT = 1133;
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
 if (!wasm.inUse()) throw new Error("vwx.wasm did not load");
@@ -44,7 +45,7 @@ function files(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-const counts = { drawings: 0, made: 0, skipped: 0, textures: 0, stories: 0, symbols: 0, lights: 0, worksheets: 0, databaseSheets: 0, cameras: 0, differs: 0, nonAscii: 0 };
+const counts = { drawings: 0, made: 0, skipped: 0, textures: 0, stories: 0, symbols: 0, lights: 0, worksheets: 0, databaseSheets: 0, grids: 0, cameras: 0, differs: 0, nonAscii: 0 };
 const handedOver: Record<string, number> = { textureUses: 0, stories: 0, symbolDefs: 0, lights3d: 0, worksheetRows: 0, worksheetContents: 0 };
 const report = (what: string, name: string, d: string | undefined) => {
   if (!d) return;
@@ -93,6 +94,10 @@ function compare(m: any, name: string, texIndexes: number[]): void {
   const flatContents = sheets.map((i) => contentsOfFlat(m.heldFirst(WORKSHEET_CONTENTS_FLAT, (id: number) => [id, i, m.meta.units, -1])));
   const placedFlat = sheets.map((i) => contentsOfFlat(m.heldFirst(WORKSHEET_CONTENTS_FLAT, (id: number) => [id, i, m.meta.units, m.worksheets.get(i)?.index ?? -1])));
   const routedRead = sheets.map((i) => m.worksheetContents(i));
+  // op 1133 (worksheetGrid's flat answer) by name and at its index, and the routed worksheetGrid
+  const flatGrid = sheets.map((i) => gridOfFlat(m.heldFirst(WORKSHEET_GRID_FLAT, (id: number) => [id, i, m.meta.units, -1])));
+  const placedGrid = sheets.map((i) => gridOfFlat(m.heldFirst(WORKSHEET_GRID_FLAT, (id: number) => [id, i, m.meta.units, m.worksheets.get(i)?.index ?? -1])));
+  const routedGrid = sheets.map((i) => m.worksheetGrid(i));
   m.heldFirst = heldFirst;
   counts.worksheets += sheets.length - 1;
   const sortedOp = [...m.names.values()].every((s: any) => /^[\x20-\x7e]*$/.test(s)) ? SYMBOL_DEFS_ASCII : SYMBOL_DEFS;
@@ -115,6 +120,7 @@ function compare(m: any, name: string, texIndexes: number[]): void {
   const tsCameras = m.cameras();
   const tsRows = sheets.map((i) => m.worksheetRows(i));
   const tsContents = sheets.map((i) => m.worksheetContents(i));
+  const tsGrid = sheets.map((i) => m.worksheetGrid(i));
   clear();
   // handed over: a worksheet the TypeScript reads that the module didn't (one neither reads answers null on both sides)
   handedOver.worksheetRows += tsRows.filter((r: unknown) => r != null).length - rowsAnswered;
@@ -140,6 +146,12 @@ function compare(m: any, name: string, texIndexes: number[]): void {
   report("worksheetContents flat (1132)", name, differ(flatContents, tsContents));
   report("worksheetContents flat (1132) at its index", name, differ(placedFlat, tsContents));
   report("worksheetContents routed", name, differ(routedRead, tsContents));
+  report("worksheetGrid flat (1133)", name, differ(flatGrid, tsGrid));
+  report("worksheetGrid flat (1133) at its index", name, differ(placedGrid, tsGrid));
+  report("worksheetGrid routed", name, differ(routedGrid, tsGrid));
+  // the same objects key for key, in order (worksheetExport writes them out)
+  if (JSON.stringify(routedGrid) !== JSON.stringify(tsGrid)) report("worksheetGrid routed, as JSON", name, "the keys' order or a value differs");
+  counts.grids += tsGrid.filter((g: unknown) => g != null).length;
 }
 
 /** The texture indexes to ask about: the texture records' names, the parts of every texture dictionary, the classes' textures, and a stray index. */
@@ -244,7 +256,7 @@ if (heldOf(pluginMade)) compare(pluginMade, "made-up with a registered plug-in l
 
 console.log(
   `held reads routed: ${counts.drawings} public drawings (${counts.nonAscii} with non-ASCII names) and ${counts.made + 1} made-up, ` +
-    `${counts.textures} texture indexes, ${counts.stories} stories, ${counts.symbols} symbols, ${counts.lights} lights, ${counts.cameras} camera records (op 1131; cameras() routed from 512 records) and ${counts.worksheets} worksheets (${counts.databaseSheets} with a database row, read in the TypeScript) compared; ` +
+    `${counts.textures} texture indexes, ${counts.stories} stories, ${counts.symbols} symbols, ${counts.lights} lights, ${counts.cameras} camera records (op 1131; cameras() routed from 512 records) and ${counts.worksheets} worksheets (${counts.databaseSheets} with a database row), ${counts.grids} worksheet grids (op 1133) compared; ` +
     `handed over (per read): ${JSON.stringify(handedOver)}; ${counts.differs} differ, ${counts.skipped} skipped (no copy or no load)`,
 );
 if (counts.differs > 0) throw new Error("held reads routed answers differ from the TypeScript's");

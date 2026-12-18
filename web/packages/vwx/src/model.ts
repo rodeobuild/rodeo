@@ -762,7 +762,8 @@ const SYMBOL_DEFS_OP = 1127;
 /** held_reads.rs: lights3d (1128), the plain lights of a drawing with no plug-in light or lighting device holding one. */
 const LIGHTS3D_OP = 1128;
 /**
- * held_reads.rs: worksheetRows (1129) of a worksheet, read from the held records. (Its worksheetContents as objects, 1130,
+ * held_reads.rs: worksheetRows (1129) of a worksheet, read from the held records (worksheet.rs's read_worksheet_flat
+ * walk, any worksheet: the module wins first and warm with a database row too). (Its worksheetContents as objects, 1130,
  * is checked and not routed: an object a cell costs more to cross than readWorksheetContents takes here. The flat answer,
  * 1132, is routed: WORKSHEET_CONTENTS_FLAT_OP.)
  */
@@ -839,6 +840,52 @@ export function contentsOfFlat(answer: unknown): WorksheetContents | null {
     p += len;
   }
   return { index: n[0]!, name, cols: n[1]!, rows: n[2]!, database, cells };
+}
+
+/**
+ * held_reads.rs's op 1133: readWorksheet's grid flat (worksheet.rs's read_worksheet_flat), decoded by gridOfFlat: one object
+ * a cell cost more to cross than readWorksheet takes.
+ */
+export const WORKSHEET_GRID_FLAT_OP = 1133;
+
+/** The aligns by op 1133's align number */
+const GRID_ALIGNS = ["left", "center", "right"] as const;
+
+/** Op 1133's answer as readWorksheet's WorksheetGrid (null for null). */
+export function gridOfFlat(answer: unknown): WorksheetGrid | null {
+  if (!Array.isArray(answer)) return null;
+  const [n, text] = answer as [Float64Array, string];
+  const cols = n[0]!;
+  const rows = n[1]!;
+  const colWidths: number[] = [];
+  for (let c = 0; c < cols; c++) colWidths.push(n[2 + c]!);
+  const rowHeights: number[] = [];
+  for (let r = 0; r < rows; r++) rowHeights.push(n[2 + cols + r]!);
+  let k = 2 + cols + rows;
+  let p = n[k++]!;
+  const name = text.slice(0, p);
+  const count = n[k++]!;
+  const cells: WorksheetCell[] = [];
+  for (let i = 0; i < count; i++, k += 9) {
+    const len = n[k + 8]!;
+    const flags = n[k + 6]!;
+    const fill = n[k + 7]!;
+    cells.push({
+      row: n[k]!,
+      col: n[k + 1]!,
+      rowSpan: n[k + 2]!,
+      colSpan: n[k + 3]!,
+      text: text.slice(p, p + len),
+      align: GRID_ALIGNS[n[k + 4]!]!,
+      size: n[k + 5]!,
+      bold: (flags & 1) !== 0,
+      italic: (flags & 2) !== 0,
+      wrap: (flags & 4) !== 0,
+      fill: fill < 0 ? null : fill,
+    });
+    p += len;
+  }
+  return { name, colWidths, rowHeights, cells };
 }
 
 /** SheetCell's kinds by op 1132's kind number */
@@ -2952,9 +2999,7 @@ export class Model implements VwxDocument {
   worksheetRows(index: number): string[][] | null {
     const rec = this.worksheets.get(index);
     if (!rec) return null;
-    // a worksheet with a database row reads here: its first call in the module (its blocks' paths, which the warm-up's
-    // sheet doesn't hold: a database row there would cost the warm-up a 13 ms step) loses by about 0.14 ms
-    const held = rec.children.some((c) => c.type === DATABASE_BLOCK) ? null : (this.heldInStep(WORKSHEET_ROWS_OP, index, rec) as string[][] | null);
+    const held = this.heldInStep(WORKSHEET_ROWS_OP, index, rec) as string[][] | null;
     if (held) return held;
     const grid = rec && readWorksheet(rec, this.names, this.meta.units);
     if (!grid) return null;
@@ -2965,7 +3010,11 @@ export class Model implements VwxDocument {
 
   worksheetGrid(index: number): WorksheetGrid | null {
     const rec = this.worksheets.get(index);
-    return (rec && readWorksheet(rec, this.names, this.meta.units)) || null;
+    if (!rec) return null;
+    // on the module's copy when it is in step (op 1133's flat answer)
+    const held = this.heldInStep(WORKSHEET_GRID_FLAT_OP, index, rec);
+    if (held !== null) return gridOfFlat(held);
+    return readWorksheet(rec, this.names, this.meta.units) || null;
   }
 
   resources(): ResourceInfo[] {

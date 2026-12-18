@@ -575,6 +575,269 @@ pub fn ws_grid_value(w: &WsGrid) -> Value {
         .into()
 }
 
+/// Numbers a cell takes in read_worksheet_flat's answer
+const GRID_CELL: usize = 9;
+
+/// A grid cell's value as read_worksheet_flat reads it: a number, a text's UTF-16 bytes (some), or an empty text
+/// (sheet_value's and block_value's values with no text decoded).
+fn block_value_raw(d: &[u8], p: u64) -> Result<Raw<'_>, String> {
+    let kind = rd8(d, p + FORMAT_SIZE).unwrap_or(255);
+    let at = p + FORMAT_SIZE + 2;
+    if kind == RESULT_TEXT {
+        let len = rd32(d, at)? as u64;
+        return Ok(if len != 0 && at + 4 + 2 * len <= d.len() as u64 { Raw::Utf16(&d[ix(at + 4)..ix(at + 4 + 2 * len)]) } else { Raw::Empty });
+    }
+    if kind == RESULT_INT {
+        return Ok(Raw::Num(rdi32(d, at)? as f64));
+    }
+    if kind == RESULT_REAL {
+        let v = rdf64(d, at)?;
+        return Ok(if v.is_finite() { Raw::Num(v) } else { Raw::Empty });
+    }
+    Ok(Raw::Empty)
+}
+
+/// One cell of read_worksheet_flat: its numbers onto `cells` (span 1 by 1, the text's length last) and its text onto
+/// `text` (a UTF-16 text decoded as js::decode_utf16_keep_bom decodes it, a number as format_number writes it).
+fn push_grid_cell(cells: &mut Vec<f64>, text: &mut String, row: f64, col: f64, value: &Raw, f: &Format, k: UnitsKind) {
+    let (len, numeric) = match *value {
+        Raw::Utf16(b) => {
+            text.extend(char::decode_utf16(b.chunks_exact(2).map(|u| u16::from_le_bytes([u[0], u[1]]))).map(|c| c.unwrap_or('\u{fffd}')));
+            (b.len() / 2, false)
+        }
+        Raw::Num(v) => {
+            let start = text.len();
+            push_number_in(text, v, f.number as u32, f.accuracy as u32, k);
+            (js::utf16_len(&text[start..]), true)
+        }
+        Raw::Empty => (0, false),
+    };
+    // cell_of's align: left 0, center 1, right 2 (ALIGNS)
+    let align = match f.align {
+        1 => 0.0,
+        2 => 2.0,
+        3 => 1.0,
+        _ => {
+            if numeric {
+                2.0
+            } else {
+                0.0
+            }
+        }
+    };
+    let size = if f.size > 0 && f.size < 1000 { f.size as f64 } else { 10.0 };
+    let flags = (f.style & 1 != 0) as u8 | ((f.style & 2 != 0) as u8) << 1 | (f.wrap as u8) << 2;
+    cells.extend_from_slice(&[row, col, 1.0, 1.0, align, size, flags as f64, f.fill.map_or(-1.0, |x| x as f64), len as f64]);
+}
+
+/// The cells' aligns by the flat answer's number
+pub const ALIGNS: [&str; 3] = ["left", "center", "right"];
+
+/// readWorksheet's grid flat, for model.ts's gridOfFlat (op 1133): numbers [columns, rows, the column widths, the row
+/// heights, the name's length, the cell count, then per cell row, col, rowSpan, colSpan, align (ALIGNS), size, 1 bold +
+/// 2 italic + 4 wrap, fill (-1 for none), its text's length], every length in UTF-16 units, and the name then every
+/// cell's text joined; null when read_worksheet reads none. `name` is the worksheet's name when the record's name index
+/// is `key` (as name_of finds it in a name table that holds `key`'s name alone). The cells' texts are written straight
+/// into the joined text (no String or WsCell a cell: one object a cell crossing cost more than readWorksheet takes, and
+/// a String a cell was most of read_worksheet's time).
+pub fn read_worksheet_flat(rec: &RecIn, key: u32, name: &str, units: &str) -> Result<Value, String> {
+    Ok(match grid_flat(rec, key, name, units)? {
+        Some(f) => Value::Arr(vec![Value::F64s(f.nums), Value::Str(f.text)]),
+        None => Value::Null,
+    })
+}
+
+/// read_worksheet_flat's answer before it is a Value, with each kept cell's text's start (bytes) in `text`.
+pub struct GridFlat {
+    pub nums: Vec<f64>,
+    pub text: String,
+    /// where the cells start in `nums`
+    pub cells_at: usize,
+    pub starts: Vec<u32>,
+}
+
+/// worksheetRows (op 1129) from read_worksheet_flat's walk: the grid's rows of texts, every row as wide as the grid;
+/// None when there is no grid, Some(None) when a cell lies left of column 0 (the TypeScript sets such a cell as an
+/// array property, for the TypeScript to read).
+pub fn worksheet_rows(rec: &RecIn, units: &str) -> Result<Option<Option<Vec<Vec<String>>>>, String> {
+    // the rows hold no name: no name read
+    let Some(f) = grid_flat(rec, u32::MAX, "", units)? else {
+        return Ok(None);
+    };
+    let width = f.nums[0] as usize;
+    let rows = f.nums[1] as usize;
+    let mut out: Vec<Vec<String>> = vec![vec![String::new(); width]; rows];
+    for (i, &start) in f.starts.iter().enumerate() {
+        let at = f.cells_at + GRID_CELL * i;
+        let (row, col) = (f.nums[at], f.nums[at + 1]);
+        if row < 0.0 || row as usize >= rows {
+            continue;
+        }
+        if col < 0.0 {
+            return Ok(Some(None));
+        }
+        if (col as usize) < width {
+            let end = f.starts.get(i + 1).map_or(f.text.len(), |&e| e as usize);
+            out[row as usize][col as usize] = f.text[start as usize..end].to_string();
+        }
+    }
+    Ok(Some(Some(out)))
+}
+
+fn grid_flat(rec: &RecIn, key: u32, name: &str, units: &str) -> Result<Option<GridFlat>, String> {
+    if rec.ty != WORKSHEET {
+        return Ok(None);
+    }
+    let d = rec.data;
+    let Some(g) = grid_at(d, SHEET_COUNTS, SHEET_TABLE) else {
+        return Ok(None);
+    };
+    let name = if rec.name_index()? == key as u64 { name } else { "" };
+    let k = UnitsKind::of(units);
+    let mut col_widths = Vec::with_capacity(g.cols as usize);
+    for c in 0..g.cols {
+        let mut w = 0.0;
+        if let Some(p) = item_at(&g, c)? {
+            if rd16(d, p)? == COLUMN {
+                w = rd16(d, p + 2)? as f64;
+            }
+        }
+        col_widths.push(w);
+    }
+    let mut blocks: std::collections::HashMap<u64, &RecIn> = std::collections::HashMap::new();
+    for b in &rec.children {
+        if b.ty == DATABASE_BLOCK {
+            blocks.insert(js::map_key(b.name_index()? as f64), b);
+        }
+    }
+    let slots = (g.cols * g.rows) as usize;
+    let mut text = String::with_capacity(name.len() + 8 * slots);
+    text.push_str(name);
+    let mut cells: Vec<f64> = Vec::with_capacity(GRID_CELL * slots);
+    // each cell's text's start in `text` (bytes), for leaving out the cells merged ranges cover
+    let mut starts: Vec<u32> = Vec::with_capacity(slots);
+    let mut row_heights: Vec<f64> = Vec::with_capacity(g.rows as usize);
+    let mut last: Vec<i64> = Vec::with_capacity(g.rows as usize);
+    let mut merged: Vec<(usize, Merge)> = Vec::new();
+    for r in 0..g.rows {
+        let head = row_at(&g, r)?;
+        let kind = match head {
+            None => ROW_PLAIN,
+            Some(h) => rd16(d, h)?,
+        };
+        if kind == ROW_DATABASE && head.is_some() {
+            let h = head.unwrap_or(0);
+            let block_name = rd32(d, h + 8)? as u64;
+            let block = blocks.get(&js::map_key(block_name as f64)).copied();
+            let bg = block.and_then(|b| grid_at(b.data, BLOCK_COUNTS, BLOCK_TABLE));
+            if let (Some(bg), Some(block)) = (bg, block) {
+                let mut formats: Vec<Option<Format>> = Vec::with_capacity(g.cols as usize);
+                for c in 0..g.cols {
+                    formats.push(match cell_at(&g, r, c)? {
+                        None => None,
+                        Some(p) => Some(format_at(d, p)?),
+                    });
+                }
+                for s in subrow_order(block, bg.rows) {
+                    let sh = row_at(&bg, s)?;
+                    let at = row_heights.len() as f64;
+                    row_heights.push(match sh {
+                        None => 0.0,
+                        Some(sh) => rd16(bg.d, sh + 2)? as f64,
+                    });
+                    for c in 0..bg.cols.min(g.cols) {
+                        let Some(p) = cell_at(&bg, s, c)? else { continue };
+                        let Some(f) = formats[c as usize] else { continue };
+                        let value = block_value_raw(bg.d, p)?;
+                        if matches!(value, Raw::Empty) && f.fill.is_none() {
+                            continue;
+                        }
+                        starts.push(text.len() as u32);
+                        push_grid_cell(&mut cells, &mut text, at, c as f64, &value, &f, k);
+                    }
+                }
+            }
+        } else {
+            let at = row_heights.len() as f64;
+            row_heights.push(match head {
+                None => 0.0,
+                Some(h) => rd16(d, h + 2)? as f64,
+            });
+            for c in 0..g.cols {
+                let Some(p) = cell_at(&g, r, c)? else { continue };
+                let f = format_at(d, p)?;
+                let value = sheet_value_raw(d, p)?;
+                if matches!(value, Raw::Empty) && f.fill.is_none() {
+                    continue;
+                }
+                starts.push(text.len() as u32);
+                push_grid_cell(&mut cells, &mut text, at, c as f64, &value, &f, k);
+                if let Some(m) = f.merge {
+                    if m.top as u64 == r + 1 && m.left as u64 == c + 1 {
+                        merged.push((starts.len() - 1, m));
+                    }
+                }
+            }
+        }
+        last.push(row_heights.len() as i64 - 1);
+    }
+    let count = starts.len();
+    // merged ranges cover the cells under them (read_worksheet's spans and covered cells)
+    let mut covered: Option<Vec<bool>> = None;
+    if !merged.is_empty() {
+        let mut ranges: Vec<(i64, i64, i64, i64, usize)> = Vec::with_capacity(merged.len());
+        for &(idx, m) in &merged {
+            let bottom = (m.bottom.max(m.top) as i64).min(g.rows as i64) - 1;
+            let right = (m.right.max(m.left) as i64).min(g.cols as i64) - 1;
+            let at = GRID_CELL * idx;
+            let (row, col) = (cells[at] as i64, cells[at + 1] as i64);
+            let last_row = if bottom >= 0 && (bottom as usize) < last.len() { last[bottom as usize] } else { i64::MIN / 4 };
+            let row_span = (last_row - row + 1).max(1);
+            let col_span = right - col + 1;
+            cells[at + 2] = row_span as f64;
+            cells[at + 3] = col_span as f64;
+            ranges.push((row, row + row_span, col, col + col_span, idx));
+        }
+        let positions: Vec<(i64, i64)> = (0..count).map(|i| (cells[GRID_CELL * i] as i64, cells[GRID_CELL * i + 1] as i64)).collect();
+        let cover = covered_cells(&positions, &ranges, g.cols as i64);
+        if cover.iter().any(|&c| c) {
+            covered = Some(cover);
+        }
+    }
+    let kept = covered.as_ref().map_or(count, |c| c.iter().filter(|&&x| !x).count());
+    let mut nums = Vec::with_capacity(4 + col_widths.len() + row_heights.len() + GRID_CELL * kept);
+    nums.push(col_widths.len() as f64);
+    nums.push(row_heights.len() as f64);
+    nums.extend_from_slice(&col_widths);
+    nums.extend_from_slice(&row_heights);
+    nums.push(js::utf16_len(name) as f64);
+    nums.push(kept as f64);
+    let cells_at = nums.len();
+    let (text, starts) = match covered {
+        None => {
+            nums.extend_from_slice(&cells);
+            (text, starts)
+        }
+        Some(cover) => {
+            // the kept cells' texts joined again, in order
+            let mut out = String::with_capacity(text.len());
+            let mut kept_starts = Vec::with_capacity(kept);
+            out.push_str(name);
+            for i in 0..count {
+                if cover[i] {
+                    continue;
+                }
+                let end = if i + 1 < count { starts[i + 1] as usize } else { text.len() };
+                kept_starts.push(out.len() as u32);
+                out.push_str(&text[starts[i] as usize..end]);
+                nums.extend_from_slice(&cells[GRID_CELL * i..GRID_CELL * (i + 1)]);
+            }
+            (out, kept_starts)
+        }
+    };
+    Ok(Some(GridFlat { nums, text, cells_at, starts }))
+}
+
 /// readWorksheet: the grid a worksheet shows on a sheet, with database rows expanded into their cached subrows. `units`
 /// is the document's unit name. None when the record can't be read.
 pub fn read_worksheet(rec: &RecIn, names: &Value, units: &str) -> Result<Option<WsGrid>, String> {

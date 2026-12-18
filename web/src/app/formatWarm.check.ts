@@ -346,13 +346,15 @@ for (const [name, slot, ops] of slots) {
   check(statuses.every((st) => st === 0), `vwx: each warm-up call answers on a worker's instance (statuses ${statuses.join(", ")})`);
   const bytes = withMadeUpNodes(new Model(blankTemplate("mm"), "t.vwx"), 12, 4000).toBytes();
   /**
-   * The Marionette reads of a fresh copy of the drawing (its mirror open, its tree built), `edit` made first, and with
-   * `rebuild` the tree built again after it: the answers, the module's calls.
+   * The Marionette reads of a fresh copy of the drawing (its mirror open, its tree built), `edits` rectangles added first
+   * with no read between (the module patches its tree through four, held_doc.rs's shift_doc, and lets it go at the
+   * fifth), and with `rebuild` the tree built again after them: the answers, the module's calls.
    */
-  const reads = (edit: boolean, rebuild = false): [unknown, unknown, number] => {
+  const reads = (edits: number, rebuild = false): [unknown, unknown, number] => {
     const m = new Model(bytes, "t.vwx");
     m.heldMirror()?.build();
-    if (edit) new Session(m).addObject(m.layers().find((l) => l.kind === "design")!.id, { kind: "rect", x0: 0, y0: 0, x1: 1, y1: 1 });
+    const s = new Session(m);
+    for (let e = 0; e < edits; e++) s.addObject(m.layers().find((l) => l.kind === "design")!.id, { kind: "rect", x0: e, y0: 0, x1: e + 1, y1: 1 });
     if (rebuild) m.heldMirrorIfOpen()?.build();
     const call = vwxWasm.call;
     let n = 0;
@@ -369,14 +371,16 @@ for (const [name, slot, ops] of slots) {
       vwxWasm.call = call;
     }
   };
-  const [cold, coldTs, n0] = reads(false);
+  const [cold, coldTs, n0] = reads(0);
   check(n0 === 0 && differ(cold, coldTs) === "", "vwx: 12 nodes in 4,000 records read in the TypeScript while the module is cold");
   vwxWasm.markWarm(module, true);
-  const [warm, warmTs, n1] = reads(false);
+  const [warm, warmTs, n1] = reads(0);
   check(n1 === 3 && differ(warm, warmTs) === "" && differ(warm, cold) === "", `vwx: their nodes, wires and networks in the module once warm, the same answers (${n1} calls)`);
-  const [edited, editedTs, n2] = reads(true);
-  check(n2 === 0 && differ(edited, editedTs) === "", "vwx: and in the TypeScript again after an edit drops the module's tree");
-  const [rebuilt, rebuiltTs, n3] = reads(true, true);
+  const [kept, keptTs, nk] = reads(1);
+  check(nk === 3 && differ(kept, keptTs) === "", `vwx: and still in the module after an edit, its tree patched through it, the same answers (${nk} calls)`);
+  const [edited, editedTs, n2] = reads(5);
+  check(n2 === 0 && differ(edited, editedTs) === "", "vwx: and in the TypeScript again after edits that let the module's tree go");
+  const [rebuilt, rebuiltTs, n3] = reads(5, true);
   check(n3 === 3 && differ(rebuilt, rebuiltTs) === "", `vwx: and in the module again once the tree is built again (the idle rebuild), the same answers (${n3} calls)`);
   {
     // edits, an undo and a redo, the tree built between some of them and not others (held_doc.rs keeps the tree an edit

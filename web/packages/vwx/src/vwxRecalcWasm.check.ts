@@ -20,7 +20,8 @@ import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript } from "@rodeo.build/format";
-import { guidOf, type Model } from "./model.ts";
+import { gridOfFlat, guidOf, type Model } from "./model.ts";
+import { readWorksheet } from "./worksheet.ts";
 import { openVwx } from "./index.ts";
 import { blankDrawing } from "./blank.ts";
 import type { PluginFieldSpec } from "./types.ts";
@@ -57,6 +58,7 @@ let routedRecalcs = 0;
 let databaseRows = 0;
 let notHeld = 0;
 let livesCompared = 0;
+let gridsCompared = 0;
 let liveDatabaseRows = 0;
 const handed = new Map<string, number>();
 const shown: string[] = [];
@@ -131,6 +133,15 @@ function compareLive(model: Model, label: string, kept: Kept, only?: readonly nu
     const d = differ(got, want);
     if (d) fail(`${label} worksheetLive ${index}`, d);
     livesCompared++;
+    // worksheetGrid (op 1133's flat answer, and the routed Model.worksheetGrid) against readWorksheet, key for key in order
+    const units = (model as unknown as { meta: { units: string } }).meta.units;
+    const tsGrid = readWorksheet(rec, model.names, units);
+    const grids = { "op 1133": gridOfFlat(wasm.strict(1133, [mirror.id, index, units, rec.index] as never)), routed: model.worksheetGrid(index) };
+    for (const [how, g] of Object.entries(grids)) {
+      const dg = differ(g, tsGrid) ?? (JSON.stringify(g) !== JSON.stringify(tsGrid) ? "the keys' order" : undefined);
+      if (dg) fail(`${label} worksheetGrid ${index} (${how})`, dg);
+    }
+    gridsCompared++;
     liveDatabaseRows += ((want as { value?: { database: unknown[] } | null }).value?.database.length ?? 0);
   }
 }
@@ -428,7 +439,7 @@ async function main(): Promise<void> {
   console.log(`made-up schedules: 12 drawings, ${scheduleEdits} edits`);
   console.log(`${drawings} drawings with worksheets (${databaseRows} database rows), ${edits} edits; ${compared} recalculations compared (${recordsCompared} records), ${changedSeen} worksheets changed`);
   console.log(`${routedRecalcs} routed recalculations applied; ${indexLists} layer lists compared after them`);
-  console.log(`${livesCompared} worksheetLive readings compared with op 1183 (${liveDatabaseRows} database rows among them)`);
+  console.log(`${livesCompared} worksheetLive readings compared with op 1183 (${liveDatabaseRows} database rows among them); ${gridsCompared} worksheetGrid readings with op 1133 and the route`);
   for (const [k, v] of handed) console.log(`handed to the TypeScript: ${k} x${v}`);
   if (notHeld) console.log(`not compared, the drawing too big for the module to hold: ${notHeld}`);
 
@@ -436,6 +447,7 @@ async function main(): Promise<void> {
     const bytes = new Uint8Array(readFileSync(largest.path));
     const timings: string[] = [];
     const lives: string[] = [];
+    const gridTimes: string[] = [];
     const copies: string[] = [];
     for (const rows of [0, 2000, 20000]) {
       const s = openVwx(bytes, "timed.vwx");
@@ -512,6 +524,25 @@ async function main(): Promise<void> {
         const route = timeAfter(reps, nudge, () => model.worksheetLive(index));
         const warmTs = timeAfter(reps, () => undefined, () => readLive(rec(), model.databaseIndex(), new Map()));
         const warmMod = timeAfter(reps, () => undefined, () => wasm.strict(1183, lead() as never));
+        // Model.worksheetGrid (worksheetExport): readWorksheet against the route (op 1133 on the held copy)
+        {
+          const units = (model as unknown as { meta: { units: string } }).meta.units;
+          const gTs = timeAfter(reps, nudge, () => readWorksheet(rec(), model.names, units));
+          const gRoute = timeAfter(reps, nudge, () => model.worksheetGrid(index));
+          const gTsWarm = timeAfter(reps, () => undefined, () => readWorksheet(rec(), model.names, units));
+          const gRouteWarm = timeAfter(reps, () => undefined, () => model.worksheetGrid(index));
+          const lead = [model.heldMirror()!.id, index, units, (rec() as { index: number }).index];
+          const opOnly = timeAfter(reps, () => undefined, () => wasm.strict(1133, lead as never));
+          const answer = wasm.strict(1133, lead as never);
+          const decodeOnly = timeAfter(reps, () => undefined, () => gridOfFlat(answer));
+          const rowsRoute = timeAfter(reps, () => undefined, () => model.worksheetRows(index));
+          const inner = model as unknown as { mirror: unknown };
+          const away = inner.mirror;
+          inner.mirror = undefined;
+          const rowsTs = timeAfter(reps, () => undefined, () => model.worksheetRows(index));
+          inner.mirror = away;
+          gridTimes.push(`| ${what} | ${gTs.toFixed(2)} | ${gRoute.toFixed(2)} | ${gTsWarm.toFixed(2)} | ${gRouteWarm.toFixed(2)} | ${opOnly.toFixed(2)} + ${decodeOnly.toFixed(2)} | ${rowsTs.toFixed(2)} | ${rowsRoute.toFixed(2)} |`);
+        }
         lives.push(`| ${what} | moved | ${ts.toFixed(2)} | ${mod.toFixed(2)} | ${docBuilt.toFixed(2)} | ${route.toFixed(2)} | ${warmTs.toFixed(2)} | ${warmMod.toFixed(2)} |`);
         // an edit that takes records out and puts them back: an object deleted, then the delete undone (held_doc.rs's
         // shift_doc patches the copy through both)
@@ -538,6 +569,10 @@ async function main(): Promise<void> {
     console.log("| sheet | the edit | TypeScript | module | module, its copy read by another read first | Model.worksheetLive (the route) | TypeScript warm | module warm |");
     console.log("|---|---|---|---|---|---|---|---|");
     for (const t of lives) console.log(t);
+    console.log("\nworksheetGrid of that sheet, best of 5 (3 at 20,000 rows), ms: right after an edit (an object moved), and warm; then worksheetRows warm");
+    console.log("| sheet | TypeScript | Model.worksheetGrid (the route) | TypeScript warm | route warm | op 1133 + its decode, warm | worksheetRows TypeScript warm | worksheetRows route warm |");
+    console.log("|---|---|---|---|---|---|---|---|");
+    for (const t of gridTimes) console.log(t);
     for (const c of copies) console.log(c);
   }
   for (const x of shown) console.log(`FAIL ${x}`);
