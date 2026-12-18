@@ -127,6 +127,7 @@
 //! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
 //! 1290: simplify.ts (keptVertices), see simplify_kept.rs
 //! 1300: meshSimplify.ts (meshTriangleCount), see mesh_simplify.rs
+//! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
 //! 1260: resources.ts (imagePixels), see resources_image.rs
@@ -261,6 +262,7 @@ pub mod picture_fit;
 pub mod mesh_place_parts;
 pub mod simplify_kept;
 pub mod mesh_simplify;
+pub mod lighting_device;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -579,6 +581,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1280 | 1281 => return mesh_place_parts::call(op, &input),
         1290 => return simplify_kept::call(op, &input),
         1300 => return mesh_simplify::call(op, &input),
+        1310..=1313 => return lighting_device::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
