@@ -137,6 +137,7 @@
 //! 1400: dashes.ts (paperDashes), see dashes.rs
 //! 1401 and 1402: simpleStair.ts (simpleStairParams, simpleStairSolid), see simple_stair.rs
 //! 1403 and 1404: column2.ts (column2Params, column2Solid), see column2.rs
+//! 1405 and 1406: builtins.ts (symbolDefinitionTemplate, pluginTemplate), see builtins_templates.rs
 //! 1340, 1342, 1343: builtins.ts (symbolLibraryTemplate, worksheetImageTemplate, recordFormatTemplate), see builtins_templates.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
@@ -611,6 +612,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1400 => return dashes::call(op, &input),
         1401 | 1402 => return simple_stair::call(op, &input),
         1403 | 1404 => return column2::call(op, &input),
+        1405 | 1406 => return builtins_templates::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };

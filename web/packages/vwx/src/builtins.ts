@@ -110,6 +110,12 @@ export function symbolLibraryTemplateTs(): Template {
  * (FORMAT.md §12), so this holds none, and Vectorworks has not opened one yet.
  */
 export function symbolDefinitionTemplate(): Template {
+  const out = wasm.call(1405, []);
+  return out === NO_WASM ? symbolDefinitionTemplateTs() : (out as Template);
+}
+
+/** The TypeScript body of symbolDefinitionTemplate: the fallback (no module, or a hand-off). */
+export function symbolDefinitionTemplateTs(): Template {
   const def = plainAttributes(record(SYMBOL_DEFINITION, 436));
   return { recs: [def, record(TERMINATOR, 0x58)], parent: [-1, 0] };
 }
@@ -209,6 +215,12 @@ export function recordFormatTemplateTs(): Template {
  * are those of the Road Case objects saved by Vectorworks 2018 (meaning unknown).
  */
 export function pluginTemplate(): Template {
+  const out = wasm.call(1406, []);
+  return out === NO_WASM ? pluginTemplateTs() : (out as Template);
+}
+
+/** The TypeScript body of pluginTemplate: the fallback (no module, or a hand-off). */
+export function pluginTemplateTs(): Template {
   const d = plainAttributes(record(PLUGIN, 0x168));
   [-Number.MAX_VALUE, Number.MAX_VALUE, Number.MAX_VALUE, -Number.MAX_VALUE].forEach((v, i) => {
     setF64(d, 0x68 + 8 * i, v);

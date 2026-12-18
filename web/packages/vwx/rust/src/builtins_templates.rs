@@ -1,11 +1,13 @@
 //! builtins.ts in Rust (ops 1340, 1342 and 1343): the record templates symbolLibraryTemplate, worksheetImageTemplate and
 //! recordFormatTemplate. Each is a fixed set of record bytes with a few values written in (setF64, setU64, setU16 little
-//! endian), and no attribute block. Each returns { recs, parent } as the TypeScript does. symbolDefinitionTemplate (1341)
-//! and pluginTemplate (1344) go through writeAttrs and stay in TypeScript for now.
+//! endian), and no attribute block. Each returns { recs, parent } as the TypeScript does. symbolDefinitionTemplate and
+//! pluginTemplate (1405, 1406) take the plain attributes (builtins.rs `plain`) and the same writes as the TypeScript.
 //!
 //!   1340 symbolLibraryTemplate() -> { recs: [library, terminator], parent: [-1, 0] }
 //!   1342 worksheetImageTemplate() -> { recs: [image], parent: [-1] }
 //!   1343 recordFormatTemplate() -> { recs: [format, record], parent: [-1, 0] }
+//!   1405 symbolDefinitionTemplate() -> { recs: [definition, terminator], parent: [-1, 0] }
+//!   1406 pluginTemplate() -> { recs: [plugin, terminator], parent: [-1, 0] }
 
 use rodeo_format::{Obj, Value};
 
@@ -16,6 +18,8 @@ const WORKSHEET_IMAGE: u8 = 56;
 const RECORD_FORMAT: u8 = 47;
 const RECORD: u8 = 48;
 const SYMBOL_LIBRARY: u8 = 54;
+const SYMBOL_DEFINITION: u8 = 16;
+const PLUGIN: u8 = 86;
 
 /// builtins.ts record(type, length): the length as a u64 at 0, the type at 0x19, 0x40 at 0x1f, 1 at 0x38.
 fn record(ty: u8, len: usize) -> Vec<u8> {
@@ -77,11 +81,40 @@ fn record_format() -> Vec<Vec<u8>> {
     vec![f, r]
 }
 
+/// symbolDefinitionTemplate: a symbol definition (16, 436 bytes) with plain attributes, then the terminator (0x58 bytes).
+fn symbol_definition() -> Vec<Vec<u8>> {
+    vec![crate::builtins::plain(SYMBOL_DEFINITION, 436), record(TERMINATOR, 0x58)]
+}
+
+/// pluginTemplate: a plug-in record (86, 0x168 bytes) with plain attributes, its bounds set to the largest doubles and
+/// its transform to the identity, then the terminator.
+fn plugin() -> Vec<Vec<u8>> {
+    let mut d = crate::builtins::plain(PLUGIN, 0x168);
+    let max = f64::MAX;
+    for (i, v) in [-max, max, max, -max].into_iter().enumerate() {
+        set_f64(&mut d, 0x68 + 8 * i, v);
+        set_f64(&mut d, 0xcc + 8 * i, v);
+    }
+    for (i, s) in [-1.0f64, -1.0, -1.0, 1.0, 1.0, 1.0].into_iter().enumerate() {
+        set_f64(&mut d, 0x9c + 8 * i, s * max);
+    }
+    d[0xec..0xf0].fill(0xff);
+    for (i, v) in [1.0f64, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0, 1.0, 0.0, 0.0, 0.0].into_iter().enumerate() {
+        set_f64(&mut d, 0xf0 + 8 * i, v);
+    }
+    d[0x154] = 0x40;
+    set_u16(&mut d, 0x160, 1);
+    set_u16(&mut d, 0x162, 1);
+    vec![d, record(TERMINATOR, 0x58)]
+}
+
 pub fn call(op: u32, _input: &Value) -> R<Value> {
     match op {
         1340 => Ok(template(symbol_library(), vec![-1.0, 0.0])),
         1342 => Ok(template(vec![worksheet_image()], vec![-1.0])),
         1343 => Ok(template(record_format(), vec![-1.0, 0.0])),
+        1405 => Ok(template(symbol_definition(), vec![-1.0, 0.0])),
+        1406 => Ok(template(plugin(), vec![-1.0, 0.0])),
         _ => Err(format!("no operation {op}")),
     }
 }
