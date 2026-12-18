@@ -15,6 +15,7 @@
 // (the app keeps it in the drawing, in a Rodeo data object) and the cell is saved as its value,
 // so Vectorworks reads a plain, correct cell.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { f64, i32, readUtf16, u16, u32 } from "./bytes.ts";
 import { FormulaError, isError, type Node, type Value } from "./formula/ast.ts";
 import { databaseRow, matchCriteria, type ColumnDef, type IndexedObject, type ObjectIndex } from "./formula/database.ts";
@@ -24,6 +25,7 @@ import { decode, encode, unwritable } from "./formula/tokens.ts";
 import type { Rec } from "./records.ts";
 import { DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, FORMAT_SIZE, KIND_FORMULA, KIND_NUMBER, KIND_TEXT, RESULT_INT, RESULT_REAL, RESULT_SIZE, ROW_DATABASE } from "./worksheet.ts";
 import { readDatabaseRows, type DatabaseBlockRecords, type DatabaseRow } from "./worksheetDb.ts";
+import { wasm } from "./wasm.ts";
 import {
   buildBlock,
   laySheet,
@@ -709,6 +711,12 @@ export function emptyBlock(block: number, cols: number): BlockBuild {
 
 /** True when plain cell (row, col) of the worksheet record holds a formula. */
 export function isFormulaCell(data: Uint8Array, row: number, col: number): boolean {
+  const out = wasm.call(1412, [data, row, col]);
+  return out === NO_WASM ? isFormulaCellTs(data, row, col) : (out as boolean);
+}
+
+/** The TypeScript body of isFormulaCell: the fallback (no module, or a hand-off). */
+export function isFormulaCellTs(data: Uint8Array, row: number, col: number): boolean {
   const s = readSheet(data);
   return !!s && tokensOf(s.cells[row]?.[col]?.item ?? null) !== null;
 }
