@@ -586,6 +586,9 @@ when its fix lands.
   against 2.8 µs (14 µs on its first runs), simplify keptVertices 60 against 95 µs, pictureFit 3.4 µs, meshPlace
   flattenParts 6.7 µs. records' newGuid now calls the routed uuidString, so every new GUID crosses; batch a guidPool's
   worth in one call. dwg timestampDate (op 103), 100,000 calls 40.3 against 68.4 ms.
+- First calls just over their route checks (two runs each, run alone): dgnV8MeshRoute side 48, 4.22 against 4.16 ms;
+  dwfPathRoute 600 commands, 2.68 against 2.62. A warm-up over the cold paths, or less setup a call, fixes both; the
+  checks stay as they are.
 - Not a speed point but a known gap: vwx plainFacesOk (op 1281) reads a sparse array's holes as numbers, so it answers
   true where the TypeScript answers false. The editor passes dense faces; hand sparse arrays over if that ever changes.
 
