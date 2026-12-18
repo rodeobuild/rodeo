@@ -986,7 +986,9 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     // the whole model's answer written as it is made (value.rs's Writer, the same bytes as to_bytes of the Value it was): its
     // walls now, then its objects as the stages make them, each dropped once written (the placed objects are most of the
     // answer, which as Values took about five times its bytes), then the rest in WHOLE_KEYS's order
-    let mut streamed = if whole {
+    // `valueAnswer` (checks only: archicadWholeBytesWasm.check.ts) builds the same model as one Value instead, encoded by lib.rs's
+    // call through to_bytes, so the Writer's bytes can be compared with to_bytes's on a real model (the input is held for 465 too)
+    let mut streamed = if whole && !truthy(input.get("valueAnswer")) {
         let mut w = rodeo_format::value::Writer::with_capacity(1 << 20);
         w.obj_static(&WHOLE_KEYS);
         w.arr(stage.walls.len());
@@ -1030,7 +1032,24 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
                 });
             }
         }
-        let Some((mut s, open)) = streamed else { return Err("no answer writer".to_string()) };
+        let Some((mut s, open)) = streamed else {
+            // the Value form (`valueAnswer`): the same parts in WHOLE_KEYS's order, the objects in the order the Writer takes them
+            return Ok(Value::Obj(
+                Obj::new()
+                    .set("walls", Value::Arr(stage.walls))
+                    .set("objects", Value::Arr(objects_out))
+                    .set("slabs", Value::Arr(after.slabs))
+                    .set("drawing", Value::Arr(after.drawing))
+                    .set("state", setup.state())
+                    .set("drafting", d)
+                    .set("storeys", Value::Arr(setup.storeys.clone()))
+                    .set("openings", Value::Arr(out.openings))
+                    .set("problems", out.problems)
+                    .set("drawingOrders", drawing_orders)
+                    .set("viewOrders", Value::Arr(view_orders))
+                    .0,
+            ));
+        };
         drop(stage);
         for v in objects_out.drain(..) {
             s.put(v);

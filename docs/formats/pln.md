@@ -567,6 +567,7 @@ Code: `web/packages/archicad/src/properties.ts` (definitions, groups, values; `p
    the first image file per fill or texture key) and keeps its run (held 1); the program decodes them with its own decoder, and
    operation 465 finishes the run with `imageFills` and `textureImages` (held 0). A 464 that takes no pictures lets a waiting run go.
    Pictures are in the public samples only in ac28jp.pla (160 pictures, 35 textured materials; the check lists them each run).
+   The answer's bytes (2026-12-18, opt-model-reads): ops 464 and 465 write the model through format's value::Writer; `valueAnswer` (checks only) builds the same run as one Value for to_bytes, and `archicadWholeBytesWasm.check.ts` compares the two byte for byte on every public project. All 9 are the same, ac28jp through 465 (62,496,888 bytes, 159 pictures). Every answer uses the kept strings (tags 21 and 22): CH03 has about 53 kept, aut30 4,805.
    Memory (Node, `archicadMemory.check.ts`-style probe, one process a file, the module's memory.buffer after each call): ac28jp
    968 MiB after 464 and 968 MiB after 465 (999 before the cut below: finish_pictures moves the decoded pictures into its input
    instead of cloning them, bit-identical, the digest equal); ger30 739 MiB and aut30 560 MiB (no pictures). The waiting run holds
