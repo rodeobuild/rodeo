@@ -19,6 +19,12 @@
 //!            out, from the worksheets as this recalculation has left them; #OBJ! for a name that is no worksheet.
 //!        refOf answers an object's own name index; one with none (the editor allots it a fresh one in its plan) hands
 //!        the whole recalculation to the TypeScript.
+//!
+//!   1183 worksheetLive [heldId, units, nameIndex, kept]  -> WorksheetLive | null
+//!        Model.worksheetLive on the held drawing: readLive of the worksheet `nameIndex` (the last record under it, as
+//!        Model.worksheets keeps it; null when there is none or it can't be read), its database rows matched against the
+//!        object index above (database_index), built only when the worksheet has a database row (the only reader of it);
+//!        `kept` the formulas the editor holds for it, [[row, col, text]...].
 
 use crate::formula_ast::{units_of, ParseCtx, Units};
 use crate::formula_database as db;
@@ -31,7 +37,8 @@ use crate::formula_ops::items;
 use crate::types::num;
 use crate::worksheet::{DATABASE_BLOCK, DATABASE_OBJECTS, DATABASE_ORDER, WORKSHEET};
 use crate::worksheet_items as wi;
-use crate::worksheet_live::{cell_item, kept_of, recalc_sheet, stored_value, Kept, Live, LiveIndex, LiveRec, LiveSource};
+use crate::worksheet_live::{cell_item, kept_of, read_live, recalc_sheet, sheet_blocks_map, stored_value, Kept, Live, LiveIndex, LiveRec, LiveSource};
+use crate::worksheet_db as wdb;
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 use std::cell::RefCell;
@@ -359,6 +366,9 @@ fn recalc_all(doc: &Doc, units: &str, kept: &HashMap<u32, Kept>, only: Option<&[
 /// The module's operation 1093 (see the doc comment).
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
+    if op == 1183 {
+        return worksheet_live_op(id, input);
+    }
     if op != 1093 {
         return Err(format!("no worksheet recalculation operation {op}"));
     }
@@ -382,4 +392,42 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             .set("changed", Value::Nums(changed.into_iter().map(|n| n as f64).collect()))
             .into())
     })
+}
+
+/// Operation 1183, Model.worksheetLive (see the doc comment).
+fn worksheet_live_op(id: f64, input: &Value) -> R<Value> {
+    let units = match input.at(1) {
+        Value::Str(s) => s.clone(),
+        _ => return Err(to_typescript("no drawing units")),
+    };
+    let index = input.at(2).as_f64().ok_or("the worksheet's name index is not a number")?;
+    let kept = kept_of(input.at(3));
+    with_doc(id, |doc| {
+        // Model.worksheets.get(index): the last worksheet record under the name index (kept with the Doc)
+        if index.fract() != 0.0 || !(0.0..=u32::MAX as f64).contains(&index) {
+            return Ok(Value::Null);
+        }
+        let Some(r) = crate::model_index::worksheet_of_name(doc, index as u32)? else { return Ok(Value::Null) };
+        // readLive's first step: a worksheet it can't read is null, before anything else is read
+        if wi::read_sheet(doc.tree.data[r])?.is_none() {
+            return Ok(Value::Null);
+        }
+        let plan = Plan { doc, cur: RefCell::new(HashMap::new()) };
+        let view = plan.view(r)?;
+        let rows = wdb::read_database_rows(&view.data, &sheet_blocks_map(&view))?;
+        let index = if rows.is_empty() { None } else { Some(live_index_in(doc, &units)?) };
+        Ok(read_live(&view, index.as_deref(), &kept)?.unwrap_or(Value::Null))
+    })
+}
+
+/// database_index of the Doc in `units`, kept with the Doc (its memo's live_index) while the units stay the same.
+fn live_index_in(doc: &Doc, units: &str) -> R<std::rc::Rc<LiveIndex>> {
+    if let Some((u, ix)) = doc.memo.live_index.borrow().as_ref() {
+        if u == units {
+            return Ok(ix.clone());
+        }
+    }
+    let ix = std::rc::Rc::new(database_index(doc, units)?);
+    *doc.memo.live_index.borrow_mut() = Some((units.to_string(), ix.clone()));
+    Ok(ix)
 }

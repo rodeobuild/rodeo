@@ -89,6 +89,9 @@ pub struct DocMemo<'a> {
     pub index: std::cell::RefCell<Option<crate::model_index::Built>>,
     /// the index from before the drawing's last edits (held_doc.rs keeps it across them), patched by the next index_of
     pub prior: std::cell::RefCell<Option<crate::model_index::Prior>>,
+    /// the formula engine's object index (model_recalc.rs's database_index) with the units it was read in, for
+    /// worksheetLive (op 1183): built once per Doc, as Model.databaseIndex keeps its own per data list
+    pub(crate) live_index: std::cell::RefCell<Option<(String, std::rc::Rc<crate::worksheet_live::LiveIndex>)>>,
     /// every layer's walk without its listing (model_index.rs's walks_of), for the formula engine's index
     #[allow(clippy::type_complexity)]
     pub walks: std::cell::RefCell<Option<Result<std::rc::Rc<Vec<Vec<(bool, u32)>>>, String>>>,

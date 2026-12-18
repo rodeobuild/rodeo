@@ -20,6 +20,11 @@ const PLAN_FACES_MAX: usize = 3 * 3000;
 
 pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = num(input, 0, "the held id")?;
+    if op == 1182 {
+        // model3dTree: [id, max, steps, answers]
+        let (a, q) = crate::model3d_build::model3d_walk::held_tree(id, input.at(3), num(input, 1, "the triangle limit")?, num(input, 2, "the turn steps")?)?;
+        return Ok(if q.is_empty() { a } else { Obj::new().set("a", a).set("q", Value::Arr(q)).into() });
+    }
     let r = index(input, 1, "the record")?;
     let max = num(input, 2, "the triangle limit")?;
     let steps = num(input, 3, "the turn steps")?;

@@ -13,6 +13,7 @@
 // the same way; a door just made has no name index, so the recalculation after it goes to the TypeScript, which allots
 // one (counted). Then the largest public sheet and made-up 2,000- and 20,000-row sheets put in its drawing: compared, and timed as the
 // editor runs it, right after an edit (an object moved, so the Model's index and the module's Doc are built again).
+// At every recalculation compared, Model.worksheetLive of each worksheet it works out is compared too (op 1183).
 // A hand-over to the TypeScript is counted by its reason, not failed; a trap or any difference fails.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
@@ -26,6 +27,7 @@ import type { PluginFieldSpec } from "./types.ts";
 import { wasm } from "./wasm.ts";
 import { encode } from "./formula/tokens.ts";
 import { parse } from "./formula/text.ts";
+import { readLive } from "./worksheetLive.ts";
 import { readSheet, insertRows, setFormulaCell, plainValue, laySheet } from "./worksheetItems.ts";
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
@@ -54,6 +56,8 @@ let indexLists = 0;
 let routedRecalcs = 0;
 let databaseRows = 0;
 let notHeld = 0;
+let livesCompared = 0;
+let liveDatabaseRows = 0;
 const handed = new Map<string, number>();
 const shown: string[] = [];
 const fail = (what: string, detail: string): void => {
@@ -97,6 +101,40 @@ function moduleRecalc(model: Model, kept: Kept, only?: readonly number[]): Outco
   }
 }
 
+/**
+ * Model.worksheetLive of each worksheet the recalculation works out (`only`, or all), with the formulas the editor holds
+ * for it: the TypeScript's readLive over the Model's database index against the module's op 1183, to the bit.
+ */
+function compareLive(model: Model, label: string, kept: Kept, only?: readonly number[]): void {
+  const mirror = model.heldMirror();
+  if (!mirror || typeof model.info.units !== "string") return;
+  for (const [index, rec] of model.worksheets) {
+    if (only && !only.includes(index)) continue;
+    const cells = kept.get(index) ?? new Map<string, string>();
+    let want: unknown;
+    let got: unknown;
+    try {
+      want = { value: readLive(rec, model.databaseIndex(), cells) };
+    } catch (e) {
+      want = { error: (e as Error).message };
+    }
+    try {
+      got = { value: wasm.strict(1183, [mirror.id, model.info.units, index, [...cells].map(([key, text]) => [...key.split(",").map(Number), text])] as never) };
+    } catch (e) {
+      if (e instanceof HandedToTypeScript) {
+        const why = `worksheetLive: ${e.message.replace(/^handed to the TypeScript: /, "")}`;
+        handed.set(why, (handed.get(why) ?? 0) + 1);
+        continue;
+      }
+      got = { error: (e as Error).message };
+    }
+    const d = differ(got, want);
+    if (d) fail(`${label} worksheetLive ${index}`, d);
+    livesCompared++;
+    liveDatabaseRows += ((want as { value?: { database: unknown[] } | null }).value?.database.length ?? 0);
+  }
+}
+
 /** Both recalculations of the drawing as it stands, compared record by record (nothing applied). */
 function compareRecalc(s: Session, label: string, kept: Kept, only?: readonly number[]): void {
   const model = s.doc as Model;
@@ -108,6 +146,7 @@ function compareRecalc(s: Session, label: string, kept: Kept, only?: readonly nu
     return;
   }
   compared++;
+  compareLive(model, label, kept, only);
   const p = inside.plan();
   let tsChanged: number[] | null = null;
   let tsError: string | null = null;
@@ -389,12 +428,14 @@ async function main(): Promise<void> {
   console.log(`made-up schedules: 12 drawings, ${scheduleEdits} edits`);
   console.log(`${drawings} drawings with worksheets (${databaseRows} database rows), ${edits} edits; ${compared} recalculations compared (${recordsCompared} records), ${changedSeen} worksheets changed`);
   console.log(`${routedRecalcs} routed recalculations applied; ${indexLists} layer lists compared after them`);
+  console.log(`${livesCompared} worksheetLive readings compared with op 1183 (${liveDatabaseRows} database rows among them)`);
   for (const [k, v] of handed) console.log(`handed to the TypeScript: ${k} x${v}`);
   if (notHeld) console.log(`not compared, the drawing too big for the module to hold: ${notHeld}`);
 
   if (largest) {
     const bytes = new Uint8Array(readFileSync(largest.path));
     const timings: string[] = [];
+    const lives: string[] = [];
     const copies: string[] = [];
     for (const rows of [0, 2000, 20000]) {
       const s = openVwx(bytes, "timed.vwx");
@@ -444,11 +485,34 @@ async function main(): Promise<void> {
         const takes = bytes >= 16 * model.datas.length ? "module" : "TypeScript";
         timings.push(`| ${what} | ${only ? "that sheet" : `all ${model.worksheets.size}`} | ${ts.toFixed(2)} | ${mod.toFixed(2)} | ${warmTs.toFixed(2)} | ${warmMod.toFixed(2)} | ${takes} |`);
       }
+      // Model.worksheetLive of that sheet (the worksheet editor opening it): readLive over the Model's index against op 1183
+      {
+        const reps = rows === 20000 ? 3 : 5;
+        const rec = (): never => model.worksheets.get(index)! as never;
+        const lead = (): unknown[] => [model.heldMirror()!.id, model.info.units, index, []];
+        const ts = timeAfter(reps, nudge, () => readLive(rec(), model.databaseIndex(), new Map()));
+        const mod = timeAfter(reps, nudge, () => wasm.strict(1183, lead() as never));
+        // after an edit, the module's copy of the drawing is read again by the first held read, whichever it is (the redraw's
+        // index, a recalculation); here the edit's first held read is another one (op 1183 for no worksheet)
+        const docBuilt = timeAfter(reps, () => {
+          nudge();
+          wasm.strict(1183, [model.heldMirror()!.id, model.info.units, 65535, []] as never);
+        }, () => wasm.strict(1183, lead() as never));
+        // the route (model.ts): the module when its copy is read or the sheet is big, else the TypeScript
+        const route = timeAfter(reps, nudge, () => model.worksheetLive(index));
+        const warmTs = timeAfter(reps, () => undefined, () => readLive(rec(), model.databaseIndex(), new Map()));
+        const warmMod = timeAfter(reps, () => undefined, () => wasm.strict(1183, lead() as never));
+        lives.push(`| ${what} | ${ts.toFixed(2)} | ${mod.toFixed(2)} | ${docBuilt.toFixed(2)} | ${route.toFixed(2)} | ${warmTs.toFixed(2)} | ${warmMod.toFixed(2)} |`);
+      }
     }
     console.log("\nrecalculateWorksheets right after an edit, best of 5 (3 at 20,000 rows), ms; warm: no edit before it");
     console.log("| sheet | worked out | TypeScript | module | TypeScript warm | module warm | the route takes |");
     console.log("|---|---|---|---|---|---|---|");
     for (const t of timings) console.log(t);
+    console.log("\nworksheetLive of that sheet right after an edit, best of 5 (3 at 20,000 rows), ms; warm: no edit before it");
+    console.log("| sheet | TypeScript | module | module, its copy read again by another read first | Model.worksheetLive (the route) | TypeScript warm | module warm |");
+    console.log("|---|---|---|---|---|---|---|");
+    for (const t of lives) console.log(t);
     for (const c of copies) console.log(c);
   }
   for (const x of shown) console.log(`FAIL ${x}`);

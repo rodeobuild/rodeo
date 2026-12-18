@@ -38,7 +38,7 @@ use rodeo_format::{Obj, Value};
 use crate::attrs::Pen;
 use crate::dview;
 use crate::held_doc::with_records;
-use crate::model3d_body::{self as body, Child, FaceTexture};
+use crate::model3d_body::{self as body, Child, FaceTexture, MeshFace};
 use crate::model3d_build::{for_repeat, opacity_of, placements_of, Geo, REPEAT_BUDGET, REPEAT_FLOOR};
 use crate::model3d_solids::{self as solids, Forest, SRec};
 use crate::model3d_textures::{self as tex, BoxOf, Ctx as TCtx, Res};
@@ -63,6 +63,7 @@ const NO_PLACED: u32 = u32::MAX;
 const BODY: f64 = 114.0;
 const SLAB: f64 = 71.0;
 const SYMBOL_INSTANCE: f64 = 15.0;
+const SYMBOL_DEFINITION: f64 = 16.0;
 const POLY3D: f64 = 25.0;
 const LOCUS3D: f64 = 9.0;
 const MESH: f64 = 40.0;
@@ -80,6 +81,8 @@ const SOLID_SUBTRACT: u8 = 3;
 const OWNER_MATRIX: usize = 0xcc;
 const OWNER_OFFSET: usize = 0x114;
 const CLASS_INDEX_AT: usize = 0x20;
+/// Rec.nameIndex
+const NAME_INDEX_AT: usize = 0x1a;
 const SYMBOL_INDEX_AT: usize = 0x8e;
 pub(crate) const NOT_GEOMETRY: [f64; 10] = [0.0, 48.0, 76.0, 91.0, 93.0, 101.0, 119.0, 121.0, 124.0, 125.0];
 pub(crate) const PLAN_ONLY: [f64; 2] = [63.0, 122.0];
@@ -459,6 +462,59 @@ pub struct Walk<'w, 'a, 'l> {
     cos: f64,
     steps: f64,
     nest: usize,
+    /// set by held_tree (buildModelTree's ctx.tree): symbols kept as placements, pieces in place of meshes
+    tree: Option<Box<TreeBuild>>,
+}
+
+/// One ModelTreeNode of buildModelTree as the walk fills it: an object's (head id and layerId), a group's (id, name and
+/// classIndex) or a symbol's content (no head); its groups are nodes of the same arena.
+#[derive(Default)]
+struct TreeNode {
+    head: Vec<(&'static str, Value)>,
+    pieces: Vec<Value>,
+    instances: Vec<Value>,
+    groups: Vec<usize>,
+}
+
+/// buildModelTree's TreeCtx: the nodes, the node the walk fills now (`cur`, the TypeScript's tree.node: None at a layer's
+/// top, where each top-level object has its own, by its id in `by_id`), the symbols made by name index and inherited
+/// texture (`made`, -1 for one that shows nothing) and the definitions being walked (`making`).
+#[derive(Default)]
+struct TreeBuild {
+    nodes: Vec<TreeNode>,
+    cur: Option<usize>,
+    by_id: HashMap<String, usize>,
+    objects: Vec<usize>,
+    symbols: Vec<(String, usize)>,
+    made: HashMap<(u32, u64), f64>,
+    making: Vec<usize>,
+    /// the faces of the mesh look being emitted (meshGeometry's with keepFaces), taken by tree_piece
+    faces: Option<Vec<MeshFace>>,
+}
+
+/// A ModelTreeNode as the TypeScript gives it: its head, then pieces, instances and groups.
+fn tree_node_value(nodes: &mut Vec<TreeNode>, i: usize) -> Value {
+    let head = std::mem::take(&mut nodes[i].head);
+    let pieces = std::mem::take(&mut nodes[i].pieces);
+    let instances = std::mem::take(&mut nodes[i].instances);
+    let groups = std::mem::take(&mut nodes[i].groups);
+    let mut o = Obj::new();
+    for (k, v) in head {
+        o = o.set(k, v);
+    }
+    let groups: Vec<Value> = groups.into_iter().map(|g| tree_node_value(nodes, g)).collect();
+    o.set("pieces", Value::Arr(pieces)).set("instances", Value::Arr(instances)).set("groups", Value::Arr(groups)).into()
+}
+
+/// treePiece's back(v, n): v's runs of n in the other order (from the last whole run down to the first).
+fn back_runs(v: &[f64], n: usize) -> Vec<f64> {
+    let mut out = Vec::with_capacity(v.len());
+    let mut i = v.len() as isize - n as isize;
+    while i >= 0 {
+        out.extend_from_slice(&v[i as usize..i as usize + n]);
+        i -= n as isize;
+    }
+    out
 }
 
 /// The walk's nodes of a Doc, kept in its memo (the records do not change under a Doc) and built as walks reach them: the
@@ -603,6 +659,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             cos: crease_cos(),
             steps,
             nest: 0,
+            tree: None,
         }
     }
 
@@ -803,6 +860,15 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         };
         // a mirroring placement (a flipped symbol) turns faces inside out unless their corners run the other way
         let mirrored = body::det3(m) < 0.0;
+        if self.tree.is_some() {
+            if let Some(piece) = self.tree_piece(&g, m, owner_idx, owner, mirrored)? {
+                let n = self.tree_node(top);
+                if let Some(t) = self.tree.as_mut() {
+                    t.nodes[n].pieces.push(piece);
+                }
+            }
+            return Ok(());
+        }
         if let Some(raw_out) = self.st.raw.as_mut() {
             let mut tris = body::apply(m, &g.triangles);
             if mirrored {
@@ -1198,8 +1264,11 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                     Some((_, u, _, cl)) => (Some(u.as_slice()), *cl),
                     None => (None, None),
                 };
-                let looks = body::mesh_geometry(c.data, &kids, new_texture, uvs, false, face_textures.as_deref(), clamp)?;
+                let looks = body::mesh_geometry(c.data, &kids, new_texture, uvs, self.tree.is_some(), face_textures.as_deref(), clamp)?;
                 for look in looks {
+                    if let Some(t) = self.tree.as_mut() {
+                        t.faces = look.faces;
+                    }
                     let owner_idx = self.doc.tree.children(cidx)[look.owner];
                     let owner = &c.children[look.owner];
                     let g = Geo {
@@ -1211,6 +1280,9 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         uvs: look.uvs,
                     };
                     self.emit(g, m, owner_idx, owner, top_s!())?;
+                    if let Some(t) = self.tree.as_mut() {
+                        t.faces = None;
+                    }
                 }
                 self.tc.set_texture(outer);
                 continue;
@@ -1220,7 +1292,20 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                 let def = self.doc.symbol_of.get(&index).copied();
                 let inst = body::instance_xf(c.data)?;
                 if let (Some(def), Some(inst)) = (def, inst) {
-                    if self.st.depth < MAX_SYMBOL_DEPTH {
+                    if self.tree.is_some() {
+                        let symbol = self.tree_symbol(def, index)?;
+                        if symbol >= 0.0 {
+                            let mut o = Obj::new().set("symbol", symbol).set("matrix", Value::Nums(compose(m, &inst).to_vec())).set("id", self.guid(cidx));
+                            if let Some(name) = self.name_of_rec(c.data)? {
+                                o = o.set("name", name);
+                            }
+                            o = o.set("classIndex", dview::u32(c.data, CLASS_INDEX_AT)? as f64);
+                            let n = self.tree_node(top_s!());
+                            if let Some(t) = self.tree.as_mut() {
+                                t.nodes[n].instances.push(o.into());
+                            }
+                        }
+                    } else if self.st.depth < MAX_SYMBOL_DEPTH {
                         let repeat = self.st.repeat;
                         let times = self.placements.as_ref().and_then(|p| p.get(&def)).copied().unwrap_or(1.0);
                         if let Some(p) = self.st.placed.as_mut() {
@@ -1248,6 +1333,31 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         self.st.instance = outer_instance;
                     }
                 }
+                continue;
+            }
+            // for buildModelTree, a group in a group or a symbol is a group of its own
+            if self.tree.is_some() && ty == GROUP && (parent.ty == GROUP || parent.ty == SYMBOL_DEFINITION) {
+                let mut head: Vec<(&'static str, Value)> = vec![("id", self.guid(cidx).into())];
+                if let Some(name) = self.name_of_rec(c.data)? {
+                    head.push(("name", name.into()));
+                }
+                head.push(("classIndex", (dview::u32(c.data, CLASS_INDEX_AT)? as f64).into()));
+                let top_str = top_s!();
+                let n = self.tree_node(top_str);
+                let outer_node = match self.tree.as_mut() {
+                    Some(t) => {
+                        let g = t.nodes.len();
+                        t.nodes.push(TreeNode { head, ..Default::default() });
+                        t.nodes[n].groups.push(g);
+                        t.cur.replace(g)
+                    }
+                    None => None,
+                };
+                let done = self.walk(cidx, c, &at, Some(top_str));
+                if let Some(t) = self.tree.as_mut() {
+                    t.cur = outer_node;
+                }
+                done?;
                 continue;
             }
             if !c.children.is_empty() {
@@ -1303,6 +1413,182 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
     }
 
     /// The build's layers: each design layer walked from a context of its own, sharing the output (buildModel3d).
+    /// tree.node(topId): the node the walk fills now, an object's made at a layer's top when its id is first met.
+    fn tree_node(&mut self, top: &str) -> usize {
+        let layer_id = &self.st.layer_id;
+        let Some(t) = self.tree.as_mut() else { return 0 };
+        if let Some(c) = t.cur {
+            return c;
+        }
+        if let Some(&n) = t.by_id.get(top) {
+            return n;
+        }
+        let n = t.nodes.len();
+        t.nodes.push(TreeNode { head: vec![("id", top.into()), ("layerId", layer_id.as_str().into())], ..Default::default() });
+        t.by_id.insert(top.to_string(), n);
+        t.objects.push(n);
+        n
+    }
+
+    /// `rec.nameIndex ? names.get(rec.nameIndex) : undefined`, an empty name as none (the TypeScript's `name ? { name }`).
+    fn name_of_rec(&self, data: &[u8]) -> R<Option<String>> {
+        let ni = dview::u16(data, NAME_INDEX_AT)? as u32;
+        if ni == 0 {
+            return Ok(None);
+        }
+        Ok(self.doc.name_of.get(&ni).filter(|s| !s.is_empty()).cloned())
+    }
+
+    /// treePiece: what emit gives buildModelTree, the faces placed by m at full precision, an open 3D polygon's points or a
+    /// locus's place; None for edges alone.
+    fn tree_piece(&mut self, g: &Geo, m: &Xf, owner_idx: usize, owner: &SRec<'a>, mirrored: bool) -> R<Option<Value>> {
+        let faces = self.tree.as_mut().and_then(|t| t.faces.take());
+        let look_idx = self.look_idx_or(owner_idx);
+        let look = self.look_or(owner);
+        let a: Option<Pen> = self.doc.attrs_of(look_idx)?;
+        let texture = match g.texture {
+            Some(t) => t,
+            None => tex::walk_texture_of(self.tc.doc_ref(), look, self.tc.texture())?,
+        };
+        let shade = key_of(texture).and_then(|k| self.res.shades.get(&k));
+        let color = match shade.and_then(|s| s.color.clone()) {
+            Some(c) => c,
+            None => fill_colour(self.doc, &self.res.fills, a.as_ref()),
+        };
+        let opacity = opacity_of(a.as_ref().map(|p| p.fill_opacity), shade.and_then(|s| s.opacity));
+        let class_index = dview::u32(look.data, CLASS_INDEX_AT)? as f64;
+        let mut piece = Obj::new().set("classIndex", class_index).set("color", color).set("opacity", opacity).set("texture", texture);
+        if let Some(p) = g.texture_part {
+            piece = piece.set("texturePart", p);
+        }
+        if g.triangles.is_empty() {
+            let e = &g.edges;
+            let at = |i: usize| e.get(i).copied().unwrap_or(f64::NAN);
+            if owner.ty == POLY3D && e.len() >= 6 {
+                // its edges run end to end
+                let mut points = vec![e[0], e[1], e[2]];
+                let mut i = 3;
+                while i < e.len() {
+                    points.extend([at(i), at(i + 1), at(i + 2)]);
+                    i += 6;
+                }
+                return Ok(Some(piece.set("triangles", Value::F64s(Vec::new())).set("line", Value::Nums(body::apply(m, &points))).into()));
+            }
+            // the middle of its cross
+            if owner.ty == LOCUS3D && e.len() >= 6 {
+                let point = [(e[0] + e[3]) / 2.0, (e[1] + e[4]) / 2.0, (e[2] + e[5]) / 2.0];
+                return Ok(Some(piece.set("triangles", Value::F64s(Vec::new())).set("point", Value::Nums(body::apply(m, &point))).into()));
+            }
+            return Ok(None);
+        }
+        let mut triangles = body::apply(m, &g.triangles);
+        if mirrored {
+            body::rewind(&mut triangles, 3);
+        }
+        piece = piece.set("triangles", Value::F64s(triangles));
+        if let Some(u) = &g.uvs {
+            if u.len() * 3 == g.triangles.len() * 2 {
+                let mut uvs = u.clone();
+                if mirrored {
+                    body::rewind(&mut uvs, 2);
+                }
+                piece = piece.set("uvs", Value::F64s(uvs));
+            }
+        }
+        if let Some(c) = &g.texture_clamp {
+            piece = piece.set("textureClamp", c.clone());
+        }
+        if let Some(faces) = faces {
+            // a mirroring placement runs each face's corners the other way, so it still looks out
+            let list: Vec<Value> = faces
+                .into_iter()
+                .map(|f| {
+                    let corners = body::apply(m, &f.corners);
+                    let (corners, uvs) = if mirrored { (back_runs(&corners, 3), f.uvs.map(|u| back_runs(&u, 2))) } else { (corners, f.uvs) };
+                    let o = Obj::new().set("corners", Value::Nums(corners));
+                    match uvs {
+                        Some(u) => o.set("uvs", Value::Nums(u)).into(),
+                        None => o.into(),
+                    }
+                })
+                .collect();
+            piece = piece.set("faces", Value::Arr(list));
+        }
+        Ok(Some(piece.into()))
+    }
+
+    /// treeSymbol: the symbol `def` (name index `index`) as buildModelTree keeps it, walked once in its own frame for each
+    /// texture it inherits, the symbols it places first; its index in the tree, or -1 when it shows nothing.
+    fn tree_symbol(&mut self, def: usize, index: u32) -> R<f64> {
+        let texture = self.tc.texture();
+        // the TypeScript's key `${index}/${ctx.texture}`: 0 and -0 alike, every NaN alike
+        let key = (index, if texture == 0.0 { 0 } else if texture.is_nan() { u64::MAX } else { texture.to_bits() });
+        let depth = self.st.depth;
+        let content = {
+            let Some(t) = self.tree.as_mut() else { return Ok(-1.0) };
+            if let Some(&k) = t.made.get(&key) {
+                return Ok(k);
+            }
+            if t.making.contains(&def) || depth >= MAX_SYMBOL_DEPTH {
+                return Ok(-1.0);
+            }
+            t.making.push(def);
+            let n = t.nodes.len();
+            t.nodes.push(TreeNode::default());
+            (n, t.cur.replace(n))
+        };
+        self.st.depth += 1.0;
+        let done = self.rec(def).and_then(|dr| self.walk(def, dr, &IDENTITY, Some("")));
+        self.st.depth -= 1.0;
+        let name = self.doc.name_of.get(&index).cloned().unwrap_or_else(|| format!("Symbol {index}"));
+        // the same symbol inside an object with a texture (a group's, a plug-in's) shows it where it has none of its own
+        let texture_name = if texture > 0.0 && texture.fract() == 0.0 && texture <= u32::MAX as f64 {
+            self.doc.name_of.get(&(texture as u32)).filter(|s| !s.is_empty()).cloned()
+        } else {
+            None
+        };
+        let Some(t) = self.tree.as_mut() else { return Ok(-1.0) };
+        t.cur = content.1;
+        if let Some(at) = t.making.iter().rposition(|&d| d == def) {
+            t.making.remove(at);
+        }
+        done?;
+        let node = &t.nodes[content.0];
+        let k = if !node.pieces.is_empty() || !node.instances.is_empty() || !node.groups.is_empty() {
+            let shown = match texture_name {
+                Some(tn) => format!("{name} ({tn})"),
+                None => name,
+            };
+            t.symbols.push((shown, content.0));
+            (t.symbols.len() - 1) as f64
+        } else {
+            -1.0
+        };
+        t.made.insert(key, k);
+        Ok(k)
+    }
+
+    /// buildModelTree's walk of the design layers, each top-level object's node made when it first shows something.
+    fn tree_layers(&mut self) -> R<()> {
+        let doc = self.doc;
+        for &layer in &doc.layer_recs {
+            let ld = doc.tree.data[layer];
+            if ld.get(layer_kind_at(ld)) != Some(&1) {
+                continue;
+            }
+            self.st = fresh_st(false);
+            self.st.layer_id = self.guid(layer);
+            if let Some(t) = self.tree.as_mut() {
+                t.by_id.clear();
+                t.cur = None;
+            }
+            self.tc.set_texture(-1.0);
+            let lr = self.rec(layer)?;
+            self.walk(layer, lr, &IDENTITY, None)?;
+        }
+        Ok(())
+    }
+
     fn build_layers(&mut self) -> R<()> {
         let doc = self.doc;
         for &layer in &doc.layer_recs {
@@ -1801,6 +2087,38 @@ pub(crate) fn object_runs_of(id: f64, recs: &dyn Fn(&Doc) -> Vec<usize>, answers
         memo = std::mem::take(&mut w.memo);
         out?;
         Ok(std::mem::take(&mut w.queued).into_iter().map(queued_value).collect())
+    });
+    crate::held_doc::put_memo(id, memo);
+    done
+}
+
+/// buildModelTree of the held drawing `id` (model3dTree: { symbols, objects }), with the caller's Parasolid answers,
+/// triangle limit `max` and turn steps `steps`, and the bodies it queued (as object_runs_of gives them: the caller answers
+/// those it knows in a second call and queues the rest). The walk's memo is the one the 3D build and model_reads.rs share.
+pub(crate) fn held_tree(id: f64, answers: &Value, max: f64, steps: f64) -> R<(Value, Vec<Value>)> {
+    let answers = match answers {
+        Value::Undefined | Value::Null => Some(Vec::new()),
+        v => xt_answers(v)?,
+    };
+    let mut memo = crate::held_doc::take_memo(id)?;
+    memo.solids.for_settings(steps, max);
+    let done = with_doc(id, |doc| {
+        let (res, textures) = resources_in(doc)?;
+        let mut w = Walk::new(doc, forest_in(doc), res, textures, None, max, steps);
+        w.memo = std::mem::take(&mut memo);
+        w.xt = xt_map(&doc.tree.data, &answers)?;
+        w.requeue = true;
+        w.tree = Some(Box::default());
+        let out = w.tree_layers();
+        memo = std::mem::take(&mut w.memo);
+        out?;
+        let queued: Vec<Value> = std::mem::take(&mut w.queued).into_iter().map(queued_value).collect();
+        let Some(mut t) = w.tree.take() else { return Err("the tree is gone".into()) };
+        let symbols: Vec<(String, usize)> = std::mem::take(&mut t.symbols);
+        let objects: Vec<usize> = std::mem::take(&mut t.objects);
+        let symbols: Vec<Value> = symbols.into_iter().map(|(name, n)| Obj::new().set("name", name).set("content", tree_node_value(&mut t.nodes, n)).into()).collect();
+        let objects: Vec<Value> = objects.into_iter().map(|n| tree_node_value(&mut t.nodes, n)).collect();
+        Ok((Obj::new().set("symbols", Value::Arr(symbols)).set("objects", Value::Arr(objects)).into(), queued))
     });
     crate::held_doc::put_memo(id, memo);
     done
