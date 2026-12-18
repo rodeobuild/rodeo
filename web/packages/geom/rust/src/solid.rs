@@ -1608,6 +1608,366 @@ fn ring_slab(ring: &[V3], normal: V3, distance: f64) -> Value {
     answer(Value::Nums(if distance < 0.0 { turned_over(&out) } else { out }))
 }
 
+// ---- ops 524 to 534: the rings, the face wire's loops and the solid edges' helpers (Part 7) ----
+
+/// Argument `i` as a Float64Array.
+fn flat_arg(input: &Value, i: usize, what: &str) -> Result<Vec<f64>, String> {
+    match input.at(i) {
+        Value::F64s(f) => Ok(f.clone()),
+        _ => Err(format!("{what} must be a Float64Array")),
+    }
+}
+
+/// Argument `i` as a number.
+fn num_arg(input: &Value, i: usize, what: &str) -> Result<f64, String> {
+    match input.at(i) {
+        Value::Num(v) => Ok(*v),
+        _ => Err(format!("{what} must be a number")),
+    }
+}
+
+/// Three numbers as a point.
+fn v3_of(f: &[f64]) -> Result<V3, String> {
+    if f.len() != 3 {
+        return Err("a point must be a Float64Array of 3".into());
+    }
+    Ok([f[0], f[1], f[2]])
+}
+
+/// Flat numbers, three to a point, as points.
+fn points_of(f: &[f64]) -> Vec<V3> {
+    f.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
+}
+
+/// A whole number from a float, when it is an index into a list of `len`.
+fn index_of(v: f64, len: usize) -> Option<usize> {
+    if v >= 0.0 && v.fract() == 0.0 && (v as usize) < len {
+        Some(v as usize)
+    } else {
+        None
+    }
+}
+
+/// A SolidEdge's point on the face's plane (op 522's formula).
+fn on_face_plane(face: &Face, p: V3) -> V3 {
+    sub(p, scale(face.normal, dot(face.normal, sub(p, face.point))))
+}
+
+/// The edges from their flat 19 numbers each.
+fn edges_of(f: &[f64]) -> Vec<Edge> {
+    (0..f.len() / 19).map(|i| edge_at(f, i * 19)).collect()
+}
+
+/// Whether the edge at index i is an outside corner (its 19th number).
+fn convex_of(f: &[f64], i: usize) -> bool {
+    f[i * 19 + 18] == 1.0
+}
+
+/// insideRing(p, ring, normal): the ring seen along the normal, in the two axes across it.
+fn inside_ring(p: V3, ring: &[V3], normal: V3) -> bool {
+    let (an, bn, cn) = (normal[0].abs(), normal[1].abs(), normal[2].abs());
+    let axis = if cn >= an && cn >= bn {
+        2
+    } else if bn >= an {
+        1
+    } else {
+        0
+    };
+    let (u, v) = ((axis + 1) % 3, (axis + 2) % 3);
+    let mut inside = false;
+    let n = ring.len();
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        let (a, b) = (ring[i], ring[j]);
+        if (a[v] > p[v]) != (b[v] > p[v]) && p[u] < ((b[u] - a[u]) * (p[v] - a[v])) / (b[v] - a[v]) + a[u] {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// nestedRings(rings, normal): per shape, its outer ring and its holes (indices into rings), in the TypeScript's order.
+fn nested_rings(rings: &[Vec<V3>], normal: V3) -> Vec<(usize, Vec<usize>)> {
+    let count = rings.len();
+    let depth: Vec<usize> = (0..count).map(|i| (0..count).filter(|&j| j != i && inside_ring(rings[i][0], &rings[j], normal)).count()).collect();
+    let mut out = Vec::new();
+    for i in 0..count {
+        if depth[i] % 2 == 1 {
+            continue;
+        }
+        let holes: Vec<usize> = (0..count).filter(|&j| depth[j] == depth[i] + 1 && inside_ring(rings[j][0], &rings[i], normal)).collect();
+        out.push((i, holes));
+    }
+    out
+}
+
+/// A point's nearest place on a loop of points (nearestOnRing).
+struct Near {
+    side: usize,
+    along: f64,
+    point: V3,
+    off: f64,
+}
+
+fn nearest_on_ring(ring: &[V3], p: V3) -> Near {
+    let mut best = Near { side: 0, along: 0.0, point: ring.first().copied().unwrap_or([0.0; 3]), off: f64::INFINITY };
+    for side in 0..ring.len() {
+        let a = ring[side];
+        let b = ring[(side + 1) % ring.len()];
+        let ab = sub(b, a);
+        let along = js::min(1.0, js::max(0.0, dot(sub(p, a), ab) / js::max(dot(ab, ab), 1e-12)));
+        let point = add(a, scale(ab, along));
+        let off = length(sub(p, point));
+        if off < best.off {
+            best = Near { side, along, point, off };
+        }
+    }
+    best
+}
+
+/// splitFaceRing(face, curve, at): [0, flat points] or [1, message]
+fn split_face_ring(face: &Face, curve: &[V3], at: V3) -> Value {
+    let ring: Vec<V3> = face.rings.first().map(|r| r.iter().map(|&v| face.mesh.points[v]).collect()).unwrap_or_default();
+    let c: Vec<V3> = curve.iter().map(|&p| on_face_plane(face, p)).collect();
+    if ring.len() < 3 || c.len() < 2 {
+        return refusal("That face has no edge to split from.");
+    }
+    let s = nearest_on_ring(&ring, c[0]);
+    let e = nearest_on_ring(&ring, c[c.len() - 1]);
+    let reach = js::max(1.0, ring.iter().fold(0.0, |m, &p| js::max(m, length(sub(p, ring[0])))) * 2e-3);
+    if s.off > reach || e.off > reach {
+        return refusal("An open curve must run from edge to edge of the face. Close it, or draw it to the edges.");
+    }
+    let walk = |from: &Near, to: &Near| -> Vec<V3> {
+        if from.side == to.side && to.along >= from.along {
+            return Vec::new();
+        }
+        let mut out = Vec::new();
+        let mut i = from.side;
+        loop {
+            i = (i + 1) % ring.len();
+            out.push(ring[i]);
+            if i == to.side {
+                break;
+            }
+        }
+        out
+    };
+    let mut line = vec![s.point];
+    line.extend_from_slice(&c[1..c.len() - 1]);
+    line.push(e.point);
+    let mut one = line.clone();
+    one.extend(walk(&e, &s));
+    let out = if inside_ring(at, &one, face.normal) {
+        one
+    } else {
+        let mut rev = line.clone();
+        rev.reverse();
+        rev.extend(walk(&s, &e));
+        rev
+    };
+    answer(Value::Nums(out.iter().flat_map(|p| p.iter().copied()).collect()))
+}
+
+/// faceAndNeighbours(face): the triangles of the face, then of the faces next to it, in the order the Set has them.
+fn face_and_neighbours(face: &Face) -> Vec<usize> {
+    let side_key = |p: usize, q: usize| if p < q { (p, q) } else { (q, p) };
+    let mut by_side: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
+    for (i, t) in face.mesh.triangles.iter().enumerate() {
+        for k in 0..3 {
+            by_side.entry(side_key(t[k], t[(k + 1) % 3])).or_default().push(i);
+        }
+    }
+    let next = |i: usize| -> Vec<usize> {
+        let t = face.mesh.triangles[i];
+        (0..3).flat_map(|k| by_side.get(&side_key(t[k], t[(k + 1) % 3])).cloned().unwrap_or_default()).collect()
+    };
+    let smooth = crease_cos();
+    let mut out: Vec<usize> = Vec::new();
+    let mut members: HashSet<usize> = HashSet::new();
+    for &i in &face.tris {
+        if members.insert(i) {
+            out.push(i);
+        }
+    }
+    let mut stack: Vec<usize> = Vec::new();
+    for &i in &face.tris {
+        for o in next(i) {
+            if members.insert(o) {
+                out.push(o);
+                stack.push(o);
+            }
+        }
+    }
+    while let Some(i) = stack.pop() {
+        for o in next(i) {
+            if members.contains(&o) {
+                continue;
+            }
+            let same = face.mesh.plane_of[o] == face.mesh.plane_of[i];
+            if !same && dot(face.mesh.planes[face.mesh.plane_of[o]].n, face.mesh.planes[face.mesh.plane_of[i]].n) < smooth {
+                continue;
+            }
+            members.insert(o);
+            out.push(o);
+            stack.push(o);
+        }
+    }
+    out
+}
+
+/// rimSideAt(face, p): the loop nearest p and the side of it
+fn rim_side_at(face: &Face, p: V3) -> (usize, usize) {
+    let mut best = (0usize, 0usize);
+    let mut off = f64::INFINITY;
+    for (r, ring) in face.rings.iter().enumerate() {
+        let pts: Vec<V3> = ring.iter().map(|&v| face.mesh.points[v]).collect();
+        let found = nearest_on_ring(&pts, p);
+        if found.off < off {
+            off = found.off;
+            best = (r, found.side);
+        }
+    }
+    best
+}
+
+/// inwardOfSide(face, ring, side): which way into the face a side of its loop looks (the caller checks the indices)
+fn inward_of_side(face: &Face, ring: usize, side: usize) -> V3 {
+    let r = &face.rings[ring];
+    unit(cross(face.normal, sub(face.mesh.points[r[(side + 1) % r.len()]], face.mesh.points[r[side]])))
+}
+
+/// runOf(sides, count): the sides in order round a loop, when they run on from one another (sides are unique, in order)
+fn run_of(sides: &[usize], count: usize) -> Option<Vec<usize>> {
+    if sides.len() == count {
+        return Some((0..count).collect());
+    }
+    let set: HashSet<usize> = sides.iter().copied().collect();
+    let start: Vec<usize> = sides.iter().copied().filter(|&i| !set.contains(&((i + count - 1) % count))).collect();
+    if start.len() != 1 {
+        return None;
+    }
+    Some((0..sides.len()).map(|k| (start[0] + k) % count).collect())
+}
+
+/// offsetRim(face, ring, sides, distance): [0, closed, flat points] or [1, message]
+fn offset_rim(face: &Face, ring: usize, sides: &[usize], distance: f64) -> Value {
+    let points: Vec<V3> = face.rings[ring].iter().map(|&v| face.mesh.points[v]).collect();
+    let n = points.len();
+    let normal = face.normal;
+    let tagged = |closed: bool, pts: &[V3]| Value::Arr(vec![Value::Num(0.0), Value::Bool(closed), Value::Nums(pts.iter().flat_map(|p| p.iter().copied()).collect())]);
+    let Some(run) = run_of(sides, n) else {
+        return refusal("Only edges that run on from one another can be offset together.");
+    };
+    let look = |i: usize| inward_of_side(face, ring, i);
+    let joined = |a: usize, b: usize, p: V3| add(p, solve(&[(look(a), distance), (look(b), distance), (normal, 0.0)]));
+    let too_far = "That's too far for this face: the curve would cross itself.";
+    let keeps_way = |out: &[V3], was: &[V3]| (0..out.len()).all(|i| i + 1 >= out.len() || dot(sub(out[i + 1], out[i]), sub(was[i + 1], was[i])) > 0.0);
+    if run.len() == n {
+        let out: Vec<V3> = (0..n).map(|i| joined((i + n - 1) % n, i, points[i])).collect();
+        let mut closed_out = out.clone();
+        closed_out.push(out[0]);
+        let mut closed_was = points.clone();
+        closed_was.push(points[0]);
+        return if keeps_way(&closed_out, &closed_was) { tagged(true, &out) } else { refusal(too_far) };
+    }
+    let mut was: Vec<V3> = run.iter().map(|&i| points[i]).collect();
+    was.push(points[(run[run.len() - 1] + 1) % n]);
+    let mut out: Vec<V3> = Vec::with_capacity(was.len());
+    for (k, &p) in was.iter().enumerate() {
+        out.push(if k == 0 {
+            add(p, scale(look(run[0]), distance))
+        } else if k == run.len() {
+            add(p, scale(look(run[k - 1]), distance))
+        } else {
+            joined(run[k - 1], run[k], p)
+        });
+    }
+    if !keeps_way(&out, &was) {
+        return refusal(too_far);
+    }
+    if distance <= 0.0 {
+        return tagged(false, &out);
+    }
+    // into the face, its ends run on to the edge
+    let to_edge = |from: V3, along: V3| -> Option<V3> {
+        let mut best: Option<V3> = None;
+        let mut nearest = f64::INFINITY;
+        for r in &face.rings {
+            for (i, &v) in r.iter().enumerate() {
+                let a = face.mesh.points[v];
+                let b = face.mesh.points[r[(i + 1) % r.len()]];
+                let across = dot(normal, cross(along, sub(b, a)));
+                if across.abs() < 1e-9 {
+                    continue;
+                }
+                let t = dot(normal, cross(sub(a, from), sub(b, a))) / across;
+                let s = dot(normal, cross(sub(a, from), along)) / across;
+                if s < -1e-9 || s > 1.0 + 1e-9 || t.abs() >= nearest {
+                    continue;
+                }
+                nearest = t.abs();
+                best = Some(add(from, scale(along, t)));
+            }
+        }
+        best
+    };
+    let m = out.len();
+    let start = to_edge(out[0], unit(sub(out[0], out[1])));
+    let end = to_edge(out[m - 1], unit(sub(out[m - 1], out[m - 2])));
+    let (Some(start), Some(end)) = (start, end) else {
+        return refusal("That's farther than this face reaches.");
+    };
+    out[0] = start;
+    out[m - 1] = end;
+    if keeps_way(&out, &was) {
+        tagged(false, &out)
+    } else {
+        refusal(too_far)
+    }
+}
+
+/// Nearest edge to a point among those bounding the face there (onFace's test with its tolerance).
+fn on_face(e: &Edge, point: V3, normal: V3, tol: f64) -> bool {
+    let same = |n: V3| dot(n, normal) > 0.999 && dot(n, sub(e.a, point)).abs() < tol;
+    same(e.n1) || same(e.n2)
+}
+
+/// tangentChain(edges, start): the edges running on smoothly from start, in the order the TypeScript's Set has them.
+fn tangent_chain(edges: &[Edge], start: usize) -> Vec<usize> {
+    let tol = js::max(1e-3, length(edges[start].a) * 1e-6);
+    let near = |p: V3, q: V3| length(sub(p, q)) <= tol;
+    let cos = js::cos((35.0 * std::f64::consts::PI) / 180.0);
+    let mut in_chain = vec![false; edges.len()];
+    in_chain[start] = true;
+    let mut order = vec![start];
+    let mut stack = vec![start];
+    while let Some(ei) = stack.pop() {
+        let e = &edges[ei];
+        let dir = unit(sub(e.b, e.a));
+        for (i, o) in edges.iter().enumerate() {
+            if in_chain[i] {
+                continue;
+            }
+            let other = unit(sub(o.b, o.a));
+            let joined = if near(o.a, e.b) || near(o.b, e.a) {
+                1.0
+            } else if near(o.a, e.a) || near(o.b, e.b) {
+                -1.0
+            } else {
+                0.0
+            };
+            if joined != 0.0 && dot(dir, other) * joined >= cos {
+                in_chain[i] = true;
+                order.push(i);
+                stack.push(i);
+            }
+        }
+    }
+    order
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -1851,6 +2211,140 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 return Err(to_typescript("a point that is not finite"));
             }
             Ok(ring_slab(&ring, normal, d))
+        }
+        24 => {
+            // 524 insideRing(point, flat ring, normal): a Boolean
+            let p = v3_of(&flat_arg(&input, 0, "the point")?)?;
+            let ring = points_of(&flat_arg(&input, 1, "the ring")?);
+            let normal = v3_of(&flat_arg(&input, 2, "the normal")?)?;
+            Ok(Value::Bool(inside_ring(p, &ring, normal)))
+        }
+        25 => {
+            // 525 nestedRings(flat points, ring lengths, normal): per shape, its outer ring, its hole count, then the holes
+            let pts = points_of(&flat_arg(&input, 0, "the rings")?);
+            let counts = flat_arg(&input, 1, "the ring lengths")?;
+            let normal = v3_of(&flat_arg(&input, 2, "the normal")?)?;
+            let mut rings: Vec<Vec<V3>> = Vec::with_capacity(counts.len());
+            let mut k = 0usize;
+            for &c in &counts {
+                let c = c as usize;
+                rings.push(pts[k..k + c].to_vec());
+                k += c;
+            }
+            // an empty ring makes the TypeScript throw (r[0] is undefined), so it runs there
+            if rings.iter().any(|r| r.is_empty()) {
+                return Err(to_typescript("a ring with no points"));
+            }
+            let mut out: Vec<f64> = Vec::new();
+            for (outer, holes) in nested_rings(&rings, normal) {
+                out.push(outer as f64);
+                out.push(holes.len() as f64);
+                out.extend(holes.iter().map(|&h| h as f64));
+            }
+            Ok(Value::Nums(out))
+        }
+        26 => {
+            // 526 splitFaceRing(face (11 arguments), flat curve, point): [0, flat points] or [1, message]
+            let face = read_face(&input, 0)?;
+            let curve = points_of(&flat_arg(&input, 11, "the curve")?);
+            let at = v3_of(&flat_arg(&input, 12, "the point")?)?;
+            Ok(split_face_ring(&face, &curve, at))
+        }
+        27 => {
+            // 527 faceAndNeighbours(face): the triangles, in the order the Set has them
+            let face = read_face(&input, 0)?;
+            Ok(Value::Nums(face_and_neighbours(&face).into_iter().map(|i| i as f64).collect()))
+        }
+        28 => {
+            // 528 rimSideAt(face, point): [ring, side]
+            let face = read_face(&input, 0)?;
+            let p = v3_of(&flat_arg(&input, 11, "the point")?)?;
+            let (ring, side) = rim_side_at(&face, p);
+            Ok(Value::Nums(vec![ring as f64, side as f64]))
+        }
+        29 => {
+            // 529 inwardOfSide(face, ring, side): the way into the face, 3 numbers
+            let face = read_face(&input, 0)?;
+            let ring = num_arg(&input, 11, "the ring")?;
+            let side = num_arg(&input, 12, "the side")?;
+            let Some(r) = index_of(ring, face.rings.len()) else {
+                return Err(to_typescript("a ring that is not one of the face's"));
+            };
+            let Some(s) = index_of(side, face.rings[r].len()) else {
+                return Err(to_typescript("a side that is not one of the ring's"));
+            };
+            Ok(Value::Nums(inward_of_side(&face, r, s).to_vec()))
+        }
+        30 => {
+            // 530 offsetRim(face, ring, sides (flat, in order), distance): [0, closed, flat points] or [1, message]
+            let face = read_face(&input, 0)?;
+            let ring = num_arg(&input, 11, "the ring")?;
+            let sides_f = flat_arg(&input, 12, "the sides")?;
+            let distance = num_arg(&input, 13, "the distance")?;
+            let Some(r) = index_of(ring, face.rings.len()) else {
+                return Err(to_typescript("a ring that is not one of the face's"));
+            };
+            let n = face.rings[r].len();
+            if n == 0 {
+                return Err(to_typescript("an empty ring"));
+            }
+            let mut sides: Vec<usize> = Vec::with_capacity(sides_f.len());
+            for &s in &sides_f {
+                match index_of(s, n) {
+                    Some(i) => sides.push(i),
+                    None => return Err(to_typescript("a side that is not one of the ring's")),
+                }
+            }
+            Ok(offset_rim(&face, r, &sides, distance))
+        }
+        31 => {
+            // 531 nearestEdge(flat edges, point, normal): the index, or null
+            let edges = edges_of(&flat_arg(&input, 0, "the edges")?);
+            let point = v3_of(&flat_arg(&input, 1, "the point")?)?;
+            let normal = v3_of(&flat_arg(&input, 2, "the normal")?)?;
+            let tol = js::max(1.0, length(point) * 1e-5);
+            let mut best: Option<usize> = None;
+            let mut best_d = f64::INFINITY;
+            for (i, e) in edges.iter().enumerate() {
+                if !on_face(e, point, normal, tol) {
+                    continue;
+                }
+                let d = dist_seg(point, e.a, e.b);
+                if d < best_d {
+                    best_d = d;
+                    best = Some(i);
+                }
+            }
+            Ok(match best {
+                Some(i) => Value::Num(i as f64),
+                None => Value::Null,
+            })
+        }
+        32 => {
+            // 532 faceEdges(flat edges, point, normal): the indices of the edges round the face
+            let edges = edges_of(&flat_arg(&input, 0, "the edges")?);
+            let point = v3_of(&flat_arg(&input, 1, "the point")?)?;
+            let normal = v3_of(&flat_arg(&input, 2, "the normal")?)?;
+            let tol = js::max(1.0, length(point) * 1e-5);
+            Ok(Value::Nums(edges.iter().enumerate().filter(|(_, e)| on_face(e, point, normal, tol)).map(|(i, _)| i as f64).collect()))
+        }
+        33 => {
+            // 533 tangentChain(flat edges, start): the chain's indices
+            let f = flat_arg(&input, 0, "the edges")?;
+            let start = num_arg(&input, 1, "the start")?;
+            let edges = edges_of(&f);
+            let Some(s) = index_of(start, edges.len()) else {
+                return Err(to_typescript("a start that is not one of the edges"));
+            };
+            Ok(Value::Nums(tangent_chain(&edges, s).into_iter().map(|i| i as f64).collect()))
+        }
+        34 => {
+            // 534 edgeProblem(flat edge of 19): a Boolean, whether the edge is an outside corner (its problem is none)
+            let f = flat_arg(&input, 0, "the edge")?;
+            if f.len() != 19 {
+                return Err("an edge is 19 numbers".into());
+            }
+            Ok(Value::Bool(convex_of(&f, 0)))
         }
         _ => Err(format!("no solidOps operation {own}")),
     }
