@@ -8,7 +8,9 @@
 // degrees, counter-clockwise from +x; coordinates are document units, y up.
 
 import type { BBox, NewShape, Pt, Shape } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { bboxOfPoints, clamp, degToRad, dist, ellipsePoints } from "./geom.ts";
+import { wasm } from "./wasm.ts";
 
 /** A shape read as a path. */
 export type CutPath = ChainPath | ArcPath;
@@ -140,7 +142,7 @@ export function isLineOrArc(path: CutPath): boolean {
 }
 
 /** The point at parameter t. Closed paths wrap; open ones are clamped to their ends. */
-export function pointAt(path: CutPath, t: number): Pt {
+export function pointAtTs(path: CutPath, t: number): Pt {
   if (path.kind === "arc") {
     const a = degToRad(path.start + t * path.sweep);
     return { x: path.centre.x + path.radius * Math.cos(a), y: path.centre.y + path.radius * Math.sin(a) };
@@ -152,12 +154,12 @@ export function pointAt(path: CutPath, t: number): Pt {
 }
 
 /** Parameter of the point of `path` nearest to `p`. */
-export function nearestParam(path: CutPath, p: Pt): number {
+export function nearestParamTs(path: CutPath, p: Pt): number {
   if (path.kind === "arc") {
     const f = arcFraction(path, angleOf(path.centre, p), false);
     if (f !== null) return f;
     // off the sweep: the nearer end
-    return dist(p, pointAt(path, 0)) <= dist(p, pointAt(path, 1)) ? 0 : 1;
+    return dist(p, pointAtTs(path, 0)) <= dist(p, pointAtTs(path, 1)) ? 0 : 1;
   }
   const n = path.pts.length;
   const span = spanOf(path);
@@ -180,7 +182,7 @@ export function nearestParam(path: CutPath, p: Pt): number {
  * Parameters on `path` where it meets any of `others`, sorted. Places within TOL
  * count once; on a closed path the wrap point counts once too.
  */
-export function intersections(path: CutPath, others: readonly CutPath[]): number[] {
+export function intersectionsTs(path: CutPath, others: readonly CutPath[]): number[] {
   const mine = piecesOf(path);
   const box = boxOf(path);
   const found: number[] = [];
@@ -202,7 +204,7 @@ export function intersections(path: CutPath, others: readonly CutPath[]): number
  * closed path has fewer than two crossings. On an open path the stretch runs to
  * the end where nothing crosses on that side. `hits` must be sorted.
  */
-export function trimRange(
+export function trimRangeTs(
   path: CutPath,
   t: number,
   hits: readonly number[],
@@ -225,18 +227,18 @@ export function trimRange(
  * or none when the stretch is empty. Closed paths accept parameters outside their
  * span, as long as t1 - t0 is at most one span. A piece of an arc is an arc.
  */
-export function cutPieces(path: CutPath, t0: number, t1: number): NewShape[] {
+export function cutPiecesTs(path: CutPath, t0: number, t1: number): NewShape[] {
   if (!(t1 - t0 > TOL)) return [];
   if (path.kind === "arc") {
     const startAngle = mod(path.start + t0 * path.sweep, 360);
     return [{ kind: "arc", center: path.centre, radius: path.radius, startAngle, sweepAngle: (t1 - t0) * path.sweep }];
   }
   const n = path.pts.length;
-  const pts: Pt[] = [pointAt(path, t0)];
+  const pts: Pt[] = [pointAtTs(path, t0)];
   for (let k = Math.floor(t0); k <= Math.ceil(t1); k++) {
     if (k > t0 + TOL && k < t1 - TOL) pts.push(path.pts[path.closed ? mod(k, n) : k]);
   }
-  pts.push(pointAt(path, t1));
+  pts.push(pointAtTs(path, t1));
   const kept = distinctPoints(pts, false);
   if (kept.length < 2) return [];
   if (path.source === "line") return [{ kind: "line", a: kept[0], b: kept[1] }];
@@ -270,15 +272,15 @@ export function splitAt(path: CutPath, t: number): NewShape[] {
  * share the cut; a closed path cut once opens there, as splitAt does; any other closed path falls
  * into the open pieces between the cuts (a circle cut twice, two arcs).
  */
-export function splitAtAll(path: CutPath, hits: readonly number[]): NewShape[] {
+export function splitAtAllTs(path: CutPath, hits: readonly number[]): NewShape[] {
   if (hits.length === 0) return [];
   const span = spanOf(path);
   if (!path.closed) {
     const ts = [0, ...hits, span];
-    return ts.slice(1).flatMap((t, i) => cutPieces(path, ts[i], t));
+    return ts.slice(1).flatMap((t, i) => cutPiecesTs(path, ts[i], t));
   }
-  if (hits.length === 1) return splitAt(path, hits[0]);
-  const pieces = hits.flatMap((t, i) => cutPieces(path, t, i + 1 < hits.length ? hits[i + 1] : hits[0] + span));
+  if (hits.length === 1) return cutPiecesTs(path, hits[0], hits[0] + span);
+  const pieces = hits.flatMap((t, i) => cutPiecesTs(path, t, i + 1 < hits.length ? hits[i + 1] : hits[0] + span));
   if (hits.length !== 2 || path.kind !== "chain") return pieces;
   return pieces.map((s) => ((s.kind === "polygon" || s.kind === "polyline") && s.points.length >= 3 ? { ...s, closed: true } : s));
 }
@@ -287,7 +289,7 @@ export function splitAtAll(path: CutPath, hits: readonly number[]): NewShape[] {
  * Where `first` (a line, or an arc's circle) meets `second`: the crossing nearest
  * `near`, or null when they never meet.
  */
-export function meetPoint(first: CutPath, second: CutPath, near: Pt): Pt | null {
+export function meetPointTs(first: CutPath, second: CutPath, near: Pt): Pt | null {
   const whole = wholeOf(first);
   if (!whole) return null;
   let best: Pt | null = null;
@@ -308,7 +310,7 @@ export function meetPoint(first: CutPath, second: CutPath, near: Pt): Pt | null 
  * Where two lines or arcs would meet if both ran on (each along its line or circle), nearest
  * `near`; null when they never do (parallel lines, circles apart) or one is not a line or arc.
  */
-export function meetExtended(first: CutPath, second: CutPath, near: Pt): Pt | null {
+export function meetExtendedTs(first: CutPath, second: CutPath, near: Pt): Pt | null {
   const a = wholeOf(first);
   const b = wholeOf(second);
   if (!a || !b) return null;
@@ -322,7 +324,7 @@ export function meetExtended(first: CutPath, second: CutPath, near: Pt): Pt | nu
  * 1 the end. An arc keeps its direction and its other end. Null when nothing would
  * be left.
  */
-export function moveEnd(path: CutPath, end: 0 | 1, to: Pt): NewShape | null {
+export function moveEndTs(path: CutPath, end: 0 | 1, to: Pt): NewShape | null {
   if (path.kind === "arc") {
     const s = path.sweep < 0 ? -1 : 1;
     const theta = angleOf(path.centre, to);
@@ -341,13 +343,13 @@ export function moveEnd(path: CutPath, end: 0 | 1, to: Pt): NewShape | null {
 }
 
 /** Which end of a line or arc lies nearer `p`: 0 for the start, 1 for the end. */
-export function nearerEnd(path: CutPath, p: Pt): 0 | 1 {
-  return dist(p, pointAt(path, 0)) <= dist(p, pointAt(path, spanOf(path))) ? 0 : 1;
+export function nearerEndTs(path: CutPath, p: Pt): 0 | 1 {
+  return dist(p, pointAtTs(path, 0)) <= dist(p, pointAtTs(path, spanOf(path))) ? 0 : 1;
 }
 
 /** Distance from `p` to the nearest point of `path`. */
-export function distanceToPath(path: CutPath, p: Pt): number {
-  return dist(p, pointAt(path, nearestParam(path, p)));
+export function distanceToPathTs(path: CutPath, p: Pt): number {
+  return dist(p, pointAtTs(path, nearestParamTs(path, p)));
 }
 
 /** The outline of a path to draw; arcs are sampled. */
@@ -541,3 +543,124 @@ function normalise(ts: readonly number[], span: number, closed: boolean): number
   if (closed && out.length > 1 && out[0] + span - out[out.length - 1] <= TOL) out.pop();
   return out;
 }
+
+// ---- routed through geom.wasm (cutting.rs, ops 201 to 211): each keeps its TypeScript body as `<name>Ts`, which the
+// module matches to the bit. NO_WASM (no module in use, or the module hands the input over) runs the body.
+
+/** The path as the module reads it: a chain [0, closed, source, x0, y0, …], an arc [1, cx, cy, r, start, sweep, closed]. */
+function pathArg(path: CutPath): Float64Array {
+  if (path.kind === "arc") {
+    return Float64Array.of(1, path.centre.x, path.centre.y, path.radius, path.start, path.sweep, path.closed ? 1 : 0);
+  }
+  const f = new Float64Array(3 + path.pts.length * 2);
+  f[0] = 0;
+  f[1] = path.closed ? 1 : 0;
+  f[2] = path.source === "line" ? 0 : path.source === "polyline" ? 1 : 2;
+  path.pts.forEach((p, i) => {
+    f[3 + 2 * i] = p.x;
+    f[4 + 2 * i] = p.y;
+  });
+  return f;
+}
+
+/** The shapes one cut of a path makes, from what the module gives: null for none, an arc's [start, sweep], or a chain's points. */
+function shapesOfCut(path: CutPath, out: unknown): NewShape[] {
+  if (out === null) return [];
+  const f = out as number[];
+  if (path.kind === "arc") {
+    return [{ kind: "arc", center: path.centre, radius: path.radius, startAngle: f[0]!, sweepAngle: f[1]! }];
+  }
+  const kept: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) kept.push({ x: f[i]!, y: f[i + 1]! });
+  if (path.source === "line") return [{ kind: "line", a: kept[0]!, b: kept[1]! }];
+  if (path.source === "polyline") return [{ kind: "polyline", points: kept, closed: false }];
+  return [{ kind: "polygon", points: kept, closed: false }];
+}
+
+function ptOf(f: number[]): Pt {
+  return { x: f[0]!, y: f[1]! };
+}
+
+/** The point at parameter t (pointAtTs, in geom.wasm when in use). */
+export function pointAt(path: CutPath, t: number): Pt {
+  const out = wasm.call(210, [pathArg(path), t]);
+  return out !== NO_WASM ? ptOf(out as number[]) : pointAtTs(path, t);
+}
+
+/** Parameter of the point of `path` nearest to `p` (nearestParamTs, in geom.wasm when in use). */
+export function nearestParam(path: CutPath, p: Pt): number {
+  const out = wasm.call(209, [pathArg(path), [p.x, p.y]]);
+  return out !== NO_WASM ? (out as number) : nearestParamTs(path, p);
+}
+
+/** Which end of a line or arc lies nearer `p` (nearerEndTs, in geom.wasm when in use). */
+export function nearerEnd(path: CutPath, p: Pt): 0 | 1 {
+  const out = wasm.call(211, [pathArg(path), [p.x, p.y]]);
+  return out !== NO_WASM ? (out as 0 | 1) : nearerEndTs(path, p);
+}
+
+/** Distance from `p` to the nearest point of `path` (distanceToPathTs, in geom.wasm when in use). */
+export function distanceToPath(path: CutPath, p: Pt): number {
+  const out = wasm.call(208, [pathArg(path), [p.x, p.y]]);
+  return out !== NO_WASM ? (out as number) : distanceToPathTs(path, p);
+}
+
+/** The stretch a trim click at t removes (trimRangeTs, in geom.wasm when in use). */
+export function trimRange(
+  path: CutPath,
+  t: number,
+  hits: readonly number[],
+): { readonly t0: number; readonly t1: number } | null {
+  const out = wasm.call(201, [pathArg(path), t, Float64Array.from(hits)]);
+  if (out === NO_WASM) return trimRangeTs(path, t, hits);
+  if (out === null) return null;
+  const f = out as number[];
+  return { t0: f[0]!, t1: f[1]! };
+}
+
+/** Parameters on `path` where it meets any of `others`, sorted (intersectionsTs, in geom.wasm when in use). */
+export function intersections(path: CutPath, others: readonly CutPath[]): number[] {
+  const out = wasm.call(202, [pathArg(path), others.map((o) => pathArg(o))]);
+  return out !== NO_WASM ? (out as number[]) : intersectionsTs(path, others);
+}
+
+/** The part of `path` from t0 to t1 as new shapes (cutPiecesTs, in geom.wasm when in use). */
+export function cutPieces(path: CutPath, t0: number, t1: number): NewShape[] {
+  const out = wasm.call(203, [pathArg(path), t0, t1]);
+  return out !== NO_WASM ? shapesOfCut(path, out) : cutPiecesTs(path, t0, t1);
+}
+
+/** `path` cut at each of the sorted parameters `hits` (splitAtAllTs, in geom.wasm when in use). */
+export function splitAtAll(path: CutPath, hits: readonly number[]): NewShape[] {
+  const out = wasm.call(204, [pathArg(path), Float64Array.from(hits)]);
+  if (out === NO_WASM) return splitAtAllTs(path, hits);
+  const pieces = (out as unknown[]).flatMap((cut) => shapesOfCut(path, cut));
+  if (!path.closed || hits.length !== 2 || path.kind !== "chain") return pieces;
+  return pieces.map((s) => ((s.kind === "polygon" || s.kind === "polyline") && s.points.length >= 3 ? { ...s, closed: true } : s));
+}
+
+/** Where `first` (a line, or an arc's circle) meets `second`, nearest `near` (meetPointTs, in geom.wasm when in use). */
+export function meetPoint(first: CutPath, second: CutPath, near: Pt): Pt | null {
+  const out = wasm.call(205, [pathArg(first), pathArg(second), [near.x, near.y]]);
+  if (out === NO_WASM) return meetPointTs(first, second, near);
+  return out === null ? null : ptOf(out as number[]);
+}
+
+/** Where two lines or arcs would meet if both ran on, nearest `near` (meetExtendedTs, in geom.wasm when in use). */
+export function meetExtended(first: CutPath, second: CutPath, near: Pt): Pt | null {
+  const out = wasm.call(206, [pathArg(first), pathArg(second), [near.x, near.y]]);
+  if (out === NO_WASM) return meetExtendedTs(first, second, near);
+  return out === null ? null : ptOf(out as number[]);
+}
+
+/** `path` with one end moved to `to` (moveEndTs, in geom.wasm when in use). */
+export function moveEnd(path: CutPath, end: 0 | 1, to: Pt): NewShape | null {
+  const out = wasm.call(207, [pathArg(path), end, [to.x, to.y]]);
+  if (out === NO_WASM) return moveEndTs(path, end, to);
+  if (out === null) return null;
+  const f = out as number[];
+  if (f[0] === 0) return { kind: "line", a: ptOf([f[1]!, f[2]!]), b: ptOf([f[3]!, f[4]!]) };
+  if (path.kind !== "arc") return null;
+  return { kind: "arc", center: path.centre, radius: path.radius, startAngle: f[1]!, sweepAngle: f[2]! };
+}
+

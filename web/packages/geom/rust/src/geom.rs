@@ -35,7 +35,7 @@ fn cross(a: P, b: P) -> f64 {
     a.x * b.y - a.y * b.x
 }
 
-fn dist(a: P, b: P) -> f64 {
+pub fn dist(a: P, b: P) -> f64 {
     js::hypot(&[a.x - b.x, a.y - b.y])
 }
 
