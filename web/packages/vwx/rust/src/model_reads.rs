@@ -1,13 +1,14 @@
 //! The Model's 3D reads of one object or one symbol definition on the held drawing, whole (ops 1180 and 1181): heightsOf
 //! and symbolPlan in model.ts, each the same answer as the TypeScript (vwxModelReadsWasm.check.ts). The objects' faces
 //! come from model3d_walk.rs's objectTriangles walk (op 964's, checked against model3d.ts's). Input: [held id, record,
-//! triangle limit, turn steps, Parasolid answers (op 940's form)]; answer: {a: the answer, q: the bodies the walk met
-//! without an answer (queued_value's)}, which modelReads.ts answers (a second call) or queues.
+//! triangle limit, turn steps, Parasolid answers (op 940's form)]; answer: the read's answer, or {a: the answer, q: the
+//! bodies the walk met without an answer (queued_value's)} when there are any, which modelReads.ts answers (a second call)
+//! or queues.
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
-use crate::model3d_build::model3d_walk::object_runs_of;
+use crate::model3d_build::model3d_walk::{object_runs_of, NOT_GEOMETRY, PLAN_ONLY};
 use crate::model_tree::object_children;
 
 type R<T> = Result<T, String>;
@@ -24,11 +25,45 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
     let steps = num(input, 3, "the turn steps")?;
     let answers = input.at(4);
     let (a, q) = match op {
-        1180 => heights_of(id, r, answers, max, steps)?,
+        1180 => {
+            if crate::held_doc::with_cached_doc(id, |doc| Ok(shows_nothing(doc, r)))? {
+                return Ok(Value::Null);
+            }
+            heights_of(id, r, answers, max, steps)?
+        }
         1181 => symbol_plan(id, r, answers, max, steps)?,
         _ => return Err(format!("no operation {op}")),
     };
-    Ok(Obj::new().set("a", a).set("q", Value::Arr(q)).into())
+    // the answer alone when no body waits (most calls): {a, q} only when there are bodies to answer or queue
+    Ok(if q.is_empty() { a } else { Obj::new().set("a", a).set("q", Value::Arr(q)).into() })
+}
+
+/// The record types the walk (walkChildren in model3d.ts, walk_children here) does something of their own with: plug-in
+/// objects, sweeps, solid additions, extrudes, multiple extrudes, 3D loci and polygons, meshes, symbols, walls and slabs.
+/// Any other type is walked only through its children (and its body, when it holds one).
+const ACTIVE: [u32; 11] = [86, 34, 84, 24, 38, 9, 25, 40, 15, 68, 71];
+/// A body record: the walk reads it through its owner and skips it on its own.
+const BODY: u32 = 114;
+/// How deep shows_nothing looks before it lets the walk decide.
+const NOTHING_DEPTH: usize = 32;
+
+/// Whether objectTriangles of record `r` is surely empty without walking it (so op 1180 answers at once, as the TypeScript
+/// finds nothing at once): the walk skips its type (NOT_GEOMETRY, PLAN_ONLY), or it is a body, or it is of a type the walk
+/// only goes through (not ACTIVE), holds no body, and each of its children is surely empty in the same way. A group of aux
+/// records alone is one, as most of a big 2D drawing's groups are, and so are lines, rectangles, polygons and text.
+fn shows_nothing(doc: &crate::model_doc::Doc, r: usize) -> bool {
+    fn empty(doc: &crate::model_doc::Doc, i: usize, depth: usize) -> bool {
+        let ty = doc.tree.ty(i);
+        if NOT_GEOMETRY.contains(&(ty as f64)) || PLAN_ONLY.contains(&(ty as f64)) || ty == BODY {
+            return true;
+        }
+        if ACTIVE.contains(&ty) || depth >= NOTHING_DEPTH {
+            return false;
+        }
+        let kids = doc.tree.children(i);
+        kids.iter().all(|&c| doc.tree.ty(c) != BODY) && kids.iter().all(|&c| empty(doc, c, depth + 1))
+    }
+    r < doc.tree.data.len() && empty(doc, r, 0)
 }
 
 /// heightsOf(id): the lowest and highest z of the object's faces (every third number of each run from the third),

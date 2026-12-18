@@ -1,5 +1,6 @@
 // Checks model_reads.rs's ops 1180 and 1181 (heightsOf and symbolPlan whole in the module, modelReads.ts) against the
-// TypeScript, bit for bit: every object of every layer and every symbol definition's objects (heightsOf), and every symbol
+// TypeScript, bit for bit, and that showsNothing (the shortcut both sides take for a record the walk finds nothing in) holds
+// only where objectTriangles is empty: every object of every layer and every symbol definition's objects (heightsOf), and every symbol
 // definition (symbolPlan), on every public sample. Then a stand-in decoder answers the Parasolid bodies the reads queued (a
 // cube of the body's box, or nothing for every third by its section's length) and everything is compared again: the
 // module's calls take the answers the TypeScript has (modelReads.ts's second call) and queue the rest as the walk here does.
@@ -11,7 +12,8 @@ import { join } from "node:path";
 import { differ } from "@rodeo.build/format";
 import { openVwx } from "./index.ts";
 import type { Model } from "./model.ts";
-import { HEIGHTS_OP, SYMBOL_PLAN_OP, heightsOfAnswer, planOfAnswer } from "./modelReads.ts";
+import { HEIGHTS_OP, SYMBOL_PLAN_OP, heightsOfAnswer, planOfAnswer, showsNothing } from "./modelReads.ts";
+import { objectTriangles } from "./model3d.ts";
 import { cancelXt, drainXt, waitingFor, type Box, type XtMesher } from "./parasolid.ts";
 import { wasm } from "./wasm.ts";
 
@@ -62,6 +64,7 @@ let planFaces = 0;
 let hulls = 0;
 let decodedFiles = 0;
 let notHeld = 0;
+let empties = 0;
 
 /** Compares every read on the two copies of one drawing; `when` names the pass. */
 function compareAll(path: string, ts: Model, md: Model, when: string): void {
@@ -72,6 +75,18 @@ function compareAll(path: string, ts: Model, md: Model, when: string): void {
   for (const id of ids) {
     const rec = md.rec(id);
     if (!rec) continue;
+    // showsNothing (both sides' shortcut) must hold only where the walk itself finds no faces
+    const tsRec = ts.rec(id);
+    if (tsRec && showsNothing(tsRec)) {
+      empties++;
+      let runs: number;
+      try {
+        runs = objectTriangles(ts, tsRec).reduce((n, r) => n + r.triangles.length, 0);
+      } catch {
+        runs = -1;
+      }
+      if (runs !== 0) fail(`showsNothing ${when} ${path} ${id}`, `the walk finds ${runs < 0 ? "an error" : `${runs / 9} triangles`}`);
+    }
     let want: unknown;
     let got: unknown;
     try {
@@ -160,7 +175,7 @@ for (const path of files) {
 }
 
 console.log(
-  `${opened} drawings held of ${files.length}; heightsOf ${heights} objects compared (${withFaces} with faces), symbolPlan ${plans} definitions (${planFaces} with faces, ${hulls} as an outline); ${decodedFiles} drawings compared again after a stand-in decoder answered their bodies; ${notHeld} reads the module did not answer`,
+  `${opened} drawings held of ${files.length}; heightsOf ${heights} objects compared (${withFaces} with faces), ${empties} of them shown empty without a walk (each walked here to prove it); symbolPlan ${plans} definitions (${planFaces} with faces, ${hulls} as an outline); ${decodedFiles} drawings compared again after a stand-in decoder answered their bodies; ${notHeld} reads the module did not answer`,
 );
 if (failures) {
   console.log(`FAIL: ${failures} differences`);

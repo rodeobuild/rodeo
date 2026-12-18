@@ -3,6 +3,7 @@
 // a drawing the module does not hold in step, or a body whose Parasolid faces are not decoded yet (the TypeScript queues it).
 // vwxModelReadsWasm.check.ts compares both with the TypeScript on every public sample and on made-up drawings.
 
+import type { Rec } from "./records.ts";
 import type { Pt, Shape } from "./types.ts";
 
 /** model_reads.rs: heightsOf(id) of a record, [min, max] or null. */
@@ -36,4 +37,24 @@ export function planOfAnswer(a: unknown): Shape[] {
   for (let i = 0; i + 1 < h.length; i += 2) points.push({ x: h[i]!, y: h[i + 1]! });
   const bbox = points.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
   return [{ kind: "polygon", points, closed: true, bbox }];
+}
+
+/** The walk's skipped types (model3d.ts's NOT_GEOMETRY and PLAN_ONLY) and a body, which the walk reads through its owner. */
+const SKIPPED: ReadonlySet<number> = new Set([0, 48, 76, 91, 93, 101, 119, 121, 124, 125, 63, 122, 114]);
+/** The types the walk does something of their own with (model_reads.rs's ACTIVE); any other is walked through its children. */
+const ACTIVE: ReadonlySet<number> = new Set([86, 34, 84, 24, 38, 9, 25, 40, 15, 68, 71]);
+const BODY = 114;
+const NOTHING_DEPTH = 32;
+
+/**
+ * Whether the 3D walk of `r` (objectTriangles) surely finds no faces, without walking it: model_reads.rs's shows_nothing,
+ * the same test. heightsOf answers null for such a record at once (a group of aux records alone, a line, a polygon), on
+ * either side, so it costs no call.
+ */
+export function showsNothing(r: Rec, depth = 0): boolean {
+  if (SKIPPED.has(r.type)) return true;
+  if (ACTIVE.has(r.type) || depth >= NOTHING_DEPTH) return false;
+  for (const c of r.children) if (c.type === BODY) return false;
+  for (const c of r.children) if (!showsNothing(c, depth + 1)) return false;
+  return true;
 }
