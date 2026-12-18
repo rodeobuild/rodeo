@@ -78,6 +78,10 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   // the SVG writer (its warm-up: svg/src/write.ts, op 40 on a made-up gather; warmExports runs it when File > Export opens),
   // under its own name: "svg" stays the reader, a PREPARED format a dragged or chosen .svg prepares
   svgWrite: () => import("@rodeo.build/svg/write"),
+  // the DXF writer (its warm-up: dxf/src/write.ts, op 151 on warmWrite.ts's made-up gather; warmExports runs it when File >
+  // Export opens), under its own name: "dxf" is the reader's (a picker or a dragged .dxf), whose warm-up runs both parts
+  // once the package is loaded whole; this loads only the writer
+  dxfWrite: () => import("@rodeo.build/dxf/write"),
   eps: () => import("@rodeo.build/eps/write"),
   emf: () => import("@rodeo.build/emf/write"),
   // the Sweet Home 3D reader's module, and its yUpModel (op 2, read.ts's warm-up: routed from 10,000 triangles, so the
@@ -212,6 +216,13 @@ function inWorker(module: WebAssembly.Module, calls: [number, Uint8Array][]): Pr
  * on a worker and here. Never blocks the page for more than a ms or so in one go: the module is fetched and compiled
  * asynchronously, its calls compiled on the worker, and the calls run here (their code compiled by then) when idle.
  */
+/**
+ * The module a writer's warm-up starts, for the names that are not a module's own (formatWasmUrls.ts names the modules):
+ * a writer warmed under its own name (so the reader's name stays the reader's) runs on its package's one module. Without
+ * this, withWasm found no module named "svgWrite" and the warm-up gave up unless the module had been started already.
+ */
+const MODULE_OF: Readonly<Record<string, string>> = { svgWrite: "svg", dxfWrite: "dxf" };
+
 export function warmFormat(name: string): Promise<boolean> {
   // Revit: its reader's module warmed (as "rvt"), and the modules its import worker is handed prepared (as "revit")
   // (the warm-up is best effort: without a worker it gives false, and the module is still prepared)
@@ -221,7 +232,7 @@ export function warmFormat(name: string): Promise<boolean> {
   let w = warming.get(name);
   if (!w) {
     w = (async () => {
-      const slot = ((await withWasm(load(), name)) as { wasm?: WasmSlot }).wasm;
+      const slot = ((await withWasm(load(), MODULE_OF[name] ?? name)) as { wasm?: WasmSlot }).wasm;
       const module = slot?.module();
       if (!slot || !module) return false;
       await idle();
@@ -294,6 +305,7 @@ export function warmExports(): void {
   void warmFormat("eps");
   void warmFormat("emf");
   void warmFormat("svgWrite");
+  void warmFormat("dxfWrite");
 }
 
 /** Warms the package that reads a file of this name, if it is one PACKAGES warms. */

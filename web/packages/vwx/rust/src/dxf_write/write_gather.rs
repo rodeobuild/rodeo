@@ -143,6 +143,44 @@ impl std::ops::Deref for ShapeRef<'_> {
     }
 }
 
+/// An object's attributes as the writer reads them: the gathered Value, or a flat row's numbers (write_flat.rs).
+#[derive(Clone, Copy)]
+pub enum AttrRef<'g> {
+    Value(&'g Value),
+    Flat(FlatAttrs),
+}
+
+/// The attributes the writer reads, from a flat row (write_flat.rs's slots 10 to 16): NaN where the object has none.
+#[derive(Clone, Copy)]
+pub struct FlatAttrs {
+    pub line_style: f64,
+    pub line_weight: f64,
+    pub pen_fore: f64,
+    pub fill_back: f64,
+    pub fill_fore: f64,
+    pub fill_pattern: f64,
+    pub fill_opacity: f64,
+}
+
+impl AttrRef<'_> {
+    /// The number of one attribute, as `num(field(attrs, key))` reads it (NaN for a key the object lacks).
+    pub fn num(&self, key: &str) -> f64 {
+        match self {
+            AttrRef::Value(v) => crate::types::num(field(v, key)),
+            AttrRef::Flat(f) => match key {
+                "lineStyle" => f.line_style,
+                "lineWeight" => f.line_weight,
+                "penFore" => f.pen_fore,
+                "fillBack" => f.fill_back,
+                "fillFore" => f.fill_fore,
+                "fillPattern" => f.fill_pattern,
+                "fillOpacity" => f.fill_opacity,
+                _ => f64::NAN,
+            },
+        }
+    }
+}
+
 /// An object (ObjectInfo) as the writer reads it. `attrs` and `fill_map` are kept as the gathered values (read where used).
 pub struct Obj<'g> {
     pub id: &'g str,
@@ -151,7 +189,7 @@ pub struct Obj<'g> {
     pub parent_id: Option<&'g str>,
     pub class_name: &'g str,
     pub shape: Option<ShapeRef<'g>>,
-    pub attrs: Option<&'g Value>,
+    pub attrs: Option<AttrRef<'g>>,
     pub symbol: Option<f64>,
     pub insertion: Option<Pt>,
     pub pattern_scale: Option<f64>,
@@ -247,7 +285,7 @@ fn str_or_none(v: &Value) -> R<Option<String>> {
 }
 
 /// An object as the gather gives it.
-fn obj_of(v: &Value) -> R<Obj<'_>> {
+pub fn obj_of(v: &Value) -> R<Obj<'_>> {
     const KEYS: [&str; 12] = ["shape", "attrs", "fillMap", "id", "type", "kind", "parentId", "className", "symbol", "insertion", "patternScale", "wireframe"];
     let f = fields_of(v, &KEYS);
     let shape = match f[0] {
@@ -256,7 +294,7 @@ fn obj_of(v: &Value) -> R<Obj<'_>> {
     };
     let attrs = match f[1] {
         Value::Null | Value::Undefined => None,
-        a => Some(a),
+        a => Some(AttrRef::Value(a)),
     };
     let fill_map = match f[2] {
         Value::Null | Value::Undefined => None,
@@ -343,7 +381,10 @@ impl CachedObj {
                 ShapeRef::Own(b) => *b,
                 ShapeRef::Ref(s) => s.clone(),
             }),
-            attrs: o.attrs.cloned(),
+            attrs: match o.attrs {
+                Some(AttrRef::Value(a)) => Some(a.clone()),
+                _ => None,
+            },
             symbol: o.symbol,
             insertion: o.insertion,
             pattern_scale: o.pattern_scale,
@@ -361,7 +402,7 @@ impl CachedObj {
             parent_id: self.parent_id.as_deref(),
             class_name: &self.class_name,
             shape: self.shape.as_ref().map(ShapeRef::Ref),
-            attrs: self.attrs.as_ref(),
+            attrs: self.attrs.as_ref().map(AttrRef::Value),
             symbol: self.symbol,
             insertion: self.insertion,
             pattern_scale: self.pattern_scale,
@@ -373,6 +414,15 @@ impl CachedObj {
 
 fn objs_of(v: &Value) -> R<Vec<Obj<'_>>> {
     items(v).iter().map(obj_of).collect()
+}
+
+/// One layer's or definition's objects: the flat block (`flat`, write_flat.rs) when the gather has one, else the list
+/// under `key` (the Value form of each object).
+fn list_of_block<'g>(entry: &'g Value, key: &str) -> R<Vec<Obj<'g>>> {
+    match field(entry, "flat") {
+        Value::Obj(_) => super::write_flat::flat_block_of(field(entry, "flat")),
+        _ => objs_of(field(entry, key)),
+    }
 }
 
 fn model_obj_of(v: &Value) -> R<ModelObj<'_>> {
@@ -429,10 +479,10 @@ pub fn gather_of(g: &Value) -> R<Gather<'_>> {
         out.colors.insert(vnum(field(c, "index")), text_ref(field(c, "css"))?);
     }
     for o in items(field(g, "objects")) {
-        out.objects.insert(text(field(o, "layer"))?, objs_of(field(o, "list"))?);
+        out.objects.insert(text(field(o, "layer"))?, list_of_block(o, "list")?);
     }
     for s in items(field(g, "symbols")) {
-        let list = objs_of(field(s, "objects"))?;
+        let list = list_of_block(s, "objects")?;
         out.symbols.insert(num_key(vnum(field(s, "index"))), (list, vnum(field(s, "shapes"))));
     }
     for p in items(field(g, "placements")) {

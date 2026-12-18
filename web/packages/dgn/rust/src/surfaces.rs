@@ -490,3 +490,12 @@ pub fn point_in_ring(p: Uv, ring: &[Uv]) -> bool {
     }
     inside
 }
+
+/// sampleSurface: the point grid of a surface, each knot span cut into `steps` pieces in both directions, as rows of
+/// V (the TypeScript's `vs.map((v) => us.map((u) => pointAt(s, u, v)))`). Works on the surface's poles, weights and knots
+/// whether or not it is trimmed.
+pub fn sample_surface(s: &Surface, steps: usize) -> Vec<Vec<Pt3>> {
+    let us = span_points(&s.knots_u, s.poles[0].len(), s.degree_u, steps);
+    let vs = span_points(&s.knots_v, s.poles.len(), s.degree_v, steps);
+    vs.iter().map(|&v| us.iter().map(|&u| point_at(s, u, v)).collect()).collect()
+}

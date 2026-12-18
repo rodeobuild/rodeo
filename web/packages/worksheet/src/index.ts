@@ -107,9 +107,19 @@ const SYLK_WRITE_MIN_ROWS = 8_000;
  * tolerance at 300 and winning from 200 (TypeScript's first call is noisy, 5 to 10%). Was 300 (the same numbers were taken
  * 2026-12-18 with a gated path in the page; not re-measured then).
  */
-export const DIF_WRITE_WARM_MIN_ROWS = 300;
+/*
+ * Chromium (2026-12-18, opt-wire-raw: the warm-up's sheet now 45 rows of the kinds a sheet holds, warm.ts), the editor's
+ * state with a 50 ms idle before the call, fresh pages, fifteen a side interleaved with the old warm-up, medians, ms,
+ * TypeScript against the module, first / warm, eight cells a row:
+ * difText 30 rows 0.150 / 0.060 against 0.195 / 0.035 (loses first), 60 rows 0.200 / 0.105 against 0.195 / 0.060,
+ * 100 rows 0.255 / 0.150 against 0.245 / 0.090 (the old warm-up: 0.325 first), 150 rows 0.335 / 0.230 against 0.325 /
+ * 0.145. sylkText 60 rows 0.190 / 0.105 against 0.190 / 0.065, but 100 rows 0.210 / 0.145 against 0.255 / 0.095 and 120
+ * rows 0.240 / 0.180 against 0.255 / 0.115 (lose first), 150 rows 0.320 / 0.255 against 0.325 / 0.165 (2% slower first,
+ * 35% faster warm: rule 6's tolerance). So difText from 60 rows and sylkText from 150 (both were 300).
+ */
+export const DIF_WRITE_WARM_MIN_ROWS = 60;
 /** See DIF_WRITE_WARM_MIN_ROWS. */
-export const SYLK_WRITE_WARM_MIN_ROWS = 300;
+export const SYLK_WRITE_WARM_MIN_ROWS = 150;
 
 /**
  * The sheets a file holds (read.ts's readWorksheetFile): a workbook read in worksheet.wasm when `wasm` has the module;
@@ -299,8 +309,17 @@ export const DELIMITED_READ_MIN_CHARS = 900_000;
  * 0.24, which wins there, but Node (worksheetRoute.check.ts, 2026-12-18, warmed side) has the module 9% behind at 10 rows
  * (0.24 against 0.22 ms) and 5% at 100 rows (0.46 against 0.44), and wins from 1,000 rows (1.23 against 2.15). Both must
  * hold within 5%, so the gate stays at 3,000 characters (about 25 rows).
+ * Chromium (2026-12-18, opt-wire-raw: the warm-up's sheet now 45 rows of the kinds a sheet holds, warm.ts), the editor's
+ * state with a 50 ms idle before the call, fresh pages, fifteen a side interleaved with the old warm-up, medians, ms,
+ * TypeScript against the module, first / warm, eight cells a row:
+ * 100 rows (5,566 characters) 0.325 / 0.060 against 0.195 / 0.050, 150 rows (8,415) 0.360 / 0.075 against 0.245 / 0.095,
+ * 300 rows (17,751) 0.420 / 0.095 against 0.325 / 0.105, 600 rows (35,635) 0.600 / 0.185 against 0.480 / 0.200, 1,000
+ * rows (59,485) 0.795 / 0.605 against 0.665 / 0.310, 2,000 rows 1.135 / 0.620 against 1.050 / 0.565, 4,000 rows 1.90 /
+ * 1.27 against 1.78 / 1.12. The first call wins at every size, but from 150 to 600 rows the module loses warm (rule 6:
+ * a routed size must win warm), the old warm-up alike, so the gate is 59,000 characters (was 3,000). Next: what the
+ * module's path costs warm there (the cells' slices made in JavaScript from the offsets).
  */
-export const DELIMITED_READ_WARM_MIN_CHARS = 3_000;
+export const DELIMITED_READ_WARM_MIN_CHARS = 59_000;
 /**
  * Sheets of this many cells or more are written in the module (delimitedText, op 21) while it is unwarmed: level from
  * 5,000 to 7,000 rows of eight cells (4.28 ms against 4.24 at 7,000), winning from 9,000 (4.7 against 5.5); 80,000 cells.
@@ -438,8 +457,14 @@ export const FORMAT_MIN_CELLS = 60_000;
  * against 0.225 (loses), 10 rows 0.265 against 0.27, 30 rows 0.36 against 0.37 (wins 3%), 100 rows 0.55 against 0.585,
  * 400 rows 1.10 against 1.48, 1,000 rows 2.00 against 2.85. So 240 cells (30 rows): the first call is level or better from
  * there, and warm the module wins at every size measured. Was 16 cells, which lost the first call at 2 rows.
+ * Chromium (2026-12-18, opt-wire-raw: the warm-up's sheet now 45 rows of the kinds a sheet holds, warm.ts), the editor's
+ * state with a 50 ms idle before the call, fresh pages, fifteen a side interleaved with the old warm-up, medians, ms,
+ * TypeScript against the module, first / warm, eight cells a row:
+ * 3 rows 0.135 / 0.000 against 0.145 / 0.005 (loses), 5 rows 0.150 / 0.005 against 0.135 / 0.005, 10 rows 0.170 /
+ * 0.015 against 0.170 / 0.010, 20 rows 0.190 / 0.040 against 0.180 / 0.020, 30 rows 0.210 / 0.055 against 0.200 /
+ * 0.035. So 40 cells (5 rows; was 240).
  */
-export const FORMAT_WARM_MIN_CELLS = 240;
+export const FORMAT_WARM_MIN_CELLS = 40;
 
 /** Whether formattedRows asks the module which cells are numbers: it is in use, and the grid is past the gate for how warm it is. */
 export function formatRouted(grid: WorksheetGrid): boolean {

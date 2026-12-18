@@ -31,6 +31,10 @@
 //!     as 21 the second (so a string written once costs the reader nothing to keep) and as 22 after that, so an answer is
 //!     never longer than it was without them; JavaScript then decodes each such string once, and every value with it is
 //!     the one string. The TypeScript writes none of them; both readers take them. (Wire version 2, 2026-12-18.)
+//!  23 an array of strings (what the TypeScript writes for a list of well-formed strings, wasm.ts's putStrings): u32
+//!     count, u32 the byte length of their UTF-8, then each string's length in UTF-16 code units (u32s), then the
+//!     strings' UTF-8 one after another. It reads as 6 holding 5s: the same Value. JavaScript encodes the whole list
+//!     with one TextEncoder.encodeInto rather than string by string. value.rs writes none (2026-12-18).
 //! The crates write every object as 18 or 19; 7 is what the TypeScript writes, and both readers take all three.
 
 use crate::wasm::{from_le_bytes, le_bytes, Plain};
@@ -1249,6 +1253,45 @@ impl<'a> Reader<'a> {
         }
         Ok(Value::Obj(kv))
     }
+    /// An array of strings (tag 23): their UTF-16 lengths, then their UTF-8 together, each split off by its length.
+    fn strings(&mut self) -> Result<Value, String> {
+        let n = self.u32()?;
+        let bytes = self.u32()?;
+        let lens = self.take(n.checked_mul(4).ok_or("a string list too long")?)?;
+        let text = std::str::from_utf8(self.take(bytes)?).map_err(|_| "a string list that is not UTF-8".to_string())?;
+        let tb = text.as_bytes();
+        let mut a = Vec::with_capacity(n.min(1 << 20));
+        let mut at = 0usize;
+        for c in lens.chunks_exact(4) {
+            let units = u32::from_le_bytes([c[0], c[1], c[2], c[3]]) as usize;
+            let start = at;
+            let mut u = 0usize;
+            // a character's UTF-8 lead byte gives its width; past U+FFFF it is two UTF-16 units
+            while u < units {
+                let b = *tb.get(at).ok_or("a string list shorter than its lengths")?;
+                let (w, k) = if b < 0x80 {
+                    (1, 1)
+                } else if b < 0xe0 {
+                    (2, 1)
+                } else if b < 0xf0 {
+                    (3, 1)
+                } else {
+                    (4, 2)
+                };
+                at += w;
+                u += k;
+            }
+            if u != units || at > tb.len() {
+                return Err("a string list split inside a character".to_string());
+            }
+            a.push(Value::Str(text[start..at].to_owned()));
+        }
+        if at != tb.len() {
+            return Err("a string list longer than its lengths".to_string());
+        }
+        Ok(Value::Arr(a))
+    }
+
     fn value(&mut self) -> Result<Value, String> {
         Ok(match self.u8()? {
             0 => Value::Undefined,
@@ -1336,6 +1379,7 @@ impl<'a> Reader<'a> {
                 let n = self.u32()?;
                 Value::Str(self.strs.get(n).cloned().ok_or("a string number with no kept string")?)
             }
+            23 => self.strings()?,
             t => return Err(format!("a value with tag {t}, which is not one")),
         })
     }

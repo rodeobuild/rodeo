@@ -1,5 +1,5 @@
-//! The DXF writer's entities (write.ts), step for step: the Writer (its pairs as UTF-16 units, so a text cut in the middle
-//! of a surrogate pair is written as the TypeScript writes it), start, sub, the ink pairs, and each entity writer that takes
+//! The DXF writer's entities (write.ts), step for step: the Writer (its pairs as UTF-8 bytes, written once; a text cut in
+//! the middle of a surrogate pair keeps its half as WTF-8, so it is written as the TypeScript writes it), start, sub, the ink pairs, and each entity writer that takes
 //! a shape or a gathered piece: emit (every shape kind), polyline, spline, arc, text, mtext and textEntity, the hatches
 //! (solid, pattern, gradient), the MESH and polyface mesh, the INSERTs and the VIEWPORT. dimension_entity and the lights
 //! are in write_dims.rs. Nothing here reads a document: a caller passes the gathered shape and the writer's state.
@@ -39,14 +39,22 @@ pub struct Ctx {
     pub owner: String,
 }
 
-/// The DXF writer (write.ts's Writer): the pairs written so far, as UTF-16 units (each pair is its code, a newline, its
+/// The DXF writer (write.ts's Writer): the pairs written so far, as UTF-8 bytes (each pair is its code, a newline, its
 /// value and a newline, which is what parts() joins), the pen of the object being written, whether it is paper space,
 /// and the state of a file after R12 (None for R12).
+///
+/// The bytes are UTF-8 unless `lone`: a value given as UTF-16 units (pair_units) holding half of a surrogate pair (MTEXT's
+/// pieces are cut by units) writes that half as WTF-8 (the three bytes UTF-8 would give its code point), so the pieces
+/// read back as the TypeScript's lines, unit for unit. They were UTF-16 units until 2026-12-18 (opt-wire-raw): every
+/// character was pushed as a unit, the lines copied into parts and then turned into UTF-8 for the wire, about a quarter
+/// of operation 151's time in Chromium (a private sample's 2D drawing: push_text 11%, pair_scratch 6%, parts_into 6.5%).
 #[derive(Clone, Debug)]
 pub struct Writer {
-    pub buf: Vec<u16>,
+    pub buf: Vec<u8>,
     /// where each line ends in `buf` (after its newline), so the pieces are cut as joinParts cuts the TypeScript's lines
     pub ends: Vec<usize>,
+    /// whether `buf` holds a lone surrogate (as WTF-8), so is not UTF-8
+    lone: bool,
     pub pen: Option<Ink>,
     pub paper: bool,
     pub ctx: Option<Ctx>,
@@ -72,7 +80,7 @@ pub fn ns(n: f64) -> String {
 
 impl Writer {
     pub fn new(ctx: Option<Ctx>, paper: bool) -> Writer {
-        Writer { buf: Vec::new(), ends: Vec::new(), pen: None, paper, ctx, scratch: String::new() }
+        Writer { buf: Vec::new(), ends: Vec::new(), lone: false, pen: None, paper, ctx, scratch: String::new() }
     }
 
     /// `pair(code, value)`: the code and the value, each on a line.
@@ -83,12 +91,34 @@ impl Writer {
         self.end_line();
     }
 
-    /// A text's UTF-16 units onto the pairs: an ASCII text byte for byte (the same units, without decoding UTF-8).
+    /// A text onto the pairs, as its bytes.
+    #[inline]
     fn push_text(&mut self, text: &str) {
-        if text.is_ascii() {
-            self.buf.extend(text.bytes().map(u16::from));
-        } else {
-            self.buf.extend(text.encode_utf16());
+        self.buf.extend_from_slice(text.as_bytes());
+    }
+
+    /// UTF-16 units onto the pairs as UTF-8, a lone surrogate as WTF-8 (setting `lone`).
+    fn push_units(&mut self, units: &[u16]) {
+        let mut i = 0;
+        while i < units.len() {
+            let u = units[i];
+            if u < 0x80 {
+                self.buf.push(u as u8);
+                i += 1;
+            } else if u < 0x800 {
+                self.buf.extend_from_slice(&[0xC0 | (u >> 6) as u8, 0x80 | (u & 0x3F) as u8]);
+                i += 1;
+            } else if (0xD800..0xDC00).contains(&u) && units.get(i + 1).is_some_and(|&lo| (0xDC00..0xE000).contains(&lo)) {
+                let cp = 0x10000 + ((u32::from(u) - 0xD800) << 10) + (u32::from(units[i + 1]) - 0xDC00);
+                self.buf.extend_from_slice(&[0xF0 | (cp >> 18) as u8, 0x80 | ((cp >> 12) & 0x3F) as u8, 0x80 | ((cp >> 6) & 0x3F) as u8, 0x80 | (cp & 0x3F) as u8]);
+                i += 2;
+            } else {
+                if (0xD800..0xE000).contains(&u) {
+                    self.lone = true;
+                }
+                self.buf.extend_from_slice(&[0xE0 | (u >> 12) as u8, 0x80 | ((u >> 6) & 0x3F) as u8, 0x80 | (u & 0x3F) as u8]);
+                i += 1;
+            }
         }
     }
 
@@ -106,6 +136,14 @@ impl Writer {
         self.pair_scratch(code);
     }
 
+    /// `pair(code, format!("{:X}", n))`: a handle, written with no string of its own.
+    pub fn pair_hex(&mut self, code: &str, n: u64) {
+        use std::fmt::Write as _;
+        self.scratch.clear();
+        let _ = write!(self.scratch, "{:X}", n);
+        self.pair_scratch(code);
+    }
+
     /// `pair(code, precise_num(v))`, with the text written straight into the pairs.
     pub fn pair_precise(&mut self, code: &str, v: f64) {
         self.scratch.clear();
@@ -117,7 +155,7 @@ impl Writer {
     fn pair_scratch(&mut self, code: &str) {
         self.push_text(code);
         self.end_line();
-        self.buf.extend(self.scratch.bytes().map(u16::from));
+        self.buf.extend_from_slice(self.scratch.as_bytes());
         self.end_line();
     }
 
@@ -125,10 +163,11 @@ impl Writer {
     pub fn pair_units(&mut self, code: &str, value: &[u16]) {
         self.push_text(code);
         self.end_line();
-        self.buf.extend_from_slice(value);
+        self.push_units(value);
         self.end_line();
     }
 
+    #[inline]
     fn end_line(&mut self) {
         self.buf.push(10);
         self.ends.push(self.buf.len());
@@ -139,24 +178,44 @@ impl Writer {
         let base = self.buf.len();
         self.buf.extend_from_slice(&other.buf);
         self.ends.extend(other.ends.iter().map(|e| e + base));
+        self.lone |= other.lone;
     }
 
-    /// `parts()`: the lines as pieces, each about 16M UTF-16 units at most (joinParts with a newline after each line), as
-    /// UTF-16 units. A piece of the TypeScript's lines is the same run of this buffer.
-    pub fn parts(&self) -> Vec<Vec<u16>> {
-        self.part_ranges().into_iter().map(|r| self.buf[r].to_vec()).collect()
+    /// `parts()`: the lines as pieces, each about 16M UTF-16 units at most (joinParts with a newline after each line), each
+    /// a string (or UTF-16 units where it holds a lone surrogate). A piece of the TypeScript's lines is the same run of
+    /// this buffer.
+    pub fn parts(&self) -> Vec<Value> {
+        self.part_ranges().into_iter().map(|r| self.piece(r)).collect()
     }
 
-    /// Where each of `parts()`'s pieces lies in `buf`, so a caller can read them in place.
+    /// The text of a run of the pairs, as the TypeScript's string of it.
+    pub fn piece(&self, r: std::ops::Range<usize>) -> Value {
+        let bytes = &self.buf[r];
+        if !self.lone {
+            // SAFETY: without a lone surrogate the buffer is UTF-8 (push_text, pair_scratch and push_units write only
+            // that), and every run cut here starts and ends at a line's end, between characters
+            return Value::Str(unsafe { String::from_utf8_unchecked(bytes.to_vec()) });
+        }
+        js::string_from_utf16(&units_of_wtf8(bytes))
+    }
+
+    /// Where each of `parts()`'s pieces lies in `buf`: lines up to about 16M UTF-16 units a piece. A piece's units are
+    /// never more than its bytes, so pairs of fewer bytes than that are one piece, with no line counted.
     pub fn part_ranges(&self) -> Vec<std::ops::Range<usize>> {
         const PART_CHARS: usize = 16 * 1024 * 1024;
-        let mut out = Vec::new();
         let n = self.ends.len();
+        if n == 0 {
+            return Vec::new();
+        }
+        if self.buf.len() < PART_CHARS {
+            return vec![0..self.buf.len()];
+        }
+        let mut out = Vec::new();
         let mut from = 0usize;
         let mut chars = 0usize;
         for i in 0..n {
             let start = if i == 0 { 0 } else { self.ends[i - 1] };
-            chars += self.ends[i] - start;
+            chars += units_in_wtf8(&self.buf[start..self.ends[i]]);
             if chars >= PART_CHARS || i == n - 1 {
                 let from_start = if from == 0 { 0 } else { self.ends[from - 1] };
                 out.push(from_start..self.ends[i]);
@@ -180,8 +239,39 @@ impl Writer {
 
     /// The pairs as the text the TypeScript's parts() joins to: a string, or UTF-16 units where it holds a lone surrogate.
     pub fn text(&self) -> Value {
-        js::string_from_utf16(&self.buf)
+        self.piece(0..self.buf.len())
     }
+}
+
+/// How many UTF-16 units WTF-8 bytes hold: one a character, two for one of four bytes.
+fn units_in_wtf8(bytes: &[u8]) -> usize {
+    bytes.iter().map(|&b| usize::from(b & 0xC0 != 0x80) + usize::from(b >= 0xF0)).sum()
+}
+
+/// WTF-8 bytes (push_units's) back as UTF-16 units.
+fn units_of_wtf8(bytes: &[u8]) -> Vec<u16> {
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        let b = bytes[i];
+        if b < 0x80 {
+            out.push(u16::from(b));
+            i += 1;
+        } else if b < 0xE0 {
+            out.push((u16::from(b & 0x1F) << 6) | u16::from(bytes[i + 1] & 0x3F));
+            i += 2;
+        } else if b < 0xF0 {
+            out.push((u16::from(b & 0x0F) << 12) | (u16::from(bytes[i + 1] & 0x3F) << 6) | u16::from(bytes[i + 2] & 0x3F));
+            i += 3;
+        } else {
+            let cp = (u32::from(b & 0x07) << 18) | (u32::from(bytes[i + 1] & 0x3F) << 12) | (u32::from(bytes[i + 2] & 0x3F) << 6) | u32::from(bytes[i + 3] & 0x3F);
+            let c = cp - 0x10000;
+            out.push(0xD800 + (c >> 10) as u16);
+            out.push(0xDC00 + (c & 0x3FF) as u16);
+            i += 4;
+        }
+    }
+    out
 }
 
 /// inkPairs: the colour (62, the nearest index colour) and, from 2000 on, the exact colour (420) and the weight (370).
@@ -213,13 +303,19 @@ pub fn sub(w: &mut Writer, name: &str) {
 /// start: an entity's type, its handle and owner (after R12), its layer, its line type, its pen and its subclass.
 pub fn start(w: &mut Writer, typ: &str, layer: &str, ltype: Option<&str>, subclass: Option<&str>) {
     w.pair("0", typ);
-    let head = w.ctx.as_mut().map(|c| (c.handles.next(), c.owner.clone()));
-    if let Some((handle, owner)) = head {
-        w.pair("5", &handle);
+    if w.ctx.is_some() {
+        // the handle is written in hex with no string of its own, and the owner is taken out of the context for the
+        // pairs and put back (the same text, with no clone per entity)
+        let handle = w.ctx.as_mut().map(|c| c.handles.next_num()).unwrap_or(0);
+        let owner = w.ctx.as_mut().map(|c| std::mem::take(&mut c.owner)).unwrap_or_default();
+        w.pair_hex("5", handle);
         w.pair("330", &owner);
         w.pair("100", "AcDbEntity");
         if w.paper {
             w.pair("67", "1");
+        }
+        if let Some(c) = w.ctx.as_mut() {
+            c.owner = owner;
         }
     }
     w.pair("8", layer);

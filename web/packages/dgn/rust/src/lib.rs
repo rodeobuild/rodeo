@@ -8,6 +8,7 @@ pub mod bspline;
 pub mod cells;
 pub mod colors;
 pub mod curves;
+pub mod named;
 pub mod read;
 pub mod surfaces;
 pub mod symbology;
@@ -93,6 +94,42 @@ fn surface_value(s: &surfaces::Surface) -> Value {
             .set("degreeV", s.degree_v as f64)
             .set("trim", trim),
     )
+}
+
+
+/// A surface from sampleSurface's input object: poles as rows of [x, y, z] poles, weights (null or rows of numbers),
+/// the knots and degrees (dgnSurfaces.ts BsplineSurface, the trims left out).
+fn surface_of_object(input: &Value) -> surfaces::Surface {
+    let poles: Vec<Vec<[f64; 3]>> = input
+        .get("poles")
+        .as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .map(|row| {
+            row.as_arr()
+                .unwrap_or(&[])
+                .iter()
+                .map(|p| {
+                    let n = p.nums().unwrap_or_default();
+                    [n.first().copied().unwrap_or(f64::NAN), n.get(1).copied().unwrap_or(f64::NAN), n.get(2).copied().unwrap_or(f64::NAN)]
+                })
+                .collect()
+        })
+        .collect();
+    let weights = match input.get("weights") {
+        Value::Null | Value::Undefined => None,
+        w => Some(w.as_arr().unwrap_or(&[]).iter().map(|row| row.nums().unwrap_or_default()).collect()),
+    };
+    let nums = |k: &str| input.get(k).nums().unwrap_or_default();
+    surfaces::Surface {
+        poles,
+        weights,
+        knots_u: nums("knotsU"),
+        knots_v: nums("knotsV"),
+        degree_u: input.get("degreeU").as_f64().unwrap_or(0.0) as usize,
+        degree_v: input.get("degreeV").as_f64().unwrap_or(0.0) as usize,
+        trim: None,
+    }
 }
 
 /// The module's operations, for @rodeo.build/format's wasm.ts. Operations 0 and 1 (parseDgn, inspectDgn) are not
@@ -184,6 +221,26 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                     ),
                 },
             })
+        }
+        62 => {
+            let grid = surfaces::sample_surface(&surface_of_object(&input), input.get("steps").as_f64().unwrap_or(1.0) as usize);
+            Ok(Value::Arr(grid.iter().map(|row| Value::Arr(row.iter().map(|p| Value::Nums(p.to_vec())).collect())).collect()))
+        }
+        60 | 61 => {
+            let b = input.at(0).as_bytes().unwrap_or(&[]);
+            let elements = named::elements_of(&input.at(1).nums().unwrap_or_default());
+            let (list, damaged) = if op == 60 {
+                let f = input.at(2).nums().unwrap_or_default();
+                let frame = tcb::ViewFrame {
+                    dimension: f.first().copied().unwrap_or(f64::NAN) as u32,
+                    uor_per_master: f.get(1).copied().unwrap_or(f64::NAN),
+                    origin: [f.get(2).copied().unwrap_or(f64::NAN), f.get(3).copied().unwrap_or(f64::NAN), f.get(4).copied().unwrap_or(f64::NAN)],
+                };
+                named::named_views_of(b, &elements, &frame)
+            } else {
+                named::attachments_of(b, &elements)
+            };
+            Ok(Value::from(Obj::new().set(if op == 60 { "views" } else { "attachments" }, Value::Arr(list)).set("damaged", damaged as f64)))
         }
         40..=44 | 55..=59 => v8::call(op, input),
         50..=54 => v8_helpers::call(op, input),

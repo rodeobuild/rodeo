@@ -13,6 +13,8 @@
 
 import earcut from "earcut";
 import { u16, vax32, type Element, type Pt3 } from "./dgnViews.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** Knots, weights and boundary points are stored over 2^31 - 1 (ISFF: the low bit is 1/(2^31 - 1)). */
 const KNOT_SCALE = 2147483647;
@@ -212,6 +214,12 @@ function fullKnots(stored: readonly number[], poleCount: number, order: number):
  * book's surface point, with the basis functions of dgnCurves.ts).
  */
 export function sampleSurface(s: BsplineSurface, steps: number): number[][][] {
+  const r = wasm.call(62, { poles: s.poles, weights: s.weights, knotsU: s.knotsU, knotsV: s.knotsV, degreeU: s.degreeU, degreeV: s.degreeV, steps });
+  return r === NO_WASM ? sampleSurfaceTs(s, steps) : (r as number[][][]);
+}
+
+/** sampleSurface in the TypeScript (what dgn.wasm's operation 62 gives, to the bit). */
+export function sampleSurfaceTs(s: BsplineSurface, steps: number): number[][][] {
   const { us, vs } = gridParams(s, steps);
   return vs.map((v) => us.map((u) => pointAt(s, u, v)));
 }
