@@ -145,6 +145,7 @@
 //! 1411 and 1412: worksheet.ts (sheetEntriesFilled), worksheetLive.ts (isFormulaCell), see worksheet_gate.rs
 //! 1413 and 1414: worksheetNew.ts (blockTemplate, blankWorksheetTemplate), see worksheet_new.rs
 //! 1415: rodeoFile.ts (isRodeoName), 1416: edit.ts (growBoxFaces), 1417: fonts.ts (withFont), see small_logic.rs
+//! 1420: edit.ts (flatParts), see flat_parts.rs
 //! 1340, 1342, 1343: builtins.ts (symbolLibraryTemplate, worksheetImageTemplate, recordFormatTemplate), see builtins_templates.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
@@ -298,6 +299,7 @@ pub mod pointcloud_mesh;
 pub mod worksheet_gate;
 pub mod worksheet_new;
 pub mod small_logic;
+pub mod flat_parts;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -633,6 +635,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1411 | 1412 => return worksheet_gate::call(op, &input),
         1413 | 1414 => return worksheet_new::call(op, &input),
         1415..=1417 => return small_logic::call(op, &input),
+        1420 => return flat_parts::call(op, &input),
         1405 | 1406 => return builtins_templates::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         _ => return Err(format!("no operation {op}")),

@@ -9369,6 +9369,12 @@ export function growBox3(box: Box3 | null, xyz: ArrayLike<number>): Box3 | null 
  * by each face in turn, with no array a face is made for.
  */
 export function growBoxFaces(box: Box3 | null, part: FlatFaces): Box3 | null {
+  const out = wasm.call(1416, [box, part]);
+  return out === NO_WASM ? growBoxFacesTs(box, part) : (out as Box3 | null);
+}
+
+/** The TypeScript body of growBoxFaces: the fallback (no module, or a hand-off). */
+export function growBoxFacesTs(box: Box3 | null, part: FlatFaces): Box3 | null {
   let b: number[] | null = box ? [...box] : null;
   const xyz = part.xyz;
   const starts = part.starts;
@@ -9393,6 +9399,12 @@ export type PartFaces = FlatFaces & { readonly nested?: readonly (readonly numbe
 
 /** A call's parts, each given as one array a face (addMeshes and its kin take them so), held as meshBlock reads them. */
 export function flatParts(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
+  const out = wasm.call(1420, [parts]);
+  return out === NO_WASM ? flatPartsTs(parts) : (out as PartFaces[]);
+}
+
+/** The TypeScript body of flatParts: the fallback (no module, or a hand-off). */
+export function flatPartsTs(parts: readonly (readonly (readonly number[])[])[]): PartFaces[] {
   return parts.map((p): PartFaces => {
     const flat = flatFaces(p);
     return plainFacesOk(p) ? flat : { xyz: flat.xyz, starts: flat.starts, nested: p };
