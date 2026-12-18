@@ -129,6 +129,18 @@ export function percentile(hist: Uint32Array, share: number, fromTop = false): n
 
 /** Hue 0–360 degrees, saturation and lightness 0–1 of a colour. */
 export function rgbToHsl(r: number, g: number, b: number): [number, number, number] {
+  if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+    const out = wasm.call(901, [r, g, b]);
+    if (out !== NO_WASM) {
+      const v = out as Float64Array;
+      return [v[0], v[1], v[2]];
+    }
+  }
+  return rgbToHslTs(r, g, b);
+}
+
+/** rgbToHsl's TypeScript body. */
+export function rgbToHslTs(r: number, g: number, b: number): [number, number, number] {
   const R = r / 255;
   const G = g / 255;
   const B = b / 255;
@@ -147,6 +159,18 @@ export function rgbToHsl(r: number, g: number, b: number): [number, number, numb
 
 /** A colour (0–255 each) of hue 0–360 degrees, saturation and lightness 0–1. */
 export function hslToRgb(h: number, s: number, l: number): [number, number, number] {
+  if (Number.isFinite(h) && Number.isFinite(s) && Number.isFinite(l)) {
+    const out = wasm.call(902, [h, s, l]);
+    if (out !== NO_WASM) {
+      const v = out as Float64Array;
+      return [v[0], v[1], v[2]];
+    }
+  }
+  return hslToRgbTs(h, s, l);
+}
+
+/** hslToRgb's TypeScript body. */
+export function hslToRgbTs(h: number, s: number, l: number): [number, number, number] {
   if (s === 0) return [l * 255, l * 255, l * 255];
   const q = l < 0.5 ? l * (1 + s) : l + s - l * s;
   const p = 2 * l - q;
@@ -175,6 +199,19 @@ const RANGE_CENTRES = [0, 60, 120, 180, 240, 300];
  * every hue, as Photoshop's soft range edges do.
  */
 export function rangeWeights(hue: number, out: number[]): void {
+  if (Number.isFinite(hue)) {
+    const v = wasm.call(903, [hue]);
+    if (v !== NO_WASM) {
+      const w = v as Float64Array;
+      for (let i = 0; i < 6; i++) out[i] = w[i];
+      return;
+    }
+  }
+  rangeWeightsTs(hue, out);
+}
+
+/** rangeWeights' TypeScript body. */
+export function rangeWeightsTs(hue: number, out: number[]): void {
   for (let i = 0; i < 6; i++) {
     let d = Math.abs(hue - RANGE_CENTRES[i]) % 360;
     if (d > 180) d = 360 - d;
@@ -184,6 +221,15 @@ export function rangeWeights(hue: number, out: number[]): void {
 
 /** How saturated a colour is (HSV, 0–1): how much of the range weights a colour takes. */
 export function chromaOf(r: number, g: number, b: number): number {
+  if (Number.isFinite(r) && Number.isFinite(g) && Number.isFinite(b)) {
+    const out = wasm.call(904, [r, g, b]);
+    if (out !== NO_WASM) return out as number;
+  }
+  return chromaOfTs(r, g, b);
+}
+
+/** chromaOf's TypeScript body. */
+export function chromaOfTs(r: number, g: number, b: number): number {
   const max = Math.max(r, g, b);
   const min = Math.min(r, g, b);
   return max === 0 ? 0 : (max - min) / max;
@@ -191,6 +237,15 @@ export function chromaOf(r: number, g: number, b: number): number {
 
 /** Smooth 0 to 1 between `a` and `b` (Hermite). */
 export function smoothstep(a: number, b: number, x: number): number {
+  if (Number.isFinite(a) && Number.isFinite(b) && Number.isFinite(x)) {
+    const out = wasm.call(905, [a, b, x]);
+    if (out !== NO_WASM) return out as number;
+  }
+  return smoothstepTs(a, b, x);
+}
+
+/** smoothstep's TypeScript body. */
+export function smoothstepTs(a: number, b: number, x: number): number {
   const t = clamp((x - a) / (b - a), 0, 1);
   return t * t * (3 - 2 * t);
 }
@@ -200,6 +255,15 @@ export function smoothstep(a: number, b: number, x: number): number {
  * twice: a close stand-in for a Gaussian blur, in time that doesn't grow with the radius.
  */
 export function boxBlur(a: Float32Array, width: number, height: number, radius: number): Float32Array {
+  if (Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0 && a.length === width * height && Number.isFinite(radius) && Math.abs(radius) <= 1e6) {
+    const out = wasm.call(907, [a, width, height, radius]);
+    if (out !== NO_WASM) return new Float32Array(out as Float32Array);
+  }
+  return boxBlurTs(a, width, height, radius);
+}
+
+/** boxBlur's TypeScript body. */
+export function boxBlurTs(a: Float32Array, width: number, height: number, radius: number): Float32Array {
   const r = Math.max(0, Math.round(radius));
   const out = new Float32Array(a);
   if (r === 0) return out;
@@ -247,6 +311,15 @@ export function allFinite(...v: number[]): boolean {
 
 /** A value noise in 0–1 for pixel `i`, the same each run, for the dithers. */
 export function noiseAt(i: number): number {
+  if (Number.isFinite(i)) {
+    const out = wasm.call(906, [i]);
+    if (out !== NO_WASM) return out as number;
+  }
+  return noiseAtTs(i);
+}
+
+/** noiseAt's TypeScript body. */
+export function noiseAtTs(i: number): number {
   let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b);
   x ^= x >>> 13;
   x = Math.imul(x, 0xc2b2ae35);

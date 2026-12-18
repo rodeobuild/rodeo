@@ -6,6 +6,7 @@
 
 pub mod blend;
 pub mod colour;
+pub mod colour_scalars;
 pub mod flood;
 pub mod image_math;
 pub mod content;
@@ -34,6 +35,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         6 if own == 1 => blend::call(own, input),
         6 => image_math::call(own, input),
         7 => flood::call(own, input),
+        9 => colour_scalars::call(own, input),
         8 => mask::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
