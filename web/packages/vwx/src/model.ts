@@ -765,12 +765,16 @@ const LIGHTS3D_OP = 1128;
 const WORKSHEET_ROWS_OP = 1129;
 /**
  * The filled table entries (worksheet.ts's sheetEntriesFilled) from which worksheetContents is read in the module (op
- * 1132). Dense made-up sheets of 4 columns, fresh Node processes, blocks of 300 calls, TypeScript / module µs: 4 rows
- * 5.2 / 6.4, 8 rows 9.3 / 9.5, 12 rows (65 entries) 14.0 / 12.8, 16 rows 19.8 / 16.3, 24 rows 28.5 / 23.5; the Ladybug
- * sample's sheets: 29 entries 6.2 / 11.4 (left here), 76 cells of 174 slots 20.7 / 16.5, 86 of 195 25.9 / 20.5, 190 of
- * 672 62.9 / 34.7 (2026-12-18).
+ * 1132). Timed 2026-12-18 on opt-held-floor, TypeScript / module µs, warm (two runs each, one process per sheet):
+ * 36 (Ladybug sample's sheet) 4.2 / 4.0 and 3.6 / 3.8 (a tie), 210 14.1 / 8.9 and 24.2 / 15.4, 240 23.6 / 16.6 and
+ * 18.0 / 13.0, 765 74.2 / 34.8 and 63.0 / 30.2, made-up 4 columns of 4 rows (25 entries) 5.2 / 3.8 and 5.1 / 3.7,
+ * 8 rows (45) 10.5 / 5.7 and 11.1 / 6.0, 12 rows (65) 14.5 / 6.9 and 17.7 / 8.4. First call after warmHere, fresh
+ * processes, TypeScript / module µs: 36 508 to 617 / 72 to 201, 210 660 to 975 / 110 to 160, 240 711 to 770 / 129 to
+ * 189, 765 1055 to 1173 / 161 to 243, 25 424 to 520 / 133 to 154, 45 549 to 725 / 84 to 109, 65 620 to 699 / 124 to
+ * 149. Below 20 entries the module's fixed cost per call (about 0.45 µs of crossing) is more than the TypeScript walk
+ * (10 to 15 entries were 1.1 to 1.9 times slower warm in the earlier runs; not re-timed in this table).
  */
-const WORKSHEET_CONTENTS_MIN_ENTRIES = 64;
+const WORKSHEET_CONTENTS_MIN_ENTRIES = 20;
 /** held_reads.rs: the camera records' indexes (1131), for cameras' walk. */
 const CAMERA_RECS_OP = 1131;
 /**

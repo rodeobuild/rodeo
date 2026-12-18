@@ -34,7 +34,7 @@ use rodeo_format::{js, Obj, Value};
 use crate::dview;
 use crate::held_lights;
 use crate::model_doc::{with_doc, Doc};
-use crate::model_index::{rec_in, symbol_drawables, worksheet_of_name};
+use crate::model_index::{rec_in, rec_shallow, symbol_drawables, worksheet_of_name};
 use crate::worksheet::{read_worksheet, read_worksheet_contents, read_worksheet_contents_flat, WORKSHEET};
 use crate::model_layers::{fits, layer_kind_at};
 use crate::model_plan::union_shape_box;
@@ -89,9 +89,9 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         1131 => with_doc(id, camera_recs),
         1129 | 1130 | 1132 => {
             let name = input.at(1).as_f64().ok_or("the worksheet's name index is not a number")?;
-            let units = input.at(2).as_str().unwrap_or("").to_string();
+            let units = input.at(2).as_str().unwrap_or("");
             let at = input.at(3).as_f64().unwrap_or(-1.0);
-            with_doc(id, |doc| worksheet_read(doc, op, name, &units, at))
+            with_doc(id, |doc| worksheet_read(doc, op, name, units, at))
         }
         _ => Err(format!("no operation {op}")),
     }
@@ -126,21 +126,24 @@ fn worksheet_read(doc: &Doc<'_, '_>, op: u32, name: f64, units: &str, at: f64) -
     }) else {
         return Ok(Value::Null);
     };
-    // the reader looks up only the worksheet's own name (worksheet.rs's name_of): a map of that one entry, as the
-    // drawing's name table has it
+    // the reader looks up only the worksheet's own name (worksheet.rs's name_of): the drawing's name for that index, if any
     let key = name as u32;
+    if op == 1132 {
+        // the contents reader reads the record's type, data and name only, so its children are not copied
+        let rec = rec_shallow(t, sheet);
+        let sheet_name = doc.name_of.get(&key).map_or("", String::as_str);
+        return read_worksheet_contents_flat(&rec, key, sheet_name, units);
+    }
     let names = Value::Map(match doc.name_of.get(&key) {
         Some(n) => vec![(Value::Num(name), Value::Str(n.clone()))],
         None => Vec::new(),
     });
     let names = &names;
-    let rec = rec_in(t, sheet);
     if op == 1130 {
+        let rec = rec_shallow(t, sheet);
         return Ok(read_worksheet_contents(&rec, names, units)?.unwrap_or(Value::Null));
     }
-    if op == 1132 {
-        return read_worksheet_contents_flat(&rec, names, units);
-    }
+    let rec = rec_in(t, sheet);
     let Some(grid) = read_worksheet(&rec, names, units)? else {
         return Ok(Value::Null);
     };

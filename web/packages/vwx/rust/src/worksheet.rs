@@ -341,6 +341,74 @@ pub fn format_number_in(v: f64, format: u32, accuracy: u32, k: UnitsKind) -> Str
     }
 }
 
+/// format_number_in written onto `out`: the same text, with no String of its own for the formats a sheet's numbers mostly
+/// use (the whole number, the fixed decimals, the plain number) and for the rest through format_number_in.
+pub fn push_number_in(out: &mut String, v: f64, format: u32, accuracy: u32, k: UnitsKind) {
+    let places = accuracy.min(10);
+    match format {
+        1 => push_whole_or_num(out, js::round(v)),
+        2 => js::push_fixed(out, v, places),
+        5 if !k.imperial => plain_into(out, v, places),
+        6 => {
+            plain_into(out, v, places);
+            out.push('°');
+        }
+        11 => {
+            plain_into(out, v, places);
+            out.push_str(if k.imperial { " sq ft" } else { " m²" });
+        }
+        12 => {
+            plain_into(out, v, places);
+            out.push_str(if k.imperial { " cu ft" } else { " m³" });
+        }
+        0 | 7..=10 | 13..=u32::MAX => plain_into(out, v, 3),
+        _ => out.push_str(&format_number_in(v, format, accuracy, k)),
+    }
+}
+
+/// plain(v, places) onto `out`: String(Number(v.toFixed(places))). A whole number (below 1e15) is its digits, as the
+/// fixed text reads back to it; any other value takes the fixed text, read back in the same buffer.
+fn plain_into(out: &mut String, v: f64, places: u32) {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        return push_integer(out, v as i64);
+    }
+    let start = out.len();
+    js::push_fixed(out, v, places);
+    let n = js::to_number(&out[start..]);
+    out.truncate(start);
+    js::push_num(out, n);
+}
+
+/// js::push_num, with a whole number below 1e15 written as its digits here (no float formatting).
+fn push_whole_or_num(out: &mut String, v: f64) {
+    if v.fract() == 0.0 && v.abs() < 1e15 {
+        push_integer(out, v as i64);
+    } else {
+        js::push_num(out, v);
+    }
+}
+
+/// The decimal digits of a whole number (-0 is "0", as the number is).
+fn push_integer(out: &mut String, n: i64) {
+    let mut digits = [0u8; 20];
+    let mut at = digits.len();
+    let mut m = n.unsigned_abs();
+    loop {
+        at -= 1;
+        digits[at] = b'0' + (m % 10) as u8;
+        m /= 10;
+        if m == 0 {
+            break;
+        }
+    }
+    if n < 0 {
+        out.push('-');
+    }
+    for &d in &digits[at..] {
+        out.push(d as char);
+    }
+}
+
 /// `formatNumber` with the format and accuracy as the cell's bytes give them.
 fn number_text(v: f64, f: &Format, units: &str) -> String {
     format_number(v, f.number as u32, f.accuracy as u32, units)
@@ -638,6 +706,7 @@ pub fn read_worksheet_contents(rec: &RecIn, names: &Value, units: &str) -> Resul
     let Some(sheet) = contents_walk(rec, units, |row, col, kind, shown, value| {
         let display = match shown {
             Shown::Utf16(b) => decode_text(b),
+            Shown::Num { v, format, accuracy, k } => format_number_in(v, format, accuracy, k),
             Shown::Text(t) => t,
         };
         cells.push(
@@ -671,13 +740,16 @@ pub fn read_worksheet_contents(rec: &RecIn, names: &Value, units: &str) -> Resul
 /// 2 formula), 1 when it has a value, its value (else 0) and its display's length], every length in UTF-16 units, and
 /// the text the name and then every cell's display joined; null when it is not a readable worksheet. A text cell is
 /// decoded straight into the joined text (no String a cell: their allocations were most of the module's time).
-pub fn read_worksheet_contents_flat(rec: &RecIn, names: &Value, units: &str) -> Result<Value, String> {
-    let mut text = match name_of(names, rec.name_index()?) {
-        Value::Str(n) => n,
-        _ => String::new(),
-    };
-    let name_len = js::utf16_len(&text);
-    let mut cells: Vec<f64> = Vec::new();
+pub fn read_worksheet_contents_flat(rec: &RecIn, key: u32, name: &str, units: &str) -> Result<Value, String> {
+    // name_of(names, rec.name_index()) for the name table that holds `key`'s name alone: `name` (empty when it has
+    // none) when the record is that name's, else empty
+    let name = if rec.name_index()? == key as u64 { name } else { "" };
+    let name_len = js::utf16_len(name);
+    // sized from the grid's slots (a cell at most each), so the cells and the joined text grow once
+    let slots = grid_at(rec.data, SHEET_COUNTS, SHEET_TABLE).map_or(0, |g| (g.cols * g.rows) as usize);
+    let mut text = String::with_capacity(name.len() + 16 * slots);
+    text.push_str(name);
+    let mut cells: Vec<f64> = Vec::with_capacity(6 * slots);
     let mut count = 0usize;
     let Some(sheet) = contents_walk(rec, units, |row, col, kind, shown, value| {
         let len = match shown {
@@ -686,6 +758,11 @@ pub fn read_worksheet_contents_flat(rec: &RecIn, names: &Value, units: &str) -> 
                 // the text's length in units is its bytes' half
                 text.extend(char::decode_utf16(b.chunks_exact(2).map(|u| u16::from_le_bytes([u[0], u[1]]))).map(|c| c.unwrap_or('\u{fffd}')));
                 b.len() / 2
+            }
+            Shown::Num { v, format, accuracy, k } => {
+                let start = text.len();
+                push_number_in(&mut text, v, format, accuracy, k);
+                js::utf16_len(&text[start..])
             }
             Shown::Text(t) => {
                 text.push_str(&t);
@@ -712,6 +789,8 @@ const KIND_NAMES: [&str; 3] = ["text", "number", "formula"];
 /// What a cell shows, as contents_walk finds it: a text cell's UTF-16 (never empty), or a number's text.
 enum Shown<'d> {
     Utf16(&'d [u8]),
+    /// a number, shown as format_number_in gives it (its consumer formats it: onto its own text, or into a String)
+    Num { v: f64, format: u32, accuracy: u32, k: UnitsKind },
     Text(String),
 }
 
@@ -734,7 +813,7 @@ fn contents_walk<'d>(rec: &RecIn<'d>, units: &str, mut cell: impl FnMut(u64, u64
         Some(g) => g,
         None => return Ok(None),
     };
-    let mut database = Vec::new();
+    let mut database = Vec::with_capacity(g.rows as usize);
     // (the units read once, not for every number: a lowercase copy and three searches a cell)
     let kind_of_units = UnitsKind::of(units);
     for r in 0..g.rows {
@@ -763,7 +842,7 @@ fn contents_walk<'d>(rec: &RecIn<'d>, units: &str, mut cell: impl FnMut(u64, u64
                 (f.number, f.accuracy)
             };
             let (shown, numeric) = match value {
-                Raw::Num(v) => (Shown::Text(format_number_in(v, number as u32, accuracy as u32, kind_of_units)), Some(v)),
+                Raw::Num(v) => (Shown::Num { v, format: number as u32, accuracy: accuracy as u32, k: kind_of_units }, Some(v)),
                 Raw::Utf16(b) => (Shown::Utf16(b), None),
                 Raw::Empty => {
                     // an empty text: a text cell is left out, a number or formula cell shows ""
