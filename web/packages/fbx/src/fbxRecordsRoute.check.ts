@@ -40,18 +40,29 @@ const fail = (what: string): void => {
   failures++;
   console.log(`FAIL ${what}`);
 };
-const warm = (f: () => unknown): number => {
-  let best = Infinity;
-  for (let round = 0; round < 3; round++) {
+/**
+ * Two calls' times warm, measured in turn: batches of 20 ms of each, alternating, five a side, and each side's best
+ * kept. Measured one side after the other (three batches each), a spell of load on another process during one side's
+ * 60 ms decided a file the module wins by 10 to 15% (a 5.5 KB ASCII sample: 0.044 against 0.051 ms interleaved in
+ * process, yet 0.071 against 0.063 in one run of three).
+ */
+const warmPair = (a: () => unknown, b: () => unknown): [number, number] => {
+  let bestA = Infinity;
+  let bestB = Infinity;
+  const batch = (f: () => unknown): number => {
     let calls = 0;
     const s = performance.now();
     do {
       f();
       calls++;
     } while (performance.now() - s < 20);
-    best = Math.min(best, (performance.now() - s) / calls);
+    return (performance.now() - s) / calls;
+  };
+  for (let round = 0; round < 5; round++) {
+    bestA = Math.min(bestA, batch(a));
+    bestB = Math.min(bestB, batch(b));
   }
-  return best;
+  return [bestA, bestB];
 };
 
 // ---- the child: one first call, in a fresh process ---------------------------------------------------------------
@@ -186,9 +197,9 @@ for (const [input, make] of inputs) {
   const reused = routed ? freshFirst("reused", file).ms : NaN;
   // the module's own time warm (with the records made), whether routed or not: what the gate weighs
   await wasm.use(MODULE);
-  const mod = warm(() => recordsOfFlat(wasm.strict(2, [bytes]) as FlatRecords, bytes));
+  // (read.ts reads without the module, so both are timed in turn with it in use)
+  const [mod, ts] = warmPair(() => recordsOfFlat(wasm.strict(2, [bytes]) as FlatRecords, bytes), () => fbxRecordsTs(bytes));
   await wasm.use(null);
-  const ts = warm(() => fbxRecordsTs(bytes));
   rows.push({ input, kb: bytes.length / 1024, tsFirst, ts, unwarmedFirst: unwarmed.ms, reusedFirst: reused, mod, routed, warmRouted: moduleReadsRecords(bytes, true) });
 }
 rmSync(SCRATCH, { recursive: true, force: true });
