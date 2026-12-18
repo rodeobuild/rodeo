@@ -752,6 +752,16 @@ pub(crate) fn whole_from_file(mut input: Value) -> Result<Value, String> {
     walls_from_gathered(&input, gathered, 9, true, true, None)
 }
 
+/// The packed library and its read, before the scans of walls_from_gathered (operation 464 without pictures): the content class is
+/// released once the packed library has its copies (`owned`), and the read records the scans' link facts (Objects::note_decoded).
+fn read_library_early(gathered: &mut Gathered) -> Result<(crate::libparts::PackedLibrary, Value, crate::libparts_read::PartTable), String> {
+    let packed = crate::libparts::packed_library(&Objects::from_gathered(gathered));
+    gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_CONTENT));
+    let objects = Objects::from_gathered(gathered);
+    let (lib_parts, table) = read_lib_parts_with(&objects, &packed.links)?;
+    Ok((packed, lib_parts, table))
+}
+
 /// What operation 464 makes from the gathered classes before it releases the content class, for operation 465: the packed library
 /// (its links and owned files) and the classifications, which read every gathered object (so they are read before the release).
 pub(crate) struct Pending {
@@ -794,6 +804,8 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         Some(p) => (Some(p.packed), Some(p.classifications)),
         None => (None, None),
     };
+    // the link facts are recorded only when a classification scan reads them after the library read (not a picture run's second half)
+    gathered.record_facts = pre_classifications.is_none();
     if stop == 1 {
         return Ok(Value::Num(gathered.classes.iter().map(|(_, list)| list.len() as f64).sum()));
     }
@@ -850,10 +862,21 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         }
         (given, _) => given.clone(),
     };
+    // the library read comes before the scans (each stored object decoded once): its decode of each parameter list records the link
+    // facts the classification scan reads (Objects::note_decoded), so that scan decodes only the stored objects no list read. A picture
+    // run (`packed`) read its library before it waited, and reads it after the stages, as before.
+    drop(objects);
+    let early_lib = match &packed {
+        Some(_) => None,
+        None => Some(read_library_early(&mut gathered)?),
+    };
+    let objects = Objects::from_gathered(&gathered);
     let classifications = match pre_classifications {
         Some(c) => c,
         None => read_classifications_value(&objects)?,
     };
+    // the facts are read: the scan's record is released (the stages after hold the gathered classes on)
+    objects.release_facts();
     let properties = read_properties_value(&objects)?;
     // the attribute classes have no reader after the attributes, classifications (which scan every object's links) and properties
     // are read: their payload is released now, and the objects are gathered again for the stages after
@@ -902,17 +925,14 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     let structure = read_structure(&objects)?;
     // the packed library: read here, unless the picture call read it (then the content class is already released). The content
     // class is not read again: its library copies (`owned`) and the links the library read takes are all the later stages have
-    let (packed, objects) = match packed {
-        Some(p) => (p, objects),
+    let (packed, lib_parts, table) = match early_lib {
+        Some(read) => read,
         None => {
-            let p = crate::libparts::packed_library(&objects);
-            drop(objects);
-            gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_CONTENT));
-            let objects = Objects::from_gathered(&gathered);
-            (p, objects)
+            let p = packed.expect("a picture run keeps its packed library");
+            let (lib_parts, table) = read_lib_parts_with(&objects, &p.links)?;
+            (p, lib_parts, table)
         }
     };
-    let (lib_parts, table) = read_lib_parts_with(&objects, &packed.links)?;
     // the embedded library's items are read by the library read alone (read_lib_parts_with and read_library_files): released here
     drop(objects);
     gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_EMBEDDED));

@@ -349,7 +349,11 @@ impl<'r, 'a> Reader<'r, 'a> {
         let found = self.param_objs.iter().find_map(|(cls, m)| m.get(&g).map(|o| (*cls, *o)));
         let got = match found {
             // a list of a whole-model gather is kept packed (objects.rs LAZY_PARAM_CLASSES): its payload is decoded here, for this read only
-            Some((cls, o)) => match self.objects.payload(cls, o) {
+            Some((cls, o)) => match self.objects.payload(cls, o).map(|p| {
+                // the decode records the classification scan's link facts for this stored object (Objects::note_decoded)
+                self.objects.note_decoded(cls, o, &p);
+                p
+            }) {
                 Ok(p) => match read_gdl_params(&p, &mut self.names) {
                     Ok(v) => Some(Rc::new(v)),
                     Err(_) => {
