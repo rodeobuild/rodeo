@@ -71,6 +71,11 @@ impl Hasher for Fnv {
     }
 }
 
+/// From this many bytes a binary file's short texts are sent once each (Texts::id); a smaller one's are sent as they
+/// come (an ASCII file's are looked up at any size).
+/// A made-up 2 x 2 grid (1.3 KB) and 5 x 5 (4.3 KB): op 2 2.26 / 3.48 us with the table; see RUST-COVERAGE.md.
+const DEDUP_BYTES: usize = 16 * 1024;
+
 /// Added to a span in the answer's own text (one in the file's text is below it: no text is 2 GB).
 const IN_TEXT: u32 = 1 << 31;
 
@@ -80,6 +85,8 @@ const LONG: usize = 64;
 /// The distinct texts, each numbered by when it was first sent.
 struct Texts<'s> {
     at: HashMap<&'s str, u32, BuildHasherDefault<Fnv>>,
+    /// whether texts are looked up so each is sent once (a file of DEDUP_BYTES or more), else sent as they come
+    dedup: bool,
     /// the texts sent in the answer's own text (those that are not a part of `file`), end to end
     text: String,
     /// each text's start and end, in UTF-16 units: in `file`'s text, or in `text` plus IN_TEXT
@@ -101,8 +108,12 @@ impl<'s> Texts<'s> {
     fn new(bytes: usize, file: &'s str) -> Texts<'s> {
         let cap = (bytes / 16).clamp(16, 512);
         let file_ascii = file.is_ascii();
+        // an ASCII file's texts are parts of its text, sent as where they are: its table still saves the slices that
+        // make each repeat a string of its own, so it keeps one whatever its size
+        let dedup = !file.is_empty() || bytes >= DEDUP_BYTES;
         Texts {
-            at: HashMap::with_capacity_and_hasher(cap, BuildHasherDefault::default()),
+            at: if dedup { HashMap::with_capacity_and_hasher(cap, BuildHasherDefault::default()) } else { HashMap::default() },
+            dedup,
             text: String::new(),
             spans: Vec::with_capacity(2 * cap),
             units: 0,
@@ -152,8 +163,9 @@ impl<'s> Texts<'s> {
     }
 
     fn id(&mut self, s: &'s str) -> u32 {
-        // a long text (an embedded document, a path) is sent each time it comes: hashing it costs more than sending it
-        if s.len() > LONG {
+        // a long text (an embedded document, a path) is sent each time it comes: hashing it costs more than sending it;
+        // and so is every text of a small file, whose table costs more to make and fill than its repeats cost to send
+        if s.len() > LONG || !self.dedup {
             return self.send(s);
         }
         if let Some(&i) = self.at.get(s) {
