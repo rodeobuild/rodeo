@@ -3,9 +3,15 @@
 // sees or types is converted here, at the edge: formatLength and parseLength map millimetres to
 // text and back. unitLabel and millimetresPerUnit give the short label and the size of one unit.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { keyOf, millimetresPerUnit } from "./unitSize.ts";
+import { wasm } from "./wasm.ts";
 
 export { millimetresPerUnit } from "./unitSize.ts";
+
+// The text and parsing below have a Rust port (../rust/src/units_text.rs, ops 1200 to 1206). Each export runs there once a
+// program hands the module to wasm.ts, and its ...Ts body (the TypeScript) until then, or when the module hands a value
+// over. The values are the same to the bit. The ...Ts bodies call each other, so they never go through the module.
 
 const SHORT_UNITS: Readonly<Record<string, string>> = {
   millimeters: "mm",
@@ -21,6 +27,11 @@ const SHORT_UNITS: Readonly<Record<string, string>> = {
 
 /** Short label for the document's units ("Millimeters" reads as "mm"); "mm" when the document names none. */
 export function unitLabel(units: string | undefined): string {
+  const out = wasm.call(1200, [units]);
+  return out === NO_WASM ? unitLabelTs(units) : (out as string);
+}
+
+export function unitLabelTs(units: string | undefined): string {
   if (!units) return "mm";
   return SHORT_UNITS[keyOf(units)] ?? units;
 }
@@ -98,6 +109,11 @@ function architectural(mm: number, withFeet: boolean): string {
  * no unit label; lengthSuffix gives the one to show beside it.
  */
 export function formatLengthValue(mm: number, units?: string): string {
+  const out = wasm.call(1201, [mm, units]);
+  return out === NO_WASM ? formatLengthValueTs(mm, units) : (out as string);
+}
+
+export function formatLengthValueTs(mm: number, units?: string): string {
   const key = keyOf(units);
   if (isArchitectural(key)) return architectural(mm, key !== "inches");
   const v = mm / millimetresPerUnit(units);
@@ -110,18 +126,33 @@ export function formatLengthValue(mm: number, units?: string): string {
  * inches, whose marks (' and ") are the unit.
  */
 export function lengthSuffix(units?: string): string {
-  return isArchitectural(keyOf(units)) ? "" : unitLabel(units);
+  const out = wasm.call(1202, [units]);
+  return out === NO_WASM ? lengthSuffixTs(units) : (out as string);
+}
+
+export function lengthSuffixTs(units?: string): string {
+  return isArchitectural(keyOf(units)) ? "" : unitLabelTs(units);
 }
 
 /** A length in the document's units with its unit: "1250 mm", "12'-0\"", "1.250 m". */
 export function formatLength(mm: number, units?: string): string {
-  const text = formatLengthValue(mm, units);
-  const suffix = lengthSuffix(units);
+  const out = wasm.call(1203, [mm, units]);
+  return out === NO_WASM ? formatLengthTs(mm, units) : (out as string);
+}
+
+export function formatLengthTs(mm: number, units?: string): string {
+  const text = formatLengthValueTs(mm, units);
+  const suffix = lengthSuffixTs(units);
   return suffix ? `${text} ${suffix}` : text;
 }
 
 /** Square metres for metric documents, square feet for feet and inches, square yards or miles for those units. */
 export function formatArea(mm2: number, units?: string): string {
+  const out = wasm.call(1204, [mm2, units]);
+  return out === NO_WASM ? formatAreaTs(mm2, units) : (out as string);
+}
+
+export function formatAreaTs(mm2: number, units?: string): string {
   const key = keyOf(units);
   if (isArchitectural(key)) return `${areaNumber(mm2 / (MM_PER_FOOT * MM_PER_FOOT), 2)} sq ft`;
   if (key === "yards") return `${areaNumber(mm2 / (914.4 * 914.4), 2)} sq yd`;
@@ -133,6 +164,11 @@ export function formatArea(mm2: number, units?: string): string {
 }
 
 export function formatVolume(mm3: number, units?: string): string {
+  const out = wasm.call(1205, [mm3, units]);
+  return out === NO_WASM ? formatVolumeTs(mm3, units) : (out as string);
+}
+
+export function formatVolumeTs(mm3: number, units?: string): string {
   const key = keyOf(units);
   if (isArchitectural(key) || key === "yards" || key === "miles") return `${areaNumber(mm3 / (914.4 * 914.4 * 914.4), 2)} cu yd`;
   return `${areaNumber(mm3 / 1e9, 3)} m³`;
@@ -230,6 +266,11 @@ function magnitudeMm(s: string, units: string | undefined): number | null {
  * 2in, 2ft, 1 1/2yd). A comma counts as a decimal point.
  */
 export function parseLength(text: string, units?: string): number | null {
+  const out = wasm.call(1206, [text, units]);
+  return out === NO_WASM ? parseLengthTs(text, units) : (out as number | null);
+}
+
+export function parseLengthTs(text: string, units?: string): number | null {
   let s = text
     .trim()
     .replace(/[’‘′]/g, "'")
