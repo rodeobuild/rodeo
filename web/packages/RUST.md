@@ -401,6 +401,23 @@ addresses run to 4 GB, but a module that size has little room for its next call 
 short of that, so starting afresh (and letting the caller reopen) beats a trap later. A trap renews at once either
 way, and a renewal that would replace an instance which started to hold something in the gap before the swap is
 not made. Callers already fall back on a lost handle (`the file was closed`, handed to the TypeScript).
+Before the swap the fresh instance's pages are touched, up to 16 MB (`touchPages`: each page's first byte written with
+what it holds), so the first call after a renewal does not take their page faults: 2026-12-18, made-up DXF 5,000 lines
+after a real renewal, median 8.89 / 9.60 / 10.00 ms touched against 9.33 / 10.66 / 10.91 untouched in three
+alternating pairs (the touch itself, 0.8 ms, falls in the idle time the renewal runs in). It is not done in
+`warmHere` or `use`: every warmed module would keep its starting 8 MB resident for about 0.3 ms of one call.
+
+**Shape compiles stay at the first object (2026-12-18).** The decoder compiles a shape's constructor at its first
+object (`COMPILE_AFTER = 1`), which for a small answer of shapes met once (a DXF file's dictionaries, keyed by its own
+names) is most of its warmed first call. Compiling later was measured and is worse: from the third object over all
+decodes, dxfReadRoute at ROUTE_FIRSTS=9 had warmed first calls 1.9% slower and warm 2.7% (geometric mean of 117
+files, two runs a side alternating) and failed small files (made-up 1 line, lwpolyline_smooth) that pass at 1; from
+the second, with warm-ups still at the first, 11% and 10% slower. The objects a shape makes key by key before its
+compile and the literal ones after it have different maps, so the readers of those objects turn polymorphic, which
+costs more warm than the compiles saved. A template object cloned (`{...t}`, then its values set) keeps one map
+without a compile and costs 40% less for a new shape, but 6 to 9 times as much per object warm. What could still
+work: the encoder sending each shape's object count in tag 18's header (value.rs), the decoder compiling at the first
+object unless the count is 1 and the shape has no constructor yet, so that a shape is made one way per answer.
 
 **Allocator trap (9l2).** format's `doubling` (wasm.rs) doubles the memory at each grow while the doubled reserve fits;
 past 2 GB it cannot, so `double` now takes the memory up to the 4 GB maximum (less 16 pages) in one grow. Before that,
