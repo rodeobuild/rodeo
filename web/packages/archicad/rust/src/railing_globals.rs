@@ -294,7 +294,7 @@ fn profile_of(round: bool, w: f64, h: f64) -> Vec<(f64, f64)> {
 
 /// A numeric parameter by its exact name: the first parameter of that name, its number when it is finite.
 pub fn num(part: &Placed, name: &str) -> Option<f64> {
-    part.params.iter().find(|(n, _)| n.as_str() == name).and_then(|(_, v)| *v)
+    part.params.iter().find(|(n, _)| &**n == name).and_then(|(_, v)| *v)
 }
 
 pub fn owner_kind(part: &Placed) -> Option<&str> {
@@ -467,7 +467,7 @@ pub fn stale_rail_profile(part: &Placed) -> bool {
     if owner_kind(part) != Some("rail") {
         return false;
     }
-    part.params.iter().find(|(n, _)| n.as_str() == "ac_railProfileID").and_then(|(_, v)| *v).is_some_and(|v| v <= 1.0)
+    part.params.iter().find(|(n, _)| &**n == "ac_railProfileID").and_then(|(_, v)| *v).is_some_and(|v| v <= 1.0)
 }
 
 // ---- globals ---------------------------------------------------------------------------------------------------------

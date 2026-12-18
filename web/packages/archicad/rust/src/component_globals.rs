@@ -75,8 +75,43 @@ pub struct Placed {
     pub lib_file: Option<String>,
     /// libPart?.subtype?.toUpperCase()
     pub lib_subtype: Option<String>,
-    /// the part's parameters in order, by name, each as its number when it is a finite number (stairParts.ts's numOf)
-    pub params: Vec<(String, Option<f64>)>,
+    /// the part's parameters in order, by name, each as its number when it is a finite number (stairParts.ts's numOf).
+    /// The names are shared: the same parameter names repeat across the objects of one library part (ParamNames).
+    pub params: Vec<(Rc<str>, Option<f64>)>,
+}
+
+/// The parameter names of a placed list, each name kept once and shared by every part that has it. The parts of one library
+/// part list their parameters in the same order, so the name at each position is usually the one the last part had there
+/// (checked by its text, then looked up by text).
+#[derive(Default)]
+pub struct ParamNames {
+    by_text: HashMap<String, Rc<str>>,
+    last: Vec<Rc<str>>,
+}
+
+impl ParamNames {
+    /// The shared name for the parameter at position `i` of its part, whose text is `raw`.
+    fn name_at(&mut self, i: usize, raw: &str) -> Rc<str> {
+        if let Some(r) = self.last.get(i) {
+            if &**r == raw {
+                return r.clone();
+            }
+        }
+        let shared = match self.by_text.get(raw) {
+            Some(r) => r.clone(),
+            None => {
+                let r: Rc<str> = Rc::from(raw);
+                self.by_text.insert(raw.to_string(), r.clone());
+                r
+            }
+        };
+        if i < self.last.len() {
+            self.last[i] = shared.clone();
+        } else {
+            self.last.push(shared.clone());
+        }
+        shared
+    }
 }
 
 /// The stair parts of one stair: the placed treads and risers (indices into the read's objects, in the read's order).
@@ -826,6 +861,11 @@ fn rec_of(v: &Value) -> Rec {
 /// A placed part as the probe sends it: {owner: [kind, guid] or null, pos: [x, y, z], angle, and for the stair
 /// parts' bodies lib: {fileName, subtype} or null, params: [[name, number or null], ...]}.
 pub fn placed_of_value(v: &Value) -> Placed {
+    placed_of_value_with(v, &mut ParamNames::default())
+}
+
+/// placed_of_value, sharing the parameter names with the list being made (names).
+fn placed_of_value_with(v: &Value, names: &mut ParamNames) -> Placed {
     let owner = match v.get("owner") {
         Value::Arr(o) => Some((o[0].as_str().unwrap_or("").to_string(), o[1].as_str().unwrap_or("").to_string())),
         _ => None,
@@ -839,7 +879,8 @@ pub fn placed_of_value(v: &Value) -> Placed {
         .as_arr()
         .unwrap_or(&[])
         .iter()
-        .map(|p| (p.at(0).as_str().unwrap_or("").to_string(), p.at(1).as_f64().filter(|x| x.is_finite())))
+        .enumerate()
+        .map(|(i, p)| (names.name_at(i, p.at(0).as_str().unwrap_or("")), p.at(1).as_f64().filter(|x| x.is_finite())))
         .collect();
     Placed { owner, pos: pos_of(v.get("pos")), angle: num_of(v.get("angle")), lib_file, lib_subtype, params }
 }
@@ -862,13 +903,13 @@ pub fn placed_of_part(o: &Value, table: &PartTable) -> Placed {
     };
     let pos = o.get("position");
     let params = match table.param_list(o) {
-        Some(list) => (0..list.len()).map(|i| (list.name(i).to_string(), list.num(i).filter(|x| x.is_finite()))).collect(),
+        Some(list) => (0..list.len()).map(|i| (Rc::from(list.name(i)), list.num(i).filter(|x| x.is_finite()))).collect(),
         None => table
             .params(o)
             .as_arr()
             .unwrap_or(&[])
             .iter()
-            .map(|p| (p.get("name").as_str().unwrap_or("").to_string(), match p.get("value") {
+            .map(|p| (Rc::from(p.get("name").as_str().unwrap_or("")), match p.get("value") {
                 Value::Num(x) if x.is_finite() => Some(*x),
                 _ => None,
             }))
@@ -892,7 +933,22 @@ pub fn read_of(read_v: &Value) -> Read {
 /// The read's placed objects, converted once: a stage that reads the stair and the railing reads hands the same list to both
 /// (read_with_objects) rather than converting the objects twice.
 pub fn placed_list_of(read_v: &Value) -> Rc<[Placed]> {
-    read_v.get("objects").as_arr().unwrap_or(&[]).iter().map(placed_of_value).collect()
+    let mut names = ParamNames::default();
+    read_v.get("objects").as_arr().unwrap_or(&[]).iter().map(|v| placed_of_value_with(v, &mut names)).collect()
+}
+
+/// placed_list_of for a read the caller gives up: the read's "objects" are taken out of it (left undefined) and each object is
+/// made into its Placed as it is taken, so its Value is freed then rather than after the whole list is made.
+pub fn placed_list_take(read_v: &mut Value) -> Rc<[Placed]> {
+    let objects = match read_v {
+        Value::Obj(kv) => kv.iter_mut().find(|(k, _)| k.as_str() == "objects").map(|(_, v)| v.take()),
+        _ => None,
+    };
+    let mut names = ParamNames::default();
+    match objects {
+        Some(Value::Arr(list)) => list.into_iter().map(|v| placed_of_value_with(&v, &mut names)).collect(),
+        _ => Rc::from(Vec::new()),
+    }
 }
 
 /// read_of with the objects given (placed_list_of(read_v)).
