@@ -4,6 +4,8 @@
 
 import type { DxfVersion } from "./write.ts";
 import type { Pt } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** The $ACADVER marker each version writes. R12 is handled by dxf.ts and keeps AC1009. */
 export const MARKERS: Readonly<Record<Exclude<DxfVersion, "r12">, string>> = {
@@ -33,7 +35,14 @@ export function encodeChar(ch: string, version: DxfVersion): string {
 }
 
 /** The longest prefix of s whose stored form is at most max characters long, never cut inside an escape. */
+/** The longest prefix of s within max characters, as the version stores it (dxf.wasm's operation 159). */
 export function encodedPrefix(s: string, version: DxfVersion, max: number): string {
+  const got = wasm.call(159, [s, version, max]);
+  return got === NO_WASM ? encodedPrefixTs(s, version, max) : (got as string);
+}
+
+/** encodedPrefix in TypeScript (the module's operation 159 is the same steps, rust/src/layout.rs). */
+export function encodedPrefixTs(s: string, version: DxfVersion, max: number): string {
   let out = "";
   for (const ch of s) {
     const piece = encodeChar(ch, version);
@@ -58,7 +67,20 @@ const FORBIDDEN_NAME = /[<>/\\":;?*|=`\u0000-\u001f\u007f]/g;
  * A symbol-table name for raw: forbidden characters become underscores, it is capped at 255 characters
  * as the version stores it, and it is unique (case-insensitively) among the names in taken.
  */
+/**
+ * A symbol-table name for raw, unique among taken (dxf.wasm's operation 160, which gets the taken names as a list); the
+ * name is added to taken as modernNameTs adds it.
+ */
 export function modernName(raw: string, taken: Set<string>, version: DxfVersion): string {
+  const got = wasm.call(160, [raw, [...taken], version]);
+  if (got === NO_WASM) return modernNameTs(raw, taken, version);
+  const name = got as string;
+  taken.add(name.toLowerCase());
+  return name;
+}
+
+/** modernName in TypeScript (the module's operation 160 is the same steps, rust/src/layout.rs). */
+export function modernNameTs(raw: string, taken: Set<string>, version: DxfVersion): string {
   const clean = raw.replace(FORBIDDEN_NAME, "_") || "LAYER";
   let name = encodedPrefix(clean, version, MAX_STRING);
   for (let n = 2; taken.has(name.toLowerCase()); n++) {
