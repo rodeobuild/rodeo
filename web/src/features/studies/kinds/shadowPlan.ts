@@ -11,7 +11,7 @@ import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item
 import { registerStudy } from "../engine.ts";
 import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
 import { clock, dateLabel, deg, finish, instant, legend, northMark, placeLabel, zoneLabel, type LegendRow } from "../kit.ts";
-import { fillTriangle, gridOver, traceRegions, withoutHoles, type Grid } from "../raster.ts";
+import { fillTriangle, gridOver, traceRegions, withoutHoles, type Grid } from "@rodeo.build/astro/grid";
 
 /** How many times an hour the sun is sampled when hours of sun are counted. */
 const PER_HOUR = 6;
