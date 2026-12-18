@@ -7,6 +7,7 @@ use crate::pln::{
     allocation, allocation_head, allocation_into, allocation_size, expand_group, is_allocation, is_group, is_rof, next_block, qlz_header, qlz_into, window,
     Block, FIRST, SYSTEM_TAG,
 };
+use crate::libparts::{stream_content, StreamedContent};
 use rodeo_format::js;
 use rodeo_format::Value;
 use std::collections::{BTreeMap, BTreeSet};
@@ -244,6 +245,8 @@ pub struct Object<'a> {
 /// The objects by class (class GUID hex as stored → objects), in the order the TypeScript's Map has them.
 pub struct Objects<'a> {
     classes: Vec<(String, Vec<Object<'a>>)>,
+    /// the library files gathered as they were read (stream_content): not objects of any class (see StreamedContent)
+    streamed: &'a [StreamedContent],
 }
 
 impl<'a> Objects<'a> {
@@ -264,13 +267,18 @@ impl<'a> Objects<'a> {
             }
             classes.push((cls, objs));
         }
-        Ok(Objects { classes })
+        Ok(Objects { classes, streamed: &[] })
     }
 
     /// The objects of a gathered file, borrowed from it: the same classes and objects `from_value` reads from its Map.
     pub fn from_gathered(g: &'a Gathered) -> Objects<'a> {
         let classes = g.classes.iter().map(|(cls, list)| (hex_of(cls), list.iter().map(|(guid, s)| Object { guid: *guid, data: g.bytes(*s) }).collect())).collect();
-        Objects { classes }
+        Objects { classes, streamed: &g.streamed }
+    }
+
+    /// The library files gathered as they were read (stream_content), in the file's order among the content objects.
+    pub fn streamed(&self) -> &'a [StreamedContent] {
+        self.streamed
     }
 
     /// The objects of a class, in the file's order (none when the class is absent).
@@ -370,6 +378,10 @@ pub struct Gathered {
     index: BTreeMap<Guid, usize>,
     /// the payloads' bytes, in chunks of about CHUNK bytes: one allocation per chunk, not one per object
     chunks: Vec<Vec<u8>>,
+    /// the library files read as they are gathered, instead of kept as objects (see `stream_content`)
+    pub streamed: Vec<StreamedContent>,
+    /// whether a library content object is read as it is gathered (operation 464's whole file), not kept
+    stream_content: bool,
 }
 
 /// Where an object's payload is: its chunk and the bytes [start, end) of it.
@@ -386,16 +398,20 @@ struct Mark {
     last_len: usize,
     classes: usize,
     lens: Vec<usize>,
+    streamed: usize,
 }
 
 const CHUNK: usize = 1 << 20;
+
+/// The library content class (DatabaseLibraryContainerLibPartContent), whose objects `stream_content` reads as they are gathered.
+const CONTENT_GUID: Guid = g("2cf8aa6f31c18b4fb1d99706144935dd");
 
 /// The largest payload a chunk is sized for (the expansion limit of pln.rs's grow_zeros).
 const MAX_PAYLOAD: usize = 256 << 20;
 
 impl Gathered {
     pub fn new() -> Gathered {
-        Gathered { classes: Vec::new(), index: BTreeMap::new(), chunks: Vec::new() }
+        Gathered { classes: Vec::new(), index: BTreeMap::new(), chunks: Vec::new(), streamed: Vec::new(), stream_content: false }
     }
 
     /// The chunk the next payload of `need` bytes is written into: the last one while it has room for the payload, else a new one
@@ -425,6 +441,7 @@ impl Gathered {
             last_len: self.chunks.last().map_or(0, |c| c.len()),
             classes: self.classes.len(),
             lens: self.classes.iter().map(|c| c.1.len()).collect(),
+            streamed: self.streamed.len(),
         }
     }
 
@@ -441,12 +458,16 @@ impl Gathered {
         for (i, c) in self.classes.iter_mut().enumerate() {
             c.1.truncate(m.lens[i]);
         }
+        self.streamed.truncate(m.streamed);
     }
 
     /// Frees one class's payload: its objects leave the set (the class stays in the list, with none) and each chunk that no
     /// other class's object is in is released. The other classes' spans name their chunks by index, which do not move, so
     /// their bytes stay as they were. The objects must not be borrowed (Objects::from_gathered) while this runs.
     pub fn free_class(&mut self, cls: &Guid) {
+        if *cls == CONTENT_GUID {
+            self.streamed = Vec::new();
+        }
         let Some(&i) = self.index.get(cls) else { return };
         let gone = std::mem::take(&mut self.classes[i].1);
         let mut kept = vec![false; self.chunks.len()];
@@ -479,6 +500,11 @@ impl Gathered {
         }
         drop(old);
         self.chunks = vec![buf];
+    }
+
+    /// The number of kept objects of a class (none when the class has none).
+    fn class_len(&self, cls: &Guid) -> usize {
+        self.index.get(cls).map_or(0, |&i| self.classes[i].1.len())
     }
 
     fn commit(&mut self, cls: Guid, guid: Guid, span: Span) {
@@ -682,6 +708,24 @@ fn take(b: &[u8], at: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Resu
             return Ok(());
         }
     }
+    if into.stream_content && cls == CONTENT_GUID {
+        // a library file is read here, as it is gathered, when it has no links the readers that scan every object would use: its
+        // payload is then not kept (the class is not held); otherwise it is kept like any other object
+        let mut payload = Vec::new();
+        if allocation_into(b, at, &mut payload)?.is_none() {
+            return Ok(());
+        }
+        let guid = guid_at(b, at + 11);
+        if let Some(item) = stream_content(&payload, guid, into.class_len(&cls)) {
+            into.streamed.push(item);
+            return Ok(());
+        }
+        let chunk = into.open_chunk(payload.len());
+        let start = into.chunks[chunk].len();
+        into.chunks[chunk].extend_from_slice(&payload);
+        into.commit(cls, guid, Span { chunk, start, end: into.chunks[chunk].len() });
+        return Ok(());
+    }
     // the payload is written into the gathered chunks where it goes (nothing is written when its layout isn't known)
     let Some(need) = allocation_size(b, at) else {
         return Ok(());
@@ -702,6 +746,18 @@ pub fn objects_in_file(file: &[u8], wanted: Option<&Wanted>) -> Result<Gathered,
         return Err("not an Archicad 17 or later file".to_string());
     }
     let mut into = Gathered::new();
+    gather(file, FIRST, wanted, &mut into)?;
+    Ok(into)
+}
+
+/// objects_in_file for the whole model (operation 464): the library content is read as it is gathered (`stream_content`), so the
+/// content class's bytes are not held while the rest is read.
+pub fn objects_in_file_streamed(file: &[u8], wanted: Option<&Wanted>) -> Result<Gathered, String> {
+    if !is_rof(file) {
+        return Err("not an Archicad 17 or later file".to_string());
+    }
+    let mut into = Gathered::new();
+    into.stream_content = true;
     gather(file, FIRST, wanted, &mut into)?;
     Ok(into)
 }

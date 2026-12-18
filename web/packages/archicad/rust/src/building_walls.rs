@@ -11,7 +11,7 @@ use std::collections::HashSet;
 use crate::attributes::read_attributes;
 use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
-use crate::objects::{objects_in_file, wanted_of as objects_wanted_of, Gathered, Objects};
+use crate::objects::{objects_in_file, objects_in_file_streamed, wanted_of as objects_wanted_of, Gathered, Objects};
 use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
@@ -746,7 +746,7 @@ pub(crate) fn whole_from_file(mut input: Value) -> Result<Value, String> {
     }
     let file = take_field(&mut input, "file");
     let wanted = objects_wanted_of(input.get("wanted"));
-    let gathered = objects_in_file(file.as_bytes().ok_or("the file is not bytes")?, wanted.as_ref())?;
+    let gathered = objects_in_file_streamed(file.as_bytes().ok_or("the file is not bytes")?, wanted.as_ref())?;
     drop(file);
     walls_from_gathered(&input, gathered, 9, true, true, None)
 }
@@ -1033,7 +1033,7 @@ fn nearest_colour(table: &[f64], c: &Value) -> f64 {
 /// with `fill` and `texture` saying which of the two names it. Only when the library's content was gathered (readArchicad's `library`).
 /// A picture whose name or MIME type is not well-formed UTF-16 is the TypeScript's (an error here).
 fn library_picture_files(objects: &Objects, attributes: &Value) -> Result<Vec<Value>, String> {
-    if objects.get(crate::libparts::CLS_CONTENT).is_empty() {
+    if objects.get(crate::libparts::CLS_CONTENT).is_empty() && objects.streamed().is_empty() {
         return Ok(Vec::new());
     }
     let mut fills: HashSet<String> = HashSet::new();
