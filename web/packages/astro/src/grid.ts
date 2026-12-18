@@ -3,6 +3,13 @@
 // (which a polygon union is slow and brittle at) and to count, cell by cell, how long each spot is
 // lit. The outlines follow the cells' edges and are then straightened, so a straight edge comes back
 // straight to within about a cell.
+//
+// Each exported function that the Rust (../rust/src/grid.rs, astro.wasm, ops 201 to 205) ports runs there once the module
+// is in use, and keeps its TypeScript body as <name>Ts, which the wrapper falls back to. fillTriangle fills the mask it is
+// given in place, so the module's cells are copied back into it.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export interface Grid {
   /** cells across and up */
@@ -16,12 +23,23 @@ export interface Grid {
 
 /** A grid over the box (x0, y0)–(x1, y1) with its longer side `cells` cells long. */
 export function gridOver(x0: number, y0: number, x1: number, y1: number, cells: number): Grid {
+  const out = wasm.call(201, [x0, y0, x1, y1, cells]);
+  return out !== NO_WASM ? (out as Grid) : gridOverTs(x0, y0, x1, y1, cells);
+}
+
+export function gridOverTs(x0: number, y0: number, x1: number, y1: number, cells: number): Grid {
   const cell = Math.max(x1 - x0, y1 - y0, 1e-9) / cells;
   return { w: Math.max(1, Math.ceil((x1 - x0) / cell)), h: Math.max(1, Math.ceil((y1 - y0) / cell)), x0, y0, cell };
 }
 
 /** Marks in `mask` (one byte a cell, row by row from the bottom) the cells whose centres lie in the triangle. */
 export function fillTriangle(g: Grid, mask: Uint8Array, ax: number, ay: number, bx: number, by: number, cx: number, cy: number): void {
+  const out = wasm.call(202, [g, mask, ax, ay, bx, by, cx, cy]);
+  if (out !== NO_WASM) mask.set(out as Uint8Array);
+  else fillTriangleTs(g, mask, ax, ay, bx, by, cx, cy);
+}
+
+export function fillTriangleTs(g: Grid, mask: Uint8Array, ax: number, ay: number, bx: number, by: number, cx: number, cy: number): void {
   // to cell units, centres at whole numbers + 0.5
   const k = 1 / g.cell;
   const x = [(ax - g.x0) * k, (bx - g.x0) * k, (cx - g.x0) * k];
@@ -51,6 +69,11 @@ export type Ring = { x: number; y: number }[];
 
 /** Keeps the points of a closed ring that stand more than `tol` off the line between their kept neighbours (Douglas and Peucker's way). */
 export function simplifyRing(ring: Ring, tol: number): Ring {
+  const out = wasm.call(205, [ring, tol]);
+  return out !== NO_WASM ? (out as Ring) : simplifyRingTs(ring, tol);
+}
+
+export function simplifyRingTs(ring: Ring, tol: number): Ring {
   const n = ring.length;
   if (n < 5) return ring;
   // split at the two points farthest apart-ish: the first, and the one farthest from it
@@ -123,11 +146,17 @@ function inside(p: { x: number; y: number }, ring: Ring): boolean {
 }
 
 /**
- * The outlines of the cells of `mask` that `filled` says are filled, in the caller's units: each
- * region's outer edge with its holes, straightened to within `tol` cells (0 keeps every cell
+ * The outlines of the cells of `mask` that are filled (a cell is filled when its value is at least `atLeast`), in the
+ * caller's units: each region's outer edge with its holes, straightened to within `tol` cells (0 keeps every cell
  * corner). Regions smaller than `minCells` cells are dropped, as are holes that small.
  */
-export function traceRegions(g: Grid, mask: ArrayLike<number>, filled: (v: number) => boolean, tol = 0.8, minCells = 3): Region[] {
+export function traceRegions(g: Grid, mask: ArrayLike<number>, atLeast: number, tol = 0.8, minCells = 3): Region[] {
+  const out = wasm.call(203, [g, mask, atLeast, tol, minCells]);
+  return out !== NO_WASM ? (out as Region[]) : traceRegionsTs(g, mask, atLeast, tol, minCells);
+}
+
+export function traceRegionsTs(g: Grid, mask: ArrayLike<number>, atLeast: number, tol = 0.8, minCells = 3): Region[] {
+  const filled = (v: number): boolean => v >= atLeast;
   const { w, h } = g;
   const on = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < w && j < h && filled(mask[j * w + i]);
   // each cell edge between a filled cell and an empty one, walked with the filled cell on its left:
@@ -214,6 +243,11 @@ export function traceRegions(g: Grid, mask: ArrayLike<number>, filled: (v: numbe
  * (out along it and back), so a plain fill of the outline leaves the holes empty.
  */
 export function withoutHoles(region: Region): Ring {
+  const out = wasm.call(204, [region]);
+  return out !== NO_WASM ? (out as Ring) : withoutHolesTs(region);
+}
+
+export function withoutHolesTs(region: Region): Ring {
   let outer = [...region.outer];
   // the rightmost holes first, each bridged from its rightmost point to the nearest point of the outline so far
   const holes = [...region.holes].sort((a, b) => Math.max(...b.map((p) => p.x)) - Math.max(...a.map((p) => p.x)));

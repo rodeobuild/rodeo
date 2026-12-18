@@ -193,12 +193,12 @@ function build(v: Values, ctx: BuildContext): Item[] {
     steps.forEach((least2, k) => {
       // opaque, and laid one over the other from the least sun up: light is sunny, dark is shaded
       const color = mix(ground(st.pal), ramp(st.pal, 1 - k / Math.max(1, steps.length - 1)), 0.5 + 0.5 * st.fills);
-      for (const r of traceRegions(cut, hours, (c) => c >= least2 - 1e-6, 1.3, 8).slice(0, 400)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(color) }));
+      for (const r of traceRegions(cut, hours, least2 - 1e-6, 1.3, 8).slice(0, 400)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(color) }));
       const next = steps[k + 1];
       rows.push({ label: next === undefined ? `${least2} h or more` : least2 === 0 ? `under ${next} h` : `${least2} to ${next} h`, fill: { color } });
     });
     // the buildings cut out of the map, in the page's colour
-    for (const r of traceRegions(cut, built, (c) => c > 0, 1.3, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
+    for (const r of traceRegions(cut, built, 1, 1.3, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
     let open = 0;
     let two = 0;
     for (let i = 0; i < hours.length; i++) {
@@ -219,11 +219,11 @@ function build(v: Values, ctx: BuildContext): Item[] {
       // the shadow on open ground: not where the buildings themselves stand
       for (let i = 0; i < shade.length; i++) if (plan[i]) shade[i] = 0;
       const opacity = Math.min(0.9, (st.look === "abstract" ? 0.5 : 0.3) + 0.5 / up.length);
-      for (const r of traceRegions(g, shade, (c) => c > 0, 1.4, 6).slice(0, 400)) shades.push(polygon(outline(withoutHoles(r)), { fill: fill(color, opacity), pen: st.look === "scientific" ? pen(color, 0.13) : undefined }));
+      for (const r of traceRegions(g, shade, 1, 1.4, 6).slice(0, 400)) shades.push(polygon(outline(withoutHoles(r)), { fill: fill(color, opacity), pen: st.look === "scientific" ? pen(color, 0.13) : undefined }));
       rows.push({ label: st.numbers ? `${clock(s.hour)} · sun ${deg(s.sky.altitude)} up, bearing ${deg(s.sky.azimuth)}` : clock(s.hour), fill: { color, opacity: Math.min(1, opacity + 0.25) } });
     });
     items.push(...shades);
-    if (v.bool("Outlines") || !real) for (const r of traceRegions(g, plan, (c) => c > 0, 1.4, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
+    if (v.bool("Outlines") || !real) for (const r of traceRegions(g, plan, 1, 1.4, 6)) items.push(polygon(outline(withoutHoles(r)), { fill: fill(ground(st.pal)), pen: st.line }));
     // where the highest point's shadow falls at each time: the path its tip walks through the day
     const tipOf = (way: { x: number; y: number; z: number }): Pt => {
       const p = shadowOf(m.peak![0], m.peak![1], m.peak![2], way, level);
