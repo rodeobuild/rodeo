@@ -78,13 +78,14 @@ import { readDropShadow } from "./shadow.ts";
 import { planLinesBox } from "./planLines.ts";
 import { meshPlanLines } from "./meshPlanLines.ts";
 import { csgLimit } from "./csg.ts";
+import { HEIGHTS_OP, SYMBOL_PLAN_OP, heightsOfAnswer, planOfAnswer } from "./modelReads.ts";
 import { model3dRouted, type WalkAnswer, currentTurnSteps, keptFromWalk, xtAnswersOf } from "./model3d.ts";
 import { buildLights3d, buildModel3d, buildModelTree, buildSymbolModel3d, hasAuxTag, isPathGroup, isProfileGroup, isSelectionGroup, keptAfter, countMeshRecords, newKeptModel, objectTriangles, turnStepsGeneration, type KeptModel } from "./model3d.ts";
 import { readNameTable } from "./names.ts";
 import { type AddObject, type Index, type IndexSource, ObjectIndex } from "./objectIndex.ts";
 import { type FormatDef, RECORD, RECORD_FORMAT, readFormat, readValues, recordFormat } from "./params.ts";
 import { pluginLightGeneration, pluginLightNames } from "./lightingDevice.ts";
-import { parasolidGeneration, queueXt } from "./parasolid.ts";
+import { parasolidGeneration, queueXt, xtFaces } from "./parasolid.ts";
 import { MOST, RecChange } from "./recChange.ts";
 import { joinSpans, type Run, type Span, type Splice } from "./splice.ts";
 import { RESOURCE_TYPES, collationRanksOf, readResources, sortResources, withHeldPreviews, withTiles } from "./resources.ts";
@@ -765,12 +766,16 @@ const LIGHTS3D_OP = 1128;
 const WORKSHEET_ROWS_OP = 1129;
 /**
  * The filled table entries (worksheet.ts's sheetEntriesFilled) from which worksheetContents is read in the module (op
- * 1132). Dense made-up sheets of 4 columns, fresh Node processes, blocks of 300 calls, TypeScript / module µs: 4 rows
- * 5.2 / 6.4, 8 rows 9.3 / 9.5, 12 rows (65 entries) 14.0 / 12.8, 16 rows 19.8 / 16.3, 24 rows 28.5 / 23.5; the Ladybug
- * sample's sheets: 29 entries 6.2 / 11.4 (left here), 76 cells of 174 slots 20.7 / 16.5, 86 of 195 25.9 / 20.5, 190 of
- * 672 62.9 / 34.7 (2026-12-18).
+ * 1132). Timed 2026-12-18 on opt-held-floor, TypeScript / module µs, warm (two runs each, one process per sheet):
+ * 36 (Ladybug sample's sheet) 4.2 / 4.0 and 3.6 / 3.8 (a tie), 210 14.1 / 8.9 and 24.2 / 15.4, 240 23.6 / 16.6 and
+ * 18.0 / 13.0, 765 74.2 / 34.8 and 63.0 / 30.2, made-up 4 columns of 4 rows (25 entries) 5.2 / 3.8 and 5.1 / 3.7,
+ * 8 rows (45) 10.5 / 5.7 and 11.1 / 6.0, 12 rows (65) 14.5 / 6.9 and 17.7 / 8.4. First call after warmHere, fresh
+ * processes, TypeScript / module µs: 36 508 to 617 / 72 to 201, 210 660 to 975 / 110 to 160, 240 711 to 770 / 129 to
+ * 189, 765 1055 to 1173 / 161 to 243, 25 424 to 520 / 133 to 154, 45 549 to 725 / 84 to 109, 65 620 to 699 / 124 to
+ * 149. Below 20 entries the module's fixed cost per call (about 0.45 µs of crossing) is more than the TypeScript walk
+ * (10 to 15 entries were 1.1 to 1.9 times slower warm in the earlier runs; not re-timed in this table).
  */
-const WORKSHEET_CONTENTS_MIN_ENTRIES = 64;
+const WORKSHEET_CONTENTS_MIN_ENTRIES = 20;
 /** held_reads.rs: the camera records' indexes (1131), for cameras' walk. */
 const CAMERA_RECS_OP = 1131;
 /**
@@ -835,6 +840,15 @@ export function contentsOfFlat(answer: unknown): WorksheetContents | null {
 
 /** SheetCell's kinds by op 1132's kind number */
 const SHEET_KINDS = ["text", "number", "formula"] as const;
+
+/**
+ * The record types heightsOf reads here when they have no object children: lines, rectangles, polygons, ovals, arcs, text,
+ * groups of aux records alone and the other 2D leaves, whose walk finds no faces. Measured 2026-12-18 (Node, every object of
+ * Ladybug 2018 and bedlam-v2, first / warm): 14,597 such groups 15.1 / 8.5 ms here against 54.3 / 27.5 in the module; an
+ * extrude, a plug-in object or any record with object children is faster in the module (Ladybug's 46 extrudes 18.3 / 0.7
+ * against 7.5 / 0.4, bedlam-v2's 89 plug-in objects 182 / 26.7 against 58 / 13.4).
+ */
+const FLAT_LEAF_TYPES: ReadonlySet<number> = new Set([2, 3, 5, 6, 9, 10, 11, 14, 17, 21, 56, 76, 114]);
 
 /** model3d_walk.rs's op 941: the design layers' 3D walked in the module, kept by object (model3dInModule) */
 const BUILD_KEPT_OP = 941;
@@ -1844,6 +1858,34 @@ export class Model implements VwxDocument {
     return this.heldFirst(op, (id) => [id, index, this.meta.units, at]);
   }
 
+  /**
+   * A 3D read of one record (modelReads.ts) on the module's copy, when it is built from the records as they are now and the
+   * record is at its place there; undefined to read it here (null is an answer).
+   */
+  private heldOfRec(op: number, rec: Rec): unknown {
+    const held = this.mirror;
+    if (!held || !held.built || this.builtFrom !== this.dataList || this.recList.get(rec.index) !== rec) return undefined;
+    const args = [held.id, rec.index, csgLimit(), currentTurnSteps(), [] as { i: number; f: Float64Array | null }[]];
+    let out = held.read(op, args) as { a: unknown; q: WalkQueued[] } | typeof NO_WASM;
+    if (out === NO_WASM) return undefined;
+    // the bodies the walk met without Parasolid faces: those decoded here go back with their answers (one more call), the
+    // rest are queued for the decoder, as the walk here does
+    if (out.q.length) {
+      const known: { i: number; f: Float64Array | null }[] = [];
+      for (const q of out.q) {
+        const f = xtFaces(this.recAt(q.index)!.data);
+        if (f !== undefined) known.push({ i: q.index, f });
+      }
+      if (known.length) {
+        args[4] = known;
+        out = held.read(op, args) as { a: unknown; q: WalkQueued[] } | typeof NO_WASM;
+        if (out === NO_WASM) return undefined;
+      }
+      this.queueWalked(out.q);
+    }
+    return out.a;
+  }
+
   private heldFirst(op: number, args: (id: number) => unknown[], options?: { oneBuffer?: boolean }): unknown {
     const held = this.mirror;
     if (!held || !held.built) return null;
@@ -2402,6 +2444,8 @@ export class Model implements VwxDocument {
   symbolPlan(index: number): Shape[] {
     const r = this.symbols.get(index);
     if (!r) return [];
+    const held = this.heldOfRec(SYMBOL_PLAN_OP, r);
+    if (held !== undefined) return planOfAnswer(held);
     const flat: number[] = [];
     for (const c of objectChildren(r)) for (const { triangles: t } of objectTriangles(this, c)) for (let i = 0; i + 2 < t.length; i += 3) flat.push(t[i], t[i + 1]);
     const tri = (a: Pt, b: Pt, c: Pt, closed = true): Shape => ({ kind: "polygon", points: [a, b, c], closed, bbox: { x0: Math.min(a.x, b.x, c.x), y0: Math.min(a.y, b.y, c.y), x1: Math.max(a.x, b.x, c.x), y1: Math.max(a.y, b.y, c.y) } });
@@ -3313,6 +3357,11 @@ export class Model implements VwxDocument {
   heightsOf(id: string): { min: number; max: number } | null {
     const r = this.rec(id);
     if (!r) return null;
+    // in the module (model_reads.rs) unless it is a flat leaf, whose walk here finds nothing in less than a call costs
+    if (!FLAT_LEAF_TYPES.has(r.type) || objectChildren(r).length) {
+      const held = this.heldOfRec(HEIGHTS_OP, r);
+      if (held !== undefined) return heightsOfAnswer(held);
+    }
     let min = Infinity;
     let max = -Infinity;
     for (const { triangles: t } of objectTriangles(this, r)) {

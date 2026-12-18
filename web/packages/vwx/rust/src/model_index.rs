@@ -479,6 +479,12 @@ pub(crate) fn rec_in<'a>(t: &Tree<'a, '_>, i: usize) -> RecIn<'a> {
     RecIn { ty: t.ty(i), data: t.data[i], children: t.children(i).iter().map(|&k| rec_in(t, k)).collect() }
 }
 
+/// A record's type and data without its children (an empty list, which allocates nothing): for the readers that never
+/// read the records it holds (worksheet contents), so the held tree's subtree is not copied for them.
+pub(crate) fn rec_shallow<'a>(t: &Tree<'a, '_>, i: usize) -> RecIn<'a> {
+    RecIn { ty: t.ty(i), data: t.data[i], children: Vec::new() }
+}
+
 /// expandWorksheet: a worksheet image as the cells it shows: a filled rectangle per filled cell and a text per cell
 /// with a value, cropped to the image's bounds, with ids `<image id>/<n>`.
 fn expand_worksheet(doc: &Doc<'_, '_>, img: usize, img_id: &str, layer_id: &str, m: &Affine, units: &str) -> R<Vec<Obj>> {
