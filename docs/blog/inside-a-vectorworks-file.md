@@ -1,8 +1,7 @@
 ---
 title: Inside a Vectorworks file
-date: 2026-12-13
+date: 2026-12-18
 description: How a .vwx drawing is laid out, from its header and settings block to the records that make up the drawing, and how Rodeo's reader was checked against files and against Vectorworks' own saves.
-draft: true
 ---
 
 Vectorworks does not publish its drawing format. A `.vwx` is not a ZIP or a database that ordinary tools can look inside: it is a short header, a settings block, and one long compressed run of records. Everything Rodeo knows about it comes from the bytes of real files and from files Vectorworks wrote itself. This is what was measured, and where the reader still guesses.

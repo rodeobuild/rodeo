@@ -1,8 +1,7 @@
 ---
 title: Reading Archicad without Archicad
-date: 2026-12-13
+date: 2026-12-18
 description: How an Archicad project file is laid out, from its random object file container to the objects that hold walls, slabs and stairs, and how Rodeo's reader was checked against Graphisoft's sample projects.
-draft: true
 ---
 
 An Archicad project keeps its model in a `.pln` file. Graphisoft does not publish how that file is laid out. Everything Rodeo knows about it was measured on Graphisoft's sample projects and on files that Archicad saved, so the notes say which versions were tested and which were not.
