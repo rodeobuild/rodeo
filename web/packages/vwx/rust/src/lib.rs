@@ -123,7 +123,8 @@
 //!   see doc_scripts.rs; 1165 companionUnits and 1166 plainWallSize, see wall_size.rs; 1167 and 1168 the
 //!   clipboard's expandClipboard (1167 the copied records' held parts found, 1168 a record put back), see clipboard.rs (clipboardHolds is 904, edit_solids.rs);
 //!   1169 free
-//! 1200 to 1299: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs (1200 to 1206)
+//! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs
+//! 1210 to 1216: sun.ts (sunPlace, equationOfTime, sunriseSunset, dayOfYear, readHeliodonSun, heliodonFields, heliodonLight), see sun.rs
 //! 1170 to 1179: rodeoFile.ts's bytes (the .rodeo container's headers, directory and listing, crc32Combine, entryName), probe-only,
 //!   see rodeo_file.rs
 
@@ -241,6 +242,7 @@ pub mod marionette;
 pub mod doc_scripts;
 pub mod wall_size;
 pub mod units_text;
+pub mod sun;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -548,7 +550,8 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1180..=1182 => return model_reads::call(op, &input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),
-        1200..=1299 => return units_text::call(op, &input),
+        1200..=1206 => return units_text::call(op, &input),
+        1210..=1216 => return sun::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)
