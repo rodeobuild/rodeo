@@ -6,11 +6,23 @@
 // pixel on an image's grid, top row first. select/tool.ts and select/menu.ts call these;
 // ops.check.ts checks them.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { BBox } from "@rodeo.build/vwx";
 import { blendPixel, type BlendMode } from "../blend.ts";
 import { softenEdge } from "../flood.ts";
 import type { PixelSelection } from "../selection.ts";
+import { wasm } from "../wasm.ts";
 import { cloneRaster, luma, newMask, type Mask, type Raster, type Rgb } from "../types.ts";
+
+/** A mask the module takes: a Uint8Array of exactly width × height bytes, both whole and positive. */
+function maskOk(m: Mask): boolean {
+  return m.data instanceof Uint8Array && Number.isInteger(m.width) && m.width > 0 && Number.isInteger(m.height) && m.height > 0 && m.data.length === m.width * m.height;
+}
+
+/** A mask from the module's bytes. */
+function maskOf(w: number, h: number, data: unknown): Mask {
+  return { width: w, height: h, data: data as Uint8Array };
+}
 
 /** A point in pixel or drawing units. */
 export interface Xy {
@@ -51,6 +63,15 @@ export function sampleOnGrid(sel: PixelSelection, box: BBox, w: number, h: numbe
  * gives nothing and the others give the shape.
  */
 export function combine(op: SelOp, existing: Mask | null, shape: Mask): Mask {
+  if (maskOk(shape) && (existing === null || (maskOk(existing) && existing.width === shape.width && existing.height === shape.height))) {
+    const out = wasm.call(108, [op, existing ? existing.data : null, shape.data, shape.width, shape.height]);
+    if (out !== NO_WASM) return maskOf(shape.width, shape.height, out);
+  }
+  return combineTs(op, existing, shape);
+}
+
+/** The TypeScript combine (combine's body, kept for the module's fallback and its check). */
+export function combineTs(op: SelOp, existing: Mask | null, shape: Mask): Mask {
   const copy = (): Mask => ({ width: shape.width, height: shape.height, data: new Uint8Array(shape.data) });
   if (op === "new") return copy();
   if (!existing) return op === "subtract" ? newMask(shape.width, shape.height) : copy();
@@ -74,6 +95,15 @@ export function invert(m: Mask): Mask {
 
 /** Each pixel's distance (in pixels) to the nearest pixel with `seed` set (exact, Felzenszwalb's transform); 1e10 when there is none. */
 export function distanceTo(w: number, h: number, seed: Uint8Array): Float64Array {
+  if (seed instanceof Uint8Array && Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 && seed.length === w * h) {
+    const out = wasm.call(101, [seed, w, h]);
+    if (out !== NO_WASM) return out as Float64Array;
+  }
+  return distanceToTs(w, h, seed);
+}
+
+/** The TypeScript distance transform (distanceTo's body, kept for the module's fallback and its check). */
+export function distanceToTs(w: number, h: number, seed: Uint8Array): Float64Array {
   const n = Math.max(w, h);
   const g = new Float64Array(w * h);
   for (let i = 0; i < w * h; i++) g[i] = seed[i] ? 0 : BIG;
@@ -130,11 +160,20 @@ function sides(m: Mask): { readonly inside: Uint8Array; readonly toOut: Float64A
     inside[p] = on ? 1 : 0;
     outside[p] = on ? 0 : 1;
   }
-  return { inside, toOut: distanceTo(m.width, m.height, outside), toIn: distanceTo(m.width, m.height, inside) };
+  return { inside, toOut: distanceToTs(m.width, m.height, outside), toIn: distanceToTs(m.width, m.height, inside) };
 }
 
 /** Select › Modify › Expand: the selection grown by `r` pixels. */
 export function expand(m: Mask, r: number): Mask {
+  if (maskOk(m)) {
+    const out = wasm.call(102, [m.data, m.width, m.height, r]);
+    if (out !== NO_WASM) return maskOf(m.width, m.height, out);
+  }
+  return expandTs(m, r);
+}
+
+/** The TypeScript expand (expand's body, kept for the module's fallback and its check). */
+export function expandTs(m: Mask, r: number): Mask {
   const s = sides(m);
   const out = newMask(m.width, m.height);
   for (let p = 0; p < out.data.length; p++) out.data[p] = s.inside[p] || s.toIn[p] <= r ? 255 : 0;
@@ -143,6 +182,15 @@ export function expand(m: Mask, r: number): Mask {
 
 /** Select › Modify › Contract: the selection shrunk by `r` pixels. */
 export function contract(m: Mask, r: number): Mask {
+  if (maskOk(m)) {
+    const out = wasm.call(103, [m.data, m.width, m.height, r]);
+    if (out !== NO_WASM) return maskOf(m.width, m.height, out);
+  }
+  return contractTs(m, r);
+}
+
+/** The TypeScript contract (contract's body, kept for the module's fallback and its check). */
+export function contractTs(m: Mask, r: number): Mask {
   const s = sides(m);
   const out = newMask(m.width, m.height);
   for (let p = 0; p < out.data.length; p++) out.data[p] = s.inside[p] && s.toOut[p] > r ? 255 : 0;
@@ -154,6 +202,15 @@ export function contract(m: Mask, r: number): Mask {
  * `outside` (the other), or `center` (half each side). 255 in the band, 0 elsewhere.
  */
 export function band(m: Mask, width: number, location: "inside" | "center" | "outside"): Mask {
+  if (maskOk(m)) {
+    const out = wasm.call(104, [m.data, m.width, m.height, width, location]);
+    if (out !== NO_WASM) return maskOf(m.width, m.height, out);
+  }
+  return bandTs(m, width, location);
+}
+
+/** The TypeScript band (band's body, kept for the module's fallback and its check). */
+export function bandTs(m: Mask, width: number, location: "inside" | "center" | "outside"): Mask {
   const s = sides(m);
   const out = newMask(m.width, m.height);
   const w = Math.max(1, width);
@@ -171,6 +228,11 @@ export function band(m: Mask, width: number, location: "inside" | "center" | "ou
 /** Select › Modify › Border: the band `width` pixels wide centred on the selection's edge. */
 export function border(m: Mask, width: number): Mask {
   return band(m, width, "center");
+}
+
+/** The TypeScript border (border's body, kept for the module's fallback and its check). */
+export function borderTs(m: Mask, width: number): Mask {
+  return bandTs(m, width, "center");
 }
 
 /** One pass of a box blur of radius `b` along rows (horizontal) or columns, with the edges repeated. */
@@ -194,6 +256,15 @@ function boxPass(src: Float64Array, w: number, h: number, b: number, horizontal:
 
 /** Select › Modify › Smooth: corners rounded and bays filled by a box average of radius `r` (majority of the neighbourhood). */
 export function smooth(m: Mask, r: number): Mask {
+  if (maskOk(m)) {
+    const out = wasm.call(106, [m.data, m.width, m.height, r]);
+    if (out !== NO_WASM) return maskOf(m.width, m.height, out);
+  }
+  return smoothTs(m, r);
+}
+
+/** The TypeScript smooth (smooth's body, kept for the module's fallback and its check). */
+export function smoothTs(m: Mask, r: number): Mask {
   const { width: w, height: h } = m;
   const b = Math.max(1, Math.round(r));
   let f = new Float64Array(w * h);
@@ -206,6 +277,15 @@ export function smooth(m: Mask, r: number): Mask {
 
 /** Select › Modify › Feather: the edge softened over about `r` pixels (three box passes make a Gaussian of sigma r/2). */
 export function feather(m: Mask, r: number): Mask {
+  if (maskOk(m)) {
+    const out = wasm.call(107, [m.data, m.width, m.height, r]);
+    if (out !== NO_WASM) return maskOf(m.width, m.height, out);
+  }
+  return featherTs(m, r);
+}
+
+/** The TypeScript feather (feather's body, kept for the module's fallback and its check). */
+export function featherTs(m: Mask, r: number): Mask {
   const out = newMask(m.width, m.height);
   if (r <= 0) {
     out.data.set(m.data);
