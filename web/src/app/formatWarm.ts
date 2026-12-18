@@ -70,6 +70,10 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   worksheet: () => import("@rodeo.build/worksheet"),
   // the GDTF file writer and reader (their warm-up: write.ts; the MVR export's gdtfFile, and parseGdtf once warm)
   gdtf: () => import("@rodeo.build/gdtf"),
+  // the EPS and EMF page writers (their warm-up: eps/src/write.ts, emf/src/write.ts; warmExports runs them when File >
+  // Export opens), so the first Export EPSF or EMF finds its writer compiled and wins at every size
+  eps: () => import("@rodeo.build/eps/write"),
+  emf: () => import("@rodeo.build/emf/write"),
   // the Sweet Home 3D reader's module, and its yUpModel (op 2, read.ts's warm-up: routed from 10,000 triangles, so the
   // module's start-up is paid here, before a model of that size is read)
   sh3d: () => import("@rodeo.build/sh3d"),
@@ -276,12 +280,14 @@ export function formatWarmed(name: string): boolean {
 
 /**
  * Warms the model writers that have a module, for File › Export's submenu opening: glTF, whose export asks nothing
- * before it writes (so has no dialog to warm during), PLY and Collada.
+ * before it writes (so has no dialog to warm during), PLY and Collada, and the EPS and EMF page writers.
  */
 export function warmExports(): void {
   void warmFormat("gltf");
   void warmFormat("ply");
   void warmFormat("collada");
+  void warmFormat("eps");
+  void warmFormat("emf");
 }
 
 /** Warms the package that reads a file of this name, if it is one PACKAGES warms. */

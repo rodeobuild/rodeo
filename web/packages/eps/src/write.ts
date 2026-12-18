@@ -58,6 +58,23 @@ export interface Eps {
  * An EPS file of the page: in eps.wasm once a program hands it the module (pageEps there takes the page, the title and
  * the file's date), else in TypeScript (pageEpsTs). The same file either way.
  */
+/**
+ * eps.wasm's writer warm-up (format's WasmSlot.warmWith; the editor runs it when File > Export opens, formatWarm.ts's
+ * warmExports): a small made-up page written as EPS (operation 4), so the writer's code is compiled before the first
+ * Export EPSF. Without it the first export of a small page lost to the TypeScript (8.7 against 4.6 ms, a 40-object page
+ * 10.0 against 7.1); after one warm call the module wins at every size (fresh processes, the first call after it: 1
+ * object 0.64 to 0.76 against 0.89 to 1.1 ms, 40 objects 1.23 to 1.28 against 2.03, 2,000 objects 14.4 to 16.3 against 20 to 21).
+ */
+const WARM_EPS_PAGE: DrawnPage = {
+  width: 120,
+  height: 90,
+  content: "q 0.2 0.4 0.6 rg 10 10 40 30 re f Q 0 0 0 RG 2 w 5 5 m 100 70 l S",
+  states: new Map(),
+  images: 0,
+};
+wasm.warmWith(() => [[4, [WARM_EPS_PAGE, "warm", "2026-01-01"]]]);
+export { wasm };
+
 export function pageEps(page: DrawnPage, title: string): Eps {
   const date = new Date().toISOString().slice(0, 10);
   const r = wasm.call(4, [page, title, date]);
