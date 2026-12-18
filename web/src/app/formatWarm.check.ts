@@ -94,7 +94,7 @@ function callsOf<T>(slot: WasmSlot, op: number, f: () => T): [T, number] {
 }
 
 const slots: [string, WasmSlot, number[]][] = [
-  ["dxf", dxfWasm, [7]],
+  ["dxf", dxfWasm, [7, 151]],
   ["kml", kmlWasm, [4, 0]],
   ["shapefile", shpWasm, [5, 0]],
   ["gltf", gltfWasm, [6, 0]],

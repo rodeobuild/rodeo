@@ -10,13 +10,15 @@
 // cost: flatDxfGather is timed in the module's column, as exportDxfParts pays it), the gate's measures (objects, mesh
 // floats) and which way the route goes. Each answer is compared to the TypeScript's (parts and report), after the first
 // calls. The first calls are timed with a fresh module instance from a collected heap, as the first export of a session
-// finds it, and the warm-up that the editor runs on File > Export (formatWarm's warmExports and the DXF dialog's warm)
-// is not run here: the first call is the module's first call with nothing compiled, which is the worst case.
+// finds it. Operation 151's first call is timed as the editor has it (2026-12-18): after the writer's warm-up (write.ts,
+// warmWrite.ts's made-up gather, which formatWarm.ts's warmExports runs as "dxfWrite" when File > Export opens: hot on the
+// compiled module, then on the instance) has run, so the criterion is the warmed first call. Operation 149 (no route, no
+// warm-up of its own) shares the compiled module, so its first call is warmed only as far as the two share code.
 
 import { readFileSync, readdirSync, statSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { HandedToTypeScript } from "@rodeo.build/format";
+import { HandedToTypeScript, WARM_HOT_MS, warmModule } from "@rodeo.build/format";
 import { openVwx } from "@rodeo.build/vwx";
 import type { VwxDocument } from "@rodeo.build/vwx/types";
 import { makeGather } from "./dxfFileMade.check.ts";
@@ -80,6 +82,7 @@ interface Row {
   routed: boolean;
 }
 const rows: Row[] = [];
+let warmedHot = false;
 
 async function time(drawing: string, version: string, gather: () => DxfGather, gatherCold: number): Promise<void> {
   const g = gather();
@@ -89,7 +92,17 @@ async function time(drawing: string, version: string, gather: () => DxfGather, g
   let modFirst: number;
   let genFirst: number;
   try {
-    modFirst = await firstCall(() => wasm.use(MODULE), () => flatCall(g));
+    // the editor's state: the writer's warm-up run hot on the compiled module (formatWarm's worker, once: every instance
+    // shares its code), then on the instance, as formatWarm does (this check loads write.ts alone, as "dxfWrite" does)
+    if (!warmedHot) {
+      await warmModule(MODULE, wasm.warmCalls(), WARM_HOT_MS);
+      warmedHot = true;
+    }
+    modFirst = await firstCall(async () => {
+      await wasm.use(MODULE);
+      wasm.markWarm(MODULE, true);
+      wasm.warmHere();
+    }, () => flatCall(g));
     genFirst = await firstCall(() => wasm.use(MODULE), () => genericCall(g));
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
@@ -148,7 +161,7 @@ for (const size of [0, 1, 300, 3000, 30000, 100_000, 200_000]) {
 }
 
 const f = (x: number): string => (Number.isNaN(x) ? "—" : x.toFixed(1));
-console.log("| drawing | version | objects | mesh floats | floats per object | TS writer first / warm | module (151, flat) first / warm | module (149, generic) first / warm | gate | routed warm (gate) |");
+console.log("| drawing | version | objects | mesh floats | floats per object | TS writer first / warm | module (151, flat) warmed first / warm | module (149, generic) first / warm | gate | routed warm (gate) |");
 console.log("|---|---|---|---|---|---|---|---|---|---|");
 for (const r of rows) {
   const per = r.objects > 0 ? r.mesh / r.objects : 0;

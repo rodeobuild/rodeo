@@ -39,9 +39,10 @@ import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { type PolyMesh, polyMeshOf, rgbOf, xyBoundsOf } from "./dxf3d.ts";
 import { type Model3D, type ModelObject, modelOf } from "@rodeo.build/vwx/scene3d";
 import { NO_WASM } from "@rodeo.build/format";
-import { wasm } from "./wasm.ts";
+import { addWarmUp, wasm } from "./wasm.ts";
 import { type DxfGather, type DxfOptions, type DxfSource, type DxfVersion, DXF_DEFAULT, DXF_VERSIONS, dxfSourceOf, dxfSourceOfDocument, gatherDxf, pickLayers } from "./dxfGather.ts";
 import { flatDxfGather } from "./dxfGatherFlat.ts";
+import { warmDxfGather } from "./warmWrite.ts";
 export { DXF_DEFAULT, DXF_VERSIONS, type DxfOptions, type DxfVersion } from "./dxfGather.ts";
 import { IDENTITY_PLACEMENT, type Leaf, leavesOf } from "./dxfSymbols3d.ts";
 import { joinParts } from "@rodeo.build/codecs";
@@ -127,6 +128,22 @@ export function exportDxfParts(doc: VwxDocument, opts: DxfOptions = {}): string[
  */
 export const MODULE_MESH_PER_OBJECT = 20;
 
+/**
+ * And at least this many 3D mesh floats in all. 2026-12-18 (opt-wire-raw: the string table as one list, wire tag 23; op
+ * 151 warmed when File > Export opens, warmWrite.ts), in Chromium as the editor has it (Playwright, a fresh page a run,
+ * nine a side, medians, ms, TypeScript against op 151 after formatWarm's warm-up, first / warm): Entertainment_Modeling
+ * (1 object, 1,548 floats) wins its first call 4.1 / 0.33 against 1.2 / 0.51 but loses warm, so it stays in the
+ * TypeScript; Entertainment_CatProps (82 objects, 21,348 floats) r12 9.8 / 2.7 against 5.9 / 1.6, 2018 8.2 / 2.3
+ * against 4.7 / 1.2; bedlam's floor plan (65,556) r12 22.4 / 11.5 against 21.8 / 8.4, 2018 21.8 / 9.0 against 20.4 /
+ * 7.2; bedlam-v2 2018 386 / 356 against 169 / 130. The drawings with no mesh lose there as in Node, first and warm:
+ * onoken r12 14.4 / 4.7 against 17.6 / 5.9, 2018 16.7 / 5.9 against 18.2 / 7.1; Ladybug 2018 r12 12.2 / 3.8 against
+ * 18.8 / 7.4, 2018 15.3 / 4.5 against 20.6 / 7.2 (the TypeScript writer is about twice as fast warm in Chromium as in
+ * Node), so MODULE_MESH_PER_OBJECT stays: nothing measured between 0 and 21 floats an object, and the made-up drawings
+ * of plain objects that win in Node are not the public ones that lose. The floor sits between the 1,548 that lost warm
+ * and the 21,348 that won.
+ */
+export const MODULE_MIN_MESH = 20_000;
+
 /** What the route's gate reads of a gather: its objects (on its layers and in its symbols) and its 3D mesh's floats. */
 export function gateMeasures(g: DxfGather): { objects: number; mesh: number } {
   let objects = 0;
@@ -141,10 +158,24 @@ export function gateMeasures(g: DxfGather): { objects: number; mesh: number } {
   return { objects, mesh };
 }
 
-/** Whether exportDxfParts writes this gather in dxf.wasm (see MODULE_MESH_PER_OBJECT). */
+// the writer's warm-up (warmWrite.ts's made-up gather in R12 and 2018, operation 151): the editor runs it when File > Export
+// opens (formatWarm.ts's warmExports, as "dxfWrite"), so a DXF export the held route does not take finds the writer and
+// flatDxfGather compiled; here, by flatDxfGather and the call as exportDxfParts makes them
+addWarmUp(
+  "write",
+  () => [
+    [151, [flatDxfGather(warmDxfGather("r12"))]],
+    [151, [flatDxfGather(warmDxfGather("2018"))]],
+  ],
+  () => {
+    for (const v of ["r12", "2018"] as const) wasm.call(151, [flatDxfGather(warmDxfGather(v))]);
+  },
+);
+
+/** Whether exportDxfParts writes this gather in dxf.wasm (see MODULE_MESH_PER_OBJECT and MODULE_MIN_MESH). */
 export function moduleWrites(g: DxfGather): boolean {
   const m = gateMeasures(g);
-  return m.mesh >= MODULE_MESH_PER_OBJECT * Math.max(1, m.objects);
+  return m.mesh >= MODULE_MESH_PER_OBJECT * Math.max(1, m.objects) && m.mesh >= MODULE_MIN_MESH;
 }
 
 /** exportDxfParts by way of the gather: what the document gives (gatherDxf), then the file written from that alone (dxfFromGather). */
@@ -1628,3 +1659,6 @@ export function num(v: number): string {
   if (s.includes(".")) s = s.replace(/0+$/, "").replace(/\.$/, "");
   return s === "-0" ? "0" : s;
 }
+
+// the slot, for a program that loads only the writer (formatWarm.ts's "dxfWrite" warms the module through it)
+export { wasm };

@@ -9,7 +9,7 @@ import { dxfHeaderVariables as dxfHeaderVariablesTs, dxfMlineStyles as dxfMlineS
 import { type FlatEntities, entitiesOf } from "./dxfFlat.ts";
 import { rememberXrefFile, xrefFilesOf } from "./xrefFiles.ts";
 import { WARM_DXF, WARM_DXF_R12, WARM_DXF_SMALL, binaryDxf } from "./warm.ts";
-import { wasm } from "./wasm.ts";
+import { addWarmUp, wasm } from "./wasm.ts";
 import { type DxfVersion, exportDxf } from "./write.ts";
 
 export { dxfSpec, acadVersions } from "./info.ts";
@@ -55,7 +55,8 @@ export const WASM_WARM_MIN_ENTITY_BYTES = 0; // 0 since 2026-12-17 (was 2 KB): d
 const WARM_DXF_BYTES: Uint8Array = new TextEncoder().encode(WARM_DXF);
 // the same drawing as a binary DXF (warm.ts's binaryDxf): the binary reader's path is compiled too (2026-12-17)
 const WARM_DXF_BINARY: Uint8Array = binaryDxf(WARM_DXF);
-wasm.warmWith(
+addWarmUp(
+  "read",
   () => [
     [150, WARM_DXF_BYTES],
     [150, WARM_DXF_BINARY],
