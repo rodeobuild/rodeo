@@ -332,18 +332,9 @@ export function wasmSlot(): WasmSlot {
     try {
       // the module's addresses are unsigned: past 2 GB they come to JavaScript as negative numbers
       const p = e.rodeo_alloc(size) >>> 0;
-      // the buffer is read after the allocation, which may have grown the memory
-      const mem = viewOf(r, e.memory.buffer);
-      if (holes.length === 0) {
-        // a short input is copied unit by unit: a subarray and set cost more than the copy (a view made for each call)
-        if (size <= 64 && p + size <= mem.length) {
-          for (let i = 0; i < size; i++) mem[p + i] = buf[i]!;
-        } else mem.set(buf.subarray(0, size), p);
-      } else {
-        copyMessage(mem, p);
-        holes.length = 0;
-        holeBytes = 0;
-      }
+      // the scratch goes to p; each big byte array first gets its own room (copyMessage)
+      copyMessage(r, p);
+      holes.length = 0;
       releaseScratch();
       status = e.rodeo_call(op, p, size);
       if (ran !== r.module || !ranOps.has(op)) noteRan(r.module, op);
@@ -614,15 +605,16 @@ function putView(v: ArrayBufferView): void {
   const code = viewCode(v);
   if (code === 0) throw new Error("only Uint8, Float32, Float64, Uint16, Uint32 and Int32 arrays can be passed to WebAssembly");
   const per = (v as unknown as { BYTES_PER_ELEMENT: number }).BYTES_PER_ELEMENT;
-  if (holesOn && v.byteLength >= HOLE_MIN && v.buffer !== holeExports!.memory.buffer) {
-    // a big view is not copied into the scratch: its header goes there, and its bytes are copied once, from the view
-    // straight into the module's memory (run's copyMessage), at this point of the message
-    room(5);
-    buf[pos] = code;
-    dv.setUint32(pos + 1, v.byteLength / per, true);
-    pos += 5;
-    holes.push({ at: pos, view: new Uint8Array(v.buffer, v.byteOffset, v.byteLength) });
-    holeBytes += v.byteLength;
+  if (holesOn && code === 8 && v.byteLength >= HOLE_MIN && v.buffer !== holeExports!.memory.buffer) {
+    // a big byte array is not copied into the scratch: it gets a room of its own in the module (run), which the module
+    // takes over (value.rs's tag 20), so its bytes are copied once and never held twice. The header names the room's
+    // address, written once it is allocated (run fills the slot).
+    room(9);
+    buf[pos] = 20;
+    dv.setUint32(pos + 1, v.byteLength, true);
+    dv.setUint32(pos + 5, 0, true);
+    holes.push({ at: pos + 5, view: new Uint8Array(v.buffer, v.byteOffset, v.byteLength) });
+    pos += 9;
     return;
   }
   room(5 + v.byteLength);
@@ -642,9 +634,10 @@ function putView(v: ArrayBufferView): void {
 }
 
 /**
- * The big views of the message being encoded for a call (encodeMessage): each is a hole at scratch position `at`, whose
- * bytes sit in the message there, after the scratch's bytes up to `at`. Only a call's encoding has holes (holesOn), so
- * the bytes written for a call are the bytes encodeValue writes, the same wire, with the big views' bytes not copied twice.
+ * The big byte views of the message being encoded for a call (encodeMessage): each is a hole, whose address slot is at
+ * scratch position `at`. run gives each its own room in the module, copies its bytes there and writes the room's
+ * address into the slot, so the module takes the bytes over (value.rs's tag 20). Only a call's encoding has holes
+ * (holesOn); the rest of the wire is the one encodeValue writes.
  */
 interface Hole {
   at: number;
@@ -655,7 +648,6 @@ const SMALL_VIEW = 32;
 /** From this many bytes a byte view is a hole in a call's message rather than copied into the scratch. */
 const HOLE_MIN = 64 * 1024;
 let holes: Hole[] = [];
-let holeBytes = 0;
 let holesOn = false;
 /**
  * The module whose call is being encoded: a view of its memory is copied into the scratch, not made a hole (the memory's
@@ -956,11 +948,12 @@ export function letGoOfScratch(): void {
 }
 
 /**
- * A call's message: the value written into the scratch with its big byte views as holes (see putView), and the message's
- * size, which is the scratch's bytes plus the holes'. `e` is the module's exports (a view of its memory is not a hole).
+ * A call's message: the value written into the scratch with its big byte views as holes (see putView). Its size is the
+ * scratch's bytes; the holes' bytes go to rooms of their own (run). `e` is the module's exports (a view of its memory
+ * is not a hole).
  */
 function encodeMessage(v: unknown, e: Exports): number {
-  // a copy that threw left its holes (copyMessage): they are not this message's
+  // a copy that threw left its holes (run): they are not this message's
   if (holes.length !== 0) abandonHoles();
   holesOn = true;
   holeExports = e;
@@ -968,7 +961,7 @@ function encodeMessage(v: unknown, e: Exports): number {
   const n = encodeScratch(v);
   holesOn = false;
   holeExports = null;
-  return n + holeBytes;
+  return n;
 }
 
 /** Drops the holes of a message that was not sent (its encoding threw, or it was held back). */
@@ -976,31 +969,25 @@ function abandonHoles(): void {
   holesOn = false;
   holeExports = null;
   holes.length = 0;
-  holeBytes = 0;
 }
 
 /**
- * Copies the message (encodeMessage's) into the module's memory at `p`: the scratch's bytes and each hole's view, in
- * order, with each big view's bytes copied once. `mem` is the memory as bytes, taken after the allocation.
+ * Gives each hole of the message (encodeMessage's) its own room in the module, copies its bytes there and writes the
+ * room's address into the message's slot, then copies the scratch's bytes to `p`. Every room is allocated with
+ * rodeo_alloc, which may grow the memory, so the memory is taken again after each allocation.
  */
-function copyMessage(mem: Uint8Array, p: number): void {
-  if (holes.length === 0) {
-    // a short input is copied unit by unit: a subarray and set cost more than the copy (a view made for each call)
-    if (pos <= 64 && p + pos <= mem.length) {
-      for (let i = 0; i < pos; i++) mem[p + i] = buf[i]!;
-    } else mem.set(buf.subarray(0, pos), p);
-    return;
-  }
-  let at = 0;
-  let q = p;
+function copyMessage(r: Running, p: number): void {
+  const e = r.exports;
   for (const h of holes) {
-    mem.set(buf.subarray(at, h.at), q);
-    q += h.at - at;
-    at = h.at;
-    mem.set(h.view, q);
-    q += h.view.length;
+    const q = e.rodeo_alloc(h.view.length) >>> 0;
+    viewOf(r, e.memory.buffer).set(h.view, q);
+    dv.setUint32(h.at, q, true);
   }
-  mem.set(buf.subarray(at, pos), q);
+  const mem = viewOf(r, e.memory.buffer);
+  // a short input is copied unit by unit: a subarray and set cost more than the copy (a view made for each call)
+  if (pos <= 64 && p + pos <= mem.length) {
+    for (let i = 0; i < pos; i++) mem[p + i] = buf[i]!;
+  } else mem.set(buf.subarray(0, pos), p);
 }
 
 /** A value as bytes, as the crates read them. */

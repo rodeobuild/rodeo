@@ -64,6 +64,10 @@ mod doubling {
     /// twice what a read needed (ac28jp: 1.6 GB for 796 MB live, past the module's 1 GB); this holds about 3% spare.
     const STEP_DIV: usize = 32;
     const MIN_STEP_PAGES: usize = 128;
+    /// A grow of at least this many pages (128 MB) by one allocation, a big input's room, is not doubled: that allocation
+    /// needs the room it took, and the doubling only adds to it (ger30's 233 MB input: 241 MB needed, 483 MB held).
+    /// Smaller grows still double (wasm.check's grow past 64 MB relies on it).
+    const SKIP_DOUBLE_GROW_PAGES: usize = 2048;
     /// From 2 GB on the memory is taken up to the maximum in one grow (the trap of 9l2 in RUST.md: small grows there
     /// each cost V8 a full collection).
     const TAKE_REST_FROM_PAGES: usize = 32768;
@@ -74,7 +78,7 @@ mod doubling {
     /// V8 answers with a full garbage collection (a walk of 180,000 sweeps spent most of its time there, at 3.6 GB):
     /// so then the memory is taken up to the maximum in one grow instead.
     unsafe fn double(before: usize) {
-        if pages() == before || RESERVING.swap(true, Ordering::Relaxed) {
+        if pages() == before || pages() - before >= SKIP_DOUBLE_GROW_PAGES || RESERVING.swap(true, Ordering::Relaxed) {
             return;
         }
         let now = pages();
@@ -146,6 +150,8 @@ const MAX_RESERVE: usize = 256 << 20;
 const RESERVE_FROM: usize = 4096;
 
 thread_local! {
+    /// the bytes of the rooms a call's message gave over (take_room), in this call
+    static EXTERNAL: Cell<usize> = const { Cell::new(0) };
     static OUT: RefCell<Vec<u8>> = const { RefCell::new(Vec::new()) };
     static HELD: Cell<u32> = const { Cell::new(0) };
     static ENCODED: RefCell<Option<Vec<u8>>> = const { RefCell::new(None) };
@@ -196,6 +202,19 @@ pub fn alloc(len: usize) -> *mut u8 {
     p
 }
 
+/// The room of `len` bytes at `at` that `alloc` gave (a byte array a call's message holds apart, value.rs's tag 20),
+/// taken over as a Vec: the module's memory it is in is then the Vec's, freed when the Vec is dropped.
+///
+/// # Safety
+/// `at` and `len` must be what `alloc` gave for a room no one else owns (the message names it once).
+pub unsafe fn take_room(at: usize, len: usize) -> Result<Vec<u8>, String> {
+    if at == 0 || len == 0 {
+        return Err("a byte array's room is empty".to_string());
+    }
+    EXTERNAL.with(|x| x.set(x.get() + len));
+    Ok(Vec::from_raw_parts(at as *mut u8, len, len))
+}
+
 /// # Safety
 /// `p` and `len` must be what `alloc` gave.
 pub unsafe fn free(p: *mut u8, len: usize) {
@@ -205,15 +224,21 @@ pub unsafe fn free(p: *mut u8, len: usize) {
 /// # Safety
 /// `p` and `len` must be what `alloc` gave, with the input written there.
 pub unsafe fn call(op: u32, p: *mut u8, len: usize, f: fn(u32, Value) -> Result<Value, String>) -> u32 {
-    // a small input needs no room reserved in advance (its work fits in the memory there is): the reserve is an alloc
-    // and a free a call would pay for nothing
-    #[cfg(target_arch = "wasm32")]
-    if len >= RESERVE_FROM {
-        doubling::reserve(len.saturating_mul(RESERVE_PER_BYTE).min(MAX_RESERVE));
-    }
+    EXTERNAL.with(|x| x.set(0));
     let input = Vec::from_raw_parts(p, len, len.max(1));
-    let parsed = value::from_bytes(&input).map(unpacked);
+    let parsed = value::from_message(&input).map(unpacked);
     drop(input);
+    // the room is reserved for the whole input, its byte arrays included (they were the input's bytes, and the reader
+    // scans them): reserving only the scratch's bytes made a 287 MB file's first call about 18% slower (ac28jp). A small
+    // input needs no room reserved in advance (its work fits in the memory there is): the reserve is an alloc and a free
+    // a call would pay for nothing
+    #[cfg(target_arch = "wasm32")]
+    {
+        let total = len.saturating_add(EXTERNAL.with(|x| x.get()));
+        if total >= RESERVE_FROM {
+            doubling::reserve(total.saturating_mul(RESERVE_PER_BYTE).min(MAX_RESERVE));
+        }
+    }
     // the last result's room goes first, so a big model's bytes are not held twice
     OUT.with(|o| *o.borrow_mut() = Vec::new());
     ENCODED.with(|e| *e.borrow_mut() = None);

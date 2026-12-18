@@ -21,6 +21,9 @@
 //!  19 an object of a shape written before: u32 its shape number, then its values in the shape's key order. A reader
 //!     makes the many objects of one shape with one compiled constructor, about eight times as fast as setting their
 //!     keys one by one (wasm.ts)
+//! 20 a Uint8Array held outside the message, in its own room (a call's message only, from_message): u32 length, then
+//!     u32 the room's address in the module's memory, which the module takes over (no copy of its bytes). wasm.ts
+//!     writes these for the big byte arrays of a call, each room from rodeo_alloc.
 //! The crates write every object as 18 or 19; 7 is what the TypeScript writes, and both readers take all three.
 
 use crate::wasm::{from_le_bytes, le_bytes, Plain};
@@ -772,6 +775,8 @@ struct Reader<'a> {
     keys: Vec<Arc<str>>,
     /// the shapes (key lists) read so far, by number: each object of a shape shares its key list
     shapes: Vec<Arc<[Arc<str>]>>,
+    /// whether this is a call's message, which may hold byte arrays in rooms of their own (tag 20)
+    call: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -895,6 +900,17 @@ impl<'a> Reader<'a> {
                 let s = self.take(4)?;
                 Value::Num(i32::from_le_bytes(s.try_into().unwrap()) as f64)
             }
+            20 => {
+                if !self.call {
+                    return Err("a byte array held outside the message, which only a call's message has".to_string());
+                }
+                let n = self.u32()?;
+                let at = self.u32()?;
+                // SAFETY: a call's message (wasm.ts) gives each such array a room of its own from rodeo_alloc, `n` bytes
+                // long with capacity `n` (alloc's Vec, forgotten), and names it once; the room is taken over here, so the
+                // array is owned by the value alone
+                Value::Bytes(unsafe { crate::wasm::take_room(at, n)? })
+            }
             t => return Err(format!("a value with tag {t}, which is not one")),
         })
     }
@@ -902,6 +918,14 @@ impl<'a> Reader<'a> {
 
 /// The value these bytes hold.
 pub fn from_bytes(b: &[u8]) -> Result<Value, String> {
-    let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new() };
+    let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new(), call: false };
+    r.value()
+}
+
+/// The value a call's message holds (wasm.rs's `call`): as from_bytes, and its byte arrays held in rooms of their own
+/// (tag 20) are taken over rather than copied. Such a room is owned by the value once read; one the reader never
+/// reaches (the message failed earlier) is not freed.
+pub fn from_message(b: &[u8]) -> Result<Value, String> {
+    let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new(), call: true };
     r.value()
 }
