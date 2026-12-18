@@ -50,8 +50,13 @@ pub fn pt_of(v: &Value) -> P {
     P { x: field(v, "x"), y: field(v, "y") }
 }
 
+/// An `{x, y}` object of exact capacity: `Obj::new().set` grows its entries to four, and a shape keeps one such object per point.
+pub fn xy_obj(x: f64, y: f64) -> Obj {
+    Obj(Vec::with_capacity(2)).set("x", x).set("y", y)
+}
+
 pub fn pt_value(q: P) -> Value {
-    Value::from(Obj::new().set("x", q.x).set("y", q.y))
+    Value::from(xy_obj(q.x, q.y))
 }
 
 pub fn pts_value(v: Vec<P>) -> Value {
@@ -558,7 +563,7 @@ pub fn p3_of(v: &Value) -> P3 {
 }
 
 pub fn p3_value(q: P3) -> Value {
-    Value::from(Obj::new().set("x", q.x).set("y", q.y).set("z", q.z))
+    Value::from(Obj(Vec::with_capacity(3)).set("x", q.x).set("y", q.y).set("z", q.z))
 }
 
 /// building.ts's arcShape: an Archicad arc or circle as a Rodeo shape, or its points when it is a turned ellipse.

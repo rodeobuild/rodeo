@@ -576,6 +576,13 @@ pub(crate) fn objects_stages(
     let walls_now = arr(construction.get("walls"));
     let lp: &Value = &arch.libparts;
     let out = doors_windows(setup, lp, walls_now, &stage.hosts, &stage.module_copies, attributes, &mut runs, objects, drawing, &arch.table)?;
+    // the objects so far (the curtain walls and the doors) are written as they are made, in order, when the model is streamed: the
+    // placed stage below writes the rest the same way, so the doors' Values are not held through it
+    if let Some(s) = stream.as_deref_mut() {
+        for v in objects.drain(..) {
+            s.put(v);
+        }
+    }
     let mut openings = out.openings;
     if cut == 13 {
         return Ok(ObjectsOut::cut());

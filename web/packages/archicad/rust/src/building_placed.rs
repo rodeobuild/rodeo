@@ -259,6 +259,19 @@ fn has_key(o: &Value, key: &str) -> bool {
     matches!(o, Value::Obj(kv) if kv.iter().any(|(k, _)| k.as_str() == key))
 }
 
+/// A plan item's draw: its shape and attrs moved out of the item (the item has no later reader), as `draw_row` would clone them.
+fn draw_take(storey: &Value, category: &Value, mut it: Value) -> Value {
+    let mut take = |key: &str| -> Value {
+        match &mut it {
+            Value::Obj(kv) => kv.iter_mut().find(|(k, _)| k.as_str() == key).map(|(_, v)| v.take()).unwrap_or(Value::Undefined),
+            _ => Value::Undefined,
+        }
+    };
+    let shape = take("shape");
+    let attrs = take("attrs");
+    draw_row(storey, category, shape, attrs)
+}
+
 /// The part's plan symbol (partPlan with archicadObjects' planLook) as { shape, attrs } values.
 pub(crate) fn plan_items(setup: &Setup, fill_kinds: &[(Value, Value)], run: &PartRun, frame: &Frame) -> Vec<Value> {
     let pen = |p: f64| setup.pen_of(&Value::Num(p));
@@ -554,8 +567,8 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
         }
         if let Some(r) = run.as_deref() {
             if bodies.is_empty() && plan_len > 0 && (!r.has3d || !model_part || ran_clean(r) || !sized) {
-                for it in &plan_items(setup, &fill_kinds, r, &frame) {
-                    drawing.push(draw_row(&storey, &category, it.get("shape").clone(), it.get("attrs").clone()));
+                for it in plan_items(setup, &fill_kinds, r, &frame) {
+                    drawing.push(draw_take(&storey, &category, it));
                 }
                 continue;
             }
@@ -608,8 +621,8 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
             None => Vec::new(),
         };
         if !symbol.is_empty() {
-            for it in &symbol {
-                drawing.push(draw_row(&storey, &category, it.get("shape").clone(), it.get("attrs").clone()));
+            for it in symbol {
+                drawing.push(draw_take(&storey, &category, it));
             }
         } else if sized {
             // (a2 || 1): a zero or NaN length divides by one

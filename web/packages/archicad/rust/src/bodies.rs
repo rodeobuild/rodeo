@@ -498,7 +498,7 @@ fn num(v: &Value) -> f64 {
 }
 
 fn pt_value(q: P) -> Value {
-    Value::from(Obj::new().set("x", q.x).set("y", q.y))
+    Value::from(crate::building_geom::xy_obj(q.x, q.y))
 }
 
 fn pts_value(v: Vec<P>) -> Value {
