@@ -10,6 +10,7 @@ use crate::pln::{
 use crate::libparts::{stream_content, StreamedContent};
 use rodeo_format::js;
 use rodeo_format::Value;
+use std::cell::RefCell;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Where a class's own data starts: after the class GUID and the 23-byte object header.
@@ -118,6 +119,15 @@ const fn nibble(c: u8) -> u8 {
 
 /// A GUID as its 16 bytes.
 pub type Guid = [u8; 16];
+
+/// What the classification scan reads from one link of an object (classifications.rs's link_facts): the element or building
+/// material classification (tag 11) and its target item. Kept for a stored object once its payload is decoded (see
+/// `Objects::note_decoded`), so the scan does not decode it again.
+#[derive(Clone, Copy)]
+pub struct LinkFact {
+    pub element: bool,
+    pub target: Guid,
+}
 
 /// A length-prefixed UTF-16 string at `o` (objects.ts's utf16At): its code units and where it ends.
 pub struct Utf16 {
@@ -247,6 +257,12 @@ pub struct Objects<'a> {
     classes: Vec<(String, Vec<Object<'a>>)>,
     /// the library files gathered as they were read (stream_content): not objects of any class (see StreamedContent)
     streamed: &'a [StreamedContent],
+    /// per class (parallel to `classes`): whether its objects are kept in stored form (LAZY_PARAM_CLASSES, the whole-model
+    /// gather), so that `data` is the allocation as the file holds it and `payload` decodes it
+    stored: Vec<bool>,
+    /// the link facts of the stored objects whose payload was decoded (by GUID), kept by the gathered classes (`Gathered::link_facts`);
+    /// None for objects that are not gathered (`from_value`)
+    facts: Option<&'a RefCell<BTreeMap<Guid, Vec<LinkFact>>>>,
 }
 
 impl<'a> Objects<'a> {
@@ -267,13 +283,79 @@ impl<'a> Objects<'a> {
             }
             classes.push((cls, objs));
         }
-        Ok(Objects { classes, streamed: &[] })
+        let stored = vec![false; classes.len()];
+        Ok(Objects { classes, streamed: &[], stored, facts: None })
     }
 
     /// The objects of a gathered file, borrowed from it: the same classes and objects `from_value` reads from its Map.
     pub fn from_gathered(g: &'a Gathered) -> Objects<'a> {
-        let classes = g.classes.iter().map(|(cls, list)| (hex_of(cls), list.iter().map(|(guid, s)| Object { guid: *guid, data: g.bytes(*s) }).collect())).collect();
-        Objects { classes, streamed: &g.streamed }
+        let classes: Vec<(String, Vec<Object<'a>>)> =
+            g.classes.iter().map(|(cls, list)| (hex_of(cls), list.iter().map(|(guid, s)| Object { guid: *guid, data: g.bytes(*s) }).collect())).collect();
+        let stored = g.classes.iter().map(|(_, list)| list.first().map_or(false, |(_, s)| s.stored)).collect();
+        Objects { classes, streamed: &g.streamed, stored, facts: if g.record_facts { Some(&g.link_facts) } else { None } }
+    }
+
+    /// Drops the link facts once the classification scan has read them (the gathered classes are held on after it, and the facts are
+    /// not read again).
+    pub fn release_facts(&self) {
+        if let Some(f) = self.facts {
+            *f.borrow_mut() = BTreeMap::new();
+        }
+    }
+
+    /// Records the link facts of a stored object whose payload was just decoded (`decoded`), so the classification scan (which runs
+    /// after the library read in operation 464) reads them instead of decoding the object again. Other classes are not recorded.
+    pub fn note_decoded(&self, cls: &str, o: &Object<'a>, decoded: &[u8]) {
+        if let Some(f) = self.facts {
+            if self.is_stored(cls) {
+                f.borrow_mut().insert(o.guid, crate::classifications::link_facts(decoded));
+            }
+        }
+    }
+
+    /// Every object's link facts, class by class in the Map's order, as `for_each_payload` visits them: a stored object's facts are
+    /// the ones recorded when it was decoded (`note_decoded`), else it is decoded here (for this call only). A stored allocation
+    /// that fails to decode is an error here.
+    pub fn for_each_link_facts<F: FnMut(Guid, &[LinkFact])>(&self, mut f: F) -> Result<(), String> {
+        let recorded = self.facts.map(|c| c.borrow());
+        let mut buf = Vec::new();
+        for (i, (_, list)) in self.classes.iter().enumerate() {
+            for o in list {
+                if !self.stored[i] {
+                    let facts = crate::classifications::link_facts(o.data);
+                    f(o.guid, &facts);
+                    continue;
+                }
+                if let Some(known) = recorded.as_ref().and_then(|m| m.get(&o.guid)) {
+                    f(o.guid, known);
+                    continue;
+                }
+                buf.clear();
+                if let Some(()) = allocation_into(o.data, 0, &mut buf)? {
+                    let facts = crate::classifications::link_facts(&buf);
+                    f(o.guid, &facts);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    /// Whether a class's objects are kept in stored form (see `payload`).
+    pub fn is_stored(&self, cls: &str) -> bool {
+        self.classes.iter().position(|(c, _)| c == cls).map_or(false, |i| self.stored[i])
+    }
+
+    /// An object's payload: its data, or for a class kept in stored form, the allocation decoded (the bytes the gather
+    /// would have kept). Owned only in that case. A stored allocation was decoded once at the gather, so it decodes here.
+    pub fn payload<'o>(&self, cls: &str, o: &'o Object<'a>) -> Result<std::borrow::Cow<'o, [u8]>, String> {
+        if !self.is_stored(cls) {
+            return Ok(std::borrow::Cow::Borrowed(o.data));
+        }
+        let mut out = Vec::new();
+        match allocation_into(o.data, 0, &mut out)? {
+            Some(()) => Ok(std::borrow::Cow::Owned(out)),
+            None => Err("a stored allocation's layout is not known".to_string()),
+        }
     }
 
     /// The library files gathered as they were read (stream_content), in the file's order among the content objects.
@@ -291,9 +373,25 @@ impl<'a> Objects<'a> {
         &[]
     }
 
-    /// Every object, class by class in the Map's order.
-    pub fn all(&self) -> impl Iterator<Item = &Object<'a>> {
-        self.classes.iter().flat_map(|(_, list)| list.iter())
+    /// Every object, class by class in the Map's order, each with its payload (`payload`): a stored object's decoded bytes are
+    /// in a buffer that lasts for the call only, so `f` gets the object as it is read.
+    /// A stored allocation that fails to decode is an error here (the gather did not decode it: this is the first full decode
+    /// of a stored class, and the classifications read runs it before any list is read).
+    pub fn for_each_payload<F: FnMut(&Object<'_>)>(&self, mut f: F) -> Result<(), String> {
+        let mut buf = Vec::new();
+        for (i, (_, list)) in self.classes.iter().enumerate() {
+            for o in list {
+                if !self.stored[i] {
+                    f(o);
+                    continue;
+                }
+                buf.clear();
+                if let Some(()) = allocation_into(o.data, 0, &mut buf)? {
+                    f(&Object { guid: o.guid, data: &buf });
+                }
+            }
+        }
+        Ok(())
     }
 }
 
@@ -382,6 +480,10 @@ pub struct Gathered {
     pub streamed: Vec<StreamedContent>,
     /// whether a library content object is read as it is gathered (operation 464's whole file), not kept
     stream_content: bool,
+    /// the link facts of the stored objects decoded so far (see `Objects::note_decoded`)
+    pub link_facts: RefCell<BTreeMap<Guid, Vec<LinkFact>>>,
+    /// whether the library read records them (off when no classification scan follows it: the picture run's second half)
+    pub record_facts: bool,
 }
 
 /// Where an object's payload is: its chunk and the bytes [start, end) of it.
@@ -390,7 +492,14 @@ pub struct Span {
     chunk: usize,
     start: usize,
     end: usize,
+    /// the bytes are the allocation as the file holds it (a LAZY_PARAM_CLASSES object), not its payload
+    stored: bool,
 }
+
+/// The parameter-list classes the whole-model gather keeps in stored form: their allocations stay packed until a list is read
+/// (`Objects::payload`), so the decoded payloads (about 3.4 times the packed bytes) are not held through the gather.
+/// CLS_USER_PARAMS, CLS_CURRENT_PARAMS and CLS_PROGRAM_PARAMS (libparts.rs).
+const LAZY_PARAM_CLASSES: [Guid; 3] = [g("7d22db11e4dbaf4588b66fddea993f71"), g("cde72b806ce1004bbcc54bdc0d287cc6"), g("14321661fac7a841bbe6817da0323144")];
 
 /// The gathered objects' extent at a point, for `Gathered::rollback`.
 struct Mark {
@@ -411,7 +520,15 @@ const MAX_PAYLOAD: usize = 256 << 20;
 
 impl Gathered {
     pub fn new() -> Gathered {
-        Gathered { classes: Vec::new(), index: BTreeMap::new(), chunks: Vec::new(), streamed: Vec::new(), stream_content: false }
+        Gathered {
+            classes: Vec::new(),
+            index: BTreeMap::new(),
+            chunks: Vec::new(),
+            streamed: Vec::new(),
+            stream_content: false,
+            link_facts: RefCell::new(BTreeMap::new()),
+            record_facts: true,
+        }
     }
 
     /// The chunk the next payload of `need` bytes is written into: the last one while it has room for the payload, else a new one
@@ -495,7 +612,7 @@ impl Gathered {
             for (_, s) in objs.iter_mut() {
                 let start = buf.len();
                 buf.extend_from_slice(&old[s.chunk][s.start..s.end]);
-                *s = Span { chunk: 0, start, end: buf.len() };
+                *s = Span { chunk: 0, start, end: buf.len(), stored: s.stored };
             }
         }
         drop(old);
@@ -526,7 +643,20 @@ impl Gathered {
             self.classes
                 .iter()
                 .map(|(cls, objs)| {
-                    let list = objs.iter().map(|(guid, s)| Value::Arr(vec![Value::Str(hex_of(guid)), Value::Bytes(self.bytes(*s).to_vec())])).collect();
+                    let list = objs
+                        .iter()
+                        .map(|(guid, s)| {
+                            // a stored object (the whole-model gather only) answers its payload, as the TypeScript expects it
+                            let payload = if s.stored {
+                                let mut out = Vec::new();
+                                let _ = allocation_into(self.bytes(*s), 0, &mut out);
+                                out
+                            } else {
+                                self.bytes(*s).to_vec()
+                            };
+                            Value::Arr(vec![Value::Str(hex_of(guid)), Value::Bytes(payload)])
+                        })
+                        .collect();
                     Value::Arr(vec![Value::Str(hex_of(cls)), Value::Arr(list)])
                 })
                 .collect(),
@@ -708,6 +838,20 @@ fn take(b: &[u8], at: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Resu
             return Ok(());
         }
     }
+    if into.stream_content && LAZY_PARAM_CLASSES.contains(&cls) {
+        // a parameter list is kept as the allocation the file holds (its QuickLZ packed): the classifications read decodes each one
+        // (`Objects::for_each_payload`, which fails on a bad one), and the library read decodes a list when it reads it (`payload`)
+        if allocation_size(b, at).is_none() {
+            return Ok(());
+        }
+        let guid = guid_at(b, at + 11);
+        let from = at as usize;
+        let chunk = into.open_chunk(b.len() - from);
+        let start = into.chunks[chunk].len();
+        into.chunks[chunk].extend_from_slice(&b[from..]);
+        into.commit(cls, guid, Span { chunk, start, end: into.chunks[chunk].len(), stored: true });
+        return Ok(());
+    }
     if into.stream_content && cls == CONTENT_GUID {
         // a library file is read here, as it is gathered, when it has no links the readers that scan every object would use: its
         // payload is then not kept (the class is not held); otherwise it is kept like any other object
@@ -723,7 +867,7 @@ fn take(b: &[u8], at: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Resu
         let chunk = into.open_chunk(payload.len());
         let start = into.chunks[chunk].len();
         into.chunks[chunk].extend_from_slice(&payload);
-        into.commit(cls, guid, Span { chunk, start, end: into.chunks[chunk].len() });
+        into.commit(cls, guid, Span { chunk, start, end: into.chunks[chunk].len(), stored: false });
         return Ok(());
     }
     // the payload is written into the gathered chunks where it goes (nothing is written when its layout isn't known)
@@ -735,7 +879,7 @@ fn take(b: &[u8], at: i64, wanted: Option<&Wanted>, into: &mut Gathered) -> Resu
     if allocation_into(b, at, &mut into.chunks[chunk])?.is_none() {
         return Ok(());
     }
-    let span = Span { chunk, start, end: into.chunks[chunk].len() };
+    let span = Span { chunk, start, end: into.chunks[chunk].len(), stored: false };
     into.commit(cls, guid_at(b, at + 11), span);
     Ok(())
 }
@@ -786,3 +930,4 @@ fn canonical_guid(s: &str) -> Option<Guid> {
     }
     Some(parse_guid(s))
 }
+

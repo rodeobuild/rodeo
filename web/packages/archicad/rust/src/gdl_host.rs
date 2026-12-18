@@ -209,9 +209,9 @@ pub struct PartScripts {
     script3d: Option<Program>,
     errors: Vec<String>,
     /// the master script's text, and each drawing's text with the master in front (None where the section is absent)
-    master_text: Option<Units>,
-    text2d: Option<Units>,
-    text3d: Option<Units>,
+    master_text: Option<Rc<Units>>,
+    text2d: Option<Rc<Units>>,
+    text3d: Option<Rc<Units>>,
 }
 
 /// The project's library (host.ts's Library): the files, the indexes that find a part's file, the attributes by name, the
@@ -526,8 +526,8 @@ impl<'a> HostFile<'a> {
 
     fn compute_scripts(&self) -> Result<PartScripts, Hand> {
         let mut errors = Vec::new();
-        let master_text = gsm_script(self.bytes, &self.gsm, "1DSC").map(|s| s.encode_utf16().collect::<Units>());
-        let compile = |section: &str, text: &Option<Units>, errors: &mut Vec<String>| -> Result<Option<Program>, Hand> {
+        let master_text = gsm_script(self.bytes, &self.gsm, "1DSC").map(|s| Rc::new(s.encode_utf16().collect::<Units>()));
+        let compile = |section: &str, text: &Option<Rc<Units>>, errors: &mut Vec<String>| -> Result<Option<Program>, Hand> {
             let Some(t) = text else { return Ok(None) };
             match parse(t) {
                 Ok(p) => Ok(Some(p)),
@@ -538,7 +538,7 @@ impl<'a> HostFile<'a> {
                 Err(Fail::Hand) => Err(Hand("GDL script nested past the module's limit".into())),
             }
         };
-        let with_master = |section: &str| -> Option<Units> {
+        let with_master = |section: &str| -> Option<Rc<Units>> {
             let own = gsm_script(self.bytes, &self.gsm, section)?;
             let mut t: Units = Vec::new();
             if let Some(m) = &master_text {
@@ -546,7 +546,7 @@ impl<'a> HostFile<'a> {
                 t.extend(ascii("\n"));
             }
             t.extend(own.encode_utf16());
-            Some(t)
+            Some(Rc::new(t))
         };
         let master = compile("1DSC", &master_text, &mut errors)?;
         let text2d = with_master("2DSC");

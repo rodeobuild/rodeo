@@ -2,7 +2,7 @@
 //! and building material is filed under, step for step. Its links section (`links_of`) and the first section's strings
 //! are read as the TypeScript reads them.
 
-use crate::objects::{byte, g, guid_at, guid_text, u32, utf16_at, Guid, Objects, OBJECT_DATA};
+use crate::objects::{byte, g, guid_at, guid_text, u32, utf16_at, Guid, LinkFact, Objects, OBJECT_DATA};
 use crate::text_value;
 use rodeo_format::{Obj, Value};
 use std::collections::HashMap;
@@ -104,6 +104,22 @@ fn texts_from(d: &[u8], from: i64, limit: i64, max: usize) -> Vec<Vec<u16>> {
     out
 }
 
+/// The link facts of one payload, in the links' order: each element or building material link (tag 11) and its first target. A
+/// payload shorter than 39 bytes has none (the scan's own rule). Recorded per stored object by the library read (Objects::note_decoded).
+pub fn link_facts(d: &[u8]) -> Vec<LinkFact> {
+    let mut out = Vec::new();
+    if d.len() < 39 {
+        return out;
+    }
+    for l in links_of(d) {
+        if l.tag != 0x11 || (l.typ != LINK_ELEMENT && l.typ != LINK_BUILDING_MATERIAL) {
+            continue;
+        }
+        out.push(LinkFact { element: l.typ == LINK_ELEMENT, target: l.targets[0] });
+    }
+    out
+}
+
 /// readClassifications(objects) as a Value: {systems, items, elements, materials, skipped}.
 pub fn read_classifications(objects: &Objects) -> R<Value> {
     // the items first: a name, and the parent and children links
@@ -177,26 +193,19 @@ pub fn read_classifications(objects: &Objects) -> R<Value> {
     let mut elements: OMapLike<Guid> = OMapLike::new();
     let mut materials: OMapLike<Guid> = OMapLike::new();
     let mut unresolved = 0u32;
-    for o in objects.all() {
-        if o.data.len() < 39 {
-            continue;
-        }
-        for l in links_of(o.data) {
-            if l.tag != 0x11 || (l.typ != LINK_ELEMENT && l.typ != LINK_BUILDING_MATERIAL) {
-                continue;
-            }
-            let target = l.targets[0];
-            if !items.contains_key(&target) {
+    objects.for_each_link_facts(|guid, facts| {
+        for f in facts {
+            if !items.contains_key(&f.target) {
                 unresolved += 1;
                 continue;
             }
-            if l.typ == LINK_ELEMENT {
-                elements.set(o.guid, target);
+            if f.element {
+                elements.set(guid, f.target);
             } else {
-                materials.set(o.guid, target);
+                materials.set(guid, f.target);
             }
         }
-    }
+    })?;
 
     let systems_value: Vec<Value> = systems
         .iter()

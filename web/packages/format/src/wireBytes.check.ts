@@ -668,6 +668,12 @@ function same(label: string, v: unknown): void {
     // value.rs reads its own bytes (kept strings, tags 21 and 22, among them) and writes them again the same
     const again = echoOf(probe, echo);
     if (again.length !== echo.length || again.some((b, i) => b !== echo[i])) fail(`${label}: value.rs's echo, read and written again by value.rs, differs`);
+    // value.rs's Writer, the value written part by part (operation 57): to_bytes's very bytes (the echo's)
+    const streamed = echoOf(probe, got.bytes, 57);
+    if (streamed.length !== echo.length || streamed.some((b, i) => b !== echo[i])) {
+      const at = streamed.findIndex((b, i) => b !== echo[i]);
+      fail(`${label}: the Writer's bytes differ from to_bytes's (${streamed.length} against ${echo.length}, first at ${at})`);
+    } else writerCompared++;
     if (oldProbe) {
       const before = echoOf(oldProbe, got.bytes);
       if (before.length !== echo.length || before.some((b, i) => b !== echo[i])) fail(`${label}: value.rs's bytes differ from the older probe's (${echo.length} against ${before.length})`);
@@ -691,10 +697,10 @@ async function probeAt(path: string | undefined): Promise<ProbeExports | null> {
   const { instance } = await WebAssembly.instantiate(readFileSync(path), mathImports);
   return instance.exports as unknown as ProbeExports;
 }
-function echoOf(e: ProbeExports, bytes: Uint8Array): Uint8Array {
+function echoOf(e: ProbeExports, bytes: Uint8Array, op = 0): Uint8Array {
   const p = e.rodeo_alloc(bytes.length) >>> 0;
   new Uint8Array(e.memory.buffer, p, bytes.length).set(bytes);
-  const status = e.rodeo_call(0, p, bytes.length);
+  const status = e.rodeo_call(op, p, bytes.length);
   const out = new Uint8Array(e.memory.buffer, e.rodeo_out_ptr() >>> 0, e.rodeo_out_len() >>> 0).slice();
   if (status !== 0) throw new Error(`the probe gave status ${status}: ${new TextDecoder().decode(out)}`);
   return out;
@@ -703,6 +709,7 @@ const PROBE_PATH = process.env.WIRE_PROBE ?? new URL("../../target/wasm32-unknow
 const probe = await probeAt(PROBE_PATH);
 const oldProbe = await probeAt(process.env.WIRE_PROBE_OLD);
 let rustCompared = 0;
+let writerCompared = 0;
 let rustSameAsJs = 0;
 if (!probe) console.log(`     (no format probe at ${PROBE_PATH}: build it with cargo build --release --target wasm32-unknown-unknown -p rodeo-format-probe, or set WIRE_PROBE; value.rs not checked)`);
 
@@ -748,8 +755,15 @@ if (probe) {
 // ones always in full.
 // value.rs's echo of values that repeat strings of each length, in arrays, objects, Maps (as keys and values) and as
 // strings equal to a key, decodes to the same value; its bytes are shorter than the same value with no repeats would
-// make them when they repeat, never longer; and the decoded repeats are the one string
+// make them when they repeat, never longer; and the decoded repeats are the one string. The Writer (operation 57, the
+// value part by part and in parts whole) keeps the same strings: to_bytes's very bytes.
 if (probe) {
+  const streamedSame = (what: string, input: Uint8Array, echo: Uint8Array): void => {
+    const streamed = echoOf(probe, input, 57);
+    if (streamed.length !== echo.length || streamed.some((b, i) => b !== echo[i])) {
+      fail(`kept strings ${what}: the Writer's bytes differ from to_bytes's (${streamed.length} against ${echo.length}, first at ${streamed.findIndex((b, i) => b !== echo[i])})`);
+    } else writerCompared++;
+  };
   const texts = ["abc", "abcd", "ünï", "日本語x", "a".repeat(1024), "b".repeat(1025), "\ud83d\ude00!!", "id", "layerId"];
   let n = 0;
   for (let round = 0; round < 200; round++) {
@@ -759,9 +773,11 @@ if (probe) {
       map: new Map(Array.from({ length: int(6) }, () => [pick(), pick()] as const)),
       nested: [[pick(), [pick(), { [pick()]: pick() }]], pick()],
     };
-    const echo = echoOf(probe, encodeValueAndLone(v).bytes);
+    const input = encodeValueAndLone(v).bytes;
+    const echo = echoOf(probe, input);
     const d = differ(decodeValue(echo), v);
     if (d) fail(`kept strings ${round}: value.rs's echo decodes to another value, at ${d}`);
+    streamedSame(`${round}`, input, echo);
     const again = echoOf(probe, echo);
     if (again.length !== echo.length || again.some((b, i) => b !== echo[i])) fail(`kept strings ${round}: value.rs's echo written again differs`);
     n++;
@@ -770,18 +786,22 @@ if (probe) {
   // sees it, kept once, then 5 bytes each
   const s = "Design Layer-1";
   const list = Array.from({ length: 1000 }, () => s);
-  const echo = echoOf(probe, encodeValueAndLone(list).bytes);
+  const listInput = encodeValueAndLone(list).bytes;
+  const echo = echoOf(probe, listInput);
+  streamedSame("list of one string", listInput, echo);
   const want = 5 + 66 * (5 + s.length) + 934 * 5;
   if (echo.length !== want) fail(`kept strings: a list of 1,000 of one string is ${echo.length} bytes, not ${want}`);
   const back = decodeValue(echo) as string[];
   if (back.length !== 1000 || back.some((x) => x !== s)) fail("kept strings: the list decodes to other strings");
   // shorter than 4 bytes and longer than 1024: in full every time
   for (const t of ["abc", "c".repeat(1025)]) {
-    const e = echoOf(probe, encodeValueAndLone(Array.from({ length: 200 }, () => t)).bytes);
+    const tInput = encodeValueAndLone(Array.from({ length: 200 }, () => t)).bytes;
+    const e = echoOf(probe, tInput);
+    streamedSame(`${t.length}-byte strings`, tInput, e);
     if (e.length !== 5 + 200 * (5 + t.length)) fail(`kept strings: ${t.length} bytes are kept (${e.length} bytes)`);
   }
   compared += n + 3;
-  console.log(`ok   kept strings: ${n} values echoed by value.rs to the same value and the same bytes again; repeats by number, short and long ones in full`);
+  console.log(`ok   kept strings: ${n} values echoed by value.rs to the same value and the same bytes again, the Writer's bytes the same; repeats by number, short and long ones in full`);
 }
 
 const ROUNDS = Number(process.env.WIRE_ROUNDS ?? 20000);
@@ -867,6 +887,6 @@ const bigBytes = encodeValueAndLone(big).bytes;
 console.log(`     timing, 300,000 writer-shaped objects (${(bigBytes.length / 1e6).toFixed(1)} MB), warm: encode ${best(() => encodeValueAndLone(big)).toFixed(0)} ms against the reference's ${best(() => refEncodeValueAndLone(big)).toFixed(0)}, decode ${best(() => decodeValue(bigBytes)).toFixed(0)} against ${best(() => refDecodeValue(bigBytes)).toFixed(0)}`);
 console.log(`     timing, a 20 MB string: encode ${best(() => encodeValueAndLone(bigString)).toFixed(0)} ms against the reference's ${best(() => refEncodeValue(bigString)).toFixed(0)}`);
 
-if (probe) console.log(`     value.rs: ${rustCompared.toLocaleString("en")} values echoed to the same value${oldProbe ? ", the same bytes as the older probe's" : ""}; ${rustSameAsJs.toLocaleString("en")} of them in the very bytes encodeValue wrote`);
+if (probe) console.log(`     value.rs: ${rustCompared.toLocaleString("en")} values echoed to the same value, ${writerCompared.toLocaleString("en")} written by the Writer in to_bytes's bytes${oldProbe ? ", the same bytes as the older probe's" : ""}; ${rustSameAsJs.toLocaleString("en")} of them in the very bytes encodeValue wrote`);
 console.log(failures === 0 ? `all wireBytes checks pass (${compared.toLocaleString("en")} values: the same bytes, the same values, the same lone flag)` : `${failures} failures in ${compared} values`);
 if (failures) process.exit(1);

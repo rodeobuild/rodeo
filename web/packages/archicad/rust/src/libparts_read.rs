@@ -348,8 +348,19 @@ impl<'r, 'a> Reader<'r, 'a> {
         }
         let found = self.param_objs.iter().find_map(|(cls, m)| m.get(&g).map(|o| (*cls, *o)));
         let got = match found {
-            Some((cls, o)) => match read_gdl_params(o.data, &mut self.names) {
-                Ok(v) => Some(Rc::new(v)),
+            // a list of a whole-model gather is kept packed (objects.rs LAZY_PARAM_CLASSES): its payload is decoded here, for this read only
+            Some((cls, o)) => match self.objects.payload(cls, o).map(|p| {
+                // the decode records the classification scan's link facts for this stored object (Objects::note_decoded)
+                self.objects.note_decoded(cls, o, &p);
+                p
+            }) {
+                Ok(p) => match read_gdl_params(&p, &mut self.names) {
+                    Ok(v) => Some(Rc::new(v)),
+                    Err(_) => {
+                        self.fail(class_name(cls));
+                        None
+                    }
+                },
                 Err(_) => {
                     self.fail(class_name(cls));
                     None
@@ -599,15 +610,16 @@ impl<'r, 'a> Reader<'r, 'a> {
         if self.story_by_referee.is_none() {
             let mut m: HashMap<Guid, Guid> = HashMap::new();
             let objects = self.objects;
-            for o in objects.all() {
-                let Some(l) = links_of(o.data) else { continue };
-                let Some(story) = one(&l, LINK_OBJECT_STORY) else { continue };
+            // a stored class's bad allocation is the classifications read's error: that read runs over these objects first
+            let _ = objects.for_each_payload(|o| {
+                let Some(l) = links_of(o.data) else { return };
+                let Some(story) = one(&l, LINK_OBJECT_STORY) else { return };
                 for en in &l.entries {
                     for r in &en.refs {
                         m.entry(*r).or_insert(story);
                     }
                 }
-            }
+            });
             self.story_by_referee = Some(m);
         }
         self.story_by_referee.as_ref().and_then(|m| m.get(&guid).copied())

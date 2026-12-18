@@ -10,7 +10,7 @@
 //! values END returned, the variables, the Space, the DrawState, the PUT buffer, the PartMaterials, the warnings, and the model's
 //! bodies and the plan's items (both empty: no geometry runs here).
 
-use super::ast::{Access, BinOp, Expr, Ins, LValue, Program, UnOp};
+use super::ast::{Access, BinOp, Expr, Ins, LValue, Name, Program, UnOp};
 use super::functions::{call_function, truthy, FnEnv, Param, RequestHost, RequestIo};
 use super::parser::{parse, Fail};
 use super::runtime::{
@@ -95,16 +95,16 @@ impl<K: Hash + Eq + Clone, V> OrdMap<K, V> {
 /// it; None where the part has no such script) and its parameters with their defaults.
 pub struct MacroSrc {
     pub params: Vec<Param>,
-    pub master: Option<Units>,
-    pub script2d: Option<Units>,
-    pub script3d: Option<Units>,
+    pub master: Option<Rc<Units>>,
+    pub script2d: Option<Rc<Units>>,
+    pub script3d: Option<Rc<Units>>,
     /// the scripts compiled once for this source (what every run that calls the macro gets): the text parses once per
     /// library, as the TypeScript's scriptsOf does, not once per run that calls it. The error is a hand-over's reason.
     compiled: OnceCell<Result<Rc<Compiled>, String>>,
 }
 
 impl MacroSrc {
-    pub fn new(params: Vec<Param>, master: Option<Units>, script2d: Option<Units>, script3d: Option<Units>) -> MacroSrc {
+    pub fn new(params: Vec<Param>, master: Option<Rc<Units>>, script2d: Option<Rc<Units>>, script3d: Option<Rc<Units>>) -> MacroSrc {
         MacroSrc { params, master, script2d, script3d, compiled: OnceCell::new() }
     }
 
@@ -252,7 +252,7 @@ fn ends_with_gsm(name: &[u16]) -> bool {
 }
 
 fn compile_macro(src: &MacroSrc) -> Result<Compiled, Hand> {
-    let comp = |t: &Option<Units>| -> Result<Option<Program>, Hand> {
+    let comp = |t: &Option<Rc<Units>>| -> Result<Option<Program>, Hand> {
         match t {
             None => Ok(None),
             Some(u) => match parse(u) {
@@ -703,7 +703,7 @@ fn binary(f: &mut Frame<'_, '_>, op: BinOp, a: &Value, b: &Value) -> Value {
 fn eval(f: &mut Frame<'_, '_>, e: &Expr) -> Value {
     match e {
         Expr::Num(v) => Value::Num(*v),
-        Expr::Str(t) => text(t.clone()),
+        Expr::Str(t) => text((**t).clone()),
         Expr::Ref(lv) => {
             let v = read_lv(f, lv);
             f.spend(weight(&v));
@@ -717,18 +717,18 @@ fn eval(f: &mut Frame<'_, '_>, e: &Expr) -> Value {
                 UnOp::Plus => Value::Num(num(&v)),
             }
         }
-        Expr::Bin(op, a, b) => {
-            let va = eval(f, a);
-            let vb = eval(f, b);
+        Expr::Bin(op, ab) => {
+            let va = eval(f, &ab.0);
+            let vb = eval(f, &ab.1);
             binary(f, *op, &va, &vb)
         }
-        Expr::Fn(name, args) => match call_fn(f, name, args) {
+        Expr::Fn(fc) => match call_fn(f, &fc.name, &fc.args) {
             Some(v) => {
                 f.spend(weight(&v));
                 v
             }
             None => {
-                f.warn(&format!("unknown function {name}"));
+                f.warn(&format!("unknown function {}", fc.name));
                 Value::Num(0.0)
             }
         },
@@ -744,7 +744,7 @@ fn call_macro(
     f: &mut Frame<'_, '_>,
     name_e: &Expr,
     all: bool,
-    named: &[(String, Expr)],
+    named: &[(Name, Expr)],
     positional: &[Expr],
     returned: &[LValue],
 ) -> Result<(), Hand> {
@@ -945,7 +945,8 @@ fn exec(f: &mut Frame<'_, '_>, prog: &Program) -> Result<Vec<Value>, Hand> {
                 }
             }
             Ins::Return => next = gosub.pop().unwrap_or(ins.len()),
-            Ins::For { v, from, to, step, exit } => {
+            Ins::For(fs) => {
+                let (v, from, to, step, exit) = (&fs.v, &fs.from, &fs.to, &fs.step, &fs.exit);
                 let from_n = num(&eval(f, from));
                 let to_n = num(&eval(f, to));
                 let mut st = match step {
@@ -967,7 +968,7 @@ fn exec(f: &mut Frame<'_, '_>, prog: &Program) -> Result<Vec<Value>, Hand> {
             Ins::Next { loop_at } => {
                 let st = loops.get(loop_at).copied();
                 let for_v = match ins.get(*loop_at).map(|x| &x.ins) {
-                    Some(Ins::For { v, .. }) => Some(v),
+                    Some(Ins::For(fs)) => Some(&fs.v),
                     _ => None,
                 };
                 match (st, for_v) {
@@ -992,14 +993,15 @@ fn exec(f: &mut Frame<'_, '_>, prog: &Program) -> Result<Vec<Value>, Hand> {
                 returned = out;
                 next = ins.len();
             }
-            Ins::Cmd { name, args } => match lookup_command(name) {
+            Ins::Cmd(c) => match lookup_command(&c.name) {
                 Some(cmd) => {
-                    cmd(f, args);
+                    cmd(f, &c.args);
                     f.m.drain_notes();
                 }
                 None => {
                     // as interp.ts runs it: a command the TypeScript registers (one this port doesn't own yet) is the TypeScript's;
                     // any other is counted as unknown, unless it is one of the interface's or the definitions' (silent)
+                    let name = &c.name;
                     if super::ts_commands::is_ts_command(name) {
                         return hand(&format!("command {name}"));
                     }
@@ -1008,8 +1010,8 @@ fn exec(f: &mut Frame<'_, '_>, prog: &Program) -> Result<Vec<Value>, Hand> {
                     }
                 }
             },
-            Ins::Call { macro_, all, named, positional, returned: rets } => {
-                call_macro(f, macro_, *all, named, positional, rets)?;
+            Ins::Call(c) => {
+                call_macro(f, &c.macro_, c.all, &c.named, &c.positional, &c.returned)?;
             }
             Ins::Parameters(items) => {
                 for (name, e) in items {
@@ -1445,9 +1447,9 @@ fn attr_kind_of(s: &Units) -> Option<AttrKind> {
     })
 }
 
-fn text_opt(t: &Tree) -> Option<Units> {
+fn text_opt(t: &Tree) -> Option<Rc<Units>> {
     match t {
-        Tree::Str(_) | Tree::Str16(_) => Some(units_of(t)),
+        Tree::Str(_) | Tree::Str16(_) => Some(Rc::new(units_of(t))),
         _ => None,
     }
 }

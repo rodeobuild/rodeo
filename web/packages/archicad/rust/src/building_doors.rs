@@ -5,7 +5,7 @@
 
 use crate::attributes::read_attributes;
 use crate::building_drafting::{after_objects, DraftParts};
-use crate::building_placed::{out_value, placed_stage, placed_tail, PlacedOut, Sources};
+use crate::building_placed::{out_value, placed_stage, placed_tail, ObjectSink, PlacedOut, Sources, Streamed};
 use crate::drafting::read_drafting;
 use crate::bodies::{box_faces, P, V3};
 use crate::building_cut::cut_bodies;
@@ -19,7 +19,7 @@ use crate::classifications::read_classifications_value;
 use crate::construction_openings::{construction_value, read_construction};
 use crate::gdl_host::{part_in, Library};
 use crate::gdl_parts::{part_key, part_plan, Frame, PlanLook};
-use crate::host_read::{arch_read_of, files_of, host_read_for_stages, host_read_of, record_of};
+use crate::host_read::{arch_read_of, files_of, host_read_of, host_read_without_objects, record_of};
 use crate::libparts::{owned_library, OwnedLibFile};
 use crate::libparts_read::{read_lib_parts_indexed, units_of, PartTable};
 use crate::objects::{objects_in_file, wanted_of, Objects};
@@ -444,6 +444,7 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
         &mut after.drawing,
         0,
         None,
+        None,
     )?;
     let mut answer = Obj::new()
         .set("objects", Value::Arr(Vec::new()))
@@ -539,6 +540,7 @@ pub(crate) fn objects_stages(
     drawing: &mut Vec<Value>,
     cut: u32,
     drafting: Option<DraftingIn<'_>>,
+    mut stream: Option<&mut Streamed>,
 ) -> R<ObjectsOut> {
     // `cut` (the phase probe only, operation 463; 0 runs all): stops after the step it names, answering nothing more
     // The attributes, construction, structure and library parts are the read's, so the file is not read again (arch_read_of).
@@ -555,7 +557,8 @@ pub(crate) fn objects_stages(
     let attributes = &arch.attributes;
     let construction = &arch.construction;
     // a file with no library has no Library, so its host read carries only the stages' fields (host_read.rs)
-    let read = if arch.library.is_some() { host_read_of(&arch) } else { host_read_for_stages(&arch) };
+    // a file with a library keeps the objects in its read (the GDL host reads them through the Library); one with none leaves them out
+    let mut read = if arch.library.is_some() { host_read_of(&arch) } else { host_read_without_objects(&arch) };
     let lib = arch.library.as_ref().map(|library| {
         let (files, bytes) = files_of(library);
         Library::new(&read, &files, &bytes)
@@ -574,6 +577,13 @@ pub(crate) fn objects_stages(
     let walls_now = arr(construction.get("walls"));
     let lp: &Value = &arch.libparts;
     let out = doors_windows(setup, lp, walls_now, &stage.hosts, &stage.module_copies, attributes, &mut runs, objects, drawing, &arch.table)?;
+    // the objects so far (the curtain walls and the doors) are written as they are made, in order, when the model is streamed: the
+    // placed stage below writes the rest the same way, so the doors' Values are not held through it
+    if let Some(s) = stream.as_deref_mut() {
+        for v in objects.drain(..) {
+            s.put(v);
+        }
+    }
     let mut openings = out.openings;
     if cut == 13 {
         return Ok(ObjectsOut::cut());
@@ -598,8 +608,20 @@ pub(crate) fn objects_stages(
         if cut == 16 {
             return Ok(ObjectsOut::cut());
         }
-        let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, attributes, panels_drawn: &drawn, table: &arch.table };
-        let placed = placed_stage(setup, &sources, &mut runs, objects, drawing)?;
+        // the read's objects become Placed objects here, each Value freed as it is made (the stages below read only its stairs and materials)
+        let read_objects = if arch.library.is_some() {
+            crate::component_globals::placed_list_take(&mut read)
+        } else {
+            crate::component_globals::placed_list_picked(lp.get("objects").as_arr().unwrap_or(&[]), &arch.table)
+        };
+        let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, read_objects, attributes, panels_drawn: &drawn, table: &arch.table };
+        // written as they are made (the whole model's answer): the objects so far first, in order
+        if let Some(s) = stream.as_deref_mut() {
+            for v in objects.drain(..) {
+                s.put(v);
+            }
+        }
+        let placed = placed_stage(setup, &sources, &mut runs, &mut ObjectSink { list: objects, stream: stream.as_deref_mut() }, drawing)?;
         if cut == 15 {
             return Ok(ObjectsOut::cut());
         }
@@ -612,7 +634,7 @@ pub(crate) fn objects_stages(
     }
     if let Some(dr) = drafting {
         let Some(placed) = placed_out.as_ref() else { return Err(to_typescript("the drafting with no placed objects stage")) };
-        let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), in_views: &placed.in_views, stamps: &placed.stamps, table: &arch.table };
+        let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), object_materials: stream.as_deref().map(|s| s.materials.as_slice()), in_views: &placed.in_views, stamps: &placed.stamps, table: &arch.table };
         drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts, drafting_read.as_ref())?);
         // archicadBuilding's notes count the reads' problems (attributes, construction, structure, drafting, library parts)
         let drafting_problems = drafting_read.as_ref().map(|d| d.get("problems").clone()).unwrap_or(Value::Undefined);

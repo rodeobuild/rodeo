@@ -3,7 +3,8 @@
 //! and statements is bounded: past NEST_LIMIT the module hands the script to the TypeScript (Fail::Hand), which has no
 //! bound of its own and reads it, as the wasm stack could not take the recursion.
 
-use super::ast::{Access, BinOp, Expr, Ins, Instr, LValue, Program, UnOp};
+use super::ast::{Access, BinOp, CallSpec, CmdSpec, Expr, FnCall, ForSpec, Ins, Instr, LValue, Name, Program, UnOp};
+use std::rc::Rc;
 use super::lexer::{is_text, is_upper_text, lex, syntax, text, upper, Tok, TokType};
 use rodeo_format::js;
 use std::collections::HashMap;
@@ -112,11 +113,23 @@ struct Parser<'a> {
     blocks: Vec<Block>,
     open: Vec<usize>,
     depth: u32,
+    /// the script's names, each spelled once: the nodes that repeat a name share it
+    names: HashMap<String, Name>,
 }
 
 impl<'a> Parser<'a> {
     fn new(src: &'a [u16], toks: Vec<Tok>) -> Parser<'a> {
-        Parser { src, toks, pos: 0, ins: Vec::new(), labels: Vec::new(), label_at: HashMap::new(), blocks: Vec::new(), open: Vec::new(), depth: 0 }
+        Parser { src, toks, pos: 0, ins: Vec::new(), labels: Vec::new(), label_at: HashMap::new(), blocks: Vec::new(), open: Vec::new(), depth: 0, names: HashMap::new() }
+    }
+
+    /// The shared Name for a spelling (the same text gives the same Rc).
+    fn intern(&mut self, text: String) -> Name {
+        if let Some(n) = self.names.get(&text) {
+            return n.clone();
+        }
+        let n: Name = Rc::from(text.as_str());
+        self.names.insert(text, n.clone());
+        n
     }
 
     // ---- token access ----
@@ -189,6 +202,11 @@ impl<'a> Parser<'a> {
 
     // ---- emitting ----
 
+    fn emit_cmd(&mut self, name: String, args: Vec<Expr>, line: u32) -> usize {
+        let name = self.intern(name);
+        self.emit(Ins::Cmd(Box::new(CmdSpec { name, args })), line)
+    }
+
     fn emit(&mut self, ins: Ins, line: u32) -> usize {
         self.ins.push(Instr { line, ins });
         self.ins.len() - 1
@@ -201,8 +219,8 @@ impl<'a> Parser<'a> {
     }
 
     fn set_exit(&mut self, idx: usize, exit: usize) {
-        if let Ins::For { exit: e, .. } = &mut self.ins[idx].ins {
-            *e = exit;
+        if let Ins::For(f) = &mut self.ins[idx].ins {
+            f.exit = exit;
         }
     }
 
@@ -482,14 +500,15 @@ impl<'a> Parser<'a> {
         let line = self.peek().line;
         let e = self.expr()?;
         if let Some(last) = self.ins.last_mut() {
-            if let Ins::Cmd { name, args } = &mut last.ins {
-                if !name.is_empty() {
-                    args.push(e);
+            if let Ins::Cmd(c) = &mut last.ins {
+                if !c.name.is_empty() {
+                    c.args.push(e);
                     return Ok(());
                 }
             }
         }
-        self.emit(Ins::Cmd { name: String::new(), args: vec![e] }, line);
+        let name = self.intern(String::new());
+        self.emit(Ins::Cmd(Box::new(CmdSpec { name, args: vec![e] })), line);
         Ok(())
     }
 
@@ -539,7 +558,7 @@ impl<'a> Parser<'a> {
         let t = self.pos;
         let tk = self.toks[t];
         if (tk.t == TokType::Num || tk.t == TokType::Str) && (self.at_end(1) || self.is_word(1, "ELSE")) {
-            let label = if tk.t == TokType::Num { Expr::Num(tk.n) } else { Expr::Str(self.src[tk.s..tk.e].to_vec()) };
+            let label = if tk.t == TokType::Num { Expr::Num(tk.n) } else { Expr::Str(Box::new(self.src[tk.s..tk.e].to_vec())) };
             self.advance();
             self.emit(Ins::Goto(label), tk.line);
             return Ok(());
@@ -560,8 +579,8 @@ impl<'a> Parser<'a> {
             self.advance();
             step = Some(self.expr()?);
         }
-        let name = v.name.clone();
-        let for_idx = self.emit(Ins::For { v, from, to, step, exit: usize::MAX }, line);
+        let name = v.name.to_string();
+        let for_idx = self.emit(Ins::For(Box::new(ForSpec { v, from, to, step, exit: usize::MAX })), line);
         let mut b = Block::new(BKind::For, line, 0);
         b.for_idx = for_idx;
         b.name = name;
@@ -648,7 +667,8 @@ impl<'a> Parser<'a> {
                 returned.push(self.lvalue()?);
             }
         }
-        self.emit(Ins::Call { macro_, all, named, positional, returned }, line);
+        let named = named.into_iter().map(|(k, v)| (self.intern(k), v)).collect();
+        self.emit(Ins::Call(Box::new(CallSpec { macro_, all, named, positional, returned })), line);
         Ok(())
     }
 
@@ -682,7 +702,7 @@ impl<'a> Parser<'a> {
             if target.path.is_empty() {
                 self.emit(Ins::Parameters(vec![(target.name, value)]), line);
             } else {
-                self.emit(Ins::Assign { target, value }, line);
+                self.emit(Ins::Assign { target: Box::new(target), value }, line);
             }
         }
         Ok(())
@@ -717,6 +737,7 @@ impl<'a> Parser<'a> {
                 break;
             }
         }
+        let items = items.into_iter().map(|(k, dims)| (self.intern(k), dims)).collect();
         self.emit(Ins::Dim(items), line);
         Ok(())
     }
@@ -724,7 +745,7 @@ impl<'a> Parser<'a> {
     fn dict_statement(&mut self) -> R<()> {
         let t = self.advance();
         let line = self.toks[t].line;
-        let mut names: Vec<String> = Vec::new();
+        let mut names: Vec<Name> = Vec::new();
         loop {
             if !names.is_empty() {
                 self.advance();
@@ -733,7 +754,8 @@ impl<'a> Parser<'a> {
                 return self.fail("DICT expects a name", line);
             }
             let k = self.advance();
-            names.push(self.name_at(k));
+            let text = self.name_at(k);
+            names.push(self.intern(text));
             if !self.is_op(0, ",") {
                 break;
             }
@@ -755,7 +777,7 @@ impl<'a> Parser<'a> {
                     self.advance();
                     match self.expr() {
                         Ok(value) => {
-                            self.emit(Ins::Assign { target, value }, line);
+                            self.emit(Ins::Assign { target: Box::new(target), value }, line);
                             return Ok(true);
                         }
                         Err(Fail::Syntax(_)) => {}
@@ -776,7 +798,7 @@ impl<'a> Parser<'a> {
         let t = self.advance();
         let line = self.toks[t].line;
         let args = self.arg_list()?;
-        self.emit(Ins::Cmd { name: "PARAGRAPH".to_string(), args }, line);
+        self.emit_cmd("PARAGRAPH".to_string(), args, line);
         loop {
             while matches!(self.peek().t, TokType::Nl | TokType::Colon) {
                 self.advance();
@@ -790,7 +812,7 @@ impl<'a> Parser<'a> {
                 let w = self.name_at(p);
                 if w == "ENDPARAGRAPH" {
                     self.advance();
-                    self.emit(Ins::Cmd { name: "ENDPARAGRAPH".to_string(), args: Vec::new() }, pline);
+                    self.emit_cmd("ENDPARAGRAPH".to_string(), Vec::new(), pline);
                     return Ok(());
                 }
                 let set = w == "SET" && self.peek_at(1).t == TokType::Id;
@@ -801,7 +823,7 @@ impl<'a> Parser<'a> {
                         self.advance();
                     }
                     let args = self.arg_list()?;
-                    self.emit(Ins::Cmd { name: format!("PARAGRAPH {kw}"), args }, pline);
+                    self.emit_cmd(format!("PARAGRAPH {kw}"), args, pline);
                     continue;
                 }
             }
@@ -814,7 +836,7 @@ impl<'a> Parser<'a> {
                 }
                 args.push(self.expr()?);
             }
-            self.emit(Ins::Cmd { name: "PARAGRAPH TEXT".to_string(), args }, pline);
+            self.emit_cmd("PARAGRAPH TEXT".to_string(), args, pline);
         }
     }
 
@@ -832,7 +854,7 @@ impl<'a> Parser<'a> {
             name = "DEL TOP".to_string();
         }
         let args = self.arg_list()?;
-        self.emit(Ins::Cmd { name, args }, line);
+        self.emit_cmd(name, args, line);
         Ok(())
     }
 
@@ -862,11 +884,11 @@ impl<'a> Parser<'a> {
     }
 
     fn expr_list(&mut self) -> R<Vec<Expr>> {
-        let first = if self.empty_item() { Expr::Str(Vec::new()) } else { self.expr()? };
+        let first = if self.empty_item() { Expr::Str(Box::new(Vec::new())) } else { self.expr()? };
         let mut list = vec![first];
         while self.is_op(0, ",") {
             self.advance();
-            let next = if self.empty_item() { Expr::Str(Vec::new()) } else { self.expr()? };
+            let next = if self.empty_item() { Expr::Str(Box::new(Vec::new())) } else { self.expr()? };
             list.push(next);
         }
         Ok(list)
@@ -907,7 +929,7 @@ impl<'a> Parser<'a> {
             let op = bin_op(self.src, &t);
             self.advance();
             let right = self.binary(level + 1)?;
-            left = Expr::Bin(op, Box::new(left), Box::new(right));
+            left = Expr::Bin(op, Box::new((left, right)));
         }
         Ok(left)
     }
@@ -919,7 +941,7 @@ impl<'a> Parser<'a> {
         if self.is_op(0, "^") || self.is_op(0, "**") {
             self.advance();
             let exponent = self.unary()?;
-            return Ok(Expr::Bin(BinOp::Pow, Box::new(base), Box::new(exponent)));
+            return Ok(Expr::Bin(BinOp::Pow, Box::new((base, exponent))));
         }
         Ok(base)
     }
@@ -962,7 +984,7 @@ impl<'a> Parser<'a> {
         }
         if tk.t == TokType::Str {
             self.advance();
-            return Ok(Expr::Str(self.src[tk.s..tk.e].to_vec()));
+            return Ok(Expr::Str(Box::new(self.src[tk.s..tk.e].to_vec())));
         }
         if self.is_op(0, "(") {
             self.advance();
@@ -980,9 +1002,9 @@ impl<'a> Parser<'a> {
                     args.extend(self.expr_list()?);
                 }
                 self.expect_close()?;
-                return Ok(Expr::Fn(name, args));
+                return Ok(Expr::Fn(Box::new(FnCall { name: self.intern(name), args })));
             }
-            return Ok(Expr::Ref(self.lvalue()?));
+            return Ok(Expr::Ref(Box::new(self.lvalue()?)));
         }
         let d = describe(self.src, &tk);
         self.fail(&format!("expected a value but found {d}"), tk.line)
@@ -995,23 +1017,24 @@ impl<'a> Parser<'a> {
             return self.fail(&format!("expected a name but found {d}"), self.peek().line);
         }
         let t = self.advance();
-        let name = self.name_at(t);
+        let text = self.name_at(t);
+        let name = self.intern(text);
         let mut path = Vec::new();
         loop {
             if self.is_op(0, "[") {
                 self.advance();
                 let idx = self.expr_list()?;
                 self.expect_close()?;
-                path.push(Access::Idx(idx));
+                path.push(Access::Idx(idx.into_boxed_slice()));
             } else if self.is_op(0, ".") && self.peek_at(1).t == TokType::Id {
                 self.advance();
                 let k = self.advance();
-                path.push(Access::Key(self.name_at(k)));
+                path.push(Access::Key(self.intern(self.name_at(k))));
             } else {
                 break;
             }
         }
-        Ok(LValue { name, path })
+        Ok(LValue { name, path: path.into_boxed_slice() })
     }
 }
 
@@ -1021,5 +1044,7 @@ pub fn parse(src: &[u16]) -> Result<Program, Fail> {
     let toks = lex(src).map_err(Fail::Syntax)?;
     let mut p = Parser::new(src, toks);
     p.program()?;
-    Ok(Program { ins: p.ins, labels: p.labels })
+    let mut ins = p.ins;
+    ins.shrink_to_fit();
+    Ok(Program { ins, labels: p.labels })
 }

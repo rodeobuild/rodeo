@@ -50,13 +50,6 @@ fn view_name(kind: &str) -> &'static str {
     }
 }
 
-/// One put of a sink: its record `{ category, shape, attrs, gradient, line, symbol }` (what Setup::put_lined appends) and the
-/// drawing order its element has while the put is made (`[order, sequence]`, or null).
-struct Put {
-    record: Value,
-    order: Value,
-}
-
 /// Where a drafting element is drawn: on a story's plan (its storey), or in a view (its index in the views).
 enum Sink {
     Plan(Value),
@@ -67,7 +60,7 @@ enum Sink {
 struct View {
     name: String,
     sheet: bool,
-    items: Vec<Put>,
+    items: Vec<Value>,
 }
 
 /// The views and the plan's drawing of one drafting, as draftingSinks makes them while its loops run.
@@ -76,7 +69,8 @@ struct Sinks {
     views: Vec<View>,
     by_owner: HashMap<String, usize>,
     view_count: HashMap<String, f64>,
-    drawing: Vec<(Value, Put)>,
+    /// the plan's items, each with its storey first (item_value)
+    drawing: Vec<Value>,
 }
 
 impl Sinks {
@@ -126,13 +120,13 @@ impl Sinks {
         }
     }
 
-    /// The puts a loop made on a sink, in order, each with the order of the element it came from.
+    /// The puts a loop made on a sink, in order, each with the order of the element it came from. Each put is made into its
+    /// drawing item as it is put (item_value), so no put wrapper is held.
     fn put_all(&mut self, sink: &Sink, records: Vec<Value>, order: &Value) {
         for record in records {
-            let put = Put { record, order: order.clone() };
             match sink {
-                Sink::Plan(storey) => self.drawing.push((storey.clone(), put)),
-                Sink::View(i) => self.views[*i].items.push(put),
+                Sink::Plan(storey) => self.drawing.push(item_value(record, order.clone(), Some(storey.clone()))),
+                Sink::View(i) => self.views[*i].items.push(item_value(record, order.clone(), None)),
             }
         }
     }
@@ -146,17 +140,15 @@ impl Sinks {
 
     /// The answer, as archicadDrafting returns it: the views that have items, each with its items, and the plan's drawing (each
     /// item with its storey), with the cameras, the textures, `textured` and the materials (their textures set).
-    fn answer(&self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value) -> Value {
+    fn answer(self, cameras: Value, textures: Vec<Value>, textured: bool, materials: Value) -> Value {
+        // the items are made as they are put (put_all), so the answer takes them as they are
         let views = self
             .views
-            .iter()
+            .into_iter()
             .filter(|v| !v.items.is_empty())
-            .map(|v| {
-                let items = v.items.iter().map(|p| item_value(p, None)).collect();
-                Value::Obj(Obj::new().set("name", Value::Str(v.name.clone())).set("sheet", Value::Bool(v.sheet)).set("items", Value::Arr(items)).0)
-            })
+            .map(|v| Value::Obj(Obj::new().set("name", Value::Str(v.name)).set("sheet", Value::Bool(v.sheet)).set("items", Value::Arr(v.items)).0))
             .collect();
-        let drawing = self.drawing.iter().map(|(storey, p)| item_value(p, Some(storey))).collect();
+        let drawing = self.drawing;
         let drafting = Obj::new().set("views", Value::Arr(views)).set("drawing", Value::Arr(drawing)).set("cameras", cameras).set("textures", Value::Arr(textures)).set("textured", Value::Bool(textured)).set("materials", materials);
         Value::Obj(drafting.0)
     }
@@ -172,11 +164,11 @@ fn key_of(order: &Value) -> Option<(f64, f64)> {
 
 /// sortByDrawOrder (vwx/drawOrder.ts): the items with an order are sorted by level, then sequence, then their place (stable), in
 /// the slots those items hold; the items with none keep theirs.
-fn sort_by_order(items: &mut Vec<Put>) {
+fn sort_by_order(items: &mut Vec<Value>) {
     let mut slots: Vec<usize> = Vec::new();
     let mut keyed: Vec<(usize, (f64, f64))> = Vec::new();
     for (i, p) in items.iter().enumerate() {
-        if let Some(k) = key_of(&p.order) {
+        if let Some(k) = key_of(p.get("order")) {
             slots.push(i);
             keyed.push((i, k));
         }
@@ -192,8 +184,8 @@ fn sort_by_order(items: &mut Vec<Put>) {
         }
         a.0 as f64 - b.0 as f64
     });
-    let mut taken: Vec<Option<Put>> = items.drain(..).map(Some).collect();
-    let mut out: Vec<Option<Put>> = taken.iter_mut().map(|_| None).collect();
+    let mut taken: Vec<Option<Value>> = items.drain(..).map(Some).collect();
+    let mut out: Vec<Option<Value>> = taken.iter_mut().map(|_| None).collect();
     for (j, (i, _)) in keyed.iter().enumerate() {
         out[slots[j]] = taken[*i].take();
     }
@@ -207,24 +199,35 @@ fn sort_by_order(items: &mut Vec<Put>) {
 
 /// A put as the drawing item the TypeScript's draw (or a view's sink) keeps: `storey` first on a plan, then category, shape,
 /// attrs, and gradient, lineType and symbol only where they are set; the drawing order is added for the check to compare.
-fn item_value(p: &Put, storey: Option<&Value>) -> Value {
-    let r = &p.record;
+fn item_value(record: Value, order: Value, storey: Option<Value>) -> Value {
+    let mut r = record;
+    let (gradient, line, symbol) = (truthy(r.get("gradient")), truthy(r.get("line")), truthy(r.get("symbol")));
     let mut o = Obj::new();
     if let Some(s) = storey {
-        o = o.set("storey", s.clone());
+        o = o.set("storey", s);
     }
-    o = o.set("category", r.get("category").clone()).set("shape", r.get("shape").clone()).set("attrs", r.get("attrs").clone());
-    if truthy(r.get("gradient")) {
-        o = o.set("gradient", r.get("gradient").clone());
+    o = o.set("category", take_field(&mut r, "category")).set("shape", take_field(&mut r, "shape")).set("attrs", take_field(&mut r, "attrs"));
+    if gradient {
+        o = o.set("gradient", take_field(&mut r, "gradient"));
     }
-    if truthy(r.get("line")) {
-        o = o.set("lineType", r.get("line").clone());
+    if line {
+        o = o.set("lineType", take_field(&mut r, "line"));
     }
-    if truthy(r.get("symbol")) {
+    if symbol {
         o = o.set("symbol", Value::Bool(true));
     }
-    o = o.set("order", p.order.clone());
+    o = o.set("order", order);
     Value::Obj(o.0)
+}
+
+/// Moves the field `key` out of a record, leaving Undefined there (what `r.get(key).clone()` gives, without the copy).
+fn take_field(r: &mut Value, key: &str) -> Value {
+    if let Value::Obj(kv) = r {
+        if let Some((_, v)) = kv.iter_mut().find(|(k, _)| k.as_str() == key) {
+            return v.take();
+        }
+    }
+    Value::Undefined
 }
 
 /// `[order, sequence]` of a drafting element, or null where the TypeScript's orderOf gives null.
@@ -660,6 +663,9 @@ pub(crate) struct DraftParts<'a> {
     pub slabs: &'a [Value],
     pub openings: &'a [Value],
     pub objects: &'a [Value],
+    /// the objects' bodies' materials, each once in the order first met, when the objects were written as they were made
+    /// (Streamed) and `objects` no longer holds them
+    pub object_materials: Option<&'a [Value]>,
     pub in_views: &'a [(Value, String)],
     pub stamps: &'a [(String, Value)],
     pub table: &'a PartTable,
@@ -860,12 +866,19 @@ fn draft_textures(setup: &mut Setup, attributes: &Value, parts: &DraftParts<'_>,
             drawn.push(m);
         }
     }
-    for o in parts.openings.iter().chain(parts.objects.iter()) {
+    let own = if parts.object_materials.is_some() { &[][..] } else { parts.objects };
+    for o in parts.openings.iter().chain(own.iter()) {
         for b in arr(o.get("bodies")) {
             let m = b.get("material").clone();
             if !drawn.iter().any(|x| key_eq(x, &m)) {
                 drawn.push(m);
             }
+        }
+    }
+    // the streamed objects' materials, each once already: their first meetings in the same order
+    for m in parts.object_materials.unwrap_or(&[]) {
+        if !drawn.iter().any(|x| key_eq(x, m)) {
+            drawn.push(m.clone());
         }
     }
     let surfaces = arr(attributes.get("surfaces"));

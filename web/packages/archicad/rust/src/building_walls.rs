@@ -16,6 +16,7 @@ use crate::properties::read_properties_value;
 use crate::building_slabs::{stages_after_walls, After};
 use crate::building_frame::{beams_columns_stage, curtain_walls_probe, frame_stages, stairs_railings_stage};
 use crate::building_doors::{databases_of, drafting_for_openings, objects_stages, DraftingIn, ObjectsFlags, ObjectsInput};
+use crate::building_placed::Streamed;
 use crate::libparts_read::read_lib_parts_with;
 use crate::structure_read::read_structure;
 
@@ -751,6 +752,16 @@ pub(crate) fn whole_from_file(mut input: Value) -> Result<Value, String> {
     walls_from_gathered(&input, gathered, 9, true, true, None)
 }
 
+/// The packed library and its read, before the scans of walls_from_gathered (operation 464 without pictures): the content class is
+/// released once the packed library has its copies (`owned`), and the read records the scans' link facts (Objects::note_decoded).
+fn read_library_early(gathered: &mut Gathered) -> Result<(crate::libparts::PackedLibrary, Value, crate::libparts_read::PartTable), String> {
+    let packed = crate::libparts::packed_library(&Objects::from_gathered(gathered));
+    gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_CONTENT));
+    let objects = Objects::from_gathered(gathered);
+    let (lib_parts, table) = read_lib_parts_with(&objects, &packed.links)?;
+    Ok((packed, lib_parts, table))
+}
+
 /// What operation 464 makes from the gathered classes before it releases the content class, for operation 465: the packed library
 /// (its links and owned files) and the classifications, which read every gathered object (so they are read before the release).
 pub(crate) struct Pending {
@@ -784,12 +795,17 @@ pub(crate) fn finish_pictures(mut input: Value) -> Result<Value, String> {
     walls_from_gathered(&held, gathered, 9, true, true, Some(pending))
 }
 
+/// The whole model's keys (walls_from_gathered's answer when `whole`), in its order.
+static WHOLE_KEYS: [&str; 11] = ["walls", "objects", "slabs", "drawing", "state", "drafting", "storeys", "openings", "problems", "drawingOrders", "viewOrders"];
+
 /// The chain after the classes are gathered (`stop` 1 answers their count).
 fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, drafting: bool, whole: bool, pending: Option<Pending>) -> Result<Value, String> {
     let (packed, pre_classifications) = match pending {
         Some(p) => (Some(p.packed), Some(p.classifications)),
         None => (None, None),
     };
+    // the link facts are recorded only when a classification scan reads them after the library read (not a picture run's second half)
+    gathered.record_facts = pre_classifications.is_none();
     if stop == 1 {
         return Ok(Value::Num(gathered.classes.iter().map(|(_, list)| list.len() as f64).sum()));
     }
@@ -846,10 +862,21 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         }
         (given, _) => given.clone(),
     };
+    // the library read comes before the scans (each stored object decoded once): its decode of each parameter list records the link
+    // facts the classification scan reads (Objects::note_decoded), so that scan decodes only the stored objects no list read. A picture
+    // run (`packed`) read its library before it waited, and reads it after the stages, as before.
+    drop(objects);
+    let early_lib = match &packed {
+        Some(_) => None,
+        None => Some(read_library_early(&mut gathered)?),
+    };
+    let objects = Objects::from_gathered(&gathered);
     let classifications = match pre_classifications {
         Some(c) => c,
         None => read_classifications_value(&objects)?,
     };
+    // the facts are read: the scan's record is released (the stages after hold the gathered classes on)
+    objects.release_facts();
     let properties = read_properties_value(&objects)?;
     // the attribute classes have no reader after the attributes, classifications (which scan every object's links) and properties
     // are read: their payload is released now, and the objects are gathered again for the stages after
@@ -898,17 +925,14 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     let structure = read_structure(&objects)?;
     // the packed library: read here, unless the picture call read it (then the content class is already released). The content
     // class is not read again: its library copies (`owned`) and the links the library read takes are all the later stages have
-    let (packed, objects) = match packed {
-        Some(p) => (p, objects),
+    let (packed, lib_parts, table) = match early_lib {
+        Some(read) => read,
         None => {
-            let p = crate::libparts::packed_library(&objects);
-            drop(objects);
-            gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_CONTENT));
-            let objects = Objects::from_gathered(&gathered);
-            (p, objects)
+            let p = packed.expect("a picture run keeps its packed library");
+            let (lib_parts, table) = read_lib_parts_with(&objects, &p.links)?;
+            (p, lib_parts, table)
         }
     };
-    let (lib_parts, table) = read_lib_parts_with(&objects, &packed.links)?;
     // the embedded library's items are read by the library read alone (read_lib_parts_with and read_library_files): released here
     drop(objects);
     gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_EMBEDDED));
@@ -959,6 +983,22 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     // drafting (probe 350) reads them from the objects' read, with the walls and slabs (DraftingIn)
     let attributes = take_field(&mut setup_input, "attributes");
     let drafting_in = if drafting { Some(DraftingIn { input, walls: &stage.walls, slabs: &after.slabs }) } else { None };
+    // the whole model's answer written as it is made (value.rs's Writer, the same bytes as to_bytes of the Value it was): its
+    // walls now, then its objects as the stages make them, each dropped once written (the placed objects are most of the
+    // answer, which as Values took about five times its bytes), then the rest in WHOLE_KEYS's order
+    let mut streamed = if whole {
+        let mut w = rodeo_format::value::Writer::with_capacity(1 << 20);
+        w.obj_static(&WHOLE_KEYS);
+        w.arr(stage.walls.len());
+        // flat, as every answer leaves the module (lib.rs's call, flat::bodies): a copy, as the stages still read the walls
+        for x in &stage.walls {
+            w.value(&crate::flat::bodies(x.clone()));
+        }
+        let open = w.arr_open();
+        Some((Streamed { w, count: 0, materials: Vec::new() }, open))
+    } else {
+        None
+    };
     let out = objects_stages(
         &mut setup,
         &objects,
@@ -970,6 +1010,7 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         &mut after.drawing,
         stop,
         drafting_in,
+        streamed.as_mut().map(|(s, _)| s),
     )?;
     let drafted = out.drafted;
     if whole {
@@ -989,21 +1030,31 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
                 });
             }
         }
-        return Ok(Value::Obj(
-            Obj::new()
-                .set("walls", Value::Arr(stage.walls))
-                .set("objects", Value::Arr(objects_out))
-                .set("slabs", Value::Arr(after.slabs))
-                .set("drawing", Value::Arr(after.drawing))
-                .set("state", setup.state())
-                .set("drafting", d)
-                .set("storeys", Value::Arr(setup.storeys.clone()))
-                .set("openings", Value::Arr(out.openings))
-                .set("problems", out.problems)
-                .set("drawingOrders", drawing_orders)
-                .set("viewOrders", Value::Arr(view_orders))
-                .0,
-        ));
+        let Some((mut s, open)) = streamed else { return Err("no answer writer".to_string()) };
+        drop(stage);
+        for v in objects_out.drain(..) {
+            s.put(v);
+        }
+        let mut w = s.w;
+        w.arr_close(open, s.count);
+        // each part flat (flat::bodies, as lib.rs's call leaves every answer) and dropped once written
+        let one = |w: &mut rodeo_format::value::Writer, v: Value| w.value(&crate::flat::bodies(v));
+        let list = |w: &mut rodeo_format::value::Writer, items: Vec<Value>| {
+            w.arr(items.len());
+            for x in items {
+                one(w, x);
+            }
+        };
+        list(&mut w, after.slabs);
+        list(&mut w, after.drawing);
+        one(&mut w, setup.state());
+        one(&mut w, d);
+        list(&mut w, setup.storeys.clone());
+        list(&mut w, out.openings);
+        one(&mut w, out.problems);
+        one(&mut w, drawing_orders);
+        list(&mut w, view_orders);
+        return Ok(rodeo_format::wasm::encoded(w.finish()));
     }
     let answer = walls_answer(&setup, stage, objects_out, Some(after));
     Ok(match (drafted, answer) {
