@@ -5,9 +5,11 @@
 // the files hold, per record type and per saved year, and pairs records by GUID (the same record in
 // a 2027 source and its save, or in one file's own records under two object states).
 
+import { NO_WASM } from "@rodeo.build/format";
 import { readContainer } from "./container.ts";
 import { buildTree, Rec, splitRecords } from "./records.ts";
 import { savedYear } from "./legacy.ts";
+import { wasm } from "./wasm.ts";
 
 /** The header fields of one record, read from its 0x50-byte header. */
 export interface HeaderFields {
@@ -56,6 +58,12 @@ export interface FileWords {
 }
 
 export function fileWords(file: Uint8Array): FileWords {
+  const out = wasm.call(1408, [file]);
+  return out === NO_WASM ? fileWordsTs(file) : (out as FileWords);
+}
+
+/** The TypeScript body of fileWords: the fallback (no module, or a hand-off). */
+export function fileWordsTs(file: Uint8Array): FileWords {
   // a byte past the end reads as 0, so a file cut short gives zeros rather than undefined
   const at = (i: number): number => file[i] ?? 0;
   const be = (i: number): number => ((at(i) << 24) | (at(i + 1) << 16) | (at(i + 2) << 8) | at(i + 3)) >>> 0;
