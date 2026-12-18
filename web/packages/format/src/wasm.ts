@@ -363,7 +363,15 @@ export function wasmSlot(): WasmSlot {
     const len = e.rodeo_out_len() >>> 0;
     let result: unknown;
     if (status === 0) {
-      result = readOut(r, buffer, at, len, oneBuffer);
+      try {
+        result = readOut(r, buffer, at, len, oneBuffer);
+      } catch (err) {
+        // an answer nested deeper than JavaScript's stack lets the decoder recurse no further (a cold decoder reached
+        // 1,500 levels of objects in Node, not 2,000; warm, its smaller frames reach further): as with an input too deep
+        // to encode, the TypeScript reads it. The decoder lets go of the answer's bytes either way (read's finally).
+        if (!(err instanceof RangeError) || strict) throw err;
+        result = NO_WASM;
+      }
     } else {
       const out = new Uint8Array(buffer, at, len);
       const message = textOf(out, 0, out.length);
