@@ -94,6 +94,48 @@ export function dbfNames(names: readonly string[]): string[] {
 
 const utf8 = new TextEncoder();
 
+/** A string with an unpaired surrogate (UTF-8 cannot hold one, and the TypeScript writes it as U+FFFD). */
+const LONE_SURROGATE = /[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/;
+
+/**
+ * The rows as shapefile.wasm's operation 5 takes them, flat: `cells` has per cell a kind (0 nothing, 1 a number, 2 false,
+ * 3 true, 4 text), `nums` a number's value, `text` the UTF-8 of every text cell in cell order, and `textLen` each text's
+ * byte length. Typed arrays cross as memory, where an object per cell was most of the module's first call. Gives undefined
+ * for a cell the module does not take (an object, a string with an unpaired surrogate): the TypeScript writes that set.
+ */
+function flatRows(columns: readonly DbfColumn[], rows: readonly DbfValue[][]): { n: number; cells: Uint8Array; nums: Float64Array; text: Uint8Array; textLen: Float64Array } | undefined {
+  const cols = columns.length;
+  const n = rows.length;
+  const cells = new Uint8Array(n * cols);
+  const nums = new Float64Array(n * cols);
+  const textLen = new Float64Array(n * cols);
+  let units = 0;
+  for (const row of rows) for (let c = 0; c < cols; c++) if (typeof row[c] === "string") units += (row[c] as string).length;
+  // UTF-8 is at most three bytes a UTF-16 unit
+  const text = new Uint8Array(3 * units);
+  let at = 0;
+  for (let r = 0; r < n; r++) {
+    const row = rows[r]!;
+    for (let c = 0; c < cols; c++) {
+      const k = r * cols + c;
+      const v = row[c];
+      if (v === null || v === undefined) continue;
+      if (typeof v === "number") {
+        cells[k] = 1;
+        nums[k] = v;
+      } else if (typeof v === "boolean") cells[k] = v ? 3 : 2;
+      else if (typeof v === "string") {
+        if (LONE_SURROGATE.test(v)) return undefined;
+        const { written } = utf8.encodeInto(v, text.subarray(at));
+        cells[k] = 4;
+        textLen[k] = written ?? 0;
+        at += written ?? 0;
+      } else return undefined;
+    }
+  }
+  return { n, cells, nums, text: text.subarray(0, at), textLen };
+}
+
 /** The text's UTF-8 bytes, cut to `max` without splitting a character. */
 function bytesUpTo(s: string, max: number): Uint8Array {
   const b = utf8.encode(s);
@@ -228,8 +270,10 @@ const NO_M = -1e39;
  */
 export function shapefileSetWasm(kind: ShapeGeometry["kind"], features: readonly (ShapeGeometry | null)[], columns: readonly DbfColumn[], rows: readonly DbfValue[][]): ShapefileSet | undefined {
   if (!wasm.inUse()) return undefined;
+  const flat = flatRows(columns, rows);
+  if (!flat) return undefined;
   const { structure, xy, z, zk } = flatPlan(features);
-  const out = wasm.call(5, [{ kind, structure, xy, z, zk, columns: columnsPlan(columns), rows, ymd: clockYmd() }]);
+  const out = wasm.call(5, [{ kind, structure, xy, z, zk, columns: columnsPlan(columns), ...flat, ymd: clockYmd() }]);
   return out === NO_WASM ? undefined : (out as ShapefileSet);
 }
 
@@ -296,7 +340,8 @@ wasm.warmWith(
   () => {
     const { columns, rows, sets } = warmSets();
     const plan = columnsPlan(columns);
-    const writes = sets.map(([kind, features]) => [5, [{ kind, ...flatPlan(features), columns: plan, rows, ymd: clockYmd() }]] as const);
+    const flat = flatRows(columns, rows)!;
+    const writes = sets.map(([kind, features]) => [5, [{ kind, ...flatPlan(features), columns: plan, ...flat, ymd: clockYmd() }]] as const);
     // and the reader (readShapefiles, operation 0) on the polygon set as the TypeScript writes it
     const [kind, features] = sets[2]!;
     // and a .dbf on its own (dbfTable, operation 6)
@@ -319,7 +364,7 @@ wasm.warmWith(
  * its hole count and each hole's length. The vertices, in the order the structure reads them (outer ring, then holes),
  * are `xy` (x and y, interleaved), `z` (the heights, 0 where there is none) and `zk` (1 where a vertex has a height).
  */
-function flatPlan(features: readonly (ShapeGeometry | null)[]): { structure: number[]; xy: Float64Array; z: Float64Array; zk: Uint8Array } {
+function flatPlan(features: readonly (ShapeGeometry | null)[]): { structure: Float64Array; xy: Float64Array; z: Float64Array; zk: Uint8Array } {
   const structure: number[] = [];
   const verts: Pt3[] = [];
   for (const f of features) {
@@ -356,7 +401,7 @@ function flatPlan(features: readonly (ShapeGeometry | null)[]): { structure: num
       zk[i] = 1;
     }
   }
-  return { structure, xy, z, zk };
+  return { structure: Float64Array.from(structure), xy, z, zk };
 }
 
 /** shapefileSet's TypeScript: the reference shapefile.wasm is checked against, and what shapefileSet runs. */

@@ -187,6 +187,50 @@ fn rows(v: &Value) -> R<Vec<Vec<Cell>>> {
         .collect()
 }
 
+/// The rows of operation 5, flat (write.ts's flatRows): per cell a kind (0 nothing, 1 number, 2 false, 3 true, 4 text), the
+/// number of a number cell, and a text cell's UTF-8 bytes (taken in cell order from `text`, `textLen` of them each).
+/// Nothing per cell crosses as a value: the rows are typed arrays, read here without a walk through a Value tree.
+fn flat_rows(input: &Value, cols: usize) -> R<Vec<Vec<Cell>>> {
+    let n = input.get("n").as_f64().ok_or_else(|| to_typescript("the row count"))? as usize;
+    let kinds = input.get("cells").as_bytes().ok_or_else(|| to_typescript("the cell kinds"))?;
+    let nums = match input.get("nums") {
+        Value::F64s(v) => v,
+        _ => return Err(to_typescript("the cell numbers")),
+    };
+    let lens = match input.get("textLen") {
+        Value::F64s(v) => v,
+        _ => return Err(to_typescript("the text lengths")),
+    };
+    let text = input.get("text").as_bytes().ok_or_else(|| to_typescript("the texts"))?;
+    let total = n.checked_mul(cols).ok_or_else(|| to_typescript("the cells"))?;
+    if kinds.len() != total || nums.len() != total || lens.len() != total {
+        return Err(to_typescript("the cells do not match the rows"));
+    }
+    let mut out = Vec::with_capacity(n);
+    let mut at = 0usize;
+    for r in 0..n {
+        let mut row = Vec::with_capacity(cols);
+        for c in 0..cols {
+            let k = r * cols + c;
+            row.push(match kinds[k] {
+                0 => Cell::Nothing,
+                1 => Cell::Num(nums[k]),
+                2 => Cell::Bool(false),
+                3 => Cell::Bool(true),
+                4 => {
+                    let len = lens[k] as usize;
+                    let bytes = text.get(at..at + len).ok_or_else(|| to_typescript("the texts run out"))?;
+                    at += len;
+                    Cell::Text(std::str::from_utf8(bytes).map_err(|_| to_typescript("a text that is not UTF-8"))?.to_string())
+                }
+                _ => return Err(to_typescript("a cell kind the module does not carry")),
+            });
+        }
+        out.push(row);
+    }
+    Ok(out)
+}
+
 /// Number(x) as JavaScript reads a cell.
 fn number_of(c: &Cell) -> f64 {
     match c {
@@ -568,10 +612,16 @@ fn shapefile_set(kind: &str, features: &[Option<Feature>], cols: &[Column], rows
         }
         contents.push(c);
     }
-    let mut all: Vec<Pt> = Vec::new();
+    // every vertex, for the box and the height range: a point's own list, not a copy of it in a parts list per feature
+    let mut all: Vec<Pt> = Vec::with_capacity(features.len());
     for f in features.iter().flatten() {
-        for p in parts_of(f)? {
-            all.extend(p);
+        match f {
+            Feature::Point(p) => all.extend_from_slice(p),
+            _ => {
+                for p in parts_of(f)? {
+                    all.extend(p);
+                }
+            }
         }
     }
     let bx = if all.is_empty() { [0.0; 4] } else { box_of(&all) };
@@ -634,7 +684,7 @@ fn ymd_of(v: &Value) -> R<[i64; 3]> {
 pub fn set_op(input: &Value) -> R<Value> {
     let kind = input.get("kind").as_str().ok_or_else(|| to_typescript("a kind"))?;
     let structure: Vec<f64> = match input.get("structure") {
-        Value::Nums(n) => n.clone(),
+        Value::F64s(n) | Value::Nums(n) => n.clone(),
         Value::Arr(a) if a.is_empty() => Vec::new(),
         _ => return Err(to_typescript("the structure")),
     };
@@ -645,7 +695,7 @@ pub fn set_op(input: &Value) -> R<Value> {
     let zk = input.get("zk").as_bytes().ok_or_else(|| to_typescript("the height flags"))?;
     let features = flat_features(&structure, xy, z, zk)?;
     let cols = columns(input.get("columns"))?;
-    let rows_in = rows(input.get("rows"))?;
+    let rows_in = flat_rows(input, cols.len())?;
     let ymd = ymd_of(input.get("ymd"))?;
     let parts = shapefile_set(kind, &features, &cols, &rows_in, ymd)?;
     let fields: Vec<(Key, Value)> = parts
