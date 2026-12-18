@@ -5,7 +5,7 @@
 // when there are any, answers with the drawing made again with them.
 
 import init, * as rvt from "../../vendor/rvt-rs/rvt.js";
-import { withRetries } from "./rvtBrowser.ts";
+import { needSimd, withRetries } from "./rvtBrowser.ts";
 import { loadCsgWasm } from "./csgWasm.ts";
 import { usePrepared, withWasm } from "./formatWasm.ts";
 import { readDetailWith, readerTrapped, readPlainWith, readWith } from "@rodeo.build/rvt/rvtModel";
@@ -33,6 +33,7 @@ self.onmessage = async (e: MessageEvent<RevitRequest | RevitGridsMessage>) => {
     // the format modules the page has compiled already (formatWarm.ts, main.ts), so they are not fetched and compiled again
     usePrepared(e.data.modules);
     say("Loading the Revit reader");
+    needSimd();
     await withRetries(() => init({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) }));
     // openings are cut from wall bodies with the booleans' WebAssembly, the records inflated with codecs' and the saved
     // meshes read with glTF's; the grids' and levels' partitions are inflated and searched with rvt's (a 56 MB partition's

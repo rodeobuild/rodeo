@@ -117,7 +117,8 @@ export function readPlainWith(rvt: Rvt, bytes: Uint8Array, progress?: (step: str
 }
 
 function open(rvt: Rvt, bytes: Uint8Array, savedMeshes: "all" | true, progress?: (step: string) => void): RvtRead {
-  const result = rvt.openRvtBytesWithDiagnosticsModeAndOpenLimits(bytes, "scaffold", { savedMeshes, largeModel: bytes.length > 256 * 1024 * 1024 }) as {
+  // savedProvenance: false, the editor reads nothing an element's source JSON or record digest carries
+  const result = rvt.openRvtBytesWithDiagnosticsModeAndOpenLimits(bytes, "scaffold", { savedMeshes, largeModel: bytes.length > 256 * 1024 * 1024, savedProvenance: false }) as {
     model: RvtModel;
     diagnostics: RvtDiagnostics;
     phases?: { id: number; name?: string }[];

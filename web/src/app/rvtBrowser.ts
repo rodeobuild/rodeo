@@ -21,6 +21,28 @@ function once<T>(load: () => Promise<T>): () => Promise<T> {
   };
 }
 
+/**
+ * The Revit reader is built with WebAssembly SIMD (Cal, 2026-12-18: no plain copy), which Safari before 16.4 can't
+ * compile. Checked before its 12 MB download, so such a browser hears why at once instead of after three failed tries.
+ */
+export const SIMD_MISSING = "Revit files need a newer browser: Safari 16.4 or later, or a current Chrome, Edge or Firefox.";
+
+/** A one-function module that uses a SIMD instruction (i8x16.splat): valid only where SIMD compiles. */
+const SIMD_PROBE = new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]);
+
+export function simdSupported(): boolean {
+  try {
+    return typeof WebAssembly === "object" && WebAssembly.validate(SIMD_PROBE);
+  } catch {
+    return false;
+  }
+}
+
+/** Throws SIMD_MISSING where the Revit reader can't compile. */
+export function needSimd(): void {
+  if (!simdSupported()) throw new Error(SIMD_MISSING);
+}
+
 /** How long to wait before each try after the first. */
 const RETRY_WAITS_MS = [1000, 3000];
 
@@ -40,13 +62,15 @@ export async function withRetries<T>(load: () => Promise<T>, waits: readonly num
   }
 }
 
-const opening = once(() =>
-  withRetries(async () => {
+const opening = once(() => {
+  // no tries again where SIMD is missing: it won't compile on any of them
+  if (!simdSupported()) return Promise.reject(new Error(SIMD_MISSING));
+  return withRetries(async () => {
     const rvt = await import("../../vendor/rvt-rs/rvt.js");
     await rvt.default({ module_or_path: new URL("../../vendor/rvt-rs/rvt_bg.wasm", import.meta.url) });
     return rvt as RvtModule;
-  }),
-);
+  });
+});
 
 const second = once(() =>
   withRetries(async () => {
