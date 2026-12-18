@@ -894,6 +894,9 @@ export function gridOfFlat(answer: unknown): WorksheetGrid | null {
  */
 const FORMULA_RECORDS_OP = 1134;
 
+/** held_reads.rs's op 1135: symbolShapes on the held drawing. */
+const SYMBOL_SHAPES_OP = 1135;
+
 /** model_recalc.rs's op 1184: Model.checkWorksheetFormula on the held drawing. */
 const CHECK_FORMULA_OP = 1184;
 
@@ -2094,6 +2097,8 @@ export class Model implements VwxDocument {
   }
 
   /** A symbol definition indexed as a layer on its own (symbolObjects), for the records and generation it was built from. */
+  private symbolShapesFor: { datas: Chunked<Uint8Array>; at: number; lists: Map<number, Shape[]> } | null = null;
+
   private defIdx: { def: Rec; version: number; context: number; id: string; idx: Index } | null = null;
 
   /** Symbol definition `index` indexed as a layer by itself, as openSymbol indexes it, leaving the drawing's index as it is. */
@@ -2513,7 +2518,20 @@ export class Model implements VwxDocument {
 
   symbolShapes(index: number): Shape[] {
     const r = this.symbols.get(index);
-    return r ? this.symbolDrawables(r, IDENTITY, 0).map((f) => f.shape) : [];
+    if (!r) return [];
+    // kept per definition for the records and 3D resolution they were read at (as symbolDefs keeps its list), each call
+    // a new array of the same shapes: the walk already hands back shapeOf's kept shape for a part at the identity
+    if (this.symbolShapesFor?.datas !== this.dataList || this.symbolShapesFor.at !== turnStepsGeneration()) {
+      this.symbolShapesFor = { datas: this.dataList, at: turnStepsGeneration(), lists: new Map() };
+    }
+    let list = this.symbolShapesFor.lists.get(index);
+    if (!list) {
+      // in the module (held_reads.rs's op 1135, model_index.rs's symbol_drawables), else the walk here
+      const held = this.heldFirst(SYMBOL_SHAPES_OP, (id) => [id, index]);
+      list = held ? (held as Shape[]) : this.symbolDrawables(r, IDENTITY, 0).map((f) => f.shape);
+      this.symbolShapesFor.lists.set(index, list);
+    }
+    return list.slice();
   }
 
   /**

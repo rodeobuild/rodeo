@@ -103,7 +103,7 @@ import { Model } from ${at("model.ts")};
 import { marionetteNetworks, marionetteNodeAt, marionetteNodes, marionetteWires } from ${at("marionette.ts")};
 import { drawingOf, grown, modelOf, withMadeUpNodes } from ${at("vwxMarionette.fixtures.ts")};
 import { recordFormat } from ${at("params.ts")};
-import { makeWarmDrawing, warmHere } from ${at("warm.ts")};
+import { makeWarmDrawing, warmEdits, warmHere } from ${at("warm.ts")};
 import { Session } from ${at("edit.ts")};
 const [side, file, copies, nodes, fill, read, id, moved, modulePath, workerPath, stepBytes] = process.argv.slice(2);
 const bytes = new Uint8Array(readFileSync(file));
@@ -147,6 +147,7 @@ if (side !== "ts") {
     wasm.markWarm(module, true);
     t = performance.now();
     warmHere(made);
+    warmEdits(made);
     extra.here = performance.now() - t;
     const opening = model.heldMirrorInSteps(Number(stepBytes));
     let open;

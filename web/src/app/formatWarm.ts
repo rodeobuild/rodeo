@@ -351,8 +351,9 @@ export function warmStartFormats(): void {
 // vwx.wasm reads a drawing it holds (the Model's mirror, HeldMirror) faster than the TypeScript warm, but its first call
 // compiles the code it reaches (1.5 to 5 ms), which kept those reads in TypeScript. Once a drawing is shown, in idle
 // moments: vwx's made-up drawing is made a few edits at a time (warm.ts's makeWarmDrawing, about 20 ms in all, 0.5 to 4
-// a step), its warm-up calls run on a worker's instance of the module (WARM_HOT_MS) and once here (warmHere), and the
-// module is marked warm and hot; once a page. Then, for a drawing with Marionette formats, the module is given a copy
+// a step), its warm-up calls run on a worker's instance of the module (WARM_HOT_MS) and once here (warmHere), then in a
+// moment of its own the edits a held copy keeps its tree through, each followed by a read (warmEdits: op 705's patch and
+// shift paths, about 7 ms), and the module is marked warm and hot; once a page. Then, for a drawing with Marionette formats, the module is given a copy
 // of it a piece at a time (Model.heldMirrorInSteps, HELD_STEP_BYTES a piece) and builds its tree (HeldMirror.build), so
 // marionette.ts's gates send it the Marionette reads (vwxWarmRoute.check.ts has the numbers). Nothing runs while the
 // drawing is being opened or drawn, a step never starts with less than IDLE_SPARE_MS of an idle moment left (but the
@@ -430,6 +431,9 @@ function warmVwx(): Promise<VwxWarm | null> {
     m.wasm.markWarm(module, true);
     await idleSlice();
     m.warmHere(drawing);
+    // the edits the module's copy keeps its tree through, in a moment of their own
+    await idleSlice();
+    m.warmEdits(drawing);
     warmed.add("vwx");
     return m;
   })().catch(() => null);
