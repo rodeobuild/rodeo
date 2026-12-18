@@ -7,6 +7,9 @@
 import type { BBox } from "@rodeo.build/vwx";
 import { compositeRaster, type BlendMode } from "./blend.ts";
 import { resampleRaster, sampleRaster, type ResampleMethod } from "./resample.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { allFinite, u8 } from "./adjust/color.ts";
 import { newRaster, type Mask, type PixelRect, type Raster, type Rgb } from "./types.ts";
 
 /** A colour with alpha, each part 0–255. */
@@ -167,6 +170,12 @@ export function turnRaster(src: Raster, old: Grid, c: { x: number; y: number }, 
   const out = newRaster(to.w, to.h);
   const od = densities(old);
   const nd = densities(to);
+  if (!turnSampleRouted(out, src, old, c, deg, to, od, nd, m)) turnSampleTs(out, src, old, c, deg, to, od, nd, m);
+  return out;
+}
+
+/** turnRaster's sampling loop (TypeScript): each pixel of `out` on the grid `to` takes the colour turned back into `src`. */
+function turnSampleTs(out: Raster, src: Raster, old: Grid, c: { x: number; y: number }, deg: number, to: Grid, od: { dx: number; dy: number }, nd: { dx: number; dy: number }, m: ResampleMethod): void {
   const buf = new Float64Array(4);
   for (let j = 0; j < to.h; j++) {
     for (let i = 0; i < to.w; i++) {
@@ -185,8 +194,22 @@ export function turnRaster(src: Raster, old: Grid, c: { x: number; y: number }, 
       out.data[o + 3] = Math.round(a);
     }
   }
-  return out;
 }
+
+/** The module's turn loop (rust/src/transform.rs, op 502): the same grid map and sampling, one call. False for the TypeScript. */
+function turnSampleRouted(out: Raster, src: Raster, old: Grid, c: { x: number; y: number }, deg: number, to: Grid, od: { dx: number; dy: number }, nd: { dx: number; dy: number }, m: ResampleMethod): boolean {
+  // turnPoint's cosine and sine, as the TypeScript computes them for -deg
+  const t = (-deg * Math.PI) / 180;
+  const p = [Math.cos(t), Math.sin(t), c.x, c.y, to.box.x0, to.box.y1, nd.dx, nd.dy, old.box.x0, old.box.y1, od.dx, od.dy];
+  if (!MODULE_METHODS.has(m) || src.data.length !== src.width * src.height * 4 || !allFinite(...p)) return false;
+  const bytes = wasm.call(502, [u8(src.data), src.width, src.height, Float64Array.from(p), out.width, out.height, m]);
+  if (bytes === NO_WASM) return false;
+  out.data.set(bytes as Uint8Array);
+  return true;
+}
+
+/** The methods the module knows (rust/src/resample.rs). */
+const MODULE_METHODS: ReadonlySet<string> = new Set(["automatic", "preserve", "bicubic-smoother", "bicubic-sharper", "bicubic", "nearest", "bilinear"]);
 
 /** `src` resampled onto a grid `to` (same box, its own pixel count) by `method`. */
 export function resampleTo(src: Raster, to: { w: number; h: number }, method: ResampleMethod): Raster {

@@ -30,7 +30,7 @@ impl Method {
         })
     }
 
-    fn support(self) -> f64 {
+    pub fn support(self) -> f64 {
         match self {
             Method::Nearest => 0.0,
             Method::Cubic(_) => 2.0,
@@ -39,7 +39,7 @@ impl Method {
         }
     }
 
-    fn weight(self, x: f64) -> f64 {
+    pub fn weight(self, x: f64) -> f64 {
         match self {
             Method::Nearest => 0.0,
             Method::Cubic(a) => {

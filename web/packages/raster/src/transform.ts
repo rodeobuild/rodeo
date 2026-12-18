@@ -7,6 +7,9 @@
 // the layer and canvas, calls this and saves the result.
 
 import { sampleRaster, type ResampleMethod } from "./resample.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { allFinite, u8 } from "./adjust/color.ts";
 import { newRaster, type PixelRect, type Raster } from "./types.ts";
 
 /** A point in canvas pixels (x right, y down). */
@@ -260,6 +263,33 @@ export function transformRaster(src: Raster, layer: CanvasRect, spec: TransformS
   const inv = invert(m);
   const out = newRaster(w, h);
   const method = spec.method ?? "bicubic";
+  if (!sampleAffineRouted(out, cut, inv, X0, Y0, ox, oy, ux, uy, method)) sampleAffineTs(out, cut, inv, X0, Y0, ox, oy, ux, uy, method);
+
+  const ob = opaqueBounds(out);
+  const content = ob ? { x0: X0 + ob.x, y0: Y0 + ob.y, x1: X0 + ob.x + ob.w, y1: Y0 + ob.y + ob.h } : null;
+  return { raster: out, x: X0, y: Y0, content };
+}
+
+/** The methods the module knows (rust/src/resample.rs); any other name goes to the TypeScript. */
+const MODULE_METHODS: ReadonlySet<string> = new Set(["automatic", "preserve", "bicubic-smoother", "bicubic-sharper", "bicubic", "nearest", "bilinear"]);
+
+/**
+ * transformRaster's sampling loop, in one call to the module (rust/src/transform.rs, op 501): every pixel of `out` takes
+ * the colour under its centre in `cut`. False when the TypeScript must run.
+ */
+function sampleAffineRouted(out: Raster, cut: Raster, inv: Affine, X0: number, Y0: number, ox: number, oy: number, ux: number, uy: number, method: ResampleMethod): boolean {
+  const q = [X0, Y0, out.width, out.height, ox, oy, ux, uy];
+  if (!MODULE_METHODS.has(method) || cut.data.length !== cut.width * cut.height * 4 || !allFinite(...inv, ...q)) return false;
+  const bytes = wasm.call(501, [u8(cut.data), cut.width, cut.height, Float64Array.from(inv), Float64Array.from(q), method]);
+  if (bytes === NO_WASM) return false;
+  out.data.set(bytes as Uint8Array);
+  return true;
+}
+
+/** transformRaster's sampling loop (TypeScript): every canvas pixel of `out` takes the colour under its centre in `cut`. */
+function sampleAffineTs(out: Raster, cut: Raster, inv: Affine, X0: number, Y0: number, ox: number, oy: number, ux: number, uy: number, method: ResampleMethod): void {
+  const w = out.width;
+  const h = out.height;
   const buf = new Float64Array(4);
   for (let v = 0; v < h; v++) {
     for (let u = 0; u < w; u++) {
@@ -276,8 +306,4 @@ export function transformRaster(src: Raster, layer: CanvasRect, spec: TransformS
       out.data[o + 3] = Math.round(a);
     }
   }
-
-  const ob = opaqueBounds(out);
-  const content = ob ? { x0: X0 + ob.x, y0: Y0 + ob.y, x1: X0 + ob.x + ob.w, y1: Y0 + ob.y + ob.h } : null;
-  return { raster: out, x: X0, y: Y0, content };
 }

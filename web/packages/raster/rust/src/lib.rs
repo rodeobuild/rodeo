@@ -10,6 +10,7 @@ pub mod inpaint;
 pub mod resample;
 pub mod select;
 pub mod tone;
+pub mod transform;
 
 use rodeo_format::Value;
 
@@ -23,6 +24,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         3 => inpaint::call(own, input),
         4 if own <= 4 => tone::call(own, input),
         4 => colour::call(own, input),
+        5 => transform::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }
