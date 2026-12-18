@@ -265,8 +265,9 @@ impl<'r, 'a> Reader<'r, 'a> {
         if let Some((i, _)) = self.use_slots.get(&key) {
             return *i;
         }
+        // a placeholder: into_table moves the value out of its Rc once the reader's own copies are gone (no clone here)
         let i = self.table.uses.len();
-        self.table.uses.push(u.value.clone());
+        self.table.uses.push(Value::Undefined);
         self.use_slots.insert(key, (i, u.clone()));
         i
     }
@@ -280,10 +281,34 @@ impl<'r, 'a> Reader<'r, 'a> {
         if let Some((i, _)) = self.list_slots.get(&key) {
             return *i;
         }
+        // a placeholder: into_table moves the list out of its Rc (the reader's cache and this slot held two copies until then)
         let i = self.table.lists.len();
-        self.table.lists.push(Value::Arr((**l).clone()));
+        self.table.lists.push(Value::Undefined);
         self.list_slots.insert(key, (i, l.clone()));
         i
+    }
+
+    /// The finished table: each slot's Value moved out of the Rc that held it, and cloned only where another holder keeps the Rc.
+    /// The caches (the lists and the uses by GUID) are dropped first, so the moved values are the only copies.
+    fn into_table(mut self) -> PartTable {
+        let mut table = std::mem::take(&mut self.table);
+        self.lists.clear();
+        self.uses.clear();
+        // each copy is made exact-sized (a clone trims the parse's spare capacity) and the original freed at once, so the peak
+        // is the one copy of the lists, not two
+        for (_, (i, rc)) in std::mem::take(&mut self.list_slots) {
+            table.lists[i] = Value::Arr(match Rc::try_unwrap(rc) {
+                Ok(v) => v.clone(),
+                Err(rc) => (*rc).clone(),
+            });
+        }
+        for (_, (i, u)) in std::mem::take(&mut self.use_slots) {
+            table.uses[i] = match Rc::try_unwrap(u) {
+                Ok(lu) => lu.value.clone(),
+                Err(u) => u.value.clone(),
+            };
+        }
+        table
     }
 
     fn fail(&mut self, name: &'static str) {
@@ -824,7 +849,7 @@ pub fn read_lib_parts_with(objects: &Objects, links: &LibLinks) -> R<(Value, Par
     }
     let library_parts = rd.finish_catalogue();
     let problems = rd.problems.iter().fold(Obj::new(), |o, (k, n)| o.set(*k, *n as f64));
-    let table = std::mem::take(&mut rd.table);
+    let table = rd.into_table();
     let lp = Obj::new()
         .set("doors", Value::Arr(doors))
         .set("windows", Value::Arr(windows))

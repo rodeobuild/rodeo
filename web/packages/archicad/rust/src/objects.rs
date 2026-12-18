@@ -452,6 +452,24 @@ impl Gathered {
         }
     }
 
+    /// Moves the payloads that are still gathered into one buffer of their exact size, and releases the chunks they were read into.
+    /// A chunk is held while any object of it is, so after a class is freed (`free_class`) the chunks it shared with the kept
+    /// classes stay at full size; compacting gives the kept bytes back. The objects must not be borrowed while this runs.
+    pub fn compact(&mut self) {
+        let total: usize = self.classes.iter().flat_map(|(_, objs)| objs.iter()).map(|(_, s)| s.end - s.start).sum();
+        let old = std::mem::take(&mut self.chunks);
+        let mut buf: Vec<u8> = Vec::with_capacity(total);
+        for (_, objs) in self.classes.iter_mut() {
+            for (_, s) in objs.iter_mut() {
+                let start = buf.len();
+                buf.extend_from_slice(&old[s.chunk][s.start..s.end]);
+                *s = Span { chunk: 0, start, end: buf.len() };
+            }
+        }
+        drop(old);
+        self.chunks = vec![buf];
+    }
+
     fn commit(&mut self, cls: Guid, guid: Guid, span: Span) {
         let i = match self.index.get(&cls) {
             Some(&i) => i,
