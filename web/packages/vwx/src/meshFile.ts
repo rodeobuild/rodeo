@@ -4,7 +4,8 @@
 // origin), treeTop typed for these shapes, and countOf (what a reader left out, counted in words). No DOM.
 
 import type { NewShape } from "./types.ts";
-import { treeTop as kitTreeTop } from "@rodeo.build/format";
+import { NO_WASM, treeTop as kitTreeTop } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** Millimetres in a point. */
 const MM_PER_POINT = 25.4 / 72;
@@ -249,6 +250,12 @@ function pluralWord(w: string): string {
  * "tessellated copies of a solid"); a kind with nothing said of it has its last word made plural ("annotation or view links").
  */
 export function countOf(kind: string, n: number): string {
+  const out = wasm.call(1409, [kind, n]);
+  return out === NO_WASM ? countOfTs(kind, n) : (out as string);
+}
+
+/** The TypeScript body of countOf: the fallback (no module, or a hand-off). */
+export function countOfTs(kind: string, n: number): string {
   if (n === 1) return `${n.toLocaleString("en")} ${kind}`;
   const said = /^(.+?) (with|without|whose|of|on|in|not|that) /.exec(kind);
   const head = said ? (said[1] as string) : kind;
