@@ -18,6 +18,7 @@ pub mod resample;
 pub mod select;
 pub mod tone;
 pub mod transform;
+pub mod trim;
 
 use rodeo_format::Value;
 
@@ -35,6 +36,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         6 if own == 1 => blend::call(own, input),
         6 => image_math::call(own, input),
         7 => flood::call(own, input),
+        9 if own >= 8 => trim::call(own, input),
         9 => colour_scalars::call(own, input),
         8 => mask::call(own, input),
         _ => Err(format!("no operation {op}")),

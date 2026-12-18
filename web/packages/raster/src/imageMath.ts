@@ -276,6 +276,26 @@ export interface TrimSides {
  * on a side that is asked for); null when everything is background.
  */
 export function trimRect(r: Raster, based: TrimBased, sides: TrimSides): PixelRect | null {
+  if (sizeOkRaster(r)) {
+    const code = based === "transparent" ? 0 : based === "topLeft" ? 1 : based === "bottomRight" ? 2 : -1;
+    if (code >= 0) {
+      const out = wasm.call(908, [u8(r.data), r.width, r.height, code, sides.top, sides.bottom, sides.left, sides.right]);
+      if (out !== NO_WASM) {
+        const v = out as Float64Array;
+        return v[0] === 1 ? { x: v[1], y: v[2], w: v[3], h: v[4] } : null;
+      }
+    }
+  }
+  return trimRectTs(r, based, sides);
+}
+
+/** A picture whose sides the module takes: whole positive size and RGBA bytes of that size. */
+function sizeOkRaster(r: Raster): boolean {
+  return Number.isInteger(r.width) && r.width > 0 && Number.isInteger(r.height) && r.height > 0 && r.data.length === r.width * r.height * 4;
+}
+
+/** trimRect's TypeScript body. */
+export function trimRectTs(r: Raster, based: TrimBased, sides: TrimSides): PixelRect | null {
   const at = (x: number, y: number): number => (y * r.width + x) * 4;
   const ref = based === "topLeft" ? at(0, 0) : based === "bottomRight" ? at(r.width - 1, r.height - 1) : -1;
   const isBg = (x: number, y: number): boolean => {

@@ -1,3 +1,5 @@
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 // The pixels Rodeo's bitmap tools work on (raster/): an image object's picture decoded to RGBA, a
 // selection's mask over it, and colours. Pure data and small helpers; no DOM here, so the maths in
 // adjust/, filters/, paint/ and select/ runs in node checks (`npx tsx <file>.check.ts` from web/).
@@ -55,6 +57,18 @@ export function cloneMask(m: Mask): Mask {
 
 /** The smallest rectangle holding every pixel of `m` above 0, or null when nothing is selected. */
 export function maskBounds(m: Mask): PixelRect | null {
+  if (Number.isInteger(m.width) && m.width > 0 && Number.isInteger(m.height) && m.height > 0 && m.data.length === m.width * m.height) {
+    const out = wasm.call(909, [m.data, m.width, m.height]);
+    if (out !== NO_WASM) {
+      const v = out as Float64Array;
+      return v[0] === 1 ? { x: v[1], y: v[2], w: v[3], h: v[4] } : null;
+    }
+  }
+  return maskBoundsTs(m);
+}
+
+/** maskBounds' TypeScript body. */
+export function maskBoundsTs(m: Mask): PixelRect | null {
   let x0 = m.width;
   let y0 = m.height;
   let x1 = -1;
