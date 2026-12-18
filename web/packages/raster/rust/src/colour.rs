@@ -9,6 +9,11 @@
 //!   411 selectiveColor(src, dst, w, h, p)       p: nine ranges' cyan, magenta, yellow, black (36), absolute
 //!   412 replaceColor(src, dst, w, h, p)         p: target red/green/blue, fuzziness, hue, sat, light
 //!   413 shadowsHighlights(src, dst, w, h, p)    p: shadows, highlights, radius
+//! and the rest of ../../src/adjust/tone.ts, the same way (ops 414 to 418, the one operation the tone file's own
+//! ops 1 to 4 do not cover):
+//!   414 equalize(src, dst, w, h)                 417 autoColor(src, dst, w, h)
+//!   415 autoContrast(src, dst, w, h)             418 gradientMap(src, dst, w, h, table, dither)
+//!   416 autoTone(src, dst, w, h)                 (table: 256 colours of red, green, blue; dither: 0 or 1)
 //! Every operation takes the picture's bytes (RGBA, straight) as src and dst, and the picture's size. dst's alpha is
 //! kept (the TypeScript writes only red, green and blue). Every channel is `byte` (Math.round, held in 0–255).
 //! Helpers mirror color.ts: rgbToHsl, hslToRgb, rangeWeights, smoothstep, shiftUnit, chromaOf and boxBlur (Float32Array
@@ -449,6 +454,198 @@ fn shadows_highlights(src: &[u8], dst: &[u8], w: usize, h: usize, p: &[f64]) -> 
     d
 }
 
+/// histogramOf: one channel's counts, 0 red, 1 green, 2 blue, 3 luminosity (Math.round, held in 0–255).
+fn histogram(src: &[u8], channel: usize) -> [u32; 256] {
+    let mut hist = [0u32; 256];
+    let mut i = 0;
+    while i < src.len() {
+        let v = if channel == 3 {
+            js::round(luma(src[i] as f64, src[i + 1] as f64, src[i + 2] as f64))
+        } else {
+            src[i + channel] as f64
+        };
+        hist[clamp(v, 0.0, 255.0) as usize] += 1;
+        i += 4;
+    }
+    hist
+}
+
+/// percentile: the value below which `share` of the pixels fall (from the bright end when from_top).
+fn percentile(hist: &[u32; 256], share: f64, from_top: bool) -> f64 {
+    let total: f64 = hist.iter().map(|&x| x as f64).sum();
+    if total == 0.0 {
+        return if from_top { 255.0 } else { 0.0 };
+    }
+    let want = total * share;
+    let mut acc = 0.0f64;
+    for k in 0..256 {
+        let x = if from_top { 255 - k } else { k };
+        acc += hist[x] as f64;
+        if acc > want {
+            return x as f64;
+        }
+    }
+    if from_top {
+        0.0
+    } else {
+        255.0
+    }
+}
+
+/// The levels of levelLut (the TypeScript's LevelSet).
+#[derive(Clone, Copy)]
+struct Levels {
+    in_black: f64,
+    gamma: f64,
+    in_white: f64,
+    out_black: f64,
+    out_white: f64,
+}
+
+const LEVELS_IDENTITY: Levels = Levels { in_black: 0.0, gamma: 1.0, in_white: 255.0, out_black: 0.0, out_white: 255.0 };
+
+/// autoLevelSet: stretches a channel's own range over 0–255, clipped at `clip` of the pixels each end.
+fn auto_level_set(hist: &[u32; 256], clip: f64) -> Levels {
+    let lo = percentile(hist, clip, false);
+    let hi = percentile(hist, clip, true);
+    if hi <= lo {
+        return LEVELS_IDENTITY;
+    }
+    Levels { in_black: lo, in_white: hi, ..LEVELS_IDENTITY }
+}
+
+/// levelLut: a 256-entry table of the levels, each entry rounded and held in 0–255.
+fn level_lut(s: &Levels) -> [f64; 256] {
+    let span = js::max(1.0, s.in_white - s.in_black);
+    let mut lut = [0.0f64; 256];
+    for x in 0..256 {
+        let t = clamp((x as f64 - s.in_black) / span, 0.0, 1.0);
+        lut[x] = byte(s.out_black + (s.out_white - s.out_black) * js::pow(t, 1.0 / s.gamma)) as f64;
+    }
+    lut
+}
+
+/// The three channels' level tables from their own histograms (autoTone's luts).
+fn channel_luts(src: &[u8]) -> [[f64; 256]; 3] {
+    let mut luts = [[0.0f64; 256]; 3];
+    for c in 0..3 {
+        luts[c] = level_lut(&auto_level_set(&histogram(src, c), 0.001));
+    }
+    luts
+}
+
+/// The luminosity through a table, the colour kept (Equalize's and Auto Contrast's pixel step).
+fn remap_luma(src: &[u8], dst: &[u8], map: &[f64; 256]) -> Vec<u8> {
+    map_rgb(src, dst, |r, g, b, o| {
+        let y = luma(r, g, b);
+        let ny = map[clamp(js::round(y), 0.0, 255.0) as usize];
+        let k = if y > 0.0 { ny / y } else { 0.0 };
+        o[0] = if y > 0.0 { r * k } else { ny };
+        o[1] = if y > 0.0 { g * k } else { ny };
+        o[2] = if y > 0.0 { b * k } else { ny };
+    })
+}
+
+fn equalize(src: &[u8], dst: &[u8]) -> Vec<u8> {
+    let hist = histogram(src, 3);
+    let mut cdf = [0.0f64; 256];
+    let mut acc = 0.0f64;
+    let mut first = -1.0f64;
+    for x in 0..256 {
+        acc += hist[x] as f64;
+        cdf[x] = acc;
+        if first < 0.0 && hist[x] > 0 {
+            first = acc;
+        }
+    }
+    let total = acc;
+    let mut map = [0.0f64; 256];
+    for x in 0..256 {
+        let v = if total - first <= 0.0 { x as f64 } else { ((cdf[x] - first) / (total - first)) * 255.0 };
+        map[x] = byte(v) as f64;
+    }
+    remap_luma(src, dst, &map)
+}
+
+fn auto_contrast(src: &[u8], dst: &[u8]) -> Vec<u8> {
+    let lut = level_lut(&auto_level_set(&histogram(src, 3), 0.001));
+    remap_luma(src, dst, &lut)
+}
+
+fn auto_tone(src: &[u8], dst: &[u8]) -> Vec<u8> {
+    let luts = channel_luts(src);
+    let mut d = dst.to_vec();
+    for i in (0..src.len()).step_by(4) {
+        for c in 0..3 {
+            d[i + c] = byte(luts[c][src[i + c] as usize]);
+        }
+    }
+    d
+}
+
+fn auto_colour(src: &[u8], dst: &[u8]) -> Vec<u8> {
+    let luts = channel_luts(src);
+    let mut n = 0.0f64;
+    let mut sum = [0.0f64; 3];
+    for i in (0..src.len()).step_by(4) {
+        let v = [luts[0][src[i] as usize], luts[1][src[i + 1] as usize], luts[2][src[i + 2] as usize]];
+        let y = luma(v[0], v[1], v[2]);
+        if y < 64.0 || y > 192.0 {
+            continue;
+        }
+        n += 1.0;
+        for c in 0..3 {
+            sum[c] += v[c];
+        }
+    }
+    let grey = if n > 0.0 { (sum[0] + sum[1] + sum[2]) / (3.0 * n) } else { 0.0 };
+    let mut gain = [1.0f64; 3];
+    for c in 0..3 {
+        if n > 0.0 && sum[c] > 0.0 {
+            gain[c] = grey / (sum[c] / n);
+        }
+    }
+    let mut fixed = [[0.0f64; 256]; 3];
+    for c in 0..3 {
+        for x in 0..256 {
+            fixed[c][x] = byte(luts[c][x] * gain[c]) as f64;
+        }
+    }
+    let mut d = dst.to_vec();
+    for i in (0..src.len()).step_by(4) {
+        for c in 0..3 {
+            d[i + c] = byte(fixed[c][src[i + c] as usize]);
+        }
+    }
+    d
+}
+
+/// noiseAt: a value noise in 0–1 for byte index i, the same each run (Math.imul and >>> as JavaScript does them).
+fn noise_at(i: usize) -> f64 {
+    let mut x = (i as i32 ^ 0x9e37_79b9u32 as i32).wrapping_mul(0x85eb_ca6bu32 as i32);
+    x ^= ((x as u32) >> 13) as i32;
+    x = x.wrapping_mul(0xc2b2_ae35u32 as i32);
+    x ^= ((x as u32) >> 16) as i32;
+    (x as u32) as f64 / 4294967296.0
+}
+
+/// Gradient Map: each pixel's luminosity (rounded, dithered when asked) picks its colour from the 256-entry table
+/// (768 numbers, red, green, blue per entry, built by the TypeScript from the stops).
+fn gradient_map(src: &[u8], dst: &[u8], table: &[f64], dither: bool) -> Vec<u8> {
+    let mut d = dst.to_vec();
+    for i in (0..src.len()).step_by(4) {
+        let mut y = js::round(luma(src[i] as f64, src[i + 1] as f64, src[i + 2] as f64));
+        if dither {
+            y = clamp(y + js::round((noise_at(i) - 0.5) * 2.0), 0.0, 255.0);
+        }
+        let t = clamp(y, 0.0, 255.0) as usize;
+        for k in 0..3 {
+            d[i + k] = byte(table[t * 3 + k]);
+        }
+    }
+    d
+}
+
 fn num(v: &Value) -> f64 {
     v.as_f64().unwrap_or(f64::NAN)
 }
@@ -481,6 +678,17 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         11 => selective_colour(src, dst, params(input.at(4))?),
         12 => replace_colour(src, dst, params(input.at(4))?),
         13 => shadows_highlights(src, dst, w, h, params(input.at(4))?),
+        14 => equalize(src, dst),
+        15 => auto_contrast(src, dst),
+        16 => auto_tone(src, dst),
+        17 => auto_colour(src, dst),
+        18 => {
+            let table = params(input.at(4))?;
+            if table.len() != 768 {
+                return Err("a gradient table has 256 colours".into());
+            }
+            gradient_map(src, dst, table, num(input.at(5)) != 0.0)
+        }
         _ => return Err(format!("no operation {own} in colour")),
     };
     Ok(Value::Bytes(out))

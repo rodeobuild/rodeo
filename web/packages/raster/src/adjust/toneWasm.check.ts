@@ -9,7 +9,7 @@ import { readFileSync } from "node:fs";
 import { wasm } from "../wasm.ts";
 import { cloneRaster, newRaster, type Raster } from "../types.ts";
 import { identityLut, lutAll, lutRgb, lutRgbTs, makeLut, type Lut } from "./color.ts";
-import { desaturate, desaturateTs, grayscale, grayscaleTs, invert, posterize, threshold, thresholdTs } from "./tone.ts";
+import { autoColor, autoColorTs, autoContrast, autoContrastTs, autoTone, autoToneTs, desaturate, desaturateTs, equalize, equalizeTs, gradientMap, gradientMapTs, gradientTable, grayscale, grayscaleTs, invert, posterize, threshold, thresholdTs } from "./tone.ts";
 
 let failures = 0;
 let cases = 0;
@@ -147,6 +147,69 @@ for (const [w, h] of SIZES) {
   grayscaleTs(big, b);
   cases++;
   check(firstDiff(a.data, b.data) === -1, "a picture of another size goes to the TypeScript");
+}
+
+// Equalize, Auto Contrast, Auto Tone, Auto Colour (ops 414 to 417) and Gradient Map (418), in rust/src/colour.rs: the module
+// (called directly) and the routed exports against the TypeScript bodies, on pictures of several kinds, with random
+// gradient stops, reversed and dithered in turn.
+{
+  const kinds = ["random", "transparent", "opaque", "grey", "black", "white"] as const;
+  const picture = (w: number, h: number, kind: (typeof kinds)[number]): Raster => {
+    const r = newRaster(w, h);
+    const flat = kind === "black" ? 0 : kind === "white" ? 255 : kind === "grey" ? 128 : -1;
+    for (let i = 0; i < r.data.length; i += 4) {
+      for (let c = 0; c < 3; c++) r.data[i + c] = flat >= 0 ? flat : int(256);
+      r.data[i + 3] = kind === "transparent" ? 0 : kind === "random" && rnd() < 0.3 ? int(256) : 255;
+    }
+    return r;
+  };
+  const plain: [string, number, (s: Raster, d: Raster) => void, (s: Raster, d: Raster) => void][] = [
+    ["equalize", 414, equalizeTs, equalize],
+    ["autoContrast", 415, autoContrastTs, autoContrast],
+    ["autoTone", 416, autoToneTs, autoTone],
+    ["autoColor", 417, autoColorTs, autoColor],
+  ];
+  for (const [w, h] of SIZES) {
+    for (const kind of kinds) {
+      const src = picture(w, h, kind);
+      const dst = picture(w, h, "random");
+      for (const [name, op, tsFn, routedFn] of plain) {
+        compare(`${name} ${w}×${h} ${kind} (module)`, () => wasm.strict(op, [u8(src.data), u8(dst.data), w, h]), () => {
+          const d = cloneRaster(dst);
+          tsFn(src, d);
+          return d;
+        });
+        compare(`${name} ${w}×${h} ${kind} (routed)`, () => {
+          const d = cloneRaster(dst);
+          routedFn(src, d);
+          return u8(d.data);
+        }, () => {
+          const d = cloneRaster(dst);
+          tsFn(src, d);
+          return d;
+        });
+      }
+      const n = 2 + int(3);
+      const stops = Array.from({ length: n }, (_, k) => ({ at: k === 0 ? 0 : k === n - 1 ? 1 : rnd(), r: int(256), g: int(256), b: int(256) })).sort((a, b) => a.at - b.at);
+      const reverse = rnd() < 0.5;
+      const dither = rnd() < 0.5;
+      const table = gradientTable(stops, reverse);
+      compare(`gradientMap ${w}×${h} ${kind} (module)`, () => wasm.strict(418, [u8(src.data), u8(dst.data), w, h, table, dither ? 1 : 0]), () => {
+        const d = cloneRaster(dst);
+        gradientMapTs(src, d, stops, reverse, dither);
+        return d;
+      });
+      compare(`gradientMap ${w}×${h} ${kind} (routed)`, () => {
+        const d = cloneRaster(dst);
+        gradientMap(src, d, stops, reverse, dither);
+        return u8(d.data);
+      }, () => {
+        const d = cloneRaster(dst);
+        gradientMapTs(src, d, stops, reverse, dither);
+        return d;
+      });
+    }
+  }
 }
 
 // timing: 2048 × 2048

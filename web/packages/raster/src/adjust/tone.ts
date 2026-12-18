@@ -275,7 +275,7 @@ export function grayscaleTs(src: Raster, dst: Raster): void {
 }
 
 /** Equalize: the luminosity is spread over the whole range by its histogram, the colour kept. */
-export function equalize(src: Raster, dst: Raster): void {
+export function equalizeTs(src: Raster, dst: Raster): void {
   const hist = histogramOf(src, 3);
   const cdf = new Float64Array(256);
   let acc = 0;
@@ -298,13 +298,13 @@ export function equalize(src: Raster, dst: Raster): void {
 }
 
 /** Auto Tone: each channel stretched over the full range, clipped at 0.1% each end. */
-export function autoTone(src: Raster, dst: Raster): void {
+export function autoToneTs(src: Raster, dst: Raster): void {
   const luts = [0, 1, 2].map((c) => levelLut(autoLevelSet(histogramOf(src, c as 0 | 1 | 2))));
   lutRgb(src, dst, luts[0], luts[1], luts[2]);
 }
 
 /** Auto Contrast: the luminosity stretched over the full range, clipped at 0.1%, the colour kept. */
-export function autoContrast(src: Raster, dst: Raster): void {
+export function autoContrastTs(src: Raster, dst: Raster): void {
   const lut = levelLut(autoLevelSet(histogramOf(src, 3)));
   mapRgb(src, dst, (r, g, b, o) => {
     const y = lumaOf(r, g, b);
@@ -320,7 +320,7 @@ export function autoContrast(src: Raster, dst: Raster): void {
  * Auto Color: each channel stretched as Auto Tone does, then the midtones are made neutral: the
  * average of the midtone pixels is pulled to grey by a gain per channel.
  */
-export function autoColor(src: Raster, dst: Raster): void {
+export function autoColorTs(src: Raster, dst: Raster): void {
   const luts = [0, 1, 2].map((c) => levelLut(autoLevelSet(histogramOf(src, c as 0 | 1 | 2))));
   const s = src.data;
   let n = 0;
@@ -348,9 +348,9 @@ export interface Stop {
   readonly b: number;
 }
 
-/** Gradient Map: each pixel's luminosity picks its colour from the gradient. */
-export function gradientMap(src: Raster, dst: Raster, stops: readonly Stop[], reverse: boolean, dither: boolean): void {
-  const colourAt = (t: number): [number, number, number] => {
+/** The gradient's 256 colours as a flat table (red, green, blue for each luminosity, reversed when asked). */
+export function gradientTable(stops: readonly Stop[], reverse: boolean): Float64Array {
+  const colourAt =(t: number): [number, number, number] => {
     const u = clamp(t, 0, 1);
     for (let k = 0; k < stops.length - 1; k++) {
       const a = stops[k];
@@ -363,19 +363,74 @@ export function gradientMap(src: Raster, dst: Raster, stops: readonly Stop[], re
     const last = stops[stops.length - 1];
     return [last.r, last.g, last.b];
   };
-  const table: [number, number, number][] = [];
+  const table = new Float64Array(768);
   for (let x = 0; x < 256; x++) {
-    const t = reverse ? 1 - x / 255 : x / 255;
-    table.push(colourAt(t));
+    const c = colourAt(reverse ? 1 - x / 255 : x / 255);
+    table[x * 3] = c[0];
+    table[x * 3 + 1] = c[1];
+    table[x * 3 + 2] = c[2];
   }
+  return table;
+}
+
+/** Gradient Map: each pixel's luminosity picks its colour from the gradient. */
+export function gradientMapTs(src: Raster, dst: Raster, stops: readonly Stop[], reverse: boolean, dither: boolean): void {
+  const table = gradientTable(stops, reverse);
   const s = src.data;
   const d = dst.data;
   for (let i = 0; i < s.length; i += 4) {
     let y = Math.round(lumaOf(s[i], s[i + 1], s[i + 2]));
     if (dither) y = clamp(y + Math.round((noiseAt(i) - 0.5) * 2), 0, 255);
-    const c = table[clamp(y, 0, 255)];
-    d[i] = byte(c[0]);
-    d[i + 1] = byte(c[1]);
-    d[i + 2] = byte(c[2]);
+    const c = clamp(y, 0, 255) * 3;
+    d[i] = byte(table[c]);
+    d[i + 1] = byte(table[c + 1]);
+    d[i + 2] = byte(table[c + 2]);
   }
+}
+
+// The routed exports: one call per picture into raster.wasm (rust/src/colour.rs, module 4, ops 414 to 418); the *Ts
+// bodies above run when the module is not there, or the table or a parameter is not finite.
+
+/** Routes a picture through an operation with no parameters: the new bytes written into dst, or false for the TypeScript. */
+function routedPlain(op: number, src: Raster, dst: Raster): boolean {
+  if (!pixelsOk(src, dst)) return false;
+  const out = wasm.call(op, [u8(src.data), u8(dst.data), src.width, src.height]);
+  if (out === NO_WASM) return false;
+  dst.data.set(out as Uint8Array);
+  return true;
+}
+
+export function equalize(src: Raster, dst: Raster): void {
+  if (routedPlain(414, src, dst)) return;
+  equalizeTs(src, dst);
+}
+
+export function autoContrast(src: Raster, dst: Raster): void {
+  if (routedPlain(415, src, dst)) return;
+  autoContrastTs(src, dst);
+}
+
+export function autoTone(src: Raster, dst: Raster): void {
+  if (routedPlain(416, src, dst)) return;
+  autoToneTs(src, dst);
+}
+
+export function autoColor(src: Raster, dst: Raster): void {
+  if (routedPlain(417, src, dst)) return;
+  autoColorTs(src, dst);
+}
+
+/** Gradient Map: each pixel's luminosity picks its colour from the gradient, in one call. */
+export function gradientMap(src: Raster, dst: Raster, stops: readonly Stop[], reverse: boolean, dither: boolean): void {
+  if (pixelsOk(src, dst)) {
+    const table = gradientTable(stops, reverse);
+    if (table.every((x) => Number.isFinite(x))) {
+      const out = wasm.call(418, [u8(src.data), u8(dst.data), src.width, src.height, table, dither ? 1 : 0]);
+      if (out !== NO_WASM) {
+        dst.data.set(out as Uint8Array);
+        return;
+      }
+    }
+  }
+  gradientMapTs(src, dst, stops, reverse, dither);
 }
