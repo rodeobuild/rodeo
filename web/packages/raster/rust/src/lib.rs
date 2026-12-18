@@ -8,6 +8,7 @@ pub mod blend;
 pub mod colour;
 pub mod flood;
 pub mod image_math;
+pub mod content;
 pub mod convolve;
 pub mod inpaint;
 pub mod mask;

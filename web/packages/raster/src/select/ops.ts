@@ -1010,6 +1010,20 @@ export function solidFillTs(src: Raster, dst: Raster, coverage: Mask | null, rgb
  * selection, `src` as it is. A new raster.
  */
 export function contentAware(src: Raster, mask: Mask | null): Raster {
+  const { width: w, height: h, data } = src;
+  if (mask && sizeOk(w, h) && data.length === w * h * 4 && mask.data.length === w * h) {
+    const out = wasm.call(809, [u8(data), w, h, mask.data]);
+    if (out !== NO_WASM) {
+      const dst = cloneRaster(src);
+      dst.data.set(out as Uint8Array);
+      return dst;
+    }
+  }
+  return contentAwareTs(src, mask);
+}
+
+/** contentAware's TypeScript body. */
+export function contentAwareTs(src: Raster, mask: Mask | null): Raster {
   const dst = cloneRaster(src);
   if (!mask) return dst;
   const { width: w, height: h } = src;

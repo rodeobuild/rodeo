@@ -4,6 +4,7 @@
 //!   2 ellipseMask(w, h, x0, y0, x1, y1, antiAlias)   -> bytes (the points come from js::cos and js::sin, as Math's do)
 //!   3 polygonMask(w, h, xy, antiAlias)               xy: x and y of each point, flat -> bytes (even-odd, four sub-rows)
 //!   5 objectMask(src, w, h, region | null)        -> the mask's bytes (object.rs)
+//!   9 contentAware(src, w, h, mask)                -> the picture's bytes (content.rs)
 //!   4 colorRange(src, w, h, kind, fuzz, sample r, g, b) -> the mask's bytes (kind: the index in RANGE_KINDS)
 //!   6 quickDab(src, w, h, mask, cx, cy, radius, add) -> the mask's bytes after the dab (src is w × h × 4 bytes)
 //!   7 brushDab(mask, w, h, cx, cy, radius, value, hardness) -> the mask's bytes after the dab
@@ -16,6 +17,7 @@ use rodeo_format::js;
 use rodeo_format::Value;
 
 use crate::blend::{blend_pixel, mode_of};
+use crate::content::content_aware;
 use crate::object::object_mask;
 use crate::select::to255;
 
@@ -430,6 +432,11 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             let mode = mode_of(num(input.at(9)) as usize).ok_or("solidFill's mode is not a blend mode the module runs")?;
             solid_fill(src, &mut dst, w * h, coverage, rgb, num(input.at(8)), mode);
             Ok(Value::Bytes(dst))
+        }
+        9 => {
+            let (w, h) = (num(input.at(1)) as usize, num(input.at(2)) as usize);
+            let src = bytes_of(input.at(0))?;
+            Ok(Value::Bytes(content_aware(src, w, h, bytes_of(input.at(3))?)))
         }
         _ => Err(format!("no operation {own} in mask")),
     }

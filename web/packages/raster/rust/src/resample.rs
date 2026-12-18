@@ -137,7 +137,7 @@ fn premultiply(data: &[u8]) -> Vec<f32> {
 }
 
 /// ToUint8Clamp: NaN and below 0 are 0, above 255 is 255, else rounded half to even.
-fn clamp_u8(v: f64) -> u8 {
+pub fn clamp_u8(v: f64) -> u8 {
     if v.is_nan() || v <= 0.0 {
         0
     } else if v >= 255.0 {
