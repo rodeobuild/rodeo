@@ -2,6 +2,8 @@
 // blurs with clamped or wrapped edges, bilinear sampling, and deterministic noise. Pure functions
 // on typed arrays, no DOM, so the filter families and their node checks use them directly.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "../wasm.ts";
 import type { Raster } from "../types.ts";
 
 /** Premultiplied RGBA, four floats per pixel, each 0–255, top row first. */
@@ -117,8 +119,22 @@ function boxPass(src: Buf, dst: Buf, n: number, lines: number, lineStride: numbe
   }
 }
 
+/** A buffer the module takes: a Float32Array of exactly w × h pixels, both whole and positive. */
+function wholeBuffer(buf: Buf, w: number, h: number): boolean {
+  return buf instanceof Float32Array && Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 && buf.length === w * h * 4;
+}
+
 /** A box blur of premultiplied `buf` with a window of `2·rx+1` by `2·ry+1` pixels (edges repeated). */
 export function boxBlur(buf: Buf, w: number, h: number, rx: number, ry: number): Buf {
+  if (wholeBuffer(buf, w, h)) {
+    const out = wasm.call(2, [buf, w, h, rx, ry]);
+    if (out !== NO_WASM) return out as Buf;
+  }
+  return boxBlurTs(buf, w, h, rx, ry);
+}
+
+/** The TypeScript box blur (boxBlur's body, kept for the module's fallback and its check). */
+export function boxBlurTs(buf: Buf, w: number, h: number, rx: number, ry: number): Buf {
   const tmp = new Float32Array(buf.length);
   const out = new Float32Array(buf.length);
   boxPass(buf, tmp, w, h, w * 4, 4, rx);
@@ -142,14 +158,32 @@ export function boxRadii(sigma: number): number[] {
 
 /** A Gaussian blur of premultiplied `buf` with standard deviation `sigma` pixels (three box passes). */
 export function gaussianBlur(buf: Buf, w: number, h: number, sigma: number): Buf {
+  if (wholeBuffer(buf, w, h)) {
+    const out = wasm.call(1, [buf, w, h, sigma]);
+    if (out !== NO_WASM) return out as Buf;
+  }
+  return gaussianBlurTs(buf, w, h, sigma);
+}
+
+/** The TypeScript Gaussian blur (gaussianBlur's body, kept for the module's fallback and its check). */
+export function gaussianBlurTs(buf: Buf, w: number, h: number, sigma: number): Buf {
   if (sigma <= 0) return new Float32Array(buf);
   let cur = buf;
-  for (const r of boxRadii(sigma)) cur = boxBlur(cur, w, h, r, r);
+  for (const r of boxRadii(sigma)) cur = boxBlurTs(cur, w, h, r, r);
   return cur;
 }
 
 /** A symmetric separable kernel (odd length, weights summing to 1) applied to premultiplied `buf`. */
 export function convolveSeparable(buf: Buf, w: number, h: number, k: readonly number[]): Buf {
+  if (wholeBuffer(buf, w, h)) {
+    const out = wasm.call(3, [buf, w, h, k]);
+    if (out !== NO_WASM) return out as Buf;
+  }
+  return convolveSeparableTs(buf, w, h, k);
+}
+
+/** The TypeScript separable convolution (convolveSeparable's body, kept for the fallback and the check). */
+export function convolveSeparableTs(buf: Buf, w: number, h: number, k: readonly number[]): Buf {
   const r = (k.length - 1) / 2;
   const tmp = new Float32Array(buf.length);
   const out = new Float32Array(buf.length);
@@ -176,6 +210,15 @@ export function convolveSeparable(buf: Buf, w: number, h: number, k: readonly nu
 
 /** A 3×3 kernel (row-major, nine weights) divided by `div`, applied to premultiplied `buf` with edges repeated. */
 export function convolve3x3(buf: Buf, w: number, h: number, k: readonly number[], div: number): Buf {
+  if (wholeBuffer(buf, w, h)) {
+    const out = wasm.call(4, [buf, w, h, k, div]);
+    if (out !== NO_WASM) return out as Buf;
+  }
+  return convolve3x3Ts(buf, w, h, k, div);
+}
+
+/** The TypeScript 3 × 3 convolution (convolve3x3's body, kept for the fallback and the check). */
+export function convolve3x3Ts(buf: Buf, w: number, h: number, k: readonly number[], div: number): Buf {
   const out = new Float32Array(buf.length);
   const inv = 1 / div;
   for (let y = 0; y < h; y++) {

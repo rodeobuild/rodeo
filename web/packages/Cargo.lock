@@ -428,6 +428,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-raster"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-rhino"
 version = "0.1.0"
 dependencies = [

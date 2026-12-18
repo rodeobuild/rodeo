@@ -54,6 +54,7 @@ export const FORMAT_WASM: Readonly<Record<string, () => URL>> = {
   pdf: () => new URL("../../packages/pdf/pdf.wasm", import.meta.url),
   plan: () => new URL("../../packages/plan/plan.wasm", import.meta.url),
   ply: () => new URL("../../packages/ply/ply.wasm", import.meta.url),
+  raster: () => new URL("../../packages/raster/raster.wasm", import.meta.url),
   rhino: () => new URL("../../packages/rhino/rhino.wasm", import.meta.url),
   rvm: () => new URL("../../packages/rvm/rvm.wasm", import.meta.url),
   rvt: () => new URL("../../packages/rvt/rvt.wasm", import.meta.url),
