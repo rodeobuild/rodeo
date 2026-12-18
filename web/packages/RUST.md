@@ -594,10 +594,17 @@ when its fix lands.
   every pixel through it) are still TypeScript: port them as whole-image operations. Most of adjust/colour and
   adjust/tone (equalize, levels, hue/saturation, channel mixer and the rest) and the callback-driven selection tools
   (grow, similar, colour range, brushes) are not ported yet.
+- raster transformRaster 558 against 610 ms and turnRaster 287 against 300 at 2048²: the kernel is matched per pixel
+  through an enum and the output copied; a tap table per axis would fix it. geom nearestHit (100k triangles) 4.1
+  against 8.5 ms and pointInPolygon 0.019 against 0.042 ms: one call copies the whole mesh or ring in, so keep the
+  mesh in the module across picks. vwx cameraDrawing 4 against 59 ms over 20,000 calls (small calls).
 - Not a speed point but a known gap: vwx plainFacesOk (op 1281) reads a sparse array's holes as numbers, so it answers
   true where the TypeScript answers false. The editor passes dense faces; hand sparse arrays over if that ever changes.
 
-Faster already, for the record: raster at 2048² gaussianBlur σ3 957 against 317 ms, feather 6 691 against 177,
+Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
+offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
+2,435 against 409 ms, hue/saturation 1,230 against 346, black and white 1,186 against 398, photo filter 271 against 36,
+gradient map 189 against 38, colour balance 202 against 74, equalize 215 against 96; raster at 2048² gaussianBlur σ3 957 against 317 ms, feather 6 691 against 177,
 inpaint (200² hole) 567 against 226, convolve3x3 400 against 213, expand 4 290 against 204, resample to 1024 bicubic
 107 against 56; dwg r2007HeaderMeeting, 2,000 calls 216 against 71 ms; dwg dwgCrc16 (op 100), 1 MB 26.5 against 2.8 ms; emf nonzeroRegion (op 4), 400
 figures 15.4 against 13.7 ms; vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms; ifc ifcGuidWith (op 101),
