@@ -50,6 +50,8 @@ pub struct Sources<'a> {
     pub structure: &'a Value,
     pub drafting: &'a Value,
     pub read: &'a Value,
+    /// the read's placed objects, made by component_globals::placed_list_take (the read itself no longer holds them)
+    pub read_objects: Rc<[Placed]>,
     pub attributes: &'a Value,
     /// the library parts (objects) whose panels the curtain walls stage drew (archicadCurtainWalls' panelPartsDrawn): set aside here
     pub panels_drawn: &'a [Value],
@@ -281,7 +283,7 @@ pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunO
     let railings = arr(src.structure.get("railings"));
     // the host read's stairs (host_read.rs's stair pick keeps the GUIDs) are what the stair functions read
     // one conversion of the read's objects, shared by the stair read and the railing read
-    let read_objects = component_globals::placed_list_of(src.read);
+    let read_objects = src.read_objects.clone();
     let stairs_read = component_globals::read_with_objects(src.read, read_objects.clone());
     let rails_read = railing_globals::read_with_objects(src.read, read_objects);
     let outline = Value::Obj(Obj::new().set("fillPattern", 0.0).0);

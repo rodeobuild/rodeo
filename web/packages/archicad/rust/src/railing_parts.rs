@@ -46,7 +46,7 @@ fn surface_of(read: &Read, part: &Placed, kind: &str) -> f64 {
         .params
         .iter()
         .filter(|(n, _)| crate::jsx::starts_with_ascii_ci(n, "bmat"))
-        .filter_map(|(n, v)| v.map(|x| (n.as_str(), x)))
+        .filter_map(|(n, v)| v.map(|x| (&**n, x)))
         .collect();
     let pick = bmats.iter().find(|(n, _)| crate::jsx::lower_str(&n).contains(kind)).or_else(|| bmats.iter().find(|(n, _)| !crate::jsx::contains_ascii_ci(n, "fixing")));
     let Some(&(_, v)) = pick else { return 0.0 };

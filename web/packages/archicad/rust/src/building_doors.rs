@@ -557,7 +557,7 @@ pub(crate) fn objects_stages(
     let attributes = &arch.attributes;
     let construction = &arch.construction;
     // a file with no library has no Library, so its host read carries only the stages' fields (host_read.rs)
-    let read = if arch.library.is_some() { host_read_of(&arch) } else { host_read_for_stages(&arch) };
+    let mut read = if arch.library.is_some() { host_read_of(&arch) } else { host_read_for_stages(&arch) };
     let lib = arch.library.as_ref().map(|library| {
         let (files, bytes) = files_of(library);
         Library::new(&read, &files, &bytes)
@@ -600,7 +600,9 @@ pub(crate) fn objects_stages(
         if cut == 16 {
             return Ok(ObjectsOut::cut());
         }
-        let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, attributes, panels_drawn: &drawn, table: &arch.table };
+        // the read's objects become Placed objects here, each Value freed as it is made (the stages below read only its stairs and materials)
+        let read_objects = crate::component_globals::placed_list_take(&mut read);
+        let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, read_objects, attributes, panels_drawn: &drawn, table: &arch.table };
         // written as they are made (the whole model's answer): the objects so far first, in order
         if let Some(s) = stream.as_deref_mut() {
             for v in objects.drain(..) {
