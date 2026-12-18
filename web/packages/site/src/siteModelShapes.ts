@@ -2,7 +2,9 @@
 // and volumes, and the proposed surface that site modifiers make of it.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { offsetPolyline, pointInPolygon } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { offsetPolyline, pointInPolygon, pointInPolygonTs } from "@rodeo.build/geom/geom";
+import { wasm } from "./wasm.ts";
 
 export type Pt3 = readonly [number, number, number];
 
@@ -34,8 +36,35 @@ const nudge = (i: number): number => {
   return v - Math.floor(v) - 0.5;
 };
 
-/** The Delaunay triangles of points in plan (Bowyer and Watson's way, going across them from the left). */
+/** The flat [x, y, z, ...] a Pt3 list crosses to site.wasm as. */
+export function flatPts3(points: readonly Pt3[]): Float64Array {
+  const f = new Float64Array(points.length * 3);
+  for (let i = 0; i < points.length; i++) {
+    f[3 * i] = points[i][0];
+    f[3 * i + 1] = points[i][1];
+    f[3 * i + 2] = points[i][2];
+  }
+  return f;
+}
+
+/** The flat [x, y, ...] a Pt list crosses to site.wasm as. */
+export function flatPts2(pts: readonly Pt[]): Float64Array {
+  const f = new Float64Array(pts.length * 2);
+  for (let i = 0; i < pts.length; i++) {
+    f[2 * i] = pts[i].x;
+    f[2 * i + 1] = pts[i].y;
+  }
+  return f;
+}
+
+/** The Delaunay triangles of points in plan (Bowyer and Watson's way, going across them from the left), in site.wasm when in use. */
 export function triangulate(points: readonly Pt3[]): number[] {
+  const out = wasm.call(1, [flatPts3(points)]);
+  return out !== NO_WASM ? (out as number[]) : triangulateTs(points);
+}
+
+/** The Delaunay triangles of points in plan (Bowyer and Watson's way, going across them from the left). */
+export function triangulateTs(points: readonly Pt3[]): number[] {
   const n = points.length;
   if (n < 3) return [];
   const xs = points.map((p) => p[0]);
@@ -148,15 +177,21 @@ function sampleOf(values: readonly number[]): number[] {
   return [lo, hi];
 }
 
-/** The surface through these points, cut to a border if there is one; null with too few to make one. */
+/** The surface through these points, cut to a border if there is one; null with too few to make one (in site.wasm when in use). */
 export function surfaceOf(raw: readonly Pt3[], border?: readonly Pt[] | null): Surface | null {
+  const out = wasm.call(2, [flatPts3(raw), border && border.length >= 3 ? flatPts2(border) : undefined]);
+  return out !== NO_WASM ? (out as Surface | null) : surfaceOfTs(raw, border);
+}
+
+/** The surface through these points, cut to a border if there is one; null with too few to make one. */
+export function surfaceOfTs(raw: readonly Pt3[], border?: readonly Pt[] | null): Surface | null {
   const points = distinct(raw);
-  let triangles = triangulate(points);
+  let triangles = triangulateTs(points);
   if (border && border.length >= 3) {
     const kept: number[] = [];
     for (let i = 0; i + 2 < triangles.length; i += 3) {
       const [a, b, c] = [points[triangles[i]], points[triangles[i + 1]], points[triangles[i + 2]]];
-      if (pointInPolygon({ x: (a[0] + b[0] + c[0]) / 3, y: (a[1] + b[1] + c[1]) / 3 }, border)) kept.push(triangles[i], triangles[i + 1], triangles[i + 2]);
+      if (pointInPolygonTs({ x: (a[0] + b[0] + c[0]) / 3, y: (a[1] + b[1] + c[1]) / 3 }, border)) kept.push(triangles[i], triangles[i + 1], triangles[i + 2]);
     }
     triangles = kept;
   }
@@ -234,13 +269,27 @@ export function heightLookup(surface: Surface): HeightAt {
   };
 }
 
+/** heightLookup's height at each place (null off the surface's edge), for many places at once: site.wasm answers them when in use. */
+export function heightsAt(surface: Surface, pts: readonly Pt[]): (number | null)[] {
+  const out = wasm.call(4, [flatPts3(surface.points), surface.triangles, flatPts2(pts)]);
+  if (out !== NO_WASM) return out as (number | null)[];
+  const at = heightLookup(surface);
+  return pts.map((p) => at(p.x, p.y));
+}
+
 export interface ContourLine {
   readonly points: readonly Pt[];
   readonly closed: boolean;
 }
 
-/** Where a surface crosses a level, as lines (a point exactly on the level counts as below it). */
+/** Where a surface crosses a level, as lines (a point exactly on the level counts as below it), in site.wasm when in use. */
 export function contourLines(surface: Surface, level: number): ContourLine[] {
+  const out = wasm.call(3, [flatPts3(surface.points), surface.triangles, level]);
+  return out !== NO_WASM ? (out as ContourLine[]) : contourLinesTs(surface, level);
+}
+
+/** Where a surface crosses a level, as lines (a point exactly on the level counts as below it). */
+export function contourLinesTs(surface: Surface, level: number): ContourLine[] {
   const { points, triangles } = surface;
   const n = points.length;
   const crossing = new Map<number, Pt>();
