@@ -108,6 +108,7 @@
 //! 1092 indexCounts [held, units?]        builds and keeps the object index of every layer (slice 13h), see model_index.rs
 //! 1093 recalcWorksheets [held, units, kept, only|null]  the session's recalculateWorksheets on the held drawing, its
 //!      context built in the module (slice 14), see model_recalc.rs
+//! 1183 worksheetLive [held, units, nameIndex, kept]  Model.worksheetLive on the held drawing (model_recalc.rs)
 //! 1094  cornersBatch [pts, counts, frames]   buildingCorners.ts's cornersOf for a batch of elements (buildingWrite's
 //!      own-frame corners and turned frames), see building_corners.rs -> [origins, cornerCounts, corners]
 //! 1095 pdfIndexCounts [held, units]     builds and keeps the PDF export's index of every layer (the warm-up of exportPdf and
@@ -511,7 +512,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         780..=839 => return model_probe::call(op, &input),
         1080..=1089 => return index_helpers::call(op, &input),
         1090..=1092 => return model_index::call(op, &input),
-        1093 => return model_recalc::call(op, &input),
+        1093 | 1183 => return model_recalc::call(op, &input),
         1094 => return building_corners::call(&input),
         1095 => return pdf_write::gather::pdf_index_counts_op(&input),
         1118 => return mesh_plan_flat::call(&input),

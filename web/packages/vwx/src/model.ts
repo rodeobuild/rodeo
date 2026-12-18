@@ -108,6 +108,9 @@ import {
   sheetEntriesFilled,
   readWorksheetImage,
   DATABASE_BLOCK,
+  SHEET_COUNTS,
+  SHEET_TABLE,
+  gridAt,
 } from "./worksheet.ts";
 import { databaseRowProblem, formulaCheck, readLive, type DatabaseRowSpec, type WorksheetLive } from "./worksheetLive.ts";
 import { objectIndex as databaseIndex, type ObjectIndex as DatabaseIndex } from "./formula/database.ts";
@@ -850,6 +853,7 @@ function isWaiting(out: unknown): out is { a: unknown; q: WalkQueued[] } {
 const BUILD_KEPT_OP = 941;
 /** model_recalc.rs's recalcWorksheets operation (the session's recalculateWorksheets on a held drawing). */
 const RECALC_WORKSHEETS_OP = 1093;
+const WORKSHEET_LIVE_OP = 1183;
 /** pdf_write/gather.rs's exportPdf operation (the pdf package's exportPdf on a held drawing). */
 const EXPORT_PDF_OP = 1113;
 /** held_doc.rs's writeHeld (707): the .vwx file of a held drawing, written from the module's copy of its records */
@@ -876,6 +880,12 @@ const LAYERS_PAGE_OP = 1116;
  * (about 5 bytes a record), so the 2,000-row sheet there stays in the TypeScript.
  */
 const RECALC_BYTES_PER_RECORD = 16;
+/**
+ * worksheetLive's break-even when the module's copy must be read again first (vwxRecalcWasm.check.ts's timings, Ladybug's
+ * drawing right after an edit): its largest public worksheet (108 KB, 0.7 bytes a record) 2.6 ms in the TypeScript against
+ * 3.5, a made-up 2,000-row one (912 KB, 6.2) 9.4 against 5.9; 3.3 bytes a record evens them.
+ */
+const LIVE_BYTES_PER_RECORD = 4;
 
 export function viewportBox(d: Uint8Array): BBox | null {
   if (d.length < VIEWPORT_BOX + 32) return null;
@@ -2934,7 +2944,24 @@ export class Model implements VwxDocument {
 
   worksheetLive(index: number, kept?: ReadonlyMap<string, string>): WorksheetLive | null {
     const rec = this.worksheets.get(index);
-    return rec ? readLive(rec, this.databaseIndex(), kept) : null;
+    if (!rec) return null;
+    // readLive's first step (readSheet's grid, a few bytes read): a worksheet it can't read is null, without a call
+    if (!gridAt(rec.data, SHEET_COUNTS, SHEET_TABLE)) return null;
+    // in the module (model_recalc.rs's op 1183) on the held copy in step, with recalcWorksheetsHeld's object index (built
+    // there only for a worksheet with a database row); not inside an open definition or viewport annotations, whose index
+    // is not the layers'
+    const held = this.mirror;
+    const units = this.info.units;
+    // the first held read after an edit reads the module's copy again (`built` false: about 24 ns a record, 3.6 ms on
+    // Ladybug's 147,423), more than the TypeScript's whole reading of a small worksheet (about 10 ns a byte, against the
+    // module's 2.7): then the module reads only a worksheet of LIVE_BYTES_PER_RECORD or more
+    const copyRead = held?.built || rec.data.length >= LIVE_BYTES_PER_RECORD * this.dataList.length;
+    if (held && copyRead && this.builtFrom === this.dataList && this.openDef === null && this.openAnno === null && typeof units === "string") {
+      const cells = kept ? [...kept].map(([key, text]) => [...key.split(",").map(Number), text]) : [];
+      const out = held.read(WORKSHEET_LIVE_OP, [held.id, units, index, cells] as never);
+      if (out !== NO_WASM) return out as WorksheetLive | null;
+    }
+    return readLive(rec, this.databaseIndex(), kept);
   }
 
   worksheetRows(index: number): string[][] | null {
@@ -3580,8 +3607,10 @@ export class Model implements VwxDocument {
 
   model3dTree(): ModelTree {
     // whole in the module (model_reads.rs's op 1182, the walk's memo shared with the 3D build's) on the held copy
+    // (whether or not the module's copy is read since the last edit: reading it, 2 to 7 ms on the largest public drawings, is
+    // far less than the walk's gain)
     const held = this.mirror;
-    if (held && held.built && this.builtFrom === this.dataList) {
+    if (held && this.builtFrom === this.dataList) {
       const tree = this.heldAnswered(TREE_OP, [held.id, csgLimit(), currentTurnSteps()]);
       if (tree !== undefined) return tree as ModelTree;
     }
