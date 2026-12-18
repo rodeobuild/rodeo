@@ -616,6 +616,194 @@ pub fn solid_edges(flat: &[f64]) -> Result<Vec<f64>, String> {
     Ok(out)
 }
 
+/// a chain of edges turns by no more than this to stay tangent (the TypeScript's TANGENT)
+const TANGENT: f64 = (35.0 * std::f64::consts::PI) / 180.0;
+
+/// toleranceOf: how close two points are to count as one in this mesh, a millionth of its size (at least 1e-6)
+fn tolerance_of(tris: &[f64]) -> f64 {
+    let mut lo = [f64::INFINITY; 3];
+    let mut hi = [f64::NEG_INFINITY; 3];
+    for (i, &v) in tris.iter().enumerate() {
+        lo[i % 3] = js_min(lo[i % 3], v);
+        hi[i % 3] = js_max(hi[i % 3], v);
+    }
+    js_max(1e-6, js_max(js_max(hi[0] - lo[0], hi[1] - lo[1]), hi[2] - lo[2]) * 1e-6)
+}
+
+/// Whether the ray from `p` (direction `ray`) crosses the triangle a, a+e1, a+e2 in front of p (the TypeScript's loop body)
+fn ray_crosses(ray: V3, p: V3, a: V3, e1: V3, e2: V3) -> bool {
+    let h = cross(ray, e2);
+    let det = dot(e1, h);
+    if det.abs() < 1e-12 {
+        return false;
+    }
+    let s = sub(p, a);
+    let u = dot(s, h) / det;
+    if u < 0.0 || u > 1.0 {
+        return false;
+    }
+    let q = cross(s, e1);
+    let v = dot(ray, q) / det;
+    if v < 0.0 || u + v > 1.0 {
+        return false;
+    }
+    dot(e2, q) / det > 0.0
+}
+
+/// insideMesh: whether a point is inside the mesh, by how many of its faces a ray from there crosses (an odd count).
+/// The ray is not along an axis, where it would run through a mesh's edges.
+pub fn inside_mesh(tris: &[f64], p: V3) -> bool {
+    let ray: V3 = [0.3713, 0.5281, 0.7637];
+    let mut crossings: u64 = 0;
+    let mut i = 0;
+    while i + 8 < tris.len() {
+        let a: V3 = [tris[i], tris[i + 1], tris[i + 2]];
+        let e1 = sub([tris[i + 3], tris[i + 4], tris[i + 5]], a);
+        let e2 = sub([tris[i + 6], tris[i + 7], tris[i + 8]], a);
+        if ray_crosses(ray, p, a, e1, e2) {
+            crossings += 1;
+        }
+        i += 9;
+    }
+    crossings % 2 == 1
+}
+
+/// One solid edge, from its 19 numbers: a, b, n1, n2, d1, d2 (convex is not used by the cuts)
+#[derive(Clone, Copy)]
+struct Edge {
+    a: V3,
+    b: V3,
+    n1: V3,
+    n2: V3,
+    d1: V3,
+    d2: V3,
+}
+
+fn edge_at(f: &[f64], i: usize) -> Edge {
+    let v = |k: usize| -> V3 { [f[k], f[k + 1], f[k + 2]] };
+    Edge { a: v(i), b: v(i + 3), n1: v(i + 6), n2: v(i + 9), d1: v(i + 12), d2: v(i + 15) }
+}
+
+/// section: the polygon of what the cut takes off an edge, in the plane through its first end, and how far it could reach past an end
+struct Section {
+    points: Vec<V3>,
+    reach: f64,
+}
+
+fn section(e: &Edge, fillet: bool, size: f64) -> Result<Section, String> {
+    if !fillet {
+        return Ok(Section {
+            points: vec![add(e.a, scale(add(e.n1, e.n2), size)), add(e.a, scale(e.d1, size)), add(e.a, scale(e.d2, size))],
+            reach: size * 2.0,
+        });
+    }
+    // the circle touching both faces, and what lies between it and the corner
+    let half_angle = js::acos(js_min(1.0, js_max(-1.0, dot(e.d1, e.d2)))) / 2.0;
+    let tangent = size / js::tan(half_angle);
+    let centre = add(e.a, scale(unit(add(e.d1, e.d2)), size / js::sin(half_angle)));
+    let t1 = add(e.a, scale(e.d1, tangent));
+    let t2 = add(e.a, scale(e.d2, tangent));
+    let u = unit(sub(t1, centre));
+    let w = sub(t2, centre);
+    let v = unit(sub(w, scale(u, dot(w, u))));
+    let sweep = js::atan2(dot(w, v), dot(w, u));
+    let steps_f = js_max(3.0, (sweep.abs() / (std::f64::consts::PI / 2.0) * 12.0).ceil());
+    if !steps_f.is_finite() {
+        return Err(to_typescript("a fillet whose sweep is not finite"));
+    }
+    let steps = steps_f as usize;
+    let mut points = vec![add(e.a, scale(add(e.n1, e.n2), js_max(tangent, size)))];
+    for i in 0..=steps {
+        let a = (sweep * i as f64) / steps_f;
+        points.push(add(add(centre, scale(u, size * js::cos(a))), scale(v, size * js::sin(a))));
+    }
+    Ok(Section { points, reach: js_max(tangent, size) * 2.0 })
+}
+
+/// prism: a closed prism between two copies of a polygon, a fan about its first point at each end (9 numbers a triangle)
+fn prism(start: &[V3], end: &[V3]) -> Vec<f64> {
+    let mut out: Vec<f64> = Vec::new();
+    let mut tri = |p: V3, q: V3, r: V3| {
+        out.extend_from_slice(&p);
+        out.extend_from_slice(&q);
+        out.extend_from_slice(&r);
+    };
+    let n = start.len();
+    for i in 1..n.saturating_sub(1) {
+        tri(start[0], start[i], start[i + 1]);
+        tri(end[0], end[i + 1], end[i]);
+    }
+    for i in 0..n {
+        let j = (i + 1) % n;
+        tri(start[i], start[j], end[j]);
+        tri(start[i], end[j], end[i]);
+    }
+    out
+}
+
+/// edgeCuts(flat triangles, flat edges (19 numbers each), chosen (edge indices), fillet, size): one closed prism per
+/// chosen edge, as the TypeScript gives. An edge is named by its index, so the TypeScript's identity test (`o === e`)
+/// becomes a test that the two indices are the same.
+pub fn edge_cuts(tris: &[f64], flat: &[f64], chosen: &[f64], fillet: bool, size: f64) -> Result<Vec<Vec<f64>>, String> {
+    if !size.is_finite() || tris.iter().any(|v| !v.is_finite()) || flat.iter().any(|v| !v.is_finite()) {
+        return Err(to_typescript("a cut with a number that is not finite"));
+    }
+    let count = flat.len() / 19;
+    let mut picks: Vec<usize> = Vec::with_capacity(chosen.len());
+    for &c in chosen {
+        if !(c >= 0.0 && c.fract() == 0.0 && (c as usize) < count) {
+            return Err(to_typescript("an edge that is not one of the solid's"));
+        }
+        picks.push(c as usize);
+    }
+    let tol = js_max(1e-3, tolerance_of(tris) * 10.0);
+    let near = |p: V3, q: V3| length(sub(p, q)) <= tol;
+    let cos_tangent = js::cos(TANGENT);
+    let edges: Vec<Edge> = (0..count).map(|i| edge_at(flat, i * 19)).collect();
+    let mut out: Vec<Vec<f64>> = Vec::with_capacity(picks.len());
+    for &ei in &picks {
+        let e = edges[ei];
+        let Section { points, reach } = section(&e, fillet, size)?;
+        // out past this end, along the edge
+        let end = |at: V3, far: V3| -> Vec<V3> {
+            let u = unit(sub(at, far));
+            let base: Vec<V3> = points.iter().map(|&p| add(p, sub(at, e.a))).collect();
+            let mut onward: Option<V3> = None;
+            let mut best = cos_tangent;
+            for &oi in &picks {
+                if oi == ei {
+                    continue;
+                }
+                let o = edges[oi];
+                let other = if near(o.a, at) {
+                    o.b
+                } else if near(o.b, at) {
+                    o.a
+                } else {
+                    continue;
+                };
+                let v = unit(sub(other, at));
+                if dot(u, v) >= best {
+                    best = dot(u, v);
+                    onward = Some(v);
+                }
+            }
+            if let Some(v) = onward {
+                let m = unit(add(u, v));
+                return base.iter().map(|&p| add(p, scale(u, -dot(sub(p, at), m) / dot(u, m)))).collect();
+            }
+            let beyond = add(add(at, scale(u, size * 0.05)), scale(unit(add(e.d1, e.d2)), size * 0.25));
+            if inside_mesh(tris, beyond) {
+                base
+            } else {
+                base.iter().map(|&p| add(p, scale(u, reach))).collect()
+            }
+        };
+        out.push(prism(&end(e.a, e.b), &end(e.b, e.a)));
+    }
+    Ok(out)
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -648,6 +836,46 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 _ => return Err("the triangles must be a Float64Array".into()),
             };
             Ok(Value::Nums(solid_edges(&flat)?))
+        }
+        4 => {
+            // 504 insideMesh(flat triangles, point): a Boolean
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let p = match input.at(1) {
+                Value::F64s(f) if f.len() == 3 => [f[0], f[1], f[2]],
+                _ => return Err("the point must be a Float64Array of 3".into()),
+            };
+            if !p.iter().all(|v| v.is_finite()) || !flat.iter().all(|v| v.is_finite()) {
+                return Err(to_typescript("a point or mesh that is not finite"));
+            }
+            Ok(Value::Bool(inside_mesh(&flat, p)))
+        }
+        5 => {
+            // 505 edgeCuts(flat triangles, flat edges, chosen edge indices, fillet (1) or chamfer (0), size): one flat prism each
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the triangles must be a Float64Array".into()),
+            };
+            let edges = match input.at(1) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the edges must be a Float64Array".into()),
+            };
+            let chosen = match input.at(2) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the chosen edges must be a Float64Array".into()),
+            };
+            let fillet = match input.at(3) {
+                Value::Num(k) => *k == 1.0,
+                _ => return Err("the kind must be a number".into()),
+            };
+            let size = match input.at(4) {
+                Value::Num(s) => *s,
+                _ => return Err("the size must be a number".into()),
+            };
+            let cuts = edge_cuts(&flat, &edges, &chosen, fillet, size)?;
+            Ok(Value::Arr(cuts.into_iter().map(Value::Nums).collect()))
         }
         _ => Err(format!("no solidOps operation {own}")),
     }

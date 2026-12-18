@@ -437,8 +437,15 @@ export function edgeProblem(e: SolidEdge): string | null {
   return e.convex ? null : "This only cuts outside corners, and that edge is an inside corner.";
 }
 
-/** Whether a point is inside the mesh, by how many of its faces a ray from there crosses. */
-function insideMesh(tris: ArrayLike<number>, p: Vec3): boolean {
+/** Whether a point is inside the mesh (in geom.wasm, op 504, when it is in use). */
+export function insideMesh(tris: ArrayLike<number>, p: Vec3): boolean {
+  const out = wasm.call(504, [Float64Array.from(tris), Float64Array.from(p)]);
+  if (out === NO_WASM) return insideMeshTs(tris, p);
+  return out as boolean;
+}
+
+/** Whether a point is inside the mesh, by how many of its faces a ray from there crosses (the body op 504 ports). */
+export function insideMeshTs(tris: ArrayLike<number>, p: Vec3): boolean {
   // not along an axis, where a ray runs through a mesh's edges
   const ray: Vec3 = [0.3713, 0.5281, 0.7637];
   let crossings = 0;
@@ -492,6 +499,15 @@ function section(e: SolidEdge, kind: EdgeCut, size: number): { readonly points: 
  * solid; and where the chain of chosen edges goes on, it meets the next cut at the angle between them.
  */
 export function edgeCuts(triangles: ArrayLike<number>, edges: readonly SolidEdge[], chosen: Iterable<number>, kind: EdgeCut, size: number): number[][] {
+  const picks = [...chosen];
+  const flatEdges = Float64Array.from(edges.flatMap((e) => [...e.a, ...e.b, ...e.n1, ...e.n2, ...e.d1, ...e.d2, e.convex ? 1 : 0]));
+  const out = wasm.call(505, [Float64Array.from(triangles), flatEdges, Float64Array.from(picks), kind === "chamfer" ? 0 : 1, size]);
+  if (out === NO_WASM) return edgeCutsTs(triangles, edges, picks, kind, size);
+  return out as number[][];
+}
+
+/** edgeCuts in TypeScript alone (the body that geom.wasm's op 505 ports). */
+export function edgeCutsTs(triangles: ArrayLike<number>, edges: readonly SolidEdge[], chosen: Iterable<number>, kind: EdgeCut, size: number): number[][] {
   const picked = [...chosen].map((i) => edges[i]);
   const tol = Math.max(1e-3, toleranceOf(triangles) * 10);
   const near = (p: Vec3, q: Vec3): boolean => length(sub(p, q)) <= tol;
@@ -518,7 +534,7 @@ export function edgeCuts(triangles: ArrayLike<number>, edges: readonly SolidEdge
         return base.map((p) => add(p, scale(u, -dot(sub(p, at), m) / dot(u, m))));
       }
       const beyond = add(add(at, scale(u, size * 0.05)), scale(unit(add(e.d1, e.d2)), size * 0.25));
-      return insideMesh(triangles, beyond) ? base : base.map((p) => add(p, scale(u, reach)));
+      return insideMeshTs(triangles, beyond) ? base : base.map((p) => add(p, scale(u, reach)));
     };
     return prism(end(e.a, e.b), end(e.b, e.a));
   });
