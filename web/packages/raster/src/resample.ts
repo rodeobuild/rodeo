@@ -3,6 +3,8 @@
 // works on premultiplied colour so transparent pixels never bleed their colour into the edges, and
 // on a separable filter so a picture of millions of pixels takes two passes. Pure: no DOM.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { newRaster, type Raster } from "./types.ts";
 
 /** How Image Size resamples a picture; "automatic" is bicubic. */
@@ -115,6 +117,28 @@ function axisTaps(srcLen: number, dstLen: number, method: ResampleMethod): { idx
 
 /** `src` resampled to `width` × `height` pixels by `method` (the picture's colour, premultiplied while it is filtered). */
 export function resampleRaster(src: Raster, width: number, height: number, method: ResampleMethod): Raster {
+  if (width === src.width && height === src.height) return { width, height, data: new Uint8ClampedArray(src.data) };
+  if (
+    src.data instanceof Uint8ClampedArray &&
+    Number.isInteger(src.width) && src.width > 0 && Number.isInteger(src.height) && src.height > 0 &&
+    src.data.length === src.width * src.height * 4 &&
+    Number.isInteger(width) && width > 0 && Number.isInteger(height) && height > 0 &&
+    ROUTED_METHODS.has(method)
+  ) {
+    const bytes = wasm.call(201, [new Uint8Array(src.data.buffer, src.data.byteOffset, src.data.length), src.width, src.height, width, height, method]);
+    if (bytes !== NO_WASM) {
+      const b = bytes as Uint8Array;
+      return { width, height, data: new Uint8ClampedArray(b.buffer, b.byteOffset, b.length) };
+    }
+  }
+  return resampleRasterTs(src, width, height, method);
+}
+
+/** The methods the module knows (every ResampleMethod). */
+const ROUTED_METHODS: ReadonlySet<ResampleMethod> = new Set<ResampleMethod>(["automatic", "preserve", "bicubic-smoother", "bicubic-sharper", "bicubic", "nearest", "bilinear"]);
+
+/** The TypeScript resampling (resampleRaster's body, kept for the module's fallback and its check). */
+export function resampleRasterTs(src: Raster, width: number, height: number, method: ResampleMethod): Raster {
   if (width === src.width && height === src.height) return { width, height, data: new Uint8ClampedArray(src.data) };
   const w = Math.max(1, Math.round(width));
   const hgt = Math.max(1, Math.round(height));
