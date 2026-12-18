@@ -210,6 +210,22 @@ pub fn surface_of(raw: &[[f64; 3]], border: Option<&[P]>) -> Option<(Vec<[f64; 3
     }
 }
 
+/// siteModelShapes' along: a ring's points, each side cut into the pieces of at most `step` (Math.max(1, ceil)).
+pub fn along(ring: &[P], step: f64) -> Vec<P> {
+    let mut out: Vec<P> = Vec::new();
+    for i in 0..ring.len() {
+        let a = ring[i];
+        let b = ring[(i + 1) % ring.len()];
+        let parts = js::max(1.0, (js::hypot(&[b.x - a.x, b.y - a.y]) / step).ceil());
+        let mut k = 0.0;
+        while k < parts {
+            out.push(P { x: a.x + ((b.x - a.x) * k) / parts, y: a.y + ((b.y - a.y) * k) / parts });
+            k += 1.0;
+        }
+    }
+    out
+}
+
 /// An insertion-ordered map from a crossing key to the keys it joins (the TypeScript's Map of number[]).
 struct Joins {
     keys: Vec<usize>,
@@ -308,7 +324,7 @@ pub fn contour_lines(points: &[[f64; 3]], triangles: &[usize], level: f64) -> Ve
 }
 
 /// A surface's lookup grid (heightLookup): its box, the cell size and the triangles in each cell.
-struct Lookup {
+pub struct Lookup {
     x0: f64,
     y0: f64,
     x1: f64,
@@ -319,11 +335,42 @@ struct Lookup {
     cells: HashMap<usize, Vec<usize>>,
 }
 
-fn floor_of(v: f64) -> f64 {
+pub(crate) fn floor_of(v: f64) -> f64 {
     v.floor()
 }
 
-fn lookup_of(points: &[[f64; 3]], triangles: &[usize]) -> Option<Lookup> {
+impl Lookup {
+    /// heightLookup's closure: the height at (x, y), null off the surface's edge.
+    pub fn height(&self, points: &[[f64; 3]], triangles: &[usize], x: f64, y: f64) -> Option<f64> {
+        let across_f = self.across as f64;
+        let clamp = |v: f64| js::min(across_f - 1.0, js::max(0.0, v));
+        if x < self.x0 || x > self.x1 || y < self.y0 || y > self.y1 {
+            return None;
+        }
+        let ci = clamp(floor_of((x - self.x0) / self.w));
+        let cj = clamp(floor_of((y - self.y0) / self.h));
+        if ci.is_nan() || cj.is_nan() {
+            return None;
+        }
+        let list = self.cells.get(&(ci as usize * self.across + cj as usize))?;
+        for &t in list {
+            let (a, b, c) = (points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]);
+            let d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
+            if d == 0.0 {
+                continue;
+            }
+            let u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d;
+            let v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d;
+            if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
+                continue;
+            }
+            return Some(u * a[2] + v * b[2] + (1.0 - u - v) * c[2]);
+        }
+        None
+    }
+}
+
+pub fn lookup_of(points: &[[f64; 3]], triangles: &[usize]) -> Option<Lookup> {
     let (mut x0, mut y0, mut x1, mut y1) = (f64::INFINITY, f64::INFINITY, f64::NEG_INFINITY, f64::NEG_INFINITY);
     for p in points {
         if p[0] < x0 {
@@ -370,39 +417,30 @@ fn lookup_of(points: &[[f64; 3]], triangles: &[usize]) -> Option<Lookup> {
     Some(Lookup { x0, y0, x1, y1, w, h, across, cells })
 }
 
+/// The height of a surface at a place, as heightLookup's closure gives it: the grid of its triangles, built once.
+pub struct Ground {
+    pub points: Vec<[f64; 3]>,
+    pub triangles: Vec<usize>,
+    lk: Lookup,
+}
+
+impl Ground {
+    /// None when the surface has no grid to look in (a non-finite box, which the TypeScript answers instead).
+    pub fn new(points: Vec<[f64; 3]>, triangles: Vec<usize>) -> Option<Ground> {
+        let lk = lookup_of(&points, &triangles)?;
+        Some(Ground { points, triangles, lk })
+    }
+
+    /// heightLookup's answer at (x, y): null off the surface's edge.
+    pub fn at(&self, x: f64, y: f64) -> Option<f64> {
+        self.lk.height(&self.points, &self.triangles, x, y)
+    }
+}
+
 /// heightLookup's answer at each place, null off the surface's edge (the TypeScript's closure, for many places at once).
 pub fn heights_at(points: &[[f64; 3]], triangles: &[usize], queries: &[[f64; 2]]) -> Option<Vec<Option<f64>>> {
-    let lk = lookup_of(points, triangles)?;
-    let across_f = lk.across as f64;
-    let clamp = |v: f64| js::min(across_f - 1.0, js::max(0.0, v));
-    Some(queries
-        .iter()
-        .map(|&[x, y]| {
-            if x < lk.x0 || x > lk.x1 || y < lk.y0 || y > lk.y1 {
-                return None;
-            }
-            let ci = clamp(floor_of((x - lk.x0) / lk.w));
-            let cj = clamp(floor_of((y - lk.y0) / lk.h));
-            if ci.is_nan() || cj.is_nan() {
-                return None;
-            }
-            let list = lk.cells.get(&(ci as usize * lk.across + cj as usize))?;
-            for &t in list {
-                let (a, b, c) = (points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]);
-                let d = (b[1] - c[1]) * (a[0] - c[0]) + (c[0] - b[0]) * (a[1] - c[1]);
-                if d == 0.0 {
-                    continue;
-                }
-                let u = ((b[1] - c[1]) * (x - c[0]) + (c[0] - b[0]) * (y - c[1])) / d;
-                let v = ((c[1] - a[1]) * (x - c[0]) + (a[0] - c[0]) * (y - c[1])) / d;
-                if u < -1e-9 || v < -1e-9 || u + v > 1.0 + 1e-9 {
-                    continue;
-                }
-                return Some(u * a[2] + v * b[2] + (1.0 - u - v) * c[2]);
-            }
-            None
-        })
-        .collect())
+    let ground = Ground::new(points.to_vec(), triangles.to_vec())?;
+    Some(queries.iter().map(|&[x, y]| ground.at(x, y)).collect())
 }
 
 fn surface_input(input: &Value) -> Result<(Vec<[f64; 3]>, Vec<usize>), String> {

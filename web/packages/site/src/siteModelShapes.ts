@@ -229,6 +229,12 @@ export function heightRange(surface: Surface): { min: number; max: number } {
 
 export type HeightAt = (x: number, y: number) => number | null;
 
+/** The surface each heightLookup closure reads, so a routed function can take the surface itself (site.wasm reads it). */
+const behind = new WeakMap<HeightAt, Surface>();
+
+/** The surface a heightLookup closure reads, or undefined for any other closure. */
+export const surfaceBehind = (at: HeightAt): Surface | undefined => behind.get(at);
+
 /** How high a surface is at a place in plan, null off its edge; quick to ask often. */
 export function heightLookup(surface: Surface): HeightAt {
   const box = boxOf(surface);
@@ -254,7 +260,7 @@ export function heightLookup(surface: Surface): HeightAt {
       }
     }
   }
-  return (x, y) => {
+  const at: HeightAt = (x, y) => {
     if (x < box.x0 || x > box.x1 || y < box.y0 || y > box.y1) return null;
     for (const t of cells.get(clamp(Math.floor((x - box.x0) / w)) * across + clamp(Math.floor((y - box.y0) / h))) ?? []) {
       const [a, b, c] = [points[triangles[t]], points[triangles[t + 1]], points[triangles[t + 2]]];
@@ -267,6 +273,8 @@ export function heightLookup(surface: Surface): HeightAt {
     }
     return null;
   };
+  behind.set(at, surface);
+  return at;
 }
 
 /** heightLookup's height at each place (null off the surface's edge), for many places at once: site.wasm answers them when in use. */

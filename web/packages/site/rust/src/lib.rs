@@ -7,6 +7,7 @@
 //! contours; ops 201 to 299), module 3 clip (the clipping of site features; ops 301 to 399), module 4 the rest
 //! (ground3d, sitePathShapes, gradeShapes; ops 401 to 499).
 
+pub mod grading;
 pub mod site_model;
 
 use rodeo_format::wasm::to_typescript;
@@ -17,6 +18,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => site_model::call(own, &input),
+        1 => grading::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -2,8 +2,10 @@
 // a section's profiles and the cut and fill of each triangle. Plain data in and out (siteCommands.ts draws them).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pointInPolygon } from "@rodeo.build/geom/geom";
-import { along, boxOf, heightLookup, padHeight, surfaceOf, type HeightAt, type Pt3, type SiteModifier, type Surface } from "./siteModelShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { pointInPolygonTs } from "@rodeo.build/geom/geom";
+import { along, boxOf, flatPts2, flatPts3, heightLookup, padHeight, surfaceBehind, surfaceOfTs, type HeightAt, type Pt3, type SiteModifier, type Surface } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export const SLOPE_METHODS = ["Angular", "Rise-over-run", "Percent"] as const;
 export type SlopeMethod = (typeof SLOPE_METHODS)[number];
@@ -143,6 +145,14 @@ export interface BalancedPad {
  * as given, rise over run. `step` is how the update will sample the outlines.
  */
 export function balancedPad(limit: readonly Pt[], heightAt: HeightAt, slopes: readonly number[], step: number): BalancedPad | "outside" | "too low" {
+  const surface = surfaceBehind(heightAt);
+  if (!surface) return balancedPadTs(limit, heightAt, slopes, step);
+  const out = wasm.call(104, [flatPts2(limit), flatPts3(surface.points), surface.triangles, slopes, step]);
+  return out !== NO_WASM ? (out as BalancedPad | "outside" | "too low") : balancedPadTs(limit, heightAt, slopes, step);
+}
+
+/** balancedPad, in TypeScript. */
+export function balancedPadTs(limit: readonly Pt[], heightAt: HeightAt, slopes: readonly number[], step: number): BalancedPad | "outside" | "too low" {
   const ring = corners(limit);
   const n = ring.length;
   if (n < 3) return "outside";
@@ -194,7 +204,7 @@ export function balancedPad(limit: readonly Pt[], heightAt: HeightAt, slopes: re
       if ((b.x - a.x) * sides[i].u.x + (b.y - a.y) * sides[i].u.y <= 0) return null;
     }
     if (ringCrosses(out) || ringArea(out) * sign <= 0) return null;
-    return out.every((p) => pointInPolygon(p, ring)) ? out : null;
+    return out.every((p) => pointInPolygonTs(p, ring)) ? out : null;
   };
   // the ground inside, on a grid, to weigh the two against
   const xs = ring.map((p) => p.x);
@@ -206,7 +216,7 @@ export function balancedPad(limit: readonly Pt[], heightAt: HeightAt, slopes: re
   for (let i = 0; i < across; i++) {
     for (let j = 0; j < across; j++) {
       const p = { x: x0 + (i + 0.5) * w, y: y0 + (j + 0.5) * h };
-      if (!pointInPolygon(p, ring)) continue;
+      if (!pointInPolygonTs(p, ring)) continue;
       const z = heightAt(p.x, p.y);
       if (z !== null) inside.push({ x: p.x, y: p.y, z });
     }
@@ -215,7 +225,7 @@ export function balancedPad(limit: readonly Pt[], heightAt: HeightAt, slopes: re
   const mean = inside.reduce((sum, p) => sum + p.z, 0) / inside.length;
   const weigh = (elevation: number, pad: readonly Pt[]): { cut: number; fill: number } => {
     const padPoints = along(pad, step).map((q): Pt3 => [q.x, q.y, elevation]);
-    const surface = surfaceOf([...padPoints, ...outline], ring);
+    const surface = surfaceOfTs([...padPoints, ...outline], ring);
     const at = surface ? heightLookup(surface) : null;
     let [cut, fill] = [0, 0];
     for (const p of inside) {
@@ -250,7 +260,15 @@ export function balancedPad(limit: readonly Pt[], heightAt: HeightAt, slopes: re
  * that tells what slope to try when `balancedPad` says "too low".
  */
 export function gentlestSlopeFactor(limit: readonly Pt[], heightAt: HeightAt, slopes: readonly number[], step: number): number | null {
-  const works = (f: number): boolean => typeof balancedPad(limit, heightAt, slopes.map((v) => v * f), step) !== "string";
+  const surface = surfaceBehind(heightAt);
+  if (!surface) return gentlestSlopeFactorTs(limit, heightAt, slopes, step);
+  const out = wasm.call(105, [flatPts2(limit), flatPts3(surface.points), surface.triangles, slopes, step]);
+  return out !== NO_WASM ? (out as number | null) : gentlestSlopeFactorTs(limit, heightAt, slopes, step);
+}
+
+/** gentlestSlopeFactor, in TypeScript. */
+export function gentlestSlopeFactorTs(limit: readonly Pt[], heightAt: HeightAt, slopes: readonly number[], step: number): number | null {
+  const works = (f: number): boolean => typeof balancedPadTs(limit, heightAt, slopes.map((v) => v * f), step) !== "string";
   if (!works(20)) return null;
   let [lo, hi] = [1, 20];
   for (let k = 0; k < 12; k++) {
@@ -342,6 +360,14 @@ const area3 = (a: Pt3, b: Pt3, c: Pt3): number => {
  * no bigger than a small one's. Volumes run down to the datum, as the model's own figures do.
  */
 export function triangleFigures(proposed: Surface, existingAt: HeightAt, datum: number): TriangleFigures[] {
+  const existing = surfaceBehind(existingAt);
+  if (!existing) return triangleFiguresTs(proposed, existingAt, datum);
+  const out = wasm.call(106, [flatPts3(proposed.points), proposed.triangles, flatPts3(existing.points), existing.triangles, datum]);
+  return out !== NO_WASM ? (out as TriangleFigures[]) : triangleFiguresTs(proposed, existingAt, datum);
+}
+
+/** triangleFigures, in TypeScript. */
+export function triangleFiguresTs(proposed: Surface, existingAt: HeightAt, datum: number): TriangleFigures[] {
   const out: TriangleFigures[] = [];
   const { points, triangles } = proposed;
   const box = boxOf(proposed);
@@ -415,6 +441,14 @@ export interface ViewField {
  * way: a cell is hidden if the ground before it stands above the line to it.
  */
 export function viewField(heightAt: HeightAt, box: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }, eye: Pt, eyeHeight: number, most = 200): ViewField | null {
+  const surface = surfaceBehind(heightAt);
+  if (!surface) return viewFieldTs(heightAt, box, eye, eyeHeight, most);
+  const out = wasm.call(101, [flatPts3(surface.points), surface.triangles, [box.x0, box.y0, box.x1, box.y1], [eye.x, eye.y], eyeHeight, most]);
+  return out !== NO_WASM ? (out as ViewField | null) : viewFieldTs(heightAt, box, eye, eyeHeight, most);
+}
+
+/** viewField, in site.wasm when the heights are a surface's lookup (the TypeScript otherwise). */
+export function viewFieldTs(heightAt: HeightAt, box: { readonly x0: number; readonly y0: number; readonly x1: number; readonly y1: number }, eye: Pt, eyeHeight: number, most = 200): ViewField | null {
   const ground = heightAt(eye.x, eye.y);
   if (ground === null) return null;
   const eyeZ = ground + eyeHeight;
@@ -464,6 +498,12 @@ export function viewField(heightAt: HeightAt, box: { readonly x0: number; readon
  * its outline by a line there and back, from their left side to the first edge found going left.
  */
 export function hiddenOutlines(f: ViewField): Pt[][] {
+  const out = wasm.call(102, [f.x0, f.y0, f.cell, f.across, f.down, f.cells, f.heights]);
+  return out !== NO_WASM ? (out as Pt[][]) : hiddenOutlinesTs(f);
+}
+
+/** hiddenOutlines, in TypeScript. */
+export function hiddenOutlinesTs(f: ViewField): Pt[][] {
   const { across, down, cells } = f;
   const hidden = (i: number, j: number): boolean => i >= 0 && j >= 0 && i < across && j < down && cells[j * across + i] === 2;
   const key = (i: number, j: number): number => j * (across + 1) + i;
@@ -567,6 +607,12 @@ export function hiddenOutlines(f: ViewField): Pt[][] {
 
 /** The hidden ground as flat x,y,z faces lying on the surface, at one for every `every` cells each way. */
 export function hiddenFaces(f: ViewField, every: number, lift: number): number[][] {
+  const out = wasm.call(103, [f.x0, f.y0, f.cell, f.across, f.down, f.cells, f.heights, every, lift]);
+  return out !== NO_WASM ? (out as number[][]) : hiddenFacesTs(f, every, lift);
+}
+
+/** hiddenFaces, in TypeScript. */
+export function hiddenFacesTs(f: ViewField, every: number, lift: number): number[][] {
   const columns = f.across + 1;
   const out: number[][] = [];
   for (let j = 0; j + every <= f.down; j += every) {
