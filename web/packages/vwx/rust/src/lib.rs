@@ -141,6 +141,7 @@
 //! 1407: helvetica.ts (helveticaWidth), see helvetica.rs
 //! 1408: vwxHeaderProbe.ts (fileWords), see header_probe.rs
 //! 1409: meshFile.ts (countOf), see count_words.rs
+//! 1410: pointcloud.ts (cloudToMeshFile), see pointcloud_mesh.rs
 //! 1340, 1342, 1343: builtins.ts (symbolLibraryTemplate, worksheetImageTemplate, recordFormatTemplate), see builtins_templates.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
@@ -290,6 +291,7 @@ pub mod builtins_templates;
 pub mod helvetica;
 pub mod header_probe;
 pub mod count_words;
+pub mod pointcloud_mesh;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -621,6 +623,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1407 => return helvetica::call(op, &input),
         1408 => return header_probe::call(op, &input),
         1409 => return count_words::call(op, &input),
+        1410 => return pointcloud_mesh::call(op, &input),
         1405 | 1406 => return builtins_templates::call(op, &input),
         1340 | 1342 | 1343 => return builtins_templates::call(op, &input),
         _ => return Err(format!("no operation {op}")),
