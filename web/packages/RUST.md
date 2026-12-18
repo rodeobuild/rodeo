@@ -537,3 +537,40 @@ was 0.106 to 0.121 ms in the other runs, so the fail is a load spike, the machin
 on tiny files too (3DFACE, AC1006 minimal, made-up 10 lines), where the module's first call on a renewed instance costs
 0.06 to 0.1 ms more than its steady call and read.ts's first call is 0.03 to 0.1 ms. Not gated off: the check's tolerance
 stays 0.05 ms.
+
+### DXF first call: the shape compiles (opt-dxf-first, 2026-12-17)
+
+Profiled the warmed module's first call on AC1009/entities-2d (unstripped build, `CARGO_PROFILE_RELEASE_STRIP=none`, V8
+CPU profile in-process around the one call) against the same file's call after it ran once. The Rust is not the main gap.
+The difference is format's `factoryOf` (format/src/wasm.ts): a decode compiles a constructor with `new Function` for each
+answer shape, on the shape's first object (COMPILE_AFTER = 1), keyed by the shape's key list. Counted with a wrapped
+`Function` during the timed call: AC1009 compiles 2 shapes (about 0.25 ms of self-time, the whole first-call gap); the
+self call compiles none. Other first-run Rust differences in the profile (the OBJECTS section's groups and handles, the
+BLOCK_RECORD names a multileader reads) are now warmed.
+
+Changes (dxf/src/warm.ts, index.ts): an ENTITIES ATTDEF with its prompt and default (AC1009's attribute shape); an OBJECTS
+section (a root ACAD_GROUP dictionary and a group); a BLOCK_RECORD with its handle; a second polyline with a lineweight by
+layer; and WARM_DXF_SMALL, a made-up R2000 drawing with one APPID record carrying XDATA and a SHAPE (its only skipped kind).
+Coverage (compiles during the first call that the warm-up did not make): AC1009 0 left (was 2); LWPOLYLINE-OCS 2 left
+(was 2); text-fancy 3 left (was 6); kiosk 12 left (was 15).
+
+Paired timing (fresh Node processes, nine rounds, load about 10, medians in ms; gap = warmed first minus the same file's
+self floor). Before (ae81fada9): AC1009 0.161, LWPOLYLINE-OCS 0.267, text-fancy 0.580, kiosk 3.55. After: 0.051, 0.078,
+0.307, 3.34. Warm-up in Node 18.4 to 20.7 ms (idle time).
+
+Left, and not dxf's to fix: (1) the shapes {type, layer, shape, style, handle} (a placed entity with a handle), {} and
+{kind, points, closed} (LWPOLYLINE-OCS and text-fancy): the warm-up's handled entities do not compile that shape, though
+the files' do; not yet explained. (2) kiosk's dictionary shapes, whose keys are the file's own names ({ACAD_NAV_VCDISPLAY:
+...}, {AcAecLayerStandard, AcCmTransparency: ...}): one compile per distinct name list, which no warm-up can cover. This is
+format's call: COMPILE_AFTER = 1 compiles a shape that may never repeat, and a map keyed by names is the case. Not edited.
+
+Renewed instance (made-up 5000 lines, nine fresh processes, medians in ms): a warmed instance's first routed call 18.2; the
+same compiled module renewed (`wasm.use(MODULE)`, no warm-up on it, as the route check's modFirst) 19.7; renewed with its
+linear memory written once beforehand (untimed) 17.9. So the renewed penalty (about 1.5 ms here) is the fresh memory's first
+touch, not Liftoff (renewal starts from the same WebAssembly.Module, so its code is shared) and not dxf's statics (the ACI
+table and the others take microseconds to build). The fix belongs to format's renew path: start() should touch the new
+instance's memory before it is swapped in. Not edited (format).
+
+dxfReadRoute solo at ROUTE_FIRSTS=9, five runs on this state: 2 pass, 3 fail. The failures are tiny files, each over the
+0.05 ms level by 0.01 to 0.06 ms (gdal/polyline_smooth 0.159 against 0.102; AC1032/dgnunderlay 0.252 against 0.194;
+ellipse_z_extrusion_minus_1 0.148 against 0.088; lwpolyline_smooth 0.126 against 0.054), at load about 10. Not loosened.
