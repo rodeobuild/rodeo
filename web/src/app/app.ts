@@ -29,7 +29,7 @@ import { flatOf, modelOf } from "@rodeo.build/vwx/scene3d";
 import { releaseRhino, rhinoLib } from "./rhino3dm.ts";
 import { Palettes } from "./dock.ts";
 import { byId, nextPaint, nextTask } from "./dom.ts";
-import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, writeHandle } from "./fileio.ts";
+import { chooseSaveTarget, download, downloadBlob, installFileDrop, pickFile, type PickedFile, saveCancelled, writeHandle } from "./fileio.ts";
 import { askFormatFor, askSaveFormat } from "./saveFormatDialog.ts";
 import { inflater } from "./inflate.ts";
 import { documentBlob, documentBytes, holdFrom, holdOptions, saveSnapshot, writeToFile } from "./writeOut.ts";
@@ -3809,7 +3809,8 @@ export class App {
       if (!edited) saved();
       return true;
     } catch (err) {
-      if (!stop.signal.aborted) toast(`Save failed: ${errorMessage(err)}`);
+      // stopped by hand, or (a phone or tablet) the sheet asking where the file goes was put away: nothing to say
+      if (!stop.signal.aborted && !saveCancelled(err)) toast(`Save failed: ${errorMessage(err)}`);
       return false;
     } finally {
       overlay.done();
@@ -3837,6 +3838,7 @@ export class App {
       );
       return written;
     } catch (err) {
+      if (saveCancelled(err)) return false;
       toast(`Save failed: ${errorMessage(err)}`);
       return false;
     }
@@ -3856,7 +3858,7 @@ export class App {
     const formats = saveFormatsFrom(first);
     const suggested = nameIn(this.untitled ? store.fileName : `${baseOf(store.fileName)}-edited`, first);
     try {
-      const target = await chooseSaveTarget(suggested, formats);
+      const target = await chooseSaveTarget(suggested, formats, "Save As");
       if (!target) return;
       if (target.kind === "handle") {
         // a name with no extension, or one Rodeo doesn't write, tells no format: ask, and write the file the picker made
@@ -3931,7 +3933,7 @@ export class App {
     const formats = saveFormatsFrom(first);
     const suggested = nameIn(template ? baseOf(store.fileName) : `${baseOf(store.fileName)} copy`, first);
     try {
-      const target = await chooseSaveTarget(suggested, formats);
+      const target = await chooseSaveTarget(suggested, formats, template ? "Save as Template" : "Save a Copy As");
       if (!target) return;
       let copy: string;
       if (target.kind === "handle") {

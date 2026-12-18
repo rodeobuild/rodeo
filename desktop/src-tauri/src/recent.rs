@@ -101,7 +101,23 @@ fn now_ms() -> u64 {
 pub async fn recent_list(app: AppHandle, shell: State<'_, Shell>, args: NoArgs) -> Result<Vec<ShellRecent>, String> {
     let _ = args;
     let _guard = shell.recent_lock.lock().unwrap();
-    Ok(load(&app)
+    #[cfg_attr(not(target_os = "ios"), allow(unused_mut))]
+    let mut list = load(&app);
+    // An iPhone or iPad reaches a file from an earlier run only through its bookmark, which also
+    // says where the file is now (it may have moved; the app's own folder moves with each update).
+    #[cfg(target_os = "ios")]
+    {
+        let paths: Vec<String> = list.iter().map(|entry| entry.path.clone()).collect();
+        let found = crate::ios::find_again(&app, &shell, &paths);
+        if found != paths {
+            for (entry, path) in list.iter_mut().zip(found) {
+                entry.path = path;
+            }
+            list = normalise(list);
+            let _ = store(&app, &list);
+        }
+    }
+    Ok(list
         .into_iter()
         .map(|entry| {
             let path = files::plain(PathBuf::from(&entry.path));
@@ -140,6 +156,9 @@ pub async fn recent_add(app: AppHandle, shell: State<'_, Shell>, args: IdArgs) -
         let mut list = load(&app);
         add(&mut list, &key, now_ms());
         store(&app, &list)?;
+        // the bookmark that finds the file again, with its grant, in a later run
+        #[cfg(target_os = "ios")]
+        crate::ios::keep_bookmark(&app, &shell, &path);
     }
     #[cfg(target_os = "macos")]
     mac::note(&app, path);
@@ -161,6 +180,8 @@ pub async fn recent_clear(app: AppHandle, shell: State<'_, Shell>, args: NoArgs)
     let _ = args;
     let _guard = shell.recent_lock.lock().unwrap();
     store(&app, &[])?;
+    #[cfg(target_os = "ios")]
+    crate::ios::forget_bookmarks(&app);
     #[cfg(target_os = "macos")]
     mac::clear(&app);
     Ok(())

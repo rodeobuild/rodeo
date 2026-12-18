@@ -6,6 +6,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+#[cfg(desktop)]
 use std::process::{Child, Command};
 use std::sync::atomic::Ordering;
 use std::time::UNIX_EPOCH;
@@ -13,6 +14,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, State};
+#[cfg(not(target_os = "ios"))]
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::{Shell, ShellFile, WriteInProgress};
@@ -28,6 +30,7 @@ pub struct NoArgs {}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
+#[cfg_attr(target_os = "ios", allow(dead_code))]
 pub struct Filter {
     name: String,
     extensions: Vec<String>,
@@ -36,6 +39,7 @@ pub struct Filter {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PickOpenArgs {
+    #[cfg_attr(target_os = "ios", allow(dead_code))]
     filters: Vec<Filter>,
     multiple: bool,
 }
@@ -44,7 +48,13 @@ pub struct PickOpenArgs {
 #[serde(rename_all = "camelCase")]
 pub struct PickSaveArgs {
     suggested_name: String,
+    #[cfg_attr(target_os = "ios", allow(dead_code))]
     filters: Vec<Filter>,
+    /// a copy to send out, not a file the editor goes on saving to: a phone or tablet shows its
+    /// share sheet for it; a computer's save dialog is the same for both
+    #[serde(default)]
+    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    share: bool,
 }
 
 #[derive(Deserialize)]
@@ -100,14 +110,28 @@ pub struct WriteToken {
 pub struct Stamp {
     size: u64,
     modified: u64,
+    /// the file's name and folder, when the commit gave the file its place (iOS "Save to Files")
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    folder: Option<String>,
 }
 
 pub fn name_of(path: &Path) -> String {
     path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
 }
 
+/// The folder a file is in, to show beside its name. On an iPhone or iPad that is how the Files app
+/// names it ("iCloud Drive › Projects"), not a path into the system's storage.
 pub fn folder_of(path: &Path) -> String {
-    path.parent().map(|p| plain(p.to_path_buf()).display().to_string()).unwrap_or_default()
+    #[cfg(target_os = "ios")]
+    {
+        path.parent().map(crate::ios::folder_label).unwrap_or_default()
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        path.parent().map(|p| plain(p.to_path_buf()).display().to_string()).unwrap_or_default()
+    }
 }
 
 /// The pure string part of `plain`: a Windows verbatim path (`\\?\C:\x` or `\\?\UNC\s\h\x`)
@@ -174,6 +198,7 @@ pub fn io_err(e: std::io::Error) -> String {
     }
 }
 
+#[cfg(not(target_os = "ios"))]
 fn to_path(picked: FilePath) -> Result<PathBuf, String> {
     picked.into_path().map_err(|e| e.to_string())
 }
@@ -211,6 +236,13 @@ pub fn read_range(file: &mut File, total: u64, start: u64, end: u64) -> Result<V
 pub fn begin_write(shell: &Shell, target: PathBuf) -> Result<WriteToken, String> {
     let dir = target.parent().ok_or_else(|| "the file has no folder".to_string())?.to_path_buf();
     let temp = dir.join(format!(".{}.rodeo-{:08x}.tmp", name_of(&target), rand::random::<u32>()));
+    begin_write_at(shell, target, temp)
+}
+
+/// Starts a write to `target` that is put together in `temp`, wherever that is. An iPhone's or
+/// iPad's write to one of the user's files is put together in the app's own folder: the app may
+/// write the file it was granted, and nothing beside it.
+pub fn begin_write_at(shell: &Shell, target: PathBuf, temp: PathBuf) -> Result<WriteToken, String> {
     let file = OpenOptions::new()
         .read(true)
         .write(true)
@@ -257,6 +289,8 @@ pub async fn shell_info(app: AppHandle, args: NoArgs) -> Result<ShellInfo, Strin
         "macos" => "macos",
         "windows" => "windows",
         "linux" => "linux",
+        "ios" => "ios",
+        "android" => "android",
         other => return Err(format!("unsupported operating system: {other}")),
     };
     Ok(ShellInfo {
@@ -270,6 +304,17 @@ pub async fn shell_info(app: AppHandle, args: NoArgs) -> Result<ShellInfo, Strin
     })
 }
 
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn file_pick_open(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    args: PickOpenArgs,
+) -> Result<Vec<ShellFile>, String> {
+    crate::ios::pick_open(&app, &shell, args.multiple)
+}
+
+#[cfg(not(target_os = "ios"))]
 #[tauri::command]
 pub async fn file_pick_open(
     app: AppHandle,
@@ -296,6 +341,19 @@ pub async fn file_pick_open(
     Ok(out)
 }
 
+/// An iPhone or iPad has no save dialog: the file is made up under its name in the app's own
+/// folder, and the system asks where it goes once it is written (ios.rs).
+#[cfg(target_os = "ios")]
+#[tauri::command]
+pub async fn file_pick_save(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    args: PickSaveArgs,
+) -> Result<Option<ShellFile>, String> {
+    crate::ios::pick_save(&app, &shell, &args.suggested_name, args.share).map(Some)
+}
+
+#[cfg(not(target_os = "ios"))]
 #[tauri::command]
 pub async fn file_pick_save(
     app: AppHandle,
@@ -348,9 +406,18 @@ pub async fn file_read(shell: State<'_, Shell>, args: ReadArgs) -> Result<Respon
 }
 
 #[tauri::command]
-pub async fn file_write_begin(shell: State<'_, Shell>, args: IdArgs) -> Result<WriteToken, String> {
+pub async fn file_write_begin(app: AppHandle, shell: State<'_, Shell>, args: IdArgs) -> Result<WriteToken, String> {
     let target = shell.path_of(&args.id)?;
-    begin_write(&shell, target)
+    #[cfg(target_os = "ios")]
+    {
+        let temp = crate::ios::write_temp(&app)?;
+        begin_write_at(&shell, target, temp)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = &app;
+        begin_write(&shell, target)
+    }
 }
 
 /// Raw body command: the bytes are the body, { write, at? } is in the x-rodeo-args header.
@@ -386,7 +453,8 @@ pub async fn write_chunk(request: Request<'_>, shell: State<'_, Shell>) -> Resul
 }
 
 #[tauri::command]
-pub async fn write_end(shell: State<'_, Shell>, args: EndArgs) -> Result<Option<Stamp>, String> {
+pub async fn write_end(app: AppHandle, shell: State<'_, Shell>, args: EndArgs) -> Result<Option<Stamp>, String> {
+    let _ = &app;
     // the token is forgotten whatever happens next
     let write = shell
         .writes
@@ -404,6 +472,19 @@ pub async fn write_end(shell: State<'_, Shell>, args: EndArgs) -> Result<Option<
     file.sync_all().map_err(|e| e.to_string())?;
     // the handle must close before the rename (Windows)
     drop(file);
+    // An iPhone's or iPad's write to one of the user's files was put together in the app's own
+    // folder: the system puts it in the file's place, or asks where a new file goes (ios.rs).
+    #[cfg(target_os = "ios")]
+    if !crate::ios::beside(&temp, &target) {
+        let done = crate::ios::commit(&app, &shell, &temp, &target)?;
+        let meta = fs::metadata(&done.path).map_err(io_err)?;
+        return Ok(Some(Stamp {
+            size: meta.len(),
+            modified: modified_ms(&meta),
+            name: done.placed.then(|| name_of(&done.path)),
+            folder: done.placed.then(|| folder_of(&done.path)),
+        }));
+    }
     // the file keeps who may read and write it: the new one would otherwise get the defaults
     if let Ok(old) = fs::metadata(&target) {
         let _ = fs::set_permissions(&temp, old.permissions());
@@ -416,6 +497,8 @@ pub async fn write_end(shell: State<'_, Shell>, args: EndArgs) -> Result<Option<
     Ok(Some(Stamp {
         size: meta.len(),
         modified: modified_ms(&meta),
+        name: None,
+        folder: None,
     }))
 }
 
@@ -429,11 +512,20 @@ pub async fn pending_take(shell: State<'_, Shell>) -> Result<Vec<ShellFile>, Str
     Ok(paths.iter().filter_map(|path| shell.describe_path(path).ok()).collect())
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn file_reveal(shell: State<'_, Shell>, args: IdArgs) -> Result<(), String> {
     let path = shell.path_of(&args.id)?;
     fs::metadata(&path).map_err(io_err)?;
     reveal(&path).map(|_child| ())
+}
+
+/// A phone or tablet has no file manager window to show a file in.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn file_reveal(args: IdArgs) -> Result<(), String> {
+    let _ = args;
+    Err("unsupported".to_string())
 }
 
 #[cfg(target_os = "macos")]
@@ -449,7 +541,7 @@ fn reveal(path: &Path) -> Result<Child, String> {
         .map_err(|e| e.to_string())
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(desktop, unix, not(target_os = "macos")))]
 fn reveal(path: &Path) -> Result<Child, String> {
     // Linux file managers have no "select" argument: the folder is shown instead
     let folder = path.parent().unwrap_or(path);
@@ -473,9 +565,17 @@ pub fn external_url_ok(url: &str) -> Result<(), String> {
 }
 
 #[tauri::command]
-pub async fn open_external(args: UrlArgs) -> Result<(), String> {
+pub async fn open_external(app: AppHandle, args: UrlArgs) -> Result<(), String> {
     external_url_ok(&args.url)?;
-    open_with_system(&args.url)
+    #[cfg(target_os = "ios")]
+    {
+        crate::ios::open_link(&app, &args.url)
+    }
+    #[cfg(not(target_os = "ios"))]
+    {
+        let _ = &app;
+        open_with_system(&args.url)
+    }
 }
 
 #[cfg(target_os = "macos")]
@@ -493,9 +593,15 @@ fn open_with_system(url: &str) -> Result<(), String> {
         .map_err(|e| e.to_string())
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(desktop, unix, not(target_os = "macos")))]
 fn open_with_system(url: &str) -> Result<(), String> {
     Command::new("xdg-open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
+}
+
+// Android: an ACTION_VIEW intent, from its native side, when there is one.
+#[cfg(target_os = "android")]
+fn open_with_system(_url: &str) -> Result<(), String> {
+    Err("unsupported".to_string())
 }
 
 #[cfg(test)]

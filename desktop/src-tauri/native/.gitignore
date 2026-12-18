@@ -1,0 +1,5 @@
+# written by the build: Tauri's Swift API beside the package, the package's build, and the plugin's permission files
+.tauri/
+ios/.build/
+ios/Package.resolved
+permissions/

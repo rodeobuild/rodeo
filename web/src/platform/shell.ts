@@ -1,7 +1,7 @@
-// The page-to-shell API of the desktop app (desktop/), defined once here.
+// The page-to-shell API of the desktop app and the iPhone and iPad app (desktop/), defined once here.
 //
 // In a browser there is no shell and shell() is null: the editor then reads and writes files
-// through the browser, as it always has. In the desktop app the shell sets window.__rodeoShell
+// through the browser, as it always has. In an app the shell sets window.__rodeoShell
 // before any of the page's scripts run, and the editor reads, writes and lists files through it.
 //
 // The whole API is two functions (ShellWire): call a named command, and listen for a named event.
@@ -50,12 +50,15 @@ export interface ShellFilter {
   readonly extensions: readonly string[];
 }
 
+/** The systems a shell runs on. "ios" is iPadOS too. */
+export type ShellOs = "macos" | "windows" | "linux" | "ios" | "android";
+
 export interface ShellInfo {
   /** which shell this is: "tauri", "electron", … */
   readonly shell: string;
-  /** the desktop app's version, "0.1.0" */
+  /** the app's version, "0.1.0" */
   readonly version: string;
-  readonly os: "macos" | "windows" | "linux";
+  readonly os: ShellOs;
   readonly arch: string;
   /**
    * whether this copy of the app can replace itself with a newer version (update_fetch); false for a copy
@@ -82,8 +85,15 @@ export interface ShellCommands {
 
   /** The Open dialog. Empty when cancelled. */
   file_pick_open: { args: { filters: readonly ShellFilter[]; multiple: boolean }; result: ShellFile[] };
-  /** The Save dialog. Null when cancelled. The file need not exist yet (size 0, modified 0). */
-  file_pick_save: { args: { suggestedName: string; filters: readonly ShellFilter[] }; result: ShellFile | null };
+  /**
+   * The Save dialog. Null when cancelled. The file need not exist yet (size 0, modified 0).
+   *
+   * A phone or tablet has no such dialog: there the file is made under `suggestedName` in the app's own
+   * folder, and the system asks where it goes once it is written (write_end with commit). With `share` (an
+   * export, a copy to send out) that is the share sheet; without, "Save to Files", after which the id names
+   * the file where the user put it and the editor goes on saving to it. A computer ignores `share`.
+   */
+  file_pick_save: { args: { suggestedName: string; filters: readonly ShellFilter[]; share?: boolean }; result: ShellFile | null };
   /** The file as it is now. Fails with "gone" when it is no longer there. */
   file_stat: { args: { id: string }; result: ShellFile };
   /**
@@ -98,8 +108,13 @@ export interface ShellCommands {
 
   /** The next bytes of a write, or with `at` bytes written over what is there (the header, once sizes are known). */
   write_chunk: { args: { write: string; at?: number }; bytes: Uint8Array; result: null };
-  /** Ends a write: `commit` puts it in the file's place in one step, otherwise it is thrown away. */
-  write_end: { args: { write: string; commit: boolean }; result: { size: number; modified: number } | null };
+  /**
+   * Ends a write: `commit` puts it in the file's place in one step, otherwise it is thrown away. A commit
+   * answers with the file as it now is; its name and folder too, when the write gave the file its place
+   * (a phone's or tablet's "Save to Files"). Fails with "cancelled" when the user put that sheet away: the
+   * write is then thrown away.
+   */
+  write_end: { args: { write: string; commit: boolean }; result: { size: number; modified: number; name?: string; folder?: string } | null };
 
   /** Files the app was started with, or was handed before the page was ready; each is given once. */
   pending_take: { args: Record<string, never>; result: ShellFile[] };
@@ -161,11 +176,15 @@ export interface ShellWire {
   call(command: string, args: unknown, bytes?: Uint8Array): Promise<unknown>;
   /** Returns a function that stops listening. */
   on(event: string, handler: (payload: unknown) => void): () => void;
+  /** the system the shell runs on, known before the page's first script (shell_info says it too, later) */
+  readonly os?: string;
 }
 
 /** The shell's errors the page tells apart, as the start of an error's message. */
 export const SHELL_GONE = "gone";
 export const SHELL_CHANGED = "changed";
+/** the user put away the sheet that asks where a new file goes (a phone or tablet) */
+export const SHELL_CANCELLED = "cancelled";
 
 type Args<C extends ShellCommand> = ShellCommands[C]["args"];
 type Result<C extends ShellCommand> = ShellCommands[C]["result"];
@@ -200,13 +219,22 @@ export function shell(): Shell | null {
   return typed;
 }
 
-/** Whether the editor is running in the desktop app. */
+/** Whether the editor is running in an app (the desktop app, or the iPhone and iPad app). */
 export function inShell(): boolean {
   return shell() !== null;
 }
 
-/** Whether a shell's error says the file is no longer there (`SHELL_GONE`) or was written since (`SHELL_CHANGED`). */
-export function shellErrorIs(err: unknown, kind: typeof SHELL_GONE | typeof SHELL_CHANGED): boolean {
+/**
+ * Whether the editor is running in the app on a phone or tablet: no windows, no save dialog (a file's
+ * place is asked once it is written), and the store updates the app.
+ */
+export function inMobileShell(): boolean {
+  const os = wire()?.os;
+  return os === "ios" || os === "android";
+}
+
+/** Whether a shell's error says the file is no longer there (`SHELL_GONE`), was written since (`SHELL_CHANGED`), or its sheet was put away (`SHELL_CANCELLED`). */
+export function shellErrorIs(err: unknown, kind: typeof SHELL_GONE | typeof SHELL_CHANGED | typeof SHELL_CANCELLED): boolean {
   const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   return message === kind || message.startsWith(`${kind}:`);
 }

@@ -1,9 +1,19 @@
-//! Rodeo desktop shell: a native window that serves the web editor and answers the
-//! commands defined in web/src/platform/shell.ts.
+//! Rodeo's native shell: a native window that serves the web editor and answers the
+//! commands defined in web/src/platform/shell.ts. The same crate is the desktop app (macOS,
+//! Windows, Linux) and the iPhone and iPad app; what only one of them has is marked `desktop`
+//! or `mobile`.
 
 mod files;
+// an iPhone's or iPad's files: picked and saved through the system, never by path alone
+#[cfg(target_os = "ios")]
+mod ios;
 mod kept;
 mod recent;
+#[cfg(desktop)]
+mod update;
+// the two update commands answer "unsupported": the App Store replaces the app
+#[cfg(mobile)]
+#[path = "update_mobile.rs"]
 mod update;
 mod window;
 #[cfg(feature = "testhook")]
@@ -18,7 +28,9 @@ use std::time::Instant;
 use serde::Serialize;
 use serde_json::{json, Value};
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, DragDropEvent, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder, WindowEvent};
+use tauri::{AppHandle, Manager, RunEvent, WebviewUrl, WebviewWindowBuilder};
+#[cfg(desktop)]
+use tauri::{DragDropEvent, WindowEvent};
 
 const INIT_JS: &str = include_str!("init.js");
 
@@ -70,6 +82,12 @@ pub struct Shell {
     pub recent_lock: Mutex<()>,
     /// set when the system ended the page and the shell loaded it again; page_stopped tells it once
     pub page_stopped: AtomicBool,
+    /// iOS: for each file the system granted this run, the bookmark that finds it again in a later run
+    #[cfg(target_os = "ios")]
+    pub bookmarks: Mutex<HashMap<PathBuf, String>>,
+    /// iOS: the files file_pick_save made up in the app's own folder, and where each goes once written
+    #[cfg(target_os = "ios")]
+    pub staged: Mutex<HashMap<PathBuf, ios::Staged>>,
 }
 
 impl Shell {
@@ -85,6 +103,10 @@ impl Shell {
             window_saved: Mutex::new(None),
             recent_lock: Mutex::new(()),
             page_stopped: AtomicBool::new(false),
+            #[cfg(target_os = "ios")]
+            bookmarks: Mutex::new(HashMap::new()),
+            #[cfg(target_os = "ios")]
+            staged: Mutex::new(HashMap::new()),
         }
     }
 
@@ -108,6 +130,17 @@ impl Shell {
         files::describe(&id, &key)
     }
 
+    /// Makes the id that named `old` name `new` from now on: a file that was written in the app's own
+    /// folder and then put where the user said ("Save to Files") keeps the id the page has for it.
+    #[cfg(target_os = "ios")]
+    pub fn repoint(&self, old: &Path, new: &Path) {
+        let mut ids = self.ids.lock().unwrap();
+        if let Some(id) = ids.remove(old) {
+            ids.insert(new.to_path_buf(), id.clone());
+            self.files.lock().unwrap().insert(id, new.to_path_buf());
+        }
+    }
+
     /// The path behind an id the shell issued.
     pub fn path_of(&self, id: &str) -> Result<PathBuf, String> {
         self.files
@@ -127,6 +160,13 @@ fn allowed(url: &tauri::Url) -> bool {
         "about" => url.as_str() == "about:blank",
         _ => false,
     }
+}
+
+/// `tauri dev` and `tauri ios dev` serve the editor from a server on this machine in place of the
+/// files built into the app: its pages may load too. Never in a build people use (`dev` is unset).
+#[cfg(dev)]
+fn allowed_in_dev(url: &tauri::Url, dev_url: Option<&tauri::Url>) -> bool {
+    dev_url.is_some_and(|dev| url.scheme() == dev.scheme() && url.host_str() == dev.host_str() && url.port() == dev.port())
 }
 
 /// Calls window.__rodeoShell._emit(event, payload) in the main window.
@@ -191,6 +231,7 @@ fn page_ended(webview: &tauri::Webview) {
 /// asked (the "close" event; it answers with window_close) and this returns true: the caller must
 /// then prevent the close or exit. Otherwise (page not ready, or a second request) it returns false
 /// and the caller lets it go.
+#[cfg(desktop)]
 pub fn request_quit(app: &AppHandle) -> bool {
     if window::ask_page_first(&app.state::<Shell>()) {
         emit(app, "close", json!(null));
@@ -201,6 +242,7 @@ pub fn request_quit(app: &AppHandle) -> bool {
 }
 
 /// The Quit item of the app menu, and the test bridge's /menu?id=quit: the same as closing the window.
+#[cfg(desktop)]
 pub fn menu_quit(app: &AppHandle) {
     if !request_quit(app) {
         app.exit(0);
@@ -245,6 +287,7 @@ fn build_menu(app: &AppHandle) -> tauri::Result<tauri::menu::Menu<tauri::Wry>> {
         .build()
 }
 
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let builder = tauri::Builder::default();
     // macOS only: Windows and Linux get no menu (Tauri sets none there)
@@ -253,6 +296,7 @@ pub fn run() {
     // in place of Tauri's own reload of a page the system ended, which says nothing to the page
     #[cfg(any(target_os = "macos", target_os = "ios"))]
     let builder = builder.on_web_content_process_terminate(page_ended);
+    #[cfg(desktop)]
     let builder = builder
         .on_menu_event(|app, event| {
             if event.id().as_ref() == "quit" {
@@ -281,9 +325,13 @@ pub fn run() {
                 let _ = window.set_focus();
             }
         }))
-        .plugin(tauri_plugin_dialog::init())
         // used from Rust only (update.rs): the page is granted none of the plugin's commands
-        .plugin(tauri_plugin_updater::Builder::new().build())
+        .plugin(tauri_plugin_updater::Builder::new().build());
+    // Rodeo's own calls into iOS (native/): the system's file picker, Save to Files, the share sheet
+    #[cfg(target_os = "ios")]
+    let builder = builder.plugin(tauri_plugin_rodeo_native::init());
+    let builder = builder
+        .plugin(tauri_plugin_dialog::init())
         .manage(Shell::new())
         .manage(update::Updates::default())
         .setup(|app| {
@@ -294,30 +342,46 @@ pub fn run() {
                 kept::clean_leftovers(&dir.join("recovery"));
             }
 
-            let mut init = String::from(INIT_JS);
+            // files written for "Save to Files" or the share sheet in an earlier run, and left behind
+            #[cfg(target_os = "ios")]
+            ios::clean_leftovers(&handle);
+
+            let mut init = INIT_JS.replace("%RODEO_OS%", std::env::consts::OS);
             init.push_str(TEST_JS);
 
-            // the window where it was last, when that still fits a connected screen
-            let monitors = window::monitor_rects(&handle);
-            let saved = window::load_saved(&handle).filter(|g| window::fits(g, &monitors));
+            #[cfg(dev)]
+            let dev_url = app.config().build.dev_url.clone();
             let builder = WebviewWindowBuilder::new(app, "main", WebviewUrl::App("index.html".into()))
-                .title("Rodeo")
-                .min_inner_size(900.0, 600.0)
                 .initialization_script(&init)
-                .on_navigation(|url| allowed(url))
+                .on_navigation(move |url| {
+                    #[cfg(dev)]
+                    if allowed_in_dev(url, dev_url.as_ref()) {
+                        return true;
+                    }
+                    allowed(url)
+                })
                 // no windows of its own, and no downloads: the page saves through the shell's dialog
                 .on_new_window(|_, _| NewWindowResponse::Deny)
                 .on_download(|_, _| false);
-            let builder = match saved {
-                Some(g) => builder
-                    .inner_size(g.width, g.height)
-                    .position(g.x, g.y)
-                    .maximized(g.maximized),
-                None => builder.inner_size(1440.0, 900.0).center(),
+            // A desktop window has a title, a smallest size and a place: where it was last, when that
+            // still fits a connected screen. A phone's or tablet's window is the screen (or the part
+            // of it the system gives the app), and the system sizes it.
+            #[cfg(desktop)]
+            let builder = {
+                let monitors = window::monitor_rects(&handle);
+                let saved = window::load_saved(&handle).filter(|g| window::fits(g, &monitors));
+                let builder = builder.title("Rodeo").min_inner_size(900.0, 600.0);
+                match saved {
+                    Some(g) => builder
+                        .inner_size(g.width, g.height)
+                        .position(g.x, g.y)
+                        .maximized(g.maximized),
+                    None => builder.inner_size(1440.0, 900.0).center(),
+                }
             };
             // A test run must draw whether or not its window is in front, so its numbers don't
             // depend on what else is on the screen. The app people use keeps the system's saving.
-            #[cfg(feature = "testhook")]
+            #[cfg(all(feature = "testhook", desktop))]
             let builder = builder
                 .background_throttling(tauri::utils::config::BackgroundThrottlingPolicy::Disabled)
                 // above other windows, and never taking the keyboard: a covered WebKit view counts
@@ -349,9 +413,15 @@ pub fn run() {
             }
 
             // Native drag and drop stays on (the default): files dropped on the window open here.
-            // The window's close asks the page first (see window.rs).
+            // The window's close asks the page first (see window.rs). A phone or tablet has no
+            // close button, and its window is not moved or sized by hand.
+            #[cfg(mobile)]
+            let _ = &window;
+            #[cfg(desktop)]
             let events_app = handle.clone();
+            #[cfg(desktop)]
             let events_window = window.clone();
+            #[cfg(desktop)]
             window.on_window_event(move |event| match event {
                 WindowEvent::CloseRequested { api, .. } => {
                     window::remember(&events_app, &events_window, true);
@@ -375,11 +445,14 @@ pub fn run() {
             });
 
             // Files named on the command line (a double click on Windows and Linux).
-            let startup: Vec<PathBuf> = std::env::args_os()
-                .skip(1)
-                .filter_map(|arg| std::fs::canonicalize(PathBuf::from(arg)).ok())
-                .collect();
-            deliver(&handle, startup);
+            #[cfg(desktop)]
+            {
+                let startup: Vec<PathBuf> = std::env::args_os()
+                    .skip(1)
+                    .filter_map(|arg| std::fs::canonicalize(PathBuf::from(arg)).ok())
+                    .collect();
+                deliver(&handle, startup);
+            }
 
             #[cfg(feature = "testhook")]
             testhook::start(&handle);
@@ -449,14 +522,26 @@ pub fn run() {
         .expect("error while building the Rodeo desktop app")
         .run(|app, event| match event {
             // macOS: "open with" and double clicks in the file manager
-            #[cfg(any(target_os = "macos", target_os = "ios"))]
+            #[cfg(target_os = "macos")]
             RunEvent::Opened { urls } => {
                 let paths: Vec<PathBuf> = urls.iter().filter_map(|u| u.to_file_path().ok()).collect();
                 deliver(app, paths);
             }
+            // iOS: a file opened from Files or handed over by another app. It comes with a grant
+            // that must be taken up before the file can be read; that asks the system and waits,
+            // which must not happen on this (the main) thread.
+            #[cfg(target_os = "ios")]
+            RunEvent::Opened { urls } => {
+                let app = app.clone();
+                std::thread::spawn(move || {
+                    let paths: Vec<PathBuf> = urls.iter().filter_map(|u| ios::adopt(&app, u)).collect();
+                    deliver(&app, paths);
+                });
+            }
             // Quit the system asks for (the Dock, a log-out, an AppleScript quit where the window
             // is closed for it). An exit with a code is our own (window_close, the test bridge's
             // /quit) and goes through.
+            #[cfg(desktop)]
             RunEvent::ExitRequested { code, api, .. } => {
                 if code.is_none() && request_quit(app) {
                     api.prevent_exit();

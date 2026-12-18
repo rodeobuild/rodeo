@@ -1,0 +1,16 @@
+[package]
+name = "tauri-plugin-rodeo-native"
+version = "0.1.0"
+edition = "2021"
+license = "AGPL-3.0-only"
+publish = false
+description = "Rodeo's own calls into iOS and iPadOS: the system's file picker, share sheet and links"
+# a Tauri plugin's build links its Swift package under this name
+links = "tauri-plugin-rodeo-native"
+
+[dependencies]
+tauri = { version = "2", features = [] }
+serde = { version = "1", features = ["derive"] }
+
+[build-dependencies]
+tauri-plugin = { version = "2", features = ["build"] }

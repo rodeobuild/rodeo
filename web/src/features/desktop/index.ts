@@ -12,7 +12,7 @@ import { tellIfStopped } from "../../app/pageStopped.ts";
 import { openOutside } from "../../app/shellLinks.ts";
 import { unsavedSettled } from "../../app/shellWindow.ts";
 import { notice, toast, working } from "../../app/toast.ts";
-import { inShell, shell } from "../../platform/shell.ts";
+import { inMobileShell, inShell, shell } from "../../platform/shell.ts";
 import { COARSE } from "../touch/layout.ts";
 import {
   CHECK_EVERY_MS,
@@ -180,7 +180,11 @@ async function quietCheck(): Promise<void> {
   );
 }
 
-if (inShell()) {
+if (inMobileShell()) {
+  // a phone or tablet: the App Store or Google Play brings new versions, so nothing here checks for them
+  registerMenu("Help", () => [{ label: "Rodeo on the Web…", run: () => openOutside(WEB_ADDRESS) }]);
+  void tellIfStopped();
+} else if (inShell()) {
   registerMenu("Help", () => [
     { label: "Rodeo on the Web…", run: () => openOutside(WEB_ADDRESS) },
     { label: "Check for Updates…", run: () => void checkByHand() },

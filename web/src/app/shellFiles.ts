@@ -16,7 +16,7 @@
 // recovery.ts): a kept copy is a ShellSource read through kept_read, and KeptHandle writes one
 // through kept_write_begin. Both kinds share the reading and writing code below.
 
-import { type Shell, SHELL_CHANGED, SHELL_GONE, type ShellFile, type ShellFilter, type ShellKept, shell, shellErrorIs } from "../platform/shell.ts";
+import { type Shell, SHELL_CANCELLED, SHELL_CHANGED, SHELL_GONE, type ShellFile, type ShellFilter, type ShellKept, shell, shellErrorIs } from "../platform/shell.ts";
 
 /** No single file_read asks the shell for more than this; larger ranges are read in steps and joined. */
 const READ_STEP = 16 << 20;
@@ -38,10 +38,12 @@ function shellOrThrow(): Shell {
   return s;
 }
 
-/** The shell's errors as the browser's file errors: a file that was changed or is gone. */
+/** The shell's errors as the browser's file errors: a file that was changed or is gone, or a save the user called off. */
 function fileError(err: unknown): unknown {
   if (shellErrorIs(err, SHELL_CHANGED)) return new DOMException("The file was changed on disk since it was read.", "NotReadableError");
   if (shellErrorIs(err, SHELL_GONE)) return new DOMException("The file is no longer there.", "NotFoundError");
+  // a phone or tablet asks where a new file goes once it is written: putting that sheet away is a picker cancelled
+  if (shellErrorIs(err, SHELL_CANCELLED)) return new DOMException("The save was cancelled.", "AbortError");
   return err;
 }
 
@@ -247,10 +249,12 @@ async function bytesOfData(data: Blob | ArrayBuffer | ArrayBufferView): Promise<
   return out;
 }
 
-/** The size and time a write committed as, once it is in its file's place. */
+/** The size and time a write committed as, once it is in its file's place; its name and folder when the write gave it its place. */
 interface Committed {
   readonly size: number;
   readonly modified: number;
+  readonly name?: string;
+  readonly folder?: string;
 }
 
 /**
@@ -357,7 +361,7 @@ export class ShellHandle {
   async createWritable(): Promise<ShellWritable> {
     const { write } = await guard(shellOrThrow().call("file_write_begin", { id: this.ref.id }));
     return new ShellWritable(write, (result) => {
-      this.ref = { ...this.ref, size: result.size, modified: result.modified };
+      this.ref = { ...this.ref, size: result.size, modified: result.modified, name: result.name ?? this.ref.name, folder: result.folder ?? this.ref.folder };
     });
   }
 

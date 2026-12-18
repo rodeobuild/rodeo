@@ -1,15 +1,26 @@
 //! The main window: its title and "edited" dot, the close handshake with the page, the window's
 //! size and place, kept in <app config dir>/window.json (logical points), and whether its page was
 //! ended by the system and loaded again.
+//!
+//! A phone or tablet has none of the first three: its window has no title bar or close button,
+//! and the system sizes it. There window_state and window_close do nothing, and only page_stopped
+//! is real.
+
+// the desktop's window bookkeeping is compiled, and tested, but not called in a mobile build
+#![cfg_attr(mobile, allow(dead_code))]
 
 use std::fs;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use serde::{Deserialize, Serialize};
-use tauri::{AppHandle, Manager, State, WebviewWindow};
+use tauri::{AppHandle, Manager, State};
+#[cfg(desktop)]
+use tauri::WebviewWindow;
 
-use crate::files::{self, NoArgs};
+#[cfg(desktop)]
+use crate::files;
+use crate::files::NoArgs;
 use crate::Shell;
 
 const FILE: &str = "window.json";
@@ -116,6 +127,7 @@ pub fn monitor_rects(app: &AppHandle) -> Vec<Rect> {
         .collect()
 }
 
+#[cfg(desktop)]
 fn current(window: &WebviewWindow) -> Option<Geometry> {
     // a minimised window reports a place off the screen: keep the last good one
     if window.is_minimized().unwrap_or(true) {
@@ -135,6 +147,7 @@ fn current(window: &WebviewWindow) -> Option<Geometry> {
 
 /// Saves the window's size and place: at most once a second unless `force`. Failures are ignored:
 /// the window simply opens at its default size next time.
+#[cfg(desktop)]
 pub fn remember(app: &AppHandle, window: &WebviewWindow, force: bool) {
     let shell = app.state::<Shell>();
     {
@@ -153,6 +166,7 @@ pub fn remember(app: &AppHandle, window: &WebviewWindow, force: bool) {
     }
 }
 
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn window_state(app: AppHandle, args: WindowStateArgs) -> Result<(), String> {
     let window = app
@@ -160,6 +174,14 @@ pub async fn window_state(app: AppHandle, args: WindowStateArgs) -> Result<(), S
         .ok_or_else(|| "no main window".to_string())?;
     window.set_title(&display_title(&args.title)).map_err(|e| e.to_string())?;
     set_edited(&window, args.edited);
+    Ok(())
+}
+
+/// A phone's or tablet's window shows no title and no "edited" mark.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn window_state(args: WindowStateArgs) -> Result<(), String> {
+    let _ = args;
     Ok(())
 }
 
@@ -189,11 +211,12 @@ fn set_edited(window: &WebviewWindow, edited: bool) {
     });
 }
 
-#[cfg(not(target_os = "macos"))]
+#[cfg(all(desktop, not(target_os = "macos")))]
 fn set_edited(_window: &WebviewWindow, _edited: bool) {}
 
 /// Closes the window for real. The page calls this once it has dealt with unsaved changes; the
 /// app then ends with it.
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn window_close(app: AppHandle, shell: State<'_, Shell>, args: NoArgs) -> Result<(), String> {
     let _ = args;
@@ -203,6 +226,15 @@ pub async fn window_close(app: AppHandle, shell: State<'_, Shell>, args: NoArgs)
         window.destroy().map_err(|e| e.to_string())?;
     }
     app.exit(0);
+    Ok(())
+}
+
+/// A phone or tablet app has no window to close and never ends itself: the system does, when it
+/// wants the memory. The page is never sent "close" there, so this is not reached; it does nothing.
+#[cfg(mobile)]
+#[tauri::command]
+pub async fn window_close(args: NoArgs) -> Result<(), String> {
+    let _ = args;
     Ok(())
 }
 

@@ -6,9 +6,11 @@ license = "AGPL-3.0-only"
 publish = false
 description = "Rodeo desktop shell: the web editor in a native window"
 
+# staticlib is what the iPhone and iPad app links, cdylib what Android loads; the desktop binary uses the rlib.
 [lib]
 name = "rodeo_desktop_lib"
 path = "src/lib.rs"
+crate-type = ["staticlib", "cdylib", "rlib"]
 
 [[bin]]
 name = "rodeo-desktop"
@@ -20,12 +22,20 @@ tauri-build = { version = "2", features = [] }
 [dependencies]
 tauri = { version = "2", features = [] }
 tauri-plugin-dialog = "2"
-tauri-plugin-single-instance = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.9"
 tiny_http = { version = "0.12", optional = true }
+
+# Desktop only: a phone or tablet has one copy of an app, and its store replaces it.
+[target.'cfg(not(any(target_os = "android", target_os = "ios")))'.dependencies]
+tauri-plugin-single-instance = "2"
 tauri-plugin-updater = "2"
+
+# iPhone and iPad: Rodeo's own Swift (the system's file picker, Save to Files, the share sheet).
+[target.'cfg(target_os = "ios")'.dependencies]
+tauri-plugin-rodeo-native = { path = "native" }
+libc = "0.2"
 
 # The Mac's own calls: the Dock's recent documents, and the "edited" dot in the close button.
 [target.'cfg(target_os = "macos")'.dependencies]

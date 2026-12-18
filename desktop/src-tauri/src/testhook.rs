@@ -1,6 +1,10 @@
 //! Test bridge. Compiled only with `--features testhook`; a normal build has none of this.
 //! Runs only when RODEO_TEST_PORT is set: an HTTP server on 127.0.0.1 that runs scripts in the
 //! main window and answers with their results.
+//!
+//! In the iOS Simulator the app shares the Mac's loopback, so the same bridge drives it there
+//! (`SIMCTL_CHILD_RODEO_TEST_PORT=<port> xcrun simctl launch <device> <bundle id>`). A phone or
+//! tablet app has no window to close and no Quit, so /close, /menu and /quit are the desktop's.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -61,6 +65,7 @@ pub fn start(app: &AppHandle) {
                     (200, "{}".to_string())
                 }
                 // what the red close button does: the window's own close, which the page is asked about
+                #[cfg(desktop)]
                 ("POST", "/close") => {
                     if let Some(window) = app.get_webview_window("main") {
                         let _ = window.close();
@@ -68,6 +73,7 @@ pub fn start(app: &AppHandle) {
                     (200, "{}".to_string())
                 }
                 // what the app menu's Quit item does (⌘Q): the same handler, without keystrokes
+                #[cfg(desktop)]
                 ("POST", "/menu") => {
                     if query.split('&').any(|kv| kv == "id=quit") {
                         crate::menu_quit(&app);
@@ -76,6 +82,7 @@ pub fn start(app: &AppHandle) {
                         (400, "{\"ok\":false,\"error\":\"unknown menu item\"}".to_string())
                     }
                 }
+                #[cfg(desktop)]
                 ("POST", "/quit") => {
                     let _ = request.respond(reply_json(200, "{}".to_string()));
                     app.exit(0);

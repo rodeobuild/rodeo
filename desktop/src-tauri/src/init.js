@@ -4,6 +4,8 @@
   const listeners = new Map();
 
   const shell = {
+    // the system the shell runs on ("macos", "windows", "linux", "ios", "android"); the Rust side puts it in
+    os: "%RODEO_OS%",
     call(command, args, bytes) {
       const invoke = window.__TAURI_INTERNALS__.invoke;
       const pending =

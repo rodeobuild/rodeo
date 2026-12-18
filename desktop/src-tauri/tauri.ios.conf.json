@@ -1,0 +1,9 @@
+{
+  "identifier": "build.rodeo.app",
+  "bundle": {
+    "iOS": {
+      "minimumSystemVersion": "17.0",
+      "infoPlist": "Info.ios.plist"
+    }
+  }
+}

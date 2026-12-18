@@ -37,6 +37,47 @@ Two app extensions in `quicklook/` show, in Finder, the picture a CAD file saved
 
 `sh desktop/scripts/quicklook.sh` builds both `.appex` bundles and the probe into `quicklook/build/`, universal, signed with `APPLE_SIGNING_IDENTITY` or ad-hoc. `npm run build:mac` runs the script and then builds the app with `src-tauri/tauri.quicklook.conf.json`, which copies the two bundles into `Rodeo.app/Contents/PlugIns`; `src-tauri/Info.plist` declares the file types they route on. A plain `npm run build` leaves the extensions out, so it still works on a Mac that never ran the script. Releases build them in the macOS job, and carry on without them if that step fails. The Space-bar preview is built but has not been seen working yet: only the thumbnail was checked, through `QLThumbnailGenerator` with a stand-in app. Not built: Windows (no Explorer previews), and the formats without a picture finder yet (DWG, 3DM, Archicad, Blender, SketchUp before 2021): they keep the generic icon.
 
+## iPhone and iPad
+
+The same shell is the iPhone and iPad app (Tauri 2's iOS target): the same web build, the same commands of `shell.ts`. What only a computer has (a window to size and close, a menu bar, a second launch, replacing itself with a newer version) is marked `desktop` in the Rust and left out; the two update commands answer "unsupported" and `shell_info` says `os: "ios"`. The page knows it is on a phone or tablet before its first script runs (`inMobileShell()` in `shell.ts`).
+
+Files work as iOS wants them to, behind the same commands (`src-tauri/src/ios.rs`, and Rodeo's own Swift in `src-tauri/native/`, a Tauri plugin the page is granted none of):
+
+- **Open** is the system's file picker. A file is opened where it is (iCloud Drive, On My iPad, another app's storage), not copied in, with the grant that lets the app read and write it. Any file can be picked: the system knows few CAD formats by type, and the editor says what it can't open.
+- **Save** over a file the user picked puts the bytes together in the app's own temp folder, then puts them in the file's place through the system (a coordinated write, so iCloud Drive hears of it).
+- **Save As** has no dialog to ask a place first. The editor asks the name and format, the file is written in the app's own folder, and the system's "Save to Files" sheet moves it where the user says; the file's id then names it there, so the next Save goes back to it. Putting the sheet away is a cancel ("cancelled" from `write_end`), and says nothing.
+- **Exports** (`file_pick_save` with `share`) go to the share sheet: Save to Files, AirDrop, Mail, another app.
+- **Recent files** are found again in a later run through bookmarks kept beside the recent list (`bookmarks.json`): a path alone reaches nothing after a restart, and the app's own folder moves with every update.
+- The app's Documents folder shows in Files as "On My iPad › Rodeo" (`Info.ios.plist`).
+
+Running it, on a Mac with Xcode and the Rust targets `aarch64-apple-ios` and `aarch64-apple-ios-sim` (rustup's `cargo` must come before any other on the `PATH`):
+
+```sh
+cd web && npm run build && cd ../desktop && npm run stage
+npm run ios:init                  # once: writes the Xcode project to src-tauri/gen/apple (not kept in git)
+npm run ios -- "iPad Pro 11-inch (M5)"
+```
+
+`npm run ios` is `tauri ios dev`: a dev build that loads the editor from `desktop/app` through `scripts/serve-app.mjs` on this Mac in place of files built into the app (the command starts that server; run without a terminal it ends once the app is up and can leave the server running). The app is then small and quick to build, and a new `npm run stage` shows at the next launch with no native build. A build with the editor inside it (`tauri ios build`) is what a release will be; in a debug build its Rust library alone was 1.3 GB (the 360 MB of web files, uncompressed, more than once), and it has not been finished here.
+
+`npm run ios:test` adds the test bridge (`testhook`). The Simulator shares the Mac's loopback, so the bridge of "Testing it" below drives the app there too:
+
+```sh
+SIMCTL_CHILD_RODEO_TEST_PORT=17456 xcrun simctl launch --terminate-running-process <device> build.rodeo.app
+curl -X POST --data-binary 'return document.title' http://127.0.0.1:17456/eval
+```
+
+Checked in the iPad Simulator (iPadOS 26.4): the editor starts, draws by touch, shows 3D; a file opens from the picker and saves back to itself; Save As through "Save to Files", then Save again to the file there; an export to the share sheet; the recent list and a recent file after a restart; a `.rodeo` tapped in the Files app opens in Rodeo.
+
+Not checked, or not there yet:
+
+- **A real device.** The Simulator does not hold an app to its sandbox, so the grants (security-scoped access, bookmarks) ran but were never needed. They must be tried on an iPad before anything else is believed.
+- **Memory.** An iPhone's or iPad's page is ended far sooner than a Mac's; nothing was measured.
+- A file handed over by another app's share sheet, the other formats tapped in Files (only `.rodeo` is Rodeo's own type; the rest need their types declared for iOS), iCloud Drive, another app's storage, a file changed elsewhere while open.
+- Accounts, agents and voice: the shell has no sign-in on any system yet (the server is cookie-only), so they are off here as in the desktop app.
+- The start screen's words still say "in your browser"; palettes dock as on a computer, which is cramped upright; no App Store build, signing or review.
+- Android: the Rust compiles its `mobile` parts, and nothing else exists.
+
 ## Updating itself
 
 An installed copy can replace itself with a newer release (`src-tauri/src/update.rs`, on Tauri's updater plug-in):

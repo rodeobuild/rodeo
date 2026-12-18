@@ -3,9 +3,10 @@
 
 import { dxfCodePage, dxfTextDecoder, isBinaryDxf } from "@rodeo.build/dxf/read";
 import { h } from "./dom.ts";
-import { shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
+import { inMobileShell, shell, type Shell, type ShellFile, type ShellFilter } from "../platform/shell.ts";
 import { asHandle, fileFor, picked, ShellHandle, shellFilters } from "./shellFiles.ts";
 import { toast } from "./toast.ts";
+import { askSaveFormat } from "./saveFormatDialog.ts";
 import { type FileOut, type SaveFormat } from "./saveFormats.ts";
 import { pickerSafe, type FilePickerType } from "./pickerTypes.ts";
 
@@ -138,6 +139,14 @@ function isRefusal(err: unknown): boolean {
 
 function isAbort(err: unknown): boolean {
   return err instanceof DOMException && err.name === "AbortError";
+}
+
+/**
+ * Whether a save failed because the person called it off: on a phone or tablet the system asks where a
+ * new file goes once it is written, and putting that sheet away ends the write as a cancelled picker.
+ */
+export function saveCancelled(err: unknown): boolean {
+  return isAbort(err);
 }
 
 function pickWithInput(accept: string): Promise<PickedFile | null> {
@@ -374,12 +383,22 @@ function saveType(format: SaveFormat): FilePickerType {
  * Chooses where a file is saved: the picker lists `formats` in the order given, the first the one it
  * starts on. Resolves with the handle chosen, or null when cancelled. Where the browser has no save
  * picker it resolves with a download instead, and the caller asks which format to save in.
+ *
+ * A phone or tablet has no save dialog: the name and format are asked here, in a dialog under `title`,
+ * and the system asks where the file goes once it is written ("Save to Files"). The handle is the file
+ * there from then on, so the next Save goes back to it.
  */
-export async function chooseSaveTarget(suggestedName: string, formats: readonly SaveFormat[]): Promise<SaveTarget | null> {
+export async function chooseSaveTarget(suggestedName: string, formats: readonly SaveFormat[], title = "Save As"): Promise<SaveTarget | null> {
   const types = formats.map(saveType);
   const sh = shell();
   if (sh) {
-    const ref = await sh.call("file_pick_save", { suggestedName, filters: shellFilters(types) });
+    let name = suggestedName;
+    if (inMobileShell()) {
+      const choice = await askSaveFormat(title, suggestedName, formats);
+      if (!choice) return null;
+      name = choice.name;
+    }
+    const ref = await sh.call("file_pick_save", { suggestedName: name, filters: shellFilters(types) });
     return ref ? { kind: "handle", handle: asHandle(new ShellHandle(ref)) } : null;
   }
   const save = savePicker();
@@ -412,14 +431,18 @@ const SAVE_PIECE = 8 << 20;
  * Asks where to save a file in the desktop app, then writes the blob there a piece at a time, so a
  * big export is never copied whole. Cancelled leaves nothing; a failure says so and leaves no
  * half-written file in place (the shell commits a write only when it is closed).
+ *
+ * On a phone or tablet the file is written first and then handed to the share sheet (Save to Files,
+ * AirDrop, Mail, another app); putting the sheet away is a cancel.
  */
 async function saveWithDialog(sh: Shell, name: string, blob: Blob): Promise<void> {
   const dot = name.lastIndexOf(".");
   const extension = dot > 0 && dot < name.length - 1 ? name.slice(dot + 1).toLowerCase() : "";
   const filters: ShellFilter[] = extension ? [{ name: `${extension.toUpperCase()} file`, extensions: [extension] }] : [];
+  const share = inMobileShell();
   let ref: ShellFile | null;
   try {
-    ref = await sh.call("file_pick_save", { suggestedName: name, filters });
+    ref = await sh.call("file_pick_save", { suggestedName: name, filters, share });
   } catch (err) {
     toast(`Could not save ${name}: ${err instanceof Error ? err.message : String(err)}`);
     return;
@@ -435,10 +458,13 @@ async function saveWithDialog(sh: Shell, name: string, blob: Blob): Promise<void
     await out.close();
   } catch (err) {
     await out?.abort().catch(() => undefined);
+    // the share sheet was put away: nothing was sent, and nothing needs saying
+    if (isAbort(err)) return;
     toast(`Could not save ${ref.name}: ${err instanceof Error ? err.message : String(err)}`);
     return;
   }
-  toast(`Saved ${ref.name}`, "info");
+  // the share sheet has said where the file went
+  if (!share) toast(`Saved ${ref.name}`, "info");
 }
 
 /**

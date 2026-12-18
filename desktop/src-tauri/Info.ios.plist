@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Merged by Tauri into the iPhone and iPad app's Info.plist (bundle.iOS.infoPlist in tauri.ios.conf.json). -->
+	<!-- A file opened from the Files app is opened where it is, not copied in: a save goes back to it. -->
+	<key>LSSupportsOpeningDocumentsInPlace</key>
+	<true/>
+	<!-- The app's own Documents folder shows in Files as "On My iPad › Rodeo". -->
+	<key>UIFileSharingEnabled</key>
+	<true/>
+	<!-- No encryption of its own beyond the system's (https): no export paperwork per build. -->
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+</dict>
+</plist>

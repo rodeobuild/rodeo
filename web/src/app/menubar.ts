@@ -1406,6 +1406,7 @@ async function desktopLine(): Promise<string | null> {
   if (!s) return null;
   try {
     const info = await s.call("shell_info", {});
+    if (info.os === "ios" || info.os === "android") return `App ${info.version} (${info.os === "ios" ? "iOS" : "Android"})`;
     const os = info.os === "macos" ? "macOS" : info.os === "windows" ? "Windows" : "Linux";
     return `Desktop app ${info.version} (${os})`;
   } catch {

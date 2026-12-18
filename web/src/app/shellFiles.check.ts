@@ -93,8 +93,15 @@ const fakeShell = {
           return { size: k.bytes.length, modified: k.modified };
         }
         const e = entry(w.id!);
+        // a phone or tablet: the sheet that asks where a new file goes was put away
+        if (e.name === "cancel-me.rodeo") throw new Error("cancelled");
         e.bytes = w.buf;
         e.modified = ++clock;
+        // a phone or tablet: "Save to Files" gave the file its place, and perhaps another name
+        if (e.name === "staged.rodeo") {
+          e.name = "staged 2.rodeo";
+          return { size: e.bytes.length, modified: e.modified, name: e.name, folder: "On My iPad › Drawings" };
+        }
         return { size: e.bytes.length, modified: e.modified };
       }
       default:
@@ -298,6 +305,26 @@ const after3 = await h3.getFile();
 check(after3.size === expected3final.length && after3.lastModified === h3.ref.modified, "getFile then reports the new size and time");
 await w3.close();
 check(same(files.get("f3")!.bytes, expected3final), "a second close does nothing");
+
+// ---- a phone's or tablet's new file: its place is asked once it is written ----
+files.set("f8", { name: "staged.rodeo", bytes: new Uint8Array(0), modified: 0 });
+const h8 = new ShellHandle({ id: "f8", name: "staged.rodeo", size: 0, modified: 0, folder: "" });
+const w8 = await h8.createWritable();
+await w8.write(A);
+await w8.close();
+check(h8.name === "staged 2.rodeo" && h8.ref.folder === "On My iPad › Drawings", "a write that gave the file its place gives the handle its name and folder");
+check(h8.ref.id === "f8" && h8.ref.size === A.length, "the handle keeps its id, with the new size");
+const w8b = await h8.createWritable();
+await w8b.write(B);
+await w8b.close();
+check(h8.name === "staged 2.rodeo" && h8.ref.folder === "On My iPad › Drawings", "a later write with no place in its answer keeps the name and folder");
+
+files.set("f9", { name: "cancel-me.rodeo", bytes: new TextEncoder().encode("AS IT WAS"), modified: 50 });
+const h9 = new ShellHandle({ id: "f9", name: "cancel-me.rodeo", size: 9, modified: 50, folder: "" });
+const w9 = await h9.createWritable();
+await w9.write(A);
+check(await rejectsWith(w9.close(), "AbortError"), "putting the sheet away ends the write as a cancelled picker (AbortError)");
+check(same(files.get("f9")!.bytes, new TextEncoder().encode("AS IT WAS")) && h9.ref.size === 9, "a cancelled write leaves the file and the handle as they were");
 
 // a 20 MB single write goes in chunks of at most 8 MB
 const h4 = new ShellHandle({ id: "f4", name: "cube.vwx", size: 3, modified: 600, folder: "/fake" });
