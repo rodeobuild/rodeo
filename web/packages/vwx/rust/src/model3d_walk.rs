@@ -368,6 +368,8 @@ pub struct WalkMemo {
 struct BodyMemo {
     g: Option<Geo>,
     pending: bool,
+    /// the body as it was queued for decoding when it was made (a pending body with a box), for a walk that queues again
+    queued: Option<Queued>,
 }
 
 /// A body's Parasolid answer as the TypeScript's xtFaces gives it: not decoded (undefined), refused (null), or its faces.
@@ -385,6 +387,7 @@ pub struct XtRef {
 }
 
 /// A body the TypeScript must queue for decoding (queueXt): its record, the bytes of its Parasolid section, its box, area.
+#[derive(Clone)]
 pub struct Queued {
     index: usize,
     start: usize,
@@ -445,6 +448,9 @@ pub struct Walk<'w, 'a, 'l> {
     xt: Option<HashMap<solids::Ptr, XtRef>>,
     /// the bodies to queue for decoding, in the order the walk met them
     queued: Vec<Queued>,
+    /// model_reads.rs's walks: a body the memo holds as waiting for its Parasolid faces is queued again (its BodyMemo's
+    /// entry), so the caller learns of every such body under the object and can give its answer if it has one
+    requeue: bool,
     /// each record's index by its pointer, made the first time a body without an answer needs its index (record_index)
     ptr_index: Option<crate::fast_map::FxHashMap<solids::Ptr, usize>>,
     /// the record whose mapping box is being measured (mappingBox), when there is one
@@ -590,6 +596,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             memo: WalkMemo::default(),
             xt: None,
             queued: Vec::new(),
+            requeue: false,
             ptr_index: None,
             box_rec: None,
             max,
@@ -675,14 +682,23 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
         if let Some(e) = self.memo.bodies.get(&key) {
             let arrived = e.pending && matches!(self.answer_of(key), Some(XtAns::Faces(_)));
             if !arrived {
+                // model_reads.rs's walks queue a waiting body each time they meet it (the caller answers or queues it), as
+                // the walk did when it made it; one refused since (null) stays as it is, with nothing to queue
+                if self.requeue && e.pending && !matches!(self.answer_of(key), Some(XtAns::Null)) {
+                    if let Some(q) = e.queued.clone() {
+                        self.queued.push(q);
+                    }
+                }
                 return Ok(e.g.clone());
             }
             self.memo.bodies.remove(&key);
             self.memo.solids.clear_subs();
             self.memo.repeats.clear();
         }
+        let before = self.queued.len();
         let (g, pending) = self.body_geometry_uncached(b, owner, key)?;
-        self.memo.bodies.insert(key, BodyMemo { g: g.clone(), pending });
+        let queued = if self.queued.len() > before { self.queued.last().cloned() } else { None };
+        self.memo.bodies.insert(key, BodyMemo { g: g.clone(), pending, queued });
         Ok(g)
     }
 
@@ -1754,6 +1770,40 @@ fn kept_bytes(mut objects: Vec<KeptObj>, placements: &[(usize, f64)], queued: &[
 
 fn mesh_list(v: Vec<Mesh>) -> Value {
     Value::Arr(v.into_iter().map(Mesh::into_value).collect())
+}
+
+/// objectTriangles(doc, r) of each record in `recs` on the held drawing `id` (op 964's walk, its own fresh context per
+/// record), handed to `f` record by record: the runs' triangles (9 numbers each), without their owners. Used by
+/// model_reads.rs (heightsOf, symbolPlan). `answers` are the caller's Parasolid answers for bodies it knows of (op 940's
+/// input), and what it gives back is every body the walks met without one (queued_value's), for the caller to answer
+/// or queue. The held drawing's walk memo is shared with op 940's: its caches are pure, keyed by the records' bytes.
+pub(crate) fn object_runs_of(id: f64, recs: &dyn Fn(&Doc) -> Vec<usize>, answers: &Value, max: f64, steps: f64, f: &mut dyn FnMut(Vec<f64>)) -> R<Vec<Value>> {
+    let answers = match answers {
+        Value::Undefined | Value::Null => Some(Vec::new()),
+        v => xt_answers(v)?,
+    };
+    let mut memo = crate::held_doc::take_memo(id)?;
+    memo.solids.for_settings(steps, max);
+    let done = with_doc(id, |doc| {
+        let mut w = Walk::new(doc, forest_in(doc), Resources::default(), Vec::new(), None, max, steps);
+        w.memo = std::mem::take(&mut memo);
+        w.xt = xt_map(&doc.tree.data, &answers)?;
+        w.requeue = true;
+        let mut walked = || -> R<()> {
+            for r in recs(doc) {
+                for (_, t) in w.object_triangles(r)? {
+                    f(t);
+                }
+            }
+            Ok(())
+        };
+        let out = walked();
+        memo = std::mem::take(&mut w.memo);
+        out?;
+        Ok(std::mem::take(&mut w.queued).into_iter().map(queued_value).collect())
+    });
+    crate::held_doc::put_memo(id, memo);
+    done
 }
 
 fn num_arg(input: &Value, i: usize, what: &str) -> R<f64> {

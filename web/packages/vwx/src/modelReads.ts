@@ -1,0 +1,39 @@
+// The Model's 3D reads of one object or one symbol definition, run whole in the module on its held copy of the drawing
+// (model_reads.rs's ops 1180 and 1181): heightsOf and symbolPlan in model.ts, which call here and keep their TypeScript for
+// a drawing the module does not hold in step, or a body whose Parasolid faces are not decoded yet (the TypeScript queues it).
+// vwxModelReadsWasm.check.ts compares both with the TypeScript on every public sample and on made-up drawings.
+
+import type { Pt, Shape } from "./types.ts";
+
+/** model_reads.rs: heightsOf(id) of a record, [min, max] or null. */
+export const HEIGHTS_OP = 1180;
+/** model_reads.rs: symbolPlan(index) of a definition's record, {tris} or {hull} or null. */
+export const SYMBOL_PLAN_OP = 1181;
+
+/** heightsOf's answer from op 1180's. */
+export function heightsOfAnswer(a: unknown): { min: number; max: number } | null {
+  if (a === null) return null;
+  const n = a as ArrayLike<number>;
+  return { min: n[0]!, max: n[1]! };
+}
+
+/** symbolPlan's shapes from op 1181's answer: the faces as closed triangles, or the one convex outline. */
+export function planOfAnswer(a: unknown): Shape[] {
+  if (a === null) return [];
+  const { tris, hull } = a as { tris?: Float64Array; hull?: Float64Array };
+  if (tris) {
+    const out: Shape[] = [];
+    for (let i = 0; i + 5 < tris.length; i += 6) {
+      const p: Pt = { x: tris[i]!, y: tris[i + 1]! };
+      const q: Pt = { x: tris[i + 2]!, y: tris[i + 3]! };
+      const r: Pt = { x: tris[i + 4]!, y: tris[i + 5]! };
+      out.push({ kind: "polygon", points: [p, q, r], closed: true, bbox: { x0: Math.min(p.x, q.x, r.x), y0: Math.min(p.y, q.y, r.y), x1: Math.max(p.x, q.x, r.x), y1: Math.max(p.y, q.y, r.y) } });
+    }
+    return out;
+  }
+  const h = hull!;
+  const points: Pt[] = [];
+  for (let i = 0; i + 1 < h.length; i += 2) points.push({ x: h[i]!, y: h[i + 1]! });
+  const bbox = points.reduce((b, p) => ({ x0: Math.min(b.x0, p.x), y0: Math.min(b.y0, p.y), x1: Math.max(b.x1, p.x), y1: Math.max(b.y1, p.y) }), { x0: Infinity, y0: Infinity, x1: -Infinity, y1: -Infinity });
+  return [{ kind: "polygon", points, closed: true, bbox }];
+}
