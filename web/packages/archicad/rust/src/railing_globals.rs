@@ -10,9 +10,10 @@
 //! indexes nothing, as the TypeScript's undefined does.
 
 use crate::bodies::V3;
-use crate::component_globals::{material_of, out_value, placed_of_value, pos_of, table, Out, Placed, Pos3};
+use crate::component_globals::{material_of, out_value, pos_of, table, Out, Placed, Pos3};
 use rodeo_format::{js, Value};
 use std::collections::HashMap;
+use std::rc::Rc;
 use std::f64::consts::PI;
 
 /// The height of a railing part with no height of its own or its segment's (metres).
@@ -50,7 +51,7 @@ pub struct CwPanel {
 /// building materials (index, surface).
 pub struct Read {
     pub railings: Vec<Railing>,
-    pub objects: Vec<Placed>,
+    pub objects: Rc<[Placed]>,
     pub curtain_walls: Vec<Vec<CwPanel>>,
     pub materials: Vec<(f64, Option<f64>)>,
 }
@@ -122,8 +123,12 @@ fn point_of(v: &Value) -> Option<Pos3> {
 
 /// The read the probe sends: {railings, objects, curtainWalls: [[{guid, polygon}]], materials: [[index, surface]]}.
 pub fn read_of(read_v: &Value) -> Read {
+    read_with_objects(read_v, crate::component_globals::placed_list_of(read_v))
+}
+
+/// read_of with the objects given (component_globals::placed_list_of(read_v)), so a stage that reads both shares one list.
+pub fn read_with_objects(read_v: &Value, objects: Rc<[Placed]>) -> Read {
     let railings = railings_only(read_v);
-    let objects = read_v.get("objects").as_arr().unwrap_or(&[]).iter().map(placed_of_value).collect();
     let curtain_walls = read_v
         .get("curtainWalls")
         .as_arr()

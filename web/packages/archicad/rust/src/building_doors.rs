@@ -229,7 +229,7 @@ pub fn doors_windows(
                     length_row("Sill", fnum(o.get("sill"))),
                 ]),
             );
-            if let Some((k, v)) = gdl_set(&lname, table.params(o)) {
+            if let Some((k, v)) = gdl_set(&lname, &table.params(o)) {
                 props = props.set(k, v);
             }
             if let Value::Obj(c) = s.classified(o.get("guid"))? {
@@ -258,7 +258,7 @@ pub fn doors_windows(
                 .set("bodies", Value::Arr(box_bodies));
             if !bodies.is_empty() && truthy(table.lib_part(o)) {
                 let file = units_of(table.lib_part(o).get("fileName"));
-                let params: Vec<(Vec<u16>, Value)> = arr(table.params(o)).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
+                let params: Vec<(Vec<u16>, Value)> = arr(&table.params(o)).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
                 let placement = Obj::new()
                     .set("at", Value::Obj(Obj::new().set("x", frame.o[0]).set("y", frame.o[1]).set("z", frame.o[2]).0))
                     .set("turn", js::atan2(frame.x[1], frame.x[0]));
@@ -338,7 +338,7 @@ pub(crate) fn skylight_openings(setup: &mut Setup, skylights: &[Value], openings
                 length_row("Height", fnum(s.get("height"))),
             ]),
         );
-        if let Some((k, v)) = gdl_set(&lname, table.params(s)) {
+        if let Some((k, v)) = gdl_set(&lname, &table.params(s)) {
             props = props.set(k, v);
         }
         if let Value::Obj(c) = setup.classified(s.get("guid"))? {

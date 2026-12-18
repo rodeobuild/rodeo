@@ -3,12 +3,13 @@
 //! A Map of the TypeScript's lists (lists and references share one object in the TypeScript; here each element gets its
 //! own copy of the same values, which reads the same).
 
-use crate::gdl_params::{self, LAYOUT_21, LAYOUT_25};
+use crate::gdl_params::{self, Names, ParamList, LAYOUT_21, LAYOUT_25};
 use crate::libparts::*;
 use crate::objects::{byte, f64 as read_f64, parse_guid, u16, u32, Guid, Object, Objects, OBJECT_DATA};
 use crate::text_value;
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -31,7 +32,7 @@ pub struct Placed {
     pub floor: Option<Guid>,
     pub layer: i64,
     pub lib: Option<Rc<LibUse>>,
-    pub params: Rc<Vec<Value>>,
+    pub params: Rc<ParamList>,
     pub group: Option<Guid>,
     pub database: Option<Guid>,
 }
@@ -42,7 +43,7 @@ pub struct Placed {
 #[derive(Default)]
 pub struct PartTable {
     pub uses: Vec<Value>,
-    pub lists: Vec<Value>,
+    pub lists: Vec<ParamList>,
 }
 
 impl PartTable {
@@ -55,11 +56,19 @@ impl PartTable {
         }
     }
 
-    /// A record's parameter list: the table's list for its slot, or the field itself when it holds no slot.
-    pub fn params<'t>(&'t self, rec: &'t Value) -> &'t Value {
+    /// A record's parameter list as rows, when the record has its slot (None when it holds its own field).
+    pub fn param_list<'t>(&'t self, rec: &'t Value) -> Option<&'t ParamList> {
         match rec.get("params") {
-            Value::Num(i) => &self.lists[*i as usize],
-            v => v,
+            Value::Num(i) => Some(&self.lists[*i as usize]),
+            _ => None,
+        }
+    }
+
+    /// A record's parameter list: the table's list for its slot, or the field itself when it holds no slot.
+    pub fn params<'t>(&'t self, rec: &'t Value) -> Cow<'t, Value> {
+        match rec.get("params") {
+            Value::Num(i) => Cow::Owned(self.lists[*i as usize].to_value()),
+            v => Cow::Borrowed(v),
         }
     }
 }
@@ -73,7 +82,7 @@ pub fn materialized_record(mut rec: Value, table: &PartTable) -> Value {
             let slot = *i as usize;
             match rk.as_str() {
                 "libPart" => *rv = table.uses[slot].clone(),
-                "params" => *rv = table.lists[slot].clone(),
+                "params" => *rv = table.lists[slot].to_value(),
                 _ => {}
             }
         }
@@ -161,7 +170,7 @@ fn file_key(lower_name: &[u16]) -> Vec<u16> {
 }
 
 /// readGdlParams: a VBElem::User/Current/ProgramGDLParamList object's parameters, in their order.
-pub fn read_gdl_params(d: &[u8]) -> R<Vec<Value>> {
+pub fn read_gdl_params(d: &[u8], names: &mut Names) -> R<ParamList> {
     let len = d.len() as i64;
     let is21 = u16(d, OBJECT_DATA + 2) == 5;
     let b = OBJECT_DATA + if is21 { 11 } else { 18 };
@@ -171,17 +180,14 @@ pub fn read_gdl_params(d: &[u8]) -> R<Vec<Value>> {
     if b + u32(d, b - 4) as i64 > len {
         return Err("parameter list runs past the object".to_string());
     }
-    match gdl_params::read_gdl_params_at(d, b, if is21 { LAYOUT_21 } else { LAYOUT_25 })? {
-        Value::Arr(a) => Ok(a),
-        _ => Err("parameter list".to_string()),
-    }
+    gdl_params::read_param_list_at(d, b, if is21 { LAYOUT_21 } else { LAYOUT_25 }, names)
 }
 
 /// numberParam: the value of the first parameter with that name (ASCII letters of any case) when it is a finite number.
-fn number_param(list: &[Value], name: &str) -> Option<f64> {
-    let p = list.iter().find(|p| p.get("name").as_str().is_some_and(|s| s.eq_ignore_ascii_case(name)))?;
-    match p.get("value") {
-        Value::Num(x) if x.is_finite() => Some(*x),
+fn number_param(list: &ParamList, name: &str) -> Option<f64> {
+    let i = (0..list.len()).find(|&i| list.name(i).eq_ignore_ascii_case(name))?;
+    match list.num(i) {
+        Some(x) if x.is_finite() => Some(x),
         _ => None,
     }
 }
@@ -212,7 +218,7 @@ struct Reader<'r, 'a> {
     objects: &'r Objects<'a>,
     problems: Vec<(&'static str, u64)>,
     /// the parameter lists by GUID (null when unreadable), read once each
-    lists: HashMap<Guid, Option<Rc<Vec<Value>>>>,
+    lists: HashMap<Guid, Option<Rc<ParamList>>>,
     /// the parameter list objects by class, in the order current, user, program
     param_objs: [(&'static str, HashMap<Guid, &'r Object<'a>>); 3],
     uses: HashMap<Guid, Option<Rc<LibUse>>>,
@@ -224,7 +230,9 @@ struct Reader<'r, 'a> {
     /// the slots the placed records point at, and the shared values behind them (kept alive by the map's Rc)
     table: PartTable,
     use_slots: HashMap<*const LibUse, (usize, Rc<LibUse>)>,
-    list_slots: HashMap<*const Vec<Value>, (usize, Rc<Vec<Value>>)>,
+    list_slots: HashMap<*const ParamList, (usize, Rc<ParamList>)>,
+    /// the parameter names of the lists read (shared by their rows)
+    names: Names,
 }
 
 fn by_guid<'r, 'a>(objects: &'r Objects<'a>, cls: &str) -> HashMap<Guid, &'r Object<'a>> {
@@ -253,7 +261,8 @@ impl<'r, 'a> Reader<'r, 'a> {
             cat: Vec::new(),
             cat_index: HashMap::new(),
             story_by_referee: None,
-            table: PartTable { uses: Vec::new(), lists: vec![Value::Arr(Vec::new())] },
+            table: PartTable { uses: Vec::new(), lists: vec![ParamList::default()] },
+            names: Names::new(),
             use_slots: HashMap::new(),
             list_slots: HashMap::new(),
         }
@@ -273,7 +282,7 @@ impl<'r, 'a> Reader<'r, 'a> {
     }
 
     /// The slot of a parameter list, stored on first use (an empty list is always slot 0).
-    fn list_slot(&mut self, l: &Rc<Vec<Value>>) -> usize {
+    fn list_slot(&mut self, l: &Rc<ParamList>) -> usize {
         if l.is_empty() {
             return 0;
         }
@@ -283,7 +292,7 @@ impl<'r, 'a> Reader<'r, 'a> {
         }
         // a placeholder: into_table moves the list out of its Rc (the reader's cache and this slot held two copies until then)
         let i = self.table.lists.len();
-        self.table.lists.push(Value::Undefined);
+        self.table.lists.push(ParamList::default());
         self.list_slots.insert(key, (i, l.clone()));
         i
     }
@@ -297,11 +306,12 @@ impl<'r, 'a> Reader<'r, 'a> {
         // each copy is made exact-sized (a clone trims the parse's spare capacity) and the original freed at once, so the peak
         // is the one copy of the lists, not two
         for (_, (i, rc)) in std::mem::take(&mut self.list_slots) {
-            table.lists[i] = Value::Arr(match Rc::try_unwrap(rc) {
-                Ok(v) => v.clone(),
+            table.lists[i] = match Rc::try_unwrap(rc) {
+                Ok(v) => v,
                 Err(rc) => (*rc).clone(),
-            });
+            };
         }
+        self.names.clear();
         for (_, (i, u)) in std::mem::take(&mut self.use_slots) {
             table.uses[i] = match Rc::try_unwrap(u) {
                 Ok(lu) => lu.value.clone(),
@@ -331,14 +341,14 @@ impl<'r, 'a> Reader<'r, 'a> {
     }
 
     /// listOf: the parameters of the list `guid` (null when there is none or it doesn't read), each list read once.
-    fn list_of(&mut self, guid: Option<Guid>) -> Option<Rc<Vec<Value>>> {
+    fn list_of(&mut self, guid: Option<Guid>) -> Option<Rc<ParamList>> {
         let g = guid?;
         if let Some(v) = self.lists.get(&g) {
             return v.clone();
         }
         let found = self.param_objs.iter().find_map(|(cls, m)| m.get(&g).map(|o| (*cls, *o)));
         let got = match found {
-            Some((cls, o)) => match read_gdl_params(o.data) {
+            Some((cls, o)) => match read_gdl_params(o.data, &mut self.names) {
                 Ok(v) => Some(Rc::new(v)),
                 Err(_) => {
                     self.fail(class_name(cls));
@@ -425,8 +435,8 @@ impl<'r, 'a> Reader<'r, 'a> {
     }
 
     /// The parameters of an element: its own lists (Archicad 21) or its part's, the Current list first.
-    fn params_of(&mut self, fr: &Frame, lib: &Option<Rc<LibUse>>) -> Rc<Vec<Value>> {
-        let Some(u) = lib else { return Rc::new(Vec::new()) };
+    fn params_of(&mut self, fr: &Frame, lib: &Option<Rc<LibUse>>) -> Rc<ParamList> {
+        let Some(u) = lib else { return Rc::new(ParamList::default()) };
         let got = if fr.version == 21 {
             let cur = one(&fr.links, LINK21_CURRENT_PARAMS);
             let usr = one(&fr.links, LINK21_USER_PARAMS);
@@ -1009,7 +1019,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             // past the end the TypeScript throws its own TypeError: it reads the call
             Ok(Value::Str(guid_text(bytes, o).map_err(|_| rodeo_format::wasm::to_typescript("guidText past the end"))?))
         }
-        221 => Ok(Value::Arr(read_gdl_params(input.as_bytes().unwrap_or(&[]))?)),
+        221 => Ok(read_gdl_params(input.as_bytes().unwrap_or(&[]), &mut Names::new())?.to_value()),
         222 => {
             let r = reference_of(input.as_bytes().unwrap_or(&[]))?;
             Ok(Obj::new()

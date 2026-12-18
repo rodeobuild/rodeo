@@ -336,6 +336,11 @@ fn grow_zeros(out: &mut Vec<u8>, n: i64) -> Result<&mut [u8], String> {
     Ok(&mut out[start..])
 }
 
+/// The payload size allocation_into appends for the allocation at `at` (the layout's size), None when its layout isn't known.
+pub fn allocation_size(b: &[u8], at: i64) -> Option<usize> {
+    layout(b, at).map(|l| l.size.max(0) as usize)
+}
+
 /// allocation_payload(b, at, None) appended to `out`: the same bytes, written where the caller keeps them (no Vec of its own).
 /// None, with nothing appended, when the allocation's layout isn't known.
 pub fn allocation_into(b: &[u8], at: i64, out: &mut Vec<u8>) -> Result<Option<()>, String> {

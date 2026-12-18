@@ -214,7 +214,7 @@ pub fn opening_key(o: &Tree, t: f64, width: f64, height: f64, table: &PartTable)
     }
     let mut key = units_of(lib.get("fileName"));
     key.extend(units("|"));
-    key.extend(json_text(table.params(o)));
+    key.extend(json_text(&table.params(o)));
     key.extend(units(&format!("|{}|{}|{}|", js::num_to_string(round3(t)), js::num_to_string(round3(width)), js::num_to_string(round3(height)))));
     key.extend(text_of_value(o.get("mirrored")));
     key.extend(units("|"));
@@ -233,7 +233,7 @@ pub fn object_key(o: &Tree, table: &PartTable) -> Option<Units> {
     key.push(b'|' as u16);
     // the parameters' text is written straight into the key (json_text's, with its "undefined" for none)
     key.reserve(8192);
-    if !json_into(table.params(o), &mut key) {
+    if !json_into(&table.params(o), &mut key) {
         push_ascii(&mut key, "undefined");
     }
     Some(key)

@@ -16,8 +16,8 @@ pub const ITEM_CLASS: &str = "d1f9e19bd913ff45813e01c7846cd0c2";
 /// Link types.
 const LINK_ROOT: Guid = g("ef0c8ae8c800d145ae1380c6616ad0f8");
 const LINK_PARENT: Guid = g("4e24798dbb352f4181482b4a8839159a");
-const LINK_ELEMENT: Guid = g("2d0334958dda444cb42b6363688cafc6");
-const LINK_BUILDING_MATERIAL: Guid = g("1498a52f4d3d0040bf3f0f459dc3803a");
+pub(crate) const LINK_ELEMENT: Guid = g("2d0334958dda444cb42b6363688cafc6");
+pub(crate) const LINK_BUILDING_MATERIAL: Guid = g("1498a52f4d3d0040bf3f0f459dc3803a");
 
 pub struct Link {
     pub tag: u32,

@@ -201,7 +201,7 @@ fn bodies_of_list(setup: &Setup, bodies: &[Value], frame: &Frame) -> Vec<Value> 
 /// The placed element's gdlSet and classification, in that order (`...gdlSet(...), ...classified(...)`).
 fn properties_of(setup: &Setup, o: &Value, table: &PartTable) -> R<Obj> {
     let mut props = Obj::new();
-    if let Some((k, v)) = gdl_set(&lib_name(o, table), table.params(o)) {
+    if let Some((k, v)) = gdl_set(&lib_name(o, table), &table.params(o)) {
         props = props.set(k, v);
     }
     if let Value::Obj(c) = setup.classified(o.get("guid"))? {
@@ -240,8 +240,10 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
     let lp = src.lp;
     let railings = arr(src.structure.get("railings"));
     // the host read's stairs (host_read.rs's stair pick keeps the GUIDs) are what the stair functions read
-    let stairs_read = component_globals::read_of(src.read);
-    let rails_read = railing_globals::read_of(src.read);
+    // one conversion of the read's objects, shared by the stair read and the railing read
+    let read_objects = component_globals::placed_list_of(src.read);
+    let stairs_read = component_globals::read_with_objects(src.read, read_objects.clone());
+    let rails_read = railing_globals::read_with_objects(src.read, read_objects);
     let outline = Value::Obj(Obj::new().set("fillPattern", 0.0).0);
     let fill_kinds: Vec<(Value, Value)> = arr(src.attributes.get("fills")).iter().map(|f| (f.get("index").clone(), f.get("kind").clone())).collect();
     let stamped: HashSet<String> = arr(src.drafting.get("zones")).iter().filter_map(|z| z.get("stamp").as_str().filter(|s| !s.is_empty()).map(String::from)).collect();
@@ -473,7 +475,10 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             let pen = |p: f64| -> R<Value> { Ok(setup.pen_of(&Value::Num(p))) };
             if let Some(grid) = grid_marker(o, src.table, PLAN_SCALE, &pen)? {
                 // on every story's plan where it shows on all (AC_StoryVisibility "All"), as Archicad shows it
-                let all = arr(src.table.params(o)).iter().any(|q| q.get("name").as_str() == Some("AC_StoryVisibility_i") && q.get("value").as_f64() == Some(1.0));
+                let all = match src.table.param_list(o) {
+                    Some(l) => (0..l.len()).any(|i| l.name(i) == "AC_StoryVisibility_i" && l.num(i) == Some(1.0)),
+                    None => arr(&src.table.params(o)).iter().any(|q| q.get("name").as_str() == Some("AC_StoryVisibility_i") && q.get("value").as_f64() == Some(1.0)),
+                };
                 let stories: Vec<Value> = if all { (0..setup.storeys.len()).map(|k| Value::Num(k as f64)).collect() } else { vec![storey.clone()] };
                 for k in &stories {
                     for it in &grid {
@@ -527,7 +532,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
                 length_row("Height", height),
             ]),
         );
-        if let Some((k, val)) = gdl_set(&lib_name(o, src.table), src.table.params(o)) {
+        if let Some((k, val)) = gdl_set(&lib_name(o, src.table), &src.table.params(o)) {
             props = props.set(k, val);
         }
         if let Value::Obj(c) = setup.classified(o.get("guid"))? {
@@ -550,7 +555,7 @@ pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '
             .set("bodies", Value::Arr(box_bodies));
         if !bodies.is_empty() && truthy(src.table.lib_part(o)) {
             let file = units_of(src.table.lib_part(o).get("fileName"));
-            let params: Vec<(Vec<u16>, Value)> = arr(src.table.params(o)).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
+            let params: Vec<(Vec<u16>, Value)> = arr(&src.table.params(o)).iter().map(|p| (units_of(p.get("name")), p.get("value").clone())).collect();
             let placement = Obj::new().set("at", Value::Obj(Obj::new().set("x", frame.o[0]).set("y", frame.o[1]).set("z", frame.o[2]).0)).set("turn", js::atan2(frame.x[1], frame.x[0]));
             placed_part = placed_part.set("typeKey", Value::Str16(part_key(&file, &params))).set("placement", Value::Obj(placement.0));
         }

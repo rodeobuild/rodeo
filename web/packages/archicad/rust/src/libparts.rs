@@ -538,12 +538,14 @@ fn ends_with_gsm(u: &[u16]) -> bool {
 
 // ---- library part files ---------------------------------------------------------------------------------------
 
+#[derive(Clone)]
 pub struct GsmSection {
     pub name: String,
     pub offset: i64,
     pub length: i64,
 }
 
+#[derive(Clone)]
 pub struct GsmFile {
     pub version: u32,
     pub signature: String,
@@ -630,6 +632,44 @@ pub struct LibFile<'a> {
     pub bytes: &'a [u8],
     pub gsm: Option<GsmFile>,
     pub library: Option<Vec<u16>>,
+    /// the compact GSM bytes made when the file was streamed (stream_content); None when it is read from `bytes`
+    pub owned_gsm: Option<Vec<u8>>,
+}
+
+/// A packed-library file the gather did not keep as an object: its content was read as it was gathered (`stream_content`), so
+/// the gathered class is not held in memory. What read_library_files and packed_library take from its object, made at once.
+#[derive(Clone)]
+pub struct StreamedContent {
+    pub guid: Guid,
+    /// the number of kept (classed) content objects gathered before it: its place among them (read_library_files' order)
+    pub after: usize,
+    pub file_name: Vec<u16>,
+    pub mime: Vec<u16>,
+    pub gsm: Option<GsmFile>,
+    pub owned_gsm: Option<Vec<u8>>,
+    /// the file's bytes, kept for an image (the pictures are read from them); None otherwise
+    pub bytes: Option<Vec<u8>>,
+}
+
+/// The streamed form of a content object's payload `d`, or None when it must be kept as an object: when its links can be read by
+/// the readers that scan every object would see a different scan (see below), or when its file does not read (the problem is counted
+/// from the object then).
+pub fn stream_content(d: &[u8], guid: Guid, after: usize) -> Option<StreamedContent> {
+    // the two readers that scan every object take an object's links only when it has an element or building-material link (tag
+    // 0x11 to one item, classifications) or the storey of a referee (one(links, LINK_OBJECT_STORY), the library read): a file with
+    // either is kept, so those scans see it as they did
+    let classed = crate::classifications::links_of(d).iter().any(|l| {
+        l.tag == 0x11 && (l.typ == crate::classifications::LINK_ELEMENT || l.typ == crate::classifications::LINK_BUILDING_MATERIAL)
+    });
+    if classed || links_of(d).map_or(false, |l| one(&l, LINK_OBJECT_STORY).is_some()) {
+        return None;
+    }
+    let (file_name, mime, bytes) = read_content_bytes(d).ok()?;
+    let gsm = read_gsm(bytes);
+    let owned_gsm = gsm.as_ref().map(|g| compact_gsm(bytes, g));
+    let is_image = String::from_utf16(&mime).map_or(false, |m| m.starts_with("image/"));
+    let kept = if is_image { Some(bytes.to_vec()) } else { None };
+    Some(StreamedContent { guid, after, file_name, mime, gsm, owned_gsm, bytes: kept })
 }
 
 /// readContent: a DatabaseLibraryContainerLibPartContent object's file name, MIME type text and bytes.
@@ -876,14 +916,35 @@ pub fn read_library_files<'a>(objects: &Objects<'a>) -> (Vec<LibFile<'a>>, Vec<(
             library_of_content.insert(c, lib);
         }
     }
-    for o in objects.get(CONTENT_CLASS) {
+    // the kept content objects, and the streamed ones in the places they were gathered at (among the kept)
+    let streamed = objects.streamed();
+    let mut next = 0;
+    let push_streamed = |files: &mut Vec<LibFile<'a>>, f: &'a StreamedContent| {
+        files.push(LibFile {
+            guid: f.guid,
+            file_name: f.file_name.clone(),
+            mime: f.mime.clone(),
+            bytes: f.bytes.as_deref().unwrap_or(&[]),
+            gsm: f.gsm.clone(),
+            library: library_of_content.get(&f.guid).cloned(),
+            owned_gsm: f.owned_gsm.clone(),
+        })
+    };
+    for (i, o) in objects.get(CONTENT_CLASS).iter().enumerate() {
+        while next < streamed.len() && streamed[next].after <= i {
+            push_streamed(&mut files, &streamed[next]);
+            next += 1;
+        }
         match read_content_bytes(o.data) {
             Ok((file_name, mime, bytes)) => {
-                files.push(LibFile { guid: o.guid, file_name, mime, bytes, gsm: read_gsm(bytes), library: library_of_content.get(&o.guid).cloned() });
+                files.push(LibFile { guid: o.guid, file_name, mime, bytes, gsm: read_gsm(bytes), library: library_of_content.get(&o.guid).cloned(), owned_gsm: None });
 
             }
             Err(_) => add_problem(&mut problems, class_name(CLS_CONTENT)),
         }
+    }
+    for f in &streamed[next..] {
+        push_streamed(&mut files, f);
     }
     for o in objects.get(CLS_EMBEDDED) {
         match read_embedded(o.data) {
@@ -893,7 +954,7 @@ pub fn read_library_files<'a>(objects: &Objects<'a>) -> (Vec<LibFile<'a>>, Vec<(
                 }
                 let file_name = path.last().cloned().unwrap_or_default();
                 let mime = mime_of(&file_name, bytes).encode_utf16().collect();
-                files.push(LibFile { guid: o.guid, file_name, mime, bytes, gsm: None, library: None });
+                files.push(LibFile { guid: o.guid, file_name, mime, bytes, gsm: None, library: None, owned_gsm: None });
             }
             Ok((_, None)) => {}
             Err(_) => add_problem(&mut problems, class_name(CLS_EMBEDDED)),
@@ -973,12 +1034,21 @@ pub fn library_links(objects: &Objects) -> LibLinks {
 /// gathered class they were read from can be freed once this is made.
 pub fn packed_library(objects: &Objects) -> PackedLibrary {
     let (files, problems) = read_library_files(objects);
-    let owned = if objects.get(CONTENT_CLASS).is_empty() {
-        None
-    } else {
-        Some(files.iter().map(|f| OwnedLibFile { guid: f.guid, file_name: f.file_name.clone(), library: f.library.clone(), gsm: f.gsm.as_ref().map(|g| compact_gsm(f.bytes, g)) }).collect())
-    };
-    PackedLibrary { links: LibLinks { files: files.into_iter().map(|f| LinkFile { guid: f.guid, gsm: f.gsm }).collect(), problems }, owned }
+    let has_content = !objects.get(CONTENT_CLASS).is_empty() || !objects.streamed().is_empty();
+    let mut owned: Vec<OwnedLibFile> = Vec::new();
+    let mut links: Vec<LinkFile> = Vec::with_capacity(files.len());
+    for f in files {
+        let LibFile { guid, file_name, bytes, gsm, library, owned_gsm, .. } = f;
+        if has_content {
+            let owned_gsm = match owned_gsm {
+                Some(compact) => Some(compact),
+                None => gsm.as_ref().map(|g| compact_gsm(bytes, g)),
+            };
+            owned.push(OwnedLibFile { guid, file_name, library, gsm: owned_gsm });
+        }
+        links.push(LinkFile { guid, gsm });
+    }
+    PackedLibrary { links: LibLinks { files: links, problems }, owned: if has_content { Some(owned) } else { None } }
 }
 
 /// The owned library alone (see packed_library).
