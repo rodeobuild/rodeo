@@ -589,10 +589,17 @@ when its fix lands.
 - First calls just over their route checks (two runs each, run alone): dgnV8MeshRoute side 48, 4.22 against 4.16 ms;
   dwfPathRoute 600 commands, 2.68 against 2.62. A warm-up over the cold paths, or less setup a call, fixes both; the
   checks stay as they are.
+- raster (the editor's image maths, @rodeo.build/raster, 2048² in Node): desaturate 53 against 97 ms (slower); lutRgb
+  8.6 both. sampleRaster stays one point a call in TypeScript, so transform, imageMath and contentMove (which sample
+  every pixel through it) are still TypeScript: port them as whole-image operations. Most of adjust/colour and
+  adjust/tone (equalize, levels, hue/saturation, channel mixer and the rest) and the callback-driven selection tools
+  (grow, similar, colour range, brushes) are not ported yet.
 - Not a speed point but a known gap: vwx plainFacesOk (op 1281) reads a sparse array's holes as numbers, so it answers
   true where the TypeScript answers false. The editor passes dense faces; hand sparse arrays over if that ever changes.
 
-Faster already, for the record: dwg dwgCrc16 (op 100), 1 MB 26.5 against 2.8 ms; emf nonzeroRegion (op 4), 400
+Faster already, for the record: raster at 2048² gaussianBlur σ3 957 against 317 ms, feather 6 691 against 177,
+inpaint (200² hole) 567 against 226, convolve3x3 400 against 213, expand 4 290 against 204, resample to 1024 bicubic
+107 against 56; dwg r2007HeaderMeeting, 2,000 calls 216 against 71 ms; dwg dwgCrc16 (op 100), 1 MB 26.5 against 2.8 ms; emf nonzeroRegion (op 4), 400
 figures 15.4 against 13.7 ms; vox modelOf (op 2), 200,000 rectangles 12.0 against 4.2 ms; ifc ifcGuidWith (op 101),
 200,000 calls 291 against 94 ms; mcad catiaDescriptors (op 4), 200 calls on 20 KB 11.6 against 7.1 ms.
 
