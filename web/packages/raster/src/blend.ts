@@ -4,7 +4,9 @@
 // describes them. `key` is the four-letter code a PSD file stores (psd/), `canvas` the canvas 2D
 // composite operation that draws it on screen where the canvas has one. Pure: no DOM.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Raster } from "./types.ts";
+import { wasm } from "./wasm.ts";
 
 export type BlendMode =
   | "normal"
@@ -224,16 +226,47 @@ export function blendPixel(dst: Uint8ClampedArray, i: number, r: number, g: numb
 /**
  * Lays `src` over `dst` in `mode` at `opacity` (0–1), `src`'s top-left pixel at (dx, dy) in `dst`;
  * the parts of `src` off `dst` are left out. Merge Down, Flatten Image and a PSD's merged picture use it.
+ * `mask`, when given, has one byte per pixel of `src` and scales each pixel's coverage (255 keeps it).
+ * One call to the module (rust/src/blend.rs, op 601) unless the mode is dissolve, which draws at random, or the
+ * input isn't whole; compositeRasterTs is the TypeScript body.
  */
-export function compositeRaster(dst: Raster, src: Raster, mode: BlendMode = "normal", opacity = 1, dx = 0, dy = 0): void {
+export function compositeRaster(dst: Raster, src: Raster, mode: BlendMode = "normal", opacity = 1, dx = 0, dy = 0, mask?: Uint8ClampedArray): void {
+  if (compositeRouted(dst, src, mode, opacity, dx, dy, mask)) return;
+  compositeRasterTs(dst, src, mode, opacity, dx, dy, mask);
+}
+
+/** The mode indices the module knows (BLEND_MODES' order); dissolve is not among them. */
+const MODE_INDEX: ReadonlyMap<BlendMode, number> = new Map(BLEND_MODES.map((m, i) => [m.id, i]));
+
+/** compositeRaster in one call to the module: false when the TypeScript must run. */
+function compositeRouted(dst: Raster, src: Raster, mode: BlendMode, opacity: number, dx: number, dy: number, mask: Uint8ClampedArray | undefined): boolean {
+  const index = MODE_INDEX.get(mode);
+  if (mode === "dissolve" || index === undefined || !Number.isFinite(opacity) || !Number.isInteger(dx) || !Number.isInteger(dy)) return false;
+  if (dst.data.length !== dst.width * dst.height * 4 || src.data.length !== src.width * src.height * 4) return false;
+  if (mask && mask.length !== src.width * src.height) return false;
+  const out = wasm.call(601, [u8(dst.data), dst.width, dst.height, u8(src.data), src.width, src.height, index, opacity, dx, dy, mask ? u8(mask) : null]);
+  if (out === NO_WASM) return false;
+  dst.data.set(out as Uint8Array);
+  return true;
+}
+
+/** A clamped array's bytes as a Uint8Array, the module's input. */
+function u8(a: Uint8ClampedArray): Uint8Array {
+  return new Uint8Array(a.buffer, a.byteOffset, a.length);
+}
+
+/** compositeRaster's loop in TypeScript: blendPixel for each pixel of `src` that lands on `dst`. */
+export function compositeRasterTs(dst: Raster, src: Raster, mode: BlendMode = "normal", opacity = 1, dx = 0, dy = 0, mask?: Uint8ClampedArray): void {
   const x0 = Math.max(0, dx);
   const y0 = Math.max(0, dy);
   const x1 = Math.min(dst.width, dx + src.width);
   const y1 = Math.min(dst.height, dy + src.height);
   for (let y = y0; y < y1; y++) {
     for (let x = x0; x < x1; x++) {
-      const si = ((y - dy) * src.width + (x - dx)) * 4;
-      const a = (src.data[si + 3] / 255) * opacity;
+      const p = (y - dy) * src.width + (x - dx);
+      const si = p * 4;
+      let a = (src.data[si + 3] / 255) * opacity;
+      if (mask) a = a * (mask[p] / 255);
       if (a > 0) blendPixel(dst.data, (y * dst.width + x) * 4, src.data[si], src.data[si + 1], src.data[si + 2], a, mode);
     }
   }

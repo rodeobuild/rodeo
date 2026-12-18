@@ -2,8 +2,9 @@
 //! the TypeScript's values exactly. Built to WebAssembly as ../raster.wasm.
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
-//! Module 0 is filters/convolve (the blurs and convolutions), module 1 select/ops (the selection maths), module 2 resample (Image Size's resampling), module 3 inpaint (the fill and the heal blend), module 4 tone (the lookup tables and the grey and threshold maps).
+//! Module 0 is filters/convolve (the blurs and convolutions), module 1 select/ops (the selection maths), module 2 resample (Image Size's resampling), module 3 inpaint (the fill and the heal blend), module 4 tone (the lookup tables and the grey and threshold maps), module 5 transform (Transform's and Turn's sampling), module 6 blend (compositeRaster).
 
+pub mod blend;
 pub mod colour;
 pub mod convolve;
 pub mod inpaint;
@@ -25,6 +26,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 if own <= 4 => tone::call(own, input),
         4 => colour::call(own, input),
         5 => transform::call(own, input),
+        6 => blend::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }
