@@ -29,6 +29,27 @@ const LINE_TYPE: &str = "6ee7b99d473f6a4182d9f63a9de807e7";
 const ROOM_CAT: &str = "313297c1cebd0d418ab87d628b449087";
 const GEO_LOCATION: &str = "9ab53efdf761924b9e49177ebc1e407f";
 
+/// The classes `read_attributes` reads, and no other reader in the crate does (grep the GUIDs): the whole-file chain frees their
+/// payload once the attributes, classifications and properties are read (building_walls.rs).
+pub const ATTRIBUTE_CLASSES: [&str; 16] = [
+    FLOOR,
+    FLOOR_GEOMETRY,
+    FLOOR_STRUCTURE,
+    ATTRIBUTE_SET,
+    ATTRIBUTE_CONTAINER,
+    LAYER,
+    LAYER_COMB,
+    PEN_TABLE,
+    MATERIAL,
+    BUILDING_MATERIAL,
+    COMP_WALL,
+    PROFILE,
+    FILL,
+    LINE_TYPE,
+    ROOM_CAT,
+    GEO_LOCATION,
+];
+
 /// The reference type an attribute set's last reference has when its database is the project's own.
 const MAIN_DATABASE: Guid = g("6d7ea5fb8bd4e949a2947bf50b5017c8");
 

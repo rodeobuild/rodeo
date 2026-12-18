@@ -851,6 +851,13 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
         None => read_classifications_value(&objects)?,
     };
     let properties = read_properties_value(&objects)?;
+    // the attribute classes have no reader after the attributes, classifications (which scan every object's links) and properties
+    // are read: their payload is released now, and the objects are gathered again for the stages after
+    drop(objects);
+    for cls in crate::attributes::ATTRIBUTE_CLASSES {
+        gathered.free_class(&crate::objects::parse_guid(cls));
+    }
+    let objects = Objects::from_gathered(&gathered);
     if stop == 3 {
         return Ok(Value::Num(nodes(&classifications) + nodes(&properties)));
     }
@@ -906,8 +913,25 @@ fn walls_from_gathered(input: &Value, mut gathered: Gathered, stop: u32, draftin
     drop(objects);
     gathered.free_class(&crate::objects::parse_guid(crate::libparts::CLS_EMBEDDED));
     // the three parameter-list classes are read by the library read alone (libparts_read's Reader), so their payload is released
-    // here too: no later stage reads them (grep CLS_USER_PARAMS etc.), and their Values live on in the PartTable
-    for cls in [crate::libparts::CLS_USER_PARAMS, crate::libparts::CLS_CURRENT_PARAMS, crate::libparts::CLS_PROGRAM_PARAMS] {
+    // here too: no later stage reads them (grep CLS_USER_PARAMS etc.), and their Values live on in the PartTable. The other
+    // library classes go with them: the library read's doors, windows, skylights, symbols, lamps and references (libparts_read), and
+    // the headers, folders and symbol headers that packed_library read before it (no stage after reads any of these classes).
+    for cls in [
+        crate::libparts::CLS_USER_PARAMS,
+        crate::libparts::CLS_CURRENT_PARAMS,
+        crate::libparts::CLS_PROGRAM_PARAMS,
+        crate::libparts::CLS_SYMB,
+        crate::libparts::CLS_LIGHT,
+        crate::libparts::CLS_DOOR,
+        crate::libparts::CLS_WINDOW,
+        crate::libparts::CLS_SKYLIGHT,
+        crate::libparts::CLS_REFERENCE,
+        crate::libparts::CLS_REFERENCE21,
+        crate::libparts::CLS_PERSISTENT,
+        crate::libparts::CLS_FOLDER,
+        crate::libparts::CLS_HEADER,
+        crate::libparts::CLS_SYMBOL_HEADER,
+    ] {
         gathered.free_class(&crate::objects::parse_guid(cls));
     }
     // the freed classes' chunks are given back: the kept classes' bytes are copied into one exact-sized buffer
