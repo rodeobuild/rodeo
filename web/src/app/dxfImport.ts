@@ -38,6 +38,7 @@ import { fileIn } from "./ext.ts";
 import { withWasm } from "./formatWasm.ts";
 import { formatWarmed, noteFormatOpened, warmFormat } from "./formatWarm.ts";
 import { pictureOf, type Picture } from "./images.ts";
+import { WASM_MIN_ENTITY_BYTES } from "@rodeo.build/dxf";
 import { setLayerProps } from "./raster/layerProps.ts";
 import { needsCanvas, pictureCanvas, pictureFit, pictureOpacity, pictureShow, type PictureFit } from "@rodeo.build/vwx/pictureFit";
 import { pickDgn, pickDwf, pickHpgl, pickSvg, pickDrawingFiles, pickDwg, pickDxf, readDxfText, type PickedDxf, type PickedFile } from "./fileio.ts";
@@ -352,16 +353,19 @@ interface DxfReader {
 }
 
 /**
- * What reads a DXF file's text pieces: dxf.wasm on the text joined into one string, for a file big enough to be worth
- * fetching the module (SLOW_BYTES), or any size once the module is warmed (formatWarm.ts: a picker or a drag warmed it, and
- * its gate then reads from 4 KB of ENTITIES), that is not binary (a binary file's pieces are its bytes as Windows-1252) and
+ * What reads a DXF file's text pieces: dxf.wasm on the text joined into one string, for a file that could have a cold
+ * module's gate (WASM_MIN_ENTITY_BYTES, 88 KB of ENTITIES: a smaller file is no bigger than that, so it is read in TypeScript
+ * without fetching the module), or any size once the module is warmed (formatWarm.ts: a picker or a drag warmed it, and
+ * its gate then reads from 0 bytes of ENTITIES), that is not binary (a binary file's pieces are its bytes as Windows-1252) and
  * fits one string; read.ts's parseDxf on the pieces otherwise. The same drawing either way. Its xref DXF files are read the
  * same way: in the module (xrefSourceFor, read once there for the read with them) beside a drawing it reads, else read.ts's
  * dxfSource.
  */
 async function dxfReaderFor(bytes: number, text: string[]): Promise<DxfReader> {
   const chars = text.reduce((n, piece) => n + piece.length, 0);
-  if ((bytes < SLOW_BYTES && !formatWarmed("dxf")) || chars > MAX_JOINED || isBinaryText(text)) {
+  // not warmed: the module is fetched only for a file as big as the cold gate's smallest ENTITIES section could be (the
+  // module's parseDxf then applies the gate itself, on the ENTITIES size), so a smaller cold read stays in TypeScript
+  if ((!formatWarmed("dxf") && bytes < WASM_MIN_ENTITY_BYTES) || chars > MAX_JOINED || isBinaryText(text)) {
     return { read: (xrefs, images) => parseDxf(text, xrefs, images), source: (t) => dxfSource(t) };
   }
   const dxf = await withWasm(import("@rodeo.build/dxf"), "dxf");
