@@ -47,7 +47,7 @@ export function pointInPolygonTs(p: Pt, pts: readonly Pt[]): boolean {
   return inside;
 }
 
-export function bboxOfPoints(pts: readonly Pt[]): BBox | null {
+export function bboxOfPointsTs(pts: readonly Pt[]): BBox | null {
   if (pts.length === 0) return null;
   let x0 = Infinity;
   let y0 = Infinity;
@@ -82,7 +82,7 @@ export function bboxInside(inner: BBox, outer: BBox): boolean {
 }
 
 /** Whether segment a–b touches `box` (Liang–Barsky clipping). */
-export function segmentTouchesBBox(a: Pt, b: Pt, box: BBox): boolean {
+export function segmentTouchesBBoxTs(a: Pt, b: Pt, box: BBox): boolean {
   let t0 = 0;
   let t1 = 1;
   const dx = b.x - a.x;
@@ -116,7 +116,7 @@ export function normalizeRect(a: Pt, b: Pt): BBox {
 }
 
 /** Points on an ellipse arc; angles in degrees, counter-clockwise from +x. */
-export function ellipsePoints(
+export function ellipsePointsTs(
   c: Pt,
   rx: number,
   ry: number,
@@ -395,7 +395,7 @@ function trimEnd(seg: LineSeg, corner: Pt, dir: Pt, reach: number): LineSeg {
  * part of each line the corner sits on. Null when the lines are parallel, the
  * radius is not positive, or a line would be trimmed to nothing.
  */
-export function filletLines(l1: LineSeg, click1: Pt, l2: LineSeg, click2: Pt, radius: number): Fillet | null {
+export function filletLinesTs(l1: LineSeg, click1: Pt, l2: LineSeg, click2: Pt, radius: number): Fillet | null {
   if (!(radius > 0) || linesParallel(l1.a, l1.b, l2.a, l2.b)) return null;
   const u1 = unitVector(l1.a, l1.b);
   const u2 = unitVector(l2.a, l2.b);
@@ -435,7 +435,7 @@ export function filletLines(l1: LineSeg, click1: Pt, l2: LineSeg, click2: Pt, ra
  * Move and Duplicate: the vector of each copy, 1× to n× the vector from the first point to the
  * second. The originals stay where they are.
  */
-export function duplicateOffsets(dx: number, dy: number, n: number): Pt[] {
+export function duplicateOffsetsTs(dx: number, dy: number, n: number): Pt[] {
   return Array.from({ length: n }, (_, i) => ({ x: dx * (i + 1), y: dy * (i + 1) }));
 }
 
@@ -443,7 +443,7 @@ export function duplicateOffsets(dx: number, dy: number, n: number): Pt[] {
  * Distribute: n copies spread evenly along the vector between the two points, the k-th at k/n of
  * it, so the last lands on the second point (exactly, not to rounding).
  */
-export function distributeOffsets(dx: number, dy: number, n: number): Pt[] {
+export function distributeOffsetsTs(dx: number, dy: number, n: number): Pt[] {
   return Array.from({ length: n }, (_, i) => {
     const t = i + 1 === n ? 1 : (i + 1) / n;
     return { x: dx * t, y: dy * t };
@@ -508,4 +508,69 @@ export function offsetPolyline(pts: readonly Pt[], closed: boolean, d: number): 
   const res: Pt[] = [];
   for (let i = 0; i < f.length; i += 2) res.push({ x: f[i]!, y: f[i + 1]! });
   return res;
+}
+
+// ---- routed through geom.wasm (geom.rs, ops 107 to 112): each keeps its TypeScript body as `<name>Ts`, which the module
+// matches to the bit. NO_WASM (no module in use, or the module hands the input over) runs the body.
+
+/** The x, y pairs of a flat list, as points. */
+function pairsOf(f: number[]): Pt[] {
+  const res: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) res.push({ x: f[i]!, y: f[i + 1]! });
+  return res;
+}
+
+/** The bounding box of points, or null for none (bboxOfPointsTs, in geom.wasm when in use). */
+export function bboxOfPoints(pts: readonly Pt[]): BBox | null {
+  const out = wasm.call(107, [flatPts(pts)]);
+  if (out === NO_WASM) return bboxOfPointsTs(pts);
+  if (out === null) return null;
+  const f = out as number[];
+  return { x0: f[0]!, y0: f[1]!, x1: f[2]!, y1: f[3]! };
+}
+
+/** Whether segment a–b touches `box` (segmentTouchesBBoxTs, in geom.wasm when in use). */
+export function segmentTouchesBBox(a: Pt, b: Pt, box: BBox): boolean {
+  const out = wasm.call(108, [[a.x, a.y], [b.x, b.y], [box.x0, box.y0, box.x1, box.y1]]);
+  return out !== NO_WASM ? (out as boolean) : segmentTouchesBBoxTs(a, b, box);
+}
+
+/** Points on an ellipse arc (ellipsePointsTs, in geom.wasm when in use). */
+export function ellipsePoints(c: Pt, rx: number, ry: number, startDeg: number, sweepDeg: number, steps: number): Pt[] {
+  const out = wasm.call(109, [[c.x, c.y], rx, ry, startDeg, sweepDeg, steps]);
+  return out !== NO_WASM ? pairsOf(out as number[]) : ellipsePointsTs(c, rx, ry, startDeg, sweepDeg, steps);
+}
+
+/** Move and Duplicate: the vector of each copy (duplicateOffsetsTs, in geom.wasm when in use). */
+export function duplicateOffsets(dx: number, dy: number, n: number): Pt[] {
+  const out = wasm.call(110, [dx, dy, n]);
+  return out !== NO_WASM ? pairsOf(out as number[]) : duplicateOffsetsTs(dx, dy, n);
+}
+
+/** Distribute: n copies spread evenly along the vector (distributeOffsetsTs, in geom.wasm when in use). */
+export function distributeOffsets(dx: number, dy: number, n: number): Pt[] {
+  const out = wasm.call(111, [dx, dy, n]);
+  return out !== NO_WASM ? pairsOf(out as number[]) : distributeOffsetsTs(dx, dy, n);
+}
+
+/** A fillet between two lines, or null (filletLinesTs, in geom.wasm when in use). */
+export function filletLines(l1: LineSeg, click1: Pt, l2: LineSeg, click2: Pt, radius: number): Fillet | null {
+  const out = wasm.call(112, [
+    [l1.a.x, l1.a.y, l1.b.x, l1.b.y],
+    [click1.x, click1.y],
+    [l2.a.x, l2.a.y, l2.b.x, l2.b.y],
+    [click2.x, click2.y],
+    radius,
+  ]);
+  if (out === NO_WASM) return filletLinesTs(l1, click1, l2, click2, radius);
+  if (out === null) return null;
+  const f = out as number[];
+  return {
+    centre: { x: f[0]!, y: f[1]! },
+    radius,
+    startAngle: f[3]!,
+    sweepAngle: f[4]!,
+    line1: { a: { x: f[5]!, y: f[6]! }, b: { x: f[7]!, y: f[8]! } },
+    line2: { a: { x: f[9]!, y: f[10]! }, b: { x: f[11]!, y: f[12]! } },
+  };
 }

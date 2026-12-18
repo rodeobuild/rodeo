@@ -22,6 +22,19 @@ import {
   pointInPolygonTs,
   signedArea,
   signedAreaTs,
+  bboxOfPoints,
+  bboxOfPointsTs,
+  segmentTouchesBBox,
+  segmentTouchesBBoxTs,
+  ellipsePoints,
+  ellipsePointsTs,
+  duplicateOffsets,
+  duplicateOffsetsTs,
+  distributeOffsets,
+  distributeOffsetsTs,
+  filletLines,
+  filletLinesTs,
+  type LineSeg,
 } from "./geom.ts";
 
 let failures = 0;
@@ -122,6 +135,109 @@ for (const { pts, closed } of shapes.slice(0, 40)) {
   const want = offsetPolylineTs(pts, closed, 0.5);
   compare("module offsetPolyline", wasm.strict(106, [flat(pts), closed, 0.5]), want === null ? null : want.flatMap((p) => [p.x, p.y]));
 }
+
+// ---- geom.ts's loops (ops 107 to 112): bboxOfPoints, segmentTouchesBBox, ellipsePoints, duplicateOffsets,
+// distributeOffsets and filletLines, on the seeded shapes above, with boxes, segments, ellipse steps and offset counts.
+// Strict calls only where the module can answer (a NaN count hands over to the TypeScript, so it is checked through
+// the wrapper alone).
+const flatOf = (pts: readonly Pt[]): number[] => pts.flatMap((p) => [p.x, p.y]);
+const boxArr = (b: { x0: number; y0: number; x1: number; y1: number } | null): number[] | null =>
+  b === null ? null : [b.x0, b.y0, b.x1, b.y1];
+for (const { pts } of shapes) {
+  compare(`module bboxOfPoints ${pts.length}`, wasm.strict(107, [flat(pts)]), boxArr(bboxOfPointsTs(pts)));
+  compare(`bboxOfPoints wrapper ${pts.length}`, bboxOfPoints(pts), bboxOfPointsTs(pts));
+}
+const segs: { a: Pt; b: Pt }[] = [];
+for (let i = 0; i < 240; i++) {
+  const { pts } = shapes[i % shapes.length]!;
+  const a = pts[0] ?? { x: 0, y: 0 };
+  const b = pts[pts.length - 1] ?? { x: 1, y: 1 };
+  segs.push({ a: { x: a.x + (rnd() - 0.5) * 4, y: a.y }, b: { x: b.x, y: b.y + (rnd() - 0.5) * 4 } });
+}
+for (const [si, { a, b }] of segs.entries()) {
+  const box = {
+    x0: Math.min(a.x, b.x) - rnd() * 6 + (si % 5 === 0 ? 3 : 0),
+    y0: Math.min(a.y, b.y) - rnd() * 6,
+    x1: Math.max(a.x, b.x) + rnd() * 6,
+    y1: Math.max(a.y, b.y) + rnd() * 6 - (si % 7 === 0 ? 9 : 0),
+  };
+  compare(`module segmentTouchesBBox ${si}`, wasm.strict(108, [[a.x, a.y], [b.x, b.y], [box.x0, box.y0, box.x1, box.y1]]), segmentTouchesBBoxTs(a, b, box));
+  compare(`segmentTouchesBBox wrapper ${si}`, segmentTouchesBBox(a, b, box), segmentTouchesBBoxTs(a, b, box));
+}
+const steps = [0, 1, 2, 3, 7, 16, 40, 2.5];
+const sweeps = [360, -360, 90, -270, 1e-3, 720, -45, 180, 0];
+for (let i = 0; i < 160; i++) {
+  const c = { x: (rnd() * 2 - 1) * 50, y: (rnd() * 2 - 1) * 50 };
+  const rx = 0.5 + rnd() * 20;
+  const ry = i % 3 === 0 ? rx : 0.5 + rnd() * 9;
+  const start = (rnd() * 2 - 1) * 720;
+  const sweep = sweeps[i % sweeps.length]!;
+  const n = steps[i % steps.length]!;
+  const want = ellipsePointsTs(c, rx, ry, start, sweep, n);
+  compare(`module ellipsePoints ${i}`, wasm.strict(109, [[c.x, c.y], rx, ry, start, sweep, n]), flatOf(want));
+  compare(`ellipsePoints wrapper ${i}`, ellipsePoints(c, rx, ry, start, sweep, n), want);
+}
+for (const [i, n] of [0, 1, 2, 3, 5, 12, 2.5, -1, 0.5].entries()) {
+  for (const [dx, dy] of [[1.5, -2], [0, 0], [1e9, 3e-9], [-0, 7]]) {
+    compare(`module duplicateOffsets ${i}`, wasm.strict(110, [dx, dy, n]), flatOf(duplicateOffsetsTs(dx, dy, n)));
+    compare(`module distributeOffsets ${i}`, wasm.strict(111, [dx, dy, n]), flatOf(distributeOffsetsTs(dx, dy, n)));
+    compare(`duplicateOffsets wrapper ${i}`, duplicateOffsets(dx, dy, n), duplicateOffsetsTs(dx, dy, n));
+    compare(`distributeOffsets wrapper ${i}`, distributeOffsets(dx, dy, n), distributeOffsetsTs(dx, dy, n));
+  }
+}
+// a count that is not finite hands over to the TypeScript: the wrapper gives the TypeScript's answer
+compare("duplicateOffsets NaN count", duplicateOffsets(1, 1, NaN), duplicateOffsetsTs(1, 1, NaN));
+// an infinite count throws in the TypeScript (Array.from); the wrapper throws the same error
+{
+  let want = "";
+  let got = "";
+  try {
+    distributeOffsetsTs(1, 1, Infinity);
+  } catch (e) {
+    want = (e as Error).name;
+  }
+  try {
+    distributeOffsets(1, 1, Infinity);
+  } catch (e) {
+    got = (e as Error).name;
+  }
+  compare("distributeOffsets infinite count throws", got, want);
+  check(want === "RangeError", "the TypeScript throws a RangeError for an infinite count");
+}
+
+// lines for fillets: crossings, parallels, touching ends, shared corners and zero-length lines
+const lines: LineSeg[] = [];
+for (let i = 0; i < 90; i++) {
+  const a = { x: Math.round((rnd() * 2 - 1) * 8) / 2, y: Math.round((rnd() * 2 - 1) * 8) / 2 };
+  const b = i % 9 === 0 ? { ...a } : i % 5 === 0 && lines.length ? { ...lines[lines.length - 1]!.b } : { x: (rnd() * 2 - 1) * 10, y: (rnd() * 2 - 1) * 10 };
+  const huge = i % 4 === 3;
+  lines.push({ a: huge ? { x: a.x * 1e9, y: a.y * 1e9 } : a, b });
+}
+const fRadii = [0.5, 3, 0, -1, 1e9, 1e-9, 2.25];
+for (let i = 0; i < 2000; i++) {
+  const l1 = lines[Math.floor(rnd() * lines.length)]!;
+  const l2 = lines[Math.floor(rnd() * lines.length)]!;
+  const click1 = { x: (rnd() * 2 - 1) * 10, y: (rnd() * 2 - 1) * 10 };
+  const click2 = { x: (rnd() * 2 - 1) * 10, y: (rnd() * 2 - 1) * 10 };
+  const radius = i % 17 === 0 ? NaN : fRadii[i % fRadii.length]!;
+  const want = filletLinesTs(l1, click1, l2, click2, radius);
+  const raw = want === null ? null : [want.centre.x, want.centre.y, want.radius, want.startAngle, want.sweepAngle, want.line1.a.x, want.line1.a.y, want.line1.b.x, want.line1.b.y, want.line2.a.x, want.line2.a.y, want.line2.b.x, want.line2.b.y];
+  compare(`module filletLines ${i}`, wasm.strict(112, [[l1.a.x, l1.a.y, l1.b.x, l1.b.y], [click1.x, click1.y], [l2.a.x, l2.a.y, l2.b.x, l2.b.y], [click2.x, click2.y], radius]), raw);
+  compare(`filletLines wrapper ${i}`, filletLines(l1, click1, l2, click2, radius), want);
+}
+
+// timings for the loops, 10,000 points and 2,000 ellipse steps
+const bigTime = (f: () => unknown): number => {
+  const t0 = performance.now();
+  for (let i = 0; i < 200; i++) f();
+  return (performance.now() - t0) / 200;
+};
+const bigLoop: Pt[] = Array.from({ length: 10000 }, (_, i) => ({ x: Math.sin(i) * 100, y: Math.cos(i * 0.7) * 100 }));
+const bbTs = bigTime(() => bboxOfPointsTs(bigLoop));
+const bbW = bigTime(() => bboxOfPoints(bigLoop));
+const elTs = bigTime(() => ellipsePointsTs({ x: 0, y: 0 }, 5, 3, 0, 300, 2000));
+const elW = bigTime(() => ellipsePoints({ x: 0, y: 0 }, 5, 3, 0, 300, 2000));
+console.log(`timing, loops, mean of 200 warm runs (ms): bboxOfPoints 10,000 TS ${bbTs.toFixed(4)}, module ${bbW.toFixed(4)}; ellipsePoints 2,000 steps TS ${elTs.toFixed(4)}, module ${elW.toFixed(4)}`);
 
 // ---- timings: 10,000-point polylines, TypeScript against the module
 const big: Pt[] = [];
