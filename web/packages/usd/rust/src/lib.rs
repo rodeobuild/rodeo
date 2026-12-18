@@ -88,7 +88,38 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
                 .collect::<Result<_, String>>()?;
             Ok(Value::Bytes(write::usdz_package(&files)))
         }
+        // usdIdent(name) (write.ts) for ASCII names: NFKD is the identity there, so the runs of other characters, the
+        // underscores at the ends and the leading digit are taken as the TypeScript's regexes take them. Any other character
+        // (NFKD may change it) is handed to write.ts.
+        4 => match input.as_str() {
+            Some(name) if name.is_ascii() => Ok(Value::Str(usd_ident(name))),
+            _ => Err(rodeo_format::wasm::to_typescript("a name that is not ASCII")),
+        },
         _ => Err(format!("no operation {op}")),
+    }
+}
+
+/// usdIdent for an ASCII name: each run of characters other than letters, digits and `_` becomes one `_`, the `_` at both
+/// ends go, an empty name is `_`, and a name starting with a digit gets a `_` before it.
+fn usd_ident(name: &str) -> String {
+    let mut t = String::with_capacity(name.len());
+    let mut in_run = false;
+    for c in name.chars() {
+        if c.is_ascii_alphanumeric() || c == '_' {
+            t.push(c);
+            in_run = false;
+        } else if !in_run {
+            t.push('_');
+            in_run = true;
+        }
+    }
+    let t = t.trim_matches('_').to_string();
+    if t.is_empty() {
+        "_".to_string()
+    } else if t.as_bytes()[0].is_ascii_digit() {
+        format!("_{t}")
+    } else {
+        t
     }
 }
 

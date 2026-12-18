@@ -35,9 +35,10 @@ let calls = 0;
 let handedAway = 0;
 const call = wasm.call;
 wasm.call = (op: number, input: unknown) => {
-  calls++;
+  // usdIdent (op 4) hands over the names with characters NFKD changes, which is not a lone-surrogate drawing: counted apart
+  if (op !== 4) calls++;
   const r = call(op, input);
-  if (r === NO_WASM) handedAway++;
+  if (r === NO_WASM && op !== 4) handedAway++;
   return r;
 };
 
