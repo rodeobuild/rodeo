@@ -2,7 +2,7 @@
 // Threshold, Desaturate, Equalize, Gradient Map, and the Auto commands (Auto Tone, Auto Contrast,
 // Auto Color). Pure functions over straight RGBA rasters; alpha is never changed. Used by specs.ts.
 
-import { byte, clamp, histogramOf, identityLut, lumaOf, lutAll, lutRgb, makeLut, mapRgb, noiseAt, percentile, smoothstep, type Lut } from "./color.ts";
+import { byte, clamp, histogramOf, identityLut, lumaOf, lutAll, lutRgb, makeLut, mapRgb, noiseAt, percentile, pixelsOk, smoothstep, type Lut } from "./color.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "../wasm.ts";
 import type { Raster } from "../types.ts";
@@ -209,15 +209,6 @@ export function posterize(src: Raster, dst: Raster, levels: number): void {
 }
 
 /** Threshold: each pixel's luminosity becomes black below `level` and white from it (1…255). */
-/** Whether a pair of pictures is what the module takes: RGBA bytes of one whole size, the same length. */
-function pixelsOk(src: Raster, dst: Raster): boolean {
-  const { width: w, height: h } = src;
-  return (
-    src.data instanceof Uint8ClampedArray && dst.data instanceof Uint8ClampedArray &&
-    Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 && src.data.length === w * h * 4 && dst.data.length === src.data.length
-  );
-}
-
 export function threshold(src: Raster, dst: Raster, level: number): void {
   if (pixelsOk(src, dst)) {
     const out = wasm.call(402, [u8(src.data), u8(dst.data), src.width, src.height, level]);

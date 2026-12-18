@@ -222,6 +222,20 @@ function blurLines(src: Float32Array, dst: Float32Array, width: number, height: 
   }
 }
 
+/** Whether a pair of pictures is what the modules take: RGBA bytes of one whole size, the same length. */
+export function pixelsOk(src: Raster, dst: Raster): boolean {
+  const { width: w, height: h } = src;
+  return (
+    src.data instanceof Uint8ClampedArray && dst.data instanceof Uint8ClampedArray &&
+    Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 && src.data.length === w * h * 4 && dst.data.length === src.data.length
+  );
+}
+
+/** Whether every number is finite: the modules take finite parameters, and the TypeScript bodies run the rest. */
+export function allFinite(...v: number[]): boolean {
+  return v.every((x) => Number.isFinite(x));
+}
+
 /** A value noise in 0–1 for pixel `i`, the same each run, for the dithers. */
 export function noiseAt(i: number): number {
   let x = Math.imul(i ^ 0x9e3779b9, 0x85ebca6b);

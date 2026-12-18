@@ -4,7 +4,9 @@
 // ranges, Color Balance's tones, Channel Mixer's outputs, Selective Color's colours) arrive as `Groups`:
 // data[group][key] numbers plus the flags (checkboxes) of the dialog. Used by specs.ts.
 
-import { boxBlur, byte, chromaOf, clamp, hslToRgb, lumaOf, mapRgb, rangeWeights, RANGE_NAMES, rgbToHsl, smoothstep } from "./color.ts";
+import { allFinite, boxBlur, byte, chromaOf, clamp, hslToRgb, lumaOf, mapRgb, pixelsOk, rangeWeights, RANGE_NAMES, rgbToHsl, smoothstep, u8 } from "./color.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "../wasm.ts";
 import type { Raster } from "../types.ts";
 
 /** A grouped control's state: the group shown, its checkboxes, and every group's numbers by key. */
@@ -20,7 +22,7 @@ export function shiftUnit(v: number, a: number): number {
 }
 
 /** Vibrance (−100…100) boosts the colours that are least saturated more, and protects skin tones; Saturation (−100…100) scales every colour. */
-export function vibrance(src: Raster, dst: Raster, vib: number, sat: number): void {
+export function vibranceTs(src: Raster, dst: Raster, vib: number, sat: number): void {
   const amt = vib / 100;
   const sf = 1 + sat / 100;
   mapRgb(src, dst, (r, g, b, o) => {
@@ -42,7 +44,7 @@ export function vibrance(src: Raster, dst: Raster, vib: number, sat: number): vo
  * range's, which act only on the colours their range covers, with soft edges. With Colorize, every
  * colour becomes the colorize hue (0–360) and saturation (0–100), its lightness kept.
  */
-export function hueSaturation(src: Raster, dst: Raster, st: Groups): void {
+export function hueSaturationTs(src: Raster, dst: Raster, st: Groups): void {
   const w = [0, 0, 0, 0, 0, 0];
   if (st.flags.colorize) {
     const c = st.data.colorize;
@@ -84,7 +86,7 @@ export function hueSaturation(src: Raster, dst: Raster, st: Groups): void {
  * Yellow–Blue shift (−100…100, positive toward red, green and blue); with Preserve Luminosity the
  * pixel keeps its brightness.
  */
-export function colorBalance(src: Raster, dst: Raster, st: Groups): void {
+export function colorBalanceTs(src: Raster, dst: Raster, st: Groups): void {
   const tones = ["shadows", "midtones", "highlights"].map((t) => st.data[t]);
   const preserve = st.flags.preserve;
   mapRgb(src, dst, (r, g, b, o) => {
@@ -121,7 +123,7 @@ export function colorBalance(src: Raster, dst: Raster, st: Groups): void {
  * Black & White: each colour's brightness is set by how much of each colour range it lies in,
  * scaled by its saturation (a grey stays grey); Tint then colours the result with a hue and saturation.
  */
-export function blackAndWhite(src: Raster, dst: Raster, gains: readonly number[], tint: boolean, tintHue: number, tintSat: number): void {
+export function blackAndWhiteTs(src: Raster, dst: Raster, gains: readonly number[], tint: boolean, tintHue: number, tintSat: number): void {
   const w = [0, 0, 0, 0, 0, 0];
   mapRgb(src, dst, (r, g, b, o) => {
     const mx = Math.max(r, g, b);
@@ -147,7 +149,7 @@ export function blackAndWhite(src: Raster, dst: Raster, gains: readonly number[]
  * Photo Filter: the picture is tinted by `color` (0–255 each) at `density` (0–1), like a coloured
  * lens filter; with Preserve Luminosity its brightness is kept.
  */
-export function photoFilter(src: Raster, dst: Raster, color: readonly [number, number, number], density: number, preserve: boolean): void {
+export function photoFilterTs(src: Raster, dst: Raster, color: readonly [number, number, number], density: number, preserve: boolean): void {
   const f = [color[0] / 255, color[1] / 255, color[2] / 255];
   mapRgb(src, dst, (r, g, b, o) => {
     const v = [r, g, b];
@@ -176,7 +178,7 @@ export interface MixRow {
  * Channel Mixer: each output channel is a mix of the input channels plus a constant. With
  * Monochrome, one mix (the gray row) gives all three channels.
  */
-export function channelMixer(src: Raster, dst: Raster, rows: readonly MixRow[], mono: boolean): void {
+export function channelMixerTs(src: Raster, dst: Raster, rows: readonly MixRow[], mono: boolean): void {
   mapRgb(src, dst, (r, g, b, o) => {
     if (mono) {
       const row = rows[0];
@@ -200,7 +202,7 @@ export const SELECTIVE_RANGES = ["reds", "yellows", "greens", "cyans", "blues", 
  * Selective Color: each colour range's Cyan, Magenta, Yellow and Black (−100…100 %) change the
  * pixels in that range. Relative scales each ink by how much the pixel has; Absolute adds to it.
  */
-export function selectiveColor(src: Raster, dst: Raster, data: Record<string, Record<string, number>>, absolute: boolean): void {
+export function selectiveColorTs(src: Raster, dst: Raster, data: Record<string, Record<string, number>>, absolute: boolean): void {
   const w = [0, 0, 0, 0, 0, 0];
   const inks = ["c", "m", "y", "k"] as const;
   const groups = SELECTIVE_RANGES.map((n) => data[n]);
@@ -236,7 +238,7 @@ export function selectiveColor(src: Raster, dst: Raster, data: Record<string, Re
  * Replace Color: the pixels near `target` (0–255 each; fuzziness 0…200) take a hue, saturation and
  * lightness shift; pixels further away are left as they are, with a soft edge between.
  */
-export function replaceColor(src: Raster, dst: Raster, target: readonly [number, number, number], fuzziness: number, hue: number, sat: number, light: number): void {
+export function replaceColorTs(src: Raster, dst: Raster, target: readonly [number, number, number], fuzziness: number, hue: number, sat: number, light: number): void {
   const radius = (fuzziness / 200) * 0.5;
   mapRgb(src, dst, (r, g, b, o) => {
     const dr = r - target[0];
@@ -263,7 +265,7 @@ export function replaceColor(src: Raster, dst: Raster, target: readonly [number,
  * copy of the picture (`radius` pixels), so a dark tone in a bright area stays dark. Colour is kept
  * by scaling each pixel's channels together.
  */
-export function shadowsHighlights(src: Raster, dst: Raster, shadows: number, highlights: number, radius: number): void {
+export function shadowsHighlightsTs(src: Raster, dst: Raster, shadows: number, highlights: number, radius: number): void {
   const w = src.width;
   const h = src.height;
   const lum = new Float32Array(w * h);
@@ -292,4 +294,84 @@ export function shadowsHighlights(src: Raster, dst: Raster, shadows: number, hig
       d[i + 2] = byte(add);
     }
   }
+}
+
+// The routed exports. The picture goes to raster.wasm in one call (rust/src/colour.rs, module 4, ops 405 to 413); the
+// TypeScript bodies above (the *Ts functions) run when the module is not there, or when a parameter is not a finite number.
+
+/** Routes one picture through the module: the new bytes written into dst, or false when the TypeScript must run. */
+function routed(op: number, src: Raster, dst: Raster, p: number[]): boolean {
+  if (!pixelsOk(src, dst) || !allFinite(...p)) return false;
+  const out = wasm.call(op, [u8(src.data), u8(dst.data), src.width, src.height, Float64Array.from(p)]);
+  if (out === NO_WASM) return false;
+  dst.data.set(out as Uint8Array);
+  return true;
+}
+
+export function vibrance(src: Raster, dst: Raster, vib: number, sat: number): void {
+  if (routed(405, src, dst, [vib, sat])) return;
+  vibranceTs(src, dst, vib, sat);
+}
+
+export function hueSaturation(src: Raster, dst: Raster, st: Groups): void {
+  const c: Record<string, number> = st.data.colorize ?? {};
+  const m: Record<string, number> = st.data.master ?? {};
+  const p: number[] = [st.flags.colorize ? 1 : 0, c.hue, c.sat, c.light, m.hue, m.sat, m.light];
+  for (const n of RANGE_NAMES) {
+    const r: Record<string, number> = st.data[n] ?? {};
+    p.push(r.hue, r.sat, r.light);
+  }
+  if (routed(406, src, dst, p)) return;
+  hueSaturationTs(src, dst, st);
+}
+
+export function colorBalance(src: Raster, dst: Raster, st: Groups): void {
+  const p: number[] = [];
+  for (const t of ["shadows", "midtones", "highlights"]) {
+    const g: Record<string, number> = st.data[t] ?? {};
+    p.push(g.cr, g.mg, g.yb);
+  }
+  p.push(st.flags.preserve ? 1 : 0);
+  if (routed(407, src, dst, p)) return;
+  colorBalanceTs(src, dst, st);
+}
+
+export function blackAndWhite(src: Raster, dst: Raster, gains: readonly number[], tint: boolean, tintHue: number, tintSat: number): void {
+  if (gains.length === 6 && routed(408, src, dst, [...gains, tint ? 1 : 0, tintHue, tintSat])) return;
+  blackAndWhiteTs(src, dst, gains, tint, tintHue, tintSat);
+}
+
+export function photoFilter(src: Raster, dst: Raster, color: readonly [number, number, number], density: number, preserve: boolean): void {
+  if (routed(409, src, dst, [color[0], color[1], color[2], density, preserve ? 1 : 0])) return;
+  photoFilterTs(src, dst, color, density, preserve);
+}
+
+export function channelMixer(src: Raster, dst: Raster, rows: readonly MixRow[], mono: boolean): void {
+  if (rows.length >= 3) {
+    const p: number[] = [mono ? 1 : 0];
+    for (const row of rows.slice(0, 3)) p.push(row.r, row.g, row.b, row.k);
+    if (routed(410, src, dst, p)) return;
+  }
+  channelMixerTs(src, dst, rows, mono);
+}
+
+export function selectiveColor(src: Raster, dst: Raster, data: Record<string, Record<string, number>>, absolute: boolean): void {
+  const p: number[] = [];
+  for (const n of SELECTIVE_RANGES) {
+    const g: Record<string, number> = data[n] ?? {};
+    p.push(g.c, g.m, g.y, g.k);
+  }
+  p.push(absolute ? 1 : 0);
+  if (routed(411, src, dst, p)) return;
+  selectiveColorTs(src, dst, data, absolute);
+}
+
+export function replaceColor(src: Raster, dst: Raster, target: readonly [number, number, number], fuzziness: number, hue: number, sat: number, light: number): void {
+  if (routed(412, src, dst, [target[0], target[1], target[2], fuzziness, hue, sat, light])) return;
+  replaceColorTs(src, dst, target, fuzziness, hue, sat, light);
+}
+
+export function shadowsHighlights(src: Raster, dst: Raster, shadows: number, highlights: number, radius: number): void {
+  if (routed(413, src, dst, [shadows, highlights, radius])) return;
+  shadowsHighlightsTs(src, dst, shadows, highlights, radius);
 }
