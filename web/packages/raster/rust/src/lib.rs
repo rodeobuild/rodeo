@@ -2,21 +2,23 @@
 //! the TypeScript's values exactly. Built to WebAssembly as ../raster.wasm.
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
-//! Module 0 is filters/convolve (the blurs and convolutions), module 1 select/ops (the selection maths), module 2 resample (Image Size's resampling).
+//! Module 0 is filters/convolve (the blurs and convolutions), module 1 select/ops (the selection maths), module 2 resample (Image Size's resampling), module 3 inpaint (the fill and the heal blend).
 
 pub mod convolve;
+pub mod inpaint;
 pub mod resample;
 pub mod select;
 
 use rodeo_format::Value;
 
-/// The module's operations: op / 100 is the module (convolve 0, select 1, resample 2), op % 100 its operation.
+/// The module's operations: op / 100 is the module (convolve 0, select 1, resample 2, inpaint 3), op % 100 its operation.
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     let own = op % 100;
     match op / 100 {
         0 => convolve::call(own, input),
         1 => select::call(own, input),
         2 => resample::call(own, input),
+        3 => inpaint::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }

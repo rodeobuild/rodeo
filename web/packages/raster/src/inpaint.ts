@@ -3,6 +3,8 @@
 // to the edge; healBlend lays a copied patch's detail over the colour round it (Healing Brush,
 // Patch). Pure: no DOM. Both work on a picture's straight RGBA pixels (types.ts).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { cloneRaster, type Mask, type Raster } from "./types.ts";
 
 /** Options of inpaint: the patch size (3–25, odd), the random search's seed, how far round the hole to search (pixels), how many random tries a pixel makes, and texture (a texture made from round the hole, with no edge matching). */
@@ -34,6 +36,28 @@ function randomOf(seed: number): () => number {
  * known pixels round the hole.
  */
 export function inpaint(r: Raster, hole: Mask, opts: InpaintOpts = {}): void {
+  const { width: w, height: h } = r;
+  const patch = opts.patch ?? 9;
+  const seed = opts.seed ?? 1;
+  const reach = opts.reach ?? null;
+  const samples = opts.samples ?? 12;
+  if (
+    r.data instanceof Uint8ClampedArray && hole.data instanceof Uint8Array &&
+    Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 &&
+    r.data.length === w * h * 4 && hole.width === w && hole.height === h && hole.data.length === w * h &&
+    Number.isInteger(patch) && Number.isFinite(seed) && (reach === null || Number.isInteger(reach)) && Number.isInteger(samples)
+  ) {
+    const out = wasm.call(301, [new Uint8Array(r.data.buffer, r.data.byteOffset, r.data.length), w, h, hole.data, patch, seed, reach, samples, opts.texture === true]);
+    if (out !== NO_WASM) {
+      r.data.set(out as Uint8Array);
+      return;
+    }
+  }
+  inpaintTs(r, hole, opts);
+}
+
+/** The TypeScript inpaint (inpaint's body, kept for the module's fallback and its check). */
+export function inpaintTs(r: Raster, hole: Mask, opts: InpaintOpts = {}): void {
   const { width: w, height: h } = r;
   if (hole.width !== w || hole.height !== h) throw new Error("inpaint: the hole and the picture differ in size");
   const n = w * h;
@@ -332,6 +356,24 @@ function windowSum(s: Float64Array, w: number, h: number, x: number, y: number, 
  * Returns a new raster the size of `dst`; the picture outside the mask is `dst` unchanged.
  */
 export function healBlend(src: Raster, dst: Raster, mask: Mask): Raster {
+  const { width: w, height: h } = dst;
+  if (
+    src.data instanceof Uint8ClampedArray && dst.data instanceof Uint8ClampedArray && mask.data instanceof Uint8Array &&
+    Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 &&
+    src.width === w && src.height === h && mask.width === w && mask.height === h &&
+    src.data.length === w * h * 4 && dst.data.length === w * h * 4 && mask.data.length === w * h
+  ) {
+    const out = wasm.call(302, [new Uint8Array(src.data.buffer, src.data.byteOffset, src.data.length), new Uint8Array(dst.data.buffer, dst.data.byteOffset, dst.data.length), mask.data, w, h]);
+    if (out !== NO_WASM) {
+      const b = out as Uint8Array;
+      return { width: w, height: h, data: new Uint8ClampedArray(b.buffer, b.byteOffset, b.length) };
+    }
+  }
+  return healBlendTs(src, dst, mask);
+}
+
+/** The TypeScript healBlend (healBlend's body, kept for the module's fallback and its check). */
+export function healBlendTs(src: Raster, dst: Raster, mask: Mask): Raster {
   const { width: w, height: h } = dst;
   if (src.width !== w || src.height !== h || mask.width !== w || mask.height !== h) throw new Error("healBlend: the pictures and mask differ in size");
   const out = cloneRaster(dst);
