@@ -39,7 +39,26 @@ interface Running {
   dview: DataView | null;
   /** the pending idle renewal (armIdle), if any: cleared by each later call and by a swap */
   idle: unknown;
+  /** whether its memory's pages have been touched (touchPages) */
+  touched: boolean;
 }
+
+/**
+ * Touches each page of a renewed instance's memory, up to TOUCH_BYTES (each 4 KB page's first byte written with what it
+ * holds, so nothing changes), so that its first call does not take the page faults of the memory it starts with. Done
+ * before a renewal's swap, where nothing waits on it; the pages it commits are few beside the memory the renewal gives
+ * back (more than KEEP_BYTES). Not done in warmHere: every module the editor warms would keep its starting memory
+ * resident for about 0.3 ms of one call. 2026-12-18, Node, a DXF module's 8 MB: the touch takes 0.8 ms, and the first
+ * call of made-up 5,000 lines after it 9.14 against 9.47 ms (median of 40, alternating); 20,000 lines level.
+ */
+function touchPages(r: Running): void {
+  if (r.touched) return;
+  r.touched = true;
+  const m = viewOf(r, r.exports.memory.buffer);
+  const end = Math.min(m.length, TOUCH_BYTES);
+  for (let i = 0; i < end; i += 4096) m[i] = m[i]!;
+}
+const TOUCH_BYTES = 16 * 1024 * 1024;
 
 /**
  * The module's memory as bytes, for a buffer the caller has just read from it: the view kept, unless the memory has
@@ -253,7 +272,7 @@ export function wasmSlot(): WasmSlot {
     const instance = await WebAssembly.instantiate(module, IMPORTS);
     const exports = instance.exports as unknown as Exports;
     for (const name of ENTRY_POINTS) if (typeof exports[name] !== "function") throw new Error(`the module has no ${name}: it is not a Rodeo format crate's`);
-    return { module, exports, renewing: false, broken: false, view: null, dview: null, idle: null };
+    return { module, exports, renewing: false, broken: false, view: null, dview: null, idle: null, touched: false };
   }
 
   /** Whether a module may be started again now: it holds nothing, or its memory is past HOLD_CAP_BYTES. */
@@ -293,6 +312,7 @@ export function wasmSlot(): WasmSlot {
         // a module that started to hold something in the gap before the swap is kept (the next call past KEEP_BYTES
         // that leaves it holding nothing renews it again); a trapped one is always replaced
         if (running === old && (old.broken || mayRenew(old))) {
+          touchPages(fresh);
           cancelIdle(old);
           running = fresh;
           swaps++;
