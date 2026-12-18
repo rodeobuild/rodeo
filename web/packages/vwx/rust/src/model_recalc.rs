@@ -20,6 +20,9 @@
 //!        refOf answers an object's own name index; one with none (the editor allots it a fresh one in its plan) hands
 //!        the whole recalculation to the TypeScript.
 //!
+//!   1184 checkWorksheetFormula [heldId, text, row, col]  -> {error} | {why}: Model.checkWorksheetFormula (formulaCheck)
+//!        on the held drawing, the parse's names and record fields read from its Doc once (parse_context, kept with it)
+//!
 //!   1183 worksheetLive [heldId, units, nameIndex, kept]  -> WorksheetLive | null
 //!        Model.worksheetLive on the held drawing: readLive of the worksheet `nameIndex` (the last record under it, as
 //!        Model.worksheets keeps it; null when there is none or it can't be read), its database rows matched against the
@@ -157,35 +160,37 @@ fn database_index(doc: &Doc, units: &str) -> R<LiveIndex> {
 }
 
 /// formulaContext: names (each layer's by its name, then the name table's) and formatDef's fields by record name.
-fn parse_context(doc: &Doc) -> R<ParseCtx> {
+pub(crate) fn parse_context(doc: &Doc) -> R<ParseCtx> {
+    // formulaContext's byName: the layers' names, then the name table's in its order (each index once), a later one of a
+    // name winning; read from the Doc's own lists (no Value of the names made)
     let t = &doc.tree;
-    let mut by: Vec<(Units, u32)> = Vec::new();
-    let mut place: HashMap<Units, usize> = HashMap::new();
-    let mut set = |name: Units, i: u32, by: &mut Vec<(Units, u32)>| match place.get(&name) {
-        Some(&k) => by[k].1 = i,
-        None => {
-            place.insert(name.clone(), by.len());
-            by.push((name, i));
-        }
-    };
+    let mut ctx = ParseCtx::default();
+    ctx.names.reserve(doc.layer_recs.len() + doc.name_of.len());
     for k in 0..doc.layer_recs.len() {
         let n = name_index(t.data[doc.layer_recs[k]])?;
         if n != 0 {
-            set(layer_name(doc, k).encode_utf16().collect(), n, &mut by);
+            ctx.names.insert(layer_name(doc, k).encode_utf16().collect(), n as f64);
         }
     }
-    for (k, v) in doc.name_order_map() {
-        set(units_of(&v), num(&k) as u32, &mut by);
+    let mut seen = std::collections::HashSet::with_capacity(doc.name_of.len());
+    for (k, _) in &doc.name_order {
+        if seen.insert(*k) {
+            let name = doc.name_of.get(k).map_or("", String::as_str);
+            ctx.names.insert(name.encode_utf16().collect(), *k as f64);
+        }
     }
+    // each name's record format's fields (the first field of a name winning, as fields.find does)
     let formats = doc.formats.as_ref().map_err(|_| to_typescript("a record format that can't be read"))?;
-    let mut ctx = ParseCtx::default();
-    for (name, i) in by {
-        if let Some(fmt) = formats.get(&i) {
+    let mut fields = Vec::new();
+    for (name, &i) in &ctx.names {
+        if let Some(fmt) = formats.get(&(i as u32)) {
             for f in &fmt.fields {
-                ctx.fields.entry((name.clone(), f.name.encode_utf16().collect())).or_insert((f.ty as f64, f.off as f64));
+                fields.push(((name.clone(), f.name.encode_utf16().collect::<Units>()), (f.ty as f64, f.off as f64)));
             }
         }
-        ctx.names.insert(name, i as f64);
+    }
+    for (key, v) in fields {
+        ctx.fields.entry(key).or_insert(v);
     }
     Ok(ctx)
 }
@@ -368,6 +373,20 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
     let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
     if op == 1183 {
         return worksheet_live_op(id, input);
+    }
+    if op == 1184 {
+        // Model.checkWorksheetFormula: formulaCheck of the text at [row, col], with the Doc's parse context (kept with it)
+        let text = units_of(input.at(1));
+        let at = (num(input.at(2)), num(input.at(3)));
+        return with_doc(id, |doc| {
+            let mut slot = doc.memo.parse_ctx.borrow_mut();
+            let ctx = match slot.get_or_insert_with(|| parse_context(doc)) {
+                Ok(c) => c,
+                Err(e) => return Err(e.clone()),
+            };
+            ctx.at = Some(at);
+            crate::worksheet_live::formula_check(&text, ctx)
+        });
     }
     if op != 1093 {
         return Err(format!("no worksheet recalculation operation {op}"));

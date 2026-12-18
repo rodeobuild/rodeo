@@ -28,7 +28,7 @@ import type { PluginFieldSpec } from "./types.ts";
 import { wasm } from "./wasm.ts";
 import { encode } from "./formula/tokens.ts";
 import { parse } from "./formula/text.ts";
-import { readLive } from "./worksheetLive.ts";
+import { formulaCheck, readLive, type WorksheetLive } from "./worksheetLive.ts";
 import { readSheet, insertRows, setFormulaCell, plainValue, laySheet } from "./worksheetItems.ts";
 
 await wasm.use(readFileSync(new URL("../vwx.wasm", import.meta.url)));
@@ -59,6 +59,7 @@ let databaseRows = 0;
 let notHeld = 0;
 let livesCompared = 0;
 let gridsCompared = 0;
+let checksCompared = 0;
 let liveDatabaseRows = 0;
 const handed = new Map<string, number>();
 const shown: string[] = [];
@@ -142,6 +143,39 @@ function compareLive(model: Model, label: string, kept: Kept, only?: readonly nu
       if (dg) fail(`${label} worksheetGrid ${index} (${how})`, dg);
     }
     gridsCompared++;
+    // checkWorksheetFormula (op 1184, the module's parse context kept with its Doc) against formulaCheck with
+    // formulaContext: the sheet's formulas and database columns as typed, and texts that name layers, records and fields
+    const live = (want as { value?: WorksheetLive | null }).value;
+    const texts: [number, number, string][] = [];
+    for (const f of live?.formulas.slice(0, 30) ?? []) texts.push([f.row, f.col, f.text]);
+    for (const d of live?.database ?? []) {
+      texts.push([d.row, 0, d.criteria]);
+      d.columns.forEach((c, k) => c && texts.push([d.row, k, c.text]));
+    }
+    const layer = model.layers()[0]?.name ?? "Layer";
+    const recs = model.formulaRecords().slice(0, 3);
+    for (const t of ["=(", "=Nope(1)", "=1+", "=A1+'Missing':B2", `=COUNT(L='${layer}')`, `='${layer}'`, ...recs.flatMap((r) => [`=SUM('${r.name}'.'${r.fields[0] ?? "x"}')`, `=COUNT(R IN ['${r.name}'])`])]) texts.push([0, 0, t]);
+    for (const [row, col, text] of texts.slice(0, 60)) {
+      let tsAnswer: unknown;
+      try {
+        tsAnswer = { value: formulaCheck(text, model.formulaContext(), { row, col }) };
+      } catch (e) {
+        tsAnswer = { error: (e as Error).message };
+      }
+      let modAnswer: unknown;
+      try {
+        modAnswer = { value: wasm.strict(1184, [mirror.id, text, row, col] as never) };
+      } catch (e) {
+        if (e instanceof HandedToTypeScript) {
+          handed.set("checkWorksheetFormula", (handed.get("checkWorksheetFormula") ?? 0) + 1);
+          continue;
+        }
+        modAnswer = { error: (e as Error).message };
+      }
+      const dc = differ(modAnswer, tsAnswer) ?? (JSON.stringify(modAnswer) !== JSON.stringify(tsAnswer) ? "the keys' order" : undefined);
+      if (dc) fail(`${label} checkWorksheetFormula ${index} ${JSON.stringify(text)}`, dc);
+      checksCompared++;
+    }
     liveDatabaseRows += ((want as { value?: { database: unknown[] } | null }).value?.database.length ?? 0);
   }
 }
@@ -439,7 +473,7 @@ async function main(): Promise<void> {
   console.log(`made-up schedules: 12 drawings, ${scheduleEdits} edits`);
   console.log(`${drawings} drawings with worksheets (${databaseRows} database rows), ${edits} edits; ${compared} recalculations compared (${recordsCompared} records), ${changedSeen} worksheets changed`);
   console.log(`${routedRecalcs} routed recalculations applied; ${indexLists} layer lists compared after them`);
-  console.log(`${livesCompared} worksheetLive readings compared with op 1183 (${liveDatabaseRows} database rows among them); ${gridsCompared} worksheetGrid readings with op 1133 and the route`);
+  console.log(`${livesCompared} worksheetLive readings compared with op 1183 (${liveDatabaseRows} database rows among them); ${gridsCompared} worksheetGrid readings with op 1133 and the route; ${checksCompared} formula checks with op 1184`);
   for (const [k, v] of handed) console.log(`handed to the TypeScript: ${k} x${v}`);
   if (notHeld) console.log(`not compared, the drawing too big for the module to hold: ${notHeld}`);
 

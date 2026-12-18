@@ -92,6 +92,8 @@ pub struct DocMemo<'a> {
     /// the formula engine's object index (model_recalc.rs's database_index) with the units it was read in, for
     /// worksheetLive (op 1183): built once per Doc, as Model.databaseIndex keeps its own per data list
     pub(crate) live_index: std::cell::RefCell<Option<(String, std::rc::Rc<crate::worksheet_live::LiveIndex>)>>,
+    /// the names and record fields a typed formula's parse reads (model_recalc.rs's parse_context), for op 1184
+    pub(crate) parse_ctx: std::cell::RefCell<Option<Result<crate::formula_ast::ParseCtx, String>>>,
     /// every layer's walk without its listing (model_index.rs's walks_of), for the formula engine's index
     #[allow(clippy::type_complexity)]
     pub walks: std::cell::RefCell<Option<Result<std::rc::Rc<Vec<Vec<(bool, u32)>>>, String>>>,

@@ -22,6 +22,8 @@
 //!                                 names are not printable ASCII: the TypeScript sorts them with localeCompare itself
 //!  1122 formatDef(id, index)   -> [] or [FormatDef]: the held drawing's record format with this name index (its table
 //!                                 built with the drawing: readFormat, a later record of one index winning)
+//!  1134 formulaRecords(id)     -> Model.formulaRecords before its sort, flat (formula_records_flat): every record
+//!                                 format with a name index, a definition and a name, in record order
 
 use std::cell::RefCell;
 use std::cmp::Ordering;
@@ -628,9 +630,45 @@ fn record_formats_value(doc: &Doc) -> R<Value> {
     Ok(Value::Arr(out))
 }
 
-/// The module's operations 1110 to 1112, 1121 to 1123.
+/// Model.formulaRecords (1134) before its sort: each record format with a name index whose definition (formatDef, a
+/// later format of one index winning) and name are found, in record order (an index met twice is listed twice), flat:
+/// numbers [the count, then per format 1 for a plug-in's definition (parametric) else 0, its name's length, its field
+/// count, each field name's length], every length in UTF-16 units, and the text every name and its field names joined
+/// in that order. Model.formulaRecords sorts them with localeCompare.
+fn formula_records_flat(doc: &Doc) -> R<Value> {
+    let formats = doc.formats.as_ref().map_err(|_| to_typescript("the drawing's record formats do not read"))?;
+    let t = &doc.tree;
+    let mut nums = vec![0.0];
+    let mut text = String::new();
+    let mut count = 0usize;
+    for i in 0..t.data.len() {
+        if t.ty(i) != 47 {
+            continue;
+        }
+        let index = dview::u16(t.data[i], NAME_INDEX_AT)? as u32;
+        if index == 0 {
+            continue;
+        }
+        let (Some(f), Some(name)) = (formats.get(&index), doc.name_of.get(&index)) else { continue };
+        nums.extend_from_slice(&[f.parametric as u8 as f64, js::utf16_len(name) as f64, f.fields.len() as f64]);
+        text.push_str(name);
+        for field in &f.fields {
+            nums.push(js::utf16_len(&field.name) as f64);
+            text.push_str(&field.name);
+        }
+        count += 1;
+    }
+    nums[0] = count as f64;
+    Ok(Value::Arr(vec![Value::F64s(nums), Value::Str(text)]))
+}
+
+/// The module's operations 1110 to 1112, 1121 to 1123 and 1134.
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
+        1134 => {
+            let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
+            with_doc(id, formula_records_flat)
+        }
         1123 => {
             let id = input.at(0).as_f64().ok_or("the held id is not a number")?;
             with_doc(id, record_formats_value)

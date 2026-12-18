@@ -6,7 +6,6 @@
 //! to_value / from_value give the TypeScript's plain objects, keys in the order its literals set them.
 
 use rodeo_format::{js, Obj, Value};
-use std::collections::HashMap;
 
 pub type Units = Vec<u16>;
 
@@ -44,8 +43,8 @@ pub enum Node {
 /// formula sits in (for 'Sheet':C2). Built from the probe's plain data, so the same lookups as the TypeScript's.
 #[derive(Default)]
 pub struct ParseCtx {
-    pub names: HashMap<Units, f64>,
-    pub fields: HashMap<(Units, Units), (f64, f64)>,
+    pub names: crate::fast_map::FxHashMap<Units, f64>,
+    pub fields: crate::fast_map::FxHashMap<(Units, Units), (f64, f64)>,
     pub at: Option<(f64, f64)>,
 }
 

@@ -25,6 +25,9 @@
 //!  1133 worksheetGridFlat(id, nameIndex, units, at) -> the worksheet's grid (readWorksheet) flat (worksheet.rs's
 //!                                  read_worksheet_flat), decoded by model.ts's gridOfFlat into the same WorksheetGrid; null as 1129
 //!                                  for no such worksheet
+//!  1135 symbolShapes(id, index) -> Shape[]: the drawables of the definition `index` (the last of that name index, as the
+//!                                  symbol map keeps it) at the identity, nested instances expanded (model_index.rs's
+//!                                  symbol_drawables); [] for no such definition
 //!  1131 cameraRecs(id)          -> Uint32Array: the indexes, in record order, of the plug-in objects whose plug-in is
 //!                                  CAMERA_PLUGIN (model.ts's cameras walk: pluginName through the Doc's record formats)
 
@@ -82,6 +85,10 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         1125 => with_doc(id, stories),
         1126 => with_doc(id, |doc| symbol_defs(doc, true)),
         1127 => with_doc(id, |doc| symbol_defs(doc, false)),
+        1135 => {
+            let index = input.at(1).as_f64().ok_or("the symbol index is not a number")?;
+            with_doc(id, |doc| symbol_shapes(doc, index))
+        }
         1128 => {
             let names: Vec<String> = match input.at(1) {
                 Value::Arr(a) => a.iter().filter_map(|v| v.as_str().map(|s| s.to_string())).collect(),
@@ -311,6 +318,14 @@ fn symbol_rows(doc: &Doc) -> R<Vec<SymbolRow>> {
 
 /// symbolDefs(): every symbol definition's index, name, folder, folders and bbox, in the map's order, or sorted by folder
 /// then name as localeCompare sorts ASCII.
+/// symbolShapes: the shapes of the definition `index`'s drawables, in their order.
+fn symbol_shapes(doc: &Doc, index: f64) -> R<Value> {
+    let Some(&r) = (index >= 0.0 && index.fract() == 0.0 && index <= u32::MAX as f64).then(|| doc.symbol_of.get(&(index as u32))).flatten() else {
+        return Ok(Value::Arr(Vec::new()));
+    };
+    Ok(Value::Arr(symbol_drawables(doc, r, crate::encode::IDENTITY, 0)?.into_iter().map(|d| d.shape).collect()))
+}
+
 fn symbol_defs(doc: &Doc, sorted: bool) -> R<Value> {
     let rows: Rc<Vec<SymbolRow>> = doc.memo.symbol_rows.get_or_init(|| symbol_rows(doc).map(Rc::new)).clone().map_err(|e| e.clone())?;
     let mut order: Vec<usize> = (0..rows.len()).collect();

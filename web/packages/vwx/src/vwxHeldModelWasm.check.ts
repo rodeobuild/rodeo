@@ -94,6 +94,9 @@ function keptDocDiffs(label: string, kept: HeldMirror, model: Model): void {
     all.push([`worksheetRows ${index}`, 1129, (id) => [id, index, units, -1]]);
     all.push([`worksheetLive ${index}`, 1183, (id) => [id, units, index, []]]);
   }
+  // typed formulas checked (op 1184) with names the parse looks up: a layer, a record format's field (the module keeps
+  // its parse context through edits that touch none of them, op 709 compares it with a fresh one)
+  for (const text of formulaProbes(model)) all.push([`checkWorksheetFormula ${text}`, 1184, (id) => [id, text, 0, 0]]);
   const run = (op: number, args: unknown[]): unknown => {
     try {
       const out = wasm.call(op, args as never);
@@ -110,6 +113,14 @@ function keptDocDiffs(label: string, kept: HeldMirror, model: Model): void {
     keptReads++;
   }
   fresh.close();
+}
+
+/** Formulas naming the drawing's first layers and record formats' fields (checkWorksheetFormula's parse looks them up). */
+function formulaProbes(model: Model): string[] {
+  const out = ["=A1+B2"];
+  for (const l of model.layers().slice(0, 2)) out.push(`=COUNT(L='${l.name}')`);
+  for (const r of model.formulaRecords().slice(0, 2)) out.push(`=SUM('${r.name}'.'${r.fields[0] ?? "x"}')`);
+  return out;
 }
 
 function guidOfRec(r: { data: Uint8Array }): string {
@@ -490,6 +501,7 @@ console.log(`${opened} samples opened, ${skipped} skipped; ${edits} edits (${cha
     const m = HeldMirror.open(recs);
     if (!m) continue;
     const r = rng(path.length * 7919);
+    const probes = formulaProbes(doc);
     const below = (n: number): number => Math.floor(r() * n);
     const tally = kinds.map(() => [0, 0]);
     for (let e = 0; e < 150; e++) {
@@ -524,9 +536,11 @@ console.log(`${opened} samples opened, ${skipped} skipped; ${edits} edits (${cha
         const end = subtreeEnd(par, i);
         runs = end > i + 1 ? [[i, 1, [recs[i]!.slice()]], [end - 1, 1, []]] : [[i, 1, [recs[i]!.slice()]]];
       }
-      // a read before each (the Doc built, its unread patches counted from 0), as the editor's reads come between edits
+      // a read before each (the Doc built, its unread patches counted from 0), as the editor's reads come between edits,
+      // and a typed formula checked (its parse context kept with the Doc, op 709 comparing it after the splice)
       m.built = false;
       m.build();
+      wasm.call(1184, [m.id, probes[e % probes.length], 0, 0] as never);
       const flat: number[] = [];
       const lengths: number[] = [];
       const added: Uint8Array[] = [];
