@@ -5,7 +5,7 @@
 
 use crate::attributes::read_attributes;
 use crate::building_drafting::{after_objects, DraftParts};
-use crate::building_placed::{out_value, placed_stage, placed_tail, PlacedOut, Sources};
+use crate::building_placed::{out_value, placed_stage, placed_tail, ObjectSink, PlacedOut, Sources, Streamed};
 use crate::drafting::read_drafting;
 use crate::bodies::{box_faces, P, V3};
 use crate::building_cut::cut_bodies;
@@ -444,6 +444,7 @@ fn doors_probe(input: &Value, with_skylights: bool, with_placed: bool) -> R<Valu
         &mut after.drawing,
         0,
         None,
+        None,
     )?;
     let mut answer = Obj::new()
         .set("objects", Value::Arr(Vec::new()))
@@ -539,6 +540,7 @@ pub(crate) fn objects_stages(
     drawing: &mut Vec<Value>,
     cut: u32,
     drafting: Option<DraftingIn<'_>>,
+    mut stream: Option<&mut Streamed>,
 ) -> R<ObjectsOut> {
     // `cut` (the phase probe only, operation 463; 0 runs all): stops after the step it names, answering nothing more
     // The attributes, construction, structure and library parts are the read's, so the file is not read again (arch_read_of).
@@ -599,7 +601,13 @@ pub(crate) fn objects_stages(
             return Ok(ObjectsOut::cut());
         }
         let sources = Sources { lp, structure: &arch.structure, drafting: &drafting, read: &read, attributes, panels_drawn: &drawn, table: &arch.table };
-        let placed = placed_stage(setup, &sources, &mut runs, objects, drawing)?;
+        // written as they are made (the whole model's answer): the objects so far first, in order
+        if let Some(s) = stream.as_deref_mut() {
+            for v in objects.drain(..) {
+                s.put(v);
+            }
+        }
+        let placed = placed_stage(setup, &sources, &mut runs, &mut ObjectSink { list: objects, stream: stream.as_deref_mut() }, drawing)?;
         if cut == 15 {
             return Ok(ObjectsOut::cut());
         }
@@ -612,7 +620,7 @@ pub(crate) fn objects_stages(
     }
     if let Some(dr) = drafting {
         let Some(placed) = placed_out.as_ref() else { return Err(to_typescript("the drafting with no placed objects stage")) };
-        let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), in_views: &placed.in_views, stamps: &placed.stamps, table: &arch.table };
+        let parts = DraftParts { walls: dr.walls, slabs: dr.slabs, openings: &openings, objects: objects.as_slice(), object_materials: stream.as_deref().map(|s| s.materials.as_slice()), in_views: &placed.in_views, stamps: &placed.stamps, table: &arch.table };
         drafted = Some(after_objects(setup, &mut runs, file, dr.input, attributes, &parts, drafting_read.as_ref())?);
         // archicadBuilding's notes count the reads' problems (attributes, construction, structure, drafting, library parts)
         let drafting_problems = drafting_read.as_ref().map(|d| d.get("problems").clone()).unwrap_or(Value::Undefined);

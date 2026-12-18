@@ -660,6 +660,9 @@ pub(crate) struct DraftParts<'a> {
     pub slabs: &'a [Value],
     pub openings: &'a [Value],
     pub objects: &'a [Value],
+    /// the objects' bodies' materials, each once in the order first met, when the objects were written as they were made
+    /// (Streamed) and `objects` no longer holds them
+    pub object_materials: Option<&'a [Value]>,
     pub in_views: &'a [(Value, String)],
     pub stamps: &'a [(String, Value)],
     pub table: &'a PartTable,
@@ -860,12 +863,19 @@ fn draft_textures(setup: &mut Setup, attributes: &Value, parts: &DraftParts<'_>,
             drawn.push(m);
         }
     }
-    for o in parts.openings.iter().chain(parts.objects.iter()) {
+    let own = if parts.object_materials.is_some() { &[][..] } else { parts.objects };
+    for o in parts.openings.iter().chain(own.iter()) {
         for b in arr(o.get("bodies")) {
             let m = b.get("material").clone();
             if !drawn.iter().any(|x| key_eq(x, &m)) {
                 drawn.push(m);
             }
+        }
+    }
+    // the streamed objects' materials, each once already: their first meetings in the same order
+    for m in parts.object_materials.unwrap_or(&[]) {
+        if !drawn.iter().any(|x| key_eq(x, m)) {
+            drawn.push(m.clone());
         }
     }
     let surfaces = arr(attributes.get("surfaces"));
