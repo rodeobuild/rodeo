@@ -13,7 +13,7 @@ use crate::bodies::{box_faces, P, V3};
 use crate::building_doors::{draw_row, gdl_set, lib_name, look_of, plan_fill};
 use crate::building_geom::{fnum, panel_part_bodies, pts_value, truthy};
 use crate::building_objects::{grid_marker, section_marks};
-use crate::building_setup::{arr, entries_get, strict_eq, text_row, Setup};
+use crate::building_setup::{arr, entries_get, key_eq, strict_eq, text_row, Setup};
 use crate::building_walls::{footprint, length_row};
 use crate::component_globals::{self, unused_stair_slot, Placed};
 use crate::gdl_host::{part_in, PartRun};
@@ -90,6 +90,46 @@ pub(crate) fn own_panel_object(setup: &mut Setup, runs: &mut RunOf<'_, '_>, own:
 
 /// The stage's answer: the owned parts that drew nothing (by owner kind), the markers of each section or elevation (by the
 /// section's GUID), the parts in views (with their view's kind), the zone stamps (by GUID), the stair parts drawn, the boxes.
+/// The whole model's objects written as they are made (operations 464 and 465): each object into the answer's bytes and
+/// dropped, so the placed objects (most of the answer) are never held together as Values. The drafting reads only the
+/// materials of their bodies (draft_textures), kept here each once in the order first met.
+pub(crate) struct Streamed {
+    pub(crate) w: rodeo_format::value::Writer,
+    /// the objects written
+    pub(crate) count: usize,
+    /// their bodies' materials, each once (key_eq), in the order first met
+    pub(crate) materials: Vec<Value>,
+}
+
+impl Streamed {
+    pub(crate) fn put(&mut self, v: Value) {
+        for b in arr(v.get("bodies")) {
+            let m = b.get("material");
+            if !self.materials.iter().any(|x| key_eq(x, m)) {
+                self.materials.push(m.clone());
+            }
+        }
+        // its bodies flat, as every answer leaves the module (lib.rs's call, flat::bodies)
+        self.w.value(&crate::flat::bodies(v));
+        self.count += 1;
+    }
+}
+
+/// Where the placed stage's objects go: onto the list, or written and dropped (Streamed).
+pub(crate) struct ObjectSink<'a> {
+    pub(crate) list: &'a mut Vec<Value>,
+    pub(crate) stream: Option<&'a mut Streamed>,
+}
+
+impl ObjectSink<'_> {
+    pub(crate) fn push(&mut self, v: Value) {
+        match &mut self.stream {
+            Some(s) => s.put(v),
+            None => self.list.push(v),
+        }
+    }
+}
+
 pub struct PlacedOut {
     pub owned: Vec<(String, f64)>,
     pub markers: Vec<(String, Vec<Value>)>,
@@ -236,7 +276,7 @@ fn drawn_panel(drawn: &[Value], guids: &HashSet<&str>, guid: &Value) -> bool {
 
 /// The placed stage: archicadPlacedObjects over the file's objects and lamps. The bodies go onto `objects`, the draws onto
 /// `drawing`, the skips and approximations on `setup`; `runs` is the file's runOf (shared with the doors' stage).
-pub fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '_>, objects: &mut Vec<Value>, drawing: &mut Vec<Value>) -> R<PlacedOut> {
+pub(crate) fn placed_stage(setup: &mut Setup, src: &Sources<'_>, runs: &mut RunOf<'_, '_>, objects: &mut ObjectSink<'_>, drawing: &mut Vec<Value>) -> R<PlacedOut> {
     let lp = src.lp;
     let railings = arr(src.structure.get("railings"));
     // the host read's stairs (host_read.rs's stair pick keeps the GUIDs) are what the stair functions read
