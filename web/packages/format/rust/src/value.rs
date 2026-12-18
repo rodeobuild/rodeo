@@ -442,9 +442,61 @@ impl std::hash::Hasher for Fnv {
 /// The object keys written so far, by their text, with their numbers (see the header: a key's later uses are its number).
 type Keys<'a> = std::collections::HashMap<&'a str, u32, std::hash::BuildHasherDefault<Fnv>>;
 
+/// The keys an encoder has numbered, by their text: borrowed from the value being written (to_bytes, Keys), or owned
+/// (Writer, OwnedKeys: the values it writes may be dropped before the bytes are done).
+trait KeyTable<'a> {
+    /// empty, with no allocation
+    fn empty() -> Self;
+    /// empty, sized for a typical answer's few keys
+    fn sized() -> Self;
+    fn id(&self, k: &str) -> Option<u32>;
+    /// numbers a new key (the next number)
+    fn add(&mut self, k: &'a str) -> u32;
+}
+
+impl<'a> KeyTable<'a> for Keys<'a> {
+    fn empty() -> Self {
+        Keys::default()
+    }
+    fn sized() -> Self {
+        Keys::with_capacity_and_hasher(16, Default::default())
+    }
+    #[inline]
+    fn id(&self, k: &str) -> Option<u32> {
+        self.get(k).copied()
+    }
+    #[inline]
+    fn add(&mut self, k: &'a str) -> u32 {
+        let id = self.len() as u32;
+        self.insert(k, id);
+        id
+    }
+}
+
+/// Keys with their own text (Writer's).
+struct OwnedKeys(std::collections::HashMap<Box<str>, u32, std::hash::BuildHasherDefault<Fnv>>);
+
+impl<'a> KeyTable<'a> for OwnedKeys {
+    fn empty() -> Self {
+        OwnedKeys(Default::default())
+    }
+    fn sized() -> Self {
+        OwnedKeys(std::collections::HashMap::with_capacity_and_hasher(16, Default::default()))
+    }
+    #[inline]
+    fn id(&self, k: &str) -> Option<u32> {
+        self.0.get(k).copied()
+    }
+    fn add(&mut self, k: &'a str) -> u32 {
+        let id = self.0.len() as u32;
+        self.0.insert(k.into(), id);
+        id
+    }
+}
+
 /// What the bytes have numbered so far: the keys, and the shapes (key lists) as a trie of key numbers.
-struct Enc<'a> {
-    keys: Keys<'a>,
+struct Enc<K> {
+    keys: K,
     /// (trie node, key number) to the node after that key; node 0 is the empty key list
     trie: std::collections::HashMap<(u32, u32), u32, std::hash::BuildHasherDefault<Fnv>>,
     /// each trie node's shape number, NO_SHAPE where no object has had that key list
@@ -474,10 +526,13 @@ const SEEN_SLOTS: usize = 64;
 /// most calls) does not pay for filling SEEN_SLOTS slots, and seen_shape finds nothing until then, as the cache is empty
 const SEEN_AFTER: u32 = 4;
 
-impl<'a> Enc<'a> {
-    fn new() -> Enc<'a> {
+impl<K> Enc<K> {
+    fn new<'a>() -> Enc<K>
+    where
+        K: KeyTable<'a>,
+    {
         Enc {
-            keys: Keys::default(),
+            keys: K::empty(),
             trie: Default::default(),
             shape_of: Vec::new(),
             shapes: 0,
@@ -489,9 +544,12 @@ impl<'a> Enc<'a> {
 
     /// Makes the tables an object's shape is numbered in, the first time an object is written (a number, a string or a
     /// number list needs none): sized for a typical answer's few keys and shapes, so their first inserts do not grow them.
-    fn ensure_tables(&mut self) {
+    fn ensure_tables<'a>(&mut self)
+    where
+        K: KeyTable<'a>,
+    {
         if self.shape_of.is_empty() {
-            self.keys = Keys::with_capacity_and_hasher(16, Default::default());
+            self.keys = K::sized();
             self.trie = std::collections::HashMap::with_capacity_and_hasher(16, Default::default());
             self.shape_of = Vec::with_capacity(16);
             self.shape_of.push(NO_SHAPE);
@@ -554,25 +612,64 @@ impl<'a> Enc<'a> {
     }
 
     /// The shape number of a key list written before, None when the list or one of its keys is new.
-    fn known_shape(&self, kv: &[(Key, Value)]) -> Option<u32> {
+    fn known_shape<'a, 's>(&self, keys: impl Iterator<Item = &'s str>) -> Option<u32>
+    where
+        K: KeyTable<'a>,
+    {
         let mut node = 0u32;
-        for (k, _) in kv {
-            let id = *self.keys.get(k.as_str())?;
+        for k in keys {
+            let id = self.keys.id(k)?;
             node = *self.trie.get(&(node, id))?;
         }
         let shape = self.shape_of[node as usize];
         (shape != NO_SHAPE).then_some(shape)
     }
+
+    /// A new shape's header (tag 18, the key count, each key as put_key writes it), the shape numbered: its number.
+    fn put_new_shape<'a>(&mut self, out: &mut Vec<u8>, n: usize, keys: impl Iterator<Item = &'a str>) -> u32
+    where
+        K: KeyTable<'a>,
+    {
+        out.push(18);
+        put_u32(out, n);
+        let mut node = 0u32;
+        for k in keys {
+            let id = put_key(out, k, &mut self.keys);
+            node = match self.trie.get(&(node, id)) {
+                Some(&n) => n,
+                None => {
+                    let n = self.shape_of.len() as u32;
+                    self.shape_of.push(NO_SHAPE);
+                    self.trie.insert((node, id), n);
+                    n
+                }
+            };
+        }
+        let shape = self.shapes;
+        self.shape_of[node as usize] = shape;
+        self.shapes += 1;
+        shape
+    }
+
+    /// Empties the address cache: the addresses it holds are of a value no longer borrowed (Writer::value), whose
+    /// text other text may come to share.
+    fn forget_addresses(&mut self) {
+        if !self.seen_keys.is_empty() {
+            for s in self.seen.iter_mut() {
+                s.shape = NO_SHAPE;
+            }
+            self.seen_keys.clear();
+        }
+    }
 }
 
 /// The key as the header says: its text the first time, its number after. Gives its number.
-fn put_key<'a>(out: &mut Vec<u8>, k: &'a str, keys: &mut Keys<'a>) -> u32 {
-    if let Some(&id) = keys.get(k) {
+fn put_key<'a, K: KeyTable<'a>>(out: &mut Vec<u8>, k: &'a str, keys: &mut K) -> u32 {
+    if let Some(id) = keys.id(k) {
         out.extend_from_slice(&(0x8000_0000 | id).to_le_bytes());
         id
     } else {
-        let id = keys.len() as u32;
-        keys.insert(k, id);
+        let id = keys.add(k);
         put_str(out, k);
         id
     }
@@ -604,25 +701,28 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
 
 /// The value as bytes, appended to `out` (its keys numbered afresh: the bytes stand alone).
 pub fn write(v: &Value, out: &mut Vec<u8>) {
-    write_in(v, out, &mut Enc::new());
+    write_in(v, out, &mut Enc::<Keys>::new());
 }
 
-fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
+/// A number: a whole one that fits in an i32 (and is not -0) as 17 and four bytes, any other as 4 and eight.
+#[inline]
+fn put_num(out: &mut Vec<u8>, n: f64) {
+    if n.fract() == 0.0 && n >= -2147483648.0 && n <= 2147483647.0 && !(n == 0.0 && n.is_sign_negative()) {
+        let b = (n as i32).to_le_bytes();
+        out.extend_from_slice(&[17, b[0], b[1], b[2], b[3]]);
+    } else {
+        let b = n.to_le_bytes();
+        out.extend_from_slice(&[4, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
+    }
+}
+
+fn write_in<'a, K: KeyTable<'a>>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<K>) {
     match v {
         Value::Undefined => out.push(0),
         Value::Null => out.push(1),
         Value::Bool(false) => out.push(2),
         Value::Bool(true) => out.push(3),
-        Value::Num(n) => {
-            // a whole number that fits in an i32 (and is not -0) in four bytes
-            if n.fract() == 0.0 && *n >= -2147483648.0 && *n <= 2147483647.0 && !(*n == 0.0 && n.is_sign_negative()) {
-                let b = (*n as i32).to_le_bytes();
-                out.extend_from_slice(&[17, b[0], b[1], b[2], b[3]]);
-            } else {
-                let b = n.to_le_bytes();
-                out.extend_from_slice(&[4, b[0], b[1], b[2], b[3], b[4], b[5], b[6], b[7]]);
-            }
-        }
+        Value::Num(n) => put_num(out, *n),
         Value::Str(s) => {
             out.push(5);
             put_str(out, s);
@@ -640,33 +740,17 @@ fn write_in<'a>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<'a>) {
         }
         Value::Obj(kv) => {
             keys.ensure_tables();
-            let slot = Enc::slot_of(kv);
+            let slot = Enc::<K>::slot_of(kv);
             if let Some(shape) = keys.seen_shape(slot, kv) {
                 out.push(19);
                 put_u32(out, shape as usize);
-            } else if let Some(shape) = keys.known_shape(kv) {
+            } else if let Some(shape) = keys.known_shape(kv.iter().map(|(k, _)| k.as_str())) {
                 keys.see(slot, kv, shape);
                 out.push(19);
                 put_u32(out, shape as usize);
             } else {
-                out.push(18);
-                put_u32(out, kv.len());
-                let mut node = 0u32;
-                for (k, _) in kv {
-                    let id = put_key(out, k, &mut keys.keys);
-                    node = match keys.trie.get(&(node, id)) {
-                        Some(&n) => n,
-                        None => {
-                            let n = keys.shape_of.len() as u32;
-                            keys.shape_of.push(NO_SHAPE);
-                            keys.trie.insert((node, id), n);
-                            n
-                        }
-                    };
-                }
-                keys.shape_of[node as usize] = keys.shapes;
-                keys.see(slot, kv, keys.shapes);
-                keys.shapes += 1;
+                let shape = keys.put_new_shape(out, kv.len(), kv.iter().map(|(k, _)| k.as_str()));
+                keys.see(slot, kv, shape);
             }
             for (_, x) in kv {
                 write_in(x, out, keys);
@@ -717,7 +801,7 @@ pub fn to_bytes(v: &Value) -> Vec<u8> {
     // a small answer (most are) fills its first 256 bytes without a grow; a big one grows by doubling from there
     let mut out = Vec::with_capacity(256);
     if !write_lone_object(v, &mut out) {
-        write_in(v, &mut out, &mut Enc::new());
+        write_in(v, &mut out, &mut Enc::<Keys>::new());
     }
     out
 }
@@ -759,11 +843,194 @@ fn write_lone_object(v: &Value, out: &mut Vec<u8>) -> bool {
     for (k, _) in kv {
         put_str(out, k.as_str());
     }
-    let mut enc = Enc::new();
+    let mut enc = Enc::<Keys>::new();
     for (_, x) in kv {
         write_in(x, out, &mut enc);
     }
     true
+}
+
+// ---- writing as it goes -------------------------------------------------------------------------------------
+
+/// Writes an answer's bytes as the answer is made, not from a Value built whole first: the same bytes to_bytes gives for
+/// the value the calls describe, so the answer can be written as its parts are made and each part dropped once written
+/// (an op's memory peak is then the bytes and the part in hand, not the bytes and the whole Value). Its parts are written
+/// in the value's order, each by the call for its kind: `obj` (or `obj_static`) then the object's values in its keys'
+/// order; `arr` (or `arr_open`, then the items, then `arr_close` with their count) then the items; `map` then each key
+/// and value; or any part as a Value with `value`. Keys and shapes are numbered across all of them as to_bytes numbers
+/// them, so the objects `value` writes and those `obj` writes share their shapes. The bytes are the answer once `finish`
+/// gives them: an op answers `wasm::encoded(writer.finish())`.
+pub struct Writer {
+    out: Vec<u8>,
+    enc: Enc<OwnedKeys>,
+    /// shapes by the address and length of a `&'static` key list (obj_static): its address is its own for the program's life
+    statics: std::collections::HashMap<(usize, usize), u32, std::hash::BuildHasherDefault<Fnv>>,
+}
+
+/// Where an array of a count not yet known was opened (Writer::arr_open): its count is written at arr_close.
+#[must_use]
+pub struct ArrOpen(usize);
+
+impl Default for Writer {
+    fn default() -> Self {
+        Writer::new()
+    }
+}
+
+impl Writer {
+    pub fn new() -> Writer {
+        Writer::with_capacity(256)
+    }
+
+    /// A writer whose bytes have room for `n` before they grow.
+    pub fn with_capacity(n: usize) -> Writer {
+        let mut enc = Enc::<OwnedKeys>::new();
+        enc.ensure_tables();
+        Writer { out: Vec::with_capacity(n), enc, statics: Default::default() }
+    }
+
+    /// The bytes written so far.
+    pub fn len(&self) -> usize {
+        self.out.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.out.is_empty()
+    }
+
+    /// The bytes: the answer, as to_bytes would give it.
+    pub fn finish(self) -> Vec<u8> {
+        self.out
+    }
+
+    pub fn undefined(&mut self) {
+        self.out.push(0);
+    }
+
+    pub fn null(&mut self) {
+        self.out.push(1);
+    }
+
+    pub fn bool(&mut self, b: bool) {
+        self.out.push(if b { 3 } else { 2 });
+    }
+
+    pub fn num(&mut self, n: f64) {
+        put_num(&mut self.out, n);
+    }
+
+    pub fn str(&mut self, s: &str) {
+        self.out.push(5);
+        put_str(&mut self.out, s);
+    }
+
+    /// A string as UTF-16 code units (Value::Str16).
+    pub fn str16(&mut self, u: &[u16]) {
+        self.out.push(16);
+        put_items(&mut self.out, u, u16::to_le_bytes);
+    }
+
+    /// A Uint8Array (Value::Bytes).
+    pub fn bytes(&mut self, b: &[u8]) {
+        self.out.push(8);
+        put_u32(&mut self.out, b.len());
+        self.out.extend_from_slice(b);
+    }
+
+    /// A plain list of numbers (Value::Nums).
+    pub fn nums(&mut self, n: &[f64]) {
+        self.out.push(9);
+        put_items(&mut self.out, n, f64::to_le_bytes);
+    }
+
+    pub fn f32s(&mut self, n: &[f32]) {
+        self.out.push(10);
+        put_items(&mut self.out, n, f32::to_le_bytes);
+    }
+
+    pub fn f64s(&mut self, n: &[f64]) {
+        self.out.push(11);
+        put_items(&mut self.out, n, f64::to_le_bytes);
+    }
+
+    pub fn u16s(&mut self, n: &[u16]) {
+        self.out.push(12);
+        put_items(&mut self.out, n, u16::to_le_bytes);
+    }
+
+    pub fn u32s(&mut self, n: &[u32]) {
+        self.out.push(13);
+        put_items(&mut self.out, n, u32::to_le_bytes);
+    }
+
+    pub fn i32s(&mut self, n: &[i32]) {
+        self.out.push(14);
+        put_items(&mut self.out, n, i32::to_le_bytes);
+    }
+
+    /// An array of `n` items: the items are written next.
+    pub fn arr(&mut self, n: usize) {
+        self.out.push(6);
+        put_u32(&mut self.out, n);
+    }
+
+    /// An array whose count is known only once its items are written: the items next, then arr_close with their count.
+    pub fn arr_open(&mut self) -> ArrOpen {
+        self.out.push(6);
+        let at = self.out.len();
+        put_u32(&mut self.out, 0);
+        ArrOpen(at)
+    }
+
+    /// The count of the array arr_open opened: how many items were written since.
+    pub fn arr_close(&mut self, open: ArrOpen, n: usize) {
+        self.out[open.0..open.0 + 4].copy_from_slice(&(n as u32).to_le_bytes());
+    }
+
+    /// A Map of `n` entries: each key and its value are written next, in turn.
+    pub fn map(&mut self, n: usize) {
+        self.out.push(15);
+        put_u32(&mut self.out, n);
+    }
+
+    /// An object of these keys, in this order: its values are written next, one per key in the same order.
+    pub fn obj(&mut self, keys: &[&str]) {
+        self.obj_shape(keys);
+    }
+
+    /// An object of a key list the program holds for its whole life (a `&'static` list, as `&["x", "y"]` is): as obj,
+    /// its shape found by the list's address after the first time.
+    pub fn obj_static(&mut self, keys: &'static [&'static str]) {
+        let at = (keys.as_ptr() as usize, keys.len());
+        match self.statics.get(&at) {
+            Some(&shape) => {
+                self.out.push(19);
+                put_u32(&mut self.out, shape as usize);
+            }
+            None => {
+                let shape = self.obj_shape(keys);
+                self.statics.insert(at, shape);
+            }
+        }
+    }
+
+    fn obj_shape(&mut self, keys: &[&str]) -> u32 {
+        match self.enc.known_shape(keys.iter().copied()) {
+            Some(shape) => {
+                self.out.push(19);
+                put_u32(&mut self.out, shape as usize);
+                shape
+            }
+            None => self.enc.put_new_shape(&mut self.out, keys.len(), keys.iter().copied()),
+        }
+    }
+
+    /// A value written whole, as to_bytes writes it, its keys and shapes numbered with the rest: it may be dropped after.
+    pub fn value(&mut self, v: &Value) {
+        write_in(v, &mut self.out, &mut self.enc);
+        // the cache holds this value's key addresses, which other text may take once it is dropped
+        self.enc.forget_addresses();
+    }
 }
 
 // ---- reading ------------------------------------------------------------------------------------------------

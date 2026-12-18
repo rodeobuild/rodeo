@@ -349,6 +349,17 @@ glTF's unwarmed gate stays, as Chromium's first call still loses below it.
    left as views into the module's memory, which a later call's growth detaches (`format/src/wasm.check.ts` grows the
    memory after such a decode and checks every array). A crate used as a library gets `Value::Bytes` of them, as before.
 
+   To write an answer as it is made, use format's `value::Writer` (2026-12-18), not a writer of the crate's own: `obj`
+   or `obj_static` (a `&'static` key list, its shape then found by the list's address) and then the object's values in
+   key order, `arr(n)` or `arr_open` … `arr_close(open, n)`, `map(n)`, the scalars and typed arrays, and `value(&v)` for
+   a part that is still a Value, which may be dropped once written; then `wasm::encoded(w.finish())`. Keys and shapes are
+   numbered across all of these as to_bytes numbers them, so the bytes are to_bytes's of the value the calls describe and
+   the parts need not all exist at once. The Writer keeps its key text (to_bytes borrows the value's), and empties the
+   address cache after each `value`: a dropped value's key addresses may be taken by other text. `wireBytes.check.ts`
+   writes each of its values through the Writer (the probe's op 57: parts streamed, every third whole by `value` from a
+   copy dropped after, arrays counted or opened and closed, some key lists by obj_static) and compares the bytes with
+   to_bytes's; with the cache left full it fails.
+
    **A small call's own cost (2026-12-17).** Below a few hundred bytes of work, a call's fixed cost decides whether the
    module wins: on a one-point GeoJSON text it was about 3 µs against read.ts's 1 to 2 (native JSON.parse). Three parts
    of it are now cheaper, every answer the same bytes and values:
