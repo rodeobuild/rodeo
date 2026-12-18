@@ -248,27 +248,13 @@ export function exportSvg(doc: VwxDocument, layerIds: string[]): string {
 }
 
 /**
- * The hatched objects from which svg.wasm writes the file (op 30) faster than svgFromGather. The module draws a hatch's
- * lines faster (made-up rectangles and polygons hatched with a public sample's hatch: about 85 µs an object against 150)
- * and every other object slower (about 4 µs against 2.5; all 13 public samples and made-up drawings of 300 to 100,000
- * plain objects lose, 1.4 to 2.7 times), so a drawing is routed on its hatched objects' count and share. Timed on
- * svgExportRoute.check.ts (2026-12-12, first calls the best of three fresh starts from a collected heap): 1,000 objects of
- * which 5% are hatched win, 11.6 ms against 14.8 on the first call and 10.6 against 12.3 warm, and 2% lose (8.8 against
- * 8.2); 10,000 objects alike (5%: 119 against 128 first, 107 against 125 warm). So 50 hatched objects or more, and one
- * in 15 or more of the objects (6.7%), keep a margin. The gain is per line drawn, so a sparse hatch gains less than
- * the one measured.
- *
- * 2026-12-15, headless Chromium 156 (gates/ scratch; a fresh page on a made-up drawing with its hatch, the first call best
- * of 3, the warm call the best batch; the machine was loaded by other sessions): the module's first call against the
- * TypeScript's, the module first: 10 hatched of 100 objects 7.8 against 7.6 ms (2.5% behind, within the margin), 20 of
- * 100 9.3 against 12.5, 20 of 300 11.1 against 12.9, 50 of 300 15.1 against 23.1, 50 of 1,000 19.2 against 25.1; 10 of 150
- * 8.7 against 8.9. Warm: 10 of 100 1.57 against 2.94 ms, 20 of 100 2.81 against 5.63, 5 of 60 0.82 against 1.50, 10 of 150
- * 1.86 against 3.66, 50 of 1,000 10.0 against 16.5. The module's first call is level or ahead from 10 hatched, so the
- * floor is 10 (was 50); the ratio of 15 objects per hatched object holds, since 10 of 150 still wins first and warm.
+ * The fewest objects a drawing has for svg.wasm (op 40, the flat wire) to write it. Measured in svgExportRoute.check.ts
+ * (2026-12-18, solo, fresh processes, ROUTE_FIRSTS=9; the module's first call after warmHere, as the editor has it, and
+ * warm): from 7 objects the module wins both (a 7-object drawing 0.30 against 1.17 ms first, 0.23 against 1.04 warm; 43
+ * objects 0.60 to 0.72 against 0.68 to 0.87 first, 0.42 to 0.45 against 0.56 to 0.91 warm), and every public sample
+ * above it wins (1,242 to 4,924 objects). 0 and 1 objects lose (0.10 to 0.11 against 0.06 to 0.07 ms first), so the gate is 7.
  */
-export const MODULE_SVG_HATCHED = 10;
-/** The objects a drawing may hold for each hatched one before the module's cost on the rest outweighs its gain on the hatches. */
-export const MODULE_SVG_ENTRIES_PER_HATCHED = 15;
+export const MODULE_SVG_MIN_ENTRIES = 7;
 
 /** The objects a gathered drawing draws, every layer's. */
 export function svgEntries(g: SvgGather): number {
@@ -295,14 +281,9 @@ export function svgHatched(g: SvgGather): number {
   return n;
 }
 
-/**
- * The route's gate: whether svg.wasm writes this gathered drawing. The module writes a hatch's lines faster than the
- * TypeScript and every other object slower, so it takes a drawing with MODULE_SVG_HATCHED hatched objects or more, and
- * no more than MODULE_SVG_ENTRIES_PER_HATCHED objects in all for each.
- */
+/** The route's gate: whether svg.wasm writes this gathered drawing (see MODULE_SVG_MIN_ENTRIES). */
 export function moduleWritesSvg(g: SvgGather): boolean {
-  const hatched = svgHatched(g);
-  return hatched >= MODULE_SVG_HATCHED && svgEntries(g) <= MODULE_SVG_ENTRIES_PER_HATCHED * hatched;
+  return svgEntries(g) >= MODULE_SVG_MIN_ENTRIES;
 }
 
 /**
@@ -316,11 +297,278 @@ export function exportSvgParts(doc: VwxDocument, layerIds: string[]): string[] {
   if (held) return held;
   const g = gatherSvg(doc, layerIds);
   if (wasm.inUse() && moduleWritesSvg(g)) {
-    const out = wasm.call(30, g);
+    const out = wasm.call(40, flatGather(g));
     if (out !== NO_WASM) return out as string[];
   }
   return svgFromGather(g);
 }
+
+/**
+ * The flat wire for op 40 (svg_write.rs's flat_entries reads it): each layer's objects as typed rows, the shapes' points
+ * as one Float64Array, the class and text strings as a string table. An object a row can't say exactly (a style, clip,
+ * holes, fill mapping, markers, a shape kind or key outside the flat kinds (IGNORED_KEYS aside), an attribute or flag of
+ * the wrong type) goes whole in `rest`, as Entry::from_value reads it, so the module's Entry is the TypeScript's for
+ * every object. Row slots are read by flat_entry in svg_write.rs; keep the two in step.
+ */
+export const FLAT_W = 40;
+const FLAT_KINDS = ["line", "rect", "polygon", "polyline", "locus", "arc", "text"] as const;
+const FL_GRAYED = 1;
+const FL_WIREFRAME = 2;
+const FL_HOLE = 4;
+const FL_NESTED = 8;
+const FL_FADE = 16;
+const FL_OWN = 32;
+const FL_LINE_STYLE = 64;
+const FL_SHADOW = 128;
+const FL_PATTERN_SCALE = 256;
+const FL_BBOX = 1024;
+const FL_CLOSED = 2048;
+const FL_REST = 4096;
+const TXF_STYLE = 1;
+const TXF_BOLD = 2;
+const TXF_BOLD_ON = 4;
+const TXF_ITALIC = 8;
+const TXF_ITALIC_ON = 16;
+const TXF_UNDERLINE = 32;
+const TXF_UNDERLINE_ON = 64;
+const BASE_KEYS = ["kind", "points", "closed", "bbox"];
+const ARC_KEYS = ["center", "rx", "ry", "startAngle", "sweepAngle"];
+const TEXT_KEYS = ["text", "anchor", "textSize", "textAngle", "hAlign", "vAlign", "fontIndex", "textStyle", "bold", "italic", "underline"];
+/**
+ * Shape keys the writer never reads: a polyline's vertices (its points are its outline), a rounded rectangle's roundRect
+ * (its points are the rounded outline), a text's lines (the writer lays text out from its text and anchor). An object
+ * carrying them is flat all the same, and the writer draws it as it draws the rest (checked on the drawings of
+ * svgExportRoute.check.ts). Measured on made-up drawings: without them 43% of the objects went to the generic wire.
+ */
+const IGNORED_KEYS = ["vertices", "roundRect", "lines"];
+
+const isNum = (v: unknown): v is number => typeof v === "number";
+const isBool = (v: unknown): v is boolean => typeof v === "boolean";
+const absent = (v: unknown): boolean => v === undefined || v === null;
+/** Whether `p` is a point: exactly the own keys x and y, both numbers (the keys counted without an Object.keys array). */
+const isPt = (p: unknown): boolean => {
+  if (typeof p !== "object" || p === null) return false;
+  const q = p as { x?: unknown; y?: unknown };
+  if (!(isNum(q.x) && isNum(q.y))) return false;
+  let n = 0;
+  for (const k in p) if (Object.prototype.hasOwnProperty.call(p, k)) n++;
+  return n === 2;
+};
+
+type Pt2 = { x: number; y: number };
+const BASE_SHAPE_KEYS: readonly string[] = BASE_KEYS;
+const ARC_SHAPE_KEYS: readonly string[] = [...BASE_KEYS, ...ARC_KEYS];
+const TEXT_SHAPE_KEYS: readonly string[] = [...BASE_KEYS, ...TEXT_KEYS];
+
+/**
+ * The flat kind code of an object's shape (its index in FLAT_KINDS), or -1 when the shape needs the generic wire: a kind
+ * outside the flat kinds, a key the writer doesn't have (IGNORED_KEYS aside), or a field of the wrong type. The checks
+ * read the shape without making its copy (flatLayer reads the fields it writes).
+ */
+function flatCode(s: unknown): number {
+  if (typeof s !== "object" || s === null) return -1;
+  const o = s as Record<string, unknown>;
+  const code = FLAT_KINDS.indexOf(o.kind as (typeof FLAT_KINDS)[number]);
+  if (code < 0 || !Array.isArray(o.points) || !o.points.every(isPt)) return -1;
+  if (!(o.closed === undefined || isBool(o.closed))) return -1;
+  const allowed = code === 5 ? ARC_SHAPE_KEYS : code === 6 ? TEXT_SHAPE_KEYS : BASE_SHAPE_KEYS;
+  for (const k in o) {
+    if (!Object.prototype.hasOwnProperty.call(o, k)) continue;
+    if (!allowed.includes(k) && !IGNORED_KEYS.includes(k)) return -1;
+  }
+  if (!absent(o.bbox)) {
+    const b = o.bbox as Record<string, unknown>;
+    if (typeof b !== "object" || !isNum(b.x0) || !isNum(b.y0) || !isNum(b.x1) || !isNum(b.y1)) return -1;
+  }
+  if (code === 5) {
+    if (!isPt(o.center) || !isNum(o.rx) || !isNum(o.ry) || !isNum(o.startAngle) || !isNum(o.sweepAngle)) return -1;
+  } else if (code === 6) {
+    if (typeof o.text !== "string" || !isPt(o.anchor)) return -1;
+    if (!isNum(o.textSize) || !isNum(o.textAngle) || !isNum(o.hAlign) || !isNum(o.vAlign) || !isNum(o.fontIndex)) return -1;
+    if (!(absent(o.textStyle) || isNum(o.textStyle))) return -1;
+    if (!(absent(o.bold) || isBool(o.bold)) || !(absent(o.italic) || isBool(o.italic)) || !(absent(o.underline) || isBool(o.underline))) return -1;
+  }
+  return code;
+}
+
+/** A text's optional flag as the row reads it: undefined when absent, else the boolean. */
+function optBool(v: unknown): boolean | undefined {
+  return absent(v) ? undefined : (v as boolean);
+}
+
+/** One layer's objects as the flat wire has them (see flatGather). Plain loops and no per-object copies: the flat gather is the module's whole crossing cost. */
+export function flatLayer(l: SvgLayer): { name: string; title: string; rows: Float64Array; pts: Float64Array; strs: string[]; rest: unknown[] } {
+  const entries = l.entries;
+  const rows = new Float64Array(entries.length * FLAT_W);
+  const pts: number[] = [];
+  const strs: string[] = [];
+  const strIndex = new Map<string, number>();
+  const intern = (s: string): number => {
+    let i = strIndex.get(s);
+    if (i === undefined) {
+      i = strs.length;
+      strs.push(s);
+      strIndex.set(s, i);
+    }
+    return i;
+  };
+  const rest: unknown[] = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i]!;
+    const o = i * FLAT_W;
+    const code = flatCode(e.shape);
+    const a = e.attrs as unknown as Record<string, unknown> | null;
+    const flat =
+      code >= 0 &&
+      isNum(e.classIndex) && isNum(e.scale) && typeof e.className === "string" &&
+      isBool(e.classGrayed) && isBool(e.wireframe) && isBool(e.hole) && isBool(e.nested) && isBool(e.fade) && isBool(e.own) &&
+      absent(e.style) && absent(e.clip) && absent(e.fillMap) && absent(e.hatchMap) && absent(e.markers) &&
+      (absent(e.holes) || (Array.isArray(e.holes) && e.holes.length === 0)) &&
+      (absent(e.lineStyle) || isNum(e.lineStyle)) && (absent(e.shadow) || isNum(e.shadow)) && (absent(e.patternScale) || isNum(e.patternScale)) &&
+      typeof a === "object" && a !== null &&
+      isNum(a.lineStyle) && isNum(a.lineWeight) && isNum(a.penFore) && isNum(a.fillBack) && isNum(a.fillFore) && isNum(a.fillPattern) && isNum(a.fillOpacity) && isNum(a.penOpacity);
+    if (!flat) {
+      rows[o + 1] = FL_REST;
+      rest.push([i, e]);
+      continue;
+    }
+    const s = e.shape as unknown as Record<string, unknown>;
+    const pl = s.points as Pt2[];
+    const hasBox = !absent(s.bbox);
+    let flags = 0;
+    if (e.classGrayed) flags |= FL_GRAYED;
+    if (e.wireframe) flags |= FL_WIREFRAME;
+    if (e.hole) flags |= FL_HOLE;
+    if (e.nested) flags |= FL_NESTED;
+    if (e.fade) flags |= FL_FADE;
+    if (e.own) flags |= FL_OWN;
+    if (!absent(e.lineStyle)) flags |= FL_LINE_STYLE;
+    if (!absent(e.shadow)) flags |= FL_SHADOW;
+    if (!absent(e.patternScale)) flags |= FL_PATTERN_SCALE;
+    if (hasBox) flags |= FL_BBOX;
+    if (s.closed === true) flags |= FL_CLOSED;
+    rows[o] = e.classIndex;
+    rows[o + 1] = flags;
+    rows[o + 2] = e.scale;
+    rows[o + 3] = (e.lineStyle as number | undefined) ?? 0;
+    rows[o + 4] = (e.shadow as number | undefined) ?? 0;
+    rows[o + 5] = (e.patternScale as number | undefined) ?? 0;
+    rows[o + 6] = a.lineStyle as number;
+    rows[o + 7] = a.lineWeight as number;
+    rows[o + 8] = a.penFore as number;
+    rows[o + 9] = a.fillBack as number;
+    rows[o + 10] = a.fillFore as number;
+    rows[o + 11] = a.fillPattern as number;
+    rows[o + 12] = a.fillOpacity as number;
+    rows[o + 13] = a.penOpacity as number;
+    rows[o + 14] = code;
+    rows[o + 15] = pts.length / 2;
+    rows[o + 16] = pl.length;
+    for (let k = 0; k < pl.length; k++) pts.push(pl[k]!.x, pl[k]!.y);
+    if (hasBox) {
+      const b = s.bbox as { x0: number; y0: number; x1: number; y1: number };
+      rows[o + 17] = b.x0;
+      rows[o + 18] = b.y0;
+      rows[o + 19] = b.x1;
+      rows[o + 20] = b.y1;
+    }
+    rows[o + 21] = intern(e.className);
+    if (code === 5) {
+      const c = s.center as Pt2;
+      rows[o + 22] = c.x;
+      rows[o + 23] = c.y;
+      rows[o + 24] = s.rx as number;
+      rows[o + 25] = s.ry as number;
+      rows[o + 26] = s.startAngle as number;
+      rows[o + 27] = s.sweepAngle as number;
+    } else if (code === 6) {
+      const at = s.anchor as Pt2;
+      rows[o + 28] = at.x;
+      rows[o + 29] = at.y;
+      rows[o + 30] = s.textSize as number;
+      rows[o + 31] = s.textAngle as number;
+      rows[o + 32] = s.hAlign as number;
+      rows[o + 33] = s.vAlign as number;
+      rows[o + 34] = s.fontIndex as number;
+      const style = absent(s.textStyle) ? undefined : (s.textStyle as number);
+      const bold = optBool(s.bold);
+      const italic = optBool(s.italic);
+      const underline = optBool(s.underline);
+      rows[o + 35] = style ?? 0;
+      rows[o + 36] = intern(s.text as string);
+      let tf = 0;
+      if (style !== undefined) tf |= TXF_STYLE;
+      if (bold !== undefined) tf |= TXF_BOLD;
+      if (bold) tf |= TXF_BOLD_ON;
+      if (italic !== undefined) tf |= TXF_ITALIC;
+      if (italic) tf |= TXF_ITALIC_ON;
+      if (underline !== undefined) tf |= TXF_UNDERLINE;
+      if (underline) tf |= TXF_UNDERLINE_ON;
+      rows[o + 37] = tf;
+    }
+  }
+  return { name: l.name, title: l.title, rows, pts: Float64Array.from(pts), strs, rest };
+}
+
+/** The gather as op 40 takes it: every layer in the flat wire, the rest of the gather as it is. */
+export function flatGather(g: SvgGather): Omit<SvgGather, "layers"> & { layers: ReturnType<typeof flatLayer>[] } {
+  return { ...g, layers: g.layers.map(flatLayer) };
+}
+
+/**
+ * svg.wasm's writer warm-up (format's WasmSlot.warmWith; the editor runs it when File > Export opens, formatWarm.ts's
+ * warmExports): one of each flat kind (a rectangle, a line, an arc, a text) written by op 40, so the writer's code and the
+ * flat reader are compiled before the first Export SVG. Made up here, from no drawing.
+ */
+const WARM_ATTRS = { lineStyle: 2, lineWeight: 25, penFore: 0, fillBack: 0, fillFore: 0, fillPattern: 0, fillOpacity: 100, penOpacity: 100 };
+const WARM_BOX = { x0: 0, y0: 0, x1: 100, y1: 50 };
+const warmEntry = (shape: unknown): SvgEntry => ({
+  classIndex: 0,
+  className: "Warm",
+  classGrayed: false,
+  shape: shape as Shape,
+  scale: 1,
+  lineStyle: undefined,
+  attrs: WARM_ATTRS as unknown as Attributes,
+  wireframe: false,
+  style: undefined,
+  hole: false,
+  nested: false,
+  holes: [],
+  fillMap: undefined,
+  hatchMap: undefined,
+  patternScale: undefined,
+  markers: undefined,
+  clip: undefined,
+  shadow: undefined,
+  fade: false,
+  own: false,
+});
+const WARM_GATHER: SvgGather = {
+  layers: [
+    {
+      name: "Warm",
+      title: "",
+      entries: [
+        warmEntry({ kind: "rect", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 100, y: 50 }, { x: 0, y: 50 }], closed: true, bbox: WARM_BOX }),
+        warmEntry({ kind: "line", points: [{ x: 0, y: 0 }, { x: 100, y: 50 }], closed: false, bbox: WARM_BOX }),
+        warmEntry({ kind: "polygon", points: [{ x: 0, y: 0 }, { x: 100, y: 0 }, { x: 50, y: 40 }], closed: true, bbox: WARM_BOX }),
+        warmEntry({ kind: "polyline", points: [{ x: 0, y: 0 }, { x: 30, y: 40 }, { x: 100, y: 10 }], closed: false, bbox: WARM_BOX }),
+        warmEntry({ kind: "locus", points: [{ x: 10, y: 10 }], closed: false, bbox: WARM_BOX }),
+        warmEntry({ kind: "arc", points: [], closed: false, bbox: WARM_BOX, center: { x: 50, y: 25 }, rx: 25, ry: 25, startAngle: 0, sweepAngle: 360 }),
+        warmEntry({ kind: "text", points: [], closed: false, bbox: WARM_BOX, text: "Warm", anchor: { x: 0, y: 0 }, textSize: 2, textAngle: 0, hAlign: 0, vAlign: 0, fontIndex: 0 }),
+      ],
+    },
+  ],
+  shadows: [],
+  colors: [],
+  lineTypes: [],
+  fonts: ["Arial"],
+  hatches: [],
+  stops: [],
+};
+wasm.warmWith(() => [[40, flatGather(WARM_GATHER)]]);
+export { wasm };
 
 /** A document whose module can write the SVG itself (the vwx package's Model). */
 interface HoldsSvg {
