@@ -8,6 +8,7 @@
 //! (sitePathShapes ops 401 to 449, gradeShapes ops 451 to 499).
 
 pub mod clip;
+pub mod grade_shapes;
 pub mod grading;
 pub mod path_shapes;
 pub mod site_model;
@@ -24,6 +25,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1 => grading::call(own, &input),
         2 => terrain::call(own, &input),
         3 => clip::call(own, &input),
+        4 if own >= 50 => grade_shapes::call(own - 50, &input),
         4 => path_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
