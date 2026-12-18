@@ -2,10 +2,17 @@
 // conversions, the soft colour ranges Photoshop's Hue/Saturation, Selective Color and Black & White
 // use, and a box blur for the local commands. Pure: no DOM, so adjust.check.ts runs it in node.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "../wasm.ts";
 import type { Raster } from "../types.ts";
 
 /** A 256-entry table: a channel value 0–255 in, the value it becomes out. */
 export type Lut = Uint8ClampedArray;
+
+/** The bytes of a picture or table as the module takes them (a Uint8Array over the same bytes). */
+export function u8(a: Uint8Array | Uint8ClampedArray): Uint8Array {
+  return new Uint8Array(a.buffer, a.byteOffset, a.length);
+}
 
 /** Holds `v` between `lo` and `hi`. */
 export function clamp(v: number, lo: number, hi: number): number {
@@ -36,6 +43,22 @@ export function lutAll(src: Raster, dst: Raster, lut: Lut): void {
 
 /** `src` into `dst` through a table each for red, green and blue. */
 export function lutRgb(src: Raster, dst: Raster, r: Lut, g: Lut, b: Lut): void {
+  const { width: w, height: h } = src;
+  if (
+    src.data instanceof Uint8ClampedArray && dst.data instanceof Uint8ClampedArray && r.length === 256 && g.length === 256 && b.length === 256 &&
+    Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 && src.data.length === w * h * 4 && dst.data.length === src.data.length
+  ) {
+    const out = wasm.call(401, [u8(src.data), u8(dst.data), w, h, u8(r), u8(g), u8(b)]);
+    if (out !== NO_WASM) {
+      dst.data.set(out as Uint8Array);
+      return;
+    }
+  }
+  lutRgbTs(src, dst, r, g, b);
+}
+
+/** The TypeScript lutRgb (lutRgb's body, kept for the module's fallback and its check). */
+export function lutRgbTs(src: Raster, dst: Raster, r: Lut, g: Lut, b: Lut): void {
   const s = src.data;
   const d = dst.data;
   for (let i = 0; i < s.length; i += 4) {

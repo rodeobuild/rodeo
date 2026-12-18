@@ -3,7 +3,10 @@
 // Auto Color). Pure functions over straight RGBA rasters; alpha is never changed. Used by specs.ts.
 
 import { byte, clamp, histogramOf, identityLut, lumaOf, lutAll, lutRgb, makeLut, mapRgb, noiseAt, percentile, smoothstep, type Lut } from "./color.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "../wasm.ts";
 import type { Raster } from "../types.ts";
+import { u8 } from "./color.ts";
 
 /** The channels a Levels or Curves setting can be for: all of them together, or one. */
 export type ChannelId = "rgb" | "r" | "g" | "b";
@@ -206,7 +209,28 @@ export function posterize(src: Raster, dst: Raster, levels: number): void {
 }
 
 /** Threshold: each pixel's luminosity becomes black below `level` and white from it (1…255). */
+/** Whether a pair of pictures is what the module takes: RGBA bytes of one whole size, the same length. */
+function pixelsOk(src: Raster, dst: Raster): boolean {
+  const { width: w, height: h } = src;
+  return (
+    src.data instanceof Uint8ClampedArray && dst.data instanceof Uint8ClampedArray &&
+    Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0 && src.data.length === w * h * 4 && dst.data.length === src.data.length
+  );
+}
+
 export function threshold(src: Raster, dst: Raster, level: number): void {
+  if (pixelsOk(src, dst)) {
+    const out = wasm.call(402, [u8(src.data), u8(dst.data), src.width, src.height, level]);
+    if (out !== NO_WASM) {
+      dst.data.set(out as Uint8Array);
+      return;
+    }
+  }
+  thresholdTs(src, dst, level);
+}
+
+/** The TypeScript threshold (threshold's body, kept for the module's fallback and its check). */
+export function thresholdTs(src: Raster, dst: Raster, level: number): void {
   mapRgb(src, dst, (r, g, b, o) => {
     const v = lumaOf(r, g, b) >= level ? 255 : 0;
     o[0] = v;
@@ -217,6 +241,18 @@ export function threshold(src: Raster, dst: Raster, level: number): void {
 
 /** Desaturate: each pixel becomes grey at the middle of its brightest and darkest channels, as Photoshop's does. */
 export function desaturate(src: Raster, dst: Raster): void {
+  if (pixelsOk(src, dst)) {
+    const out = wasm.call(403, [u8(src.data), u8(dst.data), src.width, src.height]);
+    if (out !== NO_WASM) {
+      dst.data.set(out as Uint8Array);
+      return;
+    }
+  }
+  desaturateTs(src, dst);
+}
+
+/** The TypeScript desaturate (desaturate's body, kept for the module's fallback and its check). */
+export function desaturateTs(src: Raster, dst: Raster): void {
   mapRgb(src, dst, (r, g, b, o) => {
     const v = (Math.max(r, g, b) + Math.min(r, g, b)) / 2;
     o[0] = v;
@@ -227,6 +263,18 @@ export function desaturate(src: Raster, dst: Raster): void {
 
 /** Grayscale: each pixel becomes its luminosity in all three channels. */
 export function grayscale(src: Raster, dst: Raster): void {
+  if (pixelsOk(src, dst)) {
+    const out = wasm.call(404, [u8(src.data), u8(dst.data), src.width, src.height]);
+    if (out !== NO_WASM) {
+      dst.data.set(out as Uint8Array);
+      return;
+    }
+  }
+  grayscaleTs(src, dst);
+}
+
+/** The TypeScript grayscale (grayscale's body, kept for the module's fallback and its check). */
+export function grayscaleTs(src: Raster, dst: Raster): void {
   mapRgb(src, dst, (r, g, b, o) => {
     const v = lumaOf(r, g, b);
     o[0] = v;
