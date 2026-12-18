@@ -188,9 +188,11 @@ for (const r of rows) {
 // drawing the module wins warm by 20% or more may take up to 5% longer on its first call (printed; it widens no gate)
 for (const r of rows) {
   if (!r.routed) continue;
-  // the route is op 40 (no size gate): it must be no more than 5% slower than the TypeScript, warm and on the first call
-  if (r.flat > 1.05 * r.ts) fail(`${r.drawing}: routed, but op 40 takes ${f(r.flat)} ms warm against the TypeScript's ${f(r.ts)}`);
-  if (r.flatFirst > 1.05 * r.tsFirst) fail(`${r.drawing}: routed, but op 40's first call takes ${f(r.flatFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
+  // the route is op 40: it must win warm, and win its first call or take the one tolerance above
+  if (r.flat > r.ts) fail(`${r.drawing}: routed, but op 40 takes ${f(r.flat)} ms warm against the TypeScript's ${f(r.ts)}`);
+  if (r.flatFirst <= r.tsFirst) continue;
+  if (r.ts >= 1.2 * r.flat && r.flatFirst <= 1.05 * r.tsFirst) console.log(`     ${r.drawing}: routed on the tolerance (op 40's first call ${f(r.flatFirst)} against ${f(r.tsFirst)} ms, warm ${(r.ts / r.flat).toFixed(2)} times faster)`);
+  else fail(`${r.drawing}: routed, but op 40's first call takes ${f(r.flatFirst)} ms against the TypeScript's ${f(r.tsFirst)}`);
 }
 console.log(failures ? `${failures} failures` : `all svgExportRoute checks pass (${rows.length} drawings timed, ${rows.filter((r) => r.routed).length} routed; ${routedSame} routed exports the same as the TypeScript)`);
 if (failures) process.exit(1);

@@ -75,8 +75,9 @@ const PACKAGES: Record<string, () => Promise<object>> = {
   gdtf: () => import("@rodeo.build/gdtf"),
   // the EPS and EMF page writers (their warm-up: eps/src/write.ts, emf/src/write.ts; warmExports runs them when File >
   // Export opens), so the first Export EPSF or EMF finds its writer compiled and wins at every size
-  // the SVG writer (its warm-up: svg/src/write.ts, op 40 on a made-up gather; warmExports runs it when File > Export opens)
-  svg: () => import("@rodeo.build/svg/write"),
+  // the SVG writer (its warm-up: svg/src/write.ts, op 40 on a made-up gather; warmExports runs it when File > Export opens),
+  // under its own name: "svg" stays the reader, a PREPARED format a dragged or chosen .svg prepares
+  svgWrite: () => import("@rodeo.build/svg/write"),
   eps: () => import("@rodeo.build/eps/write"),
   emf: () => import("@rodeo.build/emf/write"),
   // the Sweet Home 3D reader's module, and its yUpModel (op 2, read.ts's warm-up: routed from 10,000 triangles, so the
@@ -292,7 +293,7 @@ export function warmExports(): void {
   void warmFormat("collada");
   void warmFormat("eps");
   void warmFormat("emf");
-  void warmFormat("svg");
+  void warmFormat("svgWrite");
 }
 
 /** Warms the package that reads a file of this name, if it is one PACKAGES warms. */
