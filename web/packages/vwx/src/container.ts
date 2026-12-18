@@ -31,7 +31,7 @@
 import { NO_WASM } from "@rodeo.build/format";
 import { concat, readAscii, setU32, setU32be, setU64, u32, u32be, u64 } from "./bytes.ts";
 import { CHECK_SPAN, ChunkTable, chunkSum, FileStream, HOLD_HEAD, HeldEntry, type HeldTable, type HoldPlan, Holder, TOKEN, expansion, heldPart } from "./held.ts";
-import { legacyHeader, type LegacyKind, type LegacyLayout, legacyRecords, legacyStart, legacyStop, savedYear, unreadableMessage } from "./legacy.ts";
+import { legacyHeader, type LegacyKind, type LegacyLayout, type LegacyRead, legacyRead, legacyStart, legacyStop, savedYear, unreadableMessage } from "./legacy.ts";
 import { unitsName } from "./settings.ts";
 import { blockLength, compress, decompress, decompressInto } from "./snappy.ts";
 import { wasm } from "./wasm.ts";
@@ -232,10 +232,10 @@ function olderStop(layout: LegacyLayout | null, body: Uint8Array): string | null
  * The records of a body in an older layout (legacy.ts), or null when it isn't one (or stops partway,
  * when it is read as Snappy chunks after all). One that fails to convert fails with the year it was saved in.
  */
-function olderRecords(layout: LegacyLayout | null, body: Uint8Array, savedWith: string): { records: Uint8Array[]; kind: LegacyKind } | null {
+function olderRecords(layout: LegacyLayout | null, body: Uint8Array, savedWith: string): LegacyRead | null {
   if (!layout) return null;
   try {
-    return legacyRecords(layout, body);
+    return legacyRead(layout, body);
   } catch (err) {
     throw unconverted(err, savedWith);
   }
@@ -263,6 +263,11 @@ export function bytesSource(bytes: Uint8Array): ByteSource {
 export interface OpenedContainer extends Omit<Container, "raw"> {
   /** each record's bytes, in stream order */
   readonly records: Uint8Array[];
+  /**
+   * the index of each run's first record, when the reader knows them (recordRuns.ts): a run's records lie back to back
+   * in one buffer, each one's first eight bytes its length
+   */
+  readonly runs?: readonly number[];
   /** the parts left in the file (`hold`), and the file's stream they are read from; null when none were */
   readonly held: { readonly table: HeldTable; readonly stream: FileStream } | null;
 }
@@ -374,7 +379,7 @@ export async function readContainerStream(src: ByteSource, options: StreamOption
   const read = older ? olderRecords(layout, older, head.savedWith) : null;
   if (read) {
     const { header, units } = legacyHeader(start.subarray(0, head.body));
-    return { header, createdWith: head.createdWith, savedWith: head.savedWith, build: head.build, records: read.records, chunkCount: 0, units, converted: read.kind, held: null };
+    return { header, createdWith: head.createdWith, savedWith: head.savedWith, build: head.build, records: read.records, runs: read.runs, chunkCount: 0, units, converted: read.kind, held: null };
   }
   try {
     return await readChunks(src, options, start, head);
@@ -435,6 +440,7 @@ async function readChunks(src: ByteSource, options: StreamOptions, start: Uint8A
     savedWith: head.savedWith,
     build: head.build,
     records: carver.finish(),
+    runs: carver.runs,
     chunkCount: chunks,
     units: findUnits(header),
     converted: null,
@@ -453,6 +459,15 @@ const SLAB = 8 << 20;
  */
 export class RecordCarver {
   private readonly records: Uint8Array[] = [];
+  /**
+   * the index of each run's first record (recordRuns.ts): a record cut from where the last one ended in the same piece,
+   * or put in the same slab after the last, is in its run. Every record is cut by its size field, so that field is its
+   * length, but for one a Holder sealed (its own buffer, so a run of one)
+   */
+  readonly runs: number[] = [];
+  /** the piece or slab the last record is a view of, and where in it that record ends (null after one of its own) */
+  private runSource: Uint8Array | null = null;
+  private runEnd = 0;
   private slab = new Uint8Array(0);
   private used = 0;
   /** the record being cut: its size (0 between records) and how much of it has come */
@@ -488,6 +503,7 @@ export class RecordCarver {
         // a slab (a drawing of 600,000 records paid a copy and a set for each). The same checks begin makes.
         if (!this.holder && size >= 0x50 && p + size <= piece.length) {
           this.at += size;
+          this.noteRun(piece, p, p + size);
           this.records.push(piece.subarray(p, p + size));
           p += size;
           continue;
@@ -585,7 +601,10 @@ export class RecordCarver {
 
   private end(): void {
     let record = this.record!;
-    if (this.plan) record = this.holder!.seal(record, this.plan, this.recordAt + this.plan.start, this.partHead, this.partTail);
+    if (this.plan) {
+      record = this.holder!.seal(record, this.plan, this.recordAt + this.plan.start, this.partHead, this.partTail);
+      this.noteRun(null, 0, 0);
+    }
     this.records.push(record);
     this.record = null;
     this.plan = null;
@@ -593,13 +612,24 @@ export class RecordCarver {
   }
 
   private allocate(size: number): Uint8Array {
-    if (size > SHARED_MAX) return new Uint8Array(size);
+    if (size > SHARED_MAX) {
+      this.noteRun(null, 0, 0);
+      return new Uint8Array(size);
+    }
     if (this.used + size > this.slab.length) {
       this.slab = new Uint8Array(SLAB);
       this.used = 0;
     }
+    this.noteRun(this.slab, this.used, this.used + size);
     this.used += size;
     return this.slab.subarray(this.used - size, this.used);
+  }
+
+  /** Notes where the record about to be pushed lies: [from, to) of `source`, or (null) bytes of its own. */
+  private noteRun(source: Uint8Array | null, from: number, to: number): void {
+    if (source === null || source !== this.runSource || from !== this.runEnd) this.runs.push(this.records.length);
+    this.runSource = source;
+    this.runEnd = to;
   }
 }
 

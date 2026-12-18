@@ -27,6 +27,7 @@
 //! csgMax is the triangle limit of the booleans (csgLimit()) and steps the turn steps (currentTurnSteps()): the module
 //! has no state of its own for either, so the caller passes the values the TypeScript would read.
 
+use std::cell::OnceCell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
@@ -39,7 +40,7 @@ use crate::dview;
 use crate::held_doc::with_records;
 use crate::model3d_body::{self as body, Child, FaceTexture};
 use crate::model3d_build::{for_repeat, opacity_of, placements_of, Geo, REPEAT_BUDGET, REPEAT_FLOOR};
-use crate::model3d_solids::{self as solids, SRec};
+use crate::model3d_solids::{self as solids, Forest, SRec};
 use crate::model3d_textures::{self as tex, BoxOf, Ctx as TCtx, Res};
 use crate::model_doc::Doc;
 use crate::model_layers::layer_kind_at;
@@ -298,7 +299,8 @@ struct St {
     raw: Option<Vec<(usize, Vec<f64>)>>,
     depth: f64,
     recessed: bool,
-    part: Option<String>,
+    /// the object's part: its record (its guid made only for a mesh, part_id: most parts make none)
+    part: Option<usize>,
     insert: Option<String>,
     chain: Option<usize>,
     instance: Option<Inst>,
@@ -431,8 +433,8 @@ fn same_source(a: &Geo, b: &Geo) -> bool {
 /// The walk over one held drawing.
 pub struct Walk<'w, 'a, 'l> {
     doc: &'w Doc<'a, 'l>,
-    /// each record's node in the forest, by record index
-    by_idx: Vec<Option<&'w SRec<'a>>>,
+    /// each record's node, built as the walk reaches it
+    forest: &'w Forest<'a>,
     /// shared with the Doc's memo (resources_in) for the probes that walk a held drawing: a Walk never copies them
     res: Rc<Resources>,
     tc: TCtx<'a>,
@@ -453,42 +455,10 @@ pub struct Walk<'w, 'a, 'l> {
     nest: usize,
 }
 
-/// Every record's node: the roots own their subtrees, so each record's node is one place in them.
-fn forest_of<'a>(tree: &Tree<'a, '_>) -> (Vec<SRec<'a>>, Vec<usize>) {
-    let n = tree.data.len();
-    let mut nodes: Vec<Option<SRec<'a>>> = (0..n).map(|_| None).collect();
-    for i in (0..n).rev() {
-        let children: Vec<SRec<'a>> = tree.children(i).iter().map(|&c| nodes[c].take().expect("a holder comes before its records")).collect();
-        nodes[i] = Some(SRec { ty: tree.ty(i) as f64, data: tree.data[i], has_next: tree.has_next(i), children, parent: None });
-    }
-    let mut roots_idx: Vec<usize> = Vec::new();
-    let mut roots: Vec<SRec<'a>> = Vec::new();
-    for i in 0..n {
-        if tree.parent_of(i).is_none() {
-            roots_idx.push(i);
-            roots.push(nodes[i].take().expect("a root is not taken by a holder"));
-        }
-    }
-    (roots, roots_idx)
-}
-
-/// The forest of a Doc, built on first use and kept in its memo (the records do not change under a Doc): the walk probes
-/// (ops 963 to 966) run once per object, and each used to build it again.
-fn forest_in<'d, 'a, 'l>(doc: &'d Doc<'a, 'l>) -> &'d (Vec<SRec<'a>>, Vec<usize>) {
-    doc.memo.walk_forest.get_or_init(|| forest_of(&doc.tree))
-}
-
-/// Each record's node by its index, in the forest the roots give.
-fn index_nodes<'s, 'a, 'l>(tree: &Tree<'a, 'l>, roots: &'s [SRec<'a>], roots_idx: &[usize]) -> Vec<Option<&'s SRec<'a>>> {
-    let mut out: Vec<Option<&'s SRec<'a>>> = vec![None; tree.data.len()];
-    let mut stack: Vec<(usize, &'s SRec<'a>)> = roots_idx.iter().copied().zip(roots.iter()).collect();
-    while let Some((i, node)) = stack.pop() {
-        out[i] = Some(node);
-        for (k, &c) in tree.children(i).iter().enumerate() {
-            stack.push((c, &node.children[k]));
-        }
-    }
-    out
+/// The walk's nodes of a Doc, kept in its memo (the records do not change under a Doc) and built as walks reach them: the
+/// probes (ops 963 to 966) run once per object, and each build of the drawing shares what the last one built.
+fn forest_in<'d, 'a, 'l>(doc: &'d Doc<'a, 'l>) -> &'d Forest<'a> {
+    doc.memo.walk_forest.get_or_init(|| Forest::new(doc.tree.data.len()))
 }
 
 /// placementsOf over a held drawing's records, kept in its Doc's memo (the records do not change under a Doc).
@@ -511,8 +481,9 @@ fn placements_map(doc: &Doc) -> R<Rc<HashMap<usize, f64>>> {
     Ok(doc.memo.walk_placements.get_or_init(|| Rc::new(p.iter().copied().collect())).clone())
 }
 
-/// walk_resources of the Doc with Resources::of's textures, built once per Doc: a probe takes them shared, with the
-/// textures' list copied (a few entries per drawing), so no record is read again per call.
+/// walk_resources of the Doc with Resources::of's textures, built once per Doc: a build or probe takes them shared, with
+/// the textures' list copied (a few entries per drawing), so no record is read again per call (op 941 read all of the
+/// Ladybug sample's 147,423 each build, 0.36 ms, until 2026-12-18).
 fn resources_in(doc: &Doc) -> R<(Rc<Resources>, Vec<Res>)> {
     let memo = doc.memo.walk_res.get_or_init(|| walk_resources(doc).map(|w| {
         let (res, textures) = Resources::of(w);
@@ -607,11 +578,11 @@ fn xt_map(data: &[&[u8]], answers: &Option<Vec<(usize, XtAns)>>) -> R<Option<Has
 }
 
 impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
-    fn new(doc: &'w Doc<'a, 'l>, by_idx: Vec<Option<&'w SRec<'a>>>, res: impl Into<Rc<Resources>>, textures: Vec<Res>, placements: Option<Rc<HashMap<usize, f64>>>, max: f64, steps: f64) -> Self {
+    fn new(doc: &'w Doc<'a, 'l>, forest: &'w Forest<'a>, res: impl Into<Rc<Resources>>, textures: Vec<Res>, placements: Option<Rc<HashMap<usize, f64>>>, max: f64, steps: f64) -> Self {
         let class_pairs: Vec<(f64, &'a [u8])> = doc.class_order.iter().map(|&(k, idx)| (k as f64, doc.tree.data[idx])).collect();
         Walk {
             doc,
-            by_idx,
+            forest,
             res: res.into(),
             tc: TCtx::new_walk(tex::walk_doc(class_pairs), textures),
             placements,
@@ -630,7 +601,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
 
     /// The record's node.
     fn rec(&self, i: usize) -> R<&'w SRec<'a>> {
-        self.by_idx.get(i).copied().flatten().ok_or_else(|| to_typescript("a record the walk has no node for"))
+        self.forest.node(&self.doc.tree, i).ok_or_else(|| to_typescript("a record the walk has no node for"))
     }
 
     fn guid(&self, i: usize) -> String {
@@ -870,7 +841,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             opacity,
             texture,
             texture_part: g.texture_part,
-            part_id: self.st.part.clone(),
+            part_id: self.st.part.map(|p| self.guid(p)),
             insert_id: self.st.insert.clone(),
             instance: self.st.instance.clone(),
             uvs,
@@ -968,7 +939,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
     fn walk_children(&mut self, parent: &SRec<'a>, parent_idx: Option<usize>, m: &Xf, top: Option<&str>, only: Option<usize>) -> R<()> {
         let components = has_component_solids(parent);
         let wall = parent.ty == WALL;
-        let outer_part = self.st.part.clone();
+        let outer_part = self.st.part;
         let outer_chain = self.st.chain;
         let outer_insert = self.st.insert.clone();
         let members = parent.ty == GROUP && parent_idx.is_some() && self.st.chain == parent_idx;
@@ -985,14 +956,19 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             if NOT_GEOMETRY.contains(&ty) || PLAN_ONLY.contains(&ty) {
                 continue;
             }
-            // topId ?? guidOf(c)
-            let top_s: String = match top {
-                Some(t) => t.to_string(),
-                None => self.guid(cidx),
-            };
+            // topId ?? guidOf(c), made when first used (most children of a layer make no mesh and walk nothing: 2026-12-18)
+            let top_cell: OnceCell<String> = OnceCell::new();
+            macro_rules! top_s {
+                () => {
+                    match top {
+                        Some(t) => t,
+                        None => top_cell.get_or_init(|| self.doc.tree.guid(cidx)).as_str(),
+                    }
+                };
+            }
             if top.is_none() || members {
                 self.st.chain = if ty == GROUP { Some(cidx) } else { None };
-                self.st.part = if ty == GROUP || top.is_none() { None } else { Some(self.guid(cidx)) };
+                self.st.part = if ty == GROUP || top.is_none() { None } else { Some(cidx) };
             }
             // the doors and windows in a wall are its children too; only its own faces sit back
             if wall {
@@ -1009,7 +985,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                 continue;
             }
             if components && ty == GROUP {
-                self.walk(cidx, c, m, Some(&top_s))?;
+                self.walk(cidx, c, m, Some(top_s!()))?;
                 continue;
             }
             // a plug-in object's parts are in its own coordinates, placed by its matrix
@@ -1022,7 +998,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         self.st.depth += 1.0;
                         for (l, _visibility) in layers {
                             let lr = self.rec(l)?;
-                            self.walk(l, lr, &at, Some(&top_s))?;
+                            self.walk(l, lr, &at, Some(top_s!()))?;
                         }
                         self.st.depth -= 1.0;
                     }
@@ -1031,7 +1007,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             }
             if ty == PLUGIN && self.doc.plugin_name(cidx)?.as_deref() == Some(SITE_MODEL) {
                 if let Some(tin) = solids::tin_geometry(c) {
-                    self.emit(geo_of_solid(tin), &at, cidx, c, &top_s)?;
+                    self.emit(geo_of_solid(tin), &at, cidx, c, top_s!())?;
                     continue;
                 }
             }
@@ -1047,7 +1023,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         None => at,
                     };
                     for piece in pieces {
-                        self.emit(piece, &pm, cidx, c, &top_s)?;
+                        self.emit(piece, &pm, cidx, c, top_s!())?;
                     }
                     continue;
                 }
@@ -1075,13 +1051,13 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                     }
                     let pieces: Vec<Geo> = if ty == EXTRUDE || ty == MULTI_EXTRUDE { self.textured_pieces(cidx, c, &g)? } else { vec![self.overall_uvs(cidx, c, g)?] };
                     for piece in pieces {
-                        self.emit(piece, &mm, cidx, c, &top_s)?;
+                        self.emit(piece, &mm, cidx, c, top_s!())?;
                     }
                     self.tc.set_texture(outer);
                 }
                 // a body is the owner's whole result; only groups also hold further objects
                 if ty == GROUP {
-                    self.walk(cidx, c, m, Some(&top_s))?;
+                    self.walk(cidx, c, m, Some(top_s!()))?;
                 }
                 continue;
             }
@@ -1102,15 +1078,15 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                     self.st.look_idx = Some(cidx);
                 }
                 if c.data.get(SOLID_KIND) != Some(&SOLID_SUBTRACT) {
-                    self.walk(cidx, c, &mm, Some(&top_s))?;
+                    self.walk(cidx, c, &mm, Some(top_s!()))?;
                 } else {
                     match self.subtraction(cidx)? {
-                        Some(g) => self.emit(geo_of_solid(g), &mm, cidx, c, &top_s)?,
+                        Some(g) => self.emit(geo_of_solid(g), &mm, cidx, c, top_s!())?,
                         // too detailed to cut: the first operand uncut
                         None => {
                             if let Some(&op0) = ops.first() {
                                 let fake = fake_parent();
-                                self.walk_children(&fake, None, &mm, Some(&top_s), Some(op0))?;
+                                self.walk_children(&fake, None, &mm, Some(top_s!()), Some(op0))?;
                             }
                         }
                     }
@@ -1132,7 +1108,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                             Some(o) => compose(m, &o),
                             None => *m,
                         };
-                        self.emit(piece, &pm, cidx, c, &top_s)?;
+                        self.emit(piece, &pm, cidx, c, top_s!())?;
                     }
                 }
                 continue;
@@ -1140,7 +1116,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
             if ty == LOCUS3D {
                 if let Some((triangles, edges)) = body::locus3d_geometry(c.data)? {
                     let g = Geo { triangles, edges, texture: None, texture_part: None, texture_clamp: None, uvs: None };
-                    self.emit(g, m, cidx, c, &top_s)?;
+                    self.emit(g, m, cidx, c, top_s!())?;
                 }
                 continue;
             }
@@ -1173,7 +1149,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                             g.texture_clamp = Some(clamp_obj(cl));
                         }
                     }
-                    self.emit(g, m, cidx, c, &top_s)?;
+                    self.emit(g, m, cidx, c, top_s!())?;
                 }
                 continue;
             }
@@ -1218,7 +1194,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         texture_clamp: look.clamp.map(clamp_obj),
                         uvs: look.uvs,
                     };
-                    self.emit(g, m, owner_idx, owner, &top_s)?;
+                    self.emit(g, m, owner_idx, owner, top_s!())?;
                 }
                 self.tc.set_texture(outer);
                 continue;
@@ -1240,13 +1216,17 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                         let placed = compose(m, &inst);
                         let outer_instance = self.st.instance.clone();
                         // one that is an object of its own (on the layer, or a part) places its definition whole
-                        let id = self.guid(cidx);
-                        if self.st.instance.is_none() && (top_s == id || self.st.part.as_deref() == Some(id.as_str())) {
-                            self.st.instance = Some(Inst { id, symbol: index as f64, matrix: placed });
+                        if self.st.instance.is_none() {
+                            let id = self.guid(cidx);
+                            // (the part's guid against this one's: two records may share a guid)
+                            let t = &self.doc.tree;
+                            if top_s!() == id || self.st.part.is_some_and(|p| p == cidx || t.guid_bytes(p) == t.guid_bytes(cidx)) {
+                                self.st.instance = Some(Inst { id, symbol: index as f64, matrix: placed });
+                            }
                         }
                         self.st.depth += 1.0;
                         let dr = self.rec(def)?;
-                        self.walk(def, dr, &placed, Some(&top_s))?;
+                        self.walk(def, dr, &placed, Some(top_s!()))?;
                         self.st.depth -= 1.0;
                         self.st.repeat = repeat;
                         self.st.instance = outer_instance;
@@ -1255,7 +1235,7 @@ impl<'w, 'a, 'l> Walk<'w, 'a, 'l> {
                 continue;
             }
             if !c.children.is_empty() {
-                self.walk(cidx, c, &at, Some(&top_s))?;
+                self.walk(cidx, c, &at, Some(top_s!()))?;
             }
         }
         self.st.part = outer_part;
@@ -1361,16 +1341,14 @@ fn compose(a: &Xf, b: &Xf) -> Xf {
 fn build_all(
     doc: &Doc,
     placements: Option<HashMap<usize, f64>>,
-    (res, textures): (Resources, Vec<Res>),
+    (res, textures): (impl Into<Rc<Resources>>, Vec<Res>),
     max: f64,
     steps: f64,
     memo: &mut WalkMemo,
     xt: Option<HashMap<solids::Ptr, XtRef>>,
 ) -> R<(Vec<Mesh>, Vec<Queued>)> {
     memo.solids.for_settings(steps, max);
-    let (roots, roots_idx) = forest_of(&doc.tree);
-    let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
-    let mut w = Walk::new(doc, by_idx, res, textures, placements.map(Rc::new), max, steps);
+    let mut w = Walk::new(doc, forest_in(doc), res, textures, placements.map(Rc::new), max, steps);
     w.memo = std::mem::take(memo);
     w.xt = xt;
     let done = w.build_layers();
@@ -1383,16 +1361,14 @@ fn build_all(
 fn build_all_objects(
     doc: &Doc,
     placements: Option<HashMap<usize, f64>>,
-    (res, textures): (Resources, Vec<Res>),
+    (res, textures): (impl Into<Rc<Resources>>, Vec<Res>),
     max: f64,
     steps: f64,
     memo: &mut WalkMemo,
     xt: Option<HashMap<solids::Ptr, XtRef>>,
 ) -> R<(Vec<KeptObj>, Vec<Queued>)> {
     memo.solids.for_settings(steps, max);
-    let (roots, roots_idx) = forest_of(&doc.tree);
-    let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
-    let mut w = Walk::new(doc, by_idx, res, textures, placements.map(Rc::new), max, steps);
+    let mut w = Walk::new(doc, forest_in(doc), res, textures, placements.map(Rc::new), max, steps);
     w.memo = std::mem::take(memo);
     w.xt = xt;
     let done = w.build_objects();
@@ -1802,7 +1778,7 @@ pub(crate) fn held_meshes(id: f64, max: f64, steps: f64, answers: &Value) -> R<(
     let built = with_walk_doc(id, |doc, placements| {
         let placements: HashMap<usize, f64> = placements.into_iter().collect();
         let xt = xt_map(&doc.tree.data, &answers)?;
-        build_all(doc, Some(placements), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)
+        build_all(doc, Some(placements), resources_in(doc)?, max, steps, &mut memo, xt)
     });
     crate::held_doc::put_memo(id, memo);
     built
@@ -1813,16 +1789,14 @@ pub(crate) fn held_meshes(id: f64, max: f64, steps: f64, answers: &Value) -> R<(
 fn build_symbol(
     doc: &Doc,
     def: usize,
-    (res, textures): (Resources, Vec<Res>),
+    (res, textures): (impl Into<Rc<Resources>>, Vec<Res>),
     max: f64,
     steps: f64,
     memo: &mut WalkMemo,
     xt: Option<HashMap<solids::Ptr, XtRef>>,
 ) -> R<(Vec<Mesh>, Vec<Queued>)> {
     memo.solids.for_settings(steps, max);
-    let (roots, roots_idx) = forest_of(&doc.tree);
-    let by_idx = index_nodes(&doc.tree, &roots, &roots_idx);
-    let mut w = Walk::new(doc, by_idx, res, textures, None, max, steps);
+    let mut w = Walk::new(doc, forest_in(doc), res, textures, None, max, steps);
     w.memo = std::mem::take(memo);
     w.xt = xt;
     w.tc.set_texture(-1.0);
@@ -1841,7 +1815,7 @@ pub(crate) fn held_symbol_meshes(id: f64, index: u32, max: f64, steps: f64, answ
     let built = with_walk_doc(id, |doc, _| {
         let Some(&def) = doc.symbol_of.get(&index) else { return Ok(None) };
         let xt = xt_map(&doc.tree.data, &answers)?;
-        build_symbol(doc, def, Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt).map(Some)
+        build_symbol(doc, def, resources_in(doc)?, max, steps, &mut memo, xt).map(Some)
     });
     crate::held_doc::put_memo(id, memo);
     built
@@ -1864,7 +1838,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let built = with_walk_doc(id, |doc, placements| {
                 let placements: HashMap<usize, f64> = placements.into_iter().collect();
                 let xt = xt_map(&doc.tree.data, &answers)?;
-                let (meshes, queued) = build_all(doc, Some(placements), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)?;
+                let (meshes, queued) = build_all(doc, Some(placements), resources_in(doc)?, max, steps, &mut memo, xt)?;
                 Ok(Obj::new().set("meshes", mesh_list(meshes)).set("queued", Value::Arr(queued.into_iter().map(queued_value).collect())).into())
             });
             crate::held_doc::put_memo(id, memo);
@@ -1882,7 +1856,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let built = with_walk_doc(id, |doc, placements| {
                 let map: HashMap<usize, f64> = placements.iter().copied().collect();
                 let xt = xt_map(&doc.tree.data, &answers)?;
-                let (objects, queued) = build_all_objects(doc, Some(map), Resources::of(walk_resources(doc)?), max, steps, &mut memo, xt)?;
+                let (objects, queued) = build_all_objects(doc, Some(map), resources_in(doc)?, max, steps, &mut memo, xt)?;
                 if op == 942 {
                     // the walk alone (vwxModel3dBuildWasm.check.ts's timings split op 941): its counts out in place of the answer
                     let meshes: usize = objects.iter().map(|o| o.meshes.len()).sum();
@@ -1933,9 +1907,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let max = num_arg(input, 2, "the triangle limit")?;
             let steps = num_arg(input, 3, "the turn steps")?;
             with_doc(id, |doc| {
-                let forest = forest_in(doc);
-                let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
-                let mut w = Walk::new(doc, by_idx, Resources::default(), Vec::new(), None, max, steps);
+                let mut w = Walk::new(doc, forest_in(doc), Resources::default(), Vec::new(), None, max, steps);
                 let runs = w.object_triangles(r)?;
                 Ok(Value::Arr(
                     runs.into_iter().map(|(owner, t)| Obj::new().set("owner", owner as f64).set("triangles", Value::F64s(t)).into()).collect(),
@@ -1948,10 +1920,8 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             let max = num_arg(input, 3, "the triangle limit")?;
             let steps = num_arg(input, 4, "the turn steps")?;
             with_all(id, |doc, placements| {
-                let forest = forest_in(doc);
-                let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
                 let (res, textures) = resources_in(doc)?;
-                let mut w = Walk::new(doc, by_idx, res, textures, Some(placements), max, steps);
+                let mut w = Walk::new(doc, forest_in(doc), res, textures, Some(placements), max, steps);
                 let lr = w.rec(layer)?;
                 w.st.layer_id = w.guid(layer);
                 let t = tex::walk_texture_of(w.tc.doc_ref(), lr, -1.0)?;
@@ -1969,10 +1939,8 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
             }
             let m: Xf = [mv[0], mv[1], mv[2], mv[3], mv[4], mv[5], mv[6], mv[7], mv[8], mv[9], mv[10], mv[11]];
             with_doc(id, |doc| {
-                let forest = forest_in(doc);
-                let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
                 let (res, textures) = resources_in(doc)?;
-                let mut w = Walk::new(doc, by_idx, res, textures, None, f64::INFINITY, 1.0);
+                let mut w = Walk::new(doc, forest_in(doc), res, textures, None, f64::INFINITY, 1.0);
                 let on = w.rec(owner)?;
                 w.emit(g, &m, owner, on, "probe")?;
                 Ok(mesh_list(std::mem::take(&mut w.st.out)))
@@ -1984,9 +1952,7 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
 
 /// mappingBox(doc, r): the box of the object's faces in the frame its mapping is measured in (null when it has none).
 fn mapping_box_value(doc: &Doc, r: usize, max: f64, steps: f64) -> R<Value> {
-    let forest = forest_in(doc);
-    let by_idx = index_nodes(&doc.tree, &forest.0, &forest.1);
-    let mut w = Walk::new(doc, by_idx, Resources::default(), Vec::new(), None, max, steps);
+    let mut w = Walk::new(doc, forest_in(doc), Resources::default(), Vec::new(), None, max, steps);
     let bx = tex::walk_box(true, [f64::INFINITY; 3], [f64::NEG_INFINITY; 3]);
     w.tc.set_box(Some(bx));
     w.box_rec = Some(r);

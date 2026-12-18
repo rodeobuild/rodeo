@@ -550,6 +550,82 @@ which forest_of 2, guid 1, placements 1.3, resources 0.8), the decode 3; the Typ
 With the mirror already open the module's 23 ms would be ahead on the first build; the walk over objects that make no
 mesh is not where it loses.
 
+The mirror's copy-in and the rule for an open mirror (2026-12-18, opt-vwx-mirror). HeldMirror.open copied the records
+three times: into one JS buffer, from it into the call's message in the module, and from the message into the value
+the module read. Now the records are written once, straight into room the module makes for them (format's new
+`wasm.room(bytes)`, rodeo_alloc), and held_doc.rs's op 708 openRecordsAt takes that room over as the mirror's arena (the
+records the same: vwxHeldModelWasm's digests). The Ladybug sample's open in Node, fresh processes: first 13.5 to 22 ms
+against 31 to 46, then 8 to 11 against 20 to 24; the module's memory level (302 MB after the read). `opening`, the
+editor's idle steps, still sends pieces: a room kept across steps would point into a new instance after a renewal
+between them. Writing short records byte by byte measured level up to 64 bytes and slower at 128, so every record is
+`set`. The gate now routes any drawing past 60,000 records whose mirror is open (Model.mirrorHeld): the copy is then not
+the build's to pay for. vwxModel3dRoute times each such drawing again with its mirror opened and its tree built first,
+untimed, as the editor's idle steps leave it ("(mirror open)" rows). The gate and keptFromWalk read records through
+recAt and the chunked list's length, no longer doc.recs, whose flat copy of 147,423 records was 4.7% of the build (the
+gate 0.53 → 0.05 ms). At VWX_FIRSTS=9, load 9 to 11: Ladybug with its mirror open 16.1 / 16.9 ms against the
+TypeScript's 26.8 / 26.4 (routed); without one, 33.2 / 38.0 against 25.8 / 28.4 (still kept here); made-up 100,000
+rectangles with its mirror 21.9 / 22.9 against 77.6 / 71.0. What the build then spends on Ladybug (warm, mirror built):
+forest_of 11%, placements_of 10%, keptFromWalk 8%, aux_tag 6%, Tree::guid 5.5%, walk_children 5.5%, walk_resources
+5%, malloc and free 7%. forest_of builds an SRec node with its own children Vec for every record, 147,423, where the
+walk reaches about 15,000: building only the subtrees the walk reaches (design layers and the symbols they place) is
+the next lever, with index_nodes' lookups by index kept for the records it does build.
+
+The walk's nodes built where it reaches (2026-12-18, opt-vwx-forest). model3d_solids.rs's Forest builds a record's
+subtree the first time the walk asks for that record (its layer, a symbol it places, an operand), and finds a record
+inside a subtree already built through its holders' places among their siblings; forest_of and index_nodes are gone,
+and the Doc's memo keeps the Forest for every walk and probe of the drawing. The same meshes (vwxModel3dBuildWasm,
+Body, Solids, Textures, symbolModel3dOpen). On Ladybug the walk (op 941, warm, best of 8, alternating builds) is
+10.98 → 10.45 to 10.58 ms: forest_of's share was smaller than the profile's (a design layer's subtree holds most of what
+the walk reaches). It does not route Ladybug without a mirror: that build's steps, warm, best of 8, are HeldMirror.open
+about 8 ms (summing 147,423 records' lengths 2.2, writing each record into the room 5.4, op 708 0.5), the tree and Doc
+(op 1106) 4.7, the walk 10.5 and keptFromWalk 1.0: about 24 ms against the TypeScript's 20. (vwxModel3dRoute's
+moduleBuild opened the mirror from doc.datas, whose flat copy of every record, about 3.4 ms more, the editor never makes:
+it now opens from doc.dataList, as Model.heldMirror does.) The records are 147,423 separate buffers (no two adjacent in one), so they cannot go in as one copy.
+Without the copy and the Doc (the mirror open, as the idle steps leave it) the module wins, 11.5 to 16.6 against 20 to
+26, and routes.
+
+Ladybug without a mirror, routed (2026-12-18, opt-vwx-forest). A loss to fix, not to gate: the 3D build can come before
+the idle steps open the mirror. Three changes, the answers the same:
+- The records as views of a few buffers. Model's split of a file's stream (splitRecords(raw, true), for a container it
+  read itself), the 2018 legacy reader (one copy of the body) and the converters of the other legacy years (records
+  made in 8 MB slabs, as RecordCarver's) no longer give each record its own buffer. Ladybug's reads in Node, fresh
+  processes, five each: streamed as the editor opens it, 280-352 → 239-280 ms without the module and 312-340 → 232-252
+  with it, the heap after it 48.8 → 36.5 MB; from its bytes 426-577 → 282-328 and 318-414 → 225-246, 52.9 → 40.5 MB.
+- The copy in by runs (recordRuns.ts). The readers say where runs of records start (back to back in one buffer, each
+  record's size field its length: they cut by it, or write it), Model notes each chunk's runs, and HeldMirror.open sends
+  each run in one set with a plan op 708 cuts by those size fields (ranges_by_plan; a run of one record goes with its
+  length, as a record a Holder sealed must). Op 708 reads each record's holder and type as it cuts (the first build
+  read every header again). A plan the module refuses (a module from before plans, a size field that does not fit)
+  opens record by record: vwxHeldModelWasm opens every sample both ways by runs and spoils a size field to see it.
+  Ladybug's 72 chunks are 128 runs: HeldMirror.open 11.5 → about 4.5 ms (the plan 0.07, the sets 1.5, op 708 3.3).
+- The tree and Doc (op 1106) 4.7 → 3.2 ms: Tree keeps each record's type in a Vec<u8> (Tree::with_types, from the
+  parents pass or op 708), so Doc::new's passes over every record and the walk's type reads no longer touch record
+  bytes (Doc::new 181 → 36 ms of profile samples over 60 builds); Links::new builds its runs without a count and fill
+  array of their own.
+The gate: past 60,000 records, a drawing with 9 in 10 of its records in chunks with known runs (runsCopied) goes to the
+module when its design layers hold 1 record in 12 directly (ROUTE_TOP_SHARE_RUNS; 1 in 6 otherwise). Three full
+vwxModel3dRoute runs, VWX_FIRSTS=5, load 8.9 to 10: all pass, 15 of 24 routed; Ladybug first call 26.2 / 23.1 / 22.3
+against 37.8 / 27.5 / 28.6, warm 24.1 / 20.2 / 22.5 against 26.3 / 24.5 / 25.6; with its mirror open 16.4 / 16.2 / 15.9
+warm against 27.9 / 25.7 / 28.4. A drawing's records now keep its stream's buffers (or an 8 MB slab) alive while any of
+them is unchanged, as the stream reader's views already did.
+The worst case, not handled yet: an edit-heavy session whose few unchanged records each pin a mostly dead buffer (an
+8 MB slab of a converted legacy file, or a stream chunk), so a drawing of a handful of kept records can hold many
+megabytes. If that shows up, a compaction on save or when idle (copy the records of buffers mostly dead into one new
+buffer, renote their runs) would free them; it is not done (2026-12-18).
+
+The walk itself (op 941 and keptFromWalk, 2026-12-18): Ladybug's model3dInModule on an open mirror, best of 60 in fresh
+processes, about 6.2 → 3.7 ms. The id a child of a layer passes down (topId ?? guidOf) is made when first used, the
+part a group's member walks under is kept as its record and its guid made only for a mesh (a symbol placed as its own
+part compares guids, as two records may share one), aux tags compare as bytes (aux_tag_is) rather than as a String
+each, the builds take the Doc's resource maps (resources_in) rather than reading every record for them each build, and
+keptFromWalk slices meshes only for what it keeps. Three full vwxModel3dRoute runs (VWX_FIRSTS=5, load 8.8 to 12.7)
+pass, 15 of 24 routed: Ladybug without a mirror first call 19.0 / 19.4 / 17.9 against 27.4 / 29.5 / 27.5, warm 15.5 /
+19.2 / 17.6 against 21.1 / 24.6 / 21.7; with its mirror open 12.4 / 11.5 / 12.1 against 26.1 / 23.6 / 23.3.
+Op 708 finds each record's holder as it cuts it (records.rs's Parents, the stack tree_parents walks, fed a record at
+a time), with no arrays of every record's owner halves and type to write and read again: Ladybug's op 708 2.8 → 1.9 ms
+(best of 15, three fresh processes each). The sets that copy its 51 MB in stay at about 1.2 ms, about 42 GB/s, the
+memory's own speed: only not copying would shorten them.
+
 Model3d's walk on extrusions (op 941, 2026-12-16, branch opt-vwx-model3d-route): the texture dict of an extrude held the
 whole object's part, so each one went through Values (to_value, geo_of_value, spread) and read its dict's parts as Obj
 per part, twice. Now walk_whole_alone asks holds_part (the table alone), and a record with the whole part and no held

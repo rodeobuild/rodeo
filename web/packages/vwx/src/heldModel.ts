@@ -14,13 +14,15 @@
 import { letGoOfScratch, NO_WASM } from "@rodeo.build/format";
 import type { ListLike, Splice } from "./splice.ts";
 import { Chunked } from "./chunked.ts";
+import { runsOf } from "./recordRuns.ts";
 import { wasm } from "./wasm.ts";
 
-/** held_doc.rs's operations: close (701), openRecords (704), applySplices (705), digest (706). */
+/** held_doc.rs's operations: close (701), openRecords (704), applySplices (705), digest (706), openRecordsAt (708). */
 export const CLOSE = 701;
 const OPEN_RECORDS = 704;
 const APPLY_SPLICES = 705;
 const DIGEST = 706;
+const OPEN_RECORDS_AT = 708;
 /** model_gather.rs's viewportIds, which builds the Doc first (build) */
 const VIEWPORT_IDS = 1106;
 
@@ -41,19 +43,6 @@ const VIEWPORT_IDS = 1106;
  * allocator's doubling is the cost of any grow, format's wasm.rs, which vwx does not change).
  */
 export const MIRROR_MAX_BYTES = 160 * 1024 * 1024;
-
-/** About how much of a drawing's records each piece HeldMirror.open sends after the first holds. */
-const OPEN_STEP_BYTES = 4 * 1024 * 1024;
-/**
- * The share of a drawing's records HeldMirror.open's first piece holds (at least OPEN_STEP_BYTES). The format crate has
- * a call take four times its input before it starts (RESERVE_PER_BYTE), in one grow of the module's memory when it must:
- * so a first piece of a quarter takes room for most of the copy at once, where 4 MB pieces alone grew the memory by
- * 16 MB every few pieces, and V8 in Node answered each grow with a full collection of the heap (about 37 ms each with a
- * 100 MB heap: 126 MB of records copied in 255 ms, against 69 with this and 126 in one call). Chromium doesn't collect
- * there (40 ms with 4 MB pieces, 45 with this, 66 in one call). The room taken but not yet used is not in the page's
- * resident memory.
- */
-const OPEN_FIRST_SHARE = 0.25;
 
 /** The ids the table tells mirrors apart by (one module per page, so a counter does). */
 let nextId = 1;
@@ -147,63 +136,105 @@ export class HeldMirror {
     this.synced = synced;
   }
 
-  /**
-   * Holds `datas` in the module under a new id, now; null when the module isn't in use, refused a piece, or the records
-   * pass MIRROR_MAX_BYTES. Records of more than OPEN_STEP_BYTES go over in pieces (as `opening` sends them, one after
-   * another in this call: a first of OPEN_FIRST_SHARE of them, then pieces of about OPEN_STEP_BYTES), never as one value:
-   * one value of all of them was in memory five times at once (a buffer of them here, the call's encoding of it, the
-   * module's copy of that, the value it reads from it, and the records), and the module's memory never shrinks, so the
-   * copy alone left it at 3.7 times the records' size (481 MB for 110 MB of records) where pieces leave 1.1 to 1.5 (167),
-   * the page 885 MB resident against 668 in Chromium, and the copy is quicker there (38 ms against 70 for 110 MB). With
-   * that room taken at the copy, the first held DXF export of 150 MB of records (or PDF of 170 MB) took the module past
-   * wasm.ts's 1 GB, which started it afresh and lost the copy; in pieces both stayed under it. After every held export
-   * the module's memory is bigger in pieces (676 MB against 481 for 110 MB: the allocator doubles it when an export needs
-   * more, and one value had left room the exports reused), but the page's resident memory is the same or less (1035
-   * against 1033 MB for 110 MB of records, 538 against 592 for the Ladybug sample's 49 MB). Records of one piece go in
-   * one call (openInOne). The module holds the same records either way.
-   */
-  static open(records: ListLike<Uint8Array> | readonly Uint8Array[]): HeldMirror | null {
-    const datas = asList(records);
-    let size = 0;
-    for (const d of datas) size += d.length;
-    if (size <= OPEN_STEP_BYTES) return HeldMirror.openInOne(datas, size);
-    const opening = HeldMirror.opening(datas, OPEN_STEP_BYTES, Math.max(OPEN_STEP_BYTES, size * OPEN_FIRST_SHARE));
-    if (!opening) return null;
-    for (;;) {
-      const m = opening.step();
-      if (m !== undefined) {
-        // a piece buffer grown past the idle copy's own size is let go (the next open makes it again)
-        if (pieceBuffer.length > OPEN_STEP_BYTES) pieceBuffer = new Uint8Array(0);
-        return m;
-      }
-    }
-  }
+  /** chunks opens have sent by their runs (recordRuns.ts); plans the module refused (each then went record by record) */
+  static chunksByFields = 0;
+  static plansRefused = 0;
 
   /**
-   * open for records of one piece (`size` bytes, at most OPEN_STEP_BYTES): one openRecords call, as opening's one step
-   * would make it but without its machinery, which made such an open 0.1 to 0.2 ms slower (a 718-record drawing).
+   * Holds `datas` in the module under a new id, now; null when the module isn't in use, can't make room for them or
+   * refused them, or the records pass MIRROR_MAX_BYTES. The records are written straight into room the module makes for
+   * them (wasm.room), which openRecordsAt (708) takes over as the mirror's arena: one copy of them, the module's memory
+   * grown once, to their size. (Until 2026-12-18 they went over as one buffer of them, or in pieces of a quarter and then
+   * about 4 MB each: copied into that buffer, into the call's message in the module, and from that into the value the
+   * module read, the memory taking 1.1 to 1.5 times their size. The Ladybug sample's 147,423 records, 49 MB, took 27 to
+   * 31 ms in Node. `opening` still sends pieces, for idle moments.) The module holds the same records either way.
    */
-  private static openInOne(datas: ListLike<Uint8Array>, size: number): HeldMirror | null {
-    if (!wasm.inUse()) return null;
+  static open(records: ListLike<Uint8Array> | readonly Uint8Array[], byFields = true): HeldMirror | null {
+    const datas = asList(records);
+    let cut = false;
+    let cutChunks = 0;
+    // what goes into the room, in order (views of the records' buffers), and the plan op 708 cuts it by: triples of a
+    // record count, their bytes, and 1 for a run of records that lies back to back in one buffer with size fields that
+    // are their lengths (recordRuns.ts: the module cuts it by those, and no record's length is read here), else 0 and
+    // each record's length. The Ladybug sample's 147,423 records were a set each (5.4 ms) and two reads of each (2.2 more).
+    const copies: Uint8Array[] = [];
+    const plan: number[] = [];
     const lengths = new Uint32Array(datas.length);
-    if (pieceBuffer.length < size) pieceBuffer = new Uint8Array(size);
-    const piece = pieceBuffer.subarray(0, size);
+    let li = 0;
+    let size = 0;
+    for (const chunk of chunksOf(datas)) {
+      const runs = byFields ? runsOf(chunk) : null;
+      if (runs) {
+        // run by run: a run of records in one copy, cut by their size fields; a record alone with its length
+        cut = true;
+        cutChunks++;
+        for (let k = 0; k < runs.length; k++) {
+          const a = runs[k]!;
+          const b = k + 1 < runs.length ? runs[k + 1]! : chunk.length;
+          const first = chunk[a]!;
+          if (b - a === 1) {
+            copies.push(first);
+            lengths[li++] = first.length;
+            plan.push(1, first.length, 0);
+            size += first.length;
+            continue;
+          }
+          const last = chunk[b - 1]!;
+          const bytes = last.byteOffset + last.length - first.byteOffset;
+          copies.push(new Uint8Array(first.buffer, first.byteOffset, bytes));
+          plan.push(b - a, bytes, 1);
+          size += bytes;
+        }
+        continue;
+      }
+      // record by record, each run of them that lies back to back in one buffer copied as one
+      let bytes = 0;
+      let runFirst: Uint8Array | null = null;
+      let runBytes = 0;
+      let lastEnd = -1;
+      for (let j = 0; j < chunk.length; j++) {
+        const d = chunk[j]!;
+        const n = d.length;
+        lengths[li++] = n;
+        bytes += n;
+        if (runFirst !== null && d.byteOffset === lastEnd && d.buffer === runFirst.buffer) runBytes += n;
+        else {
+          if (runFirst !== null) copies.push(runBytes === runFirst.length ? runFirst : new Uint8Array(runFirst.buffer, runFirst.byteOffset, runBytes));
+          runFirst = d;
+          runBytes = n;
+        }
+        lastEnd = d.byteOffset + n;
+      }
+      if (runFirst !== null) copies.push(runBytes === runFirst.length ? runFirst : new Uint8Array(runFirst.buffer, runFirst.byteOffset, runBytes));
+      plan.push(chunk.length, bytes, 0);
+      size += bytes;
+    }
+    if (size > MIRROR_MAX_BYTES) return null;
+    const room = wasm.room(size);
+    if (!room) return null;
+    const view = room.view;
     let p = 0;
-    let i = 0;
-    for (const d of datas) {
-      lengths[i++] = d.length;
-      piece.set(d, p);
-      p += d.length;
+    // (a record alone is set as it is: copying short ones byte by byte measured level up to 64 bytes, slower at 128)
+    for (const c of copies) {
+      view.set(c, p);
+      p += c.length;
     }
     const id = nextId++;
     let out: unknown;
     try {
-      out = wasm.call(OPEN_RECORDS, [id, lengths, piece]);
+      // the room is the module's from here, whatever the call answers (a call refused before it reaches the module,
+      // which numbers and a Uint32Array never are, would leave it allocated until the instance is renewed)
+      out = wasm.call(OPEN_RECORDS_AT, [id, li === lengths.length ? lengths : lengths.subarray(0, li), room.at, size, new Uint32Array(plan)]);
     } catch {
       out = NO_WASM;
     }
-    if (out !== datas.length) return null;
-    letGoOfScratch();
+    // a plan the module refused (a module from before plans, or a run a size field doesn't cut) goes record by record
+    if (out !== datas.length) {
+      if (!cut) return null;
+      HeldMirror.plansRefused++;
+      return HeldMirror.open(records, false);
+    }
+    HeldMirror.chunksByFields += cutChunks;
     return new HeldMirror(id, datas, size, datas);
   }
 
@@ -404,6 +435,13 @@ export class HeldMirror {
 }
 
 /** A list of records read as a ListLike: a flat array is copied into a Chunked (the Model passes its own, which is not copied). */
+/** The list's items as arrays to loop over: a Chunked list's chunks, a flat array as one, any other list item by item. */
+function chunksOf(list: ListLike<Uint8Array>): readonly (readonly Uint8Array[])[] {
+  if (list instanceof Chunked) return list.chunkArrays();
+  if (Array.isArray(list)) return [list as readonly Uint8Array[]];
+  return [[...list]];
+}
+
 function asList(records: ListLike<Uint8Array> | readonly Uint8Array[]): ListLike<Uint8Array> {
   return Array.isArray(records) ? (canonical(records) as ListLike<Uint8Array>) : (records as ListLike<Uint8Array>);
 }

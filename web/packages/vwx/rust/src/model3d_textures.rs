@@ -47,7 +47,7 @@
 //! and `has` and `get` find an entry by SameValueZero.
 
 use crate::dview;
-use crate::model3d_solids::{aux_tag, tdmd_rec, SRec};
+use crate::model3d_solids::{aux_tag_is, tdmd_rec, SRec};
 use crate::texcoords::{cap_of, map_uvs, MapSpec};
 use crate::texmap::{dict_for_walk, holds_part, is_texture_dict, read_texture_parts};
 use crate::types::{field, items, num, truthy};
@@ -120,7 +120,7 @@ fn key_matches(stored: u16, key: f64) -> bool {
 fn tdmd_int(owner: &SRec, kind: &str, key: f64) -> Option<f64> {
     for c in &owner.children {
         let d = c.data;
-        if c.ty != AUX || aux_tag(d) != "TDMD" || d.len() < TDMD_BASE {
+        if c.ty != AUX || !aux_tag_is(d, b"TDMD") || d.len() < TDMD_BASE {
             continue;
         }
         if !four_cc_is(d, TDMD_KIND, kind) {

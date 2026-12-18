@@ -49,7 +49,9 @@ impl Links {
     pub fn new(parents: &[i32]) -> R<Links> {
         let n = parents.len();
         let mut parent = Vec::with_capacity(n);
-        let mut count = vec![0usize; n];
+        // each record's count of children, then where its run starts (no count or fill array of their own: a pass over
+        // 147,423 records each, 2026-12-18)
+        let mut start = vec![0usize; n + 1];
         for (i, &p) in parents.iter().enumerate() {
             if p < 0 {
                 parent.push(None);
@@ -60,24 +62,26 @@ impl Links {
                 return Err("a holder that is not an earlier record".to_string());
             }
             parent.push(Some(p));
-            count[p] += 1;
+            start[p] += 1;
         }
-        // each record's run starts where the one before it ends; the children fill their runs in record order
-        let mut start = Vec::with_capacity(n + 1);
+        // each record's run starts where the one before it ends
         let mut at = 0usize;
-        for &c in &count {
-            start.push(at);
+        for s in start.iter_mut() {
+            let c = *s;
+            *s = at;
             at += c;
         }
-        start.push(at);
+        // the children fill their runs in record order, each run's start moving to its end; then every start is the
+        // end of the run before it, so the starts move up one place
         let mut flat = vec![0usize; at];
-        let mut fill = start.clone();
         for (i, p) in parent.iter().enumerate() {
             if let Some(p) = *p {
-                flat[fill[p]] = i;
-                fill[p] += 1;
+                flat[start[p]] = i;
+                start[p] += 1;
             }
         }
+        start.copy_within(0..n, 1);
+        start[0] = 0;
         Ok(Links { parent, start, flat })
     }
 
@@ -91,6 +95,9 @@ impl Links {
 pub struct Tree<'a, 'l> {
     pub data: Vec<&'a [u8]>,
     pub links: &'l Links,
+    /// each record's type (Rec.type, its byte at TYPE_AT), kept apart from the records: the passes over every record
+    /// (Doc::new's) and the walk's reads of types then touch this, not each record's bytes
+    types: Vec<u8>,
 }
 
 impl<'a, 'l> Tree<'a, 'l> {
@@ -100,17 +107,36 @@ impl<'a, 'l> Tree<'a, 'l> {
         if links.parent.len() != data.len() {
             return Err("the parents do not match the records".to_string());
         }
+        let mut types = Vec::with_capacity(data.len());
+        for d in &data {
+            if d.len() < MIN_RECORD {
+                return Err(js::DATAVIEW_OUTSIDE.to_string());
+            }
+            types.push(d[TYPE_AT]);
+        }
+        Ok(Tree { data, links, types })
+    }
+
+    /// Tree::new with each record's type read already (`types[i]`, record i's byte at TYPE_AT: the held drawing's
+    /// parents pass reads them), so the records are not read again for them.
+    pub fn with_types(data: Vec<&'a [u8]>, links: &'l Links, types: Vec<u8>) -> R<Tree<'a, 'l>> {
+        if links.parent.len() != data.len() {
+            return Err("the parents do not match the records".to_string());
+        }
+        if types.len() != data.len() {
+            return Err("the types do not match the records".to_string());
+        }
         for d in &data {
             if d.len() < MIN_RECORD {
                 return Err(js::DATAVIEW_OUTSIDE.to_string());
             }
         }
-        Ok(Tree { data, links })
+        Ok(Tree { data, links, types })
     }
 
     /// Rec.type
     pub fn ty(&self, i: usize) -> u32 {
-        self.data[i][TYPE_AT] as u32
+        self.types[i] as u32
     }
 
     /// Rec.hasNext: the u64 at +0x08 is not zero

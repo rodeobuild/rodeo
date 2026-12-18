@@ -14,7 +14,9 @@
 //!                                    the worksheet context kept by set_live, which indexes the old records
 //!   706 digest [id]                 -> Uint32Array: each record's byte length then its CRC-32, in record order
 //! 707 writeHeld [id, header] -> the .vwx bytes of the held drawing, its records written from the module's copy (write_held_op)
-//! 704 to 707 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 708 to 719 are free.
+//! 708 openRecordsAt [id, lengths, at, size] -> count: as 704, the bytes already in the module at `at` (room rodeo_alloc gave,
+//!                                  which the mirror takes over as its arena: open_records_at_op)
+//! 704 to 708 share the table with the file-opened drawings (same MAX_OPEN, least recently used dropped). 709 to 719 are free.
 //!
 //! Each held drawing keeps its tree and Doc (model_doc.rs's with_doc builds them on first use; DocCache below) until its
 //! records change: a splice, a close, a newer open dropping it, or an open under its id drops them with it.
@@ -85,6 +87,7 @@ impl Store {
         }
     }
 
+    #[inline]
     fn rec(&self, i: usize) -> &[u8] {
         match self {
             Store::Stream { raw, starts, ends } => &raw[starts[i]..ends[i]],
@@ -102,7 +105,8 @@ struct Held {
     /// dropped whole drops it while the records it points into are there)
     retired: Option<Retired>,
     store: Store,
-    parents: OnceCell<Vec<i32>>,
+    /// each record's holder (-1 for a top-level one) and its type, found in one pass over the records
+    parents: OnceCell<(Vec<i32>, Vec<u8>)>,
     drawable: OnceCell<Vec<u32>>,
     /// a value the caller keeps with this drawing (worksheet_live's context), dropped with it
     live: Option<Box<dyn std::any::Any>>,
@@ -155,7 +159,7 @@ impl DocCache {
         // SAFETY: see DocCache: the records and the Links stay where they are, unchanged, while the cache lives
         let links_ref: &'static crate::model_tree::Links = unsafe { &*links };
         let recs: Vec<&'static [u8]> = (0..h.store.len()).map(|i| unsafe { std::mem::transmute::<&[u8], &'static [u8]>(h.store.rec(i)) }).collect();
-        let built = crate::model_tree::Tree::new(recs, links_ref).and_then(crate::model_doc::Doc::new);
+        let built = crate::model_tree::Tree::with_types(recs, links_ref, h.types().to_vec()).and_then(crate::model_doc::Doc::new);
         match built {
             Ok(doc) => Ok(DocCache { doc: std::mem::ManuallyDrop::new(doc), links }),
             Err(e) => {
@@ -180,18 +184,30 @@ impl Drop for DocCache {
 impl Held {
     /// The holder of each record (-1 for a top-level one), as records.rs's tree_parents gives them.
     fn parents(&self) -> &[i32] {
+        &self.shape().0
+    }
+
+    /// Each record's type, its byte at TYPE_AT (0 for a record too short for one, which no Tree is built of).
+    fn types(&self) -> &[u8] {
+        &self.shape().1
+    }
+
+    fn shape(&self) -> &(Vec<i32>, Vec<u8>) {
         self.parents.get_or_init(|| {
             let n = self.store.len();
             let mut lo = Vec::with_capacity(n);
             let mut hi = Vec::with_capacity(n);
             let mut kind = Vec::with_capacity(n);
+            let mut types = Vec::with_capacity(n);
             for i in 0..n {
                 let d = self.store.rec(i);
                 lo.push(u32_at_or_0(d, OWNER_LO_AT));
                 hi.push(u32_at_or_0(d, OWNER_HI_AT));
-                kind.push(d.get(TYPE_AT).copied().unwrap_or(0) as u32);
+                let t = d.get(TYPE_AT).copied().unwrap_or(0);
+                kind.push(t as u32);
+                types.push(t);
             }
-            tree_parents(&lo, &hi, &kind)
+            (tree_parents(&lo, &hi, &kind), types)
         })
     }
 
@@ -263,7 +279,8 @@ pub fn open_op(input: &Value) -> Result<Value, String> {
     }
     // a file's drawing finds these at open, as it always has (a short record traps here, the TypeScript reads the file)
     let parents = OnceCell::new();
-    let _ = parents.set(tree_parents(&lo, &hi, &kind));
+    let types: Vec<u8> = kind.iter().map(|&k| k as u8).collect();
+    let _ = parents.set((tree_parents(&lo, &hi, &kind), types));
     let drawable = OnceCell::new();
     let _ = drawable.set((0..n).filter(|&i| DRAWABLE.contains(&raw[starts[i] + TYPE_AT])).map(|i| i as u32).collect::<Vec<u32>>());
     let header = c.get("header").clone();
@@ -345,6 +362,69 @@ fn ranges_of(lengths: &[u64], len: usize) -> Result<Vec<Piece>, String> {
     Ok(out)
 }
 
+/// The arena ranges of records laid out by `plan`, triples of a run's record count, its bytes and how its records are
+/// cut: 1, by each record's size field (its first eight bytes, u64le: a run of records each of whose field is its
+/// length, recordRuns.ts), which must cut the run into exactly that many records ending where it ends; 0, by the next
+/// `count` of `lengths`, which must add up to its bytes. The runs fill the arena in order, and use every length. With
+/// them, each record's holder and type (Held::shape), read as each record is cut: its header is read once, not again
+/// by the first build's pass over every record (the Ladybug sample's 147,423 records, each in its own cache lines).
+#[allow(clippy::type_complexity)]
+fn ranges_by_plan(plan: &[u64], lengths: &[u64], arena: &[u8]) -> Result<(Vec<Piece>, (Vec<i32>, Vec<u8>)), String> {
+    if plan.len() % 3 != 0 {
+        return Err(to_typescript("the plan of the records is not count, bytes, cut triples"));
+    }
+    let total: u64 = plan.chunks(3).map(|t| t[0]).sum();
+    let mut out = Vec::with_capacity(total as usize);
+    let mut parents = crate::records::Parents::with_capacity(total as usize);
+    let mut types = Vec::with_capacity(total as usize);
+    // as Held::shape reads them, the holders found as the records come (records.rs's Parents)
+    let mut head = |d: &[u8]| {
+        let t = d.get(TYPE_AT).copied().unwrap_or(0);
+        parents.push(u32_at_or_0(d, OWNER_LO_AT), u32_at_or_0(d, OWNER_HI_AT), t as u32);
+        types.push(t);
+    };
+    let mut at = 0usize;
+    let mut next = lengths.iter();
+    for t in plan.chunks(3) {
+        let (count, bytes, cut) = (t[0], t[1] as usize, t[2]);
+        let end = at.checked_add(bytes).filter(|&e| e <= arena.len()).ok_or_else(|| to_typescript("the plan's runs are longer than the records' bytes"))?;
+        let made = out.len();
+        if cut == 1 {
+            let mut p = at;
+            while p < end {
+                let field = arena.get(p..p + 8).filter(|_| p + 8 <= end).ok_or_else(|| to_typescript("a record of a run without its size field"))?;
+                let size = u64::from_le_bytes([field[0], field[1], field[2], field[3], field[4], field[5], field[6], field[7]]);
+                if size < 8 || size > (end - p) as u64 {
+                    return Err(to_typescript("a record's size field does not fit its run"));
+                }
+                head(&arena[p..p + size as usize]);
+                out.push(Piece::Arena(p, p + size as usize));
+                p += size as usize;
+            }
+        } else {
+            let mut p = at;
+            for _ in 0..count {
+                let l = *next.next().ok_or_else(|| to_typescript("the plan uses more lengths than it was given"))? as usize;
+                let e = p.checked_add(l).filter(|&e| e <= end).ok_or_else(|| to_typescript("the records' lengths are longer than their run"))?;
+                head(&arena[p..e]);
+                out.push(Piece::Arena(p, e));
+                p = e;
+            }
+            if p != end {
+                return Err(to_typescript("the records' lengths do not fill their run"));
+            }
+        }
+        if (out.len() - made) as u64 != count {
+            return Err(to_typescript("a run holds another number of records than the plan says"));
+        }
+        at = end;
+    }
+    if at != arena.len() || next.next().is_some() {
+        return Err(to_typescript("the plan's runs do not fill the records' bytes"));
+    }
+    Ok((out, (parents.done(), types)))
+}
+
 /// An argument of a held operation by value (the input's items, taken in place: a missing one reads as undefined).
 fn take_arg(items: &mut [Value], i: usize) -> Value {
     match items.get_mut(i) {
@@ -369,6 +449,36 @@ pub fn open_records_op(input: Value) -> Result<Value, String> {
     let recs = ranges_of(&lengths, arena.len())?;
     let n = recs.len();
     keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents: OnceCell::new(), drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
+    Ok(Value::Num(n as f64))
+}
+
+/// Operation 708: as 704, with the records' bytes already in the module, written there by the caller into room that
+/// `rodeo_alloc(size)` gave (input [id, lengths, at, size]): the room becomes the mirror's arena as it is, so the records
+/// are copied once (the caller's lists straight into the module), not three times (into a buffer of them, the call's
+/// message, and the value read from it). The room is taken over before anything else is read, so it is never the
+/// caller's to free once this is called, whether this answers or refuses.
+pub fn open_records_at_op(input: &Value) -> Result<Value, String> {
+    let at = input.at(2).as_f64().unwrap_or(-1.0);
+    let size = input.at(3).as_f64().unwrap_or(-1.0);
+    if !(at > 0.0 && at.fract() == 0.0 && size >= 0.0 && size.fract() == 0.0 && at + size <= u32::MAX as f64) {
+        return Err(to_typescript("the records' room is not where the module put it"));
+    }
+    // SAFETY: the caller has `at` from rodeo_alloc(size) (format's wasm::alloc: a Vec<u8> of capacity size.max(1),
+    // forgotten), written and not freed, and hands it over here: it is owned once, by this Vec.
+    let arena = unsafe { Vec::from_raw_parts(at as usize as *mut u8, size as usize, (size as usize).max(1)) };
+    let id = id_of(input.at(0))?;
+    let lengths = counts_of(input.at(1), "the record lengths")?;
+    let parents = OnceCell::new();
+    let recs = match input.at(4) {
+        Value::Undefined | Value::Null => ranges_of(&lengths, arena.len())?,
+        plan => {
+            let (recs, shape) = ranges_by_plan(&counts_of(plan, "the plan of the records")?, &lengths, &arena)?;
+            let _ = parents.set(shape);
+            recs
+        }
+    };
+    let n = recs.len();
+    keep(Held { id, used: tick(), store: Store::Records { arena, recs }, parents, drawable: OnceCell::new(), live: None, memo: Default::default(), doc: None, prior: None, retired: None });
     Ok(Value::Num(n as f64))
 }
 
@@ -555,7 +665,7 @@ pub fn drawable_indexes_op(input: &Value) -> Result<Value, String> {
     with_held(input, |h| Ok(Value::U32s(h.drawable().to_vec())))
 }
 
-/// The module's operations 700 to 707 (lib.rs dispatches 700 to 719 here; 708 to 719 are free).
+/// The module's operations 700 to 708 (lib.rs dispatches 700 to 719 here; 709 to 719 are free).
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         700 => open_op(&input),
@@ -566,6 +676,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         705 => apply_splices_op(&input),
         706 => digest_op(&input),
         707 => write_held_op(&input),
+        708 => open_records_at_op(&input),
         _ => Err(format!("no held-drawing operation {op}")),
     }
 }

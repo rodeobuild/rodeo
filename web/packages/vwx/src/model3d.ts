@@ -105,6 +105,7 @@
 // +0xd0, then (x, y, z) f64 triples from +0xd2; +0x8d is 1 when closed. Open
 // ones (contour lines) are edges only.
 
+import { runsOf } from "./recordRuns.ts";
 import earcut from "earcut";
 import { CLASS_TEXTURE, readAttrs } from "./attrs.ts";
 import { f64, i32, setF64, setU16, u16, u32 } from "./bytes.ts";
@@ -3169,7 +3170,7 @@ const NO_PLACED = 0xffffffff;
 /**
  * What buildModel3d(doc, kept) gives when the module walked the drawing (op 941): the meshes, in the order the build makes
  * them, and the KeptModel the build would leave (the children walkLayer keeps, by record, and the placements). Records
- * are doc.recs by index.
+ * are doc.recs by index (read with recAt: no flat copy of the records is made for them).
  */
 export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; kept: KeptModel } {
   const now = new Map<Rec, KeptObject>();
@@ -3178,16 +3179,18 @@ export function keptFromWalk(doc: Model, walk: WalkAnswer): { meshes: Mesh3D[]; 
   for (let i = 0; i < walk.index.length; i++) {
     const count = walk.meshCount[i];
     const placedCount = walk.placedCount[i];
-    const meshes = walk.meshes.slice(at, at + count);
+    const from = at;
     at += count;
     const placed = placedCount === NO_PLACED ? null : new Map<Rec, number>();
     if (placed) {
-      for (let k = 0; k < placedCount; k++, pair += 2) placed.set(doc.recs[walk.placed[pair]], walk.placed[pair + 1]);
+      for (let k = 0; k < placedCount; k++, pair += 2) placed.set(doc.recAt(walk.placed[pair])!, walk.placed[pair + 1]);
     }
     if (walk.outside[i]) continue;
-    now.set(doc.recs[walk.index[i]], count === 0 && !placed ? NOTHING_KEPT : { meshes, placed });
+    // (the slice only for what is kept: most children make no mesh and place nothing, and an empty slice each was most of
+    // this loop's time on the Ladybug sample's 14,860)
+    now.set(doc.recAt(walk.index[i])!, count === 0 && !placed ? NOTHING_KEPT : { meshes: walk.meshes.slice(from, at), placed });
   }
-  return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recs[d], n] as const)) } };
+  return { meshes: walk.meshes, kept: { objects: now, placements: new Map(walk.placements.map(([d, n]) => [doc.recAt(d)!, n] as const)) } };
 }
 
 /** The record kinds whose own geometry the walk turns into meshes (walkChildren's extrudes, sweeps, locus, polyface and mesh objects, and solid additions). */
@@ -3265,24 +3268,47 @@ const ROUTE_MIN_RECORDS = 200;
 const ROUTE_COUNTED_RECORDS = 60_000;
 /** Past ROUTE_COUNTED_RECORDS, the share of the records the design layers must hold directly (1 / this) to go to the module. */
 const ROUTE_TOP_SHARE = 6;
+/**
+ * The same share for a drawing whose records the module takes a run at a time (runsCopied: as a file's records come,
+ * recordRuns.ts), whose copy in and tree cost about a third of a copy record by record: the Ladybug sample (14,860 of
+ * 147,423 on its design layers, 1 in 9.9) then builds faster in the module, first call and warm (2026-12-18).
+ */
+const ROUTE_TOP_SHARE_RUNS = 12;
+/** The share of the records that must be in chunks with known runs (runsOf) for ROUTE_TOP_SHARE_RUNS. */
+const ROUTE_RUNS_SHARE = 0.9;
+
+/** Whether most of the drawing's records (ROUTE_RUNS_SHARE) are in chunks whose runs are known, so the module copies them in by runs. */
+function runsCopied(doc: Model): boolean {
+  let known = 0;
+  for (const c of doc.dataList.chunkArrays()) if (runsOf(c)) known += c.length;
+  return known >= ROUTE_RUNS_SHARE * doc.dataList.length;
+}
 
 /**
  * Whether model3d()'s first build goes to the module (model.ts model3dInModule), from counts that cost little
  * (vwxModel3dRoute.check.ts holds it to its measurements, slice 9l7). The module's walk is faster than this one on every
  * object, 2D ones too (20,000 rectangles: 3 ms against 16), but it first copies every record in and builds its tree, about
- * 0.12 µs a record: so a drawing with nothing on its design layers, or (past 60,000 records) one whose layers hold few of
- * its records directly (the 50 MB public Ladybug sample: 14,860 of 147,423, 33 ms against 27), builds here, as does a
- * small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2). Past 60,000 records, a drawing whose
- * objects sit in groups goes too when one record in ROUTE_MESH_SHARE makes a mesh (meshShareReached).
+ * 0.12 µs a record record by record, about a third of that a run at a time (a drawing as read from its file: runsCopied):
+ * so a drawing with nothing on its design layers, or (past 60,000 records) one whose layers hold few of its records
+ * directly (fewer than 1 in ROUTE_TOP_SHARE, or 1 in ROUTE_TOP_SHARE_RUNS when its records go by runs: the 50 MB public
+ * Ladybug sample, 14,860 of 147,423, went record by record at 33 ms against 27 and goes by runs at about 28 against 32),
+ * builds here, as does a small drawing with nothing that makes a mesh (a few objects: 0.6 ms against 0.2). Past 60,000
+ * records, a drawing whose objects sit in groups goes too when one record in ROUTE_MESH_SHARE makes a mesh
+ * (meshShareReached), and any drawing whose copy in the module is open already (Model.mirrorHeld: the copy is then not
+ * this build's to pay for).
  */
 export function model3dRouted(doc: Model): boolean {
-  const records = doc.recs.length;
+  // (the count of the chunked list: doc.recs would make a flat copy of every record, 4 ms on a 147,000-record drawing)
+  const records = doc.recChunks.length;
   if (records < ROUTE_MIN_RECORDS) return false;
   let top = 0;
   for (const l of doc.layerRecs) if (l.data[layerKindAt(l.data)] === 1) top += l.children.length;
   if (top === 0) return false;
   if (records <= ROUTE_COUNTED_RECORDS) return doc.meshRecordCount() > 0;
-  return top * ROUTE_TOP_SHARE >= records || meshShareReached(doc, Math.ceil(records / ROUTE_MESH_SHARE));
+  // with the module's copy of the records open already (the editor's idle steps open it), the copy in is not this
+  // build's: what is left, the walk and its answer, wins (the Ladybug sample: about 23 ms against 37 to 48)
+  if (doc.mirrorHeld()) return true;
+  return top * (runsCopied(doc) ? ROUTE_TOP_SHARE_RUNS : ROUTE_TOP_SHARE) >= records || meshShareReached(doc, Math.ceil(records / ROUTE_MESH_SHARE));
 }
 
 /**

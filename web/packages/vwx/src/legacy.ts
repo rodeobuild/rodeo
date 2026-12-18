@@ -116,10 +116,24 @@ export type LegacyKind = "2013" | "2016" | "2017" | "2019" | "2018";
  * Throws when the body is such records but one of them can't be converted (a name table that
  * doesn't parse, a layer or class of a size never measured).
  */
+/** A legacy body's records as 2018+ records, the kind of body it was, and where runs of them start (recordRuns.ts). */
+export interface LegacyRead {
+  records: Uint8Array[];
+  kind: LegacyKind;
+  /** the index of each run's first record: a run's records lie back to back in one buffer, each one's size field its length */
+  runs: number[];
+}
+
 export function legacyRecords(layout: LegacyLayout, body: Uint8Array): { records: Uint8Array[]; kind: LegacyKind } | null {
+  const read = legacyRead(layout, body);
+  return read && { records: read.records, kind: read.kind };
+}
+
+/** legacyRecords with where runs of the records start (recordRuns.ts), for the container's readers. */
+export function legacyRead(layout: LegacyLayout, body: Uint8Array): LegacyRead | null {
   if (layout === "narrow") {
     const recs = cutRecords("narrow", body);
-    return recs ? { records: convert(NARROW, recs), kind: "2013" } : null;
+    return recs ? { ...convert(NARROW, recs), kind: "2013" } : null;
   }
   return longRecords(body);
 }
@@ -183,13 +197,28 @@ export function longHead(recs: readonly Uint8Array[]): number | null {
  * 2018+ records as they are, uncompressed (0x50). Null when its headers are none of those, or a
  * record is shorter than its header.
  */
-function longRecords(body: Uint8Array): { records: Uint8Array[]; kind: LegacyKind } | null {
+function longRecords(body: Uint8Array): LegacyRead | null {
   const recs = cutRecords("long", body);
   const head = recs && longHead(recs);
   if (!recs || head === null || recs.some((r) => r.length < head)) return null;
-  if (head === MID_HEAD) return { records: convert(MID, recs), kind: "2016" };
-  if (head === LATE_HEAD) return isEarly(recs) ? { records: convert(EARLY, recs), kind: "2019" } : { records: convert(LATE, recs), kind: "2017" };
-  return { records: recs.map((r) => r.slice()), kind: "2018" };
+  if (head === MID_HEAD) return { ...convert(MID, recs), kind: "2016" };
+  if (head === LATE_HEAD) return isEarly(recs) ? { ...convert(EARLY, recs), kind: "2019" } : { ...convert(LATE, recs), kind: "2017" };
+  // whole 2018 records, back to back from the body's start (cutRecords): one copy of them all, each record a view of it,
+  // rather than a copy each (147,423 on the Ladybug sample). The body is the file's, so they are still copied out of it;
+  // as views of one buffer, a module takes them in one copy too (HeldMirror.open)
+  const last = recs[recs.length - 1];
+  const all = last ? body.slice(0, last.byteOffset - body.byteOffset + last.length) : new Uint8Array(0);
+  let at = 0;
+  return {
+    records: recs.map((r) => {
+      const v = all.subarray(at, at + r.length);
+      at += r.length;
+      return v;
+    }),
+    kind: "2018",
+    // (their size fields are their lengths: cutRecords cut them by those fields)
+    runs: recs.length ? [0] : [],
+  };
 }
 
 /** How an older layout's records are read: where their header fields are, and how each becomes a 2018+ record. */
@@ -210,8 +239,8 @@ interface OldLayout {
   readonly same: ReadonlySet<number>;
   /** types not converted that are left out with what they hold */
   readonly leftOut: ReadonlySet<number>;
-  /** the record's header over `body` (its 2018+ body) as a 2018+ record; `index` is its place in the stream */
-  widen(rec: Uint8Array, index: number, body: Uint8Array): Uint8Array;
+  /** the record's header over `body` (its 2018+ body) as a 2018+ record, in room `alloc` gives; `index` is its place in the stream */
+  widen(rec: Uint8Array, index: number, body: Uint8Array, alloc: Alloc): Uint8Array;
 }
 
 /** A 2013 body's 2018+ body, by the document's converter or else the shapes'. */
@@ -278,7 +307,7 @@ const MID: OldLayout = {
   },
   same: SAME_BODY,
   leftOut: LEFT_OUT,
-  widen: (rec, index, body) => lengthen(MID_HEAD, rec, index, body),
+  widen: (rec, index, body, alloc) => lengthen(MID_HEAD, rec, index, body, alloc),
 };
 
 /** Vectorworks 2017 records: legacyLate.ts names every type it keeps, converts or leaves out. */
@@ -293,7 +322,7 @@ const LATE: OldLayout = {
   },
   same: NONE,
   leftOut: NONE,
-  widen: (rec, index, body) => lengthen(LATE_HEAD, rec, index, body),
+  widen: (rec, index, body, alloc) => lengthen(LATE_HEAD, rec, index, body, alloc),
 };
 
 /**
@@ -319,7 +348,7 @@ const EARLY: OldLayout = {
   },
   same: NONE,
   leftOut: NONE,
-  widen: (rec, index, body) => lengthen(LATE_HEAD, rec, index, body),
+  widen: (rec, index, body, alloc) => lengthen(LATE_HEAD, rec, index, body, alloc),
 };
 
 /**
@@ -331,8 +360,10 @@ const EARLY: OldLayout = {
  * part (next mark 0), the record before it in the same list takes the 0. The tree is walked as
  * records.ts buildTree walks it, from the owner pointers.
  */
-function convert(layout: OldLayout, recs: Uint8Array[]): Uint8Array[] {
+function convert(layout: OldLayout, recs: Uint8Array[]): { records: Uint8Array[]; runs: number[] } {
   const out: Uint8Array[] = [];
+  const room = slabs();
+  const alloc = room.alloc;
   const stack: { owner: number | bigint; last: Uint8Array | null }[] = [];
   const body = layout.reader(recs);
   /** while a dropped record's subtree is being skipped, the depth of the list that record was in */
@@ -368,20 +399,60 @@ function convert(layout: OldLayout, recs: Uint8Array[]): Uint8Array[] {
       if (layout.last(rec) && list.last) setU64(list.last, 0x08, 0n);
       if (parent) skipping = stack.length;
     } else {
-      const wide = layout.widen(rec, out.length, made);
+      const wide = layout.widen(rec, out.length, made, alloc);
       wide[0x19] = shapeType(type);
       out.push(wide);
       list.last = wide;
     }
     if (type === TERMINATOR) stack.pop();
   }
-  return out;
+  return { records: out, runs: room.runs };
+}
+
+/** Zeroed room for a record of `n` bytes. */
+type Alloc = (n: number) => Uint8Array;
+const fresh: Alloc = (n) => new Uint8Array(n);
+
+/** records up to this long share a SLAB-sized buffer with the records made before and after them (as container.ts's RecordCarver) */
+const SHARED_MAX = 64 << 10;
+const SLAB = 8 << 20;
+
+/**
+ * Room for one drawing's converted records, back to back in a few large zeroed buffers (a long record has its own): one
+ * buffer per record cost the Ladybug sample's 147,423 records an ArrayBuffer each, and a module a set each to take them
+ * in (HeldMirror.open copies each run of records that lie back to back with one set).
+ */
+function slabs(): { alloc: Alloc; runs: number[] } {
+  let slab = new Uint8Array(0);
+  let used = 0;
+  // the records given room so far, and whether the last went into the slab (the next one there then follows it)
+  let made = 0;
+  let inSlab = false;
+  const runs: number[] = [];
+  const alloc: Alloc = (n) => {
+    const index = made++;
+    if (n > SHARED_MAX) {
+      runs.push(index);
+      inSlab = false;
+      return new Uint8Array(n);
+    }
+    if (used + n > slab.length) {
+      slab = new Uint8Array(SLAB);
+      used = 0;
+      inSlab = false;
+    }
+    if (!inSlab) runs.push(index);
+    inSlab = true;
+    used += n;
+    return slab.subarray(used - n, used);
+  };
+  return { alloc, runs };
 }
 
 /** A 2013 record's header over `body` (its 2018+ body) as a 2018+ record; `index` is its place in the stream. */
-export function widen(rec: Uint8Array, index: number, body: Uint8Array): Uint8Array {
+export function widen(rec: Uint8Array, index: number, body: Uint8Array, alloc: Alloc = fresh): Uint8Array {
   const extra = rec[0x0d] === TERMINATOR && body.length === 4 ? 4 : 0;
-  const out = new Uint8Array(WIDE_HEAD + body.length + extra);
+  const out = alloc(WIDE_HEAD + body.length + extra);
   setU64(out, 0x00, BigInt(out.length));
   setU64(out, 0x08, BigInt(u32(rec, 0x04)));
   setU64(out, 0x10, BigInt(u32(rec, 0x08)));
@@ -404,8 +475,8 @@ export function widen(rec: Uint8Array, index: number, body: Uint8Array): Uint8Ar
  * 2018+ record: the header's bytes are the 2018+ header's first, so only the size changes. A 2016
  * record has no GUID, so one is made; a 2017 record keeps its own.
  */
-export function lengthen(head: number, rec: Uint8Array, index: number, body: Uint8Array): Uint8Array {
-  const out = new Uint8Array(WIDE_HEAD + body.length);
+export function lengthen(head: number, rec: Uint8Array, index: number, body: Uint8Array, alloc: Alloc = fresh): Uint8Array {
+  const out = alloc(WIDE_HEAD + body.length);
   out.set(rec.subarray(0, head), 0);
   setU64(out, 0x00, BigInt(out.length));
   if (head < LATE_HEAD) out.set(guidOf(index, rec.subarray(0, head)), 0x38);

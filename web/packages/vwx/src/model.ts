@@ -13,6 +13,7 @@ import { madeHeader } from "./yearExport.ts";
 import { hasNextOf } from "./nextRec.ts";
 import { HeldMirror, splicedFrom } from "./heldModel.ts";
 import { countDataFlat, countFlat } from "./listStats.ts";
+import { noteRuns } from "./recordRuns.ts";
 import { Chunked } from "./chunked.ts";
 import { NO_WASM } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
@@ -1258,12 +1259,17 @@ export class Model implements VwxDocument {
     this.fileName = fileName;
     this.meta = { createdWith: c.createdWith, savedWith: c.savedWith, build: c.build, units: c.units, converted: c.converted };
     if ("raw" in c) {
-      const recs = splitRecords(c.raw);
+      // a container read here from the file's bytes is this drawing's alone, so its records are views of its stream
+      const views = file instanceof Uint8Array;
+      const recs = splitRecords(c.raw, views);
       for (const r of recs) this.recByData.set(r.data, r);
       this.recByDataSeeded = true;
       this.datas = recs.map((r) => r.data);
+      // (cut by their size fields, back to back: one run)
+      if (views && recs.length) noteRuns(this.dataList.chunkArrays(), [0]);
     } else {
       this.datas = c.records;
+      if (c.runs) noteRuns(this.dataList.chunkArrays(), c.runs);
     }
     this.rebuild();
   }
@@ -1458,6 +1464,11 @@ export class Model implements VwxDocument {
    * The module's copy of this drawing's records (heldModel.ts), opened the first time a routed call asks and kept in step
    * with each rebuild; null while the module isn't in use, or the records are too big to hold (MIRROR_MAX_BYTES).
    */
+  /** Whether the module's copy of this drawing's records is open now (heldMirror opened it, or the idle steps did): asking opens nothing. */
+  mirrorHeld(): boolean {
+    return this.mirror !== null;
+  }
+
   heldMirror(): HeldMirror | null {
     if (this.mirror) return this.mirror;
     if (this.mirrorRefused === this.dataList) return null;

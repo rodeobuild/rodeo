@@ -135,6 +135,78 @@ impl<'a> SRec<'a> {
     }
 }
 
+/// Each record's node, built where a walk asks for one: the subtree of the record asked for, or the node within a
+/// subtree already built that holds it (found through its holders' places among their siblings). A drawing's walk
+/// reaches its layers and the symbols they place, not every record: building every record's node first (a children
+/// Vec each) was a tenth of a held build on a 147,000-record private sample, whose walk reaches about 15,000.
+pub struct Forest<'a> {
+    built: Vec<std::cell::OnceCell<Box<SRec<'a>>>>,
+    /// each record's place among its holder's children, made the first time a node is found inside a built subtree
+    place: std::cell::OnceCell<Vec<u32>>,
+}
+
+impl<'a> Forest<'a> {
+    pub fn new(records: usize) -> Self {
+        Forest { built: (0..records).map(|_| std::cell::OnceCell::new()).collect(), place: std::cell::OnceCell::new() }
+    }
+
+    /// Record `i`'s node, None when there is no record `i`.
+    pub fn node<'s>(&'s self, tree: &crate::model_tree::Tree<'a, '_>, i: usize) -> Option<&'s SRec<'a>> {
+        let own = self.built.get(i)?;
+        if let Some(n) = own.get() {
+            return Some(n);
+        }
+        // the nearest holder with a subtree built holds this node: down from it by each holder's place
+        let mut path: Vec<usize> = Vec::new();
+        let mut at = i;
+        while let Some(p) = tree.parent_of(at) {
+            path.push(at);
+            if let Some(top) = self.built[p].get() {
+                let place = self.place.get_or_init(|| places(tree));
+                let mut n: &SRec<'a> = top;
+                for &q in path.iter().rev() {
+                    n = &n.children[place[q] as usize];
+                }
+                return Some(n);
+            }
+            at = p;
+        }
+        Some(own.get_or_init(|| Box::new(subtree_of(tree, i))))
+    }
+}
+
+/// Each record's place among its holder's children (0 for a root).
+fn places(tree: &crate::model_tree::Tree<'_, '_>) -> Vec<u32> {
+    let mut out = vec![0u32; tree.data.len()];
+    for i in 0..tree.data.len() {
+        for (k, &c) in tree.children(i).iter().enumerate() {
+            out[c] = k as u32;
+        }
+    }
+    out
+}
+
+/// Record `root`'s node and everything under it, without recursion (a holder's records come after it, Links::new).
+fn subtree_of<'a>(tree: &crate::model_tree::Tree<'a, '_>, root: usize) -> SRec<'a> {
+    let mut stack: Vec<(usize, Vec<SRec<'a>>)> = vec![(root, Vec::with_capacity(tree.children(root).len()))];
+    loop {
+        let next = {
+            let (i, kids) = stack.last().expect("the root's frame is popped last");
+            tree.children(*i).get(kids.len()).copied()
+        };
+        if let Some(c) = next {
+            stack.push((c, Vec::with_capacity(tree.children(c).len())));
+            continue;
+        }
+        let (i, kids) = stack.pop().expect("the root's frame is popped last");
+        let done = SRec { ty: tree.ty(i) as f64, data: tree.data[i], has_next: tree.has_next(i), children: kids, parent: None };
+        match stack.last_mut() {
+            Some((_, up)) => up.push(done),
+            None => return done,
+        }
+    }
+}
+
 /// The records above `s`, nearest first, as its parent chain gives them.
 fn ancestors_of<'s, 'a>(s: &'s SRec<'a>) -> Vec<&'s SRec<'a>> {
     let mut out = Vec::new();
@@ -198,6 +270,13 @@ pub fn aux_tag(d: &[u8]) -> String {
     d[AUX_TAG..AUX_TAG + 4].iter().map(|&b| b as char).collect()
 }
 
+/// aux_tag(d) == tag, for a tag of four ASCII characters, without making the String (a byte past 0x7f is a char that no
+/// ASCII tag matches, and a record too short has no tag: both false, as they compare there).
+#[inline]
+pub fn aux_tag_is(d: &[u8], tag: &[u8; 4]) -> bool {
+    d.get(AUX_TAG..AUX_TAG + 4) == Some(&tag[..])
+}
+
 fn f64_at(d: &[u8], at: usize) -> f64 {
     f64::from_le_bytes(d[at..at + 8].try_into().expect("8 bytes"))
 }
@@ -210,11 +289,10 @@ fn u32_at(d: &[u8], at: usize) -> u32 {
 pub fn tdmd_rec<'a>(owner: &SRec<'a>, kind: &str) -> Option<&'a [u8]> {
     for c in &owner.children {
         let d = c.data;
-        if c.ty != AUX || aux_tag(d) != "TDMD" || d.len() < TDMD_BASE {
+        if c.ty != AUX || !aux_tag_is(d, b"TDMD") || d.len() < TDMD_BASE {
             continue;
         }
-        let k: String = d[TDMD_KIND..TDMD_KIND + 4].iter().map(|&b| b as char).collect();
-        if k == kind {
+        if d[TDMD_KIND..TDMD_KIND + 4].iter().map(|&b| b as char).eq(kind.chars()) {
             return Some(d);
         }
     }
@@ -222,23 +300,26 @@ pub fn tdmd_rec<'a>(owner: &SRec<'a>, kind: &str) -> Option<&'a [u8]> {
 }
 
 pub fn has_aux_tag(r: &SRec, tag: &str) -> bool {
-    r.children.iter().any(|c| c.ty == AUX && aux_tag(c.data) == tag)
+    match <&[u8; 4]>::try_from(tag.as_bytes()) {
+        Ok(t) if tag.is_ascii() => r.children.iter().any(|c| c.ty == AUX && aux_tag_is(c.data, t)),
+        _ => r.children.iter().any(|c| c.ty == AUX && aux_tag(c.data) == tag),
+    }
 }
 
 pub fn is_profile_group(r: &SRec) -> bool {
-    r.ty == GROUP && r.children.iter().any(|c| c.ty == AUX && aux_tag(c.data) == "gorp")
+    r.ty == GROUP && r.children.iter().any(|c| c.ty == AUX && aux_tag_is(c.data, b"gorp"))
 }
 
 pub fn is_selection_group(r: &SRec) -> bool {
-    r.ty == GROUP && r.children.iter().any(|c| c.ty == AUX && aux_tag(c.data) == "gles")
+    r.ty == GROUP && r.children.iter().any(|c| c.ty == AUX && aux_tag_is(c.data, b"gles"))
 }
 
 pub fn is_path_group(r: &SRec) -> bool {
-    r.ty == GROUP && r.children.iter().any(|c| c.ty == AUX && aux_tag(c.data) == "gtap")
+    r.ty == GROUP && r.children.iter().any(|c| c.ty == AUX && aux_tag_is(c.data, b"gtap"))
 }
 
 pub fn is_wall_hole_group(r: &SRec) -> bool {
-    r.ty == GROUP && r.children.iter().any(|c| c.ty == AUX && matches!(aux_tag(c.data).as_str(), "gchw" | "ggcw"))
+    r.ty == GROUP && r.children.iter().any(|c| c.ty == AUX && (aux_tag_is(c.data, b"gchw") || aux_tag_is(c.data, b"ggcw")))
 }
 
 /// isSourceGroup: a profile group, or a group whose path is draped on the terrain.
@@ -1036,10 +1117,10 @@ pub fn tin_geometry(owner: &SRec) -> Option<Geo> {
         if c.ty != AUX {
             continue;
         }
-        match aux_tag(c.data).as_str() {
-            "pNIT" => pts = Some(c.data),
-            "tNIT" => tris = Some(c.data),
-            "eNIT" => heights = Some(c.data),
+        match c.data.get(AUX_TAG..AUX_TAG + 4) {
+            Some(b"pNIT") => pts = Some(c.data),
+            Some(b"tNIT") => tris = Some(c.data),
+            Some(b"eNIT") => heights = Some(c.data),
             _ => {}
         }
     }
