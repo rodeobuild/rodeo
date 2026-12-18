@@ -3,7 +3,7 @@
 // goes for how it's aligned. Kept apart from the command so it runs without the page. Sizes are in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { signedArea } from "./geom.ts";
+import { signedArea } from "@rodeo.build/geom/geom";
 
 /** where an exterior wall's sides lie across its control line, left of it positive: right, then left */
 export type WallFaces = readonly [number, number];

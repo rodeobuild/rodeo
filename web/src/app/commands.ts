@@ -18,7 +18,7 @@ import { clipboardHolds, expandClipboard } from "@rodeo.build/vwx";
 import { copiedFrom, cutFrom } from "./copyPicture.ts";
 import { renumberCopies } from "./copyNumbers.ts";
 import { spaceSettings } from "./spaces.ts";
-import { degToRad, unionBBox } from "./geom.ts";
+import { degToRad, unionBBox } from "@rodeo.build/geom/geom";
 import { glide, stopGlide } from "./glide.ts";
 import type { Scene } from "./scene.ts";
 import { prefs } from "./prefs.ts";

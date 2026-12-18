@@ -8,7 +8,7 @@
 
 import { roundedRectPoints, type NewShape, type Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { dist, unitVector } from "../geom.ts";
+import { dist, unitVector } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";

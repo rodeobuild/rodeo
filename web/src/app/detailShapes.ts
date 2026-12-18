@@ -4,7 +4,7 @@
 // without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 
 /** Where insulation lies against the line drawn: to its left, centred on it, or to its right. */
 export type InsulationSide = "left" | "centre" | "right";

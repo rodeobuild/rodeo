@@ -1,0 +1,49 @@
+{
+  "name": "@rodeo.build/geom",
+  "version": "0.1.0",
+  "description": "The editor's 2D and 3D geometry, with no DOM and no Node APIs: section cuts of meshes and their drawings, polyline offsets and distances, point-in-polygon tests, and the cutting, trimming, splitting and joining of shapes' paths, the same in a browser, a worker, Node, Deno or Bun.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    },
+    "./geom.wasm": "./geom.wasm"
+  },
+  "files": [
+    "dist/",
+    "geom.wasm",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
+  ],
+  "dependencies": {
+    "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/vwx": "0.2.1",
+    "earcut": "3.0.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/geom"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "geometry",
+    "section",
+    "polyline",
+    "offset",
+    "cutting",
+    "trim",
+    "split",
+    "earcut"
+  ]
+}

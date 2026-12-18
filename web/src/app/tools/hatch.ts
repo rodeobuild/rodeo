@@ -4,7 +4,7 @@
 // and hands back to the tool before it when done; Esc gives up.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { endHatchJob, hatchJob, hatchSegments, placeHatch } from "../hatchCommand.ts";
 import { ACCENT } from "../renderer.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv } from "../tools.ts";

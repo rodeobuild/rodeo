@@ -11,7 +11,7 @@ import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { showLoading } from "./loading.ts";
 import { colorMatcher } from "./pdfImport.ts";
-import { sectionView, type SectionDrawing, type SectionFrame } from "./sectionCut.ts";
+import { sectionView, type SectionDrawing, type SectionFrame } from "@rodeo.build/geom/sectionCut";
 import { sectionMeshes } from "./sectionViewport.ts";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";

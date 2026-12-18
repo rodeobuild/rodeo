@@ -19,6 +19,7 @@
     "verbatimModuleSyntax": true,
     "allowImportingTsExtensions": true,
     "paths": {
+      "@rodeo.build/geom/*": ["./geom/src/*.ts"],
       "@rodeo.build/raster/*": ["./raster/src/*.ts"],
       "@rodeo.build/allplan/*": ["./allplan/src/*.ts"],
       "@rodeo.build/rvt/*": ["./rvt/src/*.ts"],

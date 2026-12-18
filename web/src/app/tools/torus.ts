@@ -8,7 +8,7 @@
 // The tube must be thinner than the radius; a click that would make it thicker is ignored.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { type ToolId } from "../state.ts";
 import { circleOutline, lathe, placedSolid } from "../solids3d.ts";
 import { addHybrid } from "./solidTool.ts";

@@ -14,12 +14,12 @@ import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./comman
 import { firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "./createViewport.ts";
 import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
-import { unionBBox } from "./geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showLoading } from "./loading.ts";
 import { drawingLabel } from "./markerShapes.ts";
 import { colorMatcher } from "./pdfImport.ts";
-import { sectionDrawing, sectionView, type CutMesh, type SectionDrawing, type SectionFrame } from "./sectionCut.ts";
+import { sectionDrawing, sectionView, type CutMesh, type SectionDrawing, type SectionFrame } from "@rodeo.build/geom/sectionCut";
 import { store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";

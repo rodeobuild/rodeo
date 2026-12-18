@@ -11,7 +11,7 @@
 
 import type { ObjectInfo, Pt, WallJoin, WallTemplate } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../tools.ts";

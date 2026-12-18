@@ -6,7 +6,7 @@
 // the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist, distToPolyline, pointInPolygon } from "./geom.ts";
+import { dist, distToPolyline, pointInPolygon } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 
 export type OutletType = "spray" | "rotor" | "emitter";

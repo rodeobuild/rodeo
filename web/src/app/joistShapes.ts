@@ -3,7 +3,7 @@
 // mm, heights above the layer.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { intersectLines, signedArea } from "./geom.ts";
+import { intersectLines, signedArea } from "@rodeo.build/geom/geom";
 
 export type EndCondition = "inside" | "centre" | "outside";
 export type CornerCondition = "lapped" | "mitred";

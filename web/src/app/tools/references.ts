@@ -13,7 +13,7 @@
 // target, Towards Reference Marker the target then the marker.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { gridLine, nextGridLabel, offsetPath, radialPath, sideOf, turnedPath, type BubbleEnds } from "../gridLineShapes.ts";
 import { referenceMarker, type LeaderKind, type ReferenceLeader } from "../markerShapes.ts";
 import { toast } from "../toast.ts";

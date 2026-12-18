@@ -34,7 +34,7 @@
 
 import type { NewShape, ObjectInfo, Pt, Shape } from "@rodeo.build/vwx";
 import { pickObject } from "../hittest.ts";
-import { dist, signedArea } from "../geom.ts";
+import { dist, signedArea } from "@rodeo.build/geom/geom";
 import { isDerivedId } from "../scene.ts";
 import { toast } from "../toast.ts";
 import { formatArea, formatLength, formatLengthValue, millimetresPerUnit } from "@rodeo.build/vwx/units";

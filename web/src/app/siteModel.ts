@@ -11,7 +11,7 @@ import { TEXTURE_BY_CLASS } from "@rodeo.build/vwx";
 import type { FlatObject } from "@rodeo.build/vwx/scene3d";
 import { attempt, setSelection, turnAbout, zoomToSelection } from "./commands.ts";
 import { appContext, followEdits, otherSiteModifiers, registerPluginDrivers, siteModelsUpdated, type PluginDriver, type PluginWidget, sentToSurface } from "./ext.ts";
-import { distToSegment, offsetPolyline } from "./geom.ts";
+import { distToSegment, offsetPolyline } from "@rodeo.build/geom/geom";
 import { isDerivedId } from "./scene.ts";
 import {
   clippedSurface,

@@ -3,7 +3,7 @@
 // Preferences sets. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist, snapAngle, ANGLE_STEP_DEG } from "../geom.ts";
+import { dist, snapAngle, ANGLE_STEP_DEG } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

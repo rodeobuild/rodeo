@@ -9,9 +9,9 @@
 
 import type { Affine, BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
-import { pathOf } from "./cutting.ts";
+import { pathOf } from "@rodeo.build/geom/cutting";
 import { h } from "./dom.ts";
-import { degToRad } from "./geom.ts";
+import { degToRad } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
 import { spotsAlong, walkOf, type Spacing, type Spot } from "./pathWalk.ts";
 import type { Scene } from "./scene.ts";

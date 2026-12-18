@@ -3,7 +3,7 @@
 // under it. Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist, offsetPolyline } from "./geom.ts";
+import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
 
 /** Draw 2D: the front edge alone, front and back lines (the back dashed), or full detail */
 export type CurbDraw = "line" | "frontBack" | "full";

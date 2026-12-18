@@ -29,7 +29,7 @@ import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { listChange, type Scene } from "./scene.ts";
 import type { View } from "./view.ts";
-import { clamp, degToRad, distToSegment, niceStep } from "./geom.ts";
+import { clamp, degToRad, distToSegment, niceStep } from "@rodeo.build/geom/geom";
 import { arcRadii, isClosedShape, isFullArc } from "./shapes.ts";
 
 /** What the cursor snapped to. "grid" is the fallback when no object snap is in range. */

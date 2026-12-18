@@ -14,7 +14,7 @@
 
 import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { degToRad, dist } from "../geom.ts";
+import { degToRad, dist } from "@rodeo.build/geom/geom";
 import { MAX_PARKING_STALLS, parkingAlongPath, parkingArea, type AlongPath, type Area } from "../parkingShapes.ts";
 import { railing, type CornerPosts, type Railing, type PostArrangement, type RailInfill, type RailProfile } from "../railingShapes.ts";
 import { stake, type StakeBubble, type StakeLabelPosition, type StakeStyle } from "../stakeShapes.ts";

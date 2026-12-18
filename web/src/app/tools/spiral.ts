@@ -4,7 +4,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { ACCENT } from "../renderer.ts";
 import { BaseTool, strokeScreen, type Painter, type PointerInfo } from "../tools.ts";
 import { degLabel, drawLabel, drawMarker } from "./rotate.ts";

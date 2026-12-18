@@ -22,7 +22,7 @@ import type {
   VwxDocument,
 } from "@rodeo.build/vwx";
 import { imageBytes, planLinesBox, withContainers } from "@rodeo.build/vwx";
-import { unionBBox } from "./geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { graysOthers, snapsToOthers, store } from "./state.ts";
 import { hiddenObjects } from "./hiddenObjects.ts";
 import { lockedObjects } from "./lockedObjects.ts";

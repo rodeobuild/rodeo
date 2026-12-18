@@ -5,7 +5,7 @@
 // among up to seven plants by percentage.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist, intersectLines, signedArea } from "./geom.ts";
+import { dist, intersectLines, signedArea } from "@rodeo.build/geom/geom";
 
 export type HedgeAlign = "centre" | "left" | "right";
 export type HedgeBorder = "standard" | "cloud" | "line";

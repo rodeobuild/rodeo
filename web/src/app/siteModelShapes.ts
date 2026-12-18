@@ -2,7 +2,7 @@
 // and volumes, and the proposed surface that site modifiers make of it.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { offsetPolyline, pointInPolygon } from "./geom.ts";
+import { offsetPolyline, pointInPolygon } from "@rodeo.build/geom/geom";
 
 export type Pt3 = readonly [number, number, number];
 

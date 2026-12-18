@@ -5,7 +5,7 @@
 // cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist, signedArea } from "../geom.ts";
+import { dist, signedArea } from "@rodeo.build/geom/geom";
 import { hedgerow, parsePlants, plantCounts, plantsText, type HedgeAlign, type HedgeBorder, type Hedgerow, type HedgerowPlan } from "../hedgerowShapes.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

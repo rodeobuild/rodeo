@@ -10,7 +10,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { attempt, selectionEntries } from "../commands.ts";
-import { constrainAngle, dist } from "../geom.ts";
+import { constrainAngle, dist } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

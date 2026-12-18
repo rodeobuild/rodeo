@@ -4,7 +4,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { steelOutline, type Drawing } from "./detailShapes.ts";
-import { dist, offsetPolyline, signedArea } from "./geom.ts";
+import { dist, offsetPolyline, signedArea } from "@rodeo.build/geom/geom";
 
 /** Text centred on `at`, its baseline turned `angle` degrees. */
 export interface PlacedText {

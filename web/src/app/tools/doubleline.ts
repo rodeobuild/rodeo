@@ -13,7 +13,7 @@
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { addAndSelect, attempt, setEditGroup } from "../commands.ts";
 import { dataBar, type BarField, type BarStage, type BarValues } from "../databar.ts";
-import { ANGLE_STEP_DEG, dist, offsetPolyline, signedArea, snapAngle, unitVector } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, offsetPolyline, signedArea, snapAngle, unitVector } from "@rodeo.build/geom/geom";
 import { store, type ToolId } from "../state.ts";
 import { joinHoles } from "../surfaces.ts";
 import { toast } from "../toast.ts";

@@ -2,7 +2,7 @@
 // Kept apart from the command so it runs without the page. Sizes are in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { signedArea } from "./geom.ts";
+import { signedArea } from "@rodeo.build/geom/geom";
 
 export interface VegetationCloud {
   /** each arc's smallest and largest radius */

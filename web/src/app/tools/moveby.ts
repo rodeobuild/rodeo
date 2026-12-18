@@ -19,7 +19,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { attempt, moveObjects, setSelection } from "../commands.ts";
 import { dataBar, FIELD_ANGLE, FIELD_DX, FIELD_DY, FIELD_LENGTH, typedPoint, type BarField, type BarStage, type BarValues } from "../databar.ts";
-import { constrainAngle, dist, distributeOffsets, duplicateOffsets, polar, polarOf, referenceMove } from "../geom.ts";
+import { constrainAngle, dist, distributeOffsets, duplicateOffsets, polar, polarOf, referenceMove } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { formatLength } from "@rodeo.build/vwx/units";

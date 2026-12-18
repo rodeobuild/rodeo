@@ -2,7 +2,7 @@
 // the PDF and Shapefile imports and the building writer give a shape its holes. Pure geometry, no app state.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 
 const EPS = 1e-7;
 

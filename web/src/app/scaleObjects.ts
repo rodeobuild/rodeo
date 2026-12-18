@@ -11,7 +11,7 @@ import type { BBox, Pt } from "@rodeo.build/vwx";
 import { attempt, selectionBounds, splitViewports, viewportsLeft } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext, registerOverlay } from "./ext.ts";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
 import type { Scene } from "./scene.ts";
 import { distanceFactor, isFactor, scaleObjectsIn, type ScaleBy } from "./scaleObjectsMath.ts";

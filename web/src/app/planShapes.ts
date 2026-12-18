@@ -5,7 +5,7 @@
 // tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pointInPolygon, signedArea } from "./geom.ts";
+import { pointInPolygon, signedArea } from "@rodeo.build/geom/geom";
 import { gridLines } from "./siteShapes.ts";
 
 /** A chair in plan: its seat, and the back on the side away from the table. */

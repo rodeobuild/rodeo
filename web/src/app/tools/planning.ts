@@ -18,7 +18,7 @@
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
-import { degToRad, dist } from "../geom.ts";
+import { degToRad, dist } from "@rodeo.build/geom/geom";
 import {
   bath,
   cabinet,

@@ -19,7 +19,7 @@ import { warmFormat } from "./formatWarm.ts";
 import { downloadBlob } from "./fileio.ts";
 import { documentGeoref } from "./georef.ts";
 import { eastNorth, systemName, utmZone, type Georef } from "./geoShapes.ts";
-import { pointInPolygon } from "./geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";

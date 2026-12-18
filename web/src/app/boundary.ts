@@ -9,7 +9,7 @@
 import type { BBox, Pt, Shape } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { sampleArc, selectedObjects } from "./compose.ts";
-import { bboxIntersects, pointInPolygon, signedArea } from "./geom.ts";
+import { bboxIntersects, pointInPolygon, signedArea } from "@rodeo.build/geom/geom";
 import type { CullIndex, Scene } from "./scene.ts";
 import { isFullArc } from "./shapes.ts";
 import { store } from "./state.ts";

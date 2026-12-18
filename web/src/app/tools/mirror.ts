@@ -6,7 +6,7 @@
 
 import type { Affine, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection, splitViewports, viewportsLeft } from "../commands.ts";
-import { constrainAngle, dist } from "../geom.ts";
+import { constrainAngle, dist } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import {
   ALT_KEY,

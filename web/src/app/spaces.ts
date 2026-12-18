@@ -7,7 +7,7 @@
 
 import type { EditSession, ObjectInfo, Pt, RecordFieldSpec, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
-import { pointInPolygon } from "./geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { spaceOf } from "./planShapes.ts";
 import { nextNumber } from "./numbering.ts";
 import { meetLine, spaceWalls, type ExteriorAlign, type WallLine } from "./spaceWalls.ts";

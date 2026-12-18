@@ -14,7 +14,7 @@ import {
   ellipsePoints,
   pointInPolygon,
   segmentTouchesBBox,
-} from "./geom.ts";
+} from "@rodeo.build/geom/geom";
 import { prefs } from "./prefs.ts";
 import { LIGHT_RING_PX } from "./renderer.ts";
 import { isClosedShape, outlineOf, type Geom } from "./shapes.ts";

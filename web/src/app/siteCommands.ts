@@ -7,7 +7,7 @@ import { attempt, setActiveLayer, setSelection, zoomToSelection } from "./comman
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { downloadBlob } from "./fileio.ts";
-import { pointInPolygon } from "./geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
 import { colorSwatch } from "./panels/colorPicker.ts";
 import { balancedPad, gentlestSlopeFactor, limitsAround, pointAtStation, readSlope, sectionProfile, sectionStations, SLOPE_METHODS, slopeText, stationsOf, triangleFigures, type SlopeMethod, type TriangleFigures } from "./siteGrading.ts";

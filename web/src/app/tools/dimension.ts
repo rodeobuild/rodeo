@@ -44,7 +44,7 @@ import {
   type DimensionFrame,
   type WitnessLines,
 } from "../dimension.ts";
-import { degToRad, dist, ellipsePoints, linesParallel, type LineSeg } from "../geom.ts";
+import { degToRad, dist, ellipsePoints, linesParallel, type LineSeg } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";

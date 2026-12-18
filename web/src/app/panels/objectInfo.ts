@@ -51,7 +51,7 @@ import { dimensionValue, measureShape } from "../dimension.ts";
 import { showTab, tabbed } from "../dock.ts";
 import { h } from "../dom.ts";
 import { emptyInfoSections, infoSections, pluginDriver, type PluginDriver, type PluginWidget } from "../ext.ts";
-import { bboxOfPoints, clamp } from "../geom.ts";
+import { bboxOfPoints, clamp } from "@rodeo.build/geom/geom";
 import { MONTHS, dayOfYear, hourLabel, readHour } from "../heliodon.ts";
 import { TAB_ICON } from "../icons.ts";
 import { canAimLight, setLightToView, setViewToLight } from "../lightView.ts";

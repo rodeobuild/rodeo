@@ -3,8 +3,8 @@
 // store. Paths are read as cutting.ts reads them; lengths are document units.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { CutPath } from "./cutting.ts";
-import { degToRad, dist } from "./geom.ts";
+import type { CutPath } from "@rodeo.build/geom/cutting";
+import { degToRad, dist } from "@rodeo.build/geom/geom";
 
 /** Where a distance along a path lands, and the path's direction there (degrees from +x). */
 export interface Spot {

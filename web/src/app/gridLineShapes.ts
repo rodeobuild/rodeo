@@ -5,7 +5,7 @@
 // without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
 
 export type BubbleEnds = "start" | "end" | "both" | "none";

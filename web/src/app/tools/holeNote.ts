@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { HOLE_NOTE_TYPES, TOLERANCE_STYLES, holeNote, type HoleNote, type ToleranceStyle, type Toleranced } from "../gdtShapes.ts";
-import { degToRad, dist } from "../geom.ts";
+import { degToRad, dist } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";

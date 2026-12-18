@@ -2,7 +2,7 @@
 // a section's profiles and the cut and fill of each triangle. Plain data in and out (siteCommands.ts draws them).
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pointInPolygon } from "./geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { along, boxOf, heightLookup, padHeight, surfaceOf, type HeightAt, type Pt3, type SiteModifier, type Surface } from "./siteModelShapes.ts";
 
 export const SLOPE_METHODS = ["Angular", "Rise-over-run", "Percent"] as const;

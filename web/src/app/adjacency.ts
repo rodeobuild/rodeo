@@ -9,7 +9,7 @@ import type { Attributes, EditSession, PluginFieldSpec, Pt, RecordValue, VwxDocu
 import { adjacencyScore, clampStrength, fingerprint, linkEnds, linkWeight, matrixDrawing, stackDrawing, type DiagramText, type MatrixCell, type StackRow } from "./adjacencyShapes.ts";
 import { attempt, setEditGroup, turnAbout } from "./commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
-import { pointInPolygon } from "./geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { spaceOf } from "./planShapes.ts";
 import { layerScaleOf, SPACE_FORMAT, spacesOn, recordFormat, type SpaceGroup } from "./spaces.ts";
 import { labelPoint } from "./space/draw.ts";

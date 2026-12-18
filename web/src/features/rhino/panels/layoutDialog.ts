@@ -15,7 +15,7 @@ import { h } from "../../../app/dom.ts";
 import { t } from "../../../app/i18n.ts";
 import { showDialog } from "../../../app/menubar.ts";
 import { type OrthoView, orthoFrame, seenBox, viewName, type Method } from "../../../app/orthoViews.ts";
-import { sectionView, type SectionDrawing } from "../../../app/sectionCut.ts";
+import { sectionView, type SectionDrawing } from "@rodeo.build/geom/sectionCut";
 import { addSectionViewport, sectionMeshes } from "../../../app/sectionViewport.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";

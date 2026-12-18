@@ -10,9 +10,9 @@
 
 import { TEXT_ASCENT, type Attributes, type NewShape, type ObjectInfo, type Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "./commands.ts";
-import { pathOf, type CutPath } from "./cutting.ts";
+import { pathOf, type CutPath } from "@rodeo.build/geom/cutting";
 import { h } from "./dom.ts";
-import { degToRad } from "./geom.ts";
+import { degToRad } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
 import { walkOf } from "./pathWalk.ts";
 import { isDerivedId } from "./scene.ts";

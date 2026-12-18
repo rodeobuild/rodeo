@@ -8,7 +8,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { placed, type SteelSize } from "../detailShapes.ts";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { columnSection, linearMember, MAX_MEMBER_MITER, memberBreadth, type AxisAlign, type LinearMember, type MemberProfile, type MemberShape } from "../memberShapes.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

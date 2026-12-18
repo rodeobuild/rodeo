@@ -9,7 +9,7 @@ import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
-import { dist, snapAngle, ANGLE_STEP_DEG } from "../geom.ts";
+import { dist, snapAngle, ANGLE_STEP_DEG } from "@rodeo.build/geom/geom";
 import { gridSettings, photoSettings, placePhotoGrid, placePhotometer } from "../../features/theatre/beam/photometers.ts";
 import { layerScale, preview } from "./detailing.ts";
 

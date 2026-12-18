@@ -15,7 +15,7 @@
 // their Symbol Scale: a layer at 1:n draws them n times larger.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import {
   controller,
   dripRows,

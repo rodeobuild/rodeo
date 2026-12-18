@@ -5,7 +5,7 @@
 // meridian. Vectorworks takes any system GDAL knows; no such library is here.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pointInPolygon } from "./geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 
 export interface LatLon {
   /** degrees */

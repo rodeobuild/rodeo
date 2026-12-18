@@ -7,7 +7,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { attempt, selectionEntries, setSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
-import { ellipsePoints } from "./geom.ts";
+import { ellipsePoints } from "@rodeo.build/geom/geom";
 import { store } from "./state.ts";
 import { closedOutline, unionOf } from "./surfaces.ts";
 import { toast } from "./toast.ts";

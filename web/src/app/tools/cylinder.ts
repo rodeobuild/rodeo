@@ -5,7 +5,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { type ToolId } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { CircleTool } from "./draw.ts";

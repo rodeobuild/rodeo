@@ -2,7 +2,7 @@
 // and snap points. Built once per shape object and cached by scene.ts.
 
 import { arcBounds, type BBox, type NewShape, type Pt, type Shape, type VertexKind } from "@rodeo.build/vwx";
-import { bboxOfPoints, degToRad, dist, ellipsePoints } from "./geom.ts";
+import { bboxOfPoints, degToRad, dist, ellipsePoints } from "@rodeo.build/geom/geom";
 
 export interface Geom {
   /** the shape this geometry was built from (identity-checked by the cache) */

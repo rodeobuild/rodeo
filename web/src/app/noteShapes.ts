@@ -6,7 +6,7 @@
 // widths are not known here). Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "./geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { CHAR_WIDTH, type MarkerText } from "./markerShapes.ts";
 
 /** a line of text's pitch against its height */

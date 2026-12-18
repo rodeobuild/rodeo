@@ -5,7 +5,7 @@
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { dist, normalizeRect } from "../geom.ts";
+import { dist, normalizeRect } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { closedOutline, differenceOf, intersectionOf, resultShapes } from "../surfaces.ts";
 import { toast } from "../toast.ts";

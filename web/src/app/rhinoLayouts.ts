@@ -16,7 +16,7 @@ import { firstFree, viewportClasses, viewportNamesTaken } from "./createViewport
 import { nextPaint } from "./dom.ts";
 import { showLoading } from "./loading.ts";
 import { savedViews, type SavedCamera } from "./panels/views.ts";
-import { sectionView, type CutMesh, type SectionFrame } from "./sectionCut.ts";
+import { sectionView, type CutMesh, type SectionFrame } from "@rodeo.build/geom/sectionCut";
 import { addSectionViewport, sectionMeshes } from "./sectionViewport.ts";
 import { store } from "./state.ts";
 

@@ -9,7 +9,7 @@
 
 import type { EditSession, MarkerStyle, Pt } from "@rodeo.build/vwx";
 import { addAndSelect } from "../commands.ts";
-import { ANGLE_STEP_DEG, dist, snapAngle } from "../geom.ts";
+import { ANGLE_STEP_DEG, dist, snapAngle } from "@rodeo.build/geom/geom";
 import { makeMarker } from "../optionLists.ts";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";

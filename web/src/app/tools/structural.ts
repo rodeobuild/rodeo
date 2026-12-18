@@ -7,7 +7,7 @@
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import { polygonSection } from "../engineeringProperties.ts";
-import { dist } from "../geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { BULB_FLATS, bulbAngle, bulbFlatOutline, bulbFlatProblem, shaftBreakLines, shaftBreakProblem, type BulbFlat, type ShaftBreak, type ShaftBreakKind } from "../structuralShapes.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { PlaceTool, TwoPointTool } from "./detailing.ts";

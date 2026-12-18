@@ -3,7 +3,7 @@
 // symbol picked in Resources is used until one is chosen there.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { dist } from "../../../app/geom.ts";
+import { dist } from "@rodeo.build/geom/geom";
 import { countOn } from "../../../app/lightingDeviceShapes.ts";
 import { symbolDefsOf, symbolGeometry } from "../../../app/panels/resources.ts";
 import { ACCENT } from "../../../app/renderer.ts";

@@ -35,7 +35,7 @@ import type { Scene } from "./scene.ts";
 import type { View } from "./view.ts";
 import type { FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
 import { gridStep } from "./snap.ts";
-import { bboxOfPoints, unionBBox } from "./geom.ts";
+import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
 import { buildGeom, fillsShape, outlineOf, type Geom } from "./shapes.ts";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";

@@ -4,7 +4,7 @@
 // that check where the pointer is read.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { snapAngle } from "./geom.ts";
+import { snapAngle } from "@rodeo.build/geom/geom";
 import { toast } from "./toast.ts";
 
 /** localStorage key for the setting */

@@ -6,7 +6,7 @@
 // runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { pointInPolygon } from "./geom.ts";
+import { pointInPolygon } from "@rodeo.build/geom/geom";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
 import { prism, type Solid } from "./solids3d.ts";
 

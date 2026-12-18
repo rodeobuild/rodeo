@@ -9,7 +9,7 @@
 
 import type { BBox, EditSession, Pt, RecordFieldSpec, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../commands.ts";
-import { unionBBox } from "../geom.ts";
+import { unionBBox } from "@rodeo.build/geom/geom";
 import { store, type ToolId } from "../state.ts";
 import { toast } from "../toast.ts";
 import type { ToolEnv } from "../tools.ts";
