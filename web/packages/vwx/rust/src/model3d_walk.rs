@@ -1811,11 +1811,13 @@ struct AnswerWriter<'s, S: Sink> {
     shapes: HashMap<Vec<&'static str>, u32>,
     /// a mesh's shape number by which of its optional keys it has (mesh's bits), once header has numbered it
     mesh_shapes: [Option<u32>; 128],
+    /// the strings the answer keeps (tags 21 and 22), decided as write_in decides them
+    strs: rodeo_format::value::KeptStrs<String>,
 }
 
 impl<'s, S: Sink> AnswerWriter<'s, S> {
     fn new(out: &'s mut S) -> Self {
-        AnswerWriter { out, keys: HashMap::new(), shapes: HashMap::new(), mesh_shapes: [None; 128] }
+        AnswerWriter { out, keys: HashMap::new(), shapes: HashMap::new(), mesh_shapes: [None; 128], strs: Default::default() }
     }
 
     fn tag(&mut self, t: u8) {
@@ -1868,9 +1870,26 @@ impl<'s, S: Sink> AnswerWriter<'s, S> {
         self.tag(if b { 3 } else { 2 });
     }
 
+    /// A string as write_in writes it: by number when kept (22), kept the second time (21), else in full (5).
     fn str(&mut self, s: &str) {
-        self.tag(5);
-        self.text(s);
+        use rodeo_format::value::StrWire;
+        match self.strs.decide(s, |k| {
+            k.clear();
+            k.push_str(s);
+        }) {
+            StrWire::Full => {
+                self.tag(5);
+                self.text(s);
+            }
+            StrWire::Keep => {
+                self.tag(21);
+                self.text(s);
+            }
+            StrWire::Again(n) => {
+                self.tag(22);
+                self.u32(n as usize);
+            }
+        }
     }
 
     fn nums(&mut self, n: &[f64]) {

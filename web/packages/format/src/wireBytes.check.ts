@@ -665,6 +665,9 @@ function same(label: string, v: unknown): void {
     const d3 = differ(decodeValue(echo), want);
     if (d3) fail(`${label}: value.rs's echo decodes to another value, at ${d3}`);
     if (echo.length === got.bytes.length && echo.every((b, i) => b === got.bytes[i])) rustSameAsJs++;
+    // value.rs reads its own bytes (kept strings, tags 21 and 22, among them) and writes them again the same
+    const again = echoOf(probe, echo);
+    if (again.length !== echo.length || again.some((b, i) => b !== echo[i])) fail(`${label}: value.rs's echo, read and written again by value.rs, differs`);
     // value.rs's Writer, the value written part by part (operation 57): to_bytes's very bytes (the echo's)
     const streamed = echoOf(probe, got.bytes, 57);
     if (streamed.length !== echo.length || streamed.some((b, i) => b !== echo[i])) {
@@ -745,6 +748,60 @@ if (probe) {
   }
   compared += 6;
   console.log(`ok   deep answers through a slot: ${outcomes.join(", ")}`);
+}
+
+// kept strings (value.rs's tags 21 and 22, wire version 2): past an answer's first 64 strings of 4 to 1024 UTF-8 bytes, such
+// a string is written in full the first time its slot sees it, kept the second and by number after; shorter and longer
+// ones always in full.
+// value.rs's echo of values that repeat strings of each length, in arrays, objects, Maps (as keys and values) and as
+// strings equal to a key, decodes to the same value; its bytes are shorter than the same value with no repeats would
+// make them when they repeat, never longer; and the decoded repeats are the one string. The Writer (operation 57, the
+// value part by part and in parts whole) keeps the same strings: to_bytes's very bytes.
+if (probe) {
+  const streamedSame = (what: string, input: Uint8Array, echo: Uint8Array): void => {
+    const streamed = echoOf(probe, input, 57);
+    if (streamed.length !== echo.length || streamed.some((b, i) => b !== echo[i])) {
+      fail(`kept strings ${what}: the Writer's bytes differ from to_bytes's (${streamed.length} against ${echo.length}, first at ${streamed.findIndex((b, i) => b !== echo[i])})`);
+    } else writerCompared++;
+  };
+  const texts = ["abc", "abcd", "ünï", "日本語x", "a".repeat(1024), "b".repeat(1025), "\ud83d\ude00!!", "id", "layerId"];
+  let n = 0;
+  for (let round = 0; round < 200; round++) {
+    const pick = (): string => texts[int(texts.length)]!;
+    const v = {
+      list: Array.from({ length: 1 + int(400) }, () => (int(3) === 0 ? { id: pick(), layerId: pick(), n: int(9) } : pick())),
+      map: new Map(Array.from({ length: int(6) }, () => [pick(), pick()] as const)),
+      nested: [[pick(), [pick(), { [pick()]: pick() }]], pick()],
+    };
+    const input = encodeValueAndLone(v).bytes;
+    const echo = echoOf(probe, input);
+    const d = differ(decodeValue(echo), v);
+    if (d) fail(`kept strings ${round}: value.rs's echo decodes to another value, at ${d}`);
+    streamedSame(`${round}`, input, echo);
+    const again = echoOf(probe, echo);
+    if (again.length !== echo.length || again.some((b, i) => b !== echo[i])) fail(`kept strings ${round}: value.rs's echo written again differs`);
+    n++;
+  }
+  // a list of one kept string many times: in full for the first 64 such strings (KEEP_AFTER) and once more as the table
+  // sees it, kept once, then 5 bytes each
+  const s = "Design Layer-1";
+  const list = Array.from({ length: 1000 }, () => s);
+  const listInput = encodeValueAndLone(list).bytes;
+  const echo = echoOf(probe, listInput);
+  streamedSame("list of one string", listInput, echo);
+  const want = 5 + 66 * (5 + s.length) + 934 * 5;
+  if (echo.length !== want) fail(`kept strings: a list of 1,000 of one string is ${echo.length} bytes, not ${want}`);
+  const back = decodeValue(echo) as string[];
+  if (back.length !== 1000 || back.some((x) => x !== s)) fail("kept strings: the list decodes to other strings");
+  // shorter than 4 bytes and longer than 1024: in full every time
+  for (const t of ["abc", "c".repeat(1025)]) {
+    const tInput = encodeValueAndLone(Array.from({ length: 200 }, () => t)).bytes;
+    const e = echoOf(probe, tInput);
+    streamedSame(`${t.length}-byte strings`, tInput, e);
+    if (e.length !== 5 + 200 * (5 + t.length)) fail(`kept strings: ${t.length} bytes are kept (${e.length} bytes)`);
+  }
+  compared += n + 3;
+  console.log(`ok   kept strings: ${n} values echoed by value.rs to the same value and the same bytes again, the Writer's bytes the same; repeats by number, short and long ones in full`);
 }
 
 const ROUNDS = Number(process.env.WIRE_ROUNDS ?? 20000);

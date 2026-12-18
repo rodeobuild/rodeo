@@ -24,6 +24,13 @@
 //! 20 a Uint8Array held outside the message, in its own room (a call's message only, from_message): u32 length, then
 //!     u32 the room's address in the module's memory, which the module takes over (no copy of its bytes). wasm.ts
 //!     writes these for the big byte arrays of a call, each room from rodeo_alloc.
+//!  21 a string kept for later: as 5 (u32 byte length, UTF-8), and the reader keeps it; the kept strings are numbered
+//!     from 0 in the order they are read (both readers alike)
+//!  22 a kept string again: u32 its number. value.rs's KeptStrs decides (any rule would read the same): a string of
+//!     KEEP_MIN to KEEP_MAX bytes, past an answer's first KEEP_AFTER of them, goes in full (5) the first time it is seen,
+//!     as 21 the second (so a string written once costs the reader nothing to keep) and as 22 after that, so an answer is
+//!     never longer than it was without them; JavaScript then decodes each such string once, and every value with it is
+//!     the one string. The TypeScript writes none of them; both readers take them. (Wire version 2, 2026-12-18.)
 //! The crates write every object as 18 or 19; 7 is what the TypeScript writes, and both readers take all three.
 
 use crate::wasm::{from_le_bytes, le_bytes, Plain};
@@ -442,6 +449,98 @@ impl std::hash::Hasher for Fnv {
 /// The object keys written so far, by their text, with their numbers (see the header: a key's later uses are its number).
 type Keys<'a> = std::collections::HashMap<&'a str, u32, std::hash::BuildHasherDefault<Fnv>>;
 
+/// The strings value.rs keeps by number: from 4 bytes (a shorter one is about as quick to decode as to look up), to
+/// 1024 (a longer one is rarely written twice, and hashing it costs).
+pub const KEEP_MIN: usize = 4;
+pub const KEEP_MAX: usize = 1024;
+/// Such strings an answer writes in full before KeptStrs makes its table: a small answer (most are) pays a count, no
+/// table, and loses at most this many repeats.
+pub const KEEP_AFTER: u32 = 64;
+/// The table's slots: one string each, by its hash; a string seen in a slot another holds takes it over (so an answer's
+/// unique ids cost a hash and a compare each, no growth), and one of the many repeated strings (layer ids, class and
+/// type names) that loses its slot is written in full and kept again later.
+const KEPT_SLOTS: usize = 1024;
+const SLOT_EMPTY: u32 = u32::MAX;
+const SLOT_SEEN_ONCE: u32 = u32::MAX - 1;
+
+/// How a string goes on the wire (KeptStrs::decide).
+pub enum StrWire {
+    /// in full (tag 5)
+    Full,
+    /// in full and kept (tag 21)
+    Keep,
+    /// by its kept number (tag 22)
+    Again(u32),
+}
+
+/// Which strings an answer keeps (tags 21 and 22), for value.rs's writer and any crate that writes the same bytes by
+/// hand (vwx's model3d_walk AnswerWriter): each decides through this, so their bytes are the same. `K` holds a slot's
+/// string: a borrowed `&str` where the strings outlive the writing, a `String` (its room reused) where they don't.
+pub struct KeptStrs<K> {
+    seen: u32,
+    /// each slot's string, its hash (compared before its bytes) and SLOT_EMPTY, SLOT_SEEN_ONCE or its kept number
+    slots: Vec<(K, u32, u32)>,
+    kept: u32,
+}
+
+impl<K: AsRef<str> + Default> Default for KeptStrs<K> {
+    fn default() -> Self {
+        KeptStrs { seen: 0, slots: Vec::new(), kept: 0 }
+    }
+}
+
+impl<K: AsRef<str> + Default> KeptStrs<K> {
+    /// How `s` goes on the wire; `store` puts it in the slot it takes (when it is written in full past KEEP_AFTER).
+    pub fn decide(&mut self, s: &str, store: impl FnOnce(&mut K)) -> StrWire {
+        if s.len() < KEEP_MIN || s.len() > KEEP_MAX {
+            return StrWire::Full;
+        }
+        if self.seen < KEEP_AFTER {
+            self.seen += 1;
+            return StrWire::Full;
+        }
+        if self.slots.is_empty() {
+            self.slots = (0..KEPT_SLOTS).map(|_| (K::default(), 0, SLOT_EMPTY)).collect();
+        }
+        let h = str_hash(s);
+        let slot = &mut self.slots[h as usize & (KEPT_SLOTS - 1)];
+        if slot.2 != SLOT_EMPTY && slot.1 == h && slot.0.as_ref() == s {
+            if slot.2 != SLOT_SEEN_ONCE {
+                return StrWire::Again(slot.2);
+            }
+            slot.2 = self.kept;
+            self.kept += 1;
+            return StrWire::Keep;
+        }
+        store(&mut slot.0);
+        slot.1 = h;
+        slot.2 = SLOT_SEEN_ONCE;
+        StrWire::Full
+    }
+}
+
+/// A string's hash for KeptStrs's slots: its length and its first and last 16 bytes (all of one up to 32), 8 bytes a
+/// step (FxHash's multiply), so a long string costs no more than a short one; the top 32 bits, the best mixed.
+fn str_hash(s: &str) -> u32 {
+    const K: u64 = 0x517c_c1b7_2722_0a95;
+    let b = s.as_bytes();
+    let n = b.len();
+    let word = |at: usize| u64::from_le_bytes(b[at..at + 8].try_into().unwrap());
+    let mix = |h: u64, w: u64| (h.rotate_left(5) ^ w).wrapping_mul(K);
+    let mut h = (n as u64).wrapping_mul(K);
+    if n >= 16 {
+        h = mix(mix(h, word(0)), word(8));
+        h = mix(mix(h, word(n - 16)), word(n - 8));
+    } else if n >= 8 {
+        h = mix(mix(h, word(0)), word(n - 8));
+    } else {
+        // 4 to 7 bytes (KEEP_MIN): the first 4 and the last 4
+        let w = |at: usize| u32::from_le_bytes(b[at..at + 4].try_into().unwrap()) as u64;
+        h = mix(h, w(0) | (w(n - 4) << 32));
+    }
+    (h >> 32) as u32
+}
+
 /// The keys an encoder has numbered, by their text: borrowed from the value being written (to_bytes, Keys), or owned
 /// (Writer, OwnedKeys: the values it writes may be dropped before the bytes are done).
 trait KeyTable<'a> {
@@ -494,8 +593,27 @@ impl<'a> KeyTable<'a> for OwnedKeys {
     }
 }
 
-/// What the bytes have numbered so far: the keys, and the shapes (key lists) as a trie of key numbers.
-struct Enc<K> {
+/// How a kept string's slot holds its text (KeptStrs): borrowed from the value being written (to_bytes), or its own
+/// copy (Writer: the values it writes may be dropped before the bytes are done).
+trait KeptText<'a>: Default + AsRef<str> {
+    fn hold(&mut self, s: &'a str);
+}
+
+impl<'a> KeptText<'a> for &'a str {
+    fn hold(&mut self, s: &'a str) {
+        *self = s;
+    }
+}
+
+impl<'a> KeptText<'a> for String {
+    fn hold(&mut self, s: &'a str) {
+        self.clear();
+        self.push_str(s);
+    }
+}
+
+/// What the bytes have numbered so far: the keys, the shapes (key lists) as a trie of key numbers, and the strings kept.
+struct Enc<K, S> {
     keys: K,
     /// (trie node, key number) to the node after that key; node 0 is the empty key list
     trie: std::collections::HashMap<(u32, u32), u32, std::hash::BuildHasherDefault<Fnv>>,
@@ -510,6 +628,8 @@ struct Enc<K> {
     seen_keys: Vec<(usize, usize)>,
     /// objects written so far, counted until the address cache is made (SEEN_AFTER of them)
     objects: u32,
+    /// the strings an answer keeps (tags 21 and 22)
+    strs: KeptStrs<S>,
 }
 
 #[derive(Clone, Copy)]
@@ -526,8 +646,8 @@ const SEEN_SLOTS: usize = 64;
 /// most calls) does not pay for filling SEEN_SLOTS slots, and seen_shape finds nothing until then, as the cache is empty
 const SEEN_AFTER: u32 = 4;
 
-impl<K> Enc<K> {
-    fn new<'a>() -> Enc<K>
+impl<K, S: Default + AsRef<str>> Enc<K, S> {
+    fn new<'a>() -> Enc<K, S>
     where
         K: KeyTable<'a>,
     {
@@ -539,6 +659,28 @@ impl<K> Enc<K> {
             seen: Vec::new(),
             seen_keys: Vec::new(),
             objects: 0,
+            strs: KeptStrs::default(),
+        }
+    }
+
+    /// A string: by number when it was kept (22), kept when it is the second time (21), else in full (5).
+    fn put_string<'a>(&mut self, out: &mut Vec<u8>, s: &'a str)
+    where
+        S: KeptText<'a>,
+    {
+        match self.strs.decide(s, |k| k.hold(s)) {
+            StrWire::Full => {
+                out.push(5);
+                put_str(out, s);
+            }
+            StrWire::Keep => {
+                out.push(21);
+                put_str(out, s);
+            }
+            StrWire::Again(n) => {
+                out.push(22);
+                put_u32(out, n as usize);
+            }
         }
     }
 
@@ -701,7 +843,7 @@ fn put_str(out: &mut Vec<u8>, s: &str) {
 
 /// The value as bytes, appended to `out` (its keys numbered afresh: the bytes stand alone).
 pub fn write(v: &Value, out: &mut Vec<u8>) {
-    write_in(v, out, &mut Enc::<Keys>::new());
+    write_in(v, out, &mut Enc::<Keys, &str>::new());
 }
 
 /// A number: a whole one that fits in an i32 (and is not -0) as 17 and four bytes, any other as 4 and eight.
@@ -716,17 +858,14 @@ fn put_num(out: &mut Vec<u8>, n: f64) {
     }
 }
 
-fn write_in<'a, K: KeyTable<'a>>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<K>) {
+fn write_in<'a, K: KeyTable<'a>, S: KeptText<'a>>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc<K, S>) {
     match v {
         Value::Undefined => out.push(0),
         Value::Null => out.push(1),
         Value::Bool(false) => out.push(2),
         Value::Bool(true) => out.push(3),
         Value::Num(n) => put_num(out, *n),
-        Value::Str(s) => {
-            out.push(5);
-            put_str(out, s);
-        }
+        Value::Str(s) => keys.put_string(out, s),
         Value::Str16(u) => {
             out.push(16);
             put_items(out, u, u16::to_le_bytes);
@@ -740,7 +879,7 @@ fn write_in<'a, K: KeyTable<'a>>(v: &'a Value, out: &mut Vec<u8>, keys: &mut Enc
         }
         Value::Obj(kv) => {
             keys.ensure_tables();
-            let slot = Enc::<K>::slot_of(kv);
+            let slot = Enc::<K, S>::slot_of(kv);
             if let Some(shape) = keys.seen_shape(slot, kv) {
                 out.push(19);
                 put_u32(out, shape as usize);
@@ -801,10 +940,18 @@ pub fn to_bytes(v: &Value) -> Vec<u8> {
     // a small answer (most are) fills its first 256 bytes without a grow; a big one grows by doubling from there
     let mut out = Vec::with_capacity(256);
     if !write_lone_object(v, &mut out) {
-        write_in(v, &mut out, &mut Enc::<Keys>::new());
+        write_in(v, &mut out, &mut Enc::<Keys, &str>::new());
+    }
+    // a big answer's doubling leaves up to as much again unused (35 MB of answer in a 64 MB room): handed back, in place
+    // (the module's allocator shrinks a block where it is, no copy), so the room is the answer's while it is kept
+    if out.capacity() - out.len() > SLACK_BYTES {
+        out.shrink_to_fit();
     }
     out
 }
+
+/// Unused room past which to_bytes hands its tail back.
+const SLACK_BYTES: usize = 1 << 20;
 
 /// Keys in an object write_lone_object writes: more, and the check that no two are the same costs more than the tables.
 const LONE_KEYS: usize = 16;
@@ -843,7 +990,7 @@ fn write_lone_object(v: &Value, out: &mut Vec<u8>) -> bool {
     for (k, _) in kv {
         put_str(out, k.as_str());
     }
-    let mut enc = Enc::<Keys>::new();
+    let mut enc = Enc::<Keys, &str>::new();
     for (_, x) in kv {
         write_in(x, out, &mut enc);
     }
@@ -862,7 +1009,7 @@ fn write_lone_object(v: &Value, out: &mut Vec<u8>) -> bool {
 /// gives them: an op answers `wasm::encoded(writer.finish())`.
 pub struct Writer {
     out: Vec<u8>,
-    enc: Enc<OwnedKeys>,
+    enc: Enc<OwnedKeys, String>,
     /// shapes by the address and length of a `&'static` key list (obj_static): its address is its own for the program's life
     statics: std::collections::HashMap<(usize, usize), u32, std::hash::BuildHasherDefault<Fnv>>,
 }
@@ -884,7 +1031,7 @@ impl Writer {
 
     /// A writer whose bytes have room for `n` before they grow.
     pub fn with_capacity(n: usize) -> Writer {
-        let mut enc = Enc::<OwnedKeys>::new();
+        let mut enc = Enc::<OwnedKeys, String>::new();
         enc.ensure_tables();
         Writer { out: Vec::with_capacity(n), enc, statics: Default::default() }
     }
@@ -919,9 +1066,9 @@ impl Writer {
         put_num(&mut self.out, n);
     }
 
+    /// A string, kept by number as to_bytes keeps it (tags 21 and 22).
     pub fn str(&mut self, s: &str) {
-        self.out.push(5);
-        put_str(&mut self.out, s);
+        self.enc.put_string(&mut self.out, s);
     }
 
     /// A string as UTF-16 code units (Value::Str16).
@@ -1044,6 +1191,8 @@ struct Reader<'a> {
     shapes: Vec<Arc<[Arc<str>]>>,
     /// whether this is a call's message, which may hold byte arrays in rooms of their own (tag 20)
     call: bool,
+    /// the strings kept so far (tag 21), by number (tag 22)
+    strs: Vec<String>,
 }
 
 impl<'a> Reader<'a> {
@@ -1178,6 +1327,15 @@ impl<'a> Reader<'a> {
                 // array is owned by the value alone
                 Value::Bytes(unsafe { crate::wasm::take_room(at, n)? })
             }
+            21 => {
+                let s = self.str()?;
+                self.strs.push(s.clone());
+                Value::Str(s)
+            }
+            22 => {
+                let n = self.u32()?;
+                Value::Str(self.strs.get(n).cloned().ok_or("a string number with no kept string")?)
+            }
             t => return Err(format!("a value with tag {t}, which is not one")),
         })
     }
@@ -1185,7 +1343,7 @@ impl<'a> Reader<'a> {
 
 /// The value these bytes hold.
 pub fn from_bytes(b: &[u8]) -> Result<Value, String> {
-    let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new(), call: false };
+    let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new(), call: false, strs: Vec::new() };
     r.value()
 }
 
@@ -1193,6 +1351,6 @@ pub fn from_bytes(b: &[u8]) -> Result<Value, String> {
 /// (tag 20) are taken over rather than copied. Such a room is owned by the value once read; one the reader never
 /// reaches (the message failed earlier) is not freed.
 pub fn from_message(b: &[u8]) -> Result<Value, String> {
-    let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new(), call: true };
+    let mut r = Reader { b, at: 0, keys: Vec::new(), shapes: Vec::new(), call: true, strs: Vec::new() };
     r.value()
 }
