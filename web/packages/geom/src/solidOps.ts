@@ -6,6 +6,8 @@
 // corners along their other faces, and Offset Edge offsets a face's loop in its plane. World mm, z up; triangles are 9 numbers each. Kept apart from the page so a check can run it.
 
 import { outward } from "@rodeo.build/vwx/csg";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { Vec3 } from "@rodeo.build/vwx";
 import { capTriangles, type Point3 } from "./loftShapes.ts";
 
@@ -58,6 +60,27 @@ export interface Indexed {
  * or the mesh would read as open along it. An open mesh's rim is left alone.
  */
 export function stitched(flat: ArrayLike<number>): Indexed {
+  const out = wasm.call(501, [Float64Array.from(flat)]);
+  if (out === NO_WASM) return stitchedTs(flat);
+  const [tol, pts, tris] = out as [number, number[], number[]];
+  const points: Vec3[] = [];
+  for (let i = 0; i + 2 < pts.length; i += 3) points.push([pts[i]!, pts[i + 1]!, pts[i + 2]!]);
+  const triangles: [number, number, number][] = [];
+  for (let i = 0; i + 2 < tris.length; i += 3) triangles.push([tris[i]!, tris[i + 1]!, tris[i + 2]!]);
+  // outward welds with the csg module, so it stays in TypeScript: the facing as stitchedTs has it
+  const flatAgain = new Float64Array(9 * triangles.length);
+  triangles.forEach(([a, b, c], i) => {
+    flatAgain.set(points[a], 9 * i);
+    flatAgain.set(points[b], 9 * i + 3);
+    flatAgain.set(points[c], 9 * i + 6);
+  });
+  const oriented = outward(flatAgain, tol / 4);
+  const facing = triangles.map((t, i): readonly [number, number, number] => (oriented[9 * i + 3] === flatAgain[9 * i + 3] && oriented[9 * i + 4] === flatAgain[9 * i + 4] && oriented[9 * i + 5] === flatAgain[9 * i + 5] ? t : [t[0], t[2], t[1]]));
+  return { points, triangles: facing, tol };
+}
+
+/** The mesh with its corners welded and its triangles facing out (stitched, in TypeScript alone). */
+export function stitchedTs(flat: ArrayLike<number>): Indexed {
   const { lo, hi } = boundsOf(flat);
   const tol = Math.max(1e-6, Math.max(hi[0] - lo[0], hi[1] - lo[1], hi[2] - lo[2]) * 1e-6);
   const points: Vec3[] = [];
