@@ -217,6 +217,19 @@ function divided(rail: LoftCurve): Point3[] {
  * between the places on the rail nearest each.
  */
 export function oneRailRings(rail: LoftCurve, curves: readonly LoftCurve[]): Point3[][] {
+  const out = wasm.call(405, [
+    Float64Array.from(rail.points.flat()),
+    rail.closed ? 1 : 0,
+    Float64Array.from(curves.flatMap((c) => c.points.flat())),
+    Float64Array.from(curves.map((c) => c.points.length)),
+    Float64Array.from(curves.map((c) => (c.closed ? 1 : 0))),
+  ]);
+  if (out === NO_WASM) return oneRailRingsTs(rail, curves);
+  return ringsOf(out as number[][]);
+}
+
+/** oneRailRings in TypeScript alone (the body that geom.wasm's op 405 ports). */
+export function oneRailRingsTs(rail: LoftCurve, curves: readonly LoftCurve[]): Point3[][] {
   const frames = railFrames(divided(rail));
   const rings = matched(sameWay(curves));
   // each section by where on the rail its middle is nearest, in that place's frame
@@ -244,6 +257,29 @@ export function oneRailRings(rail: LoftCurve, curves: readonly LoftCurve[]): Poi
  * them, and growing as they part. It's taken as it stands at the rails' start.
  */
 export function birailRings(railA: LoftCurve, railB: LoftCurve, section: LoftCurve): Point3[][] {
+  const out = wasm.call(406, [
+    Float64Array.from(railA.points.flat()),
+    railA.closed ? 1 : 0,
+    Float64Array.from(railB.points.flat()),
+    railB.closed ? 1 : 0,
+    Float64Array.from(section.points.flat()),
+    section.closed ? 1 : 0,
+  ]);
+  if (out === NO_WASM) return birailRingsTs(railA, railB, section);
+  return ringsOf(out as number[][]);
+}
+
+/** Rings from flat x, y, z lists, one list a ring (what geom.wasm's 405 and 406 give back). */
+function ringsOf(rings: readonly (readonly number[])[]): Point3[][] {
+  return rings.map((f) => {
+    const ring: Point3[] = [];
+    for (let i = 0; i + 2 < f.length; i += 3) ring.push([f[i]!, f[i + 1]!, f[i + 2]!]);
+    return ring;
+  });
+}
+
+/** birailRings in TypeScript alone (the body that geom.wasm's op 406 ports). */
+export function birailRingsTs(railA: LoftCurve, railB: LoftCurve, section: LoftCurve): Point3[][] {
   const [ra, rb] = matched([{ points: divided(railA), closed: false }, { points: divided(railB), closed: false }]);
   const count = ra.length;
   const frame = (i: number): Frame & { readonly width: number } => {
@@ -387,6 +423,13 @@ export function loftWiresTs(rings: readonly (readonly Point3[])[], closedRing: b
 
 /** The point on the curve nearest `p` as a share of its length, so a click sets where the curve starts. */
 export function shareNearest(c: LoftCurve, p: Point3): number {
+  const out = wasm.call(407, [Float64Array.from(c.points.flat()), c.closed ? 1 : 0, Float64Array.from(p)]);
+  if (out === NO_WASM) return shareNearestTs(c, p);
+  return out as number;
+}
+
+/** shareNearest in TypeScript alone (the body that geom.wasm's op 407 ports). */
+export function shareNearestTs(c: LoftCurve, p: Point3): number {
   const points = cleaned(c);
   const { at, total } = shares(points, c.closed);
   let best = 0;

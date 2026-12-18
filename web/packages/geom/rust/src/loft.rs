@@ -317,6 +317,181 @@ pub fn loft_rings(curves: &[Curve], ruled: bool, closed: bool) -> Result<Vec<Vec
     Ok(out)
 }
 
+/// Curves from the flat points of all of them, the points per curve, and each curve's closed flag (1 or 0)
+fn flat_curves(flat: &[f64], counts: &[f64], closes: &[f64]) -> Vec<Curve> {
+    let mut curves: Vec<Curve> = Vec::with_capacity(counts.len());
+    let mut at = 0usize;
+    for (c, &cnt) in counts.iter().enumerate() {
+        let n = cnt as usize;
+        let pts: Vec<V3> = (0..n).map(|i| [flat[(at + i) * 3], flat[(at + i) * 3 + 1], flat[(at + i) * 3 + 2]]).collect();
+        curves.push((pts, closes[c] == 1.0));
+        at += n;
+    }
+    curves
+}
+
+/// A flat list of x, y, z triples as points
+fn flat_points(flat: &[f64]) -> Vec<V3> {
+    flat.chunks_exact(3).map(|t| [t[0], t[1], t[2]]).collect()
+}
+
+/// The rings as flat lists, one list a ring
+fn rings_out(rings: &[Vec<V3>]) -> Value {
+    Value::Arr(rings.iter().map(|r| Value::Nums(r.iter().flat_map(|p| p.iter().copied()).collect())).collect())
+}
+
+/// A point's frame on a rail: where it is, and three unit axes (x across, y, z along the rail)
+struct Frame {
+    at: V3,
+    x: V3,
+    y: V3,
+    z: V3,
+}
+
+/// The rail's tangent at point i (its neighbours' difference, unitised), as the TypeScript's `tangent`
+fn rail_tangent(points: &[V3], i: usize) -> V3 {
+    let n = points.len();
+    unit(sub(points[(i + 1).min(n - 1)], points[i.saturating_sub(1)]))
+}
+
+/// railFrames(points): each point's frame, its x carried on from the one before
+fn rail_frames(points: &[V3]) -> Vec<Frame> {
+    let z0 = rail_tangent(points, 0);
+    let seed: V3 = if z0[2].abs() < 0.9 { [0.0, 0.0, 1.0] } else { [1.0, 0.0, 0.0] };
+    let mut x = unit(cross(seed, z0));
+    let mut out: Vec<Frame> = Vec::with_capacity(points.len());
+    for (i, &at) in points.iter().enumerate() {
+        let z = rail_tangent(points, i);
+        x = unit(sub(x, scale(z, dot(x, z))));
+        out.push(Frame { at, x, y: cross(z, x), z });
+    }
+    out
+}
+
+fn to_frame(f: &Frame, p: V3) -> V3 {
+    let d = sub(p, f.at);
+    [dot(d, f.x), dot(d, f.y), dot(d, f.z)]
+}
+
+fn from_frame(f: &Frame, q: V3) -> V3 {
+    add(add(add(f.at, scale(f.x, q[0])), scale(f.y, q[1])), scale(f.z, q[2]))
+}
+
+/// divided(rail): the rail's points, its long sides in pieces no longer than a share of its length (at most 32 a side)
+fn divided(points: &[V3], closed: bool) -> Vec<V3> {
+    let pts = cleaned(points, closed);
+    let mut list: Vec<V3> = pts.clone();
+    if closed {
+        list.push(pts[0]);
+    }
+    let mut total = 0.0f64;
+    for i in 1..list.len() {
+        total = total + length(sub(list[i], list[i - 1]));
+    }
+    let mut out: Vec<V3> = vec![list[0]];
+    for i in 1..list.len() {
+        let pieces = js::max(1.0, js::min(32.0, ((length(sub(list[i], list[i - 1])) / total) * 32.0).ceil()));
+        let mut k = 1.0f64;
+        while k <= pieces {
+            out.push(add(list[i - 1], scale(sub(list[i], list[i - 1]), k / pieces)));
+            k += 1.0;
+        }
+    }
+    out
+}
+
+/// A section's place on a rail, and its points in that place's frame
+struct Stop {
+    index: usize,
+    local: Vec<V3>,
+}
+
+/// oneRailRings(rail, curves): each section carried along the rail as its frame turns, changing into the next between
+/// the places on the rail nearest each
+fn one_rail_rings(rail: &Curve, curves: &[Curve]) -> Result<Vec<Vec<V3>>, String> {
+    let frames = rail_frames(&divided(&rail.0, rail.1));
+    let rings = matched(&same_way(curves));
+    let mut stops: Vec<Stop> = rings
+        .iter()
+        .map(|ring| {
+            let mut sum: V3 = [0.0, 0.0, 0.0];
+            for &p in ring {
+                sum = add(sum, p);
+            }
+            let middle = scale(sum, 1.0 / ring.len() as f64);
+            let mut best = 0usize;
+            for (i, f) in frames.iter().enumerate() {
+                if length(sub(f.at, middle)) < length(sub(frames[best].at, middle)) {
+                    best = i;
+                }
+            }
+            Stop { index: best, local: ring.iter().map(|&p| to_frame(&frames[best], p)).collect() }
+        })
+        .collect();
+    if stops.iter().any(|s| s.local.len() != stops[0].local.len()) {
+        return Err(to_typescript("sections of unequal counts on the rail"));
+    }
+    stops.sort_by_key(|s| s.index);
+    let mut out: Vec<Vec<V3>> = Vec::with_capacity(frames.len());
+    for (i, f) in frames.iter().enumerate() {
+        let mut k = 0usize;
+        while k + 1 < stops.len() && stops[k + 1].index <= i {
+            k += 1;
+        }
+        let a = &stops[k];
+        let b = &stops[(k + 1).min(stops.len() - 1)];
+        let span = b.index as f64 - a.index as f64;
+        let u = if span > 0.0 { js::min(1.0, js::max(0.0, (i as f64 - a.index as f64) / span)) } else { 0.0 };
+        out.push(a.local.iter().zip(b.local.iter()).map(|(&q, &bq)| from_frame(f, add(q, scale(sub(bq, q), u)))).collect());
+    }
+    Ok(out)
+}
+
+/// birailRings(railA, railB, section): the section carried along two rails, turned to keep its place across the line
+/// between them, and growing as they part
+fn birail_rings(a: &Curve, b: &Curve, section: &Curve) -> Result<Vec<Vec<V3>>, String> {
+    let rails = matched(&[(divided(&a.0, a.1), false), (divided(&b.0, b.1), false)]);
+    let (ra, rb) = (&rails[0], &rails[1]);
+    let count = ra.len();
+    let frame = |i: usize| -> (Frame, f64) {
+        let across = sub(rb[i], ra[i]);
+        let x = unit(across);
+        let (lo, hi) = (i.saturating_sub(1), (i + 1).min(count - 1));
+        let along = unit(add(sub(ra[hi], ra[lo]), sub(rb[hi], rb[lo])));
+        let z = unit(sub(along, scale(x, dot(along, x))));
+        (Frame { at: ra[i], x, y: cross(z, x), z }, length(across))
+    };
+    let (start, start_width) = frame(0);
+    let local: Vec<V3> = cleaned(&section.0, section.1).iter().map(|&p| to_frame(&start, p)).collect();
+    let mut out: Vec<Vec<V3>> = Vec::with_capacity(count);
+    for i in 0..count {
+        let (f, width) = frame(i);
+        let k = if start_width > 0.0 { width / start_width } else { 1.0 };
+        out.push(local.iter().map(|&q| from_frame(&f, scale(q, k))).collect());
+    }
+    Ok(out)
+}
+
+/// shareNearest(curve, point): the share of the curve's length nearest the point, taken mod 1
+fn share_nearest(c: &Curve, p: V3) -> f64 {
+    let points = cleaned(&c.0, c.1);
+    let (at, total) = shares(&points, c.1);
+    let mut best = 0.0f64;
+    let mut best_d = f64::INFINITY;
+    let n = if c.1 { points.len() } else { points.len().saturating_sub(1) };
+    for i in 0..n {
+        let (a, b) = (points[i], points[(i + 1) % points.len()]);
+        let ab = sub(b, a);
+        let u = js::min(1.0, js::max(0.0, dot(sub(p, a), ab) / js::max(dot(ab, ab), 1e-12)));
+        let d = length(sub(p, add(a, scale(ab, u))));
+        if d < best_d {
+            best_d = d;
+            best = at[i] + (u * length(ab)) / js::max(total, 1e-9);
+        }
+    }
+    js::rem(best, 1.0)
+}
+
 pub fn call(own: u32, input: Value) -> Result<Value, String> {
     match own {
         1 => {
@@ -375,6 +550,55 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             }
             let rings = loft_rings(&curves, ruled, closed)?;
             Ok(Value::Arr(rings.iter().map(|r| Value::Nums(r.iter().flat_map(|p| p.iter().copied()).collect())).collect()))
+        }
+        5 => {
+            // 405 oneRailRings(rail flat points, rail closed (1 or 0), curves flat points, points per curve, closed per curve): rings flat
+            let rail_raw = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the rail must be a Float64Array".into()),
+            };
+            let rail_closed = matches!(input.at(1), Value::Num(x) if *x == 1.0);
+            let (flat, counts, closes) = match (input.at(2), input.at(3), input.at(4)) {
+                (Value::F64s(a), Value::F64s(b), Value::F64s(c)) => (a.clone(), b.clone(), c.clone()),
+                _ => return Err("the curves must be Float64Arrays".into()),
+            };
+            let rail = flat_points(&rail_raw);
+            if rail.is_empty() || counts.is_empty() || !flat.iter().chain(rail_raw.iter()).all(|v| v.is_finite()) {
+                return Err(to_typescript("a rail or curve with no points, or a point that is not finite"));
+            }
+            let curves = flat_curves(&flat, &counts, &closes);
+            let rings = one_rail_rings(&(rail, rail_closed), &curves)?;
+            Ok(rings_out(&rings))
+        }
+        6 => {
+            // 406 birailRings(rail A flat, rail A closed, rail B flat, rail B closed, section flat, section closed): rings flat
+            let (a, b, s) = match (input.at(0), input.at(2), input.at(4)) {
+                (Value::F64s(a), Value::F64s(b), Value::F64s(s)) => (a.clone(), b.clone(), s.clone()),
+                _ => return Err("the rails and the section must be Float64Arrays".into()),
+            };
+            let flag = |v: &Value| matches!(v, Value::Num(x) if *x == 1.0);
+            let (ca, cb, cs) = (flag(input.at(1)), flag(input.at(3)), flag(input.at(5)));
+            if a.is_empty() || b.is_empty() || s.is_empty() || !a.iter().chain(b.iter()).chain(s.iter()).all(|v| v.is_finite()) {
+                return Err(to_typescript("a rail or section with no points, or a point that is not finite"));
+            }
+            let rings = birail_rings(&(flat_points(&a), ca), &(flat_points(&b), cb), &(flat_points(&s), cs))?;
+            Ok(rings_out(&rings))
+        }
+        7 => {
+            // 407 shareNearest(curve flat points, closed (1 or 0), point): the share of the curve's length, a number
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the points must be a Float64Array".into()),
+            };
+            let closed = matches!(input.at(1), Value::Num(x) if *x == 1.0);
+            let p = match input.at(2) {
+                Value::F64s(f) if f.len() == 3 => [f[0], f[1], f[2]],
+                _ => return Err("the point must be a Float64Array of 3".into()),
+            };
+            if !flat.iter().chain(p.iter()).all(|v| v.is_finite()) {
+                return Err(to_typescript("a point that is not finite"));
+            }
+            Ok(Value::Num(share_nearest(&(flat_points(&flat), closed), p)))
         }
         _ => Err(format!("no loftShapes operation {own}")),
     }
