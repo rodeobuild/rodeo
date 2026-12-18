@@ -385,7 +385,26 @@ export function faxCodeStrings(black: boolean): string[] {
 }
 
 /** The code for one run of a colour, as its bit string (a make-up code then a terminating one for a long run); for the checks. */
+/**
+ * The code words of one run (pdf.wasm's operation 253 gives each word as a table and an index; the words are read here from
+ * the tables), or faxRunCodesTs's where no module is in use.
+ */
 export function faxRunCodes(run: number, black: boolean): string[] {
+  const term = black ? BLACK_TERMINATING : WHITE_TERMINATING;
+  const makeup = black ? BLACK_MAKEUP : WHITE_MAKEUP;
+  const got = wasm.call(253, [run, black ? 1 : 0, term.length, makeup.length, EXTENDED_MAKEUP.length]);
+  if (got === NO_WASM) return faxRunCodesTs(run, black);
+  const pairs = Array.from(got as ArrayLike<number>);
+  const out: string[] = [];
+  for (let k = 0; k < pairs.length; k += 2) {
+    const i = pairs[k + 1]!;
+    out.push(pairs[k] === 0 ? EXTENDED_MAKEUP[i]! : pairs[k] === 1 ? makeup[i]! : term[i]!);
+  }
+  return out;
+}
+
+/** faxRunCodes in TypeScript (the module's operation 253 is the same steps, rust/src/small.rs). */
+export function faxRunCodesTs(run: number, black: boolean): string[] {
   const term = black ? BLACK_TERMINATING : WHITE_TERMINATING;
   const makeup = black ? BLACK_MAKEUP : WHITE_MAKEUP;
   const out: string[] = [];
@@ -406,4 +425,9 @@ export function faxRunCodes(run: number, black: boolean): string[] {
   }
   out.push(term[left]);
   return out;
+}
+
+/** The lengths of the tables faxRunCodes reads (terminating, makeup, extended makeup), for the module's call (operation 253). */
+export function faxTableLengths(black: boolean): number[] {
+  return [(black ? BLACK_TERMINATING : WHITE_TERMINATING).length, (black ? BLACK_MAKEUP : WHITE_MAKEUP).length, EXTENDED_MAKEUP.length];
 }

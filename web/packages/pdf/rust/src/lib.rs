@@ -58,6 +58,7 @@ pub mod page_parts;
 pub mod painter;
 pub mod painter_pictures;
 pub mod painter_annotations;
+pub mod small;
 pub mod painter_annotations_probes;
 pub mod painter_draw;
 pub mod painter_draw_text;
@@ -169,6 +170,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         162 => document::page_op(&input),
         163 => document::close_op(&input),
         200..=249 => write::call(op, &input),
+        250..=253 => small::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

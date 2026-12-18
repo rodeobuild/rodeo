@@ -43,6 +43,8 @@ import type {
 } from "@rodeo.build/vwx/types";
 import { childrenByParent, holesOf, isHoleOf } from "@rodeo.build/vwx/holes";
 import { type PdfImage, pdfImage, pictureKindOf } from "./pdfImage.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { arcPoint, findLayer, shownBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { hatchStrokes } from "@rodeo.build/vwx/hatchLines";
 import { infoString, PdfText, type Face, type FontSpec, type Piece, type TextFonts } from "./pdfText.ts";
@@ -836,7 +838,14 @@ function drawnAttrs(obj: ObjectInfo, style?: StyleOverride): Attributes | null {
 }
 
 /** The scale a layer is drawn at on paper: its own for a design layer, 1 for sheets (drawn 1:1) and bad values. */
+/** A layer's paper scale (pdf.wasm's operation 252), or paperScaleTs's where no module is in use. */
 export function paperScale(layer: LayerInfo): number {
+  const got = wasm.call(252, [layer.kind === "design" ? 1 : 0, layer.scale]);
+  return got === NO_WASM ? paperScaleTs(layer) : (got as number);
+}
+
+/** paperScale in TypeScript (the module's operation 252 is the same steps, rust/src/small.rs). */
+export function paperScaleTs(layer: LayerInfo): number {
   return layer.kind === "design" && layer.scale > 0 && Number.isFinite(layer.scale) ? layer.scale : 1;
 }
 
