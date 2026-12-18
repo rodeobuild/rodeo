@@ -11,7 +11,7 @@ import polygonClipping, { type Pair, type Polygon } from "polygon-clipping";
 import type { Attributes, EditSession, ObjectInfo, PluginFieldSpec, Pt, RecordValue, VwxDocument } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "./ext.ts";
-import { buildRoofFace, cleanRing, pitchThrough, sideOf, splitHoles, type EaveCut, type HoleCut, type RoofFaceSpec } from "./roofFaceShapes.ts";
+import { buildRoofFace, cleanRing, pitchThrough, sideOf, splitHoles, type EaveCut, type HoleCut, type RoofFaceSpec } from "@rodeo.build/building/roofFaceShapes";
 import { store } from "./state.ts";
 import { closedOutline, joinHoles, registerClipTarget } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";

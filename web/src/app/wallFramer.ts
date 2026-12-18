@@ -15,7 +15,7 @@ import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
 import { formatArea, formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
-import { countPieces, frameWall, LUMBER, PIECE_LABEL, pieceLength, wallInfo, type ClassOptions, type Lumber, type Opening, type Piece, type PieceKind } from "./wallFramerShapes.ts";
+import { countPieces, frameWall, LUMBER, PIECE_LABEL, pieceLength, wallInfo, type ClassOptions, type Lumber, type Opening, type Piece, type PieceKind } from "@rodeo.build/building/wallFramerShapes";
 
 /** Vectorworks' wall and plug-in object types */
 const WALL = 68;
