@@ -128,6 +128,7 @@
 //! 1290: simplify.ts (keptVertices), see simplify_kept.rs
 //! 1300: meshSimplify.ts (meshTriangleCount), see mesh_simplify.rs
 //! 1310 to 1313: lightingDevice.ts (colorOfRgb, rgbOfColor, deviceAxis, panTiltFor), see lighting_device.rs
+//! 1320 to 1323: textureEdit.ts (parseRgb, channelScale, checkShaderValue, withF64), see texture_edit.rs
 //! 1280 and 1281: meshPlace.ts (flattenParts, plainFacesOk), see mesh_place_parts.rs
 //! 1270 to 1272: pictureFit.ts (pictureFit, needsCanvas, pictureOpacity), see picture_fit.rs
 //! 1260: resources.ts (imagePixels), see resources_image.rs
@@ -263,6 +264,7 @@ pub mod mesh_place_parts;
 pub mod simplify_kept;
 pub mod mesh_simplify;
 pub mod lighting_device;
+pub mod texture_edit;
 pub mod clipboard;
 pub mod worksheet;
 pub mod worksheet_db;
@@ -582,6 +584,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1290 => return simplify_kept::call(op, &input),
         1300 => return mesh_simplify::call(op, &input),
         1310..=1313 => return lighting_device::call(op, &input),
+        1320..=1323 => return texture_edit::call(op, &input),
         _ => return Err(format!("no operation {op}")),
     };
     Ok(out)

@@ -10,6 +10,8 @@ import { type FormatDef, RECORD, recordFormat } from "./params.ts";
 import type { Rec } from "./records.ts";
 import { FAMILY_BUMP, FAMILY_COLOR, FAMILY_REFLECTIVITY, FAMILY_TRANSPARENCY, fallbackFieldName, readShaderRecord, type ShaderRecord, shaderKind } from "./textureShaders.ts";
 import type { FieldKind, RecordField, ShaderField, TextureShader } from "./types.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export const TEXTURE = 97;
 const IMAGE_HOLDER = 93;
@@ -103,6 +105,13 @@ export function writeShaderField(d: Uint8Array, fmt: FormatDef, index: number, v
 
 /** Throws unless `value` is one field `index` of `fmt` takes: a boolean, a whole number or a finite number, as its kind is. */
 export function checkShaderValue(fmt: FormatDef, index: number, value: number | boolean, what: string): void {
+  // an absent field passes "", which no kind matches (as undefined is none of them)
+  const msg = wasm.call(1322, [fmt.fields[index]?.kind ?? "", value, what]);
+  if (msg === NO_WASM) return checkShaderValueTs(fmt, index, value, what);
+  if (msg !== null) throw new Error(msg as string);
+}
+
+export function checkShaderValueTs(fmt: FormatDef, index: number, value: number | boolean, what: string): void {
   const kind = fmt.fields[index]?.kind;
   if (kind === "boolean") {
     if (typeof value !== "boolean") throw new Error(`${what} takes true or false`);
@@ -115,6 +124,11 @@ export function checkShaderValue(fmt: FormatDef, index: number, value: number | 
 
 /** R, G, B from #rrggbb; throws when the text is not one. */
 export function parseRgb(rgb: string): [number, number, number] {
+  const out = wasm.call(1320, [rgb]);
+  return out === NO_WASM ? parseRgbTs(rgb) : (out as [number, number, number]);
+}
+
+export function parseRgbTs(rgb: string): [number, number, number] {
   if (typeof rgb !== "string" || !/^#[0-9a-fA-F]{6}$/.test(rgb)) throw new Error("a colour is #rrggbb");
   return [1, 3, 5].map((i) => parseInt(rgb.slice(i, i + 2), 16)) as [number, number, number];
 }
@@ -124,6 +138,11 @@ export function parseRgb(rgb: string): [number, number, number] {
  * 0–255, else 257 (0–65535, the 16-bit scale the file uses for them).
  */
 export function channelScale(current: readonly number[]): number {
+  const out = wasm.call(1321, [current]);
+  return out === NO_WASM ? channelScaleTs(current) : (out as number);
+}
+
+export function channelScaleTs(current: readonly number[]): number {
   return current.every((v) => v <= 255) ? 1 : 257;
 }
 
@@ -139,6 +158,11 @@ export function f64At(d: Uint8Array, at: number): number {
 
 /** The record `d` with its f64 at `at` set to `v`. */
 export function withF64(d: Uint8Array, at: number, v: number): Uint8Array {
+  const out = wasm.call(1323, [d, at, v]);
+  return out === NO_WASM ? withF64Ts(d, at, v) : (out as Uint8Array);
+}
+
+export function withF64Ts(d: Uint8Array, at: number, v: number): Uint8Array {
   const out = d.slice();
   setF64(out, at, v);
   return out;
