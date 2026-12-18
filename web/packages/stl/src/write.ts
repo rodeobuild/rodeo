@@ -39,17 +39,26 @@ function* facets(meshes: readonly Mesh3D[]): Generator<[number, number, number, 
 }
 
 /**
- * From this many corner numbers (9 a triangle) stlTriangleCount counts in stl.wasm (measured in fresh processes by
- * stlCountRoute.check.ts: the module's first call loses at 4,000 triangles, ties at 4,500 and wins from 5,000 up; warm
- * it wins from a few hundred).
+ * From this many corner numbers (9 a triangle) stlTriangleCount counts in stl.wasm while the module is cold (measured in
+ * fresh processes by stlCountRoute.check.ts: the module's first call costs about 2 ms whatever the size, the compile of
+ * the code it reaches, so it loses to 4,000 triangles, ties at 4,500 and wins from 5,000 up).
  */
 export const STL_COUNT_MIN_NUMBERS = 45_000;
+/**
+ * The same once operation 3 has run on the module (`wasm.warm(3)`: the warm-up in this file, which the editor runs in
+ * formatWarm.ts). The compile is paid by then, and the first call's fixed crossing (0.1 to 0.2 ms) is what is left: in
+ * the editor's state (stlCountRoute.check.ts, fresh processes, first call the median of nine, ms, TypeScript against
+ * module) 600 triangles 0.46 against 0.48 (level), 1,000 triangles 0.60 against 0.48 (wins 19%), 1,500 0.77 against 0.56;
+ * warm (module against TypeScript), it wins from 30 triangles (0.0099 against 0.0115 ms) and at 600 it is 0.0154 against 0.218. So from 9,000
+ * numbers (1,000 triangles). Was 45,000 (cold only).
+ */
+export const STL_COUNT_WARM_MIN_NUMBERS = 9_000;
 
-/** How many triangles the file will hold: stl.wasm counts them from STL_COUNT_MIN_NUMBERS corner numbers, when `wasm` has the module. */
+/** How many triangles the file will hold: stl.wasm counts them from the corner numbers the gate says, when `wasm` has the module. */
 export function stlTriangleCount(meshes: readonly Mesh3D[]): number {
   let numbers = 0;
   for (const m of meshes) numbers += m.triangles.length;
-  if (numbers >= STL_COUNT_MIN_NUMBERS) {
+  if (numbers >= (wasm.warm(3) ? STL_COUNT_WARM_MIN_NUMBERS : STL_COUNT_MIN_NUMBERS)) {
     const n = wasm.call(3, [triangleLists(meshes)]);
     if (n !== NO_WASM) return n as number;
   }
@@ -65,6 +74,21 @@ export function stlTriangleCountTs(meshes: readonly Mesh3D[]): number {
 
 /** The triangles of each mesh, the form stl.wasm reads. */
 const triangleLists = (meshes: readonly Mesh3D[]): Float32Array[] => meshes.map((m) => m.triangles);
+
+// the module's warm-up (format's WasmSlot.warmWith, formatWarm.ts): a made-up mesh through operations 1 to 3, so their
+// code is compiled before a model is written. The mesh has a plain triangle, a degenerate one (left out), one whose
+// normal is about 1e-9 long (the facet test's hypot path) and a triangle of ordinary size.
+const WARM_MESH = new Float32Array([
+  0, 0, 0, 10, 0, 0, 0, 10, 0,
+  0, 0, 0, 1, 0, 0, 2, 0, 0,
+  0, 0, 0, 1e-9, 0, 0, 0, 1, 0,
+  5, 5, 5, 9, 5, 5, 5, 9, 9,
+]);
+wasm.warmWith(() => [
+  [1, [[WARM_MESH]]],
+  [2, [[WARM_MESH], "Warm"]],
+  [3, [[WARM_MESH]]],
+]);
 
 /** A float32 at `at`, little-endian; a NaN is written as the canonical quiet NaN, whatever the engine would give. */
 function setF32(dv: DataView, at: number, v: number): void {

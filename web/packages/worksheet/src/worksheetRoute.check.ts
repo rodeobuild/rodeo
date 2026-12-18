@@ -1,8 +1,8 @@
 // Times the routed functions of index.ts (parseDif, readSylk, windows1252, difText, sylkText, and parseDelimited,
 // delimitedText, readWorksheetFile on CSV and formattedRows, which have a warmed gate too) against their TypeScript, each
 // size in fresh processes: the first call (the median of FIRSTS processes a side, each from a collected heap, with the
-// module handed over and never called before, or for the warmed side handed over and warmed with wasm.warmHere(), as
-// the editor does when a worksheet or CSV dialog opens) and warm (the best of five calls after it, in that process). A
+// module handed over and never called before, or for the warmed side warmed as formatWarm.ts warms it: warmModule hot on a
+// compiled copy, markWarm, warmHere, when a worksheet or CSV dialog opens) and warm (the best of five calls after it, in that process). A
 // gate is a first-call gate (RUST.md rule 6: the editor's first call is the one a user waits for), so a size past a
 // gate must not lose on its first call: it FAILs when a routed first call (unwarmed or warmed) is slower than the
 // TypeScript's by more than LEVEL_MS. Sizes are rows; the gate is in characters, rows or cells as index.ts says, and the
@@ -43,6 +43,7 @@ import {
   WINDOWS_WARM_MIN_CHARS,
 } from "./index.ts";
 import { wasm } from "./wasm.ts";
+import { WARM_HOT_MS, warmModule } from "@rodeo.build/format";
 
 const FIRSTS = Number(process.env.ROUTE_FIRSTS ?? 3);
 const LEVEL_MS = 0.05;
@@ -110,9 +111,17 @@ if (process.argv[2] === "child") {
   const [, , , fn, rowsArg, side] = process.argv;
   const rows = Number(rowsArg);
   const { call, chars } = caseOf(fn, rows);
-  if (side !== "ts") await wasm.use(await WebAssembly.compile(readFileSync(MODULE)));
-  // the editor's warm-up (formatWarm.ts): the made-up inputs through the module and the TypeScript around it
-  if (side === "warmed") wasm.warmHere();  // counts the module's calls, so a first call that went to the module is known to have
+  if (side === "warmed") {
+    // the editor's warm-up as formatWarm.ts runs it: the warm-up calls over and over for WARM_HOT_MS on a compiled copy
+    // (so the engine optimises their code, which the compiled module keeps), then the module handed over, marked hot, and
+    // warmHere's calls in this instance
+    const mod = await WebAssembly.compile(readFileSync(MODULE));
+    await warmModule(mod, wasm.warmCalls(), WARM_HOT_MS);
+    await wasm.use(mod);
+    wasm.markWarm(mod, true);
+    wasm.warmHere();
+  } else if (side !== "ts") await wasm.use(await WebAssembly.compile(readFileSync(MODULE)));
+  // counts the module's calls, so a first call that went to the module is known to have
   let moduleCalls = 0;
   const slot = wasm as unknown as { call: (op: number, input: unknown) => unknown };
   const realCall = slot.call;

@@ -73,6 +73,23 @@ worksheet or table picker or Export Worksheet opens), and the per-value cellOf a
 The package's full-check (`npx tsx scripts/packages.ts check`) could not run here: blend's import of fzstd fails, as
 fzstd is not in this checkout's node_modules.
 
+**Worksheet gates, 2026-12-18 (opt-gates-sheets).** The warm floors are measured in the editor's state (formatWarm.ts:
+warmModule hot on a copy, markWarm, warmHere), in Chromium, first call and best warm, module against TypeScript. Those
+floors were 0, 10 and 16, and in that state they lost the first call: the module's first call pays a fixed crossing of
+0.1 to 0.25 ms, which only a few thousand rows or characters pay back. Now: delimitedText warm from 24,000 cells (2,000 rows
+1.26 against 1.09 ms, loses 15%; 3,000 rows 1.46 against 1.73), difText and sylkText warm from 300 rows (100 rows loses 30%
+and 39%; 300 rows wins 18% and 4%), parseDelimited warm from 3,000 characters (10 rows 0.20 against 0.18, loses; 30 rows
+0.255 against 0.275), readWorksheetFile's CSV warm from 3,000 characters (10 rows 0.575 against 0.51, loses; 25 rows 0.675
+against 0.765), formattedRows warm from 240 cells (2 rows 0.28 against 0.225, loses; 30 rows 0.36 against 0.37). The warm
+DIF and SYLK reads stay at 0 (10 rows 0.36 against 0.44 and 0.44 against 0.81 first). Unwarmed floors kept, measured again:
+DIF 900,000 characters (Chromium: 575,000 level, 770,000 loses 3%; Node wins from about 770,000), SYLK 500,000 (Chromium
+level at 500,000, loses at 384,000), difText and sylkText 8,000 rows (Node: difText loses 13% at 6,000), parseDelimited
+900,000 characters (was 640,000: Node 770,855 characters loses 3%, 971,902 wins 7%, 1.3 million wins 40%), CSV 30,000
+characters (level from 25,000 to 62,000, wins 23% at 254,000). The unwarmed route is reached in the editor only by Import
+Worksheet for text of 1 MB or more (withWasm, no warm-up), where it wins above its floor, so no warm-up was added there.
+Each gate's comment in index.ts has its own numbers. The worksheet route check's warmed side is now warmed as formatWarm.ts
+warms it (it was warmHere alone, which made the module's first call look slower than it is in the editor).
+
 **Smaller loose ends found on the way:**
 
 - dgn's `call` doc comment (rust/src/lib.rs) still says ops 0 and 1 "are not ported yet". They are, and the match calls
@@ -433,7 +450,7 @@ an unrouted function's name in `rust/src`, and read the comment beside an unrout
 | step | `readStep` | routed (text side); meshing in OCC | op 0 (body split); op 1 per STEP batch (batchTextOf) | no: OCC meshes via the `load` option | async. The mesh is most of the work and stays in OCC. |
 | step | `step` | routed (read and write) | read: ops 0, 1 (and OCC). write: op 50 (exportStep, warmed while Export STEP asks, from one triangle once warm: 8ad5c0a0) | read: no (OCC). write: yes |  |
 | step | `trianglesFlat` (stepBatch.ts) | TypeScript | op 1's triangles | yes | 2026-12-16: the text side keeps op 1's nine-number triangles as one part's xyz with starts every ninth number, no per-triangle arrays. The step wasm slot dropped its flat bridge (the module answers no nested faces). |
-| stl | `stlTriangleCount` | routed from STL_COUNT_MIN_NUMBERS (45,000 corner numbers, about 5,000 triangles) | 3 | yes | Ported 2026-12-14 (write.rs facet_count). The module decides a facet from its squared normal length and asks Math.hypot only for a length within a millionth of 1e-9 (no crossing into JavaScript per triangle). Fresh processes (stlCountRoute.check.ts, first call the median of 3, warm the best of 3; TypeScript against module, ms): 4,500 triangles 1.19 against 1.21 first (not routed), 5,000 1.38 against 1.13, 6,000 1.62 against 1.17, 10,000 2.88 against 1.27, 100,000 11.6 against 2.5, 1,000,000 60.4 against 15.4; warm 50.5 against 5.3 at a million. Bit-identical: stlWriteWasm.check.ts compares the counts on made-up lists, normals either side of 1e-9 and NaN or infinite corners. |
+| stl | `stlTriangleCount` | routed from STL_COUNT_MIN_NUMBERS (45,000 corner numbers, about 5,000 triangles) cold, and from STL_COUNT_WARM_MIN_NUMBERS (9,000, about 1,000 triangles) once warmed (2026-12-18: write.ts's warmWith runs ops 1 to 3 on a made-up mesh; formatWarm.ts warms stl as a package, not prepared) | 3 | yes | 2026-12-18 (stlCountRoute.check.ts, nine first calls a side, editor's state for the warmed columns, ms, TypeScript against module): the cold module's first call costs about 2 ms whatever the size (3 triangles 2.08, 30 triangles 2.08, from `stl-first`), so cold stays at 45,000; warmed, first call 600 triangles 0.409 against 0.356 (not routed: the module a little behind, one run; 0.482 against 0.463 in another), 1,000 0.383 against 0.543, 3,000 0.404 against 1.493, 100,000 2.09 against 14.7; warm 1,000 triangles 0.0126 against 0.0908, 6,000 0.065 against 0.573. The route check passes with both columns. Ported 2026-12-14 (write.rs facet_count). The module decides a facet from its squared normal length and asks Math.hypot only for a length within a millionth of 1e-9 (no crossing into JavaScript per triangle). Fresh processes (stlCountRoute.check.ts, first call the median of 3, warm the best of 3; TypeScript against module, ms): 4,500 triangles 1.19 against 1.21 first (not routed), 5,000 1.38 against 1.13, 6,000 1.62 against 1.17, 10,000 2.88 against 1.27, 100,000 11.6 against 2.5, 1,000,000 60.4 against 15.4; warm 50.5 against 5.3 at a million. Bit-identical: stlWriteWasm.check.ts compares the counts on made-up lists, normals either side of 1e-9 and NaN or infinite corners. |
 | stl | `exportStlAscii` | routed | 2, always | yes | Joins op 2's parts. |
 | stl | `exportStlAsciiParts` | routed | 2, always | yes |  |
 | stl | `exportStlBinary` | routed | 1, always | yes |  |
