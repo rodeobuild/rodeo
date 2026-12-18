@@ -27,7 +27,7 @@ fn clamp(v: f64, lo: f64, hi: f64) -> f64 {
 }
 
 /// `to255`: clamp(Math.round(v), 0, 255); a NaN is 0 once stored in a Uint8Array.
-fn to255(v: f64) -> u8 {
+pub fn to255(v: f64) -> u8 {
     let c = clamp(js::round(v), 0.0, 255.0);
     if c.is_nan() {
         0

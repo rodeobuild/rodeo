@@ -664,8 +664,22 @@ export function objectMask(src: Raster, region: Mask | null): Mask {
   return out;
 }
 
+/** A whole positive size, as the mask builders' module takes it. */
+const sizeOk = (w: number, h: number): boolean => Number.isInteger(w) && w > 0 && Number.isInteger(h) && h > 0;
+/** A finite coordinate of at most 1e12, so the module's sort and arithmetic never overflow (anything else is TypeScript's). */
+const coordOk = (v: number): boolean => Number.isFinite(v) && Math.abs(v) <= 1e12;
+
 /** The pixel rectangle x0…x1 × y0…y1 (pixel edges, fractional allowed), covered by each pixel's share. */
 export function rectMask(w: number, h: number, x0: number, y0: number, x1: number, y1: number): Mask {
+  if (sizeOk(w, h) && coordOk(x0) && coordOk(y0) && coordOk(x1) && coordOk(y1)) {
+    const out = wasm.call(801, [w, h, x0, y0, x1, y1]);
+    if (out !== NO_WASM) return maskOf(w, h, out);
+  }
+  return rectMaskTs(w, h, x0, y0, x1, y1);
+}
+
+/** rectMask's TypeScript body. */
+export function rectMaskTs(w: number, h: number, x0: number, y0: number, x1: number, y1: number): Mask {
   const out = newMask(w, h);
   const ov = (a0: number, a1: number, b0: number, b1: number): number => Math.max(0, Math.min(a1, b1) - Math.max(a0, b0));
   for (let y = 0; y < h; y++) {
@@ -684,6 +698,15 @@ export function rectMask(w: number, h: number, x0: number, y0: number, x1: numbe
  * share; otherwise a pixel is in when its middle is.
  */
 export function ellipseMask(w: number, h: number, x0: number, y0: number, x1: number, y1: number, antiAlias: boolean): Mask {
+  if (sizeOk(w, h) && coordOk(x0) && coordOk(y0) && coordOk(x1) && coordOk(y1)) {
+    const out = wasm.call(802, [w, h, x0, y0, x1, y1, antiAlias]);
+    if (out !== NO_WASM) return maskOf(w, h, out);
+  }
+  return ellipseMaskTs(w, h, x0, y0, x1, y1, antiAlias);
+}
+
+/** ellipseMask's TypeScript body: the ellipse's points, then polygonMaskTs. */
+export function ellipseMaskTs(w: number, h: number, x0: number, y0: number, x1: number, y1: number, antiAlias: boolean): Mask {
   const rx = Math.abs(x1 - x0) / 2;
   const ry = Math.abs(y1 - y0) / 2;
   const cx = (x0 + x1) / 2;
@@ -694,7 +717,7 @@ export function ellipseMask(w: number, h: number, x0: number, y0: number, x1: nu
     const a = (k / n) * 2 * Math.PI;
     pts.push({ x: cx + rx * Math.cos(a), y: cy + ry * Math.sin(a) });
   }
-  return polygonMask(w, h, pts, antiAlias);
+  return polygonMaskTs(w, h, pts, antiAlias);
 }
 
 /**
@@ -703,6 +726,20 @@ export function ellipseMask(w: number, h: number, x0: number, y0: number, x1: nu
  * middle is.
  */
 export function polygonMask(w: number, h: number, pts: readonly Xy[], antiAlias: boolean): Mask {
+  if (sizeOk(w, h) && pts.every((p) => coordOk(p.x) && coordOk(p.y))) {
+    const flat = new Float64Array(pts.length * 2);
+    pts.forEach((p, k) => {
+      flat[2 * k] = p.x;
+      flat[2 * k + 1] = p.y;
+    });
+    const out = wasm.call(803, [w, h, flat, antiAlias]);
+    if (out !== NO_WASM) return maskOf(w, h, out);
+  }
+  return polygonMaskTs(w, h, pts, antiAlias);
+}
+
+/** polygonMask's TypeScript body. */
+export function polygonMaskTs(w: number, h: number, pts: readonly Xy[], antiAlias: boolean): Mask {
   const out = newMask(w, h);
   if (pts.length < 3) return out;
   const sub = antiAlias ? 4 : 1;

@@ -2,7 +2,7 @@
 //! the TypeScript's values exactly. Built to WebAssembly as ../raster.wasm.
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
-//! Module 0 is filters/convolve (the blurs and convolutions), module 1 select/ops (the selection maths), module 2 resample (Image Size's resampling), module 3 inpaint (the fill and the heal blend), module 4 tone (the lookup tables and the grey and threshold maps), module 5 transform (Transform's and Turn's sampling), module 6 blend and image maths (compositeRaster, op 601; the layer stack, placeRaster, solidRaster, flipRaster and pickPixels, ops 602 to 606: image_math.rs), module 7 flood and selection (flood.rs: floodMask, softenEdge, the selection grid, histograms, similar and grow).
+//! Module 0 is filters/convolve (the blurs and convolutions), module 1 select/ops (the selection maths), module 2 resample (Image Size's resampling), module 3 inpaint (the fill and the heal blend), module 4 tone (the lookup tables and the grey and threshold maps), module 5 transform (Transform's and Turn's sampling), module 6 blend and image maths (compositeRaster, op 601; the layer stack, placeRaster, solidRaster, flipRaster and pickPixels, ops 602 to 606: image_math.rs), module 7 flood and selection (flood.rs: floodMask, softenEdge, the selection grid, histograms, similar and grow), module 8 the mask builders (mask.rs: rectMask, ellipseMask, polygonMask, ops 801 to 803).
 
 pub mod blend;
 pub mod colour;
@@ -10,6 +10,7 @@ pub mod flood;
 pub mod image_math;
 pub mod convolve;
 pub mod inpaint;
+pub mod mask;
 pub mod resample;
 pub mod select;
 pub mod tone;
@@ -31,6 +32,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         6 if own == 1 => blend::call(own, input),
         6 => image_math::call(own, input),
         7 => flood::call(own, input),
+        8 => mask::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }
