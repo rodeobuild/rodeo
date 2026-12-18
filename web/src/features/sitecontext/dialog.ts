@@ -29,6 +29,7 @@ import { joinReports, writeSiteContext, type WriteReport } from "./writer.ts";
 import { requireSignIn } from "../account/signin.ts";
 import { currentUser, onUser, refreshUser } from "../../platform/api.ts";
 import type { EditSession, Pt, VwxDocument } from "@rodeo.build/vwx";
+import { startSiteWasm } from "../../app/siteWasm.ts";
 
 /** The kinds of context, in the order the checklist lists them. */
 const KINDS: readonly { cat: SiteCategory; label: string }[] = [
@@ -74,6 +75,7 @@ let remembered: Omit<Settings, "area"> | null = null;
 
 /** Opens the dialog; resolves when it closes. */
 export function openSiteContextDialog(): Promise<void> {
+  startSiteWasm();
   return new Promise((resolve) => {
     const dialog = new SiteContextDialog(() => resolve());
     dialog.open();

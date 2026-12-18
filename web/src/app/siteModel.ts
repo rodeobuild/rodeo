@@ -73,6 +73,7 @@ import { store } from "./state.ts";
 import { closedOutline } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
+import { startSiteWasm } from "./siteWasm.ts";
 import { formatArea, formatLength, formatLengthValue, formatVolume, parseLength } from "@rodeo.build/vwx/units";
 
 export const SITE_MODEL = "Rodeo Site Model";
@@ -245,6 +246,7 @@ function modelOf(doc: VwxDocument, id: string, layerId: string): Model | null {
 
 export function modelsIn(doc: VwxDocument): Model[] {
   if (!doc.hasPluginFormat(SITE_MODEL)) return [];
+  startSiteWasm();
   const out: Model[] = [];
   for (const layer of doc.layers()) {
     for (const o of doc.objects(layer.id)) {
