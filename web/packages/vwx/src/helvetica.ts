@@ -2,6 +2,9 @@
 // measure with: the PDF writer (whose text is Helvetica) and the readers that place one run of text after
 // another (DXF's MTEXT). Rodeo draws text in a sans serif of about these widths.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** Helvetica advance widths (1/1000 em) for ASCII 32-126, from the standard AFM. */
 const HELVETICA_WIDTHS = [
   278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556,
@@ -22,6 +25,12 @@ const HELVETICA_BOLD_WIDTHS = [
 
 /** Width of a line set in Helvetica (or Helvetica-Bold), in ems. */
 export function helveticaWidth(text: string, bold = false): number {
+  const out = wasm.call(1407, [text, bold]);
+  return out === NO_WASM ? helveticaWidthTs(text, bold) : (out as number);
+}
+
+/** The TypeScript body of helveticaWidth: the fallback (no module, or a hand-off). */
+export function helveticaWidthTs(text: string, bold = false): number {
   const widths = bold ? HELVETICA_BOLD_WIDTHS : HELVETICA_WIDTHS;
   let w = 0;
   for (const ch of text) {
