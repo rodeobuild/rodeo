@@ -25,6 +25,7 @@ pub mod polyline;
 pub mod road_shapes;
 pub mod site_model;
 pub mod terrain;
+pub mod tree_shapes;
 pub mod vegetation_shapes;
 
 use rodeo_format::wasm::to_typescript;
@@ -49,6 +50,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         11 => irrigation_shapes::call(own, &input),
         12 => parking_shapes::call(own, &input),
         13 => vegetation_shapes::call(own, &input),
+        14 => tree_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -2,6 +2,9 @@
 // so it runs without the page. Sizes are in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { polylinesOf } from "./curbShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type TreeAction = "retain" | "remove" | "transplant-original" | "transplant-proposed";
 export type RootDisplay = "none" | "zones" | "ball";
@@ -60,8 +63,37 @@ export function protectionRadius(t: Pick<ExistingTree, "protection" | "dbh" | "t
   return t.protection === "circle" ? t.tpzRadius : t.protection === "dbh" ? 12 * t.dbh : 0;
 }
 
-/** The tree at `at`, turned by `angle` radians; null when its sizes don't make one. */
+const TREE_ACTIONS: TreeAction[] = ["retain", "remove", "transplant-original", "transplant-proposed"];
+const ROOT_DISPLAYS: RootDisplay[] = ["none", "zones", "ball"];
+const PROTECTIONS: TreeProtection[] = ["none", "circle", "dbh"];
+
+/**
+ * The tree at `at`, turned by `angle` radians; null when its sizes don't make one. site.wasm's op 1401 when it runs.
+ */
 export function existingTree(t: ExistingTree, at: Pt, angle: number): TreePlan | null {
+  const out = wasm.call(1401, [TREE_ACTIONS.indexOf(t.action), t.canopyMax, t.canopyMin, t.canopyRotate, t.dbh, ROOT_DISPLAYS.indexOf(t.roots), t.critical, t.primary, t.ball, PROTECTIONS.indexOf(t.protection), t.tpzRadius, at.x, at.y, angle]);
+  if (out === NO_WASM) return existingTreeTs(t, at, angle);
+  if (out === null) return null;
+  const v = out as [Float64Array, Float64Array | null, Float64Array, [ArrayLike<number>, ArrayLike<number>], Float64Array, Float64Array | null];
+  const pts = (f: ArrayLike<number>): Pt[] => {
+    const out: Pt[] = [];
+    for (let i = 0; i < f.length; i += 2) out.push({ x: f[i]!, y: f[i + 1]! });
+    return out;
+  };
+  const circleAt = (f: ArrayLike<number>, i: number): Circle => ({ center: { x: f[i]!, y: f[i + 1]! }, radius: f[i + 2]! });
+  const zones: Circle[] = [];
+  for (let i = 0; i < v[4].length; i += 3) zones.push(circleAt(v[4], i));
+  return {
+    canopy: pts(v[0]),
+    inner: v[1] === null ? null : pts(v[1]),
+    trunk: circleAt(v[2], 0),
+    cross: polylinesOf(v[3][0], v[3][1]),
+    rootZones: zones,
+    protection: v[5] === null ? null : circleAt(v[5], 0),
+  };
+}
+
+export function existingTreeTs(t: ExistingTree, at: Pt, angle: number): TreePlan | null {
   if (!(t.canopyMax > 0) || !(t.canopyMin > 0) || t.canopyMin > t.canopyMax || !(t.dbh > 0)) return null;
   const a = angle + t.canopyRotate;
   const ring = (k: number): Pt[] =>
