@@ -16,6 +16,7 @@ import { toolPrefs } from "../toolPrefs.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import type { Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 const H_CENTRE = 2;
 const V_BOTTOM = 5;
@@ -87,6 +88,7 @@ function pathPart(points: readonly Pt[], closed: boolean): Part {
 }
 
 function tagPart(points: readonly Pt[], closed: boolean, scale: number): Part | null {
+  startBuildingWasm();
   const r = settings;
   const place = tagPlace(points, closed);
   if (!r.showTag || !place) return null;
@@ -185,6 +187,7 @@ function addRuns(s: EditSession, paths: readonly RunPath[]): { ids: string[]; fi
     });
     const group = s.groupObjects(made);
     s.setObjectName(group, next());
+    startBuildingWasm();
     const f = pipingFigures(p.points, p.closed, settings);
     ids.push(group);
     figures.push(f);

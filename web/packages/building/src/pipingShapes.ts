@@ -3,6 +3,8 @@
 // without the page. Sizes are in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type PipingTurns = "bends" | "elbows";
 
@@ -87,8 +89,25 @@ export function runLength(points: readonly Pt[], closed: boolean, run: Pick<Pipi
   return length;
 }
 
-/** What the run takes. A turn counts as the elbows nearest it: 135° is a 90 and a 45. */
+/** What the run takes. A turn counts as the elbows nearest it: 135° is a 90 and a 45. One call to building.wasm (op 1801). */
 export function pipingFigures(points: readonly Pt[], closed: boolean, run: PipingRun): PipingFigures {
+  const out = wasm.call(1801, [flatPts(points), closed, run.sectionLength, run.runs, run.radius, run.turns]);
+  if (out === NO_WASM) return pipingFiguresTs(points, closed, run);
+  return out as PipingFigures;
+}
+
+/** The path as a flat list of x, y pairs, for building.wasm. */
+function flatPts(path: readonly Pt[]): Float64Array {
+  const flat = new Float64Array(path.length * 2);
+  for (let i = 0; i < path.length; i++) {
+    flat[2 * i] = path[i]!.x;
+    flat[2 * i + 1] = path[i]!.y;
+  }
+  return flat;
+}
+
+/** The TypeScript run figures: the body building.wasm's op 1801 ports. */
+export function pipingFiguresTs(points: readonly Pt[], closed: boolean, run: PipingRun): PipingFigures {
   const pts = corners(points, closed);
   const length = runLength(pts, closed, run);
   const perRun = Math.max(1, Math.ceil(length / run.sectionLength - 1e-9));
@@ -107,6 +126,15 @@ export function pipingFigures(points: readonly Pt[], closed: boolean, run: Pipin
 
 /** Where a tag goes: the middle of the longest straight, and the angle along it, kept upright, radians. */
 export function tagPlace(points: readonly Pt[], closed: boolean): { readonly at: Pt; readonly angle: number } | null {
+  const out = wasm.call(1802, [flatPts(points), closed]);
+  if (out === NO_WASM) return tagPlaceTs(points, closed);
+  if (out === null) return null;
+  const f = out as ArrayLike<number>;
+  return { at: { x: f[0]!, y: f[1]! }, angle: f[2]! };
+}
+
+/** The TypeScript tag place: the body building.wasm's op 1802 ports. */
+export function tagPlaceTs(points: readonly Pt[], closed: boolean): { readonly at: Pt; readonly angle: number } | null {
   const pts = corners(points, closed);
   const n = pts.length;
   if (n < 2) return null;
