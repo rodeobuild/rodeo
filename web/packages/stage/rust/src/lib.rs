@@ -31,7 +31,8 @@
 //! (4701, in numbering_order.rs). Module 46 is venueShapes' venueParts (4601, in venue_shapes.rs). Module 48 is
 //! hangingNumbering's numberOrder, unitNumbers, positionUnder and hungWeight (4801 to 4804, in hanging_numbering.rs).
 //! Module 49 is venueLinesets' linesetProblems and newLinesets (4901 and 4902, in venue_linesets.rs).
-//! Module 50 is loadPositions' positionsOf (5001, in load_positions.rs).
+//! Module 50 is loadPositions' positionsOf (5001, in load_positions.rs). Module 51 is venueSection's beams (5101, in
+//! venue_section.rs).
 
 pub mod beam_loads;
 pub mod cable_length;
@@ -83,6 +84,7 @@ pub mod venue_shapes;
 pub mod hanging_numbering;
 pub mod venue_linesets;
 pub mod load_positions;
+pub mod venue_section;
 
 use rodeo_format::Value;
 
@@ -138,6 +140,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         48 => hanging_numbering::call(own, &input),
         49 => venue_linesets::call(own, &input),
         50 => load_positions::call(own, &input),
+        51 => venue_section::call(own, &input),
         47 => numbering_order::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs
         33 => cable_length::call(own, &input),

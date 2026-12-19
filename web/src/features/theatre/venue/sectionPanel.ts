@@ -15,6 +15,7 @@ import { AUDIENCE_KEY, LINESETS_KEY, VENUE_KEY, type Audience, type Lineset, typ
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { noteLine, openPanel, type OpenPanel } from "../ui.ts";
 import { lightingSection, type SectionResult } from "@rodeo.build/stage/venueSection";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { activeScale, LABEL_PAPER_MM } from "./venueDraw.ts";
 import type { Sketch } from "@rodeo.build/stage/venueShapes";
 
@@ -84,6 +85,7 @@ function flagLines(r: SectionResult): HTMLElement[] {
 
 /** Stage > Venue > Lighting Section…: shows the flags, with Place on Drawing to put the section down. */
 export function openLightingSection(): void {
+  startStageWasm();
   const now = sectionNow();
   if (typeof now === "string") {
     toast(now, "info");

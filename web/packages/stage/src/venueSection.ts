@@ -7,11 +7,13 @@
 // 1.7 m figure for scale. It flags a beam cut off by a border and an instrument the front row can see.
 // Pure. Leaves out balconies (the audience has none), scenery, people and anything not in the file.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
 import type { Fixture } from "./fixture.ts";
 import { toStage, type StageFrame } from "./stageFrame.ts";
 import type { Audience, Lineset, SeatBlock, VenueInfo } from "./showTypes.ts";
 import type { Sketch } from "./venueShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** A seated eye's height above the floor under it, mm. */
 const SEATED_MM = 1100;
@@ -77,6 +79,126 @@ function dashedDown(x: number, y0: number, y1: number): Pt[][] {
 function sightline(eyeX: number, eyeY: number, prosH: number, to: number): [Pt, Pt] {
   const slope = (prosH - eyeY) / -eyeX;
   return [p(eyeX, eyeY), p(to, eyeY + (to - eyeX) * slope)];
+}
+
+/** A focused instrument's beam in the section's frame (see venueSection.rs's beams). */
+export interface Beam {
+  /** the lens: across the section (up the stage) and its height, mm */
+  readonly at: Pt;
+  readonly focus: Pt;
+  /** the beam's two ends: at the floor, or at its reach */
+  readonly ends: readonly [Pt, Pt];
+  /** whether the front row sees the instrument past the proscenium top */
+  readonly seen: boolean;
+  /** the indexes, in the borders given, of the borders whose cloth cuts the beam */
+  readonly cutBy: readonly number[];
+}
+
+/** The front row's sightline: its eye and the point it passes the proscenium top at, in the section's frame. */
+export interface BeamSight {
+  readonly eye: Pt;
+  readonly over: Pt;
+}
+
+/** A border whose cloth can cut a beam: its height on the stage, and the cloth's top and bottom, mm. */
+export interface BeamBorder {
+  readonly upMm: number;
+  readonly topMm: number;
+  readonly bottomMm: number;
+}
+
+/**
+ * Each focused instrument's beam (the loop over the instruments). From stage.wasm when it is in use, in one call;
+ * the names and the flags' text are made by lightingSection.
+ */
+export function beamsOf(frame: StageFrame, fixtures: readonly Fixture[], borders: readonly BeamBorder[], sight: BeamSight | null): Beam[] {
+  const flat = new Float64Array(9 + 7 * fixtures.length + 1 + 3 * borders.length);
+  flat[0] = frame.x;
+  flat[1] = frame.y;
+  flat[2] = frame.upDeg;
+  flat[3] = sight ? 1 : 0;
+  flat[4] = sight?.eye.x ?? 0;
+  flat[5] = sight?.eye.y ?? 0;
+  flat[6] = sight?.over.x ?? 0;
+  flat[7] = sight?.over.y ?? 0;
+  flat[8] = fixtures.length;
+  let at = 9;
+  for (const f of fixtures) {
+    const focus = f.focus!;
+    flat[at++] = f.at.x;
+    flat[at++] = f.at.y;
+    flat[at++] = f.heightMm;
+    flat[at++] = focus.x;
+    flat[at++] = focus.y;
+    flat[at++] = focus.z;
+    flat[at++] = f.fieldDeg;
+  }
+  flat[at++] = borders.length;
+  for (const b of borders) {
+    flat[at++] = b.upMm;
+    flat[at++] = b.topMm;
+    flat[at++] = b.bottomMm;
+  }
+  const out = wasm.call(5101, [flat]);
+  if (out === NO_WASM) return beamsOfTs(frame, fixtures, borders, sight);
+  const g = out as Float64Array;
+  let read = 0;
+  return fixtures.map((): Beam => {
+    const atBeam = p(g[read++]!, g[read++]!);
+    const focus = p(g[read++]!, g[read++]!);
+    const e0 = p(g[read++]!, g[read++]!);
+    const e1 = p(g[read++]!, g[read++]!);
+    const seen = g[read++] === 1;
+    const cutBy: number[] = [];
+    for (let n = g[read++]!; n > 0; n--) cutBy.push(g[read++]!);
+    return { at: atBeam, focus, ends: [e0, e1], seen, cutBy };
+  });
+}
+
+/** beamsOf's TypeScript body (the one that runs without stage.wasm). */
+export function beamsOfTs(frame: StageFrame, fixtures: readonly Fixture[], borders: readonly BeamBorder[], sight: BeamSight | null): Beam[] {
+  return fixtures.map((f): Beam => {
+    const focus0 = f.focus!;
+    const at = p(toStage(frame, f.at).up, f.heightMm);
+    const focus = p(toStage(frame, { x: focus0.x, y: focus0.y }).up, focus0.z);
+    const dx = focus.x - at.x;
+    const dz = focus.y - at.y;
+    const axis = Math.atan2(dz, dx);
+    const half = (f.fieldDeg * Math.PI) / 360;
+    const edges = [axis - half, axis + half].map((e) => {
+      const c = Math.cos(e);
+      const sn = Math.sin(e);
+      if (sn < -1e-9) {
+        const t = at.y / -sn;
+        return p(at.x + t * c, 0);
+      }
+      const t = Math.hypot(dx, dz) * 1.5;
+      return p(at.x + t * c, at.y + t * sn);
+    });
+    // a border's cloth cuts the beam when some of the cloth's height lies inside the cone, above the floor
+    const reach = Math.max(...edges.map((e) => Math.hypot(e.x - at.x, e.y - at.y)));
+    const inCone = (x: number, z: number): boolean => {
+      if (z < 0 || Math.hypot(x - at.x, z - at.y) > reach) return false;
+      const a = Math.atan2(z - at.y, x - at.x);
+      const turn = Math.atan2(Math.sin(a - axis), Math.cos(a - axis));
+      return Math.abs(turn) <= half;
+    };
+    const cutBy: number[] = [];
+    borders.forEach((b, j) => {
+      let hit = false;
+      for (let i = 0; i <= CLOTH_SAMPLES && !hit; i++) hit = inCone(b.upMm, b.bottomMm + ((b.topMm - b.bottomMm) * i) / CLOTH_SAMPLES);
+      if (hit) cutBy.push(j);
+    });
+    // a focused instrument on the stage side of the proscenium that is below the front row's sightline is seen from it
+    let seen = false;
+    if (sight && at.x > 0) {
+      const { eye, over } = sight;
+      const slope = (over.y - eye.y) / (over.x - eye.x);
+      const ray = eye.y + (at.x - eye.x) * slope;
+      seen = at.y < ray;
+    }
+    return { at, focus, ends: [edges[0]!, edges[1]!], seen, cutBy };
+  });
 }
 
 /** The section of the venue, with its flags. */
@@ -161,59 +283,30 @@ export function lightingSection(s: SectionInput): SectionResult {
   }
 
   // the instruments: each focused one at its lens height, with its beam to the floor
-  let unfocused = 0;
+  // the focused ones, each beam from beamsOf; an instrument with no focus has no beam
+  const unfocused = s.fixtures.filter((f) => !f.focus).length;
   const sightFront = sights.find((sg) => sg.name === "Front row sightline");
-  for (const f of s.fixtures) {
-    if (!f.focus) {
-      unfocused++;
-      continue;
-    }
-    const at = p(toStage(s.frame, f.at).up, f.heightMm);
-    const focus = p(toStage(s.frame, { x: f.focus.x, y: f.focus.y }).up, f.focus.z);
-    const dx = focus.x - at.x;
-    const dz = focus.y - at.y;
-    const axis = Math.atan2(dz, dx);
-    const half = (f.fieldDeg * Math.PI) / 360;
-    const edges = [axis - half, axis + half].map((e) => {
-      const c = Math.cos(e);
-      const sn = Math.sin(e);
-      if (sn < -1e-9) {
-        const t = at.y / -sn;
-        return { angle: e, end: p(at.x + t * c, 0) };
-      }
-      const t = Math.hypot(dx, dz) * 1.5;
-      return { angle: e, end: p(at.x + t * c, at.y + t * sn) };
-    });
+  const cloths = s.linesets.filter((ls) => ls.kind === "border" && ls.clothMm > 0);
+  const focused = s.fixtures.filter((f) => f.focus);
+  const sight = proscenium && sightFront ? { eye: sightFront.line[0], over: sightFront.line[1] } : null;
+  const beams = beamsOf(
+    s.frame,
+    focused,
+    cloths.map((ls) => ({ upMm: ls.upMm, topMm: ls.inTrimMm, bottomMm: ls.inTrimMm - ls.clothMm })),
+    sight,
+  );
+  focused.forEach((f, k) => {
+    const beam = beams[k]!;
+    const { at, focus } = beam;
     circles.push({ center: at, radius: s.labelMm * 0.4 });
     lines.push([at, focus]);
-    for (const e of edges) lines.push([at, e.end]);
+    for (const e of beam.ends) lines.push([at, e]);
     const name = `${f.unit ? `Unit ${f.unit}` : f.label}${f.position ? ` (${f.position})` : ""}`;
-
     // a border's cloth cuts the beam when some of the cloth's height lies inside the cone, above the floor
-    const reach = Math.max(...edges.map((e) => Math.hypot(e.end.x - at.x, e.end.y - at.y)));
-    const inCone = (x: number, z: number): boolean => {
-      if (z < 0 || Math.hypot(x - at.x, z - at.y) > reach) return false;
-      const a = Math.atan2(z - at.y, x - at.x);
-      const turn = Math.atan2(Math.sin(a - axis), Math.cos(a - axis));
-      return Math.abs(turn) <= half;
-    };
-    for (const ls of s.linesets) {
-      if (ls.kind !== "border" || ls.clothMm <= 0) continue;
-      const top = ls.inTrimMm;
-      const bottom = ls.inTrimMm - ls.clothMm;
-      let hit = false;
-      for (let i = 0; i <= CLOTH_SAMPLES && !hit; i++) hit = inCone(ls.upMm, bottom + ((top - bottom) * i) / CLOTH_SAMPLES);
-      if (hit) flags.push(`${name}: beam cut off by border ${ls.name}`);
-    }
-
+    for (const j of beam.cutBy) flags.push(`${name}: beam cut off by border ${cloths[j]!.name}`);
     // a focused instrument on the stage side of the proscenium that is below the front row's sightline is seen from it
-    if (proscenium && sightFront && at.x > 0) {
-      const [eye, over] = sightFront.line;
-      const slope = (over.y - eye.y) / (over.x - eye.x);
-      const ray = eye.y + (at.x - eye.x) * slope;
-      if (at.y < ray) flags.push(`${name}: visible from the front row`);
-    }
-  }
+    if (beam.seen) flags.push(`${name}: visible from the front row`);
+  });
 
   // the title and the scale note above the grid
   label(p(left, G + 2000 + s.labelMm), "Lighting Section at CL", "left", s.labelMm * 1.5);
