@@ -28,7 +28,7 @@
 //! solveMasking (4401, in sightline_masking.rs); module 43 is loadPower (not yet).
 //! Module 45 is sightlineRake's solveRake (4501, in sightline_rake.rs).
 //! Module 45 is sightlineRake's solveRake (4501, in sightline_rake.rs). Module 47 is numberingShapes' numberingOrder
-//! (4701, in numbering_order.rs).
+//! (4701, in numbering_order.rs). Module 46 is venueShapes' venueParts (4601, in venue_shapes.rs).
 
 pub mod beam_loads;
 pub mod cable_length;
@@ -76,6 +76,7 @@ pub mod screen_extra;
 pub mod soft_goods_shapes;
 pub mod da_shapes;
 pub mod rack_shapes;
+pub mod venue_shapes;
 
 use rodeo_format::Value;
 
@@ -127,6 +128,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         43 => power_balance::call(own, &input),
         44 => sightline_masking::call(own, &input),
         45 => sightline_rake::call(own, &input),
+        46 => venue_shapes::call(own, &input),
         47 => numbering_order::call(own, &input),
         // linearMaterial (op 2801): linear_material.rs
         33 => cable_length::call(own, &input),

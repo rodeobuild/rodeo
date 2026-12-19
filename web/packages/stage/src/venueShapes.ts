@@ -4,8 +4,10 @@
 // (audienceOf): rows are drawn as one line each, never one per seat. Pure: no drawing, no page. Leaves
 // out the structure above the stage, the rigging and the doors' heights, which the section shows.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Audience, SeatBlock, VenueInfo } from "./showTypes.ts";
 import type { StagePoint } from "./stageFrame.ts";
+import { wasm } from "./wasm.ts";
 
 export type VenueKind = VenueInfo["kind"];
 
@@ -229,8 +231,12 @@ function rowLine(b: SeatBlock, r: number, seats: number): StagePoint[] {
   return out;
 }
 
-/** The parts of a venue's plan by class, in stage terms, with its labels `labelMm` high. */
-export function venueParts(v: VenueSpec, labelMm: number): VenueParts {
+/** The most rows a venue may have: more would never finish (its rows are drawn one loop each). */
+export const MAX_VENUE_ROWS = 1000;
+
+/** The parts of a venue's plan by class, in stage terms, with its labels `labelMm` high (see venueParts). */
+export function venuePartsTs(v: VenueSpec, labelMm: number): VenueParts {
+  if (count(v.rows) > MAX_VENUE_ROWS) throw new RangeError(`a venue has at most ${MAX_VENUE_ROWS} rows`);
   const W = v.stageWidthMm;
   const D = v.stageDepthMm;
   const A = v.apronMm;
@@ -316,5 +322,94 @@ export function venueParts(v: VenueSpec, labelMm: number): VenueParts {
     stage: { outlines: stageOutlines, lines: stageLines, texts: [], ...none },
     seating: { outlines: [], lines: seatRows, texts: seatCounts, ...none },
     notes: { outlines: [], lines: [], texts, ...none },
+  };
+}
+
+/** The kinds' codes in stage.wasm (venue_shapes.rs: 0 proscenium to 4 traverse, in VENUE_KINDS' order). */
+const KIND_CODE: Readonly<Record<VenueKind, number>> = { proscenium: 0, thrust: 1, arena: 2, blackbox: 3, traverse: 4 };
+
+/** The note labels in stage.wasm's order (venue_shapes.rs's NOTE_* codes): text, height and justification. */
+const NOTE_LABELS: readonly { readonly text: string; readonly big: boolean; readonly justify: "left" | "centre" | "right" }[] = [
+  { text: "Iron", big: false, justify: "left" },
+  { text: "Vomitory", big: false, justify: "centre" },
+  { text: "STAGE", big: true, justify: "centre" },
+  { text: "HOUSE", big: true, justify: "centre" },
+  { text: "SL", big: false, justify: "left" },
+  { text: "SR", big: false, justify: "right" },
+  { text: "Load-in door", big: false, justify: "centre" },
+];
+
+/**
+ * The parts of a venue's plan by class, in stage terms, with its labels `labelMm` high: from stage.wasm when it is in use,
+ * in one call (the geometry; the seat blocks and the labels' strings stay here). Otherwise venuePartsTs.
+ */
+export function venueParts(v: VenueSpec, labelMm: number): VenueParts {
+  if (count(v.rows) > MAX_VENUE_ROWS) throw new RangeError(`a venue has at most ${MAX_VENUE_ROWS} rows`);
+  const blocks = audienceOf(v).blocks;
+  const flat = new Float64Array(14 + 5 * blocks.length);
+  flat[0] = KIND_CODE[v.kind];
+  flat[1] = v.stageWidthMm;
+  flat[2] = v.stageDepthMm;
+  flat[3] = v.prosWidthMm;
+  flat[4] = v.apronMm;
+  flat[5] = v.wingMm;
+  flat[6] = v.houseDepthMm;
+  flat[7] = v.rows;
+  flat[8] = v.seatsPerRow;
+  flat[9] = v.rowSpacingMm;
+  flat[10] = v.doorWidthMm;
+  flat[11] = v.ironUpMm;
+  flat[12] = labelMm;
+  flat[13] = blocks.length;
+  blocks.forEach((b, k) => {
+    flat[14 + 5 * k] = b.acrossMm;
+    flat[15 + 5 * k] = b.downMm;
+    flat[16 + 5 * k] = b.rows;
+    flat[17 + 5 * k] = b.rowSpacingMm;
+    flat[18 + 5 * k] = b.curveUpMm;
+  });
+  const out = wasm.call(4601, [flat]);
+  if (out === NO_WASM) return venuePartsTs(v, labelMm);
+  return partsOfFlat(out as Float64Array, v, labelMm, blocks);
+}
+
+/** venueParts' objects from stage.wasm's numbers, in the order venuePartsTs makes them. */
+function partsOfFlat(f: Float64Array, v: VenueSpec, labelMm: number, blocks: readonly SeatBlock[]): VenueParts {
+  let at = 0;
+  // a list of polylines: its count, then each polyline's point count and its points' x, y pairs
+  const polylines = (): StagePoint[][] => {
+    const polys: StagePoint[][] = [];
+    const n = f[at++]!;
+    for (let k = 0; k < n; k++) {
+      const points = f[at++]!;
+      const pts: StagePoint[] = [];
+      for (let q = 0; q < points; q++) pts.push(sp(f[at++]!, f[at++]!));
+      polys.push(pts);
+    }
+    return polys;
+  };
+  const wallPolys = polylines();
+  const stageOutlines = polylines();
+  const stageLines = polylines();
+  const seatRows = polylines();
+  const seats = count(v.seatsPerRow);
+  const seatCounts: StageSketch["texts"][number][] = [];
+  for (const b of blocks) {
+    if (b.rows === 0) continue;
+    const anchor = sp(f[at++]!, f[at++]!);
+    seatCounts.push({ at: anchor, text: `${b.name}: ${b.rows * seats} seats`, height: labelMm, justify: "centre" });
+  }
+  const texts: StageSketch["texts"][number][] = [];
+  const nNotes = f[at++]!;
+  for (let k = 0; k < nNotes; k++) {
+    const label = NOTE_LABELS[f[at++]!]!;
+    const anchor = sp(f[at++]!, f[at++]!);
+    texts.push({ at: anchor, text: label.text, height: label.big ? labelMm * 1.5 : labelMm, justify: label.justify });
+  }
+  return {
+    walls: { outlines: [], lines: [], texts: [], circles: [], filled: wallPolys },
+    stage: { outlines: stageOutlines, lines: stageLines, texts: [], circles: [], filled: [] },
+    seating: { outlines: [], lines: seatRows, texts: seatCounts, circles: [], filled: [] },
+    notes: { outlines: [], lines: [], texts, circles: [], filled: [] },
   };
 }
