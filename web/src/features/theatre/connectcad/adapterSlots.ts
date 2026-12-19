@@ -14,7 +14,7 @@ import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
-import { slotNames, slotPlaces, slotProblem, slotRect, SLOT_MODES, type AdapterSlot, type SlotMode } from "./adapterSlotShapes.ts";
+import { slotNames, slotPlaces, slotProblem, slotRect, SLOT_MODES, type AdapterSlot, type SlotMode } from "@rodeo.build/stage/adapterSlotShapes";
 import { nextName } from "@rodeo.build/stage/ccadShapes";
 import { adapterSlotEditor, setAdapterSlots, slotFace, slotShown } from "./equipmentItem.ts";
 import { MOUNTINGS, type Mounting } from "@rodeo.build/stage/rackShapes";

@@ -16,11 +16,11 @@ import { editWorksheet } from "../../../app/worksheetEditor.ts";
 import { parseDelimited } from "@rodeo.build/worksheet";
 import { ringAround, type Issue } from "./ccadChecks.ts";
 import { freeName, reportSheet, type ReportRow } from "./ccadReports.ts";
-import { checkedRows, compareList, delimiterOf, endKey, listCircuits, listHeader, type ListCheck, type ListCircuit } from "./listShapes.ts";
+import { checkedRows, compareList, delimiterOf, endKey, listCircuits, listHeader, type ListCheck, type ListCircuit } from "@rodeo.build/stage/listShapes";
 import { MARKUP_CLASS, markIssues } from "./markup.ts";
 import { report } from "./reports.ts";
 import { connectFromList, deviceOutline, devicesFromList, devicesOn, drawnCircuits, hadDevices, IMPORTED_DEVICE_DATA, pitchOn, socketsByName } from "./schematic.ts";
-import { assignmentOf, columnNames, DEVICE_COLUMNS, deviceHeader, devicePlan, listedDevices, type Assignment } from "./deviceListShapes.ts";
+import { assignmentOf, columnNames, DEVICE_COLUMNS, deviceHeader, devicePlan, listedDevices, type Assignment } from "@rodeo.build/stage/deviceListShapes";
 
 const FILE = "file";
 

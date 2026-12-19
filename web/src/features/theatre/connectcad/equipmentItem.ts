@@ -20,7 +20,7 @@ import { formatLength } from "@rodeo.build/vwx/units";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import { readSlots, slotLabel, slotRect, slotsText, type AdapterSlot } from "./adapterSlotShapes.ts";
+import { readSlots, slotLabel, slotRect, slotsText, type AdapterSlot } from "@rodeo.build/stage/adapterSlotShapes";
 import type { RackEntry } from "./ccadReports.ts";
 import type { FacePiece } from "@rodeo.build/stage/rackElevationShapes";
 import { nextName } from "@rodeo.build/stage/ccadShapes";

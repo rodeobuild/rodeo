@@ -5,7 +5,7 @@
 // so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Box, Side, Socket } from "@rodeo.build/stage/ccadShapes";
+import type { Box, Side, Socket } from "./ccadShapes.ts";
 
 /** an adapter's width, in pitches */
 export const ADAPTER_WIDTH = 3;

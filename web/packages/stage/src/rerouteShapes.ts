@@ -6,7 +6,7 @@
 // the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { End } from "@rodeo.build/stage/ccadShapes";
+import type { End } from "./ccadShapes.ts";
 
 const EPS = 1e-9;
 const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });

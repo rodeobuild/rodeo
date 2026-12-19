@@ -6,7 +6,7 @@
 // the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { FaceRect, Mounting } from "@rodeo.build/stage/rackShapes";
+import type { FaceRect, Mounting } from "./rackShapes.ts";
 
 export type SlotMode = "single" | "linear" | "rect";
 export const SLOT_MODES: readonly { readonly id: SlotMode; readonly label: string }[] = [

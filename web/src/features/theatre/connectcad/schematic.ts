@@ -21,9 +21,9 @@
 // and (asked) records onto others (transferShapes.ts).
 
 import type { Attributes, ByClassGroup, EditSession, NewShape, PluginFieldSpec, Pt, RecordValue } from "@rodeo.build/vwx";
-import { transferredSockets, type MissingSockets } from "./transferShapes.ts";
-import { endKey, type DrawnCircuit } from "./listShapes.ts";
-import { kindKey, type DeviceColumn, type DevicePlan, type HadDevice, type ListedDevice } from "./deviceListShapes.ts";
+import { transferredSockets, type MissingSockets } from "@rodeo.build/stage/transferShapes";
+import { endKey, type DrawnCircuit } from "@rodeo.build/stage/listShapes";
+import { kindKey, type DeviceColumn, type DevicePlan, type HadDevice, type ListedDevice } from "@rodeo.build/stage/deviceListShapes";
 import { fingerprint } from "../../../app/adjacencyShapes.ts";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginHop, type PluginWidget } from "../../../app/ext.ts";
@@ -81,11 +81,11 @@ import {
 } from "@rodeo.build/stage/ccadShapes";
 import type { ReportCircuit, ReportDevice } from "./ccadReports.ts";
 import { routeLetter, routeRank } from "@rodeo.build/stage/cableRouteShapes";
-import { ADAPTER_WIDTH, adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "./adapterShapes.ts";
-import { busCorners, busSteps, offsetPath } from "./rerouteShapes.ts";
+import { ADAPTER_WIDTH, adapterCorner, adapterNames, adapterNear, adapterRefusal, adapterSockets } from "@rodeo.build/stage/adapterShapes";
+import { busCorners, busSteps, offsetPath } from "@rodeo.build/stage/rerouteShapes";
 import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount, type DaType } from "./daShapes.ts";
 import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, MAX_PORTS, nextConnectorPorts, nextPorts, PANEL_PREFIX, panelPlaceOf, rowsLost, PANEL_WIDTH, panelCarries, panelName, panelSockets, panelSize, panelTag, panelTypeOf, panelTypes, portKey, portsIn, type PanelKind, type PanelType, type PortPlace } from "./panelShapes.ts";
-import { arrayNames, arrayPlaces, EXTERNAL_WIDTH, externalOutline, externalSockets, FACINGS, type ExternalField, type ExternalFields, type Facing } from "./externalShapes.ts";
+import { arrayNames, arrayPlaces, EXTERNAL_WIDTH, externalOutline, externalSockets, FACINGS, type ExternalField, type ExternalFields, type Facing } from "@rodeo.build/stage/externalShapes";
 
 export const DEVICE = "Rodeo Device";
 export const CIRCUIT = "Rodeo Circuit";
