@@ -15,7 +15,7 @@ import { appContext } from "./ext.ts";
 import { showDialog } from "./menubar.ts";
 import { LB_IN_PER_N_MM, mpaOfPsi, psiOfMpa, PSI_LB_PER_MPA_N, solveSpring, SPRING_CALC_ENDS, SPRING_MATERIALS, SPRING_METHODS, type Spring, type SpringMethod } from "./springCalc.ts";
 import { handSpring } from "./springHandoff.ts";
-import type { SpringEnds } from "./springShapes.ts";
+import type { SpringEnds } from "@rodeo.build/machine/springShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { formatArea, formatLength, millimetresPerUnit, parseLength } from "@rodeo.build/vwx/units";

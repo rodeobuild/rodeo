@@ -107,7 +107,7 @@ import {
   type SpringDisplay,
   type SpringDrawing,
   type SpringEnds,
-} from "../springShapes.ts";
+} from "@rodeo.build/machine/springShapes";
 import {
   collarFor,
   flangedBearing,
@@ -129,7 +129,7 @@ import { bevelCones, bevelFront, bevelProblem, bevelSide, bevelTurnings, MAX_BEV
 import { bevelSolid, chainSolid, shaftSolid, coilSolid, extensionSolid, offsetLinkSolid, toothedSolid, torsionSolid, wormSolid } from "../machineSolids.ts";
 import { bored, circleOutline, lathe, lying, onEdge, onLayer, prism, sectionProfile, turnedSection, mapSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store, type ToolId } from "../state.ts";
-import { torsionEnd, torsionEndProblem, torsionFront, torsionFrontProblem, type EndLeg, type EndStyle, type FrontLeg, type Leg, type LegDirection, type LegOrientation, type TorsionEnd, type TorsionFront } from "../torsionShapes.ts";
+import { torsionEnd, torsionEndProblem, torsionFront, torsionFrontProblem, type EndLeg, type EndStyle, type FrontLeg, type Leg, type LegDirection, type LegOrientation, type TorsionEnd, type TorsionFront } from "@rodeo.build/machine/torsionShapes";
 import { MAX_STARTS, wormDrawing, wormGearDrawing, wormGearProblem, wormGearSizes, wormProblem, wormSizes, type Worm, type WormGear, type WormGearView, type WormProfile, type WormView } from "@rodeo.build/machine/wormShapes";
 import { inchText, parallelKey, parallelKeyProblem, WOODRUFF_KEYS, woodruffKey, woodruffLength, type KeyView } from "@rodeo.build/machine/keyShapes";
 import { MAX_GROOVES, pulleyFaceWidth, pulleyFront, pulleyProblem, pulleyRoot, pulleySide, type Pulley } from "@rodeo.build/machine/pulleyShapes";
