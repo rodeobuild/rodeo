@@ -10,6 +10,7 @@ pub mod pin_shapes;
 pub mod nut_shapes;
 pub mod fastener_shapes;
 pub mod ring_shapes;
+pub mod wing_shapes;
 
 use rodeo_format::Value;
 
@@ -23,6 +24,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         12 => nut_shapes::call(own, &input),
         14 => fastener_shapes::call(own, &input),
         16 => ring_shapes::call(own, &input),
+        17 => wing_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

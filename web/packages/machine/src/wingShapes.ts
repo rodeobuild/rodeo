@@ -8,6 +8,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
 import { clipOutline, lathe, onEdge, prism, type Solid } from "@rodeo.build/geom/solids3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 const INCH = 25.4;
 const empty = (): FastenerDrawing => ({ outlines: [], lines: [], circles: [], arcs: [], hidden: [] });
@@ -101,7 +103,7 @@ function hiddenHole(d: FastenerDrawing, w: Wing, up: number): void {
 }
 
 /** A wing nut from the front, side or top, with centre lines `beyond` past it. */
-export function wingNut(w: Wing, view: WingView, beyond: number | null): FastenerDrawing {
+export function wingNutTs(w: Wing, view: WingView, beyond: number | null): FastenerDrawing {
   const d = empty();
   const t = w.thickness;
   if (view === "top") {
@@ -169,6 +171,46 @@ export function wingNut(w: Wing, view: WingView, beyond: number | null): Fastene
   }
   if (beyond !== null) d.lines.push([{ x: 0, y: -beyond }, { x: 0, y: w.height + beyond }]);
   return d;
+}
+
+// The routed export (module 17 in machine.wasm, rust/src/wing_shapes.rs): the nut's whole drawing in one call, the points
+// back as flat lists, and falls back on wingNutTs when the module is not in or hands its input over.
+
+/** A drawing as machine.wasm returns it: runs of points flat with their counts, the circles flat, the hidden runs. */
+interface FlatWingDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+  readonly hidden: Float64Array;
+  readonly hiddenLens: readonly number[];
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function wingRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A FastenerDrawing from the module's answer (a wing nut has no arcs; the keys are the FastenerDrawing's). */
+function wingDrawingOf(v: unknown): FastenerDrawing {
+  const f = v as FlatWingDrawing;
+  const circles: FastenerDrawing["circles"] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { outlines: wingRuns(f.outlines, f.outlineLens), lines: wingRuns(f.lines, f.lineLens), circles, arcs: [], hidden: wingRuns(f.hidden, f.hiddenLens) };
+}
+
+/** A wing nut from the front, side or top, with centre lines `beyond` past it. */
+export function wingNut(w: Wing, view: WingView, beyond: number | null): FastenerDrawing {
+  const out = wasm.call(1701, [w.spread, w.height, w.thickness, w.between, w.boss, w.bossHeight, w.thread, w.form, view, beyond]);
+  return out !== NO_WASM ? wingDrawingOf(out) : wingNutTs(w, view, beyond);
 }
 
 /** The nut as a solid: a boss with the thread's hole through it, and a flat wing each side. A die cast wing's hollow isn't cut. */
