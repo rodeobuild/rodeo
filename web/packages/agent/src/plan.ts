@@ -506,7 +506,7 @@ export function mergeCollinearTs(raw: Line[], fams: readonly Family[]): Line[] {
 
 // ---- clutter ------------------------------------------------------------------------
 
-interface Door {
+export interface Door {
   arc: number;
   id: string;
   /** the hinge: the swing's centre */
@@ -521,7 +521,29 @@ interface Door {
 }
 
 /** Door swings (quarter arcs about a hinge) and the leaves drawn from their hinges. */
-function findDoors(arcs: PlanInput["arcs"], lines: Line[], grid: Grid): Door[] {
+export function findDoors(arcs: PlanInput["arcs"], lines: Line[], grid: Grid): Door[] {
+  const out = wasm.call(16, [
+    arcs.map((a) => ({ c: a.center, radius: a.radius, start: a.start, sweep: a.sweep, id: a.id, className: a.className })),
+    lines.map((l) => ({ ax: l.a.x, ay: l.a.y, bx: l.b.x, by: l.b.y, len: l.len, hint: l.hint, use: l.use })),
+    { x0: grid.x0, y0: grid.y0, size: grid.size },
+  ]);
+  if (out === NO_WASM) return findDoorsTs(arcs, lines, grid);
+  // the module has set each leaf's use as it went; the doors refer to the lines themselves
+  const rows = out as {
+    arc: number;
+    id: string;
+    c: Pt;
+    r: number;
+    ends: [Pt, Pt];
+    open: number;
+    leaf: number[];
+  }[];
+  for (const row of rows) for (const i of row.leaf) lines[i].use = "leaf";
+  return rows.map((row) => ({ arc: row.arc, id: row.id, c: row.c, r: row.r, ends: row.ends, open: row.open, leaf: row.leaf.map((i) => lines[i]), used: false }));
+}
+
+/** findDoors' TypeScript (the module's operation 16 answers to the bit, and falls back to this). */
+export function findDoorsTs(arcs: PlanInput["arcs"], lines: Line[], grid: Grid): Door[] {
   const out: Door[] = [];
   arcs.forEach((arc, k) => {
     const hint = hintOf(arc.className ?? "", false);

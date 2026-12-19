@@ -740,6 +740,116 @@ fn dim_lines(v: &Value) -> Result<Vec<Ln>, String> {
         .collect()
 }
 
+// ---- findDoors ----
+
+/// An arc as findDoors reads it: its centre, radius, start and sweep (degrees), id and class name.
+pub struct Arc {
+    c: Pt,
+    radius: f64,
+    start: f64,
+    sweep: f64,
+    id: String,
+    class: String,
+}
+
+/// A door as findDoors makes it (the TypeScript's Door, with its leaf as indices into the lines).
+pub struct DoorOut {
+    arc: usize,
+    id: String,
+    c: Pt,
+    r: f64,
+    ends: [Pt; 2],
+    open: i64,
+    leaf: Vec<usize>,
+}
+
+/// plan.ts's findDoors: door swings (quarter arcs about a hinge) and the leaves drawn from their hinges. Each leaf's use
+/// is set as the TypeScript sets it, one door after another, so a later door does not take a line an earlier one took.
+pub fn find_doors(arcs: &[Arc], lines: &mut [Ln], grid: &mut Grid) -> Vec<DoorOut> {
+    let mut out = Vec::new();
+    for (k, arc) in arcs.iter().enumerate() {
+        let hint = hint_of(&arc.class, false);
+        if !hint.is_empty() && hint != "door" && hint != "wall" && hint != "window" {
+            continue;
+        }
+        let sweep = arc.sweep.abs();
+        let r = arc.radius;
+        if !(300.0..=2200.0).contains(&r) {
+            continue;
+        }
+        let ok = if hint == "door" { !(sweep < 20.0 || sweep > 185.0) } else { !(sweep < 45.0 || sweep > 135.0) };
+        if !ok {
+            continue;
+        }
+        let start = (if arc.sweep < 0.0 { arc.start + arc.sweep } else { arc.start }) * DEG;
+        let c = arc.c;
+        let e0 = (c.0 + r * js::cos(start), c.1 + r * js::sin(start));
+        let e1 = (c.0 + r * js::cos(start + sweep * DEG), c.1 + r * js::sin(start + sweep * DEG));
+        let ends = [e0, e1];
+        let mut leaves: [Vec<usize>; 2] = [Vec::new(), Vec::new()];
+        let mut weight = [0.0f64; 2];
+        for (j, &e) in ends.iter().enumerate() {
+            let d = unit_pt(sub(e, c));
+            for i in grid.along(c, e, 100.0) {
+                let l = &lines[i];
+                if !l.usage.is_empty() || l.len < 0.05 * r {
+                    continue;
+                }
+                let within = |p: Pt| -> bool {
+                    let along = dot(sub(p, c), d);
+                    along >= -40.0 && along <= r + 40.0 && cross(d, sub(p, c)).abs() <= 80.0
+                };
+                if within(l.a) && within(l.b) {
+                    leaves[j].push(i);
+                    weight[j] += l.len;
+                }
+            }
+        }
+        // a leaf drawn at one end only says which way it opens; lines at both are a leaf and a threshold
+        let open: i64 = if weight[0] > 0.0 && weight[1] == 0.0 {
+            0
+        } else if weight[1] > 0.0 && weight[0] == 0.0 {
+            1
+        } else {
+            -1
+        };
+        // the two ends' lines, each once, in the order first seen (a JavaScript Set's), then those of the open end
+        let mut seen: Vec<usize> = Vec::new();
+        for &i in leaves[0].iter().chain(leaves[1].iter()) {
+            if !seen.contains(&i) {
+                seen.push(i);
+            }
+        }
+        let leaf: Vec<usize> = seen.into_iter().filter(|i| open < 0 || leaves[open as usize].contains(i)).collect();
+        for &i in &leaf {
+            lines[i].usage = "leaf".to_string();
+        }
+        out.push(DoorOut { arc: k, id: arc.id.clone(), c, r, ends, open, leaf });
+    }
+    out
+}
+
+/// The arcs of findDoors' input: {c, radius, start, sweep, id, className}; every number finite, else the TypeScript.
+fn arc_list(v: &Value) -> Result<Vec<Arc>, String> {
+    let items = v.as_arr().ok_or("an arc list is expected")?;
+    items
+        .iter()
+        .map(|o| {
+            let n = |k: &str| -> Result<f64, String> {
+                let x = o.get(k).as_f64().ok_or_else(|| to_typescript("an arc has no number"))?;
+                if !x.is_finite() {
+                    return Err(to_typescript("an arc is not finite"));
+                }
+                Ok(x)
+            };
+            let text = |k: &str| -> Result<String, String> {
+                o.get(k).as_str().map(|s| s.to_string()).ok_or_else(|| to_typescript("an arc has no text"))
+            };
+            Ok(Arc { c: pt(o.get("c"))?, radius: n("radius")?, start: n("start")?, sweep: n("sweep")?, id: text("id")?, class: text("className")? })
+        })
+        .collect()
+}
+
 // ---- findLadders ----
 
 /// A line as findLadders reads it: its frame, family, length, class hint and use.
@@ -923,6 +1033,39 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
         let mut lines = line_list(input.at(0))?;
         let (fams, swaps) = find_families(&mut lines);
         return Ok(families_value(&lines, &fams, &swaps));
+    }
+    if op == 16 {
+        let arcs = arc_list(input.at(0))?;
+        let mut lines = dim_lines(input.at(1))?;
+        let geo = input.at(2);
+        let finite = |k: &str| -> Result<f64, String> {
+            geo.get(k).as_f64().filter(|x| x.is_finite()).ok_or_else(|| to_typescript("the grid has no number"))
+        };
+        let (x0, y0, size) = (finite("x0")?, finite("y0")?, finite("size")?);
+        if size <= 0.0 {
+            return Err(to_typescript("the grid's cell is not positive"));
+        }
+        // the grid of the lines' own segments (plan.ts's gridOf, at pad 0)
+        let mut grid = Grid::new(x0, y0, size, lines.len());
+        for (k, l) in lines.iter().enumerate() {
+            grid.segment(k, l.a, l.b, 0.0);
+        }
+        let doors = find_doors(&arcs, &mut lines, &mut grid);
+        let rows = doors
+            .iter()
+            .map(|d| {
+                Obj::new()
+                    .set("arc", d.arc as f64)
+                    .set("id", Value::Str(d.id.clone()))
+                    .set("c", pt_value(d.c))
+                    .set("r", d.r)
+                    .set("ends", Value::Arr(vec![pt_value(d.ends[0]), pt_value(d.ends[1])]))
+                    .set("open", d.open as f64)
+                    .set("leaf", Value::Nums(d.leaf.iter().map(|&i| i as f64).collect()))
+                    .into()
+            })
+            .collect();
+        return Ok(Value::Arr(rows));
     }
     if op == 15 {
         let lines = ladder_lines(input.at(0))?;
