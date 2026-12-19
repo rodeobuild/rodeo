@@ -12,6 +12,7 @@ import { TEXTURE_BY_CLASS, TEXTURE_NONE } from "@rodeo.build/vwx";
 import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { placed } from "@rodeo.build/stage/detailShapes";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { placeAtNextClick } from "../../../app/placeAt.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
@@ -137,6 +138,7 @@ export function lookAttrs(look: Look): Partial<Attributes> {
 
 /** A plan placed where it stands. */
 function placePlan(plan: StagePlan, at: Pt, angle: number): StagePlan {
+  startStageWasm();
   return { ...placedDrawing(plan, at, angle), hidden: plan.hidden.map((pts) => placed(pts, at, angle)), loci: placed(plan.loci, at, angle), count: plan.count };
 }
 

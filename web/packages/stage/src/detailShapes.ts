@@ -5,9 +5,14 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** Where insulation lies against the line drawn: to its left, centred on it, or to its right. */
 export type InsulationSide = "left" | "centre" | "right";
+
+/** An insulation side as stage.wasm takes it: 0 left, 1 centre, 2 right. */
+const SIDE_INDEX: Record<InsulationSide, number> = { left: 0, centre: 1, right: 2 };
 
 /** a batt's loops: how far each one runs along the band, as a share of its thickness */
 const BATT_PITCH = 0.5;
@@ -16,6 +21,12 @@ const LOOP_STEPS = 24;
 
 /** The line from `a` to `b` with a zigzag break `size` high at its middle; null when too short for one. */
 export function breakLine(a: Pt, b: Pt, size: number): Pt[] | null {
+  const out = wasm.call(1, [[a.x, a.y], [b.x, b.y], size]);
+  return out !== NO_WASM ? (out as Pt[] | null) : breakLineTs(a, b, size);
+}
+
+/** breakLine's TypeScript body (the one that runs without stage.wasm). */
+export function breakLineTs(a: Pt, b: Pt, size: number): Pt[] | null {
   const len = dist(a, b);
   if (!(size > 0) || len < size) return null;
   const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
@@ -42,6 +53,12 @@ function band(a: Pt, b: Pt, thickness: number, side: InsulationSide): { len: num
  * starts and ends where a loop reaches furthest back and forward, which sit on the line's ends.
  */
 export function battLoops(a: Pt, b: Pt, thickness: number, side: InsulationSide): Pt[] | null {
+  const out = wasm.call(2, [[a.x, a.y], [b.x, b.y], thickness, SIDE_INDEX[side]]);
+  return out !== NO_WASM ? (out as Pt[] | null) : battLoopsTs(a, b, thickness, side);
+}
+
+/** battLoops' TypeScript body (the one that runs without stage.wasm). */
+export function battLoopsTs(a: Pt, b: Pt, thickness: number, side: InsulationSide): Pt[] | null {
   const f = band(a, b, thickness, side);
   if (!f) return null;
   const r = thickness / 2;
@@ -74,6 +91,12 @@ export function battLoops(a: Pt, b: Pt, thickness: number, side: InsulationSide)
  * faces, a thickness apart, that cross into a row of Xs.
  */
 export function rigidInsulation(a: Pt, b: Pt, thickness: number, side: InsulationSide): { outline: Pt[]; crosses: Pt[][] } | null {
+  const out = wasm.call(3, [[a.x, a.y], [b.x, b.y], thickness, SIDE_INDEX[side]]);
+  return out !== NO_WASM ? (out as { outline: Pt[]; crosses: Pt[][] } | null) : rigidInsulationTs(a, b, thickness, side);
+}
+
+/** rigidInsulation's TypeScript body (the one that runs without stage.wasm). */
+export function rigidInsulationTs(a: Pt, b: Pt, thickness: number, side: InsulationSide): { outline: Pt[]; crosses: Pt[][] } | null {
   const f = band(a, b, thickness, side);
   if (!f) return null;
   const at = (s: number, t: number): Pt => ({ x: a.x + f.u.x * s + f.n.x * (f.off + t), y: a.y + f.u.y * s + f.n.y * (f.off + t) });
@@ -203,6 +226,12 @@ export function lumberSection(width: number, depth: number, mark: LumberMark): {
 
 /** Points turned by `angle` (radians) about the origin and moved to `at`. */
 export function placed(pts: readonly Pt[], at: Pt, angle: number): Pt[] {
+  const out = wasm.call(6, [pts.map((p) => [p.x, p.y]), [at.x, at.y], angle]);
+  return out !== NO_WASM ? (out as Pt[]) : placedTs(pts, at, angle);
+}
+
+/** placed's TypeScript body (the one that runs without stage.wasm). */
+export function placedTs(pts: readonly Pt[], at: Pt, angle: number): Pt[] {
   const c = Math.cos(angle);
   const s = Math.sin(angle);
   return pts.map((p) => ({ x: at.x + p.x * c - p.y * s, y: at.y + p.x * s + p.y * c }));
@@ -226,6 +255,12 @@ export const MAX_UNITS = 2000;
  * or would take more than MAX_UNITS.
  */
 export function unitCourses(a: Pt, b: Pt, c: UnitCourse): Pt[][] | null {
+  const out = wasm.call(7, [[a.x, a.y], [b.x, b.y], c.length, c.height, c.joint, c.courses]);
+  return out !== NO_WASM ? (out as Pt[][] | null) : unitCoursesTs(a, b, c);
+}
+
+/** unitCourses' TypeScript body (the one that runs without stage.wasm). */
+export function unitCoursesTs(a: Pt, b: Pt, c: UnitCourse): Pt[][] | null {
   const len = dist(a, b);
   if (!(c.length > 0 && c.height > 0 && c.joint >= 0 && c.courses >= 1) || len <= c.joint) return null;
   const pitch = c.length + c.joint;
@@ -379,6 +414,12 @@ export function plantPlan(at: Pt, spread: number, style: PlantStyle): Drawing | 
 
 /** Where a row of plants `spacing` apart stands on the line from `a` to `b`, both ends included when they fall on the spacing. Null for more than MAX_PLANTS. */
 export function plantRow(a: Pt, b: Pt, spacing: number): Pt[] | null {
+  const out = wasm.call(11, [[a.x, a.y], [b.x, b.y], spacing]);
+  return out !== NO_WASM ? (out as Pt[] | null) : plantRowTs(a, b, spacing);
+}
+
+/** plantRow's TypeScript body (the one that runs without stage.wasm). */
+export function plantRowTs(a: Pt, b: Pt, spacing: number): Pt[] | null {
   const f = frame(a, b);
   if (!(spacing > 0)) return null;
   const n = Math.floor(f.len / spacing + 1e-9) + 1;
