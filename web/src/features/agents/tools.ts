@@ -24,7 +24,7 @@ import { docsFor, methodNames, members, searchDocs } from "./apidocs.ts";
 import { BUILD_REFERENCE, buildParts } from "@rodeo.build/agent/build";
 import { checkSolids, closureVerdict } from "@rodeo.build/agent/check3d";
 import { HANDLE_LENGTH, UUID } from "./history.ts";
-import { findAxes, readDrawn, unprojectIso, type IsoModel, type IsoSegment } from "@rodeo.build/agent/iso";
+import { findAxes, readDrawnAll, unprojectIso, type IsoModel, type IsoSegment } from "@rodeo.build/agent/iso";
 import type { ToolSpec } from "./llm.ts";
 import { blobPicture, lookModel, lookPlan, renderLook, type Picture } from "./look.ts";
 import { pictureTool } from "./pictureTool.ts";
@@ -1352,8 +1352,13 @@ const TOOLS: Tool[] = [
       if (!axes) return { text: `${layer.name}'s lines${ids(a.ids).length ? " among those objects" : ""} don't run along three directions, so they can't be measured as an axonometric drawing`, error: true };
       const deg = (p: { x: number; y: number }): number => Math.round(((Math.atan2(p.y, p.x) * 180) / Math.PI + 360) % 360 * 10) / 10;
       const readings: unknown[] = [];
+      // the readings are taken in one call once the lines are gathered (readDrawnAll), in the same order and up to the same 300
+      const queued: { at: number; extra: Record<string, unknown>; from: { x: number; y: number }; to: { x: number; y: number } }[] = [];
       const read = (from: { x: number; y: number }, to: { x: number; y: number }, extra: Record<string, unknown>): void => {
-        if (readings.length < 300) readings.push({ ...extra, from, to, ...readDrawn(axes, from, to) });
+        if (readings.length < 300) {
+          queued.push({ at: readings.length, extra, from, to });
+          readings.push(null);
+        }
       };
       for (const id of ids(a.lines)) {
         const o = s.doc.object(id);
@@ -1369,6 +1374,10 @@ const TOOLS: Tool[] = [
       for (const q of Array.isArray(a.pairs) ? a.pairs : []) {
         if (Array.isArray(q) && q.length === 4 && q.every((v) => typeof v === "number" && Number.isFinite(v))) read({ x: q[0], y: q[1] }, { x: q[2], y: q[3] }, {});
       }
+      const drawn = readDrawnAll(axes, queued.map((q) => [q.from, q.to] as const));
+      queued.forEach((q, i) => {
+        readings[q.at] = { ...q.extra, from: q.from, to: q.to, ...drawn[i] };
+      });
       return {
         text: toText(
           rounded({

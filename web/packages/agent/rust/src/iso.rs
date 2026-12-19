@@ -1,5 +1,6 @@
 //! iso.ts in Rust, operations 201 to 399 (the module's operation less 200 is this module's own number): readDrawn (1,
-//! module 201) and findAxes (2, module 202), with projection, which findAxes needs. unprojectIso is not ported yet.
+//! module 201), findAxes (2, module 202) and readDrawn for a list of lines (3, module 203), with projection, which
+//! findAxes needs. unprojectIso is not ported yet.
 //! Each expression keeps the TypeScript's grouping and order, so the values are the same to the bit.
 
 use crate::readplan::{fail, list, pt_of_num, Pt};
@@ -323,6 +324,21 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
                 Some(v) => v,
                 None => Value::Null,
             })
+        }
+        3 => {
+            // readDrawn for a list of lines at once: the axes once, then each line's reading in order.
+            let ms = list(input.at(0).get("m"))?;
+            if ms.len() != 3 {
+                return Err(fail("the axes are three directions"));
+            }
+            let m: [Pt; 3] = [pt_of_num(&ms[0])?, pt_of_num(&ms[1])?, pt_of_num(&ms[2])?];
+            let mut out: Vec<Value> = Vec::new();
+            for line in list(input.at(1))? {
+                let a = pt_of_num(line.get("a"))?;
+                let b = pt_of_num(line.get("b"))?;
+                out.push(read_drawn(&m, a, b));
+            }
+            Ok(Value::Arr(out))
         }
         _ => Err(format!("no operation {op}")),
     }

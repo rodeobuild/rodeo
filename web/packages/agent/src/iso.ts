@@ -560,6 +560,18 @@ export function readDrawn(axes: IsoAxes, a: Pt, b: Pt): DrawnReading {
   return out as DrawnReading;
 }
 
+/** readDrawn for many lines at once, routed to agent.wasm (operation 203: the axes sent once); readDrawnAllTs answers when the module does not. */
+export function readDrawnAll(axes: IsoAxes, lines: readonly (readonly [Pt, Pt])[]): DrawnReading[] {
+  const out = wasm.call(203, [{ m: axes.m }, lines.map(([a, b]) => ({ a, b }))]);
+  if (out === NO_WASM) return readDrawnAllTs(axes, lines);
+  return out as DrawnReading[];
+}
+
+/** readDrawnAll in TypeScript: readDrawnTs over each line, in order. */
+export function readDrawnAllTs(axes: IsoAxes, lines: readonly (readonly [Pt, Pt])[]): DrawnReading[] {
+  return lines.map(([a, b]) => readDrawnTs(axes, a, b));
+}
+
 /** readDrawn in TypeScript (the module's operation 201 answers to the bit, and falls back to this). */
 export function readDrawnTs(axes: IsoAxes, a: Pt, b: Pt): DrawnReading {
   const d = sub2(b, a);

@@ -8,12 +8,14 @@ import { readFileSync } from "node:fs";
 import { differ } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { wasm } from "./wasm.ts";
-import { findAxesTs, readDrawnTs, type IsoAxes, type IsoSegment } from "./iso.ts";
+import { findAxesTs, readDrawnAllTs, readDrawnTs, type IsoAxes, type IsoSegment } from "./iso.ts";
 
 let failures = 0;
 let drawings = 0;
 let withAxes = 0;
 let readings = 0;
+let batches = 0;
+let batchReadings = 0;
 
 const bytes = readFileSync(new URL("../agent.wasm", import.meta.url));
 await wasm.use(bytes);
@@ -93,6 +95,24 @@ for (let k = 0; k < 300; k++) {
   const scale = rnd() < 0.3 ? between(0.2, 2) : undefined;
   const axes = await compareAxes(`drawing ${k}`, segs, scale);
   if (axes) {
+    // readDrawn for a list of lines in one call (operation 203), the lines drawn from the drawing and some made up
+    const lines: [Pt, Pt][] = [];
+    const count = Math.floor(rnd() * 40);
+    for (let r = 0; r < count; r++) {
+      const s = segs[Math.floor(rnd() * segs.length)];
+      lines.push(rnd() < 0.5 ? [s.a, s.b] : [s.b, { x: between(-3, 9), y: between(-3, 9) }]);
+    }
+    batches++;
+    batchReadings += lines.length;
+    const gotAll = wasm.strict(203, [{ m: axes.m }, lines.map(([a, b]) => ({ a, b }))]);
+    await wasm.use(null);
+    const tsAll = readDrawnAllTs(axes, lines);
+    await wasm.use(bytes);
+    const dAll = differ(gotAll, tsAll, `readDrawnAll ${k}`);
+    if (dAll) {
+      failures++;
+      console.log(`FAIL readDrawnAll ${k}: ${dAll.slice(0, 200)}`);
+    }
     // readDrawn on random pairs of drawn points, with the axes as findAxes gives them
     for (let r = 0; r < 4; r++) {
       const a = segs[Math.floor(rnd() * segs.length)].a;
@@ -114,7 +134,7 @@ for (let k = 0; k < 300; k++) {
 await compareAxes("empty", [], undefined);
 await compareAxes("two lines", [{ a: { x: 0, y: 0 }, b: { x: 1, y: 0 } }, { a: { x: 0, y: 0 }, b: { x: 0, y: 1 }, hidden: true }], undefined);
 
-console.log(`drawings ${drawings}, with axes ${withAxes}, readDrawn readings ${readings}, failures ${failures}`);
+console.log(`drawings ${drawings}, with axes ${withAxes}, readDrawn readings ${readings}, batches ${batches} (${batchReadings} lines), failures ${failures}`);
 if (failures) {
   console.log(`${failures} failures`);
   process.exit(1);
