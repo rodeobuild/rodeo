@@ -825,8 +825,10 @@ against 2.2.
   per scope). Snap query (ops 1401 to 1404, snapHeld.ts), 10k objects: 437 us TypeScript, 144 copying (op 1400), 122
   by key; a hold costs 2.1 ms and is made after 96 asks of one grid version, since a drag changes the grid each frame.
   The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first). 3D
-  picks (module 40, ops 4004 to 4008), 1M triangles in 1,000 groups: selection 0.53 TypeScript, 1.09 copying, 0.51 by
-  key; object triangles 0.30 / 0.06 / 0.11 (by key repacks every group's matrix each call: hold the matrices too).
+  picks (module 40, ops 4004 to 4010), 1M triangles in 1,000 groups: selection 0.53 TypeScript, 1.09 copying, 0.51 by
+  key; object triangles 0.20 to 0.23 / 0.05 / 0.04 (2026-12-19: the matrices are held in the module (4009) and 4010 lists
+  the sets holding the object, so a call compares and sends only those; by key was 0.09 before, when it repacked every
+  group's matrix each call).
   Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
   and facesAt still rebuilds number[][] for addMeshes (the flat MeshPart.faces decision).
 - Wins of the same round, for reference: texture colorize (raster op 2004, 1024x768) 207 against 25.6 ms, alpha mask

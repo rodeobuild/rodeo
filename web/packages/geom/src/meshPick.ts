@@ -4,7 +4,7 @@
 // imports. A matrix is THREE's Matrix4.elements (column-major), and the world corners are Vector3.applyMatrix4's
 // arithmetic step for step, so the values are the same to the bit. The routed exports come with the Rust port
 // (geom.wasm module 40, ../rust/src/mesh_pick.rs); the *Ts bodies are the fallback and the same values.
-// The keyed exports (gatherSelectionKeyed, objectCornersKeyed, cornersMatchKeyed, ops 4004 to 4008) keep each group's runs
+// The keyed exports (gatherSelectionKeyed, objectCornersKeyed, cornersMatchKeyed, ops 4004 to 4009) keep each group's runs
 // and positions in the module under a key, so a call sends only the pick (or object and corners) and each set's current
 // matrix; a key the module does not keep is held again on the spot, and a call that cannot reach the module falls back to
 // the copying op and then to TypeScript, with the same answers.
@@ -208,8 +208,13 @@ const DROP_OP = 4005;
 const GATHER_HELD_OP = 4006;
 const OBJECT_HELD_OP = 4007;
 const MATCH_HELD_OP = 4008;
+const MATRIX_HELD_OP = 4009;
+const OBJECT_SETS_OP = 4010;
 
 let nextKey = 1;
+
+/** The world matrix (and identity flag) last sent to the module for each kept key: a call sends only the ones that changed. */
+const sentMatrix = new Map<number, { m: Float64Array; identity: boolean }>();
 
 /** A key for one group the module keeps (its runs and positions): one per merged group, never reused. */
 export function newHeldSetKey(): number {
@@ -224,7 +229,10 @@ const tokens = new Map<number, object>();
  * never dropped twice.
  */
 const registry = new FinalizationRegistry<number>((key) => {
-  if (tokens.delete(key)) wasm.call(DROP_OP, [key]);
+  if (tokens.delete(key)) {
+    sentMatrix.delete(key);
+    wasm.call(DROP_OP, [key]);
+  }
 });
 
 /**
@@ -244,6 +252,7 @@ export function dropHeldSet(key: number): void {
     registry.unregister(token);
     tokens.delete(key);
   }
+  sentMatrix.delete(key);
   wasm.call(DROP_OP, [key]);
 }
 
@@ -262,7 +271,51 @@ export interface KeyedWorldSet extends KeyedRunSet {
 /** Keeps a group's runs and positions in the module under its key. */
 function holdSet(s: KeyedRunSet): void {
   const { runs, xyz } = s.load();
+  sentMatrix.delete(s.key);
   wasm.call(HOLD_OP, [s.key, runs, xyz]);
+}
+
+/** Whether a set's matrix or identity flag differs from the one last sent for its key (or none was sent). */
+function matrixChanged(s: KeyedWorldSet): boolean {
+  const sent = sentMatrix.get(s.key);
+  if (!sent || sent.identity !== s.identity) return true;
+  for (let i = 0; i < 16; i++) if (sent.m[i] !== s.matrix[i]) return true;
+  return false;
+}
+
+/**
+ * Sends the matrices that changed since they were last sent (all of them when all is set) to be kept under their keys
+ * (4009). Answer true when they are kept, false when the module does not keep one of the sets, NO_WASM when it is not in use.
+ */
+function sendMatrices(sets: readonly KeyedWorldSet[], all: boolean): boolean | typeof NO_WASM {
+  const changed = all ? sets : sets.filter(matrixChanged);
+  if (changed.length === 0) return true;
+  const out = wasm.call(MATRIX_HELD_OP, packWorld(changed));
+  if (out === NO_WASM) return NO_WASM;
+  if (out !== 1) return false;
+  for (const s of changed) sentMatrix.set(s.key, { m: Float64Array.from(s.matrix), identity: s.identity });
+  return true;
+}
+
+/**
+ * Asks an object-triangles op over kept sets (4007, given the object in rest): the matrices that changed go to the module
+ * first. A module that does not keep one set, or its matrix, answers -1; then every set is held again with its matrix and
+ * asked once more. NO_WASM when the module is not in use or cannot answer.
+ */
+function askWorld(op: number, sets: readonly KeyedWorldSet[], rest: unknown[]): unknown {
+  const keys = Float64Array.from(sets, (s) => s.key);
+  let all = false;
+  for (;;) {
+    const sent = sendMatrices(sets, all);
+    if (sent === NO_WASM) return NO_WASM;
+    if (sent) {
+      const out = wasm.call(op, [keys, ...rest]);
+      if (out === NO_WASM || typeof out !== "number") return out;
+    }
+    if (all) return NO_WASM;
+    for (const s of sets) holdSet(s);
+    all = true;
+  }
 }
 
 /**
@@ -313,9 +366,19 @@ export function gatherSelectionKeyed(faces: readonly KeyedRunSet[], edges: reado
  * module's answer, else the copying op, else TypeScript. Each set's matrix is the one it has now.
  */
 export function objectCornersKeyed(sets: readonly KeyedWorldSet[], obj: number): Float32Array {
-  const [keys, mats, identity] = packWorld(sets);
-  const out = askKept(OBJECT_HELD_OP, [keys, mats, identity, obj], sets);
-  if (out === NO_WASM) return objectCorners(copyWorld(sets), obj);
+  // the module lists the sets that hold obj (4010), so only those are compared and sent; the rest are never touched
+  const keys = new Float64Array(sets.length);
+  for (let i = 0; i < sets.length; i++) keys[i] = sets[i]!.key;
+  let at = wasm.call(OBJECT_SETS_OP, [keys, obj]);
+  if (typeof at === "number") {
+    for (const s of sets) holdSet(s);
+    at = wasm.call(OBJECT_SETS_OP, [keys, obj]);
+  }
+  if (at === NO_WASM || typeof at === "number") return objectCorners(copyWorld(sets), obj);
+  const holding = (at as number[]).map((i) => sets[i]!);
+  if (holding.length === 0) return new Float32Array(0);
+  const out = askWorld(OBJECT_HELD_OP, holding, [obj]);
+  if (out === NO_WASM) return objectCorners(copyWorld(holding), obj);
   return out as Float32Array;
 }
 

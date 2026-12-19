@@ -4,18 +4,46 @@
 //! the TypeScript's arithmetic in the same order (THREE's Vector3.applyMatrix4 for the corners), so its values are the
 //! same to the bit. A list that is not the shape the TypeScript sends goes back to the TypeScript (to_typescript).
 //!
-//! Held groups (ops 4004 to 4008): a face or edge group's runs and positions are kept in the module between calls under
+//! Held groups (ops 4004 to 4010): a face or edge group's runs and positions are kept in the module between calls under
 //! a key the TypeScript hands out per group (one per merged geometry). hold (4004) keeps them, drop (4005) lets them go,
 //! and gatherHeld (4006), objectCornersHeld (4007) and cornersMatchHeld (4008) answer from the kept copies, taking the
-//! keys, the pick (or the object and corners) and each set's world matrix as the call gives it (never kept). A key the
-//! module does not hold answers the number -1, and the TypeScript holds again and asks once more. Each held group counts
-//! once as held (rodeo_held), like the bounds layers.
+//! keys, the pick (or the object and corners) and, for 4008, each set's world matrix as the call gives it (never kept).
+//! setMatrices (4009) keeps a set's world matrix under its key, so objectCornersHeld (4007) takes only the keys and the
+//! object: the TypeScript sends a matrix again only when it changed. setsWithObject (4010) lists the kept sets that hold an
+//! object, so the TypeScript compares and sends matrices for those only. A key the module does not hold (or a set with no
+//! matrix kept) answers the number -1, and the TypeScript holds again and asks once more. Each held group counts once as
+//! held (rodeo_held), like the bounds layers.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+use std::hash::{BuildHasherDefault, Hasher};
 
 use rodeo_format::wasm::{hold, release, to_typescript};
 use rodeo_format::Value;
+
+/// A hasher for the kept groups' keys: the keys are whole numbers the TypeScript counts up from 1, so one multiply
+/// spreads them (SipHash over 1,000 keys was most of a by-key call's time).
+#[derive(Default)]
+struct KeyHasher(u64);
+
+impl Hasher for KeyHasher {
+    fn finish(&self) -> u64 {
+        self.0
+    }
+
+    fn write(&mut self, bytes: &[u8]) {
+        for &b in bytes {
+            self.0 = (self.0.rotate_left(5) ^ b as u64).wrapping_mul(0x51_7c_c1_b7_27_22_0a_95);
+        }
+    }
+
+    fn write_u64(&mut self, n: u64) {
+        self.0 = (self.0 ^ n).wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    }
+}
+
+/// The kept groups, by key.
+type KeyMap<V> = HashMap<u64, V, BuildHasherDefault<KeyHasher>>;
 
 type Res<T> = Result<T, String>;
 
@@ -242,14 +270,33 @@ fn first_match(w: &World, obj: i32, c: &[f64]) -> Option<(usize, usize, [f32; 9]
     None
 }
 
-/// A group kept between calls: its runs (4 numbers a run) and its positions.
+/// A group kept between calls: its runs (4 numbers a run), its positions, and its world matrix once setMatrices (4009)
+/// has kept one (identity 1 when that matrix is the identity). A hold replaces the group, so its matrix goes with it.
 struct Held {
     runs: Vec<i32>,
     xyz: Vec<f32>,
+    mat: Option<[f64; 16]>,
+    identity: u8,
+}
+
+/// The kept sets under keys with their kept matrices, as a world op takes them (runs, positions, matrices, identity
+/// flags); None when one of them is not kept or has no matrix kept yet.
+type KeptWorld<'a> = (Vec<&'a [i32]>, Vec<&'a [f32]>, Vec<&'a [f64]>, Vec<u8>);
+
+fn held_matrices<'a>(map: &'a KeyMap<Held>, keys: &[u64]) -> Option<KeptWorld<'a>> {
+    let mut out: KeptWorld<'a> = (Vec::with_capacity(keys.len()), Vec::with_capacity(keys.len()), Vec::with_capacity(keys.len()), Vec::with_capacity(keys.len()));
+    for k in keys {
+        let s: &'a Held = map.get(k)?;
+        out.0.push(s.runs.as_slice());
+        out.1.push(s.xyz.as_slice());
+        out.2.push(s.mat.as_ref()?.as_slice());
+        out.3.push(s.identity);
+    }
+    Some(out)
 }
 
 thread_local! {
-    static HELD_SETS: RefCell<HashMap<u64, Held>> = RefCell::new(HashMap::new());
+    static HELD_SETS: RefCell<KeyMap<Held>> = RefCell::new(KeyMap::default());
 }
 
 /// A key: a whole number the TypeScript handed out.
@@ -271,13 +318,13 @@ fn keys_of(v: &Value) -> Res<Vec<u64>> {
 }
 
 /// The kept groups under keys, in key order; None when one of them is not kept.
-fn held_sets<'a>(map: &'a HashMap<u64, Held>, keys: &[u64]) -> Option<Vec<&'a Held>> {
+fn held_sets<'a>(map: &'a KeyMap<Held>, keys: &[u64]) -> Option<Vec<&'a Held>> {
     keys.iter().map(|k| map.get(k)).collect()
 }
 
 /// The kept world sets for a world op by key: the sets under keys, the flat matrices (16 numbers a set) and the identity
 /// flags the call gives. None when one key is not kept; an error when the lists do not line up.
-fn held_world<'a>(map: &'a HashMap<u64, Held>, keys: &[u64], mats: &'a Value, identity: &'a Value) -> Res<Option<World<'a>>> {
+fn held_world<'a>(map: &'a KeyMap<Held>, keys: &[u64], mats: &'a Value, identity: &'a Value) -> Res<Option<World<'a>>> {
     let sets = match held_sets(map, keys) {
         Some(s) => s,
         None => return Ok(None),
@@ -315,7 +362,8 @@ fn hold_set(input: &Value) -> Res<Value> {
         Value::Nums(n) if n.is_empty() => Vec::new(),
         _ => return Err(to_typescript("the positions are a Float32Array")),
     };
-    let fresh = HELD_SETS.with(|h| h.borrow_mut().insert(key, Held { runs, xyz }).is_none());
+    let held = Held { runs, xyz, mat: None, identity: 0 };
+    let fresh = HELD_SETS.with(|h| h.borrow_mut().insert(key, held).is_none());
     if fresh {
         hold(1);
     }
@@ -360,16 +408,73 @@ fn gather_held(input: &Value) -> Res<Value> {
     })
 }
 
-/// objectCorners by key (4007): input [keys, matrices, identity, obj]. As 4002 over the kept sets; -1 when a key is not kept.
+/// objectCorners by key (4007): input [keys, obj]. As 4002 over the kept sets, with the matrices kept by setMatrices
+/// (4009); -1 when a key is not kept or has no matrix kept.
 fn object_corners_held(input: &Value) -> Res<Value> {
     let keys = keys_of(input.at(0))?;
-    let obj = num_of(input.at(3), "the object is a number")? as i32;
+    let obj = num_of(input.at(1), "the object is a number")? as i32;
     HELD_SETS.with(|h| -> Res<Value> {
         let map = h.borrow();
-        match held_world(&map, &keys, input.at(1), input.at(2))? {
+        match held_matrices(&map, &keys) {
             None => Ok(Value::Num(-1.0)),
-            Some(w) => Ok(Value::F32s(object_corners(&w, obj))),
+            Some((runs, xyz, mats, identity)) => {
+                let w = World { runs, xyz, mats, identity: &identity };
+                Ok(Value::F32s(object_corners(&w, obj)))
+            }
         }
+    })
+}
+
+/// setsWithObject (4010): input [keys, obj]. The positions, in key order, of the kept sets that hold a run of obj, so the
+/// TypeScript sends only those sets' keys and matrices to objectCornersHeld; -1 when a key is not kept.
+fn sets_with_object(input: &Value) -> Res<Value> {
+    let keys = keys_of(input.at(0))?;
+    let obj = num_of(input.at(1), "the object is a number")? as i32;
+    HELD_SETS.with(|h| -> Res<Value> {
+        let map = h.borrow();
+        match held_sets(&map, &keys) {
+            None => Ok(Value::Num(-1.0)),
+            Some(sets) => Ok(Value::Nums(
+                sets.iter()
+                    .enumerate()
+                    .filter(|(_, s)| s.runs.chunks_exact(4).any(|r| r[0] == obj))
+                    .map(|(i, _)| i as f64)
+                    .collect(),
+            )),
+        }
+    })
+}
+
+/// setMatrices (4009): input [keys, matrices (16 numbers a key), identity flags]. Keeps each set's world matrix under its
+/// key, for objectCornersHeld (4007). Answer 1; -1 (nothing kept) when a key is not kept.
+fn set_matrices(input: &Value) -> Res<Value> {
+    let keys = keys_of(input.at(0))?;
+    let flat: &[f64] = match input.at(1) {
+        Value::F64s(a) => a.as_slice(),
+        Value::Nums(n) if n.is_empty() => &[],
+        _ => return Err(to_typescript("the matrices are a Float64Array")),
+    };
+    if flat.len() != 16 * keys.len() {
+        return Err(to_typescript("the matrices are 16 numbers a set"));
+    }
+    let ident = bytes_of(input.at(2), "the identity flags are bytes")?;
+    if ident.len() != keys.len() {
+        return Err(to_typescript("the sets do not line up"));
+    }
+    HELD_SETS.with(|h| -> Res<Value> {
+        let mut map = h.borrow_mut();
+        if keys.iter().any(|k| !map.contains_key(k)) {
+            return Ok(Value::Num(-1.0));
+        }
+        for (i, k) in keys.iter().enumerate() {
+            if let Some(s) = map.get_mut(k) {
+                let mut m = [0f64; 16];
+                m.copy_from_slice(&flat[16 * i..16 * i + 16]);
+                s.mat = Some(m);
+                s.identity = ident[i];
+            }
+        }
+        Ok(Value::Num(1.0))
     })
 }
 
@@ -450,6 +555,8 @@ pub fn call(own: u32, input: Value) -> Res<Value> {
         6 => gather_held(&input),
         7 => object_corners_held(&input),
         8 => corners_match_held(&input),
+        9 => set_matrices(&input),
+        10 => sets_with_object(&input),
         _ => Err(format!("no operation {own} in module 40")),
     }
 }
