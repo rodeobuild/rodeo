@@ -2,27 +2,21 @@
 // passes through, and its end. Its layers are bands between two radii, stood from the same build-ups as
 // a straight wall, and its openings are cut through every layer. The first layer is on the left of the
 // way the wall runs (outside, when it is drawn clockwise round a building); FlipSides puts it on the right.
+// The solids and the plan are built by @rodeo.build/building/curvedWallShapes (building.wasm's op 2801 when in use).
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
 import { paler } from "@rodeo.build/vwx/wallLayers";
 import { registerBuilding } from "../engine.ts";
-import { bool, choice, hidden, info, length, text, type BuildContext, type BuildingKind, type Values } from "../kind.ts";
-import { dist, planLine, planPoly, planText, prism, pt, volume, type Built, type Face, type PlanItem, type SolidPart } from "../kit.ts";
+import { bool, choice, hidden, info, length, text, type BuildingKind, type Values } from "../kind.ts";
+import { dist, pt, volume, type Built, type SolidPart } from "../kit.ts";
 import { layersThickness, parseLayers, type Layer } from "../layers.ts";
 import { materialOf } from "../materials.ts";
 import { WALL_BUILD_UPS } from "../wallBuildUps.ts";
+import { curvedMarks, curvedWallGeometry, type CurvedInterval, type CurvedOpening } from "@rodeo.build/building/curvedWallShapes";
 
 const CUSTOM = "Custom";
 const TAU = 2 * Math.PI;
 const mod = (x: number): number => ((x % TAU) + TAU) % TAU;
-
-/** An opening: its middle along the centre line, its width and height, its sill above the wall's foot (mm). */
-interface Opening {
-  readonly at: number;
-  readonly width: number;
-  readonly height: number;
-  readonly sill: number;
-}
 
 /** The centre line's arc: its centre and radius, the angle it starts at, and the angle it sweeps (negative: clockwise seen from above). */
 interface Arc {
@@ -32,13 +26,6 @@ interface Arc {
   readonly sweep: number;
 }
 
-/** A piece of the centre line between two marks, from `sa` to `sb` along it (mm), and the opening it is in, if any. */
-interface Interval {
-  readonly sa: number;
-  readonly sb: number;
-  readonly cut: Opening | null;
-}
-
 /** A wall's settings worked out for drawing. */
 interface Ready {
   readonly arc: Arc;
@@ -46,12 +33,12 @@ interface Ready {
   readonly len: number;
   readonly layers: readonly Layer[];
   readonly thickness: number;
-  readonly openings: readonly Opening[];
+  readonly openings: readonly CurvedOpening[];
   readonly height: number;
   readonly bottom: number;
   /** +1 when the first layer is on the outside of the arc, -1 when it is on the inside */
   readonly side: number;
-  readonly intervals: readonly Interval[];
+  readonly intervals: readonly CurvedInterval[];
 }
 
 /** The three points that make the arc: the first, the middle and the last of the Path (the middle of a longer one is its middle point). */
@@ -86,8 +73,8 @@ function arcThrough(p0: Pt, p1: Pt, p2: Pt): Arc | string {
 }
 
 /** Openings as "at | width | height | sill" rows, or the reason they can't be read. */
-function openingsOf(source: string): Opening[] | string {
-  const out: Opening[] = [];
+function openingsOf(source: string): CurvedOpening[] | string {
+  const out: CurvedOpening[] = [];
   const bad = "An opening is a row of at | width | height | sill, in millimetres, such as \"1500 | 900 | 2100 | 0\".";
   for (const row of source.split(/[;\n]/)) {
     const cells = row.split("|").map((c) => c.trim());
@@ -126,105 +113,10 @@ function readyOf(v: Values): Ready | string {
     if (i && o.at - o.width / 2 < sorted[i - 1].at + sorted[i - 1].width / 2 - 1e-6) return "Two openings overlap.";
   }
   // marks along the centre line: evenly spaced pieces no longer than Smooth (8 to 128 of them), and the sides of every opening
-  const smooth = Math.max(1, v.num("Smooth"));
-  const n = Math.min(128, Math.max(8, Math.ceil(len / smooth)));
-  const raw = [0, len];
-  for (let i = 1; i < n; i++) raw.push((len * i) / n);
-  for (const o of ops) raw.push(o.at - o.width / 2, o.at + o.width / 2);
-  const clampd = raw.map((s) => Math.min(len, Math.max(0, s))).sort((a, b) => a - b);
-  const marks: number[] = [];
-  for (const s of clampd) if (!marks.length || s - marks[marks.length - 1] > 0.01) marks.push(s);
-  if (marks[marks.length - 1] < len) marks.push(len);
-  const intervals: Interval[] = [];
-  for (let i = 0; i + 1 < marks.length; i++) {
-    const [sa, sb] = [marks[i], marks[i + 1]];
-    const mid = (sa + sb) / 2;
-    const cut = ops.find((o) => mid > o.at - o.width / 2 && mid < o.at + o.width / 2) ?? null;
-    intervals.push({ sa, sb, cut });
-  }
+  const intervals = curvedMarks(len, Math.max(1, v.num("Smooth")), ops);
   const thickness = layersThickness(layers);
   const side = v.bool("FlipSides") ? Math.sign(arc.sweep) : -Math.sign(arc.sweep);
   return { arc, len, layers, thickness, openings: ops, height, bottom: v.num("Bottom"), side, intervals };
-}
-
-/** The radius `u` mm across the wall from the first layer's face (u = 0); the centre line is at half the thickness. */
-const radiusAt = (w: Ready, u: number): number => w.arc.r + w.side * (w.thickness / 2 - u);
-
-/** The point at radius `r` on the arc `s` mm along the centre line from the start. */
-function pointAt(w: Ready, r: number, s: number): Pt {
-  const a = w.arc.a0 + (w.arc.sweep * s) / w.len;
-  return pt(w.arc.c.x + r * Math.cos(a), w.arc.c.y + r * Math.sin(a));
-}
-
-/** Each layer's band between its two radii, from the outside (ro) to the inside (ri). */
-function bandOf(w: Ready, layerIndex: number): { ro: number; ri: number } {
-  let u = 0;
-  for (let i = 0; i < layerIndex; i++) u += w.layers[i].thickness;
-  const a = radiusAt(w, u);
-  const b = radiusAt(w, u + w.layers[layerIndex].thickness);
-  return { ro: Math.max(a, b), ri: Math.min(a, b) };
-}
-
-/** The solids: one part per layer, its pieces between the openings and above and below them. */
-function solidsOf(w: Ready): SolidPart[] {
-  return w.layers.map((layer, li) => {
-    const zb = w.bottom + layer.bottomOffset;
-    const zt = w.bottom + w.height - layer.topOffset;
-    const { ro, ri } = bandOf(w, li);
-    const faces: Face[] = [];
-    for (const iv of w.intervals) {
-      const ring = [pointAt(w, ro, iv.sa), pointAt(w, ro, iv.sb), pointAt(w, ri, iv.sb), pointAt(w, ri, iv.sa)];
-      if (!iv.cut) {
-        faces.push(...prism(ring, zb, zt));
-        continue;
-      }
-      // the layer is left out from the sill to the head of the opening: what is below and above it stays
-      const sill = w.bottom + iv.cut.sill;
-      const head = sill + iv.cut.height;
-      const lowTop = Math.min(zt, sill);
-      if (lowTop > zb) faces.push(...prism(ring, zb, lowTop));
-      const highBottom = Math.max(zb, head);
-      if (zt > highBottom) faces.push(...prism(ring, highBottom, zt));
-    }
-    return { role: layer.name, material: layer.material, faces };
-  });
-}
-
-/** The plan: each layer's band with an outline and a paler fill, broken at doorways; windows drawn whole, with their sides and glass. */
-function planOf(w: Ready, mark: string, ctx: BuildContext): PlanItem[] {
-  const plan: PlanItem[] = [];
-  w.layers.forEach((layer, li) => {
-    const { ro, ri } = bandOf(w, li);
-    const ink = { weight: 0.25, fill: paler(materialOf(layer.material).color) };
-    const runs: number[][] = [];
-    let run: number[] | null = null;
-    for (const iv of w.intervals) {
-      if (iv.cut && iv.cut.sill === 0) {
-        if (run) runs.push(run);
-        run = null;
-        continue;
-      }
-      if (!run) run = [iv.sa];
-      run.push(iv.sb);
-    }
-    if (run) runs.push(run);
-    for (const marks of runs) {
-      const ring = [...marks.map((s) => pointAt(w, ro, s)), ...[...marks].reverse().map((s) => pointAt(w, ri, s))];
-      plan.push(planPoly(ring, true, ink));
-    }
-  });
-  const wallOuter = Math.max(radiusAt(w, 0), radiusAt(w, w.thickness));
-  const wallInner = Math.min(radiusAt(w, 0), radiusAt(w, w.thickness));
-  for (const o of w.openings) {
-    if (o.sill === 0) continue;
-    const [s1, s2] = [o.at - o.width / 2, o.at + o.width / 2];
-    plan.push(planLine(pointAt(w, wallInner, s1), pointAt(w, wallOuter, s1), { weight: 0.13 }));
-    plan.push(planLine(pointAt(w, wallInner, s2), pointAt(w, wallOuter, s2), { weight: 0.13 }));
-    const glass = [...new Set(w.intervals.flatMap((iv) => [iv.sa, iv.sb]))].filter((s) => s >= s1 - 1e-6 && s <= s2 + 1e-6).sort((a, b) => a - b);
-    plan.push(planPoly(glass.map((s) => pointAt(w, w.arc.r, s)), false, { weight: 0.13 }));
-  }
-  if (mark) plan.push(planText(pointAt(w, wallOuter + 5 * ctx.scale, w.len / 2), mark, 2.5 * ctx.scale));
-  return plan;
 }
 
 export const curvedWall: BuildingKind = {
@@ -270,12 +162,27 @@ export const curvedWall: BuildingKind = {
   build(v, ctx): Built {
     const ready = readyOf(v);
     if (typeof ready === "string") throw new Error(ready);
-    const solids = solidsOf(ready);
-    const plan = planOf(ready, v.text("Mark").trim(), ctx);
+    const g = curvedWallGeometry({
+      c: ready.arc.c,
+      r: ready.arc.r,
+      a0: ready.arc.a0,
+      sweep: ready.arc.sweep,
+      len: ready.len,
+      thickness: ready.thickness,
+      height: ready.height,
+      bottom: ready.bottom,
+      side: ready.side,
+      layers: ready.layers.map((l) => ({ name: l.name, material: l.material, fill: paler(materialOf(l.material).color), thickness: l.thickness, topOffset: l.topOffset, bottomOffset: l.bottomOffset })),
+      openings: ready.openings,
+      intervals: ready.intervals,
+      scale: ctx.scale,
+      mark: v.text("Mark").trim(),
+    });
+    const solids: SolidPart[] = ready.layers.map((layer, li) => ({ role: layer.name, material: layer.material, faces: g.solids[li] }));
     const openingArea = ready.openings.reduce((sum, o) => sum + o.width * Math.max(0, Math.min(o.sill + o.height, ready.height) - o.sill), 0);
     const total = solids.reduce((sum, p) => sum + volume(p.faces), 0);
     return {
-      plan,
+      plan: g.plan,
       solids,
       data: {
         Length: ctx.len(ready.len),
