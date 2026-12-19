@@ -580,10 +580,12 @@ when its fix lands.
   editor's per-label formatting in the module that already holds the drawing. Batched (ops 1440 and 1441, formatLengths
   and formatLengthValues): the rulers' labels and the data bar's fields go in one call each, 60 ticks 0.011 ms against
   0.059 per tick (feet and inches). Dimensions still format one at a time (made or changed, not per redraw).
-- trim hover (geom op 9001, trimPlan): one call per pointer move, 4.31 ms against 5.74 ms TypeScript on a 10,000-object
-  layer. The lever is the TypeScript side each move: pathOf per boundary, pathArg (a Float64Array per boundary) and the
-  flat copy of every boundary, all rebuilt on every pointer move. Both bodies already test bounding boxes first (no
-  prefilter added here). Not yet done: cache the flat boundary list while the layer is unchanged.
+- trim hover (geom ops 9002 to 9004, HeldTrimBoundaries in trimPlan.ts): the layer's boundary list is held in the
+  module, keyed, and a move sends the hovered path, the click and the skipped object's position. 10,000-object layer,
+  per move (2026-12-19, one run each): TypeScript 3.26 ms, copying (op 9001) 2.47 ms, held 0.18 ms; before this, copying
+  was 4.31 ms against TypeScript 5.74 ms (the whole list rebuilt each move). The held list is dropped when the layer's
+  signature changes (scene revision, hidden objects, class visibility). Still open: the module's bounding-box test per
+  boundary per move; holding the boxes with the paths would cut the held move further.
 - grasshopper sameChunk (op 1): 2,000 chunks of 10 items 0.24 against 12.6 ms (53×). Each comparison crosses with two
   chunk trees; compare whole archives in one call instead.
 - vwplugin controlPointsOf (op 1) 0.33 against 2.8 µs, objectShape (op 2) 2.9 against 47 µs: crossing of small inputs
