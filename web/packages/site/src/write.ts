@@ -4,7 +4,7 @@
 // adds it all to a layer in two changes (the shapes, then the meshes).
 
 import type { Attributes, EditSession, NewShape, Pt } from "@rodeo.build/vwx";
-import { arcPoints, type Fill, type Item, type Pen } from "@rodeo.build/site/draw";
+import { arcPoints, type Fill, type Item, type Pen } from "./draw.ts";
 
 /** One object to add: its shape in world mm, and how it is drawn (colours still as hex). */
 export interface Planned {

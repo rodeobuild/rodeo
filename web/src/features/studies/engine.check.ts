@@ -11,11 +11,11 @@ import { openVwx } from "@rodeo.build/vwx";
 import { bounds, circle, fill, line, pen, polygon, pt, sound, text, type Item } from "@rodeo.build/site/draw";
 import { studyTool } from "./agentTool.ts";
 import { drawStudy, editStudy, fieldSpecs, placeStudy, renderStudy, studiesIn, studyKinds, studyOf, valuesProblem } from "./engine.ts";
-import { allFields, parseDate, parseTime, valuesOf } from "./kind.ts";
+import { allFields, parseDate, parseTime, valuesOf } from "@rodeo.build/site/kind";
 import "./kinds/index.ts";
 import { handDrawn } from "@rodeo.build/site/sketch";
 import { LOOKS, PALETTES } from "@rodeo.build/site/style";
-import { shapesOf, writeItems } from "./write.ts";
+import { shapesOf, writeItems } from "@rodeo.build/site/write";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

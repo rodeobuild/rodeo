@@ -8,7 +8,7 @@
 import { bounds, sound, type Item } from "@rodeo.build/site/draw";
 import { renderStudy } from "../engine.ts";
 import { PALETTES, LOOKS } from "@rodeo.build/site/style";
-import { layersText, PRESETS, type GroundLayer } from "../ground.ts";
+import { layersText, PRESETS, type GroundLayer } from "@rodeo.build/site/ground";
 import { layerOutline } from "./soilProfile.ts";
 import { boundaryPoints, bearingName, groundSection, type Geo } from "./groundSection.ts";
 

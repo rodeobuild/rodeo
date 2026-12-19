@@ -13,8 +13,8 @@ import type { Part } from "../../app/tools/detailing.ts";
 import type { NewShape, Pt, RecordValue } from "@rodeo.build/vwx";
 import { bounds } from "@rodeo.build/site/draw";
 import { drawStudy, editStudy, placeStudy, renderStudy, studiesIn, studyKinds, studyOf } from "./engine.ts";
-import { allFields, isoDate, valuesOf, type FieldDef, type StudyKind } from "./kind.ts";
-import { shapesOf } from "./write.ts";
+import { allFields, isoDate, valuesOf, type FieldDef, type StudyKind } from "@rodeo.build/site/kind";
+import { shapesOf } from "@rodeo.build/site/write";
 
 const PLACE_KEY = "openvwx.studies.place";
 /** where the Sun Study bar keeps its place: a new study starts there until a study has set one */

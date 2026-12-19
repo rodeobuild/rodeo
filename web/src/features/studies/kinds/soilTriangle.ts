@@ -6,8 +6,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { bounds, circle, fill, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Box, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import type { BuildContext, StudyKind, Values } from "../kind.ts";
-import { finish, legend, type LegendRow } from "../kit.ts";
+import type { BuildContext, StudyKind, Values } from "@rodeo.build/site/kind";
+import { finish, legend, type LegendRow } from "@rodeo.build/site/kit";
 import { ground, mix, tone, type Style } from "@rodeo.build/site/style";
 
 const SQRT3_2 = Math.sqrt(3) / 2;

@@ -7,8 +7,8 @@ import type { Pt } from "@rodeo.build/vwx";
 import { seasons, solarSky, solarSkyMany, sunDay, sunPosition, sunSky, utc } from "@rodeo.build/astro/astro";
 import { circle, compass, fill, line, pen, polygon, polyline, pt, text, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "../kind.ts";
-import { clock, dateLabel, dateShort, deg, finish, heavier, instant, legend, placeLabel, span, sunDisc, zoneLabel, type LegendRow } from "../kit.ts";
+import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { clock, dateLabel, dateShort, deg, finish, heavier, instant, legend, placeLabel, span, sunDisc, zoneLabel, type LegendRow } from "@rodeo.build/site/kit";
 import { ramp } from "@rodeo.build/site/style";
 
 type Projection = "stereographic" | "equidistant" | "orthographic";

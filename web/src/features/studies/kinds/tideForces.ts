@@ -7,8 +7,8 @@ import type { Pt } from "@rodeo.build/vwx";
 import { apsides, moonPhase, phaseEvents } from "@rodeo.build/astro/astro";
 import { arc, arcPoints, bounds, circle, fill, pen, polar, polygon, pt, text, textWidth, type Box, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { lunarMonthSweep, type BuildContext, type StudyKind, type Values } from "../kind.ts";
-import { arrow, clock, dateLabel, deg, finish, instant, localParts, sunDisc } from "../kit.ts";
+import { lunarMonthSweep, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { arrow, clock, dateLabel, deg, finish, instant, localParts, sunDisc } from "@rodeo.build/site/kit";
 import { mix, type Style } from "@rodeo.build/site/style";
 import { tidalPull } from "@rodeo.build/astro/tide";
 

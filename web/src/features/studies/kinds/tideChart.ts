@@ -8,8 +8,8 @@ import type { Pt } from "@rodeo.build/vwx";
 import { apsides, moonPhase, phaseEvents } from "@rodeo.build/astro/astro";
 import { circle, fill, line, polygon, polyline, pt, text, textWidth, type Item, type Pen } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type FieldDef, type StudyKind, type Values } from "../kind.ts";
-import { axes, clock, dateLabel, dateShort, finish, heavier, instant, localParts, moonDisc, placeLabel, plot, zoneLabel, type Plot, type Tick } from "../kit.ts";
+import { placeFields, placeOf, type BuildContext, type FieldDef, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { axes, clock, dateLabel, dateShort, finish, heavier, instant, localParts, moonDisc, placeLabel, plot, zoneLabel, type Plot, type Tick } from "@rodeo.build/site/kit";
 import { defaultMeanLevel, tideHeightMany, tideLevels, tideTurns, type TideModel, type TideTurn } from "@rodeo.build/astro/tide";
 
 const DAY_MS = 86_400_000;

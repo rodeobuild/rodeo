@@ -8,7 +8,7 @@
 import { renderStudy, studyKinds } from "../engine.ts";
 import { bounds, sound, type Box, type Item } from "@rodeo.build/site/draw";
 import { PALETTES, type Look } from "@rodeo.build/site/style";
-import { valuesOf } from "../kind.ts";
+import { valuesOf } from "@rodeo.build/site/kind";
 import { tideLevelsKind, crossing, designLevel, levelsOf, levelsOnPaper, shoreOf } from "./tideLevels.ts";
 
 let failures = 0;

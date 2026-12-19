@@ -5,8 +5,8 @@
 
 import { circle, fill, line, pen, polygon, polyline, pt, rect, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import type { BuildContext, Choice, StudyKind, Values } from "../kind.ts";
-import { axes, finish, legend, MONTHS, MONTHS_SHORT, plot, type LegendRow, type Tick } from "../kit.ts";
+import type { BuildContext, Choice, StudyKind, Values } from "@rodeo.build/site/kind";
+import { axes, finish, legend, MONTHS, MONTHS_SHORT, plot, type LegendRow, type Tick } from "@rodeo.build/site/kit";
 import { mix } from "@rodeo.build/site/style";
 
 /** Twelve monthly figures for one place. Sunshine is null where a place has none. */

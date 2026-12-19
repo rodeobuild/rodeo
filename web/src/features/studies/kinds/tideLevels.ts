@@ -7,9 +7,9 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { ellipse, fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Item, type Pen } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { type BuildContext, type FieldDef, type StudyKind, type Values } from "../kind.ts";
-import { bracket, finish } from "../kit.ts";
-import { material, materialColors, patternMarks } from "../ground.ts";
+import { type BuildContext, type FieldDef, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { bracket, finish } from "@rodeo.build/site/kit";
+import { material, materialColors, patternMarks } from "@rodeo.build/site/ground";
 import { defaultMeanLevel, tideLevels, type TideLevels, type TideModel } from "@rodeo.build/astro/tide";
 
 export type ShoreKind = "beach" | "wall" | "estuary";

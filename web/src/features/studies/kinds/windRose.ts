@@ -7,8 +7,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { arcPoints, circle, compass, fill, polygon, pt, strokes, text, textWidth, type Align, type Item, type VAlign } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import type { BuildContext, Choice, StudyKind, Values } from "../kind.ts";
-import { arrow, finish, heavier, inked, legend, sector, type LegendRow } from "../kit.ts";
+import type { BuildContext, Choice, StudyKind, Values } from "@rodeo.build/site/kind";
+import { arrow, finish, heavier, inked, legend, sector, type LegendRow } from "@rodeo.build/site/kit";
 import { ground, mix } from "@rodeo.build/site/style";
 
 export interface WindExample {

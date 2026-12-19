@@ -6,9 +6,9 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { fill, line, pen, polygon, polyline, pt, rect, strokes, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import type { BuildContext, StudyKind, Values } from "../kind.ts";
-import { finish } from "../kit.ts";
-import { depths, layersOr, layersText, materialColors, patternMarks, material, PRESETS, type GroundLayer, type Material } from "../ground.ts";
+import type { BuildContext, StudyKind, Values } from "@rodeo.build/site/kind";
+import { finish } from "@rodeo.build/site/kit";
+import { depths, layersOr, layersText, materialColors, patternMarks, material, PRESETS, type GroundLayer, type Material } from "@rodeo.build/site/ground";
 import { mix, tone, type Style } from "@rodeo.build/site/style";
 
 type Seg = readonly [Pt, Pt];

@@ -4,8 +4,8 @@
 // one layer are a single "strokes" item, so a patterned section stays a few objects in the drawing.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { fill, pen, polygon, strokes, type Item } from "@rodeo.build/site/draw";
-import { mix, tone, type Style } from "@rodeo.build/site/style";
+import { fill, pen, polygon, strokes, type Item } from "./draw.ts";
+import { mix, tone, type Style } from "./style.ts";
 
 export interface GroundLayer {
   readonly name: string;

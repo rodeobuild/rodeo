@@ -9,8 +9,8 @@ import type { Pt } from "@rodeo.build/vwx";
 import { dayOfYear, daysInMonth, seasons, sunDay, type SunDay } from "@rodeo.build/astro/astro";
 import { circle, fill, line, pen, polar, polygon, polyline, pt, rect, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type PlaceValues, type StudyKind, type Values } from "../kind.ts";
-import { axes, clock, dateLabel, finish, heavier, legend, localParts, MONTHS_SHORT, placeLabel, plot, span, zoneLabel, type LegendRow, type Tick } from "../kit.ts";
+import { placeFields, placeOf, type BuildContext, type PlaceValues, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { axes, clock, dateLabel, finish, heavier, legend, localParts, MONTHS_SHORT, placeLabel, plot, span, zoneLabel, type LegendRow, type Tick } from "@rodeo.build/site/kit";
 import { ground, mix } from "@rodeo.build/site/style";
 
 /** The sun's centre at its rising and setting: a little under the horizon, for the refraction and its own size. */

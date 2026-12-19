@@ -10,8 +10,8 @@ import { sunSkyMany } from "@rodeo.build/astro/astro";
 import { shadowOf, shadowStudy, sunVector, timesBetween } from "@rodeo.build/astro/shadow";
 import { bounds, circle, fill, line, pen, polygon, polyline, pt, text, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
-import { clock, dateLabel, deg, finish, instant, legend, northMark, placeLabel, zoneLabel, type LegendRow } from "../kit.ts";
+import { parseTime, placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { clock, dateLabel, deg, finish, instant, legend, northMark, placeLabel, zoneLabel, type LegendRow } from "@rodeo.build/site/kit";
 import { gridOver, traceRegions, withoutHoles, type Grid } from "@rodeo.build/astro/grid";
 
 /** How many times an hour the sun is sampled when hours of sun are counted. */

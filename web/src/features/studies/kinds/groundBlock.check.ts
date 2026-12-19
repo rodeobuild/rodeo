@@ -8,7 +8,7 @@ import { renderStudy } from "../engine.ts";
 import { bounds, sound, type Item } from "@rodeo.build/site/draw";
 import { PALETTES } from "@rodeo.build/site/style";
 import { LOOKS } from "@rodeo.build/site/style";
-import { layersText, PRESETS, type GroundLayer } from "../ground.ts";
+import { layersText, PRESETS, type GroundLayer } from "@rodeo.build/site/ground";
 import { COS30, drawnThicknesses, gapOf, groundBlock, isoOf, slabsOf } from "./groundBlock.ts";
 
 let failures = 0;

@@ -9,8 +9,8 @@ import type { Pt } from "@rodeo.build/vwx";
 import { moonPassage, moonPhase, moonSky, phaseEvents, seasons, sunPassage, sunSky, utc, type MoonPhase, type SkyPlace } from "@rodeo.build/astro/astro";
 import { circle, compass, fill, line, pen, polyline, pt, rect, strokes, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
-import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "../kind.ts";
-import { clock, dateLabel, dateShort, deg, finish, instant, legend, localParts, moonDisc, placeLabel, zoneLabel, type LegendRow } from "../kit.ts";
+import { placeFields, placeOf, type BuildContext, type StudyKind, type Values } from "@rodeo.build/site/kind";
+import { clock, dateLabel, dateShort, deg, finish, instant, legend, localParts, moonDisc, placeLabel, zoneLabel, type LegendRow } from "@rodeo.build/site/kit";
 import { ground, ramp } from "@rodeo.build/site/style";
 
 const HOUR_MS = 3_600_000;
