@@ -6,7 +6,7 @@
 // face on the origin. Sizes are mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "./machineShapes.ts";
+import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 
 /** A fastener drawing with its hidden (dashed) lines. */
 export type FastenerDrawing = HoleDrawing & { readonly hidden: Pt[][] };

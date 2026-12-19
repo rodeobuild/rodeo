@@ -8,7 +8,7 @@
 // Pure geometry in mm: the shaft's left end on the origin, its axis along +x.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { slotOutline, type HoleDrawing } from "./machineShapes.ts";
+import { slotOutline, type HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { clipX, roundVertex } from "./wormShapes.ts";
 
 export const MAX_SEGMENTS = 50;

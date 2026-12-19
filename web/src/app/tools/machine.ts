@@ -66,7 +66,7 @@ import {
   type PatternHole,
   type PatternKind,
   type ThreadStyle,
-} from "../machineShapes.ts";
+} from "@rodeo.build/machine/machineShapes";
 import {
   gearProblem,
   gearSizes,

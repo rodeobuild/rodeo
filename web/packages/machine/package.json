@@ -1,0 +1,47 @@
+{
+  "name": "@rodeo.build/machine",
+  "version": "0.1.0",
+  "description": "The editor's machine-design shapes: gears, bearings, bevels, worms, shafts, keys, pins, rivets, nuts, bolts, fasteners, screws, rings, wings, springs and torsion springs, as plain geometry, with no DOM and no Node APIs, the same in a browser, a worker, Node, Deno or Bun.",
+  "license": "MIT OR Apache-2.0",
+  "type": "module",
+  "sideEffects": false,
+  "exports": {
+    ".": {
+      "types": "./dist/index.d.ts",
+      "default": "./dist/index.js"
+    },
+    "./*": {
+      "types": "./dist/*.d.ts",
+      "default": "./dist/*.js"
+    }
+  },
+  "files": [
+    "dist/",
+    "README.md",
+    "LICENSE",
+    "LICENSE-*",
+    "NOTICES.md"
+  ],
+  "dependencies": {
+    "@rodeo.build/geom": "0.1.0",
+    "@rodeo.build/vwx": "0.2.1"
+  },
+  "homepage": "https://rodeo.build",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/rodeobuild/rodeo.git",
+    "directory": "web/packages/machine"
+  },
+  "bugs": "https://github.com/rodeobuild/rodeo/issues",
+  "keywords": [
+    "machine",
+    "gear",
+    "bearing",
+    "bolt",
+    "nut",
+    "rivet",
+    "shaft",
+    "screw",
+    "spring"
+  ]
+}

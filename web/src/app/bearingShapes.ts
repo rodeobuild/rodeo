@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { empty } from "./gearShapes.ts";
-import type { HoleDrawing } from "./machineShapes.ts";
+import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 
 export type BearingView = "front" | "side";
 export type BallType = "single-radial" | "single-angular" | "double-radial" | "double-angular";

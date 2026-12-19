@@ -6,7 +6,7 @@
 // converted as they're read.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "./machineShapes.ts";
+import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 
 type Drawing = { outlines: Pt[][]; lines: Pt[][]; circles: { center: Pt; radius: number }[]; arcs: HoleDrawing["arcs"] };
 

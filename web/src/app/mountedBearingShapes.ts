@@ -6,7 +6,7 @@
 // lines are returned apart so the caller can dash them. Pure geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "./machineShapes.ts";
+import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 
 /** points round a full circle drawn as a polygon */
 const ROUND = 64;

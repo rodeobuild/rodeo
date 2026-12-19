@@ -4,7 +4,7 @@
 // its centre. Pure geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "./machineShapes.ts";
+import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { empty } from "./gearShapes.ts";
 
 export type KeyView = "front" | "top" | "side";

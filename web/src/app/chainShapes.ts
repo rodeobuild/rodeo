@@ -5,7 +5,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { empty, wheelFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
-import type { HoleDrawing } from "./machineShapes.ts";
+import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 
 export interface ChainSize {
   readonly id: string;

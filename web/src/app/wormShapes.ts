@@ -7,7 +7,7 @@
 // or two starts, 0.3183 for three or four). Pure geometry in mm, centred on the origin.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { keyway, type HoleDrawing } from "./machineShapes.ts";
+import { keyway, type HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { empty, MAX_GEAR_TEETH, MIN_GEAR_TEETH, spurGearFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
 import { MAX_SPOKES, spokeOpenings } from "./pulleyShapes.ts";
 
