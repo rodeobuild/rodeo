@@ -2,6 +2,9 @@
 // 3D Properties…: the surface area, and where the faces close round a volume, the volume, centre of mass and
 // second moments. Faces are taken as the 3D view draws them, curved ones as their facets. Pure.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /**
  * The volume's second moments about axes through its centre of mass, parallel to x, y and z (mm⁵): the
  * moments of inertia ∫(y²+z²)dV and so on, and the products ∫(x−x̄)(y−ȳ)dV and so on. Times a density
@@ -27,6 +30,13 @@ export const WATER: Readonly<Record<MassSystem, number>> = { english: 62.428 / 1
  * weight (lbf or N) and mass moments of inertia about axes through its centre of mass (lb·in² or kg·m²).
  */
 export function massProperties(volume: number, inertia: Inertia, system: MassSystem, by: "density" | "gravity", value: number): { density: number; mass: number; weight: number; xx: number; yy: number; zz: number } {
+  const out = wasm.call(752, [volume, Float64Array.from([inertia.xx, inertia.yy, inertia.zz, inertia.xy, inertia.yz, inertia.zx]), system === "english" ? 0 : 1, by === "gravity" ? 1 : 0, value]);
+  if (out === NO_WASM) return massPropertiesTs(volume, inertia, system, by, value);
+  return out as { density: number; mass: number; weight: number; xx: number; yy: number; zz: number };
+}
+
+/** massProperties' TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function massPropertiesTs(volume: number, inertia: Inertia, system: MassSystem, by: "density" | "gravity", value: number): { density: number; mass: number; weight: number; xx: number; yy: number; zz: number } {
   const density = by === "gravity" ? value * WATER[system] : value;
   const [l3, l5] = system === "english" ? [25.4 ** 3, 25.4 ** 5] : [1e9, 1e15];
   const mass = (density * volume) / l3;
@@ -135,6 +145,13 @@ function orient(tris: readonly number[], count: number): { run: Int32Array; turn
  * counted as solid too.
  */
 export function solidOf(meshes: readonly { readonly triangles: Float32Array }[]): Solid | null {
+  const out = wasm.call(751, [meshes.map((m) => m.triangles)]);
+  if (out === NO_WASM) return solidOfTs(meshes);
+  return out as Solid | null;
+}
+
+/** solidOf's TypeScript body: the fallback where the module is not in use, and what its check compares with. */
+export function solidOfTs(meshes: readonly { readonly triangles: Float32Array }[]): Solid | null {
   if (!meshes.some((m) => m.triangles.length >= 9)) return null;
   const first = meshes.find((m) => m.triangles.length >= 9)!.triangles;
   const { pts, tris } = weld(meshes);

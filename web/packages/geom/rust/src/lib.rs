@@ -12,6 +12,7 @@ pub mod cutting;
 pub mod extract;
 pub mod geom;
 pub mod loft;
+pub mod mesh_solid;
 pub mod pack;
 pub mod power;
 pub mod section;
