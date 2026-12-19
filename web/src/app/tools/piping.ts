@@ -10,7 +10,7 @@ import { attempt, setSelection } from "../commands.ts";
 import { CONDUIT_TYPES } from "../conduitSizing.ts";
 import { bendRadii, pipingFigures, runPoints, tagPlace, type PipingFigures, type PipingRun } from "../pipingShapes.ts";
 import { store } from "../state.ts";
-import { truePath } from "../stationShapes.ts";
+import { truePath } from "@rodeo.build/site/stationShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { formatLength } from "@rodeo.build/vwx/units";

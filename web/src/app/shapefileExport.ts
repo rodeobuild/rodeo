@@ -18,7 +18,7 @@ import { withWasm } from "./formatWasm.ts";
 import { warmFormat } from "./formatWarm.ts";
 import { downloadBlob } from "./fileio.ts";
 import { documentGeoref } from "./georef.ts";
-import { eastNorth, systemName, utmZone, type Georef } from "./geoShapes.ts";
+import { eastNorth, systemName, utmZone, type Georef } from "@rodeo.build/site/geoShapes";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";

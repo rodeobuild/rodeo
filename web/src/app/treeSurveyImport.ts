@@ -7,7 +7,7 @@ import type { EditSession, Pt, RecordFieldSpec } from "@rodeo.build/vwx";
 import { attempt, setSelection, zoomToSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { appContext } from "./ext.ts";
-import { geoToDrawing } from "./geoShapes.ts";
+import { geoToDrawing } from "@rodeo.build/site/geoShapes";
 import { ensureGeoref } from "./georef.ts";
 import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
@@ -16,7 +16,7 @@ import { guessDelimiter } from "./surveyShapes.ts";
 import { toast } from "./toast.ts";
 import { addPart } from "./tools/detailing.ts";
 import { nextTreeNumber, treeName, treeParts, treeSettings } from "./tools/existingTree.ts";
-import { FIELD_UNITS, mappedTree, type FieldUnit } from "./treeMapping.ts";
+import { FIELD_UNITS, mappedTree, type FieldUnit } from "@rodeo.build/site/treeMapping";
 import {
   guessSurveyParameter,
   guessSurveyUnit,

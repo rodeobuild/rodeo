@@ -12,7 +12,7 @@ import { store } from "./state.ts";
 import { closedOutline, unionOf } from "./surfaces.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
-import { vegetationCloud, type VegetationCloud } from "./vegetationShapes.ts";
+import { vegetationCloud, type VegetationCloud } from "@rodeo.build/site/vegetationShapes";
 
 /** points round a symbol's ellipse */
 const SYMBOL_STEPS = 48;

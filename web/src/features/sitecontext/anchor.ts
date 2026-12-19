@@ -4,7 +4,7 @@
 // there, so it lines up with the earlier ones and doesn't bring their buildings in again. No DOM,
 // so check.ts can run it.
 
-import type { Georef } from "../../app/geoShapes.ts";
+import type { Georef } from "@rodeo.build/site/geoShapes";
 import type { GeoBox } from "@rodeo.build/site/geo";
 
 /** The record format on each import's credit text (not "Site Context": that is the layer's name, and names can't repeat). */

@@ -12,7 +12,7 @@ import { focusPoint } from "../fixtureShapes.ts";
 import { focusTargets, type FocusDistribution } from "../focusPathShapes.ts";
 import { pickObject } from "../hittest.ts";
 import { store } from "../state.ts";
-import { truePath } from "../stationShapes.ts";
+import { truePath } from "@rodeo.build/site/stationShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";

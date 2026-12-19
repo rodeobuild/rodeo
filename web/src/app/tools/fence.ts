@@ -4,7 +4,7 @@
 // set in Preferences as on Vectorworks' General, Posts, Rails and Infill panes. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { fence, type CornerAlign, type Fence, type FenceDraw, type FenceInfill, type FenceSide, type FooterShape, type PostShape, type PostSpacing, type RailOffset } from "../fenceShapes.ts";
+import { fence, type CornerAlign, type Fence, type FenceDraw, type FenceInfill, type FenceSide, type FooterShape, type PostShape, type PostSpacing, type RailOffset } from "@rodeo.build/site/fenceShapes";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { drawn, type Part } from "./detailing.ts";

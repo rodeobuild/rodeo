@@ -12,7 +12,7 @@
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import { dist } from "@rodeo.build/geom/geom";
-import { curvedRoad, polyRoad, straightRoad, teeRoad, type RoadPlan } from "../roadShapes.ts";
+import { curvedRoad, polyRoad, straightRoad, teeRoad, type RoadPlan } from "@rodeo.build/site/roadShapes";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { PlaceTool, TwoPointTool, type Part } from "./detailing.ts";

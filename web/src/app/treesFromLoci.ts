@@ -14,7 +14,7 @@ import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { addPart } from "./tools/detailing.ts";
 import { nextTreeNumber, treeName, treeParts, treeSettings } from "./tools/existingTree.ts";
-import { FIELD_UNITS, guessParameter, mappedTree, TREE_PARAMETERS, type FieldMapping, type FieldUnit, type TreeParameter } from "./treeMapping.ts";
+import { FIELD_UNITS, guessParameter, mappedTree, TREE_PARAMETERS, type FieldMapping, type FieldUnit, type TreeParameter } from "@rodeo.build/site/treeMapping";
 import "./treesFromLoci.css";
 
 const LOCUS3D = 9;

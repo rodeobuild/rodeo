@@ -8,7 +8,7 @@ import { TEXT_LINE_HEIGHT, type Attributes, type NewShape, type Pt } from "@rode
 import { colorMatcher } from "../pdfImport.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { existingTree, treeNumber, type Circle, type ExistingTree, type RootDisplay, type TreeAction, type TreeProtection } from "../treeShapes.ts";
+import { existingTree, treeNumber, type Circle, type ExistingTree, type RootDisplay, type TreeAction, type TreeProtection } from "@rodeo.build/site/treeShapes";
 import { PlaceTool, type Part } from "./detailing.ts";
 
 const ACTIONS: readonly { readonly value: TreeAction; readonly label: string }[] = [

@@ -3,8 +3,8 @@
 // them at the bottom of the wall. Plain data in and out (retainingWall.ts draws it).
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Pt3 } from "@rodeo.build/site/siteModelShapes";
-import { lineLength, pathOutline, pathwaySections, type Section } from "@rodeo.build/site/sitePathShapes";
+import type { Pt3 } from "./siteModelShapes.ts";
+import { lineLength, pathOutline, pathwaySections, type Section } from "./sitePathShapes.ts";
 
 /** A wall or an extrude as a run: its heights are above its layer. */
 export interface RunSource {

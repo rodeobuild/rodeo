@@ -21,7 +21,7 @@ import {
   TILE_PX,
   type GeoBox,
 } from "@rodeo.build/site/geo";
-import { geoToDrawing, drawingToGeo, type Georef } from "../../app/geoShapes.ts";
+import { geoToDrawing, drawingToGeo, type Georef } from "@rodeo.build/site/geoShapes";
 import { anchorOf, anchorText, areaOfText, areaText } from "./anchor.ts";
 import { clipFeatures, clipPolygonWithHoles } from "@rodeo.build/site/clip";
 import { areaFaces, groundFaces, groundOf, stripFaces, treeParts, treeSpots, TREE_SPACING_MM, type Face } from "@rodeo.build/site/ground3d";

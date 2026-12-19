@@ -9,7 +9,7 @@ import { layerScaleOf } from "../../app/spaces.ts";
 import { store } from "../../app/state.ts";
 import { addPart } from "../../app/tools/detailing.ts";
 import { treeParts } from "../../app/tools/existingTree.ts";
-import { protectionRadius, type ExistingTree, type RootDisplay, type TreeAction, type TreeProtection } from "../../app/treeShapes.ts";
+import { protectionRadius, type ExistingTree, type RootDisplay, type TreeAction, type TreeProtection } from "@rodeo.build/site/treeShapes";
 import type { LandmarkKind } from "./kinds.ts";
 import { EXISTING_TREE, fillOf, paramsOf, type Params } from "@rodeo.build/site/landmarkRead";
 import { canopyFaces, trunkFaces } from "@rodeo.build/site/landmarkShapes";

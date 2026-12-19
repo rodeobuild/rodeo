@@ -4,7 +4,7 @@
 // 2D objects grouped in the active class. Esc cancels.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
-import { curb, type Curb, type CurbDraw } from "../curbShapes.ts";
+import { curb, type Curb, type CurbDraw } from "@rodeo.build/site/curbShapes";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import type { Part } from "./detailing.ts";
