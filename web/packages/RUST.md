@@ -599,8 +599,12 @@ when its fix lands.
   every pixel through it) are still TypeScript: port them as whole-image operations. Most of adjust/colour and
   adjust/tone (equalize, levels, hue/saturation, channel mixer and the rest) and the callback-driven selection tools
   (grow, similar, colour range, brushes) are not ported yet.
-- raster transformRaster 558 against 610 ms and turnRaster 287 against 300 at 2048²: the kernel is matched per pixel
-  through an enum and the output copied; a tap table per axis would fix it. geom nearestHit (100k triangles) 4.1
+- raster transformRaster and turnRaster (2026-12-19, fresh Node, load about 9): were 817 to 1,111 and 454 to 614 ms at
+  2048² in the module; now 631 to 775 and 390 to 440 against TypeScript's 704 to 922 and 435 to 454 (cold and warm). The
+  weights per tap were worked out per pair of taps (a sample's x weights and y weights once each per point now), and the
+  premultiplied channel is a table (c × a ÷ 255, the same expression), not a division per tap; the answer is written
+  in place. A per-axis tap table per output column does not apply: the source point depends on both coordinates
+  (rotation and skew). transformRaster at 512² is level with TypeScript warm (49 to 50 against 52 to 53). geom nearestHit (100k triangles) 4.1
   against 8.5 ms and pointInPolygon 0.019 against 0.042 ms: one call copies the whole mesh or ring in, so keep the
   mesh in the module across picks. vwx cameraDrawing 4 against 59 ms over 20,000 calls (small calls).
 - Not a speed point but a known gap: vwx plainFacesOk (op 1281) reads a sparse array's holes as numbers, so it answers
