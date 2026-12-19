@@ -5,8 +5,8 @@
 // module, dedendum 1.25 modules at the heel, tapering to the apex. Pure geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
-import { keyway } from "@rodeo.build/machine/machineShapes";
+import type { HoleDrawing } from "./machineShapes.ts";
+import { keyway } from "./machineShapes.ts";
 
 /** points round the fillet's quarter circle */
 const FILLET_STEPS = 8;

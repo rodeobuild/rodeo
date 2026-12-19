@@ -4,7 +4,7 @@
 // from the side; a rack from the front (its teeth), the top or the side. Pure geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { keyway, type HoleDrawing } from "@rodeo.build/machine/machineShapes";
+import { keyway, type HoleDrawing } from "./machineShapes.ts";
 
 /** fewest and most teeth a gear may have */
 export const MIN_GEAR_TEETH = 6;

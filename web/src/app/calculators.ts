@@ -8,7 +8,7 @@
 // clicked next; drawing the chain and sprockets themselves is the Sprocket and Roller Chain tools'
 // work, and the Spring Calculator hands its spring to the Compression Spring 2 tools to place.
 
-import { CHAINS, MAX_SPROCKET_TEETH, MIN_SPROCKET_TEETH, sprocketPitchDiameter, sprocketTipDiameter, type ChainSize } from "./chainShapes.ts";
+import { CHAINS, MAX_SPROCKET_TEETH, MIN_SPROCKET_TEETH, sprocketPitchDiameter, sprocketTipDiameter, type ChainSize } from "@rodeo.build/machine/chainShapes";
 import { h } from "./dom.ts";
 import { checkRow, numberText, placeTextAtClick } from "./engineeringProperties.ts";
 import { appContext } from "./ext.ts";

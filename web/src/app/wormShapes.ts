@@ -8,8 +8,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { keyway, type HoleDrawing } from "@rodeo.build/machine/machineShapes";
-import { empty, MAX_GEAR_TEETH, MIN_GEAR_TEETH, spurGearFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
-import { MAX_SPOKES, spokeOpenings } from "./pulleyShapes.ts";
+import { empty, MAX_GEAR_TEETH, MIN_GEAR_TEETH, spurGearFront, wheelProblem, wheelSide, type Wheel } from "@rodeo.build/machine/gearShapes";
+import { MAX_SPOKES, spokeOpenings } from "@rodeo.build/machine/pulleyShapes";
 
 /** points along a thread's helix seen from the front, along the rim's throat, and round a rounded corner */
 const HELIX_STEPS = 16;

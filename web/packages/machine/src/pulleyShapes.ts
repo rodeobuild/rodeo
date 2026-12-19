@@ -5,7 +5,7 @@
 // width. The web may be spoked instead of solid. Pure geometry in mm, centred on the origin.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
+import type { HoleDrawing } from "./machineShapes.ts";
 import { circlePoints, wheelFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
 
 export const MAX_GROOVES = 10;
