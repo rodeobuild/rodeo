@@ -42,6 +42,7 @@ import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
 import { touchMask } from "@rodeo.build/geom/boundsIndex";
 import { buildGeom, type Geom } from "./shapePaths.ts";
 import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
+import { MAX_HATCH_SEGMENTS, packHatchFamilies, tileCellOriginsTs, visibleHatchLinesTs } from "@rodeo.build/geom/hatchLines";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { t } from "./i18n.ts";
@@ -129,12 +130,8 @@ const LIGHT_OFF_ALPHA = 0.45;
 const LIGHT_INK = "#c47f00";
 /** hatch lines packed closer than this (CSS px) are left out; the ground colour reads as the fill */
 const MIN_HATCH_GAP_PX = 2;
-/** most hatch segments drawn for one object in one frame */
-const MAX_HATCH_SEGMENTS = 20000;
 /** tiles whose repeat is under this many CSS px on screen, in either direction, are not drawn */
 const MIN_TILE_PX = 3;
-/** most tile repeats drawn for one object in one frame */
-const MAX_TILE_CELLS = 4000;
 /** bounds this far (CSS px) outside the canvas still count as visible, so a thick stroke at the edge does not pop in */
 const CULL_MARGIN_PX = 24;
 /** room around a shadow group's drawing for its line widths and antialiasing, device px */
@@ -1263,57 +1260,24 @@ export class Renderer {
     const frame = hatchFrame(map && mappingFits(map, b) ? map : undefined, k);
     const box = sourceBox(frame, visible);
     if (!box) return;
-    const corners = [box.x0, box.y0, box.x1, box.y0, box.x1, box.y1, box.x0, box.y1];
     // CSS px per hatch unit
     const s = this.px * k;
+    // the segments, family by family (geom's visibleHatchLines): each family's ends, and its count (-1: left out)
+    const hatched = visibleHatchLinesTs(box, packHatchFamilies(hatch.lines), s, MIN_HATCH_GAP_PX, MAX_HATCH_SEGMENTS);
     const paths = new Map<number, Path2D>();
     let segs = 0;
-    for (const h of hatch.lines) {
-      const len = Math.hypot(h.period.x, h.period.y);
-      if (!(len > 0)) continue;
-      const ux = h.period.x / len;
-      const uy = h.period.y / len;
-      // spacing between neighbouring lines, across them
-      const gap = h.offset.y * ux - h.offset.x * uy;
-      if (Math.abs(gap) * s < MIN_HATCH_GAP_PX) continue;
-      // lines j whose across-coordinate falls inside the visible box
-      let lo = Infinity;
-      let hi = -Infinity;
-      for (let i = 0; i < 8; i += 2) {
-        const v = ((corners[i + 1] - h.base.y) * ux - (corners[i] - h.base.x) * uy) / gap;
-        lo = Math.min(lo, v);
-        hi = Math.max(hi, v);
-      }
+    hatch.lines.forEach((h, f) => {
+      const count = hatched.counts[f];
+      if (count < 0) return;
       let path = paths.get(h.color);
       if (!path) paths.set(h.color, (path = new Path2D()));
-      const on = h.dash * len;
-      for (let j = Math.ceil(lo); j <= hi && segs < MAX_HATCH_SEGMENTS; j++) {
-        const px = h.base.x + j * h.offset.x;
-        const py = h.base.y + j * h.offset.y;
-        let t0 = Infinity;
-        let t1 = -Infinity;
-        for (let i = 0; i < 8; i += 2) {
-          const t = (corners[i] - px) * ux + (corners[i + 1] - py) * uy;
-          t0 = Math.min(t0, t);
-          t1 = Math.max(t1, t);
-        }
-        if (h.dash >= 1) {
-          path.moveTo(px + t0 * ux, py + t0 * uy);
-          path.lineTo(px + t1 * ux, py + t1 * uy);
-          segs++;
-          continue;
-        }
-        if (on <= 0) continue;
-        for (let n = Math.floor(t0 / len); n * len <= t1 && segs < MAX_HATCH_SEGMENTS; n++) {
-          const a = Math.max(t0, n * len);
-          const e = Math.min(t1, n * len + on);
-          if (e <= a) continue;
-          path.moveTo(px + a * ux, py + a * uy);
-          path.lineTo(px + e * ux, py + e * uy);
-          segs++;
-        }
+      for (let q = 0; q < count; q++) {
+        const o = 4 * (segs + q);
+        path.moveTo(hatched.ends[o], hatched.ends[o + 1]);
+        path.lineTo(hatched.ends[o + 2], hatched.ends[o + 3]);
       }
-    }
+      segs += count;
+    });
     if (segs === 0) return;
     const { ctx } = this;
     ctx.save();
@@ -1383,20 +1347,6 @@ export class Renderer {
     if (visible.x0 >= visible.x1 || visible.y0 >= visible.y1) return;
     const box = sourceBox(frame, visible);
     if (!box) return;
-    // cell indices of the visible corners: solve p = i·u + j·v with the inverse of [u v]
-    const corners = [box.x0, box.y0, box.x1, box.y0, box.x1, box.y1, box.x0, box.y1];
-    let i0 = Infinity;
-    let i1 = -Infinity;
-    let j0 = Infinity;
-    let j1 = -Infinity;
-    for (let n = 0; n < 8; n += 2) {
-      const i = (v.y * corners[n] - v.x * corners[n + 1]) / det;
-      const j = (u.x * corners[n + 1] - u.y * corners[n]) / det;
-      i0 = Math.min(i0, i);
-      i1 = Math.max(i1, i);
-      j0 = Math.min(j0, j);
-      j1 = Math.max(j1, j);
-    }
     // each motif's outline as drawn, in its own coordinates (hidden polyline edges left out)
     const motifs: Path2D[] = [];
     for (const m of tile.shapes) {
@@ -1404,23 +1354,19 @@ export class Renderer {
       if (outline) motifs.push(outline);
     }
     if (motifs.length === 0) return;
-    // one cell more each way, for motifs that overhang their repeat
+    // the origins of the repeats that cover the visible part, one cell more each way for motifs that overhang
+    // their repeat (geom's tileCellOrigins: the cell indices of the box's corners, capped at MAX_TILE_CELLS)
+    const origins = tileCellOriginsTs(box, u, v, frame);
+    if (origins.length === 0) return;
     const path = new Path2D();
     // the frame moved to the current repeat, reused for every cell; the path is in shape
     // coordinates so the hairline stays one pixel however the frame stretches
     const place = { ...frame };
-    let cells = 0;
-    for (let i = Math.floor(i0) - 1; i <= Math.ceil(i1) + 1 && cells < MAX_TILE_CELLS; i++) {
-      for (let j = Math.floor(j0) - 1; j <= Math.ceil(j1) + 1 && cells < MAX_TILE_CELLS; j++) {
-        cells++;
-        const sx = i * u.x + j * v.x;
-        const sy = i * u.y + j * v.y;
-        place.e = frame.e + frame.a * sx + frame.c * sy;
-        place.f = frame.f + frame.b * sx + frame.d * sy;
-        for (const outline of motifs) path.addPath(outline, place);
-      }
+    for (let q = 0; q < origins.length; q += 2) {
+      place.e = origins[q];
+      place.f = origins[q + 1];
+      for (const outline of motifs) path.addPath(outline, place);
     }
-    if (cells === 0) return;
     const { ctx } = this;
     ctx.save();
     ctx.clip(area.path, area.rule);
