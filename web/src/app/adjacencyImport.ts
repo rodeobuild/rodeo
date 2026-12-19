@@ -12,6 +12,7 @@ import { showDialog } from "./menubar.ts";
 import { addSpaces, areaUnit, layerScaleOf, type SpacePath } from "./spaces.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
+import { startBuildingWasm } from "./buildingWasm.ts";
 
 /** the area a space gets when the file gives it none, in the unit areas read in */
 const NO_AREA = 100;
@@ -117,6 +118,7 @@ export async function importAdjacencyMatrixDialog(): Promise<void> {
   });
   const A = appContext();
   if (!table || !A || store.session !== session) return;
+  startBuildingWasm();
   const unit = areaUnit();
   const origin = A.view.toWorld(A.view.width / 2, A.view.height / 2);
   const scale = layerScaleOf(layerId);

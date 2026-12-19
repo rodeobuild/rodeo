@@ -269,6 +269,29 @@ fn items(v: &Value) -> Result<&[Value], String> {
     }
 }
 
+/// bubbleGrid(areas, origin) in the TypeScript: each area's square ring (eight numbers each, four points), then the grid's
+/// width and height. Math.max over the sides is js::max_of (NaN passes through, as in JavaScript).
+fn bubble_grid(areas: &[f64], ox: f64, oy: f64) -> Value {
+    let sides: Vec<f64> = areas.iter().map(|a| a.sqrt()).collect();
+    let mut with_zero = sides.clone();
+    with_zero.push(0.0);
+    let cell = js::max_of(&with_zero) * 1.5;
+    let across = (areas.len() as f64).sqrt().ceil();
+    let mut rings: Vec<f64> = Vec::with_capacity(sides.len() * 8);
+    for (i, &side) in sides.iter().enumerate() {
+        let fi = i as f64;
+        let x = ox + (fi % across) * cell + (cell - side) / 2.0;
+        let y = oy - (fi / across).floor() * cell - (cell - side) / 2.0;
+        rings.extend([x, y, x, y - side, x + side, y - side, x + side, y]);
+    }
+    Value::from(
+        Obj::new()
+            .set("rings", Value::Nums(rings))
+            .set("width", across * cell)
+            .set("height", (areas.len() as f64 / across).ceil() * cell),
+    )
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // matrixDrawing(names, cells, textHeight, heightScale, widthScale)
@@ -314,6 +337,13 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
                 show_totals: flag(input.at(7))?,
             };
             Ok(stack(&titles, &grand_title, &floors, &opts))
+        }
+        // bubbleGrid(areas, origin.x, origin.y)
+        3 => {
+            let areas = input.at(0).nums().ok_or_else(|| to_typescript("the areas are a list of numbers"))?;
+            let ox = num(input.at(1))?;
+            let oy = num(input.at(2))?;
+            Ok(bubble_grid(&areas, ox, oy))
         }
         _ => Err(format!("no operation {own}")),
     }

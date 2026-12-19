@@ -434,6 +434,17 @@ export function parseAdjacency(rows: readonly (readonly string[])[], options: Ad
 
 /** Squares with these areas, in rows from the top left corner: each one's corners, and how far they reach. */
 export function bubbleGrid(areas: readonly number[], origin: Pt): { rings: Pt[][]; width: number; height: number } {
+  const out = wasm.call(1503, [Float64Array.from(areas), origin.x, origin.y]);
+  if (out === NO_WASM) return bubbleGridTs(areas, origin);
+  const f = out as { rings: ArrayLike<number>; width: number; height: number };
+  const rings = Array.from({ length: f.rings.length / 8 }, (_, r) =>
+    [0, 1, 2, 3].map((k) => ({ x: f.rings[8 * r + 2 * k]!, y: f.rings[8 * r + 2 * k + 1]! })),
+  );
+  return { rings, width: f.width, height: f.height };
+}
+
+/** The TypeScript bubble grid: the body building.wasm's op 1503 ports. */
+export function bubbleGridTs(areas: readonly number[], origin: Pt): { rings: Pt[][]; width: number; height: number } {
   const sides = areas.map((a) => Math.sqrt(a));
   const cell = Math.max(...sides, 0) * 1.5;
   const across = Math.ceil(Math.sqrt(areas.length));
