@@ -709,6 +709,16 @@ when its fix lands.
   writer is outside this package (vwx crate): not changed here. Routed export (exportSvgParts) 17.8 ms against
   exportSvgPartsTs 44.4 ms in the same run; a cold first export 33 ms against TypeScript 57 ms. The 59.4 ms and 25.6
   ms above did not reproduce. Tried and dropped (no measurable gain): preallocated flat points, Object.keys in isPt.
+- svg op 40 writer rewritten (svg40-op40, 2026-12-19, merged 31e5902ea): svg_write.rs writes into one String with
+  push_* functions (no string per object); full-circle arcs' fill rings are sampled only when a hatch needs them; the
+  flat wire carries clips (FL_CLIP, row slot 38) and text fonts (TXF_FONT), so the public 1,242-object sample's 440
+  clipped texts no longer go whole in `rest`. Native release: 10,000 shapes 11.8 to 6.3 ms, the 1,242 sample 2.2 to
+  0.73 ms. svgExportRoute solo (ROUTE_FIRSTS=9, load 7): the 1,242 sample's op 40 first 2.14 against the TypeScript's
+  5.81 ms, warm 1.81 against 5.78 (3.18 times; it was level, 5.17 against 5.16, before). Made-up 1,000 to 100,000
+  shapes 3.0 to 4.0 times faster warm. Left: push_num_text is the largest single cost, then memmove/free/malloc from
+  per-object allocations (the clip-id keys, entry construction in flat_entries); flatGather (TypeScript, about 0.26
+  µs an object) is now a large share of op 40's whole time; 2 to 5 objects still lose warm (0.55 to 0.82 times,
+  microseconds), so MODULE_SVG_MIN_ENTRIES stays 7.
 - Shape builders ported whole from the editor (2026-12-19), slower on small objects (TypeScript / module, µs): the
   fixed cost of a call plus rebuilding the answer's objects in TypeScript outweighs the work. building door 0.8 / 7.3,
   window 1.4 / 8.3, adjacency matrix 0.6 / 8.4 and stack 1.6 / 11.5, MEP indicators 0.5–1.1 / 3.2–4.1, framing member
