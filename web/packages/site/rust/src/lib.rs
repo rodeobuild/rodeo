@@ -8,7 +8,8 @@
 //! (sitePathShapes ops 401 to 449, gradeShapes ops 451 to 499), module 5 ground3d's earcut, treeSpots and treeParts
 //! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699), module 24 the
 //! studies' sun curves (sunCurves, op 2401) and the Sun Chart's sky sweep (sunSweep, op 2402), module 25 the Soil
-//! Profile's boundaries (soilBoundaries' boundaries, op 2501).
+//! Profile's boundaries (soilBoundaries' boundaries, op 2501), module 26 the Moon Path's nights, the sun's track and the
+//! moon's sky at instants (moonTrack.ts, ops 2601 to 2603).
 
 pub mod clip;
 pub mod curb_shapes;
@@ -21,6 +22,7 @@ pub mod ground_shapes;
 pub mod hedgerow_shapes;
 pub mod irrigation_shapes;
 pub mod landmark;
+pub mod moon_path;
 pub mod parking_shapes;
 pub mod note_layout;
 pub mod station_shapes;
@@ -75,6 +77,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         23 => station_shapes::call(own, &input),
         24 => sun_curves::call(own, &input),
         25 => soil_profile::call(own, &input),
+        26 => moon_path::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
