@@ -4,7 +4,7 @@
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
 //! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
 //! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
-//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes (the Chain Extrude solid).
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array).
 
 pub mod analysis;
 pub mod boundary;
@@ -19,6 +19,7 @@ pub mod power;
 pub mod section;
 pub mod solid;
 pub mod solids3d;
+pub mod surface;
 
 use rodeo_format::Value;
 
@@ -34,7 +35,10 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => solid::call(own, input),
         6 => power::call(own, input),
         7 => analysis::call(own, input),
-        9 => chain::call(own, input),
+        9 => match own {
+            1 => chain::call(own, input),
+            _ => surface::call(own, input),
+        },
         10 => solids3d::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
