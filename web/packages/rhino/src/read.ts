@@ -1338,16 +1338,18 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
   const mapped = uvw && !projection && item.mapping ? item.mapping : null;
   const out: Faces = { faces: [], uvs: uvw && (projection || mapped) ? [] : null };
   const mappedFaces: MappedFace[] = [];
+  const projectedFaces: ProjectedFace[] = [];
   for (const f of fine.faces) {
     const corners = f.map((i) => [...fine.points[i]]);
     // the face's normal before a mirror turns its corners over: the mapping reads the object's own side
     const normal = faceNormal(corners);
     if (item.mirror) corners.reverse();
     out.faces.push(corners.flat());
-    if (out.uvs && projection) out.uvs.push(projectedUvs(corners, projection === "wcsBox", uvw!));
+    if (out.uvs && projection) projectedFaces.push(projectedFace(out.uvs, corners, projection === "wcsBox", uvw!));
     else if (out.uvs && mapped) mappedFaces.push(mappedFace(out, corners, mapped, uvw!, normal));
   }
   fillMappedUvs(mappedFaces);
+  fillProjectedUvs(projectedFaces);
   addPart(s, item, out);
 }
 
@@ -1468,13 +1470,15 @@ function fillUnmeshed(s: Scan, u: Unmeshed, mesher: BrepMesher | undefined): voi
     const faces = new FacesBuilder();
     for (let f = 0; f < faceCount(part); f++) faces.add(faceAt(part, f));
     const partUvs = uvsOfPart(part);
+    const projectedFaces: ProjectedFace[] = [];
     for (let i = 0; i + 8 < tris.length; i += 9) {
       const corners = [[tris[i]!, tris[i + 1]!, tris[i + 2]!], [tris[i + 3]!, tris[i + 4]!, tris[i + 5]!], [tris[i + 6]!, tris[i + 7]!, tris[i + 8]!]];
       if (item.mirror) corners.reverse();
       faces.face();
       for (const c of corners) faces.corner(c[0]!, c[1]!, c[2]!);
-      uvs?.push(projectedUvs(corners, projection === "wcsBox", uvw!));
+      if (uvs) projectedFaces.push(projectedFace(uvs, corners, projection === "wcsBox", uvw!));
     }
+    fillProjectedUvs(projectedFaces);
     Object.assign(part, faces.done());
     if (part.texture !== undefined) {
       if (uvs && part.uvs) {
@@ -1800,6 +1804,7 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
     for (let i = 0; i < n; i++) p.push(verts.get(i));
     let t: number[][] | null = null;
     const mappedFaces: MappedFace[] = [];
+    const projectedFaces: ProjectedFace[] = [];
     if (uvw && coords && coords.count === n) {
       t = [];
       for (let i = 0; i < n; i++) {
@@ -1824,10 +1829,11 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
       if (item.mirror) idx.reverse();
       out.faces.push(idx.flatMap((i) => p[i]));
       if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
-      else if (projected) out.uvs!.push(projectedUvs(idx.map((i) => p[i]), projected.box, projected.uvw));
+      else if (projected) projectedFaces.push(projectedFace(out.uvs!, idx.map((i) => p[i]), projected.box, projected.uvw));
       else if (mapped) mappedFaces.push(mappedFace(out, idx.map((i) => p[i]), mapped, uvw!, normal!));
     }
     fillMappedUvs(mappedFaces);
+    fillProjectedUvs(projectedFaces);
     return out;
   } finally {
     free(verts);
@@ -1891,12 +1897,40 @@ function fillMappedUvs(faces: readonly MappedFace[]): void {
   });
 }
 
+/** A projected face waiting for its (u, v): its corners (after any mirror), its projection's box flag and placement, and the list it fills. */
+interface ProjectedFace {
+  readonly corners: readonly number[][];
+  readonly box: boolean;
+  readonly uvw: readonly number[];
+  readonly slot: number[];
+}
+
+/** A projected face's place in a list of uvs: an empty list now, filled by fillProjectedUvs once the object's faces are read. */
+function projectedFace(list: number[][], corners: readonly number[][], box: boolean, uvw: readonly number[]): ProjectedFace {
+  const slot: number[] = [];
+  list.push(slot);
+  return { corners, box, uvw, slot };
+}
+
+/**
+ * Each projected face's (u, v) into its slot, an object's faces in one call (op 71, rust/src/mapping.rs's
+ * projected_uvs_value); projectedUvsTs is the TypeScript it is checked against, and the fallback when no module is in use.
+ */
+function fillProjectedUvs(faces: readonly ProjectedFace[]): void {
+  if (faces.length === 0) return;
+  const out = wasm.call(71, [faces.map((f) => [f.corners, f.box, f.uvw])]);
+  const got = out === NO_WASM ? faces.map((f) => projectedUvsTs(f.corners, f.box, f.uvw)) : (out as number[][]);
+  faces.forEach((f, k) => {
+    for (const v of got[k]) f.slot.push(v);
+  });
+}
+
 /**
  * (u, v) at each of a face's corners as Rhino's WCS projections lay an image: the model's x and y (Planar
  * (WCS)), or the two axes across the side of a box the face faces (Planar (WCS box)), placed by `uvw`. Whole
  * repeats are taken off, so a face far from the origin keeps its image's detail in single precision.
  */
-function projectedUvs(corners: readonly number[][], box: boolean, uvw: readonly number[]): number[] {
+export function projectedUvsTs(corners: readonly number[][], box: boolean, uvw: readonly number[]): number[] {
   // the face's normal (Newell's), for the side of the box it faces
   let nx = 0;
   let ny = 0;

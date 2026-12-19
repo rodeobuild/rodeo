@@ -605,6 +605,51 @@ pub fn mapped_uvs_value(jobs: &Value) -> Value {
     )
 }
 
+/// The batch of projected faces' (u, v) (read.ts's projectedUvs), operation 71: each job is [corners, box, uvw], and the
+/// answer is each face's flat (u, v) list, in the jobs' order.
+pub fn projected_uvs_value(jobs: &Value) -> Value {
+    Value::Arr(
+        jobs.as_arr()
+            .unwrap_or(&[])
+            .iter()
+            .map(|job| {
+                let corners: Vec<Vec<f64>> = job.at(0).as_arr().unwrap_or(&[]).iter().map(nums).collect();
+                Value::Nums(projected_uvs(&corners, job.at(1).as_bool().unwrap_or(false), &nums(job.at(2))))
+            })
+            .collect(),
+    )
+}
+
+/// One face's (u, v) as Rhino's WCS projections lay an image (read.ts's projectedUvs), step for step: the side of a
+/// box the face faces (by its Newell normal) when `boxed`, else the model's own x and y.
+pub fn projected_uvs(corners: &[Vec<f64>], boxed: bool, uvw: &[f64]) -> Vec<f64> {
+    let n = face_normal(corners);
+    let [nx, ny, nz] = n;
+    let (ax, ay, az) = (nx.abs(), ny.abs(), nz.abs());
+    // (across, up, depth) on the side faced, read from outside the box
+    let side = |q: &[f64]| -> [f64; 3] {
+        if !boxed {
+            [g(q, 0), g(q, 1), g(q, 2)]
+        } else if ax >= ay && ax >= az {
+            [if nx > 0.0 { g(q, 1) } else { -g(q, 1) }, g(q, 2), g(q, 0)]
+        } else if ay >= az {
+            [if ny > 0.0 { -g(q, 0) } else { g(q, 0) }, g(q, 2), g(q, 1)]
+        } else {
+            [if nz > 0.0 { g(q, 0) } else { -g(q, 0) }, g(q, 1), g(q, 2)]
+        }
+    };
+    let uv: Vec<[f64; 2]> = corners
+        .iter()
+        .map(|q| {
+            let [a, b, c] = side(q);
+            [g(uvw, 0) * a + g(uvw, 1) * b + g(uvw, 2) * c + g(uvw, 3), g(uvw, 4) * a + g(uvw, 5) * b + g(uvw, 6) * c + g(uvw, 7)]
+        })
+        .collect();
+    let du = js_min(uv.iter().map(|x| x[0])).floor();
+    let dv = js_min(uv.iter().map(|x| x[1])).floor();
+    uv.iter().flat_map(|&[u, v]| [u - du, v - dv]).collect()
+}
+
 /// JavaScript's Math.min over a list: NaN if any is, -0 below +0.
 fn js_min(xs: impl Iterator<Item = f64>) -> f64 {
     xs.fold(f64::INFINITY, |m, x| {
