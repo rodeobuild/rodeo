@@ -5,10 +5,11 @@
 
 import type { Pt, VwxDocument } from "@rodeo.build/vwx";
 import { formatArea, formatLength } from "@rodeo.build/vwx/units";
-import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, PLANT_RECORD, RODEO_PLANT, pathOf, paramsOf, plantSpots, type Params } from "./landmarkRead.ts";
+import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, PLANT_RECORD, RODEO_PLANT, outlineOf, paramsOf, plantSpots, type Params } from "./landmarkRead.ts";
 import { absAreas } from "./landmarkShapes.ts";
 
 const PLUGIN = 86;
+const NO_RING: readonly Pt[] = [];
 
 export interface Schedule {
   readonly title: string;
@@ -110,10 +111,10 @@ export function areaQuantities(doc: VwxDocument): Schedule {
     rows.set(key, row);
   };
   // every outline's area in one call (absAreas), then the rows added in the order they were read
-  const outlines: { kind: string; name: string; ring: Pt[] }[] = [];
-  for (const p of objectsOf(doc, LANDSCAPE_AREA)) outlines.push({ kind: "Landscape Area", name: p.text("name") || p.text("ID"), ring: pathOf(doc, p.id) ?? [] });
-  for (const p of objectsOf(doc, HARDSCAPE)) outlines.push({ kind: "Hardscape", name: p.text("ID"), ring: pathOf(doc, p.id) ?? [] });
-  for (const p of objectsOf(doc, MASSING)) outlines.push({ kind: "Massing Model (footprint)", name: p.text("Name"), ring: pathOf(doc, p.id) ?? [] });
+  const outlines: { kind: string; name: string; ring: readonly Pt[] }[] = [];
+  for (const p of objectsOf(doc, LANDSCAPE_AREA)) outlines.push({ kind: "Landscape Area", name: p.text("name") || p.text("ID"), ring: outlineOf(doc, p.id) ?? NO_RING });
+  for (const p of objectsOf(doc, HARDSCAPE)) outlines.push({ kind: "Hardscape", name: p.text("ID"), ring: outlineOf(doc, p.id) ?? NO_RING });
+  for (const p of objectsOf(doc, MASSING)) outlines.push({ kind: "Massing Model (footprint)", name: p.text("Name"), ring: outlineOf(doc, p.id) ?? NO_RING });
   const areas = absAreas(outlines.map((o) => o.ring));
   outlines.forEach((o, i) => add(o.kind, o.name, areas[i]));
   return {

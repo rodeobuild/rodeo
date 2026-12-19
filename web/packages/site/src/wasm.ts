@@ -2,6 +2,7 @@
 // hands this slot it, and in TypeScript until then or if it ever traps; the values are the same to the bit.
 
 import { wasmSlot, type WasmSlot } from "@rodeo.build/format";
+import { absAreas, bedFace, canopyFaces, perimeter, prismFaces, signedArea, trunkFaces } from "./landmarkShapes.ts";
 
 /**
  * Where site.wasm runs. Hand it the module once, compiled or as its bytes: under Node
@@ -9,3 +10,38 @@ import { wasmSlot, type WasmSlot } from "@rodeo.build/format";
  * `await wasm.use(await (await fetch(url)).arrayBuffer())`. `wasm.use(null)` goes back to the TypeScript.
  */
 export const wasm: WasmSlot = wasmSlot();
+
+// The warm-up (WasmSlot.warmWith): one tiny call of each of landmark's operations (601 to 607), so their code is compiled
+// before a first real call. The slot holds one warm-up, and this is the site's only one so far.
+const tri = Float64Array.of(0, 0, 10, 0, 10, 10);
+wasm.warmWith(
+  () => [
+    [601, [0, 0, 1, 1, 0, 0, 1]],
+    [602, [0, 0, 1, 0, 1]],
+    [603, [tri, 0, 1]],
+    [604, [tri, 0]],
+    [605, [tri]],
+    [606, [tri]],
+    [607, [tri, Float64Array.of(3)]],
+  ],
+  // on this side (warmHere): the TypeScript wrappers too, on a made-up triangle, so their own first run is not the first
+  // user's. absAreas keeps its last read, so the next real read replaces the triangle.
+  () => {
+    const ring = [
+      { x: 0, y: 0 },
+      { x: 10, y: 0 },
+      { x: 10, y: 10 },
+    ];
+    absAreas([ring]);
+    // a made-up outline set the size of a schedule's (10 outlines of 40 corners): its encoding and decoding are not the
+    // same path as a triangle's, and their first run costs the most
+    const outlines = Array.from({ length: 10 }, (_, k) => Array.from({ length: 40 }, (_, i) => ({ x: Math.cos(i) * (k + 5), y: Math.sin(i) * (k + 5) })));
+    absAreas(outlines);
+    canopyFaces(ring[0], 1, 1, 0, 0, 1);
+    trunkFaces(ring[0], 1, 0, 1);
+    prismFaces(ring, 0, 1);
+    bedFace(ring, 0);
+    signedArea(ring);
+    perimeter(ring);
+  },
+);

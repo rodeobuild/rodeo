@@ -159,22 +159,22 @@ pub fn perimeter(ring: &[[f64; 2]]) -> f64 {
 /// The absolute signed area of each ring: `input` is the rings' points as one flat list of x, y pairs (the rings one
 /// after another) and how many points each ring has. Read in place from the crossed list (no copy of the rings), with
 /// signedArea's own order of operations, so the same values.
-fn abs_areas(input: &Value) -> Result<Vec<f64>, String> {
-    let f = match input.at(0) {
-        Value::F64s(f) => f,
-        _ => return Err("the points must be a Float64Array".into()),
-    };
+fn ring_areas(f: &[f64], counts: &[f64]) -> Result<Vec<f64>, String> {
     if f.len() % 2 != 0 {
         return Err("the points come in pairs".into());
     }
     if !f.iter().all(|v| v.is_finite()) {
         return Err(to_typescript("a site point is not finite"));
     }
-    let counts = input.at(1).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
+    ring_areas_checked(f, counts)
+}
+
+/// ring_areas on points already known to be finite pairs.
+fn ring_areas_checked(f: &[f64], counts: &[f64]) -> Result<Vec<f64>, String> {
     let n = f.len() / 2;
     let mut out = Vec::with_capacity(counts.len());
     let mut at = 0usize;
-    for c in counts {
+    for &c in counts {
         if !(c >= 0.0 && c.fract() == 0.0) {
             return Err(to_typescript("a ring's count is not a number of points"));
         }
@@ -182,11 +182,17 @@ fn abs_areas(input: &Value) -> Result<Vec<f64>, String> {
         if end > n {
             return Err(to_typescript("the counts run past the points"));
         }
+        // the corners of this ring, as x, y pairs; the terms in signedArea's order: corner i with corner i + 1, the last
+        // with the first
+        let ring = &f[2 * at..2 * end];
+        let m = end - at;
         let mut a = 0.0;
-        for i in at..end {
-            // the ring's corner after i (the first again after the last)
-            let j = if i + 1 == end { at } else { i + 1 };
-            a += f[2 * i] * f[2 * j + 1] - f[2 * j] * f[2 * i + 1];
+        if m > 0 {
+            for (p, q) in ring.chunks_exact(2).zip(ring.chunks_exact(2).skip(1)) {
+                a += p[0] * q[1] - q[0] * p[1];
+            }
+            let (last, first) = (&ring[2 * (m - 1)..2 * m], &ring[..2]);
+            a += last[0] * first[1] - first[0] * last[1];
         }
         out.push((a / 2.0).abs());
         at = end;
@@ -195,6 +201,17 @@ fn abs_areas(input: &Value) -> Result<Vec<f64>, String> {
         return Err(to_typescript("the points are not all in a ring"));
     }
     Ok(out)
+}
+
+/// absAreas' rings as the module answers them: the points (x, y pairs, the rings one after another) and the count of
+/// points each ring has (op 607 reads them from its input).
+fn abs_areas(input: &Value) -> Result<Vec<f64>, String> {
+    let f = match input.at(0) {
+        Value::F64s(f) => f,
+        _ => return Err("the points must be a Float64Array".into()),
+    };
+    let counts = input.at(1).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
+    ring_areas(f, &counts)
 }
 
 fn ring_of(v: &Value) -> Result<Vec<[f64; 2]>, String> {
