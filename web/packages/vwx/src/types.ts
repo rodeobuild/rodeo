@@ -1475,6 +1475,12 @@ export interface VwxDocument {
    * viewport's scale: a plan viewport's design point p is at its view of p plus its shift there.
    */
   openAnnotations(viewportId: string | null): string | null;
+  /**
+   * A number that goes up on every change that can alter what objects() or an object's fields read (an edit, undo, redo,
+   * a rebuild, opening or closing a symbol or annotations, a change of the header or the records). It never goes down,
+   * and reads never change it: a cache keeps what it read against it.
+   */
+  revision(): number;
   /** CSS colour for a palette index ("#000000" if unknown). */
   color(index: number): string;
   /** Dash styles defined in the document; Attributes.lineStyle < 0 selects one. */
