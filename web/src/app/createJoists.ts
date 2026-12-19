@@ -7,9 +7,9 @@
 import type { Attributes, EditSession, NewShape, NewSheetCell, Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { appContext } from "./ext.ts";
-import { framingMember } from "./framingShapes.ts";
+import { framingMember } from "@rodeo.build/building/framingShapes";
 import { pointInPolygon, signedArea } from "@rodeo.build/geom/geom";
-import { joistFraming, takeOff, type CornerCondition, type EndCondition, type JoistSpec, type Member, type MemberKind } from "./joistShapes.ts";
+import { joistFraming, takeOff, type CornerCondition, type EndCondition, type JoistSpec, type Member, type MemberKind } from "@rodeo.build/building/joistShapes";
 import { colorMatcher } from "./pdfImport.ts";
 import { placeAtNextClick } from "./placeAt.ts";
 import { prism } from "@rodeo.build/geom/solids3d";
@@ -17,6 +17,7 @@ import { store } from "./state.ts";
 import { closedOutline, hasClosedSelection } from "./surfaces.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";
+import { startBuildingWasm } from "./buildingWasm.ts";
 import type { Part } from "./tools/detailing.ts";
 import { formatLength, millimetresPerUnit } from "@rodeo.build/vwx/units";
 
@@ -242,6 +243,7 @@ function frame(floor: Floor, k: JoistSettings, a: Pt, b: Pt): void {
 
 /** AEC > Framing > Create Joists…: the settings, then two clicks for the joists' direction. */
 export async function createJoistsDialog(): Promise<void> {
+  startBuildingWasm();
   const floor = selectedFloor();
   if (typeof floor === "string") {
     toast(floor, "info");

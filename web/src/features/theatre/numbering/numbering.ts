@@ -10,6 +10,7 @@
 
 import type { EditSession, FieldKind, Pt, RecordValue } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import { h } from "../../../app/dom.ts";
 import { appContext, pluginDriver } from "../../../app/ext.ts";
 import { showDialog } from "../../../app/menubar.ts";
@@ -19,7 +20,7 @@ import { toast } from "../../../app/toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { FIELD, INSTRUMENT } from "@rodeo.build/stage/fixture";
 import { fixtures } from "../instrument.ts";
-import { DIRECTIONS, LIMITS, numberingOrder, numberingProblem, secondaries, sequence, startOf, valueLetters, type Direction, type FieldNumbering, type Limit } from "./numberingShapes.ts";
+import { DIRECTIONS, LIMITS, numberingOrder, numberingProblem, secondaries, sequence, startOf, valueLetters, type Direction, type FieldNumbering, type Limit } from "@rodeo.build/stage/numberingShapes";
 
 /** A type of object the drawing has to number: a plug-in's or a record's, and the fields that take a number. */
 export interface NumberType {
@@ -150,6 +151,7 @@ function fieldProblem(field: NumberField, o: FieldNumbering): string | null {
 
 /** The Spotlight Numbering dialog: what to number and how, or null when cancelled. */
 async function ask(): Promise<NumberingRun | null> {
+  startStageWasm();
   const s = store.session;
   if (!s) return null;
   const types = numberTypes();

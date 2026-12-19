@@ -15,9 +15,10 @@
 import type { EditSession, Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
 import { degToRad, dist } from "@rodeo.build/geom/geom";
-import { MAX_PARKING_STALLS, parkingAlongPath, parkingArea, type AlongPath, type Area } from "../parkingShapes.ts";
-import { railing, type CornerPosts, type Railing, type PostArrangement, type RailInfill, type RailProfile } from "../railingShapes.ts";
-import { stake, type StakeBubble, type StakeLabelPosition, type StakeStyle } from "../stakeShapes.ts";
+import { MAX_PARKING_STALLS, parkingAlongPath, parkingArea, type AlongPath, type Area } from "@rodeo.build/site/parkingShapes";
+import { railing, type CornerPosts, type Railing, type PostArrangement, type RailInfill, type RailProfile } from "@rodeo.build/building/railingShapes";
+import { startBuildingWasm } from "../buildingWasm.ts";
+import { stake, type StakeBubble, type StakeLabelPosition, type StakeStyle } from "@rodeo.build/site/stakeShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
@@ -26,6 +27,7 @@ import { formatLength, formatLengthValue } from "@rodeo.build/vwx/units";
 import { cloudOutline } from "./cloud.ts";
 import { addPart, addPieces, drawn, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 /** a press dragged further than this (CSS px) is a drag, and clicks closer count as one */
 const CLICK_PX = 4;
@@ -293,6 +295,7 @@ export class RailingTool extends BaseTool {
   }
 
   private parts(points: Pt[], closed: boolean): Part[] | string {
+    startBuildingWasm();
     const plan = railing(points, closed, this.rail);
     return typeof plan === "string" ? plan : [...drawn(plan.infill), ...drawn(plan.rail), ...drawn(plan.posts)];
   }
@@ -648,6 +651,7 @@ export class ParkingAlongPathTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startSiteWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to place parking.";
     const p: AlongPath = { ...this.stalls, left: this.left, right: this.right };
@@ -686,6 +690,7 @@ export class ParkingAreaTool extends PathTool {
   }
 
   protected parts(points: Pt[]): Part[] | string {
+    startSiteWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to place parking.";
     const p: Area = { ...this.area, ...this.stalls };

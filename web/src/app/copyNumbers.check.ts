@@ -6,7 +6,7 @@ import { blankDrawing } from "@rodeo.build/vwx/blank";
 import { openVwx } from "@rodeo.build/vwx";
 import { renumberCopies } from "./copyNumbers.ts";
 import { buildFrom, DOOR, getterOf, withMark } from "./doorWindowDraw.ts";
-import { DOOR_FIELDS } from "./doorWindowFields.ts";
+import { DOOR_FIELDS } from "@rodeo.build/building/doorWindowFields";
 import { addSpace } from "./space/make.ts";
 import { allSpaces, F } from "@rodeo.build/vwx/space";
 

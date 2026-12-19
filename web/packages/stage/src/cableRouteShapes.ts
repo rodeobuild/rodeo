@@ -5,7 +5,24 @@
 // runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import { insideRing } from "./layoutShapes.ts";
+
+/** Flat x, y, z numbers for a run of 3D points (the wire for stage.wasm's cable routes). */
+const flat3 = (points: readonly { readonly x: number; readonly y: number; readonly z: number }[]): number[] => points.flatMap((p) => [p.x, p.y, p.z]);
+/** Flat x, y numbers for a run of plan points. */
+const flat2 = (points: readonly Pt[]): number[] => points.flatMap((p) => [p.x, p.y]);
+/** A Map's pairs flat, in its order. */
+const pairs = (m: ReadonlyMap<number, number>): number[] => [...m].flatMap(([n, d]) => [n, d]);
+/** The wire for the shortest routes: the corner count, the edges (a, b, length) flat, the two joins' pairs, and k for many. */
+const routeWire = (net: Network, from: ReadonlyMap<number, number>, to: ReadonlyMap<number, number>, k?: number): unknown[] => [
+  net.nodes.length,
+  net.edges.flatMap((e) => [e.a, e.b, e.length]),
+  pairs(from),
+  pairs(to),
+  ...(k === undefined ? [] : [k]),
+];
 
 export interface Pt3 {
   readonly x: number;
@@ -21,6 +38,16 @@ const span = (a: Pt3, b: Pt3): number => Math.hypot(a.x - b.x, a.y - b.y, a.z - 
 
 /** A path's corners from the clicks, each at the height it was clicked at: where the height changes, it rises or drops at the corner before. */
 export function routeCorners(clicks: readonly Pt3[]): Pt3[] {
+  const out = wasm.call(1701, flat3(clicks));
+  if (out === NO_WASM) return routeCornersTs(clicks);
+  const f = out as Float64Array;
+  const pts: Pt3[] = [];
+  for (let i = 0; i < f.length; i += 3) pts.push({ x: f[i]!, y: f[i + 1]!, z: f[i + 2]! });
+  return pts;
+}
+
+/** routeCorners' TypeScript body (the one that runs without stage.wasm). */
+export function routeCornersTs(clicks: readonly Pt3[]): Pt3[] {
   const out: Pt3[] = [];
   for (const c of clicks) {
     const last = out[out.length - 1];
@@ -32,10 +59,25 @@ export function routeCorners(clicks: readonly Pt3[]): Pt3[] {
 }
 
 /** A path's length in 3D. */
-export const pathLength3 = (points: readonly Pt3[]): number => points.slice(1).reduce((n, p, i) => n + span(points[i], p), 0);
+export function pathLength3(points: readonly Pt3[]): number {
+  const out = wasm.call(1702, flat3(points));
+  return out === NO_WASM ? pathLength3Ts(points) : (out as number);
+}
+
+/** pathLength3's TypeScript body (the one that runs without stage.wasm). */
+export const pathLength3Ts = (points: readonly Pt3[]): number => points.slice(1).reduce((n, p, i) => n + span(points[i], p), 0);
 
 /** The point of a path nearest `p` on the drawing: the piece it's on (from corner `i`), how far along it (0 to 1), the point with its height, and how far it is from `p`. */
 export function nearestOnPath(points: readonly Pt3[], p: Pt): { i: number; t: number; at: Pt3; d: number } | null {
+  const out = wasm.call(1703, [flat3(points), [p.x, p.y]]);
+  if (out === NO_WASM) return nearestOnPathTs(points, p);
+  const f = out as Float64Array;
+  if (f[0] === 0) return null;
+  return { i: f[1]!, t: f[2]!, at: { x: f[3]!, y: f[4]!, z: f[5]! }, d: f[6]! };
+}
+
+/** nearestOnPath's TypeScript body (the one that runs without stage.wasm). */
+export function nearestOnPathTs(points: readonly Pt3[], p: Pt): { i: number; t: number; at: Pt3; d: number } | null {
   let best: { i: number; t: number; at: Pt3; d: number } | null = null;
   for (let i = 0; i + 1 < points.length; i++) {
     const [a, b] = [points[i], points[i + 1]];
@@ -53,6 +95,20 @@ export function nearestOnPath(points: readonly Pt3[], p: Pt): { i: number; t: nu
 
 /** A path split in two at the point `t` along its piece from corner `i`; null when that's one of its ends. */
 export function splitPath(points: readonly Pt3[], i: number, t: number): [Pt3[], Pt3[]] | null {
+  const out = wasm.call(1704, [flat3(points), i, t]);
+  if (out === NO_WASM) return splitPathTs(points, i, t);
+  const f = out as Float64Array;
+  if (f[0] === 0) return null;
+  const take = (from: number, n: number): Pt3[] => Array.from({ length: n }, (_, k) => ({ x: f[from + 3 * k]!, y: f[from + 3 * k + 1]!, z: f[from + 3 * k + 2]! }));
+  const headN = f[1]!;
+  const head = take(2, headN);
+  const tailN = f[2 + 3 * headN]!;
+  const tail = take(3 + 3 * headN, tailN);
+  return [head, tail];
+}
+
+/** splitPath's TypeScript body (the one that runs without stage.wasm). */
+export function splitPathTs(points: readonly Pt3[], i: number, t: number): [Pt3[], Pt3[]] | null {
   const a = points[i];
   const b = points[i + 1];
   if (!a || !b) return null;
@@ -92,6 +148,23 @@ export interface Network {
 
 /** The network of `paths`, corners within `join` of each other in 3D made one. */
 export function network(paths: readonly NetPath[], join = JOIN): Network {
+  const out = wasm.call(1705, [join, paths.map((p) => p.points.length), paths.flatMap((p) => flat3(p.points))]);
+  if (out === NO_WASM) return networkTs(paths, join);
+  const f = out as Float64Array;
+  const n = f[0]!;
+  const nodes: Pt3[] = [];
+  for (let k = 0; k < n; k++) nodes.push({ x: f[1 + 3 * k]!, y: f[2 + 3 * k]!, z: f[3 + 3 * k]! });
+  const m = f[1 + 3 * n]!;
+  const edges: { a: number; b: number; length: number; path: string }[] = [];
+  for (let k = 0; k < m; k++) {
+    const at = 2 + 3 * n + 4 * k;
+    edges.push({ a: f[at]!, b: f[at + 1]!, length: f[at + 2]!, path: paths[f[at + 3]!]!.id });
+  }
+  return { nodes, edges };
+}
+
+/** network's TypeScript body (the one that runs without stage.wasm). */
+export function networkTs(paths: readonly NetPath[], join = JOIN): Network {
   const nodes: Pt3[] = [];
   const edges: { a: number; b: number; length: number; path: string }[] = [];
   const nodeAt = (p: Pt3): number => {
@@ -108,10 +181,22 @@ export function network(paths: readonly NetPath[], join = JOIN): Network {
 }
 
 /** The network's corners within `within` of `p` on the drawing (whatever their height). */
-export const nodesNear = (net: Network, p: Pt, within: number): number[] => net.nodes.flatMap((q, k) => (flat(q, p) <= within ? [k] : []));
+export function nodesNear(net: Network, p: Pt, within: number): number[] {
+  const out = wasm.call(1706, [flat3(net.nodes), [p.x, p.y], within]);
+  return out === NO_WASM ? nodesNearTs(net, p, within) : Array.from(out as Float64Array);
+}
 
-/** The network's corners inside an outline on the drawing. */
-export const nodesInside = (net: Network, ring: readonly Pt[]): number[] => net.nodes.flatMap((q, k) => (insideRing(q, ring) ? [k] : []));
+/** nodesNear's TypeScript body (the one that runs without stage.wasm). */
+export const nodesNearTs = (net: Network, p: Pt, within: number): number[] => net.nodes.flatMap((q, k) => (flat(q, p) <= within ? [k] : []));
+
+/** The network's corners inside an outline on the drawing (stage.wasm, module 17, op 1708). */
+export function nodesInside(net: Network, ring: readonly Pt[]): number[] {
+  const out = wasm.call(1708, [flat3(net.nodes), flat2(ring)]);
+  return out === NO_WASM ? nodesInsideTs(net, ring) : Array.from(out as Float64Array);
+}
+
+/** nodesInside's TypeScript body (the one that runs without stage.wasm). */
+export const nodesInsideTs = (net: Network, ring: readonly Pt[]): number[] => net.nodes.flatMap((q, k) => (insideRing(q, ring) ? [k] : []));
 
 function toSegment(p: Pt, a: Pt, b: Pt): number {
   const dx = b.x - a.x;
@@ -124,7 +209,13 @@ function toSegment(p: Pt, a: Pt, b: Pt): number {
 export const ATTACH = 50;
 
 /** The network's corners at an outline on the drawing: inside it, or within `within` of its sides. */
-export const nodesAt = (net: Network, ring: readonly Pt[], within = ATTACH): number[] =>
+export function nodesAt(net: Network, ring: readonly Pt[], within = ATTACH): number[] {
+  const out = wasm.call(1707, [flat3(net.nodes), flat2(ring), within]);
+  return out === NO_WASM ? nodesAtTs(net, ring, within) : Array.from(out as Float64Array);
+}
+
+/** nodesAt's TypeScript body (the one that runs without stage.wasm). */
+export const nodesAtTs = (net: Network, ring: readonly Pt[], within = ATTACH): number[] =>
   net.nodes.flatMap((q, k) => (insideRing(q, ring) || ring.some((a, i) => toSegment(q, a, ring[(i + 1) % ring.length]) <= within) ? [k] : []));
 
 /** Where equipment whose middle is `height` up joins the network at an outline (its own, or its rack's): the corners there, each with the rise or drop from the equipment to it. */
@@ -140,6 +231,16 @@ export const joinAtDrop = (net: Network, at: Pt, to: Pt, height: number, within 
  * takes (by edge), or null when no way joins them.
  */
 export function shortestRoute(net: Network, from: ReadonlyMap<number, number>, to: ReadonlyMap<number, number>): { length: number; edges: number[] } | null {
+  const out = wasm.call(1709, routeWire(net, from, to));
+  if (out === NO_WASM) return shortestRouteTs(net, from, to);
+  const f = out as Float64Array;
+  if (f[0] === 0) return null;
+  const n = f[2]!;
+  return { length: f[1]!, edges: Array.from(f.subarray(3, 3 + n)) };
+}
+
+/** shortestRoute's TypeScript body (the one that runs without stage.wasm). */
+export function shortestRouteTs(net: Network, from: ReadonlyMap<number, number>, to: ReadonlyMap<number, number>): { length: number; edges: number[] } | null {
   const near = new Map<number, { to: number; edge: number; length: number }[]>();
   net.edges.forEach((e, k) => {
     near.set(e.a, [...(near.get(e.a) ?? []), { to: e.b, edge: k, length: e.length }]);
@@ -254,6 +355,21 @@ function search(arcs: ReadonlyMap<number, readonly Arc[]>, start: number, goal: 
  * joined at) isn't one, so isn't offered.
  */
 export function shortestRoutes(net: Network, from: ReadonlyMap<number, number>, to: ReadonlyMap<number, number>, k = ROUTE_LETTERS.length): { length: number; edges: number[] }[] {
+  const out = wasm.call(1710, routeWire(net, from, to, k));
+  if (out === NO_WASM) return shortestRoutesTs(net, from, to, k);
+  const f = out as Float64Array;
+  const routes: { length: number; edges: number[] }[] = [];
+  let at = 1;
+  for (let r = 0; r < f[0]!; r++) {
+    const n = f[at + 1]!;
+    routes.push({ length: f[at]!, edges: Array.from(f.subarray(at + 2, at + 2 + n)) });
+    at += 2 + n;
+  }
+  return routes;
+}
+
+/** shortestRoutes' TypeScript body (the one that runs without stage.wasm). */
+export function shortestRoutesTs(net: Network, from: ReadonlyMap<number, number>, to: ReadonlyMap<number, number>, k = ROUTE_LETTERS.length): { length: number; edges: number[] }[] {
   const start = net.nodes.length;
   const goal = start + 1;
   const arcs = new Map<number, Arc[]>();

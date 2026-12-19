@@ -3,7 +3,7 @@
 // whole-number channels go in (a channel named "1A" has no place in the format), and a level that rounds to
 // 0% is left out. Pure: the Looks palette saves the text as a file.
 
-import type { Look } from "../showTypes.ts";
+import type { Look } from "@rodeo.build/stage/showTypes";
 
 /** How many channels one Chan line holds. */
 export const CHANNELS_PER_LINE = 8;

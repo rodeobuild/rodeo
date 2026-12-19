@@ -12,7 +12,7 @@ import type { Row } from "../menu.ts";
 import { errorMessage, toast } from "../toast.ts";
 import { pngOf } from "./pixels.ts";
 import { slicesNow } from "./sliceOverlay.ts";
-import { cropRgba, defaultSliceName, sizeOf, uniqueNames } from "./sliceMath.ts";
+import { cropRgba, defaultSliceName, sizeOf, uniqueNames } from "@rodeo.build/raster/sliceMath";
 import { canvasPicture, fileBaseName, hasCanvas, sliceCanvas, userSlices } from "./sliceStore.ts";
 
 /** A file name without the characters a file system refuses. */

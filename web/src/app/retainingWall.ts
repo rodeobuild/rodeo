@@ -21,7 +21,7 @@ import {
   type RetainingPart,
   type RetainingVertex,
   type RunSource,
-} from "./retainingShapes.ts";
+} from "@rodeo.build/site/retainingShapes";
 import { modelsIn, modifierClass, nearColour, pen, selectedTop, surfaceHeightAt, terrainOf, updateSiteModels } from "./siteModel.ts";
 import type { Pt3, SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import { pathOutline } from "@rodeo.build/site/sitePathShapes";

@@ -15,7 +15,7 @@ import { BaseTool, type Painter, type PointerInfo } from "../../app/tools.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import type { Pt } from "@rodeo.build/vwx";
 import { readShow, writeShowIn } from "./show.ts";
-import { DEFAULT_STAGE, fromStage, STAGE_KEY, stageText, toStage, type StageFrame } from "./stage.ts";
+import { DEFAULT_STAGE, fromStage, STAGE_KEY, stageText, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 
 /** The drawing's stage frame, set or the stand-in. */
 export function stageFrame(): StageFrame {

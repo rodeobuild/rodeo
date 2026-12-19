@@ -4,10 +4,18 @@
 // difference), and what it draws: its outline in plan and its parts in 3D. A rack stands with its
 // front along local y = 0, centred on x = 0, running back to y = its overall depth. Kept apart so it
 // runs without the page.
+//
+// The loops (frameFront, firstFreeSlot, firstFreeUnit, rackDrawing, the frame's inner dividers and
+// leanBack) run in stage.wasm (module 6, ops 601 to 606, rust/src/rack_shapes.rs) once the program hands
+// it the module; each keeps its TypeScript body as <name>Ts, which runs without it. geom's prism draws
+// every box and profile, so it stays here: rackDrawing hands the module's boxes back to prism, and
+// leanBack leans the faces prism built.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { RACK_UNIT } from "./rackRulerShapes.ts";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
+import { wasm } from "./wasm.ts";
 
 export const RACK_STYLES = ["Rack (4-post)", "Rack (2-post)", "Console", "Enclosure"] as const;
 export type RackStyle = (typeof RACK_STYLES)[number];
@@ -23,6 +31,9 @@ export const CUSTOM_OPENING = "Custom";
 
 /** the thinnest post (or a console's cladding) narrowing a rack leaves, mm */
 export const MIN_POST = 10;
+
+/** the most slots, power supplies, units or dividers a loop counts to; a bigger count is refused (both bodies) */
+const MAX_PARTS = 100000;
 
 /** What a rack is made of, as kept; its overall size follows (rackOverall). */
 export interface RackSize {
@@ -140,8 +151,64 @@ const fromSide = (faces: Solid): Solid => faces.map((f) => f.flatMap((_, i) => (
 /** a box and its mirror across x = 0 */
 const pair = (x0: number, x1: number, y0: number, y1: number, z0: number, z1: number): Solid => [...box(x0, x1, y0, y1, z0, z1), ...box(-x1, -x0, y0, y1, z0, z1)];
 
-/** What a rack draws, as its style and options ask (covers and doors not on a 2-post rack, nor rails on a console). */
+/** What a rack draws, as its style and options ask (covers and doors not on a 2-post rack, nor rails on a console). Stage.wasm (op 604) does the plan and the boxes; prism draws the solids here. */
 export function rackDrawing(k: RackSize, options: RackOptions): RackDrawing {
+  const style = RACK_STYLES.indexOf(k.style);
+  const out = wasm.call(604, [
+    Float64Array.of(
+      style,
+      k.units,
+      k.enclosureHeight,
+      k.opening,
+      k.depth,
+      k.postWidth,
+      k.postDepth,
+      k.top,
+      k.base,
+      k.slope,
+      k.panel,
+      options.rails ? 1 : 0,
+      options.sidePanels ? 1 : 0,
+      options.frontDoor ? 1 : 0,
+      options.rearDoor ? 1 : 0,
+    ),
+  ]);
+  if (out === NO_WASM) return rackDrawingTs(k, options);
+  const f = out as ArrayLike<number>;
+  let at = 0;
+  const n = (): number => f[at++]!;
+  const pt = (): Pt => ({ x: n(), y: n() });
+  const outline = [pt(), pt(), pt(), pt()];
+  const front: [Pt, Pt] = [pt(), pt()];
+  const label = pt();
+  const posts = Array.from({ length: n() }, () => [pt(), pt(), pt(), pt()]);
+  const lines: [Pt, Pt][] = Array.from({ length: n() }, () => [pt(), pt()]);
+  const solids: { part: RackPart; faces: Solid }[] = [];
+  const pieces = n();
+  for (let i = 0; i < pieces; i++) {
+    const part = PARTS[n()]!;
+    const kind = n();
+    let faces: Solid;
+    if (kind === 0) {
+      const count = n();
+      const boxes = Array.from({ length: count }, () => [n(), n(), n(), n(), n(), n()]);
+      faces = boxes.flatMap((b) => box(b[0]!, b[1]!, b[2]!, b[3]!, b[4]!, b[5]!));
+    } else {
+      const zlo = n();
+      const zhi = n();
+      const profile = Array.from({ length: 6 }, () => pt());
+      faces = fromSide(prism([profile], zlo, zhi));
+    }
+    if (faces.length) solids.push({ part, faces });
+  }
+  return { outline, posts, lines, front, label, solids };
+}
+
+/** the parts a rack's solids are, by the code the module sends (RackPart's order) */
+const PARTS: readonly RackPart[] = ["frame", "panel", "rail", "door"];
+
+/** rackDrawing's TypeScript body (the one that runs without stage.wasm). */
+export function rackDrawingTs(k: RackSize, options: RackOptions): RackDrawing {
   const { height: H, width: W, depth: D } = rackOverall(k);
   const w = W / 2;
   const o = k.opening / 2;
@@ -242,8 +309,16 @@ export function unitAt(f: MountFace, u: number): { y: number; z: number; slope: 
   return { y: f.y + (f.rear ? -1 : 1) * up * Math.sin(s), z: f.z + up * Math.cos(s), slope: f.slope };
 }
 
-/** The highest unit a piece `units` tall fits from with none of `taken` in the way (each from its unit up so many); past the rack's units (on top) when it's full. */
+/** The highest unit a piece `units` tall fits from with none of `taken` in the way (each from its unit up so many); past the rack's units (on top) when it's full. Stage.wasm (op 603) runs the search. */
 export function firstFreeUnit(rackUnits: number, taken: readonly { readonly u: number; readonly units: number }[], units: number): number {
+  const out = wasm.call(603, [Float64Array.of(rackUnits, units), Float64Array.from(taken.flatMap((t) => [t.u, t.units]))]);
+  if (out === NO_WASM) return firstFreeUnitTs(rackUnits, taken, units);
+  return (out as ArrayLike<number>)[0]!;
+}
+
+/** firstFreeUnit's TypeScript body (the one that runs without stage.wasm). */
+export function firstFreeUnitTs(rackUnits: number, taken: readonly { readonly u: number; readonly units: number }[], units: number): number {
+  if (rackUnits > MAX_PARTS) throw new Error("A rack has too many units to fill.");
   const need = Math.max(1, Math.ceil(units));
   const busy = (u: number): boolean => taken.some((t) => t.u >= 1 && u >= t.u && u < t.u + Math.max(1, Math.ceil(t.units)));
   for (let u = rackUnits - need + 1; u >= 1; u--) {
@@ -258,11 +333,25 @@ export function firstFreeUnit(rackUnits: number, taken: readonly { readonly u: n
 export const FACE_PLATE = 3;
 export const EAR = 25;
 
-/** Faces leaned back `slope` degrees about the x axis, their tops going back (+y). */
-const leanBack = (faces: Solid, slope: number): Solid => {
+/** The inner-face type a lean or a divider takes (the module's or the TypeScript's). */
+type Lean = (faces: Solid, slope: number) => Solid;
+type Dividers = (split: readonly FaceRect[], width: number, height: number) => { x: number[]; z: number[] };
+
+/** Faces leaned back `slope` degrees about the x axis, their tops going back (+y). One call to stage.wasm (op 606); leanBackTs runs without it. */
+function leanBack(faces: Solid, slope: number): Solid {
+  if (!faces.length) return [];
+  const out = wasm.call(606, [Float64Array.from(faces.flat()), Float64Array.from(faces, (f) => f.length), Float64Array.of(slope)]);
+  if (out === NO_WASM) return leanBackTs(faces, slope);
+  const f = out as ArrayLike<number>;
+  let at = 0;
+  return faces.map((face) => Array.from({ length: face.length }, () => f[at++]!));
+}
+
+/** leanBack's TypeScript body (the one that runs without stage.wasm). */
+export function leanBackTs(faces: Solid, slope: number): Solid {
   const s = rad(slope);
-  return faces.map((f) => f.flatMap((v, i) => (i % 3 === 0 ? [v, f[i + 1] * Math.cos(s) + f[i + 2] * Math.sin(s), -f[i + 1] * Math.sin(s) + f[i + 2] * Math.cos(s)] : [])));
-};
+  return faces.map((f) => f.flatMap((v, i) => (i % 3 === 0 ? [v, f[i + 1]! * Math.cos(s) + f[i + 2]! * Math.sin(s), -f[i + 1]! * Math.sin(s) + f[i + 2]! * Math.cos(s)] : [])));
+}
 
 /** The outline from above of what's `width` wide over parts' faces. */
 const outlineOf = (width: number, parts: readonly Solid[]): Pt[] => {
@@ -276,10 +365,19 @@ const outlineOf = (width: number, parts: readonly Solid[]): Pt[] => {
  * and its outline from above. A module in a frame's slot has a panel and no ears.
  */
 export function equipmentSolid(width: number, height: number, depth: number, racked: boolean, slope: number, ear = EAR): { panel: Solid; body: Solid; outline: Pt[] } {
+  return equipmentSolidWith(leanBack, width, height, depth, racked, slope, ear);
+}
+
+/** equipmentSolid's TypeScript body (the one that runs without stage.wasm). */
+export function equipmentSolidTs(width: number, height: number, depth: number, racked: boolean, slope: number, ear = EAR): { panel: Solid; body: Solid; outline: Pt[] } {
+  return equipmentSolidWith(leanBackTs, width, height, depth, racked, slope, ear);
+}
+
+function equipmentSolidWith(lean: Lean, width: number, height: number, depth: number, racked: boolean, slope: number, ear: number): { panel: Solid; body: Solid; outline: Pt[] } {
   const w = width / 2;
   const eared = racked && w > ear;
-  const panel = eared ? leanBack(box(-w, w, -FACE_PLATE, 0, 0, height), slope) : [];
-  const body = leanBack(eared ? box(-(w - ear), w - ear, 0, depth, 0, height) : box(-w, w, 0, depth, 0, height), slope);
+  const panel = eared ? lean(box(-w, w, -FACE_PLATE, 0, 0, height), slope) : [];
+  const body = lean(eared ? box(-(w - ear), w - ear, 0, depth, 0, height) : box(-w, w, 0, depth, 0, height), slope);
   return { panel, body, outline: outlineOf(width, [panel, body]) };
 }
 
@@ -292,8 +390,17 @@ const SLOT_PROUD = 1;
  * from its side) and up from the foot, standing proud of the face, leaning back `slope` degrees.
  */
 export function slotsSolid(slots: readonly { readonly rect: FaceRect; readonly rear: boolean }[], depth: number, panel: boolean, slope: number): Solid {
+  return slotsSolidWith(leanBack, slots, depth, panel, slope);
+}
+
+/** slotsSolid's TypeScript body (the one that runs without stage.wasm). */
+export function slotsSolidTs(slots: readonly { readonly rect: FaceRect; readonly rear: boolean }[], depth: number, panel: boolean, slope: number): Solid {
+  return slotsSolidWith(leanBackTs, slots, depth, panel, slope);
+}
+
+function slotsSolidWith(lean: Lean, slots: readonly { readonly rect: FaceRect; readonly rear: boolean }[], depth: number, panel: boolean, slope: number): Solid {
   const face = panel ? -FACE_PLATE : 0;
-  return leanBack(
+  return lean(
     slots.flatMap(({ rect: r, rear }) => (rear ? box(-r.x1, -r.x0, depth, depth + SLOT_PROUD, r.z0, r.z1) : box(r.x0, r.x1, face - SLOT_PROUD, face, r.z0, r.z1))),
     slope,
   );
@@ -326,9 +433,21 @@ export interface FaceRect {
 /**
  * A rack frame's front: `across` × `up` slots in what its ears, walls and power supplies leave,
  * numbered left to right from the top row; and its power supplies, each `psuSize` % of a slot's
- * width, side by side at their side, the frame's full height inside.
+ * width, side by side at their side, the frame's full height inside. Stage.wasm (op 601) does the sums.
  */
 export function frameFront(width: number, height: number, across: number, up: number, psus: number, psuSide: PsuSide, psuSize: number): { slots: FaceRect[]; psus: FaceRect[] } {
+  const out = wasm.call(601, [Float64Array.of(width, height, across, up, psus, psuSide === "Left" ? 0 : 1, psuSize)]);
+  if (out === NO_WASM) return frameFrontTs(width, height, across, up, psus, psuSide, psuSize);
+  const f = out as ArrayLike<number>;
+  let at = 0;
+  const rects = (): FaceRect[] => Array.from({ length: f[at++]! }, () => ({ x0: f[at++]!, x1: f[at++]!, z0: f[at++]!, z1: f[at++]! }));
+  const slots = rects();
+  return { slots, psus: rects() };
+}
+
+/** frameFront's TypeScript body (the one that runs without stage.wasm). */
+export function frameFrontTs(width: number, height: number, across: number, up: number, psus: number, psuSide: PsuSide, psuSize: number): { slots: FaceRect[]; psus: FaceRect[] } {
+  if (across > MAX_PARTS || up > MAX_PARTS || psus > MAX_PARTS || across * up > MAX_PARTS) throw new Error("A rack frame has too many slots or power supplies to draw.");
   const x0 = -width / 2 + EAR + FRAME_WALL;
   const x1 = width / 2 - EAR - FRAME_WALL;
   const z0 = FRAME_WALL;
@@ -360,13 +479,43 @@ export function runRect(slots: readonly FaceRect[], run: readonly number[]): Fac
   return { x0: Math.min(...rects.map((r) => r.x0)), x1: Math.max(...rects.map((r) => r.x1)), z0: Math.min(...rects.map((r) => r.z0)), z1: Math.max(...rects.map((r) => r.z1)) };
 }
 
-/** The first slot a piece `count` slots big fits from with none of `taken` in its way; 0 when it fits nowhere. */
+/** The first slot a piece `count` slots big fits from with none of `taken` in its way; 0 when it fits nowhere. Stage.wasm (op 602) runs the search. */
 export function firstFreeSlot(across: number, up: number, taken: ReadonlySet<number>, count: number, direction: SlotDirection): number {
+  const out = wasm.call(602, [Float64Array.of(across, up, count, direction === "Horizontal" ? 0 : 1), Float64Array.from(taken)]);
+  if (out === NO_WASM) return firstFreeSlotTs(across, up, taken, count, direction);
+  return (out as ArrayLike<number>)[0]!;
+}
+
+/** firstFreeSlot's TypeScript body (the one that runs without stage.wasm). */
+export function firstFreeSlotTs(across: number, up: number, taken: ReadonlySet<number>, count: number, direction: SlotDirection): number {
+  if (across > MAX_PARTS || up > MAX_PARTS || across * up > MAX_PARTS) throw new Error("A frame has too many slots to fill.");
   for (let start = 1; start <= across * up; start++) {
     const run = slotRun(across, up, start, count, direction);
     if (run && run.every((n) => !taken.has(n))) return start;
   }
   return 0;
+}
+
+/** The inner dividers of a frame's front: the distinct edges of the slots' x and z values inside the walls (dividersTs). */
+export function dividersTs(split: readonly FaceRect[], width: number, height: number): { x: number[]; z: number[] } {
+  const w = width / 2;
+  const inner = w - EAR;
+  const t = FRAME_WALL;
+  const edges = (values: number[], lo: number, hi: number): number[] => [...new Set(values.map((v) => Math.round(v * 100) / 100))].filter((v) => v > lo + 1 && v < hi - 1);
+  return { x: edges(split.flatMap((r) => [r.x0, r.x1]), -inner + t, inner - t), z: edges(split.flatMap((r) => [r.z0, r.z1]), t, height - t) };
+}
+
+/** The same as dividersTs, in stage.wasm (op 605): one call for the frame's x and z edges. */
+function innerDividers(split: readonly FaceRect[], width: number, height: number): { x: number[]; z: number[] } {
+  if (!split.length) return { x: [], z: [] };
+  const out = wasm.call(605, [Float64Array.of(width, height), Float64Array.from(split.flatMap((r) => [r.x0, r.x1, r.z0, r.z1]))]);
+  if (out === NO_WASM) return dividersTs(split, width, height);
+  const f = out as ArrayLike<number>;
+  const nx = f[0]!;
+  const x = Array.from({ length: nx }, (_, i) => f[1 + i]!);
+  const nz = f[1 + nx]!;
+  const z = Array.from({ length: nz }, (_, i) => f[2 + nx + i]!);
+  return { x, z };
 }
 
 /**
@@ -375,6 +524,15 @@ export function firstFreeSlot(across: number, up: number, taken: ReadonlySet<num
  * across its front when asked for; leaning back `slope` degrees.
  */
 export function frameSolid(type: FrameType, width: number, height: number, depth: number, psus: readonly FaceRect[], door: boolean, slope: number, slots: readonly FaceRect[] = []): { body: Solid; ears: Solid; psu: Solid; door: Solid; outline: Pt[] } {
+  return frameSolidWith(leanBack, innerDividers, type, width, height, depth, psus, door, slope, slots);
+}
+
+/** frameSolid's TypeScript body (the one that runs without stage.wasm). */
+export function frameSolidTs(type: FrameType, width: number, height: number, depth: number, psus: readonly FaceRect[], door: boolean, slope: number, slots: readonly FaceRect[] = []): { body: Solid; ears: Solid; psu: Solid; door: Solid; outline: Pt[] } {
+  return frameSolidWith(leanBackTs, dividersTs, type, width, height, depth, psus, door, slope, slots);
+}
+
+function frameSolidWith(lean: Lean, divide: Dividers, type: FrameType, width: number, height: number, depth: number, psus: readonly FaceRect[], door: boolean, slope: number, slots: readonly FaceRect[]): { body: Solid; ears: Solid; psu: Solid; door: Solid; outline: Pt[] } {
   const w = width / 2;
   const inner = w - EAR;
   const t = FRAME_WALL;
@@ -383,14 +541,12 @@ export function frameSolid(type: FrameType, width: number, height: number, depth
       ? [...box(-inner, inner, 0, depth, 0, t), ...box(-inner, inner, depth - t, depth, t, Math.max(2 * t, height * TRAY_LIP))]
       : [...pair(inner - t, inner, 0, depth, 0, height), ...box(-inner + t, inner - t, 0, depth, 0, t), ...box(-inner + t, inner - t, 0, depth, height - t, height), ...box(-inner + t, inner - t, depth - t, depth, t, height - t)];
   // a thin divider along each slot's edge inside the frame, so the slots show from the front and from above
-  const edges = (values: number[], lo: number, hi: number): number[] => [...new Set(values.map((v) => Math.round(v * 100) / 100))].filter((v) => v > lo + 1 && v < hi - 1);
   const split = type === "Tray" ? [] : slots;
-  const innerX = edges(split.flatMap((r) => [r.x0, r.x1]), -inner + t, inner - t);
-  const innerZ = edges(split.flatMap((r) => [r.z0, r.z1]), t, height - t);
+  const { x: innerX, z: innerZ } = divide(split, width, height);
   const dividers = [...innerX.flatMap((x) => box(x - t / 4, x + t / 4, 0, depth, t, height - t)), ...innerZ.flatMap((z) => box(-inner + t, inner - t, 0, depth, z - t / 4, z + t / 4))];
   const ears = pair(inner, w, -FACE_PLATE, 0, 0, height);
   const psu = psus.flatMap((p) => box(p.x0 + PSU_GAP, p.x1 - PSU_GAP, -FACE_PLATE, depth / 2, p.z0 + PSU_GAP, p.z1 - PSU_GAP));
   const front = door ? box(-inner, inner, -FACE_PLATE - DOOR_GAP - FRAME_DOOR, -FACE_PLATE - DOOR_GAP, 0, height) : [];
-  const parts = { body: leanBack([...body, ...dividers], slope), ears: leanBack(ears, slope), psu: leanBack(psu, slope), door: leanBack(front, slope) };
+  const parts = { body: lean([...body, ...dividers], slope), ears: lean(ears, slope), psu: lean(psu, slope), door: lean(front, slope) };
   return { ...parts, outline: outlineOf(width, [parts.body, parts.ears, parts.door]) };
 }

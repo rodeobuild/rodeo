@@ -4,7 +4,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { ADJACENCY_MATRIX, ADJACENCY_SCORE, adjacencySettings, linkSpaces, placeDiagram, spaceAt, STACKING_DIAGRAM, type SpaceNode } from "../adjacency.ts";
-import { MAX_STRENGTH, MIN_STRENGTH } from "../adjacencyShapes.ts";
+import { MAX_STRENGTH, MIN_STRENGTH } from "@rodeo.build/building/adjacencyShapes";
 import { dist } from "@rodeo.build/geom/geom";
 import { ACCENT } from "../renderer.ts";
 import { store } from "../state.ts";

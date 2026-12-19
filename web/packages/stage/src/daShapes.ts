@@ -4,7 +4,9 @@
 // where a DA placed on the circuit splits it. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { PASSIVE, signalNamed, UNKNOWN, type Socket } from "./ccadShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export const DA_TYPES = ["Video", "Audio"] as const;
 export type DaType = (typeof DA_TYPES)[number];
@@ -85,8 +87,20 @@ export function daSockets(existing: readonly Socket[], fields: DaFields): Socket
   return [...ins, ...kept.sort(bySlot), ...others];
 }
 
-/** The point of a run of lines nearest `p`, and how far it is; null for a run of fewer than two points. */
+/**
+ * The point of a run of lines nearest `p`, and how far it is; null for a run of fewer than two points. One call to
+ * stage.wasm (op 3401); the TypeScript body runs without it.
+ */
 export function nearestOnPath(points: readonly Pt[], p: Pt): { at: Pt; distance: number } | null {
+  const out = wasm.call(3401, [Float64Array.from(points.flatMap((q) => [q.x, q.y])), Float64Array.of(p.x, p.y)]);
+  if (out === NO_WASM) return nearestOnPathTs(points, p);
+  const f = out as ArrayLike<number>;
+  if (!f[0]) return null;
+  return { at: { x: f[1]!, y: f[2]! }, distance: f[3]! };
+}
+
+/** nearestOnPath's TypeScript body (the one that runs without stage.wasm). */
+export function nearestOnPathTs(points: readonly Pt[], p: Pt): { at: Pt; distance: number } | null {
   let best: { at: Pt; distance: number } | null = null;
   for (let i = 1; i < points.length; i++) {
     const a = points[i - 1];

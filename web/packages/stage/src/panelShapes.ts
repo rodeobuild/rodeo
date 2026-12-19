@@ -7,7 +7,9 @@
 // box (BOX1), its ports named by a code and number (MIC01), each an input or output connector wired
 // through to the system. Kept apart so it runs without the page.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { PASSIVE, settingsNow, signalNamed, UNKNOWN, type Socket } from "./ccadShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type PanelKind = "term" | "jack" | "linked" | "connector";
 
@@ -78,6 +80,24 @@ export const portKey = (name: string, port: number): string => `${name}/${port}`
  * of the next panel.
  */
 export function nextPorts(prefix: string, start: PortPlace, count: number, size: number, taken: ReadonlySet<string>, others: ReadonlySet<string> = new Set()): PortPlace[] {
+  refuseEndlessPorts(count);
+  const group = groupOf(start.group);
+  const out = wasm.call(1901, [[prefix, group], [start.panel, start.port, count, size], [...taken], [...others]]);
+  if (out === NO_WASM) return nextPortsTs(prefix, start, count, size, taken, others);
+  const f = out as Float64Array;
+  const places: PortPlace[] = [];
+  for (let i = 0; i < f.length; i += 2) places.push({ group, panel: f[i]!, port: f[i + 1]! });
+  return places;
+}
+
+/** An infinite count of ports would never be reached: both bodies refuse it the same way. */
+function refuseEndlessPorts(count: number): void {
+  if (count === Number.POSITIVE_INFINITY) throw new Error("The ports would never run out: give a number of ports, not an endless count.");
+}
+
+/** nextPorts' TypeScript body (the one that runs without stage.wasm). */
+export function nextPortsTs(prefix: string, start: PortPlace, count: number, size: number, taken: ReadonlySet<string>, others: ReadonlySet<string> = new Set()): PortPlace[] {
+  refuseEndlessPorts(count);
   const out: PortPlace[] = [];
   let p: PortPlace = { group: groupOf(start.group), panel: whole(start.panel), port: whole(start.port) };
   if (p.port > size) p = { ...p, panel: p.panel + 1, port: 1 };
@@ -137,6 +157,14 @@ export const connectorPort = (code: string, port: number): string => (port > 0 ?
  * (its ports, by connectorPort); all 0 (no number) from 0.
  */
 export function nextConnectorPorts(code: string, start: number, count: number, taken: ReadonlySet<string>): number[] {
+  if (!(start > 0)) return Array.from({ length: count }, () => 0);
+  const out = wasm.call(1902, [[code], [start, count], [...taken]]);
+  if (out === NO_WASM) return nextConnectorPortsTs(code, start, count, taken);
+  return Array.from(out as Float64Array);
+}
+
+/** nextConnectorPorts' TypeScript body (the one that runs without stage.wasm). */
+export function nextConnectorPortsTs(code: string, start: number, count: number, taken: ReadonlySet<string>): number[] {
   if (!(start > 0)) return Array.from({ length: count }, () => 0);
   const out: number[] = [];
   for (let n = whole(start); out.length < count; n++) if (!taken.has(connectorPort(code, n))) out.push(n);

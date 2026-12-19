@@ -7,9 +7,11 @@
 // or two starts, 0.3183 for three or four). Pure geometry in mm, centred on the origin.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { keyway, type HoleDrawing } from "./machineShapes.ts";
-import { empty, MAX_GEAR_TEETH, MIN_GEAR_TEETH, spurGearFront, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { drawingOf, keyway, type HoleDrawing } from "./machineShapes.ts";
+import { empty, MAX_GEAR_TEETH, MIN_GEAR_TEETH, spurGearFront, wheelArgs, wheelProblem, wheelSide, type Wheel } from "./gearShapes.ts";
 import { MAX_SPOKES, spokeOpenings } from "./pulleyShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** points along a thread's helix seen from the front, along the rim's throat, and round a rounded corner */
 const HELIX_STEPS = 16;
@@ -274,7 +276,12 @@ function boreFront(d: HoleDrawing, bore: Bore): void {
  * front, from its right or left end, cut across its threads, or cut along its axis; with `beyond`,
  * the axis and pitch lines (or circle) and centre lines reaching that far past it.
  */
-export function wormDrawing(w: Worm, view: WormView, beyond: number | null): HoleDrawing {
+export function wormDrawingTs(w: Worm, view: WormView, beyond: number | null): HoleDrawing {
+  // a detailed worm's front views step through every turn of the face: refuse a pitch that isn't above 0, or more than
+  // MAX_WORM_TURNS turns (the loops would not end, or would take far too long); machine.wasm refuses the same
+  if ((view === "front" || view === "frontSection") && w.profile !== "schematic" && !(w.axialPitch > 0 && w.faceWidth / w.axialPitch <= MAX_WORM_TURNS)) {
+    throw new Error(`a worm's thread is drawn turn by turn: its pitch must be above 0 and its face at most ${MAX_WORM_TURNS} turns`);
+  }
   const { outside, root } = wormSizes(w);
   const o = { x: 0, y: 0 };
   if (view === "front" || view === "frontSection") {
@@ -298,6 +305,100 @@ export function wormDrawing(w: Worm, view: WormView, beyond: number | null): Hol
     d.lines.push([{ x: -reach, y: 0 }, { x: reach, y: 0 }], [{ x: 0, y: -reach }, { x: 0, y: reach }]);
   }
   return d;
+}
+
+// The routed exports (module 8). A worm is one call in machine.wasm (ops 801 for wormDrawing), falling back on its
+// TypeScript body (wormDrawingTs) when the module is not in or hands its input over.
+
+/** The most turns a detailed worm's front view steps through (its face over its axial pitch). */
+export const MAX_WORM_TURNS = 2000;
+
+/** A worm as machine.wasm reads it: its sizes, the profile, hub and bore flags and sizes (0 when absent), then the view. */
+function wormArgs(w: Worm, view: WormView): (number | string)[] {
+  const { hub, bore } = w;
+  return [
+    w.pitchDiameter,
+    w.axialPitch,
+    w.pressureAngle,
+    w.starts,
+    w.faceWidth,
+    w.profile,
+    hub ? 1 : 0,
+    hub?.diameter ?? 0,
+    hub?.left ?? 0,
+    hub?.right ?? 0,
+    bore ? 1 : 0,
+    bore?.diameter ?? 0,
+    bore?.key ? 1 : 0,
+    bore?.key?.width ?? 0,
+    bore?.key?.depth ?? 0,
+    view,
+  ];
+}
+
+/** A worm in `view`, its axis running left to right through the origin: see wormDrawingTs. */
+export function wormDrawing(w: Worm, view: WormView, beyond: number | null): HoleDrawing {
+  const out = wasm.call(801, [...wormArgs(w, view), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : wormDrawingTs(w, view, beyond);
+}
+
+/** A worm gear as machine.wasm reads it: its wheel (wheelArgs), its gear sizes, the worm's starts and pitch diameter, the
+ * profile, the spokes (on or off, count, share), the four rim radii, then the view. */
+export function wormGearArgs(g: WormGear, view: WormGearView): unknown[] {
+  return [
+    wheelArgs(g),
+    g.circularPitch,
+    g.teeth,
+    g.pressureAngle,
+    g.starts,
+    g.wormPitchDiameter,
+    g.profile,
+    g.spokes ? 1 : 0,
+    g.spokes?.count ?? 0,
+    g.spokes?.share ?? 0,
+    g.radii.recessCorner,
+    g.radii.recessFillet,
+    g.radii.hubCorner,
+    g.radii.hubFillet,
+    view,
+  ];
+}
+
+/** A worm gear's drawing from the module's answer: its runs, circles and arcs, and the hidden runs apart. */
+function gearDrawingOf(v: unknown): HoleDrawing & { hidden: Pt[][] } {
+  const f = v as {
+    outlines: ArrayLike<number>;
+    outlineLens: readonly number[];
+    lines: ArrayLike<number>;
+    lineLens: readonly number[];
+    circles: ArrayLike<number>;
+    arcs: ArrayLike<number>;
+    hidden: ArrayLike<number>;
+    hiddenLens: readonly number[];
+  };
+  const runsOf = (flat: ArrayLike<number>, lens: readonly number[]): Pt[][] => {
+    const out: Pt[][] = [];
+    let i = 0;
+    for (const n of lens) {
+      const run: Pt[] = [];
+      for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+      out.push(run);
+    }
+    return out;
+  };
+  const circles: HoleDrawing["circles"][number][] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  const arcs: HoleDrawing["arcs"][number][] = [];
+  for (let i = 0; i < f.arcs.length; i += 5) arcs.push({ center: { x: f.arcs[i]!, y: f.arcs[i + 1]! }, radius: f.arcs[i + 2]!, start: f.arcs[i + 3]!, sweep: f.arcs[i + 4]! });
+  return { outlines: runsOf(f.outlines, f.outlineLens), lines: runsOf(f.lines, f.lineLens), circles, arcs, hidden: runsOf(f.hidden, f.hiddenLens) };
+}
+
+// the worm gear's routed export (module 8, op 802): its whole drawing in machine.wasm, its hidden lines apart; the
+// TypeScript body (wormGearDrawingTs) when the module is not in or hands its input over
+/** A worm gear in `view`, centred on the origin: see wormGearDrawingTs. */
+export function wormGearDrawing(g: WormGear, view: WormGearView, beyond: number | null): HoleDrawing & { hidden: Pt[][] } {
+  const out = wasm.call(802, [...wormGearArgs(g, view), beyond]);
+  return out !== NO_WASM ? gearDrawingOf(out) : wormGearDrawingTs(g, view, beyond);
 }
 
 /** Why `g` can't be drawn, or null when it can. */
@@ -448,7 +549,7 @@ function wormGearSolid(g: WormGear, beyond: number | null): HoleDrawing & { hidd
  * teeth at the throat, or schematic outside and pitch circles), cut through its axis, or from the
  * side not cut, with or without its hidden edges in `hidden`; with `beyond`, the centre lines.
  */
-export function wormGearDrawing(g: WormGear, view: WormGearView, beyond: number | null): HoleDrawing & { hidden: Pt[][] } {
+export function wormGearDrawingTs(g: WormGear, view: WormGearView, beyond: number | null): HoleDrawing & { hidden: Pt[][] } {
   const s = wormGearSizes(g);
   if (view === "front" || view === "back") {
     const d = spurGearFront({ ...g, pitchDiameter: s.pitchDiameter, profile: g.profile === "detailed" ? "involute" : "simplified" }, beyond);

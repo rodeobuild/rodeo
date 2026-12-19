@@ -45,12 +45,13 @@ import {
   type SeatAlignment,
   type StallOptions,
   type TableSet,
-} from "../planShapes.ts";
+} from "@rodeo.build/site/planShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 import { addPieces, PlaceTool, type Part } from "./detailing.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 type TableKind = "rect" | "round";
 
@@ -104,6 +105,7 @@ export class TableChairsTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const set: TableSet | null = this.kind === "rect" ? rectTable(this.length, this.width, this.ends) : roundTable(this.diameter, this.count);
     if (!set) return null;
     const poly = (pts: Pt[]): NewShape => ({ kind: "polygon", points: placed(pts, at, angle), closed: true });
@@ -182,6 +184,7 @@ export class DeskTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const set = desk(this.width, this.depth, this.config, this.returnWidth, this.returnDepth, this.withChair);
     if (!set) return null;
     // the top over the chair, so it hides the seat's front tucked under its edge
@@ -220,6 +223,7 @@ export class ShelvingTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     return shelving(this.width, this.depth, this.thickness, this.back)?.map((pts) => outlineAt(pts, at, angle)) ?? null;
   }
 
@@ -255,6 +259,7 @@ export class ClothesRodTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const set = clothesRod(this.length, this.rodFrom, this.withShelf ? this.shelfDepth : null);
     if (!set) return null;
     const [a, b] = placed(set.rod, at, angle);
@@ -318,6 +323,7 @@ export class BathShowerTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const tub = this.kind === "tub";
     const set = bath(this.kind, tub ? this.tubWidth : this.showerWidth, tub ? this.tubDepth : this.showerDepth, this.side, this.drainFrom);
     if (!set) return null;
@@ -354,6 +360,7 @@ export class GrabBarTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const set = grabBar(this.length, this.diameter, this.clearance);
     if (!set) return null;
     return [outlineAt(set.bar, at, angle), ...set.flanges.map((f) => outlineAt(f, at, angle))];
@@ -403,6 +410,7 @@ export class FireplaceTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const flue = this.flue ? { diameter: this.flueDiameter, offset: this.flueOffset } : null;
     const set = fireplace(this.width, this.rearWidth, this.depth, this.openingWidth, this.fireboxDepth, flue);
     if (!set) return null;
@@ -474,6 +482,7 @@ export class CabinetTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const counter = this.counter ? { overhang: this.overhang, splash: this.splash ? this.splashThickness : null } : null;
     const set = cabinet(this.kind, this.length, this.depths[this.kind], counter);
     if (!set) return null;
@@ -516,6 +525,7 @@ export class CustomCabinetTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const w = this.width / 2;
     const d = this.depth;
     const box = [{ x: -w, y: -d }, { x: w, y: -d }, { x: w, y: 0 }, { x: -w, y: 0 }];
@@ -588,6 +598,7 @@ export class CompartmentSinkTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const set = compartmentSink({ ...this.s, bowls: this.showBowls ? this.s.bowls : 0 });
     if (!set) return null;
     const outlines = [set.counter, set.rim, set.splash, ...set.bowls].flatMap((pts): Part[] => (pts ? [outlineAt(pts, at, angle)] : []));
@@ -667,6 +678,7 @@ export class ToiletStallTool extends WallFixtureTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const set = toiletStalls(this.stalls);
     if (!set) return null;
     const deg = (angle * 180) / Math.PI;
@@ -848,6 +860,7 @@ export class CeilingGridTool extends OutlineTool {
   }
 
   protected made(corners: Pt[]): void {
+    startSiteWasm();
     const grid = ceilingGrid(corners, this.width, this.length, degToRad(this.angle), this.centred);
     if (!grid) {
       toast("Draw a ceiling with some area, or set larger tiles in Preferences.", "info");
@@ -892,6 +905,7 @@ export class SeatingSectionTool extends OutlineTool {
   }
 
   protected made(corners: Pt[]): void {
+    startSiteWasm();
     const section = seatingSection(corners, degToRad(this.facing), this.seatSpacing, this.rowSpacing, this.alignment);
     if (!section) {
       toast(`Draw a seating section with some area, with spacings no closer than a chair, for up to ${MAX_SEATS} seats.`, "info");

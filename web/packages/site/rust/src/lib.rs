@@ -9,14 +9,33 @@
 //! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699).
 
 pub mod clip;
+pub mod curb_shapes;
 pub mod earcut;
+pub mod fence_shapes;
+pub mod geo_shapes;
 pub mod grade_shapes;
 pub mod grading;
 pub mod ground_shapes;
+pub mod hedgerow_shapes;
+pub mod irrigation_shapes;
 pub mod landmark;
+pub mod parking_shapes;
+pub mod note_layout;
+pub mod station_shapes;
+pub mod note_shapes;
+pub mod parking_spaces;
+pub mod plan_shapes;
+pub mod site_plan;
+pub mod paving_shapes;
 pub mod path_shapes;
+pub mod polyline;
+pub mod retaining_shapes;
+pub mod road_shapes;
 pub mod site_model;
+pub mod stake_shapes;
 pub mod terrain;
+pub mod tree_shapes;
+pub mod vegetation_shapes;
 
 use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
@@ -33,6 +52,23 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 => path_shapes::call(own, &input),
         5 => ground_shapes::call(own, &input),
         6 => landmark::call(own, &input),
+        7 => fence_shapes::call(own, &input),
+        8 => curb_shapes::call(own, &input),
+        9 => road_shapes::call(own, &input),
+        10 => hedgerow_shapes::call(own, &input),
+        11 => irrigation_shapes::call(own, &input),
+        12 => parking_shapes::call(own, &input),
+        13 => vegetation_shapes::call(own, &input),
+        14 => tree_shapes::call(own, &input),
+        15 => paving_shapes::call(own, &input),
+        16 => note_shapes::call(own, &input),
+        17 => plan_shapes::call(own, &input),
+        18 => site_plan::call(own, &input),
+        19 => retaining_shapes::call(own, &input),
+        20 => geo_shapes::call(own, &input),
+        21 => stake_shapes::call(own, &input),
+        22 => note_layout::call(own, &input),
+        23 => station_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

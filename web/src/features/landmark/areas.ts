@@ -5,7 +5,7 @@
 
 import type { Attributes, EditSession } from "@rodeo.build/vwx";
 import { nearColour } from "../../app/siteModel.ts";
-import { hardscape as hardscapeShape } from "../../app/siteShapes.ts";
+import { hardscape as hardscapeShape } from "@rodeo.build/site/siteShapes";
 import { store } from "../../app/state.ts";
 import type { LandmarkKind } from "./kinds.ts";
 import { areaUnit, fillOf, frameOf, HARDSCAPE, LANDSCAPE_AREA, pathOf, type Params } from "@rodeo.build/site/landmarkRead";

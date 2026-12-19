@@ -8,8 +8,9 @@ import { TEXT_LINE_HEIGHT, type Attributes, type NewShape, type Pt } from "@rode
 import { colorMatcher } from "../pdfImport.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
-import { existingTree, treeNumber, type Circle, type ExistingTree, type RootDisplay, type TreeAction, type TreeProtection } from "../treeShapes.ts";
+import { existingTree, treeNumber, type Circle, type ExistingTree, type RootDisplay, type TreeAction, type TreeProtection } from "@rodeo.build/site/treeShapes";
 import { PlaceTool, type Part } from "./detailing.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 const ACTIONS: readonly { readonly value: TreeAction; readonly label: string }[] = [
   { value: "retain", label: "Retain" },
@@ -79,6 +80,7 @@ export function treeName(n: string, taken: ReadonlySet<string> = new Set()): str
 
 /** What a tree draws in plan, at a layer's scale; null if its settings can't make one. */
 export function treeParts(d: { tree: ExistingTree; significance: string; common: string; botanical: string; number: string }, at: Pt, angle: number, scale: number): Part[] | null {
+  startSiteWasm();
   const plan = existingTree(d.tree, at, angle);
   if (!plan) return null;
   const dashed = store.session?.doc.lineTypes().find((t) => t.dashes.length > 0);

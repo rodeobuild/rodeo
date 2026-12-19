@@ -15,8 +15,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { placed } from "@rodeo.build/stage/detailShapes";
 import { degToRad } from "@rodeo.build/geom/geom";
-import { columnPlan, hardscape, MAX_STALLS, parkingRow, pilasterPlan, propertyLabels, straightStair, type Pilaster, type PilasterStruct, type PilasterUse, type PlacedText } from "../siteShapes.ts";
-import { spaceOf } from "../planShapes.ts";
+import { columnPlan, hardscape, MAX_STALLS, parkingRow, pilasterPlan, propertyLabels, straightStair, type Pilaster, type PilasterStruct, type PilasterUse, type PlacedText } from "@rodeo.build/site/siteShapes";
+import { spaceOf } from "@rodeo.build/site/planShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
@@ -25,6 +25,7 @@ import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 import { cloudOutline } from "./cloud.ts";
 import { addPieces, drawn, PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
 import { areaLabel, OutlineTool } from "./planning.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 /** a landscape area's cloud arcs, a property line's labels, a stair's "UP" and a pilaster's column ID, on paper, mm */
 const CLOUD_MM = 4;
@@ -71,6 +72,7 @@ export class HardscapeTool extends OutlineTool {
   }
 
   protected made(corners: Pt[]): void {
+    startSiteWasm();
     const h = hardscape(corners, this.border, this.joints ? this.spacing : 0, degToRad(this.angle));
     if (!h) {
       toast("Draw a hardscape with room inside its border, or set wider joints in Preferences.", "info");
@@ -172,6 +174,7 @@ export class ParkingTool extends TwoPointTool {
   }
 
   protected shapes(a: Pt, b: Pt): Part[] | null {
+    startSiteWasm();
     const row = parkingRow(a, b, this.width, this.depth, this.degrees);
     return row ? row.lines.map((points): Part => ({ kind: "polyline", points, closed: false })) : null;
   }
@@ -223,6 +226,7 @@ export class ColumnTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const round = this.kind === "round";
     const d = columnPlan(round, round ? this.diameter : this.width, this.depth);
     if (!d) return null;
@@ -340,6 +344,7 @@ export class PilasterTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startSiteWasm();
     const p = this.pilaster;
     const d = pilasterPlan(p);
     const scale = this.scale();
@@ -388,6 +393,7 @@ export class StairTool extends TwoPointTool {
   }
 
   protected shapes(a: Pt, b: Pt): Part[] | null {
+    startSiteWasm();
     const scale = this.scale();
     const st = scale === null ? null : straightStair(a, b, this.width, this.going, UP_MM * scale);
     return st ? [...drawn(st.drawing), textPart(st.up)] : null;

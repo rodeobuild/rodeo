@@ -57,11 +57,12 @@ import {
   type MarkerDrawing,
   type SlopeStyle,
 } from "@rodeo.build/stage/markerShapes";
-import { CHARACTERISTICS, featureControlFrame, type FeatureControl, type MaterialCondition } from "../gdtShapes.ts";
+import { CHARACTERISTICS, featureControlFrame, type FeatureControl, type MaterialCondition } from "@rodeo.build/stage/gdtShapes";
 import { store } from "../state.ts";
 import { toolPrefs, type PrefField } from "../toolPrefs.ts";
 import { ALT_KEY, BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 import { addPieces, drawn, layerScale, nextNumber, PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a bubble's diameter on paper, mm, until Preferences change it */
 export const BUBBLE_MM = 10;
@@ -661,6 +662,7 @@ export class FeatureControlFrameTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startStageWasm();
     const scale = this.scale();
     const d = scale === null ? null : featureControlFrame(this.frame, at, angle, this.textMm * scale);
     return d ? markerParts(d) : null;

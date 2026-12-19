@@ -8,11 +8,11 @@ import { poolOutline } from "@rodeo.build/stage/photometry";
 import { aimTo, FOCUS_PLANE_MM, type Fixture } from "@rodeo.build/stage/fixture";
 import { fixtures, writeFixtures } from "../../features/theatre/instrument.ts";
 import { attempt } from "../commands.ts";
-import { focusPoint } from "../fixtureShapes.ts";
-import { focusTargets, type FocusDistribution } from "../focusPathShapes.ts";
+import { focusPoint } from "@rodeo.build/building/fixtureShapes";
+import { focusTargets, type FocusDistribution } from "@rodeo.build/stage/focusPathShapes";
 import { pickObject } from "../hittest.ts";
 import { store } from "../state.ts";
-import { truePath } from "../stationShapes.ts";
+import { truePath } from "@rodeo.build/site/stationShapes";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
@@ -20,6 +20,8 @@ import { placedDrawing } from "./circulation.ts";
 import { addPart, layerScale } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { ClickedPath } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 /** a focus point's size and its name's height, mm on paper, as the Focus Point tool's */
 const FOCUS_MM = 4;
@@ -150,6 +152,7 @@ export class FocusAlongPathTool extends BaseTool {
   }
 
   overlay(g: Painter): void {
+    startStageWasm();
     const path = this.existing ? this.hovered : this.drawn();
     const devices = this.devices();
     if (!path) return;
@@ -186,6 +189,7 @@ export class FocusAlongPathTool extends BaseTool {
   }
 
   private finish(devices: readonly Fixture[], path: FocusPath): void {
+    startStageWasm();
     const layerId = store.activeLayerId;
     const spots = focusTargets(devices.map((d) => d.at), path.points, path.closed, this.mode);
     if (!layerId || spots.length !== devices.length) return;
@@ -197,6 +201,7 @@ export class FocusAlongPathTool extends BaseTool {
           devices.map((f, i) => ({ id: f.id, edit: { focus: { x: spots[i].x, y: spots[i].y, z: this.heightOf(f) }, aimDeg: aimTo(f.at, spots[i]) } })),
         );
         if (!this.createPoints) return;
+        startBuildingWasm();
         spots.forEach((spot, i) => {
           const drawing = placedDrawing(focusPoint(FOCUS_MM * scale, true, `${this.prefix}${i + 1}`, FOCUS_TEXT_MM * scale), spot, 0);
           s.groupObjects(markerParts(drawing).map((part) => addPart(s, layerId, part)));

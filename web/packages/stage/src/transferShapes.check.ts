@@ -42,5 +42,18 @@ ok(twice.sockets.length === 1 && twice.deleted.join() === "2", "a second socket 
 const fresh = transferredSockets(source, [], "keep", new Set());
 ok(fresh.sockets.map((k) => k.id).join() === "1,2,3,4" && fresh.sockets[0].loop === 2, "an empty target takes the source's sockets");
 
+// a placed socket with a NaN slot, or one too big for slot + 1 to change, is refused (it used to loop forever)
+const refused = (src: Socket[]): boolean => {
+  try {
+    transferredSockets(src, [], "keep", new Set());
+    return false;
+  } catch {
+    return true;
+  }
+};
+ok(refused([sock(1, "IN1", "L", Number.NaN)]), "a NaN slot is refused");
+ok(refused([sock(1, "IN1", "L", 2 ** 53), sock(2, "IN2", "L", 2 ** 53)]), "a slot past 2^53 is refused");
+ok(!refused([sock(1, "IN1", "L", 3), sock(2, "IN2", "L", 3)]), "two sockets in one row are still placed");
+
 console.log(failed ? `${failed} failed` : "all passed");
 if (failed) process.exit(1);

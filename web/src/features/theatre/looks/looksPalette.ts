@@ -11,7 +11,7 @@ import { colorOf, hexOf } from "@rodeo.build/stage/gels";
 import { fixtures } from "../instrument.ts";
 import { levelOf, onLevels, setLevels } from "../levels.ts";
 import { readShow, writeShow } from "../show.ts";
-import { LOOKS_KEY, type Look } from "../showTypes.ts";
+import { LOOKS_KEY, type Look } from "@rodeo.build/stage/showTypes";
 import { downloadText } from "../ui.ts";
 import { easeInOut, levelsBetween } from "./crossfade.ts";
 import { cueListAsc } from "./cues.ts";

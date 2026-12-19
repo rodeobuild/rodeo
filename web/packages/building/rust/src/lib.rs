@@ -3,11 +3,35 @@
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them). Module 0 is
 //! roofShapes (ops 1 to 99), module 1 roofFaceShapes (ops 101 to 199), module 2 roofFramerShapes (ops 201 to 299),
-//! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf).
+//! module 3 wallFramerShapes (ops 301 to 399), module 4 spaceWalls (ops 401 to 449: spaceWalls, controlOffset, meetLine) and wallPolys (ops 451 to 499: ringArea, withoutInLine, outlinesOf),
+//! module 7 sheetBorderShapes (ops 701 to 799: sheetBorder), module 8 gridLineShapes (ops 801 to 899: gridLine),
+//! module 9 railingShapes (ops 901 to 999: railing), module 10 joistShapes (ops 1001 to 1099: joistFraming), module 11
+//! circulationShapes (ops 1101 to 1199), module 12 doorWindowShapes (ops 1201 to 1299: drawDoor, drawWindow), module 13
+//! mepShapes indicators (ops 1301 to 1399: receptacle, wallSwitch, commDevice, fixture), module 14 hvacShapes plan drawings
+//! (ops 1401 to 1499: straightDuct, elbow, verticalDuct, flexDuct, transition, splitter, damper, diffuser, outlet), module 15
+//! adjacencyShapes matrix and stack (ops 1501 to 1599: matrixDrawing, stackDrawing), module 20 fixtureShapes focusPoint
+//! (ops 2001 to 2099), module 21 framingShapes framingMember (ops 2101 to 2199), module 16 memberShapes linearMember and
+//! columnSection (ops 1601 to 1699), module 17 structuralShapes bulbFlatOutline and shaftBreakLines (ops 1701 to 1799).
 
+pub mod member;
+pub mod structural;
+pub mod piping;
+pub mod power;
 pub mod roof_face;
 pub mod roof_framer;
+pub mod circulation;
+pub mod door_window;
+pub mod mep;
+pub mod speaker;
+pub mod hvac;
+pub mod adjacency;
+pub mod fixture;
+pub mod framing;
+pub mod grid_line;
+pub mod joist;
+pub mod railing;
 pub mod roof_shape;
+pub mod sheet_border;
 pub mod space_label;
 pub mod space_walls;
 pub mod wall_polys;
@@ -28,6 +52,21 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),
         3 => wall_framer::call(own, &input),
+        7 => sheet_border::call(own, &input),
+        8 => grid_line::call(own, &input),
+        9 => railing::call(own, &input),
+        10 => joist::call(own, &input),
+        11 => circulation::call(own, &input),
+        12 => door_window::call(own, &input),
+        13 => mep::call(own, &input),
+        14 => hvac::call(own, &input),
+        15 => adjacency::call(own, &input),
+        16 => member::call(own, &input),
+        17 => structural::call(own, &input),
+        18 => piping::call(own, &input),
+        19 => power::call(own, &input),
+        20 => fixture::call(own, &input),
+        21 => framing::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

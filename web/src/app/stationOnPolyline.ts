@@ -7,8 +7,8 @@
 import { TEXT_LINE_HEIGHT, type NewSheetCell, type ObjectInfo, type Pt } from "@rodeo.build/vwx";
 import { attempt } from "./commands.ts";
 import { appContext } from "./ext.ts";
-import { curvesOf, dms, pathLength, stationName, stationsAlong, stationSpots, truePath, type Curve } from "./stationShapes.ts";
-import { stake } from "./stakeShapes.ts";
+import { curvesOf, dms, pathLength, stationName, stationsAlong, stationSpots, truePath, type Curve } from "@rodeo.build/site/stationShapes";
+import { stake } from "@rodeo.build/site/stakeShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";

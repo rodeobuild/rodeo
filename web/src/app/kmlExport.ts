@@ -11,7 +11,7 @@ import { stlMeshes } from "@rodeo.build/stl";
 import { h } from "./dom.ts";
 import { downloadBlob } from "./fileio.ts";
 import { warmFormat } from "./formatWarm.ts";
-import { drawingToGeo, formatDegrees, georefThrough, parseDegrees, systemName, type Georef } from "./geoShapes.ts";
+import { drawingToGeo, formatDegrees, georefThrough, parseDegrees, systemName, type Georef } from "@rodeo.build/site/geoShapes";
 import { documentGeoref } from "./georef.ts";
 import { withoutHidden } from "./hiddenObjects.ts";
 import { showDialog } from "./menubar.ts";

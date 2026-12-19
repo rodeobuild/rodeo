@@ -9,7 +9,7 @@ import { appContext } from "../../../app/ext.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { BaseTool, strokeScreen, withPreview, type Painter, type PointerInfo } from "../../../app/tools.ts";
-import { sequence } from "./numberingShapes.ts";
+import { sequence } from "@rodeo.build/stage/numberingShapes";
 import { clickNumbering, footprintOf, numberTypes, universeOf, valuesAt, writeNumbers, type NumberingRun } from "./numbering.ts";
 
 /** how near the pointer an object's box counts as under it, px */

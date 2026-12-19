@@ -13,7 +13,7 @@
 // fitted to paper scales them with the drawing, as it does text. A saved view's page draws the
 // layers and classes the view shows, cropped to the area it shows.
 
-import { drawsPen, fillPatternBits, mixByBits } from "@rodeo.build/vwx/attrs";
+import { drawsPenTs, fillPatternBitsTs, mixByBits } from "@rodeo.build/vwx/attrs";
 import { isNarrowFont } from "@rodeo.build/vwx/fonts";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import { type MarkerPath, markerPaths } from "@rodeo.build/vwx/markers";
@@ -1092,7 +1092,7 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
     return ops.join("\n");
   }
 
-  const pen = drawsPen(a);
+  const pen = drawsPenTs(a);
   let paint = pen ? "S" : "n";
   let fillAlpha = 1;
   let fillColour: string | null = null;
@@ -1111,7 +1111,7 @@ function drawItem(item: Item, f: Frame, ctx: Ctx): string {
       paint = pen ? "B" : "f";
       const ground = ctx.hatchGrounds.get(-a.fillPattern);
       const back = item.style?.fillBack;
-      const bits = a.fillPattern > 1 ? fillPatternBits(a.fillPattern) : null;
+      const bits = a.fillPattern > 1 ? fillPatternBitsTs(a.fillPattern) : null;
       const colour =
         ground !== undefined
           ? rgb(ctx, ground)
@@ -1206,7 +1206,7 @@ function shadowOps(items: readonly Item[], i: number, perInch: number, f: Frame,
   const v = shadowOffset(s, perInch);
   const reach = s.blur * perInch * f.k;
   const colour = rgbOperands(colorOf(ctx, s.color));
-  const pen = Math.max(MIN_LINE_PT, ...run.map((item) => (item.attrs && drawsPen(item.attrs) ? item.attrs.lineWeight * PT_PER_MIL : 0)));
+  const pen = Math.max(MIN_LINE_PT, ...run.map((item) => (item.attrs && drawsPenTs(item.attrs) ? item.attrs.lineWeight * PT_PER_MIL : 0)));
   const filled: string[] = [];
   const outlined: string[] = [];
   const texts: string[] = [];
@@ -1215,7 +1215,7 @@ function shadowOps(items: readonly Item[], i: number, perInch: number, f: Frame,
     if (g.kind === "text") texts.push(...textOps(g, f, ctx, false));
     else if (g.kind === "image") filled.push(...pathOps(boxOutline(g.box), f));
     else if (item.attrs && item.attrs.fillPattern !== 0 && !item.hole && (g.kind === "path" ? g.fills : g.closed)) filled.push(...pathOps(counterClockwise(g), f));
-    else if (drawsPen(item.attrs)) outlined.push(...pathOps(g, f));
+    else if (drawsPenTs(item.attrs)) outlined.push(...pathOps(g, f));
   }
   const ops = ["q", ...clipOps(items[i].clip, f)];
   ops.push(`1 0 0 1 ${num(v.x * f.k)} ${num(v.y * f.k)} cm`, `/${stateName(ctx, alpha, alpha)} gs`, `${colour} rg`, `${colour} RG`, "1 j", "1 J", "2 Tr");

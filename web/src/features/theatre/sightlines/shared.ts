@@ -5,7 +5,7 @@
 import { h } from "../../../app/dom.ts";
 import { store } from "../../../app/state.ts";
 import { readShow } from "../show.ts";
-import { VENUE_KEY, type VenueInfo } from "../showTypes.ts";
+import { VENUE_KEY, type VenueInfo } from "@rodeo.build/stage/showTypes";
 import "./sightlines.css";
 
 /** The venue the show keeps, or null. */

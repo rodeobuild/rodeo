@@ -2,7 +2,7 @@
 // figure's colour. The mapping is pure (node checks use it); only renderFigure touches the canvas.
 
 import type { Raster } from "@rodeo.build/raster/types";
-import { SOLE, type FigureGeometry } from "./geometry.ts";
+import { SOLE, type FigureGeometry } from "@rodeo.build/raster/figure/geometry";
 
 /** Where the figure goes: pixels per head unit, and where its middle (half its height) falls. */
 export interface FigureMapping {

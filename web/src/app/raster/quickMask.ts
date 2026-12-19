@@ -13,7 +13,7 @@ import type { Painter } from "../tools.ts";
 import { background } from "./colors.ts";
 import { setSelection } from "../commands.ts";
 import { imageBox, layerImages, readRaster, targetImage } from "./pixels.ts";
-import { greyOf, maskRaster, selectionMask, settleStroke, tintRaster } from "./quickMaskMath.ts";
+import { greyOf, maskRaster, selectionMask, settleStroke, tintRaster } from "@rodeo.build/raster/quickMaskMath";
 import { maskFor, setPixelSelection } from "@rodeo.build/raster/selection";
 import { newMask, type Raster, type Rgb } from "@rodeo.build/raster/types";
 

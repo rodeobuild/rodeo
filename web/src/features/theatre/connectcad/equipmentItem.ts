@@ -293,6 +293,7 @@ function freeAt(doc: VwxDocument, rackId: string, mounting: Mounting, u: number,
 
 /** Where an item with values `v` goes in rack `rack` (its object), or stands alone at its own pose. */
 function placementOf(doc: VwxDocument, id: string, v: Values, rack: string | null): Placement {
+  startStageWasm();
   const o = doc.object(id);
   const pose = o ? poseOf(o) : { at: { x: 0, y: 0 }, angle: 0 };
   const width = numOf(v(FIELD.width));
@@ -701,6 +702,7 @@ export function addEquipmentFor(s: EditSession, layerId: string, name: string, a
 
 /** What's in a rack (its object), for its contents worksheet: its Rack ID, its units and the equipment, frames and modules in it. */
 export function rackContents(doc: VwxDocument, rack: string): { rackId: string; units: number; entries: RackEntry[] } | null {
+  startStageWasm();
   const place = rackPlace(doc, rack);
   if (!place) return null;
   const entries = itemsIn(doc)
@@ -761,6 +763,7 @@ function faceOf(doc: VwxDocument, i: Item): { name: string; p: Placement; kind: 
  * right seen from that side), up from its foot; null for none.
  */
 export function equipmentFaces(s: EditSession, id: string, side: Mounting): { name: string; pieces: FacePiece[] } | null {
+  startStageWasm();
   const doc = s.doc;
   const i = itemOf(doc, id);
   if (!i) return null;
@@ -789,6 +792,7 @@ export function equipmentFaces(s: EditSession, id: string, side: Mounting): { na
  * rack, left out.
  */
 export function rackFronts(s: EditSession, rack: string, mounting: Mounting): FacePiece[] {
+  startStageWasm();
   const doc = s.doc;
   const place = rackPlace(doc, rack);
   if (!place?.rackId || rackNamed(doc, place.rackId) !== rack) return [];
@@ -952,6 +956,7 @@ export function placeEquipmentItem(layerId: string, at: Pt): void {
 
 /** Where the Equipment Item tool (or with `frame`, the Rack Frame tool) would put what it makes for a click at `p`: its outline on the drawing. */
 export function itemPreview(doc: VwxDocument, p: Pt, frame = false): Pt[] {
+  startStageWasm();
   const k = frame ? { ...frameSettings, width: 482.6, rackWidth: "Full" as RackWidth } : itemSettings;
   const rack = rackUnder(doc, p);
   const place = rack ? rackPlace(doc, rack) : null;

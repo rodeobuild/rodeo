@@ -1,5 +1,6 @@
 // npx tsx src/features/theatre/connectcad/panelShapes.check.ts
-import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, nextConnectorPorts, nextPorts, panelCarries, panelName, panelPlaceOf, panelSockets, panelTag, panelTypeOf, panelTypes, portKey, portLabel, portsIn, rowsLost } from "./panelShapes.ts";
+import type { PortPlace } from "./panelShapes.ts";
+import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, nextConnectorPorts, nextPorts, nextPortsTs, panelCarries, panelName, panelPlaceOf, panelSockets, panelTag, panelTypeOf, panelTypes, portKey, portLabel, portsIn, rowsLost } from "./panelShapes.ts";
 
 let failed = 0;
 const ok = (cond: boolean, what: string): void => {
@@ -52,5 +53,21 @@ const multi = connectorSockets("MIC01", 3, "???", "XLR3", cp);
 ok(multi.length === 6 && multi[0].id === cp[0].id && multi[1].id === cp[1].id && multi.map((k) => k.name).filter((_, i) => i % 2 === 0).join() === "MIC01.1,MIC01.2,MIC01.3" && new Set(multi.map((k) => k.id)).size === 6, "a multi-circuit connector: a row a circuit, ids kept");
 ok(connectorSockets("LINE04", 1, "???", "XLR3", multi).map((k) => `${k.id}:${k.name}`).join() === `${cp[0].id}:LINE04,${cp[1].id}:LINE04`, "back to one circuit: the first row renamed");
 ok(rowsLost(multi, 1, new Set([multi[4].id])).join() === "MIC01.3" && rowsLost(multi, 3, new Set([multi[4].id])).length === 0, "rows taken away holding circuits");
+
+// an endless count of ports is refused in both bodies (it used to loop forever); a finite one still gives its ports
+{
+  const start = { group: "", panel: 1, port: 1 } as PortPlace;
+  const endless = (f: () => unknown): boolean => {
+    try {
+      f();
+      return false;
+    } catch {
+      return true;
+    }
+  };
+  ok(endless(() => nextPorts("MIC", start, Number.POSITIVE_INFINITY, 4, new Set())), "an infinite count is refused by the routed export");
+  ok(endless(() => nextPortsTs("MIC", start, Number.POSITIVE_INFINITY, 4, new Set())), "an infinite count is refused by the TypeScript body");
+  ok(nextPorts("MIC", start, 3, 4, new Set()).length === 3, "a finite count still gives its ports");
+}
 
 console.log(failed ? `${failed} failed` : "all passed");

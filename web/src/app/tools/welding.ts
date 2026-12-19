@@ -18,9 +18,10 @@ import {
   type WeldLayout,
   type WeldSideData,
   type WeldStandard,
-} from "../weldShapes.ts";
+} from "@rodeo.build/stage/weldShapes";
 import { TwoPointTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** the symbol's size and its texts' height on paper, mm, until Preferences change it */
 const TEXT_MM = 2.5;
@@ -378,6 +379,7 @@ export class WeldingSymbolTool extends TwoPointTool {
   }
 
   protected shapes(a: Pt, b: Pt): Part[] | null {
+    startStageWasm();
     const scale = this.scale();
     if (scale === null) return null;
     const k = this.kind;

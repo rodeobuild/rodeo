@@ -6,7 +6,7 @@
 // object of it, its leader added by a control point; this draws plain lines and text, grouped.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { HOLE_NOTE_TYPES, TOLERANCE_STYLES, holeNote, type HoleNote, type ToleranceStyle, type Toleranced } from "../gdtShapes.ts";
+import { HOLE_NOTE_TYPES, TOLERANCE_STYLES, holeNote, type HoleNote, type ToleranceStyle, type Toleranced } from "@rodeo.build/stage/gdtShapes";
 import { degToRad, dist } from "@rodeo.build/geom/geom";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
@@ -15,6 +15,7 @@ import { BaseTool, type Painter, type PointerInfo } from "../tools.ts";
 import { unitLabel } from "@rodeo.build/vwx/units";
 import { addPieces, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a press dragged further than this (CSS px) draws a leader */
 const CLICK_PX = 4;
@@ -156,6 +157,7 @@ export class HoleNoteTool extends BaseTool {
 
   /** The note at `at`, with a leader to `point` when given; null without a design layer. */
   private parts(at: Pt, point: Pt | null): Part[] | null {
+    startStageWasm();
     const scale = layerScale(this.env);
     if (scale === null) return null;
     const s = this.s;

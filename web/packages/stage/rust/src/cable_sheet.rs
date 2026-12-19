@@ -1,6 +1,6 @@
 //! cableSheetShapes.ts's cablingMarks, step for step (the same float operations in the same order as the TypeScript's body,
-//! which still runs without stage.wasm as cablingMarksTs): module 14, op 1401. pathTag (it uses ccadShapes' along and
-//! pathLength, not ported yet), endPairs and cableNote (they sort with localeCompare) stay in TypeScript.
+//! which still runs without stage.wasm as cablingMarksTs): module 14, op 1401. pathTag (op 1402) takes ccad_shapes' along
+//! and pathLength. endPairs and cableNote (they sort with localeCompare) stay in TypeScript.
 //!
 //! The pairs cross as seven numbers each: span, shown at the first end, shown at the second, then the two places. The marks
 //! answer flat, one record a mark: kind (0 arc, 1 home run), the pair's index, the end (home runs; 0 for an arc), the number
@@ -23,8 +23,35 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // cablingMarks: (the pairs flat, seven numbers each; arcs, percent; arm)
         1 => marks(input),
+        // pathTag: (the points flat, x and y; the leader's rise)
+        2 => path_tag(input),
         _ => Err(format!("no operation {own} in cable_sheet")),
     }
+}
+
+/// pathTag: the leader's three points (from the middle of the plan, up at 45 degrees, then level) and the writing's place and
+/// alignment. The points are the plan with each repeated point (within EPS of the one before) dropped; the TypeScript body
+/// (pathTagTs) builds the objects and the writing.
+fn path_tag(input: &Value) -> Result<Value, String> {
+    let flat = input.at(0).nums().ok_or_else(|| hand("the points are numbers"))?;
+    let size = num(input.at(1))?;
+    if flat.len() % 2 != 0 || flat.iter().any(|x| !x.is_finite()) {
+        return Err(hand("points of two finite numbers"));
+    }
+    let points: Vec<P> = flat.chunks_exact(2).map(|c| (c[0], c[1])).collect();
+    let mut plan: Vec<P> = Vec::with_capacity(points.len());
+    for (i, &p) in points.iter().enumerate() {
+        if i == 0 || js::hypot2(p.0 - points[i - 1].0, p.1 - points[i - 1].1) > EPS {
+            plan.push(p);
+        }
+    }
+    let (mid, dir) = crate::ccad_shapes::along_at(&plan, crate::ccad_shapes::path_length_of(&plan) / 2.0);
+    // up and right, unless the path runs that way too
+    let side = if (dir.0 + dir.1).abs() > (dir.1 - dir.0).abs() { -1.0 } else { 1.0 };
+    let knee = (mid.0 + side * size, mid.1 + size);
+    let end = (knee.0 + (side * size) / 2.0, knee.1);
+    let (nx, ny, h, v) = note_out(end, (side, 0.0), size / 4.0);
+    Ok(Value::F64s(vec![mid.0, mid.1, knee.0, knee.1, end.0, end.1, nx, ny, h, v]))
 }
 
 fn hand(why: &str) -> String {

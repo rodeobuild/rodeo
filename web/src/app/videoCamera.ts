@@ -35,7 +35,8 @@ import {
   TILT_LIMIT,
   type Aim,
   type Stand,
-} from "./videoCameraShapes.ts";
+} from "@rodeo.build/stage/videoCameraShapes";
+import { startStageWasm } from "./stageWasm.ts";
 
 export const VIDEO_CAMERA = "Rodeo Video Camera";
 
@@ -194,6 +195,7 @@ function drawInto(s: EditSession, id: string): void {
 
 /** Places a video camera at `at`, facing `angle`°, and selects it. */
 export function placeVideoCamera(layerId: string, at: Pt, angle: number): void {
+  startStageWasm();
   const r = attempt("Video Camera", (s) =>
     s.batch(() => {
       const list = specs();
@@ -227,6 +229,7 @@ function placed(s: EditSession, id: string, p: readonly [number, number, number]
 
 /** Activate Camera: the 3D view in perspective through the camera's lens, the picture its format makes. */
 export async function activateVideoCamera(id: string): Promise<void> {
+  startStageWasm();
   const s = store.session;
   if (!s) return;
   let eye: [number, number, number];

@@ -11,7 +11,7 @@ import { toast } from "../../toast.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolSetting, type ToolSettingValue } from "../../tools.ts";
 import { canvasObject, coveringImages } from "./samplerData.ts";
 import { countSizes, countsOn, loadCountSizes, saveCountSizes, writeCounts } from "./countData.ts";
-import { addMark, clearGroup, colorForGroup, countOf, moveMark, nameForGroup, numberOf, removeMark, type CountGroup, type CountMark } from "./countMath.ts";
+import { addMark, clearGroup, colorForGroup, countOf, moveMark, nameForGroup, numberOf, removeMark, type CountGroup, type CountMark } from "@rodeo.build/raster/measure/countMath";
 
 /** A mark being dragged: its index and where it is now (drawing points). */
 interface Drag {

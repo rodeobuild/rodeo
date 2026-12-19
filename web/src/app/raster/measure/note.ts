@@ -12,7 +12,7 @@ import { ACCENT } from "../../renderer.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv, type ToolSetting, type ToolSettingValue } from "../../tools.ts";
 import { toPixel, toWorld } from "../pixels.ts";
 import { canvasGrid, clearAllNotes, clearDrag, dragPosition, authorName, deleteNote, moveNote, noteOptions, notesList, placeNote, selectedNote, selectNote, setDrag } from "./noteData.ts";
-import { cssPerPixel, indexOfNote, insidePicture, noteAt, NOTE_ICON_PX, type Note } from "./noteMath.ts";
+import { cssPerPixel, indexOfNote, insidePicture, noteAt, NOTE_ICON_PX, type Note } from "@rodeo.build/raster/measure/noteMath";
 
 /** The Notes panel's palette id, which the options bar's show-or-hide action toggles. */
 const PANEL = "psNotes";

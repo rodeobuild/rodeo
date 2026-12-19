@@ -17,7 +17,7 @@ import { store } from "../../app/state.ts";
 import { foreground, background, setBackground, setForeground } from "../../app/raster/colors.ts";
 import { floodMask } from "@rodeo.build/raster/flood";
 import { figureLandmarks, placeFigure } from "../../app/raster/figure/index.ts";
-import type { FigureBody, FigureOptions, FigurePose, FigureView } from "../../app/raster/figure/types.ts";
+import type { FigureBody, FigureOptions, FigurePose, FigureView } from "@rodeo.build/raster/figure/types";
 import type { BlendMode } from "@rodeo.build/raster/blend";
 import { commitEdit } from "../../app/raster/layerOps.ts";
 import { solidRaster, type Grid } from "@rodeo.build/raster/imageMath";

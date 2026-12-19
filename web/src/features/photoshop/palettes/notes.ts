@@ -7,7 +7,7 @@ import { h } from "../../../app/dom.ts";
 import { registerPalette } from "../../../app/ext.ts";
 import { live, sensed } from "./shared.ts";
 import { deleteNote, editNoteText, notesChanged, notesList, onNotes, selectedNote, selectNote, takePanelFocus } from "../../../app/raster/measure/noteData.ts";
-import { indexOfNote, nextIndex, previousIndex } from "../../../app/raster/measure/noteMath.ts";
+import { indexOfNote, nextIndex, previousIndex } from "@rodeo.build/raster/measure/noteMath";
 import "./notes.css";
 
 /** Builds the panel and keeps it in step with the notes. */

@@ -6,8 +6,9 @@
 // Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { bayStations, junctionProblem, JUNCTION_ARMS, sectionProblem, type CurvedTruss, type JunctionKind, type StraightTruss, type TrussSection } from "./rigShapes.ts";
+import { bayStations, junctionProblem, JUNCTION_ARMS, sectionProblem, type CurvedTruss, type JunctionKind, type StraightTruss, type TrussSection } from "@rodeo.build/stage/rigShapes";
 import { prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
+import { startStageWasm } from "./stageWasm.ts";
 
 /** most members a truss is drawn with in 3D: past it the piece is refused, not made slow */
 export const MAX_MEMBERS = 4000;
@@ -37,6 +38,7 @@ const rad = (deg: number): number => (deg * Math.PI) / 180;
  * lying flat at the top, with bars across and lacing corner to corner.
  */
 export function sectionMembers(t: TrussSection, length: number, spacing: number, frame: Frame, steps: number): Member[] {
+  startStageWasm();
   const c = t.chord;
   const yc = t.width / 2 - c / 2;
   const zb = c / 2;
@@ -192,6 +194,7 @@ const square = (h: number): Pt[] => [
  * beyond the block; or why it can't be drawn.
  */
 export function junctionSolid(kind: JunctionKind, width: number, chord: number, height: number): Solid | string {
+  startStageWasm();
   const problem = junctionProblem(width, chord);
   if (problem) return problem;
   const h = width / 2;
@@ -222,6 +225,7 @@ export function plateSolid(size: number, thickness: number): Solid | string {
  * it: four vertical chords, a square of bars at each bay and lacing down each face; or why not.
  */
 export function towerSolid(t: TrussSection, height: number, spacing: number, base: number): Solid | string {
+  startStageWasm();
   const problem = sectionProblem(t) ?? junctionProblem(t.width, t.chord);
   if (problem) return problem;
   if (!(height > t.chord)) return "Set the tower's Height over the chord width.";

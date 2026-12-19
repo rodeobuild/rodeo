@@ -3,7 +3,7 @@
 
 import assert from "node:assert/strict";
 import type { Fixture } from "@rodeo.build/stage/fixture";
-import { DEFAULT_STAGE } from "../stage.ts";
+import { DEFAULT_STAGE } from "@rodeo.build/stage/stageFrame";
 import { zipFiles } from "@rodeo.build/codecs";
 import { unzip } from "@rodeo.build/codecs";
 import { colourOf, gdtfOf, gdtfsOf, gdtfTypesOf, instrumentTypeOf, modeOf, mvrMembers, mvrWarnings, mvrXml, parseMvr, typeKeyOf, unescapeXml, uuidOf, type MvrFixture } from "./mvr.ts";

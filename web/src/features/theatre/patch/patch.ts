@@ -6,7 +6,7 @@
 // numbering and remote devices.
 
 import { naturalCompare, type Fixture } from "@rodeo.build/stage/fixture";
-import { DEFAULT_STAGE, toStage, type StageFrame } from "../stage.ts";
+import { DEFAULT_STAGE, toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 
 /** Addresses in one DMX universe. */
 export const UNIVERSE_SIZE = 512;

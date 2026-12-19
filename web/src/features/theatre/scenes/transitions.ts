@@ -4,7 +4,7 @@
 // bounding box a piece had when it was added). Pure: no drawing, no store; scenesData.ts does the edits.
 
 import type { Affine, Pt } from "@rodeo.build/vwx";
-import { toStage, type StageFrame, type StagePoint, stageText } from "../stage.ts";
+import { toStage, type StageFrame, type StagePoint, stageText } from "@rodeo.build/stage/stageFrame";
 
 /** Where a piece is in a scene: its reference point and turn (degrees, counter-clockwise), and whether it is flown out. */
 export interface Pose {

@@ -10,7 +10,7 @@ import { attempt } from "../../commands.ts";
 import { appContext } from "../../ext.ts";
 import { store } from "../../state.ts";
 import { docCanvas, imageBox, layerImages } from "../pixels.ts";
-import { DEFAULT_NOTE_COLOR, neighbourAfterDelete, parseNotes, serializeNotes, indexOfNote, type Note } from "./noteMath.ts";
+import { DEFAULT_NOTE_COLOR, neighbourAfterDelete, parseNotes, serializeNotes, indexOfNote, type Note } from "@rodeo.build/raster/measure/noteMath";
 
 /** The record format the notes are saved in, and its one field. */
 export const NOTE_FORMAT = "Photoshop Notes";

@@ -37,9 +37,9 @@ import {
   type Spacing,
   type SpacingMode,
   type SymbolRotation,
-} from "../irrigationShapes.ts";
+} from "@rodeo.build/site/irrigationShapes";
 import type { MarkerDrawing } from "@rodeo.build/stage/markerShapes";
-import { spaceOf } from "../planShapes.ts";
+import { spaceOf } from "@rodeo.build/site/planShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
@@ -50,6 +50,7 @@ import { addPieces, layerScale, PlaceTool, preview, type Part } from "./detailin
 import { markerParts } from "./markers.ts";
 import { ClickedPath, PathTool } from "./paths.ts";
 import { OutlineTool } from "./planning.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 /** a press dragged further than this (CSS px) is a drag */
 const CLICK_PX = 4;
@@ -201,6 +202,7 @@ export class OutletTool extends BaseTool {
   }
 
   overlay(g: Painter): void {
+    startSiteWasm();
     const p = this.pointer;
     const k = paper(this.env, OUTLET_MM * this.symbolScale);
     if (!p || k === null) return;
@@ -215,6 +217,7 @@ export class OutletTool extends BaseTool {
 
   /** Where the path's outlets go, by the mode. */
   private layout(points: Pt[]): OutletAt[] | string {
+    startSiteWasm();
     const spacing = this.offsetOn ? this.spacing : { ...this.spacing, offset: 0 };
     if (this.mode === "vertex") return outletProblem(this.o) ?? points.slice(0, MAX_OUTLETS).map((at) => ({ at, dir: Math.PI / 2 }));
     if (this.mode === "edge") return outletsAlong(points, this.o, spacing);
@@ -228,6 +231,7 @@ export class OutletTool extends BaseTool {
   }
 
   private place(list: OutletAt[]): void {
+    startSiteWasm();
     const k = paper(this.env, OUTLET_MM * this.symbolScale);
     const problem = k === null ? "Make a design layer active to place outlets." : outletProblem(this.o);
     if (problem || k === null) {
@@ -286,6 +290,7 @@ export class IrrigationPipeTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startSiteWasm();
     const k = paper(this.env, PIPE_TEXT_MM);
     if (k === null) return "Make a design layer active to draw a pipe.";
     const plan = irrigationPipe(closed ? [...points, points[0]] : points, { ...this.p, kind: this.kind }, k);
@@ -343,6 +348,7 @@ export class ValveTool extends SymbolTool {
   }
 
   protected drawing(size: number, label: string): MarkerDrawing {
+    startSiteWasm();
     return valve(size, label);
   }
 }
@@ -357,6 +363,7 @@ export class PointOfConnectionTool extends SymbolTool {
   }
 
   protected drawing(size: number, label: string): MarkerDrawing {
+    startSiteWasm();
     return pointOfConnection(size, label);
   }
 }
@@ -371,6 +378,7 @@ export class ControllerTool extends SymbolTool {
   }
 
   protected drawing(size: number, label: string): MarkerDrawing {
+    startSiteWasm();
     return controller(size, label);
   }
 }
@@ -385,6 +393,7 @@ export class SystemComponentTool extends SymbolTool {
   }
 
   protected drawing(size: number, label: string): MarkerDrawing {
+    startSiteWasm();
     return controller(size, label);
   }
 }
@@ -437,6 +446,7 @@ export class DripOutletTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startSiteWasm();
     if (this.mode === "line") {
       if (points.length < 2) return "Click at least two points for the drip line.";
       return [{ kind: "polyline", points: closed ? [...points, points[0]] : points, closed: false }];

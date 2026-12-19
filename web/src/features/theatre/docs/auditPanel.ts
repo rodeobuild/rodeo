@@ -9,7 +9,7 @@ import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { fixtures } from "../instrument.ts";
 import { readShow } from "../show.ts";
-import { LINESETS_KEY, POSITIONS_KEY, SHOP_KEY, VENUE_KEY, type Lineset, type PositionInfo, type ShopPiece, type VenueInfo } from "../showTypes.ts";
+import { LINESETS_KEY, POSITIONS_KEY, SHOP_KEY, VENUE_KEY, type Lineset, type PositionInfo, type ShopPiece, type VenueInfo } from "@rodeo.build/stage/showTypes";
 import { hasStageFrame, lengthText, stageFrame } from "../stageTool.ts";
 import { csvOf, dataTable, downloadText, noteLine, openPanel, type Column } from "../ui.ts";
 import { auditShow, type AuditInput, type Finding, type ScenicPiece, type Severity } from "./audit.ts";

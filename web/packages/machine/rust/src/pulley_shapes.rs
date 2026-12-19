@@ -109,7 +109,7 @@ fn groove_edge(pl: &Pulley) -> Vec<P> {
 
 /// spokeOpenings: the openings between spokes, each bounded by the hub, two spokes' edges and the recess; the first spoke
 /// points up. Empty unless the web is spoked and has its hub and recess (hub and recess as their diameters).
-fn spoke_openings(spokes: Option<(f64, f64)>, hub_d: Option<f64>, recess_d: Option<f64>) -> Vec<Vec<P>> {
+pub(crate) fn spoke_openings(spokes: Option<(f64, f64)>, hub_d: Option<f64>, recess_d: Option<f64>) -> Vec<Vec<P>> {
     let (Some((count, share)), Some(hub_diameter), Some(recess_diameter)) = (spokes, hub_d, recess_d) else {
         return Vec::new();
     };

@@ -68,24 +68,24 @@ const FORBIDDEN_NAME = /[<>/\\":;?*|=`\u0000-\u001f\u007f]/g;
  * as the version stores it, and it is unique (case-insensitively) among the names in taken.
  */
 /**
- * A symbol-table name for raw, unique among taken (dxf.wasm's operation 160, which gets the taken names as a list); the
- * name is added to taken as modernNameTs adds it.
+ * A symbol-table name for raw, unique among taken; the name is added to taken as modernNameTs adds it.
+ *
+ * TypeScript on purpose: the writer names every layer, class, block and layout, and the routed call (operation 160)
+ * copied the whole taken set into the module on every call, so the names cost a quadratic copy and a crossing each
+ * (5,000 names: 934 ms routed against 4.7 ms here). Operation 160 stays for dxfLayoutWasm.check.ts, which keeps the two
+ * equal.
  */
 export function modernName(raw: string, taken: Set<string>, version: DxfVersion): string {
-  const got = wasm.call(160, [raw, [...taken], version]);
-  if (got === NO_WASM) return modernNameTs(raw, taken, version);
-  const name = got as string;
-  taken.add(name.toLowerCase());
-  return name;
+  return modernNameTs(raw, taken, version);
 }
 
 /** modernName in TypeScript (the module's operation 160 is the same steps, rust/src/layout.rs). */
 export function modernNameTs(raw: string, taken: Set<string>, version: DxfVersion): string {
   const clean = raw.replace(FORBIDDEN_NAME, "_") || "LAYER";
-  let name = encodedPrefix(clean, version, MAX_STRING);
+  let name = encodedPrefixTs(clean, version, MAX_STRING);
   for (let n = 2; taken.has(name.toLowerCase()); n++) {
     const suffix = `_${n}`;
-    name = encodedPrefix(clean, version, MAX_STRING - suffix.length) + suffix;
+    name = encodedPrefixTs(clean, version, MAX_STRING - suffix.length) + suffix;
   }
   taken.add(name.toLowerCase());
   return name;

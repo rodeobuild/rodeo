@@ -6,13 +6,14 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist, signedArea } from "@rodeo.build/geom/geom";
-import { hedgerow, parsePlants, plantCounts, plantsText, type HedgeAlign, type HedgeBorder, type Hedgerow, type HedgerowPlan } from "../hedgerowShapes.ts";
+import { hedgerow, parsePlants, plantCounts, plantsText, type HedgeAlign, type HedgeBorder, type Hedgerow, type HedgerowPlan } from "@rodeo.build/site/hedgerowShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { formatArea, formatLength, unitLabel } from "@rodeo.build/vwx/units";
 import type { Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 const ALIGNS: readonly { readonly value: HedgeAlign; readonly label: string }[] = [
   { value: "centre", label: "Center" },
@@ -119,6 +120,7 @@ export class HedgerowTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startSiteWasm();
     const plan = hedgerow(points, closed, this.h);
     if (typeof plan === "string") return plan;
     const [ring, hole] = plan.outlines;

@@ -15,7 +15,7 @@ import { attempt, setActiveLayer } from "../../app/commands.ts";
 import { h } from "../../app/dom.ts";
 import { t, tJoined } from "../../app/i18n.ts";
 import { documentGeoref, setDocumentGeoref } from "../../app/georef.ts";
-import { drawingToGeo, geoToDrawing, georefThrough, type Georef } from "../../app/geoShapes.ts";
+import { drawingToGeo, geoToDrawing, georefThrough, type Georef } from "@rodeo.build/site/geoShapes";
 import { addSiteModelFrom } from "../../app/siteModel.ts";
 import { store } from "../../app/state.ts";
 import { toast } from "../../app/toast.ts";

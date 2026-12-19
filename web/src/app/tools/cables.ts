@@ -13,7 +13,7 @@
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { WHITE } from "@rodeo.build/vwx/attrs";
-import { between, cable, cableParts, nearestAlong, pathLength, roundCorners, type CableType, type ConnectorMarker, type EndMarker } from "../cableShapes.ts";
+import { between, cable, cableParts, nearestAlong, pathLength, roundCorners, type CableType, type ConnectorMarker, type EndMarker } from "@rodeo.build/stage/cableShapes";
 import { dist } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { store } from "../state.ts";
@@ -24,6 +24,7 @@ import { formatLength, formatLengthValue, millimetresPerUnit, parseLength } from
 import { addPieces, layerScale, preview, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
 import { PathTool } from "./paths.ts";
+import { startStageWasm } from "../stageWasm.ts";
 
 /** a press dragged further than this (CSS px) is a drag, and clicks closer count as one */
 const CLICK_PX = 4;
@@ -69,6 +70,7 @@ const defaultParts = (): number[] => ([25.4, 304.8, 914.4].includes(millimetresP
 
 /** A path's points as a polyline: the corners in `round` arc vertices of the radius that fits, the rest corners. */
 export function bentPolyline(points: readonly Pt[], closed: boolean, round: readonly boolean[], radius: number): { shape: NewShape; outline: Pt[] } {
+  startStageWasm();
   const r = roundCorners(points, closed, round, radius);
   const shape: NewShape = r.radii.some((x) => x > 0)
     ? { kind: "polyline", points: [...points], closed, vertices: r.radii.map((x) => (x > 0 ? "arc" : "corner")), radii: r.radii }
@@ -114,6 +116,7 @@ export class CablePathTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startStageWasm();
     if (pathLength(closed ? [...points, points[0]] : points) === 0) return "Click points apart for the cable path.";
     return [bentPolyline(points, closed, points.map(() => true), this.bend === "arc" ? this.radius : 0).shape];
   }
@@ -210,6 +213,7 @@ export class CableTool extends BaseTool {
   }
 
   down(p: PointerInfo): void {
+    startStageWasm();
     // a third press of a double-click that ended a cable starts no new one
     if (p.detail > 2 && this.route.length === 0) return;
     const scale = this.env.view.scale;
@@ -253,6 +257,7 @@ export class CableTool extends BaseTool {
   }
 
   overlay(g: Painter): void {
+    startStageWasm();
     const at = this.cursorAt;
     if (!at || this.route.length === 0) return;
     const route = [...this.route];
@@ -282,6 +287,7 @@ export class CableTool extends BaseTool {
 
   /** The polyline or line under the pointer to follow: its points and where on it the pointer is nearest. */
   private pathAt(p: PointerInfo): { id: string; points: Pt[]; closed: boolean; at: Pt; d: number } | null {
+    startStageWasm();
     const layerId = store.activeLayerId;
     if (!layerId) return null;
     const layers = store.editGroupId ? [layerId] : this.env.scene.pickableLayers(layerId);
@@ -294,6 +300,7 @@ export class CableTool extends BaseTool {
 
   /** What the cable along `route` draws, its parts and length; with `flat`, its rounded corners flattened (for the preview). */
   private made(route: readonly Pt[], clicked: readonly boolean[], flat: boolean): { parts: Part[]; run: number[]; length: number } | string {
+    startStageWasm();
     const scale = layerScale(this.env);
     if (scale === null) return "Make a design layer active to draw a cable.";
     const bent = bentPolyline(route, false, clicked, this.bend === "arc" ? this.radius : 0);
