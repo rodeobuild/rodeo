@@ -3,8 +3,33 @@
 // them at the bottom of the wall. Plain data in and out (retainingWall.ts draws it).
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Pt3 } from "./siteModelShapes.ts";
-import { lineLength, pathOutline, pathwaySections, type Section } from "./sitePathShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2, type Pt3 } from "./siteModelShapes.ts";
+import { lineLengthTs, pathOutlineTs, pathwaySections, pathwaySectionsTs, type Section } from "./sitePathShapes.ts";
+import { wasm } from "./wasm.ts";
+
+// The builders here run in site.wasm (rust/src/retaining_shapes.rs, module 19: ops 1901 to 1904) and in TypeScript as the
+// ...Ts bodies, the same values to the bit. Runs cross as seven numbers, vertices as five, options as six (a flag as 0 or 1).
+
+/** Runs as seven numbers a run: start x and y, end x and y, top, bottom, thickness. */
+function flatRuns(sources: readonly RunSource[]): Float64Array {
+  const f = new Float64Array(sources.length * 7);
+  sources.forEach((r, i) => f.set([r.start.x, r.start.y, r.end.x, r.end.y, r.top, r.bottom, r.thickness], i * 7));
+  return f;
+}
+
+/** Vertices as five numbers each: x, y, left, right, pad. */
+function flatVertices(v: readonly RetainingVertex[]): Float64Array {
+  const f = new Float64Array(v.length * 5);
+  v.forEach((q, i) => f.set([q.x, q.y, q.left, q.right, q.pad], i * 5));
+  return f;
+}
+
+function verticesOf(f: Float64Array): RetainingVertex[] {
+  const out: RetainingVertex[] = [];
+  for (let i = 0; i < f.length; i += 5) out.push({ x: f[i], y: f[i + 1], left: f[i + 2], right: f[i + 3], pad: f[i + 4] });
+  return out;
+}
 
 /** A wall or an extrude as a run: its heights are above its layer. */
 export interface RunSource {
@@ -31,6 +56,21 @@ const flipped = (r: RunSource): RunSource => ({ ...r, start: r.end, end: r.start
 
 /** Runs in any order and either way round, as one line going the way the first was drawn; null if they don't all connect. */
 export function chainRuns(sources: readonly RunSource[]): Run | null {
+  const out = wasm.call(1901, [flatRuns(sources)]);
+  if (out === null) return null;
+  if (out === NO_WASM) return chainRunsTs(sources);
+  const f = out as Float64Array;
+  const n = f[1];
+  return {
+    line: Array.from({ length: n }, (_, i) => ({ x: f[2 + 2 * i], y: f[3 + 2 * i] })),
+    tops: Array.from(f.subarray(2 + 2 * n, 2 + 3 * n)),
+    bottoms: Array.from(f.subarray(2 + 3 * n, 2 + 4 * n)),
+    width: f[0],
+  };
+}
+
+/** chainRuns, in TypeScript. */
+export function chainRunsTs(sources: readonly RunSource[]): Run | null {
   if (!sources.length) return null;
   const width = Math.max(...sources.map((r) => r.thickness));
   // joined walls' lines needn't quite meet at a corner
@@ -80,6 +120,15 @@ const hullOf = (points: readonly Pt[]): Pt[] => {
 
 /** What an extrude stands on as a straight run: the long way along its tightest box, the short way its thickness. */
 export function thinRun(points: readonly Pt[], top: number, bottom: number): RunSource | null {
+  const out = wasm.call(1902, [flatPts2(points), top, bottom]);
+  if (out === null) return null;
+  if (out === NO_WASM) return thinRunTs(points, top, bottom);
+  const f = out as Float64Array;
+  return { start: { x: f[0], y: f[1] }, end: { x: f[2], y: f[3] }, top: f[4], bottom: f[5], thickness: f[6] };
+}
+
+/** thinRun, in TypeScript. */
+export function thinRunTs(points: readonly Pt[], top: number, bottom: number): RunSource | null {
   const hull = hullOf(points);
   if (hull.length < 3) return null;
   let best: { area: number; run: RunSource } | null = null;
@@ -135,19 +184,47 @@ const SLIVER = 0.02;
 /** The most points along any one line. */
 const MOST_ALONG = 300;
 
-/** The band's sections, thin on a side left out. */
-export function bandSections(v: readonly RetainingVertex[], o: RetainingOptions): Section[] {
-  return pathwaySections(v.map((q) => ({ x: q.x, y: q.y })), o.width).map((c) => ({
+/** The sections with a side left out made thin. */
+function withSlivers(base: readonly Section[], o: RetainingOptions): Section[] {
+  return base.map((c) => ({
     ...c,
     left: o.left ? c.left : mix(c.c, c.left, SLIVER),
     right: o.right ? c.right : mix(c.c, c.right, SLIVER),
   }));
 }
 
+/** The band's sections, thin on a side left out. */
+export function bandSections(v: readonly RetainingVertex[], o: RetainingOptions): Section[] {
+  return withSlivers(pathwaySections(v.map((q) => ({ x: q.x, y: q.y })), o.width), o);
+}
+
 /** What a site model takes: the outline, and the heights along each edge that's in. */
 export function retainingBand(v: readonly RetainingVertex[], o: RetainingOptions): { ring: Pt[]; samples: Pt3[] } | null {
-  const sections = bandSections(v, o);
-  const length = lineLength(v);
+  const out = wasm.call(1903, [flatVertices(v), Float64Array.of(o.width, +o.left, +o.right, +o.start, +o.end, o.padOffset)]);
+  if (out === null) return null;
+  if (out === NO_WASM) return retainingBandTs(v, o);
+  const f = out as Float64Array;
+  const n = f[0];
+  const ring: Pt[] = [];
+  for (let i = 0; i < n; i++) ring.push({ x: f[1 + 2 * i], y: f[2 + 2 * i] });
+  const samples: Pt3[] = [];
+  for (let i = 1 + 2 * n; i < f.length; i += 3) samples.push([f[i], f[i + 1], f[i + 2]]);
+  return { ring, samples };
+}
+
+/** retainingBand, in TypeScript (its path maths are the TypeScript ones too). */
+export function retainingBandTs(v: readonly RetainingVertex[], o: RetainingOptions): { ring: Pt[]; samples: Pt3[] } | null {
+  const sections = withSlivers(pathwaySectionsTs(v.map((q) => ({ x: q.x, y: q.y })), o.width), o);
+  return bandOf(v, o, sections, lineLengthTs(v), pathOutlineTs);
+}
+
+function bandOf(
+  v: readonly RetainingVertex[],
+  o: RetainingOptions,
+  sections: Section[],
+  length: number,
+  outline: (s: readonly Section[]) => Pt[],
+): { ring: Pt[]; samples: Pt3[] } | null {
   if (sections.length < 2 || !(length > 0) || !(o.width > 0)) return null;
   const samples: Pt3[] = [];
   const put = (p: Pt, z: number): void => {
@@ -175,7 +252,7 @@ export function retainingBand(v: readonly RetainingVertex[], o: RetainingOptions
   };
   if (o.start) across(sections[0], v[0]);
   if (o.end) across(sections[sections.length - 1], v[v.length - 1]);
-  return { ring: pathOutline(sections), samples };
+  return { ring: outline(sections), samples };
 }
 
 export const RETAINING_PARTS = ["Left Edge", "Right Edge", "Start Edge", "End Edge"] as const;
@@ -207,6 +284,12 @@ export function withVertexHeight(v: readonly RetainingVertex[], part: RetainingP
 
 /** New corners, keeping heights: by order if there are as many, or else from the nearest place along the old line. */
 export function carriedHeights(old: readonly RetainingVertex[], line: readonly Pt[]): RetainingVertex[] {
+  const out = wasm.call(1904, [flatVertices(old), flatPts2(line)]);
+  return out !== NO_WASM ? verticesOf(out as Float64Array) : carriedHeightsTs(old, line);
+}
+
+/** carriedHeights, in TypeScript. */
+export function carriedHeightsTs(old: readonly RetainingVertex[], line: readonly Pt[]): RetainingVertex[] {
   if (old.length === line.length) return line.map((p, i) => ({ ...old[i], x: p.x, y: p.y }));
   return line.map((p) => {
     let best: RetainingVertex = old[0];
