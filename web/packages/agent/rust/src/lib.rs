@@ -11,6 +11,7 @@ pub mod iso;
 pub mod plan;
 pub mod read;
 pub mod readplan;
+pub mod unproject;
 pub mod wallpaths;
 
 use rodeo_format::Value;

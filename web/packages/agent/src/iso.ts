@@ -87,8 +87,15 @@ function lift(p: Projection, q: Pt): V3 {
   return [p.m[0].x * ux + p.m[0].y * uy, p.m[1].x * ux + p.m[1].y * uy, p.m[2].x * ux + p.m[2].y * uy];
 }
 
-/** Finds 3D corners, edges and faces for axonometric line work. */
+/** unprojectIso, routed to agent.wasm (operation 204): the segments' ends and the options in, the model out; unprojectIsoTs answers when the module does not. */
 export function unprojectIso(segments: readonly IsoSegment[], opts: IsoOptions = {}): IsoModel {
+  const out = wasm.call(204, [segments.map((s) => ({ a: s.a, b: s.b })), { tolerance: opts.tolerance, scale: opts.scale }]);
+  if (out === NO_WASM) return unprojectIsoTs(segments, opts);
+  return out as IsoModel;
+}
+
+/** Finds 3D corners, edges and faces for axonometric line work (in TypeScript; operation 204 answers to the same values). */
+export function unprojectIsoTs(segments: readonly IsoSegment[], opts: IsoOptions = {}): IsoModel {
   const notes: string[] = [];
   const segs = segments.filter((s) => [s.a.x, s.a.y, s.b.x, s.b.y].every(Number.isFinite) && len2(sub2(s.b, s.a)) > 0);
   const empty = (why: string): IsoModel => ({

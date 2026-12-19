@@ -1,51 +1,51 @@
 //! iso.ts in Rust, operations 201 to 399 (the module's operation less 200 is this module's own number): readDrawn (1,
 //! module 201), findAxes (2, module 202) and readDrawn for a list of lines (3, module 203), with projection, which
-//! findAxes needs. unprojectIso is not ported yet.
+//! findAxes needs. unprojectIso (4, module 204) is in unproject.rs.
 //! Each expression keeps the TypeScript's grouping and order, so the values are the same to the bit.
 
 use crate::readplan::{fail, list, pt_of_num, Pt};
 use rodeo_format::js;
 use rodeo_format::{Obj, Value};
 
-type V3 = [f64; 3];
+pub(crate) type V3 = [f64; 3];
 
 /// lines within this angle of an axis's direction run along it (degrees)
-const AXIS_DEGREES: f64 = 0.75;
+pub(crate) const AXIS_DEGREES: f64 = 0.75;
 /// peaks of the angle histogram at least this far apart are different axes
 const PEAK_SEPARATION: f64 = 12.0;
 const AXIS_NAMES: [&str; 3] = ["x", "y", "z"];
 const PLANES: [(usize, usize); 3] = [(0, 1), (0, 2), (1, 2)];
 
-fn dot2(a: Pt, b: Pt) -> f64 {
+pub(crate) fn dot2(a: Pt, b: Pt) -> f64 {
     a.0 * b.0 + a.1 * b.1
 }
 
-fn cross2(a: Pt, b: Pt) -> f64 {
+pub(crate) fn cross2(a: Pt, b: Pt) -> f64 {
     a.0 * b.1 - a.1 * b.0
 }
 
-fn sub2(a: Pt, b: Pt) -> Pt {
+pub(crate) fn sub2(a: Pt, b: Pt) -> Pt {
     (a.0 - b.0, a.1 - b.1)
 }
 
-fn len2(a: Pt) -> f64 {
+pub(crate) fn len2(a: Pt) -> f64 {
     js::hypot2(a.0, a.1)
 }
 
-fn dot3(a: V3, b: V3) -> f64 {
+pub(crate) fn dot3(a: V3, b: V3) -> f64 {
     a[0] * b[0] + a[1] * b[1] + a[2] * b[2]
 }
 
-fn cross3(a: V3, b: V3) -> V3 {
+pub(crate) fn cross3(a: V3, b: V3) -> V3 {
     [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]]
 }
 
-fn norm3(a: V3) -> f64 {
+pub(crate) fn norm3(a: V3) -> f64 {
     js::hypot3(a[0], a[1], a[2])
 }
 
 /// iso.ts's unit3: the vector over its length, a zero length counted as one (`|| 1`).
-fn unit3(a: V3) -> V3 {
+pub(crate) fn unit3(a: V3) -> V3 {
     let n = norm3(a);
     let d = if n == 0.0 || n.is_nan() { 1.0 } else { n };
     let k = 1.0 / d;
@@ -53,7 +53,7 @@ fn unit3(a: V3) -> V3 {
 }
 
 /// iso.ts's round: to a ten-thousandth.
-fn round(n: f64) -> f64 {
+pub(crate) fn round(n: f64) -> f64 {
     js::round(n * 1e4) / 1e4
 }
 
@@ -62,9 +62,13 @@ fn apart(a: f64, b: f64) -> f64 {
 }
 
 /// projection's result: the axes' directions and drawn vectors, the view direction, and (M Mᵀ)⁻¹ as lift needs it.
-struct Projection {
-    dirs: [Pt; 3],
-    m: [Pt; 3],
+pub(crate) struct Projection {
+    pub(crate) dirs: [Pt; 3],
+    pub(crate) m: [Pt; 3],
+    /// the direction drawn as a point, toward the eye (unit)
+    pub(crate) view: V3,
+    /// (M Mᵀ)⁻¹ as lift needs it: a, b, c
+    pub(crate) inv: [f64; 3],
 }
 
 fn det3(m: &[[f64; 3]; 3]) -> f64 {
@@ -72,7 +76,7 @@ fn det3(m: &[[f64; 3]; 3]) -> f64 {
 }
 
 /// iso.ts's projection: the three directions of the lines (the histogram's peaks), and the scale each axis is drawn at.
-fn projection(segs: &[(Pt, Pt)], scale: Option<f64>, notes: &mut Vec<String>) -> Option<Projection> {
+pub(crate) fn projection(segs: &[(Pt, Pt)], scale: Option<f64>, notes: &mut Vec<String>) -> Option<Projection> {
     const BINS: usize = 1800;
     let mut hist = vec![0.0f64; BINS];
     let mut total = 0.0;
@@ -189,10 +193,11 @@ fn projection(segs: &[(Pt, Pt)], scale: Option<f64>, notes: &mut Vec<String>) ->
     let m: [Pt; 3] = [(dirs[0].0 * s[0], dirs[0].1 * s[0]), (dirs[1].0 * s[1], dirs[1].1 * s[1]), (dirs[2].0 * s[2], dirs[2].1 * s[2])];
     let r1: V3 = [m[0].0, m[1].0, m[2].0];
     let r2: V3 = [m[0].1, m[1].1, m[2].1];
-    let _view = unit3(cross3(r1, r2));
-    let _a = dot3(r1, r1);
-    let _b = dot3(r1, r2);
-    let _c = dot3(r2, r2);
+    let view = unit3(cross3(r1, r2));
+    let a = dot3(r1, r1);
+    let b = dot3(r1, r2);
+    let c = dot3(r2, r2);
+    let det = a * c - b * b;
     let deg = |u: Pt| -> String { format!("{}°", js::to_fixed(((((js::atan2(u.1, u.0) * 180.0) / std::f64::consts::PI) + 360.0) % 360.0), 1)) };
     notes.insert(
         0,
@@ -204,7 +209,7 @@ fn projection(segs: &[(Pt, Pt)], scale: Option<f64>, notes: &mut Vec<String>) ->
             s.iter().map(|&v| js::to_fixed(v, 3)).collect::<Vec<_>>().join(", ")
         ),
     );
-    Some(Projection { dirs, m })
+    Some(Projection { dirs, m, view, inv: [c / det, -b / det, a / det] })
 }
 
 /// findAxes: the axes of an axonometric drawing from its segments, with the direction it is seen from (from above).
@@ -226,12 +231,12 @@ fn find_axes(segs_in: &[(Pt, Pt)], scale: Option<f64>) -> Option<Value> {
     )
 }
 
-fn pt_value(p: Pt) -> Value {
+pub(crate) fn pt_value(p: Pt) -> Value {
     Obj::new().set("x", p.0).set("y", p.1).into()
 }
 
 /// readDrawn: what a drawn line from a to b measures in the world, along the axes m (the drawing's three axes).
-fn read_drawn(m: &[Pt; 3], a: Pt, b: Pt) -> Value {
+pub(crate) fn read_drawn(m: &[Pt; 3], a: Pt, b: Pt) -> Value {
     let d = sub2(b, a);
     let drawn = len2(d);
     let mut axis: Option<usize> = None;
@@ -339,6 +344,24 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
                 out.push(read_drawn(&m, a, b));
             }
             Ok(Value::Arr(out))
+        }
+        4 => {
+            // unprojectIso: the segments, then the options (tolerance and scale, each optional)
+            let segs_v = list(input.at(0))?;
+            let mut segs: Vec<(Pt, Pt)> = Vec::new();
+            for s in segs_v {
+                let finite = |v: &Value| -> Option<f64> { v.as_f64().filter(|x| x.is_finite()) };
+                let (a, b) = (s.get("a"), s.get("b"));
+                let (Some(ax), Some(ay), Some(bx), Some(by)) = (finite(a.get("x")), finite(a.get("y")), finite(b.get("x")), finite(b.get("y"))) else {
+                    continue;
+                };
+                if len2(sub2((bx, by), (ax, ay))) > 0.0 {
+                    segs.push(((ax, ay), (bx, by)));
+                }
+            }
+            let tolerance = input.at(1).get("tolerance").as_f64();
+            let scale = scale_of(input.at(1).get("scale"))?;
+            Ok(crate::unproject::call(&segs, tolerance, scale))
         }
         _ => Err(format!("no operation {op}")),
     }
