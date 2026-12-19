@@ -2,6 +2,10 @@
 // alpha mask, its average colour from 16 pixels across, and its colorizing (SketchUp's "shift" and "tint"). Pixels are
 // RGBA bytes, row by row, as canvas ImageData keeps them. The canvas decode and encode stay in the editor.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { u8 } from "./adjust/color.ts";
+import { wasm } from "./wasm.ts";
+
 /** A colour as three channels, 0 to 255 (hue, lightness and saturation come from hls). */
 export type Rgb = [number, number, number];
 
@@ -11,6 +15,10 @@ export type Rgb = [number, number, number];
  * no pixel is cut (every one opaque, or at or above the cutoff). The input is not changed.
  */
 export function alphaMaskPixels(d: Uint8ClampedArray, cutoff: number | undefined): Uint8ClampedArray | undefined {
+  if (d.length % 4 === 0) {
+    const out = wasm.call(2002, [u8(d), cutoff === undefined ? 0 : 1, cutoff ?? 0]);
+    if (out !== NO_WASM) return out === undefined ? undefined : new Uint8ClampedArray(out as Uint8Array);
+  }
   return alphaMaskPixelsTs(d, cutoff);
 }
 
@@ -32,6 +40,10 @@ export function alphaMaskPixelsTs(d: Uint8ClampedArray, cutoff: number | undefin
 
 /** An image's average colour from its 16 × 16 pixels (drawn that size by the editor), its see-through pixels counting for less. */
 export function averageOf(px: Uint8ClampedArray): Rgb {
+  if (px.length % 4 === 0) {
+    const v = wasm.call(2004, [u8(px)]);
+    if (v !== NO_WASM) return [(v as number[])[0], (v as number[])[1], (v as number[])[2]];
+  }
   return averageOfTs(px);
 }
 
@@ -52,6 +64,10 @@ export function averageOfTs(px: Uint8ClampedArray): Rgb {
  * so ("tint"). `average` is the image's average colour (averageOf). Returns the recoloured pixels; the input is not changed.
  */
 export function colorizePixels(px: Uint8ClampedArray, how: { readonly color: Rgb; readonly by: "shift" | "tint" }, average: Rgb): Uint8ClampedArray {
+  if (px.length % 4 === 0) {
+    const out = wasm.call(2003, [u8(px), how.by === "tint" ? 1 : 0, how.color[0], how.color[1], how.color[2], average[0], average[1], average[2]]);
+    if (out !== NO_WASM) return new Uint8ClampedArray(out as Uint8Array);
+  }
   return colorizePixelsTs(px, how, average);
 }
 
