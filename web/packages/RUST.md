@@ -591,8 +591,11 @@ when its fix lands.
   compiles 45.7 KB of the module, not 57.0. The rest of the first call is format's value writer and reader and dlmalloc, which
   every module pays. (dwfPathRoute was this too:
   2026-12-19 its first call went from 2.70 to 1.8 ms, the gate from 16,000 to 8,000 characters; see the dwf row.)
-- raster (the editor's image maths, @rodeo.build/raster, 2048² in Node): desaturate 53 against 97 ms (slower); lutRgb
-  8.6 both. sampleRaster stays one point a call in TypeScript, so transform, imageMath and contentMove (which sample
+- raster (the editor's image maths, @rodeo.build/raster, 2048² in Node): desaturate was 64 against 25 ms in the module
+  (the per-pixel max and min went through the float helpers); now whole integers and the answer written in place: 8 to
+  10 against 22 to 27 ms warm (2026-12-19, fresh Node, load about 9). Its first call still loses at 2048² without a
+  warm-up (22 to 43 against 28 to 33 ms; the fresh pages of the module's copies), and the warm-up it has (warmWith) is
+  not run by the editor yet. lutRgb 8.6 both. sampleRaster stays one point a call in TypeScript, so transform, imageMath and contentMove (which sample
   every pixel through it) are still TypeScript: port them as whole-image operations. Most of adjust/colour and
   adjust/tone (equalize, levels, hue/saturation, channel mixer and the rest) and the callback-driven selection tools
   (grow, similar, colour range, brushes) are not ported yet.

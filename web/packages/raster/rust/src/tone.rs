@@ -49,18 +49,29 @@ pub fn threshold(src: &[u8], dst: &[u8], level: f64) -> Vec<u8> {
     d
 }
 
-pub fn desaturate(src: &[u8], dst: &[u8]) -> Vec<u8> {
-    let mut d = dst.to_vec();
-    let mut i = 0;
-    while i < src.len() {
-        let (r, g, b) = (src[i] as f64, src[i + 1] as f64, src[i + 2] as f64);
-        let v = byte((js::max_of(&[r, g, b]) + js::min_of(&[r, g, b])) / 2.0);
-        d[i] = v;
-        d[i + 1] = v;
-        d[i + 2] = v;
-        i += 4;
+/// Desaturate in whole integers. The channels are bytes, so (max + min) is a whole number s in 0..=510, and
+/// Math.round(s / 2) is (s + 1) >> 1 exactly (s even: s / 2; s odd: the half rounds up). The TypeScript's
+/// byte() clamps to 0..=255, which (s + 1) >> 1 never leaves. No float per pixel: the TypeScript's
+/// clamp(Math.round((max + min) / 2)) gives the same byte for every pair of channels.
+fn desaturate_into(src: &[u8], d: &mut [u8]) {
+    for (p, o) in src.chunks_exact(4).zip(d.chunks_exact_mut(4)) {
+        let (r, g, b) = (p[0], p[1], p[2]);
+        let max = r.max(g).max(b) as u16;
+        let min = r.min(g).min(b) as u16;
+        let v = ((max + min + 1) >> 1) as u8;
+        o[0] = v;
+        o[1] = v;
+        o[2] = v;
     }
-    d
+}
+
+/// desaturate's answer. In the module the picture is written once, straight into the answer's encoding (tag 8, a u32
+/// length, the bytes, as value.rs writes a Uint8Array), so no second copy of the picture is made for the answer.
+pub fn desaturate(src: &[u8], dst: &[u8]) -> Value {
+    crate::bytes_answer(dst.len(), |out| {
+        out.copy_from_slice(dst);
+        desaturate_into(src, out);
+    })
 }
 
 pub fn grayscale(src: &[u8], dst: &[u8]) -> Vec<u8> {
@@ -101,7 +112,7 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
             Ok(Value::Bytes(lut_rgb(src, dst, r, g, b)))
         }
         2 => Ok(Value::Bytes(threshold(src, dst, num(input.at(4))))),
-        3 => Ok(Value::Bytes(desaturate(src, dst))),
+        3 => Ok(desaturate(src, dst)),
         4 => Ok(Value::Bytes(grayscale(src, dst))),
         _ => Err(format!("no operation {own} in tone")),
     }
