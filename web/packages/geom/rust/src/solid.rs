@@ -817,24 +817,25 @@ fn pick_at(f: &[f64], i: usize) -> Pick {
 
 /// A plane of the welded mesh: its unit normal and its offset along it
 #[derive(Clone, Copy)]
-struct Plane {
-    n: V3,
-    d: f64,
+pub(crate) struct Plane {
+    pub(crate) n: V3,
+    pub(crate) d: f64,
 }
 
 /// The TypeScript's WeldedMesh: the mesh's points and triangles (the ones that span a plane), its planes in the order
 /// first met, the plane of each triangle, and the planes at each point (in the order a Set has them).
-struct Welded {
-    points: Vec<V3>,
-    triangles: Vec<[usize; 3]>,
-    planes: Vec<Plane>,
-    plane_of: Vec<usize>,
-    planes_at: Vec<Vec<usize>>,
-    tol: f64,
+#[derive(Clone)]
+pub(crate) struct Welded {
+    pub(crate) points: Vec<V3>,
+    pub(crate) triangles: Vec<[usize; 3]>,
+    pub(crate) planes: Vec<Plane>,
+    pub(crate) plane_of: Vec<usize>,
+    pub(crate) planes_at: Vec<Vec<usize>>,
+    pub(crate) tol: f64,
 }
 
 /// welded: the mesh's triangles grouped by the plane each lies in (planes keyed by their rounded normal and offset)
-fn welded(flat: &[f64]) -> Result<Welded, String> {
+pub(crate) fn welded(flat: &[f64]) -> Result<Welded, String> {
     let (tol, points, tris) = stitched(flat)?;
     let list = without_spare_corners(&points, &tris, tol);
     let mut planes: Vec<Plane> = Vec::new();
@@ -1198,19 +1199,19 @@ fn turning_of(ring: &[V3]) -> V3 {
 
 /// A SolidFace as the TypeScript has it: its welded mesh, the triangles that make it (in the order its Set has them),
 /// whether it is flat, its plane, normal, the click, its loops and the corners that travel with it (both in order)
-struct Face {
-    mesh: Welded,
-    tris: Vec<usize>,
-    flat: bool,
-    plane: usize,
-    normal: V3,
-    point: V3,
-    rings: Vec<Vec<usize>>,
-    carried: Vec<usize>,
+pub(crate) struct Face {
+    pub(crate) mesh: Welded,
+    pub(crate) tris: Vec<usize>,
+    pub(crate) flat: bool,
+    pub(crate) plane: usize,
+    pub(crate) normal: V3,
+    pub(crate) point: V3,
+    pub(crate) rings: Vec<Vec<usize>>,
+    pub(crate) carried: Vec<usize>,
 }
 
 /// The face's 11 arguments from the TypeScript (faceArgs in solidOps.ts), from argument `at` on
-fn read_face(input: &Value, at: usize) -> Result<Face, String> {
+pub(crate) fn read_face(input: &Value, at: usize) -> Result<Face, String> {
     let arr = |i: usize| -> Result<Vec<f64>, String> {
         match input.at(at + i) {
             Value::F64s(f) => Ok(f.clone()),
@@ -1256,7 +1257,7 @@ fn read_face(input: &Value, at: usize) -> Result<Face, String> {
 }
 
 /// The face as the TypeScript's SolidFace (solidFace's answer): the wire the TypeScript rebuilds its objects from
-fn face_value(f: &Face) -> Value {
+pub(crate) fn face_value(f: &Face) -> Value {
     let ints = |v: &[usize]| Value::Nums(v.iter().map(|&i| i as f64).collect());
     let mesh = Value::Obj(vec![
         (Key::from("points"), Value::Nums(f.mesh.points.iter().flat_map(|p| p.iter().copied()).collect())),
@@ -1283,7 +1284,14 @@ fn face_value(f: &Face) -> Value {
 
 /// solidFace(flat triangles, pick): the face a click landed on, or the string saying there is none
 fn solid_face(flat: &[f64], pick: Pick) -> Result<Value, String> {
-    let mesh = welded(flat)?;
+    Ok(match face_of(welded(flat)?, pick)? {
+        Ok(face) => answer(face_value(&face)),
+        Err(msg) => refusal(&msg),
+    })
+}
+
+/// The face a pick lands on in a welded mesh: Ok(Err(why)) is the string solidFace returns instead of a face.
+pub(crate) fn face_of(mesh: Welded, pick: Pick) -> Result<Result<Face, String>, String> {
     let planes = planes_picked(&mesh, std::slice::from_ref(&pick));
     let n = mesh.triangles.len();
     let mut start: Option<usize> = None;
@@ -1300,7 +1308,7 @@ fn solid_face(flat: &[f64], pick: Pick) -> Result<Value, String> {
     }
     let start = match start {
         Some(s) => s,
-        None => return Ok(refusal("That object has no face there.")),
+        None => return Ok(Err("That object has no face there.".to_string())),
     };
     let side_key = |p: usize, q: usize| if p < q { (p, q) } else { (q, p) };
     let mut by_side: HashMap<(usize, usize), Vec<usize>> = HashMap::new();
@@ -1429,8 +1437,7 @@ fn solid_face(flat: &[f64], pick: Pick) -> Result<Value, String> {
         }
     }
     let plane = mesh.plane_of[start];
-    let face = Face { normal: mesh.planes[plane].n, mesh, tris: chosen, flat, plane, point: pick.point, rings, carried };
-    Ok(answer(face_value(&face)))
+    Ok(Ok(Face { normal: mesh.planes[plane].n, mesh, tris: chosen, flat, plane, point: pick.point, rings, carried }))
 }
 
 /// planesOfFace: the planes at each corner of the face, in the order a Set has them
