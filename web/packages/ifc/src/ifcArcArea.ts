@@ -59,6 +59,37 @@ export function exactAreaTs(pieces: readonly CurvePiece[]): number | null {
   return Math.hypot(v[0], v[1], v[2]);
 }
 
+/**
+ * The exact areas of several loops of pieces in one call to ifc.wasm (op 24): each loop's exactArea, in order. The
+ * pieces go over flat, 12 numbers each (an arc flag, from, to, radius, sweep, normal), with each loop's count.
+ */
+export function exactAreas(loops: readonly (readonly CurvePiece[])[]): (number | null)[] {
+  let total = 0;
+  for (const l of loops) total += l.length;
+  const flat = new Float64Array(total * 12);
+  let at = 0;
+  for (const l of loops) {
+    for (const p of l) {
+      const b = at * 12;
+      flat[b] = p.kind === "arc" ? 1 : 0;
+      for (let k = 0; k < 3; k++) {
+        flat[b + 1 + k] = Number(p.from[k]);
+        flat[b + 4 + k] = Number(p.to[k]);
+      }
+      // an arc's radius, sweep and normal are read only for an arc (the module ignores them for a line)
+      if (p.kind === "arc") {
+        flat[b + 7] = Number(p.radius);
+        flat[b + 8] = Number(p.sweep);
+        for (let k = 0; k < 3; k++) flat[b + 9 + k] = Number(p.normal[k]);
+      }
+      at++;
+    }
+  }
+  const counts = Float64Array.from(loops, (l) => l.length);
+  const out = wasm.inUse() ? wasm.call(24, [flat, counts]) : NO_WASM;
+  return out === NO_WASM ? loops.map((l) => exactAreaTs(l)) : (out as (number | null)[]);
+}
+
 /** The exact length of a run of pieces, in mm: a straight run's length, and an arc's radius times the angle it sweeps. */
 export function exactLength(pieces: readonly CurvePiece[]): number {
   const out = wasm.inUse() ? wasm.call(3, pieces) : NO_WASM;

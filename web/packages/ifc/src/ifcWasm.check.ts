@@ -10,8 +10,8 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { ifcJsonToSpfWithNotesTs, ifcXmlToSpfWithNotesTs, schemaTables, schemaTablesBlob } from "./ifcText.ts";
-import { exactAreaTs, exactLengthTs, vectorAreaTs } from "./ifcArcArea.ts";
-import { loopAreaTs, runLengthTs } from "./ifcBoundaries.ts";
+import { exactAreaTs, exactAreas, exactLengthTs, vectorAreaTs } from "./ifcArcArea.ts";
+import { loopAreaTs, loopAreas, runLengthTs } from "./ifcBoundaries.ts";
 import { applyFrame, arcThrough, composeFrames, numberOf, parseIndexedSegmentsTs, refId } from "./ifcCurves.ts";
 import { PREDEFINED_TYPES, predefinedSlotOf, shapeTypeOf, type IfcSchemaVersion } from "./ifcPredefined.ts";
 import {
@@ -273,7 +273,59 @@ for (let i = 0; i < N; i++) {
     same(describeTransformTs(top), `describeTransform #${i}`, () => wasm.strict(21, top));
   }
 }
-check(firstDiff === "", `${compared.toLocaleString("en")} made-up inputs agree with the TypeScript${firstDiff ? `: ${firstDiff}` : ""}`);
+// ---- the batches (ops 22 and 24): one call for a list of loops, against each loop's single-loop TypeScript ----------
+// The packing here is written out again from ifcBoundaries.ts and ifcArcArea.ts, so the module is given the same
+// flat numbers the exported batches give it; a difference between the two packings shows as a difference in results.
+function packPoints(loops: number[][][]): [Float64Array, Float64Array] {
+  const total = loops.reduce((n, l) => n + l.length, 0);
+  const flat = new Float64Array(total * 3);
+  let at = 0;
+  for (const l of loops) for (const p of l) {
+    flat[at * 3] = Number(p[0]);
+    flat[at * 3 + 1] = Number(p[1]);
+    flat[at * 3 + 2] = Number(p[2]);
+    at++;
+  }
+  return [flat, Float64Array.from(loops, (l) => l.length)];
+}
+function packPieces(loops: Record<string, unknown>[][]): [Float64Array, Float64Array] {
+  const total = loops.reduce((n, l) => n + l.length, 0);
+  const flat = new Float64Array(total * 12);
+  let at = 0;
+  for (const l of loops) for (const p of l as { kind: string; from: number[]; to: number[]; radius: number; sweep: number; normal: number[] }[]) {
+    const b = at * 12;
+    flat[b] = p.kind === "arc" ? 1 : 0;
+    for (let k = 0; k < 3; k++) {
+      flat[b + 1 + k] = Number(p.from[k]);
+      flat[b + 4 + k] = Number(p.to[k]);
+    }
+    if (p.kind === "arc") {
+      flat[b + 7] = Number(p.radius);
+      flat[b + 8] = Number(p.sweep);
+      for (let k = 0; k < 3; k++) flat[b + 9 + k] = Number(p.normal[k]);
+    }
+    at++;
+  }
+  return [flat, Float64Array.from(loops, (l) => l.length)];
+}
+{
+  // this block draws its own inputs: the seed is put back after it, so the cases below keep their inputs
+  const savedSeed = seed;
+  const B = Number(process.env.IFC_WASM_BATCHES ?? 1200);
+  for (let i = 0; i < B; i++) {
+    const loops = Array.from({ length: int(7) }, () =>
+      Array.from({ length: int(9) }, () => (rnd() < 0.2 ? [coord(), coord()] : [coord(), coord(), coord()])),
+    ) as number[][][];
+    same(loops.map((l) => loopAreaTs(l)), `loopAreas batch #${i}`, () => wasm.strict(22, packPoints(loops)));
+    same(loopAreas(loops), `loopAreas export #${i}`, () => wasm.strict(22, packPoints(loops)));
+    const pl = Array.from({ length: int(4) }, () => pieces()) as Record<string, unknown>[][];
+    same(pl.map((l) => exactAreaTs(l as never) ?? null), `exactAreas batch #${i}`, () => wasm.strict(24, packPieces(pl)));
+    same(exactAreas(pl as never) as unknown[], `exactAreas export #${i}`, () => wasm.strict(24, packPieces(pl)));
+  }
+  seed = savedSeed;
+}
+
+check(firstDiff === "",`${compared.toLocaleString("en")} made-up inputs agree with the TypeScript${firstDiff ? `: ${firstDiff}` : ""}`);
 
 // ---- the converters (ifcText.ts) -------------------------------------------------------------------------------------
 
