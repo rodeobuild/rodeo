@@ -9,7 +9,8 @@
 //! Module 7 is rackRulerShapes' rackRuler (701, in rack_ruler.rs; the ConnectCAD shapes start at module 6 for rackShapes).
 //! Module 8 is rackElevationShapes' rackRows, rackElevation and equipmentDetail (801 to 803, in rack_elevation.rs).
 //! Module 9 is legendShapes' legendLayout (901, in legend_shapes.rs). Module 10 is layoutShapes' room builders (1001 to
-//! 1004, in layout_shapes.rs); cable_length.rs holds gapBetween, which has no operation of its own yet.
+//! 1004, in layout_shapes.rs); cable_length.rs holds gapBetween, which has no operation of its own yet. Module 11 is
+//! panelLayoutShapes' builders (1101 to 1106, in panel_layout.rs).
 
 pub mod cable_length;
 pub mod detail;
@@ -19,6 +20,7 @@ pub mod rack_elevation;
 pub mod legend_shapes;
 pub mod light_height;
 pub mod lighting;
+pub mod panel_layout;
 pub mod photometry;
 pub mod rack_ruler;
 pub mod stage_layout;
@@ -45,6 +47,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         9 => legend_shapes::call(own, &input),
         8 => rack_elevation::call(own, &input),
         10 => layout_shapes::call(own, &input),
+        11 => panel_layout::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
