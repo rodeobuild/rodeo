@@ -14,6 +14,7 @@ import { toolPrefs } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
 import { markerParts } from "./markers.ts";
+import { startBuildingWasm } from "../buildingWasm.ts";
 
 export class DistributorTool extends PlaceTool {
   readonly id = "distributor";
@@ -70,6 +71,7 @@ export class DistributorTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startBuildingWasm();
     const scale = this.scale();
     if (scale === null) {
       this.problem = "Make a design layer active to place a distributor.";
@@ -147,6 +149,7 @@ export class ElectricalComponentTool extends PlaceTool {
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
+    startBuildingWasm();
     if (this.scale() === null) return null;
     const g = componentGlyph(this.kind, this.sx, this.sy, angle);
     const match = colorMatcher();

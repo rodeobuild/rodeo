@@ -16,6 +16,7 @@
 pub mod member;
 pub mod structural;
 pub mod piping;
+pub mod power;
 pub mod roof_face;
 pub mod roof_framer;
 pub mod circulation;
@@ -62,6 +63,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         16 => member::call(own, &input),
         17 => structural::call(own, &input),
         18 => piping::call(own, &input),
+        19 => power::call(own, &input),
         20 => fixture::call(own, &input),
         21 => framing::call(own, &input),
         _ => Err(format!("no operation {op}")),

@@ -7,6 +7,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** most output sockets a distributor draws */
 export const MAX_OUTPUTS = 48;
@@ -33,6 +35,18 @@ function turner(angle: number): (x: number, y: number) => Pt {
 
 /** A distributor centred on the origin and turned `angle` radians, its labels `textSize` high; or why it can't be drawn. */
 export function distributor(d: Distributor, textSize: number, angle: number): MarkerDrawing | string {
+  const out = wasm.call(1901, [d.width, d.depth, d.outputs, d.id, d.name, d.outputLength, textSize, angle]);
+  if (out === NO_WASM) return distributorTs(d, textSize, angle);
+  if (typeof out === "string") return out;
+  const f = out as { outline: ArrayLike<number>; circles: ArrayLike<number>; texts: ArrayLike<number>; labels: string[] };
+  const outlines: Pt[][] = [[at(f.outline[0]!, f.outline[1]!), at(f.outline[2]!, f.outline[3]!), at(f.outline[4]!, f.outline[5]!), at(f.outline[6]!, f.outline[7]!)]];
+  const circles = Array.from({ length: f.circles.length / 3 }, (_, i) => ({ center: at(f.circles[3 * i]!, f.circles[3 * i + 1]!), radius: f.circles[3 * i + 2]! }));
+  const texts: MarkerText[] = f.labels.map((text, i) => ({ at: at(f.texts[3 * i]!, f.texts[3 * i + 1]!), text, height: f.texts[3 * i + 2]!, justify: "centre" }));
+  return { outlines, lines: [], circles, filled: [], texts };
+}
+
+/** The TypeScript distributor: the body building.wasm's op 1901 ports. */
+export function distributorTs(d: Distributor, textSize: number, angle: number): MarkerDrawing | string {
   if (!(d.width > 0 && d.depth > 0)) return "Set the distributor's Width and Depth over 0.";
   if (!(d.outputs >= 0 && d.outputs <= MAX_OUTPUTS)) return `Give it from 0 to ${MAX_OUTPUTS} outputs.`;
   if (d.outputLength !== null && !(d.outputLength > 0)) return "Set the Output Length over 0, or turn Draw Output Lengths off.";
@@ -75,6 +89,15 @@ const DRUM_STEPS = 48;
 
 /** An electrical component's glyph from above, centred on the origin, `sx` and `sy` its scale across and down, turned `angle` radians. */
 export function componentGlyph(kind: ComponentKind, sx: number, sy: number, angle: number): ComponentGlyph {
+  const out = wasm.call(1902, [kind, sx, sy, angle]);
+  if (out === NO_WASM) return componentGlyphTs(kind, sx, sy, angle);
+  const f = out as { base: ArrayLike<number>; top: ArrayLike<number> };
+  const pairs = (a: ArrayLike<number>): Pt[] => Array.from({ length: a.length / 2 }, (_, i) => at(a[2 * i]!, a[2 * i + 1]!));
+  return { base: pairs(f.base), top: pairs(f.top) };
+}
+
+/** The TypeScript electrical component glyph: the body building.wasm's op 1902 ports. */
+export function componentGlyphTs(kind: ComponentKind, sx: number, sy: number, angle: number): ComponentGlyph {
   const turn = turner(angle);
   const box = (x0: number, y0: number, x1: number, y1: number): Pt[] => [turn(x0, y0), turn(x1, y0), turn(x1, y1), turn(x0, y1)];
   const half = COMPONENT_MM / 2;
