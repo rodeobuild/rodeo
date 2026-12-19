@@ -6,8 +6,15 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { circleOutline, mapSolid, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type LecternRole = "base" | "body" | "desk" | "trim";
+
+/** The roles and views as the module codes them (lectern_shapes.rs). */
+const ROLE_CODE: Record<LecternRole, number> = { base: 0, body: 1, desk: 2, trim: 3 };
+const ROLES: LecternRole[] = ["base", "body", "desk", "trim"];
+const VIEW_CODE: Record<PreviewView, number> = { front: 0, side: 1, top: 2 };
 
 export interface LecternPart {
   readonly role: LecternRole;
@@ -115,6 +122,15 @@ export const lecternNamed = (name: string): LecternKind => LECTERNS.find((k) => 
 
 /** How wide, deep and high a lectern is, mm. */
 export function lecternSize(kind: LecternKind): { width: number; depth: number; height: number } {
+  const pts: number[] = [];
+  for (const part of kind.parts) for (const face of part.solid) for (const v of face) pts.push(v);
+  const out = wasm.call(3603, [pts]);
+  if (out === NO_WASM) return lecternSizeTs(kind);
+  const b = out as Float64Array;
+  return { width: b[3]! - b[0]!, depth: b[4]! - b[1]!, height: b[5]! - b[2]! };
+}
+
+export function lecternSizeTs(kind: LecternKind): { width: number; depth: number; height: number } {
   let [x0, y0, z0, x1, y1, z1] = [Infinity, Infinity, Infinity, -Infinity, -Infinity, -Infinity];
   for (const part of kind.parts) {
     for (const face of part.solid) {
@@ -143,6 +159,28 @@ export type PreviewView = "front" | "side" | "top";
  * audience (x across, z up), from its left (y across, the front at the left), or from above (x, y).
  */
 export function viewFaces(kind: LecternKind, view: PreviewView): { role: LecternRole; points: Pt[] }[] {
+  const pts: number[] = [];
+  const counts: number[] = [];
+  const roles: number[] = [];
+  for (const part of kind.parts) {
+    for (const face of part.solid) {
+      counts.push(face.length / 3);
+      roles.push(ROLE_CODE[part.role]);
+      for (const v of face) pts.push(v);
+    }
+  }
+  const out = wasm.call(3602, [VIEW_CODE[view], pts, counts, roles]);
+  if (out === NO_WASM) return viewFacesTs(kind, view);
+  const f = out as { roles: number[]; lens: number[]; pts: Float64Array };
+  let k = 0;
+  return f.roles.map((r, i) => {
+    const points: Pt[] = [];
+    for (let j = 0; j < f.lens[i]!; j++, k++) points.push({ x: f.pts[2 * k]!, y: f.pts[2 * k + 1]! });
+    return { role: ROLES[r]!, points };
+  });
+}
+
+export function viewFacesTs(kind: LecternKind, view: PreviewView): { role: LecternRole; points: Pt[] }[] {
   const out: { role: LecternRole; points: Pt[]; depth: number }[] = [];
   for (const part of kind.parts) {
     for (const face of part.solid) {
@@ -177,6 +215,12 @@ export function facing(at: Pt, to: Pt): number {
  * stage's top is found whichever way its faces turn.
  */
 export function highestAt(triangles: ArrayLike<number>, at: Pt, below: number): number | null {
+  const out = wasm.call(3601, [Float64Array.from(triangles), at.x, at.y, below]);
+  if (out === NO_WASM) return highestAtTs(triangles, at, below);
+  return out as number | null;
+}
+
+export function highestAtTs(triangles: ArrayLike<number>, at: Pt, below: number): number | null {
   let best: number | null = null;
   for (let i = 0; i + 8 < triangles.length; i += 9) {
     const [ax, ay, az, bx, by, bz, cx, cy, cz] = Array.from({ length: 9 }, (_, k) => triangles[i + k]);
