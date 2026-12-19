@@ -10,6 +10,7 @@ pub mod check3d;
 pub mod grid;
 pub mod iso;
 pub mod plan;
+pub mod solids;
 pub mod read;
 pub mod readplan;
 pub mod unproject;

@@ -10,7 +10,7 @@
 import { readFileSync } from "node:fs";
 import { differ } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { partShapeTs } from "./build.ts";
+import { buildParts, partShapeTs } from "./build.ts";
 
 let failures = 0;
 let cases = 0;
@@ -201,6 +201,111 @@ const fixed: Record<string, unknown>[] = [
 for (let i = 0; i < fixed.length; i++) {
   for (const list of lists) await compare(`fixed ${i} ${list}`, "element 1 (part)", list, 0, fixed[i]);
 }
+
+// ---- the plain solids (operation 602): the whole element through buildParts with the module and with the TypeScript,
+// and the module's own answer
+/** a whole element through buildParts, with the module and with the TypeScript, and the module's own answer */
+async function solidCase(label: string, kind: string, element: Record<string, unknown>): Promise<void> {
+  cases++;
+  caseNo++;
+  await wasm.use(null);
+  let tsOut: ReturnType<typeof buildParts> | undefined;
+  let tsErr: string | undefined;
+  try {
+    tsOut = buildParts([element]);
+  } catch (err) {
+    tsErr = (err as Error).message;
+  }
+  await wasm.use(bytes);
+  let modOut: ReturnType<typeof buildParts> | undefined;
+  let modErr: string | undefined;
+  try {
+    modOut = buildParts([element]);
+  } catch (err) {
+    modErr = (err as Error).message;
+  }
+  if (tsErr !== modErr) {
+    failures++;
+    console.log(`FAIL ${label} ${kind}: element "${modErr}" vs "${tsErr}"`);
+  }
+  let rawOut: { color: string; shape: unknown; used: string[] } | undefined;
+  let rawErr: string | undefined;
+  try {
+    rawOut = wasm.strict(602, [`element 1 (${kind})`, kind, element]) as typeof rawOut;
+  } catch (err) {
+    rawErr = (err as Error).message;
+  }
+  // the element's own name, category and group are read before its kind's builder runs, so their errors are the TypeScript's
+  const elementLevel = tsErr !== undefined && /: (name|category|group) must/.test(tsErr);
+  if (!elementLevel && rawErr !== tsErr) {
+    failures++;
+    console.log(`FAIL ${label} ${kind}: module "${rawErr}" vs TypeScript "${tsErr}"`);
+  }
+  if (tsOut && rawOut) {
+    if (tsOut.parts.length) nonEmpty++;
+    const d = differ(modOut, tsOut, `${label} ${kind}`);
+    if (d) {
+      failures++;
+      console.log(`FAIL ${label} ${kind}: ${d.slice(0, 240)}`);
+    }
+    const want = tsOut.parts[0];
+    const dr = differ({ color: rawOut.color, shape: rawOut.shape }, want ? { color: want.color, shape: want.shape } : { color: rawOut.color, shape: null }, `${label} ${kind} raw`);
+    if (dr) {
+      failures++;
+      console.log(`FAIL ${label} ${kind} raw: ${dr.slice(0, 240)}`);
+    }
+  }
+}
+
+const KINDS = ["box", "prism", "cylinder", "sphere", "cone"] as const;
+const COLOURS: unknown[] = ["#aabbcc", "#ABC", "#123456", "#ffffff", undefined, null, "red", "#12345", "#gg0000", 5];
+const AT: unknown[] = [[0, 0], [1200, -340.5], { x: -800, y: 900 }, [1e6, 0], "here", null, [1, 2, 3]];
+
+function solidSpec(kind: string): Record<string, unknown> {
+  const spec: Record<string, unknown> = { kind };
+  if (rnd() < 0.8) spec.at = pick(AT);
+  if (rnd() < 0.3) spec.color = pick(COLOURS);
+  if (rnd() < 0.5) spec.base = pick([0, 0, 500, -250, 1e6, -1e6, 1e7, 12.5, undefined]);
+  if (rnd() < 0.3) spec.top = pick([3000, 2000, 1500, 0, -5, 1e6, 0.5, null]);
+  if (rnd() < 0.3) spec.name = pick(["Shed", "Column 2", "   ", 7]);
+  if (rnd() < 0.15) spec.group = "Garden";
+  if (rnd() < 0.05) spec.opacity = 40;
+  if (rnd() < 0.05) spec.label = "hi";
+  if (kind === "box") {
+    spec.size = pick([[1000, 600, 2400], 500, [0.5, 300, 300], [1e6, 1e6, 1e6], [0, 1, 1], "wide", [1, 2], 1]);
+    if (rnd() < 0.5) spec.angle = pick([0, 30, -45, 90, 720, -360, 359.9]);
+  } else if (kind === "prism") {
+    const n = pick([3, 4, 5, 8, 2]);
+    spec.outline = pick([
+      polygon(n, 0, 0, pick([300, 2500]), rnd() < 0.3),
+      polygon(n, 0, 0, 300, false).map((p) => ({ x: p[0], y: p[1] })),
+      [[0, 0], [1000, 0], [0, 1000], [1000, 1000]],
+      [[0, 0], [1000, 0], [1000, 1000], [0, 0]],
+      [[0, 0], [500, 0], [1000, 0], [1000, 800], [0, 800]],
+      [[0, 0], [0, 0.001], [0.002, 0]],
+    ]);
+  } else if (kind === "sphere") {
+    spec.radius = pick([1, 250, 1e6, 0.5, 1e6 + 1, undefined]);
+    spec.z = pick([0, 1200, -4000, undefined]);
+  } else {
+    spec.radius = pick([1, 300, 1e6, 0.5, undefined]);
+    spec.sides = pick([3, 5, 8, 16, 64, 65, 2, 4.5, undefined, null]);
+    if (kind === "cone") spec.topRadius = pick([0, 0, 40, 1e6, -2, undefined]);
+  }
+  return spec;
+}
+
+for (let n = 0; n < 900; n++) {
+  const kind = pick(KINDS);
+  await solidCase(`solid ${n}`, kind, solidSpec(kind));
+}
+await solidCase("box plain", "box", { kind: "box", at: [0, 0], size: [1000, 1000, 2400] });
+await solidCase("box notes", "box", { kind: "box", at: [0, 0], size: 900, zz: 1, note: null });
+await solidCase("cone frustum", "cone", { kind: "cone", at: { x: 0, y: 0 }, radius: 400, topRadius: 150, top: 2000, sides: 32 });
+await solidCase("sphere", "sphere", { kind: "sphere", at: [5, 5], z: 600, radius: 500 });
+await solidCase("cylinder", "cylinder", { kind: "cylinder", at: [5, 5], radius: 80, base: 100, top: 900, sides: 24 });
+await solidCase("prism ok", "prism", { kind: "prism", outline: [[0, 0], [2000, 0], [2000, 1000], [0, 1000]], top: 3000, base: 200 });
+console.log(`solids: element cases with parts ${nonEmpty} (running total)`);
 
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);

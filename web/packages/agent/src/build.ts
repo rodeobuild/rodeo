@@ -713,6 +713,8 @@ const isNum = (v: unknown): v is number => typeof v === "number" && Number.isFin
 /** Checked access to one element's (or one opening's) fields; every error names where it is and the field. */
 interface Reader {
   readonly where: string;
+  /** the element's spec as it was given */
+  readonly spec: Json;
   has(key: string): boolean;
   fail(message: string): never;
   /** a number within [lo, hi], `def` when absent (undefined: the field is needed) */
@@ -750,6 +752,7 @@ function reader(o: Json, where: string): Reader {
   };
   return {
     where,
+    spec: o,
     has: (key) => o[key] !== undefined && o[key] !== null,
     fail,
     raw,
@@ -2392,7 +2395,17 @@ function buildShrub(r: Reader, out: Out): void {
   out.add("Planting", out.own("Shrub"), color, blob([at.x, at.y, base + h * 0.47], [d / 2, d / 2, h / 2], seeded(at.x, at.y, 7), 0.12));
 }
 
+/** One of the plain solids (box, prism, cylinder, sphere, cone): build operation 602, in Rust, marking the fields it read. */
 function buildSolid(r: Reader, out: Out, kind: "box" | "prism" | "cylinder" | "sphere" | "cone"): void {
+  const res = wasm.call(602, [r.where, kind, r.spec]);
+  if (res === NO_WASM) return buildSolidTs(r, out, kind);
+  const { color, shape, used } = res as { color: string; shape: Shape | null; used: string[] };
+  for (const key of used) r.raw(key);
+  out.add("Objects", out.own(kind[0].toUpperCase() + kind.slice(1)), color, shape);
+}
+
+/** buildSolid's TypeScript body. */
+function buildSolidTs(r: Reader, out: Out, kind: "box" | "prism" | "cylinder" | "sphere" | "cone"): void {
   const name = out.own(kind[0].toUpperCase() + kind.slice(1));
   const color = r.color("color", "#bfbfbf");
   const base = kind === "sphere" ? 0 : r.num("base", 0, -1e6, 1e6, " mm");

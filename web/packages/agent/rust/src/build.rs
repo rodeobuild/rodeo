@@ -50,7 +50,7 @@ pub fn signed_area(poly: &[P]) -> f64 {
 }
 
 /// ccwLoop: the loop wound counter-clockwise (a copy).
-fn ccw_loop(poly: &[P]) -> Vec<P> {
+pub(crate) fn ccw_loop(poly: &[P]) -> Vec<P> {
     if signed_area(poly) < 0.0 {
         poly.iter().rev().copied().collect()
     } else {
@@ -141,7 +141,7 @@ fn rounded_rect(u0: f64, v0: f64, u1: f64, v1: f64, round: f64) -> Vec<P> {
 }
 
 /// circle: a regular polygon round c, counter-clockwise.
-fn circle(c: P, r: f64, n: usize) -> Vec<P> {
+pub(crate) fn circle(c: P, r: f64, n: usize) -> Vec<P> {
     (0..n)
         .map(|i| {
             let a = 0.0 + (2.0 * std::f64::consts::PI * i as f64) / n as f64;
@@ -187,7 +187,7 @@ fn part_prism(loop_: &[P], plane: &str, w0: f64, w1: f64) -> Vec<f64> {
 }
 
 /// isNum: a finite number.
-fn is_num(v: &Value) -> Option<f64> {
+pub(crate) fn is_num(v: &Value) -> Option<f64> {
     match v {
         Value::Num(x) if x.is_finite() => Some(*x),
         _ => None,
@@ -195,7 +195,7 @@ fn is_num(v: &Value) -> Option<f64> {
 }
 
 /// n numbers, as an array (the TypeScript's Array.isArray and every isNum), or None.
-fn nums_n(v: &Value, n: usize) -> Option<Vec<f64>> {
+pub(crate) fn nums_n(v: &Value, n: usize) -> Option<Vec<f64>> {
     match v {
         Value::Arr(items) if items.len() == n => items.iter().map(is_num).collect(),
         Value::Nums(ns) if ns.len() == n && ns.iter().all(|x| x.is_finite()) => Some(ns.clone()),
@@ -204,7 +204,7 @@ fn nums_n(v: &Value, n: usize) -> Option<Vec<f64>> {
 }
 
 /// A point: [x, y] of two numbers, or {x, y} (the TypeScript's two forms in outline).
-fn point_of(v: &Value) -> Option<P> {
+pub(crate) fn point_of(v: &Value) -> Option<P> {
     match v {
         Value::Arr(items) if items.len() == 2 => Some(p(is_num(&items[0])?, is_num(&items[1])?)),
         Value::Nums(ns) if ns.len() == 2 && ns.iter().all(|x| x.is_finite()) => Some(p(ns[0], ns[1])),
@@ -331,6 +331,7 @@ pub fn part_shape(where_: &str, list: &str, i: usize, s: &Value) -> Result<Vec<f
 /// The operations of build.ts: 1 partShape(where, list, i, spec).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
+        2 => crate::solids::call(own, input),
         1 => {
             let where_ = input.at(0).as_str().ok_or("the element's name is a string")?;
             let list = input.at(1).as_str().ok_or("the list is a string")?;
