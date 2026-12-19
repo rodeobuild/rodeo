@@ -8,6 +8,7 @@
 pub mod roof_face;
 pub mod space_walls;
 pub mod wall_polys;
+pub mod wall_rooms;
 pub mod wall_framer;
 
 use rodeo_format::Value;
@@ -19,6 +20,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1 => roof_face::call(own, &input),
         4 if own >= 50 => wall_polys::call(own, &input),
         4 => space_walls::call(own, &input),
+        5 => wall_rooms::call(own, &input),
         3 => wall_framer::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }

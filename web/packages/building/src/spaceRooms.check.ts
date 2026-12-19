@@ -5,7 +5,7 @@
 // room; walls that don't close make no room; and a wall of another thickness on one side.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { roomsOf, type WallRoom } from "./walls.ts";
+import { roomsOf, type WallRoom } from "./spaceRooms.ts";
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

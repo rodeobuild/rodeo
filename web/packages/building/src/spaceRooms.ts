@@ -3,8 +3,11 @@
 // Free of the page: roomsOf takes the walls' footprints, so checks run without a document
 // (walls.check.ts). wallRooms reads them from a session.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { EditSession, Pt } from "@rodeo.build/vwx";
-import { ringArea, wallPolys } from "@rodeo.build/building/wallPolys";
+import { ringArea, wallPolys } from "./wallPolys.ts";
+import { flatRings } from "./spaceWalls.ts";
+import { wasm } from "./wasm.ts";
 
 /** A room walls close: its net boundary on the drawing, and its gross one when it can be found. */
 export interface WallRoom {
@@ -57,6 +60,18 @@ export function wallRooms(session: EditSession, wallIds: string[]): WallRoom[] {
  */
 export function roomsOf(footprints: readonly Pt[][]): WallRoom[] {
   const nets = wallPolys(footprints, true);
+  if (!nets.length) return [];
+  const out = wasm.call(501, [flatRings(footprints), footprints.map((f) => f.length), flatRings(nets), nets.map((n) => n.length)]);
+  return out !== NO_WASM ? (out as WallRoom[]) : roomsFromNetsTs(footprints, nets);
+}
+
+/** roomsOf's TypeScript body (the one that runs without building.wasm). */
+export function roomsOfTs(footprints: readonly Pt[][]): WallRoom[] {
+  return roomsFromNetsTs(footprints, wallPolys(footprints, true));
+}
+
+/** The rooms once the nets are joined: each net's gross ring, the walls found from the footprints. */
+function roomsFromNetsTs(footprints: readonly Pt[][], nets: Pt[][]): WallRoom[] {
   if (!nets.length) return [];
   const walls = footprints.map(lineOf).filter((w): w is WallLine => w !== null);
   return nets.map((net) => ({ net, gross: grossOf(net, walls) }));

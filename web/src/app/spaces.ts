@@ -23,7 +23,7 @@ import { convertSpaces, spaceObjectsOn } from "./space/convert.ts";
 import { drawSpace, labelPoint, reshapeSpace } from "./space/draw.ts";
 import { addSpace } from "./space/make.ts";
 import { cleanRing, F, frameOf, setSpaceValues, signedArea, spaceOf as spaceObjectOf } from "@rodeo.build/vwx/space";
-import { wallRooms, type WallRoom } from "./space/walls.ts";
+import { wallRooms, type WallRoom } from "@rodeo.build/building/spaceRooms";
 
 /** Vectorworks' wall object type */
 export const WALL = 68;
