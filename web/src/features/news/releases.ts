@@ -22,6 +22,15 @@ const release = (date: string, id: string, title: string, body: string, art: Art
 
 export const RELEASES: readonly Release[] = [
   release(
+    "2026-12-19T12:01:00Z",
+    "interface-in-your-language",
+    "Nearly all of Rodeo in your language",
+    `Tools, messages and pages added since November now read in each of Rodeo's languages, where they had stayed in English.
+- About 4,100 texts are new in every language: the building objects, the studies, the converter's pages, what the importers say, and What's new itself.
+- Change the language in Preferences, or at the foot of the start screen.`,
+    "language",
+  ),
+  release(
     "2026-12-19T12:00:00Z",
     "tools-in-groups",
     "Tools in named groups, and menus that read at a glance",
