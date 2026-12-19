@@ -1,7 +1,7 @@
 // Run: npx tsx src/app/projectShapes.check.ts
 import assert from "node:assert/strict";
 import { connectedParts, curveNormal, isOnPlane, ribOn, ringOf, splitBy, trimBy } from "./projectShapes.ts";
-import type { Vec3 } from "@rodeo.build/geom/solidOps";
+import type { Vec3 } from "./solidOps.ts";
 
 const box = (x0: number, y0: number, z0: number, w: number, d: number, hh: number): number[] => {
   const c = (x: number, y: number, z: number): number[] => [x0 + x * w, y0 + y * d, z0 + z * hh];

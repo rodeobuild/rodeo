@@ -7,7 +7,7 @@
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
-import { curveNormal, isOnPlane, ribOn, ringOf, splitBy, trimBy, type ProjectedCurve } from "../projectShapes.ts";
+import { curveNormal, isOnPlane, ribOn, ringOf, splitBy, trimBy, type ProjectedCurve } from "@rodeo.build/geom/projectShapes";
 import { healed, isClosedMesh, type Vec3 } from "@rodeo.build/geom/solidOps";
 import { store } from "../state.ts";
 import { editBars } from "../symbolEdit.ts";
