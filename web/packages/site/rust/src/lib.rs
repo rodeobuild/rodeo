@@ -30,6 +30,7 @@ pub mod polyline;
 pub mod retaining_shapes;
 pub mod road_shapes;
 pub mod site_model;
+pub mod stake_shapes;
 pub mod terrain;
 pub mod tree_shapes;
 pub mod vegetation_shapes;
@@ -63,6 +64,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         18 => site_plan::call(own, &input),
         19 => retaining_shapes::call(own, &input),
         20 => geo_shapes::call(own, &input),
+        21 => stake_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -67,7 +67,7 @@ fn resample(outline: &[P], step: f64) -> Vec<P> {
 }
 
 /// roundCorners: the outline without its repeated corners, each corner rounded to `r` (or less where its sides are too short)
-fn round_corners(outline: &[P], r: f64) -> Vec<P> {
+pub(crate) fn round_corners(outline: &[P], r: f64) -> Vec<P> {
     let n = outline.len();
     let pts: Vec<P> = (0..n).filter(|&i| dist(outline[i], outline[(i + 1) % n]) > 0.0).map(|i| outline[i]).collect();
     if pts.len() < 3 || !(r > 0.0) {

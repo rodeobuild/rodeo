@@ -5,7 +5,55 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "@rodeo.build/stage/markerShapes";
-import { LINE_PITCH, roundCorners } from "./noteShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { LINE_PITCH, roundCornersTs } from "./noteShapes.ts";
+import { wasm } from "./wasm.ts";
+
+// The stake runs in site.wasm (rust/src/stake_shapes.rs, module 21, op 2101) except for the label's text, which stays here:
+// the module takes the longest line's length and the count of lines, and returns the text block's place; stakeOf places
+// each line. The ...Ts body is the whole stake in TypeScript, used when the module is not in use.
+const STYLE_CODE: Record<StakeStyle, number> = { none: 0, triangle: 1, filledTriangle: 2, circle: 3, dot: 4, cross: 5, circleCross: 6, tick: 7 };
+const BUBBLE_CODE: Record<StakeBubble, number> = { none: 0, box: 1, roundRect: 2, cloud: 3, hexagonal: 4, circle: 5 };
+const POSITION_CODE: Record<StakeLabelPosition, number> = { auto: 0, right: 1, left: 2, center: 3 };
+const JUSTIFY = ["left", "right", "centre"] as const;
+
+/** The stake's drawing from site.wasm's numbers: its shapes, then the texts placed here. */
+function stakeOf(f: Float64Array, lines: readonly string[], look: StakeLook): StakeDrawing {
+  let i = 0;
+  const pts = (): Pt[] => {
+    const n = f[i++];
+    const out: Pt[] = [];
+    for (let k = 0; k < n; k++) {
+      out.push({ x: f[i], y: f[i + 1] });
+      i += 2;
+    }
+    return out;
+  };
+  const list = (): Pt[][] => {
+    const n = f[i++];
+    const out: Pt[][] = [];
+    for (let k = 0; k < n; k++) out.push(pts());
+    return out;
+  };
+  const outlines = list();
+  const lineList = list();
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let k = f[i++]; k > 0; k--) {
+    circles.push({ center: { x: f[i], y: f[i + 1] }, radius: f[i + 2] });
+    i += 3;
+  }
+  const filled = list();
+  const cloud = f[i++] ? pts() : null;
+  const texts: MarkerText[] = [];
+  if (f[i++]) {
+    const [tx, cy, hh, j] = [f[i], f[i + 1], f[i + 2], f[i + 3]];
+    // the same expressions as stakeTs, so the same values
+    const h = look.textHeight;
+    const pitch = h * LINE_PITCH;
+    lines.forEach((text, k) => texts.push({ at: { x: tx, y: cy + hh - h / 2 - k * pitch }, text, height: h, justify: JUSTIFY[j]! }));
+  }
+  return { outlines, lines: lineList, circles, filled, texts, cloud };
+}
 
 export type StakeStyle = "none" | "triangle" | "filledTriangle" | "circle" | "dot" | "cross" | "circleCross" | "tick";
 export type StakeBubble = "none" | "box" | "roundRect" | "cloud" | "hexagonal" | "circle";
@@ -56,6 +104,35 @@ function roundOutline(c: Pt, r: number): Pt[] {
  * from there to the indicator when the label lies off it.
  */
 export function stake(at: Pt, labelAt: Pt | null, lines: readonly string[], look: StakeLook): StakeDrawing {
+  // the unknown options are NaN so the module hands them back to stakeTs, which treats them its own way
+  const input = Float64Array.of(
+    STYLE_CODE[look.style] ?? Number.NaN,
+    BUBBLE_CODE[look.bubble] ?? Number.NaN,
+    look.markSize,
+    look.markOffset.x,
+    look.markOffset.y,
+    look.markRotation,
+    look.textHeight,
+    look.margin,
+    look.cornerRadius,
+    POSITION_CODE[look.position] ?? Number.NaN,
+    look.leader ? 1 : 0,
+    at.x,
+    at.y,
+    labelAt ? 1 : 0,
+    labelAt?.x ?? 0,
+    labelAt?.y ?? 0,
+    lines.length,
+    lines.length ? Math.max(...lines.map((l) => l.length)) : 0,
+    CHAR_WIDTH,
+    LINE_PITCH,
+  );
+  const out = wasm.call(2101, [input]);
+  return out !== NO_WASM ? stakeOf(out as Float64Array, lines, look) : stakeTs(at, labelAt, lines, look);
+}
+
+/** stake, in TypeScript. */
+export function stakeTs(at: Pt, labelAt: Pt | null, lines: readonly string[], look: StakeLook): StakeDrawing {
   const d: { outlines: Pt[][]; lines: Pt[][]; circles: { center: Pt; radius: number }[]; filled: Pt[][]; texts: MarkerText[] } = { outlines: [], lines: [], circles: [], filled: [], texts: [] };
   const mark = { x: at.x + look.markOffset.x, y: at.y + look.markOffset.y };
   const r = look.markSize / 2;
@@ -87,7 +164,7 @@ export function stake(at: Pt, labelAt: Pt | null, lines: readonly string[], look
   let outline: Pt[] | null = null;
   let reach = bx;
   if (look.bubble === "box" || look.bubble === "cloud") outline = box;
-  else if (look.bubble === "roundRect") outline = roundCorners(box, Math.min(look.cornerRadius, bx, by));
+  else if (look.bubble === "roundRect") outline = roundCornersTs(box, Math.min(look.cornerRadius, bx, by));
   else if (look.bubble === "hexagonal") {
     reach = bx + by;
     outline = [{ x: -reach, y: 0 }, { x: -bx, y: by }, { x: bx, y: by }, { x: reach, y: 0 }, { x: bx, y: -by }, { x: -bx, y: -by }];
