@@ -6,7 +6,9 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
 import { CHAR_WIDTH, type MarkerDrawing, type MarkerText } from "./markerShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type CableType = "feeder" | "multi" | "jumper" | "data";
 export type ConnectorMarker = "none" | "chevron" | "tick" | "dot";
@@ -140,8 +142,18 @@ function stretch(w: readonly Pt[], from: number, to: number): Pt[] {
   return out;
 }
 
-/** The stretch of `pts` from `from` along it to `to`, both ends included; round a closed path, the shorter way. */
+/** The stretch of `pts` from `from` along it to `to`, both ends included; round a closed path, the shorter way. One call to stage.wasm (op 2601). */
 export function between(pts: readonly Pt[], closed: boolean, from: number, to: number): Pt[] {
+  const out = wasm.call(2601, [pts.length, ...pts.flatMap((q) => [q.x, q.y]), closed ? 1 : 0, from, to]);
+  if (out === NO_WASM) return betweenTs(pts, closed, from, to);
+  const f = out as ArrayLike<number>;
+  const res: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) res.push({ x: f[i]!, y: f[i + 1]! });
+  return res;
+}
+
+/** between's TypeScript body (the one that runs without stage.wasm). */
+export function betweenTs(pts: readonly Pt[], closed: boolean, from: number, to: number): Pt[] {
   const w = walked(pts, closed);
   if (!closed || w.length < 3) return from <= to ? stretch(w, from, to) : stretch(w, to, from).reverse();
   const total = pathLength(w);
@@ -211,7 +223,7 @@ const dot = (c: Pt, r: number): Pt[] => Array.from({ length: 16 }, (_, i) => at(
  * marker where each of its `parts` meets the next and its start and end markers, `size` across,
  * and its label at its middle, reading along it, `textSize` high.
  */
-export function cable(outline: readonly Pt[], parts: readonly number[], c: Cable, size: number, textSize: number): CableDrawing {
+export function cableTs(outline: readonly Pt[], parts: readonly number[], c: Cable, size: number, textSize: number): CableDrawing {
   const d = empty();
   const total = pathLength(outline);
   let joint = 0;
@@ -266,4 +278,59 @@ export function cable(outline: readonly Pt[], parts: readonly number[], c: Cable
     }
   }
   return { drawing: d, box };
+}
+
+const CONNECTOR_CODE: Record<ConnectorMarker, number> = { none: 0, chevron: 1, tick: 2, dot: 3 };
+const END_CODE: Record<EndMarker, number> = { none: 0, arrow: 1, dot: 2 };
+
+/**
+ * What a cable along `outline` draws besides the line itself, in one call to stage.wasm (op 2602). The label's text is
+ * trimmed and its length sent; the text itself and its height are written here.
+ */
+export function cable(outline: readonly Pt[], parts: readonly number[], c: Cable, size: number, textSize: number): CableDrawing {
+  const text = c.label.trim();
+  const out = wasm.call(2602, [
+    outline.length,
+    ...outline.flatMap((q) => [q.x, q.y]),
+    parts.length,
+    ...parts,
+    CONNECTOR_CODE[c.connector],
+    END_CODE[c.start],
+    END_CODE[c.end],
+    size,
+    textSize,
+    text.length,
+    c.labelFill ? 1 : 0,
+  ]);
+  if (out === NO_WASM) return cableTs(outline, parts, c, size, textSize);
+  return cableOfFlat(out as ArrayLike<number>, text, textSize);
+}
+
+/** `n` shapes at f[i] (a count each, then their points as x y pairs): the shapes, and the index after them. */
+function shapesOf(f: ArrayLike<number>, i: number): [Pt[][], number] {
+  const n = f[i++]!;
+  const counts: number[] = [];
+  for (let k = 0; k < n; k++) counts.push(f[i++]!);
+  const shapes: Pt[][] = [];
+  for (const count of counts) {
+    const s: Pt[] = [];
+    for (let j = 0; j < count; j++, i += 2) s.push({ x: f[i]!, y: f[i + 1]! });
+    shapes.push(s);
+  }
+  return [shapes, i];
+}
+
+/** The cable's answer from stage.wasm: its lines and filled shapes, then the label and its box when it has them. */
+function cableOfFlat(f: ArrayLike<number>, text: string, textSize: number): CableDrawing {
+  const [lines, afterLines] = shapesOf(f, 0);
+  const [filled, afterFilled] = shapesOf(f, afterLines);
+  let i = afterFilled;
+  const hasText = f[i]! === 1;
+  const texts: MarkerText[] = hasText ? [{ at: { x: f[i + 1]!, y: f[i + 2]! }, text, height: textSize, justify: "centre", angle: f[i + 3]! }] : [];
+  i += 4;
+  const hasBox = f[i]! === 1;
+  i += 1;
+  const box: Pt[] = [];
+  for (let j = 0; j < 4; j++, i += 2) box.push({ x: f[i]!, y: f[i + 1]! });
+  return { drawing: { outlines: [], lines, circles: [], filled, texts }, box: hasBox ? box : null };
 }
