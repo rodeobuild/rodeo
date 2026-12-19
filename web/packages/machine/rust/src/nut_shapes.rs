@@ -119,7 +119,7 @@ pub(crate) fn prism_faces(xs: &[f64], height: f64, c: f64, chamfered: &str) -> (
 
 /// hexSide: the hex body from the front (three faces) or side (two), its bearing face on y = 0. Returns the outline, the
 /// edges between faces and the half-width the axis reaches.
-fn hex_side(flats: f64, height: f64, front: bool) -> (Vec<P>, Vec<Vec<P>>, f64) {
+pub(crate) fn hex_side(flats: f64, height: f64, front: bool) -> (Vec<P>, Vec<Vec<P>>, f64) {
     let g = corners(flats);
     let xs: Vec<f64> = if front { vec![-g / 2.0, -g / 4.0, g / 4.0, g / 2.0] } else { vec![-flats / 2.0, 0.0, flats / 2.0] };
     let (bottom, mut top, lines) = prism_faces(&xs, height, drop_of(flats, height), "both");

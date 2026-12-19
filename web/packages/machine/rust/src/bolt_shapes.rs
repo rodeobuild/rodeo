@@ -16,6 +16,7 @@ use rodeo_format::wasm::to_typescript;
 use rodeo_format::{Obj, Value};
 
 use crate::machine_shapes::{num, opt_num, runs, P};
+use crate::nut_shapes::{self, hex_top};
 use crate::rivet_shapes::arc;
 use crate::shaft_shapes::{end_chamfer, shank_runs};
 
@@ -564,6 +565,245 @@ fn u_bolt(u: &Shank, inside: f64, view: u8, beyond: Option<f64>) -> Result<(D, P
     Ok((d, o))
 }
 
+/// The points of `v` from index `head` on, without its last `tail` (JS slice(head, -tail)).
+fn cut(v: Vec<P>, head: usize, tail: usize) -> Vec<P> {
+    v[head..v.len() - tail].to_vec()
+}
+
+/// JS `a || b` for a number: `b` when `a` is zero or NaN.
+fn js_or(a: f64, b: f64) -> f64 {
+    if a != 0.0 && !a.is_nan() {
+        a
+    } else {
+        b
+    }
+}
+
+/// boltShapes' inBox: strictly inside x0..x1, y0..y1.
+fn in_box(b: &(f64, f64, f64, f64), q: P) -> bool {
+    q.x > b.0 && q.x < b.2 && q.y > b.1 && q.y < b.3
+}
+
+/// boltShapes' inPolygon: the even-odd rule over the polygon's edges.
+fn in_polygon(pts: &[P], q: P) -> bool {
+    let mut inside = false;
+    let mut j = pts.len().wrapping_sub(1);
+    for i in 0..pts.len() {
+        let (a, b) = (pts[i], pts[j]);
+        if (a.y > q.y) != (b.y > q.y) && q.x < ((b.x - a.x) * (q.y - a.y)) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+        j = i;
+    }
+    inside
+}
+
+/// What a nut or washer hides from above or below: a circle, or a polygon.
+enum Cover {
+    Circle(P, f64),
+    Poly(Vec<P>),
+}
+
+impl Cover {
+    fn covers(&self, q: P) -> bool {
+        match self {
+            Cover::Circle(c, r) => js::hypot(&[q.x - c.x, q.y - c.y]) < r + 1e-6,
+            Cover::Poly(pts) => in_polygon(pts, q),
+        }
+    }
+}
+
+/// visibleCircle: the circle, or the arcs of it `covered` leaves showing.
+fn visible_circle(d: &mut D, center: P, radius: f64, covered: &dyn Fn(P) -> bool) {
+    let ring = arc(center, radius, 0.0, 2.0 * PI, ARC_STEPS * 4);
+    let runs = outside(&ring, covered);
+    if runs.len() == 1 && runs[0].len() == ring.len() {
+        d.circles.push((center, radius));
+    } else {
+        d.lines.extend(runs);
+    }
+}
+
+/// A J-bolt's nut or washer: kind 0 washer, 1 hex nut, 2 square nut; its bottom, height and across.
+#[derive(Clone, Copy)]
+struct Part {
+    kind: u8,
+    bottom: f64,
+    height: f64,
+    across: f64,
+}
+
+/// The washer, lock washer and nut from the bearing face up (boltShapes' jStack). Nut 0 none, 1 hex, 2 square; washer
+/// 0 none, 1 narrow, 2 regular, 3 wide.
+fn j_stack(dia: f64, bearing: f64, nut: u8, lock: bool, washer: u8) -> Vec<Part> {
+    let mut parts = Vec::with_capacity(3);
+    let mut y = -bearing;
+    if washer != 0 {
+        let across = [0.0, 2.0, 2.5, 3.0][washer as usize] * dia;
+        parts.push(Part { kind: 0, bottom: y, height: 0.2 * dia, across });
+        y += 0.2 * dia;
+    }
+    if lock {
+        parts.push(Part { kind: 0, bottom: y, height: 0.25 * dia, across: 1.75 * dia });
+        y += 0.25 * dia;
+    }
+    if nut != 0 {
+        let flats = if nut == 1 { 1.5 } else { 1.625 };
+        parts.push(Part { kind: nut, bottom: y, height: 0.875 * dia, across: flats * dia });
+    }
+    parts
+}
+
+/// A J-bolt: the shank's length from the threaded end to the bottom of the bend, the bend's inside radius, the anchor,
+/// which side the bend faces, the nut and washers and where they sit (boltShapes' JBolt).
+struct JBolt {
+    shank: Shank,
+    bend: f64,
+    anchor: f64,
+    right: bool,
+    nut: u8,
+    lock: bool,
+    washer: u8,
+    bearing: f64,
+}
+
+/// A J-bolt from the front (the anchor across), side (the anchor end on), top or bottom (boltShapes' jBolt).
+fn j_bolt(j: &JBolt, view: u8, beyond: Option<f64>) -> Result<(D, P), String> {
+    let mut d = D::default();
+    let r = j.shank.outside / 2.0;
+    let rc = j.bend + r;
+    let xe = r - j.anchor;
+    let o = p(0.0, 0.0);
+    let parts = j_stack(j.shank.outside, j.bearing, j.nut, j.lock, j.washer);
+    let len = j.shank.length;
+    let straight_len = len - j.shank.outside - j.bend;
+    if view <= 1 {
+        let yc = -len + r + if view == 0 { rc } else { 0.0 };
+        let sh = if view == 0 { Shank { length: straight_len, ..j.shank } } else { Shank { length: len - r, ..j.shank } };
+        let (edge, lines, hidden) = shank_placed(&sh, &|q| p(-q.y, yc + q.x))?;
+        // each nut or washer seen from the front or side, on the axis
+        let mut drawn: Vec<(Vec<P>, Vec<Vec<P>>, f64)> = Vec::with_capacity(parts.len());
+        for q in &parts {
+            if q.kind != 1 {
+                let half = q.across / 2.0;
+                drawn.push((boxed(-half, q.bottom, half, q.bottom + q.height), Vec::new(), half));
+            } else {
+                let (outline, hlines, half) = nut_shapes::hex_side(q.across, q.height, view == 0);
+                let shift = |v: &[P]| -> Vec<P> { v.iter().map(|z| p(z.x, z.y + q.bottom)).collect() };
+                drawn.push((shift(&outline), hlines.iter().map(|l| shift(l)).collect(), half));
+            }
+        }
+        let boxes: Vec<(f64, f64, f64, f64)> = parts.iter().zip(&drawn).map(|(q, dr)| (-dr.2, q.bottom, dr.2, q.bottom + q.height)).collect();
+        let covered = |q: P| boxes.iter().any(|b| in_box(b, q));
+        let covered: Option<&dyn Fn(P) -> bool> = if parts.is_empty() { None } else { Some(&covered) };
+        let bc = p(-rc, yc);
+        let outline: Vec<P> = if view == 0 {
+            let mut v = edge;
+            v.extend(cut(arc(bc, rc + r, 0.0, -PI / 2.0, ARC_STEPS), 1, 0));
+            v.push(p(xe, -len));
+            v.push(p(xe, -len + 2.0 * r));
+            v.extend(cut(arc(bc, rc - r, -PI / 2.0, 0.0, ARC_STEPS), 0, 1));
+            v
+        } else {
+            let mut v = edge;
+            v.extend(cut(arc(p(0.0, yc), r, 0.0, -PI, ARC_STEPS), 1, 1));
+            v
+        };
+        visible(&mut d, &outline, covered);
+        for l in lines {
+            match covered {
+                Some(c) => d.lines.extend(outside(&l, c)),
+                None => d.lines.push(l),
+            }
+        }
+        for l in hidden {
+            match covered {
+                Some(c) => d.hidden.extend(outside(&l, c)),
+                None => d.hidden.push(l),
+            }
+        }
+        for (outline, hlines, _) in drawn {
+            d.outlines.push(outline);
+            d.lines.extend(hlines);
+        }
+        if let Some(b) = beyond {
+            if view == 0 {
+                d.lines.push(vertical(0.0, b, yc));
+                d.lines.push(arc(bc, rc, 0.0, -PI / 2.0, ARC_STEPS));
+                d.lines.push(horizontal(-len + r, -rc, xe - b));
+            } else {
+                d.lines.push(vertical(0.0, b, -len - b));
+                d.lines.push(horizontal(yc, -r - b, r + b));
+            }
+        }
+    } else {
+        // the ends of the nut and washers, nearest the viewer first: from the top the bolt's end, then the nut, the washers
+        // and the anchor; from below the anchor and up
+        let mut ends: Vec<(Option<Vec<P>>, f64, Cover)> = Vec::with_capacity(parts.len());
+        for q in &parts {
+            if q.kind == 0 {
+                let half = q.across / 2.0;
+                ends.push((None, half, Cover::Circle(o, half)));
+            } else {
+                let outline = if q.kind == 1 { hex_top(q.across) } else { let h = q.across / 2.0; boxed(-h, -h, h, h) };
+                let cover = Cover::Poly(outline.clone());
+                ends.push((Some(outline), 0.0, cover));
+            }
+        }
+        let mut reach = r;
+        for (i, q) in parts.iter().enumerate() {
+            let fallback = if q.kind == 1 { q.across / 3.0f64.sqrt() } else { (q.across / 2.0) * std::f64::consts::SQRT_2 };
+            reach = js::max(reach, js_or(ends[i].1, fallback));
+        }
+        let mut order: Vec<usize> = (0..ends.len()).collect();
+        if view == 2 {
+            order.reverse();
+        }
+        let mut shapes: Vec<Cover> = Vec::new();
+        if view == 2 {
+            thread_end(&mut d, j.shank.outside, j.shank.pitch, o);
+            shapes.push(Cover::Circle(o, r));
+        } else {
+            let mut bar = vec![p(xe, -r), p(0.0, -r)];
+            bar.extend(cut(arc(o, r, -PI / 2.0, PI / 2.0, ARC_STEPS / 2), 1, 1));
+            bar.push(p(0.0, r));
+            bar.push(p(xe, r));
+            d.outlines.push(bar.clone());
+            shapes.push(Cover::Poly(bar));
+        }
+        for i in order {
+            {
+                let covered = |q: P| shapes.iter().any(|c| c.covers(q));
+                match &ends[i].0 {
+                    Some(outline) => visible(&mut d, outline, Some(&covered)),
+                    None => visible_circle(&mut d, o, ends[i].1, &covered),
+                }
+            }
+            shapes.push(std::mem::replace(&mut ends[i].2, Cover::Circle(o, 0.0)));
+        }
+        if view == 2 {
+            let loop_pts = [p(0.0, r), p(xe, r), p(xe, -r), p(0.0, -r)];
+            let covered = |q: P| shapes.iter().any(|c| c.covers(q));
+            d.lines.extend(outside(&loop_pts, &covered));
+        }
+        if let Some(b) = beyond {
+            d.lines.push(horizontal(0.0, xe - b, reach + b));
+            d.lines.push(vertical(0.0, -reach - b, reach + b));
+        }
+    }
+    if j.right {
+        for l in d.outlines.iter_mut().chain(d.lines.iter_mut()).chain(d.hidden.iter_mut()) {
+            for q in l.iter_mut() {
+                q.x = -q.x;
+            }
+        }
+        for c in d.circles.iter_mut() {
+            c.0.x = -c.0.x;
+        }
+    }
+    Ok((d, o))
+}
+
 /// The operations of module 13: op % 100 (1 is eyeBolt, op 1301).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
@@ -606,6 +846,22 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         5 => {
             let u = shank_at(input, 0)?;
             let (d, locus) = u_bolt(&u, num(input, 5)?, code(input, 6, 4.0)?, opt_num(input, 7)?)?;
+            Ok(drawing_value(&d, locus))
+        }
+        // jBolt: [thread outside, pitch, length, thread length, display, bend, anchor, right (0 or 1), nut (0 none, 1 hex,
+        // 2 square), lock washer (0 or 1), washer (0 none, 1 narrow, 2 regular, 3 wide), bearing, view, beyond]
+        6 => {
+            let j = JBolt {
+                shank: shank_at(input, 0)?,
+                bend: num(input, 5)?,
+                anchor: num(input, 6)?,
+                right: code(input, 7, 2.0)? == 1,
+                nut: code(input, 8, 3.0)?,
+                lock: code(input, 9, 2.0)? == 1,
+                washer: code(input, 10, 4.0)?,
+                bearing: num(input, 11)?,
+            };
+            let (d, locus) = j_bolt(&j, code(input, 12, 4.0)?, opt_num(input, 13)?)?;
             Ok(drawing_value(&d, locus))
         }
         _ => Err(format!("no boltShapes operation {own}")),

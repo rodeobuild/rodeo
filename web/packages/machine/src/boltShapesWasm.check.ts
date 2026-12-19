@@ -24,6 +24,9 @@ import {
   tBoltTs,
   uBolt,
   uBoltTs,
+  jBolt,
+  jBoltTs,
+  type JBolt,
   type BoltDrawing,
   type BoltThread,
   type BoltView,
@@ -233,6 +236,34 @@ block("uBolt", 1305, 1305, (r) => {
   };
 });
 
+// 1306: jBolt
+const NUT_NAMES = ["none", "hex", "square"] as const;
+const WASHER_NAMES = ["none", "narrow", "regular", "wide"] as const;
+block("jBolt", 1306, 1306, (r) => {
+  const t = thread(r);
+  const j: JBolt = {
+    thread: t,
+    length: size(r, 500),
+    threadLength: size(r, 500),
+    bend: size(r),
+    anchor: size(r),
+    display: pick(r, DISPLAY_NAMES),
+    right: r() < 0.5,
+    nut: pick(r, NUT_NAMES),
+    lockWasher: r() < 0.5,
+    washer: pick(r, WASHER_NAMES),
+    bearing: size(r),
+  };
+  const view = pick(r, VIEW_NAMES);
+  const beyond = beyondOf(r);
+  return {
+    args: [t.diameter, t.pitch, j.length, j.threadLength, DISPLAY_NAMES.indexOf(j.display), j.bend, j.anchor, j.right ? 1 : 0, NUT_NAMES.indexOf(j.nut), j.lockWasher ? 1 : 0, WASHER_NAMES.indexOf(j.washer), j.bearing, VIEW_NAMES.indexOf(view), beyond],
+    ts: () => jBoltTs(j, view, beyond),
+    routed: () => jBolt(j, view, beyond),
+    tag: `${view}, ${j.display}, nut ${j.nut}, washer ${j.washer}, right ${j.right}, beyond ${beyond}`,
+  };
+});
+
 // Timing: a typical eye of each kind on an M16 shank, the TypeScript body against the module (per call, best of three).
 function time(label: string, ts: () => unknown, mod: () => unknown, n: number): void {
   const best = (f: () => unknown): number => {
@@ -268,6 +299,9 @@ function time(label: string, ts: () => unknown, mod: () => unknown, n: number): 
   time("swingEyeBolt (side, detailed M16)", () => swingEyeBoltTs(se, "side", 3), () => swingEyeBolt(se, "side", 3), 2000);
   time("tBolt (side, detailed M16)", () => tBoltTs(tb, "side", 3), () => tBolt(tb, "side", 3), 2000);
   time("uBolt (front, detailed M16)", () => uBoltTs(ub, "front", 3), () => uBolt(ub, "front", 3), 2000);
+  const jb: JBolt = { thread: m16, length: 150, threadLength: 30, bend: 12, anchor: 30, display: "detailed", right: false, nut: "hex", lockWasher: true, washer: "regular", bearing: 40 };
+  time("jBolt (front, hex nut, detailed M16)", () => jBoltTs(jb, "front", 3), () => jBolt(jb, "front", 3), 2000);
+  time("jBolt (top, hex nut, detailed M16)", () => jBoltTs(jb, "top", 3), () => jBolt(jb, "top", 3), 2000);
 }
 
 console.log(failures === 0 ? "all checks passed" : `${failures} failures`);

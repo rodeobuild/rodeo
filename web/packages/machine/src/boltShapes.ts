@@ -618,6 +618,17 @@ export function uBoltTs(u: UBolt, view: BoltView, beyond: number | null): BoltDr
   return { ...d, locus: O };
 }
 
+const NUTS: readonly JNut[] = ["none", "hex", "square"];
+const WASHERS: readonly JWasher[] = ["none", "narrow", "regular", "wide"];
+
+/** A J-bolt from the front (the anchor across), side (the anchor end on), top or bottom, with its nut and washers. */
+export function jBolt(j: JBolt, view: BoltView, beyond: number | null): BoltDrawing {
+  const numbers = [j.thread.diameter, j.thread.pitch, j.length, j.threadLength, DISPLAYS.indexOf(j.display), j.bend, j.anchor, j.right ? 1 : 0, NUTS.indexOf(j.nut), j.lockWasher ? 1 : 0, WASHERS.indexOf(j.washer), j.bearing, VIEWS.indexOf(view)];
+  if (!numbers.every(Number.isFinite) || (beyond !== null && !Number.isFinite(beyond))) return jBoltTs(j, view, beyond);
+  const out = wasm.call(1306, [...numbers, beyond]);
+  return out !== NO_WASM ? boltDrawingOf(out) : jBoltTs(j, view, beyond);
+}
+
 // ---- J-bolts --------------------------------------------------------------------------------
 
 export type JNut = "none" | "hex" | "square";
@@ -714,7 +725,7 @@ export function inPolygon(pts: readonly Pt[], p: Pt): boolean {
 }
 
 /** A J-bolt from the front (the anchor across), side (the anchor end on), top or bottom, with its nut and washers. */
-export function jBolt(j: JBolt, view: BoltView, beyond: number | null): BoltDrawing {
+export function jBoltTs(j: JBolt, view: BoltView, beyond: number | null): BoltDrawing {
   const d = empty();
   const t = j.thread;
   const r = t.diameter / 2;
