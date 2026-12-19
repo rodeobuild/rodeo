@@ -3,6 +3,9 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { signedArea } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export interface VegetationCloud {
   /** each arc's smallest and largest radius */
@@ -48,8 +51,18 @@ function pointOn(ring: readonly Pt[], stations: readonly number[], along: number
   return { x: a.x + (b.x - a.x) * k, y: a.y + (b.y - a.y) * k };
 }
 
-/** A closed outline of outward arcs along `outline`; null when its sizes or outline don't make one. */
+/** A closed outline of outward arcs along `outline`; null when its sizes or outline don't make one. site.wasm's op 1301 when it runs. */
 export function vegetationCloud(outline: readonly Pt[], c: VegetationCloud): Pt[] | null {
+  const out = wasm.call(1301, [flatPts2(outline), c.minRadius, c.maxRadius, c.billow]);
+  if (out === NO_WASM) return vegetationCloudTs(outline, c);
+  if (out === null) return null;
+  const flat = out as Float64Array;
+  const pts: Pt[] = [];
+  for (let i = 0; i < flat.length; i += 2) pts.push({ x: flat[i]!, y: flat[i + 1]! });
+  return pts;
+}
+
+export function vegetationCloudTs(outline: readonly Pt[], c: VegetationCloud): Pt[] | null {
   const area = signedArea(outline);
   if (!(Math.abs(area) > 0) || !(c.minRadius > 0) || c.maxRadius < c.minRadius || !(c.billow > 0) || c.billow > 1) return null;
   // counter-clockwise, so outwards is to the right of the way round

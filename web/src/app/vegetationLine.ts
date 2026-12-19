@@ -12,6 +12,7 @@ import { store } from "./state.ts";
 import { closedOutline, unionOf } from "./surfaces.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
+import { startSiteWasm } from "./siteWasm.ts";
 import { vegetationCloud, type VegetationCloud } from "@rodeo.build/site/vegetationShapes";
 
 /** points round a symbol's ellipse */
@@ -65,6 +66,7 @@ export async function vegetationLineDialog(): Promise<void> {
   }
   // the outer edge of each mass: a gap inside one isn't part of its line
   const edges = unionOf(rings).map((polygon) => polygon[0].slice(0, -1).map(([x, y]): Pt => ({ x, y })));
+  startSiteWasm();
   const points = edges.map((edge) => (last.cloudy ? vegetationCloud(edge, last.cloud) : edge)).filter((p): p is Pt[] => p !== null && p.length >= 3);
   if (points.length === 0) {
     toast("Those objects have no area to go round.", "info");
