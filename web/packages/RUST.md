@@ -668,8 +668,15 @@ when its fix lands.
   JavaScript (about 0.022 ms, as much as the whole TypeScript loop) and copy 192 KB in; no Rust change removes that.
   The fix is to hold the outline points in the module (as the vwx drawing is held) and let one call answer the schedule's
   areas from there. A 4-corner prismFaces call is 2.3 against 0.8 µs: the fixed cost of a call. geom nearestPiece 164 against 86 ms. agent roof with a
-  dormer 120 against 91 µs. search fuzzyMatchEach 20.6 against 18 to 22.7 ms (level), runQuery (18,000 objects) 16.5
-  against 10.5 ms: batched per layer, but the object walk and the per-object area and length stay TypeScript.
+  dormer 120 against 91 µs. search fuzzyMatchEach (2026-12-19): the query prepared once per call, the text's fold shared by
+  the two equality tiers, the separators a match, the lower-case count without units; warm 10,000 names 13.7 to 15.4
+  against 26 to 31 ms (0.49 to 0.53x; was 20.6 against 18 to 22.7), 10 names 0.52x, 1,000 0.69x. First call after
+  warmHere (2.4 ms, idle): 0.31 against 0.85 ms at 10 names, 3.5 against 10.5 at 1,000, 26 against 43 at 10,000.
+  runQuery (18,000 objects): 10.5 to 17 ms in both paths, level (was 16.5 against 10.5): the batch now runs in chunks of
+  1,024 that stop at the cap, and an `and` or `or` tests its later items only on the objects still open. The numeric
+  compare crossed flat is about 1% of the query: the rest is the object walk (geom's shapeBBox per object for width, x,
+  y and area), which stays TypeScript; the fix is to hold the searchable numbers in the module across queries, built per
+  document version (needs a revision from vwx's document to drop it on edit).
 - machine: small parts pay the fixed crossing cost (about 2 µs a call) on drawings of tens of points: rivet 2.20
   against 0.39 µs, clevis pin 2.49 against 0.23, wing nut 3.63 against 1.06, parallel key 2.07 against 0.38, spur gear
   side 3.23 against 1.61, sprocket side 3.86 against 1.88, linear chain 12.95 against 8.05, spoke openings 11.79 against

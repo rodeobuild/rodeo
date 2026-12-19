@@ -9,3 +9,10 @@ import { wasmSlot, type WasmSlot } from "@rodeo.build/format";
  * `await wasm.use(await (await fetch(url)).arrayBuffer())`. `wasm.use(null)` goes back to the TypeScript.
  */
 export const wasm: WasmSlot = wasmSlot();
+
+// The warm-up (WasmSlot.warmWith): one tiny call of each operation, so its code is compiled before the first real call
+// (a list of ten names ran 2.7 ms in the module on a first call against 0.9 ms in TypeScript, before this).
+wasm.warmWith(() => [
+  [1, ["wall", ["Wall", "Edit › Copy"]]],
+  [101, ["=", Float64Array.of(1, 2), 1]],
+]);

@@ -558,73 +558,118 @@ export function numMatchTs(op: Op, a: number, b: number): boolean {
 }
 
 /**
- * numMatch for each of a list of values (NaN where the object has none, which matches nothing). Routed to the module
- * (op 101) as one call; numMatch per value otherwise.
+ * numMatch for each of a list of values (NaN where the object has none, which matches nothing), as 1 or 0 per value.
+ * Routed to the module (op 101) as one call; numMatch per value otherwise.
  */
-function numMatchAll(op: Op, values: readonly number[], b: number): boolean[] {
-  const out = wasm.call(101, [op, Float64Array.from(values), b]);
-  if (out !== NO_WASM) return Array.from(out as Uint8Array, (x) => x === 1);
-  return values.map((a) => numMatchTs(op, a, b));
+function numMatchAll(op: Op, values: Float64Array, b: number): Uint8Array {
+  const out = wasm.call(101, [op, values, b]);
+  if (out !== NO_WASM) return out as Uint8Array;
+  const res = new Uint8Array(values.length);
+  for (let i = 0; i < values.length; i++) res[i] = numMatchTs(op, values[i], b) ? 1 : 0;
+  return res;
 }
 
-/** evalComparison for every object of a list, the numeric fields in one call each (numMatchAll). */
-function evalComparisonAll(c: Comparison, objs: readonly ObjectInfo[], env: Env): boolean[] {
+/** evalComparison for every object of a list (1 or 0 each), the numeric fields in one call each (numMatchAll). */
+function evalComparisonAll(c: Comparison, objs: readonly ObjectInfo[], env: Env): Uint8Array {
   const v = c.value;
-  const none = (): boolean[] => objs.map(() => false);
+  const n = objs.length;
+  const none = (): Uint8Array => new Uint8Array(n);
+  /** the numbers of one field, read object by object into a typed array (NaN where the object has none) */
+  const numbers = (f: (o: ObjectInfo) => number): Float64Array => {
+    const got = new Float64Array(n);
+    for (let i = 0; i < n; i++) got[i] = f(objs[i]!);
+    return got;
+  };
   switch (c.field) {
     case "width":
     case "height":
     case "x":
     case "y": {
       if (v.num === null) return none();
-      const got = objs.map((o) => {
-        const box = env.bounds(o);
-        if (!box) return NaN;
-        return c.field === "width" ? box.x1 - box.x0 : c.field === "height" ? box.y1 - box.y0 : c.field === "x" ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2;
-      });
-      return numMatchAll(c.op, got, v.num);
+      return numMatchAll(
+        c.op,
+        numbers((o) => {
+          const box = env.bounds(o);
+          if (!box) return NaN;
+          return c.field === "width" ? box.x1 - box.x0 : c.field === "height" ? box.y1 - box.y0 : c.field === "x" ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2;
+        }),
+        v.num,
+      );
     }
     case "area":
       if (v.num === null) return none();
-      return numMatchAll(c.op, objs.map((o) => env.area(o) ?? NaN), v.num);
+      return numMatchAll(c.op, numbers((o) => env.area(o) ?? NaN), v.num);
     case "length":
       if (v.num === null) return none();
-      return numMatchAll(c.op, objs.map((o) => env.length(o) ?? NaN), v.num);
+      return numMatchAll(c.op, numbers((o) => env.length(o) ?? NaN), v.num);
     case "lineweight":
       if (v.num === null) return none();
-      return numMatchAll(c.op, objs.map((o) => (o.attrs !== null ? o.attrs.lineWeight * 0.0254 : NaN)), v.num);
+      return numMatchAll(c.op, numbers((o) => (o.attrs !== null ? o.attrs.lineWeight * 0.0254 : NaN)), v.num);
     case "record": {
       // a number is tested as a number; anything else as text (evalComparison's own rule), object by object
       const out = none();
       const at: number[] = [];
-      const numbers: number[] = [];
-      objs.forEach((o, i) => {
-        const got = recordValue(c, o, env);
-        if (got === undefined) return;
+      const values: number[] = [];
+      for (let i = 0; i < n; i++) {
+        const got = recordValue(c, objs[i]!, env);
+        if (got === undefined) continue;
         if (typeof got === "number" && v.num !== null && c.op !== "contains" && c.op !== "startswith") {
           at.push(i);
-          numbers.push(got);
-          return;
+          values.push(got);
+          continue;
         }
         const text = typeof got === "string" ? got : String(got);
-        out[i] = textMatch(c.op, [text], v.text);
-      });
+        out[i] = textMatch(c.op, [text], v.text) ? 1 : 0;
+      }
       if (at.length) {
-        const res = numMatchAll(c.op, numbers, v.num as number);
-        at.forEach((i, k) => (out[i] = res[k]!));
+        const res = numMatchAll(c.op, Float64Array.from(values), v.num as number);
+        for (let k = 0; k < at.length; k++) out[at[k]!] = res[k]!;
       }
       return out;
     }
-    default:
-      return objs.map((o) => evalComparison(c, o, env));
+    default: {
+      const out = none();
+      for (let i = 0; i < n; i++) out[i] = evalComparison(c, objs[i]!, env) ? 1 : 0;
+      return out;
+    }
   }
 }
 
-/** evalConditionTs for every object of a list: the same verdicts, one list per comparison. */
-function evalAll(cond: Condition, objs: readonly ObjectInfo[], env: Env): boolean[] {
+/**
+ * evalConditionTs for every object of a list (1 or 0 each): the same verdicts. A junction tests each item only on the
+ * objects the junction still needs (an `and` item on those that passed the ones before, an `or` item on those not yet
+ * passing), which gives the same verdicts because every test is a pure function of its object.
+ */
+function evalAll(cond: Condition, objs: readonly ObjectInfo[], env: Env): Uint8Array {
   if (cond.type === "cmp") return evalComparisonAll(cond, objs, env);
-  const parts = cond.items.map((c) => evalAll(c, objs, env));
-  return objs.map((_, i) => (cond.type === "and" ? parts.every((p) => p[i]) : parts.some((p) => p[i])));
+  const out = new Uint8Array(objs.length);
+  let live: number[] = [];
+  for (let i = 0; i < objs.length; i++) live.push(i);
+  if (cond.type === "and") {
+    out.fill(1);
+    for (const item of cond.items) {
+      if (live.length === 0) break;
+      const sub = evalAll(item, live.map((i) => objs[i]!), env);
+      const keep: number[] = [];
+      for (let k = 0; k < live.length; k++) {
+        if (sub[k]) keep.push(live[k]!);
+        else out[live[k]!] = 0;
+      }
+      live = keep;
+    }
+    return out;
+  }
+  for (const item of cond.items) {
+    if (live.length === 0) break;
+    const sub = evalAll(item, live.map((i) => objs[i]!), env);
+    const rest: number[] = [];
+    for (let k = 0; k < live.length; k++) {
+      if (sub[k]) out[live[k]!] = 1;
+      else rest.push(live[k]!);
+    }
+    live = rest;
+  }
+  return out;
 }
 
 function recordValue(c: Comparison, o: ObjectInfo, env: Env): RecordValue | undefined {
@@ -742,30 +787,39 @@ export function runQuery(doc: VwxDocument, src: string, options: RunOptions = {}
   let kindCount = 0;
   let capped = false;
   for (const layer of scope) {
-    // the layer's objects that are of the kind and can be selected, each with the kind count at it (the count stops
-    // at the object the cap stops at); then the conditions over all of them at once
-    const cands: { o: ObjectInfo; count: number }[] = [];
-    for (const o of doc.objects(layer.id)) {
-      if (isDerivedId(o.id) || !kind.match(o, (x) => env.records(x))) continue;
-      kindCount++;
-      if (options.visible && !options.visible(o)) continue;
-      cands.push({ o, count: kindCount });
-    }
-    const pass = q.where ? evalAll(q.where, cands.map((c) => c.o), env) : null;
-    for (let k = 0; k < cands.length; k++) {
-      const { o, count } = cands[k]!;
-      if (pass && !pass[k]) continue;
-      if (hits.length >= limit) {
-        capped = true;
-        kindCount = count;
-        break;
+    // the layer's objects, a chunk at a time: the ones that are of the kind and can be selected, each with the kind
+    // count at it; then the conditions over the chunk at once. A chunk stops at the cap, as runQueryTs stops at it, so
+    // the work and the kind count are the same
+    const all = doc.objects(layer.id);
+    let at = 0;
+    while (at < all.length && !capped) {
+      const cands: { o: ObjectInfo; count: number }[] = [];
+      while (at < all.length && cands.length < CHUNK) {
+        const o = all[at++]!;
+        if (isDerivedId(o.id) || !kind.match(o, (x) => env.records(x))) continue;
+        kindCount++;
+        if (options.visible && !options.visible(o)) continue;
+        cands.push({ o, count: kindCount });
       }
-      hits.push({ id: o.id, layerId: layer.id, bbox: env.bounds(o) });
+      const pass = q.where ? evalAll(q.where, cands.map((c) => c.o), env) : null;
+      for (let k = 0; k < cands.length; k++) {
+        const { o, count } = cands[k]!;
+        if (pass && !pass[k]) continue;
+        if (hits.length >= limit) {
+          capped = true;
+          kindCount = count;
+          break;
+        }
+        hits.push({ id: o.id, layerId: layer.id, bbox: env.bounds(o) });
+      }
     }
     if (capped) break;
   }
   return { ok: true, run: { hits, kind: q.kind, kindCount, capped } };
 }
+
+/** the candidates tested together by runQuery (one call into the module each, for a numeric test) */
+const CHUNK = 1024;
 
 /**
  * runQuery's TypeScript body: the objects one at a time, each through evalConditionTs. runQuery gives the same answer;
