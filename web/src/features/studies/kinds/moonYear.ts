@@ -5,7 +5,9 @@
 // the base of the upper chart, and the marked date is a line through both.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { apsides, daysInMonth, moonPassage, moonPosition, moonPositionMany, phaseEvents, sunDay } from "@rodeo.build/astro/astro";
+import { apsides, daysInMonth, moonPassage, moonPosition, moonPositionMany, phaseEvents } from "@rodeo.build/astro/astro";
+import { noonAltitudes } from "@rodeo.build/site/daylight";
+import { startSiteWasm } from "../../../app/siteWasm.ts";
 import { circle, fill, line, pen, polygon, polyline, pt, text, textWidth, type Item } from "@rodeo.build/site/draw";
 import { registerStudy } from "../engine.ts";
 import { placeFields, placeOf, type BuildContext, type DateParts, type StudyKind, type Values } from "@rodeo.build/site/kind";
@@ -52,17 +54,19 @@ export function fullMoonsOfYear(year: number, latitude: number, longitude: numbe
 
 /** The sun's highest point of each day's noon (clamped at 0 for the polar night), sampled every `stepDays` days of a year. */
 export function sunNoonAltitudes(year: number, latitude: number, longitude: number, zone: number, stepDays = 5): { readonly ms: number; readonly altitude: number }[] {
+  startSiteWasm();
   const days = (Date.UTC(year + 1, 0, 1) - Date.UTC(year, 0, 1)) / DAY_MS;
   // every stepDays days, and always the last day of the year so the curve reaches the chart's edge
   const offsets: number[] = [];
   for (let d = 0; d < days; d += stepDays) offsets.push(d);
   if (offsets[offsets.length - 1] !== days - 1) offsets.push(days - 1);
-  return offsets.map((d) => {
+  const locals = offsets.map((d) => {
     const day = new Date(Date.UTC(year, 0, 1 + d));
-    const local = { year: day.getUTCFullYear(), month: day.getUTCMonth() + 1, day: day.getUTCDate() };
-    const sun = sunDay(local.year, local.month, local.day, latitude, longitude, zone);
-    return { ms: instant(local, 12, zone), altitude: Math.max(0, sun.noonAltitude) };
+    return { year: day.getUTCFullYear(), month: day.getUTCMonth() + 1, day: day.getUTCDate() };
   });
+  // every day's sun in one call (noonAltitudes), then each day's instant at noon
+  const altitudes = noonAltitudes(latitude, longitude, zone, locals);
+  return locals.map((local, i) => ({ ms: instant(local, 12, zone), altitude: altitudes[i]! }));
 }
 
 /**

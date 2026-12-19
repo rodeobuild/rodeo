@@ -24,8 +24,27 @@ fn cos(deg: f64) -> f64 {
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => sun_rows(input),
+        2 => noon_altitudes(input),
         _ => Err(format!("no operation {own} in daylight")),
     }
+}
+
+/// Op 2702: input [latitude, longitude, zone, dates (Float64Array: year, month and day of each date, as triples)].
+/// Output Float64Array: each date's sun at noon, its altitude clamped at 0 (Math.max(0, sunDay's noonAltitude)).
+fn noon_altitudes(input: &Value) -> Result<Value, String> {
+    let latitude = number(input, 0)?;
+    let longitude = number(input, 1)?;
+    let zone = number(input, 2)?;
+    let dates = list(input, 3)?;
+    if dates.len() % 3 != 0 {
+        return Err(to_typescript("the dates come in triples"));
+    }
+    let mut out: Vec<f64> = Vec::with_capacity(dates.len() / 3);
+    for d in dates.chunks_exact(3) {
+        let (_dec, _eot, _noon, noon_altitude) = sun_day(d[0], d[1], d[2], latitude, longitude, zone)?;
+        out.push(js::max(0.0, noon_altitude));
+    }
+    Ok(Value::F64s(out))
 }
 
 fn number(input: &Value, i: usize) -> Result<f64, String> {

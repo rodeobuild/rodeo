@@ -10,7 +10,7 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { decodeSunRows, sunRows, sunRowsTs, type SunRow } from "./daylight.ts";
+import { decodeSunRows, noonAltitudes, noonAltitudesTs, sunRows, sunRowsTs, type SunRow } from "./daylight.ts";
 
 let failures = 0;
 let cases = 0;
@@ -132,6 +132,32 @@ for (const [year, latitude, longitude, zone] of [
   const days = datesOf(year);
   check(sameRows(sunRows(year, latitude, longitude, zone, ALTITUDE_SETS[1]!, days), sunRowsTs(year, latitude, longitude, zone, ALTITUDE_SETS[1]!, days)), `routed year ${year} at ${latitude} matches the body`);
 }
+
+// noonAltitudes (op 2702): the noon altitude of each date, clamped at 0, to the bit, over made-up places and years
+let noonCompared = 0;
+for (let c = 0; c < 200; c++) {
+  const year = 1950 + Math.floor(rand() * 151);
+  const latitude = rand() < 0.5 ? pick(LATS) : Math.round((rand() * 180 - 90) * 1000) / 1000;
+  const longitude = rand() < 0.5 ? pick(LONS) : Math.round((rand() * 360 - 180) * 1000) / 1000;
+  const zone = pick(ZONES);
+  const dates = datesOf(year).map((d) => ({ year, ...d }));
+  const want = noonAltitudesTs(latitude, longitude, zone, dates);
+  let got: number[];
+  try {
+    const triples = Float64Array.from(dates.flatMap((d) => [d.year, d.month, d.day]));
+    const flat = wasm.strict(2702, [latitude, longitude, zone, triples]);
+    got = Array.from(flat as Float64Array);
+  } catch (e) {
+    handed++;
+    console.log(`handed back: ${String(e)}`);
+    continue;
+  }
+  check(got.length === want.length && got.every((v, i) => Object.is(v, want[i])), `noon altitudes case ${c}: year ${year} lat ${latitude} lon ${longitude} zone ${zone}`);
+  noonCompared += want.length;
+  cases++;
+}
+compared += noonCompared;
+check(noonAltitudes(51.5, -0.12, 0, datesOf(2027).map((d) => ({ year: 2027, ...d }))).length === 365, "routed noonAltitudes gives one value a day");
 
 check(handed === 0, `no valid case handed back (${handed})`);
 check(compared >= 1000, `at least 1,000 values compared (${compared})`);

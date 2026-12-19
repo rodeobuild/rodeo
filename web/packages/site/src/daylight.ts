@@ -51,6 +51,34 @@ export function decodeSunRows(f: Float64Array, altitudeCount: number): SunRow[] 
   return out;
 }
 
+/** Each date's sun at noon, its altitude clamped at 0 (the sun's highest point of a day, for the year's curve). One call a curve. */
+export function noonAltitudes(
+  latitude: number,
+  longitude: number,
+  zone: number,
+  dates: readonly { readonly year: number; readonly month: number; readonly day: number }[],
+): number[] {
+  const triples = new Float64Array(dates.length * 3);
+  dates.forEach((d, i) => {
+    triples[3 * i] = d.year;
+    triples[3 * i + 1] = d.month;
+    triples[3 * i + 2] = d.day;
+  });
+  const out = wasm.call(2702, [latitude, longitude, zone, triples]);
+  if (out === NO_WASM) return noonAltitudesTs(latitude, longitude, zone, dates);
+  return Array.from(out as Float64Array);
+}
+
+/** noonAltitudes in TypeScript: astro's sunDayTs for each date, its altitude at noon clamped at 0. */
+export function noonAltitudesTs(
+  latitude: number,
+  longitude: number,
+  zone: number,
+  dates: readonly { readonly year: number; readonly month: number; readonly day: number }[],
+): number[] {
+  return dates.map(({ year, month, day }) => Math.max(0, sunDayTs(year, month, day, latitude, longitude, zone).noonAltitude));
+}
+
 /** sunRows in TypeScript: astro's sunDayTs for each date, and its crossing at each altitude. */
 export function sunRowsTs(
   year: number,
