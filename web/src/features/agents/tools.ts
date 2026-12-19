@@ -30,6 +30,7 @@ import { blobPicture, lookModel, lookPlan, renderLook, type Picture } from "./lo
 import { pictureTool } from "./pictureTool.ts";
 import { placeParts } from "@rodeo.build/agent/place";
 import { readPlan, wallPaths, type PlanInput } from "@rodeo.build/agent/plan";
+import { startAgentWasm } from "./agentWasm.ts";
 
 export interface OutFile {
   readonly name: string;
@@ -1586,6 +1587,7 @@ const IN_DRAWINGS: readonly Tool[] = TOOLS.map((t) => {
 
 /** The tools a planner (with delegate) or a subagent gets. */
 export function toolsFor(planner: boolean): readonly Tool[] {
+  startAgentWasm();
   return planner ? [...IN_DRAWINGS, DELEGATE] : IN_DRAWINGS;
 }
 

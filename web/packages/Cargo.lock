@@ -43,6 +43,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-agent"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-alembic"
 version = "0.1.0"
 dependencies = [

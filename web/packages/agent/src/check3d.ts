@@ -6,7 +6,9 @@
 // faces meeting a longer edge part way along (a T junction) still close it. The rims are gathered
 // into holes, each with where it is, its size and its edges.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Mesh3D } from "@rodeo.build/vwx/types";
+import { wasm } from "./wasm.ts";
 
 type V3 = [number, number, number];
 
@@ -66,6 +68,12 @@ function looseWeld(tris: ArrayLike<number>, noise: number): number {
  * drawn ones may be, and the better reading kept. A `weld` given is used alone.
  */
 export function closureOf(tris: ArrayLike<number>, weld?: number): Closure {
+  const out = wasm.call(401, weld === undefined ? [tris] : [tris, weld]);
+  return out !== NO_WASM ? (out as Closure) : closureOfTs(tris, weld);
+}
+
+/** closureOf's TypeScript (the module's op 401 answers to the bit, and falls back to this). */
+export function closureOfTs(tris: ArrayLike<number>, weld?: number): Closure {
   if (weld !== undefined) return closureAt(tris, weld);
   const noise = noiseOf(tris);
   const tight = closureAt(tris, 4 * noise);

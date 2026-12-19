@@ -13,10 +13,12 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./agent.wasm": "./agent.wasm"
   },
   "files": [
     "dist/",
+    "agent.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",
