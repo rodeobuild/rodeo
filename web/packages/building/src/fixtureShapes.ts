@@ -23,6 +23,20 @@ export function countertopProblem(outline: readonly Pt[]): string | null {
  * whole way round when every edge has one. A message when it doesn't fit inside.
  */
 export function backsplashLine(outline: readonly Pt[], edges: number, thickness: number): Pt[] | string {
+  const flat = new Float64Array(outline.length * 2);
+  outline.forEach((p, i) => {
+    flat[2 * i] = p.x;
+    flat[2 * i + 1] = p.y;
+  });
+  const out = wasm.call(2002, [flat, edges, thickness]);
+  if (out === NO_WASM) return backsplashLineTs(outline, edges, thickness);
+  if (typeof out === "string") return out;
+  const f = out as ArrayLike<number>;
+  return Array.from({ length: f.length / 2 }, (_, i) => at(f[2 * i]!, f[2 * i + 1]!));
+}
+
+/** The TypeScript backsplash line: the body building.wasm's op 2002 ports. */
+export function backsplashLineTs(outline: readonly Pt[], edges: number, thickness: number): Pt[] | string {
   const n = outline.length;
   const k = Math.min(Math.floor(edges), n);
   if (k <= 0 || !(thickness > 0)) return [];

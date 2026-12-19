@@ -53,8 +53,136 @@ fn focus_point(size: f64, octagon: bool, name: &str, text_size: f64) -> Value {
     )
 }
 
+// ---- backsplashLine (op 2002). geom's pointInPolygon and signedArea are copied here from geom's TypeScript bodies
+// (pointInPolygonTs, signedAreaTs); its offsetPolyline, intersectLines and unitVector are railing.rs's copies, shared.
+
+use crate::railing::{intersect_lines, offset_polyline, unit_vector, P};
+
+const DEEPER: &str = "The backsplash is deeper than the countertop.";
+
+/** geom's signedArea (signedAreaTs): the shoelace sum over the edges, halved. */
+fn signed_area(pts: &[P]) -> f64 {
+    let n = pts.len();
+    let mut sum = 0.0;
+    for i in 0..n {
+        let j = (i + n - 1) % n;
+        sum += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+    }
+    sum / 2.0
+}
+
+/** geom's pointInPolygon (pointInPolygonTs): the even-odd crossing test. */
+fn point_in_polygon(p: P, pts: &[P]) -> bool {
+    let n = pts.len();
+    let mut inside = false;
+    for i in 0..n {
+        let j = (i + n - 1) % n;
+        let a = pts[i];
+        let b = pts[j];
+        if (a.y > p.y) != (b.y > p.y) && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x {
+            inside = !inside;
+        }
+    }
+    inside
+}
+
+fn flat_value(pts: &[P]) -> Value {
+    Value::Nums(pts.iter().flat_map(|p| [p.x, p.y]).collect())
+}
+
+/** backsplashLine(outline, edges, thickness) in the TypeScript: the flat line, or the message. */
+fn backsplash_line(outline: &[P], edges: f64, thickness: f64) -> Result<Value, String> {
+    let n = outline.len();
+    let k = js::min_of(&[edges.floor(), n as f64]);
+    if k <= 0.0 || !(thickness > 0.0) {
+        return Ok(Value::Nums(Vec::new()));
+    }
+    // a NaN count (a NaN edges) makes the TypeScript's chain empty, which offsets to nothing
+    if k.is_nan() {
+        return Ok(Value::from(DEEPER));
+    }
+    // inside lies to the left of a counter-clockwise outline's edges
+    let inward = if signed_area(outline) > 0.0 { thickness } else { -thickness };
+    if k == n as f64 {
+        return Ok(match offset_polyline(outline, true, inward) {
+            Some(ring) if signed_area(&ring) * signed_area(outline) > 0.0 => {
+                let mut pts = ring.clone();
+                pts.push(ring[0]);
+                flat_value(&pts)
+            }
+            _ => Value::from(DEEPER),
+        });
+    }
+    let ku = k as usize;
+    let chain: Vec<P> = outline[..ku + 1].to_vec();
+    let inner = match offset_polyline(&chain, false, inward) {
+        Some(v) => v,
+        None => return Ok(Value::from(DEEPER)),
+    };
+    let m = inner.len();
+    // its ends meet the edges either side of the chain: the last edge before it and the one after it
+    let before_a = outline[n - 1];
+    let before_b = outline[0];
+    let after_a = outline[ku % n];
+    let after_b = outline[(ku + 1) % n];
+    let first = intersect_lines(inner[0], unit_vector(inner[0], inner[1]), before_a, unit_vector(before_a, before_b));
+    let last = intersect_lines(inner[m - 1], unit_vector(inner[m - 2], inner[m - 1]), after_a, unit_vector(after_a, after_b));
+    let (Some(first), Some(last)) = (first, last) else {
+        return Ok(Value::from(DEEPER));
+    };
+    let mut line: Vec<P> = vec![first];
+    line.extend_from_slice(&inner[1..m - 1]);
+    line.push(last);
+    // it fits when each stretch runs as its edge does, its ends meet the edges beside it, and its corners lie inside
+    let along = |p: P, q: P, a: P, b: P| (q.x - p.x) * (b.x - a.x) + (q.y - p.y) * (b.y - a.y) > 0.0;
+    let on = |p: P, a: P, b: P| -> bool {
+        let t = ((p.x - a.x) * (b.x - a.x) + (p.y - a.y) * (b.y - a.y)) / ((b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y));
+        t >= -1e-9 && t <= 1.0 + 1e-9
+    };
+    let mut fits = true;
+    for i in 1..line.len() {
+        // chain[i] past its end is undefined in the TypeScript, which throws: the TypeScript gives that answer
+        let (Some(&ca), Some(&cb)) = (chain.get(i - 1), chain.get(i)) else {
+            return Err(to_typescript("the backsplash chain is short of its edges"));
+        };
+        if !along(line[i - 1], line[i], ca, cb) {
+            fits = false;
+            break;
+        }
+    }
+    if fits {
+        fits = on(first, before_a, before_b) && on(last, after_a, after_b);
+    }
+    if fits {
+        fits = line[1..line.len() - 1].iter().all(|&q| point_in_polygon(q, outline));
+    }
+    Ok(if fits { flat_value(&line) } else { Value::from(DEEPER) })
+}
+
+/** A flat list of x, y pairs as points; anything else is handed to the TypeScript. */
+fn flat_points(v: &Value) -> Result<Vec<P>, String> {
+    let flat = v.nums().ok_or_else(|| to_typescript("the outline is a list of numbers"))?;
+    if flat.len() % 2 != 0 {
+        return Err(to_typescript("the points come in pairs"));
+    }
+    Ok(flat.chunks_exact(2).map(|c| P { x: c[0], y: c[1] }).collect())
+}
+
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
+        // backsplashLine(outline, edges, thickness): the flat line, or the message
+        2 => {
+            let outline = flat_points(input.at(0))?;
+            let edges = match input.at(1) {
+                Value::Num(n) => *n,
+                _ => return Err(to_typescript("the backsplash's edges are not a number")),
+            };
+            let thickness = match input.at(2) {
+                Value::Num(n) => *n,
+                _ => return Err(to_typescript("the backsplash's thickness is not a number")),
+            };
+            backsplash_line(&outline, edges, thickness)
+        }
         // focusPoint(size, octagon, name, textSize)
         1 => {
             let size = num(input.at(0))?;

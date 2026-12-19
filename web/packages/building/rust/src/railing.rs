@@ -81,11 +81,11 @@ fn normalized(v: P) -> P {
     }
 }
 
-fn unit_vector(a: P, b: P) -> P {
+pub(crate) fn unit_vector(a: P, b: P) -> P {
     normalized(g_sub(b, a))
 }
 
-fn intersect_lines(p: P, pd: P, q: P, qd: P) -> Option<P> {
+pub(crate) fn intersect_lines(p: P, pd: P, q: P, qd: P) -> Option<P> {
     let den = cross(pd, qd);
     let scale = js::hypot(&[pd.x, pd.y]) * js::hypot(&[qd.x, qd.y]);
     if !(den.abs() > 1e-12 * scale) {

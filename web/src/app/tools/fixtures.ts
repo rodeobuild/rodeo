@@ -98,6 +98,7 @@ export class CountertopTool extends PathTool {
   /** The countertop clicked: its outline (always closed) and its backsplash line. */
   private made(points: Pt[]): { outline: ReturnType<typeof bentPolyline>; splash: Part[] } | string {
     startStageWasm();
+    startBuildingWasm();
     const problem = countertopProblem(points);
     if (problem) return problem;
     const edges = Math.min(this.splashEdges, points.length);
