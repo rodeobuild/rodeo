@@ -68,7 +68,7 @@ import {
 } from "@rodeo.build/site/siteModelShapes";
 import { layerScaleOf } from "./spaces.ts";
 import { createSnapshot } from "./siteSnapshot.ts";
-import { simplifyPath } from "./trace.ts";
+import { simplifyPath } from "@rodeo.build/raster/trace";
 import { store } from "./state.ts";
 import { closedOutline } from "./surfaces.ts";
 import { errorMessage, toast } from "./toast.ts";

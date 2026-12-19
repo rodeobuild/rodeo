@@ -12,7 +12,7 @@ import { showDialog } from "./menubar.ts";
 import { store } from "./state.ts";
 import { joinHoles } from "./surfaces.ts";
 import { toast } from "./toast.ts";
-import { traceCentrelines, traceOutlines, type Mask } from "./trace.ts";
+import { traceCentrelines, traceOutlines, type Mask } from "@rodeo.build/raster/trace";
 
 /** pictures are traced at up to this many pixels on their longer side */
 const MAX_SIDE = 2000;
