@@ -4,6 +4,8 @@
 // the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /**
  * A bulb flat's size, mm, named as Corus and Vectorworks name them: `b` the width (the web's height
@@ -93,9 +95,18 @@ export function bulbFlatProblem(s: BulbFlat): string | null {
  * A bulb flat's section, anticlockwise, standing on the bottom of its web with the origin at the
  * bottom's middle and the bulb at the top to the right: the square corners rounded to the fillet
  * radius, the bulb's tip and the foot of its underside to the bulb radius. Null when the size
- * doesn't make one.
+ * doesn't make one. One call to building.wasm (op 1701).
  */
 export function bulbFlatOutline(s: BulbFlat): Pt[] | null {
+  const out = wasm.call(1701, [s.b, s.t, s.c, s.d, s.r, s.r1]);
+  if (out === NO_WASM) return bulbFlatOutlineTs(s);
+  if (out === null) return null;
+  const f = out as ArrayLike<number>;
+  return Array.from({ length: f.length / 2 }, (_, i) => ({ x: f[2 * i]!, y: f[2 * i + 1]! }));
+}
+
+/** The TypeScript bulb flat section: the body building.wasm's op 1701 ports. */
+export function bulbFlatOutlineTs(s: BulbFlat): Pt[] | null {
   if (bulbFlatProblem(s)) return null;
   const { b, t, c, d, r, r1 } = s;
   const angle = bulbAngle(s);
@@ -159,6 +170,19 @@ export function shaftBreakProblem(s: ShaftBreak): string | null {
  * Null when the size doesn't make one.
  */
 export function shaftBreakLines(s: ShaftBreak): Pt[][] | null {
+  const out = wasm.call(1702, [s.diameter, s.width, s.kind, s.wall]);
+  if (out === NO_WASM) return shaftBreakLinesTs(s);
+  if (out === null) return null;
+  // the curves come back flat, CURVE_STEPS + 1 points each (three curves for a solid shaft, five for a hollow one)
+  const f = out as ArrayLike<number>;
+  const per = 2 * (CURVE_STEPS + 1);
+  return Array.from({ length: f.length / per }, (_, c) =>
+    Array.from({ length: CURVE_STEPS + 1 }, (_, i) => ({ x: f[c * per + 2 * i]!, y: f[c * per + 2 * i + 1]! })),
+  );
+}
+
+/** The TypeScript shaft break: the body building.wasm's op 1702 ports. */
+export function shaftBreakLinesTs(s: ShaftBreak): Pt[][] | null {
   if (shaftBreakProblem(s)) return null;
   const R = s.diameter / 2;
   // a Bézier whose two middle points stand out `a` bulges out three quarters of that

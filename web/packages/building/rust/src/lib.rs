@@ -11,9 +11,10 @@
 //! (ops 1401 to 1499: straightDuct, elbow, verticalDuct, flexDuct, transition, splitter, damper, diffuser, outlet), module 15
 //! adjacencyShapes matrix and stack (ops 1501 to 1599: matrixDrawing, stackDrawing), module 20 fixtureShapes focusPoint
 //! (ops 2001 to 2099), module 21 framingShapes framingMember (ops 2101 to 2199), module 16 memberShapes linearMember and
-//! columnSection (ops 1601 to 1699).
+//! columnSection (ops 1601 to 1699), module 17 structuralShapes bulbFlatOutline and shaftBreakLines (ops 1701 to 1799).
 
 pub mod member;
+pub mod structural;
 pub mod roof_face;
 pub mod roof_framer;
 pub mod circulation;
@@ -58,6 +59,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         14 => hvac::call(own, &input),
         15 => adjacency::call(own, &input),
         16 => member::call(own, &input),
+        17 => structural::call(own, &input),
         20 => fixture::call(own, &input),
         21 => framing::call(own, &input),
         _ => Err(format!("no operation {op}")),
