@@ -4,6 +4,9 @@
 // THREE's BufferAttribute. Each *Ts body is the same arithmetic step for step as the editor had it, so its values are
 // the same to the bit (the routed versions in ../rust/src/model_build.rs answer the same).
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
 /** A run of a face group as the picking boxes take it: its first and one-past-last triangle, and the object it belongs to. */
 export interface PickRun {
   readonly start: number;
@@ -144,4 +147,48 @@ export function lineDistancesTs(p: ArrayLike<number>): Float32Array {
     d[v + 1] = d[v] + Math.hypot(p[a + 3] - p[a], p[a + 4] - p[a + 1], p[a + 5] - p[a + 2]);
   }
   return d;
+}
+
+// The routed versions (geom.wasm, module 85, ../rust/src/model_build.rs): one call per whole job, the *Ts bodies above
+// when the module is not in use, hands its input back, or the input is not the typed array it takes.
+
+/** pickChunksTs, in the module (8501): the same five arrays, in one call for the whole group. */
+export function pickChunks(xyz: ArrayLike<number>, runs: readonly PickRun[], chunk: number): PickChunks {
+  if (!(xyz instanceof Float32Array)) return pickChunksTs(xyz, runs, chunk);
+  const flat = new Float64Array(runs.length * 3);
+  runs.forEach((r, i) => {
+    flat[3 * i] = r.start;
+    flat[3 * i + 1] = r.end;
+    flat[3 * i + 2] = r.obj;
+  });
+  const out = wasm.call(8501, [xyz, flat, chunk]);
+  if (out === NO_WASM) return pickChunksTs(xyz, runs, chunk);
+  const [start, end, obj, box, whole] = out as [Uint32Array, Uint32Array, Uint32Array, Float32Array, Float64Array];
+  return { start, end, obj, box, whole };
+}
+
+/** faceNormalsTs, in the module (8502). */
+export function flatNormals(positions: Float32Array): Int8Array {
+  if (!(positions instanceof Float32Array)) return faceNormalsTs(positions);
+  const out = wasm.call(8502, [positions]);
+  if (out === NO_WASM) return faceNormalsTs(positions);
+  const b = out as Uint8Array;
+  return new Int8Array(b.buffer, b.byteOffset, b.length);
+}
+
+/** boxUvsTs, in the module (8503): the answer is written into `out` as the TypeScript writes it (past its end, dropped). */
+export function boxUvsInto(tris: Float32Array, out: Float32Array, size: number): void {
+  if (!(tris instanceof Float32Array)) return boxUvsTs(tris, out, size);
+  const res = wasm.call(8503, [tris, size]);
+  if (res === NO_WASM) return boxUvsTs(tris, out, size);
+  const f = res as Float32Array;
+  out.set(f.subarray(0, Math.min(out.length, f.length)));
+}
+
+/** lineDistancesTs, in the module (8504). */
+export function lineDistancesOf(p: ArrayLike<number>): Float32Array {
+  if (!(p instanceof Float32Array)) return lineDistancesTs(p);
+  const out = wasm.call(8504, [p]);
+  if (out === NO_WASM) return lineDistancesTs(p);
+  return out as Float32Array;
 }

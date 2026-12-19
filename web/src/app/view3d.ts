@@ -29,7 +29,7 @@ import {
   type KeyedWorldSet,
   type PickState,
 } from "@rodeo.build/geom/meshPick";
-import { boxUvsTs, faceNormalsTs, lineDistancesTs, pickChunksTs } from "@rodeo.build/geom/modelBuild";
+import { boxUvsInto, flatNormals, lineDistancesOf, pickChunks } from "@rodeo.build/geom/modelBuild";
 import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
@@ -2920,7 +2920,7 @@ export class View3D {
         const t0 = fb.fill;
         fb.positions.set(src, t0 * 9);
         if (fb.uvs && m.uvs?.length === tris * 6) ownUvs(m.uvs, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6));
-        else if (fb.uvs) boxUvsTs(src, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6), fb.imageSize);
+        else if (fb.uvs) boxUvsInto(src, fb.uvs.subarray(t0 * 6, (t0 + tris) * 6), fb.imageSize);
         fb.fill += tris;
         // its layer's box takes these in with the boxes rays are cast against (pickBoxes)
         fb.runs.push({ start: t0, end: fb.fill, obj, part });
@@ -2967,7 +2967,7 @@ export class View3D {
 
   /** The boxes rays are cast against (PickBoxes) for a face group being built; each run's box is taken into its layer's. */
   private pickBoxes(fb: FaceBuild): PickBoxes {
-    const chunks = pickChunksTs(fb.positions, fb.runs, PICK_CHUNK);
+    const chunks = pickChunks(fb.positions, fb.runs, PICK_CHUNK);
     fb.runs.forEach((run, r) => {
       const w = 6 * r;
       this.growLayerBox(this.objectLayer[run.obj], chunks.whole[w], chunks.whole[w + 1], chunks.whole[w + 2], chunks.whole[w + 3], chunks.whole[w + 4], chunks.whole[w + 5]);
@@ -3519,7 +3519,7 @@ function averageColour(bitmap: ImageBitmap): THREE.Color | null {
  * lookup comes to nothing.
  */
 function faceNormals(positions: Float32Array): THREE.BufferAttribute {
-  return new THREE.BufferAttribute(faceNormalsTs(positions), 3, true);
+  return new THREE.BufferAttribute(flatNormals(positions), 3, true);
 }
 
 /**
@@ -3764,7 +3764,7 @@ function lightTriangles(runs: readonly Run[], detail: number, visible: Uint8Arra
  * three's own (computeLineDistances) leaves indexed segments without them, so they drew solid.
  */
 function lineDistances(p: ArrayLike<number>): THREE.BufferAttribute {
-  return new THREE.BufferAttribute(lineDistancesTs(p), 1);
+  return new THREE.BufferAttribute(lineDistancesOf(p), 1);
 }
 
 /** The run that holds item `item` (a triangle or segment number), or null. Runs are sorted by start. */

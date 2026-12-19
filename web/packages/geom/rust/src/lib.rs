@@ -22,6 +22,7 @@ pub mod loft;
 pub mod mesh_pick;
 pub mod mesh_place;
 pub mod mesh_solid;
+pub mod model_build;
 pub mod pack;
 pub mod pack_faces;
 pub mod power;
@@ -69,6 +70,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         },
         11 | 12 => app_maths::call(op, input),
         40 => mesh_pick::call(own, input),
+        85 => model_build::call(own, input),
         50 => bounds::call(own, input),
         30 => match own {
             2 => mesh_place::call(own, input),
