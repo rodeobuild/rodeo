@@ -655,6 +655,28 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
             })
         }
+        13 => {
+            // 613 filletSurface(a flat, b flat, radius, section 0 circular 1 linear 2 tangent 3 curvature, flipA, flipB):
+            // [0, the rings flat each, closedChain, trimmedA, trimmedB] or [1, sentence]
+            let (a, b) = (read_f64s(input.at(0))?, read_f64s(input.at(1))?);
+            let kind = match num_at(&input, 3)? as i64 {
+                0 => FilletKind::Circular,
+                1 => FilletKind::Linear,
+                2 => FilletKind::Tangent,
+                _ => FilletKind::Curvature,
+            };
+            let o = FilletOpts { radius: num_at(&input, 2)?, kind, flip_a: num_at(&input, 4)? == 1.0, flip_b: num_at(&input, 5)? == 1.0 };
+            Ok(match fillet_surface(&a, &b, &o)? {
+                Ok((rings, closed, trimmed_a, trimmed_b)) => Value::Arr(vec![
+                    Value::Num(0.0),
+                    Value::Arr(rings.iter().map(|r| Value::Nums(flat3(r))).collect()),
+                    Value::Bool(closed),
+                    Value::Nums(trimmed_a),
+                    Value::Nums(trimmed_b),
+                ]),
+                Err(msg) => Value::Arr(vec![Value::Num(1.0), Value::Str(msg)]),
+            })
+        }
         14 => {
             // 614 thickenedSurface(triangles flat, thickness, inside): [0, the shell flat] or [1, sentence]
             let flat = read_f64s(input.at(0))?;
@@ -1829,4 +1851,251 @@ fn ring_sheet(ring: &[V3], up: V3) -> Result<Vec<f64>, String> {
         out.extend(round[t[2]]);
     }
     Ok(out)
+}
+
+// ---- Fillet a surface (op 613) ------------------------------------------------
+
+/// The section kinds of powerPackShapes' FilletSection: 0 circular, 1 linear, 2 tangent, 3 curvature.
+#[derive(Clone, Copy, PartialEq)]
+enum FilletKind {
+    Circular,
+    Linear,
+    Tangent,
+    Curvature,
+}
+
+struct FilletOpts {
+    radius: f64,
+    kind: FilletKind,
+    flip_a: bool,
+    flip_b: bool,
+}
+
+/// offsetMesh(mesh, distance, flip): the triangles moved along their normals, each point by the average of the faces at it.
+fn offset_tris(points: &[V3], tris: &[[usize; 3]], distance: f64, flip: bool) -> Vec<Tri> {
+    let sign = if flip { -1.0 } else { 1.0 };
+    let normals: Vec<V3> = tris.iter().map(|t| scale(unit(normal_of(&[points[t[0]], points[t[1]], points[t[2]]])), sign)).collect();
+    let mut sum: Vec<V3> = vec![[0.0, 0.0, 0.0]; points.len()];
+    for (i, t) in tris.iter().enumerate() {
+        for &v in t {
+            sum[v] = add(sum[v], normals[i]);
+        }
+    }
+    let moved: Vec<V3> = points.iter().enumerate().map(|(i, &p)| add(p, scale(unit(sum[i]), distance))).collect();
+    tris.iter().map(|t| [moved[t[0]], moved[t[1]], moved[t[2]]]).collect()
+}
+
+/// Joins two segment ends into the adjacency lists: each key in the order it first gets a neighbour (a Map of Sets).
+fn add_link(nbrs: &mut Vec<Vec<usize>>, keys: &mut Vec<usize>, a: usize, b: usize) {
+    let need = a.max(b) + 1;
+    if nbrs.len() < need {
+        nbrs.resize(need, Vec::new());
+    }
+    for (x, y) in [(a, b), (b, a)] {
+        if nbrs[x].is_empty() {
+            keys.push(x);
+        }
+        if !nbrs[x].contains(&y) {
+            nbrs[x].push(y);
+        }
+    }
+}
+
+/// The id of the first point within `tol` of `p` (idOf in longestChain), adding `p` when none is.
+fn chain_id(points: &mut Vec<V3>, p: V3, tol: f64) -> usize {
+    if let Some(i) = points.iter().position(|&q| length(sub(q, p)) <= tol) {
+        return i;
+    }
+    points.push(p);
+    points.len() - 1
+}
+
+/// longestChain(segments, tol): the longest run of segments joined end to end, and whether it comes round to its start.
+/// None when there are no segments.
+fn longest_chain(segments: &[(V3, V3)], tol: f64) -> Option<(Vec<V3>, bool)> {
+    let mut points: Vec<V3> = Vec::new();
+    let mut nbrs: Vec<Vec<usize>> = Vec::new();
+    let mut keys: Vec<usize> = Vec::new();
+    for (p, q) in segments {
+        let a = chain_id(&mut points, *p, tol);
+        let b = chain_id(&mut points, *q, tol);
+        if a == b {
+            continue;
+        }
+        add_link(&mut nbrs, &mut keys, a, b);
+    }
+    let mut starts = keys.clone();
+    starts.sort_by_key(|&k| nbrs[k].len());
+    let mut seen = vec![false; nbrs.len()];
+    let mut best: Option<(Vec<V3>, bool, f64)> = None;
+    for &start in &starts {
+        if seen[start] {
+            continue;
+        }
+        let mut chain = vec![start];
+        seen[start] = true;
+        let mut at = start;
+        while let Some(on) = nbrs[at].iter().copied().find(|&n| !seen[n]) {
+            chain.push(on);
+            seen[on] = true;
+            at = on;
+        }
+        let closed = chain.len() > 2 && nbrs[chain[chain.len() - 1]].contains(&start);
+        let mut run = 0.0;
+        for i in 1..chain.len() {
+            run += length(sub(points[chain[i]], points[chain[i - 1]]));
+        }
+        if best.as_ref().map_or(true, |b| run > b.2) {
+            best = Some((chain.iter().map(|&i| points[i]).collect(), closed, run));
+        }
+    }
+    best.map(|(p, closed, _)| (p, closed))
+}
+
+/// filletSection(centre, a, b, o): one cross section from foot to foot about the ball's centre.
+fn fillet_section(centre: V3, a: V3, b: V3, kind: FilletKind) -> Vec<V3> {
+    let (ua, ub) = (sub(a, centre), sub(b, centre));
+    let angle = js::acos(js::min(1.0, js::max(-1.0, dot(unit(ua), unit(ub)))));
+    let axis = unit(cross(ua, ub));
+    let steps: Vec<f64> = (0..=12).map(|i| i as f64 / 12.0).collect();
+    if kind == FilletKind::Linear {
+        return steps.iter().map(|&t| mix(a, b, t)).collect();
+    }
+    if kind == FilletKind::Circular || length(axis) == 0.0 {
+        return steps.iter().map(|&t| add(centre, turned(ua, axis, angle * t))).collect();
+    }
+    // leaving each surface along it, as the arc does
+    let ta = unit(cross(axis, ua));
+    let tb = unit(cross(axis, ub));
+    let reach = length(sub(b, a));
+    if kind == FilletKind::Tangent {
+        let (p1, p2) = (add(a, scale(ta, reach / 3.0)), sub(b, scale(tb, reach / 3.0)));
+        return steps
+            .iter()
+            .map(|&t| mix(mix(mix(a, p1, t), mix(p1, p2, t), t), mix(mix(p1, p2, t), mix(p2, b, t), t), t))
+            .collect();
+    }
+    // no bend at either end: the first and last three control points in a line
+    let control = [
+        a,
+        add(a, scale(ta, reach / 5.0)),
+        add(a, scale(ta, (2.0 * reach) / 5.0)),
+        sub(b, scale(tb, (2.0 * reach) / 5.0)),
+        sub(b, scale(tb, reach / 5.0)),
+        b,
+    ];
+    steps
+        .iter()
+        .map(|&t| {
+            let mut row: Vec<V3> = control.to_vec();
+            while row.len() > 1 {
+                row = (1..row.len()).map(|i| mix(row[i - 1], row[i], t)).collect();
+            }
+            row[0]
+        })
+        .collect()
+}
+
+/// trimmedBy(tris, feet, towards, closed, tol): the surface less what lies toward the fillet from the line of its feet,
+/// as flat corners.
+fn trimmed_by(tris: &[Tri], feet: &[V3], towards: &[V3], closed: bool, tol: f64) -> Vec<f64> {
+    let n = feet.len();
+    let count = if closed { n } else { n - 1 };
+    let walls: Vec<(V3, V3, V3)> = (0..count)
+        .map(|i| {
+            let j = (i + 1) % n;
+            let along = unit(sub(feet[j], feet[i]));
+            let way = add(towards[i], towards[j]);
+            (feet[i], feet[j], unit(sub(way, scale(along, dot(way, along)))))
+        })
+        .collect();
+    let mut out: Vec<f64> = Vec::new();
+    let reach = tol * 4.0;
+    for t in tris {
+        let mut parts: Vec<Tri> = vec![*t];
+        for &(wa, wb, wm) in &walls {
+            // only where the foot line passes over this triangle
+            let q = nearest_on_triangle(mix(wa, wb, 0.5), t);
+            let near = js_min(js_min(distance_to_segment(q, wa, wb), length(sub(nearest_on_triangle(wa, t), wa))), length(sub(nearest_on_triangle(wb, t), wb)));
+            if near > reach {
+                continue;
+            }
+            parts = parts.iter().flat_map(|p| split_by_plane(p, wm, wa, tol)).collect();
+        }
+        for p in &parts {
+            let c = scale(add(add(p[0], p[1]), p[2]), 1.0 / 3.0);
+            let mut near = walls[0];
+            let mut d = f64::INFINITY;
+            for w in &walls {
+                let e = distance_to_segment(c, w.0, w.1);
+                if e < d {
+                    near = *w;
+                    d = e;
+                }
+            }
+            if dot(sub(c, near.0), near.2) <= tol {
+                for v in p {
+                    out.extend(*v);
+                }
+            }
+        }
+    }
+    out
+}
+
+/// filletSurface(a, b, o): the rolling-ball fillet's rings, whether its centre line closes, and what each surface keeps.
+/// Ok(Err) is the sentence the TypeScript returns; an input the stitching hands off goes to the TypeScript.
+fn fillet_surface(a: &[f64], b: &[f64], o: &FilletOpts) -> Result<Result<(Vec<Vec<V3>>, bool, Vec<f64>, Vec<f64>), String>, String> {
+    let (_, pa, ia) = stitched(a)?;
+    let (_, pb, ib) = stitched(b)?;
+    let tris_a: Vec<Tri> = ia.iter().map(|t| [pa[t[0]], pa[t[1]], pa[t[2]]]).collect();
+    let tris_b: Vec<Tri> = ib.iter().map(|t| [pb[t[0]], pb[t[1]], pb[t[2]]]).collect();
+    let mut both = pa.clone();
+    both.extend(pb.iter().copied());
+    let tol = js_max(size_of(&both) * 1e-6, 1e-6);
+    let oa = offset_tris(&pa, &ia, o.radius, o.flip_a);
+    let ob = offset_tris(&pb, &ib, o.radius, o.flip_b);
+    let mut segments: Vec<(V3, V3)> = Vec::new();
+    for u in &oa {
+        for w in &ob {
+            if !boxes_meet(u, w, tol) {
+                continue;
+            }
+            if let Some(s) = crossing_of(u, w, tol * 1e-2) {
+                segments.push(s);
+            }
+        }
+    }
+    let (points, closed) = match longest_chain(&segments, tol * 10.0) {
+        Some(c) if c.0.len() >= 2 => c,
+        _ => return Ok(Err("The fillet doesn't fit: the surfaces don't come within its radius of each other on these sides. Try a smaller radius or reverse a normal.".into())),
+    };
+    let feet_a: Vec<V3> = points.iter().map(|&c| nearest_on_mesh(c, &tris_a).0).collect();
+    let feet_b: Vec<V3> = points.iter().map(|&c| nearest_on_mesh(c, &tris_b).0).collect();
+    let mut rings: Vec<Vec<V3>> = points.iter().enumerate().map(|(i, &c)| fillet_section(c, feet_a[i], feet_b[i], o.kind)).collect();
+    if closed {
+        let first = rings[0].clone();
+        rings.push(first);
+    }
+    let towards_a: Vec<V3> = points
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            let arm = sub(feet_b[i], feet_a[i]);
+            let face = unit(sub(c, feet_a[i]));
+            sub(arm, scale(face, dot(arm, face)))
+        })
+        .collect();
+    let towards_b: Vec<V3> = points
+        .iter()
+        .enumerate()
+        .map(|(i, &c)| {
+            let arm = sub(feet_a[i], feet_b[i]);
+            let face = unit(sub(c, feet_b[i]));
+            sub(arm, scale(face, dot(arm, face)))
+        })
+        .collect();
+    let trimmed_a = trimmed_by(&tris_a, &feet_a, &towards_a, closed, tol);
+    let trimmed_b = trimmed_by(&tris_b, &feet_b, &towards_b, closed, tol);
+    Ok(Ok((rings, closed, trimmed_a, trimmed_b)))
 }

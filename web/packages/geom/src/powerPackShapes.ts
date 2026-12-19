@@ -1341,8 +1341,20 @@ function trimmedBy(tris: readonly Tri[], feet: readonly Point3[], towards: reado
   return out;
 }
 
-/** A rolling-ball fillet between two surfaces, on the side of each its normal points to. Or a sentence saying why not. */
+const FILLET_SECTION_CODE: Record<FilletSection, number> = { circular: 0, linear: 1, tangent: 2, curvature: 3 };
+
+/** A rolling-ball fillet between two surfaces, on the side of each its normal points to. Or a sentence saying why not. Routed to the module (op 613). */
 export function filletSurface(a: ArrayLike<number>, b: ArrayLike<number>, o: FilletOptions): FilletFit | string {
+  const out = wasm.call(613, [Float64Array.from(a), Float64Array.from(b), o.radius, FILLET_SECTION_CODE[o.section], o.flipA ? 1 : 0, o.flipB ? 1 : 0]);
+  if (out === NO_WASM) return filletSurfaceTs(a, b, o);
+  // [0, the rings flat each, closedChain, trimmedA, trimmedB] or [1, sentence]
+  const [tag, rings, closedChain, trimmedA, trimmedB] = out as [number, number[][] | string, boolean, number[], number[]];
+  if (tag === 1) return rings as string;
+  return { rings: (rings as number[][]).map(triplesOf), closedChain, trimmedA: Array.from(trimmedA), trimmedB: Array.from(trimmedB) };
+}
+
+/** filletSurface in TypeScript alone (the body that geom.wasm's op 613 ports). */
+export function filletSurfaceTs(a: ArrayLike<number>, b: ArrayLike<number>, o: FilletOptions): FilletFit | string {
   const [ma, mb] = [stitched(a), stitched(b)];
   const trisOf = (m: Indexed): Tri[] => m.triangles.map((t) => [m.points[t[0]], m.points[t[1]], m.points[t[2]]]);
   const [ta, tb] = [trisOf(ma), trisOf(mb)];
