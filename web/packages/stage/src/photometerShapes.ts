@@ -4,6 +4,8 @@
 // degrees; a grid's points are in its own frame, about its centre.
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export interface PhotoThresholds {
   /** in the units the readings show */
@@ -78,10 +80,28 @@ export function gridProblem(g: PhotoGridSpec): string | null {
 
 const tan = (deg: number): number => Math.tan((deg * Math.PI) / 180);
 
-/** The readings' places: spaced from the middle of each width, the plane rising from the low corner. */
+/**
+ * The readings' places: spaced from the middle of each width, the plane rising from the low corner. Routed through
+ * stage.wasm (op 2001, one call for the whole grid); gridPointsTs is the TypeScript that runs without it.
+ */
 export function gridPoints(g: PhotoGridSpec): GridPoint[] {
+  const out = wasm.call(2001, [[g.widthX, g.widthY, g.spacingX, g.spacingY, g.elevation, g.tiltX, g.tiltY]]);
+  return out !== NO_WASM ? gridPointsOfFlat(out as Float64Array) : gridPointsTs(g);
+}
+
+/** The readings as x, y, z triples in a flat list, rebuilt as objects in the order the TypeScript makes them. */
+function gridPointsOfFlat(flat: ArrayLike<number>): GridPoint[] {
+  const out: GridPoint[] = new Array(flat.length / 3);
+  for (let i = 0; i < out.length; i++) out[i] = { x: flat[3 * i]!, y: flat[3 * i + 1]!, z: flat[3 * i + 2]! };
+  return out;
+}
+
+/** gridPoints' TypeScript body (the one that runs without stage.wasm). */
+export function gridPointsTs(g: PhotoGridSpec): GridPoint[] {
   const nx = countAlong(g.widthX, g.spacingX);
   const ny = countAlong(g.widthY, g.spacingY);
+  // a spacing of 0 counts Infinity readings: none are drawn, as the module answers
+  if (!Number.isFinite(nx) || !Number.isFinite(ny)) return [];
   const out: GridPoint[] = [];
   for (let j = 0; j < ny; j++) {
     const y = (j - (ny - 1) / 2) * g.spacingY;
