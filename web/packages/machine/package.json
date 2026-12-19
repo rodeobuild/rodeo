@@ -13,16 +13,19 @@
     "./*": {
       "types": "./dist/*.d.ts",
       "default": "./dist/*.js"
-    }
+    },
+    "./machine.wasm": "./machine.wasm"
   },
   "files": [
     "dist/",
+    "machine.wasm",
     "README.md",
     "LICENSE",
     "LICENSE-*",
     "NOTICES.md"
   ],
   "dependencies": {
+    "@rodeo.build/format": "0.2.1",
     "@rodeo.build/geom": "0.1.0",
     "@rodeo.build/vwx": "0.2.1"
   },

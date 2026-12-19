@@ -129,6 +129,7 @@ import { bevelCones, bevelFront, bevelProblem, bevelSide, bevelTurnings, MAX_BEV
 import { bevelSolid, chainSolid, shaftSolid, coilSolid, extensionSolid, offsetLinkSolid, toothedSolid, torsionSolid, wormSolid } from "../machineSolids.ts";
 import { bored, circleOutline, lathe, lying, onEdge, onLayer, prism, sectionProfile, turnedSection, mapSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store, type ToolId } from "../state.ts";
+import { startMachineWasm } from "../machineWasm.ts";
 import { torsionEnd, torsionEndProblem, torsionFront, torsionFrontProblem, type EndLeg, type EndStyle, type FrontLeg, type Leg, type LegDirection, type LegOrientation, type TorsionEnd, type TorsionFront } from "@rodeo.build/machine/torsionShapes";
 import { MAX_STARTS, wormDrawing, wormGearDrawing, wormGearProblem, wormGearSizes, wormProblem, wormSizes, type Worm, type WormGear, type WormGearView, type WormProfile, type WormView } from "@rodeo.build/machine/wormShapes";
 import { inchText, parallelKey, parallelKeyProblem, WOODRUFF_KEYS, woodruffKey, woodruffLength, type KeyView } from "@rodeo.build/machine/keyShapes";
@@ -210,6 +211,7 @@ const HOLE_TYPES = [
 
 /** A drawing as parts at `at`, turned by `angle` radians. */
 export function drawingParts(d: HoleDrawing, at: Pt, angle: number): Part[] {
+  startMachineWasm();
   const move = (p: Pt): Pt => placed([p], at, angle)[0];
   const deg = (angle * 180) / Math.PI;
   return [
@@ -226,6 +228,7 @@ export function drawingParts(d: HoleDrawing, at: Pt, angle: number): Part[] {
  * `beyond` above the mouth to `beyond` below `reach`.
  */
 function holeParts(d: HoleDrawing, view: HoleView, widest: number, reach: number, beyond: number | null, at: Pt, angle: number): Part[] {
+  startMachineWasm();
   const centre: Pt[][] =
     beyond === null
       ? []

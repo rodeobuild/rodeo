@@ -378,6 +378,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "rodeo-machine"
+version = "0.1.0"
+dependencies = [
+ "rodeo-format",
+]
+
+[[package]]
 name = "rodeo-max"
 version = "0.1.0"
 dependencies = [

@@ -10,6 +10,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A hole's or slot's lines, circles and arcs (angles in degrees, anticlockwise from +x). */
 export interface HoleDrawing {
@@ -68,8 +70,8 @@ function walls(left: Pt[], blind: boolean, radius: number, depth: number, pointA
   return [[...left, { x: 0, y: -depth - pointRun(radius, pointAngle) }, ...right.reverse()]];
 }
 
-/** A drilled hole centred at the origin (from the top) or its mouth there, its axis down -y (cut). Null when its sizes don't make one. */
-export function drilledHole(h: DrilledHole, view: HoleView): HoleDrawing | null {
+/** drilledHole's TypeScript body (the one that runs without machine.wasm). */
+export function drilledHoleTs(h: DrilledHole, view: HoleView): HoleDrawing | null {
   const r = h.diameter / 2;
   const R = h.mouthDiameter / 2;
   const mouth = h.style !== "plain";
@@ -94,8 +96,8 @@ export function drilledHole(h: DrilledHole, view: HoleView): HoleDrawing | null 
   return d;
 }
 
-/** A tapped hole as `drilledHole` places one. Null when its sizes don't make one (the thread deeper than the tap drill, say). */
-export function tappedHole(h: TappedHole, view: HoleView): HoleDrawing | null {
+/** tappedHole's TypeScript body (the one that runs without machine.wasm). */
+export function tappedHoleTs(h: TappedHole, view: HoleView): HoleDrawing | null {
   const r = h.tapDrill / 2;
   const R = h.diameter / 2;
   if (!(r > 0 && R > r && h.threadDepth > 0 && h.drillDepth >= h.threadDepth && h.pointAngle > 0 && h.pointAngle < 180)) return null;
@@ -112,8 +114,8 @@ export function tappedHole(h: TappedHole, view: HoleView): HoleDrawing | null {
   return d;
 }
 
-/** How deep a hole's drawing reaches down its axis: past its depth by its drill point when blind. */
-export function holeReach(radius: number, depth: number, blind: boolean, pointAngle: number): number {
+/** holeReach's TypeScript body (the one that runs without machine.wasm). */
+export function holeReachTs(radius: number, depth: number, blind: boolean, pointAngle: number): number {
   return depth + (blind ? pointRun(radius, pointAngle) : 0);
 }
 
@@ -124,7 +126,7 @@ const SLOT_END_STEPS = 16;
  * A slot from `a` to `b` (its ends), `width` wide: its outline, the ends half-round. Null when it
  * is no longer than it is wide.
  */
-export function slotOutline(a: Pt, b: Pt, width: number): Pt[] | null {
+export function slotOutlineTs(a: Pt, b: Pt, width: number): Pt[] | null {
   const len = dist(a, b);
   const r = width / 2;
   if (!(r > 0 && len > width)) return null;
@@ -195,7 +197,7 @@ function patternCentres(p: HolePattern): Pt[] | null {
  * a line along each row and column, or the bolt circle with a line out from its centre across each
  * hole, reaching `beyond` past the holes. Null when the pattern's sizes don't make one.
  */
-export function holePattern(p: HolePattern, beyond: number | null): HoleDrawing | null {
+export function holePatternTs(p: HolePattern, beyond: number | null): HoleDrawing | null {
   const centres = patternCentres(p);
   if (!centres) return null;
   const slotted = p.hole === "slotted";
@@ -209,8 +211,8 @@ export function holePattern(p: HolePattern, beyond: number | null): HoleDrawing 
   for (const c of centres) {
     if (slotted) {
       const half = p.slotLength / 2;
-      d.outlines.push(slotOutline({ x: c.x - half, y: c.y }, { x: c.x + half, y: c.y }, p.slotWidth)!);
-      if (p.mouth !== null) d.outlines.push(slotOutline({ x: c.x - along, y: c.y }, { x: c.x + along, y: c.y }, p.mouth)!);
+      d.outlines.push(slotOutlineTs({ x: c.x - half, y: c.y }, { x: c.x + half, y: c.y }, p.slotWidth)!);
+      if (p.mouth !== null) d.outlines.push(slotOutlineTs({ x: c.x - along, y: c.y }, { x: c.x + along, y: c.y }, p.mouth)!);
       continue;
     }
     if (p.hole === "tapped") {
@@ -269,7 +271,7 @@ export const MAX_THREAD_TURNS = 2000;
  * reaching that far past each end. ISO metric proportions: the root 1.2269 pitches and the pitch
  * diameter 0.6495 pitches inside the major diameter. Null when the sizes don't make one.
  */
-export function screwThread(t: ScrewThread, beyond: number | null): HoleDrawing | null {
+export function screwThreadTs(t: ScrewThread, beyond: number | null): HoleDrawing | null {
   const R = t.diameter / 2;
   const root = R - (1.226869 * t.pitch) / 2;
   const pitchR = R - (0.649519 * t.pitch) / 2;
@@ -316,7 +318,7 @@ const KEYWAY_STEPS = 64;
  * the circle on the keyway's middle; and (with `beyond`) centre lines across it reaching that far
  * past the circle. Null when the keyway doesn't fit.
  */
-export function keyway(diameter: number, width: number, depth: number, hub: boolean, beyond: number | null): HoleDrawing | null {
+export function keywayTs(diameter: number, width: number, depth: number, hub: boolean, beyond: number | null): HoleDrawing | null {
   const R = diameter / 2;
   const b = width / 2;
   if (!(R > 0 && b > 0 && b < R && depth > 0)) return null;
@@ -339,4 +341,95 @@ export function keyway(diameter: number, width: number, depth: number, hub: bool
     d.lines.push([{ x: -R - beyond, y: 0 }, { x: R + beyond, y: 0 }], [{ x: 0, y: -R - beyond }, { x: 0, y: reach }]);
   }
   return d;
+}
+
+// The routed exports: each builds its whole shape in machine.wasm (one call, the drawing back as flat lists) and falls
+// back on its TypeScript body (the *Ts functions above) when the module is not in or hands its input over.
+
+/** A drawing as machine.wasm returns it: each run's points flat with its count, the circles and arcs flat. */
+interface FlatDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+  readonly arcs: Float64Array;
+}
+
+/** A flat [x0, y0, x1, y1, ...] list back as points. */
+function ptsOfFlat(flat: ArrayLike<number>): Pt[] {
+  const out: Pt[] = [];
+  for (let i = 0; i + 1 < flat.length; i += 2) out.push({ x: flat[i]!, y: flat[i + 1]! });
+  return out;
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function runsOf(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A HoleDrawing from the module's answer (null stays null). */
+function drawingOf(v: unknown): HoleDrawing | null {
+  if (v === null) return null;
+  const f = v as FlatDrawing;
+  const circles: HoleDrawing["circles"][number][] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  const arcs: HoleDrawing["arcs"][number][] = [];
+  for (let i = 0; i < f.arcs.length; i += 5) {
+    arcs.push({ center: { x: f.arcs[i]!, y: f.arcs[i + 1]! }, radius: f.arcs[i + 2]!, start: f.arcs[i + 3]!, sweep: f.arcs[i + 4]! });
+  }
+  return { outlines: runsOf(f.outlines, f.outlineLens), lines: runsOf(f.lines, f.lineLens), circles, arcs };
+}
+
+/** A drilled hole centred at the origin (from the top) or its mouth there, its axis down -y (cut). Null when its sizes don't make one. */
+export function drilledHole(h: DrilledHole, view: HoleView): HoleDrawing | null {
+  const out = wasm.call(1, [h.diameter, h.depth, h.blind ? 1 : 0, h.pointAngle, h.style, h.mouthDiameter, h.counterboreDepth, h.countersinkAngle, view]);
+  return out !== NO_WASM ? drawingOf(out) : drilledHoleTs(h, view);
+}
+
+/** A tapped hole as `drilledHole` places one. Null when its sizes don't make one (the thread deeper than the tap drill, say). */
+export function tappedHole(h: TappedHole, view: HoleView): HoleDrawing | null {
+  const out = wasm.call(2, [h.diameter, h.tapDrill, h.threadDepth, h.drillDepth, h.blind ? 1 : 0, h.pointAngle, view]);
+  return out !== NO_WASM ? drawingOf(out) : tappedHoleTs(h, view);
+}
+
+/** How deep a hole's drawing reaches down its axis: past its depth by its drill point when blind. */
+export function holeReach(radius: number, depth: number, blind: boolean, pointAngle: number): number {
+  const out = wasm.call(3, [radius, depth, blind ? 1 : 0, pointAngle]);
+  return out !== NO_WASM ? (out as number) : holeReachTs(radius, depth, blind, pointAngle);
+}
+
+/**
+ * A slot from `a` to `b` (its ends), `width` wide: its outline, the ends half-round. Null when it
+ * is no longer than it is wide.
+ */
+export function slotOutline(a: Pt, b: Pt, width: number): Pt[] | null {
+  const out = wasm.call(4, [[a.x, a.y], [b.x, b.y], width]);
+  if (out === NO_WASM) return slotOutlineTs(a, b, width);
+  return out === null ? null : ptsOfFlat(out as Float64Array);
+}
+
+/** A hole pattern centred at the origin, seen from the top, and (with `beyond`) its centre lines: a line along each row and column, or the bolt circle with a line out from its centre across each hole, reaching `beyond` past the holes. Null when the pattern's sizes don't make one. */
+export function holePattern(p: HolePattern, beyond: number | null): HoleDrawing | null {
+  const out = wasm.call(5, [p.kind, p.rows, p.columns, p.rowSpacing, p.columnSpacing, p.count, p.circleDiameter, p.hole, p.diameter, p.tapDrill, p.slotWidth, p.slotLength, p.mouth, beyond]);
+  return out !== NO_WASM ? drawingOf(out) : holePatternTs(p, beyond);
+}
+
+/** An external screw thread from the side: its end at the origin, its axis along +x; the outline, the style's thread lines, the line across where the thread ends, and (with `beyond`) the axis reaching that far past each end. Null when the sizes don't make one. */
+export function screwThread(t: ScrewThread, beyond: number | null): HoleDrawing | null {
+  const out = wasm.call(6, [t.diameter, t.length, t.threadLength, t.pitch, t.style, t.shankAtPitch ? 1 : 0, t.chamfered ? 1 : 0, beyond]);
+  return out !== NO_WASM ? drawingOf(out) : screwThreadTs(t, beyond);
+}
+
+/** A shaft (or, with `hub`, a bore) cut across, `diameter` round and centred at the origin, with a keyway `width` wide at the top; null when the keyway doesn't fit. */
+export function keyway(diameter: number, width: number, depth: number, hub: boolean, beyond: number | null): HoleDrawing | null {
+  const out = wasm.call(7, [diameter, width, depth, hub ? 1 : 0, beyond]);
+  return out !== NO_WASM ? drawingOf(out) : keywayTs(diameter, width, depth, hub, beyond);
 }

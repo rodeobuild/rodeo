@@ -1,0 +1,20 @@
+//! @rodeo.build/machine in Rust: each module ports one of ../src's modules step for step (packages/RUST.md), so it gives
+//! the TypeScript's values exactly. Built to WebAssembly as ../machine.wasm.
+//!
+//! Operations: op / 100 names the module, op % 100 its own operation. Module 0 is machineShapes (ops 1 to 99, in
+//! machine_shapes.rs): drilledHole 1, tappedHole 2, holeReach 3, slotOutline 4, holePattern 5, screwThread 6, keyway 7.
+
+pub mod machine_shapes;
+
+use rodeo_format::Value;
+
+/// The module's operations: op / 100 is the module, op % 100 its own operation.
+pub fn call(op: u32, input: Value) -> Result<Value, String> {
+    let own = op % 100;
+    match op / 100 {
+        0 => machine_shapes::call(own, &input),
+        _ => Err(format!("no operation {op}")),
+    }
+}
+
+rodeo_format::exports!(call);
