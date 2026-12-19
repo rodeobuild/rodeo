@@ -6,6 +6,8 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { circleOutline, mapSolid, prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** A camera body: its sensor, in mm. */
 export interface CameraBody {
@@ -167,8 +169,43 @@ export interface CameraPlan {
   readonly field: readonly Pt[] | null;
 }
 
-/** The plan: the stand, the body and lens as the head turns them seen from above, and the field of view `across`° wide. */
+/** The stand's codes, as stage.wasm reads them (rust/src/video_camera.rs). */
+const STAND_CODE: Record<Stand, number> = { Tripod: 0, Pedestal: 1, None: 2 };
+
+/**
+ * The plan, in one call to stage.wasm (op 3001): the parts come back as flat numbers and are rebuilt here in the same
+ * shape cameraPlanTs gives. cameraSolids stays in TypeScript (it builds solids with geom's solids3d).
+ */
 export function cameraPlan(a: Aim, stand: Stand, across: number, reach: number): CameraPlan {
+  const out = wasm.call(3001, [a.pan, a.tilt, a.roll, a.height, STAND_CODE[stand], across, reach]);
+  if (out === NO_WASM) return cameraPlanTs(a, stand, across, reach);
+  const f = out as ArrayLike<number>;
+  let i = 0;
+  const pt = (): Pt => {
+    const p = { x: f[i]!, y: f[i + 1]! };
+    i += 2;
+    return p;
+  };
+  const stands: Pt[][] = [];
+  const outlines = f[i++]!;
+  for (let k = 0; k < outlines; k++) {
+    const count = f[i++]!;
+    const o: Pt[] = [];
+    for (let j = 0; j < count; j++) o.push(pt());
+    stands.push(o);
+  }
+  const standLines: [Pt, Pt][] = [];
+  const lineCount = f[i++]!;
+  for (let k = 0; k < lineCount; k++) standLines.push([pt(), pt()]);
+  const body = [pt(), pt(), pt(), pt()];
+  const lens = [pt(), pt(), pt(), pt()];
+  const hasField = f[i++]! === 1;
+  const field = [pt(), pt(), pt()];
+  return { stand: stands, standLines, body, lens, field: hasField ? field : null };
+}
+
+/** The plan's TypeScript body (the one that runs without stage.wasm). */
+export function cameraPlanTs(a: Aim, stand: Stand, across: number, reach: number): CameraPlan {
   const flat = (pts: readonly Point3[]): Pt[] => pts.map(([x, y]) => ({ x, y }));
   const outline = (x0: number, x1: number, w: number, h: number): Pt[] => {
     // the box's corners from above: its top or bottom face, whichever shows more, is near enough for a tilted head
