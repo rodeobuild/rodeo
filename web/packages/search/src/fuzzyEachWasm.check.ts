@@ -124,6 +124,10 @@ for (const q of queries) compareList(q, pieces, `pieces for ${JSON.stringify(q).
 compareList("wall", [], "empty list");
 compareList("wall", ["x".repeat(20000) + "wall"], "very long text");
 compareList("", ["anything", ""], "empty query");
+// dotted capital I: none hands over or throws now, and the module agrees
+const handedBefore = handed;
+for (const q of ["i", "ist", "İ", "bul", "lay ist", "x"]) compareList(q, ["İ", "İİİ", "İstanbul", "Layer İstanbul", "aİb", "İ İ İ", "Wall İ"], `dotted I for ${q}`);
+check(handed === handedBefore, "no dotted capital I text is handed to the TypeScript");
 
 // texts with a lone surrogate never reach the module (UTF-8 cannot hold them): the routed export takes the TypeScript
 const lone = ["a\ud800b", "Wall"];

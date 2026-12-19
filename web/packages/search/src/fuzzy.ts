@@ -57,9 +57,30 @@ function lastPartStart(text: string): number {
   return i;
 }
 
+/**
+ * s.toLowerCase(), kept the same length as s, so an index into it is an index into s. One character lower-cases longer:
+ * İ (U+0130) becomes "i" and a combining dot; here it becomes only the "i", and everything else is as toLowerCase gives it.
+ */
+export function lowerOf(s: string): string {
+  const lower = s.toLowerCase();
+  if (lower.length === s.length) return lower;
+  let out = "";
+  let j = 0;
+  for (let i = 0; i < s.length; i++) {
+    if (s.charCodeAt(i) === 0x130) {
+      out += "i";
+      j += 2;
+    } else {
+      out += lower[j]!;
+      j += 1;
+    }
+  }
+  return out;
+}
+
 /** Case, spacing and a trailing ellipsis folded away, for the equality tiers. */
 function fold(s: string): string {
-  return s.toLowerCase().replace(/\s+/g, " ").trim().replace(/(…|\.\.\.)$/, "").trim();
+  return lowerOf(s).replace(/\s+/g, " ").trim().replace(/(…|\.\.\.)$/, "").trim();
 }
 
 /** Tier 7: the whole text is the query. */
@@ -216,11 +237,12 @@ function rangesOf(at: readonly number[]): [number, number][] {
 
 /** The best match of `query` in `text`, or null when no tier matches. An empty query matches everything with score 0. */
 export function fuzzyMatch(query: string, text: string): FuzzyMatch | null {
-  const lowerQuery = query.toLowerCase();
+  const lowerQuery = lowerOf(query);
   const q = lowerQuery.replace(/\s+/g, "");
   if (q.length === 0) return { score: 0, ranges: [] };
   const words = lowerQuery.split(/\s+/).filter((w) => w.length > 0);
-  const lower = text.toLowerCase();
+  // the same length as text: the tiers find the query in lower and test word starts and ranges in text at the same index
+  const lower = lowerOf(text);
   let best: FuzzyMatch | null = null;
   const tiers = [
     exactTier(lowerQuery, text),

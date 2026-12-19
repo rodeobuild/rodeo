@@ -1,8 +1,8 @@
 //! fuzzy.ts's fuzzyMatch, step for step, run over a whole list of texts at once (op 1, fuzzyMatchEach): the same six tiers
 //! and their bands, the same scores to the bit, and the same ranges. Indexes are UTF-16 units, as JavaScript counts a string:
 //! the text's own units for the ranges and the position tests, the lower-cased text's units for the searches, exactly as
-//! the TypeScript mixes them. A text where the TypeScript would throw (isWordStart reading past the end of the text) is
-//! handed to the TypeScript, which throws the same error.
+//! the TypeScript mixes them. Both lower-case with lowerOf, which keeps the text's length (a dotted capital I becomes "i"),
+//! so the two kinds of index line up; a word start past the end of the text is still handed over, but cannot happen.
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
@@ -38,6 +38,29 @@ fn hand(why: &str) -> String {
 
 fn units(s: &str) -> Vec<u16> {
     s.encode_utf16().collect()
+}
+
+/// lowerOf(s): s lower-cased, kept the same length in UTF-16 units, so an index into it is an index into s. İ (U+0130)
+/// lower-cases to "i" and a combining dot (U+0307), the one character whose lower case is longer; it keeps only the "i".
+fn lower_of(s: &str) -> String {
+    let lower = s.to_lowercase();
+    let s16 = units(s);
+    let l16 = units(&lower);
+    if l16.len() == s16.len() {
+        return lower;
+    }
+    let mut out: Vec<u16> = Vec::with_capacity(s16.len());
+    let mut j = 0;
+    for &u in &s16 {
+        if u == 0x130 {
+            out.push(0x69);
+            j += 2;
+        } else {
+            out.push(l16[j]);
+            j += 1;
+        }
+    }
+    String::from_utf16(&out).unwrap_or(lower)
 }
 
 fn is_sep(u: u16) -> bool {
@@ -106,7 +129,7 @@ fn last_part_start(text: &[u16]) -> usize {
 
 // fold(s): case, spacing and a trailing ellipsis folded away, for the equality tiers
 fn fold(s: &str) -> String {
-    let lower = s.to_lowercase();
+    let lower = lower_of(s);
     let mut collapsed = String::with_capacity(lower.len());
     let mut in_space = false;
     for c in lower.chars() {
@@ -347,7 +370,7 @@ fn scattered_tier(q: &[u16], lower: &[u16], text: &[u16]) -> Res<Option<Match>> 
 
 /// fuzzyMatch(query, text): the best tier's match, or None.
 pub fn fuzzy_match(query: &str, text: &str) -> Res<Option<Match>> {
-    let lower_query = query.to_lowercase();
+    let lower_query = lower_of(query);
     let q_string: String = lower_query.chars().filter(|&c| !js::is_space(c)).collect();
     let q = units(&q_string);
     if q.is_empty() {
@@ -359,7 +382,8 @@ pub fn fuzzy_match(query: &str, text: &str) -> Res<Option<Match>> {
         .map(units)
         .collect();
     let text16 = units(text);
-    let lower = units(&text.to_lowercase());
+    // the same length as text16: the tiers search lower and test word starts and ranges in text16 at the same index
+    let lower = units(&lower_of(text));
     let tiers: [Option<Match>; 7] = [
         exact_tier(&lower_query, text, text16.len()),
         last_part_tier(&lower_query, &text16),

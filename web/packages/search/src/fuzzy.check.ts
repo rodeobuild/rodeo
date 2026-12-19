@@ -89,4 +89,21 @@ check((fuzzyScore("wall", "Wall Join") ?? 0) > (fuzzyScore("wall", "Round Wall")
 check((fuzzyScore("wall", "Round Wall") ?? 0) > (fuzzyScore("wall", "Unwalled") ?? 0), "a word run beats a run inside a word");
 check((fuzzyScore("wall", "Unwalled") ?? 0) > (fuzzyScore("wall", "Walk Along Layers") ?? 0), "a run inside a word beats a scattered match");
 
+// a dotted capital I lower-cases to two units ("i" and a combining dot); the search still lines up with the text, and
+// no text throws (it used to read past the end of the text)
+check(JSON.stringify(fuzzyMatch("ist", "İstanbul")?.ranges) === "[[0,3]]", "ist finds İstanbul, highlighting İst");
+check(JSON.stringify(fuzzyMatch("bul", "Layer İstanbul")?.ranges) === "[[11,14]]", "bul lines up after a dotted capital I");
+check(fuzzyMatch("İstanbul", "İstanbul")?.score === fuzzyMatch("wall", "Wall")?.score, "a dotted capital I query matches its own text exactly");
+for (const q of ["i", "is", "ist", "l", "ul", "x", "İ", "lay ist", "li"]) {
+  for (const t of ["İ", "İİİ", "İstanbul", "Layer İstanbul", "aİb", "İ İ İ", "Wall İ", "İ-İ_İ"]) {
+    let threw = false;
+    try {
+      fuzzyMatch(q, t);
+    } catch {
+      threw = true;
+    }
+    check(!threw, `${JSON.stringify(q)} in ${JSON.stringify(t)} does not throw`);
+  }
+}
+
 finish();
