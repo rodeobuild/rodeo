@@ -7,8 +7,8 @@
 // ISO 1478, 1479, 1481 to 1483, 7049 to 7051 and 7053 (metric). Heads are the tables' largest;
 // threads their rules.
 
-import type { BoltThread } from "./boltShapes.ts";
-import type { HeadKind, ScrewHead, WoodThread } from "./screwShapes.ts";
+import type { BoltThread } from "@rodeo.build/machine/boltShapes";
+import type { HeadKind, ScrewHead, WoodThread } from "@rodeo.build/machine/screwShapes";
 
 const INCH = 25.4;
 

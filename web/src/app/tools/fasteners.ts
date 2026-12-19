@@ -44,12 +44,12 @@ import {
   type ParallelForm,
   type PinEndView,
   type PinSideView,
-} from "../pinShapes.ts";
+} from "@rodeo.build/machine/pinShapes";
 import type { HoleDrawing } from "@rodeo.build/machine/machineShapes";
 import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
-import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "../wingShapes.ts";
-import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "../nutShapes.ts";
+import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "@rodeo.build/machine/wingShapes";
+import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "@rodeo.build/machine/nutShapes";
 import {
   DIN_HEAD_STANDARD,
   DIN_RIVET_SIZES,
@@ -68,8 +68,8 @@ import {
   type RivetView,
   type TubularForm,
   type TubularView,
-} from "../rivetShapes.ts";
-import { ASME_RINGS, DIN_RINGS, RETAINING_WASHERS, retainingRing, ringProblem, type Ring, type RingSize, type RingView } from "../ringShapes.ts";
+} from "@rodeo.build/machine/rivetShapes";
+import { ASME_RINGS, DIN_RINGS, RETAINING_WASHERS, retainingRing, ringProblem, type Ring, type RingSize, type RingView } from "@rodeo.build/machine/ringShapes";
 import {
   BOLT_THREADS,
   boltThreadLength,
@@ -116,11 +116,11 @@ import {
   tBoltSolid,
   thumbScrewSolid,
   uBoltSolid,
-} from "../boltShapes.ts";
+} from "@rodeo.build/machine/boltShapes";
 import { placed } from "@rodeo.build/stage/detailShapes";
-import { lockProblem, lockWasher, nut, nutBody, nutProblem, plainWasher, washerProblem, type FastenerStandard, type FastenerView, type NutSize, type NutType, type PlainWasher, type WasherType } from "../fastenerShapes.ts";
+import { lockProblem, lockWasher, nut, nutBody, nutProblem, plainWasher, washerProblem, type FastenerStandard, type FastenerView, type NutSize, type NutType, type PlainWasher, type WasherType } from "@rodeo.build/machine/fastenerShapes";
 import { LOCK_TYPES, NUT_TYPES, WASHER_TYPES } from "../fastenerTables.ts";
-import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "../screwShapes.ts";
+import { combination, combinationProblem, combinationSolid, itemHeight, screw, screwProblem, underHead, type Combination, type Screw, type ScrewHead, type StackItem } from "@rodeo.build/machine/screwShapes";
 import { SCREW_TYPES, screwThread, standardScrewLength, type ScrewSize, type ScrewType } from "../screwTables.ts";
 import {
   SET_POINT_CHOICES,
