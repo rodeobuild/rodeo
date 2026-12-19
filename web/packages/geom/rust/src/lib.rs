@@ -35,6 +35,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => solid::call(own, input),
         6 => power::call(own, input),
         7 => analysis::call(own, input),
+        8 => extract::call(own, input),
         9 => match own {
             1 => chain::call(own, input),
             _ => surface::call(own, input),

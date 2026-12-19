@@ -3,7 +3,7 @@
 //! operations in the same order, so its values are the same to the bit. The extract tools (ops 801 to 849) come later.
 
 use crate::pack::{sub, unit, dot, V3};
-use rodeo_format::js;
+use rodeo_format::{js, Key, Value};
 use std::collections::HashMap;
 
 /// A curve: its points, and whether it closes.
@@ -115,4 +115,32 @@ pub fn joined(segments: &[(V3, V3)], size: f64) -> Vec<Curve> {
         }
     }
     out
+}
+
+/// The module's operations of this file (extractShapes.ts): 1 joined (straight pieces chained into curves). Input:
+/// the segments' corners, six numbers each, and the size. Output: each curve as { points, closed }.
+pub fn call(own: u32, input: Value) -> Result<Value, String> {
+    match own {
+        1 => {
+            let flat = match input.at(0) {
+                Value::F64s(f) => f.clone(),
+                _ => return Err("the segments must be a Float64Array".into()),
+            };
+            let size = input.at(1).as_f64().ok_or_else(|| "the size must be a number".to_string())?;
+            let segs: Vec<(V3, V3)> = flat.chunks_exact(6).map(|c| ([c[0], c[1], c[2]], [c[3], c[4], c[5]])).collect();
+            let curves = joined(&segs, size);
+            Ok(Value::Arr(
+                curves
+                    .into_iter()
+                    .map(|c| {
+                        Value::Obj(vec![
+                            (Key::from("points"), Value::Arr(c.points.into_iter().map(|p| Value::Nums(p.to_vec())).collect())),
+                            (Key::from("closed"), Value::Bool(c.closed)),
+                        ])
+                    })
+                    .collect(),
+            ))
+        }
+        _ => Err(format!("no operation {own} in extract")),
+    }
 }

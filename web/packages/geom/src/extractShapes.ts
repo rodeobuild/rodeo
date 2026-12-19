@@ -3,7 +3,9 @@
 // pieces joined back into one, and an iso-parametric curve is a slice across the surface, along or across
 // the way it runs. Kept apart from the tool so it runs without the page.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { crossingOfPlane, type Tri } from "./powerPackShapes.ts";
+import { wasm } from "./wasm.ts";
 import { solidEdges, solidFace, stitched, tangentFaces, type FacePick, type SolidEdge, type SolidFace } from "./solidOps.ts";
 
 export type Point = readonly [number, number, number];
@@ -263,8 +265,15 @@ function withoutSpare(curve: Curve): Curve {
   return { points: kept, closed };
 }
 
-/** Straight pieces joined end to end, through each point just two of them share: where more meet, a curve stops. */
+/** Straight pieces joined end to end, through each point just two of them share: where more meet, a curve stops. Routed to the module (op 801). */
 export function joined(segments: readonly (readonly [readonly number[], readonly number[]])[], size: number): Curve[] {
+  const out = wasm.call(801, [Float64Array.from(segments.flatMap(([a, b]) => [a[0], a[1], a[2], b[0], b[1], b[2]])), size]);
+  if (out === NO_WASM) return joinedTs(segments, size);
+  return out as Curve[];
+}
+
+/** joined in TypeScript alone: the fallback where the module is not in use, and what its check compares with. */
+export function joinedTs(segments: readonly (readonly [readonly number[], readonly number[]])[], size: number): Curve[] {
   const key = keyMaker(Math.max(size * 1e-6, 1e-4));
   const at = new Map<string, number[]>();
   segments.forEach((s, i) => {
