@@ -2,8 +2,18 @@
 // interior wall) and which run round the outside (exterior walls, in loops), and where each wall
 // goes for how it's aligned. Kept apart from the command so it runs without the page. Sizes are in mm.
 
+import { NO_WASM } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx";
-import { signedArea } from "@rodeo.build/geom/geom";
+import { wasm } from "./wasm.ts";
+
+/** Signed area of a closed outline (shoelace formula), positive when counter-clockwise: geom's signedAreaTs, copied. */
+function signedArea(pts: readonly Pt[]): number {
+  let sum = 0;
+  for (let i = 0, j = pts.length - 1; i < pts.length; j = i++) {
+    sum += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+  }
+  return sum / 2;
+}
 
 /** where an exterior wall's sides lie across its control line, left of it positive: right, then left */
 export type WallFaces = readonly [number, number];
@@ -44,6 +54,12 @@ function onLine(s: WallLine, q: Pt): number | null {
 
 /** The control line's way out from the edge, along the outside, for how the wall's aligned to it. */
 export function controlOffset(faces: WallFaces, align: ExteriorAlign): number {
+  const out = wasm.call(402, [faces[0], faces[1], align]);
+  return out !== NO_WASM ? (out as number) : controlOffsetTs(faces, align);
+}
+
+/** controlOffset's TypeScript body (the one that runs without building.wasm). */
+export function controlOffsetTs(faces: WallFaces, align: ExteriorAlign): number {
   if (align === "outer") return faces[0];
   if (align === "inner") return faces[1];
   return align === "centre" ? (faces[0] + faces[1]) / 2 : 0;
@@ -128,6 +144,23 @@ function combined(lines: WallLine[]): WallLine[] {
 
 /** The walls for these outlines, exterior ones placed for `align`, interior ones centred on their edges. */
 export function spaceWalls(outlines: readonly (readonly Pt[])[], exterior: WallFaces, interior: WallFaces, align: ExteriorAlign, combine: boolean): SpaceWalls {
+  const out = wasm.call(401, [flatRings(outlines), outlines.map((o) => o.length), [exterior[0], exterior[1]], [interior[0], interior[1]], align, combine]);
+  return out !== NO_WASM ? (out as SpaceWalls) : spaceWallsTs(outlines, exterior, interior, align, combine);
+}
+
+/** The outlines' points as one Float64Array of x, y pairs, ring after ring, for building.wasm. */
+export function flatRings(outlines: readonly (readonly Pt[])[]): Float64Array {
+  const out = new Float64Array(outlines.reduce((n, o) => n + o.length, 0) * 2);
+  let at = 0;
+  for (const o of outlines) for (const p of o) {
+    out[at++] = p.x;
+    out[at++] = p.y;
+  }
+  return out;
+}
+
+/** spaceWalls' TypeScript body (the one that runs without building.wasm). */
+export function spaceWallsTs(outlines: readonly (readonly Pt[])[], exterior: WallFaces, interior: WallFaces, align: ExteriorAlign, combine: boolean): SpaceWalls {
   const rings = outlines.map((o) => (signedArea(o) > 0 ? o : [...o].reverse()));
   const pieces = rings.flatMap((ring, owner) =>
     ring.flatMap((p, i) => {
@@ -162,7 +195,7 @@ export function spaceWalls(outlines: readonly (readonly Pt[])[], exterior: WallF
     }
     loops.push({ lines, closed });
   }
-  const offset = controlOffset(exterior, align);
+  const offset = controlOffsetTs(exterior, align);
   const placed = loops.map(({ lines, closed }) => {
     const out = lines.map((l) => shifted(l, offset));
     const n = out.length;
@@ -173,12 +206,18 @@ export function spaceWalls(outlines: readonly (readonly Pt[])[], exterior: WallF
     });
     return { walls, closed };
   });
-  const inner = (combine ? combined(shared) : shared).map((l) => shifted(l, controlOffset(interior, "centre")));
+  const inner = (combine ? combined(shared) : shared).map((l) => shifted(l, controlOffsetTs(interior, "centre")));
   return { exterior: placed, interior: inner.sort((p, q) => len(q) - len(p)) };
 }
 
 /** A wall's end carried on along its line to `other`'s control line, for a tee; null when they don't meet. */
 export function meetLine(wall: WallLine, end: "a" | "b", other: WallLine, reach: number): Pt | null {
+  const out = wasm.call(403, [[wall.a.x, wall.a.y, wall.b.x, wall.b.y], end, [other.a.x, other.a.y, other.b.x, other.b.y], reach]);
+  return out !== NO_WASM ? (out as Pt | null) : meetLineTs(wall, end, other, reach);
+}
+
+/** meetLine's TypeScript body (the one that runs without building.wasm). */
+export function meetLineTs(wall: WallLine, end: "a" | "b", other: WallLine, reach: number): Pt | null {
   const p = crossing(wall, other);
   if (!p) return null;
   const was = wall[end];

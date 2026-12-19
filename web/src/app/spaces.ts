@@ -10,7 +10,8 @@ import { attempt, setSelection } from "./commands.ts";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
 import { spaceOf } from "./planShapes.ts";
 import { nextNumber } from "./numbering.ts";
-import { meetLine, spaceWalls, type ExteriorAlign, type WallLine } from "./spaceWalls.ts";
+import { meetLine, spaceWalls, type ExteriorAlign, type WallLine } from "@rodeo.build/building/spaceWalls";
+import { startBuildingWasm } from "./buildingWasm.ts";
 import { store } from "./state.ts";
 import { closedOutline } from "./surfaces.ts";
 import { toast } from "./toast.ts";
@@ -519,6 +520,7 @@ export async function createWallsFromSpacesDialog(): Promise<void> {
   const exterior = kinds.find((k) => k.id === v.choice("exterior")) ?? kinds[0];
   const interior = kinds.find((k) => k.id === v.choice("interior")) ?? kinds[0];
   const align = ALIGNS.find((a) => a.value === v.choice("align"))?.value ?? "inner";
+  startBuildingWasm();
   const plan = spaceWalls(spaces.map((sp) => sp.ring), exterior.faces, interior.faces, align, v.flag("combine"));
   const dest = v.choice("dest");
   const reach = exterior.thickness + TEE_MARGIN;

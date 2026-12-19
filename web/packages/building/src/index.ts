@@ -3,3 +3,4 @@
 export { wasm } from "./wasm.ts";
 export * from "./roofFaceShapes.ts";
 export * from "./wallFramerShapes.ts";
+export * from "./spaceWalls.ts";
