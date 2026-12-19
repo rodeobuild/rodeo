@@ -68,7 +68,6 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         11 | 12 => app_maths::call(op, input),
         40 => mesh_pick::call(own, input),
         50 => bounds::call(own, input),
-        30 => frame_boxes::call(own, input),
         30 => match own {
             2 => mesh_place::call(own, input),
             _ => frame_boxes::call(own, input),
