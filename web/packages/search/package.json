@@ -26,6 +26,7 @@
   ],
   "dependencies": {
     "@rodeo.build/format": "0.2.1",
+    "@rodeo.build/geom": "0.1.0",
     "@rodeo.build/vwx": "0.2.1"
   },
   "homepage": "https://rodeo.build",
