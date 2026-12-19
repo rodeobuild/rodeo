@@ -19,7 +19,7 @@ import type { NewShape } from "@rodeo.build/vwx/types";
 import type { PropertySets, Property } from "@rodeo.build/vwx/building";
 import type { MeshFile } from "@rodeo.build/vwx/meshFile";
 import type { MeshTexture } from "@rodeo.build/format";
-import { applyFrame, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
+import { applyFrame, applyFrames, CHORDS, composeFrames, curveReader, IDENTITY, numberOf, parseIndexedSegments, refId, type Curve, type CurveReader, type Frame, type IndexedSegment } from "./ifcCurves.ts";
 import { LoopAreas, surfaceArea, type SpaceBoundaryRead } from "./ifcBoundaries.ts";
 import { describeTransform, isUnitTransform, pictureOf, pixelTexturePng, textureTransformOf, triangleUvs, urlNames, binaryBytes, type PictureRead } from "./ifcTextures.ts";
 import { unzip } from "@rodeo.build/codecs";
@@ -1662,7 +1662,7 @@ export function parseIfc(bytes: Uint8Array, reader: IfcReader, options: IfcReadO
         continue;
       }
       polyShape(
-        local.map((p) => applyFrame(frame, p)),
+        applyFrames(frame, local),
         groupOf(owner),
         "IfcAlignment",
       );

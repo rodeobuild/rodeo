@@ -71,6 +71,16 @@ export function applyFrame(f: Frame, p: number[]): number[] {
   return [0, 1, 2].map((i) => f.r[3 * i] * p[0] + f.r[3 * i + 1] * p[1] + f.r[3 * i + 2] * p[2] + f.t[i]);
 }
 
+/** applyFrame over a list of points, in one call to ifc.wasm (op 25); the points must be three numbers each, else TypeScript. */
+export function applyFrames(f: Frame, points: number[][]): number[][] {
+  if (!points.length) return [];
+  const flat = points.every((p) => p?.length === 3);
+  const out = wasm.inUse() && flat ? wasm.call(25, [f, points.flat()]) : NO_WASM;
+  if (out === NO_WASM) return points.map((p) => applyFrame(f, p));
+  const xs = out as ArrayLike<number>;
+  return points.map((_, i) => [xs[3 * i], xs[3 * i + 1], xs[3 * i + 2]]);
+}
+
 /** a after b: applying the result is applying b, then a. */
 export function composeFrames(a: Frame, b: Frame): Frame {
   const r: number[] = new Array(9).fill(0);
@@ -123,7 +133,23 @@ export function parseIndexedSegmentsTs(text: string): IndexedSegment[] | null {
  * give the straight run from `a` to `c`.
  */
 export function arcThrough(a: number[], b: number[], c: number[]): number[][] {
-  const sub = (p: number[], q: number[]): number[] => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
+  return arcThroughs([[a, b, c]])[0];
+}
+
+/**
+ * arcThrough for a list of arcs, each as its three points, in one call to ifc.wasm (op 27). An arc whose points are not
+ * three numbers each goes to arcThroughTs as it always did.
+ */
+export function arcThroughs(arcs: number[][][]): number[][][] {
+  if (!arcs.length) return [];
+  const flat = arcs.every((t) => t.length === 3 && t.every((p) => p?.length === 3));
+  const out = wasm.inUse() && flat ? wasm.call(27, arcs) : NO_WASM;
+  return out === NO_WASM ? arcs.map((t) => arcThroughTs(t[0], t[1], t[2])) : (out as number[][][]);
+}
+
+/** arcThrough in TypeScript (the reference the module is checked against). */
+export function arcThroughTs(a: number[], b: number[], c: number[]): number[][] {
+  const sub =(p: number[], q: number[]): number[] => [p[0] - q[0], p[1] - q[1], p[2] - q[2]];
   const cross = (p: number[], q: number[]): number[] => [p[1] * q[2] - p[2] * q[1], p[2] * q[0] - p[0] * q[2], p[0] * q[1] - p[1] * q[0]];
   const len = (p: number[]): number => Math.hypot(p[0], p[1], p[2]);
   const u = sub(b, a);
@@ -268,12 +294,13 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
    */
   function circlePoints(f: Frame, rx: number, start: number, sweep: number, ry: number = rx): number[][] {
     const steps = Math.max(8, Math.ceil((Math.abs(sweep) / (2 * Math.PI)) * 96));
-    const pts: number[][] = [];
+    const local: number[][] = [];
     for (let k = 0; k <= steps; k++) {
       const a = start + (sweep * k) / steps;
-      pts.push(applyFrame(f, [rx * Math.cos(a), ry * Math.sin(a), 0]));
+      local.push([rx * Math.cos(a), ry * Math.sin(a), 0]);
     }
-    return pts;
+    // the whole circle through the frame in one call (applyFrames), not a call a point
+    return applyFrames(f, local);
   }
 
   /**
@@ -472,10 +499,11 @@ export function curveReader(api: IfcAPI, model: number, m: Measures): CurveReade
           const first = run[0];
           out.push(...(last && first && last[0] === first[0] && last[1] === first[1] && last[2] === first[2] ? run.slice(1) : run));
         };
-        for (const g of segments) {
-          const p = g.index.map((i) => pts[i - 1]);
-          add(g.kind === "arc" ? arcThrough(p[0], p[1], p[2]) : p);
-        }
+        // every arc of the curve through one call (arcThroughs), then the runs joined in the segments' order
+        const runs = segments.map((g) => g.index.map((i) => pts[i - 1]));
+        const arcAt = arcThroughs(segments.flatMap((g, k) => (g.kind === "arc" ? [[runs[k][0], runs[k][1], runs[k][2]]] : [])));
+        let arc = 0;
+        segments.forEach((g, k) => add(g.kind === "arc" ? arcAt[arc++] : runs[k]));
         return [{ kind: "poly", points: out, closed: false }];
       }
       case "IFCCOMPOSITECURVE":

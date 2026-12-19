@@ -242,7 +242,10 @@ fn call_rest(op: u32, input: Value) -> Result<Value, String> {
         20 => Ok(Value::Bool(textures::is_unit_transform(&transform_of(&input)))),
         21 => Ok(Value::Str(textures::describe_transform(&transform_of(&input)))),
         22 => Ok(Value::Nums(batch_loop_areas(&input))),
+        23 => Ok(Value::Nums(batch_run_lengths(&input))),
         24 => Ok(Value::Arr(batch_exact_areas(&input))),
+        25 => Ok(Value::Nums(batch_apply_frames(&input))),
+        27 => Ok(Value::Arr(batch_arc_throughs(&input))),
         30 => text_result(text::ifc_json_to_spf(input.at(0).as_str().unwrap_or(""), input.at(1))),
         31 => text_result(text::ifc_xml_to_spf(input.at(0).as_str().unwrap_or(""), input.at(1))),
         32 => Ok(Value::Str(js_text::step_string(input.as_str().unwrap_or("")))),
@@ -388,6 +391,45 @@ fn batch_exact_areas(input: &Value) -> Vec<Value> {
                 Some(a) => Value::Num(a),
                 None => Value::Null,
             }
+        })
+        .collect()
+}
+
+/// Op 23, a batch of boundaries::run_length: input [the runs, each a list of points, and the closed flag of each run (a
+/// missing flag is open). Each run's length is run_length of its own points, in the order of the runs.
+fn batch_run_lengths(input: &Value) -> Vec<f64> {
+    let closed = input.at(1).as_arr().unwrap_or(&[]);
+    input
+        .at(0)
+        .as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .enumerate()
+        .map(|(i, run)| boundaries::run_length(&points(run), closed.get(i).and_then(|c| c.as_bool()).unwrap_or(false)))
+        .collect()
+}
+
+/// Op 25, a batch of curves::apply_frame: input [the frame {r, t}, and the points flat as x, y, z numbers a point]. Each
+/// point is taken through the frame, in the order of the points, and the results come back flat the same way.
+fn batch_apply_frames(input: &Value) -> Vec<f64> {
+    let f = curves::frame_of(input.at(0));
+    nums(input.at(1)).chunks_exact(3).flat_map(|p| curves::apply_frame(&f, p)).collect()
+}
+
+/// Op 27, a batch of curves::arc_through: input [each arc as three points through which it runs, from its start to its
+/// end]. Each arc's points come back as a list, in the order of the arcs.
+fn batch_arc_throughs(input: &Value) -> Vec<Value> {
+    input
+        .as_arr()
+        .unwrap_or(&[])
+        .iter()
+        .map(|t| {
+            Value::Arr(
+                curves::arc_through(&nums(t.at(0)), &nums(t.at(1)), &nums(t.at(2)))
+                    .into_iter()
+                    .map(Value::Nums)
+                    .collect(),
+            )
         })
         .collect()
 }

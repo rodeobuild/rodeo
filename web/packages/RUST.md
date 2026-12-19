@@ -931,9 +931,25 @@ ellipse_z_extrusion_minus_1 0.148 against 0.088; lwpolyline_smooth 0.126 against
   3,000 surfaces of 100-piece loops against 13.0 ms TypeScript (Node, warm); batched per file (a collecting pass, one exact batch,
   one loop batch, then the reading pass) it is 30.8 ms, still 2.4 times the TypeScript. The flattening and the Value conversion
   are the rest. Same answers (equal to the bit, ifcLoopAreas.check.ts: 3,280 surfaces in 1,200 made-up files). The single-loop
-  wrappers (ops 2 and 5) stay for callers with one loop. Weak point left: a runLength batch (op 23) is not built, so the
-  extrusion profile lengths still cross once per surface.
+  wrappers (ops 2 and 5) stay for callers with one loop. The runLength batch (op 23) for the extrusion profile lengths came
+  after this; see the ifc curve batches below.
 - ifc refId, numberOf, applyFrame (2026-12-19, ifc op 7, 8, 9): per attribute or per point, so a crossing per call would cost more than the work. Left in TypeScript at every call site in read.ts and ifcCurves.ts; the fix is one gathered call per file (a whole curve list or all of an entity kind's frames), not yet built.
 - ifc predefinedSlotOf, shapeTypeOf, composeFrames, arcThrough (2026-12-19, ifc ops 10, 12, 13, 14): small work per call (a table
   lookup, a frame product, one arc), so they stay TypeScript at every call site in write.ts and ifcCurves.ts; the module ops exist and
   are checked (ifcWasm.check.ts). Fix: gather the file's uses into one call, not yet built.
+- ifc curve batches (2026-12-19, ifc ops 23, 25, 27; ifcBoundaries.ts runLengths and LoopAreas.runLengthOf, ifcCurves.ts applyFrames and
+  arcThroughs, read.ts's alignment polyShape): op 23 runLengths (one call per file: the extrusion profile lengths are recorded in the
+  collecting pass and measured in LoopAreas.measure); op 25 applyFrames (one call per curve: a circle's or an ellipse's points through
+  its frame, flat x, y, z numbers in and out); op 27 arcThroughs (one call per indexed poly curve: all its arcs). Same answers, to the
+  bit: ifcCurveBatchWasm.check.ts (1,200 seeded sets per op, and 300 made-up STEP models read by curveReader with the module off and on,
+  every curve, piece and frame equal), ifcCurveBatchReader.check.ts (200 made-up files read whole by parseIfc, module off and on, equal),
+  ifcLoopAreas.check.ts (extrusions added: 3,334 surfaces, equal). Timing, 5,000 curve-bounded objects (a third ellipse planes, a third
+  indexed poly curves with arcs, a third extrusions of an indexed profile), the curve stage (surfaceArea over every surface with
+  LoopAreas: collect, measure, read), best of 3 in Node: base TypeScript 187.4 ms, module 206.2 ms; now TypeScript 173.7 to 178.4 ms,
+  module 213.9 to 234.7 ms. The module is slower here: each call crosses the wire (a circle is a call of about 100 points, an indexed
+  curve a call of its arcs), so this stage stays on the module only for parity, not for speed. Weak points: the reader is lazy, so the
+  curve batches are per curve, not one call per file (the brief's two-pass curveReader is not built; a file gather needs the frames of
+  every placement and the points of every curve asked for in one walk); the frame chain (composeFrames, each placement composed on its
+  parent's result) stays TypeScript because each product waits on the one before; refId and numberOf (per attribute) and the predefined
+  lookups (ops 13 and 14, per entity) stay TypeScript as before. TypeScript's arcThrough with NaN points sets a property at index -1 on
+  the array it returns (no points, no value): the module returns the same empty list, and the check compares the points only.

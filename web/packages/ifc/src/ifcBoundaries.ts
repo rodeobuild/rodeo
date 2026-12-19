@@ -80,6 +80,12 @@ export function runLength(points: readonly number[][], closed: boolean): number 
   return out === NO_WASM ? runLengthTs(points, closed) : (out as number);
 }
 
+/** The lengths of several runs in one call to ifc.wasm (op 23): each run's runLength, in order, with its own closed flag. */
+export function runLengths(runs: readonly (readonly number[][])[], closed: readonly boolean[]): number[] {
+  const out = wasm.inUse() ? wasm.call(23, [runs, closed]) : NO_WASM;
+  return out === NO_WASM ? runs.map((r, i) => runLengthTs(r, closed[i])) : (out as number[]);
+}
+
 /** runLength in TypeScript (the reference the module is checked against). */
 export function runLengthTs(points: readonly number[][], closed: boolean): number {
   let n = 0;
@@ -120,8 +126,27 @@ export class LoopAreas {
   private surfaceLoops = new Map<number, number[]>();
   private polyLoops: number[][][] = [];
   private polyAreas: number[] = [];
+  private runOf = new Map<number, number>();
+  private runPoints: number[][][] = [];
+  private runLengthsOf: number[] = [];
   private surface = -1;
   private at = 0;
+
+  /**
+   * An extrusion profile's run length, for a profile curve: recorded once per curve while collecting (answers 0), then its
+   * measured length (runLengths, op 23), or undefined when it was not recorded (the caller then measures it itself).
+   */
+  runLengthOf(curve: number, points: number[][]): number | undefined {
+    if (this.collecting) {
+      if (!this.runOf.has(curve)) {
+        this.runOf.set(curve, this.runPoints.length);
+        this.runPoints.push(points);
+      }
+      return 0;
+    }
+    const i = this.runOf.get(curve);
+    return i === undefined ? undefined : this.runLengthsOf[i];
+  }
 
   /** Starts a surface's loops: a surface recorded once is not recorded again (its loops are the same). */
   begin(surface: number): void {
@@ -190,6 +215,8 @@ export class LoopAreas {
     const areas = loopAreas(batch);
     this.curveAreas = ids.map((_, i) => (areaOf[i] !== null ? areaOf[i] : fallbackAt[i] >= 0 ? areas[fallbackAt[i]] : null));
     this.polyAreas = areas.slice(polyBase);
+    // every recorded extrusion profile's run length, in one call (op 23); all open, as the profiles' runs are
+    this.runLengthsOf = runLengths(this.runPoints, this.runPoints.map(() => false));
   }
 }
 
@@ -260,7 +287,8 @@ export function surfaceArea(
     if (length !== null) return { mm2: length * depth * mmPerLength };
     const run = pointsOf(curves.curves(curve));
     if (!run) return { unmeasured: `${cls} of a profile curve Rodeo doesn't read as a polyline` };
-    return { mm2: runLength(run.points, false) * depth * mmPerLength };
+    const measured = loops?.runLengthOf(curve, run.points) ?? runLength(run.points, false);
+    return { mm2: measured * depth * mmPerLength };
   }
   if (cls === "IFCFACEBASEDSURFACEMODEL") return faceBasedArea(s, cls, line, className, mmPerLength, loops);
   return { unmeasured: cls.replace(/^IFC/, "") };

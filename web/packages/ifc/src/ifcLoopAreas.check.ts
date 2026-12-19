@@ -78,7 +78,16 @@ function makeFile(seed: number): { surfaces: number[]; line: (id: number) => Lin
   for (let s = 0; s < 1 + Math.floor(rnd() * 6); s++) {
     const sid = next++;
     surfaces.push(sid);
-    if (rnd() < 0.5) {
+    const kindOf = rnd();
+    if (kindOf >= 0.4 && kindOf < 0.7) {
+      // a surface of linear extrusion: an open profile's curve, its length times a depth (op 23 batches the lengths)
+      classes.set(sid, "IFCSURFACEOFLINEAREXTRUSION");
+      const profile = next++;
+      const profileCurve = curve();
+      lines.set(profile, { Curve: ref(profileCurve) });
+      classes.set(profile, "IFCARBITRARYOPENPROFILEDEF");
+      lines.set(sid, { SweptCurve: ref(profile), Depth: rnd() < 0.1 ? 0 : rnd() * 3000 - 500 });
+    } else if (kindOf < 0.4) {
       // a curve-bounded plane: an outer boundary and inner ones, some shared with earlier planes
       classes.set(sid, "IFCCURVEBOUNDEDPLANE");
       const outer = shared.length && rnd() < 0.3 ? pick(rnd, shared) : curve();

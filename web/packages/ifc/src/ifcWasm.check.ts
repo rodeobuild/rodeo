@@ -12,7 +12,7 @@ import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { ifcJsonToSpfWithNotesTs, ifcXmlToSpfWithNotesTs, schemaTables, schemaTablesBlob } from "./ifcText.ts";
 import { exactAreaTs, exactAreas, exactLengthTs, vectorAreaTs } from "./ifcArcArea.ts";
 import { loopAreaTs, loopAreas, runLengthTs } from "./ifcBoundaries.ts";
-import { applyFrame, arcThrough, composeFrames, numberOf, parseIndexedSegmentsTs, refId } from "./ifcCurves.ts";
+import { applyFrame, arcThroughTs, composeFrames, numberOf, parseIndexedSegmentsTs, refId } from "./ifcCurves.ts";
 import { PREDEFINED_TYPES, predefinedSlotOf, shapeTypeOf, type IfcSchemaVersion } from "./ifcPredefined.ts";
 import {
   binaryBytesTs,
@@ -241,7 +241,7 @@ for (let i = 0; i < N; i++) {
   same(parseIndexedSegmentsTs(text) ?? null, `parseIndexedSegments #${i}`, () => wasm.strict(11, text));
   const [ca, cb, cc] = [pt3(), pt3(), pt3()];
   if (rnd() < 0.2) cb.splice(0, 3, ...ca); // a degenerate arc
-  same(arcThrough(ca, cb, cc), `arcThrough #${i}`, () => wasm.strict(12, [ca, cb, cc]));
+  same(arcThroughTs(ca, cb, cc), `arcThrough #${i}`, () => wasm.strict(12, [ca, cb, cc]));
   // ifcPredefined.ts's lookups: real names, odd spellings, prototype names
   const names = [...Object.keys(PREDEFINED_TYPES), "constructor", "__proto__", "toString", "ifcwall", "IFCNOPE"];
   const entity = pick(names);
