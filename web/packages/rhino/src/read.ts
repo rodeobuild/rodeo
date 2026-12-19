@@ -40,7 +40,7 @@ import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, t
 import { hatchRings } from "./rhinoHatchFill.ts";
 import { readLinetypes, type RhinoLinetype } from "./rhinoLinetype.ts";
 import { readProperties, type RhinoNotes, type RhinoPreview } from "./rhinoProperties.ts";
-import { documentStringsOf, drawOrder, fontNameOf, userStringsOf, viewLayerColours, type UserString, type ViewLayerColour } from "./rhinoAttributes.ts";
+import { documentStringsOf, drawOrder, fontNameOfTs as fontNameOf, userStringsOf, viewLayerColours, type UserString, type ViewLayerColour } from "./rhinoAttributes.ts";
 import type { PropertySets } from "@rodeo.build/vwx/building";
 import { wasm } from "./wasm.ts";
 import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
