@@ -142,11 +142,21 @@ export function setAlongPath(choice: Choice): void {
 
   const shapes: NewShape[] = [];
   try {
+    // the spot of every character that is drawn, all at once (the walk is pure)
+    const drawn = chars.map((_, i) => i).filter((i) => chars[i]!.trim());
+    const spotList = walk.atMany(
+      drawn.map((i) => {
+        const advance = (i + 1 < chars.length ? starts[i + 1] : width) - starts[i];
+        const mid = advance / 2;
+        return (starts[i] + mid) * sx;
+      }),
+    );
+    const spotOf = new Map(drawn.map((i, k) => [i, spotList[k]!]));
     chars.forEach((c, i) => {
       if (!c.trim()) return;
       const advance = (i + 1 < chars.length ? starts[i + 1] : width) - starts[i];
       const mid = advance / 2;
-      const spot = walk.at((starts[i] + mid) * sx);
+      const spot = spotOf.get(i)!;
       const a = degToRad(spot.angle);
       const cos = Math.cos(a);
       const sin = Math.sin(a);

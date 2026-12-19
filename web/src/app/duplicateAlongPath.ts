@@ -130,8 +130,8 @@ export async function duplicateAlongPathDialog(scene: Scene): Promise<void> {
   const r = attempt("Duplicate along path", (s) =>
     s.batch(() => {
       const made: string[] = [];
-      for (const d of spots) {
-        const spot = walk.at(d);
+      // every spot at once: the walk is pure, so the copies go where one at a time would put them
+      for (const spot of walk.atMany(spots)) {
         const copies = s.duplicateObjects(ids, 0, 0);
         s.transformObjects(copies, placing(centre, spot, result.tangent));
         made.push(...copies);
