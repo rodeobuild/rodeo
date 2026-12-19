@@ -131,6 +131,133 @@ fn coverage_grid(input: &Value) -> Result<Value, String> {
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         1 => coverage_grid(input),
+        2 => coverage_stats(input),
+        3 => sample_seats(input),
+        4 => walls_of(input),
         _ => Err(format!("no operation {own} in sightlineCoverage")),
     }
+}
+
+/// The most steps an arc's walls may take: more would never finish (the TypeScript refuses it too).
+const MAX_ARC_STEPS: f64 = 100000.0;
+
+/// coverageStats(cov): the average and worst seat score, and the shares of the stage every seat sees and under half
+/// of them see. Input: the seat count, the cell count, each seat score, then each cell's percent. Output: average,
+/// worst, everyone, underHalf (the TypeScript's CoverageStats, in its order).
+fn coverage_stats(input: &Value) -> Result<Value, String> {
+    let f = input
+        .at(0)
+        .nums()
+        .ok_or_else(|| "the coverage's numbers are numbers".to_string())?;
+    let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
+    let n = g(0) as usize;
+    let cells = g(1) as usize;
+    let seat: &[f64] = f.get(2..2 + n).unwrap_or(&[]);
+    let percent: &[f64] = f.get(2 + n..2 + n + cells).unwrap_or(&[]);
+    let mut sum = 0.0;
+    let mut worst = f64::INFINITY;
+    for &v in seat {
+        sum += v;
+        worst = js::min(worst, v);
+    }
+    let mut all = 0.0;
+    let mut under = 0.0;
+    for &v in percent {
+        if v >= 100.0 - EPS {
+            all += 1.0;
+        }
+        if v < 50.0 {
+            under += 1.0;
+        }
+    }
+    let nf = n as f64;
+    let cf = cells as f64;
+    Ok(Value::F64s(vec![
+        if n > 0 { sum / nf } else { 0.0 },
+        if n > 0 { worst } else { 0.0 },
+        if cells > 0 { (100.0 * all) / cf } else { 0.0 },
+        if cells > 0 { (100.0 * under) / cf } else { 0.0 },
+    ]))
+}
+
+/// sampleSeats(seats, max) for more seats than max: the index of each sampled seat, floor(i * (seats / max)) for i below
+/// max (as Array.from's length, whole and not negative). Input: the seat count, max, then nothing else. Output: the indexes.
+fn sample_seats(input: &Value) -> Result<Value, String> {
+    let f = input
+        .at(0)
+        .nums()
+        .ok_or_else(|| "the seats' numbers are numbers".to_string())?;
+    let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
+    let len = g(0);
+    let max = g(1);
+    let step = len / max;
+    // Array.from({ length: max }): none for NaN or less, else the whole part
+    let n = if max.is_nan() || max < 0.0 { 0.0 } else { max.floor() };
+    let mut out: Vec<f64> = Vec::new();
+    let mut i = 0.0;
+    while i < n {
+        out.push((i * step).floor());
+        i += 1.0;
+    }
+    Ok(Value::F64s(out))
+}
+
+/// wallsOf(shape, frame): the walls of a chain of points, or of an arc sampled as short chords. Input: the mode (0 chain,
+/// 1 arc), the frame's x, y and upDeg, then for a chain: closed (1 or 0), the point count and each point's x, y; for an
+/// arc: the centre's x, y, rx, ry, the start angle and the sweep, in degrees. Output: the wall count, then each wall's
+/// a across, a up, b across, b up (stage terms).
+fn walls_of(input: &Value) -> Result<Value, String> {
+    let f = input
+        .at(0)
+        .nums()
+        .ok_or_else(|| "the shape's numbers are numbers".to_string())?;
+    let g = |i: usize| f.get(i).copied().unwrap_or(f64::NAN);
+    let mode = g(0) as u32;
+    let (fx, fy, up_deg) = (g(1), g(2), g(3));
+    let to_stage = |x: f64, y: f64| -> (f64, f64) {
+        let t = (up_deg * std::f64::consts::PI) / 180.0;
+        let ux = js::cos(t);
+        let uy = js::sin(t);
+        let dx = x - fx;
+        let dy = y - fy;
+        (dx * uy - dy * ux, dx * ux + dy * uy)
+    };
+    // the points of the chain (an arc's sampled first), and whether it is closed
+    let (pts, closed): (Vec<(f64, f64)>, bool) = if mode == 0 {
+        let closed = g(4) != 0.0;
+        let n = g(5) as usize;
+        ((0..n).map(|k| (g(6 + 2 * k), g(7 + 2 * k))).collect(), closed)
+    } else {
+        let (cx, cy, rx, ry) = (g(4), g(5), g(6), g(7));
+        let start = g(8);
+        let sweep = g(9);
+        let full = sweep.abs() >= 360.0;
+        let steps = js::max(8.0, (sweep.abs() / 6.0).ceil());
+        if steps > MAX_ARC_STEPS {
+            return Err(format!("an arc takes at most {MAX_ARC_STEPS} steps"));
+        }
+        let limit = if full { steps } else { steps + 1.0 };
+        let mut pts: Vec<(f64, f64)> = Vec::new();
+        let mut k = 0.0;
+        while k < limit {
+            let t = (start + (sweep * k) / steps) * (std::f64::consts::PI / 180.0);
+            pts.push((cx + rx * js::cos(t), cy + ry * js::sin(t)));
+            k += 1.0;
+        }
+        (pts, full)
+    };
+    let s: Vec<(f64, f64)> = pts.iter().map(|&(x, y)| to_stage(x, y)).collect();
+    let mut walls: Vec<[f64; 4]> = Vec::new();
+    for i in 0..s.len().saturating_sub(1) {
+        walls.push([s[i].0, s[i].1, s[i + 1].0, s[i + 1].1]);
+    }
+    if closed && s.len() > 2 {
+        let (a, b) = (s[s.len() - 1], s[0]);
+        walls.push([a.0, a.1, b.0, b.1]);
+    }
+    let mut result = vec![walls.len() as f64];
+    for w in &walls {
+        result.extend_from_slice(w);
+    }
+    Ok(Value::F64s(result))
 }
