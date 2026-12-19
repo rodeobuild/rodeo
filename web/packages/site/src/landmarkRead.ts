@@ -65,8 +65,18 @@ export function frameOf(doc: VwxDocument, id: string): { toWorld(q: Pt): Pt; toL
 
 /** A path plug-in's corners on the drawing, without a repeated last one; null when it has no path. */
 /** pathOf's ring, as one array per drawn shape: the same array each time for the same shape (absAreas holds it by identity). */
-const outlines = new WeakMap<readonly Pt[], readonly Pt[]>();
-export function outlineOf(doc: VwxDocument, id: string): readonly Pt[] | null {
+/**
+ * An outline as a schedule reads it: its ring (the closing point dropped) and the ring's flat x, y pairs, both made once.
+ * A shape's points are fixed for its life (the model decodes a shape once per record buffer, and buffers are not written
+ * in place), so the outline is kept by the shape's points array: an edit decodes new points and makes a new outline.
+ */
+export interface Outline {
+  readonly ring: readonly Pt[];
+  readonly flat: Float64Array;
+}
+
+const outlines = new WeakMap<readonly Pt[], Outline>();
+export function outlineOf(doc: VwxDocument, id: string): Outline | null {
   const pathId = doc.pluginPath(id);
   const shape = pathId ? doc.object(pathId)?.shape : undefined;
   if (!shape || (shape.kind !== "polyline" && shape.kind !== "polygon")) return null;
@@ -75,8 +85,14 @@ export function outlineOf(doc: VwxDocument, id: string): readonly Pt[] | null {
   if (hit) return hit;
   const [first, last] = [points[0], points[points.length - 1]];
   const ring: readonly Pt[] = points.length > 1 && Math.hypot(first.x - last.x, first.y - last.y) < 1e-6 ? points.slice(0, -1) : points;
-  outlines.set(points, ring);
-  return ring;
+  const flat = new Float64Array(ring.length * 2);
+  for (let i = 0; i < ring.length; i++) {
+    flat[2 * i] = ring[i].x;
+    flat[2 * i + 1] = ring[i].y;
+  }
+  const outline = { ring, flat };
+  outlines.set(points, outline);
+  return outline;
 }
 
 export function pathOf(doc: VwxDocument, id: string): Pt[] | null {

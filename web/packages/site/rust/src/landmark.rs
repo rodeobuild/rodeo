@@ -2,7 +2,8 @@
 //! through the engine's own Math functions, so the same values to the bit): op 601 canopyFaces (an ellipsoid's faces), 602
 //! trunkFaces (a round post's faces), 603 prismFaces (a slab's top, bottom and sides), 604 bedFace (a flat face over a
 //! ring), 605 signedArea (the area inside a ring), 606 perimeter (the length round a ring), 607 absAreas (the absolute
-//! signed area of each of many rings, in one call).
+//! signed area of each of many rings, in one call), 608 absAreas read from a room the TypeScript wrote (no copy in the
+//! message: its flat rings are in the module's memory already).
 //!
 //! Faces come back as one flat list of coordinates and one list of how many numbers each face has: `[flat, lengths]`
 //! (Float64Array, Uint32Array), not one list per face. The TypeScript rebuilds the number[][] in one loop. Points cross as
@@ -214,6 +215,25 @@ fn abs_areas(input: &Value) -> Result<Vec<f64>, String> {
     ring_areas(f, &counts)
 }
 
+/// absAreas' flat rings in a room the TypeScript wrote into the module (wasm.room): input [at, points, counts], where the
+/// points are `points` f64s from byte `at`, which must be a multiple of 8 (x, y pairs, the rings one after another). The
+/// room is read in place, not copied, and not taken over: the TypeScript gives it back after the call.
+fn abs_areas_room(input: &Value) -> Result<Vec<f64>, String> {
+    let at = input.at(0).as_f64().ok_or_else(|| to_typescript("the room is a number"))? as usize;
+    let n = input.at(1).as_f64().ok_or_else(|| to_typescript("the point count is a number"))? as usize;
+    let counts = input.at(2).nums().ok_or_else(|| to_typescript("the counts are a list of numbers"))?;
+    if n == 0 {
+        return ring_areas(&[], &counts);
+    }
+    if at % 8 != 0 {
+        return Err(to_typescript("the room is not aligned to 8 bytes"));
+    }
+    // SAFETY: the TypeScript wrote n f64s at `at` (inside a room from rodeo_alloc, live until it frees it after this call,
+    // 8-byte aligned here) and does not write during the call; they are only read
+    let f = unsafe { std::slice::from_raw_parts(at as *const f64, n) };
+    ring_areas(f, &counts)
+}
+
 fn ring_of(v: &Value) -> Result<Vec<[f64; 2]>, String> {
     points2(v)
 }
@@ -240,6 +260,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         5 => Ok(Value::Num(signed_area(&ring_of(input.at(0))?))),
         6 => Ok(Value::Num(perimeter(&ring_of(input.at(0))?))),
         7 => Ok(Value::F64s(abs_areas(input)?)),
+        8 => Ok(Value::F64s(abs_areas_room(input)?)),
         _ => Err(format!("no landmark operation {own}")),
     }
 }

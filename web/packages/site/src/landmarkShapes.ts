@@ -165,6 +165,47 @@ export function absAreas(rings: readonly (readonly Pt[])[]): number[] {
   return out === NO_WASM ? absAreasTs(rings) : Array.from(out as Float64Array);
 }
 
+/**
+ * The absolute signed area of each ring, from each ring's flat x, y pairs (outlineOf makes them once, with the ring): one
+ * call (op 607 in site.wasm), with no flattening of objects. Same values as absAreas, to the bit.
+ */
+export function absAreasFlat(flats: readonly Float64Array[]): number[] {
+  const counts = new Float64Array(flats.length);
+  let total = 0;
+  for (let i = 0; i < flats.length; i++) {
+    counts[i] = flats[i].length / 2;
+    total += flats[i].length;
+  }
+  // the flat rings are copied once, into a room of the module's memory (wasm.room) at an 8-byte boundary, which op 608
+  // reads in place
+  const room = total > 0 ? wasm.room(total * 8 + 8) : null;
+  if (room) {
+    const base = (8 - (room.at % 8)) % 8;
+    let at = base;
+    for (const f of flats) {
+      room.view.set(new Uint8Array(f.buffer, f.byteOffset, f.byteLength), at);
+      at += f.byteLength;
+    }
+    const out = wasm.call(608, [room.at + base, total, counts]);
+    room.free();
+    if (out !== NO_WASM) return Array.from(out as Float64Array);
+  }
+  return absAreasFlatTs(flats);
+}
+
+/** absAreasFlat, in TypeScript: signedAreaTs's order of operations on the flat pairs. */
+export function absAreasFlatTs(flats: readonly Float64Array[]): number[] {
+  return flats.map((f) => {
+    const n = f.length / 2;
+    let a = 0;
+    for (let i = 0; i < n; i++) {
+      const j = (i + 1) % n;
+      a += f[2 * i] * f[2 * j + 1] - f[2 * j] * f[2 * i + 1];
+    }
+    return Math.abs(a / 2);
+  });
+}
+
 /** absAreas, in TypeScript. */
 export function absAreasTs(rings: readonly (readonly Pt[])[]): number[] {
   return rings.map((r) => Math.abs(signedAreaTs(r)));

@@ -2,7 +2,7 @@
 // hands this slot it, and in TypeScript until then or if it ever traps; the values are the same to the bit.
 
 import { wasmSlot, type WasmSlot } from "@rodeo.build/format";
-import { absAreas, bedFace, canopyFaces, perimeter, prismFaces, signedArea, trunkFaces } from "./landmarkShapes.ts";
+import { absAreas, absAreasFlat, bedFace, canopyFaces, perimeter, prismFaces, signedArea, trunkFaces } from "./landmarkShapes.ts";
 
 /**
  * Where site.wasm runs. Hand it the module once, compiled or as its bytes: under Node
@@ -33,6 +33,7 @@ wasm.warmWith(
       { x: 10, y: 10 },
     ];
     absAreas([ring]);
+    absAreasFlat([Float64Array.of(0, 0, 10, 0, 10, 10)]);
     // a made-up outline set the size of a schedule's (10 outlines of 40 corners): its encoding and decoding are not the
     // same path as a triangle's, and their first run costs the most
     const outlines = Array.from({ length: 10 }, (_, k) => Array.from({ length: 40 }, (_, i) => ({ x: Math.cos(i) * (k + 5), y: Math.sin(i) * (k + 5) })));

@@ -12,6 +12,8 @@ import { wasm } from "./wasm.ts";
 import { flatPts2 } from "./siteModelShapes.ts";
 import {
   absAreas,
+  absAreasFlat,
+  absAreasFlatTs,
   absAreasTs,
   bedFace,
   bedFaceTs,
@@ -210,6 +212,12 @@ for (const [i, s] of shapes.entries()) {
 const batch = [shapes[3], [], shapes[40], shapes[41], shapes[shapes.length - 1], shapes[0]];
 agree("absAreas batch", 607, [flatPts2(batch.flat()), batch.map((r) => r.length)], () => absAreas(batch), () => absAreasTs(batch));
 agree("absAreas none", 607, [new Float64Array(0), []], () => absAreas([]), () => absAreasTs([]));
+// absAreasFlat (the room, op 608): the batch as flat pairs agrees with absAreas and with its TypeScript; no rings; a non-finite point is handed back
+const flatBatch = batch.map((r) => flatPts2(r));
+check(same(absAreasFlat(flatBatch), absAreasFlatTs(flatBatch)), "absAreasFlat batch agrees with TypeScript");
+check(same(absAreasFlat(flatBatch), absAreas(batch)), "absAreasFlat batch agrees with absAreas");
+check(same(absAreasFlat([]), []), "absAreasFlat no rings");
+check(same(absAreasFlat([Float64Array.of(0, 0, NaN, 1, 2, 2)]), absAreasFlatTs([Float64Array.of(0, 0, NaN, 1, 2, 2)])), "absAreasFlat with a non-finite point agrees with TypeScript");
 
 // A non-finite size is handed back to the TypeScript: checked against it only.
 {

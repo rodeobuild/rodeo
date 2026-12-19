@@ -663,14 +663,16 @@ when its fix lands.
 - site landmark (module 6), fixed 2026-12-19: faces now answer as one Float64Array of coordinates and a Uint32Array of
   face lengths, rebuilt in TypeScript in one loop (the old Array.from per face was 0.9 of prismFaces' 1.0 ms). Warm,
   module against TypeScript: prismFaces (2,000 corners) 0.132 against 0.238 ms (was 1.115 against 0.229); canopyFaces
-  0.032 against 0.046 (was 0.074 against 0.036). absAreas (300 rings of 40 corners): the module's op 607 takes the rings
-  flattened in TypeScript, which costs more than the TypeScript loop, so it loses on a miss (0.18 against 0.07 ms warm;
-  10 rings 0.012 against 0.002). The win is a TypeScript-side cache: a read of the same outline arrays (outlineOf keeps
-  them, an edit makes new ones) returns the last areas with no crossing (0.003 against 0.042 ms at 300 rings, 0.0000
-  against 0.0009 at 10). Holding the outline points in the module from the drawing would make misses win; not done.
-  A first call after warmWith: 1.1 ms against 1.0 to 2.1 ms TypeScript at 300 rings, 0.06 against 0.005 ms at 10.
-  The fix is to hold the outline points in the module (as the vwx drawing is held) and let one call answer the schedule's
-  areas from there. A 4-corner prismFaces call is 2.3 against 0.8 µs: the fixed cost of a call. geom nearestPiece 164 against 86 ms. agent roof with a
+  0.032 against 0.046 (was 0.074 against 0.036). absAreas, the schedule's path (2026-12-19): each outline's ring has its flat
+  x, y pairs made once, with the ring (landmarkRead outlineOf, kept by the shape's points), and absAreasFlat copies them
+  once into a room of the module's memory (wasm.room, 8-byte aligned) for op 608, which sums in place. Warm, module against
+  TypeScript (objects): 300 rings of 40 corners 0.060 against 0.042 ms (flattened objects per call through op 607: 0.094);
+  10 rings 0.0044 against 0.0013. The copy of 192 KB into the room is most of the module's time, so the warm call loses.
+  Structural: a call must put the points in module memory, and that copy costs more than TypeScript's sum; the win needs
+  the rings held in the module across calls (not done). First call after warm-up: 0.77 ms against 2.9 ms TypeScript at 300
+  rings (TypeScript cold), 0.13 against 0.04 ms at 10. The warm-up (warmWith and warmHere) covers ops 601 to 607 and
+  absAreasFlat.
+  A 4-corner prismFaces call is 2.3 against 0.8 µs: the fixed cost of a call. geom nearestPiece 164 against 86 ms. agent roof with a
   dormer 120 against 91 µs. search fuzzyMatchEach (2026-12-19): the query prepared once per call, the text's fold shared by
   the two equality tiers, the separators a match, the lower-case count without units; warm 10,000 names 13.7 to 15.4
   against 26 to 31 ms (0.49 to 0.53x; was 20.6 against 18 to 22.7), 10 names 0.52x, 1,000 0.69x. First call after

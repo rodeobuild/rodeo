@@ -3,13 +3,13 @@
 // row; landscape areas, hardscapes and massing models' footprints by name, their areas worked out
 // from each outline. Kept apart from the page so they run in a check (landmark.check.ts).
 
-import type { Pt, VwxDocument } from "@rodeo.build/vwx";
+import type { VwxDocument } from "@rodeo.build/vwx";
 import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 import { EXISTING_TREE, HARDSCAPE, LANDSCAPE_AREA, LAUBWERK, MASSING, PLANT, PLANT_RECORD, RODEO_PLANT, outlineOf, paramsOf, plantSpots, type Params } from "./landmarkRead.ts";
-import { absAreas } from "./landmarkShapes.ts";
+import { absAreasFlat } from "./landmarkShapes.ts";
 
 const PLUGIN = 86;
-const NO_RING: readonly Pt[] = [];
+const NO_FLAT = new Float64Array(0);
 
 export interface Schedule {
   readonly title: string;
@@ -110,12 +110,12 @@ export function areaQuantities(doc: VwxDocument): Schedule {
     row.area += area;
     rows.set(key, row);
   };
-  // every outline's area in one call (absAreas), then the rows added in the order they were read
-  const outlines: { kind: string; name: string; ring: readonly Pt[] }[] = [];
-  for (const p of objectsOf(doc, LANDSCAPE_AREA)) outlines.push({ kind: "Landscape Area", name: p.text("name") || p.text("ID"), ring: outlineOf(doc, p.id) ?? NO_RING });
-  for (const p of objectsOf(doc, HARDSCAPE)) outlines.push({ kind: "Hardscape", name: p.text("ID"), ring: outlineOf(doc, p.id) ?? NO_RING });
-  for (const p of objectsOf(doc, MASSING)) outlines.push({ kind: "Massing Model (footprint)", name: p.text("Name"), ring: outlineOf(doc, p.id) ?? NO_RING });
-  const areas = absAreas(outlines.map((o) => o.ring));
+  // every outline's area in one call (absAreasFlat), then the rows added in the order they were read
+  const outlines: { kind: string; name: string; flat: Float64Array }[] = [];
+  for (const p of objectsOf(doc, LANDSCAPE_AREA)) outlines.push({ kind: "Landscape Area", name: p.text("name") || p.text("ID"), flat: outlineOf(doc, p.id)?.flat ?? NO_FLAT });
+  for (const p of objectsOf(doc, HARDSCAPE)) outlines.push({ kind: "Hardscape", name: p.text("ID"), flat: outlineOf(doc, p.id)?.flat ?? NO_FLAT });
+  for (const p of objectsOf(doc, MASSING)) outlines.push({ kind: "Massing Model (footprint)", name: p.text("Name"), flat: outlineOf(doc, p.id)?.flat ?? NO_FLAT });
+  const areas = absAreasFlat(outlines.map((o) => o.flat));
   outlines.forEach((o, i) => add(o.kind, o.name, areas[i]));
   return {
     title: "Landscape Quantities",
