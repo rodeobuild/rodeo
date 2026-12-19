@@ -14,7 +14,7 @@ import { either, endChamfer, inBox, inCircle, inPolygon, outside, pointChamfer, 
 import { lockWasher, nut, plainWasher, type FastenerView, type NutBody, type PlainWasher } from "./fastenerShapes.ts";
 import { hexTop, prismFaces, type Chamfered } from "./nutShapes.ts";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
-import type { ThreadDisplay } from "./shaftShapes.ts";
+import type { ThreadDisplay } from "@rodeo.build/machine/shaftShapes";
 
 type Drawing = { outlines: Pt[][]; lines: Pt[][]; circles: { center: Pt; radius: number }[]; arcs: FastenerDrawing["arcs"][number][]; hidden: Pt[][] };
 

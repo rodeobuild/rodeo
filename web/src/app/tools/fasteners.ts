@@ -167,7 +167,7 @@ import {
   type WoodHead,
 } from "../detailScrewTables.ts";
 import { THREAD_DISPLAYS } from "../shaftDialog.ts";
-import type { ThreadDisplay } from "../shaftShapes.ts";
+import type { ThreadDisplay } from "@rodeo.build/machine/shaftShapes";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { PlaceTool, type Part } from "./detailing.ts";

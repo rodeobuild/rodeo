@@ -130,7 +130,7 @@ import { bevelSolid, chainSolid, shaftSolid, coilSolid, extensionSolid, offsetLi
 import { bored, circleOutline, lathe, lying, onEdge, onLayer, prism, sectionProfile, turnedSection, mapSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store, type ToolId } from "../state.ts";
 import { torsionEnd, torsionEndProblem, torsionFront, torsionFrontProblem, type EndLeg, type EndStyle, type FrontLeg, type Leg, type LegDirection, type LegOrientation, type TorsionEnd, type TorsionFront } from "../torsionShapes.ts";
-import { MAX_STARTS, wormDrawing, wormGearDrawing, wormGearProblem, wormGearSizes, wormProblem, wormSizes, type Worm, type WormGear, type WormGearView, type WormProfile, type WormView } from "../wormShapes.ts";
+import { MAX_STARTS, wormDrawing, wormGearDrawing, wormGearProblem, wormGearSizes, wormProblem, wormSizes, type Worm, type WormGear, type WormGearView, type WormProfile, type WormView } from "@rodeo.build/machine/wormShapes";
 import { inchText, parallelKey, parallelKeyProblem, WOODRUFF_KEYS, woodruffKey, woodruffLength, type KeyView } from "@rodeo.build/machine/keyShapes";
 import { MAX_GROOVES, pulleyFaceWidth, pulleyFront, pulleyProblem, pulleyRoot, pulleySide, type Pulley } from "@rodeo.build/machine/pulleyShapes";
 import {
@@ -180,7 +180,7 @@ import {
 } from "@rodeo.build/machine/bearingShapes";
 import { takeHandedSpring } from "../springHandoff.ts";
 import { toast } from "../toast.ts";
-import { INCH_THREADS, METRIC_THREADS, shaftDrawing, shaftProblem, type Shaft, type ShaftKeyway, type ShaftSegment, type ThreadForm } from "../shaftShapes.ts";
+import { INCH_THREADS, METRIC_THREADS, shaftDrawing, shaftProblem, type Shaft, type ShaftKeyway, type ShaftSegment, type ThreadForm } from "@rodeo.build/machine/shaftShapes";
 import { defaultShaftConfig, shaftConfigDialog, type ShaftConfig } from "../shaftDialog.ts";
 import { toolPrefs, type PrefField, type PrefValues } from "../toolPrefs.ts";
 import { BaseTool, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";

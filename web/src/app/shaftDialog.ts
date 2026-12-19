@@ -11,7 +11,7 @@ import { store } from "./state.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";
 import { LOCK_NUTS } from "@rodeo.build/machine/bearingShapes";
 import { WOODRUFF_KEYS } from "@rodeo.build/machine/keyShapes";
-import { CENTRE_DRILLS, INCH_THREADS, MAX_SEGMENTS, METRIC_THREADS, shaftDrawing, type EndStyle, type MeasureFrom, type SegmentType, type Shaft, type ThreadDisplay } from "./shaftShapes.ts";
+import { CENTRE_DRILLS, INCH_THREADS, MAX_SEGMENTS, METRIC_THREADS, shaftDrawing, type EndStyle, type MeasureFrom, type SegmentType, type Shaft, type ThreadDisplay } from "@rodeo.build/machine/shaftShapes";
 import type { Pt } from "@rodeo.build/vwx";
 import "./shaftDialog.css";
 
