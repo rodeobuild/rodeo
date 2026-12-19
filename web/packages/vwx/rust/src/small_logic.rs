@@ -1,8 +1,11 @@
-//! Three small TypeScript functions in Rust (ops 1415 to 1417):
+//! Small TypeScript functions in Rust (ops 1415 to 1417, 1430):
 //!
 //!   1415 isRodeoName(name) -> boolean          (rodeoFile.ts): the name ends in ".rodeo", in any capitals
 //!   1416 growBoxFaces(box, part) -> box|null   (edit.ts): `box` grown to take in a part's faces' points
 //!   1417 withFont(d, name) -> Uint8Array       (fonts.ts): the font list with `name` added at the end
+//!   1430 growBoxParts(box, xyz, starts, xyzAt, startsAt) -> box|null  (edit.ts): 1416 for every part of a node in
+//!        turn, one call for the lot; part k is xyz[xyzAt[k]..xyzAt[k+1]] with starts[startsAt[k]..startsAt[k+1]]
+//!        (its own starts, relative to its own points), so each part is grown exactly as 1416 grows it
 //!
 //! Each follows its TypeScript step for step. Where a value would reach JavaScript's string or number formatting in a way
 //! the module doesn't give to the bit (a name that is not ASCII, a point index past the array's end, a font list shorter
@@ -145,6 +148,40 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 _ => return Err(hand_over("a font list that is not bytes")),
             };
             Ok(Value::Bytes(with_font(d, name)?))
+        }
+        1430 => {
+            let mut box_ = numbers_or_none(input.at(0))?;
+            let xyz = match input.at(1) {
+                Value::F64s(v) => v,
+                _ => return Err(hand_over("the points of the parts are not a Float64Array")),
+            };
+            let starts = match input.at(2) {
+                Value::U32s(v) => v,
+                _ => return Err(hand_over("the face starts of the parts are not a Uint32Array")),
+            };
+            let xyz_at = match input.at(3) {
+                Value::U32s(v) => v,
+                _ => return Err(hand_over("the points' part offsets are not a Uint32Array")),
+            };
+            let starts_at = match input.at(4) {
+                Value::U32s(v) => v,
+                _ => return Err(hand_over("the starts' part offsets are not a Uint32Array")),
+            };
+            if xyz_at.is_empty() || xyz_at.len() != starts_at.len() {
+                return Err(hand_over("the part offsets do not match"));
+            }
+            for k in 0..xyz_at.len() - 1 {
+                let (x0, x1) = (xyz_at[k] as usize, xyz_at[k + 1] as usize);
+                let (s0, s1) = (starts_at[k] as usize, starts_at[k + 1] as usize);
+                if x0 > x1 || x1 > xyz.len() || s0 > s1 || s1 > starts.len() {
+                    return Err(hand_over("a part's offsets run past the arrays"));
+                }
+                box_ = grow_box_faces(box_, &xyz[x0..x1], &starts[s0..s1])?;
+            }
+            Ok(match box_ {
+                Some(b) => Value::Nums(b),
+                None => Value::Null,
+            })
         }
         _ => Err(format!("no operation {op}")),
     }
