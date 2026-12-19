@@ -1030,7 +1030,15 @@ interface Meet {
 // ---- reading -------------------------------------------------------------------------
 
 /** Reads walls, openings and rooms from a floor plan's line work. Never throws. */
+/** readPlan, routed to agent.wasm (operation 22): the whole reading in one call; readPlanTs answers when the module does not. */
 export function readPlan(input: PlanInput, opts: PlanOptions = {}): PlanReading {
+  const out = wasm.call(22, [input, opts]);
+  if (out === NO_WASM) return readPlanTs(input, opts);
+  return out as PlanReading;
+}
+
+/** readPlan in TypeScript (the module's operation 22 answers to the bit, and falls back to this). */
+export function readPlanTs(input: PlanInput, opts: PlanOptions = {}): PlanReading {
   try {
     return read(input, opts);
   } catch (e) {

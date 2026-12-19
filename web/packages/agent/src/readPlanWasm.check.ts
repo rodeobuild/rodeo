@@ -1,9 +1,9 @@
-// Checks readPlan with agent.wasm (operation 21, the read's stages in ../rust/src/read.rs, with the head and the bands
-// on the other routed operations) against the same readPlan with the module taken away (the TypeScript path, readPlanTs
-// in the sense of plan.ts's stagesTs). The whole reading is compared: walls, openings, rooms with their labels and
-// areas, the bounds and every note. Made-up plans only: rooms with doors and windows, dimensions, ladders, odd angles,
-// unclosed walls, overlapping lines, empty and junk input, and one of 5,000 lines. Also compares on the sample plans of
-// plan.check.ts (samplePlans). Then times the TypeScript against the module on a 2,000-line plan. Run from web/:
+// Checks readPlan's whole reading in agent.wasm (operation 22, ../rust/src/readplan.rs: the head, the bands and the
+// notes; the stages are read.rs' operation 21) against readPlanTs, the same reading in TypeScript. The whole reading is
+// compared: walls, openings, rooms with their labels and areas, the bounds and every note. Made-up plans only: rooms
+// with doors and windows, dimensions, ladders, odd angles, unclosed walls, overlapping lines, empty and junk input, and
+// one of 5,000 lines, with thickness options. Also compares on the sample plans of plan.check.ts (samplePlans). Then
+// times the TypeScript against the module on a 2,000-line plan. Run from web/:
 //   npx tsx packages/agent/src/readPlanWasm.check.ts </dev/null
 // `npx tsx scripts/rust.ts check` makes sure agent.wasm was built from the Rust as it is.
 
@@ -11,7 +11,7 @@ import { readFileSync } from "node:fs";
 import { differ } from "@rodeo.build/format";
 import type { Pt } from "@rodeo.build/vwx/types";
 import { wasm } from "./wasm.ts";
-import { readPlan, type PlanInput, type PlanReading } from "./plan.ts";
+import { readPlanTs, type PlanInput, type PlanOptions, type PlanReading } from "./plan.ts";
 
 let failures = 0;
 let cases = 0;
@@ -192,15 +192,16 @@ function huge(): PlanInput {
   return sk.input();
 }
 
-function compare(input: PlanInput): PlanReading {
+/** the whole reading in the module (operation 22); strict, so a hand-off to the TypeScript fails the check */
+function viaModule(input: PlanInput, opts: PlanOptions = {}): PlanReading {
   cases++;
-  const got = readPlan(input);
+  const got = wasm.strict(22, [input, opts]) as PlanReading;
   if (got.walls.length) nonEmpty++;
   return got;
 }
 
 // the cases
-const cases_list: { label: string; input: PlanInput }[] = [];
+const cases_list: { label: string; input: PlanInput; opts?: PlanOptions }[] = [];
 for (let k = 0; k < 420; k++) cases_list.push({ label: `house ${k}`, input: house(rnd) });
 for (let k = 0; k < 60; k++) cases_list.push({ label: `scatter ${k}`, input: scatter(rnd, 20 + Math.floor(rnd() * 200)) });
 cases_list.push({ label: "empty", input: { segments: [], arcs: [], fills: [], texts: [] } });
@@ -208,15 +209,16 @@ cases_list.push({ label: "junk", input: { segments: [{ a: P(NaN, 0), b: P(1, 1),
 cases_list.push({ label: "huge 5,000 lines", input: huge() });
 
 // the thickness options as well
-for (let k = 0; k < 20; k++) cases_list.push({ label: `house thin ${k}`, input: house(rnd) });
+const thinOpts: PlanOptions[] = [{ minThickness: 80, maxThickness: 400 }, { minThickness: 10 }, { maxThickness: 90 }, { minThickness: 150, maxThickness: 120 }];
+for (let k = 0; k < 20; k++) cases_list.push({ label: `house thin ${k}`, input: house(rnd), opts: thinOpts[k % thinOpts.length] });
 
 const withWasm: PlanReading[] = [];
-for (const c of cases_list) withWasm.push(compare(c.input));
+for (const c of cases_list) withWasm.push(viaModule(c.input, c.opts));
 
 await wasm.use(null);
 let mismatches = 0;
 cases_list.forEach((c, k) => {
-  const ts = readPlan(c.input);
+  const ts = readPlanTs(c.input, c.opts);
   const d = differ(withWasm[k], ts, c.label);
   if (d) {
     mismatches++;
@@ -233,9 +235,9 @@ const { samplePlans } = await import("./plan.check.ts");
   const samples = samplePlans(7);
   let sMismatch = 0;
   for (const s of samples) {
-    const a = readPlan(s.input);
+    const a = viaModule(s.input);
     await wasm.use(null);
-    const b = readPlan(s.input);
+    const b = readPlanTs(s.input);
     await wasm.use(bytes);
     if (differ(a, b, "sample")) sMismatch++;
   }
@@ -252,15 +254,15 @@ for (let i = 0; bigSegs.length < 2000; i++) {
   bigSegs.push({ a: P(x, 0), b: P(x, 6000), id: `t${i}a`, className: "" });
   bigSegs.push({ a: P(x + 10, 0), b: P(x + 10, 6000), id: `t${i}b`, className: "" });
 }
-const time = (): number => {
+const timeIt = (f: () => unknown): number => {
   const t0 = performance.now();
-  for (let r = 0; r < 3; r++) readPlan(big);
+  for (let r = 0; r < 3; r++) f();
   return (performance.now() - t0) / 3;
 };
 await wasm.use(null);
-const tsMs = time();
+const tsMs = timeIt(() => readPlanTs(big));
 await wasm.use(bytes);
-const modMs = time();
+const modMs = timeIt(() => wasm.strict(22, [big, {}]));
 console.log(`timing, ${bigSegs.length} lines: TS ${tsMs.toFixed(1)} ms, module ${modMs.toFixed(1)} ms`);
 
 if (failures) {

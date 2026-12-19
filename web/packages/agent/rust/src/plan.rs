@@ -212,21 +212,21 @@ const FAMILY_DEG: f64 = 3.0;
 
 /// The fields findFamilies reads of a Line, and what it sets (fam, the frame).
 pub struct Line {
-    a: Pt,
-    b: Pt,
-    len: f64,
-    used: bool,
-    fam: f64,
-    x0: f64,
-    x1: f64,
-    y0: f64,
-    y1: f64,
+    pub a: Pt,
+    pub b: Pt,
+    pub len: f64,
+    pub used: bool,
+    pub fam: f64,
+    pub x0: f64,
+    pub x1: f64,
+    pub y0: f64,
+    pub y1: f64,
 }
 
 /// A family: its direction along (u) and across (n).
 pub struct Family {
-    u: Pt,
-    n: Pt,
+    pub u: Pt,
+    pub n: Pt,
 }
 
 /// plan.ts's angle180: a direction as degrees in [0, 180).
@@ -398,18 +398,18 @@ const TWO26: f64 = 67108864.0;
 /// (base, the raw line whose other fields a joined line keeps).
 #[derive(Clone)]
 pub struct Piece {
-    base: usize,
-    a: Pt,
-    b: Pt,
-    len: f64,
-    src: Vec<f64>,
-    hint: String,
-    fam: f64,
-    x0: f64,
-    x1: f64,
-    y0: f64,
-    y1: f64,
-    used: bool,
+    pub base: usize,
+    pub a: Pt,
+    pub b: Pt,
+    pub len: f64,
+    pub src: Vec<f64>,
+    pub hint: String,
+    pub fam: f64,
+    pub x0: f64,
+    pub x1: f64,
+    pub y0: f64,
+    pub y1: f64,
+    pub used: bool,
 }
 
 /// What mergeCollinear hands back for one line: the raw line itself (kept), or a line made from raw line `base`.
@@ -603,11 +603,11 @@ fn items_value(items: &[Item]) -> Value {
 
 /// A line as findDimensions reads it and sets it: its ends, length, class hint and use.
 pub struct Ln {
-    a: Pt,
-    b: Pt,
-    len: f64,
-    hint: String,
-    usage: String,
+    pub a: Pt,
+    pub b: Pt,
+    pub len: f64,
+    pub hint: String,
+    pub usage: String,
 }
 
 fn unit_pt(a: Pt) -> Pt {
@@ -744,23 +744,23 @@ fn dim_lines(v: &Value) -> Result<Vec<Ln>, String> {
 
 /// An arc as findDoors reads it: its centre, radius, start and sweep (degrees), id and class name.
 pub struct Arc {
-    c: Pt,
-    radius: f64,
-    start: f64,
-    sweep: f64,
-    id: String,
-    class: String,
+    pub c: Pt,
+    pub radius: f64,
+    pub start: f64,
+    pub sweep: f64,
+    pub id: String,
+    pub class: String,
 }
 
 /// A door as findDoors makes it (the TypeScript's Door, with its leaf as indices into the lines).
 pub struct DoorOut {
-    arc: usize,
-    id: String,
-    c: Pt,
-    r: f64,
-    ends: [Pt; 2],
-    open: i64,
-    leaf: Vec<usize>,
+    pub arc: usize,
+    pub id: String,
+    pub c: Pt,
+    pub r: f64,
+    pub ends: [Pt; 2],
+    pub open: i64,
+    pub leaf: Vec<usize>,
 }
 
 /// plan.ts's findDoors: door swings (quarter arcs about a hinge) and the leaves drawn from their hinges. Each leaf's use
@@ -854,14 +854,14 @@ fn arc_list(v: &Value) -> Result<Vec<Arc>, String> {
 
 /// A line as findLadders reads it: its frame, family, length, class hint and use.
 pub struct Lad {
-    x0: f64,
-    x1: f64,
-    y0: f64,
-    y1: f64,
-    len: f64,
-    fam: f64,
-    hint: String,
-    usage: String,
+    pub x0: f64,
+    pub x1: f64,
+    pub y0: f64,
+    pub y1: f64,
+    pub len: f64,
+    pub fam: f64,
+    pub hint: String,
+    pub usage: String,
 }
 
 /// findLadders' result: the treads, flights and hatch lines counted, and the lines whose use was set (with that use).
@@ -1034,10 +1034,10 @@ const CAVITY: f64 = 150.0;
 
 /// A line as sweepBands reads it: its extent along its family and across at each end.
 pub struct Sw {
-    x0: f64,
-    x1: f64,
-    y0: f64,
-    y1: f64,
+    pub x0: f64,
+    pub x1: f64,
+    pub y0: f64,
+    pub y1: f64,
 }
 
 /// A piece of band (plan.ts's Piece). Its lines are kept in the order they joined, each once.
@@ -1525,6 +1525,9 @@ fn round1(n: f64) -> f64 {
 }
 
 pub fn call(op: u32, input: &Value) -> Result<Value, String> {
+    if op == 22 {
+        return crate::readplan::read_plan(input.at(0), input.at(1));
+    }
     if op == 21 {
         return crate::read::stages(input.at(0));
     }
