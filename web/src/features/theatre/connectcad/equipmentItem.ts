@@ -28,6 +28,7 @@ import { rackNamed, rackPlace, racked, rackUnder } from "./equipmentRack.ts";
 import { roomIdAt } from "./layoutRoom.ts";
 import { EAR, equipmentSolid, firstFreeSlot, firstFreeUnit, FRAME_TYPES, frameFront, frameSolid, mountFace, MOUNTINGS, PSU_SIDES, runRect, SLOT_DIRECTIONS, slotRun, slotsSolid, unitAt, type FaceRect, type FrameType, type Mounting, type PsuSide, type SlotDirection } from "@rodeo.build/stage/rackShapes";
 import { devicesNamed, devicesOn, equipmentFor, renameDevice, setDeviceData, slotSocket, socketNamesOf } from "./schematic.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const EQUIPMENT_ITEM = "Rodeo Equipment Item";
 export const RACK_FRAME = "Rodeo Rack Frame";
@@ -495,6 +496,7 @@ function carry(s: EditSession, frameId: string, modules: readonly Item[], wasU: 
 
 /** Draws an item where it's placed, keeping where that is, in the session's open batch. */
 function drawItem(s: EditSession, i: Item, p: Placement): void {
+  startStageWasm();
   const depth = numOf(i.value(FIELD.depth));
   const type = FRAME_TYPES.find((t) => t === i.value(FIELD.frameType)) ?? "Frame";
   // a frame's walls or tray, its ears, power supplies and door; or a piece's body and front panel

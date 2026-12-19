@@ -86,6 +86,7 @@ import { busCorners, busSteps, offsetPath } from "@rodeo.build/stage/rerouteShap
 import { DA_DEFAULTS, DA_WIDTH, daCarries, daDescription, daSockets, daTypeOf, nearestOnPath, outputCount, type DaType } from "@rodeo.build/stage/daShapes";
 import { afterPort, connectorPort, connectorSockets, groupOf, linkedThrough, MAX_PORTS, nextConnectorPorts, nextPorts, PANEL_PREFIX, panelPlaceOf, rowsLost, PANEL_WIDTH, panelCarries, panelName, panelSockets, panelSize, panelTag, panelTypeOf, panelTypes, portKey, portsIn, type PanelKind, type PanelType, type PortPlace } from "@rodeo.build/stage/panelShapes";
 import { arrayNames, arrayPlaces, EXTERNAL_WIDTH, externalOutline, externalSockets, FACINGS, type ExternalField, type ExternalFields, type Facing } from "@rodeo.build/stage/externalShapes";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const DEVICE = "Rodeo Device";
 export const CIRCUIT = "Rodeo Circuit";
@@ -354,6 +355,7 @@ const inkOf = (): ((hex: string) => number) => {
 type Add = (shape: NewShape, look: Partial<Attributes>) => void;
 
 function drawn(s: EditSession, id: string, layerId: string, build: (add: Add) => void): void {
+  startStageWasm();
   const classIndex = s.doc.object(id)?.classIndex ?? store.activeClassIndex;
   const shapes: NewShape[] = [];
   const looks: Partial<Attributes>[] = [];

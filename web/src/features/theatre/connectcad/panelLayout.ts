@@ -40,6 +40,7 @@ import {
 } from "@rodeo.build/stage/panelLayoutShapes";
 import { panelTypeOf } from "@rodeo.build/stage/panelShapes";
 import { addDevice, allConnectors, deviceNames, deviceRackOf, devicesOn, deviceTypeOf, isPanel, renameDevice, reportFacts, setSockets } from "./schematic.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const PANEL_LAYOUT = "Rodeo Panel Layout";
 
@@ -242,6 +243,7 @@ const circle = (at: Pt, r: number): Pt[] => Array.from({ length: 24 }, (_, k) =>
 
 /** Draws layout `id` from its fields, in the session's open batch. */
 function drawLayout(s: EditSession, id: string): void {
+  startStageWasm();
   const l = layoutOf(s.doc, id);
   if (!l) throw new Error("That isn't a panel layout.");
   const black = ink("#000000");

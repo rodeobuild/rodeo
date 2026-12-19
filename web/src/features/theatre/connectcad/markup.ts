@@ -15,6 +15,7 @@ import { CHECK_KINDS, findIssues, SEVERITIES, type CheckKind, type Issue, type S
 import { PITCH_MM } from "@rodeo.build/stage/ccadShapes";
 import { adapterOnSocket, circuitFacts, circuitsIn, deviceOutline, devicesOn, endOf, portsOf } from "./schematic.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 
 export const MARKUP = "Rodeo ConnectCAD Markup";
 export const MARKUP_CLASS = "ConnectCAD Markup";
@@ -71,6 +72,7 @@ const hexToRgb = (hex: string): { r: number; g: number; b: number } => ({ r: par
 
 /** Draws markup `id` from its outline, in the session's open batch. */
 function drawMarkup(s: EditSession, id: string): void {
+  startStageWasm();
   const m = markupOf(s, id);
   if (!m) throw new Error("That isn't ConnectCAD markup.");
   let outline: Pt[] = [];
