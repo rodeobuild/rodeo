@@ -9,7 +9,7 @@ import type { Pt, VwxDocument } from "@rodeo.build/vwx";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
 import { toolPrefs, type PrefField } from "../../../app/toolPrefs.ts";
-import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
+import { RACK_UNIT } from "@rodeo.build/stage/rackRulerShapes";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../../../app/tools.ts";
 import { OutlineTool } from "../../../app/tools/planning.ts";
 import { adapterSlotSettings, editAdapterSlots } from "./adapterSlots.ts";

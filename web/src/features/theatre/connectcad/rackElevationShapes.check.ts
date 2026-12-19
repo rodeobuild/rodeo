@@ -1,6 +1,6 @@
 // npx tsx src/features/theatre/connectcad/rackElevationShapes.check.ts
 import type { Pt } from "@rodeo.build/vwx";
-import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
+import { RACK_UNIT } from "@rodeo.build/stage/rackRulerShapes";
 import { detailScale, equipmentDetail, rackElevation, rackRows, viewNames, type PickedRack, type RowRack } from "./rackElevationShapes.ts";
 import type { RackSize } from "./rackShapes.ts";
 

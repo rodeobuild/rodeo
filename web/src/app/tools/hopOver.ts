@@ -11,7 +11,7 @@ import type { ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { attempt } from "../commands.ts";
 import { pluginDriver, type PluginHop } from "../ext.ts";
 import { intersections, pathOf, pointAt, type CutPath } from "@rodeo.build/geom/cutting";
-import { distanceToPiece, hopArc, hopPoints, hopRefusal, hopVertices, straightPieces, withHop, type HopPiece } from "../hopOver.ts";
+import { distanceToPiece, hopArc, hopPoints, hopRefusal, hopVertices, straightPieces, withHop, type HopPiece } from "@rodeo.build/stage/hopOver";
 import { pickObject, pickPx } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";

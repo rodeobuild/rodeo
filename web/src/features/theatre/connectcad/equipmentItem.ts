@@ -14,7 +14,7 @@ import type { EditSession, NewShape, ObjectInfo, PluginFieldSpec, Pt, RecordValu
 import { attempt, setActiveLayer, setSelection, turnAbout } from "../../../app/commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
-import { RACK_UNIT } from "../../../app/rackRulerShapes.ts";
+import { RACK_UNIT } from "@rodeo.build/stage/rackRulerShapes";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import { store } from "../../../app/state.ts";

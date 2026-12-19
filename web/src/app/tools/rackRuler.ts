@@ -4,7 +4,7 @@
 // its columns, ticks and labels as plain objects grouped in the active class. Esc cancels.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { rackRuler } from "../rackRulerShapes.ts";
+import { rackRuler } from "@rodeo.build/stage/rackRulerShapes";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { formatLengthValue, unitLabel } from "@rodeo.build/vwx/units";

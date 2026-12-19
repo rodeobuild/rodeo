@@ -27,7 +27,7 @@ import { kindKey, type DeviceColumn, type DevicePlan, type HadDevice, type Liste
 import { fingerprint } from "../../../app/adjacencyShapes.ts";
 import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { followEdits, registerPluginDrivers, type PluginDriver, type PluginHop, type PluginWidget } from "../../../app/ext.ts";
-import { hopArc, hopPoints, hopRefusal } from "../../../app/hopOver.ts";
+import { hopArc, hopPoints, hopRefusal } from "@rodeo.build/stage/hopOver";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";

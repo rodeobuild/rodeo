@@ -5,7 +5,7 @@
 // from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { CHAR_WIDTH, type MarkerDrawing } from "@rodeo.build/stage/markerShapes";
+import { CHAR_WIDTH, type MarkerDrawing } from "./markerShapes.ts";
 
 /** one rack unit, mm (EIA-310: 1.75 in) */
 export const RACK_UNIT = 44.45;
