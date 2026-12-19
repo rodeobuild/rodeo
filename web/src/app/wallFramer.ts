@@ -11,7 +11,7 @@ import { attempt } from "./commands.ts";
 import { startBuildingWasm } from "./buildingWasm.ts";
 import { confirmDialog } from "./menubar.ts";
 import { colorMatcher } from "./pdfImport.ts";
-import { prism, type Solid } from "./solids3d.ts";
+import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";

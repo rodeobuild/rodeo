@@ -12,7 +12,7 @@ import { colorMatcher } from "./pdfImport.ts";
 import { placeAtNextClick } from "./placeAt.ts";
 import { setViz, store } from "./state.ts";
 import { errorMessage, toast } from "./toast.ts";
-import { mapSolid, type Solid } from "./solids3d.ts";
+import { mapSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import {
   aspectOf,
   BODIES,

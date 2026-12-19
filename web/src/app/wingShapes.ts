@@ -7,7 +7,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
-import { clipOutline, lathe, onEdge, prism, type Solid } from "./solids3d.ts";
+import { clipOutline, lathe, onEdge, prism, type Solid } from "@rodeo.build/geom/solids3d";
 
 const INCH = 25.4;
 const empty = (): FastenerDrawing => ({ outlines: [], lines: [], circles: [], arcs: [], hidden: [] });

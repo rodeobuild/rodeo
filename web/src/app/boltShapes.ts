@@ -10,7 +10,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { hexSide, hexTop } from "./nutShapes.ts";
-import { axisProfile, circleOutline, clipOutline, lathe, onEdge, polygonBody, prism, tube, type Point3, type Solid } from "./solids3d.ts";
+import { axisProfile, circleOutline, clipOutline, lathe, onEdge, polygonBody, prism, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
 import { INCH_THREADS, METRIC_THREADS, shaftDrawing, threadDepth, type SegmentEnd, type ShaftSegment, type ThreadDisplay, type ThreadForm } from "./shaftShapes.ts";
 

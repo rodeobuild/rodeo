@@ -7,7 +7,7 @@
 // data in and out: points in mm, heights above the roof's layer.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { sweep, type Point3, type Solid } from "./solids3d.ts";
+import { sweep, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 
 export type RoofMemberKind = "rafter" | "ridge" | "hip" | "valley" | "purlin" | "plate";
 /** the roof's face a member's top meets: the top of the roof, or its underside */

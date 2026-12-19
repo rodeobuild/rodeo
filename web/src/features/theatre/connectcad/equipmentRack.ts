@@ -13,7 +13,7 @@ import { colorMatcher } from "../../../app/pdfImport.ts";
 import { layerScaleOf } from "../../../app/spaces.ts";
 import { store } from "../../../app/state.ts";
 import { errorMessage } from "../../../app/toast.ts";
-import type { Solid } from "../../../app/solids3d.ts";
+import type { Solid } from "@rodeo.build/geom/solids3d";
 import type { RackFoot } from "./cableLengthShapes.ts";
 import { nextName } from "./ccadShapes.ts";
 import { roomIdAt } from "./layoutRoom.ts";

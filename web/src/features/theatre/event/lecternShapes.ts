@@ -5,7 +5,7 @@
 // the speaker behind it at +y. Kept apart so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { circleOutline, mapSolid, type Point3, type Solid } from "../../../app/solids3d.ts";
+import { circleOutline, mapSolid, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 
 export type LecternRole = "base" | "body" | "desk" | "trim";
 

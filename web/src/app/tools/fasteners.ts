@@ -46,7 +46,7 @@ import {
   type PinSideView,
 } from "../pinShapes.ts";
 import type { HoleDrawing } from "../machineShapes.ts";
-import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "../solids3d.ts";
+import { axisProfile, bored, circleOutline, lathe, onEdge, onLayer, prism, type Solid } from "@rodeo.build/geom/solids3d";
 import { as3D } from "./solidTool.ts";
 import { scaledWing, WING_A, WING_B, WING_DIN, wingNut, wingNutSolid, wingProblem, type Wing, type WingSize, type WingView } from "../wingShapes.ts";
 import { ACORN_INCH, acornNut, crownedNut, crownedNutSolid, HEX_CAP_DIN, hexCapNut, KNURLED_DIN, KNURLED_INCH, knurledNut, type CrownStyle, type HexView, type KnurledSize } from "../nutShapes.ts";

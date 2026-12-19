@@ -12,7 +12,7 @@ import { pointInPolygon, signedArea } from "@rodeo.build/geom/geom";
 import { joistFraming, takeOff, type CornerCondition, type EndCondition, type JoistSpec, type Member, type MemberKind } from "./joistShapes.ts";
 import { colorMatcher } from "./pdfImport.ts";
 import { placeAtNextClick } from "./placeAt.ts";
-import { prism } from "./solids3d.ts";
+import { prism } from "@rodeo.build/geom/solids3d";
 import { store } from "./state.ts";
 import { closedOutline, hasClosedSelection } from "./surfaces.ts";
 import { toast } from "./toast.ts";

@@ -2,7 +2,7 @@
 // volume by the divergence theorem. Run from web/:
 //   npx tsx src/app/solids3d.check.ts
 
-import { axisProfile, bored, clipOutline, lathe, polygonBody, prism, tube, type Solid } from "./solids3d.ts";
+import { axisProfile, bored, clipOutline, lathe, polygonBody, prism, tube, type Solid } from "@rodeo.build/geom/solids3d";
 
 let failures = 0;
 

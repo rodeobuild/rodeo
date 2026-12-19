@@ -4,7 +4,7 @@
 // their own heights, z being above the layer. Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { circleOutline, loft, prism, sweep, tube, type Point3, type Solid } from "./solids3d.ts";
+import { circleOutline, loft, prism, sweep, tube, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
 
 export type DuctShape = "rect" | "round";
 

@@ -10,7 +10,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { pointInPolygon } from "@rodeo.build/geom/geom";
-import { prism, type Solid } from "./solids3d.ts";
+import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 
 export type EaveProfile = "square" | "vertical" | "horizontal" | "double";
 
