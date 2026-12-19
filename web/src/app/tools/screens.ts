@@ -790,6 +790,7 @@ export class SpeakerArrayTool extends ScreenTool {
   }
 
   protected plan(): SpeakerPlan | string {
+    startBuildingWasm();
     return speakerArray({ ...this.a, textHeight: 2.5 * (this.scale() ?? 1) });
   }
 

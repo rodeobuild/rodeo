@@ -559,6 +559,14 @@ export function speakerArrayProblem(a: SpeakerArray): string | null {
  * within the throw. Rigging guides cross the bumper where the hoists pick it up.
  */
 export function speakerArray(a: SpeakerArray): SpeakerPlan | string {
+  const out = wasm.call(1306, [a]);
+  if (out === NO_WASM) return speakerArrayTs(a);
+  if (typeof out === "string") return out;
+  return speakerPlanOf(out as FlatSpeakerPlan);
+}
+
+/** The TypeScript speaker array: the body building.wasm's op 1306 ports. */
+export function speakerArrayTs(a: SpeakerArray): SpeakerPlan | string {
   const problem = speakerArrayProblem(a);
   if (problem) return problem;
   const d = { outlines: [] as Pt[][], lines: [] as Pt[][], circles: [] as { center: Pt; radius: number }[], filled: [] as Pt[][], texts: [] as MarkerText[], hidden: [] as Pt[][], zone: [] as Pt[][] };

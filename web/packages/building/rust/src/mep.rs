@@ -388,8 +388,9 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let d = fixture(name(o.get("mounting")), name(o.get("location")), name(o.get("type")), emergency, text);
             Ok(encode(&d, k))
         }
-        // speaker(s): the problem as a string, or the plan (speaker.rs)
+        // speaker(s) and speakerArray(a): the problem as a string, or the plan (speaker.rs)
         5 => crate::speaker::speaker(input.at(0)),
+        6 => crate::speaker::speaker_array(input.at(0)),
         _ => Err(format!("no operation {own}")),
     }
 }
