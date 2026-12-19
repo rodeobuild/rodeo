@@ -917,3 +917,6 @@ ellipse_z_extrusion_minus_1 0.148 against 0.088; lwpolyline_smooth 0.126 against
   against 7.5 ms through the module; exactArea 200 loops of 50 pieces 2.9 against 5.6 (Node, warm). The per-call crossing and the
   JS array to Value conversion cost more than the shoelace. Kept routed for parity; the fix is one call per file over all loops.
 - ifc refId, numberOf, applyFrame (2026-12-19, ifc op 7, 8, 9): per attribute or per point, so a crossing per call would cost more than the work. Left in TypeScript at every call site in read.ts and ifcCurves.ts; the fix is one gathered call per file (a whole curve list or all of an entity kind's frames), not yet built.
+- ifc predefinedSlotOf, shapeTypeOf, composeFrames, arcThrough (2026-12-19, ifc ops 10, 12, 13, 14): small work per call (a table
+  lookup, a frame product, one arc), so they stay TypeScript at every call site in write.ts and ifcCurves.ts; the module ops exist and
+  are checked (ifcWasm.check.ts). Fix: gather the file's uses into one call, not yet built.
