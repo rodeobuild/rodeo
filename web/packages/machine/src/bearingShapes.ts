@@ -347,7 +347,7 @@ const flip = (pts: readonly Pt[]): Pt[] => pts.map((p) => ({ x: p.x, y: -p.y }))
  * rolling elements in section, or simplified (ISO 8826-1) to the section's outline with an
  * upright cross; with `beyond`, the axis reaching that far past the sides.
  */
-export function bearingSide(b: Bearing, beyond: number | null): HoleDrawing {
+export function bearingSideTs(b: Bearing, beyond: number | null): HoleDrawing {
   const d = empty();
   const s = layout(b);
   if (b.detail) {
@@ -369,7 +369,7 @@ function elementCount(b: Bearing, s: Layout): number {
  * edges and the rolling elements between the rings (each a circle, only where it shows between
  * them), the first at the top; with `beyond`, centre lines that far past the outside.
  */
-export function bearingFront(b: Bearing, beyond: number | null): HoleDrawing {
+export function bearingFrontTs(b: Bearing, beyond: number | null): HoleDrawing {
   const d = empty();
   const s = layout(b);
   const centre = { x: 0, y: 0 };
@@ -971,4 +971,21 @@ export function lockNutFront(n: LockNutSize, washer: boolean, beyond: number | n
 export function lockNutSide(n: LockNutSize, beyond: number | null): HoleDrawing {
   const out = wasm.call(602, [...lockNutArgs(n), beyond]);
   return out !== NO_WASM ? drawingOf(out)! : lockNutSideTs(n, beyond);
+}
+
+/** A radial bearing as machine.wasm reads it: [kind, type, inside, outside, width, detail, rows, innerRing]. */
+export function radialArgs(b: BallBearing | RollerBearing | NeedleBearing): (string | number)[] {
+  return [b.kind, b.type, b.inside, b.outside, b.width, b.detail ? 1 : 0, b.kind === "needle" ? b.rows : 0, b.kind === "needle" && b.innerRing ? 1 : 0];
+}
+
+/** A radial bearing cut through its axis: see bearingSideTs. */
+export function bearingSide(b: BallBearing | RollerBearing | NeedleBearing, beyond: number | null): HoleDrawing {
+  const out = wasm.call(603, [...radialArgs(b), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : bearingSideTs(b, beyond);
+}
+
+/** A radial bearing seen down its axis: see bearingFrontTs. */
+export function bearingFront(b: BallBearing | RollerBearing | NeedleBearing, beyond: number | null): HoleDrawing {
+  const out = wasm.call(604, [...radialArgs(b), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : bearingFrontTs(b, beyond);
 }

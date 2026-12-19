@@ -1,19 +1,22 @@
 //! bearingShapes.ts in Rust, step for step: the same float operations in the same order as the TypeScript bodies (the `*Ts`
-//! functions there, which run without machine.wasm). Module 6, ops 601 to 602 so far: lockNutFront 601 and lockNutSide 602
-//! (the bearing lock nuts, KM by DIN 981). The radial, tapered and thrust bearings are not ported yet, and LOCK_NUTS and
-//! lockNut's minorOf stay in TypeScript (the table; minorOf is here).
+//! functions there, which run without machine.wasm). Module 6, ops 601 to 604 so far: lockNutFront 601, lockNutSide 602
+//! (the bearing lock nuts, KM by DIN 981), bearingSide 603 and bearingFront 604 (the radial bearings). The tapered and thrust
+//! bearings are not ported yet, and LOCK_NUTS and lockNut's minorOf stay in TypeScript (the table; minorOf is here).
 //!
 //! Crossing: a lock nut is [thread, pitch, outside, face, width, slot, slotDepth, washer] (its sizes, mm). lockNutFront
-//! takes it, then the washer flag (0 or 1) and beyond (or null); lockNutSide takes it and beyond. A number that is not
-//! finite is handed to the TypeScript, as in machine_shapes.rs.
+//! takes it, then the washer flag (0 or 1) and beyond (or null); lockNutSide takes it and beyond. A radial bearing is
+//! [kind, type, inside, outside, width, detail, rows, innerRing] (kind and type are words; rows is 0 unless a needle
+//! bearing; detail and innerRing are 0 or 1), then beyond (or null). A number that is not finite is handed to the
+//! TypeScript, as in machine_shapes.rs.
 
 use std::f64::consts::PI;
 
 use rodeo_format::js;
+use rodeo_format::wasm::to_typescript;
 use rodeo_format::Value;
 
 use crate::gear_shapes::finite;
-use crate::machine_shapes::{drawing_value, opt_num, p, Drawing, P};
+use crate::machine_shapes::{drawing_value, num, opt_num, p, word, Drawing, P};
 
 /// points along each lock nut's outside arc
 const ARC_STEPS: usize = 16;
@@ -149,7 +152,493 @@ fn lock_nut_side(n: &LockNut, beyond: Option<f64>) -> Drawing {
     d
 }
 
-/// The module's operations of this file so far (ops 601 to 602, own 1 to 2).
+// ---- radial rolling bearings (bearingSide 603, bearingFront 604) ----
+
+#[derive(Clone, Copy, PartialEq)]
+enum Kind {
+    Ball,
+    Roller,
+    Needle,
+}
+
+/// A radial bearing's sizes and kind, as bearingSide and bearingFront take it.
+struct Bearing {
+    kind: Kind,
+    ty: String,
+    inside: f64,
+    outside: f64,
+    width: f64,
+    detail: bool,
+    rows: f64,
+    inner_ring: bool,
+}
+
+fn bearing_arg(input: &Value) -> Result<Bearing, String> {
+    let kind = match word(input, 0) {
+        "ball" => Kind::Ball,
+        "roller" => Kind::Roller,
+        "needle" => Kind::Needle,
+        _ => return Err(to_typescript("a bearing of a kind it does not know")),
+    };
+    Ok(Bearing {
+        kind,
+        ty: word(input, 1).to_string(),
+        inside: num(input, 2)?,
+        outside: num(input, 3)?,
+        width: num(input, 4)?,
+        detail: num(input, 5)? != 0.0,
+        rows: num(input, 6)?,
+        inner_ring: num(input, 7)? != 0.0,
+    })
+}
+
+/// A radial bearing's section sizes (layout in bearingShapes.ts).
+struct Layout {
+    ro: f64,
+    ri: f64,
+    half: f64,
+    chamfer: f64,
+    rp: f64,
+    rb: f64,
+    xs: Vec<f64>,
+    len: f64,
+    gap: f64,
+}
+
+/// How many elements Array.from({ length: n }) makes: ToLength, so a fraction is cut down and a negative or NaN count is none.
+fn count_of(n: f64) -> usize {
+    if n.is_nan() || n <= 0.0 {
+        0
+    } else {
+        n.floor() as usize
+    }
+}
+
+fn layout(b: &Bearing) -> Layout {
+    let ro = b.outside / 2.0;
+    let ri = b.inside / 2.0;
+    let h = ro - ri;
+    let half = b.width / 2.0;
+    let chamfer = js::min(0.06 * h, 0.06 * b.width);
+    let gap = 0.04 * b.width;
+    match b.kind {
+        Kind::Ball => {
+            let double = b.ty == "double-radial" || b.ty == "double-angular";
+            let rb = if double { js::min(0.25 * h, 0.21 * b.width) } else { js::min(0.3 * h, 0.4 * b.width) };
+            let xs = if double { vec![-half / 2.0, half / 2.0] } else { vec![0.0] };
+            Layout { ro, ri, half, chamfer, rp: (ro + ri) / 2.0, rb, xs, len: 2.0 * rb, gap }
+        }
+        Kind::Roller => {
+            let double = b.ty == "double" || b.ty == "double-self";
+            let rb = if double { 0.22 * h } else { 0.25 * h };
+            let xs = if double { vec![-half / 2.0, half / 2.0] } else { vec![0.0] };
+            let len = if double { 0.36 * b.width } else { 0.6 * b.width };
+            Layout { ro, ri, half, chamfer, rp: (ro + ri) / 2.0, rb, xs, len, gap }
+        }
+        Kind::Needle => {
+            let drawn = b.ty == "drawn";
+            let shell = if drawn { 0.2 * h } else { 0.0 };
+            let rb = (if b.inner_ring {
+                if drawn { 0.35 } else { 0.3 }
+            } else if drawn {
+                0.45
+            } else {
+                0.4
+            }) * h
+                * 0.5;
+            let rp = if drawn {
+                ro - shell - rb
+            } else {
+                ri + (if b.inner_ring { 0.3 * h } else { 0.0 }) + rb
+            };
+            let end = if drawn { shell } else { 0.1 * b.width };
+            let n = b.rows;
+            let len = (b.width - 2.0 * end - (n + 1.0) * gap) / n;
+            let xs: Vec<f64> = (0..count_of(n)).map(|i| -half + end + gap + len / 2.0 + i as f64 * (len + gap)).collect();
+            Layout { ro, ri, half, chamfer, rp, rb, xs, len, gap }
+        }
+    }
+}
+
+/// band: a ring's section above the axis (see bearingShapes.ts).
+fn band(face: &[P], left: f64, right: f64, edge: f64, c: f64) -> Vec<P> {
+    let back = if edge > face[0].y { -c } else { c };
+    let mut pts = face.to_vec();
+    pts.push(p(right, edge + back));
+    pts.push(p(right - c, edge));
+    pts.push(p(left + c, edge));
+    pts.push(p(left, edge + back));
+    pts
+}
+
+fn outer_ring_pts(face: &[P], s: &Layout) -> Vec<P> {
+    band(face, -s.half, s.half, s.ro, s.chamfer)
+}
+
+fn inner_ring_pts(face: &[P], s: &Layout) -> Vec<P> {
+    band(face, -s.half, s.half, s.ri, s.chamfer)
+}
+
+/// ballFace: a ring's face over the balls (sign 1) or under them (-1), levels as (left, right) pairs per ball.
+fn ball_face(s: &Layout, sign: f64, levels: &[(f64, f64)]) -> Vec<P> {
+    let mut pts = vec![p(-s.half, s.rp + sign * levels[0].0)];
+    for (i, &cx) in s.xs.iter().enumerate() {
+        let (l, r) = levels[i];
+        let a0 = js::atan2(sign * l, -(s.rb * s.rb - l * l).sqrt());
+        let a1 = js::atan2(sign * r, (s.rb * s.rb - r * r).sqrt());
+        for k in 0..=ARC_STEPS {
+            let a = a0 + ((a1 - a0) * k as f64) / ARC_STEPS as f64;
+            pts.push(p(cx + s.rb * js::cos(a), s.rp + s.rb * js::sin(a)));
+        }
+    }
+    let last = levels[levels.len() - 1];
+    pts.push(p(s.half, s.rp + sign * last.1));
+    pts
+}
+
+/// rollerFace: a ring's face over cylindrical rollers (sign 1) or under them (-1), with ribs where `ribs` says so.
+fn roller_face(s: &Layout, sign: f64, ribs: &[bool], rib: f64) -> Vec<P> {
+    let race = s.rp + sign * s.rb;
+    let ribbed = s.rp + sign * (s.rb - rib);
+    let level = |i: usize| -> f64 {
+        if ribs.get(i).copied().unwrap_or(false) {
+            ribbed
+        } else {
+            race
+        }
+    };
+    let mut pts = vec![p(-s.half, level(0))];
+    for (i, &cx) in s.xs.iter().enumerate() {
+        let left = cx - s.len / 2.0 - s.gap;
+        let right = cx + s.len / 2.0 + s.gap;
+        pts.push(p(left, level(i)));
+        pts.push(p(left, race));
+        pts.push(p(right, race));
+        pts.push(p(right, level(i + 1)));
+    }
+    pts.push(p(s.half, level(s.xs.len())));
+    pts
+}
+
+/// cylinder: a cylindrical roller (or needle) cut along its axis, its corners chamfered.
+fn cylinder(cx: f64, cy: f64, len: f64, r: f64) -> Vec<P> {
+    let c = js::min(0.15 * r, 0.1 * len);
+    let l = len / 2.0;
+    vec![
+        p(cx - l + c, cy - r),
+        p(cx + l - c, cy - r),
+        p(cx + l, cy - r + c),
+        p(cx + l, cy + r - c),
+        p(cx + l - c, cy + r),
+        p(cx - l + c, cy + r),
+        p(cx - l, cy + r - c),
+        p(cx - l, cy - r + c),
+    ]
+}
+
+/// barrel: a self-aligning bearing's barrel roller cut along its axis, tilted `tilt`: its outline and its inner side.
+fn barrel(s: &Layout, tilt: f64) -> (Vec<P>, Vec<P>) {
+    let sphere = s.rp + s.rb;
+    let reach = sphere - s.rb;
+    let centre = p(reach * js::sin(tilt), reach * js::cos(tilt));
+    let along = p(js::cos(tilt), -js::sin(tilt));
+    let out = p(js::sin(tilt), js::cos(tilt));
+    let at = |u: f64, v: f64| -> P { p(centre.x + u * along.x + v * out.x, centre.y + u * along.y + v * out.y) };
+    let mut over: Vec<P> = Vec::new();
+    let mut under: Vec<P> = Vec::new();
+    for k in 0..=ARC_STEPS {
+        let u = -s.len / 2.0 + (s.len * k as f64) / ARC_STEPS as f64;
+        let v = (sphere * sphere - u * u).sqrt() - reach;
+        over.push(at(u, v));
+        under.push(at(u, -v));
+    }
+    let mut outline = under.clone();
+    over.reverse();
+    outline.extend(over);
+    (outline, under)
+}
+
+/// sphereFace: the outer ring's face on a self-aligning bearing, on the sphere about the origin.
+fn sphere_face(s: &Layout) -> Vec<P> {
+    let sphere = s.rp + s.rb;
+    (0..=ARC_STEPS * 2)
+        .map(|k| {
+            let x = -s.half + (2.0 * s.half * k as f64) / (ARC_STEPS as f64 * 2.0);
+            p(x, (sphere * sphere - x * x).sqrt())
+        })
+        .collect()
+}
+
+/// barrelFace: the inner ring's face under barrel rollers.
+fn barrel_face(s: &Layout, unders: &[Vec<P>], rib: f64, slope: f64) -> Vec<P> {
+    let gap = s.gap + rib * slope;
+    let first = unders[0][0];
+    let last = *unders[unders.len() - 1].last().unwrap_or(&first);
+    let mut pts = vec![p(-s.half, first.y + rib), p(first.x - gap, first.y + rib), p(first.x - gap, first.y)];
+    for u in unders {
+        pts.extend(u.iter().copied());
+    }
+    pts.push(p(last.x + gap, last.y));
+    pts.push(p(last.x + gap, last.y + rib));
+    pts.push(p(s.half, last.y + rib));
+    pts
+}
+
+/// contact: a ball's contact line, its angle CONTACT_ANGLE times `lean`, through the ball at `cx`.
+fn contact(lines: &mut Vec<Vec<P>>, s: &Layout, cx: f64, lean: f64) {
+    let a = (lean * 40.0 * PI) / 180.0;
+    let r = 1.5 * s.rb;
+    lines.push(vec![p(cx - r * js::sin(a), s.rp + r * js::cos(a)), p(cx + r * js::sin(a), s.rp - r * js::cos(a))]);
+}
+
+/// upperSection: the section above the axis.
+struct Section {
+    rings: Vec<Vec<P>>,
+    rollers: Vec<Vec<P>>,
+    balls: Vec<(P, f64)>,
+    lines: Vec<Vec<P>>,
+    outer_min: f64,
+    inner_max: f64,
+}
+
+fn upper_section(b: &Bearing) -> Section {
+    let s = layout(b);
+    let mut rings: Vec<Vec<P>> = Vec::new();
+    let mut rollers: Vec<Vec<P>> = Vec::new();
+    let mut balls: Vec<(P, f64)> = Vec::new();
+    let mut lines: Vec<Vec<P>> = Vec::new();
+    let outer_face: Vec<P>;
+    let inner_face: Option<Vec<P>>;
+    match b.kind {
+        Kind::Ball => {
+            // how far from the balls' centres the rings' faces meet them (see bearingShapes.ts)
+            let deep = 0.6 * s.rb;
+            let held = 0.45 * s.rb;
+            let relieved = 0.9 * s.rb;
+            let (outer, inner): (Vec<(f64, f64)>, Vec<(f64, f64)>) = match b.ty.as_str() {
+                "single-radial" => (vec![(deep, deep)], vec![(deep, deep)]),
+                "double-radial" => (vec![(deep, deep), (deep, deep)], vec![(deep, deep), (deep, deep)]),
+                "single-angular" => {
+                    contact(&mut lines, &s, 0.0, 1.0);
+                    (vec![(held, relieved)], vec![(relieved, held)])
+                }
+                _ => {
+                    // back to back (an out-of-range type takes this too, as the TypeScript does)
+                    contact(&mut lines, &s, s.xs.first().copied().unwrap_or(f64::NAN), -1.0);
+                    contact(&mut lines, &s, s.xs.get(1).copied().unwrap_or(f64::NAN), 1.0);
+                    (vec![(relieved, held), (held, relieved)], vec![(held, relieved), (relieved, held)])
+                }
+            };
+            outer_face = ball_face(&s, 1.0, &outer);
+            inner_face = Some(ball_face(&s, -1.0, &inner));
+            for &cx in &s.xs {
+                balls.push((p(cx, s.rp), s.rb));
+            }
+        }
+        Kind::Roller if b.ty == "single-self" || b.ty == "double-self" => {
+            let rib = 0.4 * s.rb;
+            let reach = s.rp;
+            let tilts: Vec<f64> = if b.ty == "single-self" {
+                vec![0.0]
+            } else {
+                let t = js::asin(s.half / 2.0 / reach);
+                vec![-t, t]
+            };
+            let barrels: Vec<(Vec<P>, Vec<P>)> = tilts.iter().map(|&t| barrel(&s, t)).collect();
+            for r in &barrels {
+                rollers.push(r.0.clone());
+            }
+            outer_face = sphere_face(&s);
+            let unders: Vec<Vec<P>> = barrels.iter().map(|r| r.1.clone()).collect();
+            inner_face = Some(barrel_face(&s, &unders, rib, js::tan(tilts[0].abs())));
+        }
+        Kind::Roller => {
+            let rib = 0.4 * s.rb;
+            // separable (NU): the outer ring ribbed, the inner plain; single row: both ribbed; double row (NNU): the outer
+            // ring ribbed at its sides and between the rows
+            let double = b.ty == "double";
+            let outer_ribs: Vec<bool> = if double { vec![true, true, true] } else { vec![true, true] };
+            let inner_ribs: Vec<bool> = if b.ty == "single" {
+                vec![true, true]
+            } else if double {
+                vec![false, false, false]
+            } else {
+                vec![false, false]
+            };
+            outer_face = roller_face(&s, 1.0, &outer_ribs, rib);
+            inner_face = Some(roller_face(&s, -1.0, &inner_ribs, rib));
+            for &cx in &s.xs {
+                rollers.push(cylinder(cx, s.rp, s.len, s.rb));
+            }
+        }
+        Kind::Needle => {
+            let top = s.rp + s.rb;
+            if b.ty == "drawn" {
+                // a thin drawn shell, its lips turned down past the needles' ends to their axis
+                let t = s.ro - top;
+                rings.push(vec![
+                    p(-s.half, s.rp),
+                    p(-s.half, s.ro),
+                    p(s.half, s.ro),
+                    p(s.half, s.rp),
+                    p(s.half - t, s.rp),
+                    p(s.half - t, top),
+                    p(-s.half + t, top),
+                    p(-s.half + t, s.rp),
+                ]);
+                outer_face = Vec::new();
+            } else {
+                let rib_to = top - 0.6 * s.rb;
+                let end = 0.1 * b.width;
+                outer_face = vec![
+                    p(-s.half, rib_to),
+                    p(-s.half + end, rib_to),
+                    p(-s.half + end, top),
+                    p(s.half - end, top),
+                    p(s.half - end, rib_to),
+                    p(s.half, rib_to),
+                ];
+            }
+            inner_face = if b.inner_ring { Some(vec![p(-s.half, s.rp - s.rb), p(s.half, s.rp - s.rb)]) } else { None };
+            for &cx in &s.xs {
+                rollers.push(cylinder(cx, s.rp, s.len, s.rb));
+            }
+        }
+    }
+    if !outer_face.is_empty() {
+        rings.push(outer_ring_pts(&outer_face, &s));
+    }
+    if let Some(f) = &inner_face {
+        rings.push(inner_ring_pts(f, &s));
+    }
+    let outer_min = if outer_face.is_empty() {
+        s.rp + s.rb
+    } else {
+        js::min_of(&outer_face.iter().map(|q| q.y).collect::<Vec<f64>>())
+    };
+    let inner_max = match &inner_face {
+        Some(f) => js::max_of(&f.iter().map(|q| q.y).collect::<Vec<f64>>()),
+        None => s.ri,
+    };
+    Section { rings, rollers, balls, lines, outer_min, inner_max }
+}
+
+/// bothHalves: the section above the axis drawn above and below it in `d`.
+fn both_halves(d: &mut Drawing, outlines: &[Vec<P>], lines: &[Vec<P>], circles: &[(P, f64)]) {
+    for sign in [1.0_f64, -1.0] {
+        let way = |pts: &[P]| -> Vec<P> {
+            if sign > 0.0 {
+                pts.to_vec()
+            } else {
+                pts.iter().map(|q| flip_y(*q)).collect()
+            }
+        };
+        for o in outlines {
+            d.outlines.push(way(o));
+        }
+        for l in lines {
+            d.lines.push(way(l));
+        }
+        for (c, r) in circles {
+            d.circles.push((p(c.x, sign * c.y), *r));
+        }
+    }
+}
+
+/// simplifiedSide: ISO 8826-1's simplified bearing cut through its axis, with a free-standing upright cross.
+fn simplified_side(d: &mut Drawing, left: f64, right: f64, ri: f64, ro: f64) {
+    let arm = 0.25 * js::min(right - left, ro - ri);
+    let middle = (left + right) / 2.0;
+    for sign in [1.0_f64, -1.0] {
+        let mid = (sign * (ro + ri)) / 2.0;
+        d.outlines.push(vec![p(left, sign * ri), p(right, sign * ri), p(right, sign * ro), p(left, sign * ro)]);
+        d.lines.push(vec![p(middle - arm, mid), p(middle + arm, mid)]);
+        d.lines.push(vec![p(middle, mid - arm), p(middle, mid + arm)]);
+    }
+}
+
+/// bearingSide: the bearing cut through its axis, which runs left to right (see bearingShapes.ts).
+fn bearing_side(b: &Bearing, beyond: Option<f64>) -> Drawing {
+    let mut d = Drawing::default();
+    let s = layout(b);
+    if b.detail {
+        let up = upper_section(b);
+        let outlines: Vec<Vec<P>> = up.rings.iter().chain(up.rollers.iter()).cloned().collect();
+        both_halves(&mut d, &outlines, &up.lines, &up.balls);
+    } else {
+        simplified_side(&mut d, -s.half, s.half, s.ri, s.ro);
+    }
+    if let Some(bd) = beyond {
+        d.lines.push(vec![p(-s.half - bd, 0.0), p(s.half + bd, 0.0)]);
+    }
+    d
+}
+
+/// elementCount: how many rolling elements go round, as many as fit with a cage's space between them.
+fn element_count(b: &Bearing, s: &Layout) -> usize {
+    let spacing = match b.kind {
+        Kind::Ball => 1.3,
+        Kind::Roller => 1.25,
+        Kind::Needle => 1.12,
+    };
+    let n = js::max(3.0, js::min(400.0, ((2.0 * PI * s.rp) / (2.0 * s.rb * spacing)).floor()));
+    if n.is_nan() {
+        0
+    } else {
+        n as usize
+    }
+}
+
+/// elementRing: `n` rolling elements round the pitch radius `rp`, each a circle, drawn only where it shows between the rings' edges.
+fn element_ring(d: &mut Drawing, rp: f64, rb: f64, outer_edge: f64, inner_edge: f64, n: usize) {
+    let span = |edge: f64| -> f64 { js::acos(js::max(-1.0, js::min(1.0, (edge * edge - rp * rp - rb * rb) / (2.0 * rp * rb)))) };
+    let from = span(outer_edge);
+    let to = span(inner_edge);
+    let deg = |r: f64| -> f64 { (r * 180.0) / PI };
+    for i in 0..n {
+        let at = PI / 2.0 + (2.0 * PI * i as f64) / n as f64;
+        let c = p(rp * js::cos(at), rp * js::sin(at));
+        if from <= 0.0 && to >= PI {
+            d.circles.push((c, rb));
+            continue;
+        }
+        if to <= from {
+            continue;
+        }
+        d.arcs.push((c, rb, deg(at + from), deg(to - from)));
+        d.arcs.push((c, rb, deg(at - to), deg(to - from)));
+    }
+}
+
+/// bearingFront: the bearing seen down its axis (see bearingShapes.ts).
+fn bearing_front(b: &Bearing, beyond: Option<f64>) -> Drawing {
+    let mut d = Drawing::default();
+    let s = layout(b);
+    let centre = p(0.0, 0.0);
+    d.circles.push((centre, s.ro));
+    d.circles.push((centre, s.ri));
+    if b.detail {
+        let up = upper_section(b);
+        let drawn = b.kind == Kind::Needle && b.ty == "drawn";
+        if !drawn {
+            d.circles.push((centre, s.ro - s.chamfer));
+        }
+        if b.kind != Kind::Needle || b.inner_ring {
+            d.circles.push((centre, s.ri + s.chamfer));
+        }
+        let outer_edge = if drawn { s.rp } else { up.outer_min };
+        let inner_edge = up.inner_max;
+        d.circles.push((centre, outer_edge));
+        if inner_edge > s.ri {
+            d.circles.push((centre, inner_edge));
+        }
+        element_ring(&mut d, s.rp, s.rb, outer_edge, inner_edge, element_count(b, &s));
+    }
+    front_centre(&mut d, s.ro, beyond);
+    d
+}
+
+/// The module's operations of this file so far (ops 601 to 604, own 1 to 4).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
         // lockNutFront(nut, washer, beyond): the nut's eight sizes, the washer flag (0 or 1), beyond (or null)
@@ -162,6 +651,16 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         2 => {
             let n = lock_nut_arg(input)?;
             Ok(drawing_value(&lock_nut_side(&n, opt_num(input, 8)?)))
+        }
+        // bearingSide(bearing, beyond): the bearing's eight values, then beyond (or null)
+        3 => {
+            let b = bearing_arg(input)?;
+            Ok(drawing_value(&bearing_side(&b, opt_num(input, 8)?)))
+        }
+        // bearingFront(bearing, beyond)
+        4 => {
+            let b = bearing_arg(input)?;
+            Ok(drawing_value(&bearing_front(&b, opt_num(input, 8)?)))
         }
         _ => Err(format!("no operation {own} in bearing_shapes")),
     }

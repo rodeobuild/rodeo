@@ -9,7 +9,22 @@
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { LOCK_NUTS, lockNutFront, lockNutFrontTs, lockNutSide, lockNutSideTs, type LockNutSize } from "./bearingShapes.ts";
+import {
+  LOCK_NUTS,
+  lockNutFront,
+  lockNutFrontTs,
+  lockNutSide,
+  lockNutSideTs,
+  type LockNutSize,
+  bearingSide,
+  bearingSideTs,
+  bearingFront,
+  bearingFrontTs,
+  radialArgs,
+  type BallBearing,
+  type RollerBearing,
+  type NeedleBearing,
+} from "./bearingShapes.ts";
 import type { HoleDrawing } from "./machineShapes.ts";
 
 let failures = 0;
@@ -148,8 +163,86 @@ const CASES = 900;
   }
 }
 
-for (const [name, r] of tally) {
-  console.log(`${name}: ${r.cases} cases, ${r.nonEmpty} non-empty, ${r.handed} handed`);
+// ---- radial bearings: 603 bearingSide, 604 bearingFront ----
+
+type Radial = BallBearing | RollerBearing | NeedleBearing;
+const BALL_TYPES = ["single-radial", "single-angular", "double-radial", "double-angular"] as const;
+const ROLLER_TYPES = ["single-separable", "single", "single-self", "double", "double-self"] as const;
+const NEEDLE_TYPES = ["machined", "drawn"] as const;
+
+/** A seeded radial bearing: a made-up one half the time (sized as a bearing), else any sizes; every kind and type. */
+function radialOf(r: () => number): Radial {
+  const sized = r() < 0.5;
+  const inside = sized ? 5 + r() * 200 : size(r);
+  const outside = sized ? inside + 2 + r() * 100 : size(r);
+  const width = sized ? 3 + r() * 60 : size(r);
+  const detail = r() < 0.5;
+  const k = r();
+  if (k < 0.34) return { kind: "ball", type: pick(r, BALL_TYPES), inside, outside, width, detail };
+  if (k < 0.67) return { kind: "roller", type: pick(r, ROLLER_TYPES), inside, outside, width, detail };
+  // rows: mostly 0 to 4, and a few that are not whole, not positive or not numbers
+  const rows = r() < 0.85 ? Math.floor(r() * 5) : pick(r, [2.5, -1, NaN, 0, 1.9]);
+  return { kind: "needle", type: pick(r, NEEDLE_TYPES), inside, outside, width, detail, rows, innerRing: r() < 0.5 };
+}
+
+const RADIAL_CASES = 900;
+const RADIAL_GRID: [number, number, number][] = [
+  [10, 22, 6],
+  [0, 0, 0],
+  [1e-7, 2e-7, 1e-7],
+  [1e5, 1.2e5, 1e4],
+  [20, -30, 5],
+  [30, 20, -5],
+  [NaN, 20, 5],
+];
+
+// 603 and 604: every kind and type, detail or not, the inner ring or not, beyond or not, on the made-up series and a grid of
+// tiny, huge, zero, negative and not-a-number sizes
+{
+  const rng = prng(603);
+  const r3 = row("bearingSide");
+  const r4 = row("bearingFront");
+  const cases: { b: Radial; beyond: number | null; tag: string }[] = [];
+  for (let i = 0; i < RADIAL_CASES; i++) cases.push({ b: radialOf(rng), beyond: nullableSize(rng, 0.4), tag: `case ${i}` });
+  for (const ty of BALL_TYPES) {
+    for (const detail of [true, false]) {
+      for (const [inside, outside, width] of RADIAL_GRID) {
+        for (const beyond of [null, 3]) cases.push({ b: { kind: "ball", type: ty, inside, outside, width, detail }, beyond, tag: `grid ball ${ty}` });
+      }
+    }
+  }
+  for (const ty of ROLLER_TYPES) {
+    for (const detail of [true, false]) {
+      for (const [inside, outside, width] of RADIAL_GRID) {
+        for (const beyond of [null, 3]) cases.push({ b: { kind: "roller", type: ty, inside, outside, width, detail }, beyond, tag: `grid roller ${ty}` });
+      }
+    }
+  }
+  for (const ty of NEEDLE_TYPES) {
+    for (const detail of [true, false]) {
+      for (const [inside, outside, width] of RADIAL_GRID) {
+        for (const beyond of [null, 3]) {
+          for (const rows of [0, 1, 2, 4, 2.5, -1]) {
+            for (const innerRing of [true, false]) {
+              cases.push({ b: { kind: "needle", type: ty, inside, outside, width, detail, rows, innerRing }, beyond, tag: `grid needle ${ty} rows ${rows}` });
+            }
+          }
+        }
+      }
+    }
+  }
+  for (const { b, beyond, tag } of cases) {
+    r3.cases++;
+    r4.cases++;
+    if (handedOver(603, [...radialArgs(b), beyond])) r3.handed++;
+    if (handedOver(604, [...radialArgs(b), beyond])) r4.handed++;
+    const want3 = bearingSideTs(b, beyond);
+    check(same(bearingSide(b, beyond), want3), `bearingSide ${tag}`);
+    if (drawingFull(want3)) r3.nonEmpty++;
+    const want4 = bearingFrontTs(b, beyond);
+    check(same(bearingFront(b, beyond), want4), `bearingFront ${tag}`);
+    if (drawingFull(want4)) r4.nonEmpty++;
+  }
 }
 
 // Timing: a typical nut, the TypeScript body against the routed export (module in use).
@@ -170,6 +263,15 @@ function time(label: string, n: number, ts: () => unknown, mod: () => unknown): 
   const km10 = LOCK_NUTS.find((n) => n.id === "KM10") ?? LOCK_NUTS[0]!;
   time("lockNutFront (KM 10, washer)", 4000, () => lockNutFrontTs(km10, true, 5), () => lockNutFront(km10, true, 5));
   time("lockNutSide (KM 10)", 4000, () => lockNutSideTs(km10, 5), () => lockNutSide(km10, 5));
+  const roller: RollerBearing = { kind: "roller", type: "single", inside: 40, outside: 80, width: 18, detail: true };
+  const ball: BallBearing = { kind: "ball", type: "single-angular", inside: 40, outside: 80, width: 18, detail: true };
+  time("bearingSide (roller, detail)", 2000, () => bearingSideTs(roller, 5), () => bearingSide(roller, 5));
+  time("bearingFront (roller, detail)", 2000, () => bearingFrontTs(roller, 5), () => bearingFront(roller, 5));
+  time("bearingFront (ball angular, detail)", 2000, () => bearingFrontTs(ball, 5), () => bearingFront(ball, 5));
+}
+
+for (const [name, r] of tally) {
+  console.log(`${name}: ${r.cases} cases, ${r.nonEmpty} non-empty, ${r.handed} handed`);
 }
 
 console.log(failures === 0 ? "all checks passed" : `${failures} failures`);
