@@ -643,6 +643,15 @@ when its fix lands.
   numbers. Dropped by end() (the pointer's up), and when the stroke is collected without it (a FinalizationRegistry);
   with no module, or one that stops answering, the stroke replays on a TypeScript copy (brushStrokeWasm.check.ts: 171
   checks, the module gone mid-stroke included).
+  2026-12-19, step 4 (first calls): what lost the first call was the compiled code, not the copies. A big loop's first
+  call runs the baseline code (V8 optimises in the background, and a running call does not switch over), so the warm-up
+  must run long enough for the optimised code to exist: 20 ms (the default) left equalize's first call at 175 ms
+  against 91 after 1.5 s of warm-up (its warm median 84). formatWarm.ts's HOT_MS gives raster 2 s in the worker
+  (off the page's thread). With that, at 2048² every first call wins or ties against TypeScript (colorBalance 61-64
+  against 80, gradientMap 38-40 against 52-53, gradientOf 34-38 against 145-155, equalize 83-95 against 83-97 level).
+  The three whole-picture ops also write their answers straight into the answer (colour.rs: map_rgb_into,
+  remap_luma_into, gradient_map_into, equalize_into, colour_balance_into): one picture copy fewer each; that did not
+  show in the first call (the tier-up did) but it is one less 16 MB copy a call.
 - vwx part 8 small calls, per call: countOf 1.10 against 0.30 µs, cloudToMeshFile (40 points) 12.2 against 1.9,
   sheetEntriesFilled 0.45 against 0.04, moduleReadsNodes 0.40 against 0.01, growBoxFaces 2.5 against 1.7; whole
   calls: flatParts (20 parts) 1.56 against 0.88 ms, sourceDataProblems (400 polygons) 2.21 against 1.57 ms;

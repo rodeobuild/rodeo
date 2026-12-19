@@ -10,6 +10,8 @@ export interface WarmRequest {
   readonly module: WebAssembly.Module;
   /** [op, the input's bytes] for rodeo_call, as WasmSlot.warmCalls gives them */
   readonly calls: readonly (readonly [number, Uint8Array])[];
+  /** how long the calls run hot (warmModule's ms); the default (format's WARM_HOT_MS) when absent */
+  readonly ms?: number;
 }
 
 /** Whether every call ran (an error answer counts: its code ran; a trap does not). */
@@ -21,5 +23,5 @@ const scope = self as unknown as {
 };
 
 scope.onmessage = async ({ data }) => {
-  scope.postMessage({ ran: await warmModule(data.module, data.calls) });
+  scope.postMessage({ ran: await warmModule(data.module, data.calls, data.ms) });
 };

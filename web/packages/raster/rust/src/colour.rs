@@ -142,8 +142,15 @@ fn shift_unit(v: f64, a: f64) -> f64 {
 }
 
 /// mapRgb: each pixel's red, green and blue through f (which writes three values into o), alpha kept from dst.
-fn map_rgb(src: &[u8], dst: &[u8], mut f: impl FnMut(f64, f64, f64, &mut [f64; 3])) -> Vec<u8> {
-    let mut d = dst.to_vec();
+fn map_rgb(src: &[u8], dst: &[u8], f: impl FnMut(f64, f64, f64, &mut [f64; 3])) -> Vec<u8> {
+    let mut d = vec![0u8; dst.len()];
+    map_rgb_into(src, dst, &mut d, f);
+    d
+}
+
+/// map_rgb written into `d` (the answer's own bytes): dst's bytes, with the colour of each pixel's RGB replaced.
+fn map_rgb_into(src: &[u8], dst: &[u8], d: &mut [u8], mut f: impl FnMut(f64, f64, f64, &mut [f64; 3])) {
+    d.copy_from_slice(dst);
     let mut o = [0.0f64; 3];
     let mut i = 0;
     while i < src.len() {
@@ -153,7 +160,6 @@ fn map_rgb(src: &[u8], dst: &[u8], mut f: impl FnMut(f64, f64, f64, &mut [f64; 3
         d[i + 2] = byte(o[2]);
         i += 4;
     }
-    d
 }
 
 /// The parameters: a number list at input index 4 (a Float64Array from the TypeScript).
@@ -218,9 +224,9 @@ fn hue_saturation(src: &[u8], dst: &[u8], p: &[f64]) -> Vec<u8> {
     })
 }
 
-fn colour_balance(src: &[u8], dst: &[u8], p: &[f64]) -> Vec<u8> {
+fn colour_balance_into(src: &[u8], dst: &[u8], p: &[f64], out: &mut [u8]) {
     let preserve = p[9] != 0.0;
-    map_rgb(src, dst, |r, g, b, o| {
+    map_rgb_into(src, dst, out, |r, g, b, o| {
         let l = luma(r, g, b) / 255.0;
         let ws = 1.0 - smoothstep(0.0, 0.5, l);
         let wh = smoothstep(0.5, 1.0, l);
@@ -536,7 +542,13 @@ fn channel_luts(src: &[u8]) -> [[f64; 256]; 3] {
 
 /// The luminosity through a table, the colour kept (Equalize's and Auto Contrast's pixel step).
 fn remap_luma(src: &[u8], dst: &[u8], map: &[f64; 256]) -> Vec<u8> {
-    map_rgb(src, dst, |r, g, b, o| {
+    let mut d = vec![0u8; dst.len()];
+    remap_luma_into(src, dst, map, &mut d);
+    d
+}
+
+fn remap_luma_into(src: &[u8], dst: &[u8], map: &[f64; 256], d: &mut [u8]) {
+    map_rgb_into(src, dst, d, |r, g, b, o| {
         let y = luma(r, g, b);
         let ny = map[clamp(js::round(y), 0.0, 255.0) as usize];
         let k = if y > 0.0 { ny / y } else { 0.0 };
@@ -546,7 +558,7 @@ fn remap_luma(src: &[u8], dst: &[u8], map: &[f64; 256]) -> Vec<u8> {
     })
 }
 
-fn equalize(src: &[u8], dst: &[u8]) -> Vec<u8> {
+fn equalize_into(src: &[u8], dst: &[u8], out: &mut [u8]) {
     let hist = histogram(src, 3);
     let mut cdf = [0.0f64; 256];
     let mut acc = 0.0f64;
@@ -564,7 +576,7 @@ fn equalize(src: &[u8], dst: &[u8]) -> Vec<u8> {
         let v = if total - first <= 0.0 { x as f64 } else { ((cdf[x] - first) / (total - first)) * 255.0 };
         map[x] = byte(v) as f64;
     }
-    remap_luma(src, dst, &map)
+    remap_luma_into(src, dst, &map, out)
 }
 
 fn auto_contrast(src: &[u8], dst: &[u8]) -> Vec<u8> {
@@ -631,8 +643,8 @@ fn noise_at(i: usize) -> f64 {
 
 /// Gradient Map: each pixel's luminosity (rounded, dithered when asked) picks its colour from the 256-entry table
 /// (768 numbers, red, green, blue per entry, built by the TypeScript from the stops).
-fn gradient_map(src: &[u8], dst: &[u8], table: &[f64], dither: bool) -> Vec<u8> {
-    let mut d = dst.to_vec();
+fn gradient_map_into(src: &[u8], dst: &[u8], table: &[f64], dither: bool, d: &mut [u8]) {
+    d.copy_from_slice(dst);
     for i in (0..src.len()).step_by(4) {
         let mut y = js::round(luma(src[i] as f64, src[i + 1] as f64, src[i + 2] as f64));
         if dither {
@@ -643,7 +655,6 @@ fn gradient_map(src: &[u8], dst: &[u8], table: &[f64], dither: bool) -> Vec<u8> 
             d[i + k] = byte(table[t * 3 + k]);
         }
     }
-    d
 }
 
 fn num(v: &Value) -> f64 {
@@ -665,30 +676,39 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
         return Err("a picture of its size".into());
     }
     let (w, h) = (w as usize, h as usize);
+    // colour balance (7), equalize (14) and gradient map (18) write their pictures into the answer's own bytes: no Vec
+    // and no second copy of the picture (each was a full copy in and out of the module, which the first call paid for)
+    match own {
+        7 => {
+            let p = params(input.at(4))?;
+            return Ok(crate::bytes_answer(dst.len(), |out| colour_balance_into(src, dst, p, out)));
+        }
+        14 => return Ok(crate::bytes_answer(dst.len(), |out| equalize_into(src, dst, out))),
+        18 => {
+            let table = params(input.at(4))?;
+            if table.len() != 768 {
+                return Err("a gradient table has 256 colours".into());
+            }
+            let dither = num(input.at(5)) != 0.0;
+            return Ok(crate::bytes_answer(dst.len(), |out| gradient_map_into(src, dst, table, dither, out)));
+        }
+        _ => {}
+    }
     let out = match own {
         5 => {
             let p = params(input.at(4))?;
             vibrance(src, dst, p[0], p[1])
         }
         6 => hue_saturation(src, dst, params(input.at(4))?),
-        7 => colour_balance(src, dst, params(input.at(4))?),
         8 => black_and_white(src, dst, params(input.at(4))?),
         9 => photo_filter(src, dst, params(input.at(4))?),
         10 => channel_mixer(src, dst, params(input.at(4))?),
         11 => selective_colour(src, dst, params(input.at(4))?),
         12 => replace_colour(src, dst, params(input.at(4))?),
         13 => shadows_highlights(src, dst, w, h, params(input.at(4))?),
-        14 => equalize(src, dst),
         15 => auto_contrast(src, dst),
         16 => auto_tone(src, dst),
         17 => auto_colour(src, dst),
-        18 => {
-            let table = params(input.at(4))?;
-            if table.len() != 768 {
-                return Err("a gradient table has 256 colours".into());
-            }
-            gradient_map(src, dst, table, num(input.at(5)) != 0.0)
-        }
         _ => return Err(format!("no operation {own} in colour")),
     };
     Ok(Value::Bytes(out))
