@@ -5,6 +5,9 @@
 import type { Pt } from "@rodeo.build/vwx";
 import type { Drawing } from "@rodeo.build/stage/detailShapes";
 import { degToRad, dist, offsetPolyline } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** Draw 2D: a simple line, a line with square or round posts, or full detail */
 export type FenceDraw = "line" | "squarePosts" | "roundPosts" | "full";
@@ -136,6 +139,69 @@ export function fenceProblem(f: Fence): string | null {
  * run the whole fence when continuous); footers and their drainage lie hidden under the posts.
  */
 export function fence(path: readonly Pt[], closed: boolean, f: Fence): FencePlan | string {
+  const problem = fenceProblem(f);
+  if (problem) return problem;
+  const out = wasm.call(701, [flatPts2(path), closed ? 1 : 0, fenceOpts(f)]);
+  return out !== NO_WASM ? planOf(out) : fenceTs(path, closed, f);
+}
+
+const DRAWS: readonly FenceDraw[] = ["line", "squarePosts", "roundPosts", "full"];
+const CORNERS: readonly CornerAlign[] = ["previous", "next", "bisect"];
+const FOOTERS: readonly FooterShape[] = ["none", "square", "round"];
+const RAIL_OFFSETS: readonly RailOffset[] = ["centre", "front", "rear", "onFront", "custom"];
+const INFILLS: readonly FenceInfill[] = ["rails", "panel", "vertical", "horizontal"];
+
+/** The options as fence.rs reads them: enums as their index in the lists above, booleans as 0 or 1, in this order. */
+export function fenceOpts(f: Fence): number[] {
+  const b = (v: boolean): number => (v ? 1 : 0);
+  return [
+    DRAWS.indexOf(f.draw), f.offset, f.face === "left" ? 0 : 1, b(f.startPost), b(f.endPost), CORNERS.indexOf(f.cornerAlign),
+    f.spacing === "fixed" ? 0 : 1, f.distance, f.postShape === "round" ? 1 : 0, f.postWidth, f.postDepth, FOOTERS.indexOf(f.footer),
+    f.footerWidth, f.footerDepth, f.drainage, f.rails, f.railWidth, b(f.continuousRail), RAIL_OFFSETS.indexOf(f.railOffset),
+    f.railCustom, b(f.switchSides), f.railExtend, INFILLS.indexOf(f.infill), b(f.continuousInfill), f.infillOffset,
+    f.infillWidth, f.infillThickness, f.infillSpacing, f.diagonal, b(f.gravelBoard), f.gravelThickness,
+  ];
+}
+
+/** Points from a flat list of x, y pairs cut into polylines by their point counts. */
+function polylinesOf(flat: ArrayLike<number>, counts: ArrayLike<number>): Pt[][] {
+  const out: Pt[][] = [];
+  let at = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const pts: Pt[] = [];
+    for (let k = 0; k < counts[i]!; k++) pts.push({ x: flat[at + 2 * k]!, y: flat[at + 2 * k + 1]! });
+    out.push(pts);
+    at += 2 * counts[i]!;
+  }
+  return out;
+}
+
+/** A drawing from the module's five lists: outlines, lines, and circles as centre x, y and radius in threes. */
+function drawingOf(d: unknown[]): Drawing {
+  const [oFlat, oCounts, lFlat, lCounts, circ] = d as [ArrayLike<number>, ArrayLike<number>, ArrayLike<number>, ArrayLike<number>, ArrayLike<number>];
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let i = 0; i < circ.length; i += 3) circles.push({ center: { x: circ[i]!, y: circ[i + 1]! }, radius: circ[i + 2]! });
+  return { outlines: polylinesOf(oFlat, oCounts), lines: polylinesOf(lFlat, lCounts), circles };
+}
+
+/** The module's answer as a FencePlan, or the message it gives for a fence that can't be drawn as set. */
+export function planOf(out: unknown): FencePlan | string {
+  const v = out as unknown[];
+  if (v[0] === 1) return v[1] as string;
+  const [, postCount, line, hidden, infill, rails, posts] = v as [number, number, unknown[], unknown[], unknown[], unknown[], unknown[]];
+  const lineOut = line as [ArrayLike<number>, ArrayLike<number>];
+  return {
+    hidden: drawingOf(hidden),
+    infill: drawingOf(infill),
+    rails: drawingOf(rails),
+    posts: drawingOf(posts),
+    line: polylinesOf(lineOut[0], lineOut[1]),
+    postCount: postCount as number,
+  };
+}
+
+/** fence, in TypeScript (the reference fence.rs is checked against). */
+export function fenceTs(path: readonly Pt[], closed: boolean, f: Fence): FencePlan | string {
   const problem = fenceProblem(f);
   if (problem) return problem;
   const line = offsetPolyline(path, closed, -f.offset);

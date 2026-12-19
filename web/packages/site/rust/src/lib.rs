@@ -10,6 +10,7 @@
 
 pub mod clip;
 pub mod earcut;
+pub mod fence_shapes;
 pub mod grade_shapes;
 pub mod grading;
 pub mod ground_shapes;
@@ -33,6 +34,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 => path_shapes::call(own, &input),
         5 => ground_shapes::call(own, &input),
         6 => landmark::call(own, &input),
+        7 => fence_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

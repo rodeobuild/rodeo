@@ -9,6 +9,7 @@ import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import { drawn, type Part } from "./detailing.ts";
 import { PathTool } from "./paths.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 type Option<T extends string> = { readonly value: T; readonly label: string };
 
@@ -174,6 +175,7 @@ export class FenceTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startSiteWasm();
     const plan = fence(points, closed, this.f);
     if (typeof plan === "string") return plan;
     const dashed = dashedStyle();
