@@ -1212,7 +1212,7 @@ export function archicadDoorsWindows(
       const category = o.layer > 0 ? categoryOf(o.layer) : host.category;
       // its scripts' frame: x along the wall (reversed when mirrored), y out of the face it opens to, z up,
       // the origin on that face at the middle of its foot
-      const run = runOf(o, openingRunKey(o, t, width, height));
+      const run = runOf(o, openingRunKeyTs(o, t, width, height));
       const out = o.otherSide ? { x: -n.x, y: -n.y } : n;
       const frame: PartFrame = { o: [at.x + (out.x * t) / 2, at.y + (out.y * t) / 2, sill], x: [dir.x * (o.mirrored ? -1 : 1), dir.y * (o.mirrored ? -1 : 1)], y: [out.x, out.y] };
       const bodies = run ? partBodiesOf(run, frame, look) : [];
@@ -1542,7 +1542,7 @@ export function archicadPlacedObjects(
     const u: Vec = [dir.x * a2 * sx, dir.y * a2 * sx, 0];
     const v: Vec = [n.x * b2, n.y * b2, 0];
     const category = categoryOf(o.layer);
-    const run = runOf(o, () => objectRunKey(o));
+    const run = runOf(o, () => objectRunKeyTs(o));
     // a grid line's marker whose script is in Archicad's own library: its line and bubbles drawn from its parameters
     const grid = !run ? gridMarker(o, PLAN_SCALE) : null;
     if (grid) {
@@ -1639,7 +1639,7 @@ export function archicadObjects(
   // curtain walls, after the parts' runs are set up: a panel its own library part makes is that part
   const panelPart = new Map(lp.objects.filter((o) => o.owner?.kind === "curtain wall panel").map((o) => [o.owner!.guid, o]));
   const panelPartsDrawn = archicadCurtainWalls(r, setup, objects, panelPart, (own, corners, seg, storey) => {
-    const ownRun = corners ? runOf(own, () => objectRunKey(own)) : null;
+    const ownRun = corners ? runOf(own, () => objectRunKeyTs(own)) : null;
     const ownBodies = ownRun && ownRun.via !== "builtin" && corners && seg ? panelPartBodies(ownRun, corners, seg.begin, { x: seg.end.x - seg.begin.x, y: seg.end.y - seg.begin.y }, look) : [];
     if (!ownBodies.length) return null;
     return { storey, category: categoryOf(own.layer), name: own.id, type: own.libPart?.name ?? "", properties: { ...gdlSet(own.libPart?.name, own.params), ...classified(own.guid) }, bodies: ownBodies };
@@ -1976,7 +1976,7 @@ export function archicadDrafting(
     for (const ring of contours) out.put(category, { kind: "polygon", points: ring, closed: true }, outlineAttrs);
     // its stamp's plan symbol where the stamp draws one, else the zone's name, number and area
     const stamp = z.stamp ? stamps.get(z.stamp) : undefined;
-    const run = stamp ? runOf(stamp, () => objectRunKey(stamp)) : null;
+    const run = stamp ? runOf(stamp, () => objectRunKeyTs(stamp)) : null;
     const symbol = stamp && run ? partPlan(run, objectFrame(stamp, [stamp.position.x * M, stamp.position.y * M, 0], run), planLook) : [];
     for (const it of symbol) out.put(categoryOf(stamp!.layer), it.shape, it.attrs);
     if (symbol.some((it) => it.shape.kind === "text")) continue;
@@ -1992,7 +1992,7 @@ export function archicadDrafting(
     if (!out) continue;
     const category = categoryOf(o.layer);
     const corner: Vec = [o.position.x * M, o.position.y * M, 0];
-    const run = runOf(o, () => objectRunKey(o));
+    const run = runOf(o, () => objectRunKeyTs(o));
     const symbol = run ? partPlan(run, objectFrame(o, corner, run), planLook) : [];
     const grid = !run ? gridMarker(o, out.scale) : null;
     if (symbol.length) for (const it of symbol) out.put(category, it.shape, it.attrs);
