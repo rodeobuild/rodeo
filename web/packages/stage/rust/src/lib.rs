@@ -27,6 +27,7 @@ pub mod gdt_shapes;
 pub mod hop_over;
 pub mod hole_note;
 pub mod weld_shapes;
+pub mod screen_shapes;
 pub mod detail;
 pub mod adapter_slots;
 pub mod cable_sheet;
@@ -81,6 +82,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         21 => rig_shapes::call(own, &input),
         22 => gdt_shapes::call(own, &input),
         // weldingSymbol (op 2301): weld_shapes.rs
+        // ledScreen (op 2401): screen_shapes.rs
+        24 => screen_shapes::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
             _ => Err(format!("no operation {op}")),

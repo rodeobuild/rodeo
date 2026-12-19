@@ -7,6 +7,8 @@
 // can see it. Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 import type { MarkerDrawing } from "./markerShapes.ts";
 
 export type TvType = "flat" | "crt" | "crtCurved";
@@ -233,7 +235,52 @@ export function ledRow(l: LedScreen): { count: number; spacing: number; length: 
 }
 
 /** An LED array's top row with the middle of its modules' faces on the origin, facing −y, its base structure behind. A message when it can't draw. */
+/**
+ * An LED array's row, drawn by the module (screen_shapes.rs, op 2401). This file keeps the checks, the row's
+ * messages included, and sends the row's count, spacing and length; the module answers the modules and the base.
+ */
 export function ledScreen(l: LedScreen): ScreenPlan | string {
+  const row = ledRow(l);
+  if (typeof row === "string") return row;
+  if ((l.shape === "tileCap" || l.shape === "diskCap") && !(l.capDepth > 0)) return "Set the modules' Cap Depth over 0.";
+  const out = wasm.call(2401, [
+    LED_SHAPE[l.shape],
+    l.width,
+    l.capDepth,
+    l.tubeVertical ? 1 : 0,
+    l.tubeLength,
+    LED_BASE[l.base],
+    row.count,
+    row.spacing,
+    row.length,
+  ]);
+  if (out === NO_WASM) return ledScreenTs(l);
+  return screenOfFlat(out as Float64Array);
+}
+
+const LED_SHAPE: Record<LedShape, number> = { tileFlat: 0, tileCap: 1, diskFlat: 2, diskCap: 3, tube: 4, dome: 5 };
+const LED_BASE: Record<LedBase, number> = { blocks: 0, frame: 1, curtain: 2, web: 3, vertStrips: 4, horizStrips: 5, none: 6 };
+
+/** A plan from the module's flat answer: its outlines and lines (the counts), then its circles; no fill, texts or zone. */
+function screenOfFlat(flat: ArrayLike<number>): ScreenPlan {
+  const nOut = flat[0]!;
+  const nLines = flat[1]!;
+  const nCircles = flat[2]!;
+  let i = 3;
+  const lens: number[] = [];
+  for (let k = 0; k < nOut + nLines; k++) lens.push(flat[i++]!);
+  const shapes: Pt[][] = lens.map((n) => {
+    const p: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) p.push({ x: flat[i]!, y: flat[i + 1]! });
+    return p;
+  });
+  const circles: { center: Pt; radius: number }[] = [];
+  for (let k = 0; k < nCircles; k++, i += 3) circles.push({ center: { x: flat[i]!, y: flat[i + 1]! }, radius: flat[i + 2]! });
+  return { outlines: shapes.slice(0, nOut), lines: shapes.slice(nOut), circles, filled: [], texts: [], zone: [] };
+}
+
+/** ledScreen's TypeScript body (the one that runs without stage.wasm). */
+export function ledScreenTs(l: LedScreen): ScreenPlan | string {
   const row = ledRow(l);
   if (typeof row === "string") return row;
   const capped = l.shape === "tileCap" || l.shape === "diskCap";
