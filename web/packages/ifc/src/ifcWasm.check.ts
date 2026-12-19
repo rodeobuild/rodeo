@@ -10,9 +10,9 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { differ, HandedToTypeScript, NO_WASM } from "@rodeo.build/format";
 import { ifcJsonToSpfWithNotesTs, ifcXmlToSpfWithNotesTs, schemaTables, schemaTablesBlob } from "./ifcText.ts";
-import { exactArea, exactLength, vectorArea } from "./ifcArcArea.ts";
-import { loopArea, runLength } from "./ifcBoundaries.ts";
-import { applyFrame, arcThrough, composeFrames, numberOf, parseIndexedSegments, refId } from "./ifcCurves.ts";
+import { exactAreaTs, exactLengthTs, vectorAreaTs } from "./ifcArcArea.ts";
+import { loopAreaTs, runLengthTs } from "./ifcBoundaries.ts";
+import { applyFrame, arcThrough, composeFrames, numberOf, parseIndexedSegmentsTs, refId } from "./ifcCurves.ts";
 import { PREDEFINED_TYPES, predefinedSlotOf, shapeTypeOf, type IfcSchemaVersion } from "./ifcPredefined.ts";
 import {
   binaryBytesTs,
@@ -23,8 +23,8 @@ import {
   triangleUvsTs,
   urlNamesTs,
 } from "./ifcTextures.ts";
-import { polygonFaces } from "./ifcPolygons.ts";
-import { measureTriangles } from "./ifcQuantities.ts";
+import { polygonFacesTs } from "./ifcPolygons.ts";
+import { measureTrianglesTs } from "./ifcQuantities.ts";
 import { wasm } from "./wasm.ts";
 
 let failures = 0;
@@ -217,17 +217,17 @@ function same(ts: unknown, what: string, rust: () => unknown): void {
 const N = Number(process.env.IFC_WASM_ROUNDS ?? 1500);
 for (let i = 0; i < N; i++) {
   const ms = meshes();
-  same(measureTriangles(ms), `measureTriangles #${i}`, () => wasm.strict(0, ms));
+  same(measureTrianglesTs(ms),`measureTriangles #${i}`, () => wasm.strict(0, ms));
   const f = faceSet();
-  same(polygonFaces(f.points as never, f.triangles as [number, number, number][]), `polygonFaces #${i}`, () => wasm.strict(1, [f.points, f.triangles]));
+  same(polygonFacesTs(f.points as never, f.triangles as [number, number, number][]), `polygonFaces #${i}`, () => wasm.strict(1, [f.points, f.triangles]));
   const ps = pieces();
-  same(exactArea(ps as never) ?? null, `exactArea #${i}`, () => wasm.strict(2, ps));
-  same(exactLength(ps as never), `exactLength #${i}`, () => wasm.strict(3, ps));
-  same(vectorArea(ps as never), `vectorArea #${i}`, () => wasm.strict(4, ps));
+  same(exactAreaTs(ps as never) ?? null, `exactArea #${i}`, () => wasm.strict(2, ps));
+  same(exactLengthTs(ps as never), `exactLength #${i}`, () => wasm.strict(3, ps));
+  same(vectorAreaTs(ps as never), `vectorArea #${i}`, () => wasm.strict(4, ps));
   const pts = points3();
-  same(loopArea(pts), `loopArea #${i}`, () => wasm.strict(5, pts));
+  same(loopAreaTs(pts), `loopArea #${i}`, () => wasm.strict(5, pts));
   const closed = rnd() < 0.5;
-  same(runLength(pts, closed), `runLength #${i}`, () => wasm.strict(6, [pts, closed]));
+  same(runLengthTs(pts, closed), `runLength #${i}`, () => wasm.strict(6, [pts, closed]));
   // ifcCurves.ts's pure parts
   const v = anyValue(2);
   same(refId(v) ?? null, `refId #${i}`, () => wasm.strict(7, v));
@@ -238,7 +238,7 @@ for (let i = 0; i < N; i++) {
   same(applyFrame(fa, p), `applyFrame #${i}`, () => wasm.strict(9, [fa, p]));
   same(composeFrames(fa, fb), `composeFrames #${i}`, () => wasm.strict(10, [fa, fb]));
   const text = segmentText();
-  same(parseIndexedSegments(text) ?? null, `parseIndexedSegments #${i}`, () => wasm.strict(11, text));
+  same(parseIndexedSegmentsTs(text) ?? null, `parseIndexedSegments #${i}`, () => wasm.strict(11, text));
   const [ca, cb, cc] = [pt3(), pt3(), pt3()];
   if (rnd() < 0.2) cb.splice(0, 3, ...ca); // a degenerate arc
   same(arcThrough(ca, cb, cc), `arcThrough #${i}`, () => wasm.strict(12, [ca, cb, cc]));

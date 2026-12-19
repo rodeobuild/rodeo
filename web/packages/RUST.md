@@ -913,4 +913,7 @@ instance's memory before it is swapped in. Not edited (format).
 dxfReadRoute solo at ROUTE_FIRSTS=9, five runs on this state: 2 pass, 3 fail. The failures are tiny files, each over the
 0.05 ms level by 0.01 to 0.06 ms (gdal/polyline_smooth 0.159 against 0.102; AC1032/dgnunderlay 0.252 against 0.194;
 ellipse_z_extrusion_minus_1 0.148 against 0.088; lwpolyline_smooth 0.126 against 0.054), at load about 10. Not loosened.
+- ifc loopArea and exactArea (2026-12-19, ifc ops 2 and 5): a whole loop per call, 400 loops of 200 corners: loopArea 1.7 ms TypeScript
+  against 7.5 ms through the module; exactArea 200 loops of 50 pieces 2.9 against 5.6 (Node, warm). The per-call crossing and the
+  JS array to Value conversion cost more than the shoelace. Kept routed for parity; the fix is one call per file over all loops.
 - ifc refId, numberOf, applyFrame (2026-12-19, ifc op 7, 8, 9): per attribute or per point, so a crossing per call would cost more than the work. Left in TypeScript at every call site in read.ts and ifcCurves.ts; the fix is one gathered call per file (a whole curve list or all of an entity kind's frames), not yet built.

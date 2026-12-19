@@ -8,6 +8,8 @@
 // so it runs under Node in checks.
 
 import type { IfcAPI } from "web-ifc";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** An IFC line's attributes as web-ifc gives them (a reference is { value: id, type }). */
 type Line = Record<string, unknown>;
@@ -98,6 +100,12 @@ export interface IndexedSegment {
 
 /** The segments an IfcIndexedPolyCurve's Segments attribute holds, from its STEP text (`(IFCLINEINDEX((1,2)),IFCARCINDEX((2,3,4)))`). */
 export function parseIndexedSegments(text: string): IndexedSegment[] | null {
+  const out = wasm.inUse() ? wasm.call(11, text) : NO_WASM;
+  return out === NO_WASM ? parseIndexedSegmentsTs(text) : (out as IndexedSegment[] | null);
+}
+
+/** parseIndexedSegments in TypeScript (the reference the module is checked against). */
+export function parseIndexedSegmentsTs(text: string): IndexedSegment[] | null {
   const out: IndexedSegment[] = [];
   const re = /IFC(LINE|ARC)INDEX\s*\(\s*\(([^()]*)\)\s*\)/gi;
   for (let m = re.exec(text); m; m = re.exec(text)) {

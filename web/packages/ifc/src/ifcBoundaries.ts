@@ -9,12 +9,20 @@
 import type { Curve, CurveReader } from "./ifcCurves.ts";
 import { refId, numberOf } from "./ifcCurves.ts";
 import { exactArea, exactLength } from "./ifcArcArea.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** An IFC line's attributes as web-ifc gives them. */
 type Line = Record<string, unknown>;
 
 /** The area of a planar loop of 3D points (its vector area, Newell's method), in the points' squared units. */
 export function loopArea(points: readonly number[][]): number {
+  const out = wasm.inUse() ? wasm.call(5, points) : NO_WASM;
+  return out === NO_WASM ? loopAreaTs(points) : (out as number);
+}
+
+/** loopArea in TypeScript (the reference the module is checked against). */
+export function loopAreaTs(points: readonly number[][]): number {
   let x = 0;
   let y = 0;
   let z = 0;
@@ -42,6 +50,12 @@ function loopMm2(id: number, curves: CurveReader): number | null {
 
 /** The length of a run of points, in their units; a closed run adds its closing side. */
 export function runLength(points: readonly number[][], closed: boolean): number {
+  const out = wasm.inUse() ? wasm.call(6, [points, closed]) : NO_WASM;
+  return out === NO_WASM ? runLengthTs(points, closed) : (out as number);
+}
+
+/** runLength in TypeScript (the reference the module is checked against). */
+export function runLengthTs(points: readonly number[][], closed: boolean): number {
   let n = 0;
   const last = closed ? points.length : points.length - 1;
   for (let i = 0; i < last; i++) {
