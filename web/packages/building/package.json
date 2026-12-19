@@ -29,10 +29,8 @@
     "@rodeo.build/geom": "0.1.0",
     "@rodeo.build/stage": "0.1.0",
     "@rodeo.build/vwx": "0.2.1",
+    "earcut": "3.0.1",
     "polygon-clipping": "0.15.7"
-  },
-  "devDependencies": {
-    "earcut": "3.0.1"
   },
   "homepage": "https://rodeo.build",
   "repository": {
