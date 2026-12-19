@@ -2,13 +2,15 @@
 //! the TypeScript's values exactly. Built to WebAssembly as ../stage.wasm.
 //!
 //! Operations: op / 100 names the module, op % 100 its own operation. Module 0 is detailShapes (ops 1 to 99).
-//! Module 2 is stageLayout (ops 201 to 299), module 3 photometry (ops 301 to 399: poolRing, statsOf, luxOn, coverage,
-//! and planWash at 305 in wash_plan.rs). Modules 1 and 4 and 5 (stage shapes, lighting devices) are added as they are ported.
+//! Module 1 is stageShapes (ops 101 to 199: stageDeck, stagePlug, stageSteps, rampFloorLength, stageRamp and
+//! ropeAndStanchion, in stage_shapes.rs). Module 2 is stageLayout (ops 201 to 299), module 3 photometry (ops 301 to 399:
+//! poolRing, statsOf, luxOn, coverage, and planWash at 305 in wash_plan.rs). Module 4 (lighting devices) is added as it is ported.
 
 pub mod detail;
 pub mod detail_shapes;
 pub mod photometry;
 pub mod stage_layout;
+pub mod stage_shapes;
 pub mod wash_plan;
 
 use rodeo_format::Value;
@@ -22,6 +24,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             4 | 5 | 8 | 9 | 10 | 12..=15 => detail_shapes::call(own, &input),
             _ => detail::call(own, &input),
         },
+        1 => stage_shapes::call(own, &input),
         2 => stage_layout::call(own, &input),
         3 => photometry::call(own, &input),
         _ => Err(format!("no operation {op}")),

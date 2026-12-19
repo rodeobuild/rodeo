@@ -8,7 +8,10 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist, distToPolyline, offsetPolyline, pointInPolygon } from "@rodeo.build/geom/geom";
-import type { MarkerDrawing } from "./markerShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
+import { flatPts, ptsOfFlat } from "./detailShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type StageStructure = "simple" | "border" | "deckOnly" | "legsBasic" | "legsBraced";
 export type LegProfile = "round" | "square" | "octagon";
@@ -217,8 +220,197 @@ function deckPlan(outline: Pt[], strips: Pt[][], l: Legs): StagePlan | string {
   return { ...plan, count: all.length };
 }
 
+// ---- routed through stage.wasm (stage_shapes.rs, ops 101 to 106): each keeps its TypeScript body as `<name>Ts`, which the
+// module matches to the bit. NO_WASM (no module in use, or the module hands the input over) runs the body. The inputs are
+// built by the *Input functions, the codes below; a plan comes back as eight parts, which planOfWire turns into a StagePlan.
+
+const STRUCTURE_CODE: Record<StageStructure, number> = { simple: 0, border: 1, deckOnly: 2, legsBasic: 3, legsBraced: 4 };
+const PROFILE_CODE: Record<LegProfile, number> = { round: 0, square: 1, octagon: 2 };
+const RAIL_CODE: Record<DeckRail, number> = { none: 0, straight: 1, toe: 2, straightToe: 3 };
+const STEP_CODE: Record<StepStructure, number> = { simple: 0, solid: 1, open: 2, frame: 3, selfAdjusting: 4 };
+const ARROW_CODE: Record<TravelArrow, number> = { none: 0, up: 1, down: 2 };
+const BASIS_CODE: Record<RampBasis, number> = { rampLength: 0, floorLength: 1, angle: 2, ratio: 3, percent: 4 };
+const STRINGER_KIND_CODE: Record<StringerKind, number> = { belt: 0, rope: 1, chain: 2 };
+const ENDS_CODE: Record<EndStanchions, number> = { both: 0, start: 1, end: 2, none: 3 };
+
+/** A polyline list as stage.wasm sends it: the points' flat coordinates, and how many points each polyline has. */
+type WirePolys = readonly [Float64Array, Float64Array];
+
+/** A plan's eight parts from stage.wasm, in the StagePlan's key order (outlines, lines, circles, filled, texts, hidden, loci, count). */
+type WirePlan = readonly [WirePolys, WirePolys, Float64Array, WirePolys, Float64Array, WirePolys, Float64Array, number];
+
+/** The StagePlan from a module answer: a message (a string) or the plan's parts. */
+function planOfWire(w: unknown): StagePlan | string {
+  if (typeof w === "string") return w;
+  const [outlines, lines, circles, filled, texts, hidden, loci, count] = w as WirePlan;
+  return {
+    outlines: polysOf(outlines),
+    lines: polysOf(lines),
+    circles: circlesOf(circles),
+    filled: polysOf(filled),
+    texts: textsOf(texts),
+    hidden: polysOf(hidden),
+    loci: ptsOfFlat(loci),
+    count,
+  };
+}
+
+/** Polylines back from a flat coordinate list and their point counts. */
+function polysOf([flat, lens]: WirePolys): Pt[][] {
+  const out: Pt[][] = [];
+  let at = 0;
+  for (let k = 0; k < lens.length; k++) {
+    const n = lens[k]!;
+    out.push(ptsOfFlat(flat.subarray(2 * at, 2 * (at + n))));
+    at += n;
+  }
+  return out;
+}
+
+/** Circles back from flat [cx, cy, radius] triples. */
+function circlesOf(flat: Float64Array): { center: Pt; radius: number }[] {
+  const out: { center: Pt; radius: number }[] = [];
+  for (let i = 0; i < flat.length; i += 3) out.push({ center: { x: flat[i]!, y: flat[i + 1]! }, radius: flat[i + 2]! });
+  return out;
+}
+
+/** Texts back from flat [x, y, height, 0 for UP or 1 for DN] quadruples: a travel arrow's label, centred and level. */
+function textsOf(flat: Float64Array): MarkerText[] {
+  const out: MarkerText[] = [];
+  for (let i = 0; i < flat.length; i += 4) {
+    out.push({ at: { x: flat[i]!, y: flat[i + 1]! }, text: flat[i + 3] === 0 ? "UP" : "DN", height: flat[i + 2]!, justify: "centre", angle: 0 });
+  }
+  return out;
+}
+
+/** Legs as stage.wasm takes them: structure, diameter, profile, spacing, and 1 when the deck is hidden (legs braced only). */
+function legsInput(l: Legs): unknown[] {
+  return [STRUCTURE_CODE[l.structure], l.diameter, PROFILE_CODE[l.profile], l.spacing, l.hideDeck ? 1 : 0];
+}
+
+/** stageDeck's inputs for stage.wasm: the shape (0 rectangular, 1 round), its sizes, four rails, and the legs. */
+export function deckInput(d: StageDeck): unknown[] {
+  return [
+    d.shape === "rect" ? 0 : 1,
+    d.width,
+    d.depth,
+    d.radius,
+    d.sweep,
+    RAIL_CODE[d.rails[0] ?? "none"],
+    RAIL_CODE[d.rails[1] ?? "none"],
+    RAIL_CODE[d.rails[2] ?? "none"],
+    RAIL_CODE[d.rails[3] ?? "none"],
+    ...legsInput(d),
+  ];
+}
+
+/** stagePlug's inputs for stage.wasm: the outline's points flat, and the legs. */
+export function plugInput(outline: readonly Pt[], l: Legs): unknown[] {
+  return [flatPts(outline), ...legsInput(l)];
+}
+
+/** stageSteps' inputs for stage.wasm, its numbers as they are and its flags as 1 or 0. */
+export function stepsInput(s: StageSteps): unknown[] {
+  return [
+    STEP_CODE[s.structure],
+    s.stageHeight,
+    s.width,
+    s.steps,
+    s.topStep ? 1 : 0,
+    s.depth,
+    s.stringerLength,
+    s.stringerWidth,
+    s.stringerType === "outside" ? 1 : 0,
+    s.extraStringers,
+    s.indent,
+    ARROW_CODE[s.arrow],
+    s.arrowSize,
+    s.textHeight,
+    s.left ? 1 : 0,
+    s.right ? 1 : 0,
+    s.extraRails,
+  ];
+}
+
+/** rampFloorLength's inputs for stage.wasm: the top and bottom heights, the basis and its value. */
+export function rampFloorInput(r: StageRamp): unknown[] {
+  return [r.top, r.bottom, BASIS_CODE[r.basis], r.value];
+}
+
+/** stageRamp's inputs for stage.wasm: the ramp's structure, heights, width, basis and arrow, its rails, and its legs (hidden never). */
+export function rampInput(r: StageRamp): unknown[] {
+  return [
+    STRUCTURE_CODE[r.structure],
+    r.top,
+    r.bottom,
+    r.width,
+    BASIS_CODE[r.basis],
+    r.value,
+    ARROW_CODE[r.arrow],
+    r.arrowSize,
+    r.textHeight,
+    r.left ? 1 : 0,
+    r.right ? 1 : 0,
+    r.extraRails,
+    ...legsInput({ ...r.legs, structure: r.structure, hideDeck: false }),
+  ];
+}
+
+/** ropeAndStanchion's inputs for stage.wasm: the path's points flat, and the barrier's settings as codes. */
+export function ropeInput(path: readonly Pt[], closed: boolean, r: RopeStanchion): unknown[] {
+  return [
+    flatPts(path),
+    closed ? 1 : 0,
+    r.postDiameter,
+    r.base === "square" ? 1 : 0,
+    r.baseWidth,
+    STRINGER_KIND_CODE[r.stringer],
+    r.stringerLength,
+    r.ropeDiameter,
+    r.linkLength,
+    r.idealSpacing,
+    ENDS_CODE[r.ends],
+  ];
+}
+
 /** A stage deck round the origin, its front toward −y. A message when its settings can't draw. */
 export function stageDeck(d: StageDeck): StagePlan | string {
+  const out = wasm.call(101, deckInput(d));
+  return out !== NO_WASM ? planOfWire(out) : stageDeckTs(d);
+}
+
+/** A stage plug filling the outline clicked. */
+export function stagePlug(outline: readonly Pt[], l: Legs): StagePlan | string {
+  const out = wasm.call(102, plugInput(outline, l));
+  return out !== NO_WASM ? planOfWire(out) : stagePlugTs(outline, l);
+}
+
+/** Stage steps coming down from the stage's edge (x = 0) along +x, centred on y = 0. */
+export function stageSteps(s: StageSteps): StagePlan | string {
+  const out = wasm.call(103, stepsInput(s));
+  return out !== NO_WASM ? planOfWire(out) : stageStepsTs(s);
+}
+
+/** A ramp's length on the floor from its rise and basis, or a message. */
+export function rampFloorLength(r: StageRamp): number | string {
+  const out = wasm.call(104, rampFloorInput(r));
+  return out !== NO_WASM ? (out as number | string) : rampFloorLengthTs(r);
+}
+
+/** A stage ramp coming down from the stage's edge (x = 0) along +x, centred on y = 0. */
+export function stageRamp(r: StageRamp): StagePlan | string {
+  const out = wasm.call(105, rampInput(r));
+  return out !== NO_WASM ? planOfWire(out) : stageRampTs(r);
+}
+
+/** Stanchions along a path of straight runs, with the belts, ropes or chains between them: a message when it can't draw. */
+export function ropeAndStanchion(path: readonly Pt[], closed: boolean, r: RopeStanchion): StagePlan | string {
+  const out = wasm.call(106, ropeInput(path, closed, r));
+  return out !== NO_WASM ? planOfWire(out) : ropeAndStanchionTs(path, closed, r);
+}
+
+/** A stage deck round the origin, its front toward −y (stageDeck's TypeScript body). */
+export function stageDeckTs(d: StageDeck): StagePlan | string {
   const problem = legsProblem(d);
   if (problem) return problem;
   if (d.shape === "rect") {
@@ -251,8 +443,8 @@ export function stageDeck(d: StageDeck): StagePlan | string {
   return deckPlan(outline, strips, d);
 }
 
-/** A stage plug filling the outline clicked. */
-export function stagePlug(outline: readonly Pt[], l: Legs): StagePlan | string {
+/** stagePlug's TypeScript body: a stage plug filling the outline clicked. */
+export function stagePlugTs(outline: readonly Pt[], l: Legs): StagePlan | string {
   const pts = outline.filter((q, i) => i === 0 || dist(q, outline[i - 1]) > EPS);
   if (pts.length > 1 && dist(pts[0], pts[pts.length - 1]) <= EPS) pts.pop();
   if (pts.length < 3 || Math.abs(area2(pts)) <= EPS) return "Click three corners or more for the stage plug's outline.";
@@ -316,7 +508,7 @@ export interface StageSteps extends Rails {
 }
 
 /** Stage steps coming down from the stage's edge (x = 0) along +x, centred on y = 0. */
-export function stageSteps(s: StageSteps): StagePlan | string {
+export function stageStepsTs(s: StageSteps): StagePlan | string {
   const n = Math.round(s.steps);
   if (!(s.width > 0 && n >= 1 && n <= 200)) return "Set Step Unit Width over 0 and Number of Steps from 1 to 200.";
   let depth = s.depth;
@@ -366,7 +558,7 @@ export interface StageRamp extends Rails {
 }
 
 /** A ramp's length on the floor from its rise and basis, or a message. */
-export function rampFloorLength(r: StageRamp): number | string {
+export function rampFloorLengthTs(r: StageRamp): number | string {
   const rise = r.top - r.bottom;
   if (!(rise > 0)) return "Set a Top Height above the Bottom Height.";
   const v = r.value;
@@ -385,9 +577,9 @@ export function rampFloorLength(r: StageRamp): number | string {
 }
 
 /** A stage ramp coming down from the stage's edge (x = 0) along +x, centred on y = 0. */
-export function stageRamp(r: StageRamp): StagePlan | string {
+export function stageRampTs(r: StageRamp): StagePlan | string {
   if (!(r.width > 0)) return "Set the ramp's Width over 0.";
-  const length = rampFloorLength(r);
+  const length = rampFloorLengthTs(r);
   if (typeof length === "string") return length;
   const outline = box(0, -r.width / 2, length, r.width / 2);
   const legs: Legs = { ...r.legs, structure: r.structure, hideDeck: false };
@@ -433,7 +625,7 @@ function flatLink(c: Pt, u: Pt, length: number): Pt[] {
  * belts (a line), ropes (a band the rope's diameter wide) or chains (links lying flat and on edge
  * by turns) from post to post. A message when it can't draw.
  */
-export function ropeAndStanchion(path: readonly Pt[], closed: boolean, r: RopeStanchion): StagePlan | string {
+export function ropeAndStanchionTs(path: readonly Pt[], closed: boolean, r: RopeStanchion): StagePlan | string {
   const pts = path.filter((q, i) => i === 0 || dist(q, path[i - 1]) > EPS);
   if (closed && pts.length > 2 && dist(pts[0], pts[pts.length - 1]) <= EPS) pts.pop();
   if (pts.length < 2) return "Click two points or more for the barrier's path.";
