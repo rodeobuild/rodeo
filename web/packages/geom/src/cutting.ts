@@ -548,7 +548,7 @@ function normalise(ts: readonly number[], span: number, closed: boolean): number
 // module matches to the bit. NO_WASM (no module in use, or the module hands the input over) runs the body.
 
 /** The path as the module reads it: a chain [0, closed, source, x0, y0, …], an arc [1, cx, cy, r, start, sweep, closed]. */
-function pathArg(path: CutPath): Float64Array {
+export function pathArg(path: CutPath): Float64Array {
   if (path.kind === "arc") {
     return Float64Array.of(1, path.centre.x, path.centre.y, path.radius, path.start, path.sweep, path.closed ? 1 : 0);
   }
