@@ -9,7 +9,7 @@ import { fixtures } from "../instrument.ts";
 import { readShow, writeShow } from "../show.ts";
 import { LOOKS_KEY, type Look } from "@rodeo.build/stage/showTypes";
 import { csvOf, dataTable, downloadText, noteLine, openPanel, type Column, type OpenPanel } from "../ui.ts";
-import { imbalanceOf, phaseAmps, phaseNumber, balancePhases, loadKeyOf, loadsOf, lookDemand, neutralAmps, serviceAmps, type Load, type LookDemand } from "./power.ts";
+import { imbalanceOf, phaseAmps, phaseNumber, balancePhases, loadKeyOf, loadsOf, lookDemand, neutralAmps, serviceAmps, type Load, type LookDemand } from "@rodeo.build/stage/loadPower";
 import { imperial, watchDrawing } from "./loadsUi.ts";
 
 /** Each load's phase, by its key: "L1" to "L3". */

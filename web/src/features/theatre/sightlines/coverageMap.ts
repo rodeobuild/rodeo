@@ -15,7 +15,7 @@ import { fromStage, type StagePoint } from "@rodeo.build/stage/stageFrame";
 import { stageFrame } from "../stageTool.ts";
 import { dataTable, noteLine, openPanel, type Column, type OpenPanel } from "../ui.ts";
 import { audience } from "./audienceWindow.ts";
-import { coverageGrid, coverageStats, MAX_SEATS, wallsOf, type Coverage, type StageRect, type Wall } from "./coverage.ts";
+import { coverageGrid, coverageStats, MAX_SEATS, wallsOf, type Coverage, type StageRect, type Wall } from "@rodeo.build/stage/sightlineCoverage";
 import { seatCount, seatsOf, type Seat } from "@rodeo.build/stage/sightlineSeats";
 import { venue } from "./shared.ts";
 import "./sightlines.css";

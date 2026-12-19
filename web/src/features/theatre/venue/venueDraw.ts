@@ -6,7 +6,7 @@ import type { Attributes, EditSession, Pt } from "@rodeo.build/vwx";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
 import { fromStage, type StageFrame, type StagePoint } from "@rodeo.build/stage/stageFrame";
-import type { Sketch, StageSketch } from "./venueShapes.ts";
+import type { Sketch, StageSketch } from "@rodeo.build/stage/venueShapes";
 
 /** A label's height on paper, mm. */
 export const LABEL_PAPER_MM = 3.5;

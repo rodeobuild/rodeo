@@ -2,10 +2,10 @@
 // Run with: npx tsx src/features/theatre/loads/positions.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "@rodeo.build/stage/fixture";
-import type { PositionInfo } from "@rodeo.build/stage/showTypes";
-import type { StageFrame } from "@rodeo.build/stage/stageFrame";
-import { checkOf, infoOf, NO_POSITION, positionsOf } from "./positions.ts";
+import type { Fixture } from "./fixture.ts";
+import type { PositionInfo } from "./showTypes.ts";
+import type { StageFrame } from "./stageFrame.ts";
+import { checkOf, infoOf, NO_POSITION, positionsOf } from "./loadPositions.ts";
 
 const near = (a: number, b: number, what: string, eps = 1e-6): void => {
   assert.ok(Math.abs(a - b) < eps, `${what}: got ${a}, expected ${b}`);

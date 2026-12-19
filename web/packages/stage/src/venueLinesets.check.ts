@@ -4,9 +4,9 @@
 // overweight; with six it carries 446.2 kg: fine. Two linesets 150 mm apart are not "closer than 150 mm"; 149 is.
 
 import assert from "node:assert/strict";
-import type { Lineset, VenueInfo } from "@rodeo.build/stage/showTypes";
-import type { Fixture } from "@rodeo.build/stage/fixture";
-import { CLEARANCE, kindOf, linesetProblems, newLinesets } from "./linesets.ts";
+import type { Lineset, VenueInfo } from "./showTypes.ts";
+import type { Fixture } from "./fixture.ts";
+import { CLEARANCE, kindOf, linesetProblems, newLinesets } from "./venueLinesets.ts";
 
 const near = (a: number, b: number, tol = 1e-6): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
 const fixture = (position: string, weightKg: number): Fixture => ({ position, weightKg }) as unknown as Fixture;

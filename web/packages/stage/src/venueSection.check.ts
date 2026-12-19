@@ -9,10 +9,10 @@
 // below that, so the front row sees it; at 9000 it is above, so it doesn't.
 
 import assert from "node:assert/strict";
-import type { Audience, Lineset, VenueInfo } from "@rodeo.build/stage/showTypes";
-import type { Fixture } from "@rodeo.build/stage/fixture";
-import { DEFAULT_STAGE } from "@rodeo.build/stage/stageFrame";
-import { lightingSection, type SectionInput } from "./section.ts";
+import type { Audience, Lineset, VenueInfo } from "./showTypes.ts";
+import type { Fixture } from "./fixture.ts";
+import { DEFAULT_STAGE } from "./stageFrame.ts";
+import { lightingSection, type SectionInput } from "./venueSection.ts";
 
 const near = (a: number, b: number, tol = 1e-6): void => assert.ok(Math.abs(a - b) <= tol, `${a} is not ${b}`);
 const venue: VenueInfo = {

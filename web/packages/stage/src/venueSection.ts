@@ -8,9 +8,9 @@
 // Pure. Leaves out balconies (the audience has none), scenery, people and anything not in the file.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Fixture } from "@rodeo.build/stage/fixture";
-import { toStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
-import type { Audience, Lineset, SeatBlock, VenueInfo } from "@rodeo.build/stage/showTypes";
+import type { Fixture } from "./fixture.ts";
+import { toStage, type StageFrame } from "./stageFrame.ts";
+import type { Audience, Lineset, SeatBlock, VenueInfo } from "./showTypes.ts";
 import type { Sketch } from "./venueShapes.ts";
 
 /** A seated eye's height above the floor under it, mm. */

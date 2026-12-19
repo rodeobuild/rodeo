@@ -2,9 +2,9 @@
 // look demand. Run with: npx tsx src/features/theatre/loads/power.check.ts
 
 import assert from "node:assert/strict";
-import type { Fixture } from "@rodeo.build/stage/fixture";
-import type { Look } from "@rodeo.build/stage/showTypes";
-import { balancePhases, imbalanceOf, loadKeyOf, loadsOf, lookDemand, neutralAmps, phaseAmps, phaseNumber, serviceAmps } from "./power.ts";
+import type { Fixture } from "./fixture.ts";
+import type { Look } from "./showTypes.ts";
+import { balancePhases, imbalanceOf, loadKeyOf, loadsOf, lookDemand, neutralAmps, phaseAmps, phaseNumber, serviceAmps } from "./loadPower.ts";
 
 const near = (a: number, b: number, what: string, eps = 1e-6): void => {
   assert.ok(Math.abs(a - b) < eps, `${what}: got ${a}, expected ${b}`);

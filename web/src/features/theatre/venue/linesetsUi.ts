@@ -17,7 +17,7 @@ import { fromStage, type StageFrame } from "@rodeo.build/stage/stageFrame";
 import { lengthText, stageFrame } from "../stageTool.ts";
 import { LINESETS_KEY, VENUE_KEY, type Lineset, type LinesetKind, type VenueInfo } from "@rodeo.build/stage/showTypes";
 import { csvOf, dataTable, downloadText, openPanel, tabs, type Column } from "../ui.ts";
-import { kindOf, LINESET_KINDS, linesetProblems, newLinesets, type LinesetCheck } from "./linesets.ts";
+import { kindOf, LINESET_KINDS, linesetProblems, newLinesets, type LinesetCheck } from "@rodeo.build/stage/venueLinesets";
 import { activeScale, LABEL_PAPER_MM } from "./venueDraw.ts";
 import "./venue.css";
 

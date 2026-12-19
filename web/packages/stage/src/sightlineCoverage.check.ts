@@ -6,9 +6,9 @@
 
 import type { Shape } from "@rodeo.build/vwx";
 import assert from "node:assert/strict";
-import { DEFAULT_STAGE } from "@rodeo.build/stage/stageFrame";
-import { cellCentres, coverageGrid, coverageStats, MAX_SEATS, sampleSeats, seesPoint, segmentsMeet, wallsOf, type Wall } from "./coverage.ts";
-import type { Seat } from "@rodeo.build/stage/sightlineSeats";
+import { DEFAULT_STAGE } from "./stageFrame.ts";
+import { cellCentres, coverageGrid, coverageStats, MAX_SEATS, sampleSeats, seesPoint, segmentsMeet, wallsOf, type Wall } from "./sightlineCoverage.ts";
+import type { Seat } from "./sightlineSeats.ts";
 
 const near = (a: number, b: number, tol = 1e-6): boolean => Math.abs(a - b) <= tol;
 const pt = (across: number, up: number) => ({ across, up });

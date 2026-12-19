@@ -4,8 +4,8 @@
 // aren't tested. Seats past MAX_SEATS are sampled evenly so the map stays quick. Pure: it draws nothing.
 
 import type { Pt, Shape } from "@rodeo.build/vwx";
-import { toStage, type StageFrame, type StagePoint } from "@rodeo.build/stage/stageFrame";
-import type { Seat } from "@rodeo.build/stage/sightlineSeats";
+import { toStage, type StageFrame, type StagePoint } from "./stageFrame.ts";
+import type { Seat } from "./sightlineSeats.ts";
 
 /** An occluder's segment, in stage terms. */
 export interface Wall {

@@ -4,8 +4,8 @@
 // grid, or a cloth that reaches below the floor at trim. Pure: lengths in mm, weights in kg. Leaves out
 // the hoists and the rigging's own limits (PositionInfo) and anything the drawing doesn't say.
 
-import type { Lineset, LinesetKind, VenueInfo } from "@rodeo.build/stage/showTypes";
-import type { Fixture } from "@rodeo.build/stage/fixture";
+import type { Lineset, LinesetKind, VenueInfo } from "./showTypes.ts";
+import type { Fixture } from "./fixture.ts";
 
 /** The kinds a lineset can be, in the order the window lists them. */
 export const LINESET_KINDS: readonly { readonly value: LinesetKind; readonly label: string }[] = [
@@ -40,7 +40,7 @@ const OUT_TRIM_MM = 13000;
 
 /** A fresh id for a lineset. */
 export function newLinesetId(): string {
-  const c = globalThis.crypto as Crypto | undefined;
+  const c = (globalThis as { crypto?: { randomUUID?: () => string } }).crypto;
   if (c && typeof c.randomUUID === "function") return c.randomUUID();
   return "ls" + Date.now().toString(36) + Math.random().toString(36).slice(2, 10);
 }

@@ -14,7 +14,7 @@ import { writeShowIn } from "../show.ts";
 import { AUDIENCE_KEY, VENUE_KEY, type VenueInfo } from "@rodeo.build/stage/showTypes";
 import { STAGE_KEY } from "@rodeo.build/stage/stageFrame";
 import { hasStageFrame, stageFrame } from "../stageTool.ts";
-import { audienceOf, DEFAULT_VENUE, VENUE_KINDS, venueParts, type VenueSpec } from "./venueShapes.ts";
+import { audienceOf, DEFAULT_VENUE, VENUE_KINDS, venueParts, type VenueSpec } from "@rodeo.build/stage/venueShapes";
 import { activeScale, addSketch, classIndexOf, drawingOf, LABEL_PAPER_MM, midGrey } from "./venueDraw.ts";
 
 /** what New Venue last drew with, so the next one starts from it */

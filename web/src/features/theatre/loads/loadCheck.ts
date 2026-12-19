@@ -14,7 +14,7 @@ import { lengthText, stageFrame } from "../stageTool.ts";
 import { csvOf, dataTable, downloadText, noteLine, openPanel, tabs, type Column, type OpenPanel, type Tab } from "../ui.ts";
 import type { BeamResult, BeamStation } from "@rodeo.build/stage/loadBeam";
 import { kgOf, kgText, svgNode, watchDrawing, weightLines } from "./loadsUi.ts";
-import { checkOf, infoOf, NO_POSITION, PIPE_KG_PER_M, positionsOf, type LoadPosition, type PositionCheck } from "./positions.ts";
+import { checkOf, infoOf, NO_POSITION, PIPE_KG_PER_M, positionsOf, type LoadPosition, type PositionCheck } from "@rodeo.build/stage/loadPositions";
 
 const PIPE_KEY = "loads.pipe";
 /** the batten drawings are this wide in their own units; the window scales them */
