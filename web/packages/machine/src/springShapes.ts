@@ -10,6 +10,8 @@
 // geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export type SpringEnds = "plain" | "plainground" | "squared" | "squaredground";
 export type SpringDisplay = "front" | "rear" | "both" | "section" | "simple";
@@ -213,7 +215,7 @@ function visibleOutline(poly: readonly Pt[], hiders: readonly (readonly Pt[])[],
  * A spring from the side in `display`, its axis drawn reaching `beyond` past its ends. Coils
  * behind others or behind the wire's cuts are drawn as the parts of their outlines that show.
  */
-export function springDrawing(c: Coils, display: SpringDisplay, beyond: number | null): SpringDrawing {
+export function springDrawingTs(c: Coils, display: SpringDisplay, beyond: number | null): SpringDrawing {
   const d: SpringDrawing = { lines: [], solid: [], cuts: [] };
   const flip = (p: Pt): Pt => (c.leftHand ? { x: p.x, y: -p.y } : p);
   const halves = Math.floor(c.total * 2 + 1e-9);
@@ -350,7 +352,7 @@ function ring(centre: Pt, r: number, wire: number, gap: readonly [number, number
  * seen face on (a ring, or a hook open on its outer side) or edgewise (a straight piece of wire).
  * Simplified, a loop is its wire's centre line.
  */
-export function extensionFront(e: ExtensionSpring, display: SpringDisplay, beyond: number | null): SpringDrawing {
+export function extensionFrontTs(e: ExtensionSpring, display: SpringDisplay, beyond: number | null): SpringDrawing {
   const coils = extensionCoils(e);
   const s0 = e.hook + e.wire / 2;
   const s1 = e.length - e.hook - e.wire / 2;
@@ -369,7 +371,7 @@ export function extensionFront(e: ExtensionSpring, display: SpringDisplay, beyon
     leftHand: e.leftHand,
     gap: !e.allCoils && coils > 8 ? { from: 3, to: Math.floor(coils) - 3 } : undefined,
   };
-  const d = springDrawing(c, display, beyond);
+  const d = springDrawingTs(c, display, beyond);
   const simple = display === "simple";
   // the loop's wire centre: its radius, and how far its centre is from the spring's end
   const loop = (e.hook - e.wire) / 2;
@@ -394,7 +396,7 @@ export function extensionFront(e: ExtensionSpring, display: SpringDisplay, beyon
  * An extension spring seen down its axis: the coils' ring, the near loop across it edgewise (the
  * ring hidden behind it), and the far loop, at right angles if asked, seen through the bore.
  */
-export function extensionEnd(outside: number, wire: number, rightAngles: boolean, beyond: number | null): SpringDrawing {
+export function extensionEndTs(outside: number, wire: number, rightAngles: boolean, beyond: number | null): SpringDrawing {
   const d: SpringDrawing = { lines: [], solid: [], cuts: [] };
   const ro = outside / 2;
   const ri = ro - wire;
@@ -471,7 +473,7 @@ export function bellevilleDiscs(b: Belleville): { x: number; up: boolean }[] {
 }
 
 /** A stack of Belleville springs cut through its axis, which runs right from the first's outer face: each disc's section above and below the axis. */
-export function bellevilleSide(b: Belleville, beyond: number | null): SpringDrawing {
+export function bellevilleSideTs(b: Belleville, beyond: number | null): SpringDrawing {
   const d: SpringDrawing = { lines: [], solid: [], cuts: [] };
   const ri = b.inside / 2;
   const ro = b.outside / 2;
@@ -497,7 +499,7 @@ export function bellevilleSide(b: Belleville, beyond: number | null): SpringDraw
 }
 
 /** A Belleville spring seen down its axis: its outside and inside circles, with centre lines. */
-export function bellevilleFront(b: Belleville, beyond: number | null): SpringDrawing {
+export function bellevilleFrontTs(b: Belleville, beyond: number | null): SpringDrawing {
   const d: SpringDrawing = { lines: [], solid: [], cuts: [] };
   const circle = (r: number): Pt[] => Array.from({ length: LOOP_STEPS * 2 + 1 }, (_, i) => ({ x: r * Math.cos((Math.PI * i) / LOOP_STEPS), y: r * Math.sin((Math.PI * i) / LOOP_STEPS) }));
   d.lines.push(circle(b.outside / 2), circle(b.inside / 2));
@@ -506,4 +508,88 @@ export function bellevilleFront(b: Belleville, beyond: number | null): SpringDra
     d.lines.push([{ x: -reach, y: 0 }, { x: reach, y: 0 }], [{ x: 0, y: -reach }, { x: 0, y: reach }]);
   }
   return d;
+}
+
+// The routed exports (module 18 in machine.wasm, rust/src/spring_shapes.rs): each drawing in one call, its points back as
+// flat lists, and each falls back on its *Ts body when the module is not in or hands its input over.
+
+/** A drawing as machine.wasm returns it: lines, solid and cuts, each as runs of points flat with their counts. */
+interface FlatSpringDrawing {
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly solid: Float64Array;
+  readonly solidLens: readonly number[];
+  readonly cuts: Float64Array;
+  readonly cutLens: readonly number[];
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function springRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A SpringDrawing from the module's answer. */
+function springDrawingOf(v: unknown): SpringDrawing {
+  const f = v as FlatSpringDrawing;
+  return { lines: springRuns(f.lines, f.lineLens), solid: springRuns(f.solid, f.solidLens), cuts: springRuns(f.cuts, f.cutLens) };
+}
+
+/** The arguments machine.wasm takes for coils: the wire, the coils, the along pairs flat, the flags as 0 or 1, the gap or null. */
+function coilArgs(c: Coils): unknown[] {
+  return [
+    c.wire.kind,
+    c.wire.width,
+    c.wire.kind === "rect" ? c.wire.height : 0,
+    c.total,
+    c.along.flatMap((a) => [a.u, a.s]),
+    c.r0,
+    c.r1,
+    c.length,
+    c.ground ? 1 : 0,
+    c.leftHand ? 1 : 0,
+    c.gap ? c.gap.from : null,
+    c.gap ? c.gap.to : null,
+  ];
+}
+
+/** A stack's arguments: inside, outside, thickness, rise, count, stack, down, up, firstUp. */
+function bellevilleArgs(b: Belleville): unknown[] {
+  return [b.inside, b.outside, b.thickness, b.rise, b.count, b.stack, b.down, b.up, b.firstUp ? 1 : 0];
+}
+
+/** A spring from the side in `display`, its axis drawn reaching `beyond` past its ends (routed). */
+export function springDrawing(c: Coils, display: SpringDisplay, beyond: number | null): SpringDrawing {
+  const out = wasm.call(1801, [...coilArgs(c), display, beyond]);
+  return out !== NO_WASM ? springDrawingOf(out) : springDrawingTs(c, display, beyond);
+}
+
+/** An extension spring from the side (routed). */
+export function extensionFront(e: ExtensionSpring, display: SpringDisplay, beyond: number | null): SpringDrawing {
+  const out = wasm.call(1802, [e.outside, e.wire, e.free, e.length, e.hook, e.style, e.view, e.allCoils ? 1 : 0, e.leftHand ? 1 : 0, display, beyond]);
+  return out !== NO_WASM ? springDrawingOf(out) : extensionFrontTs(e, display, beyond);
+}
+
+/** An extension spring seen down its axis (routed). */
+export function extensionEnd(outside: number, wire: number, rightAngles: boolean, beyond: number | null): SpringDrawing {
+  const out = wasm.call(1803, [outside, wire, rightAngles ? 1 : 0, beyond]);
+  return out !== NO_WASM ? springDrawingOf(out) : extensionEndTs(outside, wire, rightAngles, beyond);
+}
+
+/** A stack of Belleville springs cut through its axis (routed). */
+export function bellevilleSide(b: Belleville, beyond: number | null): SpringDrawing {
+  const out = wasm.call(1804, [...bellevilleArgs(b), beyond]);
+  return out !== NO_WASM ? springDrawingOf(out) : bellevilleSideTs(b, beyond);
+}
+
+/** A Belleville spring seen down its axis (routed). */
+export function bellevilleFront(b: Belleville, beyond: number | null): SpringDrawing {
+  const out = wasm.call(1805, [...bellevilleArgs(b), beyond]);
+  return out !== NO_WASM ? springDrawingOf(out) : bellevilleFrontTs(b, beyond);
 }
