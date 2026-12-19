@@ -6,7 +6,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setEditGroup } from "../commands.ts";
-import { countOn, lightingDevice } from "../lightingDeviceShapes.ts";
+import { countOn, lightingDevice } from "@rodeo.build/stage/lightingDeviceShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

@@ -5,7 +5,7 @@
 // gets the same paperwork. Everything here is pure: lengths in mm, angles in degrees, weights in kg.
 
 import type { PluginFieldSpec, Pt, RecordField, RecordValue, VwxDocument } from "@rodeo.build/vwx";
-import type { Instrument } from "../../app/lightingDeviceShapes.ts";
+import type { Instrument } from "@rodeo.build/stage/lightingDeviceShapes";
 
 /** the plug-in format of Rodeo's own instruments */
 export const INSTRUMENT = "Rodeo Instrument";

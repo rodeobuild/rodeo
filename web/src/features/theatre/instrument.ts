@@ -5,7 +5,7 @@
 
 import { attempt } from "../../app/commands.ts";
 import { appContext, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../app/ext.ts";
-import { accessoryNames, lightingDevice, symbolBody } from "../../app/lightingDeviceShapes.ts";
+import { accessoryNames, lightingDevice, symbolBody } from "@rodeo.build/stage/lightingDeviceShapes";
 import { colorMatcher } from "../../app/pdfImport.ts";
 import { lensHeight, scaledBody } from "../../app/lightingDeviceSolids.ts";
 import { store } from "../../app/state.ts";

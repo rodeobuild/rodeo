@@ -5,7 +5,7 @@
 // lens, or stands on its yoke turned over. Kept apart from the page so it runs without it.
 
 import { loft, mapSolid, placedSolid, prism, type Point3, type Solid } from "@rodeo.build/geom/solids3d";
-import type { Instrument } from "./lightingDeviceShapes.ts";
+import type { Instrument } from "@rodeo.build/stage/lightingDeviceShapes";
 
 /** facets round a barrel */
 const SIDES = 12;

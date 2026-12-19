@@ -1,7 +1,7 @@
 // npx tsx src/app/labelLegend.check.ts
 import { cleanBook, freeLegendName, labelSummary } from "../features/theatre/devices/legendBook.ts";
 import { labelSize, layoutLegend, type LegendItem } from "@rodeo.build/stage/labelLegend";
-import { lightingDevice } from "./lightingDeviceShapes.ts";
+import { lightingDevice } from "@rodeo.build/stage/lightingDeviceShapes";
 
 let failed = 0;
 const ok = (cond: boolean, what: string): void => {

@@ -4,7 +4,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist } from "@rodeo.build/geom/geom";
-import { countOn } from "../../../app/lightingDeviceShapes.ts";
+import { countOn } from "@rodeo.build/stage/lightingDeviceShapes";
 import { symbolDefsOf, symbolGeometry } from "../../../app/panels/resources.ts";
 import { ACCENT } from "../../../app/renderer.ts";
 import { store } from "../../../app/state.ts";

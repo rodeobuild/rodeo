@@ -4,7 +4,7 @@
 // (features/theatre/docs/equipmentKey.ts) so it runs without the page. Lengths in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { Instrument } from "./lightingDeviceShapes.ts";
+import type { Instrument } from "@rodeo.build/stage/lightingDeviceShapes";
 
 export interface KeyFixture {
   readonly label: string;

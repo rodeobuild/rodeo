@@ -8,7 +8,7 @@ import { attempt, setEditGroup } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { keyDrawing, keyRows, type KeyCorner, type KeyOptions } from "../../../app/equipmentKeyShapes.ts";
 import { registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../../app/ext.ts";
-import { lightingDevice } from "../../../app/lightingDeviceShapes.ts";
+import { lightingDevice } from "@rodeo.build/stage/lightingDeviceShapes";
 import { showDialog } from "../../../app/menubar.ts";
 import { colorMatcher } from "../../../app/pdfImport.ts";
 import { store } from "../../../app/state.ts";
