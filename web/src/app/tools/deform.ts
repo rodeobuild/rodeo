@@ -5,7 +5,7 @@
 // comes back a mesh of many small faces (deformShapes.ts has the sums).
 
 import type { Vec3 } from "@rodeo.build/vwx";
-import { anyAcross, bendMap, bendTooTight, bulgeMap, deformed, deformedAround, farHeight, mappedLines, pointsOf, sizeOfPoints, taperMap, twistFaceMap, twistMap, type Bend, type Frame, type PointMap } from "../deformShapes.ts";
+import { anyAcross, bendMap, bendTooTight, bulgeMap, deformed, deformedAround, farHeight, mappedLines, pointsOf, sizeOfPoints, taperMap, twistFaceMap, twistMap, type Bend, type Frame, type PointMap } from "@rodeo.build/geom/deformShapes";
 import { attempt, setActiveLayer, setSelection } from "../commands.ts";
 import { h } from "../dom.ts";
 import { appContext, on3d } from "../ext.ts";
