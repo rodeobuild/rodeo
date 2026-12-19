@@ -149,7 +149,7 @@ export function scaleMat(values: number[]): Mat {
   const axis: Quat = [values[6], values[3], values[4], values[5]];
   if (axis.reduce((t, c) => t + c * c, 0) <= FLOAT32_EPS) return s;
   const a = quatToMat(normQuat(axis));
-  return mulMat(mulMat(transposeMat(a), s), a);
+  return mulMatTs(mulMatTs(transposeMat(a), s), a);
 }
 
 // --- controller reading ---------------------------------------------------------------------------------------------
@@ -346,7 +346,7 @@ export class ControllerReader {
     const t = this.positionAt(refs[0] ?? -1);
     const r = this.rotationAt(refs[1] ?? -1);
     const s = this.scaleAt(refs[2] ?? -1);
-    return mulMat(mulMat(translationMat(t), quatToMat(r)), s);
+    return mulMatTs(mulMatTs(translationMatTs(t), quatToMat(r)), s);
   }
 }
 
@@ -358,7 +358,7 @@ export function objectOffset(node: MaxChunk): Mat {
   const tt = (t && floatsOf(t.data, 3)) || [0, 0, 0];
   const qq = (q && floatsOf(q.data, 4)) || [0, 0, 0, 1];
   const ss = s ? floatsOf(s.data, Math.min(7, Math.floor(s.data.length / 4))) : null;
-  return mulMat(mulMat(translationMat(tt), quatToMat(maxQuat(qq))), scaleMat(ss ?? [1, 1, 1]));
+  return mulMatTs(mulMatTs(translationMatTs(tt), quatToMat(maxQuat(qq))), scaleMat(ss ?? [1, 1, 1]));
 }
 
 /** The 0x2035 reference of a node or controller, key 0 (the transform controller) when present. */
