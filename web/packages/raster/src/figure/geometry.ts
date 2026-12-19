@@ -5,6 +5,8 @@
 // out, so the drawing is plain geometry: no image, no copied artwork. Pure (no DOM): the node check
 // runs it.
 
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "../wasm.ts";
 import type { FigureBody, FigurePose, FigureView } from "./types.ts";
 
 /** A line of the figure: a closed one ends where it starts; a "guide" is drawn dashed. */
@@ -163,7 +165,27 @@ const BUILDS: Record<FigureBody, Build> = {
 // ---- curves and shapes ----------------------------------------------------------------
 
 /** Sample a Catmull-Rom curve through `pts` (open: ends at the last point; closed: loops back to the first). */
-function curve(pts: readonly P[], closed: boolean): P[] {
+export function curve(pts: readonly P[], closed: boolean): P[] {
+  // one call to the module for the whole curve (rust/src/figure.rs, op 1502), for finite points
+  if (pts.length >= 2 && pts.every((p) => Number.isFinite(p.x) && Number.isFinite(p.y))) {
+    const flat = new Float64Array(pts.length * 2);
+    pts.forEach((p, i) => {
+      flat[i * 2] = p.x;
+      flat[i * 2 + 1] = p.y;
+    });
+    const out = wasm.call(1502, [flat, closed ? 1 : 0]);
+    if (out !== NO_WASM) {
+      const f = out as Float64Array;
+      const res: P[] = [];
+      for (let i = 0; i < f.length; i += 2) res.push({ x: f[i], y: f[i + 1] });
+      return res;
+    }
+  }
+  return curveTs(pts, closed);
+}
+
+/** curve's TypeScript body. */
+export function curveTs(pts: readonly P[], closed: boolean): P[] {
   const n = pts.length;
   if (n < 2) return pts.map((p) => ({ ...p }));
   const at = (i: number): P => (closed ? pts[((i % n) + n) % n] : pts[Math.min(n - 1, Math.max(0, i))]);
@@ -240,7 +262,44 @@ function inside(p: P, poly: readonly P[]): boolean {
 }
 
 /** The parts of a dense line outside every one of `covers`: what lies behind them is left out. */
-function visible(pts: readonly P[], covers: readonly (readonly P[])[]): P[][] {
+export function visible(pts: readonly P[], covers: readonly (readonly P[])[]): P[][] {
+  // one call to the module for the whole line and its covers (rust/src/figure.rs, op 1501), for finite points
+  const finite = (p: P): boolean => Number.isFinite(p.x) && Number.isFinite(p.y);
+  if (pts.every(finite) && covers.every((s) => s.every(finite))) {
+    const flatCovers = new Float64Array(covers.reduce((n, s) => n + s.length, 0) * 2);
+    const lens = new Float64Array(covers.length);
+    let at = 0;
+    covers.forEach((s, c) => {
+      lens[c] = s.length;
+      for (const p of s) {
+        flatCovers[at++] = p.x;
+        flatCovers[at++] = p.y;
+      }
+    });
+    const flatPts = new Float64Array(pts.length * 2);
+    pts.forEach((p, i) => {
+      flatPts[i * 2] = p.x;
+      flatPts[i * 2 + 1] = p.y;
+    });
+    const out = wasm.call(1501, [flatPts, flatCovers, lens]);
+    if (out !== NO_WASM) {
+      const f = out as Float64Array;
+      const count = f[0];
+      const runs: P[][] = [];
+      let point = 1 + count;
+      for (let r = 0; r < count; r++) {
+        const run: P[] = [];
+        for (let k = 0; k < f[1 + r]; k++, point += 2) run.push({ x: f[point], y: f[point + 1] });
+        runs.push(run);
+      }
+      return runs;
+    }
+  }
+  return visibleTs(pts, covers);
+}
+
+/** visible's TypeScript body. */
+export function visibleTs(pts: readonly P[], covers: readonly (readonly P[])[]): P[][] {
   const runs: P[][] = [];
   let cur: P[] = [];
   for (const p of pts) {
