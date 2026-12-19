@@ -91,6 +91,52 @@ export function gatherSelection(faces: readonly RunSet[], edges: readonly RunSet
   return out as [Float32Array, Float32Array];
 }
 
+/** Whether a run list holds a run of object obj (any part). */
+function hasObject(runs: Int32Array, obj: number): boolean {
+  for (let r = 0; r < runs.length; r += 4) if (runs[r] === obj) return true;
+  return false;
+}
+
+/**
+ * The arguments of the world ops (4002, 4003): the sets that hold a run of the object (the rest contribute nothing), their
+ * runs, positions, matrices and identity flags, the object, and the corners when there are some. kept maps each set sent to
+ * its index in sets.
+ */
+export function worldArgs(sets: readonly WorldSet[], obj: number, corners?: ArrayLike<number>): { kept: number[]; args: unknown[] } {
+  const kept: number[] = [];
+  sets.forEach((s, k) => {
+    if (hasObject(s.runs, obj)) kept.push(k);
+  });
+  const k = kept.map((i) => sets[i]!);
+  const args: unknown[] = [k.map((s) => s.runs), k.map((s) => s.xyz), k.map((s) => s.matrix), Uint8Array.from(k, (s) => (s.identity ? 1 : 0)), obj];
+  if (corners) {
+    const c = new Float64Array(9).fill(NaN);
+    for (let i = 0; i < 9 && i < corners.length; i++) c[i] = corners[i]!;
+    args.push(c);
+  }
+  return { kept, args };
+}
+
+/** Every triangle of object obj's runs as world corners (9 numbers a triangle): routed to geom.wasm (4002), else the TypeScript. */
+export function objectCorners(sets: readonly WorldSet[], obj: number): Float32Array {
+  const { kept, args } = worldArgs(sets, obj);
+  if (kept.length === 0) return new Float32Array(0);
+  const out = wasm.call(4002, args);
+  if (out === NO_WASM) return objectCornersTs(sets, obj);
+  return out as Float32Array;
+}
+
+/** The first triangle of object obj whose world corners match corners (cornersMatchTs), its set an index into sets: routed (4003). */
+export function cornersMatch(sets: readonly WorldSet[], obj: number, corners: ArrayLike<number>): CornersMatch | null {
+  const { kept, args } = worldArgs(sets, obj, corners);
+  if (kept.length === 0) return null;
+  const out = wasm.call(4003, args);
+  if (out === NO_WASM) return cornersMatchTs(sets, obj, corners);
+  const f = out as number[];
+  if (f.length === 0) return null;
+  return { set: kept[f[0]!]!, t: f[1]!, world: Float32Array.from(f.slice(2)) };
+}
+
 /** Writes triangle t's three world corners (9 numbers) into out at at, as the view's worldCorners did; returns the index after them. */
 export function writeCorners(set: WorldSet, t: number, out: { [i: number]: number }, at: number): number {
   const xyz = set.xyz;

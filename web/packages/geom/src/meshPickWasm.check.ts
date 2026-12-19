@@ -8,7 +8,19 @@
 
 import { readFileSync } from "node:fs";
 import { wasm } from "./wasm.ts";
-import { gatherSelection, gatherSelectionTs, selectionArgs, type PickState, type RunSet } from "./meshPick.ts";
+import {
+  cornersMatch,
+  cornersMatchTs,
+  gatherSelection,
+  gatherSelectionTs,
+  objectCorners,
+  objectCornersTs,
+  selectionArgs,
+  worldArgs,
+  type PickState,
+  type RunSet,
+  type WorldSet,
+} from "./meshPick.ts";
 
 let failures = 0;
 let cases = 0;
@@ -88,6 +100,28 @@ function makeSets(rnd: () => number, width: number, groups: number, triangles: n
   return sets;
 }
 
+/** A made-up matrix: the identity, or affine rows with the bottom row near (0,0,0,1) as a perspective view has it. */
+function makeMatrix(rnd: () => number, identity: boolean): Float64Array {
+  const m = new Float64Array(16);
+  if (identity) {
+    m.set([1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1]);
+    return m;
+  }
+  for (let i = 0; i < 16; i++) m[i] = (rnd() - 0.5) * 4;
+  m[3] = (rnd() - 0.5) * 0.02;
+  m[7] = (rnd() - 0.5) * 0.02;
+  m[11] = (rnd() - 0.5) * 0.02;
+  m[15] = 1 + (rnd() - 0.5) * 0.5;
+  return m;
+}
+
+function makeWorldSets(rnd: () => number, groups: number, triangles: number, objects: number, parts: number, runs: number): WorldSet[] {
+  return makeSets(rnd, 9, groups, triangles, objects, parts, runs).map((s) => {
+    const identity = rnd() < 0.5;
+    return { runs: s.runs, xyz: s.xyz, matrix: makeMatrix(rnd, identity), identity };
+  });
+}
+
 // ---- made-up scenarios
 const rnd = prng(20261219);
 const SCENARIOS = 600;
@@ -106,6 +140,43 @@ for (let n = 0; n < SCENARIOS; n++) {
   check(sameNumbers(ts[0], routed[0]) && sameNumbers(ts[1], routed[1]), `routed gather scenario ${n}`);
   cases += 2;
   if (ts[0].length + ts[1].length > 0) nonEmpty += 2;
+
+  // world ops: an object's triangles in the world (4002), and the first triangle matching corners (4003): exact,
+  // perturbed by less than the tolerance, far off, and NaN
+  const world = makeWorldSets(rnd, 1 + Math.floor(rnd() * 5), 300, objects, parts, 25);
+  for (let q = 0; q < 3; q++) {
+    const obj = Math.floor(rnd() * (objects + 2)) - 1;
+    const tsCorners = objectCornersTs(world, obj);
+    const modCorners = wasm.strict(4002, worldArgs(world, obj).args) as Float32Array;
+    check(sameNumbers(tsCorners, modCorners), `objectCorners scenario ${n} object ${obj}`);
+    check(sameNumbers(tsCorners, objectCorners(world, obj)), `routed objectCorners scenario ${n} object ${obj}`);
+    cases += 2;
+    if (tsCorners.length > 0) nonEmpty += 2;
+
+    const tri = tsCorners.length >= 9 ? Math.floor(rnd() * (tsCorners.length / 9)) : -1;
+    const kind = rnd();
+    const corners = new Array<number>(9);
+    for (let i = 0; i < 9; i++) {
+      const base = tri >= 0 ? tsCorners[9 * tri + i]! : 0;
+      corners[i] = kind < 0.5 ? base : kind < 0.8 ? base + (rnd() - 0.5) * 2e-4 : rnd() < 0.5 ? base + 0.5 : NaN;
+    }
+    const expected = cornersMatchTs(world, obj, corners);
+    const wArgs = worldArgs(world, obj, corners);
+    const f = wasm.strict(4003, wArgs.args) as number[];
+    const got = f.length === 0 ? null : { set: wArgs.kept[f[0]!]!, t: f[1]!, world: Float32Array.from(f.slice(2)) };
+    const agree =
+      expected === null
+        ? got === null
+        : got !== null && got.set === expected.set && got.t === expected.t && sameNumbers(expected.world, got.world);
+    check(agree, `cornersMatch scenario ${n} object ${obj} kind ${kind.toFixed(2)}`);
+    const routed = cornersMatch(world, obj, corners);
+    check(
+      expected === null ? routed === null : routed !== null && routed.set === expected.set && routed.t === expected.t,
+      `routed cornersMatch scenario ${n} object ${obj}`,
+    );
+    cases += 3;
+    if (expected !== null) nonEmpty += 3;
+  }
 }
 console.log(`made-up scenarios: ${SCENARIOS}, cases ${cases}, non-empty ${nonEmpty}`);
 check(cases >= 1000, "at least 1,000 cases");
@@ -145,6 +216,19 @@ check(cases >= 1000, "at least 1,000 cases");
   console.log(
     `selection of ${(groups * 1000).toLocaleString("en")} triangles (${(tsOut.length / 9).toLocaleString("en")} picked): ` +
       `TypeScript ${tsMs.toFixed(2)} ms, module ${modMs.toFixed(2)} ms (best of three, warm, with the call's copies)`,
+  );
+
+  // an object's triangles in the world over the same million (object 3 of 500, about a 500th of the faces, with its matrices)
+  const worldSets: WorldSet[] = faces.map((f) => ({ runs: f.runs, xyz: f.xyz, matrix: makeMatrix(r, false), identity: false }));
+  const objTs = objectCornersTs(worldSets, 3);
+  const objMod = wasm.strict(4002, worldArgs(worldSets, 3).args) as Float32Array;
+  check(sameNumbers(objTs, objMod), "1,000,000-triangle object: same world corners");
+  cases++;
+  const objTsMs = time(() => objectCornersTs(worldSets, 3));
+  const objModMs = time(() => objectCorners(worldSets, 3));
+  console.log(
+    `object 3 of 1,000,000 triangles (${(objTs.length / 9).toLocaleString("en")} triangles, transformed): ` +
+      `TypeScript ${objTsMs.toFixed(2)} ms, module ${objModMs.toFixed(2)} ms (best of three, warm, with the call's copies)`,
   );
 }
 

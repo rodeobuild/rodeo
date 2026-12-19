@@ -18,7 +18,7 @@ import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/view
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
 import type { Light3D, Mesh3D, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "./beams.ts";
-import { cornersMatchTs, gatherSelection, objectCornersTs, type PickState, type WorldSet } from "@rodeo.build/geom/meshPick";
+import { cornersMatch, gatherSelection, objectCorners, type PickState, type WorldSet } from "@rodeo.build/geom/meshPick";
 import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
@@ -1853,7 +1853,7 @@ export class View3D {
    * triangle, model mm. Empty when the object has no faces in the model.
    */
   objectTriangles(id: string): Float32Array {
-    return objectCornersTs(this.worldSets(false).sets, this.objectIds.indexOf(id));
+    return objectCorners(this.worldSets(false).sets, this.objectIds.indexOf(id));
   }
 
   /** The face groups as the pure picking loops take them (meshPick.ts): runs, positions and world matrix; with uvOnly, the groups that have uvs. */
@@ -1877,7 +1877,7 @@ export class View3D {
     const obj = this.objectIds.indexOf(id);
     if (obj < 0) return null;
     const { groups, sets } = this.worldSets(true);
-    const hit = cornersMatchTs(sets, obj, corners);
+    const hit = cornersMatch(sets, obj, corners);
     if (!hit) return null;
     const g = groups[hit.set]!;
     const uvs = (g.mesh.geometry.getAttribute("uv") as THREE.BufferAttribute).array as Float32Array;
