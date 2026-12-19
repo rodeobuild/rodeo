@@ -67,11 +67,11 @@ pub(crate) fn finite(v: &Value, i: usize) -> Result<f64, String> {
 /// A wheel's parts (gearShapes' Wheel): the face, recess (web, diameter), hub (diameter, left, right), bore (diameter,
 /// keyway (width, depth)) and holes (count, centre distance, diameter).
 pub(crate) struct WheelArg {
-    face_width: f64,
-    recess: Option<(f64, f64)>,
-    hub: Option<(f64, f64, f64)>,
-    bore: Option<(f64, Option<(f64, f64)>)>,
-    holes: Option<(f64, f64, f64)>,
+    pub(crate) face_width: f64,
+    pub(crate) recess: Option<(f64, f64)>,
+    pub(crate) hub: Option<(f64, f64, f64)>,
+    pub(crate) bore: Option<(f64, Option<(f64, f64)>)>,
+    pub(crate) holes: Option<(f64, f64, f64)>,
 }
 
 impl WheelArg {
@@ -122,6 +122,12 @@ struct SpurGear {
     involute: bool,
     simplified: bool,
     wheel: WheelArg,
+}
+
+/// spurGearFront for a wheel built by the caller (a worm gear's front view): involute teeth when `involute`, else the
+/// simplified circle, as spurGearFrontTs takes them.
+pub(crate) fn spur_front_of(pitch: f64, teeth: f64, pressure_angle: f64, involute: bool, wheel: WheelArg, beyond: Option<f64>) -> Drawing {
+    spur_gear_front(&SpurGear { pitch, teeth, pressure_angle, involute, simplified: !involute, wheel }, beyond)
 }
 
 /// The gear arguments: [pitchDiameter, teeth, pressureAngle, profile, wheel] (beyond follows at 5, read by the caller).

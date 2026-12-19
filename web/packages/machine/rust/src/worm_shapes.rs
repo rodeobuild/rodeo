@@ -14,10 +14,12 @@ use std::f64::consts::PI;
 
 use rodeo_format::js;
 use rodeo_format::wasm::to_typescript;
-use rodeo_format::Value;
+use rodeo_format::{Obj, Value};
 
-use crate::machine_shapes::{drawing_value, keyway, num, opt_num, p, word, Drawing, P};
-use crate::shaft_shapes::clip_x;
+use crate::gear_shapes::{spur_front_of, wheel_arg, wheel_side, WheelArg};
+use crate::machine_shapes::{drawing_value, keyway, num, opt_num, p, runs, word, Drawing, P};
+use crate::pulley_shapes::spoke_openings;
+use crate::shaft_shapes::{clip_x, round_vertex};
 
 /// points along a thread's helix seen from the front
 const HELIX_STEPS: usize = 16;
@@ -325,9 +327,270 @@ fn worm_drawing(w: &Worm, view: &str, beyond: Option<f64>) -> Drawing {
     d
 }
 
-/// The module's operations of this file so far (op 801, own 1).
+// ---- the worm gear (wormGearDrawing 802) ----
+
+/// points along the rim's throat
+const THROAT_STEPS: usize = 24;
+
+/// A worm gear's sizes, as wormGearSizes gives them.
+struct GearSizes {
+    module: f64,
+    pitch_diameter: f64,
+    outside: f64,
+    centre_distance: f64,
+    throat_radius: f64,
+    rim_corner: f64,
+}
+
+fn gear_sizes(teeth: f64, circular: f64, starts: f64, face: f64, worm_pd: f64) -> GearSizes {
+    let module = circular / PI;
+    let pitch_diameter = module * teeth;
+    let throat = pitch_diameter + 2.0 * module;
+    let outside = throat + (if starts <= 2.0 { 0.4775 } else { 0.3183 }) * circular;
+    let centre_distance = (pitch_diameter + worm_pd) / 2.0;
+    let throat_radius = worm_pd / 2.0 - module;
+    let half = face / 2.0;
+    let rim_corner = js::min(outside / 2.0, centre_distance - js::max(0.0, throat_radius * throat_radius - half * half).sqrt());
+    GearSizes { module, pitch_diameter, outside, centre_distance, throat_radius, rim_corner }
+}
+
+/// A worm gear's own parts, as wormGearDrawing takes them: the wheel (its face, recess, hub, bore and holes), its gear sizes,
+/// the worm's starts and pitch diameter, its profile (detailed: involute teeth), spokes and rim radii.
+struct Gear {
+    wheel: WheelArg,
+    circular: f64,
+    teeth: f64,
+    pressure: f64,
+    starts: f64,
+    worm_pd: f64,
+    detailed: bool,
+    spokes: Option<(f64, f64)>,
+    recess_corner: f64,
+    recess_fillet: f64,
+    hub_corner: f64,
+    hub_fillet: f64,
+}
+
+/// The worm gear's crossing: [wheel, circularPitch, teeth, pressureAngle, starts, wormPitchDiameter, profile, spokesOn,
+/// spokeCount, spokeShare, recessCorner, recessFillet, hubCorner, hubFillet, view] then beyond (or null).
+fn gear_arg(input: &Value) -> Result<(Gear, Option<f64>, String), String> {
+    let spokes = if num(input, 7)? != 0.0 { Some((num(input, 8)?, num(input, 9)?)) } else { None };
+    let g = Gear {
+        wheel: wheel_arg(input, 0)?,
+        circular: num(input, 1)?,
+        teeth: num(input, 2)?,
+        pressure: num(input, 3)?,
+        starts: num(input, 4)?,
+        worm_pd: num(input, 5)?,
+        detailed: word(input, 6) == "detailed",
+        spokes,
+        recess_corner: num(input, 10)?,
+        recess_fillet: num(input, 11)?,
+        hub_corner: num(input, 12)?,
+        hub_fillet: num(input, 13)?,
+    };
+    Ok((g, opt_num(input, 15)?, word(input, 14).to_string()))
+}
+
+/// throatEdge: the rim's edge above the axis from the right face to the left, the throat's arc about the worm's axis.
+fn throat_edge(g: &Gear, s: &GearSizes) -> Vec<P> {
+    let half = g.wheel.face_width / 2.0;
+    (0..=THROAT_STEPS)
+        .map(|i| {
+            let x = half - (g.wheel.face_width * i as f64) / THROAT_STEPS as f64;
+            p(x, js::min(s.outside / 2.0, s.centre_distance - (s.throat_radius * s.throat_radius - x * x).sqrt()))
+        })
+        .collect()
+}
+
+/// wormArc: an arc about the worm's axis of radius `r`, from `-reach` to `reach` across, above the axis (sign 1) or below.
+fn worm_arc(s: &GearSizes, r: f64, sign: f64, reach: f64) -> Vec<P> {
+    let a = s.centre_distance;
+    (0..=THROAT_STEPS)
+        .map(|i| {
+            let x = -reach + (2.0 * reach * i as f64) / THROAT_STEPS as f64;
+            p(x, sign * (a - (r * r - x * x).sqrt()))
+        })
+        .collect()
+}
+
+/// roundCorner: `pts` with the corner at `at` rounded to radius `r` (none found: unchanged, as roundVertex with -1).
+fn round_corner(pts: &[P], at: P, r: f64) -> Vec<P> {
+    match pts.iter().position(|q| (q.x - at.x).abs() < 1e-6 && (q.y - at.y).abs() < 1e-6) {
+        Some(i) => round_vertex(pts, i, r),
+        None => pts.to_vec(),
+    }
+}
+
+/// wormGearSection: the gear cut through its axis, the recess, hub and their corners rounded, and the throat's arcs.
+fn worm_gear_section(g: &Gear, s: &GearSizes, beyond: Option<f64>) -> Drawing {
+    let mut d = wheel_side(&g.wheel, 2.0 * s.rim_corner, None, beyond, &throat_edge(g, s));
+    let half = g.wheel.face_width / 2.0;
+    let recess = g.wheel.recess;
+    let hub = g.wheel.hub;
+    let web = match recess {
+        Some((web_full, _)) => web_full / 2.0,
+        None => half,
+    };
+    for (n, outline) in d.outlines.iter_mut().enumerate() {
+        let sign = if n == 0 { 1.0 } else { -1.0 };
+        let mut pts = outline.clone();
+        for side in [-1.0_f64, 1.0] {
+            if let Some((_, rdia)) = recess {
+                pts = round_corner(&pts, p(side * half, (sign * rdia) / 2.0), g.recess_corner);
+                pts = round_corner(&pts, p(side * web, (sign * rdia) / 2.0), g.recess_fillet);
+            }
+            let projection = if side < 0.0 { hub.map(|h| h.1).unwrap_or(0.0) } else { hub.map(|h| h.2).unwrap_or(0.0) };
+            if let Some((hd, _, _)) = hub {
+                if projection > 0.0 {
+                    pts = round_corner(&pts, p(side * (half + projection), (sign * hd) / 2.0), g.hub_corner);
+                    pts = round_corner(&pts, p(side * web, (sign * hd) / 2.0), g.hub_fillet);
+                }
+            }
+        }
+        *outline = pts;
+    }
+    for sgn in [1.0_f64, -1.0] {
+        d.lines.push(worm_arc(s, g.worm_pd / 2.0 + 1.25 * s.module, sgn, half));
+    }
+    if beyond.is_some() {
+        for sgn in [1.0_f64, -1.0] {
+            d.lines.push(worm_arc(s, g.worm_pd / 2.0, sgn, half));
+        }
+    }
+    d
+}
+
+/// wormGearSolid: the gear from the side, not cut: the rim with its throat, the hubs beyond the faces; the hidden edges
+/// (bore, keyway, recess, a set-in hub) apart.
+fn worm_gear_solid(g: &Gear, s: &GearSizes, beyond: Option<f64>) -> (Drawing, Vec<Vec<P>>) {
+    let half = g.wheel.face_width / 2.0;
+    let edge = throat_edge(g, s);
+    let mut d = Drawing::default();
+    let mut hidden: Vec<Vec<P>> = Vec::new();
+    let mut outline: Vec<P> = edge.iter().rev().copied().collect();
+    outline.extend(edge.iter().map(|q| p(q.x, -q.y)));
+    d.outlines.push(outline);
+    let hub = g.wheel.hub;
+    if let Some((hd, _, _)) = hub {
+        let r = hd / 2.0;
+        for (side, reach) in [(-1.0_f64, hub.map(|h| h.1).unwrap_or(0.0)), (1.0, hub.map(|h| h.2).unwrap_or(0.0))] {
+            if !(reach > 0.0) {
+                continue;
+            }
+            let mut pts = vec![p(side * half, r), p(side * (half + reach), r), p(side * (half + reach), -r), p(side * half, -r)];
+            for y in [r, -r] {
+                pts = round_corner(&pts, p(side * (half + reach), y), g.hub_corner);
+            }
+            d.lines.push(pts);
+        }
+    }
+    // hubEnds
+    let left_hub = hub.map(|h| h.1).unwrap_or(0.0);
+    let right_hub = hub.map(|h| h.2).unwrap_or(0.0);
+    let ends = (-half - js::max(0.0, left_hub), half + js::max(0.0, right_hub));
+    let bore = g.wheel.bore.map(|(bd, key)| Bore { diameter: bd, key });
+    let (above, below) = bore_radii(bore);
+    if let Some(b) = bore {
+        let ys = if b.key.is_some() { vec![above, below, -below] } else { vec![below, -below] };
+        for y in ys {
+            hidden.push(vec![p(ends.0, y), p(ends.1, y)]);
+        }
+    }
+    let recess = g.wheel.recess;
+    for side in [-1.0_f64, 1.0] {
+        for sign in [1.0_f64, -1.0] {
+            let bore_r = if sign > 0.0 { above } else { below };
+            let inner = match hub {
+                Some((hd, _, _)) => hd / 2.0,
+                None => bore_r,
+            };
+            let projection = if side < 0.0 { left_hub } else { right_hub };
+            // a hub set into the face ends at `end`, its end face hidden down to the bore
+            let end = side * (half + js::min(0.0, projection));
+            if hub.is_some() && projection < 0.0 {
+                hidden.push(vec![p(end, sign * inner), p(end, sign * bore_r)]);
+            }
+            if let Some((web_full, rdia)) = recess {
+                let web = web_full / 2.0;
+                hidden.push(vec![p(side * half, (sign * rdia) / 2.0), p(side * web, (sign * rdia) / 2.0), p(side * web, sign * inner)]);
+                if hub.is_some() {
+                    hidden.push(vec![p(end, sign * inner), p(side * web, sign * inner)]);
+                }
+            } else if hub.is_some() && projection < 0.0 {
+                hidden.push(vec![p(side * half, sign * inner), p(end, sign * inner)]);
+            }
+        }
+    }
+    if let Some(b) = beyond {
+        d.lines.push(vec![p(ends.0 - b, 0.0), p(ends.1 + b, 0.0)]);
+    }
+    (d, hidden)
+}
+
+/// A drawing with hidden lines as the worm gear crosses it: runs, circles and arcs as a drawing does, then the hidden runs.
+fn gear_value(d: &Drawing, hidden: &[Vec<P>]) -> Value {
+    let (outlines, outline_lens) = runs(&d.outlines);
+    let (lines, line_lens) = runs(&d.lines);
+    let (hidden_flat, hidden_lens) = runs(hidden);
+    let mut circles = Vec::with_capacity(d.circles.len() * 3);
+    for (c, r) in &d.circles {
+        circles.extend_from_slice(&[c.x, c.y, *r]);
+    }
+    let mut arcs = Vec::with_capacity(d.arcs.len() * 5);
+    for (c, r, start, sweep) in &d.arcs {
+        arcs.extend_from_slice(&[c.x, c.y, *r, *start, *sweep]);
+    }
+    Value::from(
+        Obj::new()
+            .set("outlines", Value::F64s(outlines))
+            .set("outlineLens", Value::Nums(outline_lens))
+            .set("lines", Value::F64s(lines))
+            .set("lineLens", Value::Nums(line_lens))
+            .set("circles", Value::F64s(circles))
+            .set("arcs", Value::F64s(arcs))
+            .set("hidden", Value::F64s(hidden_flat))
+            .set("hiddenLens", Value::Nums(hidden_lens)),
+    )
+}
+
+/// wormGearDrawing: a worm gear in `view`, centred on the origin (see wormShapes.ts).
+fn worm_gear_drawing(g: Gear, view: &str, beyond: Option<f64>) -> (Drawing, Vec<Vec<P>>) {
+    let s = gear_sizes(g.teeth, g.circular, g.starts, g.wheel.face_width, g.worm_pd);
+    if view == "front" || view == "back" {
+        // the spur gear's front (involute teeth when detailed, else the simplified circles), its spokes, then flipped for the back
+        let hub_d = g.wheel.hub.map(|h| h.0);
+        let recess_d = g.wheel.recess.map(|r| r.1);
+        let spokes = g.spokes;
+        let mut d = spur_front_of(s.pitch_diameter, g.teeth, g.pressure, g.detailed, g.wheel, beyond);
+        d.outlines.extend(spoke_openings(spokes, hub_d, recess_d));
+        let flip = |q: P| -> P { if view == "back" { p(-q.x, q.y) } else { q } };
+        let outlines: Vec<Vec<P>> = d.outlines.iter().map(|o| o.iter().map(|q| flip(*q)).collect()).collect();
+        let lines: Vec<Vec<P>> = d.lines.iter().map(|l| l.iter().map(|q| flip(*q)).collect()).collect();
+        let circles: Vec<(P, f64)> = d.circles.iter().map(|(c, r)| (flip(*c), *r)).collect();
+        // the TypeScript returns no arcs for the front views
+        return (Drawing { outlines, lines, circles, arcs: Vec::new() }, Vec::new());
+    }
+    if view == "sideSection" {
+        return (worm_gear_section(&g, &s, beyond), Vec::new());
+    }
+    let (d, hidden) = worm_gear_solid(&g, &s, beyond);
+    if view == "sideHidden" {
+        (d, hidden)
+    } else {
+        (d, Vec::new())
+    }
+}
+
+/// The module's operations of this file so far (ops 801 and 802, own 1 and 2).
 pub fn call(own: u32, input: &Value) -> Result<Value, String> {
     match own {
+        // wormGearDrawing(gear, view, beyond): the gear's parts and its view, the hidden lines apart
+        2 => {
+            let (g, beyond, view) = gear_arg(input)?;
+            let (d, hidden) = worm_gear_drawing(g, &view, beyond);
+            Ok(gear_value(&d, &hidden))
+        }
         // wormDrawing(worm, view, beyond)
         1 => {
             let (w, beyond, view) = worm_arg(input)?;

@@ -10,7 +10,18 @@
 import { readFileSync } from "node:fs";
 import { HandedToTypeScript } from "@rodeo.build/format";
 import { wasm } from "./wasm.ts";
-import { wormDrawing, wormDrawingTs, MAX_WORM_TURNS, type Worm, type WormView } from "./wormShapes.ts";
+import {
+  wormDrawing,
+  wormDrawingTs,
+  MAX_WORM_TURNS,
+  type Worm,
+  type WormView,
+  wormGearDrawing,
+  wormGearDrawingTs,
+  wormGearArgs,
+  type WormGear,
+  type WormGearView,
+} from "./wormShapes.ts";
 import type { HoleDrawing } from "./machineShapes.ts";
 
 let failures = 0;
@@ -195,6 +206,88 @@ const CASES = 900;
   r1.cases++;
   check(same(wormDrawing(edge, "front", null), wormDrawingTs(edge, "front", null)), "wormDrawing at exactly the turn bound");
   r1.nonEmpty++;
+}
+
+// ---- the worm gear: 802 wormGearDrawing ----
+{
+  const rng = prng(802);
+  const r2 = row("wormGearDrawing");
+  const GEAR_VIEWS: readonly WormGearView[] = ["front", "back", "sideSection", "sideSolid", "sideHidden"];
+  const GEAR_PROFILES = ["detailed", "schematic"] as const;
+  /** A seeded worm gear: sized like one half the time. Teeth, holes and spokes stay small (their loops count them). */
+  const gearOf = (r: () => number): WormGear => {
+    const sized = r() < 0.5;
+    const hub = r() < 0.5 ? null : { diameter: sized ? 15 + r() * 40 : size(r), left: sized ? r() * 6 - 1 : size(r), right: sized ? r() * 6 - 1 : size(r) };
+    const recess = r() < 0.5 ? null : { web: sized ? 2 + r() * 6 : size(r), diameter: sized ? 20 + r() * 40 : size(r) };
+    const bore = r() < 0.5 ? null : { diameter: sized ? 6 + r() * 10 : size(r), key: r() < 0.5 ? null : { width: sized ? 2 + r() * 3 : size(r), depth: sized ? 1 + r() : size(r) } };
+    const holes = r() < 0.3 ? null : { count: pick(r, [3, 4, 6]), centreDistance: sized ? 20 + r() * 20 : size(r), diameter: sized ? 4 + r() * 4 : size(r) };
+    const spokes = r() < 0.3 && hub && recess ? { count: pick(r, [2, 3, 4, 6]), share: r() } : null;
+    return {
+      faceWidth: sized ? 4 + r() * 30 : size(r),
+      recess,
+      hub,
+      bore,
+      holes,
+      circularPitch: sized ? 3 + r() * 15 : size(r),
+      teeth: sized ? 12 + Math.floor(r() * 40) : pick(r, [12, 16, 20, 2, 7]),
+      pressureAngle: sized ? 20 : size(r),
+      starts: 1 + Math.floor(r() * 4),
+      wormPitchDiameter: sized ? 20 + r() * 60 : size(r),
+      profile: pick(r, GEAR_PROFILES),
+      spokes,
+      radii: { recessCorner: sized ? 1 + r() * 3 : size(r), recessFillet: sized ? 1 + r() * 3 : size(r), hubCorner: sized ? 1 + r() * 3 : size(r), hubFillet: sized ? 1 + r() * 3 : size(r) },
+    };
+  };
+  const cases: { g: WormGear; view: WormGearView; beyond: number | null; tag: string }[] = [];
+  for (let i = 0; i < CASES; i++) cases.push({ g: gearOf(rng), view: pick(rng, GEAR_VIEWS), beyond: rng() < 0.4 ? null : size(rng), tag: `case ${i}` });
+  const base: WormGear = {
+    faceWidth: 20,
+    recess: { web: 6, diameter: 40 },
+    hub: { diameter: 30, left: 4, right: -2 },
+    bore: { diameter: 12, key: { width: 4, depth: 2 } },
+    holes: null,
+    circularPitch: 9,
+    teeth: 20,
+    pressureAngle: 20,
+    starts: 2,
+    wormPitchDiameter: 40,
+    profile: "detailed",
+    spokes: { count: 4, share: 0.5 },
+    radii: { recessCorner: 1, recessFillet: 2, hubCorner: 1, hubFillet: 2 },
+  };
+  const GRID_G: WormGear[] = [
+    base,
+    { ...base, hub: null, recess: null, spokes: null },
+    { ...base, bore: null, hub: { diameter: 30, left: -4, right: 6 } },
+    { ...base, starts: 4, profile: "schematic", holes: { count: 3, centreDistance: 30, diameter: 5 } },
+    { ...base, faceWidth: 0, circularPitch: 0, teeth: 0 },
+    { ...base, faceWidth: 1e-7, circularPitch: 1e-7, wormPitchDiameter: 1e-7 },
+    { ...base, faceWidth: 1e5, circularPitch: 1e3, wormPitchDiameter: 1e5 },
+    { ...base, faceWidth: -5, hub: { diameter: -30, left: -1, right: 1 } },
+    { ...base, faceWidth: NaN },
+  ];
+  for (const g of [...GRID_G]) for (const view of GEAR_VIEWS) for (const beyond of [null, 3]) cases.push({ g, view, beyond, tag: "grid" });
+  for (const { g, view, beyond, tag } of cases) {
+    r2.cases++;
+    if (handedOver(802, [...wormGearArgs(g, view), beyond])) r2.handed++;
+    let want: ReturnType<typeof wormGearDrawingTs> | null = null;
+    try {
+      want = wormGearDrawingTs(g, view, beyond);
+    } catch {
+      r2.refused++;
+      check(threw(() => wormGearDrawing(g, view, beyond)), `wormGearDrawing ${tag} ${view}: the module refuses too`);
+      continue;
+    }
+    check(same(wormGearDrawing(g, view, beyond), want), `wormGearDrawing ${tag} ${view}`);
+    if (drawingFull(want)) r2.nonEmpty++;
+  }
+  time802();
+}
+
+function time802(): void {
+  const g: WormGear = { faceWidth: 20, recess: { web: 6, diameter: 40 }, hub: { diameter: 30, left: 4, right: -2 }, bore: { diameter: 12, key: { width: 4, depth: 2 } }, holes: null, circularPitch: 9, teeth: 20, pressureAngle: 20, starts: 2, wormPitchDiameter: 40, profile: "detailed", spokes: { count: 4, share: 0.5 }, radii: { recessCorner: 1, recessFillet: 2, hubCorner: 1, hubFillet: 2 } };
+  time("wormGearDrawing (detailed, sideSolid)", 800, () => wormGearDrawingTs(g, "sideSolid", 5), () => wormGearDrawing(g, "sideSolid", 5));
+  time("wormGearDrawing (detailed, front)", 800, () => wormGearDrawingTs(g, "front", 5), () => wormGearDrawing(g, "front", 5));
 }
 
 for (const [name, r] of tally) {
