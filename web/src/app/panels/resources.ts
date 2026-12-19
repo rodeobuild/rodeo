@@ -28,7 +28,7 @@ import { canEditTextStyle, duplicateTextStyle, editTextStyle, newTextStyle } fro
 import { importResources } from "../resourceImport.ts";
 import { setResourceLocator } from "../locateResource.ts";
 import { buildGeom } from "../shapePaths.ts";
-import { shapeBBox } from "../shapes.ts";
+import { shapeBBox } from "@rodeo.build/geom/appShapes";
 import { store, type ToolId } from "../state.ts";
 import { formatLength } from "@rodeo.build/vwx/units";
 import "./resources.css";

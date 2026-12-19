@@ -2,7 +2,7 @@
 // the Path2D outlines are in shapePaths.ts.
 
 import { arcBounds, type BBox, type NewShape, type Pt, type Shape, type VertexKind } from "@rodeo.build/vwx";
-import { bboxOfPoints, degToRad, dist, ellipsePoints } from "@rodeo.build/geom/geom";
+import { bboxOfPoints, degToRad, dist, ellipsePoints } from "./geom.ts";
 
 export function arcRadii(shape: Shape): { rx: number; ry: number } | null {
   if (shape.rx === undefined) return null;

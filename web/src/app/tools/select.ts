@@ -31,7 +31,7 @@ import { prefs } from "../prefs.ts";
 import { store } from "../state.ts";
 import { annotatableViewport, editAnnotations, editSymbol } from "../symbolEdit.ts";
 import { editWorksheet } from "../worksheetEditor.ts";
-import { deleteVertex, insertVertex, reshape, textLines } from "../shapes.ts";
+import { deleteVertex, insertVertex, reshape, textLines } from "@rodeo.build/geom/appShapes";
 import { ACCENT, HANDLE_PX } from "../renderer.ts";
 import { toast } from "../toast.ts";
 import { escapeLeavesGroup } from "../exitGroup.ts";

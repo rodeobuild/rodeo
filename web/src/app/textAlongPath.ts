@@ -14,7 +14,7 @@ import { pathOf, type CutPath } from "@rodeo.build/geom/cutting";
 import { h } from "./dom.ts";
 import { degToRad } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
-import { walkOf } from "./pathWalk.ts";
+import { walkOf } from "@rodeo.build/geom/pathWalk";
 import { isDerivedId } from "./scene.ts";
 import { store } from "./state.ts";
 import { fontOf } from "./textMenu.ts";

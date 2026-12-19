@@ -13,7 +13,7 @@ import { nextPaint } from "./dom.ts";
 import { appContext } from "./ext.ts";
 import { showLoading } from "./loading.ts";
 import { interiorElevation } from "@rodeo.build/stage/markerShapes";
-import { isClosedShape, outlineOf } from "./shapes.ts";
+import { isClosedShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { nearestHit, sectionDrawing, type CutMesh } from "@rodeo.build/geom/sectionCut";
 import { addSectionViewport, nextSpot, sectionHalves, sectionMeshes, type SectionView } from "./sectionViewport.ts";
 import { store } from "./state.ts";

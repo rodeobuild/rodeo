@@ -10,7 +10,7 @@ import { attempt, setSelection } from "../commands.ts";
 import { dist, ellipsePoints } from "@rodeo.build/geom/geom";
 import type { Scene } from "../scene.ts";
 import { ACCENT } from "../renderer.ts";
-import { arcRadii, isClosedShape } from "../shapes.ts";
+import { arcRadii, isClosedShape } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { BaseTool, modeForKey, strokeScreen, withPreview, type Painter, type PointerInfo, type ToolModes } from "../tools.ts";
 

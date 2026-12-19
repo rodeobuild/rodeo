@@ -16,7 +16,7 @@
 // parts inside symbol instances (select the instance to reach them). Pure: no DOM.
 
 import type { BBox, ObjectInfo, ObjectRecord, RecordValue, Shape, VwxDocument } from "@rodeo.build/vwx";
-import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "../../app/shapes.ts";
+import { arcRadii, isClosedShape, isFullArc, shapeBBox } from "@rodeo.build/geom/appShapes";
 import { dist, unionBBox } from "@rodeo.build/geom/geom";
 import { isDerivedId, namesOf } from "@rodeo.build/search/describe";
 

@@ -37,7 +37,7 @@ import type { FillPreview, MoveDelta, Painter, ToolOverlay } from "./tools.ts";
 import { gridStep } from "./snap.ts";
 import { bboxOfPoints, unionBBox } from "@rodeo.build/geom/geom";
 import { buildGeom, type Geom } from "./shapePaths.ts";
-import { fillsShape, outlineOf } from "./shapes.ts";
+import { fillsShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { FONT, paintText } from "./textPaint.ts";
 import { textFillCorners, textIsFilled } from "@rodeo.build/vwx/vwxTextFill";
 import { t } from "./i18n.ts";

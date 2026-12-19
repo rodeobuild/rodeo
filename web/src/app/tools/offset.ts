@@ -16,7 +16,7 @@ import { distToPolyline, ellipsePoints, offsetPolyline, offsetRadius, offsetSide
 import { pickObject } from "../hittest.ts";
 import { ACCENT } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
-import { arcRadii, isClosedShape } from "../shapes.ts";
+import { arcRadii, isClosedShape } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { toolPrefs } from "../toolPrefs.ts";

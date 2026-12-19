@@ -16,7 +16,7 @@ import { attempt, setSelection, turnAbout } from "./commands.ts";
 import { h } from "./dom.ts";
 import { ellipsePoints } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
-import { arcRadii, isFullArc } from "./shapes.ts";
+import { arcRadii, isFullArc } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { formatLengthValue, lengthSuffix, parseLength } from "@rodeo.build/vwx/units";

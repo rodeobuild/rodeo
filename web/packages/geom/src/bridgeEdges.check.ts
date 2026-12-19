@@ -1,7 +1,7 @@
 // Clip Surface joins a hole to its outline by a bridge walked there and back; the outline's stroke
 // must leave the bridge out (shapes.ts bridgeEdges). Run: cd web && npx tsx src/app/bridgeEdges.check.ts
 
-import { bridgeEdges } from "./shapes.ts";
+import { bridgeEdges } from "./appShapes.ts";
 import type { Pt, Shape } from "@rodeo.build/vwx";
 
 const rect: Pt[] = [{ x: 0, y: 0 }, { x: 4000, y: 0 }, { x: 4000, y: 3000 }, { x: 0, y: 3000 }];

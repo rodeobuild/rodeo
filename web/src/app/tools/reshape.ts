@@ -13,7 +13,7 @@ import { dist, distToSegment, normalizeRect } from "@rodeo.build/geom/geom";
 import { pickObject } from "../hittest.ts";
 import { ACCENT, HANDLE_PX } from "../renderer.ts";
 import { isDerivedId } from "../scene.ts";
-import { deleteVertices, insertVertex, moveVertices, setVertexKind } from "../shapes.ts";
+import { deleteVertices, insertVertex, moveVertices, setVertexKind } from "@rodeo.build/geom/appShapes";
 import { store } from "../state.ts";
 import { toast } from "../toast.ts";
 import { BaseTool, modeForKey, type Painter, type PointerInfo, type ToolEnv, type ToolModes } from "../tools.ts";

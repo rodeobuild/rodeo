@@ -12,7 +12,7 @@ import { firstFree, NEW_SHEET, viewportClasses, viewportNamesTaken } from "./cre
 import { appContext } from "./ext.ts";
 import { unionBBox } from "@rodeo.build/geom/geom";
 import { detailLeader, drawingLabel } from "@rodeo.build/stage/markerShapes";
-import { isClosedShape, outlineOf } from "./shapes.ts";
+import { isClosedShape, outlineOf } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";

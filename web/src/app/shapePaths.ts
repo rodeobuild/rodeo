@@ -4,7 +4,7 @@
 
 import type { BBox, Pt, Shape } from "@rodeo.build/vwx";
 import { degToRad } from "@rodeo.build/geom/geom";
-import { arcRadii, bridgeEdges, edgesOf, handlesOf, isClosedShape, shapeBBox } from "./shapes.ts";
+import { arcRadii, bridgeEdges, edgesOf, handlesOf, isClosedShape, shapeBBox } from "@rodeo.build/geom/appShapes";
 
 export interface Geom {
   /** the shape this geometry was built from (identity-checked by the cache) */

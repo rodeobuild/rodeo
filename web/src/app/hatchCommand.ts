@@ -12,7 +12,7 @@ import { ellipsePoints } from "@rodeo.build/geom/geom";
 import { hatchPreviews } from "./hatchEditor.ts";
 import { showDialog } from "./menubar.ts";
 import { isDerivedId } from "./scene.ts";
-import { isFullArc } from "./shapes.ts";
+import { isFullArc } from "@rodeo.build/geom/appShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 

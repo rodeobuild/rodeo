@@ -23,7 +23,7 @@ import { ellipsePoints } from "@rodeo.build/geom/geom";
   addPath(): void {}
 };
 const { Scene } = await import("./scene.ts");
-const { shapeBBox } = await import("./shapes.ts");
+const { shapeBBox } = await import("@rodeo.build/geom/appShapes");
 
 let failures = 0;
 function check(ok: boolean, what: string): void {

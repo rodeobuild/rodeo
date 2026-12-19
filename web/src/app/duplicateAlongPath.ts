@@ -13,7 +13,7 @@ import { pathOf } from "@rodeo.build/geom/cutting";
 import { h } from "./dom.ts";
 import { degToRad } from "@rodeo.build/geom/geom";
 import { showDialog } from "./menubar.ts";
-import { spotsAlong, walkOf, type Spacing, type Spot } from "./pathWalk.ts";
+import { spotsAlong, walkOf, type Spacing, type Spot } from "@rodeo.build/geom/pathWalk";
 import type { Scene } from "./scene.ts";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
