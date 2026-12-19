@@ -319,7 +319,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // (decoded, then encoded), so the wire's Rust side is timed apart from any writer
         38 => Ok(Value::Null),
         39 => Ok(input),
-        41..=43 => path_text::call(op, &input),
+        41..=44 => path_text::call(op, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

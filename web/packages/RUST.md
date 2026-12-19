@@ -687,9 +687,18 @@ when its fix lands.
   calls, 20,000 calls 21.1 to 0.07 ms and 5.1 to 0.03; vwx byClassGroups 10.2 to 1.5 ms and byClassGroup 7.4 to 0.6;
   dxf modernName 5,000 names 950 to 1.6 ms (it also copied the taken set per name); maya shortName per node. mixByBits
   stays routed (its TypeScript is slower). Still routed per item, listed in the audit: usd usdIdent, ifc stepString
-  and ifcGuidWith, svg pathData/dashPattern/visiblePathData, dxf insertOf/insertOf3d/designPoint/encodedPrefix, step
+  and ifcGuidWith, dxf insertOf/insertOf3d/designPoint/encodedPrefix, step
   isTessellatedBody, max mulMat/translationMat, archicad run keys, the editor's hit tests, agent plan.ts, pdf
   paperScale, rhino fontNameOf.
+- svg writer batch (opt-svg-batch, 2026-12-19): a drawing under the 7-object gate's TypeScript walk (svgFromGather)
+  with the module in use no longer crosses once per path: each pathData and visiblePathData is a placeholder, and one
+  call (svg op 44, rust/src/path_text.rs) gives every path's text; null is decided in TypeScript, as pathDataTs does. A
+  10,000-shape export, three runs best: walk with the batch 61.3 ms (one call, 9,999 paths), the TypeScript alone 25.6
+  ms, whole in op 40 59.4 ms (the module is slower here; not gated, noted). Checks: svgPathBatchWasm.check.ts (1,500
+  seeds of path operations 41 to 43 and the batch, strict; 1,000 made-up drawings module on against off). Left in
+  TypeScript: dashPattern (per item at its call site, as before, option b), the walk's text, and the export's flat wire
+  (op 40, 10,000 shapes measured above). Import (read.ts): parseSvg is already one whole-file call (op 0), so nothing
+  per element crosses.
 - Shape builders ported whole from the editor (2026-12-19), slower on small objects (TypeScript / module, µs): the
   fixed cost of a call plus rebuilding the answer's objects in TypeScript outweighs the work. building door 0.8 / 7.3,
   window 1.4 / 8.3, adjacency matrix 0.6 / 8.4 and stack 1.6 / 11.5, MEP indicators 0.5–1.1 / 3.2–4.1, framing member
