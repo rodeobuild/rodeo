@@ -524,7 +524,7 @@ interface FlatSpringDrawing {
 }
 
 /** The runs of a flat point list, cut by each run's count of points. */
-function springRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+export function springRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
   const out: Pt[][] = [];
   let i = 0;
   for (const n of lens) {
@@ -536,7 +536,7 @@ function springRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
 }
 
 /** A SpringDrawing from the module's answer. */
-function springDrawingOf(v: unknown): SpringDrawing {
+export function springDrawingOf(v: unknown): SpringDrawing {
   const f = v as FlatSpringDrawing;
   return { lines: springRuns(f.lines, f.lineLens), solid: springRuns(f.solid, f.solidLens), cuts: springRuns(f.cuts, f.cutLens) };
 }

@@ -114,7 +114,7 @@ pub enum Display {
     Section,
 }
 
-fn display_of(w: &str) -> Display {
+pub fn display_of(w: &str) -> Display {
     match w {
         "simple" => Display::Simple,
         "front" => Display::Front,

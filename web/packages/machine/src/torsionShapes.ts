@@ -8,7 +8,9 @@
 // or curled into a full loop. Kept apart from the tools so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { MAX_COILS, springDrawing, type SpringDisplay, type SpringDrawing } from "./springShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+import { MAX_COILS, springDrawing, springDrawingOf, springRuns, type SpringDisplay, type SpringDrawing } from "./springShapes.ts";
 
 /** A leg's band: its outline without the end it leaves the coils at (so it runs into them), and its area to fill. */
 export interface Leg {
@@ -66,7 +68,7 @@ function straightLeg(x: number, half: number, y0: number, y1: number): Leg {
  * A torsion spring from the front, its axis running right from the origin, `beyond` the centre line's
  * reach past the coils (null for none): close wound, the active coils plus one wire's width long.
  */
-export function torsionFront(t: TorsionFront, display: SpringDisplay, beyond: number | null): TorsionFrontDrawing {
+export function torsionFrontTs(t: TorsionFront, display: SpringDisplay, beyond: number | null): TorsionFrontDrawing {
   const r = (t.outside - t.wire) / 2;
   const half = t.wire / 2;
   const spring = springDrawing(
@@ -210,7 +212,7 @@ function legPath(leg: EndLeg, r: number, wire: number, first: boolean): Pt[] {
 }
 
 /** A torsion spring seen down its axis round the origin, `beyond` the centre lines' reach past the ring (null for none). */
-export function torsionEnd(t: TorsionEnd, beyond: number | null): TorsionEndDrawing {
+export function torsionEndTs(t: TorsionEnd, beyond: number | null): TorsionEndDrawing {
   const r = (t.outside - t.wire) / 2;
   const half = t.wire / 2;
   const mirror = (p: Pt): Pt => (t.leftHand ? { x: -p.x, y: p.y } : p);
@@ -230,4 +232,41 @@ export function torsionEnd(t: TorsionEnd, beyond: number | null): TorsionEndDraw
     [{ x: 0, y: -ro - beyond }, { x: 0, y: ro + beyond }],
   ];
   return { circles: [{ centre: { x: 0, y: 0 }, radius: ro }, { centre: { x: 0, y: 0 }, radius: ro - t.wire }], legs, lines };
+}
+
+// The routed exports (module 19 in machine.wasm, rust/src/torsion_shapes.rs): each drawing in one call. The coils are drawn
+// by springShapes' routed springDrawing (module 18). Each falls back on its *Ts body when the module is not in or hands its
+// input over.
+
+/** Each leg as machine.wasm returns it: one run of points, which is both its outline and its fill. */
+function legsOf(flat: ArrayLike<number>, lens: readonly number[]): Leg[] {
+  return springRuns(flat, lens).map((outline) => ({ outline, fill: outline }));
+}
+
+/** A front leg's arguments: its length (or null for none), direction and orientation. */
+function frontLegArgs(leg: FrontLeg | null): unknown[] {
+  return leg ? [leg.length, leg.direction, leg.orientation] : [null, "", ""];
+}
+
+/** An end leg's arguments: its length (or null for none), deflection, style, clockwise, bend radius and bend length. */
+function endLegArgs(leg: EndLeg | null): unknown[] {
+  return leg ? [leg.length, leg.deflection, leg.style, leg.clockwise ? 1 : 0, leg.bendRadius, leg.bendLength] : [null, 0, "", 0, 0, 0];
+}
+
+/** A torsion spring from the front (routed). */
+export function torsionFront(t: TorsionFront, display: SpringDisplay, beyond: number | null): TorsionFrontDrawing {
+  const out = wasm.call(1901, [t.outside, t.wire, t.coils, ...frontLegArgs(t.left), ...frontLegArgs(t.right), t.leftHand ? 1 : 0, display, beyond]);
+  if (out === NO_WASM) return torsionFrontTs(t, display, beyond);
+  const f = out as { behind: Float64Array; behindLens: readonly number[]; spring: unknown; front: Float64Array; frontLens: readonly number[] };
+  return { behind: legsOf(f.behind, f.behindLens), spring: springDrawingOf(f.spring), front: legsOf(f.front, f.frontLens) };
+}
+
+/** A torsion spring seen down its axis (routed). */
+export function torsionEnd(t: TorsionEnd, beyond: number | null): TorsionEndDrawing {
+  const out = wasm.call(1902, [t.outside, t.wire, ...endLegArgs(t.end1), ...endLegArgs(t.end2), t.leftHand ? 1 : 0, beyond]);
+  if (out === NO_WASM) return torsionEndTs(t, beyond);
+  const f = out as { circles: Float64Array; legs: Float64Array; legLens: readonly number[]; lines: Float64Array; lineLens: readonly number[] };
+  const circles: TorsionEndDrawing["circles"] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ centre: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  return { circles, legs: legsOf(f.legs, f.legLens), lines: springRuns(f.lines, f.lineLens) };
 }
