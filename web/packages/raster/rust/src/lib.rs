@@ -20,6 +20,7 @@ pub mod inpaint;
 pub mod mask;
 pub mod object;
 pub mod perspective;
+pub mod pixels;
 pub mod picture_pass;
 pub mod quick_mask;
 pub mod resample;
@@ -59,6 +60,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         17 => figure_outline::call(own, input),
         18 => content_picture::call(own, input),
         19 => picture_pass::call(own, input),
+        20 => pixels::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }

@@ -1,5 +1,9 @@
 // A picture's colours and alpha from the same picture drawn on black and on white (Render Bitmap's "unmixed" step),
-// pure so unmixed.check.ts covers it. Pixels are RGBA bytes, row by row, as ImageData keeps them.
+// pure so unmixedWasm.check.ts covers it. Pixels are RGBA bytes, row by row, as ImageData keeps them.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { u8 } from "./adjust/color.ts";
+import { wasm } from "./wasm.ts";
 
 /** A picture's pixels: its size and its RGBA bytes (an ImageData has this shape). */
 export interface PixelsOf {
@@ -10,8 +14,13 @@ export interface PixelsOf {
 
 /**
  * The picture's colours and alpha from `black` and `white`, the same picture drawn on each, as RGBA bytes of the same size.
+ * One call to the module for the whole picture (rust/src/pixels.rs, op 2001), else the TypeScript body.
  */
 export function unmixedData(black: PixelsOf, white: PixelsOf): Uint8ClampedArray {
+  if (black.data.length === white.data.length && black.data.length === black.width * black.height * 4) {
+    const bytes = wasm.call(2001, [u8(black.data), u8(white.data), black.width, black.height]);
+    if (bytes !== NO_WASM) return new Uint8ClampedArray(bytes as Uint8Array);
+  }
   return unmixedDataTs(black, white);
 }
 
