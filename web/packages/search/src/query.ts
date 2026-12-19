@@ -453,6 +453,29 @@ function ownLength(shape: Shape): number | null {
   return total;
 }
 
+/** A shape's own numbers: its box, area and length (none of them depends on its object's children). */
+interface Own {
+  readonly box: BBox | null;
+  readonly area: number | null;
+  readonly length: number | null;
+}
+
+/**
+ * Each shape's own numbers, kept by the shape's identity: the shape of an unchanged object is the same object from one
+ * query to the next (the model keeps a record's shape while the record's bytes are), and an edit makes a new shape. So a
+ * repeat query reads these instead of walking the geometry again.
+ */
+const ownNumbers = new WeakMap<Shape, Own>();
+
+function ownOf(shape: Shape): Own {
+  let own = ownNumbers.get(shape);
+  if (!own) {
+    own = { box: ownBounds(shape), area: ownArea(shape), length: ownLength(shape) };
+    ownNumbers.set(shape, own);
+  }
+  return own;
+}
+
 /** Builds the lookups a run shares: children of each object, names, and memoised bounds, areas, lengths and records. */
 function makeEnv(doc: VwxDocument, layerIds: readonly string[]): Env {
   const names = namesOf(doc);
@@ -489,7 +512,7 @@ function makeEnv(doc: VwxDocument, layerIds: readonly string[]): Env {
 
   const bounds = (o: ObjectInfo): BBox | null => {
     if (boxes.has(o.id)) return boxes.get(o.id) ?? null;
-    let box = o.shape ? ownBounds(o.shape) : null;
+    let box = o.shape ? ownOf(o.shape).box : null;
     for (const k of childrenOf(o)) box = unionBBox(box, bounds(k));
     boxes.set(o.id, box);
     return box;
@@ -505,8 +528,8 @@ function makeEnv(doc: VwxDocument, layerIds: readonly string[]): Env {
   };
   return {
     bounds,
-    area: (o) => sum(o, ownArea, areas),
-    length: (o) => sum(o, ownLength, lengths),
+    area: (o) => sum(o, (s) => ownOf(s).area, areas),
+    length: (o) => sum(o, (s) => ownOf(s).length, lengths),
     records,
     layerName: (id) => names.layers.get(id) ?? "",
     symbolName: (index) => names.symbols.get(index) ?? `Symbol ${index}`,
@@ -569,108 +592,195 @@ function numMatchAll(op: Op, values: Float64Array, b: number): Uint8Array {
   return res;
 }
 
-/** evalComparison for every object of a list (1 or 0 each), the numeric fields in one call each (numMatchAll). */
-function evalComparisonAll(c: Comparison, objs: readonly ObjectInfo[], env: Env): Uint8Array {
-  const v = c.value;
-  const n = objs.length;
-  const none = (): Uint8Array => new Uint8Array(n);
-  /** the numbers of one field, read object by object into a typed array (NaN where the object has none) */
-  const numbers = (f: (o: ObjectInfo) => number): Float64Array => {
-    const got = new Float64Array(n);
-    for (let i = 0; i < n; i++) got[i] = f(objs[i]!);
-    return got;
-  };
-  switch (c.field) {
+const NUMERIC_FIELDS: ReadonlySet<Field> = new Set<Field>(["width", "height", "x", "y", "area", "length", "lineweight"]);
+const TEXT_FIELDS: ReadonlySet<Field> = new Set<Field>(["kind", "class", "layer", "name", "text", "symbol", "linetype", "fill", "pen"]);
+
+/** The texts a text field's comparison tests an object by (textMatch's values; none when the object has no such text). */
+function textValues(field: Field, o: ObjectInfo, env: Env): string[] {
+  switch (field) {
+    case "kind":
+      return [o.kind, o.typeName, ...env.records(o).map((r) => r.name)];
+    case "class":
+      return [o.className || "None"];
+    case "layer":
+      return [env.layerName(o.layerId)];
+    case "name":
+      return [o.name ?? ""];
+    case "text":
+      return [o.kind === "text" ? (o.shape?.text ?? "") : ""];
+    case "symbol":
+      return o.kind === "symbol" && o.symbol !== undefined ? [env.symbolName(o.symbol)] : [];
+    case "linetype": {
+      const style = o.attrs?.lineStyle;
+      if (style === undefined) return [];
+      return [style === 0 ? "none" : style > 0 ? "solid" : env.lineTypeName(style)];
+    }
+    case "fill":
+      if (!o.attrs) return [];
+      return o.attrs.fillPattern === 0 ? ["none"] : env.colours(o.attrs.fillFore);
+    case "pen":
+      if (!o.attrs) return [];
+      return o.attrs.lineStyle === 0 ? ["none"] : env.colours(o.attrs.penFore);
+    default:
+      return [];
+  }
+}
+
+/** A numeric field's number for an object (NaN where the object has none), as evalComparison reads it. */
+function numberOf(field: Field, o: ObjectInfo, env: Env): number {
+  switch (field) {
     case "width":
     case "height":
     case "x":
     case "y": {
-      if (v.num === null) return none();
-      return numMatchAll(
-        c.op,
-        numbers((o) => {
-          const box = env.bounds(o);
-          if (!box) return NaN;
-          return c.field === "width" ? box.x1 - box.x0 : c.field === "height" ? box.y1 - box.y0 : c.field === "x" ? (box.x0 + box.x1) / 2 : (box.y0 + box.y1) / 2;
-        }),
-        v.num,
-      );
+      const box = env.bounds(o);
+      if (!box) return NaN;
+      return field === "width"
+        ? box.x1 - box.x0
+        : field === "height"
+          ? box.y1 - box.y0
+          : field === "x"
+            ? (box.x0 + box.x1) / 2
+            : (box.y0 + box.y1) / 2;
     }
     case "area":
-      if (v.num === null) return none();
-      return numMatchAll(c.op, numbers((o) => env.area(o) ?? NaN), v.num);
+      return env.area(o) ?? NaN;
     case "length":
-      if (v.num === null) return none();
-      return numMatchAll(c.op, numbers((o) => env.length(o) ?? NaN), v.num);
+      return env.length(o) ?? NaN;
     case "lineweight":
-      if (v.num === null) return none();
-      return numMatchAll(c.op, numbers((o) => (o.attrs !== null ? o.attrs.lineWeight * 0.0254 : NaN)), v.num);
-    case "record": {
-      // a number is tested as a number; anything else as text (evalComparison's own rule), object by object
-      const out = none();
-      const at: number[] = [];
-      const values: number[] = [];
-      for (let i = 0; i < n; i++) {
-        const got = recordValue(c, objs[i]!, env);
-        if (got === undefined) continue;
-        if (typeof got === "number" && v.num !== null && c.op !== "contains" && c.op !== "startswith") {
-          at.push(i);
-          values.push(got);
-          continue;
-        }
-        const text = typeof got === "string" ? got : String(got);
-        out[i] = textMatch(c.op, [text], v.text) ? 1 : 0;
-      }
-      if (at.length) {
-        const res = numMatchAll(c.op, Float64Array.from(values), v.num as number);
-        for (let k = 0; k < at.length; k++) out[at[k]!] = res[k]!;
-      }
-      return out;
-    }
-    default: {
-      const out = none();
-      for (let i = 0; i < n; i++) out[i] = evalComparison(c, objs[i]!, env) ? 1 : 0;
-      return out;
-    }
+      return o.attrs !== null ? o.attrs.lineWeight * 0.0254 : NaN;
+    default:
+      return NaN;
   }
 }
 
-/**
- * evalConditionTs for every object of a list (1 or 0 each): the same verdicts. A junction tests each item only on the
- * objects the junction still needs (an `and` item on those that passed the ones before, an `or` item on those not yet
- * passing), which gives the same verdicts because every test is a pure function of its object.
- */
-function evalAll(cond: Condition, objs: readonly ObjectInfo[], env: Env): Uint8Array {
-  if (cond.type === "cmp") return evalComparisonAll(cond, objs, env);
-  const out = new Uint8Array(objs.length);
-  let live: number[] = [];
-  for (let i = 0; i < objs.length; i++) live.push(i);
-  if (cond.type === "and") {
-    out.fill(1);
-    for (const item of cond.items) {
-      if (live.length === 0) break;
-      const sub = evalAll(item, live.map((i) => objs[i]!), env);
-      const keep: number[] = [];
-      for (let k = 0; k < live.length; k++) {
-        if (sub[k]) keep.push(live[k]!);
-        else out[live[k]!] = 0;
-      }
-      live = keep;
-    }
-    return out;
+/** A numeric field over every object of a snapshot, made once per snapshot. */
+function numberColumn(snap: Snapshot, field: Field): Float64Array {
+  let col = snap.nums.get(field);
+  if (!col) {
+    col = new Float64Array(snap.objs.length);
+    for (let i = 0; i < col.length; i++) col[i] = numberOf(field, snap.objs[i]!, snap.env);
+    snap.nums.set(field, col);
   }
-  for (const item of cond.items) {
-    if (live.length === 0) break;
-    const sub = evalAll(item, live.map((i) => objs[i]!), env);
-    const rest: number[] = [];
-    for (let k = 0; k < live.length; k++) {
-      if (sub[k]) out[live[k]!] = 1;
-      else rest.push(live[k]!);
+  return col;
+}
+
+/** A text field over every object of a snapshot, made once per snapshot: each distinct string once, then codes. */
+function textColumn(snap: Snapshot, field: Field): Texts {
+  let t = snap.texts.get(field);
+  if (!t) {
+    const n = snap.objs.length;
+    const offsets = new Uint32Array(n + 1);
+    const codes: number[] = [];
+    const strings: string[] = [];
+    const index = new Map<string, number>();
+    for (let i = 0; i < n; i++) {
+      for (const s of textValues(field, snap.objs[i]!, snap.env)) {
+        let k = index.get(s);
+        if (k === undefined) {
+          k = strings.length;
+          index.set(s, k);
+          strings.push(s);
+        }
+        codes.push(k);
+      }
+      offsets[i + 1] = codes.length;
     }
-    live = rest;
+    t = { offsets, codes: Uint32Array.from(codes), strings };
+    snap.texts.set(field, t);
+  }
+  return t;
+}
+
+/** textMatch's test of one value for an op (`!=` is the `=` test, inverted by the caller). */
+function textTest(op: Op, wanted: string): (x: string) => boolean {
+  const v = wanted.toLowerCase();
+  switch (op) {
+    case "=":
+    case "!=":
+      return (x) => x.toLowerCase() === v;
+    case "contains":
+      return (x) => x.toLowerCase().includes(v);
+    case "startswith":
+      return (x) => x.toLowerCase().startsWith(v);
+    default:
+      return (x) => {
+        const c = x.toLowerCase().localeCompare(v);
+        return op === ">" ? c > 0 : op === "<" ? c < 0 : op === ">=" ? c >= 0 : c <= 0;
+      };
+  }
+}
+
+/** A text comparison over a snapshot: the test run once per distinct string, then each object reads its codes. */
+function textMask(c: Comparison, snap: Snapshot): Uint8Array {
+  const { offsets, codes, strings } = textColumn(snap, c.field);
+  const test = textTest(c.op, c.value.text);
+  const table = new Uint8Array(strings.length);
+  for (let k = 0; k < strings.length; k++) table[k] = test(strings[k]!) ? 1 : 0;
+  const negate = c.op === "!=";
+  const n = snap.objs.length;
+  const out = new Uint8Array(n);
+  for (let i = 0; i < n; i++) {
+    let any = 0;
+    for (let j = offsets[i]!; j < offsets[i + 1]!; j++) {
+      if (table[codes[j]!]) {
+        any = 1;
+        break;
+      }
+    }
+    out[i] = negate ? 1 - any : any;
   }
   return out;
 }
+
+/** A record comparison over a list of objects (1 or 0 each): numbers as numbers in one call (numMatchAll), text as text. */
+function recordMask(c: Comparison, objs: readonly ObjectInfo[], env: Env): Uint8Array {
+  const v = c.value;
+  const n = objs.length;
+  const out = new Uint8Array(n);
+  const at: number[] = [];
+  const values: number[] = [];
+  for (let i = 0; i < n; i++) {
+    const got = recordValue(c, objs[i]!, env);
+    if (got === undefined) continue;
+    if (typeof got === "number" && v.num !== null && c.op !== "contains" && c.op !== "startswith") {
+      at.push(i);
+      values.push(got);
+      continue;
+    }
+    const text = typeof got === "string" ? got : String(got);
+    out[i] = textMatch(c.op, [text], v.text) ? 1 : 0;
+  }
+  if (at.length) {
+    const res = numMatchAll(c.op, Float64Array.from(values), v.num as number);
+    for (let k = 0; k < at.length; k++) out[at[k]!] = res[k]!;
+  }
+  return out;
+}
+
+/**
+ * A where condition's verdict on every object of a snapshot (1 or 0 each): the same verdicts as evalConditionTs. A numeric
+ * field's column goes to the module (numMatchAll) once per comparison; a text field is tested per distinct string.
+ */
+function maskOf(cond: Condition, snap: Snapshot): Uint8Array {
+  const n = snap.objs.length;
+  if (cond.type !== "cmp") {
+    const and = cond.type === "and";
+    const out = new Uint8Array(n).fill(and ? 1 : 0);
+    for (const item of cond.items) {
+      const m = maskOf(item, snap);
+      for (let i = 0; i < n; i++) out[i] = and ? out[i]! & m[i]! : out[i]! | m[i]!;
+    }
+    return out;
+  }
+  if (NUMERIC_FIELDS.has(cond.field)) {
+    if (cond.value.num === null) return new Uint8Array(n);
+    return numMatchAll(cond.op, numberColumn(snap, cond.field), cond.value.num);
+  }
+  if (TEXT_FIELDS.has(cond.field)) return textMask(cond, snap);
+  return recordMask(cond, snap.objs, snap.env);
+}
+
 
 function recordValue(c: Comparison, o: ObjectInfo, env: Env): RecordValue | undefined {
   for (const r of env.records(o)) {
@@ -685,29 +795,15 @@ function evalComparison(c: Comparison, o: ObjectInfo, env: Env): boolean {
   const v = c.value;
   switch (c.field) {
     case "kind":
-      return textMatch(c.op, [o.kind, o.typeName, ...env.records(o).map((r) => r.name)], v.text);
     case "class":
-      return textMatch(c.op, [o.className || "None"], v.text);
     case "layer":
-      return textMatch(c.op, [env.layerName(o.layerId)], v.text);
     case "name":
-      return textMatch(c.op, [o.name ?? ""], v.text);
     case "text":
-      return textMatch(c.op, [o.kind === "text" ? (o.shape?.text ?? "") : ""], v.text);
     case "symbol":
-      return textMatch(c.op, o.kind === "symbol" && o.symbol !== undefined ? [env.symbolName(o.symbol)] : [], v.text);
-    case "linetype": {
-      const style = o.attrs?.lineStyle;
-      if (style === undefined) return textMatch(c.op, [], v.text);
-      const name = style === 0 ? "none" : style > 0 ? "solid" : env.lineTypeName(style);
-      return textMatch(c.op, [name], v.text);
-    }
+    case "linetype":
     case "fill":
-      if (!o.attrs) return textMatch(c.op, [], v.text);
-      return textMatch(c.op, o.attrs.fillPattern === 0 ? ["none"] : env.colours(o.attrs.fillFore), v.text);
     case "pen":
-      if (!o.attrs) return textMatch(c.op, [], v.text);
-      return textMatch(c.op, o.attrs.lineStyle === 0 ? ["none"] : env.colours(o.attrs.penFore), v.text);
+      return textMatch(c.op, textValues(c.field, o, env), v.text);
     case "lineweight":
       return o.attrs !== null && v.num !== null && numMatchTs(c.op, o.attrs.lineWeight * 0.0254, v.num);
     case "width":
@@ -771,6 +867,51 @@ export interface RunOptions {
   /** the most hits kept (default 5000) */
   readonly limit?: number;
 }
+/**
+ * A scope's objects as a run reads them, kept between runs. The arrays are the ones doc.objects lists: the document
+ * rebuilds its object index with each edit, so a layer's array is a new one when its objects change, and a run that finds
+ * the arrays it holds unchanged reads the numbers and texts it has already made.
+ */
+interface Snapshot {
+  readonly arrays: readonly (readonly ObjectInfo[])[];
+  readonly layerOf: readonly string[];
+  readonly objs: readonly ObjectInfo[];
+  readonly env: Env;
+  readonly nums: Map<Field, Float64Array>;
+  readonly texts: Map<Field, Texts>;
+}
+
+/** a text field's values per object: object i's are codes[offsets[i] .. offsets[i + 1]), each an index into strings */
+interface Texts {
+  readonly offsets: Uint32Array;
+  readonly codes: Uint32Array;
+  readonly strings: readonly string[];
+}
+
+const snapshots = new WeakMap<VwxDocument, Map<string, Snapshot>>();
+
+function snapshotOf(doc: VwxDocument, layerIds: readonly string[]): Snapshot {
+  const key = layerIds.join("\n");
+  const arrays = layerIds.map((id) => doc.objects(id));
+  let per = snapshots.get(doc);
+  if (!per) {
+    per = new Map();
+    snapshots.set(doc, per);
+  }
+  const held = per.get(key);
+  if (held && held.arrays.length === arrays.length && held.arrays.every((a, i) => a === arrays[i])) return held;
+  const objs: ObjectInfo[] = [];
+  const layerOf: string[] = [];
+  arrays.forEach((list, i) => {
+    for (const o of list) {
+      objs.push(o);
+      layerOf.push(layerIds[i]!);
+    }
+  });
+  const snap: Snapshot = { arrays, layerOf, objs, env: makeEnv(doc, layerIds), nums: new Map(), texts: new Map() };
+  per.set(key, snap);
+  return snap;
+}
 
 /** Runs a query over the drawing: the hits in layer order, then object order. */
 export function runQuery(doc: VwxDocument, src: string, options: RunOptions = {}): Outcome {
@@ -780,46 +921,33 @@ export function runQuery(doc: VwxDocument, src: string, options: RunOptions = {}
   const layers = doc.layers();
   const scope = q.layer === null ? layers : layers.filter((l) => l.name.toLowerCase() === (q.layer ?? "").toLowerCase());
   if (scope.length === 0) return { ok: false, error: `No layer named "${q.layer}".`, pos: q.layerPos };
-  const env = makeEnv(doc, scope.map((l) => l.id));
+  const snap = snapshotOf(
+    doc,
+    scope.map((l) => l.id),
+  );
+  // the where test over every object at once (its verdicts do not depend on the others), then the walk in order, which
+  // keeps the same kind count and cap as runQueryTs
+  const pass = q.where ? maskOf(q.where, snap) : null;
   const kind = kindTest(q.kind);
   const limit = options.limit ?? 5000;
   const hits: QueryHit[] = [];
   let kindCount = 0;
   let capped = false;
-  for (const layer of scope) {
-    // the layer's objects, a chunk at a time: the ones that are of the kind and can be selected, each with the kind
-    // count at it; then the conditions over the chunk at once. A chunk stops at the cap, as runQueryTs stops at it, so
-    // the work and the kind count are the same
-    const all = doc.objects(layer.id);
-    let at = 0;
-    while (at < all.length && !capped) {
-      const cands: { o: ObjectInfo; count: number }[] = [];
-      while (at < all.length && cands.length < CHUNK) {
-        const o = all[at++]!;
-        if (isDerivedId(o.id) || !kind.match(o, (x) => env.records(x))) continue;
-        kindCount++;
-        if (options.visible && !options.visible(o)) continue;
-        cands.push({ o, count: kindCount });
-      }
-      const pass = q.where ? evalAll(q.where, cands.map((c) => c.o), env) : null;
-      for (let k = 0; k < cands.length; k++) {
-        const { o, count } = cands[k]!;
-        if (pass && !pass[k]) continue;
-        if (hits.length >= limit) {
-          capped = true;
-          kindCount = count;
-          break;
-        }
-        hits.push({ id: o.id, layerId: layer.id, bbox: env.bounds(o) });
-      }
+  const { objs, env } = snap;
+  for (let i = 0; i < objs.length; i++) {
+    const o = objs[i]!;
+    if (isDerivedId(o.id) || !kind.match(o, (x) => env.records(x))) continue;
+    kindCount++;
+    if (options.visible && !options.visible(o)) continue;
+    if (pass && !pass[i]) continue;
+    if (hits.length >= limit) {
+      capped = true;
+      break;
     }
-    if (capped) break;
+    hits.push({ id: o.id, layerId: snap.layerOf[i]!, bbox: env.bounds(o) });
   }
   return { ok: true, run: { hits, kind: q.kind, kindCount, capped } };
 }
-
-/** the candidates tested together by runQuery (one call into the module each, for a numeric test) */
-const CHUNK = 1024;
 
 /**
  * runQuery's TypeScript body: the objects one at a time, each through evalConditionTs. runQuery gives the same answer;
