@@ -30,7 +30,9 @@
 import { aciColor } from "./read.ts";
 import { textBaselines } from "@rodeo.build/vwx/geometry";
 import type { Attributes, BBox, Light3D, LayerInfo, LineType, ObjectInfo, Pt, Shape, VwxDocument } from "@rodeo.build/vwx/types";
-import { type Insert3D, type InsertAt, insertOf, insertOf3d, preciseNum } from "./dxfBlocks.ts";
+// insertOf runs its TypeScript body per instance (the module's op 152 is kept for its check; a call crosses for ~3 µs).
+// insertOf3d stays routed: its TypeScript measured no faster.
+import { type Insert3D, type InsertAt, insertOf3d, insertOfTs as insertOf, preciseNum } from "./dxfBlocks.ts";
 import { arcPoint, shapeBounds, unionBounds } from "@rodeo.build/vwx/bounds";
 import { Handles, MARKERS, encodeChar, ellipseFrame, escapesText, fitText, modernName } from "./dxfModern.ts";
 import { type DxfGradient, type Loop, type PatternLineDxf, dxfGradientOf, fillLoops, patternLineOf, roundRectLoop, smoothSpline, solidFill } from "./dxfHatch.ts";
