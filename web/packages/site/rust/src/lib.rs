@@ -9,6 +9,7 @@
 //! and shapes' offsetLine (ops 501 to 599), module 6 landmarkShapes' faces and areas (ops 601 to 699).
 
 pub mod clip;
+pub mod curb_shapes;
 pub mod earcut;
 pub mod fence_shapes;
 pub mod grade_shapes;
@@ -16,6 +17,7 @@ pub mod grading;
 pub mod ground_shapes;
 pub mod landmark;
 pub mod path_shapes;
+pub mod polyline;
 pub mod site_model;
 pub mod terrain;
 
@@ -35,6 +37,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         5 => ground_shapes::call(own, &input),
         6 => landmark::call(own, &input),
         7 => fence_shapes::call(own, &input),
+        8 => curb_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

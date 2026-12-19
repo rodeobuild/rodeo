@@ -7,128 +7,16 @@
 //! posts]` otherwise: each drawing is `[outlineFlat, outlineLengths, lineFlat, lineLengths, circleTriples]`, the line is
 //! `[flat, lengths]`, a flat list of x, y pairs and the number of points in each polyline.
 
+use crate::polyline::{add, dist, offset_polyline, P};
 use rodeo_format::js;
 use rodeo_format::Value;
 use std::f64::consts::PI;
 
-/// fenceShapes.ts's EPS, and geom's (offsetPolyline and dist's) EPS
+/// fenceShapes.ts's EPS
 const EPS: f64 = 1e-6;
-const GEOM_EPS: f64 = 1e-9;
 /// most posts and infill boards one fence draws
 const MAX_FENCE_POSTS: f64 = 2000.0;
 const MAX_FENCE_BOARDS: f64 = 10000.0;
-
-#[derive(Clone, Copy, Debug)]
-struct P {
-    x: f64,
-    y: f64,
-}
-
-fn add(a: P, b: P, k: f64) -> P {
-    P { x: a.x + b.x * k, y: a.y + b.y * k }
-}
-
-fn sub(a: P, b: P) -> P {
-    P { x: a.x - b.x, y: a.y - b.y }
-}
-
-fn scale_by(a: P, k: f64) -> P {
-    P { x: a.x * k, y: a.y * k }
-}
-
-fn cross(a: P, b: P) -> f64 {
-    a.x * b.y - a.y * b.x
-}
-
-fn dot(a: P, b: P) -> f64 {
-    a.x * b.x + a.y * b.y
-}
-
-/// geom's dist: Math.hypot of the difference
-fn dist(a: P, b: P) -> f64 {
-    js::hypot(&[a.x - b.x, a.y - b.y])
-}
-
-fn normalized(v: P) -> P {
-    let len = js::hypot(&[v.x, v.y]);
-    if len > GEOM_EPS {
-        scale_by(v, 1.0 / len)
-    } else {
-        P { x: 0.0, y: 0.0 }
-    }
-}
-
-fn unit_vector(a: P, b: P) -> P {
-    normalized(sub(b, a))
-}
-
-fn intersect_lines(p: P, pd: P, q: P, qd: P) -> Option<P> {
-    let den = cross(pd, qd);
-    let scale = js::hypot(&[pd.x, pd.y]) * js::hypot(&[qd.x, qd.y]);
-    if !(den.abs() > 1e-12 * scale) {
-        return None;
-    }
-    let s = cross(sub(q, p), qd) / den;
-    Some(add(p, pd, s))
-}
-
-/// geom's offsetPolyline (geom.rs offset_polyline, which mirrors geom.ts): None when the offset folds the line.
-fn offset_polyline(pts: &[P], closed: bool, d: f64) -> Option<Vec<P>> {
-    if !d.is_finite() {
-        return None;
-    }
-    let mut src: Vec<P> = Vec::new();
-    for &p in pts {
-        let keep = match src.last() {
-            None => true,
-            Some(&last) => dist(last, p) > GEOM_EPS,
-        };
-        if keep {
-            src.push(p);
-        }
-    }
-    if closed && src.len() > 1 && dist(src[0], src[src.len() - 1]) <= GEOM_EPS {
-        src.pop();
-    }
-    let n = src.len();
-    if n < if closed { 3 } else { 2 } {
-        return None;
-    }
-    let edges = if closed { n } else { n - 1 };
-    let mut dirs: Vec<P> = Vec::with_capacity(edges);
-    let mut normals: Vec<P> = Vec::with_capacity(edges);
-    for e in 0..edges {
-        let u = unit_vector(src[e], src[(e + 1) % n]);
-        dirs.push(u);
-        normals.push(P { x: -u.y, y: u.x });
-    }
-    let start = |e: usize| -> P { add(src[e], normals[e], d) };
-    let mut out: Vec<P> = Vec::with_capacity(n);
-    for i in 0..n {
-        let in_edge: Option<usize> = if closed {
-            Some((i + n - 1) % n)
-        } else if i > 0 {
-            Some(i - 1)
-        } else {
-            None
-        };
-        let out_edge: Option<usize> = if i < edges { Some(i) } else { None };
-        match (in_edge, out_edge) {
-            (None, Some(o)) => out.push(start(o)),
-            (Some(ie), None) => out.push(add(src[i], normals[ie], d)),
-            (Some(ie), Some(oe)) => out.push(intersect_lines(start(ie), dirs[ie], start(oe), dirs[oe]).unwrap_or_else(|| start(oe))),
-            (None, None) => return None,
-        }
-    }
-    for e in 0..edges {
-        let a = out[e];
-        let b = out[(e + 1) % n];
-        if dist(a, b) <= GEOM_EPS || dot(sub(b, a), dirs[e]) <= 0.0 {
-            return None;
-        }
-    }
-    Some(out)
-}
 
 /// the options, read from the flat list (fenceShapes.ts's fenceOpts writes them in this order)
 struct Opts {

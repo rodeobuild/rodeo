@@ -4,6 +4,9 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { dist, offsetPolyline } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** Draw 2D: the front edge alone, front and back lines (the back dashed), or full detail */
 export type CurbDraw = "line" | "frontBack" | "full";
@@ -62,6 +65,43 @@ export function curbProblem(c: Curb): string | null {
  * foundation reaches its overhangs in front and behind, dashed.
  */
 export function curb(path: readonly Pt[], closed: boolean, c: Curb): CurbPlan | string {
+  const problem = curbProblem(c);
+  if (problem) return problem;
+  const out = wasm.call(801, [flatPts2(path), closed ? 1 : 0, curbOpts(c)]);
+  return out !== NO_WASM ? curbPlanOf(out) : curbTs(path, closed, c);
+}
+
+const CURB_DRAWS: readonly CurbDraw[] = ["line", "frontBack", "full"];
+
+/** The options as curb.rs reads them: draw as its index in CURB_DRAWS, side as 0 for left, booleans as 0 or 1. */
+export function curbOpts(c: Curb): number[] {
+  return [CURB_DRAWS.indexOf(c.draw), c.side === "left" ? 0 : 1, c.width, c.unitLength, c.joint, c.foundation ? 1 : 0, c.frontOverhang, c.backOverhang];
+}
+
+/** The module's answer as a CurbPlan, or the message it gives for a curb that can't be drawn as set. */
+export function curbPlanOf(out: unknown): CurbPlan | string {
+  const v = out as unknown[];
+  if (v[0] === 1) return v[1] as string;
+  const lists = v.slice(1) as [ArrayLike<number>, ArrayLike<number>][];
+  const [lines, outlines, back, dashed] = lists.map((l) => polylinesOf(l[0], l[1]));
+  return { lines: lines!, outlines: outlines!, back: back!, dashed: dashed! };
+}
+
+/** Points from a flat list of x, y pairs cut into polylines by their point counts. */
+function polylinesOf(flat: ArrayLike<number>, counts: ArrayLike<number>): Pt[][] {
+  const out: Pt[][] = [];
+  let at = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const pts: Pt[] = [];
+    for (let k = 0; k < counts[i]!; k++) pts.push({ x: flat[at + 2 * k]!, y: flat[at + 2 * k + 1]! });
+    out.push(pts);
+    at += 2 * counts[i]!;
+  }
+  return out;
+}
+
+/** curb, in TypeScript (the reference curb.rs is checked against). */
+export function curbTs(path: readonly Pt[], closed: boolean, c: Curb): CurbPlan | string {
   const problem = curbProblem(c);
   if (problem) return problem;
   const front = offsetPolyline(path, closed, 0);

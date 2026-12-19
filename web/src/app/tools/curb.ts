@@ -5,6 +5,7 @@
 
 import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { curb, type Curb, type CurbDraw } from "@rodeo.build/site/curbShapes";
+import { startSiteWasm } from "../siteWasm.ts";
 import { store } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import type { Part } from "./detailing.ts";
@@ -61,6 +62,7 @@ export class CurbTool extends PathTool {
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
+    startSiteWasm();
     const plan = curb(points, closed, this.c);
     if (typeof plan === "string") return plan;
     const dashed = dashedStyle();
