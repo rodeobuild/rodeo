@@ -5,7 +5,7 @@
 // as the Path's corners are: edge n runs from corner n to the next corner.
 
 import type { Pt, RecordValue } from "@rodeo.build/vwx";
-import { buildRoof, eaveHeightFor, roofProblem, type EaveProfile, type RoofSpec } from "../../../app/roofShapes.ts";
+import { buildRoof, eaveHeightFor, roofProblem, type EaveProfile, type RoofSpec } from "@rodeo.build/building/roofShapes";
 import { registerBuilding } from "../engine.ts";
 import { bool, choice, hidden, info, length, material, number, text, type BuildingKind, type Values } from "../kind.ts";
 import { centroid, dist, lerp, offsetRing, planDashes, planLine, planPoly, planText, prism, ringArea, unit, type Face, type PlanItem, type SolidPart } from "../kit.ts";

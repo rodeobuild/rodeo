@@ -3,7 +3,7 @@
 
 import type { Pt } from "@rodeo.build/vwx";
 import { offsetPolyline } from "@rodeo.build/geom/geom";
-import { buildRoof, roofOutline, type EaveProfile } from "./roofShapes.ts";
+import { buildRoof, roofOutline, type EaveProfile } from "@rodeo.build/building/roofShapes";
 import { prism, type Solid } from "@rodeo.build/geom/solids3d";
 
 export interface MassingSpec {

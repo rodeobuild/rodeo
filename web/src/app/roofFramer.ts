@@ -8,7 +8,7 @@
 import type { Attributes, EditSession, NewSheetCell } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { colorMatcher } from "./pdfImport.ts";
-import { frameRoof, roofTakeOff, type RidgeElevation, type RoofFramerSpec, type RoofMember, type RoofMemberKind, type Surface } from "./roofFramerShapes.ts";
+import { frameRoof, roofTakeOff, type RidgeElevation, type RoofFramerSpec, type RoofMember, type RoofMemberKind, type Surface } from "@rodeo.build/building/roofFramerShapes";
 import { store } from "./state.ts";
 import { toast } from "./toast.ts";
 import { toolPrefs, type PrefField } from "./toolPrefs.ts";

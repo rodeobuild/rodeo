@@ -9,7 +9,7 @@ import type { Pt } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "./commands.ts";
 import { h } from "./dom.ts";
 import { showDialog } from "./menubar.ts";
-import { bearingHeightFor, buildRoof, doubleCutHorizontal, doubleCutVertical, eaveHeightFor, overhangFor, pitchFor, roofOutline, roofProblem, type EaveProfile, type Roof, type RoofSection, type RoofSpec } from "./roofShapes.ts";
+import { bearingHeightFor, buildRoof, doubleCutHorizontal, doubleCutVertical, eaveHeightFor, overhangFor, pitchFor, roofOutline, roofProblem, type EaveProfile, type Roof, type RoofSection, type RoofSpec } from "@rodeo.build/building/roofShapes";
 import { store } from "./state.ts";
 import { closedOutline, hasClosedSelection } from "./surfaces.ts";
 import { toast } from "./toast.ts";

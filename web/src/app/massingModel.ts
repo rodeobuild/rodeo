@@ -8,7 +8,7 @@ import { h } from "./dom.ts";
 import { registerModifierSource, registerPluginDrivers, registerSurfaceSender, type PluginDriver, type PluginWidget } from "./ext.ts";
 import { floorUsages, grossArea, limitsRing, massing, shadowRings } from "./massingShapes.ts";
 import { showDialog } from "./menubar.ts";
-import type { EaveProfile } from "./roofShapes.ts";
+import type { EaveProfile } from "@rodeo.build/building/roofShapes";
 import { nearColour, pen, surfaceHeightAt, uniqueName, type Look } from "./siteModel.ts";
 import type { SiteModifier } from "@rodeo.build/site/siteModelShapes";
 import { layerScaleOf } from "./spaces.ts";
