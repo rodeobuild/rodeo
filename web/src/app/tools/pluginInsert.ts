@@ -79,7 +79,7 @@ export class PluginInsertTool extends BaseTool {
     const v = await toolPrefs(
       "Plug-in Insertion Preferences",
       [{ kind: "choice", key: "kind", label: "Plug-in", value: c?.kind?.id ?? (c?.driver ? DRIVER + c.driver.name : options[0].value), options }],
-      "A new plug-in object copies one the drawing has of that kind: its class, parameters and drawing. An installed plug-in draws a new one from its default parameters.",
+      "Copies a plug-in object of that kind in the drawing, else uses its defaults.",
     );
     if (v) this.kind = v.choice("kind");
   }
@@ -96,16 +96,16 @@ export class PluginInsertTool extends BaseTool {
 
   hint(): string {
     const c = this.current();
-    if (!c) return "Nothing to place yet: the drawing has no plug-in object to copy and no installed plug-in to draw. Place one with its own tool or install a plug-in first";
+    if (!c) return "Nothing to place. Install a plug-in, or place one with its own tool";
     const d = c.driver;
     if (d?.shape === "path") {
-      if (this.path) return `Click the next corner of a ${d.name} · Double-click or Enter ends it · Esc cancels`;
-      return `Click each corner of a ${d.name}, or drag for a straight one · Preferences picks the plug-in`;
+      if (this.path) return `Click the next corner of a ${d.name} · Enter ends it · Esc cancels`;
+      return `Click each corner of a ${d.name}, or drag for a straight one`;
     }
-    if (d?.shape === "linear") return this.start ? `Release at the end of the ${d.name} · Shift ${ANGLE_STEP_DEG}°` : `Drag from the start of a ${d.name} to its end · Preferences picks the plug-in`;
+    if (d?.shape === "linear") return this.start ? `Release at the end of the ${d.name} · Shift ${ANGLE_STEP_DEG}°` : `Drag from the start of a ${d.name} to its end`;
     if (d?.shape === "rect") return this.start ? `Release at the opposite corner` : `Drag across a ${d.name}'s rectangle · Preferences picks the plug-in`;
     if (this.start) return `Release where it faces · Shift ${ANGLE_STEP_DEG}°`;
-    return `Click to place a ${c.kind?.name ?? d?.name}, or drag to turn it · Preferences picks the plug-in`;
+    return `Click to place a ${c.kind?.name ?? d?.name}, or drag to turn it`;
   }
 
   move(p: PointerInfo): void {

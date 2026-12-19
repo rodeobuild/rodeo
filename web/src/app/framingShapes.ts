@@ -53,7 +53,7 @@ export function framingMember(a: Pt, b: Pt, m: FramingMember, textSize: number):
   const ts = Math.tan((m.startMiter * Math.PI) / 180) * half;
   const te = Math.tan((m.endMiter * Math.PI) / 180) * half;
   // the left edge runs ts + te longer than the middle, the right edge as much shorter
-  if (!(length - Math.abs(ts + te) > 0)) return "The miters cross: make the framing member longer or its miters smaller.";
+  if (!(length - Math.abs(ts + te) > 0)) return "The miters cross. Make the member longer or the miters smaller.";
   const p = (o: Pt, across: number, along: number): Pt => at(o.x + n.x * across + u.x * along, o.y + n.y * across + u.y * along);
   const outline = [p(s, half, -ts), p(s, -half, ts), p(e, -half, -te), p(e, half, te)];
   const mid = at((s.x + e.x) / 2, (s.y + e.y) / 2);

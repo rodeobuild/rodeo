@@ -81,7 +81,7 @@ export async function createClassFrom(id: string | null): Promise<void> {
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Name" }), name),
       h("label", { cls: "menu-dialog-check" }, edit, "Edit properties after creation"),
-      h("p", { cls: "muted", text: `The class takes the ${o.typeName.toLowerCase()}'s attributes, and the ${o.typeName.toLowerCase()} goes into it with them set by class.` }),
+      h("p", { cls: "muted", text: `The class takes the ${o.typeName.toLowerCase()}'s attributes.` }),
     ],
     check: () => {
       const n = name.value.trim();

@@ -50,7 +50,7 @@ export async function vegetationLineDialog(): Promise<void> {
       { kind: "number", key: "billow", label: "Billow Height", value: last.cloud.billow, min: 0.05, max: 1 },
       { kind: "check", key: "delete", label: "Delete Original", value: last.deleteOriginal },
     ],
-    "The items should overlap: each mass that doesn't gets its own line. Minimum Radius, Maximum Radius and Billow Height (1 is a half circle) are for the cloud.",
+    "Items should overlap: each mass that doesn't gets its own line.",
   );
   if (!v) return;
   last.cloudy = v.choice("type") === "cloud";

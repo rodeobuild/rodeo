@@ -237,7 +237,7 @@ const HEAD_STYLES = [
   { value: "chamfered", label: "Chamfered" },
   { value: "rounded", label: "Rounded" },
 ];
-const CLEVIS_NOTE = "Top looks down the split pin hole; Side shows the pin without it; Head End and Body End look along the axis.";
+const CLEVIS_NOTE = "";
 
 export class ClevisPinInchTool extends PinTool<ClevisView> {
   override solid(): Solid | null {
@@ -377,7 +377,7 @@ export class CotterPinTool extends PinTool<CotterView> {
         { kind: "number", key: "top", label: "Bend Angle (Top)", value: this.bendTop, min: 0, max: 180, unit: "°" },
         { kind: "number", key: "bottom", label: "Bend Angle (Bottom)", value: this.bendBottom, min: 0, max: 180, unit: "°" },
       ],
-      `Now: ${s.id} in (ASME B18.8.1), for a ${ref(s.hole / INCH)} in hole: legs ${ref(s.shank / INCH)} in across, eye ${ref(s.eye / INCH)} in, extended prong ${ref(s.prong / INCH)} in longer. Length runs from under the eye to the shorter prong's end; the prongs bend apart at the Grip Length. A square cut pin's lower prong is the extended one; a hammer lock's upper prong is, its end turned down. The bends show from the front, top and bottom.`,
+      `Now: ${s.id} in (ASME B18.8.1), for a ${ref(s.hole / INCH)} in hole: legs ${ref(s.shank / INCH)} in across, eye ${ref(s.eye / INCH)} in, extended prong ${ref(s.prong / INCH)} in longer.`,
     );
     if (!v) return;
     this.type = v.choice("type") === "hammer" ? "hammer" : "square";
@@ -441,7 +441,7 @@ export class DowelPinTool extends PinTool<PinSideView> {
         { kind: "length", key: "length", label: "Length", value: this.length },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      "A machine dowel pin is crowned at one end (the left) and pointed at the other, to ASME B18.8.2's crown height and point diameter; production pins' corners are rounded and unhardened pins' ends chamfered, each a tenth of the diameter (Rodeo's proportion).",
+      "A machine dowel pin is crowned at one end and pointed at the other.",
     );
     if (!v) return;
     const type = v.choice("type");
@@ -488,7 +488,7 @@ export class ParallelPinTool extends PinTool<PinEndView> {
         { kind: "length", key: "length", label: "Length", value: this.length },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${this.size.diameter} mm, its ends chamfered ${this.size.chamfer} mm at 15° (DIN 7 / ISO 2338's c). Form A's other end is domed, a sphere as wide as the pin. Use Standard Length Increments rounds the length to the nearest preferred length.`,
+      `Now: ${this.size.diameter} mm, its ends chamfered ${this.size.chamfer} mm at 15°.`,
     );
     if (!v) return;
     this.size = PARALLEL_DIN.find((p) => String(p.diameter) === v.choice("size")) ?? this.size;
@@ -528,7 +528,7 @@ export class TaperPinInchTool extends PinTool<PinSideView> {
         { kind: "length", key: "length", label: "Length", value: this.length },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      "Sizes are ASME B18.8.2's large end diameters; the pin tapers 1/4 in per foot on its diameter toward the right, each end crowned. Use Standard Length Range keeps the length to the 1/4 to 8 in that taper pins are sold in (the standard's range for each size isn't published freely).",
+      "Sizes are ASME B18.8.2's large end diameters.",
     );
     if (!v) return;
     this.size = TAPER_INCH.find((t) => t.id === v.choice("size")) ?? this.size;
@@ -572,7 +572,7 @@ export class TaperPinDinTool extends PinTool<PinEndView> {
         { kind: "length", key: "length", label: "Length", value: this.length },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${s.diameter} mm at the small end (DIN 1 / ISO 2339), tapering 1:50, its ends crowned. Use Standard Length Range and Increments keeps the length to ${s.min}–${s.max} mm for this size and rounds it to the nearest preferred length. The large end is at the left; End View looks at it.`,
+      `Now: ${s.diameter} mm at the small end, tapering 1:50. Lengths ${s.min}–${s.max} mm.`,
     );
     if (!v) return;
     this.size = TAPER_DIN.find((t) => String(t.diameter) === v.choice("size")) ?? this.size;
@@ -634,7 +634,7 @@ abstract class SolidRivetTool extends PinTool<RivetView> {
         { kind: "choice", key: "second", label: "Head Type #2", value: this.second ?? "none", options: [{ value: "none", label: "None" }, ...this.heads] },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `${this.note()} Length is under the head, or overall from a countersunk head's top; Head Type #2 sets the other end, if any, bearing on the far face. Front shows the rivet head up; Top looks down on its head.`,
+      `${this.note()} Length is under the head.`,
     );
     if (!v) return;
     this.size = this.sizes.find((s) => s.id === v.choice("size")) ?? this.size;
@@ -676,7 +676,7 @@ export class LargeRivetTool extends SolidRivetTool {
   protected head: HeadType = "button";
 
   protected note(): string {
-    return `Now: ${this.size.label} (ASME B18.1.2). Heads take the standard's proportions of the diameter D: button 1.75D across × 0.75D high, high button (acorn) 1.5D + 1/32 in × 0.75D + 1/8 in, cone 1.75D × 0.875D, pan 1.6D × 0.7D, flat and oval countersunk 1.81D at 78°.`;
+    return `Now: ${this.size.label} (ASME B18.1.2).`;
   }
 
   protected headOf(type: HeadType, d: number): Head {
@@ -702,7 +702,7 @@ export class SmallRivetTool extends SolidRivetTool {
   protected head: HeadType = "button";
 
   protected note(): string {
-    return `Now: ${this.size.label} (ASME B18.1.1). Heads take the standard's proportions of the diameter D: button 1.8D across × 0.75D high, flat 2D × 0.33D, pan 1.72D × 0.57D, truss 2.3D × 0.33D, flat countersunk 1.81D at 90°.`;
+    return `Now: ${this.size.label} (ASME B18.1.1).`;
   }
 
   protected headOf(type: HeadType, d: number): Head {
@@ -731,7 +731,7 @@ export class RivetDinTool extends SolidRivetTool {
     const head = dinHead(this.head, this.size.mm);
     const std = DIN_HEAD_STANDARD[DIN_HEADS.find((h) => h.value === this.head)?.value ?? "round"];
     const now = head ? `, its head ${ref(head.across)} × ${ref(head.height)} mm (${std.name})` : "";
-    return `Now: ${this.size.label}${now}. Heads are DIN 660 round (1–8 mm), DIN 674 flat round (1.4–6 mm), DIN 662 mushroom (1.6–6 mm) and DIN 661 flat countersunk at 75° (1–8 mm).`;
+    return `Now: ${this.size.label}${now}.`;
   }
 
   protected headOf(type: HeadType, d: number): Head | null {
@@ -778,7 +778,7 @@ export class TubularRivetTool extends PinTool<TubularView> {
         { kind: "check", key: "uncompressed", label: "Show Uncompressed Length", value: this.uncompressed },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: a ${s.outside} mm tube, its wall ${s.wall} mm, flanged ${s.flange} × ${s.height} mm (DIN 7340). Length is the tube under the head before it's set; setting its far end into a flange like the head takes ${ref(setAllowance(s))} mm of it (Rodeo's reading: the flange's volume as tube), and Show Uncompressed Length dashes the unset tube past it. Use Standard Length Increments rounds the length to the nearest preferred length (ISO's; DIN 7340's own list for each size isn't published freely). Form A's flanges are square, Form B's rounded.`,
+      `Now: a ${s.outside} mm tube, its wall ${s.wall} mm, flanged ${s.flange} × ${s.height} mm. Setting takes ${ref(setAllowance(s))} mm of it.`,
     );
     if (!v) return;
     this.size = TUBULAR_DIN.find((t) => t.id === v.choice("size")) ?? this.size;
@@ -801,7 +801,7 @@ const HEX_VIEWS: readonly View<HexView>[] = [
   { id: "side", label: "Side" },
   { id: "top", label: "Top" },
 ];
-const HEX_NOTE = "Front looks across the hex's corners (three faces), Side across its flats (two), Top down on the crown.";
+const HEX_NOTE = "Front looks across the corners, Side across the flats.";
 
 export class AcornNutTool extends PinTool<HexView> {
   override solid(): Solid {
@@ -825,7 +825,7 @@ export class AcornNutTool extends PinTool<HexView> {
         { kind: "choice", key: "style", label: "Style", value: this.style, options: [{ value: "low", label: "Low Crown" }, { value: "high", label: "High Crown" }] },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${s.label} (SAE J483), ${ref(s.flats / INCH)} in across the flats, its crown ${ref(s.crown / INCH)} in across and ${ref(s.low.height / INCH)} in high overall with a low crown, ${ref(s.high.height / INCH)} in with a high one. ${HEX_NOTE}`,
+      `Now: ${s.label}, ${ref(s.flats / INCH)} in across the flats, crown ${ref(s.crown / INCH)} in across, ${ref(s.low.height / INCH)} in high with a low crown, ${ref(s.high.height / INCH)} in with a high one. ${HEX_NOTE}`,
     );
     if (!v) return;
     this.size = ACORN_INCH.find((a) => a.id === v.choice("size")) ?? this.size;
@@ -858,7 +858,7 @@ export class HexCapNutTool extends PinTool<HexView> {
         { kind: "choice", key: "size", label: "Size", value: s.id, options: HEX_CAP_DIN.map((c) => ({ value: c.id, label: c.label })) },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${s.label} (DIN 1587, high type), ${ref(s.flats)} mm across the flats, the hex ${ref(s.hex)} mm high, its dome ${ref(s.dome)} mm across and ${ref(s.height)} mm high overall. ${HEX_NOTE}`,
+      `Now: ${s.label}, ${ref(s.flats)} mm across the flats, the hex ${ref(s.hex)} mm high, dome ${ref(s.dome)} mm across, ${ref(s.height)} mm high overall. ${HEX_NOTE}`,
     );
     if (!v) return;
     this.size = HEX_CAP_DIN.find((c) => c.id === v.choice("size")) ?? this.size;
@@ -902,7 +902,7 @@ abstract class KnurledNutTool extends PinTool<"front" | "top"> {
         { kind: "check", key: "detail", label: "Show Detail", value: this.detail },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${s.label}, its knurled head ${this.unit(s.knurl)} across and ${this.unit(s.head)} high on a collar ${this.unit(s.collar)} across, ${this.unit(s.height)} high overall (${this.source()}). Show Detail draws the knurl's ridges; Front stands the nut head up on its collar, Top looks down on the head.`,
+      `Now: ${s.label}, its knurled head ${this.unit(s.knurl)} across and ${this.unit(s.head)} high on a collar ${this.unit(s.collar)} across, ${this.unit(s.height)} high overall.`,
     );
     if (!v) return;
     this.size = this.sizes.find((k) => k.id === v.choice("size")) ?? this.size;
@@ -937,7 +937,7 @@ export class KnurledNutInchTool extends KnurledNutTool {
   protected size = KNURLED_INCH[5];
 
   protected source(): string {
-    return "no free standard tabulates inch knurled thumb nuts, so Rodeo takes DIN 466's sizes at the same diameter";
+    return "DIN 466's sizes at the same diameter";
   }
 
   protected unit(mm: number): string {
@@ -983,7 +983,7 @@ abstract class WingNutTool extends PinTool<WingView> {
         const style = this.styles.length ? (this.styles.find((s) => s.value === now.choice("style"))?.value ?? this.style) : this.style;
         const size = this.sizes(style).find((s) => s.id === now.choice("size")) ?? this.size;
         const w = this.wing(size, style);
-        return `Now: ${size.label}, its wings spreading ${this.unit(w.spread)} and standing ${this.unit(w.height)} high, ${this.unit(w.boss)} across the boss (${this.source()}). Front shows the wings spread, Side one wing edge on, Top looks down on them.`;
+        return `Now: ${size.label}, its wings spreading ${this.unit(w.spread)} and standing ${this.unit(w.height)} high, ${this.unit(w.boss)} across the boss.`;
       },
     );
     if (!v) return;
@@ -1027,7 +1027,7 @@ export class WingNutDinTool extends WingNutTool {
   }
 
   protected source(): string {
-    return "DIN 315, rounded wings; the gap between the wings, which DIN 315 doesn't give, is 0.7 of the boss";
+    return "DIN 315, rounded wings";
   }
 
   protected unit(mm: number): string {
@@ -1050,7 +1050,7 @@ export class WingNutATool extends InchWingNutTool {
   }
 
   protected source(): string {
-    return "ASME B18.6.9 Type A, cold forged, in the light, regular or heavy series each size comes in";
+    return "ASME B18.6.9 Type A, cold forged";
   }
 }
 
@@ -1140,7 +1140,7 @@ const nearestRing = (sizes: readonly RingSize[], mm: number): RingSize =>
   sizes.reduce((best, s) => (Math.abs(Number(s.id) - mm) < Math.abs(Number(best.id) - mm) ? s : best));
 
 function ringNote(r: Ring): string {
-  if (r.form === "circlip") return `its free diameter ${ref(r.free)} mm, ${ref(r.thickness)} mm thick, its lugs ${ref(r.lug)} mm high with ${ref(r.hole)} mm holes`;
+  if (r.form === "circlip") return `its free diameter ${ref(r.free)} mm, ${ref(r.thickness)} mm thick, lugs ${ref(r.lug)} mm high with ${ref(r.hole)} mm holes`;
   if (r.form === "e") return `its prongs reaching ${ref(r.inside)} mm across, ${ref(r.outside)} mm outside, ${ref(r.thickness)} mm thick`;
   return `${ref(r.inside)} mm inside, ${ref(r.outside)} mm outside, ${ref(r.thickness)} mm thick`;
 }
@@ -1184,7 +1184,7 @@ abstract class TypedRingTool extends RingTool {
         { kind: "choice", key: "size", label: "Size (mm)", value: this.size.id, options: t.sizes.map((s) => ({ value: s.id, label: s.label })) },
         { kind: "check", key: "locus", label: "Place Locus at Center", value: this.locus },
       ],
-      `Now: ${t.label}, size ${this.size.label} (${t.source}), ${ringNote(this.size.ring)}. A size is the shaft or bore it fits; another Type takes its size nearest this one, and lists its own sizes when Preferences open again. Where the lugs or prongs sit round the gap is Rodeo's reading. Front shows the ring gap down, Side-Section and Side-Solid edge on.`,
+      `Now: ${t.label}, size ${this.size.label} (${t.source}), ${ringNote(this.size.ring)}. Another Type takes the nearest size.`,
     );
     if (!v) return;
     const type = this.types.find((x) => x.id === v.choice("type")) ?? t;
@@ -1228,7 +1228,7 @@ export class RetainingWasherDinTool extends RingTool {
         { kind: "choice", key: "size", label: "Groove Size (mm)", value: this.size.id, options: RETAINING_WASHERS.map((s) => ({ value: s.id, label: s.label })) },
         { kind: "check", key: "locus", label: "Place Locus at Center", value: this.locus },
       ],
-      `Now: groove ${this.size.label} mm (DIN 6799), ${ringNote(this.size.ring)}. Its prongs are drawn on the groove; DIN 6799 gives no band outside the cut-outs, so Rodeo takes a tenth of the outside. Front shows the washer open side down, Side Section and Side Solid edge on.`,
+      `Now: groove ${this.size.label} mm (DIN 6799), ${ringNote(this.size.ring)}.`,
     );
     if (!v) return;
     this.size = RETAINING_WASHERS.find((s) => s.id === v.choice("size")) ?? this.size;
@@ -1338,7 +1338,7 @@ const SHANK_FIELDS: readonly BoltField[] = [
   { key: "length", label: "Length" },
   { key: "threadLength", label: "Thread Length" },
 ];
-const BOLT_NOTE = "Lengths left as shown follow a new Size. Front and Side look across the shank, Top and Bottom down and up it.";
+const BOLT_NOTE = "Lengths left as shown follow a new Size.";
 /** the standard lengths of a bolt with a head: five diameters under it, threaded as ISO 4014 or ASME B18.2.1 */
 const headed = (t: BoltThread): Lengths => ({ length: 5 * t.diameter, threadLength: boltThreadLength(t, 5 * t.diameter) });
 const EYE_TYPES = [
@@ -1373,7 +1373,7 @@ export class EyeBoltTool extends BoltTool {
   protected note(): string {
     const s = eyeSizes(this.thread);
     const eye = this.type === "bent" ? "bent from rod as thick as the shank" : `its eye's section ${this.unit(s.section)} round${this.type === "shoulder" ? `, on a shoulder ${this.unit(s.shoulder)} across and ${this.unit(s.shoulderHeight)} high` : ""}`;
-    return `Now: ${this.thread.id}, ${eye}. Sizes are ASME B18.15's forged eye bolts (Style A) for inch threads and, as no free table gives metric ones, the same interpolated by diameter for metric threads; the bent eye's S-bend is Rodeo's. Length is under the eye (or shoulder); the bearing face goes on the click. ${BOLT_NOTE}`;
+    return `Now: ${this.thread.id}, ${eye}. Length is under the eye.`;
   }
 
   private eye(): EyeBolt {
@@ -1412,7 +1412,7 @@ export class SwingBoltTool extends BoltTool {
   }
 
   protected note(): string {
-    return `Now: ${this.thread.id}, its pin hole ${this.unit(this.len("width") / 2)} across. No standard tabulates swing bolts, so the head starts twice the thread's diameter wide and as thick as it, its pin hole half its width; Shoulder Length runs from the bearing face (on the click) to the hole's centre. Thread length is ISO 4014's or ASME B18.2.1's. ${BOLT_NOTE}`;
+    return `Now: ${this.thread.id}, its pin hole ${this.unit(this.len("width") / 2)} across`;
   }
 
   private swing(): SwingBolt {
@@ -1445,7 +1445,7 @@ export class SwingEyeBoltTool extends BoltTool {
   }
 
   protected note(): string {
-    return `Now: ${this.thread.id}, its eye ${this.unit(swingEyeSizes(this.thread).thickness)} thick. Sizes are DIN 444 form B's for metric threads, interpolated by diameter for inch ones. Length is under the eye, whose bottom goes on the click. ${BOLT_NOTE}`;
+    return `Now: ${this.thread.id}, its eye ${this.unit(swingEyeSizes(this.thread).thickness)} thick`;
   }
 
   private swing(): SwingEyeBolt {
@@ -1479,7 +1479,7 @@ export class TBoltTool extends BoltTool {
   }
 
   protected note(): string {
-    return `Now: ${this.thread.id}. The head is square; no standard tabulates T-bolts' heads, so Head Size starts at twice the thread's diameter and Head Thickness at 0.7 of it. Thread length is ISO 4014's or ASME B18.2.1's; the bearing face goes on the click. Front looks across the shank, Top and Bottom down and up it; lengths left as shown follow a new Size.`;
+    return `Now: ${this.thread.id}. The head is square.`;
   }
 
   private tee(): TBolt {
@@ -1511,7 +1511,7 @@ export class UBoltTool extends BoltTool {
   }
 
   protected note(): string {
-    return `Now: ${this.thread.id}. Inside Distance is between the legs, Length from the inside of the bend to the legs' ends; the bend's centre goes on the click. Lengths start at six and nine diameters, the thread ISO 4014's or ASME B18.2.1's. ${BOLT_NOTE}`;
+    return `Now: ${this.thread.id}. Inside Distance is between the legs.`;
   }
 
   private u(): UBolt {
@@ -1653,7 +1653,7 @@ export class ThumbScrewTool extends PinTool<ThumbView> {
         { kind: "choice", key: "display", label: "Thread Style", value: this.display, options: THREAD_DISPLAYS },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${THUMB_TYPES.find((t) => t.value === this.type)!.label} ${s.thread.id} (ASME B18.17), head ${ref(s.head / INCH)} in across and ${ref(s.height / INCH)} in high, lengths ${ref(s.shortest / INCH)} to ${ref(s.longest / INCH)} in. Type A Regular comes in #6 to 3/8, Type A Heavy and Type B Heavy #10 to 1/2, Type B Regular #6 to 1/2: a size the type doesn't come in moves to its nearest. Length is under the head; Use Standard Length Increments rounds it to ASME B18.6.3's steps within the size's lengths. Points are in proportion to the thread, as ASME B18.3's set screws'. Front faces the head, Side looks at its edge, Top down on it.`,
+      `Now: ${THUMB_TYPES.find((t) => t.value === this.type)!.label} ${s.thread.id}, head ${ref(s.head / INCH)} in across and ${ref(s.height / INCH)} in high, lengths ${ref(s.shortest / INCH)} to ${ref(s.longest / INCH)} in.`,
     );
     if (!v) return;
     const type = THUMB_TYPES.find((t) => t.value === v.choice("type"))?.value ?? this.type;
@@ -1878,7 +1878,6 @@ export class FastenerTool extends PinTool<FastenerView> {
     const all = [...new Map(types.flatMap((t) => t.sizes.map((s) => [s.id, s] as const))).values()];
     const diameter = (s: (typeof all)[number]): number => ("major" in s ? s.major : s.inside);
     const sizes = all.map((s) => ({ id: s.id, diameter: diameter(s) })).sort((a, b) => a.diameter - b.diameter);
-    const nutType = this.object === "nut" ? (type as NutType) : null;
     const standardLabel = FASTENER_STANDARDS.find((s) => s.id === this.standard)!.label;
     const objectLabel = FASTENER_OBJECTS.find((o) => o.id === this.object)!.label;
     const v = await toolPrefs(
@@ -1889,7 +1888,7 @@ export class FastenerTool extends PinTool<FastenerView> {
         ...(types.some((t) => "forms" in t && t.forms) ? [{ kind: "choice" as const, key: "form", label: "Form", value: washerFace ? "washer" : "regular", options: [{ value: "regular", label: "Regular" }, { value: "washer", label: "Washer Face" }] }] : []),
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${type.label.startsWith(standardLabel) ? "" : `${standardLabel} `}${type.label} ${size.id} (${type.standard}), ${this.describe(type, size, washerFace)}. A size the type doesn't come in moves to its nearest${nutType && types.some((t) => "forms" in t && t.forms) ? "; Form applies to the hex styles that come washer faced" : ""}. Front and Side look across the axis${nutType ? " (a hex nut's corners and flats)" : ""}, Top and Bottom along it.`,
+      `Now: ${type.label.startsWith(standardLabel) ? "" : `${standardLabel} `}${type.label} ${size.id} (${type.standard}), ${this.describe(type, size, washerFace)}.`,
     );
     if (!v) return;
     const chosenType = types.find((t) => t.id === v.choice("type")) ?? type;
@@ -2028,7 +2027,6 @@ export class FastenerTool extends PinTool<FastenerView> {
     const standardLabel = FASTENER_STANDARDS.find((s) => s.id === this.standard)!.label;
     const thread = screwThread(size, type.inch, c.fine);
     const point = points.includes(c.point) ? c.point : points[0];
-    const ranges = types.map((t) => `${t.label} ${t.sizes[0].nominal} to ${t.sizes[t.sizes.length - 1].nominal}`).join(", ");
     const v = await toolPrefs(
       "Set Screw Preferences",
       [
@@ -2041,7 +2039,7 @@ export class FastenerTool extends PinTool<FastenerView> {
         { kind: "choice", key: "display", label: "Thread Style", value: this.display, options: THREAD_DISPLAYS },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${standardLabel} ${type.label} ${SET_POINTS[point]} Point ${thread.id} (${type.standard(point)}). The head types come in ${ranges}: a size the type doesn't come in moves to its nearest. Length is overall (a square head's under the head); Use Standard Length Increments rounds it to the standard's steps. Sockets, slots and points are the standard's sizes for the length: a short screw has a shallower socket and a blunter cone. Front looks along a slot, Side across it, Top at the socket or slot end, Bottom at the point.`,
+      `Now: ${standardLabel} ${type.label} ${SET_POINTS[point]} Point ${thread.id} (${type.standard(point)}).`,
     );
     if (!v) return;
     const chosen = types.find((t) => t.id === v.choice("head")) ?? type;
@@ -2110,7 +2108,7 @@ export class FastenerTool extends PinTool<FastenerView> {
         ...(type.fillet ? [{ kind: "check" as const, key: "fillet", label: "Draw Underhead Fillet", value: this.fillet }] : []),
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Now: ${standardLabel} shoulder screw, ${u(size.shoulder)} shoulder on ${size.thread.id} (${type.standard}), head ${u(size.head.width)} across and ${u(size.head.height)} high, ${u(size.head.socket!.flats)} socket, thread ${u(size.threadLength)} long. Size is the shoulder's diameter, Length the shoulder's, from under the head; Use Standard Length Increments rounds it to the standard's steps. Front and Side look across the shank, Top at the head, Bottom at the thread's end.`,
+      `Now: ${standardLabel} shoulder screw, ${u(size.shoulder)} shoulder on ${size.thread.id} (${type.standard}), head ${u(size.head.width)} across and ${u(size.head.height)} high, ${u(size.head.socket!.flats)} socket, thread ${u(size.threadLength)} long.`,
     );
     if (!v) return;
     const style = SHOULDER_STYLES.find((s) => s.value === v.choice("style"))?.value ?? c.style;
@@ -2252,7 +2250,6 @@ abstract class BoltAndNutTool extends PinTool<FastenerView> {
         { kind: "check", key: "adjust", label: "Adjust Bolt Length", value: c.adjust },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      `Sizes are ${inch ? "ASME B18.2.1's bolts, B18.2.2's nuts, B18.22.1's Type B washers and B18.21.1's lock washers" : "ISO 4014's bolts, ISO 4032's nuts, ISO 7092, 7089 and 7093-1's washers and ASME B18.21.2M's lock washers"}. Adjust Bolt Length makes the bolt carry the joint, its washers and nut and two threads past it; Use Standard Lengths takes the next standard length.`,
     );
     if (!v) return;
     if (inch) {
@@ -2582,7 +2579,7 @@ export class SheetMetalScrewTool extends PinTool<FastenerView> {
     const h = tapHead(size, this.head, this.slot);
     const t = tapThread(size, this.pointNow(), this.threads);
     const headNote = typeof h === "string" ? `${h}.` : `head ${u(h.width)} across${h.kind === "hex" || h.kind === "hexFlange" ? " the flats" : ""} and ${u(h.height + (h.kind === "oval" ? h.crown : 0))} high${recessNote(h, u)}.`;
-    const threadNote = typeof t === "string" ? `${t}.` : `Thread ${u(t.diameter)} across, root ${u(t.wood.root)}, ${this.inch ? `${ref(INCH / t.wood.pitch)} per inch` : `${ref(t.wood.pitch)} mm pitch`}, its point tapering over ${u(t.wood.taper)}.`;
+    const threadNote = typeof t === "string" ? `${t}.` : `Thread ${u(t.diameter)}, root ${u(t.wood.root)}, ${this.inch ? `${ref(INCH / t.wood.pitch)} per inch` : `${ref(t.wood.pitch)} mm pitch`}, point ${u(t.wood.taper)}.`;
     const v = await toolPrefs(
       "Sheet Metal Screw Preferences",
       [

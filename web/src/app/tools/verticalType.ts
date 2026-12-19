@@ -91,7 +91,7 @@ export class VerticalTypeTool extends BaseTool {
   }
 
   hint(): string {
-    return "Click to type down the page · Enter starts a column to the left · Esc or Cmd/Ctrl+Enter commits";
+    return "Click to type down the page · Enter starts a column to the left · Esc commits";
   }
 
   down(p: PointerInfo): void {

@@ -128,7 +128,7 @@ export function createSnapshot(modelId: string): void {
   );
   if (!r) return;
   setSelection([r.value]);
-  toast("Snapshot made, over the site model. It stays as it is until you click Unfreeze.", "info");
+  toast("Snapshot made over the site model. It stays until you click Unfreeze.", "info");
 }
 
 function setFrozen(id: string, frozen: boolean): void {

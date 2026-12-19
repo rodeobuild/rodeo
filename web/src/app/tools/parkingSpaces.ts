@@ -97,7 +97,7 @@ export class ParkingSpacesTool extends PlaceTool {
         { kind: "check", key: "bumpers", label: "Show Bumpers", value: p.bumpers },
         { kind: "check", key: "stripes3D", label: "Show 3D Stripes", value: this.stripes3D },
       ],
-      "The row runs from the click along the header stripe, its stalls below the stripe; a double bay's other row mirrors them, with the numbers and spaces given for each row. A parallel space's Length runs along the curb and its Width out from it.",
+      "The row runs along the header stripe from the click.",
     );
     if (!v) return;
     this.clickAngle = (v.num("rotation") * Math.PI) / 180;

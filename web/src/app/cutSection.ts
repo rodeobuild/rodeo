@@ -86,7 +86,7 @@ function partShapes(chains: SectionCut["parts"][number]["chains"], place: (p: Pt
 export function cut2DSection(a: Pt, b: Pt, keepLeft: boolean, scene: Scene, view: View): void {
   const ids = selectedCuttable();
   if (!ids.length) {
-    toast("Cut 2D Section works on 3D objects, symbols and plug-in objects: select them first.", "info");
+    toast("Select 3D objects, symbols or plug-in objects first.", "info");
     return;
   }
   const len = Math.hypot(b.x - a.x, b.y - a.y);
@@ -151,7 +151,7 @@ export function cut2DSection(a: Pt, b: Pt, keepLeft: boolean, scene: Scene, view
 export function cut3DSection(a: Pt, b: Pt, keepLeft: boolean): void {
   const ids = selectedCuttable();
   if (!ids.length) {
-    toast("Cut 3D Section works on 3D objects, symbols and plug-in objects: select them first.", "info");
+    toast("Select 3D objects, symbols or plug-in objects first.", "info");
     return;
   }
   const r = attempt("Cut 3D Section", (s) =>
@@ -166,5 +166,5 @@ export function cut3DSection(a: Pt, b: Pt, keepLeft: boolean): void {
   setSelection(made);
   const n = made.length;
   const gone = ids.length - n;
-  toast(`Cut ${n} ${n === 1 ? "object" : "objects"} onto the new layer ${name}${gone > 0 ? `; ${gone} more lie wholly on the side given up` : ""}.`, "info");
+  toast(`Cut ${n} ${n === 1 ? "object" : "objects"} onto the new layer ${name}${gone > 0 ? `; ${gone} more left out` : ""}.`, "info");
 }

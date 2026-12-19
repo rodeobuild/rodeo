@@ -128,7 +128,9 @@ The builds are not signed yet, so the first launch needs one step. On a Mac, rig
 
 With the network off, the app opens, edits and saves drawings in every format it reads and writes, shows them in 3D, renders them (Realistic, Path Traced and Render Image), runs scripts and imports every format the web editor imports. Python is inside the app, so Run Script needs no download.
 
-Some features run on rodeo.build and are not in the app: sign-in and cloud drawings, editing together, share links and embeds, agents, AI Render and cloud renders, the Gallery, and voice transcription. Their menu rows are hidden, or greyed out with the reason. **Help › Rodeo on the Web…** opens rodeo.build in your browser.
+Some features run on rodeo.build and need an account. Choose **Sign in** on the start screen or in the corner: your browser opens Rodeo's sign-in page, and the app is signed in when you come back to it. Signed in, the app has the agents, voice commands, your AI credit and your cloud drawings. Signed out, the app sends rodeo.build nothing.
+
+Editing together, cloud renders and connected drives are not in the app, and AI credit and Rodeo Plus are bought on rodeo.build. **Help › Rodeo on the Web…** opens rodeo.build in your browser.
 
 **File › Import › Import Site Context…** and the place search in Sun Study work when you are online. Without a connection they are greyed out with the reason "This needs an internet connection".
 

@@ -93,7 +93,7 @@ export class HoleNoteTool extends BaseTool {
         { kind: "number", key: "shoulder", label: "Shoulder Length", value: s.shoulderMm, min: 0, max: 100, unit: "mm" },
         { kind: "number", key: "text", label: "Text size", value: s.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      `Hole Size/Taper is a round, square, counterbore or countersink hole's diameter, or a taper's ratio to 1; Depth/Angle a hole's depth (not shown when 0 or less) or a countersink's angle in degrees. Sizes and tolerances are numbers in ${inchNotes() ? "inches" : "the drawing's units"}, to the Precision's places; Top is added for the upper limit, Bottom taken away for the lower. The shoulder and text sizes are on paper: a layer at 1:n draws them n times larger. Press and drag from where the arrow points to add a leader.`,
+      `Press and drag from where the arrow points to add a leader.`,
     );
     if (!v) return;
     const style = (key: string): ToleranceStyle => TOLERANCE_STYLES.find((t) => t.id === v.choice(key))?.id ?? "none";
@@ -115,7 +115,7 @@ export class HoleNoteTool extends BaseTool {
   }
 
   hint(): string {
-    return this.press ? "Release where the leader meets the shoulder" : "Click to place the note, or press where its arrow points and drag to its shoulder";
+    return this.press ? "Release where the leader meets the shoulder" : "Click to place, or press at the arrow and drag to the shoulder";
   }
 
   down(p: PointerInfo): void {

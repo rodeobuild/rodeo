@@ -204,7 +204,7 @@ export async function editMarkerListDialog(): Promise<void> {
     okLabel: "OK",
     cls: "option-list-dialog",
     body: [
-      h("p", { cls: "muted", text: "The markers the Attributes palette's Start and End marker menus offer, kept in this browser. Sizes are on paper; an arrow's angle is each side's to the line, a slash's its turn from it, in whole degrees." }),
+      h("p", { cls: "muted", text: "Sizes are on paper." }),
       holder,
       h("div", { cls: "option-list-actions" }, add, reset),
     ],
@@ -271,7 +271,6 @@ export async function lineThicknessDialog(): Promise<void> {
     okLabel: "OK",
     cls: "option-list-dialog",
     body: [
-      h("p", { cls: "muted", text: "The line weights the Attributes palette's Line weight menu offers, thinnest first, kept in this browser. Objects keep them to the thousandth of an inch, as Vectorworks does." }),
       holder,
       h("div", { cls: "option-list-actions" }, add, reset),
     ],

@@ -352,7 +352,7 @@ export function meshFormat(name: string): Format | null {
 
 /** Apps whose own files are closed or not read here, and what to export from each instead. (Revit's and Archicad's are read: revitFile.ts, plnImport.ts.) */
 const ELSEWHERE: readonly [RegExp, string][] = [
-  [/\.(sldasm|iam|asm|catproduct|ad_asm|easm)$/i, "Assemblies point at their part files, which don't come in with them. Open the parts, or export the assembly as STEP from its app, then import that"],
+  [/\.(sldasm|iam|asm|catproduct|ad_asm|easm)$/i, "Export the assembly as STEP from its app, then import that"],
 ];
 
 /** What to export instead, for a file from an app whose own format isn't read here (3ds Max…), or null. */
@@ -372,7 +372,7 @@ function ready(format: Format): boolean {
     return false;
   }
   if (!s.canAddMeshes()) {
-    toast(`This drawing has no mesh to copy settings from yet, so ${A_FORMAT[format]} model can't be imported into it.`, "info");
+    toast(`No mesh to copy settings from yet, so ${A_FORMAT[format]} model can't come in.`, "info");
     return false;
   }
   return true;
@@ -1595,29 +1595,29 @@ function askUnits(format: Asks): Promise<MeshUnits | null> {
         cls: "muted",
         text:
           format === "obj"
-            ? `Each object or group becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped. Pick the .mtl and pictures with the .obj, or a zip of them, for its materials and textures.`
+            ? `Pick the .mtl and pictures with the .obj, or a zip of them.`
             : format === "stl"
-              ? `Each solid becomes a mesh on the active layer, at the model's own coordinates; several are grouped. As a symbol, the definition holds them and an instance at the origin shows them where they were. `
+              ? `Each solid becomes a mesh on the active layer.`
               : format === "ply"
-                ? `The model becomes a mesh on the active layer (one per vertex colour, coloured so), at its own coordinates; several are grouped. A point cloud, with no faces, comes in as points. `
+                ? `The model becomes a mesh on the active layer.`
                 : format === "3ds"
-                  ? `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped. Pick the pictures with the .3ds, or a zip of them, for its textures.`
+                  ? `Pick the pictures with the .3ds, or a zip of them.`
                   : format === "vox"
-                    ? `One voxel is one unit. The model becomes meshes on the active layer, one per colour.`
+                    ? `One voxel is one unit.`
                     : format === "abc"
-                      ? `Alembic files don't say their units. Each mesh comes in on the active layer at its first frame, grouped as in the file.`
+                      ? `Alembic files don't say their units.`
                       : format === "off"
-                        ? `OFF files don't say their units or which way is up. The model becomes a mesh on the active layer.`
+                        ? `OFF files don't say their units or which way is up.`
                         : format === "ac" || format === "x" || format === "ms3d"
-                          ? `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates. Pick its pictures with it for its textures.`
-                          : `Each object becomes a mesh on the active layer (one per material), at the model's own coordinates; several are grouped.`,
+                          ? `Pick its pictures with it for its textures.`
+                          : `Each object becomes a mesh on the active layer.`,
       }),
     ],
     check: () => {
       const i = Number(unit.value);
       const asSymbol = format === "stl" && symbol.checked;
       if (asSymbol && !store.session?.canCreateSymbols()) {
-        return { error: "This drawing has no symbol to copy settings from yet, so the model can't come in as a symbol.", focus: symbol };
+        return { error: "No symbol to copy settings from yet, so the model can't come in as a symbol.", focus: symbol };
       }
       last[format] = { unit: i, yUp: yUp.checked, symbol: asSymbol };
       return { value: { mm: UNITS[i].mm, yUp: yUp.checked, symbol: asSymbol } };
@@ -1666,7 +1666,7 @@ function askUsd(usd: UsdFile): Promise<MeshUnits | null> {
       field("Up axis", up),
       h("p", {
         cls: "muted",
-        text: `The file says ${fileUnits} units per metre, ${usd.upAxis} up. Each mesh comes in on the active layer and class, grouped by the prims that hold them; diffuse colours are kept, textures left out. `,
+        text: `The file says ${fileUnits} units per metre, ${usd.upAxis} up. `,
       }),
     ],
     check: () => {
@@ -1679,7 +1679,7 @@ function askUsd(usd: UsdFile): Promise<MeshUnits | null> {
         at.push(v);
       }
       if (symbol.checked && !store.session?.canCreateSymbols()) {
-        return { error: "This drawing has no symbol to copy settings from yet, so the model can't come in as a symbol.", focus: symbol };
+        return { error: "No symbol to copy settings from yet, so the model can't come in as a symbol.", focus: symbol };
       }
       const yUp = redefine.checked ? up.value === "Y" : usd.upAxis === "Y";
       lastUsd = { symbol: symbol.checked, rescale: rescale.checked, unitsPerMeter: per, offset: offset.checked, upAxis: redefine.checked, yUp };

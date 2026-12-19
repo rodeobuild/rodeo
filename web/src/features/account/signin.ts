@@ -18,6 +18,8 @@ import { errorMessage, toast } from "../../app/toast.ts";
 import { countSignIn } from "../../app/visits.ts";
 import { account, currentUser, onUser, refreshUser, userReady } from "../../platform/api.ts";
 import type { ServerConfig, SignInSource } from "../../platform/protocol.ts";
+import { appServer } from "../../platform/shellNet.ts";
+import { signInFromApp } from "./appSignIn.ts";
 import { benefitList } from "./benefits.ts";
 import { config, loadConfig } from "./config.ts";
 import { field, openModal, type Modal } from "./dialog.ts";
@@ -40,6 +42,8 @@ const CLOSE = `<svg viewBox="0 0 12 12" fill="none" stroke="currentColor" stroke
  */
 export async function requireSignIn(reason: string, from: SignInSource = "other"): Promise<boolean> {
   if (await userReady()) return true;
+  // the app signs in through its shell: the system's browser, not this page's dialog (appSignIn.ts)
+  if (appServer()) return signInFromApp();
   if (!(config() ?? (await loadConfig()))) {
     toast("Signing in is not set up on this server.", "info");
     return false;
@@ -69,6 +73,10 @@ export type SignInStart = "methods" | "email" | { readonly provider: Provider; r
  * its pages go in their own window and the dialog opens to say so; with none, this page goes there.
  */
 export function startProvider(provider: Provider, from: SignInSource): void {
+  if (appServer()) {
+    void signInFromApp();
+    return;
+  }
   // one click stands for both steps the dialog has: asking to sign in, and choosing the way
   countSignIn("opened", from);
   countSignIn("started", from);
@@ -78,6 +86,11 @@ export function startProvider(provider: Provider, from: SignInSource): void {
 
 /** Opens the sign-in dialog; `reason` is its heading (the usual one when empty), `onClose` runs when it closes, `start` is where it opens, `from` where in the editor it was asked for. */
 export function openSignIn(reason: string, onClose?: () => void, start: SignInStart = "methods", from: SignInSource = "other"): void {
+  // the app signs in through its shell: the system's browser, not this dialog (appSignIn.ts)
+  if (appServer()) {
+    void signInFromApp().then(() => onClose?.());
+    return;
+  }
   const cfg = config();
   if (!cfg) return;
   // opened on a provider's window, the click that opened both was counted (startProvider)
@@ -131,7 +144,7 @@ export function openSignIn(reason: string, onClose?: () => void, start: SignInSt
     area.replaceChildren(
       h("p", { cls: "acct-status", text: "Check your inbox for a sign-in link" }),
       h("p", { cls: "acct-note", text: `We sent it to ${address}. The link works for 15 minutes.` }),
-      h("p", { cls: "acct-note", text: "Open it in this browser and this window signs in by itself: your drawing stays as it is." }),
+      h("p", { cls: "acct-note", text: "Open it in this browser. Your drawing stays as it is." }),
       h("div", { cls: "acct-row" }, resend(address), other),
     );
   };
@@ -175,7 +188,7 @@ export function openSignIn(reason: string, onClose?: () => void, start: SignInSt
     back.addEventListener("click", () => showMethods());
     area.replaceChildren(
       h("p", { cls: "acct-status", text: `Finish signing in with ${PROVIDER_NAMES[provider]} in the window that opened` }),
-      h("p", { cls: "acct-note", text: "This window signs in by itself when you are done: your drawing stays as it is." }),
+      h("p", { cls: "acct-note", text: "Your drawing stays as it is." }),
       h("div", { cls: "acct-row" }, again, back),
     );
     // the window closed (signed in, or given up): ask the server who this is now
@@ -219,14 +232,14 @@ export function openSignIn(reason: string, onClose?: () => void, start: SignInSt
     h("img", { cls: "signin-logo", attrs: { src: "/icon.svg", alt: "", width: "32", height: "32" } }),
     h("h3", { cls: "signin-aside-title", text: "A free Rodeo account" }),
     benefitList(cfg, "lines"),
-    h("p", { cls: "signin-aside-fine", text: "Free, with no card needed. Signing in is optional: Rodeo works without an account." }),
+    h("p", { cls: "signin-aside-fine", text: "Free. No card needed." }),
   );
   const main = h(
     "div",
     { cls: "signin-main" },
     close,
     h("h2", { cls: "signin-title", text: reason || "Sign in or create an account" }),
-    h("p", { cls: "signin-lead", text: "New here? Signing in makes your free account. There is no password to remember." }),
+    h("p", { cls: "signin-lead", text: "New here? Signing in makes your account. No password needed." }),
     area,
   );
 

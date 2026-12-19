@@ -152,10 +152,10 @@ function setupOf(v: Values): Setup | string {
   const { ring, ringEdge } = outlineOf(raw);
   if (ring.length < 3 || Math.abs(ringArea(ring)) < 1) return "A roof takes an outline of three corners or more.";
   const edges = gableNumbers(v.text("Gables"), raw.length);
-  if (!edges) return `Gables takes edge numbers from 1 to ${raw.length}, separated by commas, such as "1, 3".`;
+  if (!edges) return `Gables takes edge numbers from 1 to ${raw.length}, such as "1, 3".`;
   const gables = new Set(edges.map((k) => ringEdge[k - 1]).filter((e) => e >= 0));
   const rows = pitchRows(v.text("Pitches"), raw.length);
-  if (!rows) return `Pitches takes rows such as "2: 50, 4: 20": an edge number from 1 to ${raw.length}, a colon and a pitch from 5 to 75 degrees, each edge once.`;
+  if (!rows) return `Pitches takes rows such as "2: 50, 4: 20": edge numbers from 1 to ${raw.length}, pitches from 5 to 75 degrees.`;
   // edges that run on from one another are one side of the roof, so they can't take two pitches
   const slopes = new Map<number, number>();
   for (const [k, degrees] of rows) {
@@ -305,7 +305,7 @@ export const roof: BuildingKind = {
     const why = roofProblem(s.spec);
     if (why) return why;
     const bare = buildRoof(s.spec);
-    if (!bare) return "This roof can't be worked out: its overhang may be too long for a short edge of the outline, or the outline may cross itself.";
+    if (!bare) return "This roof can't be worked out: check its overhang and that the outline doesn't cross.";
     const dormers = dormersFor(v, s, bare);
     return typeof dormers === "string" ? dormers : dormers.problem;
   },

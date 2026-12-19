@@ -97,7 +97,7 @@ const p3 = (p: Pt, z: number): P3 => [p.x, p.y, z];
 export const railing: BuildingKind = {
   name: "Rodeo Railing",
   label: "Railing",
-  blurb: "A balustrade, glass balustrade, steel bar rail, cable rail or picket fence along a path",
+  blurb: "A balustrade, glass, steel bar, cable or picket railing",
   place: "path",
   closed: false,
   minPoints: 2,

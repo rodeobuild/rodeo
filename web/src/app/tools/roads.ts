@@ -33,7 +33,7 @@ function roadParts(r: RoadPlan, at: Pt, angle: number): Part[] {
 }
 
 const JOINTS_NOTE =
-  "The paving takes the Attributes palette's fill, without a pen. Joints are the paving's ends where it meets the next section, in the drawing's first dashed line type (solid in a drawing without one).";
+  "Paving takes the Attributes palette's fill.";
 
 export class RoadStraightTool extends TwoPointTool {
   readonly id = "roadstraight";
@@ -51,7 +51,7 @@ export class RoadStraightTool extends TwoPointTool {
         { kind: "length", key: "curb", label: "Curb Width", value: this.curb, zero: true },
         { kind: "check", key: "joints", label: "Show Joints", value: this.joints },
       ],
-      `Drawn along the centre line from the first click to the second, a curb outside each side. ${JOINTS_NOTE}`,
+      `Drawn from the first click to the second, with a curb each side. ${JOINTS_NOTE}`,
     );
     if (!v) return;
     this.paving = v.num("paving");
@@ -94,7 +94,7 @@ export class RoadCurvedTool extends PlaceTool {
         { kind: "number", key: "sweep", label: "Sweep", value: this.sweep, min: -359, max: 359, unit: "°" },
         { kind: "check", key: "joints", label: "Show Joints", value: this.joints },
       ],
-      `The radius is to the road's centre line; a locus marks the arc's centre. A positive sweep turns left from the way it's dragged, a negative one right. ${JOINTS_NOTE}`,
+      `A positive sweep turns left, a negative one right. ${JOINTS_NOTE}`,
     );
     if (!v) return;
     this.radius = v.num("radius");
@@ -114,7 +114,7 @@ export class RoadCurvedTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The radius must be more than half the width plus the curb, and the sweep not 0: change the Roadway (Curved) Preferences.";
+    return "The radius must be over half the width plus the curb. Change the Roadway (Curved) Preferences.";
   }
 }
 
@@ -140,7 +140,7 @@ export class RoadTeeTool extends PlaceTool {
         { kind: "check", key: "gutterCurb", label: "Draw Gutter Curb", value: this.gutterCurb },
         { kind: "check", key: "joints", label: "Show Joints", value: this.joints },
       ],
-      `The throat widens through a fillet of the radius either side into the road across it, the gutter width wide; loci mark the fillets' centres. ${JOINTS_NOTE}`,
+      `The throat widens into the road across it. ${JOINTS_NOTE}`,
     );
     if (!v) return;
     this.radius = v.num("radius");
@@ -161,7 +161,7 @@ export class RoadTeeTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The curb must be narrower than the radius: change the Roadway (Tee) Preferences.";
+    return "The curb must be narrower than the radius. Change the Roadway (Tee) Preferences.";
   }
 }
 
@@ -180,7 +180,7 @@ export class RoadPolyTool extends PathTool {
         { kind: "length", key: "curb", label: "Curb Width", value: this.curb, zero: true },
         { kind: "check", key: "joints", label: "Show Joints", value: this.joints },
       ],
-      `Drawn along the centre line clicked, mitred at its corners, a curb outside each side; a closed path makes a ring road. ${JOINTS_NOTE}`,
+      `A closed path makes a ring road. ${JOINTS_NOTE}`,
     );
     if (!v) return;
     this.paving = v.num("paving");
@@ -194,6 +194,6 @@ export class RoadPolyTool extends PathTool {
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
     const r = polyRoad(points, closed, this.paving, this.curb, this.joints);
-    return r ? roadParts(r, { x: 0, y: 0 }, 0) : "The path turns too tightly for the road's width, or a width isn't over 0: draw wider corners or change the Roadway (Poly) Preferences.";
+    return r ? roadParts(r, { x: 0, y: 0 }, 0) : "The path turns too tightly. Draw wider corners or change the Roadway (Poly) Preferences.";
   }
 }

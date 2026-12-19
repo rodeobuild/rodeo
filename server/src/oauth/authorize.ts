@@ -14,10 +14,12 @@ import { MINUTE, newToken, safeEqual } from "../util.ts";
 import { resolveClient } from "./clients.ts";
 import { consentPage, errorPage, newNonce, pageHeaders, signInPage } from "./pages.ts";
 import {
+  APP_CLIENT_ID,
   BINDER_COOKIE,
   CHALLENGE_FORMAT,
   checkResource,
   type ClientLook,
+  defaultResourceOf,
   describeClient,
   hashOf,
   MAX_GRANTS,
@@ -25,7 +27,7 @@ import {
   originOf,
   PENDING_TTL_MS,
   redirectMatches,
-  resourceOf,
+  resourceAllowed,
 } from "./shared.ts";
 import { createCode, grantCount } from "./tokens.ts";
 
@@ -59,10 +61,13 @@ interface Pending {
   readonly redirectUri: string;
   readonly state: string | null;
   readonly challenge: string;
-  readonly resource: string;
   /** checked on every consent post, so a post from another page can't allow the sign-in */
   readonly csrf: string;
   readonly createdAt: number;
+  /** the resource the token is for: the MCP endpoint, or the API for Rodeo's own app */
+  readonly resource: string;
+  /** Rodeo's own app asked for the email sign-in only (signin=email): no provider buttons */
+  readonly emailOnly: boolean;
   /** the person signed in on this request, or null until the consent page has seen them */
   userId: string | null;
 }
@@ -205,7 +210,7 @@ export function registerAuthorize(app: Hono): void {
     }
     const q = (name: string): string[] => c.req.queries(name) ?? [];
     // a parameter given twice can't be read safely: it is not clear which one is meant
-    for (const name of ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state"]) {
+    for (const name of ["client_id", "redirect_uri", "response_type", "code_challenge", "code_challenge_method", "state", "signin"]) {
       if (q(name).length > 1) {
         return errorTo(c, 400, "This link can't connect an app", `It gives “${name}” twice, so Rodeo can't tell which one is meant.`);
       }
@@ -246,8 +251,16 @@ export function registerAuthorize(app: Hono): void {
     if (!CHALLENGE_FORMAT.test(challenge) || method !== "S256") return back("invalid_request", "PKCE with S256 is required");
     // a state too long to echo is refused, and not echoed back
     if (state !== null && state.length > MAX_STATE) return back("invalid_request", "state is too long", false);
-    const resource = checkResource(q("resource"), config.publicUrl);
-    if (resource === "bad") return back("invalid_target", "resource must be the Rodeo MCP endpoint");
+    const named = checkResource(q("resource"), config.publicUrl);
+    if (named === "bad") return back("invalid_target", "resource must be Rodeo's MCP endpoint or its API");
+    // an app gets the resource it may have: Rodeo's app the API, every other app the MCP endpoint only
+    const resource = named ?? defaultResourceOf(client.id, config.publicUrl);
+    if (!resourceAllowed(client.id, resource, config.publicUrl)) {
+      return back(
+        "invalid_target",
+        client.id === APP_CLIENT_ID ? "Rodeo's app can only ask for its API" : "This app can only ask for the Rodeo MCP endpoint",
+      );
+    }
     if (q("prompt").join(" ").split(/\s+/).includes("none")) {
       return back("interaction_required", "The person has to sign in to Rodeo and allow it");
     }
@@ -267,9 +280,10 @@ export function registerAuthorize(app: Hono): void {
       redirectUri,
       state,
       challenge,
-      resource: resource ?? resourceOf(config.publicUrl),
+      resource,
       csrf: newToken(),
       createdAt: Date.now(),
+      emailOnly: client.id === APP_CLIENT_ID && q("signin")[0] === "email",
       userId: null,
     });
     return c.redirect(`/oauth/consent?request=${id}`, 302);
@@ -283,14 +297,16 @@ export function registerAuthorize(app: Hono): void {
     }
     const nonce = newNonce();
     const user = currentUser(c);
+    const forApp = p.clientId === APP_CLIENT_ID;
     if (!user) {
-      return html(c, 200, signInPage({ nonce, requestId: p.id, app: p.look, providers: providers(), email: config.emailAuth }), nonce);
+      const shown = p.emailOnly ? [] : providers();
+      return html(c, 200, signInPage({ nonce, requestId: p.id, app: p.look, providers: shown, email: config.emailAuth, forApp }), nonce);
     }
     p.userId = user.id;
     return html(
       c,
       200,
-      consentPage({ nonce, requestId: p.id, csrf: p.csrf, app: p.look, user: { name: user.name, email: user.email } }),
+      consentPage({ nonce, requestId: p.id, csrf: p.csrf, app: p.look, user: { name: user.name, email: user.email }, forApp }),
       nonce,
     );
   });

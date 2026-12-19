@@ -42,7 +42,7 @@ export class CameraTool extends BaseTool {
     const v = await toolPrefs(
       "Camera Preferences",
       [{ kind: "length", key: "height", label: "Eye height", value: this.height }],
-      "The eye height is above the layer, and the camera looks level. Its lens and projection come from a camera the drawing already has (the first has a 60° perspective lens).",
+      "The eye height is above the layer. The camera looks level.",
     );
     if (!v) return;
     this.height = v.num("height");
@@ -50,7 +50,7 @@ export class CameraTool extends BaseTool {
 
   hint(): string {
     if (this.start) return "Release where the camera looks";
-    return "Press where the camera stands and drag to where it looks · click to look north";
+    return "Press at the camera, drag to where it looks · Click to look north";
   }
 
   move(p: PointerInfo): void {

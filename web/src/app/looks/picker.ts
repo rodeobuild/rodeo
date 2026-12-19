@@ -44,7 +44,7 @@ export function lookPicker(): HTMLElement {
     "section",
     { cls: "hub-looks", attrs: { "aria-label": "Work Like" } },
     h("h2", { cls: "hub-side-title", text: "Work like the app you know" }),
-    h("p", { cls: "hub-side-note", text: "Rodeo lays out its menus, tools, words and shortcuts like the app you come from. Change it any time in View › Work Like." }),
+    h("p", { cls: "hub-side-note", text: "Menus, tools and shortcuts like the app you know." }),
     grid,
   );
 }

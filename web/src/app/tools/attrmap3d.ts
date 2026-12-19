@@ -36,8 +36,8 @@ const RIGHT_MOVE_PX = 4;
 /** the parts whose mapping is the object's own UV map: the tool leaves them alone */
 const OWN_UV: ReadonlySet<string> = new Set(["imported", "default", "shader"]);
 const NOT_MAPPED_HINT = "Click again to map this texture on the object";
-const PICK_HINT = "Drag inside the tile to move it · Drag the circle at its end to turn it · Drag the far corner to scale it · Shift keeps turns to 15°";
-const IDLE_HINT = "Click a textured face to pick its texture · Right-click for texture commands";
+const PICK_HINT = "Drag to move, turn or scale the tile · Shift keeps turns to 15°";
+const IDLE_HINT = "Click a textured face to pick it · Right-click for texture commands";
 
 type Kind = "move" | "turn" | "scale";
 

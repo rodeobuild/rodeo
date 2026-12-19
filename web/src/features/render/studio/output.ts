@@ -208,7 +208,7 @@ export function sizeOf(prefs: Pick<Prefs, "size" | "width" | "height" | "camera"
     const aspect = cam ? cam.aspect : 0;
     if (!(aspect > 0 && Number.isFinite(aspect))) return { error: "This camera has no shape to match: choose another size." };
     const height = Math.max(2, Math.round(SHAPE_WIDTH / aspect / 2) * 2);
-    if (!isSide(height)) return { error: `The camera's shape at 4K is ${height} px high, outside ${MIN_SIDE} to ${MAX_SIDE} px: choose another size.` };
+    if (!isSide(height)) return { error: `At 4K this camera is ${height} px high, outside ${MIN_SIDE} to ${MAX_SIDE}. Choose another size.` };
     return { size: { width: SHAPE_WIDTH, height } };
   }
   const p = SIZE_PRESETS[id];

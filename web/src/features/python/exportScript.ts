@@ -344,7 +344,7 @@ export function drawingScript(doc: VwxDocument, file: string): ScriptExport {
   out.push("BEGIN");
   out.push("    GetUnits(fraction, display, format, upi, unitName, areaName);");
   out.push(`    IF Abs(upi - ${num(upi)}) > ${num(upi * 1e-6)} THEN`);
-  out.push(`        AlrtDialog(${str(`This script draws in ${unitName}: set the drawing's units so (File > Document Settings > Units), then run it again.`)})`);
+  out.push(`        AlrtDialog(${str(`This script draws in ${unitName}. Set the units in File > Document Settings > Units, then run it again.`)})`);
   if (parts.length === 0) {
     out.push("    ELSE");
     out.push(`        Message('The drawing had no 2D objects to draw.');`);
@@ -413,7 +413,7 @@ export async function exportSimpleScript(): Promise<void> {
       h("p", { cls: "menu-dialog-label", text: "Export in" }),
       h("label", { cls: "menu-dialog-check" }, front, "Front view"),
       h("label", { cls: "menu-dialog-check" }, current, `Current view (${here})`),
-      h("p", { cls: "muted", text: "The 3D objects on the visible design layers, each flat face a 3D polygon, turned so the view chosen looks down on them. Front view turns the model to face the front, so run back in Rodeo the objects come back turned from how they stood; pick Current view to keep them as seen." }),
+      h("p", { cls: "muted", text: "Front view turns the model to face the front. Pick Current view to keep it as seen." }),
     ],
     check: () => ({ value: front.checked }),
   });

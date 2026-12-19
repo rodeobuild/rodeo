@@ -268,7 +268,7 @@ export function outputTab(): HTMLElement {
   );
 
   // ---- Layers: the render layers made beside each picture, and the file they save as
-  const layersOn = toggle("Separate layers", (on) => setOutput({ layersOn: on }), "Also make the picture's layers, lined up with it, for Photoshop and other image editors");
+  const layersOn = toggle("Separate layers", (on) => setOutput({ layersOn: on }), "Layers lined up with the picture, for Photoshop");
   const layerChips = chips<LayerId>(
     "Layers",
     LAYER_IDS.map((id): readonly [LayerId, string] => [id, LAYERS[id].name]),
@@ -393,7 +393,7 @@ export function outputTab(): HTMLElement {
     let layersWarn = false;
     if (p.layersOn) {
       if (cloudShown && p.where === "cloud") {
-        layersText = "Layers are drawn on this computer: choose This computer under Render on to make them.";
+        layersText = "Layers are drawn on this computer. Choose This computer under Render on.";
         layersWarn = true;
       } else if (p.layers.length === 0) {
         layersText = "Choose the layers to make.";
@@ -401,7 +401,7 @@ export function outputTab(): HTMLElement {
       } else if (pictureSize && layersFileFor(p.layersFile, pictureSize.width, pictureSize.height) !== p.layersFile) {
         layersText = `A picture over ${(MAX_PSD_PIXELS / 1e6).toFixed(1)} MP saves its layers as PNG files in a zip.`;
       } else {
-        layersText = p.layersFile === "psd" ? "One PSD: the picture at the bottom, the layers over it, hidden. Turn on the ones you want." : "A zip of PNG files, one a layer, each the picture's size.";
+        layersText = p.layersFile === "psd" ? "One PSD, layers hidden. Turn on the ones you want." : "A zip of PNG files, one a layer, each the picture's size.";
       }
     }
     setNote(layersNote, layersText, layersWarn);

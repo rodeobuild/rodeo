@@ -48,7 +48,7 @@ function loft(bottom: readonly Pt[], top: readonly Pt[], z0: number, z1: number)
 export const column: BuildingKind = {
   name: "Rodeo Column",
   label: "Column",
-  blurb: "A column or pillar in rectangular, round, steel or classical form, with an optional base and capital",
+  blurb: "A column in rectangular, round, steel or classical form",
   place: "point",
   fields: [
     choice("Shape", "Shape", RECT, SHAPES),

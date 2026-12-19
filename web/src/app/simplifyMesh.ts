@@ -48,7 +48,7 @@ export async function simplifyMeshDialog(): Promise<void> {
   const ids = selectedIds();
   const found = meshesSelected();
   if (!found.meshes || !store.session) {
-    toast("Select a mesh, or a group, symbol or plug-in object holding meshes, to simplify.", "info");
+    toast("Select a mesh, or a group or symbol holding meshes.", "info");
     return;
   }
   const quality = h("input", { cls: "prefs-range", attrs: { type: "range", min: "1", max: "100", step: "1", "aria-label": "Quality" } });
@@ -83,8 +83,7 @@ export async function simplifyMeshDialog(): Promise<void> {
       h("p", {
         cls: "muted",
         text:
-          `${found.meshes === 1 ? "1 mesh" : `${found.meshes} meshes`}. Lower quality takes more faces away, flat parts first; borders, creases and where faces drawn differently meet keep their shape. ` +
-          "Faces are counted as triangles (a face of four corners is two), and every face left is one.",
+          `${found.meshes === 1 ? "1 mesh" : `${found.meshes} meshes`}. Lower quality takes more faces away.`,
       }),
     ],
     check: () => ({ value: Number(quality.value) }),
@@ -96,7 +95,7 @@ export async function simplifyMeshDialog(): Promise<void> {
   const { before, after, simplified: done, same, skipped } = r.value;
   const left = [
     same ? `${same === 1 ? "1 mesh" : `${same} meshes`} had nothing to take away` : "",
-    skipped ? `${skipped === 1 ? "1 mesh" : `${skipped} meshes`} Rodeo can't read whole (or whose UV map it doesn't know) stayed as ${skipped === 1 ? "it was" : "they were"}` : "",
+    skipped ? `${skipped === 1 ? "1 mesh" : `${skipped} meshes`} Rodeo can't read stayed as ${skipped === 1 ? "it was" : "they were"}` : "",
   ].filter(Boolean);
   toast(
     done

@@ -63,7 +63,7 @@ function changePanel(aId: string, bId: string): HTMLElement {
     { cls: "scenes-window" },
     ...notes,
     table.element,
-    noteLine(`Crew: ${crew} in all if every piece moves at once. Time: ${timeText(seconds)} if the pieces move one after another (a starting guess).`),
+    noteLine(`Crew: ${crew} in all if every piece moves at once. Time: ${timeText(seconds)} if they move in turn (a starting guess).`),
   );
 }
 
@@ -72,7 +72,7 @@ export function openShiftPlot(): void {
   const d = sceneData();
   const pairs = transitionsOf(d);
   if (pairs.length === 0) {
-    toast("Make two scenes first: a shift plot is the changes from one scene to the next.", "info");
+    toast("Make two scenes first.", "info");
     return;
   }
   const ids = pairs.map(([a, b]) => [a.id, b.id] as const);

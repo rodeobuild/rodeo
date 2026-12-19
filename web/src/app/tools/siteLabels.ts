@@ -50,7 +50,7 @@ export class SiteLabelTool extends OutlineTool {
   }
 
   hint(): string {
-    if (this.action === "along") return "Add Contour Labels: click along a line, a label where it crosses a contour · Enter finishes";
+    if (this.action === "along") return "Add Contour Labels: click along a line · Enter finishes";
     if (this.action === "add") return "Click a contour to add a label · 1–4 mode";
     if (this.action === "delete") return "Click a label to delete it · 1–4 mode";
     return "Drag a label along its contour · 1–4 mode";

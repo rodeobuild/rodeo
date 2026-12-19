@@ -121,7 +121,7 @@ function makeFrom(label: string, made: { id: string; shapes: NewShape[] }[], kee
 export async function arcIntoSegmentsDialog(): Promise<void> {
   const arcs = selectedShapes("arc").filter(({ shape }) => !!arcMeasure(shape));
   if (!arcs.length) {
-    toast("Arc into Segments works on arcs, circles and ovals: select them first.", "info");
+    toast("Select arcs, circles or ovals first.", "info");
     return;
   }
   const units = store.session?.doc.info.units;
@@ -160,7 +160,7 @@ export async function arcIntoSegmentsDialog(): Promise<void> {
     body: [
       h("p", {
         cls: "muted",
-        text: `Draws ${n} selected arc${n === 1 ? "" : "s"}, circle${n === 1 ? "" : "s"} or oval${n === 1 ? "" : "s"} again as straight segments of equal length along ${n === 1 ? "it" : "them"}, in ${n === 1 ? "its" : "their"} class and attributes. The arcs stay.`,
+        text: `Draws ${n} selected arc${n === 1 ? "" : "s"}, circle${n === 1 ? "" : "s"} or oval${n === 1 ? "" : "s"} again as straight segments. The arcs stay.`,
       }),
       byCount.row,
       count.row,
@@ -189,7 +189,7 @@ export async function arcIntoSegmentsDialog(): Promise<void> {
     const m = arcMeasure(shape)!;
     const segments = v.by === "count" ? v.count : Math.max(1, Math.ceil(m.length / v.length - 1e-9));
     if (segments > MAX_SEGMENTS) {
-      toast(`That length would cut an arc into more than ${MAX_SEGMENTS} segments: give a longer one.`, "error");
+      toast(`That length would make more than ${MAX_SEGMENTS} segments. Give a longer one.`, "error");
       return;
     }
     // a full turn needs three sides to close
@@ -318,7 +318,7 @@ function rectParts(shape: Shape, across: number, up: number): { shapes: NewShape
 export async function evenDivideDialog(): Promise<void> {
   const objects = selectedDivisible();
   if (!objects.length) {
-    toast("Even Divide splits lines, arcs, circles and rectangles: select them first.", "info");
+    toast("Select lines, arcs, circles or rectangles first.", "info");
     return;
   }
   const hasCurves = objects.some((o) => o.kind !== "rect");
@@ -342,7 +342,7 @@ export async function evenDivideDialog(): Promise<void> {
     title: "Even Divide",
     okLabel: "Divide",
     body: [
-      h("p", { cls: "muted", text: `Splits ${n} selected object${n === 1 ? "" : "s"} into equal parts, in ${n === 1 ? "its" : "their"} class and attributes.` }),
+      h("p", { cls: "muted", text: `Splits ${n} selected object${n === 1 ? "" : "s"} into equal parts.` }),
       ...(hasCurves ? [count.row] : []),
       ...(hasRects ? [across.row, up.row] : []),
       keep.row,

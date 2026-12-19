@@ -39,9 +39,9 @@ check(!looksLikeVectorworks(pad(text("\xff\xd8\xff\xe0 no header here"))), "a JP
 
 check(notOpenable("notes.xyz") === "Rodeo can't open notes.xyz. It opens Vectorworks drawings (.vwx, .sta), AutoCAD (.dwg, .dxf), Revit, Archicad, SketchUp, IFC, STEP and other 3D models, PDF, and pictures (JPEG, PNG, GIF, WebP, BMP).", "refusal names what Rodeo opens");
 check(!/signature/.test(notOpenable("x.bin")), "the refusal never says signature");
-check(tooSmallRefusal("x.vwx", 0) === "x.vwx is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.", "an empty .vwx says it is empty and to wait for the download");
-check(tooSmallRefusal("notes.txt", 0)?.startsWith("notes.txt is empty (0 bytes).") === true, "an empty file of any extension is empty");
-check(tooSmallRefusal("x.vwx", 20) === "x.vwx is too small to be a drawing (20 bytes). It may not have finished downloading or copying.", "a 20-byte .vwx is too small to be a drawing");
+check(tooSmallRefusal("x.vwx", 0) === "x.vwx is empty. If it is in a cloud folder, wait for it to download, then open it again.", "an empty .vwx says it is empty and to wait for the download");
+check(tooSmallRefusal("notes.txt", 0)?.startsWith("notes.txt is empty.") === true, "an empty file of any extension is empty");
+check(tooSmallRefusal("x.vwx", 20) === "x.vwx is too small to be a drawing (20 bytes). It may not have finished downloading.", "a 20-byte .vwx is too small to be a drawing");
 check(tooSmallRefusal("x.sta", 0x93) !== null, "a .sta one byte under the header is too small");
 check(tooSmallRefusal("x.vwx", 0x94) === null, "a .vwx of exactly the header size goes to the reader");
 check(tooSmallRefusal("x.dxf", 20) === null, "a short file that is not a drawing name is left to its reader");
@@ -55,7 +55,7 @@ check(isReaderStop("RuntimeError: memory access out of bounds"), "wasm trap: mem
 check(isReaderStop("Uncaught RuntimeError: table index is out of bounds"), "uncaught RuntimeError");
 check(isReaderStop(""), "an empty worker error is a stop");
 check(!isReaderStop("it isn't an Archicad 17 or later file"), "a reader's own message is kept");
-check(readerMessage("Revit", "unreachable") === "Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug… so we can fix it.", "Revit trap reads plainly");
+check(readerMessage("Revit", "unreachable") === "Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug…", "Revit trap reads plainly");
 check(readerMessage("Revit", "not a Revit file") === "not a Revit file", "a Revit message that is not a trap passes");
 
 // a stop's error carries what its plain sentence doesn't, for the report

@@ -71,7 +71,7 @@ async function chooseList(title: string, files: boolean): Promise<ListSource | n
     okLabel: "OK",
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Worksheet" }), select),
-      ...(files ? [h("p", { cls: "muted", text: "A list's columns are found by their headings: Source Device, Source Socket, Destination Device and Destination Socket, and Number and Cable if it has them, as the circuit reports write them." })] : []),
+      ...(files ? [h("p", { cls: "muted", text: "Columns are found by their headings, as the circuit reports write them." })] : []),
     ],
     check: () => ({ value: select.value }),
   });
@@ -144,7 +144,6 @@ async function assignColumns(src: ListSource): Promise<{ header: number; assigne
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Header Row" }), header),
       h("div", { cls: "ccad-scroll" }, h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, h("th", { text: "Worksheet Column" }), h("th", { text: "Assign To" }))), table)),
-      h("p", { cls: "muted", text: `Each row below the header makes its Quantity of devices (one without), unless the drawing has devices of that make and model already. A column given to ${IMPORTED_DEVICE_DATA} becomes a field of that record, attached to each device.` }),
     ],
     check: () => {
       const at = Number(header.value);

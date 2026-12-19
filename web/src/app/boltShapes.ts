@@ -591,7 +591,7 @@ const jStraight = (j: JBolt): number => j.length - j.thread.diameter - j.bend;
 export function jBoltProblem(j: JBolt): string | null {
   const D = j.thread.diameter;
   if (!(j.bend > 0)) return "the bend radius must be more than 0";
-  if (!(jStraight(j) >= j.threadLength)) return `the length must leave room for the thread above the bend (at least ${round2(j.threadLength + D + j.bend)} mm)`;
+  if (!(jStraight(j) >= j.threadLength)) return `the length must be at least ${round2(j.threadLength + D + j.bend)} mm`;
   if (!(j.anchor > j.bend + D)) return `the anchor must reach past the bend (more than ${round2(j.bend + D)} mm)`;
   const parts = jStack(j);
   if (parts.length) {

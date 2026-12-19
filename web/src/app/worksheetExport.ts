@@ -80,10 +80,6 @@ export async function exportWorksheetDialog(): Promise<void> {
     body: [
       field("Worksheet", sheet),
       field("Format", format),
-      h("p", {
-        cls: "muted",
-        text: "The values are worked out again from the drawing first; database rows give the objects' rows, as on a sheet.",
-      }),
     ],
     check: () => {
       const index = Number(sheet.value);
@@ -116,7 +112,7 @@ export async function exportWorksheetDialog(): Promise<void> {
     const text = v.format === "dif" ? difText(v.rows, name) : sylkText(v.rows);
     const { bytes, lost } = windows1252(text);
     downloadBlob(`${file}.${v.format === "dif" ? "dif" : "slk"}`, new Blob([bytes as BlobPart], { type: "application/octet-stream" }));
-    if (lost) toast(`${lost} ${lost === 1 ? "character" : "characters"} ${v.format === "dif" ? "DIF" : "SYLK"} can't hold became "?": export as CSV or Excel to keep them.`, "info");
+    if (lost) toast(`${lost} ${lost === 1 ? "character" : "characters"} ${v.format === "dif" ? "DIF" : "SYLK"} can't hold became "?": use CSV or Excel to keep them.`, "info");
     return;
   }
   const ext = v.format === "tab" ? "txt" : "csv";

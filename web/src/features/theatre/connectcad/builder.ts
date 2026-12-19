@@ -231,7 +231,7 @@ async function buildDevice(): Promise<{ design: DeviceDesign; keep: boolean } | 
         "p",
         {
           cls: "muted",
-          text: `Each row is so many sockets of one type, signal and connector down one side, numbered from its name (IN1, IN2…; the type's when empty), a row's sockets together. OK places the device and keeps it in your devices${k.database ? "" : " (the device list is off in the Preferences)"}, by make and model, in this browser; Create Temporary Device only places it.`,
+          text: `OK places the device and keeps it in your devices${k.database ? "" : " (the device list is off in the Preferences)"}.`,
         },
       ),
     );
@@ -286,7 +286,7 @@ function placeBuilt(layerId: string, at: Pt, design: DeviceDesign, keep: boolean
   setEditGroup(null, [r.value]);
   if (keep) {
     const kept = keepDevices(withDesign(savedDevices(), design));
-    toast(kept ? `Device Builder: ${designKey(design)} is in your devices.` : "Device Builder: placed, but this browser wouldn't keep it in your devices.", "info");
+    toast(kept ? `Device Builder: ${designKey(design)} is in your devices.` : "Device Builder: placed, but not kept in your devices.", "info");
   }
 }
 
@@ -296,7 +296,7 @@ export class DeviceBuilderTool extends BaseTool {
   private open = false;
 
   hint(): string {
-    return "Click where the device's top left goes, then describe it in the Device Builder";
+    return "Click where its top left goes, then describe it in the Device Builder";
   }
 
   async preferences(): Promise<void> {
@@ -313,7 +313,6 @@ export class DeviceBuilderTool extends BaseTool {
         { kind: "heading", key: "database", label: "Device Database" },
         { kind: "check", key: "list", label: "Enable database", value: k.database },
       ],
-      "A grid space is a socket row. Socket Group Spacing is the gap between one row of sockets and the next on a side. Truncate long display tags cuts a tag of more than 13 characters to its first and last five. Enable database offers your devices, kept in this browser, by make and model.",
     );
     if (!v) return;
     k.layout = { minWidth: v.num("width"), top: v.num("top"), bottom: v.num("bottom"), groupGap: v.num("gap"), truncate: v.flag("truncate") };

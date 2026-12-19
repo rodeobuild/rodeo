@@ -98,7 +98,7 @@ export class GridLineTool extends BaseTool {
         { kind: "length", key: "offset", label: "Duplicate Offset", value: this.offset, zero: true },
         { kind: "number", key: "step", label: "Duplicate Angle", value: this.stepDeg, min: 0, max: 180, unit: "°" },
       ],
-      "Shoulders and the bubble (10 mm across, times its scale factor) are on paper: a layer at 1:n draws them n times larger. Each grid line takes the next label, which then steps on as Vectorworks steps one: only the rightmost run of digits or of letters of one case, 1.9 to 2.0, 09 to 10, Z to AA, ZZ to AAA, past any label holding a character not to include. Duplicate copies the last grid line drawn toward the pointer: by the offset (or angle, for a radial line) when it is more than 0, else to the pointer.",
+      "Sizes are on paper.",
     );
     if (!v) return;
     this.next = v.choice("next");
@@ -309,7 +309,7 @@ export class ReferenceMarkerTool extends TwoPointTool {
         { kind: "number", key: "markerAngle", label: "Marker Angle", value: this.markerDeg, min: -90, max: 90, unit: "°" },
         { kind: "number", key: "scale", label: "Marker Scale Factor", value: this.markerScale, min: 0.1, max: 20 },
       ],
-      "The bubble (10 mm across, times the scale factor), the shoulder, an arc leader's radius and the leader's arrowhead are on paper: a layer at 1:n draws them n times larger. The note sits under the bubble. The shoulder runs from the leader to the bubble, left or right, Auto away from the target, at the marker angle from level; an arrow on the marker points at the arrow angle (0 to the right). Without a leader a click places the marker.",
+      "Sizes are on paper. Without a leader a click places the marker.",
     );
     if (!v) return;
     this.number = v.choice("number");

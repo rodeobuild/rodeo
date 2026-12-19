@@ -203,7 +203,7 @@ export async function openCloudFile(fileId: string, options?: { readonly replace
       return { file, content: await files.content(fileId) };
     } catch (err) {
       if (err instanceof ApiError && err.code === DOWNLOAD_STOPPED) {
-        throw new ApiError(`The download of ${file.name} stopped part way (the connection dropped). Check the connection and open it again.`, 0, DOWNLOAD_STOPPED);
+        throw new ApiError(`The download of ${file.name} stopped part way. Check the connection and open it again.`, 0, DOWNLOAD_STOPPED);
       }
       throw err;
     }
@@ -404,7 +404,7 @@ export async function saveDrawingToCloud(from: SignInSource = "cloud-save"): Pro
     return;
   }
   if (stillEditing) {
-    toast(`Saved to the cloud as “${created.name}”, but the drawing is still changing, so it is not reopened from there.`, "info");
+    toast(`Saved to the cloud as “${created.name}”, but not reopened while still changing.`, "info");
     return;
   }
 

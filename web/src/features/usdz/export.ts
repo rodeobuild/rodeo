@@ -45,7 +45,7 @@ export async function exportModel(format: Format): Promise<void> {
       const { USDZExporter } = await import("three/examples/jsm/exporters/USDZExporter.js");
       const bytes = await new USDZExporter().parseAsync(scene, { maxTextureSize: 1024 });
       downloadBlob(`${base}.usdz`, new Blob([new Uint8Array(bytes)], { type: "model/vnd.usdz+zip" }));
-      toast("Open the .usdz on an iPhone or iPad to place the model on a table with AR Quick Look.", "info");
+      toast("Open the .usdz on an iPhone or iPad to place it with AR Quick Look.", "info");
     } else {
       const { GLTFExporter } = await import("three/examples/jsm/exporters/GLTFExporter.js");
       const glb = await new GLTFExporter().parseAsync(scene, { binary: true });
@@ -83,7 +83,7 @@ function askOptions(format: Format, layers: readonly LayerInfo[], stats: Readonl
   };
 
   const summary = h("p", { cls: "usdz-summary" });
-  const warn = h("p", { cls: "usdz-warn", text: "More than 2 million triangles: the file will be large and slow to open in AR." });
+  const warn = h("p", { cls: "usdz-warn", text: "Over 2 million triangles: large, and slow to open in AR." });
   const centre = h("input", { attrs: { type: "checkbox" }, checked: true });
 
   /** the stats of the ticked layers that have geometry */

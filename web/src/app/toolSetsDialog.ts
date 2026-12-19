@@ -96,7 +96,7 @@ export async function toolSetsDialog(): Promise<void> {
     okLabel: "OK",
     cls: "ts-dialog",
     body: [
-      h("p", { cls: "muted", text: "The Tool Sets palette shows these, in this order. A tool can be in one set; the Basic palette keeps its own." }),
+      h("p", { cls: "muted", text: "A tool can be in one set. The Basic palette keeps its own." }),
       list,
       h("div", { cls: "ts-actions" }, addSet, restore),
     ],

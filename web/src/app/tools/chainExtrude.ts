@@ -68,7 +68,7 @@ let lastProfile: ProfileChoice | null = null;
 /** the object whose path is being drawn again */
 let redrawing: string | null = null;
 
-const NEEDS_PROFILE = "Select the profile first: a closed polygon or polyline to run along the path, another in front of it to repeat, and if you like a locus for the reference point.";
+const NEEDS_PROFILE = "Select the profile first: a closed polygon or polyline to run along the path.";
 
 /** The profile in the selection; null when nothing that could be one is selected, a string when what's selected won't do. */
 function selectedProfile(): ProfileChoice | string | null {
@@ -268,7 +268,7 @@ export class ChainExtrudeTool extends PathTool {
   protected startHint(): string {
     if (redrawing) return "Click the first corner of the chain extrude's new path";
     const found = currentProfile();
-    return typeof found === "string" ? found : "Click the first corner of the path, going clockwise for the outside of a building";
+    return typeof found === "string" ? found : "Click the first corner of the path, clockwise for a building's outside";
   }
 
   /** the path's drawing as it grows: a chain extrude places itself, so nothing's added from here */
@@ -315,7 +315,7 @@ export class ChainExtrudeTool extends PathTool {
         { kind: "length", key: "spacing", label: "Spacing", value: s.spacing },
         { kind: "length", key: "elevation", label: "Elevation", value: s.elevation },
       ],
-      "The back shape runs along the path and those in front repeat, with the path at the top or bottom right of the back shape's box, or at a locus in the profile. The shape's left side goes to the left of the way the path is walked; Flip turns it to the right.",
+      "The back shape runs along the path, and those in front repeat.",
     );
     if (!v) return;
     s.draw3d = v.flag("draw3d");

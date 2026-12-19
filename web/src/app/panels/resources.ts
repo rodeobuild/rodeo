@@ -472,7 +472,7 @@ export function mountResources(root: HTMLElement, setTool: (id: ToolId) => void)
       return;
     }
     if (e.kind === "record-format") {
-      const ok = await confirmDialog("Delete Record Format", `Delete the record format "${e.name}"? Objects that have a record of it lose the record and its values.`, "Delete");
+      const ok = await confirmDialog("Delete Record Format", `Delete record format "${e.name}"? Objects lose its values.`, "Delete");
       if (ok) attempt("Delete", (s) => s.deleteRecordFormat(e.index));
       return;
     }

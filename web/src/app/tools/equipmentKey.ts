@@ -46,7 +46,7 @@ export class EquipmentKeyTool extends BaseTool {
         { kind: "check", key: "height", label: "Position Height", value: s.height },
         { kind: "check", key: "border", label: "Show Border", value: s.border },
       ],
-      "It counts the lighting devices and plug-in objects in the drawing. After placing it, Object Info filters it to a hanging position, and Items and Elements… leaves things out or adds symbols. Click Refresh there when the drawing changes.",
+      "It counts the lighting devices and plug-in objects in the drawing.",
     );
     if (!v) return;
     s.title = v.choice("title");

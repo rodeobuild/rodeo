@@ -351,7 +351,6 @@ async function generateDialog(start: Settings): Promise<Settings | null> {
           ],
         },
       ],
-      "Color: a box for each colour, its lighting devices' channels in it. Area: the lighting devices that have a focus point, a box for each purpose and colour.",
     );
     if (!v) return;
     magicBy = v.choice("by") === "area" ? "area" : "color";
@@ -454,7 +453,7 @@ export async function generatePaperwork(): Promise<void> {
     const members = settings.magicBy === "area" ? list.filter((f) => f.focus !== null) : list;
     const made = magicSheetParts(members, { pageMm: settings.pageMm!.width, bubbleMm: BUBBLE_MM, group: settings.magicBy === "area" ? "purposeColour" : "colour" });
     if (made.sheet.channels === 0)
-      notes.push(settings.magicBy === "area" ? "No lighting device with a focus point has a channel, so there is no magic sheet." : "No lighting device has a channel yet, so there is no magic sheet.");
+      notes.push(settings.magicBy === "area" ? "No lighting device with a focus point has a channel." : "No lighting device has a channel yet, so there is no magic sheet.");
     else magic = { name: magicLayerName(settings.magicBy), parts: made.parts };
   }
   if (!sheets.length && !magic) {

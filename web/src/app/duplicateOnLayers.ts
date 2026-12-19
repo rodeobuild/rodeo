@@ -37,7 +37,7 @@ export async function duplicateOnLayersDialog(id: string): Promise<void> {
     title: "Select Layers",
     okLabel: "OK",
     body: [
-      h("p", { cls: "menu-dialog-text", text: "Tick the layers to put a copy of this title block border on. Layers that have one already aren't listed." }),
+      h("p", { cls: "menu-dialog-text", text: "Tick the layers to copy this title block border to." }),
       h("div", { cls: "dol-layers" }, ...rows),
       toggle,
     ],

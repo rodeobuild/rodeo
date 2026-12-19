@@ -103,8 +103,8 @@ function apply(ids: string[], a: Alignment, label: string): void {
   if (!r) return;
   setSelection(ids);
   const { left, moved } = r.value;
-  if (!moved) toast(`Nothing was aligned: only extrudes, sweeps, solids, 3D polygons, meshes and symbols holding only 3D turn out of plan.`, "info");
-  else if (left) toast(`${label}: ${left === 1 ? "1 object that isn't" : `${left} objects that aren't`} a 3D object (2D objects, plug-in objects, walls, doors and windows) stayed where ${left === 1 ? "it was" : "they were"}.`, "info");
+  if (!moved) toast(`Nothing to align. Select 3D objects.`, "info");
+  else if (left) toast(`${label}: ${left === 1 ? "1 object that isn't" : `${left} objects that aren't`} 3D stayed where ${left === 1 ? "it was" : "they were"}.`, "info");
 }
 
 function show(): void {
@@ -145,7 +145,7 @@ function clicked(hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {
   }
   const ids = objectsFor(hit.objectId);
   if (!ids) {
-    toast("Click a face of one of the selected objects, or select nothing to align the object clicked.", "info");
+    toast("Click a face of a selected object, or select nothing to align the one clicked.", "info");
     return;
   }
   if (settings.mode === "surface") {
@@ -165,7 +165,7 @@ function clicked(hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {
   pointIds = [];
   show();
   if (!from) {
-    toast("Those points lie in a line, so they set no plane: click three points that don't.", "info");
+    toast("Those points lie in a line: click three points that don't.", "info");
     return;
   }
   apply(objects, alignFrames(from, target()), "Align Plane");

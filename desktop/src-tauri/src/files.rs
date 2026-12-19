@@ -14,7 +14,7 @@ use std::time::UNIX_EPOCH;
 use serde::{Deserialize, Serialize};
 use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, State};
-#[cfg(not(target_os = "ios"))]
+#[cfg(desktop)]
 use tauri_plugin_dialog::{DialogExt, FilePath};
 
 use crate::{Shell, ShellFile, WriteInProgress};
@@ -30,7 +30,7 @@ pub struct NoArgs {}
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
-#[cfg_attr(target_os = "ios", allow(dead_code))]
+#[cfg_attr(mobile, allow(dead_code))]
 pub struct Filter {
     name: String,
     extensions: Vec<String>,
@@ -39,7 +39,7 @@ pub struct Filter {
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct PickOpenArgs {
-    #[cfg_attr(target_os = "ios", allow(dead_code))]
+    #[cfg_attr(mobile, allow(dead_code))]
     filters: Vec<Filter>,
     multiple: bool,
 }
@@ -48,12 +48,12 @@ pub struct PickOpenArgs {
 #[serde(rename_all = "camelCase")]
 pub struct PickSaveArgs {
     suggested_name: String,
-    #[cfg_attr(target_os = "ios", allow(dead_code))]
+    #[cfg_attr(mobile, allow(dead_code))]
     filters: Vec<Filter>,
     /// a copy to send out, not a file the editor goes on saving to: a phone or tablet shows its
     /// share sheet for it; a computer's save dialog is the same for both
     #[serde(default)]
-    #[cfg_attr(not(target_os = "ios"), allow(dead_code))]
+    #[cfg_attr(desktop, allow(dead_code))]
     share: bool,
 }
 
@@ -128,7 +128,13 @@ pub fn folder_of(path: &Path) -> String {
     {
         path.parent().map(crate::ios::folder_label).unwrap_or_default()
     }
-    #[cfg(not(target_os = "ios"))]
+    // a document's folder is not a path the app can show: its copy's folder is the app's own
+    #[cfg(target_os = "android")]
+    {
+        let _ = path;
+        String::new()
+    }
+    #[cfg(desktop)]
     {
         path.parent().map(|p| plain(p.to_path_buf()).display().to_string()).unwrap_or_default()
     }
@@ -198,7 +204,7 @@ pub fn io_err(e: std::io::Error) -> String {
     }
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(desktop)]
 fn to_path(picked: FilePath) -> Result<PathBuf, String> {
     picked.into_path().map_err(|e| e.to_string())
 }
@@ -314,7 +320,17 @@ pub async fn file_pick_open(
     crate::ios::pick_open(&app, &shell, args.multiple)
 }
 
-#[cfg(not(target_os = "ios"))]
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn file_pick_open(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    args: PickOpenArgs,
+) -> Result<Vec<ShellFile>, String> {
+    crate::android::pick_open(&app, &shell, args.multiple)
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn file_pick_open(
     app: AppHandle,
@@ -353,7 +369,18 @@ pub async fn file_pick_save(
     crate::ios::pick_save(&app, &shell, &args.suggested_name, args.share).map(Some)
 }
 
-#[cfg(not(target_os = "ios"))]
+// Android: the document picker answers with the copy the editor writes (android.rs); a cancel is None.
+#[cfg(target_os = "android")]
+#[tauri::command]
+pub async fn file_pick_save(
+    app: AppHandle,
+    shell: State<'_, Shell>,
+    args: PickSaveArgs,
+) -> Result<Option<ShellFile>, String> {
+    crate::android::pick_save(&app, &shell, &args.suggested_name, args.share)
+}
+
+#[cfg(desktop)]
 #[tauri::command]
 pub async fn file_pick_save(
     app: AppHandle,
@@ -413,14 +440,20 @@ pub async fn file_write_begin(app: AppHandle, shell: State<'_, Shell>, args: IdA
         let temp = crate::ios::write_temp(&app)?;
         begin_write_at(&shell, target, temp)
     }
-    #[cfg(not(target_os = "ios"))]
+    // a document's copy is written in the app's cache, never beside it (android.rs)
+    #[cfg(target_os = "android")]
+    {
+        let temp = crate::android::write_temp(&app)?;
+        begin_write_at(&shell, target, temp)
+    }
+    #[cfg(desktop)]
     {
         let _ = &app;
         begin_write(&shell, target)
     }
 }
 
-/// Raw body command: the bytes are the body, { write, at? } is in the x-rodeo-args header.
+/// Raw body command: the bytes are the body (base64 text on Android), { write, at? } is in the x-rodeo-args header.
 #[tauri::command]
 pub async fn write_chunk(request: Request<'_>, shell: State<'_, Shell>) -> Result<(), String> {
     let header = request
@@ -430,8 +463,21 @@ pub async fn write_chunk(request: Request<'_>, shell: State<'_, Shell>) -> Resul
         .to_str()
         .map_err(|e| e.to_string())?;
     let args: ChunkArgs = serde_json::from_str(header).map_err(|e| e.to_string())?;
-    let InvokeBody::Raw(bytes) = request.body() else {
-        return Err("write_chunk takes raw bytes".to_string());
+    // Android's web view cannot hand a request's body to the shell, so Tauri carries everything
+    // there as JSON text; the page then sends the bytes as base64 (init.js) and they are decoded here.
+    #[cfg(target_os = "android")]
+    let decoded: Vec<u8>;
+    let bytes: &[u8] = match request.body() {
+        InvokeBody::Raw(bytes) => bytes,
+        #[cfg(target_os = "android")]
+        InvokeBody::Json(serde_json::Value::String(text)) => {
+            use base64::Engine as _;
+            decoded = base64::engine::general_purpose::STANDARD
+                .decode(text)
+                .map_err(|_| "write_chunk takes raw bytes".to_string())?;
+            &decoded
+        }
+        _ => return Err("write_chunk takes raw bytes".to_string()),
     };
     let mut writes = shell.writes.lock().unwrap();
     let write = writes
@@ -483,6 +529,18 @@ pub async fn write_end(app: AppHandle, shell: State<'_, Shell>, args: EndArgs) -
             modified: modified_ms(&meta),
             name: done.placed.then(|| name_of(&done.path)),
             folder: done.placed.then(|| folder_of(&done.path)),
+        }));
+    }
+    // An Android document's copy takes the new bytes and the document is written from it (android.rs).
+    #[cfg(target_os = "android")]
+    if !crate::android::beside(&temp, &target) {
+        crate::android::commit(&app, &shell, &temp, &target)?;
+        let meta = fs::metadata(&target).map_err(io_err)?;
+        return Ok(Some(Stamp {
+            size: meta.len(),
+            modified: modified_ms(&meta),
+            name: None,
+            folder: None,
         }));
     }
     // the file keeps who may read and write it: the new one would otherwise get the defaults
@@ -571,11 +629,21 @@ pub async fn open_external(app: AppHandle, args: UrlArgs) -> Result<(), String> 
     {
         crate::ios::open_link(&app, &args.url)
     }
-    #[cfg(not(target_os = "ios"))]
+    #[cfg(target_os = "android")]
+    {
+        crate::android::open_link(&app, &args.url)
+    }
+    #[cfg(desktop)]
     {
         let _ = &app;
         open_with_system(&args.url)
     }
+}
+
+/// Opens an address the shell itself made (Rodeo's sign-in page) in the system's browser.
+#[cfg(desktop)]
+pub fn open_browser(url: &str) -> Result<(), String> {
+    open_with_system(url)
 }
 
 #[cfg(target_os = "macos")]
@@ -596,12 +664,6 @@ fn open_with_system(url: &str) -> Result<(), String> {
 #[cfg(all(desktop, unix, not(target_os = "macos")))]
 fn open_with_system(url: &str) -> Result<(), String> {
     Command::new("xdg-open").arg(url).spawn().map(|_| ()).map_err(|e| e.to_string())
-}
-
-// Android: an ACTION_VIEW intent, from its native side, when there is one.
-#[cfg(target_os = "android")]
-fn open_with_system(_url: &str) -> Result<(), String> {
-    Err("unsupported".to_string())
 }
 
 #[cfg(test)]

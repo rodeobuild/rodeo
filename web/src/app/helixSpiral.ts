@@ -54,12 +54,6 @@ export async function helixSpiralDialog(): Promise<void> {
       field("End Radius", endRadius, suffix),
       field("Start Angle", startAngle, "°"),
       h("label", { cls: "menu-dialog-check" }, reverse, "Reverse Direction"),
-      h("p", {
-        cls: "muted",
-        text:
-          "Each selected line, arc, rectangle, polygon, polyline, circle or 3D polygon becomes a 3D polygon coiling round it, square to it, from the Start Radius at its start to the End Radius at its end. " +
-          "The Start Angle runs from the path's right toward up, looking along it; the coil turns clockwise seen that way, anticlockwise reversed.",
-      }),
     ],
     check: () => {
       const by = byTurns.checked ? "turns" : "pitch";

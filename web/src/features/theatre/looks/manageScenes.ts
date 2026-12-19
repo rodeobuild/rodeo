@@ -145,7 +145,7 @@ export async function manageScenes(): Promise<void> {
         "Go!",
         async () => {
           const sc = scenes[picked];
-          if (!(await confirmDialog("Go to Scene", `Put back scene ${sc.name}'s levels, colors, positions and focus points? What hasn't been saved as a scene is lost.`, "Go!"))) return;
+          if (!(await confirmDialog("Go to Scene", `Put back scene ${sc.name}? What hasn't been saved as a scene is lost.`, "Go!"))) return;
           go = sc;
           (list.closest("form") as HTMLFormElement | null)?.requestSubmit();
         },
@@ -161,10 +161,6 @@ export async function manageScenes(): Promise<void> {
     body: [
       list,
       actions,
-      h("p", {
-        cls: "muted",
-        text: "A scene keeps every lighting device's color, position, height and focus point, and each channel's level in the look shown (every channel at full when none is). Go! puts them back.",
-      }),
     ],
     check: () => ({ value: true }),
   });

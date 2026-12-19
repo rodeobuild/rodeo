@@ -225,7 +225,7 @@ export function railedRevolve(axis: LoftCurve, profile: LoftCurve, rail: LoftCur
   if (railNormal && length(railNormal) > 0) {
     if (rail.points.some((p) => Math.abs(dot(railNormal, sub(p, rail.points[0]))) > tol)) return "The rail must lie in one plane.";
     // square to the plane of the axis and profile, and not one holding the axis
-    if (Math.abs(dot(railNormal, cross(along, e))) > 0.02 || Math.abs(dot(railNormal, along)) < 0.02) return "The rail must lie in a plane square to the plane of the axis and profile, going round the axis.";
+    if (Math.abs(dot(railNormal, cross(along, e))) > 0.02 || Math.abs(dot(railNormal, along)) < 0.02) return "The rail must lie in a plane square to the plane of the axis and profile.";
   }
   const turn = (w: Point3): number => Math.atan2(dot(w, cross(along, e)), dot(w, e));
   if (spokes.every((w) => Math.abs(turn(w) - turn(spokes[0])) < 1e-6)) return "The rail must go round the axis.";
@@ -242,7 +242,7 @@ export function joinedSides(curves: readonly LoftCurve[]): Point3[][] | string {
   const size = sizeOf(curves.flatMap((c) => c.points));
   const tol = Math.max(size * 1e-3, 1e-6);
   const near = (p: Point3, q: Point3): boolean => length(sub(p, q)) <= tol;
-  const enclosed = "The curves don't enclose a region: select one closed curve, or open curves meeting end to end.";
+  const enclosed = "No region is enclosed. Select one closed curve, or open curves meeting end to end.";
   if (curves.length === 1) {
     const [c] = curves;
     const first = c.points[0];
@@ -250,7 +250,7 @@ export function joinedSides(curves: readonly LoftCurve[]): Point3[][] | string {
     if (!c.closed && !near(first, last)) return enclosed;
     return [near(first, last) ? c.points.slice(0, -1) : [...c.points]];
   }
-  if (curves.some((c) => c.closed)) return "A surface takes one closed curve, or open curves meeting end to end, not more than one region.";
+  if (curves.some((c) => c.closed)) return "A surface takes one region: one closed curve, or open curves meeting end to end.";
   const left = curves.map((c) => [...c.points]);
   const sides: Point3[][] = [left.shift()!];
   const end = (): Point3 => {
@@ -568,7 +568,7 @@ export function unfolded(triangles: ArrayLike<number>): FlatPiece[] | string {
   const count = mesh.triangles.length;
   const whole = groupsBy(count, sides, turnOf, Math.PI);
   const groups = whole.every((g) => developable(mesh, g, sides)) ? whole : groupsBy(count, sides, turnOf, CREASE);
-  if (!groups.every((g) => developable(mesh, g, sides))) return "This surface is curved two ways, as a sphere is, and won't flatten without stretching.";
+  if (!groups.every((g) => developable(mesh, g, sides))) return "This surface is curved two ways and won't flatten without stretching.";
   const pieces: FlatPiece[] = [];
   for (const g of groups) {
     const loops = outlinesOf(laidOut(mesh, g, sides, turnOf), mesh.tol * 4)
@@ -1210,7 +1210,7 @@ export function filletSurface(a: ArrayLike<number>, b: ArrayLike<number>, o: Fil
     }
   }
   const chain = longestChain(segments, tol * 10);
-  if (!chain || chain.points.length < 2) return "The fillet doesn't fit: the surfaces don't come within its radius of each other on these sides. Try a smaller radius or reverse a normal.";
+  if (!chain || chain.points.length < 2) return "The surfaces are too far apart for this radius. Try a smaller one or reverse a normal.";
   const feetA = chain.points.map((c) => nearestOnMesh(c, ta).point);
   const feetB = chain.points.map((c) => nearestOnMesh(c, tb).point);
   const sections = chain.points.map((c, i) => filletSection(c, feetA[i], feetB[i], o));

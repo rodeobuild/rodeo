@@ -9,6 +9,21 @@
 	<!-- The app's own Documents folder shows in Files as "On My iPad › Rodeo". -->
 	<key>UIFileSharingEnabled</key>
 	<true/>
+	<!-- The app's own scheme: Rodeo's sign-in page, finished in Safari (an emailed link opens there), sends the person back to the app through it. -->
+	<key>CFBundleURLTypes</key>
+	<array>
+		<dict>
+			<key>CFBundleURLName</key>
+			<string>build.rodeo.app</string>
+			<key>CFBundleURLSchemes</key>
+			<array>
+				<string>build.rodeo.app</string>
+			</array>
+		</dict>
+	</array>
+	<!-- Voice commands (the microphone button): the system asks with these words the first time. The recording goes to Rodeo's server to be turned into text; the web view's own speech recognition is not used, so no speech-recognition permission is asked. -->
+	<key>NSMicrophoneUsageDescription</key>
+	<string>Rodeo listens while the microphone is on, to hear a voice command.</string>
 	<!-- No encryption of its own beyond the system's (https): no export paperwork per build. -->
 	<key>ITSAppUsesNonExemptEncryption</key>
 	<false/>

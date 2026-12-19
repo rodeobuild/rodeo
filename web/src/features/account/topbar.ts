@@ -7,6 +7,7 @@ import { menuButton, type Row } from "../../app/menu.ts";
 import { errorMessage, toast } from "../../app/toast.ts";
 import { account, currentUser, onUser, userLoaded } from "../../platform/api.ts";
 import type { SignInSource, User } from "../../platform/protocol.ts";
+import { appHoldsSignIn, appServer } from "../../platform/shellNet.ts";
 import { openAccountDialog } from "./accountDialog.ts";
 import { config, onConfig } from "./config.ts";
 import { avatarColour, formatDate, initialsOf, isWebUrl } from "./format.ts";
@@ -46,15 +47,28 @@ export function accountSlot(place: "topbar" | "hub" | "bar" = "topbar"): HTMLEle
   menuButton(avatar, accountRows);
   slot.append(signIn, avatar);
 
+  // The app asks the server nothing until someone signs in, so it has no config then: its Sign in
+  // button shows all the same. Not while the app holds a sign-in it can't use just now (no
+  // connection): it would offer a second sign-in to someone who is signed in.
+  let appSignedOut = false;
   const render = (): void => {
     const user = currentUser();
-    slot.hidden = !config() || !userLoaded();
+    slot.hidden = !(config() || appSignedOut) || !userLoaded();
     signIn.hidden = user !== null;
     avatar.hidden = user === null;
     if (user) avatar.replaceChildren(avatarFace(user));
   };
   onConfig(render);
-  onUser(render);
+  onUser((user) => {
+    // signing out leaves the app signed out, with the config it had; a sign-in ends the wait
+    if (appServer() && userLoaded() && !config()) {
+      void appHoldsSignIn().then((holds) => {
+        appSignedOut = !holds && user === null;
+        render();
+      });
+    }
+    render();
+  });
   return slot;
 }
 

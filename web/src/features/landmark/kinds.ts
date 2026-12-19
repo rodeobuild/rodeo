@@ -22,7 +22,7 @@ export interface LandmarkKind {
   /** the plug-in, as its parameters' record is named */
   readonly name: string;
   /** what Object Info says over its parameters */
-  readonly note: string;
+  readonly note?: string;
   /** its parameters a group at a time; the rest follow under Other Parameters */
   readonly groups: readonly Group[];
   /** what Landmark's Object Info calls parameters whose names say less */
@@ -105,7 +105,7 @@ export function landmarkDriver(kind: LandmarkKind): PluginDriver {
     label: (field) => labels.get(field.toLowerCase()),
     readOnly: (field) => computed.has(field.toLowerCase()),
     choices: (field) => choices.get(field.toLowerCase())?.map((value) => ({ value, label: value })),
-    place: () => toast(`Rodeo doesn't place Vectorworks' ${kind.name} objects; Site Planning's tools draw their like.`, "info"),
+    place: () => toast(`Rodeo doesn't place Vectorworks' ${kind.name} objects. Use Site Planning's tools.`, "info"),
     edit(id, values) {
       attempt(`Edit ${kind.name}`, (s) => s.batch(() => write(s, id, values)));
     },

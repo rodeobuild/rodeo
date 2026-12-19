@@ -439,6 +439,14 @@ export const config = {
   webDist: resolve(env("WEB_DIST") ?? resolve(import.meta.dirname, "../../web/dist")),
   corsOrigins: envList("CORS_ORIGINS").map((o) => o.replace(/\/+$/, "")),
   /**
+   * the origins of Rodeo's native apps, which load the editor from their own addresses (tauri://localhost
+   * on macOS, iOS and Linux, http or https://tauri.localhost on Windows and Android). They get CORS
+   * without credentials: they hold a bearer token, never the cookie. APP_ORIGINS replaces the list.
+   */
+  appOrigins: (envList("APP_ORIGINS").length ? envList("APP_ORIGINS") : ["tauri://localhost", "http://tauri.localhost", "https://tauri.localhost"]).map((o) =>
+    o.replace(/\/+$/, ""),
+  ),
+  /**
    * the header a proxy in front puts the visitor's address in (cf-connecting-ip behind
    * Cloudflare); without it the last X-Forwarded-For hop is used, which behind Cloudflare is
    * an edge server many visitors share

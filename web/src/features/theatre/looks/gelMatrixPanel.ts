@@ -117,7 +117,7 @@ function renderGrid(box: HTMLElement): void {
   }
   const paints = rows();
   if (!paints.length) {
-    box.replaceChildren(noteLine("Select objects with a solid fill to use their colours as paints, or add a paint below."));
+    box.replaceChildren(noteLine("Select objects with a solid fill, or add a paint below."));
     return;
   }
   const gels = gelsNow();
@@ -141,7 +141,7 @@ function renderGrid(box: HTMLElement): void {
       ...gels.map((gel, j) => cellTd(row.paint, gel, cells[i][j])),
     ),
   );
-  const note = gels.length ? null : noteLine("The plot has no coloured instruments yet. Add a gel below to see the paints under it.", "th-warn");
+  const note = gels.length ? null : noteLine("No coloured instruments yet. Add a gel below.", "th-warn");
   box.replaceChildren(
     ...[note, h("div", { cls: "looks-grid-wrap" }, h("table", { cls: "looks-grid" }, h("thead", {}, head), h("tbody", {}, ...lines)))].filter((n): n is HTMLElement => n !== null),
   );
@@ -243,7 +243,7 @@ export function openGelMatrix(): void {
   const content = h(
     "div",
     { cls: "looks-matrix" },
-    noteLine("These are RGB estimates, not spectral figures. Test swatches under the real light before you commit to a paint."),
+    noteLine("These are RGB estimates. Test swatches under the real light."),
     grid,
     h("div", { cls: "th-toolbar looks-add" }, h("span", { cls: "looks-add-label", text: "Add paint" }), colour, paintName, button("Add", () => addPaint(colour, paintName))),
     h("div", { cls: "th-toolbar looks-add" }, h("span", { cls: "looks-add-label", text: "Add gel" }), gelPick, button("Add", () => addGel(gelPick.value))),

@@ -1,3 +1,5 @@
+// in the app, calls to the server go where the server is (platform/shellNet.ts): before anything makes one
+import "./platform/shellNet.ts";
 // error reports first, so an error while the rest starts up is reported too
 import "./app/reports.ts";
 // the settings kept at the editor's old address, fetched once

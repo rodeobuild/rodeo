@@ -59,7 +59,7 @@ export function printDocument(html: string): void {
         win.focus();
         win.print();
       } catch {
-        toast("The sheet could not be printed from here. Export the HTML and print that.", "error");
+        toast("The sheet can't be printed here. Export the HTML and print that.", "error");
       }
       release();
     },

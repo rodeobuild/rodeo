@@ -134,7 +134,7 @@ export function screenParts(plan: ScreenPlan, at: Pt, angle: number): Part[] {
   ];
 }
 
-const DASHED_NOTE = "drawn in the drawing's first dashed line type, and left out in a drawing without one";
+const DASHED_NOTE = "drawn in the first dashed line type, or left out where there is none";
 
 export class SoftGoodsTool extends PathTool {
   readonly id = "softgoods";
@@ -268,7 +268,7 @@ const coverageFrom = (v: PrefValues): Coverage => ({
   far: v.num("far"),
 });
 
-const ZONE_NOTE = "The coverage zone reaches from Near to Far times the reference dimension in front of the screen's middle, the Max Horiz. Angle either side of dead on; its vertical angle and viewing height aren't drawn.";
+const ZONE_NOTE = "The coverage zone runs from Near to Far in front of the screen.";
 
 /** A screen tool's shared gesture: placed facing the drag, its plan or why it can't draw. */
 abstract class ScreenTool extends PlaceTool {
@@ -304,7 +304,7 @@ export class TelevisionTool extends ScreenTool {
         { kind: "check", key: "stand", label: "Add Adjustable Stand (flat panel)", value: t.stand },
         ...coverageFields(t.coverage),
       ],
-      `The middle of its back goes on the click, its screen facing the drag (down the screen for a click). A flat panel's casing is 60 mm deep with a narrow bezel round the image, its stand's base under it; a CRT is about as deep as it's wide, tapering back from its bezel (a curved CRT's face bulging), and can't be 16:9 when curved. ${ZONE_NOTE} Casing models from a library aren't offered.`,
+      `Its back's middle goes on the click, facing the drag. ${ZONE_NOTE}`,
     );
     if (!v) return;
     this.aspect = v.choice("aspect") === "4:3" ? "4:3" : "16:9";
@@ -561,7 +561,7 @@ export class LedScreenTool extends ScreenTool {
         { kind: "number", key: "count", label: "Horizontal Count", value: l.count, min: 1, max: MAX_MODULES, integer: true },
         { kind: "choice", key: "base", label: "Base Structure", value: l.base, options: LED_STRUCTURES },
       ],
-      `The middle of the modules' faces goes on the click, facing the drag (down the screen for a click). From above the top row shows: tiles 80 mm deep, disks 40 mm, tubes and domes their width (a horizontal tube its length along the row), caps in front; the row's count and spacing come from what it's built on, the array width filled with as many as fit or the count spread across it. The base structure stands behind. Heights, vertical counts and pixels aren't drawn.`,
+      `The modules' middle goes on the click, facing the drag.`,
     );
     if (!v) return;
     this.l = {

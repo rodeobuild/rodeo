@@ -144,7 +144,7 @@ export async function massingDialog(start: MassingSettings): Promise<MassingSett
       { kind: "check", key: FIELD.limits, label: FIELD.limits, value: start.limits },
       { kind: "length", key: FIELD.limitsOff, label: FIELD.limitsOff, value: start.limitsOff },
     ],
-    "Height is to the eaves. With Use Site Modifiers it makes a pad under itself and grade limits round it; update the site model to see them.",
+    "Height is to the eaves.",
   );
   if (!v) return null;
   return {

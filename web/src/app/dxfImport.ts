@@ -259,7 +259,7 @@ async function placeDwg(drawing: DwgDrawing, bytes: Uint8Array, name: string, sc
   if (await whileShown(name, bytes.length, () => placeDrawing(withoutOutlines(drawing, placed), name, `Import ${binaryKind(name)}`, scene, view, from, missing, pictures, views, null, placed))) fileIn(bytes, name);
   if (drawing.missingImages?.length) {
     const n = drawing.missingImages.length;
-    toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the ${binaryKind(name)} together with ${drawing.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
+    toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the ${binaryKind(name)} with ${drawing.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
   }
   underlayNote(drawing, placed);
 }
@@ -324,7 +324,7 @@ async function importDxfText(file: Blob, text: string[], name: string, scene: Sc
   if (await whileShown(name, file.size, () => placeDrawing(withoutOutlines(meshed, placed), name, "Import DXF", scene, view, "", read.missing, pictures, views, null, placed))) fileIn(file, name);
   if (meshed.missingImages?.length) {
     const n = meshed.missingImages.length;
-    toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the DXF together with ${meshed.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
+    toast(`${n === 1 ? "A picture" : `${n} pictures`} not found, drawn as ${n === 1 ? "its outline" : "outlines"}: drop the DXF with ${meshed.missingImages.map((f) => f.split(/[\\/]/).pop() ?? f).join(", ")}.`, "info");
   }
   underlayNote(meshed, placed);
 }
@@ -799,7 +799,7 @@ function askForXrefs(missing: readonly DxfXref[]): Promise<"choose" | "skip" | n
     title: "External References",
     okLabel: "Choose Files…",
     body: [
-      h("p", { cls: "menu-dialog-text", text: "This drawing uses drawings that are not open here. Choose their files to bring them in, or import without them." }),
+      h("p", { cls: "menu-dialog-text", text: "Choose their files, or import without them." }),
       // the names as the drawing has them, and "no file given" on its own so it is translated
       h("ul", {}, ...missing.map((x) => {
         const file = fileNameOf(x.path);
@@ -894,5 +894,5 @@ function underlayNote(drawing: DxfDrawing, placed: readonly PlacedUnderlay[]): v
   const files = [...new Set((drawing.underlays ?? []).map((f) => f.split(/[\\/]/).pop() ?? f))].filter((f) => /\.pdf$/i.test(f) && !done.has(f.toUpperCase()));
   if (files.length === 0) return;
   const one = files.length === 1;
-  toast(`${one ? "A PDF underlay is drawn as its outline" : `${files.length} PDF underlays are drawn as outlines`}: open ${files.join(", ")} with the drawing to see ${one ? "its page" : "their pages"}.`, "info");
+  toast(`${one ? "A PDF underlay is drawn as its outline" : `${files.length} PDF underlays are drawn as outlines`}: open ${files.join(", ")} to see ${one ? "its page" : "their pages"}.`, "info");
 }

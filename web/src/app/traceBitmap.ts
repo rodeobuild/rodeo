@@ -156,7 +156,7 @@ export async function traceBitmapDialog(): Promise<void> {
       field("Ignore specks under", speck, "pixels"),
       h("p", {
         cls: "muted",
-        text: `Outlines fill each patch of ink, holes and all; centrelines follow the middles of its lines. The traced objects are grouped over the image, which stays. Pictures over ${MAX_SIDE} pixels across are traced at that size.`,
+        text: `Pictures over ${MAX_SIDE} pixels across are traced at that size.`,
       }),
     ],
     check: () => {

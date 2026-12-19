@@ -80,7 +80,7 @@ export function studyTool(s: EditSession, layerId: string | null, north: number,
     const values = settingsOf(kind, a.settings);
     const id = s.batch(() => placeStudy(s, layerId, at, kind, values, north));
     const scale = s.doc.layers().find((l) => l.id === layerId)?.scale || 1;
-    return { id, kind: kind.label, at: [at.x, at.y], note: `Sizes are mm on paper: on this 1:${scale} layer a Size of ${kind.size} is ${Math.round(kind.size * scale)} mm in the drawing.` };
+    return { id, kind: kind.label, at: [at.x, at.y], note: `Sizes are mm on paper. At 1:${scale}, ${kind.size} is ${Math.round(kind.size * scale)} mm in the drawing.` };
   }
   return {
     kinds: studyKinds().map((k) => ({ kind: k.label, family: k.family, shows: k.blurb })),

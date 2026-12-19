@@ -126,7 +126,7 @@ export async function editCropDialog(under?: string): Promise<void> {
   const sel = cropSelection();
   const doc = store.session?.doc;
   if (!sel || !doc) {
-    toast("Select an image, and a rectangle, circle or closed polygon over it to crop it to.", "info");
+    toast("Select an image and a closed shape over it.", "info");
     return;
   }
   const { image, shape } = sel;
@@ -153,8 +153,8 @@ export async function editCropDialog(under?: string): Promise<void> {
         h("p", {
           cls: "muted",
           text: mask
-            ? "The picture keeps only what lies inside the shape; the rest becomes clear. This can't be changed later (Undo brings it back)."
-            : "The picture keeps only what lies inside the rectangle. This can't be changed later (Undo brings it back).",
+            ? "The rest becomes clear. This can't be changed later."
+            : "This can't be changed later.",
         }),
         h("label", { cls: "menu-dialog-check" }, frame, "Keep the shape as a frame"),
       ],
@@ -178,7 +178,7 @@ export async function editCropDialog(under?: string): Promise<void> {
         row("Right", sides.right),
         row("Top", sides.top),
         row("Bottom", sides.bottom),
-        h("p", { cls: "muted", text: "To crop to a shape, draw a rectangle, circle or polygon over the image and select both." }),
+        h("p", { cls: "muted", text: "To crop to a shape, select the image and a shape over it." }),
       ],
       check: () => {
         const read = (el: HTMLInputElement): number | null => {

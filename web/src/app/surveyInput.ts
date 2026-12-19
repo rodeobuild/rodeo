@@ -86,7 +86,7 @@ async function gridSetup(start: Pt): Promise<void> {
       const [r, c] = [whole(rows), whole(columns)];
       if (r === null) return { error: "Rows: enter a whole number, 1 or more.", focus: rows };
       if (c === null) return { error: "Columns: enter a whole number, 1 or more.", focus: columns };
-      if (r * c > MAX_GRID) return { error: `That's over ${MAX_GRID} points to type: Import Survey File takes any number from a file.`, focus: rows };
+      if (r * c > MAX_GRID) return { error: `That's over ${MAX_GRID} points to type. Import Survey File takes any number.`, focus: rows };
       const d = parseLength(spacing.value, units);
       if (d === null || d <= 0) return { error: "Grid Spacing: enter a length over zero.", focus: spacing };
       return { value: { rows: r, columns: c, spacing: d, stakes: result.value === STAKES } };
@@ -120,7 +120,7 @@ async function gridSetup(start: Pt): Promise<void> {
     title: "Enter Z Values",
     okLabel: "Done",
     cls: "survey-z-dialog",
-    body: [h("p", { cls: "muted", text: "The elevation of each point, row 1 at the top and column 1 at the left. Tab moves across; a block pasted from a spreadsheet fills in from the cell it lands on." }), h("div", { cls: "survey-z-scroll" }, table)],
+    body: [h("p", { cls: "muted", text: "Tab moves across. A pasted block fills in from the cell it lands on." }), h("div", { cls: "survey-z-scroll" }, table)],
     check: () => {
       const out: number[] = [];
       for (let j = 0; j < setup.rows; j++) {
@@ -135,7 +135,7 @@ async function gridSetup(start: Pt): Promise<void> {
   });
   if (!heights || store.session !== session) return;
   const points = gridPoints(start, setup.rows, setup.columns, setup.spacing).map((p, i): SurveyPoint => ({ id: "", x: p.x, y: p.y, z: heights[i], description: "" }));
-  if (placePoints("Grid Method Entry", layerId, points, setup.stakes, "elevation")) toast(`${points.length} points placed. Site Model from Source Data makes a model from them while they're selected.`, "info");
+  if (placePoints("Grid Method Entry", layerId, points, setup.stakes, "elevation")) toast(`${points.length} points placed. Select them, then use Site Model from Source Data.`, "info");
 }
 
 export function chooseFile(accept = ".txt,.csv,.tsv,.xyz,.asc,.pts,.prn,.dat,.xlsx,.xlsm,.xls", label = "Survey file"): Promise<File | null> {
@@ -161,7 +161,7 @@ export async function loadTable(file: File, label: string): Promise<{ book: bool
   const book = (bytes[0] === 0x50 && bytes[1] === 0x4b) || /\.xlsx?m?$/i.test(file.name);
   try {
     if (!book) return { book, sheetRows: null, text: decodeText(bytes) };
-    if (/\.xls$/i.test(file.name) && bytes[0] !== 0x50) throw new Error("Excel 97–2004 workbooks (.xls) can't be read yet: save it from Excel as an .xlsx workbook, or as CSV.");
+    if (/\.xls$/i.test(file.name) && bytes[0] !== 0x50) throw new Error("Excel 97–2004 workbooks (.xls) can't be read yet. Save as .xlsx or CSV.");
     return { book, sheetRows: (readXlsx(bytes)[0]?.rows ?? []).map((r) => r.map((c) => (c === null ? "" : String(c.value)))), text: "" };
   } catch (err) {
     toast(`${label} failed: ${errorMessage(err)}`, "error");
@@ -216,7 +216,7 @@ export async function importSurveyFileDialog(): Promise<void> {
     stakeRow.style.display = asked.value === STAKES ? "" : "none";
     const read = readSurvey(rows, format.value as SurveyFormat, mm());
     const c = surveyCentre(read.points);
-    summary.textContent = `${read.points.length} points read${read.skipped ? `, ${lines(read.skipped)} that don't fit this format skipped` : ""}.${read.points.length ? ` Their centre is ${formatLength(Math.hypot(c.x, c.y), units)} from the internal origin.` : ""}${asked.value === STAKES && read.points.length > 5000 ? " That many stakes will be slow: 3D loci are lighter." : ""}`;
+    summary.textContent = `${read.points.length} points read${read.skipped ? `, ${lines(read.skipped)} skipped` : ""}.${read.points.length ? ` Centre is ${formatLength(Math.hypot(c.x, c.y), units)} from the internal origin.` : ""}${asked.value === STAKES && read.points.length > 5000 ? " That many stakes will be slow: 3D loci are lighter." : ""}`;
   };
   earlier.addEventListener("click", () => {
     at = Math.max(0, at - 1);
@@ -254,7 +254,7 @@ export async function importSurveyFileDialog(): Promise<void> {
     ],
     check: () => {
       const read = readSurvey(rowsNow(), format.value as SurveyFormat, mm());
-      if (!read.points.length) return { error: "No line of this file fits this format: check the delimiter and the data format.", focus: format };
+      if (!read.points.length) return { error: "No line fits this format: check the delimiter and data format.", focus: format };
       return { value: { ...read, stakes: asked.value === STAKES, label: stakeLabel.value as StakeLabel, centred: centred.checked } };
     },
   });

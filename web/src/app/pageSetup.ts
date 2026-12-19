@@ -61,7 +61,7 @@ export async function pageSetup(): Promise<void> {
   const session = store.session;
   const list = sheets();
   if (!session || list.length === 0) {
-    toast("Page Setup sets a sheet layer's page; this drawing has no sheet layers.", "info");
+    toast("Page Setup needs a sheet layer, and this drawing has none.", "info");
     return;
   }
   const units = session.doc.info.units;
@@ -146,7 +146,6 @@ export async function pageSetup(): Promise<void> {
       field("Orientation", orientation),
       field("Width", width),
       field("Height", height),
-      h("p", { cls: "muted", text: "The page is centred on the sheet's origin. Prints and PDF exports take it as the sheet of paper." }),
     ],
     check: () => {
       const w = sideOf(width, shown?.width);

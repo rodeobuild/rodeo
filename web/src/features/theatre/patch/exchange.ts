@@ -74,7 +74,7 @@ export async function exportAsciiPatch(): Promise<void> {
         ],
       },
     ],
-    "Clear the console's existing patch when it imports this file? Yes deletes all of it first; No keeps it, though the new patch may overwrite some. A device of several channels is patched channel after channel, dimmer after dimmer.",
+    "Clear the console's existing patch? Yes deletes all of it. No keeps it, but may overwrite some.",
   );
   if (!v) return;
   const { text, patched, skipped } = asciiPatch(list, v.choice("clear") === "yes");

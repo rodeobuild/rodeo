@@ -391,7 +391,7 @@ async function openEditor(index: number | null, name: string, start: HatchFill, 
       fields,
       h("p", {
         cls: "muted",
-        text: "Each level is a family of parallel lines: spacing is across them, shift along them from one line to the next, and the dash is how much of each repeat is drawn.",
+        text: "Each level is a set of parallel lines.",
       }),
     ],
     check: () => {

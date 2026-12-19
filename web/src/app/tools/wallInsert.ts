@@ -38,8 +38,8 @@ const DEFAULTS: Readonly<Record<Kind, Settings>> = {
 };
 
 const HINT: Readonly<Record<Kind, string>> = {
-  Door: "Click a wall to set a door in it · the side you click is the side it opens to · Preferences sets its size",
-  Window: "Click a wall to set a window in it · the side you click is the side it opens to · Preferences sets its size",
+  Door: "Click a wall to set a door in it · the side you click is where it opens",
+  Window: "Click a wall to set a window in it · the side you click is where it opens",
 };
 
 /** A wall's line on the plan, as the tool places along it. */

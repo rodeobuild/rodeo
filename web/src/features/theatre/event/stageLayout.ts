@@ -84,7 +84,7 @@ export function stageLayout(outline: readonly Pt[], width: number, depth: number
   const [t0, t1] = [Math.min(...local.map((p) => p.y)), Math.max(...local.map((p) => p.y))];
   const cols = Math.max(1, Math.ceil((s1 - s0) / width - 1e-6));
   const rows = Math.max(1, Math.ceil((t1 - t0) / depth - 1e-6));
-  if (cols * rows > MAX_PIECES * 4) return `The stage would take more than ${MAX_PIECES} decks: set a larger Standard Stage Deck Width or Depth.`;
+  if (cols * rows > MAX_PIECES * 4) return `The stage needs over ${MAX_PIECES} decks. Set a larger Standard Stage Deck Width or Depth.`;
   const shape: Polygon = [local.map((p): Pair => [p.x, p.y])];
   const pieces: StagePiece[] = [];
   for (let j = 0; j < rows; j++) {
@@ -108,7 +108,7 @@ export function stageLayout(outline: readonly Pt[], width: number, depth: number
         const square = part.length === 4 && part.every((p) => (Math.abs(p.x - a0) < 1e-3 || Math.abs(p.x - a1) < 1e-3) && (Math.abs(p.y - b0) < 1e-3 || Math.abs(p.y - b1) < 1e-3));
         if (square) pieces.push({ kind: "deck", at: world({ x: (a0 + a1) / 2, y: (b0 + b1) / 2 }), angle, width: a1 - a0, depth: b1 - b0 });
         else pieces.push({ kind: "plug", outline: part.map(world) });
-        if (pieces.length > MAX_PIECES) return `The stage would take more than ${MAX_PIECES} decks: set a larger Standard Stage Deck Width or Depth.`;
+        if (pieces.length > MAX_PIECES) return `The stage needs over ${MAX_PIECES} decks. Set a larger Standard Stage Deck Width or Depth.`;
       }
     }
   }

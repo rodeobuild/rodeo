@@ -90,7 +90,7 @@ export class DeviceTool extends BaseTool {
         { kind: "text", key: "description", label: "Description", value: ccadSettings.description },
         { kind: "text", key: "maker", label: "Manufacturer", value: ccadSettings.maker },
       ],
-      "Click the box's corners, or click once for a box of the usual size. A name already in the drawing takes the next number (CAM1, CAM2…). Then add sockets with the Socket tool.",
+      "Click the box's corners, or once for the usual size.",
     );
     if (!v) return;
     ccadSettings.deviceName = v.choice("name").trim() || "DEV1";
@@ -109,7 +109,7 @@ export class DeviceTool extends BaseTool {
         { kind: "choice", key: "missing", label: "Missing Socket Action", value: k.transferMissing, wide: true, options: MISSING_SOCKETS.map((m) => ({ value: m.id, label: m.label })) },
         { kind: "check", key: "records", label: "Transfer attached records", value: k.transferRecords },
       ],
-      "Pick Up a device, then Apply it to others: sockets of the same name take its sockets' settings and places, its other sockets are added, and the device takes its manufacturer, description, box, physical and location data, class and attributes, but not its name or tag. Missing Socket Action says what happens to a device's sockets the one picked up hasn't.",
+      "Pick Up a device, then Apply it to others. Name and tag stay.",
     );
     if (!v) return;
     k.transferSameMaker = v.flag("maker");
@@ -120,8 +120,8 @@ export class DeviceTool extends BaseTool {
 
   hint(): string {
     if (this.mode === "pickup") return "Click the device to pick up";
-    if (this.mode === "apply") return picked ? `Click a device, or one of those selected, to give it ${picked.name}'s properties: its description and manufacturer replace the device's own, its name and tag stay` : "Pick up a device first (Pick Up mode)";
-    return this.from ? "Click the box's opposite corner · Esc cancels" : "Click the device's first corner, or click twice in one place for the usual size";
+    if (this.mode === "apply") return picked ? `Click a device to give it ${picked.name}'s properties. Name and tag stay` : "Pick up a device first (Pick Up mode)";
+    return this.from ? "Click the box's opposite corner · Esc cancels" : "Click the first corner, or twice in one place for the usual size";
   }
 
   /** what a click in Apply would change: the device under `p`, or those selected when it's one of them */
@@ -283,7 +283,7 @@ export class ExternalTool extends BaseTool {
         { kind: "choice", key: "signal", label: "Signal", value: ccadSettings.signal, options: signalNames().map((value) => ({ value, label: value })) },
         { kind: "choice", key: "connector", label: "Connector", value: ccadSettings.connector, options: [...new Set([...connectorsFor(ccadSettings.signal), ...connectorsFor("")])].map((value) => ({ value, label: value })) },
       ],
-      "An external is the system's link to equipment outside it, such as feeds from a host broadcaster. Click to place one; a name already in the drawing takes the next number. In Linear Array, click where the row starts and again where it ends: the externals go a box apart and are numbered on from the name. Give one more circuits in the Object Info palette.",
+      "Click to place one. Give it circuits in the Object Info palette.",
     );
     if (!v) return;
     ccadSettings.externalName = v.choice("name").trim() || "EXT1";
@@ -320,7 +320,7 @@ export class ExternalTool extends BaseTool {
     if (!this.array) return `Click to place an external (${ccadSettings.externalType}, ${ccadSettings.signal})`;
     if (!this.from) return "Click where the row of externals starts";
     const n = this.pointer ? this.places(this.pointer).length : 1;
-    return `Click where the row ends · Count: ${n} · Shift keeps it level or plumb · Esc cancels`;
+    return `Click where the row ends · Count: ${n} · Shift keeps it level · Esc cancels`;
   }
 
   snapFrom(): Pt | null {
@@ -402,7 +402,7 @@ export class DistributionAmpTool extends BaseTool {
         { kind: "check", key: "loop", label: "Loop-thru", value: k.daLoop },
         { kind: "text", key: "maker", label: "Manufacturer", value: k.daMaker },
       ],
-      "A distribution amplifier sends one input to several outputs of the same signal. Click to place one, or click on a circuit to put it in the circuit: the circuit runs to its input and on from its first output. A name already in the drawing takes the next number. In Linear Array, click where the row starts and again where it ends.",
+      "Click to place one, or on a circuit to put it in that circuit.",
     );
     if (!v) return;
     k.videoDaName = v.choice("video").trim() || "VDA1";
@@ -449,7 +449,7 @@ export class DistributionAmpTool extends BaseTool {
     if (!this.array) return this.split() ? `Click to put a ${what} in this circuit` : `Click to place a ${what}, or click on a circuit to split it`;
     if (!this.from) return "Click where the row of DAs starts";
     const n = this.pointer ? this.places(this.pointer).length : 1;
-    return `Click where the row ends · Count: ${n} · Shift keeps it level or plumb · Esc cancels`;
+    return `Click where the row ends · Count: ${n} · Shift keeps it level · Esc cancels`;
   }
 
   snapFrom(): Pt | null {
@@ -502,10 +502,10 @@ export class DistributionAmpTool extends BaseTool {
 }
 
 const PANEL_NOTES: Readonly<Record<PanelKind, string>> = {
-  term: "A term panel joins rack wiring to the long cables between rooms: each device is one port of a panel, its socket taking a circuit from either side.",
-  jack: "A jackfield's jack pairs let a patch cord join any output to any input: each device is one jack pair, the output it's fed on its left and the input it feeds on its right.",
-  linked: "A linked jack pair is joined through when no patch cord is in it: each device is one pair, the output it's fed on its left and the input it feeds on its right.",
-  connector: "A connector panel is a custom panel at a facilities box, its connectors wired through to the system: each device is one connector, an input or an output, taking the circuit on its left and sending it on from its right.",
+  term: "Each device is one port of the panel.",
+  jack: "Each device is one jack pair: output left, input right.",
+  linked: "Each device is one pair: output left, input right.",
+  connector: "Each device is one connector, in on the left and out on the right.",
 };
 
 /** The Term Panel, Jackfield and Linked Jackfield tools: a panel device at a click (in a circuit there), or a row of them, their ports counting on. */
@@ -544,7 +544,7 @@ abstract class PanelTool extends BaseTool {
         { kind: "choice", key: "connector", label: `Connector (${t.device})`, value: k.panelConnector[this.kind] || t.connector, options: connectorsFor(t.signal).map((value) => ({ value, label: value })) },
         { kind: "text", key: "maker", label: "Manufacturer", value: k.panelMaker },
       ],
-      `${PANEL_NOTES[this.kind]} Devices of one panel share its name: the prefix, group and panel (JA1). Ports count on as you place them, to the panel's size and on to the next panel; with one of these devices selected, the next follows it. Click on a circuit to put the device in it.`,
+      `${PANEL_NOTES[this.kind]} Click on a circuit to put the device in it.`,
     );
     if (!v) return;
     k.panelPrefix[this.kind] = v.choice("prefix").trim();
@@ -588,7 +588,7 @@ abstract class PanelTool extends BaseTool {
     if (!this.array) return this.split() ? `Click to put a ${what}, in this circuit` : `Click to place a ${what}, or click on a circuit to split it`;
     if (!this.from) return `Click where the row starts (${what})`;
     const n = this.pointer ? this.places(this.pointer).length : 1;
-    return `Click where the row ends · Count: ${n} · Shift keeps it level or plumb · Esc cancels`;
+    return `Click where the row ends · Count: ${n} · Shift keeps it level · Esc cancels`;
   }
 
   snapFrom(): Pt | null {
@@ -679,7 +679,7 @@ export class ConnectorPanelTool extends PanelTool {
         { kind: "choice", key: "connector", label: "Connector", value: k.panelConnector.connector || "XLR3", options: allConnectors().map((value) => ({ value, label: value })) },
         { kind: "text", key: "maker", label: "Manufacturer", value: k.panelMaker },
       ],
-      `${PANEL_NOTES.connector} A device is named by the prefix and its panel (CTP_BOX1), and its port by the code and number (MIC01); choose New… and type a name (BOX2) for another panel. The number counts on as you place them; with one connector panel selected, the next follows it. Click on a circuit to put the device in it; Edit Device Array in the Object Info palette changes several at once.`,
+      `${PANEL_NOTES.connector} Click on a circuit to put the device in it.`,
     );
     if (!v) return;
     k.panelPrefix.connector = v.choice("prefix").trim();
@@ -706,7 +706,7 @@ export class AdapterTool extends BaseTool {
         { kind: "choice", key: "connector", label: "Connector", value: k.adapterConnector, options: allConnectors().map((value) => ({ value, label: value })) },
         { kind: "text", key: "names", label: "Sockets (names, a comma between)", value: k.adapterNames },
       ],
-      "An adapter changes a socket's connector, or splits it in several (a breakout's L, R): it sits on the socket, and circuits join its own sockets. It follows its device; drag it off and it shows a warning until you drop it on another socket. Leave Sockets empty for one socket of no name.",
+      "An adapter sits on a socket and follows its device.",
     );
     if (!v) return;
     k.adapterMake = v.choice("make").trim() || "Adapter";
@@ -724,7 +724,7 @@ export class AdapterTool extends BaseTool {
 
   hint(): string {
     const t = this.target();
-    if (!t) return "Click a socket on a device's left or right side to put an adapter on it";
+    if (!t) return "Click a socket on the left or right side to put an adapter on it";
     return t.why ?? `Click to put a ${ccadSettings.adapterMake} (${ccadSettings.adapterConnector}) on ${t.device.name} : ${t.socket.name}`;
   }
 
@@ -850,7 +850,7 @@ abstract class SocketPlacing extends BaseTool {
     }
     const here = under(p.pos);
     if (!here) {
-      store.setHint("That isn't a device: click on one's box (draw one with the Device tool)");
+      store.setHint("That isn't a device. Click one's box, or draw one with the Device tool.");
       return;
     }
     if (!this.array) {
@@ -919,7 +919,7 @@ export class SocketTool extends SocketPlacing {
   async preferences(): Promise<void> {
     await socketPreferences(
       "Socket Preferences",
-      "Click a device's box where the socket goes: inputs normally go down the left side and outputs down the right. In Linear Array, click where the row starts and where it ends: each free row gets a socket. The name takes the next free number on its device (IN1, IN2…); with no name the socket's type names it. A connector that isn't one of the signal's own is changed to the signal's first.",
+      "Click a device's box where the socket goes. Inputs normally go left.",
     );
   }
 
@@ -968,7 +968,7 @@ export class SocketLoopTool extends SocketPlacing {
   async preferences(): Promise<void> {
     await socketPreferences(
       "Socket Loop Preferences",
-      "A loop passes the signal coming into one socket on to the socket beside it, which can then feed the next device (a loop-thru). Click a socket to loop it with the one below (or above), adding any socket missing; click a looped socket to take its loop off. In Linear Array, each two free rows from where the row starts to where it ends get a looped pair.",
+      "Click a socket to loop it with the one below, or above.",
     );
   }
 
@@ -1003,7 +1003,7 @@ export class TerminatorTool extends BaseTool {
   hint(): string {
     const here = this.pointer ? under(this.pointer) : null;
     if (here?.socket) return here.socket.terminated ? `Click to take ${here.socket.name}'s terminator off` : `Click to terminate ${here.device.name} : ${here.socket.name}`;
-    return "Click a socket to terminate it, or a terminated one to take its terminator off";
+    return "Click a socket to terminate it, or a terminated one to clear it";
   }
 
   move(p: PointerInfo): void {
@@ -1085,10 +1085,10 @@ export class ConnectTool extends BaseTool {
   }
 
   hint(): string {
-    if (!this.first) return this.multi ? "Click a socket on the first device: its free sockets of that signal are joined" : "Click the socket to connect from";
+    if (!this.first) return this.multi ? "Click a socket on the first device. Its free ones of that signal join." : "Click the socket to connect from";
     const what = `${this.first.device.name} : ${this.first.socket.name}`;
-    if (this.multi) return `Click the first socket to join on the other device, from ${what} · Esc cancels`;
-    return ccadSettings.circuitType === "Arrow" ? `Click the socket to connect ${what} to · Esc cancels` : `Click corners, then the socket to connect ${what} to · Shift squares a corner · Backspace takes one off · Esc cancels`;
+    if (this.multi) return `Click the socket to join on the other device, from ${what} · Esc cancels`;
+    return ccadSettings.circuitType === "Arrow" ? `Click the socket to connect ${what} to · Esc cancels` : `Click corners, then the socket to connect ${what} to · Esc cancels`;
   }
 
   snapFrom(): Pt | null {
@@ -1179,7 +1179,7 @@ export class LegendTool extends BaseTool {
         { kind: "text", key: "title", label: "Title", value: legendSettings.title },
         { kind: "check", key: "count", label: "Show Count", value: legendSettings.count },
       ],
-      "A legend is a key to the signals of the circuits on the active layer: a sample of each one's line in its colour, its name and how many circuits carry it. Click where its top left goes, then click again to set its rotation. If the circuits change, click Refresh Legend in its Object Info.",
+      "If the circuits change, click Refresh Legend in its Object Info.",
     );
     if (!v) return;
     legendSettings.title = v.choice("title");
@@ -1316,10 +1316,10 @@ export class ReRouteTool extends BaseTool {
   hint(): string {
     const n = this.selected().length;
     const what = `${n} circuit${n === 1 ? "" : "s"}`;
-    if (this.press) return this.press.dragged ? `Distance between: ${formatLength(this.gap)} · release to re-route · Esc cancels` : `Release to bus ${what} on this circuit, or drag for a distance between them`;
+    if (this.press) return this.press.dragged ? `Distance between: ${formatLength(this.gap)} · release to re-route · Esc cancels` : `Release to bus ${what} here, or drag to set a distance between them`;
     if (!n) return this.near(this.pointer) ? "Click to select this circuit to re-route; Shift-click adds more" : "Select the circuits to re-route: click one, Shift-click to add more";
-    if (this.preview()) return `Click to re-route ${what} along this circuit, or drag for a distance between them · Shift-click adds or takes off a circuit`;
-    return `${what} selected: click the circuit they follow · Shift-click adds or takes off a circuit`;
+    if (this.preview()) return `Click to re-route ${what} along this circuit · Shift-click adds or removes`;
+    return `${what} selected. Click the circuit they follow · Shift-click adds or removes`;
   }
 
   move(p: PointerInfo): void {

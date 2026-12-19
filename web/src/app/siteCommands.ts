@@ -162,7 +162,7 @@ export async function gradeLimitsFromPadDialog(): Promise<void> {
   if (!r) return;
   setSelection(r.value);
   appContext()?.requestDraw();
-  toast("Update the site model to take the grade limits in: its Update button in Object Info, or AEC > Terrain > Update Site Model.", "info");
+  toast("Update the site model to take in the grade limits.", "info");
 }
 
 export const canMakePad = (): boolean => {
@@ -270,10 +270,10 @@ export async function padFromGradeLimitsDialog(): Promise<void> {
     title: "Create Planar Pad from Grade Limits",
     okLabel: "OK",
     body: [
-      ...(one ? [row("Batter Slope", mode), chooser, canvas] : [h("p", { cls: "muted", text: `With ${limits.length} grade limits selected, the batter slope is the same on every side. Select one to set its sides apart.` })]),
+      ...(one ? [row("Batter Slope", mode), chooser, canvas] : [h("p", { cls: "muted", text: `Select one to set its sides apart.` })]),
       row("Slope", value),
       row("Data display method", display),
-      h("p", { cls: "muted", text: "The pad goes at the height that balances cut and fill inside the limits. A slope too low leaves no room for it." }),
+      h("p", { cls: "muted", text: "A slope too low leaves no room for the pad." }),
     ],
     check: () => {
       if (!take()) return { error: "Type a slope over zero, and under 90° if it's in degrees.", focus: value };
@@ -313,7 +313,7 @@ export async function padFromGradeLimitsDialog(): Promise<void> {
   appContext()?.requestDraw();
   const units = session.doc.info.units;
   const [cut, fill] = [figures.reduce((sum, f) => sum + f.cut, 0), figures.reduce((sum, f) => sum + f.fill, 0)];
-  toast(`Planar pad made: about ${formatVolume(cut, units)} of cut and ${formatVolume(fill, units)} of fill. Update the site model to take it in.`, "info");
+  toast(`Planar pad made: about ${formatVolume(cut, units)} of cut and ${formatVolume(fill, units)} of fill. Update the site model.`, "info");
 }
 
 export const canMakeSection = (): boolean => {
@@ -725,7 +725,7 @@ function makeVolumeList(rows: readonly TriangleFigures[], asked: VolumeAsked, mo
   }
   let sheetMade = false;
   if (asked.sheet) {
-    if (rows.length > MAX_SHEET_ROWS) toast(`That's ${rows.length} triangles, more than a worksheet is made with here (${MAX_SHEET_ROWS}): the text file takes any number.`, "error");
+    if (rows.length > MAX_SHEET_ROWS) toast(`That's ${rows.length} triangles, more than a worksheet takes (${MAX_SHEET_ROWS}). Use the text file.`, "error");
     else {
       const doc = store.session?.doc;
       const was = doc?.resources().find((r) => r.kind === "worksheet" && r.name === "Volume List");
@@ -747,7 +747,7 @@ function makeVolumeList(rows: readonly TriangleFigures[], asked: VolumeAsked, mo
     }
   }
   if (asked.group) {
-    if (rows.length > MAX_GROUP_TRIANGLES) toast(`That's ${rows.length} triangles, more than a triangle group is made with here (${MAX_GROUP_TRIANGLES}): narrow the list or use the text file.`, "error");
+    if (rows.length > MAX_GROUP_TRIANGLES) toast(`That's ${rows.length} triangles, more than a triangle group takes (${MAX_GROUP_TRIANGLES}). Narrow the list or use the text file.`, "error");
     else {
       const made = attempt("Create Site Model Volume List", (s) =>
         s.batch(() => {

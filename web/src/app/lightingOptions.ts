@@ -91,7 +91,7 @@ export async function lightingOptionsDialog(): Promise<void> {
         "Ambient Info",
         h("label", { cls: "menu-dialog-check" }, ambientOn, "On"),
         field("Brightness", ambient, "%"),
-        h("p", { cls: "muted", text: "The Shaded view's ambient light; Realistic and Path Traced take theirs from the sky." }),
+        h("p", { cls: "muted", text: "Shaded view only. Realistic and Path Traced use the sky." }),
       ),
       group("Ambient Occlusion", h("label", { cls: "menu-dialog-check" }, occlusionOn, "On"), field("Strength", occlusion, "%")),
       group("Emitter Options", field("Emitter Brightness", emitter, "%")),

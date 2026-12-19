@@ -281,7 +281,7 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
   }
   items.sort((a, b) => a.kind.localeCompare(b.kind) || a.name.localeCompare(b.name));
   if (!items.length) {
-    toast(`${fileName} has no symbols, textures, hatches, gradients, line types, text styles or record formats to import.`, "info");
+    toast(`${fileName} has nothing to import.`, "info");
     return;
   }
   const symbolsByName = new Map(items.filter((it) => it.kind === "symbol").map((it) => [it.name, it]));
@@ -423,7 +423,7 @@ export async function importResourcesFrom(data: Uint8Array | Blob, fileName: str
       note,
       h("p", {
         cls: "muted",
-        text: "A symbol brings the symbols, classes, line types, hatches, gradients, text styles, record formats and textures it uses that this drawing lacks, and a texture its images and the shader formats this drawing lacks. Hatches and symbols take this drawing's nearest colours. Geometric line types, symbols holding plug-in objects and the other kinds of resource can't be imported yet.",
+        text: "Geometric line types and symbols with plug-in objects can't be imported yet.",
       }),
     ],
     check: () => {

@@ -33,7 +33,7 @@ export class RackRulerTool extends TwoPointTool {
         { kind: "number", key: "offset", label: "Base Offset", value: this.baseOffset, min: -100000, max: 100000, unit: "mm" },
         { kind: "number", key: "text", label: "Text height", value: this.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      "Click where the ruler's foot goes, beside the rack, then click (or drag) toward its top to turn it; two clicks together stand it up the screen. Its rack units (1.75 in each) are numbered up one column, a tick at each and a longer one every fifth, with their heights in the drawing's units every five beside them; the ruler's zero sits Base Offset above the first click. Labels crowd out at small scales, so the units are then numbered every 2, 5, 10… Plain objects, grouped: Object Info doesn't edit it afterwards.",
+      "Click where the ruler's foot goes, then click toward its top.",
     );
     if (!v) return;
     this.units = Math.round(v.num("units"));

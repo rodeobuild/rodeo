@@ -210,7 +210,7 @@ assert.ok(!isFlatRing([[0, 0, 0], [10, 0, 0], [10, 10, 5], [0, 10, 0]]));
   // what's refused
   assert.match(String(surfaceFromCurves([a])), /enclose/);
   assert.match(String(surfaceFromCurves([a, c])), /enclose/);
-  assert.match(String(surfaceFromCurves([{ points: circle(10, 0), closed: true }, { points: circle(20, 0), closed: true }])), /not more than one/);
+  assert.match(String(surfaceFromCurves([{ points: circle(10, 0), closed: true }, { points: circle(20, 0), closed: true }])), /takes one region/);
   assert.match(String(surfaceFromCurves([])), /Select/);
 }
 

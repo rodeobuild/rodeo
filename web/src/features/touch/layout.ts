@@ -14,6 +14,9 @@ export const COARSE = typeof matchMedia === "function" && matchMedia("(pointer: 
  * phone they are a bottom sheet, which starts closed (dock.ts).
  */
 const NARROW_PX = 900;
+/** A phone lying on its side is wider than that, but no taller than this: it is narrow all the same. */
+const SHORT_PX = 520;
+const NARROW_QUERY = `(max-width: ${NARROW_PX - 1}px), (pointer: coarse) and (max-height: ${SHORT_PX}px)`;
 /** The snap radius (CSS px) for a finger, until the user sets one in the Snapping palette. */
 const COARSE_SNAP_PX = 14;
 const SNAP_KEY = "openvwx.snapSettings.v1";
@@ -29,17 +32,26 @@ function snapSaved(): boolean {
 
 /** Palettes start put away in a narrow window, for this visit only; a finger snaps from a wider radius. */
 export function applyTouchLayout(ctx: AppContext): void {
-  if (window.innerWidth < NARROW_PX) {
+  const narrow = matchMedia(NARROW_QUERY);
+  if (narrow.matches) {
     // the docks' rails go too; showing a palette (Window > Palettes) brings them back, or on a phone opens its sheet
     ctx.palettes.awayForVisit();
+  }
+  if (COARSE) {
+    // a finger's window turns both ways: narrow puts the palettes away (a tablet's drawer shows one at a time),
+    // wide brings back the arrangement kept from wider windows, with whatever the drawer had out
+    narrow.addEventListener("change", () => {
+      if (narrow.matches) ctx.palettes.awayForVisit();
+      else ctx.palettes.endVisit();
+    });
+  } else if (narrow.matches) {
     // widening past it brings back the arrangement kept from wider windows
-    const wide = matchMedia(`(min-width: ${NARROW_PX}px)`);
     const widened = (): void => {
-      if (!wide.matches) return;
-      wide.removeEventListener("change", widened);
+      if (narrow.matches) return;
+      narrow.removeEventListener("change", widened);
       ctx.palettes.endVisit();
     };
-    wide.addEventListener("change", widened);
+    narrow.addEventListener("change", widened);
   }
   if (COARSE && !snapSaved()) {
     store.snapSettings = { ...store.snapSettings, radiusPx: COARSE_SNAP_PX };

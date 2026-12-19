@@ -342,7 +342,7 @@ export async function createRetainingWall(): Promise<void> {
       { kind: "check", key: "start", label: FIELD.start, value: true },
       { kind: "check", key: "end", label: FIELD.end, value: true },
     ],
-    "Left and right go by the way the wall was drawn. It needs grade limits round it on the site model, to bring the ground back to its own level. The wall stays as it is, and isn't tied to the modifier.",
+    "It needs grade limits round it on the site model.",
   );
   if (!v || store.session !== session) return;
   const r = attempt("Create Retaining Wall Site Modifier", (s) =>

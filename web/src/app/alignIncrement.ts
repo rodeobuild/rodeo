@@ -136,7 +136,6 @@ export async function alignByIncrementCommand(scene: Scene, viewScale: number): 
           ],
         },
       ],
-      "Objects move by their insertion point, or their centre if they have none. Use snap grid takes X and Y to the grid; Z still rounds to the increment.",
     );
     if (!v) return;
     Object.assign(settings, { x: v.flag("x"), y: v.flag("y"), z: v.flag("z"), step: v.num("step"), grid: v.flag("grid"), shiftNow: v.choice("shift") === "now" });

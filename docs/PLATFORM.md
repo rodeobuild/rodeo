@@ -45,6 +45,7 @@ host with no server.
 | `DATA_DIR` | default `/data`: `openvwx.db`, `blobs/`, and `assets/` (each build's assets, kept a week after a build last had them, so a page opened before a deploy can still load the parts it fetches later) |
 | `WEB_DIST` | the built editor to serve; default `../web/dist` |
 | `CORS_ORIGINS` | extra origins allowed to call the API with credentials (comma-separated), for development |
+| `APP_ORIGINS` | the origins of Rodeo's native apps, allowed to call the API without credentials (comma-separated). Default `tauri://localhost,http://tauri.localhost,https://tauri.localhost`; see "Signing in from the apps" |
 | `REDIRECT_HOSTS` | old or alternative hostnames (comma-separated, such as an earlier domain or `www.`) whose requests are sent on to the same path on `PUBLIC_URL` with a 301 |
 | `CLIENT_IP_HEADER` | the header holding the visitor's address, for sign-in rate limits: `cf-connecting-ip` behind Cloudflare. Without it, the last `X-Forwarded-For` hop is used |
 | `ADMIN_EMAILS` | comma-separated: these accounts may use the admin page (`/admin`), set funding and the sponsor, and read feedback and error reports |
@@ -140,6 +141,21 @@ error is one line in the server log and (with SMTP) an email to `ADMIN_EMAILS`, 
 `node server/scripts/reports.ts` lists them from a terminal with `REPORTS_TOKEN`. API requests
 over 8 s or failing with a 5xx are logged with their size and time.
 
+## Signing in from the apps
+
+The desktop, iPhone, iPad and Android apps sign in through Rodeo's own OAuth server, as the built-in
+client `rodeo-app` (never stored: its redirect addresses are `build.rodeo.app:/signed-in`, the phone and
+tablet apps' scheme, and `http://127.0.0.1/signed-in`, the desktop app's loopback listener on any port).
+The app exchanges the code and keeps the refresh token itself; the editor page only holds the one-hour
+access token. That token is for the API resource, `PUBLIC_URL`'s origin plus `/api`, with the scope
+`account`, and it signs in `/api` requests sent with `Authorization: Bearer`. The cookie session still
+comes first, and a token signs in nothing outside `/api/`, so the OAuth pages stay cookie-only. Every
+other app gets the MCP resource (`/mcp`, scope `drawings`) and can never get a token that `/api`
+accepts; each resource refuses the other's tokens. Admin routes refuse a request signed in by a token
+(403), and `POST /api/auth/logout` with the token ends its connection. The app's sign-in page offers the
+email form only (`signin=email`, which the iPhone and iPad app sends for an App Store rule). The
+origins in `APP_ORIGINS` get CORS without credentials, since they never send the cookie.
+
 ## REST API
 
 Everything is under `/api`, JSON unless it says bytes. Errors answer
@@ -157,7 +173,8 @@ anything must send the header `X-Requested-With: openvwx` (a CSRF guard).
 | `GET /me` | `{ user: User \| null }` |
 | `PATCH /me` `{ name }` | `{ user }` |
 | `DELETE /me` | deletes the account and everything it owns |
-| `POST /auth/email` `{ email, redirect?, from? }` | emails a sign-in link (valid 15 minutes); `from` is where in the editor it was asked for |
+| `POST /auth/email` `{ email, redirect?, from? }` | emails a sign-in link and a six-digit code (both valid 15 minutes); `from` is where in the editor it was asked for |
+| `POST /auth/email/code` `{ email, code }` | signs in with the code from that email (spaces ignored); single use, and five wrong codes spend the link. 400 `bad_code` for any wrong, spent or expired code; 429 `rate_limited` beyond 10 an hour per address |
 | `GET /auth/email/callback?token&redirect` | signs in, redirects (redirect must be a path on this site) |
 | `GET /auth/oauth/:provider?redirect&from` | starts OAuth (`google`, `microsoft`, `github`) |
 | `GET /auth/oauth/:provider/callback` | finishes it, redirects |

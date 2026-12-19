@@ -62,7 +62,7 @@ export function memberBreadth(p: MemberProfile): number {
 /** A column's section on the origin, its depth up its own y: an outline, or why it can't be drawn. */
 export function columnSection(p: MemberProfile): Pt[] | string {
   const { depth, width } = p.size;
-  if (p.shape.kind === "steel") return steelOutline(p.shape.shape, p.size) ?? "Set the steel section's sizes: its thicknesses less than half its depth and width.";
+  if (p.shape.kind === "steel") return steelOutline(p.shape.shape, p.size) ?? "Set steel thicknesses below half the depth and width.";
   if (p.shape.kind === "circle") {
     if (!(width > 0)) return "Set a Breadth over 0 for the column's diameter.";
     return Array.from({ length: CIRCLE_STEPS }, (_, i) => at((width / 2) * Math.cos((2 * Math.PI * i) / CIRCLE_STEPS), (width / 2) * Math.sin((2 * Math.PI * i) / CIRCLE_STEPS)));

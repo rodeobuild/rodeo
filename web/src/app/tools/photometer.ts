@@ -32,7 +32,7 @@ const keepCommon = (v: { num(key: string): number; flag(key: string): boolean })
   photoSettings.useThresholds = v.flag("useThresholds");
 };
 
-const NOTE = "Each reading adds up every lighting instrument, focused or aimed straight down, at the levels being looked at. Moving a light doesn't change a reading until you click Refresh in Object Info.";
+const NOTE = "Click Refresh in Object Info after moving a light.";
 
 export class PhotometerTool extends BaseTool {
   readonly id = "photometer";
@@ -144,7 +144,7 @@ export class PhotoGridTool extends BaseTool {
         { kind: "length", key: "offsetX", label: "Height Offset X", value: g.offsetX, signed: true },
         { kind: "length", key: "offsetY", label: "Height Offset Y", value: g.offsetY, signed: true },
       ],
-      `${NOTE} X runs along your first two clicks. The tilt or offset rises from the corner at -X, -Y, which stands at the Elevation.`,
+      `${NOTE} X runs along your first two clicks.`,
     );
     if (!v) return;
     keepCommon(v);

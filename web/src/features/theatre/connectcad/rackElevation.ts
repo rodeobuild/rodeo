@@ -119,7 +119,7 @@ export async function createRackElevation(): Promise<void> {
   const rows = rackRows(racks);
   const byId = new Map(racks.map((r) => [r.id, r]));
   const idsOf = (row: (typeof rows)[number]): string => row.map((p) => byId.get(p.id)!.rackId || "Rack").join(", ");
-  const note = rows.length > 1 ? `The racks selected stand in ${rows.length} rows, so each row gets its own views, its racks' IDs after the name.` : undefined;
+  const note = rows.length > 1 ? `Each row gets its own views.` : undefined;
   await faceViews("Create Rack Elevation", rows, idsOf, idsOf(rows[0]), "Rack Elevation", elevationSettings, note, (session, row, side) => {
     const scale = session.doc.layers().find((l) => l.id === rackView(session.doc, row[0].id)?.layerId)?.scale || 1;
     const drawn = row.flatMap((p) => {
@@ -139,7 +139,7 @@ export async function createEquipmentDetailView(): Promise<void> {
     return f ? [{ id, name: f.name }] : [];
   });
   if (!items.length) {
-    toast("Create Equipment Detail View: select one or more equipment items or rack frames first.", "info");
+    toast("Create Equipment Detail View: select equipment or rack frames first.", "info");
     return;
   }
   const note = items.length > 1 ? "Each piece of equipment gets its own views, its name after the name." : undefined;

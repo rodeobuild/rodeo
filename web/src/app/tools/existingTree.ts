@@ -137,7 +137,7 @@ export class ExistingTreeTool extends PlaceTool {
         { kind: "choice", key: "protection", label: "Tree Protection", value: t.protection, options: PROTECTIONS },
         { kind: "length", key: "tpz", label: "TPZ Radius", value: t.tpzRadius },
       ],
-      "Each tree is drawn in plan as plain objects; there is no species list, 3D tree or irregular zone.",
+      "Each tree is drawn in plan as plain objects.",
     );
     if (!v) return;
     const max = v.num("max");
@@ -173,7 +173,7 @@ export class ExistingTreeTool extends PlaceTool {
   }
 
   protected override refusal(): string {
-    return "The tree needs a canopy and a DBH, and a canopy's minimum no more than its maximum.";
+    return "The tree needs a canopy and a DBH. The canopy's minimum can't exceed its maximum.";
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {

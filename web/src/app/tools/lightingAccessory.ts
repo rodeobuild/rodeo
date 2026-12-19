@@ -48,7 +48,7 @@ export class LightingAccessoryTool extends BaseTool {
     const v = await toolPrefs(
       "Lighting Accessory Preferences",
       [{ kind: "choice", key: "name", label: "Accessory", value: this.name, options: ACCESSORIES.map((a) => ({ value: a.name, label: a.name })) }],
-      "Click a lighting device to add it: a lens accessory goes in front of the device, a body one a third of the way back, and a yoke or base one on its hanging point. Its weight goes onto the device's. The weights are generic figures, and any other accessory can be typed into Accessory in Object Info.",
+      "Click a lighting device to add the accessory.",
     );
     if (!v) return;
     this.name = v.choice("name");
@@ -56,7 +56,7 @@ export class LightingAccessoryTool extends BaseTool {
   }
 
   hint(): string {
-    return this.mode === "insert" ? `Click a lighting device to add ${this.name} · 3 applies it to the selection` : "Click a lighting device to take its last accessory off · 3 takes all of them off the selection";
+    return this.mode === "insert" ? `Click a lighting device to add ${this.name} · 3 applies it to the selection` : "Click a device to take off its last accessory · 3 takes all off";
   }
 
   private deviceAt(p: Pt): Fixture | null {

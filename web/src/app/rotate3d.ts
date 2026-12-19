@@ -73,8 +73,8 @@ function run(job: Job, centre: Vec3): void {
   const r = attempt(LABEL, (s) => s.rotateObjects3D([...job.ids], job.axis, job.deg, centre));
   if (!r) return;
   const { turned, left } = r.value;
-  const others = `${left === 1 ? "1 object that isn't" : `${left} objects that aren't`} a 3D object (2D objects, plug-in objects, walls, doors and windows) stayed as ${left === 1 ? "it was" : "they were"}`;
-  if (!turned.length) toast("Nothing turned: only extrudes, sweeps, solids, 3D polygons, meshes and symbols holding only 3D turn about this axis.", "info");
+  const others = `${left === 1 ? "1 object that isn't" : `${left} objects that aren't`} 3D stayed as ${left === 1 ? "it was" : "they were"}`;
+  if (!turned.length) toast("Nothing turned. Only 3D objects turn about this axis.", "info");
   else if (left) toast(`${LABEL}: ${others}.`, "info");
 }
 
@@ -125,12 +125,6 @@ export async function rotate3DDialog(scene: Scene, pick: () => void): Promise<vo
       field("Center of Rotation", centre),
       field("Rotation Axis", frame),
       field("Axis", axis),
-      h("p", {
-        cls: "muted",
-        text:
-          "Counter-clockwise seen from the axis's positive end; a negative angle turns the other way. Object Center is the middle of the box the selection fills in 3D; " +
-          "a mouse click is taken in plan, on the layer plane. About any axis but the layer's Z only 3D objects turn.",
-      }),
     ],
     check: () => {
       const v = Number(angle.value.trim().replace(",", ".").replace(/°$/, ""));

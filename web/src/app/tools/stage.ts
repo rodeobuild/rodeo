@@ -17,7 +17,6 @@ import type { NewShape, Pt } from "@rodeo.build/vwx";
 import { placed } from "../detailShapes.ts";
 import {
   MAX_LEGS,
-  MAX_STANCHIONS,
   RAIL_WIDTH,
   ropeAndStanchion,
   stageDeck,
@@ -128,7 +127,7 @@ function stageParts(plan: StagePlan, at: Pt, angle: number): Part[] {
   ];
 }
 
-const HIDDEN_NOTE = "Legs and inside stringers stand out of sight underneath: they're drawn in the drawing's first dashed line type, and left out in a drawing without one.";
+const HIDDEN_NOTE = "Legs and inside stringers use the first dashed line type, or are left out.";
 
 const legFields = (l: Legs): PrefField[] => [
   { kind: "length", key: "legDiameter", label: "Leg Diameter", value: l.diameter },
@@ -242,7 +241,7 @@ export class StagePlugTool extends PathTool {
     const v = await toolPrefs(
       "Stage Plug Preferences",
       [{ kind: "choice", key: "structure", label: "Structure", value: this.legs.structure, options: DECK_STRUCTURES.filter((s) => s.value !== "legsBraced") }, ...legFields(this.legs)],
-      `The plug fills the outline clicked, closed even when ended open. Legs stand as a deck's do: at its corners and evenly along its sides no further apart than the Reference Spacing, then on a grid inside. A deck-only structure marks them with loci. ${HIDDEN_NOTE}`,
+      `The plug fills the outline clicked. ${HIDDEN_NOTE}`,
     );
     if (!v) return;
     this.legs = legsFrom(v, pick(DECK_STRUCTURES, v.choice("structure"), "simple"), false);
@@ -379,7 +378,7 @@ export class StageRampTool extends PlaceTool {
         ...arrowFields(r.arrow, r.arrowSize),
         ...railFields(r),
       ],
-      `The middle of the top goes on the click (where the ramp meets the stage), the ramp coming down toward the drag (down the screen for a click). Its length on the floor comes from its rise (Top Height less Bottom Height) and what it's based on: a Ramp Length along the slope or a Floor Length in mm, a pitch Angle in degrees, a Ratio's run for each unit of rise (12 for 1:12), or a Percent grade. ${HIDDEN_NOTE} Railings are ${RAIL_WIDTH} mm wide from above, along the sides, with Add'l Railings evenly between when both show.`,
+      `The top's middle goes on the click, the ramp down toward the drag. ${HIDDEN_NOTE}`,
     );
     if (!v) return;
     const structure = pick(RAMP_STRUCTURES, v.choice("structure"), "simple");
@@ -457,7 +456,7 @@ export class RopeStanchionTool extends PathTool {
         { kind: "length", key: "spacing", label: "Ideal Spacing", value: r.idealSpacing },
         { kind: "choice", key: "ends", label: "End Stanchions", value: r.ends, options: ENDS },
       ],
-      `Stanchions stand at each corner of the path and evenly between, no further apart than the Ideal Spacing or the belt's, rope's or chain's length; up to ${MAX_STANCHIONS}. End Stanchions leaves the open path's first or last one off (a closed path has no ends). A belt shows edge on as a line, a rope as a band its diameter wide, a chain as links lying flat and on edge by turns.`,
+      `Stanchions stand at corners and between, no further apart than Ideal Spacing.`,
     );
     if (!v) return;
     this.r = {

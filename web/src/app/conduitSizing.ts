@@ -159,7 +159,7 @@ export async function conduitSizingDialog(): Promise<void> {
     const c = CONDUIT_TYPES.find((t) => t.id === kind.value) ?? CONDUIT_TYPES[0];
     if (added.length === 0) return void holder.replaceChildren(h("p", { cls: "muted", text: "Add the conductors that go in the conduit." }));
     const r = conduitFor(total, num(conduits), num(fill), c);
-    if (!r) return void holder.replaceChildren(h("p", { cls: "muted", text: "The number of conduits is a whole number of at least 1, and the percentage more than 0 and at most 100." }));
+    if (!r) return void holder.replaceChildren(h("p", { cls: "muted", text: "Conduits must be a whole number of at least 1. Fill must be above 0 and at most 100." }));
     const rows: [string, string][] = [
       ["Conductors", `${wires()}, ${numberText(total)} sq in in all`],
       ["Actual Conduit Size required", `${r.diameter.toFixed(3)} in / ${(r.diameter * 25.4).toFixed(1)} mm`],
@@ -186,7 +186,7 @@ export async function conduitSizingDialog(): Promise<void> {
     const n = num(count);
     const a = num(area);
     if (!(Number.isInteger(n) && n >= 1 && a > 0)) {
-      holder.replaceChildren(h("p", { cls: "muted", text: "The number of conductors is a whole number of at least 1, and the area more than 0." }));
+      holder.replaceChildren(h("p", { cls: "muted", text: "Conductors must be a whole number of at least 1. Area must be above 0." }));
       return;
     }
     const w = WIRE_TYPES.find((t) => t.id === wire.value);

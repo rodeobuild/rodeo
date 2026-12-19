@@ -127,8 +127,8 @@ export async function preferencesDialog(): Promise<void> {
   // the browser's sentence is kept whole, as its translations have it
   const megabytes = limit === null ? 0 : Math.round(limit / (1024 * 1024));
   const copyNote = shell()
-    ? "The copy stays in a folder on this computer and is offered back after a crash or a closed window. Drawings of any size are copied."
-    : `The copy stays in this browser and is offered back after a crash or a closed tab. Drawings over ${megabytes} MB are not copied.`;
+    ? "Kept in a folder on this computer. Offered back after a crash."
+    : `Kept in this browser. Not for drawings over ${megabytes} MB.`;
   // Interactive
   const [fullCursor, fullCursorRow] = check(p.fullCursor, "Full-screen cursor");
   const [selectBox, selectBoxRow] = check(p.selectBox, "Show the selection box");
@@ -178,37 +178,29 @@ export async function preferencesDialog(): Promise<void> {
       field("Interface", themePick),
       field("Language", languagePick),
       blackRow,
-      note("The drawing on black, its colours keeping their hue (View > Appearance > Dark Canvas)."),
     ),
     edit: h(
       "div",
       { cls: "prefs-pane" },
       offsetRow,
-      note("Edit > Duplicate places the copies a grid step to the right and down; without this, on top of the originals."),
       wheelRow,
-      note("Without this the wheel scrolls the drawing (Shift scrolls sideways), and zooms with ⌘ or Ctrl held. A trackpad pinch always zooms."),
     ),
     display: h(
       "div",
       { cls: "prefs-pane" },
       zoomLinesRow,
-      note("Line weights grow and shrink with the zoom, as they print at the layer's scale (View > Zoom Line Thickness)."),
       othersRow,
-      note("While a group is edited, the rest of the drawing shows grayed; without this only the group's objects show and snap."),
     ),
     session: h(
       "div",
       { cls: "prefs-pane" },
       toolHelpRow,
-      note("The active tool's steps and keys, after its modes. Without them the Mode bar is shorter; hovering a tool still names it."),
     ),
     "3d": h(
       "div",
       { cls: "prefs-pane" },
       field("3D conversion resolution", resolution),
-      note("How finely circles and ellipses in extrude and sweep profiles become faces, from Low to Very High; objects Vectorworks saved with their faces keep them."),
       remember3dRow,
-      note("The 3D view opens as you last left it, in a later visit too; without this it opens Shaded, in perspective. A layer's saved 3D view comes first."),
     ),
     autosave: h(
       "div",
@@ -221,33 +213,25 @@ export async function preferencesDialog(): Promise<void> {
       "div",
       { cls: "prefs-pane" },
       fullCursorRow,
-      note("Crosshairs across the whole drawing at the pointer, for lining things up by eye."),
       selectBoxRow,
       selectSizeRow,
-      note("A click picks what lies within the box; it must be smaller than the snap box."),
+      note("Must be smaller than the snap box."),
       snapBoxRow,
       snapSizeRow,
-      note("Snapping reaches the points within the box (the Snapping palette's snap radius)."),
       preselectRow,
       delayRow,
-      note("The Selection tool outlines what a click would select once the pointer rests on it."),
       animateRow,
       secondsRow,
       field("Motion", motion),
-      note("Fit, Zoom to Selection, saved views and Previous and Next View move there rather than jump."),
     ),
     appearance: h(
       "div",
       { cls: "prefs-pane" },
       selectionColourRow,
-      note("The selection's outline and handles, and what a tool shows as it draws."),
       preselectColourRow,
-      note("What a click would select, outlined fainter (Interactive, Pre-selection highlighting)."),
       snapColourRow,
-      note("Snap markers and their names, smart points and their guides, and the snap box."),
       cursorColourRow,
       cursorAutoRow,
-      note("The full-screen cursor and the selection box; following the background, they are dark on white and light on black."),
       h("div", { cls: "prefs-actions" }, restore),
     ),
   };

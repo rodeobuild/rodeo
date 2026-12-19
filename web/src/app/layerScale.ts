@@ -83,7 +83,6 @@ export async function activeLayerScaleDialog(): Promise<void> {
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Scale" }), list),
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "1:" }), ratio),
       h("label", { cls: "menu-dialog-check" }, all, "All Layers"),
-      h("p", { cls: "muted", text: "All Layers gives every design layer this scale; otherwise only the active one takes it." }),
     ],
     check: () => {
       const n = Number(ratio.value.trim());

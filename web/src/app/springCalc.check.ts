@@ -47,7 +47,7 @@ const solve = (k: Partial<SpringKnown>): Spring => {
   const err = (k: Partial<SpringKnown>) => solveSpring({ method: "outsideSolid", ends: "squaredground", diameter: 25, wire: 2, coils: 30, g: 80000, ...k });
   ok(err({ wire: 0 }) === "Enter the wire diameter.", "no wire");
   ok(err({ diameter: 4 }) === "The wire is too thick for the spring's diameter.", "too thick");
-  ok(/no active coils/.test(String(err({ coils: 3 }))), "solid height too low");
+  ok(/more than the end coils/.test(String(err({ coils: 3 }))), "solid height too low");
   ok(err({ method: "meanActive", coils: 0 }) === "Enter the number of active coils.", "no coils");
   ok(/at most 400/.test(String(err({ method: "meanActive", coils: 500 }))), "too many coils");
   ok(err({ g: 0 }) === "Enter the material's modulus.", "no modulus");

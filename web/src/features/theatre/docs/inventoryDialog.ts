@@ -231,7 +231,7 @@ export async function inventoryAndEquipmentList(): Promise<void> {
         { cls: "ccad-scroll" },
         shown.length
           ? h("table", { cls: "ccad-table inventory-table" }, h("thead", {}, h("tr", {}, ...heads.map((t) => h("th", { text: t })))), h("tbody", {}, ...body))
-          : h("p", { cls: "muted", text: inUse.length ? "Nothing in this category." : "No equipment in the drawing yet: lighting devices, plug-in objects and symbols placed on design layers are listed here." }),
+          : h("p", { cls: "muted", text: inUse.length ? "Nothing in this category." : "No equipment in the drawing yet." }),
       ),
       h(
         "div",
@@ -239,7 +239,6 @@ export async function inventoryAndEquipmentList(): Promise<void> {
         button("Create Equipment List Worksheet…", () => void equipmentWorksheet(shown, library, d), !shown.length),
         button("Create Equipment List Report…", () => void equipmentReport(shown), !shown.length),
       ),
-      h("p", { cls: "muted", text: "Remaining is what an inventory holds less what's in use, red where there isn't enough. A source is any of this machine's inventories; the totals via all count those ticked to Use." }),
     ];
   };
 
@@ -285,7 +284,7 @@ export async function inventoryAndEquipmentList(): Promise<void> {
         { cls: "ccad-scroll" },
         library.length
           ? h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, ...["", "Use", "Inventory", "Vendor", "Items"].map((t) => h("th", { text: t })))), h("tbody", {}, ...list))
-          : h("p", { cls: "muted", text: "No inventories on this machine yet. Place one of each item a vendor or venue has in a drawing, then New Inventory from File; or Import… one saved as .xml." }),
+          : h("p", { cls: "muted", text: "No inventories yet. Use New Inventory from File or Import… a .xml." }),
       ),
       h(
         "div",
@@ -309,7 +308,7 @@ export async function inventoryAndEquipmentList(): Promise<void> {
         button(
           "Update Inventory File",
           async () => {
-            if (!(await confirmDialog("Update Inventory File", `Make inventory ${inv.name} again from this drawing's equipment? Its stock is replaced.`, "Update"))) return;
+            if (!(await confirmDialog("Update Inventory File", `Make inventory ${inv.name} again from this drawing? Its stock is replaced.`, "Update"))) return;
             library = library.map((x, k) => (k === highlighted ? inventoryFrom(x.name, x, inUse, d, library) : x));
             render();
           },
@@ -396,7 +395,7 @@ export async function inventoryAndEquipmentList(): Promise<void> {
   const kept = saveLibrary(library);
   const changed = JSON.stringify(d) !== JSON.stringify(before ? drawingInventoryOf(before) : NO_DRAWING_INVENTORY);
   if (changed) attempt("Inventory and Equipment List", (session) => session.batch(() => writeShowIn(session, DRAWING_KEY, d)));
-  if (!kept) toast("The inventories couldn't be kept on this machine: the browser's storage is full or turned off.");
+  if (!kept) toast("The inventories couldn't be saved. Browser storage is full or off.");
 }
 
 /** Create Equipment List Worksheet…: its name and options, then the list shown, by category. */
@@ -414,7 +413,7 @@ async function equipmentWorksheet(shown: readonly EquipmentRow[], library: reado
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Worksheet Name" }), name),
       h("label", { cls: "menu-dialog-check" }, vendor, "Show vendor information"),
       h("label", { cls: "menu-dialog-check" }, sources, "Include assigned sources column"),
-      h("p", { cls: "muted", text: vendor.disabled ? "Vendor information shows when everything listed comes from one inventory in use that names its vendor." : `Vendor: ${single?.vendor}` }),
+      h("p", { cls: "muted", text: vendor.disabled ? "Shows when everything comes from one inventory in use with a vendor." : `Vendor: ${single?.vendor}` }),
     ],
     check: () => (name.value.trim() ? { value: { name: name.value.trim(), vendor: vendor.checked, sources: sources.checked } } : { error: "Enter the worksheet's name.", focus: name }),
   });

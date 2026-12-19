@@ -35,7 +35,7 @@ export class SelectSimilarTool extends BaseTool {
 
   hint(): string {
     const where = this.mode === "any" ? "every object like it" : "the selected objects like it";
-    return `Click an object to select ${where} · Shift adds to the selection · 1 any object, 2 current selection · preferences set what must match`;
+    return `Click an object to select ${where} · 1 any object, 2 current selection`;
   }
 
   async preferences(): Promise<void> {
@@ -53,7 +53,7 @@ export class SelectSimilarTool extends BaseTool {
     if (!obj) return;
     const before = new Set(store.selection);
     if (this.mode === "selection" && before.size === 0) {
-      toast("Select the objects to choose from first; Current Selection picks among them.", "info");
+      toast("Select the objects to choose from first.", "info");
       return;
     }
     const key = similarKey(doc, obj);

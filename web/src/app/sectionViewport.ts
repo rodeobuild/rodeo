@@ -44,7 +44,7 @@ interface Source {
   readonly number: string | null;
 }
 
-const pick = "Select a Section-Elevation Line, or a line or polyline to cut the model along.";
+const pick = "Select a Section-Elevation Line, or a line or polyline to cut along.";
 
 function lineSource(): Source | string {
   const doc = store.session?.doc;
@@ -345,9 +345,8 @@ export async function createSectionViewportDialog(): Promise<void> {
       { kind: "check", key: "label", label: "Drawing label under the viewport", value: true },
     ],
     [
-      "The visible design layers' 3D objects, their classes shown, cut by an upright plane along the line from its first point to its last and looked at square to it, to the left or right of the way it was drawn: the cut filled in each object's colour, the edges beyond drawn where nothing nearer hides them.",
       ...(src.look ? ["The look starts as the line's arrows point."] : []),
-      "It's drawn into the viewport's annotations as the model is now; View › Update Selected Viewports draws it again.",
+      "Use View › Update Selected Viewports to redraw it.",
     ].join(" "),
   );
   if (!v || store.session !== session) return;
@@ -443,7 +442,7 @@ export async function createHorizontalSectionDialog(): Promise<void> {
       { kind: "length", key: "far", label: "Limited to (0 is unlimited)", value: 0 },
       { kind: "check", key: "label", label: "Use drawing label", value: true },
     ],
-    "The visible design layers' 3D objects, their classes shown, cut level at the height given above the active layer and looked down on: the cut filled in each object's colour, what's below drawn where nothing nearer hides it. It's drawn into the viewport's annotations as the model is now; View › Update Selected Viewports draws it again.",
+    "Use View › Update Selected Viewports to redraw it.",
   );
   if (!v || store.session !== session) return;
   const chosen = v.choice("sheet");

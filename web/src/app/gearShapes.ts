@@ -126,9 +126,9 @@ export function wheelProblem(g: Wheel, root: number): string | null {
   const hub = g.hub?.diameter ?? bore;
   const rim = g.recess?.diameter ?? root;
   if (!(bore < root)) return "the bore must be smaller than the root circle";
-  if (g.hub && !(g.hub.diameter > bore && g.hub.diameter < rim)) return "the hub must be wider than the bore and inside the recess and the root circle";
+  if (g.hub && !(g.hub.diameter > bore && g.hub.diameter < rim)) return "the hub must be wider than the bore and inside the recess and root circle";
   if (g.recess && !(g.recess.diameter > hub && g.recess.diameter < root && g.recess.web > 0 && g.recess.web < g.faceWidth)) {
-    return "the recess must lie between the hub and the root circle, its web thinner than the face";
+    return "the recess must lie between the hub and root circle, its web thinner than the face";
   }
   if (g.holes) {
     const { count, centreDistance, diameter } = g.holes;

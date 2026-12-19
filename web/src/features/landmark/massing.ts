@@ -58,7 +58,6 @@ function asBuilding(s: EditSession, p: Params): Building {
 
 export const massingModel: LandmarkKind = {
   name: MASSING,
-  note: "A Landmark massing model: reshaped, or its height, floors or roof changed, it is drawn again with Rodeo's massing model; until then it shows as Vectorworks drew it",
   groups: [
     { title: "Building", fields: ["Name", "Height", "NumFloors", "Floor Usage Data", "Gross Area", "WallMatl"] },
     { title: "Roof", fields: ["Custom Roof", "DrawPitchedRoof", "EaveStyle", "RoofPitch", "Overhang", "RoofThk", "RoofMatl"] },

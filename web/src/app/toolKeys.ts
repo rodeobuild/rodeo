@@ -156,7 +156,7 @@ export async function toolKeysDialog(tools: readonly { readonly id: ToolId; read
     okLabel: "OK",
     cls: "tk-dialog",
     body: [
-      h("p", { cls: "muted", text: "A letter picks a tool; ⇧ in front (or Shift+) means with Shift. Leave a field empty for no key. Over the drawing, Z opens the Snap Loupe and G sets a datum; F opens Quick Search and J held while clicking picks among coincident objects." }),
+      h("p", { cls: "muted", text: "⇧ in front (or Shift+) means with Shift. Leave a field empty for no key." }),
       h(
         "div",
         { cls: "tk-list" },

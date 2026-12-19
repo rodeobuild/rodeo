@@ -336,7 +336,7 @@ class Live implements CollabSession {
         this.receive(msg);
       } catch (err) {
         this.leave();
-        const error = new Error("A shared edit could not be applied. Keep a copy of your work and reopen the cloud drawing.");
+        const error = new Error("A shared edit couldn't be applied. Keep a copy, then reopen the cloud drawing.");
         this.rejected(error.message);
         failed?.(error);
         console.warn("openvwx: collaboration stopped after an application failure", err);

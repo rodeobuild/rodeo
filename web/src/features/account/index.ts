@@ -6,7 +6,8 @@
 import { onReady, registerBarEnd, registerMenu, registerTopBar, registerUrlHandler, registerWelcome } from "../../app/ext.ts";
 import type { Row } from "../../app/menu.ts";
 import { toast } from "../../app/toast.ts";
-import { currentUser, refreshUser } from "../../platform/api.ts";
+import { currentUser, forgetServerConfig, refreshUser } from "../../platform/api.ts";
+import { appServer } from "../../platform/shellNet.ts";
 import { config, loadConfig } from "./config.ts";
 import { balanceBeforeTopUp, creditTerms, formatCredit } from "./credit.ts";
 import { openFundingDialog } from "./funding.ts";
@@ -98,6 +99,26 @@ registerUrlHandler("credit", (value) => {
     toast(landed ? `Thanks: you have ${formatCredit(now, t.currency)} of AI credit` : "Thanks: your AI credit will show in a moment", "info");
   });
 });
+
+// The app: back in front (a top-up was paid for in the browser, a sign-in ended elsewhere) or back
+// online (it started with no connection), it asks the server again. Only an app that holds a
+// sign-in asks anything (platform/shellNet.ts), so a signed-out app stays silent.
+if (appServer()) {
+  let asked = 0;
+  const again = (): void => {
+    if (document.visibilityState !== "visible" || Date.now() - asked < 10_000) return;
+    asked = Date.now();
+    void booted.then(async () => {
+      if (!config()) {
+        forgetServerConfig();
+        if ((await loadConfig()) === null) return;
+      }
+      await refreshUser();
+    });
+  };
+  document.addEventListener("visibilitychange", again);
+  window.addEventListener("online", again);
+}
 
 registerTopBar(() => accountSlot("topbar"), "right");
 // a look of View › Work Like without the top bar has it at the end of its menu or title bar

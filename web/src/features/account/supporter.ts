@@ -52,7 +52,7 @@ export function openSupporterDialog(): void {
     h("p", { cls: "acct-headline", text: "Keep Rodeo free for students." }),
     h("p", {
       cls: "acct-lead",
-      text: "Rodeo Plus helps pay for the hosting that keeps Rodeo free for students, and gives you more room in the cloud.",
+      text: "It pays for the hosting, and gives you more room in the cloud.",
     }),
     h("ul", { cls: "acct-perks" }, ...perksOf(cfg).map((text) => h("li", { text }))),
   ];
@@ -68,7 +68,7 @@ export function openSupporterDialog(): void {
       h("p", {
         cls: "acct-note",
         text: cfg.billing
-          ? "Payment is handled by Stripe. Manage the plan from the account menu afterwards."
+          ? "Paid through Stripe. Manage the plan from the account menu."
           : "Rodeo Plus payments are not set up on this server.",
       }),
     );

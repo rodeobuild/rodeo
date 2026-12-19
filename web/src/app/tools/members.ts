@@ -105,7 +105,7 @@ export class StructuralMemberTool extends PathTool {
   }
 
   hint(): string {
-    if (this.insertion === "column") return this.press ? `Release to place · drag turns it · Shift ${ANGLE_STEP_DEG}°` : "Click where the column stands, or press and drag to turn it · 1–3 insertion";
+    if (this.insertion === "column") return this.press ? `Release to place · drag turns it · Shift ${ANGLE_STEP_DEG}°` : "Click where the column stands, or drag to turn it · 1–3 insertion";
     if (this.insertion === "linear" && super.snapFrom()) return `Click the member's end · Shift ${ANGLE_STEP_DEG}°`;
     return super.hint();
   }

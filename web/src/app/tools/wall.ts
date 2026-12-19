@@ -94,7 +94,7 @@ export class WallTool extends BaseTool {
     const what = wallLabel(k, store.session?.doc.info.units);
     return this.points.length === 0
       ? `Click the wall's start, or a wall's end or side to join it · ${what}`
-      : `Click the next corner, or a wall to join · the start closes · double-click, Enter or Esc ends · Shift ${ANGLE_STEP_DEG}°`;
+      : `Click the next corner or a wall to join · Enter ends · Shift ${ANGLE_STEP_DEG}°`;
   }
 
   move(p: PointerInfo): void {

@@ -139,7 +139,7 @@ export function fence(path: readonly Pt[], closed: boolean, f: Fence): FencePlan
   const problem = fenceProblem(f);
   if (problem) return problem;
   const line = offsetPolyline(path, closed, -f.offset);
-  if (!line || line.length < 2) return "The offset from the path folds the fence back on itself: draw a longer path or set a smaller offset.";
+  if (!line || line.length < 2) return "The offset folds the fence back on itself: set a smaller offset.";
   const n = line.length;
   const segs: Segment[] = [];
   for (let i = 0; i < (closed ? n : n - 1); i++) {
@@ -181,7 +181,7 @@ export function fence(path: readonly Pt[], closed: boolean, f: Fence): FencePlan
     const row: Post[] = [{ s: 0, u: first ? sg.u : corner(i), stands: first ? f.startPost : true }];
     const bays = panel || f.spacing === "fixed" ? Math.ceil(sg.len / step - EPS) : Math.max(1, Math.round(sg.len / step));
     count += bays;
-    if (count > MAX_FENCE_POSTS) return `A fence draws at most ${MAX_FENCE_POSTS} posts: set a wider spacing or draw a shorter fence.`;
+    if (count > MAX_FENCE_POSTS) return `A fence draws at most ${MAX_FENCE_POSTS} posts: set a wider spacing.`;
     for (let k = 1; k < bays; k++) row.push({ s: panel || f.spacing === "fixed" ? step * k : (sg.len * k) / bays, u: sg.u, stands: true });
     row.push({ s: sg.len, u: last ? sg.u : corner(i + 1), stands: last ? f.endPost : true });
     posts.push(row);

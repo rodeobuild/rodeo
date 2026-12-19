@@ -83,10 +83,10 @@ check("savedFormulaHint: read-only with a note, kept, or saved as a formula", ()
 });
 
 check("databaseHint: with and without a note", () => {
-  assert.equal(databaseHint(null), "Database row: double-click, or use Database Row…, to change what it lists and its columns.");
+  assert.equal(databaseHint(null), "Database row: double-click, or use Database Row…, to change it.");
   assert.equal(
     databaseHint("criteria Rodeo can't follow"),
-    "Database row: double-click, or use Database Row…, to change what it lists and its columns. Rodeo can't follow its criteria (criteria Rodeo can't follow), so it shows the lines the file holds.",
+    "Database row: double-click, or use Database Row…, to change it. Rodeo can't follow its criteria (criteria Rodeo can't follow), so it shows the file's lines.",
   );
 });
 

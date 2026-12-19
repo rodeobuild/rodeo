@@ -20,8 +20,9 @@ import { errorMessage, toast } from "../../app/toast.ts";
 import { currentUser, onUser, refreshUser, serverConfig } from "../../platform/api.ts";
 import type { ServerConfig } from "../../platform/protocol.ts";
 import { inShell } from "../../platform/shell.ts";
-import { formatCredit, openCreditDialog, pricing, topUpButtons } from "../account/credit.ts";
-import { config } from "../account/config.ts";
+import { appServer } from "../../platform/shellNet.ts";
+import { formatCredit, openCreditDialog, pricing, sellsHere, topUpButtons } from "../account/credit.ts";
+import { config, onConfig } from "../account/config.ts";
 import { requireSignIn } from "../account/signin.ts";
 import { plusOfferButton } from "../account/supporter.ts";
 import { welcomeLine } from "../account/welcome.ts";
@@ -171,12 +172,19 @@ export function agentsState(): ChatState {
 export function agentsPanel(): HTMLElement {
   const panel = h("div", { cls: "pal-fill ag-host" });
   host = panel;
-  void serverConfig().then((cfg) => {
+  const takeConfig = (cfg: ServerConfig | null): void => {
     shared.loaded = true;
     shared.hasServer = cfg !== null;
     shared.serverAi = cfg?.ai ?? null;
     for (const c of chats.values()) c.refresh();
-  });
+  };
+  void serverConfig().then(takeConfig);
+  // the app has no config until someone signs in (platform/api.ts): it comes then
+  if (appServer()) {
+    onConfig(() => {
+      if (config()) takeConfig(config());
+    });
+  }
   // signing in or out, and a top-up, change what the panel offers
   onUser((u) => {
     shared.balance = u?.aiCredit ?? null;
@@ -261,8 +269,8 @@ function tabMark(d: DrawingRef): TabMark | null {
       const w = chat.waitingFor();
       title =
         w && w.drawing !== d
-          ? `The agent is waiting for ${fileBase(w.drawing.name())} to be in front, to go on with: ${w.label}`
-          : `The agent is waiting for this drawing to be in front, to go on with: ${w?.label ?? ""}`;
+          ? `Waiting for ${fileBase(w.drawing.name())} to be in front: ${w.label}`
+          : `Waiting for this drawing to be in front: ${w?.label ?? ""}`;
     }
     return { html: ICONS[state], title, cls: `ag-tab ${state}` };
   }
@@ -272,7 +280,7 @@ function tabMark(d: DrawingRef): TabMark | null {
     const label = c.waitsFor(d);
     const from = c.drawing();
     if (label === null || !from || from === d) continue;
-    return { html: ICONS.waiting, title: `The agent in ${fileBase(from.name())} is waiting for this drawing to be in front, to go on with: ${label}`, cls: "ag-tab waiting" };
+    return { html: ICONS.waiting, title: `The agent in ${fileBase(from.name())} needs this drawing in front: ${label}`, cls: "ag-tab waiting" };
   }
   return null;
 }
@@ -389,8 +397,12 @@ function chatView(start: DrawingRef | null): Chat {
     if (!shared.loaded) return null;
     const box = (text: string, ...actions: HTMLElement[]): HTMLElement => h("div", { cls: "ag-setup" }, h("p", { text }), ...actions);
     if (!shared.serverAi) {
+      // the app asks the server nothing until someone signs in, so it can't yet say what the agents are
+      if (appServer() && !shared.hasServer) {
+        return box("Sign in to use the agents.", button("Sign In…", "primary", () => void requireSignIn("Sign in to use the agents", "agents")));
+      }
       if (inShell()) return box("They run on rodeo.build: open it in a browser to use them.");
-      return box(shared.hasServer ? "The agents aren't set up on this server yet." : "The agents run through the Rodeo server, and this copy of the editor has none.");
+      return box(shared.hasServer ? "The agents aren't set up on this server yet." : "This copy of Rodeo has no server for the agents.");
     }
     if (!currentUser()) {
       // what a new account gets, when the server gives any (welcome.ts); nothing is said when it gives none
@@ -399,6 +411,8 @@ function chatView(start: DrawingRef | null): Chat {
     }
     const t = shared.serverAi.credit;
     if (t && (shared.balance ?? 0) < t.hold) {
+      // the phone and tablet app sells nothing and may not point at where credit is sold (credit.ts, sellsHere)
+      if (!sellsHere()) return box((shared.balance ?? 0) > 0 ? `You have ${formatCredit(shared.balance ?? 0, t.currency)} of AI credit, and a message needs ${formatCredit(t.hold, t.currency)} to start.` : "You're out of AI credit.");
       const lead = (shared.balance ?? 0) > 0 ? `You have ${formatCredit(shared.balance ?? 0, t.currency)} of AI credit: add some to start.` : "Add AI credit to start.";
       // Rodeo Plus, where it gives credit, sits beside the top-up buttons
       const top = topUpButtons(t, (message) => toast(message));
@@ -416,13 +430,6 @@ function chatView(start: DrawingRef | null): Chat {
         "div",
         { cls: "ag-empty" },
         h("div", { cls: "ag-empty-title", text: "Agents" }),
-        h("p", {
-          text: `Ask for anything in ${bound ? fileBase(bound.name()) : "this drawing"}: questions, edits, renders, exports or plug-ins. The agent reads, looks at and changes the drawing while you watch, and can hand parts of the work to a team of subagents.`,
-        }),
-        h("p", {
-          cls: "ag-empty-note",
-          text: "Each open drawing has an agent of its own. Bring another tab to the front and this one keeps working; its tab shows how it is getting on.",
-        }),
         setup,
         h(
           "div",
@@ -773,8 +780,8 @@ function chatView(start: DrawingRef | null): Chat {
           stateChanged();
           // behind another tab: the user is told which tab to bring to the front to let it on
           if (bound && !e.drawing.isShown()) {
-            if (e.drawing === bound) toast(`The agent in ${fileBase(bound.name())} is waiting for its tab to be in front, to go on with: ${label}.`, "info");
-            else toast(`The agent in ${fileBase(bound.name())} is waiting for ${fileBase(e.drawing.name())} to be in front, to go on with: ${label}.`, "info");
+            if (e.drawing === bound) toast(`The agent in ${fileBase(bound.name())} needs its tab in front: ${label}.`, "info");
+            else toast(`The agent in ${fileBase(bound.name())} needs ${fileBase(e.drawing.name())} in front: ${label}.`, "info");
           }
           break;
         }
@@ -1062,7 +1069,7 @@ function chatView(start: DrawingRef | null): Chat {
     whereKey = key;
     const here = h(
       "span",
-      { cls: "ag-where-here", attrs: { title: bound ? (open > 1 ? `This chat's agent works in ${bound.name()}, whichever tab is in front, and can read and change your other open drawings when you ask` : `This chat's agent works in ${bound.name()}, whichever tab is in front`) : "Open or start a drawing for the agent to work in" } },
+      { cls: "ag-where-here", attrs: { title: bound ? `This chat's agent works in ${bound.name()}` : "Open or start a drawing for the agent to work in" } },
       h("span", { cls: "ag-where-icon", html: ICONS.file }),
       h("span", { cls: "ag-where-name", text: name || "No drawing open", attrs: { translate: "no" } }),
     );

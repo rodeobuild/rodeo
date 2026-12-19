@@ -101,7 +101,7 @@ const sheet = (page: string, across: number, down: number, left: number, top: nu
 /** Rodeo's label formats: common Avery sheets, their sizes as Avery publishes them. */
 export const LABEL_FORMATS: readonly LabelFormat[] = [
   { name: "Avery 5160", description: "Cable labels, 30 to a Letter sheet (2⅝ × 1 in), a pair for each cable", type: "Cable", ...sheet("Letter", 3, 10, 0.1875 * IN, 0.5 * IN, 2.625 * IN, IN, 2.75 * IN, IN, 2), items: cableItems(2.625 * IN, IN, false) },
-  { name: "Avery L7160", description: "Cable labels, 21 to an A4 sheet (63.5 × 38.1 mm), a pair for each cable, with colour-coded numbers", type: "Cable", ...sheet("A4", 3, 7, 7.25, 15.15, 63.5, 38.1, 66.04, 38.1, 2), items: cableItems(63.5, 38.1, true) },
+  { name: "Avery L7160", description: "Cable labels, 21 to an A4 sheet", type: "Cable", ...sheet("A4", 3, 7, 7.25, 15.15, 63.5, 38.1, 66.04, 38.1, 2), items: cableItems(63.5, 38.1, true) },
   { name: "Avery 5163", description: "Equipment labels, 10 to a Letter sheet (4 × 2 in)", type: "Equipment", ...sheet("Letter", 2, 5, 0.15625 * IN, 0.5 * IN, 4 * IN, 2 * IN, 4.1875 * IN, 2 * IN, 1), items: namedItems(4 * IN, 2 * IN) },
   { name: "Avery L7163", description: "Equipment labels, 14 to an A4 sheet (99.1 × 38.1 mm)", type: "Equipment", ...sheet("A4", 2, 7, 4.65, 15.15, 99.1, 38.1, 101.6, 38.1, 1), items: namedItems(99.1, 38.1) },
   { name: "Avery L7651", description: "Device labels, 65 to an A4 sheet (38.1 × 21.2 mm)", type: "Device", ...sheet("A4", 5, 13, 4.75, 10.7, 38.1, 21.2, 40.64, 21.2, 1), items: namedItems(38.1, 21.2) },

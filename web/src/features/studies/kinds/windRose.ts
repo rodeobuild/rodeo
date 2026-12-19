@@ -194,7 +194,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
     `The top three directions together: ${Math.round(top3)}% of the time. Calm: ${calm}%.`,
     "Petals point to where the wind comes FROM.",
   ];
-  if (ex) notes.push("Example figures for this kind of climate, not measurements: type your own from local records.");
+  if (ex) notes.push("Example figures, not measurements: type your own.");
   const what = ex ? ex.label : "typed figures";
   return finish(items, ctx, { title: "Wind Rose", subtitle: place ? `${place} · ${what}` : what, notes });
 }

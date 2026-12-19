@@ -61,7 +61,7 @@ export class HardscapeTool extends OutlineTool {
         { kind: "length", key: "spacing", label: "Joint spacing", value: this.spacing },
         { kind: "number", key: "angle", label: "Joint angle", value: this.angle, min: -180, max: 180, unit: "°" },
       ],
-      "The border runs inside the outline (0 for none). Joints are laid square from the drawing's origin, so neighbouring areas line up.",
+      "The border runs inside the outline. Joints line up with neighbouring areas.",
     );
     if (!v) return;
     this.border = v.num("border");
@@ -73,7 +73,7 @@ export class HardscapeTool extends OutlineTool {
   protected made(corners: Pt[]): void {
     const h = hardscape(corners, this.border, this.joints ? this.spacing : 0, degToRad(this.angle));
     if (!h) {
-      toast("Draw a hardscape with room inside its border, or set wider joints in Preferences.", "info");
+      toast("Draw more room inside the border, or set wider joints in Preferences.", "info");
       return;
     }
     addPieces("Hardscape", [
@@ -160,7 +160,7 @@ export class ParkingTool extends TwoPointTool {
         { kind: "length", key: "width", label: "Stall width", value: this.width },
         { kind: "length", key: "depth", label: "Stall depth", value: this.depth },
       ],
-      "The width is square to the stall and the depth square to the curb; the stalls run to the left of the line drawn.",
+      "The stalls run to the left of the line drawn.",
     );
     if (!v) return;
     this.width = v.num("width");
@@ -309,7 +309,7 @@ export class PilasterTool extends PlaceTool {
         { kind: "text", key: "columnId", label: "Column ID", value: this.columnId },
         { kind: "check", key: "showId", label: "Display Column ID", value: this.showId },
       ],
-      "The click is the middle of the shaft on the wall's face; the shaft stands out from it to the drag's right. The structural part and centre marks sit at the offsets from that point, Y out from the wall. A steel part is drawn as a wide flange. The base and capital are outlined round the shaft; the column ID goes in front of it.",
+      "Click the shaft's middle on the wall's face. It stands out from the wall.",
     );
     if (!v) return;
     this.baseSize = { width: v.num("baseWidth"), depth: v.num("baseDepth") };
@@ -358,7 +358,7 @@ export class PilasterTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "Set the pilaster's shaft and structural sizes more than 0 in its Preferences, and make a design layer active.";
+    return "Set the pilaster's shaft and structural sizes above 0, and make a design layer active.";
   }
 }
 
@@ -376,7 +376,7 @@ export class StairTool extends TwoPointTool {
         { kind: "length", key: "width", label: "Width", value: this.width },
         { kind: "length", key: "going", label: "Tread depth (going)", value: this.going },
       ],
-      "The run is divided into the whole number of treads nearest this depth.",
+      "The run is split into whole treads nearest this depth.",
     );
     if (!v) return;
     this.width = v.num("width");

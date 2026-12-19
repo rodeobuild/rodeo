@@ -362,7 +362,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
     if (s.p === null) return `${when}: no sun on this side`;
     if (!s.beam) return `${when}: the overhang blocks the sun`;
     const shade = sec.overhang > 0 ? `overhang shades ${Math.round(s.beam.shaded * 100)}% of the window` : "no overhang";
-    return `${when}: sun ${deg(s.sky.altitude, 1)} up at bearing ${deg(Math.round(s.sky.azimuth) % 360)}, profile angle ${deg(s.p, 1)}, reaches ${s.beam.penetration.toFixed(2)} m into the room, ${shade}`;
+    return `${when}: sun ${deg(s.sky.altitude, 1)} up at bearing ${deg(Math.round(s.sky.azimuth) % 360)}, profile angle ${deg(s.p, 1)}, reaches ${s.beam.penetration.toFixed(2)} m, ${shade}`;
   };
   const subtitle = `${placeLabel(place)} · window facing ${Math.round(facing)}° (${compassWord(facing)}) at ${clock(hour)} ${zoneLabel(place.zone)}`;
   return finish(items, ctx, { title: "Sun Section", subtitle, notes: shown.map(reached) });

@@ -56,6 +56,7 @@ import type {
 } from "./protocol.ts";
 
 import { inShell } from "./shell.ts";
+import { accessToken, appServer, appSignOut, serverUrl } from "./shellNet.ts";
 
 const BASE = "/api";
 
@@ -113,7 +114,7 @@ export async function request(method: string, path: string, body?: Body, headers
 function plainStatus(status: number, statusText: string): string {
   if (status === 413) return "It is too large for the server to take";
   if (status === 502 || status === 503 || status === 504 || (status >= 520 && status <= 527)) {
-    return `The Rodeo server didn't answer (${status}). It may be restarting after an update: try again in a minute`;
+    return `The Rodeo server didn't answer (${status}). Try again in a minute`;
   }
   return `${status} ${statusText}`.trim();
 }
@@ -123,13 +124,16 @@ function plainStatus(status: number, statusText: string): string {
  * so a part on a slow line showed no progress for its whole length. `onSent` hears how many of
  * the body's bytes have gone. Fails as request() does.
  */
-function sendWatched<T>(method: string, path: string, body: Blob | Uint8Array, headers: Record<string, string>, onSent: (sent: number) => void): Promise<T> {
+async function sendWatched<T>(method: string, path: string, body: Blob | Uint8Array, headers: Record<string, string>, onSent: (sent: number) => void): Promise<T> {
+  // in the app the request goes to the server's own address, with the app's token in place of the cookie
+  const bearer = await accessToken();
   return new Promise((resolve, reject) => {
     const xhr = new XMLHttpRequest();
-    xhr.open(method, BASE + path);
-    xhr.withCredentials = true;
+    xhr.open(method, serverUrl(BASE + path));
+    xhr.withCredentials = !inShell();
     const type = body instanceof Blob && body.type ? body.type : "application/octet-stream";
-    for (const [k, v] of Object.entries({ "X-Requested-With": "openvwx", "Content-Type": type, ...headers })) xhr.setRequestHeader(k, v);
+    const auth: Record<string, string> = bearer ? { Authorization: `Bearer ${bearer}` } : {};
+    for (const [k, v] of Object.entries({ "X-Requested-With": "openvwx", "Content-Type": type, ...headers, ...auth })) xhr.setRequestHeader(k, v);
     xhr.upload.onprogress = (e) => onSent(e.loaded);
     xhr.onerror = xhr.ontimeout = xhr.onabort = () => reject(new ApiError("The Rodeo server could not be reached", 0, "network"));
     xhr.onload = () => {
@@ -236,16 +240,61 @@ export async function bytesOf(res: Response): Promise<Uint8Array> {
 let config: Promise<ServerConfig | null> | null = null;
 
 /**
- * What the server offers, or null with no server (fetched once). The desktop app has no server at its
- * own address, so it asks nothing there: null at once, and everything that waits on the config stays off.
+ * What the server offers, or null with no server (fetched once).
+ *
+ * The app has no server at its own address. Signed out it asks nothing anywhere: null at once, and
+ * everything that waits on the config stays off. Signed in (platform/shellNet.ts) it asks the Rodeo
+ * server, and takes from the answer what works in an app (forApp). An answer that didn't come (no
+ * connection) is asked for again the next time, not kept as "no server" for the whole run.
  */
 export function serverConfig(): Promise<ServerConfig | null> {
-  if (inShell()) return Promise.resolve(null);
-  config ??= fetch(`${BASE}/config`, { credentials: "include", signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) })
-    .then(async (r) => (r.ok && (r.headers.get("content-type") ?? "").includes("json") ? ((await r.json()) as ServerConfig) : null))
-    // a timeout (or any failure) reads as no server
-    .catch(() => null);
+  if (inShell()) {
+    if (!appServer()) return Promise.resolve(null);
+    config ??= accessToken().then((bearer) => (bearer === null ? null : fetchConfig().then((cfg) => (cfg ? forApp(cfg) : null))));
+    const asked = config;
+    void asked.then((cfg) => {
+      if (cfg === null && config === asked) config = null;
+    });
+    return asked;
+  }
+  config ??= fetchConfig();
   return config;
+}
+
+function fetchConfig(): Promise<ServerConfig | null> {
+  return (
+    fetch(`${BASE}/config`, { credentials: "include", signal: AbortSignal.timeout(CONFIG_TIMEOUT_MS) })
+      .then(async (r) => (r.ok && (r.headers.get("content-type") ?? "").includes("json") ? ((await r.json()) as ServerConfig) : null))
+      // a timeout (or any failure) reads as no server
+      .catch(() => null)
+  );
+}
+
+/** Forgets the config in hand, so the next serverConfig() asks again: the app signed in or out. */
+export function forgetServerConfig(): void {
+  config = null;
+}
+
+/**
+ * The server's config as an app can use it. Left out: signing in with the page's own forms and
+ * windows (the shell signs in, platform/shellNet.ts); buying a plan (a page the app can't go to, and
+ * on a phone or tablet the store's own rule); editing together and agents from outside (their
+ * sockets sign in by cookie); the drive pickers (pop-up windows); donations, the sponsor and the ad;
+ * cloud renders (untried from an app).
+ */
+export function forApp(cfg: ServerConfig): ServerConfig {
+  return {
+    ...cfg,
+    auth: { email: true, oauth: [] },
+    billing: false,
+    collab: false,
+    drives: { google: null, microsoft: null },
+    funding: null,
+    sponsor: null,
+    sponsorContact: null,
+    carbon: null,
+    render: null,
+  };
 }
 
 let user: User | null = null;
@@ -321,7 +370,11 @@ export const account = {
   oauthUrl: (provider: string, redirect = here(), from: SignInSource = "other"): string =>
     `${BASE}/auth/oauth/${encodeURIComponent(provider)}?redirect=${encodeURIComponent(redirect)}&from=${encodeURIComponent(from)}`,
   async logout(): Promise<void> {
-    await request("POST", "/auth/logout");
+    // the app's sign-in is the shell's to end: it tells the server and forgets its tokens
+    if (appServer()) {
+      await appSignOut();
+      forgetServerConfig();
+    } else await request("POST", "/auth/logout");
     setUser(null);
   },
 };

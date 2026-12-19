@@ -146,7 +146,7 @@ function bezier(a: Pt, b: Pt, c: Pt, d: Pt): Pt[] {
 export function shaftBreakProblem(s: ShaftBreak): string | null {
   if (!(s.diameter > 0)) return "the shaft diameter must be more than 0";
   if (!(s.width > 0)) return "the width of break must be more than 0";
-  if (s.kind === "hollow" && !(s.wall > 0 && s.wall < s.diameter / 2)) return "a hollow shaft's wall must be thicker than 0 and thinner than half its diameter";
+  if (s.kind === "hollow" && !(s.wall > 0 && s.wall < s.diameter / 2)) return "A hollow shaft's wall must be more than 0 and less than half its diameter";
   return null;
 }
 

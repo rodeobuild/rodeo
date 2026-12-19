@@ -65,7 +65,7 @@ const PASSES = 40;
 const GOLDEN = 2.399963;
 
 const LEGEND =
-  "Looking at the stage from the audience: upstage is at the top and stage left is at the right. Each bubble is a channel, placed where its lights focus, or where they hang until they are focused. A channel that several lights share sits at their mean.";
+  "Seen from the audience: upstage at the top, stage left at the right. Each bubble is a channel.";
 
 interface System {
   readonly name: string;

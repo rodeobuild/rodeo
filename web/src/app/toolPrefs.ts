@@ -109,7 +109,8 @@ export async function toolPrefs(title: string, fields: readonly PrefField[], not
       continue;
     }
     if (f.kind === "text") {
-      const input = h("input", { cls: "menu-dialog-input", value: f.value, attrs: { type: "text", "aria-label": f.label } });
+      // a name is typed in full: on a finger it takes the choice lists' width (touch.css)
+      const input = h("input", { cls: "menu-dialog-input prefs-text", value: f.value, attrs: { type: "text", "aria-label": f.label } });
       rows.push(field(f.label, input, ""));
       reads.set(f.key, () => ({ value: input.value.trim() }));
       continue;

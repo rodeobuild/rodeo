@@ -106,7 +106,7 @@ export class ColorSamplerTool extends BaseTool {
   }
 
   hint(): string {
-    return "Color Sampler Tool · Click to place a sampler · Drag a sampler to move it · Option-click to delete it";
+    return "Color Sampler Tool · Click to place · Drag to move · Option-click to delete";
   }
 
   toolOptions(): readonly ToolSetting[] {
@@ -199,7 +199,7 @@ export class ColorSamplerTool extends BaseTool {
     }
     const list = current();
     if (list.length >= MAX_SAMPLERS) {
-      toast(`A picture can have up to ${MAX_SAMPLERS} color samplers. Delete one to place another.`, "info");
+      toast(`A picture holds up to ${MAX_SAMPLERS} color samplers. Delete one to add more.`, "info");
       return;
     }
     this.save([...list, at], "Color Sampler");

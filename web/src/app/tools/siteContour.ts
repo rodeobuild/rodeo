@@ -65,7 +65,7 @@ export class SiteContourTool extends OutlineTool {
     const v = await toolPrefs(
       "Site Model Contour Preferences",
       [{ kind: "length", key: "elevation", label: "Elevation", value: this.elevation, zero: true, signed: true }],
-      "For Lock Elevation; otherwise a new contour takes the height of the ground where it starts.",
+      "Used with Lock Elevation.",
     );
     if (v) this.elevation = v.num("elevation");
   }
@@ -98,7 +98,7 @@ export class SiteContourTool extends OutlineTool {
     if (!r) return;
     setSelection([r.value]);
     appContext()?.setTool("reshape");
-    toast("Reshape the contour or move it, then update the site model. Delete it to take the edit back.", "info");
+    toast("Reshape or move the contour, then update the site model.", "info");
   }
 
   key(e: KeyboardEvent): boolean {

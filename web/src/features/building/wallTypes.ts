@@ -150,7 +150,7 @@ export function retypeWall(s: EditSession, id: string, type: WallType, side?: Wa
   if (!w) throw new Error("That isn't a straight wall.");
   const on = side ?? wallTypeOf(s, id)?.side ?? "Left";
   const template = templateOf(type.layers, w.top - w.bottom, on);
-  if (!template) throw new Error('A wall needs a layer: a name, a material and a thickness, such as "Brick | Brick Red | 102".');
+  if (!template) throw new Error('A wall needs a layer, such as "Brick | Brick Red | 102".');
   const next = restyleWall(s, id, template);
   markWall(s, next, type, on);
   dressWall(s, next);

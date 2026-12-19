@@ -279,12 +279,12 @@ async function lecternDialog(): Promise<LecternChoice | null> {
       field("Fill Color", fill),
       field("Pen Color", pen),
       field("Texture", texture),
-      h("p", { cls: "muted", text: "Click where the lectern stands, then click the way it faces the audience. On a stage built in 3D it stands on the stage's top." }),
+      h("p", { cls: "muted", text: "Click where the lectern stands, then the way it faces the audience." }),
     ],
     check: () => {
       const k = kind();
       if (!custom.checked) {
-        if (taken(k.name) && !doc.symbolDefs().some((d) => d.name === k.name)) return { error: `${k.name} names another resource here: use Custom Attributes to name the lectern's symbol.`, focus: custom };
+        if (taken(k.name) && !doc.symbolDefs().some((d) => d.name === k.name)) return { error: `${k.name} is taken here. Use Custom Attributes to name the lectern's symbol.`, focus: custom };
         return { value: { kind: k, custom: null } };
       }
       const symbolName = name.value.trim();

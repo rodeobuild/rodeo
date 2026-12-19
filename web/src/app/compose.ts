@@ -360,7 +360,7 @@ export function canConvertToPolygons(): boolean {
 export function convertToPolygonsSelection(): void {
   const jobs = convertJobs();
   if (jobs.length === 0) {
-    toast("Convert to Polygons works on rectangles, polylines, arcs, circles and ellipses.", "info");
+    toast("Select rectangles, polylines, arcs, circles or ellipses.", "info");
     return;
   }
   const r = attempt("Convert to Polygons", (s) =>
@@ -389,7 +389,7 @@ function convertCopies(label: string, jobs: readonly { id: string; result: NewSh
 export function convertCopyToPolygonsSelection(): void {
   const jobs = convertJobs();
   if (jobs.length === 0) {
-    toast("Convert Copy to Polygons works on rectangles, polylines, arcs, circles and ellipses.", "info");
+    toast("Select rectangles, polylines, arcs, circles or ellipses.", "info");
     return;
   }
   convertCopies("Convert Copy to Polygons", jobs.map((j) => ({ id: j.id, result: [j.result] })));
@@ -466,7 +466,7 @@ export function convertToPolylinesSelection(): void {
   const selected = selectedObjects().length;
   const jobs = polylineJobs();
   if (jobs.length === 0) {
-    toast("Convert to Polylines works on rectangles, polygons, circles, circular arcs and rounded rectangles with round corners.", "info");
+    toast("Select rectangles, polygons, circles, circular arcs or rounded rectangles.", "info");
     return;
   }
   if (!store.session?.canAdd("polyline")) {
@@ -556,13 +556,13 @@ export function canConvertTo3DPolygons(): boolean {
 export function convertTo3DPolygonsSelection(): void {
   const ids = selected3D();
   if (ids.length === 0) {
-    toast("Convert to 3D Polygons works on 3D objects, symbols and plug-in objects.", "info");
+    toast("Select 3D objects, symbols or plug-in objects.", "info");
     return;
   }
   const r = attempt("Convert to 3D Polygons", (s) => s.convertTo3DPolygons(ids));
   if (r) {
     setSelection(r.value);
-    toast(`Converted to ${r.value.length === 1 ? "a group" : `${r.value.length} groups`} of 3D polygons, one for each flat face. It looks the same: the difference is in Object Info and when you pick a face.`, "info");
+    toast(`Converted to ${r.value.length === 1 ? "a group" : `${r.value.length} groups`} of 3D polygons, one for each flat face.`, "info");
   }
 }
 
@@ -651,7 +651,7 @@ export function canExtrude(): boolean {
 export function extrudeSelection(height: number): void {
   const ids = selectedExtrudable();
   if (ids.length === 0) {
-    toast("Extrude works on rectangles, polygons, polylines, circles and ellipses.", "info");
+    toast("Select rectangles, polygons, polylines, circles or ellipses.", "info");
     return;
   }
   const r = attempt("Extrude", (s) => s.extrudeObjects(ids, height));
@@ -731,7 +731,7 @@ export function canCreateHelixSpiral(): boolean {
 export function createHelixSpiralSelection(o: HelixOptions): void {
   const ids = selectedPaths();
   if (ids.length === 0) {
-    toast("Create Helix-Spiral works on lines, arcs, rectangles, polygons, polylines, circles, ellipses and 3D polygons.", "info");
+    toast("Select lines, arcs, rectangles, polygons, polylines, circles, ellipses or 3D polygons.", "info");
     return;
   }
   const r = attempt("Create Helix-Spiral", (s) => s.createHelixSpiral(ids, o));
@@ -781,7 +781,7 @@ export function sectionSolidSelection(baseId: string, cutterId: string, reverse:
 export function taperedExtrudeSelection(height: number, taper: number): void {
   const ids = selectedExtrudable();
   if (ids.length === 0) {
-    toast("Tapered Extrude works on rectangles, polygons, polylines, circles and ellipses.", "info");
+    toast("Select rectangles, polygons, polylines, circles or ellipses.", "info");
     return;
   }
   const r = attempt("Tapered Extrude", (s) => s.taperedExtrudeObjects(ids, height, taper));
@@ -862,14 +862,14 @@ export function combineSolidsSelection(subtract: boolean): void {
     const addable = selectedAddable();
     if (addable.length > selectedSolids().length) {
       if (addable.length > 1) addWithMeshes(addable);
-      else toast("Add Solids works on two or more extrudes, multiple extrudes, sweeps, solids and meshes.", "info");
+      else toast("Add Solids needs two or more extrudes, multiple extrudes, sweeps, solids or meshes.", "info");
       return;
     }
   }
   const ids = selectedSolids();
   const what = subtract ? "Subtract Solids" : "Add Solids";
   if (ids.length < 2) {
-    toast(`${what} works on two or more extrudes, multiple extrudes, sweeps and solids.`, "info");
+    toast(`${what} needs two or more extrudes, multiple extrudes, sweeps or solids.`, "info");
     return;
   }
   const r = attempt(what, (s) => s.combineSolids(ids, subtract));
@@ -880,7 +880,7 @@ export function combineSolidsSelection(subtract: boolean): void {
 export function intersectSolidsSelection(): void {
   const ids = selectedSolids();
   if (ids.length < 2) {
-    toast("Intersect Solids works on two or more extrudes, multiple extrudes, sweeps and solids.", "info");
+    toast("Intersect Solids needs two or more extrudes, multiple extrudes, sweeps or solids.", "info");
     return;
   }
   const r = attempt("Intersect Solids", (s) => s.intersectSolids(ids));
@@ -895,7 +895,7 @@ export function canMultiExtrude(): boolean {
 export function multiExtrudeSelection(height: number): void {
   const ids = selectedExtrudable();
   if (ids.length < 2) {
-    toast("Multiple Extrude works on two or more rectangles, polygons, polylines, circles and ellipses.", "info");
+    toast("Multiple Extrude needs two or more rectangles, polygons, polylines, circles or ellipses.", "info");
     return;
   }
   const r = attempt("Multiple Extrude", (s) => s.multiExtrudeObjects(ids, height));
@@ -910,7 +910,7 @@ export function canConvertToLines(): boolean {
 export function convertToLinesSelection(): void {
   const jobs = lineJobs();
   if (jobs.length === 0) {
-    toast("Convert to Lines works on rectangles, polygons, polylines, arcs, circles and ellipses.", "info");
+    toast("Select rectangles, polygons, polylines, arcs, circles or ellipses.", "info");
     return;
   }
   // lines carry no fill: say so when a filled shape's fill goes
@@ -922,7 +922,7 @@ export function convertToLinesSelection(): void {
   const r = attempt("Convert to Lines", (s) => s.batch(() => jobs.flatMap((j) => s.replaceObjects([j.id], j.result))));
   if (r) {
     setSelection(r.value);
-    if (filled) toast("Lines have no fill, so the fill is gone. Convert Copy to Lines keeps the shape.", "info");
+    if (filled) toast("Lines have no fill, so the fill is gone.", "info");
   }
 }
 
@@ -930,7 +930,7 @@ export function convertToLinesSelection(): void {
 export function convertCopyToLinesSelection(): void {
   const jobs = lineJobs();
   if (jobs.length === 0) {
-    toast("Convert Copy to Lines works on rectangles, polygons, polylines, arcs, circles and ellipses.", "info");
+    toast("Select rectangles, polygons, polylines, arcs, circles or ellipses.", "info");
     return;
   }
   convertCopies("Convert Copy to Lines", jobs);

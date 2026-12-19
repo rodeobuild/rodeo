@@ -69,7 +69,7 @@ export async function newFlat(): Promise<void> {
       { kind: "number", key: "count", label: "Number Built", value: 1, min: 1, max: 999, integer: true },
       { kind: "check", key: "plan", label: "Plan Mark", value: true },
     ],
-    "A Hollywood flat has its stock on edge with the skin on its face; a Broadway flat has its stock flat, face out. Click where the flat goes: its front and back views and cut notes are drawn there, as one group.",
+    "Click where the flat goes.",
   );
   if (!v) return;
   const spec: FlatSpec = {
@@ -112,7 +112,7 @@ export async function newPlatform(): Promise<void> {
       { kind: "number", key: "count", label: "Number Built", value: 1, min: 1, max: 999, integer: true },
       { kind: "check", key: "plan", label: "Plan Mark", value: true },
     ],
-    "A platform is a frame of long and end rails with joists, a lid, legs and braces over 600 mm. Click where it goes: its front and side views and cut notes are drawn there, as one group.",
+    "Click where the platform goes.",
   );
   if (!v) return;
   const spec: PlatformSpec = {

@@ -28,7 +28,7 @@ export class CylinderTool extends CircleTool {
   override hint(): string {
     return this.start
       ? "Click or release to set the base's radius · Tab radius"
-      : "Click or drag from the base's centre · Tab X, Y · the height is in Preferences";
+      : "Click or drag from the base's centre · Tab X, Y";
   }
 
   /** Opens the Cylinder Preferences and keeps the height the user gives. */

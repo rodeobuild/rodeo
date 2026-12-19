@@ -59,7 +59,7 @@ export function ready(what: string): boolean {
     return false;
   }
   if (!s.canAdd("image")) {
-    toast("This drawing has no image to copy settings from yet, so pictures can't be added to it.", "info");
+    toast("Pictures can't be added yet: the drawing has no image to copy settings from.", "info");
     return false;
   }
   return true;
@@ -154,7 +154,7 @@ export async function pasteAsBitmap(view: View): Promise<void> {
       return;
     }
     if (copied === "changed") {
-      toast("The drawing changed after the copy: copy the objects again to paste them as a bitmap.", "info");
+      toast("The drawing changed. Copy again to paste as a bitmap.", "info");
       return;
     }
     const drawn = await drawnPicture(copied, view);

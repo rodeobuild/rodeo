@@ -71,10 +71,10 @@ export const DRAWING_HEADER_BYTES = 0x94;
  */
 export function tooSmallRefusal(name: string, size: number): string | null {
   if (size === 0) {
-    return `${name} is empty (0 bytes). If it is in a cloud folder such as OneDrive, Dropbox or iCloud, wait until it has finished downloading to this computer, then open it again.`;
+    return `${name} is empty. If it is in a cloud folder, wait for it to download, then open it again.`;
   }
   if (/\.(vwx|sta)$/i.test(name) && size < DRAWING_HEADER_BYTES) {
-    return `${name} is too small to be a drawing (${size} bytes). It may not have finished downloading or copying.`;
+    return `${name} is too small to be a drawing (${size} bytes). It may not have finished downloading.`;
   }
   return null;
 }
@@ -82,7 +82,7 @@ export function tooSmallRefusal(name: string, size: number): string | null {
 /** The message when a picture kind the browser can't decode comes in, or null when the browser's failure is a plain one. */
 export function undecodablePicture(kind: PictureKind | null): string | null {
   if (kind === "tiff" || kind === "heif") {
-    return `This browser can't read ${PICTURE_NAME[kind]} pictures. Save the picture as JPEG or PNG and open that instead.`;
+    return `This browser can't read ${PICTURE_NAME[kind]} pictures. Save as JPEG or PNG.`;
   }
   return null;
 }

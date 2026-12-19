@@ -88,13 +88,13 @@ async function outcome<T>(p: Promise<T>): Promise<{ ok: true; value: T } | { ok:
 }
 
 // --- the messages ---
-check(readerError("Revit", "unreachable", { memoryMb: NEAR_FOUR_GB_MB - 1 }).message === "Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug… so we can fix it.", "a trap at 3,583 MB is still 'stopped' (under the 3,584 MB line)");
+check(readerError("Revit", "unreachable", { memoryMb: NEAR_FOUR_GB_MB - 1 }).message === "Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug…", "a trap at 3,583 MB is still 'stopped' (under the 3,584 MB line)");
 check(readerError("Revit", "unreachable", { memoryMb: NEAR_FOUR_GB_MB }).message === readerOutOfMemoryMessage("Revit"), "a trap at 3,584 MB says out of memory");
-check(readerError("Revit", "unreachable").message === "Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug… so we can fix it.", "a trap with no memory known says stopped");
+check(readerError("Revit", "unreachable").message === "Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug…", "a trap with no memory known says stopped");
 check(readerError("Revit", "Could not read the Revit project header", { memoryMb: 3900 }).message === "Could not read the Revit project header", "a reader's own message is kept, whatever the memory");
-check(readerOutOfMemoryMessage("Revit") === "Rodeo's Revit reader ran out of memory on this file. Send it with Help > Report a Bug… so we can fix it.", "the out-of-memory sentence");
+check(readerOutOfMemoryMessage("Revit") === "Rodeo's Revit reader ran out of memory. Send it with Help > Report a Bug…", "the out-of-memory sentence");
 check(failureReason(readerOutOfMemoryMessage("Revit")) === "memory", "the out-of-memory sentence counts as memory");
-check(failureReason("Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug… so we can fix it.") === "stopped", "the stopped sentence still counts as stopped");
+check(failureReason("Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug…") === "stopped", "the stopped sentence still counts as stopped");
 check(openedWithLessNote(undefined) === "opened with less: the full read stopped on it, so some elements are boxes", "a first read with no memory known: stopped");
 check(openedWithLessNote(1200) === "opened with less: the full read stopped on it, so some elements are boxes", "a first read at 1,200 MB: stopped, not memory");
 

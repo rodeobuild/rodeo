@@ -83,7 +83,7 @@ export function savedFormulaHint(f: { kept: boolean; note: string | null }): { r
   if (f.kept)
     return {
       readOnly: false,
-      hint: "Formula kept by Rodeo: it is worked out here, and saved as its value, so Vectorworks will show the value, not the formula.",
+      hint: "Formula kept by Rodeo. It is saved as its value, not the formula.",
     };
   return { readOnly: false, hint: "Formula: worked out again whenever the drawing changes." };
 }
@@ -93,7 +93,7 @@ export function savedFormulaHint(f: { kept: boolean; note: string | null }): { r
  * doesn't, or (`column`) why it doesn't work the picked column out.
  */
 export function databaseHint(note: string | null, column: string | null = null): string {
-  const base = "Database row: double-click, or use Database Row…, to change what it lists and its columns.";
-  if (note !== null) return `${base} Rodeo can't follow its criteria (${note}), so it shows the lines the file holds.`;
-  return column === null ? base : `${base} Rodeo doesn't work this column out (${column}), so it shows the values the file holds.`;
+  const base = "Database row: double-click, or use Database Row…, to change it.";
+  if (note !== null) return `${base} Rodeo can't follow its criteria (${note}), so it shows the file's lines.`;
+  return column === null ? base : `${base} Rodeo doesn't work this column out (${column}), so it shows the file's values.`;
 }

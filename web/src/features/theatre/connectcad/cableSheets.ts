@@ -138,7 +138,7 @@ export async function createRiserSheet(): Promise<void> {
   if (sheetSettings.annotate === "manual") {
     editAnnotations(r.value.id);
     appContext()?.controller.setTool("text");
-    toast("Riser sheet made; its annotations are open to tag the cable paths. Exit Viewport Annotation when done.", "info");
+    toast("Riser sheet made. Tag the cable paths, then exit Viewport Annotation.", "info");
   } else toast(sheetSettings.annotate === "auto" ? `Riser sheet made: ${r.value.marks} cable path${r.value.marks === 1 ? "" : "s"} tagged with their Cable Count.` : "Riser sheet made.", "info");
 }
 
@@ -201,5 +201,5 @@ export async function createCablingSheet(): Promise<void> {
   if (!r) return;
   showSheet(r.value);
   const many = (n: number, one: string): string => `${n} ${one}${n === 1 ? "" : "s"}`;
-  toast(drawn.runs ? `Cabling sheet made: ${many(drawn.runs, "cable")}, drawn as ${many(drawn.arcs, "arc")} and ${many(drawn.homes, "home run")}.` : "Cabling sheet made; no routed cables join the cable paths on that layer.", "info");
+  toast(drawn.runs ? `Cabling sheet made: ${many(drawn.runs, "cable")}, drawn as ${many(drawn.arcs, "arc")} and ${many(drawn.homes, "home run")}.` : "Cabling sheet made. No routed cables join that layer's cable paths.", "info");
 }

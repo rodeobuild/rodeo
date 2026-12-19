@@ -229,11 +229,11 @@ class SiteContextDialog {
       return h("label", { cls: "menu-dialog-check" }, box, label);
     };
     const placing = this.known
-      ? [h("p", { cls: "sctx-hint muted", text: "Placed by the drawing's georeferencing, so it lines up with what is already there." })]
+      ? [h("p", { cls: "sctx-hint muted", text: "Placed by the drawing's georeferencing." })]
       : [
           placeRadio("origin", "Drawing origin (0, 0)"),
           placeRadio("view", "Current view centre"),
-          h("p", { cls: "sctx-hint muted", text: "This sets the drawing's georeferencing, so later imports line up with this one." }),
+          h("p", { cls: "sctx-hint muted", text: "Sets the drawing's georeferencing for later imports." }),
         ];
 
     return h(
@@ -571,18 +571,18 @@ class SiteContextDialog {
       if (!this.signedIn && !boxTooLarge(box, MAX_SIGNED_IN_M)) {
         const [km, more] = [MAX_SIDE_M / 1000, MAX_SIGNED_IN_M / 1000];
         return {
-          text: `Areas larger than ${km} km × ${km} km need you to sign in. Signed in, you can import up to ${more} km × ${more} km, in parts that line up.`,
+          text: `Over ${km} km × ${km} km needs sign-in. Signed in, up to ${more} km × ${more} km.`,
           signIn: true,
         };
       }
       const km = this.limit() / 1000;
-      return { text: `The area is larger than ${km} km × ${km} km. Draw a smaller one: import a bigger place in parts, and they line up.`, signIn: false };
+      return { text: `The area is over ${km} km × ${km} km. Draw a smaller one, or import in parts.`, signIn: false };
     }
     // the parts a stopped import of this same area wrote are no overlap: Import carries on beside them
     const own = this.partial?.area === box ? this.partial.done : [];
     if (this.earlier.some((e) => !own.includes(e) && overlapping(e, box))) {
       return {
-        text: "Part of this area was imported before: its buildings, trees and facilities are left out there, but its terrain, roads and water come in again. Start it at the earlier area's edge to avoid that.",
+        text: "Part of this area was imported before. Start at the earlier area's edge.",
         signIn: false,
       };
     }
@@ -655,7 +655,7 @@ class SiteContextDialog {
         remembered = { ...choices, kinds: new Set(choices.kinds) };
       }
       if (!report) {
-        this.setError("Nothing to import: this area has none of the chosen kinds in OpenStreetMap. Try a larger area or more kinds.");
+        this.setError("Nothing to import here. Try a larger area or more kinds.");
         this.finishRun();
         return;
       }
@@ -675,7 +675,7 @@ class SiteContextDialog {
           this.earlier.push(b);
           this.showEarlier(b);
         }
-        const carryOn = `The parts before part ${at + 1} of ${parts.length} are in the drawing: press Import to carry on from it.`;
+        const carryOn = `Parts before part ${at + 1} of ${parts.length} are in the drawing. Press Import to carry on.`;
         // each sentence in the interface's language here: shown together, no one text would match them
         this.setError(why ? `${t(why)} ${t(carryOn)}` : carryOn);
       } else {

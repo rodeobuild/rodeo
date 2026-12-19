@@ -82,7 +82,6 @@ export async function newVenue(): Promise<void> {
   const v = await toolPrefs(
     "New Venue",
     fieldsOf(last),
-    "Draws the venue as ordinary drawing objects in four classes (Venue-Walls, Venue-Stage, Venue-Seating, Venue-Notes), each grouped. Rows are drawn as lines, one per row, with the block's seat count beside it. Proscenium: the opening, the apron and the house; Thrust: the stage runs out into the seats on three sides; Arena: a centre stage with seats all round and four vomitories; Black Box: a room with loose seats at the far end; Traverse: a long stage with seats on both sides. Dimensions are approximate, for planning.",
   );
   if (!v) return;
   const spec = specOf(v);
@@ -114,6 +113,6 @@ export async function newVenue(): Promise<void> {
     }),
   );
   if (!drawn) return;
-  toast(`Venue drawn with ${drawn.value} seats. Stage > Linesets… and Lighting Section… read it.`, "info");
+  toast(`Venue drawn with ${drawn.value} seats.`, "info");
   appContext()?.fit();
 }

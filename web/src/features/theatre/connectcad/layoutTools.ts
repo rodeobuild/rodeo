@@ -33,7 +33,6 @@ export class LayoutRoomTool extends OutlineTool {
         { kind: "length", key: "height", label: "Height", value: k.height, zero: true },
         { kind: "check", key: "flat", label: "2D only", value: k.flat },
       ],
-      "A layout room holds equipment racks: a rack placed inside it takes its Room ID, and rooms inside rooms join their IDs with dots, the outer first (MAIN.AV1). A new room's ID is numbered on when another room has it. Unless it's 2D only, a room shows its walls up to its Height in 3D.",
     );
     if (!v) return;
     k.id = v.choice("id");
@@ -80,7 +79,7 @@ export class EquipmentRackTool extends BaseTool {
         { kind: "check", key: "frontDoor", label: "Draw Front Door", value: k.frontDoor },
         { kind: "check", key: "rearDoor", label: "Draw Rear Door", value: k.rearDoor },
       ],
-      "Click where the middle of the rack's front goes, then click toward where it faces. Equipment and devices whose Rack is its Rack ID count in its power and total weight, and it takes the Room ID of the layout room it stands in. A new rack's ID is numbered on when another rack has it. Its frame and a custom opening are set in its Object Info.",
+      "Click where the rack's front goes, then toward where it faces.",
     );
     if (!v) return false;
     k.id = v.choice("id");
@@ -208,7 +207,6 @@ export class EquipmentItemTool extends BaseTool {
         { kind: "check", key: "modular", label: "Modular", value: k.modular },
         { kind: "number", key: "slots", label: "Number of Slots", value: k.slots, min: 1, max: 100, integer: true },
       ],
-      "Click over an equipment rack to put equipment in it at the first free unit from the top, on its front or rear, or anywhere else for equipment on its own. Full and Half equipment is as wide as the rack's opening or half of it; Modular equipment goes into the first rack frame there with that many slots free. Named after a device on the schematic, with Link device name, it takes the device's make and model and keeps the device's physical and location data. A new item's name is numbered on when other equipment has it.",
     );
     if (!v) return false;
     const [wasHeight, wasRu] = [k.height, k.ru];
@@ -238,7 +236,7 @@ export class EquipmentItemTool extends BaseTool {
   }
 
   hint(): string {
-    return "Click over a rack to put equipment in it, or anywhere for equipment on its own";
+    return "Click over a rack to put equipment in it, or anywhere else";
   }
 
   move(p: PointerInfo): void {
@@ -303,7 +301,7 @@ export class AdapterSlotTool extends BaseTool {
         { kind: "length", key: "width", label: "Width", value: k.width },
         { kind: "length", key: "height", label: "Height", value: k.height },
       ],
-      "Adapter slots model equipment made of a main unit and plug-in modules. Click an equipment item to open its front or rear and place slots on it: one a click, or in Linear Array and Rectangular Array a row or a block between two clicks. A slot named as a socket of the device of the equipment's name stands for it and shows the adapter on it; the Socket here names slots of equipment with no such device, numbered on along an array.",
+      "Click an equipment item to place slots on its front or rear.",
     );
     if (!v) return;
     k.socket = v.choice("socket").trim() || "SLOT1";
@@ -325,7 +323,7 @@ export class AdapterSlotTool extends BaseTool {
     if (!doc) return;
     const hit = equipmentAt(doc, p.pos);
     if (!hit) toast("Adapter Slot: click an equipment item.", "info");
-    else if (hit.frame) toast("Adapter Slot: a rack frame takes modular equipment in its slots; adapter slots go in equipment items.", "info");
+    else if (hit.frame) toast("Adapter Slot: a rack frame can't take them. Click an equipment item.", "info");
     else void editAdapterSlots(hit.id);
   }
 
@@ -373,7 +371,6 @@ export class RackFrameTool extends BaseTool {
         { kind: "number", key: "psuSize", label: "PSU Size", value: k.psuSize, min: 1, max: 100, unit: "%" },
         { kind: "check", key: "door", label: "Front Door", value: k.door },
       ],
-      "Click over an equipment rack to put a frame in it at the first free unit from the top, on its front or rear, or anywhere else for one on its own. Its slots are numbered from the top left; modular equipment goes into a frame's first free slots, a run of them going across or down by Slot Direction. Power supplies take the left or right of each row, each PSU Size percent of a slot's width.",
     );
     if (!v) return false;
     k.name = v.choice("name");
@@ -398,7 +395,7 @@ export class RackFrameTool extends BaseTool {
   }
 
   hint(): string {
-    return "Click over a rack to put a frame in it, or anywhere for a frame on its own";
+    return "Click over a rack to put a frame in it, or anywhere else";
   }
 
   move(p: PointerInfo): void {
@@ -433,7 +430,7 @@ export class RackWorksheetTool extends BaseTool {
   readonly cursor = "crosshair";
 
   hint(): string {
-    return "Click to make a worksheet of a rack's equipment, over the rack to choose it";
+    return "Click a rack to make a worksheet of its equipment";
   }
 
   down(p: PointerInfo): void {

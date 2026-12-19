@@ -107,7 +107,6 @@ function chooseLayers(byLayer: ReadonlyMap<string, readonly Device[]>, anySelect
       h("div", { cls: "ccad-scroll" }, h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, h("th", { text: "Use" }), h("th", { text: "Layer" }), h("th", { text: "Devices" }))), h("tbody", {}, ...boxes.map((b) => b.row)))),
       h("div", { cls: "ccad-actions" }, button("Select All Layers", true), button("Deselect All Layers", false)),
       h("label", { cls: "menu-dialog-check" }, selectedOnly, h("span", { text: "Selected devices only" })),
-      h("p", { cls: "muted", text: "Equipment goes on the active layer, one for each device name that has none yet, linked to its devices. A device's Room, Rack and Rack U place it: at its unit in its rack (below the rack when that's taken or it has no unit), round the walls of its layout room, or, with none, round the drawing: rack equipment down the left, the rest along the top." }),
     ],
     check: () => {
       const layers = boxes.filter((b) => b.box.checked).map((b) => b.layerId);
@@ -127,7 +126,7 @@ function missingLocations(wanted: readonly Wanted[]): Promise<boolean | null> {
     okLabel: "OK",
     cls: "ccad-dialog",
     body: [
-      h("p", { cls: "muted", text: "These devices ask for locations the drawing hasn't (in red): no layout room, rack or rack unit of that name." }),
+      h("p", { cls: "muted", text: "Red devices ask for a room, rack or rack unit the drawing lacks." }),
       h("div", { cls: "ccad-scroll" }, h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, h("th", { text: "Device" }), h("th", { text: "Room" }), h("th", { text: "Rack" }), h("th", { text: "Rack U" }))), h("tbody", {}, ...rows))),
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "These devices" }), choice),
     ],

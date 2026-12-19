@@ -229,6 +229,12 @@ const MIN_FILL_PX = 72;
 const DEFAULT_WEIGHT = 300;
 /** a phone's width: no docks, and the palettes are one bottom sheet */
 const PHONE_QUERY = "(max-width: 560px)";
+/**
+ * A tablet upright: a finger, and a window between a phone's and the side-by-side width. There the
+ * palettes come up one at a time as a drawer over the drawing's right edge (not in a Work Like look).
+ * A phone lying on its side is wider than that and too short for docks: it has the drawer too.
+ */
+const DRAWER_QUERY = "(pointer: coarse) and (min-width: 561px) and (max-width: 899px), (pointer: coarse) and (min-width: 561px) and (max-height: 520px)";
 /** a phone's sheet stops, in per cent of the window's height (the sheet starts at the middle one) */
 const SHEET_STOPS = [30, 55, 90];
 const SHEET_START = 1;
@@ -241,6 +247,9 @@ const MAX_FLOOR_SHARE = 0.35;
  * they have been opened, and wait in its More palettes menu till then.
  */
 const EVERYDAY: ReadonlySet<string> = new Set(["objectInfo", "attributes", "navigation", "resources", "snapping", "visualization", "workingPlanes", "agents", "basic", "toolsets"]);
+
+/** the drawer's pin: a drawing pin */
+const DRAWER_PIN = `<svg viewBox="0 0 16 16" aria-hidden="true"><path d="M5.5 2h5l-.6 4.2 1.9 2.3H4.2l1.9-2.3zM8 8.5V14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 
 const CHEVRON = `<svg viewBox="0 0 12 12" aria-hidden="true"><path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
 /** points into the drawing: unfolding the left dock; mirrored for the right */
@@ -519,8 +528,17 @@ export class Palettes {
   private sheetId: string | null = null;
   private sheetStop = SHEET_START;
   private readonly phoneQuery = window.matchMedia(PHONE_QUERY);
+  private readonly drawerQuery = window.matchMedia(DRAWER_QUERY);
   private readonly coarseQuery = window.matchMedia(COARSE_QUERY);
   private readonly sheet: HTMLElement;
+  /** the drawer's pin: kept open while the drawing is tapped (off by default, not kept) */
+  private pinned = false;
+  private readonly pinBtn = h("button", {
+    cls: "pal-btn pal-pin",
+    html: DRAWER_PIN,
+    title: "Keep open",
+    attrs: { type: "button", "aria-label": "Keep open", "aria-pressed": "false" },
+  });
   /** the sheet's grip: drag it to make the sheet taller or shorter */
   private readonly grip = h(
     "div",
@@ -599,8 +617,24 @@ export class Palettes {
     // an auto-hidden View bar comes out as the pointer nears it
     window.addEventListener("pointermove", (e) => this.revealViewBar(e), { passive: true });
     window.addEventListener("focusin", () => this.revealViewBar(null));
-    // a window crossing the phone's width lays the palettes out again
+    // a window crossing the phone's width, or the drawer's, lays the palettes out again
     this.phoneQuery.addEventListener("change", () => this.commit());
+    this.drawerQuery.addEventListener("change", () => this.commit());
+    // a tap on the drawing (or the bars) puts a drawer away, unless it is pinned; the tap goes no further
+    host.addEventListener(
+      "pointerdown",
+      (e) => {
+        if (!this.drawer || this.sheetId === null || this.pinned) return;
+        if ((e.target as Element).closest(".pal-sheet, .touch-palettes, .context-menu")) return;
+        e.stopPropagation();
+        this.closeDrawer();
+      },
+      true,
+    );
+    this.pinBtn.addEventListener("click", () => {
+      this.pinned = !this.pinned;
+      this.pinBtn.setAttribute("aria-pressed", String(this.pinned));
+    });
     // on a touch screen the top bar's end widens a dock by at most a share of the window (span): a
     // resize that moves a dock lays them out again
     window.addEventListener("resize", () => {
@@ -850,7 +884,7 @@ export class Palettes {
   }
 
   isShown(id: string): boolean {
-    if (this.phone) return this.sheetId === id;
+    if (this.phone) return this.sheetId === this.sheetKey(id);
     return !this.layout.away && (this.layout.palettes[id]?.shown ?? false);
   }
 
@@ -859,6 +893,12 @@ export class Palettes {
     const p = this.layout.palettes[id];
     if (!p) return;
     if (this.phone) {
+      if (this.drawer) {
+        if (this.isShown(id)) this.hide(id);
+        else this.showInDrawer(id);
+        this.commit();
+        return;
+      }
       this.sheetId = this.sheetId === id ? null : id;
       this.commit();
       return;
@@ -877,7 +917,8 @@ export class Palettes {
     if (!p) return;
     // a phone's sheet takes the palette as it is, whatever the docks hold
     if (this.phone) {
-      this.sheetId = id;
+      if (this.drawer) this.showInDrawer(id);
+      else this.sheetId = id;
       this.commit();
       return;
     }
@@ -890,6 +931,40 @@ export class Palettes {
     if (isSide(host.where) && this.layout.folded[host.where]) this.open = { side: host.where, id: p.group ?? id };
     this.commit();
     for (const fn of this.showWatchers) fn(id);
+  }
+
+  /**
+   * The drawer (a tablet upright) shows one palette: the one `id` is in, or `id` itself, with its tabs
+   * as the dock has them; the palette out before closes, and the arrangement keeps what is open for
+   * when the window is wide again (endVisit).
+   */
+  private showInDrawer(id: string): void {
+    const p = this.layout.palettes[id];
+    if (!p) return;
+    const host = p.group ?? id;
+    if (this.sheetId !== null && this.sheetId !== host) this.closeInDrawer(this.sheetId);
+    this.sheetId = host;
+    p.shown = true;
+    const hp = this.layout.palettes[host];
+    hp.shown = true;
+    hp.collapsed = false;
+    hp.tab = p.group !== null ? id : null;
+    for (const fn of this.showWatchers) fn(id);
+  }
+
+  /** Closes a drawer's palette and the tabs it has: the drawer empties. */
+  private closeInDrawer(host: string): void {
+    for (const t of [host, ...this.tabs(host)]) {
+      const q = this.layout.palettes[t];
+      if (q) q.shown = false;
+    }
+    if (this.sheetId === host) this.sheetId = null;
+  }
+
+  /** Puts the drawer away (a tap on the drawing, unless pinned). */
+  private closeDrawer(): void {
+    if (this.sheetId !== null) this.closeInDrawer(this.sheetId);
+    this.commit();
   }
 
   /**
@@ -966,7 +1041,11 @@ export class Palettes {
     if (this.kept === null) return;
     const kept = this.kept;
     this.kept = null;
+    // the palette a drawer had out comes back into the docks with the rest, shown
+    const out = this.sheetId === null ? [] : [this.sheetId, ...this.tabs(this.sheetId)];
+    this.sheetId = null;
     this.layout = parse([...this.specs.values()], { ...this.layout, ...kept });
+    for (const id of out) if (this.layout.palettes[id]) this.layout.palettes[id].shown = true;
     this.open = null;
     this.commit();
   }
@@ -1452,14 +1531,27 @@ export class Palettes {
     return layout;
   }
 
-  /** A phone-width window: no docks, and the palettes are one bottom sheet. */
+  /**
+   * A phone-width window, or a tablet upright (the drawer): no docks, and one palette at a time in the
+   * sheet (the drawer, for the tablet).
+   */
   private get phone(): boolean {
-    return this.phoneQuery.matches;
+    return this.phoneQuery.matches || this.drawer;
+  }
+
+  /** A tablet upright, a finger on it, and no Work Like look: the palettes are one drawer over the drawing's right edge. */
+  private get drawer(): boolean {
+    return this.drawerQuery.matches && document.documentElement.dataset.look === undefined;
   }
 
   /** Whether a palette is the one a phone's sheet shows. */
   private inSheet(id: string): boolean {
     return this.phone && this.sheetId === id;
+  }
+
+  /** The palette the sheet keys a palette by: a drawer shows a tab's palette as the palette it is in. */
+  private sheetKey(id: string): string {
+    return this.drawer ? (this.layout.palettes[id]?.group ?? id) : id;
   }
 
   /** Whether a dock is down to its rail: folded, or with no palette open in it but `except`. */
@@ -1661,7 +1753,7 @@ export class Palettes {
   private dress(id: string): void {
     const el = this.els.get(id)!;
     // in a phone's sheet a palette shows as itself: its tabs are left to the title's switch
-    const sheeted = this.inSheet(id);
+    const sheeted = this.inSheet(id) && !this.drawer;
     const tabs = sheeted ? [id] : this.tabs(id);
     const front = sheeted ? id : this.front(id);
     const title = el.querySelector<HTMLElement>(".pal-title")!;
@@ -1722,9 +1814,19 @@ export class Palettes {
 
   /** Closes a palette; a tab leaves its palette first, and the next tab takes over a palette that closes. */
   private hide(id: string): void {
-    // a phone's sheet holds one palette: hiding it empties the sheet
+    // a phone's sheet holds one palette: hiding it empties the sheet (a drawer closes its tab, or all)
     if (this.phone) {
-      this.sheetId = null;
+      if (!this.drawer) {
+        this.sheetId = null;
+        return;
+      }
+      const p = this.layout.palettes[id];
+      if (!p) return;
+      if (p.group !== null) {
+        p.shown = false;
+        const host = this.layout.palettes[p.group];
+        if (host.tab === id) host.tab = null;
+      } else this.closeInDrawer(id);
       return;
     }
     // a palette with tabs passes its place to its next tab, and comes back above it
@@ -2223,7 +2325,7 @@ export class Palettes {
 
   /** The top bar's groups shown or hidden (a phone keeps them all, its tools being its bottom bar, but has no room for the menu bar's row). */
   private placeTop(): void {
-    for (const [id, el] of this.topGroups) el.hidden = id === "menus" ? !this.layout.top.menus || this.phone : !this.layout.top[id] && !this.phone;
+    for (const [id, el] of this.topGroups) el.hidden = id === "menus" ? !this.layout.top.menus || this.phoneQuery.matches : !this.layout.top[id] && !this.phoneQuery.matches;
   }
 
   /** A bar rolled up or not, and moved where its place has it (none of this on a phone). */
@@ -2231,7 +2333,7 @@ export class Palettes {
     const box = this.barBoxes.get(id);
     if (!box) return;
     const place = this.layout.barPlaces[id];
-    box.classList.toggle("hud-rolled", place.rolled && !this.phone);
+    box.classList.toggle("hud-rolled", place.rolled && !this.phoneQuery.matches);
     // the Mode bar fits its modes again to its width
     box.dispatchEvent(new Event("barroll"));
     this.fitBar(id);
@@ -2243,7 +2345,9 @@ export class Palettes {
     if (!box) return;
     const place = this.layout.barPlaces[id];
     const area = box.closest<HTMLElement>(".stage");
-    if (this.phone || !area || (place.dx === 0 && place.dy === 0)) {
+    // a drawer covers the drawing's right edge: the bars keep clear of it
+    const cover = this.drawer && !this.sheet.hidden ? this.sheet.offsetWidth : 0;
+    if (this.phoneQuery.matches || !area || (place.dx === 0 && place.dy === 0 && cover === 0)) {
       box.style.transform = "";
       this.barShift.delete(id);
       return;
@@ -2253,7 +2357,7 @@ export class Palettes {
     box.style.transform = "";
     const r = box.getBoundingClientRect();
     const a = area.getBoundingClientRect();
-    const dx = clamp(r.left + place.dx, a.left + GAP, Math.max(a.left + GAP, a.right - GAP - r.width)) - r.left;
+    const dx = clamp(r.left + place.dx, a.left + GAP, Math.max(a.left + GAP, a.right - cover - GAP - r.width)) - r.left;
     const dy = clamp(r.top + place.dy, a.top + GAP, Math.max(a.top + GAP, a.bottom - GAP - r.height)) - r.top;
     box.style.transform = `translate(${Math.round(dx)}px, ${Math.round(dy)}px)`;
     this.barShift.set(id, { dx, dy });
@@ -2285,9 +2389,14 @@ export class Palettes {
   private placeSheet(): void {
     const id = this.phone ? this.sheetId : null;
     const el = id === null ? undefined : this.els.get(id);
+    // a drawer is a tablet's: it covers the drawing's right edge, and the stage does not stand aside for it
+    const drawer = this.drawer && el !== undefined;
     this.sheet.hidden = el === undefined;
-    this.host.classList.toggle("sheet-open", el !== undefined);
-    this.host.classList.toggle("sheet-tall", el !== undefined && this.sheetStop === SHEET_STOPS.length - 1);
+    this.sheet.classList.toggle("drawer", drawer);
+    this.host.classList.toggle("sheet-open", el !== undefined && !drawer);
+    this.host.classList.toggle("drawer-open", drawer);
+    this.host.classList.toggle("sheet-tall", el !== undefined && !drawer && this.sheetStop === SHEET_STOPS.length - 1);
+    this.pinBtn.remove();
     if (id === null || el === undefined) {
       this.sheet.replaceChildren();
       return;
@@ -2296,6 +2405,13 @@ export class Palettes {
     // a palette in the sheet keeps no box of its own, and does not roll up
     el.classList.remove("floating", "collapsed", "splits", "tucked");
     for (const k of ["left", "top", "width", "height", "maxHeight", "zIndex", "flex"] as const) el.style[k] = "";
+    if (drawer) {
+      const head = el.querySelector<HTMLElement>(".pal-head");
+      head?.insertBefore(this.pinBtn, head.querySelector(".pal-close"));
+      this.pinBtn.setAttribute("aria-pressed", String(this.pinned));
+      this.sheet.replaceChildren(el);
+      return;
+    }
     this.sheet.replaceChildren(this.grip, el);
     this.host.style.setProperty("--sheet-h", `${SHEET_STOPS[this.sheetStop]}dvh`);
   }

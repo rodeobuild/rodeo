@@ -75,7 +75,7 @@ export function setDefaultAttributes(): void {
   store.drawAttrs = { ...o.attrs };
   defaults = { session: store.session, attrs: { ...o.attrs }, effects: { ...store.drawEffects } };
   store.emit("attrs");
-  toast("New objects draw with the selected object's attributes, now the default attributes.", "info");
+  toast("New objects draw with the selected object's attributes.", "info");
 }
 
 /** True when there is a default set to use: on the selected objects, or to put the palette back to. */

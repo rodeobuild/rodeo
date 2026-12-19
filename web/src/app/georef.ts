@@ -107,9 +107,9 @@ function readAngle(el: HTMLInputElement): number | null {
 
 function readLatLon(lat: HTMLInputElement, lon: HTMLInputElement): LatLon | { error: string; focus: HTMLElement } {
   const a = parseDegrees(lat.value);
-  if (a === null || Math.abs(a) > 90) return { error: "Latitude: enter degrees from -90 to 90, as 39.18, 39° 10' 32\" or 39d 10m 32s.", focus: lat };
+  if (a === null || Math.abs(a) > 90) return { error: "Latitude: enter -90 to 90, as 39.18 or 39° 10' 32\".", focus: lat };
   const o = parseDegrees(lon.value);
-  if (o === null || Math.abs(o) > 180) return { error: "Longitude: enter degrees from -180 to 180, as 39.18, 39° 10' 32\" or 39d 10m 32s.", focus: lon };
+  if (o === null || Math.abs(o) > 180) return { error: "Longitude: enter -180 to 180, as 39.18 or 39° 10' 32\".", focus: lon };
   return { lat: a, lon: o };
 }
 
@@ -141,7 +141,6 @@ export async function georeferencingDialog(): Promise<Georef | null> {
       fieldOf("Internal Origin's Latitude", lat),
       fieldOf("Internal Origin's Longitude", lon),
       fieldOf("Angle to True North", north, "°"),
-      h("p", { cls: "muted", text: "Local Transverse Mercator runs along the location's own meridian, and UTM takes the location's zone. Enter degrees as 39.18, 39° 10' 32\" or 39d 10m 32s, with a minus, S or W where it applies. The angle is true north's, clockwise from the drawing's Y axis. It's kept with the file's name in this browser, not in the file." }),
     ],
     check: () => {
       if (!on.checked) return { value: "off" };
@@ -152,7 +151,7 @@ export async function georeferencingDialog(): Promise<Georef | null> {
       const code = epsg.value.trim().replace(/^epsg:/i, "");
       if (code) {
         const known = /^\d+$/.test(code) ? systemOfEpsg(Number(code)) : null;
-        if (!known) return { error: "That EPSG code isn't one Rodeo has yet: it has 3857, and UTM's 326xx and 327xx.", focus: epsg };
+        if (!known) return { error: "That EPSG code isn't supported. Rodeo has 3857 and UTM's 326xx and 327xx.", focus: epsg };
         return { value: { ...place, ...known, north: angle } };
       }
       return { value: { ...place, system: system.value as GeoSystem, north: angle } };
@@ -238,7 +237,7 @@ export async function moveGeographicDialog(scene: Scene): Promise<void> {
       h("label", { cls: "menu-dialog-check" }, relative, "Move relative"),
       fieldOf("Azimuth", azimuth, "°"),
       fieldOf("Distance", distance, lengthSuffix(units)),
-      h("p", { cls: "muted", text: `The selection's middle is at ${formatDegrees(here.lat, "decimal", 6, "NS")}, ${formatDegrees(here.lon, "decimal", 6, "EW")}. An azimuth of 0° is the Y axis and 90° the X axis.` }),
+      h("p", { cls: "muted", text: `The selection's middle is at ${formatDegrees(here.lat, "decimal", 6, "NS")}, ${formatDegrees(here.lon, "decimal", 6, "EW")}.` }),
     ],
     check: () => {
       if (toPlace.checked) {

@@ -440,7 +440,6 @@ export async function organizationDialog(): Promise<void> {
       okLabel: "OK",
       cls: "org-class-dialog",
       body: [
-        h("p", { cls: "muted", text: "Objects set to use the class style (Object Info's Attributes) draw with these." }),
         classAttributeControls(doc, values),
         h(
           "label",
@@ -455,7 +454,7 @@ export async function organizationDialog(): Promise<void> {
           h("span", { cls: "menu-dialog-label", text: "Text style" }),
           textStyle,
         ),
-        h("p", { cls: "muted", text: styles.length ? "Texts set to Class Text Style (the Text menu or Object Info) follow it." : "This drawing has no text styles yet." }),
+        h("p", { cls: "muted", text: styles.length ? "Texts set to Class Text Style follow it." : "This drawing has no text styles yet." }),
       ],
       check: () => ({ value: { attrs: values, texture: Number(texture.value), textStyle: Number(textStyle.value) } }),
     });
@@ -481,7 +480,7 @@ export async function organizationDialog(): Promise<void> {
       title: `Levels: ${st.name.trim() || "New story"}`,
       okLabel: "OK",
       cls: "story-levels-dialog",
-      body: [...editor.body, h("p", { cls: "muted", text: "A design layer at a level takes the story's elevation plus the level's." })],
+      body: [...editor.body],
       check: () => {
         const read = editor.read();
         return "error" in read ? read : { value: read.levels };

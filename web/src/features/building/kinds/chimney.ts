@@ -77,7 +77,7 @@ function potFaces(c: Pt, shape: string, z0: number, z1: number): Face[] {
 export const chimney: BuildingKind = {
   name: "Rodeo Chimney",
   label: "Chimney",
-  blurb: "A masonry chimney with flues, a cap, clay pots, lead flashing and a fireplace",
+  blurb: "A masonry chimney with flues, a cap and a fireplace",
   place: "point",
   fields: [
     length("Width", "Width", 900, { min: 100, group: "Sizes" }),
@@ -107,7 +107,7 @@ export const chimney: BuildingKind = {
     const fs = v.num("FlueSize");
     const flues = Math.round(v.num("Flues"));
     if (H < TOP_HOLLOW) return "A chimney is at least 600 mm high, so its hollow top fits.";
-    if (flues * (fs + FLUE_WALL) + FLUE_WALL > W) return "The flues don't fit across the stack: each needs its size and a 115 mm wall, and the stack needs one more wall.";
+    if (flues * (fs + FLUE_WALL) + FLUE_WALL > W) return "The flues don't fit across the stack: make it wider or the flues smaller.";
     if (fs < 50) return "A flue is at least 50 mm square.";
     if (v.bool("Flashing") && (v.num("RoofPitch") < 5 || v.num("RoofPitch") > 70)) return "A roof pitch is between 5 and 70 degrees.";
     if (v.bool("Fireplace")) {

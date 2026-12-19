@@ -57,7 +57,7 @@ export async function mergeRecordFormatsDialog(): Promise<void> {
       field("Into", into),
       h("p", {
         cls: "muted",
-        text: "The first format's fields go to the end of the second's (a name it has already gets \"_\" in front). Objects with the first format's record have the second's, with their values, and the first format is deleted.",
+        text: "Fields and objects move to the second format, and the first is deleted.",
       }),
     ],
     check: () =>
@@ -97,7 +97,7 @@ export async function splitRecordFormatDialog(): Promise<void> {
       h("div", { cls: "menu-dialog-label split-fields-label", text: "Fields to split" }),
       fields,
       field("New Record Format name", name),
-      h("p", { cls: "muted", text: "The fields ticked move, with their values, to the new format, which every object with the source format's record has too." }),
+      h("p", { cls: "muted", text: "Ticked fields move to the new format, with their values." }),
     ],
     check: () => {
       const ticked = boxes.filter((b) => b.box.checked).map((b) => b.name);

@@ -145,7 +145,7 @@ export class FlyoverTool extends ViewingTool<FlyoverCentre> {
     const v = await toolPrefs(
       "Flyover Preferences",
       [{ kind: "number", key: "sensitivity", label: "Rotation Sensitivity", value: settings.sensitivity, min: 0.1, max: 5 }],
-      "How far a drag turns the view: 1 as the 3D view turns it, less for finer turns, more for faster ones.",
+      "How far a drag turns the view.",
     );
     if (v) settings.sensitivity = v.num("sensitivity");
   }
@@ -172,7 +172,7 @@ export class TranslateViewTool extends ViewingTool<TranslateMode> {
   hint(): string {
     return settings.translate === "pan"
       ? "In the 3D view, drag to slide the view across the screen · 1–2 mode"
-      : "In the 3D view, drag up to move in along the sightline, down to move out · 1–2 mode";
+      : "Drag up to move in along the sightline, down to move out · 1–2 mode";
   }
 }
 
@@ -193,7 +193,7 @@ export class WalkthroughTool extends ViewingTool<WalkMode> {
     const v = await toolPrefs(
       "Walkthrough Preferences",
       [{ kind: "length", key: "height", label: "Viewer Height", value: settings.viewerHeight, zero: true }],
-      "Where the viewer's eye starts above the active layer's plane each time the tool is picked, looking level. Walk: drag up to go forward, down to go back, sideways to turn. Look Around: drag to turn and tilt the view where the viewer stands. Elevator: drag up and down to ride up and down. W A S D or the arrows still walk, Q and E go down and up.",
+      "Where the eye starts above the active layer's plane, looking level.",
     );
     if (v) settings.viewerHeight = v.num("height");
   }

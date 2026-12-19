@@ -121,7 +121,7 @@ function count(label: string, value: number, min: number, max: number, set: (v: 
 
 /** The Patch Wizard's lines of text above its table: what the patch would do, and what it can't. */
 function wizardStatus(lines: readonly PatchLine[], scope: readonly Fixture[], all: readonly Fixture[]): HTMLElement[] {
-  if (scope.length === 0) return [h("p", { cls: "patch-summary", text: "No instruments in scope. Choose All instruments, or select some on the drawing." })];
+  if (scope.length === 0) return [h("p", { cls: "patch-summary", text: "No instruments in scope. Choose All instruments, or select some." })];
   const touched = universeMap(withPatch(all, lines)).filter((u) => lines.some((l) => l.universe === u.universe));
   const uses = touched.map((u: UniverseInfo) => `universe ${u.universe} used ${u.used} of ${UNIVERSE_SIZE}`).join(", ");
   const left = scope.length - lines.length;
@@ -154,7 +154,7 @@ function wizardTab(): HTMLElement {
   apply.addEventListener("click", () => {
     const lines = proposedLines();
     if (lines.length === 0) {
-      toast("Nothing to patch: choose All instruments, or select some on the drawing.", "info");
+      toast("Nothing to patch. Choose All instruments, or select some.", "info");
       return;
     }
     const edits = lines.map((l) => ({ id: l.f.id, edit: { universe: l.universe, address: l.address } }));
@@ -191,11 +191,11 @@ function numberingTab(): HTMLElement {
     const lines = numberLines();
     const how =
       numbering.mode === "units"
-        ? "Units count up from the start number in each position, from stage right to stage left."
+        ? "Units count up from the start number, stage right to stage left."
         : numbering.by === "each"
           ? "Each instrument gets its own channel, in position order."
           : "Instruments with the same purpose and colour share a channel.";
-    const text = lines.length ? `${counted(lines.length, "instrument")} to number. ${how}` : "No instruments in scope. Choose All instruments, or select some on the drawing.";
+    const text = lines.length ? `${counted(lines.length, "instrument")} to number. ${how}` : "No instruments in scope. Choose All instruments, or select some.";
     status.replaceChildren(h("p", { cls: "patch-summary", text }));
     table.refresh();
   };
@@ -203,7 +203,7 @@ function numberingTab(): HTMLElement {
   apply.addEventListener("click", () => {
     const lines = numberLines();
     if (lines.length === 0) {
-      toast("Nothing to number: choose All instruments, or select some on the drawing.", "info");
+      toast("Nothing to number. Choose All instruments, or select some.", "info");
       return;
     }
     const unit = numbering.mode === "units";
@@ -334,7 +334,7 @@ function mapTab(): HTMLElement {
   const index = new Map(list.map((f, i) => [f.id, i] as const));
   const clashes = conflicts(list).length;
   const notes: HTMLElement[] = [];
-  if (maps.length === 0) notes.push(noteLine("No instrument is patched yet. Patch Wizard gives each one a universe and address."));
+  if (maps.length === 0) notes.push(noteLine("No instrument is patched yet. Use Patch Wizard."));
   else notes.push(noteLine(`${counted(maps.length, "universe")} in use, ${counted(list.filter((f) => f.universe > 0 && f.address > 0).length, "instrument")} patched.`));
   if (clashes > 0) notes.push(noteLine(`${counted(clashes, "pair")} of instruments share addresses, outlined in red on the map.`, "th-bad"));
   return h("div", { cls: "patch-scroll" }, ...notes, ...maps.map((m) => universeGrid(m, index)));

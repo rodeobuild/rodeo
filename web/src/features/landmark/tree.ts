@@ -89,7 +89,6 @@ function follow(s: EditSession, before: Params): void {
 
 export const existingTree: LandmarkKind = {
   name: EXISTING_TREE,
-  note: "A Landmark existing tree: a change to its size, zones or action draws it again Rodeo's way; until then it shows as Vectorworks drew it",
   groups: [
     { title: "Tree", fields: ["Tree No", "Genus Species", "Common Name", "Origin", "Age", "Year Planted", "Location", "RL"] },
     { title: "Size", fields: ["Height", "Hgt First Branch", "Canopy", "UseCanopyMin", "CanopyMin", "CanopyRotate", "Calliper", "DiamAtButtress"] },

@@ -512,7 +512,7 @@ function reveal(item: DiffItem): void {
 function renderPalette(): void {
   const s = state;
   if (!s) {
-    body.replaceChildren(h("p", { cls: "br-note", text: "Not comparing. Use File › Branches › Compare… to compare two drawings." }));
+    body.replaceChildren(h("p", { cls: "br-note", text: "Not comparing. Use File › Branches › Compare…" }));
     return;
   }
   const d = s.diff;

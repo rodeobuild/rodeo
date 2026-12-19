@@ -84,7 +84,7 @@ function valueControl(doc: VwxDocument, f: RecordField): { el: HTMLElement; read
 async function apply(doc: VwxDocument, defs: readonly SymbolInfo[], format: number, fields: Record<string, RecordValue>): Promise<void> {
   const name = doc.recordFormats().find((f) => f.format === format)?.name ?? "";
   const n = defs.length;
-  if (!(await confirmDialog("Change Fields", `Change the "${name}" record of ${n} symbol definition${n === 1 ? "" : "s"}? Symbols already placed keep their own values.`, "Change"))) return;
+  if (!(await confirmDialog("Change Fields", `Change the "${name}" record of ${n} symbol definition${n === 1 ? "" : "s"}? Placed symbols keep their own values.`, "Change"))) return;
   const done = attempt("Change Fields", (s) => s.setSymbolRecordFields(format, defs.map((d) => ({ symbol: d.index, fields }))));
   if (done) toast(`${n} symbol definition${n === 1 ? "" : "s"} changed.`, "info");
 }
@@ -117,7 +117,6 @@ export async function changeOneFieldDialog(): Promise<void> {
       ...body,
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Field Name" }), fieldList),
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "New Value" }), valueSlot),
-      h("p", { cls: "muted", text: "Symbol definitions with this record change; symbols already placed keep their own values." }),
     ],
     check: () => {
       if (!control) return { error: "The record format has no field to change.", focus: format };

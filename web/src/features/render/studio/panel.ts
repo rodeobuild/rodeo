@@ -211,7 +211,7 @@ export function renderPanel(): HTMLElement {
     ai.hidden = !(offersAi && shown === "ai");
     const on = studioOn();
     studioBtn.setAttribute("aria-pressed", String(on));
-    studioBtn.title = on ? "Leave Render Studio (Esc)" : "Render Studio: the 3D view and these settings alone, with the frame Render takes";
+    studioBtn.title = on ? "Leave Render Studio (Esc)" : "Render Studio: just the 3D view and these settings";
     studioBtn.classList.toggle("active", on);
     const st = statusOf(liveProgress());
     statusText.textContent = st.text;

@@ -140,9 +140,7 @@ export async function centerDrawingOnOrigin(scene: Scene, view: View): Promise<v
   const units = s.doc.info.units;
   const ok = await confirmDialog(
     "Center Drawing on Internal Origin",
-    `The farthest object is ${formatLength(farthest(boxes, 0, 0), units)} from the internal origin; ` +
-      `centred, it will be ${formatLength(farthest(boxes, dx, dy), units)}. Every object on the design layers moves, ` +
-      `hidden ones too, and the sheets' viewports go on showing the same parts. Coordinates are read from the internal origin, so they change.`,
+    `The farthest object is ${formatLength(farthest(boxes, 0, 0), units)} from the internal origin; centred, it will be ${formatLength(farthest(boxes, dx, dy), units)}. Every object on the design layers moves, so coordinates change.`,
     "Center",
   );
   if (!ok || store.session !== s) return;

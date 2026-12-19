@@ -67,7 +67,7 @@ export async function simplifyPolysDialog(given?: readonly string[]): Promise<vo
     body: [
       h("p", {
         cls: "muted",
-        text: `Takes corner vertices from ${ids.length}${given ? "" : " selected"} object${ids.length === 1 ? "" : "s"}: within the deviation the outline stays where it was (0 takes collinear vertices); those within the distance of a neighbour go (0 takes coincident ones). Start and end vertices and curves stay.`,
+        text: `Takes corner vertices from ${ids.length}${given ? "" : " selected"} object${ids.length === 1 ? "" : "s"}. Start and end vertices and curves stay.`,
       }),
       ...options.flatMap((o) => o.nodes),
     ],

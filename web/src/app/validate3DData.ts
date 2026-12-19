@@ -30,7 +30,7 @@ export async function validate3DDataDialog(): Promise<void> {
     await showDialog<true>({
       title: "Validate 3D Data",
       okLabel: "OK",
-      body: [h("p", { cls: "menu-dialog-text", text: "None of the selected objects is 3D source data: select 3D polygons, or groups of them." })],
+      body: [h("p", { cls: "menu-dialog-text", text: "Nothing selected is 3D source data: select 3D polygons or their groups." })],
       check: () => ({ value: true }),
     });
     return;

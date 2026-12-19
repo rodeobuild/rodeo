@@ -250,7 +250,7 @@ export class FrameTool extends BaseTool {
   private box: BBox | null = null;
 
   hint(): string {
-    return "Drag to make a frame · Shift for a square or circle · Double-click an empty frame to put a picture in it.";
+    return "Drag to make a frame · Shift: square or circle · Double-click to add a picture";
   }
 
   toolOptions(): readonly ToolSetting[] {

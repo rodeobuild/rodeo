@@ -66,7 +66,7 @@ export function lookTab(): HTMLElement {
   // effects: what Realistic adds to its light (the path tracer finds the shading and reflections itself)
   const ao = effect("Ambient occlusion", (v) => ({ ao: v }), d.effects.ao);
   const reflections = effect("Reflections", (v) => ({ reflections: v }), d.effects.reflections);
-  const reflectionsNote = note("Shiny faces mirror the model in Realistic; Path Traced finds both itself.");
+  const reflectionsNote = note("For Realistic. Path Traced finds reflections itself.");
   const bloom = effect("Bloom", (v) => ({ bloom: v }), d.effects.bloom);
   const threshold = slider("Threshold", {
     min: 0,

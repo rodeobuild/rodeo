@@ -88,7 +88,7 @@ export class ClipTool extends BaseTool {
       .filter((t): t is { id: string; outline: Pt[] } => t !== null);
     const viewports = [...store.selection].filter((id) => doc.viewport(id) !== null);
     if (targets.length === 0 && viewports.length === 0) {
-      toast("Clip works on closed shapes: polygons, rectangles, circles and closed polylines.", "info");
+      toast("Clip needs a closed shape. Select one first.", "info");
       return;
     }
     const mode = this.mode;
@@ -98,7 +98,7 @@ export class ClipTool extends BaseTool {
       s.batch(() => {
         const kept: string[] = [];
         let cut = false;
-        let note: string | null = viewportOnly ? "A viewport can only be cropped to a shape: use Inclusion to keep what is inside." : null;
+        let note: string | null = viewportOnly ? "A viewport can only be cropped to a shape. Use Inclusion instead." : null;
         for (const vp of viewports) {
           kept.push(vp);
           if (mode !== "inclusion") continue;

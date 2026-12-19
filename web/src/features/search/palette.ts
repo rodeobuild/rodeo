@@ -82,7 +82,7 @@ export function openSearch(initial = "", ask = false): void {
       role: "combobox",
       "aria-expanded": "true",
       "aria-label": "Search everything",
-      placeholder: ask && canAsk() ? "Ask the agent, or search" : "Search commands, tools, preferences, layers, classes, symbols and objects",
+      placeholder: ask && canAsk() ? "Ask the agent, or search" : "Search commands, tools, layers and objects",
     },
   });
   const list = h("div", { cls: "sx-list", attrs: { role: "listbox", "aria-label": "Results" } });

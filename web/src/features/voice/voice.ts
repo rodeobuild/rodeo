@@ -13,9 +13,11 @@ import { toast } from "../../app/toast.ts";
 import type { FaceHit, View3D } from "../../app/view3d.ts";
 import { currentUser, onUser, refreshUser, serverConfig, userLoaded, userReady } from "../../platform/api.ts";
 import type { AiCreditTerms, ServerConfig } from "../../platform/protocol.ts";
-import { formatCredit, topUpButtons } from "../account/credit.ts";
+import { formatCredit, sellsHere, topUpButtons } from "../account/credit.ts";
 import { requireSignIn } from "../account/signin.ts";
-import { inShell } from "../../platform/shell.ts";
+import { inMobileShell, inShell } from "../../platform/shell.ts";
+import { appServer } from "../../platform/shellNet.ts";
+import { config as accountConfig, onConfig } from "../account/config.ts";
 import { askAgent, agentGate, forgetVoiceThread, replyText, type AskInput, type AskSubject } from "./agent.ts";
 import type { Pin, Word } from "./command.ts";
 import { costLine, creditTermsOf, micTip, privacyLines, readiness, speechHints, transcribeOn, type Engine, type Readiness } from "./engine.ts";
@@ -168,6 +170,9 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
 
   /** Whether voice can start now, and on which speech to text. */
   function readinessNow(): Readiness {
+    // The app asks the server nothing until someone signs in, so it has no config yet: that is a
+    // sign-in away, not a copy of Rodeo without accounts.
+    if (cfg === null && appServer() && userLoaded() && !currentUser()) return { kind: "signin" };
     return readiness({ support, settings: voiceSettings(), config: cfg, user: userLoaded() ? currentUser() : undefined });
   }
 
@@ -323,7 +328,7 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
           {
             tone: "info",
             title: BLOCK_TITLE["no-accounts"],
-            body: inShell() ? "They run on rodeo.build: open it in a browser to use them." : "This copy of Rodeo has no account server, so voice commands are off here.",
+            body: inShell() ? "They run on rodeo.build: open it in a browser to use them." : "This copy of Rodeo has no account server, so voice commands are off.",
             actions: [],
           },
           INFO_MS,
@@ -339,8 +344,8 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
             title: BLOCK_TITLE["no-speech"],
             body:
               support.browser === "firefox"
-                ? "Firefox has no speech recognition of its own, and this server doesn't turn speech into text."
-                : "This browser has no speech recognition, and this server doesn't turn speech into text.",
+                ? "Firefox has no speech recognition. Try Chrome, Edge or Safari."
+                : "This browser has no speech recognition. Try Chrome, Edge or Safari.",
             actions: [{ label: "Settings…", run: () => void openVoiceSettings() }],
           },
           INFO_MS,
@@ -351,7 +356,7 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
           {
             tone: "info",
             title: "Sign in to use voice commands",
-            body: "Rodeo's agent carries out what you say, and it needs an account. Signing in is free.",
+            body: "Signing in is free.",
             actions: [signInAction()],
           },
           ERROR_MS,
@@ -379,8 +384,8 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
   function creditCard(terms: AiCreditTerms, balance: number): UiOutcome {
     return {
       tone: "info",
-      title: "Add AI credit to use voice commands",
-      body: `Rodeo's agent carries out what you say, using AI credit as the Agents panel does. You have ${formatCredit(balance, terms.currency)}, and a command needs ${formatCredit(terms.hold, terms.currency)} to start.`,
+      title: sellsHere() ? "Add AI credit to use voice commands" : "You're out of AI credit",
+      body: `You have ${formatCredit(balance, terms.currency)}. A command needs ${formatCredit(terms.hold, terms.currency)} to start.`,
       actions: [],
       extra: topUpButtons(terms, (m) => toast(m)),
     };
@@ -408,7 +413,9 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
     const keys =
       how === "hold"
         ? `Release ${keyLabel(s.key)} to send · Esc cancels · Click to point`
-        : "Tap the mic to send · Esc cancels · Click to point";
+        : inMobileShell()
+          ? "Tap the mic to send · Tap the drawing to point"
+          : "Tap the mic to send · Esc cancels · Click to point";
     ui.listen(anchor, keys);
     // the toggle and Right Option take the pan key, so clicks pin and drags pan (Space is already down for its hold)
     if (how === "toggle" || s.key === "AltRight") {
@@ -446,7 +453,7 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
           {
             tone: "info",
             title: "Brave's speech service didn't answer",
-            body: `Rodeo's server will turn your speech into text from now on, using a little AI credit each time. ${key === "none" ? "Tap the mic" : `Hold ${keyLabel(key)}`} and speak again.`,
+            body: `Rodeo's server takes over, using a little AI credit each time. ${key === "none" ? "Tap the mic" : `Hold ${keyLabel(key)}`} and speak again.`,
             actions: [settings],
           },
           ERROR_MS,
@@ -457,7 +464,7 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
           primary: true,
           run: () => {
             saveVoiceSettings({ engine: "server" });
-            card({ tone: "info", title: "Rodeo's server will turn your speech into text, using a little AI credit each time.", actions: [] }, INFO_MS);
+            card({ tone: "info", title: "Rodeo's server now turns your speech into text, using a little AI credit.", actions: [] }, INFO_MS);
           },
         };
         card({ tone: "error", title: message, actions: [useServer, settings] }, ERROR_MS);
@@ -475,7 +482,7 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
       void refreshUser();
     }
     // the server's out-of-credit sentence names the agents; here it is about voice
-    card({ tone: "error", title: kind === "credit" ? OUT_OF_CREDIT : message, actions, extra }, ERROR_MS);
+    card({ tone: "error", title: kind === "credit" ? (sellsHere() ? OUT_OF_CREDIT : "You're out of AI credit.") : message, actions, extra }, ERROR_MS);
     paintMics();
   }
 
@@ -705,8 +712,10 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
       const onDevice = eng === "browser" && s.onDevice && status === "available";
       const first =
         s.key === "none"
-          ? "Tap the mic, say what to do, and tap it again. Click while you speak to point at things and places: “move this here”."
-          : `Hold ${keyLabel(s.key)}, say what to do, and let go. Click while you speak to point at things and places: “move this here”.`;
+          ? inMobileShell()
+            ? "Tap the mic and speak. Tap the drawing to point: “move this here”."
+            : "Tap the mic and speak. Click to point: “move this here”."
+          : `Hold ${keyLabel(s.key)} and speak. Click to point: “move this here”.`;
       const terms = creditTermsOf(cfg);
       const lines = privacyLines({
         browser: support.browser,
@@ -714,6 +723,7 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
         onDevice,
         by: cfg?.voice?.by ?? null,
         under: terms ? formatCredit(0.01, terms.currency) : null,
+        app: inMobileShell(),
       });
       const tip = micTip(support.browser, eng);
       ui.intro("Talk to Rodeo", [first, ...lines, ...(tip ? [tip] : [])], [
@@ -799,6 +809,16 @@ export function installVoice(ctx: AppContext, mics: MicButton[]): (m: MicButton)
     paintMics();
   });
   void userReady().then(() => paintMics());
+  // the app has no config until someone signs in (platform/api.ts): it comes then
+  if (appServer()) {
+    onConfig(() => {
+      const now = accountConfig();
+      if (now) {
+        cfg = now;
+        paintMics();
+      }
+    });
+  }
 
   // signing in carries on from a sign-in card: the first-use card, the credit card, or "Hold Space and speak"
   onUser((u) => {

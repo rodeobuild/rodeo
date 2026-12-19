@@ -21,7 +21,7 @@ const PIPE_KEY = "loads.pipe";
 const VIEW_W = 640;
 const PLOT_LEFT = 44;
 const PLOT_RIGHT = VIEW_W - 44;
-const CHECK_NOTE = "A planning check, not an engineer's calculation. It doesn't check cable, shackles, bridles or dynamic loads, and a qualified rigger must sign off the hang.";
+const CHECK_NOTE = "A planning check, not an engineer's calculation. A qualified rigger must sign off the hang.";
 
 interface Row {
   readonly pos: LoadPosition;
@@ -54,7 +54,7 @@ function useClass(pct: number | null): string | undefined {
 function editLimit(r: Row, text: string, set: (info: PositionInfo, kg: number) => PositionInfo, redraw: () => void): void {
   const kg = kgOf(text);
   if (kg === null) toast("Enter a weight in kg, 0 or more.", "info");
-  else if (r.pos.name === NO_POSITION) toast("Instruments with no Position hang on no batten. Give them a Position to set its limits.", "info");
+  else if (r.pos.name === NO_POSITION) toast("Instruments with no Position hang on no batten. Give them a Position first.", "info");
   else saveInfo("Set Limit", set(infoOf(r.pos.name, infosNow()), kg));
   redraw();
 }
@@ -183,7 +183,7 @@ function detailOf(row: Row, redraw: () => void, close: () => void): HTMLElement 
   const closeButton = h("button", { cls: "btn", text: "Close Detail", attrs: { type: "button" } });
   closeButton.addEventListener("click", () => close());
   if (pos.name === NO_POSITION) {
-    return h("div", { cls: "loads-detail" }, head, noteLine("Instruments with no Position hang on no batten, so there is no beam to check. Give them a Position to check their hang."), closeButton);
+    return h("div", { cls: "loads-detail" }, head, noteLine("Give them a Position to check their hang."), closeButton);
   }
   const usage = check.usePct === null ? "" : ` ${kgText(check.totalKg)} of ${kgText(pos.capacityKg)}, ${Math.round(check.usePct)}% used.`;
   const status = h("p", { cls: check.level === "bad" ? "th-bad" : check.level === "unset" ? "th-warn" : undefined, text: `Status: ${check.status}.${usage}` });
@@ -193,7 +193,7 @@ function detailOf(row: Row, redraw: () => void, close: () => void): HTMLElement 
     return h("li", { text: `Hoist ${i + 1} at ${lengthText(mm)}: ${kgText(r)}${pulls}` });
   });
   const notes: HTMLElement[] = [];
-  if (check.beam.unstable) notes.push(noteLine("Hung from one hoist: it balances on that point, so nothing bends and the hoist takes the whole weight."));
+  if (check.beam.unstable) notes.push(noteLine("Hung from one hoist, which takes the whole weight."));
   if (pos.hangs.some((hang) => hang.offsetMm > pos.lengthMm)) notes.push(noteLine("Some instruments hang past the batten's end: make the length longer.", "th-bad"));
   const hoistCap = pos.supportCapacityKg > 0 ? `Each hoist may carry ${kgText(pos.supportCapacityKg)}.` : "No limit set for each hoist.";
   return h(

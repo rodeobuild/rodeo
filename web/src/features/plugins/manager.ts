@@ -142,7 +142,7 @@ class Manager {
 
   private async remove(rec: PluginRecord): Promise<void> {
     const name = displayName(rec);
-    const ok = await confirmDialog("Delete " + name + "?", "Its code is removed from this browser. Export it first to keep a copy.", "Delete");
+    const ok = await confirmDialog("Delete " + name + "?", "Its code leaves this browser. Export it first to keep a copy.", "Delete");
     if (!ok) return;
     try {
       await removePlugin(rec.id);
@@ -182,7 +182,7 @@ class Manager {
         header.description ? h("p", { cls: "muted", text: header.description }) : null,
         h("p", { cls: "muted", text: [header.version ? "v" + header.version : "", header.author].filter(Boolean).join(" · ") || file.name }),
         h("p", { cls: "pi-warning", text: WARNING }),
-        h("p", { cls: "muted", text: "It is installed turned off. Turn it on in the Manager to use its menu items." }),
+        h("p", { cls: "muted", text: "It is installed turned off. Turn it on in the Manager." }),
       ].filter((n): n is HTMLParagraphElement => n !== null),
       check: () => ({ value: true }),
     });

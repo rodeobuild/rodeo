@@ -101,7 +101,7 @@ export async function colourSpacesDialog(): Promise<void> {
   const v = await toolPrefs(
     "Colour Spaces",
     [{ kind: "choice", key: "by", label: "Colour by", value: options.some((o) => o.value === current) ? current : "", options }],
-    "Colours the rooms on the design layers for this session only; the drawing's own colours come from its visualisation when one is chosen. Not saved in the file.",
+    "Colours the rooms for this session only. Not saved in the file.",
   );
   if (!v) return;
   const key = v.choice("by");
@@ -124,7 +124,7 @@ export async function colourSpacesDialog(): Promise<void> {
     name = f.name;
     colourings.set(doc, { key, name, viz: f });
   }
-  toast(`Rooms are coloured by ${name}. This is a view setting: it is not saved in the file.`, "info");
+  toast(`Rooms are coloured by ${name}: a view setting, not saved in the file.`, "info");
   for (const f of listeners) f();
   appContext()?.requestDraw();
 }

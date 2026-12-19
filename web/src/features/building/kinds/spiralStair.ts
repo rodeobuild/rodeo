@@ -105,7 +105,7 @@ export const spiralStair: BuildingKind = {
     if (v.num("Height") <= 0) return "The height must be more than 0.";
     if (v.num("RiserMax") <= 0) return "The maximum riser must be more than 0.";
     const g = geometry(v);
-    if (g.n < 2) return "The height is within one riser: the stair needs a larger height or a smaller maximum riser.";
+    if (g.n < 2) return "The height is within one riser. Make it taller or the maximum riser smaller.";
     if (g.clear <= 0) return "The handrail would run into the column.";
     return null;
   },

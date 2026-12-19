@@ -22,7 +22,7 @@ import { BaseTool, strokeScreen, type Painter, type PointerInfo } from "../tools
 import { layerScale } from "./detailing.ts";
 
 const UNSUPPORTED = "HopOver works on lines and open polygons and polylines.";
-const NOTHING = "Nothing crosses the line's straight piece here: click where another line crosses it.";
+const NOTHING = "Nothing crosses the straight piece here. Click where a line crosses it.";
 /** a hop's radius on paper, mm */
 const RADIUS_MM = 1.5;
 
@@ -59,7 +59,7 @@ export class HopOverTool extends BaseTool {
           ],
         },
       ],
-      "Click a line where another crosses it: the clicked line hops over the other in a half circle, its radius on paper, at the crossing nearest the click. A line or open polygon becomes a polyline, the hop a true arc in it; markers, class and attributes stay. Closed shapes, curves and symbols aren't hopped. A ConnectCAD circuit keeps its hop over the circuit crossing it as either moves; a circuit selected first hops where it crosses the one clicked.",
+      "Click a line where another crosses it: it hops over.",
     );
     if (!v) return;
     this.radiusMm = v.num("radius");

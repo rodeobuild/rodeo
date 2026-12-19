@@ -81,10 +81,6 @@ async function chooseOptions(selected: number, units: string | undefined): Promi
       field("1 Jackfield Swan-Neck", swanNeck),
       field("2 Equipment Tail", tail),
       field("3 False Floor Depth", floor),
-      h("p", {
-        cls: "muted",
-        text: "A circuit gets a length when the devices at its ends have equipment items of their names: in one rack, the height between them; in racks side by side, down to the floor, under it along the row and up again; otherwise the shortest way along the cable paths, from a rack or equipment a path reaches, or the drop point equipment names, adding the drop points' Cable Slack. Each end adds a tail, or the swan-neck at a patch panel. A Cable Length typed in is kept.",
-      }),
     ],
     check: () => {
       const read = (el: HTMLInputElement): number | null => {

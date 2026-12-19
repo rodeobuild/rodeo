@@ -110,7 +110,7 @@ export class GreatCircleTool extends TwoPointTool {
         },
         { kind: "check", key: "reverse", label: "Reverse", value: this.reverse },
       ],
-      "The distance and direction are worked out over the WGS 84 ellipsoid when it's placed, and don't change if the line is moved.",
+      "Distance and direction are fixed when placed.",
     );
     if (!v) return;
     this.showDistance = v.flag("distance");
@@ -231,11 +231,11 @@ export class GraticuleTool extends PathTool {
         },
         { kind: "number", key: "precision", label: "Label Precision", value: this.precision, min: 0, max: 8, integer: true },
       ],
-      "Major lines take the pen you draw with, and grid lines grey. Cartesian spacing is read as degrees where the grid starts, so the lines stay true parallels and meridians.",
+      "Major lines take the drawing pen. Grid lines are grey.",
     );
     if (!v) return;
     this.cartesian = v.choice("kind") === "cartesian";
-    if (parseDegrees(v.choice("startLat")) === null || parseDegrees(v.choice("startLon")) === null) toast("The start's latitude or longitude wasn't degrees, so it stays as it was.", "info");
+    if (parseDegrees(v.choice("startLat")) === null || parseDegrees(v.choice("startLon")) === null) toast("The start's latitude or longitude isn't in degrees. Left as it was.", "info");
     else {
       this.startLat = v.choice("startLat");
       this.startLon = v.choice("startLon");
@@ -272,8 +272,8 @@ export class GraticuleTool extends PathTool {
     const problem = graticuleProblem(t);
     if (problem) return problem;
     const lines = graticuleLines(g, points, t);
-    if (!lines) return "That many lines is too many: widen the spacing or draw a smaller area.";
-    if (!lines.length) return "No grid lines fall in that area: check the spacing and where the grid starts.";
+    if (!lines) return "Too many lines: widen the spacing or draw a smaller area.";
+    if (!lines.length) return "No grid lines in that area. Check the spacing and where it starts.";
     const grey = colorMatcher()(GREY);
     const height = TEXT_MM * scale;
     const parts: Part[] = [];
@@ -470,7 +470,7 @@ export class SurveyPointTool extends BaseTool {
         { kind: "check", key: "useElevation", label: "Use Project Elevation", value: this.useElevation },
         { kind: "length", key: "elevation", label: "Project Elevation", value: this.elevation, zero: true },
       ],
-      "There are no reference points for triangulation, and the label doesn't change if the survey point is moved or the drawing is placed again.",
+      "The label doesn't change if the survey point is moved.",
     );
     if (!v) return;
     this.main = readFormat(v, "main");
@@ -549,7 +549,7 @@ export class GisStakeTool extends PathTool {
   }
 
   async preferences(): Promise<void> {
-    const v = await toolPrefs("GIS Stake Preferences", coordinateFields("", "", this.format), "There's no background map, and no Set Geolocation afterwards: a stake's label is as it was when placed.");
+    const v = await toolPrefs("GIS Stake Preferences", coordinateFields("", "", this.format), "A stake's label is kept as it was when placed.");
     if (v) this.format = readFormat(v, "");
   }
 

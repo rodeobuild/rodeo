@@ -67,7 +67,7 @@ export class MeasureTool extends BaseTool {
     if (this.path.length === 0) return "Click the start point · 1–2 mode";
     if (this.frozen) return "Click to measure again · Esc clears";
     if (this.mode === "single") return `Click the end point · Shift ${ANGLE_STEP_DEG}° · Esc clears`;
-    return `Click the next point · Double-click or Enter ends · Shift ${ANGLE_STEP_DEG}° · Esc clears`;
+    return `Click the next point · Double-click or Enter ends · Esc clears`;
   }
 
   down(p: PointerInfo): void {

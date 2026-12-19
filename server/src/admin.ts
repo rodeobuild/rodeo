@@ -27,7 +27,7 @@ import {
 } from "../../web/src/platform/protocol.ts";
 import { deleteAccount } from "./account.ts";
 import { logAdmin } from "./adminLog.ts";
-import { isAdmin, onNewUser, planOf, requireUser, type UserRow } from "./auth.ts";
+import { isAdmin, onNewUser, planOf, requireUser, signedInByToken, type UserRow } from "./auth.ts";
 import { config } from "./config.ts";
 import { addCredit, MICRO } from "./credit.ts";
 import { all, get, run } from "./db.ts";
@@ -44,6 +44,8 @@ const ONLINE = 3 * MINUTE;
 
 export function requireAdmin(c: Context): UserRow {
   const user = requireUser(c);
+  // the admin pages are not in the apps: a request signed in by an app's token is refused here
+  if (signedInByToken(c)) fail(403, "Use rodeo.build in a browser for this", "forbidden");
   if (!isAdmin(user)) fail(403, "Only admins can see this", "forbidden");
   return user;
 }

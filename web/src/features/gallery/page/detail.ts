@@ -234,7 +234,7 @@ function ownerPanel(e: GalleryEntry, fileId: string): HTMLElement {
     "div",
     { cls: "gal-owner" },
     h("p", { cls: "gal-panel-title", text: "This is yours." }),
-    h("p", { cls: "gal-muted", text: "Change the details, the version or the cover from File › Share › Publish to Gallery… in Rodeo." }),
+    h("p", { cls: "gal-muted", text: "Change it from File › Share › Publish to Gallery…" }),
     h(
       "div",
       { cls: "gal-actions" },
@@ -283,7 +283,7 @@ function forkDialog(e: GalleryEntry): void {
       });
   });
   m.body.append(
-    h("p", { text: "A copy goes into your drawings. The original stays as it is, and your copy keeps the credit:" }),
+    h("p", { text: "A copy goes into your drawings, and keeps the credit:" }),
     h("p", { cls: "gal-credit-line", text: `“${e.title}” by ${e.creditName}, ${licence?.name ?? e.licence}.` }),
   );
   if (e.licence === "CC-BY-SA-4.0") m.body.append(h("p", { text: "Changes you publish must use CC BY-SA 4.0 too." }));
@@ -345,7 +345,7 @@ function unpublishDialog(e: GalleryEntry): void {
         err.textContent = errorMessage(caught);
       });
   });
-  m.body.append(h("p", { text: "Take it out of the gallery? Its page goes at once. Forks people have made stay theirs." }), err, footRow(m.close, go));
+  m.body.append(h("p", { text: "Take it out of the gallery? Its page goes at once. Forks stay theirs." }), err, footRow(m.close, go));
 }
 
 /** The admin's Hide box: the reason is required, and the owner is emailed it. */

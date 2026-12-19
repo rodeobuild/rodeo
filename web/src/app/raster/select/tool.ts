@@ -240,7 +240,7 @@ export class PixelSelectTool extends BaseTool {
       case "lasso":
         return "Drag round the area";
       case "polygon":
-        return "Click corners · Double-click or click the first to close · Backspace removes one · Esc cancels";
+        return "Click corners · Double-click to close · Backspace removes one · Esc cancels";
       case "magnetic":
         return "Click the edge to start · Move along the edge · Double-click to close";
       case "object":

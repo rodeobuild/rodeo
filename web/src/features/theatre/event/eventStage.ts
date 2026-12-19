@@ -197,7 +197,7 @@ export async function createStage(): Promise<void> {
   if (!s) return;
   const shapes = selectedShapes();
   if (!shapes.length) {
-    toast("Create Stage: select a closed shape (a rectangle, polygon or closed polyline) the size of the stage.", "info");
+    toast("Create Stage: select a closed shape the size of the stage.", "info");
     return;
   }
   const d = lastStage ?? firstStage();
@@ -216,7 +216,6 @@ export async function createStage(): Promise<void> {
       ...lookFields(d),
       { kind: "check", key: "deleteShape", label: "Delete the shape after", value: d.deleteShape },
     ],
-    "Standard decks lie on a grid square to the shape's longest side, from a corner of it; where the edge cuts one, what's inside is a smaller deck when it's still a rectangle, else a stage plug. Simple and Border stages stand as blocks in 3D; Deck Only is the top alone (its legs marked by loci); Legs-Basic puts the top on legs, which Minimize Leg Count leaves out where a neighbouring piece's leg stands beside them. Legs out of sight under the top are drawn dashed.",
   );
   if (!v || store.session !== s) return;
   const set: StageSettings = {
@@ -325,7 +324,7 @@ export async function createStair(): Promise<void> {
       { kind: "length", key: "height", label: "Stage Height (where no stage is found)", value: d.height },
       ...lookFields(d),
     ],
-    `Click where the steps meet the stage's edge, then click the way they come down. They rise to the top of a stage built in 3D under them (as Create Stage builds one), else to the Stage Height here, in risers up to ${formatLength(180, s.doc.info.units)}, each tread ${formatLength(treadDepth(), s.doc.info.units)} deep.`,
+    `Click where the steps meet the stage's edge, then the way they come down. Risers go up to ${formatLength(180, s.doc.info.units)}.`,
   );
   if (!v || store.session !== s) return;
   const set: StairSettings = { width: v.num("width"), style: STYLES.find((o) => o.value === v.choice("style"))?.value ?? "simple", height: v.num("height"), ...lookFrom(v) };

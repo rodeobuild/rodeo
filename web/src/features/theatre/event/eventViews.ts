@@ -86,10 +86,10 @@ export async function createViews(): Promise<void> {
   zoomToSelection(ctx.scene, ctx.view);
   toast(
     bytes
-      ? "Create Views: Plan View holds a plan viewport of the visible design layers; Rendered View a Shaded picture from Right Isometric, taken now (run Create Views again after changes)."
+      ? "Create Views: Plan View and Rendered View made. Run again after changes."
       : pictures
-        ? "Create Views: Plan View made. The 3D view isn't available here, so there's no Rendered View."
-        : "Create Views: Plan View made. This drawing holds no picture to copy settings from yet (a new drawing doesn't), so the Rendered View's picture can't be placed in it.",
+        ? "Create Views: Plan View made. No 3D view here, so no Rendered View."
+        : "Create Views: Plan View made. No picture yet, so no Rendered View.",
     "info",
   );
 }

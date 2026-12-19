@@ -15,7 +15,7 @@ import { Model } from "@rodeo.build/vwx/model";
 import "./python.css";
 
 const NOT_RUN = "Rodeo can't run Marionette scripts yet.";
-const NETWORK_IN_STYLE = "This Marionette object's network is kept in its style; Rodeo can't run it yet.";
+const NETWORK_IN_STYLE = "Rodeo can't run this Marionette network yet.";
 
 /** A value as Object Info shows it: text as it is, a number or a flag as words, anything else as JSON. */
 function valueText(v: unknown): string {
@@ -93,11 +93,11 @@ function marionetteSection(doc: Model, id: string): HTMLElement | null {
 /** Picks the node out in the drawing: its layer becomes the active one and it is selected. */
 function pickOut(node: MarionetteNode): void {
   if (!node.layerId) {
-    toast("This node is inside a symbol, so it can't be picked out in the drawing.", "info");
+    toast("This node is in a symbol, so it can't be picked out.", "info");
     return;
   }
   if (!store.session?.doc.object(node.id)) {
-    toast("This node can't be selected on its own in the drawing. Select its wrapper instead.", "info");
+    toast("This node can't be selected alone. Select its wrapper instead.", "info");
     return;
   }
   setActiveLayer(node.layerId);

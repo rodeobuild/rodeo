@@ -109,7 +109,7 @@ export function sceneTab(): HTMLElement {
 
   // ground: the plane under a model that stands on level ground, its colour and its gloss
   const plane = switchBox("Ground plane", (on) => patchRender("environment", { groundPlane: on }));
-  plane.box.title = "A plane under a model that stands on level ground; a sloping site model is its own ground";
+  plane.box.title = "A plane under a model on level ground";
   const planeColour = colour("Plane colour", (c) => patchRender("environment", { groundColor: c }));
   const gloss = slider("Gloss", {
     min: 0,
@@ -165,7 +165,6 @@ export function sceneTab(): HTMLElement {
     fogHeight.el,
     fogBase.el,
     glow.el,
-    note("Height 0: the same fog at every height. Base: metres above the lowest point, where fog is thickest."),
   );
 
   // keeps every control in step with the settings and the 3D view

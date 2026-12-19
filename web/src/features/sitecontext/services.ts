@@ -46,7 +46,7 @@ export async function fetchOverpass(query: string, signal: AbortSignal): Promise
   });
   if (!res.ok) {
     if (res.status === 429 || res.status === 502 || res.status === 503 || res.status === 504) {
-      throw new BusyError(`The OpenStreetMap server is busy (HTTP ${res.status}). Try again in a minute, or pick a smaller area.`);
+      throw new BusyError(`The OpenStreetMap server is busy (HTTP ${res.status}). Try again in a minute.`);
     }
     throw new Error(`OpenStreetMap data could not be fetched (HTTP ${res.status}).`);
   }

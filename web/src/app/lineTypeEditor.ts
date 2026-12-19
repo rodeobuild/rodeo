@@ -179,7 +179,7 @@ async function openEditor(index: number | null, name: string, start: readonly nu
       bar,
       list,
       add,
-      h("p", { cls: "muted", text: "Lengths are on the printed page, so a layer at 1:100 draws them a hundred times longer." }),
+      h("p", { cls: "muted", text: "Lengths are on paper." }),
     ],
     check: () => {
       const n = nameInput.value.trim();

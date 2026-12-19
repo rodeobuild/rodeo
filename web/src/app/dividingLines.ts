@@ -97,7 +97,7 @@ export function startDividingLines(): boolean {
     return false;
   }
   if (!frameOf(j)) {
-    toast("Those lines lie on one line: there is no space between them to divide.", "info");
+    toast("Those lines lie on one line, so there is no space to divide.", "info");
     return false;
   }
   job = j;
@@ -156,7 +156,6 @@ export async function finishDividingLines(j: DividingJob, start: Pt, end: Pt, sa
     okLabel: "OK",
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Number of divisions" }), field),
-      h("p", { cls: "muted", text: "The space between the two lines is divided into this many equal parts." }),
     ],
     check: () => {
       const n = Number(field.value.trim());

@@ -97,7 +97,7 @@ export class SiteSculptTool extends OutlineTool {
     if (this.action === "vertex") return `Add Vertex on the ${surface}: click the site model`;
     if (this.action === "swale") return `Swale/Berm on the ${surface}: ${this.height < 0 ? "swale" : "berm"}, ${super.hint()}`;
     if (this.press) return `Drag up to raise and down to lower: ${formatLength(this.dragged(this.press.y), store.session?.doc.info.units ?? "")}`;
-    return `Sculptor on the ${surface}: press the site model and drag up or down; a click asks how far · 1–5 mode`;
+    return `Sculptor on the ${surface}: drag up or down, a click asks how far · 1–5 mode`;
   }
 
   async preferences(): Promise<void> {
@@ -114,7 +114,7 @@ export class SiteSculptTool extends OutlineTool {
         { kind: "choice", key: "profile", label: "Profile", value: this.profile, options: PROFILES.map((p) => ({ value: p, label: p })) },
         { kind: "check", key: "follow", label: "Follow Terrain", value: this.follow },
       ],
-      "A negative Depth/Height makes a swale and a positive one a berm. Off Follow Terrain, its top slopes smoothly from one end to the other.",
+      "A negative Depth/Height makes a swale, a positive one a berm.",
     );
     if (!v) return;
     this.radius = v.num("radius");

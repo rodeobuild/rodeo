@@ -281,7 +281,7 @@ function classField(doc: VwxDocument, objs: readonly ObjectInfo[]): HTMLElement 
     const r = attempt("Set class", (s) => s.setObjectClass(ids, Number(v)));
     // an object with attributes of its own keeps them in its new class: say how to take the class's look
     if (r !== null && objs.some((o) => o.attrs && (o.byClass?.length ?? 0) < 5)) {
-      toast("Its attributes aren't by class, so its look stays. Modify › Attributes › Make All Attributes by Class applies the class's look.", "info");
+      toast("Its look stays. Use Modify › Attributes › Make All Attributes by Class.", "info");
     }
   });
   return field("Class", control);
@@ -581,7 +581,7 @@ function sunSection(id: string, sun: HeliodonSun): HTMLElement {
       "Daylight saving",
     ),
     h("div", { cls: "row-end" }, view),
-    note("The sun lights the 3D view once you press Light the 3D view; its shadows and daylight show in Realistic (View › Rendering)."),
+    note("Press Light the 3D view. Shadows show in Realistic (View › Rendering)."),
   );
 }
 
@@ -644,7 +644,7 @@ function lightSection(id: string, l: Light3D): HTMLElement {
   }
   const on = h("label", { cls: "class-style-item" }, checkBox(l.on, (v) => set(v ? "Turn Light On" : "Turn Light Off", { on: v })), "On");
   if (l.kind === "point") return section("Light", on, grid(...fields));
-  const about = l.device ? [note("The fixture's light in the 3D view and renders. Bearing is clockwise from the drawing's north; down is below level.")] : [];
+  const about = l.device ? [note("The fixture's light in the 3D view and renders.")] : [];
   // a directional or spot light aimed the way the view looks, or the view turned the way it shines
   const toView = h("button", { cls: "btn small", text: "Set Light to View", attrs: { type: "button", title: "Aim the light the way the view looks" } });
   toView.addEventListener("click", () => setLightToView(id));
@@ -667,7 +667,7 @@ const MAP_TYPES: readonly Choice[] = [
 const STORED_MAP_TYPES: Partial<Record<TextureMapType, string>> = { imported: "Imported", default: "Default", shader: "Shader" };
 const STORED_NOTES: Partial<Record<TextureMapType, string>> = {
   imported: "Mapped by the object's own UV map. Choose a map type to change it.",
-  default: "Mapped by the object's default mapping. Choose a map type to change it.",
+  default: "Choose a map type to change it.",
   shader: "Mapped by a shader. Choose a map type to change it.",
 };
 
@@ -1797,9 +1797,6 @@ function viewportSection(doc: VwxDocument, id: string, vp: ViewportInfo): HTMLEl
     ...(vp.plan
       ? []
       : [
-          note(
-            "The drawing is the copy saved in the file, so layer and class changes show once Vectorworks updates the viewport.",
-          ),
         ]),
     field("Scale", h("span", { cls: "scale-field" }, h("span", { text: "1:" }), scale)),
     grid(
@@ -1941,7 +1938,7 @@ const DEVICE_LABELS: Readonly<Record<string, string>> = { "inst type": "Instrume
 function deviceRows(doc: VwxDocument, id: string, rec: ObjectRecord, saved: Kept): Node[] {
   const ctx: RecordCtx = { doc, id, format: rec.format, classNames: doc.classes().map((c) => c.name), layerNames: doc.layers().filter((l) => l.kind === "design").map((l) => l.name) };
   const byName = new Map(rec.fields.map((f): [string, RecordField] => [f.name.toLowerCase(), f]));
-  const out: Node[] = [note("A Spotlight lighting device: its light shows in the 3D view and renders, and these parameters change it. Its drawing stays as Vectorworks saved it.")];
+  const out: Node[] = [note("Spotlight lighting device.")];
   for (const group of DEVICE_GROUPS) {
     const rows = group.fields.flatMap((name) => {
       const f = byName.get(name.toLowerCase());

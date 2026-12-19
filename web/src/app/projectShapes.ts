@@ -111,7 +111,7 @@ export function ringOf(curve: ProjectedCurve, normal: Vec3, tris: ArrayLike<numb
   if (curve.closed) return points.length >= 3 ? points : "That curve has too few points to enclose anything.";
   if (points.length < 2) return "That curve has too few points.";
   const [first, last] = [points[0], points[points.length - 1]];
-  if (lineMeets(first, normal, tris) || lineMeets(last, normal, tris)) return "Both ends of an open curve must lie outside the object, seen along the curve's plane.";
+  if (lineMeets(first, normal, tris) || lineMeets(last, normal, tris)) return "Both ends of an open curve must lie outside the object, seen along its plane.";
   const { centre, reach } = reachOf(pointsOf(tris));
   const span = 2 * reach + length(sub(first, centre)) + length(sub(last, centre));
   const start = sub(first, scale(unit(sub(points[1], first)), span));
@@ -234,7 +234,7 @@ function ribOneWay(tris: ArrayLike<number>, ring: readonly Vec3[], way: Vec3): n
     facing.push(t);
   }
   if (!facing.length) return null;
-  if (facing.length > MOST_FACING) return `The part of this object facing that curve has more than ${MOST_FACING} faces, too many to work through.`;
+  if (facing.length > MOST_FACING) return `The part of this object facing that curve has more than ${MOST_FACING} faces.`;
   const whole = ringSlab(ring, way, far);
   if (typeof whole === "string") return whole;
   // over the triangles, from the profile to past the object

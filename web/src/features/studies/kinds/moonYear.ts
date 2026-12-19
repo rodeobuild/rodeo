@@ -219,7 +219,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
     if (perigees.length && apogees.length) {
       const p = perigees.reduce((a, b) => (b.km < a.km ? b : a));
       const q = apogees.reduce((a, b) => (b.km > a.km ? b : a));
-      notes.push(`Closest perigee ${dateShort(localParts(p.ms, zone))} (${km(p.km)} km), farthest apogee ${dateShort(localParts(q.ms, zone))} (${km(q.km)} km). Times are ${zoneLabel(zone)}.`);
+      notes.push(`Closest perigee ${dateShort(localParts(p.ms, zone))} (${km(p.km)} km), farthest apogee ${dateShort(localParts(q.ms, zone))} (${km(q.km)} km). Times in ${zoneLabel(zone)}.`);
     }
   }
   return finish(items, ctx, { title: "Moon Year", subtitle: `${placeLabel(place)} · ${year}`, notes });

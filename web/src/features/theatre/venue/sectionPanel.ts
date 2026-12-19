@@ -23,7 +23,7 @@ let flagsPanel: OpenPanel | null = null;
 /** The section as the drawing has it now, or why there isn't one. */
 function sectionNow(): SectionResult | string {
   const venue = readShow<VenueInfo | null>(VENUE_KEY, null);
-  if (!venue) return "Draw a venue first (Stage > Venue > New Venue…): the section needs its stage, grid and seats.";
+  if (!venue) return "Draw a venue first in Stage > Venue > New Venue…";
   const scale = activeScale();
   if (scale === null) return "Make a design layer active to draw the section.";
   return lightingSection({
@@ -75,10 +75,9 @@ function place(): void {
 /** The flags as the window lists them: each in amber, or a line saying none were found. */
 function flagLines(r: SectionResult): HTMLElement[] {
   const lines: HTMLElement[] = [];
-  if (r.flags.length === 0) lines.push(h("p", { cls: "th-note", text: "No flags: no beam is cut off by a border and no instrument is seen from the front row." }));
+  if (r.flags.length === 0) lines.push(h("p", { cls: "th-note", text: "No flags." }));
   for (const f of r.flags) lines.push(noteLine(f, "th-warn"));
   if (r.unfocused > 0) lines.push(noteLine(`${r.unfocused} ${r.unfocused === 1 ? "instrument has" : "instruments have"} no focus, so no beam is drawn for ${r.unfocused === 1 ? "it" : "them"}.`));
-  lines.push(noteLine("Beams are drawn to the floor from each focused instrument's lens. Sightlines run from the front and last rows past the proscenium top; balconies aren't on the drawing, so none are drawn."));
   return lines;
 }
 

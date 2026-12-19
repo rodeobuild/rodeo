@@ -33,7 +33,7 @@ const tooOld = await archicadDrawing(async (o, n) => old.slice(o, o + n), old.le
   () => null,
   (err: unknown) => String(err),
 );
-check(tooOld !== null && /saved by Archicad 12\. Rodeo reads Archicad 17 and later/.test(tooOld), "a file from before Archicad 17 is refused, saying which Archicad saved it");
+check(tooOld !== null && /Saved by Archicad 12\. Rodeo reads Archicad 17 and later/.test(tooOld), "a file from before Archicad 17 is refused, saying which Archicad saved it");
 
 const folder = process.env.PLN_SAMPLES?.replace(/^~/, process.env.HOME ?? "~");
 if (folder) {

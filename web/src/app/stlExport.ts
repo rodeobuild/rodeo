@@ -79,7 +79,7 @@ export async function exportStlDialog(layers3d: ReadonlySet<string>, out: FileOu
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "File type" }), type),
       h("p", {
         cls: "muted",
-        text: "Selected objects are those on the active layer, or all of it when nothing there is selected. In millimetres, z up, as the 3D view draws the model: curved surfaces go as finely as it shows them. STL keeps no colours or textures.",
+        text: "Exports in millimetres. STL keeps no colours or textures.",
       }),
     ],
     check: () => {

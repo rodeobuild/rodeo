@@ -89,7 +89,7 @@ export async function findUsagesOfSelection(ctx: AppContext): Promise<void> {
   if (!doc || store.selection.size === 0) return;
   const targets = usageTargetsOf(doc, objectsWithin(doc, store.selection));
   if (targets.length === 0) {
-    toast("Nothing selected has a symbol, class, line type, fill or record format to look up.", "info");
+    toast("Nothing selected has a symbol, class or line type to look up.", "info");
     return;
   }
   if (targets.length === 1) {

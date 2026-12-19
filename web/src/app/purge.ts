@@ -27,7 +27,7 @@ export async function purgeDialog(): Promise<void> {
   if (!found) return;
   const count = (k: PurgeKind): number => found.value[k].length;
   if (KINDS.every((k) => count(k.kind) === 0)) {
-    toast("Nothing to purge: every symbol definition and class is in use, and no object is duplicated.", "info");
+    toast("Nothing to purge. Everything is in use, and no object is duplicated.", "info");
     return;
   }
   const boxes = KINDS.map((k) => {
@@ -42,7 +42,7 @@ export async function purgeDialog(): Promise<void> {
       ...boxes.map((b) => b.row),
       h("p", {
         cls: "muted",
-        text: "Classes used only inside purged symbol definitions go with them. A symbol or class whose name a plug-in, worksheet or data visualization holds as text stays, and so does a class any style might use.",
+        text: "Classes used only in purged symbol definitions go too.",
       }),
     ],
     check: () => {

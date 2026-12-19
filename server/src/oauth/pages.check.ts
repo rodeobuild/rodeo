@@ -7,7 +7,7 @@
 // Run: cd server && node src/oauth/pages.check.ts
 
 import { consentPage, errorPage, newNonce, pageHeaders, signInPage, type ConsentView, type SignInView } from "./pages.ts";
-import { describeClient, type ClientLook } from "./shared.ts";
+import { APP_LOOK, describeClient, type ClientLook } from "./shared.ts";
 
 // Values an app or a request could send. Each would open a tag or a script if it went in unescaped.
 const HOSTILE_NAME = `<script>alert(1)</script>"'`;
@@ -150,6 +150,26 @@ expect("sign-in: no provider buttons when there are none", !withEmail.includes("
 
 const none = signInPage({ nonce, requestId: "abc-DEF_123", app: cursor, providers: [], email: false });
 expect("sign-in: no sign-in method says so", none.includes("no way to sign in"));
+
+// 6b. The code beside the emailed link: a hidden form that the script shows once the link is sent.
+expect("code: the code form is there and starts hidden", /<form id="code" class="stack" data-redirect="[^"]+" hidden>/.test(withEmail));
+expect("code: the field takes digits with the space, and offers one-time-code autofill", withEmail.includes(`inputmode="numeric"`) && withEmail.includes(`autocomplete="one-time-code"`) && withEmail.includes(`maxlength="7"`));
+expect("code: the status line is shared by both forms", withEmail.includes(`id="email-said"`) && withEmail.indexOf(`id="email-said"`) > withEmail.indexOf(`id="code"`));
+expect("code: the script posts the code to /api/auth/email/code", withEmail.includes("/api/auth/email/code") && withEmail.includes("codeForm.dataset.redirect"));
+expect("code: the hidden rule is in the nonced style, so a stack shows nothing hidden", withEmail.includes("[hidden]{display:none!important}"));
+expect("code: no inline event handlers", !/\son[a-z]+\s*=/i.test(withEmail));
+expect("code: the page's only script carries the nonce", everyTagNonced(withEmail, nonce));
+
+// 6c. Rodeo's own app: one muted line in place of the box, on the sign-in and the consent page. Other clients keep theirs.
+const APP_LINE = "Only go on if you just pressed Sign in in the Rodeo app.";
+const appSignIn = signInPage({ nonce, requestId: "abc-DEF_123", app: APP_LOOK, providers: [], email: true, forApp: true });
+expect("app box: the sign-in page has the one line", appSignIn.includes(APP_LINE));
+expect("app box: the sign-in page drops 'this computer' and the warning", !appSignIn.includes("this computer") && !appSignIn.includes("program on this computer"));
+const appConsent = consentPage({ ...consentView, app: APP_LOOK, forApp: true });
+expect("app box: the consent page has the one line", appConsent.includes(APP_LINE));
+expect("app box: the consent page drops 'this computer' and the warning", !appConsent.includes("this computer") && !appConsent.includes("program on this computer"));
+expect("app box: the one line is muted and the app's box div is gone", appConsent.includes(`<p class="muted">${APP_LINE}</p>`) && !appConsent.includes(`<div class="app">`));
+expect("app box: other clients keep their box", localPage.includes("allow it only if") && localPage.includes(`<div class="app">`));
 
 // 7. The headers, exactly.
 const headers = pageHeaders("abc");

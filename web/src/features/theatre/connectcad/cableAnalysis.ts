@@ -27,7 +27,7 @@ import { settingsNow } from "./ccadShapes.ts";
 import { ringAround, type Issue } from "./ccadChecks.ts";
 import { report } from "./reports.ts";
 import { cablePullRows, type PulledCable, type ReportRow } from "./ccadReports.ts";
-import { MARKUP_CLASS, markIssues } from "./markup.ts";
+import { markIssues } from "./markup.ts";
 import { addSpareCable, ccadSettings, circuitFacts, circuitsIn, deleteSpareCables, nextSpareAt, reportFacts, routeChoiceOf, setCircuitCable, setCircuitRoutes, SPARE_LAYER } from "./schematic.ts";
 
 type CircuitRouter = ReturnType<typeof circuitRouter>;
@@ -96,7 +96,7 @@ export async function analyzeCableRoutes(): Promise<void> {
     body: [
       h("p", { text: `${said}; ${many(failed.length, "circuit couldn't be given a cable route", "circuits couldn't be given a cable route")}:` }),
       h("div", { cls: "ccad-scroll" }, h("table", { cls: "ccad-table" }, h("tr", {}, h("th", { text: "Circuit" }), h("th", { text: "Problem" })), ...issues.map((i) => h("tr", {}, h("td", { text: i.information }), h("td", { text: i.problem }))))),
-      h("p", { cls: "muted", text: `Mark up Circuits marks them in the class ${MARKUP_CLASS}. A camera not yet joined to the cable paths can wait; join it with the Cable Route tool, or name its drop point in its equipment's Object Info.` }),
+      h("p", { cls: "muted", text: `Join a camera to the cable paths, or name its drop point.` }),
     ],
     check: () => ({ value: true }),
   });
@@ -120,7 +120,7 @@ export async function cablePullReport(): Promise<void> {
     cables.push({ from: w.route.joins[0], to: w.route.joins[1], way: [...w.route.edges].sort((a, b) => a - b).join(), cable: facts.get(id)?.cable.trim() ?? "", mm: w.mm });
   }
   if (!cables.length) {
-    toast("Cable Pull Report: no cables run along the cable paths. Analyze Cable Routes says why.", "info");
+    toast("Cable Pull Report: no cables on the cable paths. Analyze Cable Routes says why.", "info");
     return;
   }
   await report("Cable Pull Report", cablePullRows(cables, (mm) => lengthText(s, mm)));
@@ -292,7 +292,7 @@ async function editCabling(s: EditSession, title: string, listed: readonly Cabli
         const id = `new:${++fresh}`;
         rows.push({ id, spare: true, fresh: true, drops: w.drops, number: "(new)", signal: ccadSettings.signal, cable: addCable, source: w.drops[0], destination: w.drops[1], joins: w.route.joins, rank: w.rank, edges: w.route.edges, mm: w.route.mm, index: 0, choices: w.choices });
       }
-      say(`${addCount} spare cable${addCount === 1 ? "" : "s"} added between ${w.drops[0]} and ${w.drops[1]}; OK makes ${addCount === 1 ? "it" : "them"} on the ${SPARE_LAYER} layer.`);
+      say(`${addCount} spare cable${addCount === 1 ? "" : "s"} added between ${w.drops[0]} and ${w.drops[1]}. OK puts ${addCount === 1 ? "it" : "them"} on the ${SPARE_LAYER} layer.`);
       render();
     });
     add.disabled = !ways.length;
@@ -328,13 +328,13 @@ async function editCabling(s: EditSession, title: string, listed: readonly Cabli
           }
           rows = rows.filter((r) => !spare.includes(r));
           const kept = chosen.length - spare.length;
-          say(`${spare.length} spare cable${spare.length === 1 ? "" : "s"} deleted${kept ? `; ${kept} assigned to circuits can't be deleted here` : ""}.`);
+          say(`${spare.length} spare cable${spare.length === 1 ? "" : "s"} deleted${kept ? `; ${kept} on circuits can't be deleted here` : ""}.`);
           render();
         }),
         button("Select Alternative Route", () => {
           const chosen = picked();
           if (!chosen.length) return say("Select the cables to give another route first.");
-          if (new Set(chosen.map(endsKey)).size > 1) return say("The cables selected run between different places: select cables between the same two.");
+          if (new Set(chosen.map(endsKey)).size > 1) return say("Select cables that run between the same two places.");
           const choices = chosen[0].choices();
           if (choices.length < 2) return say(`No other route joins ${chosen[0].joins[0]} and ${chosen[0].joins[1]}.`);
           void selectRoute(s, choices, chosen[0].rank).then((rank) => {
@@ -356,7 +356,7 @@ async function editCabling(s: EditSession, title: string, listed: readonly Cabli
       note,
       h("p", {
         cls: "muted",
-        text: `Cables assigned to circuits are grey and can only be given another route; spare ones (pre-cabling) can be added between drop points, given a cable type, and deleted. Rows of one Route Index take the same way; its letter is the route between its ends, A the shortest. Double-click a row to show its route; the colour boxes set the routes' colours. OK makes the spare cables on the ${SPARE_LAYER} layer and keeps the routes; New Worksheet does so and lists the cables.`,
+        text: `Double-click a row to show its route. OK makes the spare cables on the ${SPARE_LAYER} layer.`,
       }),
     );
   };
@@ -428,7 +428,7 @@ export class EditCablingTool extends BaseTool {
 
   hint(): string {
     if (this.from) return `Click the drop point at the other end from ${this.from.name} · Esc cancels`;
-    return "Click a cable path to list the cables along it, or a drop point, then another, for those between them";
+    return "Click a cable path, or a drop point then another, to list cables";
   }
 
   move(p: PointerInfo): void {
@@ -454,7 +454,7 @@ export class EditCablingTool extends BaseTool {
         `Between drop points ${a} and ${name}`,
         (w) => !!w.route && ((w.route.joins[0] === a && w.route.joins[1] === name) || (w.route.joins[0] === name && w.route.joins[1] === a)),
         (router) => router.between(a, name).map((route, rank) => ({ label: `${routeLetter(rank)} · ${lengthText(s, route.mm)}`, drops: [a, name] as const, rank, route, choices: once(() => router.between(a, name)) })),
-        `no circuits run between drop points ${a} and ${name}, and no cable route joins them`,
+        `no circuits run between drop points ${a} and ${name}`,
       );
     }
     this.from = null;
@@ -474,7 +474,7 @@ export class EditCablingTool extends BaseTool {
           }
         return out;
       },
-      "no circuits run along that cable path, and no two drop points' route does",
+      "no circuits run along that cable path",
     );
   }
 

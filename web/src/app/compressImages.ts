@@ -52,7 +52,7 @@ export async function compressImagesDialog(): Promise<void> {
         ],
       },
     ],
-    "Bitmap images are saved again as JPEGs to make the file smaller; fine detail can be lost. Images with clear parts are saved as smaller PNGs (scaled down, or with fewer colours). Images that are JPEGs already or wouldn't get smaller stay as they are. Image resources (image fills and textures) aren't compressed.",
+    "Bitmaps are saved as JPEGs. Fine detail can be lost.",
   );
   if (!v) return;
   const all = v.choice("apply") === "all";
@@ -94,9 +94,7 @@ export async function compressImagesDialog(): Promise<void> {
   const pngs = done.filter((d) => d.to.mime === "image/png");
   const scaled = pngs.filter((d) => d.to.how === "scaled").length;
   const how = pngs.length
-    ? ` ${count(pngs.length)} with clear parts ${pngs.length === 1 ? "was" : "were"} saved as ${pngs.length === 1 ? "a smaller PNG" : "smaller PNGs"}${
-        scaled === pngs.length ? " scaled down to the size drawn" : scaled ? ` (${scaled} scaled down to the size drawn, the rest with 256 colours)` : " with 256 colours"
-      }, as a JPEG has no clear parts.`
+    ? ` ${count(pngs.length)} with clear parts ${pngs.length === 1 ? "was" : "were"} saved as ${pngs.length === 1 ? "a smaller PNG" : "smaller PNGs"}${scaled === pngs.length ? " scaled down to the size drawn" : scaled ? ` (${scaled} scaled down to the size drawn, the rest with 256 colours)` : " with 256 colours"}.`
     : "";
   const left = why.length ? ` Left as ${found.length - done.length === 1 ? "it was" : "they were"}: ${why.join(", ")}.` : "";
   toast(

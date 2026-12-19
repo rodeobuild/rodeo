@@ -204,8 +204,8 @@ async function openEditor(format: number | null, fields: readonly RecordField[])
         cls: "muted",
         text:
           format === null
-            ? "Attach the format to objects in Object Info's Data tab; each record starts with these defaults."
-            : "Objects keep their values in the fields kept; new fields start at their defaults there, and removed fields go with their values. Worksheets and plug-ins that name a renamed field aren't changed.",
+            ? "Attach the format to objects in Object Info's Data tab."
+            : "Removed fields lose their values.",
       }),
     ],
     check: (): DialogCheck<{ name: string; specs: RecordFieldSpec[] }> => {

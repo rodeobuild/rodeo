@@ -45,7 +45,7 @@ export async function importMetafile(file: File, scene: Scene, view: View): Prom
     fileIn(file, file.name, errorMessage(err));
     return;
   }
-  const choice = await askPage(1, layerScale(), "Import Metafile", "The picture is placed at its size at this scale, centred in the view, as a group.");
+  const choice = await askPage(1, layerScale(), "Import Metafile");
   if (!choice) return;
   await nextPaint();
   await place(page, choice, file.name, "Import Metafile", scene, view);

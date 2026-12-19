@@ -18,7 +18,7 @@ import { toast } from "./toast.ts";
 import { toolPrefs } from "./toolPrefs.ts";
 
 const LABEL = "Join and Fillet";
-const NEEDS = "Join and Fillet needs two double lines selected: four lines, two parallel pairs that aren't parallel to each other.";
+const NEEDS = "Join and Fillet needs two double lines selected.";
 /** sines this small are parallel */
 const PARALLEL = 1e-6;
 
@@ -120,8 +120,8 @@ export function joinFilletPlan(a: DoubleLine, b: DoubleLine, r: number): Map<str
   // a double line runs past the other when it goes on beyond it, a width or more, on both sides
   const pastA = ra.lo < -b.width && ra.hi > b.width;
   const pastB = rb.lo < -a.width && rb.hi > a.width;
-  if (pastA && pastB) return "Those double lines cross: Join and Fillet makes an L or a T where one ends at the other.";
-  const misfit = "The fillet radius doesn't fit these double lines: set a smaller one with the Fillet tool's preferences.";
+  if (pastA && pastB) return "Those double lines cross. Join and Fillet needs one to end at the other.";
+  const misfit = "The fillet radius doesn't fit. Set a smaller one in the Fillet tool's preferences.";
   const out = new Map<string, NewShape[]>();
   const away = (d: DoubleLine, rr: { lo: number; hi: number }): Pt => (rr.hi >= -rr.lo ? d.u : { x: -d.u.x, y: -d.u.y });
   if (!pastA && !pastB) {
@@ -153,7 +153,7 @@ export function joinFilletPlan(a: DoubleLine, b: DoubleLine, r: number): Map<str
     const side = dot(sub(here, crossings[1 - k]!), through.u) >= 0 ? through.u : { x: -through.u.x, y: -through.u.y };
     const f = filletLines(s.seg, farEnd(s, ds), near.seg, { x: here.x + side.x, y: here.y + side.y }, r);
     if (!f || !keeps(f.line1, farEnd(s, ds))) return misfit;
-    if (!keeps(f.line2, farEnd(near, side))) return "The double line the other meets doesn't run on past the fillets: make it longer, or the fillet radius smaller.";
+    if (!keeps(f.line2, farEnd(near, side))) return "The other double line must run past the fillets. Make it longer or the radius smaller.";
     out.set(s.id, [lineShape(f.line1), arcOf(f)]);
     pieces.push(f.line2);
   }

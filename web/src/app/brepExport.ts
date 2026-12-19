@@ -45,7 +45,7 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
   const v = await toolPrefs(
     "Export Options",
     [{ kind: "check", key: "trimmed", label: "Export Solid as Trimmed Surfaces", value: false }, ...(version ? [version] : [])],
-    "Each object's flat faces as a solid where they close round it, else as surfaces, in millimetres; with Trimmed Surfaces every face is a body of its own. Curved surfaces go flat-faceted, as the 3D view draws them.",
+    "Units are millimetres.",
   );
   if (!v || store.session !== session) return false;
   const done = showLoading(`Writing the ${f.name} file…`);
@@ -57,7 +57,7 @@ export async function exportBrepDialog(format: keyof typeof FORMATS, out: FileOu
     const r = format === "step" ? exportStep(modelOf(doc, shown), v.flag("trimmed"), baseOf(store.fileName), undefined, picked as StepVersion | undefined) : f.write(modelOf(doc, shown), v.flag("trimmed"), baseOf(store.fileName));
     await out(`${name}.${f.ext}`, partsBlob(r.parts, f.type));
     const bodies = [r.solids ? `${r.solids} ${r.solids === 1 ? "solid" : "solids"}` : "", r.surfaces ? `${r.surfaces} ${r.surfaces === 1 ? "surface body" : "surface bodies"}` : ""].filter(Boolean).join(" and ");
-    toast(`${f.name} file written: ${bodies}, ${r.faces} faces${picked === "ap203" ? ", without colours or layers, which AP203 doesn't have" : ""}.`, "info");
+    toast(`${f.name} file written: ${bodies}, ${r.faces} faces${picked === "ap203" ? ", without colours or layers" : ""}.`, "info");
     return true;
   } catch (err) {
     toast(`${f.name} export failed: ${errorMessage(err)}`);

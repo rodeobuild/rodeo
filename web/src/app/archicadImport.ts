@@ -70,7 +70,7 @@ export async function archicadDrawing(read: ReadRange, size: number, fileName: s
     throw new Error(
       version === null
         ? "it isn't an Archicad 17 or later file"
-        : `This file was saved by Archicad ${version}. Rodeo reads Archicad 17 and later: open it in Archicad 17 or later and save it there, or save it as IFC and open that.`,
+        : `Saved by Archicad ${version}. Rodeo reads Archicad 17 and later. Save it again there, or as IFC.`,
     );
   }
   let shown = -1;

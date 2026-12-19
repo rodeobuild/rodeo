@@ -260,7 +260,7 @@ export async function exportShapefileDialog(): Promise<void> {
     ],
     check: () => {
       const picked = pick(scope.value as Scope);
-      if (!picked.features.length) return { error: "Nothing here can go into a shapefile: choose objects with lines, polygons, circles or loci.", focus: scope };
+      if (!picked.features.length) return { error: "Nothing here can go into a shapefile. Choose lines, polygons, circles or loci.", focus: scope };
       return { value: { picked, format: record.value === "" ? null : Number(record.value), unit: unit.value === "geo" ? "geo" : Number(unit.value) } };
     },
   });

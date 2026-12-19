@@ -385,7 +385,7 @@ export async function menuLayoutDialog(): Promise<void> {
     body: [
       h("p", {
         cls: "muted",
-        text: "The menu bar shows these menus in this order. Choose a command in a menu's list to move it there; one taken out of the menus still runs from its shortcut.",
+        text: "Choose a command in a menu's list to move it there.",
       }),
       list,
       h("div", { cls: "ts-actions" }, addMenu, restore),

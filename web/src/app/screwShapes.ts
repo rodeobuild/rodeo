@@ -432,7 +432,7 @@ export function combinationProblem(c: Combination): string | null {
   const problem = screwProblem(c.screw);
   if (problem) return problem;
   const topStack = c.top.reduce((sum, i) => sum + itemHeight(i), 0);
-  if (c.bottom.length && !(c.bearing >= topStack - 1e-9)) return `the bearing length must leave room for the washers under the head (at least ${round2(topStack)} mm)`;
+  if (c.bottom.length && !(c.bearing >= topStack - 1e-9)) return `the bearing length must leave room for the washers (at least ${round2(topStack)} mm)`;
   const items = stacked(c);
   const reach = c.screw.length + (c.screw.shoulder?.length ?? 0);
   const last = items[items.length - 1];

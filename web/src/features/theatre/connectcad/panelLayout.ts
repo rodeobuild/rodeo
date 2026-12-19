@@ -372,7 +372,7 @@ async function panelBuilder(id: string): Promise<void> {
   const l = s ? layoutOf(s.doc, id) : null;
   if (!s || !l) return;
   if (l.connectors.length) {
-    const sure = await showDialog<boolean>({ title: "Panel Builder", okLabel: "Build", body: [h("p", { text: "Build a new panel? Its connectors will be replaced by the ones you build." })], check: () => ({ value: true }) });
+    const sure = await showDialog<boolean>({ title: "Panel Builder", okLabel: "Build", body: [h("p", { text: "Build a new panel? This replaces its connectors." })], check: () => ({ value: true }) });
     if (!sure) return;
   }
   const units = s.doc.info.units;
@@ -414,7 +414,6 @@ async function panelBuilder(id: string): Promise<void> {
       field("Width (Custom)", width, suffix),
       field("Height (Custom)", height, suffix),
       h("label", { cls: "menu-dialog-check" }, holes, h("span", { text: "Mounting holes (Custom)" })),
-      h("p", { cls: "muted", text: "Connectors go on from the top left, each row a block: a line across (wrapping at the panel's side), a column, or a square. A rack-mount panel grows to the units they need." }),
     ],
     check: () => {
       const rows = [...body.querySelectorAll("tr")].map((tr) => (tr as HTMLTableRowElement & { read?: () => BuilderRow }).read?.()).filter((r): r is BuilderRow => !!r && r.qty > 0);
@@ -478,7 +477,6 @@ async function editConnectors(id: string): Promise<void> {
     body: [
       h("p", { text: `${l.name || "Panel layout"} · ${l.connectors.length} connector${l.connectors.length === 1 ? "" : "s"}${sockets.length ? "" : " · no device of that name, so none can be linked"}` }),
       h("div", { cls: "ccad-scroll" }, h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, ...["Display Tag", "Linked to Socket", "Connector", "X", "Y", "Delete"].map((t) => h("th", { text: t })))), body)),
-      h("p", { cls: "muted", text: "X and Y are from the layout's top left corner. The Panel Connector tool adds connectors; the Panel Builder lays out a new set." }),
     ],
     check: () => {
       const out: PanelConnector[] = [];
@@ -500,14 +498,14 @@ async function createSchematicDevices(id: string): Promise<void> {
   const l = s ? layoutOf(s.doc, id) : null;
   if (!s || !l) return;
   if (!l.connectors.length) return toast("The layout has no connectors to make sockets of.", "info");
-  if (l.name && schematicOf(s).devices.has(l.name)) return toast(`A device is named ${l.name} already; Update From Schematic links the layout to it.`, "info");
+  if (l.name && schematicOf(s).devices.has(l.name)) return toast(`A device is named ${l.name} already. Update From Schematic links it.`, "info");
   const designs = s.doc.layers().filter((x) => x.kind !== "sheet");
   const withDevices = designs.find((x) => devicesOn(s, x.id).length);
   const layer = selectOf("Layer", designs.map((x) => x.id), withDevices?.id ?? store.activeLayerId ?? designs[0].id, (v) => designs.find((x) => x.id === v)?.name ?? v);
   const chosen = await showDialog<string>({
     title: "Select Layer",
     okLabel: "OK",
-    body: [field("Layer", layer), h("p", { cls: "muted", text: "The panel goes on it as one device, a socket (IO) for each connector, where the layout is." })],
+    body: [field("Layer", layer)],
     check: () => ({ value: layer.value }),
   });
   if (!chosen || store.session !== s) return;
@@ -570,7 +568,7 @@ export async function createPanelView(): Promise<void> {
   const s = store.session;
   if (!s) return;
   const all = panelDevices(s);
-  if (!all.length) return toast("Create Panel View: the drawing has no panel devices (term panels or jackfields).", "info");
+  if (!all.length) return toast("Create Panel View: the drawing has no panel devices.", "info");
   const sch = schematicOf(s);
   const layerName = new Map(s.doc.layers().map((l) => [l.id, l.name]));
   const where = selectOf("Search for panel-type devices in", ["selected", "layer", "all"], store.selection.size ? "selected" : "all", (v) => (v === "selected" ? "Selected objects" : v === "layer" ? "The current design layer" : "All layers"));
@@ -612,7 +610,6 @@ export async function createPanelView(): Promise<void> {
       field("Select Type", pick),
       field("Panel", panel),
       field("Select Layer to use for Panel Views", layer),
-      h("p", { cls: "muted", text: "A layout is made for each panel chosen, at its actual size, a connector for each port, one layout under another." }),
     ],
     check: () => {
       const panels = rows.filter((r) => r.use.checked && inScope(r.p)).map((r) => r.p);
@@ -718,7 +715,7 @@ const driver: PluginDriver = {
   label: () => undefined,
   readOnly: (field) => field === F.type,
   choices: (field) => (field === F.layout ? LAYOUT_TYPES.map((value) => ({ value, label: value })) : field === F.opening ? RACK_OPENINGS.map((value) => ({ value, label: value })) : undefined),
-  place: () => toast("Make one with Stage > ConnectCAD > Create Panel View, or the Panel Connector tool in ConnectCAD Layout.", "info"),
+  place: () => toast("Make one with Create Panel View, in Stage > ConnectCAD.", "info"),
   edit(id, values) {
     attempt("Edit Panel Layout", (s) =>
       s.batch(() => {

@@ -177,7 +177,7 @@ export async function make2D(): Promise<void> {
   const sel = new Set(store.selection);
   const meshes = sectionMeshes(undefined, undefined, sel);
   if (!meshes.length) {
-    toast("Select 3D objects on the visible design layers to make a 2D drawing of.", "info");
+    toast("Select 3D objects on visible design layers first.", "info");
     return;
   }
   const layer = session.doc.layers().find((l) => l.id === store.activeLayerId);

@@ -284,7 +284,7 @@ function dateView(v: Values, ctx: BuildContext): Item[] {
 
   const notes: string[] = [];
   if (st.numbers) {
-    notes.push(`Pulls at this moment: the moon ${M.toFixed(2)} m, the sun ${S.toFixed(2)} m, a ratio of ${(M / S).toFixed(1)} to 1.`);
+    notes.push(`Pulls now: moon ${M.toFixed(2)} m, sun ${S.toFixed(2)} m, ratio ${(M / S).toFixed(1)} to 1.`);
     const near = apsides(t0 - 16 * DAY, t0 + 16 * DAY).find((e) => Math.abs(e.ms - t0) < 2 * DAY);
     if (near) {
       const days = Math.round((t0 - near.ms) / DAY);
@@ -294,9 +294,9 @@ function dateView(v: Values, ctx: BuildContext): Item[] {
     const next = phaseEvents(t0, t0 + 35 * DAY).find((e) => e.ms > t0 && (e.quarter === 0 || e.quarter === 2));
     if (next) {
       const l = localParts(next.ms, zone);
-      notes.push(`Next springs follow the ${next.quarter === 0 ? "new" : "full"} moon of ${dateLabel(l, false)} at ${clock(l.hours)} (a day or two after it).`);
+      notes.push(`Next springs follow the ${next.quarter === 0 ? "new" : "full"} moon of ${dateLabel(l, false)} at ${clock(l.hours)}.`);
     }
-    notes.push("A picture of the forces only: the real sea lags behind them and each coast answers in its own way.");
+    notes.push("A picture of the forces only, not the real sea.");
   }
   return finish(sc.items, ctx, { title: "Tide Forces", subtitle: "The Earth from above the north pole; the sea's bulge much exaggerated", notes });
 }
@@ -338,11 +338,11 @@ function springNeapView(ctx: BuildContext, bulges: boolean, arrows: boolean): It
   items.push(...sunDisc(sunC, SUN * H, st));
   const notes: string[] = [];
   if (st.numbers) {
-    notes.push(`Mean pulls: the moon ${M.toFixed(2)} m, the sun ${S.toFixed(2)} m (crest to trough, on an ocean-covered Earth).`);
-    notes.push(`Springs: the pulls add, a range of ${combined(M, S, 0).amplitude.toFixed(2)} m. Neaps: they partly cancel, ${combined(M, S, 90).amplitude.toFixed(2)} m.`);
-    notes.push("A picture of the forces only: the real sea lags behind them and each coast answers in its own way.");
+    notes.push(`Mean pulls: moon ${M.toFixed(2)} m, sun ${S.toFixed(2)} m, crest to trough.`);
+    notes.push(`Springs: range ${combined(M, S, 0).amplitude.toFixed(2)} m. Neaps: ${combined(M, S, 90).amplitude.toFixed(2)} m.`);
+    notes.push("A picture of the forces only, not the real sea.");
   }
-  return finish(items, ctx, { title: "Tide Forces", subtitle: "Springs and neaps from above the north pole, at mean pulls; the bulge much exaggerated", notes });
+  return finish(items, ctx, { title: "Tide Forces", subtitle: "Springs and neaps from above the north pole, bulge much exaggerated", notes });
 }
 
 function build(v: Values, ctx: BuildContext): Item[] {

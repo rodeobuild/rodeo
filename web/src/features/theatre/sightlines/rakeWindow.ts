@@ -39,7 +39,7 @@ const DEFAULT: RakeInput = {
   stepMm: 25,
 };
 const NOTE =
-  "Each row's eye is set so its sightline from the stage's focal point, over the head of the row in front, clears it by the clearance. Risers are rounded up to whole steps, so each row gets at least that clearance. The focal point is on the stage's front edge; heights are above the first row's floor.";
+  "";
 
 let input: RakeInput | null = null;
 let results: OpenPanel | null = null;
@@ -98,12 +98,12 @@ function showResults(): void {
     "div",
     { cls: "sightlines-summary" },
     h("p", {
-      text: `${r.rows} row${r.rows === 1 ? "" : "s"}, ${lengthText(r.spacingMm)} apart, the first ${lengthText(r.firstRowMm)} from the focal point. The floor rises ${lengthText(rake.totalRiseMm)} over the rake; the average riser is ${lengthText(rake.averageRiserMm)} and the steepest floor is ${rake.steepestDeg.toFixed(1)}°.`,
+      text: `${r.rows} row${r.rows === 1 ? "" : "s"}, ${lengthText(r.spacingMm)} apart, the first ${lengthText(r.firstRowMm)} from the focal point. The floor rises ${lengthText(rake.totalRiseMm)}; the average riser is ${lengthText(rake.averageRiserMm)} and the steepest floor is ${rake.steepestDeg.toFixed(1)}°.`,
     }),
     h("p", {
       text: `Clearance target ${target}; the lowest any row gets is ${rake.lowestClearanceMm === null ? "not applicable" : lengthText(rake.lowestClearanceMm)}. ${flagged ? `${flagged} row${flagged === 1 ? "" : "s"} need${flagged === 1 ? "s" : ""} a look (see Flags).` : "Nothing is flagged."}`,
     }),
-    noteLine(`A riser over ${RISER_LIMIT_MM} mm needs an intermediate step for safe access. A floor steeper than ${RAKE_LIMIT_DEG}° is flagged.`),
+    noteLine(`A riser over ${RISER_LIMIT_MM} mm needs an intermediate step. A floor steeper than ${RAKE_LIMIT_DEG}° is flagged.`),
   );
   results?.close();
   results = openPanel({
@@ -188,7 +188,7 @@ async function useForAudience(rake: Rake, r: RakeInput): Promise<void> {
     const v = await toolPrefs(
       "Use Rake for Audience",
       [{ kind: "choice", key: "block", label: "Seat Block", value: "0", options: blocks.map((b, i) => ({ value: String(i), label: b.name })) }],
-      "Writes the rake's average riser into the block's rise a row, and its first row's eye height above the stage floor, so the sightline maps follow this rake.",
+      "Writes the average riser and first eye height to the block.",
     );
     if (!v) return;
     index = Number(v.choice("block"));

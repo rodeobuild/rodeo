@@ -60,7 +60,6 @@ export async function dimensionExteriorWalls(): Promise<void> {
       { kind: "length", key: "small", label: "Smaller than", value: d.small, zero: true },
       { kind: "choice", key: "smallMode", label: "Small ones", value: d.smallMode, options: [{ value: "red", label: "Draw in red" }, { value: "skip", label: "Do not draw" }] },
     ],
-    "Every building the walls on the layer make is dimensioned on all four sides along its own directions: its doors and windows nearest, then its corners and jogs, then its overall size, each chain left out when it would say no more than the next. Red marks spans shorter than the limit, which often show a misaligned wall.",
   );
   if (!v || store.session !== s) return;
   const o: ExteriorOptions = {
@@ -72,7 +71,7 @@ export async function dimensionExteriorWalls(): Promise<void> {
     smallMode: v.choice("smallMode") === "skip" ? "skip" : "red",
   };
   if (!(o.offsets.openings < o.offsets.walls && o.offsets.walls < o.offsets.overall) || o.offsets.openings <= 0) {
-    toast("Dimension Exterior Walls: the offsets go outward: Openings, then Walls, then Overall, each further than the one before.", "info");
+    toast("Offsets must go outward: Openings, then Walls, then Overall.", "info");
     return;
   }
   last = o;

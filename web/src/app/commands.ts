@@ -49,10 +49,10 @@ export function attempt<T>(label: string, fn: (s: EditSession) => T): { readonly
     if (left)
       toast(
         left.left === left.of
-          ? "The wall is closed in plan, but its 3D couldn't be rebuilt there and keeps the opening."
+          ? "The wall is closed in plan, but its 3D couldn't be rebuilt, so the opening stays."
           : left.left === 1
-            ? `The wall is changed in plan, but 1 of its ${left.of} components couldn't be rebuilt in 3D there and stays as it was.`
-            : `The wall is changed in plan, but ${left.left} of its ${left.of} components couldn't be rebuilt in 3D there and stay as they were.`,
+            ? `The wall is changed in plan, but 1 of its ${left.of} components stays as it was in 3D.`
+            : `The wall is changed in plan, but ${left.left} of its ${left.of} components stay as they were in 3D.`,
         "info",
       );
     return { value };
@@ -490,7 +490,7 @@ export function unrotate3D(): void {
   const ids = [...store.selection];
   if (ids.length === 0) return;
   const r = attempt("Unrotate 3D Objects", (s) => s.unrotateObjects3D(ids));
-  if (r && r.value.length === 0) toast("None of the selected objects is a turned extrude, sweep, multiple extrude, solid or 3D symbol.", "info");
+  if (r && r.value.length === 0) toast("Select a turned extrude, sweep, solid or 3D symbol.", "info");
 }
 
 /**
@@ -521,12 +521,12 @@ export function splitViewports(ids: readonly string[]): { rest: string[]; viewpo
  */
 export function viewportsLeft(kind: "scale" | "mirror", n: number, others: boolean): void {
   if (kind === "scale") {
-    if (!others) toast("A viewport's size follows its scale and crop, so Scale Objects leaves it as it is. Change its scale in the Object Info palette.", "info");
-    else toast(n === 1 ? "Scaled the other objects. 1 viewport was left as it is: its size follows its scale and crop." : `Scaled the other objects. ${n} viewports were left as they are: their size follows their scale and crop.`, "info");
+    if (!others) toast("Scale Objects leaves viewports alone. Change a viewport's scale in the Object Info palette.", "info");
+    else toast(n === 1 ? "Scaled the other objects. 1 viewport was left as it is." : `Scaled the other objects. ${n} viewports were left as they are.`, "info");
     return;
   }
-  if (!others) toast("Viewports are not mirrored: a viewport shows its drawing at its own scale, so it is left as it is.", "info");
-  else toast(n === 1 ? "Mirrored the other objects. 1 viewport was left as it is, since viewports are not mirrored." : `Mirrored the other objects. ${n} viewports were left as they are, since viewports are not mirrored.`, "info");
+  if (!others) toast("Viewports are not mirrored, so this one stays as it is.", "info");
+  else toast(n === 1 ? "Mirrored the other objects. 1 viewport was left as it is." : `Mirrored the other objects. ${n} viewports were left as they are.`, "info");
 }
 
 /** sin and cos of an angle, exact at multiples of 90 degrees so right-angle turns stay exact. */

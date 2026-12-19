@@ -460,7 +460,7 @@ export function askRender(cams: readonly CameraInfo[], cloud: RenderTerms | null
       if (!(aspect > 0 && Number.isFinite(aspect))) return { error: "This camera has no shape to match: choose another size.", focus: sizeSel };
       const hgt = Math.max(2, Math.round(SHAPE_WIDTH / aspect / 2) * 2);
       if (!isSide(hgt)) {
-        return { error: `The camera's shape at 4K is ${hgt} px high, outside ${MIN_SIDE} to ${MAX_SIDE} px: choose another size.`, focus: sizeSel };
+        return { error: `The camera's shape at 4K is ${hgt} px high, outside ${MIN_SIDE} to ${MAX_SIDE} px. Choose another size.`, focus: sizeSel };
       }
       return { size: { width: SHAPE_WIDTH, height: hgt } };
     }
@@ -515,7 +515,7 @@ export function askRender(cams: readonly CameraInfo[], cloud: RenderTerms | null
     const size = sizeCheck();
     if (!("size" in size)) return size;
     if (hdr && size.size.width * size.size.height > MAX_HDR_PIXELS) {
-      return { error: `An HDR picture is at most ${megapixels(4096, 4096)} megapixels (4096 × 4096): choose a smaller size.`, focus: sizeSel };
+      return { error: `An HDR picture is at most ${megapixels(4096, 4096)} megapixels. Choose a smaller size.`, focus: sizeSel };
     }
     const via = chosenVia();
     const why = via?.unavailable() ?? null;

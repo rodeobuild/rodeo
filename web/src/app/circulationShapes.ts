@@ -61,15 +61,15 @@ export function elevatorProblem(e: Elevator): string | null {
   const sizes = [e.hoistwayWidth, e.hoistwayDepth, e.doorWidth, e.cabWidth, e.cabDepth, e.cabWall];
   if (!sizes.every((v) => v > 0) || !(e.clearance >= 0)) return "The hoistway, cab and door need sizes more than 0.";
   const w = e.hoistwayWidth / 2;
-  if (Math.abs(e.cabOffset) + e.cabWidth / 2 + e.cabWall > w || e.clearance + e.cabDepth + 2 * e.cabWall > e.hoistwayDepth) return "The cab doesn't fit in the hoistway: make the hoistway larger or the cab smaller.";
+  if (Math.abs(e.cabOffset) + e.cabWidth / 2 + e.cabWall > w || e.clearance + e.cabDepth + 2 * e.cabWall > e.hoistwayDepth) return "The cab doesn't fit: make the hoistway larger or the cab smaller.";
   if (Math.abs(e.doorOffset) + e.doorWidth / 2 > e.cabWidth / 2) return "The door opening is wider than the cab's inside, or offset past it.";
   const t = DOOR_TYPES[e.doorType];
   const c = e.cabOffset + e.doorOffset;
   const leaf = t.share * e.doorWidth;
   const reach = Math.max(...t.sides.map((s) => Math.abs(c + s * (e.doorWidth / 2 + leaf))));
-  if (reach > w) return "The doors open past the hoistway's side: make the hoistway wider, the door narrower or offset it.";
-  if (e.cab && e.clearance < t.layers * LEAF) return `The front cab clearance must leave room for the cab door's leaves (${t.layers * LEAF} mm).`;
-  if (e.cab && e.rear !== "none" && e.hoistwayDepth - e.clearance - e.cabDepth - 2 * e.cabWall < t.layers * LEAF) return `The space behind the cab must leave room for the rear cab door's leaves (${t.layers * LEAF} mm).`;
+  if (reach > w) return "The doors reach past the hoistway's side: widen it or narrow the door.";
+  if (e.cab && e.clearance < t.layers * LEAF) return `Front cab clearance must be at least ${t.layers * LEAF} mm.`;
+  if (e.cab && e.rear !== "none" && e.hoistwayDepth - e.clearance - e.cabDepth - 2 * e.cabWall < t.layers * LEAF) return `Space behind the cab must be at least ${t.layers * LEAF} mm.`;
   return null;
 }
 
@@ -627,9 +627,9 @@ export interface Ramp {
 
 /** Why a ramp can't be drawn, or null when it can. */
 export function rampProblem(r: Ramp): string | null {
-  if (!(r.width > 0) || !(r.height > 0) || !(r.slope > 0 && r.slope <= 1)) return "The ramp needs a width and height more than 0 and a rise over run more than 0 and at most 1.";
+  if (!(r.width > 0) || !(r.height > 0) || !(r.slope > 0 && r.slope <= 1)) return "The ramp needs a width and height above 0, and a rise over run up to 1.";
   if (r.config !== "straight" && !(r.landingHeight > 0 && r.landingHeight < r.height)) return "The landing's height must be between the floor and the ramp's top.";
-  if (r.offset1 < -r.width / 2 || r.offset2 < 0) return "Offset 1 can shorten the landing by half the width at most, and Offset 2 can't be negative.";
+  if (r.offset1 < -r.width / 2 || r.offset2 < 0) return "Offset 1 can shorten the landing by half the width. Offset 2 can't be negative.";
   if ((r.leftRail || r.rightRail) && !(r.railWidth > 0 && r.railWidth + RAIL_INSET < r.width / 2)) return "The rails must fit inside half the ramp's width.";
   return null;
 }
@@ -706,12 +706,12 @@ export function stairRisers(s: SimpleStair): { readonly risers: number; readonly
 
 /** Why a simple stair can't be drawn, or null when it can. */
 export function simpleStairProblem(s: SimpleStair): string | null {
-  if (!(s.width > 0) || !(s.height > 0) || !(s.maxRiser > 0) || !(s.tread > 0)) return "The stair needs a width, height, maximum riser and tread depth more than 0.";
+  if (!(s.width > 0) || !(s.height > 0) || !(s.maxRiser > 0) || !(s.tread > 0)) return "Width, height, maximum riser and tread depth must be more than 0.";
   const { risers, flights } = stairRisers(s);
   if (risers > MAX_RISERS) return `That makes ${risers} risers; a simple stair takes ${MAX_RISERS} at most.`;
   if (flights.length > 1 && !flights.every((n) => n >= 1)) return `The landing must come after 1 to ${risers - 1} risers (Landing Tread).`;
   if (s.separation < 0 || s.offset1 < -s.width / 2 || s.offset2 < 0) return "The separation and Offset 2 can't be negative, and Offset 1 can shorten the landing by half the width at most.";
-  if (s.stringerWidth < 0 || s.stringerOffset < 0 || s.stringerWidth > s.width / 2 + s.stringerOffset) return "The stringers must fit the stair: a width and offset of at least 0, the width within half the stair's.";
+  if (s.stringerWidth < 0 || s.stringerOffset < 0 || s.stringerWidth > s.width / 2 + s.stringerOffset) return "The stringers must fit the stair.";
   if ((s.leftRail || s.rightRail) && !(s.railWidth > 0 && s.railWidth + RAIL_INSET < s.width / 2)) return "The rails must fit inside half the stair's width.";
   return null;
 }

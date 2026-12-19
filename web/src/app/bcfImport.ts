@@ -86,7 +86,7 @@ export async function importBcf(file: File): Promise<void> {
   const said = [countOf("topic", bcf.topics.length)];
   if (placed) said.push(countOf("saved view", placed));
   const left = Object.entries(leftOut(bcf));
-  toast(`Imported ${file.name} (BCF ${bcf.version}): ${said.join(", ")}, listed in the ${name} worksheet${left.length ? `; left out ${left.map(([k, n]) => countOf(k, n)).join(", ")}` : ""}.`, "info");
+  toast(`Imported ${file.name} (BCF ${bcf.version}): ${said.join(", ")}, in the ${name} worksheet${left.length ? `; left out ${left.map(([k, n]) => countOf(k, n)).join(", ")}` : ""}.`, "info");
   // the editor resolves when it is closed, so the import does not wait on it
   if (made) void editWorksheet(made.value);
 }

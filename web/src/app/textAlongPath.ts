@@ -59,7 +59,7 @@ function reversed(p: CutPath): CutPath {
 export async function textAlongPathDialog(): Promise<void> {
   const found = parts();
   if (!found) {
-    toast("Select one text and one path (a line, polyline, polygon, rectangle, arc or circle).", "info");
+    toast("Select one text and one path, such as a line or a circle.", "info");
     return;
   }
   const { text, path } = found;
@@ -69,7 +69,7 @@ export async function textAlongPathDialog(): Promise<void> {
     return;
   }
   if (text.parentId || path.parentId || text.layerId !== path.layerId) {
-    toast("The text and the path need to be on one layer and outside groups: open the group first, or ungroup it.", "info");
+    toast("Text and path must be on one layer, outside groups: ungroup first.", "info");
     return;
   }
   const radio = (size: TextSize, label: string): { size: TextSize; input: HTMLInputElement; row: HTMLElement } => {
@@ -93,7 +93,7 @@ export async function textAlongPathDialog(): Promise<void> {
       reverseRow,
       h("p", {
         cls: "muted",
-        text: "The letters become polylines set along the path, grouped with it; the text goes. Above Path sets them on the path's left as it was drawn. The scaling sizes fit the text to the path's length.",
+        text: "The text is replaced by polylines grouped with the path.",
       }),
     ],
     check: () => ({ value: { size: sizes.find((r) => r.input.checked)?.size ?? "preserve", above: above.checked, reverse: reverse.checked } }),
@@ -131,7 +131,7 @@ export function setAlongPath(choice: Choice): void {
   }
   const units = store.session?.doc.info.units;
   if (choice.size === "preserve" && width > walk.length * (1 + 1e-9)) {
-    toast(`The path (${formatLength(walk.length, units)}) is shorter than the text (${formatLength(width, units)}): choose a longer path, or a Text Size that scales.`, "info");
+    toast(`The path (${formatLength(walk.length, units)}) is shorter than the text (${formatLength(width, units)}). Choose a longer path or a Text Size that scales.`, "info");
     return;
   }
   const sx = choice.size === "preserve" ? 1 : walk.length / width;

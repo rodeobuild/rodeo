@@ -81,7 +81,7 @@ function solidsOf(layers: readonly GroundLayer[], width: number, breadth: number
   return finish(items, ctx, {
     title: "Ground Block",
     subtitle: `${layers.length} ${layers.length === 1 ? "layer" : "layers"} to ${layers.reduce((a, l) => a + l.thickness, 0).toFixed(2)} m · block ${fmt(width)} × ${fmt(breadth)} m`,
-    notes: ["3D solids: see them in the 3D view. Each layer is a box of its true thickness below the layer's level."],
+    notes: ["3D solids: see them in the 3D view."],
   });
 }
 
@@ -180,7 +180,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const notes = [
     `Total depth ${total.toFixed(2)} m, from the ground surface down.`,
     thickened ? "Thin layers are drawn thicker than true so they can be seen." : undefined,
-    explode > 0 ? "Pulled apart to show each layer; they lie on one another in the ground." : undefined,
+    explode > 0 ? "Pulled apart to show each layer." : undefined,
   ].filter((n): n is string => n !== undefined);
   return finish(items, ctx, {
     title: "Ground Block",

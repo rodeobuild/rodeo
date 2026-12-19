@@ -2,7 +2,7 @@
 
 import type { Hono } from "hono";
 import { cancelSubscription } from "./billing.ts";
-import { currentUser, requireUser, signOut, userOut, type UserRow } from "./auth.ts";
+import { currentUser, markedAs, requireUser, signOut, userOut, type UserRow } from "./auth.ts";
 import { releaseBlobs } from "./blobs.ts";
 import { config } from "./config.ts";
 import { all, get, run, tx } from "./db.ts";
@@ -25,7 +25,8 @@ export function registerAccount(app: Hono): void {
     const name = cleanLine((await readJson(c)).name, 80);
     if (!name) fail(400, "Enter a name");
     run("UPDATE users SET name = ? WHERE id = ?", name, user.id);
-    return c.json({ user: userOut(get<UserRow>("SELECT * FROM users WHERE id = ?", user.id) ?? user) });
+    const fresh = get<UserRow>("SELECT * FROM users WHERE id = ?", user.id) ?? user;
+    return c.json({ user: userOut(markedAs(user, fresh)) });
   });
 
   app.delete("/api/me", async (c) => {

@@ -134,7 +134,7 @@ export async function renderStill(
   try {
     const limit = renderer.capabilities.maxTextureSize;
     if (plan.width > limit || plan.height > limit) {
-      throw new Error(`A ${plan.width} × ${plan.height} px picture is larger than this browser can draw (${limit} px a side): choose a smaller size.`);
+      throw new Error(`A ${plan.width} × ${plan.height} px picture is over ${limit} px a side: choose a smaller size.`);
     }
     if (plan.format === "hdr") {
       if (!renderer.extensions.has("EXT_color_buffer_float")) throw new Error("this browser can't draw a picture in floating point, which an HDR file needs: choose PNG or JPEG");
@@ -247,7 +247,7 @@ export async function renderStill(
 /** The error a picture ends with when no engine it was tried with could draw it: what was tried, why, and what to try instead. */
 function stillFailed(engines: string, err: unknown): Error {
   const why = (err instanceof Error ? err.message : String(err)).replace(/\.$/, "");
-  return new Error(`The path tracer could not draw this picture with ${engines}: ${why}. Try the Realistic engine or a smaller size.`);
+  return new Error(`The path tracer could not draw this with ${engines}: ${why}. Try Realistic.`);
 }
 
 /**
@@ -446,7 +446,7 @@ function readPicture(renderer: THREE.WebGLRenderer, lost: boolean): ImageData {
   }
   let drawn = false;
   for (let i = 0; i < pixels.length && !drawn; i += 4) drawn = pixels[i] > 0 || pixels[i + 1] > 0 || pixels[i + 2] > 0;
-  if (!drawn) throw new Error("the picture came out black, as if nothing was drawn, so it was not kept");
+  if (!drawn) throw new Error("the picture came out black, so it was not kept");
   // WebGL reads from the bottom row up
   const stride = width * 4;
   const row = new Uint8Array(stride);
@@ -480,7 +480,7 @@ function readHdr(renderer: THREE.WebGLRenderer, target: THREE.WebGLRenderTarget,
     for (let i = 0; i < rows * width * 4 && !drawn; i += 4) drawn = strip[i] > 0 || strip[i + 1] > 0 || strip[i + 2] > 0;
     for (let r = rows - 1; r >= 0; r--) writer.row(strip, r * width * 4);
   }
-  if (!drawn) throw new Error("the picture came out black, as if nothing was drawn, so it was not kept");
+  if (!drawn) throw new Error("the picture came out black, so it was not kept");
   return writer.finish();
 }
 

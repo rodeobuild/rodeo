@@ -158,7 +158,7 @@ export async function classLayerMappingDialog(): Promise<void> {
     okLabel: "OK",
     cls: "mapping-dialog",
     body: [
-      h("p", { cls: "muted", text: "A new name renames it, another's name merges it with that one, and a blank deletes it with the objects on it." }),
+      h("p", { cls: "muted", text: "Another's name merges them. A blank deletes it with its objects." }),
       holder,
       h("div", { cls: "mapping-buttons" }, go, reset, load, save, file),
       h("label", { cls: "menu-dialog-check" }, empty, "Delete empty classes and layers in the proposed drawing"),

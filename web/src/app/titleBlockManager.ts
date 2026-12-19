@@ -101,7 +101,7 @@ export async function titleBlockManager(): Promise<void> {
   if (!doc) return;
   const blocks = findTitleBlocks(doc);
   if (blocks.length === 0) {
-    toast("This drawing has no Vectorworks title block to manage. A border drawn with Dims/Notes › Title Block Border is plain lines and text: edit its text on the sheet.", "info");
+    toast("This drawing has no Vectorworks title block. Edit a border's text on the sheet.", "info");
     return;
   }
   const project = editorsFor(doc, blocks, PROJECT_DATA);
@@ -151,7 +151,7 @@ export async function titleBlockManager(): Promise<void> {
       h("div", { cls: "tb-fields" }, ...sheet.map((e) => e.row)),
       h("p", {
         cls: "muted",
-        text: "Changes go into each title block's data and its drawn text where it shows a value as entered; Vectorworks redraws the rest when the title block is reset. Sheet Number and Sheet Title rename the sheet too.",
+        text: "Sheet Number and Sheet Title also rename the sheet.",
       }),
     ],
     check: () => {

@@ -242,7 +242,7 @@ export async function findModifyDialog(scripts = false): Promise<void> {
           const c = r.read();
           if ("error" in c) return c;
           const sc = scriptChange(doc, c);
-          if (!sc) return { error: "A script can change the class, colours, line weight and opacity; change symbols and layers with Execute Immediately.", focus: mode };
+          if (!sc) return { error: "Scripts can't change symbols or layers: use Execute Immediately for those.", focus: mode };
           if ("error" in sc) return { error: sc.error, focus: mode };
           made.push(sc);
         }

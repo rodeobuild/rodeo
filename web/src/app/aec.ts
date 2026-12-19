@@ -100,7 +100,7 @@ export async function createObjectsFromShapesDialog(): Promise<void> {
       h("label", { cls: "menu-dialog-check" }, remove, "Delete source shapes"),
       h("p", {
         cls: "muted",
-        text: "Walls run along each side of the selected lines, rectangles, polygons and polylines, mitred at the corners; a slab covers each rectangle square to the drawing. Each copies one the drawing has in that style, so a drawing with none offers neither. A massing model goes on each closed shape, as the Massing Model tool last made one, and so does a layout room, as its tool's preferences say.",
+        text: "Walls run along each side. A slab covers each rectangle.",
       }),
     ],
     check: () => {
@@ -152,7 +152,7 @@ export async function createObjectsFromShapesDialog(): Promise<void> {
         // a foot of spoil, for want of a thickness
         return [modifierObject(session, layerId, ring, { kind: v.style as ModifierMode, elevation: v.style === "spoil" ? 304.8 : 0, useSurface: true, slope: 0, direction: 0 })];
       });
-      if (!made.length) throw new Error("A site modifier takes a closed shape, or any line for an Open Edge Line or a Pathway Path.");
+      if (!made.length) throw new Error("A site modifier takes a closed shape, or a line for Open Edge Line or Pathway Path.");
       if (v.remove) session.deleteObjects(ids);
       return made;
     });

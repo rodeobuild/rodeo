@@ -646,7 +646,7 @@ function startWorker(): Promise<boolean> {
     w.onerror = (e) => {
       e.preventDefault();
       // in the app the files are on disk: a failure there is a damaged install, never the network
-      reject(new Error(inShell() ? "Python couldn't start: its files in the app couldn't be read. Reinstall Rodeo to fix it." : e.message || "Python couldn't start."));
+      reject(new Error(inShell() ? "Python couldn't start. Reinstall Rodeo to fix it." : e.message || "Python couldn't start."));
     };
     w.onmessage = (e: MessageEvent) => {
       const m = e.data as { type: string; jspi?: boolean; message?: string; text?: string; result?: string; id?: number; kind?: string; args?: string };

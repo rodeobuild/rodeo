@@ -53,7 +53,7 @@ function boxOf(pts: readonly Pt[]): BBox {
 /** The selected crop and what its detail shows, or why there's none. */
 function detailSource(): Source | string {
   const doc = store.session?.doc;
-  const pick = "Select one closed shape round the detail: on a design layer, or on a sheet layer over a plan viewport.";
+  const pick = "Select one closed shape round the detail.";
   if (!doc || store.selection.size !== 1) return pick;
   const crop = doc.object([...store.selection][0]);
   const shape = crop?.shape;

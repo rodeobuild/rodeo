@@ -49,7 +49,6 @@ export class PanelConnectorTool extends BaseTool {
         { kind: "choice", key: "connector", label: "Connector", value: k.connector, options: [...new Set([...allConnectors(), "XLR3", "BNC", "RJ45", "TRS", "LC", "HDMI", "USB", "Phoenix", k.connector])].map((c) => ({ value: c, label: c })) },
         { kind: "length", key: "spacing", label: "Spacing", value: k.spacing },
       ],
-      "Link-to Socket names a socket of the device the layout is linked to (its Device Name): the first connector placed links to it and the next ones to the sockets after it. The Display Tag counts on as connectors are placed.",
     );
     if (!v) return;
     k.socket = v.choice("socket").trim();
@@ -60,7 +59,7 @@ export class PanelConnectorTool extends BaseTool {
 
   hint(): string {
     if (this.start) return `Click to place the ${this.mode === "grid" ? "grid" : "line"} of connectors · Esc cancels`;
-    if (this.mode === "single") return "Click in a panel layout to put a connector there, or elsewhere to start a layout";
+    if (this.mode === "single") return "Click a panel layout to add a connector, or elsewhere to start one";
     return `Click where the ${this.mode === "grid" ? "grid" : "line"} of connectors starts`;
   }
 

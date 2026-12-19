@@ -425,7 +425,7 @@ export class RepetitiveUnitTool extends TwoPointTool {
         { kind: "length", key: "joint", label: "Joint", value: size.joint },
         { kind: "number", key: "courses", label: "Courses", value: size.courses, min: 1, max: 200 },
       ],
-      "The first course sits on the line and the rest above it, to its left; every other course is moved half a unit.",
+      "The first course sits on the line; the rest stack above it.",
     );
     if (v) this.sizes.set(this.kind, { length: v.num("length"), height: v.num("height"), joint: v.num("joint"), courses: Math.round(v.num("courses")) });
   }
@@ -440,7 +440,7 @@ export class RepetitiveUnitTool extends TwoPointTool {
   }
 
   protected refusal(): string {
-    return `Repetitive Unit lays up to ${MAX_UNITS} units at a time: drag a line longer than a joint and shorter than that.`;
+    return `Repetitive Unit lays up to ${MAX_UNITS} units. Drag a shorter line.`;
   }
 
   private size(): UnitCourse {
@@ -610,7 +610,7 @@ export class SteelSectionTool extends PlaceTool {
           { kind: "length", key: "web", label: "Wall thickness", value: size.web },
           ...this.moreFields(),
         ],
-        shape === "rd" ? "Drawn as a 64-sided outline with its inside as a hole." : "Outside corners rounded to twice the wall, inside corners to the wall.",
+        shape === "rd" ? "Drawn as a 64-sided outline with its inside as a hole." : "Outside corners rounded to twice the wall, inside to the wall.",
       );
       if (v) {
         this.sizes.set(shape, { ...size, depth: v.num("depth"), width: shape === "rt" ? v.num("width") : v.num("depth"), web: v.num("web") });
@@ -630,8 +630,8 @@ export class SteelSectionTool extends PlaceTool {
       shape === "i"
         ? "The flanges' inner faces slope 1 in 6. Drawn without root fillets."
         : shape === "z"
-          ? "The width is each flange's, the web's thickness in it. Drawn without root fillets."
-          : "An angle's legs are both the web's thickness. Drawn without root fillets.",
+          ? "Drawn without root fillets."
+          : "Both legs are the web's thickness.",
     );
     if (v) {
       this.sizes.set(shape, { depth: v.num("depth"), width: v.num("width"), web: v.num("web"), flange: v.num("flange") });
@@ -737,7 +737,6 @@ export class LumberTool extends PlaceTool {
         { kind: "length", key: "depth", label: "Custom depth", value: this.custom.depth },
         { kind: "choice", key: "mark", label: "Mark", value: this.mark, options: MARKS.map((m) => ({ value: m.id, label: m.label })) },
       ],
-      "Nominal sizes draw at their dressed size; Custom draws the width and depth given.",
     );
     if (!v) return;
     this.sizeId = v.choice("size");
@@ -794,7 +793,7 @@ export class BoltTool extends FastenerTool {
   readonly id = "bolt";
   protected readonly label = "Bolt";
   protected diameter = BOLT_MM;
-  protected readonly note = "The line runs from under the head to the tip. Hex head, threaded for twice the diameter and 6 mm.";
+  protected readonly note = "The line runs from under the head to the tip.";
   protected readonly least = 1;
   protected side = boltSide;
 }
@@ -803,7 +802,7 @@ export class ScrewTool extends FastenerTool {
   readonly id = "screw";
   protected readonly label = "Screw";
   protected diameter = SCREW_MM;
-  protected readonly note = "A countersunk wood screw: the line runs from the head's top to the point, threaded from two fifths of the way down.";
+  protected readonly note = "The line runs from the head's top to the point.";
   protected readonly least = 3;
   protected side = screwSide;
 }
@@ -821,7 +820,7 @@ export class AnchorTool extends FastenerTool {
   readonly id = "anchor";
   protected readonly label = "Anchor";
   protected diameter = ANCHOR_MM;
-  protected readonly note = "A wedge anchor: the line runs from the rod's top to its tip; a nut and washer near the top, the sleeve above the tip.";
+  protected readonly note = "The line runs from the rod's top to its tip.";
   protected readonly least = 5;
   protected side = anchorSide;
 }
@@ -866,7 +865,7 @@ export class WeldTool extends TwoPointTool {
         { kind: "number", key: "size", label: "Symbol height", value: this.sizeMm, min: 0.5, max: 50, unit: "mm" },
         { kind: "check", key: "around", label: "Weld all around", value: this.allAround },
       ],
-      "On paper: a layer at 1:n draws the symbol n times larger. The reference line is five symbols long.",
+      "Sizes are on paper.",
     );
     if (!v) return;
     this.sizeMm = v.num("size");
@@ -986,7 +985,7 @@ export class PlantTool extends TwoPointTool {
   }
 
   protected refusal(): string {
-    return `A row places up to ${MAX_PLANTS} plants: drag a shorter line or set a wider spacing.`;
+    return `A row places up to ${MAX_PLANTS} plants. Drag a shorter line.`;
   }
 }
 
@@ -1020,7 +1019,7 @@ export class StippleTool extends TwoPointTool {
     const v = await toolPrefs(
       "Stipple Preferences",
       [{ kind: "number", key: "density", label: "Density", value: this.density, min: 1, max: 200, unit: "per cm²" }],
-      "Dots per square centimetre on paper. A gradient thins them from the first corner's side to none at the other's.",
+      "Dots per square centimetre on paper. A gradient thins them out.",
     );
     if (v) this.density = v.num("density");
   }
@@ -1039,6 +1038,6 @@ export class StippleTool extends TwoPointTool {
   }
 
   protected refusal(): string {
-    return `Stipple places up to ${MAX_DOTS} dots: drag a smaller rectangle or set a lower density.`;
+    return `Stipple places up to ${MAX_DOTS} dots. Drag a smaller rectangle.`;
   }
 }

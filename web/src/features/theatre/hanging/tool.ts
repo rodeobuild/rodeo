@@ -16,7 +16,7 @@ import { askName, placePosition } from "./hangingPosition.ts";
 /** Shift turns it in steps of this, radians */
 const ANGLE_STEP = Math.PI / 12;
 
-const NO_SYMBOL = "Draw the position's geometry and use Stage > Lighting > Convert to Hanging Position, or make a symbol for this tool to place.";
+const NO_SYMBOL = "Draw the geometry, then use Stage > Lighting > Convert to Hanging Position.";
 
 export class HangingPositionTool extends BaseTool {
   readonly id = "hangingposition";
@@ -51,7 +51,7 @@ export class HangingPositionTool extends BaseTool {
         { kind: "text", key: "next", label: "Next Name", value: this.next },
         { kind: "number", key: "step", label: "Increment", value: this.step, min: -1000, max: 1000 },
       ],
-      "Click where it goes, then click to set its rotation; Shift keeps it to 15° steps. With Automatic Numbering each position takes the next name, its last number counting on, without asking.",
+      "Click to place, then click to turn it. Shift turns in 15° steps.",
     );
     if (!v) return;
     this.symbolName = v.choice("symbol");

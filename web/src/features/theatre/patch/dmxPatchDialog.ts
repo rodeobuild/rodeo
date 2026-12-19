@@ -349,7 +349,7 @@ export async function dmxPatch(): Promise<void> {
     const from = anchor ?? order.find((id) => selected.has(id)) ?? null;
     const id = nextConflict(current(), issues, from);
     if (id === null) {
-      say("No conflicts: every patched device has its addresses to itself and fits its universe.");
+      say("No conflicts: every patched device has its addresses to itself.");
       return;
     }
     if (!shown(id)) {
@@ -631,7 +631,7 @@ export async function dmxPatch(): Promise<void> {
     ],
     check: () => {
       const bad = tbody.querySelector<HTMLInputElement>("input[aria-invalid='true']");
-      if (bad) return { error: `Fix the value outlined in red: a universe is a whole number from 1, an address from 1 to ${UNIVERSE_SIZE}, or blank.`, focus: bad };
+      if (bad) return { error: `Fix the value outlined in red: a universe is 1 or more, an address 1 to ${UNIVERSE_SIZE}.`, focus: bad };
       const out: { id: string; edit: FixtureEdit }[] = [];
       for (const id of order) {
         const a = original.get(id)!;

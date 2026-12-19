@@ -120,7 +120,6 @@ export async function stationOnPolylineDialog(): Promise<void> {
       { kind: "length", key: "partial", label: "Partial station interval", value: last.partial, zero: true },
       { kind: "choice", key: "curves", label: "Curve data", value: last.curves, options: CURVE_OPTIONS },
     ],
-    "Stations are placed every 100' (30.48 m) from the line's first point, at the partial interval between them (0 for none), and at its end. Curve data covers a polyline's circular curves: individual labels draw each with its tangent guide lines; a table lists them in a worksheet.",
   );
   if (!v) return;
   const partial = v.num("partial");
@@ -130,7 +129,7 @@ export async function stationOnPolylineDialog(): Promise<void> {
   const path = truePath(shape);
   const total = pathLength(path, shape.closed);
   const count = stationSpots(total, partial).length;
-  if (count > MAX_STATIONS) return void toast(`That is ${count.toLocaleString()} stations, more than the ${MAX_STATIONS.toLocaleString()} one line can take: make the partial interval longer.`, "info");
+  if (count > MAX_STATIONS) return void toast(`That is ${count.toLocaleString()} stations, more than the ${MAX_STATIONS.toLocaleString()} one line takes: make the partial interval longer.`, "info");
 
   const units = s.doc.info.units;
   const metric = !IMPERIAL.has(unitLabel(units));

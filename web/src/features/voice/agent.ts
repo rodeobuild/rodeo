@@ -9,7 +9,7 @@ import { store } from "../../app/state.ts";
 import { errorMessage } from "../../app/toast.ts";
 import { refreshUser, serverConfig, userReady } from "../../platform/api.ts";
 import type { AiCreditTerms } from "../../platform/protocol.ts";
-import { pricing } from "../account/credit.ts";
+import { pricing, sellsHere } from "../account/credit.ts";
 import type { AgentEvent } from "../agents/agent.ts";
 import { agentSettings, type AgentSettings } from "../agents/settings.ts";
 import type { Thread } from "../agents/threads.ts";
@@ -75,7 +75,7 @@ export async function agentGate(model: "fast" | "full"): Promise<Gate> {
   const user = await userReady();
   if (!user) return { kind: "signin", message: "Sign in to use voice commands." };
   const t = cfg.ai.credit;
-  if (t && (user.aiCredit ?? 0) < t.hold) return { kind: "credit", message: `Add AI credit to use voice commands. ${pricing(t)}`, terms: t };
+  if (t && (user.aiCredit ?? 0) < t.hold) return { kind: "credit", message: sellsHere() ? `Add AI credit to use voice commands. ${pricing(t)}` : "You're out of AI credit.", terms: t };
   return { kind: "ok", settings: model === "fast" ? { planner: cfg.ai.worker, worker: cfg.ai.worker } : agentSettings(cfg.ai) };
 }
 

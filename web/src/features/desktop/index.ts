@@ -208,7 +208,7 @@ if (inMobileShell()) {
           href: DESKTOP_RELEASES,
           target: "_blank",
           rel: "noopener",
-          title: "Rodeo as an app for Mac, Windows and Linux: works with no internet connection",
+          title: "Rodeo for Mac, Windows and Linux. Works offline.",
         },
       }),
     "foot",

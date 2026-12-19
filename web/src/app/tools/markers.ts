@@ -133,7 +133,7 @@ export class SectionMarkerTool extends TwoPointTool {
     const v = await toolPrefs(
       "Section-Elevation Marker Preferences",
       [...numberFields(this.number, this.sheet), { kind: "number", key: "size", label: "Bubble diameter", value: this.bubbleMm, min: 2, max: 50, unit: "mm" }],
-      "On paper: a layer at 1:n draws the bubbles n times larger. A section looks to the left or right of the line as drawn.",
+      "Sizes are on paper.",
     );
     if (!v) return;
     this.number = v.choice("number");
@@ -179,7 +179,7 @@ export class InteriorElevationTool extends PlaceTool {
         { kind: "text", key: "numbers", label: "Drawing numbers", value: this.numbers.join(", ") },
         { kind: "text", key: "sheet", label: "Sheet number", value: this.sheet },
       ],
-      "The numbers of the four looks, separated by commas, from the one the mark turns to and on anticlockwise; leave one out for no number.",
+      "Four numbers, anticlockwise from the look the mark turns to. Leave one out for none.",
     );
     if (!v) return;
     this.numbers = v.choice("numbers").split(",").map((n) => n.trim()).slice(0, 4);
@@ -276,7 +276,7 @@ export class BenchmarkTool extends PlaceTool {
     const v = await toolPrefs(
       "Elevation Benchmark Preferences",
       [{ kind: "text", key: "name", label: "Label", value: this.name }],
-      "The elevation is the point's Y from the drawing's origin, in its units: for elevations and sections drawn in 2D.",
+      "The elevation is the point's Y from the drawing's origin.",
     );
     if (v) this.name = v.choice("name");
   }
@@ -443,7 +443,7 @@ export class LegendTool extends PlaceTool {
   private title = "Legend";
 
   async preferences(): Promise<void> {
-    const v = await toolPrefs("Graphic Legend Preferences", [{ kind: "text", key: "title", label: "Title", value: this.title }], "The classes used on the active layer and not hidden, each swatch drawn in its class's attributes.");
+    const v = await toolPrefs("Graphic Legend Preferences", [{ kind: "text", key: "title", label: "Title", value: this.title }], "Lists the classes used on the active layer that aren't hidden.");
     if (v) this.title = v.choice("title");
   }
 
@@ -470,7 +470,7 @@ export class LegendTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The active layer has no objects in a shown class other than None to list.";
+    return "The active layer has no objects in a shown class to list.";
   }
 }
 
@@ -487,7 +487,7 @@ export class SymmetryLabelTool extends TwoPointTool {
     const v = await toolPrefs(
       "Symmetry Label Preferences",
       [{ kind: "number", key: "bar", label: "Bar length", value: this.barMm, min: 1, max: 50, unit: "mm" }],
-      "On paper: a layer at 1:n draws the bars n times larger. They are a quarter of their length apart.",
+      "Sizes are on paper.",
     );
     if (v) this.barMm = v.num("bar");
   }
@@ -499,7 +499,7 @@ export class SymmetryLabelTool extends TwoPointTool {
   }
 
   protected refusal(): string {
-    return "Drag a longer axis: a symmetry label needs room for its bars at each end.";
+    return "Drag a longer axis: the label needs room for its bars.";
   }
 }
 
@@ -547,7 +547,7 @@ export class SlopeDimensionTool extends TwoPointTool {
         { kind: "number", key: "run", label: "Base: the run (Rise over Run)", value: this.runBase, min: 0.01, max: 10000 },
         { kind: "number", key: "rise", label: "Base: the rise (Ratio)", value: this.riseBase, min: 0.01, max: 10000 },
       ],
-      "Rise over Run labels its triangle with the base and the rise over it (12 and 6 for a half pitch); Ratio shows the base rise against its run (1:2). Sizes are on paper: a layer at 1:n draws them n times larger.",
+      "Sizes are on paper.",
     );
     if (!v) return;
     this.roof = v.flag("roof");
@@ -573,8 +573,8 @@ export class SlopeDimensionTool extends TwoPointTool {
 
   protected refusal(): string {
     return this.style === "ratio"
-      ? "Ratio needs a sloping line: a level one has no rise to set against its run, and an upright one no run."
-      : "A slope dimension needs a line that isn't upright: an upright line has no run.";
+      ? "Ratio needs a sloping line: a level one has no rise, an upright one no run."
+      : "A slope dimension needs a line that isn't upright.";
   }
 }
 
@@ -618,7 +618,7 @@ export class FeatureControlFrameTool extends PlaceTool {
   };
 
   hint(): string {
-    return "Click to place a feature control frame, or press and drag to turn it · its contents are in Preferences";
+    return "Click to place, or drag to turn it · Contents are in Preferences";
   }
 
   async preferences(): Promise<void> {
@@ -641,7 +641,7 @@ export class FeatureControlFrameTool extends PlaceTool {
         ]),
         { kind: "number", key: "text", label: "Text size", value: this.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      "A datum with no letter is left out. Text size is on paper: a layer at 1:n draws it n times larger.",
+      "Text size is on paper.",
     );
     if (!v) return;
     const condition = (key: string): MaterialCondition => CONDITIONS.find((c) => c.value === v.choice(key))?.value ?? "none";
@@ -667,7 +667,7 @@ export class FeatureControlFrameTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The frame's Preferences leave it empty: choose a characteristic, a tolerance or a datum.";
+    return "Choose a characteristic, a tolerance or a datum in Preferences.";
   }
 }
 
@@ -739,7 +739,7 @@ export class CenterMarkTool extends BaseTool {
   }
 
   hint(): string {
-    return `Click a circle, oval or rectangle to mark its centre · ${ALT_KEY} a rounded rectangle's corner`;
+    return `Click a circle, oval or rectangle to mark its centre · ${ALT_KEY} a rounded corner`;
   }
 
   move(p: PointerInfo): void {

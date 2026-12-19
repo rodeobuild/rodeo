@@ -54,7 +54,7 @@ export async function createRoom(): Promise<void> {
   if (!s) return;
   const shapes = selectedShapes();
   if (!shapes.length) {
-    toast("Create Room: select a closed shape (a rectangle, polygon or closed polyline) the size of the room's inside.", "info");
+    toast("Create Room: select a closed shape the size of the room's inside.", "info");
     return;
   }
   const units = s.doc.info.units;
@@ -74,7 +74,7 @@ export async function createRoom(): Promise<void> {
       ...lookFields(d.floor, "f"),
       { kind: "check", key: "deleteShape", label: "Delete the shape after", value: d.deleteShape },
     ],
-    "The shape is the room's inside: the walls stand round it, their inner faces on its edge, mitred at the corners, and the floor runs under them, its top at the layer's elevation. Plain walls are the Thickness asked; a style copies one of the drawing's walls (its thickness, components and look), raised to the Height.",
+    "The shape is the room's inside. Walls stand outside it.",
   );
   if (!v || store.session !== s) return;
   const set: RoomSettings = {
@@ -96,7 +96,7 @@ export async function createRoom(): Promise<void> {
     return { shape, ring, control };
   });
   if (rooms.some((r) => !r.ring || !r.control || r.control.length !== r.ring.inside.length)) {
-    toast(`Create Room: the walls, ${formatLength(thickness, units)} thick, can't go round that shape: a side is too short or turns back on itself.`, "info");
+    toast(`Create Room: the ${formatLength(thickness, units)} walls can't go round that shape. A side is too short or turns back.`, "info");
     return;
   }
   const r = attempt("Create Room", (session) =>
@@ -123,5 +123,5 @@ export async function createRoom(): Promise<void> {
   );
   if (!r) return;
   setEditGroup(null, r.value);
-  toast(`Create Room: walls ${formatLength(set.height, units)} high and ${formatLength(thickness, units)} thick${templates.some((k) => k.id === set.style && k.style !== null) ? `, copies of ${wallLabel(template, units)}` : ""}, round ${shapes.length === 1 ? "the shape" : `${shapes.length} shapes`}, on a floor ${formatLength(set.floorThickness, units)} thick.`, "info");
+  toast(`Create Room: walls ${formatLength(set.height, units)} high and ${formatLength(thickness, units)} thick, round ${shapes.length === 1 ? "the shape" : `${shapes.length} shapes`}, on a floor ${formatLength(set.floorThickness, units)} thick.`, "info");
 }

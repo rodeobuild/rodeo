@@ -99,7 +99,7 @@ const FRAME = 50;
 const GLASS = 6;
 
 const HINT =
-  'Dormers takes rows such as "2 | 2000 | 1800 | 900 | Gable": the edge, its centre along the edge, the width, the height (mm), and the form, Gable or Shed; then optionally the setback, the pitch in degrees, the window (yes or no), the overhang (mm, default 150) and the wall thickness (mm, default 150), one row per dormer, rows separated by ";".';
+  'Dormers takes rows of edge | centre | width | height | form, such as "2 | 2000 | 1800 | 900 | Gable", separated by ";".';
 
 /** The dormers the text names, in order; a string with the reason when it can't be read. */
 export function parseDormers(typed: string, count: number): DormerRow[] | string {
@@ -315,7 +315,7 @@ function dormerOf(row: DormerRow, index: number, site: DormerSite, roof: DormerR
     const q = footprint[(i + 1) % footprint.length];
     samples.push(p, { x: (p.x + q.x) / 2, y: (p.y + q.y) / 2 });
   });
-  if (!samples.every((p) => plans.some((poly) => inPlan(p, poly)))) return fail("it runs past this slope's edges or over a hip, ridge or valley of the roof.");
+  if (!samples.every((p) => plans.some((poly) => inPlan(p, poly)))) return fail("it runs past this slope's edges or over a hip, ridge or valley.");
   if (backAt(h) <= F + W || backAt(h - W) <= F + W) return fail("it is too low for its walls to stand on the slope: make it taller.");
 
   // the opening cut through the main roof under the dormer: the inner width, from the front wall's inner face back

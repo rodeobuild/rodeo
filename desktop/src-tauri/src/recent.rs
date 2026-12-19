@@ -117,6 +117,19 @@ pub async fn recent_list(app: AppHandle, shell: State<'_, Shell>, args: NoArgs) 
             let _ = store(&app, &list);
         }
     }
+    // An Android document's copy is made again where it is gone (after a restart the cache may be cleared).
+    #[cfg(target_os = "android")]
+    {
+        let paths: Vec<String> = list.iter().map(|entry| entry.path.clone()).collect();
+        let found = crate::android::find_again(&app, &shell, &paths);
+        if found != paths {
+            for (entry, path) in list.iter_mut().zip(found) {
+                entry.path = path;
+            }
+            list = normalise(list);
+            let _ = store(&app, &list);
+        }
+    }
     Ok(list
         .into_iter()
         .map(|entry| {
@@ -149,7 +162,16 @@ pub async fn recent_list(app: AppHandle, shell: State<'_, Shell>, args: NoArgs) 
 
 #[tauri::command]
 pub async fn recent_add(app: AppHandle, shell: State<'_, Shell>, args: IdArgs) -> Result<(), String> {
-    let path = files::plain(shell.path_of(&args.id)?);
+    #[cfg_attr(not(target_os = "android"), allow(unused_mut))]
+    let mut path = files::plain(shell.path_of(&args.id)?);
+    // An Android document is copied in again now, so the editor opens what the document holds; the
+    // file's id names the new copy (android.rs).
+    #[cfg(target_os = "android")]
+    {
+        let _guard = shell.recent_lock.lock().unwrap();
+        let _ = crate::android::refresh(&app, &shell, &path);
+        path = files::plain(shell.path_of(&args.id)?);
+    }
     let key = path.to_string_lossy().into_owned();
     {
         let _guard = shell.recent_lock.lock().unwrap();
@@ -159,6 +181,8 @@ pub async fn recent_add(app: AppHandle, shell: State<'_, Shell>, args: IdArgs) -
         // the bookmark that finds the file again, with its grant, in a later run
         #[cfg(target_os = "ios")]
         crate::ios::keep_bookmark(&app, &shell, &path);
+        #[cfg(target_os = "android")]
+        crate::android::keep_bookmark(&app, &shell, &path);
     }
     #[cfg(target_os = "macos")]
     mac::note(&app, path);
@@ -182,6 +206,8 @@ pub async fn recent_clear(app: AppHandle, shell: State<'_, Shell>, args: NoArgs)
     store(&app, &[])?;
     #[cfg(target_os = "ios")]
     crate::ios::forget_bookmarks(&app);
+    #[cfg(target_os = "android")]
+    crate::android::forget_bookmarks(&app);
     #[cfg(target_os = "macos")]
     mac::clear(&app);
     Ok(())

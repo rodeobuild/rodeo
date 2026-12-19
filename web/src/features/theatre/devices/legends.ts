@@ -89,10 +89,6 @@ async function editLegend(title: string, legend: Legend, others: readonly string
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Legend Name" }), name),
       h("label", { cls: "menu-dialog-check" }, nonRotating, "Non-Rotating: the labels stay where they are as the device turns"),
       h("div", { cls: "ccad-scroll" }, h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, ...["Use", "#", "Attribute", "Position", "Container", "Right-Reading", "Size %"].map((t) => h("th", { text: t })))), h("tbody", {}, ...body))),
-      h("p", {
-        cls: "muted",
-        text: "Labels at the same position stack outward from the device in # order. Positions are as a device aimed down the page shows them, and turn with the device unless the legend is Non-Rotating. A right-reading label stays level; one that isn't turns with the device (never upside down). Size is against each device's Label Size.",
-      }),
     ],
     check: () => {
       const n = name.value.trim();
@@ -228,7 +224,7 @@ export async function labelLegendManager(): Promise<void> {
       h("div", { cls: "ccad-actions" }, add),
       h("p", {
         cls: "muted",
-        text: "The active legend goes on lighting devices as they're placed; Object Info's Use Legend, or Assign Legend to Lighting Devices, changes a device's. The active legend can't be removed; devices using a removed legend take the active one.",
+        text: "The active legend can't be removed.",
       }),
     ],
     check: () => ({ value: { active, legends: entries.map((e) => e.legend) } }),
@@ -247,7 +243,7 @@ export async function assignLegend(): Promise<void> {
   const ours = chosen.filter((f) => f.native).map((f) => f.id);
   const foreign = chosen.length - ours.length;
   if (!ours.length) {
-    toast(foreign ? "Assign Legend to Lighting Devices: Vectorworks lighting devices keep the drawing they were saved with, so they can't take a legend here." : "Assign Legend to Lighting Devices: select the lighting devices first.", "info");
+    toast(foreign ? "Assign Legend to Lighting Devices: Vectorworks' devices can't take a legend." : "Assign Legend to Lighting Devices: select the lighting devices first.", "info");
     return;
   }
   const book = readLegends();
@@ -260,7 +256,7 @@ export async function assignLegend(): Promise<void> {
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Use Legend" }), pick),
       h("p", {
         cls: "muted",
-        text: `For ${plural(ours.length, "selected lighting device", "selected lighting devices")}.${book.legends.length ? "" : " The drawing has no legends yet: make them with the Label Legend Manager."}${foreign ? ` ${plural(foreign, "Vectorworks lighting device keeps", "Vectorworks lighting devices keep")} its saved drawing and isn't changed.` : ""}`,
+        text: `For ${plural(ours.length, "selected lighting device", "selected lighting devices")}.${book.legends.length ? "" : " Make legends in the Label Legend Manager first."}${foreign ? ` ${plural(foreign, "Vectorworks lighting device keeps", "Vectorworks lighting devices keep")} its drawing.` : ""}`,
       }),
     ],
     check: () => ({ value: pick.value }),
@@ -284,7 +280,7 @@ export async function createLegendFromDevice(): Promise<void> {
   if (!s) return;
   const chosen = fixtures().filter((f) => f.native && store.selection.has(f.id));
   if (chosen.length !== 1) {
-    toast(chosen.length ? "Create Label Legend from Lighting Device: select just one lighting device." : "Create Label Legend from Lighting Device: select a lighting device (a Rodeo one: Vectorworks' keep their saved drawing).", "info");
+    toast(chosen.length ? "Create Label Legend from Lighting Device: select one lighting device." : "Create Label Legend from Lighting Device: select a Rodeo lighting device.", "info");
     return;
   }
   const id = chosen[0].id;
@@ -306,7 +302,7 @@ export async function createLegendFromDevice(): Promise<void> {
     cls: "replace-device-dialog",
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Legend Name" }), name),
-      h("p", { cls: "muted", text: `Its labels: ${labels.length ? labelSummary({ name: "", nonRotating: false, labels }) : "none"}, placed as ${from ? from.name : "Rodeo default"} places them. The device takes the new legend; edit it in the Label Legend Manager.` }),
+      h("p", { cls: "muted", text: `Its labels: ${labels.length ? labelSummary({ name: "", nonRotating: false, labels }) : "none"}. Edit it in the Label Legend Manager.` }),
     ],
     check: () => {
       const n = name.value.trim();

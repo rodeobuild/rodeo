@@ -85,7 +85,7 @@ async function askNewScene(): Promise<void> {
   const v = await toolPrefs(
     "New Scene",
     [{ kind: "text", key: "name", label: "Scene name", value: `Scene ${d.scenes.length + 1}` }],
-    "Records where every piece of the set is now as a new scene, which the drawing is then in. Its spike colour is picked for you.",
+    "Records where every piece of the set is now as a new scene.",
   );
   if (!v) return;
   newScene(v.choice("name").trim() || `Scene ${d.scenes.length + 1}`);
@@ -235,7 +235,7 @@ function onPlayKey(e: KeyboardEvent): void {
 
 /** The pieces at the foot: each renamed or taken off the set. */
 function pieceRows(d: SceneData): HTMLElement[] {
-  if (d.pieces.length === 0) return [noteLine("No pieces yet. Select objects in the drawing and use Add Selected as Pieces.")];
+  if (d.pieces.length === 0) return [noteLine("No pieces yet. Select objects and use Add Selected as Pieces.")];
   return [
     h("p", { cls: "scenes-title", text: `Pieces (${d.pieces.length})` }),
     ...d.pieces.map((p) => {
@@ -266,7 +266,7 @@ function render(): void {
   list.replaceChildren(
     ...(d.scenes.length
       ? d.scenes.map((sc, i) => sceneRow(sc, i, d, cur?.id === sc.id))
-      : [h("p", { cls: "scenes-empty", text: "No scenes yet. Once the pieces are added, New Scene records where they are." })]),
+      : [h("p", { cls: "scenes-empty", text: "No scenes yet. New Scene records where the pieces are." })]),
   );
   warnings.replaceChildren(...warningLines(d));
   pieces.replaceChildren(...pieceRows(d));

@@ -130,7 +130,7 @@ export function linearMaterial(path: readonly Pt[], closed: boolean, m: LinearMa
   /** stipple dots between heights `lo` and `hi`, each stretch of the baseline a quad mapped from a rectangle */
   const stipple = (lo: number, hi: number): string | null => {
     const count = Math.round(length * (hi - lo) * m.density);
-    if (count > MAX_DOTS) return `The stipple needs over ${MAX_DOTS} dots: set a lower Density or draw a shorter path.`;
+    if (count > MAX_DOTS) return `The stipple needs over ${MAX_DOTS} dots. Set a lower Density.`;
     for (let i = 0; i < count; i++) {
       const s = random() * length;
       const a = point(s, lo);
@@ -199,7 +199,7 @@ export function linearMaterial(path: readonly Pt[], closed: boolean, m: LinearMa
       if (!band) return "The material's too thick for the path's corners.";
       d.solid.push(closed ? [...band, ...[...base].reverse()] : [...base, ...[...band].reverse()]);
       const stones = Math.round((length / (t * 0.22)) * 1.6);
-      if (stones > MAX_DOTS) return `The gravel needs over ${MAX_DOTS} stones: draw a shorter path or a thicker roof.`;
+      if (stones > MAX_DOTS) return `The gravel needs over ${MAX_DOTS} stones. Draw a shorter path or a thicker roof.`;
       for (let i = 0; i < stones; i++) {
         const s = random() * length;
         const h = t * (0.3 + random() * 0.3);
@@ -248,7 +248,7 @@ export function linearMaterial(path: readonly Pt[], closed: boolean, m: LinearMa
         const err = stipple(m.depth, m.depth + t);
         if (err) return err;
         const pans = Math.round((DECK[2] + DECK[1]) * length * m.depth * m.density);
-        if (d.dots.length + pans > MAX_DOTS) return `The stipple needs over ${MAX_DOTS} dots: set a lower Density or draw a shorter path.`;
+        if (d.dots.length + pans > MAX_DOTS) return `The stipple needs over ${MAX_DOTS} dots. Set a lower Density.`;
         for (let i = 0; i < pans; i++) {
           // a point in a pan: between its webs, narrowing toward the bottom
           const p = Math.floor(random() * Math.ceil(length / m.pitch)) * m.pitch;

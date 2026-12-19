@@ -65,7 +65,7 @@ export class VisibilityTool extends BaseTool {
 
   hint(): string {
     const verb = ACTIONS.find((m) => m.id === this.action)?.label.toLowerCase() ?? "hide";
-    return `Click an object to ${verb} its ${this.target} · ${ALT_KEY} every other ${this.target} · 1–2 class or layer · 3–5 show, gray, hide`;
+    return `Click an object to ${verb} its ${this.target} · ${ALT_KEY} every other ${this.target} · 3–5 show, gray, hide`;
   }
 
   down(p: PointerInfo): void {
@@ -108,7 +108,7 @@ export class VisibilityTool extends BaseTool {
     const layer = s.doc.layers().find((l) => l.id === hit.layerId);
     if (!layer) return;
     if (!others && v !== "visible" && layer.id === active) {
-      toast("The active layer stays shown; make another layer active to hide or gray this one.", "info");
+      toast("The active layer stays shown. Make another layer active first.", "info");
       return;
     }
     const ids = others

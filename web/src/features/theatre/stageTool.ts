@@ -88,7 +88,7 @@ export class StageOriginTool extends BaseTool {
         { kind: "length", key: "length", label: "Centre Line Length", value: this.lengthMm },
         { kind: "length", key: "width", label: "Plaster Line Length", value: this.widthMm },
       ],
-      "Click where the centre line crosses the plaster line, then click a point upstage. Rodeo draws the two lines and measures Stage's tools and paperwork from them: stage left and right of the centre line, up and down of the plaster line.",
+      "Click where the centre line crosses the plaster line, then a point upstage.",
     );
     if (!v) return;
     this.lengthMm = v.num("length");
@@ -123,7 +123,7 @@ export class StageOriginTool extends BaseTool {
     this.from = null;
     addPieces("Stage Origin", [originParts(frame, this.lengthMm, this.widthMm, scale)], "Stage Origin");
     attempt("Stage Origin", (s) => s.batch(() => writeShowIn(s, STAGE_KEY, frame)));
-    toast("Stage origin set. Stage > Show Stage Coordinates reads the pointer's place from it.", "info");
+    toast("Stage origin set. Stage > Show Stage Coordinates reads from it.", "info");
   }
 
   move(p: PointerInfo): void {

@@ -101,9 +101,7 @@ export async function openCoverageMap(): Promise<void> {
       { kind: "length", key: "up", label: "Up from PL (negative for downstage)", value: last.up, signed: true },
       { kind: "check", key: "labels", label: "Label Values", value: last.labels },
     ],
-    "Shows the light on a flat plane across the stage from every instrument's beam, as a heat map over the drawing. " +
-      "It's an estimate: each type's typical lumens (or the instrument's own figures) are used, a gel counts by its brightness, " +
-      "and light bounced off the stage and walls is left out.",
+    "Shows the light on a flat plane as a heat map. It's an estimate.",
   );
   if (!v) return;
   last = { plane: v.num("plane"), whole: v.choice("area") === "whole", across: v.num("across"), up: v.num("up"), labels: v.flag("labels") };
@@ -280,7 +278,7 @@ function paintReadout(s: Session): void {
   const bar = h("div", { cls: "beam-ramp" });
   bar.style.background = rampCss();
   s.body.replaceChildren(
-    h("p", { cls: "beam-cov-note", text: `On the plane at ${lengthText(plane)}, over ${across} across and ${up} up, from ${r.lit} instruments.${unfocused}` }),
+    h("p", { cls: "beam-cov-note", text: `At ${lengthText(plane)}: ${across} across, ${up} up, from ${r.lit} instruments.${unfocused}` }),
     h(
       "dl",
       { cls: "beam-cov-stats" },
@@ -299,8 +297,7 @@ function paintReadout(s: Session): void {
     h("p", {
       cls: "beam-cov-note",
       text:
-        "An estimate. It uses each type's typical lumens, or the instrument's own figures, and a gel's brightness. " +
-        "Light bounced off the stage and walls is left out, as is any loss from the lamp's age.",
+        "An estimate. Bounced light and the lamp's age are left out.",
     }),
   );
 }

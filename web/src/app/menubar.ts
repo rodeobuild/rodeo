@@ -767,7 +767,7 @@ function menuDefinitions(deps: MenuDeps): MenuDef[] {
         { label: "Zoom In", keys: "⌘=", enabled: hasDoc, run: () => zoomBy(view, ZOOM_STEP) },
         { label: "Zoom Out", keys: "⌘-", enabled: hasDoc, run: () => zoomBy(view, 1 / ZOOM_STEP) },
         { label: "Fit to Window", keys: "⌘0", enabled: hasDoc, run: () => actions.fit() },
-        { label: "Fit to Objects", tip: "Fits what is selected, in the plan and in 3D. With nothing selected it fits every visible object. Fit to Window fits the whole drawing.", keys: "⌘6", enabled: hasDoc, run: () => actions.fitObjects() },
+        { label: "Fit to Objects", tip: "Fits the selected objects, or every visible one.", keys: "⌘6", enabled: hasDoc, run: () => actions.fitObjects() },
         { label: "Fit to Page Area", why: need.sheetActive, enabled: () => canFitToPage(scene), run: () => fitToPage(scene, view) },
         {
           label: "Normal Scale",
@@ -1425,7 +1425,7 @@ async function aboutDialog(): Promise<void> {
     okLabel: "Close",
     body: [
       h("p", {
-        text: "Rodeo is a drawing and 3D modelling tool that runs in your browser. It opens and saves many formats, such as Rhino, IFC, SketchUp, Vectorworks and glTF, and opens DWG, Revit and Archicad files it can't save.",
+        text: "Rodeo is a drawing and 3D modelling tool in your browser.",
       }),
       ...(build ? [h("p", { cls: "muted", text: `Rodeo ${build}` })] : []),
       ...(app ? [h("p", { cls: "muted", text: app })] : []),
@@ -1637,7 +1637,7 @@ async function extrudeDialog(title: string, extrude: (mm: number) => void): Prom
     ],
     check: () => {
       const v = parseLength(input.value, units);
-      if (v !== null && v < 0) return { error: "Extrusion: enter a length more than 0. To go below the layer, extrude upward, then use Modify › Move 3D with a negative Z offset.", focus: input };
+      if (v !== null && v < 0) return { error: "Extrusion: enter a length more than 0.", focus: input };
       if (v === null || v <= 0) return { error: "Extrusion: enter a length more than 0.", focus: input };
       return { value: v };
     },
@@ -1669,7 +1669,6 @@ async function taperedExtrudeDialog(): Promise<void> {
     body: [
       field("Height (Z)", height, suffix),
       field("Taper Angle", taper, "°"),
-      h("p", { cls: "muted", text: "A positive angle leans the sides in as they rise, a negative one out; 0 extrudes straight up." }),
     ],
     check: () => {
       const mm = parseLength(height.value, units);
@@ -1702,7 +1701,6 @@ async function sweepDialog(): Promise<void> {
     body: [
       field("Arc angle", arc),
       field("Segment angle", segment),
-      h("p", { cls: "muted", text: "Each shape stands up on the layer and turns about the upright through its left edge." }),
     ],
     check: () => {
       const a = Number(arc.value.replace(",", "."));
@@ -1751,7 +1749,6 @@ async function contoursDialog(): Promise<void> {
       field("Planes", planes, ""),
       field("First plane at", start, suffix),
       field("Interval", interval, suffix),
-      h("p", { cls: "muted", text: "Each selected object is cut by planes from the first one, every interval either way; each cut becomes a 3D polygon. Heights are from the layer's plane." }),
     ],
     check: () => {
       const s = parseLength(start.value, units);

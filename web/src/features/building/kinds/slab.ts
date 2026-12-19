@@ -59,7 +59,7 @@ export const slab: BuildingKind = {
   },
   problem(v) {
     if (outlineOf(v).length < 3 || Math.abs(ringArea(outlineOf(v))) < 1) return "A slab takes an outline of three corners or more.";
-    if (!parseLayers(v.text("Layers")).length) return 'A slab needs a layer: a name, a material and a thickness, such as "Slab | Concrete | 200".';
+    if (!parseLayers(v.text("Layers")).length) return 'A slab needs a layer, such as "Slab | Concrete | 200".';
     return null;
   },
   build(v, ctx) {

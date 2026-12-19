@@ -65,7 +65,7 @@ export class SpikeMarkTool extends BaseTool {
         { kind: "number", key: "tape", label: "Tape Length on Paper", value: this.tapeMm, min: 0.5, max: 30, unit: "mm" },
         { kind: "number", key: "text", label: "Text Height on Paper", value: this.textMm, min: 0.5, max: 20, unit: "mm" },
       ],
-      "A click drops a small L of tape with its spike number and its place on stage beside it. The mark takes the current scene's colour when the set has scenes.",
+      "A click drops a spike mark: tape with its number and place.",
     );
     if (!v) return;
     this.tapeMm = v.num("tape");

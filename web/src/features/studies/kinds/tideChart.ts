@@ -262,9 +262,9 @@ function build(v: Values, ctx: BuildContext): Item[] {
     return `${dateLabel(lp)} at ${clock(lp.hours)}`;
   };
   const notes: string[] = [
-    "A model tide from the moon's and the sun's positions, scaled to the ranges given. Not a prediction for a port: do not use it for navigation.",
+    "A model, not a port prediction: do not use it for navigation.",
     ...(hi && lo ? [`Highest high water ${hi.height.toFixed(2)} m, ${stamp(hi)}; lowest low water ${lo.height.toFixed(2)} m, ${stamp(lo)}.`] : []),
-    `Spring range ${model.springRange.toFixed(2)} m, neap range ${model.neapRange.toFixed(2)} m, mean sea level ${model.meanLevel.toFixed(2)} m above chart datum.`,
+    `Spring range ${model.springRange.toFixed(2)} m, neap ${model.neapRange.toFixed(2)} m, mean sea level ${model.meanLevel.toFixed(2)} m above chart datum.`,
     `Times are ${zoneLabel(zone)}.`,
   ];
   const subtitle = `${placeLabel(place)} · ${dateLabel(date)} to ${dateLabel(dayParts(days - 1))}`;

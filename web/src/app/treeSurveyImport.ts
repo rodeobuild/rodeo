@@ -202,7 +202,7 @@ export async function importTreeSurveyDialog(): Promise<void> {
     const t = tableNow();
     const m = mappingsNow();
     const located = locates(m);
-    summary.textContent = `${t.data.length} ${t.data.length === 1 ? "row" : "rows"} of data. ${located ? "" : "Map a column or two to its location: X and Y, a pair of coordinates, or latitude and longitude."}`.trim();
+    summary.textContent = `${t.data.length} ${t.data.length === 1 ? "row" : "rows"} of data. ${located ? "" : "Map a column or two to its location."}`.trim();
   };
   const build = (): void => {
     const t = tableNow();
@@ -306,13 +306,12 @@ export async function importTreeSurveyDialog(): Promise<void> {
       summary,
       heading("Import Options"),
       row("Import as", makes),
-      h("p", { cls: "muted", text: "A tree takes the columns it has a parameter for, and the Existing Tree tool's settings for the rest. Loci take only their place and the record." }),
     ],
     check: () => {
       const t = tableNow();
       const mappings = mappingsNow();
       if (!t.data.length) return { error: "There's no data from that row on.", focus: startRow };
-      if (!locates(mappings)) return { error: "Map a column or two to its location: X and Y, a pair of coordinates, or latitude and longitude." };
+      if (!locates(mappings)) return { error: "Map a column or two to its location." };
       const name = useRecord.checked ? recordName.value.trim() : null;
       if (useRecord.checked && !name) return { error: "Give the record a name.", focus: recordName };
       return { value: { table: t, mappings, record: name, kept: rows.filter((r) => r.add.checked).map((r) => r.column), makes: makes.value } };

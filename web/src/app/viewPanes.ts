@@ -410,14 +410,53 @@ export function closePane(i = activePane()): void {
   if (flip) store.emit("view3d");
 }
 
-/** Enable Multiple View Panes: one pane, or back to the last arrangement of several (two side by side at first). */
+/** The smaller side of a phone's window comes under this, px. */
+const PHONE_PX = 600;
+
+/** True where the window stands taller than it is wide. */
+function upright(): boolean {
+  return typeof window !== "undefined" && window.innerHeight > window.innerWidth;
+}
+
+/**
+ * Two panes on a phone go the way it is held, whichever way they were arranged: one above the other
+ * while it stands upright (side by side each would be a strip), side by side while it lies flat.
+ */
+function turned(l: PaneLayout): PaneLayout {
+  if (l !== "side" && l !== "stacked") return l;
+  if (typeof window === "undefined" || typeof matchMedia !== "function" || !matchMedia("(pointer: coarse)").matches) return l;
+  if (Math.min(window.innerWidth, window.innerHeight) >= PHONE_PX) return l;
+  return upright() ? "stacked" : "side";
+}
+
+/** The phone was turned (or the window reshaped) with two panes showing: they turn with it, each keeping its view and its share. */
+function turnPanes(): void {
+  const next = turned(layout);
+  if (next === layout) return;
+  layout = next;
+  [shareX, shareY] = [shareY, shareX];
+  persist();
+  place?.();
+  for (const f of listeners) f();
+}
+if (typeof window !== "undefined") {
+  window.addEventListener("resize", turnPanes);
+  // an arrangement kept while the phone was held the other way
+  turnPanes();
+}
+
+/**
+ * Enable Multiple View Panes: one pane, or back to the last arrangement of several. The first time
+ * that is two panes, side by side in a wide window and one above the other in an upright one.
+ */
 export function toggleMultiplePanes(): void {
   if (multiPane()) {
     setPaneLayout("single");
   } else if (lastMulti) {
-    setPaneArrangement(lastMulti);
+    const to = turned(lastMulti.layout);
+    setPaneArrangement(to === lastMulti.layout ? lastMulti : { ...lastMulti, layout: to, x: lastMulti.y, y: lastMulti.x });
   } else {
-    setPaneLayout("side");
+    setPaneLayout(upright() ? "stacked" : "side");
   }
 }
 
@@ -693,7 +732,7 @@ export function mountPanes(wrap: HTMLElement, hooks: PaneHooks): void {
     const chip = h("button", {
       cls: "pane-chip",
       html: UI_ICON.caret,
-      title: "This pane's view: show the plan or the 3D view here, pick a standard view, or close the pane",
+      title: "This pane's view: plan, 3D, or a standard view",
       attrs: { type: "button" },
     });
     chip.prepend(kindTexts[i], viewTexts[i]);

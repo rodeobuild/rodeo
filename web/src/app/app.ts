@@ -1994,7 +1994,7 @@ export class App {
   private async detailRevit(d: OpenDrawing, drawing: RevitDrawing, count: number): Promise<void> {
     const untouched = (): boolean => this.drawings.includes(d) && !d.handle && !d.session.canUndo() && !d.session.canRedo();
     const missed = (): void => {
-      if (this.drawings.includes(d)) toast(`${count.toLocaleString()} more ${count === 1 ? "element" : "elements"} of ${baseName(d.name)} can now be drawn in full. This drawing stays as it is: open the Revit file again to get them.`, "info");
+      if (this.drawings.includes(d)) toast(`${count.toLocaleString()} more ${count === 1 ? "element" : "elements"} of ${baseName(d.name)} can now be drawn in full. Open the Revit file again to get them.`, "info");
     };
     if (!untouched()) return missed();
     let session: EditSession;
@@ -2443,15 +2443,15 @@ export class App {
         watchEdits(session);
       }
       if (file.handle) void rememberRecent(file.handle);
-      if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing (1997): its layers at their scale, lines, arcs, polylines, rectangles, rounded corners, ovals, polygons, texts and symbols came in; its text sizes and fonts aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
-      else if (converted === "2010") toast(`${baseName(file.name)} is from Vectorworks ${year ?? 2010}: its 2D came in (lines, shapes and text with their colours, fonts and dashes); arrowheads, symbols, sheet layers and 3D objects aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
-      else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in, its 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
-      else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D, extrudes and sweeps came in, its other 3D objects and images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      if (mcd) toast(`${baseName(file.name)} is a MiniCAD 7 drawing. Its text sizes and fonts aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2010") toast(`${baseName(file.name)} is from Vectorworks ${year ?? 2010}: its 2D came in. Its 3D objects aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2013" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D came in. Its 3D objects and images aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2016" && named) toast(`${baseName(file.name)} is from Vectorworks ${year}: its 2D, extrudes and sweeps came in. Its other 3D objects and images aren't read yet. Saving keeps the original.`, "info");
       // the 2017 format, also when a newer Vectorworks exported for it (its header then names no year)
-      else if (converted === "2017") toast(`${baseName(file.name)} is a Vectorworks ${named ? year : 2017} file: its 2D and 3D came in, its images, worksheets, textures and the data attached to objects aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      else if (converted === "2017") toast(`${baseName(file.name)} is a Vectorworks ${named ? year : 2017} file: its 2D and 3D came in. Its images and worksheets aren't read yet. Saving keeps the original.`, "info");
       // Vectorworks 2018 and 2019's own format, also when a newer Vectorworks exported for 2018 (no year in its header)
-      else if (converted === "2019") toast(`${baseName(file.name)} is a Vectorworks ${year ?? 2018} file: its 2D, 3D and the data attached to objects came in, its wall and slab styles aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
-      else if (converted === "2013" || converted === "2016") toast(`${baseName(file.name)} is in an older Vectorworks format: its 2D came in, most of its 3D objects and its images aren't read yet. Saving makes a new file in the current format, so the original stays as it is.`, "info");
+      else if (converted === "2019") toast(`${baseName(file.name)} is a Vectorworks ${year ?? 2018} file: its 2D, 3D and object data came in. Its wall and slab styles aren't read yet. Saving keeps the original.`, "info");
+      else if (converted === "2013" || converted === "2016") toast(`${baseName(file.name)} is in an older Vectorworks format: its 2D came in. Most 3D objects and images aren't read yet. Saving keeps the original.`, "info");
       return "open";
     } catch (err) {
       if (cancelled) return "cancelled";
@@ -2518,7 +2518,7 @@ export class App {
         const one = left.length === 1;
         const anyway = await confirmDialog(
           "Unsaved changes",
-          `${names} ${one ? "has" : "have"} changes a reload can't keep. Save ${one ? "it" : "them"} first, or reload without ${one ? "it" : "them"}.`,
+          `${names} ${one ? "has" : "have"} changes a reload would lose. Save ${one ? "it" : "them"} first.`,
           "Reload Anyway",
         );
         if (!anyway) return;
@@ -2673,7 +2673,7 @@ export class App {
   /** Model > Cut 2D Section and Cut 3D Section: on the 2D drawing, the section tool takes the line and side clicked, then hands back. */
   private startSection(kind: "2d" | "3d"): void {
     if (!canCut2DSection()) {
-      toast(`Cut ${kind === "3d" ? "3D" : "2D"} Section works on 3D objects, symbols and plug-in objects: select them first.`, "info");
+      toast(`Cut ${kind === "3d" ? "3D" : "2D"} Section needs 3D objects, symbols or plug-in objects. Select them first.`, "info");
       return;
     }
     this.sectionKind = kind;
@@ -3257,7 +3257,7 @@ export class App {
       this.memory3dFull = true;
       const faces = meshes.reduce((n, m) => n + Math.floor(m.triangles.length / 9), 0);
       reportFailure("3d-memory", err, { faces });
-      toast("This drawing's 3D is too big for this device's memory. 2D still works; open it on a computer for 3D.", "info");
+      toast("This drawing's 3D is too big for this device. 2D still works.", "info");
       return;
     }
     this.view3d.setLights(session.doc.lights3d());
@@ -4197,7 +4197,7 @@ export class App {
       const eps = pageEps(page, name);
       await out(`${name}.eps`, partsBlob(eps.parts, "application/postscript"));
       this.imagesLeftOut(`${name}.eps`, eps.imagesLeftOut, "CMYK JPEGs aren't written");
-      if (eps.charactersLeftOut > 0) toast(`${eps.charactersLeftOut} ${eps.charactersLeftOut === 1 ? "character" : "characters"} of ${name}.eps (Chinese, Japanese, Korean or symbols) left out: export PDF to keep them.`, "info");
+      if (eps.charactersLeftOut > 0) toast(`${eps.charactersLeftOut} ${eps.charactersLeftOut === 1 ? "character" : "characters"} of ${name}.eps left out. Export PDF to keep them.`, "info");
       return true;
     } catch (err) {
       toast(`EPSF export failed: ${errorMessage(err)}`);
@@ -4284,7 +4284,7 @@ export class App {
         const skp = exportSkp(doc, layers, flat, version as SkpVersion | undefined);
         await out(`${name}.skp`, new Blob([skp.bytes as BlobPart], { type: "application/vnd.sketchup.skp" }));
         const n = skp.texturesLeftOut;
-        if (n) toast(`Exported ${name}.skp with ${n === 1 ? "one texture" : `${n} textures`} as colour: SketchUp keeps PNG and JPEG images only.`, "info");
+        if (n) toast(`Exported ${name}.skp with ${n === 1 ? "one texture" : `${n} textures`} as colour. SketchUp keeps only PNG and JPEG images.`, "info");
         else if (skp.textsLeftOut) toast(`Exported ${name}.skp without its ${skp.textsLeftOut === 1 ? "text" : `${skp.textsLeftOut} texts`}.`, "info");
       } else await out(`${name}.glb`, new Blob([exportGlb(doc, layers)], { type: "model/gltf-binary" }));
       return true;

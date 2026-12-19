@@ -212,8 +212,8 @@ export function platformParts(spec: PlatformSpec): ShopPart[] {
 /** What a platform needs a warning for: a guard rail's height, and a stand too low for legs. */
 export function platformWarnings(spec: PlatformSpec): string[] {
   const warnings: string[] = [];
-  if (spec.standMm >= GUARD_RAIL_MM) warnings.push(`The top is ${Math.round(spec.standMm)} mm high: at 760 mm (30 in) or more a guard rail is normally required.`);
-  if (legLength(spec) <= 0) warnings.push("The stand is too low for its lid and frame, so the platform has no legs.");
+  if (spec.standMm >= GUARD_RAIL_MM) warnings.push(`The top is ${Math.round(spec.standMm)} mm high. Guard rails are normally needed from 760 mm (30 in).`);
+  if (legLength(spec) <= 0) warnings.push("The stand is too low, so the platform has no legs.");
   return warnings;
 }
 

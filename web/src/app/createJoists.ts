@@ -258,7 +258,7 @@ export async function createJoistsDialog(): Promise<void> {
   const spec = specOf(k);
   placeAtNextClick({
     what: "Joists",
-    hint: "Create Joists: click a point the first joist runs through · Esc cancels",
+    hint: "Create Joists: click where the first joist runs · Esc cancels",
     place: (a) =>
       void placeAtNextClick({
         what: "Joists",

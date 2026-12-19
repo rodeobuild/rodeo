@@ -141,7 +141,7 @@ export async function exportDeviceDataDialog(): Promise<void> {
         },
       ),
       h("label", { cls: "menu-dialog-check" }, headings, "Export field names as first record"),
-      h("p", { cls: "muted", text: `${counted(list.length, "instrument")}. The Unique ID (UID) is always exported first: it's what Import Lighting Device Data matches a file's rows by.` }),
+      h("p", { cls: "muted", text: `${counted(list.length, "instrument")}. The Unique ID (UID) is always exported first.` }),
     ],
     check: () => ({ value: ticked() }),
   });
@@ -286,7 +286,7 @@ export async function importDeviceDataDialog(): Promise<void> {
       if (!table.rows.length) return { error: "The file has no rows to import." };
       const p = plan();
       if (!links.size && !p.orphans.length) return { error: "Link at least one column to a field, or AutoLink them." };
-      if (patchTwice(links)) return { error: "Link Universe/Address, or Universe and Address, not both: they set the same patch." };
+      if (patchTwice(links)) return { error: "Link Universe/Address or Universe and Address, not both." };
       return { value: p };
     },
   });

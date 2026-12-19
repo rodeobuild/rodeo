@@ -112,7 +112,7 @@ export async function changeSymbolAttrsDialog(): Promise<void> {
   const chosen = inScope(defs, choice.scope);
   const className = classes.find((c) => c.index === choice.classIndex)?.name ?? "the class";
   const n = `${chosen.length} symbol definition${chosen.length === 1 ? "" : "s"}`;
-  if (!(await confirmDialog("Change Symbol Attributes", `Put the objects of ${n} in the class "${className}"? Every instance changes with its definition.`, "Change"))) return;
+  if (!(await confirmDialog("Change Symbol Attributes", `Put the objects of ${n} in the class "${className}"? Instances change too.`, "Change"))) return;
 
   // what the attributes not taken from the class become, when they take the palette's
   const rest: Partial<Attributes> = {};

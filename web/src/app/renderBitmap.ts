@@ -59,7 +59,7 @@ export async function renderBitmapOptions(): Promise<void> {
       { kind: "number", key: "dpi", label: "Resolution (DPI)", value: settings.dpi, min: MIN_DPI, max: MAX_DPI, integer: true },
       { kind: "check", key: "alpha", label: "Enable Alpha Transparency", value: settings.alpha },
     ],
-    "The resolution is in dots per inch on paper, at the active layer's scale. Top/Plan draws the plan as it shows, whatever the mode.",
+    "Dots per inch on paper, at the active layer's scale.",
   );
   if (!v) return;
   settings.mode = v.choice("mode") as RenderMode;
@@ -90,7 +90,7 @@ function ready(): boolean {
     return false;
   }
   if (!s.canAdd("image")) {
-    toast("This drawing has no image to copy settings from yet, so a bitmap can't be added to it.", "info");
+    toast("No image to copy settings from yet, so a bitmap can't be added.", "info");
     return false;
   }
   return true;
@@ -229,7 +229,7 @@ export async function renderViewArea(box: { left: number; top: number; right: nu
     }
     await place(out, area, keepAlpha, PHOTO.has(mode));
     ctx.show2d();
-    toast(px.dpi < settings.dpi - 0.5 ? `Rendered at ${Math.floor(px.dpi)} dpi, the most ${MAX_SIDE} pixels a side allows; it's placed in Top/Plan.` : "The bitmap is placed in Top/Plan, where the area was on screen.", "info");
+    toast(px.dpi < settings.dpi - 0.5 ? `Rendered at ${Math.floor(px.dpi)} dpi, the most ${MAX_SIDE} pixels a side allows.` : "The bitmap is placed in Top/Plan, where the area was on screen.", "info");
   } catch (err) {
     toast(`Render Bitmap failed: ${errorMessage(err)}`);
   } finally {

@@ -27,7 +27,6 @@ export async function openModelBox(): Promise<void> {
       { kind: "length", key: "thick", label: "Card Thickness", value: 3 },
       { kind: "choice", key: "sheet", label: "Sheet", value: "A3", options: MODEL_SHEETS.map((s) => ({ value: s.name, label: `${s.name} (${s.widthMm} x ${s.heightMm} mm)` })) },
     ],
-    "A flat is one rectangle at the scale, its openings not modelled. A platform is a box: its top and four sides, with tabs of the card's thickness along the joints. Cut lines are red hairlines and names are blue text, in mm, ready for a laser cutter.",
   );
   if (!v) return;
   const sheet = MODEL_SHEETS.find((s) => s.name === v.choice("sheet")) ?? MODEL_SHEETS[0];

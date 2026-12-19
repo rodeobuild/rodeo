@@ -67,7 +67,7 @@ export async function polysTo3DSourceDataDialog(): Promise<void> {
       create,
       h("p", {
         cls: "muted",
-        text: `Makes 3D polygons of the ${ids.length} selected contour${ids.length === 1 ? "" : "s"}; Set Elevation then steps through them from the backmost. A Segmentation Length of 0 keeps their curves as drawn.`,
+        text: `Makes 3D polygons of the ${ids.length} selected contour${ids.length === 1 ? "" : "s"}. Then use Set Elevation.`,
       }),
     ],
     check: () => {

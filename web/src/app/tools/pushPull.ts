@@ -84,7 +84,7 @@ const dotOf = (a: Vec3, b: Vec3): number => a[0] * b[0] + a[1] * b[1] + a[2] * b
 
 function status(tool: Tool): string {
   if (tool === "offsetedge") {
-    if (offsetting) return "Move onto the face or off it, then click. Or type the offset and press Enter";
+    if (offsetting) return "Move onto or off the face and click, or type an offset and press Enter";
     return settings.loop ? "Click a flat face near the loop of edges to offset" : "Click a flat face near the edge to offset";
   }
   if (armed) return "Move to set the distance, then click. Or type it and press Enter";
@@ -330,14 +330,14 @@ function clickPush(hit: FaceHit | null, shift: boolean, e: MouseEvent): void {
       return;
     }
   }
-  toast(hit ? "That isn't a solid: click an extrude, multiple extrude, sweep, solid or mesh." : "Click a face of a solid.", "info");
+  toast(hit ? "That isn't a solid. Click an extrude, sweep, solid or mesh." : "Click a face of a solid.", "info");
 }
 
 function clickOffset(hit: FaceHit | null, shift: boolean): void {
   if (!hit) return;
   const tris = solidTriangles(hit.objectId);
   if (!tris) {
-    toast("That isn't a solid: click an extrude, multiple extrude, sweep, solid or mesh.", "info");
+    toast("That isn't a solid. Click an extrude, sweep, solid or mesh.", "info");
     return;
   }
   const face = solidFace(tris, { point: hit.point, normal: hit.normal });

@@ -56,7 +56,7 @@ export class CustomShapeTool extends BaseTool {
   private pointer: PointerInfo | null = null;
 
   hint(): string {
-    return `Drag to draw the shape · Shift keeps its proportions · ${ALT_KEY} draws from the centre · Click for its size`;
+    return `Drag to draw · Shift keeps proportions · ${ALT_KEY} draws from the centre`;
   }
 
   modes(): ToolModes {

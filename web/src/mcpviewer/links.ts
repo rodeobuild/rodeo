@@ -22,7 +22,7 @@ export interface LinkTarget {
 
 /** The plain sentence a refused link gets. */
 export const REFUSED_LINK =
-  "The viewer can open only Rodeo links: a send link (rodeo.build/send/…), a share link (rodeo.build/?share=…) or a gallery drawing (rodeo.build/gallery/…).";
+  "Only Rodeo links open here: send, share or gallery links.";
 
 /**
  * The target a link names, or null when it is not one of this server's own links. `origins` are the

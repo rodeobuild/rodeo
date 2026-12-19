@@ -64,7 +64,7 @@ const MIN_ARC_STEPS = 16;
 const ARC_STEP_DEG = 2;
 const RADIUS_PREFIX = "R";
 const DIAMETER_PREFIX = "⌀";
-const NOT_CIRCLE = "Radius and diameter work on circles and arcs: click on the circle's line.";
+const NOT_CIRCLE = "Radius and diameter need a circle or arc: click its line.";
 const NOT_LINE = "Angular dimensions work on straight lines.";
 const PARALLEL = "Lines are parallel";
 
@@ -408,8 +408,8 @@ const INDICATOR: readonly { readonly id: string; readonly label: string }[] = [
   { id: "visible", label: "Arc Indicator Visible" },
   { id: "invisible", label: "Arc Indicator Invisible" },
 ];
-const NOT_ARC = "Arc length dimensions measure circles and arcs: click on its line where the dimension starts.";
-const TOO_CLOSE = "Chord witness lines can't reach a dimension that close to the centre: place it further out.";
+const NOT_ARC = "Arc length measures circles and arcs: click its line where it starts.";
+const TOO_CLOSE = "Chord witness lines can't reach that close to the centre. Place it further out.";
 
 /** A circle or circular arc with the stretch it covers: from `start` counter-clockwise through `sweep`, radians; a circle's sweep is a whole turn. */
 interface ArcGeom extends CircleGeom {

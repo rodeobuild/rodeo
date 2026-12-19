@@ -13,27 +13,54 @@ import { isLandingPath } from "./landingPages.ts";
 import { fail, HttpError } from "./util.ts";
 
 const ALLOW_HEADERS = "Content-Type, X-Requested-With, X-File-Name, X-Base-Version, X-Version-Label, X-Collab-Seq, X-Upload-Id, X-Upload-Size, X-Autosave";
+/** the app origins also send their bearer token */
+const APP_ALLOW_HEADERS = `${ALLOW_HEADERS}, Authorization`;
 const EXPOSE_HEADERS = "X-Version-Id, X-Collab-Seq";
 
-/** CORS with credentials, only for CORS_ORIGINS (development). */
+/**
+ * CORS. CORS_ORIGINS (development) get it with credentials. APP_ORIGINS (the native apps) get it
+ * without: they never send the cookie, only an Authorization header, which they may send because
+ * they are allowed to read the answer.
+ */
 export const cors: MiddlewareHandler = async (c, next) => {
   const origin = c.req.header("origin");
-  const allowed = origin !== undefined && config.corsOrigins.includes(origin);
-  if (origin !== undefined && allowed) {
+  const withCredentials = origin !== undefined && config.corsOrigins.includes(origin);
+  const fromApp = origin !== undefined && !withCredentials && config.appOrigins.includes(origin);
+  if (origin !== undefined && (withCredentials || fromApp)) {
     c.header("Access-Control-Allow-Origin", origin);
-    c.header("Access-Control-Allow-Credentials", "true");
+    if (withCredentials) c.header("Access-Control-Allow-Credentials", "true");
     c.header("Access-Control-Expose-Headers", EXPOSE_HEADERS);
     c.header("Vary", "Origin");
   }
   if (c.req.method === "OPTIONS") {
-    if (allowed) {
+    if (withCredentials || fromApp) {
       c.header("Access-Control-Allow-Methods", "GET, POST, PUT, PATCH, DELETE, OPTIONS");
-      c.header("Access-Control-Allow-Headers", ALLOW_HEADERS);
+      c.header("Access-Control-Allow-Headers", withCredentials ? ALLOW_HEADERS : APP_ALLOW_HEADERS);
       c.header("Access-Control-Max-Age", "600");
     }
     return c.body(null, 204);
   }
   await next();
+  // A handler that answers with its own Response (a model's stream, a picture's bytes) never picks up
+  // the headers set above, and without them the app cannot read the answer: put them on it here.
+  if (origin !== undefined && (withCredentials || fromApp) && !c.res.headers.has("Access-Control-Allow-Origin")) {
+    const put = (headers: Headers): void => {
+      headers.set("Access-Control-Allow-Origin", origin);
+      if (withCredentials) headers.set("Access-Control-Allow-Credentials", "true");
+      headers.set("Access-Control-Expose-Headers", EXPOSE_HEADERS);
+      headers.append("Vary", "Origin");
+    };
+    try {
+      put(c.res.headers);
+    } catch {
+      // headers that cannot be changed (an answer passed on from another server): a copy with ours
+      if (c.res.status >= 200) {
+        const headers = new Headers(c.res.headers);
+        put(headers);
+        c.res = new Response(c.res.body, { status: c.res.status, statusText: c.res.statusText, headers });
+      }
+    }
+  }
 };
 
 const SAFE_METHODS = new Set(["GET", "HEAD", "OPTIONS"]);

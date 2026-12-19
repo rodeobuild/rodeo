@@ -68,7 +68,7 @@ export class LightTool extends BaseTool {
         { kind: "choice", key: "kind", label: "Kind", value: this.kind, options: KINDS.map((k) => ({ value: k.id, label: k.label })) },
         { kind: "length", key: "elevation", label: "Elevation", value: this.elevation() },
       ],
-      "The elevation is above the layer, by default above the tallest solid on it. Brightness, colour and a spot's cone come from a light the drawing already has (the first is warm white at 100 %).",
+      "The elevation is above the layer.",
     );
     if (!v) return;
     this.setMode(v.choice("kind"));

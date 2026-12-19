@@ -294,14 +294,14 @@ export function solveTriangle(kind: TriangleCase, v: Readonly<Record<string, num
     }
     case "ssa": {
       const sinB = (b * Math.sin(A * RAD)) / a;
-      if (sinB > 1 + 1e-12) return "Side a is too short to reach the third side: no triangle has these values.";
+      if (sinB > 1 + 1e-12) return "Side a is too short. No triangle has these values.";
       const out: Triangle[] = [];
       const b1 = Math.asin(Math.min(1, sinB)) / RAD;
       for (const bb of b1 > 90 - 1e-9 ? [90] : [b1, 180 - b1]) {
         const cc = 180 - A - bb;
         if (cc > 1e-9) out.push({ a, b, c: (a * Math.sin(cc * RAD)) / Math.sin(A * RAD), A, B: bb, C: cc });
       }
-      return out.length ? out : "The angle and side b leave no room for the third angle: no triangle has these values.";
+      return out.length ? out : "The angle and side b leave no room for the third angle.";
     }
   }
 }
@@ -378,7 +378,7 @@ export async function beltLengthDialog(): Promise<void> {
     if (center) {
       if (r === undefined) return solution(holder, "Enter the belt's length.");
       const found = beltCenter(p, q, r);
-      if (found === null) return solution(holder, `The belt is too short to go round the pulleys: it must be at least ${len(beltLength(p, q, min))}.`);
+      if (found === null) return solution(holder, `The belt is too short: it must be at least ${len(beltLength(p, q, min))}.`);
       [c, l] = [found, r];
     } else {
       // left blank, the least center distance
@@ -447,7 +447,7 @@ export async function chainLengthDialog(): Promise<void> {
     if (center) {
       if (r === undefined) return solution(holder, "Enter the chain's length (its number of pitches times the pitch).");
       const found = chainCenter(ch, p, q, r / ch.pitch);
-      if (found === null) return solution(holder, `The chain is too short to go round the sprockets: it must be at least ${len(chainPitches(ch, p, q, min) * ch.pitch)}.`);
+      if (found === null) return solution(holder, `The chain is too short: it must be at least ${len(chainPitches(ch, p, q, min) * ch.pitch)}.`);
       [c, pitches] = [found, r / ch.pitch];
     } else {
       c = r ?? min;
@@ -595,7 +595,7 @@ export async function solutionOfTrianglesDialog(): Promise<void> {
       row("Side a", "Angle A", inputs.a, inputs.A),
       row("Side b", "Angle B", inputs.b, inputs.B),
       row("Side c", "Angle C", inputs.c, inputs.C),
-      h("p", { cls: "muted", text: "Each side lies opposite the angle of its letter; angles are in degrees." }),
+      h("p", { cls: "muted", text: "Angles are in degrees." }),
       holder,
     ],
     check: () => ({ value: true }),
@@ -726,7 +726,7 @@ export async function springCalculatorDialog(): Promise<void> {
       field("Material", material).el,
       field("Shear Modulus (G)", modulus, modulusUnit).el,
       holder,
-      h("p", { cls: "muted", text: "Unit stress is the shear stress one unit of load makes, without Wahl's correction for the coils' curve: multiply by the load, and by the Wahl factor for the stress at the wire's inside. Moduli are Shigley's for spring wire; type another for other wire." }),
+      h("p", { cls: "muted", text: "Moduli are for spring wire. Type another for other wire." }),
       row2d,
       row3d,
     ],
@@ -745,5 +745,5 @@ export async function springCalculatorDialog(): Promise<void> {
   const id = ok === "2d" ? "compspring2" : "compspring23d";
   handSpring(id, { ends: spring.ends, wire: s.wire, mean: s.mean, active: s.active, solid: s.solid });
   appContext()?.setTool(id);
-  toast(`${ok === "2d" ? "Compression Spring 2" : "Compression Spring 2 - 3D"} is ready with the spring: click in the drawing to place it. Its Preferences set the working length.`, "info");
+  toast(`${ok === "2d" ? "Compression Spring 2" : "Compression Spring 2 - 3D"} is ready. Click in the drawing to place it.`, "info");
 }

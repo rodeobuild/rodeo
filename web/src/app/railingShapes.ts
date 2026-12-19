@@ -146,7 +146,7 @@ function placePosts(r: Run, corners: readonly { s: number; u: Pt }[], rail: Rail
   const fixed: Post[] = [];
   const start = closed ? 0 : rail.startDistance;
   const end = closed ? L : L - rail.endDistance;
-  if (!closed && !(end - start > EPS)) return "The start and end posts' distances leave no railing between them: draw a longer path or set shorter distances.";
+  if (!closed && !(end - start > EPS)) return "The start and end post distances leave no railing. Draw a longer path or shorten them.";
   if (!closed) fixed.push({ s: start, drawn: rail.startPost });
   const twoAt = rail.cornerPosts === "two";
   if (twoAt && !(rail.cornerDistance > 0)) return "Two posts at a corner need a distance from the corner more than 0.";
@@ -161,9 +161,9 @@ function placePosts(r: Run, corners: readonly { s: number; u: Pt }[], rail: Rail
   } else if (closed && rail.cornerPosts === "none") fixed.push({ s: 0, drawn: true });
   if (!closed) fixed.push({ s: end, drawn: rail.endPost });
   for (let i = 1; i < fixed.length; i++) {
-    if (!(fixed[i].s - fixed[i - 1].s > EPS)) return "Posts at the corners overlap each other or the start and end posts: set a shorter corner distance.";
+    if (!(fixed[i].s - fixed[i - 1].s > EPS)) return "Corner posts overlap other posts. Set a shorter corner distance.";
   }
-  if (!closed && (fixed[0].s < -EPS || fixed[fixed.length - 1].s > L + EPS)) return "Posts at the corners lie past the path's ends: set a shorter corner distance.";
+  if (!closed && (fixed[0].s < -EPS || fixed[fixed.length - 1].s > L + EPS)) return "Corner posts lie past the path's ends. Set a shorter corner distance.";
 
   // the posts between: a closed loop's last stretch runs from its last fixed post round to its first
   const stretches: [number, number][] = [];
@@ -203,7 +203,7 @@ function placePosts(r: Run, corners: readonly { s: number; u: Pt }[], rail: Rail
  */
 export function railing(path: readonly Pt[], closed: boolean, rail: Railing): RailingPlan | string {
   const line = offsetPolyline(path, closed, rail.offset);
-  if (!line) return "The offset from the path folds the railing back on itself: draw a longer path or set a smaller offset.";
+  if (!line) return "The offset folds the railing back on itself. Set a smaller offset.";
   const r = run(line, closed);
   const n = line.length;
   // the corners, where they lie along the run and the way their bisector runs

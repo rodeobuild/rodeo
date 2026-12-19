@@ -112,7 +112,7 @@ export class ConeTool extends CircleTool {
   private height = START_HEIGHT;
 
   override hint(): string {
-    return this.start ? "Click or release to set the base's radius · Tab radius" : "Click or drag from the base's centre · Tab X, Y · the height is in Preferences";
+    return this.start ? "Click or release to set the base's radius · Tab radius" : "Click or drag from the base's centre · Tab X, Y · height in Preferences";
   }
 
   async preferences(): Promise<void> {

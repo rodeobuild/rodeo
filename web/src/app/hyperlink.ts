@@ -105,7 +105,7 @@ export function followHyperlink(id: string): void {
       const views = savedViews();
       const i = views?.names().indexOf(target) ?? -1;
       if (views && i >= 0) views.open(i);
-      else toast(`There's no saved view named “${target}”: saved views are kept on the computer that saved them.`, "info");
+      else toast(`There's no saved view named “${target}”.`, "info");
       return;
     }
     case "Activate Sheet Layer": {
@@ -116,7 +116,7 @@ export function followHyperlink(id: string): void {
     }
     default: {
       const what = p.fn === "Launch Application" ? "launch applications" : p.fn === "Open Folder" ? "open folders" : "open documents";
-      toast(`A browser can't ${what} on this computer, so Rodeo can't follow this link to ${target}.`, "info");
+      toast(`A browser can't ${what}, so Rodeo can't follow this link to ${target}.`, "info");
     }
   }
 }

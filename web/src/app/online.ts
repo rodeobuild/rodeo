@@ -6,7 +6,7 @@
 export const NEEDS_INTERNET = "This needs an internet connection";
 
 /** The reason a feature that runs on Rodeo's server gives in the desktop app, where there is no server. */
-export const IN_BROWSER_ONLY = "This runs on rodeo.build, so it isn't in the desktop app: open rodeo.build in a browser to use it";
+export const IN_BROWSER_ONLY = "Not in the desktop app. Open rodeo.build in a browser to use it.";
 
 /** Whether the machine has a connection as far as the browser knows. */
 export function online(): boolean {

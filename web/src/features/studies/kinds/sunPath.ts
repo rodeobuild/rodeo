@@ -143,7 +143,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const day = sunDay(date.year, date.month, date.day, place.latitude, place.longitude, place.zone);
   const light = day.crossing(-0.833);
   const notes = [
-    `${projection[0].toUpperCase()}${projection.slice(1)} projection: the zenith at the centre, the horizon the outer circle. Hour lines are solar time.`,
+    `Hour lines are solar time.`,
     light === "up" ? `${dateLabel(date)}: the sun does not set.` : light === "down" ? `${dateLabel(date)}: the sun does not rise.` : `${dateLabel(date)}: sunrise ${clock(light.rise)}, sunset ${clock(light.set)} (${zoneLabel(place.zone)}), daylight ${span(light.set - light.rise)}, noon altitude ${deg(day.noonAltitude, 1)}.`,
     sky.altitude > 0 ? `Sun at ${clock(hour)}: altitude ${deg(sky.altitude, 1)}, azimuth ${deg(sky.azimuth, 1)}.` : `Sun at ${clock(hour)}: below the horizon.`,
   ];

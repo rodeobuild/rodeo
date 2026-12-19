@@ -195,7 +195,7 @@ function lumberTab(): HTMLElement {
     const { result, stocks, kerfMm } = lumberOf(rowsOf());
     const parts = rowsOf().filter((r) => r.part.widthMm === undefined);
     if (parts.length === 0) {
-      results.replaceChildren(noteLine("No stock parts yet: a flat's frame or a platform's frame and legs are cut from sticks."));
+      results.replaceChildren(noteLine("No stock parts yet. Frames and legs are cut from sticks."));
       return;
     }
     if (stocks.length === 0) {
@@ -207,7 +207,7 @@ function lumberTab(): HTMLElement {
     children.push(noteLine(`Sticks: ${totals.join("; ")}. ${result.sticks.length} in all, ${Math.round(result.wastePct)}% waste.`));
     if (result.tooLong.length) {
       const marks = result.tooLong.map((p) => `${p.mark} ${lengthText(p.lengthMm)}`).join(", ");
-      children.push(noteLine(`Longer than the longest stick, so not cut: ${marks}. Add a longer stock length or join the piece.`, "th-bad"));
+      children.push(noteLine(`Longer than any stick, so not cut: ${marks}. Add a longer stock length or join the piece.`, "th-bad"));
     }
     results.replaceChildren(...children);
   };
@@ -265,7 +265,7 @@ function sheetsTab(): HTMLElement {
       return;
     }
     if (!rows.some((r) => r.part.widthMm !== undefined)) {
-      out.replaceChildren(noteLine("No sheet parts yet: a flat's skin and a platform's lid are cut from sheets."));
+      out.replaceChildren(noteLine("No sheet parts yet. Skins and lids are cut from sheets."));
       return;
     }
     const { nest, W, H } = sheets;
@@ -364,7 +364,7 @@ function costTab(): HTMLElement {
     h(
       "div",
       { cls: "shop-tab" },
-      h("p", { cls: "th-note", text: "The prices are yours: Rodeo doesn't know what lumber or ply costs. Type them in; they're kept in this drawing." }),
+      h("p", { cls: "th-note", text: "Type in your prices. They're kept in this drawing." }),
       table.element,
       total,
     ),

@@ -82,6 +82,8 @@ export interface PrivacyInput {
   readonly by: string | null;
   /** a small amount in the credit's currency ("£0.01"); null when speech to text is free here */
   readonly under: string | null;
+  /** the phone or tablet app: no key is held and there is no browser to name */
+  readonly app?: boolean;
 }
 
 /** The privacy sentences for the first-use card and the settings dialog. */
@@ -89,10 +91,10 @@ export function privacyLines(p: PrivacyInput): string[] {
   const lines: string[] = [];
   if (p.engine === "server") {
     lines.push(
-      `While you hold the key, this browser records your voice and sends it to Rodeo's server, which has an AI model turn it into text (${p.by ?? "an AI model provider"}). The names of the drawing's classes and layers go with it, so they're spelled right.`,
+      `Your voice is recorded only while you ${p.app ? "speak" : "hold the key"}. Rodeo's server has an AI model (${p.by ?? "an AI model provider"}) turn it into text. Class and layer names go with it.`,
     );
     lines.push(
-      `Rodeo doesn't keep the recording: it's passed on once and dropped. ${p.under ? `Turning it into text uses a little AI credit, usually under ${p.under}.` : "Turning it into text is free on this server."}`,
+      `Rodeo doesn't keep the recording. ${p.under ? `It uses a little AI credit, usually under ${p.under}.` : "It's free on this server."}`,
     );
   } else {
     if (p.onDevice) {
@@ -115,7 +117,7 @@ export function privacyLines(p: PrivacyInput): string[] {
     lines.push("Rodeo gets only the words, and never records or keeps your voice.");
   }
   lines.push(
-    "Rodeo's agent then does what you said: your words, the selected objects and the points you clicked go to it as an Agents panel message does, and it uses AI credit as the panel does.",
+    "Your words, the selection and the points you clicked go to Rodeo's agent, which uses AI credit.",
   );
   return lines;
 }
@@ -148,6 +150,6 @@ export function speechHints(names: readonly string[]): string[] {
 /** Firefox asks for the microphone each time unless told to remember: the tip that says so, or null. */
 export function micTip(browser: Support["browser"], engine: Engine): string | null {
   return browser === "firefox" && engine === "server"
-    ? "When Firefox asks for the microphone, tick “Remember this decision”, or it asks again each time you speak."
+    ? "When Firefox asks for the microphone, tick “Remember this decision”."
     : null;
 }

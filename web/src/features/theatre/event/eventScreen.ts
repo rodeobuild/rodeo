@@ -72,7 +72,7 @@ export async function createScreen(): Promise<void> {
       { kind: "choice", key: "kind", label: "Screen", value: d.kind, options: KINDS, wide: true },
       { kind: "length", key: "width", label: "Width (a television's diagonal)", value: d.width },
     ],
-    "Click where the middle of the screen's face goes, then click the way it faces the audience. A projection screen's image is 16:9 with a border, its projector the throw (1.5 times its width) away in front, or behind for rear projection; an LED video screen is framed without a projector; a tile array fills its width with as many 500 mm tiles as fit; a television is a flat panel. Its settings change with the Video Screen, LED Screen and Television tools' Preferences.",
+    "Click where the screen goes, then the way it faces the audience.",
   );
   if (!v || store.session !== s) return;
   const kind = KINDS.find((k) => k.value === v.choice("kind"))?.value ?? "front";

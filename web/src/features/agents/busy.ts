@@ -20,5 +20,5 @@ export function windowBusy(): string | null {
   const use = using.values().next().value;
   if (!use) return null;
   const name = use.drawing.name().replace(/\.[^.]+$/, "");
-  return `The agent in ${name} is using the window (${use.label}): wait for it to finish, or stop it.`;
+  return `The agent in ${name} is busy (${use.label}). Wait, or stop it.`;
 }

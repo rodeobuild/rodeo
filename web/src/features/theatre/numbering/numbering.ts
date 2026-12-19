@@ -154,7 +154,7 @@ async function ask(): Promise<NumberingRun | null> {
   if (!s) return null;
   const types = numberTypes();
   if (!types.length) {
-    toast("Spotlight Numbering: the drawing has no plug-in objects or records with fields to number.", "info");
+    toast("Spotlight Numbering: no plug-in objects or fields to number.", "info");
     return null;
   }
   const selectedOf = (key: string): string[] => types.find((t) => t.type.key === key)?.ids.filter((id) => store.selection.has(id)) ?? [];
@@ -261,7 +261,7 @@ async function ask(): Promise<NumberingRun | null> {
     directionBox.hidden = n === 0;
     const manual = n === 0 || primary.value === MANUAL;
     note.textContent = manual
-      ? `After OK, click the ${type.label} objects one at a time to number them; Shift-click gives the last value again. A double-click on empty space, Enter or Esc ends.`
+      ? `After OK, click the ${type.label} objects in turn. Esc ends.`
       : `${plural(n, `selected ${type.label}`)} will be numbered${n > 1 ? " in the direction below" : ""}.`;
   };
   // the options for the field picked in use, kept as they change
@@ -415,7 +415,7 @@ function numberInOrder(run: NumberingRun, order: readonly string[]): void {
   }
   // Stop at: the rest are numbered afresh
   setSelection(rest);
-  toast(`Numbered ${plural(done.length, run.type.label)} up to the Stop at limit: set the numbering for the other ${rest.length}.`, "info");
+  toast(`Numbered ${plural(done.length, run.type.label)} up to the Stop at limit. Set the other ${rest.length}.`, "info");
   void spotlightNumbering();
 }
 

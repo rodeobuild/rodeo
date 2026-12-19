@@ -321,16 +321,16 @@ function build(v: Values, ctx: BuildContext): Item[] {
   }
 
   // the notes: the levels, the beach's width uncovered, the design level, the exaggeration, and where the levels come from
-  const slopeNote = kind === "beach" ? [`Beach uncovered between MLWS and MHWS: ${((lv.mhws - lv.mlws) * slope).toFixed(1)} m at 1 in ${slope} (range × slope).`] : [];
-  const designNote = design === null ? [] : [`Design level ${design.toFixed(2)} m = MHWS ${lv.mhws.toFixed(2)} + surge ${surge.toFixed(2)} + rise ${rise.toFixed(2)}${design > crest ? `. The design level is ${(design - crest).toFixed(2)} m above the top of the shore.` : "."}`];
-  const exaggerationNote = shore.exaggeration > 1 ? [`Vertical scale exaggerated ×${shore.exaggeration}.${figure ? " The person is drawn at the vertical scale." : ""}`] : [];
+  const slopeNote = kind === "beach" ? [`Beach uncovered between MLWS and MHWS: ${((lv.mhws - lv.mlws) * slope).toFixed(1)} m at 1 in ${slope}.`] : [];
+  const designNote = design === null ? [] : [`Design level ${design.toFixed(2)} m: MHWS ${lv.mhws.toFixed(2)}, surge ${surge.toFixed(2)}, rise ${rise.toFixed(2)}${design > crest ? `. The design level is ${(design - crest).toFixed(2)} m above the top of the shore.` : "."}`];
+  const exaggerationNote = shore.exaggeration > 1 ? [`Vertical scale exaggerated ×${shore.exaggeration}`] : [];
   const subtitleShore = kind === "beach" ? `Sloping beach, 1 in ${slope}` : kind === "wall" ? "Sea wall" : "Mudflat and saltmarsh";
   const notes = [
-    `Levels above chart datum: MHWS ${lv.mhws.toFixed(2)} m, MHWN ${lv.mhwn.toFixed(2)} m, MSL ${lv.msl.toFixed(2)} m, MLWN ${lv.mlwn.toFixed(2)} m, MLWS ${lv.mlws.toFixed(2)} m.`,
+    `Above chart datum: MHWS ${lv.mhws.toFixed(2)} m, MHWN ${lv.mhwn.toFixed(2)} m, MSL ${lv.msl.toFixed(2)} m, MLWN ${lv.mlwn.toFixed(2)} m, MLWS ${lv.mlws.toFixed(2)} m.`,
     ...slopeNote,
     ...designNote,
     ...exaggerationNote,
-    "Levels follow from the ranges given: check them against the local tide tables.",
+    "Check the levels against local tide tables.",
   ];
   return finish(items, ctx, { title: "Tide Levels", subtitle: `${subtitleShore} · springs ${num(v.num("SpringRange"))} m, neaps ${num(v.num("NeapRange"))} m`, notes });
 }

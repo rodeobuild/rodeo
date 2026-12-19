@@ -4,6 +4,40 @@
     "iOS": {
       "minimumSystemVersion": "17.0",
       "infoPlist": "Info.ios.plist"
-    }
+    },
+    "fileAssociations": [
+      {
+        "ext": [
+          "rodeo"
+        ],
+        "name": "Rodeo drawing",
+        "description": "Rodeo drawing",
+        "role": "Editor",
+        "rank": "Owner",
+        "mimeType": "application/vnd.rodeo.drawing",
+        "exportedType": {
+          "identifier": "build.rodeo.drawing",
+          "conformsTo": [
+            "public.data",
+            "public.zip-archive"
+          ]
+        },
+        "contentTypes": [
+          "build.rodeo.drawing"
+        ]
+      },
+      {
+        "ext": [
+          "*"
+        ],
+        "contentTypes": [
+          "public.data"
+        ],
+        "name": "File",
+        "description": "Any drawing, model, picture or document Rodeo opens",
+        "role": "Viewer",
+        "rank": "Alternate"
+      }
+    ]
   }
 }

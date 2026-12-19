@@ -30,7 +30,7 @@ import "./worksheetEditor.css";
 
 export { columnName, parseEntry };
 
-const DEFAULT_HINT = "Enter a number, text or a formula starting with =; Enter or Tab keeps it. Changes go into the drawing on Done.";
+const DEFAULT_HINT = "Type a value, or a formula starting with =.";
 
 /** an edit not yet in the drawing: a plain value, or a formula with why Rodeo holds it (null: saved as a Vectorworks formula) */
 type Edit = { kind: "value"; value: string | number } | { kind: "formula"; text: string; why: string | null };
@@ -91,7 +91,7 @@ export async function editWorksheet(index?: number): Promise<void> {
   const scroll = h("div", { cls: "ws-scroll" });
   const note = h("p", {
     cls: "ws-note muted",
-    text: "Cell entries go into the drawing on Done; rows, columns and database rows change it at once (Undo turns each back).",
+    text: "Cell entries apply on Done. Rows and columns apply at once.",
   });
 
   const tool = (label: string, run: () => void): HTMLButtonElement => {

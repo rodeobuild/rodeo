@@ -9,6 +9,7 @@ import { h } from "../../app/dom.ts";
 import type { Row } from "../../app/menu.ts";
 import { IN_BROWSER_ONLY } from "../../app/online.ts";
 import { inShell } from "../../platform/shell.ts";
+import { appServer } from "../../platform/shellNet.ts";
 import { windowBusy } from "./busy.ts";
 import { agentsPanel, agentsState, askAgent, onAgentsState, type ChatState } from "./panel.ts";
 import "./agents.css";
@@ -21,14 +22,19 @@ const ICON =
   '<path d="M5 5.5h14a1.5 1.5 0 011.5 1.5v8.5a1.5 1.5 0 01-1.5 1.5h-7l-4.5 3.5V17H5a1.5 1.5 0 01-1.5-1.5V7A1.5 1.5 0 015 5.5z"/>' +
   '<path d="M12 8.2l.9 2.1 2.1.9-2.1.9-.9 2.1-.9-2.1-2.1-.9 2.1-.9z"/></svg>';
 
+/** Whether the agents can be here: in a browser, or in an app that names a server to sign in to. */
+function agentsHere(): boolean {
+  return !inShell() || appServer() !== null;
+}
+
 registerPalette({ id: AGENTS_PALETTE, title: "Agents", side: "left", icon: ICON, tabOf: "navigation", fill: true, body: agentsPanel() });
 
-// the desktop app has no Rodeo server, which the agents run on
+// the agents run on the Rodeo server: in the app they need its sign-in (the panel says so and offers it)
 registerMenu("Window", (): Row[] => [
   {
     label: "Agents",
-    enabled: () => !inShell(),
-    why: () => (inShell() ? IN_BROWSER_ONLY : null),
+    enabled: () => agentsHere(),
+    why: () => (agentsHere() ? null : IN_BROWSER_ONLY),
     run: () => appContext()?.palettes.show(AGENTS_PALETTE),
   },
 ]);
@@ -37,7 +43,7 @@ registerMenu("Window", (): Row[] => [
 registerLeaveGuard(windowBusy);
 
 // a question typed in Search Everything, the bar's Ask or a look's command line comes here
-registerAsker(askAgent, () => !inShell());
+registerAsker(askAgent, agentsHere);
 
 /** What the button's dot says for each state (none while idle). */
 const DOT_TITLES: Record<string, string> = {
@@ -55,7 +61,7 @@ registerBarEnd(() => {
     h("span", { cls: "rb-glyph", html: ICON }),
     h("span", { cls: "rb-dot", attrs: { "aria-hidden": "true" } }),
   );
-  button.hidden = inShell();
+  button.hidden = !agentsHere();
   // a run that ends while the panel is out of sight leaves the dot on until the panel is seen
   // (a drawing behind another tab keeps its own done or failed; this is for the drawing in front)
   let was: ChatState = "idle";

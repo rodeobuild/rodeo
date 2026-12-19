@@ -533,7 +533,7 @@ export function homeMeta(publicUrl: string, opts: { readonly tag?: string | null
   return {
     title: label ? `${label} · Rodeo Gallery` : "Rodeo Gallery: fork a building",
     description:
-      "Open drawings of houses, furniture and student work. Look round them in 3D, download them, or fork one into your own Rodeo drawings.",
+      "Open drawings to look round in 3D, download or fork.",
     url: publicUrl + "/gallery" + (tag ? `?tag=${encodeURIComponent(tag)}` : ""),
     image: publicUrl + "/icon-512.png",
     largeImage: false,

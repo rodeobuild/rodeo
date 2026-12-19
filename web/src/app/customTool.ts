@@ -152,7 +152,7 @@ export async function customToolDialog(): Promise<void> {
   const doc = store.session?.doc;
   if (!doc) return;
   if (store.selection.size > 1) {
-    toast("Custom Tool/Attribute records one object's attributes: select one, or none to record what new objects are drawn with.", "info");
+    toast("Custom Tool/Attribute records one object: select one, or none for the defaults.", "info");
     return;
   }
   const [id] = store.selection;

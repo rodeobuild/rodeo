@@ -105,7 +105,7 @@ function leafFaces(x0: number, x1: number, zb: number, zt: number, yc: number, g
 export const curtainWall: BuildingKind = {
   name: "Rodeo Curtain Wall",
   label: "Curtain Wall",
-  blurb: "A glazed screen of mullions, transoms and glass, frameless, sliding or bifold doors, or a shopfront",
+  blurb: "A glazed screen of mullions and transoms, or a shopfront",
   place: "linear",
   fields: [
     length("Length", "Length", 4000, { group: "Size" }),
@@ -151,7 +151,7 @@ export const curtainWall: BuildingKind = {
     const n = bayCount(L, v.num("BayWidth"));
     if (L / n <= v.num("MullionWidth") + 20) return "The mullions leave no room for glass in a bay.";
     const { rows, bad } = parsePanels(v.text("Panels"));
-    if (bad !== null) return `The panel "${bad}" is not "bay, row = Solid, Door or Open", such as "2, 1 = Door".`;
+    if (bad !== null) return `The panel "${bad}" is not "bay, row = Solid, Door or Open".`;
     for (const r of rows) {
       if (r.bay !== "*" && (r.bay < 1 || r.bay > n)) return `There is no bay ${r.bay}: the wall has ${n}.`;
       if (r.row < 1 || r.row > ts.length + 1) return `There is no row ${r.row}: the wall has ${ts.length + 1}.`;

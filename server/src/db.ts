@@ -764,7 +764,16 @@ CREATE TABLE plus_credit_grants (
 );
 `;
 
-const MIGRATIONS: readonly string[] = [
+// Sign-in by a code typed where the link was asked for (auth.ts): a six-digit code kept as a hash
+// beside each emailed link, and how many times it was tried. Links made before have no code.
+const SCHEMA_V19 = `
+ALTER TABLE magic_links ADD COLUMN code_hash TEXT;
+ALTER TABLE magic_links ADD COLUMN code_tries INTEGER NOT NULL DEFAULT 0;
+CREATE INDEX magic_links_email ON magic_links(email);
+`;
+
+/** The schema, one entry per version: entry v takes the database from version v to v + 1 (checks build old versions from it). */
+export const MIGRATIONS: readonly string[] = [
   SCHEMA_V1,
   SCHEMA_V2,
   SCHEMA_V3,
@@ -783,6 +792,7 @@ const MIGRATIONS: readonly string[] = [
   SCHEMA_V16,
   SCHEMA_V17,
   SCHEMA_V18,
+  SCHEMA_V19,
 ];
 
 let conn: DatabaseSync | null = null;

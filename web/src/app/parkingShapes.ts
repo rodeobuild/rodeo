@@ -156,7 +156,7 @@ export function parkingArea(outline: readonly Pt[], p: Area, h: number): Parking
   const pitch = p.width / Math.sin(a);
   const module = 2 * depth + p.lane;
   const rows = Math.floor((maxY - minY - p.lane) / module + 1e-9);
-  if (rows < 1) return "The area isn't deep enough for a double row of spaces and lanes either side: draw it deeper, or set a shorter Space Length or Lane Width.";
+  if (rows < 1) return "The area is too shallow for a double row. Draw it deeper or shorten Space Length or Lane Width.";
   const first = minY + (maxY - minY - (rows * module + p.lane)) / 2 + p.lane + depth;
   const inside = (corners: Pt[]): boolean =>
     corners.every((c) => pointInPolygon(c, local)) && corners.every((c, i) => !crossesOutline(c, corners[(i + 1) % corners.length], local)) && !local.some((v) => pointInPolygon(v, corners));
@@ -191,7 +191,7 @@ export function parkingArea(outline: readonly Pt[], p: Area, h: number): Parking
       for (let i = 0; i + 1 < cuts.length; i += 2) lines.push([back({ x: cuts[i], y }), back({ x: cuts[i + 1], y })]);
     }
   }
-  if (stalls.length === 0) return "No space fits inside this outline: draw it larger, or set smaller spaces in Preferences.";
+  if (stalls.length === 0) return "No space fits. Draw the outline larger, or make spaces smaller in Preferences.";
   const texts: MarkerText[] = [];
   if (p.numbering) {
     // top row first, each left to right

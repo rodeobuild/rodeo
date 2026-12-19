@@ -147,8 +147,8 @@ export async function checkDrawing(): Promise<void> {
   const boxes = new Map(CHECK_KINDS.map((k) => [k, h("input", { checked: checking.kinds.has(k), attrs: { type: "checkbox", "aria-label": k } })]));
   const NOTES: Record<CheckKind, string> = {
     Sockets: "Sockets: a socket name used twice on a device",
-    Devices: "Devices: a device name used twice or missing, a display tag used twice",
-    Circuits: "Circuits: a circuit number used twice, a circuit whose device or socket has gone",
+    Devices: "Devices: a name missing or used twice, a display tag used twice",
+    Circuits: "Circuits: a number used twice, or a device or socket gone",
     Signals: "Signals: a circuit joining sockets of different signals",
   };
   const where = h("select", { cls: "menu-dialog-input menu-dialog-select wide", attrs: { "aria-label": "Check items on" } }, h("option", { value: "active", text: "Active layer" }), h("option", { value: "all", text: "All layers" }));
@@ -161,7 +161,7 @@ export async function checkDrawing(): Promise<void> {
       ...CHECK_KINDS.map((k) => h("label", { cls: "menu-dialog-check" }, boxes.get(k)!, NOTES[k])),
       field("Check items on", where),
       ...SEVERITIES.map((sv) => field(`${sv} markup`, pickers.get(sv)!)),
-      h("p", { cls: "muted", text: `Each problem is marked in the class ${MARKUP_CLASS}; select the markup to read it in Object Info. Markup from an earlier check on these layers is taken away first.` }),
+      h("p", { cls: "muted", text: `Select a mark to read it in Object Info. Earlier marks on these layers are removed first.` }),
     ],
     check: () => {
       const kinds = new Set(CHECK_KINDS.filter((k) => boxes.get(k)!.checked));

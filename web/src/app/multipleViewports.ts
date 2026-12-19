@@ -57,7 +57,7 @@ export async function createMultipleViewportsDialog(): Promise<void> {
       { kind: "heading", key: "views", label: "Views" },
       ...ORTHO_VIEWS.map((view) => ({ kind: "check" as const, key: view, label: view === "iso" ? "Isometric" : viewName(view, "first"), value: on(view) })),
     ],
-    `The visible design layers' 3D objects, their classes shown, as hidden-line views, laid out round Front and centred on ${active?.kind === "sheet" ? `the sheet layer ${active.name}` : "a new sheet layer"}. The isometric is Right Isometric in third angle projection and Left Isometric in first. They're drawn into the viewports' annotations as the model is now; View › Update Selected Viewports draws them again.`,
+    `The views are centred on ${active?.kind === "sheet" ? `the sheet layer ${active.name}` : "a new sheet layer"}. Redraw them with View › Update Selected Viewports.`,
   );
   if (!v || store.session !== session) return;
   const views = ORTHO_VIEWS.filter((view) => v.flag(view));

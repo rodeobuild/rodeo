@@ -100,7 +100,7 @@ export async function treesFromLociDialog(): Promise<void> {
     okLabel: "OK",
     cls: "trees-loci-dialog",
     body: [
-      h("p", { cls: "muted", text: names.length ? `Makes ${count} and removes what's selected. A field with nothing in it leaves the tool's setting.` : `Makes ${count} with the Existing Tree tool's settings and removes what's selected: nothing selected has a record.` }),
+      h("p", { cls: "muted", text: names.length ? `Makes ${count} and removes what's selected.` : `Makes ${count} with the Existing Tree tool's settings and removes what's selected.` }),
       h("label", { cls: "menu-dialog-check" }, use, "Use Attached Record"),
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Record" }), record),
       h("label", { cls: "menu-dialog-check" }, preserve, "Preserve Record in new Existing Trees"),

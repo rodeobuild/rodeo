@@ -79,7 +79,7 @@ export function imageSize(diagonal: number, aspect: number): { width: number; he
 function coverageZone(c: Pt, w: number, h: number, z: Coverage): Pt[] | string | null {
   if (!z.show) return null;
   if (!(z.maxAngle > 0 && z.maxAngle < 90)) return "Set the coverage zone's Max Horiz. Angle over 0° and under 90°.";
-  if (!(z.near >= 0 && z.far > z.near)) return "Set the coverage zone's Far Multiplier above its Near Multiplier, both 0 or more.";
+  if (!(z.near >= 0 && z.far > z.near)) return "Set the Far Multiplier above the Near Multiplier, both 0 or more.";
   const ref = z.reference === "width" ? w : z.reference === "height" ? h : Math.hypot(w, h);
   const a = (z.maxAngle * Math.PI) / 180;
   const ahead = -Math.PI / 2;
@@ -225,7 +225,7 @@ export function ledRow(l: LedScreen): { count: number; spacing: number; length: 
   } else if (l.basis === "dimsCounts") {
     if (!(l.arrayWidth > 0 && count >= 1)) return "Set the Array Width over 0 and the Horizontal Count to 1 or more.";
     spacing = count > 1 ? (l.arrayWidth - count * along) / (count - 1) : 0;
-    if (spacing < 0) return "The modules don't fit across the Array Width: set a wider array or fewer modules.";
+    if (spacing < 0) return "The modules don't fit the Array Width. Set it wider, or use fewer modules.";
   } else if (!(count >= 1 && spacing >= 0)) return "Set the Horizontal Count to 1 or more and the Horizontal Spacing to 0 or more.";
   if (count < 1) return "No module fits across the Array Width: set a wider array or narrower modules.";
   if (count > MAX_MODULES) return `This array would have more than ${MAX_MODULES} modules in a row.`;
@@ -319,7 +319,7 @@ export function blendAreas(width: number, height: number, aspect: number, oversh
   const areaWidth = areaHeight * aspect;
   const least = Math.max(1, Math.ceil(width / areaWidth - 1e-9));
   const count = Math.max(least, Math.round(asked) || 1);
-  if (count > MAX_AREAS) return `More than ${MAX_AREAS} projector areas: use projectors with a wider Aspect or a narrower screen.`;
+  if (count > MAX_AREAS) return `More than ${MAX_AREAS} projector areas. Use a wider Aspect or a narrower screen.`;
   if (count === 1) return { count, areaWidth, areaHeight, overlap: 0, spacing: 0 };
   const overlap = (count * areaWidth - width) / (count - 1);
   const spacing = areaWidth - overlap;

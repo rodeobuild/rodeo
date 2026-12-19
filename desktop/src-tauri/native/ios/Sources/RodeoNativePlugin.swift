@@ -11,6 +11,8 @@
 // Files" moves it where the user says (a drawing the editor goes on saving to), or the share sheet
 // sends a copy out (an export).
 
+import AuthenticationServices
+import Security
 import SwiftRs
 import Tauri
 import UIKit
@@ -36,6 +38,26 @@ struct ReplaceArgs: Decodable {
 
 struct LinkArgs: Decodable {
   let url: String
+}
+
+struct SignInArgs: Decodable {
+  let url: String
+  /// the app's own scheme, which the sign-in page sends the person back to
+  let scheme: String
+}
+
+struct SecretArgs: Decodable {
+  let key: String
+  var value: String?
+}
+
+struct Arrived: Encodable {
+  /// the address the sign-in page sent the person back to, with its code
+  let url: String
+}
+
+struct Secret: Encodable {
+  let value: String?
 }
 
 /// A file this run may read and write: where it is, and a bookmark that finds it again in a later run.
@@ -88,6 +110,8 @@ class RodeoNativePlugin: Plugin {
   private var scoped: [String: URL] = [:]
   /// The picker now showing keeps its delegate alive here (UIKit holds it weakly).
   private var pickerDelegate: PickerDelegate?
+  /// The sign-in sheet now showing, kept so it can be put away from here.
+  private var signIn: ASWebAuthenticationSession?
 
   @objc public override func load(webview: WKWebView) {
     // The editor is one fixed screen: it never scrolls as a page, and a swipe from the edge is a
@@ -278,6 +302,102 @@ class RodeoNativePlugin: Plugin {
     }
   }
 
+  // MARK: signing in
+
+  /// The system's sign-in sheet: a browser the app can't see into, which shares Safari's sign-ins,
+  /// showing `url` until the page there sends the person back to an address of the app's own
+  /// `scheme`. Answers with that address; "cancelled" when the sheet was put away.
+  @objc public func webSignIn(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(SignInArgs.self)
+    guard let url = URL(string: args.url) else {
+      invoke.reject("the sign-in address is not valid")
+      return
+    }
+    DispatchQueue.main.async {
+      self.signIn?.cancel()
+      let session = ASWebAuthenticationSession(url: url, callbackURLScheme: args.scheme) { arrived, _ in
+        self.signIn = nil
+        if let arrived = arrived {
+          invoke.resolve(Arrived(url: arrived.absoluteString))
+        } else {
+          invoke.reject("cancelled")
+        }
+      }
+      session.presentationContextProvider = self
+      session.prefersEphemeralWebBrowserSession = false
+      self.signIn = session
+      if !session.start() {
+        self.signIn = nil
+        invoke.reject("the sign-in page could not be shown")
+      }
+    }
+  }
+
+  /// Puts the sign-in sheet away, if it is showing (the sign-in ended another way, or was called off).
+  @objc public func webSignInCancel(_ invoke: Invoke) {
+    DispatchQueue.main.async {
+      self.signIn?.cancel()
+      self.signIn = nil
+      invoke.resolve()
+    }
+  }
+
+  // MARK: the Keychain
+
+  private static let keychainService = "build.rodeo.app"
+
+  private static func keychainQuery(_ key: String) -> [String: Any] {
+    return [
+      kSecClass as String: kSecClassGenericPassword,
+      kSecAttrService as String: keychainService,
+      kSecAttrAccount as String: key,
+    ]
+  }
+
+  /// Keeps a small secret (the account's refresh token) in the Keychain, replacing what was there.
+  /// It can be read once the device has been unlocked since it started, and never leaves the device.
+  @objc public func secretSet(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(SecretArgs.self)
+    guard let data = (args.value ?? "").data(using: .utf8) else {
+      invoke.reject("the value is not text")
+      return
+    }
+    SecItemDelete(RodeoNativePlugin.keychainQuery(args.key) as CFDictionary)
+    var item = RodeoNativePlugin.keychainQuery(args.key)
+    item[kSecValueData as String] = data
+    item[kSecAttrAccessible as String] = kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly
+    let status = SecItemAdd(item as CFDictionary, nil)
+    if status == errSecSuccess {
+      invoke.resolve()
+    } else {
+      invoke.reject("the Keychain refused (\(status))")
+    }
+  }
+
+  /// The secret kept under a key, or none.
+  @objc public func secretGet(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(SecretArgs.self)
+    var query = RodeoNativePlugin.keychainQuery(args.key)
+    query[kSecReturnData as String] = true
+    query[kSecMatchLimit as String] = kSecMatchLimitOne
+    var found: CFTypeRef?
+    let status = SecItemCopyMatching(query as CFDictionary, &found)
+    if status == errSecSuccess, let data = found as? Data {
+      invoke.resolve(Secret(value: String(data: data, encoding: .utf8)))
+    } else if status == errSecItemNotFound {
+      invoke.resolve(Secret(value: nil))
+    } else {
+      invoke.reject("the Keychain refused (\(status))")
+    }
+  }
+
+  /// Forgets the secret kept under a key.
+  @objc public func secretDelete(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(SecretArgs.self)
+    SecItemDelete(RodeoNativePlugin.keychainQuery(args.key) as CFDictionary)
+    invoke.resolve()
+  }
+
   /// Opens an https: or mailto: link outside the app (the shell has already checked it is one).
   @objc public func openLink(_ invoke: Invoke) throws {
     let args = try invoke.parseArgs(LinkArgs.self)
@@ -294,6 +414,14 @@ class RodeoNativePlugin: Plugin {
         }
       }
     }
+  }
+}
+
+@available(iOS 14.0, *)
+extension RodeoNativePlugin: ASWebAuthenticationPresentationContextProviding {
+  /// The window the sign-in sheet comes up over.
+  func presentationAnchor(for session: ASWebAuthenticationSession) -> ASPresentationAnchor {
+    return manager.viewController?.view.window ?? ASPresentationAnchor()
   }
 }
 

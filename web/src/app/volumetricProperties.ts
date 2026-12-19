@@ -95,7 +95,7 @@ export async function volumetricPropertiesDialog(): Promise<void> {
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Units" }), units.el),
       holder,
-      ...(solid.volume === null ? [h("p", { cls: "muted", text: "The faces don't close round a volume, so only the surface area is measured." })] : []),
+      ...(solid.volume === null ? [h("p", { cls: "muted", text: "Faces don't close a volume: only surface area is measured." })] : []),
       locusRow,
       placeRow,
       writeRow,

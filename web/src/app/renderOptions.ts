@@ -27,7 +27,6 @@ export async function shadedOptionsDialog(): Promise<void> {
       { kind: "check", key: "edges", label: "Draw edges", value: o.edges },
       { kind: "choice", key: "quality", label: "Shadow quality", value: o.shadowQuality, options: QUALITIES },
     ],
-    "For Shaded and Textured (which always draws textures). Without Colors faces are white. Shadows is the Visualization palette's; On ground only casts them on the ground under the model, not on the objects.",
   );
   if (!v) return;
   setViz({
@@ -57,7 +56,6 @@ export async function lineRenderOptionsDialog(): Promise<void> {
       },
       { kind: "number", key: "shade", label: "Dash Shade", value: Math.round(o.dashShade * 100), min: 0, max: 100, unit: "%" },
     ],
-    "For Dashed Hidden Line: the hidden edges' dashes (a dash style at the active layer's scale), and their shade from the edges' grey (0 %) to white (100 %).",
   );
   if (!v) return;
   setViz({ lineRender: { dashStyle: Number(v.choice("style")) || 0, dashShade: v.num("shade") / 100 } });

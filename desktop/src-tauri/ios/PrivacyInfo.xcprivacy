@@ -1,0 +1,41 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- The app's privacy manifest (App Store). scripts/ios-prepare.mjs puts it in the Xcode project.
+	     Rodeo follows nobody across apps or sites. -->
+	<key>NSPrivacyTracking</key>
+	<false/>
+	<key>NSPrivacyTrackingDomains</key>
+	<array/>
+	<!-- What the app collects is declared in App Store Connect (desktop/README.md, "Publishing to the stores", lists it): nothing
+	     until someone signs in to a Rodeo account. -->
+	<key>NSPrivacyCollectedDataTypes</key>
+	<array/>
+	<!-- System calls Apple asks a reason for. -->
+	<key>NSPrivacyAccessedAPITypes</key>
+	<array>
+		<dict>
+			<!-- A file's size and time: shown beside its name, and checked so a file changed elsewhere is not read as the old one. -->
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategoryFileTimestamp</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<!-- files inside the app's own folders (recovery copies) -->
+				<string>C617.1</string>
+				<!-- files the user picked or was handed -->
+				<string>3B52.1</string>
+			</array>
+		</dict>
+		<dict>
+			<!-- Timing inside the app (how long since a file was last saved, time-outs): never sent anywhere. -->
+			<key>NSPrivacyAccessedAPIType</key>
+			<string>NSPrivacyAccessedAPICategorySystemBootTime</string>
+			<key>NSPrivacyAccessedAPITypeReasons</key>
+			<array>
+				<string>35F9.1</string>
+			</array>
+		</dict>
+	</array>
+</dict>
+</plist>

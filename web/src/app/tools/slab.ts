@@ -35,7 +35,7 @@ export class SlabTool extends BaseTool {
     const v = await toolPrefs(
       "Slab Preferences",
       [{ kind: "choice", key: "style", label: "Style", value: this.current()?.id ?? kinds[0].id, options: kinds.map((k) => ({ value: k.id, label: slabLabel(k, units) })) }],
-      "A new slab copies a rectangular one the drawing has in that style, stretched onto the rectangle drawn.",
+      "A new slab copies a rectangular one in that style.",
     );
     if (v) this.template = v.choice("style");
   }

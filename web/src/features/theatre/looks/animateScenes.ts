@@ -30,7 +30,7 @@ export async function animateScenes(): Promise<void> {
   const s = store.session;
   if (!s) return;
   if (lightScenes().length < 2) {
-    toast("Animate Scenes fades from one scene to another: save two scenes first (Stage > Visualization > Manage Scenes…).", "info");
+    toast("Save two scenes first in Stage > Visualization > Manage Scenes…", "info");
     return;
   }
   const choose = (label: string, index: number): HTMLSelectElement => {
@@ -59,7 +59,7 @@ export async function animateScenes(): Promise<void> {
     endInfo.textContent = info(picked(endSel));
     const a = picked(startSel);
     const b = picked(endSel);
-    fadeInfo.textContent = a && b ? `The fade takes ${fadeSeconds(a, b, channelsNow())} s: channels that rise take the End Scene's Up Time, those that fall its Down Time.` : "";
+    fadeInfo.textContent = a && b ? `The fade takes ${fadeSeconds(a, b, channelsNow())} s.` : "";
   };
   fill();
   startSel.addEventListener("change", fill);
@@ -113,7 +113,7 @@ export async function animateScenes(): Promise<void> {
   const fadeS = fadeSeconds(start, end, channels);
   const duration = plan.holdStartS + fadeS + plan.holdEndS;
   if (duration <= 0) {
-    toast("The movie would be no time long: give a scene a Hold time, or the End Scene an Up or Down Time.", "info");
+    toast("The movie would be empty. Give a scene a Hold time, or the End Scene an Up or Down Time.", "info");
     return;
   }
   const ctx = appContext();

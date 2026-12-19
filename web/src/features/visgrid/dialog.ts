@@ -190,7 +190,7 @@ function buildGrid(): { close(): void } {
       "button",
       {
         cls: col.plan ? "vg-colhead" : "vg-colhead other",
-        title: `${col.label}, on sheet ${sheet.number}, 1:${col.scale}${col.plan ? "" : " (section, elevation or detail: drawn from the file's copy)"}`,
+        title: `${col.label}, sheet ${sheet.number}, 1:${col.scale}${col.plan ? "" : " (section, elevation or detail: drawn from the file's copy)"}`,
         attrs: { type: "button", "data-c": String(c) },
       },
       h("span", { cls: "vg-vtext", text: col.label }),
@@ -287,7 +287,7 @@ function buildGrid(): { close(): void } {
     count.textContent = `${shownRows.length} of ${data.rows.length} ${plural()}, ${shownCols.length} of ${data.columns.length} viewports on ${sheets} ${sheets === 1 ? "sheet" : "sheets"}`;
     hint.textContent = readOnly()
       ? "View only: this drawing can't be changed here"
-      : "Click a cell to change it. Shift-drag paints. Click a row, column or sheet head for more.";
+      : "Click a cell to change it. Shift-drag paints.";
   }
 
   /** Lays the grid out afresh: the headers, the rows' size, and the rows in view. */

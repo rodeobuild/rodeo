@@ -197,7 +197,7 @@ async function create(): Promise<void> {
   const sectionsNow = (): Chosen[] => sectionsOf().map((c, i) => ({ ...c, reverse: rows[i].reverse.checked, start: Math.max(0, Math.min(100, Number(rows[i].start.value) || 0)) / 100 }));
   const preview = (): void => show(loftWires(ringsFor(sectionsNow(), ruled.checked, closed.checked), !open));
   const row = (input: HTMLInputElement, text: string): HTMLElement => h("label", { cls: "menu-dialog-check" }, input, text);
-  const body = [...rows.map((r) => r.el), row(ruled, "Ruled"), row(closed, "Closed"), row(solid, "Create Solid"), row(keep, "Keep Curves"), h("p", { cls: "muted", text: "The 3D view shows the loft as these change: turn a curve or move its start to untwist it. A later closed curve starts nearest the one before." })];
+  const body = [...rows.map((r) => r.el), row(ruled, "Ruled"), row(closed, "Closed"), row(solid, "Create Solid"), row(keep, "Keep Curves"), h("p", { cls: "muted", text: "Turn a curve or move its start to untwist the loft." })];
   for (const el of body) el.addEventListener("input", preview);
   preview();
   const v = await showDialog<{ sections: Chosen[] }>({

@@ -92,7 +92,7 @@ export class QuarterArcTool extends BaseTool {
     if (!s) return;
     const arc = quarterArc(s, e, across);
     if (arc) addAndSelect(arc);
-    else toast("Click the end off the start both across and up or down: a quarter arc turns 90° between them.", "info");
+    else toast("Click an end both across and up or down from the start.", "info");
   }
 
   private reset(): void {

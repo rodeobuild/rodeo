@@ -163,7 +163,7 @@ export function mergeUnits(B: Units, O: Units, T: Units, choices: ReadonlyMap<st
     for (const k of keys) {
       if (decision.get(k) !== "theirs" || !holdsUnsafe(T, k)) continue;
       decision.set(k, O.units.has(k) ? "ours" : "gone");
-      notes.push(`${unitLabel(describeUnit(T, k, "changed"))} wasn't carried over: both sides added names it uses. Redo it after merging.`);
+      notes.push(`${unitLabel(describeUnit(T, k, "changed"))} wasn't carried over: both sides added names it uses. Redo it.`);
     }
   }
   // a unit whose container is gone is gone too (step 5 can remove a container)

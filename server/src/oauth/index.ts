@@ -11,7 +11,7 @@ import { config } from "../config.ts";
 import { HOUR, MINUTE } from "../util.ts";
 import { bodyText, errorTo, prunePending, registerAuthorize } from "./authorize.ts";
 import { clientKnown, markClientUsed, pruneClients, registerClient } from "./clients.ts";
-import { authServerMetadata, checkResource, protectedResourceMetadata } from "./shared.ts";
+import { authServerMetadata, checkResource, protectedResourceMetadata, resourceAllowed } from "./shared.ts";
 import { pruneTokens, redeemCode, refreshGrant, revokeToken } from "./tokens.ts";
 
 /** The headers that let any app call the metadata and token routes: they read no cookies, so any origin may. */
@@ -126,8 +126,8 @@ async function token(c: Context): Promise<Response> {
     }
     // checked before the code is used, so a request for another resource doesn't spend the code
     const resource = checkResource(form.getAll("resource"), config.publicUrl);
-    if (resource === "bad") {
-      return json(c, 400, { error: "invalid_target", error_description: "resource must be the Rodeo MCP endpoint" }, TOKEN_HEADERS);
+    if (resource === "bad" || (resource !== null && !resourceAllowed(clientId, resource, config.publicUrl))) {
+      return json(c, 400, { error: "invalid_target", error_description: "resource must be a Rodeo resource this app may use" }, TOKEN_HEADERS);
     }
     const got = redeemCode({ code, clientId, redirectUri: form.get("redirect_uri"), verifier, resource });
     if (!got.ok) return json(c, 400, { error: got.error, error_description: got.description }, TOKEN_HEADERS);
@@ -138,8 +138,8 @@ async function token(c: Context): Promise<Response> {
     const refreshToken = form.get("refresh_token") ?? "";
     if (refreshToken === "") return json(c, 400, { error: INVALID_REQUEST, error_description: "The refresh_token is needed" }, TOKEN_HEADERS);
     const resource = checkResource(form.getAll("resource"), config.publicUrl);
-    if (resource === "bad") {
-      return json(c, 400, { error: "invalid_target", error_description: "resource must be the Rodeo MCP endpoint" }, TOKEN_HEADERS);
+    if (resource === "bad" || (resource !== null && !resourceAllowed(clientId, resource, config.publicUrl))) {
+      return json(c, 400, { error: "invalid_target", error_description: "resource must be a Rodeo resource this app may use" }, TOKEN_HEADERS);
     }
     const got = refreshGrant({ refreshToken, clientId, resource });
     if (!got.ok) return json(c, 400, { error: got.error, error_description: got.description }, TOKEN_HEADERS);

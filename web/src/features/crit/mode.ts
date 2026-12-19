@@ -13,7 +13,7 @@ import { loadComments, setPolling } from "./sync.ts";
 export const CRIT_PALETTE_ID = "crit";
 
 /** What turning crit mode on says for a drawing that is not in the cloud. */
-export const NOT_IN_CLOUD = "Crit mode works on cloud drawings, so others can review them. Save the drawing to the cloud first.";
+export const NOT_IN_CLOUD = "Crit mode needs a cloud drawing. Save it to the cloud first.";
 
 const HINTS: Record<CritTool, string> = {
   select: "",

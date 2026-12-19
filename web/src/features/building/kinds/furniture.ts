@@ -476,7 +476,7 @@ function rug(dr: Drawing, m: Mats, w: number, d: number, h: number): void {
 export const furniture: BuildingKind = {
   name: "Rodeo Furniture",
   label: "Furniture",
-  blurb: "A bed, sofa, table and chairs, desk, storage, TV unit or rug, drawn in plan and in 3D",
+  blurb: "A bed, sofa, table, desk, storage or rug, in plan and 3D",
   place: "point",
   fields: [
     choice("Type", "Type", "Double Bed", TYPES),
@@ -525,7 +525,7 @@ export const furniture: BuildingKind = {
     }
     if (t === "Corner Sofa") {
       if (w < 1800) return "A corner sofa is at least 1800 mm wide.";
-      if (d < 1500) return "A corner sofa's return is at least 600 mm long: make it at least 1500 mm deep.";
+      if (d < 1500) return "A corner sofa must be at least 1500 mm deep.";
     }
     if (t === "Bunk Bed" && h < 1200) return "A bunk bed is at least 1200 mm high.";
     if (t.includes("Bed") && h < 250) return "A bed's mattress top is at least 250 mm up.";

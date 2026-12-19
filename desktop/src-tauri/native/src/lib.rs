@@ -8,13 +8,12 @@
 //! Every call here blocks until the system (and often the user) has answered, so none may be made
 //! on the main thread: the shell's commands are async and run off it.
 
-#![cfg(target_os = "ios")]
-
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use tauri::plugin::{Builder, PluginHandle, TauriPlugin};
 use tauri::{Manager, Runtime};
 
+#[cfg(target_os = "ios")]
 tauri::ios_plugin_binding!(init_plugin_rodeo_native);
 
 /// A file this run may read and write: where it is, and a bookmark that finds it again (with the
@@ -64,6 +63,29 @@ struct ReplaceArgs<'a> {
 #[derive(Serialize)]
 struct LinkArgs<'a> {
     url: &'a str,
+}
+
+#[derive(Serialize)]
+struct SignInArgs<'a> {
+    url: &'a str,
+    scheme: &'a str,
+}
+
+#[derive(Serialize)]
+struct SecretArgs<'a> {
+    key: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    value: Option<&'a str>,
+}
+
+#[derive(Deserialize)]
+struct Arrived {
+    url: String,
+}
+
+#[derive(Deserialize)]
+struct Secret {
+    value: Option<String>,
 }
 
 /// The native side, kept in the app's state (see NativeExt).
@@ -119,6 +141,34 @@ impl<R: Runtime> Native<R> {
     pub fn open_link(&self, url: &str) -> Result<(), String> {
         self.call::<Option<serde::de::IgnoredAny>>("openLink", LinkArgs { url }).map(|_| ())
     }
+
+    /// The system's sign-in sheet on `url`, until its page sends the person back to an address of
+    /// `scheme`: that address. "cancelled" when the sheet was put away.
+    pub fn web_sign_in(&self, url: &str, scheme: &str) -> Result<String, String> {
+        self.call::<Arrived>("webSignIn", SignInArgs { url, scheme }).map(|out| out.url)
+    }
+
+    /// Puts the sign-in sheet away, if it is showing.
+    pub fn web_sign_in_cancel(&self) -> Result<(), String> {
+        self.call::<Option<serde::de::IgnoredAny>>("webSignInCancel", ()).map(|_| ())
+    }
+
+    /// Keeps a small secret in the Keychain under `key`, replacing what was there.
+    pub fn secret_set(&self, key: &str, value: &str) -> Result<(), String> {
+        self.call::<Option<serde::de::IgnoredAny>>("secretSet", SecretArgs { key, value: Some(value) })
+            .map(|_| ())
+    }
+
+    /// The secret kept under `key`, or None.
+    pub fn secret_get(&self, key: &str) -> Result<Option<String>, String> {
+        self.call::<Secret>("secretGet", SecretArgs { key, value: None }).map(|out| out.value)
+    }
+
+    /// Forgets the secret kept under `key`.
+    pub fn secret_delete(&self, key: &str) -> Result<(), String> {
+        self.call::<Option<serde::de::IgnoredAny>>("secretDelete", SecretArgs { key, value: None })
+            .map(|_| ())
+    }
 }
 
 /// `app.native()`, for anything that reaches the app's state.
@@ -135,9 +185,125 @@ impl<R: Runtime, T: Manager<R>> NativeExt<R> for T {
 pub fn init<R: Runtime>() -> TauriPlugin<R> {
     Builder::new("rodeo-native")
         .setup(|app, api| {
+            #[cfg(target_os = "ios")]
             let handle = api.register_ios_plugin(init_plugin_rodeo_native)?;
+            #[cfg(target_os = "android")]
+            let handle = api.register_android_plugin("build.rodeo.nativeplugin", "RodeoNativePlugin")?;
             app.manage(Native(handle));
             Ok(())
         })
         .build()
+}
+
+// ---- Android (android/src/main/java/build/rodeo/nativeplugin/RodeoNativePlugin.kt) -------------
+//
+// Android has no paths for the files the user picks, only content addresses (`content://…`), so
+// these calls return addresses and descriptors. The shell copies a document in (openFd "r") and
+// writes it back the same way ("wt"); see src/android.rs.
+
+/// A document the picker or Save As gave: its address, and what the provider says of it.
+#[cfg(target_os = "android")]
+#[derive(Debug, Clone, Deserialize)]
+pub struct Document {
+    pub uri: String,
+    pub name: String,
+    pub size: u64,
+    pub modified: u64,
+}
+
+/// What `stat` says of a document now.
+#[cfg(target_os = "android")]
+#[derive(Debug, Clone, Deserialize)]
+pub struct Stat {
+    pub name: String,
+    pub size: u64,
+    pub modified: u64,
+    /// the provider says the document can be written
+    pub writable: bool,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct DocumentList {
+    files: Vec<Document>,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct DocumentOne {
+    file: Option<Document>,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct Fd {
+    fd: i32,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Deserialize)]
+struct Opened {
+    uris: Vec<String>,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct NameArgs<'a> {
+    name: &'a str,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct UriArgs<'a> {
+    uri: &'a str,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct OpenFdArgs<'a> {
+    uri: &'a str,
+    mode: &'a str,
+}
+
+#[cfg(target_os = "android")]
+#[derive(Serialize)]
+struct ShareArgs<'a> {
+    path: &'a str,
+    name: &'a str,
+}
+
+#[cfg(target_os = "android")]
+impl<R: Runtime> Native<R> {
+    /// The system's document picker; empty when backed out of. Each document is one the app may
+    /// read and write after a restart too (the grant is kept).
+    pub fn pick_documents(&self, multiple: bool) -> Result<Vec<Document>, String> {
+        self.call::<DocumentList>("pickOpen", PickArgs { multiple }).map(|out| out.files)
+    }
+
+    /// "Create document" with a name: the new empty document, or None when cancelled.
+    pub fn create_document(&self, name: &str) -> Result<Option<Document>, String> {
+        self.call::<DocumentOne>("createDocument", NameArgs { name }).map(|out| out.file)
+    }
+
+    /// The document as it is now; "gone" when it is no longer there or its grant was lost.
+    pub fn stat_document(&self, uri: &str) -> Result<Stat, String> {
+        self.call::<Stat>("stat", UriArgs { uri })
+    }
+
+    /// A descriptor on the document, for reading ("r") or writing from the start ("wt"). The
+    /// caller owns it and must close it (File::from_raw_fd does).
+    pub fn open_document(&self, uri: &str, mode: &str) -> Result<i32, String> {
+        self.call::<Fd>("openFd", OpenFdArgs { uri, mode }).map(|out| out.fd)
+    }
+
+    /// The share sheet for a file under the app's cache folder.
+    pub fn share_file(&self, path: &str, name: &str) -> Result<bool, String> {
+        self.call::<Shared>("share", ShareArgs { path, name }).map(|out| out.completed)
+    }
+
+    /// The addresses the system handed the app (VIEW or SEND intents, the launch one included)
+    /// since the last call; waits for the next one when there are none.
+    pub fn next_opened(&self) -> Result<Vec<String>, String> {
+        self.call::<Opened>("nextOpened", ()).map(|out| out.uris)
+    }
 }

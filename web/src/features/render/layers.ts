@@ -25,8 +25,8 @@ export const LAYER_IDS: readonly LayerId[] = ["material", "object", "shadow", "a
 export const LAYERS: Readonly<Record<LayerId, LayerKind>> = {
   material: { name: "Material colours", hint: "A flat colour for each material, to select by colour", blend: "normal" },
   object: { name: "Object colours", hint: "A flat colour for each object, to select by colour", blend: "normal" },
-  shadow: { name: "Shadows", hint: "The sun's and the lights' cast shadows, white elsewhere: lay it over in Multiply", blend: "multiply" },
-  ao: { name: "Ambient occlusion", hint: "The soft shade in corners and where things meet: lay it over in Multiply", blend: "multiply" },
+  shadow: { name: "Shadows", hint: "Cast shadows, white elsewhere: lay it over in Multiply", blend: "multiply" },
+  ao: { name: "Ambient occlusion", hint: "Soft shade in corners: lay it over in Multiply", blend: "multiply" },
   albedo: { name: "Base colour", hint: "The materials' own colours and textures, without light or shade", blend: "normal" },
   depth: { name: "Depth", hint: "How far each point is: white near, black far", blend: "normal" },
   normal: { name: "Normals", hint: "Which way each face points, as colour (camera space)", blend: "normal" },

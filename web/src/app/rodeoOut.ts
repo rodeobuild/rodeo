@@ -37,7 +37,7 @@ async function inputsOf(session: EditSession): Promise<RodeoSourceInput[]> {
   if (lost.length) {
     const names = sourcesOf(session).filter((s) => lost.includes(s.id)).map((s) => s.name);
     dropSources(session, lost);
-    toast(`${names.join(", ")} changed on disk since ${names.length === 1 ? "it was" : "they were"} opened, so ${names.length === 1 ? "it isn't" : "they aren't"} kept in the .rodeo file.`, "info");
+    toast(`${names.join(", ")} changed on disk, so ${names.length === 1 ? "it isn't" : "they aren't"} kept in the .rodeo file.`, "info");
   }
   return sourcesOf(session).map((s) => ({ id: s.id, name: s.name, format: s.format, role: s.role, at: s.at, edited: s.edited, data: s.blob, extras: s.extras }));
 }

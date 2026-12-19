@@ -180,8 +180,8 @@ export class TypeMaskTool extends BaseTool {
 
   hint(): string {
     return this.mode === "vertical"
-      ? "Click to type a vertical selection · Enter starts a column · Esc or Cmd/Ctrl+Enter makes the selection"
-      : "Click to type a selection · Enter starts a line · Esc or Cmd/Ctrl+Enter makes the selection";
+      ? "Click to type a vertical selection · Enter starts a column · Esc makes the selection"
+      : "Click to type a selection · Enter starts a line · Esc makes the selection";
   }
 
   down(p: PointerInfo): void {

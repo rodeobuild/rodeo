@@ -31,7 +31,7 @@ export async function attachRecordDialog(): Promise<void> {
   const ids = [...store.selection];
   const formats = doc.recordFormats();
   if (!ids.length || !formats.length) {
-    toast(formats.length ? "Select the objects to attach a record to first." : "This drawing has no record formats: make one with Tools > Records > New Record Format….", "info");
+    toast(formats.length ? "Select the objects to attach a record to first." : "No record formats here. Make one with Tools > Records > New Record Format…", "info");
     return;
   }
   const select = h(

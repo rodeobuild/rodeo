@@ -98,7 +98,7 @@ export async function editSockets(deviceId: string, focus?: number): Promise<voi
     body: [
       h("div", { cls: "ccad-scroll" }, table),
       h("div", { cls: "ccad-actions" }, add),
-      h("p", { cls: "muted", text: "Socket names must be unique on the device. A circuit stays with its socket through a rename or a move; one whose socket is deleted keeps its run and shows a warning triangle. A terminated socket can't be connected." }),
+      h("p", { cls: "muted", text: "Socket names must be unique on the device." }),
     ],
     check: () => {
       const kept = rows.filter((r) => !r.gone.checked);
@@ -167,7 +167,6 @@ export async function numberCables(): Promise<void> {
       field("Number", which),
       field("Numbering Direction", direction),
       field("Number Format (digits)", digits),
-      h("p", { cls: "muted", text: "Circuits that have a number keep it, and no new number repeats one in the drawing. Signal and Sequence numbers by the signal's letter (V001, A001…); the others by the source device and its socket, or one sequence. Drawing Order numbers circuits in the order they were drawn." }),
     ],
     check: () => {
       const n = Math.round(Number(digits.value));
@@ -197,7 +196,7 @@ export async function numberCables(): Promise<void> {
       return numbers.size;
     }),
   );
-  if (r) toast(r.value ? `${r.value} circuit${r.value === 1 ? "" : "s"} numbered.` : "Every circuit there has a number already: Clear Cable Numbers first to number them again.", "info");
+  if (r) toast(r.value ? `${r.value} circuit${r.value === 1 ? "" : "s"} numbered.` : "Every circuit there has a number. Clear Cable Numbers first.", "info");
 }
 
 /** Clear Cable Numbers: the selected circuits' numbers, or every one's on the active layer, after a yes. */
@@ -229,7 +228,7 @@ export function connectSelected(): void {
     toast("Select the devices to connect.", "info");
     return;
   }
-  const done = (n: number): void => toast(n ? `${n} circuit${n === 1 ? "" : "s"} connected.` : "Nothing to connect: no free sockets of the same signal face each other.", "info");
+  const done = (n: number): void => toast(n ? `${n} circuit${n === 1 ? "" : "s"} connected.` : "Nothing to connect: no free sockets of one signal face each other.", "info");
   if (ids.length >= 2) {
     const r = attempt("Connect Selected", (session) => session.batch(() => connectOpposite(session, ids, ccadSettings.circuitType)));
     if (!r) return;
@@ -246,7 +245,7 @@ export function connectSelected(): void {
       const layerId = store.activeLayerId;
       const here = session && layerId ? deviceAt(session, layerId, at) : null;
       if (!here || ids.includes(here.device.rec.id)) {
-        toast("That isn't another device: run Connect Selected again and click the device to connect to.", "info");
+        toast("That isn't another device. Run Connect Selected, then click one.", "info");
         return;
       }
       const r = attempt("Connect Selected", (x) => x.batch(() => connectToDevice(x, ids, here.device.rec.id, ccadSettings.circuitType)));
@@ -283,7 +282,7 @@ export async function renumberObjects(): Promise<void> {
   const selected = [...store.selection];
   const devices = selected.map((id) => deviceOf(s, id)).filter((d) => d !== null);
   if (!devices.length || devices.length !== selected.length) {
-    toast(devices.length ? "Select only devices: objects of different types can't be renumbered together." : "Select the devices to renumber.", "info");
+    toast(devices.length ? "Select only devices. Different types can't be renumbered together." : "Select the devices to renumber.", "info");
     return;
   }
   const field = (label: string, el: HTMLElement): HTMLElement => h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: label }), el);
@@ -338,7 +337,7 @@ export async function renumberObjects(): Promise<void> {
   const chosen = await showDialog<Exclude<ReturnType<typeof read>, string>>({
     title: "Renumber ConnectCAD Objects",
     okLabel: "OK",
-    body: [field("Labeling", style), field("Start", start), field("Increment by", increment), digitsRow, caseRow, field("Delimiter", delimiter), field("Prefix Name", namePrefix), field("Prefix Display Tag", tagPrefix), field("Numbering Direction", direction), example, h("p", { cls: "muted", text: "Each device's name keeps its own stem (the name without its number) unless Prefix Name gives one, and its display tag likewise. Circuits read the new names." })],
+    body: [field("Labeling", style), field("Start", start), field("Increment by", increment), digitsRow, caseRow, field("Delimiter", delimiter), field("Prefix Name", namePrefix), field("Prefix Display Tag", tagPrefix), field("Numbering Direction", direction), example],
     check: () => {
       const r = read();
       if (typeof r === "string") return { error: r, focus: start };
@@ -382,8 +381,8 @@ export async function editDeviceArray(deviceId: string): Promise<void> {
       { kind: "number", key: "circuits", label: "# Circuits", value: now.circuits, min: 1, max: 100, integer: true },
     ],
     several
-      ? `${ids.length} connector panels. Each takes the type, panel, port code, connector and number of circuits; Renumber ports numbers them on from the number, top to bottom and then left to right. A multi-circuit connector has a row for each circuit.`
-      : "The device takes the type, panel, port and connector; a multi-circuit connector has a row for each circuit. Its name and tag follow the panel while they're its own.",
+      ? `${ids.length} connector panels.`
+      : "",
   );
   if (!v) return;
   const number = several && !v.flag("renumber") ? null : v.num("number");

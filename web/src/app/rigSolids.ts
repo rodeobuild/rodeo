@@ -12,7 +12,7 @@ import { prism, tube, type Point3, type Solid } from "./solids3d.ts";
 /** most members a truss is drawn with in 3D: past it the piece is refused, not made slow */
 export const MAX_MEMBERS = 4000;
 /** the refusal for a truss or tower with more members than that */
-export const TOO_MANY_MEMBERS = "The truss has too many members to draw in 3D: set a longer Connection Interval or Ladder Bar Spacing.";
+export const TOO_MANY_MEMBERS = "Too many members for 3D. Set a longer Connection Interval or Ladder Bar Spacing.";
 /** facets round a truss member's tube, and round a pipe */
 const MEMBER_SIDES = 6;
 const PIPE_SIDES = 12;

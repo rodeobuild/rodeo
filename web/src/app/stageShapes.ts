@@ -199,9 +199,9 @@ function deckPlan(outline: Pt[], strips: Pt[][], l: Legs): StagePlan | string {
   if (!hideDeck) plan.outlines.push(outline, ...strips);
   if (l.structure === "simple" || l.structure === "border") return plan;
   const legs = legPoints(outline, l.diameter, l.spacing);
-  if (!legs) return "The deck is too small for its legs: make it larger, or set a smaller leg Diameter.";
+  if (!legs) return "The deck is too small for its legs: enlarge it, or set a smaller leg Diameter.";
   const all = [...legs.edge, ...legs.inside];
-  if (legs.tooMany) return `This deck would stand on more than ${MAX_LEGS} legs: set a longer Reference Spacing.`;
+  if (legs.tooMany) return `This deck needs more than ${MAX_LEGS} legs: set a longer Reference Spacing.`;
   if (l.structure === "deckOnly") plan.loci.push(...all);
   else {
     const u = unit(outline[0], outline[1]);
@@ -321,7 +321,7 @@ export function stageSteps(s: StageSteps): StagePlan | string {
   if (!(s.width > 0 && n >= 1 && n <= 200)) return "Set Step Unit Width over 0 and Number of Steps from 1 to 200.";
   let depth = s.depth;
   if (s.structure === "selfAdjusting") {
-    if (!(s.stageHeight > 0 && s.stringerLength > s.stageHeight)) return "Self-adjusting steps need a Stringer Length longer than the Stage Height, both over 0.";
+    if (!(s.stageHeight > 0 && s.stringerLength > s.stageHeight)) return "Self-adjusting steps need a Stringer Length longer than the Stage Height.";
     depth = Math.sqrt(s.stringerLength ** 2 - s.stageHeight ** 2) / n;
   } else if (!(depth > 0)) return "Set Single Step Depth over 0.";
   const treads = n + (s.topStep ? 1 : 0);
@@ -337,7 +337,7 @@ export function stageSteps(s: StageSteps): StagePlan | string {
   else if (stringers) {
     // inside stringers stand under the treads, the outer two moved in by the indent
     const edge = s.width / 2 - Math.max(0, s.indent);
-    if (edge - sw < -edge) return "The stringers don't fit under the steps: set a narrower Stringer Width or a smaller Side Stringer Indent.";
+    if (edge - sw < -edge) return "The stringers don't fit under the steps: set a narrower Stringer Width.";
     const extra = Math.min(50, Math.max(0, Math.round(s.extraStringers)));
     for (let k = 0; k <= extra + 1; k++) {
       const y = -edge + sw / 2 + ((2 * edge - sw) * k) / (extra + 1);
@@ -448,7 +448,7 @@ export function ropeAndStanchion(path: readonly Pt[], closed: boolean, r: RopeSt
     const b = pts[(i + 1) % pts.length];
     const u = unit(a, b);
     const k = Math.max(1, Math.ceil(dist(a, b) / spacing - EPS));
-    if (stops.length + k > MAX_STANCHIONS) return `This barrier would have more than ${MAX_STANCHIONS} stanchions: set a longer Ideal Spacing.`;
+    if (stops.length + k > MAX_STANCHIONS) return `This barrier needs more than ${MAX_STANCHIONS} stanchions: set a longer Ideal Spacing.`;
     for (let m = 0; m < k; m++) stops.push({ p: add(a, u, (dist(a, b) * m) / k), u, post: true });
   }
   if (closed) stops.push({ ...stops[0] });
@@ -478,7 +478,7 @@ export function ropeAndStanchion(path: readonly Pt[], closed: boolean, r: RopeSt
       const pitch = r.linkLength * 0.6;
       const n = Math.max(1, Math.round((span - r.linkLength * 0.4) / pitch));
       links += n;
-      if (links > MAX_LINKS) return `This barrier would draw more than ${MAX_LINKS} chain links: set a longer Single Link Length.`;
+      if (links > MAX_LINKS) return `This barrier needs more than ${MAX_LINKS} chain links: set a longer Single Link Length.`;
       const step = (span - r.linkLength * 0.4) / n;
       for (let m = 0; m < n; m++) {
         const c = add(a, u, r.linkLength * 0.2 + step * (m + 0.5));

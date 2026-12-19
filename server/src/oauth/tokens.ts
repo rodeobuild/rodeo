@@ -20,7 +20,7 @@ import {
   REFRESH_GRACE_MS,
   REFRESH_PREFIX,
   REFRESH_TTL_MS,
-  SCOPE,
+  scopeOf,
   type TokenPair,
 } from "./shared.ts";
 
@@ -80,6 +80,7 @@ interface RefreshRow {
   grant_id: string;
   client_id: string;
   resource: string;
+  scope: string;
   suspended_at: string | null;
 }
 
@@ -116,15 +117,15 @@ function insertToken(grantId: string, hash: string, kind: "access" | "refresh", 
   run("INSERT INTO oauth_tokens (hash, grant_id, kind, created_at, expires_at) VALUES (?, ?, ?, ?, ?)", hash, grantId, kind, nowIso(), expiresAt);
 }
 
-/** Issues an access token and a refresh token for a grant; returns the answer and the refresh token's hash. */
-function issuePair(grantId: string): { pair: TokenPair; refreshHash: string } {
+/** Issues an access token and a refresh token for a grant, with the grant's scope; returns the answer and the refresh token's hash. */
+function issuePair(grantId: string, scope: string): { pair: TokenPair; refreshHash: string } {
   const access = newSecret(ACCESS_PREFIX);
   const refresh = newSecret(REFRESH_PREFIX);
   const refreshHash = hashOf(refresh);
   insertToken(grantId, hashOf(access), "access", inMs(ACCESS_TTL_S * 1000));
   insertToken(grantId, refreshHash, "refresh", inMs(REFRESH_TTL_MS));
   return {
-    pair: { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: SCOPE },
+    pair: { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope },
     refreshHash,
   };
 }
@@ -141,7 +142,7 @@ export function createCode(r: CodeRequest): string {
     r.clientName,
     r.redirectUri,
     r.challenge,
-    SCOPE,
+    scopeOf(r.resource),
     r.resource,
     nowIso(),
     inMs(CODE_TTL_MS),
@@ -198,7 +199,7 @@ export function redeemCode(r: {
       now,
     );
     run("UPDATE oauth_codes SET grant_id = ? WHERE hash = ?", grantId, hash);
-    const { pair } = issuePair(grantId);
+    const { pair } = issuePair(grantId, row.scope);
     console.log(`[oauth] ${row.client_name} connected (connection ${grantId})`);
     return { ok: true, pair, grantId };
   });
@@ -213,7 +214,7 @@ export function refreshGrant(r: { readonly refreshToken: string; readonly client
   return tx((): Granted => {
     if (!REFRESH_FORMAT.test(r.refreshToken)) return refused("invalid_grant", "The refresh token is not one of Rodeo's");
     const row = get<RefreshRow>(
-      `SELECT t.hash, t.expires_at, t.used_at, t.next_hash, g.id AS grant_id, g.client_id, g.resource, u.suspended_at
+      `SELECT t.hash, t.expires_at, t.used_at, t.next_hash, g.id AS grant_id, g.client_id, g.resource, g.scope, u.suspended_at
        FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id
        WHERE t.hash = ? AND t.kind = 'refresh'`,
       hashOf(r.refreshToken),
@@ -234,7 +235,7 @@ export function refreshGrant(r: { readonly refreshToken: string; readonly client
         // the replacement is kept, marked used with nothing after it, so whoever holds it ends the
         // connection by using it: if a thief made this "retry", the app's next refresh exposes them
         run("UPDATE oauth_tokens SET used_at = ?, next_hash = NULL WHERE hash = ?", nowIso(), next);
-        const { pair, refreshHash } = issuePair(row.grant_id);
+        const { pair, refreshHash } = issuePair(row.grant_id, row.scope);
         run("UPDATE oauth_tokens SET next_hash = ? WHERE hash = ?", refreshHash, row.hash);
         return { ok: true, pair, grantId: row.grant_id };
       }
@@ -243,7 +244,7 @@ export function refreshGrant(r: { readonly refreshToken: string; readonly client
       return refused("invalid_grant", "This connection was ended because its refresh token was used twice: connect again");
     }
 
-    const { pair, refreshHash } = issuePair(row.grant_id);
+    const { pair, refreshHash } = issuePair(row.grant_id, row.scope);
     run("UPDATE oauth_tokens SET used_at = ?, next_hash = ? WHERE hash = ?", nowIso(), refreshHash, row.hash);
     return { ok: true, pair, grantId: row.grant_id };
   });
@@ -256,16 +257,21 @@ export function revokeToken(token: string): boolean {
   return row !== undefined && run("DELETE FROM oauth_grants WHERE id = ?", row.grant_id) === 1;
 }
 
-/** Who an access token acts for, when it is ours, unexpired, for this resource and its account is in good standing; else null. */
+/**
+ * Who an access token acts for, when it is ours, unexpired, for this resource (the MCP endpoint or the
+ * API: a token of one is refused by the other) and its account is in good standing; else null.
+ */
 export function oauthOwner(token: string, resource: string): OAuthOwner | null {
   if (!ACCESS_FORMAT.test(token)) return null;
-  const row = get<{ id: string; user_id: string; client_name: string; resource: string; expires_at: string }>(
-    `SELECT g.id, g.user_id, g.client_name, g.resource, t.expires_at
+  const row = get<{ id: string; user_id: string; client_name: string; resource: string; scope: string; expires_at: string }>(
+    `SELECT g.id, g.user_id, g.client_name, g.resource, g.scope, t.expires_at
      FROM oauth_tokens t JOIN oauth_grants g ON g.id = t.grant_id JOIN users u ON u.id = g.user_id
      WHERE t.hash = ? AND t.kind = 'access' AND u.suspended_at IS NULL`,
     hashOf(token),
   );
   if (!row || row.expires_at <= nowIso() || resource !== row.resource) return null;
+  // the grant's scope always follows its resource; a row where they differ is refused
+  if (row.scope !== scopeOf(row.resource)) return null;
   return { grantId: row.id, userId: row.user_id, name: row.client_name };
 }
 

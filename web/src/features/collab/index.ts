@@ -75,14 +75,14 @@ onDocument((session, source) => {
   // with changes unsent no longer matches the server's copy, so it stays out
   const at = resumeOf(session);
   if (!at && joined.has(session)) {
-    toast("This drawing has changes the live session never received. Reopen it from the cloud to work live again.", "error");
+    toast("Some changes never reached the live session. Reopen it from the cloud.", "error");
     return;
   }
   void joinLive(gen, session, source.id, (at ?? source).versionId, (at ?? source).collabSeq);
 });
 
 // another tab can't come to the front while this drawing's changes are on their way: leaving drops them
-registerLeaveGuard(() => (collab()?.settled() === false ? "Your latest changes are still being sent. Try again once they have gone." : null));
+registerLeaveGuard(() => (collab()?.settled() === false ? "Still sending your latest changes. Try again once they're sent." : null));
 
 // a live drawing is in its session only while in front: an agent's edits to it wait for its tab
 registerBehindGuard((d) => (joined.has(d.session) ? "its changes go out live from the drawing in front" : null));
@@ -152,7 +152,7 @@ function attachLive(s: CollabSession): () => void {
   off.push(s.onRejected((reason) => toast(reason, "error")));
   off.push(
     s.onAutosave((stopped, plan) => {
-      const why = `Autosave has stopped. ${stopped} Your changes are kept until a version can be saved.`;
+      const why = `Autosave has stopped. ${stopped} Changes are kept until a version saves.`;
       if (stopped === null) toast("Autosave is working again", "info");
       else if (plan) void offerPlan(why);
       else toast(why);

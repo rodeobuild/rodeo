@@ -147,7 +147,7 @@ export function planWash(spec: WashSpec): WashPlan {
     const maxUp = Math.min(...pools.map((p) => 2 * p.up)) * share;
     fits = depth / m <= maxUp;
   }
-  if (!fits) warnings.push(`The area is deeper than ${MAX_ROWS} rows of this pool, so only ${MAX_ROWS} are planned.`);
+  if (!fits) warnings.push(`The area is deeper than ${MAX_ROWS} rows, so only ${MAX_ROWS} are planned.`);
   const { n: cols, spacing: spacingAcross } = columnsFor(width, maxAcross);
   const across = Array.from({ length: cols }, (_, k) => -width / 2 + (k + 0.5) * spacingAcross);
 
@@ -173,13 +173,13 @@ export function planWash(spec: WashSpec): WashPlan {
   }
   if (flattest < FLAT_DEG) {
     warnings.push(
-      `Some beams reach the floor at only ${Math.round(flattest)}°, under ${FLAT_DEG}°, so shadows will be long. ` +
+      `Some beams reach the floor at only ${Math.round(flattest)}°, under ${FLAT_DEG}°. ` +
         "A higher pipe, or one nearer the area, steepens them.",
     );
   }
   if (rows > 1) {
     warnings.push(
-      `The area needs ${rows} rows of focus points, and each row's instruments hang at the same spots on this pipe. ` + "Each row needs a pipe of its own.",
+      `The area needs ${rows} rows of focus points. ` + "Each row needs a pipe of its own.",
     );
   }
 

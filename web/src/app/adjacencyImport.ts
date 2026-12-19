@@ -103,7 +103,7 @@ export async function importAdjacencyMatrixDialog(): Promise<void> {
       header.row,
       spacing.row,
       delimiter.row,
-      h("p", { cls: "muted", text: "Column numbers, from 1; a Department of 0 means the file has none. Relationships is the first column holding them." }),
+      h("p", { cls: "muted", text: "Column numbers from 1. Department 0 means the file has none." }),
       department.row,
       space.row,
       area.row,
@@ -140,5 +140,5 @@ export async function importAdjacencyMatrixDialog(): Promise<void> {
   A.requestDraw();
   const noArea = table.spaces.filter((x) => !x.area).length;
   const notes = [noArea ? `${noArea} with no area given took ${NO_AREA} ${unit.name}` : "", table.leftOut ? `${table.leftOut} relationships fell on no two spaces and were left out` : ""].filter(Boolean);
-  toast(`Imported ${table.spaces.length} spaces and ${table.links.length} links, with an adjacency matrix and a stacking diagram${notes.length ? `; ${notes.join("; ")}` : ""}.`, "info");
+  toast(`Imported ${table.spaces.length} spaces and ${table.links.length} links${notes.length ? `; ${notes.join("; ")}` : ""}.`, "info");
 }

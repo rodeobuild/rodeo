@@ -68,7 +68,7 @@ export class DimensionTapeTool extends BaseTool {
         { kind: "length", key: "offset", label: "Offset of 0 from the center", value: t.centreOffset, zero: true, signed: true },
         { kind: "number", key: "text", label: "Text size", value: this.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      "The tape's length and turn come from its first two clicks, and the third sets where it lies. Its numbers count from 0 at its start, or with Mark from center from its middle (moved along it by the offset) both ways; they grow the way it was drawn unless Number in negative direction. Text size is on paper: a layer at 1:n draws it n times larger.",
+      "The first two clicks set the tape; the third sets where it lies.",
     );
     if (!v) return;
     this.settings = {
@@ -166,6 +166,6 @@ export class DimensionTapeTool extends BaseTool {
 
   private refusal(): string {
     if (layerScale(this.env) === null) return "Make a design layer active to place a dimension tape.";
-    return "This tape would have no hash marks or too many: set a longer Dist. between Hash Marks in Preferences.";
+    return "Too many or no hash marks: set a longer Dist. between Hash Marks.";
   }
 }

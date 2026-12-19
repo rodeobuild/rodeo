@@ -94,7 +94,7 @@ export class OffsetTool extends BaseTool {
     const hit = this.pick(p.screen);
     if (!hit?.shape) return;
     if (!OFFSETTABLE.has(hit.shape.kind)) {
-      toast("Offset works on lines, polylines, polygons, rectangles, circles and arcs.", "info");
+      toast("Pick a line, polyline, polygon, rectangle, circle or arc.", "info");
       return;
     }
     this.source = hit.id;

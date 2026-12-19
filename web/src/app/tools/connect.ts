@@ -60,7 +60,7 @@ function isConnectMode(id: string): id is ConnectMode {
 }
 
 const NOT_CONNECTABLE = "Connect extends a line or an arc.";
-const NO_SECOND = "Connect meets lines, arcs, polylines, polygons, rectangles and circles.";
+const NO_SECOND = "Connect meets lines, arcs and shapes.";
 const NEVER_MEET = "Those two never meet, so there is nothing to connect to.";
 const LEAVES_NOTHING = "That would leave nothing of the first object.";
 const LEAVES_NOTHING_SECOND = "That would leave nothing of the second object.";

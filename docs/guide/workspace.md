@@ -143,6 +143,9 @@ On a phone, a window 560 px wide or less:
 - The top bar holds the Menu, 2D, 3D and Split, **Palettes** and Save. Save's caret is left out, so Save As, Export and Print are in **File**, and crit mode is in **View › Crit Mode**.
 - The quick keys lie in a row above the Mode bar at the drawing's lower left, and the round microphone at its lower right.
 - The palettes are one bottom sheet. The **Palettes** button lists them by name; pick one and it comes up as the sheet, and its title lists the others to switch to.
+- **Split** puts the plan above the 3D view while the phone is upright, and beside it once the phone is turned on its side. Turned, the palettes come as a drawer from the right, as on an upright tablet.
+
+In any upright window, the first **Split** is the plan above the 3D view; after that it is the arrangement you last had.
 
 ### Smart Options display
 
@@ -623,7 +626,7 @@ Palettes you move, open or close, the theme and the view panes are kept for each
 
 The Revit look's **View › Windows › User Interface** button and the AutoCAD look's workspace gear (at the right of its status bar) drop the Work Like list too.
 
-**Limits:** in the AutoCAD and Rhino looks Space is the command line's Enter, so holding Space to talk doesn't work there: use the microphone in the corner. The desktop app has no agents, so its corner has Search where the others have Ask, and no Agents button. The corner doesn't show who else is in a shared drawing.
+**Limits:** in the AutoCAD and Rhino looks Space is the command line's Enter, so holding Space to talk doesn't work there: use the microphone in the corner. In the desktop app, Ask and the Agents panel ask you to sign in first. The corner doesn't show who else is in a shared drawing.
 
 ## View panes
 

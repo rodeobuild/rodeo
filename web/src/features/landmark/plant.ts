@@ -55,7 +55,6 @@ function follow(s: EditSession, before: Params, values: Readonly<Record<string, 
 
 export const plant: LandmarkKind = {
   name: PLANT,
-  note: "A Landmark plant: its ID and names follow into its Plant Record; a change to its spread or height draws its plants again Rodeo's way where they stand",
   groups: [
     { title: "Plant", fields: ["plant ID", "latin name", "common name", "PlantDescription", "comments", "onPlantList"] },
     { title: "Size", fields: ["spread", "height", "PlantScale", "Plant height scale"] },

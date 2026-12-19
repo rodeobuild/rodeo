@@ -132,7 +132,7 @@ export async function surfaceArrayDialog(): Promise<void> {
   if (!app || !layerId) return;
   const bases = objects.flatMap((o) => baseOf(o) ?? []).sort((a, b) => b.area - a.area);
   if (!bases.length) {
-    toast("Select a flat object or open surface for the base, with what to repeat on it.", "info");
+    toast("Select a flat object or open surface as the base, and what to repeat on it.", "info");
     return;
   }
   let which = 0;
@@ -267,14 +267,14 @@ function make(chosen: { object: ObjectInfo; base: BaseSurface; tris: readonly nu
   const others = selectedObjects().filter((o) => o.id !== chosen.object.id);
   const items = others.flatMap((o) => itemOf(o) ?? []);
   if (!items.length) {
-    toast("Select what to repeat too: nothing else selected can be laid on a surface.", "info");
+    toast("Select what to repeat too. Nothing else selected can go on a surface.", "info");
     return;
   }
   const box = itemBox(items.map((i) => i.tris ?? i.line?.points ?? []));
   if (!box) return;
   const triangles = items.reduce((sum, i) => sum + (i.tris?.length ?? 0) / 9, 0) * layout.cells.length;
   if (triangles > MAX_TRIANGLES) {
-    toast(`That would be more than ${MAX_TRIANGLES.toLocaleString("en")} faces: use fewer repetitions, or simpler items.`, "info");
+    toast(`That's more than ${MAX_TRIANGLES.toLocaleString("en")} faces: use fewer repetitions, or simpler items.`, "info");
     return;
   }
   const built = placed(base, layout, box, options, items);

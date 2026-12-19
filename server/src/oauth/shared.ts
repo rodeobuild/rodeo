@@ -10,6 +10,10 @@ import { DAY, MINUTE, newToken, safeEqual, sha256Hex } from "../util.ts";
 
 /** The one scope: work in the person's drawings, as them. Whatever scope is asked for is granted as this. */
 export const SCOPE = "drawings";
+/** The scope of the API resource (/api): what the Rodeo apps get, as the person. */
+export const APP_SCOPE = "account";
+/** The client_id of Rodeo's own apps. Built in: it is never stored, and only it may have a token for /api. */
+export const APP_CLIENT_ID = "rodeo-app";
 
 export const ACCESS_PREFIX = "rodeo_at_";
 export const REFRESH_PREFIX = "rodeo_rt_";
@@ -130,12 +134,23 @@ export interface TokenPair {
 /** An app as Rodeo resolved it from its client_id. */
 export interface Client {
   readonly id: string;
-  /** "cimd": named by a metadata document's address; "dcr": registered at /oauth/register */
-  readonly kind: "cimd" | "dcr";
+  /** "cimd": named by a metadata document's address; "dcr": registered at /oauth/register; "app": Rodeo's own app (APP_CLIENT) */
+  readonly kind: "cimd" | "dcr" | "app";
   /** the name it gave itself, cleaned; "" when it gave none */
   readonly name: string;
   readonly redirectUris: readonly string[];
 }
+
+/**
+ * Rodeo's own app, built in. Its two redirect addresses: the phone and tablet apps' own scheme, and
+ * the desktop app's loopback listener (any port: redirectMatches lets it through).
+ */
+export const APP_CLIENT: Client = {
+  id: APP_CLIENT_ID,
+  kind: "app",
+  name: "Rodeo app",
+  redirectUris: ["build.rodeo.app:/signed-in", "http://127.0.0.1/signed-in"],
+};
 
 /** A client metadata document, as far as Rodeo reads one. */
 export interface ClientDoc {
@@ -220,9 +235,33 @@ export function originOf(site: string): string {
   return new URL(site).origin;
 }
 
-/** The one protected resource: the MCP endpoint. */
+/** The MCP endpoint: the resource of every app other than Rodeo's own. */
 export function resourceOf(site: string): string {
   return `${originOf(site)}/mcp`;
+}
+
+/** The API under /api: the resource of Rodeo's own apps, and of no other app. */
+export function apiResourceOf(site: string): string {
+  return `${originOf(site)}/api`;
+}
+
+/** The resource an app gets when it names none: the API for Rodeo's app, the MCP endpoint for every other. */
+export function defaultResourceOf(clientId: string, site: string): string {
+  return clientId === APP_CLIENT_ID ? apiResourceOf(site) : resourceOf(site);
+}
+
+/**
+ * Whether an app may hold a token for a resource: Rodeo's app for the API only, every other app for
+ * the MCP endpoint only. A third-party app can never get a token that /api accepts.
+ */
+export function resourceAllowed(clientId: string, resource: string, site: string): boolean {
+  const api = resource === apiResourceOf(site);
+  return clientId === APP_CLIENT_ID ? api : !api;
+}
+
+/** The scope a grant, code or token of a resource carries: APP_SCOPE for the API, SCOPE for the MCP endpoint. */
+export function scopeOf(resource: string): string {
+  return new URL(resource).pathname === "/api" ? APP_SCOPE : SCOPE;
 }
 
 /** Where the endpoint's metadata is (RFC 9728 §3.1: the well-known name goes before the resource's path). */
@@ -231,13 +270,14 @@ export function metadataUrlOf(site: string): string {
 }
 
 /**
- * The resource a request names (RFC 8707), as Rodeo's one resource: null when it names none, "bad"
- * when any value is something else. The endpoint's address and the bare origin both count, with case,
- * a default port and trailing slashes forgiven.
+ * The resource a request names (RFC 8707): null when it names none, "bad" when a value is something
+ * else or the values name both resources. The MCP endpoint and the API are the two resources; the bare
+ * origin counts as the MCP endpoint. Case, a default port and trailing slashes are forgiven.
  */
 export function checkResource(values: readonly string[], site: string): string | null | "bad" {
   if (values.length === 0) return null;
   const origin = originOf(site);
+  let found: string | null = null;
   for (const raw of values) {
     if (raw.length > MAX_URL || raw.includes("#")) return "bad";
     let u: URL;
@@ -248,9 +288,15 @@ export function checkResource(values: readonly string[], site: string): string |
     }
     if (u.search !== "" || u.username !== "" || u.password !== "") return "bad";
     const path = u.pathname.replace(/\/+$/, "");
-    if (u.origin !== origin || (path !== "" && path !== "/mcp")) return "bad";
+    if (u.origin !== origin) return "bad";
+    let named: string;
+    if (path === "" || path === "/mcp") named = resourceOf(site);
+    else if (path === "/api") named = apiResourceOf(site);
+    else return "bad";
+    if (found !== null && found !== named) return "bad";
+    found = named;
   }
-  return resourceOf(site);
+  return found;
 }
 
 /** Schemes an app may never send the person back to: ones a browser runs, shows or hands elsewhere. */
@@ -349,8 +395,15 @@ export interface ClientLook {
   readonly detailsFrom: string | null;
 }
 
+/**
+ * How Rodeo's own app is shown. Any program on the device can use its client_id, so it is always
+ * called out as a local app, and its consent page is always shown.
+ */
+export const APP_LOOK: ClientLook = { name: "Rodeo app", verified: false, where: "this device", local: true, detailsFrom: null };
+
 /** How to show an app: its client_id, the redirect address it uses, and the name it gave itself (cleaned). */
 export function describeClient(clientId: string, redirectUri: string, selfName: string): ClientLook {
+  if (clientId === APP_CLIENT_ID) return APP_LOOK;
   let where = "an address Rodeo can't read";
   let local = false;
   let origin = "";

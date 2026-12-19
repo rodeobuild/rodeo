@@ -75,7 +75,7 @@ export class SliceTool extends BaseTool {
   }
 
   hint(): string {
-    if (this.mode === "select") return "Click a slice to select it, drag to move it, Delete to remove it. Double-click to edit its options.";
+    if (this.mode === "select") return "Click to select a slice · Drag to move · Delete to remove · Double-click to edit";
     return "Drag to make a slice.";
   }
 
@@ -422,7 +422,7 @@ function sliceFromGuides(): void {
     else if (b.x1 - b.x0 < 1e-6) xs.push(pixelOf(c, { x: b.x0, y: 0 }).x);
   }
   if (xs.length + ys.length === 0) {
-    toast("There are no guides to slice along: make a straight guide (Modify › Guides › Make Guide) first.", "info");
+    toast("There are no guides to slice along. Make a straight guide (Modify › Guides › Make Guide).", "info");
     return;
   }
   const grid = gridFromCuts(xs, ys, c.w, c.h);

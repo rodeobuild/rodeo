@@ -55,7 +55,7 @@ export function aiCard(): HTMLElement {
     }
   });
 
-  const strength = select("Strength", AI_STRENGTHS, (v) => patchRender("ai", { strength: v }), "How far the AI may go from the picture: the building, its openings and the camera always stay");
+  const strength = select("Strength", AI_STRENGTHS, (v) => patchRender("ai", { strength: v }), "How far the AI may go. The building and camera always stay.");
   const auto = toggle("Paint each time the view rests", (on) => patchRender("ai", { auto: on }));
 
   const openPicture = button(
@@ -102,7 +102,7 @@ export function aiCard(): HTMLElement {
     strength.set(s.ai.strength);
     auto.set(s.ai.auto);
     const terms = aiTerms();
-    cost.textContent = terms ? `${aiCostLine(1)} Painted by ${terms.by}: it keeps the building and the camera, and may change small details.` : "";
+    cost.textContent = terms ? `${aiCostLine(1)} Painted by ${terms.by}: the building stays, small details may change.` : "";
   };
   onRender(sync);
   onConfig(sync);

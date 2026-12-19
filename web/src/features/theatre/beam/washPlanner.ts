@@ -19,9 +19,7 @@ import { planWash, type WashPlan, type WashSpec } from "./washPlan.ts";
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const NOTE =
-  "Plans an even wash of one type of instrument across an area from one pipe: focus points in rows, each unit aimed straight on, " +
-  "or with McCandless half from each side at about 45°. Light is predicted from each type's typical lumens, so it's an estimate. " +
-  "Place adds the units to the active layer with their numbers, channels and focus.";
+  "Plans an even wash of one type of instrument from one pipe. It's an estimate.";
 
 let last: WashSpec = {
   typeKey: "fresnel1k",
@@ -205,7 +203,7 @@ function miniPlan(spec: WashSpec, plan: WashPlan): HTMLElement {
 
 function showPlan(spec: WashSpec, plan: WashPlan): void {
   const body = h("div", { cls: "beam-wash" }, ...summary(spec, plan), miniPlan(spec, plan), ...plan.warnings.map((w) => noteLine(w, "th-warn")));
-  body.append(noteLine("Predicted light uses each type's typical lumens and leaves out bounce. Check the real figures before you hang it."));
+  body.append(noteLine("Check the real figures before you hang it."));
   const panel: OpenPanel = openPanel({
     key: "beam-wash",
     title: "Wash Plan",

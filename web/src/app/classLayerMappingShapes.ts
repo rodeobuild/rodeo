@@ -50,7 +50,7 @@ export function mappingText(kind: MappingKind, rows: readonly MappingRow[]): str
 /** What a mapping file proposes for each it lists (those it doesn't list are to be deleted), or why it can't be read. */
 export function parseMapping(kind: MappingKind, text: string): ReadonlyMap<string, string> | string {
   const lines = text.split(/\r\n|\r|\n/).filter((l) => l.trim());
-  if (lines[0]?.trim() !== `This is the ${kind} mapping file`) return `That isn't a ${kind} mapping file: its first line should be "This is the ${kind} mapping file".`;
+  if (lines[0]?.trim() !== `This is the ${kind} mapping file`) return `That isn't a ${kind} mapping file: first line should be "This is the ${kind} mapping file".`;
   if (lines.at(-1)?.trim() !== `End of ${kind} mapping`) return `That ${kind} mapping file has no last line "End of ${kind} mapping".`;
   const out = new Map<string, string>();
   for (const line of lines.slice(1, -1)) {

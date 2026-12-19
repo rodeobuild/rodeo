@@ -82,7 +82,7 @@ export class OvalTool extends BaseTool {
 
   hint(): string {
     return this.start
-      ? `Click or release at the opposite corner · Tab ΔX, ΔY · Shift circle · ${ALT_KEY} from centre`
+      ? `Click or release at the opposite corner · Shift circle · ${ALT_KEY} from centre`
       : "Click or drag to draw an oval · Tab X, Y";
   }
 

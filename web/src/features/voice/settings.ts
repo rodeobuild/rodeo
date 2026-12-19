@@ -7,6 +7,7 @@ import { h } from "../../app/dom.ts";
 import { IS_MAC } from "../../app/menu.ts";
 import { showDialog } from "../../app/menubar.ts";
 import { currentUser, serverConfig } from "../../platform/api.ts";
+import { inMobileShell } from "../../platform/shell.ts";
 import { formatCredit } from "../account/credit.ts";
 import { accountsOn, chooseEngine, creditTermsOf, micTip, privacyLines, transcribeOn, type Engine, type EngineSetting } from "./engine.ts";
 import { installOnDevice, onDeviceStatus, recognitionAvailable, type OnDevice } from "./listen.ts";
@@ -95,7 +96,8 @@ function isKey(v: unknown): v is VoiceKey {
 
 /** The settings as stored, each field checked; a missing or wrong one takes its default. */
 function load(): VoiceSettings {
-  const d = DEFAULT_VOICE;
+  // a phone or tablet has no key to hold: the mic button starts and ends a command there
+  const d: VoiceSettings = inMobileShell() ? { ...DEFAULT_VOICE, key: "none" } : DEFAULT_VOICE;
   try {
     const raw = JSON.parse(localStorage.getItem(STORAGE_KEY) ?? "null") as Partial<Record<keyof VoiceSettings, unknown>> | null;
     return {
@@ -167,7 +169,9 @@ export function voiceSupport(): Support {
         : browser === "safari"
           ? "Apple"
           : "your browser's speech service";
-  return { recognition: recognitionAvailable(), browser, service };
+  // In the phone and tablet app the web view's own speech recognition can't be counted on (it is
+  // there on some systems and refused on others): Rodeo's server turns speech into text there.
+  return { recognition: recognitionAvailable() && !inMobileShell(), browser, service };
 }
 
 /** "Space", "Right ⌥ Option" (Mac) or "Right Alt", or "the mic button". */
@@ -242,8 +246,8 @@ export async function openVoiceSettings(): Promise<void> {
   }
   const engineNote = note(
     transcribe
-      ? "Automatic uses this browser's speech recognition where it has one, and Rodeo's server where it doesn't (Firefox, or when Brave's service fails). Rodeo's server takes a little AI credit for each recording."
-      : "This server doesn't turn speech into text, so voice needs a browser with speech recognition.",
+      ? "Rodeo's server uses a little AI credit for each recording."
+      : "Voice needs a browser with speech recognition here.",
   );
   const model = select(
     "Agent model",
@@ -276,6 +280,7 @@ export async function openVoiceSettings(): Promise<void> {
       onDevice: eng === "browser" && onDevice.checked && ready,
       by: cfg?.voice?.by ?? null,
       under: terms ? formatCredit(0.01, terms.currency) : null,
+      app: inMobileShell(),
     });
     const tip = micTip(support.browser, eng);
     privacy.replaceChildren(...[...lines, ...(tip ? [tip] : [])].map((t) => note(t)));
@@ -311,12 +316,12 @@ export async function openVoiceSettings(): Promise<void> {
     top.push(
       note(
         transcribe
-          ? "This browser has no speech recognition, so Rodeo's server turns your speech into text, using a little AI credit."
-          : "Voice commands need Chrome, Edge or Safari: this browser has no speech recognition, and this server doesn't turn speech into text.",
+          ? "Rodeo's server turns your speech into text, using a little AI credit."
+          : "Voice commands need Chrome, Edge or Safari.",
       ),
     );
   }
-  if (!accountsOn(cfg)) top.push(note("Voice commands need a Rodeo account, and this copy of Rodeo has no account server."));
+  if (!accountsOn(cfg)) top.push(note("This copy of Rodeo has no account server, so voice commands are off."));
   else if (!cfg?.ai) top.push(note("Voice commands need Rodeo's agent, which isn't set up on this server."));
   else if (!currentUser()) top.push(note("Sign in to use voice commands."));
 

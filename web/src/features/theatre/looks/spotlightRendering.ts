@@ -73,13 +73,12 @@ export async function spotlightRenderingOptions(): Promise<void> {
         h("label", { cls: "menu-dialog-check" }, shadows, "Cast shadows"),
         h("label", { cls: "menu-dialog-check" }, fog, "Lit fog"),
         field("Haze", haze, "%"),
-        h("p", { cls: "muted", text: "Lit fog shows the lights' beams in haze, in the 3D view and in Realistic renders. Shadows come from the sun and the lights nearest where the view looks." }),
       ),
       group("Background", field("Sky", sky)),
       group("Indirect Lighting", field("Level", indirect)),
       group("Ambient Light", h("label", { cls: "menu-dialog-check" }, ambientOn, "On"), field("Brightness", ambient, "%")),
       group("Emitter Options", field("Emitter Brightness", emitter, "%")),
-      h("p", { cls: "muted", text: "These apply to every lighting device and layer, and are kept on this machine, as View > Set Lighting Options and the Render palette keep them." }),
+      h("p", { cls: "muted", text: "These apply to every lighting device and layer, and stay on this machine." }),
     ],
     check: () => {
       const hz = readPercent(haze, 100);

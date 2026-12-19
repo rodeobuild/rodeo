@@ -3,8 +3,10 @@
 // with ?credit=success, and the balance grows when Stripe's webhook lands.
 
 import { h } from "../../app/dom.ts";
+import { openOutside } from "../../app/shellLinks.ts";
 import { errorMessage } from "../../app/toast.ts";
 import { billing, currentUser } from "../../platform/api.ts";
+import { inMobileShell, inShell } from "../../platform/shell.ts";
 import type { AiCreditInfo, AiCreditTerms } from "../../platform/protocol.ts";
 import { config } from "./config.ts";
 import { footButton, openModal, type Modal } from "./dialog.ts";
@@ -37,7 +39,8 @@ function extra(markup: number): string {
 
 /** What a step costs, in a sentence; and a minute of a cloud render, when the server has them. */
 export function pricing(t: AiCreditTerms): string {
-  const plus = t.plusMarkup < t.markup ? ` (${extra(t.plusMarkup)} with Rodeo Plus)` : "";
+  // where nothing is sold (sellsHere), nothing that is sold is named
+  const plus = sellsHere() && t.plusMarkup < t.markup ? ` (${extra(t.plusMarkup)} with Rodeo Plus)` : "";
   const render = config()?.render;
   const renders =
     render?.perMinute != null
@@ -59,10 +62,22 @@ export async function topUp(amount: number, onError: (message: string) => void):
     } catch {
       // storage blocked: the return says what the balance is
     }
-    location.href = url;
+    // the desktop app can't leave its page: the checkout opens in the system's browser, and the
+    // balance is asked for again when the app is back in front (index.ts)
+    if (inShell()) openOutside(url);
+    else location.href = url;
   } catch (err) {
     onError(errorMessage(err));
   }
+}
+
+/**
+ * Whether credit can be bought from here. Not in the app on a phone or tablet: what an app sells
+ * there goes through its store, which Rodeo's credit does not, and the stores' rules also keep an
+ * app from pointing at another way to pay. So nothing about buying is shown there at all.
+ */
+export function sellsHere(): boolean {
+  return !inMobileShell();
 }
 
 /** The balance kept when the user left for a top-up, once (null when none was kept). */
@@ -78,6 +93,7 @@ export function balanceBeforeTopUp(): number | null {
 
 /** The top-up buttons: one per amount the server sells. */
 export function topUpButtons(t: AiCreditTerms, onError: (message: string) => void): HTMLElement {
+  if (!sellsHere()) return h("div", { cls: "acct-buttons", hidden: true });
   const buttons = t.topups.map((amount) => {
     const b = h("button", { cls: "btn primary", text: `Add ${formatCredit(amount, t.currency).replace(/\.00$/, "")}`, attrs: { type: "button" }, disabled: !t.sold });
     b.addEventListener("click", () => {
@@ -100,6 +116,8 @@ function plusLine(t: AiCreditTerms): HTMLElement | null {
   const cfg = config();
   const monthly = cfg ? plusCreditText(cfg, t.currency) : null;
   if (!monthly) return null;
+  // a plan can't be bought from an app (platform/api.ts forApp): the line that leads to it is left out
+  if (!cfg?.billing && currentUser()?.plan !== "supporter") return null;
   if (currentUser()?.plan === "supporter") {
     // shown once the server says when the next month is due (see openCreditDialog)
     const next = h("p", { cls: "acct-note" });
@@ -131,7 +149,7 @@ export function openCreditDialog(): void {
     ...(plus ? [plus] : []),
     h("p", { cls: "acct-lead", text: pricing(t) }),
     topUpButtons(t, (message) => modal?.error(message)),
-    h("p", { cls: "acct-note", text: t.sold ? "Payment is handled by Stripe." : "AI credit can't be bought on this server yet." }),
+    ...(sellsHere() ? [h("p", { cls: "acct-note", text: t.sold ? "Payment is handled by Stripe." : "AI credit can't be bought on this server yet." })] : []),
     history,
   ];
   modal = openModal({ title: "AI Credit", cls: "supporter-dialog", body, actions: [footButton("Close", false, () => modal?.close())] });

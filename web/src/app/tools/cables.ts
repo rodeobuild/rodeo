@@ -103,7 +103,7 @@ export class CablePathTool extends PathTool {
     const v = await toolPrefs(
       "Cable Path Preferences",
       [{ kind: "length", key: "radius", label: "Fillet Radius", value: this.radius }],
-      "Click the path's corners. Arc Vertex mode rounds each corner with the Fillet Radius, as large as fits halfway along the edges beside it. Cables drawn with Follow Paths on run along it from where they're clicked onto it. Its ID, Location, cable count, 3D heights and attachment to rigging aren't kept.",
+      "Click the path's corners. Arc Vertex rounds them by the Fillet Radius.",
     );
     if (!v) return;
     this.radius = Math.max(0, v.num("radius"));
@@ -186,7 +186,7 @@ export class CableTool extends BaseTool {
       .map((t) => t.trim())
       .filter(Boolean)
       .map((t) => parseLength(t, u));
-    if (parsed.length === 0 || parsed.some((p) => p === null || !(p > 0))) toast("Cable Parts: give lengths over 0, with ; between them. They're kept as they were.", "info");
+    if (parsed.length === 0 || parsed.some((p) => p === null || !(p > 0))) toast("Cable Parts: give lengths over 0, with ; between them. Kept as they were.", "info");
     else this.stock = parsed as number[];
     this.type = pick(TYPES, v.choice("type"), this.type);
     this.runId = v.choice("run").trim();
@@ -204,8 +204,8 @@ export class CableTool extends BaseTool {
   }
 
   hint(): string {
-    if (this.joined) return "Click where the cable leaves the path: it leaves at the point nearest the click";
-    if (this.route.length) return `Click the next corner${this.follow ? " or a path to follow" : ""} · double-click or Enter ends it`;
+    if (this.joined) return "Click where the cable leaves the path";
+    if (this.route.length) return `Click the next corner${this.follow ? " or a path to follow" : ""} · Enter ends`;
     return `Click the cable's start${this.follow ? ", or a path to follow" : ""} · 1–2 vertex`;
   }
 

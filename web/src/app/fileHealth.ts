@@ -123,7 +123,7 @@ const TESTS: readonly Test[] = [
   {
     key: "farOrigin",
     name: "Bounding Box Far from Origin",
-    about: "Objects on design layers reaching farther than this from the internal origin along X or Y, where drawing loses accuracy.",
+    about: "Objects farther than this from the internal origin.",
     limit: { label: "Maximum distance", unit: "length", fallback: 10_000_000, imperial: 30_000 * 304.8, min: 1 },
     run: (cx, max) => {
       const scene = cx.scene;
@@ -151,7 +151,7 @@ const TESTS: readonly Test[] = [
     key: "largeBox",
     name: "Large Bounding Box",
     about:
-      "When the design layers' objects together span more than this, the objects lying outside a square this size around the middle of the rest: often ones placed or moved there by accident.",
+      "Objects lying outside a square this size around the rest.",
     limit: { label: "Maximum size", unit: "length", fallback: 5_000_000, imperial: 15_000 * 304.8, min: 1 },
     run: (cx, max) => {
       const scene = cx.scene;
@@ -189,7 +189,7 @@ const TESTS: readonly Test[] = [
   {
     key: "vertices",
     name: "Polygons with High Vertex Count",
-    about: "Polygons, polylines and 3D polygons with more vertices than this, which are slow to draw, snap to and edit. Auto-Resolve opens Simplify Polys on them.",
+    about: "Polygons with more vertices than this are slow to draw and edit.",
     limit: { label: "Maximum vertices", unit: "count", fallback: 2000, min: 3 },
     fix: "simplify",
     run: (cx, max) =>
@@ -213,7 +213,7 @@ const TESTS: readonly Test[] = [
   {
     key: "transparentSymbols",
     name: "Transparent 2D Symbols",
-    about: "Symbol instances drawn at less than full opacity, which every redraw has to blend.",
+    about: "Symbol instances drawn at less than full opacity.",
     run: (cx) =>
       cx.objects.flatMap(({ obj, layer }) => {
         const faded = (o: ObjectInfo): number | null => {
@@ -239,7 +239,7 @@ const TESTS: readonly Test[] = [
   {
     key: "polys3dInGroups",
     name: "3D Polygons in Groups",
-    about: "Groups holding more 3D polygons than this (in groups inside them too), which are slow to draw and render.",
+    about: "Groups with more 3D polygons than this, counting nested groups.",
     limit: { label: "Maximum 3D polygons", unit: "count", fallback: 1000, min: 1 },
     run: (cx, max) => {
       const scene = cx.scene;
@@ -276,7 +276,7 @@ const TESTS: readonly Test[] = [
   {
     key: "hatchLevels",
     name: "Hatch Complexity",
-    about: "Hatches with more levels than this, each level a family of lines every fill draws. Locate opens the hatch in its editor.",
+    about: "Hatches with more levels than this. Locate opens the hatch.",
     limit: { label: "Maximum levels", unit: "count", fallback: 16, min: 1 },
     run: (_cx, max) => {
       const doc = store.session?.doc;
@@ -299,7 +299,7 @@ const TESTS: readonly Test[] = [
   {
     key: "textureSize",
     name: "Texture Size",
-    about: "Textures whose image is wider or taller than this, which are slow to render and make the file large.",
+    about: "Textures with an image wider or taller than this.",
     limit: { label: "Maximum width or height", unit: "px", fallback: 4096, min: 16 },
     run: (_cx, max) => {
       const doc = store.session?.doc;
@@ -326,7 +326,7 @@ const TESTS: readonly Test[] = [
   {
     key: "colours",
     name: "Too Many Document Colors",
-    about: "A colour table with more colours than this, nearing the 32,768 a Vectorworks palette holds.",
+    about: "Nearing the 32,768 colours a Vectorworks palette holds.",
     limit: { label: "Maximum colours", unit: "count", fallback: 30_000, min: 2 },
     run: (_cx, max) => {
       const count = (): number => store.session?.doc.colors().length ?? 0;
@@ -338,7 +338,7 @@ const TESTS: readonly Test[] = [
   {
     key: "classOptions",
     name: "Classes Set to Show Others",
-    about: "Class Options set to Show Others, where objects in other classes show but can't be snapped to or selected. Auto-Resolve sets Show/Snap/Modify Others.",
+    about: "Objects in other classes can't be snapped to or selected.",
     fix: "classOptions",
     run: () => {
       const still = (): boolean => store.classMode === "show-others";
@@ -602,7 +602,7 @@ export async function fileHealthDialog(scene: Scene, view: View): Promise<void> 
     body: [
       h("p", {
         cls: "muted",
-        text: "Tests for what slows a drawing down or makes it inaccurate. Hover a test for what it looks for; the limits are kept in this browser.",
+        text: "Hover a test to see what it checks.",
       }),
       h("div", { cls: "fh-tests" }, h("div", { cls: "fh-test fh-head" }, allRun, h("span", { text: "Test" }), h("span", { text: "Limit" }), h("span", { text: "Result" })), ...rows.map((r) => r.el)),
       h("div", { cls: "fh-run" }, runSelected, runAll),

@@ -14,7 +14,7 @@ const SETTLE_MS = 500;
 const MAX_BACK = 50;
 
 /** What Previous View is for, its tooltip: Undo takes back edits to the drawing, never a zoom or pan. */
-export const PREVIOUS_VIEW_TIP = "Back to the view before the last zoom or pan. Undo only takes back edits to the drawing.";
+export const PREVIOUS_VIEW_TIP = "Back to the view before the last zoom or pan.";
 
 interface Shot {
   readonly cx: number;

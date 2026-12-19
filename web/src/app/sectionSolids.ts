@@ -49,8 +49,7 @@ export async function sectionSolidsDialog(): Promise<void> {
       h("p", {
         cls: "muted",
         text:
-          "A 3D polygon cuts away the part on the side its normal points to (the right-hand rule round its points) and must be larger than the solid; a solid cuts away the part inside it. " +
-          "Reverse Direction cuts the other side, or keeps only the part inside. The cut faces take the sectioning object's attributes.",
+          "A 3D polygon must be larger than the solid it cuts.",
       }),
     ],
     check: () => ({ value: cutter.value }),

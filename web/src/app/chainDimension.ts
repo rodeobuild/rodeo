@@ -256,7 +256,7 @@ export function addDimensionAt(p: Pt): void {
   const ts = points.map((q) => dot(q, u));
   const size = Math.max(ts[ts.length - 1] - ts[0], 1);
   if (ts.some((x) => Math.abs(x - t) <= 1e-6 * size)) {
-    toast("A witness line is there already: click somewhere along the chain without one.", "info");
+    toast("A witness line is already there. Click elsewhere on the chain.", "info");
     return;
   }
   const s = store.session!;

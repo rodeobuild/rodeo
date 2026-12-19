@@ -184,7 +184,7 @@ function para(text: string, cls?: string): HTMLElement {
 /** The readout's lines: the seats counted, the average and worst seats, the stage every seat sees, the masking, and what isn't tested. */
 function summaryLines(): HTMLElement[] {
   const cur = current();
-  if (!cur) return [para("There are no seats to count. Add some under Stage > Sightlines > Audience…")];
+  if (!cur) return [para("No seats yet. Add some under Stage > Sightlines > Audience…")];
   const { cov } = cur;
   const st = coverageStats(cov);
   const sampled = cov.counted.length < cov.total;
@@ -193,10 +193,10 @@ function summaryLines(): HTMLElement[] {
   const masks = [venue() ? "the proscenium" : "", edges ? `${edges} selected edges` : ""].filter((m) => m !== "");
   return [
     para(`${seats}. The average seat sees ${pct(st.average)} of the stage; the worst sees ${pct(st.worst)}.`),
-    para(`${pct(st.everyone)} of the stage is seen from every counted seat; ${pct(st.underHalf)} is seen from fewer than half of them.`),
+    para(`${pct(st.everyone)} of the stage is seen by every counted seat, ${pct(st.underHalf)} by under half.`),
     para(`Masking: ${masks.length ? masks.join(" and ") : "none yet"}. ${edges ? "Clear Masking removes the selected edges." : "Select objects and press Use Selection as Masking to mask the view with their edges."}`),
     noteLine(
-      venue() ? "Plan only: seats' heights and the rake aren't tested. Click a seat to see from it in the 3D view." : "No venue is set, so the stage is a default 14 m by 10 m with no proscenium. New Venue… sets the real one.",
+      venue() ? "Plan only: seats' heights and the rake aren't tested. Click a seat to see from it in 3D." : "No venue is set, so the stage is a default 14 m by 10 m. New Venue… sets the real one.",
       venue() ? undefined : "th-warn",
     ),
   ];
@@ -264,7 +264,7 @@ function useSelection(): void {
   if (!s) return;
   const ids = selectedIds(s);
   if (ids.length === 0) {
-    toast("Select the objects whose edges should mask the view, then press Use Selection as Masking.", "info");
+    toast("Select objects, then press Use Selection as Masking.", "info");
     return;
   }
   const frame = stageFrame();
@@ -278,7 +278,7 @@ function useSelection(): void {
     for (const w of edges) walls.push({ a: round(w.a), b: round(w.b) });
   }
   if (walls.length === 0) {
-    toast("Those objects have no edges to mask with. Lines, rectangles, polygons and arcs do.", "info");
+    toast("Those objects have no edges to mask with.", "info");
     return;
   }
   writeShow("Use Selection as Masking", MASKING_KEY, walls);
@@ -311,7 +311,7 @@ function openReadout(): void {
   readout = openPanel({
     key: "sightlines.coverage",
     title: "Seat Coverage Map",
-    body: h("div", { cls: "sightlines-body" }, summary, para("Worst Seats: click one to look through the 3D view from that seat. That needs a 3D model of the house; on a plan alone the view is empty.", "th-note"), table.element),
+    body: h("div", { cls: "sightlines-body" }, summary, para("Click a worst seat to look from it. Needs a 3D model of the house.", "th-note"), table.element),
     width: 380,
     height: 560,
     anchor: "side",

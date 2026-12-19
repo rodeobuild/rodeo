@@ -95,7 +95,7 @@ export function createSimilar(): void {
   if (!doc || !obj || !ctx) return;
   const id = toolFor(doc, obj);
   if (!id) {
-    toast(`No tool draws ${obj.kind === "group" ? "groups" : "that kind of object"}, so there is nothing similar to create.`, "info");
+    toast(`No tool draws ${obj.kind === "group" ? "groups" : "that kind of object"}.`, "info");
     return;
   }
   if (obj.attrs) {
@@ -105,5 +105,5 @@ export function createSimilar(): void {
   setActiveClass(obj.classIndex);
   const label = toolDef(id)?.label ?? id;
   if (ctx.setToolFrom(id, obj)) toast(`${label} tool ready, drawing like the object selected.`, "info");
-  else toast(`${label} tool ready with the object's attributes and class, but it can't copy that object, so it keeps the kind it had.`, "info");
+  else toast(`${label} tool ready, but it can't copy that object.`, "info");
 }

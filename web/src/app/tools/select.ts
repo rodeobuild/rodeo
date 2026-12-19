@@ -236,7 +236,7 @@ export class SelectTool extends BaseTool {
     if (this.mode === "move") return "Release to drop the selection";
     if (this.mode === "reshape") return "Release to reshape";
     if (this.mode === "polygon") {
-      return `Click the next point · Double-click, Enter or click the first point selects · ${ALT_KEY} selects what it touches`;
+      return `Click the next point · Enter selects · ${ALT_KEY} selects what it touches`;
     }
     if (this.mode === "marquee" && this.marquee === "lasso") {
       return this.alt ? "Lasso: selects objects it touches" : `Lasso: selects objects fully inside · ${ALT_KEY} selects what it touches`;
@@ -245,7 +245,7 @@ export class SelectTool extends BaseTool {
       return this.cursorRaw.x < this.startRaw.x ? "Crossing: selects objects it touches" : "Window: selects objects fully inside";
     }
     if (store.editGroupId) return "Editing inside a group · Esc leaves";
-    if (this.scaleHandles()) return "Drag a handle to scale · Shift keeps the proportions · Shift-click toggles";
+    if (this.scaleHandles()) return "Drag a handle to scale · Shift keeps proportions · Shift-click toggles";
     if (store.selection.size === 1) {
       const obj = store.session?.doc.object([...store.selection][0]);
       if (obj?.kind === "group") return `Double-click to edit the group · ${MOD_KEY} selects inside`;

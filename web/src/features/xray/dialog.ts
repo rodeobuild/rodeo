@@ -321,7 +321,7 @@ function tableRows(state: State, paint: () => void): HTMLElement[] {
 
 function findings(ctx: AppContext, state: State, paint: () => void, dismiss: () => void): HTMLElement {
   if (state.report.findings.length === 0) {
-    return h("div", { cls: "xr-scroll" }, h("p", { cls: "xr-empty", text: "Nothing to tidy: no stray or duplicate objects, empty layers, large images or unused resources were found." }));
+    return h("div", { cls: "xr-scroll" }, h("p", { cls: "xr-empty", text: "Nothing to tidy: no problems found." }));
   }
   return h("div", { cls: "xr-scroll xr-findings" }, ...state.report.findings.map((f) => findingCard(ctx, state, f, paint, dismiss)));
 }
@@ -352,7 +352,7 @@ function findingCard(ctx: AppContext, state: State, f: XrayFinding, paint: () =>
   const listed = f.rows.slice(0, ROWS_SHOWN);
   const note =
     f.id === "unused-symbols"
-      ? "Rodeo cannot delete symbol definitions yet. In Vectorworks, purge them from the resource library."
+      ? "Rodeo cannot delete symbol definitions yet. Purge them in Vectorworks."
       : f.id === "unused-resources"
         ? "Listed for review; Rodeo does not delete resources."
         : null;

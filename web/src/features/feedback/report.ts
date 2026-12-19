@@ -23,7 +23,7 @@ import { broughtInto, kindOf, sizeText, type Brought } from "./brought.ts";
 import { captureWorkspace } from "./capture.ts";
 
 const KINDS: readonly { kind: FeedbackKind; label: string; prompt: string }[] = [
-  { kind: "bug", label: "Bug", prompt: "What went wrong, and what did you expect? Steps to make it happen again help a lot." },
+  { kind: "bug", label: "Bug", prompt: "What went wrong, and what did you expect?" },
   { kind: "idea", label: "Feature idea", prompt: "What would you like Rodeo to do, and what would it help you with?" },
   { kind: "other", label: "Other", prompt: "Tell us anything." },
 ];
@@ -32,8 +32,8 @@ const KINDS: readonly { kind: FeedbackKind; label: string; prompt: string }[] = 
 const PROBLEMS = ["Objects missing", "Wrong place or size", "Wrong colours or lines", "Text looks wrong", "3D looks wrong", "Slow or froze"] as const;
 
 const ABOUT_FILE_PROMPT =
-  "What looks wrong, and where (a layer, sheet or object)? Which program and version made the file, e.g. Vectorworks 2024 or AutoCAD 2018?";
-const FAILED_FILE_PROMPT = "Anything you know about the file helps: which program and version made it, and whether it opens there.";
+  "What looks wrong, and where? Which program and version made the file?";
+const FAILED_FILE_PROMPT = "Which program and version made the file, and does it open there?";
 
 const DETAIL_LABEL: Record<keyof FeedbackContext, string> = {
   version: "Version",

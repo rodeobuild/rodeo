@@ -273,7 +273,7 @@ export async function menuKeysDialog(): Promise<void> {
     okLabel: "OK",
     cls: "mk-dialog",
     body: [
-      h("p", { cls: "muted", text: "Click a command's field and press the combination, with ⌘ (Ctrl), and ⇧ or ⌥ if wanted. Delete clears it." }),
+      h("p", { cls: "muted", text: "Click a field and press the keys, with ⌘ (Ctrl). Delete clears it." }),
       filter,
       h("div", { cls: "mk-list" }, ...rows.map((r) => r.row)),
       h("div", { cls: "tk-actions" }, restore),

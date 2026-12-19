@@ -79,7 +79,7 @@ export function pickFrom(id: string, part: number): boolean {
 export function dropOn(id: string, part: number): boolean {
   const m = loadedMaterial();
   if (!m) {
-    toast("Pick a material first: click an object with the Eyedropper, or choose a Material.", "info");
+    toast("Pick a material first with the Eyedropper, or choose a Material.", "info");
     return false;
   }
   const doc = store.session?.doc;

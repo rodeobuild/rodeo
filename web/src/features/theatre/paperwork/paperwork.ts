@@ -271,7 +271,7 @@ function cutsTab(): HTMLElement {
   return reportTab("Colour Cuts", CUT_COLUMNS, colorCuts(fixtures()), {
     notes: [
       noteLine(
-        "Each filter an instrument names is one cut. Frames are about 6.25 in for an ellipsoidal, 8 in for a fresnel, 10 in for a par and 12 in for a wash. " +
+        "Each filter is one cut. " +
           "A sheet is 20 by 24 in. Moving lights take no gel and are left out.",
       ),
     ],

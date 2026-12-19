@@ -200,8 +200,8 @@ function storyDialog(title: string, start: StoryValues & { levels?: readonly { t
       h("p", {
         cls: "muted",
         text: editing
-          ? "The design layers on the story move with its elevation; one at a level sits at the story's elevation plus the level's. Their names don't change with the suffix."
-          : "The design layers on the story move with its elevation. Their names don't change with the suffix.",
+          ? "The design layers on the story move with its elevation."
+          : "The design layers on the story move with its elevation.",
       }),
     ],
     check: () => {

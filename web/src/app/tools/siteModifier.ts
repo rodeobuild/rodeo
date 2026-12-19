@@ -66,7 +66,7 @@ export class SiteModifierTool extends OutlineTool {
         { kind: "number", key: "direction", label: "Slope Direction", value: k.direction, min: -360, max: 360, unit: "°" },
         { kind: "length", key: "edgeOffset", label: "Retaining Edge Offset", value: k.edgeOffset ?? 914.4 },
       ],
-      "A pad or open edge line rises at its Slope towards the Slope Direction from its Elevation at its middle. Grade Limits and a retaining edge follow the ground; give the edge an Elevation in Object Info to hold it level. An aligned modifier's corners take the height of a pad, line or grade they touch, and this Elevation elsewhere. A spoil pile's Elevation is how much it adds, or takes off when negative. A texture bed changes nothing but how the ground looks, in the texture of its class.",
+      "A pad or edge line rises at its Slope, from its Elevation at its middle.",
     );
     if (!v) return;
     k.elevation = v.num("elevation");
@@ -89,7 +89,7 @@ export class SiteModifierTool extends OutlineTool {
       return;
     }
     addSiteModifier(layerId, corners, this.settings);
-    toast("Update the site model to take it in: its Update button in Object Info, or AEC > Terrain > Update Site Model.", "info");
+    toast("Update the site model to take it in: AEC > Terrain > Update Site Model.", "info");
   }
 
   /** The Site Modifier: Pathway Mode dialog, and the path. */
@@ -115,6 +115,6 @@ export class SiteModifierTool extends OutlineTool {
     const r = attempt("Site Modifiers", (s) => s.batch(() => addPathModifier(s, layerId, corners, config, { width: this.pathWidth, applyExisting: k.applyTo === "Existing", elevation: k.elevation })));
     if (!r) return;
     setSelection([r.value]);
-    toast("Add transverse profiles from Object Info if you want them, then update the site model to take it in.", "info");
+    toast("Add transverse profiles in Object Info if needed, then update the site model.", "info");
   }
 }

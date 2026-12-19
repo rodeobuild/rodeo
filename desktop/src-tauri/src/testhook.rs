@@ -1,5 +1,6 @@
 //! Test bridge. Compiled only with `--features testhook`; a normal build has none of this.
-//! Runs only when RODEO_TEST_PORT is set: an HTTP server on 127.0.0.1 that runs scripts in the
+//! Runs only when RODEO_TEST_PORT is set (an Android test build has no environment: it listens on
+//! 17458 instead, reached by `adb forward`): an HTTP server on 127.0.0.1 that runs scripts in the
 //! main window and answers with their results.
 //!
 //! In the iOS Simulator the app shares the Mac's loopback, so the same bridge drives it there
@@ -21,8 +22,20 @@ pub struct TestState {
     next: AtomicU64,
 }
 
+/// The port the bridge listens on: RODEO_TEST_PORT, or on Android (which gets no environment) the port
+/// `adb forward tcp:17458 tcp:17458` reaches. None when there is no bridge to start.
+fn test_port() -> Option<String> {
+    if let Ok(port) = std::env::var("RODEO_TEST_PORT") {
+        return Some(port);
+    }
+    if cfg!(target_os = "android") {
+        return Some("17458".to_string());
+    }
+    None
+}
+
 pub fn start(app: &AppHandle) {
-    let Ok(port) = std::env::var("RODEO_TEST_PORT") else {
+    let Some(port) = test_port() else {
         return;
     };
     let port: u16 = port.parse().expect("RODEO_TEST_PORT must be a port number");

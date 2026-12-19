@@ -151,7 +151,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
     if (parts.length) notes.push(`${parts.join(", ")}.`.replace(/^./, (ch) => ch.toUpperCase()));
   }
 
-  const subtitle = `The moon's month, seen from above the north pole${southern ? " · faces as seen from the southern hemisphere" : ""}`;
+  const subtitle = `The moon's month from above the north pole${southern ? " · faces as seen from the southern hemisphere" : ""}`;
   return finish(items, ctx, { title: "Moon Cycle", subtitle, notes });
 }
 

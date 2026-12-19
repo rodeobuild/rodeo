@@ -692,7 +692,7 @@ export function taperedFace(triangles: ArrayLike<number>, face: FacePick, refere
   const n = mesh.planes[k].n;
   // the reference's direction square to the face, from that plane toward the face's middle
   let across = sub(reference.normal, scale(n, dot(reference.normal, n)));
-  if (length(across) < 1e-6) return "The reference plane is parallel to that face, so there's no line to turn it about.";
+  if (length(across) < 1e-6) return "The reference plane is parallel to that face: nothing to turn it about.";
   across = unit(across);
   const facePoints = mesh.points.flatMap((p, i) => (mesh.planesAt[i]?.has(k) ? [p] : []));
   const middle = scale(facePoints.reduce<Vec3>((a, p) => add(a, p), [0, 0, 0]), 1 / facePoints.length);
@@ -1004,7 +1004,7 @@ export function splitFaceRing(face: SolidFace, curve: readonly Vec3[], at: Vec3)
   if (ring.length < 3 || c.length < 2) return "That face has no edge to split from.";
   const [s, e] = [nearestOnRing(ring, c[0]), nearestOnRing(ring, c[c.length - 1])];
   const reach = Math.max(1, ring.reduce((m, p) => Math.max(m, length(sub(p, ring[0]))), 0) * 2e-3);
-  if (s.off > reach || e.off > reach) return "An open curve must run from edge to edge of the face. Close it, or draw it to the edges.";
+  if (s.off > reach || e.off > reach) return "An open curve must run from edge to edge. Close it, or draw it to the edges.";
   const walk = (from: typeof s, to: typeof s): Vec3[] => {
     if (from.side === to.side && to.along >= from.along) return [];
     const out: Vec3[] = [];

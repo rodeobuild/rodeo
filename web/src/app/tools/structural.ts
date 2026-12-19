@@ -120,7 +120,7 @@ export class ShaftBreakTool extends PlaceTool {
     const s = await shaftBreakPrefs(
       "Shaft Break Preferences",
       this.size,
-      "Click on the shaft's axis where it breaks off; a press dragged turns the axis toward the pointer. Unturned, the axis runs to the right and the break stands across it: an S from the top bowing out to the right, then a loop to the bottom, a hollow shaft's bore a smaller loop inside it. Wall Thickness counts only for Hollow.",
+      "Click on the shaft's axis where it breaks off. Drag to turn the axis.",
     );
     if (s) this.size = s;
   }
@@ -145,13 +145,13 @@ export class ShaftBreak2Tool extends TwoPointTool {
     const s = await shaftBreakPrefs(
       "Shaft Break 2 Preferences",
       this.size,
-      "A shortened shaft: click on its axis where the first piece breaks off, then where the second begins (or drag between them). Each end gets a break facing the gap, the second turned half round from the first. Wall Thickness counts only for Hollow.",
+      "Click where the first piece breaks off, then where the second begins.",
     );
     if (s) this.size = s;
   }
 
   hint(): string {
-    return this.start() ? "Click or release where the shaft carries on" : "Click on the shaft's axis where it breaks off, then where it carries on";
+    return this.start() ? "Click or release where the shaft carries on" : "Click where the shaft breaks off, then where it carries on";
   }
 
   protected shapes(a: Pt, b: Pt): NewShape[] | null {

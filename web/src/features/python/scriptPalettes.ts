@@ -159,7 +159,7 @@ async function editScript(p: ScriptPalette, s: Script | null, start?: Partial<Sc
     title: s ? `Edit Script: ${s.name}` : "New Script",
     okLabel: "Save",
     cls: "sp-editor",
-    body: [h("p", { cls: "muted", text: `In the script palette ${p.name}. Double-click it there to run it on the open drawing.` }), field("Name", name), field("Language", language), code],
+    body: [h("p", { cls: "muted", text: `Double-click it in the script palette ${p.name} to run it.` }), field("Name", name), field("Language", language), code],
     check: () => {
       const n = name.value.trim();
       if (!n) return { error: "Enter the script's name.", focus: name };
@@ -390,7 +390,7 @@ function render(): void {
   body.replaceChildren(h("div", { cls: "toolbar" }, add), list);
   drawingSections(list);
   if (palettes.length === 0) {
-    if (list.childElementCount === 0) list.append(h("div", { cls: "empty", text: "No script palettes yet. Make one, then add Python scripts or Vectorscripts to run with a double-click." }));
+    if (list.childElementCount === 0) list.append(h("div", { cls: "empty", text: "No script palettes yet. Make one, then add scripts." }));
     return;
   }
   for (const p of palettes) {

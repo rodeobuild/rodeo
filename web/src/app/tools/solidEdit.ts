@@ -107,7 +107,7 @@ function status(tool: SolidTool): string {
       return p.chosen.size ? `${plural(p.chosen.size, "edge")} chosen. Shift-click for more, then Apply` : "Click an edge of a solid";
     case "shellsolid":
       if (p.sheets.length) return `${plural(p.sheets.length, "surface")} to thicken. Shift-click for more, then Apply`;
-      return p.id ? `${plural(p.faces.length, "face")} left open. Shift-click for more, then Apply` : "Click a face of a solid to leave open, or a surface or flat shape to thicken";
+      return p.id ? `${plural(p.faces.length, "face")} left open. Shift-click for more, then Apply` : "Click a face to leave open, or a surface or flat shape to thicken";
     case "taperface":
       if (!p.reference) return "Click the face or plane to turn about";
       return p.faces.length ? "Set the angle, then Apply" : "Click the face to taper";
@@ -129,7 +129,7 @@ function load(id: string | null): boolean {
   if (id === picking.id && id !== null) return true;
   const s = store.session;
   if (!id || !s) {
-    toast("That isn't a solid: click an extrude, multiple extrude, sweep, solid or mesh.", "info");
+    toast("That isn't a solid. Click an extrude, sweep, solid or mesh.", "info");
     return false;
   }
   try {

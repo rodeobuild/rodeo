@@ -310,7 +310,7 @@ function detailsForm(start: Details, opts: FormOptions): DetailsForm {
   const description = h("textarea", {
     cls: "menu-dialog-input gallery-input",
     value: start.description,
-    placeholder: "What is it, how is it built, and what would you like people to do with it?",
+    placeholder: "What is it, and how is it built?",
     attrs: { rows: "5", maxlength: String(LIMITS.description), "aria-label": "Description" },
   });
 
@@ -563,7 +563,7 @@ function showDone(modal: Modal, entry: OwnEntry): void {
 async function unpublish(modal: Modal, entry: OwnEntry): Promise<void> {
   const ok = await confirmDialog(
     "Unpublish",
-    `Take “${entry.title}” out of the gallery? Its page goes at once. Forks people have made stay theirs.`,
+    `Take “${entry.title}” out of the gallery? Its page goes at once. Forks stay theirs.`,
     "Unpublish",
   );
   if (!ok) return;

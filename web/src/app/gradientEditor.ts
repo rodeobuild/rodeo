@@ -207,7 +207,6 @@ async function openEditor(index: number | null, name: string, start: readonly Gr
       bar,
       list,
       add,
-      h("p", { cls: "muted", text: "Stops run left to right by position. The midpoint is where the blend to the next stop is half way across the gap." }),
     ],
     check: () => {
       const n = nameInput.value.trim();

@@ -280,7 +280,7 @@ export class ArtboardTool extends BaseTool {
   private gesture: { kind: "draw"; start: { x: number; y: number } } | { kind: "move"; id: string; start: { x: number; y: number }; last: { x: number; y: number } } | null = null;
 
   hint(): string {
-    return "Drag to draw an artboard. Drag a name to move a board; click a + beside a board to add one.";
+    return "Drag to draw an artboard, or a name to move it. Click a + to add one.";
   }
 
   toolOptions(): readonly ToolSetting[] {

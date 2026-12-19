@@ -13,7 +13,6 @@ function redraw(s: EditSession, p: Params): void {
 
 export const rodeoPlant: LandmarkKind = {
   name: RODEO_PLANT,
-  note: "A plant from Rodeo's Plant tool: a change to its spread, height or style draws it again; a plant schedule counts it by its ID and names",
   groups: [
     { title: "Plant", fields: ["plant ID", "latin name", "common name"] },
     { title: "Size", fields: ["spread", "height", "size"] },

@@ -66,7 +66,6 @@ export async function exportKmlDialog(layers3d: ReadonlySet<string>): Promise<vo
       field("Z Height Offset", z, suffix),
       field("Layer(s) to export from", scope),
       versions ? field("Version", version) : null,
-      h("p", { cls: "muted", text: "Degrees go as 39.18 or 39d 12m 34s N. The file holds plain KML polygons, one for each triangle of the 3D view, without textures." }),
     ].filter((n): n is HTMLElement => !!n),
     check: () => {
       const zOffset = parseLength(z.value, units);
@@ -100,7 +99,7 @@ export async function exportKmlDialog(layers3d: ReadonlySet<string>): Promise<vo
   }
   const triangles = meshes.reduce((a, m) => a + m.triangles.length / 9, 0);
   if (triangles > MAX_TRIANGLES) {
-    toast(`That's ${Math.round(triangles).toLocaleString()} triangles, more than Google Earth would show. Export a layer with fewer.`, "error");
+    toast(`That's ${Math.round(triangles).toLocaleString()} triangles, too many for Google Earth. Export a layer with fewer.`, "error");
     return;
   }
   const name = baseOf(store.fileName) || "drawing";

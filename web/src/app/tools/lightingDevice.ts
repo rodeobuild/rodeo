@@ -58,7 +58,7 @@ export class LightingDeviceTool extends BaseTool {
         { kind: "number", key: "unitStep", label: "Unit Number Increment", value: this.unitStep, min: -1000, max: 1000 },
         { kind: "number", key: "channelStep", label: "Channel Increment", value: this.channelStep, min: -1000, max: 1000 },
       ],
-      "Click where the device hangs, then click (or drag) where it focuses; Shift keeps the aim to 15° steps. Each device keeps its type, patch, colour, gobo, wattage, weight, beam and focus, which Object Info edits and the Stage menu's paperwork, patching, beam and load tools read. Its outline is generic for its type, with its real size. Automatic Numbering counts the last number in the unit number and channel on by their increments after each device. Types' figures are typical, not a maker's data: change them on the device. Library symbols, multi-cell devices and label legends' layouts aren't kept.",
+      "Click where it hangs, then where it focuses.",
     );
     if (!v) return;
     this.type = fixtureType(v.choice("type"))?.key ?? this.type;
@@ -82,7 +82,7 @@ export class LightingDeviceTool extends BaseTool {
   hint(): string {
     return this.from
       ? `Click or release where it focuses · Shift ${ANGLE_STEP_DEG}°`
-      : `Two clicks place one ${fixtureType(this.type)?.label ?? "device"}: where it hangs, then where it focuses · unit ${this.unit || "—"}, channel ${this.channel || "—"}`;
+      : `Click where it hangs, then where it focuses · unit ${this.unit || "—"}, channel ${this.channel || "—"}`;
   }
 
   down(p: PointerInfo): void {

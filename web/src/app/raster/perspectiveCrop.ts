@@ -87,7 +87,7 @@ export class PerspectiveCropTool extends BaseTool {
   private showGrid = true;
 
   hint(): string {
-    return "Drag a box or click four corners, drag the corners to fit, then press Enter to crop.";
+    return "Drag a box or click four corners. Drag corners to fit, then Enter to crop.";
   }
 
   toolOptions(): readonly ToolSetting[] {

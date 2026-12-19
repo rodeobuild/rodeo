@@ -111,9 +111,9 @@ export class AttributeMappingTool extends BaseTool {
     const t = this.target();
     if (!t) return "Select one object with a hatch, tile or gradient fill";
     if (this.drag) return this.drag.handle === "origin" ? "Drag to move the fill · Esc cancels" : "Shift 15° or square · Esc cancels";
-    if (t.fill === "gradient") return "Drag the square to move the gradient · Drag the circle to turn and scale it";
+    if (t.fill === "gradient") return "Drag the square to move the gradient · Drag the circle to turn it";
     const what = t.fill === "tile" ? "turn and scale" : "turn";
-    return `Drag the square to move the ${t.fill} · First circle to ${what} it · Second to skew it`;
+    return `Drag the square to move the ${t.fill} · First circle to ${what} · Second to skew`;
   }
 
   fillPreview(): FillPreview | null {

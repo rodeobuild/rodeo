@@ -140,7 +140,7 @@ async function formatDialog(): Promise<void> {
       { kind: "text", key: "heading", label: "Heading", value: format.heading },
       { kind: "number", key: "size", label: "Text Size", value: format.size, min: 1, max: 200, unit: "pt" },
     ],
-    "A text block is placed by two clicks; a worksheet opens in the worksheet editor.",
+    "Click twice to place a text block.",
   );
   if (!v) return;
   format.as = v.choice("as") === "worksheet" ? "worksheet" : "text";
@@ -310,15 +310,15 @@ export async function createSheetList(): Promise<void> {
   const what = "Sheet List";
   placeAtNextClick({
     what,
-    hint: "Create Sheet List: click the top left corner of the sheet list's area · Esc cancels",
+    hint: "Create Sheet List: click the top left corner · Esc cancels",
     place: (a) => {
       placeAtNextClick({
         what,
-        hint: "Create Sheet List: click the bottom right corner; the entries wrap to its width · Esc cancels",
+        hint: "Create Sheet List: click the bottom right corner · Esc cancels",
         preview: (b) => [{ kind: "polyline", points: box(a, b), closed: true }],
         place: (b) => {
           if (Math.abs(b.x - a.x) < 1e-6) {
-            toast("Click the second corner across from the first: the sheet list wraps to the width between them.", "info");
+            toast("Click a second corner across from the first.", "info");
             return;
           }
           placeText(entries, a, b);

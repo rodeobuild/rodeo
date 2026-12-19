@@ -289,7 +289,7 @@ function conflictDialog(result: MergeResult, dir: Direction, choices: ReadonlyMa
   const body: Node[] = [
     h("p", {
       cls: "menu-dialog-text",
-      text: `${takenText(result.taken)} in from ${dir.fromName} without a clash. ${clashes === 1 ? "One change was" : `${clashes} changes were`} made on both sides, or changed on one side and removed on the other. Choose which to keep:`,
+      text: `${takenText(result.taken)} in from ${dir.fromName} without a clash. ${clashes === 1 ? "One change was" : `${clashes} changes were`} made on both sides. Choose which to keep:`,
     }),
     h("div", { cls: "br-conflicts" }, ...rows),
     h("div", { cls: "br-bulk" }, keepAll, takeAll),

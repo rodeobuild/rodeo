@@ -51,7 +51,7 @@ export class GangingTool extends BaseTool {
         { kind: "check", key: "container", label: "Use Container", value: this.container },
         { kind: "number", key: "text", label: "Text height", value: this.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      "Click each lighting device, the last with a double-click (or Enter after it), then where the label goes: a line runs from each device to the label's height and one line there joins them, its outer corners Square, Arc or Bézier. The label shows the Field Value (for Circuit, and Dimmer and Channel, two values separated by a comma, the second below the first), in a circle with Use Container. The devices' own records aren't changed, the two-fer isn't counted in reports, and Rotation and text styles aren't offered.",
+      "Click each device, then where the label goes.",
     );
     if (!v) return;
     this.corner = CORNERS.find((o) => o.value === v.choice("corner"))?.value ?? "arc";
@@ -69,7 +69,7 @@ export class GangingTool extends BaseTool {
   hint(): string {
     if (this.devices) return "Click where the two-fer's label goes · Esc cancels";
     if (this.path.points.length === 0) return "Click the first lighting device to gang";
-    return "Click the next lighting device · double-click the last, or press Enter after it";
+    return "Click the next lighting device · double-click the last";
   }
 
   down(p: PointerInfo): void {

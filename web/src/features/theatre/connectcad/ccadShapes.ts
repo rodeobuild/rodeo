@@ -356,7 +356,7 @@ export const canReceive = (t: SocketType): boolean => t !== "OUT";
 export function circuitEnds(first: SocketType, second: SocketType): { reversed: boolean } | string {
   if (canSource(first) && canReceive(second)) return { reversed: false };
   if (canReceive(first) && canSource(second)) return { reversed: true };
-  return first === "IN" ? "Two inputs can't be connected: an input takes its signal from an output or IO socket." : "Two outputs can't be connected: an output sends its signal to an input or IO socket.";
+  return first === "IN" ? "Two inputs can't be connected: an input takes from an output or IO socket." : "Two outputs can't be connected: an output feeds an input or IO socket.";
 }
 
 const horizontal = (d: Pt): boolean => Math.abs(d.x) > Math.abs(d.y);

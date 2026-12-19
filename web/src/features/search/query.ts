@@ -304,7 +304,7 @@ export function parseQuery(src: string): Parsed {
   if (!Array.isArray(lexed)) return { ok: false, ...lexed };
   const p = new Parser(lexed);
   const head = p.take();
-  if (head.kind === "end") return { ok: false, error: "Say what to select: objects, lines, text, symbols or a plug-in such as walls.", pos: 0 };
+  if (head.kind === "end") return { ok: false, error: "Say what to select, such as lines or walls.", pos: 0 };
   if (head.kind !== "word" || KEYWORDS.has(head.text.toLowerCase())) {
     return { ok: false, error: `Start with what to select, such as objects, lines or text, not "${head.text}".`, pos: head.pos };
   }

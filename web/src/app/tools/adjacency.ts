@@ -42,7 +42,7 @@ export class SpaceLinkTool extends BaseTool {
     const v = await toolPrefs(
       "Space Link Preferences",
       [{ kind: "number", key: "strength", label: "Strength", value: adjacencySettings.strength, min: MIN_STRENGTH, max: MAX_STRENGTH, integer: true }],
-      "Click a space, then the one to link it to. The stronger the link, the heavier its line; change a link's strength in Object Info.",
+      "Click a space, then the one to link it to.",
     );
     if (v) adjacencySettings.strength = v.num("strength");
   }
@@ -114,7 +114,7 @@ abstract class DiagramTool extends BaseTool {
   protected abstract read(v: Awaited<ReturnType<typeof toolPrefs>> & object): void;
 
   async preferences(): Promise<void> {
-    const v = await toolPrefs(`${this.plugin} Preferences`, this.fields(), "Click to place it, then click to set its rotation. It's drawn from the spaces in the drawing and keeps up with them.");
+    const v = await toolPrefs(`${this.plugin} Preferences`, this.fields(), "Click to place it, then click to set its rotation.");
     if (v) this.read(v);
   }
 

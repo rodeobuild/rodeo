@@ -205,7 +205,7 @@ const chosen = (k: Settings): RoofFramerSpec => ({
 });
 
 function problem(k: Settings): string | null {
-  if (!Object.values(k.on).some(Boolean)) return "Tick something to create: rafters, ridges, hips and valleys, purlins or plates.";
+  if (!Object.values(k.on).some(Boolean)) return "Tick at least one thing to create.";
   const r = k.spec.rafters!;
   if (k.on.rafters && r.minSpacing > r.maxSpacing) return "The rafters' Minimum Spacing is more than their Maximum Spacing.";
   return null;

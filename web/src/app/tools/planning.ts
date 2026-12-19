@@ -89,7 +89,7 @@ export class TableChairsTool extends PlaceTool {
         { kind: "length", key: "diameter", label: "Round diameter", value: this.diameter },
         { kind: "number", key: "count", label: "Round chairs", value: this.count, min: 1, max: MAX_CHAIRS, integer: true },
       ],
-      "A rectangular table seats a chair for each 600 mm of its length along both long sides.",
+      "A rectangular table seats a chair per 600 mm along each long side.",
     );
     if (!v) return;
     this.length = v.num("length");
@@ -167,7 +167,7 @@ export class DeskTool extends WallFixtureTool {
         { kind: "length", key: "returnDepth", label: "Return depth", value: this.returnDepth },
         { kind: "check", key: "chair", label: "Chair", value: this.withChair },
       ],
-      "A return runs forward from the left or right end of the desk's front, its width measured from that front.",
+      "A return runs forward from the desk's left or right end.",
     );
     if (!v) return;
     this.width = v.num("width");
@@ -189,7 +189,7 @@ export class DeskTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "A desk's return must be narrower than the desk, and leave a chair's width (450 mm) of its front open: change the Desk Preferences.";
+    return "The return must be narrower than the desk. Change the Desk Preferences.";
   }
 }
 
@@ -224,7 +224,7 @@ export class ShelvingTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "The shelving unit's panels are too thick for its size: change the Shelving Unit Preferences.";
+    return "The panels are too thick for the unit. Change the Shelving Unit Preferences.";
   }
 }
 
@@ -262,7 +262,7 @@ export class ClothesRodTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "The rod must be under the shelf: set a shelf deeper than the rod's distance from the wall in the Clothes Rod Preferences.";
+    return "The shelf is too shallow for the rod. Change the Clothes Rod Preferences.";
   }
 }
 
@@ -302,7 +302,7 @@ export class BathShowerTool extends WallFixtureTool {
         { kind: "length", key: "side", label: "Side thickness", value: this.side },
         { kind: "length", key: "drainFrom", label: "Bathtub drain offset", value: this.drainFrom },
       ],
-      "A bathtub's drain is the offset in from its basin's left end; a shower's is in the middle, with falls to it.",
+      "A bathtub's drain is offset from the basin's left end. A shower's is centred.",
     );
     if (!v) return;
     this.tubWidth = v.num("tubWidth");
@@ -330,7 +330,7 @@ export class BathShowerTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "The sides leave no room for the basin and its drain: change the Bath-Shower Preferences.";
+    return "The sides leave no room for the basin. Change the Bath-Shower Preferences.";
   }
 }
 
@@ -360,7 +360,7 @@ export class GrabBarTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "The grab bar is too short for its diameter: change the Grab Bars Preferences.";
+    return "The grab bar is too short for its diameter. Change the Grab Bars Preferences.";
   }
 }
 
@@ -389,7 +389,7 @@ export class FireplaceTool extends WallFixtureTool {
         { kind: "length", key: "flueDiameter", label: "Flue diameter", value: this.flueDiameter },
         { kind: "length", key: "flueOffset", label: "Flue offset", value: this.flueOffset },
       ],
-      "The unit width is its front's, the rear width its back's against the wall. The flue's offset is its centre's from the back.",
+      "Flue offset is measured from its centre to the back.",
     );
     if (!v) return;
     this.width = v.num("width");
@@ -415,7 +415,7 @@ export class FireplaceTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "The opening, firebox or flue doesn't fit inside the fireplace: change the Fireplace Preferences.";
+    return "The opening, firebox or flue doesn't fit. Change the Fireplace Preferences.";
   }
 }
 
@@ -458,7 +458,7 @@ export class CabinetTool extends WallFixtureTool {
         { kind: "check", key: "splash", label: "Back splash", value: this.splash },
         { kind: "length", key: "splashThickness", label: "Splash thickness", value: this.splashThickness },
       ],
-      "A base cabinet's counter reaches the overhang past its front. A utility cabinet is drawn crossed, a wall cabinet with one diagonal.",
+      "Utility cabinets are crossed, wall cabinets have one diagonal.",
     );
     if (!v) return;
     this.length = v.num("length");
@@ -485,7 +485,7 @@ export class CabinetTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "The back splash must be thinner than the counter is deep: change the Cabinet Preferences.";
+    return "The back splash must be thinner than the counter. Change the Cabinet Preferences.";
   }
 }
 
@@ -506,7 +506,7 @@ export class CustomCabinetTool extends WallFixtureTool {
         { kind: "length", key: "depth", label: "Depth", value: this.depth },
         { kind: "check", key: "diagonals", label: "Show Diagonals in Top/Plan view", value: this.diagonals },
       ],
-      "Drawn in plan as its outline, crossed with Show Diagonals. Its columns, boxes, doors, drawers, plinth and scribe show only in Vectorworks' front and 3D views, which Rodeo doesn't draw for it; the height is kept for the next one.",
+      "Drawn in plan only.",
     );
     if (!v) return;
     this.height = v.num("height");
@@ -568,7 +568,6 @@ export class CompartmentSinkTool extends WallFixtureTool {
         { kind: "length", key: "offWidth", label: "Bowl Offset Width", value: s.offsetWidth, signed: true },
         { kind: "length", key: "between", label: "Dim Between Bowls", value: s.between, zero: true },
       ],
-      "The counter's back stands on the wall, the backsplash along it; the rolled edge's inner line runs Ctr Edge Dia in from its front and ends. The bowls sit in a row centred in front of the splash, moved by the offsets (to the right, and toward the back), each with a drain at its middle. Heights, depths, legs and braces are 3D and aren't drawn.",
     );
     if (!v) return;
     this.showBowls = v.flag("show");
@@ -596,7 +595,7 @@ export class CompartmentSinkTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "The bowls don't fit on the counter inside its edge and in front of the splash, or the edge and splash leave no counter: change the Compartment Sink Preferences.";
+    return "The bowls don't fit on the counter. Change the Compartment Sink Preferences.";
   }
 }
 
@@ -645,7 +644,7 @@ export class ToiletStallTool extends WallFixtureTool {
         { kind: "check", key: "fixture", label: "Show fixture", value: s.fixture },
         { kind: "check", key: "turningCircle", label: "Show turning circle", value: s.turningCircle },
       ],
-      "The door is in the front partition, its offset measured from the stall's left partition; without the front partition there is no door. The turning circle is 60 in (1524 mm) across.",
+      "The door is in the front partition, offset from the left partition.",
     );
     if (!v) return;
     this.doorWidth = v.num("doorWidth");
@@ -682,7 +681,7 @@ export class ToiletStallTool extends WallFixtureTool {
   }
 
   protected refusal(): string {
-    return "The stalls don't fit their doors, toilets or turning circles: change the Toilet Stall Preferences.";
+    return "The stalls don't fit their doors or turning circles. Change the Toilet Stall Preferences.";
   }
 }
 
@@ -838,7 +837,7 @@ export class CeilingGridTool extends OutlineTool {
         { kind: "number", key: "angle", label: "Angle", value: this.angle, min: -180, max: 180, unit: "°" },
         { kind: "check", key: "centred", label: "Centre the tiles", value: this.centred },
       ],
-      "A tile's width runs along the angle. Centred, a tile sits in the middle of the ceiling; otherwise the grid is laid from the drawing's origin, so neighbouring ceilings line up.",
+      "Centred puts a tile in the middle. Otherwise the grid starts at the drawing's origin.",
     );
     if (!v) return;
     this.width = v.num("width");
@@ -882,7 +881,7 @@ export class SeatingSectionTool extends OutlineTool {
         { kind: "number", key: "facing", label: "Seats face", value: this.facing, min: -180, max: 180, unit: "°" },
         { kind: "choice", key: "alignment", label: "Alignment", value: this.alignment, options: ALIGNMENTS },
       ],
-      "Seat spacing is centre to centre along a row, row spacing front to front. The first row is at the section's front; seats are placed where they fit inside its outline. −90° faces the bottom of the drawing.",
+      "Seat spacing is centre to centre along a row.",
     );
     if (!v) return;
     this.seatSpacing = v.num("seatSpacing");
@@ -894,7 +893,7 @@ export class SeatingSectionTool extends OutlineTool {
   protected made(corners: Pt[]): void {
     const section = seatingSection(corners, degToRad(this.facing), this.seatSpacing, this.rowSpacing, this.alignment);
     if (!section) {
-      toast(`Draw a seating section with some area, with spacings no closer than a chair, for up to ${MAX_SEATS} seats.`, "info");
+      toast(`Draw an area with spacings of a chair or more, for up to ${MAX_SEATS} seats.`, "info");
       return;
     }
     const seats = section.chairs.flatMap((c): Part[] => [

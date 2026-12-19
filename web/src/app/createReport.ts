@@ -93,7 +93,7 @@ export async function createReportDialog(): Promise<void> {
   const fieldList = h("div", { cls: "cr-fields", attrs: { role: "group", "aria-label": "Record fields" } });
   let fieldChecks: { field: { format: string; field: string }; box: HTMLInputElement; row: HTMLLabelElement }[] = [];
   const sort = check("Sort by the columns in order", true);
-  const summarize = check("Summarize: one row per set of objects alike, with a count and their numbers added up", false);
+  const summarize = check("Summarize alike objects in one row", false);
   const from = h(
     "select",
     { cls: "menu-dialog-input menu-dialog-select cr-from", attrs: { "aria-label": "Format from" } },
@@ -135,7 +135,7 @@ export async function createReportDialog(): Promise<void> {
       ...(sheets.length > 1 ? [field("Format from", from)] : []),
       h("p", {
         cls: "muted",
-        text: "The report holds the values as they are now. For one that follows the drawing, use Create Schedule or a database row in the worksheet editor.",
+        text: "The report holds the values as they are now.",
       }),
     ],
     check: () => {
@@ -164,7 +164,7 @@ export async function createReportDialog(): Promise<void> {
       );
       if (columns.length === 0) return { error: "Choose a column to report.", focus: builtInChecks[0].box };
       const sheet = reportSheet(title, chosen, columns, { sort: sort.box.checked, summarize: summarize.box.checked });
-      if (!sheet) return { error: `A report holds at most ${MAX_REPORT_ROWS.toLocaleString()} rows: narrow the objects, or summarize them.`, focus: scope };
+      if (!sheet) return { error: `A report holds at most ${MAX_REPORT_ROWS.toLocaleString()} rows: narrow the objects or summarize.`, focus: scope };
       return { value: { sheet, from: sheets.length ? Number(from.value) : undefined, count: chosen.length } };
     },
   });

@@ -5,6 +5,7 @@
 // until then. A Recorder has the shape of listen.ts's Listener, so the controller drives either.
 
 import type { VoiceCharge, VoiceTranscribeRequest, VoiceTranscript } from "../../platform/protocol.ts";
+import { inMobileShell } from "../../platform/shell.ts";
 import type { Heard, ListenError, ListenHandlers } from "./listen.ts";
 import { base64Of, WAV_RATE, wavBytes } from "./wav.ts";
 
@@ -57,7 +58,7 @@ class RecordFailure extends Error {
 function micError(err: unknown): [RecordError, string] {
   const name = err instanceof DOMException ? err.name : "";
   if (name === "NotAllowedError" || name === "SecurityError") {
-    return ["denied", "Rodeo can't use the microphone. Allow it in the browser's site settings, then try again."];
+    return ["denied", inMobileShell() ? "Rodeo can't use the microphone. Allow it in Settings." : "Rodeo can't use the microphone. Allow it in the browser's site settings."];
   }
   if (name === "NotFoundError" || name === "OverconstrainedError") return ["no-mic", "No microphone was found."];
   if (name === "NotReadableError") return ["no-mic", "The microphone is in use by another app, or couldn't be opened."];
@@ -92,7 +93,7 @@ async function transcribe(req: VoiceTranscribeRequest, signal: AbortSignal): Pro
     });
   } catch (err) {
     if (signal.aborted) throw err;
-    throw new RecordFailure("network", "Rodeo's server couldn't be reached. Check the connection and try again.");
+    throw new RecordFailure("network", "Rodeo's server couldn't be reached. Check your connection.");
   }
   let body: { text?: unknown; charged?: unknown; balance?: unknown; error?: unknown; code?: unknown } = {};
   try {
@@ -235,7 +236,7 @@ export class Recorder implements Hearing {
         // audio, which can't be decoded. That isn't a broken recording: if the meter heard the
         // person, they began speaking before the recorder was going, so they're asked to hold longer
         if (took >= SHORT_MS) throw err;
-        if (heardSound && my === this.run) this.handlers.error("other", "Rodeo didn't catch that. Keep holding the key a moment longer as you speak.");
+        if (heardSound && my === this.run) this.handlers.error("other", "Rodeo didn't catch that. Try again.");
         return NOTHING;
       }
       if (my !== this.run) return NOTHING;

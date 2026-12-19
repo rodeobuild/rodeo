@@ -282,7 +282,7 @@ export class DrilledHoleTool extends PlaceTool {
         { kind: "number", key: "csink", label: "Countersink angle", value: h.countersinkAngle, min: 1, max: 179, unit: "°" },
         { kind: "check", key: "centre", label: "Show center line", value: this.centreLine },
       ],
-      "The style (Plain, Counterbored or Countersunk) is chosen in the mode bar. Blind holes end in the drill's point.",
+      "Blind holes end in the drill's point.",
     );
     if (!v) return;
     this.hole = {
@@ -324,7 +324,7 @@ export class DrilledHoleTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The hole's sizes in its Preferences don't make a hole: a counterbore or countersink must be wider than the hole and shallower than its depth.";
+    return "A counterbore or countersink must be wider than the hole and shallower than its depth.";
   }
 }
 
@@ -421,7 +421,7 @@ export class TappedHoleTool extends PlaceTool {
         { kind: "number", key: "point", label: "Drill point angle", value: this.pointAngle, min: 1, max: 179, unit: "°" },
         { kind: "check", key: "centre", label: "Show center line", value: this.centreLine },
       ],
-      "Drawn as ISO 6410 shows threads. A through hole's tap drill runs its whole depth.",
+      "A through hole's tap drill runs its whole depth.",
     );
     if (!v) return;
     this.thread = this.threads().find((t) => t.name === v.choice("thread")) ?? this.thread;
@@ -525,7 +525,7 @@ export class SlotTool extends BaseTool {
     this.reset();
     const parts = this.parts(a, b, 2 * offLine(p.pos, a, b));
     if (!parts) {
-      toast("A slot must be longer than it is wide, and have a width: click further from its line, or make it longer.", "info");
+      toast("A slot must be longer than it is wide. Click further from its line.", "info");
       return;
     }
     addPieces("Slot", [parts]);
@@ -647,7 +647,7 @@ export class HolePatternTool extends PlaceTool {
         { kind: "length", key: "mouth diameter", label: "Diameter", value: this.mouthDiameter },
         { kind: "check", key: "centre", label: "Show centerlines", value: this.centreLines },
       ],
-      `Rows and columns make a rectangular pattern; the number of holes and the circle a bolt circle. Round holes take the hole size, tapped ones the thread, slotted ones the slot's size. At most ${MAX_PATTERN_HOLES} holes.`,
+      `At most ${MAX_PATTERN_HOLES} holes.`,
     );
     if (!v) return;
     this.thread = METRIC.find((t) => t.name === v.choice("thread")) ?? this.thread;
@@ -684,7 +684,7 @@ export class HolePatternTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return `The pattern's Preferences don't make one: at most ${MAX_PATTERN_HOLES} holes, a counterbore wider than its holes, and a slot longer than it is wide.`;
+    return `At most ${MAX_PATTERN_HOLES} holes. Check the counterbore and slot sizes.`;
   }
 }
 
@@ -747,7 +747,7 @@ export class ScrewThreadTool extends PlaceTool {
         },
         { kind: "check", key: "centre", label: "Show center line", value: this.centreLine },
       ],
-      "ISO metric proportions. The thread runs from the end; past it the shank is the thread's diameter, or its pitch diameter for a rolled thread.",
+      "ISO metric proportions. The thread runs from the end.",
     );
     if (!v) return;
     this.diameter = v.num("diameter");
@@ -776,7 +776,7 @@ export class ScrewThreadTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The thread's Preferences don't make one: it must be no longer than the whole length, longer than its chamfer, and at most 2,000 pitches.";
+    return "The thread must be no longer than the whole length, and longer than its chamfer.";
   }
 }
 
@@ -900,7 +900,7 @@ export class KeywayTool extends PlaceTool {
         { kind: "length", key: "height", label: "Key height", value: this.keyHeight },
         { kind: "check", key: "centre", label: "Show center line", value: this.centreLine },
       ],
-      "A custom key is seated half its height in the shaft and half in the hub. Depths are measured from the circle on the keyway's middle.",
+      "A custom key sits half in the shaft and half in the hub.",
     );
     if (!v) return;
     this.diameter = v.num("diameter");
@@ -925,7 +925,7 @@ export class KeywayTool extends PlaceTool {
 
   protected refusal(): string {
     return this.recommended
-      ? `The ${this.standard === "metric" ? "DIN 6885" : "ASME B17.1"} keys don't cover a shaft that size: turn off Use recommended key size and set the key.`
+      ? `The ${this.standard === "metric" ? "DIN 6885" : "ASME B17.1"} keys don't cover that shaft. Turn off Use recommended key size and set the key.`
       : "The key must be narrower than the shaft and shallower than its middle.";
   }
 }
@@ -1135,7 +1135,7 @@ class WheelPrefs {
   }
 }
 
-const KEYWAY_NOTE = "Square and rectangular keyways take the ASME B17.1 size for the bore; a custom one's depth is into the hub. Hole Center Distance is the diameter of the circle the holes are on.";
+const KEYWAY_NOTE = "Square and rectangular keyways take the ASME B17.1 size.";
 
 export class SpurGearTool extends PlaceTool {
   readonly id = "spurgear";
@@ -1179,7 +1179,7 @@ export class SpurGearTool extends PlaceTool {
         { kind: "length", key: "face", label: "Face Width", value: this.faceWidth },
         ...this.parts.fields("Show Center Lines"),
       ],
-      `Now: module ${ref(sizes.module)} mm, diametral pitch ${ref(sizes.diametralPitch)}, outside diameter ${ref(sizes.outside)} mm, root diameter ${ref(sizes.root)} mm. ${KEYWAY_NOTE}`,
+      `Now: module ${ref(sizes.module)} mm, diametral pitch ${ref(sizes.diametralPitch)}, outside diameter ${ref(sizes.outside)} mm, root diameter ${ref(sizes.root)} mm`,
     );
     if (!v) return;
     this.pitchDiameter = v.num("pitch");
@@ -1265,7 +1265,7 @@ export class SprocketTool extends PlaceTool {
         { kind: "length", key: "spacing", label: "Spacing", value: this.spacing },
         ...this.parts.fields("Draw Center Lines"),
       ],
-      `Now: pitch diameter ${ref(sprocketPitchDiameter(this.chain, this.teeth))} mm. Teeth are drawn in the ISO 606 tooth form; the standard width is ANSI B29.1's for the chain's inner width and rows, the spacing its strands'. ${KEYWAY_NOTE}`,
+      `Now: pitch diameter ${ref(sprocketPitchDiameter(this.chain, this.teeth))} mm`,
     );
     if (!v) return;
     this.chain = chainOf(v.choice("chain"));
@@ -1317,7 +1317,7 @@ export class LinearChainTool extends PlaceTool {
   private startPin = true;
 
   hint(): string {
-    return `Click to place the chain running right, or press and drag along it · ${this.links} links, ${ref(this.links * this.chain.pitch)} mm`;
+    return `Click to place the chain, or press and drag along it · ${this.links} links, ${ref(this.links * this.chain.pitch)} mm`;
   }
 
   async preferences(): Promise<void> {
@@ -1328,7 +1328,7 @@ export class LinearChainTool extends PlaceTool {
         { kind: "number", key: "links", label: "No. of Links", value: this.links, min: 1, max: MAX_LINKS, integer: true },
         { kind: "check", key: "pin", label: "Start with Pin Link", value: this.startPin },
       ],
-      "The chain's length is its links times its pitch. Pin links' outer plates are drawn over roller links' inner plates.",
+      "Length is its links times its pitch.",
     );
     if (!v) return;
     this.chain = chainOf(v.choice("chain"));
@@ -1358,7 +1358,7 @@ export class CircularChainTool extends PlaceTool {
   private locus = false;
 
   hint(): string {
-    return "Click to place the chain round its sprocket's centre, or press and drag to turn it";
+    return "Click the sprocket's centre to place the chain, or drag to turn it";
   }
 
   async preferences(): Promise<void> {
@@ -1382,7 +1382,7 @@ export class CircularChainTool extends PlaceTool {
         { kind: "check", key: "pin", label: "Start with Pin Link", value: this.startPin },
         { kind: "check", key: "locus", label: "Place Locus at Center", value: this.locus },
       ],
-      `Now: pitch diameter ${ref(sprocketPitchDiameter(this.chain, this.teeth))} mm. A chain goes round its sprocket at most once: links past the teeth are left off. Placed on a sprocket's centre, its rollers sit in the seats when the Start Angle (plus any turn) is a whole number of teeth (360° over the teeth).`,
+      `Now: pitch diameter ${ref(sprocketPitchDiameter(this.chain, this.teeth))} mm. Links past the teeth are left off.`,
     );
     if (!v) return;
     this.chain = chainOf(v.choice("chain"));
@@ -1463,7 +1463,7 @@ export class GearRackTool extends PlaceTool {
         { kind: "check", key: "fillet", label: "Draw Fillet", value: this.fillet },
         { kind: "check", key: "pitchLine", label: "Show Pitch Line", value: this.pitchLine },
       ],
-      "Thickness is the body under the teeth' roots. A diametral pitch is teeth per inch of pitch diameter (module = 25.4 / pitch).",
+      "Thickness is the body under the teeth' roots.",
     );
     if (!v) return;
     this.method = v.choice("method") === "pitch" ? "pitch" : "module";
@@ -1513,7 +1513,7 @@ const BEARING_VIEWS: readonly { readonly id: BearingView; readonly label: string
   { id: "side", label: "Side View" },
 ];
 const BEARING_NOTE =
-  "The rings, rolling elements, grooves and ribs are proportioned from the three sizes. Show Detail off draws ISO 8826-1's simplified bearing: the section's outline with an upright cross.";
+  "Show Detail off draws a simplified bearing.";
 
 /** What every bearing tool shares: a front and a side view, centre lines, and a refusal giving the reason. */
 abstract class TwoViewBearingTool extends PlaceTool {
@@ -1613,7 +1613,7 @@ const BALL_TYPES: readonly { readonly value: BallType; readonly label: string }[
 export class BallBearingTool extends BearingTool {
   readonly id = "ballbearing";
   protected readonly label = "Ball Bearing";
-  protected readonly note = "A 6204 is 20 × 47 × 14 mm. Angular bearings show their contact lines, a double row's back to back.";
+  protected readonly note = "A 6204 is 20 × 47 × 14 mm.";
   private type: BallType = "single-radial";
 
   protected typeField(): PrefField {
@@ -1641,7 +1641,7 @@ export class RollerBearingTool extends BearingTool {
   readonly id = "rollerbearing";
   protected readonly label = "Roller Bearing";
   protected readonly note =
-    "An NU 204 is 20 × 47 × 14 mm. Separable: cylindrical rollers, the inner ring plain; Single Row: both rings ribbed; Double Row: the outer ring ribbed at its sides and between the rows; Self Aligning: barrel rollers in a spherical outer ring.";
+    "An NU 204 is 20 × 47 × 14 mm.";
   private type: RollerType = "single-separable";
 
   protected typeField(): PrefField {
@@ -1666,7 +1666,7 @@ export class NeedleBearingTool extends BearingTool {
   readonly id = "needlebearing";
   protected readonly label = "Needle Bearing";
   protected readonly note =
-    "An NA 4904 is 20 × 37 × 17 mm. Machined Ring: a ribbed outer ring; Drawn Cup: a thin shell with turned-in lips. Without the inner ring the needles run on the shaft, the inside diameter.";
+    "An NA 4904 is 20 × 37 × 17 mm.";
   private type: NeedleType = "machined";
   private rows = 1;
   private innerRing = true;
@@ -1733,7 +1733,7 @@ export class TaperedBearingTool extends TwoViewBearingTool {
         { kind: "check", key: "detail", label: "Show Detail", value: this.detail },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      "A 30204 is 20 × 47 mm, its inner ring 14 mm wide and its outer ring 12 mm, the inner ring standing 3.25 mm out past the outer at the rollers' large ends. Double Row is one outer ring over two inner rings back to back, the Space Between Rows apart; its Width of Outer Ring is the whole ring's, and the projection follows from the widths. The front view looks at the rollers' large ends. " +
+      "A 30204 is 20 × 47 mm. " +
         BEARING_NOTE,
     );
     if (!v) return;
@@ -1802,7 +1802,7 @@ export class ThrustBearingTool extends TwoViewBearingTool {
         { kind: "check", key: "detail", label: "Show Detail", value: this.detail },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      "A 51204 is 20 × 40 × 14 mm. The shaft washer is on the left (a double bearing's between its rows), the housing washer on the right; the front view looks at the housing washer. Grooved washers hold the balls in grooves, or a roller between lips. " +
+      "A 51204 is 20 × 40 × 14 mm. " +
         BEARING_NOTE,
     );
     if (!v) return;
@@ -1840,7 +1840,7 @@ export class LockNutTool extends TwoViewBearingTool {
         { kind: "check", key: "washer", label: "Show Washer", value: this.washer },
         { kind: "check", key: "centre", label: "Show Center Line", value: this.centreLines },
       ],
-      "KM nuts (DIN 981) from catalogue tables, the front view on their chamfered face with four slots, the thread drawn as ISO 6410 shows a tapped hole; Show Washer adds the MB tab washer's outer tabs round it. The side view, cut through the axis, shows no washer.",
+      "KM nuts (DIN 981). Show Washer adds the MB tab washer.",
     );
     if (!v) return;
     this.size = LOCK_NUTS.find((n) => n.id === v.choice("size")) ?? LOCK_NUTS[4];
@@ -2014,7 +2014,7 @@ export class KeyTool extends KeyViewTool {
         { kind: "length", key: "height", label: "Height", value: this.height },
         { kind: "length", key: "length", label: "Length", value: this.length },
       ],
-      "The size picks the standard: DIN 6885-1's keys (metric), their long edges chamfered by its smallest chamfer, or ASME B17.1's square and rectangular keys (imperial), square-edged. Width and Height follow the size; choose Custom to set them. The front view is the key's end.",
+      "Size picks the standard. Choose Custom to set Width and Height.",
     );
     if (!v) return;
     this.size = v.choice("size");
@@ -2050,7 +2050,7 @@ export class WoodruffKeyTool extends KeyViewTool {
     const v = await toolPrefs(
       "Woodruff Key Preferences",
       [{ kind: "choice", key: "size", label: "Nom. Size", value: k.id, options: WOODRUFF_KEYS.map((w) => ({ value: w.id, label: w.label })) }],
-      `Now: ${k.label}, ${ref(woodruffLength(k))} mm long, ${seat}. The size picks the standard: DIN 6888 (metric) or ASME B17.2 (imperial), full-radius keys; ASME's flat-bottom keys aren't here. The front view is the key's half-moon face, the top its flat, the side its end.`,
+      `Now: ${k.label}, ${ref(woodruffLength(k))} mm long, ${seat}.`,
     );
     if (!v) return;
     this.woodruff = WOODRUFF_KEYS.find((w) => w.id === v.choice("size")) ?? this.woodruff;
@@ -2085,7 +2085,7 @@ const SPIRALS = [
   { value: "left", label: "Left Hand" },
 ];
 const SPRING_NOTE =
-  "Each half coil is drawn as a straight band of wire. The display is on keys 1 to 5: Solid - Front Coils Only and Solid - Rear Coils Only are named in Vectorworks' help; Front and Rear Coils, Section (the wire cut on the axis's plane, over the coils behind) and Simplified (ISO 2162-1's zigzag along the wire) are Rodeo's.";
+  "Keys 1 to 5 pick the display.";
 /** colour indices of white, the paper solid coils are filled with so those in front hide those behind, and black */
 const WHITE = 256;
 const BLACK = 257;
@@ -2227,7 +2227,7 @@ export class CompressionSpring1Tool extends CoilSpringTool {
         { kind: "length", key: "solid", label: "Solid Height", value: this.solidHeight },
         ...this.commonFields(),
       ],
-      `Now: ${ref(active)} active coils of ${ref(compressionCoils(this.ends, active, this.wire).total)}. The solid height and the ends give the coils: ground ends lose a wire's width. ${SPRING_NOTE}`,
+      `Now: ${ref(active)} active coils of ${ref(compressionCoils(this.ends, active, this.wire).total)}`,
     );
     if (!v) return;
     this.ends = springEnds(v);
@@ -2334,7 +2334,7 @@ export class ConicalSpringTool extends CoilSpringTool {
         { kind: "number", key: "active", label: "No. of Active Coils", value: this.active, min: 0.5, max: MAX_COILS - 2 },
         ...this.commonFields(),
       ],
-      `The large end is on the click; the ends are squared and ground, as conical springs' usually are. ${SPRING_NOTE}`,
+      `The large end is on the click`,
     );
     if (!v) return;
     this.wire = v.num("wire");
@@ -2379,7 +2379,7 @@ export class DieSpringTool extends CoilSpringTool {
         { kind: "length", key: "solid", label: "Solid Height", value: this.solidHeight },
         ...this.commonFields(),
       ],
-      `Rectangular wire, Wire Width along the axis and Wire Height across it, coiled midway between the hole and the shaft; the ends are closed and ground, as die springs' are. ${SPRING_NOTE}`,
+      `Rectangular wire, coiled midway between the hole and shaft`,
     );
     if (!v) return;
     this.hole = v.num("hole");
@@ -2453,7 +2453,7 @@ export class ExtensionSpringFrontTool extends SpringTool {
         { kind: "check", key: "allCoils", label: "Show All Coils", value: this.allCoils },
         centre,
       ],
-      `Now: ${ref(extensionCoils(this.spring()))} coils, close wound at the free length and spread over the working length. Lengths run over the loops; Hook Length runs from the coils' end to a loop's outside. Show All Coils off draws three coils at each end with lines across the rest. End Style and View show Vectorworks' choices as pictures, so their names here are Rodeo's. ${SPRING_NOTE}`,
+      `Now: ${ref(extensionCoils(this.spring()))} coils`,
     );
     if (!v) return;
     this.outside = v.num("outside");
@@ -2512,7 +2512,7 @@ export class ExtensionSpringEndTool extends PlaceTool {
         { kind: "check", key: "rightAngles", label: "Ends at Right Angles", value: this.rightAngles },
         { kind: "check", key: "centre", label: "Draw Center Lines", value: this.centreLines },
       ],
-      "The spring seen down its axis, centred on the click: the coils' ring, the near loop across it and, at right angles, the far loop seen through the bore. A spiral doesn't show from the end, so it isn't asked.",
+      "The spring seen down its axis, centred on the click.",
     );
     if (!v) return;
     this.wire = v.num("wire");
@@ -2528,7 +2528,7 @@ export class ExtensionSpringEndTool extends PlaceTool {
   }
 
   protected refusal(): string {
-    return "The spring's Preferences don't make one: the wire is too thick for the spring's diameter.";
+    return "The wire is too thick for the spring's diameter.";
   }
 }
 
@@ -2583,7 +2583,7 @@ export class TorsionSpringFrontTool extends SpringTool {
         spiral,
         centre,
       ],
-      `The coils run right from the click along their axis, close wound: the active coils plus one wire's width long. Each end's leg runs across the axis at its end coil, up or down to its length from the axis: Normal leaves the coils' side, Facing Forward crosses in front of them from their far side and Facing Rearward behind them. ${SPRING_NOTE}`,
+      `The coils run right from the click along their axis`,
     );
     if (!v) return;
     this.outside = v.num("outside");
@@ -2676,7 +2676,7 @@ export class TorsionSpringEndTool extends PlaceTool {
         { kind: "choice", key: "spiral", label: "Spiral", value: this.leftHand ? "left" : "right", options: SPIRALS },
         { kind: "check", key: "centre", label: "Draw Center Lines", value: this.centreLines },
       ],
-      "The spring seen down its axis, centred on the click: the coils' ring, and each end a leg leaving it on a tangent, End #1's turned its deflection clockwise from straight up and End #2's anticlockwise, out to its length from the centre to the bend's outside. A bend turns a quarter, half or three-quarter turn, clockwise (CW) or anticlockwise (CCW), round its bend radius and runs on its bend length; a full loop curls right round. A left-hand spiral mirrors it. Number of Active Coils only shapes the 3D spring, which isn't drawn.",
+      "The spring seen down its axis, centred on the click.",
     );
     if (!v) return;
     this.wire = v.num("wire");
@@ -2781,7 +2781,7 @@ export class BellevilleSpringTool extends PlaceTool {
         { kind: "check", key: "firstUp", label: "Draw First Spring Up", value: this.firstUp },
         { kind: "check", key: "centre", label: "Draw Center Line", value: this.centreLine },
       ],
-      "Height is each spring's: Outside over the whole spring, Inside the cone's rise between its faces (the outside less the thickness). Number Down, Number Up and Draw First Spring Up are for Alternate Down and Up, which stacks groups of that many nested springs, each group facing the other way. A spring faces up with its inside edge toward the stack's far end. Configuration and View show Vectorworks' choices as pictures, so their names here, but Alternate Down and Up, are Rodeo's. The section is drawn outlined, not hatched.",
+      "Height is the whole spring (Outside) or its rise (Inside).",
     );
     if (!v) return;
     this.inside = v.num("inside");
@@ -2870,9 +2870,6 @@ const UNIT_VIEWS: readonly { readonly id: UnitView; readonly label: string }[] =
 ];
 const SCREW_CHOICES = SET_SCREWS.map((s) => ({ value: s.value, label: s.value }));
 const screwDiameter = (name: string): number => SET_SCREWS.find((s) => s.value === name)?.diameter ?? 6;
-const UNIT_NOTE =
-  "Sizes are FYH's mounted units with UC2 inserts (catalogue 3330), UC204 to UC215; with Use Custom Dimensions off they come from the size, on they're as typed. The views are on keys; Show Set Screws draws the screw facing you in the collar, Show Center Lines and Hidden Lines dashes the bore and the bolt holes.";
-
 /** a mounted unit's drawing with only its body */
 const BARE: UnitShow = { screws: false, fitting: false, beyond: null };
 
@@ -2995,7 +2992,7 @@ export class PillowBlockTool extends MountedBearingTool {
         { kind: "length", key: "collarDiameter", label: "Collar Diameter", value: b.collarDiameter },
         ...this.showFields(),
       ],
-      `${UNIT_NOTE} Center Distance runs from the bore's centre to the base's underside; Collar Width is the insert's inner ring, which starts at the housing's face and stands out on the set-screw side. Housing Width (six tenths of the base's width), Collar Diameter (three tenths of the way from the bore to the bearing's outside) and the housing's round top (as FYH's overall height has it, in proportion to the center distance) are Rodeo's estimates. Front, Side and Top on keys 1 to 3.`,
+      `Center Distance runs from the bore's centre to the underside.`,
     );
     if (!v) return;
     const size = v.choice("size");
@@ -3119,7 +3116,7 @@ abstract class FlangedBearingTool extends MountedBearingTool {
         { kind: "length", key: "overall", label: "Overall Thickness", value: f.overall },
         ...this.showFields(),
       ],
-      `${UNIT_NOTE} The thicknesses run from the mounting face: the base (the flange), the housing to its front, and Overall to the collar's end. Collar Diameter (three tenths of the way from the bore to the bearing's outside) and Housing Diameter (the round boss, 1.25 times the bearing's outside) are Rodeo's estimates. Front and Side on keys 1 and 2; the side view's mounting face is on the click.`,
+      `The thicknesses run from the mounting face.`,
     );
     if (!v) return;
     const size = v.choice("size");
@@ -3218,7 +3215,7 @@ export class OffsetLinkTool extends PlaceTool {
   }
 
   hint(): string {
-    return `${super.hint()} · the roller end on the click, the pin end a pitch right · 1–2 view`;
+    return `${super.hint()} · roller end on the click, pin end a pitch right · 1–2 view`;
   }
 
   async preferences(): Promise<void> {
@@ -3228,7 +3225,7 @@ export class OffsetLinkTool extends PlaceTool {
         { kind: "choice", key: "chain", label: "Standard Chain No. (Pitch)", value: this.chain.id, options: CHAIN_OPTIONS },
         { kind: "check", key: "centre", label: "Draw Center Lines", value: this.centreLines },
       ],
-      "One offset link, which joins a roller link to a pin link: from the side (key 1) its plate, the bushing's end and the pin with its cotter; from above (key 2) its plates cranked from inside to outside width, the roller and the pin. Show Pins is 3D only in Vectorworks; the views and Draw Center Lines are Rodeo's, and the plates' thickness is a quarter of the room between strands past the inner width.",
+      "One offset link, joining a roller link to a pin link.",
     );
     if (!v) return;
     this.chain = chainOf(v.choice("chain"));
@@ -3389,7 +3386,7 @@ export class BevelGearTool extends PlaceTool {
         { kind: "check", key: "left", label: "Show Pinion at Left", value: this.pinionLeft },
         { kind: "check", key: "centre", label: "Draw Center Lines", value: this.centreLines },
       ],
-      `${cones ? `Now: Pitch Dia. (Ref.) ${ref(cones.gear.d)} mm for the gear and ${ref(cones.pinion.d)} mm for the pinion, cone distance ${ref(cones.R)} mm. ` : ""}Straight teeth of full depth (addendum a module, dedendum 1.25), tapering to the pitch apex; the side view cuts both through their axes, the front view shows the gear (the pinion when it's alone) from the apex. Mounting Distance runs from the back of the hub to the pitch apex; a diametral pitch is teeth per inch of pitch diameter. Square and rectangular keyways take the ASME B17.1 size for the bore; a custom one's Kwy Height is its depth into the hub. Configuration's names are Rodeo's; Miter Gears gives the pinion the gear's values. Show Teeth and Spiral Angle are 3D only in Vectorworks.`,
+      `${cones ? `Now: Pitch Dia. (Ref.) ${ref(cones.gear.d)} mm for the gear and ${ref(cones.pinion.d)} mm for the pinion, cone distance ${ref(cones.R)} mm. ` : ""}`,
     );
     if (!v) return;
     this.method = v.choice("method") === "pitch" ? "pitch" : "module";
@@ -3457,7 +3454,6 @@ const WORM_PROFILES: readonly { readonly id: WormProfile; readonly label: string
 ];
 const WORM_PRESSURE_ANGLES = [...PRESSURE_ANGLES, { value: "30", label: "30°" }];
 const WORM_STARTS = ["Single", "Double", "Triple", "Quad"].slice(0, MAX_STARTS).map((label, i) => ({ value: String(i + 1), label }));
-const WORM_NOTE = "Worm and Worm Gear mesh when the gear's Circular Pitch is the worm's Axial Pitch and their Number of Starts, Pressure Angle and the worm's Pitch Diameter agree.";
 
 /** The views and tooth profiles a worm or worm gear is drawn in, on keys 1 to 5 and 6 to 7. */
 abstract class WormToolBase<View extends string> extends PlaceTool {
@@ -3528,7 +3524,7 @@ export class WormTool extends WormToolBase<WormView> {
         { kind: "length", key: "keyHeight", label: "Keyway Height", value: this.keyHeight },
         { kind: "check", key: "centre", label: "Show Center Lines", value: this.centreLines },
       ],
-      `Now: module ${ref(sizes.module)} mm, lead ${ref(sizes.lead)} mm, outside diameter ${ref(sizes.outside)} mm, root diameter ${ref(sizes.root)} mm, lead angle ${ref((sizes.leadAngle * 180) / Math.PI)}°. The threads are right hand, a trapezoid in the axial section (addendum a module, dedendum 1.25); Side - Section cuts across the threads, showing the outside and root circles. A negative Hub Projection sets the hub into the face. Square and rectangular keyways take the ASME B17.1 size for the bore; Keyway Height is a custom keyway's depth. ${WORM_NOTE}`,
+      `Now: module ${ref(sizes.module)} mm, lead ${ref(sizes.lead)} mm, outside diameter ${ref(sizes.outside)} mm, root diameter ${ref(sizes.root)} mm, lead angle ${ref((sizes.leadAngle * 180) / Math.PI)}°`,
     );
     if (!v) return;
     this.pitchDiameter = v.num("pitch");
@@ -3619,7 +3615,7 @@ export class WormGearTool extends WormToolBase<WormGearView> {
         { kind: "length", key: "face", label: "Face Width", value: this.faceWidth },
         ...this.parts.fields("Show Center Lines"),
       ],
-      `${sizes ? `Now: Pitch Diameter (Ref.) ${ref(sizes.pitchDiameter)} mm, module ${ref(sizes.module)} mm, throat diameter ${ref(sizes.throat)} mm, outside diameter ${ref(sizes.outside)} mm, ${ref(sizes.centreDistance)} mm from the worm's axis. ` : ""}Involute teeth (addendum a module, dedendum 1.25); the front and back show them at the throat, the side views hollow the rim to an arc about the worm's axis. A negative Hub Projection sets the hub into the face. ${KEYWAY_NOTE} ${WORM_NOTE}`,
+      `${sizes ? `Now: Pitch Diameter (Ref.) ${ref(sizes.pitchDiameter)} mm, module ${ref(sizes.module)} mm, throat diameter ${ref(sizes.throat)} mm, outside diameter ${ref(sizes.outside)} mm, ${ref(sizes.centreDistance)} mm from the worm's axis. ` : ""}`,
     );
     if (!v) return;
     this.circularPitch = v.num("circular");

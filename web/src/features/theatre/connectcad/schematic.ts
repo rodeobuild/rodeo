@@ -667,7 +667,7 @@ export function placeDAs(layerId: string, a: Pt, b: Pt | null): void {
       const split = daSplitAt(s, layerId, a);
       if (!split) return [addDA(s, layerId, a, name, daSignal(type))];
       const signal = [PASSIVE, UNKNOWN].includes(split.signal) ? daSignal(type) : split.signal;
-      if (!daCarries(type, signal)) throw new Error(`That circuit carries ${signal}, and a ${type.toLowerCase()} DA carries ${type.toLowerCase()} signals: choose the other DA type, or click clear of the circuit.`);
+      if (!daCarries(type, signal)) throw new Error(`That circuit carries ${signal}. Choose the other DA type, or click clear of it.`);
       const id = addDA(s, layerId, split.corner, name, signal);
       splitCircuit(s, split.id, id, split.type);
       return [id];
@@ -807,7 +807,7 @@ export function placePanels(kind: PanelKind, layerId: string, a: Pt, b: Pt | nul
       let ids: string[];
       if (split) {
         const signal = [PASSIVE, UNKNOWN].includes(split.signal) ? t.signal : split.signal;
-        if (!panelCarries(t, signal)) throw new Error(`That circuit carries ${signal}, and a ${t.device} carries ${t.category} signals: choose another type, or click clear of the circuit.`);
+        if (!panelCarries(t, signal)) throw new Error(`That circuit carries ${signal}. Choose another type, or click clear of it.`);
         const id = addPanel(s, layerId, split.corner, t, places[0], signal, code);
         splitCircuit(s, split.id, id, split.type);
         ids = [id];
@@ -882,7 +882,7 @@ export function combinePanels(s: EditSession, ids: readonly string[]): string[] 
     repoint(s, moved);
     made.push(keeper.rec.id);
   }
-  if (!made.length) throw new Error("Select two or more panel devices of one name and type, on one layer, to combine them.");
+  if (!made.length) throw new Error("Select two or more panel devices of one name and type, on one layer.");
   return made;
 }
 
@@ -969,7 +969,7 @@ export function setDeviceArray(s: EditSession, ids: readonly string[], v: Device
   const joined = new Set(circuitsIn(s).flatMap((c) => [`${str(c.value(CIR.sourceId))}/${num(c.value(CIR.sourceSocket))}`, `${str(c.value(CIR.destinationId))}/${num(c.value(CIR.destinationSocket))}`]));
   for (const d of devices) {
     const lost = rowsLost(d.sockets, v.circuits, new Set(d.sockets.filter((k) => joined.has(`${d.rec.id}/${k.id}`)).map((k) => k.id)));
-    if (lost.length) throw new Error(`${d.name} ${lost.join(", ")} ${lost.length > 1 ? "hold circuits" : "holds a circuit"}: disconnect ${lost.length > 1 ? "them" : "it"} before giving it fewer circuits.`);
+    if (lost.length) throw new Error(`${d.name} ${lost.join(", ")} ${lost.length > 1 ? "hold circuits" : "holds a circuit"}. Disconnect ${lost.length > 1 ? "them" : "it"} first.`);
   }
   const place = panelPlaceOf(v.panel);
   devices.forEach((d, i) => {
@@ -1745,7 +1745,7 @@ export function reroutes(s: EditSession, ids: readonly string[], referenceId: st
   const ref = circuitOf(s, referenceId);
   if (!ref) throw new Error("That isn't a ConnectCAD circuit.");
   const bus = planOf(s, ref, devices);
-  if (bus.type === "Arrow" || !bus.source || !bus.destination) throw new Error("Circuits follow a polyline circuit joined at both ends: an arrow circuit has no run to follow.");
+  if (bus.type === "Arrow" || !bus.source || !bus.destination) throw new Error("An arrow circuit has no run. Pick a polyline circuit joined at both ends.");
   const plans = ids
     .filter((id) => id !== referenceId)
     .map((id) => circuitOf(s, id))
@@ -1768,7 +1768,7 @@ export function reroutes(s: EditSession, ids: readonly string[], referenceId: st
 /** Re-routes circuits as reroutes says, as part of a batch, each a polyline circuit after; the ids re-routed. */
 export function rerouteCircuits(s: EditSession, ids: readonly string[], referenceId: string, gap: number, nodes: boolean): string[] {
   const runs = reroutes(s, ids, referenceId, gap, nodes);
-  if (!runs.length) throw new Error("Select the circuits to re-route (on the reference circuit's layer, joined at both ends), then click the circuit they follow.");
+  if (!runs.length) throw new Error("Select circuits on the reference circuit's layer, then click the one to follow.");
   for (const r of runs) {
     const c = circuitOf(s, r.id)!;
     const local = (q: Pt): Pt => turn({ x: q.x - c.at.x, y: q.y - c.at.y }, -c.angle);
@@ -1816,7 +1816,7 @@ function hopCircuit(id: string, at: Pt, radius: number, down: boolean): PluginHo
   const s = store.session;
   const c = s ? circuitOf(s, id) : null;
   if (!s || !c) return nothing("That circuit has gone.");
-  if (settingsNow().autoHop) return nothing("Automatic hopover is on in ConnectCAD Settings: circuits hop the ones drawn before them as they're drawn.");
+  if (settingsNow().autoHop) return nothing("Automatic hopover is on in ConnectCAD Settings.");
   const p = planOf(s, c, new Map());
   if (p.type === "Arrow") return nothing("An arrow circuit has no run to hop: make it a polyline circuit first.");
   let best: { other: string; piece: number; at: Pt; d: number } | null = null;
@@ -1827,7 +1827,7 @@ function hopCircuit(id: string, at: Pt, radius: number, down: boolean): PluginHo
       if (!best || d < best.d) best = { other: o.id, ...x, d };
     }
   }
-  if (!best) return nothing("No circuit crosses this one: click a circuit where another crosses it.");
+  if (!best) return nothing("No circuit crosses this one: click where another crosses it.");
   const { other, piece: i } = best;
   const piece = { i, a: p.points[i], b: p.points[i + 1] };
   const had = p.hops.some((h) => h.id === other);

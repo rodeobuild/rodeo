@@ -11,14 +11,11 @@ import {
   elevator,
   elevatorProblem,
   escalator,
-  HEADROOM,
-  LANDING_PLATE,
   MAX_RISERS,
   ramp,
   rampProblem,
   simpleStair,
   simpleStairProblem,
-  STEP_DEPTH,
   type Balustrade,
   type Elevator,
   type ElevatorDoors,
@@ -117,7 +114,7 @@ export class ElevatorTool extends PlaceTool {
         { kind: "length", key: "cabOffset", label: "Cab Offset X", value: e.cabOffset, signed: true },
         { kind: "length", key: "clearance", label: "Front Cab Clearance", value: e.clearance, zero: true },
       ],
-      "The hoistway's front middle goes on the click, the hoistway behind it to the drag's right. The doors stand open beside their openings, each leaf 25 mm thick: the cab's in front of the cab, the wall's just outside the hoistway. Door Offset moves the opening from the cab's middle, Cab Offset X the cab from the hoistway's. The door and cab heights and the 3D aren't drawn.",
+      "The hoistway's front middle goes on the click.",
     );
     if (!v) return;
     this.e = {
@@ -185,7 +182,7 @@ export class EscalatorTool extends PlaceTool {
         { kind: "check", key: "pit", label: "Show pit", value: e.pit },
         { kind: "check", key: "headroom", label: "Show headroom", value: e.headroom },
       ],
-      `The bottom end's middle goes on the click, the escalator rising toward the drag. Rodeo draws ${STEP_DEPTH} mm steps between ${LANDING_PLATE} mm landing plates, glass balustrades 300 mm and solid ones 350 mm beside the steps. Up shows what's below a cut ${CUT_HEIGHT} mm above the lower floor, Down what's above it. The pit is the bottom landing and the truss that dips below the floor; the headroom outline is the opening the upper floor needs where the steps come within ${HEADROOM} mm of its underside.`,
+      `The bottom end goes on the click, rising toward the drag.`,
     );
     if (!v) return;
     this.e = {
@@ -282,11 +279,11 @@ export class RampTool extends PlaceTool {
         { kind: "length", key: "rail", label: "Rail W", value: r.railWidth },
         { kind: "choice", key: "arrow", label: "Arrows (2D view)", value: r.arrow, options: ARROWS },
       ],
-      `The bottom's middle goes on the click, the ramp rising toward the drag; each flight's run is the height it climbs over the rise over run (1/12, or a number). The landing is the width long plus Offset 1; a turning landing reaches Offset 2 further toward the turn. A curved landing rounds its outer side. The stair break crosses where the ramp rises past ${CUT_HEIGHT} mm, ending it there. Rails run along the flights, 50 mm in from their sides. The type, thickness, rail height and 3D aren't drawn.`,
+      `The bottom's middle goes on the click, the ramp rises toward the drag.`,
     );
     if (!v) return;
     const slope = ratio(v.choice("slope"));
-    if (slope === null || slope > 1) toast("Rise over Run must be a fraction like 1/12 or a number more than 0 and at most 1: it stays as it was.", "info");
+    if (slope === null || slope > 1) toast("Rise over Run must be like 1/12 or a number up to 1. It stays as it was.", "info");
     this.r = {
       width: v.num("width"),
       height: v.num("height"),

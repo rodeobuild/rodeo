@@ -21,7 +21,7 @@ import { MOUNTINGS, type Mounting } from "./rackShapes.ts";
 
 /** what the tool places slots with: its mode, side and size, and the name the next slot takes when the item has no device */
 /** What the Socket field is, said on hover: it names the slot to be placed next, so it moves on after each one. */
-const NEXT_SOCKET = "The socket the next slot takes. It moves on to the following one after each slot you place.";
+const NEXT_SOCKET = "The socket the next slot takes, then the one after.";
 export const adapterSlotSettings = { mode: "single" as SlotMode, side: "Front" as Mounting, width: 80, height: 30, socket: "SLOT1" };
 
 const SVG = "http://www.w3.org/2000/svg";
@@ -159,7 +159,7 @@ export async function editAdapterSlots(id: string): Promise<void> {
     plan.setAttribute("viewBox", `${x0 - margin} ${-z1 - margin} ${vw} ${vh}`);
     const tall = Math.min(PREVIEW_HIGH, Math.max(PREVIEW_LOW, (PREVIEW_WIDTH * vh) / vw));
     plan.setAttribute("height", String(Math.round(tall)));
-    plan.setAttribute("aria-label", `${f.name || "The equipment"} from the ${side.value === "Rear" ? "rear" : "front"}: click to place adapter slots, or click a slot to change it`);
+    plan.setAttribute("aria-label", `${f.name || "The equipment"} from the ${side.value === "Rear" ? "rear" : "front"}: click to place or change a slot`);
     const px = Math.max(vw / PREVIEW_WIDTH, vh / tall);
     const rect = (r: { x0: number; x1: number; z0: number; z1: number }, cls: string): SVGRectElement => svgEl("rect", { x: r.x0, y: -r.z1, width: r.x1 - r.x0, height: r.z1 - r.z0, class: cls, "stroke-width": px });
     plan.replaceChildren(...f.pieces.map((p) => rect(p, p.kind === "ear" ? "ccad-slot-ear" : "ccad-slot-body")));

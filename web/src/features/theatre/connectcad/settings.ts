@@ -141,9 +141,6 @@ export async function connectcadSettings(): Promise<void> {
         box.addEventListener("change", () => (draft.autoHop = box.checked));
         return h("label", { cls: "menu-dialog-check" }, box, "Enable automatic hopover");
       })(),
-      note(
-        "Number Format is the least number of digits in the numbers a Linear Array gives sockets, socket loops, externals and distribution amplifiers (01, 02…). With automatic hopover, each polyline circuit hops the circuits drawn before it wherever it crosses them, and the HopOver tool stands aside; turned on, it hops the circuits already drawn. Rodeo's schematics keep their own grid, units, circuit label places and circuit graphics, and there's no Device Builder or half rack unit mounting, so those settings aren't here.",
-      ),
     );
 
   const panels = (): HTMLElement => {
@@ -159,7 +156,7 @@ export async function connectcadSettings(): Promise<void> {
       field("DIN Rail Panel Size", count(draft.sizes.din, "DIN Rail Panel Size", (v) => (draft.sizes.din = v))),
       field("Custom Panel Size", count(draft.sizes.custom, "Custom Panel Size", (v) => (draft.sizes.custom = v))),
       note(
-        "A panel size is the most ports a panel takes before the Term Panel, Jackfield, Linked Jackfield and Connector Panel tools start the next one; linked jackfields go by the jack panel sizes. The prefixes become the tools' own, for panels placed from now on. Ports are numbered 01, 02…: group and panel series, alphabetical labels and delimiters aren't offered.",
+        "A panel takes this many ports, then the next panel starts.",
       ),
     );
   };
@@ -176,7 +173,7 @@ export async function connectcadSettings(): Promise<void> {
           return row(radio, n);
         }),
       ),
-      note("The system Number Cables starts on in this drawing. New numbering systems and rules can't be made."),
+      note("New numbering systems can't be made here."),
     );
 
   const signals = (): HTMLElement => {
@@ -232,7 +229,7 @@ export async function connectcadSettings(): Promise<void> {
         }),
       ),
       note(
-        "Edit makes a built-in signal the drawing's own, shown in bold, and Reset takes it back. A signal's letter stands for it in cable numbers (Signal and Sequence), its category gives its circuits their colour, and its connectors are offered first for its sockets. Line types and class attributes aren't offered: a circuit takes its colour from its signal's category.",
+        "Edit makes a built-in signal the drawing's own. Reset undoes it.",
       ),
     );
   };
@@ -294,7 +291,7 @@ export async function connectcadSettings(): Promise<void> {
           refresh();
         }),
       ),
-      note("A circuit's Cable Length in the Object Info palette is chosen from these; with none listed, it's typed in."),
+      note("Object Info offers these lengths. With none, type one in."),
     );
 
   const builtInConnectors = [...new Set(SIGNALS.flatMap((x) => x.connectors))].sort((a, b) => a.localeCompare(b));
@@ -306,9 +303,9 @@ export async function connectcadSettings(): Promise<void> {
     {
       id: "connectors",
       label: "Connectors",
-      build: () => named(draft.connectors, "Connector", `The drawing's own connectors are offered for any socket, panel or adapter, with the built-in ones: ${builtInConnectors.join(", ")}. Panel connector symbols aren't offered.`),
+      build: () => named(draft.connectors, "Connector", `The drawing's own connectors are offered, with the built-in ones: ${builtInConnectors.join(", ")}.`),
     },
-    { id: "cables", label: "Cables", build: () => named(draft.cables, "Cable", "With cables listed, a circuit's Cable in the Object Info palette is chosen from them; with none, it's typed in. Cable types and their diameters aren't offered.") },
+    { id: "cables", label: "Cables", build: () => named(draft.cables, "Cable", "Object Info offers these cables. With none listed, type one in.") },
     { id: "lengths", label: "Cable Lengths", build: lengths },
   ]);
   shown.refresh = view.refresh;
@@ -347,6 +344,6 @@ export async function connectcadSettings(): Promise<void> {
   applyToTools(chosen);
   if (hopNow) {
     const n = circuitsIn(store.session!).length;
-    toast(`ConnectCAD Settings: automatic hopover is on; ${n} circuit${n === 1 ? "" : "s"} checked for crossings.`, "info");
+    toast(`Automatic hopover is on. ${n} circuit${n === 1 ? "" : "s"} checked for crossings.`, "info");
   }
 }

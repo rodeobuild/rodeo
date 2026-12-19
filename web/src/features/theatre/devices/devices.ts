@@ -36,7 +36,7 @@ export function convertToLightingDevice(): void {
   if (!s) return;
   const symbols = selectedSymbols();
   if (!symbols.length) {
-    toast("Convert To Lighting Device: select symbols to convert. To convert other objects, make a symbol of them first with Modify > Create Symbol.", "info");
+    toast("Convert To Lighting Device: select symbols. Others need Modify > Create Symbol.", "info");
     return;
   }
   const r = attempt("Convert To Lighting Device", (session) =>
@@ -55,7 +55,7 @@ export function convertToLightingDevice(): void {
   );
   if (!r) return;
   setSelection(r.value);
-  toast(`Converted ${plural(r.value.length, "symbol", "symbols")} to lighting devices. Their type, focus and data are set in Object Info.`, "info");
+  toast(`Converted ${plural(r.value.length, "symbol", "symbols")} to lighting devices. Set type and data in Object Info.`, "info");
 }
 
 /** Rodeo's lighting devices on the visible design layers. */
@@ -84,7 +84,7 @@ export async function replaceLightingDevices(only?: readonly string[]): Promise<
   const all = visibleDevices();
   const foreign = fixtures().filter((f) => !f.native && (only ?? [...store.selection]).includes(f.id)).length;
   if (!chosen.length && !all.length) {
-    toast(foreign ? "Replace Lighting Devices: Vectorworks' own lighting devices keep their drawing in Rodeo, so they can't be replaced here." : "Replace Lighting Devices: the drawing has no lighting devices.", "info");
+    toast(foreign ? "Replace Lighting Devices: Vectorworks' own lighting devices can't be replaced." : "Replace Lighting Devices: the drawing has no lighting devices.", "info");
     return;
   }
   const scopeSelected = h("input", { checked: chosen.length > 0, disabled: !chosen.length, attrs: { type: "radio", name: "replace-scope", "aria-label": "Replace selected lighting devices" } });
@@ -105,7 +105,7 @@ export async function replaceLightingDevices(only?: readonly string[]): Promise<
       h("label", { cls: "menu-dialog-check" }, scopeSelected, `Replace selected lighting devices (${chosen.length})`),
       h("label", { cls: "menu-dialog-check" }, scopeAll, `Replace All: every lighting device on the visible design layers (${all.length})`),
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Replace with" }), pick),
-      h("p", { cls: "muted", text: `A generic type brings its typical wattage, weight, beam and lumens; a symbol is drawn in place of the outline, its front toward the bottom of the symbol, and keeps the device's type.${foreign ? ` ${plural(foreign, "Vectorworks lighting device", "Vectorworks lighting devices")} selected keep their drawing and aren't replaced.` : ""}` }),
+      h("p", { cls: "muted", text: `A generic type brings typical values.${foreign ? ` ${plural(foreign, "Vectorworks lighting device", "Vectorworks lighting devices")} selected aren't replaced.` : ""}` }),
     ],
     check: () => {
       const ids = scopeAll.checked ? all : chosen;

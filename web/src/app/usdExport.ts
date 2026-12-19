@@ -72,7 +72,7 @@ export async function exportUsdDialog(layers3d: ReadonlySet<string>, out: FileOu
       recordsRow,
       h("p", {
         cls: "muted",
-        text: "The design layers the 3D view shows, in metres, y up. Each object keeps its name, type, id, class and layer (not when combined); record data adds its records' values. Curved surfaces go as finely as the 3D view draws them.",
+        text: "Exports the design layers the 3D view shows, in metres, y up.",
       }),
     ],
     check: () => {
@@ -95,7 +95,7 @@ export async function exportUsdDialog(layers3d: ReadonlySet<string>, out: FileOu
     else if (scene.files.length === 0) await out(`${name}.${v.format}`, new Blob([text as BlobPart], { type: "text/plain" }));
     // the scene and its images, in a folder, zipped to download as one file
     else await out(`${name}.zip`, new Blob([zipFiles([[`${name}/${name}.${v.format}`, text], ...scene.files.map(([p, d]) => [`${name}/${p}`, d] as const)]) as BlobPart], { type: "application/zip" }));
-    if (scene.texturesLeftOut > 0) toast(`${scene.texturesLeftOut} ${scene.texturesLeftOut === 1 ? "texture's image isn't" : "textures' images aren't"} PNG or JPEG, so ${scene.texturesLeftOut === 1 ? "its" : "their"} faces took their objects' colours.`, "info");
+    if (scene.texturesLeftOut > 0) toast(`${scene.texturesLeftOut} ${scene.texturesLeftOut === 1 ? "texture's image isn't" : "textures' images aren't"} PNG or JPEG: ${scene.texturesLeftOut === 1 ? "its" : "their"} faces use their objects' colours.`, "info");
     return true;
   } catch (err) {
     toast(`USD export failed: ${errorMessage(err)}`);

@@ -124,7 +124,7 @@ const choice = (key: string, label: string, value: string, options: readonly str
 export async function roofFaceDialog(): Promise<boolean> {
   const shapes = selectedShapes();
   if (shapes.length !== 1) {
-    toast(shapes.length ? "Select one closed shape to make a roof face from." : "Select a closed 2D shape (a polygon, rectangle, circle or closed polyline) to make a roof face from.", "info");
+    toast(shapes.length ? "Select one closed shape to make a roof face from." : "Select a closed 2D shape to make a roof face from.", "info");
     return false;
   }
   const [{ obj, ring }] = shapes;
@@ -150,7 +150,7 @@ export async function roofFaceDialog(): Promise<boolean> {
       { kind: "length", key: "axisZ", label: "Axis Z", value: last.axisZ, signed: true },
       { kind: "length", key: "thickness", label: "Thickness", value: last.thickness },
     ],
-    "Then click across the shape for the roof's axis, and click the side it rises to. Axis Z is the underside's height at the axis.",
+    "Click across the shape for the axis, then the side it rises to.",
   );
   if (!v || !store.session) return false;
   const settings: Settings = {

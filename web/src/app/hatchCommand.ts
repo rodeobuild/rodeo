@@ -158,7 +158,7 @@ export async function chooseHatch(): Promise<boolean> {
   const doc = store.session?.doc;
   const t = target();
   if (!doc || !t) {
-    toast("Hatch fills one closed object: select a rectangle, polygon, closed polyline, circle or oval.", "info");
+    toast("Select one closed object to hatch.", "info");
     return false;
   }
   const hatches = doc.resources().filter((r) => r.kind === "hatch" && r.hatch);
@@ -190,7 +190,7 @@ export async function chooseHatch(): Promise<boolean> {
     title: "Hatches",
     okLabel: "OK",
     body: [
-      h("p", { cls: "muted", text: "Choose the hatch, then click in the drawing where it starts and click again to turn it." }),
+      h("p", { cls: "muted", text: "Choose a hatch, then click in the drawing. Click again to turn it." }),
       h("div", { cls: "hatch-top" }, list, preview),
     ],
     check: () => {
@@ -213,7 +213,7 @@ export function placeHatch(origin: Pt, angle: number): boolean {
   if (!j) return false;
   const segments = hatchSegments(j.outline, j.hatch, origin, angle, j.scale, MAX_HATCH_LINES);
   if (segments === null) {
-    toast(`That hatch would draw more than ${MAX_HATCH_LINES} lines in this object: choose a coarser one.`, "error");
+    toast(`That hatch draws more than ${MAX_HATCH_LINES} lines here. Choose a coarser one.`, "error");
     return false;
   }
   if (segments.length === 0) {

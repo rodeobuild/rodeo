@@ -29,6 +29,11 @@ const COMMANDS: &[&str] = &[
     "open_external",
     "update_fetch",
     "update_install",
+    "auth_state",
+    "auth_sign_in",
+    "auth_cancel",
+    "auth_token",
+    "auth_sign_out",
 ];
 
 /// Commands only a testhook build has.

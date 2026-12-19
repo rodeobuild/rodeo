@@ -90,7 +90,7 @@ export class CountTool extends BaseTool {
   }
 
   hint(): string {
-    return "Count Tool · Click to add a count · Drag a mark to move it · Option-click to delete it";
+    return "Count Tool · Click to add a count · Drag to move · Option-click to delete";
   }
 
   toolOptions(): readonly ToolSetting[] {

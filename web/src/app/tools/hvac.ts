@@ -186,7 +186,7 @@ export class HvacStraightDuctTool extends TwoPointTool {
   private duct = firstDuct();
 
   async preferences(): Promise<void> {
-    const v = await toolPrefs("HVAC Straight Duct Preferences", [...sectionFields(this.duct.section), elevationField(this.duct), ...noteFields(this.duct)], "Drag the duct, or click each end. Center Elevation is its middle above the layer; the marker gives its top and bottom.");
+    const v = await toolPrefs("HVAC Straight Duct Preferences", [...sectionFields(this.duct.section), elevationField(this.duct), ...noteFields(this.duct)], "Drag the duct, or click each end.");
     if (v) this.duct = readDuct(v);
   }
 
@@ -227,7 +227,7 @@ export class HvacElbowTool extends FittingTool {
         elevationField(this.duct),
         ...noteFields(this.duct),
       ],
-      "It starts at the click, heading along the way it's turned, and bends to the side Turn says.",
+      "It starts at the click and bends to the side Turn says.",
     );
     if (!v) return;
     this.duct = readDuct(v);
@@ -304,7 +304,7 @@ export class HvacFlexDuctTool extends PathTool {
     const v = await toolPrefs(
       "HVAC Flex Duct Preferences",
       [{ kind: "length", key: "diameter", label: "Diameter", value: this.diameter }, { kind: "length", key: "elevation", label: "Center Elevation", value: this.elevation, zero: true }],
-      "Click the points it curves through; a double-click or Enter ends it. It stays level, at Center Elevation, in plan and in 3D.",
+      "Click the points it curves through. Double-click ends it.",
     );
     if (!v) return;
     this.diameter = v.num("diameter");
@@ -348,7 +348,7 @@ export class HvacTransitionTool extends FittingTool {
         elevationField(this.duct),
         ...noteFields(this.duct),
       ],
-      "It starts at the click, heading along the way it's turned. The label gives its start's size.",
+      "It starts at the click. The label gives its start's size.",
     );
     if (!v) return;
     this.duct = readDuct(v);
@@ -400,7 +400,7 @@ export class HvacSplitterTool extends FittingTool {
         elevationField(this.duct),
         ...noteFields(this.duct),
       ],
-      "It starts at the click, heading along the way it's turned, and forks to either side. Rectangular only.",
+      "It starts at the click and forks to either side. Rectangular only.",
     );
     if (!v) return;
     this.duct = { ...readNotes(v), section: { shape: "rect", width: v.num("width"), height: v.num("height") }, elevation: v.num("elevation") };
@@ -440,7 +440,7 @@ export class HvacDamperTool extends FittingTool {
     const v = await toolPrefs(
       "HVAC Damper Preferences",
       [...sectionFields(this.duct.section), { kind: "length", key: "length", label: "Length", value: this.length }, elevationField(this.duct), ...noteFields(this.duct)],
-      "It starts at the click, heading along the way it's turned: the duct's section with a blade and handle.",
+      "It starts at the click.",
     );
     if (!v) return;
     this.duct = readDuct(v);
@@ -478,7 +478,7 @@ export class HvacDiffuserTool extends FittingTool {
         { kind: "length", key: "height", label: "Height", value: u.height },
         { kind: "length", key: "elevation", label: "Face Elevation", value: this.elevation, zero: true },
       ],
-      "A click places its centre, seen from below. Its face sits at Face Elevation, usually the ceiling, and its neck rises from there.",
+      "A click places its centre.",
     );
     if (!v) return;
     this.unit = { shape: v.choice("shape") as DuctShape, face: v.num("face"), neck: v.num("neck"), height: v.num("height") };
@@ -515,7 +515,7 @@ export class HvacOutletTool extends FittingTool {
         { kind: "length", key: "depth", label: "Depth", value: u.depth },
         { kind: "length", key: "elevation", label: "Center Elevation", value: this.elevation, zero: true },
       ],
-      "A grille on a wall or a duct's side: a click places its face's middle, the air leaving down the screen until a drag turns it.",
+      "A click places its face's middle. A drag turns it.",
     );
     if (!v) return;
     this.unit = { width: v.num("width"), height: v.num("height"), depth: v.num("depth") };

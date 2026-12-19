@@ -41,7 +41,7 @@ async function publishFront(): Promise<void> {
   }
   const save = await confirmDialog(
     "Publish to Gallery",
-    "Drawings go into the gallery from the cloud. Save this one to the cloud first?",
+    "Save this drawing to the cloud first?",
     "Save to Cloud",
   );
   if (!save) return;

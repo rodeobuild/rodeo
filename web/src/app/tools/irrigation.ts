@@ -156,8 +156,8 @@ export class OutletTool extends BaseTool {
   }
 
   hint(): string {
-    if (this.mode === "single") return this.press ? "Release to place · drag turns its spray" : "Click to place an outlet, or press and drag to turn its spray · 1–5 mode";
-    if (this.path.points.length) return this.mode === "vertex" || this.mode === "edge" ? "Click the next corner · double-click or Enter ends it" : "Click the next corner · double-click, Enter or a click on the first corner ends it";
+    if (this.mode === "single") return this.press ? "Release to place · drag turns its spray" : "Click to place an outlet, or drag to turn its spray · 1–5 mode";
+    if (this.path.points.length) return this.mode === "vertex" || this.mode === "edge" ? "Click the next corner · double-click or Enter ends it" : "Click the next corner · double-click or Enter ends it";
     return this.mode === "vertex" || this.mode === "edge" ? "Click the path's start · 1–5 mode" : "Click the area's first corner · 1–5 mode";
   }
 
@@ -275,7 +275,7 @@ export class IrrigationPipeTool extends PathTool {
         { kind: "text", key: "diameter", label: "Nominal Diameter", value: this.p.diameter },
         { kind: "check", key: "flow", label: "Show Flow Direction", value: this.p.flowDirection },
       ],
-      `Click the pipe's path. A main line is drawn heavier than a lateral, drip tubing finer and, when the drawing has a dashed line type, dashed. Show Flow Direction puts an arrowhead at its middle pointing on from its start; a Nominal Diameter (1/2 in, 25 mm…) labels it there, ${PIPE_TEXT_MM} mm high on paper. Autoconnect, catalog pipes, sizing, elevations, sleeves, trench depths, flows and jumps over other pipes aren't kept.`,
+      `Click the pipe's path. A main line is drawn heavier.`,
     );
     if (!v) return;
     this.p = { diameter: v.choice("diameter"), flowDirection: v.flag("flow") };
@@ -317,15 +317,15 @@ abstract class SymbolTool extends PlaceTool {
     return `Make a design layer active to place a ${this.label.toLowerCase()}.`;
   }
 
-  /** Asks for the symbol's name label and scale, with `note`. */
-  protected async ask(title: string, nameLabel: string, note: string): Promise<void> {
+  /** Asks for the symbol's name label and scale. */
+  protected async ask(title: string, nameLabel: string): Promise<void> {
     const v = await toolPrefs(
       title,
       [
         { kind: "text", key: "name", label: nameLabel, value: this.name },
         { kind: "number", key: "symbolScale", label: "Symbol Scale", value: this.symbolScale, min: 0.1, max: 20 },
       ],
-      `The default symbol, ${this.mm} mm across on paper times the Symbol Scale, centred on the click (a drag turns it), the ${nameLabel} above it. ${note}`,
+      `Centred on the click. A drag turns it.`,
     );
     if (!v) return;
     this.name = v.choice("name");
@@ -339,7 +339,7 @@ export class ValveTool extends SymbolTool {
   protected readonly mm = VALVE_MM;
 
   async preferences(): Promise<void> {
-    await this.ask("Valve Preferences", "Zone ID", "Valve types' own symbols, catalog data, pressures and flows aren't kept.");
+    await this.ask("Valve Preferences", "Zone ID");
   }
 
   protected drawing(size: number, label: string): MarkerDrawing {
@@ -353,7 +353,7 @@ export class PointOfConnectionTool extends SymbolTool {
   protected readonly mm = POC_MM;
 
   async preferences(): Promise<void> {
-    await this.ask("Point of Connection Preferences", "POC Name", "Water sources, service lines, pressures and flows aren't kept.");
+    await this.ask("Point of Connection Preferences", "POC Name");
   }
 
   protected drawing(size: number, label: string): MarkerDrawing {
@@ -367,7 +367,7 @@ export class ControllerTool extends SymbolTool {
   protected readonly mm = CONTROLLER_MM;
 
   async preferences(): Promise<void> {
-    await this.ask("Controller Preferences", "Controller Name", "Catalog data and the valves it controls aren't kept.");
+    await this.ask("Controller Preferences", "Controller Name");
   }
 
   protected drawing(size: number, label: string): MarkerDrawing {
@@ -381,7 +381,7 @@ export class SystemComponentTool extends SymbolTool {
   protected readonly mm = COMPONENT_MM;
 
   async preferences(): Promise<void> {
-    await this.ask("System Component Preferences", "Component Name", "Component types and their library symbols, catalog data, pressures, pressure losses and flows aren't kept.");
+    await this.ask("System Component Preferences", "Component Name");
   }
 
   protected drawing(size: number, label: string): MarkerDrawing {
@@ -425,7 +425,7 @@ export class DripOutletTool extends PathTool {
         { kind: "length", key: "spacing", label: "Row Spacing", value: this.rowSpacing },
         { kind: "check", key: "lines", label: "Show Drip Lines", value: this.showLines },
       ],
-      "Drip Line draws the line along the clicked path. Drip Area fills the outline clicked (closed by a double-click, Enter or a click on its first corner) with parallel rows of drip line the Row Spacing apart, running along its first edge and centred across the area; without Show Drip Lines the area takes the fill from Attributes instead. Catalog outlets, the snaking or branching configuration (for Vectorworks' calculations), connections, pressures, flows, estimated lengths and labels aren't kept.",
+      "Drip Line draws a path. Drip Area fills an outline with rows.",
     );
     if (!v) return;
     this.rowSpacing = v.num("spacing");
@@ -433,7 +433,7 @@ export class DripOutletTool extends PathTool {
   }
 
   protected startHint(): string {
-    return this.mode === "line" ? "Click the drip line's start · 1–2 mode" : "Click the drip area's first corner · its rows run along the first edge · 1–2 mode";
+    return this.mode === "line" ? "Click the drip line's start · 1–2 mode" : "Click the first corner · rows run along the first edge · 1–2 mode";
   }
 
   protected parts(points: Pt[], closed: boolean): Part[] | string {
@@ -498,7 +498,6 @@ export class DesignZoneTool extends OutlineTool {
         { kind: "text", key: "name", label: "Zone Name", value: this.zoneName },
         { kind: "check", key: "showId", label: "Show Zone ID", value: this.showId },
       ],
-      "The zone's outline, unfilled, labelled at its middle with its Zone ID and Zone Name. Each zone placed counts the Zone ID on (1, 2, 3… or A, B, C…). Outlet types, POCs, flows, coverage analysis and tags aren't kept.",
     );
     if (!v) return;
     this.zoneId = v.choice("id");
@@ -553,7 +552,6 @@ export class HydrozoneTool extends OutlineTool {
         { kind: "text", key: "plant", label: "Plant Type", value: this.plantType },
         { kind: "check", key: "label", label: "Show Label", value: this.showLabel },
       ],
-      "The hydrozone's outline, filled from Attributes, labelled at its middle with its Name, Water Use and area. Choosing another Water Use level sets its suggested value (Very Low 0.1, Low 0.3, Moderate 0.6, High 0.9); keep the level to set your own. Classes by water use, site areas and their percentages, method lists and water budget worksheets aren't kept.",
     );
     if (!v) return;
     const use = pick(WATER_USES, v.choice("use"), "high");

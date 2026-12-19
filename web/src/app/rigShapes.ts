@@ -117,9 +117,9 @@ export function straightTrussProblem(t: StraightTruss, length: number): string |
   const problem = sectionProblem(t);
   if (problem) return problem;
   if (t.ladderBar > 0 && !(t.ladderSpacing > 3 * t.ladderBar)) return "Space the ladder bars more than three times their diameter apart.";
-  if (!(t.ladderSpacing > 0) || !(t.interval > t.ladderSpacing)) return "The Connection Interval must be longer than the Ladder Bar Spacing, both over 0.";
+  if (!(t.ladderSpacing > 0) || !(t.interval > t.ladderSpacing)) return "The Connection Interval must exceed the Ladder Bar Spacing, both over 0.";
   if (!(length > 0)) return "Drag a longer truss.";
-  if (length / t.interval > MAX_SECTIONS || length / t.ladderSpacing > MAX_BARS) return "The truss has too many sections to draw: set a longer Connection Interval or Ladder Bar Spacing.";
+  if (length / t.interval > MAX_SECTIONS || length / t.ladderSpacing > MAX_BARS) return "Too many sections to draw. Set a longer Connection Interval or Ladder Bar Spacing.";
   return null;
 }
 
@@ -155,7 +155,7 @@ export function curvedTruss(t: CurvedTruss): TrussPlan | string {
   if (!(t.diameter > 2 * t.width)) return "The Diameter must be more than twice the truss width.";
   if (!(t.totalArc > 0 && t.totalArc <= 360)) return "Set a Total Arc over 0° and up to 360°.";
   if (!(t.ladderArc > 0) || !(t.segmentArc > t.ladderArc)) return "The Segment Arc must be more than the Ladder Spacing Arc, both over 0°.";
-  if (t.totalArc / t.segmentArc > MAX_SECTIONS || t.totalArc / t.ladderArc > MAX_BARS) return "The truss has too many sections to draw: set a larger Segment Arc or Ladder Spacing Arc.";
+  if (t.totalArc / t.segmentArc > MAX_SECTIONS || t.totalArc / t.ladderArc > MAX_BARS) return "Too many sections to draw. Set a larger Segment Arc or Ladder Spacing Arc.";
   const d = empty();
   const odd = { outlines: [] as Pt[][], lines: [] as Pt[][] };
   // the section's middle line, and the length along it that a degree spans
@@ -503,7 +503,7 @@ export function distributedWeights(text: string, total: boolean, length: number,
   const [w, per, extra] = text.split("/");
   const kg = parseWeight(w ?? "", imperial);
   const over = per === undefined ? (imperial ? FOOT : METRE) : parseLength(per, units);
-  if (kg === null || extra !== undefined || over === null || !(over > 0)) return "Set the load's Distributed Weight: a weight, or a weight / the length it's spread over (500/10).";
+  if (kg === null || extra !== undefined || over === null || !(over > 0)) return "Set the load's Distributed Weight: a weight, or weight / length (500/10).";
   return { total: (kg / over) * length, perMm: kg / over };
 }
 

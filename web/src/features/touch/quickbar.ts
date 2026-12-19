@@ -40,8 +40,8 @@ export function mountQuickBar(ctx: AppContext): void {
   const redoBtn = button("", "Redo", "Redo", { html: UI_ICON.redo });
   const escBtn = button("Esc", "Escape: cancel the tool, clear the selection", "Escape");
   const delBtn = button("Del", "Delete the selected objects", "Delete");
-  const shiftBtn = button("⇧", "Shift latch: constrains the next drawing gestures until tapped again", "Shift latch", { latch: true });
-  const optBtn = button("⌥", "Option latch: the next gestures act as Option is held, until tapped again", "Option latch", { latch: true });
+  const shiftBtn = button("⇧", "Shift: held until tapped again", "Shift latch", { latch: true });
+  const optBtn = button("⌥", "Option: held until tapped again", "Option latch", { latch: true });
 
   undoBtn.addEventListener("click", () => undo());
   redoBtn.addEventListener("click", () => redo());

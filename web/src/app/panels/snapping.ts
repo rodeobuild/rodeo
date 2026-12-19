@@ -8,7 +8,7 @@
 import { h } from "../dom.ts";
 import { keyTitle } from "../menuKeys.ts";
 import { SNAP_ICON, UI_ICON } from "../icons.ts";
-import { DEFAULT_SNAP_SETTINGS, setGrid, setSnapKind, setSnapSettings, store, type ObjectSnapKind } from "../state.ts";
+import { setGrid, setSnapKind, setSnapSettings, store, type ObjectSnapKind } from "../state.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 
 /** Snap Settings…: how near the cursor must come to snap, and a fixed grid spacing or one that follows the zoom. */
@@ -21,7 +21,6 @@ export async function snapSettingsDialog(): Promise<void> {
       { kind: "check", key: "fixed", label: "Fixed grid spacing", value: now.gridSpacing !== null },
       { kind: "length", key: "spacing", label: "Grid spacing", value: now.gridSpacing ?? 1000 },
     ],
-    `Without a fixed spacing the grid follows the zoom. The snap radius is ${DEFAULT_SNAP_SETTINGS.radiusPx} px at first.`,
   );
   if (!v) return;
   setSnapSettings({ ...store.snapSettings, radiusPx: v.num("radius"), gridSpacing: v.flag("fixed") ? v.num("spacing") : null });
@@ -39,7 +38,6 @@ export async function smartPointSettingsDialog(): Promise<void> {
       { kind: "check", key: "offset", label: "Use datum offset", value: now.datumOffset !== null },
       { kind: "length", key: "offsetBy", label: "Datum offset", value: now.datumOffset ?? 300 },
     ],
-    "G over the drawing sets or releases a datum whatever these say. Set the datum's rest longer than the smart point's. The datum offset marks the points that far from the datum along its extensions, to snap to.",
   );
   if (!v) return;
   setSnapSettings({
@@ -84,7 +82,7 @@ const TOGGLES: readonly Toggle[] = [
   kind("intersection", "Intersections"),
   kind("nearest", "Points on edges"),
   kind("tangent", "Tangents and perpendiculars, from the point a line is drawn from"),
-  { ...kind("smart", "Smart points: pause on a point, then line up with it (right-click for Smart Point Settings)"), settings: smartPointSettingsDialog },
+  { ...kind("smart", "Smart points: pause on a point, then line up with it"), settings: smartPointSettingsDialog },
   { label: "Snap to Grid", menuKey: "View › Snap to Grid", icon: UI_ICON.snapGrid, on: () => store.snapGrid, set: (on) => setGrid({ snap: on }), separatorBefore: true },
   { label: "Show Grid", menuKey: "View › Show Grid", icon: UI_ICON.gridShow, on: () => store.showGrid, set: (on) => setGrid({ show: on }) },
 ];

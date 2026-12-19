@@ -307,7 +307,7 @@ export function wormGearProblem(g: WormGear): string | null {
   if (!(Number.isInteger(g.starts) && g.starts >= 1 && g.starts <= MAX_STARTS)) return `a worm has 1 to ${MAX_STARTS} starts`;
   const s = wormGearSizes(g);
   if (!(g.wormPitchDiameter / 2 > 1.25 * s.module)) return `the worm's pitch diameter must be more than 2.5 modules (${round2(2.5 * s.module)} mm)`;
-  if (!(s.throatRadius > g.faceWidth / 2)) return `the face must be narrower than the worm's pitch diameter less two modules (${round2(2 * s.throatRadius)} mm)`;
+  if (!(s.throatRadius > g.faceWidth / 2)) return `the face must be narrower than ${round2(2 * s.throatRadius)} mm`;
   if (g.hub) {
     const problem = hubDepthProblem({ diameter: g.hub.diameter, left: g.hub.left, right: g.hub.right }, g.faceWidth, g.recess ? g.recess.web / 2 : 0);
     if (problem) return problem;

@@ -87,7 +87,7 @@ export async function createRoofDialog(): Promise<void> {
     return;
   }
   if (!outlines.length) {
-    toast("Select walls, or a closed polygon or polyline, for the roof to stand on.", "info");
+    toast("Select walls, or a closed polygon or polyline.", "info");
     return;
   }
   const sources = [...store.selection];
@@ -239,7 +239,7 @@ export async function createRoofDialog(): Promise<void> {
         plan.append(shown, hit);
       });
     });
-    note.textContent = failed ? "This roof can't be worked out yet: check its values, and that its overhang fits the outline." : "Click an edge to make it a gable, shown red. The dashes are the roof's edge.";
+    note.textContent = failed ? "This roof can't be worked out yet. Check its values and overhang." : "Click an edge to make it a gable, shown red.";
   }
 
   const follow = (): void => {
@@ -289,11 +289,11 @@ export async function createRoofDialog(): Promise<void> {
       const roofs: Roof[] = [];
       for (let r = 0; r < outlines.length; r++) {
         const spec = specFor(outlines[r], r);
-        if (!spec) return { error: "Enter a length for each size, and a pitch in degrees or as a rise:run." };
+        if (!spec) return { error: "Enter a length for each size and a pitch in degrees or as a rise:run." };
         const problem = roofProblem(spec);
         if (problem) return { error: problem };
         const roof = buildRoof(spec);
-        if (!roof) return { error: "This roof can't be worked out: the overhang may be too long for a short edge of the outline, or the outline may cross itself." };
+        if (!roof) return { error: "This roof can't be worked out: check the overhang and the outline." };
         roofs.push(roof);
       }
       return { value: roofs };

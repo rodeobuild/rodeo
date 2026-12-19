@@ -206,7 +206,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
       open++;
       if (hours[i] >= 2) two++;
     }
-    notes.push(`${dateLabel(date)}, ${clock(suns[0].hour)} to ${clock(suns[suns.length - 1].hour, true)} (${zoneLabel(place.zone)}): hours of direct sun on the ground, sampled every ${60 / PER_HOUR} minutes.`);
+    notes.push(`${dateLabel(date)}, ${clock(suns[0].hour)} to ${clock(suns[suns.length - 1].hour, true)} (${zoneLabel(place.zone)}): hours of direct sun on the ground.`);
     notes.push(`${Math.round((100 * two) / Math.max(1, open))}% of the open ground shown gets 2 hours of sun or more.`);
   } else {
     const shades: Item[] = [];
@@ -237,7 +237,7 @@ function build(v: Values, ctx: BuildContext): Item[] {
         if (st.labels && (st.numbers || k === 0 || k === up.length - 1)) items.push(text(pt(p.x, p.y + st.small * 0.7), clock(s.hour), st.small, st.pal.ink, { align: "centre" }));
       });
     }
-    notes.push(`${dateLabel(date)}, clock times in ${zoneLabel(place.zone)}. Shadows fall on a level plane ${v.num("GroundLevel").toFixed(2)} m above the layer.`);
+    notes.push(`${dateLabel(date)}, clock times in ${zoneLabel(place.zone)}. Shadows on a level plane ${v.num("GroundLevel").toFixed(2)} m above the layer.`);
     if (suns.length > up.length) notes.push(`Left out, the sun under ${LOWEST_SUN}° up: ${suns.filter((s) => s.sky.altitude < LOWEST_SUN).map((s) => clock(s.hour)).join(", ")}.`);
   }
   if (!real) notes.push("No 3D model here: sample blocks stand in for it.");

@@ -69,7 +69,7 @@ export async function resetAllPluginsDialog(): Promise<void> {
   const drawable = all.filter(resets);
   const other = all.filter((o) => !resets(o));
   const otherNote = other.length
-    ? ` ${plural(other.length, "object")} of plug-ins Rodeo can't draw (Vectorworks' own, or ones not installed here) will stay as they were last drawn: ${byPlugin(other)}.`
+    ? ` ${plural(other.length, "object")} of plug-ins Rodeo can't draw will stay as they were: ${byPlugin(other)}.`
     : "";
   if (drawable.length === 0) {
     await showDialog({
@@ -82,7 +82,7 @@ export async function resetAllPluginsDialog(): Promise<void> {
   }
   const ok = await confirmDialog(
     "Reset All Plug-Ins",
-    `Draw this drawing's ${plural(drawable.length, "plug-in object")} again from ${drawable.length === 1 ? "its" : "their"} parameters, with ${drawable.length === 1 ? "its plug-in's" : "their plug-ins'"} current scripts: ${byPlugin(drawable)}?${otherNote} Each is its own undo step.`,
+    `Draw this drawing's ${plural(drawable.length, "plug-in object")} again: ${byPlugin(drawable)}?${otherNote} Each is its own undo step.`,
     "Reset",
   );
   if (!ok) return;

@@ -49,7 +49,7 @@ export class TorusTool extends BaseTool {
   hint(): string {
     if (!this.centre) return "Click the torus's centre";
     if (!this.middle) return "Click the middle of the tube to set the radius";
-    return "Click the tube's edge to set its radius · the tube is thinner than the radius";
+    return "Click the tube's edge to set its radius";
   }
 
   /** Click 1 sets the centre, click 2 the middle of the tube, click 3 the tube's radius and the torus. */

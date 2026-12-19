@@ -52,14 +52,14 @@ export async function createBatchJobDialog(): Promise<void> {
   const job = await editJob(null, jobs, view);
   if (!job) return;
   writeJobs([...jobs, job]);
-  toast(`Batch render job “${job.name}” saved. View › Rendering › Start Batch Render… renders it.`);
+  toast(`Batch render job “${job.name}” saved. Run it from View › Rendering.`);
 }
 
 /** View > Rendering > Start Batch Render…: picks the jobs and their order (and duplicates, edits or deletes jobs), then renders them. */
 export async function startBatchRenderDialog(): Promise<void> {
   if (!store.session) return;
   if (readJobs().length === 0) {
-    toast("There are no batch render jobs yet: View › Rendering › Create Batch Render Job… makes one.");
+    toast("No batch render jobs yet. Make one in View › Rendering.");
     return;
   }
   const view = await currentShot();
@@ -237,7 +237,7 @@ function chooseJobs(view: Shot): Promise<BatchJob[] | null> {
         column("Chosen Jobs", picked),
       ),
       h("div", { cls: "batch-actions" }, duplicate, edit, del),
-      h("p", { cls: "render-hint", text: `The pictures download together, in a folder named for the date and time (${folderName(new Date())}.zip). Delete can't be undone.` }),
+      h("p", { cls: "render-hint", text: `Pictures download as ${folderName(new Date())}.zip. Delete can't be undone.` }),
     ],
     check: () => {
       const run = chosen.map(byName).filter((j): j is BatchJob => !!j);
@@ -375,7 +375,7 @@ function writeJobs(jobs: readonly BatchJob[]): void {
   try {
     localStorage.setItem(storageKey(), JSON.stringify(jobs));
   } catch {
-    toast("The batch render jobs couldn't be saved in this browser (storage is full or blocked).");
+    toast("Batch render jobs couldn't be saved. Browser storage is full or blocked.");
   }
 }
 

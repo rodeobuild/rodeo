@@ -33,7 +33,6 @@ async function labelFieldsDialog(id: string): Promise<void> {
   const v = await toolPrefs(
     "Label Fields",
     offered.map((c) => ({ kind: "check" as const, key: c.name, label: c.label, value: chosen.has(c.name) })),
-    "The label lists each chosen field that has a value, under the name and number, and follows the data. The choice is kept in a Space Label record on the space.",
   );
   if (!v) return;
   const fields = offered.filter((c) => v.flag(c.name)).map((c) => c.name);
@@ -50,7 +49,6 @@ export const driver: PluginDriver = {
   name: SPACE,
   shape: "point",
   builtIn: true,
-  note: "A Space made by Vectorworks shows as Vectorworks drew it until a change here draws it again Rodeo's way.",
   // only a Space Vectorworks made keeps its boundaries beside its path; one from Rodeo's tool is drawn by Rodeo
   noteFor: (doc, id) => (keptBoundaries(doc, id) ? undefined : "Drawn by Rodeo: a change draws it again"),
   resets: false,

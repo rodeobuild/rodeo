@@ -59,7 +59,7 @@ export function layoutOf(spec: ToolboxSpec): ToolboxLayout {
   return { groups: groupsOf(state, buttons), extras: extrasOf(state, buttons), show: state.show };
 }
 
-const INSTRUCTIONS = "Drag tools between the Toolbar and Extra Tools. Extra Tools show under the … at the foot of the toolbar.";
+const INSTRUCTIONS = "Drag tools between the Toolbar and Extra Tools, shown under the …";
 
 // the Show row's glyphs: the foreground and background squares, drawn here
 const COLOURS_GLYPH = `<svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><rect x="1.5" y="1.5" width="9" height="9" fill="none" stroke="currentColor"/><rect x="5.5" y="5.5" width="9" height="9" fill="currentColor"/></svg>`;

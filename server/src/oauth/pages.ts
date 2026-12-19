@@ -37,6 +37,8 @@ export interface ConsentView {
   readonly csrf: string;
   readonly app: ClientLook;
   readonly user: { readonly name: string; readonly email: string };
+  /** Rodeo's own app: its own wording, and no list of what an agent can do */
+  readonly forApp?: boolean;
 }
 
 /** What the sign-in page shows: the request, the app, the sign-in providers and whether email sign-in is on. */
@@ -46,6 +48,8 @@ export interface SignInView {
   readonly app: ClientLook;
   readonly providers: readonly { readonly id: string; readonly label: string }[];
   readonly email: boolean;
+  /** Rodeo's own app: the heading says Rodeo, not the app */
+  readonly forApp?: boolean;
 }
 
 // The page's style. Solid panels with no blur or transparency, the colours of web/src/tokens.css in
@@ -69,16 +73,22 @@ ul.can li{margin:4px 0}
 .btn{appearance:none;border:0;border-radius:6px;padding:8px 16px;font:inherit;font-weight:500;cursor:pointer;background:var(--btn);color:var(--text);text-decoration:none;display:inline-block;text-align:center}
 .btn.primary{background:var(--accent);color:var(--accent-text)}
 .btn:disabled{opacity:.6;cursor:default}
-input[type=email]{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font:inherit}
+input[type=email],input[type=text]{width:100%;padding:8px 10px;border-radius:6px;border:1px solid var(--border);background:var(--panel-2);color:var(--text);font:inherit}
 .foot{font-size:12px;color:var(--text-2);margin:16px 0 0}
-.link{background:none;border:0;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline}`;
+.link{background:none;border:0;padding:0;color:var(--accent);font:inherit;cursor:pointer;text-decoration:underline}
+[hidden]{display:none!important}`;
 
-// The email sign-in script. It takes no values: the redirect comes from the form's data attribute, so
-// nothing from the request is ever put into script text. It polls /api/me after the email goes out and
-// reloads once the person is signed in (the link opened in this browser).
+// The email sign-in script. It takes no values: the redirects come from the forms' data attributes, so
+// nothing from the request is ever put into script text. After the link is sent, the page shows the
+// code form in place of the email field; a correct code signs the browser in and goes on to the
+// consent page. It polls /api/me after the email goes out and reloads once the person is signed in
+// (the link opened in this browser).
 const EMAIL_SCRIPT = `const form = document.getElementById("email");
+const codeForm = document.getElementById("code");
+const codeInput = document.getElementById("code-input");
 const said = document.getElementById("email-said");
 let watching = false;
+let sentTo = "";
 function check() {
   return fetch("/api/me", { credentials: "same-origin" })
     .then((r) => r.json())
@@ -115,10 +125,43 @@ if (form) {
     })
       .then((res) => res.json().catch(() => ({})).then((body) => ({ res, body })))
       .then(({ res, body }) => {
-        said.textContent = res.ok
-          ? "Check your email and open the link in this browser. This page goes on by itself once you're signed in."
-          : body.error || "Rodeo couldn't send the link. Try again.";
-        if (res.ok) watch();
+        if (!res.ok) {
+          said.textContent = body.error || "Rodeo couldn't send the link. Try again.";
+          return;
+        }
+        sentTo = email;
+        form.hidden = true;
+        codeForm.hidden = false;
+        said.textContent = "We sent a link and a code to " + email + ".";
+        codeInput.focus();
+        watch();
+      })
+      .catch(() => {
+        said.textContent = "Rodeo's server couldn't be reached. Try again.";
+      })
+      .finally(() => {
+        button.disabled = false;
+      });
+  });
+}
+if (codeForm) {
+  codeForm.addEventListener("submit", (e) => {
+    e.preventDefault();
+    const button = codeForm.querySelector("button");
+    button.disabled = true;
+    fetch("/api/auth/email/code", {
+      method: "POST",
+      credentials: "same-origin",
+      headers: { "Content-Type": "application/json", "X-Requested-With": "openvwx" },
+      body: JSON.stringify({ email: sentTo, code: codeInput.value }),
+    })
+      .then((res) => res.json().catch(() => ({})).then((body) => ({ res, body })))
+      .then(({ res, body }) => {
+        if (res.ok && body.ok) {
+          location.href = codeForm.dataset.redirect;
+          return;
+        }
+        said.textContent = body.error || "That code isn't right, or it has run out. Ask for a new one.";
       })
       .catch(() => {
         said.textContent = "Rodeo's server couldn't be reached. Try again.";
@@ -154,8 +197,10 @@ ${script ? `<script nonce="${n}">${script}</script>` : ""}
 /**
  * The app's box: its name, where Rodeo sends the person back, and how far Rodeo can vouch for it.
  * A local app is always called out, because any program on this computer could claim to be it.
+ * Rodeo's own app gets one line instead: the person only goes on from the app's own Sign in button.
  */
-function appBox(app: ClientLook): string {
+function appBox(app: ClientLook, forApp = false): string {
+  if (forApp) return `<p class="muted">Only go on if you just pressed Sign in in the Rodeo app.</p>`;
   const name = escapeHtml(app.name);
   const where = escapeHtml(app.where);
   let body: string;
@@ -170,9 +215,29 @@ function appBox(app: ClientLook): string {
   return `<div class="app">${body}</div>`;
 }
 
-/** The consent page: what the app will be able to do as the signed-in person, with Cancel and Allow. */
+/** The consent page: what the app will be able to do as the signed-in person, with Cancel and Allow. Rodeo's own app gets its short wording. */
 export function consentPage(v: ConsentView): string {
   const name = escapeHtml(v.app.name);
+  const hidden = `<input type="hidden" name="request" value="${escapeHtml(v.requestId)}">
+<input type="hidden" name="csrf" value="${escapeHtml(v.csrf)}">`;
+  const footer = `<form method="post" action="/oauth/consent/signout" class="foot">
+${hidden}
+Signed in as ${escapeHtml(v.user.email)}. <button class="link" type="submit">Use another account</button>
+</form>`;
+  if (v.forApp) {
+    const inner = `<h1>Sign in to the Rodeo app?</h1>
+${appBox(v.app, true)}
+<p>It will work as you, ${escapeHtml(v.user.name)}: your drawings, your account and your AI credit.</p>
+<form method="post" action="/oauth/consent">
+${hidden}
+<div class="actions">
+<button class="btn" type="submit" name="decision" value="deny">Cancel</button>
+<button class="btn primary" type="submit" name="decision" value="allow">Sign in</button>
+</div>
+</form>
+${footer}`;
+    return frame(v.nonce, "Sign in to the Rodeo app", inner);
+  }
   const inner = `<h1>Connect ${name} to Rodeo?</h1>
 ${appBox(v.app)}
 <p>As you, ${escapeHtml(v.user.name)}, it will be able to:</p>
@@ -182,18 +247,13 @@ ${appBox(v.app)}
 </ul>
 <p class="muted">It uses its own AI, not your Rodeo credit. You can remove it any time in Window › Connect an Agent… in Rodeo.</p>
 <form method="post" action="/oauth/consent">
-<input type="hidden" name="request" value="${escapeHtml(v.requestId)}">
-<input type="hidden" name="csrf" value="${escapeHtml(v.csrf)}">
+${hidden}
 <div class="actions">
 <button class="btn" type="submit" name="decision" value="deny">Cancel</button>
 <button class="btn primary" type="submit" name="decision" value="allow">Allow</button>
 </div>
 </form>
-<form method="post" action="/oauth/consent/signout" class="foot">
-<input type="hidden" name="request" value="${escapeHtml(v.requestId)}">
-<input type="hidden" name="csrf" value="${escapeHtml(v.csrf)}">
-Signed in as ${escapeHtml(v.user.email)}. <button class="link" type="submit">Use another account</button>
-</form>`;
+${footer}`;
   return frame(v.nonce, `Connect ${v.app.name}`, inner);
 }
 
@@ -209,18 +269,24 @@ export function signInPage(v: SignInView): string {
         )
         .join("\n")}\n</div>`
     : "";
+  const redirect = escapeHtml(`/oauth/consent?request=${v.requestId}`);
   const email = v.email
-    ? `<form id="email" class="stack" data-redirect="${escapeHtml(`/oauth/consent?request=${v.requestId}`)}">
+    ? `<form id="email" class="stack" data-redirect="${redirect}">
 <label for="email-input" class="muted">${v.providers.length ? "Or get" : "Get"} a sign-in link by email</label>
 <input id="email-input" type="email" name="email" autocomplete="email" required>
 <button class="btn primary" type="submit">Email me a link</button>
-<p id="email-said" class="muted" role="status"></p>
 </form>
-<p class="foot">Open an emailed link in this browser: this page goes on by itself once you're signed in.</p>`
+<form id="code" class="stack" data-redirect="${redirect}" hidden>
+<label for="code-input" class="muted">Code from the email</label>
+<input id="code-input" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="7" required>
+<button class="btn primary" type="submit">Sign in</button>
+</form>
+<p id="email-said" class="muted" role="status"></p>`
     : "";
   const none = !v.providers.length && !v.email ? "<p>This Rodeo server has no way to sign in set up.</p>" : "";
-  const inner = `<h1>Sign in to Rodeo to connect ${escapeHtml(v.app.name)}</h1>
-${appBox(v.app)}
+  const heading = v.forApp ? "<h1>Sign in to Rodeo</h1>" : `<h1>Sign in to Rodeo to connect ${escapeHtml(v.app.name)}</h1>`;
+  const inner = `${heading}
+${appBox(v.app, v.forApp)}
 ${providers}${email}${none}`;
   return frame(v.nonce, "Sign in", inner, v.email ? EMAIL_SCRIPT : undefined);
 }

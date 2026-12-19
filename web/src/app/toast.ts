@@ -98,7 +98,7 @@ const PART_NOT_LOADED = /dynamically imported module|Importing a module script f
 export function errorMessage(err: unknown): string {
   const message = err instanceof Error ? err.message : String(err);
   if (PART_NOT_LOADED.test(message)) {
-    return "Part of Rodeo couldn't be downloaded. It may have been updated since this page opened, or the connection dropped: save your drawing, then reload the page.";
+    return "Part of Rodeo didn't download. Save your drawing, then reload the page.";
   }
   return message;
 }

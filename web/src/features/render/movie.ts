@@ -125,7 +125,7 @@ export async function createAnimation(kind: AnimationKind): Promise<void> {
   // the walkthrough's path is read before the 3D view takes the window
   const route = kind === "walkthrough" ? selectedRoute() : null;
   if (kind === "walkthrough" && !route) {
-    toast("Select one line, arc, polyline or polygon for the walkthrough's camera to follow.", "info");
+    toast("Select one line, arc, polyline or polygon for the camera to follow.", "info");
     return;
   }
   const ctx = appContext();
@@ -133,7 +133,7 @@ export async function createAnimation(kind: AnimationKind): Promise<void> {
   const was3d = store.view3d;
   const view = ctx ? await ctx.show3d() : null;
   if (!view) {
-    toast("The 3D view is not available here, so there is no camera to start from.");
+    toast("The 3D view is not available here.");
     return;
   }
   const back = (): void => {
@@ -142,7 +142,7 @@ export async function createAnimation(kind: AnimationKind): Promise<void> {
   const selected = selectionBounds(view);
   if (kind === "spin" && !selected) {
     back();
-    toast("Select the objects to spin: Create Spin Path turns the camera round what's selected.", "info");
+    toast("Select the objects to spin first.", "info");
     return;
   }
   const start = view.cameraState();
@@ -170,7 +170,6 @@ export async function createAnimation(kind: AnimationKind): Promise<void> {
           ],
         },
       ],
-      "The camera goes round the centre at the 3D view's eye height and distance from it, looking at it, counter-clockwise from above.",
     );
     if (!v || v.num("angle") === 0) {
       back();
@@ -189,7 +188,7 @@ export async function createAnimation(kind: AnimationKind): Promise<void> {
     made = { path: walkPath(points, route.corners, "walk", angle, model && { min: v3(model.min), max: v3(model.max) }), half: start.half, duration: Math.min(600, Math.max(5, Math.round(route.length / WALKING_PACE))) };
     // a route close to the model looks at its middle, so its walls fill the picture
     const close = model && routeTooClose(points, { min: v3(model.min), max: v3(model.max) }, angle);
-    if (close) warn = ` The route passes ${(close.near / 1000).toFixed(1)} m from the model, so its walls will fill the picture. Draw it about ${Math.ceil(close.need / 1000)} m out or more to keep the whole model in view.`;
+    if (close) warn = ` The route passes ${(close.near / 1000).toFixed(1)} m from the model, so its walls will fill the picture. Draw it ${Math.ceil(close.need / 1000)} m out or more.`;
   } else return;
   back();
   if (typeof made === "string") {
@@ -212,14 +211,14 @@ function place(kind: AnimationKind, layerId: string, made: Made, replaces: strin
   );
   if (!r) return;
   setEditGroup(null, [r.value]);
-  toast(`Animation path made: play it, edit its keyframes or make its movie in Object Info.${warn}`, "info");
+  toast(`Animation path made: play it or make its movie in Object Info.${warn}`, "info");
 }
 
 /** Create Walkthrough Path's dialog: the saved views to go through, in order; null when cancelled or there are too few. */
 async function pickSavedViews(): Promise<ViewCamera[] | null> {
   const all = savedViews()?.cameras() ?? [];
   if (all.length < 2) {
-    toast("Save two views or more in the 3D view, in perspective, first: Navigation › Views, or the View bar's Saved Views.", "info");
+    toast("Save two perspective views or more in the 3D view first.", "info");
     return null;
   }
   const option = (i: number): HTMLOptionElement => h("option", { text: all[i].name, attrs: { value: String(i) } });
@@ -262,7 +261,7 @@ async function pickSavedViews(): Promise<ViewCamera[] | null> {
     okLabel: "OK",
     body: [
       h("div", { cls: "wv-lists" }, h("label", { cls: "wv-col" }, "Saved Views Available", available), buttons, h("label", { cls: "wv-col" }, "Walkthrough Path to Create", chosen)),
-      h("p", { cls: "muted", text: "The camera goes from each view to the next in this order. Only views saved in the 3D view, in perspective, are listed." }),
+      h("p", { cls: "muted", text: "Only perspective views saved in the 3D view are listed." }),
     ],
     check: () => {
       const picked = [...chosen.options].map((o) => all[Number(o.value)]);
@@ -349,7 +348,7 @@ function orbitOf(view: View3D, v: PrefValues, selected: { min: Vec3; max: Vec3 }
   let centre: Vec3;
   const layerZ = activeLayerElevation();
   if (about === "selection") {
-    if (!selected) return "Select the objects to orbit, or rotate about the active layer plane or the working plane.";
+    if (!selected) return "Select the objects to orbit first.";
     centre = selected.min.map((lo, i) => (lo + selected.max[i]) / 2) as unknown as Vec3;
   } else if (about === "plane") centre = activePlane()?.origin ?? [0, 0, layerZ];
   else centre = [0, 0, layerZ];
@@ -360,7 +359,7 @@ function orbitOf(view: View3D, v: PrefValues, selected: { min: Vec3; max: Vec3 }
   // looking straight down on the centre there is no way round: start from the isometric view instead
   if (Math.hypot(eye[0] - centre[0], eye[1] - centre[1]) < 1) eye = view.presetState("iso", w, h).position;
   const r = Math.hypot(eye[0] - centre[0], eye[1] - centre[1]);
-  if (r < 1) return "The camera stands over the centre, so there is no way round it: turn the 3D view first.";
+  if (r < 1) return "The camera stands over the centre. Turn the 3D view first.";
   const ortho = v.flag("ortho");
   // an orthogonal orbit keeps one scale: the largest that frames the model from any side
   let half = start.half;
@@ -433,13 +432,13 @@ export async function createMovie(id: string): Promise<void> {
     { kind: "number", key: "width", label: "Custom Width (pixels)", value: k.width, min: MIN_FRAME, max: MAX_FRAME, integer: true },
     { kind: "number", key: "height", label: "Custom Height (pixels)", value: k.height, min: MIN_FRAME, max: MAX_FRAME, integer: true },
   ];
-  const v = await toolPrefs("Create Movie", fields, "Set the class and layer visibilities the movie should show before making it.");
+  const v = await toolPrefs("Create Movie", fields, "Set which classes and layers show before making it.");
   if (!v) return;
   const duration = v.num("duration");
   const limited = v.choice("range") === "limited";
   const [from, to] = limited ? [v.num("start"), v.num("end")] : [0, duration];
   if (limited && !(from >= 0 && to > from && to <= duration)) {
-    toast(`Enter a Start Time before the End Time, both between 0 and the Duration (${duration} s).`, "info");
+    toast(`Start Time must be before End Time, both from 0 to ${duration} s.`, "info");
     return;
   }
   const fps = FPS.find((n) => String(n) === v.choice("fps")) ?? 30;

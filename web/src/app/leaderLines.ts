@@ -129,7 +129,7 @@ export async function startAlignLeaders(): Promise<boolean> {
   const all = s.doc.objects(store.activeLayerId);
   const targets = sel.map((o) => targetOf(o, all)).filter((t): t is Target => t !== null);
   if (targets.length === 0) {
-    toast("None of the selected objects is a callout or leader line with a shoulder.", "info");
+    toast("Select a callout or a leader line with a shoulder.", "info");
     return false;
   }
   const skipped = sel.length - targets.length;
@@ -141,7 +141,7 @@ export async function startAlignLeaders(): Promise<boolean> {
       { kind: "check", key: "move", label: "Move shoulder points", value: last.moveShoulders },
       { kind: "choice", key: "spacing", label: "Vertical Distribution", value: last.spacing, options: SPACINGS },
     ],
-    `${skipped ? `${skipped} of the selected objects ${skipped === 1 ? "isn't a leader and stays" : "aren't leaders and stay"} as ${skipped === 1 ? "it is" : "they are"}. ` : ""}Horizontal alignment puts the shoulder points, or the label points, on a reference line drawn next (not level); with both, every label point also lines up under the topmost's. Move shoulder points keeps each shoulder line's length when only the label points align. Parallel target lines turns each target line parallel to the topmost's; equal distance spaces the shoulder lines as far apart as the top two. Callouts (the Callout tool's) and leader lines (the Leader Line tools') align; Rodeo has no other objects with leaders yet.`,
+    `${skipped ? `${skipped} of the selected objects ${skipped === 1 ? "isn't a leader and stays" : "aren't leaders and stay"} as ${skipped === 1 ? "it is" : "they are"}. ` : ""}`,
   );
   if (!v) return false;
   last = {

@@ -248,11 +248,11 @@ function build(v: Values, ctx: BuildContext): Item[] {
 
   const s = summaryOf(series);
   const notes = [
-    `Warmest month ${MONTHS[s.warmest]} (mean ${fmt1(s.means[s.warmest])} °C), coldest ${MONTHS[s.coldest]} (${fmt1(s.means[s.coldest])} °C). Annual mean ${fmt1(s.annualMean)} °C.`,
+    `Warmest month ${MONTHS[s.warmest]} (${fmt1(s.means[s.warmest])} °C), coldest ${MONTHS[s.coldest]} (${fmt1(s.means[s.coldest])} °C). Annual mean ${fmt1(s.annualMean)} °C.`,
     `Rain ${fmtInt(s.totalRain)} mm a year: wettest ${MONTHS[s.wettest]} (${Math.round(series.rain[s.wettest])} mm), driest ${MONTHS[s.driest]} (${Math.round(series.rain[s.driest])} mm).`,
   ];
   if (s.totalSun !== null) notes.push(`Sunshine ${fmtInt(s.totalSun)} hours a year.`);
-  if (ex) notes.push("Example figures of the kind published for this place, rounded: check against the local climate normals.");
+  if (ex) notes.push("Example figures, rounded: check against local climate normals.");
   const climate = ex ? ex.kind : "typed figures";
   return finish(items, ctx, { title: "Climate Chart", subtitle: place ? `${place} · ${climate}` : climate, notes });
 }

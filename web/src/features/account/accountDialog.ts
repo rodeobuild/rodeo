@@ -119,7 +119,7 @@ export function openAccountDialog(): void {
       okLabel: "Delete Account",
       cls: "account-dialog",
       body: [
-        h("p", { cls: "menu-dialog-text", text: "This deletes your account and every drawing you own, with all their versions. It cannot be undone." }),
+        h("p", { cls: "menu-dialog-text", text: "This deletes your account and every drawing you own. It can't be undone." }),
         ...((user.aiCredit ?? 0) > 0 && terms
           ? [h("p", { cls: "menu-dialog-text", text: `Your ${formatCredit(user.aiCredit ?? 0, terms.currency)} of AI credit goes with it.` })]
           : []),
@@ -163,7 +163,7 @@ export function openAccountDialog(): void {
       h(
         "div",
         { cls: "acct-danger-zone" },
-        h("p", { cls: "acct-note", text: "Deleting the account removes every drawing you own, with its versions." }),
+        h("p", { cls: "acct-note", text: "Deleting your account deletes every drawing you own." }),
         deleteButton,
       ),
     ],

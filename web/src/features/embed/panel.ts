@@ -190,7 +190,7 @@ export function embedPanel(share: Share, fileName: string, open: boolean): HTMLE
     switch (tab) {
       case "link":
         code = link;
-        hint = "Paste it in Slack, Discord, iMessage, X or LinkedIn to show a picture of the drawing. Notion, Medium and Ghost can embed it.";
+        hint = "Paste it in Slack, Discord, iMessage, X or LinkedIn for a picture.";
         break;
       case "viewer":
         code = embedUrl(origin, { token }, options);
@@ -198,11 +198,11 @@ export function embedPanel(share: Share, fileName: string, open: boolean): HTMLE
         break;
       case "embed":
         code = iframeCode(embedUrl(origin, { token }, options), codeTitle(fileName));
-        hint = "For any web page. It fills the page's width at 16:9 and loads when scrolled to.";
+        hint = "For any web page. It fills the page's width at 16:9.";
         break;
       case "element":
         code = elementCode(`${origin}/embed.js`, elementAttrs(token, options));
-        hint = 'Sizes itself to the page. Add load="click" to show the picture until it\'s clicked.';
+        hint = 'Add load="click" to show the picture until it\'s clicked.';
         break;
       case "markdown":
         picture.value = turningPicture ? "turning" : "still";
@@ -293,7 +293,7 @@ export function embedPanel(share: Share, fileName: string, open: boolean): HTMLE
   const body = h("div", { cls: "embed-panel-body" },
     pictureRow,
     grid,
-    note("The preview is a picture of what you see now, in 3D from the start view. Update it after changing these.", "share-hint"),
+    note("Update the preview after changing these.", "share-hint"),
     tabRow,
     codeBox);
   const panel = h("details", { cls: "embed-panel", attrs: open ? { open: "" } : {} },

@@ -196,7 +196,7 @@ export function criteriaEditor(doc: VwxDocument, objects: readonly ObjectInfo[])
       return { ids: objects.filter((o) => criteria.every((c) => (c.field.value(o)?.key === c.key) === c.is)).map((o) => o.id) };
     },
     script: () => {
-      if (store.editGroupId) return { error: "A script searches a layer, not the group being edited: use Execute Immediately, or leave the group first." };
+      if (store.editGroupId) return { error: "Scripts search layers. Leave the group first, or use Execute Immediately." };
       const layer = doc.layers().find((l) => l.id === store.activeLayerId)?.name ?? "";
       const parts: string[] = [];
       for (const r of rows) {
@@ -205,7 +205,7 @@ export function criteriaEditor(doc: VwxDocument, objects: readonly ObjectInfo[])
         if (!c.field.criterion) return { error: `${c.field.label} can't be written as search criteria: use Execute Immediately.` };
         const sample = objects.find((o) => c.field.value(o)?.key === c.key);
         const part = sample ? c.field.criterion(sample, c.is) : null;
-        if (!part) return { error: `${c.field.label}: a name with a quote (') in it can't be written as search criteria.` };
+        if (!part) return { error: `${c.field.label}: a name with a quote (') can't be a search criterion.` };
         parts.push(part);
       }
       const criteria = allOf(layer, parts);

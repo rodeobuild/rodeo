@@ -75,7 +75,7 @@ export function curb(path: readonly Pt[], closed: boolean, c: Curb): CurbPlan | 
   // offsetPolyline's positive side is the left
   const toward = c.side === "left" ? 1 : -1;
   const back = offsetPolyline(front, closed, toward * c.width);
-  if (!back || back.length !== front.length) return "The curb is too wide for the path's corners: set a narrower curb or draw longer segments.";
+  if (!back || back.length !== front.length) return "The curb is too wide for the path's corners: narrow it or draw longer segments.";
   if (c.draw === "frontBack") {
     plan.lines.push(ring(front));
     plan.back.push(ring(back));
@@ -104,7 +104,7 @@ export function curb(path: readonly Pt[], closed: boolean, c: Curb): CurbPlan | 
       for (let s = c.unitLength + c.joint / 2; s < len - EPS; s += pitch) {
         if (s - c.joint / 2 < start + EPS || s + c.joint / 2 > end - EPS) continue;
         joints++;
-        if (joints > MAX_CURB_JOINTS) return `A curb draws at most ${MAX_CURB_JOINTS} joints: set longer units or draw a shorter curb.`;
+        if (joints > MAX_CURB_JOINTS) return `A curb draws at most ${MAX_CURB_JOINTS} joints: use longer units or a shorter curb.`;
         for (const at of c.joint > 0 ? [s - c.joint / 2, s + c.joint / 2] : [s]) {
           const p = add(a, u, at);
           plan.lines.push([p, add(p, across, c.width)]);
@@ -115,7 +115,7 @@ export function curb(path: readonly Pt[], closed: boolean, c: Curb): CurbPlan | 
   if (c.foundation && c.frontOverhang + c.backOverhang > 0) {
     const near = offsetPolyline(front, closed, -toward * c.frontOverhang);
     const far = offsetPolyline(front, closed, toward * (c.width + c.backOverhang));
-    if (!near || !far) return "The foundation is too wide for the path's corners: set smaller overhangs.";
+    if (!near || !far) return "The foundation is too wide for the corners: set smaller overhangs.";
     if (closed) plan.dashed.push(ring(near), ring(far));
     else plan.dashed.push([...near, ...[...far].reverse(), near[0]]);
   }

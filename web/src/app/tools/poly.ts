@@ -86,7 +86,7 @@ abstract class PolyTool extends BaseTool {
   hint(): string {
     if (this.points.length === 0) return "Click the first point · Tab X, Y";
     const close = this.points.length >= CLOSE_MIN_VERTICES ? " · Click the first point to close" : "";
-    return `Click the next point${close} · Tab length, angle · Enter finishes · Backspace undo point · Shift ${ANGLE_STEP_DEG}°`;
+    return `Click the next point${close} · Tab length, angle · Enter finishes`;
   }
 
   down(p: PointerInfo): void {
@@ -300,7 +300,7 @@ export class PolygonTool extends PolyTool {
   hint(): string {
     if (this.mode === "vertices") return `${super.hint()} · 1–3 mode`;
     const which = this.mode === "inner" ? "its boundary" : "the outside of the outlines round it";
-    return `Click inside an area the active layer's objects enclose for ${which} · 1–3 mode`;
+    return `Click inside an enclosed area for ${which} · 1–3 mode`;
   }
 
   key(e: KeyboardEvent): boolean {

@@ -10,9 +10,12 @@
     "quicklook": "sh scripts/quicklook.sh",
     "build:mac": "npm run stage && npm run quicklook && tauri build --config src-tauri/tauri.quicklook.conf.json",
     "tauri": "tauri",
-    "ios:init": "tauri ios init",
+    "ios:init": "tauri ios init && node scripts/ios-prepare.mjs",
     "ios": "tauri ios dev --config src-tauri/tauri.ios.dev.conf.json",
-    "ios:test": "tauri ios dev --features testhook --config src-tauri/tauri.ios.dev.conf.json --config src-tauri/tauri.ios.test.conf.json"
+    "ios:test": "tauri ios dev --features testhook --config src-tauri/tauri.ios.dev.conf.json --config src-tauri/tauri.ios.test.conf.json",
+    "android:init": "tauri android init && node scripts/android-prepare.mjs",
+    "android": "tauri android dev --config src-tauri/tauri.android.dev.conf.json",
+    "android:test": "tauri android dev --features testhook --config src-tauri/tauri.android.dev.conf.json --config src-tauri/tauri.android.test.conf.json"
   },
   "devDependencies": {
     "@tauri-apps/cli": "2.12.6"

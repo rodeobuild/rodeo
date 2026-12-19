@@ -832,7 +832,6 @@ async function settingsDialog(name: string, values: Readonly<Record<string, Reco
       check(FIELD.contour3d),
       length(FIELD.gridSpacing),
     ],
-    "Show Skirt and Show 3D Contour go with the 3D Mesh styles, and 3D Grid Spacing with the 3D Grid ones.",
   );
   if (!v) return null;
   const out: Record<string, RecordValue> = {};
@@ -939,7 +938,7 @@ export async function siteModelFromSourceDialog(): Promise<void> {
   const source = pointsOf(session, ids, elevationOf(session.doc, layerId));
   const surface = surfaceOf(source);
   if (!surface) {
-    toast("A site model takes 3D loci or 3D polygons with at least three points, not all in a line. Select them first.", "error");
+    toast("Select three or more 3D loci or 3D polygons first.", "error");
     return;
   }
   const asked = await settingsDialog("Site Model", defaults(session, surface), true);
@@ -989,7 +988,7 @@ export async function siteModelFromBoundaryDialog(): Promise<void> {
   if (!v || store.session !== session) return;
   const source = boundaryPoints(ring, v.num("spacing"), origin, v.num("elevation"));
   if (source.length > MAX_BOUNDARY_POINTS) {
-    toast(`That Grid Spacing makes ${source.length} points, more than a site model takes (${MAX_BOUNDARY_POINTS}): make it wider.`, "error");
+    toast(`That Grid Spacing makes ${source.length} points, more than a site model takes (${MAX_BOUNDARY_POINTS}). Make it wider.`, "error");
     return;
   }
   const surface = surfaceOf(source, ring);
@@ -1027,9 +1026,9 @@ function bringUp(s: EditSession, m: Model): boolean {
   return live ? redraw(s, live) : false;
 }
 
-const OUTSIDE = "Some of the surface is outside the Minimum and Maximum Elevation, so its contours aren't drawn: widen them, or turn on Extend Min/Max when Needed.";
+const OUTSIDE = "Some contours aren't drawn. Widen the Minimum and Maximum Elevation, or turn on Extend Min/Max.";
 
-const LIMITS_ALONE = "Site model updated, but grade limits alone leave the ground as it is: they only mark how far a pad's batter slopes may run. Make a planar pad inside them (AEC > Terrain > Create Planar Pad from Grade Limits), then update again.";
+const LIMITS_ALONE = "Site model updated. Grade limits alone change nothing. Make a planar pad inside them.";
 
 function updateModels(ids: readonly string[]): void {
   const r = attempt("Update Site Model", (s) =>
@@ -1369,7 +1368,7 @@ function recreate(id: string): void {
   );
   if (r) {
     setSelection([r.value]);
-    toast("The source data is out on the layer as a group of 3D loci. Change it (Enter Group), then select the site model and click Recreate from Source Data again.", "info");
+    toast("The source data is a group of 3D loci. Change it (Enter Group), then select the site model and click Recreate from Source Data.", "info");
   }
 }
 

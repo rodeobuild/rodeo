@@ -86,7 +86,7 @@ function items3d(frame: Frame): { list: Item[]; flat: number } {
 function refusal(count: number, plan: Plan3D): string | null {
   const plans = [plan.x, plan.y, plan.z].filter((p): p is AxisPlan => !!p);
   if (!plans.length) return "Choose an axis to align or distribute along.";
-  if (count === 0) return "Select objects that show in 3D: Align/Distribute 3D leaves 2D objects where they are.";
+  if (count === 0) return "Select 3D objects. 2D objects stay where they are.";
   if (plans.some((p) => p.how === "distribute") && count < 3) return "Distributing takes three 3D objects or more.";
   if (count < 2) return "Aligning takes two 3D objects or more.";
   return null;
@@ -119,7 +119,7 @@ export function alignDistribute3d(plan: Plan3D): void {
   if (groups.size > 0) {
     attempt("Align/Distribute 3D", (s) => s.batch(() => groups.forEach(({ d, ids }) => s.moveObjects3D(ids, d[0], d[1], d[2]))));
   }
-  if (flat > 0) toast(`${flat === 1 ? "A 2D object was" : `${flat} 2D objects were`} left where ${flat === 1 ? "it was" : "they were"}: Align/Distribute 3D moves objects that show in 3D.`, "info");
+  if (flat > 0) toast(`${flat === 1 ? "A 2D object was" : `${flat} 2D objects were`} left where ${flat === 1 ? "it was" : "they were"}.`, "info");
 }
 
 // ---- the dialog ---------------------------------------------------------------------------------
@@ -165,7 +165,7 @@ export async function alignDistribute3dDialog(): Promise<void> {
       z.el,
       h("p", {
         cls: "muted",
-        text: "2D objects stay where they are. Insertion points are those of symbols and plug-in objects, along the layer plane's X and Y; other objects go by their centres.",
+        text: "2D objects stay where they are.",
       }),
     ],
     check: () => {

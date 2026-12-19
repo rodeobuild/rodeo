@@ -113,7 +113,7 @@ export class ReshapeTool extends BaseTool {
       case "vertices":
         if (this.gesture?.kind === "move") return "Release to move the vertices";
         return this.pickedCount() > 0
-          ? "Drag a picked vertex to move them all · Shift adds · Delete removes them"
+          ? "Drag a picked vertex to move them · Shift adds · Delete removes them"
           : "Box or click vertices to pick them · Shift adds";
       case "edge":
         return this.gesture ? "Release to move the edge" : "Drag an edge to move it";

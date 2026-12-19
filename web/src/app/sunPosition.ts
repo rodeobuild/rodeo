@@ -142,7 +142,7 @@ export async function setSunPosition(): Promise<void> {
     cls: "muted",
     text: suns.length
       ? `OK aims the ${suns.length === 1 ? "selected directional light" : `${suns.length} selected directional lights`} at the sun.`
-      : "OK adds a directional light shining from the sun at the view's centre.",
+      : "OK adds a directional light from the sun at the view's centre.",
   });
 
   /** The settings typed, or why they can't be read and the field to fix. */

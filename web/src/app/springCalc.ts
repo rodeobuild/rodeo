@@ -94,7 +94,7 @@ export function solveSpring(k: SpringKnown): Spring | string {
   const bySolid = k.method === "outsideSolid" || k.method === "meanSolid";
   if (!(k.coils > 0)) return bySolid ? "Enter the solid height." : "Enter the number of active coils.";
   const active = bySolid ? activeFromSolid(k.ends, k.coils, d) : k.coils;
-  if (!(active > 0)) return "The solid height leaves no active coils: it must be more than the end coils' height.";
+  if (!(active > 0)) return "Solid height must be more than the end coils' height.";
   const { total, solid } = compressionCoils(k.ends, active, d);
   if (total > MAX_COILS) return `A spring has at most ${MAX_COILS} coils.`;
   if (!(k.g > 0)) return "Enter the material's modulus.";

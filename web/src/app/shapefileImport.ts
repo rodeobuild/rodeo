@@ -117,7 +117,7 @@ export async function importShapefiles(files: readonly File[], scene: Scene, vie
     return;
   }
   if (sets.length === 0) {
-    toast("Pick a shapefile's .shp with its .dbf, .shx and .prj (or a zip of them), a GeoJSON file, or a KML or KMZ file.", "info");
+    toast("Pick a shapefile (.shp with its .dbf, .shx, .prj), GeoJSON, KML or KMZ.", "info");
     return;
   }
   const noDbf = sets.filter((s) => s.fields.length === 0 && s.rows.length === 0).length;
@@ -160,7 +160,7 @@ export async function importShapefiles(files: readonly File[], scene: Scene, vie
   if (unprojected.length) body.push(field(unprojected.length < sets.length ? "Units (no .prj)" : "Coordinates in", units));
   body.push(field("Position", position));
   if (geographic) {
-    body.push(h("p", { cls: "muted", text: "Longitude and latitude are projected onto a flat plane about the data's centre, true to a few metres across a few kilometres." }));
+    body.push(h("p", { cls: "muted", text: "Projected onto a flat plane about the data's centre." }));
   }
   if (noDbf) body.push(h("p", { cls: "muted", text: `${noDbf === 1 ? "A file has" : `${noDbf} files have`} no .dbf beside it, so no attributes.` }));
 

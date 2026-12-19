@@ -39,7 +39,7 @@ export async function unitsDialog(): Promise<void> {
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Length unit" }), unit),
       shows,
-      h("p", { cls: "muted", text: "Nothing in the drawing moves: lengths are shown and typed in the new unit." }),
+      h("p", { cls: "muted", text: "Lengths are shown and typed in the new unit." }),
     ],
     check: () => ({ value: unit.value }),
   });

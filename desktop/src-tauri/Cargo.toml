@@ -25,6 +25,9 @@ tauri-plugin-dialog = "2"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 rand = "0.9"
+# signing in (auth.rs): the PKCE challenge, and the two calls to the server's token endpoint
+sha2 = "0.10"
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 tiny_http = { version = "0.12", optional = true }
 
 # Desktop only: a phone or tablet has one copy of an app, and its store replaces it.
@@ -36,6 +39,12 @@ tauri-plugin-updater = "2"
 [target.'cfg(target_os = "ios")'.dependencies]
 tauri-plugin-rodeo-native = { path = "native" }
 libc = "0.2"
+
+# Android: the same kind of calls, through Rodeo's own Kotlin (native/android).
+[target.'cfg(target_os = "android")'.dependencies]
+tauri-plugin-rodeo-native = { path = "native" }
+# bytes from the page arrive as base64 text there (files.rs, write_chunk)
+base64 = "0.23"
 
 # The Mac's own calls: the Dock's recent documents, and the "edited" dot in the close button.
 [target.'cfg(target_os = "macos")'.dependencies]

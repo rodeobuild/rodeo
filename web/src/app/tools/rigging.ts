@@ -169,7 +169,7 @@ const sectionFrom = (v: PrefValues): TrussSection => ({
 });
 
 const TRUSS_NOTE =
-  "From above: the top chords (a triangle's apex chord between its sides), ladder bars across and lacing corner to corner in each bay, the bays as near the spacing as divides each section evenly. A section shorter than the rest comes last, drawn red with Highlight. The truss must be wider than three chord widths, its bars and lacing no thicker than its chords, a folding truss unlaced.";
+  "The truss must be wider than three chord widths.";
 
 export class StraightTrussTool extends TwoPointTool {
   readonly id = "trussstraight";
@@ -190,7 +190,7 @@ export class StraightTrussTool extends TwoPointTool {
         { kind: "check", key: "direction", label: "Show Direction", value: t.direction },
         { kind: "length", key: "height", label: "Height", value: this.height, zero: true },
       ],
-      `The truss runs from the first point to the second, centred on the line, in sections a Connection Interval long. ${TRUSS_NOTE} Show Direction puts an arrowhead at its middle pointing from start to end. In 3D its underside hangs at the Height above the layer, its chords, bars and lacing drawn as tubes in the same sections; the plan and 3D are grouped together.`,
+      `It runs from the first point to the second. ${TRUSS_NOTE}`,
     );
     if (!v) return;
     this.t = { ...sectionFrom(v), interval: v.num("interval"), ladderSpacing: v.num("spacing"), direction: v.flag("direction") };
@@ -247,7 +247,7 @@ export class CurvedTrussTool extends PlaceTool {
         { kind: "number", key: "ladderArc", label: "Ladder Spacing Arc", value: t.ladderArc, min: 0, max: 360, unit: "°" },
         { kind: "length", key: "height", label: "Height", value: this.height, zero: true },
       ],
-      `The arc is centred on the click, its middle up the screen (toward the drag), the Diameter outside to outside, in sections a Segment Arc long. ${TRUSS_NOTE} The Diameter must be more than twice the width. In 3D its underside hangs at the Height above the layer, in the same sections as the plan.`,
+      `${TRUSS_NOTE} The Diameter must be more than twice the width.`,
     );
     if (!v) return;
     this.t = { ...sectionFrom(v), diameter: v.num("diameter"), totalArc: v.num("totalArc"), segmentArc: v.num("segmentArc"), ladderArc: v.num("ladderArc") };
@@ -389,7 +389,7 @@ export class PipeLadderTool extends TwoPointTool {
         { kind: "length", key: "sideDiameter", label: "Side Diameter", value: l.sideDiameter },
         { kind: "choice", key: "guides", label: "Guides", value: l.guides, options: GUIDES },
       ],
-      "Rectangle Insertion drags the ladder lying flat: its sides up the rectangle and its rungs across it, evenly spaced from the bottom to the top (one rung at the top), the pipes' centre lines on the rectangle or inside or outside it by the Guides. Point Insertion stands a ladder the Width wide up from the first point, its face along the drag: from above, its top rung and its sides' tops. Curved tops, custom rung spacing, rectangular sides, materials and tick marks aren't offered.",
+      "Rectangle Insertion lays the ladder flat. Point Insertion stands it up.",
     );
     if (!v) return;
     this.width = v.num("width");
@@ -440,7 +440,7 @@ export class RiggingPointTool extends PlaceTool {
         { kind: "text", key: "id", label: "ID", value: this.pointId },
         { kind: "check", key: "label", label: "Show label", value: this.showLabel },
       ],
-      "The schematic a rigging point shows without a symbol: a square the Size across round a circle, crossed through its middle on the point, a drag turning it; its Name and ID beside it. Symbols, baskets, allowable forces, Braceworks forces, the trim height and the element coordinate system aren't kept.",
+      "Drag to turn it.",
     );
     if (!v) return;
     this.size = v.num("size");
@@ -491,7 +491,7 @@ export class HoistTool extends PlaceTool {
         { kind: "check", key: "measure", label: "Show Measurement Label", value: this.measure },
         { kind: "text", key: "origin", label: "Origin", value: this.origin },
       ],
-      `The schematic a hoist shows without its library symbol: its motor a circle ${HOIST_SIZE} mm across times the scale, in quarters, centred on the point (a cross on the point when its position isn't shown), a drag turning it and its labels. The label shows its Hoist ID; the measurement label its X and Y from the hoist origin its Origin names (one the Hoist Origin tool placed), or from the drawing's origin when that's blank, measured when it's placed. Hook heights, chains, pick-up symbols, power, weights, capacities, forces and numbering aren't kept.`,
+      `Drag to turn it.`,
     );
     if (!v) return;
     this.hoistId = v.choice("id");
@@ -576,7 +576,7 @@ export class HoistOriginTool extends PlaceTool {
         { kind: "length", key: "labelX", label: "Label Offset X", value: this.labelX, zero: true, signed: true },
         { kind: "length", key: "labelY", label: "Label Offset Y", value: this.labelY, zero: true, signed: true },
       ],
-      "The schematic a hoist origin shows without a symbol: a square round a circle, crossed through its middle on the point (the origin), a drag turning it and its label; its Name centred the Label Offset from the point. The group placed takes the Name as its own (Object Info's Name), so a hoist's Origin finds it: a name already given to a layer or another object is refused, and the number at its end counts on after each. Symbols, notes and label classes aren't kept.",
+      "Drag to turn it.",
     );
     if (!v) return;
     this.name = v.choice("name").trim();
@@ -597,7 +597,7 @@ export class HoistOriginTool extends PlaceTool {
 
   protected placeProblem(): string | null {
     if (!this.name) return "Give the hoist origin a Name: hoists find it by its name.";
-    return nameTaken(this.name) ? `"${this.name}" already names a layer or object: give the hoist origin its own Name.` : null;
+    return nameTaken(this.name) ? `"${this.name}" is already taken. Give the hoist origin its own Name.` : null;
   }
 
   protected objectName(): string {
@@ -790,7 +790,7 @@ export class MotherGridTool extends ClicksTool {
     const v = await toolPrefs(
       "Mother Grid Preferences",
       [...sectionFields(t), { kind: "length", key: "interval", label: "Connection Interval", value: t.interval }, { kind: "length", key: "spacing", label: "Ladder Bar Spacing", value: t.ladderSpacing }],
-      `Click the mother grid's start and end, a hoist at each, then the connection point where its third hoist hangs to carry what's below (put on the truss's line, between its ends). The truss is drawn as Straight Truss draws it. ${TRUSS_NOTE} Each hoist is the Hoist tool's ${MOTHER_HOIST_SIZE} mm schematic, turned with the truss. Truss and hoist symbols, trim heights, chains, connections, forces and 3D aren't kept.`,
+      `Click the start and end, a hoist at each, then the connection point.`,
     );
     if (!v) return;
     this.t = { ...sectionFrom(v), interval: v.num("interval"), ladderSpacing: v.num("spacing"), direction: false };
@@ -925,16 +925,16 @@ export class RiggingLoadTool extends PathTool {
     const imperial = imperialUnits(store.session?.doc.info.units);
     const point = v.choice("point");
     const spread = v.choice("spread");
-    if (parseWeight(point, imperial) === null) toast("Point Load Weight: give a number, lb or kg after it if you like. It's kept as it was.", "info");
+    if (parseWeight(point, imperial) === null) toast("Point Load Weight: give a number, lb or kg if you like. It's kept as it was.", "info");
     else this.pointWeight = point;
     if (typeof distributedWeights(spread, false, 1, store.session?.doc.info.units) === "string")
-      toast("Distributed Load Weight: give a weight, or a weight / the length it's spread over (500/10). It's kept as it was.", "info");
+      toast("Distributed Load Weight: give a weight, or weight / length (500/10). It's kept as it was.", "info");
     else this.spreadWeight = spread;
   }
 
   hint(): string {
     if (this.kind === "distributed") return super.hint();
-    return this.press ? `Release to place · drag along the rigging to turn the label · Shift ${ANGLE_STEP_DEG}°` : "Click where the load hangs, or press and drag along the rigging · 1–2 load, 3–5 label";
+    return this.press ? `Release to place · drag along the rigging to turn · Shift ${ANGLE_STEP_DEG}°` : "Click where the load hangs, or drag along the rigging · 1–2 load, 3–5 label";
   }
 
   protected startHint(): string {
@@ -1068,7 +1068,6 @@ export class TrussJunctionTool extends PlaceTool {
         { kind: "length", key: "chord", label: "Chord Width", value: this.chord },
         { kind: "length", key: "height", label: "Height", value: this.height, zero: true },
       ],
-      "A junction block as wide as the truss it joins, with its chords out along each way: a 2-way corner, a 3-way tee, a 4-way cross or a 6-way cube (the two ways up and down drawn as a circle in plan). Its underside hangs at the Height above the layer. The block is a plain box with chord-width tubes out along each way, a width long; a library symbol isn't used.",
     );
     if (!v) return;
     this.kind = pick(JUNCTIONS, v.choice("kind"), "corner");
@@ -1120,7 +1119,6 @@ export class BasePlateTool extends PlaceTool {
         { kind: "length", key: "size", label: "Size", value: this.size },
         { kind: "length", key: "thickness", label: "Thickness", value: this.thickness },
       ],
-      "A square base plate the Size across, lying on the layer and the Thickness high: in plan its outline and a cross. A plain plate, with no holes or library symbol.",
     );
     if (!v) return;
     this.size = v.num("size");
@@ -1175,7 +1173,6 @@ export class TrussTowerTool extends PlaceTool {
         { kind: "length", key: "plate", label: "Base Plate Size", value: this.plateSize },
         { kind: "length", key: "thickness", label: "Base Plate Thickness", value: this.thickness },
       ],
-      "A tower of square section, the truss's width and chords, its four chords standing on a base plate and rising to the Height above it, with bars across at each bay and lacing down each face. In plan, the plate and the tower's footprint. The plate lies on the layer.",
     );
     if (!v) return;
     this.t = { profile: "box", width: v.num("width"), chord: v.num("chord"), ladderBar: v.num("ladderBar"), lacing: v.num("lacing"), folding: false, highlight: false };

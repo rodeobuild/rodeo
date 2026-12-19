@@ -62,7 +62,7 @@ async function json<T>(method: string, path: string, body?: unknown): Promise<T>
 function plainStatus(res: Response): string {
   if (res.status === 413) return "It is too large for the server to take";
   if (res.status === 502 || res.status === 503 || res.status === 504 || (res.status >= 520 && res.status <= 527)) {
-    return `The Rodeo server didn't answer (${res.status}). It may be restarting after an update: try again in a minute`;
+    return `The Rodeo server didn't answer (${res.status}). Try again in a minute.`;
   }
   return `${res.status} ${res.statusText}`.trim();
 }

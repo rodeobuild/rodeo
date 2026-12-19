@@ -82,7 +82,7 @@ export function joinSelection(trim: boolean): void {
     edits.push({ line, end: t < 0.5 ? 0 : 1 });
   }
   if (edits.length === 0) {
-    toast(trim ? "Those lines meet already." : "Those lines meet or cross already: Join (No Trim) leaves them as they are.", "info");
+    toast(trim ? "Those lines meet already." : "Those lines meet or cross already. Join (No Trim) leaves them.", "info");
     return;
   }
   attempt(label, (s) =>

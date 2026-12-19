@@ -10,6 +10,8 @@ import { get, run } from "../db.ts";
 import { cleanLine, DAY, HOUR, inMs, MINUTE, newId, nowIso } from "../util.ts";
 import { type FetchedDoc, fetchClientDoc } from "./fetch.ts";
 import {
+  APP_CLIENT,
+  APP_CLIENT_ID,
   type Client,
   cimdUrlProblem,
   DCR_FORMAT,
@@ -134,6 +136,7 @@ async function resolveDocument(url: string): Promise<Resolved> {
 /** Resolves an app's client_id to the app Rodeo shows and sends codes to, or says why it can't. */
 export async function resolveClient(clientId: string): Promise<Resolved> {
   if (clientId.length > MAX_URL) return refused(UNKNOWN);
+  if (clientId === APP_CLIENT_ID) return { ok: true, client: APP_CLIENT };
   if (DCR_FORMAT.test(clientId)) {
     const row = get<{ name: string; redirect_uris_json: string }>(
       "SELECT name, redirect_uris_json FROM oauth_clients WHERE id = ?",
@@ -216,11 +219,12 @@ export function registerClient(body: unknown): { readonly status: 201 | 400; rea
 
 /** Whether Rodeo knows an app id: a registration that exists, or a well-formed metadata address. */
 export function clientKnown(clientId: string): boolean {
+  if (clientId === APP_CLIENT_ID) return true;
   if (DCR_FORMAT.test(clientId) && get<{ id: string }>("SELECT id FROM oauth_clients WHERE id = ?", clientId)) return true;
   return cimdUrlProblem(clientId) === null;
 }
 
-/** Records that a registered app was used now. A metadata address has no row, so nothing is written for it. */
+/** Records that a registered app was used now. A metadata address or Rodeo's own app has no row, so nothing is written for it. */
 export function markClientUsed(clientId: string): void {
   if (!DCR_FORMAT.test(clientId)) return;
   run("UPDATE oauth_clients SET last_used_at = ? WHERE id = ?", nowIso(), clientId);

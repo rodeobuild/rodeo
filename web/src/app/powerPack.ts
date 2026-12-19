@@ -177,7 +177,7 @@ export async function drapeSurfaceDialog(): Promise<void> {
       field("U Direction", u, "points"),
       field("V Direction", v, "points"),
       field("Plane Z Value", plane, lengthSuffix(units)),
-      h("p", { cls: "muted", text: `The objects run from ${formatLengthValue(low, units)} to ${formatLengthValue(high, units)} high. More points follow them more closely; the surface hangs straight down from them to the Plane Z Value, and doesn't fold under anything.` }),
+      h("p", { cls: "muted", text: `Objects run from ${formatLengthValue(low, units)} to ${formatLengthValue(high, units)} high.` }),
     ],
     check: () => {
       const nu = count(u, "U Direction");
@@ -222,7 +222,7 @@ export function revolveWithRailSelection(): void {
   if (!layerId) return;
   const curves = selectedCurves();
   if (curves.length !== 3) {
-    toast("Select three curves for Revolve with Rail: the axis, the profile and the rail, in that order.", "info");
+    toast("Revolve with Rail needs three curves: the axis, the profile, then the rail.", "info");
     return;
   }
   let first: string | null = null;
@@ -417,7 +417,6 @@ export async function extendNurbsDialog(): Promise<void> {
       dialogField(surface ? "Select Edge" : "Select End Point", which, ""),
       dialogField("Type", kind, ""),
       dialogField("Distance", distance, lengthSuffix(units)),
-      h("p", { cls: "muted", text: "The 3D view shows the extension in orange. A Smooth Extension carries on round the curve the last points make; a Linear one, straight on." }),
     ],
     check: () => {
       const mm = length();
@@ -510,14 +509,14 @@ export async function rebuildNurbsDialog(): Promise<void> {
   const body: HTMLElement[] = [];
   if (curves.length) body.push(dialogField("Number of Points", points, ""));
   if (meshes.length) body.push(dialogField("U Direction", u, "points"), dialogField("V Direction", v, "points"));
-  body.push(h("label", { cls: "menu-dialog-check" }, keep, "Keep Original"), deviation, h("p", { cls: "muted", text: "Fewer points simplify it, but it moves further from the original; the 3D view shows the rebuilt shape in orange." }));
+  body.push(h("label", { cls: "menu-dialog-check" }, keep, "Keep Original"), deviation);
   const r = await showDialog<NonNullable<ReturnType<typeof results>>>({
     title: "Rebuild NURBS",
     okLabel: "OK",
     body,
     check: () => {
       const found = results();
-      if (!found) return { error: `Enter at least 3 points for a curve and 4 each way for a surface, up to ${MAX_REBUILD_POINTS}.`, focus: curves.length ? points : u };
+      if (!found) return { error: `A curve needs 3 to ${MAX_REBUILD_POINTS} points; a surface needs 4 each way.`, focus: curves.length ? points : u };
       if (found.problem) return { error: found.problem, focus: u };
       return { value: found };
     },
@@ -558,8 +557,8 @@ export async function filletSurfaceDialog(): Promise<void> {
   const pair = filletPair();
   if (!s || pair.length !== 2) return;
   const [a, b] = [s.solidTriangles(pair[0].id), s.solidTriangles(pair[1].id)];
-  if (isClosedMesh(a) || isClosedMesh(b)) return toast("Create Fillet Surface takes two open surfaces: Fillet Edge rounds a solid's edges.", "info");
-  if ((a.length + b.length) / 9 > csgLimit()) return toast(`These meshes have more than ${MAX_CSG_TRIANGLES.toLocaleString("en")} faces between them, too many to fillet.`, "info");
+  if (isClosedMesh(a) || isClosedMesh(b)) return toast("Create Fillet Surface needs two open surfaces. Use Fillet Edge on solids.", "info");
+  if ((a.length + b.length) / 9 > csgLimit()) return toast(`These meshes have more than ${MAX_CSG_TRIANGLES.toLocaleString("en")} faces, too many to fillet.`, "info");
   const units = s.doc.info.units;
   const radius = dialogInput("Fillet Radius", formatLengthValue(fillet.radius, units));
   const section = dialogSelect(
@@ -601,7 +600,7 @@ export async function filletSurfaceDialog(): Promise<void> {
       showLines([]);
       return;
     }
-    status.textContent = "The 3D view shows the fillet in orange. Reversing a normal moves it into another corner between the surfaces.";
+    status.textContent = "Reverse a normal to move the fillet to another corner.";
     showLines(loftWires(found.rings, false));
   };
   for (const el of [radius, section, flipA, flipB]) el.addEventListener("change", preview);

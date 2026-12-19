@@ -40,7 +40,7 @@ function clicked(hit: FaceHit | null, _shift: boolean, e: MouseEvent): void {
   };
   const at = hit?.point ?? onPlane();
   if (!at) {
-    toast("That click met nothing to put a 3D locus on: the view looks away from the plane it would lie on.", "info");
+    toast("That click met nothing: the view looks away from the plane.", "info");
     return;
   }
   place(at[0], at[1], at[2] - layerElevation());
@@ -82,7 +82,7 @@ export class Locus3DTool extends BaseTool {
   }
 
   hint(): string {
-    return settings.elevation ? "Click to place a 3D locus at the Elevation in Preferences" : "Click to place a 3D locus on the layer's plane (Elevation in Preferences)";
+    return settings.elevation ? "Click to place a 3D locus at the Elevation in Preferences" : "Click to place a 3D locus on the layer's plane";
   }
 
   move(p: PointerInfo): void {
@@ -102,7 +102,7 @@ export class Locus3DTool extends BaseTool {
     const v = await toolPrefs(
       "3D Locus Preferences",
       [{ kind: "length", key: "elevation", label: "Elevation", value: settings.elevation, zero: true, signed: true }],
-      "How far above the layer's plane a locus lies when it's placed in Top/Plan, or on nothing in the 3D view with no working plane active.",
+      "How far above the layer's plane a locus is placed.",
     );
     if (v) settings.elevation = v.num("elevation");
   }

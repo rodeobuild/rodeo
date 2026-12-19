@@ -10,6 +10,7 @@ import { installGestures } from "./gestures.ts";
 import { openFromLaunchQueue, registerServiceWorker } from "./install.ts";
 import "./keyboard.ts";
 import { applyTouchLayout, blockPageZoom, COARSE } from "./layout.ts";
+import { appHub } from "./hub.ts";
 import { mountQuickBar } from "./quickbar.ts";
 import { paletteButton } from "./sheet.ts";
 
@@ -18,6 +19,7 @@ onReady((ctx) => {
   installGestures(ctx);
   if (COARSE) mountQuickBar(ctx);
   openFromLaunchQueue(ctx);
+  appHub();
 });
 
 blockPageZoom();

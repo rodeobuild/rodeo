@@ -65,7 +65,7 @@ export function joinCard(): HTMLElement {
       btn.addEventListener("click", () => openSignIn("", undefined, "email", "start"));
       actions.append(btn);
     }
-    body.replaceChildren(benefitList(cfg, "short", 4), actions, h("p", { cls: "hub-join-fine", text: "Free, with no card and no password. Rodeo works without an account too." }));
+    body.replaceChildren(benefitList(cfg, "short", 4), actions, h("p", { cls: "hub-join-fine", text: "Free. No card, no password." }));
   };
   onConfig(render);
   onUser(render);

@@ -71,7 +71,7 @@ export function hopPoints(piece: HopPiece, at: Pt, radius: number, down: boolean
 export function hopRefusal(piece: HopPiece, at: Pt, radius: number): string {
   const fromA = Math.hypot(at.x - piece.a.x, at.y - piece.a.y);
   const fromB = Math.hypot(at.x - piece.b.x, at.y - piece.b.y);
-  return Math.min(fromA, fromB) < radius - EPS ? "The crossing is too near the end of the line's straight piece for a hop that size." : "";
+  return Math.min(fromA, fromB) < radius - EPS ? "The crossing is too near the end of the line for a hop that size." : "";
 }
 
 /** The line rebuilt as a polyline with the hop put into `piece`. */

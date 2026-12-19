@@ -30,7 +30,7 @@ export function triangleApex(mode: TriangleMode, a: Pt, b: Pt, first: number, se
   const back = { x: -u.x, y: -u.y };
   if (mode === "sides") {
     const [s2, s3] = [first, second];
-    if (!(s2 > 0 && s3 > 0) || !(len + s2 > s3 && len + s3 > s2 && s2 + s3 > len)) return "The sum of the lengths of any two sides of the triangle must be greater than the remaining side.";
+    if (!(s2 > 0 && s3 > 0) || !(len + s2 > s3 && len + s3 > s2 && s2 + s3 > len)) return "Two sides must add up to more than the third side.";
     const cos = (len * len + s3 * s3 - s2 * s2) / (2 * len * s3);
     return off(a, u, Math.acos(Math.max(-1, Math.min(1, cos))), s3);
   }

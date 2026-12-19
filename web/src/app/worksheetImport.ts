@@ -101,7 +101,7 @@ export async function importWorksheet(file: File): Promise<void> {
     const rows = sheet.rows.length;
     const cols = sheet.widths.length;
     const f = chosen.uncalculated ?? 0;
-    const empty = f ? ` ${f} ${f === 1 ? "formula" : "formulas"} the file holds with no value calculated ${f === 1 ? "was" : "were"} left empty: open it in a spreadsheet and save it again to keep ${f === 1 ? "its value" : "their values"}.` : "";
+    const empty = f ? ` ${f} ${f === 1 ? "formula" : "formulas"} with no value calculated ${f === 1 ? "was" : "were"} left empty: open it in a spreadsheet and save it again to keep ${f === 1 ? "its value" : "their values"}.` : "";
     // hidden rows come in with their values, and a hidden sheet is said so
     const hiddenCount = chosen.hiddenRows ?? 0;
     const hidden = hiddenCount ? ` ${hiddenCount} hidden ${hiddenCount === 1 ? "row came" : "rows came"} in with ${hiddenCount === 1 ? "its" : "their"} values.` : "";

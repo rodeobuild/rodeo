@@ -70,7 +70,7 @@ function chooseColumns(racks: readonly { readonly id: string; readonly label: st
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Select Rack" }), select),
       h("div", { cls: "ccad-scroll" }, h("table", { cls: "ccad-table" }, h("thead", {}, h("tr", {}, h("th", { text: "#" }), h("th", { text: "Use" }), h("th", { text: "Column" }))), tbody)),
       h("div", { cls: "ccad-actions" }, button("Select All Columns", true), button("Deselect All Columns", false)),
-      h("p", { cls: "muted", text: "Drag a row to change the columns' order. The worksheet lists the rack's equipment at each position from the top, its free units, and the equipment below it." }),
+      h("p", { cls: "muted", text: "Drag a row to change the columns' order." }),
     ],
     check: () => {
       const used = order.filter((c) => c.use).map((c) => c.name);

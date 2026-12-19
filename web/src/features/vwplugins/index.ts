@@ -152,7 +152,7 @@ export async function install(files: readonly File[]): Promise<void> {
   }
   await load();
   if (!done.length && !refused.length) {
-    await showAlert("Install Vectorworks Plug-ins", "None of those files is a Vectorworks plug-in (.vsm, .vst or .vso, or a .zip holding them).");
+    await showAlert("Install Vectorworks Plug-ins", "None of those is a Vectorworks plug-in: pick .vsm, .vst or .vso files.");
     return;
   }
   const lines = [
@@ -177,7 +177,7 @@ async function openManager(): Promise<void> {
   const list = h("div", { cls: "pi-list", attrs: { role: "list" } });
   const fill = (): void => {
     if (!installed.length) {
-      list.replaceChildren(h("p", { cls: "pi-empty muted", text: "None installed. Install… takes .vsm, .vst and .vso files with the .py files they import, or a zipped plug-in folder." }));
+      list.replaceChildren(h("p", { cls: "pi-empty muted", text: "None installed. Install… takes .vsm, .vst or .vso files." }));
       return;
     }
     list.replaceChildren(
@@ -210,7 +210,7 @@ async function openManager(): Promise<void> {
     okLabel: "Done",
     cls: "pi-dialog",
     body: [
-      h("p", { cls: "pi-note", text: "Plug-ins made with Vectorworks' Plug-in Manager, in Python or Vectorscript. They run in this browser, on the drawing in front; installed ones stay in this browser." }),
+      h("p", { cls: "pi-note", text: "Plug-ins made in Vectorworks' Plug-in Manager. They stay in this browser." }),
       list,
       h("div", { cls: "pi-manager-actions" }, add),
     ],

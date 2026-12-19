@@ -51,13 +51,13 @@ export class HeliodonTool extends BaseTool {
         { kind: "number", key: "hour", label: "Solar time, hours", value: Math.floor(minutes / 60), min: 0, max: 23, integer: true },
         { kind: "number", key: "minute", label: "Minutes", value: minutes % 60, min: 0, max: 59, integer: true },
       ],
-      "South is a negative latitude. A new Heliodon copies one the drawing has, set to this sun.",
+      "South is a negative latitude.",
     );
     if (v) this.sun = { latitude: v.num("latitude"), month: Number(v.choice("month")), day: v.num("day"), hour: v.num("hour") + v.num("minute") / 60 };
   }
 
   hint(): string {
-    return "Click to place a Heliodon · Preferences set its latitude, date and time";
+    return "Click to place a Heliodon · Preferences set its latitude, date, time";
   }
 
   move(p: PointerInfo): void {

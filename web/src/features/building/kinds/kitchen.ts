@@ -131,7 +131,7 @@ function hardware(out: Face[], style: string, upright: boolean, x: number, z: nu
 export const kitchen: BuildingKind = {
   name: "Rodeo Kitchen Units",
   label: "Kitchen Units",
-  blurb: "A run of base, wall or tall kitchen units, or an island, with fronts, handles, a worktop, a sink and a hob",
+  blurb: "Base, wall or tall kitchen units, or an island",
   place: "linear",
   fields: [
     text("Mark", "Mark"),

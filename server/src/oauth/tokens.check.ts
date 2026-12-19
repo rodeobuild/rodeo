@@ -124,8 +124,11 @@ try {
   expect("no resource named gives null", shared.checkResource([], SITE) === null);
   const endpointForms = [RESOURCE, "https://RODEO.build/mcp/", "https://rodeo.build", "https://rodeo.build/", "https://rodeo.build:443/mcp"];
   expect("the endpoint and the bare origin all name the resource", endpointForms.every((r) => shared.checkResource([r], SITE) === RESOURCE));
+  // /api is the API resource (Rodeo's own app's), and naming both resources at once is refused
+  expect("the API address names the API resource", shared.checkResource(["https://RODEO.build/api/"], SITE) === "https://rodeo.build/api");
+  expect("naming both resources is bad", shared.checkResource([RESOURCE, "https://rodeo.build/api"], SITE) === "bad");
   const badResources: string[][] = [
-    ["https://rodeo.build/api"],
+    ["https://rodeo.build/api/v1"],
     ["https://evil.example/mcp"],
     [RESOURCE, "https://evil.example/mcp"],
     ["https://rodeo.build/mcp?x=1"],

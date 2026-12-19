@@ -265,7 +265,7 @@ class TimelapseDialog {
     );
     const first = SOURCES.find((k) => ok[k]);
     if (!first) {
-      this.note.textContent = "Nothing to show: this drawing has no recorded history and is not a cloud drawing.";
+      this.note.textContent = "Nothing to show: no history, and not a cloud drawing.";
       this.exportBtn.disabled = true;
       this.sourceSel.disabled = true;
       return;
@@ -302,10 +302,10 @@ class TimelapseDialog {
   private noteText(): string {
     const notes: string[] = [];
     if (this.source?.kind === "history" && this.source.ops.length === 0) {
-      notes.push("No changes are recorded: the timelapse shows the drawing as it was opened.");
+      notes.push("No changes are recorded.");
     }
     if (store.fileSize > LARGE_BYTES) {
-      notes.push("This drawing is over 100 MB, so each frame takes longer. Showing one layer makes it faster.");
+      notes.push("This drawing is over 100 MB. Showing one layer makes it faster.");
     }
     return notes.join(" ");
   }
@@ -397,7 +397,7 @@ class TimelapseDialog {
     if (store.fileSize > LARGE_BYTES && layer === "visible") {
       const ok = await confirmDialog(
         "Large drawing",
-        "This drawing is over 100 MB, so every frame takes longer. Showing one layer makes it faster. Export all visible design layers anyway?",
+        "This drawing is over 100 MB. Export all visible design layers anyway?",
         "Export",
       );
       if (!ok) return;

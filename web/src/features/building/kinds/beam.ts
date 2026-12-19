@@ -39,7 +39,7 @@ interface Piece {
 export const beam: BuildingKind = {
   name: "Rodeo Beam",
   label: "Beam",
-  blurb: "A timber, glulam, steel, concrete or flitch beam, or a concrete lintel, sloped if need be",
+  blurb: "A timber, glulam, steel, concrete or flitch beam, or a concrete lintel",
   place: "linear",
   fields: [
     length("Length", "Length", 4000, { group: "Size" }),

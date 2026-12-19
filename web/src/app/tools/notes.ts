@@ -113,7 +113,7 @@ export class RedlineTool extends BaseTool {
         { kind: "number", key: "tag", label: "Tag Length", value: this.tagMm, min: 5, max: 300, unit: "mm" },
         { kind: "number", key: "text", label: "Text Size", value: this.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      "Sizes are on paper: a layer at 1:n draws them n times larger. The redline is red, unfilled: a cloud, its corners rounded (Radius) or plain (Simple); the dashed styles take the drawing's first dashed line type, and stay solid in a drawing that has none. The tag stands up and out past the outline's top corner, to the right (Auto and Right) or left, with today's date and the names shown over a line of the tag length and the notation wrapped under it.",
+      "Sizes are on paper.",
     );
     if (!v) return;
     this.style = REDLINE_STYLES.find((s) => s.value === v.choice("style"))?.value ?? "cloud";
@@ -133,7 +133,7 @@ export class RedlineTool extends BaseTool {
   hint(): string {
     const keys = "1–4 mode";
     if (this.mode === "freehand") return this.stroke ? "Release to close the outline" : `Press and drag round the change · ${keys}`;
-    if (this.mode === "polygon") return this.points.length ? "Click the next corner · click the first, double-click or Enter closes it" : `Click the first corner · ${keys}`;
+    if (this.mode === "polygon") return this.points.length ? "Click the next corner · Enter or the first corner closes it" : `Click the first corner · ${keys}`;
     return this.points.length ? "Click or release at the opposite corner" : `Drag round the change or click a corner · ${keys}`;
   }
 
@@ -248,7 +248,7 @@ export class RedlineTool extends BaseTool {
       { kind: "text", key: "notation", label: "Redline Notation", value: "" },
       { kind: "text", key: "authorized", label: "Authorized By", value: this.authorized },
       { kind: "text", key: "assigned", label: "Assigned To", value: this.assigned },
-    ], this.showAssignee ? undefined : "The tag shows who it is assigned to only when Show Assignee is on in the tool's Preferences.").finally(() => {
+    ], this.showAssignee ? undefined : "The tag shows the assignee only when Show Assignee is on.").finally(() => {
       this.busy = false;
     });
     if (!v) return;
@@ -356,7 +356,7 @@ export class GeneralNotesTool extends BaseTool {
         { kind: "number", key: "titleSize", label: "Title Text Size", value: this.titleMm, min: 0.5, max: 50, unit: "mm" },
         { kind: "number", key: "textSize", label: "Body Text Size", value: this.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      "Sizes are on paper: a layer at 1:n draws them n times larger. Each column is the overall width, the notes' text starting the indent past their marks and wrapped to the rest; Line Spacing is the blank lines between notes. Several columns fill left to right to about the same depth, a note moving whole to the next column unless it may break across.",
+      "Sizes are on paper.",
     );
     if (!v) return;
     this.title = v.choice("title");
@@ -408,7 +408,7 @@ export class GeneralNotesTool extends BaseTool {
     };
     const layout = scale === null ? null : generalNotes(at, notes, look);
     if (!layout) {
-      toast("The general notes need an overall width wider than the note text indent.", "info");
+      toast("Make the overall width wider than the note text indent.", "info");
       return;
     }
     addPieces("General Notes", [markerParts({ outlines: [], lines: layout.lines, circles: [], filled: [], texts: layout.texts })]);

@@ -80,7 +80,7 @@ export function installLookSuggestions(): void {
       art: lookThumb(look.id),
       artKind: "picture",
       title: `Used to ${look.name}?`,
-      text: "Rodeo can lay out its menus, tools, words and shortcuts the way you know them. Change it any time in View › Work Like.",
+      text: "Menus, tools and shortcuts like the app you know.",
       action: `Work Like ${look.name}`,
       refuse: "Not now",
       wanted: open,

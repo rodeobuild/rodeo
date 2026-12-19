@@ -611,7 +611,7 @@ function detach(id: string): void {
     }),
   );
   const g = store.session ? gradeById(store.session.doc, id) : null;
-  toast(g?.value(FIELD.detached) === true ? "Detached: this grade no longer shares elevations or moves with those it touches. Click again to join it back." : "Joined back to the grades it touches.", "info");
+  toast(g?.value(FIELD.detached) === true ? "Detached. Click again to join it back." : "Joined back to the grades it touches.", "info");
 }
 
 const select = (options: readonly string[], value: string, label: string): HTMLSelectElement => {
@@ -797,7 +797,7 @@ async function settingsDialog(doc: VwxDocument, start: { e1: number; e2: number;
     ],
     check: () => {
       const r = globalOnly ? { e1: start.e1, e2: start.e2 } : solved();
-      if (!r) return { error: "Those two parameters don't give the two elevations: type a value for each.", focus: firstVal };
+      if (!r) return { error: "Type a value for each of the two parameters.", focus: firstVal };
       const scale = fig(markerScale, 0.01, 100);
       if (!globalOnly && scale === null) return { error: "Type a marker scale from 0.01 to 100.", focus: markerScale };
       const pts = fig(textPoints, 1, 500);

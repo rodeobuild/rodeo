@@ -17,8 +17,8 @@ export class AddDimensionsTool extends BaseTool {
   private live: Pt | null = null;
 
   hint(): string {
-    if (!addingTo()) return "Add Dimensions: right-click a chain or linear dimension and choose Add Dimension(s)";
-    return "Click where each new witness line ends · double-click or Enter ends · Backspace takes back the last · Esc ends";
+    if (!addingTo()) return "Add Dimensions: right-click a dimension and choose Add Dimension(s)";
+    return "Click where each witness line ends · Enter ends · Esc cancels";
   }
 
   down(p: PointerInfo): void {

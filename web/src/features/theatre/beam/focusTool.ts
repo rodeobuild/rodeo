@@ -31,15 +31,14 @@ export class FocusInstrumentTool extends BaseTool {
     const v = await toolPrefs(
       "Focus Instrument Preferences",
       [{ kind: "length", key: "height", label: "Focus Height", value: this.height, zero: true }],
-      "A new focus lands on a plane this high above the stage floor (a performer's head is about 1.7 m). " +
-        "An instrument that's already focused keeps its own height.",
+      "A new focus lands this high above the stage floor.",
     );
     if (!v) return;
     this.height = v.num("height");
   }
 
   hint(): string {
-    if (!this.picked) return "Click an instrument to pick it up, then click where its beam should land";
+    if (!this.picked) return "Click an instrument to pick it up, then click where its beam lands";
     const at = this.cursorAt ?? this.picked.at;
     const f = focused(this.picked, at, this.focusZ());
     const beam = lengthText(poolSize(f, f.beamDeg));
@@ -58,11 +57,11 @@ export class FocusInstrumentTool extends BaseTool {
     }
     const near = this.nearest(p.screen);
     if (!near) {
-      toast("No instrument within 20 px of that point. Click closer to its hanging point.", "info");
+      toast("No instrument within 20 px. Click closer to its hanging point.", "info");
       return;
     }
     if (!near.native) {
-      toast("That's a Vectorworks device, whose focus Rodeo doesn't set. Use a Rodeo instrument.", "info");
+      toast("Rodeo can't focus a Vectorworks device. Use a Rodeo instrument.", "info");
       return;
     }
     this.picked = near;

@@ -88,14 +88,14 @@ export function checkEngine(): number {
   const chromeLines = privacyLines(chrome);
   expect("privacy: chrome sends the voice to Google, three lines", chromeLines.length === 3 && !!chromeLines[0]?.includes("Google"), `${chromeLines.length} lines`);
   expect("privacy: only the words, never the voice", chromeLines[1] === "Rodeo gets only the words, and never records or keeps your voice.", chromeLines[1]);
-  expect("privacy: the agent's line last", !!chromeLines[2]?.startsWith("Rodeo's agent then"), chromeLines[2]);
+  expect("privacy: the agent's line last", !!chromeLines[2]?.startsWith("Your words, the selection"), chromeLines[2]);
   expect("privacy: on this computer", privacyLines({ ...chrome, onDevice: true })[0] === "Speech is recognised on this computer: your voice doesn't leave it.");
 
   const serverIn: PrivacyInput = { browser: "chrome", engine: "server", onDevice: false, by: "Google, through OpenRouter", under: "£0.01" };
   const serverLines = privacyLines(serverIn);
   expect("privacy: the server names who turns speech into text", !!serverLines[0]?.includes("(Google, through OpenRouter)"), serverLines[0]);
   expect("privacy: the server's cost is under the stated amount", !!serverLines[1]?.endsWith("usually under £0.01."), serverLines[1]);
-  expect("privacy: the server is free with no amount", !!privacyLines({ ...serverIn, under: null })[1]?.endsWith("Turning it into text is free on this server."));
+  expect("privacy: the server is free with no amount", !!privacyLines({ ...serverIn, under: null })[1]?.endsWith("It's free on this server."));
 
   const fmt = (n: number, c: string): string => `${c}:${n.toFixed(4)}`;
   // speech, agent, currency, the line

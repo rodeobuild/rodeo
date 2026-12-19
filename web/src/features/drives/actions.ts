@@ -97,7 +97,7 @@ async function saveCopy(label: string, name: string, write: (bytes: Uint8Array) 
     done();
   }
   if (store.session !== session || edited) {
-    toast(`Saved a copy to ${label} as ${name}. Changes made while it saved are not in that copy.`, "info");
+    toast(`Saved a copy to ${label} as ${name}. Changes made while saving aren't in it.`, "info");
     return;
   }
   session.markSaved();

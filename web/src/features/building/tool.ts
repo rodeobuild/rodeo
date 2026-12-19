@@ -109,7 +109,7 @@ export class BuildingTool extends BaseTool {
     if (kind.place === "point") return this.start ? `Release where the ${what} faces · Shift ${ANGLE_STEP_DEG}°` : `Click to place a ${what}, or drag to turn it`;
     if (kind.place === "linear") return this.start || this.first ? `Click or release at the ${what}'s end · Shift ${ANGLE_STEP_DEG}°` : `Drag from the ${what}'s start to its end, or click both`;
     if (this.outline(kind) && this.mode === "rectangle") return this.start || this.first ? "Click or release at the opposite corner · Esc cancels" : `Drag across the ${what}, or click two corners · 2 for a polygon`;
-    if (this.path?.length) return `Click the next corner · Double-click or Enter ends the ${what} · Backspace takes a corner back · Esc cancels`;
+    if (this.path?.length) return `Click the next corner · Enter ends the ${what} · Esc cancels`;
     return `Click each corner of the ${what}${this.outline(kind) ? " · 1 for a rectangle" : ""}`;
   }
 

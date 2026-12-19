@@ -98,7 +98,7 @@ const FIXTURE_TYPES: Options<FixtureType> = [
 ];
 
 const NOTE =
-  "The indicator stays the same size on paper: the 2D Scale Factor times the layer's scale. On a wall the end of its stem goes on the click, the symbol standing off toward the drag (up the screen for a click); on the ceiling or floor its middle goes there. The mounting height, text style, circuiting record and 3D plate aren't kept.";
+  "Size on paper: the 2D Scale Factor times the layer's scale.";
 
 /** An indicator's shared fields: its size, and whether its label turns with it. */
 interface Common {
@@ -137,7 +137,7 @@ abstract class IndicatorTool extends PlaceTool {
   protected abstract drawing(k: number): IndicatorDrawing;
 
   hint(): string {
-    return `${super.hint()} · on a wall the stem's end on the point, the symbol toward the drag`;
+    return `${super.hint()} · on a wall, the stem's end on the point`;
   }
 
   protected shapes(at: Pt, angle: number): Part[] | null {
@@ -166,7 +166,7 @@ export class ReceptacleTool extends IndicatorTool {
         { kind: "choice", key: "location", label: "Location", value: r.location, options: LOCATIONS },
         ...commonFields(this.common),
       ],
-      `${NOTE} Special Purpose, Electric Range and Junction Box keep their own lines whatever the Config.`,
+      `${NOTE} Special Purpose, Electric Range and Junction Box ignore Config.`,
     );
     if (!v) return;
     this.r = { config: pick(RECEPTACLE_CONFIGS, v.choice("config"), "duplex"), label: v.choice("label"), type: pick(RECEPTACLE_TYPES, v.choice("type"), "regular"), location: pick(LOCATIONS, v.choice("location"), "wall") };
@@ -191,7 +191,7 @@ export class SwitchTool extends IndicatorTool {
         { kind: "text", key: "label", label: "Config Label", value: this.s.label },
         ...commonFields(this.common),
       ],
-      `${NOTE} A regular switch's $ stands just off the wall, its label (3, 4, D, P…) low beside it; a ceiling pull is centred on the point.`,
+      `${NOTE} A regular switch's $ stands just off the wall, its label low beside it.`,
     );
     if (!v) return;
     this.s = { config: pick(SWITCH_CONFIGS, v.choice("config"), "regular"), label: v.choice("label") };
@@ -245,7 +245,7 @@ export class IncandescentFixtureTool extends IndicatorTool {
         { kind: "check", key: "emergency", label: "Emergency", value: f.emergency },
         ...commonFields(this.common),
       ],
-      `${NOTE} A wall washer's half and an emergency light's half are filled in the pen's colour at half strength.`,
+      `${NOTE} Those halves fill in the pen's colour at half strength.`,
     );
     if (!v) return;
     this.f = {

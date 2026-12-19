@@ -144,7 +144,7 @@ async function customPerspectiveDialog(project: (patch: Partial<typeof store.viz
     title: "Set Custom Perspective",
     okLabel: "Set",
     body: [
-      h("p", { cls: "muted", text: `The angle the 3D view sees from the top of the picture to its bottom: smaller flattens the view as a long lens does, larger deepens it. Narrow is ${LENSES[0][1]}°, Normal ${LENSES[1][1]}° and Wide ${LENSES[2][1]}°.` }),
+      h("p", { cls: "muted", text: `Narrow is ${LENSES[0][1]}°, Normal ${LENSES[1][1]}° and Wide ${LENSES[2][1]}°.` }),
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "View angle" }), input, h("span", { cls: "menu-dialog-unit", text: "°" })),
     ],
     check: () => {
@@ -167,7 +167,7 @@ async function planRotationDialog(): Promise<void> {
     title: "Set Plan Rotation",
     okLabel: "Set",
     body: [
-      h("p", { cls: "muted", text: "The plan turns on screen by this many degrees counter-clockwise, about the drawing's origin; nothing in the drawing moves. 0 unrotates it." }),
+      h("p", { cls: "muted", text: "Enter 0 to unrotate it." }),
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Rotation" }), input, h("span", { cls: "menu-dialog-unit", text: "°" })),
     ],
     check: () => {
@@ -404,7 +404,7 @@ export function mountViewBar(deps: ViewBarDeps): void {
   // the plan's rotation, typed: in the bar only while the plan is rotated
   const planAngle = h("input", {
     cls: "zoom-field plan-angle",
-    title: "Plan rotation: degrees counter-clockwise, about the drawing's origin (0 unrotates)",
+    title: "Plan rotation: degrees counter-clockwise (0 unrotates)",
     attrs: { type: "text", inputmode: "decimal", "aria-label": "Plan rotation", spellcheck: "false" },
   });
   const showPlanAngle = (): void => {

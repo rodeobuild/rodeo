@@ -70,7 +70,7 @@ export class CountertopTool extends PathTool {
         { kind: "length", key: "splash", label: "Backsplash Thickness", value: this.splash },
         { kind: "length", key: "radius", label: "Fillet Radius", value: this.radius },
       ],
-      "Vertex mode: click the countertop's corners; a double-click, Enter or a click on the first corner closes it. Its backsplash stands on the first Backsplash Edges edges from the corner clicked first (0 for none), drawn as a line its thickness inside them. Arc Vertex mode rounds the corners away from the backsplash with the Fillet Radius. The outline takes the drawing's attributes. Marquee, Pick and Bridge modes (from cabinets), elevations, thicknesses, overhangs, edge and trim profiles, waterfall edges, insertions, materials, styles and 3D aren't offered.",
+      "Click the countertop's corners. Double-click or Enter closes it.",
     );
     if (!v) return;
     this.splashEdges = Math.max(0, Math.round(v.num("edges")));
@@ -79,7 +79,7 @@ export class CountertopTool extends PathTool {
   }
 
   protected startHint(): string {
-    return `Click the countertop's first corner${this.splashEdges > 0 ? " · its backsplash runs on from it" : ""} · 1–2 vertex`;
+    return `Click the countertop's first corner · 1–2 vertex`;
   }
 
   protected parts(points: Pt[]): Part[] | string {
@@ -131,7 +131,7 @@ export class FocusPointTool extends BaseTool {
         { kind: "check", key: "show", label: "Show Focus Point Name", value: this.showName },
         { kind: "choice", key: "shape", label: "Focus Point Shape", value: this.shape, options: FOCUS_SHAPES.map((s) => ({ value: s.id, label: s.label })) },
       ],
-      `Click where the focus point goes, then name it. In plan, Standard Hybrid and Standard 2D draw an octagon ${FOCUS_MM} mm across on paper, Standard 3D and Locus Points Only a 2D locus; Show Focus Point Name puts its name to the right, ${FOCUS_TEXT_MM} mm high. Focus heights, assigning lighting devices to it, focus shape symbols and 3D aren't kept.`,
+      `Click where the focus point goes, then name it.`,
     );
     if (!v) return;
     this.showName = v.flag("show");

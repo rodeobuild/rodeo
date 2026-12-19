@@ -152,7 +152,7 @@ export function materialsTab(): HTMLElement {
   pickBtn.setAttribute("aria-pressed", "false");
   const matchBtn = button("Match library materials", () => matchLibrary(), {
     small: true,
-    title: "Give each material whose finish the library has a material of that finish, unless it has a texture or a library material",
+    title: "Give untextured materials a matching library material",
   });
   const bar = h("div", { cls: "rs-materials-bar" }, search, pickBtn, matchBtn);
   const list = h("div", { cls: "rs-materials-list" });
@@ -340,7 +340,7 @@ export function materialsTab(): HTMLElement {
   /** Gives each listed material that has no library material and no texture of its own, and whose guessed finish the library has a material of, the library's first material of that finish: one settings change, and a toast. */
   const matchLibrary = (): void => {
     if (items.length === 0) {
-      toast("No materials are listed yet: draw the 3D view in Realistic or Path Traced first.", "info");
+      toast("No materials are listed yet. Draw the 3D view in Realistic or Path Traced first.", "info");
       return;
     }
     const next = { ...renderSettings().materials };
@@ -364,7 +364,7 @@ export function materialsTab(): HTMLElement {
   /** Pick: the next click on the model names its material and opens its page. A click on nothing, or on a face with no listed material, says so and keeps picking. */
   const startPick = async (): Promise<void> => {
     if (materialList().length === 0) {
-      toast("No materials are listed yet: draw the 3D view in Realistic or Path Traced first.", "info");
+      toast("No materials are listed yet. Draw the 3D view in Realistic or Path Traced first.", "info");
       return;
     }
     const app = appContext();

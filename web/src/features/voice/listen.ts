@@ -137,12 +137,12 @@ function readResults(e: SpeechRecognitionEvent): { finals: string[][]; interim: 
 function describe(code: string, lang: string): [ListenError, string] {
   switch (code) {
     case "not-allowed":
-      return ["denied", "Rodeo can't use the microphone. Allow it in the browser's site settings, then try again."];
+      return ["denied", "Rodeo can't use the microphone. Allow it in the browser's site settings."];
     case "service-not-allowed":
       return [
         "service",
         isSafari()
-          ? "Turn on Dictation in System Settings › Keyboard so Safari can recognise speech."
+          ? "Turn on Dictation in System Settings › Keyboard."
           : "This browser's speech service is turned off.",
       ];
     case "audio-capture":
@@ -150,7 +150,7 @@ function describe(code: string, lang: string): [ListenError, string] {
     case "network":
       return [
         "network",
-        "Speech recognition couldn't reach its service. Check the connection. Brave and some other Chromium browsers don't include it: try Chrome, Edge or Safari.",
+        "Speech recognition couldn't connect. Check your connection, or try Chrome, Edge or Safari.",
       ];
     case "language-not-supported":
       return ["language", `Speech recognition doesn't know ${lang}. Pick another language in Tools › Voice Commands….`];
@@ -263,7 +263,7 @@ export class Listener {
     this.abort();
     const cls = recogniserClass();
     if (!cls) {
-      this.handlers.error("unsupported", "Voice commands need Chrome, Edge or Safari: this browser has no speech recognition.");
+      this.handlers.error("unsupported", "Voice commands need Chrome, Edge or Safari.");
       return;
     }
     this.cls = cls;

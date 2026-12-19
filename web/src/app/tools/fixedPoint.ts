@@ -113,7 +113,7 @@ abstract class FixedPointTool extends BaseTool {
       const offAxis = this.which === "resize" ? Math.abs(p.pos.x - fixed.x) > px && Math.abs(p.pos.y - fixed.y) > px : Math.abs(p.pos.x - fixed.x) > px || Math.abs(p.pos.y - fixed.y) > px;
       if (!offAxis) {
         toast(
-          this.which === "resize" ? "Start the drag away from the fixed point's level and plumb: it stretches across and up from there." : "Start the drag away from the fixed point.",
+          this.which === "resize" ? "Start the drag away from the fixed point's level and plumb." : "Start the drag away from the fixed point.",
           "info",
         );
         return;

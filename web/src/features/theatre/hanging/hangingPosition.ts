@@ -220,7 +220,7 @@ function askConvert(initial: string, canSymbol: boolean): Promise<{ name: string
   return showDialog<{ name: string; asSymbol: boolean }>({
     title: "Convert to Hanging Position",
     okLabel: "OK",
-    body: [row(FIELD.name, input), row("Geometry", keep), h("p", { cls: "muted", text: "Use Geometry keeps it inside the position. Create Symbol makes a symbol named with -Sym after the position's name, for the Hanging Position tool to place again." })],
+    body: [row(FIELD.name, input), row("Geometry", keep), h("p", { cls: "muted", text: "Use Geometry keeps it inside the position." })],
     check: () => (input.value.trim() ? { value: { name: input.value.trim(), asSymbol: keep.value === "symbol" } } : { error: "A hanging position needs a name.", focus: input }),
   });
 }
@@ -231,7 +231,7 @@ export async function convertToHangingPosition(): Promise<void> {
   const layerId = store.activeLayerId;
   if (!s || !layerId) return;
   if (store.editGroupId) {
-    toast("Leave the group you're editing first: a hanging position goes at the top level of a layer.", "info");
+    toast("Leave the group you're editing first.", "info");
     return;
   }
   const picked = s.doc.objects(layerId).filter((o) => store.selection.has(o.id) && o.parentId === null && !isDerivedId(o.id));
@@ -239,7 +239,7 @@ export async function convertToHangingPosition(): Promise<void> {
   const positions = new Set(hangingPositions().map((p) => p.id));
   const geometry = picked.filter((o) => !devices.has(o.id) && !positions.has(o.id));
   if (!geometry.length) {
-    toast("Select what to convert first: lighting pipes, trusses or any 2D, 3D or hybrid objects.", "info");
+    toast("Select what to convert first.", "info");
     return;
   }
   const attach = picked.flatMap((o) => devices.get(o.id) ?? []);
@@ -322,7 +322,7 @@ function releaseGeometry(id: string): void {
   const rec = recordOf(s, id);
   const name = String(rec.value(FIELD.name) ?? "");
   if (rec.value(FIELD.symbol)) {
-    toast("This position shows a symbol: edit the symbol, and every position showing it follows.", "info");
+    toast("This position shows a symbol. Edit the symbol instead.", "info");
     return;
   }
   const numbering: Numbering = {
@@ -343,7 +343,7 @@ function releaseGeometry(id: string): void {
   if (!r) return;
   released = { geometry: r.value, name, numbering };
   setEditGroup(null, [r.value]);
-  toast(`Edit the geometry, then use Convert to Hanging Position to make "${name}" again. Its devices keep its name.`, "info");
+  toast(`Edit the geometry, then use Convert to Hanging Position to make "${name}" again.`, "info");
 }
 
 const param = (id: number, field: string): PluginWidget => ({ id, kind: "param", field, label: "", level: 0 });

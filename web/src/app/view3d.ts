@@ -619,7 +619,7 @@ export class View3D {
 
     this.canvas = h("canvas", {
       cls: "view3d-canvas",
-      title: "Drag to orbit · right-drag pans · wheel zooms · double-click a point to orbit about it · W A S D or arrows walk, Q E down and up (Shift: faster)",
+      title: "Drag to orbit · right-drag pans · wheel zooms",
       // focusable, so the walk keys reach it
       attrs: { tabindex: "0" },
     });

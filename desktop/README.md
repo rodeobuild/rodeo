@@ -6,7 +6,7 @@ The app is the web build (`web/dist`) in a native window, plus a small shell tha
 
 ## How it is put together
 
-- `web/src/platform/shell.ts` is the whole page-to-shell API: 24 commands and 4 events, defined there and nowhere else. A browser has no shell, and the editor then works exactly as it always has.
+- `web/src/platform/shell.ts` is the whole page-to-shell API: 29 commands and 4 events, defined there and nowhere else. A browser has no shell, and the editor then works exactly as it always has.
 - `web/src/app/shellFiles.ts` makes the shell's files look like the browser's own `File` and `FileSystemFileHandle`, so the editor's streaming open and save run unchanged on top of native reads by byte range and chunked writes. A file whose reader takes slices (`.vwx`, `.sta`, `.rodeo`, Archicad's `.pln`/`.pla`/`.tpl`, `.dxf`) stays on disk and is never held whole; a worker reads one through the page (`web/src/app/rangePort.ts`), since posted to a worker the page's `File` would arrive empty. Any other file is read into memory once.
 - When macOS ends the page (WebKit checks a page's memory every 30 seconds and ends it past 4 GB once it has been out of sight for 8 minutes or was never shown, and past 16 GB while in view, 8 GB on a Mac with 16 GB or less), the shell loads it again in place of Tauri's own reload and answers `page_stopped` once, so the page says why it is back at the start in one line naming the job it was doing; files handed over meanwhile wait for the new page (one handed over in the few milliseconds before WebKit says the page is gone still goes to the old one), and saves the old one left unfinished are thrown away.
 - `desktop/src-tauri` is the shell, in Rust on Tauri 2. It implements those commands and nothing else. Another shell (or another backend of this one) is a second implementation of the same list; nothing in the editor changes.
@@ -15,7 +15,8 @@ The app is the web build (`web/dist`) in a native window, plus a small shell tha
 What the page can and cannot do:
 
 - It never gets a path. A file is an id the shell made up when the user chose the file (a dialog, a drop, a double click, the recent list); the shell keeps the path.
-- It can call the 24 commands and no others: no Tauri plug-in is open to it (the dialogs and the updater are called from Rust), and `capabilities/default.json` lists exactly those commands.
+- It can call the 29 commands and no others: no Tauri plug-in is open to it (the dialogs and the updater are called from Rust), and `capabilities/default.json` lists exactly those commands.
+- It never gets the kept sign-in. The shell holds the long-lived token and hands the page a one-hour one when it asks (`auth_token`); see "Signing in" below.
 - The window loads the app's own pages only. Links go to the system's browser (`https:` and `mailto:` only); new windows and downloads are refused.
 - The content policy lets scripts come from the app alone. `'unsafe-eval'` is allowed because the STEP/IGES mesher's glue code builds functions from strings; nothing from the network can reach it.
 
@@ -36,6 +37,19 @@ The installers land in `desktop/src-tauri/target/release/bundle/`. Rust (stable)
 Two app extensions in `quicklook/` show, in Finder, the picture a CAD file saved inside itself: a thumbnail, and the picture at its own size for Space-bar. The picture is found without opening the file in a program: Revit's `RevitPreview4.0` stream, Vectorworks' drawing JPEG (the first JPEG of at least 512 pixels near the start of the decompressed record stream, a rule tested on 402 private files, not on a documented record), FreeCAD's `thumbnails/Thumbnail.png`, and the VFF thumbnail of a SketchUp 2021-or-later file. `quicklook/EmbeddedPreview.swift` does the finding, in pure Foundation, and `quicklook/probe.swift` is a command-line tool built from it (`quicklook/build/probe file…`).
 
 `sh desktop/scripts/quicklook.sh` builds both `.appex` bundles and the probe into `quicklook/build/`, universal, signed with `APPLE_SIGNING_IDENTITY` or ad-hoc. `npm run build:mac` runs the script and then builds the app with `src-tauri/tauri.quicklook.conf.json`, which copies the two bundles into `Rodeo.app/Contents/PlugIns`; `src-tauri/Info.plist` declares the file types they route on. A plain `npm run build` leaves the extensions out, so it still works on a Mac that never ran the script. Releases build them in the macOS job, and carry on without them if that step fails. The Space-bar preview is built but has not been seen working yet: only the thumbnail was checked, through `QLThumbnailGenerator` with a stand-in app. Not built: Windows (no Explorer previews), and the formats without a picture finder yet (DWG, 3DM, Archicad, Blender, SketchUp before 2021): they keep the generic icon.
+
+## Signing in
+
+The app works with no account and, signed out, asks rodeo.build nothing. Signing in turns on what runs on the server: the agents, voice commands and the account's AI credit.
+
+- The server is an OAuth 2.1 server already (`server/src/oauth`, made for MCP). The apps are its built-in client `rodeo-app`: public, PKCE, redirects `http://127.0.0.1:<any port>/signed-in` (desktop) and `build.rodeo.app:/signed-in` (phones and tablets), resource `<origin>/api`, scope `account`. A token signs in on `/api/*` only, never on the sign-in pages, and never with an admin's powers.
+- **Desktop:** `auth_sign_in` opens Rodeo's sign-in page in the system's browser and waits on a loopback listener for the answer (`src-tauri/src/auth.rs`). **iPhone and iPad:** the system's sign-in sheet (`ASWebAuthenticationSession`, in the Swift plugin), which hands the answer straight back to the app.
+- The shell trades the answer for tokens and keeps the refresh token: in the Keychain on iOS, in a file only the user can read (`account.json` in the app's data folder) elsewhere. The page asks for an access token (`auth_token`) and `web/src/platform/shellNet.ts` sends the editor's `/api/…` requests to the server with it. With nobody signed in those requests stay inside the app and fail as they always have.
+- On iOS the sign-in page offers email only (`signin=email`): an app with other companies' sign-in buttons must also offer Sign in with Apple. The email carries a six-digit code beside its link, because a link opened from Mail lands in Safari, which shares no session with the sign-in sheet; the code is typed into the sheet.
+- The server answers the apps' origins (`APP_ORIGINS`: `tauri://localhost`, `http://tauri.localhost`, `https://tauri.localhost`) with CORS and no credentials: they send a token, never the cookie.
+- Signed in, the app still leaves out what needs more than a token or what an app may not do: editing together, cloud renders, connected drives, donations, and buying anything. Credit and Rodeo Plus are bought on the web; the phone and tablet apps do not mention where (`sellsHere()` in `web/src/features/account/credit.ts`), the desktop app opens the browser.
+
+Checked: the desktop flow end to end against a local server through the test seam (`RODEO_SERVER` and `RODEO_SIGN_IN_FILE`, both only in `testhook` builds): the sign-in page, the emailed code, consent, the loopback answer, `/api/me` as that account, sign-out. On the iPad Simulator by hand: the sheet, the code, consent, back in the app signed in, still signed in after a restart, an agent's answer streamed into the Agents panel, a spoken command recorded, turned into text by the server and answered.
 
 ## iPhone and iPad
 
@@ -67,16 +81,66 @@ SIMCTL_CHILD_RODEO_TEST_PORT=17456 xcrun simctl launch --terminate-running-proce
 curl -X POST --data-binary 'return document.title' http://127.0.0.1:17456/eval
 ```
 
-Checked in the iPad Simulator (iPadOS 26.4): the editor starts, draws by touch, shows 3D; a file opens from the picker and saves back to itself; Save As through "Save to Files", then Save again to the file there; an export to the share sheet; the recent list and a recent file after a restart; a `.rodeo` tapped in the Files app opens in Rodeo.
+Checked in the iPad Simulator (iPadOS 26.4): the editor starts, draws by touch, shows 3D; a file opens from the picker and saves back to itself; Save As through "Save to Files", then Save again to the file there; an export to the share sheet; the recent list and a recent file after a restart; a `.rodeo` tapped in the Files app opens in Rodeo; signing in, the agents and voice commands ("Signing in" above); on an upright tablet the palettes are one drawer that slides in from the side (`web/src/app/dock.ts`, `web/src/features/touch`).
 
 Not checked, or not there yet:
 
 - **A real device.** The Simulator does not hold an app to its sandbox, so the grants (security-scoped access, bookmarks) ran but were never needed. They must be tried on an iPad before anything else is believed.
 - **Memory.** An iPhone's or iPad's page is ended far sooner than a Mac's; nothing was measured.
-- A file handed over by another app's share sheet, the other formats tapped in Files (only `.rodeo` is Rodeo's own type; the rest need their types declared for iOS), iCloud Drive, another app's storage, a file changed elsewhere while open.
-- Accounts, agents and voice: the shell has no sign-in on any system yet (the server is cookie-only), so they are off here as in the desktop app.
-- The start screen's words still say "in your browser"; palettes dock as on a computer, which is cramped upright; no App Store build, signing or review.
-- Android: the Rust compiles its `mobile` parts, and nothing else exists.
+- A file handed over by another app's share sheet, the other formats tapped in Files (`.rodeo` is Rodeo's own type and Rodeo offers itself for any file, `tauri.ios.conf.json`; untried), iCloud Drive, another app's storage, a file changed elsewhere while open.
+- A release build (`tauri ios build`, the editor inside the app). Started once here and stopped: beside other builds it took this Mac's last disk. It needs to be run alone, then looked at for size and start-up time.
+- Signing, an App Store record, review: see "Publishing to the stores".
+
+## Publishing to the stores
+
+What is in the repository for it, and what each store will ask.
+
+**In place**
+
+- One identifier for both apps, `build.rodeo.app` (`tauri.ios.conf.json`, `tauri.android.conf.json`). It is a placeholder until the first upload, and permanent after it.
+- iOS: the privacy manifest (`src-tauri/ios/PrivacyInfo.xcprivacy`: no tracking, the two system calls Apple asks a reason for), copied into the Xcode project with the icons by `scripts/ios-prepare.mjs`; `ITSAppUsesNonExemptEncryption` is false (only the system's TLS); the microphone's words; document types (Rodeo drawings as their owner, any file as an alternate); no purchases and no pointers to any; no self-update (`update_mobile.rs`); email-only sign-in.
+- Accounts can be deleted from inside the app (the account button › Account… › Delete Account…), which both stores require of an app that makes accounts.
+
+**What the listings must say about data** (the same answers for App Store privacy and Play's data safety form)
+
+- Signed out: nothing leaves the device.
+- Signed in: the email address and name (account), the text of agent chats and, with voice, a recording of each spoken command, sent to Rodeo's server and passed to the model provider to be answered; error reports without drawing content (`web/src/app/reports.ts`); a count of visits that names no one (`web/src/app/visits.ts`). None of it is used to follow people across apps, and none is sold.
+- A public privacy policy address is needed by both stores.
+
+**Still to do, each needing the owner**
+
+- Apple: an App ID and a distribution certificate under the team that will own the app, `tauri ios build` with that team, an App Store Connect record, screenshots (iPhone 6.9", iPad 13"), an age rating, a review note saying how to sign in (a test account that receives the emailed code).
+- Google: an upload keystore, a Play Console app, an `.aab` from `tauri android build`, the data safety form, a content rating, screenshots. Play asks new personal accounts for a closed test with 12 testers for 14 days before production.
+- Both: a decision on selling credit or Rodeo Plus inside the apps (it would have to be each store's own purchase); a look at the licence, since the App Store's terms and the AGPL need the copyright holders' say-so.
+- A run on a real iPhone, iPad and Android device: the simulators do not hold an app to its sandbox.
+
+## Android
+
+The same shell on Android (`src-tauri/src/android.rs`, and Rodeo's own Kotlin in `src-tauri/native/android/`, the same plugin crate as iOS). Files differ because Android has no paths for what the user picks, only content addresses with a grant the system keeps:
+
+- **Open** is the system's document picker. Each document is copied into the app's cache, and the copy is what the editor works on; the copy's place is the file's id.
+- **Save** puts the new bytes in the copy, then writes the document from it through its descriptor. A document changed by another app since it was copied is not written ("changed"); one that cannot be written keeps the copy, and the error says why.
+- **Save As** makes the document through "Create document", then writes it as above. **Exports** go to the share sheet through the app's FileProvider (`cache-path`).
+- **Recent files** keep the document's address (`documents.json`) and copy it in again when it is opened, or when its copy is gone.
+- **Sign-in** opens the browser; the browser returns to `build.rodeo.app:/signed-in`, which the app's intent filter hands back to the kept call. The refresh token stays in `account.json`, as on the desktop, with backups off (`allowBackup="false"`).
+
+Running it, with the Android SDK, NDK and Java installed:
+
+```sh
+cd desktop && npm run android:init     # once: writes the project to src-tauri/gen/android (not kept in git)
+npm run android -- "Pixel_8_Pro_API_VanillaIceCream"
+```
+
+`npm run android:init` runs `scripts/android-prepare.mjs` after `tauri android init`: launcher icons from `src-tauri/icons/android`, the intent filters, the microphone permissions and the backup flag. `npm run android:test` adds the test bridge, which listens on port 17458 on the device (`adb forward tcp:17458 tcp:17458`) and talks to a Rodeo server on the machine at 127.0.0.1:8091 (`adb reverse tcp:8091 tcp:8091`). A ship build contains none of it.
+
+Checked in the emulator (a Pixel 8 Pro image, 19 December 2026), through the test bridge and the system's own screens: the app starts and a new drawing opens; the picker opens an IFC; Save As makes a `.rodeo` in Downloads with its bytes, Save writes it again after a change, and after the app is stopped and started the file is under Recent and opens; an export shows the share sheet; the microphone records once allowed. Sign-in was not checked there: the emulator's browser stops at its first-run screen.
+
+Two things Android does differently, which cost a save each until found:
+
+- Tauri's Android bridge carries a command's bytes as JSON, not raw: `write_chunk` takes them as base64 there (`init.js`, `files.rs`).
+- `std::io::copy` from the copy to the document (both on the shared storage) never returned: the document is written with a plain read and write loop (`android.rs`).
+
+Not yet checked on a real device: the emulator's picker and browser stand in for the system's; the share sheet's completion is not known (the chooser is shown, and the export counts as sent); documents from providers that cannot persist a grant last only while the app runs; a write that fails part way through a provider's truncation (`wt`) can leave the document empty, while the copy keeps the work.
 
 ## Updating itself
 
@@ -193,7 +257,7 @@ The bar is that an installer kept today still opens, edits and saves a drawing i
 ## Known limits
 
 - ⌘Q and the window's close button ask about unsaved changes. Dock › Quit, logging out and a forced quit do not: the copy autosave kept is offered at the next start (by default at most 5 minutes old).
-- Online features that run on rodeo.build (sign-in, cloud drawings, editing together, agents, AI and cloud renders, the gallery, voice transcription) are not in the app: their rows are hidden, or greyed with the reason. They need the server to accept the app's sign-in, which it does not yet. Site Context and Sun Study's place search talk to OpenStreetMap directly and work when online.
+- Online features need a sign-in ("Signing in"). Signed in, the app has the agents, voice commands, AI credit and cloud drawings (saving one to the cloud was tried on the iPad Simulator; opening, versions, share links, Publish and the gallery go through the same requests and were not tried). Not in the app: editing together, cloud renders, connected drives, signing in with another company's button, and buying credit or a plan. Site Context and Sun Study's place search talk to OpenStreetMap directly and work when online.
 - Print saves a PDF to print from; there is no print dialog.
 - The first time the app reopens a recent file from Desktop, Documents or Downloads, macOS asks whether it may. An unsigned build is asked again after each update.
 - An update is held in memory from its download until the restart: about 150 MB on macOS and Linux, about 365 MB on Windows, whose setup program carries the WebView2 installer.

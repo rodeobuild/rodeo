@@ -62,12 +62,6 @@ export async function extrudeAlongPathDialog(): Promise<void> {
       field("Scale", scale),
       field("Scale Factor", factor),
       h("label", { cls: "menu-dialog-check" }, lock, "Lock Profile Plane"),
-      h("p", {
-        cls: "muted",
-        text:
-          "The profile is centred on the path and square to it: looking along the path from its start, its x to the right and its y up; corners are mitred. " +
-          "Uniform Scale grows it evenly to the factor at the path's end. Lock Profile Plane keeps its y upright; unticked, it turns with the path and may twist.",
-      }),
     ],
     check: () => {
       if (scale.value !== "uniform") return { value: { pathId: path.value, factor: 1 } };

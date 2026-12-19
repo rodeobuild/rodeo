@@ -120,7 +120,7 @@ function arcThrough(p0: Pt, p1: Pt, p2: Pt): Arc | string {
  */
 export function openingsOf(source: string): Opening[] | string {
   const out: Opening[] = [];
-  const bad = "An opening is a row of at | width | height | sill, in millimetres, such as \"1500 | 900 | 2100 | 0\".";
+  const bad = "An opening is a row of at | width | height | sill, in millimetres.";
   for (const row of source.split(/[;\n]/)) {
     const cells = row.split("|").map((c) => c.trim());
     if (cells.every((c) => c === "")) continue;
@@ -269,7 +269,7 @@ function cutsOf(arc: Arc, len: number, thickness: number, side: number, startSrc
 /** The layers' top and bottom offsets, the sides of the openings and the pieces of the arc, worked out, or why the settings can't be drawn. */
 export function readyOf(v: Values): Ready | string {
   const pts = threePoints(v);
-  if (pts.length < 3) return "A curved wall takes three points: its start, a point it passes through, and its end.";
+  if (pts.length < 3) return "A curved wall takes three points: its start, a point it passes, and its end.";
   const solved = arcThrough(pts[0], pts[1], pts[2]);
   if (typeof solved === "string") return solved;
   const arc = solved;
@@ -280,7 +280,7 @@ export function readyOf(v: Values): Ready | string {
   // a door or window set in the wall stands on the drawing's floor: its wall stands from the floor too
   if (v.num("Bottom") !== 0 && ops.some((o) => o.door !== undefined)) return "A curved wall with doors or windows in it keeps its Bottom at 0.";
   const layers = parseLayers(v.text("Layers"));
-  if (!layers.length) return 'A curved wall needs a layer: a name, a material and a thickness, such as "Brick | Brick Red | 102".';
+  if (!layers.length) return 'A curved wall needs a layer, such as "Brick | Brick Red | 102".';
   if (layers.some((l) => height - l.topOffset - l.bottomOffset < 1)) return "A layer's top and bottom offsets leave it no height.";
   const len = Math.abs(arc.sweep) * arc.r;
   const thickness = layersThickness(layers);
@@ -424,7 +424,7 @@ function planOf(w: Ready, mark: string, ctx: BuildContext): PlanItem[] {
 export const curvedWall: BuildingKind = {
   name: "Rodeo Curved Wall",
   label: "Curved Wall",
-  blurb: "A wall that follows an arc through three points, in layers, with doors and windows cut through every layer",
+  blurb: "A wall along an arc through three points, in layers",
   place: "path",
   closed: false,
   minPoints: 3,

@@ -174,7 +174,7 @@ function build(): void {
     output,
   );
   document.body.append(panel);
-  write("system", "Python with Vectorworks' vs module, or a Vectorscript: what the script changes is applied when it ends, as one undo step.");
+  write("system", "Python with the vs module, or a Vectorscript. Changes are one undo step.");
 
   callsBtn.addEventListener("click", listCalls);
   openBtn.addEventListener("click", openFile);

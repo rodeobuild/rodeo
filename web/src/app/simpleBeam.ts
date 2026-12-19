@@ -124,7 +124,7 @@ export function beamProblem(c: BeamCase, b: BeamInput): string | null {
   if (!(b.L > 0)) return "Beam Length: enter a length above nought.";
   if (c.load === "uniform" ? !(b.w > 0) : !(b.P > 0)) return c.load === "uniform" ? "Distributed Load: enter a load above nought." : "Concentrated Load: enter a load above nought.";
   if (c.load === "point" && !(b.a > 0 && b.a < b.L)) return "Dist. from end of beam: the load must lie on the beam, between its ends.";
-  if (c.load === "two" && !(b.a > 0 && b.a <= b.L / 2)) return "Dist. from end of beam: each load lies that far from its end, so it can be at most half the beam's length.";
+  if (c.load === "two" && !(b.a > 0 && b.a <= b.L / 2)) return "Dist. from end of beam must be at most half the beam's length.";
   if (!(b.E > 0) || !(b.I > 0) || !(b.S > 0)) return "Enter the beam's modulus of elasticity, moment of inertia and section modulus.";
   return null;
 }
@@ -304,12 +304,6 @@ export async function simpleBeamDialog(): Promise<void> {
       picture,
       field("Input Units", system),
       ...(Object.keys(fields) as Key[]).map((k) => rows[k].row),
-      h("p", {
-        cls: "muted",
-        text:
-          "A propped cantilever is fixed at its left end and rests on a support at its right; a cantilever is fixed at its left end. Loads act downward, " +
-          "and a load at any point lies its distance from the left end. End moments are given as their size; the stress is the bending stress, the greatest moment over the section modulus.",
-      }),
       holder,
     ],
     check: () => ({ value: true }),

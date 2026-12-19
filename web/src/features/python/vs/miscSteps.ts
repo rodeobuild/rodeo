@@ -164,7 +164,7 @@ registerStep("surf", (a: readonly unknown[], ctx: StepContext) => {
 export function offsetPath(input: readonly Pt[], closed: boolean, d: number, smooth: boolean): Pt[] {
   const P = dedupe(input, closed);
   const n = P.length;
-  if (n < 2 || (closed && n < 3)) throw new Error("an offset needs at least two different points (three for a closed shape)");
+  if (n < 2 || (closed && n < 3)) throw new Error("an offset needs two different points, or three for a closed shape");
   const side = closed ? (area(P) > 0 ? -1 : 1) : 1;
   const segs = closed ? n : n - 1;
   const u: Pt[] = [];

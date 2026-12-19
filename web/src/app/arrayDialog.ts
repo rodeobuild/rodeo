@@ -249,7 +249,7 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
       lin.turn.row,
       h("p", {
         cls: "array-hint",
-        text: "Copies are added to the original. Each copy moves by its number times the offset.",
+        text: "Each copy moves by its number times the offset.",
       }),
     ),
     grid: h(
@@ -271,8 +271,7 @@ export async function duplicateArrayDialog(scene: Scene): Promise<void> {
       h("label", { cls: "array-check" }, rotate, h("span", { text: "Rotate copies" })),
       h("p", {
         cls: "array-hint",
-        text: "A full turn spreads the copies and the original evenly round the centre. "
-          + "Less spreads them from the original to that angle.",
+        text: "A full turn spreads the copies evenly round the centre.",
       }),
     ),
   };

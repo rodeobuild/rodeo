@@ -43,7 +43,7 @@ export function ready(noun = "PDF"): boolean {
     return false;
   }
   if (!s.canAdd("polygon")) {
-    toast(`This drawing has no polygon to copy settings from yet, so a ${noun} can't be imported into it.`, "info");
+    toast(`A ${noun} needs a polygon to copy settings from. Draw one first.`, "info");
     return false;
   }
   return true;
@@ -81,7 +81,7 @@ export async function importPdf(file: File, scene: Scene, view: View, answer?: P
   const scale = layerScale();
   const choice = answer
     ? answered(answer, pdf.pages, scale)
-    : await askPage(pdf.pages, scale, "Import PDF", "The page is placed at its paper size at this scale, centred in the view, as a group, with its pictures. Its layers become classes.");
+    : await askPage(pdf.pages, scale, "Import PDF", "The page is placed at this scale. Its layers become classes.");
   if (!choice) return;
   let page: PdfPage;
   try {
@@ -132,7 +132,7 @@ function answered(a: Partial<PdfChoice>, pages: number, scale: number): PdfChoic
 }
 
 /** The import dialog: the page (when there are several), the scale, and line work, text or both. */
-export function askPage(pages: number, scale: number, title: string, note: string): Promise<PdfChoice | null> {
+export function askPage(pages: number, scale: number, title: string, note?: string): Promise<PdfChoice | null> {
   const field = (label: string, control: HTMLElement, unit = ""): HTMLElement =>
     h(
       "label",
@@ -161,7 +161,7 @@ export function askPage(pages: number, scale: number, title: string, note: strin
       field("Scale 1:", ratio),
       linesRow,
       textRow,
-      h("p", { cls: "muted", text: note }),
+      note ? h("p", { cls: "muted", text: note }) : null,
     ].filter((n): n is HTMLElement => n !== null),
     check: () => {
       const n = Number(page.value.trim());

@@ -61,7 +61,7 @@ export async function simplify3DPolygonsDialog(): Promise<void> {
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Put Simplified Result in Layer" }), layer),
       h("p", {
         cls: "muted",
-        text: `Copies ${ids.length} 3D polygon${ids.length === 1 ? "" : "s"} to the layer, taking out the vertices that lie within the tolerance of the outline without them (0 takes out those in line); the originals stay as they are. Start and end vertices stay.`,
+        text: `Copies ${ids.length} 3D polygon${ids.length === 1 ? "" : "s"} to the layer with fewer vertices. Start and end vertices stay.`,
       }),
     ],
     check: () => {

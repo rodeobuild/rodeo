@@ -22,7 +22,7 @@ export async function saveViewDialog(views: SavedViews): Promise<void> {
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "View name" }), name),
       h("label", { cls: "menu-dialog-check" }, visibility, "Restore layer and class visibility"),
-      h("p", { cls: "muted", text: "The view keeps where the window looks and how far it is zoomed, the active layer and class, and the layer and class options." }),
+      h("p", { cls: "muted", text: "Keeps the window's view, zoom, active layer and class." }),
     ],
     check: () => {
       const v = name.value.trim();

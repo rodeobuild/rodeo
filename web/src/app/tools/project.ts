@@ -75,7 +75,7 @@ function show(): void {
 function solidAt(id: string | null): number[] | null {
   const s = store.session;
   if (!id || !s) {
-    toast("That isn't a solid or surface: click an extrude, multiple extrude, sweep, solid or mesh.", "info");
+    toast("That isn't a solid or surface. Click an extrude, sweep, solid or mesh.", "info");
     return null;
   }
   try {

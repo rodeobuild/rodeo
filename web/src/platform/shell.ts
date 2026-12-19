@@ -154,6 +154,27 @@ export interface ShellCommands {
    * once it has dealt with unsaved changes, as before window_close.
    */
   update_install: { args: Record<string, never>; result: null };
+
+  /** Whether the app holds a sign-in to a Rodeo account, and the server it is with. */
+  auth_state: { args: Record<string, never>; result: { server: string; signedIn: boolean } };
+  /**
+   * Signs in to a Rodeo account through the system's browser (the system's sign-in sheet on a phone or
+   * tablet), and answers once the app holds its tokens. Fails with "cancelled" when the person called it
+   * off or never finished, "offline" when the server could not be reached, "unsupported" where the shell
+   * has no way to, or with what went wrong.
+   */
+  auth_sign_in: { args: Record<string, never>; result: null };
+  /** Calls off the sign-in under way, if there is one (auth_sign_in then fails with "cancelled"). */
+  auth_cancel: { args: Record<string, never>; result: null };
+  /**
+   * The access token for the page's calls to the server's /api: good for an hour at most, replaced by the
+   * shell before it runs out, or at once with `fresh` (the server refused the one the page had). Null when
+   * the app is not signed in, or its sign-in has ended. Fails with "offline" when a new one was needed and
+   * the server could not be reached. The longer-lived token that gets new ones never leaves the shell.
+   */
+  auth_token: { args: { fresh?: boolean }; result: { token: string; expires: number } | null };
+  /** Signs the app out: the server ends the connection, and the shell forgets its tokens. */
+  auth_sign_out: { args: Record<string, never>; result: null };
 }
 
 /** What the shell tells the page. */
@@ -178,13 +199,17 @@ export interface ShellWire {
   on(event: string, handler: (payload: unknown) => void): () => void;
   /** the system the shell runs on, known before the page's first script (shell_info says it too, later) */
   readonly os?: string;
+  /** the origin of the Rodeo server the app signs in to and calls ("https://rodeo.build") */
+  readonly server?: string;
 }
 
 /** The shell's errors the page tells apart, as the start of an error's message. */
 export const SHELL_GONE = "gone";
 export const SHELL_CHANGED = "changed";
-/** the user put away the sheet that asks where a new file goes (a phone or tablet) */
+/** the user put away the sheet that asks where a new file goes (a phone or tablet), or called a sign-in off */
 export const SHELL_CANCELLED = "cancelled";
+/** the Rodeo server could not be reached */
+export const SHELL_OFFLINE = "offline";
 
 type Args<C extends ShellCommand> = ShellCommands[C]["args"];
 type Result<C extends ShellCommand> = ShellCommands[C]["result"];
@@ -233,8 +258,17 @@ export function inMobileShell(): boolean {
   return os === "ios" || os === "android";
 }
 
-/** Whether a shell's error says the file is no longer there (`SHELL_GONE`), was written since (`SHELL_CHANGED`), or its sheet was put away (`SHELL_CANCELLED`). */
-export function shellErrorIs(err: unknown, kind: typeof SHELL_GONE | typeof SHELL_CHANGED | typeof SHELL_CANCELLED): boolean {
+/**
+ * The origin of the Rodeo server the app calls ("https://rodeo.build"), or null: in a browser (whose
+ * server is the page's own), or in a shell too old to say.
+ */
+export function shellServer(): string | null {
+  const server = wire()?.server;
+  return typeof server === "string" && /^https?:\/\/[^/]+$/.test(server) ? server : null;
+}
+
+/** Whether a shell's error says the file is no longer there (`SHELL_GONE`), was written since (`SHELL_CHANGED`), a sheet was put away or a sign-in called off (`SHELL_CANCELLED`), or the server was out of reach (`SHELL_OFFLINE`). */
+export function shellErrorIs(err: unknown, kind: typeof SHELL_GONE | typeof SHELL_CHANGED | typeof SHELL_CANCELLED | typeof SHELL_OFFLINE): boolean {
   const message = err instanceof Error ? err.message : typeof err === "string" ? err : "";
   return message === kind || message.startsWith(`${kind}:`);
 }

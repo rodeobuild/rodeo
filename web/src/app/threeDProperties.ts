@@ -117,7 +117,7 @@ async function massDialog(solid: Solid): Promise<Group | null> {
       field("Property to Use", by),
       field("Value", value, valueUnit),
       holder,
-      h("p", { cls: "muted", text: "Moments are about axes through the center of mass parallel to X, Y and Z. A specific gravity is against water at 62.428 lb/cu ft (1000 kg/cu m)." }),
+      h("p", { cls: "muted", text: "Specific gravity is against water at 62.428 lb/cu ft (1000 kg/cu m)." }),
     ],
     check: () => (group ? { value: true } : { error: "Enter a value above 0.", focus: value }),
   });
@@ -156,7 +156,7 @@ export async function threeDPropertiesDialog(): Promise<void> {
     body: [
       h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: "Units" }), units.el),
       holder,
-      ...(closed ? [] : [h("p", { cls: "muted", text: "The faces don't close round a volume, so only the surface area is measured." })]),
+      ...(closed ? [] : [h("p", { cls: "muted", text: "Faces don't close a volume: only surface area is measured." })]),
       h("div", { cls: "menu-dialog-field" }, calculate),
       locusRow,
       placeRow,

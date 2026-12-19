@@ -547,7 +547,7 @@ async function editCross(id: string): Promise<void> {
     title: "Transverse Profile",
     name: cross.name,
     columns: ["Offset", "Height change"],
-    note: `Across the path at ${formatLength(cross.at, units)}: from ${formatLength(half.left, units)} to its left to ${formatLength(-half.right, units)} to its right. Height changes are from the longitudinal profile, and shade from one transverse profile to the next.`,
+    note: `Across the path at ${formatLength(cross.at, units)}: from ${formatLength(half.left, units)} to its left to ${formatLength(-half.right, units)} to its right.`,
     rows: [...cross.points].sort((a, b) => b.off - a.off).map((q) => [formatLengthValue(q.off, units), formatLengthValue(q.rise, units)]),
     lockEnds: true,
     fewest: 2,

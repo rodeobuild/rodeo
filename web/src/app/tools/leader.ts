@@ -141,7 +141,7 @@ export class LeaderLineTool extends LeaderTool {
         { kind: "number", key: "size", label: "Marker Size", value: this.markerMm, min: 0.1, max: 99, unit: "mm" },
         { kind: "number", key: "angle", label: "Marker Angle", value: this.markerAngle, min: 1, max: 89, unit: "°" },
       ],
-      "Click where the leader points, then where it meets the shoulder; Shift keeps the leader to 15° steps. The shoulder runs level from there the Shoulder Length on paper, toward the side the text goes (Arrows: away from the point, left or right), and the point gets the marker: an arrow (its size tip to base and each side's angle to the line), a dot (its diameter) or a slash. It's an open polygon with a line marker, so the Attributes palette edits it afterwards. Control points on the marker and shoulder, and text kept with the leader, aren't kept.",
+      "Click where it points, then where it meets the shoulder.",
     );
     if (!v) return;
     this.shoulderMm = v.num("shoulder");

@@ -91,7 +91,6 @@ async function swapDialog(o: ReturnType<typeof swapOptionsOf>): Promise<(SwapOpt
       h("label", { cls: "menu-dialog-check" }, circuit, "Circuit Name/Number"),
       h("label", { cls: "menu-dialog-check" }, dimmer, "Dimmer"),
       h("label", { cls: "menu-dialog-check" }, patch, "Universe/Address"),
-      h("p", { cls: "muted", text: "A ticked field moves with its device; one not ticked stays where the device hung, for the device swapped into its place. The Unit Number and Position always stay; everything else moves." }),
       h("p", { cls: "menu-dialog-label", text: "Shift+click" }),
       h("label", { cls: "menu-dialog-check" }, skip, "Move data immediately using previous settings"),
       h("label", { cls: "menu-dialog-check" }, show, "Display this dialog box"),
@@ -133,7 +132,7 @@ export function refreshLightingDevices(): void {
   const devices = fixtures().filter((f) => f.native).map((f) => f.id);
   const positions = hangingPositions().map((p) => p.id);
   if (!devices.length && !positions.length) {
-    toast("This drawing has no Rodeo lighting devices or hanging positions to refresh.", "info");
+    toast("No Rodeo lighting devices or hanging positions to refresh.", "info");
     return;
   }
   const done = attempt("Refresh Lighting Devices", (s) =>

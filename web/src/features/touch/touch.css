@@ -95,7 +95,7 @@ html .topbar:not(.right-dock) .tb-right {
 
 /* ---- narrow windows: a compact top bar (menus keep what it drops) ------- */
 
-@media (max-width: 899px) {
+@media (max-width: 899px), (pointer: coarse) and (max-height: 520px) {
   html .tb-side {
     gap: 2px;
     padding: 0 6px;
@@ -115,6 +115,17 @@ html .topbar:not(.right-dock) .tb-right {
   }
 
   html #vb-zoom {
+    display: none;
+  }
+}
+
+/* a phone: the account button has to fit in the bar beside Save (Rodeo's own layout only) */
+@media (max-width: 560px) {
+  html:not([data-look]) .tb-center .seg-btn {
+    padding: 0 6px;
+  }
+
+  html:not([data-look]) .tb-right .spacer {
     display: none;
   }
 }
@@ -255,6 +266,93 @@ html .touch-palettes {
   }
 }
 
+/* ---- a tablet upright's drawer (dock.ts, drawer): one palette over the drawing's right edge.
+   Rodeo's own layout only; a Work Like look keeps its docks. The docks do not come back: the drawer
+   covers the drawing, which keeps its size, and the bars and the round microphone keep clear of it. */
+
+@media (pointer: coarse) and (min-width: 561px) and (max-width: 899px), (pointer: coarse) and (min-width: 561px) and (max-height: 520px) {
+  /* the Palettes button in the top bar's right end, as on a phone */
+  html:root:not([data-look]) .touch-palettes {
+    display: grid;
+  }
+
+  :root:not([data-look]) .pal-sheet.drawer {
+    top: 0;
+    bottom: 0;
+    left: auto;
+    width: min(340px, 85%);
+    height: auto;
+    max-height: none;
+    border-top: none;
+    border-left: 1px solid var(--chrome-border);
+    border-radius: var(--r-lg) 0 0 var(--r-lg);
+    transition: none;
+    animation: touch-drawer-in var(--dur-3) var(--ease-out);
+  }
+
+  /* the pin shows its state, as a toggle does */
+  :root:not([data-look]) .pal-pin[aria-pressed="true"] {
+    background: var(--accent-soft);
+    color: var(--accent);
+  }
+
+  /* the drawing's bars keep clear of the drawer: the quick bar and the microphone move in by its width */
+  :root:not([data-look]) .workspace.drawer-open > .stage .touch-quickbar {
+    right: calc(min(340px, 85%) + 12px);
+  }
+
+  :root:not([data-look]) .workspace.drawer-open > .stage .voice-fab {
+    right: calc(min(340px, 85%) + 16px);
+  }
+
+  /* the bottom row (cursor, Mode bar, snapping) is laid out in the drawing left of the drawer: the Mode bar
+     goes compact there as it does beside a docked palette (viewbar.ts fit), the snapping bar stays clear */
+  :root:not([data-look]) .workspace.drawer-open > .stage .hud-bottom {
+    right: calc(min(340px, 85%) + 12px);
+  }
+
+  /* the Mode bar's hint has no room beside the drawer: it goes, and the modes keep their place */
+  :root:not([data-look]) .workspace.drawer-open > .stage .modebar .mode-hint {
+    display: none;
+  }
+
+  /* the quick-start chips centre in the drawing left of the drawer, and wrap there */
+  :root:not([data-look]) .workspace.drawer-open > .stage .qs {
+    right: calc(min(340px, 85%) + 8px);
+  }
+}
+
+/* a finger's quick bar stands at the drawing's right edge: the quick-start chips centre clear of it, and wrap */
+@media (pointer: coarse) and (min-width: 561px) {
+  :root:not([data-look]) .stage > .qs {
+    right: 64px;
+  }
+}
+
+/* a text field in a tool's preferences (toolPrefs.ts) on a finger: as wide as the choice lists, so a
+   file name is not cut off; Rodeo's own layout only */
+@media (pointer: coarse) {
+  :root:not([data-look]) .menu-dialog-field > .menu-dialog-input.prefs-text {
+    width: 196px;
+    text-align: left;
+  }
+}
+
+@keyframes touch-drawer-in {
+  from {
+    transform: translateX(100%);
+  }
+  to {
+    transform: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pal-sheet.drawer {
+    animation: none;
+  }
+}
+
 /* Work Like: looks.css states the old shell again under :root[data-look], which outweighs this
    file's own changes to it; these keep them in those layouts (html:root[data-look] outweighs it).
    A look that sizes its own menus or tools (its file in app/looks) keeps them, as before. */
@@ -269,3 +367,17 @@ html .touch-palettes {
 @media (pointer: coarse) { html:root[data-look] .seg-btn { height: 40px; } }
 @media (pointer: coarse) { html:root[data-look]:not([data-look="archicad"], [data-look="illustrator"], [data-look="rhino"], [data-look="sketchup"], [data-look="vectorworks"]) .menu-panel { font-size: var(--fs-lg); } }
 @media (pointer: coarse) { html:root[data-look]:not([data-look="rhino"], [data-look="sketchup"], [data-look="vectorworks"]) .menu-item { height: 40px; } }
+
+/* a finger has no keys to press: the quick-start chips go without their key marks */
+@media (pointer: coarse) {
+  .qs-key {
+    display: none;
+  }
+}
+
+/* two panes on a finger's screen leave the quick-start chips no clear place: they wait for one pane */
+@media (pointer: coarse) {
+  :root:not([data-look]) .stage.two-panes > .qs {
+    display: none;
+  }
+}

@@ -47,7 +47,7 @@ async function editHeights(units: string | undefined): Promise<number[] | null> 
   return showDialog<number[]>({
     title: "Edit Cable Route Heights",
     okLabel: "OK",
-    body: [list, add, h("p", { cls: "muted", text: "The heights above the layer the Cable Route tool draws cable paths at, chosen on its mode bar." })],
+    body: [list, add],
     check: () => {
       const inputs = [...list.querySelectorAll("input")];
       const heights: number[] = [];
@@ -96,7 +96,7 @@ export class CableRouteTool extends BaseTool {
 
   hint(): string {
     const join = routeSettings.join ? " or on a drop point or a cable path" : "";
-    return this.clicks.length ? `Click the next corner · double-click or Enter ends it${join ? ", a click on a drop point or a cable path ends it there" : ""} · 3 (Shift+3) steps the Cable Height` : `Click where the cable path starts${join}`;
+    return this.clicks.length ? `Click the next corner · Enter ends it · Shift+3 steps the Cable Height` : `Click where the cable path starts${join}`;
   }
 
   snapFrom(): Pt | null {
@@ -225,7 +225,7 @@ export class DropPointTool extends BaseTool {
         { kind: "choice", key: "category", label: "Category", value: k.category, options: DROP_CATEGORIES.map((c) => ({ value: c, label: c })) },
         { kind: "length", key: "slack", label: "Cable Slack", value: k.slack, zero: true },
       ],
-      "A drop point is where cables come out to equipment: a wall box, a floor pocket. It's named A, B… (I and O passed by), takes the Room ID of the layout room it's in, and counts the equipment whose Drop Point names it. Its Cable Slack is added to each cable length through it.",
+      "A drop point is where cables come out to equipment.",
     );
     if (!v) return;
     k.category = v.choice("category");

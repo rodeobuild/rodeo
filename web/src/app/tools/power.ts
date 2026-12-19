@@ -9,7 +9,7 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { countOn } from "../lightingDeviceShapes.ts";
 import { colorMatcher } from "../pdfImport.ts";
-import { COMPONENT_MM, componentGlyph, distributor, MAX_OUTPUTS, type ComponentKind } from "../powerShapes.ts";
+import { componentGlyph, distributor, MAX_OUTPUTS, type ComponentKind } from "../powerShapes.ts";
 import { toolPrefs } from "../toolPrefs.ts";
 import type { ToolModes } from "../tools.ts";
 import { PlaceTool, type Part } from "./detailing.ts";
@@ -49,7 +49,7 @@ export class DistributorTool extends PlaceTool {
         { kind: "length", key: "outputLength", label: "Output Length", value: this.outputLength },
         { kind: "number", key: "text", label: "Label Size", value: this.textMm, min: 0.5, max: 50, unit: "mm" },
       ],
-      "A click places the distributor centred on it (a drag turns it): the rectangle Vectorworks places when no distributor symbol is chosen, Width by Depth, its outputs numbered along it, its ID with its name over it (level on the page, the Label Size on paper) and, with Draw output lengths, a circle the Output Length round it. Automatic Numbering counts the last number in the ID on by the increment after each one. Distributor symbols, power patching, connectors, voltages and payloads, Braceworks loads, attaching to rigging, data tags and paperwork aren't kept.",
+      "Click to place the distributor, drag to turn it.",
     );
     if (!v) return;
     this.distId = v.choice("id");
@@ -135,7 +135,7 @@ export class ElectricalComponentTool extends PlaceTool {
         { kind: "number", key: "sx", label: "Scale X", value: this.sx, min: 0.01, max: 100 },
         { kind: "number", key: "sy", label: "Scale Y", value: this.sy, min: 0.01, max: 100 },
       ],
-      `The component on keys 1 to 5 (power source, input, overcurrent protector, output, consumer) is drawn from above, centred on the click (a drag turns it): ${COMPONENT_MM / 10} cm square at a scale of 1, a coloured drum on a grey base, or a narrow box with an orange cap for an overcurrent protector. Vectorworks places these inside a device's symbol so it can be power patched; Rodeo doesn't power patch, so names, connectors, sockets, ratings, power and voltages aren't kept.`,
+      `Keys 1 to 5 pick the component. Click to place, drag to turn.`,
     );
     if (!v) return;
     this.sx = v.num("sx");

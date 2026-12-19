@@ -59,7 +59,7 @@ async function askSettings(title: string): Promise<boolean> {
       { kind: "choice", key: "turns", label: "Turns", value: r.turns, options: TURNS },
       { kind: "length", key: "radius", label: "Radius", value: r.radius },
     ],
-    "Length, sections, couplings and elbows are worked out as it's placed, and don't follow later reshaping.",
+    "Length, sections, couplings and elbows are fixed when placed.",
   );
   if (!v) return false;
   settings = {

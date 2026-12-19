@@ -157,7 +157,7 @@ export function openAudience(): void {
   const update = (): void => {
     const a = audience();
     const seats = seatCount(a);
-    note.textContent = `${seats} seat${seats === 1 ? "" : "s"} in ${a.blocks.length} block${a.blocks.length === 1 ? "" : "s"}. Across is from CL, + stage left. Down is how far into the house from PL. A curve centre of 0 gives straight rows.`;
+    note.textContent = `${seats} seat${seats === 1 ? "" : "s"} in ${a.blocks.length} block${a.blocks.length === 1 ? "" : "s"}. Across is from CL, + stage left. Down is from PL.`;
     table.refresh();
   };
   refreshWindow = update;

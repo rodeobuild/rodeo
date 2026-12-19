@@ -645,7 +645,7 @@ export async function analyse(doc: Model, file: Uint8Array | number, onPhase?: (
     findings.push({
       id: "stray",
       title: "Objects far from the drawing",
-      summary: `${strays.length} ${plural(strays.length, "object")} more than 100 km from the drawing's centre. Zoom to Fit zooms out to them.`,
+      summary: `${strays.length} ${plural(strays.length, "object")} more than 100 km from the centre. Zoom to Fit shows them.`,
       rows,
       targets: rows.map((r) => r.target!),
       layerIds: [],
@@ -680,7 +680,7 @@ export async function analyse(doc: Model, file: Uint8Array | number, onPhase?: (
     findings.push({
       id: "duplicates",
       title: "Duplicate objects",
-      summary: `${targets.length} ${plural(targets.length, "object")} lie exactly on top of another with the same geometry, in ${copies.length} ${plural(copies.length, "place", "places")}.`,
+      summary: `${targets.length} ${plural(targets.length, "object")} exactly on top of another, in ${copies.length} ${plural(copies.length, "place", "places")}.`,
       rows,
       targets,
       layerIds: [],
@@ -709,7 +709,7 @@ export async function analyse(doc: Model, file: Uint8Array | number, onPhase?: (
     findings.push({
       id: "unused-symbols",
       title: "Unused symbol definitions",
-      summary: `${unusedSymbols.length} ${plural(unusedSymbols.length, "symbol definition")} with no instance in the drawing. Rodeo cannot delete symbol definitions yet, so these are listed for Vectorworks' Purge.`,
+      summary: `${unusedSymbols.length} ${plural(unusedSymbols.length, "symbol definition")} with no instance. Purge them in Vectorworks.`,
       rows,
       targets: [],
       layerIds: [],
@@ -731,7 +731,7 @@ export async function analyse(doc: Model, file: Uint8Array | number, onPhase?: (
     findings.push({
       id: "unused-resources",
       title: "Unused resources",
-      summary: `${unusedRes.length} ${plural(unusedRes.length, "resource")} that no object or class attribute names (hatches, tiles, gradients, line types, materials). Wall and slab styles are not searched, so check before deleting.`,
+      summary: `${unusedRes.length} ${plural(unusedRes.length, "resource")} that no object or class attribute names. Wall and slab styles are not searched.`,
       rows,
       targets: [],
       layerIds: [],
@@ -755,7 +755,7 @@ export async function analyse(doc: Model, file: Uint8Array | number, onPhase?: (
     findings.push({
       id: "large-images",
       title: "Large images",
-      summary: `${bigImages.length} ${plural(bigImages.length, "image")} over ${BIG_IMAGE_PX} px or 2 MB. Scaling them down before insertion saves most of their size.`,
+      summary: `${bigImages.length} ${plural(bigImages.length, "image")} over ${BIG_IMAGE_PX} px or 2 MB. Scale them down before inserting.`,
       rows,
       targets: rows.flatMap((r) => (r.target ? [r.target] : [])),
       layerIds: [],

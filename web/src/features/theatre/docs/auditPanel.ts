@@ -72,7 +72,7 @@ function show(f: Finding): void {
   } else if (f.at) {
     ctx.view.setCenterAndScale(f.at.x, f.at.y, ctx.view.scale);
   } else {
-    toast("That finding is about the venue or the scenery shop, so it has no place on the drawing.", "info");
+    toast("That finding is about the venue or scenery shop, not a place on the drawing.", "info");
   }
 }
 

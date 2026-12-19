@@ -14,7 +14,7 @@ export function isReaderStop(message: string): boolean {
 
 /** The sentence shown for a reader (named as the person knows it, e.g. "Revit") that stopped on the file. */
 export function readerStoppedMessage(reader: string): string {
-  return `Rodeo's ${reader} reader stopped on this file. Send it with Help > Report a Bug… so we can fix it.`;
+  return `Rodeo's ${reader} reader stopped on this file. Send it with Help > Report a Bug…`;
 }
 
 /** The message to show for a failure `message` of `reader`: the plain sentence for a trap, the reader's own message otherwise. */
@@ -35,7 +35,7 @@ export const NEAR_FOUR_GB_MB = 3584;
 
 /** The sentence shown for a reader that ran out of memory on the file. */
 export function readerOutOfMemoryMessage(reader: string): string {
-  return `Rodeo's ${reader} reader ran out of memory on this file. Send it with Help > Report a Bug… so we can fix it.`;
+  return `Rodeo's ${reader} reader ran out of memory. Send it with Help > Report a Bug…`;
 }
 
 /**

@@ -136,7 +136,7 @@ export async function spacePreferences(): Promise<void> {
   const v = await toolPrefs(
     "Space Preferences",
     spacePrefFields(),
-    "A space is a Vectorworks Space object, with its data in its parameters. Its label shows the name and number together, then the area. Not yet tested in Vectorworks.",
+    "Not yet tested in Vectorworks.",
   );
   if (v) readSpacePrefs(v);
 }
@@ -335,7 +335,7 @@ export async function updateSpacesDialog(): Promise<void> {
   const v = await toolPrefs(
     "Update Spaces",
     [{ kind: "choice", key: "which", label: "Update", value: "all", options: [{ value: "selected", label: "All selected spaces in the drawing" }, { value: "layer", label: "All spaces on the current layer" }, { value: "all", label: "All spaces in the document" }] }],
-    "Redraws each Space object from its parameters and boundary, and re-measures the areas of grouped spaces in their labels and records, for the spaces this app has made.",
+    "Redraws each Space object from its parameters and boundary.",
   );
   if (!v) return;
   const which = v.choice("which");
@@ -393,7 +393,7 @@ export async function createSpacesFromWallsDialog(): Promise<void> {
       { kind: "number", key: "min", label: `Minimum area (${unit.name})`, value: 0, min: 0, max: 1e9 },
       { kind: "check", key: "selected", label: "Create Spaces from Selected Walls Only", value: false },
     ],
-    "Rooms are what walls joined at their corners close. Run it again after moving walls, and spaces already there are reshaped, keeping their data. Name and number show together in a space's label.",
+    "Run it again after moving walls. Spaces keep their data.",
   );
   if (!v) return;
   const source = v.choice("source");
@@ -508,7 +508,7 @@ export async function createWallsFromSpacesDialog(): Promise<void> {
       { kind: "choice", key: "interior", label: "Interior Wall Style", value: kinds[0].id, options: styles },
       { kind: "check", key: "combine", label: "Combine collinear interior walls", value: true },
     ],
-    "A wall is a copy of one the drawing has in that style. Curved edges come out as straight runs; alignment goes by the whole wall, not its core.",
+    "Curved edges come out as straight runs.",
   );
   if (!v) return;
   const spaces = spacesOn(v.choice("source")).filter((sp) => !v.flag("selected") || store.selection.has(sp.obj.id));

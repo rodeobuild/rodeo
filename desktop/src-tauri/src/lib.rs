@@ -3,10 +3,14 @@
 //! Windows, Linux) and the iPhone and iPad app; what only one of them has is marked `desktop`
 //! or `mobile`.
 
+mod auth;
 mod files;
 // an iPhone's or iPad's files: picked and saved through the system, never by path alone
 #[cfg(target_os = "ios")]
 mod ios;
+// an Android device's files: documents copied in and written back through their content addresses
+#[cfg(target_os = "android")]
+mod android;
 mod kept;
 mod recent;
 #[cfg(desktop)]
@@ -88,6 +92,12 @@ pub struct Shell {
     /// iOS: the files file_pick_save made up in the app's own folder, and where each goes once written
     #[cfg(target_os = "ios")]
     pub staged: Mutex<HashMap<PathBuf, ios::Staged>>,
+    /// Android: each document's copy in the app's cache, with the document it is a copy of
+    #[cfg(target_os = "android")]
+    pub documents: Mutex<HashMap<PathBuf, android::Held>>,
+    /// Android: the files staged for the share sheet, and where each goes once written
+    #[cfg(target_os = "android")]
+    pub staged: Mutex<HashMap<PathBuf, android::Staged>>,
 }
 
 impl Shell {
@@ -106,6 +116,10 @@ impl Shell {
             #[cfg(target_os = "ios")]
             bookmarks: Mutex::new(HashMap::new()),
             #[cfg(target_os = "ios")]
+            staged: Mutex::new(HashMap::new()),
+            #[cfg(target_os = "android")]
+            documents: Mutex::new(HashMap::new()),
+            #[cfg(target_os = "android")]
             staged: Mutex::new(HashMap::new()),
         }
     }
@@ -131,8 +145,9 @@ impl Shell {
     }
 
     /// Makes the id that named `old` name `new` from now on: a file that was written in the app's own
-    /// folder and then put where the user said ("Save to Files") keeps the id the page has for it.
-    #[cfg(target_os = "ios")]
+    /// folder and then put where the user said ("Save to Files") keeps the id the page has for it; an
+    /// Android document's copy made again keeps its id the same way.
+    #[cfg(mobile)]
     pub fn repoint(&self, old: &Path, new: &Path) {
         let mut ids = self.ids.lock().unwrap();
         if let Some(id) = ids.remove(old) {
@@ -327,12 +342,13 @@ pub fn run() {
         }))
         // used from Rust only (update.rs): the page is granted none of the plugin's commands
         .plugin(tauri_plugin_updater::Builder::new().build());
-    // Rodeo's own calls into iOS (native/): the system's file picker, Save to Files, the share sheet
-    #[cfg(target_os = "ios")]
+    // Rodeo's own calls into iOS and Android (native/): the system's file picker, Save to Files, the share sheet
+    #[cfg(mobile)]
     let builder = builder.plugin(tauri_plugin_rodeo_native::init());
     let builder = builder
         .plugin(tauri_plugin_dialog::init())
         .manage(Shell::new())
+        .manage(auth::Auth::default())
         .manage(update::Updates::default())
         .setup(|app| {
             let handle = app.handle().clone();
@@ -345,8 +361,16 @@ pub fn run() {
             // files written for "Save to Files" or the share sheet in an earlier run, and left behind
             #[cfg(target_os = "ios")]
             ios::clean_leftovers(&handle);
+            #[cfg(target_os = "android")]
+            android::clean_leftovers(&handle);
 
-            let mut init = INIT_JS.replace("%RODEO_OS%", std::env::consts::OS);
+            // documents other apps hand the app, taken up as they come
+            #[cfg(target_os = "android")]
+            android::start_opened(&handle);
+
+            let mut init = INIT_JS
+                .replace("%RODEO_OS%", std::env::consts::OS)
+                .replace("%RODEO_SERVER%", &auth::server());
             init.push_str(TEST_JS);
 
             #[cfg(dev)]
@@ -487,6 +511,11 @@ pub fn run() {
         files::open_external,
         update::update_fetch,
         update::update_install,
+        auth::auth_state,
+        auth::auth_sign_in,
+        auth::auth_cancel,
+        auth::auth_token,
+        auth::auth_sign_out,
     ]);
     #[cfg(feature = "testhook")]
     let builder = builder.invoke_handler(tauri::generate_handler![
@@ -514,6 +543,11 @@ pub fn run() {
         files::open_external,
         update::update_fetch,
         update::update_install,
+        auth::auth_state,
+        auth::auth_sign_in,
+        auth::auth_cancel,
+        auth::auth_token,
+        auth::auth_sign_out,
         testhook::test_result,
     ]);
 
@@ -534,7 +568,12 @@ pub fn run() {
             RunEvent::Opened { urls } => {
                 let app = app.clone();
                 std::thread::spawn(move || {
-                    let paths: Vec<PathBuf> = urls.iter().filter_map(|u| ios::adopt(&app, u)).collect();
+                    // an address of the app's own scheme is a sign-in coming back from Safari
+                    let paths: Vec<PathBuf> = urls
+                        .iter()
+                        .filter(|u| !auth::arrived(&app, u))
+                        .filter_map(|u| ios::adopt(&app, u))
+                        .collect();
                     deliver(&app, paths);
                 });
             }

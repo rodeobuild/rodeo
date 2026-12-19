@@ -343,13 +343,7 @@ export class WeldingSymbolTool extends TwoPointTool {
     const v = await toolPrefs(
       `${this.label} Preferences`,
       fields,
-      `${iso ? "ISO 2553" : "AWS A2.4"}. Click the joint, then where the arrow meets the reference line: the line runs level away from the arrow, and the reference note's tail is at its far end. ${
-        k.twoSided
-          ? iso
-            ? "A symmetrical weld shows the arrow side's data both ways; otherwise the other side sits on the dashed identification line. "
-            : "Symmetrical shows the arrow side's data on both sides. "
-          : ""
-      }A finish method shows only with a finish contour. Text size is on paper (the symbol is as high as its text): a layer at 1:n draws it n times larger.`,
+      `${iso ? "ISO 2553" : "AWS A2.4"}. Click the joint, then where the arrow meets the reference line.`,
     );
     if (!v) return;
     const read = (prefix: string): Values =>
@@ -408,6 +402,6 @@ export class WeldingSymbolTool extends TwoPointTool {
   }
 
   protected refusal(): string {
-    return "Click where the arrow meets the reference line at least the symbol's size from the joint.";
+    return "Click the reference line at least the symbol's size from the joint.";
   }
 }

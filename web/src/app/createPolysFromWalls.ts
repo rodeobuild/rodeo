@@ -40,7 +40,6 @@ export async function createPolysFromWallsDialog(): Promise<void> {
     body: [
       h("label", { cls: "menu-dialog-check" }, gross, "Gross Area Polys"),
       h("label", { cls: "menu-dialog-check" }, net, "Net Area (Room) Polys"),
-      h("p", { cls: "muted", text: "Gross: round the outside of the walls. Net: inside each room the walls close." }),
     ],
     check: () => ({ value: true }),
   });

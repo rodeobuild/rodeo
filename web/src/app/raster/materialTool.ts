@@ -40,7 +40,7 @@ export class MaterialTool extends BaseTool {
   hint(): string {
     if (materialMode() === "pick") return "Click an object to pick up its material · Then Drop puts it on another";
     const m = loadedMaterial();
-    return m ? `Click an object to drop ${m.name} on it` : "Pick a material first: click an object in pick mode, or choose a Material";
+    return m ? `Click an object to drop ${m.name} on it` : "Pick a material first: click an object, or choose a Material";
   }
 
   toolOptions(): readonly ToolSetting[] {

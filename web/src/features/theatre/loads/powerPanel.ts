@@ -15,7 +15,7 @@ import { imperial, watchDrawing } from "./loadsUi.ts";
 /** Each load's phase, by its key: "L1" to "L3". */
 export const PHASES_KEY = "loads.phases";
 const PHASE_NAMES = ["L1", "L2", "L3"];
-const FINE_PRINT = "Watts are the instruments' ratings, not measured draw. Demand factors, cable runs and breakers aren't checked: a qualified electrician signs off the supply.";
+const FINE_PRINT = "Watts are ratings, not measured draw. A qualified electrician signs off.";
 
 interface LoadRow {
   readonly load: Load;

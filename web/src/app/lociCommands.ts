@@ -110,7 +110,6 @@ export async function stakesFromLociDialog(): Promise<void> {
       leader.row,
       row("Scale Factor", size),
       remove.row,
-      h("p", { cls: "muted", text: `A stake at each of the ${plural(loci.length, "selected 3D locus", "selected 3D loci")}, in plan, with a 3D locus of its own at the same height.` }),
     ],
     check: () => {
       const idNumber = Number(first.value);

@@ -96,10 +96,10 @@ const doorFields = ["IDLabel", "Width", "Height", "OnSched", "Manuf", "Notes"];
 {
   const built = scheduleSpec(source({ plugins: { Window: ["Width"] } }), preset("door"));
   assert.ok("error" in built);
-  assert.equal(built.error, "This drawing has no doors yet: place one, and its schedule can be made.");
+  assert.equal(built.error, "No doors yet. Place one to make its schedule.");
   const windows = scheduleSpec(source({}), preset("window"));
   assert.ok("error" in windows);
-  assert.match(windows.error, /no windows yet/);
+  assert.match(windows.error, /No windows yet/);
 }
 
 // rooms: the Space plug-in, then the older Space Data record, which has no finishes

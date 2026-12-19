@@ -100,7 +100,7 @@ export class AlignDistributeTool extends BaseTool {
     const v = await toolPrefs(
       "Align and Distribute Preferences",
       [{ kind: "length", key: "interval", label: "Interval", value: this.interval }],
-      "How far apart At Interval sets the selected objects along the guide line, from its start.",
+      "At Interval sets the spacing along the guide line.",
     );
     if (v) this.interval = v.num("interval");
   }

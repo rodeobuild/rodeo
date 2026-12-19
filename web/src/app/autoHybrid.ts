@@ -144,7 +144,6 @@ async function askAppearance(title: string, look: Appearance, cut: number): Prom
       { kind: "number", key: "smoothing", label: "Smoothing Angle", value: look.smoothing, min: 0, max: 90, unit: "°" },
       { kind: "check", key: "save", label: "Save Current Settings as Defaults", value: false },
     ],
-    "The cut plane's elevation is above the layer. Faces that meet within the smoothing angle show no edge between them.",
   );
   if (!v) return null;
   const lookOf = (key: string, fill: boolean): Look => ({ cls: v.choice(`${key}Class`), fill: fill ? (v.choice(`${key}Fill`) as FillChoice) : "none", pen: v.choice(`${key}Pen`) as PenChoice });
@@ -269,7 +268,7 @@ function makeHybrid(s: EditSession, layer: string, group: string, cut: number, l
   return { id, undashed: drawPlan(s, id).undashed };
 }
 
-const NO_DASH = "This drawing has no dashed line type, so its hidden lines are left out.";
+const NO_DASH = "No dashed line type, so hidden lines are left out.";
 
 /** AEC > Create Auto Hybrid: the 2D Appearance asked, then the selected 3D objects made an auto hybrid. */
 export async function createAutoHybrid(): Promise<void> {
@@ -277,12 +276,12 @@ export async function createAutoHybrid(): Promise<void> {
   const layer = store.activeLayerId;
   if (!s || !layer) return;
   if (store.editGroupId) {
-    toast("Leave the group first: an auto hybrid is made of objects at the top of a layer.", "info");
+    toast("Leave the group first.", "info");
     return;
   }
   const picked = selected3D(s);
   if (!picked.length) {
-    toast("Select the 3D objects to make an auto hybrid of: extrudes, sweeps, meshes, solids, 3D polygons, 3D symbols or plug-in objects.", "info");
+    toast("Select 3D objects to make an auto hybrid of.", "info");
     return;
   }
   const first = defaults();
@@ -297,7 +296,7 @@ export async function createAutoHybrid(): Promise<void> {
   const left = store.selection.size - picked.length;
   const skipped = left > 0 ? ` ${left} selected without 3D faces, or walls, ${left === 1 ? "was" : "were"} left out.` : "";
   setEditGroup(null, [made.value.id]);
-  toast(`Made an auto hybrid of ${picked.length} object${picked.length === 1 ? "" : "s"}. Top/Plan shows its plan; 3D views show the objects.${skipped}${made.value.undashed ? ` ${NO_DASH}` : ""}`, "info");
+  toast(`Made an auto hybrid of ${picked.length} object${picked.length === 1 ? "" : "s"}.${skipped}${made.value.undashed ? ` ${NO_DASH}` : ""}`, "info");
 }
 
 export const isAutoHybrid = (id: string): boolean => !!store.session?.doc.records(id).some((r) => r.parametric && r.name === AUTO_HYBRID);
@@ -333,7 +332,7 @@ export function editAutoHybrid(id = selectedAutoHybrid()): void {
   if (!opened) return;
   editing = opened.value;
   setEditGroup(opened.value.group);
-  toast("Editing the auto hybrid's 3D objects: Exit Group draws its plan again.", "info");
+  toast("Editing the auto hybrid's 3D objects. Exit Group shows the plan again.", "info");
 }
 
 /** Leaving the group an auto hybrid was opened as makes the auto hybrid again. */

@@ -252,7 +252,7 @@ function askOptions(canVideo: boolean): Promise<Options | null> {
     okLabel: "Export",
     cls: "sunstudy-dialog",
     body: [
-      h("p", { cls: "sunstudy-hint", text: "Records the day at the date and place of the Sun Study, as the sun moves between these times." }),
+      h("p", { cls: "sunstudy-hint", text: "Records the day as the sun moves between these times." }),
       field("From (solar time)", from),
       field("To (solar time)", to),
       field("Every (minutes)", every),

@@ -55,7 +55,7 @@ export class SpotNumberTool extends BaseTool {
   hint(): string {
     const c = clicking;
     if (!c) return "Spotlight Numbering: choose Stage > Lighting > Spotlight Numbering… first";
-    return `Spotlight Numbering: click the ${c.run.type.label} objects in turn · Shift-click gives the last values again · double-click empty space, Enter or Esc ends`;
+    return `Spotlight Numbering: click the ${c.run.type.label} objects in turn · Shift-click gives the last value again · Esc ends`;
   }
 
   /** The object of the type under `p`, the smallest when boxes overlap. */

@@ -237,10 +237,10 @@ function build(v: Values, ctx: BuildContext): Item[] {
   const subtitle = `${n} layers across ${Wm} m${fit ? "" : ` · 1:${Math.round(ctx.scale)}`}`;
   const bearing = hasBuilding ? `Foundations bear on ${bearingName(g, v.num("FoundDepth"))} at ${v.num("FoundDepth").toFixed(1)} m.` : "";
   const notes = [
-    `Depth shown ${dep.toFixed(1)} m below the surface at the left edge. ${showWater ? `Water table ${wt.toFixed(1)} m down.` : "No water table shown."}`,
+    `Depth ${dep.toFixed(1)} m below the surface at the left edge. ${showWater ? `Water table ${wt.toFixed(1)} m down.` : "No water table shown."}`,
     `Strata dip ${g.dip}°.`,
     ...(bearing ? [bearing] : []),
-    "Indicative: drawn from the layer thicknesses given, not from a survey.",
+    "Indicative: not from a survey.",
   ];
   return finish(items, ctx, { title: "Ground Section", subtitle, notes });
 }

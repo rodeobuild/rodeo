@@ -165,7 +165,7 @@ function drapesAlong(length: number, cover: number, overlap: number): number[] {
 export function softGoodsProblem(g: SoftGoods): string | null {
   if (!g.simple && !(g.pleatWidth > 0 && g.pleatDepth > 0)) return "Set Pleat Width and Pleat Depth over 0, or choose Simple 2D.";
   if (!(g.stockWidth > 0 && g.fullness >= 0 && g.minOverlap >= 0)) return "Set Stock Drape Width over 0, with a Minimum Overlap and Vertical Tied Fullness of 0 or more.";
-  if (g.stockWidth / (1 + g.fullness / 100) <= g.minOverlap) return "Each stock drape is narrower at this fullness than the Minimum Overlap: set a wider Stock Drape Width, a smaller overlap or less fullness.";
+  if (g.stockWidth / (1 + g.fullness / 100) <= g.minOverlap) return "Each stock drape is narrower than the Minimum Overlap. Widen Stock Drape Width.";
   if (g.fn === "pipeDrape" && !(g.sliderLength > 0 && g.baseSize > 0)) return "Set the slider Target Length and the base's size over 0.";
   if (g.track && !(g.trackWidth > 0)) return "Set the track's Width over 0.";
   return null;
@@ -183,7 +183,7 @@ export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): S
   if (problem) return problem;
   const r = run(pts, closed && pts.length > 2);
   const L = r.length;
-  if (!g.simple && L / (g.pleatWidth / PLEAT_STEPS) > MAX_POINTS) return "The pleats would be too many to draw: set a wider Pleat Width, or choose Simple 2D.";
+  if (!g.simple && L / (g.pleatWidth / PLEAT_STEPS) > MAX_POINTS) return "Too many pleats to draw: set a wider Pleat Width, or choose Simple 2D.";
   const plan: SoftGoodsPlan = { outlines: [], lines: [], circles: [], filled: [], texts: [], hidden: [], drapes: 0, uprights: 0 };
   const drawPleats = (s0: number, s1: number, off: number, side: 0 | 1 | -1): void => {
     if (s1 - s0 <= EPS) return;
@@ -216,7 +216,7 @@ export function softGoods(path: readonly Pt[], closed: boolean, g: SoftGoods): S
     for (let i = 0; i + 1 < r.pts.length; i++) {
       const seg = r.cum[i + 1] - r.cum[i];
       const k = Math.max(1, Math.round(seg / g.sliderLength));
-      if (stops.length + k > MAX_UPRIGHTS) return `This run would stand on more than ${MAX_UPRIGHTS} uprights: set a longer slider Target Length.`;
+      if (stops.length + k > MAX_UPRIGHTS) return `This run needs more than ${MAX_UPRIGHTS} uprights: set a longer slider Target Length.`;
       for (let m = 0; m < k; m++) stops.push({ s: r.cum[i] + (seg * m) / k, u: unit(r.pts[i], r.pts[i + 1]) });
     }
     if (!closed) stops.push({ s: L, u: unit(r.pts[r.pts.length - 2], r.pts[r.pts.length - 1]) });

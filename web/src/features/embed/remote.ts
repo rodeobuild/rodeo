@@ -20,7 +20,7 @@ export const REMOTE_MESSAGES = {
   local: "Rodeo opens files from public websites only.",
   noName: "The address must end in the file's name, such as house.vwx.",
   blocked:
-    "Rodeo couldn't fetch that file. The website has to allow it (CORS), as raw files on GitHub do. You can download it and drop it on Rodeo instead.",
+    "Rodeo couldn't fetch that file. Download it and drop it on Rodeo instead.",
   tooLarge: "That file is larger than 300 MB, too large to open from a link.",
   empty: "That file is empty.",
 } as const;

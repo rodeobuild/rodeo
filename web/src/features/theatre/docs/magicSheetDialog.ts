@@ -22,7 +22,7 @@ const GROUPS: readonly { readonly value: Grouping; readonly label: string }[] = 
   { value: "position", label: "Position" },
 ];
 const NOTE =
-  "Each box is a system: its purpose and colour, its colour, or its position. A bubble is a channel, placed where its lights focus, or where they hang until they are focused. The sheet is drawn at scale 1 on a new sheet layer, as one undo step.";
+  "Each box is a system. A bubble is a channel.";
 
 /** what the window last asked for */
 let prefs: { page: number; bubble: number; group: Grouping } = { page: 400, bubble: 8, group: "purposeColour" };
@@ -87,7 +87,7 @@ export async function openMagicSheet(): Promise<void> {
   };
   const { sheet, parts } = magicSheetParts(fixtures(), { pageMm: prefs.page, bubbleMm: prefs.bubble, group: prefs.group });
   if (sheet.channels === 0) {
-    toast("None of the lighting instruments has a channel yet, so there is nothing to put on the sheet.", "info");
+    toast("No lighting instrument has a channel yet.", "info");
     return;
   }
   const name = sheetName();

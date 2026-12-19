@@ -73,7 +73,7 @@ export function hedgerowProblem(h: Hedgerow): string | null {
   if (!(h.width > 0)) return "Set the hedgerow's width more than 0.";
   if (!(h.density > 0)) return "Set a density of more than 0 plants.";
   if (h.border === "cloud" && !(h.billowSize > 0 && h.billowHeight > 0)) return "Set the billows' size and height more than 0.";
-  if (h.border === "line" && !(h.segment > 0 && h.thickness >= 0)) return "Set the plant line's segment length more than 0 and its thickness 0 or more.";
+  if (h.border === "line" && !(h.segment > 0 && h.thickness >= 0)) return "Segment length must be more than 0, and thickness 0 or more.";
   return plantsProblem(h.plants);
 }
 
@@ -125,7 +125,7 @@ export function hedgerow(path: readonly Pt[], closed: boolean, h: Hedgerow): Hed
   const [l, r] = h.align === "left" ? [h.width, 0] : h.align === "right" ? [0, -h.width] : [h.width / 2, -h.width / 2];
   const a = side(pts, closed, l, h.smooth);
   const b = side(pts, closed, r, h.smooth);
-  if (!a || !b) return "The hedgerow is too wide for its path's tightest corner; narrow it or widen the corner.";
+  if (!a || !b) return "The hedgerow is too wide for its path's tightest corner. Narrow it.";
   let length = 0;
   for (let i = 1; i < pts.length; i++) length += dist(pts[i - 1], pts[i]);
   if (closed) length += dist(pts[pts.length - 1], pts[0]);

@@ -111,7 +111,7 @@ function turning(points: readonly Point3[]): Point3 {
 /** Why these curves can't be lofted together, or null. */
 export function loftProblem(curves: readonly LoftCurve[]): string | null {
   if (curves.some((c) => cleaned(c).length < 2)) return "One of those curves has no length.";
-  if (curves.some((c) => c.closed !== curves[0].closed)) return "The cross sections must be all closed or all open, not a mixture of the two.";
+  if (curves.some((c) => c.closed !== curves[0].closed)) return "The cross sections must all be closed, or all open.";
   return null;
 }
 

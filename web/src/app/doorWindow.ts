@@ -37,7 +37,7 @@ export { DOOR, WINDOW, type Kind } from "./doorWindowDraw.ts";
 
 type Look = Partial<Attributes>;
 
-const NOTE = "Drawn by Rodeo from these parameters. A door or window Vectorworks drew is redrawn Rodeo's way when a parameter changes.";
+const NOTE = "Drawn by Rodeo from these parameters.";
 const FLIP_SIDE = 90;
 const FLIP_HINGE = 91;
 
@@ -183,7 +183,7 @@ function driverFor(kind: Kind): PluginDriver {
     resets: false,
     note: NOTE,
     label: (field) => LABELS[field],
-    tip: (field) => (field === "IDLabel" ? `The ${kind.toLowerCase()}'s Mark: a ${kind.toLowerCase()} schedule's Mark column reads it. A new one takes the next number.` : undefined),
+    tip: (field) => (field === "IDLabel" ? `The ${kind.toLowerCase()}'s Mark. A new one takes the next number.` : undefined),
     readOnly: () => false,
     choices: (field) => choicesOf(kind, field)?.map((value) => ({ value, label: value })),
     suggestions: (field) => suggestionsOf(field),

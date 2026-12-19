@@ -71,7 +71,7 @@ function status(): string {
   }
   if (step === 0) {
     if (!chosen.length) return "Click a solid. Shift-click for more";
-    return `${chosen.length} chosen. ${bend ? "Click the bend's start" : "Click the centre"}, on a face or on the layer's plane. Shift-click for more`;
+    return `${chosen.length} chosen. ${bend ? "Click the bend's start" : "Click the centre"}, on a face. Shift-click for more`;
   }
   if (step === 1) return bend ? "Click the end of the bend's spine" : "Click to set the reference line";
   return isAngle() ? "Move to set the angle, then click. Or type it and press Enter" : "Move to set the ratio, then click. Or type it and press Enter";
@@ -138,7 +138,7 @@ function apply(value: number): void {
   }
   const bend = settings.mode === "bend" ? bendOf(value) : null;
   if (bend && bendTooTight(allPoints(), bend)) {
-    toast("That bend's too tight for this solid: its inside would pass through the bend's centre.", "info");
+    toast("That bend's too tight: its inside would pass through the bend's centre.", "info");
     return;
   }
   const map = mapFor(value);
@@ -252,7 +252,7 @@ function clicked(hit: FaceHit | null, shift: boolean, e: MouseEvent): void {
   if (shift || !chosen.length) {
     const tris = hit ? trianglesOf(hit.objectId) : null;
     if (!hit || !tris) {
-      if (!shift) toast("That isn't a solid: click an extrude, multiple extrude, sweep, solid or mesh.", "info");
+      if (!shift) toast("That isn't a solid. Click one, such as an extrude or mesh.", "info");
       return;
     }
     const had = chosen.some((c) => c.id === hit.objectId);

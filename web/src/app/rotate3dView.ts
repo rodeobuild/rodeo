@@ -23,7 +23,7 @@ export async function rotate3dViewDialog(): Promise<void> {
     title: "Rotate 3D View",
     okLabel: "Rotate",
     body: [
-      h("p", { cls: "muted", text: "Turns the 3D view about the point it orbits, as if the model turned by these angles (degrees, counter-clockwise looking along each axis toward that point)." }),
+      h("p", { cls: "muted", text: "Turns the 3D view by these angles, in degrees." }),
       ...inputs.map((input, i) =>
         h("label", { cls: "menu-dialog-field" }, h("span", { cls: "menu-dialog-label", text: labels[i] }), input, h("span", { cls: "menu-dialog-unit", text: "°" })),
       ),

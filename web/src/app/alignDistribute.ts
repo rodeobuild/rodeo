@@ -243,7 +243,7 @@ export async function alignDistributeDialog(scene: Scene, reference: string | nu
         cls: "muted",
         text: reference
           ? "The object right-clicked stays put and the others line up with it."
-          : "A locus in the selection stays put and the others line up with it. Insertion points are those of symbols and plug-in objects; other objects go by their centres.",
+          : "A locus stays put and the others line up with it.",
       }),
     ],
     check: () => {

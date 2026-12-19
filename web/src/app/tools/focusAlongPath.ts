@@ -84,7 +84,7 @@ export class FocusAlongPathTool extends BaseTool {
         { kind: "text", key: "prefix", label: "Prefix", value: this.prefix },
         { kind: "length", key: "plane", label: "Focus Height", value: this.planeMm, zero: true },
       ],
-      "Select the lighting devices first. A device that's focused keeps its focus height; the others use this one.",
+      "Select the devices first. Unfocused ones use this height.",
     );
     if (!v) return;
     this.createPoints = v.flag("create");

@@ -49,7 +49,7 @@ abstract class LabelItemTool extends BaseTool {
     const layerId = store.activeLayerId;
     const cell = s && layerId ? labelCellAt(s.doc, layerId, p.pos) : null;
     if (!cell) {
-      store.setHint("Click in a label: make labels with Create Labels, in Stage > ConnectCAD");
+      store.setHint("Click a label. Make labels with Create Labels in Stage > ConnectCAD");
       return;
     }
     // kept inside the label
@@ -101,7 +101,7 @@ export class ColorCodedTextTool extends LabelItemTool {
         { kind: "length", key: "width", label: "Width", value: k.codeWidth },
         { kind: "length", key: "height", label: "Height", value: k.codeHeight },
       ],
-      "Each digit of the column's value shows on its colour in the resistor colour code (0 black, 1 brown, 2 red, 3 orange, 4 yellow, 5 green, 6 blue, 7 violet, 8 grey, 9 white), the last ones when it has more, 0 in front when it has fewer. Width and height are on paper.",
+      "Each digit is shown in its resistor colour. Sizes are on paper.",
     );
     if (!v) return;
     k.column = Math.max(1, Math.round(v.num("column")));
@@ -125,7 +125,7 @@ export class LinkedQrTool extends LabelItemTool {
 
   async preferences(): Promise<void> {
     const k = labelToolSettings;
-    const v = await toolPrefs("Linked QR Code Preferences", [this.columnField(), { kind: "length", key: "size", label: "Draw Size", value: k.qrSize }], "The QR code holds the column's value, its margin included in the size, on paper.");
+    const v = await toolPrefs("Linked QR Code Preferences", [this.columnField(), { kind: "length", key: "size", label: "Draw Size", value: k.qrSize }], "The QR code holds the column's value. Sizes are on paper.");
     if (!v) return;
     k.column = Math.max(1, Math.round(v.num("column")));
     k.qrSize = Math.max(2, v.num("size"));

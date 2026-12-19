@@ -407,7 +407,7 @@ export async function createLabels(): Promise<void> {
   if (!doc) return;
   const sheets = worksheetsIn(doc);
   if (!sheets.length) {
-    toast("This drawing has no worksheet: make one with a report command (Stage > ConnectCAD's reports, say) first.", "info");
+    toast("This drawing has no worksheet. Make one with a ConnectCAD report first.", "info");
     return;
   }
   const sheetLayers = doc.layers().filter((l) => l.kind === "sheet");
@@ -475,7 +475,7 @@ export async function createLabels(): Promise<void> {
       note,
       field("Sheet Layer", output),
       h("label", { cls: "menu-dialog-check" }, pdf, "Save as PDF too"),
-      h("p", { cls: "muted", text: "Each format used becomes a label format object on the sheet layer, a label for each of the worksheet's rows below its header. Edit its page and labels in the Object Info palette, and what each label shows with Edit Label." }),
+      h("p", { cls: "muted", text: "Edit the labels in Object Info or with Edit Label." }),
     ],
     check: () => {
       const formats = LABEL_FORMATS.filter((_, i) => uses[i].checked);
@@ -585,7 +585,7 @@ export async function editLabel(id: string): Promise<void> {
         add("Add QR Code", () => ({ kind: "qr", x: Math.max(0, w - 2.5 - 15), y: 2.5, size: 15, column: 1 })),
         add("Add Color Code", () => ({ kind: "color", x: 2.5, y: 2.5, width: 15, height: 5, column: 1, digits: 3 })),
       ),
-      h("p", { cls: "muted", text: `In mm from the label's top left (${round(l.sheet.labelWidth)} × ${round(l.sheet.labelHeight)}). A text's {n} shows column n of the row; a QR code and a color code show a column's value.${columns.length ? ` Columns: ${columns.join(", ")}.` : ""}` }),
+      h("p", { cls: "muted", text: `In mm from the top left (${round(l.sheet.labelWidth)} × ${round(l.sheet.labelHeight)}). Text {n} shows column n.${columns.length ? ` Columns: ${columns.join(", ")}.` : ""}` }),
     ],
     check: () => ({ value: rows.map((r) => r.read()).filter((it): it is LabelItem => it !== null) }),
   });
@@ -666,7 +666,7 @@ const driver: PluginDriver = {
   readOnly: () => false,
   choices: (field) =>
     field === F.type ? LABEL_TYPES.map((value) => ({ value, label: value })) : field === F.pageSize ? [...PAGE_SIZES.map((p) => p.name), CUSTOM_PAGE].map((value) => ({ value, label: value })) : undefined,
-  place: () => toast("Make labels with Create Labels, in Stage > ConnectCAD or Lighting Paperwork.", "info"),
+  place: () => toast("Use Create Labels in Stage > ConnectCAD or Lighting Paperwork.", "info"),
   edit: (id, values) => editLabels(id, values),
   async reset(id) {
     const s = store.session;

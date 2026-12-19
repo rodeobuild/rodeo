@@ -122,7 +122,7 @@ export function showList(main: HTMLElement, params: URLSearchParams): void {
   const heading = h("h1", { cls: "gal-h1", text: "Fork a building." });
   const lede = h("p", {
     cls: "gal-lede",
-    text: "Open drawings of houses, furniture and student work. Look round them in 3D, download them, or fork one into your own drawings and make it yours.",
+    text: "Look round open drawings, or fork one to make it yours.",
   });
   const note = h("p", { cls: "gal-note", text: "Publish yours from Rodeo: File › Share › Publish to Gallery…" });
   lede.hidden = filtered;
@@ -167,7 +167,7 @@ export function showList(main: HTMLElement, params: URLSearchParams): void {
   const emptyText = (): string => {
     if (view.reported) return "Nothing is reported or hidden.";
     if (view.q) return `No drawings match “${view.q}”.`;
-    if (!filtered) return "Nothing here yet. Be the first: open a cloud drawing in Rodeo and choose File › Share › Publish to Gallery…";
+    if (!filtered) return "Nothing here yet. Publish a cloud drawing to be first.";
     return "No drawings here yet.";
   };
   const setHeading = (): void => {

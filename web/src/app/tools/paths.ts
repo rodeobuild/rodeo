@@ -88,7 +88,7 @@ export abstract class PathTool extends BaseTool {
   }
 
   hint(): string {
-    return this.path.points.length ? "Click the next corner · double-click or Enter ends it, a click on the first corner closes it" : this.startHint();
+    return this.path.points.length ? "Click the next corner · Enter ends · Click the first to close" : this.startHint();
   }
 
   down(p: PointerInfo): void {
@@ -222,7 +222,7 @@ export class RailingTool extends BaseTool {
         { kind: "length", key: "barSpacing", label: "Maximum distance between bars", value: r.barSpacing },
         { kind: "length", key: "panelThickness", label: "Panel thickness", value: r.panelThickness },
       ],
-      "Drawn in plan: the top rail as a band its width along the path, over the frame or panel between posts, the posts over it. A positive offset puts the railing left of the way it's drawn. Posts stand at the start and end, at the corners, and between them by the arrangement.",
+      "Drawn in plan.",
     );
     if (!v) return;
     this.rail = {
@@ -257,7 +257,7 @@ export class RailingTool extends BaseTool {
   }
 
   hint(): string {
-    return this.path.points.length ? "Click the next corner · double-click or Enter ends it, a click on the first corner closes it" : "Click the railing's start";
+    return this.path.points.length ? "Click the next corner · Enter ends · Click the first to close" : "Click the railing's start";
   }
 
   down(p: PointerInfo): void {
@@ -300,7 +300,7 @@ export class RailingTool extends BaseTool {
   private finish(points: Pt[], closed: boolean): void {
     const parts = this.parts(points, closed);
     if (typeof parts === "string") toast(parts, "info");
-    else if (parts.length === 0) toast("The railing draws nothing: turn on its top rail or its posts in Preferences.", "info");
+    else if (parts.length === 0) toast("Nothing to draw: turn on its top rail or posts in Preferences.", "info");
     else addPieces("Railing/Fence", [parts]);
   }
 }
@@ -500,7 +500,7 @@ export class StakeTool extends BaseTool {
         { kind: "check", key: "unitMark", label: "Show Unit Mark", value: this.s.unitMark },
         { kind: "check", key: "leader", label: "Display Leader Line", value: this.s.leader },
       ],
-      "The label is 2.5 mm high on paper and the indicator 3 mm across times its scale factor: a layer at 1:n draws them n times larger. Coordinates are measured from the drawing's origin. Auto ID Numbering steps the ID on with each stake.",
+      "Sizes are on paper.",
     );
     if (!v) return;
     this.s.z = v.num("z");
@@ -594,7 +594,7 @@ export class StakeTool extends BaseTool {
   private place(stakes: readonly { at: Pt; labelAt: Pt | null }[]): void {
     const pieces = stakes.map((s, i) => this.stakeParts(s.at, s.labelAt, i));
     if (pieces.some((p) => !p)) {
-      toast(layerScale(this.env) === null ? "Make a design layer active to place a stake." : "This stake draws nothing: set a Style or a Label Reference in Preferences.", "info");
+      toast(layerScale(this.env) === null ? "Make a design layer active to place a stake." : "Nothing to draw: set a Style or a Label Reference in Preferences.", "info");
       return;
     }
     const layerId = store.activeLayerId;
@@ -635,7 +635,7 @@ export class ParkingAlongPathTool extends PathTool {
     const v = await toolPrefs(
       "Parking Along Path Preferences",
       [...stallFields(this.stalls), { kind: "check", key: "left", label: "Spaces on Left of Poly", value: this.left }, { kind: "check", key: "right", label: "Spaces on Right of Poly", value: this.right }],
-      `Stalls stand square to each straight run of the path, the left side being the left of the way it's drawn; they're numbered along the left side first, then the right. Text size is on paper: a layer at 1:n draws it n times larger. Up to ${MAX_PARKING_STALLS} spaces.`,
+      `Stalls stand square to each straight run. Up to ${MAX_PARKING_STALLS} spaces.`,
     );
     if (!v) return;
     this.stalls = stallsFrom(v);
@@ -674,7 +674,7 @@ export class ParkingAreaTool extends PathTool {
         { kind: "check", key: "stripe", label: "Show Header Stripe", value: a.stripe },
         { kind: "check", key: "perimeter", label: "Show Perimeter", value: a.perimeter },
       ],
-      `Rows of stalls stand back to back about header stripes at the Row Angle, each stall at the Space Angle to its stripe, with a lane between double rows and along the area's sides; as many as fit, centred across the area, laid along each stripe from the area's end. The outline closes even when ended open. Stalls are numbered left to right and top to bottom. Text size is on paper. Up to ${MAX_PARKING_STALLS} spaces.`,
+      `Up to ${MAX_PARKING_STALLS} spaces.`,
     );
     if (!v) return;
     this.stalls = stallsFrom(v);

@@ -13,13 +13,13 @@ function check(ok: boolean, what: string): void {
 
 const CASES: readonly [string, Reason][] = [
   // a reader's trap, as the page shows it (readerFailure.ts) and as the trap itself gives it
-  ["Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug… so we can fix it.", "stopped"],
+  ["Rodeo's Revit reader stopped on this file. Send it with Help > Report a Bug…", "stopped"],
   ["RuntimeError: memory access out of bounds", "stopped"],
   ["unreachable", "stopped"],
   // memory
   ["RangeError: Array buffer allocation failed", "memory"],
   ["Out of memory", "memory"],
-  ["Rodeo's Revit reader ran out of memory on this file. Send it with Help > Report a Bug… so we can fix it.", "memory"],
+  ["Rodeo's Revit reader ran out of memory. Send it with Help > Report a Bug…", "memory"],
   // too big
   ["this solid has more than 2,000,000 faces, too many to cap", "toobig"],
   ["the file is too large to show", "toobig"],
@@ -52,7 +52,7 @@ const CASES: readonly [string, Reason][] = [
   ["its header is damaged", "damaged"],
   // a kind or version Rodeo doesn't read
   ["Rodeo can't open this kind of file yet.", "notsupported"],
-  ["Excel 97–2004 workbooks (.xls) can't be read yet: save it from Excel as an .xlsx workbook, or as CSV.", "notsupported"],
+  ["Excel 97–2004 workbooks (.xls) can't be read yet. Save as .xlsx or CSV.", "notsupported"],
   ["it is a glTF 1 file; only glTF 2 is read", "notsupported"],
   // none of the above
   ["this browser can't draw the picture", "other"],

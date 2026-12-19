@@ -165,7 +165,7 @@ function askSettings(paperOf: (area: Area) => PaperSize, scale: number, viewOk: 
     alpha.disabled = !canAlpha(type.value as ImageType, color.value as ImageColor);
     quality.disabled = type.value !== "jpeg";
     // TIFF and BMP are written uncompressed, so the file is far bigger than the same picture as a PNG
-    kindNote.textContent = type.value === "tiff" || type.value === "bmp" ? `${type.value === "tiff" ? "TIFF" : "BMP"} files are not compressed, so this one is large: PNG makes the same picture much smaller.` : "";
+    kindNote.textContent = type.value === "tiff" || type.value === "bmp" ? `${type.value === "tiff" ? "TIFF" : "BMP"} files are not compressed and large. PNG is much smaller.` : "";
     const d = typedDpi();
     if (d === null) {
       size.textContent = `Type a resolution of ${MIN_DPI} to ${MAX_DPI} dpi.`;
@@ -174,7 +174,7 @@ function askSettings(paperOf: (area: Area) => PaperSize, scale: number, viewOk: 
     }
     const paper = paperOf(area.value as Area);
     const px = pngPixelSize(paper, d);
-    size.textContent = `${px.width} × ${px.height} px for ${mm(paper.width)} × ${mm(paper.height)} mm of paper at 1:${scale}, about ${mb(px.width * px.height * 4)} MB while it is made.`;
+    size.textContent = `${px.width} × ${px.height} px for ${mm(paper.width)} × ${mm(paper.height)} mm at 1:${scale}, about ${mb(px.width * px.height * 4)} MB while it is made.`;
     cap.textContent = `The longer side is capped at ${MAX_PNG_SIDE} px` + (px.capped ? ", so this size is smaller than the resolution asks for." : ".");
   };
   for (const el of [area, type, color]) el.addEventListener("change", update);

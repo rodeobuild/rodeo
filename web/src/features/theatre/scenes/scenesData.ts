@@ -169,7 +169,7 @@ export function addSelectedPieces(): void {
 export function newScene(name: string): void {
   const d = sceneData();
   if (d.pieces.length === 0) {
-    toast("Add the set's pieces first: select objects and use Add Selected as Pieces.", "info");
+    toast("Add the pieces first. Select objects and use Add Selected as Pieces.", "info");
     return;
   }
   const was = currentScene(d);

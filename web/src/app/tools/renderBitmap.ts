@@ -28,7 +28,7 @@ export class RenderBitmapTool extends BaseTool {
   }
 
   hint(): string {
-    return this.start ? "Release to render the area · Esc cancels" : "Drag round the area to render as a bitmap, or click for the whole window · Preferences sets the mode and resolution";
+    return this.start ? "Release to render the area · Esc cancels" : "Drag round an area to render, or click for the whole window";
   }
 
   preferences(): Promise<void> {

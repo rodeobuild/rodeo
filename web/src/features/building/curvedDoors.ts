@@ -268,7 +268,7 @@ function keepWall(s: EditSession, wallId: string): string[] {
     const a = sd + (flipped ? -1 : 1) * od.mid;
     rows.push({ at: a, width: od.x1 - od.x0, height: od.z1 - od.z0, sill: od.z0, door: id });
     moves.push({ id, origin: poseAt(wall, r, a, flipped, od.mid).origin, turn: poseAt(wall, r, a, flipped, od.mid).turn });
-    notes.push("A door or window's opening was typed out of its curved wall, so it is set in the wall again.");
+    notes.push("A door or window was set in its curved wall again.");
   }
   watched?.lost.delete(wallId);
   const text = formatOpenings(rows);

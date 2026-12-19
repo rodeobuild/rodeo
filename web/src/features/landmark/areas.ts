@@ -64,7 +64,6 @@ function redrawArea(s: EditSession, p: Params, kind: typeof HARDSCAPE | typeof L
 
 export const hardscape: LandmarkKind = {
   name: HARDSCAPE,
-  note: "A Landmark hardscape: reshaped, or its border changed, it is drawn again Rodeo's way and its areas follow; until then it shows as Vectorworks drew it",
   groups: [
     { title: "Hardscape", fields: ["ID", "Configuration", "isPathway", "Path Wid", "Path Offset"] },
     { title: "Quantities", fields: ["Footprint Area", "Main Area", "Border Area", "Perimeter", "Main Perimeter", "Border Perimeter"] },
@@ -90,7 +89,6 @@ export const hardscape: LandmarkKind = {
 
 export const landscapeArea: LandmarkKind = {
   name: LANDSCAPE_AREA,
-  note: "A Landmark landscape area: reshaped, it is drawn again Rodeo's way and its area follows; until then it shows as Vectorworks drew it",
   groups: [
     { title: "Landscape Area", fields: ["name", "ID", "Category", "Description"] },
     { title: "Quantities", fields: ["area", "projectedArea", "areaUnits", "Area Vertex Count", "numPlants", "numAttachedPlants"] },
