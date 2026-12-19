@@ -713,6 +713,24 @@ when its fix lands.
   over 100,000 drapes; stucco over 1,000,000 bumps; deck turns past the dot limit; flex duct pitch at most 0 (no
   hoops); photometer spacing 0 (no readings); infinite counts in seats, coverage, masking and rake (no rows);
   transferredSockets with a non-finite slot; nextPorts with an infinite count.
+- `js::` maths is the common weak point of the trig-heavy ports (2026-12-19): each Math.sin, cos, atan2 or pow in Rust
+  goes back to the engine to stay bit-identical, so a loop of trig is a loop of host calls. Sun Chart sweep (180
+  columns) about a million host calls, 24.2 against 17.0 ms TypeScript; Sun Path curves 0.246 against 0.176 ms; soil
+  boundaries 5.6 against 3.3 µs; moon path level (3.87 against 3.82 ms). The lever: maths in Rust that gives V8's
+  results to the bit (V8's sin, cos, tan, exp, log, atan2 and pow come from fdlibm ports), checked across seeded
+  inputs, so these loops stop leaving the module.
+- Per-item helpers moved back to TypeScript at their call sites (option b; ops and checks kept), 20,000 calls,
+  routed against TypeScript: hit testing pointInPolygon 11.3 / 0.27 ms, segmentTouchesBBox 10.4 / 0.72, bboxOfPoints
+  11.9 / 0.27, distToPolyline 13.3 / 2.8, ellipsePoints 28.9 / 11.5; agent plan pairs 10.5–30.5 / 0.11–0.67; svg
+  dashPattern 13.2 / 0.97; dxf insertOf 10.4 / 0.80, encodedPrefix (fitText) 42.1 / 9.0; pdf paperScale 8.8 / 0.26;
+  usd usdIdent 14.0 / 11.6; step isTessellatedBody 28.6 / 0.83; max mulMat 14.9 / 4.7, translationMat 11.0 / 0.24;
+  rhino fontNameOf 15.2 / 0.20; archicad run keys 28.7–44.6 / 3.1–3.2. Left routed (TypeScript no faster): svg
+  pathData, dxf insertOf3d, ifc ifcGuidWith (11.6 routed against 36.3). The agent plan's pair loop as one call is
+  the next lever there.
+- Small calls slower through the module (TypeScript / module): rack drawing (42 U) 17.3 / 21.9 µs, frame 0.35 /
+  1.71, free slot 0.47 / 1.06; venue parts 2.8 / 5.9; rake (12 rows) 0.95 / 4.6; wall polygon 0.77 / 1.96; align
+  plane fitting 0.2–0.4 / 1.4–1.8; massing levels 0.02 / 0.85; tower members 1.9 / 4.9; lectern faces 2.8 / 8.2;
+  ground section 12.8 / 17.9; deform (10,000 triangles) 21.3 / 18.8 ms is level, copying in and out.
 
 Faster already, for the record: geom sectionView (every viewport redraw), 100k triangles 603 against 143 ms;
 offsetPolyline, 10k points 1.63 against 0.18 ms; distToPolyline 0.28 against 0.12 ms. raster at 2048² selective colour
@@ -750,7 +768,11 @@ against 4.28 ms, an extension spring 2.36 against 1.39; worm front 71.1 against 
 spaces) 0.167 against 0.048, seating 0.064 against 0.016. building joist framing 52.4 against 18.6 µs, flex duct path
 10.8 against 2.4. stage curved truss 42.8 against 22.9 µs, feature control frame 23.2 against 4.4, hole note 20.4
 against 7.1, curtain 53.6 against 35.1, coverage grid 3.87 against 2.04 ms, beam loads 21.5 against 7.4 µs. raster
-(1024×768) trace outlines 9.3 against 5.0 ms, centrelines 31.1 against 17.4, perspective warp 51.7 against 9.4.
+(1024×768) trace outlines 9.3 against 5.0 ms, centrelines 31.1 against 17.4, perspective warp 51.7 against 9.4, content move with fill 291 against 120,
+shiftRaster 4.9 against 0.9, quick-mask tint 6.5 against 2.1, figure 2.0 against 0.95. site shadow hours grid
+(640²) 2.07 against 0.63 ms, daylight year 0.33 against 0.28. geom project ends 300 against 68 µs, columns 120
+against 42. qr encode (68 bytes) 1.48 against 0.24 ms. stage truss members 10.0 against 6.4 µs, lectern height 14.4
+against 2.2.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 
