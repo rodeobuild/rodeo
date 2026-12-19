@@ -6,8 +6,10 @@
 // origin.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import { empty } from "./gearShapes.ts";
-import type { HoleDrawing } from "./machineShapes.ts";
+import { drawingOf, type HoleDrawing } from "./machineShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type BearingView = "front" | "side";
 export type BallType = "single-radial" | "single-angular" | "double-radial" | "double-angular";
@@ -873,7 +875,7 @@ const minorOf = (n: LockNutSize): number => n.thread - 1.0825 * n.pitch;
  * diameter's circle, three quarters of the major's); with `washer`, the tab washer's outer tabs
  * standing out round it. With `beyond`, centre lines that far past the outside.
  */
-export function lockNutFront(n: LockNutSize, washer: boolean, beyond: number | null): HoleDrawing {
+export function lockNutFrontTs(n: LockNutSize, washer: boolean, beyond: number | null): HoleDrawing {
   const d = empty();
   const centre = { x: 0, y: 0 };
   const R = n.outside / 2;
@@ -921,7 +923,7 @@ export function lockNutFront(n: LockNutSize, washer: boolean, beyond: number | n
  * a line across it (ISO 6410), and the bottom of the slot the cut passes through. With `beyond`,
  * the axis reaching that far past it.
  */
-export function lockNutSide(n: LockNutSize, beyond: number | null): HoleDrawing {
+export function lockNutSideTs(n: LockNutSize, beyond: number | null): HoleDrawing {
   const d = empty();
   const half = n.width / 2;
   const R = n.outside / 2;
@@ -947,4 +949,25 @@ export function lockNutSide(n: LockNutSize, beyond: number | null): HoleDrawing 
   bothHalves(d, [section], lines, []);
   if (beyond !== null) d.lines.push([{ x: -half - beyond, y: 0 }, { x: half + beyond, y: 0 }]);
   return d;
+}
+
+// The routed exports (module 6, so far the lock nuts): each builds its whole drawing in machine.wasm (one call) and falls
+// back on its TypeScript body (the *Ts functions above) when the module is not in or hands its input over. A lock nut
+// crosses as its eight sizes.
+
+/** A lock nut's sizes as machine.wasm reads them: [thread, pitch, outside, face, width, slot, slotDepth, washer]. */
+function lockNutArgs(n: LockNutSize): number[] {
+  return [n.thread, n.pitch, n.outside, n.face, n.width, n.slot, n.slotDepth, n.washer];
+}
+
+/** A lock nut seen down its axis from its chamfered face: see lockNutFrontTs. */
+export function lockNutFront(n: LockNutSize, washer: boolean, beyond: number | null): HoleDrawing {
+  const out = wasm.call(601, [...lockNutArgs(n), washer ? 1 : 0, beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : lockNutFrontTs(n, washer, beyond);
+}
+
+/** A lock nut cut through its axis: see lockNutSideTs. */
+export function lockNutSide(n: LockNutSize, beyond: number | null): HoleDrawing {
+  const out = wasm.call(602, [...lockNutArgs(n), beyond]);
+  return out !== NO_WASM ? drawingOf(out)! : lockNutSideTs(n, beyond);
 }
