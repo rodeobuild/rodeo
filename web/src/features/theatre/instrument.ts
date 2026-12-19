@@ -7,7 +7,7 @@ import { attempt } from "../../app/commands.ts";
 import { appContext, registerPluginDrivers, type PluginDriver, type PluginWidget } from "../../app/ext.ts";
 import { accessoryNames, lightingDevice, symbolBody } from "@rodeo.build/stage/lightingDeviceShapes";
 import { colorMatcher } from "../../app/pdfImport.ts";
-import { lensHeight, scaledBody } from "../../app/lightingDeviceSolids.ts";
+import { lensHeight, scaledBody } from "@rodeo.build/stage/lightingDeviceSolids";
 import { store } from "../../app/state.ts";
 import { markerParts } from "../../app/tools/markers.ts";
 import { errorMessage } from "../../app/toast.ts";

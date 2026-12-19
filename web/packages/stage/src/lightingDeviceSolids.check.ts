@@ -2,7 +2,7 @@
 import assert from "node:assert/strict";
 import { hangDrop, instrumentSolids, lensHeight, scaledBody, STANDS_BELOW_MM } from "./lightingDeviceSolids.ts";
 import type { Solid } from "@rodeo.build/geom/solids3d";
-import type { Instrument } from "@rodeo.build/stage/lightingDeviceShapes";
+import type { Instrument } from "./lightingDeviceShapes.ts";
 
 const near = (a: number, b: number, eps = 1): void => assert.ok(Math.abs(a - b) <= eps, `${a} is not ${b}`);
 const bounds = (solid: Solid) => {
