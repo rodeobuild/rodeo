@@ -16,6 +16,8 @@ import { newMask, newRaster, type Mask, type Raster } from "./types.ts";
 import {
   maskRect,
   maskRectTs,
+  movePatchBlend,
+  movePatchBlendTs,
   movePicture,
   movePictureTs,
   shiftRaster,
@@ -41,7 +43,7 @@ const callWasm = wasm as unknown as { call: (op: number, input: unknown) => unkn
 const realCall = callWasm.call;
 const moduleCalls = new Map<number, number>();
 callWasm.call = (op: number, input: unknown): unknown => {
-  if (op >= 1801 && op <= 1803 && wasm.inUse()) {
+  if ((op === 1204 || (op >= 1801 && op <= 1803)) && wasm.inUse()) {
     moduleCalls.set(op, (moduleCalls.get(op) ?? 0) + 1);
     return wasm.strict(op, input);
   }
@@ -171,7 +173,9 @@ moveCases.forEach((c, k) => {
   const srcBefore = Uint8ClampedArray.from(c.src.data);
   const before = calls(1801);
   const out = movePicture(c.src, c.mask, c.dx, c.dy, c.opts);
-  check(calls(1801) === before + 1, `movePicture case ${k} reached the module`);
+  // offsets past one picture's size are TypeScript's (see the huge-offset section below)
+  const routable = Math.abs(c.dx) <= c.src.width && Math.abs(c.dy) <= c.src.height;
+  check(calls(1801) === before + (routable ? 1 : 0), `movePicture case ${k} ${routable ? "reached" : "stayed out of"} the module`);
   check(sameRaster(out, moveTs[k]), `movePicture case ${k} (${c.src.width}x${c.src.height}, dx ${c.dx}, dy ${c.dy}, fill ${c.opts.fill}) matches the TypeScript`);
   check(c.src.data.every((v, i) => v === srcBefore[i]), `movePicture case ${k} leaves its picture unchanged`);
   moveCompared++;
@@ -231,6 +235,38 @@ for (let k = 0; k < 20; k++) {
 }
 console.log(`shiftRaster: ${shiftCompared} compared (20 with fractional offsets, kept in TypeScript)`);
 check(shiftCompared >= 1000, "shiftRaster has at least 1,000 compared cases");
+
+// ---- offsets past one picture's size (up to 2^53): they stay in TypeScript and match it -----------------------------
+// movePicture and movePatchBlend move nothing there (the module's 64-bit offsets are only routed inside one picture)
+{
+  const HUGE: [number, number][] = [
+    [1e15, 0],
+    [0, -1e15],
+    [2 ** 53, 3],
+    [-(2 ** 53), -(2 ** 53)],
+    [1e300, 2],
+  ];
+  let hugeCompared = 0;
+  for (const [w, h] of [[9, 7], [1, 1], [33, 21]] as const) {
+    for (const [dx, dy] of HUGE) {
+      const src = raster(w, h);
+      const m = mask(w, h);
+      const opts: MoveOpts = { fill: false, structure: 3, color: 4 };
+      await wasm.use(null);
+      const wantMove = movePictureTs(src, m, dx, dy, opts);
+      const wantBlend = movePatchBlendTs(src, src, m, dx, dy, 4, 4);
+      await wasm.use(bytes);
+      const before1801 = calls(1801);
+      const before1204 = calls(1204);
+      const gotMove = movePicture(src, m, dx, dy, opts);
+      const gotBlend = movePatchBlend(src, src, m, dx, dy, 4, 4);
+      check(calls(1801) === before1801 && calls(1204) === before1204, `huge offset ${dx},${dy} stays in TypeScript`);
+      check(sameRaster(gotMove, wantMove) && sameRaster(gotBlend, wantBlend), `huge offset ${dx},${dy} on ${w}x${h} matches the TypeScript`);
+      hugeCompared++;
+    }
+  }
+  console.log(`huge offsets: ${hugeCompared} compared, kept in TypeScript`);
+}
 
 // ---- timing: a made-up 1024 × 768 picture, best of three, warm -----------------------------------------------------
 function best(fn: () => unknown): number {

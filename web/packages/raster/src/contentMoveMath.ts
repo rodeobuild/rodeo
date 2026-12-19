@@ -267,7 +267,7 @@ export function movePicture(src: Raster, mask: Mask, dx: number, dy: number, o: 
   // the whole picture in one call to the module (rust/src/content_picture.rs, op 1801): the fill (inpaint and the
   // copy) and movePatchBlend's steps, for whole offsets and sizes; the sample only when it is the picture's size
   if (
-    Number.isInteger(dx) && Number.isInteger(dy) && Number.isInteger(radius) && radius <= MAX_BLUR_RADIUS / 2 && Number.isFinite(o.color) &&
+    Number.isInteger(dx) && Number.isInteger(dy) && Math.abs(dx) <= w && Math.abs(dy) <= h && Number.isInteger(radius) && radius <= MAX_BLUR_RADIUS / 2 && Number.isFinite(o.color) &&
     w > 0 && h > 0 && src.data.length === w * h * 4 && mask.width === w && mask.height === h && mask.data.length === w * h &&
     (o.sample === undefined || (o.sample.width === w && o.sample.height === h && o.sample.data.length === w * h * 4))
   ) {
@@ -306,7 +306,8 @@ export function movePictureTs(src: Raster, mask: Mask, dx: number, dy: number, o
 export function movePatchBlend(base: Raster, src: Raster, mask: Mask, dx: number, dy: number, radius: number, color: number): Raster {
   const w = base.width;
   const h = base.height;
-  if (Number.isInteger(dx) && Number.isInteger(dy) && Number.isInteger(radius) && radius <= MAX_BLUR_RADIUS / 2 && Number.isFinite(color) && w > 0 && h > 0 && src.width === w && src.height === h && mask.width === w && mask.height === h && base.data.length === w * h * 4 && src.data.length === w * h * 4 && mask.data.length === w * h) {
+  // the offsets past one picture's size stay in TypeScript (the module works in 64-bit integers; both bodies move nothing there)
+  if (Number.isInteger(dx) && Number.isInteger(dy) && Math.abs(dx) <= w && Math.abs(dy) <= h && Number.isInteger(radius) && radius <= MAX_BLUR_RADIUS / 2 && Number.isFinite(color) && w > 0 && h > 0 && src.width === w && src.height === h && mask.width === w && mask.height === h && base.data.length === w * h * 4 && src.data.length === w * h * 4 && mask.data.length === w * h) {
     const bytes = wasm.call(1204, [u8(base.data), u8(src.data), mask.data, w, h, dx, dy, radius, color]);
     if (bytes !== NO_WASM) {
       const out = newRaster(w, h);
