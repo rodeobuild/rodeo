@@ -1,6 +1,6 @@
 // npx tsx src/app/labelLegend.check.ts
 import { cleanBook, freeLegendName, labelSummary } from "../features/theatre/devices/legendBook.ts";
-import { labelSize, layoutLegend, type LegendItem } from "./labelLegend.ts";
+import { labelSize, layoutLegend, type LegendItem } from "@rodeo.build/stage/labelLegend";
 import { lightingDevice } from "./lightingDeviceShapes.ts";
 
 let failed = 0;

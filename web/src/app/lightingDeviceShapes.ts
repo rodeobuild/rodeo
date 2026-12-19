@@ -5,7 +5,7 @@
 // it. Kept apart from the tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { layoutLegend, type LegendItem } from "./labelLegend.ts";
+import { layoutLegend, type LegendItem } from "@rodeo.build/stage/labelLegend";
 import type { MarkerDrawing, MarkerText } from "@rodeo.build/stage/markerShapes";
 
 export type Instrument = "ellipsoidal" | "fresnel" | "par" | "moving" | "wash";

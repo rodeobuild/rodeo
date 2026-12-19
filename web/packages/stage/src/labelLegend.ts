@@ -6,7 +6,7 @@
 // turns with the device, kept from reading upside down. A container is drawn round its text.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { MarkerText } from "@rodeo.build/stage/markerShapes";
+import type { MarkerText } from "./markerShapes.ts";
 
 export type LabelSpot = "front" | "back" | "left" | "right" | "frontLeft" | "frontRight" | "backLeft" | "backRight" | "body";
 export type LabelBox = "none" | "circle" | "oval" | "rectangle" | "hexagon" | "diamond";

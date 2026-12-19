@@ -11,7 +11,7 @@ import type { EditSession } from "@rodeo.build/vwx";
 import { attempt, setSelection } from "../../../app/commands.ts";
 import { h } from "../../../app/dom.ts";
 import { pluginDriver } from "../../../app/ext.ts";
-import { LABEL_BOXES, LABEL_SPOTS, type LabelBox, type LabelSpot } from "../../../app/labelLegend.ts";
+import { LABEL_BOXES, LABEL_SPOTS, type LabelBox, type LabelSpot } from "@rodeo.build/stage/labelLegend";
 import { showDialog } from "../../../app/menubar.ts";
 import { store } from "../../../app/state.ts";
 import { toast } from "../../../app/toast.ts";
