@@ -16,10 +16,11 @@
 
 import type { MeshFile, MeshTreeGroup, MeshTreeNode } from "@rodeo.build/vwx/meshFile";
 import type { MeshPart } from "@rodeo.build/format";
-import { FacesBuilder, type FlatFaces } from "@rodeo.build/format";
+import { FacesBuilder, NO_WASM, type FlatFaces } from "@rodeo.build/format";
 import type { Occt, OcctLoader, OcctMesh, OcctParams, OcctResult } from "@rodeo.build/brep";
 import { unzip } from "@rodeo.build/codecs";
 import { documentOf, rgbOf, type Obj, type Rgb, type View } from "./document.ts";
+import { wasm } from "./wasm.ts";
 
 /** How far a triangle may stray from its surface, as a fraction of the shape's average bounding box (@rodeo.build/step's readBrep). */
 const DEFLECTION = 0.001;
@@ -196,8 +197,31 @@ function bodyHasShape(members: Map<string, () => Uint8Array>, body: Obj | undefi
   return read !== undefined && read().length > 0;
 }
 
-/** Each part's corners moved by a row-major 3 by 4 matrix (a link's placement). */
-function movedBy(parts: MeshPart[], m: readonly number[]): MeshPart[] {
+/**
+ * Each part's corners moved by a row-major 3 by 4 matrix (a link's placement): all the parts' corners in one call (mesh.rs,
+ * op 2) when the module is in use, else movedByTs. The same corners to the bit.
+ */
+export function movedBy(parts: MeshPart[], m: readonly number[]): MeshPart[] {
+  if (parts.length === 0 || m.length !== 12 || !m.every((x) => typeof x === "number")) return movedByTs(parts, m);
+  const flat = new Float64Array(parts.reduce((n, p) => n + p.xyz.length, 0));
+  let at = 0;
+  for (const p of parts) {
+    flat.set(p.xyz, at);
+    at += p.xyz.length;
+  }
+  const moved = wasm.call(2, [flat, [...m]]);
+  if (moved === NO_WASM) return movedByTs(parts, m);
+  const out = moved as Float64Array;
+  let from = 0;
+  return parts.map((p) => {
+    const xyz = out.slice(from, from + p.xyz.length);
+    from += p.xyz.length;
+    return { ...p, xyz };
+  });
+}
+
+/** movedBy's TypeScript body (the fallback when the module is not in use). */
+export function movedByTs(parts: MeshPart[], m: readonly number[]): MeshPart[] {
   return parts.map((p) => {
     const xyz = new Float64Array(p.xyz.length);
     for (let i = 0; i < xyz.length; i += 3) {
@@ -249,7 +273,61 @@ function breps(occt: Occt, bytes: Uint8Array, name: string): OcctMesh[] | string
  * else the object's ShapeColor; a see-through object (Transparency above 0) is given its opacity. Triangles outside a
  * face's range take the ShapeColor.
  */
-function partsOf(mesh: OcctMesh, name: string, view: View | null, diffuse: Rgb[], o: Obj): MeshPart[] {
+/**
+ * The arguments of partsOf's triangle loop in mesh.rs (op 1) and the colours they name. Each colour's key (its text, as the
+ * TypeScript keys it) is numbered once here, so the module sees slots, not colours. A face with no colour of its own is -2;
+ * the shape's colour is -1 when it has none.
+ */
+export function partsArgs(mesh: OcctMesh, view: View | null, diffuse: Rgb[]): { args: unknown[]; colours: Rgb[] } {
+  const slots = new Map<string, number>();
+  const colours: Rgb[] = [];
+  const slotOf = (c: Rgb): number => {
+    const key = `${c.r},${c.g},${c.b}`;
+    let s = slots.get(key);
+    if (s === undefined) {
+      s = colours.length;
+      slots.set(key, s);
+      colours.push(c);
+    }
+    return s;
+  };
+  const sc = view?.shapeColour;
+  const shape: Rgb | undefined = sc !== null && sc !== undefined && Number.isFinite(sc) ? rgbOf(sc) : undefined;
+  const perFace = diffuse.length > 0 && diffuse.length === mesh.brep_faces.length;
+  const faces: number[] = [];
+  for (const [k, face] of mesh.brep_faces.entries()) {
+    const c = perFace ? diffuse[k] : undefined;
+    faces.push(face.first, face.last, c ? slotOf(c) : -2);
+  }
+  const args = [mesh.attributes.position.array, mesh.index.array, faces, shape ? slotOf(shape) : -1];
+  return { args, colours };
+}
+
+/** partsOf: the mesh's parts by colour, the triangle loop in mesh.rs (op 1) when the module is in use, else partsOfTs. */
+export function partsOf(mesh: OcctMesh, name: string, view: View | null, diffuse: Rgb[], o: Obj): MeshPart[] {
+  const { args, colours } = partsArgs(mesh, view, diffuse);
+  const routed = wasm.call(1, args);
+  if (routed === NO_WASM) return partsOfTs(mesh, name, view, diffuse, o);
+  const opacity = view?.transparency && view.transparency > 0 ? Math.max(0, Math.min(1, 1 - view.transparency / 100)) : undefined;
+  return (routed as { slot: number; xyz: Float64Array; starts: Uint32Array }[]).map((p) => {
+    return {
+      name,
+      xyz: p.xyz,
+      starts: p.starts,
+      ...(p.slot >= 0 ? { color: colours[p.slot] } : {}),
+      ...(opacity !== undefined ? { opacity } : {}),
+      extras: extrasOf(o),
+    } as MeshPart;
+  });
+}
+
+/** The FreeCAD set every part of an object carries (its type, name and IfcType when it has one). */
+function extrasOf(o: Obj): MeshPart["extras"] {
+  return { sets: { FreeCAD: [{ name: "Type", kind: "text", value: o.type }, { name: "Name", kind: "text", value: o.name }, ...(o.ifcType ? [{ name: "IfcType", kind: "text" as const, value: o.ifcType }] : [])] } };
+}
+
+/** partsOf's TypeScript body (the fallback when the module is not in use). */
+export function partsOfTs(mesh: OcctMesh, name: string, view: View | null, diffuse: Rgb[], o: Obj): MeshPart[] {
   const pos = mesh.attributes.position.array;
   const idx = mesh.index.array;
   const triangles = Math.floor(idx.length / 3);
