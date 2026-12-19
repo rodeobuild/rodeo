@@ -7,6 +7,7 @@
 
 pub mod check3d;
 pub mod grid;
+pub mod iso;
 pub mod plan;
 pub mod read;
 pub mod readplan;
@@ -18,6 +19,7 @@ use rodeo_format::Value;
 pub fn call(op: u32, input: Value) -> Result<Value, String> {
     match op {
         1..=199 => plan::call(op, &input),
+        201..=399 => iso::call(op - 200, &input),
         401..=449 => check3d::call(op - 400, &input),
         _ => Err(format!("no operation {op}")),
     }

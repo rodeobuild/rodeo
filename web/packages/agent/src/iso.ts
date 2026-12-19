@@ -11,6 +11,8 @@
 // Faces are then found as the closed loops of edges in each plane the edges share.
 
 import type { Pt, Vec3 } from "@rodeo.build/vwx/types";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 export interface IsoSegment {
   readonly a: Pt;
@@ -508,7 +510,15 @@ export interface IsoAxes {
 }
 
 /** The axes the line work is drawn along, as unprojectIso finds them, or null when it isn't axonometric. */
+/** findAxes, routed to agent.wasm (operation 202): the segments' ends and the scale in, the axes out; findAxesTs answers when the module does not. */
 export function findAxes(segments: readonly IsoSegment[], opts: IsoOptions = {}): IsoAxes | null {
+  const out = wasm.call(202, [segments.map((s) => ({ a: s.a, b: s.b })), { scale: opts.scale }]);
+  if (out === NO_WASM) return findAxesTs(segments, opts);
+  return out as IsoAxes | null;
+}
+
+/** findAxes in TypeScript (the module's operation 202 answers to the bit, and falls back to this). */
+export function findAxesTs(segments: readonly IsoSegment[], opts: IsoOptions = {}): IsoAxes | null {
   const notes: string[] = [];
   const segs = segments.filter((s) => [s.a.x, s.a.y, s.b.x, s.b.y].every(Number.isFinite) && len2(sub2(s.b, s.a)) > 0);
   const p = segs.length >= 3 ? projection(segs, opts.scale, notes) : null;
@@ -543,7 +553,15 @@ export interface DrawnReading {
 }
 
 /** Reads a drawn line as world lengths along the drawing's axes. */
+/** readDrawn, routed to agent.wasm (operation 201); readDrawnTs answers when the module does not. */
 export function readDrawn(axes: IsoAxes, a: Pt, b: Pt): DrawnReading {
+  const out = wasm.call(201, [{ m: axes.m }, a, b]);
+  if (out === NO_WASM) return readDrawnTs(axes, a, b);
+  return out as DrawnReading;
+}
+
+/** readDrawn in TypeScript (the module's operation 201 answers to the bit, and falls back to this). */
+export function readDrawnTs(axes: IsoAxes, a: Pt, b: Pt): DrawnReading {
   const d = sub2(b, a);
   const drawn = len2(d);
   let axis: DrawnReading["axis"] = null;
