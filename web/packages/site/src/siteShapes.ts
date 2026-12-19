@@ -17,6 +17,23 @@ export interface PlacedText {
   readonly angle: number;
 }
 
+/** most treads one straight stair draws: a going that would make more is refused, in both bodies */
+const MAX_TREADS = 5000;
+
+/** site.wasm's polylines (a flat list of x, y pairs and each one's count) as the TypeScript's Pt lists. */
+function linesOf(out: unknown): Pt[][] {
+  const [flat, counts] = out as [Float64Array, ArrayLike<number>];
+  const polys: Pt[][] = [];
+  let at = 0;
+  for (let i = 0; i < counts.length; i++) {
+    const pts: Pt[] = [];
+    for (let k = 0; k < counts[i]!; k++) pts.push({ x: flat[at + 2 * k]!, y: flat[at + 2 * k + 1]! });
+    polys.push(pts);
+    at += 2 * counts[i]!;
+  }
+  return polys;
+}
+
 /** most joint lines a hardscape or ceiling grid draws */
 export const MAX_JOINTS = 4000;
 /** most stalls one parking row draws */
@@ -151,9 +168,17 @@ export function hardscapeTs(
 /**
  * A row of parking stalls along the curb from `a` to `b`, to its left: dividers `width` apart
  * square to the stalls, at `degrees` to the curb (90, 60 or 45) and reaching `depth` from it, and
- * the head line along their far ends. Null for no stall or more than MAX_STALLS.
+ * the head line along their far ends. Null for no stall or more than MAX_STALLS. site.wasm's op 1801 when it runs.
  */
 export function parkingRow(a: Pt, b: Pt, width: number, depth: number, degrees: number): { lines: Pt[][]; stalls: number } | null {
+  const out = wasm.call(1801, [a.x, a.y, b.x, b.y, width, depth, degrees]);
+  if (out === NO_WASM) return parkingRowTs(a, b, width, depth, degrees);
+  if (out === null) return null;
+  const lines = linesOf(out);
+  return { lines, stalls: lines.length - 2 };
+}
+
+export function parkingRowTs(a: Pt, b: Pt, width: number, depth: number, degrees: number): { lines: Pt[][]; stalls: number } | null {
   const len = dist(a, b);
   if (!(len > 0) || !(width > 0) || !(depth > 0)) return null;
   const theta = (degrees * Math.PI) / 180;
@@ -164,7 +189,7 @@ export function parkingRow(a: Pt, b: Pt, width: number, depth: number, degrees: 
   const along = add({ x: u.x * Math.cos(theta), y: u.y * Math.cos(theta) }, n, Math.sin(theta));
   const reach = depth / Math.sin(theta);
   const stalls = Math.floor(len / pitch + 1e-9);
-  if (stalls < 1 || stalls > MAX_STALLS) return null;
+  if (!(stalls >= 1) || stalls > MAX_STALLS) return null;
   const lines: Pt[][] = [];
   for (let k = 0; k <= stalls; k++) {
     const foot = add(a, u, k * pitch);
@@ -211,8 +236,20 @@ export function propertyLabels(corners: readonly Pt[], height: number, length: (
   return { outline, labels };
 }
 
-/** A column in plan about the origin: a `width` by `depth` rectangle with its diagonals, or a circle `width` across with two crossed diameters. Null for no size. */
+/** A column in plan about the origin: a `width` by `depth` rectangle with its diagonals, or a circle `width` across with two crossed diameters. Null for no size. site.wasm's op 1802 when it runs. */
 export function columnPlan(round: boolean, width: number, depth: number): Drawing | null {
+  const out = wasm.call(1802, [round ? 1 : 0, width, depth]);
+  if (out === NO_WASM) return columnPlanTs(round, width, depth);
+  if (out === null) return null;
+  const [outlines, circles, lines] = out as [unknown, Float64Array, unknown];
+  return {
+    outlines: linesOf(outlines),
+    circles: circles.length === 0 ? [] : [{ center: { x: circles[0]!, y: circles[1]! }, radius: circles[2]! }],
+    lines: linesOf(lines),
+  };
+}
+
+export function columnPlanTs(round: boolean, width: number, depth: number): Drawing | null {
   if (!(width > 0) || (!round && !(depth > 0))) return null;
   if (round) {
     const r = width / 2;
@@ -316,9 +353,41 @@ function pilasterStruct(p: Pilaster, grow: number): Pt[] | null {
  * A pilaster in plan about its insertion point: the base's and capital's outlines (lines from the
  * wall's face round to it) under the shaft, the shaft closed along the face, the clearance cut
  * round the structural part, the structural part, and the centre marks' cross. Null when a size
- * in use isn't more than 0.
+ * in use isn't more than 0. site.wasm's op 1803 when it runs; a steel structural part is stage's
+ * steelOutline, so site.wasm hands that case back and it runs here.
  */
 export function pilasterPlan(p: Pilaster): Drawing | null {
+  const use = p.use === "arch" ? 0 : p.use === "struct" ? 1 : 2;
+  const structCode = p.structType === "concrete" ? 0 : p.structType === "wood" ? 1 : 2;
+  const out = wasm.call(1803, [
+    use,
+    p.shaftOval ? 1 : 0,
+    p.shaftWidth,
+    p.shaftDepth,
+    p.shaftRadius,
+    p.base ? 1 : 0,
+    p.base ? p.base.width : 0,
+    p.base ? p.base.depth : 0,
+    p.capital ? 1 : 0,
+    p.capital ? p.capital.width : 0,
+    p.capital ? p.capital.depth : 0,
+    structCode,
+    p.structOval ? 1 : 0,
+    p.structWidth,
+    p.structDepth,
+    p.structOffset.x,
+    p.structOffset.y,
+    p.structRotation,
+    p.clearance,
+    p.centerMark,
+  ]);
+  if (out === NO_WASM) return pilasterPlanTs(p);
+  if (out === null) return null;
+  const [outlines, lines] = out as [unknown, unknown];
+  return { outlines: linesOf(outlines), lines: linesOf(lines), circles: [] };
+}
+
+export function pilasterPlanTs(p: Pilaster): Drawing | null {
   const arch = p.use !== "struct";
   const struct = p.use !== "arch";
   if (arch && !(p.shaftWidth > 0 && p.shaftDepth > 0)) return null;
@@ -353,13 +422,25 @@ export function pilasterPlan(p: Pilaster): Drawing | null {
  * A straight stair in plan from its foot `a` to its head `b`, `width` wide: its outline, a nosing
  * line at each tread as near `going` deep as divides the run, the walk line up its middle ending
  * in an arrow, the break line where the plan cuts it (halfway), and "UP" `textHeight` high just
- * before its foot. Null for fewer than two treads.
+ * before its foot. Null for fewer than two treads, or more than MAX_TREADS. site.wasm's op 1804 when it runs.
  */
 export function straightStair(a: Pt, b: Pt, width: number, going: number, textHeight: number): { drawing: Drawing; treads: number; up: PlacedText } | null {
+  const out = wasm.call(1804, [a.x, a.y, b.x, b.y, width, going, textHeight]);
+  if (out === NO_WASM) return straightStairTs(a, b, width, going, textHeight);
+  if (out === null) return null;
+  const [lines, outline, nums] = out as [unknown, unknown, Float64Array];
+  return {
+    drawing: { outlines: linesOf(outline), lines: linesOf(lines), circles: [] },
+    treads: nums[0]!,
+    up: { at: { x: nums[1]!, y: nums[2]! }, text: "UP", height: textHeight, angle: 0 },
+  };
+}
+
+export function straightStairTs(a: Pt, b: Pt, width: number, going: number, textHeight: number): { drawing: Drawing; treads: number; up: PlacedText } | null {
   const len = dist(a, b);
   if (!(len > 0) || !(width > 0) || !(going > 0)) return null;
   const treads = Math.round(len / going);
-  if (treads < 2) return null;
+  if (!(treads >= 2) || treads > MAX_TREADS) return null;
   const g = len / treads;
   const u = { x: (b.x - a.x) / len, y: (b.y - a.y) / len };
   const n = { x: -u.y, y: u.x };

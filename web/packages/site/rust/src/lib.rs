@@ -22,6 +22,7 @@ pub mod parking_shapes;
 pub mod note_shapes;
 pub mod parking_spaces;
 pub mod plan_shapes;
+pub mod site_plan;
 pub mod paving_shapes;
 pub mod path_shapes;
 pub mod polyline;
@@ -57,6 +58,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         15 => paving_shapes::call(own, &input),
         16 => note_shapes::call(own, &input),
         17 => plan_shapes::call(own, &input),
+        18 => site_plan::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }
