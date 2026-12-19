@@ -1,0 +1,199 @@
+// The 3D view's picking loops in pure form (view3d.ts): the selection's triangles and edge segments gathered from
+// the merged runs (gatherSelection), an object's triangles in the world (objectCorners), and the first triangle
+// whose world corners match a pick (cornersMatch). Plain typed arrays in and out, with no THREE, DOM or editor
+// imports. A matrix is THREE's Matrix4.elements (column-major), and the world corners are Vector3.applyMatrix4's
+// arithmetic step for step, so the values are the same to the bit. The routed exports come with the Rust port
+// (geom.wasm module 40, ../rust/src/mesh_pick.rs); the *Ts bodies are the fallback and the same values.
+
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
+
+/** The picking state the view keeps: per object whether it is visible (1) and chosen (1), per top-level part whether it is chosen (1). */
+export interface PickState {
+  readonly visible: Uint8Array;
+  readonly chosen: Uint8Array;
+  readonly parts: Uint8Array;
+}
+
+/** A group's runs (4 numbers a run: object, part (-1 for none), start, end) and its items (width numbers each: 9 a triangle, 6 a segment). */
+export interface RunSet {
+  readonly runs: Int32Array;
+  readonly xyz: Float32Array;
+}
+
+/** A face group with its world matrix: `matrix` is Matrix4.elements, `identity` whether that matrix is the identity (no transform). */
+export interface WorldSet extends RunSet {
+  readonly matrix: Float64Array;
+  readonly identity: boolean;
+}
+
+/** The first triangle a pick matched: its set, its triangle index in that set, and its world corners (9 numbers, as Float32). */
+export interface CornersMatch {
+  readonly set: number;
+  readonly t: number;
+  readonly world: Float32Array;
+}
+
+const NOTHING = new Float32Array(0);
+
+/** Whether run r of runs is picked: its object visible, and the object chosen or its part chosen. */
+function pickedAt(pick: PickState, runs: Int32Array, r: number): boolean {
+  const obj = runs[r]!;
+  if (pick.visible[obj] !== 1) return false;
+  const part = runs[r + 1]!;
+  return pick.chosen[obj] === 1 || (part >= 0 && pick.parts[part] === 1);
+}
+
+/** The picked items of one kind (width numbers each) from every set, in set and run order; none past cap. */
+function gatherOne(sets: readonly RunSet[], width: number, pick: PickState, cap: number): Float32Array {
+  let count = 0;
+  for (const s of sets) for (let r = 0; r < s.runs.length; r += 4) if (pickedAt(pick, s.runs, r)) count += s.runs[r + 3]! - s.runs[r + 2]!;
+  if (count === 0 || count > cap) return NOTHING;
+  const out = new Float32Array(count * width);
+  let at = 0;
+  for (const s of sets) {
+    for (let r = 0; r < s.runs.length; r += 4) {
+      if (!pickedAt(pick, s.runs, r)) continue;
+      const start = s.runs[r + 2]!;
+      const end = s.runs[r + 3]!;
+      out.set(s.xyz.subarray(start * width, end * width), at);
+      at += (end - start) * width;
+    }
+  }
+  return out;
+}
+
+/** The selected faces (9 numbers a triangle) and edge segments (6 a segment) of the picked runs, in the TypeScript's order. */
+export function gatherSelectionTs(faces: readonly RunSet[], edges: readonly RunSet[], pick: PickState, cap: number): [Float32Array, Float32Array] {
+  return [gatherOne(faces, 9, pick, cap), gatherOne(edges, 6, pick, cap)];
+}
+
+/** Whether a set holds a picked run. */
+function hasPicked(set: RunSet, pick: PickState): boolean {
+  for (let r = 0; r < set.runs.length; r += 4) if (pickedAt(pick, set.runs, r)) return true;
+  return false;
+}
+
+/**
+ * The arguments of gatherSelection (4001): the face and edge sets that hold a picked run (a set with none contributes
+ * nothing, so it is not sent), then the pick state and the cap.
+ */
+export function selectionArgs(faces: readonly RunSet[], edges: readonly RunSet[], pick: PickState, cap: number): unknown[] {
+  const f = faces.filter((s) => hasPicked(s, pick));
+  const e = edges.filter((s) => hasPicked(s, pick));
+  return [f.map((s) => s.runs), f.map((s) => s.xyz), e.map((s) => s.runs), e.map((s) => s.xyz), pick.visible, pick.chosen, pick.parts, cap];
+}
+
+/** The picked faces and edge segments, as the view's selection shows them: routed to geom.wasm (4001), else the TypeScript. */
+export function gatherSelection(faces: readonly RunSet[], edges: readonly RunSet[], pick: PickState, cap: number): [Float32Array, Float32Array] {
+  const out = wasm.call(4001, selectionArgs(faces, edges, pick, cap));
+  if (out === NO_WASM) return gatherSelectionTs(faces, edges, pick, cap);
+  return out as [Float32Array, Float32Array];
+}
+
+/** Whether a run list holds a run of object obj (any part). */
+function hasObject(runs: Int32Array, obj: number): boolean {
+  for (let r = 0; r < runs.length; r += 4) if (runs[r] === obj) return true;
+  return false;
+}
+
+/**
+ * The arguments of the world ops (4002, 4003): the sets that hold a run of the object (the rest contribute nothing), their
+ * runs, positions, matrices and identity flags, the object, and the corners when there are some. kept maps each set sent to
+ * its index in sets.
+ */
+export function worldArgs(sets: readonly WorldSet[], obj: number, corners?: ArrayLike<number>): { kept: number[]; args: unknown[] } {
+  const kept: number[] = [];
+  sets.forEach((s, k) => {
+    if (hasObject(s.runs, obj)) kept.push(k);
+  });
+  const k = kept.map((i) => sets[i]!);
+  const args: unknown[] = [k.map((s) => s.runs), k.map((s) => s.xyz), k.map((s) => s.matrix), Uint8Array.from(k, (s) => (s.identity ? 1 : 0)), obj];
+  if (corners) {
+    const c = new Float64Array(9).fill(NaN);
+    for (let i = 0; i < 9 && i < corners.length; i++) c[i] = corners[i]!;
+    args.push(c);
+  }
+  return { kept, args };
+}
+
+/** Every triangle of object obj's runs as world corners (9 numbers a triangle): routed to geom.wasm (4002), else the TypeScript. */
+export function objectCorners(sets: readonly WorldSet[], obj: number): Float32Array {
+  const { kept, args } = worldArgs(sets, obj);
+  if (kept.length === 0) return new Float32Array(0);
+  const out = wasm.call(4002, args);
+  if (out === NO_WASM) return objectCornersTs(sets, obj);
+  return out as Float32Array;
+}
+
+/** The first triangle of object obj whose world corners match corners (cornersMatchTs), its set an index into sets: routed (4003). */
+export function cornersMatch(sets: readonly WorldSet[], obj: number, corners: ArrayLike<number>): CornersMatch | null {
+  const { kept, args } = worldArgs(sets, obj, corners);
+  if (kept.length === 0) return null;
+  const out = wasm.call(4003, args);
+  if (out === NO_WASM) return cornersMatchTs(sets, obj, corners);
+  const f = out as number[];
+  if (f.length === 0) return null;
+  return { set: kept[f[0]!]!, t: f[1]!, world: Float32Array.from(f.slice(2)) };
+}
+
+/** Writes triangle t's three world corners (9 numbers) into out at at, as the view's worldCorners did; returns the index after them. */
+export function writeCorners(set: WorldSet, t: number, out: { [i: number]: number }, at: number): number {
+  const xyz = set.xyz;
+  const e = set.matrix;
+  for (let k = 0; k < 3; k++) {
+    const i = 3 * (3 * t + k);
+    const x = xyz[i]!;
+    const y = xyz[i + 1]!;
+    const z = xyz[i + 2]!;
+    if (set.identity) {
+      out[at++] = x;
+      out[at++] = y;
+      out[at++] = z;
+      continue;
+    }
+    // THREE's Vector3.applyMatrix4: one divisor, then the three rows over the original components
+    const w = 1 / (e[3]! * x + e[7]! * y + e[11]! * z + e[15]!);
+    out[at++] = (e[0]! * x + e[4]! * y + e[8]! * z + e[12]!) * w;
+    out[at++] = (e[1]! * x + e[5]! * y + e[9]! * z + e[13]!) * w;
+    out[at++] = (e[2]! * x + e[6]! * y + e[10]! * z + e[14]!) * w;
+  }
+  return at;
+}
+
+/** Every triangle of object obj's runs in the sets, as world corners (9 numbers a triangle), in set and run order. */
+export function objectCornersTs(sets: readonly WorldSet[], obj: number): Float32Array {
+  let count = 0;
+  for (const s of sets) for (let r = 0; r < s.runs.length; r += 4) if (s.runs[r] === obj) count += s.runs[r + 3]! - s.runs[r + 2]!;
+  const out = new Float32Array(count * 9);
+  let at = 0;
+  for (const s of sets) {
+    for (let r = 0; r < s.runs.length; r += 4) {
+      if (s.runs[r] !== obj) continue;
+      for (let t = s.runs[r + 2]!; t < s.runs[r + 3]!; t++) at = writeCorners(s, t, out, at);
+    }
+  }
+  return out;
+}
+
+/**
+ * The first triangle of object obj whose world corners are within 1e-3 of corners (9 numbers; NaN never matches), in
+ * set and run order; null when none is. Each set's triangles are compared as they are made, so nothing past the hit is built.
+ */
+export function cornersMatchTs(sets: readonly WorldSet[], obj: number, corners: ArrayLike<number>): CornersMatch | null {
+  const world = new Float32Array(9);
+  for (let s = 0; s < sets.length; s++) {
+    const set = sets[s]!;
+    for (let r = 0; r < set.runs.length; r += 4) {
+      if (set.runs[r] !== obj) continue;
+      for (let t = set.runs[r + 2]!; t < set.runs[r + 3]!; t++) {
+        writeCorners(set, t, world, 0);
+        let same = true;
+        for (let i = 0; i < 9 && same; i++) same = Math.abs(world[i]! - corners[i]!) <= 1e-3;
+        if (same) return { set: s, t, world: Float32Array.from(world) };
+      }
+    }
+  }
+  return null;
+}
+

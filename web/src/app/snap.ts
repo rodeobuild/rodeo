@@ -22,15 +22,31 @@
 // from the edges near the cursor, so they cost nothing elsewhere. Arcs are
 // approximated by chords sized to the current zoom (a fraction of a pixel).
 
-import type { Affine, ObjectInfo, Pt, Shape } from "@rodeo.build/vwx";
+import type { Affine, ObjectInfo, Pt } from "@rodeo.build/vwx";
 import { mapShape } from "@rodeo.build/vwx/model";
 import { prefs } from "./prefs.ts";
 import { store } from "./state.ts";
 import { hiddenVersion } from "./hiddenObjects.ts";
 import { listChange, type Scene } from "./scene.ts";
 import type { View } from "./view.ts";
-import { clamp, degToRad, distToSegment, niceStep } from "@rodeo.build/geom/geom";
-import { arcRadii, isClosedShape, isFullArc } from "@rodeo.build/geom/appShapes";
+import { niceStep } from "@rodeo.build/geom/geom";
+import {
+  edgeSnap,
+  hitAt,
+  packEdgeHead,
+  packEdges,
+  prefer,
+  snapHitOf,
+  type SnapHit as Hit,
+} from "@rodeo.build/geom/snapCore";
+import {
+  BoxGrid,
+  flatShape,
+  snapsOfFlat,
+  type Edge,
+  type FlatShape,
+  type PointCand,
+} from "@rodeo.build/geom/snapGrid";
 
 /** What the cursor snapped to. "grid" is the fallback when no object snap is in range. */
 export type SnapKind =
@@ -46,18 +62,6 @@ export type SnapKind =
   | "datum"
   | "grid";
 
-type ObjectKind = Exclude<SnapKind, "grid" | "align" | "extension" | "datum">;
-
-/** When several object snaps are within the snap radius the highest rank wins, then the nearest. */
-const RANK: Record<ObjectKind, number> = {
-  end: 6,
-  intersection: 6,
-  center: 5,
-  tangent: 5,
-  perpendicular: 5,
-  mid: 4,
-  nearest: 3,
-};
 
 export interface SnapResult {
   readonly pos: Pt;
@@ -71,291 +75,9 @@ const ACQUIRABLE: ReadonlySet<SnapKind> = new Set<SnapKind>(["end", "mid", "cent
 /** Smart points kept; acquiring another drops the oldest. */
 const MAX_ACQUIRED = 4;
 
-/** Most edges considered for intersections and nearest points in one query. */
-const MAX_NEAR_EDGES = 200;
-/** Arcs are approximated by chords no further than this many CSS px from the arc. */
-const ARC_TOL_PX = 0.25;
-const MIN_ARC_CHORDS = 4;
-const MAX_ARC_CHORDS = 512;
-/** A crossing this close (CSS px) to a segment end is left to the end snap. */
-const END_PX = 0.25;
-/** Queries covering more cells than this scan every item. */
-const MAX_QUERY_CELLS = 4096;
-/** Items spanning more cells than this are kept apart and checked by every query. */
-const MAX_CELLS_PER_ITEM = 64;
-
-/** Axis-aligned box, plus the query stamp that lets one query report each item once. */
-interface Box {
-  readonly x0: number;
-  readonly y0: number;
-  readonly x1: number;
-  readonly y1: number;
-  seen: number;
-  /** where it is in its grid's list of every item */
-  slot: number;
-}
-
-/**
- * A vertex, edge midpoint or centre that can be snapped to. Its box is the point itself, read from
- * x and y: a big drawing has a couple of these for every vertex, so they hold no number twice.
- */
-class PointCand implements Box {
-  seen = 0;
-  slot = 0;
-
-  constructor(
-    readonly x: number,
-    readonly y: number,
-    readonly kind: "end" | "mid" | "center",
-    /** id of the drawable object, so a moving selection can exclude its own points */
-    readonly owner: string,
-  ) {}
-
-  get x0(): number {
-    return this.x;
-  }
-  get y0(): number {
-    return this.y;
-  }
-  get x1(): number {
-    return this.x;
-  }
-  get y1(): number {
-    return this.y;
-  }
-}
-
-/** A straight piece of geometry. */
-interface Seg {
-  readonly ax: number;
-  readonly ay: number;
-  readonly bx: number;
-  readonly by: number;
-  readonly owner: string;
-}
-
-/** An arc or full circle; chords are made from it only when a query needs them. */
-interface ArcSpan {
-  readonly cx: number;
-  readonly cy: number;
-  readonly rx: number;
-  readonly ry: number;
-  /** start angle and signed sweep, in radians */
-  readonly a0: number;
-  readonly sweep: number;
-}
-
-/** Grid entry: a straight segment (arc null) or an arc. */
-interface Edge extends Box, Seg {
-  readonly arc: ArcSpan | null;
-}
-
-/** A straight Edge: its box is read from its ends, not held beside them (see PointCand). */
-class StraightEdge implements Edge {
-  seen = 0;
-  slot = 0;
-
-  constructor(
-    readonly ax: number,
-    readonly ay: number,
-    readonly bx: number,
-    readonly by: number,
-    readonly owner: string,
-  ) {}
-
-  get arc(): null {
-    return null;
-  }
-  get x0(): number {
-    return Math.min(this.ax, this.bx);
-  }
-  get y0(): number {
-    return Math.min(this.ay, this.by);
-  }
-  get x1(): number {
-    return Math.max(this.ax, this.bx);
-  }
-  get y1(): number {
-    return Math.max(this.ay, this.by);
-  }
-}
-
 /** An acquired smart point, with the outward directions of the slanted straight edges that end there. */
 interface Acquired extends Pt {
   readonly dirs: readonly Pt[];
-}
-
-/** The best candidate so far. */
-interface Hit {
-  readonly x: number;
-  readonly y: number;
-  readonly kind: ObjectKind;
-  readonly rank: number;
-  /** distance from the cursor, document units */
-  readonly d: number;
-}
-
-/**
- * A cell's key: its column above its row's low 16 bits (a number keys the map many times faster than
- * a string). Cells far outside the grid can share a key; a query then only checks a few more boxes.
- */
-function keyOf(ix: number, iy: number): number {
-  return (ix << 16) | (iy & 0xffff);
-}
-
-/**
- * Uniform grid over boxes. A box is listed in every cell it touches, unless it spans too many.
- * Boxes can be added and removed; the cells stay as they were laid out for the boxes it was built with.
- */
-class BoxGrid<T extends Box> {
-  private cells = new Map<number, T[]>();
-  /** boxes too large for the cells; every query checks them */
-  private spanning: T[] = [];
-  private all: T[] = [];
-  private origin: Pt = { x: 0, y: 0 };
-  private cell = 1;
-  /** a box around every item (and some it no longer has) */
-  private x0 = Infinity;
-  private y0 = Infinity;
-  private x1 = -Infinity;
-  private y1 = -Infinity;
-  private stamp = 0;
-  /** boxes added and removed since it was laid out */
-  private churn = 0;
-
-  /** Lays the grid out for `items`, which it keeps (and reorders). */
-  build(items: T[]): void {
-    this.all = items;
-    this.cells = new Map();
-    this.spanning = [];
-    this.churn = 0;
-    this.x0 = this.y0 = Infinity;
-    this.x1 = this.y1 = -Infinity;
-    for (let i = 0; i < items.length; i++) items[i].slot = i;
-    if (items.length === 0) return;
-    for (const it of items) this.cover(it);
-    const span = Math.max(this.x1 - this.x0, this.y1 - this.y0, 1e-9);
-    this.origin = { x: this.x0, y: this.y0 };
-    this.cell = span / Math.max(8, Math.sqrt(items.length));
-    for (const it of items) this.insert(it);
-  }
-
-  /** Swaps `gone` for `added`; once as many have come and gone as half what it holds, it is laid out again. */
-  update(gone: readonly T[], added: readonly T[]): void {
-    this.churn += gone.length + added.length;
-    if (this.churn > this.all.length / 2) {
-      const dropped = new Set(gone);
-      const kept = gone.length ? this.all.filter((it) => !dropped.has(it)) : this.all;
-      this.build(kept.concat(added));
-      return;
-    }
-    for (const it of gone) {
-      if (this.all[it.slot] !== it) continue;
-      const last = this.all.pop()!;
-      if (last !== it) {
-        this.all[it.slot] = last;
-        last.slot = it.slot;
-      }
-      this.place(it, (list) => {
-        const i = list.indexOf(it);
-        if (i < 0) return;
-        list[i] = list[list.length - 1];
-        list.pop();
-      });
-    }
-    for (const it of added) {
-      it.slot = this.all.length;
-      this.all.push(it);
-      this.cover(it);
-      this.insert(it);
-    }
-  }
-
-  private cover(it: T): void {
-    this.x0 = Math.min(this.x0, it.x0);
-    this.y0 = Math.min(this.y0, it.y0);
-    this.x1 = Math.max(this.x1, it.x1);
-    this.y1 = Math.max(this.y1, it.y1);
-  }
-
-  /** Every item whose box overlaps the window, each once, added to `out`. */
-  query(x0: number, y0: number, x1: number, y1: number, out: T[] = []): T[] {
-    // nothing there; and only the part of the window over the items needs its cells looked in
-    if (x1 < this.x0 || x0 > this.x1 || y1 < this.y0 || y0 > this.y1) return out;
-    x0 = Math.max(x0, this.x0);
-    y0 = Math.max(y0, this.y0);
-    x1 = Math.min(x1, this.x1);
-    y1 = Math.min(y1, this.y1);
-    const stamp = ++this.stamp;
-    const visit = (list: readonly T[]): void => {
-      for (const it of list) {
-        if (it.seen === stamp) continue;
-        it.seen = stamp;
-        if (it.x1 >= x0 && it.x0 <= x1 && it.y1 >= y0 && it.y0 <= y1) out.push(it);
-      }
-    };
-    const c0 = this.col(x0);
-    const c1 = this.col(x1);
-    const r0 = this.row(y0);
-    const r1 = this.row(y1);
-    if ((c1 - c0 + 1) * (r1 - r0 + 1) > MAX_QUERY_CELLS) {
-      visit(this.all);
-      return out;
-    }
-    for (let ix = c0; ix <= c1; ix++) {
-      for (let iy = r0; iy <= r1; iy++) {
-        const list = this.cells.get(keyOf(ix, iy));
-        if (list) visit(list);
-      }
-    }
-    visit(this.spanning);
-    return out;
-  }
-
-  private col(x: number): number {
-    return Math.floor((x - this.origin.x) / this.cell);
-  }
-
-  private row(y: number): number {
-    return Math.floor((y - this.origin.y) / this.cell);
-  }
-
-  private insert(it: T): void {
-    const c0 = this.col(it.x0);
-    const c1 = this.col(it.x1);
-    const r0 = this.row(it.y0);
-    const r1 = this.row(it.y1);
-    if ((c1 - c0 + 1) * (r1 - r0 + 1) > MAX_CELLS_PER_ITEM) {
-      this.spanning.push(it);
-      return;
-    }
-    for (let ix = c0; ix <= c1; ix++) {
-      for (let iy = r0; iy <= r1; iy++) {
-        const key = keyOf(ix, iy);
-        const list = this.cells.get(key);
-        if (list) list.push(it);
-        else this.cells.set(key, [it]);
-      }
-    }
-  }
-
-  /** Calls `f` with each list `it` was put in. */
-  private place(it: T, f: (list: T[]) => void): void {
-    const c0 = this.col(it.x0);
-    const c1 = this.col(it.x1);
-    const r0 = this.row(it.y0);
-    const r1 = this.row(it.y1);
-    if ((c1 - c0 + 1) * (r1 - r0 + 1) > MAX_CELLS_PER_ITEM) {
-      f(this.spanning);
-      return;
-    }
-    for (let ix = c0; ix <= c1; ix++) {
-      for (let iy = r0; iy <= r1; iy++) {
-        const list = this.cells.get(keyOf(ix, iy));
-        if (list) f(list);
-      }
-    }
-  }
 }
 
 /**
@@ -546,50 +268,17 @@ export class Snapper {
       if (exclude?.has(c.owner) || hidden?.(c.owner) || !on[c.kind]) continue;
       best = prefer(best, hitAt(p, c.x, c.y, c.kind, r));
     }
-    if (from && on.tangent) {
-      for (const e of this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
-        if (exclude?.has(e.owner) || hidden?.(e.owner)) continue;
-        if (e.arc) {
-          for (const t of tangentPoints(from, e.arc)) best = prefer(best, hitAt(p, t.x, t.y, "tangent", r));
-        } else {
-          const q = perpendicularFoot(from, e);
-          if (q) best = prefer(best, hitAt(p, q.x, q.y, "perpendicular", r));
-        }
-      }
-    }
-    if (!on.intersection && !on.nearest) return best;
-    const near = this.nearEdges(p, r, scale, exclude);
-    const eps = END_PX / scale;
-    for (let i = 0; on.intersection && i < near.length; i++) {
-      for (let j = i + 1; j < near.length; j++) {
-        const x = crossing(near[i], near[j], eps);
-        if (x) best = prefer(best, hitAt(p, x.x, x.y, "intersection", r));
-      }
-    }
-    if (best === null && on.nearest) {
-      for (const s of near) {
-        const q = nearestOn(p, s);
-        best = prefer(best, hitAt(p, q.x, q.y, "nearest", r));
-      }
-    }
+    // the tangent, the crossings and the nearest points come from one query of the edges near the cursor (snapCore's edgeSnap)
+    const tangent = from !== null && on.tangent;
+    if (!tangent && !on.intersection && !on.nearest) return best;
+    const edges = this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r);
+    const geo = packEdges(edges, (e) => !!(exclude?.has(e.owner) || hidden?.(e.owner)));
+    const head = packEdgeHead(p, r, scale, tangent ? from : null, on.intersection, on.nearest, best === null);
+    const out = edgeSnap(head, geo);
+    best = prefer(best, snapHitOf(out, 0));
+    best = prefer(best, snapHitOf(out, 1));
+    best = prefer(best, snapHitOf(out, 2));
     return best;
-  }
-
-  /** Straight edges and arc chords within `r` of p, nearest first, at most MAX_NEAR_EDGES. */
-  private nearEdges(p: Pt, r: number, scale: number, exclude?: ReadonlySet<string>): Seg[] {
-    const found: { seg: Seg; d: number }[] = [];
-    const hidden = this.hiddenOwner();
-    for (const e of this.edges.query(p.x - r, p.y - r, p.x + r, p.y + r)) {
-      if (exclude?.has(e.owner) || hidden?.(e.owner)) continue;
-      if (e.arc === null) {
-        const d = distToSegment(p, { x: e.ax, y: e.ay }, { x: e.bx, y: e.by });
-        if (d <= r) found.push({ seg: e, d });
-      } else {
-        arcChordsNear(found, e.arc, e.owner, p, r, scale);
-      }
-    }
-    found.sort((a, b) => a.d - b.d);
-    return found.slice(0, MAX_NEAR_EDGES).map((f) => f.seg);
   }
 
   private leavesOf(ids: ReadonlySet<string>): ReadonlySet<string> {
@@ -688,16 +377,8 @@ export class Snapper {
     const onSheet = { a: k, b: 0, c: 0, d: k, e: 0, f: 0 };
     const own = new Set([open.viewport]);
     for (const obj of this.scene.index(sheet).objects) if (obj.id !== open.viewport && this.scene.within(obj, own)) placed.push({ obj, m: onSheet });
-    const points: PointCand[] = [];
-    const edges: Edge[] = [];
-    const pointAt = new Int32Array(placed.length + 1);
-    const edgeAt = new Int32Array(placed.length + 1);
-    placed.forEach(({ obj, m }, i) => {
-      if (obj.shape && this.scene.isObjectSnappable(obj)) addShape(mapShape(obj.shape, m), obj.id, points, edges);
-      pointAt[i + 1] = points.length;
-      edgeAt[i + 1] = edges.length;
-    });
-    const snaps: LayerSnaps = { objects: placed.map((p) => p.obj), points, edges, pointAt, edgeAt };
+    const flats = placed.map(({ obj, m }) => flatShape(obj.shape && this.scene.isObjectSnappable(obj) ? mapShape(obj.shape, m) : undefined, obj.id));
+    const snaps: LayerSnaps = { objects: placed.map((p) => p.obj), ...snapsOfFlat(flats) };
     this.backdrop = { id, revision, snaps };
     return this.backdrop;
   }
@@ -725,17 +406,12 @@ export class Snapper {
 
   /** The snap points and edges of objects[from] up to objects[to], with where each object's start (pointAt[0] = 0). */
   private snapsOf(objects: readonly ObjectInfo[], from: number, to: number): Omit<LayerSnaps, "objects"> & Snaps {
-    const points: PointCand[] = [];
-    const edges: Edge[] = [];
-    const pointAt = new Int32Array(to - from + 1);
-    const edgeAt = new Int32Array(to - from + 1);
+    const flats: FlatShape[] = [];
     for (let i = from; i < to; i++) {
       const obj = objects[i];
-      if (obj.shape && this.scene.isObjectSnappable(obj)) addShape(obj.shape, obj.id, points, edges);
-      pointAt[i - from + 1] = points.length;
-      edgeAt[i - from + 1] = edges.length;
+      flats.push(flatShape(obj.shape && this.scene.isObjectSnappable(obj) ? obj.shape : undefined, obj.id));
     }
-    return { points, edges, pointAt, edgeAt };
+    return snapsOfFlat(flats);
   }
 }
 
@@ -780,184 +456,4 @@ function datumOffsetSnap(p: Pt, r: number): { at: Pt; d: number } | null {
 
 export function gridStep(scale: number): number {
   return store.snapSettings.gridSpacing ?? niceStep(scale);
-}
-
-/** Adds the snap points and edges of one drawable shape. */
-function addShape(shape: Shape, owner: string, points: PointCand[], edges: Edge[]): void {
-  if (shape.kind === "text" || shape.kind === "image") return;
-  if (shape.kind === "arc") {
-    addArc(shape, owner, points, edges);
-    return;
-  }
-  const pts = shape.points;
-  const n = pts.length;
-  if (n === 0) return;
-  for (const p of pts) addPoint(points, p, "end", owner);
-  if (shape.kind === "rect" && n === 4) {
-    addPoint(points, { x: (pts[0].x + pts[2].x) / 2, y: (pts[0].y + pts[2].y) / 2 }, "center", owner);
-  }
-  const count = isClosedShape(shape) ? n : n - 1;
-  for (let i = 0; i < count; i++) {
-    const a = pts[i];
-    const b = pts[(i + 1) % n];
-    if (!a || !b || (a.x === b.x && a.y === b.y)) continue;
-    addPoint(points, { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 }, "mid", owner);
-    addStraight(edges, a, b, owner);
-  }
-}
-
-function addArc(shape: Shape, owner: string, points: PointCand[], edges: Edge[]): void {
-  const c = shape.center;
-  const r = arcRadii(shape);
-  if (!c || !r) return;
-  addPoint(points, c, "center", owner);
-  const a0 = degToRad(shape.startAngle ?? 0);
-  const sweep = degToRad(shape.sweepAngle ?? 360);
-  if (!isFullArc(shape)) {
-    addPoint(points, { x: c.x + r.rx * Math.cos(a0), y: c.y + r.ry * Math.sin(a0) }, "end", owner);
-    const a1 = a0 + sweep;
-    addPoint(points, { x: c.x + r.rx * Math.cos(a1), y: c.y + r.ry * Math.sin(a1) }, "end", owner);
-  }
-  const big = Math.max(r.rx, r.ry);
-  if (!(big > 0) || !Number.isFinite(big)) return;
-  const arc: ArcSpan = { cx: c.x, cy: c.y, rx: r.rx, ry: r.ry, a0, sweep };
-  edges.push({
-    x0: c.x - big,
-    y0: c.y - big,
-    x1: c.x + big,
-    y1: c.y + big,
-    seen: 0,
-    slot: 0,
-    ax: 0,
-    ay: 0,
-    bx: 0,
-    by: 0,
-    owner,
-    arc,
-  });
-}
-
-function addPoint(points: PointCand[], p: Pt, kind: PointCand["kind"], owner: string): void {
-  if (!Number.isFinite(p.x) || !Number.isFinite(p.y)) return;
-  points.push(new PointCand(p.x, p.y, kind, owner));
-}
-
-/** Where lines from `f` touch a circular arc (none from inside the circle, or for an ellipse). */
-function tangentPoints(f: Pt, arc: ArcSpan): Pt[] {
-  const R = arc.rx;
-  if (!(R > 0) || Math.abs(arc.rx - arc.ry) > 1e-9 * R) return [];
-  const dx = f.x - arc.cx;
-  const dy = f.y - arc.cy;
-  const d = Math.hypot(dx, dy);
-  if (!(d > R * (1 + 1e-9))) return [];
-  const toward = Math.atan2(dy, dx);
-  const spread = Math.acos(R / d);
-  return [toward + spread, toward - spread]
-    .filter((phi) => onArc(arc, phi))
-    .map((phi) => ({ x: arc.cx + R * Math.cos(phi), y: arc.cy + R * Math.sin(phi) }));
-}
-
-/** Whether the angle `phi` (radians) falls within the arc's sweep. */
-function onArc(arc: ArcSpan, phi: number): boolean {
-  const span = Math.abs(arc.sweep);
-  if (span >= 2 * Math.PI - 1e-9) return true;
-  const start = arc.sweep >= 0 ? arc.a0 : arc.a0 + arc.sweep;
-  const turn = 2 * Math.PI;
-  const rel = (((phi - start) % turn) + turn) % turn;
-  return rel <= span + 1e-9;
-}
-
-/** The foot of the perpendicular from `f` to segment `s`, or null when it falls off the segment or `f` is on its line. */
-function perpendicularFoot(f: Pt, s: Seg): Pt | null {
-  const dx = s.bx - s.ax;
-  const dy = s.by - s.ay;
-  const len2 = dx * dx + dy * dy;
-  if (!(len2 > 0)) return null;
-  const t = ((f.x - s.ax) * dx + (f.y - s.ay) * dy) / len2;
-  if (t < 0 || t > 1) return null;
-  const q = { x: s.ax + dx * t, y: s.ay + dy * t };
-  return Math.hypot(f.x - q.x, f.y - q.y) > 1e-9 * Math.sqrt(len2) ? q : null;
-}
-
-function addStraight(edges: Edge[], a: Pt, b: Pt, owner: string): void {
-  if (![a.x, a.y, b.x, b.y].every(Number.isFinite)) return;
-  edges.push(new StraightEdge(a.x, a.y, b.x, b.y, owner));
-}
-
-function arcPoint(arc: ArcSpan, f: number): Pt {
-  const t = arc.a0 + arc.sweep * f;
-  return { x: arc.cx + arc.rx * Math.cos(t), y: arc.cy + arc.ry * Math.sin(t) };
-}
-
-/**
- * Pushes the chords of an arc that lie within `r` of p. The chord count follows
- * the zoom, so the approximation error stays under ARC_TOL_PX on screen.
- */
-function arcChordsNear(
-  out: { seg: Seg; d: number }[],
-  arc: ArcSpan,
-  owner: string,
-  p: Pt,
-  r: number,
-  scale: number,
-): void {
-  const far = Math.max(arc.rx, arc.ry);
-  const near = Math.min(arc.rx, arc.ry);
-  const dc = Math.hypot(p.x - arc.cx, p.y - arc.cy);
-  // every point of the arc is between `near` and `far` from the centre
-  if (dc + r < near || dc - r > far) return;
-  const rpx = far * scale;
-  const step = rpx > ARC_TOL_PX ? 2 * Math.acos(1 - ARC_TOL_PX / rpx) : Math.PI;
-  const n = clamp(Math.ceil(Math.abs(arc.sweep) / step), MIN_ARC_CHORDS, MAX_ARC_CHORDS);
-  let prev = arcPoint(arc, 0);
-  for (let i = 1; i <= n; i++) {
-    const next = arcPoint(arc, i / n);
-    const d = distToSegment(p, prev, next);
-    if (d <= r) out.push({ seg: { ax: prev.x, ay: prev.y, bx: next.x, by: next.y, owner }, d });
-    prev = next;
-  }
-}
-
-function hitAt(p: Pt, x: number, y: number, kind: ObjectKind, r: number): Hit | null {
-  const d = Math.hypot(x - p.x, y - p.y);
-  return d <= r ? { x, y, kind, rank: RANK[kind], d } : null;
-}
-
-/** The better of two hits: higher rank, then nearer. */
-function prefer(a: Hit | null, b: Hit | null): Hit | null {
-  if (a === null) return b;
-  if (b === null) return a;
-  if (a.rank !== b.rank) return a.rank > b.rank ? a : b;
-  return a.d <= b.d ? a : b;
-}
-
-/**
- * Crossing point of two segments, or null. Parallel segments and crossings
- * within `eps` of an end are skipped (an end snap covers those).
- */
-function crossing(a: Seg, b: Seg, eps: number): Pt | null {
-  const rx = a.bx - a.ax;
-  const ry = a.by - a.ay;
-  const sx = b.bx - b.ax;
-  const sy = b.by - b.ay;
-  const lenA = Math.hypot(rx, ry);
-  const lenB = Math.hypot(sx, sy);
-  const den = rx * sy - ry * sx;
-  if (!(Math.abs(den) > 1e-12 * lenA * lenB)) return null;
-  const qx = b.ax - a.ax;
-  const qy = b.ay - a.ay;
-  const t = (qx * sy - qy * sx) / den;
-  const u = (qx * ry - qy * rx) / den;
-  if (t < 0 || t > 1 || u < 0 || u > 1) return null;
-  if (t * lenA < eps || (1 - t) * lenA < eps || u * lenB < eps || (1 - u) * lenB < eps) return null;
-  return { x: a.ax + rx * t, y: a.ay + ry * t };
-}
-
-/** The point of segment s nearest to p. */
-function nearestOn(p: Pt, s: Seg): Pt {
-  const vx = s.bx - s.ax;
-  const vy = s.by - s.ay;
-  const len2 = vx * vx + vy * vy;
-  const t = len2 > 0 ? clamp(((p.x - s.ax) * vx + (p.y - s.ay) * vy) / len2, 0, 1) : 0;
-  return { x: s.ax + vx * t, y: s.ay + vy * t };
 }

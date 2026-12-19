@@ -416,3 +416,41 @@ pub fn display_mm_of(index: f64) -> Value {
         _ => Value::Null,
     }
 }
+
+/// The style of a batched job: its values as Style::of reads them, with displayMm taken from the job's `display`
+/// index (displayMmOf, operation 51, folded in so the TypeScript does not look it up per object).
+pub fn job_style_of(v: &Value) -> Style {
+    let mut style = Style::of(v);
+    style.display_mm = js::at(&DISPLAY_MM, v.get("display").as_f64().unwrap_or(f64::NAN)).flatten();
+    style
+}
+
+/// One annotation job as the batch sends it: [kind, points, plane, style, mm, text], kind 0 linear, 1 radial, 2 angular,
+/// 3 ordinate, 4 leader. Its shapes as the TypeScript's per-kind functions give them (annotationJobTs).
+pub fn job_shapes(job: &Value) -> Vec<Value> {
+    let points = job.at(1);
+    let plane = job.at(2);
+    let style = job_style_of(job.at(3));
+    let mm = job.at(4).as_f64().unwrap_or(f64::NAN);
+    let text = job.at(5).as_str().unwrap_or("");
+    let kind = job.at(0).as_f64().unwrap_or(f64::NAN);
+    if kind == 0.0 {
+        linear_shapes(points, axis_of(plane.get("x")), axis_of(plane.get("y")), &style, mm, text)
+    } else if kind == 1.0 {
+        radial_shapes(points, &style, mm, text)
+    } else if kind == 2.0 {
+        angular_shapes(points, &style, mm, text)
+    } else if kind == 3.0 {
+        ordinate_shapes(points, &style, mm, text)
+    } else if kind == 4.0 {
+        let pts: Vec<Option<V2>> = points.as_arr().unwrap_or(&[]).iter().map(point_of).collect();
+        leader_shapes(&pts, text, &style, mm)
+    } else {
+        Vec::new()
+    }
+}
+
+/// The batch (operation 68): every job's shapes, in the jobs' order, one list of NewShape[] per job.
+pub fn jobs_value(jobs: &Value) -> Value {
+    Value::Arr(jobs.as_arr().unwrap_or(&[]).iter().map(|job| shapes_value(job_shapes(job))).collect())
+}

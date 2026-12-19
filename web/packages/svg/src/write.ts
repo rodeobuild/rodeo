@@ -632,6 +632,54 @@ export function exportSvgPartsTs(doc: VwxDocument, layerIds: string[]): string[]
 
 /** The SVG document in pieces from what gatherSvg read. Each layer is an Inkscape layer group holding one <g data-class> per class. */
 export function svgFromGather(g: SvgGather): string[] {
+  // with the module in use, the walk's paths are one call (operation 44), not one each; a drawing that holds the
+  // placeholder's character itself is written as before (each path a call), so a placeholder is never mistaken for text
+  if (!wasm.inUse() || holdsPathMark(g)) return svgFromGatherWalk(g);
+  const reqs: PathRequest[] = [];
+  deferred = reqs;
+  let parts: string[];
+  try {
+    parts = svgFromGatherWalk(g);
+  } finally {
+    deferred = null;
+  }
+  if (reqs.length === 0) return parts;
+  const text = pathTexts(reqs);
+  return parts.map((part) => (part.includes(PATH_OPEN) ? part.replace(PATH_SLOT, (_, k: string) => text[Number(k)]) : part));
+}
+
+/** Whether a gathered drawing holds the placeholder's character anywhere (its strings; typed arrays hold no text). */
+function holdsPathMark(v: unknown): boolean {
+  if (typeof v === "string") return v.includes(PATH_OPEN);
+  if (v === null || typeof v !== "object" || ArrayBuffer.isView(v)) return false;
+  if (v instanceof Map) {
+    for (const [k, x] of v) if (holdsPathMark(k) || holdsPathMark(x)) return true;
+    return false;
+  }
+  for (const x of Object.values(v)) if (holdsPathMark(x)) return true;
+  return false;
+}
+
+/** Every deferred path's text, in request order: svg.wasm's operation 44 (or the TypeScript, where it gives no answer). */
+function pathTexts(reqs: PathRequest[]): string[] {
+  const hdr: number[] = [];
+  const flat: number[] = [];
+  for (const r of reqs) {
+    hdr.push(r.hidden ? 1 : 0, r.closed ? 1 : 0, r.points.length, r.hidden ? r.hidden.length : 0);
+    if (r.hidden) for (const h of r.hidden) hdr.push(h);
+    for (const p of r.points) flat.push(p.x, p.y);
+  }
+  pathBatchCalls++;
+  pathBatchPaths += reqs.length;
+  const got = wasm.call(44, [hdr, flat]);
+  return reqs.map((r, k) => {
+    if (got !== NO_WASM && Array.isArray(got) && typeof got[k] === "string") return got[k] as string;
+    return (r.hidden ? visiblePathDataTs(r.points, r.hidden, r.closed) : pathDataTs(r.points, r.closed)) as string;
+  });
+}
+
+/** The walk that writes a drawing's file from its gathered data (svgFromGather defers its paths; see there). */
+function svgFromGatherWalk(g: SvgGather): string[] {
   const colour = new Map(g.colors.map((c): [number, string] => [c.index, c.css]));
   const cx: Ctx = {
     colour: (i) => colour.get(i) ?? "#000000",
@@ -1060,8 +1108,37 @@ function markersSvg(markers: LineMarkers | undefined, shape: Shape, pen: Pen, sc
     .join("");
 }
 
+/**
+ * The path requests of a walk that runs with the module in use. svgFromGather defers them: the walk writes a placeholder
+ * for each path (PATH_OPEN, the request's number, PATH_SHUT), whether it is null is decided in TypeScript (the same test
+ * as pathDataTs and visiblePathDataTs), and one call (svg.wasm's operation 44) gives every path's text at the end.
+ */
+interface PathRequest {
+  closed: boolean;
+  points: Pt[];
+  /** the hidden segment indexes of a visible-only path, or null for the whole path */
+  hidden: number[] | null;
+}
+let deferred: PathRequest[] | null = null;
+const PATH_OPEN = "﷐";
+const PATH_SHUT = "﷑";
+const PATH_SLOT = new RegExp(`${PATH_OPEN}(\\d+)${PATH_SHUT}`, "g");
+let pathBatchCalls = 0;
+let pathBatchPaths = 0;
+
+/** The batched path calls made so far, and the paths they carried (for the checks). */
+export function pathBatchStats(): { calls: number; paths: number } {
+  return { calls: pathBatchCalls, paths: pathBatchPaths };
+}
+
+function deferPath(req: PathRequest): string {
+  deferred!.push(req);
+  return `${PATH_OPEN}${deferred!.length - 1}${PATH_SHUT}`;
+}
+
 /** The path of a list of points (svg.wasm's operation 41), or pathDataTs's where no module is in use. */
 export function pathData(points: Pt[], closed: boolean): string | null {
+  if (deferred) return points.length < 2 ? null : deferPath({ closed, points, hidden: null });
   const got = wasm.call(41, [closed ? 1 : 0, points.flatMap((p) => [p.x, p.y])]);
   return got === NO_WASM ? pathDataTs(points, closed) : (got as string | null);
 }
@@ -1076,6 +1153,14 @@ export function pathDataTs(points: Pt[], closed: boolean): string | null {
 /** Path data for the edges of a polyline that are not hidden, one subpath per run. */
 /** The visible segments of a path (svg.wasm's operation 42), or visiblePathDataTs's where no module is in use. */
 export function visiblePathData(points: Pt[], hidden: number[], closed: boolean): string | null {
+  if (deferred) {
+    // null exactly when no segment is drawn (visiblePathDataTs's d is then empty)
+    const skip = new Set(hidden);
+    const segs = closed ? points.length : points.length - 1;
+    let drawn = 0;
+    for (let i = 0; i < segs; i++) if (!skip.has(i)) drawn++;
+    return drawn === 0 ? null : deferPath({ closed, points, hidden: [...hidden] });
+  }
   const got = wasm.call(42, [closed ? 1 : 0, [...hidden], points.flatMap((p) => [p.x, p.y])]);
   return got === NO_WASM ? visiblePathDataTs(points, hidden, closed) : (got as string | null);
 }

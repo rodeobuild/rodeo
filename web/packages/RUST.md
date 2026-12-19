@@ -689,9 +689,26 @@ when its fix lands.
   calls, 20,000 calls 21.1 to 0.07 ms and 5.1 to 0.03; vwx byClassGroups 10.2 to 1.5 ms and byClassGroup 7.4 to 0.6;
   dxf modernName 5,000 names 950 to 1.6 ms (it also copied the taken set per name); maya shortName per node. mixByBits
   stays routed (its TypeScript is slower). Still routed per item, listed in the audit: usd usdIdent, ifc stepString
-  and ifcGuidWith, svg pathData/dashPattern/visiblePathData, dxf insertOf/insertOf3d/designPoint/encodedPrefix, step
+  and ifcGuidWith, dxf insertOf/insertOf3d/designPoint/encodedPrefix, step
   isTessellatedBody, max mulMat/translationMat, archicad run keys, the editor's hit tests, agent plan.ts, pdf
   paperScale, rhino fontNameOf.
+- svg writer batch (opt-svg-batch, 2026-12-19): a drawing under the 7-object gate's TypeScript walk (svgFromGather)
+  with the module in use no longer crosses once per path: each pathData and visiblePathData is a placeholder, and one
+  call (svg op 44, rust/src/path_text.rs) gives every path's text; null is decided in TypeScript, as pathDataTs does. A
+  10,000-shape export, three runs best: walk with the batch 61.3 ms (one call, 9,999 paths), the TypeScript alone 25.6
+  ms, whole in op 40 59.4 ms (not gated, noted). Checks: svgPathBatchWasm.check.ts (1,500
+  seeds of path operations 41 to 43 and the batch, strict; 1,000 made-up drawings module on against off). Left in
+  TypeScript: dashPattern (per item at its call site, as before, option b), the walk's text, and the export's flat wire
+  (op 40, 10,000 shapes measured above). Import (read.ts): parseSvg is already one whole-file call (op 0), so nothing
+  per element crosses.
+- svg op 40 split (opt-svg-speed, 2026-12-19; made-up 10,000 shapes; Node, warm, best of 9; a fresh process after other
+  load, so the TypeScript side read 42 to 47 ms here, not 26): gather 1.0 to 1.4 ms (gatherSvg); flatGather 2.6 to 2.9
+  ms (flatLayer: per-object checks and rows); the call on that flat gather 12.4 to 13.0 ms (encode about 0.5 ms, the
+  crossing in and out about 0.4 to 0.8 ms, so the Rust writer in vwx's rust/src/svg_write.rs is about 9 to 10 ms);
+  op 40 with flatGather in about 15.7 ms. The
+  writer is outside this package (vwx crate): not changed here. Routed export (exportSvgParts) 17.8 ms against
+  exportSvgPartsTs 44.4 ms in the same run; a cold first export 33 ms against TypeScript 57 ms. The 59.4 ms and 25.6
+  ms above did not reproduce. Tried and dropped (no measurable gain): preallocated flat points, Object.keys in isPt.
 - Shape builders ported whole from the editor (2026-12-19), slower on small objects (TypeScript / module, µs): the
   fixed cost of a call plus rebuilding the answer's objects in TypeScript outweighs the work. building door 0.8 / 7.3,
   window 1.4 / 8.3, adjacency matrix 0.6 / 8.4 and stack 1.6 / 11.5, MEP indicators 0.5–1.1 / 3.2–4.1, framing member
@@ -775,6 +792,20 @@ shiftRaster 4.9 against 0.9, quick-mask tint 6.5 against 2.1, figure 2.0 against
 (640²) 2.07 against 0.63 ms, daylight year 0.33 against 0.28. geom project ends 300 against 68 µs, columns 120
 against 42. qr encode (68 bytes) 1.48 against 0.24 ms. stage truss members 10.0 against 6.4 µs, lectern height 14.4
 against 2.2.
+
+- Editing picks (2026-12-19), all routed and bit-identical, all paying the same cost: the drawing's arrays cross on
+  every call. 3D selection gather (geom op 4001), 1M triangles: 1.31 against 2.62 ms. 2D bounds index (module 50),
+  100k objects: pack 0.94 against 2.14 ms, cull 0.59 against 1.0, box select 0.89 against 1.09, click candidates 0.68
+  against 1.66. Snap query (op 1400) wins busy queries (200 near edges 1.32 against 0.18 ms) but copies its candidate
+  edges per query. One lever for all four: keep the layer's packed bounds, the snap grid and the 3D positions in the
+  module between calls (rebuilt where the TypeScript rebuilds its index), so a click, a cull or a selection sends only
+  the point, the window or the picked set. Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
+  and facesAt still rebuilds number[][] for addMeshes (the flat MeshPart.faces decision).
+- Wins of the same round, for reference: texture colorize (raster op 2004, 1024x768) 207 against 25.6 ms, alpha mask
+  4.39 against 0.87, Render Bitmap unmixed 21.9 against 10.9, render export pack faces (1M corners) 87.6 against 41.7;
+  rhino export prisms (300 pieces, op 72) 5.88 against 1.53, projected UVs 0.72 against 0.42; the SVG export routed
+  whole (10k shapes) 44.4 against 17.8 ms (the 59.4/25.6 ms above did not reproduce); vwx mesh parts' boxes (op 1430,
+  2,000 parts) 4.92 against 0.67.
 
 ## Warm-up reach (opt-warm-reach, 2026-12-17)
 

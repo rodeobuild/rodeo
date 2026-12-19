@@ -144,7 +144,7 @@
 //! 1410: pointcloud.ts (cloudToMeshFile), see pointcloud_mesh.rs
 //! 1411 and 1412: worksheet.ts (sheetEntriesFilled), worksheetLive.ts (isFormulaCell), see worksheet_gate.rs
 //! 1413 and 1414: worksheetNew.ts (blockTemplate, blankWorksheetTemplate), see worksheet_new.rs
-//! 1415: rodeoFile.ts (isRodeoName), 1416: edit.ts (growBoxFaces), 1417: fonts.ts (withFont), see small_logic.rs
+//! 1415: rodeoFile.ts (isRodeoName), 1416: edit.ts (growBoxFaces), 1417: fonts.ts (withFont), 1430: edit.ts (growBoxParts), see small_logic.rs
 //! 1418: faces3d.ts (facesOf), see faces3d.rs
 //! 1419: sourceData.ts (sourceDataProblems), see source_data.rs
 //! 1420: edit.ts (flatParts), see flat_parts.rs
@@ -643,7 +643,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1410 => return pointcloud_mesh::call(op, &input),
         1411 | 1412 => return worksheet_gate::call(op, &input),
         1413 | 1414 => return worksheet_new::call(op, &input),
-        1415..=1417 => return small_logic::call(op, &input),
+        1415..=1417 | 1430 => return small_logic::call(op, &input),
         1418 => return faces3d::call(op, &input),
         1419 => return source_data::call(op, &input),
         1420 => return flat_parts::call(op, &input),

@@ -35,7 +35,7 @@ import { subdivide, subdLevels, type SubDNet } from "./subd.ts";
 import { readRhinoPages, type RhinoCamera, type RhinoPages } from "./rhinoPages.ts";
 import type { RhinoConstructionPlane } from "./rhinoSettings.ts";
 import { faceNormal, isDefaultChannel, isEvaluatedMapping, isIdentity, mappingCoords, placeMapping, readMappings, type MappingCoords, type RhinoMappings, type TextureMappingRecord } from "./rhinoMapping.ts";
-import { fillFields, type FieldContext } from "./rhinoFields.ts";
+import { fillFieldsAll, type FieldContext } from "./rhinoFields.ts";
 import { hatchStrokes, readHatchPatterns, readHatchRecords, type HatchPattern, type HatchRecord } from "./rhinoHatch.ts";
 import { hatchRings } from "./rhinoHatchFill.ts";
 import { readLinetypes, type RhinoLinetype } from "./rhinoLinetype.ts";
@@ -43,7 +43,7 @@ import { readProperties, type RhinoNotes, type RhinoPreview } from "./rhinoPrope
 import { documentStringsOf, drawOrder, fontNameOfTs as fontNameOf, userStringsOf, viewLayerColours, type UserString, type ViewLayerColour } from "./rhinoAttributes.ts";
 import type { PropertySets } from "@rodeo.build/vwx/building";
 import { wasm } from "./wasm.ts";
-import { angularShapes, displayMmOf, leaderShapes, linearShapes, ordinateShapes, radialShapes, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
+import { annotationShapes, type AnnotationJob, type AnnotationPoint, type AnnotationPoints, type AnnotationStyle } from "./rhinoAnnotation.ts";
 
 /** The rhino3dm module as its factory resolves; the app loads it, so this file only names its type. */
 export type Rhino = Awaited<ReturnType<typeof rhino3dm>>;
@@ -271,6 +271,8 @@ interface Scan {
   hiddenUsed: boolean;
   /** the file's groups a top-level part, 2D shape or block instance is in */
   readonly grouped: Map<object, number[]>;
+  /** the annotations read so far whose shapes come in one call after the objects are read (settleAnnotations) */
+  annotations: PendingAnnotation[];
   faces: number;
   /** millimetres per page unit: a layout's objects are drawn in the page's units */
   readonly pageMm: number;
@@ -408,6 +410,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
     embedded: embeddedPaths(file),
     hiddenUsed: false,
     grouped: new Map(),
+    annotations: [],
     faces: 0,
     pageMm: pageMm > 0 ? pageMm : mm,
     pages: new Map(),
@@ -445,6 +448,7 @@ function* scan(file: File3dm, rhino: Rhino, bytes: Uint8Array, name: string | nu
   } finally {
     free(definitions);
   }
+  settleAnnotations(s, s.annotations);
   // the breps the file keeps no render mesh for, once the caller has given a mesher, one at a time
   if (s.unmeshed.length) {
     const mesher = yield { objects: of, of, faces: s.faces, meshing: { done: 0, of: s.unmeshed.length } };
@@ -546,11 +550,26 @@ function pagesOf(s: Scan, chunks: RhinoPages | null, fileName: string | null): M
   // the page's text fields (a title block's project, date, sheet number) as Rhino shows them today (rhinoFields.ts)
   const documentText = documentTextOf(s.file);
   const now = new Date();
-  return pages.map((page, i) => {
+  // every page's fields go to the module in one call (fillFieldsAll), then each is put back in its shape's place
+  const jobs: { text: string; ctx: FieldContext }[] = [];
+  const where: [number, number][] = [];
+  const shapesOf = pages.map((page) => [...page.shapes]);
+  pages.forEach((page, i) => {
     const ctx: FieldContext = { documentText, pageName: page.name, pageNumber: i + 1, pages: pages.length, pageWidth: page.width, pageHeight: page.height, fileName, now };
-    const shapes = page.shapes.map((x) => (x.shape.kind === "text" && x.shape.text.includes("%<") ? { ...x, shape: { ...x.shape, text: fillFields(x.shape.text, ctx) } } : x));
-    return { ...page, shapes };
+    page.shapes.forEach((x, j) => {
+      if (x.shape.kind === "text" && x.shape.text.includes("%<")) {
+        jobs.push({ text: x.shape.text, ctx });
+        where.push([i, j]);
+      }
+    });
   });
+  const filled = fillFieldsAll(jobs);
+  jobs.forEach((_, k) => {
+    const [i, j] = where[k];
+    const x = shapesOf[i][j];
+    shapesOf[i][j] = { ...x, shape: { ...x.shape, text: filled[k] } } as typeof x;
+  });
+  return pages.map((page, i) => ({ ...page, shapes: shapesOf[i] }));
 }
 
 /** The file's document user text (Rhino's DocumentText), by key; Rhino's own settings strings (a key starting ".") left out. */
@@ -1052,6 +1071,9 @@ function symbolOf(s: Scan, def: InstanceDefinition, depth: number, colour: Rgb |
   const outer = s.out;
   const content: Sink = { parts: [], shapes: [], instances: [] };
   s.out = content;
+  // the block's own annotations are settled before its emptiness is judged below (the file's are settled after the walk)
+  const outerPending = s.annotations;
+  s.annotations = [];
   try {
     const child: Ctx = { depth, colour, material, xf: null, mirror: false };
     for (const id of ids) {
@@ -1066,6 +1088,8 @@ function symbolOf(s: Scan, def: InstanceDefinition, depth: number, colour: Rgb |
   } finally {
     s.out = outer;
   }
+  settleAnnotations(s, s.annotations);
+  s.annotations = outerPending;
   // a linked definition with no objects here comes in as an empty symbol, and the file it needs is named
   const external = linkedSourceOf(enumValue(def.updateType), [enumValue(s.rhino.InstanceDefinitionUpdateType.LinkedAndEmbedded), enumValue(s.rhino.InstanceDefinitionUpdateType.Linked)], def.sourceArchive, ids.length);
   const held = content.parts.length || content.shapes.length || content.instances.length || content.lines?.length || content.points?.length;
@@ -1313,15 +1337,18 @@ function readSubD(s: Scan, subd: SubD, item: Item): void {
   const { uvw, projection } = item.look;
   const mapped = uvw && !projection && item.mapping ? item.mapping : null;
   const out: Faces = { faces: [], uvs: uvw && (projection || mapped) ? [] : null };
+  const mappedFaces: MappedFace[] = [];
+  const projectedFaces: ProjectedFace[] = [];
   for (const f of fine.faces) {
-    const corners = f.map((i) => [...fine.points[i]]);
-    // the face's normal before a mirror turns its corners over: the mapping reads the object's own side
-    const normal = faceNormal(corners);
-    if (item.mirror) corners.reverse();
+    // the corners before a mirror turns them over: a mapping reads the object's own side (its normal, from these)
+    const before = f.map((i) => [...fine.points[i]]);
+    const corners = item.mirror ? [...before].reverse() : before;
     out.faces.push(corners.flat());
-    if (out.uvs && projection) out.uvs.push(projectedUvs(corners, projection === "wcsBox", uvw!));
-    else if (out.uvs && mapped) out.uvs.push(mappedUvs(corners, mapped, uvw!, normal));
+    if (out.uvs && projection) projectedFaces.push(projectedFace(out.uvs, corners, projection === "wcsBox", uvw!));
+    else if (out.uvs && mapped) mappedFaces.push(mappedFace(out, before, mapped, uvw!, !!item.mirror));
   }
+  fillMappedUvs(mappedFaces);
+  fillProjectedUvs(projectedFaces);
   addPart(s, item, out);
 }
 
@@ -1442,13 +1469,15 @@ function fillUnmeshed(s: Scan, u: Unmeshed, mesher: BrepMesher | undefined): voi
     const faces = new FacesBuilder();
     for (let f = 0; f < faceCount(part); f++) faces.add(faceAt(part, f));
     const partUvs = uvsOfPart(part);
+    const projectedFaces: ProjectedFace[] = [];
     for (let i = 0; i + 8 < tris.length; i += 9) {
       const corners = [[tris[i]!, tris[i + 1]!, tris[i + 2]!], [tris[i + 3]!, tris[i + 4]!, tris[i + 5]!], [tris[i + 6]!, tris[i + 7]!, tris[i + 8]!]];
       if (item.mirror) corners.reverse();
       faces.face();
       for (const c of corners) faces.corner(c[0]!, c[1]!, c[2]!);
-      uvs?.push(projectedUvs(corners, projection === "wcsBox", uvw!));
+      if (uvs) projectedFaces.push(projectedFace(uvs, corners, projection === "wcsBox", uvw!));
     }
+    fillProjectedUvs(projectedFaces);
     Object.assign(part, faces.done());
     if (part.texture !== undefined) {
       if (uvs && part.uvs) {
@@ -1567,7 +1596,7 @@ interface StyleValues {
  * A dimension or leader's style for drawing: its own effective style (with its overrides), its sizes
  * scaled by the dimension scale, and its length display (an index into rhino3dm's LengthDisplay).
  */
-function annotationStyle(eff: DimensionStyle, display: number, mm: number): AnnotationStyle {
+function annotationStyle(eff: DimensionStyle, mm: number): Omit<AnnotationStyle, "displayMm"> {
   const e = eff as unknown as StyleValues;
   const k = e.dimensionScale;
   return {
@@ -1580,7 +1609,6 @@ function annotationStyle(eff: DimensionStyle, display: number, mm: number): Anno
     landing: e.leaderLandingLength * k,
     hasLanding: e.leaderHasLanding,
     fileMm: mm,
-    displayMm: displayMmOf(display),
     lengthFactor: e.lengthFactor,
   };
 }
@@ -1626,18 +1654,14 @@ function readAnnotated(s: Scan, g: GeometryBase, item: Item): boolean {
   try {
     eff = a.getDimensionStyle(parent);
     ld = a.getDimensionLengthDisplay(parent);
-    const style = annotationStyle(eff, ld.value, s.mm);
+    const style = annotationStyle(eff, s.mm);
     const own = a.plainText ?? "";
     // a dimension in a vertical plane is laid flat in its own plane, its origin kept in plan
     plane = a.plane;
     const lay = planeLayout(plane, a.points);
-    let shapes: NewShape[] = [];
-    if (kind === "leader") shapes = leaderShapes(lay.leader, own, style, s.mm);
-    else if (kind === "linear") shapes = linearShapes(lay.points, IDENTITY_AXES, style, s.mm, own);
-    else if (kind === "radial") shapes = radialShapes(lay.points, style, s.mm, own);
-    else if (kind === "angular") shapes = angularShapes(lay.points, style, s.mm, own);
-    else shapes = ordinateShapes(lay.points, style, s.mm, own);
-    for (const shape of shapes) pushShape(s, shape, item, undefined, outlineFill(shape));
+    // its shapes are drawn in one call once the objects are read (settleAnnotations), in this place in the drawing
+    const points = kind === "leader" ? lay.leader : lay.points;
+    deferAnnotation(s, { kind: kind as AnnotationJob["kind"], points, plane: IDENTITY_AXES, style, display: ld.value, mm: s.mm, text: own }, item);
   } finally {
     free(plane);
     free(ld);
@@ -1778,6 +1802,8 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
     const p: number[][] = [];
     for (let i = 0; i < n; i++) p.push(verts.get(i));
     let t: number[][] | null = null;
+    const mappedFaces: MappedFace[] = [];
+    const projectedFaces: ProjectedFace[] = [];
     if (uvw && coords && coords.count === n) {
       t = [];
       for (let i = 0; i < n; i++) {
@@ -1797,14 +1823,16 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
         count(s, "bad face");
         continue;
       }
-      // the triangle's normal before a mirror turns its corners over: the mapping reads the object's own side
-      const normal = mapped ? faceNormal(idx.map((i) => p[i])) : null;
+      // the triangle's corners before a mirror turns them over: the mapping reads the object's own side (its normal, from these)
+      const before = mapped ? idx.map((i) => p[i]) : null;
       if (item.mirror) idx.reverse();
       out.faces.push(idx.flatMap((i) => p[i]));
       if (t) out.uvs!.push(idx.flatMap((i) => t[i]));
-      else if (projected) out.uvs!.push(projectedUvs(idx.map((i) => p[i]), projected.box, projected.uvw));
-      else if (mapped) out.uvs!.push(mappedUvs(idx.map((i) => p[i]), mapped, uvw!, normal!));
+      else if (projected) projectedFaces.push(projectedFace(out.uvs!, idx.map((i) => p[i]), projected.box, projected.uvw));
+      else if (mapped) mappedFaces.push(mappedFace(out, before!, mapped, uvw!, !!item.mirror));
     }
+    fillMappedUvs(mappedFaces);
+    fillProjectedUvs(projectedFaces);
     return out;
   } finally {
     free(verts);
@@ -1820,7 +1848,7 @@ function meshFaces(s: Scan, mesh: Mesh, item: Item): Faces {
  * side of the corner before it, so a face across that seam is not torn; the other mappings' u is not periodic and
  * is left alone. Whole repeats are then taken off as projectedUvs does.
  */
-function mappedUvs(corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], normal: readonly number[]): number[] {
+export function mappedUvs(corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], normal: readonly number[]): number[] {
   const uv: number[][] = [];
   let prev: number | undefined;
   for (const q of corners) {
@@ -1840,11 +1868,74 @@ function mappedUvs(corners: readonly number[][], rec: TextureMappingRecord, uvw:
 }
 
 /**
+ * A mapped face waiting for its (u, v): its corners as the file gives them (before a mirror), whether a mirror turns
+ * them over, its mapping and its placement, and the list it fills. Its normal is the corners' (faceNormal), in the module.
+ */
+interface MappedFace {
+  readonly corners: readonly number[][];
+  readonly mirror: boolean;
+  readonly rec: TextureMappingRecord;
+  readonly uvw: readonly number[];
+  readonly slot: number[];
+}
+
+/** A mapped face's place in its object's uvs: an empty list now, filled by fillMappedUvs once the object's faces are read. */
+function mappedFace(out: Faces, corners: readonly number[][], rec: TextureMappingRecord, uvw: readonly number[], mirror: boolean): MappedFace {
+  const slot: number[] = [];
+  out.uvs!.push(slot);
+  return { corners, mirror, rec, uvw, slot };
+}
+
+/**
+ * Each mapped face's (u, v) into its slot, an object's faces in one call (op 70, rust/src/mapping.rs's mapped_uvs_value);
+ * mappedUvs is the TypeScript it is checked against, and the fallback when no module is in use.
+ */
+function fillMappedUvs(faces: readonly MappedFace[]): void {
+  if (faces.length === 0) return;
+  const out = wasm.call(70, [faces.map((f) => [f.rec, f.uvw, f.corners, f.mirror])]);
+  const got =
+    out === NO_WASM
+      ? faces.map((f) => mappedUvs(f.mirror ? [...f.corners].reverse() : f.corners, f.rec, f.uvw, faceNormal(f.corners)))
+      : (out as number[][]);
+  faces.forEach((f, k) => {
+    for (const v of got[k]) f.slot.push(v);
+  });
+}
+
+/** A projected face waiting for its (u, v): its corners (after any mirror), its projection's box flag and placement, and the list it fills. */
+interface ProjectedFace {
+  readonly corners: readonly number[][];
+  readonly box: boolean;
+  readonly uvw: readonly number[];
+  readonly slot: number[];
+}
+
+/** A projected face's place in a list of uvs: an empty list now, filled by fillProjectedUvs once the object's faces are read. */
+function projectedFace(list: number[][], corners: readonly number[][], box: boolean, uvw: readonly number[]): ProjectedFace {
+  const slot: number[] = [];
+  list.push(slot);
+  return { corners, box, uvw, slot };
+}
+
+/**
+ * Each projected face's (u, v) into its slot, an object's faces in one call (op 71, rust/src/mapping.rs's
+ * projected_uvs_value); projectedUvsTs is the TypeScript it is checked against, and the fallback when no module is in use.
+ */
+function fillProjectedUvs(faces: readonly ProjectedFace[]): void {
+  if (faces.length === 0) return;
+  const out = wasm.call(71, [faces.map((f) => [f.corners, f.box, f.uvw])]);
+  const got = out === NO_WASM ? faces.map((f) => projectedUvsTs(f.corners, f.box, f.uvw)) : (out as number[][]);
+  faces.forEach((f, k) => {
+    for (const v of got[k]) f.slot.push(v);
+  });
+}
+
+/**
  * (u, v) at each of a face's corners as Rhino's WCS projections lay an image: the model's x and y (Planar
  * (WCS)), or the two axes across the side of a box the face faces (Planar (WCS box)), placed by `uvw`. Whole
  * repeats are taken off, so a face far from the origin keeps its image's detail in single precision.
  */
-function projectedUvs(corners: readonly number[][], box: boolean, uvw: readonly number[]): number[] {
+export function projectedUvsTs(corners: readonly number[][], box: boolean, uvw: readonly number[]): number[] {
   // the face's normal (Newell's), for the side of the box it faces
   let nx = 0;
   let ny = 0;
@@ -2150,6 +2241,13 @@ function outlineFill(shape: NewShape | null): null | undefined {
  * the shape's fill when it is not the drawing's own: a colour fills it solid, null leaves it an outline.
  */
 function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null, weight?: number): RhinoShape | null {
+  const entry = shapeEntry(s, shape, item, points, fill, weight);
+  if (entry) s.out.shapes.push(entry);
+  return entry;
+}
+
+/** A 2D shape's entry for an object (pushShape without the push): its colour, tag, source and groups, and the logs it makes. */
+function shapeEntry(s: Scan, shape: NewShape | null, item: Item, points?: number, fill?: Rgb | null, weight?: number): RhinoShape | null {
   if (!shape) return null;
   // a 2D object draws in its pen colour (its plot colour, where its source gives one), else its display colour
   const colour = item.pen ?? item.colour;
@@ -2164,9 +2262,53 @@ function pushShape(s: Scan, shape: NewShape | null, item: Item, points?: number,
     ...(weight !== undefined ? { weight } : {}),
     ...(item.source ? { source: item.source } : {}),
   };
-  s.out.shapes.push(entry);
   if (item.groups.length) s.grouped.set(entry, item.groups);
   return entry;
+}
+
+/**
+ * An annotation's shapes, read now and drawn later: its job, its object's item, and a marker standing in its place in
+ * the shapes list it is in (a file's, or a block's), since how many shapes it makes is only known once they are drawn.
+ */
+interface PendingAnnotation {
+  readonly job: AnnotationJob;
+  readonly item: Item;
+  readonly shapes: RhinoShape[];
+  readonly marker: RhinoShape;
+}
+
+/** Puts an annotation's marker in the shapes list it is read into, to be replaced by its shapes (settleAnnotations). */
+function deferAnnotation(s: Scan, job: AnnotationJob, item: Item): void {
+  const marker = {} as RhinoShape;
+  s.out.shapes.push(marker);
+  s.annotations.push({ job, item, shapes: s.out.shapes, marker });
+}
+
+/**
+ * Draws the annotations read since the last settle (one call, annotationShapes) and puts each one's shapes in its
+ * marker's place, in the same order, in the list it was read into. Every other entry keeps its place.
+ */
+function settleAnnotations(s: Scan, pending: readonly PendingAnnotation[]): void {
+  if (pending.length === 0) return;
+  s.annotations = [];
+  const made = annotationShapes(pending.map((p) => p.job));
+  const at = new Map<object, number>(pending.map((p, i) => [p.marker, i]));
+  for (const list of new Set(pending.map((p) => p.shapes))) {
+    const was = [...list];
+    list.length = 0;
+    for (const x of was) {
+      const i = at.get(x);
+      if (i === undefined) {
+        list.push(x);
+        continue;
+      }
+      const p = pending[i];
+      for (const shape of made[i]) {
+        const entry = shapeEntry(s, shape, p.item, undefined, outlineFill(shape));
+        if (entry) list.push(entry);
+      }
+    }
+  }
 }
 
 /**

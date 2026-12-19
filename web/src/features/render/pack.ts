@@ -7,6 +7,7 @@
 // it points into, each starting on a multiple of 4 bytes. The whole is gzipped for the upload.
 
 import * as THREE from "three";
+import { remapFaces } from "@rodeo.build/geom/packFaces";
 import type { Viz3D } from "../../app/heliodon.ts";
 import type { ModelFace, View3D } from "../../app/view3d.ts";
 import type { Light3D, ResourceInfo } from "@rodeo.build/vwx";
@@ -149,20 +150,14 @@ function packFace(face: ModelFace, chunks: Chunks): PackedFace | null {
   const index = src.index;
   const count = Math.min(src.drawRange.count, index ? index.count : pos.count);
   if (count <= 0) return null;
-  const remap = new Map<number, number>();
-  const triangles = new Uint32Array(count);
-  for (let k = 0; k < count; k++) {
-    const v = index ? index.getX(k) : k;
-    let to = remap.get(v);
-    if (to === undefined) {
-      to = remap.size;
-      remap.set(v, to);
-    }
-    triangles[k] = to;
-  }
-  const positions = new Float32Array(remap.size * 3);
-  const uvs = uv ? new Float32Array(remap.size * 2) : null;
-  for (const [v, to] of remap) {
+  // each corner's vertex, re-indexed in the order the vertices are first used (ids: each new vertex's old number)
+  // a plain index attribute's getX(k) is its array's k-th entry, so the array itself is the corners' vertices
+  const vertexOf = index ? index.array : null;
+  const { triangles, ids } = remapFaces(vertexOf, count);
+  const positions = new Float32Array(ids.length * 3);
+  const uvs = uv ? new Float32Array(ids.length * 2) : null;
+  for (let to = 0; to < ids.length; to++) {
+    const v = ids[to];
     positions[3 * to] = pos.getX(v);
     positions[3 * to + 1] = pos.getY(v);
     positions[3 * to + 2] = pos.getZ(v);

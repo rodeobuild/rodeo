@@ -12,7 +12,9 @@
 //! adjacencyShapes matrix and stack (ops 1501 to 1599: matrixDrawing, stackDrawing), module 20 fixtureShapes focusPoint
 //! (ops 2001 to 2099), module 21 framingShapes framingMember (ops 2101 to 2199), module 16 memberShapes linearMember and
 //! columnSection (ops 1601 to 1699), module 17 structuralShapes bulbFlatOutline and shaftBreakLines (ops 1701 to 1799),
-//! module 23 stairShapes stairGeometry (op 2301: a whole stair in one call).
+//! module 23 stairShapes stairGeometry (op 2301: a whole stair in one call), module 24 furnitureShapes furniture (op 2401:
+//! a whole piece of furniture in one call; kit.rs holds the solids it copies from kit.ts), module 25 kitchen (op 2501: a
+//! whole run of units in one call), module 26 curtain wall (op 2601: a whole wall in one call), module 27 railing build (op 2701: a whole railing in one call), module 28 curved wall (op 2801: a whole curved wall in one call), module 29 spiral stair (op 2901: a whole stair in one call), module 30 ramp (op 3001: a whole ramp in one call).
 
 pub mod massing;
 pub mod member;
@@ -40,6 +42,14 @@ pub mod wall_polys;
 pub mod wall_rooms;
 pub mod wall_framer;
 pub mod stair;
+pub mod kit;
+pub mod furniture;
+pub mod curtain_wall;
+pub mod kitchen;
+pub mod railing_build;
+pub mod curved_wall;
+pub mod spiral_stair;
+pub mod ramp;
 
 use rodeo_format::Value;
 
@@ -53,6 +63,13 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 if own >= 50 => wall_polys::call(own, &input),
         22 => massing::call(own, &input),
         23 => stair::call(own, &input),
+        24 => furniture::call(own, &input),
+        25 => kitchen::call(own, &input),
+        26 => curtain_wall::call(own, &input),
+        27 => railing_build::call(own, &input),
+        28 => curved_wall::call(own, &input),
+        29 => spiral_stair::call(own, &input),
+        30 => ramp::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),

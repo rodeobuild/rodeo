@@ -68,6 +68,17 @@ impl Ctx {
     }
 }
 
+/// The batch (operation 69): every page's text fields filled in one call. Each job is [text, context] as fillFields takes
+/// them, and the answers come back in the jobs' order. A text that is not a string is the lone-surrogate error.
+pub fn fill_batch(jobs: &Value) -> Result<Value, String> {
+    let mut out = Vec::new();
+    for job in jobs.as_arr().unwrap_or(&[]) {
+        let text = job.at(0).as_str().ok_or_else(|| rodeo_format::wasm::to_typescript("a text with a lone surrogate"))?;
+        out.push(Value::Str(fill_fields(text, &Ctx::of(job.at(1)))));
+    }
+    Ok(Value::Arr(out))
+}
+
 /// `text` with each of Rhino's fields in it replaced by its value (the TypeScript's FIELD regex, scanned left to right).
 pub fn fill_fields(text: &str, ctx: &Ctx) -> String {
     if !text.contains("%<") {

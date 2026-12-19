@@ -588,6 +588,120 @@ fn box_coords(rec: &Rec, p: &[f64], n: &[f64]) -> Coords {
 
 /// ON_TextureMapping::EvaluateSphereMapping for a closest-point sphere mapping: a point's (u, v) on the sphere, then the
 /// mapping's own placement applied to (u, v, radius). None for any other mapping.
+/// The batch of mapped faces' (u, v) (read.ts's mappedUvs), operation 70: each job is [rec, uvw, corners, mirror], the
+/// corners as the file gives them, before a mirror turns them over. The face's normal is taken from those corners (as
+/// faceNormal does) and then the corners are turned over if `mirror`. The answer is each face's flat (u, v) list, in
+/// the jobs' order.
+pub fn mapped_uvs_value(jobs: &Value) -> Value {
+    Value::Arr(
+        jobs.as_arr()
+            .unwrap_or(&[])
+            .iter()
+            .map(|job| {
+                let rec = rec_of(job.at(0));
+                let uvw = nums(job.at(1));
+                let before: Vec<Vec<f64>> = job.at(2).as_arr().unwrap_or(&[]).iter().map(nums).collect();
+                let normal = face_normal(&before);
+                let mut corners = before;
+                if job.at(3).as_bool().unwrap_or(false) {
+                    corners.reverse();
+                }
+                Value::Nums(mapped_uvs(&rec, &uvw, &corners, &normal))
+            })
+            .collect(),
+    )
+}
+
+/// The batch of projected faces' (u, v) (read.ts's projectedUvs), operation 71: each job is [corners, box, uvw], and the
+/// answer is each face's flat (u, v) list, in the jobs' order.
+pub fn projected_uvs_value(jobs: &Value) -> Value {
+    Value::Arr(
+        jobs.as_arr()
+            .unwrap_or(&[])
+            .iter()
+            .map(|job| {
+                let corners: Vec<Vec<f64>> = job.at(0).as_arr().unwrap_or(&[]).iter().map(nums).collect();
+                Value::Nums(projected_uvs(&corners, job.at(1).as_bool().unwrap_or(false), &nums(job.at(2))))
+            })
+            .collect(),
+    )
+}
+
+/// One face's (u, v) as Rhino's WCS projections lay an image (read.ts's projectedUvs), step for step: the side of a
+/// box the face faces (by its Newell normal) when `boxed`, else the model's own x and y.
+pub fn projected_uvs(corners: &[Vec<f64>], boxed: bool, uvw: &[f64]) -> Vec<f64> {
+    let n = face_normal(corners);
+    let [nx, ny, nz] = n;
+    let (ax, ay, az) = (nx.abs(), ny.abs(), nz.abs());
+    // (across, up, depth) on the side faced, read from outside the box
+    let side = |q: &[f64]| -> [f64; 3] {
+        if !boxed {
+            [g(q, 0), g(q, 1), g(q, 2)]
+        } else if ax >= ay && ax >= az {
+            [if nx > 0.0 { g(q, 1) } else { -g(q, 1) }, g(q, 2), g(q, 0)]
+        } else if ay >= az {
+            [if ny > 0.0 { -g(q, 0) } else { g(q, 0) }, g(q, 2), g(q, 1)]
+        } else {
+            [if nz > 0.0 { g(q, 0) } else { -g(q, 0) }, g(q, 1), g(q, 2)]
+        }
+    };
+    let uv: Vec<[f64; 2]> = corners
+        .iter()
+        .map(|q| {
+            let [a, b, c] = side(q);
+            [g(uvw, 0) * a + g(uvw, 1) * b + g(uvw, 2) * c + g(uvw, 3), g(uvw, 4) * a + g(uvw, 5) * b + g(uvw, 6) * c + g(uvw, 7)]
+        })
+        .collect();
+    let du = js_min(uv.iter().map(|x| x[0])).floor();
+    let dv = js_min(uv.iter().map(|x| x[1])).floor();
+    uv.iter().flat_map(|&[u, v]| [u - du, v - dv]).collect()
+}
+
+/// JavaScript's Math.min over a list: NaN if any is, -0 below +0.
+fn js_min(xs: impl Iterator<Item = f64>) -> f64 {
+    xs.fold(f64::INFINITY, |m, x| {
+        if m.is_nan() || x.is_nan() {
+            f64::NAN
+        } else if m == 0.0 && x == 0.0 {
+            if m.is_sign_negative() || x.is_sign_negative() {
+                -0.0
+            } else {
+                0.0
+            }
+        } else if x < m {
+            x
+        } else {
+            m
+        }
+    })
+}
+
+/// One face's (u, v) at its corners by a mapping, step for step as read.ts's mappedUvs.
+fn mapped_uvs(rec: &Rec, uvw: &[f64], corners: &[Vec<f64>], normal: &[f64]) -> Vec<f64> {
+    let mut uv: Vec<[f64; 2]> = Vec::with_capacity(corners.len());
+    let mut prev: Option<f64> = None;
+    for q in corners {
+        let c = mapping_coords(rec, q, normal).unwrap_or(Coords { u: 0.0, v: 0.0, w: 0.0, wraps: false });
+        let mut u = c.u;
+        if c.wraps {
+            if let Some(pv) = prev {
+                while u - pv > 0.5 {
+                    u -= 1.0;
+                }
+                while u - pv < -0.5 {
+                    u += 1.0;
+                }
+            }
+            prev = Some(u);
+        }
+        uv.push(place_mapping(rec, Coords { u, ..c }));
+    }
+    let placed: Vec<[f64; 2]> = uv.iter().map(|&[u, v]| [uvw[0] * u + uvw[1] * v + uvw[3], uvw[4] * u + uvw[5] * v + uvw[7]]).collect();
+    let du = js_min(placed.iter().map(|x| x[0])).floor();
+    let dv = js_min(placed.iter().map(|x| x[1])).floor();
+    placed.iter().flat_map(|&[u, v]| [u - du, v - dv]).collect()
+}
+
 pub fn sphere_uv(rec: &Rec, p: &[f64]) -> Option<[f64; 2]> {
     if rec.ty != MAPPING_SPHERE || rec.projection != CLOSEST_POINT {
         return None;

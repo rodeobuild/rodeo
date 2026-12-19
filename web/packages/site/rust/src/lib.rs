@@ -36,11 +36,13 @@ pub mod path_shapes;
 pub mod polyline;
 pub mod retaining_shapes;
 pub mod road_shapes;
+pub mod sea_outline;
 pub mod shadow_grid;
 pub mod ground_study;
 pub mod site_model;
 pub mod soil_profile;
 pub mod sun_curves;
+pub mod tide_series;
 pub mod stake_shapes;
 pub mod terrain;
 pub mod tree_shapes;
@@ -83,6 +85,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         26 => moon_path::call(own, &input),
         27 if own == 3 => shadow_grid::call(&input),
         27 if own == 4 || own == 5 => ground_study::call(own, &input),
+        27 if own == 6 || own == 7 => tide_series::call(own, &input),
+        27 if own == 8 => sea_outline::call(&input),
         27 => daylight::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }

@@ -12,6 +12,7 @@ import type { Attributes, EditSession, Pt, TextStyle } from "@rodeo.build/vwx";
 import { dashesCache, type StyleMaker } from "@rodeo.build/dxf/read";
 import { MAX_NESTED_SUBPATHS, openPdf, type PdfColor, type PdfFile, type PdfPage } from "@rodeo.build/pdf/read";
 import { pageShapes, pdfHex, type PageShapes } from "../import/pdfPage.ts";
+import { pageMapWorld, type PageMap } from "@rodeo.build/pdf/pageWorld";
 import { gradientFills } from "@rodeo.build/pdf/pdfGradient";
 import { attempt, setEditGroup, zoomToSelection } from "./commands.ts";
 import { withWasm } from "./formatWasm.ts";
@@ -302,8 +303,10 @@ export async function place(page: PdfPage, choice: PdfChoice, source: string, co
   const k = MM_PER_POINT * choice.scale;
   const ox = view.cx - (page.width * k) / 2;
   const oy = view.cy - (page.height * k) / 2;
+  const map: PageMap = { kind: "offset", ox, oy, k };
   const placed = await pageShapes(page, {
-    world: (p: Pt): Pt => ({ x: ox + p.x * k, y: oy + p.y * k }),
+    world: pageMapWorld(map),
+    map,
     k,
     lines: choice.lines,
     text: choice.text && session.canAdd("text"),

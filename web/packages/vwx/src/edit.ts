@@ -8419,7 +8419,7 @@ export class Session implements EditSession {
         for (const r of made.block) recs.push(r);
         for (const r of made.roots) roots.push(r);
         meshes += made.roots.length;
-        for (const part of n.parts) box = growBoxFaces(box, part);
+        box = growBoxParts(box, n.parts);
       }
       for (const q of n.lines ?? []) {
         if (q.points.length < 6 || q.points.length % 3 !== 0 || !q.points.every(Number.isFinite)) continue;
@@ -9388,6 +9388,57 @@ export function growBoxFacesTs(box: Box3 | null, part: FlatFaces): Box3 | null {
     }
   }
   return b;
+}
+
+/**
+ * growBoxFaces over every part of a node in turn: the same box as growing it by each part in order, but one call for the
+ * lot (op 1430, small_logic.rs) instead of one per part. The parts go as flat arrays with each part's offsets, so each is
+ * grown on its own points and face starts exactly as growBoxFaces grows it. A part whose face starts are not unsigned
+ * 32-bit integers, or a drawing whose points don't fit 32-bit offsets, goes the TypeScript way.
+ */
+export function growBoxParts(box: Box3 | null, parts: readonly FlatFaces[]): Box3 | null {
+  const input = growBoxInput(parts);
+  if (!input) return growBoxPartsTs(box, parts);
+  const out = wasm.call(1430, [box, input.xyz, input.starts, input.xyzAt, input.startsAt]);
+  return out === NO_WASM ? growBoxPartsTs(box, parts) : (out as Box3 | null);
+}
+
+/** The TypeScript body of growBoxParts: growBoxFacesTs for each part in turn (the fallback, and the oracle). */
+export function growBoxPartsTs(box: Box3 | null, parts: readonly FlatFaces[]): Box3 | null {
+  let b = box;
+  for (const part of parts) b = growBoxFacesTs(b, part);
+  return b;
+}
+
+/** The parts as growBoxParts's module input: their points and face starts end to end, and where each part's begin; null where they can't cross. */
+export function growBoxInput(parts: readonly FlatFaces[]): { xyz: Float64Array; starts: Uint32Array; xyzAt: Uint32Array; startsAt: Uint32Array } | null {
+  let nx = 0;
+  let ns = 0;
+  for (const p of parts) {
+    nx += p.xyz.length;
+    ns += p.starts.length;
+  }
+  if (nx > 0xffffffff || ns > 0xffffffff) return null;
+  const xyz = new Float64Array(nx);
+  const starts = new Uint32Array(ns);
+  const xyzAt = new Uint32Array(parts.length + 1);
+  const startsAt = new Uint32Array(parts.length + 1);
+  let x = 0;
+  let s = 0;
+  for (let k = 0; k < parts.length; k++) {
+    const p = parts[k]!;
+    for (let i = 0; i < p.starts.length; i++) {
+      const v = p.starts[i]!;
+      if (!Number.isInteger(v) || v < 0 || v > 0xffffffff) return null;
+      starts[s + i] = v;
+    }
+    xyz.set(p.xyz, x);
+    x += p.xyz.length;
+    s += p.starts.length;
+    xyzAt[k + 1] = x;
+    startsAt[k + 1] = s;
+  }
+  return { xyz, starts, xyzAt, startsAt };
 }
 
 /**

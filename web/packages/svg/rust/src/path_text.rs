@@ -6,6 +6,7 @@
 //!   41 pathData(closed (1 or 0), points as a flat list of x and y)                      string or null
 //!   42 visiblePathData(closed (1 or 0), hidden indexes, points as a flat list of x, y)  string or null
 //!   43 dashPattern(needed (1 or 0), scale, the dashes of the line style)                 numbers or null
+//!   44 the batch of pathData and visiblePathData requests svgFromGather defers          a string per request (see below)
 
 use rodeo_format::js;
 use rodeo_format::Value;
@@ -113,6 +114,38 @@ pub fn call(op: u32, input: &Value) -> Result<Value, String> {
                     None => Value::Null,
                 }
             }
+        }
+        44 => {
+            // a batch of pathData (visible 0) and visiblePathData (visible 1) requests, all of them non-null on the
+            // TypeScript's test: hdr holds, per request, visible, closed, its point count, its hidden count and the hidden
+            // indexes; flat holds every request's points as x and y. Answers a string per request, in order (null where
+            // a request is empty, which the TypeScript then writes itself).
+            let hdr = nums(0);
+            let flat = nums(1);
+            let mut out = Vec::new();
+            let (mut at, mut p) = (0usize, 0usize);
+            while at < hdr.len() {
+                if at + 4 > hdr.len() {
+                    return Err("path batch: header cut short".to_string());
+                }
+                let visible = hdr[at] == 1.0;
+                let closed = hdr[at + 1] == 1.0;
+                let n = hdr[at + 2] as usize;
+                let nh = hdr[at + 3] as usize;
+                if at + 4 + nh > hdr.len() || p + 2 * n > flat.len() {
+                    return Err("path batch: request cut short".to_string());
+                }
+                let hidden = &hdr[at + 4..at + 4 + nh];
+                let points = points_of(&flat[p..p + 2 * n]);
+                let text = if visible { visible_path_data(&points, hidden, closed) } else { path_data(&points, closed) };
+                out.push(match text {
+                    Some(d) => Value::Str(d),
+                    None => Value::Null,
+                });
+                at += 4 + nh;
+                p += 2 * n;
+            }
+            Value::Arr(out)
         }
         _ => return Err(format!("no operation {op}")),
     })

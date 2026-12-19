@@ -4,24 +4,31 @@
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
 //! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
 //! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
-//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array).
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400).
 
 pub mod align;
 pub mod analysis;
 pub mod app_maths;
 pub mod auto;
+pub mod bounds;
 pub mod boundary;
 pub mod chain;
 pub mod cutting;
 pub mod deform;
 pub mod extract;
+pub mod frame_boxes;
 pub mod geom;
 pub mod loft;
+pub mod mesh_pick;
+pub mod mesh_place;
 pub mod mesh_solid;
 pub mod pack;
+pub mod pack_faces;
 pub mod power;
 pub mod project;
 pub mod section;
+pub mod snap;
+pub mod snapgrid;
 pub mod solid;
 pub mod solids3d;
 pub mod surface;
@@ -49,12 +56,24 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
             _ => surface::call(own, input),
         },
         10 => solids3d::call(own, input),
+        14 => match own {
+            0 => snap::edge_snap(&input),
+            _ => Err(format!("no operation {op}")),
+        },
+        31 => pack_faces::call(own, input),
         13 => match own {
             3..=5 => align::call(own, input),
             6..=10 => project::call(own, input),
             _ => deform::call(own, input),
         },
         11 | 12 => app_maths::call(op, input),
+        40 => mesh_pick::call(own, input),
+        50 => bounds::call(own, input),
+        30 => match own {
+            2 => mesh_place::call(own, input),
+            _ => frame_boxes::call(own, input),
+        },
+        60 => snapgrid::call(own, input),
         _ => Err(format!("no operation {op}")),
     }
 }

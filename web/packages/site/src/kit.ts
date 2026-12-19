@@ -167,6 +167,11 @@ export interface Plot {
   readonly y0: number;
   readonly x1: number;
   readonly y1: number;
+  /** the values the plot shows: xMin..xMax across and yMin..yMax up (x(v) and y(v) map them to paper) */
+  readonly xMin: number;
+  readonly xMax: number;
+  readonly yMin: number;
+  readonly yMax: number;
   /** paper x of a value along the bottom, and paper y of a value up the side */
   x(v: number): number;
   y(v: number): number;
@@ -174,7 +179,7 @@ export interface Plot {
 
 /** A plot area from (x0, y0) to (x1, y1) on paper showing xMin..xMax across and yMin..yMax up. */
 export function plot(x0: number, y0: number, x1: number, y1: number, xMin: number, xMax: number, yMin: number, yMax: number): Plot {
-  return { x0, y0, x1, y1, x: (v) => x0 + ((v - xMin) / (xMax - xMin)) * (x1 - x0), y: (v) => y0 + ((v - yMin) / (yMax - yMin)) * (y1 - y0) };
+  return { x0, y0, x1, y1, xMin, xMax, yMin, yMax, x: (v) => x0 + ((v - xMin) / (xMax - xMin)) * (x1 - x0), y: (v) => y0 + ((v - yMin) / (yMax - yMin)) * (y1 - y0) };
 }
 
 /**

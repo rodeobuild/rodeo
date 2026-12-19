@@ -18,6 +18,7 @@ import { lookBackground, lookMouse, lookOwnsKey, onLookView } from "./looks/view
 import { lookCanvas, onLookCanvas, type LookCanvas } from "./looks/canvasLook.ts";
 import type { Light3D, Mesh3D, ResourceInfo, Vec3 } from "@rodeo.build/vwx";
 import { beamGroup, boxReach, disposeBeams, surfaceReaches } from "./beams.ts";
+import { cornersMatch, gatherSelection, objectCorners, type PickState, type WorldSet } from "@rodeo.build/geom/meshPick";
 import { clipPlanes, sceneRadius } from "./view3dFit.ts";
 import { h } from "./dom.ts";
 import { DEFAULT_VIZ, MAX_LAMPS, sunPlace, type ShadowQuality, type Viz3D } from "./heliodon.ts";
@@ -284,6 +285,23 @@ interface Run {
   readonly obj: number;
   /** the object inside a top-level group they belong to (Mesh3D.partId), as an index into partIds; -1 for none */
   readonly part: number;
+}
+
+/** A run list as the pure picking loops take it (meshPick.ts): 4 numbers a run (object, part, start, end). */
+function flatRuns(runs: readonly Run[]): Int32Array {
+  const out = new Int32Array(runs.length * 4);
+  runs.forEach((r, i) => {
+    out[4 * i] = r.obj;
+    out[4 * i + 1] = r.part;
+    out[4 * i + 2] = r.start;
+    out[4 * i + 3] = r.end;
+  });
+  return out;
+}
+
+/** A mesh's or lines' merged positions (its position attribute). */
+function positionsOf(o: { readonly geometry: THREE.BufferGeometry }): Float32Array {
+  return o.geometry.getAttribute("position").array as Float32Array;
 }
 
 // ---- drawing lighter while the view moves ------------------------------------------------
@@ -1835,18 +1853,19 @@ export class View3D {
    * triangle, model mm. Empty when the object has no faces in the model.
    */
   objectTriangles(id: string): Float32Array {
-    const obj = this.objectIds.indexOf(id);
-    let count = 0;
-    for (const g of this.faces) for (const r of g.runs) if (r.obj === obj) count += r.end - r.start;
-    const out = new Float32Array(count * 9);
-    let at = 0;
-    for (const g of this.faces) {
-      for (const r of g.runs) {
-        if (r.obj !== obj) continue;
-        for (let t = r.start; t < r.end; t++) at = this.worldCorners(g, t, out, at);
-      }
-    }
-    return out;
+    return objectCorners(this.worldSets(false).sets, this.objectIds.indexOf(id));
+  }
+
+  /** The face groups as the pure picking loops take them (meshPick.ts): runs, positions and world matrix; with uvOnly, the groups that have uvs. */
+  private worldSets(uvOnly: boolean): { groups: FaceGroup[]; sets: WorldSet[] } {
+    const groups = uvOnly ? this.faces.filter((g) => !!g.mesh.geometry.getAttribute("uv")) : this.faces;
+    const sets = groups.map((g) => ({
+      runs: flatRuns(g.runs),
+      xyz: positionsOf(g.mesh),
+      matrix: Float64Array.from(g.mesh.matrixWorld.elements),
+      identity: g.mesh.matrixWorld.equals(IDENTITY_MATRIX),
+    }));
+    return { groups, sets };
   }
 
   /**
@@ -1857,48 +1876,14 @@ export class View3D {
   textureTriangleOf(id: string, corners: readonly number[], point: Vec3, normal: Vec3): TextureHit | null {
     const obj = this.objectIds.indexOf(id);
     if (obj < 0) return null;
-    const world = new Float32Array(9);
-    for (const g of this.faces) {
-      const uv = g.mesh.geometry.getAttribute("uv") as THREE.BufferAttribute | undefined;
-      if (!uv) continue;
-      for (const r of g.runs) {
-        if (r.obj !== obj) continue;
-        for (let t = r.start; t < r.end; t++) {
-          this.worldCorners(g, t, world, 0);
-          let same = true;
-          for (let i = 0; i < 9 && same; i++) same = Math.abs(world[i] - corners[i]) <= 1e-3;
-          if (!same) continue;
-          const uvs = uv.array as Float32Array;
-          const out: number[] = [];
-          for (let k = 0; k < 3; k++) out.push(uvs[2 * (3 * t + k)], 1 - uvs[2 * (3 * t + k) + 1]);
-          return { objectId: id, point, normal, corners: Array.from(world), uvs: out, texture: g.texture };
-        }
-      }
-    }
-    return null;
-  }
-
-  /** Writes triangle `t` of a face group's world corners into `out` at `at`; returns the index after them. */
-  private worldCorners(g: FaceGroup, t: number, out: { [i: number]: number }, at: number): number {
-    const xyz = g.mesh.geometry.getAttribute("position").array as Float32Array;
-    const m = g.mesh.matrixWorld;
-    const identity = m.equals(IDENTITY_MATRIX);
-    for (let k = 0; k < 3; k++) {
-      const i = 3 * (3 * t + k);
-      let x = xyz[i];
-      let y = xyz[i + 1];
-      let z = xyz[i + 2];
-      if (!identity) {
-        const p = new THREE.Vector3(x, y, z).applyMatrix4(m);
-        x = p.x;
-        y = p.y;
-        z = p.z;
-      }
-      out[at++] = x;
-      out[at++] = y;
-      out[at++] = z;
-    }
-    return at;
+    const { groups, sets } = this.worldSets(true);
+    const hit = cornersMatch(sets, obj, corners);
+    if (!hit) return null;
+    const g = groups[hit.set]!;
+    const uvs = (g.mesh.geometry.getAttribute("uv") as THREE.BufferAttribute).array as Float32Array;
+    const out: number[] = [];
+    for (let k = 0; k < 3; k++) out.push(uvs[2 * (3 * hit.t + k)], 1 - uvs[2 * (3 * hit.t + k) + 1]);
+    return { objectId: id, point, normal, corners: Array.from(hit.world), uvs: out, texture: g.texture };
   }
 
   /** Draws line segments (6 numbers each, world mm) over the model: what a tool has chosen, and fainter what it could; null takes them away. */
@@ -1937,27 +1922,17 @@ export class View3D {
     const ids = this.selected;
     const chosen = new Uint8Array(this.objectIds.length);
     for (let o = 0; o < chosen.length && ids.size > 0; o++) chosen[o] = this.objectVisible[o] === 1 && ids.has(this.objectIds[o]) ? 1 : 0;
-    const parts = this.partIds.map((id) => ids.has(id));
-    const picked = (run: Run): boolean => this.objectVisible[run.obj] === 1 && (chosen[run.obj] === 1 || (run.part >= 0 && parts[run.part]));
+    const pick: PickState = { visible: this.objectVisible, chosen, parts: Uint8Array.from(this.partIds, (id) => (ids.has(id) ? 1 : 0)) };
     // the picked runs' items (9 floats a triangle, 6 a segment), copied out of each merged array; none past the cap
-    const gather = (sets: readonly (readonly [readonly Run[], Float32Array])[], width: number): Float32Array => {
-      if (ids.size === 0) return EMPTY;
-      let count = 0;
-      for (const [runs] of sets) for (const run of runs) if (picked(run)) count += run.end - run.start;
-      if (count === 0 || count > SELECTION_CAP) return EMPTY;
-      const out = new Float32Array(count * width);
-      let at = 0;
-      for (const [runs, xyz] of sets) {
-        for (const run of runs) {
-          if (!picked(run)) continue;
-          out.set(xyz.subarray(run.start * width, run.end * width), at);
-          at += (run.end - run.start) * width;
-        }
-      }
-      return out;
-    };
-    const faces = gather(this.faces.map((g) => [g.runs, g.mesh.geometry.getAttribute("position").array as Float32Array] as const), 9);
-    const edges = gather(this.edges.map((e) => [e.runs, e.lines.geometry.getAttribute("position").array as Float32Array] as const), 6);
+    const [faces, edges] =
+      ids.size === 0
+        ? [EMPTY, EMPTY]
+        : gatherSelection(
+            this.faces.map((g) => ({ runs: flatRuns(g.runs), xyz: positionsOf(g.mesh) })),
+            this.edges.map((e) => ({ runs: flatRuns(e.runs), xyz: positionsOf(e.lines) })),
+            pick,
+            SELECTION_CAP,
+          );
     this.selectionHasFaces = faces.length > 0;
     this.selectionHasEdges = edges.length > 0;
     this.selectionTint.geometry.dispose();
