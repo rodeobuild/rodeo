@@ -8,6 +8,8 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { hexTop, prismFaces, type Chamfered } from "./nutShapes.ts";
 import { arc, type FastenerDrawing } from "./rivetShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 type Drawing = { outlines: Pt[][]; lines: Pt[][]; circles: { center: Pt; radius: number }[]; arcs: FastenerDrawing["arcs"][number][]; hidden: Pt[][] };
 
@@ -96,7 +98,7 @@ function slotSpans(view: "front" | "side", radius: number, width: number): { x0:
 }
 
 /** A nut from the front, side, top or bottom. */
-export function nut(n: NutBody, view: FastenerView, beyond: number | null): FastenerDrawing {
+export function nutTs(n: NutBody, view: FastenerView, beyond: number | null): FastenerDrawing {
   const d = empty();
   const G = cornersAcross(n);
   const base = n.washer?.height ?? 0;
@@ -165,7 +167,7 @@ export function washerProblem(w: PlainWasher): string | null {
 }
 
 /** A plain washer from the front or side (alike: a band its thickness high, the hole hidden) or the top or bottom (two circles). */
-export function plainWasher(w: PlainWasher, view: FastenerView, beyond: number | null): FastenerDrawing {
+export function plainWasherTs(w: PlainWasher, view: FastenerView, beyond: number | null): FastenerDrawing {
   const d = empty();
   const R = w.outside / 2;
   if (view === "top" || view === "bottom") {
@@ -190,7 +192,7 @@ const SPLIT = 0.5;
  * side (a plain band) or the top or bottom (the ring cut through at the bottom, slanting the other
  * way seen from below).
  */
-export function lockWasher(w: LockWasher, view: FastenerView, beyond: number | null): FastenerDrawing {
+export function lockWasherTs(w: LockWasher, view: FastenerView, beyond: number | null): FastenerDrawing {
   const d = empty();
   const R = w.outside / 2;
   const r = w.inside / 2;
@@ -270,3 +272,79 @@ export const nutBody = (t: NutType, s: NutSize, washerFace: boolean): NutBody =>
   washer: washerFace && t.forms ? s.face : null,
   slots: s.slots,
 });
+
+// The routed exports (module 14 in machine.wasm, rust/src/fastener_shapes.rs): each builds its whole drawing in one call,
+// the points back as flat lists, and falls back on its TypeScript body (nutTs, plainWasherTs, lockWasherTs) when the
+// module is not in or hands its input over.
+
+/** A drawing as machine.wasm returns it: runs of points flat with their counts, the circles and arcs flat, the hidden runs. */
+interface FlatFastenerDrawing {
+  readonly outlines: Float64Array;
+  readonly outlineLens: readonly number[];
+  readonly lines: Float64Array;
+  readonly lineLens: readonly number[];
+  readonly circles: Float64Array;
+  readonly arcs: Float64Array;
+  readonly hidden: Float64Array;
+  readonly hiddenLens: readonly number[];
+}
+
+/** The runs of a flat point list, cut by each run's count of points. */
+function fastRuns(flat: ArrayLike<number>, lens: readonly number[]): Pt[][] {
+  const out: Pt[][] = [];
+  let i = 0;
+  for (const n of lens) {
+    const run: Pt[] = [];
+    for (let k = 0; k < n; k++, i += 2) run.push({ x: flat[i]!, y: flat[i + 1]! });
+    out.push(run);
+  }
+  return out;
+}
+
+/** A FastenerDrawing from the module's answer (its keys in the TypeScript's order). */
+function fastenerDrawingOf(v: unknown): FastenerDrawing {
+  const f = v as FlatFastenerDrawing;
+  const circles: FastenerDrawing["circles"] = [];
+  for (let i = 0; i < f.circles.length; i += 3) circles.push({ center: { x: f.circles[i]!, y: f.circles[i + 1]! }, radius: f.circles[i + 2]! });
+  const arcs: FastenerDrawing["arcs"] = [];
+  for (let i = 0; i < f.arcs.length; i += 5) {
+    arcs.push({ center: { x: f.arcs[i]!, y: f.arcs[i + 1]! }, radius: f.arcs[i + 2]!, start: f.arcs[i + 3]!, sweep: f.arcs[i + 4]! });
+  }
+  return { outlines: fastRuns(f.outlines, f.outlineLens), lines: fastRuns(f.lines, f.lineLens), circles, arcs, hidden: fastRuns(f.hidden, f.hiddenLens) };
+}
+
+/** A nut from the front, side, top or bottom. */
+export function nut(n: NutBody, view: FastenerView, beyond: number | null): FastenerDrawing {
+  const washer = n.washer;
+  const slots = n.slots;
+  const out = wasm.call(1401, [
+    n.shape,
+    n.major,
+    n.minor,
+    n.flats,
+    n.height,
+    n.chamfered,
+    washer ? 1 : 0,
+    washer?.diameter ?? 0,
+    washer?.height ?? 0,
+    slots ? 1 : 0,
+    slots?.width ?? 0,
+    slots?.floor ?? 0,
+    slots?.crown ?? null,
+    view,
+    beyond,
+  ]);
+  return out !== NO_WASM ? fastenerDrawingOf(out) : nutTs(n, view, beyond);
+}
+
+/** A plain washer from the front or side (alike) or the top or bottom (two circles). */
+export function plainWasher(w: PlainWasher, view: FastenerView, beyond: number | null): FastenerDrawing {
+  const out = wasm.call(1402, [w.inside, w.outside, w.thickness, view, beyond]);
+  return out !== NO_WASM ? fastenerDrawingOf(out) : plainWasherTs(w, view, beyond);
+}
+
+/** A helical spring lock washer from the front, the side, or the top or bottom. */
+export function lockWasher(w: LockWasher, view: FastenerView, beyond: number | null): FastenerDrawing {
+  const out = wasm.call(1403, [w.inside, w.outside, w.thickness, view, beyond]);
+  return out !== NO_WASM ? fastenerDrawingOf(out) : lockWasherTs(w, view, beyond);
+}

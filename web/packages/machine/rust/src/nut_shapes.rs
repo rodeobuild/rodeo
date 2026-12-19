@@ -71,7 +71,7 @@ fn drop_of(flats: f64, height: f64) -> f64 {
 }
 
 /// Points along the circular arc through a, m and b (a straight line if they're in line), 8 steps.
-fn arc_through(a: P, m: P, b: P) -> Vec<P> {
+pub(crate) fn arc_through(a: P, m: P, b: P) -> Vec<P> {
     let steps = 8;
     let d = 2.0 * (a.x * (m.y - b.y) + m.x * (b.y - a.y) + b.x * (a.y - m.y));
     if d.abs() < 1e-12 {
@@ -95,7 +95,7 @@ fn arc_through(a: P, m: P, b: P) -> Vec<P> {
 
 /// prismFaces: the faces seen across a prism at xs, its bearing face on y = 0, chamfered ends dropping its corners by
 /// `c`: its bottom and top edges, left to right, and the edges between faces.
-fn prism_faces(xs: &[f64], height: f64, c: f64, chamfered: &str) -> (Vec<P>, Vec<P>, Vec<Vec<P>>) {
+pub(crate) fn prism_faces(xs: &[f64], height: f64, c: f64, chamfered: &str) -> (Vec<P>, Vec<P>, Vec<Vec<P>>) {
     let mut bottom: Vec<P> = Vec::new();
     let mut top: Vec<P> = Vec::new();
     let cb = if chamfered == "both" { c } else { 0.0 };
@@ -131,7 +131,7 @@ fn hex_side(flats: f64, height: f64, front: bool) -> (Vec<P>, Vec<Vec<P>>, f64) 
 }
 
 /// hexTop: the hexagon, two corners left and right.
-fn hex_top(flats: f64) -> Vec<P> {
+pub(crate) fn hex_top(flats: f64) -> Vec<P> {
     let r = corners(flats) / 2.0;
     (0..6)
         .map(|i| {
