@@ -1,16 +1,31 @@
 //! extractShapes.ts in Rust: `joined` (op 801), which chains straight pieces into curves, and the rest of the extract
 //! tools (ops 802 to 812): a solid's edges (pieces, nearestPiece, wholeEdges), an edge's points (circleCentre, edgeLoci,
 //! onePerPlace), a face's parts (trianglesOf, ringsOf), the faces at a pick (facesAt, allFaces) and the iso-parametric
-//! curve through one (isoCurve). autoHybridShapes.ts uses `joined` too (its own copy in auto.rs keys it differently).
+//! curve through one (isoCurve), and a picking's edge list held under a key for nearestPiece (ops 813 to 815). autoHybridShapes.ts uses `joined` too (its own copy in auto.rs keys it differently).
 //! Each port runs the TypeScript's operations in the same order, so its values are the same to the bit. The welds, faces
 //! and crossings come from solid.rs and pack.rs.
 
 use crate::pack::{add, cross, crossing_of_plane, dot, length, scale, sub, unit, Tri, V3};
 use crate::solid::{self, face_of, face_value, read_face, tangent_faces, welded, Face, Pick, Welded};
 use rodeo_format::js;
-use rodeo_format::wasm::to_typescript;
+use rodeo_format::wasm::{hold, release, to_typescript};
 use rodeo_format::{Key, Value};
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
+
+thread_local! {
+    /// The edge lists held under a key (ops 813 to 815): the module keeps each one until it is dropped, or the module is
+    /// started afresh. A key the module does not keep answers -1 to nearestPiece, and the TypeScript holds it again.
+    static HELD_PIECES: RefCell<HashMap<u64, Vec<SEdge>>> = RefCell::new(HashMap::new());
+}
+
+/// The key at input position 0: a whole number the TypeScript handed out.
+fn held_key(input: &Value) -> Result<u64, String> {
+    match input.at(0) {
+        Value::Num(n) if *n >= 0.0 && n.fract() == 0.0 && *n < 9.0e15 => Ok(*n as u64),
+        _ => Err("the held key is a whole number".to_string()),
+    }
+}
 
 /// the most a faceted curve turns from one piece to the next, the same as the most a smooth surface folds
 const MOST_TURN: f64 = (20.0 * std::f64::consts::PI) / 180.0;
@@ -829,6 +844,36 @@ pub fn call(own: u32, input: Value) -> Result<Value, String> {
                 Ok(c) => Ok(Value::Obj(vec![(Key::from("points"), nums_value(&c.points)), (Key::from("closed"), Value::Bool(c.closed))])),
                 Err(msg) => Err(msg),
             }))
+        }
+        // held edge lists (813 to 815): hold [key, edges] answers 1; nearest by key [key, point] answers the piece's
+        // index, null for no edges, or -1 when key is not kept; drop [key] answers 1 when it was kept, else 0
+        13 => {
+            let key = held_key(&input)?;
+            let edges = read_edges(&flat_arg(&input, 1, "the edges")?);
+            let fresh = HELD_PIECES.with(|h| h.borrow_mut().insert(key, edges).is_none());
+            if fresh {
+                hold(1);
+            }
+            Ok(Value::Num(1.0))
+        }
+        14 => {
+            let key = held_key(&input)?;
+            let point = points_of(&flat_arg(&input, 1, "the point")?);
+            let p = *point.first().ok_or_else(|| "the point must be a Float64Array of 3".to_string())?;
+            let answer = HELD_PIECES.with(|h| h.borrow().get(&key).map(|edges| nearest_piece(edges, p)));
+            Ok(match answer {
+                None => Value::Num(-1.0),
+                Some(Some(i)) => Value::Num(i as f64),
+                Some(None) => Value::Null,
+            })
+        }
+        15 => {
+            let key = held_key(&input)?;
+            let gone = HELD_PIECES.with(|h| h.borrow_mut().remove(&key).is_some());
+            if gone {
+                release(1);
+            }
+            Ok(Value::Num(if gone { 1.0 } else { 0.0 }))
         }
         _ => Err(format!("no operation {own} in extract")),
     }

@@ -592,6 +592,10 @@ when its fix lands.
   writer's whole time. Next: object ids as short ordinals (36-character UUIDs are 87% of the string table, used only as
   keys; checked to give the same file), and compact rows (46 float slots an object, most empty). The held route
   (1115/1117) already wins these drawings about 2× when the module holds the drawing.
+- geom nearestPiece (extract op 803, x200 on 2,000 edges, best of 3, 2026-12-19): TypeScript 22 ms, the copying op 191 ms
+  (the whole edge list crosses in on every call), by key 17 ms (ops 813 to 815, HeldPieces in extractShapes.ts, one
+  small call per click). The editor's Extract tool asks by key now. The extract check's own figure on its 8,000-triangle
+  cylinder is 96 ms TypeScript against 183 ms copying.
 - worksheet parseDelimited (op 20): wins its first call at every size, but loses warm from 150 to 600 rows (Chromium:
   300 rows 0.095 against 0.105 ms), so DELIMITED_READ_WARM_MIN_CHARS is 59,000 for now (was 3,000). Likely the cells'
   slices made in JavaScript from the offsets.
@@ -681,7 +685,7 @@ when its fix lands.
   steelOutline and boltSide are a few µs of crossing around sub-µs sums.
   Lesson for the remaining ports: keep every cache the TypeScript keeps, and cross point lists flat.
 - site landmark (module 6): prismFaces 1.115 against 0.229 ms, absAreas 0.200 against 0.034, canopyFaces 0.076 against
-  0.037: each face list is rebuilt as objects on the way out. geom nearestPiece 164 against 86 ms. agent roof with a
+  0.037: each face list is rebuilt as objects on the way out. agent roof with a
   dormer 120 against 91 µs. search fuzzyMatchEach 20.6 against 18 to 22.7 ms (level), runQuery (18,000 objects) 16.5
   against 10.5 ms: batched per layer, but the object walk and the per-object area and length stay TypeScript.
 - machine: small parts pay the fixed crossing cost (about 2 µs a call) on drawings of tens of points: rivet 2.20
