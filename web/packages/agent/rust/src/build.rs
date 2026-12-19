@@ -346,6 +346,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
             let tris = part_shape(where_, list, i as usize, input.at(3))?;
             Ok(Value::Arr(tris.into_iter().map(Value::Num).collect()))
         }
+        4 => crate::walls::call(own, input),
         _ => Err(format!("no operation {}", own + 600)),
     }
 }

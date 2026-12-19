@@ -16,6 +16,7 @@ pub mod read;
 pub mod readplan;
 pub mod unproject;
 pub mod wallpaths;
+pub mod walls;
 
 use rodeo_format::Value;
 

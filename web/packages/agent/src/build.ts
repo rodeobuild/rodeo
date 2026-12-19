@@ -1009,7 +1009,38 @@ interface Placed {
   sill: number;
 }
 
+/** One step of walls in Rust (build operation 604): a name from the output's counter, a group key, a part, or a note. */
+type WallEvent =
+  | { e: "next"; base: string }
+  | { e: "group"; label: Piece[] }
+  | { e: "add"; cat: string; name: Piece[]; color: string; shape: Shape | null; group: Piece[] | null; opacity: number | null }
+  | { e: "note"; text: Piece[] };
+/** Text from the module: strings, and numbers standing for the result of an earlier next or group event. */
+type Piece = string | number;
+
+/** Replays the module's events onto the output, in order, so its counters and groups come out as the TypeScript's would. */
+function replay(events: readonly WallEvent[], out: Out): void {
+  const slots: string[] = [];
+  const text = (t: readonly Piece[]): string => t.map((p) => (typeof p === "number" ? slots[p] : p)).join("");
+  for (const ev of events) {
+    if (ev.e === "next") slots.push(out.next(ev.base));
+    else if (ev.e === "group") slots.push(out.group(text(ev.label)));
+    else if (ev.e === "add") out.add(ev.cat, text(ev.name), ev.color, ev.shape, ev.group ? text(ev.group) : undefined, ev.opacity ?? undefined);
+    else out.note(text(ev.text));
+  }
+}
+
+/** walls, with the windows and doors in them: build operation 604, in Rust, marking the fields it read. */
 function buildWalls(r: Reader, out: Out): void {
+  const res = wasm.call(604, [r.where, r.spec, out.name ?? null]);
+  if (res === NO_WASM) return buildWallsTs(r, out);
+  const { used, events } = res as { used: string[]; events: WallEvent[] };
+  for (const key of used) r.raw(key);
+  replay(events, out);
+}
+
+/** buildWalls' TypeScript body. */
+function buildWallsTs(r: Reader, out: Out): void {
   const { path, closed } = pathOf(r, "path", false);
   const t = r.num("thickness", 300, 20, 3000, " mm");
   const height = r.num("height", 2500, 50, 100_000, " mm");

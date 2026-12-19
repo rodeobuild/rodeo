@@ -27,7 +27,7 @@ fn r3(v: f64) -> f64 {
 }
 
 /// build.ts's fmt: a whole number as it is, anything else to a tenth.
-fn fmt(v: f64) -> String {
+pub(crate) fn fmt(v: f64) -> String {
     if (v - js::round(v)).abs() < 0.05 {
         js::num_to_string(js::round(v))
     } else {
@@ -37,51 +37,62 @@ fn fmt(v: f64) -> String {
 
 /// The Reader's units: " of millimetres" or " of degrees" in a message that needs a number, and " mm" or "°" after a bound.
 #[derive(Clone, Copy, PartialEq)]
-enum Unit {
+pub(crate) enum Unit {
     Mm,
     Deg,
+    /// no unit in the message (build.ts's num with unit "")
+    Plain,
 }
 
 impl Unit {
-    fn needed(self) -> &'static str {
+    pub(crate) fn needed(self) -> &'static str {
         match self {
             Unit::Mm => " of millimetres",
             Unit::Deg => " of degrees",
+            Unit::Plain => "",
         }
     }
-    fn bound(self) -> &'static str {
+    pub(crate) fn bound(self) -> &'static str {
         match self {
             Unit::Mm => " mm",
             Unit::Deg => "°",
+            Unit::Plain => "",
         }
     }
 }
 
 /// build.ts's reader over one element: the fields it reads, and where errors say they are.
-struct Rd<'a> {
-    wh: &'a str,
-    spec: &'a Value,
-    used: Vec<String>,
+pub(crate) struct Rd<'a> {
+    pub(crate) wh: String,
+    pub(crate) spec: &'a Value,
+    /// the fields read so far (a reader's first is "kind", as in build.ts's reader)
+    pub(crate) used: Vec<String>,
 }
 
 impl<'a> Rd<'a> {
-    fn fail(&self, m: &str) -> String {
+    pub(crate) fn new(wh: &str, spec: &'a Value) -> Rd<'a> {
+        Rd { wh: wh.to_string(), spec, used: vec!["kind".to_string()] }
+    }
+}
+
+impl<'a> Rd<'a> {
+    pub(crate) fn fail(&self, m: &str) -> String {
         format!("{}: {m}", self.wh)
     }
 
     /// reads a field (marking it used) as the spec holds it: Undefined when absent.
-    fn raw(&mut self, key: &str) -> &'a Value {
+    pub(crate) fn raw(&mut self, key: &str) -> &'a Value {
         self.used.push(key.to_string());
         let spec: &'a Value = self.spec;
         spec.get(key)
     }
 
-    fn absent(v: &Value) -> bool {
+    pub(crate) fn absent(v: &Value) -> bool {
         matches!(v, Value::Undefined | Value::Null)
     }
 
     /// num: a number within [lo, hi]; `def` when absent (None: the field is needed).
-    fn num(&mut self, key: &str, def: Option<f64>, lo: f64, hi: f64, unit: Unit) -> Result<f64, String> {
+    pub(crate) fn num(&mut self, key: &str, def: Option<f64>, lo: f64, hi: f64, unit: Unit) -> Result<f64, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return match def {
@@ -99,7 +110,7 @@ impl<'a> Rd<'a> {
     }
 
     /// int: a whole number within [lo, hi]; `def` when absent.
-    fn int(&mut self, key: &str, def: f64, lo: f64, hi: f64) -> Result<f64, String> {
+    pub(crate) fn int(&mut self, key: &str, def: f64, lo: f64, hi: f64) -> Result<f64, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def);
@@ -114,7 +125,7 @@ impl<'a> Rd<'a> {
     }
 
     /// color: "#rrggbb" or "#rgb" (any case), as lower-case "#rrggbb"; `def` when absent.
-    fn color(&mut self, key: &str, def: &str) -> Result<String, String> {
+    pub(crate) fn color(&mut self, key: &str, def: &str) -> Result<String, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def.to_string());
@@ -136,7 +147,7 @@ impl<'a> Rd<'a> {
     }
 
     /// point: [x, y] or {x, y} in millimetres.
-    fn point(&self, v: &Value, what: &str) -> Result<P, String> {
+    pub(crate) fn point(&self, v: &Value, what: &str) -> Result<P, String> {
         match point_of(v) {
             Some(q) => Ok(q),
             None => Err(self.fail(&format!("{what} must be a point {{x, y}} in millimetres"))),
@@ -144,7 +155,7 @@ impl<'a> Rd<'a> {
     }
 
     /// pt: a required point.
-    fn pt(&mut self, key: &str) -> Result<P, String> {
+    pub(crate) fn pt(&mut self, key: &str) -> Result<P, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Err(self.fail(&format!("{key} is needed (a point {{x, y}})")));
@@ -153,7 +164,7 @@ impl<'a> Rd<'a> {
     }
 
     /// size: one number for every component, or a list of three, each within [lo, hi] (mm).
-    fn size(&mut self, key: &str, def: [f64; 3], lo: f64, hi: f64) -> Result<[f64; 3], String> {
+    pub(crate) fn size(&mut self, key: &str, def: [f64; 3], lo: f64, hi: f64) -> Result<[f64; 3], String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Ok(def);
@@ -172,7 +183,7 @@ impl<'a> Rd<'a> {
     }
 
     /// pts: a list of at least `min` points, each [x, y] or {x, y}.
-    fn pts(&mut self, key: &str, min: usize) -> Result<Vec<P>, String> {
+    pub(crate) fn pts(&mut self, key: &str, min: usize) -> Result<Vec<P>, String> {
         let v = self.raw(key);
         if Self::absent(v) {
             return Err(self.fail(&format!("{key} is needed (a list of at least {min} points {{x, y}})")));
@@ -207,7 +218,7 @@ fn rect_around(c: P, w: f64, d: f64, angle: f64) -> Vec<P> {
 }
 
 /// prismOf: an upright prism, or None when the outline or the height comes to nothing.
-fn prism_of(outline: &[P], z0: f64, z1: f64) -> Option<Shape> {
+pub(crate) fn prism_of(outline: &[P], z0: f64, z1: f64) -> Option<Shape> {
     let o = tidy(outline, 0.01);
     if o.len() < 3 || !(z1 - z0 > 0.05) || signed_area(&o).abs() < 0.5 {
         return None;
@@ -274,7 +285,7 @@ pub(crate) fn mesh_of(faces: &[Vec<V3>]) -> Option<Shape> {
 }
 
 /// loft: the faces of a solid between two loops whose corners correspond, wound alike.
-fn loft(a: &[V3], b: &[V3]) -> Vec<Vec<V3>> {
+pub(crate) fn loft(a: &[V3], b: &[V3]) -> Vec<Vec<V3>> {
     let n = a.len();
     let mut faces: Vec<Vec<V3>> = vec![a.iter().rev().copied().collect(), b.to_vec()];
     for i in 0..n {
@@ -395,7 +406,7 @@ pub(crate) fn shape_value(s: &Shape) -> Value {
 }
 
 /// buildSolid for one of the five kinds (build.ts's order of reads and checks).
-fn build_solid(rd: &mut Rd, kind: &str) -> Result<(String, Option<Shape>), String> {
+pub(crate) fn build_solid(rd: &mut Rd, kind: &str) -> Result<(String, Option<Shape>), String> {
     let color = rd.color("color", "#bfbfbf")?;
     let base = if kind == "sphere" { 0.0 } else { rd.num("base", Some(0.0), -1e6, 1e6, Unit::Mm)? };
     let top_of = |rd: &mut Rd| -> Result<f64, String> {
@@ -473,7 +484,7 @@ pub fn call(own: u32, input: &Value) -> Result<Value, String> {
         return Err(format!("{wh}: no solid kind {kind}"));
     }
     let spec = input.at(2);
-    let mut rd = Rd { wh, spec, used: vec!["kind".to_string()] };
+    let mut rd = Rd::new(wh, spec);
     let (color, shape) = build_solid(&mut rd, kind)?;
     let shape_out = match &shape {
         Some(s) => shape_value(s),

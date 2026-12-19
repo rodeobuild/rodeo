@@ -415,6 +415,174 @@ for (let n = 0; n < 160; n++) {
 }
 console.log(`part elements ${partCases}, with parts ${partWithParts}`);
 
+// ---- whole elements, module against TypeScript: walls with their windows and doors (build operation 604) ----------
+/** one element, built with the module and without it: the parts, the notes and the errors must match */
+async function elementCase(label: string, element: Record<string, unknown>): Promise<boolean> {
+  await wasm.use(null);
+  let ts: ReturnType<typeof buildParts> | undefined;
+  let tsErr: string | undefined;
+  try {
+    ts = buildParts([element]);
+  } catch (err) {
+    tsErr = (err as Error).message;
+  }
+  await wasm.use(bytes);
+  let mod: ReturnType<typeof buildParts> | undefined;
+  let modErr: string | undefined;
+  try {
+    mod = buildParts([element]);
+  } catch (err) {
+    modErr = (err as Error).message;
+  }
+  if (tsErr !== undefined) {
+    errors++;
+    messages.set(tsErr.replace(/^element 1 \([^)]*\): /, ""), (messages.get(tsErr.replace(/^element 1 \([^)]*\): /, "")) ?? 0) + 1);
+  }
+  if (tsErr !== modErr) {
+    failures++;
+    console.log(`FAIL ${label}: module "${modErr}" vs TypeScript "${tsErr}"`);
+    return false;
+  }
+  if (ts && mod) {
+    const d = differ(mod, ts, label);
+    if (d) {
+      failures++;
+      console.log(`FAIL ${label}: ${d.slice(0, 240)}`);
+    }
+    return ts.parts.length > 0;
+  }
+  return false;
+}
+
+const WALL_PATHS: unknown[] = [
+  [[0, 0], [6000, 0], [6000, 4000], [0, 4000]],
+  [[0, 0], [6000, 0], [6000, 4000]],
+  [{ x: 0, y: 0 }, { x: 4000, y: 0 }],
+  [[0, 0], [0.2, 0.1]],
+  [[0, 0], [1e5, 0], [1e5, 1e5]],
+  [[0, 0], [3000, 0], [3000, 3000], [0, 3000], [0, 0]],
+  [[0, 0], [5000, 0], [0, 1]],
+  [[0, 0], [1000, 1000], [2000, 0], [3000, 1000]],
+  [[0, 0]],
+  "a line",
+  [[0, 0], [1, "x"]],
+  [[0, 0], [0, 0], [0, 0]],
+  [],
+  [[-4000, -300], [4000, -300], [4000, 300], [-4000, 300]],
+  [[0, 0], [4000, 0], [4000, 3000], [1000, 3000], [1000, 1500], [0, 1500]],
+  [[0, 0], [5000, 0], [5000, 5000], [0, 5000], [2500, 2500], [0, 4990]],
+  [[0, 0], [9000, 0]],
+];
+const WALL_NAMES: unknown[] = ["North wall", "Wall", undefined, "", "  Party  ", 4, null];
+const STYLES: unknown[] = ["casement", "sash", "fixed", "tilt", "panel", "plank", "ledged", "glazed", "french", "double", "stable", "bogus", "SASH", null];
+
+/** one opening of a wall, with a random mix of the fields a window or a door takes, and bad values */
+function wallOpening(): Record<string, unknown> {
+  const o: Record<string, unknown> = {};
+  if (rnd() < 0.85) o.type = pick(["window", "door", "opening", "window", "door", "bogus", undefined, null, 3]);
+  if (rnd() < 0.6) o.width = pick([900, 1000, 1200, 1500, 2400, 600, 50, 60000, "900", undefined, 0, -5, 3000]);
+  if (rnd() < 0.5) o.height = pick([2100, 1200, 300, null, 99, 60000, 2400]);
+  if (rnd() < 0.4) o.sill = pick([0, 900, 300, -1, 40000, undefined, 150]);
+  const place = rnd();
+  if (place < 0.35) o.point = pick([[1500, 0], [0, 0], { x: 3000, y: 10 }, [-200, 1500], [1e6, 0], "here", null, [1000, 1000]]);
+  else if (place < 0.65) o.at = pick([1500, 500, -100, 0, 2000, "7", 1e7, 3000]);
+  if (rnd() < 0.5) o.segment = pick([0, 1, 2, 3, -1, 1.5, "0", undefined]);
+  if (rnd() < 0.3) o.name = pick(["Front door", "", "  Kitchen window  ", 4, undefined]);
+  if (rnd() < 0.5) o.style = pick(STYLES);
+  if (rnd() < 0.3) o.panes = pick(["3x2", [2, 3], [4, 4], { cols: 2, rows: 1 }, "2*2", [0, 1], 3.5, [1, 2, 3]]);
+  if (rnd() < 0.3) o.leaves = pick([1, 2, 3, 4, 0, 9, 2.5]);
+  if (rnd() < 0.2) o.sillBoard = pick(["stone", "timber", true, false, "marble"]);
+  if (rnd() < 0.2) o.lintel = pick(["stone", "timber", true, false, 5]);
+  if (rnd() < 0.2) o.handles = pick([true, false, "yes"]);
+  if (rnd() < 0.2) o.frame = pick([60, 15, 14, 400, 300, 2000]);
+  if (rnd() < 0.2) o.frameDepth = pick([70, 30, 15, 1000, 400, 1001]);
+  if (rnd() < 0.2) o.reveal = pick([100, 0, 2000, 3000, 20]);
+  if (rnd() < 0.2) o.color = pick(["#ffffff", "#abc", "zz"]);
+  if (rnd() < 0.2) o.glassColor = pick(["#a9c7d6", "#123"]);
+  if (rnd() < 0.2) o.glassOpacity = pick([35, 0, 100, 101, 50.5]);
+  if (rnd() < 0.2) o.metalColor = pick(["#b9b9b4", "#000000"]);
+  if (rnd() < 0.2) o.frameColor = pick(["#f4f4f0", "#111111"]);
+  if (rnd() < 0.2) o.leafThickness = pick([45, 20, 19, 150, 151]);
+  if (rnd() < 0.2) o.hinge = pick(["left", "right", "top"]);
+  if (rnd() < 0.2) o.handle = pick([true, false, "no"]);
+  if (rnd() < 0.2) o.letterbox = pick([true, false]);
+  if (rnd() < 0.2) o.knocker = pick([true, false]);
+  if (rnd() < 0.2) o.step = pick([true, false, 0, 150, 1000, 1001, -1, "x", null]);
+  if (rnd() < 0.05) o.extra = 1;
+  return o;
+}
+
+/** one wall element, seeded: paths, sizes, openings, and bad values */
+function wallElement(): Record<string, unknown> {
+  const e: Record<string, unknown> = { kind: pick(["wall", "walls", "Wall"]) };
+  if (rnd() < 0.2) e.name = pick(WALL_NAMES);
+  if (rnd() < 0.05) e.category = pick(["Walls", 5, ""]);
+  if (rnd() < 0.05) e.group = pick(["G1", "", 3]);
+  e.path = rnd() < 0.6 ? pick(WALL_PATHS) : polygon(3 + Math.floor(rnd() * 10), between(-5000, 5000), between(-5000, 5000), between(500, 6000), rnd() < 0.3).map((p) => p.map(round3));
+  if (rnd() < 0.3) e.closed = pick([true, false, "yes", undefined]);
+  if (rnd() < 0.5) e.thickness = pick([300, 150, 20, 19, 3000, 3001, 500, undefined, "300", null, 0]);
+  if (rnd() < 0.5) e.height = pick([2500, 3000, 50, 49, 100000, 100001, 1000, undefined, null, 2000.5]);
+  if (rnd() < 0.3) e.base = pick([0, 300, -500, 1e6, undefined]);
+  if (rnd() < 0.3) e.color = pick(["#e0d8c8", "#abc", "red", 5, undefined]);
+  if (rnd() < 0.3) e.outside = pick(["left", "right", "middle", undefined]);
+  if (rnd() < 0.8) e.openings = Array.from({ length: Math.floor(rnd() * 5) }, () => wallOpening());
+  if (rnd() < 0.05) e.openings = pick(["bogus", [1, 2], [null]]);
+  if (rnd() < 0.05) e.bogus = 1;
+  return e;
+}
+
+/** a well-formed wall, rotated or with many corners, and openings that mostly fit */
+function cleanWall(): Record<string, unknown> {
+  const a = (between(0, 360) * Math.PI) / 180;
+  const len = between(2000, 9000);
+  const depth = between(1000, 6000);
+  const rot = (x: number, y: number): number[] => [round3(x * Math.cos(a) - y * Math.sin(a)), round3(x * Math.sin(a) + y * Math.cos(a))];
+  const path = rnd() < 0.3 ? polygon(12 + Math.floor(rnd() * 8), 0, 0, between(1000, 4000), false).map((p) => p.map(round3)) : [rot(0, 0), rot(len, 0), rot(len, depth), rot(0, depth)];
+  const openings: Record<string, unknown>[] = [];
+  for (let k = 0; k < Math.floor(rnd() * 3); k++) {
+    const door = rnd() < 0.4;
+    openings.push({ type: door ? "door" : "window", segment: 0, at: round3(len * between(0.2, 0.8)), width: door ? 900 : 1000, height: door ? 2100 : 1200, sill: door ? 0 : 900, style: pick(STYLES.filter((s) => s !== null && s !== "bogus")) });
+  }
+  return { kind: pick(["wall", "walls"]), ...(rnd() < 0.5 ? { name: pick(WALL_NAMES) } : {}), path, closed: rnd() < 0.5, thickness: pick([150, 200, 300, 350]), height: 2700, base: pick([0, 300]), outside: pick(["left", "right"]), openings };
+}
+
+const WALL_CASES = 1500;
+let wallCases = 0;
+let wallWithParts = 0;
+for (let n = 0; n < WALL_CASES; n++) {
+  wallCases++;
+  if (await elementCase(`wall ${n}`, rnd() < 0.4 ? cleanWall() : wallElement())) wallWithParts++;
+}
+// a typical wall with a window, a door and a plain opening, several runs and a closed loop: each one must have parts
+const TYPICAL: Record<string, unknown>[] = [
+  { kind: "walls", name: "Front", path: [[0, 0], [6000, 0], [6000, 4000], [0, 4000]], closed: true, thickness: 300, height: 2700, openings: [{ type: "window", at: 1500, segment: 0, width: 1000, style: "sash", lintel: "stone" }, { type: "door", point: [5000, 0], style: "glazed", step: 150, knocker: true }] },
+  { kind: "wall", path: [[0, 0], [5000, 0], [5000, 3000]], thickness: 200, height: 2500, outside: "left", openings: [{ type: "window", style: "tilt", point: [2500, 0], panes: "2x2" }] },
+  { kind: "walls", name: "Side", path: [[0, 0], [3000, 0]], openings: [{ type: "door", at: 1200, segment: 0, style: "stable" }, { type: "opening", at: 2600, segment: 0, width: 300 }] },
+];
+for (const [i, t] of TYPICAL.entries()) {
+  wallCases++;
+  if (await elementCase(`typical wall ${i}`, t)) wallWithParts++;
+}
+console.log(`walls ${wallCases} cases, with parts ${wallWithParts}`);
+
+// timing: the same typical element 200 times, the TypeScript against the module
+async function timeWall(): Promise<{ ts: number; mod: number }> {
+  const reps = 200;
+  await wasm.use(null);
+  buildParts(TYPICAL);
+  let t0 = performance.now();
+  for (let k = 0; k < reps; k++) buildParts(TYPICAL);
+  const ts = (performance.now() - t0) / reps;
+  await wasm.use(bytes);
+  buildParts(TYPICAL);
+  t0 = performance.now();
+  for (let k = 0; k < reps; k++) buildParts(TYPICAL);
+  const mod = (performance.now() - t0) / reps;
+  return { ts, mod };
+}
+const wallTime = await timeWall();
+console.log(`walls timing, per build of the three typical walls: TypeScript ${(wallTime.ts * 1000).toFixed(1)} us, module ${(wallTime.mod * 1000).toFixed(1)} us`);
+
 for (const [m, n] of messages) console.log(`  ${n} x ${m}`);
 console.log(`cases ${cases}, non-empty ${nonEmpty}, errors ${errors}, failures ${failures}`);
 if (failures) {
