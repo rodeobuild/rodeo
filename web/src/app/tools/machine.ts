@@ -126,7 +126,7 @@ import {
   type UnitView,
 } from "@rodeo.build/machine/mountedBearingShapes";
 import { bevelCones, bevelFront, bevelProblem, bevelSide, bevelTurnings, MAX_BEVEL_TEETH, MIN_BEVEL_TEETH, type BevelMember, type BevelPair, type BevelWhich } from "@rodeo.build/machine/bevelShapes";
-import { bevelSolid, chainSolid, shaftSolid, coilSolid, extensionSolid, offsetLinkSolid, toothedSolid, torsionSolid, wormSolid } from "../machineSolids.ts";
+import { bevelSolid, chainSolid, shaftSolid, coilSolid, extensionSolid, offsetLinkSolid, toothedSolid, torsionSolid, wormSolid } from "@rodeo.build/machine/machineSolids";
 import { bored, circleOutline, lathe, lying, onEdge, onLayer, prism, sectionProfile, turnedSection, mapSolid, type Solid } from "@rodeo.build/geom/solids3d";
 import { store, type ToolId } from "../state.ts";
 import { startMachineWasm } from "../machineWasm.ts";
