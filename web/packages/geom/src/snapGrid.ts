@@ -377,6 +377,21 @@ export function gridLayoutTs(boxes: Float64Array, n: number): GridLayout | null 
   return { x0, y0, x1, y1, origin, cell, spanning, keys, items };
 }
 
+/** A BoxGrid's state as flat arrays (BoxGrid.state): cells in map order, items as their slots in `all`. */
+export interface GridState<T> {
+  readonly all: readonly T[];
+  readonly origin: Pt;
+  readonly cell: number;
+  readonly x0: number;
+  readonly y0: number;
+  readonly x1: number;
+  readonly y1: number;
+  readonly cellKeys: number[];
+  readonly cellLens: number[];
+  readonly cellItems: number[];
+  readonly spanning: number[];
+}
+
 /**
  * Uniform grid over boxes. A box is listed in every cell it touches, unless it spans too many.
  * Boxes can be added and removed; the cells stay as they were laid out for the boxes it was built with.
@@ -500,6 +515,35 @@ export class BoxGrid<T extends Box> {
     }
     visit(this.spanning);
     return out;
+  }
+
+  /**
+   * The grid as flat arrays, for the copy geom.wasm keeps (snapHeld.ts): the items in `all` order, each cell's items
+   * by slot in the cell's own order (cellKeys, cellLens and cellItems in step), the spanning items by slot, and the box
+   * and cell size the grid has.
+   */
+  state(): GridState<T> {
+    const cellKeys: number[] = [];
+    const cellLens: number[] = [];
+    const cellItems: number[] = [];
+    for (const [key, list] of this.cells) {
+      cellKeys.push(key);
+      cellLens.push(list.length);
+      for (const it of list) cellItems.push(it.slot);
+    }
+    return {
+      all: this.all,
+      origin: this.origin,
+      cell: this.cell,
+      x0: this.x0,
+      y0: this.y0,
+      x1: this.x1,
+      y1: this.y1,
+      cellKeys,
+      cellLens,
+      cellItems,
+      spanning: this.spanning.map((it) => it.slot),
+    };
   }
 
   private col(x: number): number {

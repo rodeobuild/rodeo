@@ -4,7 +4,7 @@
 //! Operations: op / 100 names the module, op % 100 its own operation (each module's `call` lists them).
 //! Module 0 is sectionCut (the section cuts of meshes), module 1 geom (the polyline and ring maths), module 2 cutting
 //! (the cutting, trimming and joining of paths), module 3 boundaryGraph (the planar graph of outlines and its faces),
-//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400).
+//! module 4 loftShapes (the caps and faces of lofts), module 5 solidOps (the welding of solids' corners), module 6 powerPackShapes (the open ends and caps of meshes so far), module 7 analysisShapes (the closest things, crossings and bends the analysis tool reads), module 9 chainExtrudeShapes and surfaceArrayShapes (the Chain Extrude solid, the base and layout of an array), module 14 snapCore (the object-snap edge query, op 1400, and the held edge grid, ops 1401 to 1404).
 
 pub mod align;
 pub mod analysis;
@@ -58,6 +58,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         10 => solids3d::call(own, input),
         14 => match own {
             0 => snap::edge_snap(&input),
+            1..=4 => snap::held(own, &input),
             _ => Err(format!("no operation {op}")),
         },
         31 => pack_faces::call(own, input),

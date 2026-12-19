@@ -791,14 +791,17 @@ shiftRaster 4.9 against 0.9, quick-mask tint 6.5 against 2.1, figure 2.0 against
 against 42. qr encode (68 bytes) 1.48 against 0.24 ms. stage truss members 10.0 against 6.4 µs, lectern height 14.4
 against 2.2.
 
-- Editing picks (2026-12-19), all routed and bit-identical, all paying the same cost: the drawing's arrays cross on
-  every call. 3D selection gather (geom op 4001), 1M triangles: 1.31 against 2.62 ms. 2D bounds index (module 50), 100k objects: pack 0.94 against 2.14 ms, box select 0.89 against 1.09 (both still copy).
-  The cull and the click now HOLD their packed boxes in the module (ops 5004 to 5007, keyed per index build, dropped
-  when it is rebuilt): best of nine, 100k objects, by key against the copying op against TypeScript: cull 0.75 / 1.49
-  / 0.80 ms, click 1.26 / 2.49 / 1.35 ms. Both now win or tie TypeScript (the click reads whole-number flags without
-  the full ToInt32; NaN and fractions still take it). Snap query (op 1400) wins busy queries (200 near edges 1.32
-  against 0.18 ms) but copies its candidate edges per query; holding its edges and the 3D positions in the module is
-  the next lever, as is the box select's bounds stage (its entries change per scope). Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
+- Editing picks (2026-12-19), all routed and bit-identical, all paying the same cost: the drawing's arrays crossed
+  on every call; the module now holds them instead (2026-12-19; keyed per index build, dropped on rebuild, with a
+  FinalizationRegistry for thrown-away scenes). 2D bounds index (module 50, ops 5004 to 5007), 100k objects, by key /
+  copying / TypeScript: cull 0.75 / 1.49 / 0.80 ms, click 1.26 / 2.49 / 1.35 (the click reads whole-number flags
+  without the full ToInt32). Box select's bounds stage still copies (0.89 TypeScript against 1.09; its entries change
+  per scope). Snap query (ops 1401 to 1404, snapHeld.ts), 10k objects: 437 us TypeScript, 144 copying (op 1400), 122
+  by key; a hold costs 2.1 ms and is made after 96 asks of one grid version, since a drag changes the grid each frame.
+  The rest of the query is its own maths (the near-pair crossings are the suspect; profile edge_snap_of first). 3D
+  picks (module 40, ops 4004 to 4008), 1M triangles in 1,000 groups: selection 0.53 TypeScript, 1.09 copying, 0.51 by
+  key; object triangles 0.30 / 0.06 / 0.11 (by key repacks every group's matrix each call: hold the matrices too).
+  Mesh import's corner placing (op 3002), 1M corners: 4.27 against 8.18 ms,
   and facesAt still rebuilds number[][] for addMeshes (the flat MeshPart.faces decision).
 - Wins of the same round, for reference: texture colorize (raster op 2004, 1024x768) 207 against 25.6 ms, alpha mask
   4.39 against 0.87, Render Bitmap unmixed 21.9 against 10.9, render export pack faces (1M corners) 87.6 against 41.7;
