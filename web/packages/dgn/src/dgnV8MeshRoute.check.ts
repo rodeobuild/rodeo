@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { differ, NO_WASM } from "@rodeo.build/format";
-import { listBytesOf, MODULE_MIN_BYTES, readV8MeshSurfaces, readV8MeshSurfacesRouted, type V8MeshElement } from "./dgnV8Mesh.ts";
+import { listBytesOf, MODULE_MIN_BYTES, readV8MeshSurfaces, readV8MeshSurfacesRouted, v8MeshReadOf, type V8MeshElement } from "./dgnV8Mesh.ts";
 import { wasm } from "./wasm.ts";
 
 const MODULE_PATH = fileURLToPath(new URL("../dgn.wasm", import.meta.url));
@@ -64,7 +64,11 @@ if (process.argv[2] === "child") {
   (globalThis as { gc?: () => void }).gc?.();
   const s = performance.now();
   if (mode === "ts") readV8MeshSurfaces(meshes, 1000);
-  else if (wasm.call(41, [meshes, 1000]) === NO_WASM) throw new Error("the module handed the mesh to the TypeScript");
+  else {
+    const answer = wasm.call(41, [meshes, 1000]);
+    if (answer === NO_WASM) throw new Error("the module handed the mesh to the TypeScript");
+    v8MeshReadOf(answer);
+  }
   console.log(JSON.stringify({ ms: performance.now() - s }));
 } else {
   await parent();
@@ -116,12 +120,12 @@ async function parent(): Promise<void> {
     const expected = readV8MeshSurfaces(meshes, 1000);
     const d = differ(readV8MeshSurfacesRouted(meshes, 1000), expected);
     if (d) fail(`side ${side}: the routed reader differs from the TypeScript (${d})`);
-    const direct = wasm.strict(41, [meshes, 1000]);
+    const direct = v8MeshReadOf(wasm.strict(41, [meshes, 1000]));
     const d2 = differ(direct, expected);
     if (d2) fail(`side ${side}: operation 41 differs from the TypeScript (${d2})`);
     const bytes = listBytesOf(meshes);
     const ts = warm(() => readV8MeshSurfaces(meshes, 1000));
-    const mod = warm(() => wasm.strict(41, [meshes, 1000]));
+    const mod = warm(() => v8MeshReadOf(wasm.strict(41, [meshes, 1000])));
     rows.push({ side, tris: (side - 1) ** 2 * 2, bytes, tsFirst: freshFirst("ts", side), modFirst: freshFirst("module", side), ts, mod, routed: bytes >= MODULE_MIN_BYTES });
   }
   rmSync(scratch, { recursive: true, force: true });

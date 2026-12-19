@@ -16,7 +16,7 @@ import { differ, HandedToTypeScript } from "@rodeo.build/format";
 import { blankTextCount, cellNameOf, hasNamedCell, isDgnV8, loadCadkit, skippedKey, v8MeshesOf, type V8MeshesRead } from "./dgnV8.ts";
 import { inflateZlibHead, readDgnV8Revision, revisionOfInflated } from "./dgnV8Header.ts";
 import { headerOf, sheetHeadersOf } from "./dgnV8Sheet.ts";
-import { facesOf, matrixTagOf, meshStyleOf, readV8MeshSurfaces, valuesOf, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
+import { facesOf, matrixTagOf, meshStyleOf, readV8MeshSurfaces, v8MeshReadOf, valuesOf, type V8MatrixList, type V8MeshElement } from "./dgnV8Mesh.ts";
 import type { DxfEntity } from "@rodeo.build/dxf/read";
 import { wasm } from "./wasm.ts";
 
@@ -57,7 +57,8 @@ async function cmp(label: string, op: number, input: unknown, ts: () => unknown)
   const t = await settle(ts);
   let r: Out;
   try {
-    r = { value: wasm.strict(op, input) };
+    // operation 41 answers flat; v8MeshReadOf rebuilds the V8MeshRead the TypeScript returns
+    r = { value: op === 41 ? v8MeshReadOf(wasm.strict(op, input)) : wasm.strict(op, input) };
   } catch (e) {
     if (e instanceof HandedToTypeScript) {
       handed++;
@@ -271,6 +272,15 @@ function randomMesh(r: () => number): V8MeshElement {
     const upm = pick(r, [1000, 1, 0, -1, NaN, Infinity, 25.4]);
     await cmp(`readV8MeshSurfaces ${i}`, 41, [meshes, upm], () => readV8MeshSurfaces(meshes, upm));
   }
+  // made-up meshes whose coordinates include -0 and NaN (and infinities), loops with out-of-range and negative vertices
+  for (let i = 0; i < 400; i++) {
+    const coords = Array.from({ length: 3 * int(r, 1, 10) }, () => pick(r, [-0, 0, NaN, -Infinity, -1000, 1000, 0.5, -0.5, r() * 300 - 150] as number[]));
+    const loops = Array.from({ length: int(r, 0, 16) }, () => (r() < 0.25 ? 0 : int(r, -12, 12)));
+    const meshes: V8MeshElement[] = [{ style: 1, lists: [{ tag: 2, type: 103, bytes: matrixData(103, coords) }, { tag: 1, type: 102, bytes: matrixData(102, loops) }] } as unknown as V8MeshElement];
+    if (r() < 0.3) meshes.push(randomMesh(r));
+    const upm = pick(r, [1000, 1, -0, 25.4, NaN, 0] as number[]);
+    await cmp(`readV8MeshSurfaces with -0 and NaN coordinates ${i}`, 41, [meshes, upm], () => readV8MeshSurfaces(meshes, upm));
+  }
   section("mesh records, matrix values and faces (meshStyleOf, matrixTagOf, valuesOf, facesOf, readV8MeshSurfaces)", failuresBefore, comparedBefore);
 }
 
@@ -383,7 +393,7 @@ async function timeAsync(f: () => unknown, runs: number): Promise<number> {
       const input = [m.meshes, m.uorPerMaster];
       const t = [
         await timeAsync(() => readV8MeshSurfaces(m.meshes, m.uorPerMaster), 20),
-        await timeAsync(() => wasm.strict(41, input), 20),
+        await timeAsync(() => v8MeshReadOf(wasm.strict(41, input)), 20),
       ];
       say(`  readV8MeshSurfaces (${m.meshes.length} meshes) TypeScript ${t[0].toFixed(3)} ms   module ${t[1].toFixed(3)} ms`);
     }
@@ -402,9 +412,9 @@ async function timeAsync(f: () => unknown, runs: number): Promise<number> {
     }
   const big: V8MeshElement[] = [{ style: 1, lists: [{ tag: 2, type: 103, bytes: matrixData(103, coords) }, { tag: 1, type: 102, bytes: matrixData(102, loops) }] } as V8MeshElement];
   const input = [big, 1000];
-  const same = differ(wasm.strict(41, input), readV8MeshSurfaces(big, 1000));
+  const same = differ(v8MeshReadOf(wasm.strict(41, input)), readV8MeshSurfaces(big, 1000));
   check(!same, "the big made-up mesh reads the same");
-  const t = [await timeAsync(() => readV8MeshSurfaces(big, 1000), 5), await timeAsync(() => wasm.strict(41, input), 5)];
+  const t = [await timeAsync(() => readV8MeshSurfaces(big, 1000), 5), await timeAsync(() => v8MeshReadOf(wasm.strict(41, input)), 5)];
   say(`  readV8MeshSurfaces (big made-up mesh, ${(loops.length / 4).toLocaleString("en")} faces) TypeScript ${t[0].toFixed(1)} ms   module ${t[1].toFixed(1)} ms`);
 }
 

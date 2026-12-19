@@ -5,6 +5,7 @@
 
 use rodeo_codecs::cfb::read_compound_file;
 use rodeo_codecs::flate::inflate;
+use rodeo_format::wasm::{encoded, le_bytes};
 use rodeo_format::{text, Obj, Value};
 
 /// Where the zlib stream starts in the Dgn~H stream.
@@ -112,20 +113,20 @@ fn at(list: &[f64], i: f64) -> f64 {
     }
 }
 
-/// Closes the face being read: a run of three or more vertices that names none missing is a face; any other run is bad.
-fn close_run(run: &mut Vec<f64>, broken: &mut bool, coords: &[f64], uor_per_master: f64, faces: &mut Vec<Vec<f64>>, bad: &mut usize) {
+/// Closes the face being read: a run of three or more vertices that names none missing is a face, its corner count and its
+/// corners' x, y, z (in master units) appended; any other run is counted in `bad`.
+fn close_run(run: &mut Vec<f64>, broken: &mut bool, coords: &[f64], uor_per_master: f64, corners: &mut Vec<u32>, xyz: &mut Vec<f64>, bad: &mut usize) {
     if run.is_empty() && !*broken {
         return;
     }
     if run.len() >= 3 && !*broken {
-        let mut face = Vec::with_capacity(run.len() * 3);
+        corners.push(run.len() as u32);
         for &v in run.iter() {
             let base = (v - 1.0) * 3.0;
-            face.push(at(coords, base) / uor_per_master);
-            face.push(at(coords, base + 1.0) / uor_per_master);
-            face.push(at(coords, base + 2.0) / uor_per_master);
+            xyz.push(at(coords, base) / uor_per_master);
+            xyz.push(at(coords, base + 1.0) / uor_per_master);
+            xyz.push(at(coords, base + 2.0) / uor_per_master);
         }
-        faces.push(face);
     } else {
         *bad += 1;
     }
@@ -133,17 +134,16 @@ fn close_run(run: &mut Vec<f64>, broken: &mut bool, coords: &[f64], uor_per_mast
     *broken = false;
 }
 
-/// facesOf: the faces of a face loop list over vertex coordinates (x, y, z in UORs), each a flat x, y, z list in master
-/// units. A face naming a vertex the list does not hold, or of fewer than three corners, is counted in `bad`.
-pub fn faces_of(loops: &[f64], coords: &[f64], uor_per_master: f64) -> (Vec<Vec<f64>>, usize) {
+/// The faces of a face loop list over vertex coordinates, flat: each face's corner count and its corners' x, y, z in master
+/// units, face after face. Returns how many faces were left out.
+pub fn faces_flat(loops: &[f64], coords: &[f64], uor_per_master: f64, corners: &mut Vec<u32>, xyz: &mut Vec<f64>) -> usize {
     let vertices = coords.len() as f64 / 3.0;
-    let mut faces: Vec<Vec<f64>> = Vec::new();
     let mut bad = 0usize;
     let mut run: Vec<f64> = Vec::new();
     let mut broken = false;
     for &raw in loops {
         if raw == 0.0 {
-            close_run(&mut run, &mut broken, coords, uor_per_master, &mut faces, &mut bad);
+            close_run(&mut run, &mut broken, coords, uor_per_master, corners, xyz, &mut bad);
             continue;
         }
         let v = raw.abs();
@@ -153,7 +153,23 @@ pub fn faces_of(loops: &[f64], coords: &[f64], uor_per_master: f64) -> (Vec<Vec<
         run.push(v);
     }
     // a face not ended by its 0 at the list's end is still read as a face
-    close_run(&mut run, &mut broken, coords, uor_per_master, &mut faces, &mut bad);
+    close_run(&mut run, &mut broken, coords, uor_per_master, corners, xyz, &mut bad);
+    bad
+}
+
+/// facesOf: the faces of a face loop list over vertex coordinates (x, y, z in UORs), each a flat x, y, z list in master
+/// units. A face naming a vertex the list does not hold, or of fewer than three corners, is counted in `bad`.
+pub fn faces_of(loops: &[f64], coords: &[f64], uor_per_master: f64) -> (Vec<Vec<f64>>, usize) {
+    let mut corners = Vec::new();
+    let mut xyz = Vec::new();
+    let bad = faces_flat(loops, coords, uor_per_master, &mut corners, &mut xyz);
+    let mut faces = Vec::with_capacity(corners.len());
+    let mut start = 0usize;
+    for &c in &corners {
+        let n = 3 * c as usize;
+        faces.push(xyz[start..start + n].to_vec());
+        start += n;
+    }
     (faces, bad)
 }
 
@@ -170,33 +186,87 @@ pub struct Mesh<'a> {
     pub lists: Vec<MatrixList<'a>>,
 }
 
-/// readV8MeshSurfaces: the surfaces of the meshes (in master units) as (mesh index, faces), and how many were left out.
-pub fn read_v8_mesh_surfaces(meshes: &[Mesh], uor_per_master: f64) -> (Vec<(usize, Vec<Vec<f64>>)>, usize) {
+/// readV8MeshSurfaces, flat: each surface's mesh index and face count, each face's corner count, every corner's x, y, z in
+/// master units, and how many were left out.
+#[derive(Default)]
+pub struct SurfacesFlat {
+    pub mesh: Vec<u32>,
+    pub faces: Vec<u32>,
+    pub corners: Vec<u32>,
+    pub xyz: Vec<f64>,
+    pub skipped: usize,
+}
+
+/// readV8MeshSurfaces (dgnV8Mesh.ts): the surfaces of the meshes, in master units (`uor_per_master` UORs to one). A mesh of
+/// indexed face loops gives one surface from its vertex coordinates (tag 2) and its face loops (tag 1). A mesh of another
+/// style, one missing either list, or one whose list sizes don't match their counts, is counted as skipped.
+pub fn read_v8_mesh_flat(meshes: &[Mesh], uor_per_master: f64) -> SurfacesFlat {
+    let mut out = SurfacesFlat::default();
     if !(uor_per_master > 0.0) || !uor_per_master.is_finite() {
-        return (Vec::new(), meshes.len());
+        out.skipped = meshes.len();
+        return out;
     }
-    let mut surfaces = Vec::new();
-    let mut skipped = 0usize;
     for (index, mesh) in meshes.iter().enumerate() {
         let vertex_list = mesh.lists.iter().find(|l| l.tag == Some(2.0) && l.ty == 103.0);
         let loop_list = mesh.lists.iter().find(|l| l.tag == Some(1.0) && l.ty == 102.0);
         let coords = vertex_list.and_then(|l| values_of(l.ty, l.bytes));
         let loops = loop_list.and_then(|l| values_of(l.ty, l.bytes));
         let (Some(coords), Some(loops)) = (coords, loops) else {
-            skipped += 1;
+            out.skipped += 1;
             continue;
         };
         if mesh.style != Some(1.0) || coords.len() % 3 != 0 || !coords.iter().all(|v| v.is_finite()) {
-            skipped += 1;
+            out.skipped += 1;
             continue;
         }
-        let (faces, bad) = faces_of(&loops, &coords, uor_per_master);
-        skipped += bad;
-        if !faces.is_empty() {
-            surfaces.push((index, faces));
+        let before = out.corners.len();
+        out.skipped += faces_flat(&loops, &coords, uor_per_master, &mut out.corners, &mut out.xyz);
+        let n = out.corners.len() - before;
+        if n > 0 {
+            out.mesh.push(index as u32);
+            out.faces.push(n as u32);
         }
     }
-    (surfaces, skipped)
+    out
+}
+
+fn put_u32s(out: &mut Vec<u8>, xs: &[u32]) {
+    out.push(13);
+    out.extend_from_slice(&(xs.len() as u32).to_le_bytes());
+    match le_bytes(xs) {
+        Some(b) => out.extend_from_slice(b),
+        None => xs.iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes())),
+    }
+}
+
+fn put_f64s(out: &mut Vec<u8>, xs: &[f64]) {
+    out.push(11);
+    out.extend_from_slice(&(xs.len() as u32).to_le_bytes());
+    match le_bytes(xs) {
+        Some(b) => out.extend_from_slice(b),
+        None => xs.iter().for_each(|x| out.extend_from_slice(&x.to_le_bytes())),
+    }
+}
+
+/// The surfaces as value.rs writes them, flat: an array of five, [mesh indexes, faces per surface, corners per face, every
+/// corner's x, y, z, skipped]. The TypeScript (dgnV8Mesh.ts, v8MeshReadOf) rebuilds the surfaces from these.
+fn flat_answer(f: &SurfacesFlat) -> Vec<u8> {
+    let size = 5 + (5 + 4 * f.mesh.len()) + (5 + 4 * f.faces.len()) + (5 + 4 * f.corners.len()) + (5 + 8 * f.xyz.len()) + 5;
+    let mut out: Vec<u8> = Vec::with_capacity(size);
+    out.push(6);
+    out.extend_from_slice(&5u32.to_le_bytes());
+    put_u32s(&mut out, &f.mesh);
+    put_u32s(&mut out, &f.faces);
+    put_u32s(&mut out, &f.corners);
+    put_f64s(&mut out, &f.xyz);
+    if f.skipped <= i32::MAX as usize {
+        out.push(17);
+        out.extend_from_slice(&(f.skipped as i32).to_le_bytes());
+    } else {
+        out.push(4);
+        out.extend_from_slice(&(f.skipped as f64).to_le_bytes());
+    }
+    out
 }
 
 /// One sheet header (dgnV8Sheet.ts's SheetHeader): the storage, the inflated length, the paper name and the candidate
@@ -369,12 +439,7 @@ fn revision_op(input: Value) -> Result<Value, String> {
 fn surfaces_op(input: Value) -> Result<Value, String> {
     let upm = input.at(1).as_f64().unwrap_or(f64::NAN);
     let meshes = meshes_of(input.at(0));
-    let (surfaces, skipped) = read_v8_mesh_surfaces(&meshes, upm);
-    let surfaces = surfaces
-        .into_iter()
-        .map(|(mesh, faces)| Value::from(Obj::new().set("mesh", mesh as f64).set("faces", Value::Arr(faces.into_iter().map(Value::Nums).collect()))))
-        .collect();
-    Ok(Value::from(Obj::new().set("surfaces", Value::Arr(surfaces)).set("skipped", skipped as f64)))
+    Ok(encoded(flat_answer(&read_v8_mesh_flat(&meshes, upm))))
 }
 
 #[inline(never)]
