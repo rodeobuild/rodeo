@@ -309,17 +309,45 @@ function scoreOf(item: Item, label: FuzzyMatch | null, detail: FuzzyMatch | null
   return { item, score: detailScore, ranges: [] };
 }
 
+/** How many objects objectSearch matches in one call before it checks whether it has enough. */
+const OBJECT_CHUNK = 2000;
+
 /**
  * The objects a query matches, best first, at most `limit`: by name (or what they are called),
  * text content, kind, class and layer. Parts of symbol instances are not searched (their instance is).
  */
 export function objectSearch(ctx: AppContext, doc: VwxDocument, query: string, limit: number): Scored[] {
   const names = namesOf(doc);
-  // every object's texts are gathered first and matched in one call (fuzzyMatchEach), then scored in the same order
+  const out: Scored[] = [];
+  // the objects are matched a chunk at a time, each chunk's texts in one call (fuzzyMatchEach), and scored in the same
+  // order; the scan still stops once limit * 4 have matched, so a big drawing pays only for the chunks it reaches
   const texts: string[] = [];
   const at = (s: string): number => texts.push(s) - 1;
   const rows: { o: ObjectInfo; label: number; text: number; cls: number; lay: number; kind: number }[] = [];
-  for (const layer of doc.layers()) {
+  const flush = (): boolean => {
+    const matches = fuzzyMatchEach(query, texts);
+    for (const r of rows) {
+      const best = matches[r.label] ?? null;
+      let score = best ? best.score : -Infinity;
+      let ranges: readonly (readonly [number, number])[] = best ? best.ranges : [];
+      // the object's text, class, layer and kind count for less: each scaled, and a scaled one takes the place only when higher
+      for (const [i, weight] of [[r.text, 0.8], [r.cls, 0.6], [r.lay, 0.5], [r.kind, 0.5]] as const) {
+        const m = i < 0 ? null : (matches[i] ?? null);
+        if (m && m.score * weight > score) {
+          score = m.score * weight;
+          ranges = [];
+        }
+      }
+      if (score === -Infinity) continue;
+      out.push({ item: objectItem(ctx, names, r.o), score, ranges });
+      if (out.length >= limit * 4) return true;
+    }
+    texts.length = 0;
+    rows.length = 0;
+    return false;
+  };
+  let stopped = false;
+  scan: for (const layer of doc.layers()) {
     for (const o of doc.objects(layer.id)) {
       if (isDerivedId(o.id)) continue;
       const label = labelOf(o, names);
@@ -332,25 +360,9 @@ export function objectSearch(ctx: AppContext, doc: VwxDocument, query: string, l
         lay: at(names.layers.get(o.layerId) ?? ""),
         kind: at(kindName(o)),
       });
+      if (rows.length >= OBJECT_CHUNK && (stopped = flush())) break scan;
     }
   }
-  const matches = fuzzyMatchEach(query, texts);
-  const out: Scored[] = [];
-  for (const r of rows) {
-    const best = matches[r.label] ?? null;
-    let score = best ? best.score : -Infinity;
-    let ranges: readonly (readonly [number, number])[] = best ? best.ranges : [];
-    // the object's text, class, layer and kind count for less: each scaled, and a scaled one takes the place only when higher
-    for (const [i, weight] of [[r.text, 0.8], [r.cls, 0.6], [r.lay, 0.5], [r.kind, 0.5]] as const) {
-      const m = i < 0 ? null : (matches[i] ?? null);
-      if (m && m.score * weight > score) {
-        score = m.score * weight;
-        ranges = [];
-      }
-    }
-    if (score === -Infinity) continue;
-    out.push({ item: objectItem(ctx, names, r.o), score, ranges });
-    if (out.length >= limit * 4) break;
-  }
+  if (!stopped && rows.length > 0) flush();
   return out.sort((a, b) => b.score - a.score).slice(0, limit);
 }
