@@ -896,7 +896,7 @@ function putHeader(keys: string[]): Written | null {
   }
   headerWritten = true;
   // the shape of this key list, if it was met before (any message): its bucket is by the first key
-  const bucket = shapeCache.get(keys[0]!);
+  let bucket = shapeCache.get(keys[0]!);
   let s: Written | undefined;
   if (bucket !== undefined) {
     for (let j = 0; j < bucket.length; j++) {
@@ -914,6 +914,15 @@ function putHeader(keys: string[]): Written | null {
     return s;
   }
   if (s === undefined) {
+    // the bounds, checked as a shape is added (not once a message): past MAX_CACHED_SHAPES the shapes are let go, and
+    // past MAX_KEY_RECORDS the key records with them. A message that met a shape it had let go writes its header again
+    // (a new number, its keys' numbers still its own), so the bytes decode the same; they differ only past a bound.
+    if (cachedShapes >= MAX_CACHED_SHAPES || keyRecords.size + n > MAX_KEY_RECORDS) {
+      if (keyRecords.size + n > MAX_KEY_RECORDS) keyRecords = new Map();
+      shapeCache = new Map();
+      cachedShapes = 0;
+      bucket = undefined;
+    }
     // the key records (each key's number in every message, see keyRecords), kept with the shape
     const recs: KeyRecord[] = new Array(n);
     for (let i = 0; i < n; i++) {
@@ -1009,15 +1018,7 @@ function encodeScratch(v: unknown): number {
     // a new epoch: every key is unnumbered until this encode writes it (keyRecords' records are then stale)
     epoch++;
     keyCount = 0;
-    // the records and the shapes that hold them go together (a shape's records are the map's, see putHeader)
-    if (keyRecords.size > MAX_KEY_RECORDS) {
-      keyRecords = new Map();
-      shapeCache = new Map();
-      cachedShapes = 0;
-    } else if (cachedShapes > MAX_CACHED_SHAPES) {
-      shapeCache = new Map();
-      cachedShapes = 0;
-    }
+    // the shapes' bounds are checked where a shape is added (putHeader)
     shapes = 0;
     headerWritten = false;
   }
@@ -1116,6 +1117,11 @@ function copyMessage(r: Running, p: number): void {
   if (pos <= 64 && p + pos <= mem.length) {
     for (let i = 0; i < pos; i++) mem[p + i] = buf[i]!;
   } else mem.set(buf.subarray(0, pos), p);
+}
+
+/** What the encoder keeps between values: its shapes and its key records (for checks: the bounds hold them). */
+export function encoderTables(): { shapes: number; keys: number } {
+  return { shapes: cachedShapes, keys: keyRecords.size };
 }
 
 /** A value as bytes, as the crates read them. */
