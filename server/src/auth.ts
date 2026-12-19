@@ -512,7 +512,9 @@ export function registerAuth(app: Hono): void {
       fail(429, "Too many sign-in links requested. Try again later.", "rate_limited");
     }
     const token = newToken();
-    const code = newCode();
+    // A code goes with the link only where there is a field to type it into (the sign-in page the
+    // apps and agents use asks for one); the editor's own sign-in has none, and its mail does not name one.
+    const code = body.code === true ? newCode() : null;
     run(
       "INSERT INTO magic_links (token_hash, email, redirect, created_at, expires_at, source, code_hash) VALUES (?, ?, ?, ?, ?, ?, ?)",
       sha256Hex(token),
@@ -521,14 +523,14 @@ export function registerAuth(app: Hono): void {
       nowIso(),
       inMs(15 * MINUTE),
       source,
-      codeHashOf(email, code),
+      code === null ? null : codeHashOf(email, code),
     );
     const link = `${config.publicUrl}/api/auth/email/callback?token=${token}`;
     try {
       await sendMail(
         email,
         "Your Rodeo sign-in link",
-        `Sign in to Rodeo:\n\n${link}\n\nOr type this code where you asked for it: ${spacedCode(code)}\n\nThe link works once and expires in 15 minutes. If you did not ask for it, you can ignore this email.`,
+        `Sign in to Rodeo:\n\n${link}\n\n${code === null ? "" : `Or type this code where you asked for it: ${spacedCode(code)}\n\n`}The link works once and expires in 15 minutes. If you did not ask for it, you can ignore this email.`,
       );
     } catch (err) {
       run("DELETE FROM magic_links WHERE token_hash = ?", sha256Hex(token));

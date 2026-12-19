@@ -74,7 +74,7 @@ async function call(method: string, path: string, json?: unknown, cookie?: strin
 /** Asks for a link to an address; returns the link's token and the six digits from the mail, and the mail itself. */
 async function sendLink(email: string): Promise<{ token: string; code: string; mail: string; status: number }> {
   const before = mails.length;
-  const r = await call("POST", "/api/auth/email", { email, redirect: "/" });
+  const r = await call("POST", "/api/auth/email", { email, redirect: "/", code: true });
   const mail = mails.slice(before).find((m) => m.startsWith(`[mail] to ${email}:`)) ?? "";
   const token = /callback\?token=([A-Za-z0-9_-]+)/.exec(mail)?.[1] ?? "";
   const digits = /type this code where you asked for it: (\d{3}) (\d{3})/.exec(mail);
@@ -148,6 +148,14 @@ try {
       pat.mail.indexOf("type this code") < pat.mail.indexOf("The link works once and expires in 15 minutes."),
   );
   expect("the stored code is a hash, not the digits", rowOf("pat@example.com")?.code_hash === sha256Hex(`pat@example.com:${pat.code}`) && rowOf("pat@example.com")?.code_hash !== pat.code);
+
+  // 2b. A request that asks for no code (the editor's own sign-in, which has no field for one): the link alone.
+  const plainBefore = mails.length;
+  const plain = await call("POST", "/api/auth/email", { email: "lee@example.com", redirect: "/" });
+  const plainMail = mails.slice(plainBefore).find((m) => m.startsWith("[mail] to lee@example.com:")) ?? "";
+  expect("a request without code: true is accepted", plain.status === 200);
+  expect("its mail has the link and names no code", plainMail.includes("callback?token=") && !plainMail.includes("type this code"), plainMail.slice(0, 200));
+  expect("no code is kept for it", rowOf("lee@example.com")?.code_hash === null);
 
   // 3. A code signs in, with the session cookie, and spaces in it are ignored.
   const spaced = `${pat.code.slice(0, 3)} ${pat.code.slice(3)}`;

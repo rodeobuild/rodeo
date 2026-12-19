@@ -121,7 +121,7 @@ if (form) {
       method: "POST",
       credentials: "same-origin",
       headers: { "Content-Type": "application/json", "X-Requested-With": "openvwx" },
-      body: JSON.stringify({ email, redirect: form.dataset.redirect }),
+      body: JSON.stringify({ email, redirect: form.dataset.redirect, code: true }),
     })
       .then((res) => res.json().catch(() => ({})).then((body) => ({ res, body })))
       .then(({ res, body }) => {
