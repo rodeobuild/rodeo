@@ -99,8 +99,38 @@ export interface Television {
   readonly coverage: Coverage;
 }
 
-/** A television with the middle of its back on the origin, facing −y. A message when it can't draw. */
+/** The television's type codes, as stage.wasm reads them (rust/src/screen_extra.rs). */
+const TV_TYPE_CODE: Record<TvType, number> = { flat: 0, crt: 1, crtCurved: 2 };
+
+/** The messages television and blendAreas return by code, each word as its TypeScript body has it. */
+const TELEVISION_MESSAGES: Record<number, string> = {
+  1: "Set the television's Size over 0.",
+  2: "A curved CRT screen can't be 16:9: choose 4:3 or another TV Type.",
+  3: "Set the coverage zone's Max Horiz. Angle over 0° and under 90°.",
+  4: "Set the coverage zone's Far Multiplier above its Near Multiplier, both 0 or more.",
+};
+
+/** A television with the middle of its back on the origin, facing −y, in one call to stage.wasm (op 2404). A message when it can't draw. */
 export function television(t: Television): ScreenPlan | string {
+  const out = wasm.call(2404, [
+    TV_TYPE_CODE[t.type],
+    t.aspect,
+    t.diagonal,
+    t.stand ? 1 : 0,
+    t.coverage.show ? 1 : 0,
+    REFERENCE_CODE[t.coverage.reference],
+    t.coverage.maxAngle,
+    t.coverage.near,
+    t.coverage.far,
+  ]);
+  if (out === NO_WASM) return televisionTs(t);
+  const f = out as Float64Array;
+  if (f[0] !== 0) return TELEVISION_MESSAGES[f[0]!]!;
+  return videoOfFlat(f.slice(1));
+}
+
+/** television's TypeScript body (the one that runs without stage.wasm). */
+export function televisionTs(t: Television): ScreenPlan | string {
   if (!(t.diagonal > 0)) return "Set the television's Size over 0.";
   if (t.type === "crtCurved" && t.aspect > 1.5) return "A curved CRT screen can't be 16:9: choose 4:3 or another TV Type.";
   const { width: w, height: h } = imageSize(t.diagonal, t.aspect);
@@ -425,7 +455,27 @@ export interface Blend {
  * overshoot and as wide as the projector's aspect makes that, as many as asked but never fewer
  * than cover the width, overlapping evenly to fill it exactly. A message when they can't.
  */
+/** blendAreas' messages by the code stage.wasm returns (rust/src/screen_extra.rs, op 2405). */
+const BLEND_MESSAGES: Record<number, string> = {
+  1: "Set the screen's image Width and Height over 0.",
+  2: "Choose the projectors' Aspect.",
+  3: "Set the Overshoot from 0% to under 100%.",
+  4: `More than ${MAX_AREAS} projector areas: use projectors with a wider Aspect or a narrower screen.`,
+  5: "One projector's image covers the whole screen: set Area Horiz. Count to 1.",
+};
+
+/** blendAreas in one call to stage.wasm (op 2405): the areas, or the message it stops at. */
 export function blendAreas(width: number, height: number, aspect: number, overshoot: number, asked: number): Blend | string {
+  const out = wasm.call(2405, [width, height, aspect, overshoot, asked]);
+  if (out === NO_WASM) return blendAreasTs(width, height, aspect, overshoot, asked);
+  const f = out as Float64Array;
+  if (f[0] !== 0) return BLEND_MESSAGES[f[0]!]!;
+  const [count, areaWidth, areaHeight, overlap, spacing] = [f[1]!, f[2]!, f[3]!, f[4]!, f[5]!];
+  return { count, areaWidth, areaHeight, overlap, spacing };
+}
+
+/** blendAreas' TypeScript body (the one that runs without stage.wasm). */
+export function blendAreasTs(width: number, height: number, aspect: number, overshoot: number, asked: number): Blend | string {
   if (!(width > 0 && height > 0)) return "Set the screen's image Width and Height over 0.";
   if (!(aspect > 0)) return "Choose the projectors' Aspect.";
   if (!(overshoot >= 0 && overshoot < 100)) return "Set the Overshoot from 0% to under 100%.";

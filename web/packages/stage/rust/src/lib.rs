@@ -72,6 +72,7 @@ pub mod gang_shapes;
 pub mod video_camera;
 pub mod focus_path;
 pub mod equipment_key;
+pub mod screen_extra;
 pub mod soft_goods_shapes;
 
 use rodeo_format::Value;
@@ -108,7 +109,11 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         22 => gdt_shapes::call(own, &input),
         // weldingSymbol (op 2301): weld_shapes.rs
         // ledScreen (op 2401): screen_shapes.rs
-        24 => screen_shapes::call(own, &input),
+        // ledScreen (2401), videoScreen (2402), blendedScreen (2403); television (2404) and blendAreas (2405): screen_extra.rs
+        24 => match own {
+            4 | 5 => screen_extra::call(own, &input),
+            _ => screen_shapes::call(own, &input),
+        },
         25 => tape_shapes::call(own, &input),
         // cableShapes' between (2601) and cable (2602): cable_shapes.rs
         26 => cable_shapes::call(own, &input),

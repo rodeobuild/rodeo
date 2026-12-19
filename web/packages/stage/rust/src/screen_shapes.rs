@@ -25,12 +25,12 @@ fn at(x: f64, y: f64) -> P {
 }
 
 /** box(x0, y0, x1, y1): the rectangle's corners, in the order the TypeScript lists them. */
-fn boxed(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
+pub(crate) fn boxed(x0: f64, y0: f64, x1: f64, y1: f64) -> Vec<P> {
     vec![at(x0, y0), at(x1, y0), at(x1, y1), at(x0, y1)]
 }
 
 /** arc(c, r, a0, a1, steps): the points round `c` at radius `r` from `a0` to `a1` radians. */
-fn arc(c: P, r: f64, a0: f64, a1: f64, steps: usize) -> Vec<P> {
+pub(crate) fn arc(c: P, r: f64, a0: f64, a1: f64, steps: usize) -> Vec<P> {
     (0..=steps)
         .map(|k| {
             let t = a0 + ((a1 - a0) * k as f64) / steps as f64;
@@ -40,10 +40,10 @@ fn arc(c: P, r: f64, a0: f64, a1: f64, steps: usize) -> Vec<P> {
 }
 
 #[derive(Default)]
-struct Drawn {
-    outlines: Vec<Vec<P>>,
-    lines: Vec<Vec<P>>,
-    circles: Vec<(P, f64)>,
+pub(crate) struct Drawn {
+    pub(crate) outlines: Vec<Vec<P>>,
+    pub(crate) lines: Vec<Vec<P>>,
+    pub(crate) circles: Vec<(P, f64)>,
 }
 
 /** ledScreen(l) after its checks: the modules in one row and their base. */
@@ -219,7 +219,7 @@ fn video(v: &VideoIn) -> (Drawn, Vec<P>) {
 }
 
 /** Encodes a plan's outlines, lines and circles. */
-fn encode(d: &Drawn) -> Vec<f64> {
+pub(crate) fn encode(d: &Drawn) -> Vec<f64> {
     let mut out = vec![d.outlines.len() as f64, d.lines.len() as f64, d.circles.len() as f64];
     for l in d.outlines.iter().chain(d.lines.iter()) {
         out.push(l.len() as f64);
@@ -366,7 +366,7 @@ fn blended(v: &VideoIn, b: &BlendIn, d: &mut Drawn) {
 }
 
 /** A plan's encoding, then its coverage zone: the zone's point count and its points (0 when none). */
-fn with_zone(d: &Drawn, zone: &[P]) -> Vec<f64> {
+pub(crate) fn with_zone(d: &Drawn, zone: &[P]) -> Vec<f64> {
     let mut out = encode(d);
     out.push(zone.len() as f64);
     for p in zone {
