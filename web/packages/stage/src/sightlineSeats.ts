@@ -5,6 +5,8 @@
 // right, the lowest across). Pure: lengths in mm, across positive toward stage left, up upstage.
 
 import type { Audience, SeatBlock } from "./showTypes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { wasm } from "./wasm.ts";
 
 /** One seat, in the stage's frame. */
 export interface Seat {
@@ -27,8 +29,9 @@ export function isCurved(b: SeatBlock): boolean {
   return b.curveUpMm !== 0;
 }
 
-/** A block's seats, row by row from the stage, each row seat by seat. */
+/** A block's seats, row by row from the stage, each row seat by seat. A block with an infinite row or seat count has none. */
 export function blockSeats(b: SeatBlock): Seat[] {
+  if (!Number.isFinite(b.rows) || !Number.isFinite(b.seatsPerRow)) return [];
   const rows = Math.max(0, Math.floor(b.rows));
   const perRow = Math.max(0, Math.floor(b.seatsPerRow));
   const first = { across: b.acrossMm, up: -b.downMm };
@@ -55,6 +58,36 @@ export function blockSeats(b: SeatBlock): Seat[] {
 
 /** Every seat in the audience, block by block. */
 export function seatsOf(audience: Audience): Seat[] {
+  const n = audience.blocks.length;
+  const flat = new Float64Array(1 + 9 * n);
+  flat[0] = n;
+  audience.blocks.forEach((b, k) => {
+    flat.set([b.rows, b.seatsPerRow, b.acrossMm, b.downMm, b.curveUpMm, b.eyeMm, b.riseMm, b.rowSpacingMm, b.seatWidthMm], 1 + 9 * k);
+  });
+  const out = wasm.call(4001, [flat]);
+  return out !== NO_WASM ? seatsOfFlat(out as Float64Array, audience) : seatsOfTs(audience);
+}
+
+/** The audience's seats from stage.wasm: a count, then six numbers a seat (its block's index, row, seat, across, up, eye). */
+function seatsOfFlat(flat: ArrayLike<number>, audience: Audience): Seat[] {
+  const n = flat[0]!;
+  const out: Seat[] = [];
+  for (let k = 0; k < n; k++) {
+    const i = 1 + 6 * k;
+    out.push({
+      block: audience.blocks[flat[i]!]!.name,
+      row: flat[i + 1]!,
+      seat: flat[i + 2]!,
+      across: flat[i + 3]!,
+      up: flat[i + 4]!,
+      eyeMm: flat[i + 5]!,
+    });
+  }
+  return out;
+}
+
+/** seatsOf's TypeScript body (the one that runs without stage.wasm). */
+export function seatsOfTs(audience: Audience): Seat[] {
   return audience.blocks.flatMap((b) => blockSeats(b));
 }
 

@@ -15,6 +15,7 @@ import { stageFrame } from "../stageTool.ts";
 import { dataTable, noteLine, openPanel, type Column, type OpenPanel } from "../ui.ts";
 import { AUDIENCE_KEY, type Audience, type SeatBlock } from "@rodeo.build/stage/showTypes";
 import { seatCount, seatsOf } from "@rodeo.build/stage/sightlineSeats";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import "./sightlines.css";
 
 type LengthKey = "acrossMm" | "downMm" | "rowSpacingMm" | "seatWidthMm" | "curveUpMm" | "eyeMm" | "riseMm";
@@ -182,6 +183,7 @@ export function openAudience(): void {
 /** Each seat as a dot on the plan, while Show Seats is on. */
 export function drawSeats(p: Painter): void {
   if (!seatsShown || !store.session) return;
+  startStageWasm();
   const f = stageFrame();
   const ctx = p.ctx;
   ctx.fillStyle = "rgba(43, 153, 255, 0.9)";

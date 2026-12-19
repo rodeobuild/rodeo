@@ -18,6 +18,7 @@ import { audience } from "./audienceWindow.ts";
 import { coverageGrid, coverageStats, MAX_SEATS, wallsOf, type Coverage, type StageRect, type Wall } from "@rodeo.build/stage/sightlineCoverage";
 import { seatCount, seatsOf, type Seat } from "@rodeo.build/stage/sightlineSeats";
 import { venue } from "./shared.ts";
+import { startStageWasm } from "../../../app/stageWasm.ts";
 import "./sightlines.css";
 
 /** The show key for the masking the selection gives, as stage-terms walls. */
@@ -116,6 +117,7 @@ function watch(s: EditSession): void {
 
 /** The map for the drawing as it stands (worked out again when it changed), or null without seats. */
 function current(): Map | null {
+  startStageWasm();
   const s = store.session;
   if (!s) return null;
   watch(s);

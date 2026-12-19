@@ -20,8 +20,10 @@
 //! Module 21 is rigShapes' straightTruss, curvedTruss, junction and tower, then the ladders, lighting pipe, distributed load,
 //! bridle and symbols (2101 to 2114, in rig_shapes.rs). Module 25 is tapeShapes' dimensionTape (2501, in tape_shapes.rs).
 //! Module 22 is gdtShapes' featureControlFrame (2201, in gdt_shapes.rs).
+//! Module 40 is sightlineSeats' seatsOf (4001, in sightline_seats.rs).
 
 pub mod cable_length;
+pub mod sightline_seats;
 pub mod cable_route;
 pub mod ccad_shapes;
 pub mod gdt_shapes;
@@ -93,6 +95,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         26 => cable_shapes::call(own, &input),
         // softGoodsShapes' softGoods (2701): soft_goods_shapes.rs
         27 => soft_goods_shapes::call(own, &input),
+        40 => sightline_seats::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
             _ => Err(format!("no operation {op}")),
