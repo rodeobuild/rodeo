@@ -11,7 +11,8 @@
 //! (ops 1401 to 1499: straightDuct, elbow, verticalDuct, flexDuct, transition, splitter, damper, diffuser, outlet), module 15
 //! adjacencyShapes matrix and stack (ops 1501 to 1599: matrixDrawing, stackDrawing), module 20 fixtureShapes focusPoint
 //! (ops 2001 to 2099), module 21 framingShapes framingMember (ops 2101 to 2199), module 16 memberShapes linearMember and
-//! columnSection (ops 1601 to 1699), module 17 structuralShapes bulbFlatOutline and shaftBreakLines (ops 1701 to 1799).
+//! columnSection (ops 1601 to 1699), module 17 structuralShapes bulbFlatOutline and shaftBreakLines (ops 1701 to 1799),
+//! module 23 stairShapes stairGeometry (op 2301: a whole stair in one call).
 
 pub mod massing;
 pub mod member;
@@ -38,6 +39,7 @@ pub mod space_walls;
 pub mod wall_polys;
 pub mod wall_rooms;
 pub mod wall_framer;
+pub mod stair;
 
 use rodeo_format::Value;
 
@@ -50,6 +52,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         1 => roof_face::call(own, &input),
         4 if own >= 50 => wall_polys::call(own, &input),
         22 => massing::call(own, &input),
+        23 => stair::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),
