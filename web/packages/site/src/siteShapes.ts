@@ -5,6 +5,9 @@
 import type { Pt } from "@rodeo.build/vwx";
 import { steelOutline, type Drawing } from "@rodeo.build/stage/detailShapes";
 import { dist, offsetPolyline, signedArea } from "@rodeo.build/geom/geom";
+import { NO_WASM } from "@rodeo.build/format";
+import { flatPts2 } from "./siteModelShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** Text centred on `at`, its baseline turned `angle` degrees. */
 export interface PlacedText {
@@ -68,7 +71,25 @@ export function pavingJoints(poly: readonly Pt[], spacing: number, angle: number
  * through `origin`, clipped to `poly`: the lines between the tiles, none on the outline itself.
  * Null when it would draw more than MAX_JOINTS lines.
  */
+/** Each line's two ends, from site.wasm's flat list of four numbers a line (op 1501) when it runs. */
+const segmentsOf = (f: ArrayLike<number>): [Pt, Pt][] => {
+  const out: [Pt, Pt][] = [];
+  for (let i = 0; i < f.length; i += 4) out.push([{ x: f[i]!, y: f[i + 1]! }, { x: f[i + 2]!, y: f[i + 3]! }]);
+  return out;
+};
+const pointsOf = (f: ArrayLike<number>): Pt[] => {
+  const out: Pt[] = [];
+  for (let i = 0; i < f.length; i += 2) out.push({ x: f[i]!, y: f[i + 1]! });
+  return out;
+};
+
 export function gridLines(poly: readonly Pt[], width: number, length: number, angle: number, origin: Pt): [Pt, Pt][] | null {
+  const out = wasm.call(1501, [flatPts2(poly), width, length, angle, origin.x, origin.y]);
+  if (out === NO_WASM) return gridLinesTs(poly, width, length, angle, origin);
+  return out === null ? null : segmentsOf(out as Float64Array);
+}
+
+export function gridLinesTs(poly: readonly Pt[], width: number, length: number, angle: number, origin: Pt): [Pt, Pt][] | null {
   if (!(width > 0) || !(length > 0) || poly.length < 3) return [];
   const u = { x: Math.cos(angle), y: Math.sin(angle) };
   const v = { x: -u.y, y: u.x };
@@ -99,6 +120,19 @@ export function gridLines(poly: readonly Pt[], width: number, length: number, an
  * Null when the outline has no area, the border closes it up, or the joints are too many.
  */
 export function hardscape(
+  corners: readonly Pt[],
+  border: number,
+  spacing: number,
+  angle: number,
+): { outline: Pt[]; inner: Pt[] | null; joints: [Pt, Pt][]; area: number } | null {
+  const out = wasm.call(1502, [flatPts2(corners), border, spacing, angle]);
+  if (out === NO_WASM) return hardscapeTs(corners, border, spacing, angle);
+  if (out === null) return null;
+  const v = out as [Float64Array, Float64Array | null, Float64Array, number];
+  return { outline: pointsOf(v[0]), inner: v[1] === null ? null : pointsOf(v[1]), joints: segmentsOf(v[2]), area: v[3] };
+}
+
+export function hardscapeTs(
   corners: readonly Pt[],
   border: number,
   spacing: number,

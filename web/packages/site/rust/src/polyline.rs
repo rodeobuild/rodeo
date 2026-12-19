@@ -144,3 +144,15 @@ impl Lines {
         Value::Arr(vec![Value::F64s(self.flat.clone()), Value::Nums(self.counts.clone())])
     }
 }
+
+/// geom's signedArea (the shoelace sum, half, the same order of terms). Shared by the site's builders.
+pub(crate) fn signed_area(pts: &[P]) -> f64 {
+    let mut sum = 0.0;
+    let n = pts.len();
+    let mut j = n.wrapping_sub(1);
+    for i in 0..n {
+        sum += pts[j].x * pts[i].y - pts[i].x * pts[j].y;
+        j = i;
+    }
+    sum / 2.0
+}

@@ -25,6 +25,7 @@ import { formatArea, formatLength } from "@rodeo.build/vwx/units";
 import { cloudOutline } from "./cloud.ts";
 import { addPieces, drawn, PlaceTool, TwoPointTool, type Part } from "./detailing.ts";
 import { areaLabel, OutlineTool } from "./planning.ts";
+import { startSiteWasm } from "../siteWasm.ts";
 
 /** a landscape area's cloud arcs, a property line's labels, a stair's "UP" and a pilaster's column ID, on paper, mm */
 const CLOUD_MM = 4;
@@ -71,6 +72,7 @@ export class HardscapeTool extends OutlineTool {
   }
 
   protected made(corners: Pt[]): void {
+    startSiteWasm();
     const h = hardscape(corners, this.border, this.joints ? this.spacing : 0, degToRad(this.angle));
     if (!h) {
       toast("Draw a hardscape with room inside its border, or set wider joints in Preferences.", "info");
