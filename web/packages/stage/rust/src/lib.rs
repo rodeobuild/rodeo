@@ -17,7 +17,8 @@
 //! Module 16 is hopOver's straightPieces and hopArc (1601 and 1602, in hop_over.rs). Module 17 is cableRouteShapes (1701 to
 //! 1710, in cable_route.rs). Module 18 is rerouteShapes' busSteps (1801, in reroute_shapes.rs). Module 19 is panelShapes'
 //! nextPorts (1901, in panel_shapes.rs). Module 20 is photometerShapes' gridPoints (2001, in photometer_shapes.rs).
-//! Module 21 is rigShapes' straightTruss, curvedTruss, junction and tower (2101 to 2104, in rig_shapes.rs).
+//! Module 21 is rigShapes' straightTruss, curvedTruss, junction and tower, then the ladders, lighting pipe, distributed load,
+//! bridle and symbols (2101 to 2114, in rig_shapes.rs). Module 25 is tapeShapes' dimensionTape (2501, in tape_shapes.rs).
 //! Module 22 is gdtShapes' featureControlFrame (2201, in gdt_shapes.rs).
 
 pub mod cable_length;
@@ -28,6 +29,7 @@ pub mod hop_over;
 pub mod hole_note;
 pub mod weld_shapes;
 pub mod screen_shapes;
+pub mod tape_shapes;
 pub mod detail;
 pub mod adapter_slots;
 pub mod cable_sheet;
@@ -84,6 +86,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         // weldingSymbol (op 2301): weld_shapes.rs
         // ledScreen (op 2401): screen_shapes.rs
         24 => screen_shapes::call(own, &input),
+        25 => tape_shapes::call(own, &input),
         23 => match own {
             1 => weld_shapes::call(&input),
             _ => Err(format!("no operation {op}")),

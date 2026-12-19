@@ -4,8 +4,10 @@
 // tool so it runs without the page.
 
 import type { Pt } from "@rodeo.build/vwx";
-import { placed } from "./detailShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { placedTs } from "./detailShapes.ts";
 import type { MarkerDrawing, MarkerText } from "./markerShapes.ts";
+import { wasm } from "./wasm.ts";
 
 /** Which side of the tape its numbers go: above a level tape (right of an upright one), or below (left). */
 export type TapeNumbers = "above" | "below";
@@ -38,6 +40,48 @@ const MAX_HASHES = 2000;
  * spacing, or they'd be more than MAX_HASHES.
  */
 export function dimensionTape(a: Pt, b: Pt, t: DimensionTape, h: number, label: (mm: number) => string): MarkerDrawing | null {
+  const length = Math.hypot(b.x - a.x, b.y - a.y);
+  if (!(length > 0 && t.spacing > 0 && h > 0) || length / t.spacing > MAX_HASHES) return null;
+  const out = wasm.call(2501, [
+    a.x,
+    a.y,
+    b.x,
+    b.y,
+    t.spacing,
+    t.subdivisions,
+    t.hashHeight,
+    t.subdivisionHeight,
+    t.negative ? 1 : 0,
+    t.numbers === "above" ? 1 : 0,
+    t.fromCentre ? 1 : 0,
+    t.centreOffset,
+    h,
+  ]);
+  if (out === NO_WASM) return dimensionTapeTs(a, b, t, h, label);
+  return tapeOfFlat(out as Float64Array, h, label);
+}
+
+/** The tape's answer from stage.wasm: the lines, then each number at its place, its text written here from its value. */
+function tapeOfFlat(flat: ArrayLike<number>, h: number, label: (mm: number) => string): MarkerDrawing {
+  const angle = flat[0]!;
+  const nLines = flat[1]!;
+  let i = 2;
+  const counts: number[] = [];
+  for (let k = 0; k < nLines; k++) counts.push(flat[i++]!);
+  const lines: Pt[][] = [];
+  for (const n of counts) {
+    const l: Pt[] = [];
+    for (let j = 0; j < n; j++, i += 2) l.push({ x: flat[i]!, y: flat[i + 1]! });
+    lines.push(l);
+  }
+  const nNumbers = flat[i++]!;
+  const texts: MarkerText[] = [];
+  for (let k = 0; k < nNumbers; k++, i += 3) texts.push({ at: { x: flat[i]!, y: flat[i + 1]! }, text: label(flat[i + 2]!), height: h, justify: "centre", angle });
+  return { outlines: [], lines, circles: [], filled: [], texts };
+}
+
+/** dimensionTape's TypeScript body (the one that runs without stage.wasm). */
+export function dimensionTapeTs(a: Pt, b: Pt, t: DimensionTape, h: number, label: (mm: number) => string): MarkerDrawing | null {
   const length = Math.hypot(b.x - a.x, b.y - a.y);
   if (!(length > 0 && t.spacing > 0 && h > 0) || length / t.spacing > MAX_HASHES) return null;
   const angle = Math.atan2(b.y - a.y, b.x - a.x);
@@ -73,9 +117,9 @@ export function dimensionTape(a: Pt, b: Pt, t: DimensionTape, h: number, label: 
   }
   return {
     outlines: [],
-    lines: lines.map((l) => placed(l, a, angle)),
+    lines: lines.map((l) => placedTs(l, a, angle)),
     circles: [],
     filled: [],
-    texts: texts.map((x) => ({ ...x, at: placed([x.at], a, angle)[0], angle: textAngle })),
+    texts: texts.map((x) => ({ ...x, at: placedTs([x.at], a, angle)[0], angle: textAngle })),
   };
 }
