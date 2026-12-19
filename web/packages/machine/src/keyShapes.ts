@@ -4,8 +4,10 @@
 // its centre. Pure geometry in mm.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { HoleDrawing } from "./machineShapes.ts";
+import { NO_WASM } from "@rodeo.build/format";
+import { drawingOf, type HoleDrawing } from "./machineShapes.ts";
 import { empty } from "./gearShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type KeyView = "front" | "top" | "side";
 
@@ -131,7 +133,8 @@ function box(w: number, h: number): Pt[] {
  * the front its end (the chamfers cut across its corners), from the top or the side its length
  * with the chamfers' lines along it.
  */
-export function parallelKey(width: number, height: number, length: number, chamfer: number, view: KeyView): HoleDrawing {
+/** parallelKey's TypeScript body (the one that runs without machine.wasm). */
+export function parallelKeyTs(width: number, height: number, length: number, chamfer: number, view: KeyView): HoleDrawing {
   const d = empty();
   if (view === "front") {
     if (chamfer <= 0) {
@@ -167,7 +170,8 @@ export function parallelKeyProblem(width: number, height: number, chamfer: numbe
 }
 
 /** A Woodruff key: from the front its half-moon face, the flat on top; from the top (its flat) or the side (its end) a rectangle. */
-export function woodruffKey(k: WoodruffSize, view: KeyView): HoleDrawing {
+/** woodruffKey's TypeScript body (the one that runs without machine.wasm). */
+export function woodruffKeyTs(k: WoodruffSize, view: KeyView): HoleDrawing {
   const d = empty();
   const length = woodruffLength(k);
   if (view === "top") d.outlines.push(box(length, k.width));
@@ -185,4 +189,19 @@ export function woodruffKey(k: WoodruffSize, view: KeyView): HoleDrawing {
     d.outlines.push(pts);
   }
   return d;
+}
+
+// The routed exports: each builds its whole drawing in machine.wasm (module 3: one call) and falls back on its TypeScript
+// body (the *Ts functions above) when the module is not in or hands its input over.
+
+/** A parallel key's end from the front, or its length from the top or the side: see parallelKeyTs. */
+export function parallelKey(width: number, height: number, length: number, chamfer: number, view: KeyView): HoleDrawing {
+  const out = wasm.call(301, [width, height, length, chamfer, view]);
+  return out !== NO_WASM ? drawingOf(out)! : parallelKeyTs(width, height, length, chamfer, view);
+}
+
+/** A Woodruff key from the front, the top or the side: see woodruffKeyTs. */
+export function woodruffKey(k: WoodruffSize, view: KeyView): HoleDrawing {
+  const out = wasm.call(302, [k.width, k.diameter, k.height, view]);
+  return out !== NO_WASM ? drawingOf(out)! : woodruffKeyTs(k, view);
 }
