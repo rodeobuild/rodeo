@@ -10,6 +10,7 @@ import { store } from "../../app/state.ts";
 import type { LandmarkKind } from "./kinds.ts";
 import { areaUnit, fillOf, frameOf, HARDSCAPE, LANDSCAPE_AREA, pathOf, type Params } from "@rodeo.build/site/landmarkRead";
 import { bedFace, perimeter, prismFaces, signedArea } from "@rodeo.build/site/landmarkShapes";
+import { startSiteWasm } from "../../app/siteWasm.ts";
 
 const COLOUR = { [HARDSCAPE]: "#b9b3a8", [LANDSCAPE_AREA]: "#9db67f" } as const;
 
@@ -25,6 +26,7 @@ function setKnown(s: EditSession, p: Params, values: Readonly<Record<string, num
 }
 
 function redrawArea(s: EditSession, p: Params, kind: typeof HARDSCAPE | typeof LANDSCAPE_AREA): void {
+  startSiteWasm();
   const doc = s.doc;
   const world = pathOf(doc, p.id);
   if (!world || world.length < 3) throw new Error(`A ${kind.toLowerCase()} needs an outline of three corners or more.`);

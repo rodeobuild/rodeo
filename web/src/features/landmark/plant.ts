@@ -11,6 +11,7 @@ import { drawn } from "../../app/tools/detailing.ts";
 import type { LandmarkKind } from "./kinds.ts";
 import { PLANT, PLANT_RECORD, plantSpots, type Params } from "@rodeo.build/site/landmarkRead";
 import { canopyFaces } from "@rodeo.build/site/landmarkShapes";
+import { startSiteWasm } from "../../app/siteWasm.ts";
 
 const COLOUR = "#7f9f6a";
 
@@ -21,6 +22,7 @@ const SCALED: Readonly<Record<string, string>> = { spread: "Spread", height: "He
 
 
 function redraw(s: EditSession, p: Params): void {
+  startSiteWasm();
   const doc = s.doc;
   const spread = p.num("spread");
   if (!(spread > 0)) throw new Error("A plant needs a spread.");
