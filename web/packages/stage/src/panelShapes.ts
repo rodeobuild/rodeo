@@ -7,7 +7,9 @@
 // box (BOX1), its ports named by a code and number (MIC01), each an input or output connector wired
 // through to the system. Kept apart so it runs without the page.
 
+import { NO_WASM } from "@rodeo.build/format";
 import { PASSIVE, settingsNow, signalNamed, UNKNOWN, type Socket } from "./ccadShapes.ts";
+import { wasm } from "./wasm.ts";
 
 export type PanelKind = "term" | "jack" | "linked" | "connector";
 
@@ -78,6 +80,17 @@ export const portKey = (name: string, port: number): string => `${name}/${port}`
  * of the next panel.
  */
 export function nextPorts(prefix: string, start: PortPlace, count: number, size: number, taken: ReadonlySet<string>, others: ReadonlySet<string> = new Set()): PortPlace[] {
+  const group = groupOf(start.group);
+  const out = wasm.call(1901, [[prefix, group], [start.panel, start.port, count, size], [...taken], [...others]]);
+  if (out === NO_WASM) return nextPortsTs(prefix, start, count, size, taken, others);
+  const f = out as Float64Array;
+  const places: PortPlace[] = [];
+  for (let i = 0; i < f.length; i += 2) places.push({ group, panel: f[i]!, port: f[i + 1]! });
+  return places;
+}
+
+/** nextPorts' TypeScript body (the one that runs without stage.wasm). */
+export function nextPortsTs(prefix: string, start: PortPlace, count: number, size: number, taken: ReadonlySet<string>, others: ReadonlySet<string> = new Set()): PortPlace[] {
   const out: PortPlace[] = [];
   let p: PortPlace = { group: groupOf(start.group), panel: whole(start.panel), port: whole(start.port) };
   if (p.port > size) p = { ...p, panel: p.panel + 1, port: 1 };

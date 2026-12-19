@@ -15,7 +15,8 @@
 //! Module 15 is ccadShapes' loop helpers and builders (1501 to 1507: pathLength, along, simplify, crossings, hopped, loopArc
 //! and rowSlots, in ccad_shapes.rs).
 //! Module 16 is hopOver's straightPieces and hopArc (1601 and 1602, in hop_over.rs). Module 17 is cableRouteShapes (1701 to
-//! 1710, in cable_route.rs).
+//! 1710, in cable_route.rs). Module 18 is rerouteShapes' busSteps (1801, in reroute_shapes.rs). Module 19 is panelShapes'
+//! nextPorts (1901, in panel_shapes.rs).
 
 pub mod cable_length;
 pub mod cable_route;
@@ -32,8 +33,10 @@ pub mod legend_shapes;
 pub mod light_height;
 pub mod lighting;
 pub mod panel_layout;
+pub mod panel_shapes;
 pub mod photometry;
 pub mod rack_ruler;
+pub mod reroute_shapes;
 pub mod stage_layout;
 pub mod stage_shapes;
 pub mod wash_plan;
@@ -65,6 +68,8 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         15 => ccad_shapes::call(own, &input),
         16 => hop_over::call(own, &input),
         17 => cable_route::call(own, &input),
+        18 => reroute_shapes::call(own, &input),
+        19 => panel_shapes::call(own, &input),
         _ => Err(format!("no operation {op}")),
     }
 }

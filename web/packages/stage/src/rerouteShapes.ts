@@ -6,7 +6,9 @@
 // the page.
 
 import type { Pt } from "@rodeo.build/vwx";
+import { NO_WASM } from "@rodeo.build/format";
 import type { End } from "./ccadShapes.ts";
+import { wasm } from "./wasm.ts";
 
 const EPS = 1e-9;
 const sub = (a: Pt, b: Pt): Pt => ({ x: a.x - b.x, y: a.y - b.y });
@@ -89,6 +91,13 @@ export function busCorners(bus: readonly Pt[], source: End, destination: End, st
  * the bus's left take 1, 2…, those on its right -1, -2…, nearest the bus first (so they don't cross).
  */
 export function busSteps(bus: readonly Pt[], sources: readonly Pt[]): number[] {
+  const out = wasm.call(1801, [bus.flatMap((p) => [p.x, p.y]), sources.flatMap((p) => [p.x, p.y])]);
+  if (out === NO_WASM) return busStepsTs(bus, sources);
+  return Array.from(out as Float64Array);
+}
+
+/** busSteps' TypeScript body (the one that runs without stage.wasm). */
+export function busStepsTs(bus: readonly Pt[], sources: readonly Pt[]): number[] {
   const path = distinct(bus);
   const facts = sources.map((p, i) => ({ i, side: sideOf(path, p) || 1, distance: nearestOn(path, p).distance }));
   const steps = new Array<number>(sources.length).fill(0);
