@@ -134,7 +134,7 @@
 //! 1360: viewObjects.ts (cameraDrawing), see view_objects.rs
 //! 1380 and 1381: spaceVolume.ts (prismFaces, volumeSpan), see space_volume.rs
 //! 1385 and 1386: wallLayers.ts (paler, plainWallTemplate), see wall_layers.rs
-//! 1400: dashes.ts (paperDashes), see dashes.rs
+//! 1400 and 1429: dashes.ts (paperDashes, paperDashesMany), see dashes.rs
 //! 1401 and 1402: simpleStair.ts (simpleStairParams, simpleStairSolid), see simple_stair.rs
 //! 1403 and 1404: column2.ts (column2Params, column2Solid), see column2.rs
 //! 1405 and 1406: builtins.ts (symbolDefinitionTemplate, pluginTemplate), see builtins_templates.rs
@@ -634,7 +634,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1360 => return view_objects::call(op, &input),
         1380 | 1381 => return space_volume::call(op, &input),
         1385 | 1386 => return wall_layers::call(op, &input),
-        1400 => return dashes::call(op, &input),
+        1400 | 1429 => return dashes::call(op, &input),
         1401 | 1402 => return simple_stair::call(op, &input),
         1403 | 1404 => return column2::call(op, &input),
         1407 | 1428 => return helvetica::call(op, &input),

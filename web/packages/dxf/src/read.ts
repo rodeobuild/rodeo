@@ -12,12 +12,12 @@ import { clipEntities, clipOf } from "./xclip.ts";
 import { proxyGraphic, proxyStyle } from "./dwgProxy.ts";
 import { TEXT_ASCENT } from "@rodeo.build/vwx/geometry";
 import { helveticaWidths } from "@rodeo.build/vwx/helvetica";
-import { paperDashes } from "@rodeo.build/vwx/dashes";
+import { dashesCache, paperDashes, type StyleMaker } from "@rodeo.build/vwx/dashes";
 import { thickenedFaces } from "./dxfThick.ts";
 import { hexBytes, oleFrameCorners, olePictureOf } from "./olePicture.ts";
 import { JohabDecoder, johabChar } from "./dxfJohab.ts";
 
-export { paperDashes };
+export { dashesCache, paperDashes, type StyleMaker };
 import type { MeshView } from "@rodeo.build/format";
 import { decodeLatin1 } from "@rodeo.build/format";
 

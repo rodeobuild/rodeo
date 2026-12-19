@@ -22,6 +22,48 @@ export function paperDashes(pattern: readonly number[], k: number): number[] | n
   return out === NO_WASM ? paperDashesTs(pattern, k) : (out as number[] | null);
 }
 
+/**
+ * paperDashes for many patterns at one scale, in one module call (op 1429, dashes.rs): one result per pattern, in order.
+ * dashesCache gathers a file's patterns into one of these.
+ */
+export function paperDashesMany(patterns: readonly (readonly number[])[], k: number): (number[] | null)[] {
+  const out = wasm.call(1429, [patterns, k]);
+  return out === NO_WASM ? patterns.map((p) => paperDashesTs(p, k)) : (out as (number[] | null)[]);
+}
+
+/**
+ * The paperDashes results of one scale, kept by pattern. `prime` takes a file's patterns and works out the ones not yet
+ * kept in one module call (paperDashesMany); `of` answers from the kept results, or one call for a pattern not primed.
+ */
+export function dashesCache(k: number): { prime(patterns: readonly (readonly number[])[]): void; of(pattern: readonly number[]): number[] | null } {
+  const kept = new Map<string, number[] | null>();
+  return {
+    prime(patterns) {
+      const seen = new Set<string>();
+      const todo: (readonly number[])[] = [];
+      for (const p of patterns) {
+        const key = p.join(",");
+        if (kept.has(key) || seen.has(key)) continue;
+        seen.add(key);
+        todo.push(p);
+      }
+      if (todo.length === 0) return;
+      const got = paperDashesMany(todo, k);
+      todo.forEach((p, i) => kept.set(p.join(","), got[i]));
+    },
+    of(pattern) {
+      const key = pattern.join(",");
+      return kept.has(key) ? kept.get(key)! : paperDashes(pattern, k);
+    },
+  };
+}
+
+/** A style maker: the line style of one item (a line type, or a pattern), and `prime` to gather a list's patterns first. */
+export interface StyleMaker<T> {
+  (item: T): number;
+  prime(items: readonly T[]): void;
+}
+
 export function paperDashesTs(pattern: readonly number[], k: number): number[] | null {
   const runs: { dash: boolean; len: number }[] = [];
   for (const d of pattern) {
@@ -57,10 +99,11 @@ export function lineStyleMaker(
   mmPerUnit: number,
   layerScale: number,
   previews: (dashes: readonly number[]) => ReadonlyMap<number, Uint8Array> = () => new Map(),
-): (lt: NamedDashes | null) => number {
+): StyleMaker<NamedDashes | null> {
   const made = new Map<string, number>();
-  return (lt) => {
-    const dashes = lt ? paperDashes(lt.dashes, mmPerUnit / 25.4 / (layerScale > 0 ? layerScale : 1)) : null;
+  const dashesOf = dashesCache(mmPerUnit / 25.4 / (layerScale > 0 ? layerScale : 1));
+  const styleOf = (lt: NamedDashes | null): number => {
+    const dashes = lt ? dashesOf.of(lt.dashes) : null;
     if (!lt || !dashes) return 2;
     const key = `${lt.name}|${dashes.join(",")}`;
     const known = made.get(key);
@@ -81,4 +124,7 @@ export function lineStyleMaker(
     made.set(key, style);
     return style;
   };
+  return Object.assign(styleOf, {
+    prime: (lts: readonly (NamedDashes | null)[]) => dashesOf.prime(lts.flatMap((lt) => (lt ? [lt.dashes] : []))),
+  });
 }

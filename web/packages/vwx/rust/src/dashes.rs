@@ -2,6 +2,7 @@
 //! lineStyleMaker, which reads the document's line types and makes new ones (live objects).
 //!
 //!   1400 paperDashes(pattern, k) -> number[] | null
+//!   1429 paperDashesMany(patterns, k) -> (number[] | null)[]   (the batch: the same as 1400 for each pattern, in order)
 //!
 //! Runs of dashes and gaps are merged as they come, a dot is DOT inches long, the list starts on a dash, a dash at both ends
 //! is one dash across the repeat, and each length is rounded to nine significant digits (`+x.toPrecision(9)`, the DXF
@@ -54,20 +55,25 @@ fn paper_dashes(pattern: &[f64], k: f64) -> Option<Vec<f64>> {
     }
 }
 
+/// A pattern as a list of numbers (a dash that is not a number, or a pattern that is not a list, goes to the TypeScript).
+fn pattern_of(v: &Value) -> R<Vec<f64>> {
+    match v {
+        Value::Nums(v) | Value::F64s(v) => Ok(v.clone()),
+        Value::Arr(items) => items
+            .iter()
+            .map(|x| match x {
+                Value::Num(n) => Ok(*n),
+                _ => Err(to_typescript("a dash that is not a number")),
+            })
+            .collect::<R<Vec<f64>>>(),
+        _ => Err(to_typescript("a pattern that is not a list")),
+    }
+}
+
 pub fn call(op: u32, input: &Value) -> R<Value> {
     match op {
         1400 => {
-            let pattern: Vec<f64> = match input.at(0) {
-                Value::Nums(v) | Value::F64s(v) => v.clone(),
-                Value::Arr(items) => items
-                    .iter()
-                    .map(|x| match x {
-                        Value::Num(n) => Ok(*n),
-                        _ => Err(to_typescript("a dash that is not a number")),
-                    })
-                    .collect::<R<Vec<f64>>>()?,
-                _ => return Err(to_typescript("a pattern that is not a list")),
-            };
+            let pattern = pattern_of(input.at(0))?;
             let k = match input.at(1) {
                 Value::Num(n) => *n,
                 _ => return Err(to_typescript("a scale that is not a number")),
@@ -76,6 +82,24 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
                 Some(out) => Value::Nums(out),
                 None => Value::Null,
             })
+        }
+        1429 => {
+            let k = match input.at(1) {
+                Value::Num(n) => *n,
+                _ => return Err(to_typescript("a scale that is not a number")),
+            };
+            let patterns = match input.at(0) {
+                Value::Arr(items) => items,
+                _ => return Err(to_typescript("patterns that are not a list")),
+            };
+            let mut out = Vec::with_capacity(patterns.len());
+            for p in patterns {
+                out.push(match paper_dashes(&pattern_of(p)?, k) {
+                    Some(v) => Value::Nums(v),
+                    None => Value::Null,
+                });
+            }
+            Ok(Value::Arr(out))
         }
         _ => Err(format!("no operation {op}")),
     }
