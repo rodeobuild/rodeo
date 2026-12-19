@@ -12,7 +12,8 @@
 //! adjacencyShapes matrix and stack (ops 1501 to 1599: matrixDrawing, stackDrawing), module 20 fixtureShapes focusPoint
 //! (ops 2001 to 2099), module 21 framingShapes framingMember (ops 2101 to 2199), module 16 memberShapes linearMember and
 //! columnSection (ops 1601 to 1699), module 17 structuralShapes bulbFlatOutline and shaftBreakLines (ops 1701 to 1799),
-//! module 23 stairShapes stairGeometry (op 2301: a whole stair in one call).
+//! module 23 stairShapes stairGeometry (op 2301: a whole stair in one call), module 24 furnitureShapes furniture (op 2401:
+//! a whole piece of furniture in one call; kit.rs holds the solids it copies from kit.ts).
 
 pub mod massing;
 pub mod member;
@@ -40,6 +41,8 @@ pub mod wall_polys;
 pub mod wall_rooms;
 pub mod wall_framer;
 pub mod stair;
+pub mod kit;
+pub mod furniture;
 
 use rodeo_format::Value;
 
@@ -53,6 +56,7 @@ pub fn call(op: u32, input: Value) -> Result<Value, String> {
         4 if own >= 50 => wall_polys::call(own, &input),
         22 => massing::call(own, &input),
         23 => stair::call(own, &input),
+        24 => furniture::call(own, &input),
         4 => space_walls::call(own, &input),
         5 => wall_rooms::call(own, &input),
         6 => space_label::call(own, &input),
