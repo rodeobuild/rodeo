@@ -3,9 +3,9 @@
 // into features in world millimetres. Heights, widths and the rest of the rules are here too.
 
 import type { Pt } from "@rodeo.build/vwx";
-import type { GeoBox } from "@rodeo.build/site/geo";
-import type { Ground, SiteFeature } from "@rodeo.build/site/model";
-import { offsetLine, polygonCentroid, ringsWithHoles, samePoint, stitchRings } from "@rodeo.build/site/shapes";
+import type { GeoBox } from "./geo.ts";
+import type { Ground, SiteFeature } from "./model.ts";
+import { offsetLine, polygonCentroid, ringsWithHoles, samePoint, stitchRings } from "./shapes.ts";
 
 /** The OpenStreetMap kinds, in the order the dialog lists them. */
 export const OSM_KINDS = ["buildings", "roads", "paths", "rail", "water", "green", "trees", "facilities"] as const;

@@ -23,7 +23,7 @@ import { ANCHOR_FIELD, ANCHOR_FORMAT, anchorOf, anchorText, AREA_FIELD, areaOfTe
 import { boxCentre, boxFromCorners, boxSizeM, boxTooLarge, MAX_SIDE_M, MAX_SIGNED_IN_M, partsOf, type GeoBox } from "@rodeo.build/site/geo";
 import { runImport, type ImportResult, type Placement } from "./importer.ts";
 import type { SiteCategory } from "@rodeo.build/site/model";
-import { DEFAULT_BUILDING_M } from "./osm.ts";
+import { DEFAULT_BUILDING_M } from "@rodeo.build/site/osm";
 import { BusyError, searchPlaces, type Place } from "./services.ts";
 import { joinReports, writeSiteContext, type WriteReport } from "./writer.ts";
 import { requireSignIn } from "../account/signin.ts";

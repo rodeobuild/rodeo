@@ -27,7 +27,7 @@ import { clipFeatures, clipPolygonWithHoles } from "@rodeo.build/site/clip";
 import { areaFaces, groundFaces, groundOf, stripFaces, treeParts, treeSpots, TREE_SPACING_MM, type Face } from "@rodeo.build/site/ground3d";
 import { areaOf, boxAround, gridCoordOf, gridPoint, ownsBy, terrainFeatures, terrainPoints, withBases, type GridFrame, type Placement } from "./importer.ts";
 import type { SiteFeature, SiteTerrain } from "@rodeo.build/site/model";
-import { buildingHeightKnown, buildingHeightM, featuresFromOverpass, lengthM, overpassQuery, roadWidthM, type OsmKind, type OverpassResponse } from "./osm.ts";
+import { buildingHeightKnown, buildingHeightM, featuresFromOverpass, lengthM, overpassQuery, roadWidthM, type OsmKind, type OverpassResponse } from "@rodeo.build/site/osm";
 import { keyhole, offsetLine, polygonArea, polygonCentroid, simplify, stitchRings } from "@rodeo.build/site/shapes";
 import { contours, decodeTerrarium, gridHeightAt, Mosaic, sampleGrid, simplifyContour } from "@rodeo.build/site/terrain";
 import { CLASS_NAME, CREDIT_TEXT, importName, joinReports, labelHeightMm, milsOf, nearestColor, TREE_SYMBOL, uniqueName, writeSiteContext, type WriteReport } from "./writer.ts";
