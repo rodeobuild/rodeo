@@ -123,7 +123,7 @@
 //!   see doc_scripts.rs; 1165 companionUnits and 1166 plainWallSize, see wall_size.rs; 1167, 1168 and 1431 the
 //!   clipboard's expandClipboard (1167 the copied records' held parts found, 1168 a record put back), see clipboard.rs (clipboardHolds is 904, edit_solids.rs);
 //!   1169 free
-//! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs
+//! 1200 to 1206: units.ts (the unit labels, lengths and areas as text, and parseLength), see units_text.rs; 1440 and 1441: units.ts's batches formatLengths and formatLengthValues, see units_text.rs
 //! 1220 to 1227: splice.ts (spanOfRuns, joinSpans, transformSplice, inOrder, based, sequenced, joinRuns, transformRuns), see splice.rs
 //! 1290: simplify.ts (keptVertices), see simplify_kept.rs
 //! 1300: meshSimplify.ts (meshTriangleCount), see mesh_simplify.rs
@@ -616,7 +616,7 @@ fn call_arms(op: u32, input: Value) -> Result<Value, String> {
         1180..=1182 => return model_reads::call(op, &input),
         1100..=1139 => return model_viewports::call(op, &input),
         1000..=1039 => return builtins::call(op, &input),
-        1200..=1206 => return units_text::call(op, &input),
+        1200..=1206 | 1440 | 1441 => return units_text::call(op, &input),
         1210..=1216 => return sun::call(op, &input),
         1220..=1227 => return splice::call(op, &input),
         1230..=1236 => return space_rings::call(op, &input),

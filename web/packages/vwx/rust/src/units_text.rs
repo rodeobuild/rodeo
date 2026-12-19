@@ -9,6 +9,8 @@
 //!   1204 formatArea(mm2, units)                -> Str
 //!   1205 formatVolume(mm3, units)              -> Str
 //!   1206 parseLength(text, units)              -> Num | null
+//!   1440 formatLengths(mms, units)             -> [Str]: formatLength of each (the batch of 1203)
+//!   1441 formatLengthValues(mms, units)        -> [Str]: formatLengthValue of each (the batch of 1201)
 //!
 //! The TypeScript's tables are plain objects, so a unit name that is an Object.prototype member ("constructor") reads
 //! the prototype rather than the table: those names, and any text that is not ASCII (its case rules and the Unicode
@@ -475,6 +477,28 @@ pub fn call(op: u32, input: &Value) -> R<Value> {
         1204 => Ok(Value::Str(format_area(num_arg(input.at(0))?, &units_of(input.at(1))?)?)),
         1205 => Ok(Value::Str(format_volume(num_arg(input.at(0))?, &units_of(input.at(1))?)?)),
         1206 => parse_length(&text_arg(input.at(0))?, &units_of(input.at(1))?),
+        1440 => {
+            // formatLengths(mms, units): formatLength of each value, the unit suffix worked out once
+            let mms = input.at(0).nums().ok_or_else(|| to_typescript("lengths that aren't a list of numbers"))?;
+            let units = units_of(input.at(1))?;
+            let suffix = length_suffix(&units)?;
+            let mut out = Vec::new();
+            for mm in mms {
+                let text = format_length_value(mm, &units)?;
+                out.push(Value::Str(if suffix.is_empty() { text } else { format!("{text} {suffix}") }));
+            }
+            Ok(Value::Arr(out))
+        }
+        1441 => {
+            // formatLengthValues(mms, units): formatLengthValue of each value
+            let mms = input.at(0).nums().ok_or_else(|| to_typescript("lengths that aren't a list of numbers"))?;
+            let units = units_of(input.at(1))?;
+            let mut out = Vec::new();
+            for mm in mms {
+                out.push(Value::Str(format_length_value(mm, &units)?));
+            }
+            Ok(Value::Arr(out))
+        }
         _ => Err(format!("no operation {op}")),
     }
 }
